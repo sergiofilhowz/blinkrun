@@ -189,6 +189,7 @@ enum Reading {
 /// The view in a place: the node that was there, when it is for this kind of view, or a new one.
 @MainActor func grow<V: View>(_ old: Node?, _ view: V, _ env: EnvironmentValues, _ up: Node) -> Node {
     // What the one above changed of the environment, or the host made again, may say what it said before.
+    if !PartsNode.placed.isEmpty, let old, !old.gone, old.kind == ObjectIdentifier(V.self), let p = PartsNode.placed[ObjectIdentifier(old)], p.node.node === old, let e = p.from.node?.env { var env = env; env.take(p.says, from: e); old.take(view, env.kept(old.env)); return old }
     if let old, !old.gone, old.kind == ObjectIdentifier(V.self) { old.take(view, env.stamp == up.env.stamp && up.up != nil ? env : env.kept(old.env)); return old }
     if let old { up.lose(old) }
     let node = up.back(nil, V.self) ?? V.node(up, up.host, env)

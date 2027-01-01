@@ -13,7 +13,7 @@ extension UIButton {
     @_foreign public nonisolated enum Role: Int, Sendable { case normal, primary, cancel, destructive }
     public typealias ConfigurationUpdateHandler = (UIButton) -> Void
 
-    @MainActor @preconcurrency public struct Configuration: @preconcurrency Hashable {
+    public struct Configuration: @preconcurrency Hashable {
         public nonisolated enum Size: Hashable, Sendable { case medium, small, mini, large }
         public nonisolated enum TitleAlignment: Hashable, Sendable { case automatic, leading, center, trailing }
         public nonisolated enum CornerStyle: Hashable, Sendable { case fixed, dynamic, small, medium, large, capsule }
@@ -146,6 +146,8 @@ extension UIButton.Configuration {
     private func say(_ l: UILabel, _ t: AttributedString?, _ font: UIFont, _ c: UIColor, _ turn: UIConfigurationTextAttributesTransformer?, _ how: NSLineBreakMode) {
         var t = t
         if t?.characters.isEmpty == true { t = nil }
+        // In several lines they stand closer than those of a label.
+        let size = font.pointSize, font = font.leaded(size == 17 ? .body : size == 15 ? .subheadline : size == 13 ? .footnote : .caption1).spread(-2)
         l.font = font
         l.textColor = c
         if let t {

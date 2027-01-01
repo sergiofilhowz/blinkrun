@@ -367,6 +367,9 @@ fn (w: mut Program)->written(node: u32) u32 {
     w.open_holes = true
     let type: u32 = w->type_at(node, w.s.ctx)
     w.open_holes = holes
+    if w.types.has(type, HAS_ERROR) {
+        w->lose()
+    }
     w->note_vars()
     w->note(Nt.Type, node, type, 0, 0, 0)
     return type
@@ -741,6 +744,13 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         w.s.choices->push(Choice{ decl: asked, base: 0, how: HOW_PLAIN })
         return 0
     }
+    let single: u32 = w.singled_out(name, file)
+    if single != NO_MODULE_THERE {
+        w->look_up(w.types->make(Kd.Module, single, []), name, HOW_PLAIN)
+        if w.s.choices.len() > first {
+            return 0
+        }
+    }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
         if w.only_by_name(m, file) {
@@ -940,14 +950,30 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
         }
         Nk.Specialized => {
             let of: Node = w.node(n.a)
-            if of.kind != Nk.Name {
-                return 0
+            let file: u32 = w.decl(w.s.ctx).file
+            var base: u32 = 0
+            var found: u32 = 0
+            if of.kind == Nk.Name {
+                found = w->type_named(of.a, w.s.ctx, file)
+            } else if of.kind == Nk.Member && of.a != 0 {
+                // `Outer.Name<Int>`, or one of a module that is named
+                let first: Node = w.node(of.a)
+                if first.kind == Nk.Name && w->type_named(first.a, w.s.ctx, file) == 0 {
+                    let m: u32 = w.module_seen(first.a, file)
+                    if m != 0xFFFFFFFF {
+                        found = w.type_in_module(m, of.b, file)
+                    }
+                } else {
+                    base = w->as_written_type(of.a)
+                    if w.types.kind(base) == Kd.Nominal {
+                        found = w->nested_type(w.types.at(base).a, of.b, file)
+                    }
+                }
             }
-            let found: u32 = w->type_named(of.a, w.s.ctx, w.decl(w.s.ctx).file)
             if found == 0 {
                 return 0
             }
-            return w->named_as_type(node, found, 0, n.b)
+            return w->named_as_type(node, found, base, n.b)
         }
         Nk.ArrayLiteral => {
             if w.p.tree.count(n.a) != 1 {
@@ -996,8 +1022,59 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
             return w.types->make(Kd.Tuple, 0, list)
         }
         Nk.TypeValue => return w->written(n.a)
+        Nk.Sequence => {
+            // `[Error & Sendable]()`, `(A & B).self`
+            for i in 0..<(w.p.tree.count(n.a) / 2) {
+                if w.node(w.p.tree.item(n.a, 2 * i + 1)).a != W_OP_AMP {
+                    return 0
+                }
+            }
+            var all: u32 = w->as_written_type(w.p.tree.item(n.a, 0))
+            for i in 0..<(w.p.tree.count(n.a) / 2) {
+                let other: u32 = w->as_written_type(w.p.tree.item(n.a, 2 * i + 2))
+                if all == 0 || other == 0 {
+                    return 0
+                }
+                all = w->both_of(all, other)
+            }
+            return all
+        }
+        Nk.Infix => {
+            if n.c != W_OP_AMP || n.a == 0 || n.b == 0 {
+                return 0
+            }
+            let one: u32 = w->as_written_type(n.a)
+            if one == 0 {
+                return 0
+            }
+            let other: u32 = w->as_written_type(n.b)
+            if other == 0 {
+                return 0
+            }
+            return w->both_of(one, other)
+        }
         _ => return 0
     }
+}
+
+// `A & B` of two types that are known, either of which may be a class
+fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
+    var above: u32 = 0
+    var found = List<u32>.new()
+    for one in [a, b] {
+        if w.types.kind(one) == Kd.Nominal {
+            above = one
+            continue
+        }
+        if w.types.kind(one) != Kd.Any {
+            return 0
+        }
+        if w.types.at(one).a != 0 {
+            above = w.types.at(one).a
+        }
+        found->append(w.types.list_of(one).clone())
+    }
+    return w->both_or_class(above, own found)
 }
 
 // `T.Element` in an expression, or 0.
@@ -1079,6 +1156,18 @@ fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
         w->convert(type, of, given)
         return w.types->make(Kd.Meta, of, [])
     }
+    if called.kind == Nk.Name && called.a == W_X_OPEN_EXISTENTIAL && w.p.tree.count(n.b) == 2 {
+        // `_openExistential(x, do: f)`: `f(x)`, of what is in `x`
+        let what: u32 = w.p.tree.item(n.b, 0)
+        let does: Node = w.node(w.p.tree.item(n.b, 1))
+        if does.a == W_DO && w.node(does.b).kind != Nk.Closure {
+            w.opening->add(node)
+            let list: u32 = w.p.tree->list([what])
+            let made = Node{ kind: n.kind, at: n.at, end: n.end, a: does.b, b: list, c: 0 }
+            w.p.tree.nodes[usize(node)] = made
+            return w->call_of(node, made)
+        }
+    }
     let call: u32 = w->arguments_of(node, n.b, n.c)
     if w.is_main_queue(called) {
         w->give_to_main(n.b)
@@ -1110,7 +1199,8 @@ fn (w: mut Program)->index_of(node: u32, n: Node) u32 {
             let out: u32 = w->new_var(node)
             let root: u32 = w->new_var(node)
             w->convert(base, root, node)
-            w->convert(path, w->core_of(W_BIG_KEY_PATH, [root, out]), arg.b)
+            let whole: u32 = w->core_of(W_BIG_KEY_PATH, [root, out])
+            w->add(Program.plain(Ck.Convert, path, whole, OF_A_PATH, 0, arg.b))
             w->note(Nt.Pick, node, 0, 0, root, HOW_DYNAMIC)
             return out
         }
@@ -1469,7 +1559,7 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         }
     }
     if w.s.choices.len() == usize(first) {
-        w->fail(node, "there is no macro `#${w.name_of(n.a)}`")
+        w->fail(node, "no macro named '${w.name_of(n.a)}'")
         return T_ERROR
     }
     let f: u32 = w->new_var(node)
@@ -1704,6 +1794,14 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
     if t.kind != Kd.Nominal {
         return false
     }
+    if w.is_core(into, W_BIG_ANY_HASHABLE) {
+        w->close(source)
+        return w->free_key_path(c)
+    }
+    if t.count != 2 && !w.is_part_of_path(into) {
+        // `p == \.a` with an optional `p` isn't the `==` that a `nil` is for.
+        return false
+    }
     w->close(source)
     if (
         w.is_core(into, W_BIG_WRITABLE_KEY_PATH)
@@ -1760,7 +1858,8 @@ fn (w: Program).path_kind(node: u32) u32 {
             }
         }
         if w.node(part).kind == Nk.PathChain {
-            out = W_BIG_KEY_PATH
+            // What is behind a `?` may not be there: nobody writes to it, be it an object's.
+            return W_BIG_KEY_PATH
         }
     }
     return out
@@ -2138,7 +2237,12 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
                 continue
             }
             let type: u32 = w->written(w.field(p.c, PA_TYPE))
-            if !w->relate_heads(list[2 * i + 2], type, Ck.Convert, w.p.tree.item(params, i)) {
+            var how: Ck = Ck.Convert
+            if (list[2 * i + 3] & ARG_INOUT) != 0 {
+                // What is changed in place is of that very type.
+                how = Ck.Equal
+            }
+            if !w->relate_heads(list[2 * i + 2], type, how, w.p.tree.item(params, i)) {
                 return w->fail_between(w.p.tree.item(params, i), list[2 * i + 2], type)
             }
             list[2 * i + 2] = type
@@ -2204,6 +2308,16 @@ fn (w: Program).builder_for(node: u32) u32 {
         }
     }
     return 0
+}
+
+// Whether a closure is put together by a builder of which isn't known yet what it is of.
+fn (w: mut Program)->has_open_builder(node: u32) bool {
+    let builder: u32 = w.builder_for(node)
+    if builder == 0 || !w.types.has(builder, HAS_VAR) {
+        return false
+    }
+    let now: u32 = w->clear(builder)
+    return w.types.has(now, HAS_VAR)
 }
 
 // The names that a closure or a function declares, put into the scope; the new scope.
@@ -2379,6 +2493,12 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             open = w.types.has(now, HAS_VAR) && w.has_own_var(now)
         }
         if open {
+            if w->gives_nothing(c) {
+                // `with { box in box.open { it in …; … } }` of a `Box<T>` that gives a `T`
+                if !w->unify(w->head(c.b), T_VOID) {
+                    return false
+                }
+            }
             var again: Con = c
             again.done = false
             again.queued = false
@@ -2494,10 +2614,14 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     }
     w->note(Nt.Body, c.node, done, 0, 0, 0)
     if made.wrong.len() > 0 {
+        w.s.spoilt = w.s.spoilt || made.follows
         if made.wrong_sure {
             return w->fail_surely(made.wrong_node, made.wrong)
         }
-        return w->fail(made.wrong_node, made.wrong)
+        return w->fail_inside(made.wrong_node, made.wrong)
+    }
+    if w->is_lost(made.result) {
+        w->lose()
     }
     if result == 0 {
         var ends: u32 = 0
@@ -2512,6 +2636,20 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         w->add(con)
     }
     return true
+}
+
+// Whether a closure gives nothing by the look of it: it has statements, of which none returns
+// something, and comes to its end. What it is to give isn't known yet.
+fn (w: mut Program)->gives_nothing(c: Con) bool {
+    if w.node(c.node).kind != Nk.Closure || w.builder_for(c.node) != 0 {
+        return false
+    }
+    let wanted: u32 = w->head(c.b)
+    if w.types.kind(wanted) != Kd.Var {
+        return false
+    }
+    let shape: Shape = w->shape_of(c.node)
+    return !shape.single && !shape.returns && w.is_end_reached(w.node(c.node).a)
 }
 
 // What a closure's body waits for when what its builder makes of it is known, and the builder

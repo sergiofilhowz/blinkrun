@@ -54,9 +54,12 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
             break
         }
     }
+    w->check_endless(modules)
     w->check_crossings()
     w->check_vows(modules)
     w->check_since(modules)
+    w->check_attributes(modules)
+    w->drop_followers()
     return count
 }
 
@@ -117,6 +120,7 @@ pub fn (w: mut Program)->check_repeats(modules: []u32) {
         }
     }
     w->check_owed(modules)
+    w->check_endless(modules)
 }
 
 // Says of a declaration that there is one like it before.
@@ -237,16 +241,13 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     if w.decl(x.parent).kind == Dk.Extension || w.decl(y.parent).kind == Dk.Extension {
         let left: String = w.holds_for(a)
         let right: String = w.holds_for(b)
-        if (
-            left != right
-            && (
-                left.contains("where")
-                || right.contains("where")
-                || left.contains("<")
-                || right.contains("<")
-            )
-        ) {
-            return false
+        if left != right {
+            // `extension [Point]`, `extension Box<Int>`, `extension Int?`: for some of them
+            for one in ["where", "<", "[", "?"] {
+                if left.contains(one) || right.contains(one) {
+                    return false
+                }
+            }
         }
     }
     match x.kind {

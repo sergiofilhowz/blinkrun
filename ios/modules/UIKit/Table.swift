@@ -82,13 +82,23 @@ import CoreGraphics
     open var separatorStyle = SeparatorStyle.singleLine { didSet { redress() } }
     open var separatorColor: UIColor? = .separator { didSet { redress() } }
     open var separatorEffect: UIVisualEffect? { didSet { if separatorEffect != nil { unready("the effect of a table's lines") as Void } } }
-    open var cellLayoutMarginsFollowReadableWidth = false, insetsContentViewsToSafeArea = true, selfSizingInvalidation = SelfSizingInvalidation.enabled
+    open var insetsContentViewsToSafeArea = true { didSet { if insetsContentViewsToSafeArea != oldValue { setNeedsLayout() } } }
+    /// What its rows leave free at their sides for the corners and the camera of a phone that lies on its side: what is in them, that is. They themselves are as wide as it is, but for those with round corners.
+    var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return insetsContentViewsToSafeArea && style != .insetGrouped ? (e.left, e.right) : (0, 0) }
+    private var wasFree: (left: CGFloat, right: CGFloat) = (0, 0)
+    open var cellLayoutMarginsFollowReadableWidth = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false
     open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
     open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView) } }
     open var tableFooterView: UIView? { didSet { swap(oldValue, tableFooterView) } }
     private func swap(_ old: UIView?, _ new: UIView?) { if old !== new { old?.removeFromSuperview() }; if let new { addSubview(new) }; sure = 0; setNeedsLayout() }
-    open var sectionIndexMinimumDisplayRowCount = 0, sectionIndexColor: UIColor?, sectionIndexBackgroundColor: UIColor?, sectionIndexTrackingBackgroundColor: UIColor?
+    open var sectionIndexMinimumDisplayRowCount = 0 { didSet { setNeedsLayout() } }
+    open var sectionIndexColor: UIColor? { didSet { index?.colours = indexColours } }
+    open var sectionIndexBackgroundColor: UIColor? { didSet { index?.colours = indexColours } }
+    open var sectionIndexTrackingBackgroundColor: UIColor? { didSet { index?.colours = indexColours } }
+    private var indexColours: (UIColor?, UIColor?, UIColor?) { (sectionIndexColor, sectionIndexBackgroundColor, sectionIndexTrackingBackgroundColor) }
+    /// The letters at its side; whether its source was asked for them
+    private var index: SideIndex?, askedIndex = false
     private func redress() { for c in cells.values { c.setNeedsLayout() } }
 
     // MARK: Heights
@@ -138,7 +148,7 @@ import CoreGraphics
         let h = toldSays.has("tableView:heightForRowAt:") ? told!.tableView(self, heightForRowAt: i) : still?[i.section].highs[i.row] ?? rowHeight
         return h >= 0 ? h : nil
     }
-    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); sure = 0; laidWidth = bounds.width } }
+    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); sure = 0; (laidWidth, wasFree) = (bounds.width, free) } }
     /// All that is said of heights is asked again.
     private func renew() {
         guard parts != nil else { return }
@@ -327,8 +337,11 @@ import CoreGraphics
         guard !isTiling else { return }
         backgroundView?.frame = bounds
         known()
-        if bounds.width != laidWidth { laidWidth = bounds.width; for s in parts!.indices { parts![s].rows.doubt(); dress(&parts![s], s) }; sure = 0 }
+        let free = free
+        if free != wasFree { for c in cells.values { c.setNeedsLayout() }; for h in Array(heads.values) + Array(feet.values) { h.setNeedsLayout() } }
+        if bounds.width != laidWidth || free != wasFree { (laidWidth, wasFree) = (bounds.width, free); for s in parts!.indices { parts![s].rows.doubt(); dress(&parts![s], s) }; sure = 0 }
         tile()
+        indexed()
     }
     /// Brings the rows that are seen, and lets go of the others.
     func tile() {
@@ -490,13 +503,27 @@ import CoreGraphics
         fetched = []
         parts = nil
         sure = 0
+        askedIndex = false
         if source != nil, window != nil { known() }
         setNeedsLayout()
     }
-    open func reloadSectionIndexTitles() {}
+    open func reloadSectionIndexTitles() { askedIndex = false; setNeedsLayout() }
+    private func indexed() {
+        if !askedIndex {
+            askedIndex = true
+            index?.removeFromSuperview()
+            let all = sourceSays.has("sectionIndexTitlesFor:") ? source?.sectionIndexTitles(for: self) ?? [] : []
+            index = all.isEmpty ? nil : SideIndex(all) { [weak self] t, i in
+                guard let self, let n = source?.tableView(self, sectionForSectionIndexTitle: t, at: i), n >= 0, n < numberOfSections else { return }
+                scrollToRow(at: IndexPath(row: 0, section: n), at: .top, animated: false)
+            }
+            index?.colours = indexColours
+        }
+        guard let index else { return }
+        if parts!.reduce(0, { $0 + $1.rows.count }) < sectionIndexMinimumDisplayRowCount { index.removeFromSuperview() } else { index.stands(in: self) }
+    }
     open override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, sourceSays.has("sectionIndexTitlesForTableView:") || sourceSays.has("sectionIndexTitles:"), source?.sectionIndexTitles(for: self) != nil { unready("the index at the side of a table") as Void }
         setNeedsLayout()
     }
 
@@ -691,7 +718,7 @@ import CoreGraphics
         return out
     }
     override open var part: AskedPart? {
-        var inside: [NSObject] = []
+        var inside: [NSObject] = index?.superview == nil ? [] : [index!]
         if let h = tableHeaderView { inside.append(h) }
         if Asked.isOn, window != nil {
             for (s, rows) in askedRows().enumerated() {
@@ -803,7 +830,13 @@ extension UITableView: Laden, DropPlaces {
     func dockGets(_ d: Dragging, _ to: IndexPath?, _ from: IndexPath?, _ p: UIDropProposal) { lands { dropDelegate?.tableView(self, performDropWith: RowLanding(d, to, from, p, self)) } }
     /// The place between two rows, or after the last, whose middle is nearest
     func place(for p: CGPoint) -> IndexPath? {
-        let h = openingHigh, near = (indexPathsForVisibleRows ?? []).flatMap { i in let r = rectForRow(at: i); return [(i, r.minY)] + (i.row == parts![i.section].rows.count - 1 ? [(IndexPath(row: i.row + 1, section: i.section), r.maxY)] : []) }
+        let h = openingHigh
+        var near: [(IndexPath, CGFloat)] = []
+        for i in indexPathsForVisibleRows ?? [] {
+            let r = rectForRow(at: i)
+            near.append((i, r.minY))
+            if i.row == parts![i.section].rows.count - 1 { near.append((IndexPath(row: i.row + 1, section: i.section), r.maxY)) }
+        }
         if near.isEmpty { return parts?.isEmpty == false ? IndexPath(row: 0, section: 0) : nil }
         return near.min { abs($0.1 + h / 2 - p.y) < abs($1.1 + h / 2 - p.y) }?.0
     }

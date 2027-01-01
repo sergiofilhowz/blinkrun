@@ -592,3 +592,8 @@
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(Double(self)) }
     var native: Double { return Double(self) }
 }
+
+/// Only on Macs with Intel's processors: who names it on an iPhone is told so, as by Apple's library.
+@frozen @available(*, unavailable, message: "Float80 is not available on target platform") struct Float80 {
+    init() { fatalError("Float80 is not available") }
+}

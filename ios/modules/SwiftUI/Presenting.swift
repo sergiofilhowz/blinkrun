@@ -17,6 +17,8 @@ final class Presents: Doing {
     final class Over: UIHostingController<AnyView> {
         let id: AnyHashable
         var left: (() -> Void)?, off: () -> Void = {}
+        /// What it grows out of, if that was said
+        var zoom: ZoomMover?
         /// One for as long as it is there, whoever says what shows it.
         private(set) lazy var goes = DismissAction { [weak self] in self?.off() }
         init(_ id: AnyHashable, _ v: AnyView) { self.id = id; super.init(rootView: v) }
@@ -66,7 +68,7 @@ final class Presents: Doing {
             let (scheme, wide, tall) = (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass)
             e = env
             // Where it comes from says nothing of what it is in.
-            for name in ["inList", "inForm", "inStack", "column", "inBar", "largeTitle", "drawer", "onGlass"] { e[told: name] = nil }
+            for name in ["inList", "inForm", "inStack", "oldStack", "column", "inBar", "largeTitle", "drawer", "onGlass"] { e[told: name] = nil }
             e[told: "barTop"] = full ? nil : [CGFloat(16)]
             (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass, e.isPresented) = (scheme, wide, tall, true)
             e.dismiss = goes
@@ -89,6 +91,7 @@ final class Presents: Doing {
             c.modalPresentationStyle = how?.own == 2 || how?.own == 1 ? .popover : how?.own == 4 ? .overFullScreen : .pageSheet
             if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
         }
+        if way != .popover { c.zoom = ZoomMover(h.root); c.transitioningDelegate = c.zoom }
         from.present(c, animated: true)
         c.dress()
     }

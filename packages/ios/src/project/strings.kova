@@ -65,6 +65,20 @@ fn (all: Catalogue).tables_of() List<Table> {
     }
     for e in all.entries.entries() {
         for l in members_of(e.value, "localizations").entries() {
+            let kinds: Map<String, json::Value> = members_of(
+                member(l.value, "variations"),
+                "device",
+            )
+            if are_words(kinds) {
+                // Each kind of device has its words in the rules, and those of all others are the
+                // plain ones.
+                let other: ?String = unit_of(pick(kinds, "other"))
+                if other != null {
+                    put_into(mut words, l.key, e.key, plist::Value.text(without_names(other)))
+                }
+                put_into(mut rules, l.key, e.key, rule_of_devices(kinds))
+                continue
+            }
             let said: json::Value = on_a_phone(l.value)
             let forms: Map<String, json::Value> = members_of(member(said, "variations"), "plural")
             let parts: Map<String, json::Value> = members_of(said, "substitutions")
@@ -131,6 +145,28 @@ fn on_a_phone(said: json::Value) json::Value {
     return said.clone()
 }
 
+// Whether each kind of device has words that no number changes.
+fn are_words(kinds: Map<String, json::Value>) bool {
+    for e in kinds.entries() {
+        if unit_of(e.value) == null {
+            return false
+        }
+    }
+    return kinds.len() > 0
+}
+
+fn rule_of_devices(kinds: Map<String, json::Value>) plist::Value {
+    var each = Map<String, plist::Value>.new()
+    for e in kinds.entries() {
+        if e.key != "other" {
+            each->put(e.key.clone(), plist::Value.text(without_names(unit_of(e.value) ?? "")))
+        }
+    }
+    var out = Map<String, plist::Value>.new()
+    out->put("NSStringDeviceSpecificRuleType", plist::Value.Dict{ members: own each })
+    return plist::Value.Dict{ members: own out }
+}
+
 // The words themselves. Those that somebody is still to write aren't there.
 fn unit_of(said: json::Value) ?String {
     let unit: ?json::Value = said.get("stringUnit")
@@ -159,14 +195,20 @@ fn rule_of(
         if at == 0 {
             at = 1
         }
-        out->put("NSStringLocalizedFormatKey", plist::Value.text("%${at}$#@value@"))
-        out->put("value", forms_of(forms, "lld"))
+        // The first value is the one that is meant if none is said.
+        var place = ""
+        if at > 1 {
+            place = "${at}$"
+        }
+        out->put("NSStringLocalizedFormatKey", plist::Value.text("%${place}#@value@"))
+        out->put("value", forms_of(forms, "lld", ""))
         return plist::Value.Dict{ members: own out }
     }
     let whole: String = without_names(placed(unit_of(said) ?? key.clone(), parts))
     for e in parts.entries() {
         let inner: Map<String, json::Value> = members_of(member(e.value, "variations"), "plural")
-        out->put(e.key.clone(), forms_of(inner, text_at(e.value, "formatSpecifier")))
+        let kind: String = text_at(e.value, "formatSpecifier")
+        out->put(e.key.clone(), forms_of(inner, kind, number_at(e.value, "argNum")))
     }
     out->put("NSStringLocalizedFormatKey", plist::Value.text(whole))
     return plist::Value.Dict{ members: own out }
@@ -192,14 +234,22 @@ fn number_at(v: json::Value, key: String) String {
     return (found.number() ?? "").clone()
 }
 
-fn forms_of(forms: Map<String, json::Value>, kind: String) plist::Value {
+// `%arg` in them is the number that they go by, and is written as such.
+fn forms_of(forms: Map<String, json::Value>, kind: String, place: String) plist::Value {
+    var value = "%${kind}"
+    if place != "" {
+        value = "%${place}$${kind}"
+    }
     var out = Map<String, plist::Value>.new()
     out->put("NSStringFormatSpecTypeKey", plist::Value.text("NSStringPluralRuleType"))
     out->put("NSStringFormatValueTypeKey", plist::Value.text(kind))
     for e in forms.entries() {
         let text: ?String = unit_of(on_a_phone(e.value))
         if text != null {
-            out->put(e.key.clone(), plist::Value.text(without_names(text)))
+            out->put(
+                e.key.clone(),
+                plist::Value.text(without_names(text).replace_all("%arg", value)),
+            )
         }
     }
     return plist::Value.Dict{ members: own out }

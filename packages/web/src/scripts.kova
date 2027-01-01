@@ -608,7 +608,10 @@ fn (p: mut Page)->run_script_element(vm: mut jsvm::Vm, script: own PendingScript
 
 // Runs a script of the page to its end, and tells what it throws.
 pub fn (p: mut Page)->run_code(vm: mut jsvm::Vm, code: jsvm::Code, url: String) {
+    // Another world may have put it into the document.
+    let before: u32 = vm->enter_realm(0)
     let done: jsvm::Value!jsvm::Thrown = vm->run_script(mut p, code)
+    vm->enter_realm(before)
     if done.error != null {
         p->report_thrown_from(mut vm, done.error, url)
     }

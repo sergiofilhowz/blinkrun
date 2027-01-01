@@ -11,6 +11,7 @@ Each thing that an app is built with and on is our own:
 | Swift's standard library, `libswiftCore`, `lib_Concurrency` | `ios/lib/Swift`: in Swift, over what the compiler knows by itself |
 | Foundation, ICU | `ios/lib/Foundation`: in Swift, over `packages/text` and `packages/net` |
 | CryptoKit, Security, swift-crypto's BoringSSL | `ios/lib/CryptoKit` over Kova's `std::crypto` and `packages/net` |
+| Compression, zlib | `ios/lib/Compression` over `packages/swift/src/pack` (LZFSE, LZ4, xz) and `packages/net` (deflate, Brotli's reading); `import zlib` is zlib's own source, `ios/lib/C/src/zlib.c.z`, compiled only for who calls it |
 | UIKit, SwiftUI, WebKit, AVFoundation… | `ios/modules` |
 | XCTest, Swift Testing, XCUITest | `ios/modules` too, and the runner in `packages/ios` |
 | QuartzCore's server, the simulator's window | `packages/ios/src/paint` over `packages/gfx`, and a page that shows it |
@@ -135,6 +136,23 @@ letters are the same too.
 
 What it doesn't do: `WebAssembly` isn't there; `JSExport` of static variables and of members that throw or wait isn't ready, nor is a function with more than 16 parameters, and both say so; a closure without
 `@convention(block)` can be called, which Apple refuses.
+
+## Web pages
+
+A `WKWebView` is a page of Blinkrun's own browser engine, the one that runs Playwright's tests, drawn into the app's view. `ios/modules/WebKit` has Apple's classes, `packages/webview` the pages, and between the two go bytes, as with the
+scripts. An app without a web view has nothing of it: no thread, no realm, no memory.
+
+- **Where it runs.** In the app's own process, on one thread for all web views, which the first load begins. Not in a process of its own, as on an iPhone: a page's pictures are moved to the painter without a copy, and there is nothing to
+  start. The fonts are opened there and the realm that every page is a copy of is made once. The thread takes no signals, and the app's end waits for it.
+- **From the app** go messages (load this, the finger is here, run this script), and nobody waits for them. **To the app** they wait in a line, and a descriptor that the main run loop watches says that there are some. Only what stands
+  still in a browser stands still here too: a page whose `alert()` is open waits for the app's answer, while the app goes on.
+- **The picture** is in pieces that lie in the page, not in the window: 1536 x 640 px of the screen each, one layer for each. The app's own `UIScrollView` moves them, so scrolling paints nothing but the pieces that come near. Each
+  piece has a number made from everything that is seen in it, and one that has the same number isn't painted again: when a word changes, its piece is painted, and a header that is fixed in the window takes the pieces that it lies over.
+- **Scrolling** is the app's: bounce, speed, `contentInset`, `contentOffset` and zoom are `UIScrollView`'s. The page is told where it is, and sends its `scroll` events; what a script scrolls comes back as a place to scroll to.
+- **Fingers and keys** go to the page as touches, which make the mouse's events and the click as on a phone. A field that gets the focus says so, and the app's keyboard comes.
+- **Loading.** Each request passes through the thread's loop: the navigation delegate is asked there before it goes out and when its answer's head has come, a scheme of the app's own is answered by its handler, and with
+  `BLINKRUN_NETWORK=off` only this process's own servers are reached. Cookies, caches and `localStorage` belong to a `WKWebsiteDataStore`.
+- **Where WebKit isn't Chromium**, a page in an app sees WebKit: `packages/web` has one option for it, which no Playwright test sets.
 
 ## Without a network
 

@@ -171,7 +171,11 @@ enum Files {
             // All of them have the size and the kind of px of the first.
             let c = i == 0 ? first : file(s), t = number(s.said("{PNG}")["DelayTime"]) ?? number(s.said("{PNG}")["UnclampedDelayTime"]) ?? 0.1
             guard c[0].data.elementsEqual(first[0].data) else { unready("a PNG that moves, of pictures that are not alike") }
-            out += chunk("fcTL", big(order) + c[0].data[c[0].data.startIndex..<c[0].data.startIndex + 8] + big(0) + big(0) + big(Int((t * 1000).rounded()), 2) + big(1000, 2) + [0, 0])
+            var frame = big(order)
+            frame += c[0].data.prefix(8)
+            frame += big(0) + big(0)
+            frame += big(Int((t * 1000).rounded()), 2) + big(1000, 2)
+            out += chunk("fcTL", frame + [0, 0])
             order += 1
             for d in c where d.name == "IDAT" { if i == 0 { out += chunk("IDAT", Array(d.data)) } else { out += chunk("fdAT", big(order) + d.data); order += 1 } }
         }

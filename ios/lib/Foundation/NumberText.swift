@@ -212,7 +212,7 @@ extension LocaleData {
             for c in s {
                 switch c {
                 case "¤":
-                    let touches = touching && (before ? s.last == "¤" : s.first == "¤")
+                    let touches = touching && tight == nil && (before ? s.last == "¤" : s.first == "¤")
                     // A sign such as $ or € needs none; a letter does.
                     let edge = (before ? money.unicodeScalars.last : money.unicodeScalars.first).map { CharacterSet.symbols.contains($0) || CharacterSet.whitespaces.contains($0) } ?? true
                     out += !before && touches && !edge ? "\u{a0}" + money : before && touches && !edge ? money + "\u{a0}" : money
@@ -230,7 +230,10 @@ extension LocaleData {
 
 /// Reads a number as a language writes it. What is lenient takes signs, money and spaces where they aren't, and groups of any size but one.
 struct NumberReader {
-    enum Value { case digits(String), infinite, nan }
+    enum Value {
+        case digits(String), infinite, nan
+        var isZero: Bool { if case .digits(let d) = self { return d.utf8.prefix { $0 | 32 != 101 }.allSatisfy { $0 == 48 || $0 == 46 || $0 == 45 } }; return false }
+    }
     var point = ".", group = ",", first = 3, second = 3, lenient = false
     var minus = "-", plus = "+", percent = "%", exponent = "E", infinity = "∞", nan = "NaN"
     /// What stands for the money, of which the longest that fits goes; and what goes around a number, in a pattern's signs.

@@ -18,8 +18,8 @@ import os
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
-    /// One that a finger lets go, going on by this part of its way in a second.
-    static func page(push: Double) -> Swing { Swing(20.944, push: push, lasts: 0.45) }
+    /// One that a finger lets go, going on by this part of its way in a second. It goes a little past its place.
+    static func page(push: Double) -> Swing { Swing(20.944, push: push, lasts: 0.45, damping: 0.85) }
     public static var toggle: Swing { Swing(20.944, lasts: 0.44) }
     /// What comes out of a point, and what goes back into it.
     public static var balloon: Swing { Swing(17.952, lasts: 0.5, damping: 0.8) }
@@ -39,22 +39,30 @@ import os
     }
     /// What starts and ends within it, slowly at both ends or evenly.
     public func part(from a: Double, to b: Double, even: Bool = false) -> CGFloat { let x = max(0, min(1, (age - a) / (b - a))); if isMoving { Frame.moves = true }; return even ? x : x * x * (3 - 2 * x) }
-    /// The same for a layer.
+    /// A spring of another speed that begins so long after it.
+    func part(after d: Double, _ speed: Double) -> CGFloat { if isMoving { Frame.moves = true }; let x = speed * max(0, age - d); return isMoving ? 1 - exp(-x) * (1 + x) : 1 }
+    /// The same for a layer. What goes away stays there until it is taken out; what ends where the layer is has nothing to hold on to after its time.
     func move(_ l: CALayer, _ key: String, _ a: Any, _ b: Any, adds: Bool = false) {
         let s = CASpringAnimation(keyPath: key)
         (s.stiffness, s.damping, s.initialVelocity, s.duration) = (speed * speed, 2 * speed * damping, push, lasts)
-        (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, .both)
+        let rests = adds ? (b as? CGPoint) == .zero : (b as? CATransform3D).map { $0 == l.transform } ?? ((b as? Int) == 1)
+        (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, rests ? .backwards : .both)
         l.add(s, forKey: "swing " + key)
     }
     func after(_ f: @escaping () -> Void) { Frame.after(lasts) { f() } }
     /// The same for what an app changes
+    public func moves(_ f: @escaping () -> Void, _ done: @escaping () -> Void) { motion.run(f) { _ in done() } }
     var motion: Motion { Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
 }
 
 /// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.
 @_spi(Modules) @MainActor public struct PageTurn {
-    public typealias Buttons = [(at: CGRect, list: DisplayList)]
-    public let page: DisplayList, buttons: Buttons, back: Bool
+    /// A piece of a bar: its glass, and what lies on that.
+    public struct Button { let at: CGRect, plate: DisplayList, sign: DisplayList; public init(at: CGRect, plate: DisplayList, sign: DisplayList) { (self.at, self.plate, self.sign) = (at, plate, sign) } }
+    public typealias Buttons = [Button]
+    /// What the upper screen grows out of: where that is, how round, and its picture from a corner of its own
+    public struct Zoom { let room: CGRect, radius: CGFloat, source: DisplayList; public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
+    public var page: DisplayList, buttons: Buttons, back: Bool, zoom: Zoom?
     private let swing = Swing.page
     /// Where a finger does it
     public let pull: PagePull?
@@ -63,8 +71,8 @@ import os
     /// Calls it once all is where it belongs; one with a finger says so itself.
     func after(_ f: @escaping () -> Void) { if pull == nil { swing.after(f) } }
     static let lasts = Swing.page.lasts
-    /// What comes or goes within a part of the time. With a finger it is a part of the way.
-    private func within(_ a: Double, _ b: Double) -> CGFloat { guard let pull else { return swing.part(from: a, to: b) }; let x = max(0, min(1, (pull.part - a) / (b - a))); return x * x * (3 - 2 * x) }
+    /// How much of what changes with the screens has changed: with a finger that begins as it lets go, and if it comes back nothing does.
+    private func changed(after d: Double) -> CGFloat { pull?.part(after: d) ?? swing.part(after: d, PagePull.buttons) }
     /// For a test that measures how long it takes
     public func marks() {
         guard pull == nil else { return }
@@ -75,24 +83,59 @@ import os
     /// The upper one comes from the right and has the corners of the screen; the other is pushed a third of the way, and into the dark.
     public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, buttons now: Buttons, _ page: () -> Void) {
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        if let zoom, pull == nil { grows(into: list, whole, ground: ground, zoom, page); return changes(into: list, now) }
         let part = pull?.part ?? swing.part, far = back ? part : 1 - part, wide = whole.width, x = snap(whole.minX + wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
         list.save()
         list.transform(CGAffineTransform(translationX: snap(-0.3 * wide * (1 - far)), y: 0))
         if back { page() } else { list.append(self.page) }
         list.restore()
-        list.fill(.rect(CGRect(x: whole.minX, y: whole.minY, width: x + 62 - whole.minX, height: whole.height)), .color(CGColor(gray: 0, alpha: 0.115 * (1 - far))))
+        list.fill(.rect(CGRect(x: whole.minX, y: whole.minY, width: far < 0 ? wide : x + 62 - whole.minX, height: whole.height)), .color(CGColor(gray: 0, alpha: 0.1 * (1 - far))))
         let edge = Outline.rounded(room, 62)
-        list.shadow(edge, .zero, sigma: 10, CGColor(gray: 0, alpha: 0.04), hollow: true)
+        list.shadow(edge, .zero, sigma: 12, CGColor(gray: 0, alpha: 0.04), hollow: true)
         list.save()
         list.clip(edge)
         list.fill(.rect(room), .color(ground))
         list.transform(CGAffineTransform(translationX: x - whole.minX, y: 0))
         if back { list.append(self.page) } else { page() }
         list.restore()
-        // Their buttons stay where they are, and become those of the other.
-        func faint(_ share: CGFloat, _ one: DisplayList) { guard share > 0 else { return }; if share < 1 { list.layer(opacity: share, filters: [.blur(4 * (1 - share))]) }; list.append(one); if share < 1 { list.restore() } }
-        for b in buttons where !now.contains(where: { $0.at == b.at }) { faint(1 - within(0.04, 0.19), b.list) }
-        for b in now { faint(buttons.contains { $0.at == b.at } ? 1 : within(0.09, 0.28), b.list) }
+        changes(into: list, now)
+    }
+    private func grows(into list: DisplayList, _ whole: CGRect, ground: CGColor, _ z: Zoom, _ page: () -> Void) {
+        let on = back ? 1 - swing.part : swing.part
+        func way(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * on }
+        let r = CGRect(x: way(z.room.minX, whole.minX), y: way(z.room.minY, whole.minY), width: max(1, way(z.room.width, whole.width)), height: max(1, way(z.room.height, whole.height))), k = r.width / max(whole.width, 1), edge = Outline.rounded(r, way(z.radius, 62))
+        if back { page() } else { list.append(self.page) }
+        list.fill(.rect(whole), .color(CGColor(gray: 0, alpha: 0.1 * on)))
+        list.save()
+        list.clip(edge)
+        list.fill(.rect(r), .color(ground))
+        list.save()
+        list.transform(CGAffineTransform(translationX: r.minX - whole.minX * k, y: r.minY - whole.minY * k).scaledBy(x: k, y: k))
+        if back { list.append(self.page) } else { page() }
+        list.restore()
+        // What it grows out of goes as it gets large.
+        if on < 0.5, z.room.width > 0 {
+            let s = r.width / z.room.width
+            list.layer(opacity: 1 - 2 * max(0, on), filters: [])
+            list.transform(CGAffineTransform(translationX: r.minX, y: r.minY).scaledBy(x: s, y: s))
+            list.append(z.source)
+            list.restore()
+        }
+        list.restore()
+    }
+    private func changes(into list: DisplayList, _ now: Buttons) {
+        // Their buttons stay where they are, and become those of the other: glass that comes or goes is a little larger, and what lies on it is blurred.
+        func faint(_ share: CGFloat, _ b: Button) {
+            guard share > 0 else { return }
+            guard share < 1 else { list.append(b.plate); return list.append(b.sign) }
+            let more = 1 + 0.15 * (1 - share)
+            list.save()
+            list.transform(CGAffineTransform(translationX: b.at.midX * (1 - more), y: b.at.midY * (1 - more)).scaledBy(x: more, y: more))
+            for (one, blur) in [(b.plate, 0), (b.sign, 4 * (1 - share))] { list.layer(opacity: share, filters: blur > 0 ? [.blur(blur)] : []); list.append(one); list.restore() }
+            list.restore()
+        }
+        for b in buttons where !now.contains(where: { $0.at == b.at }) { faint(1 - changed(after: 0.05), b) }
+        for b in now { faint(buttons.contains { $0.at == b.at } ? 1 : changed(after: 0.107), b) }
     }
 }
 

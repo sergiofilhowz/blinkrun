@@ -19,7 +19,8 @@ final class HostedBox: Box {
             view.keepsClear(of: e == .zero ? nil : e)
         } else { view.keepsClear(of: nil) }
         if let edge { surround(edge.view, g); g.canvas.add(edge.view, frame, g) }
-        let f = edge.map { frame.insetBy(dx: $0.by.width, dy: $0.by.height) } ?? frame
+        // It begins on a whole px.
+        let k = max(1, env.displayScale), all = edge.map { frame.insetBy(dx: $0.by.width, dy: $0.by.height) } ?? frame, f = CGRect(x: (all.minX * k + 1e-4).rounded() / k, y: (all.minY * k + 1e-4).rounded() / k, width: all.width, height: all.height)
         fits?(f.size)
         g.canvas.add(view, f, g)
     }
@@ -112,7 +113,7 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     if let d: Bool = e.told("autocorrectionDisabled") { v.autocorrectionType = d ? .no : .default }
     if let l: SubmitLabel = e.told("submitLabel") { v.returnKeyType = l.own }
     if e[told: "searchField"] != nil {
-        (v.enablesReturnKeyAutomatically, v.returnKeyType) = (true, e.told("submitLabel").map { (l: SubmitLabel) in l.own } ?? .search)
+        (v.enablesReturnKeyAutomatically, v.returnKeyType) = (e.told("searchField") != true, e.told("submitLabel").map { (l: SubmitLabel) in l.own } ?? .search)
         // No words are guessed for it.
         if e.told["autocorrectionDisabled"] == nil { v.autocorrectionType = .no }
     }
@@ -189,7 +190,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             guard let self else { return .zero }
             let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.001).rounded(.up) / px, border = field.borderStyle == .roundedRect
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
-            return CGSize(width: p.width ?? max(words, 10), height: border ? max(34, h + 12) : h)
+            return CGSize(width: p.width ?? max(words, 10), height: border ? max(34, h + 12) : words == 0 ? field.bare : h)
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
@@ -223,19 +224,19 @@ final class FieldOrArea<L: View>: OneNode {
     }
 }
 extension SecureField: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FieldNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: nil, prompt: t.prompt, label: t.label, secret: true, told: t.told) } } }
-extension TextEditor: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { AreaNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: t.selection, prompt: nil, grows: false) } } }
+extension TextEditor: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { AreaNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: t.selection, prompt: nil, grows: false, rich: t.rich) } } }
 
 /// Words over many lines: an editor, or a field that grows.
 final class AreaNode: Node {
-    struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: String?, grows: Bool }
+    struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: String?, grows: Bool; var rich: RichWords? }
     private let area = UITextView(frame: .zero), of: (Any) -> Given
     private lazy var ear = AreaEar(self)
     private var given: Given!, telling = false, spaced: CGFloat = 0
     init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> Given) { self.of = of; super.init(kind, up, host, env); area.delegate = ear; area.backgroundColor = .clear }
     override func take(_ v: Any, _ env: EnvironmentValues) { given = of(v); self.env = env; waiting = false; again() }
     override func again() {
-        var text = "", picked: TextSelection?
-        Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        var text = "", picked: TextSelection?, rich: (text: AttributedString, at: AttributedTextSelection?)?
+        Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue; rich = given.rich.map { ($0.text.wrappedValue, $0.selection?.wrappedValue) } } onChange: { [weak self] in self?.changedFromAnywhere() } }
         dress(area, env)
         area.isEditable = env.isEnabled
         (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, given.prompt, text, given.grows)
@@ -243,7 +244,10 @@ final class AreaNode: Node {
         let f = env.words
         if !same(area.font, f) { area.font = f; resize() }
         telling = true
-        if area.text != text { area.text = text; resize() }
+        if let rich {
+            let t = Text(rich.text).attributed(env)
+            if area.attributedText != t { let at = area.selectedRange; area.attributedText = t; area.selectedRange = at; resize() }
+        } else if area.text != text { area.text = text; resize() }
         let side: NSTextAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
         if spaced != env.lineSpacing || area.textAlignment != side { (spaced, area.textAlignment) = (env.lineSpacing, side); resize() }
         if spaced > 0 {
@@ -252,11 +256,30 @@ final class AreaNode: Node {
             area.typingAttributes[.paragraphStyle] = p
             area.textStorage.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: area.textStorage.length))
         }
-        if let r = picked?.range(in: text), area.selectedRange != r { area.selectedRange = r }
+        if let r = picked?.range(in: text) ?? rich.flatMap({ r in r.at.map { RichWords.range($0, in: r.text) } }), area.selectedRange != r { area.selectedRange = r }
+        if let rich { writes(rich.at ?? here(rich.text), rich.text) }
         telling = false
     }
-    func typed() { guard !telling else { return }; let now = area.text ?? ""; if given.text.wrappedValue != now { given.text.wrappedValue = now; if given.text.wrappedValue != now { changed() } }; resize() }
-    func picked() { guard !telling, let s = given.selection else { return }; typed(); s.wrappedValue = TextSelection(area.selectedRange, in: area.text) }
+    /// What is chosen in the editor, as a selection in an attributed text
+    private func here(_ t: AttributedString) -> AttributedTextSelection { Range(area.selectedRange, in: t).map { AttributedTextSelection(range: $0) } ?? AttributedTextSelection() }
+    /// The next letters look as the selection says.
+    private func writes(_ s: AttributedTextSelection, _ t: AttributedString) { area.typingAttributes = Text(AttributedString("x", attributes: s.typingAttributes(in: t))).attributed(env).attributes(at: 0, effectiveRange: nil) }
+    private func typed(_ r: RichWords) {
+        let old = r.text.wrappedValue, now = area.text ?? ""
+        if String(old.characters) != now { r.text.wrappedValue = RichWords.written(now, in: old, (r.selection?.wrappedValue ?? AttributedTextSelection(insertionPoint: old.endIndex)).typingAttributes(in: old)); if String(r.text.wrappedValue.characters) != now { changed() } }
+        resize()
+    }
+    func typed() { guard !telling else { return }; if let r = given.rich { return typed(r) }; let now = area.text ?? ""; if given.text.wrappedValue != now { given.text.wrappedValue = now; if given.text.wrappedValue != now { changed() } }; resize() }
+    func picked() {
+        if !telling, let r = given.rich {
+            typed(r)
+            let t = r.text.wrappedValue, s = here(t)
+            if let to = r.selection, to.wrappedValue.indices(in: t) != s.indices(in: t) { to.wrappedValue = s }
+            return writes(s, t)
+        }
+        guard !telling, let s = given.selection else { return }
+        typed(); s.wrappedValue = TextSelection(area.selectedRange, in: area.text)
+    }
     func focus() { host?.view.setNeedsLayout() }
     /// On a field that grows, Return is "done" when somebody waits for that.
     func enters(_ s: String) -> Bool { if given.grows, s == "\n", env[told: "submitLabel"] != nil, env[told: "onSubmit"] != nil { submit(env); return true }; return false }

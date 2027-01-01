@@ -1,0 +1,379 @@
+import Testing
+import SwiftUI
+import UIKit
+import WebKit
+
+/// Pages in a web view: what is loaded, whom it tells, and what its scripts and the app say to each other.
+@MainActor struct WebTests {
+    final class Ears: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKURLSchemeHandler {
+        var heard: [String] = [], pages: [String: String] = [:], refuses = "", rests: CheckedContinuation<Void, Never>?
+        lazy var web: WKWebView = {
+            let c = WKWebViewConfiguration()
+            c.websiteDataStore = .nonPersistent()
+            c.setURLSchemeHandler(self, forURLScheme: "app")
+            c.userContentController.add(self, name: "told")
+            also(c, self)
+            let w = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: c)
+            w.navigationDelegate = self
+            w.uiDelegate = self
+            return w
+        }()
+        let also: (WKWebViewConfiguration, Ears) -> Void
+        init(also: @escaping (WKWebViewConfiguration, Ears) -> Void = { _, _ in }) { self.also = also }
+        func goes(_ way: (WKWebView) -> Void) async { await withCheckedContinuation { rests = $0; way(web) } }
+        func rest() { rests?.resume(); rests = nil }
+        func show(_ html: String, base: String? = nil) async { await withCheckedContinuation { rests = $0; web.loadHTMLString(html, baseURL: base.flatMap { URL(string: $0) }) } }
+        func open(_ url: String) async { await withCheckedContinuation { rests = $0; web.load(URLRequest(url: URL(string: url)!)) } }
+        func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            let url = a.request.url!.absoluteString
+            heard.append("may \(url) \(a.navigationType.rawValue)")
+            decisionHandler(url == refuses ? .cancel : .allow)
+            if url == refuses { rest() }
+        }
+        func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { heard.append("starts \(w.url!.absoluteString) \(w.isLoading)") }
+        func webView(_ w: WKWebView, didCommit n: WKNavigation!) { heard.append("commits") }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { heard.append("finishes \(w.title!) \(w.isLoading)"); rest() }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: any Error) { heard.append("fails \((e as NSError).domain) \((e as NSError).code)"); rest() }
+        func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { heard.append("\(m.name) \(m.body)") }
+        func webView(_ w: WKWebView, start t: any WKURLSchemeTask) {
+            let url = t.request.url!
+            guard let page = pages[url.path] else { return t.didFailWithError(NSError(domain: "Mine", code: 7)) }
+            t.didReceive(URLResponse(url: url, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
+            t.didReceive(Data(page.utf8))
+            t.didFinish()
+        }
+        func webView(_ w: WKWebView, stop t: any WKURLSchemeTask) {}
+        var opens = false, windows: [WKWebView] = []
+        func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            heard.append("window \(a.navigationType.rawValue) \(a.targetFrame == nil) \(windowFeatures.width ?? 0)")
+            guard opens else { return nil }
+            let w = WKWebView(frame: CGRect(x: 0, y: 0, width: 200, height: 200), configuration: c)
+            w.navigationDelegate = self
+            w.uiDelegate = self
+            windows.append(w)
+            return w
+        }
+        func webViewDidClose(_ w: WKWebView) { heard.append("closes \(w.title!)"); rest() }
+        func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) { heard.append("asks \(m)"); completionHandler(true) }
+    }
+
+    @Test func aPageOfWords() async throws {
+        let e = Ears()
+        #expect(e.web.url == nil && !e.web.isLoading)
+        await e.show("<title>Words</title><p id=p>in it</p>")
+        #expect(e.heard == ["may about:blank -1", "starts about:blank true", "commits", "finishes Words false"])
+        #expect(e.web.url?.absoluteString == "about:blank")
+        #expect(try await e.web.evaluateJavaScript("document.getElementById('p').textContent") as? String == "in it")
+    }
+
+    @Test func valuesOfScripts() async throws {
+        let e = Ears()
+        await e.show("<p>")
+        #expect(try await e.web.evaluateJavaScript("[1, 'two', null, {three: true}]") as? NSArray == [1, "two", NSNull(), ["three": true]])
+        #expect(try await e.web.evaluateJavaScript("undefined") == nil)
+        #expect(try await e.web.evaluateJavaScript("new Date(1500)") as? Date == Date(timeIntervalSince1970: 1.5))
+        #expect(try await e.web.callAsyncJavaScript("return a + await new Promise(r => setTimeout(() => r(b.c), 5))", arguments: ["a": 1, "b": ["c": 2]], contentWorld: .page) as? Int == 3)
+        await #expect { try await e.web.evaluateJavaScript("nothing.there") } throws: {
+            ($0 as? WKError)?.code == .javaScriptExceptionOccurred && ($0 as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String == "ReferenceError: Can't find variable: nothing"
+        }
+        await #expect { try await e.web.evaluateJavaScript("document") } throws: { ($0 as? WKError)?.code == .javaScriptResultTypeIsUnsupported }
+    }
+
+    @Test func messagesAndQuestions() async throws {
+        let e = Ears()
+        e.web.configuration.userContentController.addUserScript(WKUserScript(source: "webkit.messageHandlers.told.postMessage('first')", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        await e.show("<script>webkit.messageHandlers.told.postMessage(confirm('sure?') ? 'yes' : 'no')</script>")
+        #expect(e.heard.filter { !$0.hasPrefix("may") } == ["starts about:blank true", "commits", "told first", "asks sure?", "told yes", "finishes  false"])
+    }
+
+    @Test func pagesOfTheApp() async throws {
+        let e = Ears()
+        e.pages = ["/one": "<title>One</title><a href=two>two</a>", "/two": "<title>Two</title>"]
+        await e.open("app://here/one")
+        await withCheckedContinuation { e.rests = $0; e.web.evaluateJavaScript("document.links[0].click()") }
+        #expect(e.web.canGoBack && !e.web.canGoForward && e.web.title == "Two")
+        #expect(e.web.backForwardList.backList.map(\.url.absoluteString) == ["app://here/one"] && e.web.backForwardList.currentItem?.title == "Two")
+        await withCheckedContinuation { e.rests = $0; #expect(e.web.goBack() != nil) }
+        #expect(e.heard == ["may app://here/one -1", "starts app://here/one true", "commits", "finishes One false", "may app://here/two 0", "starts app://here/two true", "commits", "finishes Two false", "may app://here/one 2", "starts app://here/one true", "commits", "finishes One false"])
+        #expect(e.web.canGoForward && e.web.backForwardList.forwardItem?.title == "Two")
+        e.heard = []
+        await e.open("app://here/three")
+        e.refuses = "app://here/two"
+        await e.open("app://here/two")
+        #expect(e.heard == ["may app://here/three -1", "starts app://here/three true", "fails Mine 7", "may app://here/two -1"])
+        #expect(e.web.url?.absoluteString == "app://here/one" && !e.web.isLoading)
+    }
+
+    /// A scheme of the app's has places like any other, as apps made of web pages need.
+    @Test func originsOfTheAppsSchemes() async throws {
+        let e = Ears()
+        e.pages = ["/": "<title>Home</title>", "/data": "42"]
+        await e.open("app://here/")
+        func say(_ s: String) async -> String { do { return String(describing: try await e.web.callAsyncJavaScript(s, contentWorld: .page) ?? "nil") } catch { return (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? "\(error)" } }
+        #expect(await say("return [location.origin, self.origin, isSecureContext, new URL('app://there:8/x').origin].join()") == "app://here,app://here,true,app://there:8")
+        #expect(await say("return (await fetch('data')).text()") == "42")
+        #expect(await say("localStorage.setItem('a', 'b'); return localStorage.a") == "b")
+        #expect(await say("document.cookie = 'a=b'; return document.cookie") == "")
+        #expect(await say("return (await fetch('app://there/data')).text()") == "TypeError: Load failed")
+    }
+
+    @Test func framesOfAPage() async throws {
+        let e = Ears()
+        e.pages = ["/outer": "<title>Outer</title><iframe name=inner src='app://other/inner'></iframe><iframe srcdoc='<p>hi'></iframe><iframe></iframe><a target=inner href='app://other/second'>in</a>",
+                   "/inner": "<script>webkit.messageHandlers.told.postMessage('from ' + location.href)</script>", "/second": "second"]
+        await e.open("app://here/outer")
+        #expect(e.heard.filter { $0.hasPrefix("may") || $0.hasPrefix("told") } == ["may app://here/outer -1", "may app://other/inner -1", "told from app://other/inner"])
+        #expect(e.heard.last == "finishes Outer false")
+        e.heard = []
+        #expect(try await e.web.evaluateJavaScript("document.links[0].click(); frames.length") as? Int == 3)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(e.heard == ["may app://other/second 0"])
+    }
+
+    @Test func whatPagesLeaveBehind() async throws {
+        let e = Ears(), store = e.web.configuration.websiteDataStore
+        let given = HTTPCookie(properties: [.name: "given", .value: "1", .domain: "www.example.com", .path: "/"])!
+        // Before there is a page, and with one.
+        await store.httpCookieStore.setCookie(given)
+        #expect(await store.httpCookieStore.allCookies().map(\.name) == ["given"])
+        await e.show("<script>document.cookie = 'mine=2; path=/; max-age=1000'; localStorage.a = 'b'; webkit.messageHandlers.told.postMessage(document.cookie)</script>", base: "https://www.example.com/")
+        #expect(e.heard.last { $0.hasPrefix("told") } == "told given=1; mine=2")
+        let all = await store.httpCookieStore.allCookies().sorted { $0.name < $1.name }
+        #expect(all.map(\.name) == ["given", "mine"] && all.map(\.isSessionOnly) == [true, false] && all[1].domain == "www.example.com")
+        let kinds = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await store.dataRecords(ofTypes: kinds)
+        #expect(records.map(\.displayName) == ["example.com"] && records.first?.dataTypes == [WKWebsiteDataTypeCookies, WKWebsiteDataTypeLocalStorage])
+        await store.httpCookieStore.deleteCookie(all[0])
+        #expect(try await e.web.evaluateJavaScript("document.cookie") as? String == "mine=2")
+        await store.removeData(ofTypes: kinds, modifiedSince: .distantPast)
+        #expect(await store.dataRecords(ofTypes: kinds).isEmpty)
+        #expect(try await e.web.evaluateJavaScript("document.cookie + localStorage.length") as? String == "0")
+    }
+
+    @Test func picturesAndWords() async throws {
+        let e = Ears()
+        await e.show("<meta name=viewport content='width=device-width'><body style='margin:0;background:#00f'><div style='background:#f00;height:100px'></div><p style='margin-top:2000px'>far away</p>")
+        let c = WKSnapshotConfiguration()
+        c.rect = CGRect(x: 0, y: 90, width: 20, height: 20)
+        let i = try await e.web.takeSnapshot(configuration: c)
+        #expect(i.size == CGSize(width: 20, height: 20))
+        func colour(_ x: Int, _ y: Int) -> [UInt8] {
+            var dot: [UInt8] = [0, 0, 0, 0]
+            let d = CGContext(data: &dot, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            d.draw(i.cgImage!.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return dot
+        }
+        #expect(colour(2, 2) == [255, 0, 0, 255] && colour(2, i.cgImage!.height - 2) == [0, 0, 255, 255])
+        #expect(try await e.web.find("FAR away").matchFound)
+        #expect(try await e.web.evaluateJavaScript("getSelection() + ''") as? String == "far away")
+        #expect(e.web.scrollView.contentOffset.y > 1000)
+        #expect(!(try await e.web.find("nowhere").matchFound))
+    }
+
+    /// Variables of an app's scripts are out of the page's sight, and the other way round; the document is the same for both.
+    @Test func worldsOfScripts() async throws {
+        let mine = WKContentWorld.world(name: "mine")
+        let e = Ears(also: { c, e in
+            c.userContentController.addUserScript(WKUserScript(source: "var fromMine = 1; webkit.messageHandlers.mine.postMessage(typeof fromPage + ' ' + (window === globalThis && document.defaultView === window))", injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: mine))
+            c.userContentController.add(e, contentWorld: mine, name: "mine")
+        })
+        await e.show("<body onclick='clicked = typeof fromMine'><script>var fromPage = 1; addEventListener('ping', () => { heard = typeof fromMine })</script>")
+        #expect(e.heard.last { $0.hasPrefix("mine") } == "mine undefined true")
+        #expect(try await e.web.evaluateJavaScript("typeof fromMine + typeof webkit.messageHandlers.mine") as? String == "undefinedundefined")
+        #expect(try await e.web.callAsyncJavaScript("dispatchEvent(new Event('ping')); document.body.click(); return [typeof fromPage, typeof fromMine, typeof clicked]", arguments: [:], in: nil, contentWorld: mine) as? [String] == ["undefined", "number", "undefined"])
+        #expect(try await e.web.evaluateJavaScript("heard + clicked") as? String == "undefinedundefined")
+        #expect(try await e.web.evaluateJavaScript("typeof fromPage + typeof fromMine", in: nil, contentWorld: .defaultClient) as? String == "undefinedundefined")
+    }
+
+    /// What an app gives as a page is no place to go back to, and the address it was given with is what is loaded again.
+    @Test func whatIsNoPlaceOfTheHistory() async throws {
+        let e = Ears()
+        e.pages = ["/one": "1", "/two": "2", "/three": "3"]
+        await e.open("app://site/one")
+        await e.open("app://site/two")
+        await e.show("<title>given</title>", base: "app://site/given")
+        #expect(e.web.title == "given" && e.web.url?.path() == "/given" && e.web.canGoBack && !e.web.canGoForward)
+        #expect(e.web.backForwardList.currentItem?.url.path() == "/two" && e.web.backForwardList.backList.map { $0.url.path() } == ["/one"])
+        await e.goes { $0.goBack() }
+        #expect(e.web.url?.path() == "/one")
+        await e.show("<title>given</title>")
+        #expect(!e.web.canGoBack)
+        await e.goes { $0.reload() }
+        #expect(e.web.url?.absoluteString == "about:blank" && e.web.title == "")
+        await e.open("app://site/three")
+        #expect(e.web.backForwardList.backList.map { $0.url.path() } == ["/one"])
+    }
+
+    struct Mine: URLSchemeHandler {
+        func reply(for r: URLRequest) -> AsyncThrowingStream<URLSchemeTaskResult, any Error> {
+            AsyncThrowingStream { c in
+                guard r.url!.path() == "/one" else { return c.finish(throwing: NSError(domain: "Mine", code: 7)) }
+                c.yield(.response(URLResponse(url: r.url!, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8")))
+                c.yield(.data(Data("<title>One</title><meta name=viewport content='width=device-width'><body style='margin:0;height:3000px'>".utf8)))
+                c.finish()
+            }
+        }
+    }
+    struct Asks: WebPage.NavigationDeciding, WebPage.DialogPresenting {
+        func decidePolicy(for a: WebPage.NavigationAction, preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy { a.request.url!.path() == "/no" ? .cancel : .allow }
+        func handleJavaScriptConfirm(message: String, initiatedBy f: WebPage.FrameInfo) async -> WebPage.JavaScriptConfirmResult { message == "sure?" && f.isMainFrame ? .ok : .cancel }
+    }
+    @Test func aPageOfSwiftUI() async throws {
+        var c = WebPage.Configuration()
+        c.websiteDataStore = .nonPersistent()
+        c.urlSchemeHandlers[URLScheme("app")!] = Mine()
+        let page = WebPage(configuration: c, navigationDecider: Asks(), dialogPresenter: Asks())
+        #expect(page.url == nil && page.title == "" && !page.isLoading && page.backForwardList.currentItem == nil)
+        func events(_ n: some AsyncSequence<WebPage.NavigationEvent, any Error>) async -> [String] {
+            var all: [String] = []
+            do { for try await e in n { all.append("\(e)") } } catch WebPage.NavigationError.failedProvisionalNavigation(let e) { all.append("fails \((e as NSError).domain) \((e as NSError).code)") } catch { all.append("\(error)") }
+            return all
+        }
+        #expect(await events(page.load(URL(string: "app://site/one"))) == ["startedProvisionalNavigation", "committed", "finished"])
+        #expect(page.title == "One" && page.url?.path() == "/one" && page.estimatedProgress == 1 && page.backForwardList.currentItem?.title == "One")
+        #expect(await events(page.load(URL(string: "app://site/two"))) == ["startedProvisionalNavigation", "fails Mine 7"])
+        #expect(await events(page.load(nil as URL?)) == ["invalidURL"])
+        #expect(try await page.callJavaScript("return [a, confirm('sure?'), confirm('really?')]", arguments: ["a": 2]) as? [Int] == [2, 1, 0])
+
+        // In a view, which scrolls it where the app says and tells where it is.
+        let window = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene), heights = Heights()
+        window.rootViewController = UIHostingController(rootView: WebView(page).ignoresSafeArea().webViewScrollPosition(.constant(ScrollPosition(y: 700))).webViewOnScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, y in heights.all.append(y) })
+        window.isHidden = false
+        var at = 0
+        for _ in 0 ..< 100 where at < 600 { try await Task.sleep(for: .milliseconds(10)); at = try await page.callJavaScript("return Math.round(scrollY)") as! Int }
+        #expect(at >= 600 && at <= 700 + 62)
+        #expect(try await page.callJavaScript("scrollTo(0, 900); return innerWidth") as? Int == Int(window.bounds.width))
+        for _ in 0 ..< 100 where (heights.all.last ?? 0) < 800 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect((heights.all.last ?? 0) >= 800)
+    }
+    final class Heights { var all: [CGFloat] = [] }
+
+    /// A page's letters of the system are those of the app, and it finds no font that an iPhone hasn't.
+    /// A script has the window that the app gives it at once, and each page reaches into the other.
+    @Test func rulesOfWhatPagesLoad() async throws {
+        let store = WKContentRuleListStore(url: FileManager.default.temporaryDirectory.appending(path: "rules"))!, e = Ears()
+        func rules(_ all: String...) async -> String {
+            do {
+                let l = try await store.compileContentRuleList(forIdentifier: "one/two", encodedContentRuleList: "[" + all.joined(separator: ",") + "]")!
+                e.web.configuration.userContentController.removeAllContentRuleLists()
+                e.web.configuration.userContentController.add(l)
+                return l.identifier
+            } catch { return (error as NSError).userInfo[NSHelpAnchorErrorKey] as? String ?? "\(error)" }
+        }
+        func rule(_ filter: String, _ more: String = "", does: String = "block", _ selector: String = "") -> String { "{\"trigger\":{\"url-filter\":\"\(filter)\"\(more)},\"action\":{\"type\":\"\(does)\"\(selector)}}" }
+        // Which of these the page gets
+        let all = ["/a.js", "/b/x.js", "/B.JS", "/aab", "/c?d=1", "/"]
+        for u in all { e.pages[String(u.prefix { $0 != "?" })] = "<p class=ad>Words<p id=b>More" }
+        func gets() async throws -> String { try await e.web.callAsyncJavaScript("let out = []; for (const u of all) { try { await fetch(u); out.push(u) } catch { out.push('-') } } return out.join(' ')", arguments: ["all": all], contentWorld: .page) as! String }
+        await e.open("app://here/")
+        #expect(try await gets() == "/a.js /b/x.js /B.JS /aab /c?d=1 /")
+        #expect(await rules(rule("\\\\.js$")) == "one/two")
+        #expect(try await gets() == "- - - /aab /c?d=1 /")
+        _ = await rules(rule("\\\\.js$", ",\"url-filter-is-case-sensitive\":true"), rule("^app://[a-z]+/a(ab)?$"), rule("\\\\?d=[0-9]*"))
+        #expect(try await gets() == "- - /B.JS - - /")
+        _ = await rules(rule(".*"), rule("/b", does: "ignore-previous-rules"), rule("/(b/)?x"))
+        #expect(try await gets() == "- - /B.JS - - -")
+        _ = await rules(rule(".*", ",\"if-domain\":[\"there\"]"), rule("aab", ",\"unless-domain\":[\"*here\"]"), rule("/c", ",\"resource-type\":[\"image\",\"script\"]"), rule("B", ",\"load-type\":[\"third-party\"]"))
+        #expect(try await gets() == "/a.js /b/x.js /B.JS /aab /c?d=1 /")
+        // What is hidden stays there.
+        _ = await rules(rule(".*", ",\"resource-type\":[\"document\"]", does: "css-display-none", ",\"selector\":\".ad\""))
+        await e.open("app://here/")
+        #expect(try await e.web.evaluateJavaScript("document.querySelector('.ad').offsetHeight + ' ' + (b.offsetHeight > 0)") as? String == "0 true")
+        e.heard = []
+        _ = await rules(rule("aab", ",\"resource-type\":[\"top-document\"]"))
+        await e.open("app://here/aab")
+        #expect(e.heard == ["may app://here/aab -1", "starts app://here/aab true", "fails WebKitErrorDomain 104"])
+        #expect(await rules(rule("a|b")) == "Rule list compilation failed: Invalid or unsupported regular expression.")
+        #expect(await rules(rule("a", does: "nothing")) == "Rule list compilation failed: Invalid action type.")
+        #expect(try await store.contentRuleList(forIdentifier: "one/two")?.identifier == "one/two")
+        #expect(await store.availableIdentifiers() == ["one/two"])
+        try await store.removeContentRuleList(forIdentifier: "one/two")
+        #expect(await store.availableIdentifiers() == [])
+    }
+
+    @Test func whoThePagesSayTheyAre() async throws {
+        let e = Ears { c, _ in c.applicationNameForUserAgent = "Mine/1"; c.preferences.minimumFontSize = 20 }
+        func asks(_ s: String) async throws -> String { try await e.web.evaluateJavaScript(s) as? String ?? "nothing" }
+        await e.show("<p id=p style='font-size: 9px'>small<b id=b style='font-size: 30px'>large", base: "https://example.com/")
+        #expect(try await asks("navigator.userAgent").hasSuffix("Gecko) Mine/1"))
+        #expect(try await asks("getComputedStyle(p).fontSize + ' ' + getComputedStyle(b).fontSize") == "20px 30px")
+        e.web.customUserAgent = "Nobody"
+        #expect(try await asks("navigator.userAgent") == "Nobody")
+        e.web.customUserAgent = nil
+        #expect(try await asks("navigator.userAgent").hasPrefix("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)"))
+        #expect(try await asks("document.cookie = 'a=1'; document.cookie") == "a=1")
+        await e.web.configuration.websiteDataStore.httpCookieStore.setCookiePolicy(.disallow)
+        #expect(try await asks("document.cookie = 'b=2'; document.cookie") == "a=1")
+    }
+
+    @Test func windowsOfPages() async throws {
+        let e = Ears()
+        e.pages = ["/one": "<title>One</title><a id=a target=_blank rel=opener href='app://x/two'>a</a>", "/two": "<title>Two</title><script>opener.said = 'from two'</script>"]
+        await e.open("app://x/one")
+        e.heard = []
+        #expect(try await e.web.evaluateJavaScript("String(window.open('app://x/two', 'x', 'width=100'))") as? String == "null")
+        #expect(e.heard == ["window -1 true 100"])
+        (e.opens, e.heard) = (true, [])
+        #expect(try await e.web.evaluateJavaScript("var w = open('', 'named'); w.document.body.textContent = 'written'; w.document.body.textContent") as? String == "written")
+        #expect(e.heard == ["window -1 true 0"])
+        let own = try #require(e.windows.first)
+        #expect(try await own.evaluateJavaScript("document.body.textContent + name") as? String == "writtennamed")
+        e.heard = []
+        await e.goes { _ in e.web.evaluateJavaScript("w.location = 'app://x/two'; 0") }
+        #expect(e.heard == ["may app://x/two -1", "starts app://x/two true", "commits", "finishes Two false"])
+        #expect(try await e.web.evaluateJavaScript("[said, w.document.title, w.closed].join()") as? String == "from two,Two,false")
+        e.heard = []
+        await e.goes { _ in e.web.evaluateJavaScript("w.close()") }
+        #expect(e.heard == ["closes Two"])
+        e.heard = []
+        await e.goes { _ in e.web.evaluateJavaScript("a.click()") }
+        #expect(e.heard == ["may app://x/two 0", "window 0 true 0", "may app://x/two -1", "starts app://x/two true", "commits", "finishes Two false"])
+        (e.refuses, e.heard) = ("app://x/two", [])
+        await e.goes { _ in e.web.evaluateJavaScript("a.click()") }
+        #expect(e.heard == ["may app://x/two 0"] && e.windows.count == 2)
+    }
+
+    @Test func lettersOfAPage() async throws {
+        let e = Ears(), words = "Hamburgefonstiv AVATAR 0123, To you."
+        await e.show("<meta name=viewport content='width=device-width'><span id=s style='white-space:nowrap'>\(words)</span>")
+        func wide(_ font: String) async throws -> Double { try await e.web.callAsyncJavaScript("s.style.font = font; return s.getBoundingClientRect().width", arguments: ["font": font], contentWorld: .page) as! Double }
+        for (size, weight, css) in [(13, UIFont.Weight.regular, 400), (17, .regular, 400), (17, .bold, 700), (28, .regular, 400)] {
+            let ours = (words as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: CGFloat(size), weight: weight)]).width
+            #expect(abs(try await wide("\(css) \(size)px -apple-system") - ours) < 1, "\(size) \(css)")
+        }
+        #expect(try await wide("16px nobody") == wide("16px Times"))
+        #expect(try await wide("16px Inter, Helvetica") == wide("16px Arial"))
+        #expect(try await wide("16px Courier") > wide("16px Helvetica"))
+    }
+
+    /// A delegate that has the files itself
+    final class Files: NSObject, WKUIDelegate {
+        var file: URL?, asked: [String] = []
+        func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping @MainActor ([URL]?) -> Void) {
+            asked.append("\(p.allowsMultipleSelection) \(p.allowsDirectories) \(f.isMainFrame)")
+            done(file.map { [$0] })
+        }
+    }
+    @Test func filesOfTheApps() async throws {
+        let e = Ears(), d = Files()
+        e.web.uiDelegate = d
+        await e.show("""
+            <input type=file id=one><input type=file multiple id=many><script>
+            var said = []
+            for (const i of [one, many]) for (const k of ['input', 'change', 'cancel']) i.addEventListener(k, () => said.push(i.id + ' ' + k))
+            </script>
+            """)
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("letter.txt")
+        try "Dear all".write(to: u, atomically: true, encoding: .utf8)
+        d.file = u
+        _ = try await e.web.evaluateJavaScript("one.click()")
+        let text = try await e.web.callAsyncJavaScript("while (!one.files.length) await new Promise(r => setTimeout(r, 10)); const f = one.files[0]; return [f.name, f.type, f.size, await f.text(), one.value, said.join()].join(' ')", contentWorld: .page)
+        #expect(text as? String == "letter.txt text/plain 8 Dear all C:\\fakepath\\letter.txt one input,one change")
+        // None
+        d.file = nil
+        _ = try await e.web.evaluateJavaScript("said = []; many.click()")
+        let none = try await e.web.callAsyncJavaScript("await new Promise(r => setTimeout(r, 100)); return many.files.length + ' ' + said.join()", contentWorld: .page)
+        #expect(none as? String == "0 many cancel")
+        #expect(d.asked == ["false false true", "true false true"])
+    }
+}

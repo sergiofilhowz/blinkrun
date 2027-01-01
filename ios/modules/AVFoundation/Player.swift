@@ -1,8 +1,11 @@
+@_spi(Modules) import AVFAudio
 import CoreGraphics
 import Foundation
 
 // A player goes along what it plays by the clock, as far as its item says that it is long. Nothing is heard of it.
 
+open class AVAudioMixInputParameters: NSObject, @unchecked Sendable { open var trackID: Int32 = 0 }
+open class AVAudioMix: NSObject, @unchecked Sendable { open var inputParameters: [AVAudioMixInputParameters] { [] }; public override init() { super.init() } }
 public final class AVPlayerItemErrorLogEvent: NSObject { public let errorStatusCode = 0, errorDomain = "", errorComment: String? = nil }
 public final class AVPlayerItemErrorLog: NSObject { public let events: [AVPlayerItemErrorLogEvent] = [] }
 public let AVPlayerItemFailedToPlayToEndTimeErrorKey = "AVPlayerItemFailedToPlayToEndTimeErrorKey"

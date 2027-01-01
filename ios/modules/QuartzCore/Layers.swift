@@ -6,6 +6,12 @@ public func CACurrentMediaTime() -> CFTimeInterval { ProcessInfo.processInfo.sys
 @_foreign public struct CATransform3D: Equatable, Sendable {
     public var m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44: CGFloat
     public init() { (m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }
+    public init(m11: CGFloat, m12: CGFloat, m13: CGFloat, m14: CGFloat, m21: CGFloat, m22: CGFloat, m23: CGFloat, m24: CGFloat, m31: CGFloat, m32: CGFloat, m33: CGFloat, m34: CGFloat, m41: CGFloat, m42: CGFloat, m43: CGFloat, m44: CGFloat) {
+        self.m11 = m11; self.m12 = m12; self.m13 = m13; self.m14 = m14
+        self.m21 = m21; self.m22 = m22; self.m23 = m23; self.m24 = m24
+        self.m31 = m31; self.m32 = m32; self.m33 = m33; self.m34 = m34
+        self.m41 = m41; self.m42 = m42; self.m43 = m43; self.m44 = m44
+    }
     public init(_ t: CGAffineTransform) { (m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44) = (t.a, t.b, 0, 0, t.c, t.d, 0, 0, 0, 0, 1, 0, t.tx, t.ty, 0, 1) }
     public var flat: CGAffineTransform { CGAffineTransform(a: m11, b: m12, c: m21, d: m22, tx: m41, ty: m42) }
 }
@@ -30,6 +36,11 @@ public func CATransform3DIsIdentity(_ t: CATransform3D) -> Bool { t == CATransfo
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let layerMinXMinYCorner = Self(rawValue: 1), layerMaxXMinYCorner = Self(rawValue: 2), layerMinXMaxYCorner = Self(rawValue: 4), layerMaxXMaxYCorner = Self(rawValue: 8)
+}
+@_foreign public struct CAEdgeAntialiasingMask: OptionSet, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let layerLeftEdge = Self(rawValue: 1), layerRightEdge = Self(rawValue: 2), layerBottomEdge = Self(rawValue: 4), layerTopEdge = Self(rawValue: 8)
 }
 
 public protocol CAAction {
@@ -59,6 +70,8 @@ extension CALayerDelegate {
 /// The turn in which what is on the screen is laid out: after what asked for it, and 120 times a second at most. UIKit says what
 /// `pass` is once a window shows. It lays out; pixels are only made for who asks for them.
 @_spi(Modules) public enum Frame {
+    /// Something goes on by itself for as long as it is there, as a game does, and nobody waits for that to end.
+    nonisolated(unsafe) public static var plays = false
     nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
     nonisolated(unsafe) private static var asked = false, last = 0.0
     nonisolated(unsafe) static var isPassing = false
@@ -185,7 +198,7 @@ extension CALayerDelegate {
     // MARK: Look
     open var opacity: Float = 1 { didSet { if opacity != oldValue { turned("opacity", oldValue) } } }
     open var isHidden = false { didSet { if isHidden != oldValue { turned("hidden", oldValue) } } }
-    open var masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false
+    open var masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false, edgeAntialiasingMask: CAEdgeAntialiasingMask = [.layerLeftEdge, .layerRightEdge, .layerBottomEdge, .layerTopEdge]
     /// A radius of its own for each corner, from the top left clockwise, for the system's own plates.
     @_spi(Modules) public var corners: [CGFloat]?
     open var backgroundColor: CGColor? { didSet { if backgroundColor != oldValue { turned("backgroundColor", oldValue) } } }
@@ -199,10 +212,12 @@ extension CALayerDelegate {
     open var shadowOffset = CGSize(width: 0, height: -3) { didSet { if shadowOffset != oldValue { turned("shadowOffset", oldValue) } } }
     open var shadowRadius: CGFloat = 3 { didSet { if shadowRadius != oldValue { turned("shadowRadius", oldValue) } } }
     open var shadowPath: CGPath?
+    /// Draws what is in it, with something before and after that.
+    @_spi(Modules) public var around: ((CALayer, DisplayList, (DisplayList) -> Void) -> Void)?
     open var mask: CALayer?, compositingFilter: Any?, filters: [Any]?, name: String?, style: [AnyHashable: Any]?
     open var contents: Any? { didSet { if (contents as AnyObject?) !== (oldValue as AnyObject?) { turned("contents", oldValue) } } }
     open var contentsScale: CGFloat = 1, contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1), contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1), contentsGravity = CALayerContentsGravity.resize
-    open var contentsFormat = CALayerContentsFormat.automatic, magnificationFilter = CALayerContentsFilter.linear, minificationFilter = CALayerContentsFilter.linear
+    open var contentsFormat = CALayerContentsFormat.automatic, magnificationFilter = CALayerContentsFilter.linear, minificationFilter = CALayerContentsFilter.linear, minificationFilterBias: Float = 0
     open var shouldRasterize = false, rasterizationScale: CGFloat = 1, drawsAsynchronously = false, needsDisplayOnBoundsChange = false, wantsExtendedDynamicRangeContent = false
     open weak var delegate: (any CALayerDelegate)?
 
@@ -305,7 +320,8 @@ extension CALayerDelegate {
     open var speed: Float = 1 { didSet { if speed != oldValue { watchAll() } } }
     open var timeOffset: CFTimeInterval = 0 { didSet { if timeOffset != oldValue { watchAll() } } }
     open var beginTime: CFTimeInterval = 0 { didSet { if beginTime != oldValue { watchAll() } } }
-    open var duration: CFTimeInterval = 0, repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
+    open var duration: CFTimeInterval = .infinity { didSet { setNeedsLayout() } }
+    open var repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
 
     open func add(_ animation: CAAnimation, forKey key: String?) {
         let own = animation.copied()
@@ -447,6 +463,8 @@ extension CALayerDelegate {
         (opacity, isHidden, masksToBounds, backgroundColor, cornerRadius, cornerCurve, maskedCorners) = (o.opacity, o.isHidden, o.masksToBounds, o.backgroundColor, o.cornerRadius, o.cornerCurve, o.maskedCorners)
         (borderWidth, borderColor, shadowColor, shadowOpacity, shadowOffset, shadowRadius, shadowPath) = (o.borderWidth, o.borderColor, o.shadowColor, o.shadowOpacity, o.shadowOffset, o.shadowRadius, o.shadowPath)
         (contents, contentsScale, contentsRect, contentsCenter, contentsGravity) = (o.contents, o.contentsScale, o.contentsRect, o.contentsCenter, o.contentsGravity)
+        (magnificationFilter, minificationFilter, minificationFilterBias, compositingFilter) = (o.magnificationFilter, o.minificationFilter, o.minificationFilterBias, o.compositingFilter)
+        (allowsEdgeAntialiasing, edgeAntialiasingMask, shouldRasterize, rasterizationScale, isDoubleSided) = (o.allowsEdgeAntialiasing, o.edgeAntialiasingMask, o.shouldRasterize, o.rasterizationScale, o.isDoubleSided)
     }
     open func model() -> Self { self }
     open func convertTime(_ t: CFTimeInterval, from other: CALayer?) -> CFTimeInterval { clock(other?.unclock(t) ?? t) }

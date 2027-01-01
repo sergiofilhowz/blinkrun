@@ -1,0 +1,203 @@
+import net
+import net::cookies
+import net::url
+import net::ws
+import std
+import web
+
+// WebSockets of pages.
+
+struct Socket {
+    view: u32,
+    url: url::Url,
+    origin: url::Origin,
+    top_site: String,
+    wire: u64,
+    stop: std::Stop,
+    is_open: bool,
+}
+
+fn (e: mut Engine)->open_socket(
+    store: u32,
+    view: u32,
+    id: u32,
+    address: String,
+    protocols: own List<String>,
+) {
+    let target: ?url::Url = url::Url.parse(address, null)
+    let it: ?View = e.views.get(view)
+    if target == null || it == null {
+        e->deliver(view, web::IoEvent.SocketFailed{ id: id })
+        return
+    }
+    if e.is_cut_off(target) {
+        e->deliver(view, web::IoEvent.Failed{ id: id, text: "net::ERR_INTERNET_DISCONNECTED" })
+        return
+    }
+    if it.rules.len() > 0 {
+        let wanted: Wanted = it.wanted(target, KIND_SOCKET, web::MAIN_FRAME, "GET")
+        if e.judge(it, wanted).is_blocked {
+            e->deliver(view, web::IoEvent.SocketFailed{ id: id })
+            return
+        }
+    }
+    let origin: url::Origin = it.tab.page.address.origin()
+    let top_site: String = cookies::site_of(origin)
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null {
+        return
+    }
+    home.session.who.user_agent = it.tab.page.user_agent().clone()
+    var request: net::Request = home.session->socket_request(
+        target,
+        origin,
+        protocols,
+        top_site,
+        false,
+        e.now / 1000,
+    )
+    let wire: u64 = e.next_wire
+    e.next_wire += 1
+    request.id = wire
+    let stop = std::Stop.new()
+    let for_task: std::Stop = stop.after(0s)
+    e.sockets->put(
+        flight_key(store, id),
+        Socket{
+            view: view,
+            url: own target,
+            origin: own origin,
+            top_site: own top_site,
+            wire: wire,
+            stop: own stop,
+            is_open: false,
+        },
+    )
+    e.wires->put(wire, Wire.Socket{ store: store, id: id })
+    e.errands->push(
+        Errand.OpenSocket{ request: own request, protocols: own protocols, stop: own for_task },
+    )
+}
+
+fn (e: Engine).socket(store: u32, id: u32) ?Socket in e {
+    return e.sockets.get(flight_key(store, id))
+}
+
+fn (e: mut Engine)->send_in_socket(store: u32, id: u32, is_binary: bool, bytes: []u8) {
+    let socket: ?Socket = e.socket(store, id)
+    if socket == null {
+        return
+    }
+    let message: ws::Message
+    if is_binary {
+        message = ws::Message.Binary{ bytes: List<u8>.from(bytes) }
+    } else {
+        message = ws::Message.Text{ text: String.from(List<u8>.from(bytes)) }
+    }
+    e.errands->push(Errand.SendMessage{ wire: socket.wire, message: own message })
+}
+
+fn (e: mut Engine)->close_socket(store: u32, id: u32, code: u16, reason: String) {
+    let socket: ?Socket = e.socket(store, id)
+    if socket == null {
+        return
+    }
+    if !socket.is_open {
+        socket.stop.request()
+        return
+    }
+    e.errands->push(Errand.CloseSocket{ wire: socket.wire, code: code, reason: reason.clone() })
+}
+
+fn (e: mut Engine)->forget_socket(store: u32, id: u32) {
+    let gone: ?Socket = e.sockets->remove(flight_key(store, id))
+    if gone != null && e.wires->remove(gone.wire) == null {}
+}
+
+// Its page is gone: the server hears a proper end, 1001.
+fn (e: mut Engine)->leave_socket(store: u32, id: u32) {
+    let socket: ?Socket = e.socket(store, id)
+    if socket == null {
+        return
+    }
+    if socket.is_open {
+        e.errands->push(Errand.CloseSocket{ wire: socket.wire, code: 1001, reason: "" })
+    } else {
+        socket.stop.request()
+    }
+    e->forget_socket(store, id)
+}
+
+fn (e: mut Engine)->hear_socket(store: u32, id: u32, event: own net::Event) {
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null {
+        return
+    }
+    let socket: ?mut Socket = mut e.sockets->get(flight_key(store, id))
+    if socket == null {
+        return
+    }
+    let view: u32 = socket.view
+    match event {
+        net::Event.Opened => {
+            home.session->socket_opened(
+                socket.url,
+                socket.origin,
+                socket.top_site,
+                false,
+                event.response.headers,
+                e.now / 1000,
+            )
+            socket.is_open = true
+            e->deliver(view, web::IoEvent.SocketOpened{ id: id, protocol: event.protocol.clone() })
+        }
+        net::Event.Received => {
+            for message in event.messages {
+                match message {
+                    ws::Message.Text => {
+                        e->deliver(
+                            view,
+                            web::IoEvent.SocketMessage{
+                                id: id,
+                                binary: false,
+                                bytes: List<u8>.from(message.text.bytes()),
+                            },
+                        )
+                    }
+                    ws::Message.Binary => {
+                        e->deliver(
+                            view,
+                            web::IoEvent.SocketMessage{
+                                id: id,
+                                binary: true,
+                                bytes: message.bytes.clone(),
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        net::Event.Closed => {
+            if event.detail != "" {
+                // The server broke the protocol: an error for the page, not only an end.
+                e->deliver(view, web::IoEvent.Failed{ id: id, text: event.detail.clone() })
+            } else {
+                e->deliver(
+                    view,
+                    web::IoEvent.SocketClosed{
+                        id: id,
+                        code: event.code,
+                        reason: event.reason.clone(),
+                        clean: event.clean,
+                    },
+                )
+            }
+            e->forget_socket(store, id)
+        }
+        net::Event.Failed => {
+            e->deliver(view, web::IoEvent.Failed{ id: id, text: event.detail.clone() })
+            e->forget_socket(store, id)
+        }
+        _ => {}
+    }
+}

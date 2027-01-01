@@ -202,6 +202,9 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
     }
     if (d.flags & D_WRAPPED) != 0 || (d.flags & D_SYNTHETIC) != 0 {
         let under: u32 = w->wrapped_by(main.decl)
+        if under == 0 && (d.flags & D_WRAPPED) != 0 {
+            return ""
+        }
         if under != 0 && first && w.decl(w.s.ctx).kind == Dk.Init && (d.flags & D_WRAPPED) != 0 {
             return ""
         }
@@ -310,7 +313,7 @@ fn (w: mut Program)->why_path_stays(n: Node) String {
             _ => return ""
         }
     }
-    let path: u32 = w.facts[usize(given)].type
+    let path: u32 = w.facts.at(given).type
     for name in [W_BIG_KEY_PATH, W_BIG_PARTIAL_KEY_PATH, W_BIG_ANY_KEY_PATH] {
         if w.is_core(path, name) {
             return "key path is read-only"
@@ -335,7 +338,7 @@ fn (w: Program).path_written(node: u32) u32 {
             }
         }
         if w.node(part).kind == Nk.PathChain {
-            out = W_BIG_KEY_PATH
+            return W_BIG_KEY_PATH
         }
     }
     return out
@@ -345,7 +348,7 @@ fn (w: Program).path_written(node: u32) u32 {
 
 // What the checker found a node to name; nothing of it if `decl` and `how` are 0.
 fn (w: Program).picked_at(node: u32) Pick {
-    var at: u32 = w.facts[usize(node)].pick
+    var at: u32 = w.facts.at(node).pick
     for at != 0 {
         let p: Pick = w.picks[usize(at)]
         match p.how {
@@ -359,7 +362,7 @@ fn (w: Program).picked_at(node: u32) Pick {
 
 // The `self` that a name is a member of, or 0
 fn (w: Program).self_at(node: u32) u32 {
-    var at: u32 = w.facts[usize(node)].pick
+    var at: u32 = w.facts.at(node).pick
     for at != 0 {
         if w.picks[usize(at)].how == HOW_OF_SELF {
             return w.picks[usize(at)].decl

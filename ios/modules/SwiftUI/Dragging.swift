@@ -16,7 +16,12 @@ public enum DropOperation: Sendable { case cancel, forbidden, copy, move, delete
 public struct DropProposal: Sendable { public let operation: DropOperation; public init(operation: DropOperation) { self.operation = operation } }
 
 /// What a view gives to who takes it up, and the picture of it that an app has.
-struct Offer { let provider: @MainActor () -> NSItemProvider, preview: (any View)? }
+struct Offer {
+    let provider: @MainActor () -> NSItemProvider, preview: (any View)?
+    /// Only where a `reorderContainer` is around it
+    var reorders = false
+    @MainActor static func has(_ b: Box) -> Offer? { guard let m = b as? Marked, m.name == "onDrag", m.env.isEnabled, let o = m.values[0] as? Offer, !o.reorders || m.env.told("reorders") == true else { return nil }; return o }
+}
 extension View {
     public nonisolated func draggable<T: Transferable>(_ v: @autoclosure @escaping () -> T) -> some View { kept("onDrag", Offer(provider: { Self.carried(v()) }, preview: nil)) }
     public nonisolated func draggable<T: Transferable, V: View>(_ v: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View { kept("onDrag", Offer(provider: { Self.carried(v()) }, preview: preview())) }
@@ -84,7 +89,7 @@ extension HostView: DropPlaces {
     func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.row?.wears($0.box) != true ? Taker($0) : nil } }
     fileprivate func given(at p: CGPoint) -> Dragging? {
         let all = reached(p)
-        guard let one = all.first(where: { $0.box.name == "onDrag" }), one.box.env.isEnabled, let g = one.box.values[0] as? Offer, let canvas = one.box.canvas else { return nil }
+        guard let one = all.first(where: { $0.box.name == "onDrag" }), let g = Offer.has(one.box), let canvas = one.box.canvas else { return nil }
         let d = Dragging(from: self), env = one.box.env, row = one.row, whole = row?.wears(one.box) == true ? row : nil
         d.items = [UIDragItem(itemProvider: g.provider())]
         // Of a list it is all of the row. It stays as it was when it was taken up, whatever becomes of it.

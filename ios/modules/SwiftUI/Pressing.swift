@@ -3,7 +3,7 @@
 // Buttons, switches and the other controls: what they are made of, by the style that the environment has.
 
 /// What a finger does something to. The box says where, the node says what.
-@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var role: ButtonRole? { get }; var isDown: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
+@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var role: ButtonRole? { get }; var isMarked: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
 final class PressBox: Around, Drawn {
     var pressed: (any Pressed)? { node as? any Pressed }
     /// It is the row of the list that it is in: that hears the finger, and shows it.
@@ -23,7 +23,7 @@ extension Button: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env:
 final class ButtonNode<L: View>: OneNode, Pressed {
     private(set) var view: Button<L>?
     private var slots: [AnyObject?] = [], down = false, byStyle = false
-    var isDown: Bool { down }
+    var isMarked: Bool { down || view?.open?() == true }
     let lift = Looks.Lift()
     var isOff: Bool { !env.isEnabled || byStyle }
     var isApart: Bool { view?.isApart == true }
@@ -81,7 +81,7 @@ extension Label: Made {
         let s: any LabelStyle = n.env[told: "labelStyle"]?.first as? any LabelStyle ?? DefaultLabelStyle()
         if n.env[told: "inSegment"] != nil { return s is IconOnlyLabelStyle ? AnyView(AnyView(icon).kept("labelled", title)) : AnyView(title.accessibilityIdentifier((icon as? Image)?.symbolName ?? "")) }
         // In a list the pictures stand in a column of their own, in the tint.
-        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: 16) { Tinted(own: icon, list: true).imageScale(.large).frame(width: 24, height: 20); Wording(own: title) } : erased(s, c)
+        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: n.env.labelIconToTitleSpacing ?? 16) { Tinted(own: icon, list: true).imageScale(.large).frame(width: n.env.labelReservedIconWidth ?? 24, height: 20); Wording(own: title) } : erased(s, c)
         return AnyView(AnyView(own).kept("labelled", title))
     }
     private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { Styled(kind: "labelStyle", style: s) { $0.makeBody(configuration: c) } }
@@ -92,6 +92,8 @@ extension Toggle: Made {
         let c = ToggleStyleConfiguration(label: Given(label), isOn: isOn, isMixed: isMixed), hidden = n.env[told: "labelsHidden"] != nil
         let s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
         let own: any View = switch s {
+        // A switch has no words: it hangs from the line that they stand on.
+        case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).alignmentGuide(.firstTextBaseline) { _ in 0 })
         case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
@@ -103,11 +105,11 @@ extension Toggle: Made {
 /// In the tint, unless somebody chose an ink.
 struct Tinted<V: View>: Made {
     let own: V
-    /// A picture in a list, which has an ink of its own if somebody says it: that of the words, for one in a single colour.
+    /// A picture in a list, which has an ink of its own if somebody says it: grey, for one in a single colour. The tint of the row is not for it.
     var list = false
     func made(_ n: Node) -> some View {
         let said = list ? n.env[told: "listItemTint"]?.first as? ListItemTint : nil
-        let bare = n.env.foregrounds.isEmpty || said != nil, tint = said.map { $0.color.map { AnyShapeStyle($0) } ?? EnvironmentValues.system(.label) } ?? n.env.tinted
+        let bare = n.env.foregrounds.isEmpty || said != nil, tint = said.map { $0.color.map { AnyShapeStyle($0) } ?? EnvironmentValues.system(.secondaryLabel) } ?? (list ? (n.env.told("listTint") as (any ShapeStyle)?).map { AnyShapeStyle($0) } ?? AnyShapeStyle(Color.accentColor) : n.env.tinted)
         if bare { own.foregroundStyle(tint) } else { own }
     }
 }
@@ -121,7 +123,20 @@ private struct Switch: UIViewRepresentable {
     func sizeThatFits(_ p: ProposedViewSize, uiView: UISwitch, context: Context) -> CGSize? { CGSize(width: 61, height: 28) }
 }
 extension Link: Made { func made(_ n: Node) -> some View { let open = n.env.openURL; return Button(action: { open(url) }) { label }.kept("kind", Kind.link) } }
-extension ShareLink: Made { func made(_ n: Node) -> some View { Button(action: { unready("the sheet that shares") as Void }) { label } } }
+extension ShareLink: Made {
+    func made(_ n: Node) -> some View {
+        Button(action: { [weak n] in
+            let all: [Any] = items.map { i in
+                switch i {
+                case is String, is URL: return i
+                case let s as AttributedString: return NSAttributedString(s)
+                default: unready("sharing a value of the app's own")
+                }
+            }
+            UIActivityViewController(activityItems: all, applicationActivities: nil).opens(in: n?.host?.view.window)
+        }) { label }
+    }
+}
 /// The screen of a link whose being open the app keeps.
 private struct Led<D: View>: ViewModifier {
     let open: Binding<Bool>?, to: D?
@@ -130,14 +145,16 @@ private struct Led<D: View>: ViewModifier {
 extension NavigationLink: Made {
     /// Outside of a stack there is nowhere to go.
     func made(_ n: Node) -> some View {
-        let to = to, value = value, open = open, still = n.env.told["inStack"] == nil || to == nil && value == nil
+        let to = to, value = value, kept = self.open, still = n.env.told["inStack"] == nil || to == nil && value == nil
+        let stack: @MainActor () -> (any Navigates)? = { [weak n] in n?.ups().lazy.compactMap { $0 as? any Navigates }.first { _ in true } }
         let go: @MainActor () -> Void = { [weak n] in
-            if let open { open.wrappedValue = true; return }
-            guard let stack = n?.ups().lazy.compactMap({ $0 as? any Navigates }).first(where: { _ in true }) else { return }
-            if let to { stack.go(nil) { to } } else { stack.go(value, nil) }
+            if let kept { kept.wrappedValue = true; return }
+            guard let n, let stack = stack() else { return }
+            if let to { stack.go(from: n, nil) { to } } else { stack.go(from: n, value, nil) }
         }
-        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
-            .modifier(Led(open: open, to: to))
+        let open: @MainActor () -> Bool = { [weak n] in n.flatMap { stack()?.leads($0, to == nil ? value : nil) } == true }
+        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); if n.env.told("linkSign") != Visibility.hidden { Chevron() } }.contentShape(Rectangle()) }.opened(open).buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
+            .modifier(Led(open: kept, to: to))
     }
 }
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
@@ -312,8 +329,8 @@ extension Picker: Made {
                 Button { selection.wrappedValue = t } label: { HStack { Only(tag: t, content: content); Spacer(minLength: 0); if t == selection.wrappedValue { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) } }.contentShape(Rectangle()) }.buttonStyle(.plain)
             }
         } else {
-            HStack {
-                if shown { label; Spacer() }
+            HStack(alignment: n.inColumns ? .firstTextBaseline : .center) {
+                if shown { label; Spacer() } else if n.inColumns { label }
                 Button(action: { [weak n] in n?.button.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
                     HStack(spacing: 4) { Only(tag: selection.wrappedValue, content: content); UpDown() }
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
@@ -322,6 +339,7 @@ extension Picker: Made {
                 .buttonStyle(PickButtonStyle())
                 .kept("choice", label)
                 .padding(.vertical, row ? -7 : 0)
+                .alignmentGuide(.formEdge) { $0[.leading] }
             }
             .kept("pick")
         }
@@ -332,7 +350,13 @@ extension ColorPicker: Made {
         let hidden = n.hidesLabels, chosen = selection.wrappedValue
         return HStack {
             if !hidden { label; Spacer() }
-            Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.resolve(in: e).cgColor, e.traits) }.padding(.vertical, n.inList ? -4 : 0)
+            Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.resolve(in: e).cgColor, e.traits) }.padding(.vertical, n.inList ? -4 : 0).contentShape(Rectangle()).onTapGesture { [weak n] in
+                guard let n, n.env.isEnabled else { return }
+                let c = UIColorPickerViewController()
+                (c.supportsAlpha, c.selectedColor) = (supportsOpacity, UIColor(selection.wrappedValue))
+                c.chose = { selection.wrappedValue = Color($0) }
+                c.opens(in: n.host?.view.window)
+            }
         }
         .kept("well", label, chosen)
     }
@@ -348,7 +372,7 @@ extension DatePicker: Made {
             if !hidden, !month { label; Spacer() }
             if style is WheelDatePickerStyle { DateWheels(selection: selection, from: from, to: to, shown: shown).kept("kind", Kind.datePicker, label) }
             else if month { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .inline).kept("kind", Kind.datePicker, label).padding(.leading, hidden ? 0 : 8) }
-            else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? 36 : 34.333).padding(.vertical, n.inList ? -7 : 0) }
+            else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? 36 : 34.333).padding(.vertical, n.inList ? 0.1667 : 0) }
         })
     }
     private func erased<S: DatePickerStyle>(_ s: S, _ c: DatePickerStyleConfiguration) -> any View { Styled(kind: "datePickerStyle", style: s) { $0.makeBody(configuration: c) } }

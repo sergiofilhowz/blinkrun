@@ -462,7 +462,7 @@ final class Cells: Arranged, Runs {
 }
 
 /// A `Grid`: every column as wide as its widest cell.
-final class Table: Arranged {
+final class GridBox: Arranged {
     let layout: GridLayout, rows: [(cells: Range<Int>, alignment: VerticalAlignment?, whole: Bool)]
     init(_ l: GridLayout, _ rows: [(boxes: [Box], alignment: VerticalAlignment?, whole: Bool)], _ node: Node) {
         layout = l
@@ -530,7 +530,7 @@ final class Table: Arranged {
                 if o.c.unsized.contains(.vertical) { q.height = high; d = o.c.box.dimensions(q) }
                 let w = o.c.whole ? whole : room(o.c), start = o.c.whole ? 0 : left[o.c.column]
                 if let a = o.c.anchor { spots.append(Spot(at: CGPoint(x: start + (w - d.width) * a.x, y: y + (high - d.height) * a.y), p: q)); continue }
-                let h = o.c.whole ? layout.alignment.horizontal : across[o.c.column], of = ViewDimensions(width: w, height: 0, own: { _ in nil })
+                let h = o.c.whole || o.c.span > 1 ? layout.alignment.horizontal : across[o.c.column], of = ViewDimensions(width: w, height: 0, own: { _ in nil })
                 spots.append(Spot(at: CGPoint(x: start + of[h.id] - d[h.id], y: o.c.unsized.contains(.vertical) ? y + (high - d.height) / 2 : y + up - d[v.id]), p: q))
             }
             y += high + (line < gapsY.count ? gapsY[line] : 0)
@@ -641,7 +641,9 @@ final class Bleeding: Around {
 /// Another view along an edge, that what is inside goes under.
 final class Inset: Around {
     let bar: [Box], edge: Edge, alignment: Alignment, gap: CGFloat
-    init(_ bar: [Box], _ e: Edge, _ a: Alignment, _ gap: CGFloat?, _ own: Box, _ n: Node) { (self.bar, edge, alignment, self.gap) = (bar, e, a, gap ?? 8); super.init(own, n) }
+    /// What scrolls under it is seen as under a bar.
+    let isBar: Bool
+    init(_ bar: [Box], _ e: Edge, _ a: Alignment, _ gap: CGFloat?, _ own: Box, _ n: Node, isBar: Bool = false) { (self.bar, edge, alignment, self.gap, self.isBar) = (bar, e, a, gap ?? 8, isBar && !bar.isEmpty); super.init(own, n) }
     override var inside: [Box] { [own] + bar }
     private var axis: Axis { edge == .top || edge == .bottom ? .vertical : .horizontal }
     /// It is as wide as the wider of the two.

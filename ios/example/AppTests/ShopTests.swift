@@ -1,5 +1,6 @@
 import StoreKit
 import StoreKitTest
+import SwiftUI
 import XCTest
 
 /// Goods out of a `.storekit` file, bought by the app and by the hands of a test.
@@ -47,5 +48,25 @@ import XCTest
         try session.refundTransaction(identifier: UInt(t.id))
         let after = await held()
         XCTAssertEqual(after, [])
+    }
+    /// A plan is a button of its own where the app wants buttons, and is bought with what the app adds to it.
+    @MainActor func testPlansAsButtons() async throws {
+        final class Heard { var asked: [String] = [], ended: [String] = [], signedIn = 0 }
+        let heard = Heard(), window = UIWindow.ofThePhone()
+        defer { window.isHidden = true }
+        window.rootViewController = UIHostingController(rootView: SubscriptionStoreView(groupID: "21001") { Text("Plus") }
+            .subscriptionStoreControlStyle(.buttons).subscriptionStoreButtonLabel(.price).subscriptionStoreSignInAction { heard.signedIn += 1 }
+            .inAppPurchaseOptions { heard.asked.append($0.id); return [.quantity(1)] }
+            .onInAppPurchaseCompletion { p, _ in heard.ended.append(p.id) })
+        window.makeKeyAndVisible(); window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(400))
+        func all(_ v: NSObject) -> [NSObject] { v.isAccessibilityElement ? [v] : ((v.accessibilityElements as? [NSObject]) ?? (v as? UIView)?.subviews ?? []).flatMap(all) }
+        let said = all(window.rootViewController!.view)
+        XCTAssertTrue(said.contains { $0.accessibilityLabel == "Plus" })
+        let sale = try XCTUnwrap(said.first { $0.accessibilityLabel?.hasPrefix("$2.99") == true }, "\(said.map { $0.accessibilityLabel ?? "-" })")
+        XCTAssertTrue(sale.accessibilityActivate())
+        try XCTUnwrap(said.first { $0.accessibilityLabel?.contains("Sign In") == true }).accessibilityActivate()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(heard.asked.count, 1); XCTAssertEqual(heard.ended, heard.asked); XCTAssertEqual(heard.signedIn, 1)
     }
 }

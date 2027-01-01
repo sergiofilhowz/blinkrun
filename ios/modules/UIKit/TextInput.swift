@@ -62,12 +62,138 @@ extension UITextInputTraits {
     func position(from: UITextPosition, toBoundary: UITextGranularity, inDirection: UITextDirection) -> UITextPosition?
     func isPosition(_ p: UITextPosition, withinTextUnit: UITextGranularity, inDirection: UITextDirection) -> Bool
 }
+/// The letters, words, sentences, lines and paragraphs of whatever somebody writes in.
 @MainActor @preconcurrency open class UITextInputStringTokenizer: NSObject, UITextInputTokenizer {
-    public init(textInput: UIResponder & UITextInput) { super.init() }
-    open func rangeEnclosingPosition(_ p: UITextPosition, with: UITextGranularity, inDirection: UITextDirection) -> UITextRange? { unready("the words around a place") }
-    open func isPosition(_ p: UITextPosition, atBoundary: UITextGranularity, inDirection: UITextDirection) -> Bool { unready("the words around a place") }
-    open func position(from: UITextPosition, toBoundary: UITextGranularity, inDirection: UITextDirection) -> UITextPosition? { unready("the words around a place") }
-    open func isPosition(_ p: UITextPosition, withinTextUnit: UITextGranularity, inDirection: UITextDirection) -> Bool { unready("the words around a place") }
+    fileprivate weak var input: (UIResponder & UITextInput)?
+    public init(textInput: UIResponder & UITextInput) { input = textInput; super.init() }
+    fileprivate func forward(_ d: UITextDirection) -> Bool { d.rawValue == UITextStorageDirection.forward.rawValue || d.rawValue == UITextLayoutDirection.right.rawValue || d.rawValue == UITextLayoutDirection.down.rawValue }
+    fileprivate func text(_ i: UIResponder & UITextInput) -> NSString { (i.textRange(from: i.beginningOfDocument, to: i.endOfDocument).flatMap { i.text(in: $0) } ?? "") as NSString }
+    /// What of that kind the letter after a place is in, or the one before it. Between words there is none.
+    private func around(_ p: UITextPosition, _ g: UITextGranularity, _ d: UITextDirection) -> (range: NSRange, at: Int)? {
+        guard let input else { return nil }
+        let s = text(input), at = input.offset(from: input.beginningOfDocument, to: p), onward = forward(d)
+        switch g {
+        case .document: return s.length > 0 && (onward ? at < s.length : at > 0) ? (NSRange(location: 0, length: s.length), at) : nil
+        case .line:
+            // The letters that stand as high as the one that is asked about.
+            guard onward ? at < s.length : at > 0, let p = input.position(from: input.beginningOfDocument, offset: onward ? at : at - 1), case let y = input.caretRect(for: p).midY, var r = TextBits.around(s, at, .paragraph, forward: onward) else { return nil }
+            func high(_ i: Int) -> CGFloat { input.position(from: input.beginningOfDocument, offset: i).map { input.caretRect(for: $0).midY } ?? y }
+            let end = NSMaxRange(r)
+            var (low, top) = (r.location, onward ? at : at - 1)
+            while low < top { let mid = (low + top) / 2; if high(mid) >= y - 1 { top = mid } else { low = mid + 1 } }
+            r.location = low
+            var (a, b) = (onward ? at : at - 1, end)
+            while a < b { let mid = (a + b) / 2; if high(mid) > y + 1 { b = mid } else { a = mid + 1 } }
+            r.length = a - low
+            return (r, at)
+        default: return TextBits.around(s, at, g == .character ? .letter : g == .word ? .word : g == .sentence ? .sentence : .paragraph, forward: onward).map { ($0, at) }
+        }
+    }
+    private func place(_ i: Int) -> UITextPosition? { input.flatMap { $0.position(from: $0.beginningOfDocument, offset: i) } }
+    open func rangeEnclosingPosition(_ p: UITextPosition, with g: UITextGranularity, inDirection d: UITextDirection) -> UITextRange? {
+        guard let r = around(p, g, d)?.range, let a = place(r.location), let b = place(NSMaxRange(r)) else { return nil }
+        return input?.textRange(from: a, to: b)
+    }
+    /// The end of what is before the place, or the start of what is after it, seen in that direction.
+    open func isPosition(_ p: UITextPosition, atBoundary g: UITextGranularity, inDirection d: UITextDirection) -> Bool {
+        let onward = forward(d), back = UITextDirection(rawValue: onward ? UITextStorageDirection.backward.rawValue : UITextStorageDirection.forward.rawValue)
+        return around(p, g, back).map { onward ? NSMaxRange($0.range) == $0.at : $0.range.location == $0.at } ?? false
+    }
+    open func isPosition(_ p: UITextPosition, withinTextUnit g: UITextGranularity, inDirection d: UITextDirection) -> Bool { around(p, g, d) != nil }
+    /// The next start or end of one.
+    open func position(from p: UITextPosition, toBoundary g: UITextGranularity, inDirection d: UITextDirection) -> UITextPosition? {
+        guard let input else { return nil }
+        let onward = forward(d), whole = input.offset(from: input.beginningOfDocument, to: input.endOfDocument)
+        var at = input.offset(from: input.beginningOfDocument, to: p)
+        if let one = around(p, g, d) { return place(onward ? NSMaxRange(one.range) : one.range.location) }
+        // Between two of them, the near end of the next.
+        while onward ? at < whole : at > 0 { at += onward ? 1 : -1; if let q = place(at), let one = around(q, g, d) { return place(onward ? one.range.location : NSMaxRange(one.range)) } }
+        return at == input.offset(from: input.beginningOfDocument, to: p) ? nil : place(at)
+    }
+}
+/// That of the system's own fields and text views. No part of a text has the line break that it ends in, and a place before that is in what it ends;
+/// a word ends at a low line, and emoji are words.
+final class _UITextInputControllerTokenizer: UITextInputStringTokenizer {
+    /// What a place is in, or nothing, where the next end of one is, or start, and whether one ends there, or starts.
+    private typealias Found = (range: NSRange?, next: Int?, isEdge: Bool)
+    private func found(_ p: UITextPosition, _ g: UITextGranularity, _ d: UITextDirection) -> Found {
+        guard let input else { return (nil, nil, false) }
+        let s = text(input), i = input.offset(from: input.beginningOfDocument, to: p), n = s.length, onward = forward(d)
+        func whole(_ r: NSRange, _ onward: Bool) -> Found { (r, onward ? NSMaxRange(r) : r.location, i == (onward ? NSMaxRange(r) : r.location)) }
+        switch g {
+        case .document: return whole(NSRange(location: 0, length: n), onward)
+        case .character:
+            // Going on, only a letter of several units has places in it.
+            let some = onward && i < n ? s.rangeOfComposedCharacterSequence(at: i) : !onward && i > 0 ? s.rangeOfComposedCharacterSequence(at: i - 1) : nil, starts = i < n ? s.rangeOfComposedCharacterSequence(at: i) : nil
+            if onward { return (some.flatMap { i + 1 < NSMaxRange($0) ? $0 : nil }, some.map { NSMaxRange($0) }, i > 0 && starts.map { $0.location == i } ?? true) }
+            return (some, some?.location, starts.map { $0.location == i && $0.length > 1 } ?? false)
+        default: break
+        }
+        // The paragraph without its line break.
+        func around(_ i: Int) -> (range: NSRange, isEnded: Bool) {
+            guard n > 0, i < n || TextBits.ending(s, NSRange(location: 0, length: n)) == 0 else { return (NSRange(location: n, length: 0), false) }
+            let r = s.paragraphRange(for: NSRange(location: min(i, n - 1), length: 0)), end = TextBits.ending(s, r)
+            return (NSRange(location: r.location, length: r.length - end), end > 0)
+        }
+        let (own, isEnded) = around(i), end = NSMaxRange(own)
+        switch g {
+        case .paragraph: return onward && i == end && !isEnded ? (nil, nil, true) : whole(own, onward)
+        case .line:
+            func high(_ i: Int) -> CGFloat { input.position(from: input.beginningOfDocument, offset: i).map { input.caretRect(for: $0).midY } ?? 0 }
+            /// The first place of some that stands lower than that.
+            func first(_ a: Int, _ b: Int, below y: CGFloat) -> Int { var (a, b) = (a, b); while a < b { let mid = (a + b) / 2; if high(mid) > y { b = mid } else { a = mid + 1 } }; return a }
+            let y = high(i), from = first(own.location, i, below: y - 1)
+            return whole(NSRange(location: from, length: first(i, end, below: y + 1) - from), onward)
+        case .sentence:
+            var all = TextBits.all(s, s.paragraphRange(for: NSRange(location: own.location, length: 0)), .sentence).map { NSRange(location: $0.location, length: min(end, NSMaxRange($0)) - $0.location) }.filter { $0.length > 0 }
+            if all.isEmpty { all = [own] }
+            if onward {
+                let one = all.first { NSLocationInRange(i, $0) } ?? (isEnded && i == end ? all.last : nil)
+                return (one, one.map { NSMaxRange($0) }, all.contains { $0.length > 0 && NSMaxRange($0) == i })
+            }
+            let one = all.first { $0.location < i && i <= NSMaxRange($0) }
+            return (one, one?.location ?? (i > 0 ? NSMaxRange(around(i - 1).range) : nil), all.contains { $0.location == i })
+        default:
+            let all = words(s, own), edge = all.contains { (onward ? NSMaxRange($0) : $0.location) == i }
+            if let one = all.first(where: { onward ? NSLocationInRange(i, $0) : $0.location < i && i <= NSMaxRange($0) }) { return (one, onward ? NSMaxRange(one) : one.location, edge) }
+            if let one = onward ? all.first(where: { $0.location > i }) : all.last(where: { NSMaxRange($0) < i }) { return (nil, onward ? one.location : NSMaxRange(one), edge) }
+            // In one of the next paragraphs, or of those before.
+            var at = onward ? end + 1 : own.location - 1
+            while onward ? at < n : at >= 0 {
+                let r = around(at).range
+                if let one = onward ? words(s, r).first : words(s, r).last { return (nil, onward ? one.location : NSMaxRange(one), edge) }
+                at = onward ? NSMaxRange(r) + 1 : r.location - 1
+            }
+            return (nil, nil, edge)
+        }
+    }
+    private func words(_ s: NSString, _ r: NSRange) -> [NSRange] {
+        guard r.length > 0 else { return [] }
+        var all: [NSRange] = [], at = r.location
+        func signs(to end: Int) {
+            while at < end {
+                let one = s.rangeOfComposedCharacterSequence(at: at)
+                if let c = s.substring(with: one).unicodeScalars.first, c.properties.isEmojiPresentation || one.length > 1 && c.properties.isEmoji && c.value > 0xFF { all.append(one) }
+                at = NSMaxRange(one)
+            }
+        }
+        for one in TextBits.all(s, r, .word) {
+            signs(to: one.location)
+            var from = one.location
+            for i in one.location..<NSMaxRange(one) where s.character(at: i) == 0x5F { if i > from { all.append(NSRange(location: from, length: i - from)) }; from = i + 1 }
+            if NSMaxRange(one) > from { all.append(NSRange(location: from, length: NSMaxRange(one) - from)) }
+            at = NSMaxRange(one)
+        }
+        signs(to: NSMaxRange(r))
+        return all
+    }
+    override func rangeEnclosingPosition(_ p: UITextPosition, with g: UITextGranularity, inDirection d: UITextDirection) -> UITextRange? {
+        guard let input, let r = found(p, g, d).range, let a = input.position(from: input.beginningOfDocument, offset: r.location), let b = input.position(from: input.beginningOfDocument, offset: NSMaxRange(r)) else { return nil }
+        return input.textRange(from: a, to: b)
+    }
+    override func isPosition(_ p: UITextPosition, atBoundary g: UITextGranularity, inDirection d: UITextDirection) -> Bool { found(p, g, d).isEdge }
+    override func isPosition(_ p: UITextPosition, withinTextUnit g: UITextGranularity, inDirection d: UITextDirection) -> Bool { found(p, g, d).range != nil }
+    override func position(from p: UITextPosition, toBoundary g: UITextGranularity, inDirection d: UITextDirection) -> UITextPosition? { input.flatMap { i in found(p, g, d).next.flatMap { i.position(from: i.beginningOfDocument, offset: $0) } } }
 }
 @MainActor @preconcurrency public protocol UITextInput: UIKeyInput {
     func text(in range: UITextRange) -> String?
@@ -148,8 +274,9 @@ final class Span: UITextRange {
 
 /// A piece of what is chosen.
 private final class Picked: UITextSelectionRect {
-    let own: CGRect, first: Bool, last: Bool
-    init(_ r: CGRect, first: Bool, last: Bool) { (own, self.first, self.last) = (r, first, last); super.init() }
+    let own: CGRect, first: Bool, last: Bool, way: NSWritingDirection
+    init(_ r: CGRect, first: Bool, last: Bool, _ way: NSWritingDirection = .natural) { (own, self.first, self.last, self.way) = (r, first, last, way); super.init() }
+    override var writingDirection: NSWritingDirection { way }
     override var rect: CGRect { own }
     override var containsStart: Bool { first }
     override var containsEnd: Bool { last }
@@ -183,7 +310,7 @@ extension UITextViewDelegate {
 }
 @MainActor @preconcurrency public final class UITextItem: NSObject {
     public enum Content { case link(URL), textAttachment(NSTextAttachment), tag(String) }
-    public final class MenuConfiguration: NSObject { public init(menu: UIMenu) { super.init() } }
+    @MainActor @preconcurrency public final class MenuConfiguration: NSObject { public init(menu: UIMenu) { super.init() } }
     public let content: Content, range: NSRange
     init(_ c: Content, _ r: NSRange) { (content, range) = (c, r) }
 }
@@ -193,7 +320,8 @@ extension UITextViewDelegate {
 @MainActor @preconcurrency open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
     /// SwiftUI's field that grows is one of these.
     @_spi(Modules) public var isField = false
-    public let textStorage: NSTextStorage, layoutManager: NSLayoutManager, textContainer: NSTextContainer
+    public let textStorage: NSTextStorage, textContainer: NSTextContainer
+    let laying: NSLayoutManager
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
     /// Where it is only read, each paragraph is found by itself.
     override open var part: AskedPart? {
@@ -204,30 +332,73 @@ extension UITextViewDelegate {
             var end = 0, last = 0
             all.getParagraphStart(nil, end: &end, contentsEnd: &last, for: NSRange(location: at, length: 0))
             let own = NSRange(location: at, length: last - at), inset = textContainerInset
-            if own.length > 0 { pieces.append(AskedPiece(self, .textView, all.substring(with: own), layoutManager.boundingRect(forGlyphRange: own, in: textContainer).offsetBy(dx: inset.left, dy: inset.top))) }
+            if own.length > 0 { pieces.append(AskedPiece(self, .textView, all.substring(with: own), laying.words(of: own).offsetBy(dx: inset.left, dy: inset.top))) }
             at = end
         }
         return AskedPart(nil, pieces)
     }
     public init(frame: CGRect, textContainer given: NSTextContainer?) {
         textContainer = given ?? NSTextContainer(size: CGSize(width: frame.width, height: .greatestFiniteMagnitude))
-        layoutManager = textContainer.layoutManager ?? NSLayoutManager()
-        textStorage = layoutManager.textStorage ?? NSTextStorage()
+        let own = textContainer.textLayoutManager, text = own?.textContentManager
+        laying = own?.inner ?? textContainer.layoutManager ?? NSLayoutManager()
+        textStorage = (text as? NSTextContentStorage)?.textStorage ?? laying.textStorage ?? NSTextStorage()
         super.init(frame: frame)
         begins()
     }
     private func begins() {
         textContainer.widthTracksTextView = true
-        if textContainer.layoutManager == nil { layoutManager.startsParagraphsApart = true; layoutManager.addTextContainer(textContainer) }
-        layoutManager.writes = true
-        if layoutManager.textStorage == nil { textStorage.addLayoutManager(layoutManager) }
+        if let own = textContainer.textLayoutManager, let text = own.textContentManager { newer = (own, text); own.textViewportLayoutController.surface = self }
+        else if textContainer.layoutManager == nil { laying.startsParagraphsApart = true; laying.addTextContainer(textContainer) }
+        laying.writes = true
+        if newer == nil, laying.textStorage == nil { textStorage.addLayoutManager(laying) }
         choosing = Choosing(self)
     }
     private var choosing: Choosing!
+    private var newer: (layout: NSTextLayoutManager, text: NSTextContentManager)?
+    /// The newer text layout, unless the older one was wanted or asked for.
+    open var textLayoutManager: NSTextLayoutManager? {
+        guard laying.startsParagraphsApart else { return nil }
+        if let newer { return newer.layout }
+        let m = NSTextLayoutManager(around: laying, textContainer), t = NSTextContentStorage()
+        t.textStorage = textStorage
+        t.addTextLayoutManager(m)
+        m.textViewportLayoutController.surface = self
+        newer = (m, t)
+        return m
+    }
+    /// Who asks for it has the older text layout from then on, as on a phone.
+    open var layoutManager: NSLayoutManager {
+        if laying.startsParagraphsApart {
+            laying.startsParagraphsApart = false
+            if let newer { newer.text.removeTextLayoutManager(newer.layout); textContainer.textLayoutManager = nil; laying.overlay = [] }
+            newer = nil
+            laying.invalidateLayout(forCharacterRange: NSRange(), actualCharacterRange: nil)
+            setNeedsDisplay()
+        }
+        return laying
+    }
+    private var shownViews: [UIView] = []
+    /// The views that stand in the text for attachments.
+    private func placeViews() {
+        guard NSTextAttachment.hasViews || !shownViews.isEmpty, let m = textLayoutManager else { return }
+        var all: [UIView] = []
+        m.enumerateTextLayoutFragments(from: nil) { f in
+            for p in f.textAttachmentViewProviders {
+                guard let v = p.view else { continue }
+                let at = f.frameForTextAttachment(at: p.location).offsetBy(dx: f.layoutFragmentFrame.minX + corner.x, dy: f.layoutFragmentFrame.minY + corner.y)
+                if v.superview !== self { addSubview(v) }
+                if v.frame != at { v.frame = at }
+                all.append(v)
+            }
+            return true
+        }
+        for v in shownViews where !all.contains(where: { $0 === v }) { v.removeFromSuperview() }
+        shownViews = all
+    }
     public override convenience init(frame: CGRect) { self.init(frame: frame, textContainer: nil) }
-    public convenience init(usingTextLayoutManager newer: Bool) { self.init(frame: .zero, textContainer: nil); layoutManager.startsParagraphsApart = newer }
+    public convenience init(usingTextLayoutManager newer: Bool) { self.init(frame: .zero, textContainer: nil); laying.startsParagraphsApart = newer }
     public required init?(coder: NSCoder) {
-        (textContainer, layoutManager, textStorage) = (NSTextContainer(size: CGSize(width: 0, height: .greatestFiniteMagnitude)), NSLayoutManager(), NSTextStorage())
+        (textContainer, laying, textStorage) = (NSTextContainer(size: CGSize(width: 0, height: .greatestFiniteMagnitude)), NSLayoutManager(), NSTextStorage())
         super.init(coder: coder)
         begins()
         coder.nib?.read(self)
@@ -243,11 +414,9 @@ extension UITextViewDelegate {
         get { NSAttributedString(attributedString: textStorage) }
         set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); marked = nil; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn() }
     }
-    private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; if hasFont { a[.font] = font }; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
+    private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; a[.font] = font; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
-    open var font: UIFont? = .systemFont(ofSize: 12) { didSet { hasFont = font != nil; relook(.font, font) } }
-    /// The font is one that somebody chose.
-    private var hasFont = false
+    open var font: UIFont? { didSet { relook(.font, font) } }
     open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
     open var textAlignment = NSTextAlignment.natural {
         didSet {
@@ -268,7 +437,9 @@ extension UITextViewDelegate {
         (a[.attachment], a[.link]) = (nil, nil)
         typingAttributes = a
     }
-    open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, isFindInteractionEnabled = false, borderStyle = 0, usesStandardTextScaling = false
+    open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, isFindInteractionEnabled = false, usesStandardTextScaling = false
+    @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none, roundedRect }
+    open var borderStyle = BorderStyle.none { didSet { if borderStyle != .none { unready("a text view with a border") } } }
     open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
     private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
     override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }
@@ -285,6 +456,7 @@ extension UITextViewDelegate {
         super.layoutSubviews()
         fit(bounds.width)
         measured()
+        placeViews()
     }
     private var measuring = false
     /// Whoever asks how large the content is has it with the words that there are now, laid out again or not.
@@ -293,7 +465,7 @@ extension UITextViewDelegate {
         guard isScrollEnabled, !measuring else { return }
         measuring = true
         defer { measuring = false }
-        let h = layoutManager.usedRect(for: textContainer).maxY + textContainerInset.top + textContainerInset.bottom, s = CGSize(width: bounds.width, height: h)
+        let h = laying.usedRect(for: textContainer).maxY + textContainerInset.top + textContainerInset.bottom, s = CGSize(width: bounds.width, height: h.rounded(.up))
         if super.contentSize != s { super.contentSize = s }
     }
     private func fit(_ width: CGFloat) { let w = max(0, width - textContainerInset.left - textContainerInset.right); if textContainer.widthTracksTextView, textContainer.size.width != w { textContainer.size = CGSize(width: w, height: .greatestFiniteMagnitude) } }
@@ -306,14 +478,16 @@ extension UITextViewDelegate {
             for r in parts(picked) { p.addRect(r) }
             list.fill(.path(p), .color(Looks.choice(self)))
         }
-        let all = layoutManager.glyphRange(forBoundingRect: bounds.offsetBy(dx: -corner.x, dy: -corner.y), in: textContainer)
+        let all = laying.glyphRange(forBoundingRect: bounds.offsetBy(dx: -corner.x, dy: -corner.y), in: textContainer)
         if all.length > 0 {
             // By the layout manager, which may be an app's own.
             let ctx = CGContext(marksIn: bounds.size)
             seen {
                 UIGraphicsPushContext(ctx)
-                layoutManager.drawBackground(forGlyphRange: all, at: corner)
-                layoutManager.drawGlyphs(forGlyphRange: all, at: corner)
+                if let m = newer?.layout, m.isDrawnByFragments { m.draw(all, at: corner, in: ctx) } else {
+                    laying.drawBackground(forGlyphRange: all, at: corner)
+                    laying.drawGlyphs(forGlyphRange: all, at: corner)
+                }
                 UIGraphicsPopContext()
             }
             ctx.write(into: list)
@@ -325,14 +499,14 @@ extension UITextViewDelegate {
         let ctx = CGContext(marksIn: bounds.size)
         seen {
             UIGraphicsPushContext(ctx)
-            layoutManager.drawGlyphs(forGlyphRange: layoutManager.glyphRange(forCharacterRange: r, actualCharacterRange: nil), at: corner)
+            laying.drawGlyphs(forGlyphRange: laying.glyphRange(forCharacterRange: r, actualCharacterRange: nil), at: corner)
             UIGraphicsPopContext()
         }
         ctx.write(into: list)
     }
     open func scrollRangeToVisible(_ r: NSRange) {
         layoutIfNeeded()
-        let one = layoutManager.boundingRect(forGlyphRange: r, in: textContainer), line = (r.length == 0 ? layoutManager.caret(r.location) : one).offsetBy(dx: corner.x, dy: corner.y), i = adjustedContentInset
+        let one = laying.boundingRect(forGlyphRange: r, in: textContainer), line = (r.length == 0 ? laying.caret(r.location) : one).offsetBy(dx: corner.x, dy: corner.y), i = adjustedContentInset
         let top = contentOffset.y + i.top, bottom = contentOffset.y + bounds.height - i.bottom
         if line.minY < top { contentOffset.y = max(-i.top, line.minY - i.top) } else if line.maxY > bottom { contentOffset.y = min(max(-i.top, contentSize.height + i.bottom - bounds.height), line.maxY + i.bottom - bounds.height) }
     }
@@ -419,7 +593,7 @@ extension UITextViewDelegate {
 
     // MARK: As the keyboard sees it
     open weak var inputDelegate: (any UITextInputDelegate)?
-    open lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
     open func text(in r: UITextRange) -> String? { (text as NSString).substring(with: range(r)) }
@@ -438,19 +612,50 @@ extension UITextViewDelegate {
     open var endOfDocument: UITextPosition { Place(textStorage.length) }
     open func textRange(from a: UITextPosition, to b: UITextPosition) -> UITextRange? { Span(NSRange(location: min(at(a), at(b)), length: abs(at(b) - at(a)))) }
     open func position(from p: UITextPosition, offset: Int) -> UITextPosition? { let to = at(p) + offset; return (0...textStorage.length).contains(to) ? Place(to) : nil }
-    open func position(from p: UITextPosition, in d: UITextLayoutDirection, offset: Int) -> UITextPosition? { d == .right ? position(from: p, offset: offset) : d == .left ? position(from: p, offset: -offset) : beside(p, d == .down ? offset : -offset) }
+    /// To the right is on in a paragraph that goes to the right, and back in one that goes to the left; by whole letters.
+    open func position(from p: UITextPosition, in d: UITextLayoutDirection, offset: Int) -> UITextPosition? {
+        guard d == .right || d == .left else { return beside(p, d == .down ? offset : -offset) }
+        let s = text as NSString, onward = isOnward(p, d) == (offset >= 0)
+        var i = at(p)
+        for _ in 0..<abs(offset) {
+            guard onward ? i < s.length : i > 0 else { return nil }
+            let one = s.rangeOfComposedCharacterSequence(at: onward ? i : i - 1)
+            i = onward ? NSMaxRange(one) : one.location
+        }
+        return Place(i)
+    }
+    private func isOnward(_ p: UITextPosition, _ d: UITextLayoutDirection) -> Bool { d == .down || d != .up && (d == .right) != laying.isLeftward(paragraphAt: min(at(p), max(0, textStorage.length - 1))) }
     /// The place under this one, or over it, so many lines away.
-    private func beside(_ p: UITextPosition, _ lines: Int) -> UITextPosition? { let c = caretRect(for: p), y = c.midY + CGFloat(lines) * c.height; return y < 0 ? beginningOfDocument : y > layoutManager.usedRect(for: textContainer).maxY + corner.y ? endOfDocument : closestPosition(to: CGPoint(x: c.minX, y: y)) }
+    private func beside(_ p: UITextPosition, _ lines: Int) -> UITextPosition? { let c = caretRect(for: p), y = c.midY + CGFloat(lines) * c.height; return y < 0 ? beginningOfDocument : y > laying.usedRect(for: textContainer).maxY + corner.y ? endOfDocument : closestPosition(to: CGPoint(x: c.minX, y: y)) }
     open func compare(_ a: UITextPosition, to b: UITextPosition) -> ComparisonResult { at(a) < at(b) ? .orderedAscending : at(a) > at(b) ? .orderedDescending : .orderedSame }
     open func offset(from a: UITextPosition, to b: UITextPosition) -> Int { at(b) - at(a) }
-    open func position(within r: UITextRange, farthestIn d: UITextLayoutDirection) -> UITextPosition? { d == .left || d == .up ? r.start : r.end }
-    open func characterRange(byExtending p: UITextPosition, in d: UITextLayoutDirection) -> UITextRange? { textRange(from: p, to: d == .left || d == .up ? beginningOfDocument : endOfDocument) }
-    open func baseWritingDirection(for: UITextPosition, in: UITextStorageDirection) -> NSWritingDirection { .natural }
-    open func setBaseWritingDirection(_ d: NSWritingDirection, for: UITextRange) {}
-    private func pieces(_ r: UITextRange) -> [CGRect] { fit(bounds.width); var all: [CGRect] = []; layoutManager.enumerateEnclosingRects(forGlyphRange: range(r), withinSelectedGlyphRange: range(r), in: textContainer) { one, _ in all.append(one.offsetBy(dx: self.corner.x, dy: self.corner.y)) }; return all }
+    open func position(within r: UITextRange, farthestIn d: UITextLayoutDirection) -> UITextPosition? { isOnward(r.start, d) ? r.end : r.start }
+    open func characterRange(byExtending p: UITextPosition, in d: UITextLayoutDirection) -> UITextRange? { textRange(from: p, to: isOnward(p, d) ? endOfDocument : beginningOfDocument) }
+    open func baseWritingDirection(for p: UITextPosition, in d: UITextStorageDirection) -> NSWritingDirection { let i = d == .backward ? at(p) - 1 : at(p); return i >= 0 && i < textStorage.length ? (textStorage.attribute(.paragraphStyle, at: i, effectiveRange: nil) as? NSParagraphStyle)?.baseWritingDirection ?? .natural : .natural }
+    /// Of the paragraphs that a range is in.
+    open func setBaseWritingDirection(_ d: NSWritingDirection, for r: UITextRange) {
+        let all = (text as NSString).paragraphRange(for: range(r))
+        guard all.length > 0 else { return }
+        textStorage.enumerateAttribute(.paragraphStyle, in: all) { v, part, _ in let p = (v as? NSParagraphStyle ?? .default).mutableCopy() as! NSMutableParagraphStyle; p.baseWritingDirection = d; textStorage.addAttribute(.paragraphStyle, value: p, range: part) }
+        setNeedsLayout()
+        setNeedsDisplay()
+    }
+    /// Whole letters: one that the range ends in isn't there, and one that it begins in is.
+    private func pieces(_ r: UITextRange) -> [CGRect] {
+        fit(bounds.width)
+        let s = text as NSString, whole = range(r)
+        func begin(_ i: Int) -> Int { i < s.length ? s.rangeOfComposedCharacterSequence(at: i).location : i }
+        let a = begin(whole.location), all = NSRange(location: a, length: begin(NSMaxRange(whole)) - a)
+        guard all.length > 0 else { return [] }
+        var out: [CGRect] = []
+        laying.enumerateEnclosingRects(forGlyphRange: all, withinSelectedGlyphRange: all, in: textContainer) { one, _ in out.append(one.offsetBy(dx: self.corner.x, dy: self.corner.y)) }
+        guard !laying.startsParagraphsApart, laying.isLeftward(paragraphAt: a) else { return out }
+        // The older layout has those of a line as they are read.
+        return out.enumerated().sorted { $0.element.minY != $1.element.minY ? $0.offset < $1.offset : $0.element.minX > $1.element.minX }.map(\.element)
+    }
     open func firstRect(for r: UITextRange) -> CGRect { r.isEmpty ? caretRect(for: r.start) : shown(pieces(r)).first ?? .null }
     /// Where the next letter goes, as its line is laid out.
-    fileprivate func spot(_ i: Int) -> CGRect { fit(bounds.width); return layoutManager.caret(i).offsetBy(dx: corner.x, dy: corner.y) }
+    fileprivate func spot(_ i: Int) -> CGRect { fit(bounds.width); return laying.caret(i).offsetBy(dx: corner.x, dy: corner.y) }
     /// The caret is as thick as two points, in the middle of where the letter goes, and a point higher than its line at both ends.
     open func caretRect(for p: UITextPosition) -> CGRect { let r = spot(at(p)); return CGRect(x: px(r.minX - 1), y: px(r.minY - 1), width: 2, height: px(r.height + 2, .down)) }
     /// What is chosen, as an app is told of it: on whole px, and a little over the first of its lines and under the last.
@@ -458,24 +663,39 @@ extension UITextViewDelegate {
         guard let first = all.first?.minY, let last = all.last?.minY else { return [] }
         return all.map { r in let top = px(r.minY) - (r.minY == first ? 1 : 0); return CGRect(x: px(r.minX), y: top, width: px(r.maxX) - px(r.minX), height: px(r.maxY) + (r.minY == last ? 2.0 / 3 : 0) - top) }
     }
-    open func selectionRects(for r: UITextRange) -> [UITextSelectionRect] { let all = r.isEmpty ? [] : shown(pieces(r)); return all.enumerated().map { Picked($1, first: $0 == 0, last: $0 == all.count - 1) } }
-    open func closestPosition(to p: CGPoint) -> UITextPosition? { fit(bounds.width); return Place(layoutManager.place(CGPoint(x: p.x - corner.x, y: p.y - corner.y))) }
+    /// The start is at the side of its line where its paragraph begins, and the end at the other side of its own. The older layout has both as
+    /// pieces of their own, which have no width.
+    open func selectionRects(for r: UITextRange) -> [UITextSelectionRect] {
+        let all = r.isEmpty ? [] : shown(pieces(r)), from = at(r.start), to = at(r.end)
+        guard let top = all.first?.minY, let low = all.last?.minY else { return r.isEmpty ? [] : [Picked(.null, first: false, last: false, .leftToRight)] }
+        guard laying.startsParagraphsApart else {
+            func edge(_ i: Int, _ off: CGFloat, first: Bool) -> Picked { let c = spot(i); return Picked(CGRect(x: px(c.minX) + off, y: px(c.minY - 1), width: 0, height: px(c.height + 2, .down)), first: first, last: !first, .leftToRight) }
+            return all.map { Picked($0, first: false, last: false, .leftToRight) } + [edge(from, -2.0 / 3, first: true), edge(to, 1.0 / 3, first: false)]
+        }
+        func isLeftward(_ i: Int) -> Bool { laying.isLeftward(paragraphAt: i) }
+        let firsts = all.indices.filter { all[$0].minY == top }, lasts = all.indices.filter { all[$0].minY == low }, start = isLeftward(from) ? firsts.last : firsts.first, end = isLeftward(to - 1) ? lasts.first : lasts.last
+        return all.enumerated().map { Picked($1, first: $0 == start, last: $0 == end, isLeftward(from) ? .rightToLeft : .leftToRight) }
+    }
+    open func closestPosition(to p: CGPoint) -> UITextPosition? { fit(bounds.width); return Place(laying.place(CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer)) }
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? {
         guard hasText else { return nil }
         fit(bounds.width)
-        return Span((text as NSString).rangeOfComposedCharacterSequence(at: min(textStorage.length - 1, layoutManager.characterIndex(for: CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer, fractionOfDistanceBetweenInsertionPoints: nil))))
+        return Span((text as NSString).rangeOfComposedCharacterSequence(at: min(textStorage.length - 1, laying.characterIndex(for: CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer, fractionOfDistanceBetweenInsertionPoints: nil))))
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         let i = textContainerInset, was = textContainer.size
         defer { textContainer.size = was }
         textContainer.size = CGSize(width: size.width > 0 && size.width < 1e6 ? max(0, size.width - i.left - i.right) : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-        let used = layoutManager.usedRect(for: textContainer), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        let used = laying.usedRect(for: textContainer), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         // The older way to lay out text doesn't count what a shape has free above the first line.
-        let high = textStorage.length == 0 ? font?.lineHeight ?? used.height : layoutManager.startsParagraphsApart ? used.maxY : used.height
-        return CGSize(width: ((min(used.width, textContainer.size.width) + i.left + i.right) * px - 0.001).rounded(.up) / px + 0, height: ((high + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
+        let high = textStorage.length == 0 ? font?.lineHeight ?? used.height : laying.startsParagraphsApart ? used.maxY : used.height
+        return CGSize(width: textStorage.length == 0 ? 0 : ((min(used.width, textContainer.size.width) + i.left + i.right) * px - 0.001).rounded(.up) / px + 0, height: ((high + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
     }
-    open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : sizeThatFits(CGSize(width: bounds.width, height: 0)) }
+    open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : sizeThatFits(CGSize(width: room ?? bounds.width, height: 0)) }
+    private var room: CGFloat?
+    override var roomGiven: CGFloat? { get { room } set { room = newValue } }
+    override var wrapsWords: Bool { !isScrollEnabled }
 
     open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default
     open var autocapitalizationType = UITextAutocapitalizationType.sentences, autocorrectionType = UITextAutocorrectionType.default, spellCheckingType = UITextSpellCheckingType.default, smartQuotesType = UITextSmartQuotesType.default, smartDashesType = UITextSmartDashesType.default, smartInsertDeleteType = UITextSmartInsertDeleteType.default, inlinePredictionType = UITextInlinePredictionType.default
@@ -518,9 +738,74 @@ extension UITextFieldDelegate {
     @_foreign public nonisolated enum ViewMode: Int, Sendable { case never, whileEditing, unlessEditing, always }
     open weak var delegate: (any UITextFieldDelegate)?
     private var words = "", marked: NSRange?, picked = NSRange(location: 0, length: 0)
-    open var text: String? { get { words } set { words = newValue ?? ""; marked = nil; setNeedsLayout(); move(to: NSRange(location: words.utf16.count, length: 0)) } }
-    open var attributedText: NSAttributedString? { get { NSAttributedString(string: words, attributes: defaultTextAttributes) } set { text = newValue?.string } }
-    open var placeholder: String?, attributedPlaceholder: NSAttributedString?, font: UIFont? = .systemFont(ofSize: 17), textColor: UIColor? = .label, textAlignment = NSTextAlignment.natural, borderStyle = BorderStyle.none, defaultTextAttributes: [NSAttributedString.Key: Any] = [:], typingAttributes: [NSAttributedString.Key: Any]?, clearsOnBeginEditing = false, adjustsFontSizeToFitWidth = false, minimumFontSize: CGFloat = 0, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    open var text: String? { get { words } set { looks = nil; holds(newValue ?? "") } }
+    private func holds(_ s: String) { words = s; marked = nil; redo(); move(to: NSRange(location: words.utf16.count, length: 0)); follows() }
+    /// The same words with what some of them look like by themselves; nothing if they all look as the field says.
+    private var looks: NSMutableAttributedString?
+    open var attributedText: NSAttributedString? {
+        get { let t = NSMutableAttributedString(string: words, attributes: defaultTextAttributes); looks?.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, r, _ in t.addAttributes(a, range: r) }; return t }
+        set { looks = newValue.flatMap { $0.length == 0 ? nil : NSMutableAttributedString(attributedString: $0) }; holds(newValue?.string ?? "") }
+    }
+    private func relook(_ k: NSAttributedString.Key, _ v: Any?) { if let looks, let v { looks.addAttribute(k, value: v, range: NSRange(location: 0, length: looks.length)) }; redo() }
+    /// Its words as they were laid out last, which a caret asks for many times.
+    private var laid: (words: String, secret: Bool, width: CGFloat, text: NSAttributedString, lines: TextLines)?
+    private func redo() { laid = nil; setNeedsLayout(); setNeedsDisplay() }
+    /// What all words look like besides the font, the colour and the side.
+    private var others: [NSAttributedString.Key: Any] = [:]
+    open var defaultTextAttributes: [NSAttributedString.Key: Any] {
+        get {
+            var a = others
+            (a[.font], a[.foregroundColor]) = (font, textColor)
+            if textAlignment != .natural || a[.paragraphStyle] != nil { let p = (a[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }
+            return a
+        }
+        set {
+            if let f = newValue[.font] as? UIFont { font = f }
+            if let c = newValue[.foregroundColor] as? UIColor { textColor = c }
+            if let p = newValue[.paragraphStyle] as? NSParagraphStyle { textAlignment = p.alignment }
+            others = newValue.filter { $0.key != .font && $0.key != .foregroundColor }
+            for (k, v) in others { relook(k, v) }
+        }
+    }
+    open var typingAttributes: [NSAttributedString.Key: Any]?
+    open var font: UIFont? = .systemFont(ofSize: 17) { didSet { relook(.font, font) } }
+    open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
+    /// What lies under it where it has no border of the system's, and another when it is off.
+    open var background: UIImage? { didSet { setNeedsDisplay() } }
+    open var disabledBackground: UIImage? { didSet { setNeedsDisplay() } }
+    open var adjustsFontSizeToFitWidth = false { didSet { redo() } }
+    open var minimumFontSize: CGFloat = 0 { didSet { redo() } }
+    open var placeholder: String?, attributedPlaceholder: NSAttributedString?, textAlignment = NSTextAlignment.natural, borderStyle = BorderStyle.none, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    /// Some words as they look: a secret as its points, and smaller where they may be and have no room.
+    private func dressed(_ shown: String, _ room: CGFloat? = nil) -> NSAttributedString {
+        var a = others
+        a[.font] = font ?? .systemFont(ofSize: 17)
+        a[.paragraphStyle] = nil
+        let t = NSMutableAttributedString(string: isSecureTextEntry ? String(repeating: "\u{2022}", count: shown.count) : shown, attributes: a), all = NSRange(location: 0, length: t.length)
+        if !isSecureTextEntry, let looks, looks.length == t.length { looks.enumerateAttributes(in: all) { a, r, _ in t.addAttributes(a, range: r) }; t.removeAttribute(.paragraphStyle, range: all) }
+        guard adjustsFontSizeToFitWidth, let room, room > 0, t.length > 0 else { return t }
+        // As much smaller as there is need for, but no smaller than it may be.
+        let size = (font ?? .systemFont(ofSize: 17)).pointSize, least = min(1, max(0.05, minimumFontSize / size))
+        var fonts: [(NSRange, UIFont)] = [], k: CGFloat = 1
+        t.enumerateAttribute(.font, in: all) { f, r, _ in fonts.append((r, f as! UIFont)) }
+        while k > least, t.lines(font: font ?? .systemFont(ofSize: 17)).size.width > room {
+            k = max(least, k - 0.02)
+            for (r, f) in fonts { t.addAttribute(.font, value: f.withSize(f.pointSize * k), range: r) }
+        }
+        return t
+    }
+    /// How far words that are longer than their room are pushed to the left while somebody writes, so that the caret is seen.
+    private var push: CGFloat = 0
+    private func follows() {
+        let was = push, room = box.width
+        defer { if push != was { setNeedsDisplay(); choosing.shows() } }
+        guard isEditing, room > 0, !words.isEmpty else { return push = 0 }
+        push = 0
+        let whole = (isSecureTextEntry ? Self.dot.step * (font?.pointSize ?? 17) * CGFloat(words.count) : lines().size.width) + 2
+        guard whole > room else { return }
+        let at = pen(NSMaxRange(picked)) - box.minX
+        push = max(0, min(whole - room, at < was ? at : at + 2 > was + room ? at + 2 - room : was))
+    }
     open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
     private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
     override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }
@@ -536,12 +821,13 @@ extension UITextFieldDelegate {
     /// Fingers are listened to from the moment it is seen.
     open override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { choosing.shows() } }
     private func move(to r: NSRange) { if r != picked { moves(to: r); tells(change: false) } }
-    func moves(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; inputDelegate?.selectionDidChange(self); choosing.shows() }
+    func moves(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; follows(); inputDelegate?.selectionDidChange(self); choosing.shows() }
     func tells(change: Bool) { if change { changedByHand() } else { delegate?.textFieldDidChangeSelection(self) } }
     open override var canBecomeFirstResponder: Bool { isEnabled && isUserInteractionEnabled }
     @discardableResult open override func becomeFirstResponder() -> Bool {
         if isFirstResponder { return true }
         guard delegate?.textFieldShouldBeginEditing(self) != false, super.becomeFirstResponder() else { return false }
+        follows()
         choosing.comes()
         setNeedsLayout()
         delegate?.textFieldDidBeginEditing(self)
@@ -551,6 +837,7 @@ extension UITextFieldDelegate {
     @discardableResult open override func resignFirstResponder() -> Bool {
         guard isFirstResponder else { return true }
         guard delegate?.textFieldShouldEndEditing(self) != false, super.resignFirstResponder() else { return false }
+        follows()
         choosing.goes()
         setNeedsLayout()
         delegate?.textFieldDidEndEditing(self)
@@ -565,19 +852,22 @@ extension UITextFieldDelegate {
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
         inputDelegate?.textWillChange(self)
+        let old = words
         words = (words as NSString).replacingCharacters(in: r, with: s)
+        if let looks, old.utf16.count == looks.length { looks.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: typingAttributes ?? (looks.length > 0 ? looks.attributes(at: r.length > 0 ? r.location : max(0, r.location - 1), effectiveRange: nil) : [:]))) }
+        redo()
         move(to: NSRange(location: r.location + s.utf16.count, length: 0))
         inputDelegate?.textDidChange(self)
-        setNeedsLayout()
         changedByHand()
     }
     func carry(_ r: NSRange, to i: Int) {
         let some = (words as NSString).substring(with: r), at = i > r.location ? i - r.length : i
         inputDelegate?.textWillChange(self)
         words = ((words as NSString).replacingCharacters(in: r, with: "") as NSString).replacingCharacters(in: NSRange(location: at, length: 0), with: some)
+        if let looks, looks.length == words.utf16.count { let one = looks.attributedSubstring(from: r); looks.deleteCharacters(in: r); looks.insert(one, at: at) }
+        redo()
         inputDelegate?.textDidChange(self)
         moves(to: NSRange(location: at + r.length, length: 0))
-        setNeedsLayout()
     }
     open var hasText: Bool { !words.isEmpty }
     open func insertText(_ s: String) {
@@ -608,7 +898,7 @@ extension UITextFieldDelegate {
     open override func select(_ sender: Any?) { move(to: choosing.word(picked.location)); if sender is UICommand { choosing.open() } }
 
     open weak var inputDelegate: (any UITextInputDelegate)?
-    open lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
     open func text(in r: UITextRange) -> String? { (words as NSString).substring(with: range(r)) }
@@ -635,21 +925,28 @@ extension UITextFieldDelegate {
     open func baseWritingDirection(for: UITextPosition, in: UITextStorageDirection) -> NSWritingDirection { .natural }
     open func setBaseWritingDirection(_ d: NSWritingDirection, for: UITextRange) {}
     private var box: CGRect { isEditing ? editingRect(forBounds: bounds) : textRect(forBounds: bounds) }
-    private func lines(_ shown: String) -> TextLines { NSAttributedString(string: isSecureTextEntry ? String(repeating: "\u{2022}", count: shown.count) : shown, attributes: [.font: font as Any]).lines(font: font ?? .systemFont(ofSize: 17)) }
+    private func lines() -> TextLines { laying().lines }
+    private func laying() -> (text: NSAttributedString, lines: TextLines) {
+        let room = box.width
+        if let laid, laid.words == words, laid.secret == isSecureTextEntry, laid.width == room { return (laid.text, laid.lines) }
+        let t = dressed(words, room), l = t.lines(font: font ?? .systemFont(ofSize: 17))
+        laid = (words, isSecureTextEntry, room, t, l)
+        return (t, l)
+    }
     /// The points of a secret are larger than the letter, and as far from one another.
     private static let dot: (size: CGFloat, step: CGFloat, start: CGFloat) = (0.431, 0.603, 0.098)
     private func pen(_ i: Int) -> CGFloat {
-        if isSecureTextEntry { let step = Self.dot.step * (font?.pointSize ?? 17), rest = max(0, box.width - step * CGFloat(words.count)); return box.minX + (textAlignment == .center ? rest / 2 : textAlignment == .right ? rest : 0) + step * CGFloat((words as NSString).substring(to: min(i, words.utf16.count)).count) }
-        let l = lines(words), rest = max(0, box.width - l.size.width)
-        return box.minX + rest * side(l) + (l.lines.first.map { l.caret(min(i, $0.range.upperBound), in: $0) } ?? 0)
+        if isSecureTextEntry { let step = Self.dot.step * (font?.pointSize ?? 17), rest = max(0, box.width - step * CGFloat(words.count)); return box.minX - push + (textAlignment == .center ? rest / 2 : textAlignment == .right ? rest : 0) + step * CGFloat((words as NSString).substring(to: min(i, words.utf16.count)).count) }
+        let l = lines(), rest = max(0, box.width - l.size.width)
+        return box.minX - push + rest * side(l) + (l.lines.first.map { l.caret(min(i, $0.range.upperBound), in: $0) } ?? 0)
     }
     /// Where its line is, from 0 at the left to 1 at the right. What is read from the right stands there.
     private func side(_ l: TextLines) -> CGFloat { textAlignment == .center ? 0.5 : textAlignment == .right || textAlignment == .natural && l.ways != nil && l.ways!.level(ofParagraphAt: 0) & 1 == 1 ? 1 : 0 }
     /// The parts of what is chosen, which are more than one where some of it is read from the right.
     fileprivate func spans(_ a: Int, _ b: Int) -> [CGRect] {
-        let all = isSecureTextEntry ? [] : lines(words).parts(a..<b), own = rect(a, b)
+        let all = isSecureTextEntry ? [] : lines().parts(a..<b), own = rect(a, b)
         guard !all.isEmpty else { return [own] }
-        let l = lines(words), from = box.minX + max(0, box.width - l.size.width) * side(l)
+        let l = lines(), from = box.minX - push + max(0, box.width - l.size.width) * side(l)
         var out: [CGRect] = []
         for p in all.sorted(by: { $0.from < $1.from }) {
             if let last = out.last, from + p.from <= last.maxX + 0.01 { out[out.count - 1].size.width = max(last.maxX, from + p.to) - last.minX } else { out.append(CGRect(x: from + p.from, y: own.minY, width: p.to - p.from, height: own.height)) }
@@ -674,11 +971,14 @@ extension UITextFieldDelegate {
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).rangeOfComposedCharacterSequence(at: $0)) } }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let shown = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, w = lines(shown.isEmpty ? " " : shown.replacingOccurrences(of: "\n", with: " ")).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        // A font of a style brings its own room between lines, another one gets a little.
-        let high = font?.lineHeight ?? 0, more = font?.leading ?? 0, up = { (v: CGFloat) in (v * px - 0.001).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
-        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, tall + 8)) : CGSize(width: w.rounded(.up), height: tall)
+        let f = font ?? .systemFont(ofSize: 17), held = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, shown = held.isEmpty ? " " : held.contains("\n") ? held.replacingOccurrences(of: "\n", with: " ") : held
+        let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        // A font of a style brings its own room between lines, another one gets a little, also one by name that wants room.
+        let high = font?.lineHeight ?? 0, more = font.map { $0.isSystem ? $0.leading : 0 } ?? 0, up = { (v: CGFloat) in (v * px - 0.001).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
+        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, tall + 8)) : CGSize(width: w.rounded(.up), height: shown.isEmpty ? bare : tall)
     }
+    /// How high it is with nothing in it.
+    @_spi(Modules) public var bare: CGFloat { max(22, (font?.lineHeight ?? 0).rounded(.up)) }
     open override var intrinsicContentSize: CGSize { sizeThatFits(.zero) }
     open func borderRect(forBounds r: CGRect) -> CGRect { r }
     open func textRect(forBounds r: CGRect) -> CGRect { inner(r) }
@@ -701,6 +1001,7 @@ extension UITextFieldDelegate {
     }
     open override func layoutSubviews() {
         super.layoutSubviews()
+        follows()
         for (v, mode, r) in [(leftView, leftViewMode, leftViewRect(forBounds: bounds)), (rightView, rightViewMode, rightViewRect(forBounds: bounds))] {
             guard let v else { continue }
             if shows(mode) { if v.superview !== self { addSubview(v) }; v.frame = r } else if v.superview === self { v.removeFromSuperview() }
@@ -725,6 +1026,8 @@ extension UITextFieldDelegate {
     func bed(into list: DisplayList) {
         let t = traitCollection, r = borderRect(forBounds: bounds)
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
+        // A picture stands in for the border, but not for the round one. The one of a field that is off needs the other to be there.
+        if borderStyle != .roundedRect, let p = background { return (isEnabled ? p : disabledBackground ?? p).write(into: list, in: r, tint: ink(tintColor)) }
         switch borderStyle {
         case .none: break
         case .roundedRect: Looks.field(into: list, in: r, enabled: isEnabled, t)
@@ -763,17 +1066,20 @@ extension UITextFieldDelegate {
     private func letters(into list: DisplayList, scale: CGFloat) {
         let t = traitCollection, font = font ?? .systemFont(ofSize: 17), empty = words.isEmpty, box = empty ? placeholderRect(forBounds: bounds) : self.box
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
-        let shown: NSAttributedString = empty ? attributedPlaceholder ?? NSAttributedString(string: placeholder ?? "", attributes: [.font: font]) : NSAttributedString(string: isSecureTextEntry ? String(repeating: "\u{2022}", count: words.count) : words, attributes: [.font: font])
+        let shown = empty ? attributedPlaceholder ?? NSAttributedString(string: placeholder ?? "", attributes: [.font: font]) : laying().text
         if isSecureTextEntry, !empty {
             let size = font.pointSize, d = Self.dot.size * size
             for i in 0..<words.count { list.fill(.ellipse(CGRect(x: ((pen(0) + (CGFloat(i) * Self.dot.step + Self.dot.start) * size) * scale).rounded() / scale, y: ((box.midY - d / 2) * scale).rounded() / scale, width: d, height: d)), .color(ink(textColor ?? .label))) }
         } else if shown.length > 0 {
-            let l = shown.lines(font: font), rest = box.width - l.size.width, x = max(0, rest) * side(l), one = l.lines.first, high = (one?.ascent ?? 0) + (one?.descent ?? 0)
+            var l = empty ? shown.lines(font: font) : lines()
+            // Where nobody writes, words without room end in dots.
+            if !isEditing || empty, l.size.width > box.width + 0.01 { l = shown.lines(width: box.width, atMost: 1, font: font) { $0.isLabel = true } }
+            let rest = box.width - l.size.width, x = max(0, rest) * side(l) - (empty ? 0 : push), one = l.lines.first, high = (one?.ascent ?? 0) + (one?.descent ?? 0)
             // The letters are in the middle; what a line has besides them is under it.
             let y = ((box.midY - high / 2) * scale).rounded() / scale - (one.map { $0.baseline - $0.ascent } ?? 0)
             // As with a label on glass.
-            if empty, let vibrance { Looks.lit(vibrance, dark: t.userInterfaceStyle == .dark, into: list) { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: $0, mode: .byTruncatingTail, room: box.width, into: list) } }
-            else { seen { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: empty ? ink(.placeholderText) : ink(textColor ?? .label), mode: .byTruncatingTail, room: box.width, into: list) } }
+            if empty, let vibrance { Looks.lit(vibrance, dark: t.userInterfaceStyle == .dark, into: list) { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: $0, into: list) } }
+            else { seen { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: empty ? ink(.placeholderText) : ink(textColor ?? .label), into: list) } }
         }
     }
 

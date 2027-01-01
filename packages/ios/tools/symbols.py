@@ -22,7 +22,7 @@ is compressed in small blocks (deflate), so that a question unpacks two or three
              the thinnest and in the boldest. All first numbers of the block, low bytes and then high bytes, then all second ones, and so on.
   drawings   256 a block, in the order of the names, each ended by 0: 1 to 200 is a number from -20 to 179, 201 and a byte half that byte,
              202 and two bytes that number less 10000 in tenths, 203 a length and a word, from 210 on a word of `WORDS`.
-  rest       one block. How many colourings there are (1), and each with four letters, those that most have first. Then the measures that have 18
+  rest       one block. How many colourings there are (1), and each with four letters and one for a variable value (s: steps, d: a line that is drawn), those that most have first. Then the measures that have 18
              numbers more (sizes.txt says which): how many they are (2), how much further the number of
              each is than that of the one before, and the numbers, again column by column. Then what stays free within the outline: how many
              there are (1), and of each the twelve numbers of sizes.txt, column by column; those that are nearly the same are one.
@@ -43,7 +43,7 @@ WORDS = 'M L H V Q C Z O E R A s t w f g x y z i j k h # % ~ $'.split()
 
 
 def read_sizes():
-    """{name: (measures, year, turn, colours, what stays free)}, {old name: the one it has now}"""
+    """{name: (measures, year, turn, colours and what a value does, what stays free)}, {old name: the one it has now}"""
     names, old, now = {}, {}, None
     for line in open(os.path.join(PLACE, 'sizes.txt'), encoding='utf-8'):
         words = line.split()
@@ -55,7 +55,7 @@ def read_sizes():
             else:
                 now = tuple(int(x) for x in words)
         else:
-            names[words[0]] = (now, words[1], 1 if 'mirrored' in words else 2 if 'partly' in words else 0, next((w[1:] for w in words if w[0] == '#'), ''), next((tuple(map(int, w[1:].split(','))) for w in words if w[0] == '@'), None))
+            names[words[0]] = (now, words[1], 1 if 'mirrored' in words else 2 if 'partly' in words else 0, (next((w[1:] for w in words if w[0] == '#'), '').ljust(4, '.') + ('s' if 'steps' in words else 'd' if 'drawn' in words else '.')).replace('.....', ''), next((tuple(map(int, w[1:].split(','))) for w in words if w[0] == '@'), None))
     return names, old
 
 
@@ -169,7 +169,7 @@ def pack():
         data += squeezed(b''.join(drawings[start:start + DRAWINGS]))
     end = len(data)
     more = [i for i, r in enumerate(all_rows) if len(r) > 15]
-    data += squeezed(bytes([len(dyes) - 1]) + ''.join(d.ljust(4, '.') for d in dyes[1:]).encode() + struct.pack('<H', len(more)) + halves([i - j for i, j in zip(more, [0, *more])]) + b''.join(halves([all_rows[i][c] for i in more]) for c in range(15, 33))
+    data += squeezed(bytes([len(dyes) - 1]) + ''.join(dyes[1:]).encode() + struct.pack('<H', len(more)) + halves([i - j for i, j in zip(more, [0, *more])]) + b''.join(halves([all_rows[i][c] for i in more]) for c in range(15, 33))
                      + bytes([len(free)]) + bytes(r[c] for c in range(12) for r in free))
     rest = len(data)
     with open(os.path.join(PLACE, 'words.txt'), encoding='utf-8') as f:

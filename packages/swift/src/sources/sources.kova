@@ -138,14 +138,10 @@ pub fn (s: mut Sources)->add_module_of(name: String, files: own List<File>, lang
     )
 }
 
-pub fn (s: mut Sources)->add_module_with(name: String, given: own List<File>, ways: own Ways) {
-    var files: List<File> = own given
+pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, ways: own Ways) {
     var needs = List<String>.new()
-    for i in 0..<files.len() {
-        if !ways.library && comes_along(files[i].text) {
-            files[i].text->append("\nimport CoreImage\n")
-        }
-        imports_of(files[i].text, mut needs)
+    for one in files {
+        imports_of(one.text, mut needs)
     }
     s.modules->push(
         Module{
@@ -168,6 +164,7 @@ pub fn (s: mut Sources)->give_c_library(file: own fn(String) ?String) {
 // What iOS has as a module though it's all in C
 fn (s: mut Sources)->add_header_modules() {
     s.c->add_header_module("SQLite3", "sqlite3.h")
+    s.c->add_header_module("zlib", "zlib.h")
 }
 
 // Adds a target in C: where its public headers are, how it is compiled (`-I…`, `-D…`), its files,
@@ -286,32 +283,6 @@ pub fn File.read(at: String, io: std::Io) File!std::IoError {
     var file: fs::FileReader = try fs::FileReader.open(at, io)
     return File{ path: at.clone(), text: try file->read_all(MOST_BYTES, io) }
 }
-
-// Whether a file speaks of Core Image and has it from UIKit or SwiftUI, which hand it on at
-// Apple's. Here it is only read by who uses it. An `import CoreImage` of its own may stand in an
-// `#if` that isn't for iOS: once more does no harm.
-fn comes_along(text: String) bool {
-    var found = false
-    for one in OF_CORE_IMAGE {
-        found = found || text.contains(one)
-    }
-    if !found {
-        return false
-    }
-    var all = List<String>.new()
-    imports_of(text, mut all)
-    return all.contains("UIKit") || all.contains("SwiftUI")
-}
-
-const OF_CORE_IMAGE: [7]String = [
-    "CIImage",
-    "CIFilter",
-    "CIContext",
-    "CIColor",
-    "CIVector",
-    "CIDetector",
-    "CIKernel",
-]
 
 // The modules that a file's `import` lines name.
 fn imports_of(text: String, needs: mut List<String>) {

@@ -19,11 +19,16 @@ enum Files {
         return bytes
     }
     /// All that is left of an open file. What says no size, as a pipe or /proc, is read until it ends.
+    /// Whether others have to give or take before there is something to do with a file, as with a pipe, a socket and a keyboard. Who reads
+    /// or writes one of those asks first whether it can be done: the kernel would hold up every thread.
+    static func waits(_ f: Int32) -> Bool { let s = _native_stat(f); return !s.isEmpty && type(s) != fileBit && type(s) != folderBit }
     static func rest(_ f: Int32, hint: Int = 0) -> [UInt8]? {
+        let waits = hint == 0 && Files.waits(f)
         var out: [UInt8] = [], next = hint > 0 ? hint : 4096
         while true {
             let had = out.count
             var got = 0
+            if waits { _ = _waitFile(f, 1) }
             let piece = [UInt8](unsafeUninitializedCapacity: next) { b, n in got = _native_read(f, b.baseAddress!, next); n = max(0, got) }
             if got < 0 { if got == -4 { continue }; return nil }
             if had == 0 { out = piece } else { out += piece }
@@ -33,8 +38,11 @@ enum Files {
     }
     static func put(_ f: Int32, _ bytes: UnsafeRawBufferPointer) -> Int32 {
         var at = 0
+        // So much is taken at once by a pipe that has said that there is room.
+        let waits = Files.waits(f), most = waits ? 4096 : bytes.count
         while at < bytes.count {
-            let n = _native_write(f, bytes.baseAddress! + at, bytes.count - at)
+            if waits { _ = _waitFile(f, 4) }
+            let n = _native_write(f, bytes.baseAddress! + at, min(most, bytes.count - at))
             if n == -4 { continue }
             if n <= 0 { return n == 0 ? 5 : Int32(-n) }
             at += n
@@ -156,15 +164,28 @@ public func NSHomeDirectoryForUser(_ name: String?) -> String? { name == nil || 
 open class FileHandle: NSObject, @unchecked Sendable {
     public private(set) var fileDescriptor: Int32
     private var closes: Bool
-    /// The runtime puts here what looks after a handle whose handlers change.
-    nonisolated(unsafe) public static var watcher: ((FileHandle) -> Void)?
-    open var readabilityHandler: (@Sendable (FileHandle) -> Void)? { didSet { tell() } }
-    open var writeabilityHandler: (@Sendable (FileHandle) -> Void)? { didSet { tell() } }
-    private func tell() { if let w = FileHandle.watcher { w(self) } else { unready("a FileHandle's handlers") } }
+    /// Are called again and again, each on a stack of its own, as long as there is something to read or room for more.
+    open var readabilityHandler: (@Sendable (FileHandle) -> Void)? { didSet { tell(&reader, 1) } }
+    open var writeabilityHandler: (@Sendable (FileHandle) -> Void)? { didSet { tell(&writer, 4) } }
+    private var reader = 0, writer = 0
+    private func handler(_ events: UInt16) -> ((FileHandle) -> Void)? { events == 1 ? readabilityHandler : writeabilityHandler }
+    private func tell(_ stack: inout Int, _ events: UInt16) {
+        if stack != 0 { return _wake(stack) }
+        if handler(events) == nil { return }
+        stack = _spawn { [weak self] in
+            while let file = self?.fileDescriptor, file >= 0, self?.handler(events) != nil {
+                if _waitFiles([(file, events)])[0] != 0, let h = self, h.fileDescriptor == file { h.handler(events)?(h) }
+            }
+            if events == 1 { self?.reader = 0 } else { self?.writer = 0 }
+        }
+    }
+    /// Who waits for something of this file finds that it is gone.
+    private func leave() { for s in [reader, writer] where s != 0 { _wake(s) } }
+    private lazy var waits = Files.waits(fileDescriptor)
 
     public init(fileDescriptor f: Int32, closeOnDealloc: Bool) { (fileDescriptor, closes) = (f, closeOnDealloc) }
     public convenience init(fileDescriptor f: Int32) { self.init(fileDescriptor: f, closeOnDealloc: false) }
-    deinit { if closes, fileDescriptor >= 0 { _ = _native_close(fileDescriptor) } }
+    deinit { leave(); if closes, fileDescriptor >= 0 { _ = _native_close(fileDescriptor) } }
     private convenience init(_ url: URL, _ flags: Int32) throws {
         let f = _native_open(url.path, flags | 0o2000000, 0)
         guard f >= 0 else { var e = CocoaError.file(-f, url.path, reading: false).userInfo; e[NSURLErrorKey] = nil; throw CocoaError(-f == 2 ? .fileNoSuchFile : CocoaError.file(-f, url.path, reading: flags == 0).code, userInfo: e) }
@@ -196,6 +217,7 @@ open class FileHandle: NSObject, @unchecked Sendable {
         while out.count < n {
             let want = min(n - out.count, 1 << 20)
             var got = 0
+            if waits { _ = _waitFile(fileDescriptor, 1) }
             let piece = [UInt8](unsafeUninitializedCapacity: want) { b, k in got = _native_read(fileDescriptor, b.baseAddress!, want); k = max(0, got) }
             if got == -4 { continue }
             if got < 0 { throw failed(Int32(-got), reading: true) }
@@ -214,10 +236,11 @@ open class FileHandle: NSObject, @unchecked Sendable {
     open func seek(toOffset n: UInt64) throws { _ = try move(Int(n), 0) }
     open func truncate(atOffset n: UInt64) throws { let e = _native_truncate(fileDescriptor, Int(n)); if e < 0 { throw failed(-e, reading: false) }; _ = try move(Int(n), 0) }
     open func synchronize() throws { let e = _native_sync(fileDescriptor); if e < 0 { throw failed(-e, reading: false) } }
-    open func close() throws { if fileDescriptor >= 0 { _ = _native_close(fileDescriptor); fileDescriptor = -1 } }
+    open func close() throws { if fileDescriptor >= 0 { leave(); _ = _native_close(fileDescriptor); fileDescriptor = -1 } }
 
     open var availableData: Data {
         let n = 1 << 16
+        if waits { _ = _waitFile(fileDescriptor, 1) }
         return Data([UInt8](unsafeUninitializedCapacity: n) { b, k in k = max(0, _native_read(fileDescriptor, b.baseAddress!, n)) })
     }
     open func readDataToEndOfFile() -> Data { (try? readToEnd()) ?? Data() }
@@ -232,7 +255,40 @@ open class FileHandle: NSObject, @unchecked Sendable {
 }
 open class Pipe: NSObject, @unchecked Sendable {
     public let fileHandleForReading: FileHandle, fileHandleForWriting: FileHandle
-    public override init() { unready("Pipe") }
+    public override init() {
+        var ends: [Int32] = [-1, -1]
+        // pipe2, and that it ends where another program begins
+        ends.withUnsafeMutableBytes { _ = _native_call(293, Int(bitPattern: $0.baseAddress!), 0o2000000) }
+        (fileHandleForReading, fileHandleForWriting) = (FileHandle(fileDescriptor: ends[0], closeOnDealloc: true), FileHandle(fileDescriptor: ends[1], closeOnDealloc: true))
+    }
+}
+
+// MARK: Told once by a notification
+
+public let NSFileHandleNotificationDataItem = "NSFileHandleNotificationDataItem", NSFileHandleNotificationFileHandleItem = "NSFileHandleNotificationFileHandleItem"
+extension NSNotification.Name {
+    public static let NSFileHandleDataAvailable = Self("NSFileHandleDataAvailableNotification"), NSFileHandleConnectionAccepted = Self("NSFileHandleConnectionAcceptedNotification"), NSFileHandleReadToEndOfFileCompletion = Self("NSFileHandleReadToEndOfFileCompletionNotification")
+}
+extension FileHandle {
+    public static let readCompletionNotification = Notification.Name("NSFileHandleReadCompletionNotification")
+    /// Does it beside all else, and tells of it on the run loop of who has asked.
+    private func beside(_ name: Notification.Name, _ modes: [RunLoop.Mode]?, _ work: @escaping () -> [String: Any]?) {
+        let loop = RunLoop.current
+        _ = _spawn { let all = work(); loop.perform(inModes: modes ?? [.default]) { NotificationCenter.default.post(name: name, object: self, userInfo: all) } }
+    }
+    public func readInBackgroundAndNotify(forModes modes: [RunLoop.Mode]?) { beside(Self.readCompletionNotification, modes) { [NSFileHandleNotificationDataItem: self.availableData] } }
+    public func readInBackgroundAndNotify() { readInBackgroundAndNotify(forModes: nil) }
+    public func readToEndOfFileInBackgroundAndNotify(forModes modes: [RunLoop.Mode]?) { beside(.NSFileHandleReadToEndOfFileCompletion, modes) { [NSFileHandleNotificationDataItem: self.readDataToEndOfFile()] } }
+    public func readToEndOfFileInBackgroundAndNotify() { readToEndOfFileInBackgroundAndNotify(forModes: nil) }
+    public func waitForDataInBackgroundAndNotify(forModes modes: [RunLoop.Mode]?) { beside(.NSFileHandleDataAvailable, modes) { _ = _waitFile(self.fileDescriptor, 1); return nil } }
+    public func waitForDataInBackgroundAndNotify() { waitForDataInBackgroundAndNotify(forModes: nil) }
+    public func acceptConnectionInBackgroundAndNotify(forModes modes: [RunLoop.Mode]?) {
+        beside(.NSFileHandleConnectionAccepted, modes) {
+            _ = _waitFile(self.fileDescriptor, 1)
+            return [NSFileHandleNotificationFileHandleItem: FileHandle(fileDescriptor: _accept(self.fileDescriptor).file, closeOnDealloc: true)]
+        }
+    }
+    public func acceptConnectionInBackgroundAndNotify() { acceptConnectionInBackgroundAndNotify(forModes: nil) }
 }
 
 extension FileHandle {

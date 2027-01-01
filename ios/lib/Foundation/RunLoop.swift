@@ -31,6 +31,8 @@ open class RunLoop: NSObject, @unchecked Sendable {
     private var common: Set<Mode> = [.default, .tracking]
     private var stopped = false, justServed = false
     public private(set) var currentMode: Mode?
+    /// How many times it turns inside itself
+    public private(set) var _depth = 0
     private init(isMain: Bool) { self.isMain = isMain }
 
     private func covers(_ modes: Set<Mode>, _ mode: Mode) -> Bool { modes.contains(mode) || modes.contains(.common) && common.contains(mode) }
@@ -72,10 +74,11 @@ open class RunLoop: NSObject, @unchecked Sendable {
 
     enum End { case finished, stopped, timedOut, handled }
     /// As Apple's loop: observers, blocks, the main queue, timers, and a rest when there was nothing.
-    func turn(_ mode: Mode, _ until: UInt64, oneSource: Bool) -> End {
+    @_mayTurn func turn(_ mode: Mode, _ until: UInt64, oneSource: Bool) -> End {
         let before = currentMode
         currentMode = mode
-        defer { currentMode = before }
+        _depth += 1
+        defer { currentMode = before; _depth -= 1 }
         tell(.entry, mode)
         defer { tell(.exit, mode) }
         justServed = false

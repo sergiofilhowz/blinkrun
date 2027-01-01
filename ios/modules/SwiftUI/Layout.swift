@@ -115,7 +115,7 @@ public struct GeometryReader<Content: View>: Basic { public var content: (Geomet
 // MARK: Scrolling
 
 public struct ScrollView<Content: View>: Basic { public var content: Content, axes: Axis.Set, showsIndicators: Bool; public nonisolated init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) { (self.axes, self.showsIndicators, self.content) = (axes, showsIndicators, content()) } }
-@MainActor @preconcurrency public struct ScrollViewProxy { let node: WeakNode; public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) { let node = node, a = Moving.now?.animation; Moving.now?.touched = true; if let n = node.node, let h = n.host, let there = n.named(AnyHashable(id))?.node, h.isFresh(there), there.ups().contains(where: { $0 is any Lazy && !($0 is any Listing) }) { return }; node.node?.host?.settled { node.node?.scrollTo(AnyHashable(id), anchor, with: a) } } }
+public struct ScrollViewProxy { let node: WeakNode; public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) { let node = node, a = Moving.now?.animation; Moving.now?.touched = true; if let n = node.node, let h = n.host, let there = n.named(AnyHashable(id))?.node, h.isFresh(there), there.ups().contains(where: { $0 is any Lazy && !($0 is any Listing) }) { return }; node.node?.host?.settled { node.node?.scrollTo(AnyHashable(id), anchor, with: a) } } }
 public struct ScrollViewReader<Content: View>: Basic { public var content: (ScrollViewProxy) -> Content; public nonisolated init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) { self.content = content } }
 public struct ScrollPosition: Equatable, Sendable {
     var name: AnyHashable? { id?.v }
@@ -123,8 +123,11 @@ public struct ScrollPosition: Equatable, Sendable {
     struct UncheckedHashable: Equatable, @unchecked Sendable { let v: AnyHashable }
     public init(idType: (some Hashable & Sendable).Type = Never.self) {}
     public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { self.id = UncheckedHashable(v: AnyHashable(id)) }
-    public init(edge: Edge) { side = edge }
-    public init(point: CGPoint) { spot = point }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { side = edge }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { spot = point }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) { spot = CGPoint(x: x, y: y) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { spot = CGPoint(x: x, y: 0) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { spot = CGPoint(x: 0, y: y) }
     public var viewID: (any Hashable & Sendable)? { nil }
     public func viewID<T: Hashable & Sendable>(type: T.Type) -> T? { id?.v.base as? T }
     public var edge: Edge? { side }

@@ -93,9 +93,10 @@ fn ask_test(
     kind: web::DialogKind,
     message: String,
     default_value: String,
+    earlier: []web::PageEvent,
 ) web::DialogAnswer {
     if !listens(line) {
-        return web::ask_nobody(line, kind, message, default_value)
+        return web::ask_nobody(line, kind, message, default_value, earlier)
     }
     var question = List<u8>.new()
     question->push(number_of(kind))

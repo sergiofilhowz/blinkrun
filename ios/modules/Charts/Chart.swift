@@ -39,18 +39,12 @@ private struct Face: View {
     var body: some View {
         let s = solved, proxy = ChartProxy(solved: s, room: room, shift: s.rolls == nil ? .zero : CGPoint(x: shift.x, y: shift.y - s.lift))
         Spots {
-            parts(rolling: false, CGPoint.zero, s.room)
+            s.parts(rolling: false, CGPoint.zero, s.room)
             if s.rolls == nil { plot(proxy).spot(s.plot) } else { rolling(proxy).spot(s.strip) }
         }
         .background { ForEach(s.said.under.indices, id: \.self) { i in s.said.under[i].1(proxy).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: s.said.under[i].0) } }
         .overlay { ForEach(s.said.over.indices, id: \.self) { i in s.said.over[i].1(proxy).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: s.said.over[i].0) } }
         .speaks { s.heard(shift) }
-    }
-    /// Lines, words and views beside the plot, or those that scroll along with it.
-    @ViewBuilder private func parts(rolling: Bool, _ from: CGPoint, _ size: CGSize) -> some View {
-        let s = solved
-        Beyond { c in c.translateBy(x: -from.x, y: -from.y); s.axes(&c, rolling: rolling) }.spot(CGRect(origin: .zero, size: size))
-        ForEach(s.views.indices.filter { s.views[$0].rolls == rolling }, id: \.self) { i in s.views[i].view.spot(s.views[i].at.offsetBy(dx: -from.x, dy: -from.y)) }
     }
     private func plot(_ p: ChartProxy) -> some View {
         let own = AnyView(ChartPlotContent(solved: solved).modifier(Picks(said: solved.said, proxy: p)))
@@ -61,7 +55,7 @@ private struct Face: View {
         let size = along == .horizontal ? CGSize(width: s.field.width, height: strip.height) : CGSize(width: strip.width, height: s.field.height)
         return ScrollView(along == .horizontal ? .horizontal : .vertical, showsIndicators: false) {
             Spots {
-                parts(rolling: true, CGPoint(x: strip.minX, y: strip.minY - s.lift), size)
+                s.parts(rolling: true, CGPoint(x: strip.minX, y: strip.minY - s.lift), size)
                 plot(p).spot(CGRect(origin: CGPoint(x: s.plot.minX - strip.minX, y: s.plot.minY - strip.minY), size: s.field))
             }
             .frame(width: size.width, height: size.height)
@@ -101,7 +95,15 @@ private struct Face: View {
         }
     }
 }
-@MainActor @preconcurrency public struct ChartAxisContent: View { public var body: some View { EmptyView() } }
+/// An axis beside the plot, as `chartXAxisStyle` has it in its hand: as thick as its words need, and as long as the plot.
+@MainActor @preconcurrency public struct ChartAxisContent: View {
+    var across: Bool, thick: CGFloat, solved: Solved?, strip: Strip?
+    public var body: some View {
+        // Words keep their places beside the plot when the app makes more room around them.
+        let own = Group { if let solved, let strip { Spots { solved.parts(rolling: strip.rolls, of: strip.side, CGPoint(x: strip.side == .leading ? strip.at.maxX - thick : strip.at.minX, y: strip.side == .top ? strip.at.maxY - thick : strip.at.minY), strip.at.size) } } else { Color.clear } }
+        if across { own.frame(width: thick) } else { own.frame(height: thick) }
+    }
+}
 
 /// The forms of a plot, which go from where they were to where they are when the change is animated.
 private struct Traced: View, Animatable {
@@ -134,11 +136,20 @@ extension Solved {
     var strip: CGRect { rolls == .horizontal ? CGRect(x: plot.minX, y: 0, width: plot.width, height: room.height) : CGRect(x: 0, y: plot.minY, width: room.width, height: plot.height) }
     var places: Places { var all: [CGFloat] = []; for f in forms { f.path.corners { all.append($0.x); all.append($0.y) } }; return Places(all: all) }
 
-    func axes(_ c: inout GraphicsContext, rolling: Bool) {
-        for w in wires where w.rolls == rolling { var p = Path(); p.move(to: w.from); p.addLine(to: w.to); c.stroke(p, with: .style(w.ink), style: w.stroke) }
-        for w in words where w.rolls == rolling {
+    /// Lines, words and views beside the plot, or those that scroll along with it: the words of an axis with a style of the app's are only `of` that one.
+    @ViewBuilder func parts(rolling: Bool, of side: Edge? = nil, _ from: CGPoint, _ size: CGSize) -> some View {
+        Beyond { c in c.translateBy(x: -from.x, y: -from.y); self.axes(&c, rolling: rolling, of: side) }.spot(CGRect(origin: .zero, size: size))
+        ForEach(views.indices.filter { views[$0].rolls == rolling && views[$0].side == side }, id: \.self) { i in self.views[i].view.spot(self.views[i].at.offsetBy(dx: -from.x, dy: -from.y)) }
+        if side == nil { ForEach(strips.indices.filter { strips[$0].rolls == rolling }, id: \.self) { i in let t = self.strips[i]; t.style(ChartAxisContent(across: t.side == .leading || t.side == .trailing, thick: t.thick, solved: self, strip: t)).spot(t.at.offsetBy(dx: -from.x, dy: -from.y)) } }
+    }
+    func axes(_ c: inout GraphicsContext, rolling: Bool, of side: Edge?) {
+        for w in wires where w.rolls == rolling && side == nil { var p = Path(); p.move(to: w.from); p.addLine(to: w.to); c.stroke(p, with: .style(w.ink), style: w.stroke) }
+        for w in words where w.rolls == rolling && w.side == side {
             let t = w.text.font(w.font ?? .caption).foregroundStyle(secondary(or: w.ink))
-            c.draw(c.resolve(t), in: CGRect(x: w.at.minX, y: w.at.minY, width: w.at.width + 1, height: w.at.height + 1))
+            guard w.turn != 0 else { c.draw(c.resolve(t), in: CGRect(x: w.at.minX, y: w.at.minY, width: w.at.width + 1, height: w.at.height + 1)); continue }
+            var d = c
+            d.translateBy(x: w.at.midX, y: w.at.midY); d.rotate(by: .degrees(w.turn))
+            d.draw(d.resolve(t), in: CGRect(x: -w.at.height / 2, y: -w.at.width / 2, width: w.at.height + 1, height: w.at.width + 1))
         }
     }
     func plot(_ c: inout GraphicsContext, _ at: Places) {

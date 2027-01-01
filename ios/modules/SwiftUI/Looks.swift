@@ -124,12 +124,22 @@ final class InkedNode: OneNode {
 /// The small arrow at the end of a row that goes somewhere, or that opens.
 struct Chevron: View {
     var open = false, black = false
+    @Environment(\.dynamicTypeSize) private var words
+    /// Beside larger words it is larger.
+    private var size: CGSize {
+        if words == .large { return CGSize(width: 10.333, height: 14) }
+        let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(words))).pointSize
+        return UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: body, weight: .semibold, scale: .small))?.size ?? CGSize(width: 10.333, height: 14)
+    }
     var body: some View {
-        Sketch(width: 9.667, height: 14) { r, e, pen in
-            let m = CGMutablePath(), at = open ? CGPoint(x: r.midX - 2.5, y: r.midY - 3) : CGPoint(x: r.minX + 0.33, y: r.midY - 6)
-            if open { m.move(to: CGPoint(x: at.x + 1, y: at.y + 1)); m.addLine(to: CGPoint(x: at.x + 6, y: at.y + 6)); m.addLine(to: CGPoint(x: at.x + 11, y: at.y + 1)) }
-            else { m.move(to: CGPoint(x: at.x + 1, y: at.y + 1)); m.addLine(to: CGPoint(x: at.x + 6, y: at.y + 6)); m.addLine(to: CGPoint(x: at.x + 1, y: at.y + 11)) }
-            pen.list.stroke(.path(m), .color(Looks.ink(black ? .label : .tertiaryLabel, e.traits)), ListLine(2, cap: .round, join: .round))
+        let size = size, k = size.height / 14
+        Sketch(width: size.width - 0.667, height: size.height) { r, e, pen in
+            let m = CGMutablePath(), at = open ? CGPoint(x: r.midX - 2.5 * k, y: r.midY - 3 * k) : CGPoint(x: r.minX + 0.33 * k, y: r.midY - 6 * k)
+            func to(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: at.x + x * k, y: at.y + y * k) }
+            m.move(to: to(1, 1))
+            m.addLine(to: to(6, 6))
+            m.addLine(to: open ? to(11, 1) : to(1, 11))
+            pen.list.stroke(.path(m), .color(Looks.ink(black ? .label : .tertiaryLabel, e.traits)), ListLine(2 * k, cap: .round, join: .round))
         }
         .kept("sign", black ? open ? "expanded" : "collapsed" : "chevron.forward")
     }
@@ -207,6 +217,7 @@ struct Segments<S: Hashable, C: View>: View {
                 Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, e.traits)
             }
         }
+        .frame(height: onGlass ? 36 : nil, alignment: .top)
         .opacity(enabled ? 1 : 0.5)
     }
 }
@@ -244,6 +255,7 @@ extension EnvironmentValues {
 extension LabeledContent: Made {
     func made(_ n: Node) -> some View {
         if let s = n.env.told["labeledContentStyle"]?.first as? any LabeledContentStyle, !(s is AutomaticLabeledContentStyle) { AnyView(erased(s, LabeledContentStyleConfiguration(label: Given(label), content: Given(content)))) }
+        else if n.inColumns { NamedRow(name: label, control: content).kept("worth") }
         else { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") }
     }
     private func erased<S: LabeledContentStyle>(_ s: S, _ c: LabeledContentStyleConfiguration) -> any View { Styled(kind: "labeledContentStyle", style: s) { $0.makeBody(configuration: c) } }

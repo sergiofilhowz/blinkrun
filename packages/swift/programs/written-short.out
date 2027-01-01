@@ -1,0 +1,5 @@
+2 [main.Subs.Comp<main.E>.done, main.Subs.Comp<main.E>.failed(main.E())]
+true 2 nil
+["a", "b"] c
+x 3
+exit 0

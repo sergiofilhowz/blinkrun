@@ -13,6 +13,7 @@ extension View {
     @_disfavoredOverload public nonisolated func confirmationDialog<A: View>(_ k: LocalizedStringResource, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A) -> some View { confirmationDialog(LocalizedStringKey(k), isPresented: isPresented, titleVisibility: titleVisibility, actions: actions) }
     @_disfavoredOverload public nonisolated func confirmationDialog<A: View, M: View>(_ k: LocalizedStringResource, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { confirmationDialog(LocalizedStringKey(k), isPresented: isPresented, titleVisibility: titleVisibility, actions: actions, message: message) }
     @_disfavoredOverload public nonisolated func navigationTitle(_ k: LocalizedStringResource) -> some View { navigationTitle(LocalizedStringKey(k)) }
+    @_disfavoredOverload public nonisolated func navigationSubtitle(_ k: LocalizedStringResource) -> some View { navigationSubtitle(LocalizedStringKey(k)) }
     @_disfavoredOverload public nonisolated func navigationBarTitle(_ k: LocalizedStringResource) -> some View { navigationBarTitle(LocalizedStringKey(k)) }
     @_disfavoredOverload public nonisolated func navigationBarTitle(_ k: LocalizedStringResource, displayMode: NavigationBarItem.TitleDisplayMode) -> some View { navigationBarTitle(LocalizedStringKey(k), displayMode: displayMode) }
     @_disfavoredOverload public nonisolated func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource) -> some View { searchable(text: text, placement: placement, prompt: LocalizedStringKey(prompt)) }
@@ -83,10 +84,6 @@ extension Menu {
 extension Link where Label == Text {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, destination: URL) { self.init(LocalizedStringKey(k), destination: destination) }
 }
-extension ShareLink where Label == DefaultShareLinkLabel {
-    @_disfavoredOverload public nonisolated init<T: Transferable>(_ k: LocalizedStringResource, item: T, subject: Text? = nil, message: Text? = nil) { self.init(LocalizedStringKey(k), item: item, subject: subject, message: message) }
-    @_disfavoredOverload public nonisolated init<T: Transferable, I, J>(_ k: LocalizedStringResource, item: T, subject: Text? = nil, message: Text? = nil, preview: SharePreview<I, J>) { self.init(LocalizedStringKey(k), item: item, subject: subject, message: message, preview: preview) }
-}
 extension ProgressView where Now == EmptyView {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource) where Label == Text { self.init(LocalizedStringKey(k)) }
     @_disfavoredOverload public nonisolated init<V: BinaryFloatingPoint>(_ k: LocalizedStringResource, value: V?, total: V = 1) where Label == Text { self.init(LocalizedStringKey(k), value: value, total: total) }
@@ -126,9 +123,6 @@ extension LabeledContent where Label == Text {
 extension LabeledContent where Label == Text, Content == Text {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ k: LocalizedStringResource, value: S) { self.init(LocalizedStringKey(k), value: value) }
     @_disfavoredOverload public nonisolated init<F: FormatStyle>(_ k: LocalizedStringResource, value: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { self.init(LocalizedStringKey(k), value: value, format: format) }
-}
-extension TabSection where Header == Text, Content: View, Footer == EmptyView {
-    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, @TabContentBuilder content: () -> Content) { self.init(LocalizedStringKey(k), content: content) }
 }
 extension Picker where Label == SwiftUI.Label<Text, Image> {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, systemImage: String, selection: Binding<Selection>, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), systemImage: systemImage, selection: selection, content: content) }

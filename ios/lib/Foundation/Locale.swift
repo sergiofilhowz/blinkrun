@@ -14,7 +14,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public static var autoupdatingCurrent: Locale { var l = current; l.auto = true; return l }
     public static var preferredLanguages: [String] {
         if let all = UserDefaults.standard.object(forKey: "AppleLanguages") as? [String], !all.isEmpty { return all }
-        return [current.identifier(.bcp47).split(separator: "-").prefix { $0 != "u" }.joined(separator: "-")]
+        return [Locale(identifier: LocaleData.device).identifier(.bcp47).split(separator: "-").prefix { $0 != "u" }.joined(separator: "-")]
     }
     public static var preferredLocales: [Locale] { preferredLanguages.map { Locale(identifier: $0) } }
 
@@ -86,9 +86,14 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public func localizedString(forRegionCode c: String) -> String? { held.name("Nr", c.uppercased()) }
     public func localizedString(forScriptCode c: String) -> String? { held.name("Nsa", c) ?? held.name("Ns", c) }
     public func localizedString(forVariantCode c: String) -> String? { held.name("Nv", c) ?? c }
-    public func localizedString(forCurrencyCode c: String) -> String? { held.find("c" + c.uppercased())?[2] ?? held.name("Nc", c.uppercased()) }
-    public func localizedString(for c: Calendar.Identifier) -> String? { c == .gregorian ? "Gregorian Calendar" : c == .iso8601 ? "ISO-8601 Calendar" : "\(c)" }
-    public func localizedString(forCollationIdentifier c: String) -> String? { c == "standard" ? "Standard Sort Order" : nil }
+    public func localizedString(forCurrencyCode c: String) -> String? {
+        let c = c.uppercased()
+        func said(_ l: LocaleData) -> String? { l.find("c" + c).flatMap { $0.count > 2 && $0[2] != c ? $0[2] : nil } ?? l.name("Nc", c) }
+        return said(held) ?? said(.of("en"))
+    }
+    public func localizedString(for c: Calendar.Identifier) -> String? { held.name("Ntcalendar", c.cldr) }
+    public func localizedString(forCollationIdentifier c: String) -> String? { held.name("Ntcollation", c) }
+    public var exemplarCharacterSet: CharacterSet? { held.list("X").first.flatMap(TransformReader.characters) }
     public func localizedString(forIdentifier s: String) -> String? {
         let l = LocaleData.of(s)
         guard let code = l.language, var name = held.name("Nl", code) else { return nil }
@@ -158,6 +163,16 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
         public init(_ s: String) { identifier = s }
         public var isISORegion: Bool { Locale.isoRegionCodes.contains(identifier) }
         public static var isoRegions: [Self] { LocaleText.world("isoregions").map { Self($0) } }
+        private static let within = LocaleText.world("within").map { l -> (String, [String]) in let p = l.split(separator: "~"); return (String(p[0]), p[1].split(separator: ",").map(String.init)) }
+        private static let continents: Set = ["002", "009", "019", "142", "150"]
+        /// The parts of the world that it is made of
+        public var subRegions: [Region] { Region.within.first { $0.0 == identifier }?.1.map { Region($0) } ?? [] }
+        public var containingRegion: Region? { Region.within.first { $0.1.contains(identifier) && $0.0.utf8.first! < 58 }.map { Region($0.0) } }
+        public var continent: Region? {
+            var r = self
+            while !Region.continents.contains(r.identifier) { guard let more = r.containingRegion else { return nil }; r = more }
+            return r
+        }
     }
     public struct Script: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s } }
     public struct Variant: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s }; public static let posix: Self = "POSIX" }
@@ -280,14 +295,23 @@ final class LocaleData: @unchecked Sendable {
         return one
     }
     nonisolated(unsafe) private static var chosen: String?
+    /// Where the device is, in the language that the app speaks: one that is only in English is in `en_DE` on a German phone.
     static var system: String {
         if let chosen { return chosen }
-        let s = (UserDefaults.standard.object(forKey: "AppleLocale") as? String) ?? { () -> String? in
+        let d = of(device), app = Bundle.main
+        var s = d.said
+        if !app.localizations.isEmpty, let own = app.preferredLocalizations.first.map({ of($0) }), let l = own.language, l != d.language {
+            s = l + (own.scriptSaid.map { "_" + $0 } ?? "") + (d.region.map { "_" + $0 } ?? "") + (d.said.firstIndex(of: "@").map { String(d.said[$0...]) } ?? "")
+        }
+        chosen = of(s).said
+        return chosen!
+    }
+    /// What it is set to itself
+    static var device: String {
+        (UserDefaults.standard.object(forKey: "AppleLocale") as? String) ?? { () -> String? in
             for k in ["LC_ALL", "LANG"] { if let v = ProcessInfo.processInfo.environment[k]?.split(separator: ".").first.map(String.init), v != "C", v != "POSIX", v.utf8.count > 1 { return v } }
             return nil
         }() ?? "en_US"
-        chosen = of(s).said
-        return chosen!
     }
     /// Forgets what the device is set to, so that it is read again.
     static func reset() { chosen = nil }
@@ -416,6 +440,8 @@ final class LocaleData: @unchecked Sendable {
         for c in b { if c >= 48, c <= 57 { out += digits[Int(c - 48)] } else { out.append(c) } }
         return out
     }
+    /// Said of a language that writes no space between the letters of a money and its number.
+    lazy var tight: [String]? = find("tight")
     private var inWords: [String: NumberWords?] = [:]
     /// The rules for numbers in words (`ws`) and in a row (`wo`).
     func words(_ key: String) -> NumberWords? { if let had = inWords[key] { return had }; let w = NumberWords(key, self); inWords[key] = .some(w); return w }
@@ -427,8 +453,9 @@ final class LocaleData: @unchecked Sendable {
         return one
     }
     private func readCurrency(_ code: String) -> (symbol: String, narrow: String, name: String, plural: String) {
-        guard let c = find("c" + code) else { return (code, code, code, code) }
-        return (c[0], c.count > 1 && !c[1].isEmpty ? c[1] : c[0], c.count > 2 ? c[2] : code, c.count > 3 && !c[3].isEmpty ? c[3] : c.count > 2 ? c[2] : code)
+        let usual = LocaleText.world("narrow", code)
+        guard let c = find("c" + code) else { return (code, usual ?? code, code, code) }
+        return (c[0], c.count > 1 && !c[1].isEmpty ? c[1] : usual ?? c[0], c.count > 2 ? c[2] : code, c.count > 3 && !c[3].isEmpty ? c[3] : c.count > 2 ? c[2] : code)
     }
     lazy var money: String? = {
         let r = place
@@ -465,18 +492,84 @@ final class LocaleData: @unchecked Sendable {
     /// The form for a number among `one~{0} day|other~{0} days`, or the only one.
     func form(_ all: [String], _ value: Double, digits: Int = 0, after: String = "") -> String? {
         guard let first = all.first else { return nil }
+        // Only the names of cases end in this; a name may have years in it, 1964~2022.
+        func hasCase(_ s: String) -> Bool { ["zero", "one", "two", "few", "many", "other"].contains(String(s.prefix { $0 != "~" })) }
         let case_ = after + plural(value, digits: digits) + "~", other = after + "other~"
         if let one = all.first(where: { $0.hasPrefix(case_) }) ?? all.first(where: { $0.hasPrefix(other) }) { return String(one.drop { $0 != "~" }.dropFirst()) }
-        return after.isEmpty && !first.contains("~") ? first : all.first { $0.hasPrefix(after) && !after.isEmpty }.map { String($0.drop { $0 != "~" }.dropFirst()) }
+        return after.isEmpty && !hasCase(first) ? first : all.first { $0.hasPrefix(after) && !after.isEmpty }.map { String($0.drop { $0 != "~" }.dropFirst()) }
     }
 }
 
-open class NSLocale: NSObject, NSCopying, @unchecked Sendable {
+open class NSLocale: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     let held: Locale
     init(_ l: Locale) { held = l }
     public init(localeIdentifier s: String) { held = Locale(identifier: s) }
     public func copy(with zone: NSZone? = nil) -> Any { self }
+    public required init?(coder: NSCoder) { guard let s = coder.decodeObject(forKey: "NS.identifier") as? String else { return nil }; held = Locale(identifier: s) }
+    open func encode(with c: NSCoder) { c.encode(localeIdentifier, forKey: "NS.identifier") }
+    public static var supportsSecureCoding: Bool { true }
+
+    public struct Key: RawRepresentable, Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        private init(_ s: String) { rawValue = s }
+        public static let identifier = Key("kCFLocaleIdentifierKey"), languageCode = Key("kCFLocaleLanguageCodeKey"), countryCode = Key("kCFLocaleCountryCodeKey"), scriptCode = Key("kCFLocaleScriptCodeKey"), variantCode = Key("kCFLocaleVariantCodeKey")
+        public static let exemplarCharacterSet = Key("kCFLocaleExemplarCharacterSetKey"), calendar = Key("kCFLocaleCalendarKey"), collationIdentifier = Key("collation"), collatorIdentifier = Key("kCFLocaleCollatorIdentifierKey")
+        public static let usesMetricSystem = Key("kCFLocaleUsesMetricSystemKey"), measurementSystem = Key("kCFLocaleMeasurementSystemKey"), decimalSeparator = Key("kCFLocaleDecimalSeparatorKey"), groupingSeparator = Key("kCFLocaleGroupingSeparatorKey")
+        public static let currencySymbol = Key("kCFLocaleCurrencySymbolKey"), currencyCode = Key("currency"), quotationBeginDelimiterKey = Key("kCFLocaleQuotationBeginDelimiterKey"), quotationEndDelimiterKey = Key("kCFLocaleQuotationEndDelimiterKey")
+        public static let alternateQuotationBeginDelimiterKey = Key("kCFLocaleAlternateQuotationBeginDelimiterKey"), alternateQuotationEndDelimiterKey = Key("kCFLocaleAlternateQuotationEndDelimiterKey")
+    }
+    public typealias LanguageDirection = Locale.LanguageDirection
+    open func object(forKey k: Key) -> Any? {
+        switch k {
+        case .identifier: held.identifier
+        case .languageCode: held.languageCode
+        case .countryCode: held.regionCode
+        case .scriptCode: held.scriptCode
+        case .variantCode: held.variantCode
+        case .exemplarCharacterSet: held.exemplarCharacterSet
+        case .calendar: held.calendar
+        case .collationIdentifier: held.collationIdentifier
+        case .collatorIdentifier: held.collatorIdentifier
+        case .usesMetricSystem: held.usesMetricSystem
+        case .measurementSystem: held.measurementSystem == .us ? "U.S." : held.measurementSystem == .uk ? "U.K." : "Metric"
+        case .decimalSeparator: held.decimalSeparator
+        case .groupingSeparator: held.groupingSeparator
+        case .currencySymbol: held.currencySymbol
+        case .currencyCode: held.currencyCode
+        case .quotationBeginDelimiterKey: held.quotationBeginDelimiter
+        case .quotationEndDelimiterKey: held.quotationEndDelimiter
+        case .alternateQuotationBeginDelimiterKey: held.alternateQuotationBeginDelimiter
+        case .alternateQuotationEndDelimiterKey: held.alternateQuotationEndDelimiter
+        default: nil
+        }
+    }
+    open func displayName(forKey k: Key, value: Any) -> String? {
+        guard let s = value as? String else { return nil }
+        switch k {
+        case .identifier: return held.localizedString(forIdentifier: s)
+        case .languageCode: return held.localizedString(forLanguageCode: s)
+        case .countryCode: return held.localizedString(forRegionCode: s)
+        case .scriptCode: return held.localizedString(forScriptCode: s)
+        case .variantCode: return held.localizedString(forVariantCode: s)
+        case .calendar: return held.held.name("Ntcalendar", s)
+        case .collationIdentifier: return held.localizedString(forCollationIdentifier: s)
+        case .currencyCode: return held.localizedString(forCurrencyCode: s)
+        case .currencySymbol: return held.held.currency(s.uppercased()).symbol
+        default: return nil
+        }
+    }
+    open func localizedString(forLocaleIdentifier s: String) -> String { held.localizedString(forIdentifier: s) ?? s }
+    open func localizedString(forLanguageCode s: String) -> String? { held.localizedString(forLanguageCode: s) }
+    open func localizedString(forCountryCode s: String) -> String? { held.localizedString(forRegionCode: s) }
+    open func localizedString(forScriptCode s: String) -> String? { held.localizedString(forScriptCode: s) }
+    open func localizedString(forVariantCode s: String) -> String? { held.localizedString(forVariantCode: s) }
+    open func localizedString(forCalendarIdentifier s: String) -> String? { displayName(forKey: .calendar, value: s) }
+    open func localizedString(forCollationIdentifier s: String) -> String? { held.localizedString(forCollationIdentifier: s) }
+    open func localizedString(forCurrencyCode s: String) -> String? { held.localizedString(forCurrencyCode: s) }
+
     open class var current: Locale { .current }
+    open class var autoupdatingCurrent: Locale { .autoupdatingCurrent }
     open class var preferredLanguages: [String] { Locale.preferredLanguages }
     open class var system: Locale { Locale(identifier: "") }
     open class var availableLocaleIdentifiers: [String] { Locale.availableIdentifiers }
@@ -484,13 +577,32 @@ open class NSLocale: NSObject, NSCopying, @unchecked Sendable {
     open class var isoCountryCodes: [String] { Locale.isoRegionCodes }
     open class var isoCurrencyCodes: [String] { Locale.isoCurrencyCodes }
     open class var commonISOCurrencyCodes: [String] { Locale.commonISOCurrencyCodes }
+    open class func components(fromLocaleIdentifier s: String) -> [String: String] { Locale.components(fromIdentifier: s) }
+    open class func localeIdentifier(fromComponents c: [String: String]) -> String { Locale.identifier(fromComponents: c) }
+    open class func canonicalLocaleIdentifier(from s: String) -> String { Locale.canonicalIdentifier(from: s) }
+    open class func canonicalLanguageIdentifier(from s: String) -> String { Locale.canonicalLanguageIdentifier(from: s) }
+    open class func characterDirection(forLanguage l: String) -> LanguageDirection { Locale.characterDirection(forLanguage: l) }
+    open class func lineDirection(forLanguage l: String) -> LanguageDirection { Locale.lineDirection(forLanguage: l) }
     open var localeIdentifier: String { held.identifier }
     open var languageCode: String { held.languageCode ?? "" }
+    open var languageIdentifier: String { held.language.maximalIdentifier.isEmpty ? "" : held.identifier(.bcp47) }
     open var countryCode: String? { held.regionCode }
+    open var regionCode: String? { held.regionCode }
+    open var scriptCode: String? { held.scriptCode }
+    open var variantCode: String? { held.variantCode }
+    open var exemplarCharacterSet: CharacterSet { held.exemplarCharacterSet ?? CharacterSet() }
+    open var calendarIdentifier: String { held.held.calendar.cldr }
+    open var collationIdentifier: String? { held.collationIdentifier }
+    open var collatorIdentifier: String { held.collatorIdentifier ?? "" }
+    open var usesMetricSystem: Bool { held.usesMetricSystem }
     open var decimalSeparator: String { held.decimalSeparator! }
     open var groupingSeparator: String { held.groupingSeparator! }
     open var currencyCode: String? { held.currencyCode }
     open var currencySymbol: String { held.currencySymbol ?? "" }
+    open var quotationBeginDelimiter: String { held.quotationBeginDelimiter! }
+    open var quotationEndDelimiter: String { held.quotationEndDelimiter! }
+    open var alternateQuotationBeginDelimiter: String { held.alternateQuotationBeginDelimiter! }
+    open var alternateQuotationEndDelimiter: String { held.alternateQuotationEndDelimiter! }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSLocale)?.held == held }
     open override var hash: Int { held.hashValue }
     public static let currentLocaleDidChangeNotification = Notification.Name("kCFLocaleCurrentLocaleDidChangeNotification")

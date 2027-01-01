@@ -484,6 +484,8 @@ fn (p: mut Page)->hear(event: own web::PageEvent) {
             p->say("filechooser", u64(p.id), data->data())
         }
         web::PageEvent.Called => p->hear_call(event.frame, event.name, event.call, event.args)
+        // Only a web view of an app has any.
+        web::PageEvent.AppMessage, web::PageEvent.Choosing => {}
         web::PageEvent.WorkerStarted => {
             p.workers->push(event.worker)
             var data = Record.new()

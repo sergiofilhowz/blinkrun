@@ -1,6 +1,7 @@
 // The glass that bars and buttons are made of: what lies below is blurred, made lighter or darker,
 // bent at the edge as by a lens, and the edge catches some light.
 
+import c
 import gfx
 import gfx::raster
 import std::math
@@ -50,7 +51,7 @@ fn (h: Hand).spread(area: raster::Region, sigma: f32) gfx::Surface {
         right: math::min(area.right + more, seen.right),
         bottom: math::min(area.bottom + more, seen.bottom),
     }
-    let ground: gfx::Surface = h.painter.seen_in(from)
+    let ground: gfx::Surface = h.seen_in(from)
     let step: u32 = math::max(u32(sigma / 6.0), 1)
     var low = gfx::Surface.new((ground.width + step - 1) / step, (ground.height + step - 1) / step)
     for y in 0..<low.height {
@@ -339,7 +340,8 @@ fn byte_of(x: f32) u32 {
     return u32(math::clamp(x, 0.0, 1.0) * 255.0 + 0.5)
 }
 
-fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
+// `words` is what the list says of it.
+fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses) {
     let m: raster::Matrix = h.painter.matrix()
     let scale: f32 = gfx::mean_scale(m)
     let box: raster::Rect = shape.bounds().mapped(m)
@@ -353,7 +355,7 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
     if area.left >= area.right || area.top >= area.bottom || scale <= 0.0 {
         return
     }
-    let ground: gfx::Surface = h.painter.seen_in(area)
+    let ground: gfx::Surface = h.seen_in(area)
     let left: f32 = f32(area.left)
     let top: f32 = f32(area.top)
     let inside: raster::Region = raster::Rect{
@@ -364,65 +366,35 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
     }.region(
         raster::Region{ left: 0, top: 0, right: i32(ground.width), bottom: i32(ground.height) },
     )
-    let body: gfx::Surface = h.body(ground, area, inside, scale, g)
     let path: raster::Path = shape.path()
     let width: usize = usize(ground.width)
     let height: usize = usize(ground.height)
     // What fades as one is drawn by itself first, and then nothing of the ground may be in it but
     // under the glass.
-    let alone: bool = h.painter.in_layer()
+    let alone: bool = h.painter.in_layer() || h.is_turned()
+    let here = Pane{
+        path: own path,
+        matrix: m,
+        scale: scale,
+        left: left,
+        top: top,
+        width: width,
+        height: height,
+    }
+    let place: usize = lenses->find(words, here)
+    // What is around it shows in an open one: to look at all of that takes as long as the blur.
+    let sum: u64 = lenses.ground_of(ground.pixels, g.open)
+    if !lenses.kept[place].has_body(sum) {
+        let made: gfx::Surface = h.body(ground, area, inside, scale, g)
+        lenses.kept[place]->take_body(own made, sum)
+    }
     var out: gfx::Surface = own ground
     if alone {
         for p in mut out.pixels {
             p.* = 0
         }
     }
-    // Beyond this an edge isn't seen, by far: how its px are found near a corner that the side of
-    // the screen cuts off depends on those around.
-    let far: usize = usize(math::ceil(math::max(g.reach, GLOW * 6.0) * scale)) + 4
-    for band in 0..<((height + BAND - 1) / BAND) {
-        let first: usize = band * BAND
-        let last: usize = math::min(first + BAND, height)
-        let from: usize = math::max(first, far) - far
-        var cut = gfx::Painter.new(u32(width), u32(math::min(last + far, height) - from))
-        cut->translate(-left, -top - f32(from))
-        cut->transform(m)
-        cut->fill_path(path, raster::FillRule.NonZero, gfx::Paint.solid(gfx::BLACK))
-        let mask: gfx::Surface = cut->end()
-        // Most of the middle has no edge near.
-        let plain: [2]usize = plain_columns(mask)
-        for x in (plain[0] + far)..<(math::max(plain[1], plain[0] + 2 * far) - far) {
-            for y in first..<last {
-                out.pixels[y * width + x] = body.pixels[y * width + x]
-            }
-        }
-        var sides = List<[2]usize>.from([[0, width]])
-        if plain[1] > plain[0] + 2 * far {
-            sides = List<[2]usize>.from([[0, plain[0] + far], [plain[1] - far, width]])
-        }
-        for side in sides {
-            // With what is far enough in for no edge beyond to count
-            let left_end: usize = math::max(side[0], far) - far
-            let right_end: usize = math::min(side[1] + far, width)
-            let edge = Edge.of(columns_of(mask, left_end, right_end))
-            for y in first..<last {
-                let row: usize = y * width
-                for x in side[0]..<side[1] {
-                    let cover: u32 = mask.pixels[(y - from) * width + x] >> 24
-                    out.pixels[row + x] = g.seen(
-                        body,
-                        edge.side(x - left_end, y - from, cover > 0),
-                        x,
-                        y,
-                        cover,
-                        out.pixels[row + x],
-                        alone,
-                        scale,
-                    )
-                }
-            }
-        }
-    }
+    lenses->lay(place, here, g, alone, mut out.pixels)
     h.painter->save()
     h.painter->set_matrix(raster::Matrix{ .. })
     let to = raster::Rect{
@@ -440,6 +412,331 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
         gfx::Paint.solid(gfx::BLACK),
     )
     h.painter->restore()
+}
+
+// Where a pane is on the screen, and what of it is made.
+struct Pane {
+    path: raster::Path,
+    matrix: raster::Matrix,
+    scale: f32,
+    left: f32,
+    top: f32,
+    width: usize,
+    height: usize,
+}
+
+// Px next to each other, which are as the middle is or are bent
+struct Span {
+    at: u32,
+    count: u32,
+    bent: bool,
+}
+
+// A px that an edge is near to: where in the glass it is seen from, the light on it, and how much
+// of it the glass covers, of 255.
+struct Bent {
+    x: f32,
+    y: f32,
+    shine: f32,
+    cover: u32,
+}
+
+// What a pane does to each px, whatever lies below it.
+struct Lens {
+    key: List<u32>,
+    // The picture that it was last in
+    used: u64,
+    // It was there before this time.
+    known: bool,
+    // The glass as it is where no edge is near, and a sum of the ground that is seen in it. It
+    // stays from the second time on that the ground is the same.
+    body: gfx::Surface,
+    sum: u64,
+    stays: bool,
+    made: bool,
+    spans: List<Span>,
+    spots: List<Bent>,
+    // How dark the hair is under each spot that isn't covered altogether
+    darks: List<f32>,
+}
+
+// Where the edge is takes long to find out, and a pane mostly stays where it is while what is below
+// it moves: what was there twice in a row is kept until it is gone.
+pub struct Lenses {
+    kept: List<Lens>,
+    // For a screen that is painted again and again: what the glass makes of its ground stays too.
+    lives: bool,
+    // How many pictures there were
+    turn: u64,
+}
+
+// For so many pictures one is kept that isn't seen, and so many spots of all together.
+const KEPT_FOR: u64 = 20
+const MOST_SPOTS: usize = 1 << 18
+
+fn Lenses.new() Lenses {
+    return Lenses{ kept: List<Lens>.new(), lives: false, turn: 0 }
+}
+
+// Another picture begins.
+fn (l: mut Lenses)->next() {
+    l.turn += 1
+    let now: u64 = l.turn
+    l.kept->keep_where(fn(one: Lens) bool {
+        return one.used + KEPT_FOR >= now
+    })
+}
+
+fn Lens.new(key: own List<u32>, turn: u64) Lens {
+    return Lens{
+        key: own key,
+        used: turn,
+        known: false,
+        body: gfx::Surface.new(0, 0),
+        sum: 0,
+        stays: false,
+        made: false,
+        spans: List<Span>.new(),
+        spots: List<Bent>.new(),
+        darks: List<f32>.new(),
+    }
+}
+
+// Nothing changes for now: what takes much room goes.
+fn (l: mut Lenses)->rest() {
+    for one in mut l.kept {
+        one.body = gfx::Surface.new(0, 0)
+    }
+}
+
+// A number for what is seen in a pane, or 0 where it isn't looked at
+#c(never_blocks)
+fn (l: Lenses).ground_of(px: []u32, open: bool) u64 {
+    if !l.lives || open {
+        return 0
+    }
+    return c::ios_sum(px, px.len()) | 1
+}
+
+fn (l: Lens).has_body(sum: u64) bool {
+    return sum != 0 && sum == l.sum && l.body.pixels.len() > 0
+}
+
+fn (l: mut Lens)->take_body(body: own gfx::Surface, sum: u64) {
+    l.stays = sum != 0 && sum == l.sum
+    l.body = own body
+    l.sum = sum
+}
+
+// Where the pane is among those that are kept, as it is now at least
+fn (l: mut Lenses)->find(words: []u32, here: Pane) usize {
+    var key = List<u32>.new()
+    key->append(words)
+    let m: raster::Matrix = here.matrix
+    for n in [_]f32([m.a, m.b, m.c, m.d, m.e, m.f, here.left, here.top]) {
+        key->push(f32.to_bits(n))
+    }
+    key->push(u32(here.width))
+    key->push(u32(here.height))
+    for i in 0..<l.kept.len() {
+        if l.kept[i].key == key {
+            l.kept[i].known = true
+            l.kept[i].used = l.turn
+            return i
+        }
+    }
+    l.kept->push(Lens.new(own key, l.turn))
+    return l.kept.len() - 1
+}
+
+// Puts the pane on `out`, which has what lies below it, or nothing if it is `alone`.
+fn (l: mut Lenses)->lay(place: usize, here: Pane, g: Glass, alone: bool, out: mut []u32) {
+    let one: mut Lens = mut l.kept[place]
+    if !one.made {
+        for band in 0..<((here.height + BAND - 1) / BAND) {
+            one->grind(here, g, band * BAND)
+            if !one.known {
+                one.lay(alone, mut out)
+                one->clear()
+            }
+        }
+        one.made = one.known
+    }
+    if one.made {
+        one.lay(alone, mut out)
+    }
+    if !one.stays {
+        one.body = gfx::Surface.new(0, 0)
+    }
+    l->limit()
+}
+
+fn (l: mut Lens)->clear() {
+    l.spans->clear()
+    l.spots->clear()
+    l.darks->clear()
+}
+
+// Those that weren't seen for longest go first.
+fn (l: mut Lenses)->limit() {
+    for {
+        var sum: usize = 0
+        var oldest: u64 = l.turn
+        for one in l.kept {
+            sum += one.spots.len()
+            if one.made {
+                oldest = math::min(oldest, one.used)
+            }
+        }
+        if sum <= MOST_SPOTS {
+            return
+        }
+        l.kept->keep_where(fn(one: Lens) bool {
+            return !one.made || one.used > oldest
+        })
+    }
+}
+
+// Finds out about a few rows, from `first` on.
+fn (l: mut Lens)->grind(here: Pane, g: Glass, first: usize) {
+    let width: usize = here.width
+    // Beyond this an edge isn't seen, by far: how its px are found near a corner that the side of
+    // the screen cuts off depends on those around.
+    let far: usize = usize(math::ceil(math::max(g.reach, GLOW * 6.0) * here.scale)) + 4
+    let last: usize = math::min(first + BAND, here.height)
+    let from: usize = math::max(first, far) - far
+    var cut = gfx::Painter.new(u32(width), u32(math::min(last + far, here.height) - from))
+    cut->set_exact()
+    cut->translate(-here.left, -here.top - f32(from))
+    cut->transform(here.matrix)
+    cut->fill_path(here.path, raster::FillRule.NonZero, gfx::Paint.solid(gfx::BLACK))
+    let mask: gfx::Surface = cut->end()
+    // Most of the middle has no edge near.
+    let plain: [2]usize = plain_columns(mask)
+    var sides = List<[2]usize>.from([[0, width]])
+    if plain[1] > plain[0] + 2 * far {
+        for y in first..<last {
+            l.spans->push(
+                Span{
+                    at: u32(y * width + plain[0] + far),
+                    count: u32(plain[1] - plain[0] - 2 * far),
+                    bent: false,
+                },
+            )
+        }
+        sides = List<[2]usize>.from([[0, plain[0] + far], [plain[1] - far, width]])
+    }
+    for side in sides {
+        // With what is far enough in for no edge beyond to count
+        let left_end: usize = math::max(side[0], far) - far
+        let right_end: usize = math::min(side[1] + far, width)
+        let edge = Edge.of(columns_of(mask, left_end, right_end))
+        for y in first..<last {
+            for x in side[0]..<side[1] {
+                let cover: u32 = mask.pixels[(y - from) * width + x] >> 24
+                let near: ?Side = edge.side(x - left_end, y - from, cover > 0)
+                l->add(g, near, x, y, cover, y * width + x, here.scale)
+            }
+        }
+    }
+}
+
+// A px of the glass or beside it
+fn (l: mut Lens)->add(
+    g: Glass,
+    side: ?Side,
+    x: usize,
+    y: usize,
+    cover: u32,
+    at: usize,
+    scale: f32,
+) {
+    if side == null {
+        if cover != 0 {
+            l->goes_on(at, false)
+        }
+        return
+    }
+    let d: f32 = side.away / scale
+    if cover == 0 && d < -HAIR - 0.2 {
+        return
+    }
+    if d > g.edge() {
+        l->goes_on(at, false)
+        return
+    }
+    let nx: f32 = side.x
+    let ny: f32 = side.y
+    var spot = Bent{ x: f32(x), y: f32(y), shine: 0.0, cover: cover }
+    if g.reach > 0.0 && d < g.reach && d > -1.0 {
+        let t: f32 = math::clamp((g.reach - d) / g.reach, 0.0, 1.0)
+        let bend: f32 = g.bend * (1.0 - math::sqrt(math::max(1.0 - t * t, 0.0))) * scale
+        spot.x = f32(x) + nx * bend
+        spot.y = f32(y) + ny * bend
+    }
+    let light: f32 = ny * ny
+    let near: f32 = math::max(d, 0.0)
+    let line: f32 = g.line * math::max(0.0, 1.0 - near / LINE)
+    spot.shine = light * (line + g.glow * f32(math::exp(f64(-near / GLOW))))
+    if cover < 255 {
+        var dark: f32 = 0.0
+        if d > -HAIR - 0.2 {
+            let fade: f32 = math::clamp((d + HAIR + 0.17) / 0.33, 0.0, 1.0)
+            let half: f32 = 0.5 + 0.5 * math::clamp((d + 0.5) * 3.0, 0.0, 1.0)
+            dark = (g.side * nx * nx + g.cap * light) * half * fade
+        }
+        l.darks->push(dark)
+    }
+    l.spots->push(spot)
+    l->goes_on(at, true)
+}
+
+fn (l: mut Lens)->goes_on(at: usize, bent: bool) {
+    let n: usize = l.spans.len()
+    if n > 0 && l.spans[n - 1].bent == bent && l.spans[n - 1].at + l.spans[n - 1].count == u32(at) {
+        l.spans[n - 1].count += 1
+        return
+    }
+    l.spans->push(Span{ at: u32(at), count: 1, bent: bent })
+}
+
+// The glass over what is in `out`
+fn (l: Lens).lay(alone: bool, out: mut []u32) {
+    var next: usize = 0
+    var next_dark: usize = 0
+    for s in l.spans {
+        let from: usize = usize(s.at)
+        let end: usize = from + usize(s.count)
+        if !s.bent {
+            out[from..<end] = l.body.pixels[from..<end]
+            continue
+        }
+        for at in from..<end {
+            let spot: Bent = l.spots[next]
+            next += 1
+            var under: u32 = out[at]
+            if spot.cover < 255 {
+                if alone {
+                    under = gfx::pack(0, 0, 0, byte_of(l.darks[next_dark]))
+                } else {
+                    under = darkened(under, l.darks[next_dark])
+                }
+                next_dark += 1
+                if spot.cover == 0 {
+                    out[at] = under
+                    continue
+                }
+            }
+            let ink: Light3 = sample(l.body, spot.x, spot.y)
+            let p: u32 = gfx::pack(
+                byte_of(ink.r + spot.shine),
+                byte_of(ink.g + spot.shine),
+                byte_of(ink.b + spot.shine),
+                255,
+            )
+            out[at] = mixed(p, under, spot.cover)
+        }
+    }
 }
 
 fn columns_of(s: gfx::Surface, from: usize, end: usize) gfx::Surface {
@@ -557,63 +854,6 @@ fn (g: Glass).edge() f32 {
         far = math::max(far, GLOW * 6.0)
     }
     return far
-}
-
-// A px of the glass or beside it, over what is `under` it.
-fn (g: Glass).seen(
-    body: gfx::Surface,
-    side: ?Side,
-    x: usize,
-    y: usize,
-    cover: u32,
-    ground: u32,
-    alone: bool,
-    scale: f32,
-) u32 {
-    let i: usize = y * usize(body.width) + x
-    if side == null {
-        if cover == 0 {
-            return ground
-        }
-        return body.pixels[i]
-    }
-    let d: f32 = side.away / scale
-    if cover == 0 && d < -HAIR - 0.2 {
-        return ground
-    }
-    if d > g.edge() {
-        return body.pixels[i]
-    }
-    let nx: f32 = side.x
-    let ny: f32 = side.y
-    var ink: Light3 = sample(body, f32(x), f32(y))
-    if g.reach > 0.0 && d < g.reach && d > -1.0 {
-        let t: f32 = math::clamp((g.reach - d) / g.reach, 0.0, 1.0)
-        let bend: f32 = g.bend * (1.0 - math::sqrt(math::max(1.0 - t * t, 0.0))) * scale
-        ink = sample(body, f32(x) + nx * bend, f32(y) + ny * bend)
-    }
-    let light: f32 = ny * ny
-    let near: f32 = math::max(d, 0.0)
-    let line: f32 = g.line * math::max(0.0, 1.0 - near / LINE)
-    let shine: f32 = light * (line + g.glow * f32(math::exp(f64(-near / GLOW))))
-    var under: u32 = ground
-    if cover < 255 && d > -HAIR - 0.2 {
-        let fade: f32 = math::clamp((d + HAIR + 0.17) / 0.33, 0.0, 1.0)
-        let half: f32 = 0.5 + 0.5 * math::clamp((d + 0.5) * 3.0, 0.0, 1.0)
-        let dark: f32 = (g.side * nx * nx + g.cap * light) * half * fade
-        if alone {
-            under = gfx::pack(0, 0, 0, byte_of(dark))
-        } else {
-            under = darkened(under, dark)
-        }
-    }
-    let p: u32 = gfx::pack(
-        byte_of(ink.r + shine),
-        byte_of(ink.g + shine),
-        byte_of(ink.b + shine),
-        255,
-    )
-    return mixed(p, under, cover)
 }
 
 fn (g: Glass).toned(near: u32, far: u32) u32 {

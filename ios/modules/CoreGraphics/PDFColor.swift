@@ -322,8 +322,16 @@ public final class ICCProfile: @unchecked Sendable {
             table += Array(n.utf8) + u32(132 + 12 * tags.count + data.count) + u32(d.count)
             data += d + [UInt8](repeating: 0, count: (4 - d.count % 4) % 4)
         }
-        let head = u32(128 + table.count + data.count) + u32(0) + [4, 0, 0, 0] + Array("mntr".utf8) + Array((s.model == .rgb ? "RGB XYZ " : "GRAYXYZ ").utf8) + [7, 0xEA, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0] + Array("acsp".utf8)
-        return head + [UInt8](repeating: 0, count: 68 - head.count) + [0.9642, 1, 0.8249].flatMap(fixed) + [UInt8](repeating: 0, count: 48) + table + data
+        var out: [UInt8] = u32(128 + table.count + data.count) + u32(0)
+        out += [4, 0, 0, 0]
+        out += Array("mntr".utf8)
+        out += Array((s.model == .rgb ? "RGB XYZ " : "GRAYXYZ ").utf8)
+        out += [7, 0xEA, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]
+        out += Array("acsp".utf8)
+        out += [UInt8](repeating: 0, count: 68 - out.count)
+        out += [0.9642, 1, 0.8249].flatMap(fixed)
+        out += [UInt8](repeating: 0, count: 48)
+        return out + table + data
     }
     /// What a profile calls itself: in words of one byte each, or in several languages.
     static func name(_ b: [UInt8]) -> String? {

@@ -5,6 +5,7 @@ import CoreGraphics
 extension AttributeScopes {
     public var uiKit: UIKitAttributes.Type { UIKitAttributes.self }
     public struct UIKitAttributes: AttributeScope {
+        public static func _has(_ name: String) -> Bool { !name.hasPrefix("SwiftUI.") }
         public enum FontAttribute: AttributedStringKey { public typealias Value = UIFont; public static let name = "NSFont" }
         public enum ParagraphStyleAttribute: AttributedStringKey { public typealias Value = NSParagraphStyle; public static let name = "NSParagraphStyle" }
         public enum ForegroundColorAttribute: AttributedStringKey { public typealias Value = UIColor; public static let name = "NSColor" }

@@ -33,6 +33,7 @@ struct GalleryApp: App {
         ("canvasfilters", { AnyView(CanvasFiltersScreen()) }),
         ("canvasparts", { AnyView(CanvasPartsScreen()) }),
         ("layers", { AnyView(Hosted { LayersView() }) }),
+        ("faces", { AnyView(FacesScreen()) }),
         ("kinds", { AnyView(Hosted { KindsView() }) }),
         ("columns", { AnyView(Hosted { FramesView() }) }),
         ("emitters", { AnyView(Hosted { EmittersView(loose: false) }) }),

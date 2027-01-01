@@ -1,0 +1,368 @@
+import std::math
+
+// e^(x²) erfc(x) of an x from 0 to 27.5, by its row about the nearest quarter
+fn tail(x: f64) Two {
+    let n: f64 = math::round(x * 4.0)
+    let a: f64 = n * 0.25
+    let h: f64 = x - a
+    let at: usize = usize(n) * 2
+    // Each of the row's numbers comes of the two before: y' = 2xy - 2/√π.
+    var before: Two = Two{ hi: TAILS[at], lo: TAILS[at + 1] }
+    var now: Two = before * (2.0 * a) - TWO_PER_ROOT_PI
+    var out: Two = before
+    var h_n: Two = Two.of(h)
+    for i in 1..<40 {
+        let term: Two = now * h_n
+        out = out + term
+        if math::abs(term.hi) < 1e-26 * math::abs(out.hi) {
+            break
+        }
+        let next: Two = (now * a + before) * Two.of(2.0) / Two.of(f64(i + 1))
+        before = now
+        now = next
+        h_n = h_n * h
+    }
+    return out
+}
+
+fn small_erf(x: f64) Two {
+    let square: Two = product(x, x)
+    var term: Two = Two.of(x)
+    var out: Two = Two.of(x)
+    for i in 1..<40 {
+        term = -(term * square) / Two.of(f64(i))
+        out = out + term / Two.of(f64(2 * i + 1))
+        if math::abs(term.hi) < 1e-26 * math::abs(out.hi) {
+            break
+        }
+    }
+    return out * TWO_PER_ROOT_PI
+}
+
+// erfc of an x from 0 up
+fn large_erfc(x: f64) Power {
+    let p: Power = (-product(x, x)).power()
+    return Power{ m: p.m * tail(x), k: p.k }
+}
+
+pub fn erf(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if !(size > 1e-280) {
+        return x * TWO_PER_ROOT_PI.hi
+    }
+    if size > 6.0 {
+        return math::copysign(1.0, x)
+    }
+    if size < 0.75 {
+        return small_erf(x).one()
+    }
+    let p: Power = large_erfc(size)
+    return math::copysign((-p.m.scaled(power_of_two(p.k))).plus(1.0).one(), x)
+}
+
+pub fn erfc(x: f64) f64 {
+    if math::is_nan(x) {
+        return x
+    }
+    if x > 27.3 {
+        return 0.0
+    }
+    if x < -6.0 {
+        return 2.0
+    }
+    if math::abs(x) < 0.25 {
+        return (-small_erf(x)).plus(1.0).one()
+    }
+    let p: Power = large_erfc(math::abs(x))
+    if x < 0.0 {
+        return (-p.m.scaled(power_of_two(p.k))).plus(2.0).one()
+    }
+    return p.m.lifted(p.k)
+}
+
+// ln Γ(x) of an x above 0
+fn ln_gamma(x: f64) Two {
+    for near in [1.0, 2.0] {
+        let e: f64 = x - near
+        if math::abs(e) < 0.03125 {
+            var out: Two = Two.of(0.0)
+            for i in 0..<17 {
+                let at: usize = 2 * (16 - i)
+                out = out * e + Two{ hi: ZETAS[at], lo: ZETAS[at + 1] }
+            }
+            out = (out * e - EULER) * e
+            if near == 2.0 {
+                out = out + Two.of(e).logarithm_more()
+            }
+            return out
+        }
+    }
+    // Up to where the row is good enough, and that many factors back
+    var z: Two = Two.of(x)
+    var over: Two = Two.of(1.0)
+    for z.hi < 24.0 {
+        over = over * z
+        z = z.plus(1.0)
+    }
+    var out: Two = z.plus(-0.5) * z.logarithm() - z + HALF_LN_TWO_PI
+    if z.hi < 1e17 {
+        let one: Two = Two.of(1.0) / z
+        let square: Two = one * one
+        var row: Two = Two.of(0.0)
+        for i in 0..<14 {
+            let at: usize = 2 * (13 - i)
+            row = row * square + Two{ hi: STIRLING[at], lo: STIRLING[at + 1] }
+        }
+        out = out + row * one
+    }
+    return out - over.logarithm()
+}
+
+// ln |Γ(x)| of an x below 0 that isn't whole
+fn ln_gamma_below(x: f64) Two {
+    var s: Two = Turned.half_turns(x).sine() * x
+    if s.hi < 0.0 {
+        s = -s
+    }
+    return LN_PI - s.logarithm() - ln_gamma(-x)
+}
+
+pub fn lgamma(x: f64) f64 {
+    if !math::is_finite(x) {
+        return math::abs(x)
+    }
+    if x > 0.0 {
+        if x > 1e100 {
+            let part: f64 = x / 1.2676506002282294e30
+            return (Two.of(x).logarithm().plus(-1.0) * part).one() * 1.2676506002282294e30
+        }
+        return ln_gamma(x).one()
+    }
+    if x == math::floor(x) {
+        return f64.INF
+    }
+    if x > -1e-290 {
+        return -log(-x)
+    }
+    return ln_gamma_below(x).one()
+}
+
+// The sign of Γ(x)
+pub fn sign_of_gamma(x: f64) i32 {
+    if x < 0.0 && math::floor(x) % 2.0 != 0.0 {
+        return -1
+    }
+    return 1
+}
+
+pub fn tgamma(x: f64) f64 {
+    if x == 0.0 {
+        return math::copysign(f64.INF, x)
+    }
+    if math::is_nan(x) || (x < 0.0 && x == math::floor(x)) {
+        return f64.NAN
+    }
+    if x > 171.7 {
+        return f64.INF
+    }
+    if x > 0.0 {
+        if x < 1e-17 {
+            return 1.0 / x
+        }
+        return ln_gamma(x).lifted_power()
+    }
+    if x > -1e-17 {
+        return 1.0 / x
+    }
+    if x < -185.0 {
+        return math::copysign(0.0, f64(sign_of_gamma(x)))
+    }
+    return f64(sign_of_gamma(x)) * ln_gamma_below(x).lifted_power()
+}
+
+// Bessel's of the first and second kind, of an x above 25: √(2/πx) times a row times a wave
+fn far_wave(n: i32, x: f64, other: bool) f64 {
+    let wide = f64(4 * n * n)
+    var term: Two = Two.of(1.0)
+    var p: Two = Two.of(1.0)
+    var q: Two = Two.of(0.0)
+    for k in 1..<60 {
+        let odd = f64(2 * k - 1)
+        let next: Two = term * (wide - odd * odd) / (Two.of(x) * (8.0 * f64(k)))
+        if math::abs(next.hi) > math::abs(term.hi) || next.hi == 0.0 {
+            break
+        }
+        term = next
+        match k % 4 {
+            0 => p = p + term
+            1 => q = q + term
+            2 => p = p - term
+            _ => q = q - term
+        }
+    }
+    // The wave stands n quarter turns and an eighth back.
+    var t: Turned = Turned.by(x)
+    t.count -= 32 * (n & 3) + 16
+    let s: Two = t.sine()
+    let c: Two = t.cosine()
+    let size: Two = (Two.of(2.0) / (PI * x)).root()
+    if other {
+        return ((p * s + q * c) * size).one()
+    }
+    return ((p * c - q * s) * size).one()
+}
+
+fn near_first(n: i32, x: f64) Two {
+    let half: f64 = x * 0.5
+    var term: Two = Two.of(1.0)
+    for i in 1..<(n + 1) {
+        term = term * half / Two.of(f64(i))
+    }
+    let square: Two = product(half, half)
+    var out: Two = term
+    for k in 1..<200 {
+        term = -(term * square) / Two.of(f64(k * (k + usize(n))))
+        out = out + term
+        if (f64(k) > half && math::abs(term.hi) < 1e-33 * math::abs(out.hi)) || term.hi == 0.0 {
+            break
+        }
+    }
+    return out
+}
+
+fn near_second(n: i32, x: f64) Two {
+    let half: f64 = x * 0.5
+    let square: Two = product(half, half)
+    var out: Two = (Two.of(half).logarithm() + EULER) * 2.0 * near_first(n, x)
+    // Each of a row's numbers goes with a sum of 1/k.
+    var term: Two = Two.of(1.0)
+    var parts: Two = Two.of(0.0)
+    if n == 1 {
+        term = Two.of(half)
+        parts = Two.of(1.0)
+        out = out - Two.of(1.0) / Two.of(half) - term
+    }
+    for k in 1..<200 {
+        term = -(term * square) / Two.of(f64(k * (k + usize(n))))
+        parts = parts + Two.of(1.0) / Two.of(f64(k))
+        if n == 1 {
+            parts = parts + Two.of(1.0) / Two.of(f64(k + 1))
+            out = out - term * parts
+        } else {
+            out = out - term * parts * 2.0
+        }
+        if (f64(k) > half && math::abs(term.hi) < 1e-33) || term.hi == 0.0 {
+            break
+        }
+    }
+    return out / PI
+}
+
+pub fn j0(x: f64) f64 {
+    return jn(0, x)
+}
+
+pub fn j1(x: f64) f64 {
+    return jn(1, x)
+}
+
+pub fn y0(x: f64) f64 {
+    return yn(0, x)
+}
+
+pub fn y1(x: f64) f64 {
+    return yn(1, x)
+}
+
+pub fn jn(n: i32, x: f64) f64 {
+    if math::is_nan(x) {
+        return x
+    }
+    let size: f64 = math::abs(x)
+    let order: i32 = math::abs(n)
+    var out: f64 = 0.0
+    if math::is_inf(x) || (x == 0.0 && order > 0) {
+        out = 0.0
+    } else if size < 25.0 || size * size < 8.0 * f64(order) {
+        out = near_first(order, size).one()
+    } else if order < 2 {
+        out = far_wave(order, size, false)
+    } else if f64(order) <= size {
+        var before: f64 = far_wave(0, size, false)
+        out = far_wave(1, size, false)
+        for k in 1..<order {
+            let next: f64 = 2.0 * f64(k) / size * out - before
+            before = out
+            out = next
+        }
+    } else {
+        // Downwards from far above, where it may start anyhow
+        var after: f64 = 0.0
+        var now: f64 = 1e-250
+        var k: i32 = 2 * ((order + i32(math::sqrt(160.0 * f64(order)))) / 2)
+        var total: f64 = 0.0
+        for k > 0 {
+            let next: f64 = 2.0 * f64(k) / size * now - after
+            after = now
+            now = next
+            k -= 1
+            if math::abs(now) > 1e200 {
+                now *= 1e-200
+                after *= 1e-200
+                total *= 1e-200
+                out *= 1e-200
+            }
+            if k == order {
+                out = now
+            }
+            if k % 2 == 0 && k > 0 {
+                total += 2.0 * now
+            }
+        }
+        out /= total + now
+    }
+    // Odd ones change their sign with x and with n.
+    if order % 2 == 1 && (x < 0.0) != (n < 0) {
+        return -out
+    }
+    return out
+}
+
+pub fn yn(n: i32, x: f64) f64 {
+    if math::is_nan(x) || x < 0.0 {
+        return f64.NAN
+    }
+    if x == 0.0 {
+        return -f64.INF
+    }
+    if math::is_inf(x) {
+        return 0.0
+    }
+    let order: i32 = math::abs(n)
+    var out: f64 = 0.0
+    if order < 2 {
+        out = second(order, x)
+    } else {
+        var before: f64 = second(0, x)
+        out = second(1, x)
+        for k in 1..<order {
+            let next: f64 = 2.0 * f64(k) / x * out - before
+            before = out
+            out = next
+            if math::is_inf(out) {
+                break
+            }
+        }
+    }
+    if n < 0 && order % 2 == 1 {
+        return -out
+    }
+    return out
+}
+
+fn second(n: i32, x: f64) f64 {
+    if x < 25.0 {
+        return near_second(n, x).one()
+    }
+    return far_wave(n, x, true)
+}

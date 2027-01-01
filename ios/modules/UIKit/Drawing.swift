@@ -12,50 +12,53 @@ import QuartzCore
     @MainActor static var room = CGRect.zero
     public init(_ make: @escaping (CGRect) -> Ink) { self.make = make }
 }
-extension NSAttributedString.Key { @_spi(Modules) public static let heldInk = NSAttributedString.Key("BlinkrunInk") }
+extension NSAttributedString.Key { @_spi(Modules) public static let heldInk = NSAttributedString.Key("BlinkrunInk"), dots = NSAttributedString.Key("BlinkrunDots") }
 
 extension NSAttributedString {
-    /// Writes laid out lines, whose top left corner is at `p`. `mode` says what a line that is cut off ends in; `room` is how wide it may be.
+    /// Writes laid out lines, whose top left corner is at `p`.
     /// Letters stand on whole px, `scale` of them a point (the screen's, if nobody says): with `apart` a line is no nearer to the first one than it should be.
-    @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, color: CGColor, tint: CGColor? = nil, mode: NSLineBreakMode = .byTruncatingTail, room: CGFloat = .infinity, into list: DisplayList) { write(t, at: p, font: usual, ink: .color(color), tint: tint, mode: mode, room: room, into: list) }
-    @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, ink color: Ink, tint: CGColor? = nil, mode: NSLineBreakMode = .byTruncatingTail, room: CGFloat = .infinity, apart: Bool = false, scale: CGFloat? = nil, into list: DisplayList) {
+    @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, color: CGColor, tint: CGColor? = nil, into list: DisplayList) { write(t, at: p, font: usual, ink: .color(color), tint: tint, into: list) }
+    @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, ink color: Ink, tint: CGColor? = nil, apart: Bool = false, scale: CGFloat? = nil, into list: DisplayList) {
         guard length > 0 else { return }
         let units = Array(string.utf16)
         HeldInk.room = CGRect(origin: p, size: t.size)
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
-            if let mode = line.ending, mode != .byClipping { cut(t, line, mode, room - line.x, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
-            if n == t.lines.count - 1, t.truncated, mode != .byClipping { cut(t, line, mode, room, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
+            mark(t, line, CGPoint(x: x, y: y), usual, color, into: list)
+            if line.gone != nil { cut(t, line, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
         }
     }
+    /// What stands before an item of a list, which looks as its first letter does.
+    @MainActor func mark(_ t: TextLines, _ line: TextLines.Line, _ p: CGPoint, _ usual: UIFont, _ color: Ink, into list: DisplayList) {
+        guard !t.marks.isEmpty, let mark = t.marks[line.range.lowerBound] else { return }
+        var looks: [NSAttributedString.Key: Any] = [:]
+        for k in [NSAttributedString.Key.font, .foregroundColor, .heldInk] { looks[k] = attribute(k, at: line.range.lowerBound, effectiveRange: nil) }
+        let m = NSAttributedString(string: mark, attributes: looks), one = m.lines(font: usual), isLeftward = t.ways.map { $0.level(ofParagraphAt: line.range.lowerBound) & 1 == 1 } ?? false
+        if let own = one.lines.first { m.write(Array(mark.utf16), own.range, one, end: own.width, isLeftward ? p.x + line.width + 25 - own.width : p.x - 25, p.y, usual, color, nil, own, into: list) }
+    }
     /// The last line of a text that goes on: as much as there is room for, and an ellipsis where the rest is missing.
-    @MainActor private func cut(_ t: TextLines, _ line: TextLines.Line, _ mode: NSLineBreakMode, _ room: CGFloat, _ p: CGPoint, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, into list: DisplayList) {
-        let (m, one) = ending(t, line, mode, room, usual)
+    @MainActor private func cut(_ t: TextLines, _ line: TextLines.Line, _ p: CGPoint, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, into list: DisplayList) {
+        let (m, one) = ending(t, line, usual)
         for (n, own) in one.lines.enumerated() where n == 0 { m.write(Array(m.string.utf16), own.range, one, end: own.width, p.x, p.y, usual, color, tint, own, into: list) }
     }
     /// What the last line has in the end, and how wide that is.
-    @_spi(Modules) @MainActor public func ending(_ t: TextLines, _ line: TextLines.Line, _ mode: NSLineBreakMode, _ room: CGFloat, _ usual: UIFont) -> (NSAttributedString, TextLines) {
+    @_spi(Modules) @MainActor public func ending(_ t: TextLines, _ line: TextLines.Line, _ usual: UIFont) -> (NSAttributedString, TextLines) {
         let whole = Array(string.utf16), end = whole[line.range].firstIndex { $0 == 10 || $0 == 0x2029 || $0 == 13 || $0 == 0x2028 } ?? line.range.upperBound, all = line.range.lowerBound..<end
-        let font = attribute(.font, at: max(all.lowerBound, min(length, end) - 1), effectiveRange: nil) as? UIFont ?? usual, dots = font.advance(0x2026), most = min(room, max(line.width, dots)) - dots
-        var front = all.lowerBound, back = end, wide: CGFloat = 0
-        if mode == .byTruncatingHead { while back > front, wide + t.advances[back - 1] <= most + 0.01 { back -= 1; wide += t.advances[back] } }
-        else {
-            let half = mode == .byTruncatingMiddle ? most / 2 : most
-            while front < end, wide + t.advances[front] <= half + 0.01 { wide += t.advances[front]; front += 1 }
-            if mode == .byTruncatingMiddle { while back > front, wide + t.advances[back - 1] <= most + 0.01 { back -= 1; wide += t.advances[back] } } else { back = end }
-        }
-        // A letter of two units, or an accent, isn't parted from its letter; and no space is left before the dots.
-        while front > all.lowerBound, front < end, t.advances[front] == 0 { front -= 1 }
-        while back < end, t.advances[back] == 0 { back += 1 }
-        while front > all.lowerBound, whole[front - 1] == 0x20 { front -= 1 }
+        let gone = line.gone ?? end..<end, front = gone.lowerBound, back = gone.upperBound
         let m = NSMutableAttributedString(attributedString: attributedSubstring(from: NSRange(location: all.lowerBound, length: front - all.lowerBound)))
         var looks = attributes(at: max(all.lowerBound, min(length - 1, front - (front > all.lowerBound ? 1 : 0))), effectiveRange: nil)
         looks[.attachment] = nil
+        looks[.dots] = true
+        // Nothing comes nearer to the dots.
+        if let own = looks.removeValue(forKey: .tightened) { looks[looks[.tracking] == nil ? .kern : .tracking] = own }
         m.append(NSAttributedString(string: "\u{2026}", attributes: looks))
-        if mode != .byTruncatingTail, back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
+        if back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
         m.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: m.length))
-        return (m, m.lines(font: usual))
+        let dots = front < back ? t.ways?.dots(for: gone, of: all) : nil
+        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) } }
+        one.take(t.advances[all.lowerBound..<front] + [one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
+        return (m, one)
     }
     /// Some letters of a line, as they are: `p` is where the line starts on its baseline.
     @_spi(Modules) @MainActor public func write(_ range: Range<Int>, of line: TextLines.Line, in t: TextLines, stop: CGFloat, at p: CGPoint, font usual: UIFont, ink: Ink, tint: CGColor?, room: CGRect, into list: DisplayList) {
@@ -63,9 +66,9 @@ extension NSAttributedString {
         write(Array(string.utf16), range, t, end: stop, p.x, p.y, usual, ink, tint, line, into: list)
     }
     /// A part of one line of a text view, on its baseline. A background has been drawn before.
-    @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, room: CGFloat, mode: NSLineBreakMode, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
-        let last = t.truncated && line.range == t.lines.last?.range
-        if let mode = line.ending ?? (last ? mode : nil), mode != .byClipping { return cut(t, line, mode, room - line.x, p, .systemFont(ofSize: 12), .color(.black), nil, into: list) }
+    @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
+        if range.lowerBound == line.range.lowerBound { mark(t, line, p, .bare, .color(.black), into: list) }
+        if line.gone != nil { return cut(t, line, p, .bare, .color(.black), nil, into: list) }
         let units = Array(string.utf16)
         var at = range.lowerBound
         while at < range.upperBound {
@@ -74,8 +77,8 @@ extension NSAttributedString {
             let to = min(range.upperBound, max(at + 1, NSMaxRange(r)))
             a[.backgroundColor] = nil
             // Letters that a delegate took out show nothing.
-            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }; i = k } }
-            else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }
+            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }; i = k } }
+            else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }
             at = to
         }
     }
@@ -101,13 +104,13 @@ extension NSAttributedString {
         if let hyphen = line.hyphen, range.upperBound == line.range.upperBound { let own = pens; pens = { $0 == range.upperBound ? hyphen : own($0) }; letters.append(0x2D) }
         func ink(_ v: Any?) -> CGColor? { (v as? UIColor)?.cgColor ?? v.flatMap { type(of: $0) == CGColor.self ? ($0 as! CGColor) : nil } }
         func number(_ k: NSAttributedString.Key) -> CGFloat { CGFloat(CoreGraphics.number(a[k]) ?? (a[k] as? NSUnderlineStyle).map { Double($0.rawValue) } ?? 0) }
-        let font = a[.font] as? UIFont ?? usual, y = y - number(.baselineOffset), px = 1 / max(1, UITraitCollection.current.displayScale)
+        let font = NSAttributedString.Key.shaped(a[.font] as? UIFont ?? usual, a), y = y - number(.baselineOffset), px = 1 / max(1, UITraitCollection.current.displayScale)
         if let back = ink(a[.backgroundColor]) { list.fill(.rect(CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)), .color(back)) }
         let shadow = a[.shadow] as? NSShadow, shade = shadow.flatMap { ink($0.shadowColor ?? UIColor(white: 0, alpha: 1 / 3)) }
         if let shadow, let shade { list.layer(filters: [.shadow(shadow.shadowOffset, shadow.shadowBlurRadius / 2, shade)]) }
         if let one = a[.attachment] as? NSTextAttachment {
-            let b = one.attachmentBounds(for: nil, proposedLineFragment: CGRect(x: 0, y: 0, width: 1e7, height: 0), glyphPosition: .zero, characterIndex: range.lowerBound)
-            one.image?.write(into: list, in: CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height), tint: ink(a[.foregroundColor]) ?? { if case .color(let c) = color { c } else { .black } }())
+            let b = one.room(a, range.lowerBound, 1e7)
+            one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil)?.write(into: list, in: CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height), tint: ink(a[.foregroundColor]) ?? { if case .color(let c) = color { c } else { .black } }())
         }
         let main = (a[.heldInk] as? HeldInk)?.make(HeldInk.room) ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
         // Lines under words: as thick as the font says, to whole px, and below the letters.
@@ -129,10 +132,10 @@ extension NSAttributedString {
         if shade != nil { list.restore() }
     }
     /// Draws them into the context that is drawn in; without one nothing, as on an iPhone.
-    @MainActor func drawLines(_ t: TextLines, at p: CGPoint, mode: NSLineBreakMode, room: CGFloat = .infinity) {
+    @MainActor func drawLines(_ t: TextLines, at p: CGPoint) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let list = DisplayList()
-        write(t, at: p, font: .systemFont(ofSize: 12), color: .black, mode: mode, room: room, into: list)
+        write(t, at: p, font: .bare, color: .black, into: list)
         ctx.add(.list(list))
     }
 }
@@ -143,9 +146,9 @@ extension UIImage {
     /// Which way up it is, as files count it.
     nonisolated var exif: Int { switch imageOrientation { case .up: 1; case .upMirrored: 2; case .down: 3; case .downMirrored: 4; case .leftMirrored: 5; case .right: 6; case .rightMirrored: 7; case .left: 8 } }
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape.
-    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, quality: CGInterpolationQuality = .default, drawn: Bool = false) {
+    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, quality: CGInterpolationQuality = .default, moving: SymbolMoving? = nil, smooth: Bool = true, drawn: Bool = false) {
         guard !r.isEmpty else { return }
-        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, quality: quality, drawn: drawn) }
+        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, quality: quality, moving: moving, smooth: smooth, drawn: drawn) }
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
@@ -162,16 +165,16 @@ extension UIImage {
                 }
                 if said?.isMany == true { dye = .own(i) }
             }
-            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, opacity: opacity, blend: blend)
+            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, opacity: opacity, blend: blend, moving: moving)
         case .lines(let v) where v.pixels == nil || abs(r.width - v.size.width) + abs(r.height - v.size.height) < 0.01: v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
         case .pixels, .marks, .lines:
             guard let image = if case .lines(let v) = own { v.pixels } else if case .pixels(let c) = own { c } else { cgImage } else { return }
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal
-            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, drawn: drawn) }; return }
-            if imageOrientation == .up { return list.image(image, to: r, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, drawn: drawn) }
+            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, drawn: drawn, smooth: smooth) }; return }
+            if imageOrientation == .up { return list.image(image, to: r, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, drawn: drawn, smooth: smooth) }
             list.save()
             list.transform(CGImage.upright(exif).concatenating(CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY)))
-            list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, drawn: drawn)
+            list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, drawn: drawn, smooth: smooth)
             list.restore()
         }
     }
@@ -251,6 +254,7 @@ extension UIScreen {
     /// The same as a list, with so many px to a point.
     @_spi(Modules) public func list(scale: CGFloat) -> DisplayList {
         let list = DisplayList(), all = UIWindow.seen
+        Frame.beatsIfLate()
         for w in all { w.layoutIfNeeded() }
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: 1)))

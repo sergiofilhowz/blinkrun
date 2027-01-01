@@ -31,6 +31,8 @@ pub struct Sampling {
     // For the picture of a canvas, which Skia halves as it draws and mixes from two sizes. Files
     // are halved when they are decoded.
     pub live: bool = false,
+    // Mixes px by real numbers rather than in steps of 1/16, which Skia has for upright pictures.
+    pub exact: bool = false,
 }
 
 // A picture that repeats, from its own px to the space of the shape it fills by `matrix`.
@@ -899,7 +901,7 @@ pub fn (p: mut Painter)->draw_image(
         let less_high: u32 = fewer(high, height)
         if usize(less_wide) < width || usize(less_high) < height {
             let small: Surface = image.part(left, top, width, height).averaged(less_wide, less_high)
-            p->draw_scaled(small, goal, m, width, height, paint, quality)
+            p->draw_scaled(small, goal, m, width, height, false, paint, quality)
             return
         }
     }
@@ -916,7 +918,7 @@ pub fn (p: mut Painter)->draw_image(
         let level: u32 = mip_level(u32(width), u32(height), wide, high)
         if level > 0 {
             let small: Surface = image.part(left, top, width, height).reduced(level)
-            p->draw_scaled(small, goal, m, width, height, paint, Quality.Low)
+            p->draw_scaled(small, goal, m, width, height, sampling.exact, paint, Quality.Low)
             return
         }
     }
@@ -926,8 +928,11 @@ pub fn (p: mut Painter)->draw_image(
     }
     var near: Sampler = image.sampler(inverse, quality)
     near->crop(left, top, width, height)
-    // Between two sizes, even when it is one, Skia uses real numbers.
-    near.exact = near.uneven || (halves && sampling.live)
+    // Between two sizes, even when it is one, Skia uses real numbers. Px that lie on px need none,
+    // and the place of one that is further out doesn't fit there.
+    let fits: bool = math::max(image.width, image.height) < 32000
+    let asked: bool = sampling.exact && fits && !is_whole_step(near.steps())
+    near.exact = asked || near.uneven || (halves && sampling.live)
     if !sampling.apart {
         near->crop(0, 0, usize(image.width), usize(image.height))
         near.inverse.e += f32(left)
@@ -948,6 +953,7 @@ fn (p: mut Painter)->draw_scaled(
     m: raster::Matrix,
     width: usize,
     height: usize,
+    exact: bool,
     paint: Paint,
     quality: Quality,
 ) {
@@ -957,7 +963,8 @@ fn (p: mut Painter)->draw_scaled(
     )
     let inverse: ?raster::Matrix = back.then(m).inverse()
     if inverse != null {
-        let sampler: Sampler = small.sampler(inverse, quality)
+        var sampler: Sampler = small.sampler(inverse, quality)
+        sampler.exact = exact || sampler.uneven
         p->fill_image(goal, paint.sampled(sampler), paint.smooth, small)
     }
 }

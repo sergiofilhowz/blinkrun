@@ -3,7 +3,7 @@ ours. It runs on both machines, so it keeps to Python 3.9."""
 import json, os, re, shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together"}
+KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together", "quiet", "phone"}
 SIZES = {"XS": "XS", "S": "S", "M": "M", "L": "L", "XL": "XL", "XXL": "XXL", "XXXL": "XXXL", "AX1": "AccessibilityM", "AX2": "AccessibilityL",
          "AX3": "AccessibilityXL", "AX4": "AccessibilityXXL", "AX5": "AccessibilityXXXL"}
 NOT_SOURCES = {"Ask.swift", "Tests.swift", "UITests.swift", "Resources", "Packages", "Project", "Info.plist", "settings.txt", "ready", "help.txt",
@@ -91,6 +91,7 @@ def split(s):
     return [p.strip() for p in parts if p.strip()]
 
 
+TIMED = re.compile(r"CADisplayLink|CACurrentMediaTime|ContinuousClock|SuspendingClock|CABasicAnimation|CASpringAnimation|CAKeyframe|UIViewPropertyAnimator|UIView\.animate|withAnimation")
 STATE = re.compile(r"""\b(?:static|class)\s+(?:private\(set\)\s+)?var\s+\w+(?:\s*:\s*[^={;\n]+)?\s*=          # what a type keeps
     | ^(?:(?:@\w+(?:\([^)]*\))?|private|fileprivate|nonisolated(?:\(unsafe\))?|public|weak)\s+)*var\s+\w+(?:\s*:\s*[^={;\n]+)?\s*(?:=|$)   # what the file keeps
     | \bstatic\s+let\s+\w+(?:\s*:\s*\w+)?\s*=\s*[A-Z]\w*\(\)                                   # an object that all share
@@ -170,6 +171,8 @@ class Question:
         # Cases share a launch if nothing of one can be left over for the next, or if their author says that nothing is.
         self.together = len(self.cases) > 1 and self.kind != "app" and "apart" not in self.settings and (
             "together" in self.settings or not self.has["Ask"] and not STATE.search(code))
+        # What measures time or looks at something that moves has the machine to itself.
+        self.quiet = self.settings["quiet"] != "no" if "quiet" in self.settings else bool(TIMED.search(code))
         self.packages = []
         at = os.path.join(folder, "Packages")
         for p in sorted(os.listdir(at)) if os.path.isdir(at) else []:
@@ -183,7 +186,7 @@ class Question:
             m = re.match(r"([a-z]+)(?::\s*(.*))?$", line)
             if m and m.group(1) in KEYS:
                 v = re.split(r"\s{3,}", m.group(2) or "yes")[0].strip()
-                if v not in ("no", ""):
+                if v not in ("no", "") or v and m.group(1) == "quiet":  # which is found out if nobody says so
                     self.settings[m.group(1)] = v
             elif line and not self.about:
                 self.about = line.lstrip("# ")
@@ -271,11 +274,9 @@ CONTROLLER = """import UIKit
     static var window: UIWindow?
     static weak var scene: UIWindowScene?
     static func open() {
-        #if BLINKRUN_IOS
-        let w = UIWindow(frame: UIScreen.main.bounds)
-        Ask.own = w
-        #else
         let w = UIWindow(windowScene: scene!)
+        #if BLINKRUN_IOS
+        Ask.own = w
         #endif
         w.rootViewController = ROOT
         window = w
@@ -287,21 +288,15 @@ CONTROLLER = """import UIKit
         window = nil
     }
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        #if BLINKRUN_IOS
-        Self.open()
-        #endif
         %s
         return true
     }
-    #if !BLINKRUN_IOS
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let c = UISceneConfiguration(name: nil, sessionRole: session.role)
         c.delegateClass = AskedScene.self
         return c
     }
-    #endif
 }
-#if !BLINKRUN_IOS
 final class AskedScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow? { get { AskedApp.window } set {} }
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
@@ -309,7 +304,6 @@ final class AskedScene: UIResponder, UIWindowSceneDelegate {
         AskedApp.open()
     }
 }
-#endif
 """
 
 

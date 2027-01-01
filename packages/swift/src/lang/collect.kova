@@ -16,6 +16,7 @@ pub fn (w: mut Program)->module(name: u32) u32 {
             name: name,
             decl: decl,
             exports: List<u32>.new(),
+            singles: List<[2]u32>.new(),
             c: 0,
             main: false,
             stays: false,
@@ -54,6 +55,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
             block: block,
             sees: List<u32>.new(),
             opened: List<u32>.from([module]),
+            inner: List<u32>.new(),
             late: List<u32>.new(),
             main: path.ends_with("/main.swift") || path == "main.swift",
         },
@@ -117,11 +119,22 @@ fn (w: mut Program)->see_import(file: u32, n: Node) {
     if w.has_attribute(n.b, W_TESTABLE) {
         w.files[usize(file)].opened->push(module)
     }
+    if w.has_attribute(n.b, W_X_SPI) {
+        w.files[usize(file)].inner->push(module)
+    }
     if w.has_attribute(n.b, W_PRECONCURRENCY) {
         w.files[usize(file)].late->push(module)
     }
-    if w.has_attribute(n.b, W_X_EXPORTED) {
-        let own_module: u32 = w.files[usize(file)].module
+    let own_module: u32 = w.files[usize(file)].module
+    let handed: bool = w.has_attribute(n.b, W_X_EXPORTED)
+    if n.c != 0 {
+        let single: u32 = w.p.tree.item(n.a, w.p.tree.count(n.a) - 1)
+        w.singled->put(pair(file, single), module)
+        if handed {
+            w.modules[usize(own_module)].singles->push([module, single])
+        }
+    }
+    if handed {
         if !w.modules[usize(own_module)].exports.contains(module) {
             w.modules[usize(own_module)].exports->push(module)
         }
@@ -146,6 +159,12 @@ pub fn (w: mut Program)->link() {
                 let more: u32 = w.modules[usize(m)].exports[k]
                 if !w.files[f].sees.contains(more) {
                     w.files[f].sees->push(more)
+                }
+            }
+            for one in w.modules[usize(m)].singles {
+                let key: u64 = pair(u32(f), one[1])
+                if w.singled.get(key) == null {
+                    w.singled->put(key, one[0])
                 }
             }
             i += 1
@@ -187,6 +206,7 @@ pub fn (w: mut Program)->link() {
     }
     w.extensions->clear()
     w->surface()
+    w.rules.wrong = w.problems.len() > 0
 }
 
 fn (w: mut Program)->find_reach() {
@@ -214,10 +234,25 @@ fn (w: mut Program)->find_reach() {
 fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
     let d: Decl = w.decl(id)
     let record: u32 = w.node(d.node).c
-    let subject: u32 = w->extended(w.field(record, TY_SUBJECT), d.file)
+    var subject: u32 = w->extended(w.field(record, TY_SUBJECT), d.file)
+    if subject == 0 && last {
+        subject = w->extended_by_use(w.node(w.field(record, TY_SUBJECT)), d.file)
+    }
     if subject == 0 {
         if last {
-            w->problem(d.node, "extends a type that isn't there")
+            var named: u32 = w.field(record, TY_SUBJECT)
+            for w.node(named).kind == Nk.TypeName && w.node(named).c != 0 {
+                let base: Node = w.node(w.node(named).c)
+                if base.kind != Nk.TypeName || w->extended(w.node(named).c, d.file) != 0 {
+                    break
+                }
+                named = w.node(named).c
+            }
+            if w.node(named).kind == Nk.TypeName {
+                w->problem(named, w->said_lost_type(w.node(named), d.file))
+            } else {
+                w->problem(d.node, "extends a type that isn't there")
+            }
         }
         return false
     }
@@ -272,7 +307,7 @@ pub fn (w: mut Program)->extended(node: u32, file: u32) u32 {
             if outer == 0 {
                 return 0
             }
-            found = w.nested.get(pair(outer, n.a)) ?? 0
+            found = w.type_seen_in(outer, n.a, file)
         }
     } else {
         found = w->type_named(n.a, 0, file)
@@ -286,8 +321,21 @@ pub fn (w: mut Program)->extended(node: u32, file: u32) u32 {
             // It stands for itself, which is said where it is written.
             return 0
         }
+        let type: u32 = w.field(w.node(d.node).c, AL_TYPE)
+        let t: Node = w.node(type)
+        if t.kind == Nk.TypeName && t.c == 0 {
+            // `typealias Iterator = Steps`, with `Steps` in the same type or one around it
+            var around: u32 = d.parent
+            for around != 0 {
+                let beside: u32 = w.nested.get(pair(w.subject(around), t.a)) ?? 0
+                if beside != 0 && beside != found && w.decl(beside).kind.is_type() {
+                    return beside
+                }
+                around = w.decl(around).parent
+            }
+        }
         w.decls[usize(found)].state = S_BUSY
-        let out: u32 = w->extended(w.field(w.node(d.node).c, AL_TYPE), d.file)
+        let out: u32 = w->extended(type, d.file)
         w.decls[usize(found)].state = d.state
         return out
     }
@@ -295,6 +343,22 @@ pub fn (w: mut Program)->extended(node: u32, file: u32) u32 {
         return found
     }
     return 0
+}
+
+// `extension All.Iterator`, where only what `All` has to go through it says which type that is.
+fn (w: mut Program)->extended_by_use(n: Node, file: u32) u32 {
+    if n.kind != Nk.TypeName || n.c == 0 {
+        return 0
+    }
+    let outer: u32 = w->extended(n.c, file)
+    if outer == 0 || !w.decl(outer).kind.is_type() || w.decl(outer).kind == Dk.Protocol {
+        return 0
+    }
+    let type: u32 = w->member_type(w->self_type(outer), n.a, w->generics_of(outer))
+    if w.types.kind(type) != Kd.Nominal {
+        return 0
+    }
+    return w.types.at(type).a
 }
 
 // ---- declaring ----
@@ -450,7 +514,10 @@ fn (w: mut Program)->declare_plain(node: u32, parent: u32, file: u32) u32 {
                     w->check_gets(node, w.field(n.c, FN_BODY), asked, false)
                 }
             }
-            Nk.Function, Nk.Init, Nk.Deinit => w->check_body_there(node, asked)
+            Nk.Function, Nk.Init, Nk.Deinit => {
+                w->check_body_there(node, asked)
+                w->check_objc_name(node, n.b, flags)
+            }
             _ => {}
         }
     }
@@ -759,6 +826,38 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
     }
 }
 
+// `@objc(save:to:error:)` has a name for each value that Objective-C gives: what throws and what is
+// waited for are given one more.
+fn (w: mut Program)->check_objc_name(node: u32, mods: u32, flags: u32) {
+    let mark: u32 = w.attribute_of(mods, W_OBJC)
+    if mark == 0 {
+        return
+    }
+    var names: usize = 0
+    var some = false
+    for c in w.text_of(mark).bytes() {
+        some = some || c == '('
+        if c == ':' {
+            names += 1
+        }
+    }
+    let list: u32 = w.field(w.node(node).c, FN_PARAMETERS)
+    var count: usize = w.p.tree.count(list)
+    if w.node(node).kind == Nk.Init && count == 1 && names == 0 {
+        // `init(empty: ())`
+        return
+    }
+    if (flags & (D_ASYNC | D_THROWS)) != 0 {
+        count += 1
+    }
+    if some && names != count {
+        w->problem(
+            mark,
+            "the name has colons for ${names}, and Objective-C gives ${count}: an error and a completion handler count",
+        )
+    }
+}
+
 // `optional` is of Objective-C, and for what a protocol asks for.
 fn (w: mut Program)->check_optional(node: u32, mods: u32, parent: u32) {
     if mods == 0 || (w.node(mods).a & MOD_OPTIONAL) == 0 {
@@ -778,16 +877,17 @@ fn (w: mut Program)->check_body_there(node: u32, asked: bool) {
     let n: Node = w.node(node)
     let body: u32 = w.field(n.c, FN_BODY)
     if asked && body != 0 {
-        w->problem(
-            node,
-            "a protocol says that it is there, and an extension of it may say what it does",
-        )
+        var what = "methods"
+        if n.kind == Nk.Init {
+            what = "initializers"
+        }
+        w->problem(node, "protocol ${what} must not have bodies")
     }
     if asked || body != 0 {
         return
     }
     if !w.is_elsewhere(n.b) {
-        w->problem(node, "this has no body, and it isn't in a protocol")
+        w->problem(node, "expected '{' in body of function declaration")
     }
 }
 
@@ -943,9 +1043,11 @@ fn (w: Program).wraps(attribute: u32) bool {
         return false
     }
     match name {
-        W_BIG_MAIN_ACTOR, W_BIG_SENDABLE, W_BIG_OBSERVATION_IGNORED, W_BIG_OBSERVATION_TRACKED => {
-            return false
-        }
+        W_BIG_MAIN_ACTOR,
+        W_BIG_SENDABLE,
+        W_BIG_OBSERVATION_IGNORED,
+        W_BIG_OBSERVATION_TRACKED,
+        W_BIG_ANIMATABLE_IGNORED => return false
         // For Interface Builder
         W_BIG_IBOUTLET,
         W_BIG_IBINSPECTABLE,
@@ -999,7 +1101,15 @@ fn (w: mut Program)->declare_pattern(
 ) {
     let n: Node = w.node(pattern)
     match n.kind {
-        Nk.PatternName => w->declare(Dk.Var, bind, n.a, mods, parent, file, flags)
+        Nk.PatternName => {
+            var name: u32 = n.a
+            if name == W_SELF {
+                // static var `self`
+                name = NAMED_SELF
+                w.p.tree.nodes[usize(pattern)].a = name
+            }
+            w->declare(Dk.Var, bind, name, mods, parent, file, flags)
+        }
         Nk.PatternTyped => w->declare_pattern(n.a, bind, mods, parent, file, flags)
         Nk.PatternItem => w->declare_pattern(n.b, bind, mods, parent, file, flags)
         Nk.PatternTuple => {

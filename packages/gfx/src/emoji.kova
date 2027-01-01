@@ -107,5 +107,5 @@ fn (p: mut Painter)->draw_shrunk(image: Surface) {
     let wide: usize = usize(image.width)
     let high: usize = usize(image.height)
     let m: raster::Matrix = p.state.matrix
-    p->draw_scaled(small, goal, m, wide, high, Paint.solid(BLACK), Quality.Low)
+    p->draw_scaled(small, goal, m, wide, high, false, Paint.solid(BLACK), Quality.Low)
 }

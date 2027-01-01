@@ -546,6 +546,7 @@ fn (w: mut World)->shared(bk: Bk, given: List<u32>) u32 {
     }
     let type: u32 = w.t.bare(to.a)
     let place: u32 = w->deref(given[0])
+    w.nodes[usize(place)].type |= Q_ATOMIC
     match bk {
         Bk.Load => return w->node(Nk.Cast, type, place, 0)
         Bk.LoadTo => return w->assign(w->deref(given[1]), place)

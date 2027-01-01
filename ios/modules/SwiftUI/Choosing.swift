@@ -16,7 +16,8 @@ struct Choice {
         (many, fits) = (false, Self.fits(V.self))
         (now, set) = ({ b.wrappedValue.map { [AnyHashable($0)] } ?? [] }, { b.wrappedValue = $0.first?.base as? V })
     }
-    private static func fits<V: Hashable>(_: V.Type) -> (Any) -> AnyHashable? { { v in (((v as? AnyHashable)?.base ?? v) as? V).map { AnyHashable($0) } } }
+    /// What may be nothing isn't of the kind of what can't.
+    private static func fits<V: Hashable>(_: V.Type) -> (Any) -> AnyHashable? { { v in type(of: v) is any ExpressibleByNilLiteral.Type && !(V.self is any ExpressibleByNilLiteral.Type) ? nil : (((v as? AnyHashable)?.base ?? v) as? V).map { AnyHashable($0) } } }
 }
 protocol Choosing { var choice: Choice? { get } }
 extension List where Selection: Hashable {
@@ -41,7 +42,7 @@ final class Chooser: Node, Pressed {
     var isOff: Bool { false }
     var isApart: Bool { false }
     var role: ButtonRole? { nil }
-    var isDown: Bool { down != nil }
+    var isMarked: Bool { down != nil }
     let lift = Looks.Lift()
     func press(_ d: Bool) { list?.press(d ? key : nil) }
     func fire() { list?.choose(key) }
@@ -53,7 +54,7 @@ extension RowBox {
             guard let m = one as? Marked else { continue }
             if m.name == "tag", let v = c.fits(m.values[0]) { return v }
             // In a column a link chooses what it stands for. Elsewhere it leads there itself, as does one to a view of its own.
-            if m.name == "leads" { return node?.split == nil ? nil : c.fits(m.values[0]) }
+            if m.name == "leads" { return node?.split == nil ? nil : (m.values[0] as? AnyHashable).flatMap { c.fits($0) } }
         }
         return place.flatMap { ($0.of as? any Named)?.picked(at: $0.at) }.flatMap { c.fits($0) }
     }

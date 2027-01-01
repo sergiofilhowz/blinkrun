@@ -1,0 +1,129 @@
+import web
+
+// The parts of a page that scroll by themselves: the app has a scroll view over each.
+
+// One as the app knows it.
+struct Part {
+    id: u32,
+    it: web::Scroller,
+}
+
+const MAY_ACROSS: u8 = 1
+const MAY_ALONG: u8 = 2
+
+// It is somewhere else than where the app has moved it.
+const HAS_MOVED: u8 = 4
+
+fn (v: View).part_of(frame: u32, node: u32) ?Part in v {
+    for one in v.parts {
+        if one.it.frame == frame && one.it.node == node {
+            return one
+        }
+    }
+    return null
+}
+
+// Says where they are, if anything has changed of them.
+fn (v: mut View)->tell_parts() {
+    let version: u64 = v.tab.page.version()
+    if version == v.parts_version || v.is_closed {
+        return
+    }
+    v.parts_version = version
+    let all: List<web::Scroller> = v.tab->scrollers()
+    var now = List<Part>.new()
+    var is_new: bool = all.len() != v.parts.len()
+    var marks = List<u8>.new()
+    for it in all {
+        var mark: u8 = 0
+        if it.across {
+            mark |= MAY_ACROSS
+        }
+        if it.along {
+            mark |= MAY_ALONG
+        }
+        let before: ?Part = v.part_of(it.frame, it.node)
+        var id: u32 = v.next_part
+        if before != null {
+            id = before.id
+            if before.it.at != it.at {
+                mark |= HAS_MOVED
+            }
+            is_new = is_new || before.it != it
+        } else {
+            v.next_part += 1
+            mark |= HAS_MOVED
+            is_new = true
+        }
+        marks->push(mark)
+        now->push(Part{ id: id, it: it })
+    }
+    v.parts = own now
+    if !is_new {
+        return
+    }
+    var note: Note = Note.new(SAYS_PARTS, v.id)
+    note->word(u32(v.parts.len()))
+    for i, one in v.parts {
+        let around: ?Part = v.part_of(one.it.outer_frame, one.it.outer)
+        note->word(one.id)
+        if around != null {
+            note->word(around.id)
+        } else {
+            note->word(0)
+        }
+        note->byte(marks[i])
+        note->real(one.it.box.x)
+        note->real(one.it.box.y)
+        note->real(one.it.box.width)
+        note->real(one.it.box.height)
+        note->real(one.it.at.x)
+        note->real(one.it.at.y)
+        note->real(one.it.low.x)
+        note->real(one.it.low.y)
+        note->real(one.it.high.x)
+        note->real(one.it.high.y)
+    }
+    v.say(note)
+}
+
+// A finger has moved one in the app.
+fn (v: mut View)->scroll_part(r: mut Reader) {
+    let id: u32 = r->word()
+    let to = web::Point{ x: r->real(), y: r->real() }
+    let at: ?usize = v.parts.index_where(fn(it: Part) bool {
+        return it.id == id
+    })
+    if at == null {
+        return
+    }
+    let frame: u32 = v.parts[at].it.frame
+    let node: u32 = v.parts[at].it.node
+    v.tab->moved_scroller(frame, node, to)
+    let page: ?web::Page = v.tab.frame(frame)
+    if page != null {
+        v.parts[at].it.at = page.scroll_offset(node)
+    }
+}
+
+// Whether what the fingers do may scroll or pinch, and what of the page.
+fn (v: mut View)->answer_pan(r: mut Reader) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(r->word())
+    let is_pair: bool = r->flag()
+    let pan: web::AppPan = v.tab->app_pans(web::Point{ x: r->real(), y: r->real() }, is_pair)
+    note->flag(pan.may)
+    note->flag(pan.is_open)
+    var chain = List<u32>.new()
+    for it in pan.chain {
+        let one: ?Part = v.part_of(it[0], it[1])
+        if one != null {
+            chain->push(one.id)
+        }
+    }
+    note->word(u32(chain.len()))
+    for id in chain {
+        note->word(id)
+    }
+    v.say(note)
+}

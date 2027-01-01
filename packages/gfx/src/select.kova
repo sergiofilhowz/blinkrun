@@ -171,7 +171,7 @@ pub fn (f: mut FontSystem)->select_in(
         f->add_family(scope, name, weight, italic, stretch, wishes, mut found)
     }
     f->add_family(0, "-webkit-standard", weight, italic, stretch, wishes, mut found)
-    if precise || f.dense {
+    if f.phone == null && (precise || f.dense) {
         for c in mut found {
             if c.font >= PENDING_FACE {
                 continue
@@ -307,6 +307,15 @@ pub fn (f: FontSystem).is_variable(face: u32) bool {
 
 // The number of a system family's face for `local()`, null when there is none of that name.
 pub fn (f: FontSystem).local_face(name: String) ?u32 {
+    if f.phone != null {
+        for family in phone_family(family_key(name)).split("|") {
+            let known: ?List<u32> = f.families.get(family)
+            if known != null {
+                return known[0]
+            }
+        }
+        return null
+    }
     let ids: ?List<u32> = f.families.get(family_key(name))
     if ids == null {
         return null
@@ -343,6 +352,10 @@ fn (f: mut FontSystem)->add_family(
     if scope != 0 && f->add_web_family(scope, key, weight, italic, stretch, wishes, mut found) {
         return
     }
+    if f.phone != null {
+        f->add_phone_family(f.phone.scope, key, weight, italic, stretch, wishes, mut found)
+        return
+    }
     let face: ?u32 = f.system_face(name, weight, italic, stretch)
     if face == null {
         return
@@ -355,7 +368,7 @@ fn (f: mut FontSystem)->add_family(
 // the first name in the list, bold and slanted by drawing. It takes the name as it stands, so
 // `serif` is a name fontconfig knows.
 fn (f: mut FontSystem)->upright_font(families: []String, weight: f32, italic: bool) u32 {
-    if families.len() == 0 || (weight < 600.0 && !italic) {
+    if families.len() == 0 || (weight < 600.0 && !italic) || f.phone != null {
         return NO_FONT
     }
     var name: String = families[0].clone()
@@ -386,6 +399,7 @@ fn make_font(id: u32, face: sfnt::Face, bold: bool, italic: bool, style: RenderS
         synthetic_italic: italic,
         style: drawn,
         adjustment: 0,
+        ..
     }
 }
 
@@ -496,6 +510,9 @@ fn (f: mut FontSystem)->add_web_family(
             DEFAULT_STYLE,
         )
         font.variation = variation
+        if f.phone != null && (f.phone.sans == faces[i] || f.phone.mono == faces[i]) {
+            font.weight = places[i][0]
+        }
         font.adjustment = adjustment
         c.font = f->intern_font(font)
     }
@@ -563,6 +580,13 @@ fn (f: mut FontSystem)->fallback_font(set: FontSet, c: u32) ?u32 {
         f.fallback->put(key, upright)
         return upright
     }
+    if f.phone != null && f.faces[usize(f.phone.sans)].face->glyph(c) != 0 {
+        var found = List<SetFont>.new()
+        if f->add_web_family(f.phone.scope, PHONE_SANS, weight, italic, 100.0, [], mut found) {
+            f.fallback->put(key, found[0].font)
+            return found[0].font
+        }
+    }
     let order: String = fallback_order(f.sets[usize(set)].language)
     for family in order.split("|") {
         let ids: ?List<u32> = f.families.get(family)
@@ -577,6 +601,43 @@ fn (f: mut FontSystem)->fallback_font(set: FontSet, c: u32) ?u32 {
         f.fallback->put(key, font)
         return font
     }
+    let any: ?u32 = f->any_font(c)
+    if any != null {
+        let font: u32 = f->fallback_face(any, weight, italic)
+        f.fallback->put(key, font)
+        return font
+    }
     f.fallback->put(key, u32.MAX)
     return null
+}
+
+// A face of the machine that has a character, of whatever family: one without serifs rather than
+// another, and the one for all of a script rather than those for a special use, whose names are
+// longer. Nothing for private characters, which each font has its own of.
+fn (f: mut FontSystem)->any_font(c: u32) ?u32 {
+    if (c >= 0xE000 && c < 0xF900) || c >= 0xF0000 {
+        return null
+    }
+    var best: ?u32 = null
+    var name: String = ""
+    var rank: usize = usize.MAX
+    for e in f.families.entries() {
+        var here: usize = e.key.len()
+        if !e.key.starts_with("noto sans") {
+            here += 1000
+            if !e.key.contains("sans") {
+                here += 1000
+            }
+        }
+        if here > rank || (here == rank && e.key > name) {
+            continue
+        }
+        let regular: u32 = f.closest(e.value, 400.0, false, 100.0)
+        if f.faces[usize(regular)].face->glyph(c) != 0 {
+            best = regular
+            name = e.key.clone()
+            rank = here
+        }
+    }
+    return best
 }

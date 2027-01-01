@@ -1,6 +1,6 @@
 name    = "text"
 version = "0.1.0"
-public  = ["bidi", "bigint", "collation", "date", "hyphens", "intl", "languages", "number", "regexp", "room", "segment", "trees", "utf16", "unicode"]
+public  = ["bidi", "bigint", "collation", "date", "hyphens", "intl", "languages", "number", "plain", "real", "regexp", "room", "segment", "trees", "utf16", "unicode"]
 
 [c]
 sources = ["data/data.c"]

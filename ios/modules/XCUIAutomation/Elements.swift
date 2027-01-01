@@ -59,6 +59,10 @@ final class Seen: NSObject, XCUIElementSnapshot {
     var horizontalSizeClass = XCUIElement.SizeClass.unspecified, verticalSizeClass = XCUIElement.SizeClass.unspecified
     var children: [any XCUIElementSnapshot] { kids }
     init(_ look: Int, _ at: Int) { (self.look, self.at) = (look, at) }
+    /// What its name in a step is: `"Say" Button`
+    var words: String { ([identifier, title, label, value.map { "\($0)" } ?? ""].first { !$0.isEmpty }.map { "\"\($0)\" " } ?? "") + elementType.words }
+    /// The same one, or one that says the same of itself
+    func isAlike(_ s: Seen) -> Bool { (elementType, identifier, label, title) == (s.elementType, s.identifier, s.label, s.title) }
     /// What it may be called
     var names: [String] { [identifier, label, title, value as? String ?? "", placeholderValue ?? ""] }
     func walk(_ f: (Seen) -> Void) { for k in kids { f(k); k.walk(f) } }
@@ -80,38 +84,41 @@ final class Seen: NSObject, XCUIElementSnapshot {
         }
     }
     var dictionaryRepresentation: [XCUIElement.AttributeName: Any] {
-        var d: [XCUIElement.AttributeName: Any] = [.identifier: identifier, .label: label, .title: title, .elementType: Int(elementType.rawValue), .enabled: isEnabled, .selected: isSelected, .hasFocus: hasFocus, .horizontalSizeClass: horizontalSizeClass.rawValue, .verticalSizeClass: verticalSizeClass.rawValue, .frame: ["X": Double(frame.minX), "Y": Double(frame.minY), "Width": Double(frame.width), "Height": Double(frame.height)]]
+        var d: [XCUIElement.AttributeName: Any] = [.identifier: identifier, .label: label, .title: title, .elementType: Int(elementType.rawValue), .enabled: NSNumber(value: isEnabled), .selected: NSNumber(value: isSelected), .hasFocus: NSNumber(value: hasFocus), .horizontalSizeClass: horizontalSizeClass.rawValue, .verticalSizeClass: verticalSizeClass.rawValue, .init(rawValue: "displayID"): 1, .init(rawValue: "windowContextID"): Int(pid) + 1, .frame: frame.dictionaryRepresentation]
         if let value, !isHollow { d[.value] = value }
         if let placeholderValue { d[.placeholderValue] = placeholderValue }
         if !kids.isEmpty { d[.children] = kids.map(\.dictionaryRepresentation) }
         return d
     }
-    /// What it is, in a line: `Button, {{20.0, 62.0}, {78.0, 36.0}}, label: 'Say'`
-    func line(frame: Bool = true, place: Bool = false) -> String {
+    /// What it is, in a line: `Button, {{20.0, 62.0}, {78.0, 36.0}}, label: 'Say'`. `hollow`: also what stands in it instead of a value
+    func line(frame: Bool = true, place: Bool = false, named: Bool = true, hollow: Bool = false) -> String {
         func n(_ v: CGFloat) -> String { String(format: "%.1f", Double(v)) }
         var s = elementType.words + (isMain ? " (Main)" : "")
         if place { s += String(format: ", 0x%lx", Int(bitPattern: Unmanaged.passUnretained(self).toOpaque())) }
         if elementType == .application { s += ", pid: \(pid)" } else if frame { s += ", {{\(n(self.frame.minX)), \(n(self.frame.minY))}, {\(n(self.frame.width)), \(n(self.frame.height))}}" }
-        if !identifier.isEmpty { s += ", identifier: '\(identifier)'" }
-        if !title.isEmpty { s += ", title: '\(title)'" }
-        if !label.isEmpty { s += ", label: '\(label)'" }
-        if let p = placeholderValue, !p.isEmpty { s += ", placeholderValue: '\(p)'" }
-        if let value, !isHollow { s += ", value: \(value)" }
+        if named {
+            if !identifier.isEmpty { s += ", identifier: '\(identifier)'" }
+            if !title.isEmpty { s += ", title: '\(title)'" }
+            if !label.isEmpty { s += ", label: '\(label)'" }
+            if let p = placeholderValue, !p.isEmpty { s += ", placeholderValue: '\(p)'" }
+            if let value, hollow || !isHollow { s += ", value: \(value)" }
+        }
         if !isEnabled { s += ", Disabled" }
         if isSelected { s += ", Selected" }
         if hasFocus { s += ", Keyboard Focused, Focused" }
         return s
     }
-    private func lines(_ depth: Int) -> [String] { [(depth == 0 ? " →" : String(repeating: " ", count: depth * 2 + 2)) + line(place: true)] + kids.flatMap { $0.lines(depth + 1) } }
+    private func lines(_ depth: Int, _ hollow: Bool) -> [String] { [(depth == 0 ? " →" : String(repeating: " ", count: depth * 2 + 2)) + line(place: true, hollow: hollow)] + kids.flatMap { $0.lines(depth + 1, hollow) } }
     /// All of it, and the way to it from the app.
     var whole: String {
         var way = [self]
+        let hollow = up != nil
         while let up = way[0].up { way.insert(up, at: 0) }
-        let path = way.enumerated().map { ($0 == 0 ? " →" : String(repeating: " ", count: $0 + 1) + "↳") + $1.line(place: true) }
-        return "Attributes: \(line(place: true))\nElement subtree:\n\(lines(0).joined(separator: "\n"))\nPath to element:\n\(path.joined(separator: "\n"))\n"
+        let path = way.enumerated().map { ($0 == 0 ? " →" : String(repeating: " ", count: $0 + 1) + "↳") + $1.line(place: true, hollow: hollow) }
+        return "Attributes: \(line(place: true, hollow: hollow))\nElement subtree:\n\(lines(0, hollow).joined(separator: "\n"))\nPath to element:\n\(path.joined(separator: "\n"))\n"
     }
     /// Only what leads to some of those in it; a dot goes on down to the next one beside it.
-    func sparse(_ all: [Seen]) -> String {
+    func sparse(_ all: [Seen], named: Bool) -> String {
         var on = Set<Int>()
         for one in all { var at: Seen? = one; while let s = at, on.insert(s.at).inserted { at = s.up } }
         var out: [String] = []
@@ -120,11 +127,11 @@ final class Seen: NSObject, XCUIElementSnapshot {
             var line = before
             while line.count < (depth + 1) * 2 { line.append(" ") }
             for (i, k) in inside.enumerated() {
-                out.append(String(line) + "↳" + k.line(frame: false))
+                out.append(String(line) + "↳" + k.line(frame: false, named: named))
                 deeper(k, depth + 1, i + 1 < inside.count ? line + ["⋅"] : line)
             }
         }
-        out.append("→" + line(frame: false))
+        out.append("→" + line(frame: false, named: named))
         deeper(self, 0, [])
         return out.joined(separator: "\n")
     }
@@ -132,12 +139,12 @@ final class Seen: NSObject, XCUIElementSnapshot {
 
 /// The way from an app to some of its elements.
 indirect enum Way {
-    case app, below(Way, XCUIElement.ElementType), among(Way, XCUIElement.ElementType), where_(Way, NSPredicate), named(Way, XCUIElement.ElementType, String), holding(Way, NSPredicate?, XCUIElement.ElementType, String?), item(Way, Int), first(Way)
+    case app, below(Way, XCUIElement.ElementType), among(Way, XCUIElement.ElementType), where_(Way, NSPredicate), kind(Way, XCUIElement.ElementType), named(Way, XCUIElement.ElementType, String), holding(Way, NSPredicate?, XCUIElement.ElementType, String?), item(Way, Int), first(Way), same(Way, Seen, Int)
     /// What it is a step from
     var before: Way? {
         switch self {
         case .app: nil
-        case .below(let w, _), .among(let w, _), .where_(let w, _), .named(let w, _, _), .holding(let w, _, _, _), .item(let w, _), .first(let w): w
+        case .below(let w, _), .among(let w, _), .where_(let w, _), .kind(let w, _), .named(let w, _, _), .holding(let w, _, _, _), .item(let w, _), .first(let w), .same(let w, _, _): w
         }
     }
     @MainActor func found(_ root: Seen) -> [Seen] { before.map { step($0.found(root)) } ?? [root] }
@@ -155,41 +162,46 @@ indirect enum Way {
             return out
         case .among(_, let t): return all.flatMap { $0.kids.filter { isIt($0, t) } }
         case .where_(_, let p): return all.filter { p.evaluate(with: $0) }
+        case .kind(_, let t): return all.filter { isIt($0, t) }
         case .named(_, let t, let name): return all.filter { isIt($0, t) && $0.names.contains(name) }
         case .holding(_, let p, let t, let name): return all.filter { one in var has = false; one.walk { if !has, isIt($0, t), p?.evaluate(with: $0) ?? true, name.map($0.names.contains) ?? true { has = true } }; return has }
         case .item(_, let i): return i >= 0 && i < all.count ? [all[i]] : []
         case .first: return Array(all.prefix(1))
+        case .same(_, let s, let i): let alike = all.filter { $0.isAlike(s) }; return i < alike.count ? [alike[i]] : []
         }
     }
     /// The step in words
     var said: String {
-        func kind(_ t: XCUIElement.ElementType, _ n: String?) -> String { "elements matching type \(t.words)\(n.map { " with identifier '\($0)'" } ?? "")" }
         switch self {
         case .app: return "Target Application"
         case .below(_, let t): return "Descendants matching type \(t.words)"
         case .among(_, let t): return "Children matching type \(t.words)"
         case .where_(_, let p): return "Elements matching predicate '\(p.predicateFormat)'"
-        case .named(_, .any, let n): return "Elements matching predicate '\"\(n)\" IN identifiers'"
-        case .named(_, let t, let n): return "E" + kind(t, n).dropFirst()
-        case .holding(_, let p, let t, let n): return "Elements containing " + (p.map { "elements matching predicate '\($0.predicateFormat)'" } ?? kind(t, n))
+        case .kind(_, let t): return "Elements matching predicate '\(t == .any ? "TRUEPREDICATE" : "elementType == \(t.rawValue)")'"
+        case .named(_, let t, let n): return "Elements matching predicate '\(t == .any ? "" : "elementType == \(t.rawValue) AND ")\"\(n)\" IN identifiers'"
+        case .holding(_, let p, let t, let n): return "Elements containing elements matching " + (p.map { "predicate '\($0.predicateFormat)'" } ?? "type \(t.words)\(n.map { " with identifier '\($0)'" } ?? "")")
         case .item(_, let i): return "Element at index \(i)"
         case .first: return "First Match"
+        case .same(_, let s, _): return "Descendant with identity binding to \(s.words)"
         }
     }
     private var type: XCUIElement.ElementType {
-        switch self { case .app: .application; case .below(_, let t), .among(_, let t): t; default: before!.type }
+        switch self { case .app: .application; case .below(_, let t), .among(_, let t), .kind(_, let t): t; default: before!.type }
     }
     /// What is looked for, as a name for it: `"Say" Button`
     var words: String {
         switch self {
         case .app: "Application"
-        case .first(let w): w.words
+        case .first(let w), .item(let w, _): if case .named = w { w.words } else { "\(type.words) (\(said))" }
         case .named(let w, .any, let n): "\"\(n)\" \(w.type.words)"
         case .named(_, let t, let n): "\"\(n)\" \(t.words)"
         default: "\(type.words) (\(said))"
         }
     }
     private var steps: [Way] { var all = [self]; while let b = all[0].before { all.insert(b, at: 0) }; return all }
+    /// Whether what somebody calls a thing matters for it: only then does a failure say how those are called that there are.
+    private var byName: Bool { steps.contains { switch $0 { case .named, .where_, .holding: true; default: false } } }
+    func many(_ root: Seen, _ all: [Seen], of q: XCUIElementQuery) -> String { "Find single matching element. Multiple matching elements found for \(q).\nSparse tree of matches:\n\(root.sparse(all, named: byName))" }
     /// Why nothing is found there.
     @MainActor func lacks(_ root: Seen) -> String {
         let all = steps
@@ -199,18 +211,18 @@ indirect enum Way {
         var now = [root]
         for w in all.dropFirst() {
             let next = w.step(now)
-            if next.isEmpty { return "No matches found for \(w.said) from input {(\n\(now.map { "    " + $0.line(frame: false) }.joined(separator: ",\n"))\n)}" }
+            if next.isEmpty { return "No matches found for \(w.said) from input {(\n\(now.map { "    " + $0.line(frame: false, named: byName) }.joined(separator: ",\n"))\n)}" }
             now = next
         }
         return "No matches found for \(said)"
     }
     /// Each step, and what it came to.
-    @MainActor func chain(_ root: Seen, _ bundle: String) -> String {
-        var now = [root], out = "Query chain:\n"
+    @MainActor func chain(_ root: Seen, _ app: String, hollow: Bool = false) -> String {
+        var now = [root], out = ""
         for (i, w) in steps.enumerated() {
             if i > 0 { now = w.step(now) }
             let room = String(repeating: " ", count: i * 2)
-            out += "\(room)\(i == 0 ? " →" : "↪︎")Find: \(i == 0 ? "Target Application '\(bundle)'" : w.said)\n\(room)  Output: {\n\(now.map { "\(room)    \($0.line(place: true))\n" }.joined())\(room)  }\n"
+            out += "\(room)\(i == 0 ? "" : "↪︎")Find: \(i == 0 ? app : w.said)\n\(room)  Output: {\n\(now.map { "\(room)    \($0.line(place: true, hollow: hollow))\n" }.joined())\(room)  }\n"
         }
         return out
     }
@@ -308,39 +320,75 @@ extension XCUIElementTypeQueryProvider {
 
 @MainActor @preconcurrency public final class XCUIElementQuery: NSObject, XCUIElementTypeQueryProvider {
     let app: XCUIApplication, way: Way, type: XCUIElement.ElementType
-    init(_ a: XCUIApplication, _ w: Way, _ t: XCUIElement.ElementType) { (app, way, type) = (a, w, t) }
+    init(_ a: XCUIApplication, _ w: Way, _ t: XCUIElement.ElementType) {
+        (app, way, type) = (a, w, t)
+        // There is none yet, and a test that looks for its app there would only hear that it isn't.
+        if t == .icon, a.isBoard { unready("the icons of the home screen") }
+    }
     private func with(_ w: Way) -> XCUIElementQuery { XCUIElementQuery(app, w, type) }
     private func one(_ w: Way) -> XCUIElement { XCUIElement(app, w) }
+    private func named(_ t: XCUIElement.ElementType, _ name: String) -> Way {
+        if name.utf16.count > 128 { _XCTException("Invalid query - string identifier '\(name)' exceeds maximum length of 128 characters. You can work around this limitation by constructing a query with a custom NSPredicate that specifies the property (label, title, value, placeholderValue, or identifier) to match against.", "NSInternalInconsistencyException") }
+        return .named(way, t, name)
+    }
     public func _every(_ t: XCUIElement.ElementType) -> XCUIElementQuery { descendants(matching: t) }
 
+    /// What there is of them now. Without an app the test fails.
+    private func all(_ doing: String) -> [Seen] {
+        for turn in 0..<3 {
+            _step("\(doing): " + (turn == 0 ? way.said : "\(self) (retry \(turn))"))
+            if let root = app.look() { return way.found(root) }
+        }
+        _fail("Failed to get matching snapshots: Application \(app.name) is not running")
+        return []
+    }
     public var element: XCUIElement { one(way) }
     public var firstMatch: XCUIElement { one(.first(way)) }
-    public var count: Int { app.look().map { way.found($0).count } ?? 0 }
+    public var count: Int { all("Get number of matches for").count }
     public var elementType: XCUIElement.ElementType { type }
     public func element(boundBy i: Int) -> XCUIElement { one(.item(way, i)) }
     public func element(at i: Int) -> XCUIElement { element(boundBy: i) }
     public func element(matching p: NSPredicate) -> XCUIElement { one(.where_(way, p)) }
     public func element(matching t: XCUIElement.ElementType, identifier: String?) -> XCUIElement { matching(t, identifier: identifier).element }
-    public subscript(_ name: String) -> XCUIElement { one(.named(way, .any, name)) }
-    public var allElementsBoundByIndex: [XCUIElement] { (0..<count).map(element(boundBy:)) }
-    public var allElementsBoundByAccessibilityElement: [XCUIElement] { allElementsBoundByIndex }
+    public subscript(_ name: String) -> XCUIElement { one(named(.any, name)) }
+    public var allElementsBoundByIndex: [XCUIElement] { all("Get all elements bound by index for").indices.map { one(.item(way, $0)) } }
+    public var allElementsBoundByAccessibilityElement: [XCUIElement] {
+        let all = all("Get all elements bound by accessibility element for")
+        return all.map { one in XCUIElement(app, .same(way, one, all.prefix { $0 !== one }.count { $0.isAlike(one) }), one.words) }
+    }
     public func descendants(matching t: XCUIElement.ElementType) -> XCUIElementQuery { XCUIElementQuery(app, .below(way, t), t) }
     public func children(matching t: XCUIElement.ElementType) -> XCUIElementQuery { XCUIElementQuery(app, .among(way, t), t) }
     public func matching(_ p: NSPredicate) -> XCUIElementQuery { with(.where_(way, p)) }
-    public func matching(_ t: XCUIElement.ElementType, identifier: String?) -> XCUIElementQuery { with(identifier.map { .named(way, t, $0) } ?? .where_(way, NSPredicate { [t] o, _ in t == .any || MainActor.assumeIsolated { (o as? Seen)?.elementType == t } })) }
-    public func matching(identifier: String) -> XCUIElementQuery { with(.named(way, .any, identifier)) }
+    public func matching(_ t: XCUIElement.ElementType, identifier: String?) -> XCUIElementQuery { XCUIElementQuery(app, identifier.map { named(t, $0) } ?? .kind(way, t), t) }
+    public func matching(identifier: String) -> XCUIElementQuery { with(named(.any, identifier)) }
     public func containing(_ p: NSPredicate) -> XCUIElementQuery { with(.holding(way, p, .any, nil)) }
     public func containing(_ t: XCUIElement.ElementType, identifier: String?) -> XCUIElementQuery { with(.holding(way, nil, t, identifier)) }
     public override var description: String { String(format: "<XCUIElementQuery: 0x%lx>", Int(bitPattern: Unmanaged.passUnretained(self).toOpaque())) }
-    public override var debugDescription: String { app.look().map { way.chain($0, app.name) } ?? description }
+    public override var debugDescription: String { app.look().map { way.chain($0, app.words) } ?? description }
+}
+
+/// Why something isn't done to an app
+struct Trouble: Error {
+    /// The app isn't open; what it is to be done to isn't there, or not alone; something lies over it; no event can be made of it.
+    enum Kind { case closed, missing, covered, event }
+    let kind: Kind, words: String
+    init(_ k: Kind, _ w: String) { (kind, words) = (k, w) }
+    static func closed(_ app: XCUIApplication) -> Trouble { Trouble(.closed, "Application \(app.name) is not running") }
 }
 
 @MainActor @preconcurrency open class XCUIElement: NSObject, XCUIElementAttributes, XCUIElementTypeQueryProvider, XCUIElementSnapshotProviding, XCUIScreenshotProviding {
     private let of: XCUIApplication?, way: Way
-    init(_ a: XCUIApplication, _ w: Way) { (of, way) = (a, w); super.init() }
+    /// What it is called since it was found: that may be something else than what it was looked for by.
+    private var known: String?
+    /// Nobody is told of each look at it.
+    private var isQuiet = false
+    init(_ a: XCUIApplication, _ w: Way, _ k: String? = nil) { (of, way, known) = (a, w, k); super.init() }
     /// An app itself
     override init() { (of, way) = (nil, .app); super.init() }
     var app: XCUIApplication { of ?? self as! XCUIApplication }
+    /// Its name in a step
+    var words: String { known ?? way.words }
+    private func say(_ s: String) { if !isQuiet { _step(s) } }
 
     public func _every(_ t: ElementType) -> XCUIElementQuery { descendants(matching: t) }
     public var firstMatch: XCUIElement { XCUIElement(app, .first(way)) }
@@ -349,23 +397,35 @@ extension XCUIElementTypeQueryProvider {
 
     // MARK: What it is
 
-    /// It, once it is there; what is missing is waited for as Xcode's does it, a few times for a second, or until it comes. The test
-    /// fails without it.
-    func itself(_ doing: String, wait: Bool = false) -> Seen? {
-        var why = ""
-        for turn in 0..<(wait ? 4 : 1) {
-            if turn > 0 { _ = until(1) { isThere } }
-            if wait { _step("Find the \(way.words)" + (turn > 0 ? " (retry \(turn))" : "")) }
-            guard let root = app.look() else { _fail("Failed to application \(app.name) is not running"); return nil }
+    /// It, as Xcode's looks for it: what is missing three times within two seconds. Whoever does something to an app that isn't open
+    /// tries all of that again, and only looks once.
+    private func find(once: Bool = false) throws -> Seen {
+        say("Find the \(words)")
+        XCTContext._deeper(1)
+        defer { XCTContext._deeper(-1) }
+        var why = Trouble.closed(app)
+        for turn in 0..<3 {
+            if turn > 0 {
+                if why.kind != .closed { _ = until(1) { isThere } }
+                say("Find the \(words) (retry \(turn))")
+            }
+            guard let root = app.look() else { if once { break }; why = .closed(app); continue }
             let all = way.found(root)
-            if all.count == 1 { return all[0] }
-            why = all.isEmpty ? way.lacks(root) : "Find single matching element. Multiple matching elements found for \(XCUIElementQuery(app, way, .any)).\nSparse tree of matches:\n\(root.sparse(all))"
-            if !all.isEmpty { break }
+            if all.count == 1 { if !way.isApp { known = all[0].words }; return all[0] }
+            if !all.isEmpty { throw Trouble(.missing, way.many(root, all, of: XCUIElementQuery(app, way, .any))) }
+            why = Trouble(.missing, way.lacks(root))
         }
-        _fail("Failed to \(doing): \(why)")
-        return nil
+        throw why
     }
-    private func asked<T>(_ f: (Seen) -> T, _ none: T) -> T { itself("get matching snapshot").map(f) ?? none }
+    /// It as it is now, if it is there: nobody waits for it, and nothing fails.
+    private var now: Seen? { app.look().flatMap { way.found($0).first } }
+    private var isThere: Bool { now != nil }
+    private func asked<T>(_ f: (Seen) -> T, _ none: T) -> T {
+        do { return f(try find()) } catch { let t = error as? Trouble ?? Trouble(.missing, "\(error)"); fail(t, "get matching snapshot: \(t.words)") }
+        return none
+    }
+    /// The test ends with that. What was on the screen goes with it.
+    private func fail(_ t: Trouble, _ words: String) { _fail("Failed to \(words)", t.kind == .closed ? [] : [("App UI hierarchy for \(app.name)", Data(app.debugDescription.utf8), "public.plain-text")]) }
     public var identifier: String { asked({ $0.identifier }, "") }
     public var frame: CGRect { asked({ $0.frame }, .zero) }
     public var value: Any? { asked({ $0.value }, nil) }
@@ -379,19 +439,27 @@ extension XCUIElementTypeQueryProvider {
     public var horizontalSizeClass: SizeClass { asked({ $0.horizontalSizeClass }, .unspecified) }
     public var verticalSizeClass: SizeClass { asked({ $0.verticalSizeClass }, .unspecified) }
     public func snapshot() throws -> any XCUIElementSnapshot {
-        guard let s = app.look().flatMap({ way.found($0).first }) else { throw XCUIError(why: "No matches found for \(way.words)") }
-        return s
+        do { return try find() } catch { throw XCUIError(why: (error as? Trouble)?.words ?? "\(error)") }
     }
-    private var isThere: Bool { app.look().map { !way.found($0).isEmpty } ?? false }
-    public var exists: Bool { _step("Checking existence of `\(way.words)`"); return isThere }
-    public var isHittable: Bool {
-        _step("Find the \(way.words)")
-        guard let root = app.look(), let s = way.found(root).first else { return false }
-        return app.hit(s) != nil
+    public var exists: Bool {
+        guard let root = app.look() else { return false }
+        say("Checking existence of `\(words)`")
+        return !way.found(root).isEmpty
     }
-    private func wait(_ most: TimeInterval, _ what: String, _ f: () -> Bool) -> Bool {
-        _step("Waiting \(most)s for \(way.words) to \(what)")
-        return until(most, f)
+    public var isHittable: Bool { (try? find()).map { app.hit($0) != nil } ?? false }
+    /// Waits as long as it says for something of it, which is told of once a second.
+    private func wait(_ most: TimeInterval, _ predicate: String, _ look: String, _ f: () -> Bool) -> Bool {
+        let begun = ProcessInfo.processInfo.systemUptime
+        var told = -1, first = true
+        let did = until(most) {
+            let is_ = f(), second = Int(ProcessInfo.processInfo.systemUptime - begun)
+            if is_ || second > told { told = second; _step("Checking `Expect predicate `\(predicate)` for object \(words)`") { _step("\(look) \(look.hasSuffix("the") ? words : "`\(words)`")") } }
+            if !is_ { first = false }
+            return is_
+        }
+        // What comes as something moves is there when that is over.
+        if did, !first { app.settle(aloud: false) }
+        return did
     }
     private func until(_ most: TimeInterval, _ f: () -> Bool) -> Bool {
         let end = ProcessInfo.processInfo.systemUptime + most
@@ -401,140 +469,176 @@ extension XCUIElementTypeQueryProvider {
             app.stir(0.1)
         }
     }
-    @discardableResult public func waitForExistence(timeout: TimeInterval) -> Bool { wait(timeout, "exist") { isThere } }
-    @discardableResult public func waitForNonExistence(timeout: TimeInterval) -> Bool { wait(timeout, "not exist") { !isThere } }
-    @discardableResult public func wait<V: Equatable>(for path: KeyPath<XCUIElement, V>, toEqual v: V, timeout: TimeInterval) -> Bool { wait(timeout, "have \(v)") { isThere && self[keyPath: path] == v } }
+    @discardableResult public func waitForExistence(timeout: TimeInterval) -> Bool { _step("Waiting \(String(format: "%.1f", timeout))s for \(words) to exist") { wait(timeout, "existsNoRetry == 1", "Checking existence of") { isThere } } }
+    @discardableResult public func waitForNonExistence(timeout: TimeInterval) -> Bool { _step("Waiting \(String(format: "%.1f", timeout))s for \(words) to not exist") { wait(timeout, "existsNoRetry == 0", "Checking existence of") { !isThere } } }
+    /// Until then it may be missing; the test fails if it still is at the end.
+    @discardableResult public func wait<V: Equatable>(for path: KeyPath<XCUIElement, V>, toEqual v: V, timeout: TimeInterval) -> Bool {
+        func has() -> Bool {
+            isQuiet = true
+            defer { isQuiet = false }
+            switch path as AnyKeyPath {
+            case \XCUIElement.exists: return isThere as? V == v
+            case \XCUIElement.isHittable: return (now.map { app.hit($0) != nil } ?? false) as? V == v
+            default: return isThere && self[keyPath: path] == v
+            }
+        }
+        return wait(timeout, "BLOCKPREDICATE(\(String(format: "0x%lx", Int(bitPattern: Unmanaged.passUnretained(self).toOpaque()))))", "Find the", has) || self[keyPath: path] == v
+    }
     public override func value(forKey key: String) -> Any? {
         switch key {
-        case "exists": return NSNumber(value: exists)
+        case "exists", "existsNoRetry": return NSNumber(value: exists)
         case "hittable", "isHittable": return NSNumber(value: isHittable)
-        default: return app.look().flatMap { way.found($0).first }?.value(forKey: key)
+        default: return now?.value(forKey: key)
         }
     }
-    public override var description: String { way.words }
+    public override var description: String { words }
     public override var debugDescription: String {
         guard let root = app.look() else { return "Application \(app.name) is not running" }
         guard let one = way.found(root).first else { return way.lacks(root) }
-        return one.whole + way.chain(root, app.name)
+        return one.whole + "Query chain:\n →" + way.chain(root, app.words, hollow: one.up != nil)
     }
 
     // MARK: Fingers and keys
 
-    public func coordinate(withNormalizedOffset o: CGVector) -> XCUICoordinate { XCUICoordinate(self, o, .zero) }
-    /// Where a finger goes, once it can be there.
-    func target(_ doing: String) -> CGPoint? {
-        app.settle()
-        guard var s = itself("\(doing) \(way.words)", wait: true) else { return nil }
-        if Monitors.clear(self, s) {
-            app.settle()
-            guard let again = itself("\(doing) \(way.words)", wait: true) else { return nil }
-            s = again
+    /// Something that is done to it, as Xcode's does it: once the app is at rest, and nothing lies over it. What can't be done though it is there is
+    /// tried three times. `reads`: for what it is done with, more is to be known of it than where it is, and a failure says that.
+    func act(_ words: String, reads: Bool = false, _ f: (Seen) throws -> Void) {
+        let trouble: Trouble? = _step(words) {
+            var left = 2
+            while true {
+                do {
+                    if left == 2 { try once(f) } else { try _step("Retrying `\(words)` (attempt #\(3 - left))") { try once(f) } }
+                    return nil
+                } catch let t as Trouble {
+                    guard left > 0, t.kind == .closed || t.kind == .event else { return t }
+                    if t.kind == .event { app.stir(1) }
+                    left -= 1
+                } catch { return Trouble(.event, "\(error)") }
+            }
         }
+        func low(_ s: String) -> String { s.prefix(1).lowercased() + s.dropFirst() }
+        guard let t = trouble else { return }
+        fail(t, t.kind == .closed || t.kind == .event ? low(t.words) : "\(t.kind == .missing && reads ? "get matching snapshot" : low(words)): \(t.words)")
+    }
+    private func once(_ f: (Seen) throws -> Void) throws {
+        app.settle()
+        var s = try find(once: true)
+        if try Monitors.clear(self, s), let again = now { s = again }
+        do { try _step("Synthesize event") { try f(s) } } catch { if (error as? Trouble)?.kind == .event { app.settle() }; throw error }
+        app.settle()
+    }
+    /// Where a finger goes. What lies outside of what is seen of a list is brought there.
+    private func point(_ s: Seen) -> CGPoint {
         if let p = app.hit(s) { return p }
-        // What lies outside of what is seen of a list is brought there.
         if app.reveal(s) {
-            app.settle()
-            if let again = itself("\(doing) \(way.words)"), let p = app.hit(again) { return p }
+            app.settle(aloud: false)
+            if let again = now, let p = app.hit(again) { return p }
         }
         return CGPoint(x: s.frame.midX, y: s.frame.midY)
     }
-    private func touch(_ doing: String, _ said: String? = nil, _ f: (CGPoint) -> Void) {
-        _step(said ?? "\(doing.prefix(1).uppercased())\(doing.dropFirst()) \(way.words)") { if let p = target(doing) { _step("Synthesize event"); f(p); app.settle() } }
-    }
-    /// What is seen of it.
-    private var seen: CGRect { frame.intersection(app.frame) }
-    open func tap() { touch("tap") { app.tap($0) } }
-    open func doubleTap() { touch("double tap") { app.tap($0, times: 2) } }
-    open func twoFingerTap() { touch("two-finger tap") { app.tap($0, fingers: 2, in: seen) } }
-    open func tap(withNumberOfTaps n: Int, numberOfTouches: Int) { touch("tap") { app.tap($0, times: n, fingers: numberOfTouches, in: seen) } }
-    open func press(forDuration d: TimeInterval) { touch("press") { app.press($0, for: d) } }
+    public func coordinate(withNormalizedOffset o: CGVector) -> XCUICoordinate { XCUICoordinate(self, o, .zero) }
+    open func tap() { act("Tap \(words)") { app.tap(point($0)) } }
+    open func doubleTap() { act("Double tap \(words)") { app.tap(point($0), times: 2) } }
+    open func twoFingerTap() { act("Two finger tap \(words)") { app.tap(point($0), fingers: 2, in: $0.frame.intersection(app.room)) } }
+    open func tap(withNumberOfTaps n: Int, numberOfTouches: Int) { act("Tap \(words) \(n) time\(n == 1 ? "" : "s") with \(numberOfTouches) finger\(numberOfTouches == 1 ? "" : "s")") { app.tap(point($0), times: n, fingers: numberOfTouches, in: $0.frame.intersection(app.room)) } }
+    open func press(forDuration d: TimeInterval) { act("Press \(words) for \(d) seconds") { app.press(point($0), for: d) } }
     open func press(forDuration d: TimeInterval, thenDragTo to: XCUIElement) { press(forDuration: d, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0) }
     open func press(forDuration d: TimeInterval, thenDragTo to: XCUIElement, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) {
-        _step("Press \(way.words) for \(d)s and drag to \(to.way.words)") {
-            guard let a = target("press"), let end = to.itself("drag to \(to.way.words)", wait: true) else { return }
-            _step("Synthesize event")
-            app.drag(a, to: CGPoint(x: end.frame.midX, y: end.frame.midY), after: d, speed: v.drags, then: hold)
-            app.settle()
+        act(v.dragging(words, d, to.words, hold), reads: true) {
+            let r = to.frame
+            app.drag(point($0), to: CGPoint(x: r.midX, y: r.midY), after: d, speed: v.drags, then: hold)
         }
     }
-    private func swipe(_ x: CGFloat, _ y: CGFloat, _ v: XCUIGestureVelocity) {
-        let doing = "swipe \(x < 0 ? "left" : x > 0 ? "right" : y < 0 ? "up" : "down") \(way.words)"
-        _step("S" + doing.dropFirst()) { swipe(doing, x, y, v) }
+    private func swipe(_ where_: String, _ x: CGFloat, _ y: CGFloat, _ v: XCUIGestureVelocity) {
+        act("Swipe \(where_) \(words)") { s in
+            // Two hundred points about the middle of what is seen of it, or all of it but five at each end
+            let r = s.frame.intersection(app.room), far = CGPoint(x: x * max(0, min(200, r.width - 10)) / 2, y: y * max(0, min(200, r.height - 10)) / 2)
+            app.drag(CGPoint(x: r.midX - far.x, y: r.midY - far.y), to: CGPoint(x: r.midX + far.x, y: r.midY + far.y), after: 0, speed: v.swipes, then: 0)
+        }
     }
-    private func swipe(_ doing: String, _ x: CGFloat, _ y: CGFloat, _ v: XCUIGestureVelocity) {
-        app.settle()
-        guard var s = itself(doing, wait: true) else { return }
-        if Monitors.clear(self, s) { app.settle(); guard let again = itself(doing, wait: true) else { return }; s = again }
-        _step("Synthesize event")
-        // Two hundred points about the middle of what is seen of it, or all of it but five at each end
-        let r = s.frame.intersection(UIScreen.main.bounds), far = CGPoint(x: x * max(0, min(200, r.width - 10)) / 2, y: y * max(0, min(200, r.height - 10)) / 2)
-        app.drag(CGPoint(x: r.midX - far.x, y: r.midY - far.y), to: CGPoint(x: r.midX + far.x, y: r.midY + far.y), after: 0, speed: v.swipes, then: 0)
-        app.settle()
-    }
-    open func swipeUp() { swipe(0, -1, .default) }
-    open func swipeDown() { swipe(0, 1, .default) }
-    open func swipeLeft() { swipe(-1, 0, .default) }
-    open func swipeRight() { swipe(1, 0, .default) }
-    open func swipeUp(velocity v: XCUIGestureVelocity) { swipe(0, -1, v) }
-    open func swipeDown(velocity v: XCUIGestureVelocity) { swipe(0, 1, v) }
-    open func swipeLeft(velocity v: XCUIGestureVelocity) { swipe(-1, 0, v) }
-    open func swipeRight(velocity v: XCUIGestureVelocity) { swipe(1, 0, v) }
+    open func swipeUp() { swipeUp(velocity: .default) }
+    open func swipeDown() { swipeDown(velocity: .default) }
+    open func swipeLeft() { swipeLeft(velocity: .default) }
+    open func swipeRight() { swipeRight(velocity: .default) }
+    open func swipeUp(velocity v: XCUIGestureVelocity) { swipe("up", 0, -1, v) }
+    open func swipeDown(velocity v: XCUIGestureVelocity) { swipe("down", 0, 1, v) }
+    open func swipeLeft(velocity v: XCUIGestureVelocity) { swipe("left", -1, 0, v) }
+    open func swipeRight(velocity v: XCUIGestureVelocity) { swipe("right", 1, 0, v) }
     open func pinch(withScale s: CGFloat, velocity: CGFloat) {
-        touch("pinch", "Pinch \(way.words) with scale \(s) and velocity \(velocity)") { _ in if let wrong = app.pinch(seen, s, velocity) { _fail("Failed to synthesize event: \(wrong)") } }
+        act("Pinch with scale \(String(format: "%g", Double(s))), velocity \(String(format: "%g", Double(velocity))) in \(words)") { if let wrong = app.pinch($0.frame.intersection(app.room), s, velocity) { _fail("Failed to synthesize event: \(wrong)") } }
     }
     open func rotate(_ angle: CGFloat, withVelocity v: CGFloat) {
-        touch("rotate", "Rotate \(way.words) by \(angle) with velocity \(v)") { _ in app.turn(seen, angle, v) }
+        act("Rotate \(String(format: "%g", Double(angle))) radians, velocity \(String(format: "%g", Double(v))) in \(words)") { app.turn($0.frame.intersection(app.room), angle, v) }
     }
-    open func typeText(_ text: String) { _step("Type '\(text)' into \(way.words)") { write(text) } }
-    private func write(_ text: String) {
-        app.settle()
-        guard itself("type into \(way.words)", wait: true) != nil else { return }
-        _step("Synthesize event")
-        if !app.type(text) { _fail("Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: \(app.look().flatMap { way.found($0).first }?.line() ?? way.words)\nElement debug description:\n\(debugDescription)") }
-        app.settle()
+    /// Somebody writes in it, or in something that is in it.
+    private func isWrittenIn(_ s: Seen) -> Bool {
+        if s.hasFocus { return true }
+        _step("Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'")
+        var does = false
+        s.walk { if $0.hasFocus { does = true } }
+        return does
+    }
+    open func typeText(_ text: String) {
+        act("Type '\(text)' into \(words)", reads: true) { s in
+            if isWrittenIn(s), app.type(text) { return }
+            let why = "Neither element nor any descendant has keyboard focus. Event dispatch snapshot: \(s.line(hollow: true))\nElement debug description:\n\(debugDescription)"
+            _step("Failed: \(why)")
+            throw Trouble(.event, "Synthesize event: \(why)")
+        }
     }
     open func typeKey(_ key: XCUIKeyboardKey, modifierFlags held: KeyModifierFlags) {
-        _step("Type key '\(key.rawValue)' with modifiers '\(held.rawValue)' into \(way.words)") { app.settle(); _step("Synthesize event"); app.key(key, held); app.settle() }
+        act("Type \(key.words) with \(held.isEmpty ? "no modifiers" : "modifiers \(held.words)")", reads: true) { _ in app.key(key, held) }
     }
     open func typeKey(_ key: String, modifierFlags held: KeyModifierFlags) { typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: held) }
     /// Keys that are typed meanwhile are typed with them.
     open class func perform(withKeyModifiers held: KeyModifierFlags, block: () -> Void) {
-        let was = XCUIApplication.held
-        XCUIApplication.held = was.union(held)
-        defer { XCUIApplication.held = was }
-        block()
+        _step("Perform with modifiers \(held.words)") {
+            _step("Set modifier keys")
+            let was = XCUIApplication.held
+            XCUIApplication.held = was.union(held)
+            defer { XCUIApplication.held = was }
+            block()
+            _step("Restore modifier keys")
+        }
     }
-    open func click() { tap() }
-    open func click(forDuration d: TimeInterval, thenDragTo to: XCUIElement) { press(forDuration: d, thenDragTo: to) }
-    open func click(forDuration d: TimeInterval, thenDragTo to: XCUIElement, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) { press(forDuration: d, thenDragTo: to, withVelocity: v, thenHoldForDuration: hold) }
-    open func doubleClick() { doubleTap() }
-    open func rightClick() { press(forDuration: 1) }
-    open func hover() { unready("a pointer that hovers over \(way.words)") }
-    open func scroll(byDeltaX x: CGFloat, deltaY y: CGFloat) {
-        touch("scroll", "Scroll \(way.words) by (\(x), \(y))") { p in app.drag(p, to: CGPoint(x: p.x + x, y: p.y + y), after: 0, speed: 250, then: 0.1) }
-    }
+    /// A phone has no mouse.
+    private func point() { _fail("Pointer events are not supported for this device.") }
+    open func click() { point() }
+    open func click(forDuration d: TimeInterval, thenDragTo to: XCUIElement) { point() }
+    open func click(forDuration d: TimeInterval, thenDragTo to: XCUIElement, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) { point() }
+    open func doubleClick() { point() }
+    open func rightClick() { point() }
+    open func hover() { point() }
+    open func scroll(byDeltaX x: CGFloat, deltaY y: CGFloat) { point() }
     /// The thumb goes there, as a finger brings it.
     open func adjust(toNormalizedSliderPosition to: CGFloat) {
-        app.settle()
-        guard let s = itself("adjust \(way.words)", wait: true) else { return }
-        guard s.elementType == .slider else { return _XCTException("Can only adjust position of slider elements, not valid for \(way.words).", "NSInvalidArgumentException") }
-        app.slide(s, to: to)
-        app.settle()
+        act("Set normalized position of \(words) to \(String(format: "%.2f", Double(to)))", reads: true) { s in
+            guard s.elementType == .slider else { return _XCTException("Can only adjust position of slider elements, not valid for \(words).", "NSInvalidArgumentException") }
+            app.slide(s, to: to)
+        }
     }
-    open var normalizedSliderPosition: CGFloat { app.look().flatMap { way.found($0).first }.flatMap { app.part(of: $0) } ?? 0 }
+    open var normalizedSliderPosition: CGFloat { now.flatMap { app.part(of: $0) } ?? 0 }
     open func adjust(toPickerWheelValue v: String) {
-        app.settle()
-        guard let s = itself("adjust \(way.words)", wait: true) else { return }
-        if !app.turnWheel(s, to: v) { _fail("Failed to adjust \(way.words) to picker wheel value '\(v)'") }
-        app.settle()
+        act("Set value of \(words) to \(v)", reads: true) { s in
+            guard s.elementType == .pickerWheel else { return _XCTException("-[XCUIElement(XCUIElementTypePickerWheel) adjustToPickerWheelValue:]_block_invoke can only be called with elements of type XCUIElementTypePickerWheel, not valid for \(words).", "NSInvalidArgumentException") }
+            if !app.turnWheel(s, to: v) { _fail("Failed to adjust \(words) to picker wheel value '\(v)'") }
+        }
     }
     public func screenshot() -> XCUIScreenshot {
-        let all = app.picture(), r = itself("take a picture of \(way.words)")?.frame ?? .zero
-        return way.isApp ? all : all.part(r)
+        if way.isApp { _step("Find the \(words)"); return app.picture("Screenshot of \(words)") }
+        _step("Checking existence of `\(words)`")
+        let all = app.picture("Screenshot of \(words)")
+        return (try? find()).map { all.part($0.frame) } ?? all
     }
 }
 extension Way { var isApp: Bool { if case .app = self { return true }; return false } }
-struct XCUIError: Error, CustomStringConvertible, LocalizedError { let why: String; var description: String { why }; var errorDescription: String? { why } }
+struct XCUIError: Error, CustomStringConvertible, LocalizedError, CustomNSError {
+    let why: String
+    static var errorDomain: String { "com.apple.dt.xctest.ui-testing.error" }
+    var errorCode: Int { 10008 }
+    var description: String { why }
+    var errorDescription: String? { why }
+}
 
 /// A point that is known by an element: it is where that is when a finger goes there.
 @MainActor @preconcurrency public final class XCUICoordinate: NSObject, NSCopying {
@@ -545,31 +649,39 @@ struct XCUIError: Error, CustomStringConvertible, LocalizedError { let why: Stri
     public func withOffset(_ o: CGVector) -> XCUICoordinate { XCUICoordinate(referencedElement, part, CGVector(dx: more.dx + o.dx, dy: more.dy + o.dy)) }
     public var screenPoint: CGPoint { let r = referencedElement.frame; return CGPoint(x: r.minX + r.width * part.dx + more.dx, y: r.minY + r.height * part.dy + more.dy) }
     private var app: XCUIApplication { referencedElement.app }
-    private func touch(_ doing: String, _ f: (CGPoint) -> Void) {
-        _step("\(doing) \(self)") {
-            app.settle()
-            if let s = referencedElement.itself("find \(referencedElement)", wait: true), Monitors.clear(referencedElement, s) { app.settle() }
-            _step("Synthesize event")
-            f(screenPoint)
-            app.settle()
-        }
-    }
+    private func touch(_ words: String, _ f: (CGPoint) -> Void) { referencedElement.act(words, reads: true) { _ in f(screenPoint) } }
     public override var description: String {
-        func n(_ v: CGFloat) -> String { String(format: "%.1f", Double(v)) }
-        return "Coordinate {\(n(part.dx)), \(n(part.dy))} -> (\(n(more.dx)), \(n(more.dy))) of \(referencedElement)"
+        "\(referencedElement)" + String(format: "[%.2f, %.2f]", Double(part.dx), Double(part.dy)) + (more == .zero ? "" : String(format: " -> (%.1f, %.1f)", Double(more.dx), Double(more.dy)))
     }
-    public func tap() { touch("Tap") { app.tap($0) } }
-    public func doubleTap() { touch("Double tap") { app.tap($0, times: 2) } }
-    public func press(forDuration d: TimeInterval) { touch("Press for \(d)s") { app.press($0, for: d) } }
+    public func tap() { touch("Tap \(self)") { app.tap($0) } }
+    public func doubleTap() { touch("Double tap \(self)") { app.tap($0, times: 2) } }
+    public func press(forDuration d: TimeInterval) { touch("Press \(self) for \(d) seconds") { app.press($0, for: d) } }
     public func press(forDuration d: TimeInterval, thenDragTo to: XCUICoordinate) { press(forDuration: d, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0) }
-    public func press(forDuration d: TimeInterval, thenDragTo to: XCUICoordinate, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) { touch("Press for \(d)s and drag to \(to) from") { app.drag($0, to: to.screenPoint, after: d, speed: v.drags, then: hold) } }
-    public func click() { tap() }
-    public func click(forDuration d: TimeInterval, thenDragTo to: XCUICoordinate) { press(forDuration: d, thenDragTo: to) }
-    public func click(forDuration d: TimeInterval, thenDragTo to: XCUICoordinate, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) { press(forDuration: d, thenDragTo: to, withVelocity: v, thenHoldForDuration: hold) }
-    public func doubleClick() { doubleTap() }
-    public func rightClick() { press(forDuration: 1) }
-    public func hover() { unready("a pointer that hovers over \(self)") }
-    public func scroll(byDeltaX x: CGFloat, deltaY y: CGFloat) { touch("Scroll by (\(x), \(y))") { app.drag($0, to: CGPoint(x: $0.x + x, y: $0.y + y), after: 0, speed: 250, then: 0.1) } }
+    public func press(forDuration d: TimeInterval, thenDragTo to: XCUICoordinate, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) { touch(v.dragging("\(self)", d, "\(to)", hold)) { app.drag($0, to: to.screenPoint, after: d, speed: v.drags, then: hold) } }
+    private func point() { _fail("Pointer events are not supported for this device.") }
+    public func click() { point() }
+    public func click(forDuration d: TimeInterval, thenDragTo to: XCUICoordinate) { point() }
+    public func click(forDuration d: TimeInterval, thenDragTo to: XCUICoordinate, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) { point() }
+    public func doubleClick() { point() }
+    public func rightClick() { point() }
+    public func hover() { point() }
+    public func scroll(byDeltaX x: CGFloat, deltaY y: CGFloat) { point() }
+}
+extension XCUIGestureVelocity {
+    func dragging(_ what: String, _ d: TimeInterval, _ to: String, _ hold: TimeInterval) -> String { "Press \(what) for \(d) seconds, drag to \(to) with velocity of \(String(format: "%.2f", Double(drags))) pixels per second, and then hold for \(hold) seconds" }
+}
+extension XCUIElement.KeyModifierFlags {
+    /// As a step has them: `'⇧' (0x02)`
+    var words: String { "'" + [(Self.capsLock, "⇪"), (.function, "fn"), (.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")].filter { contains($0.0) }.map(\.1).joined() + "' " + String(format: "(0x%02lx)", Int(rawValue)) }
+}
+extension XCUIKeyboardKey {
+    /// As a step has it: `'a' key`, or for one with a name `'⌫' key (XCUIKeyboardKeyDelete)`
+    var words: String {
+        if let (sign, name) = Self.signs[rawValue] { return "'\(sign)' key (XCUIKeyboardKey\(name))" }
+        if let n = rawValue.unicodeScalars.first?.value, rawValue.unicodeScalars.count == 1, (0xF704...0xF716).contains(n) { return "'F\(n - 0xF703)' key (XCUIKeyboardKeyF\(n - 0xF703))" }
+        return "'\(rawValue)' key"
+    }
+    private static let signs: [String: (String, String)] = [Self.delete.rawValue: ("⌫", "Delete"), Self.return.rawValue: ("↩", "Return"), Self.enter.rawValue: ("⌤", "Enter"), Self.tab.rawValue: ("⇥", "Tab"), Self.space.rawValue: (" ", "Space"), Self.escape.rawValue: ("⎋", "Escape"), Self.upArrow.rawValue: ("↑", "UpArrow"), Self.downArrow.rawValue: ("↓", "DownArrow"), Self.leftArrow.rawValue: ("←", "LeftArrow"), Self.rightArrow.rawValue: ("→", "RightArrow"), Self.forwardDelete.rawValue: ("⌦", "ForwardDelete"), Self.home.rawValue: ("↖", "Home"), Self.end.rawValue: ("↘", "End"), Self.pageUp.rawValue: ("⇞", "PageUp"), Self.pageDown.rawValue: ("⇟", "PageDown"), Self.clear.rawValue: ("⌧", "Clear"), Self.help.rawValue: ("?⃝", "Help")]
 }
 public struct XCUIGestureVelocity: RawRepresentable, Hashable, Sendable, ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral {
     public let rawValue: CGFloat
@@ -586,7 +698,7 @@ public struct XCUIGestureVelocity: RawRepresentable, Hashable, Sendable, Express
 @_foreign public struct XCUIKeyboardKey: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
-    public static let delete = Self(rawValue: "\u{8}"), `return` = Self(rawValue: "\r"), enter = Self(rawValue: "\u{3}"), tab = Self(rawValue: "\t"), space = Self(rawValue: " "), escape = Self(rawValue: "\u{1B}"), upArrow = Self(rawValue: "\u{F700}"), downArrow = Self(rawValue: "\u{F701}"), leftArrow = Self(rawValue: "\u{F702}"), rightArrow = Self(rawValue: "\u{F703}"), forwardDelete = Self(rawValue: "\u{F728}"), home = Self(rawValue: "\u{F729}"), end = Self(rawValue: "\u{F72B}"), pageUp = Self(rawValue: "\u{F72C}"), pageDown = Self(rawValue: "\u{F72D}"), clear = Self(rawValue: "\u{F739}"), help = Self(rawValue: "\u{F746}"), capsLock = Self(rawValue: "\u{F800}"), shift = Self(rawValue: "\u{F801}"), control = Self(rawValue: "\u{F802}"), option = Self(rawValue: "\u{F803}"), command = Self(rawValue: "\u{F804}"), rightShift = Self(rawValue: "\u{F805}"), rightControl = Self(rawValue: "\u{F806}"), rightOption = Self(rawValue: "\u{F807}"), rightCommand = Self(rawValue: "\u{F808}"), secondaryFn = Self(rawValue: "\u{F809}")
+    public static let delete = Self(rawValue: "\u{7F}"), `return` = Self(rawValue: "\r"), enter = Self(rawValue: "\u{3}"), tab = Self(rawValue: "\t"), space = Self(rawValue: " "), escape = Self(rawValue: "\u{1B}"), upArrow = Self(rawValue: "\u{2191}"), downArrow = Self(rawValue: "\u{2193}"), leftArrow = Self(rawValue: "\u{2190}"), rightArrow = Self(rawValue: "\u{2192}"), forwardDelete = Self(rawValue: "\u{F728}"), home = Self(rawValue: "\u{F729}"), end = Self(rawValue: "\u{F72B}"), pageUp = Self(rawValue: "\u{F72C}"), pageDown = Self(rawValue: "\u{F72D}"), clear = Self(rawValue: "\u{F739}"), help = Self(rawValue: "\u{F746}"), capsLock = Self(rawValue: "\u{F880}"), shift = Self(rawValue: "\u{F881}"), control = Self(rawValue: "\u{F882}"), option = Self(rawValue: "\u{F883}"), command = Self(rawValue: "\u{F884}"), rightShift = Self(rawValue: "\u{F885}"), rightControl = Self(rawValue: "\u{F886}"), rightOption = Self(rawValue: "\u{F887}"), rightCommand = Self(rawValue: "\u{F888}"), secondaryFn = Self(rawValue: "\u{F889}")
     public static let F1 = Self(rawValue: "\u{F704}"), F2 = Self(rawValue: "\u{F705}"), F3 = Self(rawValue: "\u{F706}"), F4 = Self(rawValue: "\u{F707}"), F5 = Self(rawValue: "\u{F708}"), F6 = Self(rawValue: "\u{F709}"), F7 = Self(rawValue: "\u{F70A}"), F8 = Self(rawValue: "\u{F70B}"), F9 = Self(rawValue: "\u{F70C}"), F10 = Self(rawValue: "\u{F70D}"), F11 = Self(rawValue: "\u{F70E}"), F12 = Self(rawValue: "\u{F70F}")
     public static let F13 = Self(rawValue: "\u{F710}"), F14 = Self(rawValue: "\u{F711}"), F15 = Self(rawValue: "\u{F712}"), F16 = Self(rawValue: "\u{F713}"), F17 = Self(rawValue: "\u{F714}"), F18 = Self(rawValue: "\u{F715}"), F19 = Self(rawValue: "\u{F716}")
 }

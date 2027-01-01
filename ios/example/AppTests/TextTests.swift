@@ -69,6 +69,70 @@ import XCTest
         let (_, layout, box) = stack(word, width: 200)
         XCTAssertEqual(layout.usedRect(for: box).minX, 0)
     }
+    /// Words that are longer than their field are pushed along, so that the caret is seen; where nobody writes they end in dots.
+    func testALongFieldFollowsItsCaret() {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), c = UIViewController(), f = UITextField(frame: CGRect(x: 40, y: 100, width: 200, height: 40))
+        w.rootViewController = c
+        w.makeKeyAndVisible()
+        defer { w.isHidden = true }
+        (f.borderStyle, f.text) = (.roundedRect, "The quick brown fox jumps over the lazy dog and runs away")
+        c.view.addSubview(f)
+        w.layoutIfNeeded()
+        let n = f.text!.utf16.count, room = f.editingRect(forBounds: f.bounds)
+        func to(_ i: Int) -> CGRect { let p = f.position(from: f.beginningOfDocument, offset: i)!; f.selectedTextRange = f.textRange(from: p, to: p); return f.caretRect(for: p) }
+        f.becomeFirstResponder()
+        XCTAssertEqual(to(n).maxX, room.maxX, accuracy: 2)
+        XCTAssertEqual(f.offset(from: f.beginningOfDocument, to: f.closestPosition(to: CGPoint(x: 192, y: 20))!), n)
+        // It goes on only when the caret would be out of sight.
+        let before = to(n - 4).minX, one = to(n - 5).minX
+        XCTAssertLessThan(one, before)
+        XCTAssertEqual(to(n).maxX, room.maxX, accuracy: 2)
+        XCTAssertEqual(to(0).minX, room.minX, accuracy: 1)
+        XCTAssertEqual(to(2).minX, room.minX + NSAttributedString(string: "Th", attributes: [.font: f.font!]).size().width, accuracy: 1.5)
+        _ = to(n)
+        f.insertText(" again")
+        XCTAssertEqual(f.caretRect(for: f.endOfDocument).maxX, room.maxX, accuracy: 2)
+        f.text = "Short"
+        XCTAssertEqual(f.caretRect(for: f.beginningOfDocument).minX, room.minX, accuracy: 1)
+        f.resignFirstResponder()
+    }
+    func testWordsOfAFieldKeepTheirLooks() {
+        let f = UITextField(frame: CGRect(x: 0, y: 0, width: 200, height: 40)), t = NSMutableAttributedString(string: "Red words", attributes: [.font: UIFont.systemFont(ofSize: 17)])
+        t.addAttribute(.foregroundColor, value: UIColor.red, range: NSRange(location: 0, length: 3))
+        f.attributedText = t
+        func look(_ k: NSAttributedString.Key, _ i: Int) -> Any? { f.attributedText!.attribute(k, at: i, effectiveRange: nil) }
+        XCTAssertEqual(look(.foregroundColor, 1) as? UIColor, .red)
+        XCTAssertNotEqual(look(.foregroundColor, 5) as? UIColor, .red)
+        // What is written looks as what it comes after.
+        f.selectedTextRange = f.textRange(from: f.beginningOfDocument, to: f.position(from: f.beginningOfDocument, offset: 1)!)
+        f.insertText("Inf")
+        XCTAssertEqual(f.text, "Infed words")
+        XCTAssertEqual(look(.foregroundColor, 2) as? UIColor, .red)
+        f.textColor = .blue
+        XCTAssertEqual(look(.foregroundColor, 2) as? UIColor, .blue)
+        f.defaultTextAttributes = [.font: UIFont.boldSystemFont(ofSize: 20), .kern: 3]
+        XCTAssertEqual(f.font, .boldSystemFont(ofSize: 20))
+        let wide = f.intrinsicContentSize.width
+        f.text = "Plain words"
+        XCTAssertEqual(look(.kern, 2) as? Int, 3)
+        f.defaultTextAttributes = [.font: UIFont.boldSystemFont(ofSize: 20)]
+        XCTAssertLessThan(f.intrinsicContentSize.width, wide)
+    }
+    /// A picture stands in for a field's border, unless that is the round one.
+    func testAPictureUnderAField() {
+        func full(_ c: UIColor) -> UIImage { UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { c.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 4, height: 4)) } }
+        let f = UITextField(frame: CGRect(x: 0, y: 0, width: 100, height: 40))
+        func seen() -> [UInt8] { Pixels(UIGraphicsImageRenderer(bounds: f.bounds).image { f.layer.render(in: $0.cgContext) }).at(50, 20) }
+        f.disabledBackground = full(.blue)
+        f.isEnabled = false
+        XCTAssertEqual(seen()[3], 0)
+        f.background = full(.red)
+        XCTAssertEqual(seen(), [0, 0, 255, 255])
+        f.isEnabled = true
+        XCTAssertEqual(seen(), [255, 0, 0, 255])
+        f.borderStyle = .roundedRect
+        XCTAssertNotEqual(seen(), [255, 0, 0, 255])
+    }
     func testALabelIsAsBigAsItsWords() {
         let l = UILabel(), h = UIFont.systemFont(ofSize: 17).lineHeight
         l.text = "Several words that take more than one line"
@@ -79,6 +143,17 @@ import XCTest
         XCTAssertEqual(two.height, 2 * h, accuracy: 1)
     }
 
+    /// A letter that is wider than its room doesn't make a text wider than that, wherever its lines stand.
+    func testATextInNoRoomIsNotWider() {
+        func wide(_ a: TextAlignment, _ w: CGFloat) -> CGFloat { UIHostingController(rootView: Text("Two").multilineTextAlignment(a)).sizeThatFits(in: CGSize(width: w, height: 200)).width }
+        for a in [TextAlignment.leading, .center, .trailing] { XCTAssertEqual(wide(a, 0), 0); XCTAssertEqual(wide(a, 5), 5); XCTAssertEqual(wide(a, 13), 12.667, accuracy: 0.01) }
+        XCTAssertEqual(UIHostingController(rootView: Button("Two") {}.buttonStyle(.bordered)).sizeThatFits(in: CGSize(width: 0, height: 200)).width, 24, accuracy: 0.01)
+    }
+    /// Dots in the middle leave the end what the beginning didn't take. Measured: "…fox ju…next day comes around."
+    func testDotsInTheMiddle() {
+        let t = Text("The quick brown fox jumps over the lazy dog, and then it goes home to sleep until the next day comes around.").lineLimit(1).truncationMode(.middle)
+        XCTAssertEqual(UIHostingController(rootView: t).sizeThatFits(in: CGSize(width: 370, height: 200)).width, 366, accuracy: 1.5)
+    }
     func testLettersStandApartAsATextAsks() {
         func wide(_ looks: [NSAttributedString.Key: Any]) -> CGFloat { NSAttributedString(string: "apart", attributes: looks.merging([.font: UIFont.systemFont(ofSize: 17)]) { $1 }).size().width }
         XCTAssertEqual(wide([.kern: 2]) - wide([:]), 10, accuracy: 0.01)
