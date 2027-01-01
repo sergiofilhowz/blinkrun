@@ -1,4 +1,4 @@
-import BlinkrunFoundation
+import Foundation
 
 public enum CGPathFillRule: Int, Sendable { case winding, evenOdd }
 public enum CGLineCap: Int32, Sendable { case butt, round, square }

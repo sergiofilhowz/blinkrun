@@ -1,0 +1,29 @@
+Olá, 世界 👨‍👩‍👧 é! 12 36 20 17
+["O", "l", "á", ",", " ", "世", "界", " ", "👨‍👩‍👧", " ", "é", "!"]
+Olá  世界 👨‍👩‍👧 é!
+!é 👨‍👩‍👧 界世 ,álO OLÁ, 世界 👨‍👩‍👧 É! àé
+["a", "b", "c"] ["a", "b", "", "c"] ["a", "b c"]
+hello world llo hell
+true true true true true
+bXcdef false 6
+ZZXcdef
+ZZXcd
+true
+multi
+  line inside
+raw \n 2 tab	q"q\ A
+ff 11111111 255 ababab -12 nil 3.25
+true false false false false true false false false false true false true false false true 
+[83, 119, 105, 102, 116] 97 [97, 98]
+x=1 y=2.5 z=[1, 2] o=Optional(3) s=q t=(1, "a")
+world 5 Substring
+a-b-c xy
+["a", "c"] abc eo
+oeto
+["i4", "m1", "p2", "s4"]
+[122] 😀 1 2
+"q\"\n" "é" ["a": "b"]
+["a", "b"] "a\nb"
+2 ["a", "b", "c"]
+50 x...
+exit 0

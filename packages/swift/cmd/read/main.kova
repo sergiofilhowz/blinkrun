@@ -1,0 +1,108 @@
+import std
+import std::fs
+import std::math
+import std::mem
+import std::stdout
+import std::time
+import swiftc::lang
+
+// Reads Swift files, all their bodies too, and prints what doesn't read:
+//
+//     kova run --release cmd/read -- files.txt [name of a module]...
+//
+// `files.txt` has a path on each line. A name after it is one that `canImport` knows.
+
+const FLAGS: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
+
+const TARGET: [6]String = ["iOS", "x86_64", "simulator", "_Native", "little", "_64"]
+
+const MODULES: [8]String = [
+    "Foundation",
+    "UIKit",
+    "SwiftUI",
+    "Combine",
+    "XCTest",
+    "Testing",
+    "Darwin",
+    "os",
+]
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    let names: String = try read_all(args[1], io)
+    var atoms: lang::Atoms = lang::Atoms.new()
+    var config = lang::Config{ .. }
+    for word in FLAGS {
+        config.flags->add(atoms->intern(word.bytes()))
+    }
+    for word in TARGET {
+        config.target->add(atoms->intern(word.bytes()))
+    }
+    for word in MODULES {
+        config.modules->add(atoms->intern(word.bytes()))
+    }
+    for i in 2..<args.len() {
+        config.modules->add(atoms->intern(args[i].bytes()))
+    }
+    var files: usize = 0
+    var failed: usize = 0
+    var bytes: usize = 0
+    var lines: usize = 0
+    var nodes: usize = 0
+    var heads: usize = 0
+    var lists: usize = 0
+    var spent: std::Duration = 0s
+    var out = ""
+    for path in names.split("\n") {
+        if path.len() == 0 {
+            continue
+        }
+        let src: String = try read_all(path, io)
+        bytes += src.len()
+        lines += position(src, src.len())[0]
+        files += 1
+        let from: std::Instant = time::monotonic(io)
+        var p: lang::Parser = lang::Parser.new(own src, own atoms, own config)
+        p->file()
+        heads += p.tree.nodes.len()
+        var i: usize = 0
+        for i < p.tree.nodes.len() && p.failure == null {
+            if p.tree.nodes[i].kind == lang::Nk.Body {
+                p->body(u32(i))
+            }
+            i += 1
+        }
+        spent = spent + (time::monotonic(io) - from)
+        nodes += p.tree.nodes.len()
+        lists += p.tree.lists.len()
+        let bad: ?lang::Failure = p.failure
+        if bad != null {
+            failed += 1
+            let place: [2]usize = position(p.src, usize(bad.at))
+            out->append("${path}:${place[0]}:${place[1]}: wanted ${bad.wanted}\n")
+        }
+        atoms = mem::replace(mut p.atoms, lang::Atoms.new())
+        config = mem::replace(mut p.config, lang::Config{ .. })
+    }
+    out->append(
+        "${files} files, ${failed} fail; ${lines} lines, ${bytes} bytes, ${nodes} nodes (${heads} without bodies), ${lists} in lists, ${atoms.len()} names; ${spent}\n",
+    )
+    try stdout::print(out, io)
+    return u8(failed > 0)
+}
+
+fn position(src: String, at: usize) [2]usize {
+    var line: usize = 1
+    var start: usize = 0
+    for i in 0..<math::min(at, src.len()) {
+        if src[i] == '\n' {
+            line += 1
+            start = i + 1
+        }
+    }
+    return [line, at - start + 1]
+}
+
+fn read_all(path: String, io: std::Io) String!std::IoError {
+    var file: fs::FileReader = try fs::FileReader.open(path, io)
+    return try file->read_all(64_000_000, io)
+}

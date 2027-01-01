@@ -1,0 +1,173 @@
+import std::testing
+
+// What each line reads as.
+const CASES: [60][2]String = [
+    ["a + b * c == d ? e : -f", "(Sequence [a, +, b, *, c, ==, d, (OpChoose e), (Prefix - f)])"],
+    [
+        "x = y ?? z!.w?.v",
+        "(Sequence [x, (OpAssign), y, ??, (Member (Chain (Member (Force z) w)) v)])",
+    ],
+    [
+        "try await f(a, b: c) { $0 } done: { _ in 1 }",
+        "(Try (Await (Call f [a, b: c, (Closure (Block [$0])), done: (Closure [(Parameter _)] (Block [1]) #1)] #2)))",
+    ],
+    [
+        "foo<Int>(1); a < b; f(a < b, c > d); g(a<b, c>(d))",
+        "(Call (Specialized foo [Int]) [1])\n(Sequence [a, <, b])\n(Call f [(Sequence [a, <, b]), (Sequence [c, >, d])])\n(Call g [(Call (Specialized a [b, c]) [d])])",
+    ],
+    ["let r = a < b && c > (d)", "(Var [(Bind r (Sequence [a, <, b, &&, c, >, (Paren d)]))] #1)"],
+    [
+        "let x: [String: Int?]? = [:], y = [1, 2,]",
+        "(Var [(Bind (PatternTyped x (TypeOptional (TypeDictionary String (TypeOptional Int)))) (DictionaryLiteral)), (Bind y (ArrayLiteral [1, 2]))] #1)",
+    ],
+    [
+        "if let a, case .some(let b) = c, b.d { e } else if f { } else { g }",
+        "(If [(ConditionLet a), (ConditionCase (Call (Member some) [(Binding b)]) c), (Member b d)] (Block [e]) (If [f] (Block) (Block [g])))",
+    ],
+    [
+        "if x == (y { $0 }) { }",
+        "(If [(Sequence [x, ==, (Paren (Call y [(Closure (Block [$0]))] #257))])] (Block))",
+    ],
+    [
+        "if f.contains { $0 } { }",
+        "(If [(Call (Member f contains) [(Closure (Block [$0]))] #257)] (Block))",
+    ],
+    [
+        "for case let (i, x?) in xs.enumerated() where i > 0 { }",
+        "(For (Binding (Tuple [i, (Chain x)])) (Call (Member xs enumerated)) (Sequence [i, >, 0]) (Block) #1)",
+    ],
+    [
+        "switch a { case 1, 2 where b: c; case .d(let e, _): fallthrough; default: break }",
+        "(Switch a [(Case [(CaseItem 1), (CaseItem 2 b)] (Block [c])), (Case [(CaseItem (Call (Member d) [(Binding e), (Discard)]))] (Block [(Fallthrough)])), (Case (Block [(Break)]))])",
+    ],
+    ["guard let self else { return }", "(Guard [(ConditionLet self)] (Block [(Return)]))"],
+    [
+        "func f<T: P & Q, each U>(_ a: T, b c: inout [T] = [], d: Int...) async throws(E) -> some View where T.A == Int { a }",
+        "(Function f [(GenericParameter T (TypeAll [P, Q])), (GenericParameter U #1)] [(Parameter _ a T), (Parameter b c (TypeMarked (TypeArray T) (Mods #1048576)) (ArrayLiteral)), (Parameter d Int #1)] (TypeSome View) [(Requirement (TypeName A T) Int #1)] #3 E (Block [a]))",
+    ],
+    [
+        "{ [weak self, x = y, unowned(unsafe) z] (a: Int, b) async -> Int in a }",
+        "(Closure [(Capture self #65), (Capture x y), (Capture z #65602)] [(Parameter a Int), (Parameter b)] #1 Int (Block [a]) #2)",
+    ],
+    ["{ a, _ in b }", "(Closure [(Parameter a), (Parameter _)] (Block [b]) #1)"],
+    [
+        "var p: Int { get { 1 } set(v) { q = v } }",
+        "(Var [(Bind (PatternTyped p Int) [(Accessor get (Block [1])), (Accessor set v (Block [(Sequence [q, (OpAssign), v])]))])])",
+    ],
+    [
+        "@State private(set) var o = 0 { didSet { } }",
+        "(Var [(Bind o 0 [(Accessor didSet (Block))])] (Mods [(Attribute State State)] #16))",
+    ],
+    [
+        "\"a\\(b)c\\(d, f: \"x\\(y)\")\"",
+        "(Interpolation ['a', (TextValue [b]), 'c', (TextValue [d, f: (Interpolation ['x', (TextValue [y]), ''])]), ''])",
+    ],
+    [
+        "\\.a.b[0]?.c!",
+        "(KeyPath [(PathMember a), (PathMember b), (PathIndex [0]), (PathChain), (PathMember c), (PathForce)])",
+    ],
+    ["\\Foo.Bar.baz", "(KeyPath (TypeName Bar Foo) [(PathMember baz)])"],
+    [
+        "xs.map(\\.id).reduce(0, +)",
+        "(Call (Member (Call (Member xs map) [(KeyPath [(PathMember id)])]) reduce) [0, +])",
+    ],
+    ["(a, b) = (b, a)", "(Sequence [(Tuple [a, b]), (OpAssign), (Tuple [b, a])])"],
+    [
+        "let f: (Int, _ x: String) throws -> Void = { }",
+        "(Var [(Bind (PatternTyped f (TypeFunction [(TypeItem Int), (TypeItem _ String)] Void #2)) (Closure (Block)))] #1)",
+    ],
+    [
+        "let g: @MainActor @Sendable (inout Int) async -> (any P)? = nil",
+        "(Var [(Bind (PatternTyped g (TypeMarked (TypeFunction [(TypeItem (TypeMarked Int (Mods #1048576)))] (TypeOptional (TypeTuple [(TypeItem (TypeAny P))])) #1) (Mods [(Attribute MainActor MainActor), (Attribute Sendable Sendable)]))) (NilLiteral))] #1)",
+    ],
+    ["x as? [Int] ?? []", "(Sequence [x, (OpAs #1 (TypeArray Int)), ??, (ArrayLiteral)])"],
+    ["x is Int && !y", "(Sequence [x, (OpIs Int), &&, (Prefix ! y)])"],
+    ["#expect(a == b, \"x\")", "(MacroUse expect [(Sequence [a, ==, b]), 'x'])"],
+    [
+        "@Observable final class C<T>: D, E { init?(_ x: Int) { } deinit { } static func == (a: C, b: C) -> Bool { true } subscript(i: Int) -> Int { 0 } }",
+        "(Class C (Mods #4 [(Attribute Observable Observable)]) [(GenericParameter T)] [D, E] [(Init init [(Parameter _ x Int)] (Block) #1), (Deinit deinit (Block)), (Function == (Mods #1) [(Parameter a C), (Parameter b C)] Bool (Block [(BoolLiteral #1)])), (Subscript subscript [(Parameter i Int)] Int [(Accessor get (Block [0]))] #4)])",
+    ],
+    [
+        "enum E: String { case a = \"x\", b; case c(Int, d: String = \"\") ; indirect case e(E) }",
+        "(Enum E [String] [(EnumCase [(EnumItem a 'x'), (EnumItem b)]), (EnumCase [(EnumItem c [(Parameter Int), (Parameter d String '')])]), (EnumCase [(EnumItem e [(Parameter E)])] (Mods #4096))])",
+    ],
+    [
+        "extension Array where Element == Int { }",
+        "(Extension [(Requirement Element Int #1)] Array)",
+    ],
+    [
+        "protocol P<A>: AnyObject { associatedtype A: Q = Int where A.B == C; var x: Int { get async throws }; func f() }",
+        "(Protocol P [AnyObject] [(Associated A Int [(Requirement (TypeName B A) C #1)] [Q]), (Var [(Bind (PatternTyped x Int) [(Accessor get #3)])]), (Function f)] <A>)",
+    ],
+    ["a.b { } .c(d)", "(Call (Member (Call (Member a b) [(Closure (Block))] #257) c) [d])"],
+    ["x...; ...y; 0..<n", "(Postfix ... x)\n(Prefix ... y)\n(Sequence [0, ..<, n])"],
+    ["a ? b : c ? d : e", "(Sequence [a, (OpChoose b), c, (OpChoose d), e])"],
+    [
+        "[(Int) -> Void]()",
+        "(Call (ArrayLiteral [(TypeValue (TypeFunction [(TypeItem Int)] Void))]))",
+    ],
+    ["let v = if a { 1 } else { 2 }", "(Var [(Bind v (If [a] (Block [1]) (Block [2])))] #1)"],
+    [
+        "do { try x() } catch let e as F { } catch { }",
+        "(Do (Block [(Try (Call x))]) [(Catch [(CaseItem (Sequence [(Binding e), (OpAs F)]))] (Block)), (Catch (Block))])",
+    ],
+    [
+        "outer: for i in 1...3 { continue outer }",
+        "(Labeled outer (For i (Sequence [1, ..., 3]) (Block [(Continue outer)])))",
+    ],
+    ["Set<String?>()", "(Call (Specialized Set [(TypeOptional String)]))"],
+    ["f(&x, y & z)", "(Call f [(AddressOf x), (Sequence [y, &, z])])"],
+    ["a.0.1", "(Member (Member a 0) 1)"],
+    ["$0.x < $1.x", "(Sequence [(Member $0 x), <, (Member $1 x)])"],
+    ["return", "(Return)"],
+    [
+        "typealias F<T> = (T) -> Void",
+        "(TypeAlias F [(GenericParameter T)] (TypeFunction [(TypeItem T)] Void))",
+    ],
+    ["{ (a) in a }(1)", "(Call (Closure [(Parameter a)] (Block [a]) #2) [1])"],
+    [
+        "f { a in b } + 1",
+        "(Sequence [(Call f [(Closure [(Parameter a)] (Block [b]) #1)] #257), +, 1])",
+    ],
+    ["let a = b", "(Var [(Bind a b)] #1)"],
+    ["  .c", "(Member c)"],
+    ["  .d()", "(Call (Member d))"],
+    ["-1.5e3 + 0xFF - 1_000", "(Sequence [(Prefix - 1.5e3), +, 0xFF, -, 1_000])"],
+    ["!a.b", "(Prefix ! (Member a b))"],
+    ["repeat { } while a", "(Repeat (Block) a)"],
+    [
+        "let (a, b): (Int, Int) = c",
+        "(Var [(Bind (PatternTyped (PatternTuple [(PatternItem a), (PatternItem b)]) (TypeTuple [(TypeItem Int), (TypeItem Int)])) c)] #1)",
+    ],
+    ["if #available(iOS 26.1, *), !x { }", "(If [(Available #1), (Prefix ! x)] (Block))"],
+    ["async let q = f()", "(Var [(Bind q (Call f))] (Mods #8388608) #1)"],
+    ["x = { 1 }()", "(Sequence [x, (OpAssign), (Call (Closure (Block [1])))])"],
+    ["Foundation::x.UIKit::y", "(Member Foundation::x y UIKit)"],
+    ["s.firstMatch(of: /[^,)\\s]+(a)/)", "(Call (Member s firstMatch) [of: /[^,)\\s]+(a)/])"],
+    [
+        "if a { } else if case .b = c { }",
+        "(If [a] (Block) (If [(ConditionCase (Member b) c)] (Block)))",
+    ],
+    [
+        "x = y as! T; z = (a as T).b",
+        "(Sequence [x, (OpAssign), y, (OpAs #2 T)])\n(Sequence [z, (OpAssign), (Member (Paren (Sequence [a, (OpAs T)])) b)])",
+    ],
+]
+
+test "each line reads as the tree beside it" {
+    for one in CASES {
+        testing::expect(outline(one[0]) == one[1])
+    }
+}
+
+test "what isn't for this program isn't read" {
+    let src: String = "#if os(Linux)\n)(\n#elseif DEBUG || swift(>=5.0) && !canImport(X)\na\n#if false\n#else\nb\n#endif\n#else\n}\n#endif\nc"
+    testing::expect(outline(src) == "a\nb\nc")
+}
+
+test "says where a text goes wrong" {
+    testing::expect(outline("let = 1") == "4: wanted a name")
+    testing::expect(outline("f(a") == "3: wanted `)`")
+    testing::expect(outline("func f() { g( }") == "14: wanted `)`")
+    testing::expect(outline("struct A { x }") == "11: wanted a declaration")
+}

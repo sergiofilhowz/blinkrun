@@ -1,0 +1,86 @@
+import swiftc::raw
+
+// What a running program and the compiler share, by its place from one address: all that generated
+// code reads is outside of what Kova keeps.
+
+// The stack pointers of who waits: the compiler, and the stack that has asked something
+pub const KOVA_STACK: u64 = 0
+
+pub const TASK_STACK: u64 = 8
+
+// What is asked, up to eight words with it, and what the answer is
+pub const ASKED: u64 = 16
+
+pub const GIVEN: u64 = 24
+
+pub const ANSWER: u64 = 88
+
+pub const HEAP: u64 = 96
+
+// The first chunk of the heap that nobody has had yet, and how many there are
+pub const CHUNK_NEXT: u64 = 104
+
+pub const CHUNK_END: u64 = 112
+
+// Bytes in use, and in how many blocks
+pub const IN_USE: u64 = 120
+
+pub const SEED: u64 = 128
+
+// What the program is to go on with after an answer, and the word that it gets
+pub const THEN: u64 = 136
+
+pub const THEN_WORD: u64 = 144
+
+// The stack that runs, and the job that it is of
+pub const CURRENT: u64 = 152
+
+pub const JOB: u64 = 160
+
+// Which of all the stacks there have been it is
+pub const SERIAL: u64 = 232
+
+// What is watched for when a program goes wrong: where its stack begins and ends, where to go on
+// then, and with which stack; and what is found then
+pub const WATCHED: u64 = 168
+
+pub const WRONG_CODE: u64 = 200
+
+pub const WRONG_STACK: u64 = 208
+
+pub const WRONG_ADDRESS: u64 = 216
+
+pub const WRONG_SIGNAL: u64 = 224
+
+// For each class of sizes: its first free block; the next that nobody has had, and where those end
+pub const FREE: u64 = 1024
+
+pub const FRESH: u64 = 4096
+
+// What was found for a type and a question: 32 bytes for each of `KNOWN_COUNT`
+pub const KNOWN: u64 = 65536
+
+pub const KNOWN_COUNT: u64 = 4096
+
+// For each chunk of the heap, the class of the blocks in it
+pub const CLASS_OF: u64 = 1 << 18
+
+pub const STATE_BYTES: u64 = (1 << 18) + (1 << 20)
+
+pub const CHUNK: u64 = 65536
+
+// An object: what is known of its type, how many keep it, how many know of it
+pub const COUNT: u64 = 8
+
+pub const WEAK: u64 = 12
+
+// The count of an object whose end has begun: not one that is there, whoever keeps it meanwhile
+pub const DYING: u32 = 0x20000000
+
+pub fn kept(at: u64) u64 {
+    return raw::get64(raw::here() + at)
+}
+
+pub fn set_kept(at: u64, value: u64) {
+    raw::set64(raw::here() + at, value)
+}

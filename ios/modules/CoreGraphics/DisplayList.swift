@@ -1,4 +1,4 @@
-import BlinkrunFoundation
+import Foundation
 
 // What is to be seen, as bytes that Kova turns into pixels: packages/ios/LIST.md has the format. Everything visible ends here:
 // layers, contexts, canvases and SwiftUI's boxes. Swift touches no pixel.
@@ -68,8 +68,8 @@ public final class DisplayList: @unchecked Sendable {
     public init() {}
     public var isEmpty: Bool { words.isEmpty }
 
-    private func put(_ x: CGFloat) { let f = Float(x); words.append((f.isFinite ? min(max(f, -4e6), 4e6) : 0).bitPattern) }
-    private func put(_ all: CGFloat...) { for x in all { put(x) } }
+    private func one(_ x: CGFloat) { let f = Float(x); words.append((f.isFinite ? min(max(f, -4e6), 4e6) : 0).bitPattern) }
+    private func put(_ all: CGFloat...) { for x in all { one(x) } }
     private func put(_ r: CGRect) { put(r.origin.x, r.origin.y, r.size.width, r.size.height) }
     private func put(_ t: CGAffineTransform) { put(t.a, t.b, t.c, t.d, t.tx, t.ty) }
     private func put(_ c: CGColor) { let (r, g, b, a) = c.rgba; put(r, g, b, a) }

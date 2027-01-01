@@ -1,4 +1,4 @@
-@_exported import BlinkrunFoundation
+@_exported import Foundation
 
 public struct UTTagClass: Hashable, Sendable {
     public let rawValue: String

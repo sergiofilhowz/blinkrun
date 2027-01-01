@@ -1,0 +1,371 @@
+import std::math
+import swiftc::code
+import swiftc::raw
+
+// Memory for objects. Blocks are of sizes that go up by 16 bytes to 1,024, and by a quarter of a
+// power of two above that. A block that is given back is the first to be given out again, so that a
+// program that makes and ends objects stays in the same few of them. One thread runs all of a
+// program: nothing here waits for anybody.
+
+const SMALL: u64 = 1024
+
+const SMALL_CLASSES: u64 = 64
+
+// The class of blocks that hold so many bytes
+fn class_for(bytes: u64) u64 {
+    if bytes <= SMALL {
+        return (math::max(bytes, 1) + 15) >> 4
+    }
+    let top: u64 = 63 - u64(math::leading_zeros(bytes - 1))
+    let quarter: u64 = ((bytes - 1) >> (top - 2)) & 3
+    return SMALL_CLASSES + 1 + (top - 10) * 4 + quarter
+}
+
+fn class_bytes(class: u64) u64 {
+    if class <= SMALL_CLASSES {
+        return class << 4
+    }
+    let k: u64 = class - SMALL_CLASSES - 1
+    return (5 + (k & 3)) << (8 + (k >> 2))
+}
+
+// A block of a class of which none is free: takes some that nobody has had yet.
+c fn rt_more(class: u64) u64 {
+    let size: u64 = class_bytes(class)
+    let lists: u64 = FREE + class * 8
+    let fresh: u64 = FRESH + class * 16
+    if size > CHUNK / 2 {
+        let first: u64 = kept(lists)
+        if first != 0 {
+            set_kept(lists, raw::get64(first))
+            return first
+        }
+        return take_chunks(class, (size + CHUNK - 1) / CHUNK)
+    }
+    var at: u64 = kept(fresh)
+    var end: u64 = kept(fresh + 8)
+    if at + size > end {
+        at = take_chunks(class, 1)
+        end = at + CHUNK
+        set_kept(fresh + 8, end)
+    }
+    let given: u64 = at
+    at += size
+    // A few more, for the next to ask
+    var count: u64 = math::min(4096 / size, 32)
+    var before: u64 = kept(lists)
+    let from: u64 = at
+    for count > 0 && at + size <= end {
+        at += size
+        count -= 1
+    }
+    var one: u64 = at
+    for one > from {
+        one -= size
+        raw::set64(one, before)
+        before = one
+    }
+    set_kept(lists, before)
+    set_kept(fresh, at)
+    return given
+}
+
+fn take_chunks(class: u64, count: u64) u64 {
+    let n: u64 = kept(CHUNK_NEXT)
+    if n + count > kept(CHUNK_END) {
+        panic("the program has used all the memory there is for it")
+    }
+    set_kept(CHUNK_NEXT, n + count)
+    raw::set8(raw::here() + CLASS_OF + n, u8(class))
+    return kept(HEAP) + n * CHUNK
+}
+
+// Memory from inside of the runtime
+pub fn get_block(bytes: u64) u64 {
+    let class: u64 = class_for(bytes)
+    let list: u64 = FREE + class * 8
+    let first: u64 = kept(list)
+    if first == 0 {
+        return rt_more(class)
+    }
+    set_kept(list, raw::get64(first))
+    return first
+}
+
+c fn rt_large(bytes: u64) u64 {
+    return get_block(bytes)
+}
+
+fn class_at(at: u64) u64 {
+    return u64(raw::get8(raw::here() + CLASS_OF + (at - kept(HEAP)) / CHUNK))
+}
+
+pub fn give_block(at: u64) {
+    let class: u64 = class_at(at)
+    let size: u64 = class_bytes(class)
+    if size >= (1 << 20) {
+        raw::forget(at, size)
+    }
+    let list: u64 = FREE + class * 8
+    raw::set64(at, kept(list))
+    set_kept(list, at)
+}
+
+c fn rt_give(at: u64) u64 {
+    if at != 0 {
+        give_block(at)
+    }
+    return 0
+}
+
+// How many bytes a block holds
+c fn rt_room(at: u64) u64 {
+    return class_bytes(class_at(at))
+}
+
+// ---- what is called at every turn: made as the program is ----
+
+struct Heap {
+    alloc: u64,
+    object: u64,
+    release: u64,
+    weak_keep: u64,
+    weak_drop: u64,
+    weak_load: u64,
+    unowned_load: u64,
+    give_back: u64,
+}
+
+struct Builder {
+    c: code::Code,
+    e: code::Emitter,
+    // Where the next function goes
+    at: u64,
+}
+
+fn (b: mut Builder)->begin(count: usize) List<u32> {
+    b.c->reset()
+    var out = List<u32>.new()
+    for _ in 0..<count {
+        out->push(b.c->variable(code::AS_64))
+    }
+    var i: code::Ins = code::Op.Entry.blank()
+    i.c = b.c->list(out)
+    b.c->push(i)
+    return out
+}
+
+fn (b: mut Builder)->end() u64 {
+    let at: u64 = b.at
+    let none: []u64 = []
+    b.e->emit(mut b.c, at, none)
+    raw::put(at, b.e.asm.bytes)
+    b.at = (at + u64(b.e.asm.bytes.len()) + 15) & ~u64(15)
+    return at
+}
+
+fn (b: mut Builder)->call(address: u64, args: []u32, results: usize) u32 {
+    var out: u32 = 0
+    var given = List<u32>.new()
+    if results > 0 {
+        out = b.c->variable(code::AS_64)
+        given->push(out)
+    }
+    var i: code::Ins = code::Op.CallC.blank()
+    i.imm = i64(address)
+    i.c = b.c->list(args)
+    i.b = b.c->list(given)
+    b.c->push(i)
+    return out
+}
+
+// Gives a block of `bytes`, up to `SMALL`, from the list of its class.
+fn (b: mut Builder)->take_block(bytes: u32, large: u64, more: u64) u32 {
+    let out: u32 = b.c->variable(code::AS_64)
+    let little: u32 = b.c->label()
+    let other: u32 = b.c->label()
+    let empty: u32 = b.c->label()
+    let there: u32 = b.c->label()
+    let done: u32 = b.c->label()
+    b.c->branch_number(code::NOT_ABOVE, bytes, i64(SMALL), little, other)
+    b.c->put(little)
+    let up: u32 = b.c->add_number(bytes, 15)
+    let class: u32 = b.c->operate(code::Op.Shr, code::AS_64, up, b.c->number(4), 0)
+    let offset: u32 = b.c->operate(code::Op.Shl, code::AS_64, class, b.c->number(3), 0)
+    let lists: u32 = b.c->number(i64(raw::here() + FREE))
+    let list: u32 = b.c->operate(code::Op.Add, code::AS_64, lists, offset, 0)
+    b.c->copy_to(out, b.c->load(code::AS_64, list, 0))
+    b.c->branch_number(code::EQUAL, out, 0, empty, there)
+    b.c->put(there)
+    b.c->store(code::AS_64, list, 0, b.c->load(code::AS_64, out, 0))
+    b.c->jump(done)
+    b.c->put(empty)
+    b.c->copy_to(out, b->call(more, [class], 1))
+    b.c->jump(done)
+    b.c->put(other)
+    b.c->copy_to(out, b->call(large, [bytes], 1))
+    b.c->jump(done)
+    b.c->put(done)
+    return out
+}
+
+fn (b: mut Builder)->put_block(at: u32) {
+    let shared: u32 = b.c->number(i64(raw::here()))
+    let heap: u32 = b.c->number(i64(raw::get64(raw::here() + HEAP)))
+    let from: u32 = b.c->operate(code::Op.Sub, code::AS_64, at, heap, 0)
+    let chunk: u32 = b.c->operate(code::Op.Shr, code::AS_64, from, b.c->number(16), 0)
+    let place: u32 = b.c->operate(code::Op.Add, code::AS_64, shared, chunk, 0)
+    let class: u32 = b.c->load(code::AS_U8, place, i64(CLASS_OF))
+    let little: u32 = b.c->label()
+    let other: u32 = b.c->label()
+    let done: u32 = b.c->label()
+    b.c->branch_number(code::NOT_ABOVE, class, i64(SMALL_CLASSES), little, other)
+    b.c->put(little)
+    let offset: u32 = b.c->operate(code::Op.Shl, code::AS_64, class, b.c->number(3), 0)
+    let list: u32 = b.c->operate(code::Op.Add, code::AS_64, shared, offset, 0)
+    b.c->store(code::AS_64, at, 0, b.c->load(code::AS_64, list, i64(FREE)))
+    b.c->store(code::AS_64, list, i64(FREE), at)
+    b.c->jump(done)
+    b.c->put(other)
+    b->call(raw::at1(rt_give), [at], 0)
+    b.c->jump(done)
+    b.c->put(done)
+}
+
+// The object is given up: whoever knows of it still, finds that it has ended.
+fn (b: mut Builder)->give_up(object: u32) {
+    let gone: u32 = b.c->label()
+    let known: u32 = b.c->label()
+    let done: u32 = b.c->label()
+    let weak: u32 = b.c->load(code::AS_U32, object, i64(WEAK))
+    b.c->branch_number(code::EQUAL, weak, 0, gone, known)
+    b.c->put(gone)
+    b->put_block(object)
+    b.c->jump(done)
+    b.c->put(known)
+    b.c->store(code::AS_U32, object, i64(COUNT), b.c->number(0))
+    b.c->jump(done)
+    b.c->put(done)
+}
+
+// Whether an object is there for who knows of it: 1 or 0
+fn (b: mut Builder)->is_there(object: u32) u32 {
+    let count: u32 = b.c->load(code::AS_U32, object, i64(COUNT))
+    // Not 0, and not near `DYING`
+    let less: u32 = b.c->add_number(count, -1)
+    let low: u32 = b.c->compare(code::BELOW, less, b.c->number(i64(DYING) - 0x10000000))
+    let high: u32 = b.c->compare(code::ABOVE, count, b.c->number(i64(DYING) + 0x10000000))
+    return b.c->operate(code::Op.Or, code::AS_64, low, high, 0)
+}
+
+fn (b: mut Builder)->make_heap() Heap {
+    let large: u64 = raw::at1(rt_large)
+    let more: u64 = raw::at1(rt_more)
+    // alloc(bytes)
+    var v: List<u32> = b->begin(1)
+    let none: u32 = b.c->compare_number(code::EQUAL, v[0], 0)
+    let bytes: u32 = b.c->operate(code::Op.Add, code::AS_64, v[0], none, 0)
+    let block: u32 = b->take_block(bytes, large, more)
+    b.c->give([block])
+    let alloc: u64 = b->end()
+    // object(info, bytes)
+    v = b->begin(2)
+    let made: u32 = b->take_block(v[1], large, more)
+    b.c->store(code::AS_64, made, 0, v[0])
+    b.c->store(code::AS_64, made, i64(COUNT), b.c->number(1))
+    b.c->give([made])
+    let object: u64 = b->end()
+    // release(object), of which nobody has kept the last
+    v = b->begin(1)
+    let info: u32 = b.c->load(code::AS_64, v[0], 0)
+    let has: u32 = b.c->label()
+    let ended: u32 = b.c->label()
+    b.c->branch_number(code::NOT_EQUAL, info, 0, has, ended)
+    b.c->put(has)
+    b.c->store(code::AS_U32, v[0], i64(COUNT), b.c->number(i64(DYING)))
+    var i: code::Ins = code::Op.CallTo.blank()
+    i.a = b.c->load(code::AS_64, info, 0)
+    i.c = b.c->list([v[0]])
+    i.b = b.c->list([])
+    b.c->push(i)
+    b.c->jump(ended)
+    b.c->put(ended)
+    b->give_up(v[0])
+    b.c->give([])
+    let release: u64 = b->end()
+    // give_back(object), whose `init` has not ended
+    v = b->begin(1)
+    b->give_up(v[0])
+    b.c->give([])
+    let give_back: u64 = b->end()
+    // weak_keep(object or 0)
+    v = b->begin(1)
+    let is: u32 = b.c->label()
+    let over: u32 = b.c->label()
+    b.c->branch_number(code::NOT_EQUAL, v[0], 0, is, over)
+    b.c->put(is)
+    let count: u32 = b.c->load(code::AS_U32, v[0], i64(WEAK))
+    b.c->store(code::AS_U32, v[0], i64(WEAK), b.c->add_number(count, 1))
+    b.c->jump(over)
+    b.c->put(over)
+    b.c->give([])
+    let weak_keep: u64 = b->end()
+    // weak_drop(object or 0)
+    v = b->begin(1)
+    let some: u32 = b.c->label()
+    let last: u32 = b.c->label()
+    let gone: u32 = b.c->label()
+    let done: u32 = b.c->label()
+    b.c->branch_number(code::NOT_EQUAL, v[0], 0, some, done)
+    b.c->put(some)
+    let left: u32 = b.c->add_number(b.c->load(code::AS_U32, v[0], i64(WEAK)), -1)
+    b.c->store(code::AS_U32, v[0], i64(WEAK), left)
+    b.c->branch_number(code::EQUAL, left, 0, last, done)
+    b.c->put(last)
+    let held: u32 = b.c->load(code::AS_U32, v[0], i64(COUNT))
+    b.c->branch_number(code::EQUAL, held, 0, gone, done)
+    b.c->put(gone)
+    b->put_block(v[0])
+    b.c->jump(done)
+    b.c->put(done)
+    b.c->give([])
+    let weak_drop: u64 = b->end()
+    let weak_load: u64 = b->make_load(false)
+    let unowned_load: u64 = b->make_load(true)
+    return Heap{
+        alloc: alloc,
+        object: object,
+        release: release,
+        weak_keep: weak_keep,
+        weak_drop: weak_drop,
+        weak_load: weak_load,
+        unowned_load: unowned_load,
+        give_back: give_back,
+    }
+}
+
+// What an object that is only known of is, for one more to keep: 0, or the end of the program, if
+// it isn't there any more.
+fn (b: mut Builder)->make_load(sure: bool) u64 {
+    let v: List<u32> = b->begin(1)
+    let some: u32 = b.c->label()
+    let there: u32 = b.c->label()
+    let gone: u32 = b.c->label()
+    let none: u32 = b.c->label()
+    b.c->branch_number(code::NOT_EQUAL, v[0], 0, some, none)
+    b.c->put(some)
+    let yes: u32 = b->is_there(v[0])
+    b.c->when(yes, there, gone)
+    b.c->put(there)
+    let count: u32 = b.c->load(code::AS_U32, v[0], i64(COUNT))
+    b.c->store(code::AS_U32, v[0], i64(COUNT), b.c->add_number(count, 1))
+    b.c->give([v[0]])
+    b.c->put(gone)
+    if sure {
+        b.c->trap(code::TRAP_UNOWNED)
+    }
+    b.c->give([b.c->number(0)])
+    b.c->put(none)
+    b.c->give([b.c->number(0)])
+    return b->end()
+}

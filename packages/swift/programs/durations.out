@@ -1,0 +1,22 @@
+3599.0000000000005 seconds (seconds: 3599, attoseconds: 0) 3599.0000000000005 10797.0 seconds 3958.9000000000005 seconds 514.1428571428572 seconds 11996.666666666668 seconds false false 3599000000000000000000
+3599.0000000000005 seconds (seconds: 3599, attoseconds: 0) 3599.0000000000005 10797.0 seconds 3958.9000000000005 seconds 514.1428571428572 seconds 11996.666666666668 seconds false false 3599000000000000000000
+3599.9999 seconds (seconds: 3599, attoseconds: 999899999999797760) 3599.9999 10799.999699999998 seconds 3959.9998899999996 seconds 514.2857 seconds 11999.999666666665 seconds false false 3599999899999999797760
+-2.5 seconds (seconds: -2, attoseconds: -500000000000000000) -2.5 -7.5 seconds -2.75 seconds -0.35714285714285715 seconds -8.333333333333334 seconds false true -2500000000000000000
+0.1 seconds (seconds: 0, attoseconds: 100000000000000000) 0.1 0.3 seconds 0.11000000000000001 seconds 0.014285714285714284 seconds 0.33333333333333337 seconds false true 100000000000000000
+0.0015 seconds (seconds: 0, attoseconds: 1500000000000000) 0.0015 0.0045 seconds 0.00165 seconds 0.000214285714285714 seconds 0.005 seconds false true 1500000000000000
+1.5 seconds (seconds: 1, attoseconds: 500000000000000000) 1.5 4.5 seconds 1.6500000000000004 seconds 0.21428571428571427 seconds 5.0 seconds false false 1500000000000000000
+2.7e-06 seconds (seconds: 0, attoseconds: 2700000000000) 2.7e-06 8.1e-06 seconds 2.97e-06 seconds 3.85714285714e-07 seconds 9e-06 seconds false true 2700000000000
+7e-09 seconds (seconds: 0, attoseconds: 7000000000) 7e-09 2.1e-08 seconds 7.7e-09 seconds 1e-09 seconds 2.3333333333e-08 seconds false true 7000000000
+1.5e-09 seconds (seconds: 0, attoseconds: 1500000000) 1.5e-09 4.5e-09 seconds 1.65e-09 seconds 2.14285714e-10 seconds 5e-09 seconds false true 1500000000
+1e-18 seconds (seconds: 0, attoseconds: 1) 1e-18 3e-18 seconds 1e-18 seconds 0.0 seconds 3e-18 seconds false true 1
+0.0 seconds (seconds: 0, attoseconds: 0) 0.0 0.0 seconds 0.0 seconds 0.0 seconds 0.0 seconds true true 0
+3.0 seconds (seconds: 2, attoseconds: 999999999999999995) 3.0 9.0 seconds 3.3000000000000007 seconds 0.42857142857142855 seconds 10.0 seconds false false 2999999999999999995
+-2.999 seconds (seconds: -2, attoseconds: -999000000000000000) -2.999 -8.997 seconds -3.2989000000000006 seconds -0.42842857142857144 seconds -9.996666666666668 seconds false true -2999000000000000000
+2399.999 seconds true 13
+-1439.6000000000001 3599.9999 seconds -2.999 seconds
+Optional(Optional(1)) Optional(1) Optional(2) s Optional(3)
+some nil
+Optional(Optional(4)) [Optional(Optional(5)), nil] false Optional(Optional(6))
+Optional(7) Optional(Optional(8))
+Optional(9)
+exit 0

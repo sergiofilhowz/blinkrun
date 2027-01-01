@@ -1,0 +1,637 @@
+data slice: ["3", "8", "5", "3 4 5 6 7", "4", "5 6 7", "3 4", "6 7", "5 6 7", "3", "7", "4", "0"]
+data sub: ["2 3 4", "0", "4 5"]
+data equal: [true, true, false, true, true, true]
+data text: ["10 bytes", "5 bytes", "0 bytes", "1 bytes", "{length = 10, bytes = 0x00010203040506070809}", "{length = 30, bytes = 0x07070707 07070707 07070707 07070707 ... 07070707 07070707 }"]
+data written: ["63 4 5 6 7 1 2 3 4", "3 4 5 6 7", "0 1 2 3 4 5 6 7 8 9", "3", "9"]
+data without first: ["4", "4 5 6 7 1 2 3 4"]
+data without last: 4 5 6 7 1 2
+data inserted: 4 32 5 6 7 1 2
+data removed: 32 5 6 7 1 2
+data replaced: 0 1 7 7 7 7 4 5 6 7 8 9
+data cut: 4 5 6 7 8 9
+data put: 4 9 9 5 6 7 8 9
+data reset: 0 0 9 5 6 7 8 9
+data removed range: 0 5 6 7 8 9
+data longer: 0 5 6 7 8 9 0 0 0
+data shorter: 0 5
+data none: 0
+data utf8: 68 c3 a9 79
+data plus: 68 c3 a9 79 1 2
+data sum: 1 2 3
+data kept: true
+data made: ["3 3 3 3", "0 0 0", "1 2", "61 62", "5 6 7 8", "c3 a9", "", "9 8 7 6 5 4 3 2 1 0", "0 2 4 6 8 a c e 10 12"]
+data find: ["5", "5", "-1", "true", "4..<6", "nil", "6..<8", "2..<4", "2..<4", "0..<1", "nil", "true"]
+data parts: ["0 1 2 3 4", "6 7 8 9"]
+data parts begin: [0, 6]
+data sorted: [[1, 2, 3], [2, 1, 3]]
+data bytes: [10, 50462976, 3, 25]
+data stored: 1 2 3 4
+data copied: [3, 4, 5, 0, 0, 0]
+data copied from: [4, 5, 6, 7, 0, 0]
+data words: ["1 2", "1 0"]
+data indexes: ["3", "5", "5", "0..<10", "3..<8", "nil"]
+data enumerated: [10, 0]
+data coded: ["[\"AwQFBgc=\"]", "3 4 5"]
+data steps 0 26057: 2  
+data steps 1 74526: 0 19 1d f9 22 d0 8b 3a ee 43 9b aa 7d bb a0 19 1d f9 22 d0 8b 3a ee 1 2 43 9b aa 7d GR35ItCLOu5Dm6p9u6AZHfki0Is67gECQ5uqfQ==
+data steps 2 00143: 2  
+data steps 3 26031: 9 81 2a 36 3 gSo2Aw==
+data steps 4 26151: 0 1e 86 eb ae 1 2 ff 82 5 2 HobrrgEC/4IFAg==
+data steps 5 44215: 0 91 b6 63 7 ff 1 2 ff a3 ac d5 f8 0 91 b6 63 7 kbZjB/8BAv+jrNX4AJG2Ywc=
+data steps 6 35372: 3 1 2 AQI=
+data steps 7 47135: 2 32 Mg==
+data steps 8 45021: 19 10 1 2 1 EAECAQ==
+data steps 9 01651: 0 c2 9b 2 1 wpsCAQ==
+data steps 10 36662: 0 45 b5 b0 94 1 2 RbWwlAEC
+data steps 11 44520: 11 19 15 b3 1 2 1e ff GRWzAQIe/w==
+data steps 12 03044: 9  
+data steps 13 67560: 10 e9 86 f 1d b b3 c b8 c7 84 cd 6c c4 c1 94 71 e9 6YYPHQuzDLjHhM1sxMGUcek=
+data steps 14 73541: 8 0 AA==
+data steps 15 11377: 1  
+data steps 16 66566: 0 47 73 97 ea 35 d 47 73 97 R3OX6jUNR3OX
+data steps 17 44776: 0  
+data steps 18 51741: 21 e7 c be 11 ff c 6 5wy+Ef8MBg==
+data steps 19 50645: 0 e2 e3 c2 1f 9d 45 5d bd d4 3f ff 93 e2 e3 c2 1f 9d 45 4uPCH51FXb3UP/+T4uPCH51F
+data steps 20 67756: 0 82 bb be 82 bb be gru+gru+
+data steps 21 25061: 0 95 4c 2 lUwC
+data steps 22 31410: 4 98 e3 f4 75 1f bd 0 ae d9 ba mOP0dR+9AK7Zug==
+data steps 23 03246: 0 aa 79 1 ff qnkB/w==
+data steps 24 10370: 8  
+data steps 25 13426: 0 4e a6 d9 7e 76 c2 33 a9 ff 5b 71 11 4f 1 2 b TqbZfnbCM6n/W3ERTwECCw==
+data steps 26 53317: 2 fc 13 45 1 73 ab 2 4 /BNFAXOrAgQ=
+data steps 27 40144: 10 28 ff KP8=
+data steps 28 01612: 0 d0 1 2 0 1 0AECAAE=
+data steps 29 72113: 0 13 9 1 2 4 4 EwkBAgQE
+data steps 30 66132: 0 1 2 20 16 ec 99 AQIgFuyZ
+data steps 31 25152: 0 9c 8b 1 2 9c 1 2 9c nIsBApwBApw=
+data steps 32 24055: 10 68 68 68 aGho
+data steps 33 74241: 8 6a 1 ff 69 1 agH/aQE=
+data steps 34 05515: 8 f0 35 7 f0 35 f0 35 7 f0 35 5 f0 35 7 f0 35 f0 8DUH8DXwNQfwNQXwNQfwNfA=
+data steps 35 15713: 1 f8 d7 66 1e f8 95 5a be 8b 8b 19 +NdmHviVWr6Lixk=
+data steps 36 62104: 2  
+data steps 37 25330: 1 2 fb 5e Avte
+data steps 38 30513: 2 6 1 BgE=
+data steps 39 10141: 1 0 1 AAE=
+data steps 40 02225: 0 e9 1 1 2 e9 1 1 2 6QEBAukBAQI=
+data steps 41 14704: 5 ff /w==
+data steps 42 34060: 1  
+data steps 43 10045: 8 af ff r/8=
+data steps 44 32070: 1  
+data steps 45 63467: 1 3c PA==
+data steps 46 41246: 0 ff 2d 2 1 2 /y0CAQI=
+data steps 47 36575: 3 5f 6d 5f X21f
+data steps 48 73574: 8  
+data steps 49 35126: 0 f5 d8 1 2 c5 e 0 5c 6c 8e 69 1b dc f5 d8 c5 e 0 5c a 9dgBAsUOAFxsjmkb3PXYxQ4AXAo=
+data steps 50 23765: 0 e5 5Q==
+data steps 51 67113: 1 42 b9 a8 a9 66 ae 35 7 1 QrmoqWauNQcB
+data steps 52 27155: 4 b7 ac 1 2 1a 90 75 f1 88 df 60 78 6 b7 ac 1 2 1a 90 b7 ac 1 2 1a 90 75 f1 88 df 60 78 6 b7 ac 1 2 1a t6wBAhqQdfGI32B4BresAQIakLesAQIakHXxiN9geAa3rAECGg==
+data steps 53 40737: 2  
+data steps 54 75657: 5 a8 qA==
+data steps 55 72404: 16 ad rQ==
+data steps 56 40535: 17 b3 b3 s7M=
+data steps 57 57460: 2  
+data steps 58 37312: 4 1 2 b3 1 AQKzAQ==
+data steps 59 12762: 0 9c 1 2 1 2 nAECAQI=
+data steps 60 33005: 7  
+data steps 61 34526: 0 1 2 e6 AQLm
+data steps 62 35741: 3 e1 0 4QA=
+data steps 63 67140: 1  
+data steps 64 35206: 0 51 UQ==
+data steps 65 75020: 9  
+data steps 66 11034: 0  
+data steps 67 30255: 9 1 2 de 21 1 1 2 de 21 AQLeIQEBAt4h
+data steps 68 16703: 0 0 AA==
+data steps 69 05201: 3 0 AA==
+data steps 70 30564: 0 ff 30 /zA=
+data steps 71 47224: 16 c0 1 2 wAEC
+data steps 72 32316: 0 34 ac e7 74 0 52 dc 17 7f 1 2 d6 9f a5 7 NKzndABS3Bd/AQLWn6UH
+data steps 73 06214: 0 6 d8 11 ff 37 e1 48 1 2 4 BtgR/zfhSAECBA==
+data steps 74 70174: 4 ff /w==
+data steps 75 67517: 8 82 2 ggI=
+data steps 76 34402: 6 1 2 AQI=
+data steps 77 02606: 0  
+data steps 78 15723: 0 1 AQ==
+data steps 79 36534: 0  
+data steps 80 67457: 8  
+data steps 81 54262: 0 2e c0 5f 43 c1 ec 7f ff 48 a2 cd 34 48 a0 2e c0 1 2 5f 43 c1 1 2 LsBfQ8Hsf/9Ios00SKAuwAECX0PBAQI=
+data steps 82 00657: 0  
+data steps 83 65152: 0 db f8 17 8d ae a3 5e e4 dd db f8 17 8d ae a3 5e e4 dd 1 2 17 8d ae 2/gXja6jXuTd2/gXja6jXuTdAQIXja4=
+data steps 84 36045: 0 3f 61 d7 3f 61 P2HXP2E=
+data steps 85 24603: 3  
+data steps 86 17300: 8 64 d8 f9 a4 7 ZNj5pAc=
+data steps 87 40053: 14  
+data steps 88 45443: 0 ff f2 ff //L/
+data steps 89 10253: 5 5d 1 2 5d 1 2 XQECXQEC
+data steps 90 57216: 0 ef 1 2 59 33 df 7a 92 ef 8 7wECWTPfepLvCA==
+data steps 91 17605: 0 7 Bw==
+data steps 92 51337: 0 0 AA==
+data steps 93 50417: 1 44 4c 0 REwA
+data steps 94 35677: 5 25 97 9a 43 fb 84 5d 25 JZeaQ/uEXSU=
+data steps 95 52506: 0  
+data steps 96 44730: 4  
+data steps 97 01763: 0  
+data steps 98 46641: 0 f5 ff d6 19 fb 52 2 2c ff 8e 91 9 9f/WGftSAiz/jpEJ
+data steps 99 21774: 15 ff 9 /wk=
+data steps 100 30764: 0 43 ff 7b ab b8 6b 5f d5 e0 Q/97q7hrX9Xg
+data steps 101 77067: 0 80 79 gHk=
+data steps 102 04004: 11  
+data steps 103 27141: 11 5 ff 0 3 Bf8AAw==
+data steps 104 42762: 0 aa 1f ff e5 1 2 b9 qh//5QECuQ==
+data steps 105 72420: 16  
+data steps 106 77537: 11 2d 65 ce LWXO
+data steps 107 06406: 0  
+data steps 108 10426: 0 ff 1 2 /wEC
+data steps 109 52346: 0 64 64 c ff ZGQM/w==
+data steps 110 27314: 0 1 ff b1 1 Af+xAQ==
+data steps 111 15520: 2 2 d2 AtI=
+data steps 112 10671: 2 0 AA==
+data steps 113 47744: 9 db 2w==
+data steps 114 26422: 0 a2 1 2 ed 80 91 1e 56 1 1 2 2 6 ogEC7YCRHlYBAQICBg==
+data steps 115 27276: 0 ff 86 63 75 59 1 2 f5 /4ZjdVkBAvU=
+data steps 116 51542: 0 8f 1 2 jwEC
+data steps 117 34464: 0 6b 8f ff ff 6 0 be ff 62 ca a4///wYAvv9iyg==
+data steps 118 23735: 2  
+data steps 119 26422: 0 fc 1 2 2 d2 9d 48 1 2 /AECAtKdSAEC
+data steps 120 77107: 4  
+data steps 121 56511: 0 88 a9 50 bc f5 70 ea 61 53 88 a9 50 bc f5 70 ea 61 53 88 a9 50 bc f5 70 ea 61 53 88 a9 50 1c 10 iKlQvPVw6mFTiKlQvPVw6mFTiKlQvPVw6mFTiKlQHBA=
+data steps 122 00143: 8 ff /w==
+data steps 123 00652: 0 1 2 AQI=
+data steps 124 56717: 19 9b 80 b bd 96 d9 b0 c5 6 e ce 6b f3 d6 39 9 m4ALvZbZsMUGDs5r89Y5CQ==
+data steps 125 60000: 11  
+data steps 126 21576: 0 7 Bw==
+data steps 127 66660: 1 91 kQ==
+data steps 128 56126: 0 99 6 80 65 ad ec 1b 1 2 mQaAZa3sGwEC
+data steps 129 12523: 0 da 13 1 2 5 da 13 63 2hMBAgXaE2M=
+data steps 130 20653: 0  
+data steps 131 25741: 2 0 AA==
+data steps 132 67460: 0  
+data steps 133 56277: 17  
+data steps 134 06643: 0 b7 b4 93 t7ST
+data steps 135 76644: 0 c7 xw==
+data steps 136 76117: 3 bc 1 2 vAEC
+data steps 137 33712: 1 e 1 2 DgEC
+data steps 138 02622: 0 1 2 1 2 1 2 AQIBAgEC
+data steps 139 36204: 0  
+data steps 140 10371: 0 0 AA==
+data steps 141 30147: 2 1 AQ==
+data steps 142 00404: 7 a2 og==
+data steps 143 24424: 0 6 a6 4d 73 db aa ff ff 2 1 2 ff BqZNc9uq//8CAQL/
+data steps 144 67553: 14 6a 68 b8 47 6a 68 47 ami4R2poRw==
+data steps 145 23044: 9 ff /w==
+data steps 146 64204: 0 41 QQ==
+data steps 147 11271: 7 1d cd 1 2 6d 1 f 3 6 6 Hc0BAm0BDwMGBg==
+data steps 148 57113: 1 4e 2c 5c 12 cd 4e 2c 5c 12 a 7 TixcEs1OLFwSCgc=
+data steps 149 35575: 13 26 66 74 8 4b 3f 26 66 74 JmZ0CEs/JmZ0
+data steps 150 50473: 14 ff 84 /4Q=
+data steps 151 16107: 12  
+data steps 152 76152: 0 1 2 45 e9 0 AQJF6QA=
+data steps 153 15317: 13 cc 7b b zHsL
+data steps 154 56614: 0 e4 d7 74 ee e3 be 37 f5 30 f0 41 11 73 df e4 d7 74 ff 0 5Nd07uO+N/Uw8EERc9/k13T/AA==
+data steps 155 33464: 0 ff 6d 25 ff f /20l/w8=
+data steps 156 76560: 7 df d8 39g=
+data steps 157 60357: 13 91 d2 e1 kdLh
+data steps 158 07051: 0 0 AA==
+data steps 159 07010: 1 0 AA==
+data steps 160 11021: 3 30 d6 b9 b8 1 2 5 MNa5uAECBQ==
+data steps 161 66047: 2 ff 3f 59 /z9Z
+data steps 162 16203: 2 0 AA==
+data steps 163 00717: 16 cb 1 ywE=
+data steps 164 65110: 11 36 c4 6f NsRv
+data steps 165 75142: 1 3f 87 36 82 c7 1 2 P4c2gscBAg==
+data steps 166 40357: 1  
+data steps 167 53411: 0 85 fc 8d ac b5 ec 1 3 hfyNrLXsAQM=
+data steps 168 25077: 11  
+data steps 169 21174: 4 63 ff 2 7 cb 94 1d db e0 9d e6 63 e3 3c 12 12 Y/8CB8uUHdvgneZj4zwSEg==
+data steps 170 20276: 0  
+data steps 171 45173: 1 2e 82 d7 2e 82 0 LoLXLoIA
+data steps 172 21760: 0 2 5 AgU=
+data steps 173 76110: 5  
+data steps 174 72533: 5 4b 12 36 4b 1 2 SxI2SwEC
+data steps 175 36554: 0 8f 51 81 5e c8 2b 8f 51 81 8f 51 81 j1GBXsgrj1GBj1GB
+data steps 176 57647: 0 8b 56 48 ac i1ZIrA==
+data steps 177 75440: 7  
+data steps 178 17342: 5 e0 a7 1c 3e 1 2 e ff 78 84 4KccPgECDv94hA==
+data steps 179 25047: 1  
+data steps 180 26665: 0 38 50 d4 19 55 1 ff 4e 4 1 2 38 50 d4 19 55 1 ff 4e 4 OFDUGVUB/04EAQI4UNQZVQH/TgQ=
+data steps 181 33207: 6  
+data steps 182 35472: 0 1 2 AQI=
+data steps 183 25352: 0 1 5d 55 1 8a dd 1 1 2 AV1VAYrdAQEC
+data steps 184 44770: 11  
+data steps 185 27311: 4 1 2 fa bd 82 83 14 78 74 9 1 AQL6vYKDFHh0CQE=
+data steps 186 77354: 7  
+data steps 187 62221: 0 d7 da 77 d9 1e 1 2 3d 1 2 3 19p32R4BAj0BAgM=
+data steps 188 22333: 0 1 AQ==
+data steps 189 73001: 4 0 AA==
+data steps 190 57277: 4 5e 8c f3 76 1 2 f8 d5 14 XozzdgEC+NUU
+data steps 191 36432: 0 1 2 c1 8d d4 AQLBjdQ=
+data steps 192 26216: 0 e3 c4 39 e7 92 3f 1 2 a9 a8 a9 cc 1f 11 e5 f0 73 c5 1 2 6 c 48Q555I/AQKpqKnMHxHl8HPFAQIGDA==
+data steps 193 11630: 0 0 AA==
+data steps 194 07272: 10 1 2 2 AQIC
+data steps 195 72146: 0 1 2 0 AQIA
+data steps 196 77523: 17 2c 88 2c 1 2 LIgsAQI=
+data steps 197 04643: 0  
+data steps 198 34155: 0 ad a6 7a 7a 5e d0 3 f5 92 1f 93 58 3e 9a af ff df 4 ad a6 7a 7a 5e d0 ad a6 7a 7a 5e d0 3 f5 92 1f 93 58 3e 9a af raZ6el7QA/WSH5NYPpqv/98EraZ6el7QraZ6el7QA/WSH5NYPpqv
+data steps 199 13335: 0  
+data steps 200 62404: 8 ff af ff 97 bc c9 1c /6//l7zJHA==
+data steps 201 56531: 0 eb fa 1c 62 84 47 eb fa eb fa 5 6/ocYoRH6/rr+gU=
+data steps 202 42541: 0 58 b6 d9 4a 1 2 ff ff 58 b6 a WLbZSgEC//9Ytgo=
+data steps 203 73501: 4 cc 0 zAA=
+data steps 204 31376: 0 1 AQ==
+data steps 205 07423: 6 1 2 AQI=
+data steps 206 05271: 5 83 1 gwE=
+data steps 207 24314: 0 a9 84 73 ff 29 95 dc ff ce a3 90 af 0 1 2 3 qYRz/ymV3P/Oo5CvAAECAw==
+data steps 208 31113: 0 ec eb 0 0 2 7OsAAAI=
+data steps 209 36510: 6 1d f1 9c HfGc
+data steps 210 35604: 1  
+data steps 211 05511: 3 a0 a0 0 0 oKAAAA==
+data steps 212 43271: 16 ff 1 /wE=
+data steps 213 32542: 0 1 2 b3 8e e1 b0 55 55 5 e5 1 2 5 AQKzjuGwVVUF5QECBQ==
+data steps 214 34262: 0 5d dd 42 1 2 1 2 Xd1CAQIBAg==
+data steps 215 14624: 0 36 e0 ff 41 7 ff 16 e4 1 2 NuD/QQf/FuQBAg==
+data steps 216 26433: 0 80 53 93 c0 1 73 d3 4c fa gFOTwAFz00z6
+data steps 217 41727: 4 1 2 3 AQID
+data steps 218 67015: 16 74 0 74 0 dAB0AA==
+data steps 219 35762: 0 dc 1 2 3AEC
+data steps 220 76760: 0  
+data steps 221 26634: 0 ff /w==
+data steps 222 71000: 3  
+data steps 223 60421: 12 8e 1 2 2 jgECAg==
+data steps 224 36106: 0 4a Sg==
+data steps 225 21506: 0 45 5 RQU=
+data steps 226 17615: 0 42 c8 1d dd fc 15 7 6 42 Qsgd3fwVBwZC
+data steps 227 45207: 7  
+data steps 228 27720: 10 1 2 57 AQJX
+data steps 229 01566: 0 e4 e3 b8 df c 44 f4 43 f7 dc 8 e4 e3 b8 df c 44 f4 43 f7 5OO43wxE9EP33Ajk47jfDET0Q/c=
+data steps 230 33234: 0 ff 26 40 34 8a 53 3b 9d 9c c3 cc 8b b6 1 2 /yZANIpTO52cw8yLtgEC
+data steps 231 62221: 0 88 c9 1 2 c7 16 e8 1f 7b 6f f 1 2 1 2 4 iMkBAscW6B97bw8BAgECBA==
+data steps 232 26051: 5 0 AA==
+data steps 233 63453: 0 c4 a0 c4 67 xKDEZw==
+data steps 234 36360: 2 6b b 63 33 99 awtjM5k=
+data steps 235 31264: 0 ff 2 /wI=
+data steps 236 56607: 7  
+data steps 237 74615: 0 31 61 11 9f ee cb cc 85 f4 ad 5c e0 29 77 69 f5 0 31 61 11 9f ee cb MWERn+7LzIX0rVzgKXdp9QAxYRGf7ss=
+data steps 238 54534: 0 b 43 93 8 fe dd 56 bc 77 27 53 b fd 6c 93 8 fe ff C0OTCP7dVrx3J1ML/WyTCP7/
+data steps 239 22624: 0 fa 59 25 1 2 +lklAQI=
+data steps 240 76072: 0 1 2 AQI=
+data steps 241 37775: 9 26 a0 63 99 26 JqBjmSY=
+data steps 242 62724: 1 2 73 e7 3c ff e7 ac f9 f6 1 2 AnPnPP/nrPn2AQI=
+data steps 243 02141: 0 1 ff 1 1 Af8BAQ==
+data steps 244 42762: 0 1 2 AQI=
+data steps 245 27570: 16  
+data steps 246 25441: 0 3f ff 2 76 ff 3f 2 P/8Cdv8/Ag==
+data steps 247 12033: 3  
+data steps 248 65276: 0 1 2 cf c8 AQLPyA==
+data steps 249 42374: 6 ff ee /+4=
+data steps 250 42230: 2 1 2 AQI=
+data steps 251 43346: 0 ed 9c db f8 19 c7 8c ff b9 18 71 65 d5 7Zzb+BnHjP+5GHFl1Q==
+data steps 252 70320: 17 1 2 AQI=
+data steps 253 77551: 11 d6 d6 2 1tYC
+data steps 254 45554: 0 3d 9b f6 a1 b8 8f ff dd 36 be 7b d9 b2 bf 70 e0 4b 85 b8 4f 3d 9b f6 a1 b8 8f ff dd 36 be ff d9 b2 bf 70 e0 4b 3d 9b f6 a1 b8 8f ff dd 36 be 7b d9 b2 bf 70 e0 4b 85 b8 4f 3d 9b f6 a1 b8 8f ff dd 36 be 7b d9 PZv2obiP/902vnvZsr9w4EuFuE89m/ahuI//3Ta+/9myv3DgSz2b9qG4j//dNr572bK/cOBLhbhPPZv2obiP/902vnvZ
+data steps 255 26421: 0 1 1 2 2 1e ff 5 AQECAh7/BQ==
+data steps 256 07721: 15 1 2 0 AQIA
+data steps 257 14472: 0 1 2 AQI=
+data steps 258 36114: 0 5a 5e 92 af 7a d0 f1 95 ff 0 Wl6Sr3rQ8ZX/AA==
+data steps 259 66036: 0 33 ed M+0=
+data steps 260 45560: 17 b 95 86 69 9b 16 6 ff 9b C5WGaZsWBv+b
+data steps 261 56064: 0  
+data steps 262 31776: 0  
+data steps 263 60336: 0 1c 14 74 HBR0
+data steps 264 16771: 21 0 AA==
+data steps 265 37472: 7 9 ff fa d7 d0 53 1 2 Cf/619BTAQI=
+data steps 266 35075: 0 ce ce zs4=
+data steps 267 43274: 3  
+data steps 268 72576: 0 7a 1 2 7a 1 egECegE=
+data steps 269 72614: 0 48 1 2 3 SAECAw==
+data steps 270 07252: 3 2d b 19 97 d2 9f e4 5d 1 2 15 1d 9 1 2 83 2d b 19 LQsZl9Kf5F0BAhUdCQECgy0LGQ==
+data steps 271 11161: 0 f d9 d4 fb cc 23 8d 4 5a 6 6e 68 32 56 36 f 1 5 6 D9nU+8wjjQRaBm5oMlY2DwEFBg==
+data steps 272 14153: 0 39 ef 22 f4 e1 64 f0 c9 62 64 Oe8i9OFk8MliZA==
+data steps 273 27565: 0  
+data steps 274 10601: 0 0 AA==
+data steps 275 15355: 0 80 9f 42 fc d7 d7 fa 35 7f fb e8 e9 ec 31 95 80 9f 42 fc d7 d7 fa 35 7f 80 9f 42 fc d7 gJ9C/NfX+jV/++jp7DGVgJ9C/NfX+jV/gJ9C/Nc=
+data steps 276 65412: 0 96 96 1 2 lpYBAg==
+data steps 277 57116: 0 79 f5 6c 12 58 a4 45 67 d9 52 2a c e2 8b 8e f9 2 36 f6 79 f5 6c 12 58 a4 45 67 d9 52 e 1c efVsElikRWfZUioM4ouO+QI29nn1bBJYpEVn2VIOHA==
+data steps 278 27257: 9 53 1 2 f9 UwEC+Q==
+data steps 279 37520: 3 1 2 AQI=
+data steps 280 56025: 8 1 2 1 2 AQIBAg==
+data steps 281 73036: 0  
+data steps 282 16642: 0 52 62 fc ed a6 83 44 6a 1 2 3 UmL87aaDRGoBAgM=
+data steps 283 57164: 0 68 88 85 a0 d1 fa 51 ff ff df 56 b4 4d 71 8f 5 aIiFoNH6Uf//31a0TXGPBQ==
+data steps 284 45322: 0 32 52 18 ff 1 2 1 2 MlIY/wECAQI=
+data steps 285 67360: 0  
+data steps 286 43707: 13  
+data steps 287 56416: 0 bb dc af 90 9 29 a3 bb ff af 90 9 29 7 u9yvkAkpo7v/r5AJKQc=
+data steps 288 10210: 4 2 Ag==
+data steps 289 31776: 0  
+data steps 290 33000: 3  
+data steps 291 32401: 17 57 1 2 35 3 VwECNQM=
+data steps 292 63512: 0 c5 6e 4e b0 51 79 25 cd c5 6e 4e b0 51 79 6 1 2 xW5OsFF5Jc3Fbk6wUXkGAQI=
+data steps 293 31051: 3 0 AA==
+data steps 294 00676: 0  
+data steps 295 14360: 6 ff 95 22 40 8 8e cf ba 15 /5UiQAiOz7oV
+data steps 296 01551: 5 ab e0 e5 a2 4 ab e0 e5 a2 9 q+DlogSr4OWiCQ==
+data steps 297 40767: 1  
+data steps 298 20367: 0 d0 0A==
+data steps 299 06170: 0 0 AA==
+base64 0: ["", "true", ""]
+base64 1: ["AA==", "true", "41 41 3d 3d"]
+base64 2: ["ACU=", "true", "41 43 55 3d"]
+base64 3: ["ACVK", "true", "41 43 56 4b"]
+base64 4: ["ACVKbw==", "true", "41 43 56 4b 62 77 3d 3d"]
+base64 5: ["ACVKb5Q=", "true", "41 43 56 4b 62 35 51 3d"]
+base64 6: ["ACVKb5S5", "true", "41 43 56 4b 62 35 53 35"]
+base64 7: ["ACVKb5S53g==", "true", "41 43 56 4b 62 35 53 35 33 67 3d 3d"]
+base64 8: ["ACVKb5S53gM=", "true", "41 43 56 4b 62 35 53 35 33 67 4d 3d"]
+base64 '': ["", "", "", ""]
+base64 '=': ["nil", "nil", "nil", "nil"]
+base64 '==': ["nil", "nil", "nil", "nil"]
+base64 'a': ["nil", "nil", "nil", "nil"]
+base64 'aa': ["nil", "nil", "nil", "nil"]
+base64 'aaa': ["nil", "nil", "nil", "nil"]
+base64 'aaaa': ["69 a6 9a", "69 a6 9a", "69 a6 9a", "69 a6 9a"]
+base64 'aa==': ["69", "69", "69", "69"]
+base64 'aa=': ["nil", "nil", "nil", "nil"]
+base64 'aaa=': ["69 a6", "69 a6", "69 a6", "69 a6"]
+base64 'aa===': ["69", "69", "69", "69"]
+base64 'aa==aa==': ["nil", "69", "nil", "69"]
+base64 'aaaa=': ["69 a6 9a", "69 a6 9a", "69 a6 9a", "69 a6 9a"]
+base64 'aaaa====': ["69 a6 9a", "69 a6 9a", "69 a6 9a", "69 a6 9a"]
+base64 'a a a a': ["nil", "69 a6 9a", "nil", "69 a6 9a"]
+base64 'aaaa_': ["nil", "69 a6 9a", "nil", "69 a6 9a"]
+base64 '_aaaa': ["nil", "69 a6 9a", "nil", "69 a6 9a"]
+base64 'aa._==': ["nil", "69", "nil", "69"]
+base64 'aa=_=': ["nil", "69", "nil", "69"]
+base64 'a-_a': ["nil", "nil", "nil", "nil"]
+base64 'a+/a': ["6b ef da", "6b ef da", "6b ef da", "6b ef da"]
+base64 'aa!a': ["nil", "nil", "nil", "nil"]
+base64 'é': ["nil", "nil", "nil", "nil"]
+base64 'aaaaa': ["nil", "nil", "nil", "nil"]
+base64 'ab==': ["69", "69", "69", "69"]
+base64 'abc=': ["69 b7", "69 b7", "69 b7", "69 b7"]
+base64 'aaaaaa==x': ["nil", "69 a6 9a 69", "nil", "69 a6 9a 69"]
+base64 '=aaa': ["nil", "nil", "nil", "nil"]
+base64 'a=aa': ["nil", "nil", "nil", "nil"]
+base64 '!!!!': ["nil", "", "nil", ""]
+base64 'a!': ["nil", "nil", "nil", "nil"]
+base64 'aa=!=': ["nil", "69", "nil", "69"]
+base64 'aa==!': ["nil", "69", "nil", "69"]
+base64 'aa==a': ["nil", "69", "nil", "69"]
+base64 'aaa=aaaa': ["nil", "69 a6", "nil", "69 a6"]
+base64 'aaaa=a': ["nil", "nil", "nil", "nil"]
+base64 'aaaa==aaaa': ["nil", "nil", "nil", "nil"]
+base64 'aaaaa===': ["nil", "nil", "nil", "nil"]
+base64 'aaaa_=': ["nil", "69 a6 9a", "nil", "69 a6 9a"]
+base64 '===': ["nil", "nil", "nil", "nil"]
+base64 'aa!==': ["nil", "69", "nil", "69"]
+base64 'aa=!!=!': ["nil", "69", "nil", "69"]
+base64 '_': ["nil", "nil", "nil", "nil"]
+base64 '__': ["nil", "nil", "nil", "nil"]
+base64 lines 64: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v␍⏎MDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5f␍⏎YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3
+base64 lines of 48 64: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v
+base64 lines 76: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4␍⏎OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3Bx␍⏎cnN0dXZ3
+base64 lines of 48 76: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v
+base64 lines 64 cr: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v␍MDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5f␍YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3
+base64 lines of 48 64 cr: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v
+base64 lines 64 lf: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v⏎MDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5f⏎YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3
+base64 lines of 48 64 lf: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v
+base64 lines 64 both: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v␍⏎MDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5f␍⏎YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3
+base64 lines of 48 64 both: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v
+base64 lines lf: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3
+base64 lines of 48 lf: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v
+indexes runs: [["1..<4", "7..<8", "10..<12"], ["6", "1", "11", "false", "6 indexes", "[1, 2, 3, 7, 10, 11]"]]
+indexes changed: ["1..<2", "3..<4", "7..<12"]
+indexes shifted: ["1..<2", "3..<4", "10..<15"]
+indexes shifted back: ["1..<2", "3..<4", "10..<13"]
+indexes around: [10, 1, 3, 1, -1, 2]
+indexes sets: ["1..<9", "4..<6", "1..<3 4..<6", "1..<4 6..<9"]
+indexes has: [true, true, true, false, true, true]
+indexes filtered: [3, 6, 9, 12, 15, 18]
+indexes mapped: [2, 4, 6]
+indexes reversed: [3, 2, 1]
+indexes random 0: 5-8 9-16 true
+indexes random 1: 5-6 8-12 14-18 true
+indexes random 2: 6-23 true
+indexes random 3: 3-4 5-12 17-20 true
+indexes random 4: 2-5 true
+indexes random 5: 2-3 14-15 17-22 true
+indexes random 6: 2-3 11-19 22-24 true
+indexes random 7: 2-3 14-16 true
+indexes random 8: 0-1 10-21 true
+indexes random 9: 6-8 19-24 true
+indexes random 10: 4-11 17-23 true
+indexes random 11: 12-14 15-16 true
+indexes random 12: 2-10 14-23 true
+indexes random 13: 1-3 7-8 11-12 20-21 true
+indexes random 14: 8-13 true
+indexes random 15: 1-2 10-13 14-15 17-21 true
+indexes random 16: 4-10 12-19 true
+indexes random 17: 3-7 9-10 16-17 true
+indexes random 18: 1-5 7-9 15-20 true
+indexes random 19: 8-12 14-18 true
+indexes random 20: 6-11 20-22 true
+indexes random 21: 2-4 5-6 7-13 15-21 true
+indexes random 22: 5-13 17-23 true
+indexes random 23: 12-13 14-16 true
+indexes random 24: 5-7 10-11 13-14 15-24 true
+indexes random 25: 6-8 15-18 true
+indexes random 26: 3-8 11-12 18-20 true
+indexes random 27: 9-14 18-23 true
+indexes random 28: 2-7 13-16 true
+indexes random 29: 4-8 true
+indexes random 30: 5-6 13-17 19-22 true
+indexes random 31: 1-5 14-20 true
+indexes random 32: 1-6 8-12 14-18 true
+indexes random 33: 4-9 11-15 16-19 true
+indexes random 34: 2-7 13-21 true
+indexes random 35: 6-10 18-24 true
+indexes random 36: 0-2 5-6 14-17 21-24 true
+indexes random 37: 1-5 8-12 14-15 17-20 true
+indexes random 38: 5-10 17-18 true
+indexes random 39: 0-4 5-6 8-9 14-15 true
+indexes random 40: 0-2 6-9 17-20 true
+indexes random 41: 4-7 11-16 20-24 true
+indexes random 42: 20-21 true
+indexes random 43: 0-2 3-4 17-18 20-22 true
+indexes random 44: 8-11 15-16 true
+indexes random 45: 3-4 10-21 true
+indexes random 46: 0-2 11-15 true
+indexes random 47: 3-7 8-12 17-18 20-24 true
+indexes random 48: 0-4 9-12 14-16 true
+indexes random 49: 2-7 9-17 true
+indexes random 50: 4-5 6-10 true
+indexes random 51: 4-10 14-16 20-22 true
+indexes random 52: 4-7 11-20 true
+indexes random 53: 10-12 18-20 true
+indexes random 54: 2-4 10-16 20-24 true
+indexes random 55: 1-3 6-10 11-12 13-18 20-22 true
+indexes random 56: 2-5 9-13 19-23 true
+indexes random 57: 0-1 12-13 16-18 true
+indexes random 58: 10-12 13-15 20-22 true
+indexes random 59: 8-10 16-17 18-24 true
+indexes random 60: 2-4 19-20 true
+indexes random 61: 0-1 16-18 19-21 true
+indexes random 62: 0-1 8-10 13-15 true
+indexes random 63: 0-4 6-11 true
+indexes random 64: 8-12 13-14 15-17 true
+indexes random 65: 4-6 14-15 16-17 19-22 true
+indexes random 66: 4-7 10-11 17-18 20-21 true
+indexes random 67: 7-8 12-13 18-23 true
+indexes random 68: 0-1 3-12 true
+indexes random 69: 10-12 20-22 true
+indexes random 70: 6-7 9-13 17-20 true
+indexes random 71: 17-18 true
+indexes random 72: 2-7 14-15 16-17 22-24 true
+indexes random 73: 3-9 14-18 true
+indexes random 74: 0-1 4-7 9-12 true
+indexes random 75: 1-3 9-11 12-14 true
+indexes random 76: 7-10 true
+indexes random 77: 2-3 8-11 20-25 true
+indexes random 78: 9-13 19-22 true
+indexes random 79: 1-3 true
+indexes random 80: 1-2 14-18 true
+indexes random 81: 2-5 19-20 true
+indexes random 82: 12-18 19-25 true
+indexes random 83: 4-7 8-9 12-19 true
+indexes random 84: 0-4 5-11 true
+indexes random 85: 4-7 12-13 17-21 true
+indexes random 86: 1-7 true
+indexes random 87: 5-9 true
+indexes random 88: 11-15 21-22 true
+indexes random 89: 2-4 7-8 14-18 true
+indexes random 90: 8-14 19-24 true
+indexes random 91: 2-3 4-7 12-13 19-23 true
+indexes random 92: 19-20 true
+indexes random 93: 3-6 13-16 true
+indexes random 94: 12-13 true
+indexes random 95: 2-3 5-6 8-13 true
+indexes random 96: 0-1 3-6 8-11 19-23 true
+indexes random 97: 14-15 20-21 true
+indexes random 98: 0-1 2-5 6-11 16-18 true
+indexes random 99: 7-12 13-15 16-17 20-22 true
+indexes random 100: 5-8 true
+indexes random 101: 0-5 8-12 21-22 true
+indexes random 102: 4-9 18-20 true
+indexes random 103: 5-8 9-10 13-15 true
+indexes random 104: 0-6 11-12 14-17 true
+indexes random 105: 2-4 12-14 18-19 true
+indexes random 106: 11-13 16-19 20-21 true
+indexes random 107: 12-13 14-15 20-21 true
+indexes random 108: 7-10 14-18 true
+indexes random 109: 1-3 16-22 true
+indexes random 110: 14-15 20-22 true
+indexes random 111: 2-3 10-11 14-23 true
+indexes random 112: 0-7 19-20 true
+indexes random 113: 1-9 10-12 13-14 16-20 true
+indexes random 114: 11-13 19-22 true
+indexes random 115: 1-5 19-24 true
+indexes random 116:  true
+indexes random 117: 2-4 13-15 16-17 21-23 true
+indexes random 118: 0-1 2-3 19-20 true
+indexes random 119: 5-6 13-17 20-22 true
+indexes random 120: 1-6 11-18 20-23 true
+indexes random 121: 3-5 18-20 true
+indexes random 122: 1-4 9-13 true
+indexes random 123: 3-6 7-11 15-19 20-24 true
+indexes random 124: 6-8 15-20 true
+indexes random 125: 5-6 9-10 11-16 18-19 true
+indexes random 126: 0-2 5-7 10-12 13-17 true
+indexes random 127: 0-5 7-10 11-12 13-15 20-25 true
+indexes random 128: 3-8 12-16 18-23 true
+indexes random 129: 5-7 11-12 20-22 true
+indexes random 130: 0-2 4-5 11-14 18-23 true
+indexes random 131: 2-9 12-19 20-24 true
+indexes random 132: 20-21 true
+indexes random 133: 5-6 12-17 20-24 true
+indexes random 134: 4-9 true
+indexes random 135: 1-8 12-21 true
+indexes random 136: 2-6 15-20 true
+indexes random 137: 6-7 10-11 14-19 true
+indexes random 138: 5-8 13-18 true
+indexes random 139: 9-14 17-20 true
+indexes random 140: 0-8 10-15 true
+indexes random 141: 1-3 4-5 7-8 9-14 19-24 true
+indexes random 142: 0-5 11-12 18-19 true
+indexes random 143: 2-3 5-6 9-10 12-17 true
+indexes random 144: 7-8 15-16 17-19 true
+indexes random 145: 1-3 7-10 16-17 true
+indexes random 146: 0-5 6-7 10-11 13-15 true
+indexes random 147: 4-6 13-14 true
+indexes random 148: 2-4 8-11 17-19 23-24 true
+indexes random 149: 5-9 11-16 18-19 20-21 true
+indexes random 150: 3-5 13-16 true
+indexes random 151: 0-4 17-23 true
+indexes random 152: 12-13 19-21 true
+indexes random 153: 3-10 true
+indexes random 154: 1-6 10-13 true
+indexes random 155: 0-8 10-14 15-17 true
+indexes random 156: 2-3 16-17 true
+indexes random 157: 3-7 11-12 15-18 20-21 true
+indexes random 158: 7-10 11-12 13-19 true
+indexes random 159: 1-2 3-6 true
+indexes random 160: 4-6 12-13 15-16 17-22 true
+indexes random 161: 0-1 4-5 12-16 true
+indexes random 162: 3-5 7-8 true
+indexes random 163:  true
+indexes random 164: 9-14 15-19 true
+indexes random 165: 1-3 12-13 16-19 true
+indexes random 166: 3-7 8-16 true
+indexes random 167: 3-8 10-13 21-22 true
+indexes random 168: 6-8 true
+indexes random 169: 3-4 7-10 13-18 true
+indexes random 170: 1-3 9-12 true
+indexes random 171: 1-3 6-9 11-15 16-23 true
+indexes random 172: 15-18 23-24 true
+indexes random 173: 1-5 9-12 true
+indexes random 174: 4-6 18-19 true
+indexes random 175: 6-12 13-18 true
+indexes random 176: 10-12 14-18 true
+indexes random 177: 4-11 19-22 true
+indexes random 178: 13-14 17-20 true
+indexes random 179: 1-6 16-23 true
+indexes random 180: 1-2 12-15 true
+indexes random 181: 1-6 16-18 true
+indexes random 182: 13-15 18-19 22-23 true
+indexes random 183: 4-8 9-13 19-20 true
+indexes random 184: 5-10 11-13 14-16 true
+indexes random 185: 4-6 10-17 20-22 true
+indexes random 186: 2-5 6-9 17-20 true
+indexes random 187: 7-11 true
+indexes random 188: 4-5 6-9 14-15 true
+indexes random 189: 11-15 true
+indexes random 190: 11-14 19-24 true
+indexes random 191: 4-7 9-13 true
+indexes random 192: 2-3 4-6 7-9 13-16 20-22 true
+indexes random 193: 3-8 9-12 13-21 true
+indexes random 194: 19-20 true
+indexes random 195: 0-3 7-9 14-15 true
+indexes random 196: 1-2 3-4 true
+indexes random 197: 1-2 14-18 19-20 true
+indexes random 198: 0-1 6-8 11-13 17-18 19-24 true
+indexes random 199: 4-7 15-18 19-20 true
+indexes coded: {"a":{"indexes":[{"length":2,"location":1},{"length":1,"location":5}]}}
+path one: ["3", "2", "[1, 2, 3]", "[1, 2, 3]", "[1, 2]", "[1, 2, 3, 4]", "[5]", "[]"]
+path changed: ["[7, 2, 3, 9]", "true", "1", "true", "true", "[2, 3, 9]", "[7, 2, 3, 9, 1]"]
+path sorted: ["[0, 9]", "[1]", "[1, 1, 5]", "[1, 2]"]
+path set: 1
+path coded: [{"indexes":[1,2]}]
+range whole: {0, 8}
+range in: ["|a|a|a👍|a👍é|a👍é |a👍é e|a👍é é|a👍é éb", "||👍|👍é|👍é |👍é e|👍é é|👍é éb", "|👍|👍é|👍é |👍é e|👍é é|👍é éb", "|é|é |é e|é é|é éb", "| | e| é| éb", "|e|é|éb", "|́|́b", "|b", ""]
+range maths: ["{1, 5}", "{3, 2}", "{0, 0}", "nil", "5", "{3, 4}", "{3, 5}", "false", "{4, 5}", "2..<4", "nil", "{9223372036854775807, 0}", "{1, 2}", "true"]
+range read '{4, 5}': {4, 5} {4, 5}
+range read '4 5': {4, 5} {4, 5}
+range read '': nil {0, 0}
+range read 'a7b8': {7, 8} {7, 8}
+range read '12': nil {12, 0}
+range read '{-1, 2}': {1, 2} {1, 2}
+uuid '12345678-1234-1234-1234-1234567890ab': 12345678-1234-1234-1234-1234567890AB 12345678-1234-1234-1234-1234567890AB 12345678-1234-1234-1234-1234567890AB
+uuid '12345678-1234-1234-1234-1234567890AB': 12345678-1234-1234-1234-1234567890AB 12345678-1234-1234-1234-1234567890AB 12345678-1234-1234-1234-1234567890AB
+uuid '123456781234123412341234567890ab': nil
+uuid '{12345678-1234-1234-1234-1234567890ab}': nil
+uuid '12345678-1234-1234-1234-1234567890a': nil
+uuid '12345678-1234-1234-1234-1234567890abc': nil
+uuid ' 12345678-1234-1234-1234-1234567890ab': nil
+uuid '': nil
+uuid 'g2345678-1234-1234-1234-1234567890ab': nil
+uuid '12345678-1234-1234-12341-234567890ab': nil
+uuid made: [true, true, true, true, true, true, true]
+uuid order: [true]
+uuid coded: ["12345678-1234-1234-1234-1234567890AB"]

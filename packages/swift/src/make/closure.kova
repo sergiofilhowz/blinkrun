@@ -1,0 +1,785 @@
+import std
+import swiftc::code
+import swiftc::lang
+
+// Closures and functions inside of functions: what they see of what is around them, and how they
+// come by it.
+//
+// What never changes they get as a value. A variable that a closure sees which stays after the
+// function is in an object of its own, and they share that; other closures get its address, and
+// what they hold is on the stack.
+
+enum Cap implements std::Equality {
+    Value,
+    Box,
+    Address,
+}
+
+pub fn (m: Maker).closure_value(node: u32, type: u32, bare: bool) Val {
+    var at: u32 = node
+    if !bare {
+        for m.w.node(at).kind == lang::Nk.Paren {
+            at = m.w.node(at).a
+        }
+    }
+    var v: Val = Val.nothing(type)
+    v.form = Vf.Closure
+    v.node = at
+    v.frame = m.at
+    v.bare = bare
+    return v
+}
+
+// A closure given where `@autoclosure` stands is inside of another one, which isn't written: a node
+// of its own stands for that one.
+pub fn (m: mut Maker)->apart(node: u32) u32 {
+    let n: lang::Node = m.w.node(node)
+    if n.kind != lang::Nk.Closure {
+        return node
+    }
+    let known: ?u32 = m.around.get(node)
+    if known != null {
+        return known
+    }
+    let made: u32 = m.w.p.tree->push(
+        lang::Node{ kind: lang::Nk.Marked, at: n.at, end: n.end, a: 0, b: node, c: 0 },
+    )
+    m.around->put(node, made)
+    return made
+}
+
+// ---- what is seen ----
+
+// The variables around a closure or a function that it names, or that the functions it calls do, as
+// a list in `lists`.
+fn (m: mut Maker)->seen_by(node: u32) u32 {
+    let known: ?u32 = m.seen.get(node)
+    if known != null {
+        return known
+    }
+    let whole: lang::Node = m.w.node(node)
+    // What it names itself stands after its captures, which are held as others are.
+    var inside: u32 = whole.at
+    if whole.kind == lang::Nk.Closure {
+        for one in m.w.p.tree.items(m.w.field(whole.a, lang::CL_CAPTURES)) {
+            inside = m.w.node(one).end
+        }
+    }
+    var out = List<u32>.new()
+    var parts = List<u32>.new()
+    parts->push(node)
+    var i: usize = 0
+    for i < parts.len() {
+        let list: u32 = m->named_by(parts[i])
+        i += 1
+        for k in 0..<usize(m.lists[usize(list)]) {
+            let one: u32 = m.lists[usize(list) + 1 + k]
+            let d: lang::Decl = m.w.decl(one)
+            let n: lang::Node = m.w.node(d.node)
+            if d.kind == lang::Dk.Function || (d.flags & lang::D_COMPUTED) != 0 {
+                if !parts.contains(d.node) {
+                    m->check(one)
+                    parts->push(d.node)
+                }
+            } else if !(n.at >= inside && n.end <= whole.end) && !out.contains(one) {
+                out->push(one)
+                if (d.flags & lang::D_OBSERVED) != 0 && !parts.contains(d.node) {
+                    // What watches it runs where it is set.
+                    m->check(one)
+                    parts->push(d.node)
+                }
+            }
+        }
+    }
+    let at: u32 = m->keep_list(out)
+    m.seen->put(node, at)
+    return at
+}
+
+// The variables and functions of a body that a closure or a function names and doesn't declare
+fn (m: mut Maker)->named_by(node: u32) u32 {
+    let known: ?u32 = m.named.get(node)
+    if known != null {
+        return known
+    }
+    var out = List<u32>.new()
+    let n: lang::Node = m.w.node(node)
+    if n.kind == lang::Nk.Closure {
+        let captures: u32 = m.w.field(n.a, lang::CL_CAPTURES)
+        for i in 0..<m.w.p.tree.count(captures) {
+            let decl: u32 = m.local_at(m.w.p.tree.item(captures, i))
+            if decl != 0 {
+                out->push(decl)
+            }
+        }
+        m->see_part(mut out, n.kind, 'n', m.w.field(n.a, lang::CL_BLOCK), n)
+        m->see_part(mut out, n.kind, 'l', m.w.field(n.a, lang::CL_PARAMETERS), n)
+    } else {
+        m->see(mut out, node, n)
+    }
+    let at: u32 = m->keep_list(out)
+    m.named->put(node, at)
+    return at
+}
+
+fn (m: mut Maker)->see(out: mut List<u32>, node: u32, whole: lang::Node) {
+    if node == 0 {
+        return
+    }
+    let n: lang::Node = m.w.node(node)
+    if usize(node) < m.w.facts.len() {
+        var at: u32 = m.w.facts[usize(node)].pick
+        for at != 0 {
+            let p: lang::Pick = m.w.picks[usize(at)]
+            let named: bool = (
+                p.how != lang::HOW_LOCAL && p.how != lang::HOW_ITEM && p.how != lang::HOW_CHAIN
+            )
+            if named && p.decl != 0 {
+                m.see_decl(mut out, p.decl, whole)
+            }
+            at = p.next
+        }
+    }
+    match n.kind {
+        lang::Nk.Struct, lang::Nk.Class, lang::Nk.Enum, lang::Nk.Actor => return
+        _ => {}
+    }
+    let parts: String = n.kind.parts_of()
+    m->see_part(mut out, n.kind, parts[0], n.a, whole)
+    m->see_part(mut out, n.kind, parts[1], n.b, whole)
+    m->see_part(mut out, n.kind, parts[2], n.c, whole)
+}
+
+fn (m: mut Maker)->see_part(
+    out: mut List<u32>,
+    kind: lang::Nk,
+    what: u8,
+    value: u32,
+    whole: lang::Node,
+) {
+    if value == 0 {
+        return
+    }
+    match what {
+        'n' => m->see(mut out, value, whole)
+        'l' => {
+            for i in 0..<m.w.p.tree.count(value) {
+                m->see(mut out, m.w.p.tree.item(value, i), whole)
+            }
+        }
+        'r' => {
+            let fields: String = kind.record_of()
+            for i in 0..<m.w.p.tree.count(value) {
+                m->see_part(mut out, kind, fields[i], m.w.p.tree.item(value, i), whole)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (m: Maker).see_decl(out: mut List<u32>, decl: u32, whole: lang::Node) {
+    let d: lang::Decl = m.w.decl(decl)
+    if (d.flags & lang::D_LOCAL) == 0 || m.w.holder(decl) != 0 {
+        return
+    }
+    if d.kind == lang::Dk.Function || (d.flags & lang::D_COMPUTED) != 0 {
+        if !out.contains(decl) {
+            out->push(decl)
+        }
+        return
+    }
+    let n: lang::Node = m.w.node(d.node)
+    let inside: bool = n.at >= whole.at && n.end <= whole.end
+    if d.kind != lang::Dk.Var || inside || out.contains(decl) {
+        return
+    }
+    out->push(decl)
+}
+
+// ---- what stays ----
+
+// The declaration whose body all of this is in.
+fn (m: Maker).root_of(decl: u32) u32 {
+    var at: u32 = decl
+    for {
+        let d: lang::Decl = m.w.decl(at)
+        if (d.flags & lang::D_LOCAL) == 0 || m.w.holder(at) != 0 || d.kind.is_type() {
+            return at
+        }
+        if d.parent == 0 || m.w.decl(d.parent).kind == lang::Dk.Module {
+            return at
+        }
+        at = d.parent
+    }
+}
+
+// Finds out which closures of a body stay after it, and so which variables are in objects.
+pub fn (m: mut Maker)->prepare(decl: u32) {
+    let root: u32 = m.root_of(decl)
+    let i: usize = usize(root)
+    if m.scanned.len() <= i {
+        m.scanned->append(List<bool>.filled(m.w.decls.len() - m.scanned.len(), false))
+    }
+    if m.scanned[i] {
+        return
+    }
+    m.scanned[i] = true
+    m->check(root)
+    let d: lang::Decl = m.w.decl(root)
+    if d.node != 0 && (d.flags & lang::D_SYNTHETIC) == 0 && !d.kind.is_type() {
+        m->look(d.node)
+    }
+}
+
+pub fn (m: mut Maker)->look(node: u32) {
+    if node == 0 {
+        return
+    }
+    let n: lang::Node = m.w.node(node)
+    match n.kind {
+        lang::Nk.Struct, lang::Nk.Class, lang::Nk.Enum, lang::Nk.Actor, lang::Nk.Protocol => return
+        lang::Nk.Closure => {
+            if m.staying.get(node) ?? true {
+                m->let_stay(node)
+            }
+        }
+        lang::Nk.KeyPath => m->let_stay(node)
+        lang::Nk.Name => {
+            let p: lang::Pick = m.names_of(node).main
+            m->function_stays(p.decl)
+        }
+        lang::Nk.Call => {
+            m->look_at_call(node, n)
+            var called: u32 = n.a
+            for m.w.node(called).kind == lang::Nk.Paren {
+                called = m.w.node(called).a
+            }
+            if m.w.node(called).kind == lang::Nk.Closure {
+                m.staying->put(called, false)
+            }
+            if m.w.node(called).kind == lang::Nk.Name {
+                m->look_list(n.b)
+                return
+            }
+        }
+        lang::Nk.Infix => {
+            let p: lang::Pick = m.names_of(node).main
+            if p.decl != 0 {
+                let type: u32 = m.w->type_of(p.decl)
+                if m.kind_of(type) == lang::Kd.Function && m.w.types.arity(type) == 2 {
+                    m->look_at_argument(n.a, type, 0)
+                    m->look_at_argument(n.b, type, 1)
+                }
+            }
+        }
+        _ => {}
+    }
+    let parts: String = n.kind.parts_of()
+    m->look_part(n.kind, parts[0], n.a)
+    m->look_part(n.kind, parts[1], n.b)
+    m->look_part(n.kind, parts[2], n.c)
+}
+
+fn (m: mut Maker)->look_list(list: u32) {
+    for i in 0..<m.w.p.tree.count(list) {
+        m->look(m.w.p.tree.item(list, i))
+    }
+}
+
+fn (m: mut Maker)->look_part(kind: lang::Nk, what: u8, value: u32) {
+    if value == 0 {
+        return
+    }
+    match what {
+        'n' => m->look(value)
+        'l' => m->look_list(value)
+        'r' => {
+            let fields: String = kind.record_of()
+            for i in 0..<m.w.p.tree.count(value) {
+                m->look_part(kind, fields[i], m.w.p.tree.item(value, i))
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (m: mut Maker)->let_stay(node: u32) {
+    m.staying->put(node, true)
+    let list: u32 = m->seen_by(node)
+    for i in 0..<usize(m.lists[usize(list)]) {
+        let one: u32 = m.lists[usize(list) + 1 + i]
+        let d: lang::Decl = m.w.decl(one)
+        if (d.flags & (lang::D_LET | lang::D_ARGUMENT)) == 0 {
+            m.boxed->put(one, true)
+        }
+    }
+}
+
+// A function of the body that is used as a value.
+fn (m: mut Maker)->function_stays(decl: u32) {
+    if decl == 0 {
+        return
+    }
+    let d: lang::Decl = m.w.decl(decl)
+    if d.kind == lang::Dk.Function && (d.flags & lang::D_LOCAL) != 0 && m.w.holder(decl) == 0 {
+        m->check(decl)
+        m->let_stay(d.node)
+    }
+}
+
+// The closures of a call that it only uses while it runs
+fn (m: mut Maker)->look_at_call(node: u32, n: lang::Node) {
+    let mine: Names = m.names_of(node)
+    var decl: u32 = 0
+    if mine.found && mine.main.how != lang::HOW_SELF {
+        decl = mine.main.decl
+    }
+    var of: u32 = n.a
+    for {
+        let k: lang::Nk = m.w.node(of).kind
+        if k != lang::Nk.Paren && k != lang::Nk.Specialized && k != lang::Nk.Labelled {
+            break
+        }
+        of = m.w.node(of).a
+    }
+    if decl == 0 {
+        let p: Names = m.names_of(n.a)
+        let how: u8 = p.main.how
+        if p.found && how != lang::HOW_ITEM && how != lang::HOW_SELF && how != lang::HOW_CURRIED {
+            if m.w.decl(p.main.decl).kind != lang::Dk.Var {
+                decl = p.main.decl
+            }
+        }
+    }
+    if decl != 0 {
+        let type: u32 = m.w->type_of(decl)
+        let d: lang::Decl = m.w.decl(decl)
+        // What the `init` of a struct's own fields gets stays, and nothing says it.
+        let keeps: bool = d.kind == lang::Dk.Case || (d.flags & lang::D_SYNTHETIC) != 0
+        if m.kind_of(type) != lang::Kd.Function || keeps {
+            return
+        }
+        let made: List<u32> = m.w->fit_of(n.b, usize(n.c & 255), decl, type)
+        if made.len() != m.w.p.tree.count(n.b) {
+            return
+        }
+        let at: u32 = m->keep_list(made)
+        m.fits->put(node, at)
+        for i in 0..<made.len() {
+            m->look_at_argument(m.w.node(m.w.p.tree.item(n.b, i)).b, type, usize(made[i]))
+        }
+        return
+    }
+    if usize(n.a) >= m.w.facts.len() {
+        return
+    }
+    let type: u32 = m.w.facts[usize(n.a)].type
+    if m.kind_of(type) != lang::Kd.Function {
+        return
+    }
+    for i in 0..<m.w.p.tree.count(n.b) {
+        if i < m.w.types.arity(type) {
+            m->look_at_argument(m.w.node(m.w.p.tree.item(n.b, i)).b, type, i)
+        }
+    }
+}
+
+fn (m: mut Maker)->look_at_argument(node: u32, type: u32, p: usize) {
+    let of: u32 = m.w.types.param(type, p)
+    if m.kind_of(of) != lang::Kd.Function {
+        return
+    }
+    let stays: bool = (m.w.types.at(of).a & lang::FUN_ESCAPING) != 0
+    if (m.w.types.param_flags(type, p) & lang::ARG_AUTOCLOSURE) != 0 {
+        if stays {
+            m->let_stay(m->apart(node))
+        }
+        return
+    }
+    var at: u32 = node
+    for m.w.node(at).kind == lang::Nk.Paren {
+        at = m.w.node(at).a
+    }
+    if m.w.node(at).kind == lang::Nk.Closure && !stays {
+        m.staying->put(at, false)
+    }
+}
+
+// ---- what it holds ----
+
+fn (m: Maker).capture_kind(decl: u32) Cap {
+    let d: lang::Decl = m.w.decl(decl)
+    if (d.flags & lang::D_LET) != 0 {
+        return Cap.Value
+    }
+    if m.boxed.get(decl) ?? false {
+        return Cap.Box
+    }
+    return Cap.Address
+}
+
+// The type that a name of a body is kept as.
+pub fn (m: mut Maker)->local_type(decl: u32) u32 {
+    let d: lang::Decl = m.w.decl(decl)
+    var type: u32 = m->here(m.w->type_of(decl))
+    if (d.flags & lang::D_WEAK) != 0 {
+        type = m.w.types->make(lang::Kd.Stored, type, [lang::STORED_WEAK])
+    } else if (d.flags & lang::D_UNOWNED) != 0 {
+        var how: u32 = lang::STORED_UNOWNED
+        if (d.flags & lang::D_UNSAFE) != 0 {
+            how = lang::STORED_UNSAFE
+        }
+        type = m.w.types->make(lang::Kd.Stored, type, [how])
+    }
+    return type
+}
+
+fn (m: mut Maker)->capture_type(decl: u32) u32 {
+    let type: u32 = m->local_type(decl)
+    if m.is_class(type) && m.w.decl(decl).name == lang::W_SELF {
+        return type
+    }
+    match m.capture_kind(decl) {
+        Cap.Value => return type
+        Cap.Box => return m.w.types->make(lang::Kd.Stored, type, [lang::STORED_BOXED])
+        Cap.Address => return m.w.types->make(lang::Kd.Inout, type, [])
+    }
+}
+
+fn (m: mut Maker)->context_type(list: u32) u32 {
+    var types = List<u32>.new()
+    for i in 0..<usize(m.lists[usize(list)]) {
+        types->push(m->capture_type(m.lists[usize(list) + 1 + i]))
+    }
+    return m.w.types->tuple_of(types)
+}
+
+// What a closure holds of a name, to be put into its object.
+fn (m: mut Maker)->captured(decl: u32, type: u32) Val {
+    let found: ?Bind = m.find(decl)
+    if found == null {
+        m->say("`${m.w.name_of(m.w.decl(decl).name)}` isn't there for a closure")
+        return Val.nothing(type)
+    }
+    if m.kind_of(type) == lang::Kd.Inout {
+        return Val.words(type, [m->address_of(found.val)])
+    }
+    if m.kind_of(type) == lang::Kd.Stored && m.w.types.part(type, 0) == lang::STORED_BOXED {
+        if m.kind_of(found.val.type) != lang::Kd.Stored || found.val.type != type {
+            return Val.words(type, [found.val.base])
+        }
+    }
+    var v: Val = m->solid(found.val)
+    v.shaky = !found.fixed && v.form == Vf.Memory
+    return v.as_type(type)
+}
+
+// The explicit captures of a closure, `[weak self, x = y]`, named where it is made.
+fn (m: mut Maker)->bind_captures(node: u32) {
+    let n: lang::Node = m.w.node(node)
+    if n.kind != lang::Nk.Closure {
+        return
+    }
+    let captures: u32 = m.w.field(n.a, lang::CL_CAPTURES)
+    for i in 0..<m.w.p.tree.count(captures) {
+        let at: u32 = m.w.p.tree.item(captures, i)
+        let c: lang::Node = m.w.node(at)
+        let decl: u32 = m.local_at(at)
+        if decl == 0 {
+            continue
+        }
+        let type: u32 = m->local_type(decl)
+        var v: Val = Val.nothing(type)
+        if c.b != 0 {
+            v = m->expr(c.b)
+        } else {
+            let x: Names = m.names_of(at)
+            v = m->name(at, c, x, m->here(m.w->type_of(decl)))
+        }
+        v = m->owed(m->take(m->to_kept(m->solid(v), type)))
+        m->bind(decl, v, true)
+    }
+}
+
+// The object, or the place on the stack, with what a closure or a function holds.
+fn (m: mut Maker)->make_context(node: u32) Val {
+    let list: u32 = m->seen_by(node)
+    let count: usize = usize(m.lists[usize(list)])
+    let none: Val = Val.nothing(lang::T_VOID)
+    if count == 0 {
+        return none
+    }
+    m->bind_captures(node)
+    let whole: u32 = m->context_type(list)
+    let l: Layout = m->layout(whole)
+    if l.size == 0 {
+        return none
+    }
+    let boxed: u32 = m.w.types->make(lang::Kd.Stored, whole, [lang::STORED_BOXED])
+    let at: u32 = m->box_at(whole)
+    let stays: bool = m.staying.get(node) ?? (m.w.node(node).kind == lang::Nk.Closure)
+    var base: u32 = 0
+    if stays {
+        base = m->new_object(boxed, i64(at + l.size))
+    } else {
+        base = m.c->slot(at + l.size, 8)
+        m.c->store(code::AS_64, base, 0, m.c->number(0))
+        m.c->store(code::AS_U32, base, 8, m.c->number(i64(FOREVER)))
+    }
+    for i in 0..<count {
+        let decl: u32 = m.lists[usize(list) + 1 + i]
+        let f: FieldAt = m.field_at(l, i)
+        let v: Val = m->captured(decl, f.type)
+        if stays {
+            m->put(v, base, i64(at) + i64(f.at))
+        } else {
+            m->store_bits(m->steady(v), base, i64(at) + i64(f.at))
+        }
+    }
+    if stays {
+        return m->owed(Val.words(boxed, [base]))
+    }
+    return Val.words(lang::T_VOID, [m.c->address(base, 0)])
+}
+
+// Names what a closure or a function holds, in its own body.
+fn (m: mut Maker)->open_context(node: u32, context: u32) {
+    let list: u32 = m->seen_by(node)
+    let count: usize = usize(m.lists[usize(list)])
+    if count == 0 {
+        return
+    }
+    let whole: u32 = m->context_type(list)
+    let l: Layout = m->layout(whole)
+    let at: i64 = i64(m->box_at(whole))
+    for i in 0..<count {
+        let decl: u32 = m.lists[usize(list) + 1 + i]
+        let f: FieldAt = m.field_at(l, i)
+        let place: Val = m->part(Val.memory(whole, context, at), f)
+        let kind: lang::Kd = m.kind_of(f.type)
+        if kind == lang::Kd.Inout {
+            let of: u32 = m.w.types.at(f.type).a
+            let to: u32 = m.c->load(code::AS_64, context, at + i64(f.at))
+            m->bind(decl, Val.memory(of, to, 0), false)
+        } else if kind == lang::Kd.Stored && m.capture_kind(decl) == Cap.Box {
+            let of: u32 = m.w.types.at(f.type).a
+            let to: u32 = m.c->load(code::AS_64, context, at + i64(f.at))
+            m->bind(decl, Val.memory(of, to, i64(m->box_at(of))), false)
+        } else {
+            m->bind(decl, m->loaded(place), true)
+        }
+    }
+}
+
+// The word that a function inside of this one is called with.
+fn (m: mut Maker)->local_context(decl: u32) u32 {
+    let node: u32 = m.w.decl(decl).node
+    if m.frames[m.at].decl == decl && m.frames[m.at].context != 0 {
+        return m.frames[m.at].context
+    }
+    let v: Val = m->make_context(node)
+    if v.form == Vf.Nothing {
+        return m.c->number(0)
+    }
+    return v.v[0]
+}
+
+// ---- a function as a value ----
+
+// A closure that is a value now: its code, and what it holds.
+pub fn (m: mut Maker)->solid(v: Val) Val {
+    if v.form != Vf.Closure {
+        return v
+    }
+    let at: usize = m.at
+    m.at = v.frame
+    let f: Frame = m.frames[v.frame]
+    var kind: Ik = Ik.Closure
+    var type: u32 = v.type
+    if v.bare {
+        kind = Ik.Later
+    } else {
+        type = m->type_of_node(v.node)
+    }
+    let key = Key{
+        kind: kind,
+        decl: f.decl,
+        node: v.node,
+        pack: f.pack,
+        type: f.self_type,
+        b: type,
+    }
+    let id: u32 = m->instance(key)
+    let context: Val = m->make_context(v.node)
+    m.at = at
+    let to: u32 = m.c->number(i64(m.entries[usize(id)]))
+    if context.form == Vf.Nothing {
+        return Val.words(v.type, [to, m.c->number(0)])
+    }
+    var out: Val = Val.words(v.type, [to, context.v[0]])
+    out.end = context.end
+    if out.end != 0 {
+        // The end lets go of what it holds, which is all that the function keeps.
+        m->cancel(context.end)
+        out.end = 0
+        return m->owed(out)
+    }
+    return out
+}
+
+// A declared function as a value.
+pub fn (m: mut Maker)->function_value(
+    decl: u32,
+    pack: u32,
+    self: Val,
+    self_type: u32,
+    type: u32,
+) Val {
+    let d: lang::Decl = m.w.decl(decl)
+    var of: u32 = type
+    if m.kind_of(of) != lang::Kd.Function {
+        of = m->type_of_decl(decl, pack, self_type)
+    }
+    if m.w.holder(decl) == 0 && d.kind == lang::Dk.Function {
+        if m.native_of(d.mods).len() == 0 {
+            let id: u32 = m->instance(Key.of(Ik.Body, decl, pack))
+            if (d.flags & lang::D_LOCAL) == 0 {
+                return m->code_value(id, of)
+            }
+            m->prepare(decl)
+            let context: Val = m->make_context(d.node)
+            if context.form == Vf.Nothing {
+                return m->code_value(id, of)
+            }
+            let at: u32 = m.c->number(i64(m.entries[usize(id)]))
+            if context.end != 0 {
+                m->cancel(context.end)
+                return m->owed(Val.words(of, [at, context.v[0]]))
+            }
+            return Val.words(of, [at, context.v[0]])
+        }
+    }
+    var key: Key = Key.of(Ik.Plain, decl, pack)
+    key.type = self_type
+    key.b = of
+    let empty: bool = is_static(d) || d.kind == lang::Dk.Init || d.kind == lang::Dk.Case
+    if empty || self.form == Vf.Nothing {
+        return m->code_value(m->instance(key), of)
+    }
+    key.kind = Ik.Bound
+    let held: Val = m->solid(self)
+    key.node = held.type
+    return m->holding(m->instance(key), held, of)
+}
+
+// ---- calls of values ----
+
+fn (m: mut Maker)->call_value(f: Val, args: List<Val>, mark: u32) Val {
+    let type: u32 = f.type
+    let result: u32 = m.w.types.result(type)
+    if f.form == Vf.Closure && m->opens(f) {
+        return m->finish_call(m->expand_closure(f, args, result), mark)
+    }
+    let one: Val = m->loaded(m->solid(f))
+    var list = List<u32>.new()
+    for a in args {
+        m->pass(mut list, a)
+    }
+    list->push(one.v[1])
+    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
+    let t = Target{ kind: Tk.Address, at: one.v[0], cell: 0, word: 0 }
+    return m->finish_call(m->emit_call(t, own list, result, throws), mark)
+}
+
+// Whether the body of a closure is put in place of its call.
+fn (m: mut Maker)->opens(f: Val) bool {
+    if m.active.len() >= DEEPEST {
+        return false
+    }
+    if f.bare {
+        return true
+    }
+    let n: lang::Node = m.w.node(f.node)
+    if m.w.p.tree.count(m.w.field(n.a, lang::CL_CAPTURES)) > 0 {
+        return false
+    }
+    let key: u64 = (u64(m.frames[f.frame].id) << 32) | u64(f.node)
+    if m.opened.contains(key) && n.end - n.at > 160 {
+        return false
+    }
+    m.opened->add(key)
+    return true
+}
+
+fn (m: mut Maker)->expand_closure(f: Val, args: []Val, result: u32) Val {
+    let at: usize = m.at
+    let node: u32 = m.node
+    m.active->push(0)
+    if f.bare {
+        m.at = f.frame
+        let v: Val = m->expr_to(f.node, result)
+        let out: Val = m->owed(m->take(v))
+        m.at = at
+        m.node = node
+        m.active->pop()
+        return out
+    }
+    let around: Frame = m.frames[f.frame]
+    let frame: usize = m->push_frame(around.decl, around.g, around.pack, around.self_type)
+    m.frames[frame].inst = around.inst
+    m.frames[frame].outer = f.frame
+    m.frames[frame].context = around.context
+    m.frames[frame].base = m.mark()
+    let own_type: u32 = m->type_of_node(f.node)
+    m.frames[frame].result = m.w.types.result(own_type)
+    m.frames[frame].exit = m.c->label()
+    m->bind_closure_params(f.node, args)
+    let v: Val = m->closure_body(f.node)
+    m.at = at
+    m.node = node
+    m.active->pop()
+    return v.as_type(result)
+}
+
+// The names of a closure's parameters.
+fn (m: mut Maker)->bind_closure_params(node: u32, args: []Val) {
+    var given = List<Val>.new()
+    if (m.w.facts[usize(node)].flags & lang::FACT_SPLAT) != 0 && args.len() == 1 {
+        // One tuple, and a name for each part of it
+        for i in 0..<(usize(m.w.types.at(args[0].type).count) / 2) {
+            given->push(m->part_number(args[0], i))
+        }
+    } else {
+        given->append(args)
+    }
+    let params: u32 = m.w.field(m.w.node(node).a, lang::CL_PARAMETERS)
+    let type: u32 = m->type_of_node(node)
+    for i in 0..<given.len() {
+        given[i].end = 0
+        if given.len() == m.w.types.arity(type) {
+            let of: u32 = m.w.types.param(type, i)
+            if (m.w.types.param_flags(type, i) & lang::ARG_VARIADIC) == 0 {
+                given[i].type = of
+            }
+        }
+    }
+    for i in 0..<m.w.p.tree.count(params) {
+        let decl: u32 = m.local_at(m.w.p.tree.item(params, i))
+        if decl != 0 && i < given.len() {
+            m->bind(decl, given[i], given[i].form != Vf.Memory || !given[i].shaky)
+        }
+    }
+    var at: u32 = m.w.facts[usize(node)].pick
+    for at != 0 {
+        let p: lang::Pick = m.w.picks[usize(at)]
+        if p.how == lang::HOW_LOCAL && usize(p.base) < given.len() {
+            let v: Val = given[usize(p.base)]
+            m->bind(p.decl, v, v.form != Vf.Memory || !v.shaky)
+        }
+        at = p.next
+    }
+}
+
+fn (m: mut Maker)->closure_body(node: u32) Val {
+    return m->run_block(m.w.field(m.w.node(node).a, lang::CL_BLOCK))
+}

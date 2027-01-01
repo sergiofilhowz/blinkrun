@@ -1,4 +1,4 @@
-@_exported import BlinkrunFoundation
+@_exported import Foundation
 
 // Keyboards. There is one when the simulated phone has a physical keyboard; pads and mice, none.
 

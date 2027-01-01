@@ -1,0 +1,218 @@
+import c
+import std::ptr
+
+// Memory by its address. What generated code works on is all outside of what Kova keeps.
+
+#c(never_blocks)
+pub fn get64(at: u64) u64 {
+    return c::sw_get64(at)
+}
+
+#c(never_blocks)
+pub fn get32(at: u64) u32 {
+    return c::sw_get32(at)
+}
+
+#c(never_blocks)
+pub fn get16(at: u64) u16 {
+    return c::sw_get16(at)
+}
+
+#c(never_blocks)
+pub fn get8(at: u64) u8 {
+    return c::sw_get8(at)
+}
+
+#c(never_blocks)
+pub fn set64(at: u64, x: u64) {
+    c::sw_set64(at, x)
+}
+
+#c(never_blocks)
+pub fn set32(at: u64, x: u32) {
+    c::sw_set32(at, x)
+}
+
+#c(never_blocks)
+pub fn set16(at: u64, x: u16) {
+    c::sw_set16(at, x)
+}
+
+#c(never_blocks)
+pub fn set8(at: u64, x: u8) {
+    c::sw_set8(at, x)
+}
+
+// The two may overlap.
+#c(never_blocks)
+pub fn move_bytes(to: u64, from: u64, count: u64) {
+    c::sw_move(to, from, count)
+}
+
+#c(never_blocks)
+pub fn fill(at: u64, byte: u8, count: u64) {
+    c::sw_fill(at, byte, count)
+}
+
+#c(never_blocks)
+pub fn compare(a: u64, b: u64, count: u64) i32 {
+    return c::sw_compare(a, b, count)
+}
+
+#c(never_blocks)
+pub fn put(to: u64, bytes: []u8) {
+    if bytes.len() > 0 {
+        c::sw_put(to, ptr::of(bytes[0]), u64(bytes.len()))
+    }
+}
+
+// The bytes at an address, after those of `out`
+#c(never_blocks)
+pub fn take(from: u64, count: u64, out: mut List<u8>) {
+    if count == 0 {
+        return
+    }
+    let at: usize = out.len()
+    out->append(List<u8>.filled(usize(count), 0))
+    c::sw_take(ptr::of(mut out[at]), from, count)
+}
+
+#c(never_blocks)
+pub fn pages(bytes: u64, code: bool) u64 {
+    let at: u64 = c::sw_pages(bytes, code)
+    if at == 0 {
+        panic("no memory")
+    }
+    return at
+}
+
+#c(never_blocks)
+pub fn give_pages(at: u64, bytes: u64) {
+    c::sw_give_pages(at, bytes)
+}
+
+#c(never_blocks)
+pub fn guard(at: u64, bytes: u64) {
+    c::sw_guard(at, bytes)
+}
+
+// Calls code with two words.
+#c(never_blocks)
+pub fn enter(code: u64, a: u64, b: u64) u64 {
+    return c::sw_enter(code, a, b)
+}
+
+// The bits of a number as a `Float`
+#c(never_blocks)
+pub fn f32_bits(x: f64) u32 {
+    return c::sw_f32_bits(x)
+}
+
+// Where the state of the program that this thread runs is
+#c(never_blocks)
+pub fn here() u64 {
+    return c::sw_here()
+}
+
+#c(never_blocks)
+pub fn be_here(at: u64) {
+    c::sw_be_here(at)
+}
+
+// Gives the memory of whole pages back; they are zeros when they are read again.
+#c(never_blocks)
+pub fn forget(at: u64, bytes: u64) {
+    c::sw_forget(at, bytes)
+}
+
+// The address of a function that generated code calls with one word, or as many as the number says
+#c(never_blocks)
+pub fn at1(f: c fn(u64) u64) u64 {
+    return c::sw_at1(f)
+}
+
+#c(never_blocks)
+pub fn at2(f: c fn(u64, u64) u64) u64 {
+    return c::sw_at2(f)
+}
+
+#c(never_blocks)
+pub fn at3(f: c fn(u64, u64, u64) u64) u64 {
+    return c::sw_at3(f)
+}
+
+#c(never_blocks)
+pub fn at4(f: c fn(u64, u64, u64, u64) u64) u64 {
+    return c::sw_at4(f)
+}
+
+#c(never_blocks)
+pub fn at5(f: c fn(u64, u64, u64, u64, u64) u64) u64 {
+    return c::sw_at5(f)
+}
+
+#c(never_blocks)
+pub fn at6(f: c fn(u64, u64, u64, u64, u64, u64) u64) u64 {
+    return c::sw_at6(f)
+}
+
+#c(never_blocks)
+pub fn at8(f: c fn(u64, u64, u64, u64, u64, u64, u64, u64) u64) u64 {
+    return c::sw_at8(f)
+}
+
+// ---- numbers and clocks ----
+
+// A `Float` by its bits
+#c(never_blocks)
+pub fn f64_of(bits: u32) f64 {
+    return c::sw_f64_of(bits)
+}
+
+// `x` times a power of two
+#c(never_blocks)
+pub fn scale(x: f64, by: i64) f64 {
+    return c::sw_scale(x, by)
+}
+
+#c(never_blocks)
+pub fn fmod(x: f64, y: f64) f64 {
+    return c::sw_fmod(x, y)
+}
+
+#c(never_blocks)
+pub fn remainder(x: f64, y: f64) f64 {
+    return c::sw_remainder(x, y)
+}
+
+#c(never_blocks)
+pub fn fma(x: f64, y: f64, z: f64) f64 {
+    return c::sw_fma(x, y, z)
+}
+
+// Nanoseconds since the machine began, or since 1970
+#c(never_blocks)
+pub fn clock(real: bool) u64 {
+    return c::sw_clock(real)
+}
+
+// A number that nobody can foresee
+#c(never_blocks)
+pub fn chance() u64 {
+    return c::sw_chance()
+}
+
+// One of the kernel's own calls. What goes wrong is below zero. A call that waits has the program
+// wait: it has one thread.
+#c(never_blocks)
+pub fn system(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) u64 {
+    return c::sw_system(n, a, b, c, d, e, f)
+}
+
+// ---- a program that goes wrong ----
+
+// Has what stops a program noted in the eight words at an address: see `c.h`.
+#c(never_blocks)
+pub fn watch(words: u64) {
+    c::sw_watch(words)
+}

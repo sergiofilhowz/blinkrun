@@ -1,0 +1,549 @@
+import std
+import swiftc::code
+import swiftc::lang
+import swiftc::raw
+
+// From checked Swift to instructions. A function is made when it is first called, for the types it
+// is called with, so all types are known here: no type has a parameter in it, and no `some`.
+
+// What an instance is made of.
+pub enum Ik implements std::Equality, std::Hash {
+    // A function, an `init` or the function of an operator, as its body says
+    Body,
+    Getter,
+    Setter,
+    // The address that `unsafeAddress` and `unsafeMutableAddress` give
+    Address,
+    // type: the class; makes an object of it and calls the `init`
+    New,
+    // node: the closure
+    Closure,
+    // node: an expression that is a closure by itself
+    Later,
+    // type: gives the value that it holds
+    Held,
+    // A function whose `self` is what the closure holds
+    Bound,
+    // `Type.method`: takes the `self`, gives a closure
+    Curried,
+    // The function by itself, for who calls it as a value
+    Plain,
+    // type: the type that is behind the `any`; b: the `any` type
+    Witness,
+    WitnessGetter,
+    WitnessSetter,
+    // The same for a generic function that is given an `any`; type: what is in it, b: `Self`
+    Open,
+    // type: from, b: to; a closure that holds another one
+    Convert,
+    // The same for a value that it is given
+    ConvertValue,
+    // type: from, b: to; gives the optional of `to`
+    Cast,
+    // The first value of a variable outside of bodies
+    Initial,
+    // type: ends an object of that type, of which nobody knows any more
+    End,
+    // type: ends, or copies, a value at an address
+    EndAt,
+    CopyAt,
+    // A key path's part; node: the key path, b: 0 reads, 1 writes, 2 puts
+    PathRead,
+    PathWrite,
+    PathPut,
+    // A method of a class, found by its name: type: the class, b: the type of the function that
+    // this is, node: 0 calls, 1 reads a variable, 2 writes it
+    Message,
+    // The program itself: the statements of its main file
+    Main,
+}
+
+pub struct Key implements std::Equality, std::Hash {
+    pub kind: Ik,
+    pub decl: u32,
+    pub node: u32,
+    pub pack: u32,
+    pub type: u32,
+    pub b: u32,
+}
+
+pub struct Inst {
+    pub key: Key,
+    pub made: bool,
+    // Where its code is
+    pub at: u64,
+    pub size: u32,
+}
+
+// The types given for all the parameters, and which one of `count` is at hand; `whole` is 0 outside
+// of a `repeat`.
+pub struct Each {
+    pub whole: u32,
+    pub at: usize,
+    pub count: usize,
+}
+
+pub struct Maker {
+    pub w: lang::Program,
+    pub c: code::Code,
+    pub insts: List<Inst>,
+    inst_at: Map<Key, u32>,
+    // Where each instance's code is; until it is made, where it is made
+    pub entries: List<u64>,
+    pub layouts: List<Layout>,
+    layout_at: Map<u32, u32>,
+    fields: List<FieldAt>,
+    cases: List<CaseAt>,
+    // type: what is known of it while running
+    infos: Map<u32, u64>,
+    pub info_types: Map<u64, u32>,
+    // Constant data that never moves
+    pub data: Store,
+    // Declarations whose bodies are checked
+    checked: List<bool>,
+    // Texts of the program by their address
+    texts: Map<String, u64>,
+    globals: Map<u32, u64>,
+    revealed: Map<u32, u32>,
+    // Of a declaration and its arguments: which one is an `any` to be opened, + 1
+    to_open: Map<u64, u32>,
+    witnesses: Map<Key, Found>,
+    // For each call or macro, the parameter each argument goes to: a list in `lists`
+    fits: Map<u32, u32>,
+    // The value of the `let (a, b) = …` whose names are being given theirs, and which that is; or 0
+    whole: Val,
+    whole_of: u32,
+    // Which of the types of a parameter pack is meant, in a `repeat`
+    each: Each,
+    lists: List<u32>,
+    // Closures and local functions: what they see of what is around them, and whether they stay
+    seen: Map<u32, u32>,
+    named: Map<u32, u32>,
+    staying: Map<u32, bool>,
+    // What stands for the `@autoclosure` around a closure
+    around: Map<u32, u32>,
+    boxed: Map<u32, bool>,
+    scanned: List<bool>,
+    // Calls in the runtime by their name
+    pub runtime: Map<String, u64>,
+    pub ids: Ids,
+    pub questions: List<Question>,
+    question_at: Map<Question, u32>,
+    // ---- the function that is being made ----
+    frames: List<Frame>,
+    // The frame that names are looked up in
+    at: usize,
+    binds: Map<u64, Bind>,
+    // Fields that the `init` of a frame has set
+    set: Set<u64>,
+    ends: List<End>,
+    top: u32,
+    pads: List<u32>,
+    placed: List<u32>,
+    error_type: u32,
+    error_word: u32,
+    loops: List<Loop>,
+    node: u32,
+    serial: u32,
+    pub problems: List<String>,
+    chains: List<ChainEnd>,
+    writes: List<u32>,
+    all_writes: List<Write>,
+    // An operator's chain is there already.
+    chaining: bool,
+    // Functions that are being put in place of their calls
+    active: List<u32>,
+    inlined: Map<u32, bool>,
+    // Closures whose body was put in place of a call once
+    opened: Set<u64>,
+    // The accessor that is being put in place of a call
+    expanding: u32,
+    // What the setter that is being made gets
+    setting: Val,
+    // Names of members that some class overrides
+    overrides: Set<u32>,
+    know_overrides: bool,
+    empties: Map<u32, u64>,
+    // Where calls go to code that isn't made yet: a few bytes for each, which say which it is
+    pub doors: Store,
+    pub make_stub: u64,
+}
+
+// The types that are asked for again and again
+pub struct Ids {
+    pub int: u32,
+    pub truth: u32,
+    pub string: u32,
+    pub double: u32,
+    pub never: u32,
+    pub any_error: u32,
+}
+
+// What is looked for by the type of what is behind an `any` or a class: which code it is for each.
+pub enum Qk implements std::Equality, std::Hash {
+    // decl: requirement of a protocol, type: the `any` type
+    Witness,
+    WitnessGetter,
+    WitnessSetter,
+    // decl: a member of a class that may be overridden
+    Method,
+    Getter,
+    Setter,
+    // `T.init` of a class that is known only while running
+    New,
+    // b: to which type
+    Cast,
+    // A generic function that is given an `any` for a type that has to conform
+    Open,
+}
+
+pub struct Question implements std::Equality, std::Hash {
+    pub kind: Qk,
+    pub decl: u32,
+    pub pack: u32,
+    pub type: u32,
+}
+
+// Where a program keeps what is constant, next to its code: an instruction reaches it.
+pub struct Store {
+    pub at: u64,
+    pub end: u64,
+}
+
+pub fn (s: mut Store)->room(bytes: u64, align: u64) u64 {
+    let at: u64 = (s.at + align - 1) & ~(align - 1)
+    if at + bytes > s.end {
+        panic("the program is too large")
+    }
+    s.at = at + bytes
+    return at
+}
+
+pub struct Found {
+    pub decl: u32,
+    pub pack: u32,
+    // The type it is found in
+    pub type: u32,
+}
+
+pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
+    var m = Maker{
+        w: own w,
+        c: code::Code.new(),
+        insts: List<Inst>.new(),
+        inst_at: Map<Key, u32>.new(),
+        entries: List<u64>.new(),
+        layouts: List<Layout>.new(),
+        layout_at: Map<u32, u32>.new(),
+        fields: List<FieldAt>.new(),
+        cases: List<CaseAt>.new(),
+        infos: Map<u32, u64>.new(),
+        info_types: Map<u64, u32>.new(),
+        data: data,
+        checked: List<bool>.new(),
+        texts: Map<String, u64>.new(),
+        globals: Map<u32, u64>.new(),
+        revealed: Map<u32, u32>.new(),
+        to_open: Map<u64, u32>.new(),
+        witnesses: Map<Key, Found>.new(),
+        fits: Map<u32, u32>.new(),
+        whole: Val.nothing(lang::T_VOID),
+        whole_of: 0,
+        each: Each{ whole: 0, at: 0, count: 0 },
+        lists: List<u32>.new(),
+        seen: Map<u32, u32>.new(),
+        named: Map<u32, u32>.new(),
+        staying: Map<u32, bool>.new(),
+        around: Map<u32, u32>.new(),
+        boxed: Map<u32, bool>.new(),
+        scanned: List<bool>.new(),
+        runtime: Map<String, u64>.new(),
+        ids: Ids{ int: 0, truth: 0, string: 0, double: 0, never: 0, any_error: 0 },
+        questions: List<Question>.new(),
+        question_at: Map<Question, u32>.new(),
+        frames: List<Frame>.new(),
+        at: 0,
+        binds: Map<u64, Bind>.new(),
+        set: Set<u64>.new(),
+        ends: List<End>.new(),
+        top: 0,
+        pads: List<u32>.new(),
+        placed: List<u32>.new(),
+        error_type: 0,
+        error_word: 0,
+        loops: List<Loop>.new(),
+        node: 0,
+        serial: 0,
+        problems: List<String>.new(),
+        chains: List<ChainEnd>.new(),
+        writes: List<u32>.new(),
+        all_writes: List<Write>.new(),
+        chaining: false,
+        active: List<u32>.new(),
+        inlined: Map<u32, bool>.new(),
+        opened: Set<u64>.new(),
+        expanding: 0,
+        setting: Val.nothing(lang::T_VOID),
+        overrides: Set<u32>.new(),
+        know_overrides: false,
+        empties: Map<u32, u64>.new(),
+        doors: doors,
+        make_stub: 0,
+    }
+    m.lists->push(0)
+    m.ids.int = m->core(lang::W_BIG_INT)
+    m.ids.truth = m->core(lang::W_BIG_BOOL)
+    m.ids.string = m->core(lang::W_BIG_STRING)
+    m.ids.double = m->core(lang::W_BIG_DOUBLE)
+    m.ids.never = m->core(lang::W_BIG_NEVER)
+    m.ids.any_error = m.w->any_error()
+    return m
+}
+
+pub fn (m: mut Maker)->core(name: u32) u32 {
+    return m.w->core_of(name, [])
+}
+
+// ---- instances ----
+
+pub fn (m: mut Maker)->instance(key: Key) u32 {
+    let known: ?u32 = m.inst_at.get(key)
+    if known != null {
+        return known
+    }
+    let id: u32 = u32(m.insts.len())
+    m.insts->push(Inst{ key: key, made: false, at: 0, size: 0 })
+    m.entries->push(m->door(id))
+    m.inst_at->put(key, id)
+    return id
+}
+
+// `mov r11d, id; jmp make_stub`
+fn (m: mut Maker)->door(id: u32) u64 {
+    let at: u64 = m.doors->room(16, 16)
+    raw::set8(at, 0x41)
+    raw::set8(at + 1, 0xBB)
+    raw::set32(at + 2, id)
+    raw::set8(at + 6, 0xE9)
+    raw::set32(at + 7, u32.wrap(m.make_stub -% (at + 11)))
+    return at
+}
+
+pub fn Key.of(kind: Ik, decl: u32, pack: u32) Key {
+    return Key{ kind: kind, decl: decl, node: 0, pack: pack, type: 0, b: 0 }
+}
+
+pub fn Key.for_type(kind: Ik, type: u32, b: u32) Key {
+    return Key{ kind: kind, decl: 0, node: 0, pack: 0, type: type, b: b }
+}
+
+pub fn (m: mut Maker)->question(q: Question) u32 {
+    let known: ?u32 = m.question_at.get(q)
+    if known != null {
+        return known
+    }
+    let id: u32 = u32(m.questions.len())
+    m.questions->push(q)
+    m.question_at->put(q, id)
+    return id
+}
+
+pub fn (m: mut Maker)->say(text: String) {
+    let at: String = m.w.place_of(m.w.node(m.node).at)
+    if m.problems.len() < 1000 {
+        m.problems->push("${at}: ${text}")
+    }
+}
+
+// ---- types ----
+
+// Makes sure that the body of a declaration is checked, and all that is said of its nodes there.
+pub fn (m: mut Maker)->check(decl: u32) {
+    let i: usize = usize(decl)
+    if m.checked.len() <= i {
+        let more: usize = m.w.decls.len() - m.checked.len()
+        m.checked->append(List<bool>.filled(more, false))
+    }
+    if m.checked[i] {
+        return
+    }
+    m.checked[i] = true
+    let d: lang::Decl = m.w.decl(decl)
+    if (d.flags & lang::D_LOCAL) != 0 && d.parent != 0 {
+        // What is around it says what it sees.
+        m->check(d.parent)
+    }
+    let before: usize = m.w.problems.len()
+    m.w->check(decl)
+    // What is inside of it is seen by it.
+    for m.w.inner.len() > 0 {
+        let inner: u32 = m.w.inner->pop() ?? 0
+        if !m.w.decl(inner).kind.is_type() {
+            m->check(inner)
+        }
+    }
+    for k in before..<m.w.problems.len() {
+        let at: String = m.w.place_of(m.w.problems[k].at)
+        m.problems->push("${at}: ${m.w.problems[k].text}")
+    }
+}
+
+// A type as it is where the parameters of `g` are the types in `pack`.
+pub fn (m: mut Maker)->type_with(type: u32, g: u32, pack: u32, self: u32) u32 {
+    var out: u32 = type
+    if m.w.types.has(out, lang::HAS_PARAM | lang::HAS_PACK | lang::HAS_DYNAMIC) {
+        out = m.w->substitute_self(out, g, pack, lang::NO_GENERICS, self)
+    }
+    return m->plain_type(out)
+}
+
+const HIDDEN: u8 = lang::HAS_OPAQUE | lang::HAS_OPENED | lang::HAS_MEMBER | lang::HAS_DYNAMIC
+
+// The type with each `some` replaced by what it is, and what is inside of an `any` by the `any`.
+pub fn (m: mut Maker)->plain_type(type: u32) u32 {
+    if !m.w.types.has(type, HIDDEN) {
+        return type
+    }
+    let known: ?u32 = m.revealed.get(type)
+    if known != null {
+        return known
+    }
+    let out: u32 = m->reveal(type)
+    m.revealed->put(type, out)
+    return out
+}
+
+fn (m: mut Maker)->reveal(type: u32) u32 {
+    if !m.w.types.has(type, HIDDEN) {
+        return type
+    }
+    let t: lang::Ty = m.w.types.at(type)
+    match t.kind {
+        lang::Kd.Opaque => {
+            m->check(t.a)
+            let key: u64 = (u64(t.a) << 32) | u64(m.w.types.part(type, 0))
+            let hidden: ?u32 = m.w.hidden.get(key)
+            if hidden == null {
+                m->say("it isn't known what `${m.w->show_type(type)}` is")
+                return lang::T_ERROR
+            }
+            let list: List<u32> = m.w.types.list_of(type).clone()
+            let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, list[1..])
+            let g: u32 = m.w->generics_of(t.a)
+            return m->type_with(hidden, g, pack, 0)
+        }
+        lang::Kd.Opened => return m->reveal(t.a)
+        lang::Kd.Dynamic => return m->reveal(t.a)
+        lang::Kd.Member => {
+            let base: u32 = m->reveal(t.a)
+            let name: u32 = m.w.types.part(type, 0)
+            if m.w.types.kind(base) == lang::Kd.Any {
+                return m->reveal(m.w->bound_member(base, name))
+            }
+            return m->reveal(m.w->member_type(base, name, lang::NO_GENERICS))
+        }
+        lang::Kd.Meta, lang::Kd.Inout, lang::Kd.Each => {
+            let of: u32 = m->reveal(t.a)
+            return m.w.types->make(t.kind, of, [])
+        }
+        lang::Kd.Nominal, lang::Kd.Pack => {
+            var list: List<u32> = m.w.types.list_of(type).clone()
+            for i in 0..<list.len() {
+                list[i] = m->reveal(list[i])
+            }
+            return m.w.types->make(t.kind, t.a, list)
+        }
+        lang::Kd.Tuple => {
+            var list: List<u32> = m.w.types.list_of(type).clone()
+            for i in 0..<(list.len() / 2) {
+                list[2 * i + 1] = m->reveal(list[2 * i + 1])
+            }
+            return m.w.types->make(t.kind, 0, list)
+        }
+        lang::Kd.Function => {
+            var list: List<u32> = m.w.types.list_of(type).clone()
+            list[0] = m->reveal(list[0])
+            if list[1] != 0 {
+                list[1] = m->reveal(list[1])
+            }
+            for i in 1..<(list.len() / 2) {
+                list[2 * i] = m->reveal(list[2 * i])
+            }
+            return m.w.types->make(t.kind, t.a, list)
+        }
+        lang::Kd.Any => {
+            var list: List<u32> = m.w.types.list_of(type).clone()
+            for i in 0..<(list.len() / 2) {
+                if list[2 * i + 1] != 0 {
+                    list[2 * i + 1] = m->reveal(list[2 * i + 1])
+                }
+            }
+            var above: u32 = t.a
+            if above != 0 {
+                above = m->reveal(above)
+            }
+            return m.w.types->make(t.kind, above, list)
+        }
+        _ => return type
+    }
+}
+
+// A type that the body being made names.
+pub fn (m: mut Maker)->here(type: u32) u32 {
+    let f: Frame = m.frames[m.at]
+    return m->type_with(type, f.g, f.pack, f.self_type)
+}
+
+// The type of a node of the body being made.
+pub fn (m: mut Maker)->type_of_node(node: u32) u32 {
+    if usize(node) >= m.w.facts.len() {
+        return lang::T_ERROR
+    }
+    return m->here(m.w.facts[usize(node)].type)
+}
+
+// Whether nothing was noted of a node: it names a type, inside of what names another.
+pub fn (m: Maker).is_bare(node: u32) bool {
+    return usize(node) >= m.w.facts.len() || m.w.facts[usize(node)].type == 0
+}
+
+pub fn (m: mut Maker)->pack_here(pack: u32) u32 {
+    if pack == 0 {
+        return m.w.types->make(lang::Kd.Pack, 0, [])
+    }
+    return m->here(pack)
+}
+
+pub fn (m: mut Maker)->pack_of(type: u32) u32 {
+    let list: List<u32> = m.w.types.list_of(type).clone()
+    return m.w.types->make(lang::Kd.Pack, 0, list)
+}
+
+pub fn (m: Maker).kind_of(type: u32) lang::Kd {
+    return m.w.types.kind(type)
+}
+
+// The declaration of a type that has one, or 0.
+pub fn (m: Maker).decl_of(type: u32) u32 {
+    let t: lang::Ty = m.w.types.at(type)
+    if t.kind == lang::Kd.Nominal {
+        return t.a
+    }
+    return 0
+}
+
+pub fn (m: Maker).is_class(type: u32) bool {
+    let d: u32 = m.decl_of(type)
+    return d != 0 && m.w.decl(d).kind.is_class()
+}
+
+// The text of `@_native("…")`, or none
+pub fn (m: Maker).native_of(mods: u32) String {
+    let a: u32 = m.w.attribute_of(mods, lang::W_X_NATIVE)
+    if a == 0 {
+        return ""
+    }
+    let list: u32 = m.w.node(a).b
+    let text: lang::Node = m.w.node(m.w.node(m.w.p.tree.item(list, 0)).b)
+    return m.w.p.src[usize(text.a)..<usize(text.b)].clone()
+}

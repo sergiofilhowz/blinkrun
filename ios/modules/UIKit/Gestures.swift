@@ -19,9 +19,8 @@ extension UIGestureRecognizerDelegate {
     public func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive event: UIEvent) -> Bool { true }
 }
 
-@MainActor @preconcurrency open class UIGestureRecognizer: NSObject, KeyValueObserving {
+@MainActor @preconcurrency open class UIGestureRecognizer: NSObject {
     public nonisolated enum State: Int, Sendable { case possible, began, changed, ended, cancelled, failed; public static let recognized = State.ended }
-    public nonisolated let watchers = KeyWatchers()
     private final class Told { weak var target: AnyObject?; let action: Selector; init(_ t: AnyObject?, _ a: Selector) { (target, action) = (t, a) } }
     private var told: [Told] = []
     weak var on: UIView?

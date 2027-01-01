@@ -40,7 +40,7 @@ import CoreGraphics
         (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, .both)
         l.add(s, forKey: "swing " + key)
     }
-    func after(_ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + lasts, execute: f) }
+    func after(_ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + lasts, execute: { f() }) }
 }
 
 /// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.

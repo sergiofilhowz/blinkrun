@@ -1,0 +1,249 @@
+request new: ["http://a.b/c?d=e", "GET", "60.0", "0", "nil", "-1", "true", "false", "true", "0", "nil"]
+request changed: ["http://a.b/c?d=e", "POST", "5.0", "1", "[]", "2", "true", "false", "true", "0", "nil"]
+request method 'get': GET
+request method 'Post': POST
+request method 'patch': patch
+request method 'PATCH': PATCH
+request method 'custom': custom
+request method 'Custom': Custom
+request method '': 
+request method 'delete': DELETE
+request method 'query': query
+request method 'head': HEAD
+request method 'options': OPTIONS
+request method 'put': PUT
+request method 'trace': trace
+request method 'connect': CONNECT
+request no method: GET
+request fields: ["[Two=c, x-one=a,b]", "a,b", "nil"]
+request set again: [Two=c, x-ONE=z]
+request unset: [Two=c]
+request empty: [Two=c, empty=]
+request all of them: [Two=c, a=1, empty=]
+request none of them: [Two=c, a=1, empty=]
+request known: [Content-Length=5, Content-Type=text/plain, Two=c, a=1, empty=]
+request equal: [true, true]
+request not equal: false
+request another time: true
+request another field: false
+request another body: true
+request from the class: ["http://n", "PUT", "[K=v]", "http://n"]
+request same but url: false
+request same but policy: false
+request same but main: false
+request same but cookies: false
+request same but cell: false
+request same but net: true
+request same but pipe: true
+request same but for case: true
+request written: [Accept=v, Authorization=v, Etag=v, User-Agent=v, Www-Authenticate=v, X-Api-key=v, accept-charset=v, b=a, retry-after=v]
+answer plain text/plain: ["http://a.b/dir/file.txt?x=1", "text/plain", "5", "utf-8", "file.txt"]
+answer plain nil: ["http://a.b/dir/file.txt?x=1", "application/octet-stream", "-1", "nil", "file.txt"]
+answer plain image/png: ["http://a.b/dir/file.txt?x=1", "image/png", "0", "nil", "file.txt.png"]
+answer plain text/html: ["http://a.b/dir/file.txt?x=1", "text/html", "7", "latin1", "file.txt.html"]
+answer plain application/json: ["http://a.b/dir/file.txt?x=1", "application/json", "1", "nil", "file.txt.json"]
+answer plain application/x-unknown: ["http://a.b/dir/file.txt?x=1", "application/x-unknown", "1", "nil", "file.txt"]
+answer name http://a.b/: ["a.b.html", "a.b"]
+answer name http://a.b: ["Unknown.html", "Unknown"]
+answer name http://a.b/x: ["x.html", "x"]
+answer name http://a.b/x/: ["x.html", "x"]
+answer name http://a.b/x.png: ["x.png.html", "x.png"]
+answer name http://a.b/%20y%2F.gz: [" y-.gz.html", " y-.gz"]
+answer name file:///q/z.txt: ["z.txt.html", "z.txt"]
+answer name http://a.b/x.y.z: ["x.y.z.html", "x.y.z"]
+answer ending of text/plain: b.txt
+answer ending of text/html: b.html
+answer ending of text/css: b.css
+answer ending of text/csv: b.csv
+answer ending of text/javascript: b.js
+answer ending of application/javascript: b
+answer ending of application/json: b.json
+answer ending of application/pdf: b.pdf
+answer ending of application/zip: b.zip
+answer ending of application/gzip: b.gz
+answer ending of application/x-gzip: b.gz
+answer ending of application/xml: b.xml
+answer ending of text/xml: b.xml
+answer ending of image/png: b.png
+answer ending of image/jpeg: b.jpeg
+answer ending of image/gif: b.gif
+answer ending of image/webp: b.webp
+answer ending of image/svg+xml: b.svg
+answer ending of image/heic: b.heic
+answer ending of image/tiff: b.tiff
+answer ending of audio/mpeg: b.mp3
+answer ending of audio/mp4: b.mp4
+answer ending of audio/wav: b.wav
+answer ending of audio/x-wav: b.wav
+answer ending of audio/aac: b.aac
+answer ending of video/mp4: b.mp4
+answer ending of video/quicktime: b.mov
+answer ending of video/webm: b.webm
+answer ending of application/octet-stream: b
+answer ending of application/x-tar: b.tar
+answer ending of text/markdown: b.md
+answer ending of text/x-swift: b
+answer ending of application/rtf: b
+answer ending of application/msword: b.doc
+answer ending of application/vnd.openxmlformats-officedocument.wordprocessingml.document: b.docx
+answer ending of font/ttf: b.ttf
+answer ending of text/calendar: b.ics
+answer ending of text/vcard: b.vcf
+answer ending of application/x-yaml: b.yml
+answer ending of text/yaml: b
+answer ending of application/x-sh: b
+answer ending of TEXT/HTML: b.html
+answer ending http://a/b.htm: ["b.htm", "b.htm.jpeg", "b.htm.txt", "b.htm"]
+answer ending http://a/b.html: ["b.html", "b.html.jpeg", "b.html.txt", "b.html"]
+answer ending http://a/b.jpg: ["b.jpg.html", "b.jpg", "b.jpg.txt", "b.jpg"]
+answer ending http://a/b.JPG: ["b.JPG.html", "b.JPG", "b.JPG.txt", "b.JPG"]
+answer ending http://a/b.txt: ["b.txt.html", "b.txt.jpeg", "b.txt", "b.txt"]
+answer ending http://a/x:y: ["x-y.html", "x-y.jpeg", "x-y.txt", "x-y"]
+answer ending http://a/.b: ["b.html", "b.jpeg", "b.txt", "b"]
+answer ending http://a//: ["Unknown.html", "Unknown.jpeg", "Unknown.txt", "Unknown"]
+answer ending http://a:80/: ["a.html", "a.jpeg", "a.txt", "a"]
+answer ending file:///: ["Unknown", "Unknown", "Unknown", "Unknown"]
+answer name of 'attachment; filename="a.txt"': a.txt
+answer name of 'attachment; filename=a.html': a.html
+answer name of 'attachment; filename="a/b\\c:d"': a_bc_d
+answer name of 'attachment; filename="...a"': a
+answer name of 'attachment': c.html
+answer name of 'attachment; filename=""': c.html
+answer name of 'attachment; FILENAME=a': c.html
+answer name of 'filename=a': c.html
+answer name of 'attachment; filename = "a b" ; x=y': a b
+answer name of 'attachment; filename*=utf-8'en'%e2%82%ac; filename="e"': €
+answer name of 'attachment; filename="%41.txt"': %41.txt
+answer name of 'attachment; filename="é.txt"': é.txt
+answer http one: ["200", "text/html", "12", "utf-8", "file.txt.html", "[Content-Length=12, Content-Type=text/html; charset=UTF-8, X-a=b]", "text/html; charset=UTF-8", "nil", "text/html; charset=UTF-8", "nil"]
+answer http lower: ["200", "text/html", "0", "\"iso-8859-1\"", "file.txt.html", "[Content-Length=0, Content-Type=Text/HTML;charset=\"iso-8859-1\"; x=y, Etag=\"e\"]", "Text/HTML;charset=\"iso-8859-1\"; x=y", "nil", "Text/HTML;charset=\"iso-8859-1\"; x=y", "nil"]
+answer http odd: ["200", "junk", "0", "nil", "file.txt", "[Content-Length=abc, Content-Type=junk]", "junk", "nil", "junk", "nil"]
+answer http none: ["200", "nil", "-1", "nil", "file.txt", "[]", "nil", "nil", "nil", "nil"]
+answer http named: ["200", "nil", "-1", "nil", "a b.txt", "[Content-Disposition=attachment; filename=\"a b.txt\", Content-Length=-4]", "nil", "nil", "nil", "nil"]
+answer http bare name: ["200", "nil", "-1", "nil", "q.pdf", "[Content-Disposition=inline; filename=q.pdf]", "nil", "nil", "nil", "nil"]
+answer http path name: ["200", "nil", "-1", "nil", "_x_y.txt", "[Content-Disposition=attachment; filename=\"../x/y.txt\"]", "nil", "nil", "nil", "nil"]
+answer http star: ["200", "nil", "-1", "nil", "naïve.txt", "[Content-Disposition=attachment; filename*=UTF-8\'\'na%C3%AFve.txt]", "nil", "nil", "nil", "nil"]
+answer http encoded: ["200", "application/json", "5", "nil", "file.txt.json", "[Content-Encoding=gzip, Content-Length=5, Content-Type=application/json]", "application/json", "nil", "application/json", "nil"]
+answer http spaces: ["200", "text/plain", "7", "nil", "file.txt", "[Content-Length= 7 , Content-Type=  text/plain  ; charset = utf-8]", "  text/plain  ; charset = utf-8", "nil", "  text/plain  ; charset = utf-8", "nil"]
+answer http two: ["200", "nil", "-1", "nil", "file.txt", "[x-a=1]", "nil", "nil", "nil", "nil"]
+answer bare: ["404", "0", "-1", "nil"]
+answer same: false
+answer code 99: server error
+answer code 100: continue
+answer code 101: switching protocols
+answer code 102: informational
+answer code 103: informational
+answer code 104: informational
+answer code 199: informational
+answer code 200: no error
+answer code 201: created
+answer code 202: accepted
+answer code 203: non-authoritative information
+answer code 204: no content
+answer code 205: reset content
+answer code 206: partial content
+answer code 207: success
+answer code 208: success
+answer code 225: success
+answer code 226: success
+answer code 227: success
+answer code 299: success
+answer code 300: multiple choices
+answer code 301: moved permanently
+answer code 302: found
+answer code 303: see other
+answer code 304: not modified
+answer code 305: needs proxy
+answer code 306: redirected
+answer code 307: temporarily redirected
+answer code 308: redirected
+answer code 309: redirected
+answer code 399: redirected
+answer code 400: bad request
+answer code 401: unauthorized
+answer code 402: payment required
+answer code 403: forbidden
+answer code 404: not found
+answer code 405: method not allowed
+answer code 406: unacceptable
+answer code 407: proxy authentication required
+answer code 408: request timed out
+answer code 409: conflict
+answer code 410: no longer exists
+answer code 411: length required
+answer code 412: precondition failed
+answer code 413: request too large
+answer code 414: requested URL too long
+answer code 415: unsupported media type
+answer code 416: requested range not satisfiable
+answer code 417: expectation failed
+answer code 418: client error
+answer code 419: client error
+answer code 420: client error
+answer code 421: client error
+answer code 422: client error
+answer code 423: client error
+answer code 424: client error
+answer code 425: client error
+answer code 426: client error
+answer code 427: client error
+answer code 428: client error
+answer code 429: client error
+answer code 430: client error
+answer code 431: client error
+answer code 432: client error
+answer code 451: client error
+answer code 499: client error
+answer code 500: internal server error
+answer code 501: unimplemented
+answer code 502: bad gateway
+answer code 503: service unavailable
+answer code 504: gateway timed out
+answer code 505: unsupported version
+answer code 506: server error
+answer code 507: server error
+answer code 508: server error
+answer code 510: server error
+answer code 511: server error
+answer code 599: server error
+answer code 600: 
+answer code 0: server error
+answer code -1: server error
+answer code 700: server error
+cookie 'a=b': ["a|b|www.a.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=b; Path=/': ["a|b|www.a.com|/|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=b; path=/x; domain=.a.com; secure; HttpOnly': []
+cookie 'a=b; Domain=a.com': ["a|b|.a.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=b; expires=Wed, 09 Jun 2100 10:18:14 GMT': ["a|b|www.a.com|/d/e|0|in 400 days|false|false|false|nil|[]|nil"]
+cookie 'a=b; Expires=Wed, 09-Jun-2100 10:18:14 GMT': ["a|b|www.a.com|/d/e|0|in 400 days|false|false|false|nil|[]|nil"]
+cookie 'a=b; Max-Age=-1': ["a|b|www.a.com|/d/e|0|past|false|false|false|nil|[]|nil"]
+cookie 'a=b; SameSite=Lax': ["a|b|www.a.com|/d/e|0|nil|false|false|true|nil|[]|lax"]
+cookie 'a=b; SameSite=Strict': ["a|b|www.a.com|/d/e|0|nil|false|false|true|nil|[]|strict"]
+cookie 'a=b; SameSite=None; Secure': []
+cookie 'a="q r"': ["a|\"q r\"|www.a.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=': ["a||www.a.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie '=b': []
+cookie 'a': []
+cookie '': []
+cookie 'a=b=c': ["a|b=c|www.a.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie ' a = b ': ["a|b|www.a.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=b, c=d': ["a|b|www.a.com|/d/e|0|nil|false|false|true|nil|[]|nil", "c|d|www.a.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=b; expires=Wed, 09 Jun 2100 10:18:14 GMT, c=d; path=/z': ["a|b|www.a.com|/d/e|0|in 400 days|false|false|false|nil|[]|nil", "c|d|www.a.com|/z|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=b; domain=other.com': ["a|b|.other.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=b; version=1; comment=hi': ["a|b|www.a.com|/d/e|1|nil|false|false|true|hi|[]|nil"]
+cookie 'a=b;;;x=y': ["a|b|www.a.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=é': ["a|é|www.a.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=b; expires=junk': ["a|b|www.a.com|/d/e|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=b; Path=x': ["a|b|www.a.com|x|0|nil|false|false|true|nil|[]|nil"]
+cookie 'a=b; samesite=None': ["a|b|www.a.com|/d/e|0|nil|false|false|true|nil|[]|none"]
+cookie safe: ["a|b|a.com|/|0|nil|true|true|true|nil|[]|none", "c|d|a.com|/|0|nil|true|false|true|nil|[]|lax"]
+cookie lower: 0
+cookie sent: [Cookie=a=b; c=d]
+cookie sent none: []
+cookie made whole: n|v|a.com|/|0|nil|false|false|true|nil|[]|nil
+cookie made no path: nil
+cookie made no domain: nil
+cookie made from: n|v|q.r|/|0|nil|false|false|true|nil|[]|nil
+cookie made dates: n|v|.a.com|/|0|in 400 days|true|false|false|nil|[]|nil
+cookie made text date: n|v|a|/|1|nil|false|false|true|nil|[]|nil
+cookie made no value: nil

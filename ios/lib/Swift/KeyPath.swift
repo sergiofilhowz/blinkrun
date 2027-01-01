@@ -1,0 +1,84 @@
+// A path is made by the compiler: what it is made of (so that two can be compared), and the functions that go through it.
+
+struct _PathPart: Hashable {
+    // A number for the property, or -1 for `!`, -2 for `?`, -3 for one more argument
+    let what: Int
+    let name: String
+    let argument: AnyHashable?
+}
+
+class AnyKeyPath: Hashable, CustomDebugStringConvertible {
+    let _parts: [_PathPart]
+    init(_parts: [_PathPart]) { self._parts = _parts }
+    static func == (a: AnyKeyPath, b: AnyKeyPath) -> Bool { return a === b || (_identity(_typeOf(a)) == _identity(_typeOf(b)) && a._parts == b._parts) }
+    func hash(into hasher: inout Hasher) { hasher.combine(_parts) }
+    class var rootType: Any.Type { fatalError() }
+    class var valueType: Any.Type { fatalError() }
+    func _readAny(_ root: Any) -> Any? { fatalError() }
+    var debugDescription: String {
+        var out = "\\" + _typeName(type(of: self).rootType, false)
+        for one in _parts where one.what != -3 { out.append(one.what == -1 ? "!" : (one.what == -2 ? "?" : "." + one.name)) }
+        return out
+    }
+    // The name of the last property, for those who look things up by it
+    var _name: String { return _parts.last?.name ?? "self" }
+}
+class PartialKeyPath<Root>: AnyKeyPath {
+    override class var rootType: Any.Type { return Root.self }
+    func _readPart(_ root: Root) -> Any { fatalError() }
+    func appending<More: AnyKeyPath>(path: More) -> PartialKeyPath<Root>? { return nil }
+}
+class KeyPath<Root, Value>: PartialKeyPath<Root> {
+    let _read: (Root) -> Value
+    init(_parts: [_PathPart], _read: @escaping (Root) -> Value) { self._read = _read; super.init(_parts: _parts) }
+    override class var valueType: Any.Type { return Value.self }
+    override func _readPart(_ root: Root) -> Any { return _read(root) }
+    override func _readAny(_ root: Any) -> Any? {
+        guard let one = root as? Root else { return nil }
+        return _read(one)
+    }
+    func appending<More>(path: KeyPath<Value, More>) -> KeyPath<Root, More> {
+        let first = _read, second = path._read
+        return KeyPath<Root, More>(_parts: _parts + path._parts, _read: { second(first($0)) })
+    }
+    func appending<More>(path: ReferenceWritableKeyPath<Value, More>) -> ReferenceWritableKeyPath<Root, More> {
+        let first = _read, second = path._read, put = path._put
+        return ReferenceWritableKeyPath<Root, More>(_parts: _parts + path._parts, _read: { second(first($0)) }, _put: { put(first($0), $1) })
+    }
+}
+class WritableKeyPath<Root, Value>: KeyPath<Root, Value> {
+    let _write: (inout Root, Value) -> Void
+    init(_parts: [_PathPart], _read: @escaping (Root) -> Value, _write: @escaping (inout Root, Value) -> Void) {
+        self._write = _write
+        super.init(_parts: _parts, _read: _read)
+    }
+    func appending<More>(path: WritableKeyPath<Value, More>) -> WritableKeyPath<Root, More> {
+        let first = _read, second = path._read, write = _write, more = path._write
+        return WritableKeyPath<Root, More>(_parts: _parts + path._parts, _read: { second(first($0)) }, _write: { root, new in
+            var value = first(root)
+            more(&value, new)
+            write(&root, value)
+        })
+    }
+}
+class ReferenceWritableKeyPath<Root, Value>: WritableKeyPath<Root, Value> {
+    let _put: (Root, Value) -> Void
+    init(_parts: [_PathPart], _read: @escaping (Root) -> Value, _put: @escaping (Root, Value) -> Void) {
+        self._put = _put
+        super.init(_parts: _parts, _read: _read, _write: { root, new in _put(root, new) })
+    }
+    override func appending<More>(path: WritableKeyPath<Value, More>) -> ReferenceWritableKeyPath<Root, More> {
+        let first = _read, second = path._read, put = _put, more = path._write
+        return ReferenceWritableKeyPath<Root, More>(_parts: _parts + path._parts, _read: { second(first($0)) }, _put: { root, new in
+            var value = first(root)
+            more(&value, new)
+            put(root, value)
+        })
+    }
+}
+
+// ---- watched ----
+
+// Who is told of a new value of a `dynamic` variable; nobody, until somebody watches one.
+var _dynamicTold: ((AnyObject, String, Any, Any) -> Void)? = nil
+func _dynamicSet<T>(_ object: AnyObject, _ name: String, _ old: T, _ new: T) { if let told = _dynamicTold { told(object, name, old, new) } }

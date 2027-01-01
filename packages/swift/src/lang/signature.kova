@@ -1,0 +1,483 @@
+// The type of each declaration, as it is seen from inside: its generic parameters are themselves.
+
+// A default value that nobody wrote: `nil`, or what a property begins with
+pub const VALUE_NIL: u32 = 0xFFFFFFFF
+
+pub const VALUE_OWN: u32 = 0xFFFFFFFE
+
+pub fn (w: mut Program)->type_of(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    if d.state == S_KNOWN {
+        return d.type
+    }
+    if d.state == S_BUSY {
+        // A variable whose value needs itself: only the outermost says so.
+        return T_ERROR
+    }
+    w.decls[usize(decl)].state = S_BUSY
+    let holes: bool = w.open_holes
+    w.open_holes = false
+    var type: u32 = T_ERROR
+    match d.kind {
+        Dk.Function, Dk.Init, Dk.Subscript, Dk.Macro => {
+            if d.kind == Dk.Init && (d.flags & D_SYNTHETIC) != 0 && !w.is_function_node(d.node) {
+                type = w->member_init_type(decl)
+            } else {
+                type = w->signature(decl)
+            }
+        }
+        Dk.Deinit => type = w.types->make(Kd.Function, 0, [T_VOID, 0])
+        Dk.Var => type = w->type_of_var(decl)
+        Dk.Case => type = w->type_of_case(decl)
+        Dk.Struct, Dk.Class, Dk.Enum, Dk.Actor => {
+            let own_id: u32 = w->own_type(decl)
+            type = w.types->make(Kd.Meta, own_id, [])
+        }
+        Dk.Protocol => {
+            let any: u32 = w->any_of(decl)
+            type = w.types->make(Kd.Meta, any, [])
+        }
+        Dk.Generic => {
+            let param: u32 = w.types->make(Kd.Param, decl, [])
+            type = w.types->make(Kd.Meta, param, [])
+        }
+        Dk.Module => type = w.types->make(Kd.Module, d.info, [])
+        _ => {}
+    }
+    w.open_holes = holes
+    w.decls[usize(decl)].type = type
+    w.decls[usize(decl)].state = S_KNOWN
+    return type
+}
+
+// Reads parameters into `params`; gives the first.
+fn (w: mut Program)->read_params(decl: u32, list: u32, at: Where) u32 {
+    let subscripted: bool = w.decl(decl).kind == Dk.Subscript
+    let case_item: bool = w.decl(decl).kind == Dk.Case
+    // Operators are written between their arguments, which have no labels.
+    let operator: bool = w.is_operator(w.decl(decl).name)
+    var read = List<ParamInfo>.new()
+    for i in 0..<w.p.tree.count(list) {
+        let node: u32 = w.p.tree.item(list, i)
+        let n: Node = w.node(node)
+        var label: u32 = n.a
+        var name: u32 = n.b
+        if name == 0 {
+            name = n.a
+            if subscripted {
+                label = 0
+            }
+        }
+        if case_item {
+            name = n.a
+        }
+        if label == W_WILD || operator {
+            label = 0
+        }
+        let type_node: u32 = w.field(n.c, PA_TYPE)
+        var type: u32 = T_ERROR
+        var flags: u32 = 0
+        if type_node != 0 {
+            type = w->resolve(type_node, at)
+            flags = w.marks_of(type_node)
+            if w.types.kind(type) == Kd.Each {
+                flags |= ARG_PACK
+            }
+        }
+        if w.field(n.c, PA_VARIADIC) != 0 {
+            flags |= ARG_VARIADIC
+        }
+        let mods: u32 = w.field(n.c, PA_MODS)
+        if mods != 0 {
+            if (w.node(mods).a & MOD_INOUT) != 0 {
+                flags |= ARG_INOUT
+            }
+            if w.has_attribute(mods, W_AUTOCLOSURE) {
+                flags |= ARG_AUTOCLOSURE
+            }
+        }
+        read->push(
+            ParamInfo{
+                label: label,
+                name: name,
+                type: type,
+                flags: flags,
+                value: w.field(n.c, PA_DEFAULT),
+                builder: w->builder_in(mods, decl),
+                node: node,
+            },
+        )
+    }
+    let first: u32 = u32(w.params.len())
+    for one in read {
+        w.params->push(one)
+    }
+    return first
+}
+
+fn (w: Program).is_operator(name: u32) bool {
+    let text: String = w.name_of(name)
+    if text.len() == 0 {
+        return false
+    }
+    match text[0] {
+        '+', '-', '*', '/', '%', '=', '<', '>', '!', '&', '|', '^', '~', '?', '.' => return true
+        _ => return wide_operator(text, 0) > 0
+    }
+}
+
+// The result builder among attributes, as a type, or 0.
+pub fn (w: mut Program)->builder_in(mods: u32, ctx: u32) u32 {
+    if mods == 0 {
+        return 0
+    }
+    let list: u32 = w.node(mods).b
+    for i in 0..<w.p.tree.count(list) {
+        let a: Node = w.node(w.p.tree.item(list, i))
+        if a.b != 0 || a.c == 0 {
+            continue
+        }
+        let found: u32 = w->type_named(a.a, ctx, w.decl(ctx).file)
+        if (
+            found != 0
+            && w.decl(found).kind.is_type()
+            && w.has_attribute(w.decl(found).mods, W_RESULT_BUILDER)
+        ) {
+            return w->type_at(a.c, ctx)
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->params_type(flags: u32, result: u32, thrown: u32, first: u32, count: u32) u32 {
+    var list = List<u32>.new()
+    list->push(result)
+    list->push(thrown)
+    for i in 0..<count {
+        let one: ParamInfo = w.params[usize(first + i)]
+        list->push(one.type)
+        list->push(one.flags)
+    }
+    return w->function(flags, own list)
+}
+
+// Whether a node says parameters itself, rather than the type that has them.
+fn (w: Program).is_function_node(node: u32) bool {
+    match w.node(node).kind {
+        Nk.Function, Nk.Init, Nk.Subscript, Nk.Macro => return node != 0
+        _ => return false
+    }
+}
+
+fn (w: mut Program)->signature(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    let n: Node = w.node(d.node)
+    let list: u32 = w.field(n.c, FN_PARAMETERS)
+    w->generics_of(decl)
+    let first: u32 = w->read_params(
+        decl,
+        list,
+        Where{ ctx: decl, file: d.file, some: Some.Parameter, whose: decl },
+    )
+    let count: u32 = u32(w.p.tree.count(list))
+    w.decls[usize(decl)].info = first
+    w.decls[usize(decl)].count = count
+    var result: u32 = T_VOID
+    let result_node: u32 = w.field(n.c, FN_RESULT)
+    if d.kind == Dk.Init {
+        result = w->self_type(decl)
+        if w.decl(w.type_around(decl)).kind == Dk.Class {
+            // A class has those of the one above it, for itself.
+            result = w.types->make(Kd.Dynamic, result, [])
+        }
+        if (d.flags & D_FAILABLE) != 0 {
+            result = w->optional(result)
+        }
+    } else if result_node != 0 {
+        result = w->resolve(
+            result_node,
+            Where{ ctx: decl, file: d.file, some: Some.Result, whose: decl },
+        )
+        if w.node(result_node).kind == Nk.TypeForced {
+            w.decls[usize(decl)].flags |= D_FORCED
+        }
+    }
+    var flags: u32 = 0
+    if (d.flags & D_ASYNC) != 0 {
+        flags |= FUN_ASYNC
+    }
+    if (d.flags & (D_THROWS | D_RETHROWS)) != 0 {
+        flags |= FUN_THROWS
+    }
+    var thrown: u32 = 0
+    if w.field(n.c, FN_THROWS) != 0 {
+        thrown = w->type_at(w.field(n.c, FN_THROWS), decl)
+    }
+    return w->params_type(flags, result, thrown, first, count)
+}
+
+fn (w: mut Program)->type_of_case(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    let own_id: u32 = w->self_type(decl)
+    let n: Node = w.node(d.node)
+    if n.b == 0 {
+        return own_id
+    }
+    let first: u32 = w->read_params(
+        decl,
+        n.b,
+        Where{ ctx: d.parent, file: d.file, some: Some.No, whose: 0 },
+    )
+    let count: u32 = u32(w.p.tree.count(n.b))
+    w.decls[usize(decl)].info = first
+    w.decls[usize(decl)].count = count
+    return w->params_type(0, own_id, 0, first, count)
+}
+
+// The place of `name` in a pattern gets what stands there in `type`.
+fn (w: mut Program)->pattern_part(pattern: u32, name: u32, type: u32) u32 {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.PatternName => {
+            if n.a == name {
+                return type
+            }
+        }
+        Nk.PatternTyped => return w->pattern_part(n.a, name, type)
+        Nk.PatternTuple => {
+            for i in 0..<w.p.tree.count(n.a) {
+                if 2 * i + 1 >= usize(w.types.at(type).count) || w.types.kind(type) != Kd.Tuple {
+                    return 0
+                }
+                let item: Node = w.node(w.p.tree.item(n.a, i))
+                let found: u32 = w->pattern_part(item.b, name, w.types.part(type, 2 * i + 1))
+                if found != 0 {
+                    return found
+                }
+            }
+        }
+        _ => {}
+    }
+    return 0
+}
+
+fn (w: mut Program)->type_of_var(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    let bind: Node = w.node(d.node)
+    if bind.kind != Nk.Bind {
+        return T_ERROR
+    }
+    if (d.flags & D_SYNTHETIC) != 0 {
+        // `_x` and `$x` of a wrapped `x`
+        return w->type_of_wrapper(decl)
+    }
+    let through: u32 = w.through_of.get(decl) ?? 0
+    if through != 0 {
+        return w->type_of(through)
+    }
+    let pattern: Node = w.node(bind.a)
+    if pattern.kind == Nk.PatternTyped {
+        let here = Where{ ctx: d.parent, file: d.file, some: Some.Result, whose: decl }
+        if bind.b != 0 && w->leaves_open(pattern.b, here) {
+            // `static let all: Set = […]`
+            let whole: u32 = w->type_of_value(decl, bind.b, pattern.b)
+            return w->pattern_part(pattern.a, d.name, whole)
+        }
+        let type: u32 = w->resolve(pattern.b, here)
+        if w.node(pattern.b).kind == Nk.TypeForced {
+            w.decls[usize(decl)].flags |= D_FORCED
+        }
+        return w->pattern_part(pattern.a, d.name, type)
+    }
+    if (d.flags & D_WRAPPED) != 0 {
+        return w->type_of_wrapped(decl)
+    }
+    if bind.b == 0 {
+        w->problem(d.node, "`${w.name_of(d.name)}` has neither a type nor a value")
+        return T_ERROR
+    }
+    let type: u32 = w->type_of_value(decl, bind.b, 0)
+    return w->pattern_part(bind.a, d.name, type)
+}
+
+// ---- text ----
+
+const AS_WRITTEN: u32 = 0
+
+const AS_CALLED: u32 = 1
+
+const AS_WHOLE: u32 = 2
+
+pub fn (w: mut Program)->show_type(type: u32) String {
+    var out = ""
+    w->show_into(mut out, type, AS_WRITTEN)
+    return out
+}
+
+// What a program that runs says a type is called, with the module that each is of or without.
+pub fn (w: mut Program)->show_whole(type: u32, modules: bool) String {
+    var out = ""
+    var how: u32 = AS_CALLED
+    if modules {
+        how = AS_WHOLE
+    }
+    w->show_into(mut out, type, how)
+    return out
+}
+
+// A type declared somewhere: `type` has its arguments, those of what is around it first.
+fn (w: mut Program)->show_nominal(out: mut String, decl: u32, type: u32, how: u32) {
+    let d: Decl = w.decl(decl)
+    let around: u32 = w.type_around(d.parent)
+    if around != 0 && how != AS_CALLED {
+        if how == AS_WHOLE {
+            let place: u32 = d.parent
+            if w.decl(place).kind == Dk.Extension && w.module_of(place) != w.module_of(around) {
+                out->append("(extension in ")
+                out->append(w.name_of(w.modules[usize(w.module_of(place))].name))
+                out->append("):")
+            }
+        }
+        w->show_nominal(mut out, around, type, how)
+        out->append(".")
+    } else if how == AS_WHOLE {
+        out->append(w.name_of(w.modules[usize(w.module_of(decl))].name))
+        out->append(".")
+    }
+    out->append(w.name_of(d.name))
+    let g: usize = usize(w->generics_of(decl))
+    let count: usize = usize(w.types.at(type).count)
+    if w.generics[g].owner != decl || count == 0 {
+        return
+    }
+    let first: usize = usize(w.generics[g].count_around)
+    let last: usize = w.generics[g].all.len()
+    if first >= last || last > count {
+        return
+    }
+    out->append("<")
+    for i in first..<last {
+        if i > first {
+            out->append(", ")
+        }
+        w->show_into(mut out, w.types.part(type, i), how)
+    }
+    out->append(">")
+}
+
+fn (w: mut Program)->show_into(out: mut String, type: u32, how: u32) {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Error => out->append("<<error>>")
+        Kd.Nominal => w->show_nominal(mut out, t.a, type, how)
+        Kd.Tuple => {
+            out->append("(")
+            for i in 0..<(usize(t.count) / 2) {
+                if i > 0 {
+                    out->append(", ")
+                }
+                if w.types.part(type, 2 * i) != 0 {
+                    out->append("${w.name_of(w.types.part(type, 2 * i))}: ")
+                }
+                w->show_into(mut out, w.types.part(type, 2 * i + 1), how)
+            }
+            out->append(")")
+        }
+        Kd.Function => {
+            out->append("(")
+            for i in 0..<w.types.arity(type) {
+                if i > 0 {
+                    out->append(", ")
+                }
+                if (w.types.param_flags(type, i) & ARG_INOUT) != 0 {
+                    out->append("inout ")
+                }
+                w->show_into(mut out, w.types.param(type, i), how)
+                if (w.types.param_flags(type, i) & ARG_VARIADIC) != 0 {
+                    out->append("...")
+                }
+            }
+            out->append(")")
+            if (t.a & FUN_ASYNC) != 0 {
+                out->append(" async")
+            }
+            if (t.a & FUN_THROWS) != 0 {
+                out->append(" throws")
+            }
+            out->append(" -> ")
+            w->show_into(mut out, w.types.result(type), how)
+        }
+        Kd.Meta => {
+            w->show_into(mut out, t.a, how)
+            out->append(".Type")
+        }
+        Kd.Any => {
+            if t.count == 0 && t.a == 0 {
+                out->append("Any")
+                return
+            }
+            if how == AS_WRITTEN {
+                out->append("any ")
+            }
+            if t.a != 0 {
+                w->show_into(mut out, t.a, how)
+            }
+            for i in 0..<(usize(t.count) / 2) {
+                if i > 0 || t.a != 0 {
+                    out->append(" & ")
+                }
+                let protocol: u32 = w.types.part(type, 2 * i)
+                if how == AS_WHOLE {
+                    out->append(w.name_of(w.modules[usize(w.module_of(protocol))].name))
+                    out->append(".")
+                }
+                out->append(w.name_of(w.decl(protocol).name))
+                if w.types.part(type, 2 * i + 1) != 0 {
+                    w->show_into(mut out, w.types.part(type, 2 * i + 1), how)
+                }
+            }
+        }
+        Kd.Param => {
+            if w.decl(t.a).kind == Dk.Protocol {
+                out->append("Self")
+            } else {
+                out->append(w.name_of(w.decl(t.a).name))
+            }
+        }
+        Kd.Member => {
+            w->show_into(mut out, t.a, how)
+            out->append(".")
+            out->append(w.name_of(w.types.part(type, 0)))
+        }
+        Kd.Opaque => {
+            out->append("some ")
+            out->append(w.name_of(w.decl(t.a).name))
+        }
+        Kd.Var => out->append("$${t.a}")
+        Kd.Opened => {
+            out->append("opened ")
+            w->show_into(mut out, t.a, how)
+        }
+        Kd.Dynamic => out->append("Self")
+        Kd.Inout => {
+            out->append("inout ")
+            w->show_into(mut out, t.a, how)
+        }
+        Kd.Each => {
+            out->append("repeat ")
+            w->show_into(mut out, t.a, how)
+        }
+        Kd.Pack => {
+            out->append("Pack{")
+            for i in 0..<usize(t.count) {
+                if i > 0 {
+                    out->append(", ")
+                }
+                w->show_into(mut out, w.types.part(type, i), how)
+            }
+            out->append("}")
+        }
+        Kd.Module => out->append("module")
+        Kd.Stored => w->show_into(mut out, w.types.at(type).a, how)
+    }
+}

@@ -1,4 +1,4 @@
-@_exported import BlinkrunFoundation
+@_exported import Foundation
 
 public typealias CGGlyph = UInt16
 

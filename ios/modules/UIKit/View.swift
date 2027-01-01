@@ -15,7 +15,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect
 }
 
-@MainActor @preconcurrency open class UIView: UIResponder, CALayerDelegate, KeyValueObserving, NamedValues, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
+@MainActor @preconcurrency open class UIView: UIResponder, CALayerDelegate, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
     public nonisolated enum ContentMode: Int, Sendable { case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight }
     public nonisolated enum TintAdjustmentMode: Int, Sendable { case automatic, normal, dimmed }
     public nonisolated struct AutoresizingMask: OptionSet, Sendable {
@@ -34,7 +34,6 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     }
     public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear }
 
-    public let watchers = KeyWatchers()
     public let layer: CALayer
     open class var layerClass: AnyClass { CALayer.self }
 
@@ -133,6 +132,8 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
         controller?.moved(in: new != nil)
         if new != nil { setNeedsLayout(); traitsMayHaveChanged() }
     }
+    /// The first of this kind among the views that it is in.
+    final func nearest<V: UIView>(_ kind: V.Type) -> V? { var at = superview; while let v = at { if let v = v as? V { return v }; at = v.superview }; return nil }
     open func isDescendant(of view: UIView) -> Bool { sequence(first: self) { $0.superview }.contains { $0 === view } }
     open func viewWithTag(_ tag: Int) -> UIView? { self.tag == tag ? self : subviews.lazy.compactMap { $0.viewWithTag(tag) }.first }
     open func didAddSubview(_ view: UIView) {}
@@ -210,7 +211,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     open var safeAreaInsets: UIEdgeInsets {
         guard let window, window !== self else { return .zero }
         // In a sheet it is what the sheet says.
-        if let panel = sequence(first: superview, next: { $0?.superview }).lazy.compactMap({ $0 as? Panel }).first {
+        if let panel = nearest(Panel.self) {
             let all = panel.bounds.inset(by: panel.safe), own = convert(bounds, to: panel)
             return UIEdgeInsets(top: max(0, min(own.height, all.minY - own.minY)), left: 0, bottom: max(0, min(own.height, own.maxY - all.maxY)), right: 0)
         }
@@ -283,8 +284,6 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
 
     open override var accessibilityFrame: CGRect { get { givenFrame ?? window.map { convert(bounds, to: $0) } ?? frame } set { givenFrame = newValue } }
     private var givenFrame: CGRect?
-    public nonisolated func namedValue(_ key: String) -> Any? { MainActor.assumeIsolated { named(key) } }
-    open func named(_ key: String) -> Any? { key == "accessibilityIdentifier" ? accessibilityIdentifier : key == "accessibilityLabel" ? accessibilityLabel : unready("\(type(of: self)) value(forKey: \"\(key)\")") }
 }
 public nonisolated enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }
 @MainActor @preconcurrency public protocol UITraitOverrides: UIMutableTraits { func contains(_ t: any UITraitDefinition.Type) -> Bool; mutating func remove(_ t: any UITraitDefinition.Type) }

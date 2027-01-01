@@ -1,0 +1,1159 @@
+date en_US day month: Mar 5
+date en_US clock: 02:00
+date en_US year: January 1, 2024
+date en_US h: 8·AM
+date en_US h wide: 2·AM
+date en_US h narrow: 6·p
+date en_US hh: 08·AM
+date en_US h none: 2
+date en_US hm: 6:59·PM
+date en_US hms: 8:24:05·AM
+date en_US h2ms: 02:00:00
+date en_US ms: 59:59
+date en_US fraction: 24:05.123
+date en_US ms fraction: 7200000
+date en_US weekday: Mon
+date en_US weekday wide: Tuesday
+date en_US weekday narrow: W
+date en_US weekday short: Mo
+date en_US weekday one: 3
+date en_US weekday all: Wednesday, March 1, 2023
+date en_US weekday time: Mon 6:59·PM
+date en_US month 2: 03
+date en_US month n: 3
+date en_US month narrow: J
+date en_US month year: March 2024
+date en_US numbers: 03/01/23
+date en_US numbers 4: 01/01/2024
+date en_US numbers 1: 3/5/2024
+date en_US extended: 2023
+date en_US quarter: Q1
+date en_US quarter wide: 1st quarter 2024
+date en_US quarter one: 1
+date en_US week: 1
+date en_US week month: 2
+date en_US day year: 60
+date en_US day year 3: 001
+date en_US ordinal: 1
+date en_US era: 2023 AD
+date en_US era wide: 2024 Anno Domini
+date en_US zone: EST
+date en_US zone long: Eastern Standard Time
+date en_US zone generic: Eastern Time
+date en_US zone iso: -05:00
+date en_US zone iso short: -0500
+date en_US zone gmt: GMT-5
+date en_US zone gmt long: GMT-05:00
+date en_US zone id: America/New_York
+date en_US zone time: 6:59·PM EST
+date en_US all: Tue, Mar 5, 2024 at 8:24:5·AM EST
+date en_US same twice: 2·AM
+date en_US 01: 2:00·AM
+date en_US 02: 6:59:59·PM
+date en_US 03: 8:24:05·AM EST
+date en_US 10: 3/1/2023
+date en_US 11: 1/1/2024, 6:59·PM
+date en_US 12: 3/5/2024, 8:24:05·AM
+date en_US 13: 3/1/2023, 2:00:00·AM EST
+date en_US 20: Jan 1, 2024
+date en_US 21: Mar 5, 2024 at 8:24·AM
+date en_US 22: Mar 1, 2023 at 2:00:00·AM
+date en_US 23: Jan 1, 2024 at 6:59:59·PM EST
+date en_US 30: March 5, 2024
+date en_US 31: March 1, 2023 at 2:00·AM
+date en_US 32: January 1, 2024 at 6:59:59·PM
+date en_US 33: March 5, 2024 at 8:24:05·AM EST
+date en_US 40: Wednesday, March 1, 2023
+date en_US 41: Monday, January 1, 2024 at 6:59·PM
+date en_US 42: Tuesday, March 5, 2024 at 8:24:05·AM
+date en_US 43: Wednesday, March 1, 2023 at 2:00:00·AM EST
+date en_US plain: 3/5/2024, 1:24·PM
+date pt_BR day month: 5 de mar.
+date pt_BR clock: 02:00
+date pt_BR year: 1 de janeiro de 2024
+date pt_BR h: 08
+date pt_BR h wide: 02
+date pt_BR h narrow: 18
+date pt_BR hh: 08
+date pt_BR h none: 02
+date pt_BR hm: 18:59
+date pt_BR hms: 08:24:05
+date pt_BR h2ms: 02:00:00
+date pt_BR ms: 59:59
+date pt_BR fraction: 24:05,123
+date pt_BR ms fraction: 7200000
+date pt_BR weekday: seg.
+date pt_BR weekday wide: terça-feira
+date pt_BR weekday narrow: Q
+date pt_BR weekday short: seg.
+date pt_BR weekday one: 3
+date pt_BR weekday all: quarta-feira, 1 de março de 2023
+date pt_BR weekday time: seg., 18:59
+date pt_BR month 2: 03
+date pt_BR month n: 3
+date pt_BR month narrow: J
+date pt_BR month year: março de 2024
+date pt_BR numbers: 01/03/23
+date pt_BR numbers 4: 01/01/2024
+date pt_BR numbers 1: 05/03/2024
+date pt_BR extended: 2023
+date pt_BR quarter: T1
+date pt_BR quarter wide: 1º trimestre de 2024
+date pt_BR quarter one: 1
+date pt_BR week: 1
+date pt_BR week month: 2
+date pt_BR day year: 60
+date pt_BR day year 3: 001
+date pt_BR ordinal: 1
+date pt_BR era: 2023 d.C.
+date pt_BR era wide: 2024 depois de Cristo
+date pt_BR zone: GMT-5
+date pt_BR zone long: Horário Padrão do Leste
+date pt_BR zone generic: Horário do Leste
+date pt_BR zone iso: -05:00
+date pt_BR zone iso short: -0500
+date pt_BR zone gmt: GMT-5
+date pt_BR zone gmt long: GMT-05:00
+date pt_BR zone id: America/New_York
+date pt_BR zone time: 18:59 GMT-5
+date pt_BR all: ter., 5 de mar. de 2024, 8:24:5 GMT-5
+date pt_BR same twice: 02
+date pt_BR 01: 2:00
+date pt_BR 02: 18:59:59
+date pt_BR 03: 8:24:05 GMT-5
+date pt_BR 10: 01/03/2023
+date pt_BR 11: 01/01/2024, 18:59
+date pt_BR 12: 05/03/2024, 8:24:05
+date pt_BR 13: 01/03/2023, 2:00:00 GMT-5
+date pt_BR 20: 1 de jan. de 2024
+date pt_BR 21: 5 de mar. de 2024, 8:24
+date pt_BR 22: 1 de mar. de 2023, 2:00:00
+date pt_BR 23: 1 de jan. de 2024, 18:59:59 GMT-5
+date pt_BR 30: 5 de março de 2024
+date pt_BR 31: 1 de março de 2023 às 2:00
+date pt_BR 32: 1 de janeiro de 2024 às 18:59:59
+date pt_BR 33: 5 de março de 2024 às 8:24:05 GMT-5
+date pt_BR 40: quarta-feira, 1 de março de 2023
+date pt_BR 41: segunda-feira, 1 de janeiro de 2024 às 18:59
+date pt_BR 42: terça-feira, 5 de março de 2024 às 8:24:05
+date pt_BR 43: quarta-feira, 1 de março de 2023 às 2:00:00 GMT-5
+date pt_BR plain: 05/03/2024, 13:24
+date en_GB day month: 5 Mar
+date en_GB clock: 02:00
+date en_GB year: 1 January 2024
+date en_GB h: 08
+date en_GB h wide: 02
+date en_GB h narrow: 18
+date en_GB hh: 08
+date en_GB h none: 02
+date en_GB hm: 18:59
+date en_GB hms: 08:24:05
+date en_GB h2ms: 02:00:00
+date en_GB ms: 59:59
+date en_GB fraction: 24:05.123
+date en_GB ms fraction: 7200000
+date en_GB weekday: Mon
+date en_GB weekday wide: Tuesday
+date en_GB weekday narrow: W
+date en_GB weekday short: Mo
+date en_GB weekday one: 3
+date en_GB weekday all: Wednesday, 1 March 2023
+date en_GB weekday time: Mon 18:59
+date en_GB month 2: 03
+date en_GB month n: 3
+date en_GB month narrow: J
+date en_GB month year: March 2024
+date en_GB numbers: 01/03/23
+date en_GB numbers 4: 01/01/2024
+date en_GB numbers 1: 05/03/2024
+date en_GB extended: 2023
+date en_GB quarter: Q1
+date en_GB quarter wide: 1st quarter 2024
+date en_GB quarter one: 1
+date en_GB week: 1
+date en_GB week month: 2
+date en_GB day year: 60
+date en_GB day year 3: 001
+date en_GB ordinal: 1
+date en_GB era: 2023 AD
+date en_GB era wide: 2024 Anno Domini
+date en_GB zone: GMT-5
+date en_GB zone long: Eastern Standard Time
+date en_GB zone generic: Eastern Time
+date en_GB zone iso: -05:00
+date en_GB zone iso short: -0500
+date en_GB zone gmt: GMT-5
+date en_GB zone gmt long: GMT-05:00
+date en_GB zone id: America/New_York
+date en_GB zone time: 18:59 GMT-5
+date en_GB all: Tue, 5 Mar 2024 at 8:24:5 GMT-5
+date en_GB same twice: 02
+date en_GB 01: 2:00
+date en_GB 02: 18:59:59
+date en_GB 03: 8:24:05 GMT-5
+date en_GB 10: 01/03/2023
+date en_GB 11: 01/01/2024, 18:59
+date en_GB 12: 05/03/2024, 8:24:05
+date en_GB 13: 01/03/2023, 2:00:00 GMT-5
+date en_GB 20: 1 Jan 2024
+date en_GB 21: 5 Mar 2024 at 8:24
+date en_GB 22: 1 Mar 2023 at 2:00:00
+date en_GB 23: 1 Jan 2024 at 18:59:59 GMT-5
+date en_GB 30: 5 March 2024
+date en_GB 31: 1 March 2023 at 2:00
+date en_GB 32: 1 January 2024 at 18:59:59
+date en_GB 33: 5 March 2024 at 8:24:05 GMT-5
+date en_GB 40: Wednesday, 1 March 2023
+date en_GB 41: Monday, 1 January 2024 at 18:59
+date en_GB 42: Tuesday, 5 March 2024 at 8:24:05
+date en_GB 43: Wednesday, 1 March 2023 at 2:00:00 GMT-5
+date en_GB plain: 05/03/2024, 13:24
+date de_DE day month: 5. März
+date de_DE clock: 02:00
+date de_DE year: 1. Januar 2024
+date de_DE h: 08 Uhr
+date de_DE h wide: 02 Uhr
+date de_DE h narrow: 18 Uhr
+date de_DE hh: 08 Uhr
+date de_DE h none: 02
+date de_DE hm: 18:59
+date de_DE hms: 08:24:05
+date de_DE h2ms: 02:00:00
+date de_DE ms: 59:59
+date de_DE fraction: 24:05,123
+date de_DE ms fraction: 7200000
+date de_DE weekday: Mo
+date de_DE weekday wide: Dienstag
+date de_DE weekday narrow: M
+date de_DE weekday short: Mo.
+date de_DE weekday one: 3
+date de_DE weekday all: Mittwoch, 1. März 2023
+date de_DE weekday time: Mo. 18:59
+date de_DE month 2: 03
+date de_DE month n: 3
+date de_DE month narrow: J
+date de_DE month year: März 2024
+date de_DE numbers: 01.03.23
+date de_DE numbers 4: 01.01.2024
+date de_DE numbers 1: 5.3.2024
+date de_DE extended: 2023
+date de_DE quarter: Q1
+date de_DE quarter wide: 1. Quartal 2024
+date de_DE quarter one: 1
+date de_DE week: 1
+date de_DE week month: 2
+date de_DE day year: 60
+date de_DE day year 3: 001
+date de_DE ordinal: 1
+date de_DE era: 2023 n. Chr.
+date de_DE era wide: 2024 n. Chr.
+date de_DE zone: GMT-5
+date de_DE zone long: Nordamerikanische Ostküsten-Normalzeit
+date de_DE zone generic: Nordamerikanische Ostküstenzeit
+date de_DE zone iso: -05:00
+date de_DE zone iso short: -0500
+date de_DE zone gmt: GMT-5
+date de_DE zone gmt long: GMT-05:00
+date de_DE zone id: America/New_York
+date de_DE zone time: 18:59 GMT-5
+date de_DE all: Di. 5. März 2024, 8:24:5 GMT-5
+date de_DE same twice: 02 Uhr
+date de_DE 01: 2:00
+date de_DE 02: 18:59:59
+date de_DE 03: 8:24:05 GMT-5
+date de_DE 10: 1.3.2023
+date de_DE 11: 1.1.2024, 18:59
+date de_DE 12: 5.3.2024, 8:24:05
+date de_DE 13: 1.3.2023, 2:00:00 GMT-5
+date de_DE 20: 1. Jan. 2024
+date de_DE 21: 5. März 2024, 8:24
+date de_DE 22: 1. März 2023, 2:00:00
+date de_DE 23: 1. Jan. 2024, 18:59:59 GMT-5
+date de_DE 30: 5. März 2024
+date de_DE 31: 1. März 2023 um 2:00
+date de_DE 32: 1. Januar 2024 um 18:59:59
+date de_DE 33: 5. März 2024 um 8:24:05 GMT-5
+date de_DE 40: Mittwoch, 1. März 2023
+date de_DE 41: Montag, 1. Januar 2024 um 18:59
+date de_DE 42: Dienstag, 5. März 2024 um 8:24:05
+date de_DE 43: Mittwoch, 1. März 2023 um 2:00:00 GMT-5
+date de_DE plain: 5.3.2024, 13:24
+date fr_FR day month: 5 mars
+date fr_FR clock: 02:00
+date fr_FR year: 1 janvier 2024
+date fr_FR h: 08 h
+date fr_FR h wide: 02 h
+date fr_FR h narrow: 18 h
+date fr_FR hh: 08 h
+date fr_FR h none: 02
+date fr_FR hm: 18:59
+date fr_FR hms: 08:24:05
+date fr_FR h2ms: 02:00:00
+date fr_FR ms: 59:59
+date fr_FR fraction: 24:05,123
+date fr_FR ms fraction: 7200000
+date fr_FR weekday: lun.
+date fr_FR weekday wide: mardi
+date fr_FR weekday narrow: M
+date fr_FR weekday short: lu
+date fr_FR weekday one: 3
+date fr_FR weekday all: mercredi 1 mars 2023
+date fr_FR weekday time: lun. 18:59
+date fr_FR month 2: 03
+date fr_FR month n: 3
+date fr_FR month narrow: J
+date fr_FR month year: mars 2024
+date fr_FR numbers: 01/03/23
+date fr_FR numbers 4: 01/01/2024
+date fr_FR numbers 1: 05/03/2024
+date fr_FR extended: 2023
+date fr_FR quarter: T1
+date fr_FR quarter wide: 1er trimestre 2024
+date fr_FR quarter one: 1
+date fr_FR week: 1
+date fr_FR week month: 2
+date fr_FR day year: 60
+date fr_FR day year 3: 001
+date fr_FR ordinal: 1
+date fr_FR era: 2023 ap. J.-C.
+date fr_FR era wide: 2024 après Jésus-Christ
+date fr_FR zone: UTC−5
+date fr_FR zone long: heure normale de l’Est nord-américain
+date fr_FR zone generic: heure de l’Est nord-américain
+date fr_FR zone iso: -05:00
+date fr_FR zone iso short: -0500
+date fr_FR zone gmt: UTC−5
+date fr_FR zone gmt long: UTC−05:00
+date fr_FR zone id: America/New_York
+date fr_FR zone time: 18:59 UTC−5
+date fr_FR all: mar. 5 mars 2024 à 8:24:5 UTC−5
+date fr_FR same twice: 02 h
+date fr_FR 01: 2:00
+date fr_FR 02: 18:59:59
+date fr_FR 03: 8:24:05 UTC−5
+date fr_FR 10: 01/03/2023
+date fr_FR 11: 01/01/2024 18:59
+date fr_FR 12: 05/03/2024 8:24:05
+date fr_FR 13: 01/03/2023 2:00:00 UTC−5
+date fr_FR 20: 1 janv. 2024
+date fr_FR 21: 5 mars 2024 à 8:24
+date fr_FR 22: 1 mars 2023 à 2:00:00
+date fr_FR 23: 1 janv. 2024 à 18:59:59 UTC−5
+date fr_FR 30: 5 mars 2024
+date fr_FR 31: 1 mars 2023 à 2:00
+date fr_FR 32: 1 janvier 2024 à 18:59:59
+date fr_FR 33: 5 mars 2024 à 8:24:05 UTC−5
+date fr_FR 40: mercredi 1 mars 2023
+date fr_FR 41: lundi 1 janvier 2024 à 18:59
+date fr_FR 42: mardi 5 mars 2024 à 8:24:05
+date fr_FR 43: mercredi 1 mars 2023 à 2:00:00 UTC−5
+date fr_FR plain: 05/03/2024 13:24
+date ja_JP day month: 3月5日
+date ja_JP clock: 02:00
+date ja_JP year: 2024年1月1日
+date ja_JP h: 8時
+date ja_JP h wide: 2時
+date ja_JP h narrow: 18時
+date ja_JP hh: 08時
+date ja_JP h none: 2
+date ja_JP hm: 18:59
+date ja_JP hms: 8:24:05
+date ja_JP h2ms: 02:00:00
+date ja_JP ms: 59:59
+date ja_JP fraction: 24:05.123
+date ja_JP ms fraction: 7200000
+date ja_JP weekday: 月
+date ja_JP weekday wide: 火曜日
+date ja_JP weekday narrow: 水
+date ja_JP weekday short: 月
+date ja_JP weekday one: 3
+date ja_JP weekday all: 2023年3月1日 水曜日
+date ja_JP weekday time: 月 18:59
+date ja_JP month 2: 03月
+date ja_JP month n: 3月
+date ja_JP month narrow: 1月
+date ja_JP month year: 2024年3月
+date ja_JP numbers: 23/03/01
+date ja_JP numbers 4: 2024/01/01
+date ja_JP numbers 1: 2024/3/5
+date ja_JP extended: 2023年
+date ja_JP quarter: Q1
+date ja_JP quarter wide: 2024年第1四半期
+date ja_JP quarter one: 1
+date ja_JP week: 1
+date ja_JP week month: 2
+date ja_JP day year: 60
+date ja_JP day year 3: 001
+date ja_JP ordinal: 1
+date ja_JP era: 西暦2023年
+date ja_JP era wide: 西暦2024年
+date ja_JP zone: GMT-5
+date ja_JP zone long: 米国東部標準時
+date ja_JP zone generic: 米国東部時間
+date ja_JP zone iso: -05:00
+date ja_JP zone iso short: -0500
+date ja_JP zone gmt: GMT-5
+date ja_JP zone gmt long: GMT-05:00
+date ja_JP zone id: America/New_York
+date ja_JP zone time: 18:59 GMT-5
+date ja_JP all: 2024年3月5日(火) 8:24:5 GMT-5
+date ja_JP same twice: 2時
+date ja_JP 01: 2:00
+date ja_JP 02: 18:59:59
+date ja_JP 03: 8:24:05 GMT-5
+date ja_JP 10: 2023/3/1
+date ja_JP 11: 2024/1/1 18:59
+date ja_JP 12: 2024/3/5 8:24:05
+date ja_JP 13: 2023/3/1 2:00:00 GMT-5
+date ja_JP 20: 2024年1月1日
+date ja_JP 21: 2024年3月5日 8:24
+date ja_JP 22: 2023年3月1日 2:00:00
+date ja_JP 23: 2024年1月1日 18:59:59 GMT-5
+date ja_JP 30: 2024年3月5日
+date ja_JP 31: 2023年3月1日 2:00
+date ja_JP 32: 2024年1月1日 18:59:59
+date ja_JP 33: 2024年3月5日 8:24:05 GMT-5
+date ja_JP 40: 2023年3月1日 水曜日
+date ja_JP 41: 2024年1月1日 月曜日 18:59
+date ja_JP 42: 2024年3月5日 火曜日 8:24:05
+date ja_JP 43: 2023年3月1日 水曜日 2:00:00 GMT-5
+date ja_JP plain: 2024/3/5 13:24
+date es_ES day month: 5 mar
+date es_ES clock: 02:00
+date es_ES year: 1 de enero de 2024
+date es_ES h: 8
+date es_ES h wide: 2
+date es_ES h narrow: 18
+date es_ES hh: 08
+date es_ES h none: 2
+date es_ES hm: 18:59
+date es_ES hms: 8:24:05
+date es_ES h2ms: 02:00:00
+date es_ES ms: 59:59
+date es_ES fraction: 24:05,123
+date es_ES ms fraction: 7200000
+date es_ES weekday: lun
+date es_ES weekday wide: martes
+date es_ES weekday narrow: X
+date es_ES weekday short: LU
+date es_ES weekday one: 3
+date es_ES weekday all: miércoles, 1 de marzo de 2023
+date es_ES weekday time: lun, 18:59
+date es_ES month 2: 03
+date es_ES month n: 3
+date es_ES month narrow: E
+date es_ES month year: marzo de 2024
+date es_ES numbers: 01/03/23
+date es_ES numbers 4: 01/01/2024
+date es_ES numbers 1: 5/3/2024
+date es_ES extended: 2023
+date es_ES quarter: T1
+date es_ES quarter wide: 1.er trimestre de 2024
+date es_ES quarter one: 1
+date es_ES week: 1
+date es_ES week month: 2
+date es_ES day year: 60
+date es_ES day year 3: 001
+date es_ES ordinal: 1
+date es_ES era: 2023 d. C.
+date es_ES era wide: 2024 después de Cristo
+date es_ES zone: GMT-5
+date es_ES zone long: hora estándar oriental
+date es_ES zone generic: hora oriental
+date es_ES zone iso: -05:00
+date es_ES zone iso short: -0500
+date es_ES zone gmt: GMT-5
+date es_ES zone gmt long: GMT-05:00
+date es_ES zone id: America/New_York
+date es_ES zone time: 18:59 GMT-5
+date es_ES all: mar, 5 mar 2024, 8:24:5 GMT-5
+date es_ES same twice: 2
+date es_ES 01: 2:00
+date es_ES 02: 18:59:59
+date es_ES 03: 8:24:05 GMT-5
+date es_ES 10: 1/3/2023
+date es_ES 11: 1/1/2024, 18:59
+date es_ES 12: 5/3/2024, 8:24:05
+date es_ES 13: 1/3/2023, 2:00:00 GMT-5
+date es_ES 20: 1 ene 2024
+date es_ES 21: 5 mar 2024, 8:24
+date es_ES 22: 1 mar 2023, 2:00:00
+date es_ES 23: 1 ene 2024, 18:59:59 GMT-5
+date es_ES 30: 5 de marzo de 2024
+date es_ES 31: 1 de marzo de 2023 a las 2:00
+date es_ES 32: 1 de enero de 2024 a las 18:59:59
+date es_ES 33: 5 de marzo de 2024 a las 8:24:05 GMT-5
+date es_ES 40: miércoles, 1 de marzo de 2023
+date es_ES 41: lunes, 1 de enero de 2024, 18:59
+date es_ES 42: martes, 5 de marzo de 2024, 8:24:05
+date es_ES 43: miércoles, 1 de marzo de 2023, 2:00:00 GMT-5
+date es_ES plain: 5/3/2024, 13:24
+date en_US_POSIX day month: Mar 5
+date en_US_POSIX clock: 02:00
+date en_US_POSIX year: January 1, 2024
+date en_US_POSIX h: 8·AM
+date en_US_POSIX h wide: 2·AM
+date en_US_POSIX h narrow: 6·p
+date en_US_POSIX hh: 08·AM
+date en_US_POSIX h none: 2
+date en_US_POSIX hm: 6:59·PM
+date en_US_POSIX hms: 8:24:05·AM
+date en_US_POSIX h2ms: 02:00:00
+date en_US_POSIX ms: 59:59
+date en_US_POSIX fraction: 24:05.123
+date en_US_POSIX ms fraction: 7200000
+date en_US_POSIX weekday: Mon
+date en_US_POSIX weekday wide: Tuesday
+date en_US_POSIX weekday narrow: W
+date en_US_POSIX weekday short: Mo
+date en_US_POSIX weekday one: 3
+date en_US_POSIX weekday all: Wednesday, March 1, 2023
+date en_US_POSIX weekday time: Mon 6:59·PM
+date en_US_POSIX month 2: 03
+date en_US_POSIX month n: 3
+date en_US_POSIX month narrow: J
+date en_US_POSIX month year: March 2024
+date en_US_POSIX numbers: 03/01/23
+date en_US_POSIX numbers 4: 01/01/2024
+date en_US_POSIX numbers 1: 3/5/2024
+date en_US_POSIX extended: 2023
+date en_US_POSIX quarter: Q1
+date en_US_POSIX quarter wide: 1st quarter 2024
+date en_US_POSIX quarter one: 1
+date en_US_POSIX week: 1
+date en_US_POSIX week month: 2
+date en_US_POSIX day year: 60
+date en_US_POSIX day year 3: 001
+date en_US_POSIX ordinal: 1
+date en_US_POSIX era: 2023 AD
+date en_US_POSIX era wide: 2024 Anno Domini
+date en_US_POSIX zone: EST
+date en_US_POSIX zone long: Eastern Standard Time
+date en_US_POSIX zone generic: Eastern Time
+date en_US_POSIX zone iso: -05:00
+date en_US_POSIX zone iso short: -0500
+date en_US_POSIX zone gmt: GMT-5
+date en_US_POSIX zone gmt long: GMT-05:00
+date en_US_POSIX zone id: America/New_York
+date en_US_POSIX zone time: 6:59·PM EST
+date en_US_POSIX all: Tue, Mar 5, 2024 at 8:24:5·AM EST
+date en_US_POSIX same twice: 2·AM
+date en_US_POSIX 01: 2:00·AM
+date en_US_POSIX 02: 6:59:59·PM
+date en_US_POSIX 03: 8:24:05·AM EST
+date en_US_POSIX 10: 3/1/2023
+date en_US_POSIX 11: 1/1/2024, 6:59·PM
+date en_US_POSIX 12: 3/5/2024, 8:24:05·AM
+date en_US_POSIX 13: 3/1/2023, 2:00:00·AM EST
+date en_US_POSIX 20: Jan 1, 2024
+date en_US_POSIX 21: Mar 5, 2024 at 8:24·AM
+date en_US_POSIX 22: Mar 1, 2023 at 2:00:00·AM
+date en_US_POSIX 23: Jan 1, 2024 at 6:59:59·PM EST
+date en_US_POSIX 30: March 5, 2024
+date en_US_POSIX 31: March 1, 2023 at 2:00·AM
+date en_US_POSIX 32: January 1, 2024 at 6:59:59·PM
+date en_US_POSIX 33: March 5, 2024 at 8:24:05·AM EST
+date en_US_POSIX 40: Wednesday, March 1, 2023
+date en_US_POSIX 41: Monday, January 1, 2024 at 6:59·PM
+date en_US_POSIX 42: Tuesday, March 5, 2024 at 8:24:05·AM
+date en_US_POSIX 43: Wednesday, March 1, 2023 at 2:00:00·AM EST
+date en_US_POSIX plain: 3/5/2024, 1:24·PM
+date ru_RU day month: 5 марта
+date ru_RU clock: 02:00
+date ru_RU year: 1 января 2024·г.
+date ru_RU h: 8
+date ru_RU h wide: 2
+date ru_RU h narrow: 18
+date ru_RU hh: 08
+date ru_RU h none: 2
+date ru_RU hm: 18:59
+date ru_RU hms: 08:24:05
+date ru_RU h2ms: 02:00:00
+date ru_RU ms: 59:59
+date ru_RU fraction: 24:05,123
+date ru_RU ms fraction: 7200000
+date ru_RU weekday: Пн
+date ru_RU weekday wide: вторник
+date ru_RU weekday narrow: С
+date ru_RU weekday short: Пн
+date ru_RU weekday one: 3
+date ru_RU weekday all: среда, 1 марта 2023·г.
+date ru_RU weekday time: Пн 18:59
+date ru_RU month 2: 03
+date ru_RU month n: 3
+date ru_RU month narrow: Я
+date ru_RU month year: март 2024·г.
+date ru_RU numbers: 01.03.23
+date ru_RU numbers 4: 01.01.2024
+date ru_RU numbers 1: 05.03.2024
+date ru_RU extended: 2023
+date ru_RU quarter: 1-й кв.
+date ru_RU quarter wide: 1-й квартал 2024·г.
+date ru_RU quarter one: 1
+date ru_RU week: 1
+date ru_RU week month: 2
+date ru_RU day year: 60
+date ru_RU day year 3: 001
+date ru_RU ordinal: 1
+date ru_RU era: 2023·г. н. э.
+date ru_RU era wide: 2024·г. от Рождества Христова
+date ru_RU zone: GMT-5
+date ru_RU zone long: Восточная Америка, стандартное время
+date ru_RU zone generic: Восточная Америка
+date ru_RU zone iso: -05:00
+date ru_RU zone iso short: -0500
+date ru_RU zone gmt: GMT-5
+date ru_RU zone gmt long: GMT-05:00
+date ru_RU zone id: America/New_York
+date ru_RU zone time: 18:59 GMT-5
+date ru_RU all: Вт, 5 марта 2024·г., 8:24:5 GMT-5
+date ru_RU same twice: 2
+date ru_RU 01: 2:00
+date ru_RU 02: 18:59:59
+date ru_RU 03: 8:24:05 GMT-5
+date ru_RU 10: 01.03.2023
+date ru_RU 11: 01.01.2024, 18:59
+date ru_RU 12: 05.03.2024, 8:24:05
+date ru_RU 13: 01.03.2023, 2:00:00 GMT-5
+date ru_RU 20: 1 янв. 2024·г.
+date ru_RU 21: 5 марта 2024·г., 8:24
+date ru_RU 22: 1 марта 2023·г., 2:00:00
+date ru_RU 23: 1 янв. 2024·г., 18:59:59 GMT-5
+date ru_RU 30: 5 марта 2024·г.
+date ru_RU 31: 1 марта 2023·г. в 2:00
+date ru_RU 32: 1 января 2024·г. в 18:59:59
+date ru_RU 33: 5 марта 2024·г. в 8:24:05 GMT-5
+date ru_RU 40: среда, 1 марта 2023·г.
+date ru_RU 41: понедельник, 1 января 2024·г. в 18:59
+date ru_RU 42: вторник, 5 марта 2024·г. в 8:24:05
+date ru_RU 43: среда, 1 марта 2023·г. в 2:00:00 GMT-5
+date ru_RU plain: 05.03.2024, 13:24
+date zh_Hans_CN day month: 3月5日
+date zh_Hans_CN clock: 02:00
+date zh_Hans_CN year: 2024年1月1日
+date zh_Hans_CN h: 8时
+date zh_Hans_CN h wide: 2时
+date zh_Hans_CN h narrow: 18时
+date zh_Hans_CN hh: 08时
+date zh_Hans_CN h none: 2
+date zh_Hans_CN hm: 18:59
+date zh_Hans_CN hms: 08:24:05
+date zh_Hans_CN h2ms: 02:00:00
+date zh_Hans_CN ms: 59:59
+date zh_Hans_CN fraction: 24:05.123
+date zh_Hans_CN ms fraction: 7200000
+date zh_Hans_CN weekday: 周一
+date zh_Hans_CN weekday wide: 星期二
+date zh_Hans_CN weekday narrow: 三
+date zh_Hans_CN weekday short: 周一
+date zh_Hans_CN weekday one: 3
+date zh_Hans_CN weekday all: 2023年3月1日 星期三
+date zh_Hans_CN weekday time: 周一 18:59
+date zh_Hans_CN month 2: 03月
+date zh_Hans_CN month n: 3月
+date zh_Hans_CN month narrow: 1
+date zh_Hans_CN month year: 2024年3月
+date zh_Hans_CN numbers: 23/03/01
+date zh_Hans_CN numbers 4: 2024/01/01
+date zh_Hans_CN numbers 1: 2024/3/5
+date zh_Hans_CN extended: 2023年
+date zh_Hans_CN quarter: 1季度
+date zh_Hans_CN quarter wide: 2024年第1季度
+date zh_Hans_CN quarter one: 1
+date zh_Hans_CN week: 1
+date zh_Hans_CN week month: 2
+date zh_Hans_CN day year: 60
+date zh_Hans_CN day year 3: 001
+date zh_Hans_CN ordinal: 1
+date zh_Hans_CN era: 公元2023年
+date zh_Hans_CN era wide: 公元2024年
+date zh_Hans_CN zone: GMT-5
+date zh_Hans_CN zone long: 北美东部标准时间
+date zh_Hans_CN zone generic: 北美东部时间
+date zh_Hans_CN zone iso: -05:00
+date zh_Hans_CN zone iso short: -0500
+date zh_Hans_CN zone gmt: GMT-5
+date zh_Hans_CN zone gmt long: GMT-05:00
+date zh_Hans_CN zone id: America/New_York
+date zh_Hans_CN zone time: GMT-5 18:59
+date zh_Hans_CN all: 2024年3月5日 周二 GMT-5 8:24:5
+date zh_Hans_CN same twice: 2时
+date zh_Hans_CN 01: 2:00
+date zh_Hans_CN 02: 18:59:59
+date zh_Hans_CN 03: GMT-5 8:24:05
+date zh_Hans_CN 10: 2023/3/1
+date zh_Hans_CN 11: 2024/1/1 18:59
+date zh_Hans_CN 12: 2024/3/5 8:24:05
+date zh_Hans_CN 13: 2023/3/1 GMT-5 2:00:00
+date zh_Hans_CN 20: 2024年1月1日
+date zh_Hans_CN 21: 2024年3月5日 8:24
+date zh_Hans_CN 22: 2023年3月1日 2:00:00
+date zh_Hans_CN 23: 2024年1月1日 GMT-5 18:59:59
+date zh_Hans_CN 30: 2024年3月5日
+date zh_Hans_CN 31: 2023年3月1日 2:00
+date zh_Hans_CN 32: 2024年1月1日 18:59:59
+date zh_Hans_CN 33: 2024年3月5日 GMT-5 8:24:05
+date zh_Hans_CN 40: 2023年3月1日 星期三
+date zh_Hans_CN 41: 2024年1月1日 星期一 18:59
+date zh_Hans_CN 42: 2024年3月5日 星期二 8:24:05
+date zh_Hans_CN 43: 2023年3月1日 星期三 GMT-5 2:00:00
+date zh_Hans_CN plain: 2024/3/5 13:24
+date of: ["Mar 5, 2024 at 1:24·PM", "Mar 1, 2023 at 7:00·AM", "Jan 1, 2024 at 11:59·PM", "Dec 30, 1994 at 5:19·AM"]
+date as is: ["3/5/2024, 1:24·PM", "3/1/2023, 7:00·AM", "1/1/2024, 11:59·PM", "12/30/1994, 5:19·AM"]
+date numeric: ["3/5/2024", "3/1/2023", "1/1/2024", "12/30/1994"]
+date time: ["1:24·PM", "7:00·AM", "11:59·PM", "5:19·AM"]
+date context: ["Março", "março"]
+date equal: [true, false]
+date read en_US Mar 5, 2024: 731307600.0
+date read en_US Mar 5, 2024: ()
+date read en_US 3/5/2024, 2:07 PM: 731340420.0
+date read en_US 3/5/2024, 2:07 PM: ()
+date read en_US 3/5/2024, 2:07 PM: 731340420.0
+date read en_US 3/5/2024, 2:07 PM: ()
+date read pt_BR 5 de março de 2024: 731307600.0
+date read pt_BR 5 de março de 2024: ()
+date read en_US March 5: -1004382000.0
+date read en_US March 5: ()
+date read en_US x: threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse x. String should adhere to the preferred format of the locale, such as 2026." UserInfo={NSDebugDescription=Cannot parse x. String should adhere to the preferred format of the locale, such as 2026.}
+date read en_US 2024: 725778000.0
+date read en_US 2024: ()
+date read pt_BR 14:07: -1009774380.0
+date read pt_BR 14:07: ()
+date read en_US Mar 5, 2024 and more: 731307600.0
+date read en_US Mar 5, 2024 and more: ()
+date read own 2024-03-05 14:07: 731340420.0
+date read own 2024-03-05: ["NSCocoaErrorDomain", "2048"]
+date read own 24-3-5 1:2: 731293320.0
+date read own 2024-13-05 14:07: 757778820.0
+date read verbatim: 05/Mar/2024 at 1 PM
+relative en_US 00: ["1 sec. ago", "59 sec. ago", "1 min. ago", "in 2 min.", "1 hr. ago", "in 2 hr.", "1 day ago", "in 3 days", "1 wk. ago", "in 2 mo.", "1 yr. ago", "in 3 yr."]
+relative en_US 01: ["1 sec. ago", "59 sec. ago", "1 min. ago", "in 2 min.", "1 hr. ago", "in 2 hr.", "yesterday", "in 3 days", "last wk.", "in 2 mo.", "last yr.", "in 3 yr."]
+relative en_US 10: ["1s ago", "59s ago", "1m ago", "in 2m", "1h ago", "in 2h", "1d ago", "in 3d", "1w ago", "in 2mo", "1y ago", "in 3y"]
+relative en_US 11: ["1s ago", "59s ago", "1m ago", "in 2m", "1h ago", "in 2h", "yesterday", "in 3d", "last wk.", "in 2mo", "last yr.", "in 3y"]
+relative en_US 20: ["1 second ago", "59 seconds ago", "1 minute ago", "in 2 minutes", "1 hour ago", "in 2 hours", "1 day ago", "in 3 days", "1 week ago", "in 2 months", "1 year ago", "in 3 years"]
+relative en_US 21: ["1 second ago", "59 seconds ago", "1 minute ago", "in 2 minutes", "1 hour ago", "in 2 hours", "yesterday", "in 3 days", "last week", "in 2 months", "last year", "in 3 years"]
+relative en_US 30: ["one second ago", "fifty-nine seconds ago", "one minute ago", "in two minutes", "one hour ago", "in two hours", "one day ago", "in three days", "one week ago", "in two months", "one year ago", "in three years"]
+relative en_US 31: ["one second ago", "fifty-nine seconds ago", "one minute ago", "in two minutes", "one hour ago", "in two hours", "yesterday", "in three days", "last week", "in two months", "last year", "in three years"]
+relative pt_BR 00: ["há 1 seg.", "há 59 seg.", "há 1 min.", "em 2 min.", "há 1 h", "em 2 h", "há 1 dia", "em 3 dias", "há 1 sem.", "em 2 meses", "há 1 ano", "em 3 anos"]
+relative pt_BR 01: ["há 1 seg.", "há 59 seg.", "há 1 min.", "em 2 min.", "há 1 h", "em 2 h", "ontem", "em 3 dias", "semana passada", "em 2 meses", "ano passado", "em 3 anos"]
+relative pt_BR 10: ["há 1 seg.", "há 59 seg.", "há 1 min.", "em 2 min.", "há 1 h", "em 2 h", "há 1 dia", "em 3 dias", "há 1 sem.", "em 2 meses", "há 1 ano", "em 3 anos"]
+relative pt_BR 11: ["há 1 seg.", "há 59 seg.", "há 1 min.", "em 2 min.", "há 1 h", "em 2 h", "ontem", "em 3 dias", "semana passada", "em 2 meses", "ano passado", "em 3 anos"]
+relative pt_BR 20: ["há 1 segundo", "há 59 segundos", "há 1 minuto", "em 2 minutos", "há 1 hora", "em 2 horas", "há 1 dia", "em 3 dias", "há 1 semana", "em 2 meses", "há 1 ano", "em 3 anos"]
+relative pt_BR 21: ["há 1 segundo", "há 59 segundos", "há 1 minuto", "em 2 minutos", "há 1 hora", "em 2 horas", "ontem", "em 3 dias", "semana passada", "em 2 meses", "ano passado", "em 3 anos"]
+relative en_GB 00: ["1 sec ago", "59 sec ago", "1 min ago", "in 2 min", "1 hr ago", "in 2 hr", "1 day ago", "in 3 days", "1 wk ago", "in 2 mo", "1 yr ago", "in 3 yr"]
+relative en_GB 01: ["1 sec ago", "59 sec ago", "1 min ago", "in 2 min", "1 hr ago", "in 2 hr", "yesterday", "in 3 days", "last wk", "in 2 mo", "last yr", "in 3 yr"]
+relative en_GB 10: ["1 sec ago", "59 sec ago", "1 min ago", "in 2 min", "1 hr ago", "in 2 hr", "1 day ago", "in 3 days", "1 wk ago", "in 2 mo", "1 yr ago", "in 3 yr"]
+relative en_GB 11: ["1 sec ago", "59 sec ago", "1 min ago", "in 2 min", "1 hr ago", "in 2 hr", "yesterday", "in 3 days", "last wk", "in 2 mo", "last yr", "in 3 yr"]
+relative en_GB 20: ["1 second ago", "59 seconds ago", "1 minute ago", "in 2 minutes", "1 hour ago", "in 2 hours", "1 day ago", "in 3 days", "1 week ago", "in 2 months", "1 year ago", "in 3 years"]
+relative en_GB 21: ["1 second ago", "59 seconds ago", "1 minute ago", "in 2 minutes", "1 hour ago", "in 2 hours", "yesterday", "in 3 days", "last week", "in 2 months", "last year", "in 3 years"]
+relative de_DE 00: ["vor 1 Sek.", "vor 59 Sek.", "vor 1 Min.", "in 2 Min.", "vor 1 Std.", "in 2 Std.", "vor 1 Tag", "in 3 Tagen", "vor 1 Woche", "in 2 Monaten", "vor 1 Jahr", "in 3 Jahren"]
+relative de_DE 01: ["vor 1 Sek.", "vor 59 Sek.", "vor 1 Min.", "in 2 Min.", "vor 1 Std.", "in 2 Std.", "gestern", "in 3 Tagen", "letzte Woche", "in 2 Monaten", "letztes Jahr", "in 3 Jahren"]
+relative de_DE 10: ["vor 1 s", "vor 59 s", "vor 1 m", "in 2 m", "vor 1 Std.", "in 2 Std.", "vor 1 Tag", "in 3 Tagen", "vor 1 Wo.", "in 2 Monaten", "vor 1 Jahr", "in 3 Jahren"]
+relative de_DE 11: ["vor 1 s", "vor 59 s", "vor 1 m", "in 2 m", "vor 1 Std.", "in 2 Std.", "gestern", "in 3 Tagen", "letzte Woche", "in 2 Monaten", "letztes Jahr", "in 3 Jahren"]
+relative de_DE 20: ["vor 1 Sekunde", "vor 59 Sekunden", "vor 1 Minute", "in 2 Minuten", "vor 1 Stunde", "in 2 Stunden", "vor 1 Tag", "in 3 Tagen", "vor 1 Woche", "in 2 Monaten", "vor 1 Jahr", "in 3 Jahren"]
+relative de_DE 21: ["vor 1 Sekunde", "vor 59 Sekunden", "vor 1 Minute", "in 2 Minuten", "vor 1 Stunde", "in 2 Stunden", "gestern", "in 3 Tagen", "letzte Woche", "in 2 Monaten", "letztes Jahr", "in 3 Jahren"]
+relative fr_FR 00: ["il y a 1~s", "il y a 59~s", "il y a 1~min", "dans 2~min", "il y a 1~h", "dans 2~h", "il y a 1~j", "dans 3~j", "il y a 1 sem.", "dans 2 m.", "il y a 1 a", "dans 3 a"]
+relative fr_FR 01: ["il y a 1~s", "il y a 59~s", "il y a 1~min", "dans 2~min", "il y a 1~h", "dans 2~h", "hier", "dans 3~j", "la semaine dernière", "dans 2 m.", "l’an dernier", "dans 3 a"]
+relative fr_FR 10: ["-1 s", "-59 s", "-1 min", "+2 min", "-1 h", "+2 h", "-1 j", "+3 j", "-1 sem.", "+2 m.", "-1 a", "+3 a"]
+relative fr_FR 11: ["-1 s", "-59 s", "-1 min", "+2 min", "-1 h", "+2 h", "hier", "+3 j", "la semaine dernière", "+2 m.", "l’an dernier", "+3 a"]
+relative fr_FR 20: ["il y a 1 seconde", "il y a 59 secondes", "il y a 1 minute", "dans 2 minutes", "il y a 1 heure", "dans 2 heures", "il y a 1 jour", "dans 3 jours", "il y a 1 semaine", "dans 2 mois", "il y a 1 an", "dans 3 ans"]
+relative fr_FR 21: ["il y a 1 seconde", "il y a 59 secondes", "il y a 1 minute", "dans 2 minutes", "il y a 1 heure", "dans 2 heures", "hier", "dans 3 jours", "la semaine dernière", "dans 2 mois", "l’année dernière", "dans 3 ans"]
+relative ja_JP 00: ["1 秒前", "59 秒前", "1 分前", "2 分後", "1 時間前", "2 時間後", "1 日前", "3 日後", "1 週間前", "2 か月後", "1 年前", "3 年後"]
+relative ja_JP 01: ["1 秒前", "59 秒前", "1 分前", "2 分後", "1 時間前", "2 時間後", "昨日", "3 日後", "先週", "2 か月後", "昨年", "3 年後"]
+relative ja_JP 10: ["1秒前", "59秒前", "1分前", "2分後", "1時間前", "2時間後", "1日前", "3日後", "1週間前", "2か月後", "1年前", "3年後"]
+relative ja_JP 11: ["1秒前", "59秒前", "1分前", "2分後", "1時間前", "2時間後", "昨日", "3日後", "先週", "2か月後", "昨年", "3年後"]
+relative ja_JP 20: ["1 秒前", "59 秒前", "1 分前", "2 分後", "1 時間前", "2 時間後", "1 日前", "3 日後", "1 週間前", "2 か月後", "1 年前", "3 年後"]
+relative ja_JP 21: ["1 秒前", "59 秒前", "1 分前", "2 分後", "1 時間前", "2 時間後", "昨日", "3 日後", "先週", "2 か月後", "昨年", "3 年後"]
+relative es_ES 00: ["hace 1 s", "hace 59 s", "hace 1 min", "dentro de 2 min", "hace 1 h", "dentro de 2 h", "hace 1 d", "dentro de 3 d", "hace 1 sem.", "dentro de 2 m", "hace 1 a", "dentro de 3 a"]
+relative es_ES 01: ["hace 1 s", "hace 59 s", "hace 1 min", "dentro de 2 min", "hace 1 h", "dentro de 2 h", "ayer", "dentro de 3 d", "sem. ant.", "dentro de 2 m", "el año pasado", "dentro de 3 a"]
+relative es_ES 10: ["hace 1 s", "hace 59 s", "hace 1 min", "dentro de 2 min", "hace 1 h", "dentro de 2 h", "hace 1 d", "dentro de 3 d", "hace 1 sem.", "dentro de 2 m", "hace 1 a", "dentro de 3 a"]
+relative es_ES 11: ["hace 1 s", "hace 59 s", "hace 1 min", "dentro de 2 min", "hace 1 h", "dentro de 2 h", "ayer", "dentro de 3 d", "sem. ant.", "dentro de 2 m", "el año pasado", "dentro de 3 a"]
+relative es_ES 20: ["hace 1 segundo", "hace 59 segundos", "hace 1 minuto", "dentro de 2 minutos", "hace 1 hora", "dentro de 2 horas", "hace 1 día", "dentro de 3 días", "hace 1 semana", "dentro de 2 meses", "hace 1 año", "dentro de 3 años"]
+relative es_ES 21: ["hace 1 segundo", "hace 59 segundos", "hace 1 minuto", "dentro de 2 minutos", "hace 1 hora", "dentro de 2 horas", "ayer", "dentro de 3 días", "la semana pasada", "dentro de 2 meses", "el año pasado", "dentro de 3 años"]
+number en_US as is: ["0", "1", "-1", "7.5", "1,234.5678", "-0.004", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.000012", "99.995", "-1,234.5", "∞", "NaN"]
+number en_US no group: ["0", "1", "-1", "7.5", "1234.5678", "-0.004", "1234567", "12345678.9", "0.5", "1.5", "2.5", "1000000000000000", "1000000000000000000000", "0.000012", "99.995", "-1234.5", "∞", "NaN"]
+number en_US 2: ["0.00", "1.00", "-1.00", "7.50", "1,234.57", "-0.00", "1,234,567.00", "12,345,678.90", "0.50", "1.50", "2.50", "1,000,000,000,000,000.00", "1,000,000,000,000,000,000,000.00", "0.00", "100.00", "-1,234.50", "∞", "NaN"]
+number en_US 0...1: ["0", "1", "-1", "7.5", "1,234.6", "-0", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0", "100", "-1,234.5", "∞", "NaN"]
+number en_US sig 3: ["0.00", "1.00", "-1.00", "7.50", "1,230", "-0.00400", "1,230,000", "12,300,000", "0.500", "1.50", "2.50", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.0000123", "100", "-1,230", "∞", "NaN"]
+number en_US sig 2...4: ["0.0", "1.0", "-1.0", "7.5", "1,235", "-0.0040", "1,235,000", "12,350,000", "0.50", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.00001234", "100", "-1,234", "∞", "NaN"]
+number en_US int 3: ["000", "001", "-001", "007.5", "234.5678", "-000.004", "567", "678.9", "000.5", "001.5", "002.5", "000", "000", "000.000012", "099.995", "-234.5", "∞", "NaN"]
+number en_US int frac: ["00.0", "01.0", "-01.0", "07.5", "34.6", "-00.0", "67.0", "78.9", "00.5", "01.5", "02.5", "00.0", "00.0", "00.0", "00.0", "-34.5", "∞", "NaN"]
+number en_US sign: ["+0", "+1", "-1", "+7.5", "+1,234.5678", "-0.004", "+1,234,567", "+12,345,678.9", "+0.5", "+1.5", "+2.5", "+1,000,000,000,000,000", "+1,000,000,000,000,000,000,000", "+0.000012", "+99.995", "-1,234.5", "+∞", "+NaN"]
+number en_US sign no 0: ["0", "+1", "-1", "+7.5", "+1,234.5678", "-0.004", "+1,234,567", "+12,345,678.9", "+0.5", "+1.5", "+2.5", "+1,000,000,000,000,000", "+1,000,000,000,000,000,000,000", "+0.000012", "+99.995", "-1,234.5", "+∞", "NaN"]
+number en_US sign never: ["0", "1", "1", "7.5", "1,234.5678", "0.004", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.000012", "99.995", "1,234.5", "∞", "NaN"]
+number en_US point: ["0.", "1.", "-1.", "7.5", "1,234.5678", "-0.004", "1,234,567.", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000.", "1,000,000,000,000,000,000,000.", "0.000012", "99.995", "-1,234.5", "∞", "NaN"]
+number en_US compact: ["0", "1", "-1", "7.5", "1.2K", "-0.004", "1.2M", "12M", "0.5", "1.5", "2.5", "1000T", "1,000,000,000T", "0.000012", "100", "-1.2K", "∞", "NaN"]
+number en_US compact 1: ["0.0", "1.0", "-1.0", "7.5", "1.2K", "-0.0", "1.2M", "12.3M", "0.5", "1.5", "2.5", "1000.0T", "1,000,000,000.0T", "0.0", "100.0", "-1.2K", "∞", "NaN"]
+number en_US science: ["0E0", "1E0", "-1E0", "7.5E0", "1.234568E3", "-4E-3", "1.234567E6", "1.234568E7", "5E-1", "1.5E0", "2.5E0", "1E15", "1E21", "1.2345E-5", "9.9995E1", "-1.2345E3", "∞", "NaN"]
+number en_US science 2: ["0.00E0", "1.00E0", "-1.00E0", "7.50E0", "1.23E3", "-4.00E-3", "1.23E6", "1.23E7", "5.00E-1", "1.50E0", "2.50E0", "1.00E15", "1.00E21", "1.23E-5", "1.00E2", "-1.23E3", "∞", "NaN"]
+number en_US scale: ["0", "100", "-100", "750", "123,456.78", "-0.4", "123,456,700", "1,234,567,890", "50", "150", "250", "100,000,000,000,000,000", "100,000,000,000,000,000,000,000", "0.001234", "9,999.5", "-123,450", "∞", "NaN"]
+number en_US up: ["0", "1", "-1", "7.5", "1,234.5678", "-0.004", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.000013", "99.995", "-1,234.5", "∞", "NaN"]
+number en_US down 0.5: ["0.0", "1.0", "-1.0", "7.5", "1,234.5", "-0.5", "1,234,567.0", "12,345,678.5", "0.5", "1.5", "2.5", "1,000,000,000,000,000.0", "1,000,000,000,000,000,000,000.0", "0.0", "99.5", "-1,234.5", "∞", "NaN"]
+number en_US near 10: ["0", "0", "-0", "10", "1,230", "-0", "1,234,570", "12,345,680", "0", "0", "0", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0", "100", "-1,230", "∞", "NaN"]
+number en_US even 0: ["0", "1", "-1", "8", "1,235", "-0", "1,234,567", "12,345,679", "0", "2", "2", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0", "100", "-1,234", "∞", "NaN"]
+number pt_BR as is: ["0", "1", "-1", "7,5", "1.234,5678", "-0,004", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,000012", "99,995", "-1.234,5", "∞", "NaN"]
+number pt_BR no group: ["0", "1", "-1", "7,5", "1234,5678", "-0,004", "1234567", "12345678,9", "0,5", "1,5", "2,5", "1000000000000000", "1000000000000000000000", "0,000012", "99,995", "-1234,5", "∞", "NaN"]
+number pt_BR 2: ["0,00", "1,00", "-1,00", "7,50", "1.234,57", "-0,00", "1.234.567,00", "12.345.678,90", "0,50", "1,50", "2,50", "1.000.000.000.000.000,00", "1.000.000.000.000.000.000.000,00", "0,00", "100,00", "-1.234,50", "∞", "NaN"]
+number pt_BR 0...1: ["0", "1", "-1", "7,5", "1.234,6", "-0", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0", "100", "-1.234,5", "∞", "NaN"]
+number pt_BR sig 3: ["0,00", "1,00", "-1,00", "7,50", "1.230", "-0,00400", "1.230.000", "12.300.000", "0,500", "1,50", "2,50", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,0000123", "100", "-1.230", "∞", "NaN"]
+number pt_BR sig 2...4: ["0,0", "1,0", "-1,0", "7,5", "1.235", "-0,0040", "1.235.000", "12.350.000", "0,50", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,00001234", "100", "-1.234", "∞", "NaN"]
+number pt_BR int 3: ["000", "001", "-001", "007,5", "234,5678", "-000,004", "567", "678,9", "000,5", "001,5", "002,5", "000", "000", "000,000012", "099,995", "-234,5", "∞", "NaN"]
+number pt_BR int frac: ["00,0", "01,0", "-01,0", "07,5", "34,6", "-00,0", "67,0", "78,9", "00,5", "01,5", "02,5", "00,0", "00,0", "00,0", "00,0", "-34,5", "∞", "NaN"]
+number pt_BR sign: ["+0", "+1", "-1", "+7,5", "+1.234,5678", "-0,004", "+1.234.567", "+12.345.678,9", "+0,5", "+1,5", "+2,5", "+1.000.000.000.000.000", "+1.000.000.000.000.000.000.000", "+0,000012", "+99,995", "-1.234,5", "+∞", "+NaN"]
+number pt_BR sign no 0: ["0", "+1", "-1", "+7,5", "+1.234,5678", "-0,004", "+1.234.567", "+12.345.678,9", "+0,5", "+1,5", "+2,5", "+1.000.000.000.000.000", "+1.000.000.000.000.000.000.000", "+0,000012", "+99,995", "-1.234,5", "+∞", "NaN"]
+number pt_BR sign never: ["0", "1", "1", "7,5", "1.234,5678", "0,004", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,000012", "99,995", "1.234,5", "∞", "NaN"]
+number pt_BR point: ["0,", "1,", "-1,", "7,5", "1.234,5678", "-0,004", "1.234.567,", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000,", "1.000.000.000.000.000.000.000,", "0,000012", "99,995", "-1.234,5", "∞", "NaN"]
+number pt_BR compact: ["0", "1", "-1", "7,5", "1,2~mil", "-0,004", "1,2~mi", "12~mi", "0,5", "1,5", "2,5", "1000~tri", "1.000.000.000~tri", "0,000012", "100", "-1,2~mil", "∞", "NaN"]
+number pt_BR compact 1: ["0,0", "1,0", "-1,0", "7,5", "1,2~mil", "-0,0", "1,2~mi", "12,3~mi", "0,5", "1,5", "2,5", "1000,0~tri", "1.000.000.000,0~tri", "0,0", "100,0", "-1,2~mil", "∞", "NaN"]
+number pt_BR science: ["0E0", "1E0", "-1E0", "7,5E0", "1,234568E3", "-4E-3", "1,234567E6", "1,234568E7", "5E-1", "1,5E0", "2,5E0", "1E15", "1E21", "1,2345E-5", "9,9995E1", "-1,2345E3", "∞", "NaN"]
+number pt_BR science 2: ["0,00E0", "1,00E0", "-1,00E0", "7,50E0", "1,23E3", "-4,00E-3", "1,23E6", "1,23E7", "5,00E-1", "1,50E0", "2,50E0", "1,00E15", "1,00E21", "1,23E-5", "1,00E2", "-1,23E3", "∞", "NaN"]
+number pt_BR scale: ["0", "100", "-100", "750", "123.456,78", "-0,4", "123.456.700", "1.234.567.890", "50", "150", "250", "100.000.000.000.000.000", "100.000.000.000.000.000.000.000", "0,001234", "9.999,5", "-123.450", "∞", "NaN"]
+number pt_BR up: ["0", "1", "-1", "7,5", "1.234,5678", "-0,004", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,000013", "99,995", "-1.234,5", "∞", "NaN"]
+number pt_BR down 0.5: ["0,0", "1,0", "-1,0", "7,5", "1.234,5", "-0,5", "1.234.567,0", "12.345.678,5", "0,5", "1,5", "2,5", "1.000.000.000.000.000,0", "1.000.000.000.000.000.000.000,0", "0,0", "99,5", "-1.234,5", "∞", "NaN"]
+number pt_BR near 10: ["0", "0", "-0", "10", "1.230", "-0", "1.234.570", "12.345.680", "0", "0", "0", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0", "100", "-1.230", "∞", "NaN"]
+number pt_BR even 0: ["0", "1", "-1", "8", "1.235", "-0", "1.234.567", "12.345.679", "0", "2", "2", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0", "100", "-1.234", "∞", "NaN"]
+number en_GB as is: ["0", "1", "-1", "7.5", "1,234.5678", "-0.004", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.000012", "99.995", "-1,234.5", "∞", "NaN"]
+number en_GB no group: ["0", "1", "-1", "7.5", "1234.5678", "-0.004", "1234567", "12345678.9", "0.5", "1.5", "2.5", "1000000000000000", "1000000000000000000000", "0.000012", "99.995", "-1234.5", "∞", "NaN"]
+number en_GB 2: ["0.00", "1.00", "-1.00", "7.50", "1,234.57", "-0.00", "1,234,567.00", "12,345,678.90", "0.50", "1.50", "2.50", "1,000,000,000,000,000.00", "1,000,000,000,000,000,000,000.00", "0.00", "100.00", "-1,234.50", "∞", "NaN"]
+number en_GB 0...1: ["0", "1", "-1", "7.5", "1,234.6", "-0", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0", "100", "-1,234.5", "∞", "NaN"]
+number en_GB sig 3: ["0.00", "1.00", "-1.00", "7.50", "1,230", "-0.00400", "1,230,000", "12,300,000", "0.500", "1.50", "2.50", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.0000123", "100", "-1,230", "∞", "NaN"]
+number en_GB sig 2...4: ["0.0", "1.0", "-1.0", "7.5", "1,235", "-0.0040", "1,235,000", "12,350,000", "0.50", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.00001234", "100", "-1,234", "∞", "NaN"]
+number en_GB int 3: ["000", "001", "-001", "007.5", "234.5678", "-000.004", "567", "678.9", "000.5", "001.5", "002.5", "000", "000", "000.000012", "099.995", "-234.5", "∞", "NaN"]
+number en_GB int frac: ["00.0", "01.0", "-01.0", "07.5", "34.6", "-00.0", "67.0", "78.9", "00.5", "01.5", "02.5", "00.0", "00.0", "00.0", "00.0", "-34.5", "∞", "NaN"]
+number en_GB sign: ["+0", "+1", "-1", "+7.5", "+1,234.5678", "-0.004", "+1,234,567", "+12,345,678.9", "+0.5", "+1.5", "+2.5", "+1,000,000,000,000,000", "+1,000,000,000,000,000,000,000", "+0.000012", "+99.995", "-1,234.5", "+∞", "+NaN"]
+number en_GB sign no 0: ["0", "+1", "-1", "+7.5", "+1,234.5678", "-0.004", "+1,234,567", "+12,345,678.9", "+0.5", "+1.5", "+2.5", "+1,000,000,000,000,000", "+1,000,000,000,000,000,000,000", "+0.000012", "+99.995", "-1,234.5", "+∞", "NaN"]
+number en_GB sign never: ["0", "1", "1", "7.5", "1,234.5678", "0.004", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.000012", "99.995", "1,234.5", "∞", "NaN"]
+number en_GB point: ["0.", "1.", "-1.", "7.5", "1,234.5678", "-0.004", "1,234,567.", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000.", "1,000,000,000,000,000,000,000.", "0.000012", "99.995", "-1,234.5", "∞", "NaN"]
+number en_GB compact: ["0", "1", "-1", "7.5", "1.2k", "-0.004", "1.2m", "12m", "0.5", "1.5", "2.5", "1000tn", "1,000,000,000tn", "0.000012", "100", "-1.2k", "∞", "NaN"]
+number en_GB compact 1: ["0.0", "1.0", "-1.0", "7.5", "1.2k", "-0.0", "1.2m", "12.3m", "0.5", "1.5", "2.5", "1000.0tn", "1,000,000,000.0tn", "0.0", "100.0", "-1.2k", "∞", "NaN"]
+number en_GB science: ["0E0", "1E0", "-1E0", "7.5E0", "1.234568E3", "-4E-3", "1.234567E6", "1.234568E7", "5E-1", "1.5E0", "2.5E0", "1E15", "1E21", "1.2345E-5", "9.9995E1", "-1.2345E3", "∞", "NaN"]
+number en_GB science 2: ["0.00E0", "1.00E0", "-1.00E0", "7.50E0", "1.23E3", "-4.00E-3", "1.23E6", "1.23E7", "5.00E-1", "1.50E0", "2.50E0", "1.00E15", "1.00E21", "1.23E-5", "1.00E2", "-1.23E3", "∞", "NaN"]
+number en_GB scale: ["0", "100", "-100", "750", "123,456.78", "-0.4", "123,456,700", "1,234,567,890", "50", "150", "250", "100,000,000,000,000,000", "100,000,000,000,000,000,000,000", "0.001234", "9,999.5", "-123,450", "∞", "NaN"]
+number en_GB up: ["0", "1", "-1", "7.5", "1,234.5678", "-0.004", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.000013", "99.995", "-1,234.5", "∞", "NaN"]
+number en_GB down 0.5: ["0.0", "1.0", "-1.0", "7.5", "1,234.5", "-0.5", "1,234,567.0", "12,345,678.5", "0.5", "1.5", "2.5", "1,000,000,000,000,000.0", "1,000,000,000,000,000,000,000.0", "0.0", "99.5", "-1,234.5", "∞", "NaN"]
+number en_GB near 10: ["0", "0", "-0", "10", "1,230", "-0", "1,234,570", "12,345,680", "0", "0", "0", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0", "100", "-1,230", "∞", "NaN"]
+number en_GB even 0: ["0", "1", "-1", "8", "1,235", "-0", "1,234,567", "12,345,679", "0", "2", "2", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0", "100", "-1,234", "∞", "NaN"]
+number de_DE as is: ["0", "1", "-1", "7,5", "1.234,5678", "-0,004", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,000012", "99,995", "-1.234,5", "∞", "NaN"]
+number de_DE no group: ["0", "1", "-1", "7,5", "1234,5678", "-0,004", "1234567", "12345678,9", "0,5", "1,5", "2,5", "1000000000000000", "1000000000000000000000", "0,000012", "99,995", "-1234,5", "∞", "NaN"]
+number de_DE 2: ["0,00", "1,00", "-1,00", "7,50", "1.234,57", "-0,00", "1.234.567,00", "12.345.678,90", "0,50", "1,50", "2,50", "1.000.000.000.000.000,00", "1.000.000.000.000.000.000.000,00", "0,00", "100,00", "-1.234,50", "∞", "NaN"]
+number de_DE 0...1: ["0", "1", "-1", "7,5", "1.234,6", "-0", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0", "100", "-1.234,5", "∞", "NaN"]
+number de_DE sig 3: ["0,00", "1,00", "-1,00", "7,50", "1.230", "-0,00400", "1.230.000", "12.300.000", "0,500", "1,50", "2,50", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,0000123", "100", "-1.230", "∞", "NaN"]
+number de_DE sig 2...4: ["0,0", "1,0", "-1,0", "7,5", "1.235", "-0,0040", "1.235.000", "12.350.000", "0,50", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,00001234", "100", "-1.234", "∞", "NaN"]
+number de_DE int 3: ["000", "001", "-001", "007,5", "234,5678", "-000,004", "567", "678,9", "000,5", "001,5", "002,5", "000", "000", "000,000012", "099,995", "-234,5", "∞", "NaN"]
+number de_DE int frac: ["00,0", "01,0", "-01,0", "07,5", "34,6", "-00,0", "67,0", "78,9", "00,5", "01,5", "02,5", "00,0", "00,0", "00,0", "00,0", "-34,5", "∞", "NaN"]
+number de_DE sign: ["+0", "+1", "-1", "+7,5", "+1.234,5678", "-0,004", "+1.234.567", "+12.345.678,9", "+0,5", "+1,5", "+2,5", "+1.000.000.000.000.000", "+1.000.000.000.000.000.000.000", "+0,000012", "+99,995", "-1.234,5", "+∞", "+NaN"]
+number de_DE sign no 0: ["0", "+1", "-1", "+7,5", "+1.234,5678", "-0,004", "+1.234.567", "+12.345.678,9", "+0,5", "+1,5", "+2,5", "+1.000.000.000.000.000", "+1.000.000.000.000.000.000.000", "+0,000012", "+99,995", "-1.234,5", "+∞", "NaN"]
+number de_DE sign never: ["0", "1", "1", "7,5", "1.234,5678", "0,004", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,000012", "99,995", "1.234,5", "∞", "NaN"]
+number de_DE point: ["0,", "1,", "-1,", "7,5", "1.234,5678", "-0,004", "1.234.567,", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000,", "1.000.000.000.000.000.000.000,", "0,000012", "99,995", "-1.234,5", "∞", "NaN"]
+number de_DE compact: ["0", "1", "-1", "7,5", "1235", "-0,004", "1,2~Mio.", "12~Mio.", "0,5", "1,5", "2,5", "1000~Bio.", "1.000.000.000~Bio.", "0,000012", "100", "-1234", "∞", "NaN"]
+number de_DE compact 1: ["0,0", "1,0", "-1,0", "7,5", "1234,6", "-0,0", "1,2~Mio.", "12,3~Mio.", "0,5", "1,5", "2,5", "1000,0~Bio.", "1.000.000.000,0~Bio.", "0,0", "100,0", "-1234,5", "∞", "NaN"]
+number de_DE science: ["0E0", "1E0", "-1E0", "7,5E0", "1,234568E3", "-4E-3", "1,234567E6", "1,234568E7", "5E-1", "1,5E0", "2,5E0", "1E15", "1E21", "1,2345E-5", "9,9995E1", "-1,2345E3", "∞", "NaN"]
+number de_DE science 2: ["0,00E0", "1,00E0", "-1,00E0", "7,50E0", "1,23E3", "-4,00E-3", "1,23E6", "1,23E7", "5,00E-1", "1,50E0", "2,50E0", "1,00E15", "1,00E21", "1,23E-5", "1,00E2", "-1,23E3", "∞", "NaN"]
+number de_DE scale: ["0", "100", "-100", "750", "123.456,78", "-0,4", "123.456.700", "1.234.567.890", "50", "150", "250", "100.000.000.000.000.000", "100.000.000.000.000.000.000.000", "0,001234", "9.999,5", "-123.450", "∞", "NaN"]
+number de_DE up: ["0", "1", "-1", "7,5", "1.234,5678", "-0,004", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,000013", "99,995", "-1.234,5", "∞", "NaN"]
+number de_DE down 0.5: ["0,0", "1,0", "-1,0", "7,5", "1.234,5", "-0,5", "1.234.567,0", "12.345.678,5", "0,5", "1,5", "2,5", "1.000.000.000.000.000,0", "1.000.000.000.000.000.000.000,0", "0,0", "99,5", "-1.234,5", "∞", "NaN"]
+number de_DE near 10: ["0", "0", "-0", "10", "1.230", "-0", "1.234.570", "12.345.680", "0", "0", "0", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0", "100", "-1.230", "∞", "NaN"]
+number de_DE even 0: ["0", "1", "-1", "8", "1.235", "-0", "1.234.567", "12.345.679", "0", "2", "2", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0", "100", "-1.234", "∞", "NaN"]
+number fr_FR as is: ["0", "1", "-1", "7,5", "1·234,5678", "-0,004", "1·234·567", "12·345·678,9", "0,5", "1,5", "2,5", "1·000·000·000·000·000", "1·000·000·000·000·000·000·000", "0,000012", "99,995", "-1·234,5", "∞", "NaN"]
+number fr_FR 2: ["0,00", "1,00", "-1,00", "7,50", "1·234,57", "-0,00", "1·234·567,00", "12·345·678,90", "0,50", "1,50", "2,50", "1·000·000·000·000·000,00", "1·000·000·000·000·000·000·000,00", "0,00", "100,00", "-1·234,50", "∞", "NaN"]
+number fr_FR 0...1: ["0", "1", "-1", "7,5", "1·234,6", "-0", "1·234·567", "12·345·678,9", "0,5", "1,5", "2,5", "1·000·000·000·000·000", "1·000·000·000·000·000·000·000", "0", "100", "-1·234,5", "∞", "NaN"]
+number fr_FR sig 3: ["0,00", "1,00", "-1,00", "7,50", "1·230", "-0,00400", "1·230·000", "12·300·000", "0,500", "1,50", "2,50", "1·000·000·000·000·000", "1·000·000·000·000·000·000·000", "0,0000123", "100", "-1·230", "∞", "NaN"]
+number fr_FR int 3: ["000", "001", "-001", "007,5", "234,5678", "-000,004", "567", "678,9", "000,5", "001,5", "002,5", "000", "000", "000,000012", "099,995", "-234,5", "∞", "NaN"]
+number fr_FR sign: ["+0", "+1", "-1", "+7,5", "+1·234,5678", "-0,004", "+1·234·567", "+12·345·678,9", "+0,5", "+1,5", "+2,5", "+1·000·000·000·000·000", "+1·000·000·000·000·000·000·000", "+0,000012", "+99,995", "-1·234,5", "+∞", "+NaN"]
+number fr_FR point: ["0,", "1,", "-1,", "7,5", "1·234,5678", "-0,004", "1·234·567,", "12·345·678,9", "0,5", "1,5", "2,5", "1·000·000·000·000·000,", "1·000·000·000·000·000·000·000,", "0,000012", "99,995", "-1·234,5", "∞", "NaN"]
+number fr_FR compact: ["0", "1", "-1", "7,5", "1,2~k", "-0,004", "1,2~M", "12~M", "0,5", "1,5", "2,5", "1000~Bn", "1·000·000·000~Bn", "0,000012", "100", "-1,2~k", "∞", "NaN"]
+number fr_FR compact 1: ["0,0", "1,0", "-1,0", "7,5", "1,2~k", "-0,0", "1,2~M", "12,3~M", "0,5", "1,5", "2,5", "1000,0~Bn", "1·000·000·000,0~Bn", "0,0", "100,0", "-1,2~k", "∞", "NaN"]
+number fr_FR scale: ["0", "100", "-100", "750", "123·456,78", "-0,4", "123·456·700", "1·234·567·890", "50", "150", "250", "100·000·000·000·000·000", "100·000·000·000·000·000·000·000", "0,001234", "9·999,5", "-123·450", "∞", "NaN"]
+number fr_FR up: ["0", "1", "-1", "7,5", "1·234,5678", "-0,004", "1·234·567", "12·345·678,9", "0,5", "1,5", "2,5", "1·000·000·000·000·000", "1·000·000·000·000·000·000·000", "0,000013", "99,995", "-1·234,5", "∞", "NaN"]
+number ja_JP as is: ["0", "1", "-1", "7.5", "1,234.5678", "-0.004", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.000012", "99.995", "-1,234.5", "∞", "NaN"]
+number ja_JP 2: ["0.00", "1.00", "-1.00", "7.50", "1,234.57", "-0.00", "1,234,567.00", "12,345,678.90", "0.50", "1.50", "2.50", "1,000,000,000,000,000.00", "1,000,000,000,000,000,000,000.00", "0.00", "100.00", "-1,234.50", "∞", "NaN"]
+number ja_JP 0...1: ["0", "1", "-1", "7.5", "1,234.6", "-0", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0", "100", "-1,234.5", "∞", "NaN"]
+number ja_JP sig 3: ["0.00", "1.00", "-1.00", "7.50", "1,230", "-0.00400", "1,230,000", "12,300,000", "0.500", "1.50", "2.50", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.0000123", "100", "-1,230", "∞", "NaN"]
+number ja_JP int 3: ["000", "001", "-001", "007.5", "234.5678", "-000.004", "567", "678.9", "000.5", "001.5", "002.5", "000", "000", "000.000012", "099.995", "-234.5", "∞", "NaN"]
+number ja_JP sign: ["+0", "+1", "-1", "+7.5", "+1,234.5678", "-0.004", "+1,234,567", "+12,345,678.9", "+0.5", "+1.5", "+2.5", "+1,000,000,000,000,000", "+1,000,000,000,000,000,000,000", "+0.000012", "+99.995", "-1,234.5", "+∞", "+NaN"]
+number ja_JP point: ["0.", "1.", "-1.", "7.5", "1,234.5678", "-0.004", "1,234,567.", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000.", "1,000,000,000,000,000,000,000.", "0.000012", "99.995", "-1,234.5", "∞", "NaN"]
+number ja_JP compact: ["0", "1", "-1", "7.5", "1235", "-0.004", "123万", "1235万", "0.5", "1.5", "2.5", "1000兆", "100,000京", "0.000012", "100", "-1234", "∞", "NaN"]
+number ja_JP compact 1: ["0.0", "1.0", "-1.0", "7.5", "1234.6", "-0.0", "123.5万", "1234.6万", "0.5", "1.5", "2.5", "1000.0兆", "100,000.0京", "0.0", "100.0", "-1234.5", "∞", "NaN"]
+number ja_JP scale: ["0", "100", "-100", "750", "123,456.78", "-0.4", "123,456,700", "1,234,567,890", "50", "150", "250", "100,000,000,000,000,000", "100,000,000,000,000,000,000,000", "0.001234", "9,999.5", "-123,450", "∞", "NaN"]
+number ja_JP up: ["0", "1", "-1", "7.5", "1,234.5678", "-0.004", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.000013", "99.995", "-1,234.5", "∞", "NaN"]
+number es_ES as is: ["0", "1", "-1", "7,5", "1234,5678", "-0,004", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,000012", "99,995", "-1234,5", "∞", "NaN"]
+number es_ES 2: ["0,00", "1,00", "-1,00", "7,50", "1234,57", "-0,00", "1.234.567,00", "12.345.678,90", "0,50", "1,50", "2,50", "1.000.000.000.000.000,00", "1.000.000.000.000.000.000.000,00", "0,00", "100,00", "-1234,50", "∞", "NaN"]
+number es_ES 0...1: ["0", "1", "-1", "7,5", "1234,6", "-0", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0", "100", "-1234,5", "∞", "NaN"]
+number es_ES sig 3: ["0,00", "1,00", "-1,00", "7,50", "1230", "-0,00400", "1.230.000", "12.300.000", "0,500", "1,50", "2,50", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,0000123", "100", "-1230", "∞", "NaN"]
+number es_ES int 3: ["000", "001", "-001", "007,5", "234,5678", "-000,004", "567", "678,9", "000,5", "001,5", "002,5", "000", "000", "000,000012", "099,995", "-234,5", "∞", "NaN"]
+number es_ES sign: ["+0", "+1", "-1", "+7,5", "+1234,5678", "-0,004", "+1.234.567", "+12.345.678,9", "+0,5", "+1,5", "+2,5", "+1.000.000.000.000.000", "+1.000.000.000.000.000.000.000", "+0,000012", "+99,995", "-1234,5", "+∞", "+NaN"]
+number es_ES point: ["0,", "1,", "-1,", "7,5", "1234,5678", "-0,004", "1.234.567,", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000,", "1.000.000.000.000.000.000.000,", "0,000012", "99,995", "-1234,5", "∞", "NaN"]
+number es_ES compact: ["0", "1", "-1", "7,5", "1,2~mil", "-0,004", "1,2~M", "12~M", "0,5", "1,5", "2,5", "1000~B", "1.000.000.000~B", "0,000012", "100", "-1,2~mil", "∞", "NaN"]
+number es_ES compact 1: ["0,0", "1,0", "-1,0", "7,5", "1,2~mil", "-0,0", "1,2~M", "12,3~M", "0,5", "1,5", "2,5", "1000,0~B", "1.000.000.000,0~B", "0,0", "100,0", "-1,2~mil", "∞", "NaN"]
+number es_ES scale: ["0", "100", "-100", "750", "123.456,78", "-0,4", "123.456.700", "1.234.567.890", "50", "150", "250", "100.000.000.000.000.000", "100.000.000.000.000.000.000.000", "0,001234", "9999,5", "-123.450", "∞", "NaN"]
+number es_ES up: ["0", "1", "-1", "7,5", "1234,5678", "-0,004", "1.234.567", "12.345.678,9", "0,5", "1,5", "2,5", "1.000.000.000.000.000", "1.000.000.000.000.000.000.000", "0,000013", "99,995", "-1234,5", "∞", "NaN"]
+number en_US_POSIX as is: ["0", "1", "-1", "7.5", "1234.5678", "-0.004", "1234567", "12345678.9", "0.5", "1.5", "2.5", "1000000000000000", "1000000000000000000000", "0.000012", "99.995", "-1234.5", "INF", "NaN"]
+number en_US_POSIX 2: ["0.00", "1.00", "-1.00", "7.50", "1234.57", "-0.00", "1234567.00", "12345678.90", "0.50", "1.50", "2.50", "1000000000000000.00", "1000000000000000000000.00", "0.00", "100.00", "-1234.50", "INF", "NaN"]
+number en_US_POSIX 0...1: ["0", "1", "-1", "7.5", "1234.6", "-0", "1234567", "12345678.9", "0.5", "1.5", "2.5", "1000000000000000", "1000000000000000000000", "0", "100", "-1234.5", "INF", "NaN"]
+number en_US_POSIX sig 3: ["0.00", "1.00", "-1.00", "7.50", "1230", "-0.00400", "1230000", "12300000", "0.500", "1.50", "2.50", "1000000000000000", "1000000000000000000000", "0.0000123", "100", "-1230", "INF", "NaN"]
+number en_US_POSIX int 3: ["000", "001", "-001", "007.5", "234.5678", "-000.004", "567", "678.9", "000.5", "001.5", "002.5", "000", "000", "000.000012", "099.995", "-234.5", "INF", "NaN"]
+number en_US_POSIX sign: ["+0", "+1", "-1", "+7.5", "+1234.5678", "-0.004", "+1234567", "+12345678.9", "+0.5", "+1.5", "+2.5", "+1000000000000000", "+1000000000000000000000", "+0.000012", "+99.995", "-1234.5", "+INF", "+NaN"]
+number en_US_POSIX point: ["0.", "1.", "-1.", "7.5", "1234.5678", "-0.004", "1234567.", "12345678.9", "0.5", "1.5", "2.5", "1000000000000000.", "1000000000000000000000.", "0.000012", "99.995", "-1234.5", "INF", "NaN"]
+number en_US_POSIX compact: ["0", "1", "-1", "7.5", "1.2K", "-0.004", "1.2M", "12M", "0.5", "1.5", "2.5", "1000T", "1000000000T", "0.000012", "100", "-1.2K", "INF", "NaN"]
+number en_US_POSIX compact 1: ["0.0", "1.0", "-1.0", "7.5", "1.2K", "-0.0", "1.2M", "12.3M", "0.5", "1.5", "2.5", "1000.0T", "1000000000.0T", "0.0", "100.0", "-1.2K", "INF", "NaN"]
+number en_US_POSIX scale: ["0", "100", "-100", "750", "123456.78", "-0.4", "123456700", "1234567890", "50", "150", "250", "100000000000000000", "100000000000000000000000", "0.001234", "9999.5", "-123450", "INF", "NaN"]
+number en_US_POSIX up: ["0", "1", "-1", "7.5", "1234.5678", "-0.004", "1234567", "12345678.9", "0.5", "1.5", "2.5", "1000000000000000", "1000000000000000000000", "0.000013", "99.995", "-1234.5", "INF", "NaN"]
+number ru_RU as is: ["0", "1", "-1", "7,5", "1~234,5678", "-0,004", "1~234~567", "12~345~678,9", "0,5", "1,5", "2,5", "1~000~000~000~000~000", "1~000~000~000~000~000~000~000", "0,000012", "99,995", "-1~234,5", "∞", "не~число"]
+number ru_RU 2: ["0,00", "1,00", "-1,00", "7,50", "1~234,57", "-0,00", "1~234~567,00", "12~345~678,90", "0,50", "1,50", "2,50", "1~000~000~000~000~000,00", "1~000~000~000~000~000~000~000,00", "0,00", "100,00", "-1~234,50", "∞", "не~число"]
+number ru_RU 0...1: ["0", "1", "-1", "7,5", "1~234,6", "-0", "1~234~567", "12~345~678,9", "0,5", "1,5", "2,5", "1~000~000~000~000~000", "1~000~000~000~000~000~000~000", "0", "100", "-1~234,5", "∞", "не~число"]
+number ru_RU sig 3: ["0,00", "1,00", "-1,00", "7,50", "1~230", "-0,00400", "1~230~000", "12~300~000", "0,500", "1,50", "2,50", "1~000~000~000~000~000", "1~000~000~000~000~000~000~000", "0,0000123", "100", "-1~230", "∞", "не~число"]
+number ru_RU int 3: ["000", "001", "-001", "007,5", "234,5678", "-000,004", "567", "678,9", "000,5", "001,5", "002,5", "000", "000", "000,000012", "099,995", "-234,5", "∞", "не~число"]
+number ru_RU sign: ["+0", "+1", "-1", "+7,5", "+1~234,5678", "-0,004", "+1~234~567", "+12~345~678,9", "+0,5", "+1,5", "+2,5", "+1~000~000~000~000~000", "+1~000~000~000~000~000~000~000", "+0,000012", "+99,995", "-1~234,5", "+∞", "+не~число"]
+number ru_RU point: ["0,", "1,", "-1,", "7,5", "1~234,5678", "-0,004", "1~234~567,", "12~345~678,9", "0,5", "1,5", "2,5", "1~000~000~000~000~000,", "1~000~000~000~000~000~000~000,", "0,000012", "99,995", "-1~234,5", "∞", "не~число"]
+number ru_RU compact: ["0", "1", "-1", "7,5", "1,2~тыс.", "-0,004", "1,2~млн", "12~млн", "0,5", "1,5", "2,5", "1000~трлн", "1~000~000~000~трлн", "0,000012", "100", "-1,2~тыс.", "∞", "не~число"]
+number ru_RU compact 1: ["0,0", "1,0", "-1,0", "7,5", "1,2~тыс.", "-0,0", "1,2~млн", "12,3~млн", "0,5", "1,5", "2,5", "1000,0~трлн", "1~000~000~000,0~трлн", "0,0", "100,0", "-1,2~тыс.", "∞", "не~число"]
+number ru_RU scale: ["0", "100", "-100", "750", "123~456,78", "-0,4", "123~456~700", "1~234~567~890", "50", "150", "250", "100~000~000~000~000~000", "100~000~000~000~000~000~000~000", "0,001234", "9~999,5", "-123~450", "∞", "не~число"]
+number ru_RU up: ["0", "1", "-1", "7,5", "1~234,5678", "-0,004", "1~234~567", "12~345~678,9", "0,5", "1,5", "2,5", "1~000~000~000~000~000", "1~000~000~000~000~000~000~000", "0,000013", "99,995", "-1~234,5", "∞", "не~число"]
+number zh_Hans_CN as is: ["0", "1", "-1", "7.5", "1,234.5678", "-0.004", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.000012", "99.995", "-1,234.5", "∞", "NaN"]
+number zh_Hans_CN 2: ["0.00", "1.00", "-1.00", "7.50", "1,234.57", "-0.00", "1,234,567.00", "12,345,678.90", "0.50", "1.50", "2.50", "1,000,000,000,000,000.00", "1,000,000,000,000,000,000,000.00", "0.00", "100.00", "-1,234.50", "∞", "NaN"]
+number zh_Hans_CN 0...1: ["0", "1", "-1", "7.5", "1,234.6", "-0", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0", "100", "-1,234.5", "∞", "NaN"]
+number zh_Hans_CN sig 3: ["0.00", "1.00", "-1.00", "7.50", "1,230", "-0.00400", "1,230,000", "12,300,000", "0.500", "1.50", "2.50", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.0000123", "100", "-1,230", "∞", "NaN"]
+number zh_Hans_CN int 3: ["000", "001", "-001", "007.5", "234.5678", "-000.004", "567", "678.9", "000.5", "001.5", "002.5", "000", "000", "000.000012", "099.995", "-234.5", "∞", "NaN"]
+number zh_Hans_CN sign: ["+0", "+1", "-1", "+7.5", "+1,234.5678", "-0.004", "+1,234,567", "+12,345,678.9", "+0.5", "+1.5", "+2.5", "+1,000,000,000,000,000", "+1,000,000,000,000,000,000,000", "+0.000012", "+99.995", "-1,234.5", "+∞", "+NaN"]
+number zh_Hans_CN point: ["0.", "1.", "-1.", "7.5", "1,234.5678", "-0.004", "1,234,567.", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000.", "1,000,000,000,000,000,000,000.", "0.000012", "99.995", "-1,234.5", "∞", "NaN"]
+number zh_Hans_CN compact: ["0", "1", "-1", "7.5", "1235", "-0.004", "123万", "1235万", "0.5", "1.5", "2.5", "1000万亿", "1,000,000,000万亿", "0.000012", "100", "-1234", "∞", "NaN"]
+number zh_Hans_CN compact 1: ["0.0", "1.0", "-1.0", "7.5", "1234.6", "-0.0", "123.5万", "1234.6万", "0.5", "1.5", "2.5", "1000.0万亿", "1,000,000,000.0万亿", "0.0", "100.0", "-1234.5", "∞", "NaN"]
+number zh_Hans_CN scale: ["0", "100", "-100", "750", "123,456.78", "-0.4", "123,456,700", "1,234,567,890", "50", "150", "250", "100,000,000,000,000,000", "100,000,000,000,000,000,000,000", "0.001234", "9,999.5", "-123,450", "∞", "NaN"]
+number zh_Hans_CN up: ["0", "1", "-1", "7.5", "1,234.5678", "-0.004", "1,234,567", "12,345,678.9", "0.5", "1.5", "2.5", "1,000,000,000,000,000", "1,000,000,000,000,000,000,000", "0.000013", "99.995", "-1,234.5", "∞", "NaN"]
+integer en_US: ["0", "5", "-12", "999", "1,000", "9,999", "12,345", "1,234,567", "9,223,372,036,854,775,807", "-9,223,372,036,854,775,808"]
+integer en_US compact: ["999", "1K", "1.5K", "15K", "1M", "1.2M", "5B", "7T"]
+integer pt_BR: ["0", "5", "-12", "999", "1.000", "9.999", "12.345", "1.234.567", "9.223.372.036.854.775.807", "-9.223.372.036.854.775.808"]
+integer pt_BR compact: ["999", "1~mil", "1,5~mil", "15~mil", "1~mi", "1,2~mi", "5~bi", "7~tri"]
+integer en_GB: ["0", "5", "-12", "999", "1,000", "9,999", "12,345", "1,234,567", "9,223,372,036,854,775,807", "-9,223,372,036,854,775,808"]
+integer en_GB compact: ["999", "1k", "1.5k", "15k", "1m", "1.2m", "5bn", "7tn"]
+integer de_DE: ["0", "5", "-12", "999", "1.000", "9.999", "12.345", "1.234.567", "9.223.372.036.854.775.807", "-9.223.372.036.854.775.808"]
+integer de_DE compact: ["999", "1000", "1500", "15.000", "999.999", "1,2~Mio.", "5~Mrd.", "7~Bio."]
+integer fr_FR: ["0", "5", "-12", "999", "1·000", "9·999", "12·345", "1·234·567", "9·223·372·036·854·775·807", "-9·223·372·036·854·775·808"]
+integer fr_FR compact: ["999", "1~k", "1,5~k", "15~k", "1~M", "1,2~M", "5~Md", "7~Bn"]
+integer ja_JP: ["0", "5", "-12", "999", "1,000", "9,999", "12,345", "1,234,567", "9,223,372,036,854,775,807", "-9,223,372,036,854,775,808"]
+integer ja_JP compact: ["999", "1000", "1500", "1.5万", "100万", "120万", "50億", "7兆"]
+integer es_ES: ["0", "5", "-12", "999", "1000", "9999", "12.345", "1.234.567", "9.223.372.036.854.775.807", "-9.223.372.036.854.775.808"]
+integer es_ES compact: ["999", "1~mil", "1,5~mil", "15~mil", "1~M", "1,2~M", "5000~M", "7~B"]
+integer en_US_POSIX: ["0", "5", "-12", "999", "1000", "9999", "12345", "1234567", "9223372036854775807", "-9223372036854775808"]
+integer en_US_POSIX compact: ["999", "1K", "1.5K", "15K", "1M", "1.2M", "5B", "7T"]
+integer ru_RU: ["0", "5", "-12", "999", "1~000", "9~999", "12~345", "1~234~567", "9~223~372~036~854~775~807", "-9~223~372~036~854~775~808"]
+integer ru_RU compact: ["999", "1~тыс.", "1,5~тыс.", "15~тыс.", "1~млн", "1,2~млн", "5~млрд", "7~трлн"]
+integer zh_Hans_CN: ["0", "5", "-12", "999", "1,000", "9,999", "12,345", "1,234,567", "9,223,372,036,854,775,807", "-9,223,372,036,854,775,808"]
+integer zh_Hans_CN compact: ["999", "1000", "1500", "1.5万", "100万", "120万", "50亿", "7万亿"]
+integer as is: ["1,234,567", "-5", "18,446,744,073,709,551,615", "0,012", "1,234", "123.4", "+5"]
+percent en_US: ["0%", "50%", "100%", "-12.3%", "1,234.56%", "0.012%", "5%", "100%", "45.7%"]
+percent pt_BR: ["0%", "50%", "100%", "-12,3%", "1.234,56%", "0,012%", "5%", "100%", "45,7%"]
+percent en_GB: ["0%", "50%", "100%", "-12.3%", "1,234.56%", "0.012%", "5%", "100%", "45.7%"]
+percent de_DE: ["0~%", "50~%", "100~%", "-12,3~%", "1.234,56~%", "0,012~%", "5~%", "100~%", "45,7~%"]
+percent fr_FR: ["0~%", "50~%", "100~%", "-12,3~%", "1·234,56~%", "0,012~%", "5~%", "100~%", "45,7~%"]
+percent ja_JP: ["0%", "50%", "100%", "-12.3%", "1,234.56%", "0.012%", "5%", "100%", "45.7%"]
+percent es_ES: ["0~%", "50~%", "100~%", "-12,3~%", "1234,56~%", "0,012~%", "5~%", "100~%", "45,7~%"]
+percent en_US_POSIX: ["0%", "50%", "100%", "-12.3%", "1234.56%", "0.012%", "5%", "100%", "45.7%"]
+percent ru_RU: ["0~%", "50~%", "100~%", "-12,3~%", "1~234,56~%", "0,012~%", "5~%", "100~%", "45,7~%"]
+percent zh_Hans_CN: ["0%", "50%", "100%", "-12.3%", "1,234.56%", "0.012%", "5%", "100%", "45.7%"]
+money en_US USD: ["$0.00", "$1,234.50", "-$5.68", "$12.00", "USD~5.00", "$5.00", "$5", "($5.00)"]
+money en_US BRL: ["R$0.00", "R$1,234.50", "-R$5.68", "R$12.00", "BRL~5.00", "R$5.00", "R$5", "(R$5.00)"]
+money en_US EUR: ["€0.00", "€1,234.50", "-€5.68", "€12.00", "EUR~5.00", "€5.00", "€5", "(€5.00)"]
+money en_US JPY: ["¥0", "¥1,234", "-¥6", "¥12", "JPY~5", "¥5", "¥5", "(¥5)"]
+money en_US KWD: ["KWD~0.000", "KWD~1,234.500", "-KWD~5.678", "KWD~12.000", "KWD~5.000", "KWD~5.000", "KWD~5", "(KWD~5.000)"]
+money pt_BR USD: ["US$~0,00", "US$~1.234,50", "-US$~5,68", "US$~12,00", "USD~5,00", "$~5,00", "US$~5", "-US$~5,00"]
+money pt_BR BRL: ["R$~0,00", "R$~1.234,50", "-R$~5,68", "R$~12,00", "BRL~5,00", "R$~5,00", "R$~5", "-R$~5,00"]
+money pt_BR EUR: ["€~0,00", "€~1.234,50", "-€~5,68", "€~12,00", "EUR~5,00", "€~5,00", "€~5", "-€~5,00"]
+money pt_BR JPY: ["JP¥~0", "JP¥~1.234", "-JP¥~6", "JP¥~12", "JPY~5", "¥~5", "JP¥~5", "-JP¥~5"]
+money pt_BR KWD: ["KWD~0,000", "KWD~1.234,500", "-KWD~5,678", "KWD~12,000", "KWD~5,000", "KWD~5,000", "KWD~5", "-KWD~5,000"]
+money en_GB USD: ["US$0.00", "US$1,234.50", "-US$5.68", "US$12.00", "USD~5.00", "$5.00", "US$5", "(US$5.00)"]
+money en_GB BRL: ["R$0.00", "R$1,234.50", "-R$5.68", "R$12.00", "BRL~5.00", "R$5.00", "R$5", "(R$5.00)"]
+money en_GB EUR: ["€0.00", "€1,234.50", "-€5.68", "€12.00", "EUR~5.00", "€5.00", "€5", "(€5.00)"]
+money en_GB JPY: ["JP¥0", "JP¥1,234", "-JP¥6", "JP¥12", "JPY~5", "¥5", "JP¥5", "(JP¥5)"]
+money en_GB KWD: ["KWD~0.000", "KWD~1,234.500", "-KWD~5.678", "KWD~12.000", "KWD~5.000", "KWD~5.000", "KWD~5", "(KWD~5.000)"]
+money de_DE USD: ["0,00~$", "1.234,50~$", "-5,68~$", "12,00~$", "5,00~USD", "5,00~$", "5~$", "-5,00~$"]
+money de_DE BRL: ["0,00~R$", "1.234,50~R$", "-5,68~R$", "12,00~R$", "5,00~BRL", "5,00~R$", "5~R$", "-5,00~R$"]
+money de_DE EUR: ["0,00~€", "1.234,50~€", "-5,68~€", "12,00~€", "5,00~EUR", "5,00~€", "5~€", "-5,00~€"]
+money de_DE JPY: ["0~¥", "1.234~¥", "-6~¥", "12~¥", "5~JPY", "5~¥", "5~¥", "-5~¥"]
+money de_DE KWD: ["0,000~KWD", "1.234,500~KWD", "-5,678~KWD", "12,000~KWD", "5,000~KWD", "5,000~KWD", "5~KWD", "-5,000~KWD"]
+money fr_FR USD: ["0,00~$US", "1·234,50~$US", "-5,68~$US", "12,00~$US", "5,00~USD", "5,00~$", "5~$US", "(5,00~$US)"]
+money fr_FR BRL: ["0,00~R$", "1·234,50~R$", "-5,68~R$", "12,00~R$", "5,00~BRL", "5,00~R$", "5~R$", "(5,00~R$)"]
+money fr_FR EUR: ["0,00~€", "1·234,50~€", "-5,68~€", "12,00~€", "5,00~EUR", "5,00~€", "5~€", "(5,00~€)"]
+money fr_FR JPY: ["0~JPY", "1·234~JPY", "-6~JPY", "12~JPY", "5~JPY", "5~¥", "5~JPY", "(5~JPY)"]
+money fr_FR KWD: ["0,000~KWD", "1·234,500~KWD", "-5,678~KWD", "12,000~KWD", "5,000~KWD", "5,000~KWD", "5~KWD", "(5,000~KWD)"]
+money ja_JP USD: ["$0.00", "$1,234.50", "-$5.68", "$12.00", "USD~5.00", "$5.00", "$5", "($5.00)"]
+money ja_JP BRL: ["R$0.00", "R$1,234.50", "-R$5.68", "R$12.00", "BRL~5.00", "R$5.00", "R$5", "(R$5.00)"]
+money ja_JP EUR: ["€0.00", "€1,234.50", "-€5.68", "€12.00", "EUR~5.00", "€5.00", "€5", "(€5.00)"]
+money ja_JP JPY: ["¥0", "¥1,234", "-¥6", "¥12", "JPY~5", "￥5", "¥5", "(¥5)"]
+money ja_JP KWD: ["KWD~0.000", "KWD~1,234.500", "-KWD~5.678", "KWD~12.000", "KWD~5.000", "KWD~5.000", "KWD~5", "(KWD~5.000)"]
+money es_ES USD: ["0,00~US$", "1234,50~US$", "-5,68~US$", "12,00~US$", "5,00~USD", "5,00~$", "5~US$", "-5,00~US$"]
+money es_ES BRL: ["0,00~BRL", "1234,50~BRL", "-5,68~BRL", "12,00~BRL", "5,00~BRL", "5,00~R$", "5~BRL", "-5,00~BRL"]
+money es_ES EUR: ["0,00~€", "1234,50~€", "-5,68~€", "12,00~€", "5,00~EUR", "5,00~€", "5~€", "-5,00~€"]
+money es_ES JPY: ["0~JPY", "1234~JPY", "-6~JPY", "12~JPY", "5~JPY", "5~¥", "5~JPY", "-5~JPY"]
+money es_ES KWD: ["0,000~KWD", "1234,500~KWD", "-5,678~KWD", "12,000~KWD", "5,000~KWD", "5,000~KWD", "5~KWD", "-5,000~KWD"]
+money en_US_POSIX USD: ["$~0.00", "$~1234.50", "-$~5.68", "$~12.00", "USD~5.00", "$~5.00", "$~5", "($5.00)"]
+money en_US_POSIX BRL: ["R$~0.00", "R$~1234.50", "-R$~5.68", "R$~12.00", "BRL~5.00", "R$~5.00", "R$~5", "(R$5.00)"]
+money en_US_POSIX EUR: ["€~0.00", "€~1234.50", "-€~5.68", "€~12.00", "EUR~5.00", "€~5.00", "€~5", "(€5.00)"]
+money en_US_POSIX JPY: ["¥~0", "¥~1234", "-¥~6", "¥~12", "JPY~5", "¥~5", "¥~5", "(¥5)"]
+money en_US_POSIX KWD: ["KWD~0.000", "KWD~1234.500", "-KWD~5.678", "KWD~12.000", "KWD~5.000", "KWD~5.000", "KWD~5", "(KWD~5.000)"]
+money ru_RU USD: ["0,00~$", "1~234,50~$", "-5,68~$", "12,00~$", "5,00~USD", "5,00~$", "5~$", "-5,00~$"]
+money ru_RU BRL: ["0,00~R$", "1~234,50~R$", "-5,68~R$", "12,00~R$", "5,00~BRL", "5,00~R$", "5~R$", "-5,00~R$"]
+money ru_RU EUR: ["0,00~€", "1~234,50~€", "-5,68~€", "12,00~€", "5,00~EUR", "5,00~€", "5~€", "-5,00~€"]
+money ru_RU JPY: ["0~¥", "1~234~¥", "-6~¥", "12~¥", "5~JPY", "5~¥", "5~¥", "-5~¥"]
+money ru_RU KWD: ["0,000~KWD", "1~234,500~KWD", "-5,678~KWD", "12,000~KWD", "5,000~KWD", "5,000~KWD", "5~KWD", "-5,000~KWD"]
+money zh_Hans_CN USD: ["US$0.00", "US$1,234.50", "-US$5.68", "US$12.00", "USD~5.00", "$5.00", "US$5", "(US$5.00)"]
+money zh_Hans_CN BRL: ["R$0.00", "R$1,234.50", "-R$5.68", "R$12.00", "BRL~5.00", "R$5.00", "R$5", "(R$5.00)"]
+money zh_Hans_CN EUR: ["€0.00", "€1,234.50", "-€5.68", "€12.00", "EUR~5.00", "€5.00", "€5", "(€5.00)"]
+money zh_Hans_CN JPY: ["JP¥0", "JP¥1,234", "-JP¥6", "JP¥12", "JPY~5", "¥5", "JP¥5", "(JP¥5)"]
+money zh_Hans_CN KWD: ["KWD~0.000", "KWD~1,234.500", "-KWD~5.678", "KWD~12.000", "KWD~5.000", "KWD~5.000", "KWD~5", "(KWD~5.000)"]
+decimal en_US: ["0", "1,234,567.891", "-0", "12,345,678,901,234,567,890.123457", "500%", "$5.50"]
+decimal pt_BR: ["0", "1.234.567,891", "-0", "12.345.678.901.234.567.890,123457", "500%", "US$~5,50"]
+decimal en_GB: ["0", "1,234,567.891", "-0", "12,345,678,901,234,567,890.123457", "500%", "US$5.50"]
+number read en_US 1,234.5: 1234.5
+number read en_US 1,234.5: ()
+number read int en_US 1,234.5: 1234
+number read int en_US 1,234.5: ()
+number read percent en_US 1,234.5: 12.345
+number read percent en_US 1,234.5: ()
+number read pt_BR 1.234,5: 1234.5
+number read pt_BR 1.234,5: ()
+number read int pt_BR 1.234,5: 1234
+number read int pt_BR 1.234,5: ()
+number read percent pt_BR 1.234,5: 12.345
+number read percent pt_BR 1.234,5: ()
+number read en_US 1.234,5: 1.234
+number read en_US 1.234,5: ()
+number read int en_US 1.234,5: 1
+number read int en_US 1.234,5: ()
+number read percent en_US 1.234,5: 0.01234
+number read percent en_US 1.234,5: ()
+number read en_US -5: -5.0
+number read en_US -5: ()
+number read int en_US -5: -5
+number read int en_US -5: ()
+number read percent en_US -5: -0.05
+number read percent en_US -5: ()
+number read en_US 5%: 5.0
+number read en_US 5%: ()
+number read int en_US 5%: 5
+number read int en_US 5%: ()
+number read percent en_US 5%: 0.05
+number read percent en_US 5%: ()
+number read en_US : threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse . String should adhere to the specified format, such as 3.14" UserInfo={NSDebugDescription=Cannot parse . String should adhere to the specified format, such as 3.14}
+number read int en_US : threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse . String should adhere to the specified format, such as 123" UserInfo={NSDebugDescription=Cannot parse . String should adhere to the specified format, such as 123}
+number read percent en_US : threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse . String should adhere to the specified format, such as 314%" UserInfo={NSDebugDescription=Cannot parse . String should adhere to the specified format, such as 314%}
+number read en_US abc: threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse abc. String should adhere to the specified format, such as 3.14" UserInfo={NSDebugDescription=Cannot parse abc. String should adhere to the specified format, such as 3.14}
+number read int en_US abc: threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse abc. String should adhere to the specified format, such as 123" UserInfo={NSDebugDescription=Cannot parse abc. String should adhere to the specified format, such as 123}
+number read percent en_US abc: threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse abc. String should adhere to the specified format, such as 314%" UserInfo={NSDebugDescription=Cannot parse abc. String should adhere to the specified format, such as 314%}
+number read en_US 12abc: 12.0
+number read en_US 12abc: ()
+number read int en_US 12abc: 12
+number read int en_US 12abc: ()
+number read percent en_US 12abc: 0.12
+number read percent en_US 12abc: ()
+number read en_US  12: 12.0
+number read en_US  12: ()
+number read int en_US  12: 12
+number read int en_US  12: ()
+number read percent en_US  12: 0.12
+number read percent en_US  12: ()
+number read en_US 1e3: 1000.0
+number read en_US 1e3: ()
+number read int en_US 1e3: 1000
+number read int en_US 1e3: ()
+number read percent en_US 1e3: 10.0
+number read percent en_US 1e3: ()
+number read en_US +7: 7.0
+number read en_US +7: ()
+number read int en_US +7: 7
+number read int en_US +7: ()
+number read percent en_US +7: 0.07
+number read percent en_US +7: ()
+number read fr_FR 1 234,5: 1234.5
+number read fr_FR 1 234,5: ()
+number read int fr_FR 1 234,5: 1234
+number read int fr_FR 1 234,5: ()
+number read percent fr_FR 1 234,5: 12.345
+number read percent fr_FR 1 234,5: ()
+number read en_US ∞: inf
+number read en_US ∞: ()
+number read int en_US ∞: threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse inf. The number does not fall within the lossless floating-point range" UserInfo={NSDebugDescription=Cannot parse inf. The number does not fall within the lossless floating-point range}
+number read percent en_US ∞: inf
+number read percent en_US ∞: ()
+list en_US 00: ["", "a", "a and b", "a, b, and c", "a, b, c, and d", "uno and iglesia", "ocho and ocho"]
+list en_US 01: ["", "a", "a & b", "a, b, & c", "a, b, c, & d", "uno & iglesia", "ocho & ocho"]
+list en_US 02: ["", "a", "a, b", "a, b, c", "a, b, c, d", "uno, iglesia", "ocho, ocho"]
+list en_US 10: ["", "a", "a or b", "a, b, or c", "a, b, c, or d", "uno or iglesia", "ocho or ocho"]
+list en_US 11: ["", "a", "a or b", "a, b, or c", "a, b, c, or d", "uno or iglesia", "ocho or ocho"]
+list en_US 12: ["", "a", "a or b", "a, b, or c", "a, b, c, or d", "uno or iglesia", "ocho or ocho"]
+list pt_BR 00: ["", "a", "a e b", "a, b e c", "a, b, c e d", "uno e iglesia", "ocho e ocho"]
+list pt_BR 01: ["", "a", "a e b", "a, b e c", "a, b, c e d", "uno e iglesia", "ocho e ocho"]
+list pt_BR 02: ["", "a", "a, b", "a, b, c", "a, b, c, d", "uno, iglesia", "ocho, ocho"]
+list pt_BR 10: ["", "a", "a ou b", "a, b ou c", "a, b, c ou d", "uno ou iglesia", "ocho ou ocho"]
+list pt_BR 11: ["", "a", "a ou b", "a, b ou c", "a, b, c ou d", "uno ou iglesia", "ocho ou ocho"]
+list pt_BR 12: ["", "a", "a ou b", "a, b ou c", "a, b, c ou d", "uno ou iglesia", "ocho ou ocho"]
+list en_GB 00: ["", "a", "a and b", "a, b and c", "a, b, c and d", "uno and iglesia", "ocho and ocho"]
+list en_GB 01: ["", "a", "a and b", "a, b and c", "a, b, c and d", "uno and iglesia", "ocho and ocho"]
+list en_GB 02: ["", "a", "a, b", "a, b, c", "a, b, c, d", "uno, iglesia", "ocho, ocho"]
+list en_GB 10: ["", "a", "a or b", "a, b or c", "a, b, c or d", "uno or iglesia", "ocho or ocho"]
+list en_GB 11: ["", "a", "a or b", "a, b or c", "a, b, c or d", "uno or iglesia", "ocho or ocho"]
+list en_GB 12: ["", "a", "a or b", "a, b or c", "a, b, c or d", "uno or iglesia", "ocho or ocho"]
+list de_DE 00: ["", "a", "a und b", "a, b und c", "a, b, c und d", "uno und iglesia", "ocho und ocho"]
+list de_DE 01: ["", "a", "a und b", "a, b und c", "a, b, c und d", "uno und iglesia", "ocho und ocho"]
+list de_DE 02: ["", "a", "a und b", "a, b und c", "a, b, c und d", "uno und iglesia", "ocho und ocho"]
+list de_DE 10: ["", "a", "a oder b", "a, b oder c", "a, b, c oder d", "uno oder iglesia", "ocho oder ocho"]
+list de_DE 11: ["", "a", "a oder b", "a, b oder c", "a, b, c oder d", "uno oder iglesia", "ocho oder ocho"]
+list de_DE 12: ["", "a", "a oder b", "a, b oder c", "a, b, c oder d", "uno oder iglesia", "ocho oder ocho"]
+list fr_FR 00: ["", "a", "a et b", "a, b et c", "a, b, c et d", "uno et iglesia", "ocho et ocho"]
+list fr_FR 01: ["", "a", "a et b", "a, b et c", "a, b, c et d", "uno et iglesia", "ocho et ocho"]
+list fr_FR 02: ["", "a", "a, b", "a, b, c", "a, b, c, d", "uno, iglesia", "ocho, ocho"]
+list fr_FR 10: ["", "a", "a ou b", "a, b ou c", "a, b, c ou d", "uno ou iglesia", "ocho ou ocho"]
+list fr_FR 11: ["", "a", "a ou b", "a, b ou c", "a, b, c ou d", "uno ou iglesia", "ocho ou ocho"]
+list fr_FR 12: ["", "a", "a ou b", "a, b ou c", "a, b, c ou d", "uno ou iglesia", "ocho ou ocho"]
+list ja_JP 00: ["", "a", "a、b", "a、b、c", "a、b、c、d", "uno、iglesia", "ocho、ocho"]
+list ja_JP 01: ["", "a", "a、b", "a、b、c", "a、b、c、d", "uno、iglesia", "ocho、ocho"]
+list ja_JP 02: ["", "a", "a、b", "a、b、c", "a、b、c、d", "uno、iglesia", "ocho、ocho"]
+list ja_JP 10: ["", "a", "aまたはb", "a、b、またはc", "a、b、c、またはd", "unoまたはiglesia", "ochoまたはocho"]
+list ja_JP 11: ["", "a", "aまたはb", "a、b、またはc", "a、b、c、またはd", "unoまたはiglesia", "ochoまたはocho"]
+list ja_JP 12: ["", "a", "aまたはb", "a、b、またはc", "a、b、c、またはd", "unoまたはiglesia", "ochoまたはocho"]
+list es_ES 00: ["", "a", "a y b", "a, b y c", "a, b, c y d", "uno e iglesia", "ocho y ocho"]
+list es_ES 01: ["", "a", "a y b", "a, b y c", "a, b, c y d", "uno e iglesia", "ocho y ocho"]
+list es_ES 02: ["", "a", "a y b", "a, b y c", "a, b, c y d", "uno e iglesia", "ocho y ocho"]
+list es_ES 10: ["", "a", "a o b", "a, b o c", "a, b, c o d", "uno o iglesia", "ocho u ocho"]
+list es_ES 11: ["", "a", "a o b", "a, b o c", "a, b, c o d", "uno o iglesia", "ocho u ocho"]
+list es_ES 12: ["", "a", "a o b", "a, b o c", "a, b, c o d", "uno o iglesia", "ocho u ocho"]
+list en_US_POSIX 00: ["", "a", "a and b", "a, b, and c", "a, b, c, and d", "uno and iglesia", "ocho and ocho"]
+list en_US_POSIX 01: ["", "a", "a & b", "a, b, & c", "a, b, c, & d", "uno & iglesia", "ocho & ocho"]
+list en_US_POSIX 02: ["", "a", "a, b", "a, b, c", "a, b, c, d", "uno, iglesia", "ocho, ocho"]
+list en_US_POSIX 10: ["", "a", "a or b", "a, b, or c", "a, b, c, or d", "uno or iglesia", "ocho or ocho"]
+list en_US_POSIX 11: ["", "a", "a or b", "a, b, or c", "a, b, c, or d", "uno or iglesia", "ocho or ocho"]
+list en_US_POSIX 12: ["", "a", "a or b", "a, b, or c", "a, b, c, or d", "uno or iglesia", "ocho or ocho"]
+list ru_RU 00: ["", "a", "a и b", "a, b и c", "a, b, c и d", "uno и iglesia", "ocho и ocho"]
+list ru_RU 01: ["", "a", "a и b", "a, b и c", "a, b, c и d", "uno и iglesia", "ocho и ocho"]
+list ru_RU 02: ["", "a", "a, b", "a, b, c", "a, b, c, d", "uno, iglesia", "ocho, ocho"]
+list ru_RU 10: ["", "a", "a или b", "a, b или c", "a, b, c или d", "uno или iglesia", "ocho или ocho"]
+list ru_RU 11: ["", "a", "a или b", "a, b или c", "a, b, c или d", "uno или iglesia", "ocho или ocho"]
+list ru_RU 12: ["", "a", "a или b", "a, b или c", "a, b, c или d", "uno или iglesia", "ocho или ocho"]
+list zh_Hans_CN 00: ["", "a", "a和b", "a、b和c", "a、b、c和d", "uno和iglesia", "ocho和ocho"]
+list zh_Hans_CN 01: ["", "a", "a和b", "a、b和c", "a、b、c和d", "uno和iglesia", "ocho和ocho"]
+list zh_Hans_CN 02: ["", "a", "a和b", "a、b和c", "a、b、c和d", "uno和iglesia", "ocho和ocho"]
+list zh_Hans_CN 10: ["", "a", "a或b", "a、b或c", "a、b、c或d", "uno或iglesia", "ocho或ocho"]
+list zh_Hans_CN 11: ["", "a", "a或b", "a、b或c", "a、b、c或d", "uno或iglesia", "ocho或ocho"]
+list zh_Hans_CN 12: ["", "a", "a或b", "a、b或c", "a、b、c或d", "uno或iglesia", "ocho或ocho"]
+list of numbers: 1, 2, and 3
+bytes en_US 0: ["Zero kB", "1 byte", "1 kB", "1 kB", "1 kB", "2 kB", "1.2 MB", "5 GB", "-2 kB"]
+bytes en_US 1: ["Zero kB", "1 byte", "999 bytes", "1,000 bytes", "1 kB", "2 kB", "1.2 MB", "4.66 GB", "-2 kB"]
+bytes en_US 2: ["Zero kB", "1 byte", "1 kB", "1 kB", "1 kB", "2 kB", "1.2 MB", "5 GB", "-2 kB"]
+bytes en_US 3: ["Zero kB", "1 byte", "999 bytes", "1,000 bytes", "1 kB", "2 kB", "1.2 MB", "4.66 GB", "-2 kB"]
+bytes pt_BR 0: ["Zero kB", "1 byte", "1 kB", "1 kB", "1 kB", "2 kB", "1,2 MB", "5 GB", "-2 kB"]
+bytes pt_BR 1: ["Zero kB", "1 byte", "999 bytes", "1.000 bytes", "1 kB", "2 kB", "1,2 MB", "4,66 GB", "-2 kB"]
+bytes pt_BR 2: ["Zero kB", "1 byte", "1 kB", "1 kB", "1 kB", "2 kB", "1,2 MB", "5 GB", "-2 kB"]
+bytes pt_BR 3: ["Zero kB", "1 byte", "999 bytes", "1.000 bytes", "1 kB", "2 kB", "1,2 MB", "4,66 GB", "-2 kB"]
+bytes en_GB 0: ["Zero kB", "1 byte", "1 kB", "1 kB", "1 kB", "2 kB", "1.2 MB", "5 GB", "-2 kB"]
+bytes en_GB 1: ["Zero kB", "1 byte", "999 bytes", "1,000 bytes", "1 kB", "2 kB", "1.2 MB", "4.66 GB", "-2 kB"]
+bytes en_GB 2: ["Zero kB", "1 byte", "1 kB", "1 kB", "1 kB", "2 kB", "1.2 MB", "5 GB", "-2 kB"]
+bytes en_GB 3: ["Zero kB", "1 byte", "999 bytes", "1,000 bytes", "1 kB", "2 kB", "1.2 MB", "4.66 GB", "-2 kB"]
+bytes de_DE 0: ["0 kB", "1~Byte", "1 kB", "1 kB", "1 kB", "2 kB", "1,2 MB", "5~GB", "-2 kB"]
+bytes de_DE 1: ["0 kB", "1~Byte", "999 Byte", "1.000 Byte", "1 kB", "2 kB", "1,2 MB", "4,66~GB", "-2 kB"]
+bytes de_DE 2: ["0 kB", "1~Byte", "1 kB", "1 kB", "1 kB", "2 kB", "1,2 MB", "5~GB", "-2 kB"]
+bytes de_DE 3: ["0 kB", "1~Byte", "999 Byte", "1.000 Byte", "1 kB", "2 kB", "1,2 MB", "4,66~GB", "-2 kB"]
+bytes fr_FR 0: ["Zéro·ko", "1~octet", "1·ko", "1·ko", "1·ko", "2·ko", "1,2·Mo", "5·Go", "-2·ko"]
+bytes fr_FR 1: ["Zéro·ko", "1~octet", "999~octets", "1·000~octets", "1·ko", "2·ko", "1,2·Mo", "4,66·Go", "-2·ko"]
+bytes fr_FR 2: ["Zéro·ko", "1~octet", "1·ko", "1·ko", "1·ko", "2·ko", "1,2·Mo", "5·Go", "-2·ko"]
+bytes fr_FR 3: ["Zéro·ko", "1~octet", "999~octets", "1·000~octets", "1·ko", "2·ko", "1,2·Mo", "4,66·Go", "-2·ko"]
+bytes units: ["1.2 MB", "0 bytes", "1.2 MB (1,234,567 bytes)"]

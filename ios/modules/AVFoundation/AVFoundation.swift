@@ -55,9 +55,9 @@ public final class AVAssetImageGenerator: NSObject, @unchecked Sendable { public
 public final class AVPlayerItemErrorLogEvent: NSObject { public let errorStatusCode = 0, errorDomain = "", errorComment: String? = nil }
 public final class AVPlayerItemErrorLog: NSObject { public let events: [AVPlayerItemErrorLogEvent] = [] }
 public let AVPlayerItemFailedToPlayToEndTimeErrorKey = "AVPlayerItemFailedToPlayToEndTimeErrorKey"
-open class AVPlayerItem: NSObject, KeyValueObserving, @unchecked Sendable {
+open class AVPlayerItem: NSObject, @unchecked Sendable {
     public enum Status: Int, Sendable { case unknown, readyToPlay, failed }
-    public let asset: AVAsset, watchers = KeyWatchers()
+    public let asset: AVAsset
     public init(asset: AVAsset) { self.asset = asset }
     public convenience init(url: URL) { self.init(asset: AVURLAsset(url: url)) }
     open var status: Status { .unknown }
@@ -74,12 +74,11 @@ open class AVPlayerItem: NSObject, KeyValueObserving, @unchecked Sendable {
     public static let didPlayToEndTimeNotification = Notification.Name("AVPlayerItemDidPlayToEndTimeNotification"), failedToPlayToEndTimeNotification = Notification.Name("AVPlayerItemFailedToPlayToEndTimeNotification"), playbackStalledNotification = Notification.Name("AVPlayerItemPlaybackStalledNotification"), newErrorLogEntryNotification = Notification.Name("AVPlayerItemNewErrorLogEntryNotification")
 }
 public struct AVAudioTimePitchAlgorithm: Hashable, Sendable { public let rawValue: String; public static let timeDomain = Self(rawValue: "TimeDomain"), spectral = Self(rawValue: "Spectral"), varispeed = Self(rawValue: "Varispeed") }
-@MainActor open class AVPlayer: NSObject, KeyValueObserving {
+@MainActor open class AVPlayer: NSObject {
     public enum TimeControlStatus: Int, Sendable { case paused, waitingToPlayAtSpecifiedRate, playing }
     public enum Status: Int, Sendable { case unknown, readyToPlay, failed }
     public enum ActionAtItemEnd: Int, Sendable { case advance, pause, none }
     public struct WaitingReason: Hashable, Sendable { public let rawValue: String; public static let toMinimizeStalls = Self(rawValue: "AVPlayerWaitingToMinimizeStallsReason"), noItemToPlay = Self(rawValue: "AVPlayerWaitingWithNoItemToPlayReason"), evaluatingBufferingRate = Self(rawValue: "AVPlayerWaitingWhileEvaluatingBufferingRateReason") }
-    public nonisolated let watchers = KeyWatchers()
     @MainActor public override init() { super.init() }
     public init(playerItem: AVPlayerItem?) { currentItem = playerItem; super.init() }
     public convenience init(url: URL) { self.init(playerItem: AVPlayerItem(url: url)) }

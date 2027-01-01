@@ -1,0 +1,989 @@
+import std::mem
+
+// What a type has without its being written. Most of it is written here, in Swift, and read as the
+// rest is.
+
+fn (w: mut Program)->synthesize(decl: u32) {
+    let d: Decl = w.decl(decl)
+    if d.kind == Dk.Protocol {
+        return
+    }
+    w->trace(decl)
+    let info: usize = usize(d.info)
+    // `_x` and `$x` of each `@Wrapper var x`
+    let own_file: u32 = d.file
+    let members: List<u32> = w.wrapped_among(decl)
+    for one in members {
+        w->declare_storage(decl, one)
+    }
+    if (d.kind == Dk.Struct || d.kind.is_class()) && !w.has_own_init(decl) {
+        w->declare_member_inits(decl, own_file)
+    }
+    if w.is_observable(decl) {
+        w->add_text(decl, decl, w.observable_text(decl))
+    }
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        var text = ""
+        match w.decl(c.protocol).name {
+            W_BIG_EQUATABLE => text = w.equal_text(decl)
+            W_BIG_HASHABLE => text = w.hash_text(decl)
+            W_BIG_RAW_REPRESENTABLE => text = w.raw_text(decl)
+            W_BIG_CASE_ITERABLE => text = w.cases_text(decl)
+            W_BIG_CODING_KEY => text = w.key_text(decl)
+            W_BIG_ENCODABLE => text = w->encode_text(decl)
+            W_BIG_DECODABLE => text = w->decode_text(decl)
+            _ => {}
+        }
+        if text.len() == 0 || w.module_of(c.protocol) != w.core {
+            continue
+        }
+        let name: u32 = w.decl(c.protocol).name
+        if (
+            (name == W_BIG_EQUATABLE && w->all_have(decl, W_OP_EQUAL))
+            || (name == W_BIG_HASHABLE && w->all_have(decl, W_HASH))
+        ) {
+            continue
+        }
+        w->add_text(c.place, decl, text)
+    }
+}
+
+// Whether a protocol of a type gives a member of this name to all that conform to it.
+fn (w: mut Program)->all_have(decl: u32, name: u32) bool {
+    let info: usize = usize(w.decl(decl).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        w->open(c.protocol)
+        var at: u32 = w.members.get(pair(c.protocol, name)) ?? 0
+        for at != 0 {
+            let d: Decl = w.decl(at)
+            if (
+                d.kind == Dk.Function
+                && w.decl(d.parent).kind == Dk.Extension
+                && !w.is_conditional(d.parent)
+                && w.field(w.node(d.node).c, FN_GENERICS) == 0
+                && w.field(w.node(d.node).c, FN_BODY) != 0
+            ) {
+                return true
+            }
+            at = d.next
+        }
+    }
+    return false
+}
+
+fn (w: mut Program)->add_text(place: u32, decl: u32, text: String) {
+    let range: [2]u32 = w.p->add(text)
+    let list: u32 = w.p->members_at(range[0], range[1])
+    if w.p.failure != null {
+        w->say_failure()
+        return
+    }
+    let first: usize = w.decls.len()
+    w->declare_nested(list, place, decl, w.decl(place).file)
+    w->open_part(place, decl, list)
+    for i in first..<w.decls.len() {
+        // Who writes them says nothing of the main actor.
+        w.decls[i].flags |= D_NONISOLATED
+    }
+}
+
+// What `@Observable` writes into a class. That its variables are watched is for who makes the code.
+fn (w: Program).observable_text(decl: u32) String {
+    let name: String = w.name_of(w.decl(decl).name)
+    var out = "private let _$observationRegistrar = ObservationRegistrar()\n"
+    out->append("func access<Member>(keyPath: KeyPath<${name}, Member>) {")
+    out->append(" _$observationRegistrar.access(self, keyPath: keyPath) }\n")
+    out->append("func withMutation<Member, R>(keyPath: KeyPath<${name}, Member>,")
+    out->append(" _ mutation: () throws -> R) rethrows -> R {")
+    out->append(" try _$observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation) }")
+    return out
+}
+
+// ---- wrapped variables ----
+
+fn (w: Program).wrapped_among(decl: u32) List<u32> {
+    var out = List<u32>.new()
+    let info: usize = usize(w.decl(decl).info)
+    for one in w.nominals[info].fields {
+        if (w.decl(one).flags & D_WRAPPED) != 0 {
+            out->push(one)
+        }
+    }
+    // Those of the type itself aren't among its fields.
+    let list: u32 = w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)
+    for i in 0..<w.p.tree.count(list) {
+        let n: Node = w.node(w.p.tree.item(list, i))
+        if (
+            n.kind != Nk.Var
+            || n.b == 0
+            || (w.node(n.b).a & (MOD_STATIC | MOD_CLASS)) == 0
+            || !w.has_wrapper(n.b)
+        ) {
+            continue
+        }
+        for bind in w.p.tree.items(n.a) {
+            var name: Node = w.node(w.node(bind).a)
+            if name.kind == Nk.PatternTyped {
+                name = w.node(name.a)
+            }
+            var at: u32 = w.members.get(pair(decl, name.a)) ?? 0
+            for at != 0 {
+                if (w.decl(at).flags & (D_WRAPPED | D_STATIC)) == (D_WRAPPED | D_STATIC) {
+                    out->push(at)
+                }
+                at = w.decl(at).next
+            }
+        }
+    }
+    return out
+}
+
+fn (w: mut Program)->declare_storage(decl: u32, of: u32) {
+    let d: Decl = w.decl(of)
+    let plain: String = w.name_of(d.name).clone()
+    let under: u32 = w.p.atoms->intern("_${plain}".bytes())
+    let shown: u32 = w.p.atoms->intern("$${plain}".bytes())
+    let kept: u32 = d.flags & D_STATIC
+    let storage: u32 = w->declare(
+        Dk.Var,
+        d.node,
+        under,
+        0,
+        d.parent,
+        d.file,
+        kept | D_SYNTHETIC | D_SETTABLE,
+    )
+    w.decls[usize(storage)].info = of
+    w.decls[usize(storage)].access = u8(ACCESS_PRIVATE)
+    let projected: u32 = w->declare(
+        Dk.Var,
+        d.node,
+        shown,
+        0,
+        d.parent,
+        d.file,
+        kept | D_SYNTHETIC | D_COMPUTED | D_SETTABLE,
+    )
+    w.decls[usize(projected)].info = storage
+    w.decls[usize(projected)].access = d.access
+    // Beside the fields, not among them: it is where the variable itself is.
+    for id in [_]u32([storage, projected]) {
+        let key: u64 = pair(decl, w.decl(id).name)
+        w.decls[usize(id)].next = w.members.get(key) ?? 0
+        w.members->put(key, id)
+    }
+    w.decls[usize(of)].info = storage
+}
+
+// The attribute that is a wrapper
+pub fn (w: Program).wrapper_of(mods: u32) u32 {
+    for x in w.p.tree.items(w.node(mods).b) {
+        if w.wraps(x) {
+            return x
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->type_of_wrapper(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    if w.name_of(d.name)[0] == '$' {
+        let storage: u32 = w->type_of(d.info)
+        if storage == T_ERROR {
+            return T_ERROR
+        }
+        return w->value_of_member(decl, storage, W_PROJECTED_VALUE)
+    }
+    let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
+    let env: u32 = w.env
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    let type: u32 = w->solve_wrapper(decl)
+    w->leave(own saved)
+    w.env = env
+    w.log = own log
+    return type
+}
+
+// The variable that stands for a wrapped one of a class whose wrapper asks for the object that it
+// is in, as `@Published` does; or 0.
+pub fn (w: mut Program)->through_object(decl: u32) u32 {
+    let known: ?u32 = w.through.get(decl)
+    if known != null {
+        return known
+    }
+    w.through->put(decl, 0)
+    let d: Decl = w.decl(decl)
+    let holder: u32 = w.holder(decl)
+    if holder == 0 || w.decl(holder).kind != Dk.Class || (d.flags & D_STATIC) != 0 {
+        return 0
+    }
+    let storage: u32 = w->type_of(d.info)
+    if w.types.kind(storage) != Kd.Nominal {
+        return 0
+    }
+    var asks = false
+    for one in w->members_of(w.types.at(storage).a, W_SUBSCRIPT) {
+        w->type_of(one)
+        let s: Decl = w.decl(one)
+        if s.count == 3 && w.params[usize(s.info)].label == W_X_ENCLOSING_INSTANCE {
+            asks = true
+        }
+    }
+    if !asks {
+        return 0
+    }
+    let name: String = w.name_of(d.name).clone()
+    var at = "type(of: _${name})[_enclosingInstance: self, wrapped: \\.${name}"
+    at->append(", storage: \\._${name}]")
+    let text = "var _through_${name}: Any { get { ${at} } set { ${at} = newValue } }"
+    w->add_text(d.parent, holder, text)
+    let made: u32 = w->member_named(holder, w.p.atoms->intern("_through_${name}".bytes()))
+    w.through_of->put(made, decl)
+    w.through->put(decl, made)
+    return made
+}
+
+// The type of a wrapped variable that isn't written: that of what is in it.
+fn (w: mut Program)->type_of_wrapped(decl: u32) u32 {
+    let storage: u32 = w->type_of(w.decl(decl).info)
+    if storage == T_ERROR {
+        return T_ERROR
+    }
+    return w->value_of_member(decl, storage, W_WRAPPED_VALUE)
+}
+
+fn (w: mut Program)->value_of_member(decl: u32, base: u32, name: u32) u32 {
+    let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
+    let env: u32 = w.env
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.ctx = decl
+    w.env = w->generics_of(w.decl(decl).parent)
+    let node: u32 = w.decl(decl).node
+    let out: u32 = w->result_of(Ck.Member, base, name, 0, node)
+    let type: u32 = w->finish(node, out)
+    w->leave(own saved)
+    w.env = env
+    w.log = own log
+    return type
+}
+
+// Solves `Wrapper(wrappedValue: value, arguments)`, which makes the storage; the type of the
+// storage.
+fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    let of: Decl = w.decl(d.info)
+    let bind: Node = w.node(d.node)
+    let attribute: Node = w.node(w.wrapper_of(of.mods))
+    let pattern: Node = w.node(bind.a)
+    var wanted: u32 = 0
+    w.env = w->generics_of(d.parent)
+    if pattern.kind == Nk.PatternTyped {
+        wanted = w->type_at(pattern.b, d.parent)
+    }
+    var call: u32 = w.wrappers.get(decl) ?? 0
+    if call == 0 {
+        var list = List<u32>.new()
+        if bind.b != 0 {
+            var label: u32 = W_WRAPPED_VALUE
+            if attribute.b == 0 && w->made_later(attribute.a, d.parent, d.file) {
+                label = W_X_LATER
+            }
+            list->push(
+                w.p.tree->push(
+                    Node{
+                        kind: Nk.Argument,
+                        at: bind.at,
+                        end: bind.end,
+                        a: label,
+                        b: bind.b,
+                        c: 0,
+                    },
+                ),
+            )
+        }
+        list->append(w.p.tree.items(attribute.b))
+        let type: u32 = w.p.tree->push(
+            Node{
+                kind: Nk.TypeValue,
+                at: attribute.at,
+                end: attribute.end,
+                a: attribute.c,
+                b: 0,
+                c: 0,
+            },
+        )
+        let args: u32 = w.p.tree->list(list)
+        call = w.p.tree->push(
+            Node{ kind: Nk.Call, at: attribute.at, end: attribute.end, a: type, b: args, c: 0 },
+        )
+        w.wrappers->put(decl, call)
+    }
+    let problems: usize = w.problems.len()
+    let logged: usize = w.log.len()
+    let type: u32 = w->wrapper_call(decl, call, wanted, true)
+    if type != T_ERROR {
+        return type
+    }
+    if bind.b != 0 || attribute.b != 0 || wanted == 0 {
+        return T_ERROR
+    }
+    w.problems->keep_first(problems)
+    w.log->keep_first(logged)
+    if w.unwrapped(wanted) != 0 {
+        // `@Published var x: Int?` begins with nothing in it.
+        let none = Node{ kind: Nk.NilLiteral, at: bind.at, end: bind.end, a: 0, b: 0, c: 0 }
+        let value: u32 = w.p.tree->push(none)
+        let given = Node{
+            kind: Nk.Argument,
+            at: bind.at,
+            end: bind.end,
+            a: W_WRAPPED_VALUE,
+            b: value,
+            c: 0,
+        }
+        let only: u32 = w.p.tree->push(given)
+        var again: Node = w.node(call)
+        again.b = w.p.tree->list([only])
+        let second: u32 = w.p.tree->push(again)
+        w.wrappers->put(decl, second)
+        let made: u32 = w->wrapper_call(decl, second, wanted, true)
+        if made != T_ERROR {
+            return made
+        }
+        w.problems->keep_first(problems)
+        w.log->keep_first(logged)
+    }
+    // `@Binding var x: Int`: whoever makes the value gives it.
+    w.wrappers->put(decl, 0)
+    return w->wrapper_call(decl, attribute.c, wanted, false)
+}
+
+// Whether a wrapper makes the first value that is written for a variable only when it is asked for:
+// `@State` does, by an `init(_later:)` of its own.
+fn (w: mut Program)->made_later(name: u32, ctx: u32, file: u32) bool {
+    let found: u32 = w->type_named(name, ctx, file)
+    if found == 0 || w.decl(found).kind != Dk.Struct {
+        return false
+    }
+    for one in w->members_of(found, W_INIT) {
+        w->type_of(one)
+        let d: Decl = w.decl(one)
+        if d.count == 1 && w.params[usize(d.info)].label == W_X_LATER {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: mut Program)->wrapper_call(decl: u32, node: u32, wanted: u32, called: bool) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.ctx = w.decl(decl).info
+    var type: u32 = 0
+    if called {
+        type = w->visit(node)
+    } else {
+        type = w->written(node)
+    }
+    if wanted != 0 {
+        let value: u32 = w->result_of(Ck.Member, type, W_WRAPPED_VALUE, 0, w.decl(decl).node)
+        w->equal(value, wanted, w.decl(decl).node)
+    }
+    let out: u32 = w->finish(node, type)
+    w->leave(own saved)
+    return out
+}
+
+// ---- `init` of the fields ----
+
+fn (w: Program).has_own_init(decl: u32) bool {
+    let list: u32 = w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)
+    for x in w.p.tree.items(list) {
+        if w.node(x).kind == Nk.Init {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
+    let d: Decl = w.decl(decl)
+    let info: usize = usize(d.info)
+    if d.kind.is_class() {
+        if w.nominals[info].superclass != 0 {
+            return
+        }
+        w->declare_init(decl, file, 0, 1)
+        return
+    }
+    var access: u8 = 0
+    var all = true
+    var some = false
+    for one in w.nominals[info].fields {
+        let f: Decl = w.decl(one)
+        if (f.flags & D_LAZY) != 0 {
+            continue
+        }
+        let has: bool = w.has_value(one)
+        if !has {
+            all = false
+        }
+        if (f.flags & D_LET) != 0 && has {
+            continue
+        }
+        some = true
+        if u32(f.access) == ACCESS_PRIVATE || u32(f.access) == ACCESS_FILE {
+            access = u8(ACCESS_FILE)
+        }
+    }
+    if some {
+        w->declare_init(decl, file, access, 0)
+    }
+    if all && (!some || access != 0) {
+        w->declare_init(decl, file, 0, 1)
+    }
+}
+
+// Whether a field needs nothing to be given
+pub fn (w: Program).has_value(field: u32) bool {
+    let f: Decl = w.decl(field)
+    let bind: Node = w.node(f.node)
+    if bind.b != 0 {
+        return true
+    }
+    if (f.flags & D_WRAPPED) != 0 {
+        return w.node(w.wrapper_of(f.mods)).b != 0
+    }
+    if (f.flags & D_LET) != 0 {
+        return false
+    }
+    let pattern: Node = w.node(bind.a)
+    if pattern.kind == Nk.PatternTyped {
+        let kind: Nk = w.node(pattern.b).kind
+        return kind == Nk.TypeOptional || kind == Nk.TypeForced
+    }
+    return false
+}
+
+// `count` is 1 for the one that takes nothing.
+fn (w: mut Program)->declare_init(decl: u32, file: u32, access: u8, count: u32) {
+    let node: u32 = w.decl(decl).node
+    let id: u32 = w->declare(Dk.Init, node, W_INIT, 0, decl, file, D_SYNTHETIC | D_NONISOLATED)
+    w.decls[usize(id)].access = access
+    w.decls[usize(id)].count = count
+    w->member(decl, id)
+}
+
+fn (w: mut Program)->member_init_type(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    let self: u32 = w->self_type(decl)
+    w.decls[usize(decl)].generics = w->generics_of(d.parent)
+    if d.count == 1 {
+        w.decls[usize(decl)].count = 0
+        var made: u32 = self
+        if w.decl(d.parent).kind == Dk.Class {
+            // The classes below have it too, each for itself.
+            made = w.types->make(Kd.Dynamic, self, [])
+        }
+        return w.types->make(Kd.Function, 0, [made, 0])
+    }
+    var read = List<ParamInfo>.new()
+    let info: usize = usize(w.decl(d.parent).info)
+    for i in 0..<w.nominals[info].fields.len() {
+        let one: u32 = w.nominals[info].fields[i]
+        let f: Decl = w.decl(one)
+        let bind: Node = w.node(f.node)
+        if (f.flags & D_LAZY) != 0 || ((f.flags & D_LET) != 0 && bind.b != 0) {
+            continue
+        }
+        var type: u32 = w->type_of(one)
+        var value: u32 = 0
+        if (f.flags & D_WRAPPED) != 0 {
+            let attribute: Node = w.node(w.wrapper_of(f.mods))
+            if bind.b != 0 || attribute.b != 0 {
+                value = VALUE_OWN
+            }
+            let storage: u32 = w->type_of(f.info)
+            // `@State var x: Int` is given an `Int`, `@Binding var x: Int` a `Binding<Int>`.
+            if !w->wraps_value(storage) {
+                type = storage
+            }
+            if value == 0 && (w.wrappers.get(f.info) ?? 0) != 0 {
+                value = VALUE_OWN
+            }
+        } else if bind.b != 0 {
+            value = VALUE_OWN
+        } else if w.has_value(one) {
+            value = VALUE_NIL
+        }
+        read->push(
+            ParamInfo{
+                label: f.name,
+                name: f.name,
+                type: type,
+                flags: 0,
+                value: value,
+                builder: w->builder_in(f.mods, one),
+                node: f.node,
+            },
+        )
+    }
+    w.decls[usize(decl)].info = u32(w.params.len())
+    w.decls[usize(decl)].count = u32(read.len())
+    var list = List<u32>.new()
+    list->push(self)
+    list->push(0)
+    for p in read {
+        list->push(p.type)
+        list->push(0)
+        w.params->push(p)
+    }
+    return w.types->make(Kd.Function, 0, list)
+}
+
+// Whether a wrapper can be made of the value alone.
+fn (w: mut Program)->wraps_value(type: u32) bool {
+    if w.types.kind(type) != Kd.Nominal {
+        return false
+    }
+    let decl: u32 = w.types.at(type).a
+    w->open(decl)
+    var at: u32 = w.members.get(pair(decl, W_INIT)) ?? 0
+    for at != 0 {
+        w->type_of(at)
+        let d: Decl = w.decl(at)
+        var more = false
+        for i in 0..<usize(d.count) {
+            let p: ParamInfo = w.params[usize(d.info) + i]
+            if i > 0 && p.value == 0 {
+                more = true
+            }
+        }
+        if d.count > 0 && !more && w.params[usize(d.info)].label == W_WRAPPED_VALUE {
+            return true
+        }
+        at = d.next
+    }
+    return false
+}
+
+// ---- what is written ----
+
+// The text of a node.
+fn (w: Program).text_of(node: u32) String in w {
+    let n: Node = w.node(node)
+    return w.p.src[usize(n.at)..<usize(n.end)]
+}
+
+fn (w: Program).member_is(decl: u32, name: u32, first: u32) bool {
+    var at: u32 = w.members.get(pair(decl, name)) ?? 0
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        if d.kind == Dk.Var || first == 0 {
+            return true
+        }
+        let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
+        if (
+            (d.flags & D_SYNTHETIC) == 0
+            && w.p.tree.count(list) > 0
+            && w.node(w.p.tree.item(list, 0)).a == first
+        ) {
+            return true
+        }
+        at = d.next
+    }
+    return false
+}
+
+fn (w: Program).equal_text(decl: u32) String {
+    if (w.members.get(pair(decl, W_OP_EQUAL)) ?? 0) != 0 || w.decl(decl).kind.is_class() {
+        return ""
+    }
+    var out = "static func == (a: Self, b: Self) -> Swift.Bool {\n"
+    if w.decl(decl).kind == Dk.Enum {
+        if !w.has_payload(decl) {
+            return "static func == (a: Self, b: Self) -> Swift.Bool { return Swift._tag(a) == Swift._tag(b) }"
+        }
+        out->append("switch (a, b) {\n")
+        for one in w.nominal(decl).cases {
+            let count: usize = w.p.tree.count(w.node(w.decl(one).node).b)
+            let name: String = w.name_of(w.decl(one).name)
+            if count == 0 {
+                out->append("case (.`${name}`, .`${name}`): return true\n")
+                continue
+            }
+            out->append("case (.`${name}`(")
+            for i in 0..<count {
+                if i > 0 {
+                    out->append(", ")
+                }
+                out->append("let p${i}")
+            }
+            out->append("), .`${name}`(")
+            for i in 0..<count {
+                if i > 0 {
+                    out->append(", ")
+                }
+                out->append("let q${i}")
+            }
+            out->append(")):\n")
+            for i in 0..<count {
+                out->append("if !(p${i} == q${i}) { return false }\n")
+            }
+            out->append("return true\n")
+        }
+        out->append("default: return false\n}\n}")
+        return out
+    }
+    for one in w.nominal(decl).fields {
+        let name: String = w.name_of(w.decl(one).name)
+        out->append("if !(a.`${name}` == b.`${name}`) { return false }\n")
+    }
+    out->append("return true\n}")
+    return out
+}
+
+fn (w: Program).hash_text(decl: u32) String {
+    if (
+        w.member_is(decl, W_HASH, W_INTO)
+        || w.member_is(decl, W_HASH_VALUE, 0)
+        || w.decl(decl).kind.is_class()
+    ) {
+        return ""
+    }
+    var out = "func hash(into hasher: inout Swift.Hasher) {\n"
+    if w.decl(decl).kind == Dk.Enum {
+        if !w.has_payload(decl) {
+            return "func hash(into hasher: inout Swift.Hasher) { hasher.combine(Swift._tag(self)) }"
+        }
+        out->append("switch self {\n")
+        for i, one in w.nominal(decl).cases {
+            let count: usize = w.p.tree.count(w.node(w.decl(one).node).b)
+            let name: String = w.name_of(w.decl(one).name)
+            if count == 0 {
+                out->append("case .`${name}`: hasher.combine(${i})\n")
+                continue
+            }
+            out->append("case .`${name}`(")
+            for k in 0..<count {
+                if k > 0 {
+                    out->append(", ")
+                }
+                out->append("let p${k}")
+            }
+            out->append("):\nhasher.combine(${i})\n")
+            for k in 0..<count {
+                out->append("hasher.combine(p${k})\n")
+            }
+        }
+        out->append("}\n}")
+        return out
+    }
+    for one in w.nominal(decl).fields {
+        out->append("hasher.combine(self.`${w.name_of(w.decl(one).name)}`)\n")
+    }
+    out->append("}")
+    return out
+}
+
+// The raw type of an enum as it is written, or ""
+fn (w: Program).raw_name(decl: u32) String in w {
+    if w.nominal(decl).raw == 0 {
+        return ""
+    }
+    let list: u32 = w.field(w.node(w.decl(decl).node).c, TY_INHERITS)
+    if list == 0 {
+        return ""
+    }
+    return w.text_of(w.p.tree.item(list, 0))
+}
+
+fn (w: Program).raw_text(decl: u32) String {
+    let raw: String = w.raw_name(decl)
+    if w.decl(decl).kind != Dk.Enum || raw.len() == 0 || w.member_is(decl, W_RAW_VALUE, 0) {
+        return ""
+    }
+    let is_text: bool = (
+        w.is_core(w.nominal(decl).raw, W_BIG_STRING)
+        || w.is_core(w.nominal(decl).raw, W_BIG_CHARACTER)
+    )
+    var values = ""
+    var names = ""
+    var next: i64 = 0
+    for one in w.nominal(decl).cases {
+        let item: Node = w.node(w.decl(one).node)
+        let name: String = w.name_of(w.decl(one).name)
+        var value = ""
+        if item.c != 0 {
+            value = w.text_of(item.c).clone()
+            var number: i64 = 0
+            var base: i64 = 10
+            let minus: bool = value.len() > 0 && value[0] == '-'
+            for i, b in value.bytes() {
+                if b == 'x' && i > 0 && base == 10 {
+                    base = 16
+                } else if b == 'o' && i > 0 && base == 10 {
+                    base = 8
+                } else if b == 'b' && i > 0 && base == 10 && value[i - 1] == '0' {
+                    base = 2
+                } else if b >= '0' && b <= '9' {
+                    number = number *% base +% i64(b - '0')
+                } else if base == 16 && b >= 'a' && b <= 'f' {
+                    number = number *% base +% i64(b - 'a') +% 10
+                } else if base == 16 && b >= 'A' && b <= 'F' {
+                    number = number *% base +% i64(b - 'A') +% 10
+                }
+            }
+            if minus {
+                number = 0 -% number
+            }
+            next = number +% 1
+        } else if is_text {
+            value = "\"${name}\""
+        } else {
+            value = "${next}"
+            next = next +% 1
+        }
+        values->append("case .`${name}`: return ${value}\n")
+        names->append("case ${value}: self = .`${name}`\n")
+    }
+    var out = "typealias RawValue = ${raw}\nvar rawValue: ${raw} {\nswitch self {\n${values}}\n}\n"
+    if !w.member_is(decl, W_INIT, W_RAW_VALUE) {
+        out->append(
+            "init?(rawValue: ${raw}) {\nswitch rawValue {\n${names}default: return nil\n}\n}",
+        )
+    }
+    return out
+}
+
+fn (w: Program).cases_text(decl: u32) String {
+    if w.decl(decl).kind != Dk.Enum || w.member_is(decl, W_ALL_CASES, 0) {
+        return ""
+    }
+    var out = "static var allCases: [Self] { return ["
+    for i, one in w.nominal(decl).cases {
+        if i > 0 {
+            out->append(", ")
+        }
+        out->append(".`${w.name_of(w.decl(one).name)}`")
+    }
+    out->append("] }")
+    return out
+}
+
+// An enum of keys without a raw type
+fn (w: Program).key_text(decl: u32) String {
+    if (
+        w.decl(decl).kind != Dk.Enum
+        || w.nominal(decl).raw != 0
+        || w.member_is(decl, W_STRING_VALUE, 0)
+    ) {
+        return ""
+    }
+    var values = ""
+    var names = ""
+    for one in w.nominal(decl).cases {
+        let name: String = w.name_of(w.decl(one).name)
+        values->append("case .`${name}`: return \"${name}\"\n")
+        names->append("case \"${name}\": self = .`${name}`\n")
+    }
+    var out = "var stringValue: Swift.String {\nswitch self {\n${values}}\n}\n"
+    if w.nominal(decl).cases.len() == 0 {
+        out = "var stringValue: Swift.String { Swift.fatalError() }\n"
+    }
+    out->append(
+        "var intValue: Swift.Int? { return nil }\ninit?(intValue: Swift.Int) { return nil }\n",
+    )
+    out->append(
+        "init?(stringValue: Swift.String) {\nswitch stringValue {\n${names}default: return nil\n}\n}",
+    )
+    return out
+}
+
+// The names of the cases of the `CodingKeys` that a type has, or of all that it keeps; `made` is
+// the enum itself when there is none.
+fn (w: Program).keys_of(decl: u32, made: mut String) List<u32> {
+    var out = List<u32>.new()
+    let keys: u32 = w.visible_type(
+        w.nested.get(pair(decl, W_BIG_CODING_KEYS)) ?? 0,
+        w.decl(decl).file,
+    )
+    if keys != 0 {
+        if w.decl(keys).kind != Dk.Enum {
+            return out
+        }
+        let list: u32 = w.field(w.node(w.decl(keys).node).c, TY_MEMBERS)
+        for x in w.p.tree.items(list) {
+            if w.node(x).kind == Nk.EnumCase {
+                for item in w.p.tree.items(w.node(x).a) {
+                    out->push(w.node(item).a)
+                }
+            }
+        }
+        return out
+    }
+    if w.decl(decl).kind == Dk.Enum {
+        for one in w.nominal(decl).cases {
+            out->push(w.decl(one).name)
+        }
+    } else {
+        for one in w.nominal(decl).fields {
+            if (w.decl(one).flags & D_LAZY) == 0 {
+                out->push(w.decl(one).name)
+            }
+        }
+    }
+    made.* = "private enum CodingKeys: Swift.CodingKey {\n"
+    for name in out {
+        made->append("case `${w.name_of(name)}`\n")
+    }
+    made->append("}\n")
+    return out
+}
+
+fn (w: mut Program)->is_optional_field(decl: u32) bool {
+    let bind: Node = w.node(w.decl(decl).node)
+    let pattern: Node = w.node(bind.a)
+    if pattern.kind == Nk.PatternTyped {
+        let kind: Nk = w.node(pattern.b).kind
+        return kind == Nk.TypeOptional || kind == Nk.TypeForced
+    }
+    let type: u32 = w->type_of(decl)
+    return w.unwrapped(type) != 0
+}
+
+fn (w: Program).field_named(decl: u32, name: u32) u32 {
+    for one in w.nominal(decl).fields {
+        if w.decl(one).name == name {
+            return one
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->encode_text(decl: u32) String {
+    if w.member_is(decl, W_ENCODE, W_TO) || w.nominal(decl).raw != 0 {
+        return ""
+    }
+    var out = ""
+    let keys: List<u32> = w.keys_of(decl, mut out)
+    out->append("func encode(to encoder: any Swift.Encoder) throws {\n")
+    out->append("var c = encoder.container(keyedBy: CodingKeys.self)\n")
+    if w.decl(decl).kind == Dk.Enum {
+        out->append("switch self {\n")
+        for one in w.nominal(decl).cases {
+            let name: String = w.name_of(w.decl(one).name)
+            let list: u32 = w.node(w.decl(one).node).b
+            let count: usize = w.p.tree.count(list)
+            if count == 0 {
+                out->append(
+                    "case .`${name}`: _ = c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
+                )
+                continue
+            }
+            out->append("case .`${name}`(")
+            for i in 0..<count {
+                if i > 0 {
+                    out->append(", ")
+                }
+                out->append("let p${i}")
+            }
+            out->append(
+                "):\nvar n = c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
+            )
+            for i in 0..<count {
+                out->append("try n._encode(p${i}, \"${w.part_name(list, i)}\")\n")
+            }
+        }
+        out->append("}\n}")
+        return out
+    }
+    for key in keys {
+        let field: u32 = w.field_named(decl, key)
+        let name: String = w.name_of(key).clone()
+        if field == 0 {
+            continue
+        }
+        if w->is_optional_field(field) {
+            out->append("try c.encodeIfPresent(self.`${name}`, forKey: .`${name}`)\n")
+        } else {
+            out->append("try c.encode(self.`${name}`, forKey: .`${name}`)\n")
+        }
+    }
+    out->append("}")
+    return out
+}
+
+// The key of a value that a case has: its label, or `_0`
+fn (w: Program).part_name(list: u32, i: usize) String {
+    let label: u32 = w.node(w.p.tree.item(list, i)).a
+    if label == 0 || label == W_WILD {
+        return "_${i}"
+    }
+    return w.name_of(label).clone()
+}
+
+fn (w: mut Program)->decode_text(decl: u32) String {
+    if w.member_is(decl, W_INIT, W_FROM) || w.nominal(decl).raw != 0 {
+        return ""
+    }
+    var out = ""
+    let keys: List<u32> = w.keys_of(decl, mut out)
+    var before = ""
+    if w.decl(decl).kind.is_class() {
+        before = "required "
+    }
+    out->append("${before}init(from decoder: any Swift.Decoder) throws {\n")
+    out->append("let c = try decoder.container(keyedBy: CodingKeys.self)\n")
+    if w.decl(decl).kind == Dk.Enum {
+        out->append("switch try Swift._onlyKey(c, decoder, Self.self) {\n")
+        for one in w.nominal(decl).cases {
+            let name: String = w.name_of(w.decl(one).name)
+            let list: u32 = w.node(w.decl(one).node).b
+            let count: usize = w.p.tree.count(list)
+            out->append("case .`${name}`:\n")
+            if count == 0 {
+                out->append("self = .`${name}`\n")
+                continue
+            }
+            out->append(
+                "let n = try c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
+            )
+            out->append("self = .`${name}`(")
+            for i in 0..<count {
+                if i > 0 {
+                    out->append(", ")
+                }
+                let label: u32 = w.node(w.p.tree.item(list, i)).a
+                if label != 0 && label != W_WILD {
+                    out->append("${w.name_of(label)}: ")
+                }
+                out->append("try n._decode(\"${w.part_name(list, i)}\")")
+            }
+            out->append(")\n")
+        }
+        out->append("}\n}")
+        return out
+    }
+    for key in keys {
+        let field: u32 = w.field_named(decl, key)
+        let name: String = w.name_of(key).clone()
+        if field == 0 {
+            continue
+        }
+        if (w.decl(field).flags & D_LET) != 0 && w.node(w.decl(field).node).b != 0 {
+            continue
+        }
+        if w->is_optional_field(field) {
+            out->append("self.`${name}` = try c._decodeIfPresent(.`${name}`)\n")
+        } else {
+            out->append("self.`${name}` = try c._decode(.`${name}`)\n")
+        }
+    }
+    out->append("}")
+    return out
+}

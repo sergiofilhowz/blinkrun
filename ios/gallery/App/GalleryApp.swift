@@ -16,7 +16,9 @@ struct GalleryApp: App {
 
 /// The screens by name, in the order that they were made.
 @MainActor enum Screens {
-    static let all: [(name: String, view: () -> AnyView)] = [
+    typealias Screen = (name: String, view: () -> AnyView)
+    static let all = first + second + third
+    private static let first: [Screen] = [
         ("text", { AnyView(TextScreen()) }),
         ("words", { AnyView(WordsScreen()) }),
         ("shapes", { AnyView(ShapesScreen()) }),
@@ -58,6 +60,8 @@ struct GalleryApp: App {
         ("twotabs", { AnyView(ManyTabsScreen(count: 2)) }),
         ("fivetabs", { AnyView(ManyTabsScreen(count: 5)) }),
         ("tallsheet", { AnyView(TallSheetScreen()) }),
+    ]
+    private static let second: [Screen] = [
         ("asking", { AnyView(AskingScreen(many: false)) }),
         ("askmany", { AnyView(AskingScreen(many: true)) }),
         ("pushed", { AnyView(PushedScreen()) }),
@@ -99,6 +103,8 @@ struct GalleryApp: App {
         ("uitext", { AnyView(OverUIKit(kind: 7).ignoresSafeArea()) }),
         ("uieditrect", { AnyView(OverUIKit(kind: 5).ignoresSafeArea()) }),
         ("uiedit", { AnyView(OverUIKit(kind: 2).ignoresSafeArea()) }),
+    ]
+    private static let third: [Screen] = [
         ("uikeys", { AnyView(OverUIKit(kind: 3).ignoresSafeArea()) }),
         ("uirefresh", { AnyView(OverUIKit(kind: 4).ignoresSafeArea()) }),
         ("search", { AnyView(SearchScreen()) }),

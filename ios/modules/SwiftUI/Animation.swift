@@ -105,28 +105,32 @@ public struct BlurReplaceTransition: Transition {
     public struct Configuration: Equatable, Sendable { let up: Bool; public static let downUp = Self(up: false), upUp = Self(up: true) }
     public var configuration: Configuration
     public init(configuration: Configuration) { self.configuration = configuration }
-    public func body(content: Content, phase: TransitionPhase) -> some View { content.blur(radius: phase.isIdentity ? 0 : 10).opacity(phase.isIdentity ? 1 : 0).scaleEffect(phase.isIdentity ? 1 : phase == .willAppear || configuration.up ? 0.9 : 1.1) }
+    public func body(content: Content, phase: TransitionPhase) -> some View {
+        let there = phase.isIdentity, small = phase == .willAppear || configuration.up
+        let size: CGFloat = there ? 1 : small ? 0.9 : 1.1
+        return content.blur(radius: there ? 0 : 10).opacity(there ? 1 : 0).scaleEffect(size)
+    }
 }
-public struct OpacityTransition: Transition { public init() {}; public func body(content: Content, phase: TransitionPhase) -> some View { content.opacity(phase.isIdentity ? 1 : 0) } }
-public struct IdentityTransition: Transition { public init() {}; public func body(content: Content, phase: TransitionPhase) -> some View { content } }
+public struct OpacityTransition: Transition { public init() {}; public func body(content: Content, phase: TransitionPhase) -> AnyView { AnyView(content.opacity(phase.isIdentity ? 1 : 0)) } }
+public struct IdentityTransition: Transition { public init() {}; public func body(content: Content, phase: TransitionPhase) -> AnyView { AnyView(content) } }
 extension Transition where Self == BlurReplaceTransition { public static var blurReplace: Self { Self(configuration: .downUp) }; public static func blurReplace(_ c: BlurReplaceTransition.Configuration = .downUp) -> Self { Self(configuration: c) } }
 extension Transition where Self == OpacityTransition { public static var opacity: Self { Self() } }
 extension Transition where Self == IdentityTransition { public static var identity: Self { Self() } }
 public struct AnyTransition: @unchecked Sendable {
     indirect enum Own { case opacity, scale(CGFloat, UnitPoint), slide, identity, move(Edge), push(Edge), offset(CGSize), both(AnyTransition, AnyTransition), sides(AnyTransition, AnyTransition), timed(AnyTransition, Animation?), modifiers(Any, Any), custom(any Transition), blurReplace }
     let own: Own
-    init(_ o: Own) { own = o }
+    init(own o: Own) { own = o }
     public init<T: Transition>(_ t: T) { own = .custom(t) }
-    public static let opacity = Self(.opacity), scale = Self(.scale(0, .center)), slide = Self(.slide), identity = Self(.identity)
-    public static func scale(scale: CGFloat, anchor: UnitPoint = .center) -> Self { Self(.scale(scale, anchor)) }
-    public static func move(edge: Edge) -> Self { Self(.move(edge)) }
-    public static func push(from: Edge) -> Self { Self(.push(from)) }
-    public static func offset(_ s: CGSize) -> Self { Self(.offset(s)) }
-    public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(.offset(CGSize(width: x, height: y))) }
-    public static func modifier<M: ViewModifier>(active: M, identity: M) -> Self { Self(.modifiers(active, identity)) }
-    public static func asymmetric(insertion: Self, removal: Self) -> Self { Self(.sides(insertion, removal)) }
-    public func combined(with o: Self) -> Self { Self(.both(self, o)) }
-    public func animation(_ a: Animation?) -> Self { Self(.timed(self, a)) }
+    public static let opacity = Self(own: .opacity), scale = Self(own: .scale(0, .center)), slide = Self(own: .slide), identity = Self(own: .identity)
+    public static func scale(scale: CGFloat, anchor: UnitPoint = .center) -> Self { Self(own: .scale(scale, anchor)) }
+    public static func move(edge: Edge) -> Self { Self(own: .move(edge)) }
+    public static func push(from: Edge) -> Self { Self(own: .push(from)) }
+    public static func offset(_ s: CGSize) -> Self { Self(own: .offset(s)) }
+    public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(own: .offset(CGSize(width: x, height: y))) }
+    public static func modifier<M: ViewModifier>(active: M, identity: M) -> Self { Self(own: .modifiers(active, identity)) }
+    public static func asymmetric(insertion: Self, removal: Self) -> Self { Self(own: .sides(insertion, removal)) }
+    public func combined(with o: Self) -> Self { Self(own: .both(self, o)) }
+    public func animation(_ a: Animation?) -> Self { Self(own: .timed(self, a)) }
 }
 public struct ContentTransition: Equatable, Sendable { let own: Int; var down = false, value: Double?; public static let identity = Self(own: 0), interpolate = Self(own: 1), opacity = Self(own: 2), numericText = Self(own: 3); public static func numericText(countsDown: Bool = false) -> Self { var t = numericText; t.down = countsDown; return t }; public static func numericText(value: Double) -> Self { var t = numericText; t.value = value; return t } }
 

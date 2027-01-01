@@ -1,0 +1,550 @@
+// The collections that are objects. What is in them is kept as Swift has it: a String and not an NSString. A cast gives either.
+
+/// Runs a body that can ask to stop, over what there is.
+func eachUntilStopped<S: Sequence>(_ all: S, _ body: (S.Element, UnsafeMutablePointer<ObjCBool>) -> Void) {
+    var stop = ObjCBool(false)
+    withUnsafeMutablePointer(to: &stop) { p in for x in all { body(x, p); if p.pointee.boolValue { return } } }
+}
+func same(_ a: Any, _ b: Any) -> Bool {
+    if let a = a as? AnyHashable, let b = b as? AnyHashable, a == b { return true }
+    guard let a = boxed(a), let b = boxed(b) else { return false }
+    return a.isEqual(b)
+}
+/// As Swift has it, for a key: "a" is the same one whether it comes as a String or as an NSString.
+func plainKey(_ key: Any) -> AnyHashable {
+    if let s = key as? String { return AnyHashable(s) }
+    if let o = key as? NSObject { return unboxed(o) as? AnyHashable ?? AnyHashable(o) }
+    return key as? AnyHashable ?? AnyHashable(boxed(key) ?? SwiftValue(key))
+}
+
+open class NSEnumerator: NSObject, Sequence, IteratorProtocol {
+    open func nextObject() -> Any? { nil }
+    public func next() -> Any? { nextObject() }
+    public func makeIterator() -> NSEnumerator { self }
+    open var allObjects: [Any] { Array(self) }
+}
+final class Listing: NSEnumerator {
+    private var left: ArraySlice<Any>
+    init(_ all: [Any]) { left = all[...] }
+    override func nextObject() -> Any? { left.popFirst() }
+}
+public struct NSBinarySearchingOptions: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let firstEqual = Self(rawValue: 1 << 8), lastEqual = Self(rawValue: 1 << 9), insertionIndex = Self(rawValue: 1 << 10)
+}
+public struct NSSortOptions: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let concurrent = Self(rawValue: 1), stable = Self(rawValue: 16)
+}
+
+// MARK: Lists
+
+open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByArrayLiteral, @unchecked Sendable {
+    fileprivate(set) var held: [Any]
+    public override init() { held = [] }
+    public init(array: [Any]) { held = array }
+    public convenience init(objects: UnsafePointer<AnyObject>?, count: Int) { self.init(array: Array(UnsafeBufferPointer(start: objects, count: objects == nil ? 0 : count))) }
+    public convenience init(object: Any) { self.init(array: [object]) }
+    public convenience init(objects: Any...) { self.init(array: objects) }
+    public required convenience init(arrayLiteral all: Any...) { self.init(array: all) }
+    public convenience init(array: [Any], copyItems: Bool) { self.init(array: copyItems ? array.map { ($0 as? NSCopying)?.copy(with: nil) ?? $0 } : array) }
+    public convenience init(array: NSArray) { self.init(array: array.held) }
+    public convenience init(contentsOf url: URL, error: ()) throws {
+        guard let all = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [Any] else { throw CocoaError(.propertyListReadCorrupt) }
+        self.init(array: all)
+    }
+    public convenience init?(contentsOf url: URL) { do { try self.init(contentsOf: url, error: ()) } catch { return nil } }
+    public convenience init?(contentsOfFile path: String) { self.init(contentsOf: URL(fileURLWithPath: path)) }
+    public required convenience init?(coder: NSCoder) { self.init(array: coder.decodeObjects("NS.objects")) }
+    public func encode(with coder: NSCoder) { coder.encodeObjects(held, "NS.objects") }
+    public static var supportsSecureCoding: Bool { true }
+    public func copy(with zone: NSZone? = nil) -> Any { type(of: self) == NSArray.self ? self : NSArray(array: held) }
+    public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableArray(array: held) }
+
+    open var count: Int { held.count }
+    open func object(at i: Int) -> Any { held[i] }
+    public subscript(i: Int) -> Any { held[i] }
+    open var firstObject: Any? { held.first }
+    open var lastObject: Any? { held.last }
+    public func makeIterator() -> IndexingIterator<[Any]> { held.makeIterator() }
+    open func objectEnumerator() -> NSEnumerator { Listing(held) }
+    open func reverseObjectEnumerator() -> NSEnumerator { Listing(held.reversed()) }
+    open func adding(_ x: Any) -> [Any] { held + [x] }
+    open func addingObjects(from all: [Any]) -> [Any] { held + all }
+    open func componentsJoined(by s: String) -> String { held.map { Formatted.shown($0, nil) }.joined(separator: s) }
+    open func contains(_ x: Any) -> Bool { index(of: x) != NSNotFound }
+    open func index(of x: Any) -> Int { held.firstIndex { same($0, x) } ?? NSNotFound }
+    open func index(of x: Any, in r: NSRange) -> Int { held[r.location..<r.upperBound].firstIndex { same($0, x) } ?? NSNotFound }
+    open func indexOfObjectIdentical(to x: Any) -> Int { held.firstIndex { $0 as AnyObject === x as AnyObject } ?? NSNotFound }
+    open func index(of x: Any, inSortedRange r: NSRange, options o: NSBinarySearchingOptions = [], usingComparator c: (Any, Any) -> ComparisonResult) -> Int {
+        func bound(_ after: Bool) -> Int {
+            var low = r.location, high = r.upperBound
+            while low < high { let m = (low + high) / 2, k = c(held[m], x); if k == .orderedAscending || after && k == .orderedSame { low = m + 1 } else { high = m } }
+            return low
+        }
+        let first = bound(false), last = bound(true)
+        if o.contains(.insertionIndex) { return o.contains(.firstEqual) ? first : last }
+        return first == last ? NSNotFound : o.contains(.lastEqual) ? last - 1 : first
+    }
+    open func firstObjectCommon(with other: [Any]) -> Any? { held.first { x in other.contains { same($0, x) } } }
+    open func subarray(with r: NSRange) -> [Any] { Array(held[r.location..<r.upperBound]) }
+    open func objects(at i: IndexSet) -> [Any] { i.map { held[$0] } }
+    open func enumerateObjects(options: NSEnumerationOptions = [], using f: (Any, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        if options.contains(.reverse) { eachUntilStopped(held.indices.reversed()) { f(held[$0], $0, $1) } } else { eachUntilStopped(held.indices) { f(held[$0], $0, $1) } }
+    }
+    open func enumerateObjects(_ f: (Any, Int, UnsafeMutablePointer<ObjCBool>) -> Void) { enumerateObjects(options: [], using: f) }
+    open func enumerateObjects(at s: IndexSet, options: NSEnumerationOptions = [], using f: (Any, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        eachUntilStopped(options.contains(.reverse) ? Array(s.reversed()) : Array(s)) { f(held[$0], $0, $1) }
+    }
+    open func indexesOfObjects(options: NSEnumerationOptions = [], passingTest f: (Any, Int, UnsafeMutablePointer<ObjCBool>) -> Bool) -> IndexSet {
+        var out = IndexSet()
+        enumerateObjects(options: options) { if f($0, $1, $2) { out.insert($1) } }
+        return out
+    }
+    open func indexOfObject(options: NSEnumerationOptions = [], passingTest f: (Any, Int, UnsafeMutablePointer<ObjCBool>) -> Bool) -> Int {
+        var out = NSNotFound
+        enumerateObjects(options: options) { if f($0, $1, $2) { out = $1; $2.pointee = true } }
+        return out
+    }
+    open func sortedArray(options: NSSortOptions = [], usingComparator c: (Any, Any) -> ComparisonResult) -> [Any] { held.sorted { c($0, $1) == .orderedAscending } }
+    open func sortedArray(comparator c: (Any, Any) -> ComparisonResult) -> [Any] { sortedArray(usingComparator: c) }
+    open func sortedArray(using all: [NSSortDescriptor]) -> [Any] { held.sorted { NSSortDescriptor.compare($0, $1, all) == .orderedAscending } }
+    open func pathsMatchingExtensions(_ kinds: [String]) -> [String] { held.compactMap { $0 as? String }.filter { kinds.contains(Paths.ext($0)) } }
+
+    open func write(to url: URL) throws { try PropertyListSerialization.data(fromPropertyList: held, format: .xml, options: 0).write(to: url, options: .atomic) }
+    @discardableResult open func write(to url: URL, atomically: Bool) -> Bool { (try? write(to: url)) != nil }
+    @discardableResult open func write(toFile path: String, atomically: Bool) -> Bool { write(to: URL(fileURLWithPath: path), atomically: atomically) }
+
+    open func isEqual(to other: [Any]) -> Bool { held.count == other.count && zip(held, other).allSatisfy { same($0, $1) } }
+    open override func isEqual(_ o: Any?) -> Bool { o as AnyObject? === self || (o as? NSArray).map { isEqual(to: $0.held) } ?? (o as? [Any]).map { isEqual(to: $0) } ?? false }
+    open override var hash: Int { count }
+    open override var description: String { OldStyle.text(held, 0) }
+    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
+}
+
+open class NSMutableArray: NSArray, @unchecked Sendable {
+    public init(capacity: Int) { super.init(array: []) }
+    public override init(array: [Any]) { super.init(array: array) }
+    public override init() { super.init() }
+    public override func copy(with zone: NSZone? = nil) -> Any { NSArray(array: held) }
+    open override subscript(i: Int) -> Any { get { held[i] } set { held[i] = newValue } }
+    open func add(_ x: Any) { held.append(x) }
+    open func addObjects(from all: [Any]) { held += all }
+    open func insert(_ x: Any, at i: Int) { held.insert(x, at: i) }
+    open func insert(_ all: [Any], at places: IndexSet) { for (x, i) in zip(all, places) { held.insert(x, at: i) } }
+    open func removeLastObject() { _ = held.popLast() }
+    open func removeObject(at i: Int) { held.remove(at: i) }
+    open func removeObjects(at i: IndexSet) { for i in i.reversed() { held.remove(at: i) } }
+    open func removeObjects(in r: NSRange) { held.removeSubrange(r.location..<r.upperBound) }
+    open func removeObjects(in all: [Any]) { held.removeAll { x in all.contains { same($0, x) } } }
+    open func remove(_ x: Any) { held.removeAll { same($0, x) } }
+    open func removeObject(identicalTo x: Any) { held.removeAll { $0 as AnyObject === x as AnyObject } }
+    open func removeAllObjects() { held = [] }
+    open func replaceObject(at i: Int, with x: Any) { held[i] = x }
+    open func replaceObjects(at i: IndexSet, with all: [Any]) { for (i, x) in zip(i, all) { held[i] = x } }
+    open func replaceObjects(in r: NSRange, withObjectsFrom all: [Any]) { held.replaceSubrange(r.location..<r.upperBound, with: all) }
+    open func exchangeObject(at i: Int, withObjectAt j: Int) { held.swapAt(i, j) }
+    open func setArray(_ all: [Any]) { held = all }
+    open func sort(comparator c: Comparator) { held.sort { c($0, $1) == .orderedAscending } }
+    open func sort(options: NSSortOptions = [], usingComparator c: Comparator) { sort(comparator: c) }
+    open func sort(using all: [NSSortDescriptor]) { held = sortedArray(using: all) }
+}
+
+// MARK: Tables
+
+open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByDictionaryLiteral, @unchecked Sendable {
+    fileprivate(set) var held: [AnyHashable: Any]
+    public override init() { held = [:] }
+    init(held: [AnyHashable: Any]) { self.held = held }
+    public init(dictionary: [AnyHashable: Any]) {
+        // Keys that are Swift's already, as nearly all are, stay in the table that they come in.
+        held = dictionary.keys.contains { $0.base is NSObject } ? Dictionary(dictionary.map { (plainKey($0.key.base), $0.value) }) { $1 } : dictionary
+    }
+    convenience init(_ plain: [String: Any]) { self.init(held: Dictionary(uniqueKeysWithValues: plain.lazy.map { (AnyHashable($0.key), $0.value) })) }
+    public convenience init(dictionary: [AnyHashable: Any], copyItems: Bool) { self.init(dictionary: copyItems ? dictionary.mapValues { ($0 as? NSCopying)?.copy(with: nil) ?? $0 } : dictionary) }
+    public convenience init(dictionary: NSDictionary) { self.init(held: dictionary.held) }
+    public convenience init(object: Any, forKey key: any NSCopying) { self.init(held: [plainKey(key): object]) }
+    public convenience init(objects: [Any], forKeys keys: [Any]) { self.init(held: Dictionary(zip(keys.map(plainKey), objects)) { a, _ in a }) }
+    public required convenience init(dictionaryLiteral all: (Any, Any)...) { self.init(held: Dictionary(all.map { (plainKey($0), $1) }) { $1 }) }
+    public convenience init(contentsOf url: URL, error: ()) throws {
+        guard let all = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any] else { throw CocoaError(.propertyListReadCorrupt) }
+        self.init(all)
+    }
+    public convenience init?(contentsOf url: URL) { do { try self.init(contentsOf: url, error: ()) } catch { return nil } }
+    public convenience init?(contentsOfFile path: String) { self.init(contentsOf: URL(fileURLWithPath: path)) }
+    public required convenience init?(coder: NSCoder) { self.init(objects: coder.decodeObjects("NS.objects"), forKeys: coder.decodeObjects("NS.keys")) }
+    public func encode(with coder: NSCoder) { let all = Array(held); coder.encodeObjects(all.map { $0.key.base }, "NS.keys"); coder.encodeObjects(all.map { $0.value }, "NS.objects") }
+    public static var supportsSecureCoding: Bool { true }
+    public func copy(with zone: NSZone? = nil) -> Any { type(of: self) == NSDictionary.self ? self : NSDictionary(held: held) }
+    public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableDictionary(held: held) }
+
+    open var count: Int { held.count }
+    open var allKeys: [Any] { held.keys.map { $0.base } }
+    open var allValues: [Any] { Array(held.values) }
+    open func object(forKey key: Any) -> Any? { held[plainKey(key)] }
+    open func value(forKey key: String) -> Any? { held[key] }
+    open subscript(key: Any) -> Any? { held[plainKey(key)] }
+    public func makeIterator() -> AnyIterator<(key: Any, value: Any)> { var i = held.makeIterator(); return AnyIterator { i.next().map { ($0.key.base, $0.value) } } }
+    open func keyEnumerator() -> NSEnumerator { Listing(allKeys) }
+    open func objectEnumerator() -> NSEnumerator { Listing(allValues) }
+    open func allKeys(for x: Any) -> [Any] { held.filter { same($0.value, x) }.map { $0.key.base } }
+    open func objects(forKeys keys: [Any], notFoundMarker marker: Any) -> [Any] { keys.map { self[$0] ?? marker } }
+    open func enumerateKeysAndObjects(options: NSEnumerationOptions = [], using f: (Any, Any, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(held) { f($0.key.base, $0.value, $1) } }
+    open func enumerateKeysAndObjects(_ f: (Any, Any, UnsafeMutablePointer<ObjCBool>) -> Void) { enumerateKeysAndObjects(options: [], using: f) }
+    open func keysOfEntries(options: NSEnumerationOptions = [], passingTest f: (Any, Any, UnsafeMutablePointer<ObjCBool>) -> Bool) -> Set<AnyHashable> {
+        var out = Set<AnyHashable>()
+        eachUntilStopped(held) { if f($0.key.base, $0.value, $1) { out.insert($0.key) } }
+        return out
+    }
+    open func keysSortedByValue(options: NSSortOptions = [], usingComparator c: (Any, Any) -> ComparisonResult) -> [Any] { held.sorted { c($0.value, $1.value) == .orderedAscending }.map { $0.key.base } }
+    open func keysSortedByValue(comparator c: (Any, Any) -> ComparisonResult) -> [Any] { keysSortedByValue(usingComparator: c) }
+    open func write(to url: URL) throws { try PropertyListSerialization.data(fromPropertyList: held, format: .xml, options: 0).write(to: url, options: .atomic) }
+    @discardableResult open func write(to url: URL, atomically: Bool) -> Bool { (try? write(to: url)) != nil }
+    @discardableResult open func write(toFile path: String, atomically: Bool) -> Bool { write(to: URL(fileURLWithPath: path), atomically: atomically) }
+
+    open func isEqual(to other: [AnyHashable: Any]) -> Bool { isEqual(NSDictionary(dictionary: other)) }
+    open override func isEqual(_ o: Any?) -> Bool {
+        guard let other = o as? NSDictionary ?? (o as? [AnyHashable: Any]).map({ NSDictionary(dictionary: $0) }) else { return false }
+        return other === self || held.count == other.held.count && held.allSatisfy { k, v in other.held[k].map { same(v, $0) } ?? false }
+    }
+    open override var hash: Int { count }
+    open override var description: String { OldStyle.text(held, 0) }
+    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
+    open var descriptionInStringsFileFormat: String { held.sorted { "\($0.key)" < "\($1.key)" }.map { "\(OldStyle.quoted("\($0.key)")) = \(OldStyle.quoted("\($0.value)"));\n" }.joined() }
+}
+
+open class NSMutableDictionary: NSDictionary, @unchecked Sendable {
+    public override init() { super.init() }
+    override init(held: [AnyHashable: Any]) { super.init(held: held) }
+    public override init(dictionary: [AnyHashable: Any]) { super.init(dictionary: dictionary) }
+    public convenience init(capacity: Int) { self.init() }
+    public override func copy(with zone: NSZone? = nil) -> Any { NSDictionary(held: held) }
+    open override subscript(key: Any) -> Any? { get { held[plainKey(key)] } set { held[plainKey(key)] = newValue } }
+    open func setObject(_ x: Any, forKey key: Any) { held[plainKey(key)] = x }
+    open func setValue(_ x: Any?, forKey key: String) { held[key] = x }
+    open func removeObject(forKey key: Any) { held[plainKey(key)] = nil }
+    open func removeObjects(forKeys keys: [Any]) { for k in keys { removeObject(forKey: k) } }
+    open func removeAllObjects() { held = [:] }
+    open func addEntries(from other: [AnyHashable: Any]) { held.merge(NSDictionary(dictionary: other).held) { $1 } }
+    open func setDictionary(_ other: [AnyHashable: Any]) { held = NSDictionary(dictionary: other).held }
+}
+
+// MARK: Sets
+
+open class NSSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByArrayLiteral, @unchecked Sendable {
+    fileprivate(set) var held: Set<AnyHashable>
+    public override init() { held = [] }
+    public init(set: Set<AnyHashable>) { held = set.contains { $0.base is NSObject } ? Set(set.map { plainKey($0.base) }) : set }
+    public init(array: [Any]) { held = Set(array.map(plainKey)) }
+    public convenience init(set: NSSet) { self.init(set: set.held) }
+    public convenience init(object: Any) { self.init(array: [object]) }
+    public convenience init(objects: Any...) { self.init(array: objects) }
+    public required convenience init(arrayLiteral all: Any...) { self.init(array: all) }
+    public required convenience init?(coder: NSCoder) { self.init(array: coder.decodeObjects("NS.objects")) }
+    public func encode(with coder: NSCoder) { coder.encodeObjects(allObjects, "NS.objects") }
+    public static var supportsSecureCoding: Bool { true }
+    public func copy(with zone: NSZone? = nil) -> Any { type(of: self) == NSSet.self ? self : NSSet(set: held) }
+    public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableSet(set: held) }
+
+    open var count: Int { held.count }
+    open var allObjects: [Any] { held.map { $0.base } }
+    open func anyObject() -> Any? { held.first?.base }
+    open func contains(_ x: Any) -> Bool { held.contains(plainKey(x)) }
+    open func member(_ x: Any) -> Any? { held.firstIndex(of: plainKey(x)).map { held[$0].base } }
+    public func makeIterator() -> IndexingIterator<[Any]> { allObjects.makeIterator() }
+    open func objectEnumerator() -> NSEnumerator { Listing(allObjects) }
+    open func adding(_ x: Any) -> Set<AnyHashable> { held.union([plainKey(x)]) }
+    open func addingObjects(from other: Set<AnyHashable>) -> Set<AnyHashable> { held.union(NSSet(set: other).held) }
+    open func addingObjects(from other: [Any]) -> Set<AnyHashable> { held.union(other.map(plainKey)) }
+    open func intersects(_ other: Set<AnyHashable>) -> Bool { !held.isDisjoint(with: NSSet(set: other).held) }
+    open func isSubset(of other: Set<AnyHashable>) -> Bool { held.isSubset(of: NSSet(set: other).held) }
+    open func enumerateObjects(options: NSEnumerationOptions = [], using f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(held) { f($0.base, $1) } }
+    open func enumerateObjects(_ f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { enumerateObjects(options: [], using: f) }
+    open func objects(options: NSEnumerationOptions = [], passingTest f: (Any, UnsafeMutablePointer<ObjCBool>) -> Bool) -> Set<AnyHashable> {
+        var out = Set<AnyHashable>()
+        eachUntilStopped(held) { if f($0.base, $1) { out.insert($0) } }
+        return out
+    }
+    open func sortedArray(using all: [NSSortDescriptor]) -> [Any] { NSArray(array: allObjects).sortedArray(using: all) }
+    open func isEqual(to other: Set<AnyHashable>) -> Bool { held == NSSet(set: other).held }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSSet).map { $0.held == held } ?? (o as? Set<AnyHashable>).map { isEqual(to: $0) } ?? false }
+    open override var hash: Int { count }
+    open override var description: String { OldStyle.set(allObjects, 0) }
+}
+open class NSMutableSet: NSSet, @unchecked Sendable {
+    public convenience init(capacity: Int) { self.init() }
+    public override func copy(with zone: NSZone? = nil) -> Any { NSSet(set: held) }
+    open func add(_ x: Any) { held.insert(plainKey(x)) }
+    open func addObjects(from all: [Any]) { for x in all { add(x) } }
+    open func remove(_ x: Any) { held.remove(plainKey(x)) }
+    open func removeAllObjects() { held = [] }
+    open func union(_ o: Set<AnyHashable>) { held.formUnion(NSSet(set: o).held) }
+    open func intersect(_ o: Set<AnyHashable>) { held.formIntersection(NSSet(set: o).held) }
+    open func minus(_ o: Set<AnyHashable>) { held.subtract(NSSet(set: o).held) }
+    open func setSet(_ o: Set<AnyHashable>) { held = NSSet(set: o).held }
+}
+open class NSCountedSet: NSMutableSet, @unchecked Sendable {
+    private var times: [AnyHashable: Int] = [:]
+    public override init() { super.init() }
+    public override init(array: [Any]) { super.init(array: array); for x in array { times[plainKey(x), default: 0] += 1 } }
+    public override init(set: Set<AnyHashable>) { super.init(set: set); for x in held { times[x] = 1 } }
+    open func count(for x: Any) -> Int { times[plainKey(x)] ?? 0 }
+    open override func add(_ x: Any) { times[plainKey(x), default: 0] += 1; super.add(x) }
+    open override func remove(_ x: Any) { let k = plainKey(x); guard let n = times[k] else { return }; times[k] = n > 1 ? n - 1 : nil; if n == 1 { super.remove(x) } }
+    open override func removeAllObjects() { times = [:]; super.removeAllObjects() }
+}
+
+/// A set that keeps the order in which things came.
+open class NSOrderedSet: NSObject, NSCopying, NSMutableCopying, Sequence, ExpressibleByArrayLiteral, @unchecked Sendable {
+    fileprivate(set) var list: [Any] = []
+    fileprivate(set) var there = Set<AnyHashable>()
+    public override init() {}
+    public init(array: [Any]) { for x in array where there.insert(plainKey(x)).inserted { list.append(x) } }
+    public convenience init(object: Any) { self.init(array: [object]) }
+    public convenience init(objects: Any...) { self.init(array: objects) }
+    public convenience init(orderedSet: NSOrderedSet) { self.init(array: orderedSet.list) }
+    public convenience init(set: Set<AnyHashable>) { self.init(array: set.map { $0.base }) }
+    public required convenience init(arrayLiteral all: Any...) { self.init(array: all) }
+    public func copy(with zone: NSZone? = nil) -> Any { NSOrderedSet(array: list) }
+    public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableOrderedSet(array: list) }
+    open var count: Int { list.count }
+    open var array: [Any] { list }
+    open var set: Set<AnyHashable> { there }
+    open var firstObject: Any? { list.first }
+    open var lastObject: Any? { list.last }
+    open var reversed: NSOrderedSet { NSOrderedSet(array: list.reversed()) }
+    open func object(at i: Int) -> Any { list[i] }
+    public subscript(i: Int) -> Any { list[i] }
+    open func contains(_ x: Any) -> Bool { there.contains(plainKey(x)) }
+    open func index(of x: Any) -> Int { contains(x) ? list.firstIndex { same($0, x) } ?? NSNotFound : NSNotFound }
+    open func isSubset(of o: NSOrderedSet) -> Bool { there.isSubset(of: o.there) }
+    open func intersects(_ o: NSOrderedSet) -> Bool { !there.isDisjoint(with: o.there) }
+    public func makeIterator() -> IndexingIterator<[Any]> { list.makeIterator() }
+    open func enumerateObjects(_ f: (Any, Int, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(list.indices) { f(list[$0], $0, $1) } }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSOrderedSet).map { NSArray(array: list).isEqual(to: $0.list) } ?? false }
+    open override var hash: Int { count }
+    open override var description: String { OldStyle.set(list, 0) }
+}
+open class NSMutableOrderedSet: NSOrderedSet, @unchecked Sendable {
+    open func add(_ x: Any) { if there.insert(plainKey(x)).inserted { list.append(x) } }
+    open func addObjects(from all: [Any]) { for x in all { add(x) } }
+    open func insert(_ x: Any, at i: Int) { if there.insert(plainKey(x)).inserted { list.insert(x, at: i) } }
+    open func remove(_ x: Any) { if there.remove(plainKey(x)) != nil { list.removeAll { same($0, x) } } }
+    open func removeObject(at i: Int) { there.remove(plainKey(list.remove(at: i))) }
+    open func removeAllObjects() { list = []; there = [] }
+}
+
+open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
+    public let key: String?, ascending: Bool
+    let how: Comparator, value: (Any) -> Any?
+    public init<Root, Value>(keyPath: KeyPath<Root, Value>, ascending: Bool, comparator: @escaping Comparator) {
+        (key, self.ascending, how) = (nil, ascending, comparator)
+        value = { ($0 as? Root)?[keyPath: keyPath] }
+    }
+    public convenience init<Root, Value>(keyPath: KeyPath<Root, Value>, ascending: Bool) { self.init(keyPath: keyPath, ascending: ascending, comparator: NSSortDescriptor.natural) }
+    public init(key: String?, ascending: Bool, comparator: @escaping Comparator) {
+        (self.key, self.ascending, how) = (key, ascending, comparator)
+        value = { x in key == nil || key == "self" ? x : (x as? NSDictionary)?.value(forKey: key!) ?? (x as? [String: Any])?[key!] }
+    }
+    public convenience init(key: String?, ascending: Bool) { self.init(key: key, ascending: ascending, comparator: NSSortDescriptor.natural) }
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+    open var comparator: Comparator { how }
+    open func compare(_ a: Any, to b: Any) -> ComparisonResult {
+        let r: ComparisonResult
+        switch (value(a), value(b)) {
+        case (nil, nil): r = .orderedSame
+        case (nil, _): r = .orderedAscending
+        case (_, nil): r = .orderedDescending
+        case (let x?, let y?): r = how(x, y)
+        }
+        return ascending ? r : r.reversed
+    }
+    open var reversedSortDescriptor: Any { NSSortDescriptor(like: self) }
+    private init(like o: NSSortDescriptor) { (key, ascending, how, value) = (o.key, !o.ascending, o.how, o.value) }
+    static func compare(_ a: Any, _ b: Any, _ all: [NSSortDescriptor]) -> ComparisonResult { for d in all { let r = d.compare(a, to: b); if r != .orderedSame { return r } }; return .orderedSame }
+    static func natural(_ a: Any, _ b: Any) -> ComparisonResult {
+        if let a = a as? String, let b = b as? String { return a.compare(b) }
+        if let a = boxed(a) as? NSNumber, let b = boxed(b) as? NSNumber { return a.compare(b) }
+        if let a = a as? Date, let b = b as? Date { return a.compare(b) }
+        unready("sorting \(type(of: a)) with a sort descriptor that has no comparator")
+    }
+}
+
+// MARK: Text of the old kind, `{ a = 1; }`
+
+enum OldStyle {
+    static func text(_ v: Any, _ indent: Int) -> String {
+        let pad = String(repeating: "    ", count: indent)
+        switch v {
+        case let v as NSArray: return list(v.held, pad, indent, "(", ")")
+        case let v as NSSet: return quoted(v.description)
+        case let v as NSDictionary: return pairs(v.held, pad, indent)
+        case let v as String: return quoted(v)
+        case let v as Data: return NSData(data: v).description
+        case let v as NSData: return v.description
+        case let v as [Any]: return list(v, pad, indent, "(", ")")
+        case let v as [AnyHashable: Any]: return pairs(v, pad, indent)
+        default: return quoted(Formatted.shown(v, nil))
+        }
+    }
+    private static func pairs(_ v: [AnyHashable: Any], _ pad: String, _ indent: Int) -> String {
+        // Apple sorts the keys when all of them are text.
+        let keys = v.keys.allSatisfy { $0.base is String } ? v.keys.sorted { ($0.base as! String) < ($1.base as! String) } : Array(v.keys)
+        return "{\n" + keys.map { "\(pad)    \(text($0.base, indent + 1)) = \(whole(v[$0]!, indent + 1));\n" }.joined() + pad + "}"
+    }
+    private static func list(_ all: [Any], _ pad: String, _ indent: Int, _ open: String, _ close: String) -> String {
+        "\(open)\n" + all.map { "\(pad)    \(whole($0, indent + 1))" }.joined(separator: ",\n") + (all.isEmpty ? "" : "\n") + pad + close
+    }
+    /// A collection in another starts on a line of its own after some spaces, which is how it has always been.
+    private static func whole(_ v: Any, _ indent: Int) -> String {
+        let t = text(v, indent)
+        return v is NSArray || v is NSDictionary || v is [Any] || v is [AnyHashable: Any] ? String(repeating: "    ", count: indent) + t : t
+    }
+    static func set(_ all: [Any], _ indent: Int) -> String { list(all, String(repeating: "    ", count: indent), indent, "{(", ")}") }
+    static func quoted(_ s: String) -> String {
+        if !s.isEmpty, s.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 || $0 >= 65 && $0 <= 90 || $0 >= 97 && $0 <= 122 }) { return s }
+        var out = "\""
+        for u in s.utf16 {
+            switch u {
+            case 34: out += "\\\""
+            case 92: out += "\\\\"
+            case 10: out += "\\n"
+            case 9: out += "\\t"
+            case 7: out += "\\a"
+            case 8: out += "\\b"
+            case 11: out += "\\v"
+            case 12: out += "\\f"
+            case 0..<128: out.unicodeScalars.append(Unicode.Scalar(UInt8(u)))
+            default: let h = String(u, radix: 16); out += "\\U" + String(repeating: "0", count: 4 - h.count) + h
+            }
+        }
+        return out + "\""
+    }
+}
+
+// MARK: Tables that hold weakly, and the cache
+
+public struct NSPointerFunctions: Sendable {
+    public struct Options: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let strongMemory: Options = [], weakMemory = Options(rawValue: 5), objectPersonality: Options = [], opaquePersonality = Options(rawValue: 256), objectPointerPersonality = Options(rawValue: 512), copyIn = Options(rawValue: 65536)
+    }
+}
+/// An object as a key: by what it says of itself when it is an NSObject, by where it is otherwise or when asked to.
+struct ObjectKey: Hashable {
+    let id: ObjectIdentifier, hash: Int
+    weak var object: AnyObject?
+    var held: AnyObject?
+    let byPlace: Bool
+    init(_ o: AnyObject, weakly: Bool, byPlace: Bool = false) {
+        (id, object, held, self.byPlace) = (ObjectIdentifier(o), o, weakly ? nil : o, byPlace)
+        hash = byPlace ? id.hashValue : (o as? NSObject)?.hash ?? id.hashValue
+    }
+    static func == (a: ObjectKey, b: ObjectKey) -> Bool {
+        guard let x = a.object, let y = b.object else { return a.id == b.id && a.object == nil && b.object == nil }
+        return x === y || !a.byPlace && (x as? NSObject)?.isEqual(y) == true
+    }
+    func hash(into h: inout Hasher) { h.combine(hash) }
+}
+public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unchecked Sendable {
+    public typealias Options = NSPointerFunctions.Options
+    private struct Slot { weak var weakly: Value?; var held: Value? }
+    private var slots: [ObjectKey: Slot] = [:]
+    private let keys: Options, values: Options
+    /// Grows until the dead are worth looking for.
+    private var sweepAt = 16
+    public init(keyOptions: Options, valueOptions: Options, capacity: Int = 0) { (keys, values) = (keyOptions, valueOptions) }
+    public convenience init(keyOptions: Options = [], valueOptions: Options = []) { self.init(keyOptions: keyOptions, valueOptions: valueOptions, capacity: 0) }
+    public static func strongToStrongObjects() -> NSMapTable { NSMapTable(keyOptions: .strongMemory, valueOptions: .strongMemory) }
+    public static func weakToStrongObjects() -> NSMapTable { NSMapTable(keyOptions: .weakMemory, valueOptions: .strongMemory) }
+    public static func strongToWeakObjects() -> NSMapTable { NSMapTable(keyOptions: .strongMemory, valueOptions: .weakMemory) }
+    public static func weakToWeakObjects() -> NSMapTable { NSMapTable(keyOptions: .weakMemory, valueOptions: .weakMemory) }
+
+    private func key(_ k: Key, weakly: Bool) -> ObjectKey { ObjectKey(k, weakly: weakly, byPlace: keys.contains(.objectPointerPersonality)) }
+    private var alive: [(Key, Value)] { slots.compactMap { k, s in (k.object as? Key).flatMap { k in (s.held ?? s.weakly).map { (k, $0) } } } }
+    public var count: Int { slots.count }
+    public func object(forKey k: Key?) -> Value? { k.flatMap { slots[key($0, weakly: true)] }.flatMap { $0.held ?? $0.weakly } }
+    public func setObject(_ v: Value?, forKey k: Key?) {
+        guard let k else { return }
+        guard let v else { return removeObject(forKey: k) }
+        if slots.count >= sweepAt { slots = slots.filter { $0.key.object != nil && ($0.value.held ?? $0.value.weakly) != nil }; sweepAt = max(16, slots.count * 2) }
+        let place = key(k, weakly: keys.contains(.weakMemory))
+        // One that is gone may have been where this one is now.
+        slots[place] = nil
+        slots[place] = Slot(weakly: v, held: values.contains(.weakMemory) ? nil : v)
+    }
+    public func removeObject(forKey k: Key?) { if let k { slots[key(k, weakly: true)] = nil } }
+    public func removeAllObjects() { slots = [:] }
+    public func keyEnumerator() -> NSEnumerator { Listing(alive.map { $0.0 }) }
+    public func objectEnumerator() -> NSEnumerator? { Listing(alive.map { $0.1 }) }
+    public func dictionaryRepresentation() -> [AnyHashable: Any] { Dictionary(alive.map { (plainKey($0.0), $0.1 as Any) }) { $1 } }
+}
+public final class NSHashTable<Object: AnyObject>: NSObject, @unchecked Sendable {
+    private var slots: Set<ObjectKey> = [], sweepAt = 16
+    private let options: NSPointerFunctions.Options
+    public init(options: NSPointerFunctions.Options = [], capacity: Int = 0) { self.options = options }
+    public static func weakObjects() -> NSHashTable { NSHashTable(options: .weakMemory) }
+    private func key(_ o: Object, weakly: Bool) -> ObjectKey { ObjectKey(o, weakly: weakly, byPlace: options.contains(.objectPointerPersonality)) }
+    public func add(_ o: Object?) {
+        guard let o else { return }
+        if slots.count >= sweepAt { slots = slots.filter { $0.object != nil }; sweepAt = max(16, slots.count * 2) }
+        slots.insert(key(o, weakly: options.contains(.weakMemory)))
+    }
+    public func remove(_ o: Object?) { if let o { slots.remove(key(o, weakly: true)) } }
+    public func removeAllObjects() { slots = [] }
+    public func contains(_ o: Object?) -> Bool { o.map { slots.contains(key($0, weakly: true)) } ?? false }
+    public func member(_ o: Object?) -> Object? { o.flatMap { slots.firstIndex(of: key($0, weakly: true)) }.flatMap { slots[$0].object as? Object } }
+    public var allObjects: [Object] { slots.compactMap { $0.object as? Object } }
+    public var anyObject: Object? { slots.lazy.compactMap { $0.object as? Object }.first }
+    public var count: Int { slots.count }
+    public func objectEnumerator() -> NSEnumerator { Listing(allObjects) }
+    public var setRepresentation: Set<AnyHashable> { Set(allObjects.map(plainKey)) }
+}
+
+public protocol NSCacheDelegate: NSObjectProtocol { func cache(_ cache: NSCache<AnyObject, AnyObject>, willEvictObject obj: Any) }
+extension NSCacheDelegate { public func cache(_ cache: NSCache<AnyObject, AnyObject>, willEvictObject obj: Any) {} }
+public protocol NSDiscardableContent: AnyObject {
+    func beginContentAccess() -> Bool
+    func endContentAccess()
+    func discardContentIfPossible()
+    func isContentDiscarded() -> Bool
+}
+/// What was used longest ago goes first when there is too much.
+open class NSCache<KeyType: AnyObject, ObjectType: AnyObject>: NSObject, @unchecked Sendable {
+    private struct Entry { var object: ObjectType, cost: Int, used: Int }
+    private var entries: [ObjectKey: Entry] = [:], turn = 0, cost = 0
+    open var name = ""
+    open var totalCostLimit = 0 { didSet { trim() } }
+    open var countLimit = 0 { didSet { trim() } }
+    open var evictsObjectsWithDiscardedContent = true
+    open weak var delegate: (any NSCacheDelegate)?
+    public override init() {}
+    open func object(forKey k: KeyType) -> ObjectType? {
+        let key = ObjectKey(k, weakly: true)
+        guard let one = entries[key] else { return nil }
+        // The order is only of use when there is a limit.
+        if countLimit > 0 || totalCostLimit > 0 { turn += 1; entries[key]!.used = turn }
+        return one.object
+    }
+    open func setObject(_ o: ObjectType, forKey k: KeyType) { setObject(o, forKey: k, cost: 0) }
+    open func setObject(_ o: ObjectType, forKey k: KeyType, cost g: Int) {
+        removeObject(forKey: k)
+        turn += 1; cost += g
+        entries[ObjectKey(k, weakly: false)] = Entry(object: o, cost: g, used: turn)
+        trim()
+    }
+    open func removeObject(forKey k: KeyType) { if let one = entries.removeValue(forKey: ObjectKey(k, weakly: true)) { cost -= one.cost } }
+    open func removeAllObjects() { entries = [:]; cost = 0 }
+    /// Down to a little under the limit, so that the next ones don't look for the oldest again.
+    private func trim() {
+        guard countLimit > 0 && entries.count > countLimit || totalCostLimit > 0 && cost > totalCostLimit else { return }
+        let roomy = countLimit > 64 ? countLimit - countLimit / 16 : countLimit
+        for (k, one) in entries.sorted(by: { $0.value.used < $1.value.used }) {
+            guard entries.count > 1, countLimit > 0 && entries.count > roomy || totalCostLimit > 0 && cost > totalCostLimit else { return }
+            entries[k] = nil; cost -= one.cost
+        }
+    }
+}

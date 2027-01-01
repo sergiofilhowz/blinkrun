@@ -1,4 +1,4 @@
-import BlinkrunFoundation
+import Foundation
 
 // What moves by itself: along keyframes, or from one phase to the next.
 

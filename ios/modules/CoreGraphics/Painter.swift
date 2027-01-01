@@ -1,39 +1,69 @@
-import BlinkrunFoundation
+import Foundation
+import Native
 
 /// Where Swift hands over to Kova. In the end both are in one program and `ask` is a call; until then it is a program of its own
 /// beside the app, `paint` of packages/ios, which stays open as long as the app runs.
 public enum Painter {
     public enum Request: UInt32 { case paint = 1, png = 2, decode, encodePNG, encodeJPEG, header, frames, outlines }
     private static let lock = NSRecursiveLock()
-    nonisolated(unsafe) private static var program: (process: Process, to: FileHandle, from: FileHandle)?
+    nonisolated(unsafe) private static var program: (to: Int32, from: Int32)?
 
     /// The answer to a request, or nil and why in `problem`.
     static func ask(_ request: Request, _ body: [UInt8], problem: inout String) -> [UInt8]? {
         lock.withLock {
-            if program == nil { program = start() }
-            let (_, to, from) = program!
-            to.write(Data(four(request.rawValue) + four(UInt32(body.count))))
-            to.write(Data(body))
-            func read(_ count: Int) -> [UInt8] {
-                var out = [UInt8]()
-                out.reserveCapacity(count)
-                while out.count < count { let part = from.readData(ofLength: count - out.count); if part.isEmpty { fatalError("the painter ended") }; out += part }
-                return out
-            }
-            let head = read(8), answer = read(Int(number(head, 4)))
+            let ends = program ?? start()
+            program = ends
+            send(ends.to, four(request.rawValue) + four(UInt32(body.count)))
+            send(ends.to, body)
+            let head = read(ends.from, 8), answer = read(ends.from, Int(number(head, 4)))
             if number(head, 0) == 0 { return answer }
             problem = String(decoding: answer, as: UTF8.self)
             return nil
         }
     }
-    private static func start() -> (Process, FileHandle, FileHandle) {
+    private static func send(_ file: Int32, _ bytes: [UInt8]) {
+        var sent = 0
+        while sent < bytes.count {
+            let n = bytes.withUnsafeBytes { _native_write(file, $0.baseAddress! + sent, bytes.count - sent) }
+            if n <= 0 { fatalError("the painter ended") }
+            sent += n
+        }
+    }
+    private static func read(_ file: Int32, _ count: Int) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: count), got = 0
+        while got < count {
+            let n = out.withUnsafeMutableBytes { _native_read(file, $0.baseAddress! + got, count - got) }
+            if n <= 0 { fatalError("the painter ended") }
+            got += n
+        }
+        return out
+    }
+    /// Two pipes and a process of its own, by the kernel's calls: pipe2, fork, dup2 and execve.
+    private static func start() -> (to: Int32, from: Int32) {
         let beside = (CommandLine.arguments.first.map { URL(fileURLWithPath: $0) } ?? Bundle.main.bundleURL).deletingLastPathComponent().appendingPathComponent("paint").path
         let place = ProcessInfo.processInfo.environment["BLINKRUN_IOS_PAINT"] ?? beside
         guard FileManager.default.isExecutableFile(atPath: place) else { unready("pixels without the painter: `kova build --release` in packages/ios makes it, and it belongs beside the app or in BLINKRUN_IOS_PAINT") }
-        let p = Process(), to = Pipe(), from = Pipe()
-        (p.executableURL, p.arguments, p.standardInput, p.standardOutput) = (URL(fileURLWithPath: place), ["--serve"], to, from)
-        do { try p.run() } catch { unready("pixels: \(place) doesn't start: \(error)") }
-        return (p, to.fileHandleForWriting, from.fileHandleForReading)
+        var to: [Int32] = [0, 0], from: [Int32] = [0, 0]
+        let made = to.withUnsafeMutableBytes { _native_call(293, Int(bitPattern: $0.baseAddress!), 0o2000000) } | from.withUnsafeMutableBytes { _native_call(293, Int(bitPattern: $0.baseAddress!), 0o2000000) }
+        guard made >= 0 else { unready("pixels: no pipe to the painter") }
+        let path = [UInt8](place.utf8) + [0], word = [UInt8]("--serve".utf8) + [0]
+        path.withUnsafeBytes { path in
+            word.withUnsafeBytes { word in
+                let words = [Int(bitPattern: path.baseAddress!), Int(bitPattern: word.baseAddress!), 0], none = [0]
+                words.withUnsafeBytes { words in
+                    none.withUnsafeBytes { none in
+                        guard _native_call(57) == 0 else { return }
+                        _ = _native_call(33, Int(to[0]), 0)
+                        _ = _native_call(33, Int(from[1]), 1)
+                        _ = _native_call(59, words.loadUnaligned(fromByteOffset: 0, as: Int.self), Int(bitPattern: words.baseAddress!), Int(bitPattern: none.baseAddress!))
+                        _native_exit(127)
+                    }
+                }
+            }
+        }
+        _ = _native_call(3, Int(to[0]))
+        _ = _native_call(3, Int(from[1]))
+        return (to[1], from[0])
     }
     static func four(_ x: UInt32) -> [UInt8] { [UInt8(truncatingIfNeeded: x), UInt8(truncatingIfNeeded: x >> 8), UInt8(truncatingIfNeeded: x >> 16), UInt8(truncatingIfNeeded: x >> 24)] }
     static func number(_ b: [UInt8], _ at: Int) -> UInt32 { UInt32(b[at]) | UInt32(b[at + 1]) << 8 | UInt32(b[at + 2]) << 16 | UInt32(b[at + 3]) << 24 }

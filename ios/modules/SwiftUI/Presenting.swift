@@ -119,7 +119,7 @@ extension Host {
         return out
     }
     /// Who presents: the controller of these views, or the window's.
-    var presenter: UIViewController? { controller ?? sequence(first: view as UIResponder) { $0.next }.lazy.compactMap { $0 as? UIViewController }.first ?? view.window?.rootViewController }
+    var presenter: UIViewController? { controller ?? sequence(first: view as UIResponder) { $0.next }.lazy.compactMap { $0 as? UIViewController }.first(where: { _ in true }) ?? view.window?.rootViewController }
 }
 
 /// A question: its buttons are those that its views say.

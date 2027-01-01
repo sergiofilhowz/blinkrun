@@ -15,14 +15,14 @@ extension Node {
     var inMenu: Bool { env.told["inMenu"] != nil }
     /// Opens a menu with these views over a part of the screen.
     func open(_ content: any View, fixed: Bool = false, lift: ((DisplayList, CGFloat) -> Void)? = nil) {
-        guard let h = host, let me = self as? any Growing ?? ups().lazy.compactMap({ $0 as? any Growing }).first else { return }
+        guard let h = host, let me = self as? any Growing ?? ups().lazy.compactMap({ $0 as? any Growing }).first(where: { _ in true }) else { return }
         var e = env
         for name in ["inList", "inBar", "largeTitle", "onGlass", "buttonStyle", "foregroundStyle", "labelStyle", "font"] { e[told: name] = nil }
         e[told: "inMenu"] = [true]
         // Growing something under it makes its boxes anew, which are nowhere yet.
         var at = reach(in: h.view)
         // One out of a bar comes from the glass that the button is on.
-        let bar = boxes.first.flatMap { sequence(first: $0, next: \.over).lazy.compactMap { $0 as? ScreenBox }.first }, low = env.told("inBar") == ToolbarItemPlacement.Own.bottom
+        let bar = boxes.first.flatMap { sequence(first: $0, next: \.over).lazy.compactMap { $0 as? ScreenBox }.first(where: { _ in true }) }, low = env.told("inBar") == ToolbarItemPlacement.Own.bottom
         if let r = bar?.glass(under: CGPoint(x: at.midX, y: at.midY)) { at = r }
         let own = me.growOther(nil, content, e), all = MenuReader.read(own)
         guard !all.isEmpty else { return own.end() }

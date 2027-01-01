@@ -1,0 +1,27 @@
+[<x>#5<yes>2<else><a>,<b><local>1<two>]
+[<p><a>]
+10
+got 1
+err one
+0 20 40 
+cancelled
+true
+42
+cont one
+2
+70 bank 70
+no
+30
+group one
+300
+[100, 2, 3] [1, 2, 3] 1
+copy
+[1, 2] [1, 2, 3, 4]
+0
+5
+in 5
+0
+true true 1.5 seconds
+true 5 6
+done
+exit 0

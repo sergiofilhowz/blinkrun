@@ -112,8 +112,9 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
             set { self = Self(way: newValue) }
         }
         init(way v: AnimatableData) { let o = v.second.second.second, k = o > 0 ? 1 / o : 0; self.init(lms: (v.first * k, v.second.first * k, v.second.second.first * k), max(0, min(1, o / 128))) }
+        private func root(_ x: Float) -> Float { x < 0 ? -pow(-x, 1.0 / 3) : pow(x, 1.0 / 3) }
         var lms: (Float, Float, Float) {
-            (cbrtf(0.4122214708 * linearRed + 0.5363325363 * linearGreen + 0.0514459929 * linearBlue), cbrtf(0.2119034982 * linearRed + 0.6806995451 * linearGreen + 0.1073969566 * linearBlue), cbrtf(0.0883024619 * linearRed + 0.2817188376 * linearGreen + 0.6299787005 * linearBlue))
+            (root(0.4122214708 * linearRed + 0.5363325363 * linearGreen + 0.0514459929 * linearBlue), root(0.2119034982 * linearRed + 0.6806995451 * linearGreen + 0.1073969566 * linearBlue), root(0.0883024619 * linearRed + 0.2817188376 * linearGreen + 0.6299787005 * linearBlue))
         }
         init(lms v: (Float, Float, Float), _ o: Float) {
             let l = v.0 * v.0 * v.0, m = v.1 * v.1 * v.1, s = v.2 * v.2 * v.2
@@ -186,7 +187,7 @@ public struct AnyGradient: Hashable, ShapeStyle, Sendable {
     /// A colour's own gradient begins lighter and has come to the colour at 0.7 of the way. How much lighter was read off Apple's pictures of four colours, and holds for each of them within 2 of 255.
     func shown(_ e: EnvironmentValues) -> Gradient {
         guard soft, let c = own.stops.first?.color.resolve(in: e) else { return own }
-        func up(_ v: Float) -> Double { Double(1 - 0.82 * powf(max(0, 1 - v), 1.19)) }
+        func up(_ v: Float) -> Double { Double(1 - 0.82 * pow(max(0, 1 - v), 1.19)) }
         return Gradient(stops: [Gradient.Stop(color: Color(red: up(c.red), green: up(c.green), blue: up(c.blue), opacity: Double(c.opacity)), location: 0), Gradient.Stop(color: Color(c), location: 0.7), Gradient.Stop(color: Color(c), location: 1)])
     }
 }

@@ -157,8 +157,8 @@ struct TabRow: View {
     var body: some View {
         let (one, step) = sizes, dark = scheme == .dark
         HStack(spacing: step - one) {
-            ForEach(Array(faces.enumerated()), id: \.offset) { i, face in
-                Button { pick(i) } label: { TabFaceView(face: face, on: i == at, tint: tint).frame(width: one, height: 54) }
+            ForEach(faces.indices, id: \.self) { i in
+                Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: one, height: 54) }
                     .buttonStyle(QuietButtonStyle())
                     .background { if i == at { Sketch { r, _, pen in pen.list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [0.929, 0, 0, 0, 0, 0, 0.929, 0, 0, 0, 0, 0, 0.929, 0, 0, 0, 0, 0, 1, 0])], in: Looks.capsule(pen.snap(r))) } } }
                     .accessibilityAddTraits(i == at ? .isSelected : [])

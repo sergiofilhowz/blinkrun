@@ -1,0 +1,20 @@
+false false
+in thread false worker
+false true true true
+1000 true false
+true
+ready false
+one
+two 2
+["once true", "perform", "queue", "tick", "tick", "tick"] false
+0.0 true true
+never
+false
+3 false true
+["c", "b", "a"] true 0
+true true
+main op true
+after slow
+noted n 1
+end
+exit 0

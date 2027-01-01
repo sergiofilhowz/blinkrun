@@ -71,8 +71,7 @@ extension CALayerDelegate {
     }
 }
 
-@MainActor @preconcurrency open class CALayer: NSObject, KeyValueObserving, NamedValues, NamedPaths, @unchecked Sendable {
-    public let watchers = KeyWatchers()
+@MainActor @preconcurrency open class CALayer: NSObject, @unchecked Sendable {
     /// Left out of the picture for a while, whatever the app says of it.
     @_spi(Modules) public var away = false { didSet { if away != oldValue { superlayer?.setNeedsDisplay() } } }
     public required override init() { super.init() }
@@ -454,11 +453,11 @@ extension CALayerDelegate {
     }
     private static func turn(_ v: Any?) -> CATransform3D? { v as? CATransform3D ?? (v as? CGAffineTransform).map { CATransform3D($0) } }
 
-    public func namedPath(_ path: String) -> Any? { path.contains(".") ? namedValue(path) : nil }
-    open func namedValue(_ key: String) -> Any? {
-        switch key {
-        case "sublayers": sublayers
-        default: shown(key)
+    /// The parts of a layer's transform and place that have names of their own
+    open override func value(forKeyPath path: String) -> Any? {
+        switch path.prefix(while: { $0 != "." }) {
+        case "transform" where path.contains("."), "sublayerTransform" where path.contains("."), "position" where path.contains("."), "anchorPoint" where path.contains("."), "bounds" where path.contains("."), "shadowOffset" where path.contains("."): shown(path)
+        default: super.value(forKeyPath: path)
         }
     }
 }

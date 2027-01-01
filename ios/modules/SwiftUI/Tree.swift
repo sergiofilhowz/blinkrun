@@ -1,4 +1,4 @@
-@_spi(Reflection) import Swift
+import Native
 
 // The tree of a screen. A view is a value that is made again and again; a node is the place it has in the tree, and stays
 // for as long as the same kind of view is in that place. What a view keeps (`@State` and the like) lives in its node.
@@ -160,9 +160,8 @@ struct Kept_ {
     @MainActor static func of(_ type: Any.Type) -> [Kept_] {
         if let all = known[ObjectIdentifier(type)] { return all }
         var all: [Kept_] = []
-        _ = _forEachField(of: type) { _, at, type, _ in
-            if let own = type as? any DynamicProperty.Type { all.append(Kept_(at: at, type: own, inside: own is any Installed.Type ? [] : of(own))) }
-            return true
+        for one in _Shape.of(type).fields {
+            if let own = one.type as? any DynamicProperty.Type { all.append(Kept_(at: one.at, type: own, inside: own is any Installed.Type ? [] : of(own))) }
         }
         known[ObjectIdentifier(type)] = all
         return all
@@ -231,46 +230,10 @@ final class Cell<T>: @unchecked Sendable {
 
 /// Whether two values are the same as far as anybody could tell: by their own `==`, by who they are, or by their bytes and fields.
 func alike<T>(_ a: T, _ b: T) -> Bool {
-    if T.self is AnyObject.Type { return (a as AnyObject) === (b as AnyObject) }
-    if let a = a as? any Equatable { return equal(a, b) }
-    return withUnsafeBytes(of: a) { x in withUnsafeBytes(of: b) { y in alikeBytes(T.self, x.baseAddress, y.baseAddress) } }
-}
-private func equal<E: Equatable>(_ a: E, _ b: Any) -> Bool { (b as? E).map { $0 == a } ?? false }
-private func alikeBytes(_ type: Any.Type, _ x: UnsafeRawPointer?, _ y: UnsafeRawPointer?) -> Bool {
-    func open<T>(_: T.Type) -> Bool {
-        guard let x, let y else { return true }
-        let size = MemoryLayout<T>.size
-        if _isPOD(T.self) { return memcmp(x, y, size) == 0 }
-        if T.self is AnyClass { return x.load(as: UnsafeRawPointer?.self) == y.load(as: UnsafeRawPointer?.self) }
-        if T.self is any Equatable.Type {
-            let (a, b) = (x.assumingMemoryBound(to: T.self).pointee, y.assumingMemoryBound(to: T.self).pointee)
-            let one = a as! any Equatable
-            return equal(one, b)
-        }
-        if T.self is any Kept__.Type { return true }
-        // What the runtime says a type is, in its first word.
-        switch unsafeBitCast(T.self as Any.Type, to: UnsafePointer<Int>.self).pointee {
-        case 0x200, 0x301: // A struct, a tuple.
-            var same = true
-            _ = _forEachField(of: T.self) { _, at, type, _ in same = alikeBytes(type, x + at, y + at); return same }
-            return same
-        case 0x202: return (x.assumingMemoryBound(to: T.self).pointee as! any Maybe).same(y.assumingMemoryBound(to: T.self).pointee)
-        case 0x303: // A value of any type, or of any that has a protocol: its bytes start as those of an `Any`, but for a class's or an error's.
-            let flags = unsafeBitCast(T.self as Any.Type, to: UnsafePointer<UInt>.self)[1]
-            guard flags & 0x8000_0000 != 0, flags & 0x3F00_0000 == 0 else { break }
-            let a = x.assumingMemoryBound(to: Any.self).pointee, b = y.assumingMemoryBound(to: Any.self).pointee
-            func one<V>(_ v: V) -> Bool { (b as? V).map { alike(v, $0) } ?? false }
-            return _openExistential(a, do: one)
-        default: break
-        }
-        // A closure, an enum with something in it: the same bytes are the same thing.
-        return memcmp(x, y, size) == 0
-    }
-    return _openExistential(type, do: open)
-}
-private protocol Maybe { func same(_ other: Any) -> Bool }
-extension Optional: Maybe {
-    func same(_ other: Any) -> Bool { guard let other = other as? Wrapped? else { return false }; return switch (self, other) { case (nil, nil): true; case (let a?, let b?): alike(a, b); default: false } }
+    withUnsafeBytes(of: a) { x in withUnsafeBytes(of: b) { y in
+        guard let x = x.baseAddress, let y = y.baseAddress else { return true }
+        return _alike(T.self, x, y) { $0 is any Kept__.Type }
+    } }
 }
 /// What a view keeps isn't part of what it was given.
 protocol Kept__ {}

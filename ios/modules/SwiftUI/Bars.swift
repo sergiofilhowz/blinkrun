@@ -48,7 +48,7 @@ final class Leads: Doing {
     override func settle(_ h: Host) {
         guard let node, stack == nil else { return }
         let shown = reading { now() }
-        stack = node.ups().lazy.compactMap { $0 as? any Navigates }.first
+        stack = node.ups().lazy.compactMap { $0 as? any Navigates }.first(where: { _ in true })
         stack?.lead(node, shown.map { v in { v } }, off: off)
     }
     override func again() { stack = nil; if let node, let h = node.host { settle(h) } }

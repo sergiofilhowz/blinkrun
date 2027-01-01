@@ -1,0 +1,88 @@
+import std
+import std::fs
+import std::time
+import swiftc::lang
+import swiftc::run
+import swiftc::sources
+
+// Runs a Swift program:
+//
+//     kova run --release cmd/swift -- --lib=../../ios/lib main.swift [more.swift]... [-- word...]
+//
+// A `--lib` is a folder with modules, each in a folder of its name; there can be more than one. The
+// file called `main.swift`, or the only one, has the program's statements.
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    let begun: std::Instant = time::monotonic(io)
+    var all: sources::Sources = sources::Sources.new()
+    var timed = false
+    var look = ""
+    var given = List<sources::File>.new()
+    var words = List<String>.new()
+    var over = false
+    for path in args[1..] {
+        if over {
+            words->push(path.clone())
+        } else if path == "--" {
+            // What is after it is for the program.
+            over = true
+        } else if path == "--time" {
+            timed = true
+        } else if path.starts_with("--look=") {
+            look = path[7..].clone()
+        } else if path.starts_with("--lib=") {
+            try all->add_folder(path[6..], io)
+        } else {
+            given->push(try sources::File.read(path, io))
+        }
+    }
+    let count: usize = given.len()
+    all->add_module("main", own given)
+    var w: lang::Program = all->program(["main"])
+    if count == 1 {
+        // A file by itself has the program's statements, whatever its name is.
+        w.files[w.files.len() - 1].main = true
+    }
+    w->link()
+    var wrong = ""
+    for p in w.problems {
+        wrong->append("${w.place_of(p.at)}: ${p.text}\n")
+    }
+    if wrong.len() > 0 {
+        var err = fs::FileWriter.stderr(io)
+        try err->write(wrong.bytes(), io)
+        return 1
+    }
+    var r: run::Runner = run::Runner.new(own w)
+    r.look_at = own look
+    r.arguments->push(args[0].clone())
+    r.arguments->append(own words)
+    r.program = args[0].clone()
+    let around: String = try read_all("/proc/self/environ", io)
+    for one in around.split("\0") {
+        if one.len() > 0 {
+            r.environment->push(one.clone())
+        }
+    }
+    let ready: std::Instant = time::monotonic(io)
+    let code: u8 = try r->run_main(io)
+    if r.looked.len() > 0 {
+        var err = fs::FileWriter.stderr(io)
+        try err->write(r.looked.bytes(), io)
+    }
+    for one in r.m.problems {
+        var err = fs::FileWriter.stderr(io)
+        try err->write("not understood: ${one}\n".bytes(), io)
+    }
+    if timed {
+        let now: std::Instant = time::monotonic(io)
+        var err = fs::FileWriter.stderr(io)
+        try err->write("read ${ready - begun}, run ${now - ready}; ${r.show_use()}\n".bytes(), io)
+    }
+    return code
+}
+
+fn read_all(path: String, io: std::Io) String!std::IoError {
+    var file: fs::FileReader = try fs::FileReader.open(path, io)
+    return try file->read_all(64_000_000, io)
+}

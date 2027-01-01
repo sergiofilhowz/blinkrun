@@ -100,7 +100,7 @@ extension NavigationLink: Made {
     func made(_ n: Node) -> some View {
         let to = to, value = value, still = n.env.told["inStack"] == nil || to == nil && value == nil
         let go: @MainActor () -> Void = { [weak n] in
-            guard let stack = n?.ups().lazy.compactMap({ $0 as? any Navigates }).first else { return }
+            guard let stack = n?.ups().lazy.compactMap({ $0 as? any Navigates }).first(where: { _ in true }) else { return }
             if let to { stack.go(nil) { to } } else { stack.go(value, nil) }
         }
         if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).disabled(still) } else { Button(action: go) { label }.disabled(still) }

@@ -203,7 +203,7 @@ private final class Grabber: UIView {
 }
 extension UIViewController {
     /// The one that a presented controller is on; one that fills the screen has none.
-    var stage: Stage? { sequence(first: viewIfLoaded as UIView?) { $0?.superview }.lazy.compactMap { $0 as? Stage }.first { $0.shown === self } }
+    var stage: Stage? { { var at = viewIfLoaded; while let v = at { if let s = v as? Stage, s.shown === self { return s }; at = v.superview }; return nil }() }
     var stageWay: Stage.Way? {
         if self is UIAlertController { return .question }
         switch modalPresentationStyle {
@@ -343,7 +343,7 @@ private final class Answer: UIControl {
         didSet {
             guard isHighlighted != oldValue else { return }
             setNeedsDisplay()
-            sequence(first: superview) { $0?.superview }.lazy.compactMap { $0 as? Stage }.first?.touched(isHighlighted ? self.at : nil)
+            nearest(Stage.self)?.touched(isHighlighted ? self.at : nil)
         }
     }
     /// Where the finger came down, in the window.

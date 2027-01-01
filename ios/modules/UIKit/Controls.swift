@@ -46,7 +46,8 @@ import CoreGraphics
         guard let titleLabel, let imageView else { return }
         let system = buttonType != .custom, own = colors[state] ?? (isEnabled || !system ? colors[.normal] : nil)
         if let a = attributedTitle(for: state) { titleLabel.attributedText = a } else if titleLabel.text != currentTitle || titleLabel.attributedText != nil { titleLabel.attributedText = nil; titleLabel.text = currentTitle }
-        titleLabel.textColor = own ?? (system ? (isEnabled ? tintColor : .tertiaryLabel) : .white)
+        let usual: UIColor = system ? (isEnabled ? tintColor : .tertiaryLabel) : .white
+        titleLabel.textColor = own ?? usual
         titleLabel.alpha = isHighlighted && system ? 0.2 : 1
         // The system's button shows a symbol large, unless the app said how.
         func large(_ i: UIImage) -> UIImage { let i = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i; return i.symbolName != nil && i.symbolLook == Symbol.Look() ? i.with(look: Symbol.Look(scale: .large)) : i }
@@ -54,9 +55,9 @@ import CoreGraphics
         imageView.tintColor = system && !isEnabled ? .tertiaryLabel : tintColor
         imageView.alpha = isHighlighted && system ? 0.2 : 1
         imageView.contentMode = .center
-        for (v, shown) in [(titleLabel as UIView, !(titleLabel.text ?? titleLabel.attributedText?.string ?? "").isEmpty), (imageView, imageView.image != nil)] {
-            if shown, v.superview == nil { v.isUserInteractionEnabled = false; addSubview(v) } else if !shown, v.superview != nil { v.removeFromSuperview() }
-        }
+        func put(_ v: UIView, _ shown: Bool) { if shown, v.superview == nil { v.isUserInteractionEnabled = false; addSubview(v) } else if !shown, v.superview != nil { v.removeFromSuperview() } }
+        put(titleLabel, !(titleLabel.text ?? titleLabel.attributedText?.string ?? "").isEmpty)
+        put(imageView, imageView.image != nil)
     }
     private func parts() -> (image: CGSize, title: CGSize) { dress(); return (imageView?.superview == nil ? .zero : imageView!.image!.size, titleLabel?.superview == nil ? .zero : titleLabel!.intrinsicContentSize) }
     /// The picture before the title, both in the middle.

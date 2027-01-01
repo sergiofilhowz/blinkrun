@@ -1,0 +1,26 @@
+1 local LocalSpace
+1
+2 named a NamedSpace
+2
+1 local LocalSpace
+1
+local true
+named b false
+1 Array<NamedSpace>
+local named x
+Never
+Int
+Tri<Double, Int, String>(a: 1.5, b: 7, c: "none")
+Tri<Int, Int, Int>(a: 1, b: 7, c: 2)
+Tri<Int, Array<Int>, String>(a: 1, b: [2], c: "none")
+LazyMapSequence<Range<Int>, (Int, Int)> [1, 2, 3]
+3
+up
+Kept<Bool>(v: true, how: "plain") Kept<Int>(v: 4, how: "plain") Kept<Way>(v: main.Way.up, how: "raw")
+Source(name: "bounds", values: [])
+Source(name: "rect", values: [2.0])
+Anchor<Bool>(v: true)
+done
+none
+7.0 3.0 true 8.0
+exit 0

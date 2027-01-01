@@ -1,0 +1,184 @@
+import std::ascii
+
+// What a program says by name while it runs: `#selector`, `perform`, `value(forKey:)`. The names
+// are those that Objective-C has for a method and a variable.
+
+// The words before a parameter's that make a `With` needless, and before which none is put
+const PREPOSITIONS: [31]String = [
+    "above",
+    "after",
+    "along",
+    "alongside",
+    "as",
+    "at",
+    "before",
+    "below",
+    "by",
+    "following",
+    "for",
+    "from",
+    "given",
+    "in",
+    "including",
+    "inside",
+    "into",
+    "matching",
+    "of",
+    "on",
+    "passing",
+    "preceding",
+    "since",
+    "to",
+    "until",
+    "using",
+    "via",
+    "when",
+    "where",
+    "with",
+    "within",
+]
+
+pub fn (w: Program).objc_name(decl: u32) String {
+    let d: Decl = w.decl(decl)
+    let said: String = w.objc_given(d)
+    if said.len() > 0 {
+        return said
+    }
+    var out: String = w.name_of(d.name).clone()
+    if d.kind == Dk.Init {
+        out = "init"
+    }
+    if d.kind == Dk.Var || d.node == 0 {
+        return out
+    }
+    let record: u32 = w.node(d.node).c
+    let list: u32 = w.field(record, FN_PARAMETERS)
+    for i in 0..<w.p.tree.count(list) {
+        let label: u32 = w.label_of(d, w.p.tree.item(list, i))
+        if label != 0 {
+            let word: String = w.name_of(label)
+            if i > 0 {
+                out->append(word)
+            } else {
+                if !is_preposition(first_word(word)) && !is_preposition(last_word(out)) {
+                    out->append("With")
+                }
+                out->append(with_capital(word))
+            }
+        }
+        out->append(":")
+    }
+    return out
+}
+
+pub fn objc_setter(name: String) String {
+    return "set${with_capital(name)}:"
+}
+
+// `@objc(name:)`
+fn (w: Program).objc_given(d: Decl) String {
+    let node: u32 = w.attribute_of(d.mods, W_OBJC)
+    if node == 0 {
+        return ""
+    }
+    let text: String = w.text_of(node)
+    for i, c in text.bytes() {
+        if c == '(' {
+            for k in i..<text.len() {
+                if text.bytes()[k] == ')' {
+                    return text[(i + 1)..<k].clone()
+                }
+            }
+        }
+    }
+    return ""
+}
+
+fn first_word(text: String) String {
+    for i, c in text.bytes() {
+        if i > 0 && c >= 'A' && c <= 'Z' {
+            return text[..<i].clone()
+        }
+    }
+    return text.clone()
+}
+
+fn last_word(text: String) String {
+    var i: usize = text.len()
+    for i > 0 {
+        i -= 1
+        let c: u8 = text.bytes()[i]
+        if c >= 'A' && c <= 'Z' {
+            return ascii::lower(text[i..])
+        }
+    }
+    return text.clone()
+}
+
+fn is_preposition(word: String) bool {
+    return PREPOSITIONS.contains(word)
+}
+
+fn with_capital(word: String) String {
+    if word.len() == 0 {
+        return ""
+    }
+    var out: String = ascii::upper(word[..<1])
+    out->append(word[1..])
+    return out
+}
+
+// The member of a class, not of those above it, that has this name: a method, or a variable.
+pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool) u32 {
+    if variable {
+        let atom: u32 = w.p.atoms->intern(name.bytes())
+        for one in w->members_of(class, atom) {
+            if w.decl(one).kind == Dk.Var && (w.decl(one).flags & D_STATIC) == 0 {
+                return one
+            }
+        }
+        return w->objc_other(class, name)
+    }
+    // `fooWithBar:` is a `foo(bar:)`, and may be a `fooWithBar(_:)`.
+    var end: usize = 0
+    for end < name.len() && name.bytes()[end] != ':' {
+        end += 1
+    }
+    for end > 0 {
+        let atom: u32 = w.p.atoms->intern(name[..<end].bytes())
+        for one in w->members_of(class, atom) {
+            let d: Decl = w.decl(one)
+            if (d.kind == Dk.Function || d.kind == Dk.Var) && (d.flags & D_STATIC) == 0 {
+                if w.objc_name(one) == name {
+                    return one
+                }
+            }
+        }
+        end -= 1
+        for end > 0 && !(name.bytes()[end] >= 'A' && name.bytes()[end] <= 'Z') {
+            end -= 1
+        }
+    }
+    return w->objc_other(class, name)
+}
+
+// One whose name is only in its `@objc(…)`
+fn (w: mut Program)->objc_other(class: u32, name: String) u32 {
+    if !w.objc_read {
+        w.objc_read = true
+        for i in 1..<w.decls.len() {
+            let d: Decl = w.decl(u32(i))
+            let is_member: bool = (d.kind == Dk.Function || d.kind == Dk.Var) && d.mods != 0
+            if is_member && (d.flags & D_LOCAL) == 0 && w.objc_given(d).len() > 0 {
+                w.objc_named->push(u32(i))
+            }
+        }
+    }
+    for one in w.objc_named {
+        let holder: u32 = w.holder(one)
+        if holder != 0 && w.subject(holder) == class && w.objc_name(one) == name {
+            return one
+        }
+    }
+    return 0
+}

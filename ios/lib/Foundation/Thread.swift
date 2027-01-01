@@ -1,0 +1,183 @@
+// Threads and what they wait for each other with. The runtime has one thread of the system's: a `Thread` is a stack of its own, and
+// goes on when the others wait. Between two waits nothing else runs, so none of this is guarded.
+
+public enum QualityOfService: Int, Sendable { case userInteractive = 33, userInitiated = 25, utility = 17, background = 9, `default` = -1 }
+
+open class Thread: NSObject, @unchecked Sendable {
+    /// Those that run, by their stack
+    private static var running: [Int: Thread] = [:]
+    private static let first: Thread = { let t = Thread(); t.serial = 1; t.begun = true; return t }()
+    private var body: (() -> Void)?
+    private var serial = 0, begun = false, ended = false
+    public private(set) var isCancelled = false
+    private var given: String?
+    open var name: String? { get { given ?? (isMain ? "main" : "") } set { given = newValue } }
+    open var stackSize = 512 << 10
+    open var threadPriority = 0.5
+    open var qualityOfService = QualityOfService.default
+    public private(set) lazy var threadDictionary = NSMutableDictionary()
+    private var isMain: Bool { self === Thread.first }
+
+    public override init() {}
+    public convenience init(block: @escaping @Sendable () -> Void) { self.init(); body = block }
+
+    open func main() { body?() }
+    open func start() {
+        precondition(!begun, "*** -[NSThread start]: attempt to start the thread again")
+        begun = true
+        _ = _spawn { [self] in
+            serial = _stackSerial()
+            Thread.running[serial] = self
+            if !isCancelled { main() }
+            Thread.end(self)
+        }
+    }
+    private static func end(_ t: Thread) {
+        t.ended = true
+        running[t.serial] = nil
+        RunLoop.forget(t)
+    }
+    open func cancel() { isCancelled = true }
+    open var isExecuting: Bool { begun && !ended }
+    open var isFinished: Bool { ended }
+    open var isMainThread: Bool { isMain }
+
+    open class var isMainThread: Bool { _currentStack() == 1 || _currentJob()?.main ?? false }
+    open class var main: Thread { first }
+    open class var current: Thread {
+        if isMainThread { return first }
+        let serial = _stackSerial()
+        if let one = running[serial] { return one }
+        // A queue's or a task's: it is known for as long as somebody asks for it.
+        if let one = passing.object(forKey: serial) { return one }
+        let one = Thread()
+        (one.serial, one.begun) = (serial, true)
+        passing.keep(one, serial)
+        return one
+    }
+    /// The few that were asked about last
+    private struct Passing {
+        var all: [(Int, Thread)] = []
+        func object(forKey key: Int) -> Thread? { all.first { $0.0 == key }?.1 }
+        mutating func keep(_ t: Thread, _ key: Int) { if all.count == 64 { all.removeFirst() }; all.append((key, t)) }
+    }
+    private static var passing = Passing()
+
+    open class func isMultiThreaded() -> Bool { true }
+    open class func detachNewThread(_ block: @escaping @Sendable () -> Void) { Thread(block: block).start() }
+    open class func sleep(until date: Date) { sleep(forTimeInterval: date.timeIntervalSinceNow) }
+    open class func sleep(forTimeInterval interval: TimeInterval) { if interval > 0 { _rest(until: _uptime(after: interval)) } else { _yieldStack() } }
+    /// What the stack holds stays: nothing of it runs again.
+    open class func exit() {
+        let t = current
+        if t.isMain { _native_exit(0) }
+        end(t)
+        while true { _park() }
+    }
+    open class func setThreadPriority(_ p: Double) -> Bool { true }
+    open class func threadPriority() -> Double { 0.5 }
+    open class var callStackSymbols: [String] { [] }
+    open class var callStackReturnAddresses: [NSNumber] { [] }
+    open override var description: String { "<NSThread: \(Unmanaged.passUnretained(self).toOpaque())>{number = \(serial), name = \(isMain ? "main" : given ?? "(null)")}" }
+}
+/// The runtime's clock so many seconds from now.
+func _uptime(after seconds: TimeInterval) -> UInt64 { seconds <= 0 ? _now(0) : seconds >= 1e9 ? .max : _now(0) + UInt64(seconds * 1e9) }
+
+// MARK: Locks
+
+public protocol NSLocking {
+    func lock()
+    func unlock()
+}
+extension NSLocking {
+    public func withLock<R>(_ body: () throws -> R) rethrows -> R {
+        lock()
+        defer { unlock() }
+        return try body()
+    }
+}
+
+open class NSLock: NSObject, NSLocking, @unchecked Sendable {
+    private var held = false
+    private var line: _Line?
+    open var name: String?
+    public override init() {}
+    /// Who has waited gets it from who lets it go.
+    open func lock() { if held { wait(.max) } else { held = true } }
+    open func `try`() -> Bool { if held { return false }; held = true; return true }
+    open func lock(before limit: Date) -> Bool { `try`() || wait(_uptime(after: limit.timeIntervalSinceNow)) }
+    @discardableResult private func wait(_ until: UInt64) -> Bool {
+        let own = line ?? _Line()
+        line = own
+        return own.wait(until: until)
+    }
+    open func unlock() { if line == nil || !line!.callOne() { held = false } }
+}
+open class NSRecursiveLock: NSObject, NSLocking, @unchecked Sendable {
+    private var owner = 0, count = 0
+    private let line = _Line()
+    open var name: String?
+    public override init() {}
+    open func lock() {
+        let me = _stackSerial()
+        while owner != 0 && owner != me { line.wait() }
+        owner = me
+        count += 1
+    }
+    open func `try`() -> Bool {
+        let me = _stackSerial()
+        if owner != 0 && owner != me { return false }
+        owner = me
+        count += 1
+        return true
+    }
+    open func lock(before limit: Date) -> Bool {
+        let until = _uptime(after: limit.timeIntervalSinceNow)
+        while !`try`() { if !line.wait(until: until) { return false } }
+        return true
+    }
+    open func unlock() {
+        count -= 1
+        if count <= 0 { (owner, count) = (0, 0); line.callOne() }
+    }
+}
+open class NSCondition: NSObject, NSLocking, @unchecked Sendable {
+    private let own = NSLock(), line = _Line()
+    open var name: String?
+    public override init() {}
+    open func lock() { own.lock() }
+    open func unlock() { own.unlock() }
+    open func wait() {
+        own.unlock()
+        line.wait()
+        own.lock()
+    }
+    open func wait(until limit: Date) -> Bool {
+        own.unlock()
+        defer { own.lock() }
+        return line.wait(until: _uptime(after: limit.timeIntervalSinceNow))
+    }
+    open func signal() { line.callOne() }
+    open func broadcast() { line.callAll() }
+}
+open class NSConditionLock: NSObject, NSLocking, @unchecked Sendable {
+    private let own = NSCondition()
+    private var held = false
+    open private(set) var condition: Int
+    open var name: String?
+    public init(condition: Int) { self.condition = condition }
+    public convenience override init() { self.init(condition: 0) }
+    private func take(_ wanted: Int?, _ limit: Date) -> Bool {
+        while held || wanted != nil && wanted != condition { if !own.wait(until: limit) { return false } }
+        held = true
+        return true
+    }
+    open func lock() { _ = take(nil, .distantFuture) }
+    open func lock(whenCondition c: Int) { _ = take(c, .distantFuture) }
+    open func `try`() -> Bool { take(nil, .distantPast) }
+    open func tryLock(whenCondition c: Int) -> Bool { take(c, .distantPast) }
+    open func lock(before limit: Date) -> Bool { take(nil, limit) }
+    open func lock(whenCondition c: Int, before limit: Date) -> Bool { take(c, limit) }
+    open func unlock() { held = false; own.broadcast() }
+    open func unlock(withCondition c: Int) { condition = c; unlock() }
+}

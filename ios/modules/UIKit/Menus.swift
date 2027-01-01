@@ -372,7 +372,7 @@ final class MenuRow: UIControl {
         didSet {
             guard oldValue != isHighlighted else { return }
             setNeedsDisplay()
-            sequence(first: superview) { $0?.superview }.lazy.compactMap { $0 as? MenuPanel }.first?.touched(isHighlighted ? at : nil)
+            nearest(MenuPanel.self)?.touched(isHighlighted ? at : nil)
         }
     }
     /// Where the finger came down, in the window.

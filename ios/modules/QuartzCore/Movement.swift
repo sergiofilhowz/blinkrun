@@ -130,7 +130,13 @@ extension CATransform3D {
         let cross = [r[1][1] * r[2][2] - r[1][2] * r[2][1], r[1][2] * r[2][0] - r[1][0] * r[2][2], r[1][0] * r[2][1] - r[1][1] * r[2][0]]
         if dot(r[0], cross) < 0 { for i in 0..<3 { s[i] = -s[i]; r[i] = r[i].map { -$0 } } }
         let q = [0.5 * max(1 + r[0][0] - r[1][1] - r[2][2], 0).squareRoot(), 0.5 * max(1 - r[0][0] + r[1][1] - r[2][2], 0).squareRoot(), 0.5 * max(1 - r[0][0] - r[1][1] + r[2][2], 0).squareRoot(), 0.5 * max(1 + r[0][0] + r[1][1] + r[2][2], 0).squareRoot()]
-        return [m41, m42, m43].map(Double.init) + s + slant + [r[2][1] > r[1][2] ? -q[0] : q[0], r[0][2] > r[2][0] ? -q[1] : q[1], r[1][0] > r[0][1] ? -q[2] : q[2], q[3]] + [m14, m24, m34, m44].map(Double.init)
+        let qx = r[2][1] > r[1][2] ? -q[0] : q[0], qy = r[0][2] > r[2][0] ? -q[1] : q[1], qz = r[1][0] > r[0][1] ? -q[2] : q[2]
+        var all: [Double] = [Double(m41), Double(m42), Double(m43)]
+        all += s
+        all += slant
+        all += [qx, qy, qz, q[3]]
+        all += [Double(m14), Double(m24), Double(m34), Double(m44)]
+        return all
     }
     init(taken n: [Double]) {
         let (x, y, z, w) = (n[9], n[10], n[11], n[12])

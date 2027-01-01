@@ -111,7 +111,7 @@ extension UIApplicationDelegate {
     /// What there is an app for, as on a simulator: Safari, Settings and the app itself. No Mail, and no Phone.
     open func canOpenURL(_ url: URL) -> Bool {
         let own = (Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]] ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
-        return (["http", "https", "app-settings"] + own).contains(url.scheme?.lowercased())
+        return (["http", "https", "app-settings"] + own).contains(url.scheme?.lowercased() ?? "")
     }
     open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:], completionHandler: ((Bool) -> Void)? = nil) { let can = canOpenURL(url); if can { opened.append(url) }; completionHandler?(can) }
     @discardableResult open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:]) async -> Bool { let can = canOpenURL(url); if can { opened.append(url) }; return can }

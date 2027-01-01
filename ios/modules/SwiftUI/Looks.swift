@@ -100,7 +100,7 @@ struct HeldButtonStyle: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View { Holder(label: c.label, on: on, down: c.isPressed) }
     struct Holder: Made {
         let label: Given, on: Bool, down: Bool
-        func made(_ n: Node) -> some View { let p = Plate.held(n.env, on: on, down: down); return AnyView(p.around(Inked(label: label, plate: p))) }
+        func made(_ n: Node) -> some View { let p = Plate.held(n.env, on: on, down: down), all: any View = p.around(Inked(label: label, plate: p)); return AnyView(all) }
     }
 }
 /// A label in the ink of its plate.
@@ -177,7 +177,7 @@ struct Segments<S: Hashable, C: View>: View {
     @Environment(\.isEnabled) private var enabled
     var body: some View {
         let now = tags.firstIndex(of: selection.wrappedValue)
-        EvenRow {
+        EvenRow().callAsFunction {
             ForEach(tags.indices, id: \.self) { i in
                 Button { selection.wrappedValue = tags[i] } label: { Only(tag: tags[i], content: content).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
                     .buttonStyle(QuietButtonStyle())

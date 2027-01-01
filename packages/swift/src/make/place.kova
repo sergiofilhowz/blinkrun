@@ -1,0 +1,995 @@
+import swiftc::code
+import swiftc::lang
+import swiftc::raw
+
+// Places: what is written to, and what is changed where it is.
+
+// A value that was read to be changed, and goes back after that.
+pub struct Write {
+    r: Request,
+    self: Val,
+    args: List<Val>,
+    temp: Val,
+    // Of `_modify`: the statement it stopped at, and its frame
+    stopped: u32,
+    frame: usize,
+    // How many ends there were before it, and the one it has: who throws puts it back too.
+    mark: u32,
+    tag: u32,
+}
+
+fn Write.of(r: Request, self: Val, args: own List<Val>, temp: Val) Write {
+    return Write{
+        r: r,
+        self: self,
+        args: own args,
+        temp: temp,
+        stopped: 0,
+        frame: 0,
+        mark: 0,
+        tag: 0,
+    }
+}
+
+// Where a value goes.
+struct Aim {
+    direct: bool,
+    place: Val,
+    // There is nothing there yet, and that is sure
+    fresh: bool,
+    // There may be nothing there: all zeros
+    safe: bool,
+    r: Request,
+    self: Val,
+    args: List<Val>,
+}
+
+fn Aim.at(place: Val) Aim {
+    return Aim{
+        direct: true,
+        place: place,
+        fresh: false,
+        safe: false,
+        r: Request.of(0, 0, 0, 0),
+        self: Val.nothing(0),
+        args: List<Val>.new(),
+    }
+}
+
+// ---- where a variable is ----
+
+// The place of something that is changed there: a value in memory. What isn't kept as such is put
+// back by `write_back`.
+pub fn (m: mut Maker)->open_place(node: u32) Val {
+    let before: u32 = m.node
+    m.node = node
+    let v: Val = m->place_of(node)
+    m.node = before
+    return v
+}
+
+fn (m: mut Maker)->place_of(node: u32) Val {
+    let n: lang::Node = m.w.node(node)
+    let x: Names = m.names_of(node)
+    match n.kind {
+        lang::Nk.Paren, lang::Nk.Await => return m->place_of(n.a)
+        lang::Nk.Try, lang::Nk.Marked => {
+            if n.kind == lang::Nk.Marked || n.a == 0 {
+                return m->place_of(n.b)
+            }
+        }
+        lang::Nk.AddressOf => return m->place_of(n.a)
+        lang::Nk.Name, lang::Nk.Dollar => {
+            if x.found {
+                let d: lang::Decl = m.w.decl(x.main.decl)
+                if d.kind == lang::Dk.Var {
+                    return m->place_forced(node, m->opened_at(m->aim_name(node, n, x)))
+                }
+            }
+        }
+        lang::Nk.Member => {
+            if x.found && x.main.how == lang::HOW_ITEM {
+                let whole: Val = m->place_of(n.a)
+                return m->part_number(whole, usize(x.main.decl))
+            }
+            if x.found && x.main.how == lang::HOW_DYNAMIC {
+                return m->opened_at(m->aim_dynamic(node, n, x))
+            }
+            if x.found && x.main.how != lang::HOW_SELF {
+                if m.w.decl(x.main.decl).kind == lang::Dk.Var {
+                    return m->place_forced(node, m->opened_at(m->aim_member(n, x)))
+                }
+            }
+            if x.found && x.main.how == lang::HOW_SELF {
+                return m->place_of(n.a)
+            }
+        }
+        lang::Nk.Index => {
+            if x.found {
+                return m->place_forced(node, m->opened_at(m->aim_index(node, n, x)))
+            }
+        }
+        lang::Nk.Force => {
+            let whole: Val = m->in_memory(m->place_of(n.a))
+            return m->unwrap(whole, code::TRAP_NIL)
+        }
+        lang::Nk.Chain => {
+            let whole: Val = m->in_memory(m->place_of(n.a))
+            let chain: ChainEnd = m.chains[m.chains.len() - 1]
+            let yes: u32 = m.c->label()
+            let no: u32 = m.c->label()
+            m->when_case(whole, CASE_SOME, yes, no)
+            m.c->put(no)
+            m->leave_to(chain.mark)
+            m.c->jump(chain.none)
+            m.c->put(yes)
+            return m->inside(whole)
+        }
+        _ => {}
+    }
+    // A value by itself: changed for nothing, or an object
+    let v: Val = m->owed(m->take(m->expr(node)))
+    if m.is_class(v.type) {
+        return v
+    }
+    return m->in_memory(v)
+}
+
+fn (m: mut Maker)->place_forced(node: u32, place: Val) Val {
+    if (m.w.facts[usize(node)].flags & lang::FACT_FORCED) != 0 && m.w.unwrapped(place.type) != 0 {
+        return m->unwrap(place, code::TRAP_NIL)
+    }
+    return place
+}
+
+// The place of `self`, for a member that changes it.
+fn (m: mut Maker)->open_local(decl: u32) Val {
+    let found: ?Bind = m.find(decl)
+    if found == null {
+        m->say("there is no `self` to change")
+        return Val.nothing(lang::T_VOID)
+    }
+    var v: Val = found.val
+    v.shaky = v.form == Vf.Memory
+    return m->in_memory_unless_object(v)
+}
+
+fn (m: mut Maker)->in_memory_unless_object(v: Val) Val {
+    if m.is_class(v.type) || m.kind_of(v.type) == lang::Kd.Meta {
+        return m->loaded(v)
+    }
+    return m->in_memory(v)
+}
+
+// Somewhere that a value can be changed: where it is, or beside it until it goes back.
+fn (m: mut Maker)->opened_at(a: Aim) Val {
+    if a.direct {
+        if m.kind_of(a.place.type) != lang::Kd.Stored {
+            return a.place
+        }
+        // `weak var x`: what it is, until it is put back
+        let mark: u32 = m.mark()
+        let now: Val = m->from_kept(a.place)
+        let temp: Val = m->room(now.type)
+        m->put(now, temp.base, 0)
+        let held: Val = m->owed(temp)
+        m->push_write(Write.of(a.r, a.place, List<Val>.new(), held), mark)
+        return temp
+    }
+    if a.r.decl == 0 {
+        // `x[keyPath: p]`
+        let path: Val = a.args[0]
+        let mark: u32 = m.mark()
+        let now: Val = m->read_path(path, a.self, m.w.types.part(path.type, 1))
+        let temp: Val = m->room(now.type)
+        m->put(now, temp.base, 0)
+        let held: Val = m->owed(temp)
+        m->push_write(Write.of(a.r, a.self, a.args.clone(), held), mark)
+        var out: Val = temp
+        out.shaky = true
+        return out
+    }
+    let type: u32 = m->type_of_decl(a.r.decl, a.r.pack, a.r.self_type)
+    let d: lang::Decl = m.w.decl(a.r.decl)
+    if m.accessor(a.r.decl, lang::W_UNSAFE_MUTABLE_ADDRESS) != 0 {
+        let at: Val = m->run_address(a.r, a.args, a.self, lang::W_UNSAFE_MUTABLE_ADDRESS)
+        var of: u32 = type
+        if d.kind == lang::Dk.Subscript {
+            of = m.w.types.result(type)
+        }
+        var out: Val = Val.memory(of, at.v[0], 0)
+        out.shaky = true
+        return out
+    }
+    if m->modifies(a.r) {
+        return m->open_modify(a.r, a.args, a.self)
+    }
+    if (
+        (d.flags & (lang::D_TRACKED | lang::D_OBSERVED)) == lang::D_TRACKED
+        && (a.r.above || !m->may_be_overridden(a.r.decl))
+    ) {
+        // Changed where it is, once all have been told that it will be.
+        m->say_read(a.r.decl, a.self, a.r.self_type)
+        m->tell(a.r.decl, lang::W_X_CHANGING, a.self, a.r.self_type, [])
+        return m->opened_at(Aim.at(m->field_of(a.self, a.r.decl, a.r.self_type)))
+    }
+    let mark: u32 = m.mark()
+    var now: Val = Val.nothing(type)
+    var kept = List<Val>.new()
+    for one in a.args {
+        kept->push(m->steady(m->loaded(one)))
+    }
+    var r: Request = a.r
+    r.mark = m.mark()
+    if d.kind == lang::Dk.Subscript {
+        now = m->read_index(r, kept, a.self)
+    } else if m.w.holder(r.decl) == 0 && (d.flags & lang::D_OBSERVED) != 0 {
+        if (d.flags & lang::D_LOCAL) != 0 {
+            now = m->take(m->solid(a.self))
+        } else {
+            now = m->take(m->solid(m->read_global(r.decl)))
+        }
+    } else {
+        now = m->read_member(r.decl, r.pack, a.self, r.self_type, r.above)
+    }
+    let temp: Val = m->room(now.type)
+    m->put(now, temp.base, 0)
+    let held: Val = m->owed(temp)
+    m->push_write(Write.of(r, a.self, own kept, held), mark)
+    var out: Val = temp
+    out.shaky = true
+    return out
+}
+
+fn (m: mut Maker)->push_write(w: own Write, mark: u32) {
+    let at: u32 = u32(m.all_writes.len())
+    var one: Write = own w
+    one.mark = mark
+    one.tag = m->push_end(Ew.Write, Val.nothing(lang::T_VOID))
+    m.ends[usize(m.top)].node = at
+    m.all_writes->push(own one)
+    m.writes->push(at)
+}
+
+// Puts back what was opened for a call that began at `mark`, before what it was made of ends.
+pub fn (m: mut Maker)->write_back_to(mark: u32) {
+    var count: usize = m.writes.len()
+    for count > 0 && m.all_writes[usize(m.writes[count - 1])].mark >= mark {
+        count -= 1
+    }
+    m->write_back(count)
+}
+
+// Puts back what was read to be changed since there were `count` of them.
+pub fn (m: mut Maker)->write_back(count: usize) {
+    for m.writes.len() > count {
+        let at: u32 = m.writes->pop() ?? 0
+        let last: Write = m.all_writes[usize(at)].clone()
+        if m.has_tag(last.tag) {
+            m->cancel(last.tag)
+            if last.stopped != 0 && !m.c.ended() {
+                m->end_modify(last)
+            } else if !m.c.ended() {
+                m->put_back(at)
+            }
+        }
+    }
+}
+
+// Puts one back, however what changed it ended.
+pub fn (m: mut Maker)->put_back(at: u32) {
+    let last: Write = m.all_writes[usize(at)].clone()
+    if last.stopped != 0 {
+        return
+    }
+    var v: Val = last.temp
+    v.end = 0
+    if last.r.decl == 0 && last.args.len() > 0 {
+        m->write_path(last.args[0], last.self, v)
+        return
+    }
+    if last.r.decl == 0 {
+        let kept: Val = m->to_kept(v, last.self.type)
+        m->replace(kept, last.self.base, last.self.at, true)
+        return
+    }
+    var r: Request = last.r
+    r.mark = m.mark()
+    m->set_member(r, last.args, last.self, v)
+}
+
+// Whether a variable or a subscript has a `_modify` that can stand here: one that yields once,
+// whatever happens.
+fn (m: mut Maker)->modifies(r: Request) bool {
+    let at: u32 = m.accessor(r.decl, lang::W_X_MODIFY)
+    if at == 0 || m.active.contains(r.decl) || (!r.above && m->may_be_overridden(r.decl)) {
+        return false
+    }
+    let block: u32 = m->block_of(m.w.field(m.w.node(at).c, lang::AC_BODY))
+    var count: usize = 0
+    for one in m.w.p.tree.items(m.w.node(block).a) {
+        count += usize(m.w.node(one).kind == lang::Nk.Yield)
+    }
+    if count != 1 && m.accessor(r.decl, lang::W_SET) == 0 {
+        m->unready("a `_modify` that yields in one of several places")
+    }
+    return count == 1
+}
+
+// Does what `_modify` says up to its `yield`; the place that it yields.
+fn (m: mut Maker)->open_modify(r: Request, args: []Val, self: Val) Val {
+    m->check(r.decl)
+    let at: usize = m.at
+    let node: u32 = m.node
+    let mark: u32 = m.mark()
+    var kept = List<Val>.new()
+    for one in args {
+        kept->push(m->steady(m->loaded(one)))
+    }
+    m->nest()
+    m.active->push(r.decl)
+    let frame: usize = m->push_frame(r.decl, m.w->generics_of(r.decl), r.pack, r.self_type)
+    m.frames[frame].inst = m.frames[at].inst
+    m.frames[frame].base = m.mark()
+    m->bind_params(r.decl, kept)
+    m->bind_self(r.decl, self)
+    let accessor: u32 = m.accessor(r.decl, lang::W_X_MODIFY)
+    let block: u32 = m->block_of(m.w.field(m.w.node(accessor).c, lang::AC_BODY))
+    let list: u32 = m.w.node(block).a
+    var out: Val = Val.nothing(r.self_type)
+    for i in 0..<m.w.p.tree.count(list) {
+        let one: u32 = m.w.p.tree.item(list, i)
+        let n: lang::Node = m.w.node(one)
+        if n.kind == lang::Nk.Yield {
+            var w: Write = Write.of(r, self, List<Val>.new(), Val.nothing(0))
+            w.stopped = one
+            w.frame = frame
+            m->push_write(own w, mark)
+            out = m->open_place(n.a)
+            break
+        }
+        m->statement(one)
+    }
+    m.active->pop()
+    m.at = at
+    m.node = node
+    out.shaky = true
+    return out
+}
+
+// Does what `_modify` says after its `yield`, and all that is to be done at its end.
+fn (m: mut Maker)->end_modify(w: Write) {
+    let at: usize = m.at
+    let node: u32 = m.node
+    m.at = w.frame
+    let accessor: u32 = m.accessor(w.r.decl, lang::W_X_MODIFY)
+    let block: u32 = m->block_of(m.w.field(m.w.node(accessor).c, lang::AC_BODY))
+    let list: u32 = m.w.node(block).a
+    var on = false
+    for i in 0..<m.w.p.tree.count(list) {
+        let one: u32 = m.w.p.tree.item(list, i)
+        if on {
+            m->statement(one)
+        }
+        on = on || one == w.stopped
+    }
+    m->close_frame(w.frame)
+    m.at = at
+    m.node = node
+}
+
+// Calls the accessor that gives an address.
+fn (m: mut Maker)->run_address(r: Request, args: []Val, self: Val, word: u32) Val {
+    let mark: u32 = m.mark()
+    var name: u32 = lang::W_BIG_UNSAFE_MUTABLE_POINTER
+    var node: u32 = m.accessor(r.decl, word)
+    if node == 0 {
+        node = m.accessor(r.decl, lang::W_UNSAFE_MUTABLE_ADDRESS)
+    } else if word == lang::W_UNSAFE_ADDRESS {
+        name = lang::W_BIG_UNSAFE_POINTER
+    }
+    let type: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
+    var of: u32 = type
+    if m.w.decl(r.decl).kind == lang::Dk.Subscript {
+        of = m.w.types.result(type)
+    }
+    let result: u32 = m.w->core_of(name, [of])
+    if m->is_inlined(r.decl) {
+        var one: Request = r
+        one.mark = mark
+        m.expanding = word
+        return m->expand(one, args, self, result, Ik.Address)
+    }
+    var list = List<u32>.new()
+    for a in args {
+        m->pass(mut list, a)
+    }
+    m->pass_self(mut list, r.decl, Ik.Address, word, self, r.self_type)
+    var key: Key = Key.of(Ik.Address, r.decl, r.pack)
+    key.type = m.self_key(r.self_type)
+    key.b = word
+    let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
+    return m->finish_call(m->emit_call(t, own list, result, false), mark)
+}
+
+// ---- where a value goes ----
+
+fn (m: mut Maker)->aim(node: u32) Aim {
+    let n: lang::Node = m.w.node(node)
+    let x: Names = m.names_of(node)
+    match n.kind {
+        lang::Nk.Name, lang::Nk.Dollar => {
+            if x.found {
+                var out: Aim = m->aim_name(node, n, x)
+                m->mind_whole(mut out, x.main.decl)
+                return out
+            }
+        }
+        lang::Nk.Member => {
+            if x.found && x.main.how == lang::HOW_DYNAMIC {
+                return m->aim_dynamic(node, n, x)
+            }
+            if x.found && x.main.how != lang::HOW_ITEM && x.main.how != lang::HOW_SELF {
+                return m->aim_member(n, x)
+            }
+        }
+        lang::Nk.Index => {
+            if x.found {
+                return m->aim_index(node, n, x)
+            }
+        }
+        lang::Nk.Paren => return m->aim(n.a)
+        _ => {}
+    }
+    return Aim.at(m->open_place(node))
+}
+
+fn (m: mut Maker)->aim_name(node: u32, n: lang::Node, x: Names) Aim {
+    let p: lang::Pick = x.main
+    let d: lang::Decl = m.w.decl(p.decl)
+    if (d.flags & lang::D_LOCAL) != 0 && m.w.holder(p.decl) == 0 {
+        let found: ?Bind = m.find(p.decl)
+        if found == null && (d.flags & lang::D_COMPUTED) != 0 {
+            var out: Aim = Aim.at(Val.nothing(lang::T_VOID))
+            out.direct = false
+            out.r = Request.of(p.decl, m.frames[m.at].pack, 0, m.mark())
+            return out
+        }
+        if found == null {
+            m->say("`${m.w.name_of(n.a)}` isn't there to be changed")
+            return Aim.at(Val.nothing(m->type_of_node(node)))
+        }
+        var place: Val = found.val
+        place.shaky = true
+        var out: Aim = Aim.at(place)
+        out.safe = found.late
+        if (d.flags & lang::D_OBSERVED) != 0 && !m.watches(p.decl) {
+            out.direct = false
+            out.self = place
+            out.r = Request.of(p.decl, m.frames[m.at].pack, 0, m.mark())
+            return out
+        }
+        if m.making(p.decl) != null {
+            out.safe = true
+        }
+        return out
+    }
+    if m.w.holder(p.decl) == 0 {
+        if (d.flags & (lang::D_OBSERVED | lang::D_COMPUTED)) != 0 && !m.watches(p.decl) {
+            var out: Aim = Aim.at(Val.nothing(lang::T_VOID))
+            out.direct = false
+            out.r = Request.of(p.decl, m->pack_here(0), 0, m.mark())
+            return out
+        }
+        return Aim.at(m->global_place(p.decl))
+    }
+    let pack: u32 = m->pack_here(p.pack)
+    let owner: u32 = m->owner_type(p, pack)
+    let r: Request = Request.of(p.decl, pack, owner, m.mark())
+    if x.self == 0 {
+        return m->aim_in(r, m->meta(owner), 0)
+    }
+    let named: u32 = m.w->type_of(x.self)
+    let of: u32 = m->here(named)
+    if m.is_class(owner) || m.w.unwrapped(of) != 0 {
+        return m->aim_in(r, m->implied_self(x.self, owner), x.self)
+    }
+    return m->aim_in(r, m->open_local(x.self), x.self)
+}
+
+fn (m: mut Maker)->aim_member(n: lang::Node, x: Names) Aim {
+    let p: lang::Pick = x.main
+    let pack: u32 = m->pack_here(p.pack)
+    let owner: u32 = m->owner_type(p, pack)
+    var r: Request = Request.of(p.decl, pack, owner, m.mark())
+    r.above = m.is_super(n.a)
+    if p.how == lang::HOW_STATIC || n.a == 0 {
+        return m->aim_in(r, m->base_value(n.a, p), 0)
+    }
+    let base: lang::Node = m.w.node(n.a)
+    var self: u32 = 0
+    if base.kind == lang::Nk.Name && base.a == lang::W_SELF {
+        self = m.names_of(n.a).main.decl
+    }
+    let of: u32 = m->type_of_node(n.a)
+    if m.is_class(of) || m.is_class(owner) {
+        return m->aim_in(r, m->steady(m->link(n.a)), self)
+    }
+    return m->aim_in(r, m->open_place(n.a), self)
+}
+
+fn (m: mut Maker)->aim_index(node: u32, n: lang::Node, x: Names) Aim {
+    if x.main.how == lang::HOW_DYNAMIC && x.main.decl == 0 {
+        return m->aim_path(node, n)
+    }
+    let p: lang::Pick = x.main
+    let pack: u32 = m->pack_here(p.pack)
+    let owner: u32 = m->owner_type(p, pack)
+    var r: Request = Request.of(p.decl, pack, owner, m.mark())
+    r.above = m.is_super(n.a)
+    var args = List<Val>.new()
+    for one in m->arguments(r, n.b, 0, node) {
+        args->push(m->steady(m->loaded(one)))
+    }
+    var self: Val = Val.nothing(lang::T_VOID)
+    if m.is_class(owner) || p.how == lang::HOW_STATIC {
+        self = m->steady(m->base_value(n.a, p))
+    } else {
+        self = m->open_place(n.a)
+    }
+    var out: Aim = m->aim_in(r, self, 0)
+    out.args = own args
+    return out
+}
+
+// The frame of the `init` that is making the `self` of this name, if one is.
+fn (m: Maker).making(decl: u32) ?usize {
+    if decl == 0 {
+        return null
+    }
+    for i, f in m.frames {
+        if f.how != Sh.None && f.self_decl == decl {
+            return i
+        }
+    }
+    return null
+}
+
+// Where the variable of a request is kept, or that it has a setter. `name`: the `self` that it is a
+// member of.
+fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
+    var out: Aim = Aim.at(Val.nothing(lang::T_VOID))
+    out.direct = false
+    out.r = r
+    out.self = self
+    let d: lang::Decl = m.w.decl(r.decl)
+    if d.kind != lang::Dk.Var {
+        return out
+    }
+    if m.watches(r.decl) && (name != 0 || is_static(d)) {
+        return m->plain_aim(r, self)
+    }
+    if m.is_open_self(r.decl, r.self_type) {
+        return out
+    }
+    if (d.flags & lang::D_REQUIREMENT) != 0 {
+        let found: Found = m->witness(r.decl, r.pack, r.self_type)
+        if found.decl == 0 || m.w.decl(found.decl).kind != lang::Dk.Var {
+            return out
+        }
+        return m->aim_in(Request.of(found.decl, found.pack, found.type, r.mark), self, name)
+    }
+    if (d.flags & lang::D_SYNTHETIC) != 0 && d.info != 0 {
+        if m.w.name_of(d.name)[0] == '_' {
+            var at: Aim = Aim.at(m->storage_place(d.info, self, r.self_type))
+            m->mind_fresh(mut at, d.info, name)
+            return at
+        }
+        if m.w.name_of(d.name)[0] == '$' {
+            let of: Val = m->storage_place(m.w.decl(d.info).info, self, r.self_type)
+            return m->aim_property(of, lang::W_PROJECTED_VALUE)
+        }
+    }
+    if (d.flags & lang::D_WRAPPED) != 0 {
+        let of: Val = m->storage_place(r.decl, self, r.self_type)
+        let through: u32 = m.w->through_object(r.decl)
+        let own_self: ?usize = m.making(name)
+        if own_self != null {
+            let early: bool = through != 0 && !m.is_whole(own_self, r.decl)
+            m.w->type_of(d.info)
+            if early || (!m.is_set(own_self, r.decl) && !m.has_first(r.decl)) {
+                // The first value: it makes the storage.
+                var at: Aim = Aim.at(of)
+                m->mind_fresh(mut at, r.decl, name)
+                at.r = r
+                return at
+            }
+        }
+        if own_self == null && (d.flags & (lang::D_OBSERVED | lang::D_TRACKED)) != 0 {
+            return out
+        }
+        if through != 0 {
+            return m->aim_in(Request.of(through, r.pack, r.self_type, m.mark()), self, 0)
+        }
+        return m->aim_property(of, lang::W_WRAPPED_VALUE)
+    }
+    let own_self: ?usize = m.making(name)
+    // What only watches the variable of a class above has no place of its own.
+    let plain: bool = (
+        (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) == 0 && m->overridden(r.decl) == 0
+    )
+    if plain && own_self != null {
+        var at: Aim = Aim.at(m->field_of(self, r.decl, r.self_type))
+        m->mind_fresh(mut at, r.decl, name)
+        return at
+    }
+    let its_own: bool = r.above || !m->may_be_overridden(r.decl)
+    if plain && (d.flags & (lang::D_OBSERVED | lang::D_TRACKED)) == 0 && its_own {
+        if is_static(d) {
+            return Aim.at(m->global_place(r.decl))
+        }
+        return Aim.at(m->field_of(self, r.decl, r.self_type))
+    }
+    return out
+}
+
+// `self = value` in an `init` that has set nothing yet
+fn (m: mut Maker)->mind_whole(a: mut Aim, decl: u32) {
+    let own_self: ?usize = m.making(decl)
+    if own_self == null || !m.frames[own_self].fresh {
+        return
+    }
+    if m.frames[own_self].count == 0 {
+        a.fresh = true
+        m.frames[own_self].fresh = false
+    } else {
+        m->calm_frame(own_self)
+    }
+}
+
+// Whether an `init` has set all that it has to of the class that a field is in.
+fn (m: Maker).is_whole(frame: usize, field: u32) bool {
+    for one in m.w.nominals[usize(m.w.decl(m.w.holder(field)).info)].fields {
+        if !m.has_first(one) && !m.is_set(frame, one) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether a field that an `init` sets has nothing yet.
+fn (m: mut Maker)->mind_fresh(a: mut Aim, decl: u32, name: u32) {
+    let own_self: ?usize = m.making(name)
+    if own_self == null {
+        return
+    }
+    a.safe = true
+    if m.frames[own_self].fresh && !m.is_set(own_self, decl) {
+        a.fresh = true
+        m->now_set(own_self, decl)
+    }
+}
+
+// The member `name` of a value in a place
+fn (m: mut Maker)->aim_property(place: Val, name: u32) Aim {
+    var at: u32 = place.type
+    for at != 0 && m.kind_of(at) == lang::Kd.Nominal {
+        let decl: u32 = m.w->member_named(m.w.types.at(at).a, name)
+        if decl != 0 {
+            let r: Request = Request.of(decl, m->pack_of(at), at, m.mark())
+            var self: Val = place
+            if m.is_class(at) {
+                self = m->steady(m->loaded(place))
+            }
+            return m->aim_in(r, self, 0)
+        }
+        at = m.w->superclass(at, lang::NO_GENERICS)
+        if at != 0 {
+            at = m->plain_type(at)
+        }
+    }
+    m->say("`${m.w->show_type(place.type)}` has no `${m.w.name_of(name)}`")
+    return Aim.at(place)
+}
+
+fn (m: mut Maker)->storage_place(of: u32, self: Val, self_type: u32) Val {
+    let d: lang::Decl = m.w.decl(of)
+    if is_static(d) || m.w.holder(of) == 0 {
+        if (d.flags & lang::D_LOCAL) != 0 {
+            return m->open_local(of)
+        }
+        return m->global_place(of)
+    }
+    return m->field_of(self, of, self_type)
+}
+
+// ---- writing ----
+
+pub fn (m: mut Maker)->assign(to: u32, from: u32) {
+    let n: lang::Node = m.w.node(to)
+    if n.kind == lang::Nk.Discard {
+        m->forget(m->solid(m->expr(from)))
+        return
+    }
+    if n.kind == lang::Nk.Paren {
+        m->assign(n.a, from)
+        return
+    }
+    if n.kind == lang::Nk.Tuple {
+        let type: u32 = m->type_of_node(to)
+        let v: Val = m->owed(m->take(m->expr_to(from, type)))
+        for i in 0..<m.w.p.tree.count(n.a) {
+            let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
+            var part: Val = m->part_number(v, i)
+            part.shaky = false
+            if m.w.node(item.b).kind == lang::Nk.Discard {
+                continue
+            }
+            let writes: usize = m.writes.len()
+            let a: Aim = m->aim(item.b)
+            m->fire(a, part)
+            m->write_back(writes)
+        }
+        return
+    }
+    let x: Names = m.names_of(to)
+    let writes: usize = m.writes.len()
+    if x.chain == 0 && !m.is_quiet(from) {
+        // What it is may change where it goes.
+        let v: Val = m->steady(m->loaded(m->expr(from)))
+        let a: Aim = m->aim(to)
+        m->fire(a, v)
+        m->write_back(writes)
+        return
+    }
+    if x.chain == 0 {
+        let a: Aim = m->aim(to)
+        m->fire(a, m->expr(from))
+        m->write_back(writes)
+        return
+    }
+    let done: u32 = m.c->label()
+    let mark: u32 = m.mark()
+    m->nest()
+    m.chains->push(ChainEnd{ none: done, mark: mark })
+    let a: Aim = m->aim(to)
+    m->fire(a, m->expr(from))
+    m->write_back(writes)
+    m.chains->pop()
+    m->close(mark)
+    m.c->jump(done)
+    m.c->put(done)
+}
+
+// Puts a value where it goes.
+fn (m: mut Maker)->fire(a: Aim, v: Val) {
+    if m.c.ended() {
+        return
+    }
+    if a.direct {
+        var one: Val = v
+        if a.r.decl != 0 {
+            one = m->wrap_value(a.r.decl, a.place.type, a.r.self_type, v)
+        } else {
+            one = m->to_kept(m->solid(v), a.place.type)
+        }
+        if a.place.form == Vf.Nothing {
+            m->forget(one)
+            return
+        }
+        if a.place.form != Vf.Memory {
+            m->say("a value that can't be changed")
+            return
+        }
+        if a.fresh {
+            m->put(one, a.place.base, a.place.at)
+        } else {
+            m->replace(one, a.place.base, a.place.at, a.safe)
+        }
+        return
+    }
+    if a.r.decl == 0 {
+        m->write_path(a.args[0], a.self, v)
+        return
+    }
+    var type: u32 = m->type_of_decl(a.r.decl, a.r.pack, a.r.self_type)
+    if m.w.decl(a.r.decl).kind == lang::Dk.Subscript {
+        type = m.w.types.result(type)
+    }
+    m->set_member(a.r, a.args, a.self, m->convert(v, type))
+}
+
+// Calls the setter of a variable or a subscript.
+pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
+    let d: lang::Decl = m.w.decl(r.decl)
+    let mark: u32 = m.mark()
+    let value: Val = m->solid(v)
+    if m.is_open_self(r.decl, r.self_type) {
+        var list = List<u32>.new()
+        for a in args {
+            m->pass(mut list, a)
+        }
+        m->pass(mut list, value)
+        m->ask_any(Qk.WitnessSetter, r, own list, self, lang::T_VOID, false)
+        m->close(mark)
+        return
+    }
+    if (d.flags & lang::D_REQUIREMENT) != 0 {
+        let found: Found = m->witness(r.decl, r.pack, r.self_type)
+        if found.decl == 0 {
+            m.c->trap(code::TRAP_UNREADY)
+            return
+        }
+        let next: Request = Request.of(found.decl, found.pack, found.type, mark)
+        if m.w.decl(found.decl).kind == lang::Dk.Var {
+            m->fire(m->aim_in(next, self, 0), value)
+        } else {
+            m->set_member(next, args, self, value)
+        }
+        m->close(mark)
+        return
+    }
+    if m.accessor(r.decl, lang::W_SET) == 0 && (d.flags & lang::D_COMPUTED) != 0 {
+        if m.accessor(r.decl, lang::W_UNSAFE_MUTABLE_ADDRESS) != 0 {
+            let at: Val = m->run_address(r, args, self, lang::W_UNSAFE_MUTABLE_ADDRESS)
+            m->replace(value, at.v[0], 0, false)
+            m->close(mark)
+            return
+        }
+    }
+    if m.accessor(r.decl, lang::W_SET) == 0 && m->modifies(r) {
+        let writes: usize = m.writes.len()
+        let place: Val = m->open_modify(r, args, self)
+        m->replace(value, place.base, place.at, false)
+        m->write_back(writes)
+        m->close(mark)
+        return
+    }
+    if d.kind == lang::Dk.Subscript && m.accessor(r.decl, lang::W_SET) == 0 {
+        let at: Val = m->run_address(r, args, self, lang::W_UNSAFE_MUTABLE_ADDRESS)
+        m->replace(value, at.v[0], 0, false)
+        m->close(mark)
+        return
+    }
+    if !r.above && m->may_be_overridden(r.decl) {
+        var all = List<Val>.new()
+        all->append(args)
+        all->push(value)
+        var one: Request = r
+        one.mark = mark
+        m->call_overridden(one, own all, self, lang::T_VOID, false, Ik.Setter)
+        m->close(mark)
+        return
+    }
+    if (d.flags & (lang::D_LOCAL | lang::D_OBSERVED)) == (lang::D_LOCAL | lang::D_OBSERVED) {
+        if r.self_type == 0 {
+            m->set_watched(r.decl, self, value)
+            m->close(mark)
+            return
+        }
+    }
+    var list = List<u32>.new()
+    for a in args {
+        m->pass(mut list, a)
+    }
+    m->pass(mut list, value)
+    if (d.flags & lang::D_LOCAL) != 0 && r.self_type == 0 {
+        list->push(m->local_context(r.decl))
+    } else {
+        m->pass_self(mut list, r.decl, Ik.Setter, 0, self, r.self_type)
+    }
+    var key: Key = Key.of(Ik.Setter, r.decl, r.pack)
+    key.type = m.self_key(r.self_type)
+    let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
+    m->emit_call(t, own list, lang::T_VOID, false)
+    m->close(mark)
+}
+
+// Sets a variable of a body that has observers: they run right here.
+fn (m: mut Maker)->set_watched(decl: u32, place: Val, v: Val) {
+    let before: u32 = m.accessor(decl, lang::W_WILL_SET)
+    let after: u32 = m.accessor(decl, lang::W_DID_SET)
+    var around: usize = m.at
+    for {
+        if m.frames[around].watched == decl {
+            m->unready("local variables that set each other as they are set")
+            return
+        }
+        if m.frames[around].outer == around {
+            break
+        }
+        around = m.frames[around].outer
+    }
+    let mark: u32 = m.mark()
+    var old: Val = Val.nothing(lang::T_VOID)
+    if after != 0 {
+        old = m->owed(m->take(m->solid(place)))
+    }
+    if before != 0 {
+        m->observe(before, v, decl)
+    }
+    m->fire(Aim.at(place), v)
+    if after != 0 {
+        m->observe(after, old, decl)
+    }
+    m->close(mark)
+}
+
+// ---- globals ----
+
+// Where a variable is that isn't in a body or a value: whether it has been set, then itself.
+fn (m: mut Maker)->global_at(decl: u32) u64 {
+    let known: ?u64 = m.globals.get(decl)
+    if known != null {
+        return known
+    }
+    let type: u32 = m->kept_type(decl, lang::NO_GENERICS, m->pack_here(0))
+    let l: Layout = m->layout(type)
+    let at: u64 = m.data->room(u64(l.size) + 16, 16)
+    raw::fill(at, 0, u64(l.size) + 16)
+    m.globals->put(decl, at)
+    let d: lang::Decl = m.w.decl(decl)
+    if m.is_main(d) {
+        // The program itself sets it.
+        raw::set64(at, 1)
+    }
+    return at
+}
+
+// A variable of the file that is the program
+fn (m: Maker).is_main(d: lang::Decl) bool {
+    return m.w.files[usize(d.file)].main && m.w.decl(d.parent).kind == lang::Dk.Module
+}
+
+fn (m: mut Maker)->global_place(decl: u32) Val {
+    let at: u64 = m->global_at(decl)
+    if raw::get64(at) != 1 && !m.w.is_main(decl) {
+        let ready: u32 = m.c->label()
+        let first: u32 = m.c->label()
+        let state: u32 = m.c->load(code::AS_64, m.c->number(i64(at)), 0)
+        m.c->branch_number(code::EQUAL, state, 1, ready, first)
+        m.c->put(first)
+        let id: u32 = m->instance(Key.of(Ik.Initial, decl, 0))
+        m->call_plain(id, [])
+        m.c->jump(ready)
+        m.c->put(ready)
+    }
+    let type: u32 = m->kept_type(decl, lang::NO_GENERICS, m->pack_here(0))
+    let l: Layout = m->layout(type)
+    if l.size == 0 {
+        return Val.nothing(type)
+    }
+    let base: u32 = m.c->number(i64(at))
+    var out: Val = Val.memory(type, base, 16)
+    out.shaky = true
+    return out
+}
+
+fn (m: mut Maker)->read_global(decl: u32) Val {
+    let d: lang::Decl = m.w.decl(decl)
+    if (d.flags & lang::D_COMPUTED) != 0 {
+        let pack: u32 = m->pack_here(0)
+        return m->run_getter(Request.of(decl, pack, 0, m.mark()), Val.nothing(lang::T_VOID))
+    }
+    var v: Val = m->global_place(decl)
+    if (d.flags & lang::D_LET) != 0 {
+        v.shaky = false
+    }
+    return m->from_kept(v)
+}
+
+// ---- pointers ----
+
+// `&x` where a pointer is asked for.
+fn (m: mut Maker)->pointer_to(node: u32, to: u32) Val {
+    let place: Val = m->open_place(node)
+    if m.w.is_core(place.type, lang::W_BIG_ARRAY) {
+        // To its elements, which no one else has then
+        let own_decl: u32 = m.w->member_named(m.decl_of(place.type), lang::W_X_UNSHARE)
+        let pack: u32 = m->pack_of(place.type)
+        m->call(Request.of(own_decl, pack, place.type, m.mark()), List<Val>.new(), place)
+        let base: Val = m->property(place, lang::W_X_BASE)
+        return m->loaded(base).as_type(to)
+    }
+    return Val.words(to, [m->address_of(place)])
+}

@@ -125,7 +125,7 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
     open var title: String? { didSet { navigationController?.navigationBar.changed() } }
     open private(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
-    open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first }
+    open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
     open var additionalSafeAreaInsets = UIEdgeInsets.zero
 
     open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }

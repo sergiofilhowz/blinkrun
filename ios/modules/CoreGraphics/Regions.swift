@@ -1,4 +1,4 @@
-import BlinkrunFoundation
+import Foundation
 
 // Outlines as regions: the outline of a pen that goes along a path, two regions as one, and a part of a path. Curves go in
 // and come out as short straight lines, a two-thousandth of the size away from the curve at most.

@@ -1,0 +1,699 @@
+import std
+
+// What a function is between its tree and its machine code: instructions over any number of
+// variables, in a line, with labels to jump to. A variable may be written more than once.
+
+pub enum Op implements std::Equality {
+    Nop,
+    // c: list of the variables that take the arguments
+    Entry,
+    // a: the label, imm: how many loops it is in
+    Label,
+    // a: label
+    Jump,
+    // Compares a with b (or imm) by `cc`; dst: label for yes, c: label for no
+    Branch,
+    FloatBranch,
+    // a: number, b: list of labels, c: label for all others
+    Switch,
+    Const,
+    // imm: its bits
+    FloatConst,
+    Move,
+    // dst = a op b (or imm); of width `w`; c: the trap for what doesn't fit, or 0
+    Add,
+    Sub,
+    Mul,
+    And,
+    Or,
+    Xor,
+    Shl,
+    Shr,
+    Div,
+    Rem,
+    // The lowest bits of a, by `w`, as a whole word
+    Extend,
+    // 1 or 0
+    Set,
+    FloatSet,
+    // [a + imm]; a may be a slot (`SLOT`) or 0 for an address as such
+    Load,
+    // [a + imm] = b
+    Store,
+    // [a + imm] = c, a number
+    StoreConst,
+    // The address of a slot: a, + imm
+    Address,
+    FloatAdd,
+    FloatSub,
+    FloatMul,
+    FloatDiv,
+    FloatSqrt,
+    FloatNeg,
+    FloatAbs,
+    // `cc`: 0 to the nearest, 1 down, 2 up, 3 to zero
+    FloatRound,
+    IntToFloat,
+    // Cut off; what isn't there as a whole number is the lowest one
+    FloatToInt,
+    FloatToFloat,
+    BitsToFloat,
+    FloatToBits,
+    CountOnes,
+    LeadingZeros,
+    TrailingZeros,
+    SwapBytes,
+    // dst: high half, c: low half, `cc` 1 for signed
+    MulWide,
+    // `imm` bytes from [b] to [a]; slots too
+    Copy,
+    // `imm` bytes of 0 at [a]
+    Clear,
+    // imm: the function's number; c: arguments, b: results, dst: label where it goes when that
+    // throws, or 0
+    Call,
+    // a: address of the code
+    CallTo,
+    // imm: address of the cell, a: the type that it depends on
+    CallCell,
+    // imm: address of a C function
+    CallC,
+    // a: object; `cc`: + 1 if it may be 0, + 2 if it is a text that may be all in its words
+    Retain,
+    Release,
+    // a: type word, b: the word beside it
+    RetainAny,
+    ReleaseAny,
+    // c: list of what is given
+    Return,
+    // a: type word, b: the word beside it
+    Throw,
+    // The error that a call has thrown: dst: type word, c: the word beside it
+    TakeError,
+    // As `Branch`, c: which trap
+    TrapIf,
+    // a: which trap
+    Trap,
+}
+
+// The base of an address is a slot
+pub const SLOT: u32 = 0x80000000
+
+// Widths: the size as a power of two, + 4 for signed
+pub const AS_U8: u8 = 0
+
+pub const AS_U16: u8 = 1
+
+pub const AS_U32: u8 = 2
+
+pub const AS_64: u8 = 3
+
+pub const AS_S8: u8 = 4
+
+pub const AS_S16: u8 = 5
+
+pub const AS_S32: u8 = 6
+
+pub const AS_S64: u8 = 7
+
+pub const AS_F64: u8 = 8
+
+pub const AS_F32: u8 = 9
+
+// Conditions, as x86-64 numbers them
+pub const BELOW: u8 = 2
+
+pub const NOT_BELOW: u8 = 3
+
+pub const EQUAL: u8 = 4
+
+pub const NOT_EQUAL: u8 = 5
+
+pub const NOT_ABOVE: u8 = 6
+
+pub const ABOVE: u8 = 7
+
+pub const LESS: u8 = 12
+
+pub const NOT_LESS: u8 = 13
+
+pub const NOT_GREATER: u8 = 14
+
+pub const GREATER: u8 = 15
+
+// What stops a program
+pub const TRAP_NONE: u32 = 0
+
+pub const TRAP_OVERFLOW: u32 = 1
+
+pub const TRAP_DIVISION: u32 = 2
+
+pub const TRAP_NIL: u32 = 3
+
+pub const TRAP_RANGE: u32 = 4
+
+pub const TRAP_CAST: u32 = 5
+
+pub const TRAP_ENDED: u32 = 6
+
+pub const TRAP_FLOAT: u32 = 7
+
+pub const TRAP_UNREADY: u32 = 8
+
+pub const TRAP_UNOWNED: u32 = 9
+
+pub const TRAP_TRY: u32 = 10
+
+pub const TRAP_SHIFT: u32 = 11
+
+pub struct Ins {
+    pub op: Op,
+    pub w: u8,
+    pub cc: u8,
+    pub dst: u32,
+    pub a: u32,
+    pub b: u32,
+    pub c: u32,
+    pub imm: i64,
+}
+
+pub struct Slot {
+    pub size: u32,
+    pub align: u32,
+    // It was made out of variables, or is of no use
+    pub gone: bool,
+    // Where it is from the stack pointer
+    pub at: u32,
+}
+
+// From instruction `from` on, all is of this node.
+pub struct Mark {
+    pub from: u32,
+    pub node: u32,
+}
+
+pub struct Code {
+    pub ins: List<Ins>,
+    // Of each variable: `AS_64`, `AS_F64` or `AS_F32`
+    pub kinds: List<u8>,
+    pub lists: List<u32>,
+    pub slots: List<Slot>,
+    pub labels: u32,
+    pub depth: u32,
+    pub marks: List<Mark>,
+    // Variables that are one number: which, and that they are
+    known: List<i64>,
+    is_known: List<bool>,
+}
+
+pub fn Code.new() Code {
+    var c = Code{
+        ins: List<Ins>.new(),
+        kinds: List<u8>.new(),
+        lists: List<u32>.new(),
+        slots: List<Slot>.new(),
+        labels: 1,
+        depth: 0,
+        marks: List<Mark>.new(),
+        known: List<i64>.new(),
+        is_known: List<bool>.new(),
+    }
+    c->reset()
+    return c
+}
+
+pub fn (c: mut Code)->reset() {
+    c.ins->clear()
+    c.kinds->clear()
+    c.lists->clear()
+    c.slots->clear()
+    c.marks->clear()
+    c.known->clear()
+    c.is_known->clear()
+    c.labels = 1
+    c.depth = 0
+    c.lists->push(0)
+    c->variable(AS_64)
+}
+
+pub fn (c: mut Code)->variable(kind: u8) u32 {
+    c.kinds->push(kind)
+    c.known->push(0)
+    c.is_known->push(false)
+    return u32(c.kinds.len()) - 1
+}
+
+pub fn (c: mut Code)->slot(size: u32, align: u32) u32 {
+    c.slots->push(Slot{ size: size, align: align, gone: false, at: 0 })
+    return SLOT | (u32(c.slots.len()) - 1)
+}
+
+pub fn (c: mut Code)->list(items: []u32) u32 {
+    if items.len() == 0 {
+        return 0
+    }
+    let at: u32 = u32(c.lists.len())
+    c.lists->push(u32(items.len()))
+    c.lists->append(items)
+    return at
+}
+
+pub fn (c: Code).items(list: u32) []u32 in c {
+    let from: usize = usize(list) + 1
+    return c.lists[from..<(from + usize(c.lists[usize(list)]))]
+}
+
+pub fn (c: mut Code)->place(node: u32) {
+    let n: usize = c.marks.len()
+    if n > 0 {
+        if c.marks[n - 1].node == node {
+            return
+        }
+        if usize(c.marks[n - 1].from) == c.ins.len() {
+            c.marks[n - 1].node = node
+            return
+        }
+    }
+    c.marks->push(Mark{ from: u32(c.ins.len()), node: node })
+}
+
+pub fn (c: mut Code)->push(ins: Ins) {
+    c.ins->push(ins)
+}
+
+pub fn (op: Op).blank() Ins {
+    return Ins{ op: op, w: AS_64, cc: 0, dst: 0, a: 0, b: 0, c: 0, imm: 0 }
+}
+
+// ---- labels ----
+
+pub fn (c: mut Code)->label() u32 {
+    c.labels += 1
+    return c.labels - 1
+}
+
+pub fn (c: mut Code)->put(label: u32) {
+    var i: Ins = Op.Label.blank()
+    i.a = label
+    i.imm = i64(c.depth)
+    c->push(i)
+}
+
+// Whether what comes next can't be reached: the last instruction goes away from here.
+pub fn (c: Code).ended() bool {
+    if c.ins.len() == 0 {
+        return false
+    }
+    return c.ins[c.ins.len() - 1].op.ends()
+}
+
+pub fn (op: Op).ends() bool {
+    match op {
+        Op.Jump, Op.Branch, Op.FloatBranch, Op.Switch, Op.Return, Op.Throw, Op.Trap => return true
+        _ => return false
+    }
+}
+
+pub fn (c: mut Code)->jump(label: u32) {
+    if c.ended() {
+        return
+    }
+    var i: Ins = Op.Jump.blank()
+    i.a = label
+    c->push(i)
+}
+
+pub fn (c: mut Code)->branch(cc: u8, a: u32, b: u32, yes: u32, no: u32) {
+    var i: Ins = Op.Branch.blank()
+    i.cc = cc
+    i.a = a
+    i.b = b
+    if b != 0 && c.fits(b) {
+        i.b = 0
+        i.imm = c.known[usize(b)]
+    }
+    i.dst = yes
+    i.c = no
+    c->push(i)
+}
+
+pub fn (c: mut Code)->branch_number(cc: u8, a: u32, value: i64, yes: u32, no: u32) {
+    var i: Ins = Op.Branch.blank()
+    i.cc = cc
+    i.a = a
+    i.imm = value
+    i.dst = yes
+    i.c = no
+    c->push(i)
+}
+
+// Goes to `yes` when a is not 0.
+pub fn (c: mut Code)->when(a: u32, yes: u32, no: u32) {
+    if c.is_known[usize(a)] {
+        if c.known[usize(a)] != 0 {
+            c->jump(yes)
+        } else {
+            c->jump(no)
+        }
+        return
+    }
+    c->branch_number(NOT_EQUAL, a, 0, yes, no)
+}
+
+// ---- numbers ----
+
+pub fn (c: mut Code)->number(value: i64) u32 {
+    let v: u32 = c->variable(AS_64)
+    c.known[usize(v)] = value
+    c.is_known[usize(v)] = true
+    var i: Ins = Op.Const.blank()
+    i.dst = v
+    i.imm = value
+    c->push(i)
+    return v
+}
+
+pub fn (c: mut Code)->real(bits: i64, kind: u8) u32 {
+    let v: u32 = c->variable(kind)
+    var i: Ins = Op.FloatConst.blank()
+    i.w = kind
+    i.dst = v
+    i.imm = bits
+    c->push(i)
+    return v
+}
+
+pub fn (c: Code).number_of(v: u32) ?i64 {
+    if c.is_known[usize(v)] {
+        return c.known[usize(v)]
+    }
+    return null
+}
+
+// Whether a variable is a number that goes into an instruction.
+fn (c: Code).fits(v: u32) bool {
+    if !c.is_known[usize(v)] {
+        return false
+    }
+    let n: i64 = c.known[usize(v)]
+    return n >= -0x80000000 && n <= 0x7FFFFFFF
+}
+
+fn wrapped(x: i64, w: u8) i64 {
+    match w {
+        AS_U8 => return i64(u8.wrap(x))
+        AS_U16 => return i64(u16.wrap(x))
+        AS_U32 => return i64(u32.wrap(x))
+        AS_S8 => return i64(i8.wrap(x))
+        AS_S16 => return i64(i16.wrap(x))
+        AS_S32 => return i64(i32.wrap(x))
+        _ => return x
+    }
+}
+
+// The value of an operation on two numbers, unless it overflows or isn't that simple.
+fn (op: Op).folded(w: u8, x: i64, y: i64, trap: u32) ?i64 {
+    var r: i64 = 0
+    match op {
+        Op.Add => r = x +% y
+        Op.Sub => r = x -% y
+        Op.Mul => {
+            if x > 0x7FFFFFFF || x < -0x7FFFFFFF || y > 0x7FFFFFFF || y < -0x7FFFFFFF {
+                return null
+            }
+            r = x * y
+        }
+        Op.And => return x & y
+        Op.Or => return x | y
+        Op.Xor => return x ^ y
+        Op.Shl => {
+            if y < 0 || y > 63 {
+                return null
+            }
+            return wrapped(i64.wrap(u64.wrap(x) << u64(y)), w)
+        }
+        Op.Shr => {
+            if y < 0 || y > 63 {
+                return null
+            }
+            if (w & 4) != 0 {
+                return x >> y
+            }
+            return i64.wrap(u64.wrap(x) >> u64(y))
+        }
+        _ => return null
+    }
+    if trap != 0 {
+        // Far from the ends of all widths, or left to the program
+        if x > 0x3FFFFFFF || x < -0x3FFFFFFF || y > 0x3FFFFFFF || y < -0x3FFFFFFF {
+            return null
+        }
+        if (w & 4) == 0 && r < 0 {
+            return null
+        }
+        if w != AS_64 && w != AS_S64 && wrapped(r, w) != r {
+            return null
+        }
+    }
+    return wrapped(r, w)
+}
+
+// dst = a op b
+pub fn (c: mut Code)->operate(op: Op, w: u8, a: u32, b: u32, trap: u32) u32 {
+    let x: ?i64 = c.number_of(a)
+    let y: ?i64 = c.number_of(b)
+    if x != null && y != null {
+        let r: ?i64 = op.folded(w, x, y, trap)
+        if r != null {
+            return c->number(r)
+        }
+    }
+    if y != null {
+        if y == 0 {
+            match op {
+                Op.Add, Op.Sub, Op.Or, Op.Xor, Op.Shl, Op.Shr => return a
+                _ => {}
+            }
+        }
+        if y == 1 && (op == Op.Mul || op == Op.Div) {
+            return a
+        }
+        // By a power of two, where it can't overflow or be asked about
+        if y > 1 && (y & (y - 1)) == 0 {
+            if op == Op.Mul && trap == 0 {
+                return c->operate(Op.Shl, w, a, c->number(i64(log_of(y))), 0)
+            }
+            if op == Op.Div && (w & 4) == 0 {
+                return c->operate(Op.Shr, w, a, c->number(i64(log_of(y))), 0)
+            }
+            if op == Op.Rem && (w & 4) == 0 {
+                return c->operate(Op.And, w, a, c->number(y - 1), 0)
+            }
+        }
+    }
+    let v: u32 = c->variable(AS_64)
+    var i: Ins = op.blank()
+    i.w = w
+    i.dst = v
+    i.a = a
+    i.b = b
+    i.c = trap
+    if c.fits(b) {
+        i.b = 0
+        i.imm = c.known[usize(b)]
+    } else if x != null && c.fits(a) {
+        match op {
+            Op.Add, Op.Mul, Op.And, Op.Or, Op.Xor => {
+                i.a = b
+                i.b = 0
+                i.imm = x
+            }
+            _ => {}
+        }
+    }
+    c->push(i)
+    return v
+}
+
+fn log_of(x: i64) u32 {
+    var n: u32 = 0
+    var left: i64 = x
+    for left > 1 {
+        left = left >> 1
+        n += 1
+    }
+    return n
+}
+
+pub fn (c: mut Code)->add_number(a: u32, value: i64) u32 {
+    if value == 0 {
+        return a
+    }
+    let n: u32 = c->number(value)
+    return c->operate(Op.Add, AS_64, a, n, 0)
+}
+
+// 1 where a and b compare as `cc` says
+pub fn (c: mut Code)->compare(cc: u8, a: u32, b: u32) u32 {
+    let v: u32 = c->variable(AS_64)
+    var i: Ins = Op.Set.blank()
+    i.cc = cc
+    i.dst = v
+    i.a = a
+    i.b = b
+    if c.fits(b) {
+        i.b = 0
+        i.imm = c.known[usize(b)]
+    }
+    c->push(i)
+    return v
+}
+
+pub fn (c: mut Code)->compare_number(cc: u8, a: u32, value: i64) u32 {
+    let n: u32 = c->number(value)
+    return c->compare(cc, a, n)
+}
+
+pub fn (c: mut Code)->compare_real(cc: u8, w: u8, a: u32, b: u32) u32 {
+    let v: u32 = c->variable(AS_64)
+    var i: Ins = Op.FloatSet.blank()
+    i.cc = cc
+    i.w = w
+    i.dst = v
+    i.a = a
+    i.b = b
+    c->push(i)
+    return v
+}
+
+// An operation with one operand
+pub fn (c: mut Code)->unary(op: Op, w: u8, cc: u8, a: u32, kind: u8) u32 {
+    let v: u32 = c->variable(kind)
+    var i: Ins = op.blank()
+    i.w = w
+    i.cc = cc
+    i.dst = v
+    i.a = a
+    c->push(i)
+    return v
+}
+
+pub fn (c: mut Code)->extend(a: u32, w: u8) u32 {
+    if w == AS_64 || w == AS_S64 {
+        return a
+    }
+    let x: ?i64 = c.number_of(a)
+    if x != null {
+        return c->number(wrapped(x, w))
+    }
+    return c->unary(Op.Extend, w, 0, a, AS_64)
+}
+
+pub fn (c: mut Code)->reals(op: Op, w: u8, a: u32, b: u32) u32 {
+    let v: u32 = c->variable(w)
+    var i: Ins = op.blank()
+    i.w = w
+    i.dst = v
+    i.a = a
+    i.b = b
+    c->push(i)
+    return v
+}
+
+pub fn (c: mut Code)->copy_to(dst: u32, from: u32) {
+    var i: Ins = Op.Move.blank()
+    i.w = c.kinds[usize(dst)]
+    i.dst = dst
+    i.a = from
+    c->push(i)
+}
+
+// ---- memory ----
+
+pub fn (c: mut Code)->load(w: u8, base: u32, at: i64) u32 {
+    var kind: u8 = AS_64
+    if w >= AS_F64 {
+        kind = w
+    }
+    let v: u32 = c->variable(kind)
+    var i: Ins = Op.Load.blank()
+    i.w = w
+    i.dst = v
+    i.a = base
+    i.imm = at
+    c->push(i)
+    return v
+}
+
+pub fn (c: mut Code)->store(w: u8, base: u32, at: i64, value: u32) {
+    var i: Ins = Op.Store.blank()
+    i.w = w
+    i.a = base
+    i.b = value
+    i.imm = at
+    c->push(i)
+}
+
+pub fn (c: mut Code)->address(slot: u32, at: i64) u32 {
+    let v: u32 = c->variable(AS_64)
+    var i: Ins = Op.Address.blank()
+    i.dst = v
+    i.a = slot
+    i.imm = at
+    c->push(i)
+    return v
+}
+
+pub fn (c: mut Code)->copy_bytes(to: u32, from: u32, bytes: i64) {
+    if bytes == 0 {
+        return
+    }
+    var i: Ins = Op.Copy.blank()
+    i.a = to
+    i.b = from
+    i.imm = bytes
+    c->push(i)
+}
+
+pub fn (c: mut Code)->clear(at: u32, bytes: i64) {
+    if bytes == 0 {
+        return
+    }
+    var i: Ins = Op.Clear.blank()
+    i.a = at
+    i.imm = bytes
+    c->push(i)
+}
+
+// ---- the end ----
+
+pub fn (c: mut Code)->trap_if(cc: u8, a: u32, b: u32, trap: u32) {
+    var i: Ins = Op.TrapIf.blank()
+    i.cc = cc
+    i.a = a
+    i.b = b
+    if c.fits(b) {
+        i.b = 0
+        i.imm = c.known[usize(b)]
+    }
+    i.c = trap
+    c->push(i)
+}
+
+pub fn (c: mut Code)->trap(trap: u32) {
+    if c.ended() {
+        return
+    }
+    var i: Ins = Op.Trap.blank()
+    i.a = trap
+    c->push(i)
+}
+
+pub fn (c: mut Code)->give(values: []u32) {
+    if c.ended() {
+        return
+    }
+    var i: Ins = Op.Return.blank()
+    i.c = c->list(values)
+    c->push(i)
+}

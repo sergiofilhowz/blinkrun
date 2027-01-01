@@ -1,0 +1,9 @@
+name    = "swiftc"
+version = "0.1.0"
+public  = ["lang", "code", "make", "raw", "run", "sources"]
+
+[deps]
+text = { path = "../text" }
+
+[release]
+checks = true

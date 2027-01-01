@@ -1,0 +1,518 @@
+import swiftc::code
+import swiftc::lang
+import swiftc::raw
+
+// Key paths: `\T.x[i]?.y`. A path is an object that says what it goes by, and holds a function that
+// reads through it, and one that writes. Both are made here, part by part.
+//
+// What stands in the brackets of a path is asked for when the path is used, from what it saw when
+// it was made.
+
+// One step of a path
+struct Part {
+    kind: lang::Nk,
+    // Where its picks and its type are
+    node: u32,
+    pick: lang::Pick,
+    found: bool,
+    // The type that it is a member of
+    base: u32,
+}
+
+// Adds a part that begins at a value of a type; gives the type that it leads to.
+fn (m: mut Maker)->path_parts(node: u32, root: u32) List<Part> {
+    var out = List<Part>.new()
+    let n: lang::Node = m.w.node(node)
+    if n.kind != lang::Nk.KeyPath {
+        // `x.name` where the type of `x` takes a key path for its members
+        let x: Names = m.names_of(node)
+        var p = Part{
+            kind: lang::Nk.PathMember,
+            node: node,
+            pick: x.main,
+            found: false,
+            base: root,
+        }
+        if x.next != 0 {
+            p.pick = m.w.picks[usize(x.next)]
+            p.found = p.pick.how != lang::HOW_DYNAMIC
+        }
+        out->push(p)
+        return out
+    }
+    var at: u32 = root
+    for i in 0..<m.w.p.tree.count(n.b) {
+        let part: u32 = m.w.p.tree.item(n.b, i)
+        let x: Names = m.names_of(part)
+        out->push(
+            Part{ kind: m.w.node(part).kind, node: part, pick: x.main, found: x.found, base: at },
+        )
+        at = m->type_of_node(part)
+    }
+    return out
+}
+
+// The class of the object that a path is: which one says what can be done with it.
+fn (m: Maker).path_class(parts: []Part) u32 {
+    var out: u32 = lang::W_BIG_WRITABLE_KEY_PATH
+    for p in parts {
+        if p.kind == lang::Nk.PathChain {
+            out = lang::W_BIG_KEY_PATH
+        }
+        if p.found && p.pick.how != lang::HOW_ITEM && p.pick.how != lang::HOW_SELF {
+            out = m.w.path_step(p.pick.decl, out)
+        }
+    }
+    return out
+}
+
+fn (m: mut Maker)->key_path(node: u32, n: lang::Node, _: Names, type: u32) Val {
+    if m.kind_of(type) == lang::Kd.Function {
+        return m->path_function(Ik.PathRead, node, type)
+    }
+    if n.kind == lang::Nk.KeyPath && m.w.types.at(type).count != 2 {
+        m->say("a key path of which nothing is known")
+        return Val.nothing(type)
+    }
+    let root: u32 = m.w.types.part(type, 0)
+    let value: u32 = m.w.types.part(type, 1)
+    let parts: List<Part> = m->path_parts(node, root)
+    var plain = true
+    for p in parts {
+        if p.kind == lang::Nk.PathIndex && m.w.p.tree.count(m.w.node(p.node).a) > 0 {
+            plain = false
+        }
+    }
+    let class: u32 = m.path_class(parts)
+    let made: u32 = m.w->core_of(class, [root, value])
+    if !plain {
+        return m->make_path_object(node, parts, class, made).as_type(type)
+    }
+    // Always the same one: it is made once.
+    let cell: u64 = m.data->room(8, 8)
+    raw::set64(cell, 0)
+    let out: u32 = m.c->variable(code::AS_64)
+    let base: u32 = m.c->number(i64(cell))
+    m.c->copy_to(out, m.c->load(code::AS_64, base, 0))
+    let first: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m->nest()
+    m.c->branch_number(code::EQUAL, out, 0, first, done)
+    m.c->put(first)
+    let mark: u32 = m.mark()
+    let v: Val = m->loaded(m->take(m->make_path_object(node, parts, class, made)))
+    m.c->store(code::AS_64, m.c->number(i64(cell)), 0, v.v[0])
+    m.c->copy_to(out, v.v[0])
+    m->close(mark)
+    m.c->jump(done)
+    m.c->put(done)
+    return Val.words(type, [out])
+}
+
+fn (m: mut Maker)->make_path_object(node: u32, parts: []Part, class: u32, made: u32) Val {
+    let mark: u32 = m.mark()
+    let root: u32 = m.w.types.part(made, 0)
+    let value: u32 = m.w.types.part(made, 1)
+    var labels: [_]u32 = [lang::W_X_PARTS, lang::W_X_READ, 0]
+    var args = List<Val>.new()
+    args->push(m->said_parts(parts))
+    let read: u32 = m.w.types->make(lang::Kd.Function, lang::FUN_ESCAPING, [value, 0, root, 0])
+    args->push(m->path_function(Ik.PathRead, node, read))
+    var count: usize = 2
+    if class == lang::W_BIG_REFERENCE_WRITABLE_KEY_PATH {
+        labels[2] = lang::W_X_PUT
+        count = 3
+        let shape: [_]u32 = [lang::T_VOID, 0, root, 0, value, 0]
+        let put: u32 = m.w.types->make(lang::Kd.Function, lang::FUN_ESCAPING, shape)
+        args->push(m->path_function(Ik.PathPut, node, put))
+    } else if class == lang::W_BIG_WRITABLE_KEY_PATH {
+        labels[2] = lang::W_X_WRITE
+        count = 3
+        let shape: [_]u32 = [lang::T_VOID, 0, root, lang::ARG_INOUT, value, 0]
+        let write: u32 = m.w.types->make(lang::Kd.Function, lang::FUN_ESCAPING, shape)
+        args->push(m->path_function(Ik.PathWrite, node, write))
+    }
+    for one in m.w->members_of(m.decl_of(made), lang::W_INIT) {
+        m.w->type_of(one)
+        let d: lang::Decl = m.w.decl(one)
+        if (
+            usize(d.count) != count
+            || m.w.params[usize(d.info) + count - 1].label != labels[count - 1]
+        ) {
+            continue
+        }
+        let r: Request = Request.of(one, m->pack_of(made), made, mark)
+        return m->call(r, own args, Val.nothing(lang::T_VOID))
+    }
+    m->say("a key path can't be made")
+    return Val.nothing(made)
+}
+
+// What a path is made of, for who compares two.
+fn (m: mut Maker)->said_parts(parts: []Part) Val {
+    let part_type: u32 = m->core(lang::W_X_PATH_PART)
+    let hashable: u32 = m->core(lang::W_BIG_ANY_HASHABLE)
+    let none: u32 = m.w->optional(hashable)
+    var out = List<Val>.new()
+    for p in parts {
+        var what: i64 = i64(p.pick.decl)
+        var name = ""
+        match p.kind {
+            lang::Nk.PathForce => what = -1
+            lang::Nk.PathChain => what = -2
+            _ => {
+                if p.pick.how == lang::HOW_ITEM {
+                    name = "${p.pick.decl}"
+                } else if p.found {
+                    name = m.w.name_of(m.w.decl(p.pick.decl).name).clone()
+                } else {
+                    name = "self"
+                }
+            }
+        }
+        var argument: Val = m->nil(none)
+        if p.kind == lang::Nk.PathIndex && p.found {
+            let r: Request = m->path_request(p)
+            let list: u32 = m.w.node(p.node).a
+            for i, one in m->arguments(r, list, 0, p.node) {
+                let kept: Val = m->owed(m->take(m->some(m->convert(m->solid(one), hashable))))
+                if i == 0 {
+                    argument = kept
+                } else {
+                    out->push(m->join(part_type, [m->int(-3), m->text_value(""), kept]))
+                }
+            }
+        }
+        let shown: Val = m->text_value(name)
+        out->push(m->owed(m->take(m->join(part_type, [m->int(what), shown, argument]))))
+    }
+    return m->array_with(out, part_type)
+}
+
+// The code of a path, with what it holds.
+fn (m: mut Maker)->path_function(kind: Ik, node: u32, type: u32) Val {
+    let f: Frame = m.frames[m.at]
+    let key = Key{ kind: kind, decl: f.decl, node: node, pack: f.pack, type: f.self_type, b: type }
+    let id: u32 = m->instance(key)
+    if m.w.node(node).kind != lang::Nk.KeyPath {
+        return m->code_value(id, type)
+    }
+    let context: Val = m->make_context(node)
+    if context.form == Vf.Nothing {
+        return m->code_value(id, type)
+    }
+    let to: u32 = m.c->number(i64(m.entries[usize(id)]))
+    if context.end != 0 {
+        m->cancel(context.end)
+    }
+    return m->owed(Val.words(type, [to, context.v[0]]))
+}
+
+// ---- through a path ----
+
+fn (m: mut Maker)->path_request(p: Part) Request {
+    let pack: u32 = m->pack_here(p.pick.pack)
+    return Request.of(p.pick.decl, pack, m->owner_type(p.pick, pack), m.mark())
+}
+
+fn (m: mut Maker)->make_path(id: u32, key: Key) {
+    if key.decl != 0 {
+        m->prepare(key.decl)
+    }
+    let g: u32 = m.w->generics_of(key.decl)
+    let frame: usize = m->push_frame(key.decl, g, key.pack, key.type)
+    m.frames[frame].inst = id
+    m.node = key.node
+    let result: u32 = m.w.types.result(key.b)
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, result)
+    let args: List<Val> = m->take_params(mut list, key.b)
+    let context: u32 = m.c->variable(code::AS_64)
+    list->push(context)
+    m->entry(list)
+    if m.w.node(key.node).kind == lang::Nk.KeyPath {
+        m->open_context(key.node, context)
+    }
+    let root: u32 = m.w.types.param(key.b, 0)
+    let parts: List<Part> = m->path_parts(key.node, root)
+    if key.kind == Ik.PathRead {
+        m->give(m->path_read(parts, args[0], result), out)
+        return
+    }
+    var at: Val = args[0]
+    if key.kind == Ik.PathPut {
+        at = m->in_memory_unless_object(m->steady(at))
+    }
+    m->path_write(parts, at, args[1])
+    m->close(0)
+    m->give(Val.nothing(lang::T_VOID), out)
+}
+
+// What a path leads to, for the caller to keep.
+fn (m: mut Maker)->path_read(parts: []Part, from: Val, result: u32) Val {
+    var chained = false
+    for p in parts {
+        if p.kind == lang::Nk.PathChain {
+            chained = true
+        }
+    }
+    if !chained {
+        let v: Val = m->take(m->solid(m->convert(m->through(parts, from), result)))
+        m->close(0)
+        return v
+    }
+    let none: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    let home: Val = m->home(result)
+    m.chains->push(ChainEnd{ none: none, mark: m.mark() })
+    let v: Val = m->through(parts, from)
+    m->settle(m->convert(m->solid(v), result), home)
+    m->close(0)
+    m.c->jump(done)
+    m.chains->pop()
+    m->cut(0)
+    m.c->put(none)
+    m->settle(m->nil(result), home)
+    m.c->jump(done)
+    m.c->put(done)
+    return home
+}
+
+fn (m: mut Maker)->through(parts: []Part, from: Val) Val {
+    var v: Val = from
+    for p in parts {
+        m.node = p.node
+        v = m->path_step(p, v)
+    }
+    return v
+}
+
+fn (m: mut Maker)->path_step(p: Part, v: Val) Val {
+    match p.kind {
+        lang::Nk.PathForce => return m->unwrap(v, code::TRAP_NIL)
+        lang::Nk.PathChain => {
+            let whole: Val = m->steady(v)
+            let chain: ChainEnd = m.chains[m.chains.len() - 1]
+            let yes: u32 = m.c->label()
+            let no: u32 = m.c->label()
+            m->when_case(whole, CASE_SOME, yes, no)
+            m.c->put(no)
+            m->leave_to(chain.mark)
+            m.c->jump(chain.none)
+            m.c->put(yes)
+            return m->inside(whole)
+        }
+        _ => {}
+    }
+    if !p.found {
+        return v
+    }
+    if p.pick.how == lang::HOW_ITEM {
+        return m->part_number(v, usize(p.pick.decl))
+    }
+    if p.pick.how == lang::HOW_SELF {
+        return v
+    }
+    if p.pick.how == lang::HOW_DYNAMIC {
+        return m->dynamic_member(p.node, m.w.node(p.node).a, m.names_of(p.node), v)
+    }
+    let r: Request = m->path_request(p)
+    var self: Val = v
+    if p.pick.how == lang::HOW_STATIC {
+        self = m->meta(r.self_type)
+    }
+    if p.kind == lang::Nk.PathIndex {
+        let args: List<Val> = m->arguments(r, m.w.node(p.node).a, 0, p.node)
+        return m->read_index(r, args, self)
+    }
+    return m->read_member(r.decl, r.pack, self, r.self_type, false)
+}
+
+// Puts a value where a path leads from a place.
+fn (m: mut Maker)->path_write(parts: []Part, from: Val, v: Val) {
+    let writes: usize = m.writes.len()
+    var place: Val = from
+    for i, p in parts {
+        m.node = p.node
+        let a: Aim = m->path_aim(p, place)
+        if i + 1 == parts.len() {
+            m->fire(a, v)
+        } else {
+            place = m->opened_at(a)
+        }
+    }
+    if parts.len() == 0 {
+        m->fire(Aim.at(from), v)
+    }
+    m->write_back(writes)
+}
+
+fn (m: mut Maker)->path_aim(p: Part, place: Val) Aim {
+    if p.kind == lang::Nk.PathForce {
+        return Aim.at(m->unwrap(m->in_memory(place), code::TRAP_NIL))
+    }
+    if !p.found || p.pick.how == lang::HOW_SELF {
+        return Aim.at(place)
+    }
+    if p.pick.how == lang::HOW_ITEM {
+        return Aim.at(m->part_number(place, usize(p.pick.decl)))
+    }
+    if p.pick.how == lang::HOW_DYNAMIC {
+        return m->dynamic_aim(p.node, m.w.node(p.node).a, m.names_of(p.node), place)
+    }
+    let r: Request = m->path_request(p)
+    var self: Val = place
+    if m.is_class(r.self_type) {
+        self = m->steady(m->loaded(place))
+    }
+    if p.kind != lang::Nk.PathIndex {
+        return m->aim_in(r, self, 0)
+    }
+    var args = List<Val>.new()
+    for one in m->arguments(r, m.w.node(p.node).a, 0, p.node) {
+        args->push(m->steady(m->loaded(one)))
+    }
+    var out: Aim = m->aim_in(r, self, 0)
+    out.args = own args
+    return out
+}
+
+// ---- `x[keyPath: p]` ----
+
+fn (m: mut Maker)->read_path(path: Val, root: Val, type: u32) Val {
+    let mark: u32 = m.mark()
+    let count: u32 = u32(m.w.types.at(path.type).count)
+    if count == 2 {
+        let f: Val = m->property(m->steady(path), lang::W_X_READ)
+        let from: Val = m->convert(root, m.w.types.part(path.type, 0))
+        return m->call_value(f, vals([from]), mark)
+    }
+    // Of a `PartialKeyPath` or an `AnyKeyPath` only what it leads to isn't known.
+    var name: u32 = lang::W_X_READ_ANY
+    var from: u32 = lang::T_ANY
+    if count == 1 {
+        name = lang::W_X_READ_PART
+        from = m.w.types.part(path.type, 0)
+    }
+    let decl: u32 = m.w->member_named(m.decl_of(path.type), name)
+    let r: Request = Request.of(decl, m->pack_of(path.type), path.type, mark)
+    let v: Val = m->call(r, vals([m->convert(root, from)]), path)
+    return m->convert(v, type)
+}
+
+// `x[keyPath: p] = v`: a request with no declaration, whose argument is the path.
+fn (m: mut Maker)->aim_path(_: u32, n: lang::Node) Aim {
+    let path: Val = m->steady(m->loaded(m->expr(m.w.node(m.w.p.tree.item(n.b, 0)).b)))
+    var self: Val = Val.nothing(lang::T_VOID)
+    let kind: u32 = m.w.decl(m.decl_of(path.type)).name
+    let of: u32 = m->type_of_node(n.a)
+    if kind == lang::W_BIG_REFERENCE_WRITABLE_KEY_PATH || m.is_class(of) {
+        self = m->steady(m->link(n.a))
+    } else {
+        self = m->open_place(n.a)
+    }
+    var out: Aim = Aim.at(Val.nothing(lang::T_VOID))
+    out.direct = false
+    out.self = self
+    out.args = vals([path])
+    return out
+}
+
+fn (m: mut Maker)->write_path(path: Val, self: Val, v: Val) {
+    let mark: u32 = m.mark()
+    let root: u32 = m.w.types.part(path.type, 0)
+    let value: u32 = m.w.types.part(path.type, 1)
+    var name: u32 = lang::W_X_WRITE
+    var from: Val = self
+    var of: u32 = lang::W_BIG_WRITABLE_KEY_PATH
+    if m.w.decl(m.decl_of(path.type)).name == lang::W_BIG_REFERENCE_WRITABLE_KEY_PATH {
+        name = lang::W_X_PUT
+        of = lang::W_BIG_REFERENCE_WRITABLE_KEY_PATH
+        from = m->convert(self, root)
+    } else {
+        from = m->in_memory(self)
+        from.place = true
+    }
+    // The object is of the class that can do most with it, whatever it is known as.
+    let whole: Val = path.as_type(m.w->core_of(of, [root, value]))
+    let f: Val = m->property(whole, name)
+    m->call_value(f, vals([from, m->convert(v, value)]), mark)
+}
+
+// ---- members by a key path or a name ----
+
+// What `subscript(dynamicMember:)` is given for a member.
+fn (m: mut Maker)->dynamic_argument(node: u32, name: u32, r: Request) Val {
+    let whole: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
+    let type: u32 = m.w.types.param(whole, 0)
+    if m.kind_of(type) == lang::Kd.Nominal && m.w.types.at(type).count == 2 {
+        let x: Names = m.names_of(node)
+        return m->key_path(node, m.w.node(node), x, type)
+    }
+    return m->text_literal(m.w.name_of(name).clone(), type)
+}
+
+fn (m: mut Maker)->dynamic_member(node: u32, name: u32, x: Names, root: Val) Val {
+    let pack: u32 = m->pack_here(x.main.pack)
+    let r: Request = Request.of(x.main.decl, pack, m->owner_type(x.main, pack), m.mark())
+    let self: Val = m->steady(root)
+    let path: Val = m->dynamic_argument(node, name, r)
+    return m->read_index(r, vals([path]), self)
+}
+
+fn (m: mut Maker)->dynamic_aim(node: u32, name: u32, x: Names, place: Val) Aim {
+    let pack: u32 = m->pack_here(x.main.pack)
+    let r: Request = Request.of(x.main.decl, pack, m->owner_type(x.main, pack), m.mark())
+    var self: Val = place
+    if m.is_class(r.self_type) {
+        self = m->steady(m->loaded(place))
+    }
+    let path: Val = m->steady(m->dynamic_argument(node, name, r))
+    var out: Aim = m->aim_in(r, self, 0)
+    out.args = vals([path])
+    return out
+}
+
+fn (m: mut Maker)->aim_dynamic(node: u32, n: lang::Node, x: Names) Aim {
+    var place: Val = Val.nothing(lang::T_VOID)
+    let d: lang::Decl = m.w.decl(x.main.decl)
+    let of: u32 = m->type_of_node(n.a)
+    if m.is_class(of) || (d.flags & lang::D_NONMUTATING) != 0 {
+        place = m->steady(m->link(n.a))
+    } else {
+        place = m->open_place(n.a)
+    }
+    return m->dynamic_aim(node, n.b, x, place)
+}
+
+// ---- macros ----
+
+fn (m: mut Maker)->macro_use(_: u32, n: lang::Node, _: Names, type: u32) Val {
+    match n.a {
+        lang::W_FILE,
+        lang::W_FILE_ID,
+        lang::W_FILE_PATH,
+        lang::W_FUNCTION,
+        lang::W_LINE,
+        lang::W_COLUMN,
+        lang::W_DSOHANDLE,
+        lang::W_ISOLATION => return m->place_value(n.a, type)
+        lang::W_SELECTOR => {
+            var at: u32 = m.w.node(m.w.p.tree.item(n.b, 0)).b
+            for m.w.node(at).kind == lang::Nk.Cast || m.w.node(at).kind == lang::Nk.Paren {
+                at = m.w.node(at).a
+            }
+            let decl: u32 = m.names_of(at).main.decl
+            if decl != 0 {
+                var name: String = m.w.objc_name(decl)
+                if m.w.node(m.w.p.tree.item(n.b, 0)).a == lang::W_SETTER {
+                    name = lang::objc_setter(name)
+                }
+                return m->text_literal(name, type)
+            }
+        }
+        _ => {}
+    }
+    m->unready("`#${m.w.name_of(n.a)}`")
+    return Val.nothing(type)
+}
