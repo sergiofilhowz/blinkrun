@@ -162,6 +162,22 @@ import XCTest
         _ = UIGraphicsImageRenderer(size: CGSize(width: 130, height: 200)).image { _ in m.drawGlyphs(forGlyphRange: m.glyphRange(for: c), at: .zero) }
         XCTAssertEqual(m.said, ["under 4 5 41.0", "under 10 2 41.0", "under 12 4 41.0"])
     }
+    func testATextComesBackOutOfAnArchiveWithAllItsLooks() throws {
+        let style = NSMutableParagraphStyle(), shadow = NSShadow(), picture = NSTextAttachment(image: UIGraphicsImageRenderer(size: CGSize(width: 4, height: 3)).image { _ in UIRectFill(CGRect(x: 0, y: 0, width: 4, height: 3)) })
+        (style.alignment, style.headIndent, style.textLists, style.tabStops) = (.center, 12, [NSTextList(markerFormat: .decimal, options: 0)], [NSTextTab(textAlignment: .right, location: 50)])
+        (shadow.shadowBlurRadius, shadow.shadowColor) = (3, UIColor.red)
+        picture.bounds = CGRect(x: 0, y: -2, width: 9, height: 9)
+        let t = NSMutableAttributedString(string: "Plain ", attributes: [.font: UIFont.preferredFont(forTextStyle: .body)])
+        t.append(NSAttributedString(string: "bold", attributes: [.font: UIFont.boldSystemFont(ofSize: 20), .foregroundColor: UIColor.red, .paragraphStyle: style, .shadow: shadow]))
+        t.append(NSAttributedString(string: String(repeating: " long", count: 60), attributes: [.font: UIFont(name: "Georgia", size: 12)!, .link: URL(string: "https://example.com")!, .underlineStyle: 1]))
+        let whole = NSRange(location: 0, length: t.length), words = NSAttributedString(attributedString: t)
+        t.append(NSAttributedString(attachment: picture))
+        let back = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: NSAttributedString.self, from: NSKeyedArchiver.archivedData(withRootObject: t, requiringSecureCoding: true)))
+        XCTAssertEqual(back.attributedSubstring(from: whole), words)
+        let one = back.attribute(.attachment, at: whole.length, effectiveRange: nil) as? NSTextAttachment
+        XCTAssertEqual(one?.bounds, picture.bounds)
+        XCTAssertEqual(one?.image?.size, CGSize(width: 4, height: 3))
+    }
     func testWhereLinesEndGoesByTheStrategyAndTheFactor() {
         // A last word isn't left alone under one line.
         let s = "The quick brown fox jumps over"

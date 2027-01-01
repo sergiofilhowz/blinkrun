@@ -26,12 +26,26 @@ open class NSAttributedString: NSObject, NSCopying, NSMutableCopying, NSSecureCo
     public required init?(coder c: NSCoder) {
         super.init()
         words = c.decodeObject(forKey: "NSString") as? String ?? ""; count = words.utf16.count
-        if count > 0 { runs = [(0, (c.decodeObject(forKey: "NSAttributes") as? [String: Any]).map { Dictionary(uniqueKeysWithValues: $0.map { (Key($0.key), $0.value) }) } ?? [:])] }
+        guard count > 0 else { return }
+        func look(_ a: Any?) -> [Key: Any] { (a as? [String: Any]).map { Dictionary(uniqueKeysWithValues: $0.map { (Key($0.key), $0.value) }) } ?? [:] }
+        // An attribute may be of any class that can be read back.
+        let known = c.decodeObject(of: [NSObject.self], forKey: "NSAttributes")
+        guard let all = known as? [Any] else { runs = [(0, look(known))]; return }
+        // How many units each stretch has and which look, seven bits to a byte, the low ones first.
+        var numbers: [Int] = [], now = 0, shift = 0
+        for b in c.decodeObject(of: [NSData.self], forKey: "NSAttributeInfo") as? Data ?? Data() { now |= Int(b & 127) << shift; shift += 7; if b < 128 { numbers.append(now); (now, shift) = (0, 0) } }
+        var at = 0
+        for i in stride(from: 0, to: numbers.count - 1, by: 2) where at < count { runs.append((at, look(all.indices.contains(numbers[i + 1]) ? all[numbers[i + 1]] : nil))); at += numbers[i] }
+        if runs.isEmpty { runs = [(0, [:])] }
     }
     open func encode(with c: NSCoder) {
         c.encode(words, forKey: "NSString")
-        if runs.count > 1 { unready("an archive of a text with several looks") }
-        if let a = runs.first?.look, !a.isEmpty { c.encode(Dictionary(uniqueKeysWithValues: a.map { ($0.key.rawValue, $0.value) }), forKey: "NSAttributes") }
+        func named(_ a: [Key: Any]) -> [String: Any] { Dictionary(uniqueKeysWithValues: a.map { ($0.key.rawValue, $0.value) }) }
+        guard runs.count > 1 else { if let a = runs.first?.look, !a.isEmpty { c.encode(named(a), forKey: "NSAttributes") }; return }
+        var info = Data()
+        for (i, one) in runs.enumerated() { for var n in [(i + 1 < runs.count ? runs[i + 1].start : count) - one.start, i] { while n > 127 { info.append(UInt8(n & 127 | 128)); n >>= 7 }; info.append(UInt8(n)) } }
+        c.encode(runs.map { named($0.look) }, forKey: "NSAttributes")
+        c.encode(info, forKey: "NSAttributeInfo")
     }
     open class var supportsSecureCoding: Bool { true }
 

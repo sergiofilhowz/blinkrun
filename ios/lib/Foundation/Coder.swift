@@ -205,7 +205,7 @@ open class NSKeyedUnarchiver: NSCoder {
         if let c = named[name] ?? NSKeyedUnarchiver.named[name] { return c }
         if let c = NSKeyedUnarchiver.own.first(where: { className($0) == name }) { return c }
         if let c = allowed.last?.first(where: { NSStringFromClass($0) == name }) { return c }
-        return NSKeyedUnarchiver.finder?(name)
+        return NSKeyedUnarchiver.finder?(name) ?? NSClassFromString(name)
     }
     private static let own: [AnyClass] = [NSString.self, NSMutableString.self, NSArray.self, NSMutableArray.self, NSDictionary.self, NSMutableDictionary.self, NSSet.self, NSMutableSet.self, NSData.self, NSMutableData.self, NSDate.self, NSNumber.self, NSDecimalNumber.self, NSURL.self, NSUUID.self, NSNull.self, NSValue.self, NSError.self]
     private func fail(_ s: String) { if failed == nil { failed = NSKeyedUnarchiver.bad(s) } }

@@ -18,7 +18,30 @@ extension NSAttributedString.Key {
     public nonisolated static let ligature = Self(rawValue: "NSLigature"), strikethroughStyle = Self(rawValue: "NSStrikethrough"), underlineStyle = Self(rawValue: "NSUnderline"), strokeColor = Self(rawValue: "NSStrokeColor"), strokeWidth = Self(rawValue: "NSStrokeWidth"), shadow = Self(rawValue: "NSShadow"), underlineColor = Self(rawValue: "NSUnderlineColor"), strikethroughColor = Self(rawValue: "NSStrikethroughColor"), baselineOffset = Self(rawValue: "NSBaselineOffset"), obliqueness = Self(rawValue: "NSObliqueness"), writingDirection = Self(rawValue: "NSWritingDirection")
 }
 
-public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
+public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
+    public class var supportsSecureCoding: Bool { true }
+    /// By the names that Apple's archives have.
+    private static let sizes: [(String, WritableKeyPath<Own, CGFloat>)] = [("NSLineSpacing", \.spacing), ("NSParagraphSpacing", \.after), ("NSParagraphSpacingBefore", \.before), ("NSFirstLineHeadIndent", \.first), ("NSHeadIndent", \.head), ("NSTailIndent", \.tail), ("NSMinLineHeight", \.least), ("NSMaxLineHeight", \.most), ("NSLineHeightMultiple", \.multiple), ("NSDefaultTabInterval", \.tab)]
+    public func encode(with c: NSCoder) {
+        for (k, p) in Self.sizes where own[keyPath: p] != 0 { c.encode(Double(own[keyPath: p]), forKey: k) }
+        for (k, v) in [("NSAlignment", own.alignment.rawValue), ("NSLineBreakMode", own.wrap.rawValue), ("NSWritingDirection", own.direction.rawValue), ("NSLineBreakStrategy", Int(own.strategy.rawValue))] { c.encode(v, forKey: k) }
+        if own.hyphens != 0 { c.encode(own.hyphens, forKey: "NSHyphenationFactor") }
+        if own.usual { c.encode(true, forKey: "NSUsesDefaultHyphenation") }
+        if own.tightens { c.encode(true, forKey: "NSAllowsTighteningForTruncation") }
+        if let tabs = own.tabs { c.encode(tabs, forKey: "NSTabStops") }
+        if !own.lists.isEmpty { c.encode(own.lists, forKey: "NSTextLists") }
+    }
+    public required init?(coder c: NSCoder) {
+        super.init()
+        for (k, p) in Self.sizes { own[keyPath: p] = CGFloat(c.decodeDouble(forKey: k)) }
+        own.alignment = NSTextAlignment(rawValue: c.decodeInteger(forKey: "NSAlignment")) ?? .natural
+        own.wrap = NSLineBreakMode(rawValue: c.decodeInteger(forKey: "NSLineBreakMode")) ?? .byWordWrapping
+        own.direction = NSWritingDirection(rawValue: c.decodeInteger(forKey: "NSWritingDirection")) ?? .natural
+        own.strategy = LineBreakStrategy(rawValue: UInt(c.decodeInteger(forKey: "NSLineBreakStrategy")))
+        (own.hyphens, own.usual, own.tightens) = (c.decodeFloat(forKey: "NSHyphenationFactor"), c.decodeBool(forKey: "NSUsesDefaultHyphenation"), c.decodeBool(forKey: "NSAllowsTighteningForTruncation"))
+        own.tabs = c.decodeObject(of: [NSArray.self, NSTextTab.self], forKey: "NSTabStops") as? [NSTextTab]
+        own.lists = c.decodeObject(of: [NSArray.self, NSTextList.self], forKey: "NSTextLists") as? [NSTextList] ?? []
+    }
     fileprivate struct Own: Hashable { var alignment = NSTextAlignment.natural, wrap = NSLineBreakMode.byWordWrapping, direction = NSWritingDirection.natural, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, multiple: CGFloat = 0, hyphens: Float = 0, usual = false, tabs: [NSTextTab]?, tab: CGFloat = 0, strategy = LineBreakStrategy.none, lists: [NSTextList] = [], tightens = false }
     fileprivate var own = Own()
     /// Where a line may end besides the usual places, and where it had better not
@@ -59,7 +82,11 @@ public nonisolated final class NSMutableParagraphStyle: NSParagraphStyle, @unche
     public func addTabStop(_ t: NSTextTab) { tabStops = (tabStops + [t]).sorted { $0.location < $1.location } }
     public func removeTabStop(_ t: NSTextTab) { tabStops.removeAll { $0 == t } }
 }
-public nonisolated final class NSTextTab: NSObject, @unchecked Sendable {
+public nonisolated final class NSTextTab: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public static var supportsSecureCoding: Bool { true }
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+    public func encode(with c: NSCoder) { c.encode(alignment.rawValue, forKey: "NSAlignment"); c.encode(Double(location), forKey: "NSLocation") }
+    public init?(coder c: NSCoder) { (alignment, location, options) = (NSTextAlignment(rawValue: c.decodeInteger(forKey: "NSAlignment")) ?? .left, CGFloat(c.decodeDouble(forKey: "NSLocation")), [:]) }
     @_foreign public struct OptionKey: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let columnTerminators = Self(rawValue: "NSTabColumnTerminatorsAttributeName") }
     public let alignment: NSTextAlignment, location: CGFloat, options: [OptionKey: Any]
     public init(textAlignment: NSTextAlignment, location: CGFloat, options: [OptionKey: Any] = [:]) { (alignment, self.location, self.options) = (textAlignment, location, options) }
@@ -69,7 +96,15 @@ public nonisolated final class NSTextTab: NSObject, @unchecked Sendable {
     public override var hash: Int { location.hashValue }
 }
 /// How the paragraphs of a list are marked.
-open nonisolated class NSTextList: NSObject, @unchecked Sendable {
+open nonisolated class NSTextList: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    open class var supportsSecureCoding: Bool { true }
+    open func copy(with zone: NSZone? = nil) -> Any { self }
+    open func encode(with c: NSCoder) { c.encode(markerFormat.rawValue, forKey: "NSMarkerFormat"); c.encode(listOptions.rawValue, forKey: "NSOptions"); c.encode(startingItemNumber, forKey: "NSStartingItemNumber") }
+    public required init?(coder c: NSCoder) {
+        (markerFormat, listOptions) = (MarkerFormat(c.decodeObject(forKey: "NSMarkerFormat") as? String ?? ""), Options(rawValue: c.decodeInteger(forKey: "NSOptions")))
+        super.init()
+        if c.containsValue(forKey: "NSStartingItemNumber") { startingItemNumber = c.decodeInteger(forKey: "NSStartingItemNumber") }
+    }
     @_foreign("NSTextListMarkerFormat") public struct MarkerFormat: RawRepresentable, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
@@ -111,9 +146,28 @@ open nonisolated class NSTextList: NSObject, @unchecked Sendable {
         }
     }
 }
-public nonisolated final class NSShadow: NSObject, @unchecked Sendable { public var shadowOffset = CGSize.zero, shadowBlurRadius: CGFloat = 0, shadowColor: Any?; public override init() { super.init() } }
+public nonisolated final class NSShadow: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public var shadowOffset = CGSize.zero, shadowBlurRadius: CGFloat = 0, shadowColor: Any?
+    public override init() { super.init() }
+    public static var supportsSecureCoding: Bool { true }
+    public func copy(with zone: NSZone? = nil) -> Any { let s = NSShadow(); (s.shadowOffset, s.shadowBlurRadius, s.shadowColor) = (shadowOffset, shadowBlurRadius, shadowColor); return s }
+    public func encode(with c: NSCoder) { c.encode(shadowOffset, forKey: "NSShadowOffset"); c.encode(Double(shadowBlurRadius), forKey: "NSShadowBlurRadius"); c.encode(shadowColor, forKey: "NSShadowColor") }
+    public init?(coder c: NSCoder) { super.init(); (shadowOffset, shadowBlurRadius, shadowColor) = (c.decodeCGSize(forKey: "NSShadowOffset"), CGFloat(c.decodeDouble(forKey: "NSShadowBlurRadius")), c.decodeObject(of: [NSObject.self], forKey: "NSShadowColor")) }
+    public override func isEqual(_ o: Any?) -> Bool { (o as? NSShadow).map { $0.shadowOffset == shadowOffset && $0.shadowBlurRadius == shadowBlurRadius && ($0.shadowColor as? NSObject) == (shadowColor as? NSObject) } ?? false }
+    public override var hash: Int { shadowBlurRadius.hashValue }
+}
 
-@MainActor @preconcurrency open class NSTextAttachment: NSObject {
+@MainActor @preconcurrency open class NSTextAttachment: NSObject, NSSecureCoding {
+    open nonisolated class var supportsSecureCoding: Bool { true }
+    open nonisolated func encode(with c: NSCoder) {
+        nonisolated(unsafe) let c = c
+        MainActor.assumeIsolated {
+            c.encode(bounds, forKey: "NSAttachmentBounds")
+            if let contents { c.encode(contents, forKey: "NSAttachmentContents") }
+            if let fileType { c.encode(fileType, forKey: "NSAttachmentFileType") }
+            if let image { c.encode(image.pngData(), forKey: "NSAttachmentImage"); c.encode(Double(image.scale), forKey: "NSAttachmentImageScale") }
+        }
+    }
     open var image: UIImage?, bounds = CGRect.zero, contents: Data?, fileType: String?, lineLayoutPadding: CGFloat = 0, allowsTextAttachmentView = true
     /// Whether a view shows it, which a class that is registered for its type says how to make.
     open var usesTextAttachmentView: Bool { allowsTextAttachmentView && fileType.flatMap { Self.textAttachmentViewProviderClass(forFileType: $0) } != nil }
@@ -137,7 +191,11 @@ public nonisolated final class NSShadow: NSObject, @unchecked Sendable { public 
     open func attachmentBounds(for: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer c: NSTextContainer?, proposedLineFragment r: CGRect, position p: CGPoint) -> CGRect { attachmentBounds(for: c, proposedLineFragment: r, glyphPosition: p, characterIndex: (location as? Mark)?.at ?? 0) }
     @MainActor public override convenience init() { self.init(data: nil, ofType: nil) }
     public init(data: Data?, ofType type: String?) { (contents, fileType) = (data, type) }
-    public required init?(coder: NSCoder) { unready("an attachment out of an archive") }
+    public required init?(coder c: NSCoder) {
+        super.init()
+        (bounds, contents, fileType) = (c.decodeCGRect(forKey: "NSAttachmentBounds"), c.decodeObject(of: [NSData.self], forKey: "NSAttachmentContents") as? Data, c.decodeObject(forKey: "NSAttachmentFileType") as? String)
+        image = (c.decodeObject(of: [NSData.self], forKey: "NSAttachmentImage") as? Data).flatMap { UIImage(data: $0, scale: CGFloat(c.decodeDouble(forKey: "NSAttachmentImageScale"))) }
+    }
     public convenience init(image: UIImage) { self.init(data: nil, ofType: nil); self.image = image }
     open func image(forBounds: CGRect, textContainer: NSTextContainer?, characterIndex: Int) -> UIImage? { image }
     open func attachmentBounds(for container: NSTextContainer?, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect { bounds != .zero ? bounds : CGRect(origin: .zero, size: image?.size ?? .zero) }

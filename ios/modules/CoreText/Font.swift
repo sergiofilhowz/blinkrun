@@ -109,8 +109,17 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         face = file == nil ? descriptor.face : nil
     }
     public static var supportsSecureCoding: Bool { true }
-    public func encode(with coder: NSCoder) { unready("encoding a font") }
-    public init?(coder: NSCoder) { unready("decoding a font") }
+    public func encode(with coder: NSCoder) {
+        coder.encode(names.postScript, forKey: "UIFontName")
+        coder.encode(Double(size), forKey: "UIFontPointSize")
+        coder.encode(descriptor, forKey: "UIFontDescriptor")
+        if !matrix.isIdentity { coder.encode([matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty].map { Double($0) }, forKey: "UIFontMatrix") }
+    }
+    public convenience init?(coder: NSCoder) {
+        guard let d = coder.decodeObject(of: [CTFontDescriptor.self], forKey: "UIFontDescriptor") as? CTFontDescriptor ?? (coder.decodeObject(forKey: "UIFontName") as? String).map({ CTFontDescriptor([kCTFontNameAttribute: $0]) }) else { return nil }
+        let m = coder.decodeObject(of: [NSArray.self, NSNumber.self], forKey: "UIFontMatrix") as? [Double] ?? []
+        self.init(d, size: CGFloat(coder.decodeDouble(forKey: "UIFontPointSize")), matrix: m.count == 6 ? CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5]) : .identity)
+    }
     public override func isEqual(_ other: Any?) -> Bool { (other as? CTFont).map { $0.descriptor == descriptor && $0.size == size && $0.matrix == matrix } ?? false }
     public override var hash: Int { var h = Hasher(); h.combine(descriptor); h.combine(size); return h.finalize() }
     public override var description: String {
@@ -382,8 +391,25 @@ public final class CTFontDescriptor: NSObject, NSSecureCoding, @unchecked Sendab
     public let attributes: [NSString: Any]
     public init(_ attributes: [NSString: Any]) { self.attributes = attributes }
     public static var supportsSecureCoding: Bool { true }
-    public func encode(with coder: NSCoder) { unready("encoding a font") }
-    public init?(coder: NSCoder) { unready("decoding a font") }
+    public func encode(with coder: NSCoder) {
+        func plain(_ v: Any) -> Any {
+            if let d = v as? [NSString: Any] { return Dictionary(uniqueKeysWithValues: d.map { ($0.key as String, plain($0.value)) }) }
+            if let a = v as? [Any] { return a.map(plain) }
+            if let s = v as? String { return s }
+            if let n = CoreGraphics.number(v) { return Double(n) }
+            unready("an archive of a font with \(type(of: v))")
+        }
+        coder.encode(plain(attributes), forKey: "UIFontDescriptorAttributes")
+    }
+    public convenience init?(coder: NSCoder) {
+        guard let all = coder.decodeObject(of: [NSDictionary.self, NSArray.self, NSNumber.self], forKey: "UIFontDescriptorAttributes") as? [String: Any] else { return nil }
+        func known(_ v: Any) -> Any {
+            if let d = v as? [String: Any] { return Dictionary(uniqueKeysWithValues: d.map { ($0.key as NSString, known($0.value)) }) }
+            if let a = v as? [Any] { return a.map(known) }
+            return v
+        }
+        self.init(known(all) as! [NSString: Any])
+    }
     public var name: String? { attributes[kCTFontNameAttribute] as? String }
     public var family: String? { attributes[kCTFontFamilyNameAttribute] as? String }
     public var file: FontFile? { name.flatMap(FontShelf.held) ?? family.flatMap(FontShelf.named) }
