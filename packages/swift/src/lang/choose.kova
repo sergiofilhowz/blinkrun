@@ -2250,6 +2250,9 @@ fn (w: mut Program)->next_step() Step {
                     // Several statements, and nothing says what they are to give.
                     best = Step{ kind: Sk.Body, at: u32(i), rank: 32 }
                 }
+                if c.d == 4 && best.rank > 285 {
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: 285 }
+                }
                 let single: bool = w.node(c.node).kind != Nk.Closure || w->is_single(c.node)
                 var rank: u32 = 280
                 if w.node(c.node).kind != Nk.Closure {

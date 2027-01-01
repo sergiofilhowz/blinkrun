@@ -596,11 +596,13 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                 return 0
             }
             if w.decl(last.decl).kind.names_type() {
-                w.s.choices->keep_first(first)
-                w.s.choices->push(last)
+                w->apart_from_type(first, call)
                 return 0
             }
         }
+    }
+    if w.s.choices.len() > first + 1 {
+        w->apart_from_type(first, call)
     }
     if w.s.choices.len() == first {
         let m: u32 = w.module_seen(name, file)
@@ -609,6 +611,28 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         }
     }
     return 0
+}
+
+// A type and functions of one name, which headers of C have: `stat`, `kevent`. The name by itself,
+// and a call that one of the functions takes, mean the functions; `stat()` and `stat.self` the
+// type.
+fn (w: mut Program)->apart_from_type(first: usize, call: u32) {
+    var type: usize = w.s.choices.len()
+    for i in first..<w.s.choices.len() {
+        if w.decl(w.s.choices[i].decl).kind.names_type() {
+            type = i
+        }
+    }
+    if type == w.s.choices.len() {
+        return
+    }
+    let it: Choice = w.s.choices[type]
+    w.s.choices->remove_at(type)
+    if w.s.choices.len() > first && !w.s.as_base && (call == 0 || w->any_takes(first, call)) {
+        return
+    }
+    w.s.choices->keep_first(first)
+    w.s.choices->push(it)
 }
 
 fn (w: mut Program)->any_takes(first: usize, call: u32) bool {
@@ -646,7 +670,10 @@ fn (w: mut Program)->base_of(node: u32) u32 {
         }
         _ => {}
     }
-    return w->link_of(node, 0)
+    w.s.as_base = w.node(node).kind == Nk.Name
+    let type: u32 = w->link_of(node, 0)
+    w.s.as_base = false
+    return type
 }
 
 // An expression that names a type, as that type; or 0.
@@ -1948,11 +1975,11 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
                 return true
             }
         } else if !c.now {
-            // `Future<T>`: where that goes may say what `T` is.
+            // `Future<T>`: where that goes, or what is beside it, may say what `T` is.
             var later: Con = c
             later.done = false
             later.queued = false
-            later.d = 1
+            later.d = 4
             w.s.cons->push(later)
             return true
         }
@@ -1961,7 +1988,16 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     if w.types.has(builder, HAS_VAR) {
         builder = 0
     }
-    let done: u32 = w->check_inside(c.node, c.c, type, result, builder)
+    var partly: u32 = 0
+    if result == 0 && w.node(c.node).kind == Nk.Closure {
+        // `(of: Int, T)`: that much is said of what it gives.
+        partly = w->clear(c.b)
+        let inner: u32 = w.unwrapped(partly)
+        if w.types.kind(partly) == Kd.Var || (inner != 0 && w.types.kind(inner) == Kd.Var) {
+            partly = 0
+        }
+    }
+    let done: u32 = w->check_inside(c.node, c.c, type, result, partly, builder)
     let made: Checked = w.checked[usize(done)].clone()
     w->note(Nt.Body, c.node, done, 0, 0, 0)
     if made.wrong.len() > 0 {

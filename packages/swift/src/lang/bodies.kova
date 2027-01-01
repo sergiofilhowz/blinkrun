@@ -15,6 +15,9 @@ struct Frame {
     // What `return` gives, or 0 while it is to be found out
     result: u32,
     found: u32,
+    // As much as is known of what it gives, where that isn't all, or 0; what isn't known in it
+    partly: u32,
+    open: List<u32>,
     // The result builder, or 0
     builder: u32,
     // `nil` given before anything says of what
@@ -49,6 +52,28 @@ fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
     w.open_holes = true
     let into: u32 = w->type_at(written, w.s.ctx)
     w.open_holes = holes
+    w->note_vars()
+    w->convert(type, into, node)
+    let out: u32 = w->finish(node, into)
+    w->leave(own saved)
+    return out
+}
+
+// Solves what goes to a type of which a part is open to who asks for it: these variables of theirs.
+fn (w: mut Program)->solve_open(node: u32, to: u32, open: []u32, scope: u32) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    let type: u32 = w->visit(node)
+    for v in open {
+        let made: u32 = w->new_var(node)
+        w.vars[usize(v)] = made
+    }
+    let into: u32 = w->clear(to)
+    for v in open {
+        w.vars[usize(v)] = 0
+    }
     w->note_vars()
     w->convert(type, into, node)
     let out: u32 = w->finish(node, into)
@@ -370,10 +395,22 @@ fn (w: mut Program)->call_known(
 
 // ---- closures of more than one statement ----
 
-fn (w: mut Program)->check_inside(node: u32, scope: u32, type: u32, result: u32, builder: u32) u32 {
+fn (w: mut Program)->check_inside(
+    node: u32,
+    scope: u32,
+    type: u32,
+    result: u32,
+    partly: u32,
+    builder: u32,
+) u32 {
     // What it is asked to give is part of what it is known by.
     var list: List<u32> = w.types.list_of(type).clone()
     list[0] = result
+    if partly != 0 {
+        list[0] = partly
+    }
+    var open = List<u32>.new()
+    w.open_in(partly, mut open)
     let key_type: u32 = w.types->make(Kd.Function, w.types.at(type).a, list)
     let key: u64 = pair(node, scope)
     let first: u32 = w.checked_at.get(key) ?? 0
@@ -389,7 +426,14 @@ fn (w: mut Program)->check_inside(node: u32, scope: u32, type: u32, result: u32,
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = saved.ctx
-    var f = Frame{ result: result, found: 0, builder: builder, nils: List<u32>.new() }
+    var f = Frame{
+        result: result,
+        found: 0,
+        partly: partly,
+        open: own open,
+        builder: builder,
+        nils: List<u32>.new(),
+    }
     var given: u32 = result
     let n: Node = w.node(node)
     let catching: bool = w.catching
@@ -504,7 +548,14 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
     let n: Node = w.node(node)
     match n.kind {
         Nk.Block => {
-            var f = Frame{ result: 0, found: 0, builder: 0, nils: List<u32>.new() }
+            var f = Frame{
+                result: 0,
+                found: 0,
+                partly: 0,
+                open: List<u32>.new(),
+                builder: 0,
+                nils: List<u32>.new(),
+            }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
                 w->join_way(T_VOID, 0, mut ways)
@@ -614,7 +665,14 @@ fn (w: mut Program)->block(node: u32, scope: u32, f: mut Frame) {
 // The statements of a file. What it declares is seen by all of it, and checked by itself.
 fn (w: mut Program)->main_statements(node: u32) {
     let list: u32 = w.node(node).a
-    var f = Frame{ result: T_VOID, found: 0, builder: 0, nils: List<u32>.new() }
+    var f = Frame{
+        result: T_VOID,
+        found: 0,
+        partly: 0,
+        open: List<u32>.new(),
+        builder: 0,
+        nils: List<u32>.new(),
+    }
     var at: u32 = 0
     for i in 0..<w.p.tree.count(list) {
         let one: u32 = w.p.tree.item(list, i)
@@ -715,6 +773,14 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
             }
             if f.result == 0 && f.found != 0 && w.node(n.a).kind == Nk.NilLiteral {
                 w->solve(n.a, f.found, scope)
+                return scope
+            }
+            if f.partly != 0 {
+                if f.found != 0 {
+                    w->solve(n.a, f.found, scope)
+                } else {
+                    f.found = w->solve_open(n.a, f.partly, f.open, scope)
+                }
                 return scope
             }
             let type: u32 = w->solve(n.a, f.result, scope)
@@ -1698,7 +1764,14 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
             return
         }
     }
-    var f = Frame{ result: result, found: 0, builder: builder, nils: List<u32>.new() }
+    var f = Frame{
+        result: result,
+        found: 0,
+        partly: 0,
+        open: List<u32>.new(),
+        builder: builder,
+        nils: List<u32>.new(),
+    }
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {
         w->built_body(block, scope, mut f)
