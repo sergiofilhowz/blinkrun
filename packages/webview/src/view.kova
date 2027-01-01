@@ -466,7 +466,13 @@ fn (v: mut View)->hear(event: own web::PageEvent) {
                 }
             }
         }
-        web::PageEvent.Loaded => v.is_read = v.is_read || event.frame == web::MAIN_FRAME
+        web::PageEvent.Loaded => {
+            if event.frame == web::MAIN_FRAME {
+                v.is_read = true
+                // Who hears that it is there knows also where it stands.
+                v->tell_scroll()
+            }
+        }
         web::PageEvent.Choosing => v->offer(event.frame, event.node)
         _ => {}
     }
