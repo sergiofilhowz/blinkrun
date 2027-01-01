@@ -1048,7 +1048,13 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
     let plain: bool = (
         (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) == 0 && m->overridden(r.decl) == 0
     )
-    if plain && own_self != null {
+    // In a `defer` or a closure of an `init`, who watches a variable hears of it.
+    let heard: bool = (
+        (d.flags & lang::D_OBSERVED) != 0
+        && own_self != null
+        && (m.deferring > 0 || own_self != m.at)
+    )
+    if plain && own_self != null && !heard {
         let before: usize = m.at
         m.at = own_self
         var at: Aim = Aim.at(m->made_field(self, r.decl, r.self_type))

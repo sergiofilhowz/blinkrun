@@ -218,6 +218,10 @@ extension String {
         public func compare(_ a: String, _ b: String) -> ComparisonResult { let r = a.compare(b, options: options, locale: locale); return order == .forward ? r : r.reversed }
     }
 }
+extension SortComparator where Self == String.Comparator {
+    public static var localizedStandard: Self { Self(.localizedStandard) }
+    public static var localized: Self { Self(.localized) }
+}
 extension ComparisonResult { var reversed: ComparisonResult { self == .orderedSame ? self : self == .orderedAscending ? .orderedDescending : .orderedAscending } }
 
 public enum SortOrder: Hashable, Codable, Sendable {

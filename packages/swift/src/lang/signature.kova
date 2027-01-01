@@ -174,23 +174,10 @@ pub fn (w: mut Program)->builder_in(mods: u32, ctx: u32) u32 {
         if a.b != 0 || a.c == 0 {
             continue
         }
-        let found: u32 = w->type_named(a.a, ctx, w.decl(ctx).file)
-        if (
-            found != 0
-            && w.decl(found).kind.is_type()
-            && w.has_attribute(w.decl(found).mods, W_RESULT_BUILDER)
-        ) {
+        // (`typealias RowBuilder = ListBuilder<Row>` too)
+        let found: u32 = w->attribute_named(a.a, ctx, w.decl(ctx).file)
+        if found != 0 && w.has_attribute(w.decl(found).mods, W_RESULT_BUILDER) {
             return w->type_at(a.c, ctx)
-        }
-        if found != 0 && w.decl(found).kind == Dk.Alias {
-            // `typealias RowBuilder = ListBuilder<Row>`
-            let type: u32 = w->type_at(a.c, ctx)
-            if (
-                w.types.kind(type) == Kd.Nominal
-                && w.has_attribute(w.decl(w.types.at(type).a).mods, W_RESULT_BUILDER)
-            ) {
-                return type
-            }
         }
     }
     return 0

@@ -239,8 +239,6 @@ extension BidirectionalCollection where SubSequence == Substring {
         return out
     }
 }
-public func ~=<R: RegexComponent>(r: R, s: String) -> Bool { s.wholeMatch(of: r) != nil }
-public func ~=<R: RegexComponent>(r: R, s: Substring) -> Bool { s.wholeMatch(of: r) != nil }
 extension RangeReplaceableCollection where Self: BidirectionalCollection, SubSequence == Substring {
     /// The matches in a part of the text, each one changed for what `f` gives.
     private func changed<R: RegexComponent>(_ r: R, _ part: Substring, _ most: Int, _ f: (Regex<R.RegexOutput>.Match) throws -> String) rethrows -> Self {

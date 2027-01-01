@@ -348,6 +348,17 @@ fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<boo
             w->problem(r.a, "cannot constrain value parameter `${name}` to be type `${text}`")
             return
         }
+        if (
+            w.types.kind(subject) == Kd.Each
+            && !w.types.has(right, HAS_PARAM)
+            && !w.modules[usize(w.module_of(at.ctx))].library
+        ) {
+            w->problem(
+                r.a,
+                "same-type requirements between packs and concrete types are not yet supported",
+            )
+            return
+        }
         w->require_same(g, left, w.one_of(right))
         w->follow_same(g, left)
     } else {

@@ -472,6 +472,8 @@ pub struct Program {
     wants_value: bool,
     // The name that an `each` is said of
     each_of: u32,
+    // The parameters of the function whose body is checked next
+    given: u32,
     core: u32,
     // The types that are being reduced, and the first of them that what is being worked out asked
     // for again: what rests on one that isn't done yet isn't kept.
@@ -613,6 +615,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         open_holes: false,
         wants_value: false,
         each_of: 0,
+        given: 0,
         core: 0,
         reducing: List<u64>.new(),
         cut: NO_CUT,

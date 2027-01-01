@@ -369,7 +369,9 @@ fn (m: mut Maker)->do_end(e: End) {
         Ew.Defer => {
             let at: usize = m.at
             m.at = e.frame
+            m.deferring += 1
             m->block(m.w.node(e.node).a)
+            m.deferring -= 1
             m.at = at
         }
         Ew.Later => {

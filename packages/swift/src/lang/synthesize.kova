@@ -469,13 +469,33 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     return w->wrapper_call(decl, attribute.c, wanted, false)
 }
 
+// The type that the name of an attribute stands for, also by a `typealias`; or 0
+fn (w: mut Program)->attribute_named(name: u32, ctx: u32, file: u32) u32 {
+    let named: u32 = w->type_named(name, ctx, file)
+    if named == 0 || w.decl(named).kind.is_type() {
+        return named
+    }
+    if w.decl(named).kind != Dk.Alias {
+        return 0
+    }
+    let open: u32 = w->open_alias(named)
+    if open != 0 {
+        return open
+    }
+    let type: u32 = w->alias_type(named)
+    if w.types.kind(type) != Kd.Nominal {
+        return 0
+    }
+    return w.types.at(type).a
+}
+
 // Whether a wrapped variable has a wrapper that is made of nothing, as `@FocusState`.
 fn (w: mut Program)->wraps_nothing(field: u32) bool {
     let f: Decl = w.decl(field)
     if (f.flags & D_WRAPPED) == 0 {
         return false
     }
-    let found: u32 = w->type_named(w.node(w.wrapper_of(f.mods)).a, f.parent, f.file)
+    let found: u32 = w->attribute_named(w.node(w.wrapper_of(f.mods)).a, f.parent, f.file)
     if found == 0 || w.decl(found).kind != Dk.Struct {
         return false
     }
@@ -497,7 +517,7 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
 // Whether a wrapper makes the first value that is written for a variable only when it is asked for:
 // `@State` does, by an `init(_later:)` of its own.
 fn (w: mut Program)->made_later(name: u32, ctx: u32, file: u32) bool {
-    let found: u32 = w->type_named(name, ctx, file)
+    let found: u32 = w->attribute_named(name, ctx, file)
     if found == 0 || w.decl(found).kind != Dk.Struct {
         return false
     }
