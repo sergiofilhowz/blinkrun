@@ -1,4 +1,6 @@
+import c
 import gfx
+import std::math
 
 // Screens for somebody who has the one before: only what is another is told, in a few bytes. A
 // picture as it comes out of here, after its width and height (two bytes each, the low one first)
@@ -79,13 +81,20 @@ fn (r: mut Run)->add(kind: u8, from: usize, out: mut List<u8>) {
     r.count += 1
 }
 
+#c(never_blocks)
 fn sum_of(line: []u32) u64 {
-    var sum: u64 = 0xCBF29CE484222325
-    for px in line {
-        sum = (sum ^ u64(px)) *% 0x9E3779B97F4A7C15
-        sum = sum ^ (sum >> 29)
-    }
-    return sum
+    return c::ios_sum(line, line.len())
+}
+
+#c(never_blocks)
+fn alike(a: []u32, b: []u32) bool {
+    return a.len() == b.len() && c::ios_alike(a, b, a.len())
+}
+
+// How many px are the same from the start on.
+#c(never_blocks)
+fn alike_for(a: []u32, b: []u32) usize {
+    return c::ios_alike_for(a, b, math::min(a.len(), b.len()))
 }
 
 fn place_of(px: u32) usize {
@@ -113,10 +122,7 @@ fn (pen: mut Pen)->row(line: []u32, was: []u32, out: mut List<u8>) {
     for x < width {
         let px: u32 = line[x]
         if was.len() > 0 && px == was[x] {
-            var end: usize = x + 1
-            for end < width && line[end] == was[end] {
-                end += 1
-            }
+            let end: usize = x + alike_for(line[x..], was[x..])
             if end - x >= STAYS {
                 out->push(0xFF)
                 write_number(mut out, end - x)
@@ -196,7 +202,7 @@ pub fn (f: mut Film)->turn(now: gfx::Surface, from: usize, to: usize, out: mut L
             continue
         }
         let line: []u32 = now.pixels[(y * width)..<((y + 1) * width)]
-        if more != FRESH && line == f.pixels[(y * width)..<((y + 1) * width)] {
+        if more != FRESH && alike(line, f.pixels[(y * width)..<((y + 1) * width)]) {
             run->add(SAME, 0, mut out)
             continue
         }
@@ -205,7 +211,7 @@ pub fn (f: mut Film)->turn(now: gfx::Surface, from: usize, to: usize, out: mut L
         let near: i64 = i64(y) + moved
         if more != FRESH && moved != 0 && near >= 0 && near < i64(height) {
             let old: usize = usize(near)
-            if line == f.pixels[(old * width)..<((old + 1) * width)] {
+            if alike(line, f.pixels[(old * width)..<((old + 1) * width)]) {
                 sums->push(f.sums[old])
                 run->add(FROM, old, mut out)
                 continue
@@ -213,7 +219,7 @@ pub fn (f: mut Film)->turn(now: gfx::Surface, from: usize, to: usize, out: mut L
         }
         let sum: u64 = sum_of(line)
         sums->push(sum)
-        if y > 0 && line == now.pixels[((y - 1) * width)..<(y * width)] {
+        if y > 0 && alike(line, now.pixels[((y - 1) * width)..<(y * width)]) {
             run->add(ABOVE, 0, mut out)
             continue
         }
@@ -224,7 +230,7 @@ pub fn (f: mut Film)->turn(now: gfx::Surface, from: usize, to: usize, out: mut L
                 }
             }
             let old: ?usize = rows.get(sum)
-            if old != null && line == f.pixels[(old * width)..<((old + 1) * width)] {
+            if old != null && alike(line, f.pixels[(old * width)..<((old + 1) * width)]) {
                 moved = i64(old) - i64(y)
                 run->add(FROM, old, mut out)
                 continue

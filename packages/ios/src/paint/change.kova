@@ -694,6 +694,7 @@ pub fn (e: mut Easel)->paint_next(
             try plan.check(i)
         }
     }
+    e.lenses->next()
     var out = List<Part>.new()
     for r in rows {
         let all: Rows = plan.rows_for(r).spread(8.0).within(Rows{ from: 0, to: i32(plan.height) })

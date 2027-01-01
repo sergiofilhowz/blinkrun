@@ -436,13 +436,13 @@ pub fn (p: mut Painter)->begin_layer(bounds: ?raster::Rect, options: own LayerOp
         options.filters.len() > 0,
     )
     p->save()
-    var fresh: Surface = Surface.new(
-        u32(region.right - region.left),
-        u32(region.bottom - region.top),
-    )
+    var fresh = Surface.new(0, 0)
     if options.see_below {
         fresh = p.seen_in(region)
-    } else if options.keep_below {
+    } else {
+        fresh = Surface.new(u32(region.right - region.left), u32(region.bottom - region.top))
+    }
+    if options.keep_below && !options.see_below {
         let shared: raster::Region = region.intersect(p.area)
         let count: usize = usize(math::max(shared.right - shared.left, 0))
         for y in shared.top..<shared.bottom {
@@ -655,6 +655,15 @@ pub fn (p: mut Painter)->put_pixels(x: i32, y: i32, width: u32, height: u32, pix
 pub fn (p: Painter).pixels_in(part: raster::Region) Surface {
     let width: u32 = u32(math::max(part.right - part.left, 0))
     let height: u32 = u32(math::max(part.bottom - part.top, 0))
+    if width > 0 && height > 0 && part.intersect(p.area) == part {
+        var pixels = List<u32>.new()
+        pixels->reserve(usize(width) * usize(height))
+        for y in part.top..<part.bottom {
+            let from: usize = p.place(part.left, y)
+            pixels->append(p.target.pixels[from..<(from + usize(width))])
+        }
+        return Surface{ width: width, height: height, pixels: own pixels }
+    }
     var out = Surface.new(width, height)
     let left: i32 = math::max(part.left, p.area.left)
     let right: i32 = math::min(part.right, p.area.right)
@@ -696,11 +705,30 @@ fn (out: mut Surface)->lay_over(part: raster::Region, target: Surface, area: ras
     for y in math::max(part.top, area.top)..<math::min(part.bottom, area.bottom) {
         let from: usize = usize(y - area.top) * wide + usize(left - area.left)
         let to: usize = usize(y - part.top) * usize(out.width) + usize(left - part.left)
-        for i in 0..<usize(right - left) {
-            let ink: u32 = target.pixels[from + i]
-            if (ink >> 24) != 0 {
-                out.pixels[to + i] = over(ink, out.pixels[to + i])
+        let count: usize = usize(right - left)
+        lay_row(mut out.pixels[to..<(to + count)], target.pixels[from..<(from + count)])
+    }
+}
+
+fn lay_row(to: mut []u32, from: []u32) {
+    var i: usize = 0
+    for i + 8 <= from.len() {
+        let inks: u32x8 = u32x8.load(from[i..<(i + 8)])
+        let alphas: u32x8 = inks & u32x8.filled(0xFF000000)
+        if (alphas == u32x8.filled(0xFF000000)).all() {
+            inks.store(mut to[i..<(i + 8)])
+        } else if (alphas != u32x8.filled(0)).any() {
+            for k in i..<(i + 8) {
+                if (from[k] >> 24) != 0 {
+                    to[k] = over(from[k], to[k])
+                }
             }
+        }
+        i += 8
+    }
+    for k in i..<from.len() {
+        if (from[k] >> 24) != 0 {
+            to[k] = over(from[k], to[k])
         }
     }
 }
