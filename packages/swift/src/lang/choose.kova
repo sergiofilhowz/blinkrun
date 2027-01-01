@@ -2025,36 +2025,12 @@ fn (w: mut Program)->opens_freely(decl: u32, at: usize, param: u32, node: u32, f
         let free: bool = (w.types.param_flags(type, i) & ARG_INOUT) == 0
         if (
             !w.stays_apart(w.types.param(type, i), param, false)
-            || (!free && w.names_type(w.types.param(type, i), param))
+            || (!free && w.mentions(w.types.param(type, i), param))
         ) {
             return false
         }
     }
     return true
-}
-
-fn (w: Program).names_type(type: u32, param: u32) bool {
-    if type == param {
-        return true
-    }
-    if !w.types.has(type, HAS_PARAM) {
-        return false
-    }
-    let t: Ty = w.types.at(type)
-    match t.kind {
-        Kd.Meta, Kd.Inout, Kd.Each, Kd.Member => {
-            if w.names_type(t.a, param) {
-                return true
-            }
-        }
-        _ => {}
-    }
-    for one in w.types.list_of(type) {
-        if one != 0 && w.names_type(one, param) {
-            return true
-        }
-    }
-    return false
 }
 
 // Whether a parameter is only where a value of it is given to who calls: `gives` is so for what a
@@ -2063,7 +2039,7 @@ fn (w: Program).stays_apart(type: u32, param: u32, gives: bool) bool {
     if type == param {
         return gives
     }
-    if !w.names_type(type, param) {
+    if !w.mentions(type, param) {
         return true
     }
     let t: Ty = w.types.at(type)
@@ -2081,7 +2057,7 @@ fn (w: Program).stays_apart(type: u32, param: u32, gives: bool) bool {
             for i in 0..<w.types.arity(type) {
                 let of: u32 = w.types.param(type, i)
                 let changed: bool = (w.types.param_flags(type, i) & ARG_INOUT) != 0
-                if !w.stays_apart(of, param, !gives) || (changed && w.names_type(of, param)) {
+                if !w.stays_apart(of, param, !gives) || (changed && w.mentions(of, param)) {
                     return false
                 }
             }
