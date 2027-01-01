@@ -539,7 +539,11 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
         return T_ERROR
     }
     if pattern.kind == Nk.PatternTyped {
-        wanted = w->type_at(pattern.b, d.parent)
+        var ctx: u32 = d.parent
+        if ctx == 0 {
+            ctx = decl
+        }
+        wanted = w->type_at(pattern.b, ctx)
         if wanted == T_ERROR {
             return T_ERROR
         }

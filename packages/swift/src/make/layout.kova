@@ -618,13 +618,15 @@ fn (m: mut Maker)->lay_enum(type: u32, decl: u32) Layout {
     } else {
         l.how = Ek.Many
         var words: u8 = 0
+        var size: u32 = 0
+        var align: u32 = 1
         for one in cases {
             if one.type == 0 {
                 continue
             }
             let of: Layout = m->layout(one.type)
-            l.size = math::max(l.size, up(of.size, 8))
-            l.align = math::max(l.align, math::max(of.align, 8))
+            size = math::max(size, of.size)
+            align = math::max(align, of.align)
             if !of.plain {
                 l.plain = false
             }
@@ -646,6 +648,12 @@ fn (m: mut Maker)->lay_enum(type: u32, decl: u32) Layout {
         l.count = words
         for k in 0..<usize(words) {
             l.leaves[k] = Leaf{ at: u32(k) * 8, w: code::AS_64 }
+        }
+        l.size = size
+        l.align = align
+        if l.words {
+            l.size = up(size, 8)
+            l.align = math::max(align, 8)
         }
     }
     if l.how != Ek.Tag {

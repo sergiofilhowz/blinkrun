@@ -315,10 +315,17 @@ pub struct Solver {
     loose: bool,
     // The nodes of what is written to
     places: List<u32>,
+    // A way that leaves some parameter of a generic open isn't taken.
+    firm: bool,
     // Something has been looked up by a `WritableKeyPath`.
     writes: bool,
     // What lists are of that take whatever goes there from others
     wide: List<u32>,
+    // Those of them that are in a set
+    of_sets: List<u32>,
+    // What isn't to be what goes there, which was tried, and that type; or 0
+    held: u32,
+    held_from: u32,
     // `.blue.opacity(0.5)` has been tried as a chain that stays in one type (1), and as one that
     // ends in another (2).
     chain: u8,
@@ -393,8 +400,12 @@ pub fn Solver.new(base: u32) Solver {
         vars_in: EVERYWHERE,
         loose: false,
         places: List<u32>.new(),
+        firm: false,
         writes: false,
         wide: List<u32>.new(),
+        of_sets: List<u32>.new(),
+        held: 0,
+        held_from: 0,
         chain: 0,
         dearer: false,
         exact: false,
@@ -640,6 +651,9 @@ pub const OF_A_PATH: u32 = 3
 
 // What a closure gives, which may never come back.
 const OF_A_BODY: u32 = 4
+
+// An argument of what Swift has from C, and not of a function of Swift
+pub const OF_C: u32 = 5
 
 pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
     w->add(
@@ -945,6 +959,9 @@ fn (w: mut Program)->run(con: u32) bool {
                 return true
             }
             if c.kind == Ck.Convert && c.c == OF_A_BODY && w->is_empty(a) {
+                return true
+            }
+            if c.kind == Ck.Argument && c.c == OF_C && w->goes_to_bytes(a, b) {
                 return true
             }
             return w->fail_between(c.node, c.a, c.b)
@@ -1444,6 +1461,10 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
             if w.unwrapped(to) != 0 {
                 return w->relate(from, to, Ck.Equal, node)
             }
+            if from != to && to != T_ANY && w.types.kind(from) == Kd.Any {
+                // `P.self` rather as what it is than as a `Q.Type`
+                w->cost(SC_ANY)
+            }
             return w->relate(from, to, Ck.Convert, node)
         }
         Kd.Inout => return false
@@ -1897,6 +1918,17 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
                 } else if w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR) && w.is_wide(q) {
                     // `let all: [Any] = Array(numbers)`: of `Any`, or of what goes there
                     w->add(Program.plain(Ck.Element, p, q, 0, 0, node))
+                } else if (
+                    !w.types.has(p, HAS_VAR)
+                    && w.types.has(q, HAS_VAR)
+                    && w.unwrapped(q) != 0
+                    && w.unwrapped(p) == 0
+                ) {
+                    // `[String]` where a `[T?]` is asked for
+                    w->cost(SC_UPCAST)
+                    if !w->relate(p, q, Ck.Convert, node) {
+                        return false
+                    }
                 } else if w.types.has(p, HAS_VAR) || w.types.has(q, HAS_VAR) {
                     if !w->relate_parts(p, q, node) {
                         return false
@@ -2023,6 +2055,44 @@ fn (w: mut Program)->relate_pointer(a: u32, b: u32, to: u32, how: Ck, node: u32)
         _ => {}
     }
     return false
+}
+
+// C takes bytes of no type, and those of the other sign, where it asks for a `const uint8_t *`:
+// `adler32(1, bytes.baseAddress, n)`.
+fn (w: mut Program)->goes_to_bytes(given: u32, asked: u32) bool {
+    var a: u32 = given
+    var b: u32 = asked
+    if w.unwrapped(b) != 0 {
+        b = w->head(w.unwrapped(b))
+        if w.unwrapped(a) != 0 {
+            a = w->head(w.unwrapped(a))
+        } else {
+            w->cost(SC_OPTIONAL)
+        }
+    }
+    let changes: bool = w.is_core(b, W_BIG_UNSAFE_MUTABLE_POINTER)
+    if !changes && !w.is_core(b, W_BIG_UNSAFE_POINTER) {
+        return false
+    }
+    let of: u32 = w->head(w.types.part(b, 0))
+    if !w.is_core(of, W_BIG_INT8) && !w.is_core(of, W_BIG_UINT8) {
+        return false
+    }
+    var goes: bool = w.is_core(a, W_BIG_UNSAFE_MUTABLE_RAW_POINTER)
+    if !changes {
+        goes = goes || w.is_core(a, W_BIG_UNSAFE_RAW_POINTER)
+    }
+    if (
+        w.is_core(a, W_BIG_UNSAFE_MUTABLE_POINTER)
+        || (!changes && w.is_core(a, W_BIG_UNSAFE_POINTER))
+    ) {
+        let its: u32 = w->head(w.types.part(a, 0))
+        goes = w.is_core(its, W_BIG_INT8) || w.is_core(its, W_BIG_UINT8)
+    }
+    if goes {
+        w->cost(SC_POINTER)
+    }
+    return goes
 }
 
 // `&x`, `x` being an `a`.

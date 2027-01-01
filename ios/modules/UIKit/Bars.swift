@@ -572,6 +572,8 @@ final class BarButton: UIControl {
 @MainActor @preconcurrency public protocol UINavigationControllerDelegate: NSObjectProtocol {
     func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool)
     func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool)
+    func navigationControllerSupportedInterfaceOrientations(_ n: UINavigationController) -> UIInterfaceOrientationMask
+    func navigationControllerPreferredInterfaceOrientationForPresentation(_ n: UINavigationController) -> UIInterfaceOrientation
     func navigationController(_ n: UINavigationController, animationControllerFor o: UINavigationController.Operation, from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)?
     func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)?
 }
@@ -580,6 +582,8 @@ extension UINavigationControllerDelegate {
     public func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)? { nil }
     public func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool) {}
     public func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) {}
+    public func navigationControllerSupportedInterfaceOrientations(_ n: UINavigationController) -> UIInterfaceOrientationMask { .allButUpsideDown }
+    public func navigationControllerPreferredInterfaceOrientationForPresentation(_ n: UINavigationController) -> UIInterfaceOrientation { .portrait }
 }
 @MainActor @preconcurrency open class UINavigationController: UIViewController {
     @_foreign public nonisolated enum Operation: Int, Sendable { case none, push, pop }
@@ -610,6 +614,7 @@ extension UINavigationControllerDelegate {
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
     open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
+    open override var supportedInterfaceOrientations: UIInterfaceOrientationMask { delegate?.navigationControllerSupportedInterfaceOrientations(self) ?? super.supportedInterfaceOrientations }
     open var topViewController: UIViewController? { all.last }
     open var visibleViewController: UIViewController? { presentedViewController ?? (topViewController as? UINavigationController)?.visibleViewController ?? topViewController }
     public internal(set) var navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()

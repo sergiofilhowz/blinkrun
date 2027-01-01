@@ -688,6 +688,18 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         }
     }
     var best: ?Solution = mem::replace(mut w.s.best, null)
+    if found && best != null && !w.learning && w.has_list() && w->leaves_unsaid(best.notes) {
+        // `join([wrap(1), E<Int>()])` of `any P`s, with a `wrap` of an `E<T>`: the other one says
+        // it.
+        w->undo(all)
+        w.s.firm = true
+        w.s.steps = 0
+        let other: bool = w->search()
+        let second: ?Solution = mem::replace(mut w.s.best, null)
+        if other && second != null {
+            best = own second
+        }
+    }
     if !found || best == null {
         if ready && text.len() > 0 && text != TOO_MUCH && !w.s.wrong_sure {
             // Of ways that all fail, the one that got on the furthest knows best what is wrong.
@@ -786,6 +798,32 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         }
     }
     return out
+}
+
+// Whether the expression has a list or a dictionary written out.
+fn (w: Program).has_list() bool {
+    for one in w.s.infos {
+        if one.kind == V_LITERAL && (one.lit == u8(LIT_ARRAY) || one.lit == u8(LIT_DICTIONARY)) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether what is called has some parameter that nothing says.
+fn (w: mut Program)->leaves_unsaid(notes: []Note) bool {
+    for n in notes {
+        if n.what != Nt.Pick || !w.types.has(n.b, HAS_VAR) || !w.has_own_var(n.b) {
+            continue
+        }
+        let g: u32 = w->generics_of(n.a)
+        for i in 0..<usize(w.types.at(n.b).count) {
+            if i < w.generics[usize(g)].all.len() && w.has_own_var(w.types.part(n.b, i)) {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // `func made<T>() -> some View`: what is given says nothing of `T`, so nobody can say what it is.
@@ -2356,6 +2394,89 @@ fn (w: Program).range_type(node: u32) u32 {
     }
 }
 
+// What a `.x` or a text stands for where the value's own type has no such thing, but a `~=` of the
+// program takes one beside it: `case .keyword(.if):` of a token. Or 0.
+fn (w: mut Program)->matched_as(v: u32, type: u32, node: u32) u32 {
+    let info: VarInfo = w.info(v)
+    var name: u32 = 0
+    if info.kind == V_IMPLICIT {
+        var n: Node = w.node(node)
+        for n.kind == Nk.Call || (n.kind == Nk.Member && n.a != 0) {
+            n = w.node(n.a)
+        }
+        if n.kind != Nk.Member {
+            return 0
+        }
+        name = n.b
+    }
+    var at: u32 = type
+    for at != 0 {
+        if w->may_stand_as(at, name, u32(info.lit), node) {
+            return 0
+        }
+        at = w.unwrapped(at)
+    }
+    let file: u32 = w.decl(w.s.ctx).file
+    for one in w->all_matchers() {
+        let f: u32 = w->type_of(one)
+        if (
+            w.types.kind(f) != Kd.Function
+            || w.types.arity(f) != 2
+            || !w.visible(one, file)
+            || !w->may_stand_as(w.types.param(f, 0), name, u32(info.lit), node)
+        ) {
+            continue
+        }
+        at = type
+        for at != 0 {
+            if w.types.param(f, 1) == at || w.unwrapped(w.types.param(f, 1)) == at {
+                return w.types.param(f, 0)
+            }
+            at = w.unwrapped(at)
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->may_stand_as(type: u32, name: u32, lit: u32, node: u32) bool {
+    if name != 0 {
+        return w->has_named(w.types->make(Kd.Meta, type, []), name)
+    }
+    return w.types.kind(type) != Kd.Nominal || w->takes_literal(type, lit, node)
+}
+
+fn (w: mut Program)->all_matchers() List<u32> {
+    if w.matchers != null {
+        return w.matchers.clone()
+    }
+    var out = List<u32>.new()
+    for i in 1..<w.decls.len() {
+        let d: Decl = w.decls[i]
+        if d.node == 0 || (d.kind != Dk.Extension && !d.kind.is_type()) || d.info == 0 {
+            continue
+        }
+        if w.modules[usize(w.module_of(u32(i)))].library {
+            continue
+        }
+        let list: u32 = w.field(w.node(d.node).c, TY_MEMBERS)
+        var some = false
+        for k in 0..<w.p.tree.count(list) {
+            let n: Node = w.node(w.p.tree.item(list, k))
+            some = some || (n.kind == Nk.Function && n.a == W_OP_MATCH)
+        }
+        if !some {
+            continue
+        }
+        for one in w->members_of(w.subject(u32(i)), W_OP_MATCH) {
+            if w.decl(one).kind == Dk.Function && !out.contains(one) {
+                out->push(one)
+            }
+        }
+    }
+    w.matchers = out.clone()
+    return out
+}
+
 fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
@@ -2376,7 +2497,12 @@ fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
                 to = w.unwrapped(to)
             }
         }
-        w->convert(given, to, node)
+        let beside: u32 = w->matched_as(head, type, node)
+        if beside != 0 {
+            w->equal(given, beside, node)
+        } else {
+            w->convert(given, to, node)
+        }
     }
     let range: u32 = w.range_type(node)
     if range != 0 {
@@ -2814,6 +2940,7 @@ fn (w: Program).has_return(list: u32) bool {
         awaits: false,
         returns: false,
         others: false,
+        nothing: false,
     }
     w.scan_list(mut shape, list, true)
     return shape.returns

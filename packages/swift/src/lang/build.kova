@@ -20,21 +20,14 @@ fn (w: mut Program)->builder_has(builder: u32, name: u32) bool {
     var decl: u32 = w.types.at(builder).a
     for {
         w->open(decl)
+        // Its own, or one that a protocol gives it
         if (w.members.get(pair(decl, name)) ?? 0) != 0 {
             return true
-        }
-        w->trace(decl)
-        for i in 0..<w.nominal(decl).conforms.len() {
-            let one: u32 = w.conformances[usize(w.nominal(decl).conforms[i])].protocol
-            w->open(one)
-            if (w.members.get(pair(one, name)) ?? 0) != 0 {
-                return true
-            }
         }
         // A builder that is a class has what the one above it has.
         let above: u32 = w.nominal(decl).superclass
         if w.types.kind(above) != Kd.Nominal {
-            return false
+            return w->has_named(w.types->make(Kd.Meta, builder, []), name)
         }
         decl = w.types.at(above).a
     }
