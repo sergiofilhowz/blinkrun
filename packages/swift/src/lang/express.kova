@@ -2289,6 +2289,8 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             if !w->shape_of(c.node).returns && !w.is_end_reached(w.node(c.node).a) {
                 ends = NEVER_ENDS
             }
+        } else if w.node(c.node).kind == Nk.Closure && !w->shape_of(c.node).single {
+            ends = RETURNED
         }
         let con: Con = Program.plain(Ck.Give, made.result, c.b, 0, ends, c.node)
         w->add(con)

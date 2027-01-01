@@ -10,6 +10,7 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [swift-asn1](https://github.com/apple/swift-asn1) | 1.8.1 | 121 | 121 | 0 | |
 | [swift-atomics](https://github.com/apple/swift-atomics) | 1.3.1 | 1972 | 1972 | 0 | |
 | [swift-collections](https://github.com/apple/swift-collections) | 1.7.8 | 949 | 949 | 0 | |
+| [swift-custom-dump](https://github.com/pointfreeco/swift-custom-dump) | 1.7.3 | 110 | 108 | 2 | One dumps what Apple's `Color` has inside; the other makes an `NSNumber()`, which at Apple's is no object where the type says that there is one |
 | [swift-http-types](https://github.com/apple/swift-http-types) | 1.9.0 | 51 | 51 | 0 | |
 | [swift-identified-collections](https://github.com/pointfreeco/swift-identified-collections) | 1.1.1 | 40 | 40 | 0 | |
 | [swift-log](https://github.com/apple/swift-log) | 1.18.0 | 187 | 187 | 0 | |

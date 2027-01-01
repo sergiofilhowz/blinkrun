@@ -29,6 +29,17 @@ fn (r: mut Runner)->see(low: u64, high: u64) Seen {
     return Seen{ type: type, at: slot }
 }
 
+// Where the value is that the `Any` at an address holds: in it, or in the object that it has.
+fn (r: mut Runner)->inside_any(at: u64) u64 {
+    let low: u64 = raw::get64(at)
+    let high: u64 = raw::get64(at + 8)
+    let type: u32 = r.m.info_types.get(high & ~u64(1)) ?? 0
+    if !r.m.is_class(type) && (high & 1) != 0 && !r.m->is_object_form(type) {
+        return low + u64(r.m->box_at(type))
+    }
+    return at
+}
+
 c fn reflect_kind(_: u64, high: u64) u64 {
     return u64(raw::get32((high & ~u64(1)) + 20))
 }
@@ -283,8 +294,21 @@ fn (r: mut Runner)->put_any(out: u64, type: u32, at: u64) {
         }
         return
     }
-    if l.kind == make::Lk.Weak || l.kind == make::Lk.Unowned {
-        set_words(out, 0, r.m->info(lang::T_VOID))
+    if r.m.kind_of(type) == lang::Kd.Stored && r.m.w.types.part(type, 0) <= lang::STORED_UNSAFE {
+        // `weak`, `unowned`: the object as it is now, if it is still there
+        let slot: u64 = raw::here() + SHOWN + 160
+        let object: u64 = raw::get64(at)
+        var sure: bool = r.m.w.types.part(type, 0) == lang::STORED_UNSAFE
+        raw::set64(slot, 0)
+        raw::set64(slot + 8, 0)
+        if object != 0 && !sure {
+            let count: u32 = raw::get32(object + COUNT)
+            sure = count != 0 && (count < DYING - 0x10000000 || count > DYING + 0x10000000)
+        }
+        if sure {
+            raw::move_bytes(slot, at, u64(l.size))
+        }
+        r->put_any(out, r.m.w.types.at(type).a, slot)
         return
     }
     if r.m.is_class(type) || r.m.is_any_object(type) {
@@ -357,6 +381,10 @@ fn (r: mut Runner)->meta_cast(info: u64, to: u64) u64 {
         return info
     }
     if r.m.kind_of(wanted) == lang::Kd.Any {
+        if r.m.is_any_object(wanted) && !r.m.is_class(type) {
+            // Of the types of an `AnyObject`, only classes
+            return 0
+        }
         if r.m->holds(type, wanted) {
             return info
         }

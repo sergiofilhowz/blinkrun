@@ -140,8 +140,23 @@ public func dlsym(_ from: UnsafeMutableRawPointer!, _ symbol: UnsafePointer<CCha
     let name = String(cString: symbol)
     let whole = from == wholeProgram || from == UnsafeMutableRawPointer(bitPattern: -2)
     if whole, name == "malloc_logger" || name.hasPrefix("swift_task_enqueue") && name.hasSuffix("_hook") { return hook(name) }
+    if whole, name.hasPrefix("$s") {
+        let at = _symbol(name)
+        if at == 1 { unready("dlsym of \(name)") }
+        return UnsafeMutableRawPointer(bitPattern: at)
+    }
     guard let from, from == accessibility else { return nil }
     let get: @convention(c) () -> Int32 = { drawnUp }, put: @convention(c) (Int32) -> Void = { drawnUp = $0 }
     return name == "_AXSAutomationEnabled" ? unsafeBitCast(get, to: UnsafeMutableRawPointer.self) : name == "_AXSSetAutomationEnabled" ? unsafeBitCast(put, to: UnsafeMutableRawPointer.self) : nil
+}
+/// The program is the only one that is loaded.
+public func _dyld_image_count() -> UInt32 { return 1 }
+public func _dyld_get_image_name(_ i: UInt32) -> UnsafePointer<CChar>! { return i == 0 ? UnsafePointer(CommandLine.unsafeArgv[0]) : nil }
+public func _dyld_get_image_header(_ i: UInt32) -> UnsafePointer<mach_header>! { return i == 0 ? unready("_dyld_get_image_header") : nil }
+public func _dyld_get_image_vmaddr_slide(_ i: UInt32) -> Int { return i == 0 ? unready("_dyld_get_image_vmaddr_slide") : 0 }
+public struct mach_header {
+    public var magic: UInt32, cputype: Int32, cpusubtype: Int32, filetype: UInt32, ncmds: UInt32, sizeofcmds: UInt32, flags: UInt32
+    public init() { (magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags) = (0, 0, 0, 0, 0, 0, 0) }
+    public init(magic: UInt32, cputype: Int32, cpusubtype: Int32, filetype: UInt32, ncmds: UInt32, sizeofcmds: UInt32, flags: UInt32) { (self.magic, self.cputype, self.cpusubtype, self.filetype, self.ncmds, self.sizeofcmds, self.flags) = (magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags) }
 }
 @discardableResult public func dlclose(_ library: UnsafeMutableRawPointer!) -> Int32 { return 0 }

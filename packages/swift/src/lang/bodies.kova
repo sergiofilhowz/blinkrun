@@ -1137,7 +1137,11 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
             if wanted == 0 {
                 wanted = w->any_error()
             }
-            let type: u32 = w->solve(n.a, wanted, scope)
+            var type: u32 = w->solve(n.a, wanted, scope)
+            if w.throwing == 0 {
+                // Only calls say more of what they throw.
+                type = w->any_error()
+            }
             w->throws(type)
         }
         Nk.Break, Nk.Continue, Nk.Fallthrough => {}
@@ -1610,13 +1614,20 @@ fn (w: mut Program)->catches(n: Node) Caught {
         w.catching = true
         w.thrown = 0
         w.throwing = 0
+        if n.c != 0 {
+            // `do throws(E)`
+            w.throwing = w->written(n.c)
+        }
     }
     return before
 }
 
 // After it: the type of what its `catch` gets.
 fn (w: mut Program)->caught(before: Caught) u32 {
-    let found: u32 = w.thrown
+    var found: u32 = w.thrown
+    if w.catching && w.throwing != 0 {
+        found = w.throwing
+    }
     w.catching = before.catching
     w.thrown = before.thrown
     w.throwing = before.throwing

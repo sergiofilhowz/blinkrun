@@ -366,6 +366,13 @@ pub fn (m: mut Maker)->clear_place(place: Val, l: Layout) {
 
 // ---- leaving ----
 
+// What is given without a value by a closure that is to give a `Void?`: the nothing that is there.
+fn (m: mut Maker)->settle_nothing(f: Frame) {
+    if f.how == Sh.None && m.w.unwrapped(f.result) == lang::T_VOID {
+        m->settle(m->some(Val.nothing(lang::T_VOID)), f.out)
+    }
+}
+
 fn (m: mut Maker)->return_from(n: lang::Node) {
     let f: Frame = m.frames[m.at]
     let mark: u32 = m.mark()
@@ -388,6 +395,8 @@ fn (m: mut Maker)->return_from(n: lang::Node) {
     if n.a != 0 {
         let v: Val = m->expr_to(n.a, f.result)
         m->settle(v, f.out)
+    } else {
+        m->settle_nothing(f)
     }
     if m.c.ended() {
         m->cut(mark)
@@ -1382,6 +1391,10 @@ fn (m: mut Maker)->run_block(body: u32) Val {
         m->statement(m.w.p.tree.item(list, i))
     }
     let falls: bool = !m.c.ended()
+    if falls {
+        let here: Frame = m.frames[m.at]
+        m->settle_nothing(here)
+    }
     m->close(f.base)
     if falls {
         m.c->jump(exit)

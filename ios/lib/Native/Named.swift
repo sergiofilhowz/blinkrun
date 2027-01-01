@@ -15,6 +15,19 @@ public func _messageHolder(_ object: AnyObject, _ name: String) -> Any.Type? {
     return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self)
 }
 
+/// Where a function of the program is, by the symbol that Apple's compiler would give it: 0 if there is none, 1 if that can't be told.
+@_native("rt.symbol") public func _symbol(_ name: String) -> Int
+
+/// The functions being called, the last one first, a line of each: module, function, address and how far into it
+@_native("rt.calls") public func _calls() -> String
+
+@_native("rt.class_named") func _named(_ name: String) -> Int
+/// The class of this name: `Module.Name`, what `@objc(Name)` says, or one of Apple's in what the program has
+public func _classNamed(_ name: String) -> AnyClass? {
+    let found = _named(name)
+    return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self) as? AnyClass
+}
+
 @_native("rt.opener") func _open(_ out: inout (Any, AnyObject) -> Any?, _ type: Any.Type, _ module: String, _ name: String) -> Bool
 /// What calls a function that is only known as a value of this type: of `name` and the number of its parameters, `name0`, `name1`…, the one
 /// that is generic over their types and then the result's. Nil where the type is no function's, or nobody has written one for so many.

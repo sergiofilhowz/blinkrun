@@ -170,6 +170,9 @@ pub const HOW_FORCED: u8 = 7
 // What a `Give` says of a closure whose end isn't reached
 pub const NEVER_ENDS: u32 = 1
 
+// The same, of one with several statements: an optional of what a `return` has costs nothing.
+pub const RETURNED: u32 = 2
+
 // A chain with a `?` in it ends here; `base` is what it gives before it is made optional
 pub const HOW_CHAIN: u8 = 8
 
@@ -811,6 +814,12 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             if c.d == NEVER_ENDS {
                 // `{ …; throw Bad() }`: whatever is asked for, and nothing if nobody asks.
+                let inner: u32 = w->head(w.unwrapped(b))
+                if w.types.kind(inner) == Kd.Var {
+                    // `T?`: still whatever is asked for, and less than one for a `T`.
+                    w->cost(SC_OPTIONAL)
+                    b = inner
+                }
                 if w.types.kind(b) == Kd.Var {
                     w.s.cons[usize(con)].done = false
                     w->wait_on(con, b)
@@ -840,6 +849,9 @@ fn (w: mut Program)->run(con: u32) bool {
                 w->wait_on(con, a)
                 w->wait_on(con, b)
                 return true
+            }
+            if c.d == RETURNED && w.unwrapped(a) == 0 && w.unwrapped(b) != 0 {
+                b = w->head(w.unwrapped(b))
             }
             if w->must_wait(a, b, Ck.Convert) {
                 w->convert(a, b, c.node)

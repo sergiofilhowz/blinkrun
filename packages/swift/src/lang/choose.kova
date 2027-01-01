@@ -1493,12 +1493,12 @@ fn (w: Program).is_written_as(tuple: u32, call: CallInfo) bool {
 fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
     let call: CallInfo = w.s.calls[usize(c.c)]
     if call.count == 1 {
-        // `UInt8(200)` is the literal, as that type.
+        // `UInt8(200)` is the literal, as that type; and so is `User?(nil)`.
         let arg: ArgInfo = w.s.args[usize(call.first)]
         let given: u32 = w->head(arg.type)
         if arg.label == 0 && w.types.kind(given) == Kd.Var && w.info(given).kind == V_LITERAL {
             let lit: u32 = u32(w.info(given).lit)
-            let plain: bool = lit != LIT_ARRAY && lit != LIT_DICTIONARY && lit != LIT_NIL
+            let plain: bool = lit != LIT_ARRAY && lit != LIT_DICTIONARY
             if (
                 plain
                 && w.types.kind(type) == Kd.Nominal

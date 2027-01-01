@@ -315,13 +315,13 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
         if bind.b != 0 && w->leaves_open(pattern.b, here) {
             // `static let all: Set = […]`
             let whole: u32 = w->type_of_value(decl, bind.b, pattern.b)
-            return w->pattern_part(pattern.a, d.name, whole)
+            return w->part_of_var(d, pattern.a, whole)
         }
         let type: u32 = w->resolve(pattern.b, here)
         if w.node(pattern.b).kind == Nk.TypeForced {
             w.decls[usize(decl)].flags |= D_FORCED
         }
-        return w->pattern_part(pattern.a, d.name, type)
+        return w->part_of_var(d, pattern.a, type)
     }
     if (d.flags & D_WRAPPED) != 0 {
         return w->type_of_wrapped(decl)
@@ -331,7 +331,16 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
         return T_ERROR
     }
     let type: u32 = w->type_of_value(decl, bind.b, 0)
-    return w->pattern_part(bind.a, d.name, type)
+    return w->part_of_var(d, bind.a, type)
+}
+
+// What a variable has of its pattern's: all of it for one without a name.
+fn (w: mut Program)->part_of_var(d: Decl, pattern: u32, type: u32) u32 {
+    let part: u32 = w->pattern_part(pattern, d.name, type)
+    if d.name == W_WILD {
+        return type
+    }
+    return part
 }
 
 // ---- text ----

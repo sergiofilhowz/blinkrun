@@ -453,7 +453,7 @@ fn (w: mut Program)->write_test(decl: u32, suite: String, around: []String, t: m
     }
     one.group = group.clone()
     t.found->push(own one)
-    return "_add(&all, \"${id}\", \"${group}\", [${traits}], _Test(\"${shown}\"${said}) {${head} ${call} })\n"
+    return "_add(&all, \"${id}\", \"${group}\", [${traits}], _WrittenTest(\"${shown}\"${said}) {${head} ${call} })\n"
 }
 
 // `File` of `a/b/File.swift`

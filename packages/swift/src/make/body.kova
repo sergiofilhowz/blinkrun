@@ -1009,7 +1009,8 @@ pub fn (m: mut Maker)->first_value(decl: u32, type: u32, self_type: u32) Val {
     }
     var v: Val = Val.nothing(type)
     let pattern: u32 = m.name_pattern(d.node)
-    if (d.flags & lang::D_WRAPPED) == 0 && m.w.node(pattern).kind == lang::Nk.PatternTuple {
+    let tuple: bool = m.w.node(pattern).kind == lang::Nk.PatternTuple && d.name != lang::W_WILD
+    if (d.flags & lang::D_WRAPPED) == 0 && tuple {
         m->make_whole(decl, self_type)
         let whole: Val = m.whole
         v = m->to_kept(m->tuple_part(whole, pattern, d.name), type)
@@ -2006,6 +2007,7 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
             to = m.w->array(to)
         }
         if args[i].type == to {
+            args[i].place = (flags & lang::ARG_INOUT) != 0
             continue
         }
         if (

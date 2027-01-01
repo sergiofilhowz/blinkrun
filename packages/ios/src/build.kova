@@ -1,4 +1,5 @@
 import ios::library
+import ios::plist
 import ios::project
 import std
 import std::fs
@@ -176,7 +177,14 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
             try copy(one.from, "${into}/${one.to}", io)
         }
     }
-    let info: String = project::info_xml(plan.info)
+    var facts: Map<String, plist::Value> = plan.info.clone()
+    if plan.product == "" && !facts.contains("CFBundleIdentifier") {
+        // Tests without an app are in the tool that runs them.
+        facts->put("CFBundleIdentifier", plist::Value.text("com.apple.dt.xctest.tool"))
+        facts->put("CFBundleName", plist::Value.text("xctest"))
+        facts->put("CFBundleExecutable", plist::Value.text("xctest"))
+    }
+    let info: String = project::info_xml(facts)
     try write_whole("${folder}/Info.plist", info.bytes(), io)
     return folder
 }

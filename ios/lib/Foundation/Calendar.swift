@@ -544,7 +544,9 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
 
 public struct DateComponents: Hashable, Codable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
     public typealias ReferenceType = NSDateComponents
-    public var calendar: Calendar?, timeZone: TimeZone?
+    /// The calendar is always in the time zone that is said.
+    public var calendar: Calendar? { didSet { if let timeZone { calendar?.timeZone = timeZone } } }
+    public var timeZone: TimeZone? { didSet { if let timeZone { calendar?.timeZone = timeZone } } }
     public var era: Int?, year: Int?, month: Int?, day: Int?, hour: Int?, minute: Int?, second: Int?, nanosecond: Int?
     public var weekday: Int?, weekdayOrdinal: Int?, quarter: Int?, weekOfMonth: Int?, weekOfYear: Int?, yearForWeekOfYear: Int?, dayOfYear: Int?
     public var isLeapMonth: Bool?, isRepeatedDay: Bool?
@@ -552,6 +554,7 @@ public struct DateComponents: Hashable, Codable, CustomStringConvertible, Custom
     public init(calendar: Calendar? = nil, timeZone: TimeZone? = nil, era: Int? = nil, year: Int? = nil, month: Int? = nil, day: Int? = nil, hour: Int? = nil, minute: Int? = nil, second: Int? = nil, nanosecond: Int? = nil,
                 weekday: Int? = nil, weekdayOrdinal: Int? = nil, quarter: Int? = nil, weekOfMonth: Int? = nil, weekOfYear: Int? = nil, yearForWeekOfYear: Int? = nil) {
         (self.calendar, self.timeZone, self.era, self.year, self.month, self.day) = (calendar, timeZone, era, year, month, day)
+        if let timeZone { self.calendar?.timeZone = timeZone }
         (self.hour, self.minute, self.second, self.nanosecond) = (hour, minute, second, nanosecond)
         (self.weekday, self.weekdayOrdinal, self.quarter, self.weekOfMonth, self.weekOfYear, self.yearForWeekOfYear) = (weekday, weekdayOrdinal, quarter, weekOfMonth, weekOfYear, yearForWeekOfYear)
     }
@@ -645,12 +648,85 @@ public let NSDateComponentUndefined = Int.max
 extension DateComponents: ObjectBridged { public func _bridgeToObjectiveC() -> NSDateComponents { NSDateComponents(self) }; public static func from(_ o: NSDateComponents) -> DateComponents? { o.held } }
 
 open class NSCalendar: NSObject, NSCopying, @unchecked Sendable {
-    let held: Calendar
+    var held: Calendar
     init(_ c: Calendar) { held = c }
-    public func copy(with zone: NSZone? = nil) -> Any { self }
+    public init?(calendarIdentifier: Identifier) {
+        guard let i = Calendar.Identifier.allNamed[calendarIdentifier.rawValue] else { return nil }
+        held = Calendar(identifier: i)
+    }
+    public func copy(with zone: NSZone? = nil) -> Any { NSCalendar(held) }
     open class var current: Calendar { .current }
+    open class var autoupdatingCurrent: Calendar { .autoupdatingCurrent }
+    open var calendarIdentifier: Identifier { Identifier(rawValue: Calendar.Identifier.allNamed.first { $0.value == held.identifier }!.key) }
+    open var locale: Locale? { get { held.locale } set { held.locale = newValue } }
+    open var timeZone: TimeZone { get { held.timeZone } set { held.timeZone = newValue } }
+    open var firstWeekday: Int { get { held.firstWeekday } set { held.firstWeekday = newValue } }
+    open var minimumDaysInFirstWeek: Int { get { held.minimumDaysInFirstWeek } set { held.minimumDaysInFirstWeek = newValue } }
+    open var monthSymbols: [String] { held.monthSymbols }
+    open var shortMonthSymbols: [String] { held.shortMonthSymbols }
+    open var veryShortMonthSymbols: [String] { held.veryShortMonthSymbols }
+    open var standaloneMonthSymbols: [String] { held.standaloneMonthSymbols }
+    open var shortStandaloneMonthSymbols: [String] { held.shortStandaloneMonthSymbols }
+    open var veryShortStandaloneMonthSymbols: [String] { held.veryShortStandaloneMonthSymbols }
+    open var weekdaySymbols: [String] { held.weekdaySymbols }
+    open var shortWeekdaySymbols: [String] { held.shortWeekdaySymbols }
+    open var veryShortWeekdaySymbols: [String] { held.veryShortWeekdaySymbols }
+    open var standaloneWeekdaySymbols: [String] { held.standaloneWeekdaySymbols }
+    open var shortStandaloneWeekdaySymbols: [String] { held.shortStandaloneWeekdaySymbols }
+    open var veryShortStandaloneWeekdaySymbols: [String] { held.veryShortStandaloneWeekdaySymbols }
+    open var quarterSymbols: [String] { held.quarterSymbols }
+    open var shortQuarterSymbols: [String] { held.shortQuarterSymbols }
+    open var standaloneQuarterSymbols: [String] { held.standaloneQuarterSymbols }
+    open var shortStandaloneQuarterSymbols: [String] { held.shortStandaloneQuarterSymbols }
+    open var eraSymbols: [String] { held.eraSymbols }
+    open var longEraSymbols: [String] { held.longEraSymbols }
+    open var amSymbol: String { held.amSymbol }
+    open var pmSymbol: String { held.pmSymbol }
+    open func date(from c: DateComponents) -> Date? { held.date(from: c) }
+    open func components(_ u: Unit, from d: Date) -> DateComponents { held.dateComponents(u.components, from: d) }
+    open func components(_ u: Unit, from a: Date, to b: Date, options: Options = []) -> DateComponents { options.plain(); return held.dateComponents(u.components, from: a, to: b) }
+    open func components(_ u: Unit, from a: DateComponents, to b: DateComponents, options: Options = []) -> DateComponents { options.plain(); return held.dateComponents(u.components, from: a, to: b) }
+    open func components(in z: TimeZone, from d: Date) -> DateComponents { held.dateComponents(in: z, from: d) }
+    open func component(_ u: Unit, from d: Date) -> Int { held.component(u.component, from: d) }
+    open func date(byAdding u: Unit, value: Int, to d: Date, options: Options = []) -> Date? { held.date(byAdding: u.component, value: value, to: d, wrappingComponents: options.wraps()) }
+    open func date(byAdding c: DateComponents, to d: Date, options: Options = []) -> Date? { held.date(byAdding: c, to: d, wrappingComponents: options.wraps()) }
+    open func date(bySettingHour h: Int, minute m: Int, second s: Int, of d: Date, options: Options = []) -> Date? { options.plain(); return held.date(bySettingHour: h, minute: m, second: s, of: d) }
+    open func startOfDay(for d: Date) -> Date { held.startOfDay(for: d) }
+    open func range(of a: Unit, in b: Unit, for d: Date) -> NSRange { held.range(of: a.component, in: b.component, for: d).map { NSRange($0) } ?? NSRange(location: NSNotFound, length: NSNotFound) }
+    open func minimumRange(of u: Unit) -> NSRange { held.minimumRange(of: u.component).map { NSRange($0) } ?? NSRange(location: NSNotFound, length: NSNotFound) }
+    open func maximumRange(of u: Unit) -> NSRange { held.maximumRange(of: u.component).map { NSRange($0) } ?? NSRange(location: NSNotFound, length: NSNotFound) }
+    open func ordinality(of a: Unit, in b: Unit, for d: Date) -> Int { held.ordinality(of: a.component, in: b.component, for: d) ?? NSNotFound }
+    open func compare(_ a: Date, to b: Date, toUnitGranularity u: Unit) -> ComparisonResult { held.compare(a, to: b, toGranularity: u.component) }
+    open func isDate(_ a: Date, equalTo b: Date, toUnitGranularity u: Unit) -> Bool { held.isDate(a, equalTo: b, toGranularity: u.component) }
+    open func isDate(_ a: Date, inSameDayAs b: Date) -> Bool { held.isDate(a, inSameDayAs: b) }
+    open func isDateInToday(_ d: Date) -> Bool { held.isDateInToday(d) }
+    open func isDateInYesterday(_ d: Date) -> Bool { held.isDateInYesterday(d) }
+    open func isDateInTomorrow(_ d: Date) -> Bool { held.isDateInTomorrow(d) }
+    open func isDateInWeekend(_ d: Date) -> Bool { held.isDateInWeekend(d) }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSCalendar)?.held == held }
     open override var hash: Int { held.hashValue }
+}
+extension NSCalendar {
+    @_foreign("NSCalendarIdentifier") public struct Identifier: NamedText, Hashable, Sendable {
+        public let rawValue: String
+        public init(_ s: String) { rawValue = s }
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public static let gregorian = Self("gregorian"), buddhist = Self("buddhist"), chinese = Self("chinese"), coptic = Self("coptic"), ethiopicAmeteMihret = Self("ethiopic"), ethiopicAmeteAlem = Self("ethiopic-amete-alem"), hebrew = Self("hebrew"), ISO8601 = Self("iso8601"), indian = Self("indian")
+        public static let islamic = Self("islamic"), islamicCivil = Self("islamic-civil"), islamicTabular = Self("islamic-tbla"), islamicUmmAlQura = Self("islamic-umalqura"), japanese = Self("japanese"), persian = Self("persian"), republicOfChina = Self("roc")
+    }
+    @_foreign("NSCalendarOptions") public struct Options: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let wrapComponents = Self(rawValue: 1), matchStrictly = Self(rawValue: 2), searchBackwards = Self(rawValue: 4), matchPreviousTimePreservingSmallerUnits = Self(rawValue: 256), matchNextTimePreservingSmallerUnits = Self(rawValue: 512), matchNextTime = Self(rawValue: 1024), matchFirst = Self(rawValue: 4096), matchLast = Self(rawValue: 8192)
+        func plain() { if !isEmpty { unready("NSCalendar.Options \(rawValue) here") } }
+        func wraps() -> Bool { if !isSubset(of: .wrapComponents) { unready("NSCalendar.Options \(rawValue) here") }; return contains(.wrapComponents) }
+    }
+}
+extension Calendar.Identifier {
+    static let allNamed: [String: Calendar.Identifier] = [
+        "gregorian": .gregorian, "buddhist": .buddhist, "chinese": .chinese, "coptic": .coptic, "ethiopic": .ethiopicAmeteMihret, "ethiopic-amete-alem": .ethiopicAmeteAlem, "hebrew": .hebrew, "iso8601": .iso8601, "indian": .indian,
+        "islamic": .islamic, "islamic-civil": .islamicCivil, "islamic-tbla": .islamicTabular, "islamic-umalqura": .islamicUmmAlQura, "japanese": .japanese, "persian": .persian, "roc": .republicOfChina,
+    ]
 }
 extension Calendar: ObjectBridged { public func _bridgeToObjectiveC() -> NSCalendar { NSCalendar(self) }; public static func from(_ o: NSCalendar) -> Calendar? { o.held } }
 extension NSNotification.Name {

@@ -16,6 +16,12 @@ public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConver
 public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
 public func NSStringFromSelector(_ selector: Selector) -> String { selector.name }
 
+extension NSObjectProtocol {
+    @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
+        guard let object = self as? NSObject else { unready("perform of what isn't an NSObject") }
+        return object.perform(selector, with: a, with: b)
+    }
+}
 extension NSObject {
     @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>? {
         selector.send(to: self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }

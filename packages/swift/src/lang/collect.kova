@@ -569,7 +569,30 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
         ) {
             flags |= D_TRACKED
         }
+        if parent == 0 && b.b != 0 && w.names_nothing(b.a) {
+            // `let _ = f()` of a file: what is found out of it, and made where the program comes
+            // by.
+            w->declare(Dk.Var, bind, W_WILD, n.b, parent, file, flags)
+            continue
+        }
         w->declare_pattern(b.a, bind, n.b, parent, file, flags)
+    }
+}
+
+fn (w: Program).names_nothing(pattern: u32) bool {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.PatternHole => return true
+        Nk.PatternTyped => return w.names_nothing(n.a)
+        Nk.PatternTuple => {
+            for item in w.p.tree.items(n.a) {
+                if !w.names_nothing(w.node(item).b) {
+                    return false
+                }
+            }
+            return true
+        }
+        _ => return false
     }
 }
 

@@ -1224,7 +1224,13 @@ fn (w: mut Program)->pass_closure(node: u32, n: Node, f: mut Walk) {
             dead = dead || w->holds_empty(w.types.param(fact.type, i))
         }
     }
-    let falls: bool = result == 0 || (fact.flags & FACT_BUILT) != 0 || w.is_one_value(block)
+    // `() -> Void?`: its end gives the nothing that is there.
+    let falls: bool = (
+        result == 0
+        || w.unwrapped(result) == T_VOID
+        || (fact.flags & FACT_BUILT) != 0
+        || w.is_one_value(block)
+    )
     let late: Late = w->pass_inside(block, result, falls, dead, mut f)
     w->use_late(late, node, mut f)
 }

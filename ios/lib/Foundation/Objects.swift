@@ -30,6 +30,7 @@ func className(_ type: Any.Type) -> String {
     return name.utf8.starts(with: own.utf8.prefix(module)) ? String(decoding: name.utf8.dropFirst(module), as: UTF8.self) : name
 }
 public func NSStringFromClass(_ type: AnyClass) -> String { className(type) }
+public func NSClassFromString(_ name: String) -> AnyClass? { _classNamed(name) }
 
 open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConvertible, CustomDebugStringConvertible {
     public init() {}
@@ -241,6 +242,8 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
         (kind, bits) = (68, 0)
         super.init(holding: decimal)
     }
+    /// Apple's gives no object, where the type says that there is one.
+    public convenience init() { unready("NSNumber() without a value") }
     public convenience init(value: Bool) { self.init(kind: "B", bits: value ? 1 : 0) }
     public convenience init(value: Int8) { self.init(kind: "c", bits: UInt64(bitPattern: Int64(value))) }
     public convenience init(value: UInt8) { self.init(kind: "C", bits: UInt64(value)) }
