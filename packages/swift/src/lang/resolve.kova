@@ -93,6 +93,52 @@ fn (w: Program).is_public(decl: u32) bool {
     return d.kind == Dk.Generic || d.kind == Dk.Associated || d.kind == Dk.Module
 }
 
+// Where something that is said in `ctx` stands.
+fn (w: Program).place_in(ctx: u32) u32 {
+    if ctx == w.s.ctx && w.s.place != 0 {
+        return w.s.place
+    }
+    return w.place_around(ctx, 0)
+}
+
+// Where a declaration stands, for what is around it.
+fn (w: Program).place_around(decl: u32, place: u32) u32 {
+    if decl == 0 || w.decl(decl).node == 0 {
+        return place
+    }
+    return w.node(w.decl(decl).node).at
+}
+
+// The type of this name right inside of a declaration. Those of a function are only seen from the
+// statements that they are beside.
+fn (w: Program).type_inside(decl: u32, name: u32, file: u32, place: u32) u32 {
+    let head: u32 = w.nested.get(pair(decl, name)) ?? 0
+    if head != 0 && w.beside.contains(head) {
+        return w.nearest_local(head, place)
+    }
+    return w.visible_type(head, file)
+}
+
+// Of the types of this name in a function, the one whose statements are nearest around a place.
+fn (w: Program).nearest_local(head: u32, place: u32) u32 {
+    var best: u32 = 0
+    var size: u64 = 0xFFFFFFFF
+    var at: u32 = head
+    for at != 0 {
+        let known: ?u64 = w.beside.get(at)
+        if known != null {
+            let first: u64 = known >> 32
+            let end: u64 = known & 0xFFFFFFFF
+            if first <= u64(place) && u64(place) <= end && end - first < size {
+                best = at
+                size = end - first
+            }
+        }
+        at = w.decl(at).next
+    }
+    return best
+}
+
 // The first of a chain of declarations that is a type and can be seen. One that holds only at times
 // comes after the others.
 fn (w: Program).visible_type(head: u32, file: u32) u32 {
@@ -151,11 +197,12 @@ pub fn (w: Program).only_by_name(module: u32, file: u32) bool {
 // The declaration of the type `name` as seen from inside of `ctx`, or 0.
 pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
     var at: u32 = ctx
+    var place: u32 = w.place_in(ctx)
     // What a protocol asks of a type of ours: a name around that type goes before it.
     var asked: u32 = 0
     for at != 0 {
         let d: Decl = w.decl(at)
-        var found: u32 = w.visible_type(w.nested.get(pair(at, name)) ?? 0, file)
+        var found: u32 = w.type_inside(at, name, file, place)
         // `class A<C: P>: B<C.Key>`: what `C` is comes before what `A` has from above.
         let early: bool = (
             d.kind.is_type()
@@ -191,6 +238,7 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         if found != 0 {
             return found
         }
+        place = w.place_around(at, place)
         at = d.parent
     }
     if asked != 0 {

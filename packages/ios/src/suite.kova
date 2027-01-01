@@ -459,6 +459,10 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         try say("  ${one}\n", io)
     }
     try make_folder(o.output, io)
+    if !workers::keep_file("${o.output}/lock", false) {
+        try say("  waiting for the `blinkrun ios` that writes ${o.output}\n", io)
+        if !workers::keep_file("${o.output}/lock", true) {}
+    }
     let built: Built = try build_tests(plan, o.output, io)
     let b: App = built.app.clone()
     let chosen: List<usize> = try o.chosen(b.cases)

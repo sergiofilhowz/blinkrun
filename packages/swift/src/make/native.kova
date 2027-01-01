@@ -823,6 +823,7 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
         "error_code" => return m->error_code(x[0], result)
         "identity" => return Val.words(result, [a])
         "name" => return m->ask_runtime("type_name", x, result)
+        "sort" => return Val.words(result, [m.c->number(i64(m.sort_of(t)))])
         "address" => return Val.words(result, [m->address_of(m->in_memory(args[0]))])
         "type_of" => return m->dynamic_type(x[0])
         "trap" => {

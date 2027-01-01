@@ -14,10 +14,14 @@ mkdir -p "$out"
 names=("$@")
 if [ $# -eq 0 ]; then
     for file in *.c; do names+=("${file%.c}"); done
+    for folder in */; do names+=("${folder%/}"); done
 fi
 
 run() {
-    (ulimit -f 100000; timeout -k 2 "${LIMIT:-20}" "$cc" --lib=../../../../ios/lib/C "$1.c" >"$out/$1.out" 2>"$out/$1.err" </dev/null
+    # A folder is a program of several files.
+    local files=("$1.c")
+    if [ -d "$1" ]; then files=("$1"/*.c); fi
+    (ulimit -f 100000; timeout -k 2 "${LIMIT:-20}" "$cc" --lib=../../../../ios/lib/C "${files[@]}" >"$out/$1.out" 2>"$out/$1.err" </dev/null
         echo "exit $?" >>"$out/$1.out")
 }
 

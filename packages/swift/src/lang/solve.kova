@@ -270,6 +270,8 @@ pub struct Solver {
     goes: bool,
     pub scope: u32,
     pub ctx: u32,
+    // Where the statement of `ctx` that is being looked at begins; 0: none of them
+    pub place: u32,
     // While a chain of members and calls is read: what its `.x` is a member of, and whether it has
     // a `?`
     implicit: u32,
@@ -306,6 +308,7 @@ pub fn Solver.new(base: u32) Solver {
         goes: false,
         scope: 0,
         ctx: 0,
+        place: 0,
         implicit: 0,
         chained: false,
         as_base: false,

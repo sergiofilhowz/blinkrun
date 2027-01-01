@@ -74,6 +74,16 @@ public class CGPath: Hashable, @unchecked Sendable {
     }
 
     public var isEmpty: Bool { steps.isEmpty }
+    /// Whether it is one rectangle whose sides go with the axes, and which one.
+    public func isRect(_ r: UnsafeMutablePointer<CGRect>?) -> Bool {
+        if steps.contains(where: { step in switch step { case .curve, .quad: true; default: false } }) { return false }
+        let parts = flat()
+        guard parts.count == 1, var p = parts.first else { return false }
+        if p.count == 5, p[0] == p[4] { p.removeLast() }
+        guard p.count == 4, p[0].x == p[1].x && p[1].y == p[2].y && p[2].x == p[3].x && p[3].y == p[0].y || p[0].y == p[1].y && p[1].x == p[2].x && p[2].y == p[3].y && p[3].x == p[0].x else { return false }
+        r?.pointee = Self.box(p)
+        return true
+    }
     public var currentPoint: CGPoint { now }
     public var boundingBox: CGRect { Self.box(steps.flatMap { step -> [CGPoint] in
         switch step {
@@ -92,7 +102,7 @@ public class CGPath: Hashable, @unchecked Sendable {
         return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
     /// The outline as straight lines, one list for each part.
-    public func flat(pieces: Int = 24) -> [[CGPoint]] {
+    public func flat(pieces: Int = 24, ofQuads: Int? = nil) -> [[CGPoint]] {
         var out: [[CGPoint]] = [], from = CGPoint.zero, begin = CGPoint.zero
         func to(_ p: CGPoint) { if out.isEmpty { out.append([from]) }; out[out.count - 1].append(p); from = p }
         for step in steps {
@@ -100,7 +110,7 @@ public class CGPath: Hashable, @unchecked Sendable {
             case .move(let p): out.append([p]); (from, begin) = (p, p)
             case .line(let p): to(p)
             case .quad(let p, let c):
-                let a = from
+                let a = from, pieces = ofQuads ?? pieces
                 for i in 1...pieces { let t = CGFloat(i) / CGFloat(pieces), u = 1 - t; to(CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * p.x, y: u * u * a.y + 2 * u * t * c.y + t * t * p.y)) }
             case .curve(let c, let d, let p):
                 let a = from
