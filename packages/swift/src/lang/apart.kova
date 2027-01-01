@@ -226,12 +226,27 @@ fn add_scores(a: u64, b: u64) u64 {
     return out
 }
 
+// How many conditions the largest one has
+fn (g: Groups).largest() usize {
+    var sizes = List<usize>.filled(g.count + 1, 0)
+    var most: usize = 0
+    for of in g.cons {
+        if of != 0 {
+            sizes[usize(of)] += 1
+            most = math::max(most, sizes[usize(of)])
+        }
+    }
+    return most
+}
+
 // So many open conditions make it worth while to look for groups before a variable is given a type.
 const MANY_OPEN: usize = 60
 
 // `[.a("x"), .b("y"), …] + more()`, once it is known what is in the list: a hundred elements have
 // nothing to do with each other, and a way more for one of them isn't tried with all the ways of
-// the others. What is of one piece is asked again after one variable more, then after two, four…
+// the others. To break a small piece off a large one brings nothing: what that costs isn't known
+// then while the large one is looked at. What is of one piece is asked again after one variable
+// more, then after two, four…
 fn (w: mut Program)->search_parts(step: Step) ?bool {
     if w.s.rest > 0 {
         w.s.rest -= 1
@@ -245,7 +260,7 @@ fn (w: mut Program)->search_parts(step: Step) ?bool {
         return null
     }
     let g: Groups = w.apart_groups()
-    if g.count >= 2 {
+    if g.count >= 2 && g.largest() * 2 <= open {
         let each: ?bool = w->search_groups(g, step)
         if each != null {
             return each
