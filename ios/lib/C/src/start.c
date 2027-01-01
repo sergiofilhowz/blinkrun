@@ -6,7 +6,13 @@
 #include <string.h>
 #include <unistd.h>
 
-int errno;
+// What Swift calls `errno` is the same.
+#ifdef __IN_SWIFT
+int *__error(void) { return __native_errno(); }
+#else
+static int error;
+int *__error(void) { return &error; }
+#endif
 char **environ;
 
 int main(int argc, char **argv, char **envp);
