@@ -68,7 +68,7 @@ extension Trait where Self == IssueHandlingTrait {
 /// `@Tag static var slow: Self`: the variable is a tag by itself, called as it is.
 @propertyWrapper public struct Tag: Hashable, Comparable, Sendable, Codable, CustomStringConvertible {
     private let name: String
-    public init(_ of: String = #function) { name = of }
+    public init(_ path: String = #_sourceText) { name = path.hasPrefix("Tag.") ? String(path.dropFirst(4)) : path }
     public var wrappedValue: Tag { self }
     public var description: String { ".\(name)" }
     public static func < (a: Tag, b: Tag) -> Bool { a.name < b.name }

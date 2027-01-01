@@ -12,6 +12,8 @@ pub struct TestCase {
     pub new: bool,
     pub path: String,
     pub line: usize,
+    // Of a suite that is `.serialized`, which may change what all tests share
+    pub apart: bool,
 }
 
 struct Testing {
@@ -155,7 +157,7 @@ fn (w: Program).spelled(name: u32) String {
 }
 
 // `Outer.Inner`
-fn (w: Program).path_of(decl: u32) String {
+pub fn (w: Program).path_of(decl: u32) String {
     let d: Decl = w.decl(decl)
     if d.kind == Dk.Extension {
         return w.path_of(d.info)
@@ -310,6 +312,7 @@ fn (w: Program).case_at(d: Decl, name: String, group: String, new: bool) TestCas
         new: new,
         path: own path,
         line: line,
+        apart: false,
     }
 }
 
@@ -336,10 +339,13 @@ fn (w: mut Program)->write_suite(place: u32, t: mut Testing) {
     let path: String = w.path_of(type)
     // What is said of the suites that it is in, from the outermost one on
     var around = List<String>.new()
+    var apart = false
     var at: u32 = type
     for at != 0 && w.decl(at).kind != Dk.Module {
         if w.decl(at).kind.is_type() && w.has_attribute(w.decl(at).mods, W_BIG_SUITE) {
             w->write_traits(at)
+            let said: String = w.attribute_words(w.attribute_of(w.decl(at).mods, W_BIG_SUITE))
+            apart = apart || said.contains(".serialized")
             around->insert_at(0, "${w.path_of(at)}._suite")
         } else if w.decl(at).kind.is_type() {
             around->insert_at(0, "_TestSuite(\"${w.path_of(at)}\")")
@@ -350,6 +356,7 @@ fn (w: mut Program)->write_suite(place: u32, t: mut Testing) {
     for one in w->written_functions(type) {
         if w.decl(one).parent == place && w.has_attribute(w.decl(one).mods, W_BIG_TEST) {
             text->append(w->write_test(one, path, around, mut t))
+            t.found[t.found.len() - 1].apart = apart
         }
     }
     let n: usize = t.count

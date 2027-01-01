@@ -551,7 +551,13 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
     let n: lang::Node = m.w.node(p.value)
     if n.kind == lang::Nk.MacroUse {
         // `#line` is that of the caller.
-        return m->place_value(n.a, type)
+        let whose: u32 = m.caller
+        if whose == 0 {
+            m.caller = m.node
+        }
+        let v: Val = m->place_value(n.a, type)
+        m.caller = whose
+        return v
     }
     m->check(r.decl)
     let at: usize = m.at

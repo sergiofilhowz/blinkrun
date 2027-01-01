@@ -257,8 +257,11 @@ fn (m: mut Maker)->noticed(node: u32, v: Val) Val {
         if m.noting[i].node == node {
             let home: Val = m.noting[i].home
             let kept: Val = m->steady(v)
+            // It stays whose it is: the home has a copy.
+            var lent: Val = kept
+            lent.end = 0
             let to: u32 = m.w.unwrapped(home.type)
-            m->settle(m->some(m->convert(kept, to)), home)
+            m->settle(m->some(m->convert(lent, to)), home)
             return kept
         }
     }
