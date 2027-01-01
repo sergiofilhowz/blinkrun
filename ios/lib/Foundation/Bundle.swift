@@ -75,13 +75,18 @@ open class Bundle: NSObject, @unchecked Sendable {
     open lazy var preferredLocalizations: [String] = {
         // What is in Base is in the language that the app was written in, and there is no folder for that one then.
         let own = localizations.contains("Base") ? developmentLocalization.map { [$0] } ?? [] : []
-        let all = localizations.filter { $0 != "Base" }, found = Bundle.preferredLocalizations(from: own.filter { !all.contains($0) } + all)
-        return found.isEmpty ? developmentLocalization.map { [$0] } ?? [] : found
+        let all = localizations.filter { $0 != "Base" }
+        // What is said in an app is in one language: its bundles have that of the whole, whatever else they could say.
+        let app = Bundle.main, wanted = self === app || app.localizations.isEmpty || app.infoDictionary?["CFBundleAllowMixedLocalizations"] as? Bool == true ? Locale.preferredLanguages : Bundle.main.preferredLocalizations
+        return Bundle.matched(own.filter { !all.contains($0) } + all, wanted) ?? (developmentLocalization ?? all.first).map { [$0] } ?? []
     }()
+    /// The one that a language's people would read, or that it was written in.
+    func language(for l: Locale) -> String? { Bundle.matched(localizations.filter { $0 != "Base" }, [l.identifier])?.first ?? developmentLocalization }
     open class func preferredLocalizations(from all: [String]) -> [String] { preferredLocalizations(from: all, forPreferences: nil) }
-    open class func preferredLocalizations(from all: [String], forPreferences wanted: [String]?) -> [String] {
+    open class func preferredLocalizations(from all: [String], forPreferences wanted: [String]?) -> [String] { matched(all, wanted ?? Locale.preferredLanguages) ?? [all.first ?? "en"] }
+    private static func matched(_ all: [String], _ wanted: [String]) -> [String]? {
         func parts(_ s: String) -> [String] { let l = LocaleData.of(s); return LocaleData.likely(l.language ?? "en", l.script, l.region) }
-        for w in wanted ?? Locale.preferredLanguages {
+        for w in wanted {
             let p = parts(w)
             if let one = all.first(where: { $0.replacingOccurrences(of: "_", with: "-") == w.replacingOccurrences(of: "_", with: "-") }) ?? all.first(where: { let q = parts($0); return q == p }) ?? all.first(where: { let q = parts($0); return q[0] == p[0] && q[1] == p[1] }) {
                 // The language with no place is there for what this one lacks.
@@ -89,7 +94,7 @@ open class Bundle: NSObject, @unchecked Sendable {
                 return parts(one) != p && base != one && all.contains(base) ? [one, base] : [one]
             }
         }
-        return [all.first ?? "en"]
+        return nil
     }
 
     // MARK: Files
@@ -98,7 +103,9 @@ open class Bundle: NSObject, @unchecked Sendable {
     private func folders(_ sub: String?, _ language: String?) -> [String] {
         let under = sub.map { $0.isEmpty ? "" : "/" + $0 } ?? ""
         if let language { return [bundlePath + under + "/\(language).lproj"] }
-        return [bundlePath + under] + preferredLocalizations.map { bundlePath + under + "/\($0).lproj" } + [bundlePath + under + "/Base.lproj"]
+        // What a language lacks is there in the one that the app was written in.
+        let all = preferredLocalizations, last = developmentLocalization.flatMap { all.contains($0) ? nil : $0 }
+        return [bundlePath + under] + (all + [last, "Base"].compactMap { $0 }).map { bundlePath + under + "/\($0).lproj" }
     }
     open func path(forResource name: String?, ofType ext: String?, inDirectory sub: String?, forLocalization language: String?) -> String? {
         let e = ext.map { $0.isEmpty ? "" : $0.hasPrefix(".") ? $0 : "." + $0 } ?? ""
@@ -139,7 +146,7 @@ open class Bundle: NSObject, @unchecked Sendable {
     private(set) lazy var worded = localizations.contains { l in _native_list("\(bundlePath)/\(l).lproj").contains { $0.hasSuffix(".strings") && $0 != "InfoPlist.strings" || $0.hasSuffix(".stringsdict") } }
     func entry(_ k: String, _ name: String?, _ language: String?) -> Wording? {
         switch table(name.map { $0.isEmpty ? "Localizable" : $0 } ?? "Localizable", language)[k] {
-        case let s as String: Wording(format: s, forms: [:])
+        case let s as String: s.isEmpty ? nil : Wording(format: s, forms: [:])
         case let d as [String: Any]: (d["NSStringLocalizedFormatKey"] as? String).map { Wording(format: $0, forms: d) }
         default: nil
         }
