@@ -145,6 +145,8 @@ import XCTest
             try same(.windowBackground, .systemBackground, "a window")
             try same(.selection, .systemOrange, "what is chosen")
             try same(.foreground.secondary, .systemPurple, "the second of two that were said")
+            try same(.foreground.quaternary, .systemPurple, "and the last one for all levels below")
+            try same(.secondary, .systemGreen.withAlphaComponent(0.5), "a paler first")
             try same(Color.red.secondary, .systemRed.withAlphaComponent(0.5), "a level below a colour")
         }
     }
