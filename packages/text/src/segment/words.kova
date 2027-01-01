@@ -1,6 +1,7 @@
 // Words by UAX #29 with ICU's changes and Chromium's: a full stop or a colon between letters cuts
 // (`example.com` is three pieces), Hangul doesn't join other letters, and Han and kana join
-// nothing. On an iPhone a full stop between letters cuts nothing, as UAX #29 has it.
+// nothing. On an iPhone a full stop between letters cuts nothing, as UAX #29 has it, and words of
+// Han and kana are told (`phones.kova`).
 
 import text::unicode
 import text::utf16
@@ -205,9 +206,15 @@ fn (last: Piece).ends_word(length: usize) bool {
     }
 }
 
-fn words_of<T>(text: []T, is_phone: bool, read: fn([]T, usize) utf16::Decoded) List<Word> {
-    let pieces: List<Piece> = word_pieces(text, is_phone, read)
-    let meetings: List<usize> = word_meetings(text, read)
+fn parts(pieces: []Piece, at: usize, starts: []bool, regional_before: usize) bool {
+    if at < starts.len() && is_eastern(pieces[at].class) {
+        return starts[at]
+    }
+    return !stays_together(pieces, at, regional_before)
+}
+
+// `starts` says it of the letters of Han and kana that words begin with them, on an iPhone.
+fn words_of(pieces: []Piece, meetings: []usize, starts: []bool) List<Word> {
     var met: usize = 0
     var out = List<Word>.new()
     var regional: usize = 0
@@ -217,7 +224,7 @@ fn words_of<T>(text: []T, is_phone: bool, read: fn([]T, usize) utf16::Decoded) L
             met += 1
             out->push(Word{ end: pieces[i - 1].end, word_like: true })
             length = 0
-        } else if i > 0 && !stays_together(pieces, i, regional) {
+        } else if i > 0 && parts(pieces, i, starts, regional) {
             out->push(Word{ end: pieces[i - 1].end, word_like: pieces[i - 1].ends_word(length) })
             length = 0
         }
@@ -237,13 +244,19 @@ fn words_of<T>(text: []T, is_phone: bool, read: fn([]T, usize) utf16::Decoded) L
 
 // The words of a text and what stands between them, one after another.
 pub fn words(units: []u16) List<Word> {
-    return words_of(units, false, unit_at)
+    return words_of(word_pieces(units, false, unit_at), word_meetings(units, false, unit_at), [])
 }
 
 pub fn phone_words(units: []u16) List<Word> {
-    return words_of(units, true, unit_at)
+    let pieces: List<Piece> = word_pieces(units, true, unit_at)
+    let starts: List<bool> = eastern_starts(units, pieces)
+    return words_of(pieces, word_meetings(units, true, unit_at), starts)
 }
 
 pub fn words_text(text: String) List<Word> {
-    return words_of(text.bytes(), false, utf16::decode_at)
+    return words_of(
+        word_pieces(text.bytes(), false, utf16::decode_at),
+        word_meetings(text.bytes(), false, utf16::decode_at),
+        [],
+    )
 }

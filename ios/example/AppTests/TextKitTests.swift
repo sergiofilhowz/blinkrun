@@ -1,3 +1,4 @@
+import NaturalLanguage
 import XCTest
 
 /// Text that an app lays out itself, with either of UIKit's two ways, and where lines and words end.
@@ -212,7 +213,34 @@ import XCTest
             return all
         }
         XCTAssertEqual(tokens("Hello, big world.", kCFStringTokenizerUnitWord), ["Hello", "big", "world"])
-        XCTAssertEqual(tokens("ภาษาไทยง่าย", kCFStringTokenizerUnitWord), ["ภาษา", "ไทย", "ง่าย"])
+        XCTAssertEqual(tokens("ภาษาไทยง่าย", kCFStringTokenizerUnitWord), ["ภาษาไทย", "ง่าย"])
+    }
+    /// Each as a simulator of iOS 27.2 cuts it.
+    func testWordsAreFoundWithoutBlanksAndTagged() {
+        func words(_ s: String) -> String {
+            let t = NLTokenizer(unit: .word)
+            t.string = s
+            return t.tokens(for: s.startIndex..<s.endIndex).map { s[$0] }.joined(separator: "|")
+        }
+        for s in ["新しい|メッセージ|が|届き|まし|た", "彼女|は|毎朝|コーヒー|を|飲み|ながら|新聞|を|読む", "今天|天气|很|好", "中华|人民|共和国|成立|于|1949|年", "กรุณา|ใส่|รหัสผ่าน", "วันนี้|อากาศ|ดีมาก", "안녕하세요|세계"] {
+            XCTAssertEqual(words(s.replacingOccurrences(of: s.hasPrefix("안") ? "" : "|", with: "").replacingOccurrences(of: "|", with: " ")), s)
+        }
+        let s = "It's 3.50 (or 2 €). 😀 Mail a@b.co\nok"
+        XCTAssertEqual(words(s), "It's|3.50|or|2|😀|Mail|a|b|co|ok")
+        var kinds: [UInt] = []
+        let t = NLTokenizer(unit: .word)
+        t.string = s
+        t.enumerateTokens(in: s.startIndex..<s.endIndex) { kinds.append($1.rawValue); return true }
+        XCTAssertEqual(kinds, [0, 3, 0, 1, 4, 0, 0, 0, 0, 0])
+        let g = NLTagger(tagSchemes: [.tokenType, .language, .script])
+        g.string = "It's 2 €. 😀"
+        func tags(_ k: NLTagScheme, _ u: NLTokenUnit = .word, _ o: NLTagger.Options = []) -> [String] { let s = g.string!; return g.tags(in: s.startIndex..<s.endIndex, unit: u, scheme: k, options: o).map { "\(s[$0.1])=\($0.0?.rawValue ?? "-")" } }
+        XCTAssertEqual(tags(.tokenType), ["It=Word", "'s=Word", " =Whitespace", "2=Word", " =Whitespace", "€=Other", ".=Punctuation", " =Whitespace", "😀=Other"])
+        XCTAssertEqual(tags(.language, .word, [.omitWhitespace, .omitPunctuation, .omitOther]), ["It=en", "'s=en", "2=-"])
+        g.string = "私はiPhoneが好きです。"
+        XCTAssertEqual(tags(.script), ["私=Jpan", "は=Jpan", "iPhone=Latn", "が=Jpan", "好き=Jpan", "です=Jpan", "。=-"])
+        XCTAssertEqual(tags(.script, .sentence), ["私はiPhoneが好きです。=Jpan"])
+        XCTAssertEqual(tags(.tokenType, .document), ["私はiPhoneが好きです。=-"])
     }
     func testATokenizerFindsWordsSentencesAndLines() {
         let v = UITextView(frame: CGRect(x: 0, y: 0, width: 150, height: 300)), all = "Hello, big world. Again here\nand there"

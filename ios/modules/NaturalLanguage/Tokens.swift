@@ -17,8 +17,29 @@ public final class NLTokenizer: NSObject {
     public func setLanguage(_ l: NLLanguage) { (language, cut) = (l, nil) }
     private var all: [Range<String.Index>] {
         if let cut { return cut }
-        let out = string.map { Self.cut($0, unit, language) } ?? []
+        var out = string.map { Self.cut($0, unit, language) } ?? []
+        if unit == .word, let string { out = Self.pictured(string, out.flatMap { Self.undotted(string, $0) }) }
         cut = out
+        return out
+    }
+    /// What a full stop holds together is one word for who tags words, and several here.
+    private static func undotted(_ s: String, _ r: Range<String.Index>) -> [Range<String.Index>] {
+        guard s[r].contains("."), !s[r].contains(where: \.isNumber) else { return [r] }
+        return s[r].split(separator: ".").map { $0.startIndex..<$0.endIndex }
+    }
+    /// Pictures between words are tokens too.
+    private static func pictured(_ s: String, _ words: [Range<String.Index>]) -> [Range<String.Index>] {
+        guard s.unicodeScalars.contains(where: \.properties.isEmojiPresentation) else { return words }
+        var out: [Range<String.Index>] = [], at = s.startIndex
+        func between(_ to: String.Index) {
+            while at < to {
+                let end = s.index(after: at)
+                if s[at].unicodeScalars.contains(where: \.properties.isEmojiPresentation) { out.append(at..<end) }
+                at = end
+            }
+        }
+        for one in words { between(one.lowerBound); out.append(one); at = one.upperBound }
+        between(s.endIndex)
         return out
     }
     static func cut(_ s: String, _ unit: NLTokenUnit, _ language: NLLanguage? = nil) -> [Range<String.Index>] {
@@ -48,11 +69,12 @@ public final class NLTokenizer: NSObject {
     public func enumerateTokens(in r: Range<String.Index>, using block: (Range<String.Index>, Attributes) -> Bool) {
         guard let string else { return }
         for one in tokens(for: r) {
-            let letters = string[one].unicodeScalars
+            let token = string[one]
             var a: Attributes = []
-            if letters.contains(where: { $0.properties.numericType != nil }) { a.insert(.numeric) }
-            if letters.contains(where: { [.mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol].contains($0.properties.generalCategory) }) { a.insert(.symbolic) }
-            if string[one].allSatisfy({ $0.unicodeScalars.first!.properties.isEmojiPresentation }) { a.insert(.emoji) }
+            // Of longer parts nothing is said.
+            if unit != .word { if !block(one, a) { return }; continue }
+            if token.contains(where: \.isNumber) { a.insert(.numeric) }
+            if token.unicodeScalars.contains(where: \.properties.isEmojiPresentation) { a.insert(.emoji) } else if token.contains(where: { !$0.isLetter && !$0.isNumber && $0 != "'" && $0 != "’" }) { a.insert(.symbolic) }
             if !block(one, a) { return }
         }
     }
@@ -89,9 +111,16 @@ public final class NLTagger: NSObject {
     public class func availableTagSchemes(for u: NLTokenUnit, language: NLLanguage) -> [NLTagScheme] { u == .word ? [.tokenType, .language, .script] : [.language, .script] }
     public var dominantLanguage: NLLanguage? { string.flatMap { NLLanguageRecognizer.dominantLanguage(for: $0) } }
     public func setLanguage(_ l: NLLanguage, range: Range<String.Index>) { said.append((range, l)) }
+    /// Where the second word begins of two that are written as one: it's, don't.
+    private static func second(_ w: Substring) -> String.Index? {
+        guard let sign = w.lastIndex(where: { $0 == "'" || $0 == "’" }), sign > w.startIndex else { return nil }
+        let end = w[w.index(after: sign)...].lowercased()
+        if end == "t", w[..<sign].lowercased().hasSuffix("n"), w[..<sign].count > 1 { return w.index(before: sign) }
+        return ["s", "re", "ve", "ll", "d", "m"].contains(end) ? sign : nil
+    }
     /// Words and what is between them, or whole sentences.
-    private func parts(_ u: NLTokenUnit) -> [Range<String.Index>] {
-        guard let s = string, !s.isEmpty else { return [] }
+    private func parts(_ u: NLTokenUnit, joined: Bool = false) -> [Range<String.Index>] {
+        guard let s = string, !s.isEmpty else { return u == .document && string != nil ? [string!.startIndex..<string!.endIndex] : [] }
         let all = NLTokenizer.cut(s, u)
         if u != .word { return all }
         var out: [Range<String.Index>] = [], at = s.startIndex
@@ -99,26 +128,47 @@ public final class NLTagger: NSObject {
             while at < to {
                 let blank = s[at].isWhitespace
                 var end = s.index(after: at)
-                while blank, end < to, s[end].isWhitespace { end = s.index(after: end) }
+                while blank, !s[at].isNewline, end < to, s[end].isWhitespace, !s[end].isNewline { end = s.index(after: end) }
                 out.append(at..<end)
                 at = end
             }
         }
-        for one in all { between(one.lowerBound); out.append(one); at = one.upperBound }
+        for one in all {
+            between(one.lowerBound)
+            if !joined, let n = Self.second(s[one]) { out += [one.lowerBound..<n, n..<one.upperBound] } else { out.append(one) }
+            at = one.upperBound
+        }
         between(s.endIndex)
         return out
     }
     private func kind(_ r: Range<String.Index>) -> NLTag {
-        guard let c = string![r].first else { return .other }
-        return c.isWhitespace ? .whitespace : c.isPunctuation || c.isSymbol && !c.unicodeScalars.first!.properties.isEmoji ? .punctuation : c.isLetter || c.isNumber ? .word : .other
+        let s = string![r]
+        guard let c = s.first else { return .other }
+        return s.contains { $0.isLetter || $0.isNumber } ? .word : c.isWhitespace ? .whitespace : c.isPunctuation ? .punctuation : .other
+    }
+    private func language(_ r: Range<String.Index>) -> NLLanguage? {
+        guard string![r].contains(where: \.isLetter) else { return nil }
+        return said.last { $0.0.overlaps(r) }?.1 ?? NLLanguageRecognizer.dominantLanguage(for: String(string![r]))
     }
     private func tag(_ r: Range<String.Index>, _ u: NLTokenUnit, _ scheme: NLTagScheme) -> NLTag? {
         switch scheme {
-        case .tokenType: return u == .word ? kind(r) : nil
+        case .tokenType: return u == .document ? nil : kind(r)
         case .language:
-            if let own = said.last(where: { $0.0.overlaps(r) }) { return NLTag(own.1.rawValue) }
-            return (u == .word ? parts(.sentence).first { $0.overlaps(r) } : r).flatMap { NLLanguageRecognizer.dominantLanguage(for: String(string![$0])) }.map { NLTag($0.rawValue) }
-        case .script: return string![r].unicodeScalars.lazy.compactMap(Self.script).first.map { NLTag($0) }
+            guard string![r].contains(where: \.isLetter) else { return nil }
+            return language(u == .word ? parts(.sentence).first { $0.overlaps(r) } ?? r : r).map { NLTag($0.rawValue) }
+        case .script:
+            // The one that most of it is in
+            var all: [String: Int] = [:]
+            for u in string![r].unicodeScalars { if let s = Self.script(u) { all[s, default: 0] += 1 } }
+            guard let most = all.max(by: { ($0.value, $1.key) < ($1.value, $0.key) })?.key else { return nil }
+            // Han is of Japan where there is kana, and else of one of the two Chinas.
+            guard most == "Hani" || all["Jpan"] != nil else { return NLTag(most) }
+            switch language(u == .word ? parts(.sentence).first { $0.overlaps(r) } ?? r : r) {
+            case .simplifiedChinese: return NLTag("Hans")
+            case .traditionalChinese: return NLTag("Hant")
+            case .japanese: return NLTag("Jpan")
+            default: return NLTag(most == "Hani" ? "Hans" : most)
+            }
         default: unready("a text's \(scheme.rawValue): it needs a model that has learned the language")
         }
     }
@@ -163,7 +213,7 @@ public final class NLTagger: NSObject {
     }
     public func tag(at i: String.Index, unit: NLTokenUnit, scheme: NLTagScheme) -> (NLTag?, Range<String.Index>) { let r = tokenRange(at: i, unit: unit); return (r.isEmpty ? nil : tag(r, unit, scheme), r) }
     public func enumerateTags(in r: Range<String.Index>, unit: NLTokenUnit, scheme: NLTagScheme, options: Options = [], using block: (NLTag?, Range<String.Index>) -> Bool) {
-        for one in parts(unit) where one.overlaps(r) {
+        for one in parts(unit, joined: options.contains(.joinContractions)) where one.overlaps(r) || one.isEmpty {
             if unit == .word {
                 let k = kind(one)
                 if options.contains(k == .word ? .omitWords : k == .punctuation ? .omitPunctuation : k == .whitespace ? .omitWhitespace : .omitOther) { continue }

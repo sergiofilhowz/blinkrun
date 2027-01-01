@@ -28,12 +28,18 @@
     }
     for (s, n) in scripts where !s.isEmpty { out[s] = n / letters }
     guard let latin = scripts[""], latin > 0 else { return out }
-    let said = text.lowercased().split { !$0.isLetter && $0 != "'" && $0 != "’" }, all = Set(text.lowercased())
+    // What stands between two blanks is one word, also if it is an address or has a hyphen: its parts say nothing. What an apostrophe adds to one is left out.
+    let said = text.lowercased().split(whereSeparator: \.isWhitespace).compactMap { w -> Substring? in
+        guard let a = w.firstIndex(where: \.isLetter), let z = w.lastIndex(where: \.isLetter) else { return nil }
+        let word = w[a...z]
+        guard let bad = word.firstIndex(where: { !$0.isLetter }) else { return word }
+        return word[bad] == "'" || word[bad] == "’" ? word[..<bad] : nil
+    }, all = Set(text.lowercased())
     var points = smallWords.map { l, common, marks in (l, Double(said.count { common.contains($0) }) + 1.5 * Double(marks.count { all.contains($0) })) }
     let most = points.map(\.1).max() ?? 0
-    // Each word that only one has makes it three times as likely as the rest; of a text with none it is a guess among them all.
+    // Each word that only one has makes it six times as likely as the rest; of a text with none it is a guess among them all.
     if most == 0 { points = points.map { ($0.0, $0.0 == "en" ? 0.5 : 0) } }
-    let weights = points.map { ($0.0, pow(3, $0.1 - most)) }, sum = weights.reduce(0) { $0 + $1.1 }
+    let weights = points.map { ($0.0, pow(6, $0.1 - most)) }, sum = weights.reduce(0) { $0 + $1.1 }
     for (l, w) in weights { out[l] = w / sum * latin / letters }
     return out
 }

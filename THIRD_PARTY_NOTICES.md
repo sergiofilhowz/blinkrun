@@ -35,6 +35,9 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | Unicode's CLDR 48, as [ICU](https://github.com/unicode-org/icu/releases) 78.3 has it in text | What is said in every language: `packages/text/data/locales.bin`; how each puts texts in order: `orders.bin`; what characters are called: `names.bin` | [Unicode v3](#unicode) |
 | [ICU](https://icu.unicode.org)'s dictionaries | The words of Thai, Lao, Khmer and Burmese, and how a text is cut by them: `packages/text/data/trees.bin`, `packages/text/src/segment/dictionary.kova` | [Unicode v3](#unicode), and [BSD-2-Clause for Lao, BSD-3-Clause for Burmese](#words-of-lao-and-burmese) |
 | [hyph-utf8](https://github.com/hyphenation/tex-hyphen), TeX's hyphenation patterns | Where words of 18 languages may be cut: `packages/text/data/trees.bin` | [MIT, BSD-3-Clause, LPPL and their own](#hyphenation-patterns) |
+| [PyThaiNLP](https://github.com/PyThaiNLP/pythainlp)'s list of Thai words (`words_th.txt`) | What a word of Thai is on an iPhone: `packages/text/data/trees.bin` | CC0 1.0 |
+| [jieba](https://github.com/fxsjy/jieba)'s dictionary (`dict.txt.big`), © 2013 Sun Junyi | The 25,000 most frequent words of Chinese, for an iPhone: `packages/text/data/trees.bin` | [MIT](#words-of-chinese-and-japanese) |
+| [TinySegmenter](http://chasen.org/~taku/software/TinySegmenter/) 0.2, © 2008 Taku Kudo | Where a word of Japanese ends on an iPhone: `packages/text/data/trees.bin`, `packages/text/src/segment/phones.kova` | [BSD-3-Clause](#words-of-chinese-and-japanese) |
 | [SCOWL](http://wordlist.aspell.net)'s words of American English, 2020.12.07, as Debian packs them for Hunspell | What `UITextChecker` takes for a word: `packages/text/data/words.bin` | [its own](#scowl) |
 | [SQLite](https://sqlite.org) 3.54.0 | What `import SQLite3` is in an iPhone app: `ios/lib/C/include/sqlite3.h` and `ios/lib/C/src/sqlite3.c.z`, without their comments, as [ios/lib/C/SQLITE.md](ios/lib/C/SQLITE.md) says | Public domain |
 | The [tz database](https://www.iana.org/time-zones) 2026f, as Debian packs it | Every time zone: `packages/text/data/zones.bin` | Public domain |
@@ -2050,6 +2053,65 @@ Copyright (C) 1999-2003 Alexander I. Lebedev
 Copyright (C) 1994 Jan Michael Rynning
 Copyright (C) 2007, 2008 Werner Lemberg
 Copyright (C) 1993, 1997 Javier Bezos, 2001-2009 Javier Bezos and CervanTeX, parts Francesc Carmona
+```
+
+## Words of Chinese and Japanese
+
+Written in another form by `packages/text/cmd/trees`. jieba:
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2013 Sun Junyi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+TinySegmenter:
+
+```text
+Copyright (c) 2008, Taku Kudo
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+    * Neither the name of the <ORGANIZATION> nor the names of its
+contributors may be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ## SCOWL

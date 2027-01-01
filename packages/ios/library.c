@@ -962,6 +962,9 @@ static const uint8_t lib_Foundation_JSONText_swift[] = {
 static const uint8_t lib_Foundation_Kinds_swift[] = {
 #embed "../../ios/lib/Foundation/Kinds.swift"
 };
+static const uint8_t lib_Foundation_Languages_swift[] = {
+#embed "../../ios/lib/Foundation/Languages.swift"
+};
 static const uint8_t lib_Foundation_Loading_swift[] = {
 #embed "../../ios/lib/Foundation/Loading.swift"
 };
@@ -1619,6 +1622,9 @@ static const uint8_t modules_CoreText_Letters_swift[] = {
 static const uint8_t modules_CoreText_Pairs_swift[] = {
 #embed "../../ios/modules/CoreText/Pairs.swift"
 };
+static const uint8_t modules_CoreText_Scripts_swift[] = {
+#embed "../../ios/modules/CoreText/Scripts.swift"
+};
 static const uint8_t modules_CoreText_Signs_swift[] = {
 #embed "../../ios/modules/CoreText/Signs.swift"
 };
@@ -1726,6 +1732,9 @@ static const uint8_t modules_MetalKit_MetalKit_swift[] = {
 };
 static const uint8_t modules_NaturalLanguage_NaturalLanguage_swift[] = {
 #embed "../../ios/modules/NaturalLanguage/NaturalLanguage.swift"
+};
+static const uint8_t modules_NaturalLanguage_Tokens_swift[] = {
+#embed "../../ios/modules/NaturalLanguage/Tokens.swift"
 };
 static const uint8_t modules_Network_Connection_swift[] = {
 #embed "../../ios/modules/Network/Connection.swift"
@@ -2797,6 +2806,7 @@ static const struct {
     {"lib/Foundation/JSONCoders.swift", lib_Foundation_JSONCoders_swift, sizeof lib_Foundation_JSONCoders_swift},
     {"lib/Foundation/JSONText.swift", lib_Foundation_JSONText_swift, sizeof lib_Foundation_JSONText_swift},
     {"lib/Foundation/Kinds.swift", lib_Foundation_Kinds_swift, sizeof lib_Foundation_Kinds_swift},
+    {"lib/Foundation/Languages.swift", lib_Foundation_Languages_swift, sizeof lib_Foundation_Languages_swift},
     {"lib/Foundation/Loading.swift", lib_Foundation_Loading_swift, sizeof lib_Foundation_Loading_swift},
     {"lib/Foundation/Locale.swift", lib_Foundation_Locale_swift, sizeof lib_Foundation_Locale_swift},
     {"lib/Foundation/LocaleNames.swift", lib_Foundation_LocaleNames_swift, sizeof lib_Foundation_LocaleNames_swift},
@@ -3016,6 +3026,7 @@ static const struct {
     {"modules/CoreText/Joined.swift", modules_CoreText_Joined_swift, sizeof modules_CoreText_Joined_swift},
     {"modules/CoreText/Letters.swift", modules_CoreText_Letters_swift, sizeof modules_CoreText_Letters_swift},
     {"modules/CoreText/Pairs.swift", modules_CoreText_Pairs_swift, sizeof modules_CoreText_Pairs_swift},
+    {"modules/CoreText/Scripts.swift", modules_CoreText_Scripts_swift, sizeof modules_CoreText_Scripts_swift},
     {"modules/CoreText/Signs.swift", modules_CoreText_Signs_swift, sizeof modules_CoreText_Signs_swift},
     {"modules/CoreText/Ways.swift", modules_CoreText_Ways_swift, sizeof modules_CoreText_Ways_swift},
     {"modules/CoreTransferable/CoreTransferable.swift", modules_CoreTransferable_CoreTransferable_swift, sizeof modules_CoreTransferable_CoreTransferable_swift},
@@ -3052,6 +3063,7 @@ static const struct {
     {"modules/Metal/Metal.swift", modules_Metal_Metal_swift, sizeof modules_Metal_Metal_swift},
     {"modules/MetalKit/MetalKit.swift", modules_MetalKit_MetalKit_swift, sizeof modules_MetalKit_MetalKit_swift},
     {"modules/NaturalLanguage/NaturalLanguage.swift", modules_NaturalLanguage_NaturalLanguage_swift, sizeof modules_NaturalLanguage_NaturalLanguage_swift},
+    {"modules/NaturalLanguage/Tokens.swift", modules_NaturalLanguage_Tokens_swift, sizeof modules_NaturalLanguage_Tokens_swift},
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift},
