@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <stdint.h>
 
 // Where the stack ends that this thread runs on, when a program has made that one itself; 0: it is
@@ -17,4 +18,24 @@ static inline uint64_t text_stack_left(void) {
     }
     uintptr_t here = (uintptr_t)__builtin_frame_address(0);
     return here > text_stack_end ? here - text_stack_end : 0;
+}
+
+// Tables that lie in the program as they are in `data`, and are read where they lie.
+enum { TEXT_ZONES };
+const uint8_t *text_table(uint32_t which, size_t *length);
+
+static inline size_t text_table_length(uint32_t which) {
+    size_t length = 0;
+    text_table(which, &length);
+    return length;
+}
+
+// A number of up to 8 bytes, little-endian; 0 past the end
+static inline uint64_t text_table_get(uint32_t which, size_t at, size_t bytes) {
+    size_t length = 0;
+    const uint8_t *from = text_table(which, &length);
+    uint64_t x = 0;
+    if (bytes > 8 || at > length || bytes > length - at) return 0;
+    for (size_t i = 0; i < bytes; i++) x |= (uint64_t)from[at + i] << 8 * i;
+    return x;
 }

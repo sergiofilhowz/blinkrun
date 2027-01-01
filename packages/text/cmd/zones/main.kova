@@ -1,0 +1,19 @@
+import std
+import std::fs
+import std::path
+import std::stdout
+import text::date
+
+// Writes the zones that the program has in itself as files of the tz database into a folder, for
+// `tools/against/zones.sh`.
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    let folder: String = args[1]
+    for name in date::zone_names() {
+        let to: String = "${folder}/${name}"
+        try fs::mkdir(path::dirname(to), io)
+        var file = try fs::FileWriter.open(to, fs::IfExists.Truncate, io)
+        try file->write(date::zone_file(name) ?? List<u8>.new(), io)
+    }
+    try stdout::print("${date::zones_version()}: ${date::zone_names().len()} names\n", io)
+}
