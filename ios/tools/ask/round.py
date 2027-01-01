@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 BUILD = os.path.expanduser("~/claude-builds/blinkrun-ask")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
-from project import Question, Wrong, allowed, finish, generate, owner, read, write
+from project import Question, Wrong, allowed, finish, generate, limit, owner, read, write
 
 BEGAN = time.time()
 SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever runs is ended after the second
@@ -389,7 +389,8 @@ def units(q):
     at = os.path.join(q.folder, ".answered")
     had = json.loads(read(at)) if os.path.exists(at) else []
     all = [("Asks/%s/%s" % (q.module, t), sec) for t, _, sec in q.launches()] + [(q.module + "_" + k, sec) for k, sec in (("Tests", 15), ("UITests", 40)) if q.has[k]]
-    return [(u, DURATIONS.get(u, sec)) for u, sec in all if u not in had]
+    most = max([limit(s) for _, s in q.cases], default=0)
+    return [(u, DURATIONS.get(u) or max(sec, most / 5 if most > 60 else 0)) for u, sec in all if u not in had]  # who asks for five minutes will need one
 
 
 def nights(q):
@@ -456,6 +457,15 @@ def chunk(phone, part):
     if not re.search(r"(?m)^Test (Case|Suite) |^. Test ", said):
         say("TROUBLE, no test ran: " + " | ".join(said.strip().splitlines()[-8:])[-900:])
         return False
+    for m, t, sec in re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) \(([\d.]+) seconds\)", said):
+        DURATIONS["Asks/%s/%s" % (m, t)] = float(sec)
+    if code == 124:  # the round was over before they were
+        over_ = {"Asks/%s/%s" % x for x in re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) ", said)}
+        part = [(q, [u for u in us if u in over_]) for q, us in part]
+        part = [(q, us) for q, us in part if us]
+        say("%s was cut off: %d launches are over" % (phone.letter, len(over_)))
+        if not part:
+            return True
     wrong = strange(phone, part)
     if wrong and not phone.anew:
         say("%s isn't %s for %s: it starts anew" % (phone.letter, "dark" if phone.dark else "light", ", ".join(sorted({q.name for q, _ in wrong}))))
@@ -658,7 +668,7 @@ def choose(questions, seconds, first, two=False):
         twice = 2 if q.quiet and two else 1  # the other phone stands still meanwhile
         room = min(left, alone if q.quiet else left, spare if most else left) / twice
         us, sum_ = units(q), 0
-        if most and expected(q) > most:
+        if most and (expected(q) > most or max([limit(s) for _, s in q.cases], default=0) > 60):  # who asks for longer may take it
             return
         if expected(q) > room:
             if not (expected(q) > 100 and room > 60 or first and not plan):
