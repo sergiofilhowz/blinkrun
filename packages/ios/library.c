@@ -2627,6 +2627,9 @@ static const uint8_t modules_WeatherKit_WeatherKit_swift[] = {
 static const uint8_t modules_WebKit_Choices_swift[] = {
 #embed "../../ios/modules/WebKit/Choices.swift"
 };
+static const uint8_t modules_WebKit_Downloads_swift[] = {
+#embed "../../ios/modules/WebKit/Downloads.swift"
+};
 static const uint8_t modules_WebKit_Heard_swift[] = {
 #embed "../../ios/modules/WebKit/Heard.swift"
 };
@@ -3583,6 +3586,7 @@ static const struct {
     {"modules/WatchConnectivity/WatchConnectivity.swift", modules_WatchConnectivity_WatchConnectivity_swift, sizeof modules_WatchConnectivity_WatchConnectivity_swift},
     {"modules/WeatherKit/WeatherKit.swift", modules_WeatherKit_WeatherKit_swift, sizeof modules_WeatherKit_WeatherKit_swift},
     {"modules/WebKit/Choices.swift", modules_WebKit_Choices_swift, sizeof modules_WebKit_Choices_swift},
+    {"modules/WebKit/Downloads.swift", modules_WebKit_Downloads_swift, sizeof modules_WebKit_Downloads_swift},
     {"modules/WebKit/Heard.swift", modules_WebKit_Heard_swift, sizeof modules_WebKit_Heard_swift},
     {"modules/WebKit/Pages.swift", modules_WebKit_Pages_swift, sizeof modules_WebKit_Pages_swift},
     {"modules/WebKit/Rules.swift", modules_WebKit_Rules_swift, sizeof modules_WebKit_Rules_swift},

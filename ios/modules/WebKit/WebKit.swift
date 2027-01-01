@@ -102,8 +102,6 @@ public let WKErrorDomain = "WKErrorDomain"
 @MainActor @preconcurrency public final class WKFrameInfo: NSObject { public let isMainFrame: Bool, request: URLRequest, securityOrigin: WKSecurityOrigin; public private(set) weak var webView: WKWebView?; let number: UInt32; init(_ n: UInt32, _ r: URLRequest, _ w: WKWebView?) { (number, isMainFrame, request, securityOrigin, webView) = (n, n == 1, r, WKSecurityOrigin(r.url), w) } }
 @MainActor @preconcurrency public final class WKNavigationAction: NSObject { public let sourceFrame: WKFrameInfo!, targetFrame: WKFrameInfo?, navigationType: WKNavigationType, request: URLRequest, shouldPerformDownload: Bool; public var modifierFlags: UIKeyModifierFlags = [], buttonNumber = 0; init(_ s: WKFrameInfo, _ t: WKFrameInfo?, _ n: WKNavigationType, _ r: URLRequest, _ d: Bool) { (sourceFrame, targetFrame, navigationType, request, shouldPerformDownload) = (s, t, n, r, d) } }
 @MainActor @preconcurrency public final class WKNavigationResponse: NSObject { public let isForMainFrame: Bool, response: URLResponse, canShowMIMEType: Bool; init(_ m: Bool, _ r: URLResponse, _ c: Bool) { (isForMainFrame, response, canShowMIMEType) = (m, r, c) } }
-@MainActor @preconcurrency public final class WKDownload: NSObject { public weak var delegate: (any WKDownloadDelegate)?; public private(set) weak var webView: WKWebView?; public func cancel() async -> Data? { nil } }
-@MainActor @preconcurrency public protocol WKDownloadDelegate: NSObjectProtocol {}
 @MainActor @preconcurrency public protocol WKNavigationDelegate: NSObjectProtocol {
     func webView(_ w: WKWebView, decidePolicyFor: WKNavigationAction, preferences: WKWebpagePreferences, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy, WKWebpagePreferences) -> Void)
     func webView(_ w: WKWebView, decidePolicyFor: WKNavigationAction, preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences)
@@ -118,12 +116,15 @@ public let WKErrorDomain = "WKErrorDomain"
     func webView(_ w: WKWebView, didFail: WKNavigation!, withError: any Error)
     func webView(_ w: WKWebView, didFailProvisionalNavigation: WKNavigation!, withError: any Error)
     func webViewWebContentProcessDidTerminate(_ w: WKWebView)
+    func webView(_ w: WKWebView, navigationAction: WKNavigationAction, didBecome: WKDownload)
+    func webView(_ w: WKWebView, navigationResponse: WKNavigationResponse, didBecome: WKDownload)
 }
 extension WKNavigationDelegate {
     public func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, preferences p: WKWebpagePreferences, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) { webView(w, decidePolicyFor: a) { decisionHandler($0, p) } }
     public func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) { Task { decisionHandler(await webView(w, decidePolicyFor: a, preferences: w.configuration.defaultWebpagePreferences).0) } }
     public func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, preferences p: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) { (await webView(w, decidePolicyFor: a), p) }
-    public func webView(_ w: WKWebView, decidePolicyFor: WKNavigationAction) async -> WKNavigationActionPolicy { .allow }
+    /// A link that says that it leads to a file leads to one.
+    public func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy { a.shouldPerformDownload ? .download : .allow }
     public func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) { Task { decisionHandler(await webView(w, decidePolicyFor: r)) } }
     public func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse) async -> WKNavigationResponsePolicy { r.canShowMIMEType ? .allow : .cancel }
     public func webView(_ w: WKWebView, didStartProvisionalNavigation: WKNavigation!) {}
@@ -133,6 +134,8 @@ extension WKNavigationDelegate {
     public func webView(_ w: WKWebView, didFail: WKNavigation!, withError: any Error) {}
     public func webView(_ w: WKWebView, didFailProvisionalNavigation: WKNavigation!, withError: any Error) {}
     public func webViewWebContentProcessDidTerminate(_ w: WKWebView) {}
+    public func webView(_ w: WKWebView, navigationAction: WKNavigationAction, didBecome: WKDownload) {}
+    public func webView(_ w: WKWebView, navigationResponse: WKNavigationResponse, didBecome: WKDownload) {}
 }
 @MainActor @preconcurrency public final class WKWindowFeatures: NSObject {
     public let menuBarVisibility: NSNumber?, statusBarVisibility: NSNumber?, toolbarsVisibility: NSNumber?, allowsResizing: NSNumber?, x: NSNumber?, y: NSNumber?, width: NSNumber?, height: NSNumber?
@@ -225,7 +228,7 @@ extension WKUIDelegate {
             let h = r as? HTTPURLResponse
             var all = (h?.allHeaderFields ?? [:]).map { ("\($0.key)", "\($0.value)") }
             if !all.contains(where: { $0.0.lowercased() == "content-type" }), let t = r.mimeType { all.append(("Content-Type", t + (r.textEncodingName.map { "; charset=" + $0 } ?? ""))) }
-            say(.heads) { n in n.text((r.url ?? request.url)!.absoluteString); n.word(UInt32(h?.statusCode ?? 200)); n.fields(all) }
+            say(.heads) { n in n.text((r.url ?? request.url)!.absoluteString); n.word(UInt32(h?.statusCode ?? 200)); n.fields(all); n.real(Double(r.expectedContentLength)) }
         }
         func didReceive(_ d: Data) { may(true); say(.feeds) { $0.data([UInt8](d)) } }
         func didFinish() { may(true); isOver = true; leaves(); say(.ends) { $0.flag(true) } }

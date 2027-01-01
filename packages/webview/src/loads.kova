@@ -127,6 +127,10 @@ struct Flight {
     held: List<web::IoEvent> = List<web::IoEvent>.new(),
     // A rule of the app's lets it go without cookies.
     drops_cookies: bool = false,
+    // The app's number for the file that it becomes: see saves.kova.
+    saved_as: u32 = 0,
+    // How long the app says that its own answer is, which no header says; below 0 for not.
+    promised: f64 = -1,
 }
 
 // What the app has to say yes to.
@@ -238,6 +242,7 @@ fn (e: Engine).tell_action(question: u32, view: u32, request: web::FetchRequest,
     note->byte(cause_number(request.cause))
     note->word(request.frame)
     note->flag(request.new_window)
+    note->flag(request.saves != null)
     note->text(address)
     note->text(request.ask.method)
     note->data(request.body)
@@ -261,20 +266,33 @@ fn (e: Engine).tell_action(question: u32, view: u32, request: web::FetchRequest,
 }
 
 const SAYS_YES: u8 = 1
+// It becomes a file, and its number comes next.
+const SAYS_SAVE: u8 = 2
 
 // What the app has decided.
 fn (e: mut Engine)->decide(r: mut Reader) {
     let question: ?Question = e.questions->remove(r->word())
-    let is_yes: bool = r->byte() == SAYS_YES
+    let word: u8 = r->byte()
+    let is_yes: bool = word == SAYS_YES
+    var number: u32 = 0
+    if word == SAYS_SAVE {
+        number = r->word()
+    }
     if question == null {
         return
     }
     match question {
-        Question.Action => e->decide_action(question.store, question.id, is_yes)
+        Question.Action => {
+            if number != 0 {
+                e->save_action(question.store, question.id, number)
+            } else {
+                e->decide_action(question.store, question.id, is_yes)
+            }
+        }
         Question.Redirect => {
             if is_yes {
                 let flight: ?Flight = e.flight(question.store, question.id)
-                if flight != null && flight.frame == web::MAIN_FRAME {
+                if flight != null && flight.saved_as == 0 && flight.frame == web::MAIN_FRAME {
                     var note: Note = Note.new(SAYS_MOVED, flight.view)
                     note->word(question.id)
                     note->text(question.request.url.href())
@@ -288,6 +306,10 @@ fn (e: mut Engine)->decide(r: mut Reader) {
         Question.Response => {
             let flight: ?mut Flight = mut e->flight_mut(question.store, question.id)
             if flight == null {
+                return
+            }
+            if number != 0 {
+                e->save_answer(question.store, question.id, number)
                 return
             }
             if !is_yes {
@@ -471,11 +493,7 @@ fn (e: mut Engine)->go(store: u32, id: u32) {
         note->text(address.href())
         note->text(flight.request.ask.method)
         note->data(flight.request.body)
-        note->word(u32(flight.request.ask.headers.len()))
-        for i in 0..<flight.request.ask.headers.len() {
-            note->text(flight.request.ask.headers.name(i))
-            note->text(flight.request.ask.headers.value(i))
-        }
+        note->headers(flight.request.ask.headers)
         e.say_note(note)
         return
     }
@@ -712,6 +730,7 @@ fn (e: mut Engine)->hear_head(
     if asks != null {
         home.session.who.user_agent = asks.tab.page.user_agent().clone()
     }
+    let from: String = flight.fetch.hop.url.href().clone()
     let hops: usize = flight.fetch.addresses.len()
     flight.fetch->took(response.timing)
     let step: fetch::Step = home.session->answered(
@@ -738,6 +757,18 @@ fn (e: mut Engine)->hear_head(
             let question: u32 = e->ask_question(
                 Question.Redirect{ store: store, id: id, request: own step.request },
             )
+            let saved: ?Flight = e.flight(store, id)
+            if saved != null && saved.saved_as != 0 {
+                e.ask_to_move_saved(
+                    question,
+                    saved.saved_as,
+                    response.headers,
+                    response.status,
+                    from,
+                    address,
+                )
+                return
+            }
             e.tell_action(question, view, request, address)
         }
         fetch::Step.Answer => {
@@ -761,6 +792,13 @@ fn (e: mut Engine)->give(store: u32, id: u32, event: own web::IoEvent) {
         flight.held->push(own event)
         return
     }
+    if flight.saved_as != 0 {
+        let number: u32 = flight.saved_as
+        let promised: f64 = flight.promised
+        let wanted: String = flight.request.saves.clone() ?? ""
+        e.tell_saved(number, wanted, promised, event)
+        return
+    }
     e->deliver(flight.view, own event)
 }
 
@@ -779,11 +817,12 @@ fn (e: mut Engine)->answer(store: u32, id: u32, answer: own fetch::Answer) {
         return
     }
     let view: u32 = again.view
-    if again.request.navigation {
+    if again.request.navigation && again.saved_as == 0 {
         again.is_held = true
+        let promised: f64 = again.promised
         let frame: u32 = again.frame
         let question: u32 = e->ask_question(Question.Response{ store: store, id: id })
-        e.tell_response(question, view, frame, answer)
+        e.tell_response(question, view, frame, answer, promised)
     }
     let body: ?List<u8> = answer.body.clone()
     e->give(store, id, web::IoEvent.Head{ id: id, answer: own answer })
@@ -797,20 +836,35 @@ fn (e: mut Engine)->answer(store: u32, id: u32, answer: own fetch::Answer) {
     e->drop_ended(store, id)
 }
 
-fn (e: Engine).tell_response(question: u32, view: u32, frame: u32, answer: fetch::Answer) {
+fn (e: Engine).tell_response(
+    question: u32,
+    view: u32,
+    frame: u32,
+    answer: fetch::Answer,
+    promised: f64,
+) {
     var note: Note = Note.new(SAYS_RESPONSE, view)
     note->word(question)
     note->word(frame)
-    note->text(answer.url.href())
-    note->word(u32(answer.status))
-    note->flag(answer.url.is_http())
-    note->word(u32(answer.headers.len()))
-    for i in 0..<answer.headers.len() {
-        note->text(answer.headers.name(i))
-        note->text(answer.headers.value(i))
-    }
+    note->answer(answer, promised)
     note->flag(web::can_show_answer(answer))
     e.say_note(note)
+}
+
+fn (n: mut Note)->answer(answer: fetch::Answer, promised: f64) {
+    n->text(answer.url.href())
+    n->word(u32(answer.status))
+    n->flag(answer.url.is_http())
+    n->real(promised)
+    n->headers(answer.headers)
+}
+
+fn (n: mut Note)->headers(all: headers::Headers) {
+    n->word(u32(all.len()))
+    for i in 0..<all.len() {
+        n->text(all.name(i))
+        n->text(all.value(i))
+    }
 }
 
 fn (e: mut Engine)->take_body(store: u32, id: u32, bytes: []u8, end: ?net::Completion) {
@@ -854,9 +908,8 @@ fn (e: mut Engine)->fail(store: u32, id: u32, text: String) {
     if flight == null {
         return
     }
-    let view: u32 = flight.view
     flight.is_held = false
-    e->deliver(view, web::IoEvent.Failed{ id: id, text: text.clone() })
+    e->give(store, id, web::IoEvent.Failed{ id: id, text: text.clone() })
     e->forget(store, id)
 }
 
@@ -872,7 +925,8 @@ fn (e: mut Engine)->break_off(store: u32, id: u32, text: String) {
 // The page wants it no more.
 fn (e: mut Engine)->cancel(store: u32, id: u32) {
     let flight: ?Flight = e.flight(store, id)
-    if flight == null {
+    // What becomes a file isn't the page's any more.
+    if flight == null || flight.saved_as != 0 {
         return
     }
     if flight.stop != null {
@@ -920,6 +974,11 @@ fn (e: mut Engine)->take_head(r: mut Reader) {
     for _ in 0..<r->word() {
         let name: String = r->text()
         list->add(name, r->text())
+    }
+    let promised: f64 = r->real()
+    let own_one: ?mut Flight = mut e->flight_mut(store, id)
+    if own_one != null {
+        own_one.promised = promised
     }
     let flight: ?Flight = e.flight(store, id)
     if flight == null {

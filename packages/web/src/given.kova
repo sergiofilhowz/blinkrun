@@ -84,8 +84,10 @@ fn (p: mut Page)->ask_app(cause: NavigationCause, request: own ?FetchRequest, he
         chromium::Destination.Document,
         chromium::Mode.Navigate,
     )
+    var saves: ?String = null
     if request != null {
         ask = request.ask.clone()
+        saves = request.saves.clone()
     } else {
         ask.referrer = null
     }
@@ -99,6 +101,7 @@ fn (p: mut Page)->ask_app(cause: NavigationCause, request: own ?FetchRequest, he
                 resource_type: "document",
                 navigation: true,
                 cause: cause,
+                saves: own saves,
                 ..
             },
         },
@@ -143,6 +146,7 @@ fn (p: mut Page)->ask_for_window(
                 navigation: true,
                 cause: how.cause,
                 new_window: true,
+                saves: how.saves.clone(),
                 ..
             },
         },
@@ -167,6 +171,24 @@ fn (p: mut Page)->take_wish(id: u32) ?WishedWindow {
         return null
     }
     return p.navigation.wished->remove_at(at)
+}
+
+// A request for a file that the app wants, and no page.
+pub fn (t: Tab).ask_for_file(id: u32, address: url::Url) FetchRequest {
+    var ask: chromium::Ask = t.page.ask_for(
+        address,
+        chromium::Destination.Document,
+        chromium::Mode.Navigate,
+    )
+    ask.referrer = null
+    return FetchRequest{
+        id: id,
+        frame: MAIN_FRAME,
+        ask: own ask,
+        resource_type: "document",
+        navigation: true,
+        ..
+    }
 }
 
 // What the app's own scripts do is as if the user had done it.

@@ -38,10 +38,12 @@ import WebKit
         func webView(_ w: WKWebView, start t: any WKURLSchemeTask) {
             let url = t.request.url!
             guard let page = pages[url.path] else { return t.didFailWithError(NSError(domain: "Mine", code: 7)) }
-            t.didReceive(URLResponse(url: url, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
+            t.didReceive(URLResponse(url: url, mimeType: kind, expectedContentLength: kind == "text/html" ? -1 : page.utf8.count, textEncodingName: "utf-8"))
             t.didReceive(Data(page.utf8))
             t.didFinish()
         }
+        /// What its pages are
+        var kind = "text/html"
         func webView(_ w: WKWebView, stop t: any WKURLSchemeTask) {}
         var opens = false, windows: [WKWebView] = []
         func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -375,5 +377,56 @@ import WebKit
         let none = try await e.web.callAsyncJavaScript("await new Promise(r => setTimeout(r, 100)); return many.files.length + ' ' + said.join()", contentWorld: .page)
         #expect(none as? String == "0 many cancel")
         #expect(d.asked == ["false false true", "true false true"])
+    }
+
+    /// Keeps what a page gives away
+    final class Saver: NSObject, WKNavigationDelegate, WKDownloadDelegate {
+        var heard: [String] = [], rests: CheckedContinuation<Void, Never>?, files: [URL] = [], keeps = true
+        func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) { decisionHandler(a.shouldPerformDownload ? .download : .allow) }
+        func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) { decisionHandler(r.canShowMIMEType ? .allow : .download) }
+        func webView(_ w: WKWebView, navigationAction a: WKNavigationAction, didBecome d: WKDownload) { heard.append("action \(d.originalRequest?.url?.scheme ?? "")"); d.delegate = self }
+        func webView(_ w: WKWebView, navigationResponse r: WKNavigationResponse, didBecome d: WKDownload) { heard.append("response \(r.response.mimeType ?? "")"); d.delegate = self }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { rests?.resume(); rests = nil }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: any Error) { heard.append("fails \((e as NSError).code)") }
+        func download(_ d: WKDownload, decideDestinationUsing r: URLResponse, suggestedFilename n: String, completionHandler done: @escaping @MainActor (URL?) -> Void) {
+            heard.append("to \(n) \(r.expectedContentLength)")
+            let to = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + n)
+            files.append(to)
+            done(keeps ? to : nil)
+            if !keeps { rests?.resume(); rests = nil }
+        }
+        func downloadDidFinish(_ d: WKDownload) {
+            heard.append("finishes \((try? String(contentsOf: files.last!, encoding: .utf8)) ?? "nothing") \(d.progress.completedUnitCount) \(d.progress.isFinished)")
+            rests?.resume(); rests = nil
+        }
+        func download(_ d: WKDownload, didFailWithError e: any Error, resumeData: Data?) { heard.append("fails \((e as NSError).domain) \((e as NSError).code)"); rests?.resume(); rests = nil }
+    }
+    @Test func filesOutOfPages() async throws {
+        let e = Ears(), d = Saver()
+        e.web.navigationDelegate = d
+        e.pages["/letter.bin"] = "Dear all"
+        func waits(_ go: () -> Void) async { await withCheckedContinuation { d.rests = $0; go() } }
+        await waits { e.web.loadHTMLString("<a id=a download='my words.txt' href='data:text/plain,words'>a</a><a id=b>b</a><a id=c href='app://x/letter.bin'>c</a><script>b.href = URL.createObjectURL(new Blob(['of a blob'], { type: 'text/plain' })); b.download = 'blob.txt'</script>", baseURL: URL(string: "app://x/")) }
+        await waits { e.web.evaluateJavaScript("a.click()") }
+        #expect(d.heard == ["action data", "to my words.txt 5", "finishes words 5 true"])
+        d.heard = []
+        await waits { e.web.evaluateJavaScript("b.click()") }
+        #expect(d.heard == ["action blob", "to blob.txt 9", "finishes of a blob 9 true"])
+        // An answer that is no page
+        d.heard = []
+        e.kind = "application/octet-stream"
+        await waits { e.web.evaluateJavaScript("c.click()") }
+        #expect(Set(d.heard) == ["response application/octet-stream", "fails 102", "to letter.bin 8", "finishes Dear all 8 true"])
+        // The app's own wish, and what goes wrong
+        d.heard = []
+        let own = await e.web.startDownload(using: URLRequest(url: URL(string: "app://x/letter.bin")!))
+        await waits { own.delegate = d }
+        #expect(d.heard == ["to letter.bin 8", "finishes Dear all 8 true"])
+        d.heard = []
+        let none = await e.web.startDownload(using: URLRequest(url: URL(string: "app://x/none")!))
+        await waits { none.delegate = d }
+        #expect(d.heard == ["fails Mine 7"])
+        // The page stays as it was.
+        #expect(try await e.web.evaluateJavaScript("a.textContent") as? String == "a")
     }
 }

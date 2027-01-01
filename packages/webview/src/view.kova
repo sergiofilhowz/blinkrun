@@ -71,6 +71,8 @@ pub struct View {
     // The lists of rules that it goes by, and what the next document of a frame has to hide.
     rules: List<u32>,
     hides: Map<u32, List<String>>,
+    // What a request would have been answered here, for the one that becomes a file.
+    handed: ?web::LocalContent,
 }
 
 fn (v: View).say(note: Note) {

@@ -283,7 +283,7 @@ struct Stand {
         case .closed: uiDelegate?.webViewDidClose(self)
         case .chooses: Choice.begins(&r, in: self)
         case .missing: unready("a page's \(r.text())") as Void
-        case .answer, .task, .taskEnds, .cookiesMoved, .kept: break
+        case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved: break
         }
     }
 
@@ -338,7 +338,7 @@ struct Stand {
     open func stopLoading() { if isOpen { tells(.stops) { _ in } } }
 
     private func decides(_ r: inout Reader) {
-        let question = r.word(), id = r.word(), cause = r.byte(), frame = r.word(), isWindow = r.flag(), url = r.text()
+        let question = r.word(), id = r.word(), cause = r.byte(), frame = r.word(), isWindow = r.flag(), isFile = r.flag(), url = r.text()
         var q = URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!)
         q.httpMethod = r.text()
         let body = r.data()
@@ -348,31 +348,33 @@ struct Stand {
         let isOurs = frame == 1 && !isWindow && stand.asked != nil && trips[id]?.number == stand.asked!.number, to = self.frame(frame, frame == 1 ? nil : frames[frame]?.url?.absoluteString ?? "")
         if frame == 1, !isOurs, !isWindow { trip(id).number = 0; turns { $0.coming = url } }
         if !isWindow { frames[frame] = q }
-        let a = WKNavigationAction(to, isWindow ? nil : to, Self.types[Int(cause)], q, false)
+        let a = WKNavigationAction(to, isWindow ? nil : to, Self.types[Int(cause)], q, isFile)
         if isWindow { wished = a }
         func say(_ p: WKNavigationActionPolicy) {
-            if p == .download { unready("a download out of a web page") as Void }
             if p != .allow, isOurs { turns { $0.asked = nil } }
+            let saved = p == .download ? WKDownload(q, a.sourceFrame, self, byUser: cause == 1 || cause == 2) : nil
             var n = Note(.decides, 0)
             n.word(question)
-            n.flag(p == .allow)
+            n.byte(saved != nil ? 2 : p == .allow ? 1 : 0)
+            if let saved { n.word(saved.number) }
             Pages.tell(n)
+            if let saved { navigationDelegate?.webView(self, navigationAction: a, didBecome: saved) }
         }
-        guard let d = navigationDelegate else { return say(.allow) }
+        guard let d = navigationDelegate else { return say(isFile ? .download : .allow) }
         let owed = Owed<(WKNavigationActionPolicy, WKWebpagePreferences)>("webView:decidePolicyForNavigationAction:decisionHandler:", d) { say($0.0) }
         d.webView(self, decidePolicyFor: a, preferences: configuration.defaultWebpagePreferences) { p, c in owed.say((p, c)) }
     }
     private func shows(_ r: inout Reader) {
-        let question = r.word(), frame = r.word(), url = URL(string: r.text()) ?? URL(string: "about:blank")!, status = Int(r.word()), isHTTP = r.flag(), fields = r.fields(), can = r.flag()
-        let all = Dictionary(fields) { $0 + ", " + $1 }, kind = all.first { $0.key.lowercased() == "content-type" }?.value.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
-        let plain = URLResponse(url: url, mimeType: kind.first, expectedContentLength: all.first { $0.key.lowercased() == "content-length" }.flatMap { Int($0.value) } ?? -1, textEncodingName: kind.dropFirst().first { $0.lowercased().hasPrefix("charset=") }.map { String($0.dropFirst(8)) })
-        let a = WKNavigationResponse(frame == 1, isHTTP ? HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: all) ?? plain : plain, can)
+        let question = r.word(), frame = r.word(), (answer, _) = r.answer(), can = r.flag()
+        let a = WKNavigationResponse(frame == 1, answer, can)
         func say(_ p: WKNavigationResponsePolicy) {
-            if p == .download { unready("a download out of a web page") as Void }
+            let saved = p == .download ? WKDownload(frames[frame] ?? answer.url.map { URLRequest(url: $0) }, self.frame(frame), self, byUser: false) : nil
             var n = Note(.decides, 0)
             n.word(question)
-            n.flag(p == .allow)
+            n.byte(saved != nil ? 2 : p == .allow ? 1 : 0)
+            if let saved { n.word(saved.number) }
             Pages.tell(n)
+            if let saved { navigationDelegate?.webView(self, navigationResponse: a, didBecome: saved) }
         }
         guard let d = navigationDelegate else { return say(can ? .allow : .cancel) }
         let owed = Owed<WKNavigationResponsePolicy>("webView:decidePolicyForNavigationResponse:decisionHandler:", d, say)

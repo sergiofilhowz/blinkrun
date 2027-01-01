@@ -67,6 +67,7 @@ import Native
         case .taskEnds: Tasks.end(&r)
         case .answer: later.removeValue(forKey: r.word())?(&r)
         case .cookiesMoved: stores[r.word()]?.httpCookieStore.moved()
+        case .saved: WKDownload.hears(&r)
         case .kept: stores[r.word()]?.keeps(&r)
         case let kind?: if let view { view.hears(kind, &r) } else if kind == .dialog || kind == .popup { answer([]) }
         case nil: fatalError("what a web page says isn't understood: \(kind)")
@@ -92,8 +93,8 @@ import Native
     }
 }
 
-enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses }
-enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, touches = 40, types, presses, focuses, pans, chooses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
+enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses, saved }
+enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
 
 struct Note {
     private(set) var bytes: [UInt8]
@@ -141,6 +142,15 @@ struct Reader {
     mutating func data() -> [UInt8] { let n = Int(word()); at += n; return Array(bytes[at - n ..< at]) }
     mutating func text() -> String { String(decoding: data(), as: UTF8.self) }
     mutating func fields() -> [(String, String)] { (0 ..< word()).map { _ in let k = text(); return (k, text()) } }
+
+    /// The head of an answer, and its fields
+    mutating func answer() -> (URLResponse, [String: String]) {
+        let url = URL(string: text()) ?? URL(string: "about:blank")!, status = Int(word()), isHTTP = flag(), promised = Int(real()), all = Dictionary(fields()) { $0 + ", " + $1 }
+        let kind = all.first { $0.key.lowercased() == "content-type" }?.value.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
+        let long = all.first { $0.key.lowercased() == "content-length" }.flatMap { Int($0.value) } ?? promised
+        let plain = URLResponse(url: url, mimeType: kind.first, expectedContentLength: long, textEncodingName: kind.dropFirst().first { $0.lowercased().hasPrefix("charset=") }.map { String($0.dropFirst(8)) })
+        return (isHTTP ? HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: all) ?? plain : plain, all)
+    }
 
     /// A value of a page, as Apple gives it: `undefined` is nothing, `null` an object of its own.
     mutating func value() -> Any? { var seen: [NSObject] = []; return value(&seen) }
