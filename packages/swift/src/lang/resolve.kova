@@ -336,6 +336,12 @@ fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
             let inner: u32 = w->read_type(n.a, at)
             let mods: Node = w.node(n.b)
             var flags: u32 = 0
+            if (mods.a & MOD_SENDING) != 0 {
+                flags |= FUN_SENDING
+            }
+            if (mods.a & MOD_STAYS) != 0 {
+                flags |= FUN_STAYS
+            }
             for i in 0..<w.p.tree.count(mods.b) {
                 match w.node(w.p.tree.item(mods.b, i)).a {
                     W_ESCAPING => flags |= FUN_ESCAPING

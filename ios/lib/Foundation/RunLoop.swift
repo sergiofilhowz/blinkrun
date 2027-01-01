@@ -8,32 +8,33 @@ open class RunLoop: NSObject, @unchecked Sendable {
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let `default` = Mode("kCFRunLoopDefaultMode"), common = Mode("kCFRunLoopCommonModes"), tracking = Mode("UITrackingRunLoopMode")
     }
-    private static let one = RunLoop(1)
+    private static let one = RunLoop(isMain: true)
     private static var others: [(thread: Thread, loop: RunLoop)] = []
     open class var main: RunLoop { one }
     open class var current: RunLoop {
         if Thread.isMainThread { return one }
         let t = Thread.current
         if let there = others.first(where: { $0.thread === t }) { return there.loop }
-        let made = RunLoop(_currentStack())
+        let made = RunLoop(isMain: false)
         others.append((t, made))
         return made
     }
     static func forget(_ t: Thread) { others.removeAll { $0.thread === t } }
 
-    private let stack: Int
+    private let isMain: Bool
+    /// The stack that waits for something to do here, or 0
+    private var rests = 0
     private var timers: [(timer: Timer, modes: Set<Mode>)] = []
     private var blocks: [(modes: Set<Mode>, body: () -> Void)] = []
     private var ports: [(port: Port, modes: Set<Mode>)] = []
     var observers: [CFRunLoopObserver] = []
     private var common: Set<Mode> = [.default, .tracking]
-    private var rests = false, stopped = false, justServed = false
+    private var stopped = false, justServed = false
     public private(set) var currentMode: Mode?
-    private init(_ stack: Int) { self.stack = stack }
-    private var isMain: Bool { stack == 1 }
+    private init(isMain: Bool) { self.isMain = isMain }
 
     private func covers(_ modes: Set<Mode>, _ mode: Mode) -> Bool { modes.contains(mode) || modes.contains(.common) && common.contains(mode) }
-    func wake() { if rests { _wake(stack) } }
+    func wake() { if rests != 0 { _wake(rests) } }
 
     // MARK: What it does
 
@@ -82,14 +83,14 @@ open class RunLoop: NSObject, @unchecked Sendable {
             var served = false
             doBlocks(mode)
             let late = _now(0) >= until
-            if isMain, !justServed, DispatchQueue._runMain() { served = true } else {
+            if isMain, !justServed, _Main.serve() { served = true } else {
                 // Each other stack that can go on does so before this one is said to have nothing to do.
                 if late { _yieldStack() } else {
                     tell(.beforeWaiting, mode)
                     rest(mode, until)
                     tell(.afterWaiting, mode)
                 }
-                if !ring(mode), isMain, DispatchQueue._runMain() { served = true }
+                if !ring(mode), isMain, _Main.serve() { served = true }
             }
             justServed = served
             doBlocks(mode)
@@ -101,16 +102,17 @@ open class RunLoop: NSObject, @unchecked Sendable {
     }
     private func rest(_ mode: Mode, _ until: UInt64) {
         while true {
-            if stopped || (isMain && DispatchQueue._mainHasWork) || blocks.contains(where: { covers($0.modes, mode) }) { return }
+            if stopped || (isMain && _Main.hasWork) || blocks.contains(where: { covers($0.modes, mode) }) { return }
             let time = min(until, nextTime(mode) ?? .max)
             if _now(0) >= time { return }
-            rests = true
-            if isMain { DispatchQueue._mainRests = true }
-            _wakeAt(stack, time == .max ? 0 : time)
+            let me = _currentStack()
+            rests = me
+            if isMain { _Main.rests = me }
+            _wakeAt(me, time == .max ? 0 : time)
             _park()
-            rests = false
-            if isMain { DispatchQueue._mainRests = false }
-            _wakeAt(stack, 0)
+            rests = 0
+            if isMain { _Main.rests = 0 }
+            _wakeAt(me, 0)
         }
     }
     private func doBlocks(_ mode: Mode) {
@@ -231,6 +233,11 @@ public func CFRunLoopObserverInvalidate(_ o: CFRunLoopObserver!) { o.isValid = f
 public func CFRunLoopContainsObserver(_ loop: CFRunLoop!, _ o: CFRunLoopObserver!, _ mode: CFRunLoopMode!) -> Bool { loop.own.observers.contains { $0 === o && $0.modes.contains(mode) } }
 public func CFRunLoopWakeUp(_ loop: CFRunLoop!) { loop.own.wake() }
 public func CFRunLoopStop(_ loop: CFRunLoop!) { loop.own.stop() }
+/// A main file that waits goes on beside the loop.
+func _serveMain(_ body: @escaping () async throws -> Void) {
+    _startMain(body)
+    while true { CFRunLoopRun() }
+}
 public func CFRunLoopRun() { _ = RunLoop.current.turn(.default, .max, oneSource: false) }
 public func CFRunLoopRunInMode(_ mode: CFRunLoopMode!, _ seconds: CFTimeInterval, _ oneSource: Bool) -> CFRunLoopRunResult {
     switch RunLoop.current.turn(mode, _uptime(after: seconds), oneSource: oneSource) {

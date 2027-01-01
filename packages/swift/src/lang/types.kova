@@ -73,6 +73,9 @@ fn (p: mut Parser)->type_mods() u32 {
         }
         p->next()
         if bit == MOD_NONISOLATED && p.is(Tk.LeftParen) {
+            if p.src[usize(p.tok.at)..<p.past_group(usize(p.tok.at))] == "(nonsending)" {
+                bit |= MOD_STAYS
+            }
             p->skip_group()
         }
         bits |= bit

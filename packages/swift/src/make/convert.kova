@@ -431,7 +431,7 @@ fn (m: mut Maker)->ask_cast(any: Val, to: u32) Val {
     var list = List<u32>.new()
     list->push(any.v[0])
     list->push(any.v[1])
-    return m->owed(m->emit_call(t, own list, out, false))
+    return m->owed(m->emit_call(t, own list, out, 0))
 }
 
 fn (m: mut Maker)->cast_meta(v: Val, to: u32) Val {

@@ -12,6 +12,88 @@
 @_native("rt.co_set_job") func _setJob(_ job: _Job?)
 @_native("rt.now") func _now(_ clock: Int) -> UInt64
 
+// ---- the main thread ----
+
+// Which stack has the main thread: the first one, or a task's that it is lent to. What is for the main actor runs there, and
+// whatever isn't is off it: the compiler has an `async` function go to where it belongs when it begins and after all that it awaits.
+@_native("rt.main_at") func _mainAt() -> Int
+@_native("rt.set_main_at") func _setMainAt(_ stack: Int)
+// Whether a function is for the main actor
+@_native("rt.is_main") func _isMain<T>(_ f: T) -> Bool
+func _onMain() -> Bool { return _mainAt() == _currentStack() }
+
+// What the main thread is asked to do, by its queue and by tasks: one after the other, when its loop turns.
+enum _Main {
+    static var entries: [(() -> Void)?] = []
+    static var first = 0
+    static var serving = false
+    // The stack that waits for something to do, or 0
+    static var rests = 0
+    // Who has lent the thread to the one after it
+    static var lenders: [Int] = []
+    static var hasWork: Bool { return first < entries.count && !serving }
+    static func add(_ entry: @escaping () -> Void) {
+        entries.append(entry)
+        if rests != 0 { _wake(rests) }
+    }
+    // Does what there is now, and not what that brings. Nothing of it does this again meanwhile.
+    static func serve() -> Bool {
+        if !hasWork { return false }
+        serving = true
+        for _ in first ..< entries.count {
+            let one = entries[first]!
+            entries[first] = nil
+            first += 1
+            if first == entries.count { entries.removeAll(keepingCapacity: true); first = 0 } else if first > 64 && first * 2 > entries.count { entries.removeFirst(first); first = 0 }
+            one()
+        }
+        serving = false
+        return true
+    }
+    static func rest() {
+        if hasWork { return }
+        rests = _currentStack()
+        _park()
+        rests = 0
+    }
+    // Until that stack gives it back
+    static func lend(_ stack: Int, parked: Bool) {
+        let me = _currentStack()
+        lenders.append(me)
+        _setMainAt(stack)
+        if parked { _wake(stack) }
+        while _mainAt() != me { _park() }
+    }
+}
+func _enterMain() {
+    let me = _currentStack()
+    if _mainAt() == me { return }
+    _Main.add { _Main.lend(me, parked: true) }
+    while _mainAt() != me { _park() }
+}
+func _leaveMain() {
+    if !_onMain() || _Main.lenders.isEmpty { return }
+    let to = _Main.lenders.removeLast()
+    _setMainAt(to)
+    _wake(to)
+}
+// A main file that waits is a task, and the main thread goes on beside it. Foundation has a loop for that.
+func _serveMain(_ body: @escaping () async throws -> Void) {
+    _startMain(body)
+    while true { if !_Main.serve() { _Main.rest() } }
+}
+func _startMain(_ body: @escaping () async throws -> Void) {
+    let job = _Job()
+    _Main.lend(_spawn {
+        _setJob(job)
+        do { try _now { try await body() } } catch { fatalError("Error raised at top level: \(String(reflecting: error))") }
+        _end(0)
+    }, parked: false)
+}
+@_native("rt.exit") func _end(_ code: Int)
+
+// ---- tasks ----
+
 class _Job {
     var cancelled = false
     var done = false
@@ -22,8 +104,8 @@ class _Job {
     var locals: [ObjectIdentifier: Any] = [:]
     var priority = TaskPriority.medium
     var sleeping = 0
-    /// It is one of the main actor's
-    var main = false
+    // What is to be done when it has ended
+    var ends: [() -> Void] = []
     init() {}
     func cancel() {
         if cancelled { return }
@@ -39,34 +121,42 @@ class _Job {
         let all = waiting
         waiting = []
         for one in all { _wake(one) }
+        let more = ends
+        ends = []
+        for one in more { one() }
     }
     func wait() {
-        while !done {
-            waiting.append(_currentStack())
-            _park()
-        }
+        if done { return }
+        waiting.append(_currentStack())
+        _leaveMain()
+        while !done { _park() }
     }
 }
 final class _Work<Success>: _Job {
     var result: Result<Success, any Error>?
-    static func start(_ priority: TaskPriority?, _ inherits: Bool, _ operation: @escaping () async throws -> Success) -> _Work<Success> {
+    static func start(_ priority: TaskPriority?, _ inherits: Bool, now: Bool = false, _ operation: @escaping () async throws -> Success) -> _Work<Success> {
         let work = _Work<Success>()
         if let parent = _currentJob() {
             work.priority = parent.priority
-            if inherits { work.locals = parent.locals; work.main = parent.main }
-        } else if inherits && _currentStack() == 1 { work.main = true }
+            if inherits { work.locals = parent.locals }
+        }
         if let one = priority { work.priority = one }
-        _ = _spawn {
-            _setJob(work)
-            do { work.result = .success(try _now { try await operation() }) } catch { work.result = .failure(error) }
-            _setJob(nil)
-            work.finish()
+        // Who is for the main actor has a place in its line from now on, and a stack when its turn comes.
+        if !_isMain(operation) { _ = _spawn { work.run(operation) } } else if now && _onMain() { _Main.lend(_spawn { work.run(operation) }, parked: false) } else {
+            _Main.add { _Main.lend(_spawn { work.run(operation) }, parked: false) }
         }
         return work
     }
+    func run(_ operation: @escaping () async throws -> Success) {
+        _setJob(self)
+        do { result = .success(try _now { try await operation() }) } catch { result = .failure(error) }
+        _setJob(nil)
+        finish()
+        _leaveMain()
+    }
 }
 // Calls what is `async` from where nothing is: it is the same call.
-@_native("rt.call_now") func _now<T>(_ body: () async throws -> T) throws -> T
+@_native("rt.call_now") func _now<T>(_ body: nonisolated(nonsending) () async throws -> T) throws -> T
 
 struct TaskPriority: RawRepresentable, Hashable, Comparable, Codable, Sendable {
     let rawValue: UInt8
@@ -98,8 +188,11 @@ struct CancellationError: Error { init() {} }
     }
 }
 extension Task {
-    var value: Success {
-        get async throws(Failure) { return try await result.get() }
+    nonisolated(nonsending) var value: Success {
+        get async throws(Failure) {
+            _work.wait()
+            do { return try _work.result!.get() } catch { throw error as! Failure }
+        }
     }
 }
 extension Task where Failure == Never {
@@ -110,7 +203,7 @@ extension Task where Failure == Never {
         return Task(_work: _Work.start(priority, false, operation))
     }
     @discardableResult static func immediate(name: String? = nil, priority: TaskPriority? = nil, @_inheritActorContext @_implicitSelfCapture operation: sending @escaping @isolated(any) () async -> Success) -> Task<Success, Never> {
-        return Task(_work: _Work.start(priority, true, operation))
+        return Task(_work: _Work.start(priority, true, now: true, operation))
     }
 }
 extension Task where Failure == any Error {
@@ -121,7 +214,7 @@ extension Task where Failure == any Error {
         return Task(_work: _Work.start(priority, false, operation))
     }
     @discardableResult static func immediate(name: String? = nil, priority: TaskPriority? = nil, @_inheritActorContext @_implicitSelfCapture operation: sending @escaping @isolated(any) () async throws -> Success) -> Task<Success, any Error> {
-        return Task(_work: _Work.start(priority, true, operation))
+        return Task(_work: _Work.start(priority, true, now: true, operation))
     }
 }
 extension Task where Success == Never, Failure == Never {
@@ -129,7 +222,7 @@ extension Task where Success == Never, Failure == Never {
     static var currentPriority: TaskPriority { return _currentJob()?.priority ?? .userInitiated }
     static var basePriority: TaskPriority? { return _currentJob()?.priority }
     static func checkCancellation() throws { if _currentJob()?.cancelled ?? false { throw CancellationError() } }
-    static func yield() async { _yieldStack() }
+    static func yield() async { _leaveMain(); _yieldStack() }
     static func sleep(nanoseconds duration: UInt64) async throws { try _sleep(_now(0) + duration) }
     static func sleep(_ duration: UInt64) async { try? _sleep(_now(0) + duration) }
     static func sleep<C: Clock>(until deadline: C.Instant, tolerance: C.Instant.Duration? = nil, clock: C = ContinuousClock()) async throws { try await clock.sleep(until: deadline, tolerance: tolerance) }
@@ -144,6 +237,7 @@ func _sleep(_ until: UInt64) throws {
         if job?.cancelled ?? false { throw CancellationError() }
         job?.sleeping = me
         _wakeAt(me, until)
+        _leaveMain()
         _park()
         job?.sleeping = 0
     }
@@ -174,17 +268,17 @@ func withTaskCancellationHandler<T>(operation: () async throws -> T, onCancel ha
 // ---- async let ----
 
 // What `async let` makes: it starts at once, and is waited for where it is used and at the end of its scope.
-final class _Later<T> {
+final class _AsyncLet<T> {
     let work: _Work<T>
     init(_ body: @escaping () async throws -> T) {
         work = _Work.start(nil, true, body)
         _currentJob()?.children.append(work)
     }
-    func value() throws -> T {
+    nonisolated(nonsending) func value() async throws -> T {
         work.wait()
         return try work.result!.get()
     }
-    func end() {
+    nonisolated(nonsending) func end() async {
         if !work.done { work.cancel(); work.wait() }
         if let job = _currentJob() { job.children.removeAll(where: { $0 === work }) }
     }
@@ -206,8 +300,7 @@ final class _Group<Child> {
         running.append(work)
         parent?.children.append(work)
         let me = self
-        _ = _spawn {
-            work.wait()
+        work.ends.append {
             me.running.removeAll(where: { $0 === work })
             me.parent?.children.removeAll(where: { $0 === work })
             if me.discards {
@@ -226,6 +319,7 @@ final class _Group<Child> {
         while finished.isEmpty {
             if running.isEmpty { return nil }
             waiter = _currentStack()
+            _leaveMain()
             _park()
         }
         return finished.removeFirst()
@@ -234,7 +328,7 @@ final class _Group<Child> {
         cancelled = true
         for one in running { one.cancel() }
     }
-    func drain() {
+    func drain() async {
         while !running.isEmpty {
             waiter = _currentStack()
             _park()
@@ -256,7 +350,7 @@ struct TaskGroup<ChildTaskResult: Sendable>: AsyncSequence {
         guard let one = _group.next() else { return nil }
         return try! one.get()
     }
-    mutating func waitForAll(isolation: isolated (any Actor)? = #isolation) async { _group.drain() }
+    mutating func waitForAll(isolation: isolated (any Actor)? = #isolation) async { await _group.drain() }
     var isEmpty: Bool { return _group.running.isEmpty && _group.finished.isEmpty }
     func cancelAll() { _group.cancel() }
     var isCancelled: Bool { return _group.cancelled || (_group.parent?.cancelled ?? false) }
@@ -323,18 +417,18 @@ struct ThrowingDiscardingTaskGroup<Failure: Error> {
 func withTaskGroup<ChildTaskResult, GroupResult>(of childTaskResultType: ChildTaskResult.Type = ChildTaskResult.self, returning returnType: GroupResult.Type = GroupResult.self, isolation: isolated (any Actor)? = #isolation, body: (inout TaskGroup<ChildTaskResult>) async -> GroupResult) async -> GroupResult {
     var group = TaskGroup<ChildTaskResult>(_group: _Group())
     let out = await body(&group)
-    group._group.drain()
+    await group._group.drain()
     return out
 }
 func withThrowingTaskGroup<ChildTaskResult, GroupResult>(of childTaskResultType: ChildTaskResult.Type = ChildTaskResult.self, returning returnType: GroupResult.Type = GroupResult.self, isolation: isolated (any Actor)? = #isolation, body: (inout ThrowingTaskGroup<ChildTaskResult, any Error>) async throws -> GroupResult) async rethrows -> GroupResult {
     var group = ThrowingTaskGroup<ChildTaskResult, any Error>(_group: _Group())
     do {
         let out = try await body(&group)
-        group._group.drain()
+        await group._group.drain()
         return out
     } catch {
         group._group.cancel()
-        group._group.drain()
+        await group._group.drain()
         throw error
     }
 }
@@ -342,7 +436,7 @@ func withDiscardingTaskGroup<GroupResult>(returning returnType: GroupResult.Type
     var group = DiscardingTaskGroup(_group: _Group())
     group._group.discards = true
     let out = await body(&group)
-    group._group.drain()
+    await group._group.drain()
     return out
 }
 func withThrowingDiscardingTaskGroup<GroupResult>(returning returnType: GroupResult.Type = GroupResult.self, isolation: isolated (any Actor)? = #isolation, body: (inout ThrowingDiscardingTaskGroup<any Error>) async throws -> GroupResult) async throws -> GroupResult {
@@ -350,12 +444,12 @@ func withThrowingDiscardingTaskGroup<GroupResult>(returning returnType: GroupRes
     group._group.discards = true
     do {
         let out = try await body(&group)
-        group._group.drain()
+        await group._group.drain()
         if let error = group._group.failure { throw error }
         return out
     } catch {
         group._group.cancel()
-        group._group.drain()
+        await group._group.drain()
         throw error
     }
 }
@@ -374,9 +468,10 @@ final class _Resumer<T> {
         if stack != 0 { _wake(stack) }
     }
     func wait() -> Result<T, any Error> {
-        while result == nil {
+        if result == nil {
             stack = _currentStack()
-            _park()
+            _leaveMain()
+            while result == nil { _park() }
         }
         return result!
     }
@@ -438,15 +533,15 @@ protocol GlobalActor {
 @globalActor final actor MainActor: GlobalActor {
     static let shared = MainActor()
     init() {}
-    static func run<T: Sendable>(resultType: T.Type = T.self, body: @MainActor @Sendable () throws -> T) async rethrows -> T {
-        let job = _currentJob(), before = job?.main ?? true
-        job?.main = true
-        defer { job?.main = before }
-        return try body()
+    nonisolated static func run<T: Sendable>(resultType: T.Type = T.self, body: @MainActor @Sendable () throws -> T) async rethrows -> T { _leaveMain(); return try await body() }
+    nonisolated static func assumeIsolated<T: Sendable>(_ operation: @MainActor () throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T {
+        if !_onMain() { fatalError("Incorrect actor executor assumption; expected 'MainActor' executor.", file: file, line: line) }
+        return try operation()
     }
-    static func assumeIsolated<T: Sendable>(_ operation: @MainActor () throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T { return try operation() }
-    static func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {}
-    static func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {}
+    nonisolated static func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { preconditionIsolated(message(), file: file, line: line) }
+    nonisolated static func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {
+        if !_onMain() { fatalError("Incorrect actor executor assumption; Expected 'MainActor' executor. \(message())", file: file, line: line) }
+    }
 }
 
 @propertyWrapper final class TaskLocal<Value: Sendable>: Sendable, CustomStringConvertible {
@@ -699,6 +794,7 @@ final class _Stream<Element> {
             if job?.cancelled ?? false { end(nil, true); return nil }
             waiters.append(me)
             job?.sleeping = me
+            _leaveMain()
             _park()
             job?.sleeping = 0
             waiters.removeAll(where: { $0 == me })

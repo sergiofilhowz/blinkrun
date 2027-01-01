@@ -348,6 +348,13 @@ pub struct Program {
     pub inner: List<u32>,
     // The scope that a local function is in
     pub outside: Map<u32, u32>,
+    // Where what a declaration does is done, as far as it was asked
+    homes: Map<u32, Home>,
+    // The names of the types with `@globalActor`
+    actors: Set<u32>,
+    // Of each closure where it begins and ends, and those that the main queue is given
+    closures: List<[2]u32>,
+    pub on_main: Set<u32>,
     // `Array` without arguments and `_` are variables, not mistakes
     open_holes: bool,
     core: u32,
@@ -422,6 +429,10 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         declared: Map<u32, u32>.new(),
         inner: List<u32>.new(),
         outside: Map<u32, u32>.new(),
+        homes: Map<u32, Home>.new(),
+        actors: Set<u32>.new(),
+        closures: List<[2]u32>.new(),
+        on_main: Set<u32>.new(),
         open_holes: false,
         core: 0,
         reducing: List<u64>.new(),

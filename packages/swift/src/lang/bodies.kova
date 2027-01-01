@@ -882,6 +882,9 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
         }
         if n.b != 0 {
             flags |= w.flags_of(n.b)
+            if (w.node(n.b).a & MOD_ASYNC) != 0 {
+                flags |= D_ASYNC
+            }
         }
         if (flags & D_WEAK) != 0 && type != 0 && w.unwrapped(type) == 0 {
             type = w->optional(type)

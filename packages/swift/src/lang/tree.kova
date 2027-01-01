@@ -338,6 +338,8 @@ pub const MOD_BORROWING: u32 = 4194304
 pub const MOD_ASYNC: u32 = 8388608
 pub const MOD_SENDING: u32 = 16777216
 pub const MOD_UNSAFE: u32 = 33554432
+// `nonisolated(nonsending)`
+pub const MOD_STAYS: u32 = 67108864
 
 // Levels of access; 0 is what is right where nothing is said.
 pub const ACCESS_PRIVATE: u32 = 1

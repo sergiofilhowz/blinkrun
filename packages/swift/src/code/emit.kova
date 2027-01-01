@@ -11,6 +11,9 @@ pub struct Stubs {
     pub release: u64,
     // Finds what to call for the type in `r10` and the cell in `r11`, and goes there
     pub dispatch: u64,
+    // Where it is kept which stack runs, and which one has the main thread
+    pub current_at: u64,
+    pub main_at: u64,
 }
 
 struct Hop {
@@ -892,6 +895,7 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
             e->keep(one.dst, r)
         }
         Op.Call, Op.CallTo, Op.CallCell, Op.CallC => e->call(c, one, entries)
+        Op.Hop => e->hop(c, one, entries)
         Op.Retain => {
             let r: u8 = e->int(c, one.a, R_11)
             var over: usize = 0
@@ -1286,6 +1290,48 @@ fn (e: mut Emitter)->clear_memory(at: Mem, bytes: i64) {
 }
 
 // ---- calls ----
+
+// Goes to the main thread or leaves it: a call, unless the stack is where it should be.
+fn (e: mut Emitter)->hop(c: Code, one: Ins, entries: []u64) {
+    let main: u64 = entries[usize(one.imm)]
+    let away: u64 = entries[usize(one.c)]
+    var off: usize = 0
+    if one.cc == TO_EITHER {
+        let r: u8 = e->int(c, one.a, R_11)
+        e.asm->compare_number(r, 0)
+        off = e->short_when(EQUAL)
+    }
+    e.asm->number(R_11, i64.wrap(e.stubs.current_at))
+    e.asm->load(AS_64, R_10, Mem{ base: R_11, disp: 0 })
+    let apart: i64 = i64(e.stubs.main_at) - i64(e.stubs.current_at)
+    var there: usize = 0
+    if one.cc != OFF_MAIN {
+        e.asm->math_memory(X_COMPARE, R_10, Mem{ base: R_11, disp: apart })
+        there = e->short_when(EQUAL)
+        e.asm->call(main)
+    }
+    if one.cc == TO_EITHER {
+        // `jmp` over the other way
+        e.asm->byte(0xEB)
+        e.asm->byte(0)
+        let done: usize = e.asm.bytes.len()
+        e->land(off)
+        e.asm->number(R_11, i64.wrap(e.stubs.current_at))
+        e.asm->load(AS_64, R_10, Mem{ base: R_11, disp: 0 })
+        e->leave(apart, away)
+        e->land(done)
+    } else if one.cc == OFF_MAIN {
+        e->leave(apart, away)
+    }
+    e->land(there)
+}
+
+fn (e: mut Emitter)->leave(apart: i64, away: u64) {
+    e.asm->math_memory(X_COMPARE, R_10, Mem{ base: R_11, disp: apart })
+    let over: usize = e->short_when(NOT_EQUAL)
+    e.asm->call(away)
+    e->land(over)
+}
 
 fn (e: mut Emitter)->call(c: Code, one: Ins, entries: []u64) {
     if one.op == Op.CallTo || one.op == Op.CallCell {
