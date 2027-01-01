@@ -6,10 +6,12 @@ import CoreGraphics
     /// Letters one after the other that are written alike. `room` is what a picture among the letters takes.
     public struct Run {
         public var count: Int, font: CTFont, kern: CGFloat = 0, lift: CGFloat = 0, room: CGRect?
-        public init(count: Int, font: CTFont, kern: CGFloat = 0, lift: CGFloat = 0, room: CGRect? = nil) { (self.count, self.font, self.kern, self.lift, self.room) = (count, font, kern, lift, room) }
+        /// The language that a word is cut in which is too long for a line of its own; with none it ends at any letter.
+        public var language: String?
+        public init(count: Int, font: CTFont, kern: CGFloat = 0, lift: CGFloat = 0, room: CGRect? = nil, language: String? = nil) { (self.count, self.font, self.kern, self.lift, self.room, self.language) = (count, font, kern, lift, room, language) }
     }
-    /// `width` is without the spaces it was broken at, `full` with them.
-    public struct Line { public var range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, full: CGFloat, space: Space?; public var baseline: CGFloat { top + height - below } }
+    /// `width` is without the spaces it was broken at, `full` with them. `hyphen` is where the one stands that a cut word ends in.
+    public struct Line { public var range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, full: CGFloat, space: Space?, hyphen: CGFloat?; public var baseline: CGFloat { top + height - below } }
     /// A part of a row that no shape is in, from one x to another.
     public struct Space { public var from: CGFloat, to: CGFloat; public init(from: CGFloat, to: CGFloat) { (self.from, self.to) = (from, to) } }
     /// How high a text says that its lines are, whatever its fonts do: so many points, or so many times the size of the letters and so much more.
@@ -50,7 +52,7 @@ import CoreGraphics
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, size: CGFloat)] = [], end = 0
         for r in runs { end += r.count; fonts.append((end, max(r.font.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(r.font.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), r.font.leadingOfFile, r.font.size)) }
         var at = 0, top: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true, room = CGFloat.infinity, row: [Space] = [], rowTop: CGFloat = 0, bottom: CGFloat = 0
-        func close(_ from: Int, _ to: Int, _ width: CGFloat, _ indent: CGFloat, last: Bool, cut: Bool = false) {
+        func close(_ from: Int, _ to: Int, _ width: CGFloat, _ indent: CGFloat, last: Bool, cut: Bool = false, hyphen: CGFloat? = nil) {
             var end = to
             while last, end > from, units[end - 1] == 10 || units[end - 1] == 13 { end -= 1 }
             let more = cut || end == from ? width : max(width, pens[end])
@@ -71,7 +73,7 @@ import CoreGraphics
             if fresh, from > 0 { top += way.before }
             // What a paragraph says is between its lines takes the place of what the font does.
             let gap = max(lead, way.spacing) + (last ? way.after : 0)
-            lines.append(Line(range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, full: max(width, min(more, room)), space: row.first))
+            lines.append(Line(range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, full: max(width, min(more, room)), space: row.first, hyphen: hyphen))
             widest = max(widest, lines.last!.x + width)
             bottom = max(bottom, top + h)
             rowTop = max(rowTop, top + h + gap)
@@ -82,6 +84,19 @@ import CoreGraphics
         func height(_ i: Int) -> CGFloat { let f = fonts.first { $0.end > i } ?? fonts.last; return f.map { $0.ascent + $0.descent } ?? 0 }
         func begin() { if let around = way.around, row.isEmpty { (top, row) = around(top, height(at)) } }
         let n = units.count, may = way.byLetter || way.width == .infinity && way.around == nil ? [] : Breaks.all(units)
+        /// The last place before `i` where the word at `from` may be cut with a hyphen that there is still room for, and how wide the hyphen is.
+        func cut(_ from: Int, _ i: Int) -> (at: Int, width: CGFloat)? {
+            guard ways == nil, !may.isEmpty, let language = one(at: from)?.language else { return nil }
+            var end = from + 1
+            while end < n, !may[end], ![9, 10, 13, 0x20, 0x2028, 0x2029].contains(units[end]) { end += 1 }
+            guard let cuts = Breaks.hyphens(Array(units[from..<end]), language) else { return nil }
+            for k in stride(from: min(i, end - 1), to: from, by: -1) where cuts[k - from] {
+                let font = one(at: k - 1)!.font, w = font.advance(0x2D) + font.kern(UInt32(units[k - 1]), 0x2D)
+                if pens[k] + w <= room { return (k, w) }
+            }
+            return nil
+        }
+        func one(at i: Int) -> Run? { var end = 0; return runs.first { end += $0.count; return i < end } }
         while true {
             // One line: as many letters as fit, back to the last place where it may break.
             begin()
@@ -114,6 +129,7 @@ import CoreGraphics
             }
             if wrapped {
                 if spot > at { close(at, spot, spotWidth, indent, last: false); at = spot }
+                else if let c = cut(at, i) { close(at, c.at, pens[c.at] + c.width, indent, last: false, hyphen: pens[c.at]); at = c.at }
                 else { while i < n, i > at, advances[i] == 0 { i -= 1 }; i = max(i, at + 1); close(at, i, seen, indent, last: false); at = i }
                 fresh = false
                 continue
@@ -213,7 +229,11 @@ import CoreGraphics
 
 /// How high SwiftUI says that lines are, among what letters say of themselves.
 @_spi(Modules) public final class HeldPitch: @unchecked Sendable { let pitch: TextLines.Pitch; public init(_ p: TextLines.Pitch) { pitch = p } }
-extension NSAttributedString.Key { @_spi(Modules) public static let pitch = NSAttributedString.Key("BlinkrunPitch") }
+extension NSAttributedString.Key {
+    @_spi(Modules) public static let pitch = NSAttributedString.Key("BlinkrunPitch")
+    /// The language whose hyphens words have that don't fit in a line, if their font is that of a text style.
+    @_spi(Modules) public static let hyphens = NSAttributedString.Key("BlinkrunHyphens")
+}
 
 extension NSAttributedString {
     /// Its lines, for who only wants to know how large they are: where each letter is isn't kept, and of a long text no more is measured than
@@ -235,7 +255,8 @@ extension NSAttributedString {
             var r = NSRange()
             let a = attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
             let room = (a[.attachment] as? NSTextAttachment).map { $0.attachmentBounds(for: nil, proposedLineFragment: CGRect(x: 0, y: 0, width: width.isFinite ? width : 1e7, height: 0), glyphPosition: .zero, characterIndex: at) }
-            runs.append(.init(count: end - at, font: a[.font] as? CTFont ?? usual, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: CGFloat(number(a[.baselineOffset]) ?? 0), room: room))
+            let font = a[.font] as? CTFont ?? usual
+            runs.append(.init(count: end - at, font: font, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: CGFloat(number(a[.baselineOffset]) ?? 0), room: room, language: font.isOfStyle ? a[.hyphens] as? String : nil))
             at = end
         }
         if runs.isEmpty { runs = [.init(count: 0, font: usual)] }

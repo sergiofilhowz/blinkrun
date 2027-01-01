@@ -94,6 +94,9 @@ extension NSAttributedString {
         for one in t.parts(range) { write(a, units, one.range, { t.pens[$0] }, one.from, stop: one.to, x, y, usual, color, tint, line, into: list) }
     }
     @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ pens: (Int) -> CGFloat, _ from: CGFloat, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
+        var letters = units[range], pens = pens
+        // A word that was cut ends in a hyphen, which looks as its last letter does.
+        if let hyphen = line.hyphen, range.upperBound == line.range.upperBound { let own = pens; pens = { $0 == range.upperBound ? hyphen : own($0) }; letters.append(0x2D) }
         func ink(_ v: Any?) -> CGColor? { (v as? UIColor)?.cgColor ?? v.flatMap { type(of: $0) == CGColor.self ? ($0 as! CGColor) : nil } }
         func number(_ k: NSAttributedString.Key) -> CGFloat { CGFloat(CoreGraphics.number(a[k]) ?? (a[k] as? NSUnderlineStyle).map { Double($0.rawValue) } ?? 0) }
         let font = a[.font] as? UIFont ?? usual, y = y - number(.baselineOffset), px = 1 / max(1, UITraitCollection.current.displayScale)
@@ -118,8 +121,8 @@ extension NSAttributedString {
         let under = Int(number(.underlineStyle)), through = Int(number(.strikethroughStyle))
         rule(under, ink(a[.underlineColor]).map { .color($0) } ?? main, y - CTFontGetUnderlinePosition(font), CTFontGetUnderlineThickness(font))
         let width = number(.strokeWidth)
-        if width <= 0 { font.write(units[range], pens: pens, x: x, y: y, ink: main, spaced: number(.kern) != 0 || number(.tracking) != 0, into: list) }
-        if width != 0 { font.write(units[range], pens: pens, x: x, y: y, ink: ink(a[.strokeColor]).map { .color($0) } ?? main, line: abs(width) * font.pointSize / 100, into: list) }
+        if width <= 0 { font.write(letters, pens: pens, x: x, y: y, ink: main, spaced: number(.kern) != 0 || number(.tracking) != 0, into: list) }
+        if width != 0 { font.write(letters, pens: pens, x: x, y: y, ink: ink(a[.strokeColor]).map { .color($0) } ?? main, line: abs(width) * font.pointSize / 100, into: list) }
         rule(through, ink(a[.strikethroughColor]).map { .color($0) } ?? main, y - font.strike, CTFontGetUnderlineThickness(font))
         if shade != nil { list.restore() }
     }
