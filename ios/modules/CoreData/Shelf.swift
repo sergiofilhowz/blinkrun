@@ -68,9 +68,10 @@ public final class _Shelf {
     private var byName: [String: Int32] = [:]
     private var saves = 0
     /// Who belongs to whom, for relationships to many of which the other side has one: made when it is first asked for
-    private var backs: [Int64: [Int64: [_Link]]] = [:]
+    private var backs: [Int64: Known<Int64, [_Link]>] = [:]
     /// Which row has these values, for what there may be only one of
-    private var uniques: [Int: [[_Kept]: Int64]] = [:]
+    private var uniques: [Int: Known<[_Kept], Int64>] = [:]
+    private final class Known<K: Hashable, V> { var all: [K: V]; init(_ a: [K: V]) { all = a } }
     var tracks = false
 
     init(file f: _File?, readOnly r: Bool, _ n: Int32? = nil) { if n == nil { _Shelf.count += 1 }; (number, file, readOnly) = (n ?? _Shelf.count, f, r) }
@@ -205,7 +206,7 @@ public final class _Shelf {
     /// As it is now, for who wants to go on seeing it so
     func frozen() -> _Shelf {
         let s = _Shelf(file: nil, readOnly: true, number)
-        (s.identifier, s.metadata, s.model, s.sorts, s.tables, s.byName, s.backs, s.uniques) = (identifier, metadata, model, sorts, tables, byName, backs, uniques)
+        (s.identifier, s.metadata, s.model, s.sorts, s.tables, s.byName) = (identifier, metadata, model, sorts, tables, byName)
         return s
     }
     /// Becomes what another has.
@@ -240,39 +241,39 @@ public final class _Shelf {
     private func apply(_ a: _Act) {
         let sort = sorts[Int(a.entity)], t = Int(sort.root), old = a.kind == .insert ? nil : tables[t][a.pk]
         if let r = a.row { tables[t].put(r) } else { _ = tables[t].remove(a.pk) }
-        for (key, _) in backs where key >> 32 == Int64(sort.root) {
+        for (key, known) in backs where key >> 32 == Int64(sort.root) {
             let place = Int(key & 0xFFFF_FFFF)
             var was: Int64?, now: Int64?
             if let old, place < old.values.count, case .link(let l) = old.values[place] { was = l.pk }
             if let r = a.row, place < r.values.count, case .link(let l) = r.values[place] { now = l.pk }
             if was == now { continue }
-            if let was, let i = backs[key]![was]?.firstIndex(where: { $0.pk == a.pk }) { backs[key]![was]!.remove(at: i) }
-            if let now { backs[key]![now, default: []].append(_Link(entity: a.entity, pk: a.pk)) }
+            if let was, let i = known.all[was]?.firstIndex(where: { $0.pk == a.pk }) { known.all[was]!.remove(at: i) }
+            if let now { known.all[now, default: []].append(_Link(entity: a.entity, pk: a.pk)) }
         }
-        for (key, _) in uniques where key >> 16 == Int(a.entity) {
+        for (key, known) in uniques where key >> 16 == Int(a.entity) {
             let places = sorts[key >> 16].unique[key & 0xFFFF]
-            if let old, let k = values(old, places), uniques[key]![k] == a.pk { uniques[key]![k] = nil }
-            if let r = a.row, let k = values(r, places) { uniques[key]![k] = a.pk }
+            if let old, let k = values(old, places), known.all[k] == a.pk { known.all[k] = nil }
+            if let r = a.row, let k = values(r, places) { known.all[k] = a.pk }
         }
     }
     /// The rows that have this one on the other side, by where that is kept
     func back(_ m: _Sort.Many, to pk: Int64) -> [_Link] {
         let key = Int64(m.root) << 32 | Int64(m.back)
-        if let known = backs[key] { return known[pk] ?? [] }
+        if let known = backs[key] { return known.all[pk] ?? [] }
         var all: [Int64: [_Link]] = [:]
         tables[Int(m.root)].each { r in if m.back < r.values.count, case .link(let l) = r.values[m.back] { all[l.pk, default: []].append(r.link) } }
-        backs[key] = all
+        backs[key] = Known(all)
         return all[pk] ?? []
     }
     private func values(_ r: _Row, _ places: [Int]) -> [_Kept]? { let all = places.map { r.values[$0] }; return all.contains { $0.isNone } ? nil : all }
     /// Another row with the same values where there may be but one
     func twin(_ entity: Int32, _ which: Int, _ all: [_Kept]) -> Int64? {
         let key = Int(entity) << 16 | which
-        if let known = uniques[key] { return known[all] }
+        if let known = uniques[key] { return known.all[all] }
         var found: [[_Kept]: Int64] = [:]
         let places = sorts[Int(entity)].unique[which]
         tables[Int(sorts[Int(entity)].root)].each { r in if r.entity == entity, let k = self.values(r, places) { found[k] = r.pk } }
-        uniques[key] = found
+        uniques[key] = Known(found)
         return found[all]
     }
     func next(_ root: Int32) -> Int64 { tables[Int(root)].last += 1; return tables[Int(root)].last }

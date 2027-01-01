@@ -75,7 +75,8 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     }
     public func delete<T: PersistentModel>(_ m: T) { let o = m._$o; if o.managedObjectContext === core { core.delete(o); core.processPendingChanges() } }
     public func delete<T: PersistentModel>(model t: T.Type, where p: Predicate<T>? = nil, includeSubclasses: Bool = true) throws {
-        for m in try fetch(FetchDescriptor<T>(predicate: p)) { delete(m) }
+        for m in try fetch(FetchDescriptor<T>(predicate: p)) { core.delete(m._$o) }
+        core.processPendingChanges()
     }
     public func processPendingChanges() { core.processPendingChanges() }
     public func rollback() { core.rollback() }

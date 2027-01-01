@@ -128,7 +128,8 @@ extension NSManagedObjectContext {
         }
     }
     final func _sorted(_ all: [_Who], _ e: NSEntityDescription, _ by: [NSSortDescriptor]) -> [_Who] {
-        let q = _Question(self, nil, nil), keys = by.map { d -> [_Kept] in
+        let q = _Question(self, nil, nil)
+        var keys = by.map { d -> [_Kept] in
             if let k = d.key { let read = q.path(k.split(separator: ".").map(String.init), e); return all.map { read.one($0) } }
             return all.map { w in d.keyPath.flatMap { $0._readAny(_object(w)) }.map { _Kept(loose: _bare($0)) } ?? .none }
         }
@@ -143,6 +144,7 @@ extension NSManagedObjectContext {
             default: (d.ascending, nil)
             }
         }
+        if all.count > 50 { for (i, d) in by.enumerated() { if let n = d.selector?.name, let text = ways[i].text { keys[i] = _Order.of(n).places(keys[i], text) } } }
         return all.indices.sorted { a, b in
             for (i, w) in ways.enumerated() {
                 let x = keys[i][a], y = keys[i][b], r: Int
@@ -177,6 +179,45 @@ extension NSManagedObjectContext {
         if from == 0, most == 0 || all.count <= most { return all }
         let rest = all.dropFirst(from)
         return Array(most > 0 ? rest.prefix(most) : rest)
+    }
+}
+/// The order of texts as people expect it takes long to find out. A list is fetched again whenever something changes, and nearly all of its
+/// texts were there before: these keep the places that they had.
+private final class _Order {
+    nonisolated(unsafe) private static var known: [String: _Order] = [:]
+    static func of(_ how: String) -> _Order { let n = how + Locale.current.identifier; if let o = known[n] { return o }; let o = _Order(); known[n] = o; return o }
+    /// All of them in order, and whether each is as good as the one before
+    private var all: [String] = [], same: [Bool] = [], place: [String: Int64] = [:]
+
+    func places(_ keys: [_Kept], _ compare: (String, String) -> ComparisonResult) -> [_Kept] {
+        var new = Set<String>()
+        for k in keys { if case .text(let s) = k, place[s] == nil { new.insert(s) } }
+        if !new.isEmpty {
+            if all.count > 20_000, all.count > 4 * keys.count { (all, same, place) = ([], [], [:]); return places(keys, compare) }
+            add(new.sorted { compare($0, $1) == .orderedAscending }, compare)
+        }
+        return keys.map { if case .text(let s) = $0 { return .whole(place[s]!) }; return $0 }
+    }
+    private func add(_ new: [String], _ compare: (String, String) -> ComparisonResult) {
+        var out: [String] = [], equal: [Bool] = [], from = 0
+        out.reserveCapacity(all.count + new.count)
+        equal.reserveCapacity(all.count + new.count)
+        for s in new {
+            var a = from, b = all.count
+            while a < b { let m = (a + b) / 2; if compare(all[m], s) == .orderedAscending { a = m + 1 } else { b = m } }
+            if a > from { out += all[from..<a]; equal += same[from..<a] }
+            // One that is as good as this comes right after it.
+            equal.append(out.last.map { compare($0, s) == .orderedSame } ?? false)
+            out.append(s)
+            if a < all.count { same[a] = compare(s, all[a]) == .orderedSame }
+            from = a
+        }
+        out += all[from...]
+        equal += same[from...]
+        (all, same) = (out, equal)
+        place.reserveCapacity(all.count)
+        var n: Int64 = -1
+        for (i, s) in all.enumerated() { if !same[i] { n += 1 }; place[s] = n }
     }
 }
 /// What is in an optional
