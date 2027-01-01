@@ -325,6 +325,8 @@ private final class Inward: NSObject, StreamDelegate {
         CFWriteStreamSetDispatchQueue(to, Line.queue)
         to.delegate = self
         to.open()
+        // While the app reads slowly nothing is asked of the wire, and nobody else holds this.
+        line.cut = { [self] in end() }
         next()
     }
     private func next() {
