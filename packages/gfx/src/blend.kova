@@ -31,6 +31,8 @@ pub enum Blend implements std::Equality {
     Saturation,
     Color,
     Luminosity,
+    // Core Graphics' own: what both take away from white is taken away.
+    PlusDarker,
 }
 
 // A pixel as numbers from 0 to 1, premultiplied.
@@ -92,6 +94,7 @@ fn (b: Blend).join(source: u32, under: u32) u32 {
         Blend.DestinationAtop => return dim_both(under, sa, source, 255 - da)
         Blend.Xor => return dim_both(source, 255 - da, under, 255 - sa)
         Blend.Plus => return add_pixels(source, under)
+        Blend.PlusDarker => return darken_pixels(source, under)
         _ => {}
     }
     if b.is_in_bytes() {
@@ -132,6 +135,19 @@ fn add_pixels(p: u32, q: u32) u32 {
         math::min(even >> 16, 255),
         math::min(odd >> 16, 255),
     )
+}
+
+fn darken_pixels(p: u32, q: u32) u32 {
+    let full: u32 = (p >> 24) + (q >> 24)
+    let a: u32 = math::min(full, 255)
+    var out: u32 = a << 24
+    for shift in [u32(0), 8, 16] {
+        let both: u32 = a + ((p >> shift) & 0xFF) + ((q >> shift) & 0xFF)
+        if both > full {
+            out |= (both - full) << shift
+        }
+    }
+    return out
 }
 
 // The modes that work on each channel alone and that Skia has in bytes, where each rounds in its
@@ -209,6 +225,7 @@ fn (b: Blend).join_real(s: Ink, d: Ink) Ink {
         Blend.HardLight, Blend.SoftLight, Blend.Difference, Blend.Exclusion => {
             a = s.a + d.a * (1.0 - s.a)
         }
+        Blend.PlusDarker => a = math::min(s.a + d.a, 1.0)
         _ => a = b.channel(s.a, d.a, s.a, d.a)
     }
     return Ink{
@@ -272,6 +289,7 @@ fn (b: Blend).channel(s: f32, d: f32, sa: f32, da: f32) f32 {
         Blend.DestinationAtop => return d * sa + s * (1.0 - da)
         Blend.Xor => return outside
         Blend.Plus => return math::min(s + d, 1.0)
+        Blend.PlusDarker => return math::max(math::min(sa + da, 1.0) - (sa - s) - (da - d), 0.0)
         Blend.Multiply => return outside + s * d
         Blend.Screen => return s + d - s * d
         Blend.Darken => return s + d - math::max(s * da, d * sa)

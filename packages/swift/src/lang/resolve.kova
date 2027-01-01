@@ -537,7 +537,17 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                             }
                         }
                     }
-                    _ => {}
+                    W_ISOLATED => {
+                        if w.whole {
+                            flags |= FUN_ERASED
+                        }
+                    }
+                    _ => {
+                        if w.whole && w.actors.contains(one.a) {
+                            let actor: u32 = w->type_named(one.a, at.ctx, at.file)
+                            flags |= w->actor_bits(actor)
+                        }
+                    }
                 }
             }
             if (flags & FUN_MAIN) != 0 || w.has_attribute(n.b, W_CONCURRENT) {

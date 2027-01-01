@@ -65,6 +65,7 @@ extension Phone {
     private static func turn(to new: UIInterfaceOrientation, _ animated: Bool) {
         let old = Phone.way
         guard new != old else { return }
+        PageFinger.stop()
         let quarter = old.isLandscape != new.isLandscape, windows = UIWindow.seen, was = UIScreen.main.bounds
         Phone.way = new
         let screen = UIScreen.main.bounds, side: CGFloat = new == .landscapeRight || old == .landscapeLeft ? 1 : -1
@@ -124,31 +125,39 @@ extension UIViewControllerTransitionCoordinator {
     @discardableResult public func animate(alongsideTransition a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool { animate(alongsideTransition: a, completion: nil) }
 }
 
-/// What a controller is given while its window turns.
+/// What a controller is given while its window turns, or while one takes the place of another.
 final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
-    private let window: UIWindow
-    private var along: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = [], after: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = []
+    private let place: UIView
+    private weak var from: UIViewController?, to: UIViewController?
+    private var along: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = [], after: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = [], changes: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = []
     private var isOver = false
+    /// A finger does it, and how fast that was when it let go
+    private let pull: PagePull?
+    private var speed: CGFloat = 1
     let transitionDuration: TimeInterval, targetTransform: CGAffineTransform, isAnimated: Bool
-    init(_ w: UIWindow, lasts: TimeInterval, turn: CGAffineTransform, _ animated: Bool) { (window, transitionDuration, targetTransform, isAnimated) = (w, animated ? lasts : 0, turn, animated) }
+    init(_ v: UIView, lasts: TimeInterval, turn: CGAffineTransform = .identity, _ animated: Bool = true, from: UIViewController? = nil, to: UIViewController? = nil, pull: PagePull? = nil) {
+        (place, transitionDuration, targetTransform, isAnimated, self.from, self.to, self.pull) = (v, animated ? lasts : 0, turn, animated, from, to, pull)
+    }
     var presentationStyle: UIModalPresentationStyle { .none }
-    var initiallyInteractive: Bool { false }
+    var initiallyInteractive: Bool { pull != nil }
     var isInterruptible: Bool { false }
-    var isInteractive: Bool { false }
-    var isCancelled: Bool { false }
-    var percentComplete: CGFloat { isOver ? 1 : 0 }
-    var completionVelocity: CGFloat { 1 }
+    var isInteractive: Bool { pull.map { $0.goes == nil } ?? false }
+    var isCancelled: Bool { pull?.goes == false }
+    var percentComplete: CGFloat { pull?.share ?? (isOver ? 1 : 0) }
+    var completionVelocity: CGFloat { speed }
     var completionCurve: UIView.AnimationCurve { .easeInOut }
-    var containerView: UIView { window }
-    func viewController(forKey: UITransitionContextViewControllerKey) -> UIViewController? { nil }
-    func view(forKey: UITransitionContextViewKey) -> UIView? { nil }
+    var containerView: UIView { place }
+    func viewController(forKey k: UITransitionContextViewControllerKey) -> UIViewController? { k == .from ? from : k == .to ? to : nil }
+    func view(forKey k: UITransitionContextViewKey) -> UIView? { k == .from ? from?.view : k == .to ? to?.view : nil }
     func animate(alongsideTransition a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?, completion c: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool {
         if let a { along.append(a) }
         if let c { after.append(c) }
         return true
     }
     func animateAlongsideTransition(in: UIView?, animation a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?, completion c: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool { animate(alongsideTransition: a, completion: c) }
-    func notifyWhenInteractionChanges(_ f: @escaping (any UIViewControllerTransitionCoordinatorContext) -> Void) {}
+    func notifyWhenInteractionChanges(_ f: @escaping (any UIViewControllerTransitionCoordinatorContext) -> Void) { changes.append(f) }
+    /// The finger has let go.
+    func letsGo(_ v: CGFloat) { speed = v; let all = changes; changes = []; for f in all { f(self) } }
     func goesAlong() { let all = along; along = []; for f in all { f(self) } }
     func ends() { isOver = true; let all = after; after = []; for f in all { f(self) } }
 }
