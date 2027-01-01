@@ -1364,6 +1364,9 @@ static const uint8_t modules_AVFAudio_Tapes_swift[] = {
 static const uint8_t modules_AVFoundation_AVFoundation_swift[] = {
 #embed "../../ios/modules/AVFoundation/AVFoundation.swift"
 };
+static const uint8_t modules_AVFoundation_Capture_swift[] = {
+#embed "../../ios/modules/AVFoundation/Capture.swift"
+};
 static const uint8_t modules_AVFoundation_Films_swift[] = {
 #embed "../../ios/modules/AVFoundation/Films.swift"
 };
@@ -3162,6 +3165,7 @@ static const struct {
     {"modules/AVFAudio/Films.swift", modules_AVFAudio_Films_swift, sizeof modules_AVFAudio_Films_swift},
     {"modules/AVFAudio/Tapes.swift", modules_AVFAudio_Tapes_swift, sizeof modules_AVFAudio_Tapes_swift},
     {"modules/AVFoundation/AVFoundation.swift", modules_AVFoundation_AVFoundation_swift, sizeof modules_AVFoundation_AVFoundation_swift},
+    {"modules/AVFoundation/Capture.swift", modules_AVFoundation_Capture_swift, sizeof modules_AVFoundation_Capture_swift},
     {"modules/AVFoundation/Films.swift", modules_AVFoundation_Films_swift, sizeof modules_AVFoundation_Films_swift},
     {"modules/AVFoundation/Player.swift", modules_AVFoundation_Player_swift, sizeof modules_AVFoundation_Player_swift},
     {"modules/AVKit/AVKit.swift", modules_AVKit_AVKit_swift, sizeof modules_AVKit_AVKit_swift},

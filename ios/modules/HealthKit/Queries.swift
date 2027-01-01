@@ -34,6 +34,7 @@ open class HKQuery: NSObject, @unchecked Sendable {
     open class func predicateForObjects(from s: Set<HKSource>) -> NSPredicate { sample { s.contains($0.source) } }
     open class func predicateForObjects(from d: Set<HKDevice>) -> NSPredicate { sample { s in d.contains { $0.name == s.device?.name } } }
     open class func predicateForObjects(from w: HKWorkout) -> NSPredicate { sample { Shelf.shared.isOf($0, w) } }
+    open class func predicateForWorkoutEffortSamplesRelated(workout w: HKWorkout, activity a: HKWorkoutActivity?) -> NSPredicate { let of = a?.uuid ?? w.uuid; return sample { Shelf.shared.isOf($0, of) } }
     open class func predicateForObjectsWithNoCorrelation() -> NSPredicate { NSPredicate(value: true) }
     open class func predicateForObjects(withMetadataKey k: String) -> NSPredicate { sample { $0.metadata?[k] != nil } }
     open class func predicateForObjects(withMetadataKey k: String, allowedValues v: [Any]) -> NSPredicate { nonisolated(unsafe) let v = v.compactMap { $0 as? AnyHashable }; return sample { s in (s.metadata?[k] as? AnyHashable).map { v.contains($0) } ?? false } }
