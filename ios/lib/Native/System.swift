@@ -16,12 +16,19 @@
 @_native("rt.collate") func _collate(_ a: String, _ b: String, _ language: String, _ ignore: Int) -> Int
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
 @_native("rt.line_breaks") func _lineBreaks(_ at: Int, _ count: Int, _ into: Int) -> Int
+@_native("rt.hyphen_cuts") func _hyphenCuts(_ at: Int, _ count: Int, _ language: Int, _ size: Int, _ into: Int) -> Int
 /// Of the time zones that come with blinkrun: 0 one by its name, as a file of the tz database, 1 all names, a line each, 2 the version.
 /// How long it is, and it is written if there is room for it.
 @_native("rt.zone") func _zone(_ what: Int, _ name: String, _ to: Int, _ room: Int) -> Int
 public func _zoneBytes(_ what: Int, _ name: String = "") -> [UInt8] {
     let room = what == 1 ? 16384 : 8192
     return [UInt8](unsafeUninitializedCapacity: room) { b, n in n = _zone(what, name, Int(bitPattern: b.baseAddress!), room) }
+}
+/// A part of what a language says, as lines of text; `LocaleText` of Foundation says which there are.
+@_native("rt.language") func _language(_ name: String, _ part: Int, _ to: Int, _ room: Int) -> Int
+public func _languageBytes(_ name: String, _ part: Int) -> [UInt8] {
+    let count = _language(name, part, 0, 0)
+    return count == 0 ? [] : [UInt8](unsafeUninitializedCapacity: count) { b, n in n = _language(name, part, Int(bitPattern: b.baseAddress!), count) }
 }
 @_native("rt.host") func _host(_ kind: Int, _ at: Int, _ count: Int) -> Int
 @_native("rt.host_take") func _hostTake(_ to: Int)
@@ -237,4 +244,11 @@ public func _native_line_breaks(_ u: [UInt16]) -> [Bool] {
     var may = [Bool](repeating: false, count: u.count)
     if u.count > 1 { u.withUnsafeBytes { a in may.withUnsafeMutableBytes { _ = _lineBreaks(Int(bitPattern: a.baseAddress!), u.count, Int(bitPattern: $0.baseAddress!)) } } }
     return may
+}
+/// For each unit of a word, whether a line may end before it with a hyphen; nothing for a language whose words we can't cut.
+public func _native_hyphen_cuts(_ word: [UInt16], _ language: String) -> [Bool]? {
+    var may = [Bool](repeating: false, count: word.count + 1), name = Array(language.utf8)
+    name.append(0)
+    let known = word.withUnsafeBytes { w in name.withUnsafeBytes { n in may.withUnsafeMutableBytes { _hyphenCuts(Int(bitPattern: w.baseAddress!), word.count, Int(bitPattern: n.baseAddress!), name.count - 1, Int(bitPattern: $0.baseAddress!)) } } }
+    return known == 1 ? may : nil
 }

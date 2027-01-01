@@ -56,7 +56,7 @@ c fn native_math(what: u64, a: u64, b: u64, d: u64) u64 {
 }
 
 // As much of it as there is room for, and how long it is
-fn handed(bytes: []u8, to: u64, room: u64) u64 {
+pub fn handed(bytes: []u8, to: u64, room: u64) u64 {
     if u64(bytes.len()) <= room {
         raw::put(to, bytes)
     }

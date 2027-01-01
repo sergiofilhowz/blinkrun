@@ -21,6 +21,18 @@ import XCTest
         XCTAssertEqual(card.bounds, .zero)
     }
 
+    /// Without rules a view that knows its size keeps it, whatever width it has to have; a label of many lines breaks them there.
+    func testWithoutRulesAViewKeepsItsOwnSize() {
+        func fit(_ v: UIView) -> CGSize { v.systemLayoutSizeFitting(CGSize(width: 60, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel) }
+        let label = UILabel(), button = UIButton(type: .system), line = UILabel().font.lineHeight
+        (label.text, label.numberOfLines) = ("Accessibility", 0)
+        button.setTitle("Accessibility", for: .normal)
+        XCTAssertEqual(fit(label).height, 2 * line, accuracy: 1)
+        XCTAssertLessThanOrEqual(fit(label).width, 60)
+        XCTAssertEqual(fit(button).width, button.intrinsicContentSize.width, accuracy: 0.5)
+        XCTAssertGreaterThan(fit(button).width, 60)
+    }
+
     func testTheLanguageOfASentence() {
         for (said, l) in [("The tests are green and there is nothing left to do here.", NLLanguage.english), ("Os testes passaram e não há mais nada para fazer aqui.", .portuguese), ("Las pruebas están bien y ya no hay nada más que hacer.", .spanish),
                           ("Les tests sont verts et il n'y a plus rien à faire ici.", .french), ("Die Tests sind grün und es gibt hier nichts mehr zu tun.", .german), ("I test sono a posto e non c'è più niente da fare.", .italian),

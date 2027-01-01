@@ -38,20 +38,24 @@ public final class XCTClockMetric: NSObject, XCTMetric {
 /// What a process has used since it began: seconds of the processor, KB of memory now and at most, KB written to files
 public struct _Used: Sendable {
     public var seconds = 0.0, memory = 0.0, most = 0.0, written = 0.0
-    public static func now(ofThread: Bool = false) -> _Used {
+    public init(seconds: Double = 0, memory: Double = 0, most: Double = 0, written: Double = 0) { (self.seconds, self.memory, self.most, self.written) = (seconds, memory, most, written) }
+    /// Of this process or its thread, or of another one that is known by its number
+    public static func now(ofThread: Bool = false, of pid: pid_t? = nil) -> _Used {
+        let place = "/proc/\(pid.map { "\($0)" } ?? "self")/"
         func lines(_ file: String, _ names: String...) -> [Double] {
-            let all = ((try? String(contentsOfFile: "/proc/self/" + file, encoding: .utf8)) ?? "").split(separator: "\n")
+            let all = ((try? String(contentsOfFile: place + file, encoding: .utf8)) ?? "").split(separator: "\n")
             return names.map { n in all.first { $0.hasPrefix(n) }.flatMap { $0.dropFirst(n.count).split(whereSeparator: { $0 == " " || $0 == "\t" }).first }.flatMap { Double($0) } ?? 0 }
         }
         var t = timespec()
-        clock_gettime(ofThread ? CLOCK_THREAD_CPUTIME_ID : CLOCK_PROCESS_CPUTIME_ID, &t)
+        if pid == nil { clock_gettime(ofThread ? CLOCK_THREAD_CPUTIME_ID : CLOCK_PROCESS_CPUTIME_ID, &t) } else {
+            // Each thread says how many nanoseconds it ran.
+            let all = (try? FileManager.default.contentsOfDirectory(atPath: place + "task")) ?? []
+            let ran = all.reduce(0) { sum, one in sum + ((try? String(contentsOfFile: place + "task/\(one)/schedstat", encoding: .utf8))?.split(separator: " ").first.flatMap { Int($0) } ?? 0) }
+            (t.tv_sec, t.tv_nsec) = (ran / 1_000_000_000, ran % 1_000_000_000)
+        }
         let m = lines("status", "VmRSS:", "VmHWM:")
         return _Used(seconds: Double(t.tv_sec) + Double(t.tv_nsec) / 1e9, memory: m[0], most: m[1], written: lines("io", "wchar:")[0] / 1024)
     }
-    /// For another process: what `of` reads
-    public var words: String { "\(seconds) \(memory) \(most) \(written)" }
-    public init(seconds: Double = 0, memory: Double = 0, most: Double = 0, written: Double = 0) { (self.seconds, self.memory, self.most, self.written) = (seconds, memory, most, written) }
-    public init?(words: String) { let n = words.split(separator: " ").compactMap { Double($0) }; if n.count != 4 { return nil }; self.init(seconds: n[0], memory: n[1], most: n[2], written: n[3]) }
 }
 /// What is used between two moments, by this process or by an app that is driven from outside.
 @MainActor private struct Between {
@@ -107,19 +111,40 @@ public final class XCTOSSignpostMetric: NSObject, XCTMetric {
     private let subsystem: String, category: String, name: String
     /// What the apps that are open know of it: when each interval began and ended
     nonisolated(unsafe) public static var _elsewhere: ((_ subsystem: String, _ category: String, _ name: String) -> [(UInt64, UInt64)])?
+    /// Those that UIKit has of its own
+    private convenience init(own: String) { self.init(subsystem: "com.apple.UIKit", category: "UIKit", name: own) }
+    public class var navigationTransitionMetric: any XCTMetric { XCTOSSignpostMetric(own: "NavigationTransition") }
+    public class var customNavigationTransitionMetric: any XCTMetric { XCTOSSignpostMetric(own: "CustomNavigationTransition") }
+    public class var scrollingAndDecelerationMetric: any XCTMetric { XCTOSSignpostMetric(own: "ScrollDraggingAndDeceleration") }
+    public class var scrollDecelerationMetric: any XCTMetric { XCTOSSignpostMetric(own: "ScrollDeceleration") }
+    public class var scrollDraggingMetric: any XCTMetric { XCTOSSignpostMetric(own: "ScrollDragging") }
+    public class var applicationLaunch: any XCTMetric { XCTApplicationLaunchMetric() }
     public init(subsystem: String, category: String, name: String) { (self.subsystem, self.category, self.name) = (subsystem, category, name) }
     public func copy(with zone: NSZone? = nil) -> Any { XCTOSSignpostMetric(subsystem: subsystem, category: category, name: name) }
-    public static func _intervals(_ subsystem: String, _ category: String, _ name: String) -> [(UInt64, UInt64)] {
-        var open: [UInt64: UInt64] = [:], out: [(UInt64, UInt64)] = []
-        for one in _Signposts.of(subsystem, category, name) {
-            switch one.type { case .begin: open[one.id] = one.at; case .end: if let from = open.removeValue(forKey: one.id) { out.append((from, one.at)) }; case .event: break }
-        }
-        return out
-    }
     public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] {
-        let all = (Self._intervals(subsystem, category, name) + (Self._elsewhere?(subsystem, category, name) ?? [])).filter { $0.0 >= a.absoluteTime && $0.1 <= b.absoluteTime }
+        let all = (_Signposts.intervals(subsystem, category, name) + (Self._elsewhere?(subsystem, category, name) ?? [])).filter { $0.0 >= a.absoluteTime && $0.1 <= b.absoluteTime }
         if all.isEmpty { return [] }
         return [XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_OSSignpost-\(name).duration", displayName: "Duration (\(name))", doubleValue: all.reduce(0) { $0 + Double($1.1 - $1.0) / 1e9 }, unitSymbol: "s")]
+    }
+}
+/// What an app had to leave out of what it was to show. Every picture is made here, each in its turn, so nothing is ever left out.
+public final class XCTHitchMetric: NSObject, XCTMetric {
+    public override init() {}
+    public func copy(with zone: NSZone? = nil) -> Any { XCTHitchMetric() }
+    public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] { unready("how smoothly an app moves, which XCTHitchMetric measures") }
+}
+/// From when an app was asked to open until it shows its first screen, or until it answers a finger.
+public final class XCTApplicationLaunchMetric: NSObject, XCTMetric {
+    /// When each app that a test opened was asked for, was there, and was at rest
+    public static var _launches: [(from: UInt64, seen: UInt64, ready: UInt64)] = []
+    private let waits: Bool
+    public convenience override init() { self.init(waitUntilResponsive: false) }
+    public init(waitUntilResponsive w: Bool) { waits = w }
+    public func copy(with zone: NSZone? = nil) -> Any { XCTApplicationLaunchMetric(waitUntilResponsive: waits) }
+    public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] {
+        let all = Self._launches.filter { $0.from >= a.absoluteTime && $0.seen <= b.absoluteTime }, name = waits ? "ApplicationLaunchUntilResponsive" : "AppLaunch"
+        if all.isEmpty { return [] }
+        return [XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_ApplicationLaunch-\(name).duration", displayName: "Duration (\(name))", doubleValue: all.reduce(0) { $0 + Double((waits ? $1.ready : $1.seen) - $1.from) / 1e9 } / Double(all.count), unitSymbol: "s")]
     }
 }
 public final class XCTMeasureOptions: NSObject, NSCopying, @unchecked Sendable {

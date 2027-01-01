@@ -3810,9 +3810,17 @@ fn (w: mut Program)->search() bool {
             w->close(step.at)
             let base: u32 = w->head(c.a)
             let first: u32 = w->begin_choices()
-            // `.blue.opacity(0.5)`: only the last one is what goes there, so the first has a type
-            // of its own
-            w->look_by_protocols(base, c.c, w->new_var(c.node))
+            var me: u32 = 0
+            if w.s.chain == 2 {
+                // `.blue.opacity(0.5)`: only the last one is what goes there, so the first has a
+                // type of its own
+                me = w->new_var(c.node)
+            } else {
+                // `.number.grouping(.never)`: most often all are of one, and far less is to be
+                // tried.
+                w.s.chain = 1
+            }
+            w->look_by_protocols(base, c.c, me)
             if w.s.choices.len() == usize(first) {
                 return w->fail(c.node, "nothing says which type `.${w.name_of(c.c)}` is of")
             }
@@ -3854,11 +3862,15 @@ fn (w: mut Program)->asked_of(v: u32, depth: usize) u32 {
     return 0
 }
 
-fn (w: mut Program)->look_by_protocols(base: u32, name: u32, me: u32) {
+fn (w: mut Program)->look_by_protocols(base: u32, name: u32, apart: u32) {
     let file: u32 = w.decl(w.s.ctx).file
     let v: u32 = w->asked_of(base, 0)
     if v == 0 {
         return
+    }
+    var me: u32 = apart
+    if apart == 0 {
+        me = v
     }
     var at: u32 = w.info(v).wait
     for at != 0 {
