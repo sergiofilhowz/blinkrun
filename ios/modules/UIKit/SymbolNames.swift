@@ -68,10 +68,10 @@ nonisolated struct SymbolMaker {
     }
 
     /// What stands for a name that has no drawing: a frame of its size.
-    static func neutral(_ box: CGRect, _ line: CGFloat) -> [SymbolPiece] {
+    static func neutral(_ box: CGRect, _ line: CGFloat, full: Bool) -> [SymbolPiece] {
         let p = CGMutablePath(), r = 0.22 * min(box.width, box.height)
         p.addSmoothRect(box.insetBy(dx: line / 2, dy: line / 2), radii: [r, r, r, r])
-        return [SymbolPiece(path: p, line: line, filled: false)]
+        return [SymbolPiece(path: p, line: line, filled: full)]
     }
 
     // MARK: Around it
@@ -114,10 +114,11 @@ nonisolated struct SymbolMaker {
     /// What is closed is filled, and what was drawn in it is taken out; painted in colours it stands in front of a body that is further back than a line.
     static func filled(_ all: [SymbolPiece], _ line: CGFloat) -> [SymbolPiece] {
         var out: [SymbolPiece] = [], bodies: [(box: CGRect, at: Int)] = []
-        for p in all {
+        for p in all.flatMap(apart) {
             var p = p
-            let b = p.box
-            if p.cut == .no, let body = bodies.first(where: { $0.box.insetBy(dx: line * 0.4, dy: line * 0.4).contains(b) }) {
+            // A line may go from side to side, and what is closed is a body of its own where it is as large.
+            let b = p.box, d = p.filled || p.path.isClosed ? line * 0.4 : -line * 0.1
+            if p.cut == .no, let body = bodies.first(where: { $0.box.insetBy(dx: d, dy: d).contains(b) }) {
                 if !p.filled { p.line *= 0.9 }
                 // What is of one colour has a hole in any way of painting.
                 if out[body.at].rank > 0 { (out[body.at].rank, p.rank, p.cut) = (2, 0, .alone) } else { p.cut = .always }
@@ -125,6 +126,31 @@ nonisolated struct SymbolMaker {
             out.append(p)
         }
         return out
+    }
+
+    /// Each of a stroked drawing's outlines by itself where some are closed, and those first.
+    private static func apart(_ p: SymbolPiece) -> [SymbolPiece] {
+        let steps = p.path.steps
+        guard p.cut == .no, !p.filled, let first = steps.firstIndex(of: .close), first < steps.count - 1 else { return [p] }
+        var closed: [SymbolPiece] = [], open = closed, path = CGMutablePath()
+        func end() {
+            guard path.steps.count > 1 else { return }
+            var q = p
+            q.path = path
+            if path.isClosed { closed.append(q) } else { open.append(q) }
+            path = CGMutablePath()
+        }
+        for s in steps {
+            switch s {
+            case .move(let a): end(); path.move(to: a)
+            case .line(let a): path.addLine(to: a)
+            case .quad(let a, let c): path.addQuadCurve(to: a, control: c)
+            case .curve(let c, let d, let a): path.addCurve(to: a, control1: c, control2: d)
+            case .close: path.closeSubpath()
+            }
+        }
+        end()
+        return closed + open
     }
 
     // MARK: A stroke through it
@@ -156,7 +182,7 @@ nonisolated struct SymbolMaker {
     }()
     private func badge(_ base: String, _ mark: String, _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
         var base = base, mark = mark
-        if mark == "fill" { base += ".fill"; mark = "" } else if mark.hasSuffix(".fill"), !Symbol.isKnown(mark) { mark = String(mark.dropLast(5)); if Symbol.isKnown(base + ".fill") { base += ".fill" } }
+        if mark == "fill" { base += ".fill"; mark = "" } else if mark.hasSuffix(".fill"), !base.hasSuffix(".fill"), Symbol.isKnown(base + ".fill") { base += ".fill"; mark = String(mark.dropLast(5)) } else if mark.hasSuffix(".fill"), !Symbol.isKnown(mark) { mark = String(mark.dropLast(5)) }
         // What these are called where they stand by themselves
         mark = ["shield.checkmark": "checkmark.shield", "shield.exclamationmark": "exclamationmark.shield", "shield.half.filled": "shield.lefthalf.filled", "shield.leadinghalf": "shield.lefthalf.filled", "shield.trailinghalf": "shield.righthalf.filled", "person.crop": "person.crop.circle"][mark] ?? mark
         let plain = Symbol(base).plain, bare = plain.hasSuffix(".fill") ? plain.dropLast(5) : plain[...], it = Self.corners[bare] ?? (false, mark.isEmpty, 0, 0)

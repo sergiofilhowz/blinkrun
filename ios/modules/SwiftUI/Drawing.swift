@@ -536,18 +536,19 @@ extension PictureBox {
         var pen = pen
         pen.node = node
         let r = pen.snap(frame)
-        guard let w = node?.ways?[3] as? MovesPicture else { return image.paint(r, env, pen) }
+        func put(_ i: Image, _ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { let (l, t) = i.sides(e); i.paint(CGRect(x: r.minX - l, y: r.minY, width: r.width + l + t, height: r.height), e, pen) }
+        guard let w = node?.ways?[3] as? MovesPicture else { return put(image, r, env, pen) }
         let k = w.part
         if !w.isMoving { node!.ways![3] = nil }
-        if k >= 1 { return image.paint(r, env, pen) }
+        if k >= 1 { return put(image, r, env, pen) }
         // Each as large as it is itself, both in the same middle.
         func room(_ s: CGSize) -> CGRect { pen.snap(CGRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)) }
         pen.list.layer()
         pen.list.layer(opacity: 1 - k, blend: .plusLighter)
-        w.image.paint(room(w.size), w.env, pen)
+        put(w.image, room(w.size), w.env, pen)
         pen.list.restore()
         pen.list.layer(opacity: k, blend: .plusLighter)
-        image.paint(room(spot.size), env, pen)
+        put(image, room(spot.size), env, pen)
         pen.list.restore()
         pen.list.restore()
     }

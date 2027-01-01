@@ -82,6 +82,18 @@ import XCTest
         XCTAssertEqual(try sides("folder.badge.plus"), [0, 44])
         XCTAssertEqual(try sides("person.crop.circle.badge.plus"), [49, 0])
         XCTAssertEqual(try sides("star"), [0, 0])
+        // SwiftUI leaves it out of the room.
+        func room(_ n: String) -> [Int] { let s = UIHostingController(rootView: Image(systemName: n).font(.system(size: 50))).sizeThatFits(in: CGSize(width: 500, height: 500)); return [s.width, s.height].map { Int(($0 * 3).rounded()) } }
+        XCTAssertEqual(room("folder.badge.plus"), [204, 173])
+        XCTAssertEqual(room("bell.badge"), [170, 188])
+    }
+
+    /// One with `.fill` is full, and what is drawn in it is cut out, in every size.
+    func testAFullOneIsFull() throws {
+        func ink(_ n: String, _ size: CGFloat) throws -> Double { let p = try Pixels(symbol(n, size).withTintColor(.black, renderingMode: .alwaysOriginal)); return Double(stride(from: 3, to: p.bytes.count, by: 4).reduce(0) { $0 + Int(p.bytes[$1]) }) / size / size }
+        for n in ["tray", "flask", "crown", "ruler", "person.badge.key", "paperplane"] { XCTAssertGreaterThan(try ink(n + ".fill", 40), try 1.2 * ink(n, 40), n) }
+        let all = try stride(from: 20.0, to: 60, by: 4).map { try ink("internaldrive.fill", $0) }
+        XCTAssertLessThan(all.max()!, 1.04 * all.min()!)
     }
 
     func testAValueLightsAsManySteps() throws {

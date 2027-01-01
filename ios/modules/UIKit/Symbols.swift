@@ -80,7 +80,7 @@ public nonisolated struct Symbol: Sendable {
     private func undrawn(_ box: CGRect, _ line: CGFloat, _ per: CGFloat, _ look: Look) -> [SymbolPiece] {
         let near = SymbolMaker(line: line, per: per, weight: look.weight).near(plain, in: box)
         if Self.lock.withLock({ Self.told.insert(name).inserted }) { FileHandle.standardError.write(Data("blinkrun: there is no drawing of the symbol \(name) yet, \(near?.0 ?? "a plain frame") stands for it\n".utf8)) }
-        return near?.1 ?? SymbolMaker.neutral(box, line)
+        return near?.1 ?? SymbolMaker.neutral(box, line, full: name.hasSuffix(".fill"))
     }
 
     // What was put together stays, for the next time that it is drawn.
