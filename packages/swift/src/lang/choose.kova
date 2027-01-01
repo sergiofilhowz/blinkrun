@@ -1476,7 +1476,20 @@ fn (w: mut Program)->run_apply(con: u32, c: Con) bool {
     return true
 }
 
-// `T(…)`
+// `T(…)` Whether a call gives as many values as a tuple has, by its names if by any.
+fn (w: Program).is_written_as(tuple: u32, call: CallInfo) bool {
+    if u32(w.types.at(tuple).count) != 2 * u32(call.count) {
+        return false
+    }
+    for i in 0..<usize(call.count) {
+        let label: u32 = w.s.args[usize(call.first) + i].label
+        if label != 0 && label != w.types.part(tuple, 2 * i) {
+            return false
+        }
+    }
+    return true
+}
+
 fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
     let call: CallInfo = w.s.calls[usize(c.c)]
     if call.count == 1 {
@@ -1504,6 +1517,15 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
     if w.s.choices.len() == usize(first) {
         if call.count == 0 && type == T_VOID {
             // `Void()`
+            w->note(Nt.Pick, c.node, 0, 0, type, HOW_SELF)
+            return w->relate(type, w->head(c.b), Ck.Equal, c.node)
+        }
+        if w.types.kind(type) == Kd.Tuple && w.is_written_as(type, call) {
+            // `Pair(1, 2)` of a name for a tuple
+            for i in 0..<usize(call.count) {
+                let arg: ArgInfo = w.s.args[usize(call.first) + i]
+                w->convert(arg.type, w.types.part(type, 2 * i + 1), arg.node)
+            }
             w->note(Nt.Pick, c.node, 0, 0, type, HOW_SELF)
             return w->relate(type, w->head(c.b), Ck.Equal, c.node)
         }
@@ -2977,6 +2999,10 @@ fn (w: mut Program)->next_step() Step {
             // `let all: [any P] = [a, b]`: each goes to an `any P`, and not all of them after.
             rank = 8
         }
+        if rank == 250 && info.kind == V_PLAIN && best.rank > 249 && w->has_only_nil(v, b) {
+            // Whatever else there is may say of what.
+            rank = 940
+        }
         if rank == 250 && info.kind == V_PLAIN && best.rank > 189 && w->is_asked_member(v) {
             // `kind("a") * 2` of an `X.T`: what the operator is depends on what the text is.
             rank = 189
@@ -3032,6 +3058,24 @@ fn (w: mut Program)->is_empty_literal(c: Con) bool {
         return false
     }
     return w->is_unsaid(c.c) || (c.b == LIT_DICTIONARY && w->is_unsaid(c.d))
+}
+
+// Whether it is what a list or a dictionary has, and only `nil` is there: `[nil]`, `["a": nil]`
+fn (w: mut Program)->has_only_nil(v: u32, b: Bounds) bool {
+    if b.lower != 0 || b.upper != 0 || b.literals != (u32(1) << LIT_NIL) {
+        return false
+    }
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if (
+            c.kind == Ck.Literal
+            && (c.b == LIT_ARRAY || c.b == LIT_DICTIONARY)
+            && (w->head(c.c) == v || w->head(c.d) == v)
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 fn (w: mut Program)->is_unsaid(type: u32) bool {
@@ -3784,6 +3828,8 @@ fn (w: mut Program)->try_types(v: u32) bool {
                 type = w->optional(type)
             }
             ways->push(type)
+        } else if w->has_only_nil(v, b) {
+            ways->push(w->optional(T_ANY))
         }
         if b.upper != 0 {
             ways->push(b.upper)

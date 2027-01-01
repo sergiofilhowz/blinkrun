@@ -381,16 +381,20 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
             return Formatted.text(hasSign ? "%ld" : "%lu", [Int64(bitPattern: bits)], locale)
         }
         if !isReal { return hasSign ? String(Int64(bitPattern: bits)) : String(bits) }
-        return kind == 102 ? realText(real, digits: 7) : realText(real, digits: 17)
+        return realText(real)
     }
     open override var description: String { description(withLocale: nil) }
-    private func realText(_ v: Double, digits: Int) -> String {
+    private func realText(_ v: Double) -> String {
         if v.isNaN { return "nan" }
         if v.isInfinite { return v < 0 ? "-inf" : "inf" }
         if v == 0 { return v.sign == .minus ? "-0" : "0" }
-        // Apple's is `%.16g`, that the shortest text is too when it has no 17th digit.
-        let short = shortestText(digits == 7 ? Float(v).description : v.description, digits: digits == 7 ? 7 : 16)
-        return digits == 17 && short.utf8.reduce(0, { $1 >= 48 && $1 <= 57 ? $0 + 1 : $0 }) > 16 ? String(format: "%.16g", v) : short
+        if kind == 102 { return String(format: "%.7g", v) }
+        // Apple's is `%.16g`. The shortest text is that too if a 16th digit can't tell it from the number: where the number is whole, or what is
+        // between two of them is less than half of such a digit (a 1 may be a 9.99… in truth).
+        let short = shortestText(v.description, digits: 16)
+        let first = short.utf8.first { $0 >= 49 && $0 <= 57 } ?? 57, size = abs(v)
+        if size < 0x1p53 && v == v.rounded() || first > 49 && first < 52 && size > 1e-300 && short.utf8.reduce(0, { $1 >= 48 && $1 <= 57 ? $0 + 1 : $0 }) < 16 { return short }
+        return String(format: "%.16g", v)
     }
 }
 

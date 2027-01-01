@@ -41,9 +41,11 @@ fn (w: mut Program)->synthesize(decl: u32) {
         }
         let name: u32 = w.decl(c.protocol).name
         if (
-            (name == W_BIG_EQUATABLE && w->all_have(decl, W_OP_EQUAL))
-            || (name == W_BIG_HASHABLE && w->all_have(decl, W_HASH))
-            || (name == W_BIG_COMPARABLE && w->all_have(decl, W_OP_LESS))
+            (name == W_BIG_EQUATABLE && w->all_have(decl, c.place, W_OP_EQUAL, 0))
+            || (name == W_BIG_HASHABLE && w->all_have(decl, c.place, W_HASH, 0))
+            || (name == W_BIG_COMPARABLE && w->all_have(decl, c.place, W_OP_LESS, 0))
+            || (name == W_BIG_ENCODABLE && w->all_have(decl, c.place, W_ENCODE, W_TO))
+            || (name == W_BIG_DECODABLE && w->all_have(decl, c.place, W_INIT, W_FROM))
         ) {
             continue
         }
@@ -52,8 +54,9 @@ fn (w: mut Program)->synthesize(decl: u32) {
     }
 }
 
-// Whether a protocol of a type gives a member of this name to all that conform to it.
-fn (w: mut Program)->all_have(decl: u32, name: u32) bool {
+// Whether a protocol of a type gives it a member of this name, and with this first label if one is
+// said. `place` is where the type conforms to what asks for it.
+fn (w: mut Program)->all_have(decl: u32, place: u32, name: u32, first: u32) bool {
     let info: usize = usize(w.decl(decl).info)
     for i in 0..<w.nominals[info].conforms.len() {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
@@ -62,11 +65,12 @@ fn (w: mut Program)->all_have(decl: u32, name: u32) bool {
         for at != 0 {
             let d: Decl = w.decl(at)
             if (
-                d.kind == Dk.Function
+                (d.kind == Dk.Function || d.kind == Dk.Init)
                 && w.decl(d.parent).kind == Dk.Extension
-                && !w.is_conditional(d.parent)
                 && w.field(w.node(d.node).c, FN_GENERICS) == 0
                 && w.field(w.node(d.node).c, FN_BODY) != 0
+                && (first == 0 || w.label_first(d) == first)
+                && w->has_all_of(decl, place, d.parent)
             ) {
                 return true
             }
@@ -687,6 +691,17 @@ pub fn (w: Program).text_of(node: u32) String in w {
     return w.p.src[usize(n.at)..<usize(n.end)]
 }
 
+fn (w: Program).keeps(decl: u32, name: u32) bool {
+    var at: u32 = w.members.get(pair(decl, name)) ?? 0
+    for at != 0 {
+        if w.decl(at).kind == Dk.Var && (w.decl(at).flags & D_STATIC) == 0 {
+            return true
+        }
+        at = w.decl(at).next
+    }
+    return false
+}
+
 fn (w: Program).member_is(decl: u32, name: u32, first: u32) bool {
     var at: u32 = w.members.get(pair(decl, name)) ?? 0
     for at != 0 {
@@ -694,18 +709,34 @@ fn (w: Program).member_is(decl: u32, name: u32, first: u32) bool {
         if first == 0 {
             return true
         }
-        let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
         if (
             (d.kind == Dk.Function || d.kind == Dk.Init)
             && (d.flags & D_SYNTHETIC) == 0
-            && w.p.tree.count(list) > 0
-            && w.node(w.p.tree.item(list, 0)).a == first
+            && w.label_first(d) == first
         ) {
             return true
         }
         at = d.next
     }
     return false
+}
+
+fn (w: Program).label_first(d: Decl) u32 {
+    let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
+    if w.p.tree.count(list) == 0 {
+        return 0
+    }
+    return w.node(w.p.tree.item(list, 0)).a
+}
+
+// Whether what an extension of a protocol asks for holds for a type, where it is said to conform.
+fn (w: mut Program)->has_all_of(decl: u32, place: u32, extension: u32) bool {
+    if !w.is_conditional(extension) {
+        return true
+    }
+    let own_type_id: u32 = w->own_type(decl)
+    let self: u32 = w.types->make(Kd.Pack, 0, [own_type_id])
+    return w->requirements_hold(w->generics_of(extension), self, w->generics_of(place))
 }
 
 // Whether a type has an operator for two of its own, in it or beside it. `X == Int` is another one.
@@ -849,7 +880,7 @@ fn (w: Program).hash_text(decl: u32) String {
     if w.member_is(decl, W_HASH, W_INTO) {
         return ""
     }
-    if w.member_is(decl, W_HASH_VALUE, 0) {
+    if w.keeps(decl, W_HASH_VALUE) {
         // As it was done before there was a `Hasher`
         return "func hash(into hasher: inout Swift.Hasher) { hasher.combine(self.hashValue) }"
     }
@@ -905,7 +936,7 @@ fn (w: Program).raw_name(decl: u32) String in w {
 
 fn (w: Program).raw_text(decl: u32) String {
     let raw: String = w.raw_name(decl)
-    if w.decl(decl).kind != Dk.Enum || raw.len() == 0 || w.member_is(decl, W_RAW_VALUE, 0) {
+    if w.decl(decl).kind != Dk.Enum || raw.len() == 0 || w.keeps(decl, W_RAW_VALUE) {
         return ""
     }
     let is_text: bool = (
@@ -978,11 +1009,7 @@ fn (w: Program).cases_text(decl: u32) String {
 
 // An enum of keys without a raw type
 fn (w: Program).key_text(decl: u32) String {
-    if (
-        w.decl(decl).kind != Dk.Enum
-        || w.nominal(decl).raw != 0
-        || w.member_is(decl, W_STRING_VALUE, 0)
-    ) {
+    if w.decl(decl).kind != Dk.Enum || w.nominal(decl).raw != 0 || w.keeps(decl, W_STRING_VALUE) {
         return ""
     }
     var values = ""
