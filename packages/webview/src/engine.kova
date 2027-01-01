@@ -2,8 +2,10 @@ import gfx
 import jslib
 import jsvm
 import net
+import net::url
 import net::ws
 import std
+import std::fs
 import std::math
 import std::mem
 import web
@@ -80,6 +82,7 @@ const FIRST_PICTURE: u32 = 1 << 31
 fn Engine.new(line: own Line) Engine {
     var realm: jsvm::Vm = jslib::template()
     realm->speak_webkit()
+    url::give_schemes_origins()
     let shared: web::Shared = web::Shared.new()
     return Engine{
         line: own line,
@@ -100,11 +103,61 @@ fn Engine.new(line: own Line) Engine {
     }
 }
 
+const MOST_OF_A_FONT: usize = 1 << 28
+
+fn read_font(at: String, io: std::Io) List<u8>!std::IoError {
+    var input: fs::FileReader = try fs::FileReader.open(at, io)
+    let text: String = try input->read_all(MOST_OF_A_FONT, io)
+    return List<u8>.from(text.bytes())
+}
+
 fn (e: mut Engine)->open_fonts(io: std::Io) {
-    let fonts: gfx::FontSystem!std::IoError = gfx::FontSystem.open(e.line.fonts, io)
+    let fonts: gfx::FontSystem!std::IoError = gfx::FontSystem.open(e.line.fonts.folders, io)
     if fonts.error == null {
         e.machine.fonts = own fonts
     }
+    if e.line.fonts.given != "" {
+        let file: List<u8>!std::IoError = read_font(e.line.fonts.given, io)
+        if file.error == null {
+            e.line.fonts.sans = own file
+        } else {
+            e.line.fonts.given = ""
+        }
+    }
+}
+
+// The app says how wide the letters of the system's font are, which its own texts go by too.
+fn (e: mut Engine)->take_letters(r: mut Reader) {
+    var letters = gfx::LetterWidths{
+        ranges: List<u32>.new(),
+        widths: List<u16>.new(),
+        sizes: List<[3]f32>.new(),
+        pairs: Map<u32, [4]i16>.new(),
+    }
+    for _ in 0..<r->word() {
+        letters.ranges->push(r->word())
+    }
+    for part in r->data().chunks(2) {
+        letters.widths->push(u16.from_little_endian(part))
+    }
+    for _ in 0..<r->word() {
+        letters.sizes->push([f32(r->real()), f32(r->real()), f32(r->real())])
+    }
+    for _ in 0..<r->word() {
+        let pair: u32 = r->word()
+        var by: [4]i16 = [0, 0, 0, 0]
+        for i in 0..<4 {
+            by[i] = i16.wrap(u16(r->byte()) | (u16(r->byte()) << 8))
+        }
+        letters.pairs->put(pair, by)
+    }
+    let sans: List<u8> = mem::replace(mut e.line.fonts.sans, List<u8>.new())
+    let mono: List<u8> = mem::replace(mut e.line.fonts.mono, List<u8>.new())
+    var widths: ?gfx::LetterWidths = null
+    if e.line.fonts.given == "" {
+        widths = own letters
+    }
+    if e.machine.fonts != null && e.machine.fonts->be_phone(own sans, own mono, own widths) {}
 }
 
 fn (e: mut Engine)->serve(io: std::Io) {
@@ -239,11 +292,13 @@ fn (e: mut Engine)->turn_view(id: u32, cpu: std::Cpu) {
     if store == null {
         return
     }
+    store->lend_tabs(view.store, view.tab.page.options.tab, mut e.views, e.template)
     store->lend(mut view.tab, mut e.machine)
     turns(e.line.pages, id)
     view.tiling.next = e.next_picture
     view->turn(e.template)
     store->take_back(mut view.tab, mut e.machine)
+    store->take_tabs_back(mut e.views)
     let letters: List<web::Letter> = store.shared->take_mail()
     let store_id: u32 = view.store
     e.next_picture = view.tiling.next
@@ -311,6 +366,7 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
         APP_FEEDS => e->take_feed(mut r)
         APP_ENDS => e->take_end(mut r)
         APP_STORES => e->open_store(mut r)
+        APP_LETTERS => e->take_letters(mut r)
         APP_COOKIES, APP_SETS_COOKIE, APP_DROPS_COOKIE, APP_RECORDS, APP_CLEARS => {
             var at: Reader = Reader.new(word.clone())
             at.at = 5
@@ -327,28 +383,15 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
     }
 }
 
-fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
-    let store: u32 = r->word()
+// How the app wants a page to be.
+fn (r: mut Reader)->tab_options() web::TabOptions {
     let size = web::Size{ width: math::max(r->real(), 0), height: math::max(r->real(), 0) }
     let screen = web::Size{ width: r->real(), height: r->real() }
     let scale: f64 = r->real()
-    let is_opaque: bool = r->flag()
     let agent: String = r->text()
     let locale: String = r->text()
     let zone: String = r->text()
-    let scripts: bool = r->flag()
-    var schemes = List<String>.new()
-    for _ in 0..<r->word() {
-        schemes->push(r->text())
-    }
-    if !e.stores.contains(store) {
-        e.stores->put(store, Store.new(agent))
-    }
-    let home: ?mut Store = mut e.stores->get(store)
-    if home == null {
-        return
-    }
-    let options = web::TabOptions{
+    return web::TabOptions{
         viewport: size,
         screen: screen,
         scale: scale,
@@ -357,16 +400,38 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
         user_agent: own agent,
         locale: own locale,
         timezone: own zone,
-        scripts: scripts,
-        seed: u64(id) << 53,
-        tab: home.next_tab,
+        scripts: r->flag(),
         in_app: true,
+        blocks_popups: r->flag(),
         ..
     }
+}
+
+fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
+    let store: u32 = r->word()
+    let born: u32 = r->word()
+    let is_opaque: bool = r->flag()
+    var options: web::TabOptions = r->tab_options()
+    let scale: f64 = options.scale
+    var schemes = List<String>.new()
+    for _ in 0..<r->word() {
+        schemes->push(r->text())
+    }
+    if !e.stores.contains(store) {
+        e.stores->put(store, Store.new(options.user_agent))
+    }
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null {
+        return
+    }
+    options.seed = u64(id) << 53
+    options.tab = home.next_tab
+    // A script may have made it already, and written into it.
+    var tab: web::Tab = home.shared.lent->remove(born) ?? e.template.open(own options)
     home.next_tab += 1
-    var tab: web::Tab = e.template.open(own options)
     tab.page.ask = ask_app
     tab.page.ask_token = e.line.pages
+    tab.page.open_now = ask_for_window
     e.views->put(
         id,
         View{
@@ -395,6 +460,9 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
             focus: 0,
             is_by_finger: false,
             is_closed: false,
+            parts: List<Part>.new(),
+            next_part: 1,
+            parts_version: 0,
         },
     )
 }

@@ -58,7 +58,7 @@ fn (p: mut Page)->fetch_parts(vm: mut jsvm::Vm, parts: RequestParts) jsvm::Value
     if signal != 0 && p.signals.at(signal).aborted {
         return vm->throw_value(p.signals.at(signal).reason)
     }
-    let failure: jsvm::Value = vm->error(jsvm::ErrorKind.Type, "Failed to fetch")
+    let failure: jsvm::Value = vm->error(jsvm::ErrorKind.Type, p.load_failed_text())
     let body: ?GivenBody = parts.body.clone()
     let bytes: List<u8>
     if body == null {

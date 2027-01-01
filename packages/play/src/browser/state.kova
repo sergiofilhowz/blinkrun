@@ -1,7 +1,7 @@
 import net::cookies
 import net::url
 import play::pattern
-import play::syntax
+import text::plain
 import web
 
 // What a context keeps between its pages: cookies, storage, permissions.
@@ -117,7 +117,7 @@ fn may_be(c: cookies::Cookie) bool {
     if !c.path.starts_with("/") || !is_cookie_text(c.path) || c.domain == "" {
         return false
     }
-    let name: String = syntax::lower_case(c.name)
+    let name: String = plain::lower_case(c.name)
     if name.starts_with("__secure-") {
         return c.secure
     }

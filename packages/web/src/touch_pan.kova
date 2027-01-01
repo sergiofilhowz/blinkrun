@@ -228,6 +228,11 @@ fn (p: mut Page)->begin_pan(vm: mut jsvm::Vm, went: bool, modifiers: u32) {
     if pan.is_kept || pan.is_begun {
         return
     }
+    if p.options.in_app {
+        // The app's own views scroll, if nobody keeps the first move to himself: see app_pans.
+        p.input.touched.pan.is_kept = !went
+        return
+    }
     let whole: Point = p.fingers_far()
     let is_pair: bool = p.input.touched.fingers.len() > 1
     let reach: f64
@@ -269,17 +274,21 @@ fn (p: mut Page)->begin_pan(vm: mut jsvm::Vm, went: bool, modifiers: u32) {
     }
     // The browser has it from here on.
     p.input.touched.scrolls = true
-    for finger in p.input.touched.fingers.clone() {
-        let nowhere = Point{ x: 0.0, y: 0.0 }
-        let m = PointerInput{ at: nowhere, screen: nowhere, modifiers: modifiers, .. }
-        p->end_pointer(mut vm, p.input.names.pointercancel, finger, m)
-    }
+    p->end_pointers_of_pan(mut vm, modifiers)
     if math::abs(whole.x) > RAIL_RATIO * math::abs(whole.y) {
         p.input.touched.pan.rail = Rail.Across
     } else if math::abs(whole.y) > RAIL_RATIO * math::abs(whole.x) {
         p.input.touched.pan.rail = Rail.Along
     }
     p->pan_by(mut vm, by, false)
+}
+
+fn (p: mut Page)->end_pointers_of_pan(vm: mut jsvm::Vm, modifiers: u32) {
+    for finger in p.input.touched.fingers.clone() {
+        let nowhere = Point{ x: 0.0, y: 0.0 }
+        let m = PointerInput{ at: nowhere, screen: nowhere, modifiers: modifiers, .. }
+        p->end_pointer(mut vm, p.input.names.pointercancel, finger, m)
+    }
 }
 
 // Two fingers that go apart or together, wherever their middle is.
@@ -306,6 +315,9 @@ fn (by: Point).way() u32 {
 }
 
 fn (p: mut Page)->pan_by(vm: mut jsvm::Vm, by: Point, counts: bool) {
+    if p.options.in_app {
+        return
+    }
     let left: Point = p->on_rail(by, counts)
     var way: Point = left
     if (p.input.touched.pan.ways & WAYS_ACROSS) == 0 {

@@ -25,15 +25,23 @@ pub struct Moved {
     pub picture: gfx::Surface,
 }
 
+// The files that stand in for an iPhone's own fonts.
+pub struct Typefaces {
+    // The folders of this machine's.
+    pub folders: List<String>,
+    // The path of the system's own, or "".
+    pub given: String,
+    pub sans: List<u8>,
+    pub mono: List<u8>,
+}
+
 // What the thread of the pages has from the app.
 pub struct Line {
     pages: u64,
     hears: std::Receiver<Heard>,
     tells: std::Sender<Heard>,
     pictures: std::Sender<Moved>,
-    fonts: List<String>,
-    // A font of the app's own system, for the names that WebKit has for it.
-    system_font: String,
+    fonts: Typefaces,
     // Nothing leaves this process.
     is_offline: bool,
 }
@@ -49,7 +57,7 @@ pub struct Door {
     pictures: std::Receiver<Moved>,
 }
 
-pub fn Door.open(fonts: own List<String>, system_font: String, is_offline: bool) Door {
+pub fn Door.open(fonts: own Typefaces, is_offline: bool) Door {
     // More than anybody says before the pages come to hear it: who says more waits for them.
     let line = std::Channel<Heard>.new(4096)
     let pictures = std::Channel<Moved>.new(4096)
@@ -65,7 +73,6 @@ pub fn Door.open(fonts: own List<String>, system_font: String, is_offline: bool)
             tells: own line.sender,
             pictures: own pictures.sender,
             fonts: own fonts,
-            system_font: system_font.clone(),
             is_offline: is_offline,
         },
     }

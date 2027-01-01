@@ -1,8 +1,8 @@
 // Plays cases that `oracle/selectors.mjs` got from the real Playwright: pages, selectors,
 // templates, and what its injected script said of them.
 
+import aria
 import css
-import play::aria
 import play::selector
 import play::syntax
 import std::json

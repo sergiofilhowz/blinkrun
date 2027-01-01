@@ -364,6 +364,14 @@ final class PDFTeller {
         k += 1
         if kind == 0 { defer { k += 4 }; return .color(t.number(k), t.number(k + 1), t.number(k + 2), t.number(k + 3)) }
         if kind == 4 { defer { k += 8 }; return .tiles(t.list.images[w[k]]!, t.matrix(k + 2)) }
+        if kind == 5 {
+            // What lies below through filters is for a picture, as what only filters it is.
+            let filters = w[k]
+            k += 1
+            for _ in 0..<filters { k += 1 + [1, 20, 7, 0, 8, 2, 0, 0, 9][Int(w[k])] }
+            k += 4
+            return .round
+        }
         let many = [1: 4, 2: 6, 3: 3][kind]!, places = (0..<many).map { t.number(k + $0) }, m = t.matrix(k + many), flags = w[k + many + 6], stops = Int(w[k + many + 7])
         k += many + 8
         defer { k += 5 * stops }

@@ -1,9 +1,10 @@
+import aria
 import css
 import dom
 import dom::names
-import play::aria
 import play::syntax
 import std::math
+import text::plain
 import text::utf16
 import web
 
@@ -137,7 +138,7 @@ fn whole_text_regex(text: String) String {
 
 fn escape_name(d: dom::Dom, node: u32) String {
     var out: String = ""
-    for b in syntax::lower_case(d.name_text(node)).bytes() {
+    for b in plain::lower_case(d.name_text(node)).bytes() {
         if b == 58 || b == 46 {
             out->push(92)
         }
@@ -557,8 +558,8 @@ fn (e: mut Engine)->label_texts(look: web::Look, node: u32) List<String> {
         return out
     }
     let given: String = attribute_text(d, node, names::ARIA_LABEL)
-    if syntax::trim_text(given) != "" {
-        out->push(syntax::fold_spaces(given))
+    if plain::trim_text(given) != "" {
+        out->push(plain::fold_spaces(given))
         return out
     }
     for label in e.aria->labels_of(look, node) {
@@ -927,7 +928,7 @@ pub fn preview_node(d: dom::Dom, node: u32) String {
     if !d.is_element(node) {
         return "<#document />"
     }
-    let tag: String = syntax::lower_case(d.name_text(node))
+    let tag: String = plain::lower_case(d.name_text(node))
     var shown = List<ShownAttribute>.new()
     for attribute in d.node(node).attributes {
         let name: String = d.atoms.text(attribute.name)

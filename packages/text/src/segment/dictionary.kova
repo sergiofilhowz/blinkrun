@@ -240,8 +240,9 @@ fn divide(text: []u16, t: Tongue) List<usize> {
     return out
 }
 
-// The places where words meet that no blank is between, in order.
-fn word_meetings<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<usize> {
+// The places where words meet that no blank is between, in order. What an iPhone takes for words
+// `knows_more` of Thai than where a line may end.
+fn word_meetings<T>(text: []T, knows_more: bool, read: fn([]T, usize) utf16::Decoded) List<usize> {
     var out = List<usize>.new()
     var stretch = List<u16>.new()
     var starts = List<usize>.new()
@@ -256,7 +257,11 @@ fn word_meetings<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<usize> 
         }
         if here != tongue {
             if tongue != null {
-                for one in divide(stretch, tongue) {
+                var divided: List<usize> = divide(stretch, tongue)
+                if knows_more && tongue == Tongue.Thai {
+                    divided = divide_thai(stretch)
+                }
+                for one in divided {
                     out->push(starts[one])
                 }
                 stretch->clear()

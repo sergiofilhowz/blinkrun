@@ -345,4 +345,25 @@ import XCTest
         XCTAssertEqual(own.layer.backgroundColor?.components?.first, 0)
         XCTAssertEqual(window.rootViewController?.traitCollection.userInterfaceStyle, .dark)
     }
+
+    /// What a stack of UIKit's keeps clear for its bar goes for its pages too where the stack goes on under the phone's edges.
+    func testAStackUnderTheEdgesHasItsBar() {
+        final class Page: UIViewController {
+            let scroll = UIScrollView()
+            override func viewDidLoad() {
+                super.viewDidLoad()
+                (scroll.frame, scroll.autoresizingMask, scroll.contentSize) = (view.bounds, [.flexibleWidth, .flexibleHeight], CGSize(width: 100, height: 2000))
+                view.addSubview(scroll)
+            }
+        }
+        struct Stack: UIViewControllerRepresentable {
+            let page: Page
+            func makeUIViewController(context: Context) -> UINavigationController { UINavigationController(rootViewController: page) }
+            func updateUIViewController(_ c: UINavigationController, context: Context) {}
+        }
+        let page = Page()
+        show(Stack(page: page).ignoresSafeArea())
+        XCTAssertEqual(page.view.safeAreaInsets.top, 116)
+        XCTAssertEqual(page.scroll.contentOffset.y, -116)
+    }
 }
