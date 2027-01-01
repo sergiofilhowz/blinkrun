@@ -1,0 +1,4 @@
+Optional(3) bc 2
+6 Inside(count: Optional(6), text: "a")
+Middle(inside: main.Inside(count: Optional(5), text: "a"), own: 1)
+exit 0

@@ -3416,10 +3416,10 @@ fn (w: Program).decides(type: u32, param: u32) bool {
 // Solves the default value of a parameter; the type of the parameter with that value.
 fn (w: mut Program)->solve_default(decl: u32, p: ParamInfo) u32 {
     var to: u32 = p.type
-    if !w.default_says(decl, to) {
-        if (p.flags & ARG_AUTOCLOSURE) != 0 && w.types.kind(to) == Kd.Function {
-            to = w.types.result(to)
-        }
+    if (p.flags & ARG_AUTOCLOSURE) != 0 && w.types.kind(to) == Kd.Function {
+        to = w.types.result(to)
+    }
+    if !w.default_says(decl, p.type) {
         // A function of a body sees what is around it.
         w->solve(p.value, to, w.outside.get(decl) ?? 0)
         return p.type

@@ -224,6 +224,14 @@ fn (w: Program).module_seen(name: u32, file: u32) u32 {
         // Those are in `Swift` here.
         return w.module_of(w.core_type(W_BIG_INT))
     }
+    if said == "ObjectiveC" || said == "CoreFoundation" {
+        // So are these in `Foundation`, which has them seen at Apple's.
+        for m in w.files[usize(file)].sees {
+            if w.modules[usize(m)].name == W_BIG_FOUNDATION {
+                return m
+            }
+        }
+    }
     return 0xFFFFFFFF
 }
 
@@ -937,7 +945,7 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             whole = w->named_by_alias(decl)
         }
         if whole != 0 {
-            return w->apply_name(node, whole, 0, args, at)
+            return w->apply_name(node, whole, w->base_of_alias(decl, base), args, at)
         }
     }
     let g: u32 = w->generics_of(decl)
@@ -1344,7 +1352,18 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
         // `Self.B` where `Self == X`
         base = w->reduce(base, w->generics_of(at.ctx))
     }
-    let found: u32 = w->type_in(base, n.a, at)
+    var found: u32 = w->type_in(base, n.a, at)
+    let kind: Kd = w.types.kind(base)
+    if found == T_ERROR && (kind == Kd.Param || kind == Kd.Member || kind == Kd.Opaque) {
+        // `T.ID`, where the class that `T` is made of has an `ID`
+        let above: u32 = w->superclass(base, w->generics_of(at.ctx))
+        if above != 0 {
+            found = w->type_in(above, n.a, at)
+        }
+        if found != T_ERROR {
+            base = above
+        }
+    }
     if found == T_ERROR {
         let of: String = w->told_whole(base)
         w->problem(node, "'${w.name_of(n.a)}' is not a member type of ${of}")
@@ -1447,11 +1466,18 @@ fn (w: mut Program)->named_by_alias(decl: u32) u32 {
         found = w->type_named(n.a, decl, d.file)
     } else {
         let base: Node = w.node(n.c)
-        if base.kind != Nk.TypeName || base.c != 0 {
+        if base.kind != Nk.TypeName {
             return 0
         }
-        let outer: u32 = w->type_named(base.a, decl, d.file)
-        if outer == 0 {
+        var outer: u32 = 0
+        if base.c == 0 && base.b == 0 {
+            outer = w->type_named(base.a, decl, d.file)
+        }
+        if base.c != 0 || base.b != 0 {
+            // `typealias Change = Outer.Lists<T>.Change`
+            let at = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
+            found = w->decl_written(w.field(w.node(d.node).c, AL_TYPE), at)
+        } else if outer == 0 {
             // `typealias Always = Parsing.Always`: one of a module
             let module: u32 = w.module_seen(base.a, d.file)
             if module == 0xFFFFFFFF {
@@ -1474,6 +1500,29 @@ fn (w: mut Program)->named_by_alias(decl: u32) u32 {
         return 0
     }
     return found
+}
+
+// What the type that a `typealias` names without its arguments is in, `Lists<T>` of
+// `typealias Change = Lists<T>.Change`, where the `typealias` itself is in `within`; or 0
+fn (w: mut Program)->base_of_alias(decl: u32, within: u32) u32 {
+    let d: Decl = w.decl(decl)
+    let n: Node = w.node(w.field(w.node(d.node).c, AL_TYPE))
+    if n.c == 0 || (w.node(n.c).b == 0 && w.node(n.c).c == 0) {
+        return 0
+    }
+    let holes: bool = w.open_holes
+    w.open_holes = false
+    let base: u32 = w->type_at(n.c, decl)
+    w.open_holes = holes
+    if w.types.kind(base) != Kd.Nominal {
+        return 0
+    }
+    if within == 0 || w.types.kind(within) != Kd.Nominal || !w.types.has(base, HAS_PARAM) {
+        return base
+    }
+    let list: List<u32> = w.types.list_of(within).clone()
+    let pack: u32 = w.types->make(Kd.Pack, 0, list)
+    return w->substitute(base, w->generics_of(w.types.at(within).a), pack, w.env)
 }
 
 pub fn (w: mut Program)->alias_type(decl: u32) u32 {

@@ -137,7 +137,7 @@ struct DatePattern {
     /// What a text says, or nil; `end` is where the reading stopped. Lenient, a 30 February is 1 March. `exact`: what is between the fields has to be just so.
     func read(_ said: String, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], lenient: Bool = false, exact: Bool = false, century: Date? = nil, base: Date? = nil, year: Int = 2000, end: UnsafeMutablePointer<Int>? = nil) -> Date? {
         let l = locale.held, b = Array(said.utf8)
-        var i = 0, c = DateComponents(), pm: Bool?, twelve = false, zone: TimeZone?, fraction = 0.0, yearIsShort = false, summer: Bool?
+        var i = 0, c = DateComponents(), pm: Bool?, twelve = false, zone: TimeZone?, fraction = 0.0, yearIsShort = false, summer: Bool?, ofDay: Int?
 
         func white(_ k: Int) -> Int { // how long the space there is
             if k < b.count { if b[k] == 32 || b[k] == 9 { return 1 }; if b[k] == 0xc2, k + 1 < b.count, b[k + 1] == 0xa0 { return 2 }; if b[k] == 0xe2, k + 2 < b.count, b[k + 1] == 0x80, b[k + 2] == 0xaf || b[k + 2] == 0x89 { return 3 } }
@@ -239,6 +239,7 @@ struct DatePattern {
                 if n <= 2 { take(1...12) { c.month = $0 } } else if let k = named(lists(["Mw", "Ma", "Lw", "La"], n)) { c.month = k + 1 } else if lenient { take(1...12) { c.month = $0 } } else { ok = false }
             case 100: take(1...31) { c.day = $0 }
             case 68: take(1...366) { c.dayOfYear = $0 }
+            case 65: take(0...86_399_999) { ofDay = $0 }
             case 104, 75: take(0...(f == 75 ? 11 : 12)) { c.hour = f == 104 && $0 == 12 ? 0 : $0; twelve = true }
             case 72: take(0...23) { c.hour = $0; if $0 > 24 { ok = false } }
             case 107: take(0...24) { c.hour = $0 % 24 }
@@ -286,9 +287,12 @@ struct DatePattern {
             default: ok = false
             }
             if !ok { end?.pointee = from; return nil }
+            if [104, 75, 72, 107, 109, 115, 83, 97, 98, 66].contains(f) { ofDay = nil }
         }
         end?.pointee = i
         if let pm { c.hour = (twelve ? c.hour ?? 0 : 0) + (pm ? 12 : 0) } // which wins over an hour of twenty-four
+        // The thousandths of the day win over what came before them, and lose to what comes after.
+        if let ofDay { (c.hour, c.minute, c.second) = (ofDay / 3_600_000, ofDay / 60_000 % 60, ofDay / 1000 % 60); fraction = Double(ofDay % 1000) / 1000 }
         var own = cal
         if let zone { own.timeZone = zone }
         if yearIsShort, let y = c.year {
