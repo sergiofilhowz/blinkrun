@@ -1265,6 +1265,9 @@ static const uint8_t modules_CoreGraphics_Fax_swift[] = {
 static const uint8_t modules_CoreGraphics_Image_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Image.swift"
 };
+static const uint8_t modules_CoreGraphics_Layer_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Layer.swift"
+};
 static const uint8_t modules_CoreGraphics_OldFont_swift[] = {
 #embed "../../ios/modules/CoreGraphics/OldFont.swift"
 };
@@ -1304,6 +1307,9 @@ static const uint8_t modules_CoreGraphics_Painter_swift[] = {
 static const uint8_t modules_CoreGraphics_Path_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Path.swift"
 };
+static const uint8_t modules_CoreGraphics_Pixels_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Pixels.swift"
+};
 static const uint8_t modules_CoreGraphics_Regions_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Regions.swift"
 };
@@ -1330,6 +1336,9 @@ static const uint8_t modules_CoreText_Font_swift[] = {
 };
 static const uint8_t modules_CoreText_Forms_swift[] = {
 #embed "../../ios/modules/CoreText/Forms.swift"
+};
+static const uint8_t modules_CoreText_GraphicsFont_swift[] = {
+#embed "../../ios/modules/CoreText/GraphicsFont.swift"
 };
 static const uint8_t modules_CoreText_Joined_swift[] = {
 #embed "../../ios/modules/CoreText/Joined.swift"
@@ -2370,6 +2379,7 @@ static const struct {
     {"modules/CoreGraphics/DisplayList.swift", modules_CoreGraphics_DisplayList_swift, sizeof modules_CoreGraphics_DisplayList_swift},
     {"modules/CoreGraphics/Fax.swift", modules_CoreGraphics_Fax_swift, sizeof modules_CoreGraphics_Fax_swift},
     {"modules/CoreGraphics/Image.swift", modules_CoreGraphics_Image_swift, sizeof modules_CoreGraphics_Image_swift},
+    {"modules/CoreGraphics/Layer.swift", modules_CoreGraphics_Layer_swift, sizeof modules_CoreGraphics_Layer_swift},
     {"modules/CoreGraphics/OldFont.swift", modules_CoreGraphics_OldFont_swift, sizeof modules_CoreGraphics_OldFont_swift},
     {"modules/CoreGraphics/PDFColor.swift", modules_CoreGraphics_PDFColor_swift, sizeof modules_CoreGraphics_PDFColor_swift},
     {"modules/CoreGraphics/PDFDrawing.swift", modules_CoreGraphics_PDFDrawing_swift, sizeof modules_CoreGraphics_PDFDrawing_swift},
@@ -2383,6 +2393,7 @@ static const struct {
     {"modules/CoreGraphics/PDFWriting.swift", modules_CoreGraphics_PDFWriting_swift, sizeof modules_CoreGraphics_PDFWriting_swift},
     {"modules/CoreGraphics/Painter.swift", modules_CoreGraphics_Painter_swift, sizeof modules_CoreGraphics_Painter_swift},
     {"modules/CoreGraphics/Path.swift", modules_CoreGraphics_Path_swift, sizeof modules_CoreGraphics_Path_swift},
+    {"modules/CoreGraphics/Pixels.swift", modules_CoreGraphics_Pixels_swift, sizeof modules_CoreGraphics_Pixels_swift},
     {"modules/CoreGraphics/Regions.swift", modules_CoreGraphics_Regions_swift, sizeof modules_CoreGraphics_Regions_swift},
     {"modules/CoreGraphics/Shading.swift", modules_CoreGraphics_Shading_swift, sizeof modules_CoreGraphics_Shading_swift},
     {"modules/CoreMedia/CoreMedia.swift", modules_CoreMedia_CoreMedia_swift, sizeof modules_CoreMedia_CoreMedia_swift},
@@ -2392,6 +2403,7 @@ static const struct {
     {"modules/CoreText/Drawing.swift", modules_CoreText_Drawing_swift, sizeof modules_CoreText_Drawing_swift},
     {"modules/CoreText/Font.swift", modules_CoreText_Font_swift, sizeof modules_CoreText_Font_swift},
     {"modules/CoreText/Forms.swift", modules_CoreText_Forms_swift, sizeof modules_CoreText_Forms_swift},
+    {"modules/CoreText/GraphicsFont.swift", modules_CoreText_GraphicsFont_swift, sizeof modules_CoreText_GraphicsFont_swift},
     {"modules/CoreText/Joined.swift", modules_CoreText_Joined_swift, sizeof modules_CoreText_Joined_swift},
     {"modules/CoreText/Letters.swift", modules_CoreText_Letters_swift, sizeof modules_CoreText_Letters_swift},
     {"modules/CoreText/Signs.swift", modules_CoreText_Signs_swift, sizeof modules_CoreText_Signs_swift},

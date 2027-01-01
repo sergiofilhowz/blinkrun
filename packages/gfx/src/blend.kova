@@ -16,6 +16,8 @@ pub enum Blend implements std::Equality {
     DestinationAtop,
     Xor,
     Plus,
+    // What both keep from the light is added up.
+    PlusDarker,
     Multiply,
     Screen,
     Overlay,
@@ -92,6 +94,7 @@ fn (b: Blend).join(source: u32, under: u32) u32 {
         Blend.DestinationAtop => return dim_both(under, sa, source, 255 - da)
         Blend.Xor => return dim_both(source, 255 - da, under, 255 - sa)
         Blend.Plus => return add_pixels(source, under)
+        Blend.PlusDarker => return darker_pixels(source, under)
         _ => {}
     }
     if b.is_in_bytes() {
@@ -120,6 +123,20 @@ fn (b: Blend).join(source: u32, under: u32) u32 {
         a: s.a + d.a - s.a * d.a,
     }
     return out.pixel()
+}
+
+// Sums of the channels less what the alphas have too much.
+fn darker_pixels(p: u32, q: u32) u32 {
+    let sum: u32 = (p >> 24) + (q >> 24)
+    let excess: u32 = math::max(sum, 255) - 255
+    var out: u32 = (sum - excess) << 24
+    for shift in [u32(0), 8, 16] {
+        let c: u32 = ((p >> shift) & 0xFF) + ((q >> shift) & 0xFF)
+        if c > excess {
+            out |= (c - excess) << shift
+        }
+    }
+    return out
 }
 
 // Sums of the channels, each at most 255.
@@ -272,6 +289,7 @@ fn (b: Blend).channel(s: f32, d: f32, sa: f32, da: f32) f32 {
         Blend.DestinationAtop => return d * sa + s * (1.0 - da)
         Blend.Xor => return outside
         Blend.Plus => return math::min(s + d, 1.0)
+        Blend.PlusDarker => return math::max(0.0, s + d - math::max(0.0, sa + da - 1.0))
         Blend.Multiply => return outside + s * d
         Blend.Screen => return s + d - s * d
         Blend.Darken => return s + d - math::max(s * da, d * sa)

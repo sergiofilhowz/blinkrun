@@ -462,10 +462,10 @@ public nonisolated func UIGraphicsGetCurrentContext() -> CGContext? { contexts.l
 public nonisolated func UIGraphicsPushContext(_ c: CGContext) { _uncut(1); contexts.append(c) }
 public nonisolated func UIGraphicsPopContext() { contexts.removeLast(); _uncut(-1) }
 /// The marks of a drawing begun here, and its scale: nil outside of one.
-nonisolated(unsafe) private var drawings: [(CGContext, CGSize, CGFloat)] = []
-public nonisolated func UIGraphicsBeginImageContextWithOptions(_ s: CGSize, _ opaque: Bool, _ scale: CGFloat) { let k = scale == 0 ? UIScreen.main.scale : scale, c = CGContext(marksIn: CGSize(width: s.width * k, height: s.height * k), opaque: opaque); c.scaleBy(x: k, y: k); c.base = c.ctm; drawings.append((c, s, k)); UIGraphicsPushContext(c) }
+nonisolated(unsafe) private var drawings: [(CGContext, CGFloat)] = []
+public nonisolated func UIGraphicsBeginImageContextWithOptions(_ s: CGSize, _ opaque: Bool, _ scale: CGFloat) { let k = scale == 0 ? UIScreen.main.scale : scale, c = CGContext(marksIn: CGSize(width: s.width * k, height: s.height * k), opaque: opaque); c.scaleBy(x: k, y: k); c.base = c.pen.transform; drawings.append((c, k)); UIGraphicsPushContext(c) }
 public nonisolated func UIGraphicsBeginImageContext(_ s: CGSize) { UIGraphicsBeginImageContextWithOptions(s, false, 1) }
-public nonisolated func UIGraphicsGetImageFromCurrentImageContext() -> UIImage? { drawings.last.map { UIImage(marks: $0.0, size: $0.1, scale: $0.2) } }
+public nonisolated func UIGraphicsGetImageFromCurrentImageContext() -> UIImage? { drawings.last.map { UIImage(marks: $0.0.still, scale: $0.1) } }
 public nonisolated func UIGraphicsEndImageContext() { if drawings.popLast() != nil { UIGraphicsPopContext() } }
 public nonisolated func UIRectFill(_ r: CGRect) { UIGraphicsGetCurrentContext()?.fill(r) }
 
@@ -523,7 +523,8 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     private let points: CGSize?
     public let scale: CGFloat, imageOrientation: Orientation, renderingMode: RenderingMode
     init(_ own: Own, points: CGSize?, scale: CGFloat, orientation: Orientation = .up, mode: RenderingMode = .automatic) { (self.own, self.points, self.scale, imageOrientation, renderingMode) = (own, points, scale, orientation, mode) }
-    convenience init(marks: CGContext, size: CGSize, scale: CGFloat) { self.init(.marks(marks), points: size, scale: scale) }
+    /// As large as its px are.
+    convenience init(marks: CGContext, scale: CGFloat) { self.init(.marks(marks), points: CGSize(width: CGFloat(marks.width) / scale, height: CGFloat(marks.height) / scale), scale: scale) }
     public override convenience init() { self.init(.none, points: .zero, scale: 1) }
     public convenience init(cgImage: CGImage) { self.init(cgImage: cgImage, scale: 1, orientation: .up) }
     public convenience init(cgImage c: CGImage, scale: CGFloat, orientation: Orientation) {

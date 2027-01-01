@@ -44,51 +44,82 @@ public final class CGContext: @unchecked Sendable {
     deinit { own?.deallocate(); pages?.finish() }
 
     public init?(data: UnsafeMutableRawPointer?, width: Int, height: Int, bitsPerComponent: Int, bytesPerRow: Int, space: CGColorSpace, bitmapInfo: UInt32) {
-        let info = CGBitmapInfo(rawValue: bitmapInfo), alpha = CGImageAlphaInfo(rawValue: bitmapInfo & 0x1F), each = space.numberOfComponents == 1 ? alpha == CGImageAlphaInfo.none ? 1 : 2 : 4
-        guard width > 0, height > 0, bitsPerComponent == 8, bytesPerRow == 0 || bytesPerRow >= width * each, each != 4 || (alpha != CGImageAlphaInfo.none && alpha != .last && alpha != .first) else { return nil }
-        (self.width, self.height, self.bitsPerComponent, self.bytesPerRow, colorSpace, self.bitmapInfo, given) = (width, height, bitsPerComponent, bytesPerRow == 0 ? width * each : bytesPerRow, space, info, data)
+        guard width > 0, height > 0, let k = PixelKind(bits: bitsPerComponent, space: space, info: bitmapInfo), bytesPerRow == 0 || bytesPerRow * 8 >= width * k.each else { return nil }
+        (self.width, self.height, self.bitsPerComponent, self.bytesPerRow, colorSpace, self.bitmapInfo, given, kind) = (width, height, bitsPerComponent, bytesPerRow == 0 ? k.row(width) : bytesPerRow, space, CGBitmapInfo(rawValue: bitmapInfo), data, k)
         (flipped, pages) = (true, nil)
     }
+    let kind: PixelKind
+    public var bitsPerPixel: Int { pages == nil ? kind.each : 0 }
+    public var alphaInfo: CGImageAlphaInfo { kind.alpha }
     /// For pages of a file; its memory is that of no picture.
-    init(pages: PDFPages, high: Int) { (width, height, bitsPerComponent, bytesPerRow, colorSpace, bitmapInfo, flipped, self.pages) = (max(1, Int(pages.box.maxX.rounded(.up))), max(1, high), 0, 0, nil, [], true, pages) }
+    init(pages: PDFPages, high: Int) { (width, height, bitsPerComponent, bytesPerRow, colorSpace, bitmapInfo, flipped, self.pages, kind) = (max(1, Int(pages.box.maxX.rounded(.up))), max(1, high), 0, 0, nil, [], true, pages, .painted) }
+    /// For a drawing that is used in others: marks alone, y going up.
+    init(layer s: CGSize) {
+        (width, height, kind) = (Int(s.width.rounded(.up)), Int(s.height.rounded(.up)), .painted)
+        (bitsPerComponent, bytesPerRow, colorSpace, bitmapInfo, flipped, pages) = (8, kind.row(width), kind.space, kind.info, true, nil)
+    }
     /// As at the beginning of a page.
     func startAnew() { (marks, pen, pens, outline, layers) = ([], Pen(), [], CGMutablePath(), 0) }
     /// For a list of marks alone, with a place of its own for a picture or a layer.
-    public init(marksIn size: CGSize, opaque: Bool = false) { (width, height, bitsPerComponent, bytesPerRow, colorSpace, bitmapInfo) = (Int(size.width.rounded(.up)), Int(size.height.rounded(.up)), 8, Int(size.width.rounded(.up)) * 4, .rgb, CGBitmapInfo(rawValue: (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue)); (flipped, pages) = (false, nil) }
+    public init(marksIn size: CGSize, opaque: Bool = false, wide: Bool? = false) {
+        (width, height, self.wide) = (Int(size.width.rounded(.up)), Int(size.height.rounded(.up)), wide)
+        kind = .drawn(opaque: opaque, wide: wide ?? false)
+        (bitsPerComponent, bytesPerRow, colorSpace, bitmapInfo, flipped, pages) = wide == nil ? (0, 0, nil, [], false, nil) : (kind.bits, kind.row(width), kind.space, kind.info, false, nil)
+    }
+    /// Whether its picture has room for colours that sRGB has not; without an answer, if there are any.
+    private var wide: Bool? = false
+    /// As it is now, whatever is drawn on it from here on.
+    @_spi(Modules) public var still: CGContext {
+        let c = CGContext(marksIn: CGSize(width: width, height: height), opaque: kind.alpha == .noneSkipFirst || kind.alpha == .noneSkipLast, wide: wide)
+        (c.marks, c.painted, c.fine, c.base) = (marks, painted, fine, base)
+        return c
+    }
 
     public func add(_ mark: Mark) {
         if let pages, !pages.isOpen { return }
+        if pen.letters != .fill, let more = shapes(mark) {
+            // Letters as shapes: with a line along them, or to cut out what comes after.
+            let m = pen.letters
+            if m == .fillStroke || m == .fillClip || m == .fillStrokeClip { add(.fill(more, .winding)) }
+            if m == .stroke || m == .fillStroke || m == .strokeClip || m == .fillStrokeClip { add(.stroke(more)) }
+            if m.rawValue > 3 { pen.clips.append((more.copy(using: [pen.transform])!, .winding)) }
+            return
+        }
         marks.append((mark, pen))
         if case .beginLayer = mark { layers += 1 } else if case .endLayer = mark { layers -= 1 }
         if given != nil, layers == 0 { settle() }
     }
-    public func makeImage() -> CGImage? { pages != nil ? nil : given == nil ? pixels : { settle(); return stored }() }
+    public func makeImage() -> CGImage? { pages != nil ? nil : given == nil ? pixels(isOpaque) : { settle(); return stored(kind) }() }
+    var makesFile: Bool { pages != nil }
+    /// What the painter has for it at once: whole px, in its own memory once it has any.
+    private var packed: Painter.Packed? { Painter.isHere ? kind.whole.packed : nil }
     /// The memory, which is only there once somebody asks for it; from then on every mark is painted at once.
     public var data: UnsafeMutableRawPointer? {
         if pages != nil { return nil }
         if given == nil {
-            let now = pixels
+            let now = pixels(false)
             own = .allocate(byteCount: bytesPerRow * height, alignment: 16)
             own!.initializeMemory(as: UInt8.self, repeating: 0, count: bytesPerRow * height)
             given = own
             if let packed { let list = DisplayList(); list.image(now, to: CGRect(x: 0, y: 0, width: width, height: height), quality: .none); Painter.paint(list, over: own!, width, height, row: bytesPerRow, packed) }
-            else { store(now.pixels) }
+            else { kind.whole.write(now.pixels, to: own!.assumingMemoryBound(to: UInt8.self), width, height, row: bytesPerRow) }
         }
         return given
     }
     /// Without its memory: all marks so far on top of what was painted before.
-    private var pixels: CGImage {
+    private func pixels(_ isOpaque: Bool) -> CGImage {
         if let painted, marks.isEmpty { return painted }
         let list = DisplayList()
         if let painted { list.image(painted, to: CGRect(x: 0, y: 0, width: width, height: height), quality: .none) }
         write(into: list)
         let now = list.image(width: width, height: height, scale: 1, opaque: isOpaque)
+        let k = wide == nil && marks.contains(where: { [$0.pen.fill, $0.pen.stroke].contains { $0.isBeyond } }) ? .drawn(opaque: isOpaque, wide: true) : kind
+        now.lies(k, row: k.row(width))
         (painted, marks) = (now, [])
         return now
     }
-    private var isOpaque: Bool { [CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(CGImageAlphaInfo(rawValue: bitmapInfo.rawValue & 0x1F) ?? .none) }
-    private var stored: CGImage { CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: each * 8, bytesPerRow: bytesPerRow, space: colorSpace!, bitmapInfo: bitmapInfo, provider: CGDataProvider(data: Data(bytes: given!, count: bytesPerRow * height) as CFData)!, decode: nil, shouldInterpolate: true, intent: .defaultIntent)! }
-    private var each: Int { colorSpace?.numberOfComponents == 1 ? bitmapInfo.rawValue & 0x1F == 0 || bitmapInfo.rawValue & 0x1F == CGImageAlphaInfo.alphaOnly.rawValue ? 1 : 2 : bitmapInfo.rawValue & 0x1F == CGImageAlphaInfo.alphaOnly.rawValue ? 1 : 4 }
+    private var isOpaque: Bool { [CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(kind.alpha) }
+    private func stored(_ kind: PixelKind) -> CGImage { CGImage(width: width, height: height, bitsPerComponent: kind.bits, bitsPerPixel: kind.each, bytesPerRow: bytesPerRow, space: colorSpace!, bitmapInfo: kind.info, provider: CGDataProvider(data: Data(bytes: given!, count: bytesPerRow * height) as CFData)!, decode: nil, shouldInterpolate: true, intent: .defaultIntent)! }
     /// Paints what isn't yet into the memory, which its owner may have changed since.
     private func settle() {
         guard !marks.isEmpty else { return }
@@ -98,27 +129,9 @@ public final class CGContext: @unchecked Sendable {
             marks = []
             return Painter.paint(list, over: given!, width, height, row: bytesPerRow, packed)
         }
-        (painted, _) = (stored, ())
-        store(pixels.pixels)
+        painted = stored(kind.whole)
+        kind.whole.write(pixels(false).pixels, to: given!.assumingMemoryBound(to: UInt8.self), width, height, row: bytesPerRow)
         painted = nil
-    }
-    /// How a px lies in the memory, where the painter can paint right there.
-    private var packed: Painter.Packed? { Painter.isHere && each == 4 ? Painter.Packed(bitmapInfo) : nil }
-    private func store(_ px: [UInt8]) {
-        let to = given!.assumingMemoryBound(to: UInt8.self), alpha = CGImageAlphaInfo(rawValue: bitmapInfo.rawValue & 0x1F) ?? .none
-        let first = [CGImageAlphaInfo.premultipliedFirst, .first, .noneSkipFirst].contains(alpha), little = bitmapInfo.rawValue & 0x7000 == 0x2000
-        let at = first ? little ? (2, 1, 0, 3) : (1, 2, 3, 0) : little ? (3, 2, 1, 0) : (0, 1, 2, 3)
-        for y in 0..<height {
-            var i = y * width * 4, o = y * bytesPerRow
-            for _ in 0..<width {
-                switch each {
-                case 4: (to[o + at.0], to[o + at.1], to[o + at.2], to[o + at.3]) = (px[i], px[i + 1], px[i + 2], px[i + 3]); o += 4
-                case 1: to[o] = alpha == .alphaOnly ? px[i + 3] : UInt8((Int(px[i]) * 54 + Int(px[i + 1]) * 183 + Int(px[i + 2]) * 19 + 128) >> 8); o += 1
-                default: (to[o], to[o + 1]) = (UInt8((Int(px[i]) * 54 + Int(px[i + 1]) * 183 + Int(px[i + 2]) * 19 + 128) >> 8), px[i + 3]); o += 2
-                }
-                i += 4
-            }
-        }
     }
     public func flush() {}
     public var hasMarks: Bool { !marks.isEmpty }
@@ -126,7 +139,9 @@ public final class CGContext: @unchecked Sendable {
 
     public func saveGState() { pens.append(pen) }
     public func restoreGState() { if let last = pens.popLast() { pen = last } }
-    public var ctm: CGAffineTransform { pen.transform }
+    /// From the unit to px whose y goes up, which one of UIKit's turns over by itself.
+    public var ctm: CGAffineTransform { flipped ? pen.transform : pen.transform.concatenating(turned) }
+    private var turned: CGAffineTransform { CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: CGFloat(height)) }
     public func concatenate(_ t: CGAffineTransform) { pen.transform = t.concatenating(pen.transform) }
     public func translateBy(x: CGFloat, y: CGFloat) { concatenate(CGAffineTransform(translationX: x, y: y)) }
     public func scaleBy(x: CGFloat, y: CGFloat) { concatenate(CGAffineTransform(scaleX: x, y: y)) }
@@ -151,6 +166,11 @@ public final class CGContext: @unchecked Sendable {
     public func setFlatness(_ f: CGFloat) {}
     public func setAlpha(_ a: CGFloat) { pen.alpha = a }
     public func setBlendMode(_ m: CGBlendMode) { pen.blend = m }
+    public func setTextDrawingMode(_ m: CGTextDrawingMode) { pen.letters = m }
+    public func setCharacterSpacing(_ s: CGFloat) { pen.spacing = s }
+    public func setFontSize(_ s: CGFloat) { pen.fontSize = s }
+    /// What CoreText knows of the font that was set.
+    @_spi(Modules) public var font: (font: AnyObject?, size: CGFloat, spacing: CGFloat) { get { (pen.font, pen.fontSize, pen.spacing) } set { (pen.font, pen.fontSize, pen.spacing) = newValue } }
     public func setLineWidth(_ w: CGFloat) { pen.lineWidth = w }
     public func setLineCap(_ c: CGLineCap) { pen.cap = c }
     public func setLineJoin(_ j: CGLineJoin) { pen.join = j }
@@ -185,7 +205,7 @@ public final class CGContext: @unchecked Sendable {
     public func closePath() { outline.closeSubpath() }
     public var path: CGPath? { outline.isEmpty ? nil : outline.copy() }
     public var isPathEmpty: Bool { outline.isEmpty }
-    public var boundingBoxOfPath: CGRect { outline.boundingBox }
+    public var boundingBoxOfPath: CGRect { outline.boundingBoxOfPath }
     public var currentPointOfPath: CGPoint { outline.isEmpty ? .zero : outline.currentPoint }
     public func pathContains(_ p: CGPoint, mode: CGPathDrawingMode) -> Bool {
         let even = mode == .eoFill || mode == .eoFillStroke
@@ -227,13 +247,14 @@ public final class CGContext: @unchecked Sendable {
     public func beginTransparencyLayer(in r: CGRect, auxiliaryInfo: CFDictionary?) { beginLayer(r) }
     private func beginLayer(_ r: CGRect?) { add(.beginLayer(r)); saveGState(); (pen.alpha, pen.shadow, pen.blend, pen.done) = (1, nil, .normal, (pen.clips.count, pen.masks.count)) }
     public func endTransparencyLayer() { restoreGState(); add(.endLayer) }
-    public var userSpaceToDeviceSpaceTransform: CGAffineTransform { pen.transform }
-    public func convertToDeviceSpace(_ p: CGPoint) -> CGPoint { p.applying(pen.transform) }
-    public func convertToDeviceSpace(_ s: CGSize) -> CGSize { s.applying(pen.transform) }
-    public func convertToDeviceSpace(_ r: CGRect) -> CGRect { r.applying(pen.transform) }
-    public func convertToUserSpace(_ p: CGPoint) -> CGPoint { p.applying(pen.transform.inverted()) }
-    public func convertToUserSpace(_ s: CGSize) -> CGSize { s.applying(pen.transform.inverted()) }
-    public func convertToUserSpace(_ r: CGRect) -> CGRect { r.applying(pen.transform.inverted()) }
+    /// Px as they lie in memory, from the top. A page has none, and stays as it is.
+    public var userSpaceToDeviceSpaceTransform: CGAffineTransform { flipped && pages == nil ? pen.transform.concatenating(turned) : pen.transform }
+    public func convertToDeviceSpace(_ p: CGPoint) -> CGPoint { p.applying(userSpaceToDeviceSpaceTransform) }
+    public func convertToDeviceSpace(_ s: CGSize) -> CGSize { s.applying(userSpaceToDeviceSpaceTransform) }
+    public func convertToDeviceSpace(_ r: CGRect) -> CGRect { r.applying(userSpaceToDeviceSpaceTransform) }
+    public func convertToUserSpace(_ p: CGPoint) -> CGPoint { p.applying(userSpaceToDeviceSpaceTransform.inverted()) }
+    public func convertToUserSpace(_ s: CGSize) -> CGSize { s.applying(userSpaceToDeviceSpaceTransform.inverted()) }
+    public func convertToUserSpace(_ r: CGRect) -> CGRect { r.applying(userSpaceToDeviceSpaceTransform.inverted()) }
 }
 extension CGPath {
     /// The area that a line along it covers.
@@ -293,6 +314,19 @@ extension CGContext {
         }
         drop()
         list.restore()
+    }
+    /// The outlines of a mark of letters, where it stands.
+    private func shapes(_ mark: Mark) -> CGPath? {
+        let whole = CGMutablePath()
+        switch mark {
+        case .glyphs(let all, let at, let font):
+            guard let font = font as? any ListFont, let size = (font as? any SizedFont)?.listSize else { return nil }
+            for (p, q) in zip(DisplayList.outlines(font, size: size, all, wide: font.listKind == 0 ? nil : all.map { (font as! any SizedFont).listAdvance($0) }), at) { whole.addPath(p, transform: CGAffineTransform(translationX: q.x, y: q.y).concatenating(pen.textMatrix)) }
+        case .letters(let font, let size, let all, _, let up):
+            for (l, p) in zip(all, DisplayList.clusters(font, size: size, all.map { ($0.text, $0.advance) })) { if let p { whole.addPath(p, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: up ? 1 : -1, tx: l.x, ty: up ? -l.y : l.y)) } }
+        default: return nil
+        }
+        return whole
     }
     /// How much there is of a pattern that has its own colours.
     private static func opacity(_ mark: Mark, _ pen: Pen) -> CGFloat {

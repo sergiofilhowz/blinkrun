@@ -201,6 +201,7 @@ fn (r: mut Reader)->blend() gfx::Blend!ListError {
         23 => return gfx::Blend.DestinationOut
         24 => return gfx::Blend.DestinationAtop
         25 => return gfx::Blend.Xor
+        26 => return gfx::Blend.PlusDarker
         27 => return gfx::Blend.Plus
         _ => return ListError.Unknown{ what: "blend mode", code: kind }
     }

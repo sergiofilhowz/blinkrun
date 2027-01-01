@@ -45,9 +45,9 @@ public nonisolated final class UIGraphicsImageRenderer: UIGraphicsRenderer, @unc
     public convenience init(size: CGSize, format: UIGraphicsImageRendererFormat) { self.init(bounds: CGRect(origin: .zero, size: size), format: format) }
     private var own: UIGraphicsImageRendererFormat { format as! UIGraphicsImageRendererFormat }
     private func marks(_ body: (UIGraphicsImageRendererContext) -> Void) -> CGContext {
-        let k = own.scale == 0 ? 3 : own.scale, ctx = CGContext(marksIn: CGSize(width: bounds.width * k, height: bounds.height * k), opaque: own.opaque)
+        let k = own.scale == 0 ? 3 : own.scale, ctx = CGContext(marksIn: CGSize(width: bounds.width * k, height: bounds.height * k), opaque: own.opaque, wide: own.preferredRange == .automatic || own.preferredRange == .unspecified ? nil : own.preferredRange == .extended)
         ctx.scaleBy(x: k, y: k)
-        ctx.base = ctx.ctm
+        ctx.base = ctx.pen.transform
         ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
         UIGraphicsPushContext(ctx)
         defer { UIGraphicsPopContext() }
@@ -55,7 +55,7 @@ public nonisolated final class UIGraphicsImageRenderer: UIGraphicsRenderer, @unc
         return ctx
     }
     /// The picture keeps the marks, until somebody looks at it.
-    public func image(actions: (UIGraphicsImageRendererContext) -> Void) -> UIImage { UIImage(marks: marks(actions), size: bounds.size, scale: own.scale == 0 ? 3 : own.scale) }
+    public func image(actions: (UIGraphicsImageRendererContext) -> Void) -> UIImage { UIImage(marks: marks(actions), scale: own.scale == 0 ? 3 : own.scale) }
     public func pngData(actions: (UIGraphicsImageRendererContext) -> Void) -> Data { image(actions: actions).pngData() ?? Data() }
     public func jpegData(withCompressionQuality q: CGFloat, actions: (UIGraphicsImageRendererContext) -> Void) -> Data { image(actions: actions).jpegData(compressionQuality: q) ?? Data() }
 }

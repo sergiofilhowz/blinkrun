@@ -166,6 +166,67 @@ extension CGPath {
     public func subtracting(_ o: CGPath, using rule: CGPathFillRule = .winding) -> CGPath { Regions.make(self, o, rule) { $0 && !$1 } }
     public func intersection(_ o: CGPath, using rule: CGPathFillRule = .winding) -> CGPath { Regions.make(self, o, rule) { $0 && $1 } }
     public func symmetricDifference(_ o: CGPath, using rule: CGPathFillRule = .winding) -> CGPath { Regions.make(self, o, rule) { $0 != $1 } }
+    public func intersects(_ o: CGPath, using rule: CGPathFillRule = .winding) -> Bool { boundingBoxOfPath.intersects(o.boundingBoxOfPath) && !intersection(o, using: rule).isEmpty }
+    /// Each region with the holes in it.
+    public func componentsSeparated(using rule: CGPathFillRule = .winding) -> [CGPath] {
+        let rings = normalized(using: rule).parts().map { p in let m = CGMutablePath(); m.addLines(between: p.points); m.closeSubpath(); return (path: m, first: p.points[0], box: m.boundingBox) }
+        // What lies in an odd number of others is a hole, in the smallest of them.
+        let around = rings.indices.map { i in rings.indices.filter { $0 != i && rings[$0].box.contains(rings[i].box) && rings[$0].path.contains(rings[i].first) } }
+        return rings.indices.filter { around[$0].count % 2 == 0 }.map { i in
+            for k in rings.indices where around[k].count == around[i].count + 1 && around[k].contains(i) { rings[i].path.addPath(rings[k].path) }
+            return rings[i].path.copy()!
+        }
+    }
+    /// Without curves: each is halved until none of its pieces is further from it than that.
+    public func flattened(threshold: CGFloat) -> CGPath {
+        let out = CGMutablePath()
+        var from = CGPoint.zero, begin = CGPoint.zero
+        func count(_ bend: CGFloat) -> Int { var n = 1; while bend / CGFloat(n * n) > threshold, n < 1 << 12 { n *= 2 }; return n }
+        for step in steps {
+            switch step {
+            case .move(let p): out.move(to: p); (from, begin) = (p, p)
+            case .line(let p): out.addLine(to: p); from = p
+            case .close: out.closeSubpath(); from = begin
+            case .quad(let p, let c):
+                let a = from, n = count(hypot(a.x - 2 * c.x + p.x, a.y - 2 * c.y + p.y) / 4)
+                for i in 1...n { let t = CGFloat(i) / CGFloat(n), u = 1 - t; out.addLine(to: CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * p.x, y: u * u * a.y + 2 * u * t * c.y + t * t * p.y)) }
+                from = p
+            case .curve(let c, let d, let p):
+                let a = from, n = count(0.75 * max(hypot(a.x - 2 * c.x + d.x, a.y - 2 * c.y + d.y), hypot(c.x - 2 * d.x + p.x, c.y - 2 * d.y + p.y)))
+                for i in 1...n { let t = CGFloat(i) / CGFloat(n), u = 1 - t, (w, x, y, z) = (u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t); out.addLine(to: i == n ? p : CGPoint(x: w * a.x + x * c.x + y * d.x + z * p.x, y: w * a.y + x * c.y + y * d.y + z * p.y)) }
+                from = p
+            }
+        }
+        return out
+    }
+    /// What of the line itself is in the other's region, or out of it. Its edge is in.
+    public func lineIntersection(_ o: CGPath, using rule: CGPathFillRule = .winding) -> CGPath { line(o, rule, within: true) }
+    public func lineSubtracting(_ o: CGPath, using rule: CGPathFillRule = .winding) -> CGPath { line(o, rule, within: false) }
+    private func line(_ o: CGPath, _ rule: CGPathFillRule, within: Bool) -> CGPath {
+        let out = CGMutablePath(), edges = o.parts().flatMap { p in zip(p.points, p.points.dropFirst() + [p.points[0]]).map { ($0, $1) } }, size = boundingBox.union(o.boundingBox), near = max(1e-9, max(size.width, size.height) * 1e-9)
+        for part in parts() {
+            var open = false
+            for (a, b) in zip(part.points, part.closed ? part.points.dropFirst() + [part.points[0]] : Array(part.points.dropFirst())) {
+                let u = CGPoint(x: b.x - a.x, y: b.y - a.y), l = hypot(u.x, u.y)
+                guard l > 0 else { continue }
+                var cuts: [CGFloat] = [0, 1]
+                for (c, d) in edges {
+                    let v = CGPoint(x: d.x - c.x, y: d.y - c.y), w = CGPoint(x: c.x - a.x, y: c.y - a.y), cross = u.x * v.y - u.y * v.x
+                    if abs(cross) > 1e-12 * l * hypot(v.x, v.y) { let s = (w.x * v.y - w.y * v.x) / cross, t = (w.x * u.y - w.y * u.x) / cross; if s > 0, s < 1, t >= 0, t <= 1 { cuts.append(s) } }
+                    else if abs(w.x * u.y - w.y * u.x) <= near * l { for q in [c, d] { let s = ((q.x - a.x) * u.x + (q.y - a.y) * u.y) / (l * l); if s > 0, s < 1 { cuts.append(s) } } }
+                }
+                cuts.sort()
+                for (s, t) in zip(cuts, cuts.dropFirst()) where t - s > 1e-12 {
+                    let m = CGPoint(x: a.x + u.x * (s + t) / 2, y: a.y + u.y * (s + t) / 2)
+                    let edge = edges.contains { c, d in let v = CGPoint(x: d.x - c.x, y: d.y - c.y), n = hypot(v.x, v.y), x = (m.x - c.x) * v.x + (m.y - c.y) * v.y; return n > 0 && abs((m.x - c.x) * v.y - (m.y - c.y) * v.x) <= near * n && x >= 0 && x <= n * n }
+                    guard (edge || o.contains(m, using: rule)) == within else { open = false; continue }
+                    if !open { out.move(to: CGPoint(x: a.x + u.x * s, y: a.y + u.y * s)); open = true }
+                    out.addLine(to: t == 1 ? b : CGPoint(x: a.x + u.x * t, y: a.y + u.y * t))
+                }
+            }
+        }
+        return out
+    }
 }
 
 /// Every line of both is cut where another meets it; of the pieces, those with the region on one side only are its edge.

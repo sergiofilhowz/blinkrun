@@ -107,7 +107,7 @@ public final class DisplayList: @unchecked Sendable {
     private func put(_ t: CGAffineTransform) { put(t.a, t.b, t.c, t.d, t.tx, t.ty) }
     private func put(_ c: CGColor) { let (r, g, b, a) = c.rgba; put(r, g, b, a) }
     private func put(_ rule: CGPathFillRule) { words.append(rule == .evenOdd ? 1 : 0) }
-    private func put(_ blend: CGBlendMode) { if blend == .plusDarker { unready("the blend mode plusDarker") }; words.append(UInt32(blend.rawValue)) }
+    private func put(_ blend: CGBlendMode) { words.append(UInt32(blend.rawValue)) }
     private func put(_ bytes: [UInt8]) {
         var i = 0
         words.reserveCapacity(words.count + bytes.count / 4 + 1)
