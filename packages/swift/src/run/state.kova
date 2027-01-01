@@ -95,6 +95,9 @@ pub const SPARE: u64 = 312
 // How many bytes the last large block was of that somebody asked for
 pub const LAST_LARGE: u64 = 320
 
+// Who is told when an object ends that something was tied to, or 0: see `Foundation/Ties.swift`.
+pub const AT_ENDS: u64 = 328
+
 // From 512 to 672 are the texts that are shown, `SHOWN` in `text.kova`.
 
 // From 16384 to 16640: whether the program has a network, in `raw/flight.kova`: only it uses it.
@@ -124,6 +127,9 @@ pub const CHUNK: u64 = 65536
 pub const COUNT: u64 = 8
 
 pub const WEAK: u64 = 12
+
+// Which bit of those says that something is tied to the object
+pub const TIED: i64 = 31
 
 // The count of an object whose end has begun: not one that is there, whoever keeps it meanwhile
 pub const DYING: u32 = 0x20000000

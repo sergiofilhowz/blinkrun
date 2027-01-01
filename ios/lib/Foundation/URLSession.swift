@@ -6,7 +6,7 @@ public let NSURLSessionDownloadTaskResumeData = "NSURLSessionDownloadTaskResumeD
 public enum tls_protocol_version_t: UInt16, Sendable { case TLSv10 = 0x0301, TLSv11, TLSv12, TLSv13 }
 
 open class URLSessionConfiguration: NSObject, NSCopying, @unchecked Sendable {
-    public enum MultipathServiceType: Int, Sendable { case none, handover, interactive, aggregate }
+    @_foreign("NSURLSessionMultipathServiceType") public enum MultipathServiceType: Int, Sendable { case none, handover, interactive, aggregate }
     /// What an app puts here is asked before what the system has.
     fileprivate static let own: [AnyClass] = [HTTPProtocol.self, WebSocketProtocol.self, FileProtocol.self, DataURLProtocol.self, AboutProtocol.self, FTPProtocol.self]
     open class var `default`: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (.shared, .shared, .shared); return c }
@@ -37,7 +37,7 @@ open class URLSessionConfiguration: NSObject, NSCopying, @unchecked Sendable {
 open class URLSession: NSObject, @unchecked Sendable {
     @_foreign("NSURLSessionAuthChallengeDisposition") public enum AuthChallengeDisposition: Int, Sendable { case useCredential, performDefaultHandling, cancelAuthenticationChallenge, rejectProtectionSpace }
     @_foreign("NSURLSessionResponseDisposition") public enum ResponseDisposition: Int, Sendable { case cancel, allow, becomeDownload, becomeStream }
-    public enum DelayedRequestDisposition: Int, Sendable { case continueLoading, useNewRequest, cancel }
+    @_foreign("NSURLSessionDelayedRequestDisposition") public enum DelayedRequestDisposition: Int, Sendable { case continueLoading, useNewRequest, cancel }
 
     private static let one = URLSession(configuration: .default)
     open class var shared: URLSession { one }
@@ -383,7 +383,7 @@ extension URLSessionDownloadDelegate {
 // MARK: What a task took
 
 open class URLSessionTaskTransactionMetrics: NSObject, @unchecked Sendable {
-    public enum DomainResolutionProtocol: Int, Sendable { case unknown, udp, tcp, tls, https }
+    @_foreign("NSURLSessionTaskMetricsDomainResolutionProtocol") public enum DomainResolutionProtocol: Int, Sendable { case unknown, udp, tcp, tls, https }
     public internal(set) var request: URLRequest, response: URLResponse?
     public internal(set) var fetchStartDate: Date?, domainLookupStartDate: Date?, domainLookupEndDate: Date?, connectStartDate: Date?, secureConnectionStartDate: Date?, secureConnectionEndDate: Date?, connectEndDate: Date?, requestStartDate: Date?, requestEndDate: Date?, responseStartDate: Date?, responseEndDate: Date?
     public internal(set) var networkProtocolName: String?, isProxyConnection = false, isReusedConnection = false, resourceFetchType = URLSessionTaskMetrics.ResourceFetchType.networkLoad
@@ -399,6 +399,6 @@ public struct tls_ciphersuite_t: RawRepresentable, Hashable, Sendable {
     public static let ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 = Self(rawValue: 0xC02B), ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 = Self(rawValue: 0xC02C), ECDHE_RSA_WITH_AES_128_GCM_SHA256 = Self(rawValue: 0xC02F), ECDHE_RSA_WITH_AES_256_GCM_SHA384 = Self(rawValue: 0xC030), ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 = Self(rawValue: 0xCCA8), ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 = Self(rawValue: 0xCCA9)
 }
 open class URLSessionTaskMetrics: NSObject, @unchecked Sendable {
-    public enum ResourceFetchType: Int, Sendable { case unknown, networkLoad, serverPush, localCache }
+    @_foreign("NSURLSessionTaskMetricsResourceFetchType") public enum ResourceFetchType: Int, Sendable { case unknown, networkLoad, serverPush, localCache }
     public internal(set) var transactionMetrics: [URLSessionTaskTransactionMetrics] = [], taskInterval = DateInterval(), redirectCount = 0
 }

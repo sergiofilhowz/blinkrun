@@ -1,0 +1,58 @@
+http://u:p@example.com:80/a/b;c?d=1&e#f 39 39 true
+  scheme 0,4 0,7  net 7,18 4,21  path 25,6 25,7  spec 32,7 31,8  user 7,1 4,5  password 9,1 8,3  info 7,3 4,7  host 11,11 10,13  port 23,2 22,3  params -1,0 -1,0  query 32,5 31,7  fragment 38,1 37,2
+data:,Hello%2C%20World%21 25 25 true
+  scheme 0,4 0,5  net -1,0 -1,0  path -1,0 -1,0  spec 5,20 4,21  user -1,0 -1,0  password -1,0 -1,0  info -1,0 -1,0  host -1,0 -1,0  port -1,0 -1,0  params -1,0 -1,0  query -1,0 -1,0  fragment -1,0 -1,0
+mailto:a@b.c?x=1 16 16 true
+  scheme 0,6 0,7  net -1,0 -1,0  path -1,0 -1,0  spec 7,9 6,10  user -1,0 -1,0  password -1,0 -1,0  info -1,0 -1,0  host -1,0 -1,0  port -1,0 -1,0  params -1,0 -1,0  query -1,0 -1,0  fragment -1,0 -1,0
+h://a 5 5 true
+  scheme 0,1 0,4  net 4,1 1,4  path 5,0 5,0  spec -1,0 5,0  user -1,0 4,0  password -1,0 4,0  info -1,0 4,0  host 4,1 1,4  port -1,0 5,0  params -1,0 -1,0  query -1,0 5,0  fragment -1,0 5,0
+h://a?q 7 7 true
+  scheme 0,1 0,4  net 4,1 1,4  path 5,0 5,1  spec 6,1 5,2  user -1,0 4,0  password -1,0 4,0  info -1,0 4,0  host 4,1 1,4  port -1,0 5,0  params -1,0 -1,0  query 6,1 5,2  fragment -1,0 7,0
+file:///tmp/x y 17 17 false
+  scheme 0,4 0,7  net -1,0 7,0  path 7,10 4,13  spec -1,0 17,0  user -1,0 7,0  password -1,0 7,0  info -1,0 7,0  host -1,0 7,0  port -1,0 7,0  params -1,0 -1,0  query -1,0 17,0  fragment -1,0 17,0
+/just/a/path?q#f 16 16 true
+  scheme -1,0 0,0  net -1,0 0,0  path 0,12 0,13  spec 13,3 12,4  user -1,0 0,0  password -1,0 0,0  info -1,0 0,0  host -1,0 0,0  port -1,0 0,0  params -1,0 -1,0  query 13,1 12,3  fragment 15,1 14,2
+a/b 3 3 true
+  scheme -1,0 0,0  net -1,0 0,0  path 0,3 0,3  spec -1,0 3,0  user -1,0 0,0  password -1,0 0,0  info -1,0 0,0  host -1,0 0,0  port -1,0 0,0  params -1,0 -1,0  query -1,0 3,0  fragment -1,0 3,0
+HTTP://[::1]:8080/ 18 18 true
+  scheme 0,4 0,7  net 7,10 4,13  path 17,1 17,1  spec -1,0 18,0  user -1,0 7,0  password -1,0 7,0  info -1,0 7,0  host 7,5 4,9  port 13,4 12,5  params -1,0 -1,0  query -1,0 18,0  fragment -1,0 18,0
+x:/y 4 4 true
+  scheme 0,1 0,2  net -1,0 2,0  path 2,2 1,3  spec -1,0 4,0  user -1,0 2,0  password -1,0 2,0  info -1,0 2,0  host -1,0 2,0  port -1,0 2,0  params -1,0 -1,0  query -1,0 4,0  fragment -1,0 4,0
+h://a:/p 8 8 true
+  scheme 0,1 0,4  net 4,2 1,5  path 6,2 6,2  spec -1,0 8,0  user -1,0 4,0  password -1,0 4,0  info -1,0 4,0  host 4,1 1,5  port 6,0 5,1  params -1,0 -1,0  query -1,0 8,0  fragment -1,0 8,0
+h://@a/p 8 8 true
+  scheme 0,1 0,4  net 4,2 1,5  path 6,2 6,2  spec -1,0 8,0  user 4,0 1,4  password -1,0 4,0  info 4,0 1,4  host 5,1 4,2  port -1,0 6,0  params -1,0 -1,0  query -1,0 8,0  fragment -1,0 8,0
+h://u@a 7 7 true
+  scheme 0,1 0,4  net 4,3 1,6  path 7,0 7,0  spec -1,0 7,0  user 4,1 1,5  password -1,0 5,0  info 4,1 1,5  host 6,1 5,2  port -1,0 7,0  params -1,0 -1,0  query -1,0 7,0  fragment -1,0 7,0
+?q 2 2 true
+  scheme -1,0 0,0  net -1,0 0,0  path -1,0 0,0  spec 1,1 0,2  user -1,0 0,0  password -1,0 0,0  info -1,0 0,0  host -1,0 0,0  port -1,0 0,0  params -1,0 -1,0  query 1,1 0,2  fragment -1,0 2,0
+#f 2 2 true
+  scheme -1,0 0,0  net -1,0 0,0  path -1,0 0,0  spec 1,1 0,2  user -1,0 0,0  password -1,0 0,0  info -1,0 0,0  host -1,0 0,0  port -1,0 0,0  params -1,0 -1,0  query -1,0 0,0  fragment 1,1 0,2
+ nil
+x: 2 2 true
+  scheme 0,1 0,2  net -1,0 -1,0  path -1,0 -1,0  spec -1,0 2,0  user -1,0 -1,0  password -1,0 -1,0  info -1,0 -1,0  host -1,0 -1,0  port -1,0 -1,0  params -1,0 -1,0  query -1,0 -1,0  fragment -1,0 -1,0
+x:// 4 4 true
+  scheme 0,1 0,4  net -1,0 4,0  path -1,0 4,0  spec -1,0 4,0  user -1,0 4,0  password -1,0 4,0  info -1,0 4,0  host -1,0 4,0  port -1,0 4,0  params -1,0 -1,0  query -1,0 4,0  fragment -1,0 4,0
+http://a.b/c?# 14 14 true
+  scheme 0,4 0,7  net 7,3 4,6  path 10,2 10,3  spec 13,1 12,2  user -1,0 7,0  password -1,0 7,0  info -1,0 7,0  host 7,3 4,6  port -1,0 10,0  params -1,0 -1,0  query 13,0 12,2  fragment 14,0 13,1
+//h/p 5 5 true
+  scheme -1,0 0,0  net 2,1 0,3  path 3,2 3,2  spec -1,0 5,0  user -1,0 2,0  password -1,0 2,0  info -1,0 2,0  host 2,1 0,3  port -1,0 3,0  params -1,0 -1,0  query -1,0 5,0  fragment -1,0 5,0
+http://a/b#f 12 12 true
+  scheme 0,4 0,7  net 7,1 4,4  path 8,2 8,3  spec 11,1 10,2  user -1,0 7,0  password -1,0 7,0  info -1,0 7,0  host 7,1 4,4  port -1,0 8,0  params -1,0 -1,0  query -1,0 10,0  fragment 11,1 10,2
+x:/// 5 5 true
+  scheme 0,1 0,4  net -1,0 4,0  path 4,1 1,4  spec -1,0 5,0  user -1,0 4,0  password -1,0 4,0  info -1,0 4,0  host -1,0 4,0  port -1,0 4,0  params -1,0 -1,0  query -1,0 5,0  fragment -1,0 5,0
+http://a#f 10 10 true
+  scheme 0,4 0,7  net 7,1 4,4  path 8,0 8,1  spec 9,1 8,2  user -1,0 7,0  password -1,0 7,0  info -1,0 7,0  host 7,1 4,4  port -1,0 8,0  params -1,0 -1,0  query -1,0 8,0  fragment 9,1 8,2
+/a;p?x 6 6 true
+  scheme -1,0 0,0  net -1,0 0,0  path 0,4 0,5  spec 5,1 4,2  user -1,0 0,0  password -1,0 0,0  info -1,0 0,0  host -1,0 0,0  port -1,0 0,0  params -1,0 -1,0  query 5,1 4,2  fragment -1,0 6,0
+// 2 2 true
+  scheme -1,0 0,0  net -1,0 2,0  path -1,0 2,0  spec -1,0 2,0  user -1,0 2,0  password -1,0 2,0  info -1,0 2,0  host -1,0 2,0  port -1,0 2,0  params -1,0 -1,0  query -1,0 2,0  fragment -1,0 2,0
+x:/?q 5 5 true
+  scheme 0,1 0,2  net -1,0 2,0  path 2,1 1,3  spec 4,1 3,2  user -1,0 2,0  password -1,0 2,0  info -1,0 2,0  host -1,0 2,0  port -1,0 2,0  params -1,0 -1,0  query 4,1 3,2  fragment -1,0 5,0
+http://a:b@c:1?x#y 18 18 true
+  scheme 0,4 0,7  net 7,7 4,10  path 14,0 14,1  spec 15,3 14,4  user 7,1 4,5  password 9,1 8,3  info 7,3 4,7  host 11,1 10,3  port 13,1 12,2  params -1,0 -1,0  query 15,1 14,3  fragment 17,1 16,2
+http://a/b@c:d 14 14 true
+  scheme 0,4 0,7  net 7,1 4,4  path 8,6 8,6  spec -1,0 14,0  user -1,0 7,0  password -1,0 7,0  info -1,0 7,0  host 7,1 4,4  port -1,0 8,0  params -1,0 -1,0  query -1,0 14,0  fragment -1,0 14,0
+h://a/b%20c?d 13 -1
+3 -1
+exit 0

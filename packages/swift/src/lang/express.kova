@@ -11,8 +11,9 @@ pub struct Shape {
     pub single: bool,
     pub throws: bool,
     pub awaits: bool,
-    // It says `return`
+    // It says `return`; some of something else than a list as it is written
     pub returns: bool,
+    pub others: bool,
 }
 
 fn Program.plain(kind: Ck, a: u32, b: u32, c: u32, d: u32, node: u32) Con {
@@ -354,6 +355,12 @@ fn (w: mut Program)->run_literal(con: u32, c: Con) bool {
     if !w->takes_literal(type, c.b, c.node) {
         let text: String = w->told_type(w->clear(type))
         return w->fail(c.node, said_of_literal(c.b, text))
+    }
+    let now: u32 = w->clear(type)
+    if w.types.has(now, HAS_VAR) {
+        // `let a: Keyed = [1, 2]`: what it is written by may say the rest, as
+        // `where ID == Element.ID`.
+        w->check_conforms(type, w.literal_protocol(c.b), c.node)
     }
     match c.b {
         LIT_INT => {
@@ -1355,7 +1362,12 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         return T_ERROR
     }
     let f: u32 = w->new_var(node)
-    if !w->pick_from(f, first, call + 1, node) {
+    // A macro waits if what it's given does, not for where it stands.
+    let waits: bool = w.may_wait
+    w.may_wait = false
+    let picked: bool = w->pick_from(f, first, call + 1, node)
+    w.may_wait = waits
+    if !picked {
         return T_ERROR
     }
     return w->result_of(Ck.Apply, f, call, 0, node)
@@ -1648,6 +1660,7 @@ pub fn (w: mut Program)->shape_of(node: u32) Shape {
         throws: false,
         awaits: false,
         returns: false,
+        others: false,
     }
     let block: u32 = w.field(record, CL_BLOCK)
     let list: u32 = w.node(block).a
@@ -1792,7 +1805,10 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
             }
         }
         Nk.Await => shape.awaits = true
-        Nk.Return => shape.returns = true
+        Nk.Return => {
+            shape.returns = true
+            shape.others = shape.others || w.node(n.a).kind != Nk.ArrayLiteral
+        }
         Nk.Do => {
             var all = false
             for x in w.p.tree.items(n.b) {
@@ -2248,7 +2264,14 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             }
         }
         if w.types.kind(head) == Kd.Var {
-            let goal: u32 = w->clear(w->whole_goal(head, 0))
+            var goal: u32 = w->clear(w->whole_goal(head, 0))
+            if goal == 0 && w.node(c.node).kind == Nk.Closure {
+                // `flatMap { if …  { return [] }; return [.small] }` where a `[Size]` is wanted
+                let shape: Shape = w->shape_of(c.node)
+                if shape.returns && !shape.others {
+                    goal = w->asked_list(head)
+                }
+            }
             let kind: Kd = w.types.kind(goal)
             let says: bool = kind != Kd.Any || w.node(c.node).kind != Nk.Closure
             if goal != 0 && !w.types.has(goal, HAS_VAR) && says && kind != Kd.Var {
@@ -2302,6 +2325,8 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             if !w->shape_of(c.node).returns && !w.is_end_reached(w.node(c.node).a) {
                 ends = NEVER_ENDS
             }
+        } else if w.node(c.node).kind == Nk.Closure && !w->shape_of(c.node).single {
+            ends = RETURNED
         }
         let con: Con = Program.plain(Ck.Give, made.result, c.b, 0, ends, c.node)
         w->add(con)

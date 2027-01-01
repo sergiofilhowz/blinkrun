@@ -224,9 +224,6 @@ fn (p: mut Parser)->conditions() u32 {
         if !p->take(Tk.Comma) {
             break
         }
-        if p.is(Tk.LeftBrace) {
-            break
-        }
     }
     p.plain = plain
     return p.tree->list(out)

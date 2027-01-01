@@ -97,6 +97,8 @@ typealias CUnsignedLong = UInt
 typealias CLongLong = Int64
 typealias CUnsignedLongLong = UInt64
 typealias CFloat = Float
+typealias Float32 = Float
+typealias Float64 = Double
 /// Of eight bytes, as on every machine of Apple that is an arm64.
 typealias CLongDouble = Double
 typealias CDouble = Double
@@ -163,6 +165,11 @@ typealias ConcurrentValue = Sendable
 // The conformance of what is in it, looked for when it runs
 @_native("as_hashable") func _asHashable(_ value: Any) -> AnyHashable?
 
+// The same value under the other name of its type, which a generic function can't know to be the same
+func _identityCast<T, U>(_ value: T, to type: U.Type) -> U {
+    precondition(T.self == type, "_identityCast to wrong type")
+    return _bits(value, U.self)
+}
 @inline(__always) func unsafeBitCast<T, U>(_ value: T, to type: U.Type) -> U {
     if MemoryLayout<T>.size == MemoryLayout<U>.size { return _bits(value, U.self) }
     return _blockCast(value, U.self)
@@ -603,6 +610,17 @@ enum CommandLine {
         return out
     }()
     static var argc: Int32 { return Int32(arguments.count) }
+    static let unsafeArgv: UnsafeMutablePointer<UnsafeMutablePointer<Int8>?> = {
+        let all = UnsafeMutablePointer<UnsafeMutablePointer<Int8>?>.allocate(capacity: arguments.count + 1)
+        for (i, one) in arguments.enumerated() {
+            let text = UnsafeMutablePointer<Int8>.allocate(capacity: one.utf8.count + 1)
+            for (k, b) in one.utf8.enumerated() { (text + k).initialize(to: Int8(bitPattern: b)) }
+            (text + one.utf8.count).initialize(to: 0)
+            (all + i).initialize(to: text)
+        }
+        (all + arguments.count).initialize(to: nil)
+        return all
+    }()
 }
 
 // ---- hints, which say nothing here ----

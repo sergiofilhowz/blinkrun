@@ -142,7 +142,7 @@ fn (m: mut Maker)->place_of(node: u32) Val {
             }
             if x.found && x.main.how != lang::HOW_SELF {
                 if m.w.decl(x.main.decl).kind == lang::Dk.Var {
-                    return m->place_forced(node, m->opened_at(m->aim_member(n, x)))
+                    return m->place_forced(node, m->opened_at(m->aim_member(node, n, x)))
                 }
             }
             if x.found && x.main.how == lang::HOW_SELF {
@@ -845,7 +845,7 @@ fn (m: mut Maker)->aim(node: u32) Aim {
                 return m->aim_dynamic(node, n, x)
             }
             if x.found && x.main.how != lang::HOW_ITEM && x.main.how != lang::HOW_SELF {
-                return m->aim_member(n, x)
+                return m->aim_member(node, n, x)
             }
         }
         lang::Nk.Index => {
@@ -915,8 +915,12 @@ fn (m: mut Maker)->aim_name(node: u32, n: lang::Node, x: Names) Aim {
     return m->aim_in(r, m->open_local(x.self), x.self)
 }
 
-fn (m: mut Maker)->aim_member(n: lang::Node, x: Names) Aim {
+fn (m: mut Maker)->aim_member(node: u32, n: lang::Node, x: Names) Aim {
     let p: lang::Pick = x.main
+    // `Module.x`
+    if m.w.holder(p.decl) == 0 {
+        return m->aim_name(node, n, x)
+    }
     let pack: u32 = m->pack_here(p.pack)
     let owner: u32 = m->owner_type(p, pack)
     var r: Request = Request.of(p.decl, pack, owner, m.mark())
@@ -1167,6 +1171,12 @@ pub fn (m: mut Maker)->assign(to: u32, from: u32) {
     }
     let x: Names = m.names_of(to)
     let writes: usize = m.writes.len()
+    let whole: ?usize = m.making(x.main.decl)
+    if whole != null && m.frames[whole].now != 0 && n.kind == lang::Nk.Name {
+        let of: Frame = m.frames[whole]
+        m->replace_object(of, m->owed(m->take(m->expr_to(from, of.other.type))))
+        return
+    }
     if x.chain == 0 && !m.is_quiet(from) {
         // What it is may change where it goes.
         let v: Val = m->steady(m->loaded(m->expr(from)))
@@ -1467,7 +1477,12 @@ fn (m: mut Maker)->read_global(decl: u32) Val {
 // `&x` where a pointer is asked for.
 fn (m: mut Maker)->pointer_to(node: u32, to: u32) Val {
     let place: Val = m->open_place(node)
-    if m.w.is_core(place.type, lang::W_BIG_ARRAY) {
+    var pointer: u32 = to
+    for m.w.unwrapped(pointer) != 0 {
+        pointer = m.w.unwrapped(pointer)
+    }
+    let whole: bool = m.w.types.at(pointer).count > 0 && m.w.types.part(pointer, 0) == place.type
+    if m.w.is_core(place.type, lang::W_BIG_ARRAY) && !whole {
         // To its elements, which no one else has then
         let own_decl: u32 = m.w->member_named(m.decl_of(place.type), lang::W_X_UNSHARE)
         let pack: u32 = m->pack_of(place.type)

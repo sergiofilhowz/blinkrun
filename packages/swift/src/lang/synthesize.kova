@@ -43,7 +43,16 @@ fn (w: mut Program)->synthesize(decl: u32) {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
         var text = ""
         match w.decl(c.protocol).name {
-            W_BIG_EQUATABLE => text = w.equal_text(decl)
+            W_BIG_EQUATABLE => {
+                text = w.equal_text(decl)
+                if w->equals_by_raw(decl, c.place) {
+                    var type = "Self"
+                    if w.decl(decl).kind.is_class() {
+                        type = w.name_of(w.decl(decl).name).clone()
+                    }
+                    text = "static func == (a: ${type}, b: ${type}) -> Swift.Bool { return a.rawValue == b.rawValue }"
+                }
+            }
             W_BIG_HASHABLE => text = w.hash_text(decl)
             W_BIG_COMPARABLE => text = w.less_text(decl)
             W_BIG_RAW_REPRESENTABLE => text = w.raw_text(decl)
@@ -58,9 +67,11 @@ fn (w: mut Program)->synthesize(decl: u32) {
         }
         let name: u32 = w.decl(c.protocol).name
         if (
-            (name == W_BIG_EQUATABLE && w->all_have(decl, W_OP_EQUAL))
-            || (name == W_BIG_HASHABLE && w->all_have(decl, W_HASH))
-            || (name == W_BIG_COMPARABLE && w->all_have(decl, W_OP_LESS))
+            (name == W_BIG_EQUATABLE && w->all_have(decl, c.place, W_OP_EQUAL, 0))
+            || (name == W_BIG_HASHABLE && w->all_have(decl, c.place, W_HASH, 0))
+            || (name == W_BIG_COMPARABLE && w->all_have(decl, c.place, W_OP_LESS, 0))
+            || (name == W_BIG_ENCODABLE && w->all_have(decl, c.place, W_ENCODE, W_TO))
+            || (name == W_BIG_DECODABLE && w->all_have(decl, c.place, W_INIT, W_FROM))
         ) {
             continue
         }
@@ -69,8 +80,42 @@ fn (w: mut Program)->synthesize(decl: u32) {
     }
 }
 
-// Whether a protocol of a type gives a member of this name to all that conform to it.
-fn (w: mut Program)->all_have(decl: u32, name: u32) bool {
+// Whether two of a type are equal when their raw values are, which goes before all that it keeps.
+// `place` is where it is said to be `Equatable`.
+fn (w: mut Program)->equals_by_raw(decl: u32, place: u32) bool {
+    if w.nominal(decl).raw != 0 || w.has_for_two(decl, W_OP_EQUAL) {
+        return false
+    }
+    let raw: u32 = w.core_type(W_BIG_RAW_REPRESENTABLE)
+    if w->conformance_of(decl, raw) == 0 {
+        return false
+    }
+    for one in w.globals_beside(raw, W_OP_EQUAL) {
+        let g: u32 = w->generics_of(one)
+        if (
+            w.generics[usize(g)].owner == one
+            && w.generics[usize(g)].all.len() == 1
+            && w.requires(g, raw)
+            && w->has_all_of(decl, place, one)
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).requires(g: u32, protocol: u32) bool {
+    for r in w.generics[usize(g)].requirements {
+        if r.kind == Rk.Conforms && r.b == protocol {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a protocol of a type gives it a member of this name, and with this first label if one is
+// said. `place` is where the type conforms to what asks for it.
+fn (w: mut Program)->all_have(decl: u32, place: u32, name: u32, first: u32) bool {
     let info: usize = usize(w.decl(decl).info)
     for i in 0..<w.nominals[info].conforms.len() {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
@@ -79,11 +124,12 @@ fn (w: mut Program)->all_have(decl: u32, name: u32) bool {
         for at != 0 {
             let d: Decl = w.decl(at)
             if (
-                d.kind == Dk.Function
+                (d.kind == Dk.Function || d.kind == Dk.Init)
                 && w.decl(d.parent).kind == Dk.Extension
-                && !w.is_conditional(d.parent)
                 && w.field(w.node(d.node).c, FN_GENERICS) == 0
                 && w.field(w.node(d.node).c, FN_BODY) != 0
+                && (first == 0 || w.label_first(d) == first)
+                && w->has_all_of(decl, place, d.parent)
             ) {
                 return true
             }
@@ -469,7 +515,8 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     return w->wrapper_call(decl, attribute.c, wanted, false)
 }
 
-// Whether a wrapped variable has a wrapper that is made of nothing, as `@FocusState`.
+// Whether a wrapped variable has a wrapper that is made of nothing, as `@FocusState`: by an `init`
+// that takes nothing, or needs nothing of what it takes.
 fn (w: mut Program)->wraps_nothing(field: u32) bool {
     let f: Decl = w.decl(field)
     if (f.flags & D_WRAPPED) == 0 {
@@ -482,7 +529,11 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
     for one in w->members_of(found, W_INIT) {
         w->type_of(one)
         let d: Decl = w.decl(one)
-        if d.count != 0 {
+        var needs = false
+        for i in 0..<d.count {
+            needs = needs || w.params[usize(d.info + i)].value == 0
+        }
+        if needs {
             continue
         }
         // What an extension adds isn't asked:
@@ -760,6 +811,17 @@ pub fn (w: Program).text_of(node: u32) String in w {
     return w.p.src[usize(n.at)..<usize(n.end)]
 }
 
+fn (w: Program).keeps(decl: u32, name: u32) bool {
+    var at: u32 = w.members.get(pair(decl, name)) ?? 0
+    for at != 0 {
+        if w.decl(at).kind == Dk.Var && (w.decl(at).flags & D_STATIC) == 0 {
+            return true
+        }
+        at = w.decl(at).next
+    }
+    return false
+}
+
 fn (w: Program).member_is(decl: u32, name: u32, first: u32) bool {
     var at: u32 = w.members.get(pair(decl, name)) ?? 0
     for at != 0 {
@@ -767,18 +829,35 @@ fn (w: Program).member_is(decl: u32, name: u32, first: u32) bool {
         if first == 0 {
             return true
         }
-        let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
         if (
             (d.kind == Dk.Function || d.kind == Dk.Init)
             && (d.flags & D_SYNTHETIC) == 0
-            && w.p.tree.count(list) > 0
-            && w.node(w.p.tree.item(list, 0)).a == first
+            && w.label_first(d) == first
         ) {
             return true
         }
         at = d.next
     }
     return false
+}
+
+fn (w: Program).label_first(d: Decl) u32 {
+    let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
+    if w.p.tree.count(list) == 0 {
+        return 0
+    }
+    return w.node(w.p.tree.item(list, 0)).a
+}
+
+// Whether what an extension of a protocol, or a function for one type, asks for holds for a type,
+// where it is said to conform.
+fn (w: mut Program)->has_all_of(decl: u32, place: u32, extension: u32) bool {
+    if w.decl(extension).kind == Dk.Extension && !w.is_conditional(extension) {
+        return true
+    }
+    let own_type_id: u32 = w->own_type(decl)
+    let self: u32 = w.types->make(Kd.Pack, 0, [own_type_id])
+    return w->requirements_hold(w->generics_of(extension), self, w->generics_of(place))
 }
 
 // Whether a type has an operator for two of its own, in it or beside it. `X == Int` is another one.
@@ -922,7 +1001,7 @@ fn (w: Program).hash_text(decl: u32) String {
     if w.member_is(decl, W_HASH, W_INTO) {
         return ""
     }
-    if w.member_is(decl, W_HASH_VALUE, 0) {
+    if w.keeps(decl, W_HASH_VALUE) {
         // As it was done before there was a `Hasher`
         return "func hash(into hasher: inout Swift.Hasher) { hasher.combine(self.hashValue) }"
     }
@@ -976,10 +1055,26 @@ fn (w: Program).raw_name(decl: u32) String in w {
     return w.text_of(w.p.tree.item(list, 0))
 }
 
+// Whether an enum is one of C, which is the number that it is there: also one that no case is.
+pub fn (w: Program).is_c_enum(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Enum || w.nominal(decl).raw == 0 || w.nominal(decl).cases.len() == 0 {
+        return false
+    }
+    return w.has_attribute(d.mods, W_X_FOREIGN)
+}
+
 fn (w: Program).raw_text(decl: u32) String {
     let raw: String = w.raw_name(decl)
-    if w.decl(decl).kind != Dk.Enum || raw.len() == 0 || w.member_is(decl, W_RAW_VALUE, 0) {
+    if w.decl(decl).kind != Dk.Enum || raw.len() == 0 || w.keeps(decl, W_RAW_VALUE) {
         return ""
+    }
+    if w.is_c_enum(decl) {
+        return """
+            typealias RawValue = ${raw}
+            var rawValue: ${raw} { return Swift.unsafeBitCast(self, to: ${raw}.self) }
+            init?(rawValue: ${raw}) { self = Swift.unsafeBitCast(rawValue, to: Self.self) }
+            """.clone()
     }
     let is_text: bool = (
         w.is_core(w.nominal(decl).raw, W_BIG_STRING)
@@ -987,13 +1082,36 @@ fn (w: Program).raw_text(decl: u32) String {
     )
     var values = ""
     var names = ""
+    let numbers: List<i64> = w.raw_numbers(decl)
+    for i, one in w.nominal(decl).cases {
+        let item: Node = w.node(w.decl(one).node)
+        let name: String = w.name_of(w.decl(one).name)
+        var value = "${numbers[i]}"
+        if item.c != 0 {
+            value = w.text_of(item.c).clone()
+        } else if is_text {
+            value = "\"${name}\""
+        }
+        values->append("case .`${name}`: return ${value}\n")
+        names->append("case ${value}: self = .`${name}`\n")
+    }
+    var out = "typealias RawValue = ${raw}\nvar rawValue: ${raw} {\nswitch self {\n${values}}\n}\n"
+    if !w.member_is(decl, W_INIT, W_RAW_VALUE) {
+        out->append(
+            "init?(rawValue: ${raw}) {\nswitch rawValue {\n${names}default: return nil\n}\n}",
+        )
+    }
+    return out
+}
+
+// The raw value of each case of an enum, where they are whole numbers
+pub fn (w: Program).raw_numbers(decl: u32) List<i64> {
+    var out = List<i64>.new()
     var next: i64 = 0
     for one in w.nominal(decl).cases {
         let item: Node = w.node(w.decl(one).node)
-        let name: String = w.name_of(w.decl(one).name)
-        var value = ""
         if item.c != 0 {
-            value = w.text_of(item.c).clone()
+            let value: String = w.text_of(item.c)
             var number: i64 = 0
             var base: i64 = 10
             let minus: bool = value.len() > 0 && value[0] == '-'
@@ -1015,21 +1133,10 @@ fn (w: Program).raw_text(decl: u32) String {
             if minus {
                 number = 0 -% number
             }
-            next = number +% 1
-        } else if is_text {
-            value = "\"${name}\""
-        } else {
-            value = "${next}"
-            next = next +% 1
+            next = number
         }
-        values->append("case .`${name}`: return ${value}\n")
-        names->append("case ${value}: self = .`${name}`\n")
-    }
-    var out = "typealias RawValue = ${raw}\nvar rawValue: ${raw} {\nswitch self {\n${values}}\n}\n"
-    if !w.member_is(decl, W_INIT, W_RAW_VALUE) {
-        out->append(
-            "init?(rawValue: ${raw}) {\nswitch rawValue {\n${names}default: return nil\n}\n}",
-        )
+        out->push(next)
+        next = next +% 1
     }
     return out
 }
@@ -1055,11 +1162,7 @@ fn (w: Program).cases_text(decl: u32) String {
 
 // An enum of keys without a raw type
 fn (w: Program).key_text(decl: u32) String {
-    if (
-        w.decl(decl).kind != Dk.Enum
-        || w.nominal(decl).raw != 0
-        || w.member_is(decl, W_STRING_VALUE, 0)
-    ) {
+    if w.decl(decl).kind != Dk.Enum || w.nominal(decl).raw != 0 || w.keeps(decl, W_STRING_VALUE) {
         return ""
     }
     var values = ""
@@ -1163,6 +1266,7 @@ fn (w: mut Program)->encode_text(decl: u32) String {
     }
     var out = ""
     let keys: List<u32> = w->keys_of(decl, mut out)
+    let own_ways: bool = w->has_own_ways("KeyedEncodingContainer", "encode")
     out->append("func encode(to encoder: any Swift.Encoder) throws {\n")
     out->append("var c = encoder.container(keyedBy: CodingKeys.self)\n")
     if w.decl(decl).kind == Dk.Enum {
@@ -1188,7 +1292,14 @@ fn (w: mut Program)->encode_text(decl: u32) String {
                 "):\nvar n = c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
             )
             for i in 0..<count {
-                out->append("try n._encode(p${i}, \"${w.part_name(list, i)}\")\n")
+                let key: String = w.part_name(list, i)
+                if own_ways {
+                    out->append(
+                        "try Swift._encode(p${i}, { try n.encode($0, forKey: .init(\"${key}\")) })\n",
+                    )
+                } else {
+                    out->append("try n._encode(p${i}, \"${key}\")\n")
+                }
             }
         }
         out->append("}\n}")
@@ -1212,6 +1323,27 @@ fn (w: mut Program)->encode_text(decl: u32) String {
     return out
 }
 
+// Whether someone gave a container a way of its own to read or write some type, which goes before
+// what it does with all: `func decode(_: Bool.Type, forKey: Key)`.
+fn (w: mut Program)->has_own_ways(container: String, name: String) bool {
+    let holder: u32 = w.p.atoms->intern(container.bytes())
+    let first: u32 = w.p.atoms->intern(name.bytes())
+    let second: u32 = w.p.atoms->intern("${name}IfPresent".bytes())
+    for one in w.globals_beside(w.core_type(W_BIG_EQUATABLE), holder) {
+        for name_of_it in [first, second] {
+            for way in w->members_of(one, name_of_it) {
+                if (
+                    w.module_of(way) != w.module_of(one)
+                    && w.p.tree.count(w.field(w.node(w.decl(way).node).c, FN_PARAMETERS)) == 2
+                ) {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
 // The key of a value that a case has: its label, or `_0`
 fn (w: Program).part_name(list: u32, i: usize) String {
     let label: u32 = w.node(w.p.tree.item(list, i)).a
@@ -1227,6 +1359,8 @@ fn (w: mut Program)->decode_text(decl: u32) String {
     }
     var out = ""
     let keys: List<u32> = w->keys_of(decl, mut out)
+    let type: String = w.name_of(w.decl(decl).name).clone()
+    let own_ways: bool = w->has_own_ways("KeyedDecodingContainer", "decode")
     var before = ""
     if w.decl(decl).kind.is_class() {
         before = "required "
@@ -1235,8 +1369,9 @@ fn (w: mut Program)->decode_text(decl: u32) String {
     out->append("let c = try decoder.container(keyedBy: CodingKeys.self)\n")
     if w.decl(decl).kind == Dk.Enum {
         out->append("switch try Swift._onlyKey(c, decoder, Self.self) {\n")
-        for one in w.nominal(decl).cases {
-            let name: String = w.name_of(w.decl(one).name)
+        let cases: List<u32> = w.nominal(decl).cases.clone()
+        for one in cases {
+            let name: String = w.name_of(w.decl(one).name).clone()
             let list: u32 = w.node(w.decl(one).node).b
             let count: usize = w.p.tree.count(list)
             out->append("case .`${name}`:\n")
@@ -1256,7 +1391,30 @@ fn (w: mut Program)->decode_text(decl: u32) String {
                 if label != 0 && label != W_WILD {
                     out->append("${w.name_of(label)}: ")
                 }
-                out->append("try n._decode(\"${w.part_name(list, i)}\")")
+                let key: String = w.part_name(list, i)
+                let whole: u32 = w->type_of(one)
+                var way = "decode"
+                if w.unwrapped(w.types.param(whole, i)) != 0 {
+                    way = "decodeIfPresent"
+                }
+                if !own_ways {
+                    out->append("try n._${way}(\"${key}\")")
+                    continue
+                }
+                var parts = ""
+                for k in 0..<count {
+                    if k > 0 {
+                        parts->append(", ")
+                    }
+                    if k == i {
+                        parts->append("let p")
+                    } else {
+                        parts->append("_")
+                    }
+                }
+                out->append(
+                    "try n.${way}(Swift._${way}Type { (e: ${type}) in guard case .`${name}`(${parts}) = e else { fatalError() }; return p }, forKey: .init(\"${key}\"))",
+                )
             }
             out->append(")\n")
         }
@@ -1272,12 +1430,19 @@ fn (w: mut Program)->decode_text(decl: u32) String {
         if (w.decl(field).flags & D_LET) != 0 && w.node(w.decl(field).node).b != 0 {
             continue
         }
+        var kept: String = name.clone()
+        var way = "decode"
         if (w.decl(field).flags & D_WRAPPED) != 0 {
-            out->append("self.`_${name}` = try c._decode(.`${name}`)\n")
+            kept = "_${name}"
         } else if w->is_optional_field(field) {
-            out->append("self.`${name}` = try c._decodeIfPresent(.`${name}`)\n")
+            way = "decodeIfPresent"
+        }
+        if own_ways {
+            out->append(
+                "self.`${kept}` = try c.${way}(Swift._${way}Type { (s: ${type}) in s.`${kept}` }, forKey: .`${name}`)\n",
+            )
         } else {
-            out->append("self.`${name}` = try c._decode(.`${name}`)\n")
+            out->append("self.`${kept}` = try c._${way}(.`${name}`)\n")
         }
     }
     out->append("}")

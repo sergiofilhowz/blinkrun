@@ -277,11 +277,12 @@ fn (p: mut Parser)->labels() u32 {
     // Looked at as text: it is asked of every call.
     var i: usize = usize(p.tok.end)
     for {
+        i = p.past_blanks(i)
         let end: usize = p.word_end(i)
         if end == i || p.byte(end) != ':' {
             return 0
         }
-        i = end + 1
+        i = p.past_blanks(end + 1)
         if p.byte(i) == ')' {
             break
         }

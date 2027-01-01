@@ -239,6 +239,7 @@ private func apple(_ flags: Int32) -> Int32 { return ways.reduce(flags & O_ACCMO
 public func open(_ path: UnsafePointer<CChar>, _ flags: Int32) -> Int32 { return open(path, flags, 0) }
 public func open(_ path: UnsafePointer<CChar>, _ flags: Int32, _ mode: mode_t) -> Int32 {
     let file = _native_open(String(cString: path), linux(flags), Int32(mode))
+    manners.closes(file, flags & 0x0800_0000 != 0)
     guard file >= 0, flags & (O_SHLOCK | O_EXLOCK) != 0 else { return done(file) }
     guard flock(file, (flags & O_EXLOCK != 0 ? LOCK_EX : LOCK_SH) | (flags & O_NONBLOCK != 0 ? LOCK_NB : 0)) == 0 else { close(file); return done(-EWOULDBLOCK) }
     return file
@@ -274,14 +275,25 @@ public func openat(_ folder: Int32, _ path: UnsafePointer<CChar>, _ flags: Int32
         let r = Int32(done(_native_call(72, Int(file), 3)))
         guard r >= 0 else { return r }
         return manners[file].map { $0.blocks ? apple(r) & ~O_NONBLOCK : apple(r) } ?? apple(r)
-    case F_DUPFD, F_GETFD, F_SETFD: native = what
+    // A file that a `fork` is to close, which no process here does: that is only remembered.
+    case F_GETFD:
+        let r = Int32(done(_native_call(72, Int(file), 1)))
+        return r < 0 ? r : r | (manners.closes(file) ? 2 : 0)
+    case F_SETFD:
+        let r = Int32(done(_native_call(72, Int(file), 2, Int(value & FD_CLOEXEC))))
+        if r >= 0 { manners.closes(file, value & 2 != 0) }
+        return r
+    case F_DUPFD, 115: native = 0
     case F_DUPFD_CLOEXEC: native = 1030
     case F_GETOWN: native = 9
     case F_SETOWN: native = 8
     default: unready("fcntl(…, \(what))")
     }
     let r = Int32(done(_native_call(72, Int(file), Int(native), Int(value))))
-    if r >= 0, what == F_DUPFD || what == F_DUPFD_CLOEXEC { manners[r] = manners[file] }
+    if r >= 0, what == F_DUPFD || what == F_DUPFD_CLOEXEC || what == 115 {
+        manners[r] = manners[file]
+        manners.closes(r, what == 115)
+    }
     return r
 }
 @discardableResult public func fcntl(_ file: Int32, _ what: Int32, _ at: UnsafeMutableRawPointer) -> Int32 {

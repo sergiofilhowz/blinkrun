@@ -158,7 +158,9 @@ fn (m: mut Maker)->said_parts(parts: []Part) Val {
     let hashable: u32 = m->core(lang::W_BIG_ANY_HASHABLE)
     let none: u32 = m.w->optional(hashable)
     var out = List<Val>.new()
+    var chained = false
     for p in parts {
+        chained = chained || p.kind == lang::Nk.PathChain
         var what: i64 = i64(p.pick.decl)
         var name = ""
         match p.kind {
@@ -166,9 +168,16 @@ fn (m: mut Maker)->said_parts(parts: []Part) Val {
             lang::Nk.PathChain => what = -2
             _ => {
                 if p.pick.how == lang::HOW_ITEM {
-                    name = "${p.pick.decl}"
+                    // `.x`, and `..0` for one without a label
+                    name = ".${p.pick.decl}"
+                    if m.kind_of(p.base) == lang::Kd.Tuple {
+                        let label: u32 = m.w.types.part(p.base, 2 * usize(p.pick.decl))
+                        if label != 0 {
+                            name = m.w.name_of(label).clone()
+                        }
+                    }
                 } else if p.found {
-                    name = m.w.name_of(m.w.decl(p.pick.decl).name).clone()
+                    name = m.step_name(p.pick.decl)
                 } else {
                     name = "self"
                 }
@@ -191,7 +200,52 @@ fn (m: mut Maker)->said_parts(parts: []Part) Val {
         let at: i64 = m->place_of_part(p)
         out->push(m->owed(m->take(m->join(part_type, [m->int(what), shown, argument, m->int(at)]))))
     }
+    if chained {
+        let last: u32 = m->type_of_node(parts[parts.len() - 1].node)
+        if m.w.unwrapped(last) == 0 {
+            // What it leads to is made an optional at the end.
+            let name: Val = m->text_value("")
+            out->push(m->join(part_type, [m->int(-4), name, m->nil(none), m->int(-1)]))
+        }
+    }
     return m->array_with(out, part_type)
+}
+
+// A property by its name, and a subscript with what it takes, as Apple's library writes them: the
+// commas that it leaves out are left out.
+fn (m: Maker).step_name(decl: u32) String {
+    let d: lang::Decl = m.w.decl(decl)
+    var out: String = m.w.name_of(d.name).clone()
+    if d.kind != lang::Dk.Subscript {
+        return out
+    }
+    out->append("(")
+    var labels = false
+    for i in 0..<d.count {
+        labels = labels || m.w.params[usize(d.info + i)].label != 0
+    }
+    for i in 0..<d.count {
+        if i > 0 && !labels {
+            break
+        }
+        let p: lang::ParamInfo = m.w.params[usize(d.info + i)]
+        if p.label == 0 {
+            out->append("_")
+        } else {
+            out->append(m.w.name_of(p.label))
+        }
+        let t: lang::Ty = m.w.types.at(p.type)
+        if t.kind == lang::Kd.Nominal && t.count == 0 {
+            out->append(": ${m.w.name_of(m.w.decl(t.a).name)}")
+        } else {
+            out->append(": <unknown>")
+        }
+        if p.label != 0 && i + 1 < d.count {
+            out->append(", ")
+        }
+    }
+    out->append(")")
+    return out
 }
 
 // How far into the value a part is, where it is kept in it as it is; or -1.

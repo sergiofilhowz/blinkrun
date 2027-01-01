@@ -582,13 +582,94 @@ fn (m: mut Maker)->delegates(decl: u32) bool {
     return m.calls_init(body, lang::W_SELF)
 }
 
-// Whether there is a `self.init(…)`, or a `super.init(…)`, in a body; without a name, a `self = …`.
+// Whether an `init` of a class may put another object in the place of the one it was given: one
+// that a protocol has for all may, by `self = …`, and so may those that leave it to such a one.
+fn (m: mut Maker)->replaces(decl: u32) bool {
+    let known: ?bool = m.replacing.get(decl)
+    if known != null {
+        return known
+    }
+    m.replacing->put(decl, false)
+    let d: lang::Decl = m.w.decl(decl)
+    if (d.flags & lang::D_SYNTHETIC) != 0 || d.node == 0 {
+        return false
+    }
+    if m.w.field(m.w.node(d.node).c, lang::FN_BODY) == 0 {
+        return false
+    }
+    let body: u32 = m->block_of(m.w.field(m.w.node(d.node).c, lang::FN_BODY))
+    // Which of them is `=` is known when it is checked.
+    m->check(decl)
+    var found = List<u32>.new()
+    m.selves_in(body, mut found)
+    if found.len() == 0 {
+        return false
+    }
+    for one in found {
+        var yes: bool = m.w.node(one).kind == lang::Nk.Assign
+        if !yes {
+            let to: u32 = m.names_of(one).main.decl
+            yes = to != 0 && ((m.w.decl(to).flags & lang::D_REQUIREMENT) != 0 || m->replaces(to))
+        }
+        if yes {
+            m.replacing->put(decl, true)
+            return true
+        }
+    }
+    return false
+}
+
+// The `self.init` and `self = …` in what is at `node`.
+fn (m: Maker).selves_in(node: u32, found: mut List<u32>) {
+    let n: lang::Node = m.w.node(node)
+    match n.kind {
+        lang::Nk.Member => {
+            let base: lang::Node = m.w.node(n.a)
+            if n.b == lang::W_INIT && base.kind == lang::Nk.Name && base.a == lang::W_SELF {
+                found->push(node)
+                return
+            }
+        }
+        lang::Nk.Assign => {
+            let to: lang::Node = m.w.node(n.a)
+            if to.kind == lang::Nk.Name && to.a == lang::W_SELF {
+                found->push(node)
+                return
+            }
+        }
+        lang::Nk.Closure, lang::Nk.Function, lang::Nk.Struct => return
+        _ => {}
+    }
+    let parts: String = n.kind.parts_of()
+    m.selves_among(n.kind, parts[0], n.a, mut found)
+    m.selves_among(n.kind, parts[1], n.b, mut found)
+    m.selves_among(n.kind, parts[2], n.c, mut found)
+}
+
+fn (m: Maker).selves_among(kind: lang::Nk, what: u8, value: u32, found: mut List<u32>) {
+    if value == 0 {
+        return
+    }
+    match what {
+        'n' => m.selves_in(value, mut found)
+        'l' => {
+            for one in m.w.p.tree.items(value) {
+                m.selves_in(one, mut found)
+            }
+        }
+        'r' => {
+            let fields: String = kind.record_of()
+            for i, one in m.w.p.tree.items(value) {
+                m.selves_among(kind, fields[i], one, mut found)
+            }
+        }
+        _ => {}
+    }
+}
+
+// Whether there is a `self.init(…)`, or a `super.init(…)`, in a body.
 fn (m: Maker).calls_init(node: u32, name: u32) bool {
     let n: lang::Node = m.w.node(node)
-    if name == 0 && n.kind == lang::Nk.Assign {
-        let to: lang::Node = m.w.node(n.a)
-        return to.kind == lang::Nk.Name && to.a == lang::W_SELF
-    }
     if n.kind == lang::Nk.Member && n.b == lang::W_INIT && n.a != 0 {
         let base: lang::Node = m.w.node(n.a)
         if base.kind == lang::Nk.Name && base.a == name {
@@ -698,7 +779,7 @@ fn (m: mut Maker)->init_value(decl: u32) Val {
     m.frames[at].base = base
     let fail: u32 = m.c->label()
     m.frames[at].fail = fail
-    if !m.is_class(type) && !m->delegates(decl) {
+    if !m->delegates(decl) {
         m->set_first_values(type, place)
     }
     m->init_statements(decl)
@@ -764,7 +845,13 @@ const MAY_FAIL: u32 = lang::D_THROWS | lang::D_FAILABLE
 // others do then, `deinit` and all. So it is with a struct that has a `deinit`.
 fn (m: mut Maker)->mind_made(decl: u32, statement: u32) {
     let f: Frame = m.frames[m.at]
-    if f.how == Sh.None || f.marked || (m.w.decl(decl).flags & MAY_FAIL) == 0 || m.c.ended() {
+    if (
+        f.how == Sh.None
+        || f.marked
+        || f.now != 0
+        || (m.w.decl(decl).flags & MAY_FAIL) == 0
+        || m.c.ended()
+    ) {
         return
     }
     var flag: u32 = 0
@@ -926,7 +1013,8 @@ pub fn (m: mut Maker)->first_value(decl: u32, type: u32, self_type: u32) Val {
     }
     var v: Val = Val.nothing(type)
     let pattern: u32 = m.name_pattern(d.node)
-    if (d.flags & lang::D_WRAPPED) == 0 && m.w.node(pattern).kind == lang::Nk.PatternTuple {
+    let tuple: bool = m.w.node(pattern).kind == lang::Nk.PatternTuple && d.name != lang::W_WILD
+    if (d.flags & lang::D_WRAPPED) == 0 && tuple {
         m->make_whole(decl, self_type)
         let whole: Val = m.whole
         v = m->to_kept(m->tuple_part(whole, pattern, d.name), type)
@@ -964,6 +1052,9 @@ fn (m: Maker).name_pattern(bind: u32) u32 {
 
 fn (m: mut Maker)->tuple_part(v: Val, pattern: u32, name: u32) Val {
     let n: lang::Node = m.w.node(pattern)
+    if !m.w.has_parts(v.type, m.w.p.tree.count(n.a)) {
+        return Val.nothing(lang::T_ERROR)
+    }
     for i in 0..<m.w.p.tree.count(n.a) {
         let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
         let inner: lang::Node = m.w.node(item.b)
@@ -1057,6 +1148,17 @@ fn (m: mut Maker)->init_object(key: Key, self_type: u32, self: Val) {
     let fail: u32 = m.c->label()
     m.frames[at].exit = exit
     m.frames[at].fail = fail
+    var now: Val = self
+    let replaces: bool = m->replaces(key.decl)
+    if replaces {
+        let other: Val = m->room(self_type)
+        m.c->store(code::AS_64, other.base, other.at, m.c->number(0))
+        m->push_end(Ew.DropSafe, other)
+        m.frames[at].other = other
+        m.frames[at].now = m.c->variable(code::AS_64)
+        m.c->copy_to(m.frames[at].now, self.v[0])
+        now = Val.words(self_type, [m.frames[at].now])
+    }
     m.frames[at].base = m.mark()
     m.frames[at].spot = m->to_be_made(self_type)
     if m.frames[at].spot != 0 {
@@ -1069,9 +1171,9 @@ fn (m: mut Maker)->init_object(key: Key, self_type: u32, self: Val) {
     if (d.flags & lang::D_SYNTHETIC) == 0 {
         let name: u32 = m.w->self_decl(key.decl)
         m.frames[at].self_decl = name
-        m->bind(name, self, true)
+        m->bind(name, now, true)
     }
-    let delegates: bool = m->delegates(key.decl)
+    let delegates: bool = replaces || m->delegates(key.decl)
     m.frames[at].whole = key.b
     if !delegates {
         m->set_first_values(self_type, self)
@@ -1091,15 +1193,39 @@ fn (m: mut Maker)->init_object(key: Key, self_type: u32, self: Val) {
     if m.frames[at].marked && !m.c.ended() {
         m->mark_made(self.v[0], false)
     }
-    if failable {
+    if replaces {
+        let mine: u32 = m.c->label()
+        let done: u32 = m.c->label()
+        m->calm()
+        m.c->branch(code::EQUAL, m.frames[at].now, self.v[0], mine, done)
+        m.c->put(mine)
+        m->mark_made(self.v[0], false)
+        m.c->jump(done)
+        m.c->put(done)
+        m.c->give([m.frames[at].now])
+    } else if failable {
         m.c->give([m.c->number(1)])
     } else {
         m.c->give([])
     }
     if m.frames[at].fails {
         m.c->put(fail)
+        if replaces {
+            let other: Val = m.frames[at].other
+            m->let_go(other, true)
+        }
         m.c->give([m.c->number(0)])
     }
+}
+
+// `self = …` in the `init` of a class: another object is what it gives.
+pub fn (m: mut Maker)->replace_object(f: Frame, v: Val) {
+    let one: Val = m->loaded(v)
+    if m.c.ended() {
+        return
+    }
+    m->replace_in(one, f.other, true)
+    m.c->copy_to(f.now, m.c->load(code::AS_64, f.other.base, f.other.at))
 }
 
 // `super.init()` where nobody wrote it
@@ -1150,13 +1276,15 @@ fn (m: mut Maker)->plain_init(type: u32) u32 {
     return 0
 }
 
-// Runs an `init` on an object that is there. What it says, or 0 if it can't fail. `whole`: the
-// lowest class of the object of which nothing is made yet, or 0.
+// Runs an `init` on an object that is there. What it says, or 0 if it can't fail: the object that
+// is to be in its place, where it `replaces`. `whole`: the lowest class of the object of which
+// nothing is made yet, or 0.
 fn (m: mut Maker)->run_init(r: Request, args: []Val, object: Val, whole: u32) u32 {
     let d: lang::Decl = m.w.decl(r.decl)
     let own_type: u32 = m->plain_type(m->self_of(r.decl, r.pack))
     var key: Key = Key.of(Ik.Body, r.decl, r.pack)
-    if whole != 0 && m->delegates(r.decl) {
+    let replaces: bool = m->replaces(r.decl)
+    if whole != 0 && (replaces || m->delegates(r.decl)) {
         key.b = whole
     } else if whole != 0 {
         // What the classes below the one with the `init` have
@@ -1182,7 +1310,9 @@ fn (m: mut Maker)->run_init(r: Request, args: []Val, object: Val, whole: u32) u3
     }
     m->pass(mut list, object)
     var result: u32 = lang::T_VOID
-    if (d.flags & lang::D_FAILABLE) != 0 {
+    if replaces {
+        result = m.ids.int
+    } else if (d.flags & lang::D_FAILABLE) != 0 {
         result = m.ids.truth
     }
     let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
@@ -1224,7 +1354,7 @@ fn (m: mut Maker)->call_own_init(
     let args: List<Val> = m->arguments(r, n.b, n.c, node)
     m.node = node
     let mark: u32 = r.mark
-    if m.is_class(self.type) && frame.how == Sh.Object {
+    if m.is_class(self.type) {
         m->calm()
         var one: Request = r
         var whole: u32 = 0
@@ -1236,13 +1366,31 @@ fn (m: mut Maker)->call_own_init(
             let found: Found = m->nearest(r.decl, r.pack, whole)
             one.decl = found.decl
             one.pack = found.pack
+            if m.w.decl(m.w.subject(m.w.holder(one.decl))).kind == lang::Dk.Protocol {
+                // `Self` is the class of the object there.
+                var parts: List<u32> = m.w.types.list_of(one.pack).clone()
+                parts[0] = whole
+                one.pack = m.w.types->make(lang::Kd.Pack, 0, parts)
+                one.self_type = whole
+            }
+        }
+        if (m.w.decl(one.decl).flags & lang::D_REQUIREMENT) != 0 {
+            // `self.init(…)` of what a protocol asks for
+            let found: Found = m->witness(one.decl, one.pack, one.self_type)
+            if found.decl == 0 {
+                return Val.nothing(lang::T_VOID)
+            }
+            one.decl = found.decl
+            one.pack = found.pack
+            one.self_type = found.type
         }
         let made: u32 = m->run_init(one, args, self, whole)
         m->write_back(writes)
         m->close(mark)
-        if made != 0 && !forced && frame.failable_from(m.w.decl(frame.decl)) {
+        let may_fail: bool = (m.w.decl(one.decl).flags & lang::D_FAILABLE) != 0
+        if may_fail && !forced && frame.failable_from(m.w.decl(frame.decl)) {
             m->fail_unless(made, frame)
-        } else if made != 0 {
+        } else if may_fail {
             let yes: u32 = m.c->label()
             let no: u32 = m.c->label()
             m.c->when(made, yes, no)
@@ -1250,6 +1398,29 @@ fn (m: mut Maker)->call_own_init(
             m.c->place(node)
             m.c->trap(code::TRAP_NIL)
             m.c->put(yes)
+        }
+        if m->replaces(one.decl) && frame.now == 0 {
+            m->unready("another object in the place of `self`")
+        } else if frame.now != 0 {
+            let mine: u32 = m.c->label()
+            let done: u32 = m.c->label()
+            m->calm()
+            if m->replaces(one.decl) {
+                let other: u32 = m.c->label()
+                m.c->branch(code::EQUAL, made, frame.now, mine, other)
+                m.c->put(other)
+                m->let_go(frame.other, true)
+                m.c->store(code::AS_64, frame.other.base, frame.other.at, made)
+                m.c->copy_to(frame.now, made)
+                m.c->jump(done)
+            } else {
+                m.c->jump(mine)
+            }
+            m.c->put(mine)
+            // All of it is there now: should another one come in its place, it ends as others do.
+            m->mark_made(frame.now, true)
+            m.c->jump(done)
+            m.c->put(done)
         }
         return Val.nothing(lang::T_VOID)
     }
@@ -1328,19 +1499,6 @@ fn (m: mut Maker)->make_new(id: u32, key: Key) {
     var list = List<u32>.new()
     let args: List<Val> = m->take_params(mut list, type)
     m->entry(list)
-    if (d.flags & lang::D_SYNTHETIC) == 0 {
-        m->check(key.decl)
-        let body: u32 = m->block_of(m.w.field(m.w.node(d.node).c, lang::FN_BODY))
-        if m.calls_init(body, 0) {
-            // Only an extension of a protocol can say `self = …`, and that object may have been
-            // there.
-            m->bind_params(key.decl, args)
-            m.frames[0].result = result
-            m.frames[0].exit = m.c->label()
-            m->give(m->init_value(key.decl), Val.nothing(result))
-            return
-        }
-    }
     let l: Layout = m->class_fields(key.type)
     let object: u32 = m->new_object(key.type, i64(l.size))
     if l.size > OBJECT {
@@ -1358,6 +1516,15 @@ fn (m: mut Maker)->make_new(id: u32, key: Key) {
         m->leave_to(0)
         m.c->give([m.c->number(0)])
         m.c->put(yes)
+    }
+    if m->replaces(key.decl) {
+        let other: u32 = m.c->label()
+        let same: u32 = m.c->label()
+        m.c->branch(code::EQUAL, made, object, same, other)
+        m.c->put(other)
+        m->leave_to(0)
+        m.c->give([made])
+        m.c->put(same)
     }
     m->cut(0)
     m->give(self.as_type(result), Val.nothing(result))
@@ -1759,10 +1926,13 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
         }
     }
     var self: Val = Val.nothing(lang::T_VOID)
+    let in_place: bool = changes && m->has_place_in_any(key.type)
     if fixed {
         if m.is_class(key.type) && d.kind != lang::Dk.Init {
             self = m->meta(key.type)
         }
+    } else if in_place {
+        self = m->place_in_any(held, key.type)
     } else {
         self = m->from_any(held, key.type)
         if changes && !m.is_class(key.type) {
@@ -1792,7 +1962,7 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
         return
     }
     let made: Val = m->take(m->convert(v, result))
-    if changes && !m.is_class(key.type) {
+    if changes && !in_place && !m.is_class(key.type) {
         var back: Val = self
         back.shaky = true
         back.place = false
@@ -1800,6 +1970,35 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
     }
     m->close(0)
     m->give(made, out)
+}
+
+// Whether what is in an `any` can be changed where it is: nobody else may have a part of it then,
+// as `isKnownUniquelyReferenced` sees.
+fn (m: mut Maker)->has_place_in_any(type: u32) bool {
+    return !m.is_class(type) && !m->is_small(type) && !m->layout(type).sole
+}
+
+// Where a `type` is that is in an `any` at a place, in a box of its own.
+fn (m: mut Maker)->place_in_any(held: Val, type: u32) Val {
+    var out: Val = Val.memory(type, held.base, held.at)
+    if !m->is_object_form(type) {
+        let at: i64 = i64(m->box_at(type))
+        let object: u32 = m.c->load(code::AS_64, held.base, held.at)
+        let count: u32 = m.c->load(code::AS_U32, object, 8)
+        let shared: u32 = m.c->label()
+        let sole: u32 = m.c->label()
+        m.c->branch_number(code::EQUAL, count, 1, sole, shared)
+        m.c->put(shared)
+        let mark: u32 = m.mark()
+        let copy: Val = m->to_any(Val.memory(type, object, at), held.type)
+        m->replace(copy, held.base, held.at, false)
+        m->close(mark)
+        m.c->jump(sole)
+        m.c->put(sole)
+        out = Val.memory(type, m.c->load(code::AS_64, held.base, held.at), at)
+    }
+    out.shaky = true
+    return out
 }
 
 // A generic function for what turned out to be in an `any`: it is called as if made for the `any`.
@@ -1845,6 +2044,16 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
             to = m.w->array(to)
         }
         if args[i].type == to {
+            args[i].place = (flags & lang::ARG_INOUT) != 0
+            continue
+        }
+        if (
+            (flags & lang::ARG_INOUT) != 0
+            && m.kind_of(args[i].type) == lang::Kd.Any
+            && m->has_place_in_any(to)
+        ) {
+            args[i] = m->place_in_any(args[i], to)
+            args[i].place = true
             continue
         }
         args[i] = m->back_to(args[i], to)

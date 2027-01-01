@@ -695,6 +695,9 @@ static const uint8_t lib_C_src_native_h[] = {
 static const uint8_t lib_C_src_number_c[] = {
 #embed "../../ios/lib/C/src/number.c"
 };
+static const uint8_t lib_C_src_ports_c[] = {
+#embed "../../ios/lib/C/src/ports.c"
+};
 static const uint8_t lib_C_src_signal_c[] = {
 #embed "../../ios/lib/C/src/signal.c"
 };
@@ -760,6 +763,9 @@ static const uint8_t lib_Combine_Times_swift[] = {
 };
 static const uint8_t lib_CommonCrypto_CommonCrypto_swift[] = {
 #embed "../../ios/lib/CommonCrypto/CommonCrypto.swift"
+};
+static const uint8_t lib_CoreFoundation_CoreFoundation_swift[] = {
+#embed "../../ios/lib/CoreFoundation/CoreFoundation.swift"
 };
 static const uint8_t lib_Crypto_Crypto_swift[] = {
 #embed "../../ios/lib/Crypto/Crypto.swift"
@@ -866,6 +872,9 @@ static const uint8_t lib_Foundation_CharacterSet_swift[] = {
 static const uint8_t lib_Foundation_Coder_swift[] = {
 #embed "../../ios/lib/Foundation/Coder.swift"
 };
+static const uint8_t lib_Foundation_CodingConfiguration_swift[] = {
+#embed "../../ios/lib/Foundation/CodingConfiguration.swift"
+};
 static const uint8_t lib_Foundation_Collections_swift[] = {
 #embed "../../ios/lib/Foundation/Collections.swift"
 };
@@ -911,6 +920,9 @@ static const uint8_t lib_Foundation_ErrorCodes_swift[] = {
 static const uint8_t lib_Foundation_Errors_swift[] = {
 #embed "../../ios/lib/Foundation/Errors.swift"
 };
+static const uint8_t lib_Foundation_Exceptions_swift[] = {
+#embed "../../ios/lib/Foundation/Exceptions.swift"
+};
 static const uint8_t lib_Foundation_Export_swift[] = {
 #embed "../../ios/lib/Foundation/Export.swift"
 };
@@ -928,6 +940,9 @@ static const uint8_t lib_Foundation_Geometry_swift[] = {
 };
 static const uint8_t lib_Foundation_HTTP2_swift[] = {
 #embed "../../ios/lib/Foundation/HTTP2.swift"
+};
+static const uint8_t lib_Foundation_JSON5_swift[] = {
+#embed "../../ios/lib/Foundation/JSON5.swift"
 };
 static const uint8_t lib_Foundation_JSONCoders_swift[] = {
 #embed "../../ios/lib/Foundation/JSONCoders.swift"
@@ -955,6 +970,9 @@ static const uint8_t lib_Foundation_Markdown_swift[] = {
 };
 static const uint8_t lib_Foundation_Measurement_swift[] = {
 #embed "../../ios/lib/Foundation/Measurement.swift"
+};
+static const uint8_t lib_Foundation_Mirrors_swift[] = {
+#embed "../../ios/lib/Foundation/Mirrors.swift"
 };
 static const uint8_t lib_Foundation_NSAttributedString_swift[] = {
 #embed "../../ios/lib/Foundation/NSAttributedString.swift"
@@ -2270,6 +2288,7 @@ static const struct {
     {"lib/C/src/memory.c", lib_C_src_memory_c, sizeof lib_C_src_memory_c},
     {"lib/C/src/native.h", lib_C_src_native_h, sizeof lib_C_src_native_h},
     {"lib/C/src/number.c", lib_C_src_number_c, sizeof lib_C_src_number_c},
+    {"lib/C/src/ports.c", lib_C_src_ports_c, sizeof lib_C_src_ports_c},
     {"lib/C/src/signal.c", lib_C_src_signal_c, sizeof lib_C_src_signal_c},
     {"lib/C/src/small.c", lib_C_src_small_c, sizeof lib_C_src_small_c},
     {"lib/C/src/socket.c", lib_C_src_socket_c, sizeof lib_C_src_socket_c},
@@ -2292,6 +2311,7 @@ static const struct {
     {"lib/Combine/Subjects.swift", lib_Combine_Subjects_swift, sizeof lib_Combine_Subjects_swift},
     {"lib/Combine/Times.swift", lib_Combine_Times_swift, sizeof lib_Combine_Times_swift},
     {"lib/CommonCrypto/CommonCrypto.swift", lib_CommonCrypto_CommonCrypto_swift, sizeof lib_CommonCrypto_CommonCrypto_swift},
+    {"lib/CoreFoundation/CoreFoundation.swift", lib_CoreFoundation_CoreFoundation_swift, sizeof lib_CoreFoundation_CoreFoundation_swift},
     {"lib/Crypto/Crypto.swift", lib_Crypto_Crypto_swift, sizeof lib_Crypto_Crypto_swift},
     {"lib/CryptoKit/Ciphers.swift", lib_CryptoKit_Ciphers_swift, sizeof lib_CryptoKit_Ciphers_swift},
     {"lib/CryptoKit/Curves.swift", lib_CryptoKit_Curves_swift, sizeof lib_CryptoKit_Curves_swift},
@@ -2327,6 +2347,7 @@ static const struct {
     {"lib/Foundation/CalendarSearch.swift", lib_Foundation_CalendarSearch_swift, sizeof lib_Foundation_CalendarSearch_swift},
     {"lib/Foundation/CharacterSet.swift", lib_Foundation_CharacterSet_swift, sizeof lib_Foundation_CharacterSet_swift},
     {"lib/Foundation/Coder.swift", lib_Foundation_Coder_swift, sizeof lib_Foundation_Coder_swift},
+    {"lib/Foundation/CodingConfiguration.swift", lib_Foundation_CodingConfiguration_swift, sizeof lib_Foundation_CodingConfiguration_swift},
     {"lib/Foundation/Collections.swift", lib_Foundation_Collections_swift, sizeof lib_Foundation_Collections_swift},
     {"lib/Foundation/Connections.swift", lib_Foundation_Connections_swift, sizeof lib_Foundation_Connections_swift},
     {"lib/Foundation/CoreFoundation.swift", lib_Foundation_CoreFoundation_swift, sizeof lib_Foundation_CoreFoundation_swift},
@@ -2342,12 +2363,14 @@ static const struct {
     {"lib/Foundation/DispatchData.swift", lib_Foundation_DispatchData_swift, sizeof lib_Foundation_DispatchData_swift},
     {"lib/Foundation/ErrorCodes.swift", lib_Foundation_ErrorCodes_swift, sizeof lib_Foundation_ErrorCodes_swift},
     {"lib/Foundation/Errors.swift", lib_Foundation_Errors_swift, sizeof lib_Foundation_Errors_swift},
+    {"lib/Foundation/Exceptions.swift", lib_Foundation_Exceptions_swift, sizeof lib_Foundation_Exceptions_swift},
     {"lib/Foundation/Export.swift", lib_Foundation_Export_swift, sizeof lib_Foundation_Export_swift},
     {"lib/Foundation/FileManager.swift", lib_Foundation_FileManager_swift, sizeof lib_Foundation_FileManager_swift},
     {"lib/Foundation/Files.swift", lib_Foundation_Files_swift, sizeof lib_Foundation_Files_swift},
     {"lib/Foundation/FormatStyle.swift", lib_Foundation_FormatStyle_swift, sizeof lib_Foundation_FormatStyle_swift},
     {"lib/Foundation/Geometry.swift", lib_Foundation_Geometry_swift, sizeof lib_Foundation_Geometry_swift},
     {"lib/Foundation/HTTP2.swift", lib_Foundation_HTTP2_swift, sizeof lib_Foundation_HTTP2_swift},
+    {"lib/Foundation/JSON5.swift", lib_Foundation_JSON5_swift, sizeof lib_Foundation_JSON5_swift},
     {"lib/Foundation/JSONCoders.swift", lib_Foundation_JSONCoders_swift, sizeof lib_Foundation_JSONCoders_swift},
     {"lib/Foundation/JSONText.swift", lib_Foundation_JSONText_swift, sizeof lib_Foundation_JSONText_swift},
     {"lib/Foundation/Kinds.swift", lib_Foundation_Kinds_swift, sizeof lib_Foundation_Kinds_swift},
@@ -2357,6 +2380,7 @@ static const struct {
     {"lib/Foundation/LocaleText.swift", lib_Foundation_LocaleText_swift, sizeof lib_Foundation_LocaleText_swift},
     {"lib/Foundation/Markdown.swift", lib_Foundation_Markdown_swift, sizeof lib_Foundation_Markdown_swift},
     {"lib/Foundation/Measurement.swift", lib_Foundation_Measurement_swift, sizeof lib_Foundation_Measurement_swift},
+    {"lib/Foundation/Mirrors.swift", lib_Foundation_Mirrors_swift, sizeof lib_Foundation_Mirrors_swift},
     {"lib/Foundation/NSAttributedString.swift", lib_Foundation_NSAttributedString_swift, sizeof lib_Foundation_NSAttributedString_swift},
     {"lib/Foundation/NSString.swift", lib_Foundation_NSString_swift, sizeof lib_Foundation_NSString_swift},
     {"lib/Foundation/Notifications.swift", lib_Foundation_Notifications_swift, sizeof lib_Foundation_Notifications_swift},

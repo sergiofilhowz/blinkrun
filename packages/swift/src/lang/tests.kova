@@ -12,6 +12,8 @@ pub struct TestCase {
     pub new: bool,
     pub path: String,
     pub line: usize,
+    // Of a suite that is `.serialized`, which may change what all tests share
+    pub apart: bool,
 }
 
 struct Testing {
@@ -147,11 +149,24 @@ fn (w: Program).path_of(decl: u32) String {
     if d.kind == Dk.Extension {
         return w.path_of(d.info)
     }
-    let name: String = w.name_of(d.name).clone()
+    let name: String = w.written_name(d.name)
     if d.parent != 0 && w.decl(d.parent).kind != Dk.Module {
         return "${w.path_of(d.parent)}.${name}"
     }
     return name
+}
+
+// A name as a file has to write it: `` `it opens` ``
+fn (w: Program).written_name(name: u32) String {
+    let text: String = w.name_of(name)
+    for i, c in text.bytes() {
+        let digit: bool = c >= '0' && c <= '9'
+        let letter: bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+        if !letter && c < 0x80 && (!digit || i == 0) {
+            return "`${text}`"
+        }
+    }
+    return text.clone()
 }
 
 // ---- XCTest ----
@@ -297,6 +312,7 @@ fn (w: Program).case_at(d: Decl, name: String, group: String, new: bool) TestCas
         new: new,
         path: own path,
         line: line,
+        apart: false,
     }
 }
 
@@ -323,10 +339,13 @@ fn (w: mut Program)->write_suite(place: u32, t: mut Testing) {
     let path: String = w.path_of(type)
     // What is said of the suites that it is in, from the outermost one on
     var around = List<String>.new()
+    var apart = false
     var at: u32 = type
     for at != 0 && w.decl(at).kind != Dk.Module {
         if w.decl(at).kind.is_type() && w.has_attribute(w.decl(at).mods, W_BIG_SUITE) {
             w->write_traits(at)
+            let said: String = w.attribute_words(w.attribute_of(w.decl(at).mods, W_BIG_SUITE))
+            apart = apart || said.contains(".serialized")
             around->insert_at(0, "${w.path_of(at)}._suite")
         }
         at = w.decl(at).parent
@@ -335,6 +354,7 @@ fn (w: mut Program)->write_suite(place: u32, t: mut Testing) {
     for one in w->written_functions(type) {
         if w.decl(one).parent == place && w.has_attribute(w.decl(one).mods, W_BIG_TEST) {
             text->append(w->write_test(one, path, around, mut t))
+            t.found[t.found.len() - 1].apart = apart
         }
     }
     let n: usize = t.count
@@ -375,7 +395,7 @@ fn (w: Program).attribute_words(node: u32) String {
 fn (w: mut Program)->write_test(decl: u32, suite: String, around: []String, t: mut Testing) String {
     w->type_of(decl)
     let d: Decl = w.decl(decl)
-    let name: String = w.name_of(d.name).clone()
+    let name: String = w.written_name(d.name)
     var labels = ""
     for i in 0..<usize(d.count) {
         let label: u32 = w.params[usize(d.info) + i].label
@@ -446,7 +466,9 @@ fn (w: mut Program)->write_test(decl: u32, suite: String, around: []String, t: m
     }
     one.group = group.clone()
     t.found->push(own one)
-    return "_add(&all, \"${id}\", \"${group}\", [${traits}], _Test(\"${shown}\"${said}) {${head} ${call} })\n"
+    let told: String = id.replace_all("\"", "\\\"")
+    let as_shown: String = shown.replace_all("\"", "\\\"")
+    return "_add(&all, \"${told}\", \"${group.replace_all("\"", "\\\"")}\", [${traits}], _WrittenTest(\"${as_shown}\"${said}) {${head} ${call} })\n"
 }
 
 // `File` of `a/b/File.swift`

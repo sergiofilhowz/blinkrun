@@ -1,0 +1,6 @@
+[(literal: "Test", utf16: [0, 84], n: 1), (literal: "b", utf16: [], n: 2)]
+(1, 2) (3.0, 4.0)
+Optional(3)
+("x", "y") 2
+[(name: "a", all: [1]), (name: "b", all: [])]
+exit 0

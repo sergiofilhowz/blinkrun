@@ -1,0 +1,4 @@
+Keyed<Int, Int>(ids: [1, 2, 3], all: [1, 2, 3]) Keyed<Int, Int>
+Keyed<String, User>(ids: ["a"], all: [main.User(id: "a", name: "n")]) Keyed<String, User> Optional(main.User(id: "a", name: "n")) true
+true true
+exit 0

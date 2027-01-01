@@ -132,6 +132,29 @@ public final class OSLog: NSObject, @unchecked Sendable {
 @_foreign public enum OSSignpostType: UInt8, Sendable { case event, begin, end }
 public func os_signpost(_ t: OSSignpostType, dso: UnsafeRawPointer? = nil, log: OSLog, name: StaticString, signpostID: OSSignpostID = .exclusive) { if log.signpostsEnabled { _Signposts.add(t, log.to, name, signpostID) } }
 public func os_signpost(_ t: OSSignpostType, dso: UnsafeRawPointer? = nil, log: OSLog, name: StaticString, signpostID: OSSignpostID = .exclusive, _ format: StaticString, _ a: any CVarArg...) { os_signpost(t, log: log, name: name, signpostID: signpostID) }
-public func os_log(_ format: StaticString, dso: UnsafeRawPointer? = nil, log: OSLog = .default, type: OSLogType = .default, _ a: any CVarArg...) { log.to.log(level: type, "\(format)") }
+public func os_log(_ format: StaticString, dso: UnsafeRawPointer? = nil, log: OSLog = .default, type: OSLogType = .default, _ a: any CVarArg...) { log.to.log(level: type, "\(logged(format, a))") }
+public func os_log(_ type: OSLogType, dso: UnsafeRawPointer? = nil, log: OSLog = .default, _ format: StaticString, _ a: any CVarArg...) { log.to.log(level: type, "\(logged(format, a))") }
+@_disfavoredOverload public func os_log(_ m: OSLogMessage) { OSLog.default.to.log(m) }
+@_disfavoredOverload public func os_log(_ type: OSLogType = .default, log: OSLog = .default, _ m: OSLogMessage) { log.to.log(level: type, m) }
+/// `%{public}@` is `%@`, and what is `%{private}@` is hidden as a Logger hides it.
+private func logged(_ format: StaticString, _ a: [any CVarArg]) -> String {
+    guard Logger.on else { return "" }
+    var out = "", rest = format.description[...], given = a[...], shown: [any CVarArg] = []
+    while let at = rest.firstIndex(of: "%") {
+        out += rest[..<at]
+        rest = rest[rest.index(after: at)...]
+        if rest.first == "%" { out += "%%"; rest = rest.dropFirst(); continue }
+        var hidden = false
+        if rest.first == "{", let end = rest.firstIndex(of: "}") {
+            hidden = rest[..<end].contains("private") || rest[..<end].contains("sensitive")
+            rest = rest[rest.index(after: end)...]
+        }
+        let letter = rest.firstIndex { $0.isLetter && !"hlqLzjt".contains($0) || $0 == "@" } ?? rest.index(before: rest.endIndex)
+        if hidden { out += "<private>" } else { out += "%" + rest[...letter] }
+        if let one = given.popFirst(), !hidden { shown.append(one) }
+        rest = rest[rest.index(after: letter)...]
+    }
+    return String(format: out + rest, arguments: shown)
+}
 
 public func os_proc_available_memory() -> Int { 2 << 30 }

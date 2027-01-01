@@ -1,6 +1,6 @@
 // What is hung onto an object from outside, under the address of a variable: how an extension keeps a value of its own.
 
-public enum objc_AssociationPolicy: UInt, Sendable {
+@_foreign public enum objc_AssociationPolicy: UInt, Sendable {
     case OBJC_ASSOCIATION_ASSIGN = 0, OBJC_ASSOCIATION_RETAIN_NONATOMIC = 1, OBJC_ASSOCIATION_COPY_NONATOMIC = 3
     case OBJC_ASSOCIATION_RETAIN = 0o1401, OBJC_ASSOCIATION_COPY = 0o1403
 }
@@ -19,23 +19,42 @@ struct Associated {
     var value: Any? { kept ?? loose }
 }
 private let associations = NSLock()
-/// An object of Swift's own has no place for them: who holds them in its place goes with it.
+/// An object of Swift's own has no place for them: who holds them in its place goes when that ends.
 private final class Held: NSObject { }
-nonisolated(unsafe) private var besides = NSMapTable<AnyObject, Held>.weakToStrongObjects()
-private func holder(_ object: Any) -> NSObject {
+private enum Besides {
+    nonisolated(unsafe) static var all: [Int: Held] = [:]
+    static let begun: Void = _native_at_ends { at in end(at) }
+    /// The word of an object that says how many know of it, and in its first bit that something is hung onto it
+    static func mark(_ at: Int, _ on: Bool) {
+        let word = UnsafeMutablePointer<UInt32>(bitPattern: at + 12)!
+        word.pointee = on ? word.pointee | 0x8000_0000 : word.pointee & 0x7FFF_FFFF
+    }
+    static func end(_ at: Int) {
+        associations.lock()
+        let held = all.removeValue(forKey: at)
+        if held != nil { mark(at, false) }
+        associations.unlock()
+        withExtendedLifetime(held) {}
+    }
+}
+private func holder(_ object: Any, makes: Bool = false) -> NSObject? {
     if let object = object as? NSObject { return object }
     guard type(of: object) is AnyClass else { unready("what is associated with a \(type(of: object)), which is no object") }
-    let object = object as AnyObject
+    _ = Besides.begun
+    let at = Int(bitPattern: Unmanaged.passUnretained(object as AnyObject).toOpaque())
     associations.lock()
     defer { associations.unlock() }
-    if let held = besides.object(forKey: object) { return held }
+    if let held = Besides.all[at] { return held }
+    if !makes { return nil }
     let held = Held()
-    besides.setObject(held, forKey: object)
+    Besides.mark(at, true)
+    Besides.all[at] = held
     return held
 }
 
 public func objc_setAssociatedObject(_ object: Any, _ key: UnsafeRawPointer, _ value: Any?, _ policy: objc_AssociationPolicy) {
-    let to = holder(object), new = value.map { Associated($0, policy) }
+    guard let to = holder(object, makes: value != nil) else { return }
+    let new = value.map { Associated($0, policy) }
     associations.lock()
     let old = to.associated?[key]
     if let new { to.associated = to.associated ?? [:]; to.associated![key] = new } else { to.associated?[key] = nil }
@@ -44,13 +63,13 @@ public func objc_setAssociatedObject(_ object: Any, _ key: UnsafeRawPointer, _ v
     withExtendedLifetime(old) {}
 }
 public func objc_getAssociatedObject(_ object: Any, _ key: UnsafeRawPointer) -> Any? {
-    let of = holder(object)
+    guard let of = holder(object) else { return nil }
     associations.lock()
     defer { associations.unlock() }
     return of.associated?[key]?.value
 }
 public func objc_removeAssociatedObjects(_ object: Any) {
-    let of = holder(object)
+    guard let of = holder(object) else { return }
     associations.lock()
     let old = of.associated
     of.associated = nil

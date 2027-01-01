@@ -51,6 +51,8 @@ pub enum Ck implements std::Equality {
     Bridge,
     // a: what a collection has, b: what is to be in the collection that it goes to
     Element,
+    // `&list` is a pointer to a `b`, which is the list, an `a`, or one of what is in it.
+    Address,
 }
 
 pub const LIT_INT: u32 = 1
@@ -171,6 +173,9 @@ pub const HOW_FORCED: u8 = 7
 
 // What a `Give` says of a closure whose end isn't reached
 pub const NEVER_ENDS: u32 = 1
+
+// The same, of one with several statements: an optional of what a `return` has costs nothing.
+pub const RETURNED: u32 = 2
 
 // A chain with a `?` in it ends here; `base` is what it gives before it is made optional
 pub const HOW_CHAIN: u8 = 8
@@ -847,6 +852,18 @@ fn (w: mut Program)->run(con: u32) bool {
             w->cost(SC_UPCAST)
             return w->relate(w->head(p), c.b, Ck.Convert, c.node)
         }
+        Ck.Address => {
+            let of: u32 = w->head(c.b)
+            if w.types.kind(of) == Kd.Var && !c.now {
+                w.s.cons[usize(con)].done = false
+                w->wait_on(con, of)
+                return true
+            }
+            if w->list_depth(of) < w->list_depth(c.a) {
+                return w->relate_heads(w.types.part(c.a, 0), of, Ck.Equal, c.node)
+            }
+            return w->relate(c.a, of, Ck.Equal, c.node)
+        }
         Ck.Give => {
             let a: u32 = w->head(c.a)
             var b: u32 = w->head(c.b)
@@ -862,6 +879,12 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             if c.d == NEVER_ENDS {
                 // `{ …; throw Bad() }`: whatever is asked for, and nothing if nobody asks.
+                let inner: u32 = w->head(w.unwrapped(b))
+                if w.types.kind(inner) == Kd.Var {
+                    // `T?`: still whatever is asked for, and less than one for a `T`.
+                    w->cost(SC_OPTIONAL)
+                    b = inner
+                }
                 if w.types.kind(b) == Kd.Var {
                     w.s.cons[usize(con)].done = false
                     w->wait_on(con, b)
@@ -891,6 +914,9 @@ fn (w: mut Program)->run(con: u32) bool {
                 w->wait_on(con, a)
                 w->wait_on(con, b)
                 return true
+            }
+            if c.d == RETURNED && w.unwrapped(a) == 0 && w.unwrapped(b) != 0 {
+                b = w->head(w.unwrapped(b))
             }
             if w->must_wait(a, b, Ck.Convert) {
                 w->convert(a, b, c.node)
@@ -1674,12 +1700,9 @@ fn (w: mut Program)->relate_address(a: u32, b: u32, node: u32) bool {
     ) {
         w->cost(SC_POINTER)
         let of: u32 = w->head(w.types.part(b, 0))
-        if (
-            w.is_core(value, W_BIG_ARRAY)
-            && w.types.kind(of) != Kd.Var
-            && !w.is_core(of, W_BIG_ARRAY)
-        ) {
-            return w->relate_heads(w.types.part(value, 0), of, Ck.Equal, node)
+        if w.is_core(value, W_BIG_ARRAY) {
+            w->add(Program.plain(Ck.Address, value, of, 0, 0, node))
+            return true
         }
         return w->relate(value, of, Ck.Equal, node)
     }
@@ -1773,6 +1796,17 @@ fn (w: mut Program)->fill_packs(type: u32, count: usize) bool {
         some = w->unify(var_type, w.types->make(Kd.Pack, 0, list)) || some
     }
     return some
+}
+
+// 2 for a `[[Int]]`
+fn (w: mut Program)->list_depth(type: u32) usize {
+    var at: u32 = w->head(type)
+    var depth: usize = 0
+    for w.is_core(at, W_BIG_ARRAY) {
+        depth += 1
+        at = w->head(w.types.part(at, 0))
+    }
+    return depth
 }
 
 fn (w: mut Program)->relate_tuples(a: u32, b: u32, how: Ck, node: u32) bool {

@@ -1,0 +1,11 @@
+A(n: 0)
+A(n: 3)
+A(n: 0)
+[main.A(n: 0), main.A(n: 2)]
+x Optional(main.B(k: "b")) [main.B(k: "b"), main.B(k: "z")]
+x Optional(main.B(k: "w")) []
+y nil [main.B(k: "t")]
+Holder(it: main.B(k: "h"), many: ["k": main.A(n: 4)])
+A(n: 0) B(k: "no")
+A(n: 0) B(k: "e")
+exit 0

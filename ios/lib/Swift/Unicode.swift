@@ -306,3 +306,70 @@ extension Unicode.Scalar {
     var utf8: UTF8View { return UTF8View(_value: self) }
     var utf16: UTF16View { return UTF16View(_value: self) }
 }
+
+// ---- encodings, a scalar at a time ----
+
+extension Unicode {
+    @frozen enum ParseResult<T> { case valid(T), emptyInput, error(length: Int) }
+    protocol _UnicodeParser {
+        associatedtype Encoding: _UnicodeEncoding
+        associatedtype _Encoded
+        init()
+        mutating func parseScalar<I: IteratorProtocol>(from input: inout I) -> ParseResult<_Encoded> where I.Element == Encoding.CodeUnit
+    }
+    typealias Parser = _UnicodeParser
+}
+extension Unicode.ParseResult: Equatable where T: Equatable {}
+extension Unicode.ParseResult: Sendable where T: Sendable {}
+
+// The one to four bytes of a scalar
+@frozen struct _ValidUTF8Buffer: BidirectionalCollection, RandomAccessCollection, Equatable, Sendable {
+    typealias Index = Int
+    // The first in the lowest eight bits
+    var _bits: UInt32, _count: UInt8
+    init(_bits: UInt32) {
+        self._bits = _bits
+        _count = _bits < 0x100 ? 1 : _bits < 0x1_0000 ? 2 : _bits < 0x100_0000 ? 3 : 4
+    }
+    var startIndex: Int { return 0 }
+    var endIndex: Int { return Int(_count) }
+    subscript(i: Int) -> UInt8 { return UInt8(truncatingIfNeeded: (_bits >> UInt32(i * 8))) }
+}
+extension Unicode.UTF8 {
+    typealias EncodedScalar = _ValidUTF8Buffer
+    static var encodedReplacementCharacter: EncodedScalar { return _encoded("\u{FFFD}") }
+    static func _encoded(_ x: Unicode.Scalar) -> EncodedScalar {
+        var bits: UInt32 = 0, shift: UInt32 = 0
+        encode(x) { bits |= UInt32($0) << shift; shift += 8 }
+        return EncodedScalar(_bits: bits)
+    }
+    static func decode(_ source: EncodedScalar) -> Unicode.Scalar {
+        var codec = UTF8(), bytes = source.makeIterator()
+        guard case .scalarValue(let x) = codec.decode(&bytes) else { fatalError("Invalid UTF-8") }
+        return x
+    }
+
+    @frozen struct ForwardParser: Unicode._UnicodeParser, Sendable {
+        typealias Encoding = Unicode.UTF8
+        var _ahead: UInt8?
+        init() {}
+        mutating func parseScalar<I: IteratorProtocol>(from input: inout I) -> Unicode.ParseResult<_ValidUTF8Buffer> where I.Element == UInt8 {
+            let kept = _ahead
+            _ahead = nil
+            guard let first = kept ?? input.next() else { return .emptyInput }
+            if first < 0x80 { return .valid(_ValidUTF8Buffer(_bits: UInt32(first))) }
+            if first < 0xC2 || first > 0xF4 { return .error(length: 1) }
+            let whole = first < 0xE0 ? 2 : first < 0xF0 ? 3 : 4
+            var low: UInt8 = first == 0xE0 ? 0xA0 : first == 0xF0 ? 0x90 : 0x80, high: UInt8 = first == 0xED ? 0x9F : first == 0xF4 ? 0x8F : 0xBF
+            var bits = UInt32(first), n = 1
+            while n < whole {
+                guard let next = input.next() else { return .error(length: n) }
+                if next < low || next > high { _ahead = next; return .error(length: n) }
+                bits |= UInt32(next) << UInt32(n * 8)
+                (low, high) = (0x80, 0xBF)
+                n += 1
+            }
+            return .valid(_ValidUTF8Buffer(_bits: bits))
+        }
+    }
+}

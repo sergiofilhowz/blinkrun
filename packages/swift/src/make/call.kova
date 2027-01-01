@@ -29,7 +29,8 @@ struct Target {
 
 pub fn (m: mut Maker)->pass(out: mut List<u32>, v: Val) {
     if v.place {
-        if v.form != Vf.Nothing {
+        // What is empty isn't passed, wherever it is.
+        if v.form != Vf.Nothing && m->layout(v.type).size > 0 {
             out->push(m->address_of(m->in_memory(v)))
         }
         return
