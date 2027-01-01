@@ -28,8 +28,12 @@ import CoreGraphics
     /// What a piece of glass is there for: a bar or a button, or something that comes over a screen, which is brighter, mixes more of
     /// what is below and next to it, and has a wider shadow.
     public enum Glazing { case bar, sheet, question, balloon, menu }
+    /// The words and signs of a bar's button that can't be pressed.
+    public static func offInk(loud: Bool, dark: Bool) -> CGColor { dark ? CGColor(gray: 1, alpha: loud ? 0.28 : 0.245) : CGColor(gray: 0, alpha: loud ? 0.37 : 0.31) }
+    /// UIKit makes its own plain ones pale twice.
+    static func offItemInk(loud: Bool, dark: Bool) -> CGColor { let c = offInk(loud: loud, dark: dark); return loud ? c : c.copy(alpha: c.alpha * c.alpha)! }
     /// The system's glass with its shadow. A tint takes the place of the glass's own tone. `open`: what lies next to it shows in it too.
-    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, as what: Glazing = .bar, open: Bool = false, dark: Bool) {
+    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, as what: Glazing = .bar, open: Bool = false, dark: Bool) {
         if what != .bar { list.shadow(s, CGSize(width: 0, height: 8), sigma: 16, CGColor(gray: 0, alpha: 0.12), hollow: true) }
         else if !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: dark ? 0.07 : 0.05), hollow: true) }
         var g = clear ? ListGlass(wide: 0.8, narrow: 0.8, share: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), line: 0.31, glow: 0.133, side: 0.3, cap: 0)
@@ -48,6 +52,8 @@ import CoreGraphics
             (g.wide, g.narrow, g.share, g.soft) = dark ? (45, 11.2, 0.655, 1.59) : (75, 11.7, 0.45, 0.05)
         }
         if let c = tint?.rgba, c.3 > 0 { g.soft = 0; g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]) }
+        // What would have a tint, and can't be pressed.
+        if off { g.soft = 0; g.tone = dark ? ListTone(0, [0.231, 0.75, 0, 0]) : ListTone(0, [0.53, 0.31, 0, 0]) }
         // The lens is strong in large pieces, and small ones have none.
         let small = min(s.bounds.width, s.bounds.height)
         g.bend = (plain ? dark ? -30 : -48 : 54) * max(0, min(1, (small - 52) / 68))

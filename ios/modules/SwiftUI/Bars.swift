@@ -315,8 +315,8 @@ extension EnvironmentValues {
 extension Plate {
     /// Black on the bar's glass, and white on the tint of the one that confirms.
     static func inBar(_ e: EnvironmentValues, _ role: ButtonRole?, words: Bool, down: Bool) -> Plate {
-        let loud = e.told("inBar") == ToolbarItemPlacement.Own.confirm || role == .confirm
-        return Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : !words && loud ? AnyShapeStyle(Color.white) : EnvironmentValues.system(.label)), dim: down && !loud ? e.colorScheme == .dark ? 0.4 : 0.2 : 1)
+        let loud = role == .confirm || !words && e.told("inBar") == ToolbarItemPlacement.Own.confirm
+        return Plate(ink: !e.isEnabled ? AnyShapeStyle(Color(cgColor: Looks.offInk(loud: loud, dark: e.colorScheme == .dark))) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : loud ? AnyShapeStyle(Color.white) : EnvironmentValues.system(.label)), dim: down && !loud ? e.colorScheme == .dark ? 0.4 : 0.2 : 1)
     }
 }
 
@@ -372,8 +372,7 @@ final class ScreenBox: Box, Drawn {
                 if one.parts { open = false; continue }
                 for b in one.boxes {
                     if b.isSpacer { open = false; continue }
-                    // The one that confirms, when it is a picture, has the tint for its ground.
-                    let loud = (one.at == .confirm || (Self.button(b) as? PressBox)?.pressed?.role == .confirm) && !Self.says(b)
+                    let loud = Self.isLoud(b, one.at)
                     if open, !loud, let last = out.last { last.cells.append(b) } else { let p = Piece([b]); p.prominent = loud; out.append(p) }
                     open = !loud
                 }
@@ -391,12 +390,18 @@ final class ScreenBox: Box, Drawn {
             for (k, one) in notes.items.enumerated().filter({ $0.element.at == .bottom }).map({ ($0.offset, items[$0.offset]) }) {
                 if notes.items[k].isSeek { if let seek { low.append(seek.field) }; continue }
                 if one.parts { low.append(nil); continue }
-                for b in one.boxes { if b.isSpacer { low.append(nil) } else if case let last?? = low.last { last.cells.append(b) } else { low.append(Piece([b])) } }
+                for b in one.boxes {
+                    let loud = Self.isLoud(b, one.at)
+                    if b.isSpacer { low.append(nil) } else if !loud, case let last?? = low.last, !last.prominent { last.cells.append(b) } else { let p = Piece([b]); p.prominent = loud; low.append(p) }
+                }
             }
             let all = at(.status).flatMap(\.boxes)
             if !all.isEmpty { low.append(nil); let p = Piece(all); p.glass = false; low.append(p); low.append(nil) }
         }
     }
+    /// The one that confirms has the tint for its ground: by its role, or by its place if it is a picture.
+    private static func isLoud(_ b: Box, _ at: ToolbarItemPlacement.Own) -> Bool { (button(b) as? PressBox)?.pressed?.role == .confirm || at == .confirm && !says(b) }
+    private static func isOn(_ b: Box) -> Bool { button(b)?.env.isEnabled != false }
     private static func button(_ b: Box) -> Box? { b is PressBox ? b : b.inside.lazy.compactMap(button).first }
     /// Whether there are words in it.
     private static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
@@ -575,7 +580,7 @@ final class ScreenBox: Box, Drawn {
             let first = p.cells[0], at = first.frame, to = first.spot
             let r = pen.snap(p.isField ? at : p.frame.offsetBy(dx: at.midX - to.midX, dy: at.midY - to.midY)), all = p.isField ? [] : p.cells.compactMap { (Self.button($0) as? PressBox)?.pressed }
             func own() {
-                if !(p.cells.count == 1 && all.first?.isAway == true) { Looks.glass(into: list, Looks.capsule(r), tint: p.prominent ? e.tintInk : nil, dark: dark) }
+                if !(p.cells.count == 1 && all.first?.isAway == true) { Looks.glass(into: list, Looks.capsule(r), tint: p.prominent ? e.tintInk : nil, off: p.prominent && !Self.isOn(p.cells[0]), dark: dark) }
                 for c in p.cells { c.write(pen) }
             }
             // The one that the finger is on, or was until now.

@@ -33,6 +33,31 @@ import XCTest
         show(Mark(name: "a").frame(width: 100, height: 50).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(10))
         XCTAssertEqual(place("a"), CGRect(x: 10, y: 10, width: 100, height: 50))
     }
+    func testAFrameOffersTheRoomItTurnedOutToHave() {
+        struct Asks: Layout {
+            let size: CGSize, seen: Seen
+            final class Seen { var last: ProposedViewSize? }
+            func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { size }
+            func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { seen.last = proposal }
+        }
+        func offered(_ size: CGSize, _ v: (AnyLayout) -> some View) -> ProposedViewSize? {
+            let seen = Asks.Seen()
+            show(v(AnyLayout(Asks(size: size, seen: seen))).frame(width: 300, height: 300))
+            return seen.last
+        }
+        let tall = CGSize(width: 100, height: 400), low = CGSize(width: 40, height: 20)
+        XCTAssertEqual(offered(tall) { all in all { Color.red }.frame(maxHeight: 50).fixedSize() }, ProposedViewSize(width: nil, height: 50))
+        XCTAssertEqual(offered(low) { all in all { Color.red }.frame(maxHeight: 50).fixedSize() }, ProposedViewSize(width: nil, height: nil))
+        XCTAssertEqual(offered(low) { all in all { Color.red }.frame(minHeight: 50).fixedSize() }, ProposedViewSize(width: nil, height: 50))
+        XCTAssertEqual(offered(low) { all in all { Color.red }.frame(maxHeight: 50) }, ProposedViewSize(width: 40, height: 50))
+        XCTAssertEqual(offered(tall) { all in all { Color.red }.frame(height: 50) }, ProposedViewSize(width: 300, height: 50))
+    }
+    func testALineOverAPartOfARowStands() {
+        var line = CGSize.zero
+        show(HStack { Text("a").overlay { Divider().onGeometryChange(for: CGSize.self, of: \.size) { line = $0 } } }.frame(height: 40))
+        XCTAssertLessThan(line.width, 1)
+        XCTAssertGreaterThan(line.height, 10)
+    }
     func testAStackSharesWhatIsLeft() {
         show(HStack(spacing: 10) { Mark(name: "a").frame(width: 50); Mark(name: "b"); Mark(name: "c") }.frame(width: 300, height: 40))
         XCTAssertEqual(place("a"), CGRect(x: 50, y: 380, width: 50, height: 40))

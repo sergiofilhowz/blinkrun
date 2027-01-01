@@ -172,10 +172,14 @@ extension Box {
     /// The box in front at a point, if anything there can be touched. A view of UIKit's that won't have it leaves it to what is under.
     func hit(_ p: CGPoint, _ e: UIEvent? = nil) -> Box? {
         guard env.isEnabled || !(self is PressBox) else { return nil }
+        var p = p
+        if let a = self as? Around { guard let q = a.inner(p) else { return nil }; p = q }
         if let m = self as? Marked {
             if m.name == "allowsHitTesting", m.values[0] as? Bool == false { return nil }
             if m.name == "hidden" || m.name == "opacity" && (m.values[0] as? Double ?? 1) < 0.01 { return nil }
-            if let t = m.turning { return t.a * t.d == t.b * t.c ? nil : m.own.hit(p.applying(t.inverted()), e) }
+            // A colour, a material or a line that is laid over or under a view is touched like the view itself.
+            if m.name == "overlay" || m.name == "border", m.paints(p) { return m }
+            if m.name == "background" { return m.own.hit(p, e) ?? (m.paints(p) ? m : nil) }
             // What is touched is the shape, whatever is drawn; a shape for another end, as the menu's preview, changes nothing here.
             if m.name == "contentShape", (m.values[0] as? ContentShapeKinds)?.contains(.interaction) != false {
                 guard let s = m.values.lazy.compactMap({ $0 as? any Shape }).first, s.lies(in: frame, env.layoutDirection).contains(p, eoFill: m.values.last as? Bool == true) else { return nil }
@@ -188,7 +192,7 @@ extension Box {
         switch self {
         // A mask is only looked through. Neither it nor what cuts a view takes away from where that can be touched.
         case let m as Layered where (m.node as? any Told)?.toldName == "mask": return m.own.hit(p, e)
-        case is TextBox, is PictureBox: return frame.contains(p) ? self : nil
+        case is TextBox, is PictureBox, is InkBox: return frame.contains(p) ? self : nil
         case let h as HostedBox: return h.view.hitTest(canvas.map { h.view.convert(p, from: $0.view) } ?? p, with: e) != nil ? self : nil
         case let f as Filling: return f.covers(p) && !f.clear ? self : nil
         default: break
@@ -205,15 +209,26 @@ extension Box {
     }
     /// A point of the canvas as this box has it, which may be in something that is turned or made larger.
     func brought(_ p: CGPoint) -> CGPoint {
-        var all: [CGAffineTransform] = []
-        for b in sequence(first: self, next: \.over) { if b.canvas !== canvas { break }; if b !== self, let t = (b as? Marked)?.turning { all.append(t) } }
-        return all.reversed().reduce(p) { q, t in t.a * t.d == t.b * t.c ? q : q.applying(t.inverted()) }
+        var all: [Around] = []
+        for b in sequence(first: self, next: \.over) { if b.canvas !== canvas { break }; if b !== self, let m = b as? Around { all.append(m) } }
+        return all.reversed().reduce(p) { $1.inner($0) ?? $0 }
     }
 }
 extension Filling {
+    fileprivate var clear: Bool { ((node as? any Leafy)?.leaf as? any Painted)?.wash.map(isClear) ?? false }
+}
+extension Marked {
+    /// Whether the colour or the line that it lays over or under a view is there.
+    fileprivate func paints(_ p: CGPoint) -> Bool {
+        guard let wash = values[0] as? any ShapeStyle, !isClear(wash) else { return false }
+        if name == "border" { let w = values[1] as! CGFloat; return frame.contains(p) && !frame.insetBy(dx: w, dy: w).contains(p) }
+        if values.count > 1, let s = values[1] as? any Shape { return s.lies(in: frame, env.layoutDirection).contains(p, eoFill: (values[2] as? FillStyle)?.isEOFilled == true) }
+        return (values.count > 1 && values[1] is Edge.Set ? reachWide : frame).contains(p)
+    }
+}
+extension Box {
     /// What is all clear isn't there for a finger.
-    fileprivate var clear: Bool {
-        guard let wash = ((node as? any Leafy)?.leaf as? any Painted)?.wash else { return false }
+    fileprivate func isClear(_ wash: any ShapeStyle) -> Bool {
         switch env.dye(wash).own {
         case .material: return false
         case .color(let c): return c.alpha == 0

@@ -11,6 +11,16 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { SwiftUI.Label(k, systemImage: systemImage) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { SwiftUI.Label(s, systemImage: systemImage) } }
 }
+/// What the system itself writes on a button that has only a role: a word, and a sign in a bar.
+public struct DefaultButtonLabel: View {
+    let role: ButtonRole
+    @Environment(\.self) private var around
+    public var body: some View {
+        let (word, sign) = switch role { case .cancel: ("Cancel", "xmark"); case .close: ("Close", "xmark"); case .confirm: ("Done", "checkmark"); default: ("Delete", "trash") }
+        if around.told("inBar") as ToolbarItemPlacement.Own? != nil { Label(word, systemImage: sign) } else { Text(word) }
+    }
+}
+extension Button where Label == DefaultButtonLabel { public nonisolated init(role: ButtonRole, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { DefaultButtonLabel(role: role) } } }
 extension Button where Label == PrimitiveButtonStyleConfiguration.Label { public nonisolated init(_ c: PrimitiveButtonStyleConfiguration) { self.init(role: c.role, action: c.run) { c.label } } }
 /// What a style is given to draw a control with. The view itself is wrapped away from its kind.
 public struct Given: Basic { let own: AnyView; nonisolated init(_ v: some View) { own = AnyView(v) } }

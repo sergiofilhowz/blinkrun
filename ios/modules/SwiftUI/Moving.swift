@@ -198,11 +198,12 @@ extension Node {
 final class Effected: Around, Drawn {
     let of: any GeometryEffect
     init(_ e: any GeometryEffect, _ own: Box, _ n: Node) { of = e; super.init(own, n) }
-    func look(_ pen: Pen) {
+    private var solid: CATransform3D {
         func now<E: GeometryEffect>(_ e: E) -> ProjectionTransform { (node?.now(0, e) ?? e).effectValue(size: frame.size) }
-        let m = now(of)
-        turn3(CATransform3DMakeTranslation(-frame.minX, -frame.minY, 0).then(m.solid).then(CATransform3DMakeTranslation(frame.minX, frame.minY, 0)), pen)
+        return CATransform3DMakeTranslation(-frame.minX, -frame.minY, 0).then(now(of).solid).then(CATransform3DMakeTranslation(frame.minX, frame.minY, 0))
     }
+    func look(_ pen: Pen) { turn3(solid, pen) }
+    override func inner(_ p: CGPoint) -> CGPoint? { p.before(mirrored(solid)) }
 }
 
 // MARK: The same thing in two places
