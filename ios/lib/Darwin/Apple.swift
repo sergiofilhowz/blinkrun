@@ -182,6 +182,7 @@ private func hook(_ name: String) -> UnsafeMutableRawPointer {
     let made = UnsafeMutableRawPointer.allocate(byteCount: 16, alignment: 8)
     memset(made, 0, 16)
     hooks[name] = made
+    if name == "swift_task_enqueueGlobal_hook" { _setPoolHook(made) }
     return made
 }
 public func dlsym(_ from: UnsafeMutableRawPointer!, _ name: String) -> UnsafeMutableRawPointer! {

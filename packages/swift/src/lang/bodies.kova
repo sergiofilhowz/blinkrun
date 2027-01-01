@@ -438,7 +438,9 @@ fn (w: mut Program)->check_inside(
     let n: Node = w.node(node)
     let catching: bool = w.catching
     let throwing: u32 = w.throwing
+    let waits: bool = w.may_wait
     if n.kind == Nk.Closure {
+        w.may_wait = w->shape_of(node).awaits
         w.catching = false
         w.throwing = w.typed_error(type)
     }
@@ -474,6 +476,7 @@ fn (w: mut Program)->check_inside(
     } else {
         given = w->branches(node, scope, result)
     }
+    w.may_wait = waits
     w.catching = catching
     w.throwing = throwing
     w->leave(own saved)
@@ -1583,7 +1586,10 @@ pub fn (w: mut Program)->check(decl: u32) {
                     builder = w->asked_builder(decl)
                 }
                 w.throwing = w.typed_error(type)
+                let waits: bool = w.may_wait
+                w.may_wait = (w.decl(decl).flags & D_ASYNC) != 0
                 w->check_body(body, w->entry_scope(decl), result, builder)
+                w.may_wait = waits
                 w.throwing = 0
             }
             w->end_body()
@@ -1897,7 +1903,10 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                 }
             }
         }
+        let waits: bool = w.may_wait
+        w.may_wait = (w.decl(decl).flags & D_ASYNC) != 0
         w->check_body(inner, inside, result, builder)
+        w.may_wait = waits
     }
     w->end_body()
 }

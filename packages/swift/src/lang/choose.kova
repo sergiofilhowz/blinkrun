@@ -319,6 +319,23 @@ fn (w: Program).has_designated(decl: u32) bool {
     return false
 }
 
+// Whether both wait or neither does: `setUp() async` is another one than `setUp()`.
+pub fn (w: Program).waits_alike(one: u32, other: u32) bool {
+    return ((w.decl(one).flags ^ w.decl(other).flags) & D_ASYNC) == 0
+}
+
+// Whether some of these choices wait and others don't
+fn (w: Program).waits_differ(ways: []u32) bool {
+    var some = false
+    var all = true
+    for k in ways {
+        let waits: bool = (w.decl(w.s.choices[usize(k)].decl).flags & D_ASYNC) != 0
+        some = some || waits
+        all = all && waits
+    }
+    return some && !all
+}
+
 // Of the choices from `split` on, those that a choice before it overrides go.
 fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
     var i: usize = split
@@ -331,7 +348,11 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
                 (w.decl(own_one).flags & D_OVERRIDE) != 0
                 && w.decl(own_one).kind == w.decl(above).kind
             ) {
-                if w.same_labels(own_one, above) && w->same_params(own_one, above) {
+                if (
+                    w.same_labels(own_one, above)
+                    && w.waits_alike(own_one, above)
+                    && w->same_params(own_one, above)
+                ) {
                     hidden = true
                 }
             }
@@ -531,6 +552,7 @@ fn (w: mut Program)->pick_from(var_type: u32, first: u32, call: u32, node: u32) 
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: var_type,
             b: call,
             c: first,
@@ -791,6 +813,7 @@ fn (w: mut Program)->maybe_forced(type: u32, is_function: bool, node: u32) u32 {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: made,
             b: 0,
             c: first,
@@ -839,6 +862,7 @@ fn (w: mut Program)->take_dynamic(c: Choice, type: u32, pack: u32, into: u32, no
                 done: false,
                 queued: false,
                 now: false,
+                waits: false,
                 a: root,
                 b: value,
                 c: name,
@@ -1302,6 +1326,7 @@ fn (w: mut Program)->run_apply(con: u32, c: Con) bool {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: made,
             b: c.b,
             c: c.c,
@@ -1360,6 +1385,7 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: made,
             b: c.b,
             c: c.c,
@@ -1538,6 +1564,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
                     done: false,
                     queued: false,
                     now: false,
+                    waits: false,
                     a: a,
                     b: b,
                     c: 0,
@@ -3104,6 +3131,7 @@ fn (w: mut Program)->try_choices(con: u32) bool {
             ways->push(k)
         }
     }
+    let mixed: bool = w.waits_differ(ways)
     if ways.len() == 1 {
         w->close(con)
         let one: Choice = w.s.choices[usize(ways[0])]
@@ -3137,6 +3165,9 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         }
         let m: Mark = w.mark()
         w->close(con)
+        if mixed && ((w.decl(choice.decl).flags & D_ASYNC) != 0) != c.waits {
+            w->cost(SC_WAITS)
+        }
         if w->take(c.a, choice, c.node, c.b) && w->search() {
             found = true
             let best: ?Solution = w.s.best
