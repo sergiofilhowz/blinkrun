@@ -93,7 +93,7 @@ extension BoardCoder {
     func attributed(_ n: BoardNode, _ key: String) -> NSAttributedString? {
         guard let a = n.kid(key), a.tag == "attributedString" else { return nil }
         let out = NSMutableAttributedString()
-        for f in a.kids where f.tag == "fragment" {
+        for f in a.each("fragment") {
             var all: [NSAttributedString.Key: Any] = [:]
             for k in f.all("attributes") {
                 let name = k.key ?? ""
@@ -148,7 +148,7 @@ extension BoardCoder {
         }
         if n.bool("translatesAutoresizingMaskIntoConstraints") == false { v.translatesAutoresizingMaskIntoConstraints = false }
         dress(v, n)
-        for g in n.kids where g.tag == "viewLayoutGuide" { known[g.id] = g.key == "safeArea" ? v.safeAreaLayoutGuide : g.key == "contentLayoutGuide" ? (v as? UIScrollView)?.contentLayoutGuide : g.key == "frameLayoutGuide" ? (v as? UIScrollView)?.frameLayoutGuide : g.key == "keyboard" ? v.keyboardLayoutGuide : nil }
+        for g in n.each("viewLayoutGuide") { known[g.id] = g.key == "safeArea" ? v.safeAreaLayoutGuide : g.key == "contentLayoutGuide" ? (v as? UIScrollView)?.contentLayoutGuide : g.key == "frameLayoutGuide" ? (v as? UIScrollView)?.frameLayoutGuide : g.key == "keyboard" ? v.keyboardLayoutGuide : nil }
         for k in n.all("subviews") { if let s = object(k) as? UIView, !without.contains(k.id) { v.addSubview(s) } }
         tie(n, v)
     }

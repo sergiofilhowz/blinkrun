@@ -547,7 +547,7 @@ extension UINavigationControllerDelegate {
             lay()
             var there: (() -> Void)?
             if let c {
-                c.view.frame = room.bounds
+                c.view.frame = place(of: c)
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; c.givesFocusBack(); own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
                 c.navigationItem.searchController?.isBack()
@@ -588,6 +588,12 @@ extension UINavigationControllerDelegate {
             if !own.toolbar.isHidden { i.bottom = BarSize.toolsRoom }
             return i
         }
+        /// Under the bars, but for a controller that doesn't want to lie there
+        private func place(of c: UIViewController) -> CGRect {
+            let bar = own.navigationBar, low = own.toolbar!, i = clear, all = room.bounds
+            func cut(_ edge: UIRectEdge, _ seesThrough: Bool) -> Bool { !c.edgesForExtendedLayout.contains(edge) || !seesThrough && !c.extendedLayoutIncludesOpaqueBars }
+            return all.inset(by: UIEdgeInsets(top: !bar.isHidden && !bar.isAway && cut(.top, bar.isTranslucent) ? i.top : 0, left: 0, bottom: !low.isHidden && cut(.bottom, low.isTranslucent) ? i.bottom : 0, right: 0))
+        }
         /// The bar got lower, or higher.
         func folds() {
             let bar = own.navigationBar
@@ -618,7 +624,7 @@ extension UINavigationControllerDelegate {
             low.frame = CGRect(x: 0, y: low.isOverKeys ? keys - BarSize.toolsOverKeys : bounds.height - BarSize.toolsUp, width: bounds.width, height: BarSize.tools)
             room.frame = bounds
             room.safe = clear
-            shown?.viewIfLoaded?.frame = room.bounds
+            if let shown { shown.viewIfLoaded?.frame = place(of: shown) }
         }
     }
 }

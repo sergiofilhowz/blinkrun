@@ -26,6 +26,7 @@ nonisolated final class BoardNode {
     static func number(_ s: String) -> CGFloat? { Double(s).map { CGFloat($0) } }
     /// The one that is its property of this name
     func kid(_ key: String) -> BoardNode? { let k = kids.first { $0.key == key }; k?.isSeen = true; return k }
+    func each(_ tag: String) -> [BoardNode] { let all = kids.filter { $0.tag == tag }; all.forEach { $0.isSeen = true }; return all }
     func list(_ tag: String) -> BoardNode? { let k = kids.first { $0.tag == tag }; k?.isSeen = true; return k }
     /// What is in the list of this name
     func all(_ tag: String) -> [BoardNode] { list(tag)?.kids ?? [] }

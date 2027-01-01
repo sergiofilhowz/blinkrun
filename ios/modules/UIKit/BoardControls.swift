@@ -28,7 +28,7 @@ extension BoardCoder {
         if let on = n.bool("pointerInteraction") { _ = on }
         if n.kid("menu") != nil { unready("the menu of a button in \(file.name)") as Void }
         let look = n.kid("configuration")
-        for s in n.kids where s.tag == "state" {
+        for s in n.each("state") {
             let state: UIControl.State = switch s.key { case "highlighted": .highlighted; case "disabled": .disabled; case "selected": .selected; case "focused": .focused; default: .normal }
             // What a configuration says itself counts.
             if look?["title"] == nil || state != .normal, let t = words(s, "title", (s.key ?? "normal") + "Title"), !t.isEmpty { b.setTitle(t, for: state) }
