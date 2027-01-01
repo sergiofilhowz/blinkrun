@@ -36,6 +36,7 @@ fn a_round(drives: bool, apart: bool, past: Map<String, f64>, now: std::Instant)
         // Those that were made say so, which turns them round.
         left: List<usize>.from([5, 4, 3, 2, 1, 5]),
         on: 0,
+        last: "",
         since: now - 1s,
         told: List<u8>.new(),
         printed: List<u8>.new(),
@@ -45,6 +46,11 @@ fn a_round(drives: bool, apart: bool, past: Map<String, f64>, now: std::Instant)
         known: 0,
         opened: true,
         late: false,
+        ends: now,
+        over: false,
+        stopped: "",
+        through: false,
+        leaves: false,
         apps: List<Driven>.new(),
     }
     return Round{

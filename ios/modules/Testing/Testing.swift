@@ -54,7 +54,7 @@ extension String {
         let said = String(describing: v)
         // A case of an enumeration, where it doesn't describe itself and isn't C's
         let plain = !(v is any CustomStringConvertible) && !(v is any CustomDebugStringConvertible) && !(v is any Any.Type)
-        self = plain && Mirror(reflecting: v).displayStyle == .enum && !said.contains("(rawValue: ") ? ".\(said)" : said
+        self = plain && Mirror(reflecting: v).displayStyle == .enum && !String(reflecting: type(of: v)).hasPrefix("__C.") ? ".\(said)" : said
     }
 }
 extension Optional: CustomTestStringConvertible { public var testDescription: String { map { String(describingForTest: $0) } ?? "nil" } }
@@ -70,8 +70,9 @@ extension PartialRangeUpTo: CustomTestStringConvertible { public var testDescrip
 /// A value as it was when an expectation failed, with what it is made of
 struct Shown: Sendable {
     var text: String, label: String?, inside: [Shown] = []
-    init(_ v: Any, label: String? = nil) { var seen: Set<ObjectIdentifier> = []; self.init(v, label, &seen, 0) }
-    private init(_ v: Any, _ label: String?, _ seen: inout Set<ObjectIdentifier>, _ depth: Int) {
+    init(known: String) { text = known }
+    init(_ v: some Any, label: String? = nil) { var seen: Set<ObjectIdentifier> = []; self.init(v, label, &seen, 0) }
+    private init(_ v: some Any, _ label: String?, _ seen: inout Set<ObjectIdentifier>, _ depth: Int) {
         (text, self.label) = (String(describingForTest: v), label)
         guard depth < 10, !Self.isOurs(v) else { return }
         let m = Mirror(reflectingForTest: v)
@@ -179,7 +180,8 @@ nonisolated(unsafe) private var told: (sources: [String], parts: [Expression]) =
 public func _expectedTold(_ sources: String) { told = (sources.components(separatedBy: "\u{1}"), []) }
 public func _expectedPart<T>(_ source: String, _ v: T) { told.parts.append(Expression(source: source, value: v is _OptionalNilComparisonType ? Shown(nil as Any? as Any) : Shown(v))) }
 public func _expectedType<T>(_ source: String, _ v: T) { told.parts.append(Expression(source: source, value: Shown(type(of: v as Any)))) }
-public func _expectedGap(_ source: String) { told.parts.append(Expression(source: source, value: nil)) }
+/// A part without a value: nobody asked for it, or it is a function, and then `(Function)` follows.
+public func _expectedGap(_ source: String) { let s = source.components(separatedBy: "\u{1}"); told.parts.append(Expression(source: s[0], value: s.count > 1 ? Shown(known: s[1]) : nil)) }
 
 @discardableResult func failed(_ source: String, _ value: Any?, mismatch: String? = nil, _ notes: String, _ comment: Comment?, _ l: SourceLocation, required: Bool = false) -> ExpectationFailedError {
     // What was told, or what is written, and then the parts that nobody looked at

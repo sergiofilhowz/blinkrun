@@ -1865,6 +1865,9 @@ static const uint8_t modules_SwiftUI_Choosing_swift[] = {
 static const uint8_t modules_SwiftUI_Columns_swift[] = {
 #embed "../../ios/modules/SwiftUI/Columns.swift"
 };
+static const uint8_t modules_SwiftUI_Concentric_swift[] = {
+#embed "../../ios/modules/SwiftUI/Concentric.swift"
+};
 static const uint8_t modules_SwiftUI_Containers_swift[] = {
 #embed "../../ios/modules/SwiftUI/Containers.swift"
 };
@@ -3080,6 +3083,7 @@ static const struct {
     {"modules/SwiftUI/Carrying.swift", modules_SwiftUI_Carrying_swift, sizeof modules_SwiftUI_Carrying_swift},
     {"modules/SwiftUI/Choosing.swift", modules_SwiftUI_Choosing_swift, sizeof modules_SwiftUI_Choosing_swift},
     {"modules/SwiftUI/Columns.swift", modules_SwiftUI_Columns_swift, sizeof modules_SwiftUI_Columns_swift},
+    {"modules/SwiftUI/Concentric.swift", modules_SwiftUI_Concentric_swift, sizeof modules_SwiftUI_Concentric_swift},
     {"modules/SwiftUI/Containers.swift", modules_SwiftUI_Containers_swift, sizeof modules_SwiftUI_Containers_swift},
     {"modules/SwiftUI/Controls.swift", modules_SwiftUI_Controls_swift, sizeof modules_SwiftUI_Controls_swift},
     {"modules/SwiftUI/Doing.swift", modules_SwiftUI_Doing_swift, sizeof modules_SwiftUI_Doing_swift},
