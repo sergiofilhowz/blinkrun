@@ -761,10 +761,8 @@ extension UIFont {
     public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); coder.nib?.read(self) }
     open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let dark = traitCollection.userInterfaceStyle == .dark, n = min(layer.cornerRadius, bounds.width / 2, bounds.height / 2)
-        var radii = [n, n, n, n]
-        for (i, c) in [CACornerMask.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner, .layerMinXMaxYCorner].enumerated() where !layer.maskedCorners.contains(c) { radii[i] = 0 }
-        let shape: Outline = n > 0 ? .rounded(bounds, radii, smooth: layer.cornerCurve == .continuous) : .rect(bounds)
+        let dark = traitCollection.userInterfaceStyle == .dark, radii = [UIRectCorner.topLeft, .topRight, .bottomRight, .bottomLeft].map { min(effectiveRadius(corner: $0), bounds.width / 2, bounds.height / 2) }
+        let shape: Outline = radii.contains { $0 > 0 } ? .rounded(bounds, radii, smooth: layer.cornerCurve == .continuous) : .rect(bounds)
         if let e = effect as? UIBlurEffect {
             let level = switch e.style { case .extraLight: 6; case .light: 7; case .dark: 8; case .regular: dark ? 8 : 7; case .prominent: dark ? 8 : 6; case .systemUltraThinMaterial: 0; case .systemThinMaterial: 1; case .systemMaterial: 2; case .systemThickMaterial: 3; case .systemChromeMaterial: 5 }
             list.backdrop(Looks.material(level, dark: dark), in: shape)
