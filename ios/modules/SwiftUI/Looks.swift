@@ -207,6 +207,7 @@ struct Segments<S: Hashable, C: View>: View {
                 Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, e.traits)
             }
         }
+        .frame(height: onGlass ? 36 : nil, alignment: .top)
         .opacity(enabled ? 1 : 0.5)
     }
 }

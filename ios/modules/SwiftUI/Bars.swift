@@ -470,6 +470,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         // Something was said since the screen was made.
         if i < heads.count, head(i, notes) != heads[i] { changed() }
         let s = ScreenBox(top?.boxes ?? [], back: i > 0 && !notes.noBack ? back_?.boxes.first : nil, notes, called: called?.boxes.first, large: i < heads.count && heads[i].large, self)
+        s.isColumn = view?.columns != nil
         if let was = screen, was.isSought != s.isSought, let host, host.stirs {
             let scale = host.view.traitCollection.displayScale
             host.view.seen { Box.drawn { rest = Rest(was.leftover(scale), far: s.isSought ? ScreenBox.tall : 0) } }
@@ -512,8 +513,14 @@ final class TitleBox: Box, Drawn {
     /// `said`: what the app said of all such words
     init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any] = [:], ink: UIColor = .label, _ n: Node) { (words, font, scheme, looks, self.ink) = (w, said[.font] as? UIFont ?? f, s, said, ink); super.init(n) }
     private var string: NSAttributedString { NSAttributedString(string: words, attributes: looks.merging([.font: font]) { a, _ in a }) }
-    override func measure(_ p: ProposedViewSize) -> CGSize { let s = string.lines(width: p.width ?? .infinity, atMost: 1, font: font).size; return CGSize(width: (s.width * 3 - 0.001).rounded(.up) / 3, height: s.height) }
-    func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY)), font: font, color: Looks.ink(ink, env.lit(scheme).traits), into: pen.list) }
+    override func measure(_ p: ProposedViewSize) -> CGSize {
+        func up(_ v: CGFloat) -> CGFloat { (v * 3 - 0.001).rounded(.up) / 3 }
+        let s = string.lines(width: p.width ?? .infinity, atMost: 1, font: font).size
+        // Words that are cut off take all the room there is.
+        let isCut = p.width.map { string.lines(width: .infinity, atMost: 1, font: font).size.width > $0 + 0.34 } == true
+        return CGSize(width: isCut ? p.width! : up(s.width), height: font.pointSize > 17 ? s.height : up(s.height) + 1 / 3)
+    }
+    func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY + (frame.height - l.size.height) / 2)), font: font, color: Looks.ink(ink, env.lit(scheme).traits), into: pen.list) }
 }
 
 /// A screen and the bars around it.
@@ -541,6 +548,8 @@ final class ScreenBox: Box, Drawn {
     var isSought: Bool { seek?.on == true }
     /// It has its own button to go back, so a finger may do it too.
     var hasBack: Bool { back != nil }
+    /// Of a view with columns, where there is room for one only.
+    var isColumn = false
     private var isPulled: Bool { seek.map { $0.at == .pulled && !$0.on } == true }
     /// Under the title, with all at its start, the field isn't glass yet.
     private var isFlat: Bool { isPulled || seek.map { $0.at == .under && !$0.on } == true && large && gone < 36 }
@@ -619,11 +628,11 @@ final class ScreenBox: Box, Drawn {
             p.flatMap { p in zip(p.cells, p.rooms.count == p.cells.count ? p.rooms.map { $0 } : p.cells.map { _ in .null }).flatMap { c, r in
                 let all = c.spoken(), isBack = c === back
                 guard all.count == 1, !r.isNull, let v = all[0] as? Voiced, v.more?.kind == .button else { return all }
-                var at = isBack ? p.frame : r.insetBy(dx: 0, dy: (r.height - (r.height == 48 && Self.isPicture(c) ? 38 : 36)) / 2)
+                var at = isBack ? p.frame : r.insetBy(dx: 0, dy: (r.height - (r.height == 48 && !Self.says(c) && !Self.isPicture(c) ? 38 : 36)) / 2)
                 // A picture alone on its glass, and no label, is hardly larger than it is.
                 if p.cells.count == 1, !isBack, Self.isPicture(c) { let w = c.size(.unspecified).width + (r.height == 44 ? 4 : 2); at = CGRect(x: at.midX - w / 2, y: at.minY, width: w, height: at.height) }
                 // The one that ends a search is as large as its glass lets it.
-                if p.cells.count == 1, lone.contains(where: { $0 === p }) { let d: CGFloat = p.frame.height == 44 ? 4 : 5; at = p.frame.insetBy(dx: d, dy: d) }
+                if p.cells.count == 1, lone.contains(where: { $0 === p }) { let d: CGFloat = seek?.at != .bottom ? 0 : p.frame.height == 44 ? 4 : 5; at = p.frame.insetBy(dx: d, dy: d) }
                 let seen = canvas.flatMap { b in b.view.window.map { b.view.convert(at, to: $0) } }
                 v.more!.frame = seen
                 // What opens a menu has a button in it.
@@ -632,7 +641,7 @@ final class ScreenBox: Box, Drawn {
             } }
         }
         let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { $0.frame.minY > frame.midY }, over = extra.filter { $0.frame.minY <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty, isBig = big != nil && gone < tall - 10
-        let r = CGRect(x: span.minX, y: frame.minY + over_, width: span.width, height: Self.high + (isBig ? tall : 0) + (over.isEmpty ? 0 : Self.high) + scoped)
+        let r = CGRect(x: span.minX, y: frame.minY + over_, width: span.width, height: (seek.map { $0.on && $0.at != .bottom } == true ? 0 : Self.high) + (isBig ? tall : 0) + (over.isEmpty ? 0 : Self.high) + scoped)
         // What stands in the middle is one thing among the buttons. A large title that says nothing is there all the same, and its bar has the name of its class.
         let mid = middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(name?.isEmpty == false ? .staticText : .other, name?.isEmpty == false ? name : nil, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: mid)], bare = big == nil && title == nil && large && shows && gone < tall - 10
         let blank = bare ? [piece(.staticText, " ", at: seen(CGRect(x: frame.minX + 16, y: r.minY + 57.667, width: 7.333, height: 40.667)))] : []

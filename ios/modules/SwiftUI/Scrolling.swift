@@ -18,6 +18,7 @@ final class HostingScrollView: UIScrollView {
         // A field that stays under a large title goes up with it, and a finger has to find it there.
         if let n = node as? ScrollNode, n.env.told("drawer") == Seek.At.under, n.env.told("largeTitle") == true { n.host?.unplaced() }
         node?.host?.scrolled()
+        if let t: WeakNode = node?.env.told("shrinks") { (t.node as? any Shrinking)?.scrolled(self) }
     }
     /// What is in it, as it was last put in its place.
     weak var last: Box?
