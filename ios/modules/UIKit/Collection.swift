@@ -1008,24 +1008,34 @@ extension UICollectionView: Menued {
 
 // MARK: Its controller
 
+final class UICollectionViewControllerWrapperView: UIView {}
 @MainActor @preconcurrency open class UICollectionViewController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSource {
     private var first: UICollectionViewLayout?
     public init(collectionViewLayout l: UICollectionViewLayout) { first = l; super.init(nibName: nil, bundle: nil) }
     public override init(nibName n: String?, bundle b: Bundle?) { super.init(nibName: n, bundle: b) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var own: UICollectionView?
-    open var collectionView: UICollectionView! { get { _ = view; return own } set { own = newValue; if let newValue, newValue.superview == nil { view = newValue } } }
+    open var collectionView: UICollectionView! { get { _ = view; return own } set { if newValue !== own { own?.removeFromSuperview() }; own = newValue; if let newValue, newValue.superview == nil { ground(newValue) } } }
     open var collectionViewLayout: UICollectionViewLayout { own?.collectionViewLayout ?? first! }
     open var clearsSelectionOnViewWillAppear = true
     open var installsStandardGestureForInteractiveMovement = true { didSet { hold?.isEnabled = installsStandardGestureForInteractiveMovement } }
     open var useLayoutToLayoutNavigationTransitions = false { didSet { if useLayoutToLayoutNavigationTransitions { unready("a push from one layout to another") as Void } } }
     private var hold: UILongPressGestureRecognizer?
     open override func loadView() {
-        if boards() { own = viewIfLoaded as? UICollectionView ?? own; return }
+        if boards() { if let c = viewIfLoaded as? UICollectionView { own = c; ground(c) }; return }
         guard let first else { fatalError("UICollectionView must be initialized with a non-nil layout parameter") }
         let c = UICollectionView(frame: UIScreen.main.bounds, collectionViewLayout: first)
         (c.dataSource, c.delegate) = (self, self)
-        (own, view) = (c, c)
+        own = c
+        ground(c)
+    }
+    /// Its view has the collection in it, so that what an app adds to the view stays where it is while the collection scrolls.
+    private func ground(_ c: UICollectionView) {
+        let g = viewIfLoaded as? UICollectionViewControllerWrapperView ?? UICollectionViewControllerWrapperView(frame: c.frame)
+        g.autoresizingMask = c.autoresizingMask
+        if viewIfLoaded !== g { view = g }
+        (c.frame, c.autoresizingMask, c.preservesSuperviewLayoutMargins) = (g.bounds, [.flexibleWidth, .flexibleHeight], true)
+        g.insertSubview(c, at: 0)
     }
     open override func viewDidLoad() {
         super.viewDidLoad()

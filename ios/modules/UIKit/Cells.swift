@@ -56,7 +56,7 @@ final class Hairline: UIView {
         isOpaque = false
         coder.nib?.read(self)
     }
-    func takes(_ w: UILabel?, _ m: UILabel?, _ p: UIImageView?) { (words, more, picture) = (w, m, p) }
+    func takes(_ w: UILabel?, _ m: UILabel?, _ p: UIImageView?) { (words, more, picture) = (w, m, p); if style == .value2, !stacks { w?.textAlignment = .right } }
     open func prepareForReuse() {}
 
     // MARK: Words and picture
@@ -435,7 +435,7 @@ final class Hairline: UIView {
         case .subtitle:
             let b = fit(more, wide)
             guard has(more) else { put(words, CGRect(x: x, y: ceil((h - a.height) / 2), width: a.width, height: a.height)); put(more, .zero); return max(tall, folded(a.height, words)) }
-            let u = sizes.under, all = a.height + u.gap + b.height, px = max(1, traitCollection.displayScale), y = (((h - all) / 2 - u.up) * px).rounded() / px
+            let u = sizes.under(words?.font, more?.font), all = a.height + u.gap + b.height, px = max(1, traitCollection.displayScale), y = (((h - all) / 2 - u.up) * px).rounded() / px
             put(words, CGRect(x: x, y: y, width: a.width, height: a.height))
             put(more, CGRect(x: x, y: y + a.height + u.gap, width: b.width, height: b.height))
             return max(tall, ceil(all + u.room - 0.01))
@@ -480,7 +480,8 @@ final class Hairline: UIView {
         // A label or a picture with nothing in it isn't there.
         if let picture, picture.image != nil, picture.superview === contentView { inside.append(picture) }
         inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews.filter { !(($0 as? UILabel).map { $0 === words || $0 === more } == true && ($0 as! UILabel).text?.isEmpty != false || $0 === picture) } as [NSObject] : [contentView]
-        if let over { inside.append(over) }
+        // The line over all of it is there before what is behind it.
+        if let over { if over.frame.minX < 0.5 { inside.insert(over, at: 0) } else { inside.append(over) } }
         // Those without a line have one too, which nobody sees.
         if let under { inside.append(under) } else { inside.append(AskedPiece(self, .other, isLast ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line, in: [])) }
         if handlePlace != nil {
@@ -489,12 +490,15 @@ final class Hairline: UIView {
         }
         if let v = edits ? editingAccessoryView : accessoryView { inside.append(v) }
         inside += ends.reversed() as [NSObject]
-        var p = AskedPart(.cell, inside)
+        var p = AskedPart(.cell, inside, byPlace: true)
         p.aside = by
         // A finger that is sent to a row goes to its sign.
         if edits, !chooses, sign != .none, let s = signPlace { p.point = convert(CGPoint(x: s.midX, y: s.midY), to: nil) }
         return p
     }
+    /// What a switch in it is called
+    var title: String? { words?.text ?? Self.first(in: contentView) }
+    private static func first(in v: UIView) -> String? { for one in v.subviews where !one.isHidden { if let s = (one as? UILabel)?.text ?? first(in: one), !s.isEmpty { return s } }; return nil }
     /// What is read of it: all its words.
     private var name: String {
         func look(_ v: UIView) -> [String] { v.isHidden ? [] : v.isAccessibilityElement ? [v.accessibilityLabel].compactMap { $0 } : v.subviews.flatMap(look) }
@@ -617,7 +621,7 @@ extension Looks {
     /// How high the words of one that the table makes are, in this width.
     func words(_ w: CGFloat) -> CGFloat { textLabel?.sizeThatFits(CGSize(width: contentWidth(w) - side - 20, height: 0)).height ?? 0 }
     /// Its words take all of it.
-    override open var part: AskedPart? { AskedPart(.other, words.flatMap { l in (l.text ?? "").isEmpty ? nil : [AskedPiece(self, .staticText, l.text, name: l.accessibilityIdentifier, bounds)] } ?? contentView.subviews as [NSObject]) }
+    override open var part: AskedPart? { table?.still != nil && again != nil ? AskedPart(.other, [again!], symbol: words?.text) : AskedPart(.other, words.flatMap { l in (l.text ?? "").isEmpty ? nil : [AskedPiece(self, .staticText, l.text, name: l.accessibilityIdentifier, bounds)] } ?? contentView.subviews as [NSObject]) }
     /// It is there a second time, by itself.
     var again: NSObject? { words.flatMap { $0.text }.map { AskedPiece(self, .other, $0, contentView.frame) } }
 }

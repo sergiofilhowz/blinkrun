@@ -975,7 +975,7 @@ extension UITextFieldDelegate {
         let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         // A font of a style brings its own room between lines, another one gets a little, also one by name that wants room.
         let high = font?.lineHeight ?? 0, more = font.map { $0.isSystem ? $0.leading : 0 } ?? 0, up = { (v: CGFloat) in (v * px - 0.001).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
-        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, (tall * 3 - 0.01).rounded(.up) / 3 + 29 / 3)) : CGSize(width: w.rounded(.up), height: shown.isEmpty ? bare : tall)
+        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, (tall * 3 - 0.01).rounded(.up) / 3 + 29 / 3)) : CGSize(width: w.rounded(.up) + 2 * side, height: (shown.isEmpty ? bare : tall) + (borderStyle == .line ? 8 : borderStyle == .bezel ? 10 : 0))
     }
     /// How high it is with nothing in it.
     @_spi(Modules) public var bare: CGFloat { max(22, (font?.lineHeight ?? 0).rounded(.up)) }
@@ -984,16 +984,16 @@ extension UITextFieldDelegate {
     open func textRect(forBounds r: CGRect) -> CGRect { inner(r) }
     open func editingRect(forBounds r: CGRect) -> CGRect { inner(r) }
     open func placeholderRect(forBounds r: CGRect) -> CGRect { textRect(forBounds: r) }
-    open func clearButtonRect(forBounds r: CGRect) -> CGRect { CGRect(x: r.maxX - 25, y: r.midY - 10, width: 19.667, height: 19.667) }
+    open func clearButtonRect(forBounds r: CGRect) -> CGRect { let s = (font?.pointSize ?? 17) + 8 / 3.0; return CGRect(x: r.maxX - 16 / 3.0 - s, y: ((r.midY - s / 2) * 3 + 0.01).rounded(.down) / 3, width: s, height: s) }
     open func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero; return CGRect(x: r.minX, y: r.midY - s.height / 2, width: s.width, height: s.height) }
     open func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return CGRect(x: r.maxX - s.width, y: r.midY - s.height / 2, width: s.width, height: s.height) }
     func shows(_ m: ViewMode) -> Bool { m == .always || m == (isEditing ? .whileEditing : .unlessEditing) }
     @_spi(Modules) public var vibrance: CGFloat?
     var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled }
     override open var part: AskedPart? { clears ? AskedPart(nil, [AskedPiece(self, .button, "Clear text", clearButtonRect(forBounds: bounds))]) : super.part }
+    private var side: CGFloat { switch borderStyle { case .none: 0; case .line: 2; case .bezel, .roundedRect: 7 } }
     /// The room of the words, between what stands beside them.
     func inner(_ r: CGRect) -> CGRect {
-        let side: CGFloat = switch borderStyle { case .none: 0; case .line: 2; case .bezel, .roundedRect: 7 }
         var (left, right) = (r.minX + side, r.maxX - side)
         if leftView != nil, shows(leftViewMode) { left = leftViewRect(forBounds: r).maxX + (borderStyle == .none ? 0 : 7) }
         if rightView != nil, shows(rightViewMode) { right = rightViewRect(forBounds: r).minX - (borderStyle == .none ? 0 : 7) } else if clears { right = clearButtonRect(forBounds: r).minX - 3 }
@@ -1012,7 +1012,8 @@ extension UITextFieldDelegate {
         } else if let b = wipe { b.removeFromSuperview(); wipe = nil }
     }
     private(set) var wipe: Wipe?
-    var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 14), .tertiaryLabel) }
+    /// As wide as the letters are high
+    var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 14 * (font?.pointSize ?? 17) / 17), .tertiaryLabel) }
     private func wiped() {
         guard delegate?.textFieldShouldClear(self) != false else { return }
         inputDelegate?.textWillChange(self)
@@ -1047,7 +1048,7 @@ extension UITextFieldDelegate {
         let t = traitCollection
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
         bed(into: list)
-        if clears { UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))?.write(into: list, in: { let c = clearButtonRect(forBounds: bounds); return c.insetBy(dx: (c.width - 17) / 2, dy: (c.height - 17) / 2) }(), tint: ink(.tertiaryLabel)) }
+        if clears { UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: wipeLook.0.size))?.write(into: list, in: clearButtonRect(forBounds: bounds).insetBy(dx: 4 / 3.0, dy: 4 / 3.0), tint: ink(.tertiaryLabel)) }
         let font = font ?? .systemFont(ofSize: 17), box = words.isEmpty ? placeholderRect(forBounds: bounds) : self.box, empty = words.isEmpty
         list.save()
         list.clip(.rect(box.insetBy(dx: -1, dy: -4)))

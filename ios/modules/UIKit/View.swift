@@ -290,11 +290,11 @@ import CoreGraphics
         t.waiting = []
         for v in all where v.superview === self { if let r = v.tied?.place { v.tied!.place = nil; v.go(to: r) } }
     }
+    /// By its bounds and its centre, so that a view which has something to say about those is asked.
     private func go(to r: CGRect) {
-        let old = bounds.size, a = layer.anchorPoint
-        if r.size != old { resizes(r.size); layer.bounds.size = r.size }
-        layer.position = CGPoint(x: r.minX + a.x * r.width, y: r.minY + a.y * r.height)
-        sized(from: old)
+        let a = layer.anchorPoint, at = CGPoint(x: r.minX + a.x * r.width, y: r.minY + a.y * r.height)
+        if r.size != bounds.size { bounds.size = r.size }
+        if at != layer.position { center = at }
     }
     /// It is about to have this size, other than by its bounds.
     func resizes(_ s: CGSize) {}
@@ -711,15 +711,19 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])
         if all.length == 0 { return .zero }
+        // What its own shadow falls on is a part of it.
+        let more = rich == nil && shadowColor != nil ? CGSize(width: abs(shadowOffset.width), height: abs(shadowOffset.height)) : .zero
         let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        return CGSize(width: (s.width * px - 0.001).rounded(.up) / px + 0, height: (s.height * px - 0.001).rounded(.up) / px)
+        return CGSize(width: (s.width * px - 0.001).rounded(.up) / px + more.width, height: (s.height * px - 0.001).rounded(.up) / px + more.height)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
     /// How wide its one line is where there is only so much room
     func cut(to room: CGFloat) -> CGFloat {
         (rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])).lines(width: max(1, room), atMost: 1, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }.size.width
     }
-    open var highlightedTextColor: UIColor?, shadowColor: UIColor?, shadowOffset = CGSize(width: 0, height: -1)
+    open var highlightedTextColor: UIColor?
+    open var shadowColor: UIColor? { didSet { resized() } }
+    open var shadowOffset = CGSize(width: 0, height: -1) { didSet { if shadowOffset != oldValue { resized() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue { setNeedsDisplay() } } }
     open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(b.width, most: n); return CGRect(x: b.minX, y: b.minY + min(0, (((b.height - s.height) / 2) * 3).rounded(.down) / 3), width: min(b.width, s.width), height: min(b.height, s.height)) }
     open func drawText(in r: CGRect) {
@@ -841,6 +845,7 @@ extension UIFont {
         }
     }
     public let contentView = UIView()
+    override open var part: AskedPart? { AskedPart(nil, contentView.subviews, byPlace: true) }
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView); tell() }
     public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); coder.nib?.read(self) }
     open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }

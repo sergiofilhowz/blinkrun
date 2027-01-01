@@ -344,7 +344,7 @@ extension UITabBarControllerDelegate {
     fileprivate var shift: Passing?
     private final class Seat: UIView {
         private unowned let own: UITabBarController
-        private let room = Panel()
+        private let room = Panel(wraps: true)
         private(set) weak var shown: UIViewController?
         init(_ c: UITabBarController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.tabBar) }
         required init?(coder: NSCoder) { unready() }
