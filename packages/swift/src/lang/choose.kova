@@ -1619,6 +1619,18 @@ fn (w: Program).picked_for(var_type: u32) u32 {
     return 0
 }
 
+// `EFFECT_…` of a function with these flags
+fn effects_of(flags: u32) u8 {
+    var out: u32 = 0
+    if (flags & FUN_ASYNC) != 0 {
+        out |= EFFECT_ASYNC
+    }
+    if (flags & FUN_THROWS) != 0 {
+        out |= EFFECT_THROWS
+    }
+    return u8(out)
+}
+
 fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
     let call: CallInfo = w.s.calls[usize(c.c)]
     var decl: u32 = 0
@@ -1645,6 +1657,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
             let of: u32 = w->head(wanted)
             if w.types.kind(of) == Kd.Function {
                 wanted = w.types.result(of)
+                w->note(Nt.Later, arg.node, 0, 0, 0, effects_of(w.types.at(of).a))
             }
         }
         if (flags & ARG_INOUT) != 0 {
@@ -1731,6 +1744,10 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
     }
     if w.catching && (w.types.at(f).a & FUN_THROWS) != 0 {
         w->note(Nt.Throws, c.node, w.types.part(f, 1), 0, 0, 0)
+    }
+    let does: u8 = effects_of(w.types.at(f).a)
+    if does != 0 {
+        w->note(Nt.Does, c.node, w.types.part(f, 1), 0, 0, does)
     }
     var result: u32 = w->clear(w.types.result(f))
     if opened_any {
@@ -2041,6 +2058,9 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
                 if kind == V_LITERAL && (lit == LIT_TEXT || lit == LIT_MIXED) {
                     // `"-" + text.dropFirst()` may be a `String`.
                     texts = w->core_of(W_BIG_STRING, [])
+                } else if kind == V_LITERAL && lit == LIT_ARRAY {
+                    // `[0] + all[1...]` is an `Array`.
+                    texts = w->default_type(type)
                 }
                 continue
             }
@@ -2066,6 +2086,10 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
                     if list != 0 {
                         type = w->default_type(list)
                     }
+                }
+                if type == 0 && w.is_text_sum(w.s.args[usize(call.first) + i].node, c.c) {
+                    // `"a" + "b" + text.dropFirst()` may be a `String`.
+                    type = w->core_of(W_BIG_STRING, [])
                 }
                 literal = 0
                 others += 1
@@ -2179,6 +2203,17 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         return w->fail(c.node, "no `${w.name_of(c.c)}` for these types")
     }
     return w->pick_from(c.a, first, c.d + 1, c.node)
+}
+
+// Whether it is texts, with nothing but this operator between them.
+fn (w: Program).is_text_sum(node: u32, op: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.TextLiteral => return true
+        Nk.Paren => return w.is_text_sum(n.a, op)
+        Nk.Infix => return n.c == op && w.is_text_sum(n.a, op) && w.is_text_sum(n.b, op)
+        _ => return false
+    }
 }
 
 // `color == .red` of a class that has its `==` from the one above it: the name is one of its own.
@@ -4074,7 +4109,7 @@ fn (w: Program).is_called(node: u32) bool {
 fn (w: mut Program)->solve_notes(notes: mut List<Note>) {
     for i in 0..<notes.len() {
         match notes[i].what {
-            Nt.Type, Nt.Builder, Nt.Throws, Nt.Texts => notes[i].a = w->solved(notes[i].a)
+            Nt.Type, Nt.Builder, Nt.Throws, Nt.Does, Nt.Texts => notes[i].a = w->solved(notes[i].a)
             Nt.Function => {
                 notes[i].a = w->solved(notes[i].a)
                 notes[i].b = w->solved(notes[i].b)
@@ -4259,7 +4294,9 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
         at = w.generics[usize(at)].parent
     }
     var fits = true
-    if holder_x != 0 && holder_y != 0 && how != As.Taken {
+    // What an operator is a member of says nothing: `+` of a `Self` and another, and the other way.
+    let by_self: bool = how != As.Whole || !w.is_operator(w.decl(x).name)
+    if holder_x != 0 && holder_y != 0 && how != As.Taken && by_self {
         let from: u32 = w->self_type(x)
         let to: u32 = w->clear(w->substitute(w->self_type(y), g, pack, w.env))
         fits = w->relate_heads(from, to, Ck.Convert, 0)

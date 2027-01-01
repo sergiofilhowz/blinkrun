@@ -101,7 +101,13 @@ import CoreGraphics
         put(titleLabel, !(titleLabel.text ?? "").isEmpty)
         put(imageView, imageView.image != nil)
     }
-    private func parts() -> (image: CGSize, title: CGSize) { dress(); return (imageView?.superview == nil ? .zero : imageView!.image!.size, titleLabel?.superview == nil ? .zero : titleLabel!.intrinsicContentSize) }
+    /// A title has the lines that it says, and one that is empty is as high as one line.
+    private func title() -> CGSize {
+        guard let l = titleLabel, l.superview != nil else { return currentTitle != nil && currentImage == nil && titleLabel != nil ? CGSize(width: 0, height: px(titleLabel!.font.lineHeight)) : .zero }
+        return l.numberOfLines == 1 && l.text?.contains("\n") == true ? l.textRect(forBounds: CGRect(x: 0, y: 0, width: CGFloat.infinity, height: .infinity), limitedToNumberOfLines: 0).size : l.intrinsicContentSize
+    }
+    private func px(_ v: CGFloat) -> CGFloat { let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3; return (v * px - 0.001).rounded(.up) / px }
+    private func parts() -> (image: CGSize, title: CGSize) { dress(); return (imageView?.superview == nil ? .zero : imageView!.image!.size, title()) }
     /// The picture before the title, both in the middle.
     open override func layoutSubviews() {
         super.layoutSubviews()
@@ -117,7 +123,7 @@ import CoreGraphics
         update()
         if let look { return look.places(nil).size }
         let (i, t) = parts(), e = contentEdgeInsets, high = max(i.height, t.height + (t.height > 0 ? 12 : 0))
-        return CGSize(width: max(t.width > 0 ? 30 : 0, i.width + t.width) + e.left + e.right, height: high + e.top + e.bottom)
+        return CGSize(width: max(t.height > 0 ? 30 : 0, i.width + t.width) + e.left + e.right, height: high + e.top + e.bottom)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { update(); return look?.places(nil, wide: size.width > 0 ? size.width : .infinity).size ?? intrinsicContentSize }
     open override func tintColorDidChange() { super.tintColorDidChange(); changed() }

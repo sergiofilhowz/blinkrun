@@ -38,6 +38,9 @@ struct Way {
     // What it gives
     result: u32,
     self: u32,
+    // `EFFECT_…` of who it belongs to, and what `throws(E)` says there
+    effects: u32,
+    kind: u32,
 }
 
 // Something that has to get a value: a variable, or a part of one that is a tuple
@@ -187,7 +190,17 @@ fn (a: Flow).are_alike(b: Flow) bool {
 // ---- whole bodies ----
 
 fn (w: mut Program)->keep_way(how: u8, node: u32, result: u32) {
-    w.ways->push(Way{ how: how, node: node, result: result, self: w.entry_self })
+    let does: [2]u32 = w->effects_here(how)
+    w.ways->push(
+        Way{
+            how: how,
+            node: node,
+            result: result,
+            self: w.entry_self,
+            effects: does[0],
+            kind: does[1],
+        },
+    )
 }
 
 // Goes through what was checked of a declaration.

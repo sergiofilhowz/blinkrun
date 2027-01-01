@@ -546,6 +546,8 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { with(look: c.over(symbolLook)) }
     private(set) var edges: Edges?
     public var capInsets: UIEdgeInsets { edges?.caps ?? .zero }
+    /// Whoever made it said how it is stretched.
+    @_spi(Modules) public var isStretched: Bool { edges != nil }
     public var resizingMode: ResizingMode { edges.map { $0.tiles ? .tile : .stretch } ?? .tile }
     public var isSymbolImage: Bool { symbolName != nil }
     /// The colour it is drawn in, which `withTintColor` gave it.

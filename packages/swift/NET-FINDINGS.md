@@ -154,7 +154,8 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 59. ~~A short method of a class called through an `any P` whose `P` asks for that class had the whole `any` as its `self`, two words: `v ?? tag` in it read address 0.~~ Done on ios-net (`programs/classes-asked-for`).
 
-60. Nobody looks at `try` and `await`: `func f() { try g() }`, a call that throws without `try`, `throw` in a function that doesn't throw, what is thrown where a `catch` doesn't take all, a call of something `async` without `await` or in a function that isn't `async`.
+60. ~~Nobody looks at `try` and `await`: a call that throws without `try`, `throw` or `try` where nobody takes what is thrown, a `catch` that doesn't take all, `throws(E)` that is given another, a call of something `async` without `await` or in a function that isn't one.~~ Done on ios-net (`src/lang/tries.kova`; `programs/refused/try-and-await`, `try-in-detail`, `try-in-closures`, `try-with-types`, `try-with-operators`, `rethrows`), line by line as the Mac's, with what `rethrows` may pass on. Found on the way: `do throws(E) { throw .a }` didn't know its `E`, and what `throw` throws was of its own type in the `catch` where Apple's has an `any Error` (`programs/throws-in-do`); `for x in` took an `AsyncSequence`.
+    What is accepted though Apple's refuses it: `try` in `#expect(…)` of a function that takes nothing that is thrown; what has to be waited for only because it is on another actor; `await` of an `async let` of a program's first file that is missing. Apple's warnings (a `try` or an `await` around nothing that throws or waits) aren't said.
 
 61. ~~A key path that goes through an optional (`\.a?.count`) was taken by the checker, and ended the run with "a key path of which nothing is known".~~ Done on ios-net (`programs/paths-through-optionals`).
     Still accepted: an index in a key path that isn't `Hashable` (`\.[String.self]`).
@@ -163,3 +164,14 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 63. ~~`@FocusedValue` was always `nil`; a `FocusState` said at once what was asked of it.~~ Done on ios-net (`ios/modules/SwiftUI/Focusing.swift`, `ios/example/AppTests/FocusTests.swift`), with `@FocusedBinding`, `@FocusedObject` and what an `@Observable` object says.
     Left: who pushes a page and asks for the focus of a field on it in the same breath gets it here and not on Apple's; a tab that isn't shown has its views made already; `focusable()` gets the focus without a keyboard of plastic.
+
+64. ~~`"." + text.dropFirst()` was a `Substring` and `[0] + all[1...]` an `ArraySlice`; Apple's are a `String` and an `Array`.~~ Done on ios-net (`programs/sums-of-texts`): what an operator is a member of doesn't make it the more special one, and the types that a text or a list has by itself are among those that are tried.
+    Left: `ContiguousArray` is another name of `Array`, and `contiguous + array` is an `Array`.
+
+65. ~~A tuple that a condition chooses (`c ? (a, b, c) : d ? (…) : (v.first ?? 0, …)`) was given up as soon as enough operators stood in it: "`(Optional<CGFloat>, …)` isn't `(CGFloat, …)`".~~ Done on ios-net (`programs/tuples-by-choice`): where the type says what each part is, each is solved by itself.
+
+66. ~~`override` of something that a protocol written in Swift asks for, with `NSObjectProtocol` above it, and that no class above has, was accepted.~~ Done on ios-net (`programs/refused/overrides-told`). What an extension of a class has because a protocol of Objective-C's asks for it was refused though Apple's lets it be overridden (`programs/overrides-of-extensions`).
+
+67. ~~`var x: Int { set }` and `{ get }` outside a protocol, a setter without a getter, a getter twice or beside a `willSet`, a value beside a getter, a function without a body, and one with a body in a protocol were accepted, or ended the run later.~~ Done on ios-net (`programs/refused/accessors`).
+
+68. What is `@objc optional` in a protocol of one's own isn't an optional here: `q.f?()` is refused, and `q.n` is an `Int` where Apple's is an `Int?`.

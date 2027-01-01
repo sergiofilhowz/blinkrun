@@ -63,10 +63,10 @@ public nonisolated final class NSShadow: NSObject, @unchecked Sendable { public 
 extension NSAttributedString { @MainActor public convenience init(attachment: NSTextAttachment) { self.init(string: "\u{FFFC}", attributes: [.attachment: attachment]) } }
 
 extension NSString {
-    @MainActor public func size(withAttributes a: [NSAttributedString.Key: Any]? = nil) -> CGSize { NSAttributedString(string: self as String, attributes: a).lines().size }
+    @MainActor public func size(withAttributes a: [NSAttributedString.Key: Any]? = nil) -> CGSize { NSAttributedString(string: self as String, attributes: a).lines(font: a?[.font] as? UIFont ?? .systemFont(ofSize: 12)).whole }
     @MainActor public func draw(at p: CGPoint, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(at: p) }
     @MainActor public func draw(in r: CGRect, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(in: r) }
-    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { NSAttributedString(string: self as String, attributes: a).boundingRect(with: s, options: options, context: context) }
+    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { NSAttributedString(string: self as String, attributes: a).rect(s, options, a?[.font] as? UIFont ?? .systemFont(ofSize: 12)) }
 }
 /// A `String` has what Objective-C gives its `NSString`.
 extension String {
@@ -76,7 +76,7 @@ extension String {
     @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { (self as NSString).boundingRect(with: s, options: options, attributes: a, context: context) }
 }
 extension NSAttributedString {
-    @MainActor public func size() -> CGSize { lines().size }
+    @MainActor public func size() -> CGSize { lines().whole }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size())) }
     /// Lines that don't fit into the room aren't drawn.
     @MainActor public func draw(in r: CGRect) {
@@ -96,10 +96,15 @@ extension NSAttributedString {
         let all = lines(width: r.width), fit = max(1, all.lines.prefix { $0.top + $0.height <= r.height + 0.5 }.count)
         drawLines(fit < all.lines.count ? lines(width: r.width, atMost: fit) : all, at: r.origin, mode: .byTruncatingTail, room: r.width)
     }
-    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect {
-        // Without the lines' own origin it is one line, above and below its baseline.
-        guard options.contains(.usesLineFragmentOrigin) else { let one = lines(atMost: 1); return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: one.size.width, height: one.size.height) }
-        return CGRect(origin: .zero, size: lines(width: s.width > 0 ? s.width : .infinity).size)
+    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect { rect(s, options, .systemFont(ofSize: 12)) }
+    @MainActor fileprivate func rect(_ s: CGSize, _ options: NSStringDrawingOptions, _ font: UIFont) -> CGRect {
+        // Without the lines' own origin it is one line, above and below its baseline: that of the first paragraph.
+        guard options.contains(.usesLineFragmentOrigin) else {
+            let first = string.utf16.firstIndex { [10, 13, 0x2028, 0x2029].contains($0) }.map { string.utf16.distance(from: string.utf16.startIndex, to: $0) }
+            let one = (first.map { attributedSubstring(from: NSRange(location: 0, length: $0)) } ?? self).lines(font: font)
+            return CGRect(origin: CGPoint(x: 0, y: -(one.lines.first?.descent ?? 0)), size: one.whole)
+        }
+        return CGRect(origin: .zero, size: lines(width: s.width > 0 ? s.width : .infinity, font: font).whole)
     }
 }
 

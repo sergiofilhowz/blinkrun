@@ -33,6 +33,7 @@ import CoreGraphics
     public private(set) var lines: [Line] = [], truncated = false, size = CGSize.zero
     /// How wide it is with the spaces that lines were broken at.
     public private(set) var wide: CGFloat = 0
+    public var whole: CGSize { CGSize(width: max(wide, size.width), height: size.height) }
     /// Where each UTF-16 unit starts, from the start of its line; and one more, for the end. What goes to the left has its left end there.
     public private(set) var pens: [CGFloat] = []
     public private(set) var advances: [CGFloat]
@@ -49,11 +50,12 @@ import CoreGraphics
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, size: CGFloat)] = [], end = 0
         for r in runs { end += r.count; fonts.append((end, max(r.font.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(r.font.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), r.font.leadingOfFile, r.font.size)) }
         var at = 0, top: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true, room = CGFloat.infinity, row: [Space] = [], rowTop: CGFloat = 0, bottom: CGFloat = 0
-        func close(_ from: Int, _ to: Int, _ width: CGFloat, _ indent: CGFloat, last: Bool) {
-            var blank = to, more = width
-            while last, blank > from, units[blank - 1] == 10 || units[blank - 1] == 13 { blank -= 1 }
-            while blank > from, units[blank - 1] == 0x20 { blank -= 1; more += advances[blank] }
-            wide = max(wide, min(way.width, indent + (last ? width : more)))
+        func close(_ from: Int, _ to: Int, _ width: CGFloat, _ indent: CGFloat, last: Bool, cut: Bool = false) {
+            var end = to
+            while last, end > from, units[end - 1] == 10 || units[end - 1] == 13 { end -= 1 }
+            let more = cut || end == from ? width : max(width, pens[end])
+            // Of several lines, the blanks at the end of a paragraph count for nothing; those of the only line count as its letters do.
+            wide = max(wide, min(way.width, indent + (last && !(from == 0 && end == units.count) ? width : more)))
             while run < fonts.count - 1, fonts[run].end <= from { run += 1 }
             var (up, down, lead, size): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0), i = run
             while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); size = max(size, fonts[i].size); if fonts[i].end >= to { break }; i += 1 }
@@ -100,14 +102,14 @@ import CoreGraphics
                 i += 1
                 if !way.byLetter, i < n, Breaks.may(units, i) { spot = i; spotWidth = seen }
             }
-            pens[i] = pen
+            if !wrapped { pens[i] = pen }
             if way.lines > 0, lines.count == way.lines - 1, wrapped || (ended && i + 1 < n) {
                 // The last line there is room for: what is left out ends in "…".
                 truncated = true
                 let font = runs.last?.font, dots = font?.advance(0x2026) ?? 0
                 var w = wrapped ? pen - advances[i] : seen, to = i
                 while wrapped, to > at, w + dots > room { to -= 1; w -= advances[to] }
-                close(at, n, min(room, w + dots), indent, last: true)
+                close(at, n, min(room, w + dots), indent, last: true, cut: true)
                 break
             }
             if wrapped {
