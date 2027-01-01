@@ -1,0 +1,630 @@
+import std
+
+// What is said of types that don't fit, in the words that Swift has for it: these go by where the
+// value stands. That is only looked for once something is wrong, so what is right pays nothing.
+
+// Of a value
+enum Rl implements std::Equality {
+    // `f(x)`
+    Argument,
+    // `let y: T = x`
+    Specified,
+    // `y = x`
+    Assigned,
+    // `return x`, or all that a function has
+    Returned,
+    // The same of a closure
+    Closed,
+    // `if x`
+    Condition,
+    // `[x]`, `[x: y]`
+    Element,
+    Key,
+    Value,
+    // `x as T`
+    Coerced,
+    // `f(_ a: T = x)`
+    Default,
+    // `case a = x`
+    Raw,
+    Unknown,
+}
+
+// What is kept of a misfit until it is known that it is one
+fn misfit(from: String, to: String, kind: String) String {
+    return "\n${kind}\n${from}\n${to}"
+}
+
+// What is wrong at a node, in words
+fn (w: Program).in_words(node: u32, wrong: String) String {
+    if !wrong.starts_with("\n") {
+        return wrong.clone()
+    }
+    let parts: List<String> = lines_of(wrong[1..])
+    if parts.len() != 3 {
+        return wrong[1..].clone()
+    }
+    let role: Rl = w.role_of(node)
+    let to: String = parts[2].clone()
+    if parts[0] == "nil" {
+        return role.said_of_nil(to)
+    }
+    if parts[0] == "optional" && role != Rl.Condition && role != Rl.Coerced {
+        return "value of optional type '${parts[1]}' must be unwrapped to a value of type '${to}'"
+    }
+    if parts[0] == "place" {
+        return "passing value of type '${parts[1]}' to an inout parameter requires explicit '&'"
+    }
+    if parts[0] == "value" {
+        return "'&' may only be used to pass an argument to inout parameter"
+    }
+    return role.said_of(parts[1], to)
+}
+
+fn lines_of(text: String) List<String> {
+    var out = List<String>.new()
+    for one in text.split("\n") {
+        out->push(one.clone())
+    }
+    return out
+}
+
+fn (role: Rl).said_of(from: String, to: String) String {
+    match role {
+        Rl.Argument => {
+            return "cannot convert value of type '${from}' to expected argument type '${to}'"
+        }
+        Rl.Specified => return "cannot convert value of type '${from}' to specified type '${to}'"
+        Rl.Assigned => return "cannot assign value of type '${from}' to type '${to}'"
+        Rl.Returned => {
+            if to == "()" {
+                return "unexpected non-void return value in void function"
+            }
+            return "cannot convert return expression of type '${from}' to return type '${to}'"
+        }
+        Rl.Closed => return "cannot convert value of type '${from}' to closure result type '${to}'"
+        Rl.Condition => {
+            if from.ends_with("?") {
+                return "optional type '${from}' cannot be used as a boolean; test for '!= nil' instead"
+            }
+            if from == "Int" {
+                return "type 'Int' cannot be used as a boolean; test for '!= 0' instead"
+            }
+            return "cannot convert value of type '${from}' to expected condition type 'Bool'"
+        }
+        Rl.Element => {
+            return "cannot convert value of type '${from}' to expected element type '${to}'"
+        }
+        Rl.Key => {
+            return "cannot convert value of type '${from}' to expected dictionary key type '${to}'"
+        }
+        Rl.Value => {
+            return "cannot convert value of type '${from}' to expected dictionary value type '${to}'"
+        }
+        Rl.Coerced => return "cannot convert value of type '${from}' to type '${to}' in coercion"
+        Rl.Default => {
+            return "default argument value of type '${from}' cannot be converted to type '${to}'"
+        }
+        Rl.Raw => return "cannot convert value of type '${from}' to raw type '${to}'"
+        Rl.Unknown => return "cannot convert value of type '${from}' to expected type '${to}'"
+    }
+}
+
+fn (role: Rl).said_of_nil(to: String) String {
+    match role {
+        Rl.Argument => return "'nil' is not compatible with expected argument type '${to}'"
+        Rl.Specified => return "'nil' cannot initialize specified type '${to}'"
+        Rl.Assigned => return "'nil' cannot be assigned to type '${to}'"
+        Rl.Returned => return "'nil' is incompatible with return type '${to}'"
+        Rl.Closed => return "'nil' is not compatible with closure result type '${to}'"
+        Rl.Condition => return "'nil' is not compatible with expected condition type 'Bool'"
+        Rl.Element => return "'nil' is not compatible with expected element type '${to}'"
+        Rl.Key => return "'nil' is not compatible with expected dictionary key type '${to}'"
+        Rl.Value => return "'nil' is not compatible with expected dictionary value type '${to}'"
+        Rl.Default => return "nil default argument value cannot be converted to type '${to}'"
+        Rl.Raw => return "cannot convert 'nil' to raw type '${to}'"
+        _ => return "'nil' cannot be used in context expecting type '${to}'"
+    }
+}
+
+// What is written out goes to something that isn't written so.
+fn said_of_literal(kind: u32, to: String) String {
+    match kind {
+        LIT_INT => return misfit("Int", to, "types")
+        LIT_FLOAT => return misfit("Double", to, "types")
+        LIT_TEXT, LIT_MIXED => return misfit("String", to, "types")
+        LIT_BOOL => return misfit("Bool", to, "types")
+        LIT_NIL => return misfit("", to, "nil")
+        LIT_ARRAY => return "an array literal cannot be used as a value of type '${to}'"
+        LIT_DICTIONARY => return "a dictionary literal cannot be used as a value of type '${to}'"
+        _ => return "a regular expression cannot be used as a value of type '${to}'"
+    }
+}
+
+// What is unwrapped isn't optional.
+fn (w: Program).said_bare(node: u32, type: String) String {
+    match w.node(node).kind {
+        Nk.Force => return "cannot force unwrap value of non-optional type '${type}'"
+        Nk.Chain => return "cannot use optional chaining on non-optional value of type '${type}'"
+        _ => return "initializer for conditional binding must have Optional type, not '${type}'"
+    }
+}
+
+// ---- where a value stands ----
+
+fn (w: Program).role_of(node: u32) Rl {
+    var at: u32 = node
+    for _ in 0..<20 {
+        let up: u32 = w.holding(at)
+        if up == 0 {
+            return Rl.Unknown
+        }
+        let n: Node = w.node(up)
+        match n.kind {
+            Nk.Argument => {
+                let around: Nk = w.node(w.holding(up)).kind
+                if around == Nk.Tuple {
+                    at = w.holding(up)
+                    continue
+                }
+                return Rl.Argument
+            }
+            Nk.Infix, Nk.Prefix, Nk.Postfix => return Rl.Argument
+            Nk.Bind, Nk.ConditionLet => return Rl.Specified
+            Nk.Assign => return Rl.Assigned
+            Nk.Return, Nk.Block => {
+                if w.is_in_closure(up) {
+                    return Rl.Closed
+                }
+                return Rl.Returned
+            }
+            Nk.If, Nk.Guard, Nk.While, Nk.Repeat => return Rl.Condition
+            Nk.Ternary => {
+                if n.a == at {
+                    return Rl.Condition
+                }
+                at = up
+            }
+            Nk.ArrayLiteral => return Rl.Element
+            Nk.DictionaryLiteral => {
+                for i, one in w.p.tree.items(n.a) {
+                    if one == at && i % 2 == 0 {
+                        return Rl.Key
+                    }
+                }
+                return Rl.Value
+            }
+            Nk.Cast => return Rl.Coerced
+            Nk.Parameter => return Rl.Default
+            Nk.EnumItem => return Rl.Raw
+            Nk.Paren, Nk.Try, Nk.Await, Nk.Marked => at = up
+            _ => return Rl.Unknown
+        }
+    }
+    return Rl.Unknown
+}
+
+// The node that has this one as a part of it, or 0
+fn (w: Program).holding(node: u32) u32 {
+    let of: Node = w.node(node)
+    for i, n in w.p.tree.nodes {
+        if n.at > of.at || n.end < of.end || u32(i) == node {
+            continue
+        }
+        if w.has_part(n, node) {
+            return u32(i)
+        }
+    }
+    return 0
+}
+
+fn (w: Program).has_part(n: Node, node: u32) bool {
+    match n.kind {
+        Nk.Argument, Nk.Assign, Nk.Try, Nk.Marked, Nk.Repeat, Nk.Bind, Nk.ConditionLet => {
+            return n.b == node
+        }
+        Nk.Prefix, Nk.Postfix => return n.b == node
+        Nk.Return, Nk.Paren, Nk.Await, Nk.Cast => return n.a == node
+        Nk.Infix => return n.a == node || n.b == node
+        Nk.Ternary => return n.a == node || n.b == node || n.c == node
+        Nk.EnumItem => return n.c == node
+        Nk.Parameter => return w.field(n.c, PA_DEFAULT) == node
+        Nk.If, Nk.Guard, Nk.While => return w.has_item(n.a, node)
+        Nk.ArrayLiteral, Nk.DictionaryLiteral, Nk.Tuple, Nk.Block => return w.has_item(n.a, node)
+        Nk.Call, Nk.Index, Nk.MacroUse => return w.has_item(n.b, node)
+        _ => return false
+    }
+}
+
+fn (w: Program).has_item(list: u32, node: u32) bool {
+    for one in w.p.tree.items(list) {
+        if one == node {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether the nearest thing around a place that has a body is a closure.
+fn (w: Program).is_in_closure(node: u32) bool {
+    let of: Node = w.node(node)
+    var closure = false
+    var from: u32 = 0
+    for n in w.p.tree.nodes {
+        if n.at > of.at || n.end < of.end || n.at < from {
+            continue
+        }
+        match n.kind {
+            Nk.Closure => {
+                closure = true
+                from = n.at
+            }
+            Nk.Function, Nk.Init, Nk.Subscript, Nk.Accessor => {
+                closure = false
+                from = n.at
+            }
+            Nk.Bind => {
+                if n.c != 0 && of.at >= w.node(n.a).end && w.node(n.c).kind == Nk.Body {
+                    closure = false
+                    from = n.at
+                }
+            }
+            _ => {}
+        }
+    }
+    return closure
+}
+
+// ---- names ----
+
+// A name that nobody has, or none that could be called so
+fn (w: mut Program)->said_unfound(n: Node, call: u32) String {
+    if w.s.wrong.len() > 0 {
+        return ""
+    }
+    let first: usize = usize(w->begin_choices())
+    if call != 0 {
+        w->find_name(n.a, n.b, 0)
+    }
+    if w.s.choices.len() > first {
+        let one: Choice = w.s.choices[first]
+        let type: u32 = w->type_of(one.decl)
+        if w.s.choices.len() == first + 1 && w.types.kind(type) == Kd.Function {
+            return w->said_unfit(one.decl, one.decl, type, call - 1)
+        }
+        return "no exact matches in call to ${w.told_call(one.decl)}"
+    }
+    return "cannot find '${w.name_of(n.a)}' in scope"
+}
+
+// `super` where there is none
+fn (w: Program).said_rootless() String {
+    let around: u32 = w.type_around(w.s.ctx)
+    if around == 0 {
+        return "'super' cannot be used outside of class members"
+    }
+    let name: String = w.name_of(w.decl(w.subject(around)).name)
+    if w.decl(w.subject(around)).kind.is_class() {
+        return "'super' cannot be used in class '${name}' because it has no superclass"
+    }
+    return "'super' cannot be used in non-class type '${name}'"
+}
+
+// ---- members ----
+
+// That something has no member of a name, which it was asked for with `.name` alone if `implied`.
+fn (w: mut Program)->said_missing(base: u32, name: u32, implied: bool) String {
+    let text: String = w.name_of(name).clone()
+    if implied {
+        var of: u32 = base
+        for w.unwrapped(of) != 0 {
+            of = w->head(w.unwrapped(of))
+        }
+        return "type '${w->told_type(w->clear(of))}' has no member '${text}'"
+    }
+    let first: u32 = w->begin_choices()
+    if w.types.kind(base) == Kd.Meta {
+        let of: u32 = w->head(w.types.at(base).a)
+        let shown: String = w->told_type(w->clear(of))
+        if of != T_ANY && w.types.kind(of) != Kd.Any {
+            w->look_up(of, name, HOW_PLAIN)
+            if w.s.choices.len() > usize(first) {
+                return "instance member '${text}' cannot be used on type '${shown}'"
+            }
+        }
+        return "type '${shown}' has no member '${text}'"
+    }
+    let shown: String = w->told_type(w->clear(base))
+    if w.types.kind(base) == Kd.Module {
+        return "module '${w.name_of(w.modules[usize(w.types.at(base).a)].name)}' has no member named '${text}'"
+    }
+    let inner: u32 = w.unwrapped(base)
+    if inner != 0 {
+        w->look_up(w->head(inner), name, HOW_PLAIN)
+        if w.s.choices.len() > usize(first) {
+            let wrapped: String = w->told_type(w->clear(inner))
+            return "value of optional type '${shown}' must be unwrapped to refer to member '${text}' of wrapped base type '${wrapped}'"
+        }
+    }
+    w->look_up(w.types->make(Kd.Meta, base, []), name, HOW_STATIC)
+    if w.s.choices.len() > usize(first) {
+        return "static member '${text}' cannot be used on instance of type '${shown}'"
+    }
+    if w.types.kind(base) == Kd.Tuple && name == W_SUBSCRIPT {
+        return "cannot access element using subscript for tuple type '${shown}'; use '.' notation instead"
+    }
+    if name == W_SUBSCRIPT {
+        return "value of type '${shown}' has no subscripts"
+    }
+    if w.types.kind(base) == Kd.Tuple {
+        return "value of tuple type '${shown}' has no member '${text}'"
+    }
+    return "value of type '${shown}' has no member '${text}'"
+}
+
+// `binary operator '+' cannot be applied to operands of type 'String' and 'Int'`
+fn (w: mut Program)->said_operator(name: u32, call: CallInfo) String {
+    let sign: String = w.name_of(name).clone()
+    let first: usize = usize(call.first)
+    let left: String = w->told_type(w->clear(w.s.args[first].type))
+    if call.count < 2 {
+        return "unary operator '${sign}' cannot be applied to an operand of type '${left}'"
+    }
+    let right: String = w->told_type(w->clear(w.s.args[first + 1].type))
+    if left == right {
+        return "binary operator '${sign}' cannot be applied to two '${left}' operands"
+    }
+    return "binary operator '${sign}' cannot be applied to operands of type '${left}' and '${right}'"
+}
+
+// `struct 'main.S'`, `type 'T'`
+fn (w: mut Program)->told_whole(type: u32) String {
+    let text: String = w->told_type(type)
+    if w.types.kind(type) != Kd.Nominal {
+        return "type '${text}'"
+    }
+    let decl: u32 = w.types.at(type).a
+    let module: String = w.name_of(w.modules[usize(w.module_of(decl))].name)
+    return "${w.told_kind(decl)} '${module}.${text}'"
+}
+
+// ---- arguments ----
+
+// Why the arguments of a call can't go to the parameters of the one function that is meant: some
+// are missing, too many, or have the wrong labels. `who` is what is called, and `decl` the same if
+// its parameters have names.
+fn (w: mut Program)->said_unfit(who: u32, decl: u32, type: u32, call: u32) String {
+    let info: CallInfo = w.s.calls[usize(call)]
+    let first: usize = usize(w.decl(decl).info)
+    let count: usize = w.types.arity(type)
+    var given = List<u32>.new()
+    for i in 0..<usize(info.count) {
+        given->push(w.s.args[usize(info.first) + i].label)
+    }
+    var wanted = List<u32>.new()
+    var spare = List<bool>.new()
+    var needed: usize = 0
+    for i in 0..<count {
+        var label: u32 = 0
+        var has: bool = (w.types.param_flags(type, i) & (ARG_VARIADIC | ARG_PACK)) != 0
+        if decl != 0 {
+            label = w.params[first + i].label
+            has = has || w.params[first + i].value != 0
+        }
+        wanted->push(label)
+        spare->push(has)
+        if !has {
+            needed += 1
+        }
+    }
+    let apart: String = w->said_tuples(who, type, info)
+    if apart != "" {
+        return apart
+    }
+    if given.len() > 0 && w.s.args[usize(info.first) + given.len() - 1].trailing {
+        // What a closure after the brackets would have for a label isn't said.
+        if given.len() > count {
+            return "extra trailing closure passed in call"
+        }
+        return "no exact matches in call to ${w.told_call(who)}"
+    }
+    let before: String = w.said_order(given, wanted)
+    if before != "" {
+        return before
+    }
+    if given.len() > count && !spare.contains(true) {
+        return w.said_extra(given, wanted)
+    }
+    if given.len() < needed {
+        return w.said_absent(given, wanted, spare)
+    }
+    if given.len() == count {
+        return w.said_labels_of(given, wanted)
+    }
+    for label in given {
+        if label != 0 && !wanted.contains(label) {
+            return "extra argument '${w.name_of(label)}' in call"
+        }
+    }
+    let absent: String = w.said_absent(given, wanted, spare)
+    if absent != "" {
+        return absent
+    }
+    return "no exact matches in call to ${w.told_call(who)}"
+}
+
+// Several values where one that has them all is taken, or the other way round
+fn (w: mut Program)->said_tuples(who: u32, type: u32, info: CallInfo) String {
+    let count: usize = w.types.arity(type)
+    let first: usize = usize(info.first)
+    if count == 1 && info.count > 1 {
+        let one: u32 = w->clear(w.types.param(type, 0))
+        for i in 0..<usize(info.count) {
+            if w.s.args[first + i].label != 0 || w.s.args[first + i].trailing {
+                return ""
+            }
+        }
+        if w.types.kind(one) == Kd.Tuple && u32(w.types.at(one).count) == 2 * info.count {
+            return "${w.told_call(who)} expects a single parameter of type '${w->told_type(one)}'"
+        }
+        return ""
+    }
+    if count < 2 || info.count != 1 || w.s.args[first].label != 0 {
+        return ""
+    }
+    let one: u32 = w->clear(w.s.args[first].type)
+    if w.types.kind(one) != Kd.Tuple || usize(w.types.at(one).count) != 2 * count {
+        return ""
+    }
+    var text = "${w.told_call(who)} expects ${count} separate arguments"
+    if w.node(w.s.args[first].node).kind == Nk.Tuple {
+        text->append("; remove extra parentheses to change tuple into separate arguments")
+    }
+    return text
+}
+
+// Two that stand the wrong way round: `f(b: 1, a: 2)`
+fn (w: Program).said_order(given: List<u32>, wanted: List<u32>) String {
+    var last: usize = 0
+    var above: u32 = 0
+    for i, label in given {
+        if label == 0 {
+            // `f(x: 1, 2)` of `f(_:x:)`
+            if above != 0 && i < wanted.len() && !wanted[last..].contains(0) {
+                return "unnamed argument #${i + 1} must precede argument '${w.name_of(above)}'"
+            }
+            continue
+        }
+        let at: ?usize = wanted.index_of(label)
+        if at == null {
+            return ""
+        }
+        if at < last {
+            return "argument '${w.name_of(label)}' must precede argument '${w.name_of(above)}'"
+        }
+        last = at
+        above = label
+    }
+    return ""
+}
+
+fn (w: Program).said_extra(given: List<u32>, wanted: List<u32>) String {
+    let count: usize = wanted.len()
+    if given.len() > count + 1 {
+        var places = ""
+        for i in count..<given.len() {
+            if i > count {
+                places->append(", ")
+            }
+            places->append("#${i + 1}")
+        }
+        return "extra arguments at positions ${places} in call"
+    }
+    // The first that no parameter is left for
+    var p: usize = 0
+    for label in given {
+        if p < count && wanted[p] == label {
+            p += 1
+        } else if label != 0 {
+            return "extra argument '${w.name_of(label)}' in call"
+        } else {
+            break
+        }
+    }
+    return "extra argument in call"
+}
+
+fn (w: Program).said_absent(given: List<u32>, wanted: List<u32>, spare: List<bool>) String {
+    var missing = List<String>.new()
+    var i: usize = 0
+    for p, label in wanted {
+        if i < given.len() && given[i] == label {
+            i += 1
+        } else if !spare[p] {
+            if label == 0 {
+                missing->push("#${p + 1}")
+            } else {
+                missing->push("'${w.name_of(label)}'")
+            }
+        }
+    }
+    if missing.len() == 0 {
+        return ""
+    }
+    if missing.len() == 1 {
+        return "missing argument for parameter ${missing[0]} in call"
+    }
+    var all = ""
+    for k, one in missing {
+        if k > 0 {
+            all->append(", ")
+        }
+        all->append(one)
+    }
+    return "missing arguments for parameters ${all} in call"
+}
+
+// As many as there are parameters, but not with their labels
+fn (w: Program).said_labels_of(given: List<u32>, wanted: List<u32>) String {
+    var missing: u32 = 0
+    var extra: u32 = 0
+    var wrong: u32 = 0
+    var lone = ""
+    for i, label in given {
+        if label == wanted[i] {
+            continue
+        }
+        if label == 0 {
+            missing += 1
+            lone->append("${w.name_of(wanted[i])}:")
+        } else if wanted[i] == 0 {
+            extra += 1
+            lone->append("${w.name_of(label)}:")
+        } else {
+            wrong += 1
+            for k in (i + 1)..<wanted.len() {
+                if wanted[k] == wanted[i] || wanted[k] != label {
+                    continue
+                }
+                if given.contains(wanted[i]) {
+                    return "argument '${w.name_of(wanted[i])}' must precede argument '${w.name_of(label)}'"
+                }
+            }
+        }
+    }
+    let many: bool = missing + extra + wrong > 1
+    var s = ""
+    if many {
+        s = "s"
+    }
+    if wrong == 0 && extra == 0 {
+        return "missing argument label${s} '${lone}' in call"
+    }
+    if wrong == 0 && missing == 0 {
+        return "extraneous argument label${s} '${lone}' in call"
+    }
+    let have: String = w.labels_told(given)
+    return "incorrect argument label${s} in call (have '${have}', expected '${w.labels_told(wanted)}')"
+}
+
+fn (w: Program).labels_told(labels: List<u32>) String {
+    var out = ""
+    for one in labels {
+        if one == 0 {
+            out->append("_:")
+        } else {
+            out->append("${w.name_of(one)}:")
+        }
+    }
+    return out
+}
+
+// `instance method 'f'`, `initializer`
+fn (w: Program).told_call(decl: u32) String {
+    match w.decl(decl).kind {
+        Dk.Init, Dk.Subscript => return w.told_kind(decl)
+        Dk.Missing => return "closure"
+        _ => {}
+    }
+    return "${w.told_kind(decl)} '${w.name_of(w.decl(decl).name)}'"
+}

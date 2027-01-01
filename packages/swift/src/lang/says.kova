@@ -329,8 +329,26 @@ fn (w: mut Program)->tell_type(out: mut String, type: u32) {
             w->tell_type(mut out, t.a)
         }
         Kd.Opened => w->tell_type(mut out, t.a)
+        Kd.Var => out->append(w->told_open(type))
         _ => w->show_into(mut out, type, AS_WRITTEN)
     }
+}
+
+// What isn't known yet is `_`, and what was written out is what it is by itself.
+fn (w: mut Program)->told_open(type: u32) String {
+    let at: usize = usize(w.types.at(type).a)
+    if at < usize(w.s.base) || at - usize(w.s.base) >= w.s.infos.len() {
+        return "_"
+    }
+    let info: VarInfo = w.info(type)
+    if info.kind != V_LITERAL || u32(info.lit) == LIT_ARRAY || u32(info.lit) == LIT_DICTIONARY {
+        return "_"
+    }
+    let plain: u32 = w->default_type(type)
+    if plain == 0 || w.types.has(plain, HAS_VAR) {
+        return "_"
+    }
+    return w->told_type(plain)
 }
 
 fn (w: mut Program)->tell_function(out: mut String, type: u32, t: Ty) {

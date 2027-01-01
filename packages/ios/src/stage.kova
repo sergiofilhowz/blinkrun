@@ -173,16 +173,23 @@ fn (o: Order).profile_file(io: std::Io) String!Failure {
 
 // A picture of the app, after steps that fingers and keys do in it
 pub fn (o: Order).run_shot(io: std::Io) u8!Failure {
+    if o.home != "" {
+        return try o.take_shot(try absolute(o.home, io), io)
+    }
+    workers::listen()
+    let homes: Homes = try make_homes(io)
+    let code: ?u8 = try homes.look_after(io)
+    if code == null {
+        return try o.take_shot(homes.path, io)
+    }
+    return code
+}
+
+fn (o: Order).take_shot(home: String, io: std::Io) u8!Failure {
     let plan: project::Plan = try o.read_app(io)
     try take_folder(o.output, io)
     let built: Built = try build_app(plan, o.output, io)
     let file: String = try absolute(o.file, io)
-    var home: String = o.home.clone()
-    let own_home: bool = home != ""
-    if !own_home {
-        home = "${env::get("TMPDIR", io) ?? "/tmp"}/blinkrun-ios-${workers::own_id()}"
-    }
-    home = try absolute(home, io)
     try make_home(home, io)
     var around: List<String> = o.variables.clone()
     around->push("BLINKRUN_STAGE=shot")
@@ -197,14 +204,7 @@ pub fn (o: Order).run_shot(io: std::Io) u8!Failure {
     }
     around->push("BLINKRUN_STEPS=${steps}")
     let profile: String = try o.profile_file(io)
-    let code: u8!Failure = (own built).open(home, around, profile, null, io)
-    if !own_home {
-        try remove_folder(home, io)
-    }
-    if code.error != null {
-        return code.error
-    }
-    return code
+    return try (own built).open(home, around, profile, null, io)
 }
 
 const USUAL_PORT: u16 = 4270

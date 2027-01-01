@@ -33,6 +33,7 @@ import text::utf16
 //   17 which way the paragraph runs (0 as its first letter says, 1 to the right, 2 to the left),
 //     text: for each UTF-16 unit its level, odd for what runs to the left, and above the eight bits
 //     of that what is written there instead, such as a bracket that opens the other way
+//   18 what is asked of a system's symbol, its name: symbols.kova has both
 // screen.kova has more, for an app that is in the same memory.
 
 // Numbers have four bytes, little-endian.
@@ -198,6 +199,7 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
             }
         }
         17 => return levels_of(word_at(bytes, 0), utf8::replace_invalid(rest_of(bytes, 4)))
+        ASKS_SYMBOL => return symbol(bytes)
         _ => problem.* = "no such request: ${kind}"
     }
     return List<u8>.new()

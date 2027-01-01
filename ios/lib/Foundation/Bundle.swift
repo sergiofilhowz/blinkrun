@@ -73,7 +73,9 @@ open class Bundle: NSObject, @unchecked Sendable {
     }()
     open var developmentLocalization: String? { infoDictionary?["CFBundleDevelopmentRegion"] as? String }
     open lazy var preferredLocalizations: [String] = {
-        let all = localizations.filter { $0 != "Base" }, found = Bundle.preferredLocalizations(from: all)
+        // What is in Base is in the language that the app was written in, and there is no folder for that one then.
+        let own = localizations.contains("Base") ? developmentLocalization.map { [$0] } ?? [] : []
+        let all = localizations.filter { $0 != "Base" }, found = Bundle.preferredLocalizations(from: own.filter { !all.contains($0) } + all)
         return found.isEmpty ? developmentLocalization.map { [$0] } ?? [] : found
     }()
     open class func preferredLocalizations(from all: [String]) -> [String] { preferredLocalizations(from: all, forPreferences: nil) }

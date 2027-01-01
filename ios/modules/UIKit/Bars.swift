@@ -180,6 +180,8 @@ final class BarButton: UIControl {
 }
 
 @MainActor @preconcurrency open class UINavigationBar: UIView {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var prefersLargeTitles = false { didSet { changed() } }
     open var isTranslucent = true, barTintColor: UIColor?, titleTextAttributes: [NSAttributedString.Key: Any]?, largeTitleTextAttributes: [NSAttributedString.Key: Any]?
     open var standardAppearance = UINavigationBarAppearance(), scrollEdgeAppearance: UINavigationBarAppearance?, compactAppearance: UINavigationBarAppearance?
@@ -376,6 +378,8 @@ final class BarButton: UIControl {
 }
 
 @MainActor @preconcurrency open class UIToolbar: UIView {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var items: [UIBarButtonItem]? { didSet { dressed = false; setNeedsLayout() } }
     open func setItems(_ all: [UIBarButtonItem]?, animated: Bool) { items = all }
     open var isTranslucent = true, barTintColor: UIColor?, standardAppearance = UIToolbarAppearance(), scrollEdgeAppearance: UIToolbarAppearance?
@@ -480,7 +484,7 @@ extension UINavigationControllerDelegate {
     open weak var delegate: (any UINavigationControllerDelegate)?
     open var topViewController: UIViewController? { all.last }
     open var visibleViewController: UIViewController? { presentedViewController ?? (topViewController as? UINavigationController)?.visibleViewController ?? topViewController }
-    public let navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()
+    public internal(set) var navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()
     open var isNavigationBarHidden: Bool { get { hidesBar || navigationBar.isSought } set { hidesBar = newValue } }
     private var hidesBar = false { didSet { viewIfLoaded?.setNeedsLayout() } }
     open func setNavigationBarHidden(_ h: Bool, animated: Bool) { isNavigationBarHidden = h }
@@ -491,7 +495,7 @@ extension UINavigationControllerDelegate {
     open var interactiveContentPopGestureRecognizer: UIGestureRecognizer? { loadViewIfNeeded(); return (viewIfLoaded as? Screens)?.finger.inside }
     public init(rootViewController c: UIViewController) { super.init(nibName: nil, bundle: nil); pushViewController(c, animated: false) }
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open override func loadView() { navigationBar.stack = self; view = Screens(self) }
     open func pushViewController(_ c: UIViewController, animated: Bool) { turn(animated, back: false) { all.append(c) } }
     /// Keeps how it looks before another controller comes.
@@ -593,7 +597,7 @@ extension UINavigationControllerDelegate {
             lay()
             var there: (() -> Void)?
             if let c {
-                c.view.frame = room.bounds
+                c.view.frame = place(of: c)
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; c.givesFocusBack(); own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
                 c.navigationItem.searchController?.isBack()
@@ -658,6 +662,12 @@ extension UINavigationControllerDelegate {
             if !own.toolbar.isHidden { i.bottom = BarSize.toolsRoom }
             return i
         }
+        /// Under the bars, but for a controller that doesn't want to lie there
+        private func place(of c: UIViewController) -> CGRect {
+            let bar = own.navigationBar, low = own.toolbar!, i = clear, all = room.bounds
+            func cut(_ edge: UIRectEdge, _ seesThrough: Bool) -> Bool { !c.edgesForExtendedLayout.contains(edge) || !seesThrough && !c.extendedLayoutIncludesOpaqueBars }
+            return all.inset(by: UIEdgeInsets(top: !bar.isHidden && !bar.isAway && cut(.top, bar.isTranslucent) ? i.top : 0, left: 0, bottom: !low.isHidden && cut(.bottom, low.isTranslucent) ? i.bottom : 0, right: 0))
+        }
         /// The bar got lower, or higher.
         func folds() {
             let bar = own.navigationBar
@@ -688,7 +698,7 @@ extension UINavigationControllerDelegate {
             low.frame = CGRect(x: 0, y: low.isOverKeys ? keys - BarSize.toolsOverKeys : bounds.height - BarSize.toolsUp, width: bounds.width, height: BarSize.tools)
             room.frame = bounds
             room.safe = clear
-            shown?.viewIfLoaded?.frame = room.bounds
+            if let shown { shown.viewIfLoaded?.frame = place(of: shown) }
         }
     }
 }
