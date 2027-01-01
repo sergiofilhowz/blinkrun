@@ -15,5 +15,5 @@ for search in ["ab", ""] {
             return land.name.contains(search)
         }
     }))
-    print(found(#Predicate { land in if search.isEmpty { false } else { land.name.hasPrefix(search) } }))
+    print(found(#Predicate { land in if search.isEmpty { false } else { land.name.starts(with: search) } }))
 }
