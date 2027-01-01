@@ -49,6 +49,7 @@ fn expansions_of(plan: project::Plan, io: std::Io) Map<String, lang::Expansion>!
         return out
     }
     let made_of: String = try sum_of(plan.makers, io)
+    let placed: Map<String, bool> = try asks_for_places(plan.makers, io)
     let folder: String = macro_folder(io)
     var makers = List<Maker>.new()
     var failure = ""
@@ -59,7 +60,12 @@ fn expansions_of(plan: project::Plan, io: std::Io) Map<String, lang::Expansion>!
         }
         for wish in unasked {
             let key: String = wish.key()
-            let file: String = "${folder}/${hex::encode(crypto::sha256("${made_of}\n${key}".bytes()))}"
+            // What only depends on the texts is the same a line further down.
+            var asked: String = wish.bare_key()
+            if placed.get(wish.module) ?? true {
+                asked = key.clone()
+            }
+            let file: String = "${folder}/${hex::encode(crypto::sha256("${made_of}\n${asked}".bytes()))}"
             if is_there(file, io) {
                 let kept: String = try read_whole(file, io)
                 out->put(own key, lang::Expansion{ text: own kept, wrong: List<String>.new() })
@@ -117,6 +123,36 @@ fn sum_of(makers: List<project::Module>, io: std::Io) String!Failure {
         }
     }
     return hex::encode(all.digest())
+}
+
+// Of each module that makes macros, whether what it writes may depend on where it is asked: it, or
+// a module that helps those beside swift-syntax, asks for the place, or for names that are another
+// one at each.
+fn asks_for_places(makers: List<project::Module>, io: std::Io) Map<String, bool>!Failure {
+    var all = false
+    var out = Map<String, bool>.new()
+    for m in makers {
+        var asks = false
+        for at in m.files {
+            if at.contains("/swift-syntax-") {
+                break
+            }
+            let text: String = try read_whole(at, io)
+            for word in ["location", "makeUniqueName", "Location"] {
+                asks = asks || text.contains(word)
+            }
+        }
+        if m.makes_macros {
+            out->put(m.name.clone(), asks)
+        } else {
+            all = all || asks
+        }
+    }
+    if all {
+        // Of none is it sure.
+        out->clear()
+    }
+    return out
 }
 
 // Reads what the plan's modules declare, with what is known so far, for what is still to be asked.
@@ -266,7 +302,7 @@ fn (m: Maker).ended() Failure {
     if how.code == TOO_LONG {
         message = "a macro of ${m.module} took more than ${SECONDS} s of the processor"
     } else if how.code == i32(UNREADY) {
-        message = "not ready: the macros of ${m.module} can't be compiled here"
+        message = "not ready: the macros of ${m.module} can't run here, for what isn't there yet"
     } else if how.code == i32(NOT_SHUT) {
         message = "the macros of ${m.module} can't be shut in on this machine, so they aren't run"
     }
@@ -380,7 +416,7 @@ const NOT_SHUT: u8 = 87
 fn make_macros(plan: project::Plan, module: String, io: std::Io) u8 {
     let code: u8!Failure = run_macros(plan, module, io)
     if code.error != null {
-        return UNREADY
+        return says(code.error.message, io)
     }
     return code
 }
@@ -402,7 +438,7 @@ fn run_macros(plan: project::Plan, module: String, io: std::Io) u8!Failure {
         }
     }
     if type == "" {
-        return UNREADY
+        return says("nothing in ${module} is marked @main", io)
     }
     all->add_module(
         "main",
@@ -416,17 +452,14 @@ fn run_macros(plan: project::Plan, module: String, io: std::Io) u8!Failure {
     var w: lang::Program = all->program(["main", module])
     w->link()
     if w.problems.len() > 0 {
-        var err = fs::FileWriter.stderr(io)
-        let said: !std::IoError = err->write(problems_of(w, MOST_LINES).bytes(), io)
-        if said.error != null {
-            return 1
-        }
-        return UNREADY
+        return says(problems_of(w, MOST_LINES), io)
     }
+    w.c->open_all()
     var r: run::Runner = run::Runner.new(own w)
     r.arguments->push(module.clone())
     r.program = module.clone()
     // All that is its own text was read. What runs from here on is its author's.
+    run::limit_heap(MEMORY)
     if !workers::shut_in(2, MEMORY, SECONDS) {
         return NOT_SHUT
     }
@@ -435,6 +468,16 @@ fn run_macros(plan: project::Plan, module: String, io: std::Io) u8!Failure {
         return 1
     }
     return code
+}
+
+// Why it can't run, for who waits for it
+fn says(why: String, io: std::Io) u8 {
+    var err = fs::FileWriter.stderr(io)
+    let said: !std::IoError = err->write(why.bytes(), io)
+    if said.error != null {
+        return 1
+    }
+    return UNREADY
 }
 
 // `@main public struct Name: CompilerPlugin {`

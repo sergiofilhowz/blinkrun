@@ -16,6 +16,9 @@ pub struct Plugin {
     pub module: String,
     pub type: String,
     roles: List<Role>,
+    // The type of an expression that it writes, as its declaration says it. Empty where that is
+    // only known from what it is given.
+    gives: String,
 }
 
 pub struct Wish {
@@ -88,6 +91,10 @@ fn (w: mut Program)->note_plugins(list: u32) {
                 }
             }
         }
+        var gives = ""
+        if w.field(n.c, FN_GENERICS) == 0 {
+            gives = w.source_of(w.field(n.c, FN_RESULT))
+        }
         w.plugins->put(
             n.a,
             Plugin{
@@ -95,6 +102,7 @@ fn (w: mut Program)->note_plugins(list: u32) {
                 module: own module,
                 type: own type,
                 roles: own roles,
+                gives: own gives,
             },
         )
     }
@@ -167,7 +175,7 @@ fn (w: mut Program)->expand_file(block: u32, module: u32, path: String, from: u3
     var all: List<u32> = w->expand_list(w.node(block).a, top, mut late, module, path)
     // Extensions go to the file, wherever the type stands that they are of.
     all->append(own late)
-    if all.len() != w.p.tree.count(w.node(block).a) {
+    if !w.is_list(w.node(block).a, all) {
         w.p.tree.nodes[usize(block)].a = w.p.tree->list(all)
     }
 }
@@ -204,6 +212,19 @@ fn (w: mut Program)->expand_list(
         out->append(w->expand_at(item, around, mut late, module, path))
     }
     return out
+}
+
+// Whether a list is as it was: one macro may have written one declaration.
+fn (w: Program).is_list(list: u32, all: List<u32>) bool {
+    if w.p.tree.count(list) != all.len() {
+        return false
+    }
+    for i, one in all {
+        if w.p.tree.item(list, i) != one {
+            return false
+        }
+    }
+    return true
 }
 
 fn (p: Plugin).role(kind: String) ?Role {
@@ -265,19 +286,13 @@ fn (w: Program).source_of(node: u32) String {
 
 // What is asked, in one text: another question has another one.
 pub fn (q: Wish).key() String {
+    return "${q.bare_key()}\n${q.file} ${q.line}:${q.column}"
+}
+
+// The same wherever it is asked
+pub fn (q: Wish).bare_key() String {
     var out = ""
-    for part in [
-        q.module,
-        q.type,
-        q.name,
-        q.role,
-        q.use,
-        q.decl,
-        q.around,
-        q.extended,
-        q.file,
-        "${q.line}:${q.column}",
-    ] {
+    for part in [q.module, q.type, q.name, q.role, q.use, q.decl, q.around, q.extended] {
         out->append("${part.len()} ${part}\n")
     }
     for one in q.conformances {
@@ -296,6 +311,7 @@ fn (w: mut Program)->expanded(wish: Wish, use: u32) ?String {
     let got: ?Expansion = w.expansions.get(key).clone()
     if got == null {
         w->ask_once(wish, key)
+        w.answered->put(use, false)
         return null
     }
     for one in got.wrong {
@@ -413,6 +429,7 @@ fn (w: mut Program)->expand_at(
         if plugin == null {
             continue
         }
+        w.answered->put(use, w.answered.get(use) ?? true)
         for role in plugin.roles {
             var wish: Wish = w.wish(plugin, role.kind, use, item, around, module, path)
             match role.kind {
@@ -450,7 +467,7 @@ fn (w: mut Program)->expand_at(
         let record: u32 = w.node(item).c
         let members: u32 = w.field(record, TY_MEMBERS)
         let all: List<u32> = w->expand_list(members, within, mut late, module, path)
-        if all.len() != w.p.tree.count(members) {
+        if !w.is_list(members, all) {
             let list: u32 = w.p.tree->list(all)
             w.p.tree.lists[usize(record) + 1 + TY_MEMBERS] = list
         }
@@ -486,6 +503,30 @@ fn (w: Program).plugged(item: u32) List<u32> {
         }
     }
     return out
+}
+
+// Macros at what a body declares aren't expanded: says so, also of what is in a type there.
+fn (w: mut Program)->say_local_plugins(item: u32) {
+    if w.plugins.len() == 0 {
+        return
+    }
+    for use in w.plugged(item) {
+        if w.answered.get(use) == null {
+            w.answered->put(use, true)
+            w->problem(
+                use,
+                "not ready: the macro '${w.name_of(w.node(use).a)}' at a declaration in a body",
+            )
+        }
+    }
+    match w.node(item).kind {
+        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor => {
+            for x in List<u32>.from(w.p.tree.items(w.field(w.node(item).c, TY_MEMBERS))) {
+                w->say_local_plugins(x)
+            }
+        }
+        _ => {}
+    }
 }
 
 fn (w: Program).inherits_by_name(item: u32, name: String) bool {
@@ -529,7 +570,12 @@ fn (w: mut Program)->add_accessors(wish: Wish, use: u32, item: u32) {
         return
     }
     let bind: u32 = w.p.tree.item(w.node(item).a, 0)
-    let range: [2]u32 = w.p->graft("{ ${text} }", use)
+    // It has braces where the variable had none.
+    var block: String = text.trim().clone()
+    if !block.starts_with("{") {
+        block = "{ ${text} }"
+    }
+    let range: [2]u32 = w.p->graft(block, use)
     let list: u32 = w.p->accessors_at(range[0], range[1])
     w->say_failure()
     var all: List<u32> = List<u32>.from(w.p.tree.items(w.node(bind).c))
@@ -611,7 +657,12 @@ fn (w: mut Program)->expand_use(node: u32, n: Node) bool {
     if text == null {
         return false
     }
-    let range: [2]u32 = w.p->graft(text, node)
+    var whole: String = text.clone()
+    if plugin.gives != "" && !plugin.gives.starts_with("some ") {
+        // It is of that type also where what was written could be of others, as a number can.
+        whole = "(${text}\n) as ${plugin.gives}"
+    }
+    let range: [2]u32 = w.p->graft(whole, node)
     let made: u32 = w.p->expression_at(range[0], range[1])
     if w.p.failure != null {
         w->say_failure()

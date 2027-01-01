@@ -1450,6 +1450,7 @@ fn (w: mut Program)->declare_local(node: u32) u32 {
     }
     let file: u32 = w.decl(w.s.ctx).file
     var id: u32 = 0
+    w->say_local_plugins(node)
     match w.node(node).kind {
         Nk.Function => {
             id = w->declare_plain(node, w.s.ctx, file)
@@ -1988,6 +1989,7 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
 }
 
 fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
+    w->say_local_plugins(node)
     w->check_vars(node, false, false)
     if w.node(node).b != 0 && w.has_wrapper(w.node(node).b) {
         w->unwrap_locals(node, scope)

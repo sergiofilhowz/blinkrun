@@ -428,6 +428,8 @@ pub struct Program {
     plugins: Map<u32, Plugin>,
     pub expansions: Map<String, Expansion>,
     pub unasked: List<Wish>,
+    // The attributes of macros that were looked at, and whether all was answered
+    answered: Map<u32, bool>,
     pub types: Types,
     pub decls: List<Decl>,
     pub params: List<ParamInfo>,
@@ -659,6 +661,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         plugins: Map<u32, Plugin>.new(),
         expansions: Map<String, Expansion>.new(),
         unasked: List<Wish>.new(),
+        answered: Map<u32, bool>.new(),
         types: Types.new(),
         decls: List<Decl>.new(),
         params: List<ParamInfo>.new(),
