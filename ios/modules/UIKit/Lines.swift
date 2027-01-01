@@ -16,7 +16,7 @@ import CoreGraphics
     }
     /// `width` is without the spaces it was broken at, `full` with them. `hyphen` is where the one stands that a cut word ends in; `ending` how a paragraph ends
     /// that has one line because its style says so.
-    public struct Line { public var range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, full: CGFloat, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?; public var baseline: CGFloat { top + height - below } }
+    public struct Line { public var range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, full: CGFloat, under: CGFloat, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?; public var baseline: CGFloat { top + height - below } }
     /// A part of a row that no shape is in, from one x to another.
     public struct Space { public var from: CGFloat, to: CGFloat; public init(from: CGFloat, to: CGFloat) { (self.from, self.to) = (from, to) } }
     /// How high a text says that its lines are, whatever its fonts do: so many points, or so many times the size of the letters and so much more.
@@ -29,6 +29,8 @@ import CoreGraphics
         public var pad: CGFloat = 0, sharesRows = false
         /// Whether a paragraph that is read from the right stands there, as where one writes. Words that are only shown stand where others do.
         public var sides = false
+        /// Whether the room counts that a font by name wants between lines, which is then under the last one too. It does where one writes, not in words that are only shown.
+        public var leads = false
         /// Where letters after a tab stand: at the next of these places, or after the last of them at so many times a width.
         public var stops: [(at: CGFloat, alignment: NSTextAlignment, ends: CharacterSet?)] = Self.usual, interval: CGFloat = 0
         /// How much of a line has words when the next one isn't cut in two, for paragraphs that don't say it themselves and for this one.
@@ -52,7 +54,7 @@ import CoreGraphics
         /// As a paragraph says that isn't the first, in the same room.
         func of(_ p: NSParagraphStyle?) -> Way {
             var w = Way(p)
-            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.isLabel, w.isNewer, w.usualHyphens) = (width, lines, pitch, around, pad, sharesRows, sides, isLabel, isNewer, usualHyphens)
+            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.leads, w.isLabel, w.isNewer, w.usualHyphens) = (width, lines, pitch, around, pad, sharesRows, sides, leads, isLabel, isNewer, usualHyphens)
             if w.hyphens == 0 { w.hyphens = usualHyphens }
             if isLabel { w.ending = nil; if p == nil { w.strategy = .standard } }
             return w
@@ -79,8 +81,8 @@ import CoreGraphics
         advances = Self.advances(units, runs, ways)
         if let hidden { for i in units.indices where hidden[i] { advances[i] = 0 } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
-        var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, size: CGFloat)] = [], end = 0
-        for r in runs { end += r.count; let f = r.tall ?? r.font; fonts.append((end, max(f.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(f.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), f.leadingOfFile, f.size)) }
+        var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, isSystem: Bool, size: CGFloat)] = [], end = 0
+        for r in runs { end += r.count; let f = r.tall ?? r.font; fonts.append((end, max(f.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(f.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), f.isSystem || way.leads ? f.leadingOfFile : 0, f.isSystem, f.size)) }
         var at = 0, start = 0, top: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true, room = CGFloat.infinity, row: [Space] = [], rowTop: CGFloat = 0, bottom: CGFloat = 0
         /// How each line lies in its room, whose right end is at `edge`.
         var lying: [(alignment: NSTextAlignment, edge: CGFloat, last: Bool)] = []
@@ -91,8 +93,8 @@ import CoreGraphics
             // Of several lines, the blanks at the end of a paragraph count for nothing; those of the only line count as its letters do.
             wide = max(wide, min(way.width, indent + (last && !(from == 0 && end == units.count) ? width : more)))
             while run < fonts.count - 1, fonts[run].end <= from { run += 1 }
-            var (up, down, lead, size): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, fonts.isEmpty ? 0 : -.infinity, 0), i = run
-            while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); size = max(size, fonts[i].size); if fonts[i].end >= to { break }; i += 1 }
+            var (up, down, lead, under, size): (CGFloat, CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, fonts.isEmpty ? 0 : -.infinity, 0, 0), i = run
+            while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); if !fonts[i].isSystem { under = max(under, fonts[i].leading) }; size = max(size, fonts[i].size); if fonts[i].end >= to { break }; i += 1 }
             var h = up + down, below = down
             if way.multiple > 0 { h *= way.multiple }
             if way.least > 0 { h = max(h, way.least) }
@@ -100,15 +102,15 @@ import CoreGraphics
             // The letters stand as far from the top as they are large, and what is under them gets smaller or larger.
             if let pitch = way.pitch {
                 switch pitch { case .exact(let p): h = p; case .sizes(let k, let more): h = k * size + more }
-                (below, lead) = (h - size, 0)
+                (below, lead, under) = (h - size, 0, 0)
             }
             if fresh, from > 0 { top += way.before }
-            // What a paragraph says is between its lines takes the place of what the font does.
-            let gap = (way.spacing > 0 ? max(lead, way.spacing) : lead) + (last ? way.after : 0)
-            lines.append(Line(range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, full: max(width, min(more, room)), space: row.first, hyphen: hyphen, ending: ending))
+            // What a paragraph says is between its lines takes the place of what the system's font does, and comes to what another one does.
+            let gap = (way.spacing > 0 ? max(lead, under + way.spacing) : lead) + (last ? way.after : 0)
+            lines.append(Line(range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, full: max(width, min(more, room)), under: under, space: row.first, hyphen: hyphen, ending: ending))
             lying.append((way.alignment, (row.first?.from ?? 0) + indent + room - 0.001, last))
             widest = max(widest, lines.last!.x + width)
-            bottom = max(bottom, top + h)
+            bottom = max(bottom, top + h + under)
             rowTop = max(rowTop, top + h + gap)
             if row.count > 1, way.sharesRows || !last { row.removeFirst(); return }
             (top, row, rowTop) = (rowTop, [], 0)
@@ -356,7 +358,7 @@ extension NSAttributedString {
     /// The language whose hyphens words have that say none.
     @MainActor private static let spoken = Locale.preferredLanguages.first ?? "en"
     /// The lines of this text in a width, by what its letters say of themselves.
-    @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .systemFont(ofSize: 12), hidden: [Bool]? = nil, _ more: (inout TextLines.Way) -> Void = { _ in }) -> TextLines {
+    @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .bare, hidden: [Bool]? = nil, _ more: (inout TextLines.Way) -> Void = { _ in }) -> TextLines {
         let units = Array(string.utf16)
         var runs: [TextLines.Run] = [], styles: [(end: Int, style: NSParagraphStyle?)] = [], at = 0, way = TextLines.Way(units.isEmpty ? nil : attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         while at < units.count {
@@ -387,7 +389,10 @@ extension NSParagraphStyle: ParagraphSaying {
         l.isLeftward = baseWritingDirection == .rightToLeft
         (l.first, l.head, l.tail, l.multiple) = (firstLineHeadIndent, headIndent, tailIndent, lineHeightMultiple)
         (l.least, l.most, l.spacing, l.after, l.before) = (minimumLineHeight, maximumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore)
+        l.tabs = tabStops.map { $0.alignment == .right || $0.alignment == .center ? nil : $0.location }
+        l.every = defaultTabInterval
         return l
     }
 }
 extension UIColor: CoreColored {}
+extension NSShadow: CoreShaded { @_spi(Modules) public nonisolated var cast: (offset: CGSize, blur: CGFloat, color: CGColor) { (shadowOffset, shadowBlurRadius, (shadowColor as? UIColor)?.cgColor ?? shadowColor.map { $0 as! CGColor } ?? CGColor(gray: 0, alpha: 1 / 3)) } }

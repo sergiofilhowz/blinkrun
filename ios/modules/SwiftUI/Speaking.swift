@@ -181,6 +181,11 @@ extension Marked {
             let all = own.spoken()
             if all.count == 2, let v = all.first as? Voiced { v.accessibilityValue = values[0] as? String; v.more = v.more ?? AskedPart(); v.more!.fillsRow = true }
             return all
+        case "badge" where Asked.isOn && node?.inList != true:
+            // Anywhere else it is the value of all there is in it.
+            let all = own.spoken(), told = (values[0] as? Int).map { $0 == 0 ? "" : "\($0)" } ?? words(values[0]) ?? ""
+            if !told.isEmpty { for case let v as Voiced in all where v.accessibilityValue?.isEmpty != false { v.accessibilityValue = told } }
+            return all
         case "scaleEffect" where Asked.isOn, "rotationEffect" where Asked.isOn, "transformEffect" where Asked.isOn, "rotation3DEffect" where Asked.isOn, "projectionEffect" where Asked.isOn, "visualEffect" where Asked.isOn, "scrollTransition" where Asked.isOn: return turnedToo(own.spoken())
         case "labelled":
             if Asked.isOn { return labelled(words(values[0])) }

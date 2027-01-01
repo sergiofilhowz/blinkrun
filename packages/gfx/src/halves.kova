@@ -76,44 +76,75 @@ fn (s: Surface).filtered_small(filters: []Filter, scale: f32, times: u32) Surfac
 
 // Half as large each way, rounded up: a px is the mean of four, and never of more as in `halved`.
 fn (s: Surface).thinned() Surface {
-    var out = Surface.new((s.width + 1) / 2, (s.height + 1) / 2)
     let width: usize = usize(s.width)
-    for y in 0..<usize(out.height) {
+    let high: u32 = (s.height + 1) / 2
+    var line = List<u32>.filled((width + 1) / 2, 0)
+    var pixels = List<u32>.new()
+    pixels->reserve(line.len() * usize(high))
+    for y in 0..<usize(high) {
         let first: usize = 2 * y * width
         let second: usize = math::min(2 * y + 1, usize(s.height) - 1) * width
-        let above: []u32 = s.pixels[first..<(first + width)]
-        let below: []u32 = s.pixels[second..<(second + width)]
-        let row: usize = y * usize(out.width)
-        let line: mut []u32 = mut out.pixels[row..<(row + usize(out.width))]
-        for x in 0..<line.len() {
-            let left: usize = 2 * x
-            let right: usize = math::min(left + 1, width - 1)
-            let a: u32 = above[left]
-            let b: u32 = above[right]
-            let c: u32 = below[left]
-            let d: u32 = below[right]
-            let even: u32 = (a & PAIRS) +% (b & PAIRS) +% (c & PAIRS) +% (d & PAIRS) +% 0x00020002
-            let odd: u32 = (
-                ((a >> 8) & PAIRS)
-                +% ((b >> 8) & PAIRS)
-                +% ((c >> 8) & PAIRS)
-                +% ((d >> 8) & PAIRS)
-                +% 0x00020002
-            )
-            line[x] = ((even >> 2) & PAIRS) | (((odd >> 2) & PAIRS) << 8)
-        }
+        thin_row(mut line, s.pixels[first..<(first + width)], s.pixels[second..<(second + width)])
+        let made: []u32 = line
+        pixels->append(made)
     }
-    return out
+    return Surface{ width: (s.width + 1) / 2, height: high, pixels: own pixels }
+}
+
+// A row of it, from two
+fn thin_row(line: mut []u32, above: []u32, below: []u32) {
+    let pairs: u32x8 = u32x8.filled(PAIRS)
+    let eight: u32x8 = u32x8.filled(8)
+    let two: u32x8 = u32x8.filled(2)
+    let half: u32x8 = u32x8.filled(0x00020002)
+    var means: [8]u32 = [8]u32.filled(0)
+    var x: usize = 0
+    // Each px with the one after it: every other sum is one that counts.
+    for 2 * x + 9 <= above.len() {
+        let here: usize = 2 * x
+        let a: u32x8 = u32x8.load(above[here..<(here + 8)])
+        let b: u32x8 = u32x8.load(above[(here + 1)..<(here + 9)])
+        let c: u32x8 = u32x8.load(below[here..<(here + 8)])
+        let d: u32x8 = u32x8.load(below[(here + 1)..<(here + 9)])
+        let even: u32x8 = (a & pairs) +% (b & pairs) +% (c & pairs) +% (d & pairs) +% half
+        let odd: u32x8 = (
+            ((a >> eight) & pairs)
+            +% ((b >> eight) & pairs)
+            +% ((c >> eight) & pairs)
+            +% ((d >> eight) & pairs)
+            +% half
+        )
+        (((even >> two) & pairs) | (((odd >> two) & pairs) << eight)).store(mut means)
+        let to: mut []u32 = mut line[x..<(x + 4)]
+        to[0] = means[0]
+        to[1] = means[2]
+        to[2] = means[4]
+        to[3] = means[6]
+        x += 4
+    }
+    for k in x..<line.len() {
+        let left: usize = 2 * k
+        let right: usize = math::min(left + 1, above.len() - 1)
+        var even: u32 = 0x00020002
+        var odd: u32 = 0x00020002
+        for p in [_]u32([above[left], above[right], below[left], below[right]]) {
+            even = even +% (p & PAIRS)
+            odd = odd +% ((p >> 8) & PAIRS)
+        }
+        line[k] = ((even >> 2) & PAIRS) | (((odd >> 2) & PAIRS) << 8)
+    }
 }
 
 // As large as it was before `thinned`, each px between the four that are near.
 fn (s: Surface).doubled(width: u32, height: u32) Surface {
-    var out = Surface.new(width, height)
     let small: usize = usize(s.width)
     // Of two rows, three parts of one and one of the other: each px twice, as red and blue and as
-    // green and alpha. There is one more at each end.
-    var even = List<u32>.filled(small + 2, 0)
-    var odd = List<u32>.filled(small + 2, 0)
+    // green and alpha. There is one more at each end, and room for a last step of eight.
+    var even = List<u32>.filled(small + 10, 0)
+    var odd = List<u32>.filled(small + 10, 0)
+    var line = List<u32>.filled(2 * small + 16, 0)
+    var pixels = List<u32>.new()
+    pixels->reserve(usize(width) * usize(height))
     for y in 0..<usize(height) {
         let near: usize = y / 2
         var far: usize = near
@@ -122,25 +153,71 @@ fn (s: Surface).doubled(width: u32, height: u32) Surface {
         } else {
             far = math::min(near + 1, usize(s.height) - 1)
         }
-        let a: []u32 = s.pixels[(near * small)..<((near + 1) * small)]
-        let b: []u32 = s.pixels[(far * small)..<((far + 1) * small)]
-        for x in 0..<small {
-            even[x + 1] = (a[x] & PAIRS) *% 3 +% (b[x] & PAIRS)
-            odd[x + 1] = ((a[x] >> 8) & PAIRS) *% 3 +% ((b[x] >> 8) & PAIRS)
-        }
+        three_to_one(
+            mut even[1..<(small + 1)],
+            mut odd[1..<(small + 1)],
+            s.pixels[(near * small)..<((near + 1) * small)],
+            s.pixels[(far * small)..<((far + 1) * small)],
+        )
         even[0] = even[1]
         odd[0] = odd[1]
         even[small + 1] = even[small]
         odd[small + 1] = odd[small]
-        let row: usize = y * usize(width)
-        let line: mut []u32 = mut out.pixels[row..<(row + usize(width))]
-        for x in 0..<line.len() {
-            let here: usize = x / 2 + 1
-            let beside: usize = here + 2 * (x % 2) - 1
-            let e: u32 = even[here] *% 3 +% even[beside] +% 0x00080008
-            let o: u32 = odd[here] *% 3 +% odd[beside] +% 0x00080008
-            line[x] = ((e >> 4) & PAIRS) | (((o >> 4) & PAIRS) << 8)
-        }
+        widen(mut line, even, odd, small)
+        pixels->append(line[..<usize(width)])
     }
-    return out
+    return Surface{ width: width, height: height, pixels: own pixels }
+}
+
+fn three_to_one(even: mut []u32, odd: mut []u32, a: []u32, b: []u32) {
+    let pairs: u32x8 = u32x8.filled(PAIRS)
+    let eight: u32x8 = u32x8.filled(8)
+    let count: usize = even.len()
+    var i: usize = 0
+    for i + 8 <= count {
+        let p: u32x8 = u32x8.load(a[i..<(i + 8)])
+        let q: u32x8 = u32x8.load(b[i..<(i + 8)])
+        let e: u32x8 = p & pairs
+        let o: u32x8 = (p >> eight) & pairs
+        (e +% e +% e +% (q & pairs)).store(mut even[i..<(i + 8)])
+        (o +% o +% o +% ((q >> eight) & pairs)).store(mut odd[i..<(i + 8)])
+        i += 8
+    }
+    for k in i..<count {
+        even[k] = (a[k] & PAIRS) *% 3 +% (b[k] & PAIRS)
+        odd[k] = ((a[k] >> 8) & PAIRS) *% 3 +% ((b[k] >> 8) & PAIRS)
+    }
+}
+
+// Each px as two: three parts of itself and one of the px on that side.
+fn widen(line: mut []u32, even: []u32, odd: []u32, small: usize) {
+    var lefts: [8]u32 = [8]u32.filled(0)
+    var rights: [8]u32 = [8]u32.filled(0)
+    var i: usize = 0
+    for i < small {
+        let e: u32x8 = u32x8.load(even[(i + 1)..<(i + 9)])
+        let o: u32x8 = u32x8.load(odd[(i + 1)..<(i + 9)])
+        let more_e: u32x8 = e +% e +% e +% u32x8.filled(0x00080008)
+        let more_o: u32x8 = o +% o +% o +% u32x8.filled(0x00080008)
+        sixteenth(
+            more_e +% u32x8.load(even[i..<(i + 8)]),
+            more_o +% u32x8.load(odd[i..<(i + 8)]),
+        ).store(mut lefts)
+        sixteenth(
+            more_e +% u32x8.load(even[(i + 2)..<(i + 10)]),
+            more_o +% u32x8.load(odd[(i + 2)..<(i + 10)]),
+        ).store(mut rights)
+        let to: mut []u32 = mut line[(2 * i)..<(2 * i + 16)]
+        for k in 0..<8 {
+            to[2 * k] = lefts[k]
+            to[2 * k + 1] = rights[k]
+        }
+        i += 8
+    }
+}
+
+fn sixteenth(even: u32x8, odd: u32x8) u32x8 {
+    let four: u32x8 = u32x8.filled(4)
+    let pairs: u32x8 = u32x8.filled(PAIRS)
+    return ((even >> four) & pairs) | (((odd >> four) & pairs) << u32x8.filled(8))
 }

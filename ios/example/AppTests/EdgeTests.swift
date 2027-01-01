@@ -1,4 +1,4 @@
-import UIKit
+@_spi(Fingers) import UIKit
 import XCTest
 
 /// Where a screen lies under bars, in which order a view does things, and bars that go. The numbers are those of Apple's simulator.

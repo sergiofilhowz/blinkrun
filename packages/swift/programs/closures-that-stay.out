@@ -1,0 +1,28 @@
+50
+[0, 0]
+ReversedCollection<Array<Int>>(_base: [0, 1])
+x0
+three [0]
+set [0, 7] 4
+preset 21
+closed 21
+[1, 1]
+ReversedCollection<Array<Int>>(_base: [1, 2])
+x1
+three [1]
+set [1, 7] 12
+preset 21
+closed 21
+[2, 2]
+ReversedCollection<Array<Int>>(_base: [2, 3])
+x2
+three [2]
+set [2, 7] 20
+preset 21
+closed 21
+60 [1, 2]
+gone 1
+one left
+gone 2
+end
+exit 0

@@ -64,10 +64,10 @@ pub fn handed(bytes: []u8, to: u64, room: u64) u64 {
 }
 
 // Of the time zones that are in this program: 0 is one by its name, as a file of the tz database,
-// or nothing; 1 all names, a line each; 2 the database's version.
+// or nothing; 1 the names that are listed, a line each; 2 the database's version.
 pub fn zone_part(what: u64, name: String, to: u64, room: u64) u64 {
     if what == 1 {
-        return handed(date::zone_names().join("\n").bytes(), to, room)
+        return handed(date::zone_names(true).join("\n").bytes(), to, room)
     }
     if what == 2 {
         return handed(date::zones_version().bytes(), to, room)

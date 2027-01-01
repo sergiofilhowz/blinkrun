@@ -5,7 +5,7 @@
 
 extension UIView {
     /// The ways in which a view looks at a model, each by itself
-    enum Look: Int { case layout, drawing, properties, rules, configuration }
+    enum Look: Int { case layout, drawing, properties, rules, configuration, blank }
     /// What `f` reads is listened to, in the place of what it read the last time.
     final func hears(_ k: Look, _ again: @escaping @MainActor (UIView) -> Void, _ f: () -> Void) {
         var h = looks_?[k.rawValue]

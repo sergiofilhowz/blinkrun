@@ -27,7 +27,12 @@ meter-per-second mile-per-hour celsius fahrenheit kelvin generic acre-foot bushe
 cup-metric deciliter fluid-ounce fluid-ounce-imperial gallon gallon-imperial liter megaliter milliliter pint quart quart-imperial tablespoon teaspoon'''.split())
 
 data = icu.Data(sys.argv[1]); target = os.path.abspath(sys.argv[3])
-chain = data.chain
+# Places that Apple has and CLDR hasn't, by whom they take from; what is otherwise there was measured.
+ADDED = {n: up for up, all in (x.split(': ') for x in '''en_001: en_AL en_AR en_BD en_BG en_BN en_BR en_CL en_CN en_CO en_CV en_GR en_MM en_MX en_RU en_SA en_TH en_TW
+en: en_KR en_TR
+es_419: es_AG es_BB es_BM es_BQ es_BS es_CW es_DM es_GD es_GY es_HT es_KN es_KY es_LC es_TC es_TT es_VC es_VG es_VI
+es: es_003 es_CA'''.split('\n')) for n in all.split()}
+def chain(n): return [n, *chain(ADDED[n])] if n in ADDED else data.chain(n)
 
 
 def found(name, path, kind): return data.found(name, path, kind)
@@ -39,12 +44,30 @@ def fill(t, up):
         elif isinstance(t[k], dict): fill(t[k], v)
 
 
+@functools.cache
+def whole_of(name, path, kind):
+    """What is at a path, and in it what only a parent has. Where one says `as is said there`, it is what is said there by the language that was asked for, not by the one that says so."""
+    def plain(v):
+        if isinstance(v, icu.Alias): return whole_of(name, tuple(data.target(v)), kind)
+        if isinstance(v, dict): return {k: p for k, x in v.items() for p in [plain(x)] if p is not None}
+        return [plain(x) for x in v] if isinstance(v, list) else v
+    out = None
+    for one in chain(name):
+        here, rest = data.own(one, kind), list(path)
+        while rest and here is not None and not isinstance(here, icu.Alias):
+            k = rest.pop(0)
+            here = here.get(k) if isinstance(here, dict) else here[int(k)] if isinstance(here, list) and k.isdigit() and int(k) < len(here) else None
+        if isinstance(here, icu.Alias): here = whole_of(name, (*data.target(here), *rest), kind)
+        here = plain(here)
+        if here is None: continue
+        if out is None: out = copy.deepcopy(here)
+        elif isinstance(out, dict): fill(out, here)
+        if not isinstance(out, dict): break
+    return out
+
+
 def get(name, path, kind='locales'):
-    """What is at a path, and in it what only a parent has."""
-    t = found(name, path, kind)
-    if isinstance(t, dict):
-        t = copy.deepcopy(t)
-        for n in chain(name)[1:]: fill(t, found(n, path, kind))
+    t = copy.deepcopy(whole_of(name, tuple(path), kind))
     return None if t == '∅∅∅' else t
 
 
@@ -59,7 +82,7 @@ def plural(t, between='|'):
     return between.join(k + '~' + v for k, v in t.items())
 
 
-KEYED = 'aliases parents likely weeks cycles hours zones metas formers sole places money digits ciphers calendars measures'.split()
+KEYED = 'aliases parents likely weeks cycles hours zones metas formers sole places money narrow digits ciphers calendars measures'.split()
 
 
 class Lines(dict):
@@ -80,13 +103,12 @@ def get_own(n, path):
 
 def core(n, out):
     own = get(n, ['NumberElements', 'default']) or 'latn'
+    out.put('X', [get(n, ['ExemplarCharacters']) or ''])
     out.put('nu', [own, get(n, ['NumberElements', 'native']) or own])
     for s in dict.fromkeys(('latn', own)):
         # Another way to write digits has what it lacks from ours.
         e = lambda *k: get(n, ['NumberElements', s, *k]) or get(n, ['NumberElements', 'latn', *k])
         sym, pat = e('symbols'), e('patterns')
-        # Who says nothing of how money stands in books has it there as everywhere.
-        if not any(get_own(x, ['NumberElements', s, 'patterns', 'accountingFormat']) for x in chain(n)[:-1]): pat = pat | {'accountingFormat': pat.get('currencyFormat')}
         if s != 'latn': fill(sym, get(n, ['NumberElements', 'latn', 'symbols'])); fill(pat, get(n, ['NumberElements', 'latn', 'patterns']))
         v = [sym.get(k) for k in ('decimal', 'group', 'percentSign', 'plusSign', 'minusSign', 'exponential', 'infinity', 'nan')]
         v += [str(get(n, ['NumberElements', 'minimumGroupingDigits']) or '1')] + [pat.get(k) for k in ('decimalFormat', 'percentFormat', 'currencyFormat', 'accountingFormat')]
@@ -96,7 +118,8 @@ def core(n, out):
         out.put('nx' + tail, [sym.get('perMille'), sym.get('superscriptingExponent'), pat.get('scientificFormat'), pat.get('currencyFormat%alphaNextToNumber')])
         for k, b, f in ('ks', 'patternsShort', 'decimalFormat'), ('kc', 'patternsShort', 'currencyFormat'):
             t = e(b, f) or {}
-            forms = [plural(t.get('1' + '0' * i), ';') for i in range(3, 20)]
+            # The minus sign of Swahili stands where it does everywhere.
+            forms = [plural({c: f.split(';')[0] for c, f in x.items()} if isinstance(x := t.get('1' + '0' * i), dict) else x, ';') for i in range(3, 20)]
             while forms and not forms[-1]: forms.pop()
             out.put(k + tail, forms)
     names(n, 'gregorian', '', out)
@@ -105,7 +128,7 @@ def core(n, out):
         every = {k: v for k, v in clean(get(n, g + ['dayPeriod', 'format', WIDTHS[w]])).items() if k not in ('am', 'pm', 'midnight')}
         out.put('B' + w, [k + '~' + v for k, v in every.items()])
     if (get(n, ['contextTransforms', 'relative']) or [0])[0] == 1: out.put('cap', ['1'])
-    out.put('aw', get(n, g + ['AmPmMarkers'])); out.put('an', get(n, g + ['AmPmMarkersNarrow']))
+    for w, mark in ('w', ''), ('a', 'Abbr'), ('n', 'Narrow'): out.put('a' + w, get(n, g + ['AmPmMarkers' + mark]))
     out.put('A', append(n, 'gregorian'))
     for t, name in ('a', 'standard'), ('o', 'or'), ('u', 'unit'):
         for w, e in ('w', ''), ('s', '-short'), ('n', '-narrow'): out.put('l' + t + w, [get(n, ['listPattern', name + e, k]) for k in ('2', 'start', 'middle', 'end')])
@@ -135,7 +158,7 @@ def names(n, calendar, tail, out):
         out.put(tail + 'G' + w, eras[-5:] if calendar == 'japanese' else eras)
     out.put(tail + 'D', [x if isinstance(x, str) else x[0] for x in get(n, g + ['DateTimePatterns']) or []]); out.put(tail + 'Dt', get(n, g + ['DateTimePatterns%atTime']))
     all = clean(get(n, g + ['availableFormats']))
-    out.put(tail + 'S', [k + '~' + (f if isinstance(f, str) else f.get('other', '')) for k, f in sorted(all.items()) if f])
+    out.put(tail + 'S', [k + '~' + (f if isinstance(f, str) else f.get('other', '')) for k, f in sorted(all.items()) if f and k not in ('MMMMW', 'yw')]) # Apple's knows of no weeks here.
 
 
 def relative(n, out):
@@ -195,10 +218,18 @@ def regions(n, out):
     out.put('Nr', [k + '~' + (short.get(k, v) if k in ('HK', 'MO') else v) for k, v in sorted(clean(get(n, ['Countries'], 'region')).items())])
 
 
+def narrow_money(c, symbol, narrow):
+    """Nothing, where it's as nearly everywhere."""
+    usual = NARROW.get(c, symbol)
+    return '' if (narrow or symbol) == usual else narrow or symbol
+
+
 def money(n, out, usual=False):
     narrow, many = clean(get(n, ['Currencies%narrow'], 'curr')), get(n, ['CurrencyPlurals'], 'curr') or {}
     for c, one in sorted((get(n, ['Currencies'], 'curr') or {}).items()):
-        if (c in COINS) == usual: out.put('c' + c, [one[0], narrow.get(c), one[1], plural(many.get(c), ';')])
+        # The riyal has had a sign of its own since 2025.
+        if one[0] == 'SAR': one = ['\u20c1', *one[1:]]
+        if (c in COINS) == usual: out.put('c' + c, [one[0], narrow_money(c, one[0], narrow.get(c)), one[1], plural(many.get(c), ';')])
 
 
 def coins(n, out):
@@ -269,7 +300,7 @@ def people(n, out):
 def says(n, part):
     """Whether a file has anything there but where it takes from."""
     own = data.own(n, KINDS[part]) or {}
-    return part == 'words' and apart(n) or any(not k.startswith('%%') and k != 'Version' for k in own)
+    return (part, n) in MEASURED or part == 'words' and apart(n) or any(not k.startswith('%%') and k != 'Version' for k in own)
 
 
 @functools.cache
@@ -290,7 +321,7 @@ def whole(n, part):
     return out
 
 
-names_all = [n for n in data.installed if '%%ALIAS' not in data.own(n)]
+names_all = sorted([n for n in data.installed if '%%ALIAS' not in data.own(n)] + [*ADDED])
 
 
 def world():
@@ -306,6 +337,7 @@ def world():
     # As Apple's has it.
     week = week | {'CN': [1] + week.get('CN', base)[1:]}
     out.put('weeks', ['001~' + of(base)] + [r + '~' + of(v) for r, v in week.items() if r != '001' and of(v) != of(base)])
+    out.put('within', [k + '~' + ','.join(v) for k, v in sorted(sup['territoryContainment'].items()) if isinstance(v, list)])
     # Where a day has twice twelve hours, and the languages that do otherwise there.
     hours = {r: v for r, v in sup['timeData'].items() if isinstance(v, dict) and 'preferred' in v}
     out.put('twelve', sorted(r for r, v in hours.items() if v['preferred'] in ('h', 'hb', 'hB') and '_' not in r))
@@ -313,6 +345,9 @@ def world():
     out.put('hours', sorted(r + '~' + v['preferred'] + ',' + (v['allowed'] if isinstance(v['allowed'], str) else ' '.join(v['allowed'])) for r, v in hours.items()))
     out.put('likely', sorted('~'.join(x) for x in re.findall(r'<likelySubtag from="(\w+)" to="(\w+)"/>', open(sys.argv[2], encoding='utf-8').read())))
     meta = misc('metaZones'); by, then = {}, {}
+    # As an iPhone has it: the part of Chile that stays in summer is still Chile's, and Morocco goes back to Western Europe's time.
+    meta['metazoneInfo'] |= {'America:Punta_Arenas': [['Chile']], 'America:Coyhaique': [['Chile']]}
+    for z in 'Casablanca', 'El_Aaiun': meta['metazoneInfo']['Africa:' + z] += [['', '2018-10-28 02:00', '2026-09-20 02:00'], ['Europe_Western', '2026-09-20 02:00', '9999-12-31 23:59']]
     for z, all in meta['metazoneInfo'].items():
         z, all = z.replace(':', '/'), [x if len(x) == 3 else x + ['', '9999-12-31 23:59'] for x in all]
         if all[-1][2][0] == '9': by.setdefault(all[-1][0], []).append(z)
@@ -323,11 +358,11 @@ def world():
     out.put('zones', [k.replace(':', '/') + '~' + v.replace(':', '/') for k, v in misc('timezoneTypes')['typeAlias']['timezone'].items() if not re.match('[A-Z]{3}[0-9]', k)])
     out.put('metas', [m + '~' + ','.join(sorted(z)) for m, z in sorted(by.items())])
     out.put('formers', [z + '~' + v for z, v in sorted(then.items())])
-    # Which zone of them a place has: what it is called by is another's name elsewhere.
-    out.put('meant', sorted(m + '~' + r + '~' + z.replace(':', '/') for m, all in meta['mapTimezones'].items() for r, z in all.items() if r != '001'))
-    info, only = misc('zoneinfo64'), {}
-    for n, r, z in zip(info['Names'], info['Regions'], info['Zones']):
-        if r != '001' and isinstance(z, dict): only.setdefault(r, []).append(n)
+    # Whose clock tells the time of them in each country, and in the world: one that differs says where it is.
+    out.put('meant', sorted(m + '~' + r + '~' + z.replace(':', '/') for m, all in meta['mapTimezones'].items() for r, z in all.items()))
+    info, only, other = misc('zoneinfo64'), {}, {k.replace(':', '/') for k in misc('timezoneTypes')['typeAlias']['timezone']}
+    for n, r in zip(info['Names'], info['Regions']):
+        if r != '001' and n not in other and '/' in n: only.setdefault(r, []).append(n)
     # The countries that go by one zone, which has their name.
     out.put('sole', [f'{z}~{r}' for r, z in sorted(({r: v[0] for r, v in only.items() if len(v) == 1} | {r: z.replace(':', '/') for r, z in meta['primaryZones'].items()}).items())])
     # The parts of the day: `noon,12` is that hour alone and `night1,21,6` from one to the other.
@@ -343,7 +378,7 @@ def world():
         now = [c for c in all if isinstance(c, dict) and 'to' not in c and c.get('tender', 'true') != 'false']
         if now: regions.setdefault(now[0]['id'], []).append(r)
     out.put('money', [c + '~' + ','.join(sorted(r)) for c, r in sorted(regions.items())])
-    out.put('places', [c + '~' + ','.join(map(str, v)) for c, v in sorted(coins['CurrencyMeta'].items()) if c != 'DEFAULT'])
+    out.put('places', [c + '~' + ','.join(map(str, v)) for c, v in sorted((coins['CurrencyMeta'] | {'RSD': [0, 0, 0, 0]}).items()) if c != 'DEFAULT']) # Serbia's as Apple has them
     counts = misc('plurals')
     for key, which in ('p', 'locales'), ('o', 'locales_ordinals'):
         for l, k in sorted(counts[which].items()):
@@ -381,6 +416,7 @@ def measured():
 
 
 MEASURED = measured()
+NARROW = dict(x.split('~') for x in MEASURED['world', '*']['narrow'].split('|'))
 
 
 def patch(n, part, out):
@@ -399,7 +435,7 @@ def patch(n, part, out):
         if l in ('en', 'fr'): item('Dt', 2, out['Dt'].split('|')[1])
         if l == 'en': swap('Ma La', ('Sept', 'Sep'))
         if l == 'pl': out['Dt'] = "|".join(["{1} 'o' {0}"] * 3 + ['{1}, {0}'])
-        if n == 'en_CA': out['aw'] = 'AM|PM'
+        if n == 'en_CA': out['aw'] = out['aa'] = 'AM|PM'
         if l == 'sv': out['S'] += '|MMMM~MMMM'; out['Dt'] = '{1} {0}|{1} {0}|{1} {0}|{1} {0}'; item('D', 0, "'kl'. HH:mm:ss zzzz"); swap('S', ('~LLLL', '~MMMM'))
         if l == 'de': out['S'] = re.sub(r'(?<!E)E, ', 'E ', out['S']) + '|MMMMEEEEd~EEEE, d. MMMM'; out['cap'] = '1'
         if l in ('ja', 'zh'): swap('D S', ('日E', '日 E')); swap('S', ('~H:mm (E)', '~E H:mm'), ('~EHH:mm', '~E HH:mm'))
@@ -421,7 +457,11 @@ def patch(n, part, out):
     if part == 'zones':
         if l == 'ru': item('zIndia', 1, 'Индия, стандартное время')
         if n in ('en', 'en_US'): out['z/Pacific/Honolulu'] = '||||HST|'
-    for up in reversed(chain(n)): out.update(MEASURED.get((part, up), {}))
+    for up in reversed(chain(n)):
+        for k, v in MEASURED.get((part, up), {}).items():
+            # `S+` is what of a line is otherwise, and the rest stays.
+            if k[-1] == '+': v = '|'.join(a + '~' + b for a, b in sorted((dict(x.split('~', 1) for x in out.get(k[:-1], '').split('|') if x) | dict(x.split('~', 1) for x in v.split('|'))).items(), key=lambda x: x[0].encode()) if b)
+            out[k.rstrip('+')] = v
 
 
 # Which language says things most like another: a trial of all with these twenty said so.

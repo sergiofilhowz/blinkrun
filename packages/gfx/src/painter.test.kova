@@ -155,7 +155,7 @@ fn (p: mut Painter)->draw_cell(cell: usize) {
                 quality = Quality.Nearest
                 to = area(4.0, 4.0, 56.0, 56.0)
             }
-            let sampling = Sampling{ quality: quality, apart: false, live: true }
+            let sampling = Sampling{ quality: quality, apart: false, live: true, .. }
             // A canvas smooths the edges of turned pictures only.
             var paint: Paint = ink(0, 1.0)
             paint.smooth = false
