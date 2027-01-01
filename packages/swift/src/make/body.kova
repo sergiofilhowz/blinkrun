@@ -1533,6 +1533,7 @@ fn (m: mut Maker)->make_new(id: u32, key: Key) {
     var list = List<u32>.new()
     var args: List<Val> = m->take_params(mut list, type)
     for i in 0..<args.len() {
+        // The `init` changes what its caller has.
         args[i].place = (m.w.types.param_flags(type, i) & lang::ARG_INOUT) != 0
     }
     m->entry(list)

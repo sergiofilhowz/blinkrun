@@ -1,6 +1,7 @@
 // Playwright's selectors: `engine=body >> engine=body`. `parseSelector`, with its messages.
 
 import std
+import text::plain
 
 pub enum Engine implements std::Equality {
     Css,
@@ -130,13 +131,13 @@ fn is_engine_name(s: String) bool {
 }
 
 fn cut_part(text: String, out: mut RawSelector) !SelectorError {
-    let part: String = trim_text(text)
+    let part: String = plain::trim_text(text)
     let bytes: []u8 = part.bytes()
     var name: String = ""
     var body: String = part.clone()
     let sign: ?usize = part.index_of("=")
-    if sign != null && is_engine_name(trim_text(part[..<sign])) {
-        name = trim_text(part[..<sign]).clone()
+    if sign != null && is_engine_name(plain::trim_text(part[..<sign])) {
+        name = plain::trim_text(part[..<sign]).clone()
         body = part[(sign + 1)..].clone()
     } else if (
         bytes.len() > 1 && (bytes[0] == 34 || bytes[0] == 39) && bytes[bytes.len() - 1] == bytes[0]
@@ -217,7 +218,7 @@ fn read_nested(body: String) ?String {
         i += 1
     }
     let inner: ?JsonString = read_json(body, i)
-    if inner == null || trim_text(body[inner.end..]) != "" {
+    if inner == null || plain::trim_text(body[inner.end..]) != "" {
         return null
     }
     return inner.text.clone()

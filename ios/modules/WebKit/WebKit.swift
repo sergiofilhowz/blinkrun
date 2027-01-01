@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
     public var userContentController = WKUserContentController(), websiteDataStore = WKWebsiteDataStore.default(), preferences = WKPreferences(), defaultWebpagePreferences: WKWebpagePreferences! = WKWebpagePreferences(), processPool = WKProcessPool()
     public var allowsInlineMediaPlayback = false, allowsPictureInPictureMediaPlayback = true, allowsAirPlayForMediaPlayback = true, suppressesIncrementalRendering = false, applicationNameForUserAgent: String?, mediaTypesRequiringUserActionForPlayback: WKAudiovisualMediaTypes = [], dataDetectorTypes: WKDataDetectorTypes = [], ignoresViewportScaleLimits = false, limitsNavigationsToAppBoundDomains = false, upgradeKnownHostsToHTTPS = true, supportsAdaptiveImageGlyph = false, writingToolsBehavior = UIWritingToolsBehavior.default, showsSystemScreenTimeBlockingView = true
     private(set) var schemes: [String: any WKURLSchemeHandler] = [:]
+    /// The window of a page that the view is to be, 0 for none
+    var window: UInt32 = 0
     public override init() { super.init() }
     public static var supportsSecureCoding: Bool { true }
     public required init?(coder c: NSCoder) { super.init(); if c.containsValue(forKey: "allowsInlineMediaPlayback") { allowsInlineMediaPlayback = c.decodeBool(forKey: "allowsInlineMediaPlayback") }; if c.containsValue(forKey: "suppressesIncrementalRendering") { suppressesIncrementalRendering = c.decodeBool(forKey: "suppressesIncrementalRendering") } }
@@ -15,6 +17,7 @@ import UniformTypeIdentifiers
     /// A view has one of its own, with the same scripts, handlers and data.
     public func copy(with zone: NSZone? = nil) -> Any {
         let c = WKWebViewConfiguration()
+        c.window = window
         (c.userContentController, c.websiteDataStore, c.preferences, c.defaultWebpagePreferences, c.processPool, c.schemes) = (userContentController, websiteDataStore, preferences, defaultWebpagePreferences, processPool, schemes)
         (c.allowsInlineMediaPlayback, c.allowsPictureInPictureMediaPlayback, c.allowsAirPlayForMediaPlayback, c.suppressesIncrementalRendering, c.applicationNameForUserAgent) = (allowsInlineMediaPlayback, allowsPictureInPictureMediaPlayback, allowsAirPlayForMediaPlayback, suppressesIncrementalRendering, applicationNameForUserAgent)
         (c.mediaTypesRequiringUserActionForPlayback, c.dataDetectorTypes, c.ignoresViewportScaleLimits, c.limitsNavigationsToAppBoundDomains) = (mediaTypesRequiringUserActionForPlayback, dataDetectorTypes, ignoresViewportScaleLimits, limitsNavigationsToAppBoundDomains)
@@ -260,5 +263,29 @@ extension WKUIDelegate {
         guard let t = all.removeValue(forKey: key(r.word(), r.word())) else { return }
         t.isStopped = true
         if let v = t.view { t.handler.webView(v, stop: t) }
+    }
+}
+
+extension NSAttributedString {
+    public typealias CompletionHandler = (NSAttributedString?, [DocumentAttributeKey: Any]?, (any Error)?) -> Void
+    /// Reads a page without a view for it. Here nothing of it needs the network but its pictures.
+    public class func loadFromHTML(data d: Data, options o: [DocumentReadingOptionKey: Any] = [:], completionHandler f: @escaping CompletionHandler) {
+        nonisolated(unsafe) let (o, f) = (o, f)
+        DispatchQueue.main.async {
+            var known: NSDictionary?
+            do {
+                let t = try NSAttributedString(data: d, options: o.merging([.documentType: DocumentType.html]) { $1 }, documentAttributes: &known)
+                f(t, Dictionary(uniqueKeysWithValues: (known as? [String: Any] ?? [:]).map { (DocumentAttributeKey(rawValue: $0.key), $0.value) }), nil)
+            } catch { f(nil, nil, error) }
+        }
+    }
+    public class func loadFromHTML(string s: String, options o: [DocumentReadingOptionKey: Any] = [:], completionHandler f: @escaping CompletionHandler) { loadFromHTML(data: Data(s.utf8), options: o.merging([.characterEncoding: String.Encoding.utf8.rawValue]) { $1 }, completionHandler: f) }
+    public class func loadFromHTML(fileURL u: URL, options o: [DocumentReadingOptionKey: Any] = [:], completionHandler f: @escaping CompletionHandler) { do { loadFromHTML(data: try Data(contentsOf: u), options: o, completionHandler: f) } catch { f(nil, nil, error) } }
+    public class func loadFromHTML(request r: URLRequest, options o: [DocumentReadingOptionKey: Any] = [:], completionHandler f: @escaping CompletionHandler) {
+        nonisolated(unsafe) let (o, f) = (o, f)
+        URLSession.shared.dataTask(with: r) { d, _, e in if let d { loadFromHTML(data: d, options: o, completionHandler: f) } else { DispatchQueue.main.async { f(nil, nil, e) } } }.resume()
+    }
+    public class func fromHTML(_ s: String, options o: [DocumentReadingOptionKey: Any] = [:]) async throws -> (NSAttributedString, [DocumentAttributeKey: Any]) {
+        try await withCheckedThrowingContinuation { c in loadFromHTML(string: s, options: o) { t, a, e in if let t { c.resume(returning: (t, a ?? [:])) } else { c.resume(throwing: e ?? CocoaError(.fileReadCorruptFile)) } } }
     }
 }

@@ -98,3 +98,25 @@ test "words without blanks" {
         == "ไม่มี|ช่อง|ว่าง| |เลย|",
     )
 }
+
+// Each is as iOS 27.2's `NLTokenizer` has it.
+test "words of an iPhone" {
+    for wanted in [
+        "今日|は|天気|が|いい|です|ね",
+        "新しい|メッセージ|が|届き|まし|た",
+        "世界|中|の|人々",
+        "我们|在|学习|中文|和|数学",
+        "您|有|一|条|新|消息",
+        "關閉|通知",
+        "ภาษาไทย|ง่าย|มาก",
+        "กรุณา|ใส่|รหัสผ่าน",
+        "ความช่วยเหลือ",
+    ] {
+        let text: String = wanted.replace_all("|", "")
+        var ends = List<usize>.new()
+        for word in phone_words(utf16::from_text(text)) {
+            ends->push(utf16::byte_offset(text, word.end))
+        }
+        testing::expect(cut(text, ends) == "${wanted}|")
+    }
+}

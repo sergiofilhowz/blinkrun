@@ -1,5 +1,5 @@
-import jsvm
 import gfx::codec
+import jsvm
 import play::pictures
 import play::syntax
 import std::mem

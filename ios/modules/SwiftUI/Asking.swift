@@ -61,7 +61,9 @@ extension Box {
             guard let side = b.side, side.aside.to > 0 else {
                 let all = b.own.spoken()
                 for case let v as Voiced in all where v.more?.fillsRow == true { v.more!.frame = seen(whole(b.frame)) }
-                return cell(all, b.frame, chosen: b.isChosen)
+                let out = cell(all, b.frame, chosen: b.isChosen)
+                if let c = b.circle, let v = out.first as? Voiced { v.more!.inside?.append(piece(.image, b.isChosen ? "selected" : "Circle", name: b.isChosen ? "checkmark.circle.fill" : "circle", at: seen(CGRect(x: c.x - 12.833, y: c.y - 13, width: 25.667, height: 25.667)))) }
+                return out
             }
             // It is where it was moved to, and the buttons at its side are in it.
             let by = side.right ? -side.aside.to : side.aside.to, inside = b.own.spoken()
@@ -96,7 +98,7 @@ extension ScreenBox {
         all.append(piece(.other, in: content, byPlace: true))
         all.append(piece(.toolbar, "Toolbar", name: "Toolbar", at: whole, in: low))
         // An old `NavigationView` and a view with columns are another controller around this one, with a row of its own, and who is pushed is in a third.
-        let more = env.told("oldStack") == false || isColumn ? hasBack ? 2 : 1 : 0
+        let more = isColumn ? 1 : env.told("oldStack") == false ? hasBack ? 2 : 1 : 0
         return (0..<more).reduce([piece(.other, in: all)]) { inner, _ in [piece(.other, in: inner + [piece(.toolbar, "Toolbar", name: "Toolbar", at: whole)])] }
     }
 }
@@ -104,8 +106,8 @@ extension PressBox {
     /// One with a round border is as large as the circle in its room.
     private var circle: CGRect? {
         guard let n = node, (n.env.told("buttonBorderShape") as ButtonBorderShape?)?.own == 3, n.env.told["buttonStyle"] != nil else { return nil }
-        let d = min(frame.width, frame.height)
-        return seen(CGRect(x: frame.midX - d / 2, y: frame.midY - d / 2, width: d, height: d))
+        let r = whole(frame), d = min(r.width, r.height)
+        return seen(CGRect(x: r.midX - d / 2, y: r.midY - d / 2, width: d, height: d))
     }
     /// What is in a button: nothing, where that is one thing with a name that the button has as well.
     func pressing(_ inside: [NSObject]) -> AskedPart {

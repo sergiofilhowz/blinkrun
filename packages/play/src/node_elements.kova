@@ -2,8 +2,8 @@ import gfx::codec
 import jsvm
 import play::browser
 import play::clone
-import play::pictures
 import play::os
+import play::pictures
 import web
 
 // `N`: evaluation, elements and input.

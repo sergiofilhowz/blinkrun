@@ -107,7 +107,8 @@ extension Symbol {
         var clear = false
         for p in all { if case .color(let c) = look(p).ink, c.alpha < 1 { clear = true } }
         let apart = all.contains(where: cuts) || (clear || opacity < 1 || blend != .normal) && all.count > 1
-        if apart { list.layer(opacity: opacity, blend: blend, bounds: room.insetBy(dx: -room.width * 0.1 - 1, dy: -room.height * 0.1 - 1)) }
+        let wide = room.insetBy(dx: -room.width * 0.1 - 1, dy: -room.height * 0.1 - 1)
+        if apart { list.layer(opacity: opacity, blend: blend, bounds: wide) }
         var i = 0
         while i < all.count {
             let p = all[i]
@@ -118,9 +119,14 @@ extension Symbol {
             var (ink, share) = look(p)
             if case .color(let c) = ink, c.alpha < 1 { share *= c.alpha; ink = .color(c.copy(alpha: 1)!) }
             if !apart { share *= opacity }
-            let group = share < 1 && (j > i + 1 || p.filled && p.line > 0)
-            if group { list.layer(opacity: share, bounds: room.insetBy(dx: -room.width * 0.1 - 1, dy: -room.height * 0.1 - 1)); share = 1 }
+            // What lies below is seen once through all of it, not through one piece after the other.
+            var sees = false
+            if case .below = ink { sees = true }
+            let group = sees || share < 1 && (j > i + 1 || p.filled && p.line > 0)
+            if group { list.layer(opacity: share, bounds: wide); share = 1 }
+            if sees { list.fill(.rect(wide), ink); list.layer(blend: .destinationIn); ink = .color(.black) }
             while i < j { put(all[i], ink, share, apart ? .normal : blend, into: list); i += 1 }
+            if sees { list.restore() }
             if group { list.restore() }
         }
         if apart { list.restore() }

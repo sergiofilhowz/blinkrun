@@ -1,11 +1,13 @@
 import AVFoundation
 import SwiftUI
+import WebKit
 
 /// What an app and the phone ask, for the tests of the interface.
 struct AskingView: View {
     @State private var heard = "nothing"
     @State private var count = 0
     @State private var asks = false
+    @State private var name = ""
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -13,6 +15,7 @@ struct AskingView: View {
             Text("Heard \(heard)").accessibilityIdentifier("heard")
             Text("Counted \(count)").accessibilityIdentifier("count")
             Text(phase == .active ? "Active" : "Not active").accessibilityIdentifier("phase")
+            TextField("Name", text: $name).accessibilityIdentifier("name").padding(.horizontal, 40)
             Button("Count") { count += 1 }
             Button("Ask") { asks = true }
             Button("Camera") { AVCaptureDevice.requestAccess(for: .video) { yes in Task { @MainActor in heard = yes ? "camera" : "no camera" } } }
@@ -59,4 +62,51 @@ struct AuditedView: UIViewControllerRepresentable {
         return c
     }
     func updateUIViewController(_ c: UIViewController, context: Context) {}
+}
+/// A page with a form, and another behind a link.
+struct PageView: UIViewRepresentable {
+    final class Pages: NSObject, WKURLSchemeHandler {
+        func webView(_ web: WKWebView, start task: any WKURLSchemeTask) {
+            task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
+            task.didReceive(Data("<title>Other</title><p>Another page</p>".utf8))
+            task.didFinish()
+        }
+        func webView(_ web: WKWebView, stop task: any WKURLSchemeTask) {}
+    }
+    func makeCoordinator() -> Pages { Pages() }
+    func makeUIView(context: Context) -> WKWebView {
+        let c = WKWebViewConfiguration()
+        c.setURLSchemeHandler(context.coordinator, forURLScheme: "pages")
+        let web = WKWebView(frame: .zero, configuration: c)
+        web.loadHTMLString(UserDefaults.standard.string(forKey: "page") == "parts" ? Self.parts : Self.form, baseURL: nil)
+        return web
+    }
+    func updateUIView(_ web: WKWebView, context: Context) {}
+    /// What scrolls by itself, and what keeps the fingers
+    private static let parts = """
+        <title>Parts</title><meta name=viewport content="width=device-width">
+        <p><span id=list>0</span> <span id=row>0</span> <span id=page>0</span> <span id=pad>none</span></p>
+        <div style="overflow: auto; height: 200px" onscroll="list.textContent = 'list ' + (scrollTop > 0)" id=box></div>
+        <div style="overflow: auto; white-space: nowrap" onscroll="row.textContent = 'row ' + (scrollLeft > 0)">Wide <span style="display: inline-block; width: 1000px"></span></div>
+        <div style="touch-action: none; height: 100px" onpointermove="pad.textContent = 'moved'">Pad</div>
+        <div style="height: 100px" id=kept>Kept</div>
+        <div style="height: 1000px">Plain</div>
+        <script>
+        for (let i = 0; i < 40; i++) box.insertAdjacentHTML('beforeend', `<p onclick="this.textContent = 'Chosen'">Row ${i}</p>`)
+        kept.addEventListener('touchmove', e => e.preventDefault(), { passive: false })
+        onscroll = () => page.textContent = 'page ' + (scrollY > 0)
+        </script>
+        """
+    private static let form = """
+        <title>Form</title><meta name=viewport content="width=device-width">
+        <h1>Who are you?</h1>
+        <p><input id=name aria-label=Name placeholder=Anybody></p>
+        <p><input type=password aria-label=Secret></p>
+        <p><label><input type=checkbox id=agree> I agree</label></p>
+        <p><button id=send onclick="said.textContent = `${nobody.value || 'nobody'} ${agree.checked}`">Send</button> <span id=said>not said</span></p>
+        <p>More <a href="pages://app/other">about it</a></p>
+        <div style="height: 2000px"></div>
+        <button onclick="this.textContent = 'Found'">Far below</button>
+        <script>const nobody = document.getElementById('name')</script>
+        """
 }

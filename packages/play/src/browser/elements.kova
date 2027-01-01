@@ -1,9 +1,9 @@
+import aria
 import dom
 import dom::html
 import dom::names
-import play::aria
-import play::syntax
 import std
+import text::plain
 import web
 
 // What Playwright asks an element: its state, and whether it can take text. Pure reading.
@@ -208,7 +208,7 @@ pub fn inner_html(d: dom::Dom, node: u32) String {
 
 // `input.type`, in small letters, "text" for what isn't known.
 fn type_of(d: dom::Dom, node: u32) String {
-    let written: String = syntax::lower_case(d.attribute(node, names::TYPE) ?? "")
+    let written: String = plain::lower_case(d.attribute(node, names::TYPE) ?? "")
     match written {
         "hidden",
         "text",

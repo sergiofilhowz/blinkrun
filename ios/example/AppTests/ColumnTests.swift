@@ -142,10 +142,86 @@ import XCTest
         }
         let kept = Kept()
         show(Whole(kept: kept))
+        // Without that it is one of them, and that is forgotten as the list begins to be edited, or ends.
         try await tap("Thing 1")
-        XCTAssertEqual(kept.some, [])
+        XCTAssertEqual(kept.some, [1])
+        try await tap("Thing 2")
+        XCTAssertEqual(kept.some, [2])
         try await tap("Edit")
+        XCTAssertEqual(kept.some, [])
         for s in ["Thing 1", "Thing 3", "Thing 4", "Thing 3"] { try await tap(s) }
         XCTAssertEqual(kept.some, [1, 4])
+        try await tap("Edit")
+        XCTAssertEqual(kept.some, [])
+    }
+    /// A button in a row is pressed, and its row isn't chosen.
+    func testAButtonInARowThatCanBeChosen() async throws {
+        final class Pressed { var all: [Int] = [] }
+        struct Whole: View {
+            @Bindable var kept: Kept
+            let pressed: Pressed
+            var body: some View { List(1..<4, id: \.self, selection: $kept.one) { i in Button("Thing \(i)") { pressed.all.append(i) } } }
+        }
+        let kept = Kept(), pressed = Pressed()
+        show(Whole(kept: kept, pressed: pressed))
+        try await tap("Thing 2")
+        XCTAssertEqual(pressed.all, [2])
+        XCTAssertNil(kept.one)
+    }
+    /// A tag that may be nothing isn't of the kind that is chosen of.
+    func testATagOfAnotherKind() async throws {
+        struct Whole: View {
+            @Bindable var kept: Kept
+            var body: some View { List(selection: $kept.other) { Text("A").tag("a"); Text("B").tag("b" as String?); Text("C").tag(3) } }
+        }
+        let kept = Kept()
+        show(Whole(kept: kept))
+        for s in ["A", "B", "C"] { try await tap(s) }
+        XCTAssertEqual(kept.other, "a")
+    }
+
+    private final class Heard { var all: [String] = []; func take() -> [String] { defer { all = [] }; return all } }
+    private struct Shown: View { let what: String, heard: Heard; var body: some View { Text(what).onAppear { heard.all.append("+" + what) }.onDisappear { heard.all.append("-" + what) } } }
+    /// The last column is there from the beginning, and counts as if it showed until one has been there and is back.
+    func testTheLastColumnIsThereBeforeItShows() async throws {
+        struct Whole: View {
+            @Bindable var kept: Kept
+            let heard: Heard
+            var body: some View {
+                NavigationSplitView { List(1..<6, id: \.self, selection: $kept.one) { Text("Thing \($0)") }.navigationTitle("Things") } detail: { if let n = kept.one { Shown(what: "\(n)", heard: heard) } else { Shown(what: "none", heard: heard) } }
+                    .onChange(of: kept.one) { heard.all.append("chosen") }
+            }
+        }
+        let kept = Kept(), heard = Heard()
+        show(Whole(kept: kept, heard: heard))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(heard.take(), ["+none"])
+        try await tap("Thing 2")
+        XCTAssertEqual(heard.take(), ["chosen", "+2", "-none"])
+        try await tap("Things")
+        XCTAssertEqual(heard.take(), ["chosen", "+none", "-2", "-none"])
+        try await tap("Thing 3")
+        XCTAssertEqual(heard.take(), ["chosen", "+3"])
+    }
+    /// What is between the first and the last has its rows from edge to edge.
+    func testTheRowsOfTheMiddle() async throws {
+        struct Whole: View {
+            @Bindable var kept: Kept
+            var body: some View { NavigationSplitView { List(1..<4, id: \.self, selection: $kept.one) { Text("Thing \($0)") } } content: { List(["a"], id: \.self, selection: $kept.other) { Text($0) } } detail: { Text("End") } }
+        }
+        let kept = Kept()
+        show(Whole(kept: kept))
+        XCTAssertEqual(read()["Thing 1"]?.minX ?? 0, 36, accuracy: 0.5)
+        try await tap("Thing 1")
+        XCTAssertEqual(read()["a"]?.minX ?? 0, 16, accuracy: 0.5)
+    }
+    func testAPhoneHasRoomForOneColumn() async throws {
+        struct Whole: View {
+            @State var seen = NavigationSplitViewVisibility.detailOnly
+            var body: some View { NavigationSplitView(columnVisibility: $seen) { Text(seen == .all ? "all" : "other") } detail: { Text("End") } }
+        }
+        show(Whole())
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNotNil(read()["all"])
     }
 }

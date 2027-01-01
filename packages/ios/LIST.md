@@ -56,6 +56,7 @@ there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.
   - 2 a radial one, `x y radius` of the circle where it starts and of the one where it ends;
   - 3 an angular one, `x y` of its middle and `f` where it starts in radians, clockwise from the right;
   - 4 a picture that repeats: `u` its number, `u` quality.
+  - 5 what was painted so far, seen through filters: `u` how many, the filters, `x y width height` of the room at whose edges they see it mirrored. Nothing follows.
 
   A gradient goes on with a matrix (`a b c d tx ty`) from its own space to that of the shape, `u` flags (1 what lies before the start is painted too, 2 what lies after the end), `u` how many stops, for each `f` where and a colour. A
   picture goes on with the matrix alone.

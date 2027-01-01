@@ -120,12 +120,27 @@ extension StringProtocol {
     public func rangeOfComposedCharacterSequences<R: RangeExpression>(for r: R) -> Range<Index> where R.Bound == String.Index {
         let r = r.relative(to: self)
         guard r.lowerBound < endIndex else { return r }
-        // The start of the character that a place is in.
-        func start(_ i: Index) -> Index { let next = index(after: i), back = index(before: next); return back }
-        let from = start(r.lowerBound)
-        if r.isEmpty { return from..<index(after: from) }
-        let last = start(unicodeScalars.index(before: r.upperBound))
-        return from..<index(after: last)
+        let first = composed(r.lowerBound)
+        return r.isEmpty ? first : first.lowerBound..<composed(unicodeScalars.index(before: r.upperBound)).upperBound
+    }
+    /// The letter that a place is in and the marks on it. Consonants of India that are written as one are letters of their own here, which a
+    /// `Character` has together, as it has a Thai letter and its AM; and a vowel of Burma's stays with its letter.
+    private func composed(_ i: Index) -> Range<Index> {
+        let next = index(after: i)
+        var from = index(before: next), to = next
+        let all = unicodeScalars
+        func isMark(_ i: Index) -> Bool { all[i].value >= 0x900 && [.nonspacingMark, .spacingMark, .enclosingMark].contains(all[i].properties.generalCategory) }
+        while from > startIndex, isMark(from) { from = index(before: from) }
+        while to < endIndex, isMark(to) { to = index(after: to) }
+        guard (0x900..<0xF00).contains(all[from].value) else { return from..<to }
+        var at = from, before: UInt32 = 0
+        while at < to {
+            let c = all[at].value
+            if c == 0xE33 || c == 0xEB3 || before & 0x7F == 0x4D || before == 0xDCA, c != 0x200D, !isMark(at) { if at > i { return from..<at }; from = at }
+            if c != 0x200D { before = c }
+            at = all.index(after: at)
+        }
+        return from..<to
     }
     public func enumerateLines(invoking f: @escaping (String, inout Bool) -> Void) {
         var i = startIndex, stop = false

@@ -240,6 +240,15 @@ fn (r: mut Reader)->skip_paint() {
             r.at += 8
             return
         }
+        5 => {
+            let spread: ?f32 = r->filters_spread()
+            if spread == null {
+                r.bad = true
+                return
+            }
+            r.sees = Looked{ room: r->rect(), spread: spread }
+            return
+        }
         _ => {
             r.bad = true
             return
@@ -332,6 +341,27 @@ fn is_bounded(blend: gfx::Blend) bool {
     )
 }
 
+// Whether what an operation draws shows what lies below it: `sees` says so after it.
+fn (r: mut Reader)->note_sight(code: u32) {
+    match code {
+        8 => r.at += 3
+        9 => {
+            r.at += 5
+            let dashes: usize = r->count(1)
+            r.at += dashes + 2
+        }
+        12 => {
+            r.at += 2
+            if (r->word() & 2) != 0 {
+                r.at += 1
+            }
+            r.at += 2
+        }
+        _ => r.at += 4
+    }
+    r->skip_paint()
+}
+
 // Whether each of its px depends on nothing around it, so that it can be painted a part at a time.
 fn (r: mut Reader)->is_flat() bool {
     let at: usize = r.at
@@ -345,7 +375,14 @@ fn (r: mut Reader)->is_flat() bool {
         }
         let next: usize = r.at + length
         match code {
-            1, 2, 3, 4, 8, 9, 11, 12, 13 => {}
+            1, 2, 3, 4, 11 => {}
+            8, 9, 12, 13 => {
+                r.end = next
+                r.sees = null
+                r->note_sight(code)
+                flat = r.sees == null
+                r.end = end
+            }
             5 => {
                 let spread: ?f32 = r->spread()
                 flat = spread != null && spread == 0.0
