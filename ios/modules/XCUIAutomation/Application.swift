@@ -97,7 +97,7 @@ import UIKit
         // The thumb's middle goes from one end to the other less its own width.
         let r = s.frame, thumb: CGFloat = 28
         func x(_ k: CGFloat) -> CGFloat { r.minX + thumb / 2 + (r.width - thumb) * min(1, max(0, k)) }
-        drag(CGPoint(x: x(from), y: r.midY), to: CGPoint(x: x(to), y: r.midY), after: 0.1, speed: .slow, then: 0.1)
+        drag(CGPoint(x: x(from), y: r.midY), to: CGPoint(x: x(to), y: r.midY), after: 0.1, speed: 250, then: 0.1)
     }
     func turnWheel(_ s: Seen, to v: String) -> Bool { words("wheel \(s.at) \(v)") == [1] }
     func picture() -> XCUIScreenshot { XCUIScreenshot(talk?.ask("picture").map { Data($0) } ?? Data()) }
@@ -105,45 +105,101 @@ import UIKit
     // MARK: Fingers and keys
 
     private static var fingers = 0
-    private func finger(_ what: String, _ id: Int, _ p: CGPoint) { _ = talk?.ask("\(what) \(id) \(Double(p.x)) \(Double(p.y)) \(ProcessInfo.processInfo.systemUptime)") }
+    private func finger(_ what: String, _ id: Int, _ p: CGPoint, at t: TimeInterval = ProcessInfo.processInfo.systemUptime) { _ = talk?.ask("\(what) \(id) \(Double(p.x)) \(Double(p.y)) \(t)") }
     private func number() -> Int { Self.fingers += 1; return Self.fingers }
-    func tap(_ p: CGPoint, times: Int = 1, fingers: Int = 1, for seconds: TimeInterval = 0.05) {
+    /// A tap ends at the picture that is nearest to 60 ms after it began, and the next begins right there. Several fingers
+    /// are spread over the longer side of `r`, all but five points at each end.
+    func tap(_ p: CGPoint, times: Int = 1, fingers: Int = 1, in r: CGRect = .zero) {
+        let began = ProcessInfo.processInfo.systemUptime, far = max(0, max(r.width, r.height) / 2 - 5)
+        func at(_ turn: Int) -> TimeInterval { began + (Double(turn) * 3.6).rounded() * Self.frame }
         for turn in 0..<times {
-            if turn > 0 { pause(0.05) }
-            let all = (0..<fingers).map { (number(), CGPoint(x: p.x + CGFloat($0) * 30 - CGFloat(fingers - 1) * 15, y: p.y)) }
-            for (id, at) in all { finger("down", id, at) }
-            pause(max(0.03, seconds))
-            for (id, at) in all { finger("up", id, at) }
+            let all = (0..<fingers).map { i in
+                let k = fingers > 1 ? far * (2 * CGFloat(i) / CGFloat(fingers - 1) - 1) : 0
+                return (number(), r.width > r.height ? CGPoint(x: p.x + k, y: p.y) : CGPoint(x: p.x, y: p.y + k))
+            }
+            for (id, p) in all { finger("down", id, p, at: at(turn)) }
+            wait(until: at(turn + 1))
+            for (id, p) in all { finger("up", id, p, at: at(turn + 1)) }
         }
+    }
+    func press(_ p: CGPoint, for seconds: TimeInterval) {
+        let id = number(), began = ProcessInfo.processInfo.systemUptime
+        finger("down", id, p, at: began)
+        wait(until: began + seconds)
+        finger("up", id, p, at: began + seconds)
     }
     /// The test's own work has to wait, as it does when Xcode's makes an event.
     private func pause(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
-    private func follow(_ seconds: TimeInterval, _ f: (CGFloat) -> Void) {
-        let from = ProcessInfo.processInfo.systemUptime
-        while true {
-            pause(1 / 60)
-            let k = min(1, (ProcessInfo.processInfo.systemUptime - from) / max(0.001, seconds))
-            f(CGFloat(k))
-            if k >= 1 { return }
+    private static let frame = 1.0 / 60
+    private func wait(until t: TimeInterval) { let left = t - ProcessInfo.processInfo.systemUptime; if left > 0 { pause(left) } }
+    /// How far a finger is at a part of its time: it starts a little slower than it goes, and stops so.
+    private static func way(_ u: Double) -> Double {
+        guard u < 1 else { return 1 }
+        var low = 0.0, high = 1.0, t = 0.5
+        for _ in 0..<24 { t = (low + high) / 2; if 3 * (1 - t) * (1 - t) * t * 0.22 + 3 * (1 - t) * t * t * 0.79 + t * t * t < u { low = t } else { high = t } }
+        return 3 * (1 - t) * (1 - t) * t * 0.14 + 3 * (1 - t) * t * t * 0.92 + t * t * t
+    }
+    /// Sixty steps a second from a moment on. Each has its own time, and none is left out: what the app makes of them is the same
+    /// on a computer that is busy. Returns when the finger may leave.
+    private func follow(from: TimeInterval, _ seconds: TimeInterval, _ f: (CGFloat, TimeInterval) -> Void) -> TimeInterval {
+        let steps = max(1, Int((seconds / Self.frame - 0.001).rounded(.up)))
+        for i in 1...steps {
+            let at = from + Double(i) * Self.frame
+            wait(until: at)
+            f(CGFloat(Self.way(Double(i) * Self.frame / max(Self.frame / 2, seconds))), at)
         }
+        return from + (Double(steps) * Self.frame > seconds + 0.001 ? Double(steps) : Double(steps + 1)) * Self.frame
     }
-    func drag(_ a: CGPoint, to b: CGPoint, after: TimeInterval, speed: XCUIGestureVelocity, then hold: TimeInterval) {
-        let id = number(), far = hypot(b.x - a.x, b.y - a.y)
-        finger("down", id, a)
-        if after > 0 { pause(after) }
-        follow(Double(far / max(1, speed.rawValue))) { k in finger("move", id, CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k)) }
-        if hold > 0 { pause(hold) }
-        finger("up", id, b)
+    /// The pictures that a part of a gesture takes. A tenth of a second has seven there.
+    private static func pictures(_ seconds: TimeInterval) -> TimeInterval { (abs(seconds - 0.1) < 1e-6 ? 7 : max(0, seconds * 60 - 0.001).rounded(.up)) * frame }
+    /// `speed`: in points a second.
+    func drag(_ a: CGPoint, to b: CGPoint, after: TimeInterval, speed: CGFloat, then hold: TimeInterval) {
+        let id = number(), far = hypot(b.x - a.x, b.y - a.y), began = ProcessInfo.processInfo.systemUptime
+        finger("down", id, a, at: began)
+        var over = follow(from: began + Self.pictures(after), Double(far / max(1, speed))) { k, t in finger("move", id, CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), at: t) }
+        if after == 0 { over = min(over, began + Self.pictures(Double(far / max(1, speed)))) }
+        wait(until: over + hold)
+        finger("up", id, b, at: over + hold)
     }
-    func two(from a: (CGPoint, CGPoint), to b: (CGPoint, CGPoint), in seconds: TimeInterval) {
-        func at(_ p: CGPoint, _ q: CGPoint, _ k: CGFloat) -> CGPoint { CGPoint(x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k) }
-        turn({ (at(a.0, b.0, $0), at(a.1, b.1, $0)) }, in: seconds)
+    /// Two fingers on the line from five points off the middle, both ways, to the corner of an element: for a tenth of a second
+    /// they go the last four points to where the scale begins, and then as far as it asks for, which takes as long as the scale
+    /// has the speed in it. Gives what is wrong with the scale.
+    func pinch(_ whole: CGRect, _ scale: CGFloat, _ speed: CGFloat) -> String? {
+        // It keeps off the edges of the screen, where a finger leads back.
+        let r = whole.intersection(frame.insetBy(dx: 50, dy: 50)), c = CGPoint(x: r.midX, y: r.midY)
+        let near = CGPoint(x: 5, y: 5), far = CGPoint(x: max(5.01, r.width / 2 - 5), y: max(5.01, r.height / 2 - 5))
+        let way = hypot(far.x - near.x, far.y - near.y), u = CGPoint(x: (far.x - near.x) / way, y: (far.y - near.y) / way)
+        let from = scale > 1 ? near : far, size = hypot(from.x, from.y), goes = (scale - 1) * size, most = 1 + way / size, least = 1 - way / size
+        if scale > 1, goes > way + 0.5 { return String(format: "Invalid scale %.2f greater than maximum possible scale %.2f", Double(scale), Double(most)) }
+        if scale < 1, -goes > way + 0.5 { return String(format: "Invalid scale %.2f less than minimum possible scale %.2f", Double(scale), Double(least)) }
+        let ids = (number(), number()), began = ProcessInfo.processInfo.systemUptime
+        func at(_ k: CGFloat) -> (CGPoint, CGPoint) { let d = CGPoint(x: from.x + u.x * k, y: from.y + u.y * k); return (CGPoint(x: c.x - d.x, y: c.y - d.y), CGPoint(x: c.x + d.x, y: c.y + d.y)) }
+        func both(_ what: String, _ k: CGFloat, _ t: TimeInterval) { let p = at(k); finger(what, ids.0, p.0, at: t); finger(what, ids.1, p.1, at: t) }
+        both("down", -4, began)
+        let first = began + Self.pictures(0.1), seconds = Double(scale / max(0.001, abs(speed)))
+        _ = follow(from: began, 0.1) { k, t in both("move", -4 + 4 * k, t) }
+        _ = follow(from: first, seconds) { k, t in both("move", goes * k, t) }
+        let over = first + max(Self.frame, Self.pictures(seconds))
+        wait(until: over)
+        both("up", goes, over)
+        return nil
     }
-    func turn(_ place: (CGFloat) -> (CGPoint, CGPoint), in seconds: TimeInterval) {
-        let ids = (number(), number()), from = place(0), to = place(1)
-        finger("down", ids.0, from.0); finger("down", ids.1, from.1)
-        follow(seconds) { k in let p = place(k); finger("move", ids.0, p.0); finger("move", ids.1, p.1) }
-        finger("up", ids.0, to.0); finger("up", ids.1, to.1)
+    /// Two fingers, one on each side of a middle, around it: twelve degrees at a time and each in whole pictures. The last of
+    /// these is waited for and not gone, as there.
+    func turn(_ r: CGRect, _ angle: CGFloat, _ speed: CGFloat) {
+        let far = max(5, min(r.width, r.height, 100) / 2 - 5), ids = (number(), number()), began = ProcessInfo.processInfo.systemUptime
+        func both(_ what: String, _ p: CGPoint, _ t: TimeInterval) { finger(what, ids.0, CGPoint(x: r.midX - p.x, y: r.midY - p.y), at: t); finger(what, ids.1, CGPoint(x: r.midX + p.x, y: r.midY + p.y), at: t) }
+        func at(_ a: CGFloat) -> CGPoint { CGPoint(x: far * cos(a), y: far * sin(a)) }
+        both("down", CGPoint(x: far, y: angle < 0 ? 15 : -15), began)
+        both("move", at(0), began)
+        let parts = max(1, Int((abs(angle) * 180 / .pi / 12).rounded(.up))), each = angle / CGFloat(parts), seconds = Double(abs(each) / max(0.001, abs(speed)))
+        let long = max(Self.frame, Self.pictures(seconds))
+        for i in 0..<parts - 1 {
+            let a = at(each * CGFloat(i)), b = at(each * CGFloat(i + 1))
+            _ = follow(from: began + Double(i) * long, seconds) { k, t in both("move", CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), t) }
+        }
+        wait(until: began + Double(parts) * long)
+        both("up", at(each * CGFloat(parts - 1)), began + Double(parts) * long)
     }
     func type(_ text: String) -> Bool { words("type \(text)") == [1] }
     func key(_ k: XCUIKeyboardKey, _ held: KeyModifierFlags) { _ = talk?.ask("key \(held.rawValue) \(k.rawValue)") }

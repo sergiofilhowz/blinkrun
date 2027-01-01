@@ -406,7 +406,9 @@ pub struct Program {
     cut: usize,
     // Whether what is checked is the body of something `async`
     pub may_wait: bool,
-    // Inside of a `do` with a `catch`: what is thrown there so far, or 0
+    // Inside of a `do` with a `catch`: what is thrown there so far, or 0 A `try?` whose value a
+    // pattern looks for an optional in, and how many deep
+    deep_try: [2]u32,
     pub catching: bool,
     pub thrown: u32,
     // What `throw` is to be given, where a function says it: `throws(E)`; or 0
@@ -495,6 +497,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         reducing: List<u64>.new(),
         cut: NO_CUT,
         may_wait: false,
+        deep_try: [0, 0],
         catching: false,
         thrown: 0,
         throwing: 0,

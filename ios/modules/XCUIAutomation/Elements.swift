@@ -427,23 +427,25 @@ extension XCUIElementTypeQueryProvider {
         return CGPoint(x: s.frame.midX, y: s.frame.midY)
     }
     private func touch(_ doing: String, _ f: (CGPoint) -> Void) { if let p = target(doing) { f(p); app.settle() } }
+    /// What is seen of it.
+    private var seen: CGRect { frame.intersection(app.frame) }
     open func tap() { touch("tap") { app.tap($0) } }
     open func doubleTap() { touch("double tap") { app.tap($0, times: 2) } }
-    open func twoFingerTap() { touch("two-finger tap") { app.tap($0, fingers: 2) } }
-    open func tap(withNumberOfTaps n: Int, numberOfTouches: Int) { touch("tap") { app.tap($0, times: n, fingers: numberOfTouches) } }
-    open func press(forDuration d: TimeInterval) { touch("press") { app.tap($0, for: d) } }
+    open func twoFingerTap() { touch("two-finger tap") { app.tap($0, fingers: 2, in: seen) } }
+    open func tap(withNumberOfTaps n: Int, numberOfTouches: Int) { touch("tap") { app.tap($0, times: n, fingers: numberOfTouches, in: seen) } }
+    open func press(forDuration d: TimeInterval) { touch("press") { app.press($0, for: d) } }
     open func press(forDuration d: TimeInterval, thenDragTo to: XCUIElement) { press(forDuration: d, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0) }
     open func press(forDuration d: TimeInterval, thenDragTo to: XCUIElement, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) {
         guard let a = target("press"), let end = to.itself("drag to \(to.way.words)") else { return }
-        app.drag(a, to: CGPoint(x: end.frame.midX, y: end.frame.midY), after: d, speed: v, then: hold)
+        app.drag(a, to: CGPoint(x: end.frame.midX, y: end.frame.midY), after: d, speed: v.drags, then: hold)
         app.settle()
     }
     private func swipe(_ x: CGFloat, _ y: CGFloat, _ v: XCUIGestureVelocity) {
         app.settle()
         guard let s = itself("swipe \(x < 0 ? "left" : x > 0 ? "right" : y < 0 ? "up" : "down") \(way.words)", wait: true) else { return }
-        // Three quarters of what is seen of it, about its middle
-        let r = s.frame.intersection(UIScreen.main.bounds), a = CGPoint(x: r.midX - x * r.width * 0.375, y: r.midY - y * r.height * 0.375)
-        app.drag(a, to: CGPoint(x: r.midX + x * r.width * 0.375, y: r.midY + y * r.height * 0.375), after: 0, speed: v, then: 0)
+        // Two hundred points about the middle of what is seen of it, or all of it but five at each end
+        let r = s.frame.intersection(UIScreen.main.bounds), far = CGPoint(x: x * max(0, min(200, r.width - 10)) / 2, y: y * max(0, min(200, r.height - 10)) / 2)
+        app.drag(CGPoint(x: r.midX - far.x, y: r.midY - far.y), to: CGPoint(x: r.midX + far.x, y: r.midY + far.y), after: 0, speed: v.swipes, then: 0)
         app.settle()
     }
     open func swipeUp() { swipe(0, -1, .default) }
@@ -455,17 +457,13 @@ extension XCUIElementTypeQueryProvider {
     open func swipeLeft(velocity v: XCUIGestureVelocity) { swipe(-1, 0, v) }
     open func swipeRight(velocity v: XCUIGestureVelocity) { swipe(1, 0, v) }
     open func pinch(withScale s: CGFloat, velocity: CGFloat) {
-        guard let p = target("pinch") else { return }
-        let r = frame, near = min(r.width, r.height) * 0.1, far = min(r.width, r.height) * 0.4, grows = s > 1
-        let a = grows ? near : far, b = grows ? min(far, near * s) : max(near, far * s)
-        app.two(from: (CGPoint(x: p.x, y: p.y - a), CGPoint(x: p.x, y: p.y + a)), to: (CGPoint(x: p.x, y: p.y - b), CGPoint(x: p.x, y: p.y + b)), in: max(0.1, Double(abs(s - 1) / max(0.1, abs(velocity)))))
+        guard target("pinch") != nil else { return }
+        if let wrong = app.pinch(seen, s, velocity) { _fail("Failed to synthesize event: \(wrong)") }
         app.settle()
     }
     open func rotate(_ angle: CGFloat, withVelocity v: CGFloat) {
-        guard let p = target("rotate") else { return }
-        let r = min(frame.width, frame.height) * 0.3
-        func at(_ k: CGFloat, _ way: CGFloat) -> CGPoint { CGPoint(x: p.x + way * r * cos(angle * k), y: p.y + way * r * sin(angle * k)) }
-        app.turn({ (at($0, 1), at($0, -1)) }, in: max(0.1, Double(abs(angle) / max(0.1, abs(v)))))
+        guard target("rotate") != nil else { return }
+        app.turn(seen, angle, v)
         app.settle()
     }
     open func typeText(_ text: String) {
@@ -483,7 +481,7 @@ extension XCUIElementTypeQueryProvider {
     open func hover() {}
     open func scroll(byDeltaX x: CGFloat, deltaY y: CGFloat) {
         guard let p = target("scroll") else { return }
-        app.drag(p, to: CGPoint(x: p.x + x, y: p.y + y), after: 0, speed: .slow, then: 0.1)
+        app.drag(p, to: CGPoint(x: p.x + x, y: p.y + y), after: 0, speed: 250, then: 0.1)
         app.settle()
     }
     /// The thumb goes there, as a finger brings it.
@@ -521,18 +519,13 @@ struct XCUIError: Error, CustomStringConvertible, LocalizedError { let why: Stri
     private func touch(_ f: (CGPoint) -> Void) { app.settle(); f(screenPoint); app.settle() }
     public func tap() { touch { app.tap($0) } }
     public func doubleTap() { touch { app.tap($0, times: 2) } }
-    public func press(forDuration d: TimeInterval) { touch { app.tap($0, for: d) } }
+    public func press(forDuration d: TimeInterval) { touch { app.press($0, for: d) } }
     public func press(forDuration d: TimeInterval, thenDragTo to: XCUICoordinate) { press(forDuration: d, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0) }
-    public func press(forDuration d: TimeInterval, thenDragTo to: XCUICoordinate, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) { touch { app.drag($0, to: to.screenPoint, after: d, speed: v, then: hold) } }
-    private func swipe(_ x: CGFloat, _ y: CGFloat, _ v: XCUIGestureVelocity) { touch { app.drag($0, to: CGPoint(x: $0.x + x * 200, y: $0.y + y * 300), after: 0, speed: v, then: 0) } }
-    public func swipeUp(velocity v: XCUIGestureVelocity = .default) { swipe(0, -1, v) }
-    public func swipeDown(velocity v: XCUIGestureVelocity = .default) { swipe(0, 1, v) }
-    public func swipeLeft(velocity v: XCUIGestureVelocity = .default) { swipe(-1, 0, v) }
-    public func swipeRight(velocity v: XCUIGestureVelocity = .default) { swipe(1, 0, v) }
+    public func press(forDuration d: TimeInterval, thenDragTo to: XCUICoordinate, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) { touch { app.drag($0, to: to.screenPoint, after: d, speed: v.drags, then: hold) } }
     public func click() { tap() }
     public func rightClick() { press(forDuration: 1) }
     public func hover() {}
-    public func scroll(byDeltaX x: CGFloat, deltaY y: CGFloat) { touch { app.drag($0, to: CGPoint(x: $0.x + x, y: $0.y + y), after: 0, speed: .slow, then: 0.1) } }
+    public func scroll(byDeltaX x: CGFloat, deltaY y: CGFloat) { touch { app.drag($0, to: CGPoint(x: $0.x + x, y: $0.y + y), after: 0, speed: 250, then: 0.1) } }
 }
 public struct XCUIGestureVelocity: RawRepresentable, Hashable, Sendable, ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral {
     public let rawValue: CGFloat
@@ -540,7 +533,11 @@ public struct XCUIGestureVelocity: RawRepresentable, Hashable, Sendable, Express
     public init(_ v: CGFloat) { rawValue = v }
     public init(floatLiteral v: Double) { rawValue = CGFloat(v) }
     public init(integerLiteral v: Int) { rawValue = CGFloat(v) }
-    public static let `default` = Self(rawValue: 1000), slow = Self(rawValue: 500), fast = Self(rawValue: 2000)
+    public static let `default` = Self(rawValue: -10), slow = Self(rawValue: -20), fast = Self(rawValue: -30)
+    /// The ones with names are faster for a swipe than for what is dragged.
+    private func points(_ slow: CGFloat, _ usual: CGFloat, _ fast: CGFloat) -> CGFloat { self == .slow ? slow : self == .default ? usual : self == .fast ? fast : rawValue }
+    var drags: CGFloat { points(250, 500, 750) }
+    var swipes: CGFloat { points(750, 1000, 1200) }
 }
 public struct XCUIKeyboardKey: RawRepresentable, Hashable, Sendable {
     public let rawValue: String

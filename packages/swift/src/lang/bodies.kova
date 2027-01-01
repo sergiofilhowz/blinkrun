@@ -1171,7 +1171,15 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                 at = w->binding(name, inner, at, n.c)
             }
             Nk.ConditionCase => {
+                var of: u32 = n.b
+                for w.node(of).kind == Nk.Paren {
+                    of = w.node(of).a
+                }
+                if w.node(of).kind == Nk.Try {
+                    w.deep_try = [of, w.optionals_in(n.a)]
+                }
                 let type: u32 = w->solve(n.b, 0, at)
+                w.deep_try = [0, 0]
                 at = w->pattern(n.a, type, at, false, 0)
             }
             Nk.Available => {}
@@ -1179,6 +1187,30 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
         }
     }
     return at
+}
+
+// How many optionals a pattern has in each other: 2 in `.some(.none)`
+fn (w: Program).optionals_in(pattern: u32) u32 {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.Binding, Nk.Paren => return w.optionals_in(n.a)
+        Nk.Chain => return 1 + w.optionals_in(n.a)
+        Nk.NilLiteral => return 1
+        Nk.Member => return u32(n.a == 0 && n.b == W_NONE)
+        Nk.Call => {
+            let called: Node = w.node(n.a)
+            if (
+                called.kind == Nk.Member
+                && called.a == 0
+                && called.b == W_SOME
+                && w.p.tree.count(n.b) == 1
+            ) {
+                return 1 + w.optionals_in(w.node(w.p.tree.item(n.b, 0)).b)
+            }
+        }
+        _ => {}
+    }
+    return 0
 }
 
 // The name that `if let x` reads was given a node of its own: what was found of it is told of

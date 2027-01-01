@@ -308,6 +308,7 @@ final class HostView: UIView {
     private(set) lazy var host = Host(self)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
     override func setNeedsDisplay() { super.setNeedsDisplay(); host.kept.drop() }
+    override func isOthers(_ d: CGPoint) -> Bool { host.drags(hypot(d.x, d.y)) }
     override var canBecomeFirstResponder: Bool { host.focused != nil }
     @discardableResult override func resignFirstResponder() -> Bool { let was = isFirstResponder, ok = super.resignFirstResponder(); if was, ok { host.focused = nil; setNeedsLayout() }; return ok }
     override func pressesBegan(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .down); if !rest.isEmpty { super.pressesBegan(rest, with: e) } }

@@ -1,0 +1,17 @@
+0 there
+inner inner inner
+inner
+inner Optional<Dictionary<String, Int>>
+inner
+1 gone
+inner inner inner
+1
+inner Optional<Dictionary<String, Int>>
+inner
+2 there
+2 ["a": 1]
+["a": 1] ["a": 1] ["a": 1]
+2
+["a": 1] Optional<Dictionary<String, Int>>
+["a": 1]
+let ["a": 1]

@@ -244,6 +244,7 @@ public func open(_ path: UnsafePointer<CChar>, _ flags: Int32, _ mode: mode_t) -
     return file
 }
 
+public let AT_FDCWD: Int32 = -2, AT_EACCESS: Int32 = 0x10, AT_SYMLINK_NOFOLLOW: Int32 = 0x20, AT_SYMLINK_FOLLOW: Int32 = 0x40, AT_REMOVEDIR: Int32 = 0x80
 public func openat(_ folder: Int32, _ path: UnsafePointer<CChar>, _ flags: Int32) -> Int32 { return openat(folder, path, flags, 0) }
 public func openat(_ folder: Int32, _ path: UnsafePointer<CChar>, _ flags: Int32, _ mode: mode_t) -> Int32 {
     if folder == AT_FDCWD || path.pointee == 47 { return open(path, flags, mode) }

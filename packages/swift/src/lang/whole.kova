@@ -31,6 +31,7 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
             continue
         }
         w->check(one)
+        w->check_repeat(one)
         count += 1
         // What is local to it, and local to that
         for w.inner.len() > 0 {
@@ -58,4 +59,127 @@ fn (w: mut Program)->check_inner(id: u32) usize {
         count += 1
     }
     return count
+}
+
+// ---- what is declared twice ----
+
+// What is declared twice in a module, next to its types.
+pub fn (w: mut Program)->check_repeats(modules: []u32) {
+    for one in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(one)
+        if d.kind != Dk.Module && d.parent == 0 && modules.contains(w.files[usize(d.file)].module) {
+            w->check_repeat(one)
+        }
+    }
+}
+
+// Says of a declaration that there is one like it before.
+fn (w: mut Program)->check_repeat(id: u32) {
+    let d: Decl = w.decl(id)
+    if d.name == 0 || (d.flags & (D_SYNTHETIC | D_LOCAL)) != 0 || d.kind == Dk.Extension {
+        return
+    }
+    var at: u32 = d.next
+    for at != 0 {
+        if w->repeats(at, id) {
+            w->problem(d.node, "invalid redeclaration of `${w.name_of(d.name)}`")
+            return
+        }
+        at = w.decl(at).next
+    }
+}
+
+// What a declaration needs of the types around it: an extension may hold for some of them only.
+fn (w: Program).holds_for(decl: u32) String {
+    let d: Decl = w.decl(w.decl(decl).parent)
+    if d.kind != Dk.Extension {
+        return ""
+    }
+    let record: u32 = w.node(d.node).c
+    let wanted: String = w.listed(w.field(record, TY_WHERE))
+    if wanted != "" {
+        return "${w.text_of(w.field(record, TY_SUBJECT))} where ${wanted}"
+    }
+    return w.text_of(w.field(record, TY_SUBJECT)).clone()
+}
+
+fn (w: mut Program)->repeats(a: u32, b: u32) bool {
+    let x: Decl = w.decl(a)
+    let y: Decl = w.decl(b)
+    let apart: u32 = D_STATIC | D_PREFIX | D_POSTFIX | D_ASYNC | D_REQUIREMENT
+    if (x.flags & apart) != (y.flags & apart) || (x.flags & D_SYNTHETIC) != 0 {
+        return false
+    }
+    // What only a file sees is none of another's business.
+    if x.file != y.file {
+        for one in [x, y] {
+            var access: u32 = u32(one.access)
+            if access == 0 && w.decl(one.parent).kind == Dk.Extension {
+                // `private extension` says it for all that is in it.
+                access = u32(w.decl(one.parent).access)
+            }
+            if access == ACCESS_PRIVATE || access == ACCESS_FILE {
+                return false
+            }
+        }
+    }
+    if x.kind.is_type() || y.kind.is_type() || x.kind == Dk.Alias || y.kind == Dk.Alias {
+        // A type and a function of one name are left alone.
+        let both: bool = (
+            (x.kind.is_type() || x.kind == Dk.Alias) && (y.kind.is_type() || y.kind == Dk.Alias)
+        )
+        return both && w.holds_for(a) == w.holds_for(b)
+    }
+    if x.kind != y.kind {
+        return false
+    }
+    if w.decl(x.parent).kind == Dk.Extension || w.decl(y.parent).kind == Dk.Extension {
+        let left: String = w.holds_for(a)
+        let right: String = w.holds_for(b)
+        if (
+            (left.contains("where") || right.contains("where") || left.contains("<"))
+            && left != right
+        ) {
+            return false
+        }
+    }
+    match x.kind {
+        Dk.Var => return true
+        Dk.Function, Dk.Init, Dk.Subscript => {}
+        _ => return false
+    }
+    if !w.same_labels(a, b) {
+        return false
+    }
+    for part in [FN_GENERICS, FN_WHERE] {
+        if w.part_of(x.node, part) != w.part_of(y.node, part) {
+            return false
+        }
+    }
+    let one: u32 = w->type_of(a)
+    let other: u32 = w->type_of(b)
+    if one == other {
+        return true
+    }
+    let first: Decl = w.decl(a)
+    let second: Decl = w.decl(b)
+    if first.count != second.count {
+        return false
+    }
+    // Of generic ones each has parameters of its own, of the same names here.
+    return w.part_of(x.node, FN_GENERICS) != "" && w->show_type(one) == w->show_type(other)
+}
+
+// What is written of a part of a function that is a list
+fn (w: Program).part_of(node: u32, part: usize) String {
+    return w.listed(w.field(w.node(node).c, part))
+}
+
+fn (w: Program).listed(list: u32) String {
+    let count: usize = w.p.tree.count(list)
+    if count == 0 {
+        return ""
+    }
+    let from: usize = usize(w.node(w.p.tree.item(list, 0)).at)
+    return w.p.src[from..<usize(w.node(w.p.tree.item(list, count - 1)).end)].clone()
 }

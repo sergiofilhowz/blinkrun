@@ -25,7 +25,7 @@ final class Presents: Doing {
             guard isViewLoaded, let h = (view as? HostView)?.host, let sheet = sheetPresentationController else { return }
             let all = h.said(["presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "interactiveDismissDisabled"])
             isModalInPresentation = all["interactiveDismissDisabled"]?[0] as? Bool ?? false
-            let heights = Array(all["presentationDetents"]?[0] as? Set<PresentationDetent> ?? [.large]), chosen = (all["presentationDetents"]?.dropFirst().first as? Binding<PresentationDetent>)?.wrappedValue
+            let heights = Array(all["presentationDetents"]?[0] as? Set<PresentationDetent> ?? [.large]), choice = all["presentationDetents"]?.dropFirst().first as? Binding<PresentationDetent>, chosen = choice?.wrappedValue
             let line = all["presentationDragIndicator"]?[0] as? Visibility ?? .automatic, r = (all["presentationCornerRadius"]?[0]).flatMap { number($0) }.map { CGFloat($0) }
             if let s = all["presentationBackground"]?[0] as? any ShapeStyle {
                 let v = under ?? HostView(frame: view.bounds)
@@ -34,10 +34,12 @@ final class Presents: Doing {
                 if sheetGround !== v { sheetGround = v }
             }
             let now: [AnyHashable] = [Set(heights), chosen, line, r]
+            // What a finger chose is told to who keeps the choice.
+            sheet.chose = choice.map { c in { id in if let to = heights.first(where: { $0.uiKit.identifier == id }), to != c.wrappedValue { c.wrappedValue = to } } }
             guard now != said else { return }
             said = now
             sheet.detents = heights.map(\.uiKit)
-            sheet.selectedDetentIdentifier = chosen.map { $0.uiKit.identifier }
+            if let chosen { sheet.selectedDetentIdentifier = chosen.uiKit.identifier }
             sheet.prefersGrabberVisible = line == .visible || line == .automatic && heights.count > 1
             sheet.preferredCornerRadius = r
             sheet.invalidateDetents()
