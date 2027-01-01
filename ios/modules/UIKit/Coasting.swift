@@ -64,7 +64,7 @@ extension UIScrollView {
     // MARK: Ends
 
     func ends(_ i: UIEdgeInsets) -> (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) {
-        (-i.left...max(-i.left, contentSize.width + i.right - bounds.width), -i.top...max(-i.top, contentSize.height + i.bottom - bounds.height))
+        (0 - i.left...max(0 - i.left, contentSize.width + i.right - bounds.width), 0 - i.top...max(0 - i.top, contentSize.height + i.bottom - bounds.height))
     }
     var ends: (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) { ends(adjustedContentInset) }
     private var gives: (x: Bool, y: Bool) { (bounces && bouncesHorizontally && goes.x, bounces && bouncesVertically && goes.y) }
@@ -83,7 +83,16 @@ extension UIScrollView {
         return v < e.lowerBound ? e.lowerBound - free - band(e.lowerBound - free - v, room) : e.upperBound + band(v - e.upperBound, room)
     }
     private static func hand(_ v: CGFloat, _ e: ClosedRange<CGFloat>, _ room: CGFloat) -> CGFloat { v < e.lowerBound ? e.lowerBound - unband(e.lowerBound - v, room) : v > e.upperBound ? e.upperBound + unband(v - e.upperBound, room) : v }
-    private func snap(_ p: CGPoint) -> CGPoint { let k = max(1, traitCollection.displayScale); return CGPoint(x: (p.x * k).rounded() / k, y: (p.y * k).rounded() / k) }
+    func snap(_ p: CGPoint) -> CGPoint { let k = max(1, traitCollection.displayScale); return CGPoint(x: (p.x * k).rounded() / k, y: (p.y * k).rounded() / k) }
+
+    /// Where it is for one that would be at `p`. Its ends are on dots of the screen.
+    func within(_ p: CGPoint, gives: (x: Bool, y: Bool), snaps: Bool = true) -> CGPoint {
+        let e = ends, x = snap(CGPoint(x: e.x.upperBound, y: e.y.upperBound))
+        let to = CGPoint(x: Self.give(p.x, e.x.lowerBound...max(e.x.lowerBound, x.x), bounds.width, gives.x), y: Self.give(p.y, e.y.lowerBound...max(e.y.lowerBound, x.y), bounds.height, gives.y))
+        return snaps ? snap(to) : to
+    }
+    /// Its finger goes on from where it is now.
+    func rehold() { let e = ends; pulled = CGPoint(x: Self.hand(contentOffset.x, e.x, bounds.width), y: Self.hand(contentOffset.y, e.y, bounds.height)) }
 
     // MARK: A finger
 
@@ -103,13 +112,14 @@ extension UIScrollView {
     /// A finger has it: what it did by itself is over.
     func taken() {
         stops()
-        let e = ends
-        pulled = CGPoint(x: Self.hand(contentOffset.x, e.x, bounds.width), y: Self.hand(contentOffset.y, e.y, bounds.height))
+        rehold()
         hand = true
         delegate?.scrollViewWillBeginDragging(self)
         if keyboardDismissMode == .onDrag { _ = window?.first?.resignFirstResponder() }
     }
     func dragged(by d: CGPoint) {
+        // Two fingers that make it larger move it by that too.
+        if isZooming { return }
         pulled.x -= d.x; pulled.y -= d.y
         let e = ends, g = gives, waits = refreshControl.map { !$0.isRefreshing } ?? false
         let to = snap(CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y, free: waits ? UIRefreshControl.room : 0)))
@@ -119,6 +129,7 @@ extension UIScrollView {
     /// The finger is gone, at a speed in points a second.
     func released(_ speed: CGPoint) {
         hand = false
+        if isZoomBouncing { delegate?.scrollViewWillEndDragging(self, withVelocity: .zero, targetContentOffset: &bounds.origin); delegate?.scrollViewDidEndDragging(self, willDecelerate: false); return }
         let e = ends, g = gives, way = goes, rate = -1000 * log(decelerationRate.rawValue)
         // What a refresh control let it go further isn't so any more.
         let from = CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y))

@@ -168,16 +168,14 @@ extension UIScrollViewDelegate {
         }
     }
     var hand = false { didSet { if hand { stops(); going = .held } } }
-    open var isTracking: Bool { hand }
+    /// Fingers are on it, and it could go with them.
+    var touched = false
+    open var isTracking: Bool { hand || touched }
     open var isDragging: Bool { hand }
     open var isDecelerating: Bool { coasting != nil }
     open var isScrollAnimating: Bool { gliding != nil }
     open var minimumZoomScale: CGFloat = 1, maximumZoomScale: CGFloat = 1
-    open var zoomScale: CGFloat = 1 { didSet { if zoomScale != oldValue { delegate?.viewForZooming(in: self)?.transform = CGAffineTransform(scaleX: zoomScale, y: zoomScale); delegate?.scrollViewDidZoom(self) } } }
-    open func setZoomScale(_ s: CGFloat, animated: Bool) { zoomScale = max(minimumZoomScale, min(maximumZoomScale, s)) }
-    open func zoom(to r: CGRect, animated: Bool) { setZoomScale(min(bounds.width / r.width, bounds.height / r.height), animated: animated); contentOffset = CGPoint(x: r.minX * zoomScale, y: r.minY * zoomScale) }
-    open var isZooming: Bool { false }
-    open var isZoomBouncing: Bool { false }
+    var zoom: Zoom?
     private var pan: UIPanGestureRecognizer?
     public var panGestureRecognizer: UIPanGestureRecognizer {
         if let pan { return pan }
@@ -188,7 +186,23 @@ extension UIScrollViewDelegate {
         addGestureRecognizer(g)
         return g
     }
-    public private(set) lazy var pinchGestureRecognizer: UIPinchGestureRecognizer? = { let g = UIPinchGestureRecognizer(); addGestureRecognizer(g); return g }()
+    func isOwn(_ g: UIGestureRecognizer) -> Bool { g === pan || g === pinch }
+    private var pinch: UIPinchGestureRecognizer?
+    /// Before the one that moves it: what is larger has other ends.
+    public var pinchGestureRecognizer: UIPinchGestureRecognizer? {
+        if let pinch { return pinch }
+        guard zooms else { return nil }
+        let g = UIPinchGestureRecognizer()
+        pinch = g
+        g.delegate = self
+        insertGestureRecognizer(g)
+        return g
+    }
+    /// What is on it has the fingers, and nobody around it hears of them.
+    open override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    open override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    open override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    open override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {}
     open func touchesShouldBegin(_ touches: Set<UITouch>, with event: UIEvent?, in view: UIView) -> Bool { true }
     open func touchesShouldCancel(in view: UIView) -> Bool { true }
     public private(set) lazy var contentLayoutGuide = UILayoutGuide(self) { v in CGRect(origin: .zero, size: (v as! UIScrollView).contentSize) }

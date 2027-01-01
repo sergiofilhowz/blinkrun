@@ -1617,39 +1617,42 @@ static const uint8_t f537[] = {
 #embed "../../ios/modules/UIKit/Wheels.swift"
 };
 static const uint8_t f538[] = {
-#embed "../../ios/modules/UniformTypeIdentifiers/UTType.swift"
+#embed "../../ios/modules/UIKit/Zooming.swift"
 };
 static const uint8_t f539[] = {
-#embed "../../ios/modules/UserNotifications/UserNotifications.swift"
+#embed "../../ios/modules/UniformTypeIdentifiers/UTType.swift"
 };
 static const uint8_t f540[] = {
-#embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
+#embed "../../ios/modules/UserNotifications/UserNotifications.swift"
 };
 static const uint8_t f541[] = {
-#embed "../../ios/modules/WebKit/WebKit.swift"
+#embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
 };
 static const uint8_t f542[] = {
-#embed "../../ios/modules/WebRTC/WebRTC.swift"
+#embed "../../ios/modules/WebKit/WebKit.swift"
 };
 static const uint8_t f543[] = {
-#embed "../../ios/modules/XCTest/Assertions.swift"
+#embed "../../ios/modules/WebRTC/WebRTC.swift"
 };
 static const uint8_t f544[] = {
-#embed "../../ios/modules/XCTest/Issues.swift"
+#embed "../../ios/modules/XCTest/Assertions.swift"
 };
 static const uint8_t f545[] = {
-#embed "../../ios/modules/XCTest/Measuring.swift"
+#embed "../../ios/modules/XCTest/Issues.swift"
 };
 static const uint8_t f546[] = {
-#embed "../../ios/modules/XCTest/Waiting.swift"
+#embed "../../ios/modules/XCTest/Measuring.swift"
 };
 static const uint8_t f547[] = {
-#embed "../../ios/modules/XCTest/XCTest.swift"
+#embed "../../ios/modules/XCTest/Waiting.swift"
 };
 static const uint8_t f548[] = {
-#embed "../../ios/modules/XCUIAutomation/Application.swift"
+#embed "../../ios/modules/XCTest/XCTest.swift"
 };
 static const uint8_t f549[] = {
+#embed "../../ios/modules/XCUIAutomation/Application.swift"
+};
+static const uint8_t f550[] = {
 #embed "../../ios/modules/XCUIAutomation/Elements.swift"
 };
 
@@ -2196,18 +2199,19 @@ static const struct {
     {"modules/UIKit/Values.swift", f535, sizeof f535},
     {"modules/UIKit/View.swift", f536, sizeof f536},
     {"modules/UIKit/Wheels.swift", f537, sizeof f537},
-    {"modules/UniformTypeIdentifiers/UTType.swift", f538, sizeof f538},
-    {"modules/UserNotifications/UserNotifications.swift", f539, sizeof f539},
-    {"modules/VideoToolbox/VideoToolbox.swift", f540, sizeof f540},
-    {"modules/WebKit/WebKit.swift", f541, sizeof f541},
-    {"modules/WebRTC/WebRTC.swift", f542, sizeof f542},
-    {"modules/XCTest/Assertions.swift", f543, sizeof f543},
-    {"modules/XCTest/Issues.swift", f544, sizeof f544},
-    {"modules/XCTest/Measuring.swift", f545, sizeof f545},
-    {"modules/XCTest/Waiting.swift", f546, sizeof f546},
-    {"modules/XCTest/XCTest.swift", f547, sizeof f547},
-    {"modules/XCUIAutomation/Application.swift", f548, sizeof f548},
-    {"modules/XCUIAutomation/Elements.swift", f549, sizeof f549},
+    {"modules/UIKit/Zooming.swift", f538, sizeof f538},
+    {"modules/UniformTypeIdentifiers/UTType.swift", f539, sizeof f539},
+    {"modules/UserNotifications/UserNotifications.swift", f540, sizeof f540},
+    {"modules/VideoToolbox/VideoToolbox.swift", f541, sizeof f541},
+    {"modules/WebKit/WebKit.swift", f542, sizeof f542},
+    {"modules/WebRTC/WebRTC.swift", f543, sizeof f543},
+    {"modules/XCTest/Assertions.swift", f544, sizeof f544},
+    {"modules/XCTest/Issues.swift", f545, sizeof f545},
+    {"modules/XCTest/Measuring.swift", f546, sizeof f546},
+    {"modules/XCTest/Waiting.swift", f547, sizeof f547},
+    {"modules/XCTest/XCTest.swift", f548, sizeof f548},
+    {"modules/XCUIAutomation/Application.swift", f549, sizeof f549},
+    {"modules/XCUIAutomation/Elements.swift", f550, sizeof f550},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }

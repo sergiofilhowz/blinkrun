@@ -196,8 +196,9 @@ import XCTest
     func testAFingerScrolls() throws {
         var taps = 0
         show(ScrollView { VStack(spacing: 0) { ForEach(0..<100, id: \.self) { n in Button("\(n)") { taps += 1 }.frame(maxWidth: .infinity).frame(height: 50) } } })
-        let f = Finger(CGPoint(x: 200, y: 425), in: window!)
-        f.down(); f.move(to: CGPoint(x: 200, y: 400)); f.move(to: CGPoint(x: 200, y: 300)); f.up()
+        // So short that it isn't thrown, however long this computer takes.
+        let f = Finger(CGPoint(x: 200, y: 425), in: window!), t = ProcessInfo.processInfo.systemUptime
+        f.down(at: t); f.move(to: CGPoint(x: 200, y: 400), at: t + 0.01); f.move(to: CGPoint(x: 200, y: 300), at: t + 0.02); f.up(at: t + 0.02)
         XCTAssertEqual(try XCTUnwrap(first(UIScrollView.self)).contentOffset.y, 115)
         XCTAssertEqual(taps, 0)
         settle()

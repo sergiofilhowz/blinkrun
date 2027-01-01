@@ -221,13 +221,15 @@ import UIKit
         let ids = all.map { _ in number() }, began = ProcessInfo.processInfo.systemUptime
         for t in Set(all.flatMap { $0.map(\.0) }).sorted() {
             wait(until: began + t)
-            func tell(_ what: String, _ those: (Int, Int) -> Bool) {
-                let now = all.indices.compactMap { i in all[i].indices.first { all[i][$0].0 == t && those($0, all[i].count) }.map { (ids[i], all[i][$0].1) } }
+            func tell(_ what: String, new: Bool? = nil, _ those: (Int, Int) -> Bool) {
+                let now = all.indices.compactMap { i in new == nil || new == (all[i][0].0 == t) ? all[i].indices.first { all[i][$0].0 == t && those($0, all[i].count) }.map { (ids[i], all[i][$0].1) } : nil }
                 if !now.isEmpty { fingers(what, now, at: began + t) }
             }
+            // What lifts makes room for what lands.
+            tell("up", new: false) { k, n in k == n - 1 }
             tell("down") { k, _ in k == 0 }
             tell("move") { k, n in k > 0 && k < n - 1 }
-            tell("up") { k, n in k == n - 1 }
+            tell("up", new: true) { k, n in k == n - 1 }
         }
     }
     func type(_ text: String) -> Bool { words("type \(text)") == [1] }

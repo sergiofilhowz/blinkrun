@@ -25,7 +25,10 @@ extension UIWindow {
     /// The recognizers of these fingers, each with those that are its own.
     private func each(_ h: [Hold], _ f: (UIGestureRecognizer, [Hold]) -> Void) {
         var done: [UIGestureRecognizer] = []
-        for g in h.flatMap(\.recognizers) where !done.contains(where: { $0 === g }) {
+        // The innermost view's first, and those of one in the order they were added, whichever finger they have.
+        func place(_ h: Hold, _ g: UIGestureRecognizer) -> Int { h.touch.hears.firstIndex { $0 === g } ?? 0 }
+        let all = h.count == 1 ? h[0].recognizers : h.flatMap { h in h.recognizers.map { ($0, place(h, $0)) } }.enumerated().sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }.map(\.element.0)
+        for g in all where !done.contains(where: { $0 === g }) {
             done.append(g)
             f(g, h.filter { $0.recognizers.contains { $0 === g } })
         }
@@ -102,16 +105,17 @@ extension UIWindow {
         var all: [UIGestureRecognizer] = []
         for v in sequence(first: view, next: \.superview) {
             // A scroll view follows the finger by a recognizer of its own.
-            if let s = v as? UIScrollView { _ = s.panGestureRecognizer }
+            if let s = v as? UIScrollView { _ = s.pinchGestureRecognizer; _ = s.panGestureRecognizer }
             for g in v.gestureRecognizers ?? [] where g.isEnabled && g.shouldReceive(event) && g.delegate?.gestureRecognizer(g, shouldReceive: touch) != false { all.append(g) }
         }
         touch.hears = all
         // What moves by itself stops for the finger, which has it from here on; what is in it hears nothing of that.
         if let moving = sequence(first: view, next: \.superview).lazy.compactMap({ $0 as? UIScrollView }).first(where: { $0.isDecelerating && $0.isScrollEnabled }) {
-            let g = moving.panGestureRecognizer, hold = Hold(touch, moving, [g], p)
+            let g = moving.panGestureRecognizer, two = moving.pinchGestureRecognizer, hold = Hold(touch, moving, (two.map { [$0] } ?? []) + [g], p)
             hold.taken = true
-            touch.hears = [g]
+            touch.hears = hold.recognizers
             holds.append(hold)
+            if let two { if two.fingers.isEmpty { two.begin() }; two.fingers.append(touch); two.together(.began, [touch], touch.timestamp) }
             if g.fingers.isEmpty { g.begin() }
             g.fingers.append(touch)
             g.lands([touch], p)
@@ -126,12 +130,13 @@ extension UIWindow {
         return hold
     }
     private func down(_ new: [Hold], _ event: UIEvent) {
+        // Who waits for whom is asked anew for each finger.
+        for h in new { for a in h.recognizers { for b in h.recognizers where a !== b { a.asks(b) } } }
         show(new, event) { g, h in
             if g.fingers.isEmpty { g.begin() }
             g.fingers += h.map(\.touch)
             g.touchesBegan(Set(h.map(\.touch)), with: event)
             g.together(.began, h.map(\.touch))
-            for one in h { g.follow(.began, one.touch, from: one.start, at: one.last, held: 0) }
         }
         views(new) { $0.touchesBegan($1, with: event) }
     }
@@ -141,7 +146,6 @@ extension UIWindow {
             guard g.state != .failed else { return }
             g.touchesMoved(Set(h.map(\.touch)), with: event)
             g.together(.moved, h.map(\.touch))
-            for one in h { g.follow(.moved, one.touch, from: one.start, at: one.last, held: one.lastTime - one.began) }
         }
         views(moved) { $0.touchesMoved($1, with: event) }
     }
@@ -151,17 +155,25 @@ extension UIWindow {
             let all = Set(h.map(\.touch))
             cancelled ? g.touchesCancelled(all, with: event) : g.touchesEnded(all, with: event)
             g.together(cancelled ? .cancelled : .ended, h.map(\.touch))
-            for one in h { g.follow(cancelled ? .cancelled : .ended, one.touch, from: one.start, at: one.touch.location(in: self), held: one.touch.timestamp - one.began) }
         }
         views(up) { cancelled ? $0.touchesCancelled($1, with: event) : $0.touchesEnded($1, with: event) }
         holds.removeAll { h in up.contains { $0 === h } }
         each(up) { g, h in g.fingers.removeAll { t in h.contains { $0.touch === t } }; if g.fingers.isEmpty { g.over() } }
+    }
+    /// One that knows, or that failed, hears no more of its fingers. The next one that lands may be another for it.
+    private func rests() {
+        for g in holds.flatMap(\.recognizers) where !g.fingers.isEmpty && [.ended, .cancelled, .failed].contains(g.state) {
+            for h in holds { h.recognizers.removeAll { $0 === g } }
+            g.fingers = []
+            g.over()
+        }
     }
     /// All recognizers see the fingers, then those that know tell it, and then the views lose what these have taken.
     private func show(_ all: [Hold], _ event: UIEvent, _ f: (UIGestureRecognizer, [Hold]) -> Void) {
         var lost: [Hold] = []
         UIGestureRecognizer.together { each(all, f); lost = all.filter { decide($0) } }
         lose(lost, event)
+        rests()
     }
     private func lose(_ lost: [Hold], _ event: UIEvent) {
         let steps = lost.map(\.touch.step)
@@ -175,6 +187,8 @@ extension UIWindow {
     private func decide(_ h: Hold) -> Bool {
         guard let first = h.recognizers.first(where: { [.began, .changed, .ended].contains($0.state) }) else { return false }
         for other in h.recognizers where other !== first && other.state != .failed {
+            // A scroll view is moved and made larger at once.
+            if other.view === first.view, let s = first.view as? UIScrollView, s.isOwn(first), s.isOwn(other) { continue }
             let both = first.delegate?.gestureRecognizer(first, shouldRecognizeSimultaneouslyWith: other) == true || other.delegate?.gestureRecognizer(other, shouldRecognizeSimultaneouslyWith: first) == true
             if !both, first.canPrevent(other), other.canBePrevented(by: first), !(other.state == .ended) { other.state = other.state == .possible ? .failed : .cancelled }
         }
@@ -186,48 +200,29 @@ extension UIWindow {
 
 extension UIGestureRecognizer {
     enum Step { case began, moved, ended, cancelled }
-    /// Whether it may be this, by its delegate and by those that must fail before it.
-    func may() -> Bool { view?.gestureRecognizerShouldBegin(self) != false && delegate?.gestureRecognizerShouldBegin(self) != false && mustFail.allSatisfy { $0.state == .failed || !$0.isEnabled || $0.fingers.isEmpty } }
+    /// Whether it may be this, by its delegate.
+    func may() -> Bool { view?.gestureRecognizerShouldBegin(self) != false && delegate?.gestureRecognizerShouldBegin(self) != false }
     func begin() { if state != .possible { state = .possible } }
-    func begin(_ s: State) { state = may() ? s : .failed }
-    func over() { reset(); if state != .possible { state = .possible } }
+    func over() { guard !isPending else { return }; reset(); if state != .possible { state = .possible } }
+    func middle(_ all: [UITouch]) -> CGPoint { let n = CGFloat(max(1, all.count)); return CGPoint(x: all.reduce(0) { $0 + $1.location(in: nil).x } / n, y: all.reduce(0) { $0 + $1.location(in: nil).y } / n) }
+    /// It knew without a finger that does something: the others, and the view, learn of it.
+    func took() { (view?.window ?? fingers.first?.window)?.took(self) }
     /// What those of the system make of all their fingers, which they follow as one.
     func together(_ step: Step, _ these: [UITouch]) {
         guard let t = these.first?.timestamp else { return }
         switch self {
         case let pan as UIPanGestureRecognizer: pan.together(step, these, t)
+        case let tap as UITapGestureRecognizer: tap.together(step, these, t)
+        case let long as UILongPressGestureRecognizer: long.together(step, these, t)
+        case let swipe as UISwipeGestureRecognizer: swipe.together(step, these, t)
         case let two as TwoFingers: two.together(step, these, t)
         default: break
         }
     }
-    /// What the recognizers of the system make of a finger. One of an app's own has its `touchesBegan` and the like.
-    func follow(_ step: Step, _ touch: UITouch, from start: CGPoint, at p: CGPoint, held: TimeInterval) {
-        let far = hypot(p.x - start.x, p.y - start.y)
-        switch self {
-        case let tap as UITapGestureRecognizer:
-            if step == .moved, far > 10 || step == .cancelled || step == .began, fingers.count > tap.numberOfTouchesRequired { state = .failed }
-            if step == .ended, state == .possible { if fingers.count == tap.numberOfTouchesRequired, touch.tapCount >= tap.numberOfTapsRequired { begin(.ended) } else { state = .failed } }
-        case let long as UILongPressGestureRecognizer:
-            switch step {
-            case .began where long.minimumPressDuration <= 0: begin(.began)
-            case .began: later = Timer.scheduledTimer(withTimeInterval: long.minimumPressDuration, repeats: false) { [weak long] _ in MainActor.assumeIsolated { if let long, long.state == .possible, !long.fingers.isEmpty { long.state = long.may() ? .began : .failed; long.takeAway() } } }
-            case .moved: if state == .possible, far > long.allowableMovement { state = .failed } else if state == .possible, held >= long.minimumPressDuration { begin(.began) } else if [.began, .changed].contains(state) { state = .changed }
-            case .ended: later?.invalidate(); if state == .possible, held >= long.minimumPressDuration { begin(.began) }; state = [.began, .changed].contains(state) ? .ended : .failed
-            case .cancelled: later?.invalidate(); state = [.began, .changed].contains(state) ? .cancelled : .failed
-            }
-        case let swipe as UISwipeGestureRecognizer:
-            if step == .moved, state == .possible, far > 50 {
-                let d = CGPoint(x: p.x - start.x, y: p.y - start.y), way: UISwipeGestureRecognizer.Direction = abs(d.x) > abs(d.y) ? (d.x > 0 ? .right : .left) : (d.y > 0 ? .down : .up)
-                swipe.direction.contains(way) ? begin(.ended) : (state = .failed)
-            } else if step != .moved, step != .began, state == .possible { state = .failed }
-        default: break
-        }
-    }
-    private func takeAway() { (view?.window ?? fingers.first?.window)?.took(self) }
 }
 extension UIWindow {
     /// A recognizer knew by the time alone, with no finger moving.
-    func took(_ g: UIGestureRecognizer) { lose(holds.filter { $0.recognizers.contains { $0 === g } && decide($0) }, UIEvent()) }
+    func took(_ g: UIGestureRecognizer) { lose(holds.filter { $0.recognizers.contains { $0 === g } && decide($0) }, UIEvent()); rests() }
 }
 /// Fingers for a test: an event with one of them, or with several that do the same at once.
 @_spi(Fingers) public final class Finger: UITouch {
