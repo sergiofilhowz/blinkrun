@@ -14,21 +14,26 @@ extension Node {
     var isAway: Bool { guard let away = MenuReader.away else { return false }; return ups().contains { $0 === away } }
     var inMenu: Bool { env.told["inMenu"] != nil }
     /// Opens a menu with these views over a part of the screen.
-    func open(_ content: any View, fixed: Bool = false, lift: ((DisplayList, CGFloat) -> Void)? = nil) {
+    /// `held`: what stays in the light, as a menu of something that was held is opened.
+    func open(_ content: any View, fixed: Bool = false, held: (() -> Box?)? = nil) {
         guard let h = host, let me = self as? any Growing ?? ups().lazy.compactMap({ $0 as? any Growing }).first(where: { _ in true }) else { return }
         var e = env
         for name in ["inList", "inBar", "largeTitle", "drawer", "onGlass", "buttonStyle", "foregroundStyle", "labelStyle", "font"] { e[told: name] = nil }
         e[told: "inMenu"] = [true]
         // Growing something under it makes its boxes anew, which are nowhere yet.
-        var at = reach(in: h.view)
+        var at = held?().map { b in b.canvas?.view.convert(b.frame, to: h.view) ?? b.frame } ?? reach(in: h.view)
         // One out of a bar comes from the glass that the button is on.
         let bar = boxes.first.flatMap { sequence(first: $0, next: \.over).lazy.compactMap { $0 as? ScreenBox }.first(where: { _ in true }) }, low = env.told("inBar") == ToolbarItemPlacement.Own.bottom
         if let r = bar?.glass(under: CGPoint(x: at.midX, y: at.midY)) { at = r }
         let own = me.growOther(nil, content, e), all = MenuReader.read(own)
         guard !all.isEmpty else { return own.end() }
         // What was chosen may still ask its views, after the menu is gone.
-        if lift == nil { MenuReader.away = self }
-        Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed, margin: low ? 28 : 16, lift: lift) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { own.end() } } }
+        if held == nil { MenuReader.away = self }
+        let lift: ((DisplayList, CGFloat) -> Void)? = held.map { held in { list, scale in
+            let pen = Pen(list: list, scale: scale)
+            if let r = held() as? RowBox { r.face(pen, first: true, last: true, lined: false) } else { held()?.write(pen) }
+        } }
+        Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed, margin: low ? 28 : 16, lift: lift, lifted: held.map { f in { f()?.spoken() ?? [] } }) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { own.end() } } }
     }
 }
 @MainActor enum MenuReader {

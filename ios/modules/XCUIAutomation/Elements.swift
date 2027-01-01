@@ -51,6 +51,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
     /// Which look at the app it is of, and its place there: what the app knows it by.
     let look: Int, at: Int
     var identifier = "", label = "", title = "", value: Any?, placeholderValue: String?, frame = CGRect.zero, elementType = XCUIElement.ElementType.other, isEnabled = true, isSelected = false, hasFocus = false, kids: [Seen] = []
+    /// Nothing was written in it: its value is what stands there instead, and a line about it doesn't tell of that.
+    var isHollow = false
     /// Which process, of an app; the window that is the app's own.
     var pid: pid_t = 0, isMain = false
     weak var up: Seen?
@@ -69,9 +71,9 @@ final class Seen: NSObject, XCUIElementSnapshot {
         case "value", "wdValue": return value
         case "placeholderValue": return placeholderValue
         case "elementType": return Int(elementType.rawValue)
-        case "enabled", "isEnabled": return isEnabled
-        case "selected", "isSelected": return isSelected
-        case "hasFocus", "hasKeyboardFocus": return hasFocus
+        case "enabled", "isEnabled": return NSNumber(value: isEnabled)
+        case "selected", "isSelected": return NSNumber(value: isSelected)
+        case "hasFocus", "hasKeyboardFocus": return NSNumber(value: hasFocus)
         case "identifiers": return names.filter { !$0.isEmpty }
         case "exists": return true
         case "frame": return frame
@@ -95,7 +97,7 @@ final class Seen: NSObject, XCUIElementSnapshot {
         if !title.isEmpty { s += ", title: '\(title)'" }
         if !label.isEmpty { s += ", label: '\(label)'" }
         if let p = placeholderValue, !p.isEmpty { s += ", placeholderValue: '\(p)'" }
-        if let value { s += ", value: \(value)" }
+        if let value, !isHollow { s += ", value: \(value)" }
         if !isEnabled { s += ", Disabled" }
         if isSelected { s += ", Selected" }
         if hasFocus { s += ", Keyboard Focused, Focused" }
@@ -397,8 +399,8 @@ extension XCUIElementTypeQueryProvider {
     @discardableResult public func wait<V: Equatable>(for path: KeyPath<XCUIElement, V>, toEqual v: V, timeout: TimeInterval) -> Bool { wait(timeout) { exists && self[keyPath: path] == v } }
     public override func value(forKey key: String) -> Any? {
         switch key {
-        case "exists": return exists
-        case "hittable", "isHittable": return isHittable
+        case "exists": return NSNumber(value: exists)
+        case "hittable", "isHittable": return NSNumber(value: isHittable)
         default: return app.look().flatMap { way.found($0).first }?.value(forKey: key)
         }
     }

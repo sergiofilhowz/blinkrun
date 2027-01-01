@@ -89,7 +89,7 @@ fn (round: mut Round)->tend(at: usize, io: std::Io) !Failure {
         let end: workers::End = gone.worker.end()
         round->count(end)
         // The test that waits for it waits no more.
-        try write_whole("${gone.socket}.over", "${end.code}".bytes(), io)
+        try write_whole("${gone.socket}.over", "${end.code}\n${tail_of(gone.printed)}".bytes(), io)
         if end.code != ENDED && end.code != 0 {
             round.running[at].printed->append("the app ended: ${end_text(end.code)}\n".bytes())
             round.running[at].printed->append(tail_of(gone.printed).bytes())

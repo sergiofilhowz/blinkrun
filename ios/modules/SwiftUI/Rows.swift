@@ -133,6 +133,13 @@ final class RowBox: Around {
         func look(_ b: Box) -> [PressBox] { if let p = b as? PressBox { return p.isRow && p.env.isEnabled && p.pressed?.isOff == false ? [p] : [] }; return b.inside.flatMap(look) }
         return look(own)
     }
+    /// What a finger uncovered at an end of it
+    var side: RowSide? { list?.sides.side(of: self) }
+    /// The first menu of something in it
+    var menu: Marked? {
+        func look(_ b: Box) -> Marked? { if let m = b as? Marked, m.name == "contextMenu", m.env.isEnabled { return m }; return b.inside.lazy.compactMap(look).first }
+        return look(own)
+    }
     /// The finger is on it.
     private var isDown: Bool {
         func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.showsRow && p.pressed?.isDown == true }; return b.inside.contains(where: look) }

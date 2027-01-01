@@ -237,7 +237,7 @@ final class SidePan: UIPanGestureRecognizer {
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard let list, let v = list.scroll, g === pan, list.env.isEnabled else { return false }
         let d = pan.translation(in: v), at = pan.location(in: v), p = CGPoint(x: at.x - d.x, y: at.y - d.y)
-        guard abs(d.x) > abs(d.y), let row = row(at: p) else { return false }
+        guard abs(d.x) > abs(d.y), list.host?.drags(hypot(d.x, d.y)) != true, let row = row(at: p) else { return false }
         // One that came to rest since the last picture is gone too.
         for s in all { _ = s.aside.now() }
         settle()

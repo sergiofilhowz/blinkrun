@@ -140,10 +140,10 @@ final class KeysView: UIView {
     private var kind: UIKeyboardType { input?.keyboardType ?? .default }
     private var isPad: Bool { [.numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad].contains(kind) }
     private var isSecret: Bool { input?.isSecureTextEntry == true }
-    /// A name or a password: one says so, or is hidden, or has a hidden one right after it.
+    /// A name or a password: one says so, or is hidden, or has a hidden one right after it, in the same row if it is in a list.
     private var isLogin: Bool {
         if isSecret || input?.textContentType.map({ [.username, .password, .newPassword].contains($0) }) == true { return true }
-        guard let v = input as? UITextField, let all = v.superview?.subviews.compactMap({ $0 as? UITextField }), let i = all.firstIndex(of: v) else { return false }
+        guard let v = input as? UITextField, (v.superview as? UIScrollView)?.isRows != true, let all = v.superview?.subviews.compactMap({ $0 as? UITextField }), let i = all.firstIndex(of: v) else { return false }
         return i + 1 < all.count && all[i + 1].isSecureTextEntry
     }
     /// Words are guessed over the keys, or nothing: a field that wants no correction keeps the row, and one for plain letters has none.

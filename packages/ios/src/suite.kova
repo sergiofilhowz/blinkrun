@@ -211,6 +211,10 @@ fn (o: Order).app_surroundings(b: App, home: String, round: Round, io: std::Io) 
         if e.key.starts_with("BLINKRUN_IOS_") || e.key == "BLINKRUN_NETWORK" {
             out->push("${e.key}=${e.value}")
         }
+        // A test without a network opens no app that has one.
+        if e.key == "TEST_RUNNER_BLINKRUN_NETWORK" {
+            out->push("BLINKRUN_NETWORK=${e.value}")
+        }
     }
     for one in o.variables {
         out->push(one.clone())

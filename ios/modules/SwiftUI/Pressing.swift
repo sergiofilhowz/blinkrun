@@ -177,9 +177,10 @@ extension Slider: Made {
             if let least { least }
             Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: e.tintInk, e.traits) }
                 .overlay { GeometryReader { g in Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { v in editing(true); let at = (v.location.x - 18.5) / max(1, g.size.width - 37); go(to: n.env.isTurned ? 1 - at : at) }.onEnded { _ in editing(false) }) } }
-                .accessibilityValue("\(Int((part * 100).rounded()))%")
+                .accessibilityValue(range == 0...1 ? "\(Int((part * 100).rounded()))%" : value.wrappedValue.formatted(.number.precision(.fractionLength(0...3))))
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
                 .kept("kind", Kind.slider, label)
+                .kept("along", CGFloat(part))
             if let most { most }
         }
     }
@@ -230,6 +231,7 @@ extension Picker: Made {
                 .kept("choice", label)
                 .padding(.vertical, row ? -7 : 0)
             }
+            .kept("pick")
         }
     }
 }
