@@ -83,6 +83,7 @@ public final class Package {
             ("dependencies", .list(dependencies.map { $0.told })),
             ("targets", .list(targets.map { $0.told })),
             ("languages", .texts(swiftLanguageModes?.map { $0.text })),
+            ("oldest", .maybe(platforms?.last { $0.platform == .iOS }?.version)),
             ("c", .maybe(cLanguageStandard?.rawValue)),
             ("cxx", .maybe(cxxLanguageStandard?.rawValue)),
         ])
@@ -234,7 +235,7 @@ public struct Platform: Hashable, Sendable {
     public static let macOS = Platform(name: "macos"), macCatalyst = Platform(name: "maccatalyst"), iOS = Platform(name: "ios"), tvOS = Platform(name: "tvos"), watchOS = Platform(name: "watchos"), visionOS = Platform(name: "visionos"), driverKit = Platform(name: "driverkit")
     public static let linux = Platform(name: "linux"), windows = Platform(name: "windows"), android = Platform(name: "android"), wasi = Platform(name: "wasi"), openbsd = Platform(name: "openbsd"), freebsd = Platform(name: "freebsd")
 }
-/// Which systems a package is for, and since when: no matter here, as there is only one.
+/// Which systems a package is for, and since when. Only that of an iPhone matters, to `ios check`.
 public struct SupportedPlatform: Equatable {
     let platform: Platform, version: String
     public struct Since: Hashable { let text: String }

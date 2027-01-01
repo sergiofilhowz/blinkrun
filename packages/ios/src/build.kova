@@ -61,7 +61,13 @@ fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
         if texts != null {
             files->push(sources::File{ path: "GeneratedStringSymbols.swift", text: texts.clone() })
         }
-        let ways = sources::Ways{ main: m.main, words: m.words.clone(), language: m.language, .. }
+        let ways = sources::Ways{
+            main: m.main,
+            words: m.words.clone(),
+            language: m.language,
+            oldest: m.oldest.clone(),
+            ..
+        }
         all->add_module_with(m.name, own files, own ways)
     }
     let read: !std::IoError = library::add_to(mut all, io)

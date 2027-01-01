@@ -114,22 +114,22 @@ def waiting():
 
 
 def pull():
-    r = there("ls out | sed -n 's/\\.whole$//p'")
+    r = there("ls out | grep -E '\\.(whole|part)$' || true")
     if r.returncode:
         raise OSError("no way to the mini")
-    for name in r.stdout.decode().split():
+    for name, _, how in [n.partition(".") for n in r.stdout.decode().split()]:
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", name):
             continue
         came = os.path.join(Q, ".coming", name)
         shutil.rmtree(came, ignore_errors=True)
         os.makedirs(came)
-        if subprocess.run(["rsync", "-a", "-e", " ".join(SSH[:-1]), "mini:%s/out/%s/" % (THERE, name), came + "/"], stdin=subprocess.DEVNULL, capture_output=True).returncode:
+        if subprocess.run(["rsync", "-a", "--exclude", "asked.*", "-e", " ".join(SSH[:-1]), "mini:%s/out/%s/" % (THERE, name), came + "/"], stdin=subprocess.DEVNULL, capture_output=True).returncode:
             raise OSError("no way to the mini")
         files = sorted(os.listdir(came))
-        put(name, came, sent(name) or time.time_ns())
-        there("rm -rf 'out/%s' 'out/%s.whole'" % (name, name))
+        put(name, came, (sent(name) or time.time_ns()) - (how == "part"))  # the rest of it is still on its way
+        there(("rm -f 'out/{0}.part'" if how == "part" else "rm -rf 'out/{0}' 'out/{0}.part' 'out/{0}.whole'").format(name))
         bad = os.path.join(Q, name, "answer/failed.txt")
-        say("%s has its answer: %d files%s" % (name, len(files), ", FAILED: " + (read(bad).strip().splitlines() or ["?"])[0][:200] if os.path.exists(bad) else ""))
+        say("%s has %s answer: %d files%s" % (name, "a part of its" if how == "part" else "its", len(files), ", FAILED: " + (read(bad).strip().splitlines() or ["?"])[0][:200] if os.path.exists(bad) else ""))
 
 
 def round():

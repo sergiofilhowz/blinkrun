@@ -1,0 +1,101 @@
+import ios::workers
+import std
+import std::env
+import std::fs
+
+// Where the apps of a picture or of a round of tests have their homes: a folder of this process
+// alone, `blinkrun-ios-<its number>`, which goes when it ends. One that was killed can't see to
+// that; the next one does it.
+
+const OURS: String = "blinkrun-ios-"
+
+// Whose folder this is by its name, null when it isn't one of ours.
+fn owner_of(name: String) ?i32 {
+    if !name.starts_with(OURS) {
+        return null
+    }
+    let digits: String = name.trim_prefix(OURS)
+    let pid: i32 = i32.parse(digits) ?? 0
+    // Written as we write it: no sign, and no zero before it
+    if pid <= 0 || "${pid}" != digits {
+        return null
+    }
+    return pid
+}
+
+// Removes the folders in `place` of those that have ended. What belongs to another user, is no
+// folder, or is held by anybody stays, and so does what can't be removed.
+fn clear_away(place: String, io: std::Io) {
+    for name in names_in(place, io) {
+        let pid: ?i32 = owner_of(name)
+        if pid == null || workers::lives(pid) {
+            continue
+        }
+        let folder: String = "${place}/${name}"
+        let held: ?workers::Held = workers::claim(folder)
+        if held == null {
+            continue
+        }
+        let gone: !std::IoError = fs::remove_tree(folder, io)
+        if gone.error != null {}
+        held.let_go()
+    }
+}
+
+struct Homes {
+    path: String,
+    held: workers::Held,
+}
+
+fn homes_in(place: String, io: std::Io) Homes!Failure {
+    clear_away(place, io)
+    try make_folder(place, io)
+    let path: String = "${place}/${OURS}${workers::own_id()}"
+    // One of the same number may have been killed: what its apps kept isn't for ours.
+    let old: ?workers::Held = workers::claim(path)
+    if old != null {
+        try remove_folder(path, io)
+        old.let_go()
+    }
+    if workers::new_folder(path) {
+        let held: ?workers::Held = workers::claim(path)
+        if held != null {
+            return Homes{ path: own path, held: held }
+        }
+    }
+    return Failure{
+        message: "${path} can't be made, or is another's: TMPDIR=<folder> says where else",
+    }
+}
+
+// Makes the folder of this process, after those of the ones that were killed are gone.
+fn make_homes(io: std::Io) Homes!Failure {
+    return try homes_in(try absolute(env::get("TMPDIR", io) ?? "/tmp", io), io)
+}
+
+fn (h: Homes).remove(io: std::Io) !Failure {
+    try remove_folder(h.path, io)
+    h.held.let_go()
+}
+
+// Goes on as two: null in the one that is to use the homes. An app that falls or is ended takes its
+// process with it, so the other one waits for that, removes them, and gets its exit code.
+fn (h: Homes).look_after(io: std::Io) ?u8!Failure {
+    let code: ?i32 = workers::stand_by()
+    if code == null {
+        return null
+    }
+    try h.remove(io)
+    if workers::stopped() != 0 {
+        return stop_code()
+    }
+    if code >= 256 {
+        return u8(128 + code - 256)
+    }
+    return u8(code)
+}
+
+// What a shell makes of a program that a signal ended
+fn stop_code() u8 {
+    return u8(128 + workers::stopped())
+}

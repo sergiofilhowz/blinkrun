@@ -27,8 +27,14 @@ import Foundation
 @_foreign public enum CGTextDrawingMode: Int32, Sendable { case fill, stroke, fillStroke, invisible, fillClip, strokeClip, fillStrokeClip, clip }
 
 public final class CGDataProvider: @unchecked Sendable {
-    public let data: CFData?
-    public init?(data: CFData) { self.data = data }
+    private var made: CFData?, make: (() -> Data)?
+    private let lock = NSLock()
+    public var data: CFData? { lock.withLock { if let make { (made, self.make) = (make() as CFData, nil) }; return made } }
+    public init?(data: CFData) { made = data }
+    public init?(url: CFURL) { guard let d = try? Data(contentsOf: url as URL) else { return nil }; made = d as CFData }
+    /// What somebody makes once it is asked for.
+    init(_ m: @escaping () -> Data) { make = m }
+    var isLate: Bool { lock.withLock { make != nil } }
 }
 
 /// A picture: pixels that somebody gave, 8 bits a part, or the file they are in, or what was painted. What is painted stays with the painter,
@@ -44,7 +50,7 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public let isMask: Bool, shouldInterpolate: Bool, renderingIntent: CGColorRenderingIntent
 
     public init?(width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, space: CGColorSpace, bitmapInfo: CGBitmapInfo, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool, intent: CGColorRenderingIntent) {
-        guard width > 0, height > 0, bytesPerRow * 8 >= width * bitsPerPixel, provider.data!.length >= bytesPerRow * (height - 1) + (width * bitsPerPixel + 7) / 8 else { return nil }
+        guard width > 0, height > 0, bytesPerRow * 8 >= width * bitsPerPixel, provider.isLate || provider.data!.length >= bytesPerRow * (height - 1) + (width * bitsPerPixel + 7) / 8 else { return nil }
         (self.width, self.height, self.bitsPerComponent, self.bitsPerPixel, self.bytesPerRow, colorSpace, self.bitmapInfo, given, encoded) = (width, height, bitsPerComponent, bitsPerPixel, bytesPerRow, space, bitmapInfo, provider, nil)
         (isMask, self.shouldInterpolate, renderingIntent) = (false, shouldInterpolate, intent)
     }
@@ -52,6 +58,8 @@ public final class CGImage: Hashable, @unchecked Sendable {
         (self.width, self.height, self.bitsPerComponent, self.bitsPerPixel, self.bytesPerRow, colorSpace, bitmapInfo, given, encoded) = (width, height, bitsPerComponent, bitsPerPixel, bytesPerRow, nil, [], provider, nil)
         (isMask, self.shouldInterpolate, renderingIntent) = (true, shouldInterpolate, .defaultIntent)
     }
+    /// Px that are made when it is drawn: red, green, blue and the opacity that they are multiplied by.
+    convenience init(width: Int, height: Int, space: CGColorSpace, made: @escaping () -> Data) { self.init(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(made), decode: nil, shouldInterpolate: true, intent: .defaultIntent)! }
     /// What the painter has under a number, for this picture alone.
     init(painted number: UInt32, width: Int, height: Int) {
         (self.width, self.height, bitsPerComponent, bitsPerPixel, bytesPerRow, colorSpace, bitmapInfo, encoded) = (width, height, 8, 32, width * 4, .rgb, CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), nil)
