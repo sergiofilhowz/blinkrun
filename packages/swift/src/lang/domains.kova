@@ -45,6 +45,8 @@ pub struct Rules {
     bodies: List<Body>,
     // How many there were before the one that is checked
     begun: usize,
+    // How many of the bodies were looked at already
+    crossed: usize,
     rooms: List<Room>,
     // In which room what is local is declared
     room_of: Map<u32, u32>,
@@ -72,6 +74,8 @@ pub struct Rules {
     old: List<Use>,
     since: Map<u32, Since>,
     table: Map<String, Since>,
+    // Something is wrong in a module that was looked at before, or with what is declared.
+    wrong: bool,
 }
 
 fn Rules.new() Rules {
@@ -80,6 +84,7 @@ fn Rules.new() Rules {
         actors: List<u32>.new(),
         bodies: List<Body>.new(),
         begun: 0,
+        crossed: 0,
         rooms: List<Room>.new(),
         room_of: Map<u32, u32>.new(),
         sendable: Map<u32, u8>.new(),
@@ -96,6 +101,7 @@ fn Rules.new() Rules {
         old: List<Use>.new(),
         since: Map<u32, Since>.new(),
         table: Map<String, Since>.new(),
+        wrong: false,
     }
     // What is around everything
     out.rooms->push(

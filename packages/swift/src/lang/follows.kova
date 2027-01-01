@@ -1,0 +1,58 @@
+// What is wrong only because something else is. A name that isn't there leaves without a type what
+// is made with it, and then what is made with that: of all those only the name is worth telling, as
+// Apple's compiler does.
+
+// Keeps what is wrong with an expression. `whole`: all of it, which was solved together
+fn (w: mut Program)->tell(node: u32, text: String, whole: u32) {
+    let before: usize = w.problems.len()
+    w->problem(node, text)
+    if w.problems.len() > before {
+        w.problems[before].whole = whole
+        w.problems[before].follows = w.s.spoilt
+    }
+}
+
+// Whether a text says only that the types couldn't be found.
+fn (p: Problem).is_open() bool {
+    return p.text.contains("not enough is said") || p.text.contains("nothing says what")
+}
+
+// Whether a name isn't there: that follows from nothing.
+fn (p: Problem).is_lost_name() bool {
+    return p.text.starts_with("cannot find") || p.text.starts_with("there is no")
+}
+
+// Leaves out what follows from something else.
+fn (w: mut Program)->drop_followers() {
+    for i in 0..<w.problems.len() {
+        let p: Problem = w.problems[i].clone()
+        w.problems[i].follows = !p.is_lost_name() && (p.follows || p.text.contains("<<error>>"))
+    }
+    for p in w.problems {
+        w.rules.wrong = w.rules.wrong || (!p.follows && !p.mild)
+    }
+    if !w.rules.wrong {
+        return
+    }
+    var kept = List<Problem>.new()
+    for p in w.problems {
+        if !p.follows && !(p.is_open() && w.has_problem_in(p.whole)) {
+            kept->push(p.clone())
+        }
+    }
+    w.problems = own kept
+}
+
+// Whether something in an expression is wrong by itself.
+fn (w: Program).has_problem_in(whole: u32) bool {
+    if whole == 0 {
+        return false
+    }
+    let n: Node = w.node(whole)
+    for p in w.problems {
+        if p.at >= n.at && p.at < n.end && !p.mild && !p.follows && !p.is_open() {
+            return true
+        }
+    }
+    return false
+}

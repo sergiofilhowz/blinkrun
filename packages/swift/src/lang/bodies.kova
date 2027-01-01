@@ -526,7 +526,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             at = node
         }
         let text: String = w.in_words(at, w.s.wrong.clone())
-        w->problem(at, text)
+        w->tell(at, text, node)
         return T_ERROR
     }
     let ready: bool = w->settle()
@@ -562,7 +562,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             at = node
         }
         w->undo(all)
-        w->problem(at, w.in_words(at, text))
+        w->tell(at, w.in_words(at, text), node)
         return T_ERROR
     }
     for i, to in best.binds {
@@ -582,7 +582,8 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         w->solve_notes(mut best.notes)
     }
     if w.types.has(out, HAS_VAR) && w.has_own_var(out) {
-        w->problem(node, "`${w->show_type(out)}`: not enough is said to know the type")
+        let open: String = w->show_type(out)
+        w->tell(node, "`${open}`: not enough is said to know the type", node)
         out = T_ERROR
     }
     if w.s.keyed {
@@ -599,7 +600,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             if w.types.has(n.b, HAS_VAR) && w.has_own_var(n.b) {
                 // `{ "a \($0)" }` that goes nowhere
                 let name: String = w.name_of(w.decl(n.a).name)
-                w->problem(w.decl(n.a).node, "nothing says what `${name}` is")
+                w->tell(w.decl(n.a).node, "nothing says what `${name}` is", node)
                 w.decls[usize(n.a)].type = T_ERROR
             }
         } else if n.what == Nt.Tied {
@@ -611,6 +612,10 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
     w.log->append(own best.notes)
     if w.catching {
         w->thrown_by(from)
+    }
+    if best.lost {
+        // What is without a type makes the whole be without one.
+        out = T_ERROR
     }
     if w.learning {
         // What is in a text says nothing of anything, and its types may be open yet.
@@ -1595,7 +1600,9 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
             flags |= D_SETTABLE
         }
         if type == 0 && b.b == 0 {
-            w->problem(bind, "this has neither a type nor a value")
+            if pattern.kind != Nk.PatternTyped {
+                w->problem(bind, "this has neither a type nor a value")
+            }
             type = T_ERROR
         }
         if b.c != 0 {
@@ -1642,8 +1649,7 @@ fn (w: mut Program)->bind_names(pattern: u32, type: u32, scope: u32, flags: u32)
             let count: usize = w.p.tree.count(n.a)
             if !w.has_parts(type, count) {
                 if type != T_ERROR {
-                    let text: String = w->show_type(type)
-                    w->problem(pattern, "`${text}` hasn't ${count} parts")
+                    w->problem(pattern, w->said_parts(type))
                 }
                 for i in 0..<count {
                     at = w->bind_names(w.node(w.p.tree.item(n.a, i)).b, T_ERROR, at, flags)
@@ -1892,6 +1898,9 @@ fn (w: mut Program)->pattern(node: u32, type: u32, scope: u32, names: bool, shar
         }
         _ => {}
     }
+    if type == T_ERROR || w.binds_names(node) {
+        return w->no_pattern(node, type, scope, names)
+    }
     // Any other expression: `pattern ~= value`
     w->solve_pattern(node, type, scope)
     return scope
@@ -1907,7 +1916,9 @@ fn (w: mut Program)->case_parts(
 ) u32 {
     let of: u32 = w->type_of(found[0])
     if w.types.kind(of) != Kd.Function {
-        return scope
+        let name: String = w.name_of(w.decl(found[0]).name)
+        w->problem(node, "pattern with associated values does not match enum case '${name}'")
+        return w->bind_lost(node, scope, names)
     }
     let g: u32 = w->generics_of(found[0])
     let args: List<u32> = w.types.list_of(found[1]).clone()

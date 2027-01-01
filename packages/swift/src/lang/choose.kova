@@ -2311,6 +2311,13 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         // `(0x41...0x5A).contains(x)`: the range is of what `x` is, if not of what it would be.
         w->look_in_protocol(w.core_type(W_BIG_COMPARABLE), literal, c.c, true, file)
     }
+    if now && c.c == W_OP_MATCH {
+        // `200..<300 ~= x`: what the range is of comes from `x`, so it isn't known yet.
+        let type: u32 = w->head(w.s.args[usize(call.first)].type)
+        if w.types.kind(type) == Kd.Var && w.info(type).kind != V_LITERAL {
+            w->look_in_protocol(w.core_type(W_BIG_RANGE_EXPRESSION), type, c.c, true, file)
+        }
+    }
     w->look_globals(c.c, file)
     var wanted: u32 = w.operator_place(c.node)
     if c.c == W_OP_MATCH {
@@ -2836,10 +2843,12 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
             return w.types->make(Kd.Meta, whole, [])
         }
     }
-    if w->may_go(a, b, NO_GENERICS) {
+    // Only itself goes to a parameter of what is around: `it ?? self` of an `(any P)?` is an
+    // `any P`.
+    if w.types.kind(b) != Kd.Param && w->may_go(a, b, NO_GENERICS) {
         return b
     }
-    if w->may_go(b, a, NO_GENERICS) {
+    if w.types.kind(a) != Kd.Param && w->may_go(b, a, NO_GENERICS) {
         return a
     }
     // The nearest class above both
@@ -3045,7 +3054,12 @@ fn (w: mut Program)->next_step() Step {
                             if asked != 0 {
                                 let there: Bounds = w->bounds_of(asked)
                                 var rank: u32 = 320
-                                if there.lower == 0 && there.upper == 0 && there.below < 2 {
+                                if (
+                                    there.lower == 0
+                                    && there.upper == 0
+                                    && there.below < 2
+                                    && !w->is_beside_others(base, 0)
+                                ) {
                                     rank = 30
                                     if !w->protocols_have(base, c.c) {
                                         rank = 330
@@ -3676,13 +3690,14 @@ const MANY: u32 = 45
 pub const LOOSE_FROM: usize = 350_000
 
 // What a number may be of where an `Int` doesn't do and nothing says what does
-const LOOSE_TYPES: [6]u32 = [
+const LOOSE_TYPES: [7]u32 = [
     W_BIG_UINT8,
     W_BIG_UINT32,
     W_BIG_UINT16,
     W_BIG_INT32,
     W_BIG_INT64,
     W_BIG_UINT64,
+    W_BIG_FLOAT,
 ]
 
 // Tries all that is open. Whether a way was found; the best is in `best`.
@@ -3875,6 +3890,28 @@ fn (w: mut Program)->asked_of(v: u32, depth: usize) u32 {
         }
     }
     return 0
+}
+
+// Whether something else goes where this one goes: `on ? Color.red : .secondary` for any `S: Style`
+// is of what the `Color` is, and only then of what the protocol has.
+fn (w: mut Program)->is_beside_others(v: u32, depth: usize) bool {
+    var at: u32 = w.info(v).wait
+    for at != 0 && depth < 6 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument) || w->head(c.a) != v {
+            continue
+        }
+        let next: u32 = w->head(c.b)
+        if next != v && w.types.kind(next) == Kd.Var && w.info(next).kind != V_LITERAL {
+            let b: Bounds = w->bounds_of(next)
+            if b.lower != 0 || b.below > 1 || w->is_beside_others(next, depth + 1) {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 fn (w: mut Program)->look_by_protocols(base: u32, name: u32, apart: u32) {
@@ -4073,6 +4110,16 @@ fn (w: mut Program)->try_types(v: u32) bool {
     if w.s.loose && b.upper == 0 && b.lower == 0 && (number || b.literals == numbers) {
         for name in LOOSE_TYPES {
             ways->push(w->core_of(name, []))
+        }
+    }
+    // `[0.5, 2].map { Sample(level: $0) }`: of `Float`s
+    let reals: u32 = u32(1) << LIT_FLOAT
+    let real_one: bool = info.kind == V_LITERAL && u32(info.lit) == LIT_FLOAT
+    let has_reals: bool = (b.literals & reals) != 0 && (b.literals & ~(reals | numbers)) == 0
+    if w.s.loose && b.upper == 0 && b.lower == 0 && (real_one || has_reals) {
+        ways->push(w->core_of(W_BIG_FLOAT, []))
+        if w.core_type(W_BIG_CGFLOAT) != 0 {
+            ways->push(w->core_of(W_BIG_CGFLOAT, []))
         }
     }
     let texts: u32 = u32(1) << LIT_TEXT
@@ -4330,7 +4377,7 @@ fn (w: mut Program)->keep_solution() {
     }
     var notes: List<Note> = w.s.notes.clone()
     w->solve_notes(mut notes)
-    let made = Solution{ score: w.s.score, binds: own binds, notes: own notes }
+    let made = Solution{ score: w.s.score, binds: own binds, notes: own notes, lost: w.s.lost }
     if w.s.best != null && w.s.best.score == made.score && !w->is_better(made) {
         let node: u32 = w->tied_at(made)
         if node != 0 && w.s.best != null {

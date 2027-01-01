@@ -333,6 +333,9 @@ pub struct Problem {
     pub mild: bool = false,
     // Apple's finds it in what a body does, once the types of the whole module are right.
     pub late: bool = false,
+    // The expression that it was found in, and whether it only follows from something else
+    pub whole: u32 = 0,
+    pub follows: bool = false,
 }
 
 pub struct Program {

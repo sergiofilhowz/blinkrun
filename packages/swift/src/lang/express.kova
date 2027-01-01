@@ -322,6 +322,9 @@ fn (w: mut Program)->written(node: u32) u32 {
     w.open_holes = true
     let type: u32 = w->type_at(node, w.s.ctx)
     w.open_holes = holes
+    if w.types.has(type, HAS_ERROR) {
+        w->lose()
+    }
     w->note_vars()
     w->note(Nt.Type, node, type, 0, 0, 0)
     return type

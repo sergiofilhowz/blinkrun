@@ -129,6 +129,7 @@ enum Uk {
     Kind,
     Picked,
     Source,
+    Lost,
 }
 
 struct Undo {
@@ -246,6 +247,8 @@ pub struct Solution {
     pub score: u64,
     pub binds: List<u32>,
     pub notes: List<Note>,
+    // Something in it has no type.
+    pub lost: bool,
 }
 
 pub struct Solver {
@@ -274,6 +277,10 @@ pub struct Solver {
     wrong: String,
     // Whether that is only one type that isn't another
     wrong_kind: bool,
+    // Something in it has no type, because something else is wrong: in any way that was tried, and
+    // in this one
+    spoilt: bool,
+    lost: bool,
     steps: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
@@ -324,6 +331,8 @@ pub fn Solver.new(base: u32) Solver {
         wrong_node: 0,
         wrong: "",
         wrong_kind: false,
+        spoilt: false,
+        lost: false,
         steps: 0,
         loose: false,
         chain: 0,
@@ -438,7 +447,10 @@ fn (w: mut Program)->set_kind(var_type: u32, kind: u8, lit: u32) {
     let i: usize = usize(w.types.at(var_type).a - w.s.base)
     w.s.infos[i].kind = kind
     w.s.infos[i].lit = u8(lit)
-    w.s.numbers = w.s.numbers || (kind == V_LITERAL && (lit == LIT_INT || lit == LIT_TEXT))
+    w.s.numbers = (
+        w.s.numbers
+        || (kind == V_LITERAL && (lit == LIT_INT || lit == LIT_FLOAT || lit == LIT_TEXT))
+    )
 }
 
 // A type as far as it is known: a variable only if nothing is known of it.
@@ -664,6 +676,7 @@ fn (w: mut Program)->undo(to: Mark) {
             Uk.Kind => w.s.infos[at].kind = u8(last.old)
             Uk.Picked => w.s.infos[at].picked = last.old
             Uk.Source => w.s.infos[at].source = last.old
+            Uk.Lost => w.s.lost = false
         }
     }
     for x in w.s.work {
@@ -1009,10 +1022,23 @@ fn (w: mut Program)->waits_for_pair(a: u32, b: u32) bool {
 
 // ---- one type beside another ----
 
+// Keeps that something here has no type.
+fn (w: mut Program)->lose() {
+    w.s.spoilt = true
+    if !w.s.lost {
+        w.s.lost = true
+        w.s.trail->push(Undo{ what: Uk.Lost, at: 0, old: 0 })
+    }
+}
+
 // Makes `a` go where `b` is wanted, or be the same. Neither is a variable that is known. False if
 // it can't be.
 fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
-    if a == b || a == T_ERROR || b == T_ERROR {
+    if a == T_ERROR || b == T_ERROR {
+        w->lose()
+        return true
+    }
+    if a == b {
         return true
     }
     let x: Ty = w.types.at(a)

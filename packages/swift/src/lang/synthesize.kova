@@ -291,7 +291,13 @@ fn (w: mut Program)->type_of_wrapper(decl: u32) u32 {
             // `@Environment` has no `$x`: nobody can write it.
             return T_ERROR
         }
-        return w->value_of_member(decl, storage, W_PROJECTED_VALUE)
+        // An extension may have it, and not for what this one is of: there is no `$x` then either.
+        let before: usize = w.problems.len()
+        let type: u32 = w->value_of_member(decl, storage, W_PROJECTED_VALUE)
+        if type == T_ERROR {
+            w.problems->keep_first(before)
+        }
+        return type
     }
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     let env: u32 = w.env
@@ -493,7 +499,12 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
     for one in w->members_of(found, W_INIT) {
         w->type_of(one)
         let d: Decl = w.decl(one)
-        if d.count != 0 {
+        // `init(_ type: D.Type = D.self)` takes nothing too, if nothing is given.
+        var asks = false
+        for i in 0..<usize(d.count) {
+            asks = asks || w.params[usize(d.info) + i].value == 0
+        }
+        if asks {
             continue
         }
         // What an extension adds isn't asked:
