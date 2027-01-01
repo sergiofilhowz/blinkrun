@@ -2363,7 +2363,7 @@ fn (m: Maker).shown_name(decl: u32) String {
 // `1.5e3`, `0x1.8p3`; what is written is a number, the reader has seen to that.
 fn read_real(text: String) f64 {
     if !text.starts_with("0x") && !text.starts_with("0X") {
-        return f64.parse(text) ?? 0.0
+        return f64.parse(text) ?? f64.INF
     }
     var value: f64 = 0.0
     var scale: f64 = 1.0
