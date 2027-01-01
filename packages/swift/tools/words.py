@@ -21,6 +21,7 @@ nonsending concurrent _serveMain _enterMain _leaveMain asyncAfter DispatchQueue 
 objcMembers IBOutlet IBInspectable NSManaged Entry projected wrapped
 assert assertionFailure precondition
 SwiftUI EnvironmentValues ContainerValues Transaction FocusedValues defaultValue
+IBAction IBSegueAction IBDesignable
 """.split()
 MARKS = [('ASSIGN', '='), ('ARROW', '->'), ('LESS', '<'), ('GREATER', '>'), ('AMP', '&'), ('QUESTION', '?'), ('BANG', '!'), ('DOT', '.'), ('STAR', '*'), ('MINUS', '-'),
          ('PLUS', '+'), ('TILDE', '~'), ('ELLIPSIS', '...'), ('HALF_OPEN', '..<'), ('AND', '&&'), ('OR', '||'), ('COALESCE', '??'), ('EQUAL', '=='), ('MATCH', '~='), ('SLASH', '/'),

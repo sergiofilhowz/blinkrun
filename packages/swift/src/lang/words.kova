@@ -1431,79 +1431,88 @@ pub const W_BIG_FOCUSED_VALUES: u32 = 476
 // `defaultValue`
 pub const W_DEFAULT_VALUE: u32 = 477
 
+// `IBAction`
+pub const W_BIG_IBACTION: u32 = 478
+
+// `IBSegueAction`
+pub const W_BIG_IBSEGUE_ACTION: u32 = 479
+
+// `IBDesignable`
+pub const W_BIG_IBDESIGNABLE: u32 = 480
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 478
+pub const W_OP_ASSIGN: u32 = 481
 
 // `->`
-pub const W_OP_ARROW: u32 = 479
+pub const W_OP_ARROW: u32 = 482
 
 // `<`
-pub const W_OP_LESS: u32 = 480
+pub const W_OP_LESS: u32 = 483
 
 // `>`
-pub const W_OP_GREATER: u32 = 481
+pub const W_OP_GREATER: u32 = 484
 
 // `&`
-pub const W_OP_AMP: u32 = 482
+pub const W_OP_AMP: u32 = 485
 
 // `?`
-pub const W_OP_QUESTION: u32 = 483
+pub const W_OP_QUESTION: u32 = 486
 
 // `!`
-pub const W_OP_BANG: u32 = 484
+pub const W_OP_BANG: u32 = 487
 
 // `.`
-pub const W_OP_DOT: u32 = 485
+pub const W_OP_DOT: u32 = 488
 
 // `*`
-pub const W_OP_STAR: u32 = 486
+pub const W_OP_STAR: u32 = 489
 
 // `-`
-pub const W_OP_MINUS: u32 = 487
+pub const W_OP_MINUS: u32 = 490
 
 // `+`
-pub const W_OP_PLUS: u32 = 488
+pub const W_OP_PLUS: u32 = 491
 
 // `~`
-pub const W_OP_TILDE: u32 = 489
+pub const W_OP_TILDE: u32 = 492
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 490
+pub const W_OP_ELLIPSIS: u32 = 493
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 491
+pub const W_OP_HALF_OPEN: u32 = 494
 
 // `&&`
-pub const W_OP_AND: u32 = 492
+pub const W_OP_AND: u32 = 495
 
 // `||`
-pub const W_OP_OR: u32 = 493
+pub const W_OP_OR: u32 = 496
 
 // `??`
-pub const W_OP_COALESCE: u32 = 494
+pub const W_OP_COALESCE: u32 = 497
 
 // `==`
-pub const W_OP_EQUAL: u32 = 495
+pub const W_OP_EQUAL: u32 = 498
 
 // `~=`
-pub const W_OP_MATCH: u32 = 496
+pub const W_OP_MATCH: u32 = 499
 
 // `/`
-pub const W_OP_SLASH: u32 = 497
+pub const W_OP_SLASH: u32 = 500
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 498
+pub const W_OP_SHIFT_LEFT: u32 = 501
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 499
+pub const W_OP_SHIFT_RIGHT: u32 = 502
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 500
+pub const W_OP_MASK_LEFT: u32 = 503
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 501
+pub const W_OP_MASK_RIGHT: u32 = 504
 
-pub const WORD_COUNT: usize = 501
+pub const WORD_COUNT: usize = 504
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1986,6 +1995,9 @@ const WORDS: [WORD_COUNT]String = [
     "Transaction",
     "FocusedValues",
     "defaultValue",
+    "IBAction",
+    "IBSegueAction",
+    "IBDesignable",
     "=",
     "->",
     "<",
