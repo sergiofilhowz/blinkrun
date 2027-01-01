@@ -22,6 +22,7 @@
 @_native("rt.str_place") func _strPlace(_ s: String) -> Int
 @_native("rt.str_scalar_count") func _strScalarCount(_ s: String, _ low: Int, _ high: Int) -> Int
 @_native("rt.mem_find") func _memFind(_ at: Int, _ count: Int, _ what: Int, _ n: Int, _ how: Int) -> Int
+@_native("rt.mem_compare") func _memCompare(_ a: Int, _ b: Int, _ count: Int) -> Int
 @_native("str_of_byte") func _strOfByte(_ byte: UInt8) -> String
 @_native("str_same") func _strSame(_ a: String, _ b: String) -> Int
 @_native("rt.str_count") func _strCount(_ s: String, _ low: Int, _ high: Int) -> Int
@@ -41,7 +42,6 @@ func _strIsBetween(_ s: String, _ low: Int, _ high: Int, _ i: String.Index) -> B
 @_native("rt.str_copy") func _strCopy(_ s: String, _ low: Int, _ high: Int, _ to: Int)
 @_native("rt.str_normal") func _strNormal(_ s: String, _ low: Int, _ high: Int, _ form: Int) -> String
 @_native("rt.scalar_info") func _scalarInfo(_ scalar: UInt32, _ what: Int) -> Int
-@_native("rt.scalar_name") func _scalarName(_ scalar: UInt32) -> String
 
 @frozen @_native("string") struct String {
     @_native("str_count") var _count: Int { get }
@@ -849,8 +849,8 @@ protocol UnicodeCodec: _UnicodeEncoding {
             var isASCIIHexDigit: Bool { return (_value >= 48 && _value <= 57) || (_value >= 65 && _value <= 70) || (_value >= 97 && _value <= 102) }
             var isMath: Bool { return generalCategory == .mathSymbol || _scalarInfo(_value, 17) != 0 }
             // A name that corrects the first one, which had a mistake
-            var nameAlias: String? { let text = _scalarName(_value | 1 << 24); return text.isEmpty ? nil : text }
-            var name: String? { let text = _scalarName(_value); return text.isEmpty ? nil : text }
+            var nameAlias: String? { return _ScalarNames.all.name(_value | 1 << 24) }
+            var name: String? { return _ScalarNames.all.name(_value) }
             var lowercaseMapping: String { return String(Unicode.Scalar(_value: _value)).lowercased() }
             var uppercaseMapping: String { return String(Unicode.Scalar(_value: _value)).uppercased() }
             var titlecaseMapping: String { return _strCase(String(Unicode.Scalar(_value: _value)), 0, _bytesOf(_value), 2) }

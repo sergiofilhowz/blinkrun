@@ -1,0 +1,9 @@
+f sync
+f async
+g sync
+g async
+h async
+i async
+j sync
+k async
+exit 0

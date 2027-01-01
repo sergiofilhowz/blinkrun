@@ -89,7 +89,8 @@ extension UITableView {
         case .automatic: (new ? r.offsetBy(dx: 0, dy: -r.height) : r, 1)
         }
     }
-    private func change(_ c: Changes, _ done: ((Bool) -> Void)?) {
+    private func change(_ c: Changes, _ done: ((Bool) -> Void)?) { if isLanding, UIView.areAnimationsEnabled { UIView.performWithoutAnimation { changes(c, done) } } else { changes(c, done) } }
+    private func changes(_ c: Changes, _ done: ((Bool) -> Void)?) {
         far = Far()
         // A table that nobody has looked at yet has nothing to change.
         guard var was = parts, source != nil else { setNeedsLayout(); if let done { DispatchQueue.main.async { done(true) } }; return }

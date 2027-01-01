@@ -50,9 +50,14 @@ final class MenuMoves: NSObject, UIContextMenuInteractionCommitAnimating {
     /// A finger rests on it: what has a menu is known before the row lights up.
     func touched(_ i: IndexPath, at p: CGPoint) { asked = table.rowMenu(i, at: p).map { (i, $0) } }
     func left() { if open == nil { asked = nil } }
-    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { asked != nil }
-    private func held() {
-        guard hold.state == .began, let (i, c) = asked, let cell = table.rowFace(i) else { return }
+    /// Where rows can be taken along, the finger that would do so asks for the menu.
+    var isLed = false
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { asked != nil && !isLed }
+    private func held() { if hold.state == .began, let asked { open(asked.path, asked.config) } }
+    func has(_ i: IndexPath) -> Bool { asked?.path == i }
+    func opens(_ i: IndexPath) { if let asked, asked.path == i { open(i, asked.config) } }
+    private func open(_ i: IndexPath, _ c: UIContextMenuConfiguration) {
+        guard let cell = table.rowFace(i) else { return }
         table.rowsLetGo()
         asked = nil
         let m = c.actionProvider?([])

@@ -15,6 +15,8 @@ import XCTest
         // On the WGS 84 ellipsoid, by Vincenty's formula; a sphere gives 1109424.
         XCTAssertEqual(a.distance(from: b), 1_110_753.86, accuracy: 1)
         XCTAssertEqual(MKMapPoint(paris).distance(to: MKMapPoint(rome)), a.distance(from: b), accuracy: 5000)
+        // More than half around by the numbers, and less by the ground
+        XCTAssertEqual(CLLocation(latitude: -23.55, longitude: -46.63).distance(from: CLLocation(latitude: 35.68, longitude: 139.69)), 18_531_708.19, accuracy: 0.1)
         XCTAssertTrue(CLCircularRegion(center: paris, radius: 500, identifier: "tower").contains(CLLocationCoordinate2D(latitude: 48.8600, longitude: 2.2945)))
         XCTAssertFalse(CLCircularRegion(center: paris, radius: 500, identifier: "tower").contains(rome))
         XCTAssertFalse(CLLocationCoordinate2DIsValid(CLLocationCoordinate2D(latitude: 91, longitude: 0)))

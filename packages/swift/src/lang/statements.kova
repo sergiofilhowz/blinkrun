@@ -255,13 +255,18 @@ fn (p: mut Parser)->condition() u32 {
     return p->expression()
 }
 
-// `(iOS 17, macOS 14.2, *)`
+// The iOS that this is: what is asked for in `#available(iOS 30, *)` isn't there yet.
+const THIS_IOS: u32 = 27 * 65536 + 2 * 256
+
+// `(iOS 17, macOS 14.2, *)`. The third says whether it holds, `not` included.
 fn (p: mut Parser)->available(at: u32, not: u32) u32 {
+    var later = false
     p->want(Tk.LeftParen, "`(`")
     var out = List<u32>.new()
     for !p.is(Tk.RightParen) && !p.is(Tk.End) {
         if p.is(Tk.Name) {
-            out->push(p.tok.atom)
+            let system: u32 = p.tok.atom
+            out->push(system)
             p->next()
             var version: u32 = 0
             if p.is(Tk.Int) || p.is(Tk.Float) {
@@ -271,6 +276,7 @@ fn (p: mut Parser)->available(at: u32, not: u32) u32 {
                     p->next()
                 }
             }
+            later = later || (system == W_I_OS && version > THIS_IOS)
             out->push(version)
         } else {
             p->next()
@@ -278,25 +284,33 @@ fn (p: mut Parser)->available(at: u32, not: u32) u32 {
     }
     p->want(Tk.RightParen, "`)`")
     let list: u32 = p.tree->list(out)
-    return p->node(Nk.Available, at, list, not, 0)
+    return p->node(Nk.Available, at, list, not, u32(later == (not != 0)))
 }
 
+// `27.2.1`: major * 65536 + minor * 256 + patch
 fn (p: Parser).version(i: usize) u32 {
-    var major: u32 = 0
-    var minor: u32 = 0
+    var out: u32 = 0
     var at: usize = i
-    for p.byte(at) >= '0' && p.byte(at) <= '9' {
-        major = (major * 10 + u32(p.byte(at) - '0')) % 65536
-        at += 1
-    }
-    if p.byte(at) == '.' {
-        at += 1
+    for k in 0..<3 {
+        var most: u32 = 255
+        if k == 0 {
+            // `iOS 9999`: never
+            most = 65535
+        }
+        var part: u32 = 0
         for p.byte(at) >= '0' && p.byte(at) <= '9' {
-            minor = (minor * 10 + u32(p.byte(at) - '0')) % 256
+            part = part * 10 + u32(p.byte(at) - '0')
+            if part > most {
+                part = most
+            }
+            at += 1
+        }
+        out = out * 256 + part
+        if k < 2 && p.byte(at) == '.' {
             at += 1
         }
     }
-    return major * 256 + minor
+    return out
 }
 
 fn (p: mut Parser)->for_statement() u32 {

@@ -1,6 +1,6 @@
 // Words by UAX #29 with ICU's changes and Chromium's: a full stop or a colon between letters cuts
 // (`example.com` is three pieces), Hangul doesn't join other letters, and Han and kana join
-// nothing.
+// nothing. On an iPhone a full stop between letters cuts nothing, as UAX #29 has it.
 
 import text::unicode
 import text::utf16
@@ -63,13 +63,16 @@ fn is_line_end(class: u8) bool {
     return class == WB_CR || class == WB_LF || class == WB_NEWLINE
 }
 
-fn word_pieces<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<Piece> {
+fn word_pieces<T>(text: []T, is_phone: bool, read: fn([]T, usize) utf16::Decoded) List<Piece> {
     var pieces = List<Piece>.new()
     var at: usize = 0
     for at < text.len() {
         let c: utf16::Decoded = read(text, at)
         at += usize(c.length)
-        let class: u8 = word_class(c.code_point)
+        var class: u8 = word_class(c.code_point)
+        if is_phone && (c.code_point == 0x2E || c.code_point == 0xFF0E) {
+            class = WB_MIDNUMLET
+        }
         if is_ignorable(class) && pieces.len() > 0 {
             let last: mut Piece = mut pieces[pieces.len() - 1]
             if !is_line_end(last.class) {
@@ -202,8 +205,8 @@ fn (last: Piece).ends_word(length: usize) bool {
     }
 }
 
-fn words_of<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<Word> {
-    let pieces: List<Piece> = word_pieces(text, read)
+fn words_of<T>(text: []T, is_phone: bool, read: fn([]T, usize) utf16::Decoded) List<Word> {
+    let pieces: List<Piece> = word_pieces(text, is_phone, read)
     let meetings: List<usize> = word_meetings(text, read)
     var met: usize = 0
     var out = List<Word>.new()
@@ -234,9 +237,13 @@ fn words_of<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<Word> {
 
 // The words of a text and what stands between them, one after another.
 pub fn words(units: []u16) List<Word> {
-    return words_of(units, unit_at)
+    return words_of(units, false, unit_at)
+}
+
+pub fn phone_words(units: []u16) List<Word> {
+    return words_of(units, true, unit_at)
 }
 
 pub fn words_text(text: String) List<Word> {
-    return words_of(text.bytes(), utf16::decode_at)
+    return words_of(text.bytes(), false, utf16::decode_at)
 }

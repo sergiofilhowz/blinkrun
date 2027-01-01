@@ -1,0 +1,172 @@
+@_spi(Fingers) @_spi(Modules) import UIKit
+@_spi(Modules) import QuartzCore
+import SwiftUI
+import XCTest
+@testable import App
+
+/// Titles that can be touched, lines under them, and what stands in the bar with a search. The places are Apple's.
+@MainActor final class TitleTests: XCTestCase {
+    private final class Said { var log: [String] = [] }
+    private var window: UIWindow!
+    override func setUp() async throws { window = .ofThePhone() }
+    override func tearDown() async throws { window.isHidden = true; Frame.stands = nil }
+    private func show(_ v: some View) {
+        window.rootViewController = UIHostingController(rootView: v)
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+    }
+    private func find(_ label: String, isField: Bool = false) -> NSObject? {
+        func look(_ o: NSObject) -> NSObject? {
+            if o.accessibilityLabel == label || isField && o is UITextField, o.accessibilityFrame.width > 0 { return o }
+            for one in o.accessibilityElements ?? (o as? UIView)?.subviews ?? [] { if let one = one as? NSObject, let r = look(one) { return r } }
+            return nil
+        }
+        window.layoutIfNeeded()
+        return look(window)
+    }
+    private func tap(_ label: String) throws {
+        let r = try XCTUnwrap(find(label), label).accessibilityFrame, f = Finger(CGPoint(x: r.midX, y: r.midY), in: window)
+        f.down(); f.up()
+        window.layoutIfNeeded()
+    }
+    private func field() throws -> UITextField { try XCTUnwrap(find("", isField: true) as? UITextField) }
+
+    private struct Papers: View {
+        let said: Said, hasMenu: Bool
+        @State private var title = "Document"
+        var body: some View {
+            NavigationStack {
+                let rows = List(0..<30) { Text("Row \($0)") }.navigationTitle($title).navigationBarTitleDisplayMode(.inline).onChange(of: title) { said.log.append($1) }
+                if hasMenu { rows.toolbarTitleMenu { Button("Copy") { said.log.append("copy") }; RenameButton() } } else { rows }
+            }
+        }
+    }
+    func testATitleTakesAnotherName() async throws {
+        let said = Said()
+        show(Papers(said: said, hasMenu: false))
+        try tap("Document")
+        try await Task.sleep(for: .milliseconds(500))
+        try tap("Rename")
+        try await Task.sleep(for: .milliseconds(500))
+        let f = try field()
+        XCTAssertTrue(f.isFirstResponder)
+        XCTAssertEqual(f.accessibilityFrame.integral, CGRect(x: 16, y: 67, width: 370, height: 34))
+        XCTAssertEqual(f.selectedTextRange.flatMap(f.text(in:)), "Document", "all of it is picked")
+        f.insertText("New")
+        XCTAssertEqual(said.log, [], "not before it is done")
+        _ = f.delegate?.textFieldShouldReturn?(f)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(said.log, ["New"])
+        XCTAssertNotNil(find("New"))
+    }
+    func testATitleHasAMenuOfTheAppsOwn() async throws {
+        let said = Said()
+        show(Papers(said: said, hasMenu: true))
+        try tap("Document")
+        try await Task.sleep(for: .milliseconds(500))
+        try tap("Copy")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(said.log, ["copy"])
+        try tap("Document")
+        try await Task.sleep(for: .milliseconds(500))
+        try tap("Rename")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(try field().isFirstResponder)
+    }
+    func testALineUnderTheTitle() throws {
+        show(NavigationStack { List(0..<30) { Text("Row \($0)") }.navigationTitle("Title").navigationSubtitle("A subtitle").navigationBarTitleDisplayMode(.inline) })
+        let small = try XCTUnwrap(find("A subtitle")).accessibilityFrame, title = try XCTUnwrap(find("Title")).accessibilityFrame
+        XCTAssertEqual(small.minY, 85.7, accuracy: 0.5); XCTAssertEqual(title.minY, 67.7, accuracy: 0.5)
+        XCTAssertEqual(small.midX, 201, accuracy: 0.5); XCTAssertEqual(title.midX, 201, accuracy: 0.5)
+        show(NavigationStack { List(0..<30) { Text("Row \($0)") }.navigationTitle("Title").navigationSubtitle("A subtitle") })
+        let under = try XCTUnwrap(find("A subtitle")).accessibilityFrame, large = try XCTUnwrap(find("Title")).accessibilityFrame
+        XCTAssertEqual(large.minY, 122.7, accuracy: 0.5); XCTAssertEqual(under.minY, 161, accuracy: 0.5); XCTAssertEqual(under.minX, 16, accuracy: 0.5)
+    }
+
+    private struct Token: Identifiable { let id: String }
+    private struct Finds: View {
+        let said: Said, when: SearchScopeActivation
+        @State private var words = ""
+        @State private var scope = 1
+        @State private var tokens = [Token(id: "red")]
+        var body: some View {
+            NavigationStack {
+                let rows = List(0..<30) { Text("Row \($0)") }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline)
+                if said.log.first == "tokens" {
+                    rows.searchable(text: $words, tokens: $tokens, placement: .navigationBarDrawer(displayMode: .always)) { Text($0.id) }.onChange(of: tokens.count) { said.log.append("\($1)") }
+                } else {
+                    rows.searchable(text: $words, placement: .navigationBarDrawer(displayMode: .always)).searchScopes($scope, activation: when) { Text("All").tag(1); Text("Mine").tag(2) }.onChange(of: scope) { said.log.append("\($1)") }
+                }
+            }
+        }
+    }
+    func testScopesComeWithTheFirstLetter() async throws {
+        let said = Said()
+        show(Finds(said: said, when: .automatic))
+        let f = try field()
+        XCTAssertTrue(f.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(find("Mine"))
+        let low = try XCTUnwrap(find("Row 0")).accessibilityFrame.minY
+        f.insertText("a")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(try XCTUnwrap(find("Mine")).accessibilityFrame, CGRect(x: 201, y: 116, width: 185, height: 36))
+        XCTAssertEqual(try XCTUnwrap(find("Row 0")).accessibilityFrame.minY, low + 36, accuracy: 0.5)
+        try tap("Mine")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(said.log, ["2"])
+        f.deleteBackward()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(find("Mine"))
+    }
+    func testScopesComeWithTheSearch() async throws {
+        show(Finds(said: Said(), when: .onSearchPresentation))
+        XCTAssertNil(find("Mine"))
+        XCTAssertTrue(try field().becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNotNil(find("Mine"))
+    }
+    func testATokenIsPickedBeforeItGoes() async throws {
+        let said = Said()
+        said.log = ["tokens"]
+        show(Finds(said: said, when: .automatic))
+        let f = try field()
+        XCTAssertTrue(f.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNotNil(find("red"))
+        XCTAssertNotNil(find("Clear text"), "a token is enough to have something to clear")
+        f.insertText("a"); f.deleteBackward()
+        XCTAssertEqual(said.log, ["tokens"])
+        f.deleteBackward()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(said.log, ["tokens"], "the first one only picks it"); XCTAssertNotNil(find("red"))
+        f.deleteBackward()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(said.log, ["tokens", "0"]); XCTAssertNil(find("red"))
+    }
+
+    private struct Older: View {
+        let said: Said
+        @State private var tag: Int?
+        var body: some View {
+            NavigationView {
+                List(1..<5) { i in NavigationLink(tag: i, selection: $tag) { VStack { Text("To \(i)"); Button("Off") { tag = nil } } } label: { Text("Row \(i)") } }.navigationTitle("Old")
+            }
+            .onChange(of: tag) { said.log.append($1.map { "\($0)" } ?? "nil") }
+        }
+    }
+    func testLinksOfAListThatShareAChoice() async throws {
+        let said = Said()
+        show(Older(said: said))
+        try tap("Row 2")
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(said.log, ["2"]); XCTAssertNotNil(find("To 2"))
+        try tap("Off")
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(said.log, ["2", "nil"]); XCTAssertNotNil(find("Row 3"))
+    }
+    func testAFieldHasWhatIsLeftBesideItsWords() throws {
+        let c = UIHostingController(rootView: HStack(spacing: 0) { Text("A name"); TextField("x", text: .constant("")) })
+        XCTAssertEqual(c.sizeThatFits(in: CGSize(width: 300, height: 100)).width, 300)
+    }
+}

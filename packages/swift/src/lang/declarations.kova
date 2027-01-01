@@ -134,6 +134,7 @@ fn (p: mut Parser)->reaches_declaration(member: bool) bool {
 
 fn (p: mut Parser)->modifiers() u32 {
     let at: u32 = p.tok.at
+    let before: u32 = p.last_end
     var bits: u32 = 0
     var access: u32 = 0
     var attributes = List<u32>.new()
@@ -191,6 +192,11 @@ fn (p: mut Parser)->modifiers() u32 {
     }
     if bits == 0 && access == 0 && attributes.len() == 0 {
         return 0
+    }
+    for one in attributes {
+        if p.tree.at(one).a == W_BIG_TEST || p.tree.at(one).a == W_BIG_SUITE {
+            p->keep_notes(at, before)
+        }
     }
     let list: u32 = p.tree->list(attributes)
     return p->node(Nk.Mods, at, bits, list, access)

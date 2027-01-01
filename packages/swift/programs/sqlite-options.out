@@ -1,0 +1,47 @@
+open 0 3054000 2
+select json('{"a":1}'), jsonb('[1]') is not null, '{"a":5}'->>'a' -> {"a":1}|1|5
+create virtual table f using fts5(x) -> 
+create virtual table g using fts4(x) -> 
+create virtual table g3 using fts3(x) -> 
+create virtual table r using rtree(id, a, b) -> 
+create virtual table ge using geopoly(a) -> error 1 no such module: geopoly
+create virtual table d using dbstat -> 
+select load_extension('x') -> error 1 1 no such function: load_extension
+select sqrt(4), pow(2,3), pi() -> 2.0|8.0|3.1415926535897931
+select soundex('abc') -> error 1 1 no such function: soundex
+select "nothing" -> nothing
+create table t("a", b, check (a = "b")) -> 
+select 1 limit 1 offset 0 -> 1
+create table u(a); insert into u values (1) -> 
+insert into u values (1),(2),(3) -> 
+delete from u order by a limit 1 -> 
+update u set a = 9 order by a limit 1 -> 
+select percentile(a, 50) from u -> 6.0
+select string_agg(a, ',') from u -> 9,3
+select 'ä' like 'Ä', 'a' like 'A' -> 0|1
+select unicode('é'), char(233), octet_length('é') -> 233|é|2
+select * from generate_series(1,3) -> error 1 1 no such table: generate_series
+select a, row_number() over (order by a) from u -> 3|1; 9|2
+create table st(a int) strict -> 
+insert into st values ('x') -> error 19 cannot store TEXT value in INT column st.a
+select 1 is distinct from 2, iif(1,2) -> 1|2
+explain query plan select * from u where a = 1 -> 2|0|216|SCAN u
+select lower('ÀÉ'), upper('ß') -> ÀÉ|ß
+select unhex('41'), concat('a', null, 'b') -> A|ab
+select date('2024-01-31', '+1 month'), strftime('%F %T', 0, 'unixepoch'), timediff('2024-02-01','2024-01-01') -> 2024-03-02|1970-01-01 00:00:00|+0000-01-00 00:00:00.000
+pragma foreign_key_check -> 
+select 9007199254740993, 1e400, 0.1+0.2, 1/0 -> 9007199254740993|Inf|0.30000000000000004|NULL
+select format('%.3f %s', 1.5, 'x') -> 1.500 x
+synchronous = 2
+cache_size = 128
+foreign_keys = 0
+auto_vacuum = 0
+secure_delete = 2
+trusted_schema = 1
+legacy_alter_table = 1
+checkpoint_fullfsync = 1
+recursive_triggers = 0
+max_page_count = 1073741823
+[2147483645, 1000000000, 2000, 1000, 500, 250000000, 127, 10, 50000, 500000, 1000, 0]
+open 14 unable to open database file unable to open database file
+exit 0

@@ -45,6 +45,8 @@ pub struct TestResult {
     // All that it and its app printed, and the files that it attached
     pub printed: String,
     pub files: List<String>,
+    // How many failures of it were expected (`withKnownIssue`, `XCTExpectFailure`)
+    pub known: usize,
     pub took: std::Duration,
 }
 
@@ -56,6 +58,7 @@ pub fn (t: mut TestResult)->add(other: TestResult) {
     t.said->append(other.said)
     t.printed->append(other.printed)
     t.files->append(other.files.clone())
+    t.known += other.known
     t.took += other.took
 }
 
@@ -158,6 +161,9 @@ pub fn results_json(all: []TestResult) String {
         if one.said != "" {
             row->put("said", json::Value.Text{ value: one.said.clone() })
         }
+        if one.known > 0 {
+            row->put("expected failures", json::Value.Number{ text: "${one.known}" })
+        }
         if one.printed != "" {
             row->put("printed", json::Value.Text{ value: most_of(one.printed) })
         }
@@ -179,6 +185,21 @@ pub fn results_json(all: []TestResult) String {
         json::Value.Object{ members: own out },
         1,
     )
+    if text.error != null {
+        return "{}"
+    }
+    return text
+}
+
+// How long each took the last time that it ran, whichever those of the last round were.
+pub fn times_json(past: Map<String, f64>) String {
+    var out = Map<String, json::Value>.new()
+    for e in past.entries() {
+        var row = Map<String, json::Value>.new()
+        row->put("seconds", number(e.value))
+        out->put(e.key.clone(), json::Value.Object{ members: own row })
+    }
+    let text: String!serde::SerializeError = json::serialize(json::Value.Object{ members: own out })
     if text.error != null {
         return "{}"
     }

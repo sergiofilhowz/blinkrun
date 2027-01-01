@@ -54,7 +54,7 @@ import XCTest
         mover.tell = { [unowned self] in said.append($0) }
         window.rootViewController = under
         window.makeKeyAndVisible()
-        wait(0.05)
+        await arrives()
         said = []
         page.modalPresentationStyle = .custom
         page.transitioningDelegate = mover

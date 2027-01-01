@@ -138,7 +138,12 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
     match n.kind {
         Nk.Discard => return ""
         Nk.Paren, Nk.Force, Nk.Chain, Nk.Await, Nk.AddressOf => return w->why_stays(n.a, false)
-        Nk.Try, Nk.Marked => return w->why_stays(n.b, false)
+        Nk.Try, Nk.Marked => {
+            if n.kind == Nk.Marked && n.a == W_EACH {
+                return "one of a pack can't change where it is gone through"
+            }
+            return w->why_stays(n.b, false)
+        }
         Nk.Tuple => {
             for i in 0..<w.p.tree.count(n.a) {
                 let why: String = w->why_stays(w.node(w.p.tree.item(n.a, i)).b, first)
