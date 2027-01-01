@@ -26,10 +26,6 @@ pub struct Roots {
     certificates: List<x509::Certificate>,
 }
 
-pub fn Roots.of(certificates: own List<x509::Certificate>) Roots {
-    return Roots{ certificates: own certificates }
-}
-
 // The system's roots: the bundle `SSL_CERT_FILE` names, where it is set, else the first of the
 // files the systems keep theirs in that opens (as Go). A certificate of the bundle that doesn't
 // parse is left out, as Go leaves it. No bundle is `NotFound`.

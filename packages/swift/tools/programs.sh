@@ -24,7 +24,7 @@ run() {
         cat "programs/with/$with.swift" "$file" >"$out/made/$1.swift"
         file=$out/made/$1.swift
     fi
-    timeout -k 2 "${LIMIT:-20}" "$swift" --lib=../../ios/lib "$file" >"$out/$1.out" 2>"$out/$1.err" </dev/null
+    timeout -k 2 "${LIMIT:-20}" "$swift" --lib=../../ios/lib --lib=../../ios/modules "$file" >"$out/$1.out" 2>"$out/$1.err" </dev/null
     echo "exit $?" >>"$out/$1.out"
 }
 

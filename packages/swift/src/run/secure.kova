@@ -1,7 +1,6 @@
 import net::tls
 import std
 import std::mem
-import std::x509
 import swiftc::raw
 
 // TLS for the program's own connections: the sockets are Swift's, and so is the waiting, and here
@@ -132,80 +131,4 @@ fn put_all(bytes: []u8, at: u64, count: u64) u64 {
         raw::put(at, bytes)
     }
     return u64(bytes.len())
-}
-
-// Whether certificates are good at a time, for a name where there is one. In the `count` bytes at
-// `at` are, each number with its highest byte first: the seconds since 1970 in eight; 1 in one if
-// the system's roots count too; the name after its length in two; how many certificates were shown
-// in two; then those, the one in question first, and after them the roots that the program itself
-// trusts, each in DER after its length in four. 0 is good, 1 not trusted, 2 out of its time, 3 for
-// another name, 4 no certificate at all.
-fn (r: mut Runner)->judge(at: u64, count: u64, io: std::Io) u64 {
-    var bytes = List<u8>.new()
-    raw::take(at, count, mut bytes)
-    let now: ?std::Timestamp = std::Timestamp.from_unix_seconds(i64.from_big_endian(bytes[..<8]))
-    let name_end: usize = 11 + usize(u16.from_big_endian(bytes[9..<11]))
-    var name = String.from(bytes[11..<name_end].clone())
-    let shown: usize = usize(u16.from_big_endian(bytes[name_end..<(name_end + 2)]))
-    var chain = List<x509::Certificate>.new()
-    var own_roots = List<x509::Certificate>.new()
-    var i: usize = name_end + 2
-    for i + 4 <= bytes.len() {
-        let n: usize = usize(u32.from_big_endian(bytes[i..<(i + 4)]))
-        i += 4
-        let read: x509::Certificate!x509::ParseError = x509::Certificate.parse(bytes[i..<(i + n)])
-        if read.error != null {
-            return 4
-        }
-        if chain.len() < shown {
-            chain->push(own read)
-        } else {
-            own_roots->push(own read)
-        }
-        i += n
-    }
-    if chain.len() == 0 || now == null {
-        return 4
-    }
-    // With no name to look for, one of its own.
-    let named: bool = name.len() > 0
-    if !named {
-        name = "localhost"
-        if chain[0].dns_names.len() > 0 {
-            name = chain[0].dns_names[0].clone()
-        }
-    }
-    var found: u64 = verdict(chain, tls::Roots.of(own own_roots), name, now)
-    if found == 1 && bytes[8] != 0 {
-        if r.roots == null {
-            let read: tls::Roots!std::IoError = tls::Roots.system(io)
-            if read.error == null {
-                r.roots = own read
-            } else {
-                r.roots = tls::Roots.of(List<x509::Certificate>.new())
-            }
-        }
-        found = verdict(chain, r.roots, name, now)
-    }
-    if !named && found == 3 {
-        if now < chain[0].not_before || chain[0].not_after < now {
-            return 2
-        }
-        return 0
-    }
-    return found
-}
-
-fn verdict(chain: []x509::Certificate, roots: tls::Roots, name: String, now: std::Timestamp) u64 {
-    let judged: !std::IoError = tls::judge(chain, roots, name, now)
-    if judged.error == null {
-        return 0
-    }
-    if judged.error == std::IoError.CertificateExpired {
-        return 2
-    }
-    if judged.error == std::IoError.CertificateWrongName {
-        return 3
-    }
-    return 1
 }

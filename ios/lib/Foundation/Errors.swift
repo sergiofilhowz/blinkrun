@@ -93,7 +93,8 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         if let reason = reason ?? (domain == NSPOSIXErrorDomain ? ownReason : nil) { return "The operation couldn’t be completed. \(reason)" }
         if domain == NSPOSIXErrorDomain { return "The operation couldn’t be completed. (POSIX error \(code) - Unknown error: \(code))" }
         let from = domain == NSCocoaErrorDomain ? "Cocoa" : domain == NSOSStatusErrorDomain ? "OSStatus" : domain == NSMachErrorDomain ? "Mach" : domain
-        return "The operation couldn’t be completed. (\(from) error \(code).)"
+        // What the makers of the error said of it, who didn't say it for everybody
+        return "The operation couldn’t be completed. (\(from) error \(code)\((info["NSDescription"] as? String).map { " - " + $0 } ?? "."))"
     }
     open var localizedFailureReason: String? { value(NSLocalizedFailureReasonErrorKey) as? String ?? spoken?.failureReason ?? ownReason }
     open var localizedRecoverySuggestion: String? { value(NSLocalizedRecoverySuggestionErrorKey) as? String ?? spoken?.recoverySuggestion ?? ownSuggestion }
@@ -112,7 +113,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
 
     open override var description: String {
         if let origin { return String(reflecting: origin) }
-        let said = info[NSLocalizedDescriptionKey] as? String ?? info[NSDebugDescriptionErrorKey] as? String ?? value(NSLocalizedFailureReasonErrorKey) as? String ?? ownDescription ?? (domain == NSPOSIXErrorDomain ? ownReason : domain == NSOSStatusErrorDomain && code == -43 ? "fnfErr: File not found" : nil)
+        let said = info[NSLocalizedDescriptionKey] as? String ?? info["NSDescription"] as? String ?? info[NSDebugDescriptionErrorKey] as? String ?? value(NSLocalizedFailureReasonErrorKey) as? String ?? ownDescription ?? (domain == NSPOSIXErrorDomain ? ownReason : domain == NSOSStatusErrorDomain && code == -43 ? "fnfErr: File not found" : nil)
         var all = "Error Domain=\(domain) Code=\(code) \"\(said ?? "(null)")\""
         if !info.isEmpty { all += " UserInfo={" + NSError.inOrder(info).map { "\($0)=\(NSError.said($1))" }.joined(separator: ", ") + "}" }
         return all

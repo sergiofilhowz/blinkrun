@@ -1,6 +1,6 @@
+// The keychain, and the keys that may be in it. What needs none (certificates, trust, what is done with a key) is in Foundation, where
+// an app finds it that imports only that.
 @_exported import Foundation
-import Crypto
-import _CryptoExtras
 
 nonisolated(unsafe) public let kSecClass = "class" as CFString, kSecClassGenericPassword = "genp" as CFString, kSecClassInternetPassword = "inet" as CFString, kSecClassKey = "keys" as CFString
 nonisolated(unsafe) public let kSecAttrService = "svce" as CFString, kSecAttrAccount = "acct" as CFString, kSecAttrAccessGroup = "agrp" as CFString, kSecAttrLabel = "labl" as CFString, kSecAttrSynchronizable = "sync" as CFString
@@ -8,23 +8,9 @@ nonisolated(unsafe) public let kSecValueData = "v_Data" as CFString, kSecReturnD
 nonisolated(unsafe) public let kSecMatchLimit = "m_Limit" as CFString, kSecMatchLimitOne = "m_LimitOne" as CFString, kSecMatchLimitAll = "m_LimitAll" as CFString
 nonisolated(unsafe) public let kSecUseDataProtectionKeychain = "nleg" as CFString, kSecAttrAccessible = "pdmn" as CFString
 nonisolated(unsafe) public let kSecAttrAccessibleAfterFirstUnlock = "ck" as CFString, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly = "cku" as CFString, kSecAttrAccessibleWhenUnlocked = "ak" as CFString, kSecAttrAccessibleWhenUnlockedThisDeviceOnly = "aku" as CFString
-nonisolated(unsafe) public let kSecAttrKeyType = "type" as CFString, kSecAttrKeyTypeRSA = "42" as CFString, kSecAttrKeySizeInBits = "bsiz" as CFString
-nonisolated(unsafe) public let kSecAttrKeyClass = "kcls" as CFString, kSecAttrKeyClassPublic = "0" as CFString, kSecAttrKeyClassPrivate = "1" as CFString
 
-public let errSecSuccess: OSStatus = 0, errSecParam: OSStatus = -50, errSecItemNotFound: OSStatus = -25300, errSecDuplicateItem: OSStatus = -25299
+public let errSecItemNotFound: OSStatus = -25300, errSecDuplicateItem: OSStatus = -25299
 public let errSecMissingEntitlement: OSStatus = -34018, errSecInteractionNotAllowed: OSStatus = -25308, errSecAuthFailed: OSStatus = -25293, errSecUserCanceled: OSStatus = -128
-
-public func SecCopyErrorMessageString(_ status: OSStatus, _ reserved: UnsafeMutableRawPointer?) -> CFString? {
-    switch status {
-    case errSecSuccess: "No error." as CFString
-    case errSecParam: "One or more parameters passed to a function were not valid." as CFString
-    case errSecItemNotFound: "The specified item could not be found in the keychain." as CFString
-    case errSecDuplicateItem: "The specified item already exists in the keychain." as CFString
-    case errSecMissingEntitlement: "A required entitlement isn't present." as CFString
-    case errSecInteractionNotAllowed: "User interaction is not allowed." as CFString
-    default: nil
-    }
-}
 
 // MARK: The keychain, as long as the process
 
@@ -77,54 +63,17 @@ private enum Keychain {
     return errSecSuccess
 }
 
-public func SecRandomCopyBytes(_ from: OpaquePointer?, _ count: Int, _ to: UnsafeMutableRawPointer) -> Int32 {
-    for i in 0..<count { to.storeBytes(of: UInt8.random(in: 0...255), toByteOffset: i, as: UInt8.self) }
-    return errSecSuccess
-}
-public let kSecRandomDefault: OpaquePointer? = nil
+// MARK: New keys
 
-// MARK: RSA keys
-
-public final class SecKey: @unchecked Sendable {
-    fileprivate enum Own { case secret(_RSA.Encryption.PrivateKey), open(_RSA.Encryption.PublicKey) }
-    fileprivate let own: Own
-    fileprivate init(_ own: Own) { self.own = own }
-}
-public struct SecKeyAlgorithm: Hashable, Sendable {
-    public let rawValue: String
-    public static let rsaEncryptionOAEPSHA256 = Self(rawValue: "algid:encrypt:RSA:OAEP:SHA256"), rsaEncryptionOAEPSHA1 = Self(rawValue: "algid:encrypt:RSA:OAEP:SHA1")
-    fileprivate var padding: _RSA.Encryption.Padding { self == .rsaEncryptionOAEPSHA256 ? .PKCS1_OAEP_SHA256 : .PKCS1_OAEP }
-}
-public typealias SecError = UnsafeMutablePointer<Unmanaged<CFError>?>
-
-private func answered<T>(_ error: SecError?, _ body: () throws -> T) -> T? {
-    do { return try body() } catch let why {
-        error?.pointee = .passRetained(NSError(domain: NSOSStatusErrorDomain, code: Int(errSecParam), userInfo: [NSLocalizedDescriptionKey: "\(why)"]))
+public func SecKeyCreateRandomKey(_ parameters: CFDictionary, _ error: SecKeyError?) -> SecKey? {
+    let parts = Keychain.parts(parameters), kind = parts[kSecAttrKeyType].map { "\($0)" }
+    let bits = (parts[kSecAttrKeySizeInBits] as? NSNumber)?.intValue ?? 0
+    // An iPhone says nothing of why it makes none of another kind.
+    guard let kind, kind == "42" || kind == "73" else { return nil }
+    guard let key = kind == "42" ? SecKey(_rsa: bits) : SecKey(_curve: bits) else {
+        if kind == "73" ? bits == 192 || bits == 224 : bits >= 512 { unready("SecKeyCreateRandomKey with \(bits) bits") }
+        error?.pointee = .passRetained(NSError(domain: NSOSStatusErrorDomain, code: Int(errSecParam), userInfo: ["NSDescription": "failed to generate key" as CFString, "numberOfErrorsDeep": 0]))
         return nil
     }
-}
-public func SecKeyCreateRandomKey(_ parameters: CFDictionary, _ error: SecError?) -> SecKey? {
-    let parts = Keychain.parts(parameters), bits = (parts[kSecAttrKeySizeInBits] as? NSNumber)?.intValue ?? 2048
-    guard parts[kSecAttrKeyType] as? NSString == kSecAttrKeyTypeRSA else { unready("SecKeyCreateRandomKey of a kind other than RSA") }
-    return answered(error) { SecKey(.secret(try .init(keySize: .init(bitCount: bits)))) }
-}
-public func SecKeyCreateWithData(_ data: CFData, _ attributes: CFDictionary, _ error: SecError?) -> SecKey? {
-    let parts = Keychain.parts(attributes), data = data as Data
-    guard parts[kSecAttrKeyType] as? NSString == kSecAttrKeyTypeRSA else { unready("SecKeyCreateWithData of a kind other than RSA") }
-    return answered(error) { SecKey(parts[kSecAttrKeyClass] as? NSString == kSecAttrKeyClassPrivate ? .secret(try .init(derRepresentation: data)) : .open(try .init(derRepresentation: data))) }
-}
-public func SecKeyCopyPublicKey(_ key: SecKey) -> SecKey? {
-    switch key.own { case .secret(let k): SecKey(.open(k.publicKey)); case .open: key }
-}
-/// PKCS #1, as Security gives it.
-public func SecKeyCopyExternalRepresentation(_ key: SecKey, _ error: SecError?) -> CFData? {
-    switch key.own { case .secret(let k): k.derRepresentation as CFData; case .open(let k): k.pkcs1DERRepresentation as CFData }
-}
-public func SecKeyCreateEncryptedData(_ key: SecKey, _ algorithm: SecKeyAlgorithm, _ plain: CFData, _ error: SecError?) -> CFData? {
-    guard case .open(let k) = key.own else { return nil }
-    return answered(error) { try k.encrypt(plain as Data, padding: algorithm.padding) as CFData }
-}
-public func SecKeyCreateDecryptedData(_ key: SecKey, _ algorithm: SecKeyAlgorithm, _ sealed: CFData, _ error: SecError?) -> CFData? {
-    guard case .secret(let k) = key.own else { return nil }
-    return answered(error) { try k.decrypt(sealed as Data, padding: algorithm.padding) as CFData }
+    return key
 }

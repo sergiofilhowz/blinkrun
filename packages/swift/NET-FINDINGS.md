@@ -47,3 +47,13 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    let s: String? = "abcdef"
    print(s?.prefix(3) ?? "nil")               // `PrefixSequence<String>(...)` for `abc`
    ```
+
+7. What a closure of more than one statement gives to `flatMap` isn't known from what the result is given to, if its cases have short names:
+
+   ```swift
+   enum Own { case curve(Int), other }
+   let one: Int? = 1
+   let key: Own?
+   key = one.flatMap { c in if c == 0 { return nil }; return .curve(c) }
+   print(key as Any)                          // `not enough is said to know the type`, for `Optional(main.Own.curve(1))`
+   ```
