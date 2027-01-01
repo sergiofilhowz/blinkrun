@@ -264,10 +264,7 @@ fn (p: mut Player)->paint_of(l: DisplayList, m: Mark) gfx::Paint {
     var out: gfx::Paint = gfx::Paint.solid(m.color)
     out.blend = m.blend
     out.smooth = m.smooth
-    let is_shaded: bool = (
-        m.kind != MarkKind.Picture && m.kind != MarkKind.Tiles && m.kind != MarkKind.Frame
-    )
-    if m.b != 0 && is_shaded {
+    if m.is_shaded() {
         let at: usize = usize(m.b - 1)
         if p.paints[at] == 0 {
             p.paints[at] = p.painter->add_gradient(l.gradients[at].clone())
