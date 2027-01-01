@@ -238,7 +238,7 @@ private final class Edited: Rows {
         XCTAssertGreaterThan(keys, 200)
         XCTAssertEqual(t.adjustedContentInset.bottom, keys)
         XCTAssertEqual(t.contentInset.bottom, 0)
-        XCTAssertEqual(t.contentOffset.y, -window.safeAreaInsets.top, "it is seen already")
+        XCTAssertEqual(t.contentOffset.y, -t.adjustedContentInset.top, "it is seen already")
         c.fields[12].becomeFirstResponder()
         try await Task.sleep(for: .milliseconds(20))
         XCTAssertEqual(t.convert(t.rectForRow(at: path(12)), to: nil).maxY, Keyboard.top(in: window), accuracy: 0.01)
