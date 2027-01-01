@@ -785,12 +785,12 @@ fn (m: mut Maker)->call_value(f: Val, args: List<Val>, mark: u32) Val {
     let result: u32 = m.w.types.result(type)
     let flags: u32 = m.w.types.at(type).a
     let here: Frame = m.frames[m.at]
-    let waited: bool = m.awaiting && here.awaits && (flags & lang::FUN_ASYNC) == 0
+    let waited: bool = m.awaiting && !m.across && here.awaits && (flags & lang::FUN_ASYNC) == 0
     if waited && (flags & lang::FUN_MAIN) != 0 && here.home != lang::Home.Main {
         m->hop(code::TO_MAIN, 0)
-        m.awaiting = false
+        m.across = true
         let v: Val = m->steady(m->call_value(f, args, mark))
-        m.awaiting = true
+        m.across = false
         m->come_home()
         return v
     }
