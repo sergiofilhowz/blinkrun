@@ -531,8 +531,6 @@ fn (w: mut Program)->nearness(one: u32, above: u32, at: u32, env: u32) u32 {
     }
     let fits: bool = w->calls_alike(open, asked, d.kind == Dk.Init) && w->search_plain()
     w.vars->keep_first(usize(w.s.base))
-    w.member_vars->clear()
-    w.new_members->clear()
     w.s = own saved
     w.env = before
     if !fits {
