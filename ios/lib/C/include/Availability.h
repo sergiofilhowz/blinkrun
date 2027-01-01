@@ -1,9 +1,3 @@
 #pragma once
-#define __IPHONE_OS_VERSION_MIN_REQUIRED 170000
-#define __IPHONE_OS_VERSION_MAX_ALLOWED 260000
-#define API_AVAILABLE(...)
-#define API_UNAVAILABLE(...)
-#define API_DEPRECATED(...)
-#define __OSX_AVAILABLE_STARTING(...)
-#define __OSX_AVAILABLE(...)
-#define __IOS_AVAILABLE(...)
+// Since when something is there is for Apple's compiler to say: here all of them say nothing.
+#include <AvailabilityMacros.h>
