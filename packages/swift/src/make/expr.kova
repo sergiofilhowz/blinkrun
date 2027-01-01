@@ -886,6 +886,9 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
     if p.how == lang::HOW_DYNAMIC {
         return m->dynamic_member(node, n.b, x, m->link(n.a))
     }
+    if p.how == lang::HOW_LOOKED {
+        return m->forced(node, m->read_looked(p.decl, m->link(n.a)))
+    }
     let d: lang::Decl = m.w.decl(p.decl)
     if d.kind == lang::Dk.Generic && (d.flags & lang::D_LET) != 0 {
         m->forget(m->link(n.a))
@@ -900,6 +903,64 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
     }
     let above: bool = m.is_super(n.a) || (m.is_self(n.a) && m.watches(p.decl))
     return m->forced(node, m->read_pick(p, self, type, above))
+}
+
+// Goes to `yes` with the object as one of the class that `member` is of, or to `no`.
+fn (m: mut Maker)->when_of(member: u32, object: Val, yes: u32, no: u32) Val {
+    var class: u32 = m->self_of(member, m->empty_pack())
+    if (m.w.decl(member).flags & lang::D_STATIC) != 0 {
+        class = m.w.types->make(lang::Kd.Meta, class, [])
+    }
+    let out: Val = m->steady(m->cast(object, class))
+    m->when_case(out, CASE_SOME, yes, no)
+    return out
+}
+
+// What is asked of an `AnyObject`: each class that has such a member is tried.
+fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
+    let self: Val = m->steady(of)
+    let none: u32 = m->empty_pack()
+    let type: u32 = m.w->optional(m->plain_type(m.w->type_of(decl)))
+    let home: Val = m->home(type)
+    let done: u32 = m.c->label()
+    for one in m.w->namesakes(decl, true) {
+        let yes: u32 = m.c->label()
+        let no: u32 = m.c->label()
+        m->nest()
+        let mark: u32 = m.mark()
+        let object: Val = m->when_of(one, self, yes, no)
+        m.c->put(yes)
+        let class: u32 = m->self_of(one, none)
+        let inner: u32 = m.mark()
+        var v: Val = Val.nothing(lang::T_VOID)
+        if m.w.decl(one).kind == lang::Dk.Var {
+            v = m->read_member(one, none, m->inside(object), class, false)
+        } else {
+            v = m->function_value(one, none, m->inside(object), class, m.w.unwrapped(type))
+        }
+        m->settle(m->convert(v, type), home)
+        m->close(inner)
+        m->leave_to(mark)
+        m.c->jump(done)
+        m.c->put(no)
+        m->close(mark)
+    }
+    // An object of a class where that name has another type has it all the same.
+    for one in m.w->namesakes(decl, false) {
+        let yes: u32 = m.c->label()
+        let no: u32 = m.c->label()
+        m->nest()
+        let mark: u32 = m.mark()
+        m->when_of(one, self, yes, no)
+        m.c->put(yes)
+        m->unready("`${m.w.name_of(m.w.decl(one).name)}` of an object that has it as another type")
+        m.c->put(no)
+        m->close(mark)
+    }
+    m->settle(m->nil(type), home)
+    m.c->jump(done)
+    m.c->put(done)
+    return m->owed(home)
 }
 
 // What a class may have or not, as an optional.
@@ -1763,6 +1824,7 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
         && c.main.how != lang::HOW_ITEM
         && c.main.how != lang::HOW_SELF
         && c.main.how != lang::HOW_DYNAMIC
+        && c.main.how != lang::HOW_LOOKED
     )
     if named {
         match m.w.decl(c.main.decl).kind {

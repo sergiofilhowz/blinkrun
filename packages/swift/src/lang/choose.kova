@@ -111,6 +111,9 @@ fn (w: mut Program)->look_in(type: u32, name: u32, by_type: bool, file: u32) {
                     w->look_dynamic_by(w.types.part(all, 2 * i), base, name, file)
                 }
             }
+            if w.s.choices.len() == first && w.is_object_type(type) {
+                w->look_in_classes(name, by_type, file)
+            }
         }
         _ => {}
     }
@@ -1086,6 +1089,16 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     if c.how == HOW_DYNAMIC {
         return w->take_dynamic(c, type, opened[1], into, node, call)
     }
+    if c.how == HOW_LOOKED {
+        w->note(Nt.Pick, node, c.decl, opened[1], c.base, c.how)
+        let picked: u32 = u32(w.s.notes.len())
+        let found: u32 = w->optional(type)
+        let made: u32 = w->maybe_forced(found, false, node)
+        for v in [made, into] {
+            w->keep_note(v, picked)
+        }
+        return w->relate(made, into, Ck.Equal, node)
+    }
     // Read again: it is known from the type, which may only have been looked at now.
     if (w.decl(c.decl).flags & D_FORCED) != 0 {
         type = w->maybe_forced(type, is_function, node)
@@ -1132,11 +1145,7 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         type = w->optional(type)
     }
     w->note(Nt.Pick, node, c.decl, opened[1], c.base, how)
-    if w.types.kind(into) == Kd.Var && !w.is_outer(into) {
-        let i: usize = usize(w.types.at(into).a - w.s.base)
-        w.s.trail->push(Undo{ what: Uk.Picked, at: u32(i), old: w.s.infos[i].picked })
-        w.s.infos[i].picked = u32(w.s.notes.len())
-    }
+    w->keep_note(into, u32(w.s.notes.len()))
     return w->relate(type, into, Ck.Equal, node)
 }
 
@@ -2284,13 +2293,21 @@ fn (w: Program).is_let_go(node: u32) bool {
 // `q.f?(a: 1)`: what is called is still the `f` of a protocol, with its labels.
 fn (w: mut Program)->keep_picked(from: u32, to: u32) {
     let picked: u32 = w.picked_for(from)
-    if picked == 0 || w.s.notes[usize(picked - 1)].how != HOW_ASKED || w.types.kind(to) != Kd.Var {
+    if picked == 0 {
         return
     }
-    if w.is_outer(to) {
+    let how: u8 = w.s.notes[usize(picked - 1)].how
+    if how == HOW_ASKED || how == HOW_LOOKED {
+        w->keep_note(to, picked)
+    }
+}
+
+// That a variable comes of what the note before `picked` says
+fn (w: mut Program)->keep_note(v: u32, picked: u32) {
+    if w.types.kind(v) != Kd.Var || w.is_outer(v) {
         return
     }
-    let i: usize = usize(w.types.at(to).a - w.s.base)
+    let i: usize = usize(w.types.at(v).a - w.s.base)
     w.s.trail->push(Undo{ what: Uk.Picked, at: u32(i), old: w.s.infos[i].picked })
     w.s.infos[i].picked = picked
 }
@@ -2536,7 +2553,12 @@ fn (w: mut Program)->give_all(c: Con, f: u32) bool {
             }
         }
         var a: u32 = w->given_for(arg, flags)
-        let b: u32 = w->head(wanted)
+        var b: u32 = w->head(wanted)
+        let inner: u32 = w->inside_for_list(a, b)
+        if inner != b {
+            w->cost(SC_OPTIONAL)
+            b = inner
+        }
         var mark: u32 = 0
         if decl != 0 && w.is_of_c(decl) {
             a = w->as_c_takes(a, b)

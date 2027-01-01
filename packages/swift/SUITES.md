@@ -19,14 +19,14 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [GRDB.swift](https://github.com/groue/GRDB.swift) | v7.12.1 | 2902 | 2871 | 0 | 31 are skipped by the package itself. `testTrackingExplicitRegion` is a race: it writes from elsewhere while the first value is on its way, and now and then sees both as one |
 | [Hero](https://github.com/HeroTransitions/Hero) | 1.6.4 | 5 | 5 | 0 | |
 | [Ink](https://github.com/JohnSundell/Ink) | 0.6.0 | 116 | 116 | 0 | |
-| [ObjectMapper](https://github.com/tristanhimmelman/ObjectMapper) | 4.4.3 | 178 | 178 | 0 | |
+| [ObjectMapper](https://github.com/tristanhimmelman/ObjectMapper) | 4.4.3 | 178 | 176 | 2 | Two fail with Apple's as well: in Swift 5 `try? mapper.map(JSON:)` takes the one that gives an optional, and that one raises an exception in a debug build |
 | [PathKit](https://github.com/kylef/PathKit) | 1.0.1 | 1 | 1 | 0 | |
 | [Plot](https://github.com/JohnSundell/Plot) | 0.14.0 | 198 | 198 | 0 | |
 | [PromiseKit](https://github.com/mxcl/PromiseKit) | 8.2.0 | 169 | 169 | 0 | |
 | [Rainbow](https://github.com/onevcat/Rainbow) | 4.2.2 | 139 | 139 | 0 | |
 | [ReSwift](https://github.com/ReSwift/ReSwift) | 6.1.1 | 59 | 59 | 0 | |
 | [Splash](https://github.com/JohnSundell/Splash) | 0.16.0 | 169 | 169 | 0 | |
-| [SQLite.swift](https://github.com/stephencelis/SQLite.swift) | 0.18.0 | 501 | 496 | 0 | Five are skipped by the package itself, as for Apple's |
+| [SQLite.swift](https://github.com/stephencelis/SQLite.swift) | 0.18.0 | 499 | 496 | 0 | Three are skipped by the package itself, as for Apple's |
 | [Stencil](https://github.com/stencilproject/Stencil) | 0.15.1 | 124 | 124 | 0 | |
 | [swift-algorithms](https://github.com/apple/swift-algorithms) | 1.2.1 | 212 | 212 | 0 | |
 | [swift-argument-parser](https://github.com/apple/swift-argument-parser) | 1.8.2 | 558 | 513 | 45 | They run the examples as processes of a Mac: for iOS the helper that does it isn't whole, with Apple's compiler either |
@@ -49,7 +49,7 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [swift-service-context](https://github.com/apple/swift-service-context) | 1.5.1 | 2 | 2 | 0 | |
 | [swift-syntax](https://github.com/swiftlang/swift-syntax) | 604.0.0 | 3546 | 3546 | 0 | |
 | [swift-system](https://github.com/apple/swift-system) | 1.9.1 | 98 | 98 | 0 | |
-| [swift-tagged](https://github.com/pointfreeco/swift-tagged) | 0.10.0 | 36 | 36 | 0 | |
+| [swift-tagged](https://github.com/pointfreeco/swift-tagged) | 0.10.0 | 38 | 38 | 0 | |
 | [SwiftCSV](https://github.com/swiftcsv/SwiftCSV) | 0.10.0 | 42 | 42 | 0 | |
 | [SwiftFormat](https://github.com/nicklockwood/SwiftFormat) | 0.64.8 | 7129 | 7127 | 2 | They ask `git` who wrote a file, which the package does only on a Mac, Linux and Windows |
 | [SwiftSoup](https://github.com/scinfu/SwiftSoup) | 2.15.1 | 1883 | 1855 | 5 | Five look at when an app's own class below `NSArray` or `NSString` is asked or let go of, once it has become a Swift array or text: ours takes over at once what is in it. 23 are skipped by the package itself |
@@ -58,5 +58,5 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [Swinject](https://github.com/Swinject/Swinject) | v2.10.0 | 172 | 172 | 0 | |
 | [SWXMLHash](https://github.com/drmohundro/SWXMLHash) | 8.1.1 | 109 | 109 | 0 | |
 | [Then](https://github.com/devxoul/Then) | 3.0.0 | 7 | 7 | 0 | |
-| [XMLCoder](https://github.com/CoreOffice/XMLCoder) | 0.18.2 | 321 | 320 | 1 | It wants no `URL` of a text of two lines |
+| [XMLCoder](https://github.com/CoreOffice/XMLCoder) | 0.18.2 | 334 | 333 | 1 | It wants no `URL` of a text of two lines |
 | [Yams](https://github.com/jpsim/Yams) | 6.4.1 | 218 | 218 | 0 | |

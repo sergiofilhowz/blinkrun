@@ -581,6 +581,8 @@ pub struct Program {
     homes: Map<u32, Home>,
     // The names of the types with `@globalActor`
     actors: Set<u32>,
+    // Those whose members an `AnyObject` may have, once somebody asks one
+    object_classes: List<u32>,
     // What the functions of an operator change, by its name and how many it takes: `see_operator`
     changers: Map<u64, u32>,
     // Of each closure where it begins and ends, and those that the main queue is given
@@ -762,6 +764,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         comes_after: Map<u32, u32>.new(),
         homes: Map<u32, Home>.new(),
         actors: Set<u32>.new(),
+        object_classes: List<u32>.new(),
         changers: Map<u64, u32>.new(),
         closures: List<[2]u32>.new(),
         on_main: Set<u32>.new(),

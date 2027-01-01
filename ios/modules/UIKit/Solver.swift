@@ -7,17 +7,18 @@ nonisolated struct Sum {
     private(set) var parts: [Part] = []
     var n = 0.0
     init(_ n: Double = 0) { self.n = n }
-    init(_ v: Int32, _ k: Double = 1, _ n: Double = 0) { (parts, self.n) = ([Part(of: v, k: k)], n) }
+    init(_ v: Int32, _ k: Double = 1, _ n: Double = 0) { (parts, self.n) = (k == 0 ? [] : [Part(of: v, k: k)], n) }
     /// Less than this of something is nothing, and what rounding left.
     static let least = 1e-9
     mutating func add(_ v: Int32, _ k: Double) {
+        if k == 0 { return }
         var i = parts.count
         while i > 0, parts[i - 1].of >= v { i -= 1 }
         if i < parts.count, parts[i].of == v { parts[i].k += k; if abs(parts[i].k) < Self.least { parts.remove(at: i) } } else { parts.insert(Part(of: v, k: k), at: i) }
     }
     mutating func add(_ s: Sum, times k: Double = 1) {
         n += s.n * k
-        if s.parts.isEmpty { return }
+        if s.parts.isEmpty || k == 0 { return }
         if parts.isEmpty { parts = s.parts; if k != 1 { for i in parts.indices { parts[i].k *= k } }; return }
         var out: [Part] = [], i = 0, j = 0
         let a = parts, b = s.parts

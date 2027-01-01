@@ -820,7 +820,9 @@ fn (w: mut Program)->starts_alone(field: u32) bool {
         return false
     }
     // What a wrapper that isn't there asks for is nobody's guess.
-    return w.says_optional(w.node(f.node)) || (w.whole && w->type_of(f.info) == T_ERROR)
+    let called: bool = w.text_of(w.wrapper_of(f.mods)).ends_with(")")
+    let unknown: bool = w.whole && w->type_of(f.info) == T_ERROR
+    return called || unknown || w.says_optional(w.node(f.node))
 }
 
 // `count` is 1 for the one that takes nothing, 2 for the one that leaves out what is private.

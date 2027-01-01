@@ -202,6 +202,10 @@ pub const HOW_BUILT: u8 = 13
 // What a protocol asks for and a class may leave out (`@objc optional`): an optional of it
 pub const HOW_ASKED: u8 = 14
 
+// What is asked of an `AnyObject`: an optional of it, for which class of object it is, is known
+// only then; `decl` is that of one of them
+pub const HOW_LOOKED: u8 = 15
+
 pub enum Nt implements std::Equality {
     // The node's type
     Type,
@@ -1277,7 +1281,21 @@ fn (w: mut Program)->fail_between(node: u32, a: u32, b: u32) bool {
     return false
 }
 
-// Whether a conversion says nothing yet: one side isn't known at all.
+// Whether a conversion says nothing yet: one side isn't known at all. `f([1])` where an `S?` is
+// wanted and nobody knows `S` yet: no list is an optional, so it goes to the `S`. Any other goes to
+// `b`.
+fn (w: mut Program)->inside_for_list(a: u32, b: u32) u32 {
+    let inner: u32 = w.unwrapped(b)
+    if inner == 0 || w.types.kind(a) != Kd.Var || w.is_outer(a) || !w.is_of_literals(a) {
+        return b
+    }
+    let into: u32 = w->head(inner)
+    if w.types.kind(into) == Kd.Var {
+        return into
+    }
+    return b
+}
+
 fn (w: mut Program)->must_wait(a: u32, b: u32, how: Ck) bool {
     if how == Ck.Equal || a == b {
         return false
@@ -1390,6 +1408,11 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
                 return w->shape_closure(a, b)
             }
             return w->shape_key_path(a, b, node)
+        }
+        let inner: u32 = w->inside_for_list(a, b)
+        if inner != b && how != Ck.Equal {
+            w->cost(SC_OPTIONAL)
+            return w->relate(a, inner, how, node)
         }
         w->add(
             Con{
