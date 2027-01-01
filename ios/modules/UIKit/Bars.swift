@@ -42,11 +42,19 @@ import CoreGraphics
     open var backgroundColor: UIColor?, shadowColor: UIColor?, backgroundEffect: UIBlurEffect?
     public override init() { super.init() }
     public init(barAppearance: UIBarAppearance) { super.init(); (ground, backgroundColor, shadowColor, backgroundEffect) = (barAppearance.ground, barAppearance.backgroundColor, barAppearance.shadowColor, barAppearance.backgroundEffect) }
+    /// Two that say the same are the same.
+    open override func isEqual(_ o: Any?) -> Bool {
+        guard let o = o as? UIBarAppearance, type(of: o) == type(of: self) else { return false }
+        return o === self || ground == o.ground && backgroundColor == o.backgroundColor && shadowColor == o.shadowColor && backgroundEffect === o.backgroundEffect
+    }
     open func configureWithDefaultBackground() { (ground, backgroundColor, shadowColor) = (.usual, nil, nil) }
     open func configureWithTransparentBackground() { (ground, backgroundColor, shadowColor) = (.clear, nil, nil) }
     open func configureWithOpaqueBackground() { (ground, backgroundColor, shadowColor) = (.solid, .systemBackground, nil) }
 }
-@MainActor @preconcurrency open class UINavigationBarAppearance: UIBarAppearance { open var titleTextAttributes: [NSAttributedString.Key: Any] = [:], largeTitleTextAttributes: [NSAttributedString.Key: Any] = [:] }
+@MainActor @preconcurrency open class UINavigationBarAppearance: UIBarAppearance {
+    open var titleTextAttributes: [NSAttributedString.Key: Any] = [:], largeTitleTextAttributes: [NSAttributedString.Key: Any] = [:]
+    open override func isEqual(_ o: Any?) -> Bool { super.isEqual(o) && (o as? UINavigationBarAppearance).map { Stamps.same($0.titleTextAttributes, titleTextAttributes) && Stamps.same($0.largeTitleTextAttributes, largeTitleTextAttributes) } == true }
+}
 @MainActor @preconcurrency open class UIToolbarAppearance: UIBarAppearance {}
 
 /// A button in a bar, or a view that the app put there.
@@ -173,7 +181,7 @@ final class BarButton: UIControl {
 
 @MainActor @preconcurrency open class UINavigationBar: UIView {
     open var prefersLargeTitles = false { didSet { changed() } }
-    open var isTranslucent = true, barTintColor: UIColor?, titleTextAttributes: [NSAttributedString.Key: Any]?
+    open var isTranslucent = true, barTintColor: UIColor?, titleTextAttributes: [NSAttributedString.Key: Any]?, largeTitleTextAttributes: [NSAttributedString.Key: Any]?
     open var standardAppearance = UINavigationBarAppearance(), scrollEdgeAppearance: UINavigationBarAppearance?, compactAppearance: UINavigationBarAppearance?
     open private(set) var items: [UINavigationItem]? = []
     open var topItem: UINavigationItem? { items?.last }
@@ -337,7 +345,7 @@ final class BarButton: UIControl {
         else if share > 0, look.ground == .usual { list.scrolled(under: r, share, dark: dark, scale: scale) }
         let ink = Looks.ink(.label, traitCollection)
         if large, up < Self.tall, let title {
-            let f = standardAppearance.largeTitleTextAttributes[.font] as? UIFont ?? .systemFont(ofSize: 34, weight: .bold), s = NSAttributedString(string: title, attributes: standardAppearance.largeTitleTextAttributes.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
+            let said = standardAppearance.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .systemFont(ofSize: 34, weight: .bold), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
             list.save()
             if up > 0 { list.clip(.rect(CGRect(x: 0, y: Self.high, width: bounds.width, height: Self.tall))) }
             s.write(l, at: CGPoint(x: 16, y: Self.high + 3.67 - up), font: f, color: ink, into: list)
@@ -352,6 +360,19 @@ final class BarButton: UIControl {
     }
     /// What scrolls under it gets the fingers that miss its buttons.
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? nil : v }
+
+    // MARK: For a bar that SwiftUI draws: what the app said of all of them at once
+    @_spi(Modules) public static func words(large: Bool) -> [NSAttributedString.Key: Any] {
+        guard let b = Stamps.said(UINavigationBar.self) else { return [:] }
+        return large ? b.standardAppearance.largeTitleTextAttributes.merging(b.largeTitleTextAttributes ?? [:]) { a, _ in a } : b.standardAppearance.titleTextAttributes.merging(b.titleTextAttributes ?? [:]) { a, _ in a }
+    }
+    /// What lies under it: a colour, or nothing at all. Nil leaves it as the system has it.
+    @_spi(Modules) public static func ground(scrolled: Bool, _ t: UITraitCollection) -> CGColor?? {
+        guard let b = Stamps.said(UINavigationBar.self) else { return nil }
+        let a = scrolled ? b.standardAppearance : b.scrollEdgeAppearance ?? b.standardAppearance
+        if a.ground == .solid || a.backgroundColor != nil { return .some(Looks.ink(a.backgroundColor ?? .systemBackground, t)) }
+        return a.ground == .clear ? .some(nil) : nil
+    }
 }
 
 @MainActor @preconcurrency open class UIToolbar: UIView {

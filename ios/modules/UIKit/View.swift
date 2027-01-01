@@ -136,6 +136,7 @@ import CoreGraphics
         guard inWindow !== new else { return }
         willMove(toWindow: new)
         inWindow = new
+        if new != nil { Stamps.press(self) }
         for one in subviews { one.enter(new) }
         didMoveToWindow()
         controller?.moved(in: new != nil)
@@ -159,6 +160,7 @@ import CoreGraphics
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
     open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
     private var ownTint: UIColor?
+    final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
