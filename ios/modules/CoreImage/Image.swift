@@ -90,7 +90,21 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
 
     // MARK: Made of others
 
-    public func cropped(to r: CGRect) -> CIImage { let b = Box(r).cut(box); if b == box { return self }; return CIImage(b, [self], raw: raw) { $1.paint(self, $0) }.same(self).plainly() }
+    public func cropped(to r: CGRect) -> CIImage {
+        let b = Box(r).cut(box)
+        return (b == box ? self : CIImage(b, [self], raw: raw) { $1.paint(self, $0) }.same(self).plainly()).fading(at: r)
+    }
+    /// Px at an edge that runs through them are there in part.
+    private func fading(at r: CGRect) -> CIImage {
+        if r.isInfinite || [r.minX, r.minY, r.maxX, r.maxY].allSatisfy({ $0 == $0.rounded() || !$0.isFinite }) { return self }
+        let (l, d, e, u) = (Float(r.minX), Float(r.minY), Float(r.maxX), Float(r.maxY))
+        return CIImage(box, [self]) { k, s in
+            let p = s.paint(self, k).own
+            func part(_ v: Int, _ a: Float, _ z: Float) -> Float { within(min(Float(v) + 1, z) - max(Float(v), a)) }
+            for y in k.y0..<k.y1 { let t = p.row(y), h = part(y, d, u); for x in 0..<p.width { t[x] *= h * part(k.x0 + x, l, e) } }
+            return p
+        }
+    }
     private func plainly() -> CIImage { turned = nil; return self }
     public func clampedToExtent() -> CIImage { clamped(to: extent) }
     /// The px at the edges go on without end.
@@ -121,7 +135,14 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
             o = CIImage(out, [self], raw: raw.map { raw in { b, k in moved(b, raw(b.moved(-x, -y), k)) } }) { b, k in moved(b, k.paint(self, b.moved(-x, -y))) }
         } else {
             let i = t.inverted(), (a, b, c, d, x, y) = (Float(i.a), Float(i.b), Float(i.c), Float(i.d), Float(i.tx), Float(i.ty))
-            o = warped(to: out, reach: 0, needs: { Box($0.rect.applying(i)).more(1) }) { Two(a * $0.x + c * $0.y + x, b * $0.x + d * $0.y + y) }
+            let needs: (Box) -> Box = { Box($0.rect.applying(i)).more(1) }
+            if b == 0, c == 0, !box.isEndless, !box.isEmpty {
+                // Made larger the edges stay sharp.
+                let lo = Two(Float(box.x0), Float(box.y0)) + 0.5, hi = Two(Float(box.x1), Float(box.y1)) - 0.5
+                o = warped(to: out, reach: 0, needs: { needs($0).more(1) }) { pointwiseMin(hi, pointwiseMax(lo, Two(a * $0.x + x, d * $0.y + y))) }.fading(at: extent.applying(t))
+            } else {
+                o = warped(to: out, reach: 0, needs: needs) { Two(a * $0.x + c * $0.y + x, b * $0.x + d * $0.y + y) }
+            }
         }
         (o.turned, o.properties, o.colorSpace) = ((self, t), properties, colorSpace)
         return o
@@ -129,10 +150,17 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     /// Each px from another place: `at` says which, `needs` what a part may look at.
     func warped(to out: Box, reach: Int = Box.far, needs: ((Box) -> Box)? = nil, _ at: @escaping (Two) -> Two) -> CIImage {
         CIImage(out, [self], reach: reach) { b, k in
-            let p = Piece(b), look = k.look(self, needs.map { $0(b) } ?? self.box)
+            let p = Piece(b), look = k.look(self, needs.map { $0(b) } ?? (self.box.isEndless ? Self.touched(b, at) : self.box))
             for y in b.y0..<b.y1 { let t = p.row(y); for x in 0..<p.width { t[x] = look(at(Two(Float(b.x0 + x) + 0.5, Float(y) + 0.5))) } }
             return p
         }
+    }
+    /// What a part looks at of a picture without end, by a few of its px.
+    private static func touched(_ b: Box, _ at: (Two) -> Two) -> Box {
+        var lo = Two(repeating: .infinity), hi = -lo
+        for y in 0...16 { for x in 0...16 { let p = at(Two(Float(b.x0), Float(b.y0)) + Two(Float(b.width * x), Float(b.height * y)) / 16); if p.x.isFinite, p.y.isFinite { (lo, hi) = (pointwiseMin(lo, p), pointwiseMax(hi, p)) } } }
+        guard lo.x <= hi.x else { return .none }
+        return Box(CGRect(x: CGFloat(lo.x), y: CGFloat(lo.y), width: CGFloat(hi.x - lo.x), height: CGFloat(hi.y - lo.y))).more(4 + max(b.width, b.height) / 16).cut(Box.all)
     }
     /// Each px out of the one that is there.
     func mapped(_ f: @escaping (Render) -> (Four) -> Four) -> CIImage {
@@ -148,7 +176,7 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public func composited(over b: CIImage) -> CIImage { joined(b) { s, d in s + d * (1 - s.w) } }
     public func premultiplyingAlpha() -> CIImage { mapped { _ in { c in var o = c * c.w; o.w = c.w; return o } } }
     public func unpremultiplyingAlpha() -> CIImage { mapped { _ in { c in c.w == 0 ? c : straight(c) } } }
-    public func settingAlphaOne(in r: CGRect) -> CIImage { let w = Box(r).cut(box); return CIImage(box, [self]) { b, k in let p = k.paint(self, b).own, c = b.cut(w); if !c.isEmpty { for y in c.y0..<c.y1 { for x in c.x0..<c.x1 { p.row(y)[x - b.x0].w = 1 } } }; return p } }
+    public func settingAlphaOne(in r: CGRect) -> CIImage { let w = Box(r).cut(box); return CIImage(w, [self]) { b, k in let p = k.paint(self, b).own, c = b.cut(w); if !c.isEmpty { for y in c.y0..<c.y1 { for x in c.x0..<c.x1 { p.row(y)[x - b.x0].w = 1 } } }; return p } }
     public func applyingGaussianBlur(sigma: Double) -> CIImage { blurred(Float(sigma)) }
     public func applyingFilter(_ name: String, parameters: [String: Any] = [:]) -> CIImage { guard let f = CIFilter(name: name) else { return self }; f.setValue(self, forKey: kCIInputImageKey); for (k, v) in parameters { f.setValue(v, forKey: k) }; return f.outputImage ?? CIImage() }
     public func insertingIntermediate() -> CIImage { self }

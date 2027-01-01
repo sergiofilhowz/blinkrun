@@ -76,7 +76,7 @@ extension CIImage {
 }
 private func round(_ r: Float) -> [Int] { (0...max(0, Int(r))).map { Int((max(0, r * r - Float($0 * $0))).squareRoot()) } }
 /// What is different from its surroundings more so.
-private func sharper(_ g: Given, _ n: Float) -> CIImage { g.image.joined(g.image.clampedToExtent().blurred(g.number("Radius")), to: g.image.box) { $0 + ($0 - $1) * n } }
+private func sharper(_ g: Given, _ n: Float, _ f: @escaping (Four, Four) -> Four) -> CIImage { g.image.joined(g.image.clampedToExtent().blurred(g.number("Radius")), to: g.image.box) { f($0, $0 + ($0 - $1) * n) } }
 
 let blurs: [String: Maker] = [
     "GaussianBlur": { $0.image.blurred($0.number("Radius")) },
@@ -86,7 +86,7 @@ let blurs: [String: Maker] = [
         return n < 1 ? g.image : g.image.averaged([Float](repeating: Float(n) + 0.5, count: n + 1))
     },
     "DiscBlur": { g in
-        let r = g.number("Radius"), n = Int((r + 0.5).rounded(.down))
+        let r = g.number("Radius"), n = Int((r - 0.5).rounded(.up))
         guard r > 0 else { return g.image }
         // Half of how wide the disc is, on average over the height of a row.
         func wide(_ y: Float) -> Float { (0..<16).reduce(Float(0)) { let v = y + (Float($1) + 0.5) / 16 - 0.5; return $0 + max(0, r * r - v * v).squareRoot() } / 16 }
@@ -102,8 +102,8 @@ let blurs: [String: Maker] = [
             return o
         }
     },
-    "UnsharpMask": { sharper($0, $0.number("Intensity")) },
-    "SharpenLuminance": { sharper($0, $0.number("Sharpness")) },
+    "UnsharpMask": { sharper($0, $0.number("Intensity")) { $1.w > 1 ? $1 / $1.w : $1 } },
+    "SharpenLuminance": { sharper($0, $0.number("Sharpness")) { var o = $1; o.w = $0.w; return o } },
     "Bloom": { g in let n = g.number("Intensity"), r = g.number("Radius"); return g.image.joined(g.image.blurred(r), to: g.image.box.more(Int((3 * r).rounded(.up)))) { mix($0, pointwiseMax($0, $1), n) } },
     "Gloom": { g in let n = g.number("Intensity"), r = g.number("Radius"); return g.image.joined(g.image.blurred(r), to: g.image.box.more(Int((3 * r).rounded(.up)))) { mix($0, pointwiseMin($0, $1), n) } },
     "MedianFilter": { g in
@@ -123,8 +123,8 @@ let blurs: [String: Maker] = [
             return o
         }
     },
-    "MorphologyMaximum": { g in g.image.most(round(g.number("Radius")), g.image.box) { pointwiseMax($0, $1) } },
-    "MorphologyMinimum": { g in g.image.most(round(g.number("Radius")), g.image.box) { pointwiseMin($0, $1) } },
+    "MorphologyMaximum": { g in g.image.most(round(g.number("Radius")), g.image.box.more(Int(g.number("Radius")))) { pointwiseMax($0, $1) } },
+    "MorphologyMinimum": { g in g.image.most(round(g.number("Radius")), g.image.box.more(-Int(g.number("Radius")))) { pointwiseMin($0, $1) } },
     "MorphologyRectangleMaximum": { g in let w = Int(g.number("Width")) / 2, h = Int(g.number("Height")) / 2; return g.image.most([Int](repeating: w, count: h + 1), g.image.box.more(w, h)) { pointwiseMax($0, $1) } },
     "MorphologyRectangleMinimum": { g in let w = Int(g.number("Width")) / 2, h = Int(g.number("Height")) / 2; return g.image.most([Int](repeating: w, count: h + 1), g.image.box.more(-w, -h)) { pointwiseMin($0, $1) } },
 ]

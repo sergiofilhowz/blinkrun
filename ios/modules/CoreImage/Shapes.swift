@@ -59,7 +59,7 @@ private func stray(_ x: Int, _ y: Int) -> Two {
 private func weighed(_ g: Given, _ w: Int, _ h: Int, opaque: Bool = false) -> CIImage {
     let v = g.vector("Weights"), bias = g.number("Bias"), i = g.image
     let all = (0..<w * h).map { (x: $0 % w - w / 2, y: h / 2 - $0 / w, n: Float(v.value(at: $0))) }.filter { $0.n != 0 }
-    return CIImage(i.box, [i], reach: h / 2) { b, k in
+    return CIImage(all.allSatisfy { $0.x == 0 && $0.y == 0 } ? i.box : i.box.more(w / 2, h / 2), [i], reach: h / 2) { b, k in
         let s = k.paint(i, b.more(w / 2, h / 2)), o = Piece(b)
         for y in b.y0..<b.y1 { let t = o.row(y); for (dx, dy, n) in all { let f = s.row(y + dy) + b.x0 - s.box.x0 + dx; for x in 0..<o.width { t[x] += f[x] * n } }; for x in 0..<o.width { if opaque { t[x] += bias; t[x].w = f0(s, b.x0 + x, y) } else { t[x] += bias } } }
         return o
@@ -119,11 +119,22 @@ let shapes: [String: Maker] = [
     "Pixellate": { g in let c = g.point("Center"), s = max(1, g.number("Scale")); return cells(g.image, Int(s / 2)) { (($0 - c) / s).rounded(.down) * s + c + s / 2 } },
     "HexagonalPixellate": { g in
         let c = g.point("Center"), s = max(1, g.number("Scale")), h = s * 0.8660254
-        return cells(g.image, Int(s)) { p in
-            let d = p - c, n = (d.y / h).rounded(.down)
-            var best = Two(), far = Float.infinity
-            for j in [n, n + 1] { let o = j.truncatingRemainder(dividingBy: 2) == 0 ? 0 : s / 2, m = Two(((d.x - o) / s).rounded() * s + o, j * h), l = (d - m).length; if l < far { (best, far) = (m, l) } }
-            return c + best
+        let i = g.image
+        return CIImage(i.box.more(Int(s)), [i]) { b, k in
+            let o = Piece(b), look = k.look(i, i.box.isEndless ? b.more(Int(2 * s)) : i.box)
+            for y in b.y0..<b.y1 { let t = o.row(y); for x in 0..<o.width {
+                let d = Two(Float(b.x0 + x), Float(y)) + 0.5 - c, n = (d.y / h).rounded(.down)
+                var near = (Two(), Float.infinity), others: [(Two, Float)] = []
+                for j in [n, n + 1] {
+                    let o = j.truncatingRemainder(dividingBy: 2) == 0 ? 0 : s / 2, q = ((d.x - o) / s).rounded(.down)
+                    for i in [q, q + 1] { let m = Two(i * s + o, j * h), e = d - m, l = e.x * e.x + e.y * e.y; if l < near.1 { others.append(near); near = (m, l) } else { others.append((m, l)) } }
+                }
+                // Where cells meet a px is a part of each.
+                var sum = look(c + near.0), all = Float(1)
+                for (m, l) in others where l < .infinity { let w = 0.5 - (l - near.1) / (2 * (m - near.0).length); if w > 0 { sum += look(c + m) * w; all += w } }
+                t[x] = sum / all
+            } }
+            return o
         }
     },
     // The crystals are as large as Apple's, but don't lie where they do: that is a matter of chance.
@@ -182,7 +193,7 @@ let made: [String: Maker] = [
     },
     "StripesGenerator": { g in
         let c = g.point("Center"), w = max(0.001, g.number("Width")), s = g.number("Sharpness"), k = 1 / max(0.001, w * (1 - s))
-        return between(g) { let t = ($0.x - c.x) / w, f = t - (t / 2).rounded(.down) * 2; return 1 - within((f < 1 ? min(f, 1 - f) : -min(f - 1, 2 - f)) * w * k + 0.5) }
+        return between(g) { let t = ($0.x - c.x) / w, f = t - (t / 2).rounded(.down) * 2; return within((f < 1 ? min(f, 1 - f) : -min(f - 1, 2 - f)) * w * k + 0.5) }
     },
     "RoundedRectangleGenerator": { g in
         let e = g.vector("Extent").cgRectValue, r = min(g.number("Radius"), Float(min(e.width, e.height)) / 2), c = Two(Float(e.midX), Float(e.midY)), h = Two(Float(e.width), Float(e.height)) / 2 - r, to = g.color("Color")

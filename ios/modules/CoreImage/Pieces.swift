@@ -50,7 +50,7 @@ final class Piece {
         let a = self[x, y], b = self[x + 1, y], c = self[x, y + 1], d = self[x + 1, y + 1], low = a + (b - a) * u, high = c + (d - c) * u
         return low + (high - low) * v
     }
-    func nearest(_ p: Two) -> Four { abs(p.x) < 1e9 && abs(p.y) < 1e9 ? self[Int(p.x.rounded(.down)), Int(p.y.rounded(.down))] : Four() }
+    func nearest(_ p: Two) -> Four { abs(p.x) < 1e9 && abs(p.y) < 1e9 ? self[Int(p.x.rounded(.down)), Int(p.y.rounded(.up)) - 1] : Four() }
     /// The same px in another box, with nothing where there are none.
     func part(_ b: Box) -> Piece {
         if b == box { return self }

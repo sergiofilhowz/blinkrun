@@ -14,7 +14,7 @@ struct Taken {
     /// As `attributes` has it, without the words that Apple explains it in.
     var says: [String: Any] {
         let c = switch kind { case "M", "G": "CIImage"; case "P", "R", "O", "V", "Z": "CIVector"; case "C", "Q": "CIColor"; case "X": "NSData"; case "W": "NSString"; case "J": "NSValue"; case "K": "NSObject"; default: "NSNumber" }
-        var d: [String: Any] = [kCIAttributeClass: c, kCIAttributeDisplayName: key.dropFirst(5).reduce("") { $0 + ($1.isUppercase && !$0.isEmpty && !($0.last!.isUppercase) ? " " : "") + String($1) }]
+        var d: [String: Any] = [kCIAttributeClass: c, kCIAttributeDisplayName: key.dropFirst(5).reduce("") { $0 + ($1.isUppercase && !$0.isEmpty && !($0.last!.isUppercase) || $1.isNumber && !($0.last!.isNumber) ? " " : "") + String($1) }.replacingOccurrences(of: " Of ", with: " of ")]
         let t: [Character: String] = ["M": "Image", "G": "Gradient", "S": "Scalar", "D": "Distance", "A": "Angle", "I": "Integer", "B": "Boolean", "T": "Time", "N": "Count", "P": "Position", "R": "Rectangle", "O": "Offset", "C": "Color", "Q": "OpaqueColor", "Z": "Position3"]
         if let t = t[kind] { d[kCIAttributeType] = "CIAttributeType" + t }
         if let u = usual { d[kCIAttributeDefault] = u }
@@ -60,7 +60,7 @@ open class CIFilter: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
     open var outputKeys: [String] { ["outputImage"] }
     open var attributes: [String: Any] {
         guard !built.isEmpty else { return [kCIAttributeFilterName: name, kCIAttributeFilterDisplayName: name] }
-        var d: [String: Any] = [kCIAttributeFilterName: name, kCIAttributeFilterDisplayName: String(line[0]), kCIAttributeFilterCategories: line[1].utf8.map { "CICategory" + filterKinds[Int($0) - 97] }]
+        var d: [String: Any] = [kCIAttributeFilterName: name, kCIAttributeFilterDisplayName: String(line[0]), kCIAttributeFilterCategories: line[1].utf8.map { "CICategory" + filterKinds[Int($0) - 97] } as NSArray]
         for t in takes { d[t.key] = t.says }
         return d
     }

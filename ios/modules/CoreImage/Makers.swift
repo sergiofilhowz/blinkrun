@@ -85,7 +85,7 @@ private let colors: [String: Maker] = [
     },
     "ColorCube": { g in cubed(g, nil) },
     "ColorCubeWithColorSpace": { g in cubed(g, g.f.space("inputColorSpace")) },
-    "MaskToAlpha": { g in g.image.mapped { _ in { Four(repeating: within(lightness($0))) } } },
+    "MaskToAlpha": { g in g.image.mapped { _ in { Four(repeating: within($0.y)) } } },
     "PhotoEffectTonal": { g in
         // Light as numbers of a file have it, weighed as television did.
         let t: [Float] = ([24, 74, 129, 178, 214, 235] as [Float]).map { Light.exact($0 / 255) }
@@ -105,7 +105,7 @@ private func bent(_ p: [Two]) -> [Float] {
 }
 private func cubed(_ g: Given, _ space: CGColorSpace?) -> CIImage? {
     let n = Int(g.number("CubeDimension"))
-    guard n > 1, let d = g.f["inputCubeData"] as? Data, d.count >= n * n * n * 16 else { return nil }
+    guard n > 1, let d = g.f["inputCubeData"] as? Data, d.count >= n * n * n * 16 else { return g.image }
     let t = d.withUnsafeBytes { b in (0..<n * n * n).map { Four(b.loadUnaligned(fromByteOffset: $0 * 16, as: Float.self), b.loadUnaligned(fromByteOffset: $0 * 16 + 4, as: Float.self), b.loadUnaligned(fromByteOffset: $0 * 16 + 8, as: Float.self), b.loadUnaligned(fromByteOffset: $0 * 16 + 12, as: Float.self)) } }
     return g.image.mapped { _ in { c in
         guard c.w > 0 else { return c }
@@ -164,7 +164,7 @@ private let blends: [String: Maker] = [
     "SourceInCompositing": compose { s, b in s * b.w },
     "SourceOutCompositing": compose { s, b in s * (1 - b.w) },
     "SourceAtopCompositing": compose { s, b in s * b.w + b * (1 - s.w) },
-    "AdditionCompositing": compose { s, b in var o = s + b; o.w = min(1, o.w); return o },
+    "AdditionCompositing": compose { $0 + $1 },
     "MultiplyCompositing": compose { $0 * $1 },
     "MaximumCompositing": compose { pointwiseMax($0, $1) },
     "MinimumCompositing": compose { pointwiseMin($0, $1) },
@@ -190,8 +190,8 @@ private let blends: [String: Maker] = [
     "SaturationBlendMode": blend { s, b in lit(ranged(b, range(s)), light(b)) },
     "ColorBlendMode": blend { s, b in lit(s, light(b)) },
     "LuminosityBlendMode": blend { s, b in lit(b, light(s)) },
-    "ColorAbsoluteDifference": { g in g.image.joined(g.other("Image2")) { a, b in var o = pointwiseMax(a - b, b - a); o.w = max(a.w, b.w); return o } },
-    "BlendWithMask": masked { lightness($0) },
+    "ColorAbsoluteDifference": { g in g.image.joined(g.other("Image2")) { a, b in let c = a * b.w - b * a.w; var o = pointwiseMax(c, -c) * a.w * b.w; o.w = a.w * b.w; return o } },
+    "BlendWithMask": masked { $0.y },
     "BlendWithAlphaMask": masked { $0.w },
     "BlendWithRedMask": masked { $0.x },
     "BlendWithBlueMask": masked { $0.z },

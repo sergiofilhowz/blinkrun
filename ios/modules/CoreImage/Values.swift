@@ -54,7 +54,7 @@ public final class CIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Send
     public var components: UnsafePointer<CGFloat> { let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: 4); p.initialize(from: [red, green, blue, alpha], count: 4); return UnsafePointer(p) }
     var cg: CGColor { CGColor(colorSpace: colorSpace, components: [red, green, blue, alpha])! }
     public var stringRepresentation: String { [red, green, blue, alpha].map(short).joined(separator: " ") }
-    public override var description: String { "<CIColor (\(stringRepresentation)) \((colorSpace.name as String?)?.replacingOccurrences(of: "kCGColorSpace", with: "") ?? "")>" }
+    public override var description: String { "<CIColor (\(stringRepresentation)) \((colorSpace.name as String?)?.replacingOccurrences(of: "kCGColorSpace", with: "").replacingOccurrences(of: "SRGB", with: "sRGB") ?? "")>" }
     public override func isEqual(_ o: Any?) -> Bool { (o as? CIColor).map { ($0.red, $0.green, $0.blue, $0.alpha) == (red, green, blue, alpha) } ?? false }
     public override var hash: Int { [red, green, blue, alpha].hashValue }
     public static let black = CIColor(red: 0, green: 0, blue: 0), white = CIColor(red: 1, green: 1, blue: 1), gray = CIColor(red: 0.5, green: 0.5, blue: 0.5)

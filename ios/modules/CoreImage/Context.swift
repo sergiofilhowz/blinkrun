@@ -55,7 +55,7 @@ public final class CIContext: NSObject, @unchecked Sendable {
     }
     private func write(_ i: CIImage, _ b: Box, _ f: CIFormat, _ s: CGColorSpace?, _ to: UnsafeMutableRawPointer, _ stride: Int) {
         let out = Out(s, plain: plain), w = b.width, area = b
-        func each(_ put: @escaping (UnsafeMutableRawPointer, Int, Four) -> Void) { make(i, b) { y, p in let r = to + y * stride; for x in 0..<w { let a = min(1, max(0, p[x].w)), c = out(straight(p[x])); var o = c * a; o.w = a; put(r, x, o) } } }
+        func each(_ put: @escaping (UnsafeMutableRawPointer, Int, Four) -> Void) { make(i, b) { y, p in let r = to + y * stride; for x in 0..<w { let a = max(0, p[x].w), c = out(straight(p[x])); var o = c * a; o.w = a; put(r, x, o) } } }
         func byte(_ v: Float) -> UInt8 { UInt8(max(0, min(1, v)) * 255 + 0.5) }
         func word(_ v: Float) -> UInt16 { UInt16(max(0, min(1, v)) * 65_535 + 0.5) }
         func light(_ c: Four) -> Float { c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
@@ -69,7 +69,7 @@ public final class CIContext: NSObject, @unchecked Sendable {
                     for x in 0..<w {
                         let c = p[x], t = q + 4 * x
                         if c.w == 1 { (t[r], t[g], t[b], t[a]) = (back[of(c.x)], back[of(c.y)], back[of(c.z)], 255) } else if c.w <= 0 { (t[r], t[g], t[b], t[a]) = (0, 0, 0, solid ? 255 : 0) } else {
-                            let w = min(1, c.w), s = c / c.w
+                            let w = c.w, s = c / w
                             (t[r], t[g], t[b], t[a]) = (byte(Light.curve(max(0, min(1, s.x))) * w), byte(Light.curve(max(0, min(1, s.y))) * w), byte(Light.curve(max(0, min(1, s.z))) * w), solid ? 255 : byte(w))
                         }
                     }

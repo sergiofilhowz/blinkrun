@@ -17,8 +17,7 @@ let codes: [String: Maker] = [
     "Code128BarcodeGenerator": { g in
         guard let d = g.f["inputMessage"] as? Data, let bars = bars128([UInt8](d)) else { return nil }
         let quiet = Int(g.number("QuietSpace")), high = Int(g.number("BarcodeHeight")), side = [Bool](repeating: false, count: quiet), empty = [Bool](repeating: false, count: bars.count + 2 * quiet)
-        // Two rows are light above and below, whatever the sides are.
-        return fields([[Bool]](repeating: empty, count: 10) + [[Bool]](repeating: side + bars + side, count: high) + [[Bool]](repeating: empty, count: 10))
+        return fields([[Bool]](repeating: empty, count: quiet) + [[Bool]](repeating: side + bars + side, count: high) + [[Bool]](repeating: empty, count: quiet))
     },
 ]
 
@@ -196,7 +195,7 @@ private func bars128(_ m: [UInt8]) -> [Bool]? {
     func go(_ to: Int) { if out.isEmpty { out.append(102 + to) } else if set != to { out.append(102 - to) }; set = to }
     while i < m.count {
         let n = numbers(i)
-        if set == 3, n >= 2 || n >= 4 || n == m.count && n == 2 || (i + n == m.count || out.isEmpty) && n >= 4 {
+        if n >= 4 || n >= 2 && (set == 3 || n == m.count) {
             // An odd one goes before the pairs, unless they come first of all.
             if n % 2 == 1, set != 3, !out.isEmpty { go(2); out.append(Int(m[i]) - 32); i += 1; continue }
             go(3)
