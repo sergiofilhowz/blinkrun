@@ -247,6 +247,7 @@ import CoreGraphics
         let h = headKinds[id].map { $0.init(reuseIdentifier: id) } ?? headNibs[id].map { $0.one(UITableViewHeaderFooterView.self, "UITableViewHeaderFooterView", id) }
         if let h, h.reuseIdentifier == nil { h.reuseIdentifier = id }
         h?.table = self
+        h?.settle()
         return h
     }
     private func put(away c: UITableViewCell) { c.removeFromSuperview(); c.layer.removeAllAnimations(); if let id = c.reuseIdentifier { pools[id, default: []].append(c) } }
@@ -279,6 +280,7 @@ import CoreGraphics
             guard let source else { fatalError("a table without a data source has no cells") }
             c = source.tableView(self, cellForRowAt: i)
             c.table = self
+            c.settle()
             if toldSays.has("tableView:indentationLevelForRowAt:") { c.indentationLevel = told!.tableView(self, indentationLevelForRowAt: i) }
             let s = place(i)
             if c.frame.size != s.size { c.frame.size = s.size }
@@ -442,11 +444,12 @@ import CoreGraphics
             if v == nil, let t = head ? parts![s].title : parts![s].under {
                 let h = UITableViewHeaderFooterView(reuseIdentifier: nil)
                 h.table = self
+                h.settle()
                 (h.isFoot, h.isOwn) = (!head, true)
                 h.textLabel?.text = t
                 v = h
             }
-            if let h = v as? UITableViewHeaderFooterView { h.table = self; h.isFoot = !head }
+            if let h = v as? UITableViewHeaderFooterView { h.table = self; h.settle(); h.isFoot = !head }
         }
         return v
     }

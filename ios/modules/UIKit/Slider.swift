@@ -147,8 +147,8 @@ import CoreGraphics
     open var minimumValueImage: UIImage? { didSet { beside(least, minimumValueImage) } }
     open var maximumValueImage: UIImage? { didSet { beside(most, maximumValueImage) } }
     private func beside(_ v: UIImageView, _ i: UIImage?) { v.image = i; i == nil ? v.removeFromSuperview() : addSubview(v); setNeedsLayout(); changes() }
-    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 31) }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: 31) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 34) }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: 34) }
     open func minimumValueImageRect(forBounds b: CGRect) -> CGRect { minimumValueImage.map { CGRect(x: b.minX, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height) } ?? .zero }
     open func maximumValueImageRect(forBounds b: CGRect) -> CGRect { maximumValueImage.map { CGRect(x: b.maxX - $0.size.width, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height) } ?? .zero }
     open func trackRect(forBounds b: CGRect) -> CGRect {
@@ -205,7 +205,8 @@ import CoreGraphics
     open override func endTracking(_ touch: UITouch?, with event: UIEvent?) { if let touch { thumb.up(touch.timestamp) } }
     /// One that loses its finger to somebody else says its value all the same.
     open override func cancelTracking(with event: UIEvent?) { thumb.stops(); tell(.valueChanged, event) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "\(Int((share * 100).rounded()))%", .adjustable) }
+    /// Of as much as may be used.
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "\(Int((share / CGFloat(max(0.0001, trackConfiguration?.enabledRange.upperBound ?? 1)) * 100).rounded()))%", .adjustable) }
     open override func accessibilityIncrement() { by(0.1) }
     open override func accessibilityDecrement() { by(-0.1) }
     private func by(_ p: Float) { setValue(now + p * long, animated: true); tell(.valueChanged, nil) }

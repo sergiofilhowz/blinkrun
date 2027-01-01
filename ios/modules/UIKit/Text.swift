@@ -280,8 +280,10 @@ extension NSAttributedString {
         }
         // Without the lines' own origin it is one line, above and below its baseline: that of the first paragraph.
         guard isLines else {
-            let one = (first.map { attributedSubstring(from: NSRange(location: 0, length: $0)) } ?? self).lines(font: font)
-            return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: s.width > 0 ? min(s.width, one.whole.width) : one.whole.width, height: one.whole.height)
+            let own = first.map { attributedSubstring(from: NSRange(location: 0, length: $0)) } ?? self, one = own.lines(font: font), mode = length > 0 ? (attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode ?? .byWordWrapping : .byWordWrapping
+            // Cut off, it is as wide as what is left of it.
+            let isCut = s.width > 0 && one.whole.width > s.width && [.byTruncatingHead, .byTruncatingTail, .byTruncatingMiddle].contains(mode)
+            return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: isCut ? own.lines(width: s.width, atMost: 1, font: font) { $0.cutting = mode }.whole.width : s.width > 0 ? min(s.width, one.whole.width) : one.whole.width, height: one.whole.height)
         }
         return CGRect(origin: .zero, size: {
             func laid(_ most: Int) -> TextLines { lines(width: s.width > 0 ? s.width : .infinity, atMost: most, font: font) { $0.leading = options.contains(.usesFontLeading) ? .all : .between } }

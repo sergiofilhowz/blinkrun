@@ -490,7 +490,7 @@ import CoreGraphics
     open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { if oldValue != overrideUserInterfaceStyle { traitsMayHaveChanged() } } }
     open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.traitsMayHaveChanged() }
     open var traitCollection: UITraitCollection {
-        let from = controller?.givenTraits ?? superview?.traitCollection ?? (self as? UIWindow)?.windowScene?.traitCollection ?? UIScreen.main.traitCollection
+        let from = controller?.givenTraits ?? (superview ?? madeFor)?.traitCollection ?? (self as? UIWindow)?.windowScene?.traitCollection ?? UIScreen.main.traitCollection
         let own = traitOverrides as! TraitChanges, limits = rare?.least != nil || rare?.most != nil
         guard overrideUserInterfaceStyle != .unspecified || !own.all.isEmpty || surroundings != nil || limits else { return from }
         return from.modifyingTraits { t in
@@ -500,6 +500,10 @@ import CoreGraphics
             if limits { let s = t.preferredContentSizeCategory; if let least = rare?.least, s < least { t.preferredContentSizeCategory = least } else if let most = rare?.most, most < s { t.preferredContentSizeCategory = most } }
         }
     }
+    /// What a row is made for, and is as, before it is in it
+    var madeFor: UIView? { nil }
+    /// A row of something takes what that is like as it is made, and so its size for that.
+    final func settle() { if superview == nil, let madeFor, lastTraits !== madeFor.traitCollection { traitsMayHaveChanged() } }
     /// What few views have: ViewMore.swift
     final var rare: Rare?
     /// Where it is in SwiftUI's tree other colours may hold, or words may go the other way, than in the view it is in.
@@ -603,7 +607,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 
 @MainActor @preconcurrency open class UIImageView: UIView {
-    open var image: UIImage? { didSet { if image !== oldValue { changed(); if image?.images != nil { startAnimating() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
+    open var image: UIImage? { didSet { if image !== oldValue { changed(); if image?.images != nil { run() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
     open var highlightedImage: UIImage? { didSet { if isHighlighted { changed() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
     open var preferredSymbolConfiguration: UIImage.SymbolConfiguration? { didSet { if preferredSymbolConfiguration !== oldValue { changed() } } }
@@ -613,7 +617,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     /// Moves that are on, and the symbol that goes as another one comes: SymbolEffects.swift
     var moving: SymbolMoving?, swap: (old: UIImage, way: SymbolSwap)?
     open override func tintColorDidChange() { super.tintColorDidChange(); setNeedsDisplay() }
-    public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false; if image?.images != nil { startAnimating() } }
+    public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false; if image?.images != nil { run() } }
     public convenience init(image: UIImage?, highlightedImage h: UIImage?) { self.init(image: image); highlightedImage = h }
     open var adjustsImageSizeForAccessibilityContentSizeCategory = false
     open var preferredImageDynamicRange = UIImage.DynamicRange.unspecified
@@ -628,15 +632,18 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     private var runs: (at: Double, turn: Int)?, turn = 0
     private var frames: [UIImage]? { isHighlighted ? highlightedAnimationImages ?? animationImages ?? highlightedImage?.images ?? image?.images : animationImages ?? image?.images }
     private var lasts: Double { let n = animationImages == nil ? shown?.duration ?? 0 : animationDuration; return n > 0 ? n : Double(frames?.count ?? 1) / 30 }
-    open var isAnimating: Bool { runs != nil }
-    open func startAnimating() {
+    /// A picture that runs by itself isn't what it starts.
+    private var isStarted = false
+    open var isAnimating: Bool { runs != nil && isStarted }
+    open func startAnimating() { run(); isStarted = runs != nil }
+    private func run() {
         guard let all = frames, !all.isEmpty else { return }
         turn += 1
         runs = (Frame.time, turn)
         setNeedsDisplay()
         step(turn)
     }
-    open func stopAnimating() { guard runs != nil else { return }; runs = nil; setNeedsDisplay() }
+    open func stopAnimating() { guard runs != nil else { return }; (runs, isStarted) = (nil, false); setNeedsDisplay() }
     private func step(_ own: Int) {
         guard let all = frames, let r = runs, r.turn == own else { return }
         let each = lasts / Double(all.count), gone = Frame.time - r.at, times = animationImages == nil ? 0 : animationRepeatCount
@@ -648,6 +655,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
+    /// All of what it shows, with what of a symbol is over and under the letters
+    var whole: CGSize { shown?.size ?? .zero }
     /// It is lined up by what its picture is lined up by: a symbol's badge and what of it is over or under the capitals of its line stay out of that.
     open override var alignmentRectInsets: UIEdgeInsets { shown?.alignmentRectInsets ?? .zero }
     open override var intrinsicContentSize: CGSize { (shown ?? animationImages?.first).map { i in let s = i.size, e = i.alignmentRectInsets; return CGSize(width: s.width - e.left - e.right, height: s.height - e.top - e.bottom) } ?? super.intrinsicContentSize }
@@ -694,8 +703,10 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var preferredVibrancy = UILabelVibrancy.none
     open var isEnabled = true { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (text, nil, .staticText) }
+    /// What is free before the first line, where a picture stands in it
+    var lead: CGFloat = 0 { didSet { if lead != oldValue { resized() } } }
     /// How words lie that an app gave no look of their own.
-    private var style: NSParagraphStyle { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode, p.lineBreakStrategy) = (textAlignment, lineBreakMode == .byCharWrapping && numberOfLines != 1 ? .byCharWrapping : .byWordWrapping, lineBreakStrategy); return p }
+    private var style: NSParagraphStyle { let p = NSMutableParagraphStyle(); p.firstLineHeadIndent = lead; (p.alignment, p.lineBreakMode, p.lineBreakStrategy) = (textAlignment, lineBreakMode == .byCharWrapping && numberOfLines != 1 ? .byCharWrapping : .byWordWrapping, lineBreakStrategy); return p }
     private func words(_ width: CGFloat, most: Int? = nil) -> CGSize {
         let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])
@@ -719,6 +730,39 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     }
     /// On glass, pale words take the same from every colour that is below, or add it in the dark: how much.
     var vibrance: CGFloat?
+    /// The lines that there is room for, smaller or closer together where that is allowed.
+    private func fitted(_ m: NSMutableAttributedString, _ r: CGSize) -> (TextLines, UIFont) {
+        let all = NSRange(location: 0, length: m.length), least = r.height + 0.35
+        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.cutting = lineBreakMode } }
+        func fits(_ t: TextLines) -> Bool { !t.truncated && !t.breaksWords && (t.lines.count < 2 || t.size.height <= least) }
+        var font = font!, t = laid(numberOfLines, font)
+        if adjustsFontSizeToFitWidth, !fits(t) {
+            // By a quarter of a point each time; what has fonts of its own gets smaller as a whole.
+            let usual = font, size = usual.pointSize * 4
+            var own: [(UIFont, NSRange)] = [], low = max(4, Int((minimumScaleFactor * size).rounded())), high = Int(size.rounded(.up))
+            m.enumerateAttribute(.font, in: all) { f, r, _ in own.append((f as? UIFont ?? usual, r)) }
+            func tries(_ n: Int) -> Bool {
+                font = usual.withSize(CGFloat(n) / 4)
+                for (f, r) in own { m.addAttribute(.font, value: f.withSize(f.pointSize * CGFloat(n) / size), range: r) }
+                t = laid(numberOfLines, font)
+                return fits(t)
+            }
+            if low < high, tries(low) { while high - low > 1 { let mid = (low + high) / 2; if tries(mid) { low = mid } else { high = mid } }; _ = tries(low) }
+        }
+        // Lines that are lower than the label aren't there: the last one that is says so.
+        if t.lines.count > 1, t.size.height > least { t = laid(max(1, t.lines.prefix { $0.top + $0.height <= least }.count), font) }
+        if allowsDefaultTighteningForTruncation, t.truncated, rich == nil, let one = m.tightened(t, r.width, font) {
+            m.setAttributedString(one)
+            t = laid(t.lines.count, font)
+        }
+        return (t, font)
+    }
+    /// How large its words are once they fit, in whole points
+    func shrunk(_ r: CGSize) -> CGSize {
+        guard let given = rich ?? text.map({ NSAttributedString(string: $0, attributes: [.font: font as Any]) }), given.length > 0 else { return .zero }
+        let s = fitted(NSMutableAttributedString(attributedString: given), r).0.whole
+        return CGSize(width: min(r.width, (s.width - 0.002).rounded(.up)), height: (s.height - 0.001).rounded(.up))
+    }
     /// Whether an app draws the words in a room of its own, which `draw` then does.
     private func write(into list: DisplayList, in r: CGRect) {
         let given = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
@@ -726,23 +770,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let m = NSMutableAttributedString(attributedString: given), all = NSRange(location: 0, length: m.length)
         // An alignment of the label holds where the text has none of its own.
         if rich == nil { m.addAttribute(.paragraphStyle, value: style, range: all) }
-        var font = font!, t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }
-        if adjustsFontSizeToFitWidth, t.truncated || t.breaksWords, rich == nil {
-            // By a quarter of a point each time.
-            let size = self.font.pointSize * 4
-            var low = max(4, Int((minimumScaleFactor * size).rounded())), high = Int(size.rounded(.up))
-            func fits(_ n: Int) -> Bool {
-                font = self.font.withSize(CGFloat(n) / 4)
-                m.addAttribute(.font, value: font, range: all)
-                t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }
-                return !t.truncated && !t.breaksWords
-            }
-            if low < high, fits(low) { while high - low > 1 { let mid = (low + high) / 2; if fits(mid) { low = mid } else { high = mid } }; _ = fits(low) }
-        }
-        if allowsDefaultTighteningForTruncation, t.truncated, rich == nil, let one = m.tightened(t, r.width, font) {
-            m.setAttributedString(one)
-            t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }
-        }
+        let (t, font) = fitted(m, r.size)
         // One line begins on a whole px.
         let px = max(1, traitCollection.displayScale), rest = (r.height - t.size.height) / 2, y = r.minY + (numberOfLines == 1 ? (rest * px).rounded() / px : rest), color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
         // A label's own shadow has hard edges.
