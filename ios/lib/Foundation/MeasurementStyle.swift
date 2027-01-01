@@ -27,7 +27,7 @@ extension MeasurementFormatUnitUsage where UnitType == UnitTemperature {
 }
 
 /// What a place measures something in: the first of the choices that it is enough for.
-private struct UnitChoice {
+struct UnitChoice {
     /// Two or more that are written together, as feet and inches are.
     var units: [String], least = 1.0
     /// Rounded to so many, or to whole ones with two digits at least.
