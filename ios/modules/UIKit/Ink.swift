@@ -1,4 +1,4 @@
-import CoreGraphics
+@_spi(Modules) import CoreGraphics
 
 // What fewer ask of colours, fonts, paths and the clipboard
 
@@ -13,9 +13,7 @@ extension UIColor {
     }
     /// A picture that repeats from the top left corner on
     public nonisolated convenience init(patternImage i: UIImage) {
-        let c = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
-        if let p = i.cgImage { c.tile = (p, CGAffineTransform(scaleX: 1 / i.scale, y: 1 / i.scale)) }
-        self.init(cgColor: c)
+        self.init(cgColor: i.cgImage.map { CGColor(CGPattern($0, CGAffineTransform(scaleX: 1 / i.scale, y: 1 / i.scale))) } ?? .black)
     }
     public nonisolated convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat, linearExposure: CGFloat) { self.init(red: red, green: green, blue: blue, alpha: alpha) }
     public nonisolated var linearExposure: CGFloat { 1 }

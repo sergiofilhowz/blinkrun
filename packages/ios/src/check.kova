@@ -48,18 +48,18 @@ fn (o: Order).run_check(io: std::Io) u8!Failure {
             "${m.name}: ${plural(m.files.len(), "file", "files")}, ${plural(count, "body", "bodies")}, ${plural(w.problems.len(), "problem", "problems")}\n",
         )
     }
-    // For work on the modules that an app finds: one of them by its name, as far as the project
-    // needs it
+    // A module of ours, for work on that
     for name in o.wanted {
-        var theirs: bool = false
+        var known: bool = false
         for m in plan.modules {
-            theirs = theirs || m.name == name
+            known = known || m.name == name
         }
-        if theirs {
+        if known {
             continue
         }
         w.problems->clear()
-        let count: usize = w->check_modules([w->module_named(name)])
+        let of: u32 = w->module_named(name)
+        let count: usize = w->check_modules([of])
         bodies += count
         total += w.problems.len()
         if w.problems.len() > 0 {

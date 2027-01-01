@@ -47,10 +47,13 @@ func equals(_ a: Any, _ b: Any) -> Bool {
 
 final class KeptNode<Content: View>: Node {
     private var name = "", values: [Any] = [], kid: Node?, side: [Node] = []
+    /// Around several, what lies behind or before is there for each of them: the first has `side`, the others one more.
+    private final class Shared { var first: ObjectIdentifier?, more: [ObjectIdentifier: Node] = [:] }
+    private var shared: Shared?
     /// Kept for a transition of modifiers, which change around it.
     private var content: Content?, now: TransitionPhase?
     private var doing: Doing? { values.first as? Doing }
-    override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (doing?.others ?? []) }
+    override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (shared.map { Array($0.more.values) } ?? []) + (doing?.others ?? []) }
 
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! Kept<Content>, old = doing
@@ -76,6 +79,7 @@ final class KeptNode<Content: View>: Node {
         if name == "toolbar" || name == "searchable" { aside.dress(forBar: .automatic) }
         for one in views { if let view = one as? any View { let had = k < side.count ? side[k] : nil; let n = Self.growAny(had, view, aside, self); if k < side.count { side[k] = n } else { side.append(n) }; k += 1 } }
         while side.count > k { lose(side.removeLast()) }
+        if let s = shared { if let view = values[0] as? any View, !side.isEmpty { for (i, n) in s.more { s.more[i] = Self.growAny(n, view, aside, self) } } else { s.more.values.forEach { lose($0) }; shared = nil } }
         if !same { reshaped() }
         if doing == nil, afterwards.contains(name) { host?.watch(self) }
     }
@@ -83,17 +87,47 @@ final class KeptNode<Content: View>: Node {
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
     /// It has none yet while that is being made, which asks for it already.
     override func passes(_ from: Node) -> Bool { kid == nil || from === kid }
-    override func joins(_ kid: Node) -> Bool { kid === self.kid && doing == nil && (ofRows.contains(name) || quiet.contains(name) || inherited.contains(name) || forNext.contains(name)) }
+    override func joins(_ kid: Node) -> Bool { kid === self.kid && doing == nil && (marks.contains(name) || quiet.contains(name) || inherited.contains(name) || forNext.contains(name)) }
     override func makeBoxes() -> [Box] {
         guard let kid else { return [] }
+        let all = kid.boxes
         if name == "background" || name == "overlay" || name == "mask", values.count > 1, let a = values[1] as? Alignment {
             let bleeds = name == "background" && values[0] is Color
-            return kid.boxes.map { b in Layered(side.flatMap(\.boxes), front: name == "overlay", a, wide: bleeds ? .all : [], b, self) }
+            share(all)
+            return all.map { b in b.core is LateBox ? b : Layered(layer(of: b), front: name == "overlay", a, wide: bleeds ? .all : [], b, self) }
         }
-        // It lies under all of the row, which puts it there.
-        if name == "listRowBackground", !side.isEmpty { return kid.boxes.map { b in Layered(side.flatMap(\.boxes), front: false, .center, b, self) } }
-        return kid.boxes.map { b in doing.map { $0.wrap(b, self) } ?? wrap(name, values, b, side.flatMap(\.boxes), self) }
+        // It lies under all of the row, which puts it there. A section's rows have one each.
+        if name == "listRowBackground", !side.isEmpty {
+            share(all.flatMap { $0.section?.rows ?? [$0] })
+            return all.map { b in
+                if b.core is LateBox { return b }
+                guard let s = b.section else { return Layered(layer(of: b), front: false, .center, b, self) }
+                let l = Layered([], front: false, .center, b, self)
+                for r in s.rows where !(r.core is LateBox) { l.ofRows[ObjectIdentifier(r)] = layer(of: r) }
+                return l
+            }
+        }
+        // What is only seen, touched or heard isn't needed where nobody sees, touches or hears.
+        if doing == nil, marks.contains(name), !ofRows.contains(name) { return all.map { $0.core is LateBox ? $0 : wrap(name, values, $0, side.flatMap(\.boxes), self) } }
+        return all.map { b in doing.map { $0.wrap(b, self) } ?? wrap(name, values, b, side.flatMap(\.boxes), self) }
     }
+    private func share(_ all: [Box]) {
+        let keys = all.compactMap { $0.core is LateBox ? nil : $0.core.node.map { ObjectIdentifier($0) } }
+        guard keys.count > 1 || shared != nil, let view = values[0] as? any View, !side.isEmpty else { return }
+        let s = shared ?? Shared(), now = Set(keys)
+        shared = s
+        if s.first == nil || !now.contains(s.first!) {
+            s.first = keys.first
+            if let k = keys.first, let n = s.more.removeValue(forKey: k) { lose(side[0]); side[0] = n }
+        }
+        for (k, n) in s.more where !now.contains(k) { s.more[k] = nil; lose(n) }
+        // They come with what they are around of, and not on their own.
+        let was = host?.isWaking == true
+        host?.isWaking = true
+        for k in keys where k != s.first && s.more[k] == nil { s.more[k] = Self.growAny(nil, view, side[0].env, self) }
+        host?.isWaking = was
+    }
+    private func layer(of b: Box) -> [Box] { let n = shared.flatMap { s in b.core.node.flatMap { s.more[ObjectIdentifier($0)] } }; return n?.boxes ?? side.flatMap(\.boxes) }
     override func again() { waiting = false; if now == .willAppear { phase(.identity) } else { doing?.again() } }
     func settle(_ h: Host) { doing?.settle(h) }
     var acts: Bool { doing?.acts == true }
@@ -222,8 +256,8 @@ private let marks: Set<String> = [
     "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
     "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
-/// Those that only say something of each row they are around.
-private let ofRows: Set<String> = ["id", "tag", "selectionDisabled", "listRowInsets", "listRowSeparator", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
+/// Those that a row asleep goes by too, for how long it is.
+private let ofRows: Set<String> = ["listRowInsets", "listRowSeparator", "listRowSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
 private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "presentationSizing", "inspectorColumnWidth"]
 
