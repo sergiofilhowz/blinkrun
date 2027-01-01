@@ -43,23 +43,24 @@ public struct RectangleObservation: VisionObservation, QuadrilateralProviding { 
 public struct RecognizedTextObservation: VisionObservation, QuadrilateralProviding { public let uuid = UUID(), confidence: Float, boundingBox: NormalizedRect; let all: [RecognizedText]; public func topCandidates(_ n: Int) -> [RecognizedText] { Array(all.prefix(n)) }; public var transcript: String { all.first?.string ?? "" } }
 public struct BarcodeObservation: VisionObservation, QuadrilateralProviding { public let uuid = UUID(), confidence: Float, boundingBox: NormalizedRect, symbology: BarcodeSymbology, payloadString: String?, payloadData: Data?, isColorInverted: Bool, isGS1DataCarrier: Bool }
 public struct FaceObservation: VisionObservation, BoundingBoxProviding { public let uuid = UUID(), confidence: Float, boundingBox: NormalizedRect, roll: Measurement<UnitAngle>, yaw: Measurement<UnitAngle>, pitch: Measurement<UnitAngle> }
-public struct ClassificationObservation: VisionObservation { public let uuid = UUID(), confidence: Float, identifier: String; public func hasMinimumPrecision(_ p: Float, forRecall r: Float) -> Bool { false }; public func hasMinimumRecall(_ r: Float, forPrecision p: Float) -> Bool { false } }
+public struct ClassificationObservation: VisionObservation { public let uuid = UUID(), confidence: Float, identifier: String; @_spi(Modules) public init(_ s: String, _ c: Float) { (identifier, confidence) = (s, c) }; public func hasMinimumPrecision(_ p: Float, forRecall r: Float) -> Bool { false }; public func hasMinimumRecall(_ r: Float, forPrecision p: Float) -> Bool { false } }
 public struct HumanObservation: VisionObservation, BoundingBoxProviding { public let uuid = UUID(), confidence: Float, boundingBox: NormalizedRect, isUpperBodyOnly: Bool }
 public struct ImageAestheticsScoresObservation: VisionObservation { public let uuid = UUID(), confidence: Float, overallScore: Float, isUtility: Bool }
 public struct FeaturePrintObservation: VisionObservation { public enum ElementType: Hashable, Sendable { case float, double }; public let uuid = UUID(), confidence: Float, data: Data, elementType: ElementType, elementCount: Int; public func distance(to o: Self) throws -> Double { throw VisionError.invalidOperation("") } }
 public struct InstanceMaskObservation: VisionObservation { public let uuid = UUID(), confidence: Float, allInstances: IndexSet }
 
-public protocol VisionRequest: Hashable, Sendable { associatedtype Result: Sendable; var regionOfInterest: NormalizedRect { get set }; static var _seeks: String { get }; static var _fails: VisionError? { get } }
+public protocol VisionRequest: Hashable, Sendable { associatedtype Result: Sendable; var regionOfInterest: NormalizedRect { get set }; static var _seeks: String { get }; static var _fails: VisionError? { get }; func _found(in p: Shown) async throws -> Result? }
 public protocol ImageProcessingRequest: VisionRequest {}
 extension VisionRequest {
     public static var _fails: VisionError? { nil }
-    fileprivate func none() async throws -> Result { if let e = Self._fails { throw e }; unready("Vision: \(Self._seeks)") }
-    public func perform(on i: CGImage, orientation: CGImagePropertyOrientation? = nil) async throws -> Result { try await none() }
-    public func perform(on i: CIImage, orientation: CGImagePropertyOrientation? = nil) async throws -> Result { try await none() }
-    public func perform(on b: CVPixelBuffer, orientation: CGImagePropertyOrientation? = nil) async throws -> Result { try await none() }
-    public func perform(on b: CMSampleBuffer, orientation: CGImagePropertyOrientation? = nil) async throws -> Result { try await none() }
-    public func perform(on d: Data, orientation: CGImagePropertyOrientation? = nil) async throws -> Result { guard CGImageSourceCreateWithData(d as CFData, nil).flatMap({ CGImageSourceCreateImageAtIndex($0, 0, nil) }) != nil else { throw VisionError.invalidImage("The data isn’t a picture.") }; return try await none() }
-    public func perform(on u: URL, orientation: CGImagePropertyOrientation? = nil) async throws -> Result { guard CGImageSourceCreateWithURL(u as CFURL, nil).flatMap({ CGImageSourceCreateImageAtIndex($0, 0, nil) }) != nil else { throw VisionError.invalidImage("There is no picture at \(u.lastPathComponent).") }; return try await none() }
+    public func _found(in p: Shown) async throws -> Result? { nil }
+    fileprivate func perform(_ p: Shown) async throws -> Result { if let r = try await _found(in: p) { return r }; if let e = Self._fails { throw e }; unready("Vision: \(Self._seeks)") }
+    public func perform(on i: CGImage, orientation o: CGImagePropertyOrientation? = nil) async throws -> Result { try await perform(Shown(i, o)) }
+    public func perform(on i: CIImage, orientation o: CGImagePropertyOrientation? = nil) async throws -> Result { try await perform(Shown(i, o)) }
+    public func perform(on b: CVPixelBuffer, orientation o: CGImagePropertyOrientation? = nil) async throws -> Result { try await perform(Shown(b, o)) }
+    public func perform(on b: CMSampleBuffer, orientation o: CGImagePropertyOrientation? = nil) async throws -> Result { try await perform(Shown(b, o)) }
+    public func perform(on d: Data, orientation o: CGImagePropertyOrientation? = nil) async throws -> Result { let p = Shown(d, o); guard p.image != nil else { throw VisionError.invalidImage("The data isn’t a picture.") }; return try await perform(p) }
+    public func perform(on u: URL, orientation o: CGImagePropertyOrientation? = nil) async throws -> Result { let p = Shown(u, o); guard p.image != nil else { throw VisionError.invalidImage("There is no picture at \(u.lastPathComponent).") }; return try await perform(p) }
 }
 public struct RecognizeTextRequest: ImageProcessingRequest { public enum Revision: Hashable, Sendable, CaseIterable { case revision1, revision2, revision3, revision4 }; public typealias Result = [RecognizedTextObservation]; public static let _seeks = "reading the words in a picture"; public var regionOfInterest = NormalizedRect.fullImage; public let revision: Revision; public init(_ r: Revision? = nil) { revision = r ?? .revision3 }; public enum RecognitionLevel: Hashable, Sendable, CaseIterable { case accurate, fast }; public var recognitionLevel = RecognitionLevel.accurate, recognitionLanguages = [Locale.Language(identifier: "en-US")], usesLanguageCorrection = true, automaticallyDetectsLanguage = false, customWords: [String] = [], minimumTextHeightFraction: Float = 0; public var supportedRecognitionLanguages: [Locale.Language] { ((try? VNRecognizeTextRequest().supportedRecognitionLanguages()) ?? []).map { Locale.Language(identifier: $0) } } }
 public struct DetectBarcodesRequest: ImageProcessingRequest { public enum Revision: Hashable, Sendable, CaseIterable { case revision1, revision2, revision3, revision4 }; public typealias Result = [BarcodeObservation]; public static let _seeks = "reading barcodes in a picture", _fails: VisionError? = .operationFailed("Failed to create barcode detector."); public var regionOfInterest = NormalizedRect.fullImage; public let revision: Revision; public init(_ r: Revision? = nil) { revision = r ?? .revision4 }; public var symbologies = BarcodeSymbology.allCases, coalescesCompositeSymbologies = false; public var supportedSymbologies: [BarcodeSymbology] { BarcodeSymbology.allCases } }
@@ -73,12 +74,13 @@ public struct GenerateImageFeaturePrintRequest: ImageProcessingRequest { public 
 public struct GenerateForegroundInstanceMaskRequest: ImageProcessingRequest { public enum Revision: Hashable, Sendable, CaseIterable { case revision1, revision2, revision3, revision4 }; public typealias Result = InstanceMaskObservation?; public static let _seeks = "taking things out of a picture"; public var regionOfInterest = NormalizedRect.fullImage; public let revision: Revision; public init(_ r: Revision? = nil) { revision = r ?? .revision1 } }
 /// One picture for several requests
 public final class ImageRequestHandler: @unchecked Sendable {
-    public init(_ i: CGImage, orientation: CGImagePropertyOrientation? = nil) {}
-    public init(_ i: CIImage, orientation: CGImagePropertyOrientation? = nil) {}
-    public init(_ b: CVPixelBuffer, orientation: CGImagePropertyOrientation? = nil) {}
-    public init(_ b: CMSampleBuffer, orientation: CGImagePropertyOrientation? = nil) {}
-    public init(_ d: Data, orientation: CGImagePropertyOrientation? = nil) {}
-    public init(_ u: URL, orientation: CGImagePropertyOrientation? = nil) {}
-    public func perform<R: VisionRequest>(_ r: R) async throws -> R.Result { try await r.none() }
-    public func perform<each R: VisionRequest>(_ r: repeat each R) async throws -> (repeat (each R).Result) { unready("Vision: seeing things in a picture") }
+    private let shown: Shown
+    public init(_ i: CGImage, orientation o: CGImagePropertyOrientation? = nil) { shown = Shown(i, o) }
+    public init(_ i: CIImage, orientation o: CGImagePropertyOrientation? = nil) { shown = Shown(i, o) }
+    public init(_ b: CVPixelBuffer, orientation o: CGImagePropertyOrientation? = nil) { shown = Shown(b, o) }
+    public init(_ b: CMSampleBuffer, orientation o: CGImagePropertyOrientation? = nil) { shown = Shown(b, o) }
+    public init(_ d: Data, orientation o: CGImagePropertyOrientation? = nil) { shown = Shown(d, o) }
+    public init(_ u: URL, orientation o: CGImagePropertyOrientation? = nil) { shown = Shown(u, o) }
+    public func perform<R: VisionRequest>(_ r: R) async throws -> R.Result { try await r.perform(shown) }
+    public func perform<each R: VisionRequest>(_ r: repeat each R) async throws -> (repeat (each R).Result) { (repeat try await (each r).perform(shown)) }
 }
