@@ -1,0 +1,11 @@
+\P.opt?.k?
+\P.opt?.deep?.m?
+\P.opt?.deep
+\P.opt??
+\P.subscript(a: Int, b: Int)
+\P.subscript(_: Int)
+\P.subscript(_: Intb: Int, _: Intc: Int)
+\P.subscript(a: Int, _: Intb: Int)
+\P.opt!.deep!.m
+\P.opt?.k? \P.opt?.k? \P.opt?.k?
+exit 0

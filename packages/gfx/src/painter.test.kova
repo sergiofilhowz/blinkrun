@@ -77,6 +77,7 @@ fn (p: mut Painter)->mixed(shape: GradientShape, stops: own List<Stop>) Paint {
             spread: Spread.Pad,
             premultiplied: false,
             matrix: raster::Matrix{ .. },
+            ..
         },
     )
     return Paint{ color: BLACK, shader: id, .. }

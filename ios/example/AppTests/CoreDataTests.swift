@@ -1,0 +1,165 @@
+import CoreData
+import SwiftUI
+import XCTest
+
+/// Core Data as an app has it: the classes that Xcode writes for a model, a store in a file, and lists that follow it.
+@MainActor final class CoreDataTests: XCTestCase {
+    private static let model = NSManagedObjectModel(contentsOf: Bundle(for: CoreDataTests.self).url(forResource: "Shelf", withExtension: "momd")!)!
+    private var window: UIWindow!, folder: URL!
+    override func setUp() async throws {
+        window = .ofThePhone()
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    override func tearDown() async throws { window.isHidden = true; try FileManager.default.removeItem(at: folder) }
+    private func container(_ name: String = "Shelf") throws -> NSPersistentContainer {
+        let c = NSPersistentContainer(name: "Shelf", managedObjectModel: Self.model)
+        c.persistentStoreDescriptions = [NSPersistentStoreDescription(url: folder.appendingPathComponent(name + ".sqlite"))]
+        var failed: (any Error)?
+        c.loadPersistentStores { failed = $1 }
+        if let failed { throw failed }
+        return c
+    }
+    @discardableResult private func work(_ title: String, _ pages: Int32 = 100, of w: Writer? = nil, in c: NSManagedObjectContext) -> Work {
+        let x = Work(context: c)
+        (x.title, x.pages, x.writer, x.id) = (title, pages, w, UUID())
+        return x
+    }
+
+    func testWhatIsSavedIsThereForTheNext() throws {
+        let c = try container(), x = c.viewContext, ann = Writer(context: x)
+        (ann.name, ann.born) = ("Ann", Date(timeIntervalSinceReferenceDate: 12.5))
+        ann.addToWorks(work("One", 10, in: x))
+        ann.addToWorks([work("Two", 20, in: x), work("Three", 30, in: x)])
+        XCTAssertEqual(ann.works?.count, 3)
+        XCTAssertTrue(ann.objectID.isTemporaryID)
+        try x.save()
+        XCTAssertFalse(ann.objectID.isTemporaryID)
+        XCTAssertFalse(x.hasChanges)
+
+        let y = try container().viewContext, r = Work.fetchRequest()
+        r.sortDescriptors = [NSSortDescriptor(keyPath: \Work.pages, ascending: false)]
+        r.predicate = NSPredicate(format: "writer.name BEGINSWITH[c] %@ AND pages >= 20", "a")
+        let all = try y.fetch(r)
+        XCTAssertEqual(all.map(\.title), ["Three", "Two"])
+        XCTAssertEqual(all.map(\.pages), [30, 20])
+        XCTAssertEqual(all[0].writer?.born, Date(timeIntervalSinceReferenceDate: 12.5))
+        XCTAssertEqual(all[0].writer?.objectID.uriRepresentation(), ann.objectID.uriRepresentation())
+        y.delete(all[0].writer!)
+        try y.save()
+        XCTAssertEqual(try y.count(for: Work.fetchRequest()), 0)
+    }
+
+    func testWhatIsWrongSaysSo() throws {
+        let x = try container().viewContext
+        let w = Work(context: x)
+        XCTAssertEqual(w.pages, 100)
+        XCTAssertThrowsError(try x.save()) { e in
+            XCTAssertEqual((e as NSError).code, NSValidationMissingMandatoryPropertyError)
+            XCTAssertEqual((e as NSError).userInfo[NSValidationKeyErrorKey] as? String, "title")
+            XCTAssertTrue((e as NSError).userInfo[NSValidationObjectErrorKey] as AnyObject === w)
+        }
+        w.pages = 0
+        XCTAssertThrowsError(try x.save()) { e in
+            XCTAssertEqual((e as? CocoaError)?.code, .validationMultipleErrors)
+            XCTAssertEqual(((e as NSError).userInfo[NSDetailedErrorsKey] as? [NSError])?.map(\.code).sorted(), [NSValidationMissingMandatoryPropertyError, NSValidationNumberTooSmallError])
+        }
+        x.rollback()
+        XCTAssertFalse(x.hasChanges)
+        XCTAssertNoThrow(try x.save())
+    }
+
+    func testABackgroundsWorkComesToTheView() async throws {
+        let c = try container()
+        c.viewContext.automaticallyMergesChangesFromParent = true
+        let w = work("First", in: c.viewContext)
+        try c.viewContext.save()
+        let id = w.objectID
+        try await c.performBackgroundTask { x in
+            XCTAssertFalse(Thread.isMainThread)
+            (try x.existingObject(with: id) as! Work).title = "Second"
+            self.add("Third", x)
+            try x.save()
+        }
+        for _ in 0..<100 where w.title != "Second" { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(w.title, "Second")
+        XCTAssertEqual(try c.viewContext.count(for: Work.fetchRequest()), 2)
+    }
+    nonisolated private func add(_ title: String, _ x: NSManagedObjectContext) { Work(context: x).title = title }
+
+    private final class Listener: NSObject, NSFetchedResultsControllerDelegate {
+        var log: [String] = []
+        func controllerWillChangeContent(_ c: NSFetchedResultsController<any NSFetchRequestResult>) { log.append("will") }
+        func controllerDidChangeContent(_ c: NSFetchedResultsController<any NSFetchRequestResult>) { log.append("did") }
+        func controller(_ c: NSFetchedResultsController<any NSFetchRequestResult>, didChange o: Any, at: IndexPath?, for type: NSFetchedResultsChangeType, newIndexPath: IndexPath?) {
+            log.append("\((o as! Work).title ?? "") \(type.rawValue) \(at.map { "\($0.section).\($0.row)" } ?? "-") \(newIndexPath.map { "\($0.section).\($0.row)" } ?? "-")")
+        }
+    }
+    func testAControllerTellsWhatChanged() throws {
+        let x = try container().viewContext, listener = Listener()
+        let b = work("b", in: x), d = work("d", in: x)
+        try x.save()
+        let r = Work.fetchRequest()
+        r.sortDescriptors = [NSSortDescriptor(key: "title", ascending: true)]
+        let c = NSFetchedResultsController(fetchRequest: r, managedObjectContext: x, sectionNameKeyPath: nil, cacheName: nil)
+        c.delegate = listener
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects, [b, d])
+        let a = work("a", in: x)
+        x.processPendingChanges()
+        XCTAssertEqual(listener.log, ["will", "a 1 - 0.0", "did"])
+        listener.log = []
+        x.delete(b)
+        x.processPendingChanges()
+        XCTAssertEqual(listener.log, ["will", "b 2 1.0 -".replacingOccurrences(of: "1.0", with: "0.1"), "did"])
+        XCTAssertEqual(c.fetchedObjects, [a, d])
+        XCTAssertEqual(c.indexPath(forObject: d), IndexPath(row: 1, section: 0))
+    }
+
+    private final class Seen { var titles: [String] = [], rows: [String] = [], sections: [String] = [], setLong: ((Bool) -> Void)? }
+    private struct Shelf: View {
+        let seen: Seen
+        @FetchRequest(sortDescriptors: [SortDescriptor(\.title)], animation: .default) private var works: FetchedResults<Work>
+        @SectionedFetchRequest(sectionIdentifier: \.read, sortDescriptors: [SortDescriptor(\Work.read), SortDescriptor(\Work.title)]) private var parts: SectionedFetchResults<Bool, Work>
+        struct Row: View {
+            @ObservedObject var work: Work
+            let seen: Seen
+            var body: some View { let _ = seen.rows.append(work.title ?? ""); Text("\(work.title ?? "") \(work.pages)") }
+        }
+        var body: some View {
+            let _ = (seen.titles = works.map { $0.title ?? "" })
+            let _ = (seen.sections = parts.map { "\($0.id) \($0.count)" })
+            let _ = (seen.setLong = { works.nsPredicate = $0 ? NSPredicate(format: "pages > 150") : nil })
+            List(works) { Row(work: $0, seen: seen) }
+        }
+    }
+    private func settle() async throws { window.layoutIfNeeded(); try await Task.sleep(nanoseconds: 50_000_000); window.layoutIfNeeded() }
+    func testAListFollowsTheStore() async throws {
+        let x = try container().viewContext, seen = Seen()
+        let b = work("b", in: x)
+        work("c", 200, in: x)
+        try x.save()
+        window.rootViewController = UIHostingController(rootView: Shelf(seen: seen).environment(\.managedObjectContext, x))
+        window.makeKeyAndVisible()
+        try await settle()
+        XCTAssertEqual(seen.titles, ["b", "c"])
+        XCTAssertEqual(seen.sections, ["false 2"])
+        XCTAssertEqual(seen.rows.suffix(2).sorted(), ["b", "c"])
+        work("a", in: x).read = true
+        try await settle()
+        XCTAssertEqual(seen.titles, ["a", "b", "c"])
+        XCTAssertEqual(seen.sections, ["false 2", "true 1"])
+        seen.rows = []
+        b.title = "d"
+        try await settle()
+        XCTAssertEqual(seen.titles, ["a", "c", "d"])
+        XCTAssertTrue(seen.rows.contains("d"))
+        seen.setLong?(true)
+        try await settle()
+        XCTAssertEqual(seen.titles, ["c"])
+        seen.setLong?(false)
+        x.delete(b)
+        try await settle()
+        XCTAssertEqual(seen.titles, ["a", "c"])
+    }
+}

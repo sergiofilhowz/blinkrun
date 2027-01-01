@@ -10,6 +10,23 @@ extension ObjectBridged {
     public static func _unconditionallyBridgeFromObjectiveC(_ o: _ObjectiveCType?) -> Self { from(o!)! }
 }
 
+/// A value whose class is known by name: `ReferenceType` is what its object is.
+public protocol ReferenceConvertible: _ObjectiveCBridgeable, CustomStringConvertible, CustomDebugStringConvertible, Hashable {
+    associatedtype ReferenceType: NSObject, NSCopying
+}
+extension Calendar: ReferenceConvertible { public typealias ReferenceType = NSCalendar }
+extension CharacterSet: ReferenceConvertible { public typealias ReferenceType = NSCharacterSet }
+extension Data: ReferenceConvertible { public typealias ReferenceType = NSData }
+extension Date: ReferenceConvertible { public typealias ReferenceType = NSDate }
+extension DateComponents: ReferenceConvertible { public typealias ReferenceType = NSDateComponents }
+extension IndexSet: ReferenceConvertible { public typealias ReferenceType = NSIndexSet }
+extension Locale: ReferenceConvertible { public typealias ReferenceType = NSLocale }
+extension Notification: ReferenceConvertible { public typealias ReferenceType = NSNotification }
+extension TimeZone: ReferenceConvertible { public typealias ReferenceType = NSTimeZone }
+extension URL: ReferenceConvertible { public typealias ReferenceType = NSURL }
+extension URLRequest: ReferenceConvertible { public typealias ReferenceType = NSURLRequest }
+extension UUID: ReferenceConvertible { public typealias ReferenceType = NSUUID }
+
 /// A name that is a text and no more, as those of files' attributes: its object is the text's.
 public protocol NamedText: ObjectBridged, RawRepresentable where RawValue == String, _ObjectiveCType == NSString {}
 extension NamedText {

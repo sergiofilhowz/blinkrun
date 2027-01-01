@@ -103,9 +103,85 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
             w->constrain(g, type, one.b, at)
         }
     }
+    if params != 0 && requirements != 0 && d.kind != Dk.Alias && !d.kind.is_type() {
+        // `func f<V>(_ all: Table<V>) where V.Key == Int`: what a `Table` asks of its `V` says that
+        // there is a `V.Key`.
+        for p in w.p.tree.items(w.field(n.c, FN_PARAMETERS)).clone() {
+            w->ask_before(g, w.field(w.node(p).c, PA_TYPE), at)
+        }
+        w->ask_before(g, w.field(n.c, FN_RESULT), at)
+    }
     w->require(g, requirements, at)
     w.generics[usize(g)].ready = true
     return g
+}
+
+// Asks of a function's own parameters, by name, what the types ask that take them as they are.
+fn (w: mut Program)->ask_before(g: u32, node: u32, at: Where) {
+    if node == 0 {
+        return
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.TypeArray, Nk.TypeOptional, Nk.TypeForced, Nk.TypeMarked, Nk.TypeMeta => {
+            w->ask_before(g, n.a, at)
+        }
+        Nk.TypeDictionary => {
+            w->ask_before(g, n.a, at)
+            w->ask_before(g, n.b, at)
+        }
+        Nk.TypeTuple, Nk.TypeFunction => {
+            for x in w.p.tree.items(n.a).clone() {
+                w->ask_before(g, w.node(x).b, at)
+            }
+            if n.kind == Nk.TypeFunction {
+                w->ask_before(g, n.b, at)
+            }
+        }
+        Nk.TypeName => {
+            if n.c != 0 {
+                w->ask_before(g, n.c, at)
+            }
+            let args: List<u32> = w.p.tree.items(n.b).clone()
+            var decl: u32 = 0
+            if args.len() > 0 && n.c == 0 {
+                decl = w->type_named(n.a, at.ctx, at.file)
+            }
+            if decl != 0 && w.decl(decl).kind.is_type() && w.decl(decl).kind != Dk.Protocol {
+                let of: u32 = w->generics_of(decl)
+                let first: usize = usize(w.generics[usize(of)].count_around)
+                for i, one in args {
+                    let own_one: u32 = w.own_param(one, at.ctx)
+                    if own_one == 0 || first + i >= w.generics[usize(of)].all.len() {
+                        continue
+                    }
+                    let theirs: u32 = w.generics[usize(of)].all[first + i]
+                    for r in w.generics[usize(of)].requirements.clone() {
+                        if (
+                            r.kind == Rk.Conforms
+                            && w.types.kind(r.a) == Kd.Param
+                            && w.types.at(r.a).a == theirs
+                        ) {
+                            w->ask_one(g, w.types->make(Kd.Param, own_one, []), r.b)
+                        }
+                    }
+                }
+            }
+            for one in args {
+                w->ask_before(g, one, at)
+            }
+        }
+        _ => {}
+    }
+}
+
+// The parameter of a function itself that a type names, or 0
+fn (w: Program).own_param(node: u32, ctx: u32) u32 {
+    let n: Node = w.node(node)
+    if n.kind != Nk.TypeName || n.b != 0 || n.c != 0 {
+        return 0
+    }
+    return w.param_named(ctx, n.a)
 }
 
 fn (w: mut Program)->new_generics(decl: u32, around: u32) u32 {
@@ -193,6 +269,23 @@ fn (w: mut Program)->bind_subject(g: u32, subject: u32, at: Where) {
     }
     if args.len() == 0 {
         return
+    }
+    if n.kind == Nk.TypeName {
+        let protocol: u32 = w->extended(subject, at.file)
+        if protocol != 0 && w.decl(protocol).kind == Dk.Protocol {
+            // `extension Collection<Int>` is `extension Collection where Element == Int`.
+            let self: u32 = w.types->make(Kd.Param, protocol, [])
+            let names: List<u32> = w.p.tree.items(w.primary_names(protocol)).clone()
+            for i, node in args {
+                if i < names.len() {
+                    let type: u32 = w->read_type(node, at)
+                    let member: u32 = w.types->make(Kd.Member, self, [names[i]])
+                    w->require_same(g, member, type)
+                    w->follow_same(g, member)
+                }
+            }
+            return
+        }
     }
     var first: usize = 0
     if n.kind == Nk.TypeName && n.c != 0 {
@@ -586,6 +679,7 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
     }
     let cut: usize = w.cut
     w.cut = NO_CUT
+    w.bounding->push(type)
     var found = List<u32>.new()
     var above: u32 = 0
     if t.kind == Kd.Opaque {
@@ -611,7 +705,13 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
         for at > NO_GENERICS {
             for i in 0..<w.generics[usize(at)].requirements.len() {
                 let r: Requirement = w.generics[usize(at)].requirements[i]
-                if r.kind == Rk.Same || (r.a != type && w->reduce(r.a, g) != type) {
+                if r.kind == Rk.Same {
+                    if r.b == type {
+                        w->bound_beside(mut found, mut above, r.a, type, g)
+                    }
+                    continue
+                }
+                if r.a != type && w->reduce(r.a, g) != type {
                     continue
                 }
                 if r.kind == Rk.Conforms {
@@ -629,10 +729,13 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
             root = w.types.at(root).a
             let above_it: u32 = w->bound(root, g)
             for i in 0..<(usize(w.types.at(above_it).count) / 2) {
-                w->bound_from(mut found, mut above, w.types.part(above_it, 2 * i), type, root)
+                let one: u32 = w.types.part(above_it, 2 * i)
+                w->bound_from(mut found, mut above, one, type, root)
+                w->bound_by_others(mut found, mut above, one, type, root, g)
             }
         }
     }
+    w.bounding->pop()
     let all: u32 = w->make_any(above, own found)
     if w.cut == NO_CUT {
         if w.ready(g) && !w.types.has(type, HAS_VAR) {
@@ -643,6 +746,61 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
         w.cut = math::min(w.cut, cut)
     }
     return all
+}
+
+// What is known of `other`, which is the same type as `type` by what a requirement says: a clock's
+// `Duration` is the one of its `Instant`.
+fn (w: mut Program)->bound_beside(
+    found: mut List<u32>,
+    above: mut u32,
+    other: u32,
+    type: u32,
+    g: u32,
+) {
+    var root: u32 = other
+    for w.types.kind(root) == Kd.Member {
+        root = w.types.at(root).a
+        if w.bounding.contains(root) {
+            if root != type {
+                w.cut = 0
+            }
+            continue
+        }
+        let above_it: u32 = w->bound(root, g)
+        for i in 0..<(usize(w.types.at(above_it).count) / 2) {
+            w->bound_from(mut found, mut above, w.types.part(above_it, 2 * i), other, root)
+        }
+    }
+}
+
+// What a protocol of `root` says by another name for `type`
+fn (w: mut Program)->bound_by_others(
+    found: mut List<u32>,
+    above: mut u32,
+    protocol: u32,
+    type: u32,
+    root: u32,
+    g: u32,
+) {
+    let count: usize = w.nominal(protocol).refines.len()
+    for k in 0..<(count + 1) {
+        var one: u32 = protocol
+        if k > 0 {
+            one = w.nominal(protocol).refines[k - 1]
+        }
+        let own_g: u32 = w->generics_of(one)
+        for i in 0..<w.generics[usize(own_g)].requirements.len() {
+            let r: Requirement = w.generics[usize(own_g)].requirements[i]
+            if r.kind == Rk.Same && w.types.kind(r.b) == Kd.Member && w.is_path(r.b, type, root) {
+                let self: u32 = w.types->make(Kd.Pack, 0, [root])
+                // As it is said: brought down it would be `type` again.
+                let said: Ty = w.types.at(r.a)
+                let holder: u32 = w->substitute(said.a, own_g, self, g)
+                let other: u32 = w.types->make(Kd.Member, holder, w.types.list_of(r.a).clone())
+                w->bound_beside(mut found, mut above, other, type, g)
+            }
+        }
+    }
 }
 
 fn (w: Program).ready(g: u32) bool {
@@ -1046,6 +1204,88 @@ pub fn (w: Program).packs_in(node: u32, g: u32) List<usize> {
     var out = List<usize>.new()
     w.find_packs(node, g, mut out)
     return out
+}
+
+// Two packs are gone through together only where it is said that they are of as many: by a `repeat`
+// of both in the signature, or by a requirement.
+fn (w: mut Program)->check_shapes(node: u32, inner: u32) {
+    let g: u32 = w->generics_of(w.s.ctx)
+    let found: List<usize> = w.packs_in(inner, g)
+    for k in 1..<found.len() {
+        let a: u32 = w.generics[usize(g)].all[found[0]]
+        let b: u32 = w.generics[usize(g)].all[found[k]]
+        if !w->as_many(g, a, b) {
+            let one: String = w.name_of(w.decl(a).name).clone()
+            let other: String = w.name_of(w.decl(b).name).clone()
+            w->late_problem(
+                node,
+                "pack expansion requires that 'each ${one}' and 'each ${other}' have the same shape",
+            )
+            return
+        }
+    }
+}
+
+fn (w: mut Program)->as_many(g: u32, a: u32, b: u32) bool {
+    for r in w.generics[usize(g)].requirements {
+        if (
+            (w.mentions_param(r.a, a) && w.mentions_param(r.b, b))
+            || (w.mentions_param(r.a, b) && w.mentions_param(r.b, a))
+        ) {
+            return true
+        }
+    }
+    let owner: u32 = w.generics[usize(g)].owner
+    let type: u32 = w->type_of(owner)
+    if w.types.kind(type) != Kd.Function {
+        return false
+    }
+    if w.repeats_both(w.types.result(type), a, b) {
+        return true
+    }
+    for i in 0..<w.types.arity(type) {
+        if w.repeats_both(w.types.param(type, i), a, b) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).repeats_both(type: u32, a: u32, b: u32) bool {
+    let t: Ty = w.types.at(type)
+    if !w.types.has(type, HAS_PACK) {
+        return false
+    }
+    if t.kind == Kd.Each {
+        return w.mentions_param(t.a, a) && w.mentions_param(t.a, b)
+    }
+    match t.kind {
+        Kd.Meta, Kd.Inout => return w.repeats_both(t.a, a, b)
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                if w.repeats_both(w.types.part(type, 2 * i + 1), a, b) {
+                    return true
+                }
+            }
+        }
+        Kd.Nominal, Kd.Pack => {
+            for x in w.types.list_of(type) {
+                if w.repeats_both(x, a, b) {
+                    return true
+                }
+            }
+        }
+        Kd.Function => {
+            for i in 0..<w.types.arity(type) {
+                if w.repeats_both(w.types.param(type, i), a, b) {
+                    return true
+                }
+            }
+            return w.repeats_both(w.types.result(type), a, b)
+        }
+        _ => {}
+    }
+    return false
 }
 
 fn (w: Program).find_packs(node: u32, g: u32, out: mut List<usize>) {
@@ -1466,6 +1706,20 @@ fn (w: mut Program)->witness_type(decl: u32, name: u32, by: u32) u32 {
     return found
 }
 
+// Says that such a type is being found out, or that it isn't.
+fn (w: mut Program)->mark_witness(decl: u32, name: u32, by: u32, busy: bool) {
+    let key = Asked{ type: decl, name: name, protocol: by }
+    if by != 0 && busy {
+        w.shared_answers->put(key, 0)
+    } else if by != 0 {
+        w.shared_answers->remove(key)
+    } else if busy {
+        w.witnesses->put(pair(decl, name), 0)
+    } else {
+        w.witnesses->remove(pair(decl, name))
+    }
+}
+
 fn (w: mut Program)->find_witness_type(decl: u32, name: u32, asker: u32) u32 {
     var head: u32 = w.nested.get(pair(decl, name)) ?? 0
     if asker != 0 {
@@ -1509,16 +1763,25 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32, asker: u32) u32 {
     for i in 0..<w.nominals[info].conforms.len() {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
         if w->asks_as(c.protocol, name, asker) {
+            if w.nominals[info].opened == S_NEW {
+                // What is written for it may ask for this same type, and has to get it.
+                w->mark_witness(decl, name, asker, false)
+                w->open(decl)
+                let known: u32 = w->witness_type(decl, name, asker)
+                w->mark_witness(decl, name, asker, true)
+                return known
+            }
             let more: u32 = w->infer_witness(decl, c.protocol, name)
             if more != 0 {
                 return more
             }
         }
     }
-    // From what a protocol says is the same: `AsyncIterator.Element == Element`
+    // From what a protocol says is the same: `AsyncIterator.Element == Element`, also of what one
+    // that it refines asks for
     for i in 0..<w.nominals[info].conforms.len() {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
-        if w->asks_as(c.protocol, name, asker) {
+        if w->asker_from(c.protocol, name) != 0 && (asker == 0 || w->goes_with(c.protocol, asker)) {
             let more: u32 = w->same_witness(decl, c.protocol, name)
             if more != 0 {
                 return more
@@ -1770,9 +2033,7 @@ fn (w: mut Program)->infer_witness(decl: u32, protocol: u32, name: u32) u32 {
             return found
         }
         // From what a protocol's extension has for everyone
-        let own_info: usize = usize(w.decl(decl).info)
-        for k in 0..<w.nominals[own_info].conforms.len() {
-            let c: u32 = w.conformances[usize(w.nominals[own_info].conforms[k])].protocol
+        for c in w->finest_first(decl) {
             w->open(c)
             let more: u32 = w->infer_from(decl, c, ask, pattern, wanted)
             if more != 0 {
@@ -1792,6 +2053,23 @@ fn (w: mut Program)->infer_witness(decl: u32, protocol: u32, name: u32) u32 {
     return 0
 }
 
+// The protocols that a type is said to conform to, each before those that it refines: what goes
+// anywhere says more of itself than what only goes on.
+fn (w: mut Program)->finest_first(decl: u32) List<u32> {
+    var out = List<u32>.new()
+    let info: usize = usize(w.decl(decl).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: u32 = w.conformances[usize(w.nominals[info].conforms[i])].protocol
+        w->refine(c)
+        var at: usize = 0
+        for at < out.len() && !w.nominal(c).refines.contains(out[at]) {
+            at += 1
+        }
+        out->insert_at(at, c)
+    }
+    return out
+}
+
 // What a function of this type may throw: `Never`, where it doesn't.
 fn (w: mut Program)->thrown_by_type(type: u32) u32 {
     if (w.types.at(type).a & FUN_THROWS) == 0 {
@@ -1803,9 +2081,9 @@ fn (w: mut Program)->thrown_by_type(type: u32) u32 {
     return w->any_error()
 }
 
-// Whether an extension of a protocol is for a type: what its `where` says of `Self` alone. The rest
-// may hang on what is being found out.
-fn (w: mut Program)->is_for(place: u32, decl: u32, protocol: u32) bool {
+// Whether an extension of a protocol is for a type: what its `where` says of `Self` and of what is
+// known of it. The rest may hang on `wanted`, which is being found out.
+fn (w: mut Program)->is_for(place: u32, decl: u32, protocol: u32, wanted: u32) bool {
     if !w.is_conditional(place) {
         return true
     }
@@ -1814,10 +2092,26 @@ fn (w: mut Program)->is_for(place: u32, decl: u32, protocol: u32) bool {
     let own_id: u32 = w->own_type(decl)
     for i in 0..<w.generics[usize(g)].requirements.len() {
         let r: Requirement = w.generics[usize(g)].requirements[i]
-        if r.a != self {
+        if r.kind != Rk.Conforms || r.a == wanted {
             continue
         }
-        if r.kind == Rk.Conforms && !w->satisfies(own_id, r.b, w->generics_of(decl)) {
+        var type: u32 = own_id
+        if r.a != self {
+            let t: Ty = w.types.at(r.a)
+            if t.kind != Kd.Member || t.a != self {
+                continue
+            }
+            let pack: u32 = w.types->make(Kd.Pack, 0, [own_id])
+            type = w->substitute(r.a, g, pack, w->generics_of(decl))
+            if (
+                type == 0
+                || w.types.has(type, HAS_ERROR)
+                || (w.types.kind(type) == Kd.Member && w.types.at(type).a == own_id)
+            ) {
+                continue
+            }
+        }
+        if !w->satisfies(type, r.b, w->generics_of(decl)) {
             return false
         }
     }
@@ -1835,7 +2129,7 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
             && ((d.flags ^ a.flags) & D_STATIC) == 0
             && d.state != S_BUSY
             && w.same_labels(at, ask)
-            && (holder == decl || w->is_for(d.parent, decl, holder))
+            && (holder == decl || w->is_for(d.parent, decl, holder, wanted))
         ) {
             let type: u32 = w->type_of(at)
             var found: u32 = w.part_at(pattern, type, wanted)

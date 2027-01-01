@@ -1,0 +1,31 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%lld files" : {
+      "localizations" : {
+        "en" : { "variations" : { "plural" : {
+          "one" : { "stringUnit" : { "state" : "translated", "value" : "One file" } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld files" } }
+        } } },
+        "pt-BR" : { "variations" : { "plural" : {
+          "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld arquivo" } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld arquivos" } }
+        } } }
+      }
+    },
+    "Tab.Nearby" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Near you" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Perto de você" } }
+      }
+    },
+    "Leaves.In" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ leaves in %2$lld min" } }
+      }
+    }
+  },
+  "version" : "1.1"
+}

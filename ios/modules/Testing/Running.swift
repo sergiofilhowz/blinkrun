@@ -38,6 +38,7 @@ enum Running {
     @MainActor static func all() {
         guard !wanted.isEmpty else { return }
         _hearsBeside = heardBeside
+        _isInTesting = { Test.current != nil }
         defer { _hearsBeside = nil }
         var over = false
         Task.detached {

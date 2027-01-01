@@ -1,0 +1,21 @@
+S(_a: main.W<Swift.Int>(wrappedValue: 1), b: 2, $__lazy_storage_$_c: nil, __d: main.W<Swift.String>(wrappedValue: "x"))
+S(_a: main.W<Swift.Int>(wrappedValue: 1), b: 2, $__lazy_storage_$_c: Optional(3), __d: main.W<Swift.String>(wrappedValue: "x"))
+▿ main.S
+  ▿ _a: main.W<Swift.Int>
+    - wrappedValue: 1
+  - b: 2
+  ▿ $__lazy_storage_$_c: Optional(3)
+    - some: 3
+  ▿ __d: main.W<Swift.String>
+    - wrappedValue: "x"
+["_a", "b", "$__lazy_storage_$_c", "__d"] ["_a", "$__lazy_storage_$_l"]
+G<Int>(_t: main.W<Swift.Int>(wrappedValue: 4)) (label: Optional("_t"), value: main.W<main.W<Swift.Int>>(wrappedValue: main.W<Swift.Int>(wrappedValue: 1)))
+▿ main.C #0
+  ▿ _a: main.W<Swift.Int>
+    - wrappedValue: 1
+  - $__lazy_storage_$_l: nil
+_name String
+k Int
+fixed Int
+_$observationRegistrar ObservationRegistrar
+exit 0

@@ -1,0 +1,14 @@
+(nil, nil)
+(Optional(1), Optional("a"))
+T2(r: (a: nil, (nil, nil))) (nil, nil) T2(r: (a: Optional(1), (Optional(2), Optional(3))))
+(nil, nil)
+(Optional(1), nil)
+(nil, nil)
+[1: "a"]
+1
+[(1.0, "a"), (2.5, "b")]
+2 0 0
+[1] 1
+[1, 1] 2
+a Optional(2)
+exit 0

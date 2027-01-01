@@ -192,6 +192,9 @@ fn (m: mut Maker)->take_part(whole: Val, part: Val) Val {
 // ---- one node ----
 
 fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
+    if m->sinks() {
+        return m->room(type)
+    }
     let n: lang::Node = m.w.node(node)
     match n.kind {
         lang::Nk.IntLiteral, lang::Nk.FloatLiteral => return m->number_literal(node, false, type)
@@ -256,23 +259,7 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             if m.kind_of(type) == lang::Kd.Meta {
                 return m->meta(m.w.types.at(type).a)
             }
-            var parts = List<Val>.new()
-            let count: usize = m.w.p.tree.count(n.a)
-            for i in 0..<count {
-                let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
-                if m.is_repeated(item.b) {
-                    parts->append(m->repeated(item.b))
-                    continue
-                }
-                var to: u32 = lang::T_ERROR
-                if m.kind_of(type) == lang::Kd.Tuple {
-                    to = m.w.types.part(type, 2 * parts.len() + 1)
-                } else {
-                    to = type
-                }
-                parts->push(m->owed(m->take(m->expr_to(item.b, to))))
-            }
-            return m->join(type, parts)
+            return m->joined(n.a, type)
         }
         lang::Nk.Paren => {
             if m.kind_of(type) == lang::Kd.Meta && m.is_bare(n.a) {
@@ -1664,6 +1651,10 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
             // `Void()`
             return Val.nothing(lang::T_VOID)
         }
+        if m.w.p.tree.count(n.b) > 1 {
+            // `Pair(1, 2)` of a name for a tuple
+            return m->joined(n.b, m->type_of_node(node))
+        }
         return m->expr(m.w.node(m.w.p.tree.item(n.b, 0)).b)
     }
     if x.found {
@@ -2632,4 +2623,22 @@ fn read_real(text: String) f64 {
         }
     }
     return value
+}
+
+// The values of a list in parentheses, as a tuple
+fn (m: mut Maker)->joined(list: u32, type: u32) Val {
+    var parts = List<Val>.new()
+    for i in 0..<m.w.p.tree.count(list) {
+        let item: lang::Node = m.w.node(m.w.p.tree.item(list, i))
+        if m.is_repeated(item.b) {
+            parts->append(m->repeated(item.b))
+            continue
+        }
+        var to: u32 = type
+        if m.kind_of(type) == lang::Kd.Tuple {
+            to = m.w.types.part(type, 2 * parts.len() + 1)
+        }
+        parts->push(m->owed(m->take(m->expr_to(item.b, to))))
+    }
+    return m->join(type, parts)
 }

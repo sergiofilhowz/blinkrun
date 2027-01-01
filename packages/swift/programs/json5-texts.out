@@ -1,0 +1,519 @@
+"{a: 1, \'b\': 2, \"c\": 3, $d_1: 4, é: 5, \\u0061b: 6,}" 
+    {"$d_1":i4,"\\u0061b":i6,"a":i1,"b":i2,"c":i3,"é":i5}
+    {"$d_1":q4,"a":q1,"ab":q6,"b":q2,"c":q3,"é":q5}
+"// one\n[1, /* two */ 2, // three\n 3,]" 
+    [i1,i2,i3]
+    [q1,q2,q3]
+"[1,,2]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character ',' around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 3. 3
+"[,]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character ',' around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 1. 1
+"{,}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character ',' at beginning of JSON5 unquoted key around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Disallowed first character in JSON5 object key around line 1, column 1. 1
+"{a 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '1' in object around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 No value for key in object around line 1, column 3. 3
+"{1a: 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '1' at beginning of JSON5 unquoted key around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Disallowed first character in JSON5 object key around line 1, column 1. 1
+"{a-b: 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '-' in object around line 1, column 3. 2
+    {"a-b":q1}
+"{a:1,,}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character ',' at beginning of JSON5 unquoted key around line 1, column 6. 5
+    NSCocoaErrorDomain 3840 Disallowed first character in JSON5 object key around line 1, column 5. 5
+"[.5, 5., +1, -.5, +.5, -5., 0x1F, -0x10, +0xff, 0X2a, 1e3, 1.5E+2, .5e1, 5.e1]" 
+    [r0.5,i5,i1,r-0.5,r0.5,i-5,i31,i-16,i255,i42,i1000,i150,i5,i50]
+    [d0.5,q5,q1,d-0.5,d0.5,q-5,q31,q-16,q255,q42,d1000,d150,d5,d50]
+"[Infinity, -Infinity, +Infinity]" 
+    [rinf,r-inf,rinf]
+    [dinf,d-inf,dinf]
+"[NaN, -NaN, +NaN]" 
+    [rnan,rnan,rnan]
+    [dnan,dnan,dnan]
+"NaN" 
+    rnan
+    dnan
+"Infinity" 
+    rinf
+    dinf
+"-Infinity" 
+    r-inf
+    d-inf
+"[infinity]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'i' around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 1. 1
+"[nan]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'a' in expected null value around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Something looked like a 'null' but wasn't around line 1, column 1. 1
+"[Inf]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Partial infinity around character %lu (EoF). around line 1, column 1. 1
+"[\'it\\\'s\', \"it\'s\", \'say \"x\"\', \'\\x41\\v\\0\', \'a\\\nb\', \'a\\\r\nb\', \'\\q\\a\', \'\\u00e9\']" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid escape sequence 'v' around line 1, column 36. 35
+    NSCocoaErrorDomain 3840 Invalid escape sequence around line 1, column 34. 34
+"\'a\nb\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unescaped control character '0xa' around line 2, column 0. 2
+    NSCocoaErrorDomain 3840 Unescaped control character around line 1, column 2. 2
+"\"a\nb\"" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unescaped control character '0xa' around line 2, column 0. 2
+    NSCocoaErrorDomain 3840 Unescaped control character around line 1, column 2. 2
+"\'tab\tin\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unescaped control character '0x9' around line 1, column 5. 4
+    NSCocoaErrorDomain 3840 Unescaped control character around line 1, column 4. 4
+"\'\\01\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid escape sequence '0' around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Unsupported escaped null around line 1, column 1. 1
+"\'\\1\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid escape sequence '1' around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Invalid escape sequence around line 1, column 1. 1
+"\'\\xg1\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid hex digit in unicode escape sequence 'g1' around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 Unable to convert hex ('x') escape sequence character around line 1, column 1. 1
+"\'\\u12\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unterminated string around line 1, column 0. 0
+"[01]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Number with leading zero around line 1, column 2. 2
+"[+]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Malformed number around line 1, column 2. 2
+"[-]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Number with minus sign but no digits around line 1, column 2. 2
+"[.]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Decimal point with no digits around line 1, column 1. 1
+"[0x]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Hex number without next digit around line 1, column 3. 3
+"[0xg]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Hex number without next digit around line 1, column 3. 3
+"[1e]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Number with 'e' but no additional digits around line 1, column 3. 3
+"[- 1]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '1' in array around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 Number with minus sign but no digits around line 1, column 2. 2
+"[0x1.5]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 4. 4
+"[0x1e2]" 
+    [i482]
+    [q482]
+"[0xFFFFFFFFFFFFFFFFF]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Hex number with underflow or overflow around line 1, column 20. 20
+"[-0]" 
+    [i0]
+    [q0]
+"[+0]" 
+    [i0]
+    [q0]
+"[-0x0]" 
+    [i0]
+    [q0]
+"[1.0]" 
+    [i1]
+    [d1]
+"[+1.0]" 
+    [i1]
+    [d1]
+"[00]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Number with leading zero around line 1, column 2. 2
+"[1_0]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '_' in array around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 2. 2
+" [1]﻿" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'Â' around line 1, column 1. 0
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 0. 0
+" [1, 2] " 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'â' around line 1, column 1. 0
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 0. 0
+"[1\u{0B}\u{0C}]" 
+    [i1]
+    [q1]
+"/* never ends" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unterminated block comment -
+    NSCocoaErrorDomain 3840 JSON text did not have any content around line 1, column 13. 13
+"/* a */" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 JSON text did not have any content around line 1, column 7. 7
+"// a" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 JSON text did not have any content around line 1, column 4. 4
+"[1] // end" 
+    [i1]
+    [q1]
+"[1] /" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '/' after top-level value around line 1, column 5. 4
+    NSCocoaErrorDomain 3840 Garbage at end around line 1, column 4. 4
+"[1] x" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'x' after top-level value around line 1, column 5. 4
+    NSCocoaErrorDomain 3840 Garbage at end around line 1, column 4. 4
+"" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unable to parse empty data. -
+"  " 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 JSON text did not have any content around line 1, column 2. 2
+"{a: 1" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unexpected end of file around line 1, column 5. 5
+"[1" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unexpected end of file around line 1, column 2. 2
+"\'abc" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unterminated string around line 1, column 0. 0
+"{\"a\": 1, a: 2}" 
+    {"a":i1}
+    {"a":q1}
+"/" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '/' around line 1, column 1. 0
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 0. 0
+"[1 /* x */, 2]" 
+    [i1,i2]
+    [q1,q2]
+"{/**/a/**/:/**/1/**/}" 
+    {"a":i1}
+    {"a":q1}
+"{true: 1, null: 2}" 
+    {"null":i2,"true":i1}
+    {"null":q2,"true":q1}
+"{‌a: 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'â' at beginning of JSON5 unquoted key around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Disallowed first character in JSON5 object key around line 1, column 1. 1
+"{a‌: 1}" 
+    {"a‌":i1}
+    {"a‌":q1}
+"undefined" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'u' around line 1, column 1. 0
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 0. 0
+"tru" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unexpected end of file during JSON parse. around line 1, column 0. 0
+"{\"\": 1, \'\': 2}" 
+    {"":i1}
+    {"":q1}
+"[truex]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'x' in array around line 1, column 6. 5
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 5. 5
+"{a: truex}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'x' in object around line 1, column 9. 8
+    NSCocoaErrorDomain 3840 Badly formed object around line 1, column 8. 8
+"nul" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unexpected end of file during JSON parse. around line 1, column 0. 0
+"\'\\0\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid escape sequence '0' around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Unsupported escaped null around line 1, column 1. 1
+"\'\\0a\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid escape sequence '0' around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Unsupported escaped null around line 1, column 1. 1
+"\'\\q\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid escape sequence 'q' around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Invalid escape sequence around line 1, column 1. 1
+"\'\\a\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid escape sequence 'a' around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Invalid escape sequence around line 1, column 1. 1
+"\'\\x41\'" 
+    "A"
+    "A"
+"\'\\x00\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unsupported escaped null around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 Unsupported escaped (hex) null around line 1, column 1. 1
+"\'\\u0000\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unsupported escaped null around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 Unsupported escaped (unicode) null around line 1, column 0. 0
+"\"\\x41\"" 
+    "A"
+    "A"
+"\'a\\\nb\'" 
+    "a\nb"
+    "a\nb"
+"\'a\\\r\nb\'" 
+    "a\r\nb"
+    "a\nb"
+"\'a\\\rb\'" 
+    "a\rb"
+    "a\nb"
+"\'a\\ b\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid escape sequence 'â' around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 Invalid escape sequence around line 1, column 2. 2
+"\'\\\'\\\"\'" 
+    "\'\""
+    "\'\""
+"\'\\u00e9\\ud83d\\ude00\'" 
+    "é😀"
+    "é😀"
+"\'\\ud83d\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Missing low code point in surrogate pair around line 1, column 8. 7
+    NSCocoaErrorDomain 3840 Unexpected end of file during string parse (expected low-surrogate code point but did not find one). around line 1, column 1. 1
+"\'\\xe9\'" 
+    "é"
+    NSCocoaErrorDomain 3840 Unable to convert data to string around line 1, column 0. 0
+"\'a b\'" 
+    "a b"
+    "a b"
+"\'é\\n\'" 
+    "é\n"
+    "é\n"
+"{a\\u0062: 1}" 
+    {"a\\u0062":i1}
+    {"ab":q1}
+"{a\\u00zz: 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid hex digit in unicode escape sequence '00zz' around line 1, column 5. 4
+    NSCocoaErrorDomain 3840 Invalid hex digit in unicode escape sequence around line 1, column 6. 6
+"{\\u0031a: 1}" 
+    {"\\u0031a":i1}
+    {"1a":q1}
+"{$: 1, _: 2}" 
+    {"$":i1,"_":i2}
+    {"$":q1,"_":q2}
+"{π: 1}" 
+    {"π":i1}
+    {"π":q1}
+"{€: 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'â' at beginning of JSON5 unquoted key around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Disallowed first character in JSON5 object key around line 1, column 1. 1
+"{a€: 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'â' in object around line 1, column 3. 2
+    {"a€":q1}
+"{😀: 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'ð' at beginning of JSON5 unquoted key around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Disallowed first character in JSON5 object key around line 1, column 1. 1
+"{a.b: 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '.' in object around line 1, column 3. 2
+    {"a.b":q1}
+"{á: 1}" 
+    {"á":i1}
+    {"á":q1}
+"{a\n:\n1}" 
+    {"a":i1}
+    {"a":q1}
+"{a \'b\': 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character ''' in object around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 No value for key in object around line 1, column 3. 3
+"{\'a\'}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '}' in object around line 1, column 5. 4
+    NSCocoaErrorDomain 3840 No value for key in object around line 1, column 4. 4
+"{a}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '}' in object around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Unterminated string around line 1, column 1. 1
+"{a:}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '}' around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 3. 3
+"{\'a\' 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '1' in object around line 1, column 6. 5
+    NSCocoaErrorDomain 3840 No value for key in object around line 1, column 5. 5
+"{[1]: 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '[' at beginning of JSON5 unquoted key around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Disallowed first character in JSON5 object key around line 1, column 1. 1
+"{1: 1}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '1' at beginning of JSON5 unquoted key around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Disallowed first character in JSON5 object key around line 1, column 1. 1
+"[1abc]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 2. 2
+"[0b1]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 2. 2
+"[1x]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Hex number without leading zero around line 1, column 1. 1
+"[1.2.3]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 4. 4
+"[++1]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Malformed number around line 1, column 2. 2
+"[+-1]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    [q-1]
+"[1-1]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 2. 2
+"[1.5e]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Number with 'e' but no additional digits around line 1, column 5. 5
+"[e1]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'e' around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 1. 1
+"[.e1]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Decimal point with no digits around line 1, column 1. 1
+"[+.]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Decimal point with no digits around line 1, column 2. 2
+"[-.]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Decimal point with no digits around line 1, column 2. 2
+"[5.5.]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 4. 4
+"[0x-1]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Hex number without next digit around line 1, column 3. 3
+"[--Infinity]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Number with minus sign but no digits around line 1, column 2. 2
+"[NaNa]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 4. 4
+"[Infinityx]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 9. 9
+"[-I]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Partial infinity around character %lu (EoF). around line 1, column 2. 2
+"[+N]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Partial NaN around character %lu (EoF). around line 1, column 2. 2
+"[1n]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 2. 2
+"[-0.0]" 
+    [i0]
+    [d-0]
+"[-0x8000000000000000]" 
+    [i-9223372036854775808]
+    [q-9223372036854775808]
+"[9223372036854775808]" 
+    [r9.223372036854776e+18]
+    [Q9223372036854775808]
+"[+9223372036854775807]" 
+    [i9223372036854775807]
+    [q9223372036854775807]
+"[123456789012345678901234567890]" 
+    [r1.2345678901234568e+29]
+    [d123456789012345678901234567890]
+"[1e400]" 
+    NSCocoaErrorDomain 4864 Expected to decode String but found number instead. -
+    NSCocoaErrorDomain 3840 Number wound up as NaN around line 1, column 1. 1
+"[0.1e-400]" 
+    [i0]
+    [d0]
+"[1,]" 
+    [i1]
+    [q1]
+"[1,,]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character ',' around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 3. 3
+"[1 2]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '2' in array around line 1, column 4. 3
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 3. 3
+"[\'a\' \'b\']" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character ''' in array around line 1, column 6. 5
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 5. 5
+"{a:1 b:2}" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'b' in object around line 1, column 6. 5
+    NSCocoaErrorDomain 3840 Badly formed object around line 1, column 5. 5
+"{a:1," 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unexpected end of file during JSON parse. around line 1, column 4. 4
+"[1," 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unexpected end of file during JSON parse. around line 1, column 2. 2
+"[" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unexpected end of file during JSON parse. around line 1, column 0. 0
+"{" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unexpected end of file during JSON parse. around line 1, column 0. 0
+"{a" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unterminated string around line 1, column 1. 1
+"{a:" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unexpected end of file during JSON parse. around line 1, column 2. 2
+"[1]//" 
+    [i1]
+    [q1]
+"[1]/**/" 
+    [i1]
+    [q1]
+"[1]/*" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unterminated block comment -
+    NSCocoaErrorDomain 3840 Unterminated block comment around line 1, column 5. 5
+"/**/[1]" 
+    [i1]
+    [q1]
+"[/" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '/' around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Invalid value around line 1, column 1. 1
+"[1/2]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '/' in array around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 2. 2
+"[1/" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '/' in array around line 1, column 3. 2
+    NSCocoaErrorDomain 3840 Badly formed array around line 1, column 2. 2
+"[\'\\" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unterminated string around line 1, column 1. 1
+"[/*" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unterminated block comment -
+    NSCocoaErrorDomain 3840 Unterminated block comment around line 1, column 3. 3
+"//\r[1]" 
+    [i1]
+    [q1]
+"// [1]" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 JSON text did not have any content around line 1, column 8. 8
+"\'\u{01}\'" 
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unescaped control character '0x1' around line 1, column 2. 1
+    NSCocoaErrorDomain 3840 Unescaped control character around line 1, column 1. 1
+"\'\u{7F}\'" 
+    "\u{7F}"
+    "\u{7F}"
+"a: 1, b: 2" top
+    {"a":i1,"b":i2}
+    {"a":q1,"b":q2}
+"{a: 1}" top
+    {"a":i1}
+    {"a":q1}
+"a: 1," top
+    {"a":i1}
+    {"a":q1}
+"" top
+    {}
+    {}
+"a" top
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected end of file -
+    NSCocoaErrorDomain 3840 Unterminated string around line 1, column 0. 0
+"// c\na: [1]\n" top
+    {"a":[i1]}
+    {"a":[q1]}
+"\'x\': {y: 1}, z: 2 }" top
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '}' around line 1, column 19. 18
+    NSCocoaErrorDomain 3840 Badly formed object around line 1, column 18. 18
+" { a: 1 } " top
+    {"a":i1}
+    {"a":q1}
+"[1]" top
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '[' at beginning of JSON5 unquoted key around line 1, column 1. 0
+    NSCocoaErrorDomain 3840 Disallowed first character in JSON5 object key around line 1, column 0. 0
+"a: 1\nb: 2" top
+    corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'b' in object around line 2, column 1. 5
+    NSCocoaErrorDomain 3840 Badly formed object around line 2, column 0. 5
+"a": 1, "b": 2 {"a":i1,"b":i2}
+"a": 1, "b": 2 {"a":q1,"b":q2}
+{"a": 1} {"a":i1}
+{"a": 1} {"a":q1}
+"a": 1, {"a":i1}
+"a": 1, {"a":q1}
+ {}
+ {}
+a: 1 corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'a' around line 1, column 2. 1
+a: 1 NSCocoaErrorDomain 3840 No string key for value in object around line 1, column 0. 0
+[1] corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '[' around line 1, column 2. 1
+[1] NSCocoaErrorDomain 3840 No string key for value in object around line 1, column 0. 0
+ "a": {"b": 1}  {"a":{"b":i1}}
+ "a": {"b": 1}  {"a":{"b":q1}}
+exit 0

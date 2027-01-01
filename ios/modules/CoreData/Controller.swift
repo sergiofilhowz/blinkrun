@@ -33,10 +33,14 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
     open weak var delegate: (any NSFetchedResultsControllerDelegate)?
     private var parts: [Section]?, listener: (any NSObjectProtocol)?
 
-    public init(fetchRequest r: NSFetchRequest<ResultType>, managedObjectContext c: NSManagedObjectContext, sectionNameKeyPath s: String?, cacheName n: String?) {
+    public convenience init(fetchRequest r: NSFetchRequest<ResultType>, managedObjectContext c: NSManagedObjectContext, sectionNameKeyPath s: String?, cacheName n: String?) {
+        if r.sortDescriptors?.isEmpty ?? true { fatalError("An instance of NSFetchedResultsController requires a fetch request with sort descriptors") }
+        self.init(_any: r, c, s, n)
+    }
+    /// One that needn't say an order, as a view's request
+    public init(_any r: NSFetchRequest<ResultType>, _ c: NSManagedObjectContext, _ s: String?, _ n: String?) {
         (fetchRequest, managedObjectContext, sectionNameKeyPath, cacheName) = (r, c, s, n)
         super.init()
-        if r.sortDescriptors?.isEmpty ?? true { fatalError("An instance of NSFetchedResultsController requires a fetch request with sort descriptors") }
         listener = NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: c, queue: nil) { [weak self] n in self?.changed(n) }
     }
     deinit { listener.map { NotificationCenter.default.removeObserver($0) } }

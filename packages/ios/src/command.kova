@@ -8,8 +8,9 @@ const HELP: String = """
     Usage: blinkrun ios <command> [project]
 
     Compiles an iPhone app's Swift, runs it and its tests on Linux: no Mac, no Xcode, nothing of Apple's.
-    The project is a .xcodeproj or the folder that has one (default: this folder).
+    The project is a .xcodeproj or the folder that has one (default: this folder), or a Package.swift.
     A folder with a Package.swift and no project is one too: its libraries, and their tests without an app.
+    Where there are both, <folder>/Package.swift names the package.
 
     Its packages are fetched from their public repositories the first time, which needs no git, and stay in
     ~/.cache/blinkrun. BLINKRUN_IOS_PACKAGES=<folder> names a folder that has them instead.
@@ -27,6 +28,7 @@ const HELP: String = """
       "type <text>"  "key return|escape|delete|tab|up…"   keys, for who has the focus
       "wait <seconds>"  "wait <thing>"                    the second until it is there
       "look dark|light"  "turn left|right|up"             the phone's colours, and how it is held
+      "place <latitude>,<longitude>"                      where it is
       "shot <file>"                                       a picture on the way
 
     Options of run and shot:
@@ -48,6 +50,7 @@ const HELP: String = """
       --output <folder>                the app's folder, and what comes of tests (default: test-results/ios)
       --system-font <file>             the file of San Francisco, for who has it: letters are then Apple's own
                                        (default: Inter, as wide as it)
+      --location <lat>,<lon>           where the phone is, for apps that may know (default: it doesn't know)
       --offline                        without a network: the app reaches nobody, not even this machine, as an
                                        iPhone in flight mode
       -e <NAME=value>                  a variable around the app
@@ -158,6 +161,10 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     "--system-font" => {
                         let font: String = try value_of(mut parser)
                         w.order.variables->push("${SYSTEM_FONT}${font}")
+                    }
+                    "--location" => {
+                        let place: String = try value_of(mut parser)
+                        w.order.variables->push("BLINKRUN_PLACE=${place}")
                     }
                     "--offline" => w.order.variables->push("BLINKRUN_NETWORK=off")
                     "--listen" => w.order.listen = try value_of(mut parser)

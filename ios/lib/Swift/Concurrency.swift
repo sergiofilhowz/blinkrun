@@ -42,6 +42,8 @@ enum _Main {
     // Where a program may put what takes the pool's work to do elsewhere, which then is the main thread
     static var hook: UnsafeMutableRawPointer? = nil
     static var hasHook: Bool { if let hook { return hook.load(as: Int.self) != 0 }; return false }
+    // Whether the one that has the thread does the pool's work there
+    static var pooled = false
     static func add(_ entry: @escaping () -> Void) {
         entries.append(entry)
         if rests != 0 { _wake(rests) }
@@ -68,23 +70,39 @@ enum _Main {
     }
     // Until that stack gives it back
     static func lend(_ stack: Int, parked: Bool) {
-        let me = _currentStack()
+        let me = _currentStack(), was = pooled
         lenders.append(me)
+        pooled = false
         _setMainAt(stack)
         if parked { _wake(stack) }
         while _mainAt() != me { _park() }
+        pooled = was
     }
 }
 public func _setPoolHook(_ place: UnsafeMutableRawPointer) { _Main.hook = place }
 func _enterMain() {
-    let me = _currentStack()
-    if _mainAt() == me { return }
+    if _onMain() {
+        if !_Main.pooled { return }
+        _giveMain()
+        if _onMain() { _Main.pooled = false; return }
+    }
     _giveActor()
+    _lineUp()
+}
+func _lineUp() {
+    let me = _currentStack()
     _Main.add { _Main.lend(me, parked: true) }
     while _mainAt() != me { _park() }
 }
 // What isn't for the main actor begins, or goes on.
-func _leaveMain() { _giveActor(); if !_Main.hasHook { _giveMain() } }
+func _leaveMain() {
+    _giveActor()
+    if _Main.hasHook && _onMain() && _Main.pooled { return }
+    _giveMain()
+    if _Main.hasHook && !_onMain() { _lineUp(); _Main.pooled = true }
+}
+// What has waited goes on: where the pool's work is done by the main thread, at the end of its line.
+func _goOn() { if _Main.hasHook { _leaveMain() } }
 // Others may have the main thread, or the actor, while this one waits.
 func _giveMain() {
     _giveActor()
@@ -127,7 +145,9 @@ enum _Actors {
 func _enterActor(_ actor: AnyObject) {
     let it = unsafeBitCast(actor, to: Int.self)
     if _actorHere() == it { return }
-    _giveMain()
+    // Who is in the pool's place goes on there, if nobody is in the actor.
+    let stays = _onMain() && _Main.pooled && _Actors.holders[it] == nil
+    if stays { _giveActor() } else { _giveMain() }
     let me = _currentStack()
     if _Actors.holders[it] == nil { _Actors.holders[it] = me } else {
         _Actors.waiting[it, default: []].append(me)
@@ -135,6 +155,7 @@ func _enterActor(_ actor: AnyObject) {
     }
     _ = Unmanaged.passRetained(actor)
     _setActorHere(it)
+    if _Main.hasHook && !stays { _lineUp(); _Main.pooled = true }
 }
 func _giveActor() {
     let it = _actorHere()
@@ -233,6 +254,7 @@ class _Job {
         waiting.append(_currentStack())
         _giveMain()
         while !done { _park() }
+        _goOn()
     }
 }
 final class _Work<Success>: _Job {
@@ -245,7 +267,9 @@ final class _Work<Success>: _Job {
         }
         if let one = priority { work.priority = one }
         // Who is for the main actor has a place in its line from now on, and a stack when its turn comes.
-        if !_isMain(operation) { _ = _spawn { work.run(operation) } } else if now && _onMain() { _Main.lend(_spawn { work.run(operation) }, parked: false) } else {
+        if !_isMain(operation) {
+            if _Main.hasHook { _Main.add { _Main.lend(_spawn { _Main.pooled = true; work.run(operation) }, parked: false) } } else { _ = _spawn { work.run(operation) } }
+        } else if now && _onMain() { _Main.lend(_spawn { work.run(operation) }, parked: false) } else {
             _Main.add { _Main.lend(_spawn { work.run(operation) }, parked: false) }
         }
         return work
@@ -325,7 +349,7 @@ extension Task where Success == Never, Failure == Never {
     static var currentPriority: TaskPriority { return _currentJob()?.priority ?? .userInitiated }
     static var basePriority: TaskPriority? { return _currentJob()?.priority }
     static func checkCancellation() throws { if _currentJob()?.cancelled ?? false { throw CancellationError() } }
-    static func yield() async { _giveMain(); _yieldStack() }
+    static func yield() async { _giveMain(); _yieldStack(); _goOn() }
     static func sleep(nanoseconds duration: UInt64) async throws { try _sleep(_now(0) + duration) }
     static func sleep(_ duration: UInt64) async { try? _sleep(_now(0) + duration) }
     static func sleep<C: Clock>(until deadline: C.Instant, tolerance: C.Instant.Duration? = nil, clock: C = ContinuousClock()) async throws { try await clock.sleep(until: deadline, tolerance: tolerance) }
@@ -343,6 +367,7 @@ func _sleep(_ until: UInt64) throws {
         _giveMain()
         _park()
         job?.sleeping = 0
+        _goOn()
     }
     if job?.cancelled ?? false { throw CancellationError() }
 }
@@ -423,6 +448,7 @@ final class _Group<Child> {
             waiter = _currentStack()
             _giveMain()
             _park()
+            _goOn()
         }
         return finished.removeFirst()
     }
@@ -433,7 +459,9 @@ final class _Group<Child> {
     func drain() async {
         while !running.isEmpty {
             waiter = _currentStack()
+            _giveMain()
             _park()
+            _goOn()
         }
         finished = []
     }
@@ -574,6 +602,7 @@ final class _Resumer<T> {
             stack = _currentStack()
             _giveMain()
             while result == nil { _park() }
+            _goOn()
         }
         return result!
     }
@@ -797,6 +826,42 @@ extension AsyncSequence {
         return nil
     }
 }
+extension AsyncSequence {
+    func filter(_ isIncluded: @escaping (Element) async throws -> Bool) -> AsyncThrowingFilterSequence<Self> { return AsyncThrowingFilterSequence(_base: self, _isIncluded: isIncluded) }
+    func compactMap<T>(_ transform: @escaping (Element) async throws -> T?) -> AsyncThrowingCompactMapSequence<Self, T> { return AsyncThrowingCompactMapSequence(_base: self, _transform: transform) }
+    func prefix(while predicate: @escaping (Element) async -> Bool) -> AsyncPrefixWhileSequence<Self> { return AsyncPrefixWhileSequence(_base: self, _predicate: predicate) }
+    func prefix(while predicate: @escaping (Element) async throws -> Bool) -> AsyncThrowingPrefixWhileSequence<Self> { return AsyncThrowingPrefixWhileSequence(_base: self, _predicate: predicate) }
+    func drop(while predicate: @escaping (Element) async -> Bool) -> AsyncDropWhileSequence<Self> { return AsyncDropWhileSequence(_base: self, _predicate: predicate) }
+    func drop(while predicate: @escaping (Element) async throws -> Bool) -> AsyncThrowingDropWhileSequence<Self> { return AsyncThrowingDropWhileSequence(_base: self, _predicate: predicate) }
+    // What the two fail with together has to be said by one of them.
+    func flatMap<S: AsyncSequence>(_ transform: @escaping (Element) async -> S) -> AsyncFlatMapSequence<Self, S> where S.Failure == Failure { return AsyncFlatMapSequence(_base: self, _transform: transform) }
+    func flatMap<S: AsyncSequence>(_ transform: @escaping (Element) async -> S) -> AsyncFlatMapSequence<Self, S> where S.Failure == Never { return AsyncFlatMapSequence(_base: self, _transform: transform) }
+    func flatMap<S: AsyncSequence>(_ transform: @escaping (Element) async -> S) -> AsyncFlatMapSequence<Self, S> where S.Failure == Never, Failure == Never { return AsyncFlatMapSequence(_base: self, _transform: transform) }
+    func flatMap<S: AsyncSequence>(_ transform: @escaping (Element) async throws -> S) -> AsyncThrowingFlatMapSequence<Self, S> { return AsyncThrowingFlatMapSequence(_base: self, _transform: transform) }
+    func min(by areInIncreasingOrder: (Element, Element) async throws -> Bool) async rethrows -> Element? {
+        var it = makeAsyncIterator()
+        guard var out = try await it.next() else { return nil }
+        while let one = try await it.next() { if try await areInIncreasingOrder(one, out) { out = one } }
+        return out
+    }
+    func max(by areInIncreasingOrder: (Element, Element) async throws -> Bool) async rethrows -> Element? {
+        var it = makeAsyncIterator()
+        guard var out = try await it.next() else { return nil }
+        while let one = try await it.next() { if try await areInIncreasingOrder(out, one) { out = one } }
+        return out
+    }
+}
+extension AsyncSequence where Element: Equatable {
+    func contains(_ search: Element) async rethrows -> Bool {
+        var it = makeAsyncIterator()
+        while let one = try await it.next() { if one == search { return true } }
+        return false
+    }
+}
+extension AsyncSequence where Element: Comparable {
+    func min() async rethrows -> Element? { return try await min(by: <) }
+    func max() async rethrows -> Element? { return try await max(by: <) }
+}
 struct AsyncMapSequence<Base: AsyncSequence, Transformed>: AsyncSequence {
     typealias Element = Transformed
     typealias Failure = Base.Failure
@@ -909,6 +974,190 @@ struct AsyncDropFirstSequence<Base: AsyncSequence>: AsyncSequence {
     typealias AsyncIterator = Iterator
     func makeAsyncIterator() -> Iterator { return Iterator(_base: _base.makeAsyncIterator(), _left: _count) }
 }
+struct AsyncThrowingFilterSequence<Base: AsyncSequence>: AsyncSequence {
+    typealias Element = Base.Element
+    typealias Failure = any Error
+    let _base: Base
+    let _isIncluded: (Base.Element) async throws -> Bool
+    struct Iterator: AsyncIteratorProtocol {
+        typealias Element = Base.Element
+        typealias Failure = any Error
+        var _base: Base.AsyncIterator
+        let _isIncluded: (Base.Element) async throws -> Bool
+        var _finished = false
+        mutating func next() async throws -> Base.Element? {
+            while !_finished, let one = try await _base.next(isolation: nil) {
+                do { if try await _isIncluded(one) { return one } } catch { _finished = true; throw error }
+            }
+            return nil
+        }
+    }
+    typealias AsyncIterator = Iterator
+    func makeAsyncIterator() -> Iterator { return Iterator(_base: _base.makeAsyncIterator(), _isIncluded: _isIncluded) }
+}
+struct AsyncThrowingCompactMapSequence<Base: AsyncSequence, Transformed>: AsyncSequence {
+    typealias Element = Transformed
+    typealias Failure = any Error
+    let _base: Base
+    let _transform: (Base.Element) async throws -> Transformed?
+    struct Iterator: AsyncIteratorProtocol {
+        typealias Element = Transformed
+        typealias Failure = any Error
+        var _base: Base.AsyncIterator
+        let _transform: (Base.Element) async throws -> Transformed?
+        var _finished = false
+        mutating func next() async throws -> Transformed? {
+            while !_finished, let one = try await _base.next(isolation: nil) {
+                do { if let made = try await _transform(one) { return made } } catch { _finished = true; throw error }
+            }
+            return nil
+        }
+    }
+    typealias AsyncIterator = Iterator
+    func makeAsyncIterator() -> Iterator { return Iterator(_base: _base.makeAsyncIterator(), _transform: _transform) }
+}
+struct AsyncPrefixWhileSequence<Base: AsyncSequence>: AsyncSequence {
+    typealias Element = Base.Element
+    typealias Failure = Base.Failure
+    let _base: Base
+    let _predicate: (Base.Element) async -> Bool
+    struct Iterator: AsyncIteratorProtocol {
+        typealias Element = Base.Element
+        typealias Failure = Base.Failure
+        var _base: Base.AsyncIterator
+        let _predicate: (Base.Element) async -> Bool
+        var _finished = false
+        mutating func next() async throws(Base.Failure) -> Base.Element? {
+            if !_finished, let one = try await _base.next(isolation: nil) {
+                if await _predicate(one) { return one }
+                _finished = true
+            }
+            return nil
+        }
+    }
+    typealias AsyncIterator = Iterator
+    func makeAsyncIterator() -> Iterator { return Iterator(_base: _base.makeAsyncIterator(), _predicate: _predicate) }
+}
+struct AsyncDropWhileSequence<Base: AsyncSequence>: AsyncSequence {
+    typealias Element = Base.Element
+    typealias Failure = Base.Failure
+    let _base: Base
+    let _predicate: (Base.Element) async -> Bool
+    struct Iterator: AsyncIteratorProtocol {
+        typealias Element = Base.Element
+        typealias Failure = Base.Failure
+        var _base: Base.AsyncIterator
+        var _predicate: ((Base.Element) async -> Bool)?
+        mutating func next() async throws(Base.Failure) -> Base.Element? {
+            while let predicate = _predicate {
+                guard let one = try await _base.next(isolation: nil) else { return nil }
+                if await !predicate(one) { _predicate = nil; return one }
+            }
+            return try await _base.next(isolation: nil)
+        }
+    }
+    typealias AsyncIterator = Iterator
+    func makeAsyncIterator() -> Iterator { return Iterator(_base: _base.makeAsyncIterator(), _predicate: _predicate) }
+}
+struct AsyncFlatMapSequence<Base: AsyncSequence, Segment: AsyncSequence>: AsyncSequence {
+    typealias Element = Segment.Element
+    typealias Failure = Base.Failure
+    let _base: Base
+    let _transform: (Base.Element) async -> Segment
+    struct Iterator: AsyncIteratorProtocol {
+        typealias Element = Segment.Element
+        typealias Failure = Base.Failure
+        var _base: Base.AsyncIterator
+        let _transform: (Base.Element) async -> Segment
+        var _now: Segment.AsyncIterator?
+        var _finished = false
+        mutating func next() async throws(Base.Failure) -> Segment.Element? {
+            while !_finished {
+                if _now != nil {
+                    do { if let inner = try await _now!.next(isolation: nil) { return inner } } catch { _finished = true; throw error as! Base.Failure }
+                    _now = nil
+                }
+                guard let one = try await _base.next(isolation: nil) else { _finished = true; return nil }
+                _now = await _transform(one).makeAsyncIterator()
+            }
+            return nil
+        }
+    }
+    typealias AsyncIterator = Iterator
+    func makeAsyncIterator() -> Iterator { return Iterator(_base: _base.makeAsyncIterator(), _transform: _transform) }
+}
+struct AsyncThrowingPrefixWhileSequence<Base: AsyncSequence>: AsyncSequence {
+    typealias Element = Base.Element
+    typealias Failure = any Error
+    let _base: Base
+    let _predicate: (Base.Element) async throws -> Bool
+    struct Iterator: AsyncIteratorProtocol {
+        typealias Element = Base.Element
+        typealias Failure = any Error
+        var _base: Base.AsyncIterator
+        let _predicate: (Base.Element) async throws -> Bool
+        var _finished = false
+        mutating func next() async throws -> Base.Element? {
+            if !_finished, let one = try await _base.next(isolation: nil) {
+                do { if try await _predicate(one) { return one } } catch { _finished = true; throw error }
+                _finished = true
+            }
+            return nil
+        }
+    }
+    typealias AsyncIterator = Iterator
+    func makeAsyncIterator() -> Iterator { return Iterator(_base: _base.makeAsyncIterator(), _predicate: _predicate) }
+}
+struct AsyncThrowingDropWhileSequence<Base: AsyncSequence>: AsyncSequence {
+    typealias Element = Base.Element
+    typealias Failure = any Error
+    let _base: Base
+    let _predicate: (Base.Element) async throws -> Bool
+    struct Iterator: AsyncIteratorProtocol {
+        typealias Element = Base.Element
+        typealias Failure = any Error
+        var _base: Base.AsyncIterator
+        var _predicate: ((Base.Element) async throws -> Bool)?
+        var _finished = false
+        mutating func next() async throws -> Base.Element? {
+            while !_finished, let predicate = _predicate {
+                guard let one = try await _base.next(isolation: nil) else { return nil }
+                do { if try await !predicate(one) { _predicate = nil; return one } } catch { _finished = true; throw error }
+            }
+            if _finished { return nil }
+            return try await _base.next(isolation: nil)
+        }
+    }
+    typealias AsyncIterator = Iterator
+    func makeAsyncIterator() -> Iterator { return Iterator(_base: _base.makeAsyncIterator(), _predicate: _predicate) }
+}
+struct AsyncThrowingFlatMapSequence<Base: AsyncSequence, Segment: AsyncSequence>: AsyncSequence {
+    typealias Element = Segment.Element
+    typealias Failure = any Error
+    let _base: Base
+    let _transform: (Base.Element) async throws -> Segment
+    struct Iterator: AsyncIteratorProtocol {
+        typealias Element = Segment.Element
+        typealias Failure = any Error
+        var _base: Base.AsyncIterator
+        let _transform: (Base.Element) async throws -> Segment
+        var _now: Segment.AsyncIterator?
+        var _finished = false
+        mutating func next() async throws -> Segment.Element? {
+            while !_finished {
+                if _now != nil {
+                    do { if let inner = try await _now!.next(isolation: nil) { return inner } } catch { _finished = true; throw error }
+                    _now = nil
+                }
+                guard let one = try await _base.next(isolation: nil) else { _finished = true; return nil }
+                do { _now = try await _transform(one).makeAsyncIterator() } catch { _finished = true; throw error }
+            }
+            return nil
+        }
+    }
+    typealias AsyncIterator = Iterator
+    func makeAsyncIterator() -> Iterator { return Iterator(_base: _base.makeAsyncIterator(), _transform: _transform) }
+}
 
 final class _Stream<Element> {
     var items: [Element] = []
@@ -977,6 +1226,7 @@ final class _Stream<Element> {
             _giveMain()
             _park()
             job?.sleeping = 0
+            _goOn()
             waiters.removeAll(where: { $0 == me })
         }
         return items.removeFirst()

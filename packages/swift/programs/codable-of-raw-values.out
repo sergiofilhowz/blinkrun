@@ -1,0 +1,4 @@
+{"d":{"k":1},"list":["a","b"],"m":4,"n":"apfs","o":1,"odd":{"rawValue":{"x":1,"y":2}},"own":"q","p":"p"}
+Name(rawValue: "apfs") Number(rawValue: 4) Options(rawValue: 1) 2 Own(rawValue: "q") Plain(rawValue: "p") [main.Name(rawValue: "a"), main.Name(rawValue: "b")]
+[1.5]
+exit 0

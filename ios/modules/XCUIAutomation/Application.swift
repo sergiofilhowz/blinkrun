@@ -399,6 +399,7 @@ import XCTest
         var all: [String: String] = [:]
         if look == .dark { all["BLINKRUN_LOOK"] = "dark" }
         if held != .portrait { all["BLINKRUN_HELD"] = String(held.rawValue) }
+        if location != nil { all["BLINKRUN_PLACE"] = Self.words }
         return all
     }
     public func press(_ b: Button) {

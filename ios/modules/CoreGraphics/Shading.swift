@@ -219,25 +219,26 @@ extension CGColor {
 }
 /// How it is drawn, when it isn't one colour: `way` is what a shape goes through on its way to the device.
 struct Dye {
-    private let pattern: CGPattern, toDevice: CGAffineTransform, way: CGAffineTransform, tint: CGColor
-    init?(_ c: CGColor, _ pen: Pen, _ base: CGAffineTransform, _ way: CGAffineTransform, _ flip: CGFloat?) {
+    private let pattern: CGPattern, toDevice: CGAffineTransform, way: CGAffineTransform, tint: CGColor, detail: CGFloat
+    init?(_ c: CGColor, _ pen: Pen, _ base: CGAffineTransform, _ way: CGAffineTransform, _ flip: CGFloat?, _ detail: CGFloat) {
+        self.detail = detail
         guard let p = c.pattern else { return nil }
         (pattern, toDevice, self.way, tint) = (p, p.isWhole ? p.matrix : p.matrix.concatenating(CGAffineTransform(translationX: pen.phase.width, y: pen.phase.height)).concatenating(base).concatenating(p.picture != nil && flip != nil ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: flip!) : .identity), way, c.plain)
     }
     var ink: Ink? {
         let back = toDevice.concatenating(way.inverted())
         switch pattern.kind {
-        case .cells: return pattern.tile(toDevice, tint).map { .tiles($0.0, $0.1.concatenating(back)) }
+        case .cells: return pattern.tile(toDevice.concatenating(CGAffineTransform(scaleX: detail, y: detail)), tint).map { .tiles($0.0, $0.1.concatenating(back)) }
         case .shading(let s): return s.ink(back)
         case .picture(let i): return .tiles(i, back)
         }
     }
     /// Lays it over everything, in the space of the shape.
-    func cover(_ list: DisplayList, _ size: CGSize) {
+    func cover(_ list: DisplayList, _ room: CGRect, _ detail: CGFloat) {
         guard case .shading(let s) = pattern.kind else { return }
         list.save()
         list.transform(toDevice.concatenating(way.inverted()))
-        s.write(into: list, seen: CGRect(x: -1, y: -1, width: size.width + 2, height: size.height + 2).applying(toDevice.inverted()), scale: hypot(toDevice.a, toDevice.b), pattern: true)
+        s.write(into: list, seen: room.insetBy(dx: -1, dy: -1).applying(toDevice.inverted()), scale: hypot(toDevice.a, toDevice.b) * detail, pattern: true)
         list.restore()
     }
 }

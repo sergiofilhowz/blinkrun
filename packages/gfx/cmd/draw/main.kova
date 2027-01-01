@@ -165,6 +165,7 @@ fn (w: mut Words)->gradient() gfx::Gradient {
         spread: gfx::Spread.Pad,
         premultiplied: false,
         matrix: raster::Matrix{ .. },
+        ..
     }
     if spread == "repeat" {
         out.spread = gfx::Spread.Repeat
