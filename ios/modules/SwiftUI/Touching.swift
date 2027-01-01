@@ -306,7 +306,7 @@ extension Box {
         case .material: return false
         case .color(let c): return c.alpha == 0
         case .room(let f):
-            switch f(frame) { case .color(let c): return c.alpha == 0; case .linear(let s, _, _, _, _, _), .radial(let s, _, _, _, _, _, _, _), .angular(let s, _, _, _): return s.allSatisfy { $0.color.alpha == 0 }; case .tiles: return false }
+            switch f(frame) { case .color(let c): return c.alpha == 0; case .linear(let s, _, _, _, _, _), .radial(let s, _, _, _, _, _, _, _), .angular(let s, _, _, _): return s.allSatisfy { $0.color.alpha == 0 }; case .tiles, .below: return false }
         }
     }
 }

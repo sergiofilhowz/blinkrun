@@ -99,6 +99,29 @@ import XCTest
         XCTAssertEqual(left(w), 200)
         w.isHidden = true
     }
+    /// Digits that stay go as everything else does; new ones are where they are to be at once.
+    func testDigitsThatRoll() throws {
+        struct Count: View {
+            @ObservedObject var say: Say
+            var body: some View { Text(say.on ? "1" : "1234").font(.system(size: 16, weight: .black)).monospacedDigit().contentTransition(.numericText()).frame(width: 300, height: 20, alignment: .trailing) }
+        }
+        func columns(_ w: UIWindow) -> [Int] { let p = seen(w); return (200..<300).filter { x in (0..<20).contains { p.at(Double(x) + 0.5, Double($0) + 0.5)[0] < 128 } } }
+        let say = Say(), w = window(Count(say: say))
+        Frame.stands = 1000
+        let old = try XCTUnwrap(columns(w).first)
+        withAnimation(.linear(duration: 10)) { say.on = false }
+        turn()
+        Frame.stands = 1009
+        let late = try XCTUnwrap(columns(w).first)
+        Frame.stands = 1005
+        let half = try XCTUnwrap(columns(w).first)
+        Frame.stands = 1011
+        let end = columns(w), first = try XCTUnwrap(end.first), second = try XCTUnwrap(end.first { $0 > first && !end.contains($0 - 1) })
+        XCTAssertGreaterThan(old - first, 24)
+        XCTAssertEqual(Double(late), Double(old) + 0.9 * Double(first - old), accuracy: 1)
+        XCTAssertEqual(half, second, "the 2 stands left of the 1 for now")
+        w.isHidden = true
+    }
     func testANewCurveTakesOverLittleByLittle() {
         let say = Say(), w = window(Slides(say: say))
         Frame.stands = 1000

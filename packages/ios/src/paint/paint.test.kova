@@ -427,6 +427,61 @@ test "a tone makes what is below lighter or darker, inside of its shape" (sim: t
     testing::expect((s.pixel(6, 1) & 0xFF) == 128)
 }
 
+// Light becomes 0.2 and a half of what it was, in a room of 4 points.
+fn (m: mut Maker)->pale_ink() {
+    m->words([5, 1, 4, n(1.0), n(0.2), n(0.5), 0, 0, 0, 0, 0])
+    m->words([n(0.0), n(0.0), n(4.0), n(4.0)])
+}
+
+test "a shape may be filled with what lies below it" (sim: testing::World) {
+    var m = Maker.new(16, 8, 1.0)
+    m->grey_box(0.5, 0.0, 0.0, 16.0, 8.0)
+    // Half opaque, and wider than the room that it looks at
+    m->begin(8)
+    m->words([0, 0, n(0.5)])
+    m->pale_ink()
+    m->words([0, n(0.0), n(0.0), n(6.0), n(6.0)])
+    m->end()
+    // Twice, in a layer: the second one sees what the first one left.
+    m->op(5, [0, n(1.0), 0, 0])
+    for _ in 0..<2 {
+        m->begin(8)
+        m->words([0, 0, n(1.0), 5, 1, 4, n(1.0), n(0.2), n(0.5), 0, 0, 0, 0, 0])
+        m->words([n(10.0), n(0.0), n(4.0), n(4.0)])
+        m->words([0, n(10.0), n(0.0), n(4.0), n(4.0)])
+        m->end()
+    }
+    m->op(2, [])
+    let s: gfx::Surface = m.painted(sim.io())
+    let half: u32 = s.pixel(1, 1) & 0xFF
+    testing::expect(half >= 120 && half <= 122)
+    testing::expect((s.pixel(5, 5) & 0xFF) == half)
+    testing::expect((s.pixel(7, 7) & 0xFF) == 128)
+    let twice: u32 = s.pixel(11, 1) & 0xFF
+    testing::expect(twice >= 107 && twice <= 110)
+}
+
+test "what is turned in space sees what lies behind it" (sim: testing::World) {
+    var m = Maker.new(20, 20, 1.0)
+    m->grey_box(0.5, 0.0, 0.0, 20.0, 20.0)
+    m->red_box(0.0, 0.0, 10.0, 20.0)
+    m->op(6, [n(0.0), n(0.0), n(20.0), n(20.0), n(0.5), 0, n(5.0), 0, n(1.0), 0, 0, 0, n(1.0), 1])
+    // All of the picture, which shows what is between 5 and 15
+    m->begin(7)
+    m->words([1, 4, n(1.0), n(0.2), n(0.5), 0, 0, 0, 0, 0, 0])
+    m->words([0, n(0.0), n(0.0), n(20.0), n(20.0)])
+    m->end()
+    m->op(2, [])
+    let s: gfx::Surface = m.painted(sim.io())
+    let grey: u32 = s.pixel(13, 10)
+    testing::expect((grey & 0xFF) >= 114 && (grey & 0xFF) <= 116)
+    testing::expect((s.pixel(17, 10) & 0xFF) == 128)
+    // Red is darker than half of white, and is lifted more.
+    let red: u32 = s.pixel(7, 10)
+    testing::expect((red & 0xFF) == 255 && ((red >> 8) & 0xFF) > 20 && ((red >> 8) & 0xFF) < 40)
+    testing::expect(s.pixel(2, 10) == 0xFF0000FF)
+}
+
 test "a shadow may leave out what lies under its shape" (sim: testing::World) {
     for hollow in u32(0)..<2 {
         var m = Maker.new(20, 20, 1.0)

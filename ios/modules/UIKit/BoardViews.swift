@@ -283,14 +283,20 @@ extension BoardCoder {
         if let i = image(n, "highlightedImage") { v.highlightedImage = i }
         if let b = n.bool("highlighted") { v.isHighlighted = b }
     }
+    private func blur(_ e: BoardNode) -> UIBlurEffect {
+        let all: [String: UIBlurEffect.Style] = ["extraLight": .extraLight, "light": .light, "dark": .dark, "regular": .regular, "prominent": .prominent, "systemUltraThinMaterial": .systemUltraThinMaterial, "systemThinMaterial": .systemThinMaterial, "systemMaterial": .systemMaterial, "systemThickMaterial": .systemThickMaterial, "systemChromeMaterial": .systemChromeMaterial,
+            "systemUltraThinMaterialLight": .systemUltraThinMaterialLight, "systemThinMaterialLight": .systemThinMaterialLight, "systemMaterialLight": .systemMaterialLight, "systemThickMaterialLight": .systemThickMaterialLight, "systemChromeMaterialLight": .systemChromeMaterialLight,
+            "systemUltraThinMaterialDark": .systemUltraThinMaterialDark, "systemThinMaterialDark": .systemThinMaterialDark, "systemMaterialDark": .systemMaterialDark, "systemThickMaterialDark": .systemThickMaterialDark, "systemChromeMaterialDark": .systemChromeMaterialDark]
+        guard let style = all[e["style"] ?? "light"] else { unready("a blur that is called \(e["style"]!), which \(file.name) has") }
+        return UIBlurEffect(style: style)
+    }
     func read(_ v: UIVisualEffectView) {
         for e in at.kids {
             switch e.tag {
-            case "blurEffect":
-                let all: [String: UIBlurEffect.Style] = ["extraLight": .extraLight, "light": .light, "dark": .dark, "regular": .regular, "prominent": .prominent, "systemUltraThinMaterial": .systemUltraThinMaterial, "systemThinMaterial": .systemThinMaterial, "systemMaterial": .systemMaterial, "systemThickMaterial": .systemThickMaterial, "systemChromeMaterial": .systemChromeMaterial]
-                guard let style = all[e["style"] ?? "light"] else { unready("a blur that is called \(e["style"]!), which \(file.name) has") }
-                v.effect = UIBlurEffect(style: style)
-            case "vibrancyEffect": unready("vibrancy, which a view of \(file.name) has") as Void
+            case "blurEffect": v.effect = blur(e)
+            case "vibrancyEffect":
+                let all: [String: UIVibrancyEffectStyle] = ["label": .label, "secondaryLabel": .secondaryLabel, "tertiaryLabel": .tertiaryLabel, "quaternaryLabel": .quaternaryLabel, "fill": .fill, "secondaryFill": .secondaryFill, "tertiaryFill": .tertiaryFill, "separator": .separator]
+                v.effect = UIVibrancyEffect(blurEffect: e.kid("blurEffect").map(blur) ?? UIBlurEffect(style: .regular), style: all[e["style"] ?? "label"] ?? .label)
             default: break
             }
         }

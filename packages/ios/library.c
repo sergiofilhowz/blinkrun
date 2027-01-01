@@ -2216,6 +2216,9 @@ static const uint8_t modules_UIKit_Lines_swift[] = {
 static const uint8_t modules_UIKit_Looks_swift[] = {
 #embed "../../ios/modules/UIKit/Looks.swift"
 };
+static const uint8_t modules_UIKit_Melting_swift[] = {
+#embed "../../ios/modules/UIKit/Melting.swift"
+};
 static const uint8_t modules_UIKit_MenuMore_swift[] = {
 #embed "../../ios/modules/UIKit/MenuMore.swift"
 };
@@ -3200,6 +3203,7 @@ static const struct {
     {"modules/UIKit/LayoutSpecs.swift", modules_UIKit_LayoutSpecs_swift, sizeof modules_UIKit_LayoutSpecs_swift},
     {"modules/UIKit/Lines.swift", modules_UIKit_Lines_swift, sizeof modules_UIKit_Lines_swift},
     {"modules/UIKit/Looks.swift", modules_UIKit_Looks_swift, sizeof modules_UIKit_Looks_swift},
+    {"modules/UIKit/Melting.swift", modules_UIKit_Melting_swift, sizeof modules_UIKit_Melting_swift},
     {"modules/UIKit/MenuMore.swift", modules_UIKit_MenuMore_swift, sizeof modules_UIKit_MenuMore_swift},
     {"modules/UIKit/Menus.swift", modules_UIKit_Menus_swift, sizeof modules_UIKit_Menus_swift},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift},

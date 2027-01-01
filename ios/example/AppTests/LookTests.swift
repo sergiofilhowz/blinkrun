@@ -56,6 +56,98 @@ import XCTest
         check(p, 190, 400, [255, 56, 60], "half of the way")
         check(p, 210, 400, [0, 136, 255], "the rest")
     }
+    /// Over one colour a material is one colour too, whatever is made of it.
+    func testWhatIsMadeOfAMaterial() {
+        struct Effect: UIViewRepresentable {
+            func makeUIView(context: Context) -> UIVisualEffectView {
+                let v = UIVisualEffectView(effect: UIVibrancyEffect(blurEffect: UIBlurEffect(style: .systemMaterial))), red = UIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
+                red.backgroundColor = .red
+                v.contentView.addSubview(red)
+                return v
+            }
+            func updateUIView(_ v: UIVisualEffectView, context: Context) {}
+        }
+        let y: CGFloat = 400
+        func at(_ x: CGFloat, _ y: CGFloat, _ v: some View) -> some View { v.frame(width: 60, height: 60).position(x: x, y: y) }
+        show(ZStack {
+            Color(red: 0, green: 0.2, blue: 0.6)
+            at(40, y, Rectangle().fill(.thinMaterial))
+            at(110, y, Rectangle().fill(.thinMaterial).opacity(0.5))
+            at(180, y, Rectangle().fill(.thinMaterial.opacity(0.5)))
+            at(260, y, Circle().stroke(.thinMaterial, lineWidth: 20))
+            at(350, y, Text("\u{2014}").font(.system(size: 120, weight: .black)).foregroundStyle(.thinMaterial).fixedSize())
+            at(40, y + 100, Image(systemName: "circle.fill").resizable().foregroundStyle(.thinMaterial))
+            at(110, y + 100, Rectangle().fill(.thinMaterial).rotation3DEffect(.degrees(40), axis: (0, 1, 0)))
+            at(180, y + 100, Effect())
+        }.ignoresSafeArea(), dark: false)
+        let p = screen(), all = p.at(40, y).prefix(3).map(Int.init), half = zip(all, [0, 51, 153]).map { ($0 + $1 + 1) / 2 }
+        XCTAssertGreaterThan(all[0], 100)
+        check(p, 110, y, half, "half of it")
+        check(p, 180, y, half, "an ink that is half of it")
+        check(p, 230, y, all, "a line")
+        check(p, 260, y - 37, all, "the part of a line that lies outside of its shape")
+        check(p, 40, y + 100, all, "a symbol")
+        check(p, 40, y + 75, all, "a symbol's edge, which is a line of its own")
+        check(p, 110, y + 100, all, "one that is turned in space")
+        check(p, 180, y + 100, [0, 0, 0], "what is vibrant has one ink")
+        XCTAssertTrue(stride(from: y - 40, to: y + 40, by: 1).contains { zip(p.at(350, $0), all).allSatisfy { abs(Int($0) - $1) <= 1 } }, "words")
+    }
+    /// Glasses of a container grow together where they are nearer than its spacing, and those of a union wherever they are.
+    func testGlassesThatAreNearAreOne() {
+        struct Pair: View {
+            let gap: CGFloat, union: Bool
+            @Namespace var space
+            var body: some View { HStack(spacing: gap) { ForEach(0..<2) { _ in Color.clear.frame(width: 60, height: 60).glassEffect().glassEffectUnion(id: union ? 1 : nil, namespace: space) } } }
+        }
+        struct Effects: UIViewRepresentable {
+            func makeUIView(context: Context) -> UIVisualEffectView {
+                let e = UIGlassContainerEffect()
+                e.spacing = 20
+                let v = UIVisualEffectView(effect: e)
+                for x in [0, 64] as [CGFloat] { let g = UIVisualEffectView(effect: UIGlassEffect()); g.frame = CGRect(x: x, y: 0, width: 60, height: 60); v.contentView.addSubview(g) }
+                return v
+            }
+            func updateUIView(_ v: UIVisualEffectView, context: Context) {}
+        }
+        show(ZStack {
+            Color(white: 0.25)
+            GlassEffectContainer(spacing: 20) { Pair(gap: 4, union: false) }.position(x: 201, y: 150)
+            GlassEffectContainer(spacing: 20) { Pair(gap: 30, union: false) }.position(x: 201, y: 250)
+            GlassEffectContainer(spacing: 20) { Pair(gap: 30, union: true) }.position(x: 201, y: 350)
+            Pair(gap: 4, union: false).position(x: 201, y: 450)
+            Effects().frame(width: 124, height: 60).position(x: 201, y: 550)
+        }.ignoresSafeArea(), dark: false)
+        let p = screen()
+        func isGlass(_ x: CGFloat, _ y: CGFloat) -> Bool { p.at(x, y)[0] > 120 }
+        for y in [150, 250, 350, 450, 550] as [CGFloat] { XCTAssertTrue(isGlass(165, y), "\(y)") }
+        XCTAssertTrue(isGlass(201, 150), "a neck between two that are near")
+        XCTAssertFalse(isGlass(201, 130), "which is no higher than they are")
+        XCTAssertFalse(isGlass(201, 250), "too far")
+        XCTAssertTrue(isGlass(201, 350) && isGlass(201, 325), "one piece")
+        XCTAssertFalse(isGlass(201, 450), "without a container")
+        XCTAssertTrue(isGlass(201, 550), "UIKit's")
+        XCTAssertFalse(isGlass(141, 522), "glass has round ends by itself")
+    }
+    /// The styles that have a name, and the levels below them.
+    func testStylesByName() throws {
+        func ink(_ s: some ShapeStyle, _ dark: Bool) throws -> [UInt8] {
+            let r = ImageRenderer(content: Rectangle().fill(s).frame(width: 4, height: 4).tint(.orange).foregroundStyle(.green, .purple).environment(\.colorScheme, dark ? .dark : .light))
+            return Pixels(try XCTUnwrap(r.uiImage)).at(2, 2)
+        }
+        for dark in [false, true] {
+            func same(_ a: some ShapeStyle, _ b: UIColor, _ what: String) throws { XCTAssertEqual(try ink(a, dark), try ink(Color(uiColor: b), dark), what) }
+            try same(.fill, .systemFill, "fill")
+            try same(.fill.secondary, .secondarySystemFill, "the second fill")
+            try same(.fill.quaternary, .quaternarySystemFill, "the fourth fill")
+            try same(.background.secondary, .secondarySystemBackground, "the second ground")
+            try same(.placeholder, .placeholderText, "a hint")
+            try same(.link, .link, "a link")
+            try same(.windowBackground, .systemBackground, "a window")
+            try same(.selection, .systemOrange, "what is chosen")
+            try same(.foreground.secondary, .systemPurple, "the second of two that were said")
+            try same(Color.red.secondary, .systemRed.withAlphaComponent(0.5), "a level below a colour")
+        }
+    }
     func testAListOfCards() {
         for dark in [false, true] {
             show(List(0..<3) { Text("Row \($0)") }, dark: dark)

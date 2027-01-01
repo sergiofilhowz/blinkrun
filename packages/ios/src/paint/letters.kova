@@ -67,7 +67,7 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
     var words = List<u32>.new()
     var hash: u64 = 0
     var spot: ?Spot = null
-    if paint.smooth {
+    if paint.smooth && !h.sees {
         spot = spot_of(h.painter.matrix())
     }
     if spot != null {
