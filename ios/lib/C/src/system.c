@@ -875,30 +875,32 @@ long fpathconf(int file, int what) {
 // ---- who ----
 
 static struct passwd someone;
-static char someone_is[1024];
+static char someone_is[256];
 
+// Whoever runs this is `mobile`, as on an iPhone; in Apple's simulator nobody has the number that an app runs under, nor that
+// name. `Darwin/Folders.swift` says the same.
 static int entry(uid_t id, const char *name, struct passwd *to, char *room, size_t n, struct passwd **out) {
+    static const struct { uid_t id; const char *text[6]; } all[] = {
+        {0, {"root", "*", "", "System Administrator", "/var/root", "/bin/sh"}},
+        {(uid_t)-2, {"nobody", "*", "", "Unprivileged User", "/var/empty", "/usr/bin/false"}},
+        {0, {"mobile", "*", "", "Mobile User", "/var/mobile", "/bin/sh"}},
+    };
     *out = 0;
-    int file = open("/etc/passwd", O_RDONLY | O_CLOEXEC);
-    if (file < 0) return 0;
-    FILE *f = fdopen(file, "r");
-    int wrong = 0;
-    while (!*out && !wrong && fgets(room, n > 1 << 20 ? 1 << 20 : (int)n, f)) {
-        char *part[7] = {room}, *at = room;
-        int k = 1;
-        for (; *at && *at != '\n'; at++) {
-            if (*at == ':' && k < 7) *at = 0, part[k++] = at + 1;
-        }
-        if (k < 7) continue;
-        if (!*at && at == room + n - 1) wrong = ERANGE;
-        *at = 0;
-        if (name ? strcmp(name, part[0]) : (uid_t)atol(part[2]) != id) continue;
-        *to = (struct passwd){part[0], part[1], (uid_t)atol(part[2]), (gid_t)atol(part[3]), 0,
-                              at, part[4], part[5], part[6], 0};
-        *out = to;
+    uid_t me = getuid();
+    int k = 0;
+    while (k < 3 && (name ? strcmp(name, all[k].text[0]) : id != (k == 2 ? me : all[k].id))) k++;
+    if (k == 3 || (k == 2 && getenv("SIMULATOR_UDID"))) return 0;
+    char *part[6];
+    for (int i = 0; i < 6; i++) {
+        size_t size = strlen(all[k].text[i]) + 1;
+        if (size > n) return ERANGE;
+        part[i] = memcpy(room, all[k].text[i], size);
+        room += size;
+        n -= size;
     }
-    fclose(f);
-    return *out ? 0 : wrong;
+    *to = (struct passwd){part[0], part[1], k == 2 ? me : all[k].id, k == 2 ? getgid() : (gid_t)all[k].id, 0, part[2], part[3], part[4], part[5], 0};
+    *out = to;
+    return 0;
 }
 
 int getpwuid_r(uid_t id, struct passwd *to, char *room, size_t n, struct passwd **out) {

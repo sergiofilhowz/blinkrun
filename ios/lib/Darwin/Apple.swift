@@ -154,7 +154,7 @@ public func sysctlbyname(_ name: String, _ out: UnsafeMutableRawPointer!, _ size
     }
     switch name {
     case "hw.machine": return text("arm64")
-    case "hw.model", "hw.product": return text("iPhone18,1")
+    case "hw.model", "hw.product": return text("iPhone18,3")
     case "hw.ncpu", "hw.activecpu", "hw.logicalcpu", "hw.logicalcpu_max", "hw.physicalcpu", "hw.physicalcpu_max": return number(6, 4)
     case "hw.memsize": return number(8 << 30, 8)
     case "hw.pagesize", "hw.pagesize32": return number(16384, 8)
@@ -170,7 +170,7 @@ public func sysctlbyname(_ name: String, _ out: UnsafeMutableRawPointer!, _ size
     case "kern.osrelease": return text("27.2.0")
     case "kern.osrevision": return number(199_506, 4)
     case "kern.version": return text("Darwin Kernel Version 27.2.0")
-    case "kern.osversion": return text("24C100")
+    case "kern.osversion": return text("24C52")
     case "kern.osproductversion": return text("27.2")
     case "kern.hostname": return text("iPhone")
     case "kern.argmax": return number(1 << 20, 4)
