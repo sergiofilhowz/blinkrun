@@ -121,7 +121,7 @@ extension CTFont {
     }
     func widerKern(_ a: UInt32, _ b: UInt32) -> CGFloat {
         guard a < 0x80, b < 0x80 else { return 0 }
-        func of(_ i: Int?) -> CGFloat { i.map { CGFloat(Widths.pairs[$0][UInt16(a) << 8 | UInt16(b)] ?? 0) / 1024 } ?? Letters.pairs[a << 16 | b].map { CGFloat($0[0]) / 2048 } ?? 0 }
+        func of(_ i: Int?) -> CGFloat { i.map { CGFloat(Widths.pairs[$0][UInt16(a) << 8 | UInt16(b)] ?? 0) / 1024 } ?? Pairs.system(a, b) { $0 == 0 ? 1 : 0 } / 2048 }
         let s = steps
         return of(s.a) + (of(s.b) - of(s.a)) * s.part
     }

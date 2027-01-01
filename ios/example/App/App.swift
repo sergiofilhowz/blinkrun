@@ -57,9 +57,9 @@ struct ExampleApp: App {
             switch screen {
             case "asking": AskingView()
             case "rows": RowsView()
+            case "audited": AuditedView().ignoresSafeArea()
             case "page": PageView().ignoresSafeArea()
             case "browsing": BrowsingView()
-            case "audited": AuditedView().ignoresSafeArea()
             default: NavigationStack { BasketView(basket: basket) }
             }
         }

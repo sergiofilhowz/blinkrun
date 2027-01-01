@@ -712,3 +712,45 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
 public func _macro_colorLiteral(red r: Float, green g: Float, blue b: Float, alpha a: Float) -> UIColor { UIColor(red: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a)) }
 @_disfavoredOverload public func _macro_colorLiteral(red r: Float, green g: Float, blue b: Float, alpha a: Float) -> CGColor { CGColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a)) }
 public func _macro_imageLiteral(resourceName n: String) -> UIImage { guard let i = UIImage(named: n) else { fatalError("Unexpectedly found nil while unwrapping an Optional value: there is no picture \(n)") }; return i }
+
+/// Points, sizes and the like as texts, as an archive has them
+extension NSCoder {
+    private class func text(_ all: [CGFloat]) -> String { all.map { String(format: "%.17g", Double($0)) == String(format: "%.0f", Double($0)) ? String(format: "%.0f", Double($0)) : "\(Double($0))" }.joined(separator: ", ") }
+    public class func string(for p: CGPoint) -> String { "{\(text([p.x, p.y]))}" }
+    public class func string(for s: CGSize) -> String { "{\(text([s.width, s.height]))}" }
+    public class func string(for v: CGVector) -> String { "{\(text([v.dx, v.dy]))}" }
+    public class func string(for r: CGRect) -> String { "{\(string(for: r.origin)), \(string(for: r.size))}" }
+    public class func string(for o: UIOffset) -> String { "{\(text([o.horizontal, o.vertical]))}" }
+    public class func string(for i: UIEdgeInsets) -> String { "{\(text([i.top, i.left, i.bottom, i.right]))}" }
+    public class func string(for i: NSDirectionalEdgeInsets) -> String { "{\(text([i.top, i.leading, i.bottom, i.trailing]))}" }
+    public class func string(for t: CGAffineTransform) -> String { "[\(text([t.a, t.b, t.c, t.d, t.tx, t.ty]))]" }
+    /// What isn't such a text is all zeros.
+    private class func numbers(_ s: String, _ n: Int) -> [CGFloat] { let all = s.split { !"0123456789.-+e".contains($0) }.map { CGFloat(Double($0) ?? 0) }; return all.count == n ? all : Array(repeating: 0, count: n) }
+    public class func cgPoint(for s: String) -> CGPoint { let n = numbers(s, 2); return CGPoint(x: n[0], y: n[1]) }
+    public class func cgSize(for s: String) -> CGSize { let n = numbers(s, 2); return CGSize(width: n[0], height: n[1]) }
+    public class func cgVector(for s: String) -> CGVector { let n = numbers(s, 2); return CGVector(dx: n[0], dy: n[1]) }
+    public class func cgRect(for s: String) -> CGRect { let n = numbers(s, 4); return CGRect(x: n[0], y: n[1], width: n[2], height: n[3]) }
+    public class func uiOffset(for s: String) -> UIOffset { let n = numbers(s, 2); return UIOffset(horizontal: n[0], vertical: n[1]) }
+    public class func uiEdgeInsets(for s: String) -> UIEdgeInsets { let n = numbers(s, 4); return UIEdgeInsets(top: n[0], left: n[1], bottom: n[2], right: n[3]) }
+    public class func nsDirectionalEdgeInsets(for s: String) -> NSDirectionalEdgeInsets { let n = numbers(s, 4); return NSDirectionalEdgeInsets(top: n[0], leading: n[1], bottom: n[2], trailing: n[3]) }
+    public class func cgAffineTransform(for s: String) -> CGAffineTransform { let n = numbers(s, 6); return CGAffineTransform(a: n[0], b: n[1], c: n[2], d: n[3], tx: n[4], ty: n[5]) }
+}
+extension CTFont {
+    /// What a language's letters need over and under the lines of a text style besides the usual: points at each size, and how much of a line then stands over its foot.
+    private nonisolated static let needs: [(of: Set<String>, most: [(CGFloat, CGFloat)], over: CGFloat)] = [
+        (["ar", "fa", "ps", "ckb", "ug", "sd", "or", "ta", "ml", "vi"], [(22, 2), (28, 4), (34, 2)], 0.7565),
+        (["hi", "mr", "ne", "sa", "bn", "as", "pa", "gu", "th", "lo"], [(15, 3), (16, 4), (20, 4), (22, 6), (28, 8), (34, 8)], 0.7565),
+        (["te", "kn", "bo", "dz", "my", "km"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.7565),
+        (["ur", "ks"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.746),
+        (["si", "hy"], [(0, 0), (100, 13.45)], 0.7512),
+    ]
+    nonisolated func room(for language: String) -> (up: CGFloat, down: CGFloat)? {
+        guard isOfStyle, let n = Self.needs.first(where: { $0.of.contains(language) }) else { return nil }
+        var add = Self.between(size, n.most)
+        // All of a line is said, so nearer lines need more.
+        if let s = descriptor.attributes[CTFontDescriptor.usage] as? String { add += CTFont.room(ofStyle: s) * size - leadingOfFile }
+        guard add > 0 else { return nil }
+        let high = ascentOfFile + descentOfFile + add, up = high * (language != "si" && language != "hy" && weight > 0.25 ? 0.753 : n.over)
+        return (up - ascentOfFile, high - up - descentOfFile)
+    }
+}

@@ -112,7 +112,7 @@ extension UIWindow {
         case .keyboardReturnOrEnter, .keypadEnter: input.insertText("\n")
         case .keyboardEscape: break
         case .keyboardTab: if !(first is UITextField) { input.insertText("\t") }
-        default: if !k.characters.isEmpty, !held.contains(.control) { input.insertText(k.characters) }
+        default: if !k.characters.isEmpty, !held.contains(.control) { input.insertText(held.isEmpty && Keyboard.writesLarge ? k.characters.uppercased() : k.characters) }
         }
     }
     /// Who has a finger that lands. What moves by itself and stops for it has it already.

@@ -44,6 +44,19 @@ import XCTest
     func testWhatIsNoSoundIsRefused() {
         XCTAssertThrowsError(try AVAudioPlayer(contentsOf: place("m4a"))) { XCTAssertEqual(($0 as NSError).code, 2003334207) }
         XCTAssertThrowsError(try AVAudioPlayer(data: Data("words".utf8))) { XCTAssertEqual(($0 as NSError).code, 1954115647) }
+        XCTAssertThrowsError(try AVAudioPlayer(data: Data())) { XCTAssertEqual(($0 as NSError).code, -39) }
+        XCTAssertThrowsError(try AVAudioRecorder(url: place("m4a"), settings: [AVFormatIDKey: 1])) { XCTAssertEqual(($0 as NSError).code, 1718449215) }
+    }
+    func testWhatARecorderSaysOfItsFile() throws {
+        let u = place("caf"), r = try AVAudioRecorder(url: u, settings: [:])
+        XCTAssertTrue(r.prepareToRecord())
+        XCTAssertEqual(try Data(contentsOf: u).count, 4096)
+        XCTAssertEqual(r.settings[AVSampleRateKey] as? Int, 48000); XCTAssertEqual(r.settings[AVNumberOfChannelsKey] as? Int, 1); XCTAssertEqual(r.settings[AVLinearPCMBitDepthKey] as? Int, 16)
+        r.stop()
+        XCTAssertEqual(try AVAudioPlayer(contentsOf: u).duration, 0)
+        // Where there is no folder there is nothing to begin with.
+        let no = try AVAudioRecorder(url: FileManager.default.temporaryDirectory.appendingPathComponent("nowhere/a.m4a"), settings: [:])
+        XCTAssertFalse(no.prepareToRecord()); XCTAssertTrue(no.settings.isEmpty); XCTAssertFalse(no.deleteRecording())
     }
     func testWhatIsRecordedIsAsLongAsItRan() async throws {
         for (end, kind) in [("wav", kAudioFormatLinearPCM), ("m4a", kAudioFormatMPEG4AAC)] {

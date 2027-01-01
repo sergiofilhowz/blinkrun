@@ -15,6 +15,10 @@
     func look(_ host: Host) {}
     /// Whether it is an action of the app's: of several, what was said first of a view is done first, and what is inside before what is around it.
     var acts: Bool { false }
+    /// Whether it reads how large something is, and so hears of each room that a new screen has.
+    var measures: Bool { false }
+    /// Whether the app hears of it once all have heard that they came, the last of all first.
+    var isTold: Bool { false }
     var isShown: Bool { false }
     /// The screen that it is on goes.
     func leaves() {}
@@ -136,6 +140,8 @@ final class KeptNode<Content: View>: Node {
     override func again() { waiting = false; if now == .willAppear { phase(.identity) } else { doing?.again() } }
     func settle(_ h: Host) { doing?.settle(h) }
     var acts: Bool { doing?.acts == true }
+    var measures: Bool { doing?.measures == true }
+    var isTold: Bool { doing?.isTold == true }
     var isShown: Bool { doing?.isShown == true }
     var tells: Bool { name == "onChange" }
     override func ended() { doing?.ended() }
@@ -147,8 +153,8 @@ final class KeptNode<Content: View>: Node {
     }
 }
 /// `tells` of a value that changed, not that a view came or went.
-@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
-extension Settling { var acts: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
+@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get }; var measures: Bool { get }; var isTold: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
+extension Settling { var acts: Bool { false }; var measures: Bool { false }; var isTold: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
 extension KeptNode: Settling {}
 extension KeptNode: Phased {
     func phase(_ p: TransitionPhase) {
@@ -255,8 +261,8 @@ final class Marked: Around {
     }
 }
 private let marks: Set<String> = [
-    "tabRole", "labelled", "toggled", "badged", "glassed", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
-    "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
+    "tabRole", "labelled", "toggled", "badged", "glassed", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
+    "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "luminanceToAlpha", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace", "containerShape",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
@@ -424,6 +430,7 @@ final class WithPreference<K: PreferenceKey, V: View>: Doing {
 final class Measures<T: Equatable>: Doing {
     let of: (GeometryProxy) -> T, tell_: (T, T) -> Void
     private var was: T?
+    override var measures: Bool { true }
     private weak var box: Box?
     nonisolated init(_ of: @escaping (GeometryProxy) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
     override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box) = (old.was, old.box) } }

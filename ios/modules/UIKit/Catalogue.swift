@@ -33,6 +33,7 @@ import Foundation
                 continue
             }
             let kind = String(n[n.index(after: dot)...]), key = kind + ":" + before + n[..<dot]
+            if kind == "spriteatlas" { take(f + "/" + n, before); continue }
             if ["imageset", "colorset", "dataset", "symbolset"].contains(kind), places[key] == nil { places[key] = f + "/" + n }
         }
     }

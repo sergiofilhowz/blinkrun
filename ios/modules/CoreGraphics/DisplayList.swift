@@ -21,6 +21,8 @@ public enum Ink {
     case angular([Stop], CGPoint, CGFloat, CGAffineTransform = .identity)
     /// A picture that repeats, from its px to the space of the shape.
     case tiles(CGImage, CGAffineTransform)
+    /// What was painted so far, through filters that see it mirrored at the edges of a room.
+    case below([ListFilter], CGRect)
 }
 public enum ListFilter {
     case blur(CGFloat), colors([CGFloat]), shadow(CGSize, CGFloat, CGColor), luminance, tone(ListTone)
@@ -158,6 +160,7 @@ public final class DisplayList: @unchecked Sendable {
         case .radial(let stops, let a, let r, let b, let s, let before, let after, let t): words.append(2); put(a.x, a.y, r); put(b.x, b.y, s); rest(stops, before, after, t)
         case .angular(let stops, let c, let from, let t): words.append(3); put(c.x, c.y, from); rest(stops, true, true, t)
         case .tiles(let image, let t): words += [4, name(image), 2]; put(t)
+        case .below(let filters, let room): words.append(5); put(filters); put(room)
         }
     }
     private func put(_ all: [ListFilter]) {
@@ -185,16 +188,24 @@ public final class DisplayList: @unchecked Sendable {
     }
     private func name(_ image: CGImage) -> UInt32 { let id = image.listNumber; images[id] = image; return id }
 
-    public func save() { open += 1; op(1) {} }
-    public func restore() { open -= 1; if groups.last == open { groups.removeLast() }; op(2) {} }
-    public func transform(_ t: CGAffineTransform) { if !t.isIdentity { op(3) { put(t) } } }
+    /// Somebody who wants to know where things are as they are drawn.
+    public private(set) var follower: AnyObject?
+    private var stands: [(CGAffineTransform, CGFloat)] = []
+    public func follow(_ f: AnyObject) { (follower, stands) = (f, [(.identity, 1)]) }
+    /// From the space that is here now to that of the list, and how opaque it is, for who follows it.
+    public var standing: (CGAffineTransform, CGFloat) { stands.last ?? (.identity, 1) }
+    private func stand(_ share: CGFloat = 1) { if let (t, k) = stands.last { stands.append((t, k * share)) } }
+
+    public func save() { open += 1; stand(); op(1) {} }
+    public func restore() { open -= 1; if stands.count > 1 { stands.removeLast() }; if groups.last == open { groups.removeLast() }; op(2) {} }
+    public func transform(_ t: CGAffineTransform) { if !t.isIdentity { if let n = stands.last { stands[stands.count - 1].0 = t.concatenating(n.0) }; op(3) { put(t) } } }
     /// What comes now is turned over from side to side in this room.
     public func mirror(in r: CGRect) { transform(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: r.minX + r.maxX, ty: 0)) }
     public func clip(_ s: Outline, _ rule: CGPathFillRule = .winding, smooth: Bool = true) { op(4) { put(rule); if !smooth { words[words.count - 1] |= 0x100 }; put(s) } }
     /// What follows until `restore` is drawn by itself, and laid down as a whole.
-    public func layer(opacity: CGFloat = 1, blend: CGBlendMode = .normal, bounds: CGRect? = nil, filters: [ListFilter] = []) { groups.append(open); open += 1; op(5) { put(blend); put(opacity); words.append(bounds == nil ? 0 : 1); if let bounds { put(bounds) }; put(filters) } }
+    public func layer(opacity: CGFloat = 1, blend: CGBlendMode = .normal, bounds: CGRect? = nil, filters: [ListFilter] = []) { groups.append(open); open += 1; stand(opacity); op(5) { put(blend); put(opacity); words.append(bounds == nil ? 0 : 1); if let bounds { put(bounds) }; put(filters) } }
     /// What follows until `restore` is drawn on a picture with these bounds, and that is laid down through a matrix of three rows.
-    public func turned(_ bounds: CGRect, _ m: [CGFloat], smooth: Bool = true) { groups.append(open); open += 1; op(6) { put(bounds); for x in m { put(x) }; words.append(smooth ? 1 : 0) } }
+    public func turned(_ bounds: CGRect, _ m: [CGFloat], smooth: Bool = true) { groups.append(open); open += 1; stand(); op(6) { put(bounds); for x in m { put(x) }; words.append(smooth ? 1 : 0) } }
     public func backdrop(_ filters: [ListFilter], in s: Outline, _ rule: CGPathFillRule = .winding) { op(7) { put(filters); put(rule); put(s) } }
     public func glass(_ g: ListGlass, in s: Outline) { op(14) { put(g.wide, g.narrow, g.share, g.tone.chroma, g.soft); for x in g.tone.curve + g.tone.add { put(x) }; put(g.reach, g.bend, g.line, g.glow, g.side, g.cap); words.append(g.open ? 1 : 0); put(s) } }
     public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }

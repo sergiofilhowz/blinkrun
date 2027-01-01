@@ -1,0 +1,277 @@
+// What an iPhone takes for a word in Thai, Chinese and Japanese. Its own words aren't to be had:
+// these are the nearest free ones, and agree with it in nine of ten places (`cmd/trees` says which
+// they are). Lines are another matter: they end by ICU's words, and between any two letters of Han.
+
+import std::math
+import text::trees
+import text::unicode
+import text::utf16
+
+// As much as no way through a text costs.
+const DEAR: i64 = 1 << 60
+
+// A word costs this much; of two ways that cost the same, the one with longer words is taken.
+const WORD: i64 = 1 << 16
+
+// The cheapest way to each place of a stretch of letters.
+struct Ways {
+    costs: List<i64>,
+    from: List<usize>,
+}
+
+fn Ways.new(n: usize) Ways {
+    var w = Ways{ costs: List<i64>.filled(n + 1, DEAR), from: List<usize>.filled(n + 1, 0) }
+    w.costs[0] = 0
+    return w
+}
+
+fn (w: mut Ways)->try_word(from: usize, to: usize, price: i64) {
+    let long = i64(to - from)
+    let cost: i64 = w.costs[from] + price * WORD - long * long
+    if cost < w.costs[to] {
+        w.costs[to] = cost
+        w.from[to] = from
+    }
+}
+
+// Where its words meet.
+fn (w: Ways).meetings() List<usize> {
+    var out = List<usize>.new()
+    var at: usize = w.from[w.from.len() - 1]
+    for at > 0 {
+        out->push(at)
+        at = w.from[at]
+    }
+    out->reverse()
+    return out
+}
+
+// No word of Thai begins with one of these: marks, and signs that end a shortened or a repeated
+// word.
+fn goes_on_thai(c: u16) bool {
+    return (
+        unicode::is_mark(u32(c))
+        || c == 0xE30
+        || c == 0xE32
+        || c == 0xE33
+        || c == 0xE45
+        || c == PAIYANNOI
+        || c == MAIYAMOK
+    )
+}
+
+// The fewest words that a stretch of Thai can be.
+fn divide_thai(text: []u16) List<usize> {
+    let all: [2]trees::Tree = [trees::Tree.of(trees::THAI), trees::Tree.of(trees::MORE_THAI)]
+    var ways = Ways.new(text.len())
+    for from in 0..<text.len() {
+        if ways.costs[from] == DEAR {
+            continue
+        }
+        for tree in all {
+            var node: usize = 0
+            for at in from..<text.len() {
+                node = tree.next(node, tree.sign(u32(text[at])))
+                if node == 0 {
+                    break
+                }
+                if tree.ends(node) {
+                    var to: usize = at + 1
+                    for to < text.len() && (text[to] == PAIYANNOI || text[to] == MAIYAMOK) {
+                        to += 1
+                    }
+                    if to == text.len() || !goes_on_thai(text[to]) {
+                        ways->try_word(from, to, 1)
+                    }
+                }
+            }
+        }
+        // What is no word is better one than many.
+        for to in (from + 1)..=math::min(text.len(), from + 30) {
+            if to == text.len() || !goes_on_thai(text[to]) {
+                ways->try_word(from, to, 1 + 3 * i64(to - from))
+            }
+        }
+    }
+    return ways.meetings()
+}
+
+// A letter that isn't known to be a word costs as much as the rarest one.
+const UNKNOWN: i64 = 13
+
+// The likeliest words of a stretch of Han, each as likely as it is often.
+fn divide_chinese(text: []u32) List<usize> {
+    let tree = trees::Tree.of(trees::CHINESE)
+    var ways = Ways.new(text.len())
+    for from in 0..<text.len() {
+        ways->try_word(from, from + 1, UNKNOWN)
+        var node: usize = 0
+        for at in from..<math::min(text.len(), from + 4) {
+            let c: u32 = text[at]
+            if (c < 0x4E00 || c >= 0xA000) && c != 0x3005 && c != 0x3007 {
+                break
+            }
+            for sign in trees::signs_of_han(u16(c)) {
+                node = tree.next(node, tree.sign(u32(sign) + 1))
+                if node == 0 {
+                    break
+                }
+            }
+            if node == 0 {
+                break
+            }
+            let last: ?u8 = tree.last(node)
+            if last != null {
+                let rare = i64(tree.letter(last)) - i64(trees::HAN_SIGNS)
+                if rare > 0 {
+                    ways->try_word(from, at + 1, rare)
+                }
+            }
+        }
+    }
+    return ways.meetings()
+}
+
+// 一二三四五六七八九十百千万億兆
+const NUMBERS: [15]u32 = [
+    0x4E00,
+    0x4E8C,
+    0x4E09,
+    0x56DB,
+    0x4E94,
+    0x516D,
+    0x4E03,
+    0x516B,
+    0x4E5D,
+    0x5341,
+    0x767E,
+    0x5343,
+    0x4E07,
+    0x5104,
+    0x5146,
+]
+
+// The kind of a letter: a number, another letter of Han, one of Hiragana or Katakana, a Latin one,
+// a digit or anything else.
+fn kind_of(c: u32) u16 {
+    for number in NUMBERS {
+        if c == number {
+            return u16('M')
+        }
+    }
+    match c {
+        0x4E00..=0x9FA0, 0x3005, 0x3006, 0x30F5, 0x30F6 => return u16('H')
+        0x3041..=0x3093 => return u16('I')
+        0x30A1..=0x30F4, 0x30FC, 0xFF70..=0xFF9E => return u16('K')
+        0x41..=0x5A, 0x61..=0x7A, 0xFF21..=0xFF3A, 0xFF41..=0xFF5A => return u16('A')
+        0x30..=0x39, 0xFF10..=0xFF19 => return u16('N')
+        _ => return u16('O')
+    }
+}
+
+// Whether a word ends before the letter `at` of a text, as TinySegmenter says it; `ended` is
+// whether one did at the three places before.
+fn ends_japanese(text: []u32, at: usize, ended: [3]u16) bool {
+    var letters: [6]u16 = [0, 0, 0, 0, 0, 0]
+    var kinds: [6]u16 = [0, 0, 0, 0, 0, 0]
+    for i in 0..<6 {
+        kinds[i] = u16('O')
+        if at + i < 3 {
+            letters[i] = trees::NOTHING + u16(3 - at - i)
+        } else if at + i - 3 >= text.len() {
+            letters[i] = trees::NOTHING + 5 + u16(at + i - 3 - text.len())
+        } else {
+            let c: u32 = text[at + i - 3]
+            letters[i] = u16(math::min(c, 0xFFFF))
+            kinds[i] = kind_of(c)
+        }
+    }
+    var sum: i32 = -332
+    var kind: usize = 0
+    for i in 0..<3 {
+        sum += trees::weight(kind + i, [ended[i]])
+    }
+    sum += trees::weight(3, [ended[0], ended[1]]) + trees::weight(4, [ended[1], ended[2]])
+    kind = 5
+    for what in [letters, kinds] {
+        for i in 0..<6 {
+            sum += trees::weight(kind + i, what[i..=i])
+        }
+        for i in 0..<3 {
+            sum += trees::weight(kind + 6 + i, what[(i + 1)..=(i + 2)])
+        }
+        for i in 0..<4 {
+            sum += trees::weight(kind + 9 + i, what[i..=(i + 2)])
+        }
+        kind += 13
+    }
+    for i in 0..<3 {
+        sum += trees::weight(kind + i, [ended[i], kinds[i]])
+    }
+    sum += trees::weight(kind + 3, [ended[1], kinds[1], kinds[2]])
+    sum += trees::weight(kind + 4, [ended[1], kinds[2], kinds[3]])
+    sum += trees::weight(kind + 5, [ended[2], kinds[1], kinds[2]])
+    sum += trees::weight(kind + 6, [ended[2], kinds[2], kinds[3]])
+    sum += trees::weight(kind + 7, [ended[1], kinds[0], kinds[1], kinds[2]])
+    sum += trees::weight(kind + 8, [ended[1], kinds[1], kinds[2], kinds[3]])
+    sum += trees::weight(kind + 9, [ended[2], kinds[0], kinds[1], kinds[2]])
+    sum += trees::weight(kind + 10, [ended[2], kinds[1], kinds[2], kinds[3]])
+    return sum > 0
+}
+
+fn is_eastern(class: u8) bool {
+    return class == IDEOGRAPH || class == HIRAGANA_WORD || class == WB_KATAKANA
+}
+
+// The pieces of a text of Han and kana that words begin with. It is Japanese if there is any kana.
+fn eastern_starts(units: []u16, pieces: []Piece) List<bool> {
+    var out = List<bool>.filled(pieces.len(), false)
+    var is_japanese: bool = false
+    var is_any: bool = false
+    for piece in pieces {
+        is_any = is_any || is_eastern(piece.class)
+        is_japanese = is_japanese || piece.class == HIRAGANA_WORD || piece.class == WB_KATAKANA
+    }
+    if !is_any {
+        return out
+    }
+    var letters = List<u32>.new()
+    var at: usize = 0
+    for piece in pieces {
+        letters->push(utf16::code_point_at(units, at))
+        at = piece.end
+    }
+    var from: usize = 0
+    for from < pieces.len() {
+        if !is_eastern(pieces[from].class) {
+            from += 1
+            continue
+        }
+        var to: usize = from + 1
+        for to < pieces.len() && is_eastern(pieces[to].class) {
+            to += 1
+        }
+        out[from] = true
+        if is_japanese {
+            // At the start of a text nothing is known of what was before.
+            var ended: [3]u16 = [u16('O'), u16('O'), u16('B')]
+            if from == 0 {
+                ended = [u16('U'), u16('U'), u16('U')]
+            }
+            for i in (from + 1)..<to {
+                out[i] = ends_japanese(letters, i, ended)
+                var now = u16('O')
+                if out[i] {
+                    now = u16('B')
+                }
+                ended = [ended[1], ended[2], now]
+            }
+        } else {
+            for one in divide_chinese(letters[from..<to]) {
+                out[from + one] = true
+            }
+        }
+        from = to
+    }
+    return out
+}

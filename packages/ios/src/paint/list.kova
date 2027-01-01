@@ -61,6 +61,12 @@ pub struct Header {
     pub flags: u32,
 }
 
+// Where a paint shows what lies below it, and how far from there it looks.
+struct Looked {
+    room: raster::Rect,
+    spread: f32,
+}
+
 // The words of one operation. Reading past them gives zeros and is noted, so that who reads asks
 // once, at the end.
 struct Reader {
@@ -68,6 +74,8 @@ struct Reader {
     at: usize,
     end: usize,
     bad: bool,
+    // Of the last paint that was skipped
+    sees: ?Looked,
 }
 
 fn Reader.over(bytes: []u8) Reader {
@@ -81,7 +89,7 @@ fn Reader.over(bytes: []u8) Reader {
         }
     }
     let end: usize = words.len()
-    return Reader{ words: own words, at: 0, end: end, bad: bytes.len() % 4 != 0 }
+    return Reader{ words: own words, at: 0, end: end, bad: bytes.len() % 4 != 0, sees: null }
 }
 
 fn (r: mut Reader)->word() u32 {
