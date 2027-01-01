@@ -25,9 +25,10 @@
     var others: [Node] { [] }
 }
 /// The values of two modifiers of the same name.
-func alikeAll(_ a: [Any], _ b: [Any]) -> Bool {
+func alikeAll(_ a: [Any], _ b: [Any]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { alikeAny($0, $1) } }
+func alikeAny(_ a: Any, _ b: Any) -> Bool {
     func one<T>(_ x: T, _ y: Any) -> Bool { (y as? T).map { alike(x, $0) } ?? false }
-    return a.count == b.count && zip(a, b).allSatisfy { one($0, $1) }
+    return one(a, b)
 }
 
 final class KeptNode<Content: View>: Node {
@@ -114,7 +115,7 @@ private let afterwards: Set<String> = ["accessibilityFocused"]
 
 /// Said for all the views inside, by the modifier's name.
 extension EnvironmentValues {
-    subscript(told name: String) -> [Any]? { get { told[name] } set { if let v = newValue, let was = told[name], alikeAll(v, was) { return }; told[name] = newValue; stamp = Self.next() } }
+    subscript(told name: String) -> [Any]? { get { told[name] } set { if let v = newValue { if let was = told[name], alikeAll(v, was) { return } } else if told[name] == nil { return }; told[name] = newValue; changed(acts: Self.tellingWhatToDo.contains(name)) } }
     func told<T>(_ name: String, _ i: Int = 0) -> T? { told[name].flatMap { i < $0.count ? $0[i] as? T : nil } }
 }
 private let inherited: Set<String> = [

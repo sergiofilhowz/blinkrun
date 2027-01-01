@@ -13,6 +13,54 @@ import XCTest
     private func wait(_ s: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
 
     private func picture() -> Data { UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) } }
+    /// What is beside a change is neither asked for nor measured again, though what goes down to it was said again: what it looks
+    /// like, what it does, and where a value is that it may change.
+    func testWhatIsBesideAChangeStays() {
+        final class Count { var asked = 0, measured = 0 }
+        struct Sized: Layout {
+            let count: Count
+            func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { count.measured += 1; return subviews[0].sizeThatFits(proposal) }
+            func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews[0].place(at: r.origin, proposal: proposal) }
+        }
+        struct Beside: View {
+            let count: Count
+            @Binding var on: Bool
+            var body: some View { let _ = count.asked += 1; Sized(count: count) { Text("One") } }
+        }
+        struct Both: View {
+            let n: Int, count: Count
+            @State private var on = false
+            var body: some View { VStack { Text(verbatim: "\(n)").frame(width: 100); Beside(count: count, on: $on).environment(\.lineLimit, 2).font(.body).onSubmit {} }.fixedSize() }
+        }
+        let count = Count(), c = UIHostingController(rootView: Both(n: 0, count: count))
+        window.rootViewController = c
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let was = count.measured
+        XCTAssertEqual(count.asked, 1)
+        for n in 1...5 { c.rootView = Both(n: n, count: count); window.layoutIfNeeded() }
+        XCTAssertEqual(count.asked, 1)
+        XCTAssertEqual(count.measured, was)
+    }
+    /// On an iPhone `defaultFocus` gives nobody the focus, as measured on Apple's: no keyboard comes by it.
+    func testADefaultFocusAsksForNoKeyboard() {
+        final class Seen { var at: [Int?] = [] }
+        struct Form: View {
+            let seen: Seen
+            @State private var text = ""
+            @FocusState private var at: Int?
+            var body: some View {
+                TextField("Name", text: $text).focused($at, equals: 1).defaultFocus($at, 1, priority: .userInitiated).onChange(of: at) { seen.at.append(at) }
+                Button("Write") { at = 1 }
+            }
+        }
+        let seen = Seen(), c = UIHostingController(rootView: Form(seen: seen))
+        window.rootViewController = c
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        XCTAssertTrue(seen.at.isEmpty)
+    }
     /// The row of tabs is as dark as the tab that shows says, and then its tab has no tint.
     func testATabSaysHowDarkItsRowIs() {
         func look(_ dark: Binding<Bool>) -> some View {

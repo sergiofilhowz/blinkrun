@@ -13,7 +13,10 @@
 /// Known once for each type
 public final class _Shape {
     public enum Kind: Int { case other, structure, object, choice, tuple, type, optional, anything }
-    public let kind: Kind, size: Int
+    public let type: Any.Type, kind: Kind, size: Int
+    fileprivate let isEquatable: Bool
+    /// For whoever asks often: what it found out of this type. Nobody has while it is 0.
+    nonisolated(unsafe) public var note = 0
     /// Its bytes are all there is to it.
     public let plain: Bool
     /// The fields of a struct, the parts of a tuple
@@ -21,6 +24,7 @@ public final class _Shape {
     nonisolated(unsafe) private static var known: [ObjectIdentifier: _Shape] = [:]
 
     private init(_ type: Any.Type) {
+        (self.type, isEquatable) = (type, type is any Equatable.Type)
         kind = Kind(rawValue: _what(type, 0)) ?? .other
         size = _what(type, 1)
         plain = _what(type, 2) != 0
@@ -37,13 +41,34 @@ public final class _Shape {
 /// A copy of the value of this type at an address
 public func _value(_ type: Any.Type, at: UnsafeRawPointer) -> Any { _anyFrom(type, at) }
 
-/// Whether two values are the same as far as anybody could tell: by their own `==`, by who they are, or by what they are made of.
-public func _alike(_ a: Any, _ b: Any) -> Bool {
+private func _same<E: Equatable>(_ a: E, _ b: Any) -> Bool { (b as? E).map { $0 == a } ?? false }
+
+/// Whether two values of one type are the same as far as anybody could tell, where they are kept: by their own `==`, by who they
+/// are, or by what they are made of. `ask` is asked first of each part that isn't the same bytes: nil leaves it to what is here.
+public func _alike(_ type: Any.Type, _ a: UnsafeRawPointer, _ b: UnsafeRawPointer, ask: (_Shape, UnsafeRawPointer, UnsafeRawPointer) -> Bool?) -> Bool {
+    let shape = _Shape.of(type)
+    // The same bytes are the same thing, whatever it is: nobody need ask its `==`, nor look into a closure.
+    if _bytes(a, b, shape.size) { return true }
+    if shape.plain { return false }
+    if let known = ask(shape, a, b) { return known }
+    if shape.kind == .object { return false }
+    if shape.isEquatable { return (_value(type, at: a) as? any Equatable).map { _same($0, _value(type, at: b)) } ?? false }
+    if shape.kind == .structure || shape.kind == .tuple {
+        for one in shape.fields where !_alike(one.type, a + one.at, b + one.at, ask: ask) { return false }
+        return true
+    }
+    return _alike(_value(type, at: a), _value(type, at: b), ask)
+}
+/// The same of two values out of their places, such as what an enum's case has.
+private func _alike(_ a: Any, _ b: Any, _ ask: (_Shape, UnsafeRawPointer, UnsafeRawPointer) -> Bool?) -> Bool {
     let type = Swift.type(of: a)
     guard type == Swift.type(of: b) else { return false }
     let shape = _Shape.of(type)
-    if shape.kind == .object { return (a as AnyObject) === (b as AnyObject) }
-    if let a = a as? any Equatable { return _same(a, b) }
+    if shape.kind == .object {
+        let x = a as AnyObject, y = b as AnyObject
+        return x === y || withUnsafeBytes(of: x) { x in withUnsafeBytes(of: y) { y in ask(shape, x.baseAddress!, y.baseAddress!) } } ?? false
+    }
+    if shape.isEquatable { return (a as? any Equatable).map { _same($0, b) } ?? false }
     switch shape.kind {
     case .type: return a as? Any.Type == b as? Any.Type
     case .choice, .optional: if _case(a) != _case(b) { return false }
@@ -52,28 +77,12 @@ public func _alike(_ a: Any, _ b: Any) -> Bool {
     }
     let count = _parts(a)
     guard count == _parts(b) else { return false }
-    for i in 0..<count where !_alike(_child(a, i), _child(b, i)) { return false }
+    for i in 0..<count where !_alike(_child(a, i), _child(b, i), ask) { return false }
     return true
 }
-private func _same<E: Equatable>(_ a: E, _ b: Any) -> Bool { (b as? E).map { $0 == a } ?? false }
-
-/// The same of two values of one type where they are kept. What `skip` says yes to isn't looked at.
-public func _alike(_ type: Any.Type, _ a: UnsafeRawPointer, _ b: UnsafeRawPointer, skip: (Any.Type) -> Bool) -> Bool {
-    let shape = _Shape.of(type)
-    if shape.plain { return _bytes(a, b, shape.size) }
-    if shape.kind == .object { return a.load(as: Int.self) == b.load(as: Int.self) }
-    if type is any Equatable.Type { return _alike(_value(type, at: a), _value(type, at: b)) }
-    if skip(type) { return true }
-    switch shape.kind {
-    case .structure, .tuple:
-        for one in shape.fields where !_alike(one.type, a + one.at, b + one.at, skip: skip) { return false }
-        return true
-    case .choice, .optional, .anything: return _alike(_value(type, at: a), _value(type, at: b))
-    // A closure: the same bytes are the same thing.
-    default: return _bytes(a, b, shape.size)
-    }
-}
 private func _bytes(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ count: Int) -> Bool {
-    for i in 0..<count where a.load(fromByteOffset: i, as: UInt8.self) != b.load(fromByteOffset: i, as: UInt8.self) { return false }
+    var i = 0
+    while i + 8 <= count { if a.loadUnaligned(fromByteOffset: i, as: Int.self) != b.loadUnaligned(fromByteOffset: i, as: Int.self) { return false }; i += 8 }
+    while i < count { if a.load(fromByteOffset: i, as: UInt8.self) != b.load(fromByteOffset: i, as: UInt8.self) { return false }; i += 1 }
     return true
 }
