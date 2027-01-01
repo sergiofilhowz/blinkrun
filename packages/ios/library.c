@@ -1925,9 +1925,6 @@ static const uint8_t modules_MobileCoreServices_MobileCoreServices_swift[] = {
 static const uint8_t modules_MultipeerConnectivity_Browser_swift[] = {
 #embed "../../ios/modules/MultipeerConnectivity/Browser.swift"
 };
-static const uint8_t modules_MultipeerConnectivity_MultipeerConnectivity_swift[] = {
-#embed "../../ios/modules/MultipeerConnectivity/MultipeerConnectivity.swift"
-};
 static const uint8_t modules_MultipeerConnectivity_Nearby_swift[] = {
 #embed "../../ios/modules/MultipeerConnectivity/Nearby.swift"
 };
@@ -3541,7 +3538,6 @@ static const struct {
     {"modules/MetricKit/MetricKit.swift", modules_MetricKit_MetricKit_swift, sizeof modules_MetricKit_MetricKit_swift},
     {"modules/MobileCoreServices/MobileCoreServices.swift", modules_MobileCoreServices_MobileCoreServices_swift, sizeof modules_MobileCoreServices_MobileCoreServices_swift},
     {"modules/MultipeerConnectivity/Browser.swift", modules_MultipeerConnectivity_Browser_swift, sizeof modules_MultipeerConnectivity_Browser_swift},
-    {"modules/MultipeerConnectivity/MultipeerConnectivity.swift", modules_MultipeerConnectivity_MultipeerConnectivity_swift, sizeof modules_MultipeerConnectivity_MultipeerConnectivity_swift},
     {"modules/MultipeerConnectivity/Nearby.swift", modules_MultipeerConnectivity_Nearby_swift, sizeof modules_MultipeerConnectivity_Nearby_swift},
     {"modules/MultipeerConnectivity/Peers.swift", modules_MultipeerConnectivity_Peers_swift, sizeof modules_MultipeerConnectivity_Peers_swift},
     {"modules/MultipeerConnectivity/Session.swift", modules_MultipeerConnectivity_Session_swift, sizeof modules_MultipeerConnectivity_Session_swift},
