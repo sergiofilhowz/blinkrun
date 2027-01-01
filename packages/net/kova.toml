@@ -1,3 +1,3 @@
 name    = "net"
 version = "0.1.0"
-public  = ["url", "idna", "inflate", "zstd", "brotli", "headers", "http1", "tls", "serve", "mime", "date", "site", "ws", "cookies", "chromium", "redirect", "cors", "sri", "data_url", "form", "glob", "cache", "bodies", "login", "fetch"]
+public  = ["url", "idna", "inflate", "deflate", "zstd", "brotli", "headers", "http1", "tls", "serve", "mime", "date", "site", "ws", "cookies", "chromium", "redirect", "cors", "sri", "data_url", "form", "glob", "cache", "bodies", "login", "fetch"]
