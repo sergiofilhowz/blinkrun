@@ -338,7 +338,7 @@
     /// What has nothing to show, an empty `ForEach` say, never appears.
     func appears(_ n: Node) -> Bool { !n.boxes.isEmpty && shows(n) }
     /// On the screen: its view is in a window, and if it is in a lazy stack, near what shows of it.
-    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers).map { $0.covers(n) && !$0.lingers(n) } ?? false } }
+    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { $0.folded || ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers).map { $0.covers(n) && !$0.lingers(n) } ?? false } }
     /// Who is behind another tab or screen hears that after all who came. A page that is turned hears it first.
     func goesLast(_ n: Node) -> Bool { !n.gone && n.ups().contains { ($0 as? any Covers).map { $0.covers(n) && ($0 as? any Tabbed)?.hasRow != false } ?? false } }
     /// The room that `containerRelativeFrame` is part of.

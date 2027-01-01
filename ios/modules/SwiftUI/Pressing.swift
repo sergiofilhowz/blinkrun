@@ -41,7 +41,10 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         func plate(_ p: Plate) { kid = growAny(kid, p.around(Inked(label: label, plate: p)), inner) }
         switch env[told: "buttonStyle"]?.first {
         case is HeldButtonStyle, is BorderlessButtonStyle, is BorderedButtonStyle, is BorderedProminentButtonStyle, is GlassButtonStyle, is GlassProminentButtonStyle: centred()
-        case nil, is DefaultButtonStyle: if env.told["inList"] == nil || view.isApart { centred() }
+        case nil, is DefaultButtonStyle:
+            if env.told["inList"] == nil || view.isApart { centred() }
+            // Over or under the rows of a list it looks as it does in one.
+            if env.told["inHead"] != nil { (inner.font, inner[told: "foregroundStyle"]) = (.body, nil) }
         default: break
         }
         switch env[told: "buttonStyle"]?.first {
@@ -156,18 +159,23 @@ extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
     }
 }
 extension DisclosureGroup: Made {
-    func made(_ n: Node) -> some View { let c = content, l = label, o = open; return Disclosing(given: o, rows: n.inList, label: AnyView(l)) { AnyView(c()) } }
+    func made(_ n: Node) -> some View { let c = content, l = label, o = open; return Disclosing(given: o, rows: n.inList, chooses: n.env.told["chooses"] != nil, label: AnyView(l)) { AnyView(c()) } }
 }
 private struct Disclosing: View {
-    let given: Binding<Bool>?, rows: Bool, label: AnyView, content: () -> AnyView
+    let given: Binding<Bool>?, rows: Bool, chooses: Bool, label: AnyView, content: () -> AnyView
     @State private var own = false
-    init(given: Binding<Bool>?, rows: Bool, label: AnyView, content: @escaping () -> AnyView) { (self.given, self.rows, self.label, self.content) = (given, rows, label, content) }
+    init(given: Binding<Bool>?, rows: Bool, chooses: Bool, label: AnyView, content: @escaping () -> AnyView) { (self.given, self.rows, self.chooses, self.label, self.content) = (given, rows, chooses, label, content) }
     /// What opens it, and each thing in it: in a list, rows of the list.
     private func parts(_ on: Binding<Bool>) -> some View {
         Group {
-            let what = HStack { label; Spacer(minLength: 0); Chevron(open: on.wrappedValue, black: true) }.contentShape(Rectangle())
-            if rows { Button(action: { on.wrappedValue.toggle() }) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: { on.wrappedValue.toggle() }) { what.padding(.vertical, 4).kept("opens") } }
-            if on.wrappedValue { if rows { content().padding(.leading, 20) } else { VStack { content() } } }
+            let arrow = Chevron(open: on.wrappedValue, black: true), open = { on.wrappedValue.toggle() }
+            // A row that can be chosen is chosen by a finger on it, and only its arrow opens it.
+            if rows, chooses { Button(action: open) { HStack { label; Spacer(minLength: 0); arrow.contentShape(Rectangle()).onTapGesture(perform: open) }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()) }
+            else {
+                let what = HStack { label; Spacer(minLength: 0); arrow }.contentShape(Rectangle())
+                if rows { Button(action: open) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: open) { what.padding(.vertical, 4).kept("opens") } }
+            }
+            if rows { Inside(open: on.wrappedValue) { AnyView(content().padding(.leading, 20)) } } else if on.wrappedValue { VStack { content() } }
         }
     }
     var body: some View { let on = given ?? $own; if rows { parts(on) } else { VStack(spacing: 0) { parts(on) } } }
