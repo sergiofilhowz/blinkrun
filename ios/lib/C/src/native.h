@@ -1,0 +1,33 @@
+// What the compiler gives to this library: see `packages/swift/src/cc/natives.kova`.
+#pragma once
+#include <_types.h>
+
+long __native_system(long n, long a, long b, long c, long d, long e, long f, long unused);
+// Standard output and errors: whoever runs the program may have more to write there.
+long __native_write(long file, const void *from, long count);
+_Noreturn void __native_exit(long code);
+// Ends the program with a message, where it was, and a code
+_Noreturn void __native_fail(const char *text, long code);
+// The bits of the `double` (or `float`) that is nearest to a decimal number of `count` bytes
+unsigned long __native_parse(const char *at, long count, long single);
+// A number of two digits of 64 bits by one that is above `high`, and what is left
+unsigned long __native_divide(
+    unsigned long high, unsigned long low, unsigned long by, unsigned long *left);
+unsigned long __native_math(long what, unsigned long a, unsigned long b, unsigned long c);
+
+// One of the kernel's calls as C has them: -1, and why in `errno`
+long __call(long n, long a, long b, long c, long d, long e, long f);
+#define CALL0(n) __call(SYS_##n, 0, 0, 0, 0, 0, 0)
+#define CALL1(n, a) __call(SYS_##n, (long)(a), 0, 0, 0, 0, 0)
+#define CALL2(n, a, b) __call(SYS_##n, (long)(a), (long)(b), 0, 0, 0, 0)
+#define CALL3(n, a, b, c) __call(SYS_##n, (long)(a), (long)(b), (long)(c), 0, 0, 0)
+#define CALL4(n, a, b, c, d) __call(SYS_##n, (long)(a), (long)(b), (long)(c), (long)(d), 0, 0)
+#define CALL5(n, a, b, c, d, e) \
+    __call(SYS_##n, (long)(a), (long)(b), (long)(c), (long)(d), (long)(e), 0)
+#define CALL6(n, a, b, c, d, e, f) \
+    __call(SYS_##n, (long)(a), (long)(b), (long)(c), (long)(d), (long)(e), (long)(f))
+
+// The text of a number of `errno`, or 0
+const char *__error_text(int code);
+// Writes everything that waits to be written.
+void __flush_all(void);

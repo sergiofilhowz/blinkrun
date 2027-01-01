@@ -1,0 +1,382 @@
+import std
+import std::fs
+import std::math
+import swiftc::cc
+import swiftc::code
+import swiftc::raw
+import swiftc::run
+
+// Runs a program in C by itself: a function is made when it is first called. It is what
+// `swiftc::run` is for Swift, without all that only Swift needs.
+
+// Room for code, for variables, and for where calls go until there is code: near each other
+const CODE_BYTES: u64 = 256 << 20
+
+const DOOR_BYTES: u64 = 32 << 20
+
+const DATA_BYTES: u64 = 1 << 30
+
+const STACK_BYTES: u64 = 64 << 20
+
+const GUARD: u64 = 64 << 10
+
+struct Made {
+    at: u64,
+    end: u64,
+    number: u32,
+    // Its places, from here on in `marks`
+    marks: u32,
+}
+
+pub struct Runner {
+    pub w: cc::World,
+    ways: run::Ways,
+    next: u64,
+    end: u64,
+    doors: u64,
+    // How many doors there are
+    hung: u32,
+    made: List<Made>,
+    marks: List<code::Mark>,
+    stack: u64,
+    code: u8,
+    over: bool,
+    // Of the functions whose code is to be shown, how the name begins
+    pub look_at: String,
+    pub looked: String,
+    // Why it ended before its time
+    pub said: String,
+}
+
+const ASK_EXIT: i64 = run::ASK_FIRST
+
+const ASK_FAIL: i64 = run::ASK_FIRST + 1
+
+pub fn Runner.new(w: own cc::World) Runner {
+    let shared: u64 = raw::pages(run::STATE_BYTES, false)
+    raw::be_here(shared)
+    let room: u64 = raw::pages(CODE_BYTES + DOOR_BYTES + DATA_BYTES, true)
+    var next: u64 = room
+    let ways: run::Ways = run::make_ways(mut next)
+    let doors: u64 = room + CODE_BYTES
+    var r = Runner{
+        w: own w,
+        ways: ways,
+        next: next,
+        end: doors,
+        doors: doors,
+        hung: 0,
+        made: List<Made>.new(),
+        marks: List<code::Mark>.new(),
+        stack: raw::pages(STACK_BYTES, false),
+        code: 0,
+        over: false,
+        look_at: "",
+        looked: "",
+        said: "",
+    }
+    raw::guard(r.stack, GUARD)
+    let data: u64 = doors + DOOR_BYTES
+    r.w->be_at(cc::Room{ doors: doors, data: data, data_end: data + DATA_BYTES }, ways.trap)
+    let spare: u64 = raw::pages(65536, false)
+    run::set_kept(run::WATCHED, r.stack)
+    run::set_kept(run::WATCHED + 8, r.stack + STACK_BYTES)
+    run::set_kept(run::WATCHED + 16, ways.wrong)
+    run::set_kept(run::WATCHED + 24, spare + 65536 - 256)
+    raw::watch(shared + run::WATCHED)
+    r->name_natives()
+    return r
+}
+
+fn (r: mut Runner)->native(name: String, at: u64) {
+    r.w->give_native(name, at)
+}
+
+fn (r: mut Runner)->name_natives() {
+    var next: u64 = r.next
+    let exit: u64 = r.ways.ask_function(ASK_EXIT, mut next)
+    let fail: u64 = r.ways.ask_function(ASK_FAIL, mut next)
+    r->native("__native_exit", exit)
+    r->native("__native_fail", fail)
+    for one in cc::native_code(mut next) {
+        r->native(one.name, one.at)
+    }
+    r.next = next
+    for one in cc::natives() {
+        r->native(one.name, one.at)
+    }
+}
+
+// ---- making ----
+
+fn (r: mut Runner)->hang_doors() {
+    for r.hung < r.w.function_count() {
+        // mov r11d, number; jmp make
+        let door: u64 = r.doors + 16 * u64(r.hung)
+        raw::set16(door, 0xBB41)
+        raw::set32(door + 2, r.hung)
+        raw::set8(door + 6, 0xE9)
+        raw::set32(door + 7, u32.wrap(r.ways.make -% (door + 11)))
+        r.hung += 1
+    }
+}
+
+fn (r: mut Runner)->make(number: u32) ?u64 {
+    let at: u64 = r.next
+    let wrong: ?String = r.w->make(number, at)
+    if wrong != null {
+        r.looked->append("${wrong}\n")
+        return null
+    }
+    let size: u64 = u64(r.w.code_made().len())
+    if at + size + 4096 > r.end {
+        panic("the program is too large")
+    }
+    raw::put(at, r.w.code_made())
+    r->hang_doors()
+    let door: u64 = r.doors + 16 * u64(number)
+    raw::set8(door, 0xE9)
+    raw::set32(door + 1, u32.wrap(at -% (door + 5)))
+    r.next = (at + size + 15) & ~u64(15)
+    r.made->push(Made{ at: at, end: at + size, number: number, marks: u32(r.marks.len()) })
+    r.marks->append(r.w.places_made())
+    if r.look_at.len() > 0 && r.w.function_name(number) == r.look_at {
+        r.looked->append("${r.look_at}:\n${r.w.show_made()}bytes at ${at}:")
+        for b in r.w.code_made() {
+            r.looked->append(" ${b}")
+        }
+        r.looked->append("\n")
+    }
+    return at
+}
+
+// ---- running ----
+
+fn asked(i: u64) u64 {
+    return run::kept(run::GIVEN + i * 8)
+}
+
+// Runs the program until it ends, and gives what the process is to end with.
+pub fn (r: mut Runner)->run_main(
+    args: List<String>,
+    environment: List<String>,
+    io: std::Io,
+) u8!std::IoError {
+    let start: ?u32 = r.w->function_named("__start")
+    if start == null {
+        try r->fail("the C library isn't there", 0, io)
+        return 86
+    }
+    r->hang_doors()
+    let top: u64 = r.stack + STACK_BYTES
+    let at: u64 = Runner.put_arguments(args, environment)
+    let door: u64 = r.doors + 16 * u64(start)
+    let pointer: u64 = r.ways.new_stack(top, door, u64(args.len()), at)
+    run::set_kept(run::TASK_STACK, pointer)
+    for !r.over {
+        raw::enter(r.ways.enter, raw::here(), 0)
+        try r->answer(io)
+    }
+    return r.code
+}
+
+fn Runner.put_arguments(args: List<String>, environment: List<String>) u64 {
+    var bytes: u64 = 64 + 8 * u64(args.len() + environment.len())
+    for one in args {
+        bytes += u64(one.len()) + 1
+    }
+    for one in environment {
+        bytes += u64(one.len()) + 1
+    }
+    let list: u64 = raw::pages(bytes + 4096, false)
+    var i: u64 = list
+    var to: u64 = list + 32 + 8 * u64(args.len() + environment.len())
+    for one in args {
+        raw::set64(i, to)
+        raw::put(to, one)
+        to += u64(one.len()) + 1
+        i += 8
+    }
+    i += 8
+    for one in environment {
+        raw::set64(i, to)
+        raw::put(to, one)
+        to += u64(one.len()) + 1
+        i += 8
+    }
+    return list
+}
+
+fn (r: mut Runner)->answer(io: std::Io) !std::IoError {
+    let kind: i64 = i64.wrap(run::kept(run::ASKED))
+    var out: u64 = 0
+    match kind {
+        run::ASK_MAKE => {
+            let at: ?u64 = r->make(u32(asked(0)))
+            if at == null {
+                let why: String = r.looked.clone()
+                r.looked->clear()
+                try r->fail(why, r.node_of_caller(), io)
+                r.code = 86
+            } else {
+                out = at
+            }
+        }
+        run::ASK_TRAP => {
+            let which: u32 = raw::get32(asked(0))
+            let node: u32 = raw::get32(asked(0) + 4)
+            try r->fail(trap_text(which), node, io)
+        }
+        run::ASK_WRONG => try r->gone_wrong(io)
+        ASK_EXIT => {
+            r.over = true
+            r.code = u8(asked(0) & 0xFF)
+        }
+        ASK_FAIL => {
+            try r->fail(text_at(asked(0)), r.node_of_caller(), io)
+            r.code = u8(asked(1) & 0xFF)
+        }
+        _ => {
+            r.over = true
+            r.code = u8(asked(1) & 0xFF)
+        }
+    }
+    run::set_kept(run::ANSWER, out)
+}
+
+fn text_at(at: u64) String {
+    var bytes = List<u8>.new()
+    var i: u64 = at
+    for i != 0 && raw::get8(i) != 0 {
+        bytes->push(raw::get8(i))
+        i += 1
+    }
+    return String.from(own bytes)
+}
+
+fn trap_text(which: u32) String {
+    match which {
+        code::TRAP_DIVISION => return "a division by zero"
+        code::TRAP_OVERFLOW => return "the result of a division doesn't fit"
+        code::TRAP_ENDED => {
+            return "the program has stopped itself, or gone where it says that nobody goes"
+        }
+        _ => return "the program has stopped"
+    }
+}
+
+fn (r: mut Runner)->gone_wrong(io: std::Io) !std::IoError {
+    let at: u64 = run::kept(run::WRONG_CODE)
+    let address: u64 = run::kept(run::WRONG_ADDRESS)
+    var text = "the program has read or written at ${address}, which isn't there"
+    if address >= r.stack && address < r.stack + GUARD {
+        text = "the stack is used up"
+    } else if run::kept(run::WRONG_SIGNAL) != 11 {
+        text = "the program was stopped by signal ${run::kept(run::WRONG_SIGNAL)}"
+    }
+    let k: ?usize = r.made_at(at)
+    if k != null {
+        let one: Made = r.made[k]
+        text->append(" (${at - one.at} bytes into ${r.w.function_name(one.number)})")
+    }
+    run::set_kept(run::TASK_STACK, run::kept(run::WRONG_STACK))
+    try r->fail(text, r.place_at(at), io)
+    r.code = 139
+}
+
+// ---- where it is ----
+
+fn (r: Runner).made_at(at: u64) ?usize {
+    var low: usize = 0
+    var high: usize = r.made.len()
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if r.made[middle].at <= at {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    if low == 0 || at > r.made[low - 1].end {
+        return null
+    }
+    return low - 1
+}
+
+// The place in the source that code at an address is of, or 0
+fn (r: Runner).place_at(at: u64) u32 {
+    let k: ?usize = r.made_at(at)
+    if k == null {
+        return 0
+    }
+    var end: usize = r.marks.len()
+    if k + 1 < r.made.len() {
+        end = usize(r.made[k + 1].marks)
+    }
+    var place: u32 = 0
+    for i in usize(r.made[k].marks)..<end {
+        if u64(r.marks[i].from) + r.made[k].at >= at {
+            break
+        }
+        place = r.marks[i].node
+    }
+    return place
+}
+
+fn (r: Runner).node_of_caller() u32 {
+    return r.place_at(raw::get64(run::kept(run::TASK_STACK) + 56))
+}
+
+fn (r: mut Runner)->fail(text: String, place: u32, io: std::Io) !std::IoError {
+    var all = ""
+    if place != 0 {
+        all->append("${r.w.r.place_of(place)}: ")
+    }
+    all->append(text)
+    if !all.ends_with("\n") {
+        all->append("\n")
+    }
+    // Whatever is on the stack that is an address in a function
+    var at: u64 = math::max((run::kept(run::TASK_STACK) + 7) & ~u64(7), r.stack + GUARD)
+    var count: usize = 0
+    for at < r.stack + STACK_BYTES && count < 24 {
+        let k: ?usize = r.made_at(raw::get64(at))
+        if k != null {
+            let place_there: u32 = r.place_at(raw::get64(at))
+            let name: String = r.w.function_name(r.made[k].number)
+            all->append("    in ${name}  ${r.w.r.place_of(place_there)}\n")
+            count += 1
+        }
+        at += 8
+    }
+    var err = fs::FileWriter.stderr(io)
+    try err->write(all.bytes(), io)
+    r.said = own all
+    r.over = true
+    r.code = 132
+}
+
+// Makes every function without running any, and says which can't be.
+pub fn (r: mut Runner)->make_all() {
+    r.w->number_all()
+    let count: u32 = r.w.function_count()
+    for i in 0..<count {
+        let wrong: ?String = r.w->make(i, r.next)
+        if wrong != null {
+            r.looked->append("${wrong}\n")
+            continue
+        }
+        let at: u64 = r.next
+        let size: u64 = u64(r.w.code_made().len())
+        r.made->push(Made{ at: at, end: at + size, number: i, marks: 0 })
+        r.next += size
+    }
+}
+
+pub fn (r: Runner).show_use() String {
+    var bytes: u64 = 0
+    for one in r.made {
+        bytes += one.end - one.at
+    }
+    return "${r.made.len()} functions, ${bytes / 1024} KB of code"
+}

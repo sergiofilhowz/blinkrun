@@ -1,0 +1,86 @@
+import std
+import std::testing
+import swiftc::cc
+
+// Programs in C that are made and run here, with the C library of the repository
+
+struct Ended {
+    code: u8,
+    said: String,
+    made: usize,
+}
+
+fn run_text(text: String, io: std::Io) Ended!std::IoError {
+    var w: cc::World = cc::World.new()
+    w->use_library("../../../../ios/lib/C")
+    w.r->give_file("a.c", text.bytes())
+    let config: u32 = w->add_config([], [])
+    testing::expect(w->read_unit("a.c", config))
+    testing::expect(w.problems.len() == 0)
+    var r: Runner = Runner.new(own w)
+    let args = List<String>.from(["a"])
+    let code: u8 = try r->run_main(args, List<String>.from(["SET=yes"]), io)
+    return Ended{ code: code, said: r.said.clone(), made: r.made.len() }
+}
+
+test "a function is made when it is called" (io: std::Io) {
+    let text: String = """
+        #include <stdlib.h>
+        #include <string.h>
+        static int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+        int never(void) { this is not C, and nobody reads it; }
+        int main(int argc, char **argv) { return fib(10) + argc + !strcmp(getenv("SET"), "yes"); }
+
+        """
+    let end: Ended = try run_text(text, io)
+    testing::expect(end.code == 57)
+    testing::expect(end.made < 20)
+}
+
+test "what isn't there says its name" (io: std::Io) {
+    let end: Ended = try run_text(
+        "int nobody(int);\nint main(void) {\n    return nobody(1);\n}\n",
+        io,
+    )
+    testing::expect(end.code == 86)
+    testing::expect(end.said.starts_with("not ready: the function `nobody`"))
+    testing::expect(end.said.contains("in main  a.c:3:5"))
+}
+
+test "a body that is wrong is a message when it is called" (io: std::Io) {
+    let end: Ended = try run_text("int main(void) {\n    return misspelled;\n}\n", io)
+    testing::expect(end.code == 86)
+    testing::expect(end.said.contains("a.c:2:12: there is no `misspelled`"))
+}
+
+test "a program that goes where nothing is says where" (io: std::Io) {
+    let text: String = """
+        static int *nothing;
+        static int deep(int n) { return n ? deep(n - 1) + 1 : *nothing; }
+        int main(void) { return deep(2); }
+
+        """
+    let end: Ended = try run_text(text, io)
+    testing::expect(end.code == 139)
+    testing::expect(end.said.starts_with("a.c:2:"))
+}
+
+// What a module's headers name is found from there, also if only they have it.
+test "functions and variables by the module that says them" {
+    var w: cc::World = cc::World.new()
+    w.r->give_file(
+        "include/M.h",
+        "static inline int one(void) { return 1; }\nextern int many;\n".bytes(),
+    )
+    w.r->give_file(
+        "a.c",
+        "#include \"include/M.h\"\nint many = 7;\nint two(void) { return 2; }\n".bytes(),
+    )
+    let config: u32 = w->add_config([], [])
+    w->add_modules("M", "include", config)
+    testing::expect(w->read_unit("a.c", config))
+    testing::expect(w->function_in(0, "one") != null)
+    testing::expect(w->function_in(0, "two") == null)
+    testing::expect(w->function_named("two") != null)
+    testing::expect(w->function_in(0, "many") == null)
+}

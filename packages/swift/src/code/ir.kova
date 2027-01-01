@@ -97,6 +97,14 @@ pub enum Op implements std::Equality {
     TrapIf,
     // a: which trap
     Trap,
+    // To the address in a, which is that of one of the labels in list c
+    JumpTo,
+    // The address of a label: a
+    LabelAddress,
+    // The address of a bytes on the stack that stay until the function returns
+    Reserve,
+    // Gives back what was reserved since `Reserve` of no bytes gave a
+    GiveBack,
 }
 
 // The base of an address is a slot
@@ -199,6 +207,8 @@ pub struct Slot {
     pub gone: bool,
     // Where it is from the stack pointer
     pub at: u32,
+    // It is memory whatever it is used for: `volatile`
+    pub stays: bool,
 }
 
 // From instruction `from` on, all is of this node.
@@ -221,6 +231,8 @@ pub struct Code {
     // Variables that are one number: which, and that they are
     known: List<i64>,
     is_known: List<bool>,
+    // Variables and slots that, in a later round of a loop, may be read before they are written
+    pub early: List<u32>,
 }
 
 pub fn Code.new() Code {
@@ -235,6 +247,7 @@ pub fn Code.new() Code {
         hops: false,
         known: List<i64>.new(),
         is_known: List<bool>.new(),
+        early: List<u32>.new(),
     }
     c->reset()
     return c
@@ -249,6 +262,7 @@ pub fn (c: mut Code)->reset() {
     c.hops = false
     c.known->clear()
     c.is_known->clear()
+    c.early->clear()
     c.labels = 1
     c.depth = 0
     c.lists->push(0)
@@ -263,7 +277,7 @@ pub fn (c: mut Code)->variable(kind: u8) u32 {
 }
 
 pub fn (c: mut Code)->slot(size: u32, align: u32) u32 {
-    c.slots->push(Slot{ size: size, align: align, gone: false, at: 0 })
+    c.slots->push(Slot{ size: size, align: align, gone: false, at: 0, stays: false })
     return SLOT | (u32(c.slots.len()) - 1)
 }
 
@@ -332,6 +346,7 @@ pub fn (c: Code).ended() bool {
 pub fn (op: Op).ends() bool {
     match op {
         Op.Jump, Op.Branch, Op.FloatBranch, Op.Switch, Op.Return, Op.Throw, Op.Trap => return true
+        Op.JumpTo => return true
         _ => return false
     }
 }

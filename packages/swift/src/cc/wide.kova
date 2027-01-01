@@ -1,0 +1,268 @@
+import swiftc::code
+
+// Numbers of 128 bits: two words, the lower one first.
+
+fn (w: mut World)->op64(op: code::Op, a: u32, b: u32) u32 {
+    return w.m.c->operate(op, code::AS_64, a, b, 0)
+}
+
+fn pair(low: u32, high: u32) Val {
+    return Val{ count: 2, v: [low, high, 0, 0], base: 0, at: 0 }
+}
+
+fn (w: mut World)->wide_number(v: i64) Val {
+    return pair(w.m.c->number(v), w.m.c->number(v >> 63))
+}
+
+fn (w: mut World)->wide_invert(a: Val) Val {
+    let all: u32 = w.m.c->number(-1)
+    return pair(w->op64(code::Op.Xor, a.v[0], all), w->op64(code::Op.Xor, a.v[1], all))
+}
+
+fn (w: mut World)->wide_negate(a: Val) Val {
+    let none: Val = w->wide_number(0)
+    return w->wide_operate(Nk.Subtract, Kd.Int128, none, a)
+}
+
+// The upper half of a product of two words
+fn (w: mut World)->wide_high(a: u32, b: u32, signed: bool) u32 {
+    return w->wide_product(a, b, signed).v[1]
+}
+
+fn (w: mut World)->wide_product(a: u32, b: u32, signed: bool) Val {
+    var i: code::Ins = code::Op.MulWide.blank()
+    i.cc = u8(signed)
+    i.a = a
+    i.b = b
+    i.dst = w.m.c->variable(code::AS_64)
+    i.c = w.m.c->variable(code::AS_64)
+    w.m.c->push(i)
+    return pair(i.c, i.dst)
+}
+
+fn (w: mut World)->wide_operate(op: Nk, kind: Kd, a: Val, b: Val) Val {
+    match op {
+        Nk.Add => {
+            let low: u32 = w->op64(code::Op.Add, a.v[0], b.v[0])
+            let more: u32 = w.m.c->compare(code::BELOW, low, a.v[0])
+            let high: u32 = w->op64(code::Op.Add, a.v[1], b.v[1])
+            return pair(low, w->op64(code::Op.Add, high, more))
+        }
+        Nk.Subtract => {
+            let less: u32 = w.m.c->compare(code::BELOW, a.v[0], b.v[0])
+            let low: u32 = w->op64(code::Op.Sub, a.v[0], b.v[0])
+            let high: u32 = w->op64(code::Op.Sub, a.v[1], b.v[1])
+            return pair(low, w->op64(code::Op.Sub, high, less))
+        }
+        Nk.Multiply => {
+            var out: Val = w->wide_product(a.v[0], b.v[0], false)
+            let x: u32 = w->op64(code::Op.Mul, a.v[0], b.v[1])
+            let y: u32 = w->op64(code::Op.Mul, a.v[1], b.v[0])
+            let more: u32 = w->op64(code::Op.Add, x, y)
+            out.v[1] = w->op64(code::Op.Add, out.v[1], more)
+            return out
+        }
+        Nk.And => return w->wide_each(code::Op.And, a, b)
+        Nk.Or => return w->wide_each(code::Op.Or, a, b)
+        Nk.Xor => return w->wide_each(code::Op.Xor, a, b)
+        Nk.ShiftLeft, Nk.ShiftRight => {
+            let signed: bool = kind.is_signed()
+            let by: ?i64 = w.m.c.number_of(b.v[0])
+            if by != null {
+                return w->wide_shift(op == Nk.ShiftLeft, signed, a, u32(by & 127))
+            }
+            return w->wide_shift_by(op == Nk.ShiftLeft, signed, a, b.v[0])
+        }
+        _ => {
+            var name = "__udivti3"
+            if op == Nk.Remainder {
+                name = "__umodti3"
+            }
+            if kind.is_signed() {
+                name = "__divti3"
+                if op == Nk.Remainder {
+                    name = "__modti3"
+                }
+            }
+            var args = List<u32>.new()
+            for v in [_]u32([a.v[0], a.v[1], b.v[0], b.v[1]]) {
+                args->push(v)
+            }
+            return w->ask_library(name, args, 2, code::AS_64)
+        }
+    }
+}
+
+fn (w: mut World)->wide_each(op: code::Op, a: Val, b: Val) Val {
+    return pair(w->op64(op, a.v[0], b.v[0]), w->op64(op, a.v[1], b.v[1]))
+}
+
+// By a number of bits that is known
+fn (w: mut World)->wide_shift(left: bool, signed: bool, a: Val, by: u32) Val {
+    if by == 0 {
+        return a
+    }
+    var right: code::Op = code::Op.Shr
+    if left {
+        right = code::Op.Shl
+    }
+    if left {
+        if by >= 64 {
+            return pair(w.m.c->number(0), w->shifted(code::Op.Shl, a.v[0], by - 64))
+        }
+        let over: u32 = w->shifted(code::Op.Shr, a.v[0], 64 - by)
+        let high: u32 = w->shifted(right, a.v[1], by)
+        return pair(w->shifted(right, a.v[0], by), w->op64(code::Op.Or, high, over))
+    }
+    if by >= 64 {
+        let low: u32 = w->shifted_right(a.v[1], by - 64, signed)
+        if signed {
+            return pair(low, w->shifted_right(a.v[1], 63, true))
+        }
+        return pair(low, w.m.c->number(0))
+    }
+    let over: u32 = w->shifted(code::Op.Shl, a.v[1], 64 - by)
+    let low: u32 = w->shifted(code::Op.Shr, a.v[0], by)
+    return pair(w->op64(code::Op.Or, low, over), w->shifted_right(a.v[1], by, signed))
+}
+
+fn (w: mut World)->shifted_right(v: u32, by: u32, signed: bool) u32 {
+    if by == 0 {
+        return v
+    }
+    var width: u8 = code::AS_64
+    if signed {
+        width = code::AS_S64
+    }
+    return w.m.c->operate(code::Op.Shr, width, v, w.m.c->number(i64(by)), 0)
+}
+
+fn (w: mut World)->wide_shift_by(left: bool, signed: bool, a: Val, by: u32) Val {
+    let low: u32 = w.m.c->variable(code::AS_64)
+    let high: u32 = w.m.c->variable(code::AS_64)
+    let far: u32 = w.m.c->label()
+    let near: u32 = w.m.c->label()
+    let some: u32 = w.m.c->label()
+    let end: u32 = w.m.c->label()
+    var width: u8 = code::AS_64
+    if signed {
+        width = code::AS_S64
+    }
+    w.m.c->copy_to(low, a.v[0])
+    w.m.c->copy_to(high, a.v[1])
+    w.m.c->when(w->masked(by, 64), far, near)
+    // The count is taken by its lowest six bits.
+    w.m.c->put(far)
+    if left {
+        w.m.c->copy_to(high, w->op64(code::Op.Shl, a.v[0], by))
+        w.m.c->copy_to(low, w.m.c->number(0))
+    } else {
+        w.m.c->copy_to(low, w.m.c->operate(code::Op.Shr, width, a.v[1], by, 0))
+        if signed {
+            w.m.c->copy_to(high, w->shifted_right(a.v[1], 63, true))
+        } else {
+            w.m.c->copy_to(high, w.m.c->number(0))
+        }
+    }
+    w.m.c->jump(end)
+    w.m.c->put(near)
+    w.m.c->when(w->masked(by, 63), some, end)
+    w.m.c->put(some)
+    let other: u32 = w->op64(code::Op.Sub, w.m.c->number(64), by)
+    if left {
+        let over: u32 = w->op64(code::Op.Shr, a.v[0], other)
+        let up: u32 = w->op64(code::Op.Shl, a.v[1], by)
+        w.m.c->copy_to(high, w->op64(code::Op.Or, up, over))
+        w.m.c->copy_to(low, w->op64(code::Op.Shl, a.v[0], by))
+    } else {
+        let over: u32 = w->op64(code::Op.Shl, a.v[1], other)
+        let down: u32 = w->op64(code::Op.Shr, a.v[0], by)
+        w.m.c->copy_to(low, w->op64(code::Op.Or, down, over))
+        w.m.c->copy_to(high, w.m.c->operate(code::Op.Shr, width, a.v[1], by, 0))
+    }
+    w.m.c->put(end)
+    return pair(low, high)
+}
+
+fn (w: mut World)->wide_decide(op: Nk, a: Val, b: Val, kind: Kd, yes: u32, no: u32) {
+    match op {
+        Nk.Equal, Nk.NotEqual => {
+            let x: u32 = w->op64(code::Op.Xor, a.v[0], b.v[0])
+            let y: u32 = w->op64(code::Op.Xor, a.v[1], b.v[1])
+            let both: u32 = w->op64(code::Op.Or, x, y)
+            if op == Nk.Equal {
+                w.m.c->when(both, no, yes)
+            } else {
+                w.m.c->when(both, yes, no)
+            }
+            return
+        }
+        _ => {}
+    }
+    // By the upper halves, and where these are the same by the lower
+    let same: u32 = w.m.c->label()
+    let other: u32 = w.m.c->label()
+    w.m.c->branch(code::EQUAL, a.v[1], b.v[1], same, other)
+    w.m.c->put(same)
+    w.m.c->branch(op.condition(false), a.v[0], b.v[0], yes, no)
+    w.m.c->put(other)
+    w.m.c->branch(op.condition(kind.is_signed()), a.v[1], b.v[1], yes, no)
+}
+
+fn (w: mut World)->wide_convert(v: Val, was: Kd, wide_from: u8, kind: Kd, width: u8) Val {
+    if was.is_wide() && kind.is_wide() {
+        return v
+    }
+    var args = List<u32>.new()
+    if kind.is_wide() {
+        if wide_from >= code::AS_F64 {
+            let double: Val = w->converted(v, was, wide_from, Kd.Double, code::AS_F64)
+            args->push(double.v[0])
+            if kind.is_signed() {
+                return w->ask_library("__fixdfti", args, 2, code::AS_64)
+            }
+            return w->ask_library("__fixunsdfti", args, 2, code::AS_64)
+        }
+        if was.is_signed() {
+            return pair(v.v[0], w->shifted_right(v.v[0], 63, true))
+        }
+        return pair(v.v[0], w.m.c->number(0))
+    }
+    if kind == Kd.Bool {
+        let both: u32 = w->op64(code::Op.Or, v.v[0], v.v[1])
+        return word_val(w.m.c->compare_number(code::NOT_EQUAL, both, 0))
+    }
+    if width >= code::AS_F64 {
+        args->push(v.v[0])
+        args->push(v.v[1])
+        var name = "__floatuntidf"
+        if was.is_signed() {
+            name = "__floattidf"
+        }
+        let double: Val = w->ask_library(name, args, 1, code::AS_F64)
+        return w->converted(double, Kd.Double, code::AS_F64, kind, width)
+    }
+    return word_val(w.m.c->extend(v.v[0], width))
+}
+
+// Calls a function of the library that the program didn't name.
+fn (w: mut World)->ask_library(name: String, args: List<u32>, count: u8, width: u8) Val {
+    let id: ?u32 = w.symbols.get(w.r.names->intern(name))
+    var out: Val = NO_VAL
+    out.count = count
+    if id == null {
+        w->not_ready("`${name}` of the C library")
+        return out
+    }
+    var results = List<u32>.new()
+    for i in 0..<usize(count) {
+        out.v[i] = w->variable_of(width)
+        results->push(out.v[i])
+    }
+    var i: code::Ins = code::Op.CallC.blank()
+    i.imm = i64.wrap(w->door_of(id))
+    i.c = w.m.c->list(args)
+    i.b = w.m.c->list(results)
+    w.m.c->push(i)
+    return out
+}

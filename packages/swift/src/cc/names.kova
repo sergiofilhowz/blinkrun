@@ -1,0 +1,104 @@
+// Names as numbers: the same text has the same one everywhere. The first are those of `WORDS`, in
+// its order, so that the parser compares with constants. 0 is no name.
+
+struct Span {
+    at: u32,
+    end: u32,
+    hash: u32,
+}
+
+pub struct Names {
+    text: List<u8>,
+    spans: List<Span>,
+    // Open addressing, a power of two: the name, or 0.
+    table: List<u32>,
+    // Of each name what it stands for: the last `#define` or `#undef` of it, the last declaration
+    // outside of functions, the last tag, and the local ones that are in sight.
+    macros: List<u32>,
+    decls: List<u32>,
+    tags: List<u32>,
+    locals: List<u32>,
+    local_tags: List<u32>,
+}
+
+fn Names.new() Names {
+    var a = Names{
+        text: List<u8>.new(),
+        spans: List<Span>.new(),
+        table: List<u32>.filled(8192, 0),
+        macros: List<u32>.new(),
+        decls: List<u32>.new(),
+        tags: List<u32>.new(),
+        locals: List<u32>.new(),
+        local_tags: List<u32>.new(),
+    }
+    a->add(0, 0, 0)
+    for word in WORDS {
+        a->intern(word)
+    }
+    return a
+}
+
+fn hash_of(bytes: []u8) u32 {
+    var h: u32 = 0x811c9dc5
+    for b in bytes {
+        h = (h ^ u32(b)) *% 0x01000193
+    }
+    return h
+}
+
+fn (a: mut Names)->add(at: u32, end: u32, hash: u32) {
+    a.spans->push(Span{ at: at, end: end, hash: hash })
+    a.macros->push(0)
+    a.decls->push(0)
+    a.tags->push(0)
+    a.locals->push(0)
+    a.local_tags->push(0)
+}
+
+pub fn (a: mut Names)->intern(name: []u8) u32 {
+    return a->intern_hashed(name, hash_of(name))
+}
+
+fn (a: mut Names)->intern_hashed(name: []u8, hash: u32) u32 {
+    let mask: usize = a.table.len() - 1
+    var slot: usize = usize(hash ^ (hash >> 15)) & mask
+    for {
+        let known: u32 = a.table[slot]
+        if known == 0 {
+            break
+        }
+        let s: Span = a.spans[usize(known)]
+        if s.hash == hash && a.text[usize(s.at)..<usize(s.end)] == name {
+            return known
+        }
+        slot = (slot + 1) & mask
+    }
+    let id: u32 = u32(a.spans.len())
+    let at: u32 = u32(a.text.len())
+    a.text->append(name)
+    a->add(at, at + u32(name.len()), hash)
+    a.table[slot] = id
+    if a.spans.len() * 2 > a.table.len() {
+        a->grow()
+    }
+    return id
+}
+
+fn (a: mut Names)->grow() {
+    let size: usize = a.table.len() * 2
+    a.table = List<u32>.filled(size, 0)
+    for i in 1..<a.spans.len() {
+        let hash: u32 = a.spans[i].hash
+        var slot: usize = usize(hash ^ (hash >> 15)) & (size - 1)
+        for a.table[slot] != 0 {
+            slot = (slot + 1) & (size - 1)
+        }
+        a.table[slot] = u32(i)
+    }
+}
+
+pub fn (a: Names).name(id: u32) String {
+    let s: Span = a.spans[usize(id)]
+    return String.over(a.text[usize(s.at)..<usize(s.end)]).clone()
+}

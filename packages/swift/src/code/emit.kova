@@ -55,12 +55,16 @@ pub struct Emitter {
     placed: List<u32>,
     ways: List<Way>,
     tables: List<Way>,
+    // Labels whose address is asked for
+    named: List<Way>,
     colds: List<Cold>,
     hops: List<Hop>,
     // From this offset on, the code is of this node
     pub places: List<Mark>,
     // How far the return address is from the stack pointer
     pub frame: u32,
+    // The register that finds the frame: the stack pointer, unless it moves
+    base: u8,
     words_at: u32,
     node: u32,
 }
@@ -73,10 +77,12 @@ pub fn Emitter.new(stubs: Stubs) Emitter {
         placed: List<u32>.new(),
         ways: List<Way>.new(),
         tables: List<Way>.new(),
+        named: List<Way>.new(),
         colds: List<Cold>.new(),
         hops: List<Hop>.new(),
         places: List<Mark>.new(),
         frame: 0,
+        base: RSP,
         words_at: 0,
         node: 0,
     }
@@ -92,6 +98,7 @@ pub fn (e: mut Emitter)->emit(c: mut Code, base: u64, entries: []u64) {
     e.placed->append(List<u32>.filled(usize(c.labels), 0))
     e.ways->clear()
     e.tables->clear()
+    e.named->clear()
     e.colds->clear()
     e.places->clear()
     e->open_frame(mut c)
@@ -117,6 +124,15 @@ pub fn (e: mut Emitter)->emit(c: mut Code, base: u64, entries: []u64) {
         }
         e.asm->aim(w.at, usize(to) - 1)
     }
+    for w in e.named {
+        // Of a label that nobody can get to, any address will do.
+        e.asm->aim(w.at, math::max(usize(e.placed[usize(w.label)]), 1) - 1)
+    }
+}
+
+// Where a label of the function that was made last is, or its beginning if nobody gets there
+pub fn (e: Emitter).label_address(label: u32) u64 {
+    return e.asm.base + u64(math::max(e.placed[usize(label)], 1)) - 1
 }
 
 fn (e: mut Emitter)->write_table(c: Code, t: Way) {
@@ -154,6 +170,11 @@ fn (e: mut Emitter)->open_frame(c: mut Code) {
         }
     }
     e.words_at = out * 8
+    e.base = RSP
+    if e.flow.based {
+        e.base = RBP
+        e.words_at = round_up(e.words_at, 16)
+    }
     var size: u32 = e.words_at + e.flow.words_used * 8
     for i in 0..<c.slots.len() {
         if c.slots[i].gone {
@@ -182,9 +203,15 @@ fn (e: mut Emitter)->open_frame(c: mut Code) {
         // The end of the stack is found here, not beyond it.
         e.asm->rm(0, true, 0x85, RAX, Mem{ base: RSP, disp: 0 }, false, 0)
     }
+    if e.flow.based {
+        e.asm->move(RBP, RSP)
+    }
 }
 
 fn (e: mut Emitter)->close_frame() {
+    if e.flow.based {
+        e.asm->move(RSP, RBP)
+    }
     var pushed: u32 = 0
     for r in KEPT_ONES {
         if (e.flow.kept & (u32(1) << u32(r))) != 0 {
@@ -228,7 +255,7 @@ fn (c: Code).on_stack(list: u32) u32 {
 // ---- places ----
 
 fn (e: Emitter).memory_of(place: i32) Mem {
-    return Mem{ base: RSP, disp: i64(e.words_at) + 8 * i64(place - IN_MEMORY) }
+    return Mem{ base: e.base, disp: i64(e.words_at) + 8 * i64(place - IN_MEMORY) }
 }
 
 // Writes what a variable stands for once more, into a register.
@@ -238,7 +265,7 @@ fn (e: mut Emitter)->again(c: Code, v: u32, to: u8) {
         Op.Const => e.asm->number(to, one.imm)
         Op.Address => {
             let at: i64 = i64(c.slots[usize(one.a & ~SLOT)].at) + one.imm
-            e.asm->lea(to, Mem{ base: RSP, disp: at })
+            e.asm->lea(to, Mem{ base: e.base, disp: at })
         }
         _ => e->real_number(one, to)
     }
@@ -319,7 +346,7 @@ fn (e: mut Emitter)->mem(c: Code, base: u32, at: i64, spare: u8) Mem {
         return Mem{ base: NOWHERE, disp: at }
     }
     if (base & SLOT) != 0 {
-        return Mem{ base: RSP, disp: i64(c.slots[usize(base & ~SLOT)].at) + at }
+        return Mem{ base: e.base, disp: i64(c.slots[usize(base & ~SLOT)].at) + at }
     }
     let r: u8 = e->int(c, base, spare)
     return Mem{ base: r, disp: at }
@@ -700,7 +727,7 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
             if e.flow.at[usize(one.dst)] >= 0 {
                 let r: u8 = e.result(one.dst, R_11)
                 let at: i64 = i64(c.slots[usize(one.a & ~SLOT)].at) + one.imm
-                e.asm->lea(r, Mem{ base: RSP, disp: at })
+                e.asm->lea(r, Mem{ base: e.base, disp: at })
                 e->keep(one.dst, r)
             }
         }
@@ -952,6 +979,30 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
             e->trap_when(one.cc, one.c)
         }
         Op.Trap => e->trap_here(one.a)
+        Op.JumpTo => {
+            let r: u8 = e->int(c, one.a, R_11)
+            e.asm->jump_register(r)
+        }
+        Op.LabelAddress => {
+            let r: u8 = e.result(one.dst, R_11)
+            e.asm->near(r, e.asm.here())
+            e.named->push(Way{ at: e.asm.bytes.len() - 4, label: one.a })
+            e->keep(one.dst, r)
+        }
+        Op.Reserve => {
+            // In sixteens; what is given to calls stays below it.
+            let size: u8 = e->int(c, one.a, R_11)
+            e.asm->lea(R_11, Mem{ base: size, disp: 15 })
+            e.asm->math_number(X_AND, R_11, -16)
+            e.asm->math(X_SUB, RSP, R_11)
+            let r: u8 = e.result(one.dst, R_11)
+            e.asm->lea(r, Mem{ base: RSP, disp: i64(e.words_at) })
+            e->keep(one.dst, r)
+        }
+        Op.GiveBack => {
+            let at: u8 = e->int(c, one.a, R_11)
+            e.asm->lea(RSP, Mem{ base: at, disp: -i64(e.words_at) })
+        }
     }
 }
 
@@ -1291,6 +1342,12 @@ fn (e: mut Emitter)->clear_memory(at: Mem, bytes: i64) {
 
 // ---- calls ----
 
+// Whether a call from here gets there by its four bytes.
+fn (e: Emitter).is_near(at: i64) bool {
+    let far: i64 = at -% i64.wrap(e.asm.base)
+    return far > -0x70000000 && far < 0x70000000
+}
+
 // Goes to the main thread or leaves it: a call, unless the stack is where it should be.
 fn (e: mut Emitter)->hop(c: Code, one: Ins, entries: []u64) {
     let main: u64 = entries[usize(one.imm)]
@@ -1343,8 +1400,12 @@ fn (e: mut Emitter)->call(c: Code, one: Ins, entries: []u64) {
         Op.Call => e.asm->call(entries[usize(one.imm)])
         Op.CallTo => e.asm->call_register(R_10)
         Op.CallC => {
-            e.asm->number(RAX, one.imm)
-            e.asm->call_register(RAX)
+            if e.is_near(one.imm) {
+                e.asm->call(u64.wrap(one.imm))
+            } else {
+                e.asm->number(RAX, one.imm)
+                e.asm->call_register(RAX)
+            }
         }
         _ => {
             let cell: u64 = u64(one.imm)
