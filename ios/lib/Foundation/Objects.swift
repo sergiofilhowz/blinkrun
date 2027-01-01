@@ -106,7 +106,9 @@ public struct ObjCBool: ExpressibleByBooleanLiteral, CustomStringConvertible, Se
 }
 
 open class NSNull: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    /// There is one only: whoever makes another is given `_nullObject()`.
     public override init() {}
+    fileprivate init(only: Void) {}
     public required init?(coder: NSCoder) {}
     public func encode(with coder: NSCoder) {}
     public static var supportsSecureCoding: Bool { true }
@@ -117,7 +119,7 @@ open class NSNull: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
 }
 
 /// What a `nil` is as an object
-private let null = NSNull()
+private let null = NSNull(only: ())
 func _nullObject() -> AnyObject { null }
 
 /// A Swift value that no class of Apple's stands for, where only an object will do.

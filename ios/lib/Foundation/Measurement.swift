@@ -27,11 +27,13 @@ open class Dimension: Unit, @unchecked Sendable {
     public let converter: UnitConverter
     /// What the lines of a language call it.
     private(set) var name: String?
+    /// Said of those that Foundation has, whether a language has a word for them or not.
+    private(set) var known = false
     public init(symbol: String, converter: UnitConverter) { self.converter = converter; super.init(symbol: symbol) }
     public override init(symbol: String) { converter = UnitConverter(); super.init(symbol: symbol) }
     open class func baseUnit() -> Self { fatalError("*** You must override baseUnit in your class \(self) to define its base unit.") }
-    static func of(_ s: String, _ k: Double, _ name: String?, plus c: Double = 0) -> Self { let u = Self(symbol: s, converter: UnitConverterLinear(coefficient: k, constant: c)); u.name = name; return u }
-    static func turned(_ s: String, _ k: Double, _ name: String?) -> Self { let u = Self(symbol: s, converter: UnitConverterReciprocal(k)); u.name = name; return u }
+    static func of(_ s: String, _ k: Double, _ name: String?, plus c: Double = 0) -> Self { let u = Self(symbol: s, converter: UnitConverterLinear(coefficient: k, constant: c)); u.name = name; u.known = true; return u }
+    static func turned(_ s: String, _ k: Double, _ name: String?) -> Self { let u = Self(symbol: s, converter: UnitConverterReciprocal(k)); u.name = name; u.known = true; return u }
     open override func isEqual(_ o: Any?) -> Bool { (o as? Dimension).map { $0 === self || type(of: $0) == type(of: self) && $0.symbol == symbol && $0.converter.isEqual(converter) } ?? false }
 }
 public struct Measurement<UnitType: Unit>: Comparable, Hashable, @unchecked Sendable, CustomStringConvertible {

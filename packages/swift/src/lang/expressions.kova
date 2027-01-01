@@ -247,7 +247,7 @@ fn (p: mut Parser)->primary() u32 {
             p->next()
             var member: u32 = p->member_name()
             if member == W_SELF {
-                // `.self` of nothing: a member that somebody has called so
+                // With nothing before it, it is one that a type has: `case `self``.
                 member = NAMED_SELF
             }
             let id: u32 = p->node(Nk.Member, at, 0, member, 0)

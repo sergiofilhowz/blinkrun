@@ -416,6 +416,8 @@ extension Box {
                 else if let f = m.values.last as? () -> Void { usual.append(rival(TapGesture(count: count).onEnded { f() }, "")) }
             case "contextMenu":
                 if !menus { menu(m) }
+            case "menuHeld":
+                usual.append(rival(LongPressGesture(minimumDuration: 0.5).onEnded { [open = m.values[0] as! @MainActor () -> Void] _ in open() }, ""))
             case "onLongPressGesture":
                 let f = m.values[2] as! () -> Void, pressing = m.values[3] as? (Bool) -> Void
                 var off = false, on = false

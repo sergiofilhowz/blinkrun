@@ -181,7 +181,7 @@ import CoreGraphics
     open var accessibilityLabel: String? { get { given.label ?? standsFor?.accessibilityLabel ?? speech?.label } set { given.label = newValue } }
     open var accessibilityValue: String? { get { given.value ?? standsFor?.accessibilityValue ?? speech?.value } set { given.value = newValue } }
     open var accessibilityTraits: UIAccessibilityTraits { get { given.traits ?? standsFor.flatMap { Told.of($0)?.traits } ?? speech?.traits ?? [] } set { given.traits = newValue } }
-    open var accessibilityElements: [Any]?, accessibilityElementsHidden = false, accessibilityViewIsModal = false, shouldGroupAccessibilityChildren = false, accessibilityCustomActions: [UIAccessibilityCustomAction]?, accessibilityCustomRotors: [UIAccessibilityCustomRotor]?
+    open var accessibilityElements: [Any]?, accessibilityElementsHidden = false, accessibilityViewIsModal = false, accessibilityIgnoresInvertColors = false, shouldGroupAccessibilityChildren = false, accessibilityCustomActions: [UIAccessibilityCustomAction]?, accessibilityCustomRotors: [UIAccessibilityCustomRotor]?
     open var accessibilityFrame = CGRect.zero, accessibilityPath: UIBezierPath?, accessibilityContainerType = UIAccessibilityContainerType.none, accessibilityLanguage: String?, accessibilityUserInputLabels: [String]!, accessibilityRespondsToUserInteraction = true
     open var accessibilityAttributedLabel: NSAttributedString? { get { accessibilityLabel.map { NSAttributedString(string: $0) } } set { accessibilityLabel = newValue?.string } }
     open var accessibilityAttributedValue: NSAttributedString? { get { accessibilityValue.map { NSAttributedString(string: $0) } } set { accessibilityValue = newValue?.string } }

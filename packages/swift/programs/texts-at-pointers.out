@@ -1,0 +1,7 @@
+0 true 3 0
+0 3
+a 1 'b'
+a3 a3 a3
+true false
+Optional(Swift.Int) Optional(Swift.Array<Swift.String>) nil
+exit 0

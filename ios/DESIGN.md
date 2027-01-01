@@ -28,8 +28,19 @@ finds them there and opens no connection.
 What a `Package.resolved` doesn't say, or says of a version that no longer suits, is the newest version by the repository's tags, as SwiftPM picks it (`version.test.kova` has what it answered on a Mac). What was chosen is kept in the cache, in `resolved`,
 and never written into the project. Only packages of which something is used are read: of an app with four packages, Xcode 27 takes eight and we seven, in the same versions.
 
-Nothing that was fetched is run but its `Package.swift`, by our own compiler. Only public repositories are read, at their HTTPS address also where a project has the one for SSH. `BLINKRUN_IOS_PACKAGES` names a folder that has all of them, for who wants
+Nothing that was fetched is run but its `Package.swift` and what makes its macros, both by our own compiler. Only public repositories are read, at their HTTPS address also where a project has the one for SSH. `BLINKRUN_IOS_PACKAGES` names a folder that has all of them, for who wants
 no network or has private ones. Binary targets and registries end the run with `not ready`. Files that a repository keeps by Git LFS stay the short texts that stand for them.
+
+### Macros that packages bring
+
+What makes a macro is a program in Swift. Its target, and swift-syntax under it, are compiled from their sources as the app is, in memory, and only what is called: the first macro of a package is answered 0.3 s after the build began. The compiler
+(`packages/swift/src/lang/plugins.kova`) gathers what is asked before anybody looks at what a file declares, `packages/ios/src/macros.kova` asks in the words that Apple's compiler has for it, and the answer is read as if it stood in the file. That
+is done again until nothing that a macro wrote has another macro in it.
+
+It is somebody else's code that runs while an app is only being built, so it has a process of its own, which is shut in once all of its own text was read: no file, no network, no other program, nothing of the environment, 1 GB and a minute. It
+can read what it is asked and write its answer, and no more. What it wrote is kept in `~/.cache/blinkrun/ios/macros`, by all its sources, this program and the question; where it is asked from counts only for one whose sources ask for that.
+
+Not ready, and said so: a macro at a declaration in a body. Not done and not said: for a macro in an expression `lexicalContext` is empty, and a macro is known by its name alone, whichever module it is of. `ios/tools/macros` has one of every role.
 
 Five times each, the median, against `git clone --depth 1`, both from GitHub, on January 1, 2027:
 
