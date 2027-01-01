@@ -79,10 +79,10 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
 window (or, for a `View`, a new one in the same window) and nothing of the one before on the screen: then a picture costs 2 seconds and a `func question()` next
 to nothing. They do so by themselves if there is no `Ask.swift`, no `@main`, no `static var` or global `var`, no shared object, no `exit` or `fatalError`, and if they ask for
 the same phone (`dark`, `turn`, `locale`, `text`, `args`). If you have such a `static var` but set it back for each case, or an `Ask.swift` whose cases leave nothing behind, say
-`// together`: it's four times as fast, and comes sooner. If cases must not know of each other for another reason, say `// apart`.
+`// together`: it's four times as fast. If cases must not know of each other for another reason, say `// apart`.
 
 One that crashes or hangs costs the others nothing either way. What an app wrote or was allowed stays from case to case, and is gone with the next round. A round
-is some 15 minutes for everybody; what is cheap comes first. Lines are better written as they are found (`Ask.say`) than all at the end: then a part is an
+is some 15 minutes for everybody; who has waited longest comes first, and a quarter of it is for what takes no more than 15 seconds. Lines are better written as they are found (`Ask.say`) than all at the end: then a part is an
 answer too. Please keep to 15 cases in a question, and mark ready what you need next.
 
 **Two phones, and time.** Two simulators, the second a copy of the first, share the questions; a question stays on one. Pictures, trees and measures are the same on both, to the pixel.
