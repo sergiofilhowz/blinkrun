@@ -210,7 +210,7 @@ public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatab
     public init(stringLiteral s: String) { self.init(String.LocalizationValue(s)) }
     public init(stringInterpolation i: String.LocalizationValue.StringInterpolation) { self.init(String.LocalizationValue(stringInterpolation: i)) }
     var home: Bundle { if case let .atURL(u) = bundle, let one = Bundle(url: u) { one } else { .main } }
-    var said: String { defaultValue.said(home, table, nil, key: key, locale) }
+    var said: String { defaultValue.said(home, table, nil, key: key, locale, spoken: true) }
     public var localizedStringResource: LocalizedStringResource { self }
 }
 public protocol CustomLocalizedStringResourceConvertible { var localizedStringResource: LocalizedStringResource { get } }
