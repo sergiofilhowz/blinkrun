@@ -133,6 +133,10 @@ fn jobs_of(
         if i >= inside {
             long = past.get(cases[i].name) ?? 5
             ends = job.tests.len() > 0 && cases[job.tests[0]].group != cases[i].group
+        } else if job.tests.len() > 0 && cases[job.tests[0]].group != cases[i].group {
+            // What a suite that is `.serialized` changes isn't for others to find: those of Apple's
+            // run beside it, and have begun before it is through.
+            ends = ends || cases[i].apart || cases[job.tests[0]].apart
         }
         if job.tests.len() > 0 && ends {
             out->push(own job)

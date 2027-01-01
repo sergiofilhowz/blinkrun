@@ -1705,10 +1705,13 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
         }
     }
     var self: Val = Val.nothing(lang::T_VOID)
+    let in_place: bool = changes && m->has_place_in_any(key.type)
     if fixed {
         if m.is_class(key.type) && d.kind != lang::Dk.Init {
             self = m->meta(key.type)
         }
+    } else if in_place {
+        self = m->place_in_any(held, key.type)
     } else {
         self = m->from_any(held, key.type)
         if changes && !m.is_class(key.type) {
@@ -1738,7 +1741,7 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
         return
     }
     let made: Val = m->take(m->convert(v, result))
-    if changes && !m.is_class(key.type) {
+    if changes && !in_place && !m.is_class(key.type) {
         var back: Val = self
         back.shaky = true
         back.place = false
@@ -1746,6 +1749,35 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
     }
     m->close(0)
     m->give(made, out)
+}
+
+// Whether what is in an `any` can be changed where it is: nobody else may have a part of it then,
+// as `isKnownUniquelyReferenced` sees.
+fn (m: mut Maker)->has_place_in_any(type: u32) bool {
+    return !m.is_class(type) && !m->is_small(type) && !m->layout(type).sole
+}
+
+// Where a `type` is that is in an `any` at a place, in a box of its own.
+fn (m: mut Maker)->place_in_any(held: Val, type: u32) Val {
+    var out: Val = Val.memory(type, held.base, held.at)
+    if !m->is_object_form(type) {
+        let at: i64 = i64(m->box_at(type))
+        let object: u32 = m.c->load(code::AS_64, held.base, held.at)
+        let count: u32 = m.c->load(code::AS_U32, object, 8)
+        let shared: u32 = m.c->label()
+        let sole: u32 = m.c->label()
+        m.c->branch_number(code::EQUAL, count, 1, sole, shared)
+        m.c->put(shared)
+        let mark: u32 = m.mark()
+        let copy: Val = m->to_any(Val.memory(type, object, at), held.type)
+        m->replace(copy, held.base, held.at, false)
+        m->close(mark)
+        m.c->jump(sole)
+        m.c->put(sole)
+        out = Val.memory(type, m.c->load(code::AS_64, held.base, held.at), at)
+    }
+    out.shaky = true
+    return out
 }
 
 // A generic function for what turned out to be in an `any`: it is called as if made for the `any`.
@@ -1791,6 +1823,15 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
             to = m.w->array(to)
         }
         if args[i].type == to {
+            continue
+        }
+        if (
+            (flags & lang::ARG_INOUT) != 0
+            && m.kind_of(args[i].type) == lang::Kd.Any
+            && m->has_place_in_any(to)
+        ) {
+            args[i] = m->place_in_any(args[i], to)
+            args[i].place = true
             continue
         }
         args[i] = m->back_to(args[i], to)
