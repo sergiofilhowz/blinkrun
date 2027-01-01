@@ -137,7 +137,7 @@ extension EnvironmentValues {
 private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
     "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack",
-    "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariant", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
+    "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
     "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchField", "privacySensitive",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
@@ -153,6 +153,7 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
         if let on = v[0] as? Bool, on || e.told(name) == true { e[told: name] = on ? v : nil }
         return
     }
+    if name.hasPrefix("symbol"), e.tell(symbol: name, v) { return }
     if inherited.contains(name) || forNext.contains(name) {
         // Said twice, both stay: a button's own style over the list's, an anchor for each role.
         if name == "contentMargins" || name == "listSectionMargins" || name == "defaultScrollAnchor" || name == "onScrollPhaseChange" { e[told: name] = (e[told: name] ?? []) + [v] } else { e[told: name] = v }

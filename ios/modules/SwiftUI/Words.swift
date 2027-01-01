@@ -195,9 +195,9 @@ extension Text {
             }
             return m
         case .image(let i):
-            let s = i.natural(e), at = NSTextAttachment(), below = i.symbolName.map { Symbol(e.varied($0)).baseline(e.symbolLook) } ?? 0
+            let s = i.natural(e), at = NSTextAttachment(), sign = i.sign(e), below = sign?.baseline(e.symbolLook) ?? 0
             at.bounds = CGRect(x: 0, y: -below, width: s.width, height: s.height)
-            at.image = i.symbolName.map { UIImage(systemName: $0) ?? UIImage() } ?? i.pixels(e).map { UIImage(cgImage: $0.0, scale: CGFloat($0.0.width) / $0.1.width, orientation: .up) }
+            at.image = i.symbolName != nil ? sign?.image(e.symbolLook) : i.pixels(e).map { UIImage(cgImage: $0.0, scale: CGFloat($0.0.width) / $0.1.width, orientation: .up) }
             a[.attachment] = at
             return NSAttributedString(string: "\u{FFFC}", attributes: a)
         case .date(let d, let style): return written(Text.say(d, style, e))
@@ -359,16 +359,15 @@ final class TextBox: Box {
 extension Image {
     /// The size that it has by itself.
     func natural(_ e: EnvironmentValues) -> CGSize {
-        if let n = symbolName { if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }; return Symbol(e.varied(n)).size(e.symbolLook) }
+        if symbolName != nil { if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }; return sign(e)?.size(e.symbolLook) ?? .zero }
         switch own {
         case .ui(let i): return i.size
         case .pixels(let c, let s): return CGSize(width: CGFloat(c.width) / s, height: CGFloat(c.height) / s)
         case .drawn(let s, _): return s
-        case .symbol(let n): return Symbol(n).size(e.symbolLook)
+        case .symbol: return .zero
         case .named: return kept?.size ?? .zero
         }
     }
-    var symbolName: String? { switch own { case .symbol(let n): n; case .ui(let i): i.symbolName; default: nil } }
     private var picture: UIImage? { if case .ui(let i) = own { i } else { kept } }
     var stretches: Bool { looks.contains { $0.0 == "resizable" } || picture?.isStretched == true }
     /// The edges that stay as they are when the rest is stretched: it gets no smaller than those.
@@ -386,7 +385,7 @@ final class PictureBox: Box {
     override var rims: ViewSpacing { guard image.symbolName != nil, !image.stretches else { return ViewSpacing() }; let s = env.words.pointSize; return ViewSpacing(all: [.symbol(over: s > 22 ? 3.333 : 2, under: s > 22 ? 4.333 : 3)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         guard id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id else { return nil }
-        guard let n = image.symbolName, !image.stretches else { return nil }
-        return size(p).height - Symbol(env.varied(n)).baseline(env.symbolLook)
+        guard !image.stretches, let s = image.sign(env) else { return nil }
+        return size(p).height - s.baseline(env.symbolLook)
     }
 }

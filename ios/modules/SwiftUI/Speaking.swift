@@ -46,10 +46,10 @@ extension UIAccessibilityTraits {
 }
 
 extension PictureBox {
-    /// A test is told where the lines of a symbol are, not the room around them, and of another picture the px that it is on.
+    /// A test is told where a symbol is without what is free around it, but for one that is stretched, and of another picture the px that it is on.
     fileprivate var drawn: CGRect? {
         guard Asked.isOn else { return nil }
-        let all = frame(in: .global), r = image.symbol.flatMap { Symbol.isKnown($0) ? Symbol($0).drawn(in: all) : nil } ?? all
+        let all = frame(in: .global), e = image.stretches ? nil : image.sign(env)?.free(env.symbolLook), r = e.map { all.inset(by: UIEdgeInsets(top: $0.top, left: $0.left, bottom: $0.bottom, right: $0.right)) } ?? all
         func px(_ v: CGFloat) -> CGFloat { (v * 3 + 1e-4).rounded() / 3 }
         return CGRect(x: px(r.minX), y: px(r.minY), width: px(r.width), height: px(r.height))
     }
