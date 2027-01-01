@@ -215,11 +215,12 @@ def moves(asked):
 def all_in(asked, all): return all and set(asked) <= {s for _, _, s in all}
 
 
-def case_of(text):
-    """0 when Unicode's numbers say it, 1 a small letter, 2 a pair as `Ch`, 3 capitals"""
-    seen = {t >= 8 and t <= 12 or t == 14 or 17 <= t <= 19 or t == 29 for c in text for p, s, t in unicode_says(c)[:1] if p and not 0xAC00 <= ord(c) < 0xD7A4}
-    return 1 if seen <= {False} else 3 if seen == {True} else 2
-
+def cases_of(text, count):
+    """For each of so many elements with a primary weight: 1 a small letter, 2 a pair as `Ch`, 3 capitals. It is the case of Unicode's own elements one by one,
+    and the last is of all that are left."""
+    its = [3 if t >= 8 and t <= 12 or t == 14 or 17 <= t <= 19 or t == 29 else 1 for c in text if not 0xAC00 <= ord(c) < 0xD7A4 for p, _, t in unicode_says(c) if p]
+    last = its[count - 1:]
+    return its[:count - 1] + ([last[0] if len(set(last)) == 1 else 2] if last else []) + [1] * (count - len(its))
 
 def words(o):
     def place(level, above, w):
@@ -228,15 +229,15 @@ def words(o):
         return w[0], rows.index(w[1]) + 1
     m = moves(o.scripts)
     def packed(text, es):
-        out = []
+        out, cases = [], cases_of(text, sum(1 for p, _, _ in es if p != (0, 0))) if text else []
         for p, s, t in es:
             (pb, pg), (sb, sg), (tb, tg) = place(1, (), p), place(2, (p,), s), place(3, (p, s), t)
             assert pg < 1 << 15 and sg < 1 << 11 and tg < 1 << 6 and sb < 1 << 9, (o.kind, text, pg, sg, tg)
-            own = pg or sg or tg
+            case = cases.pop(0) if cases and p != (0, 0) else 0
             # What was put before the first letter of a script goes along with it.
             for start, _, to in m:
                 if pg and pb + 1 == start: pb = to - 1
-            out.append(pb << 48 | pg << 33 | sb << 24 | sg << 13 | tb << 8 | tg << 2 | (case_of(text) if own and pb else 0))
+            out.append(pb << 48 | pg << 33 | sb << 24 | sg << 13 | tb << 8 | tg << 2 | case)
         return out
     rows, firsts, chains = {}, {}, {}
     for (context, s), es in o.letters.items():

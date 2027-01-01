@@ -1867,11 +1867,16 @@ fn (m: mut Maker)->given_as(v: Val, to: u32) Val {
         return m->owed(home)
     }
     let got: Val = m->cast(v, to)
-    if !m.is_class(to) {
+    let is_pointer: bool = (
+        m.w.is_core(to, lang::W_BIG_UNSAFE_RAW_POINTER)
+        || m.w.is_core(to, lang::W_BIG_UNSAFE_MUTABLE_RAW_POINTER)
+    )
+    if !m.is_class(to) && !is_pointer {
         return m->unwrap(got, code::TRAP_CAST)
     }
     // Objective-C hands over nil where Swift says that there is something, as the event of a button
-    // that nobody touched: that is only wrong for who uses it.
+    // that nobody touched or the `contextInfo:` that nobody gave: that is only wrong for who uses
+    // it.
     let word: Val = m->loaded(got)
     let some: u32 = m.c->label()
     let wrong: u32 = m.c->label()

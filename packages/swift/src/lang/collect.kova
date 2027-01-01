@@ -54,6 +54,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
             block: block,
             sees: List<u32>.new(),
             opened: List<u32>.from([module]),
+            inner: List<u32>.new(),
             late: List<u32>.new(),
             main: path.ends_with("/main.swift") || path == "main.swift",
         },
@@ -116,6 +117,9 @@ fn (w: mut Program)->see_import(file: u32, n: Node) {
     }
     if w.has_attribute(n.b, W_TESTABLE) {
         w.files[usize(file)].opened->push(module)
+    }
+    if w.has_attribute(n.b, W_X_SPI) {
+        w.files[usize(file)].inner->push(module)
     }
     if w.has_attribute(n.b, W_PRECONCURRENCY) {
         w.files[usize(file)].late->push(module)
@@ -438,7 +442,10 @@ fn (w: mut Program)->declare_plain(node: u32, parent: u32, file: u32) u32 {
                     w->check_gets(node, w.field(n.c, FN_BODY), asked, false)
                 }
             }
-            Nk.Function, Nk.Init, Nk.Deinit => w->check_body_there(node, asked)
+            Nk.Function, Nk.Init, Nk.Deinit => {
+                w->check_body_there(node, asked)
+                w->check_objc_name(node, n.b, flags)
+            }
             _ => {}
         }
     }
@@ -747,6 +754,38 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
     }
 }
 
+// `@objc(save:to:error:)` has a name for each value that Objective-C gives: what throws and what is
+// waited for are given one more.
+fn (w: mut Program)->check_objc_name(node: u32, mods: u32, flags: u32) {
+    let mark: u32 = w.attribute_of(mods, W_OBJC)
+    if mark == 0 {
+        return
+    }
+    var names: usize = 0
+    var some = false
+    for c in w.text_of(mark).bytes() {
+        some = some || c == '('
+        if c == ':' {
+            names += 1
+        }
+    }
+    let list: u32 = w.field(w.node(node).c, FN_PARAMETERS)
+    var count: usize = w.p.tree.count(list)
+    if w.node(node).kind == Nk.Init && count == 1 && names == 0 {
+        // `init(empty: ())`
+        return
+    }
+    if (flags & (D_ASYNC | D_THROWS)) != 0 {
+        count += 1
+    }
+    if some && names != count {
+        w->problem(
+            mark,
+            "the name has colons for ${names}, and Objective-C gives ${count}: an error and a completion handler count",
+        )
+    }
+}
+
 // `optional` is of Objective-C, and for what a protocol asks for.
 fn (w: mut Program)->check_optional(node: u32, mods: u32, parent: u32) {
     if mods == 0 || (w.node(mods).a & MOD_OPTIONAL) == 0 {
@@ -931,9 +970,11 @@ fn (w: Program).wraps(attribute: u32) bool {
         return false
     }
     match name {
-        W_BIG_MAIN_ACTOR, W_BIG_SENDABLE, W_BIG_OBSERVATION_IGNORED, W_BIG_OBSERVATION_TRACKED => {
-            return false
-        }
+        W_BIG_MAIN_ACTOR,
+        W_BIG_SENDABLE,
+        W_BIG_OBSERVATION_IGNORED,
+        W_BIG_OBSERVATION_TRACKED,
+        W_BIG_ANIMATABLE_IGNORED => return false
         // For Interface Builder
         W_BIG_IBOUTLET,
         W_BIG_IBINSPECTABLE,

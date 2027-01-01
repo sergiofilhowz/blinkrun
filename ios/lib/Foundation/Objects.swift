@@ -135,6 +135,7 @@ final class SwiftValue: NSObject, NSCopying {
 
 // MARK: Values in an object
 
+public typealias NSInteger = Int
 public typealias NSPoint = CGPoint
 public typealias NSSize = CGSize
 public typealias NSRect = CGRect

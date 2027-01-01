@@ -422,7 +422,8 @@ fn (p: mut Page)->take_from_child(at: usize) {
     let has_loaded: bool = child.loading.owes_load
     // The page's own `load` comes after that of the element around the frame.
     let is_waited_for: bool = child.loading.in_load
-    let is_over: bool = child.loading.phase == Phase.Complete
+    // One that is about to be left holds the page's own back until it is, or stays.
+    let is_over: bool = child.loading.phase == Phase.Complete && !child.navigation.holds_parent()
     if has_loaded {
         p.children[at].tab.page.loading.owes_load = false
         p->object_loaded(at)

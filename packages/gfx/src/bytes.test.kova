@@ -42,7 +42,7 @@ test "a picture that takes the place of what lies below is sampled finely" {
         picture.pixels[i] = pack(red[i], 255 - red[i], red[9 - i], 255)
     }
     let all: raster::Rect = area(0.0, 0.0, 5.0, 2.0)
-    let sampling = Sampling{ quality: Quality.Low, apart: false, live: true }
+    let sampling = Sampling{ quality: Quality.Low, apart: false, live: true, .. }
     for blend in [Blend.Source, Blend.SourceOver] {
         var p: Painter = white_page()
         p->set_matrix(raster::Matrix{ a: 3.1, b: 0.0, c: 0.0, d: 1.9, e: 0.3, f: -0.2 })

@@ -1,0 +1,37 @@
+import web
+
+// What a page asks while its script stands still: `alert`, `confirm`, `prompt`, and whether it may
+// be left. All other pages stand as well, and the app goes on.
+
+// `web` calls this with the token that the page was given: the line to the app.
+fn ask_app(
+    line: u64,
+    kind: web::DialogKind,
+    message: String,
+    value: String,
+    earlier: []web::PageEvent,
+) web::DialogAnswer {
+    let view: u32 = whose_turn(line)
+    for event in earlier {
+        tell_event(line, view, event)
+    }
+    if kind == web::DialogKind.BeforeUnload {
+        // A web view asks nobody.
+        return web::DialogAnswer{ accept: true, .. }
+    }
+    var note: Note = Note.new(SAYS_DIALOG, view)
+    match kind {
+        web::DialogKind.Alert => note->byte(0)
+        web::DialogKind.Confirm => note->byte(1)
+        _ => note->byte(2)
+    }
+    note->text(message)
+    note->text(value)
+    let answer: List<u8> = ask(line, note)
+    if answer.len() == 0 {
+        return web::DialogAnswer{ accept: false, .. }
+    }
+    var r: Reader = Reader.new(own answer)
+    let is_yes: bool = r->flag()
+    return web::DialogAnswer{ accept: is_yes, text: r->text() }
+}

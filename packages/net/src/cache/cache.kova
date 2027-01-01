@@ -2,6 +2,7 @@
 // it: it asks before a request goes out, and puts in what came back. No clock: times are given, in
 // seconds since 1970.
 
+import net::url
 import net::chromium
 import net::date
 import net::headers
@@ -175,6 +176,15 @@ fn (e: Entry).varied_as(asked: headers::Headers) bool {
 
 fn key_of(address: String, partition: String) String {
     return "${partition} ${address}"
+}
+
+fn host_of_key(key: String) String {
+    let gap: usize = key.index_of(" ") ?? 0
+    let address: ?url::Url = url::Url.parse(key[(gap + 1)..], null)
+    if address == null {
+        return ""
+    }
+    return address.hostname().clone()
 }
 
 // What the cache has for a request. Only `GET` and `HEAD` of an entry's address are answered; a
@@ -477,6 +487,31 @@ pub fn (c: mut Cache)->clear() {
     c.entries->clear()
     c.places->clear()
     c.bytes = 0
+}
+
+// The hosts that something is kept of, each once.
+pub fn (c: Cache).hosts() List<String> {
+    var out = List<String>.new()
+    for it in c.entries {
+        let host: String = host_of_key(it.key)
+        if !out.contains(host) {
+            out->push(own host)
+        }
+    }
+    return out
+}
+
+// Forgets what came from the hosts that `drops` picks.
+pub fn (c: mut Cache)->forget_hosts(drops: fn(String) bool) {
+    var keys = List<String>.new()
+    for it in c.entries {
+        if drops(host_of_key(it.key)) {
+            keys->push(it.key.clone())
+        }
+    }
+    for key in keys {
+        c->remove(key)
+    }
 }
 
 pub fn (c: Cache).len() usize {

@@ -852,6 +852,8 @@ c fn scalar_info(scalar: u64, what: u64) u64 {
         14 => return u64(numeric(x)[0])
         15 => return u64(numeric(x)[1])
         17 => return u64(is_other_math(x))
+        18 => return u64(unicode::is_case_ignorable(x))
+        32..<96 => return u64(unicode::has_binary(x, usize(what - 32)))
         _ => return u64(numeric(x)[2])
     }
 }

@@ -79,6 +79,12 @@ import XCTest
         XCTAssertEqual(two.height, 2 * h, accuracy: 1)
     }
 
+    /// A letter that is wider than its room doesn't make a text wider than that, wherever its lines stand.
+    func testATextInNoRoomIsNotWider() {
+        func wide(_ a: TextAlignment, _ w: CGFloat) -> CGFloat { UIHostingController(rootView: Text("Two").multilineTextAlignment(a)).sizeThatFits(in: CGSize(width: w, height: 200)).width }
+        for a in [TextAlignment.leading, .center, .trailing] { XCTAssertEqual(wide(a, 0), 0); XCTAssertEqual(wide(a, 5), 5); XCTAssertEqual(wide(a, 13), 12.667, accuracy: 0.01) }
+        XCTAssertEqual(UIHostingController(rootView: Button("Two") {}.buttonStyle(.bordered)).sizeThatFits(in: CGSize(width: 0, height: 200)).width, 24, accuracy: 0.01)
+    }
     func testLettersStandApartAsATextAsks() {
         func wide(_ looks: [NSAttributedString.Key: Any]) -> CGFloat { NSAttributedString(string: "apart", attributes: looks.merging([.font: UIFont.systemFont(ofSize: 17)]) { $1 }).size().width }
         XCTAssertEqual(wide([.kern: 2]) - wide([:]), 10, accuracy: 0.01)

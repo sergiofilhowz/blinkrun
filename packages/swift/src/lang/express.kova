@@ -1120,7 +1120,8 @@ fn (w: mut Program)->index_of(node: u32, n: Node) u32 {
             let out: u32 = w->new_var(node)
             let root: u32 = w->new_var(node)
             w->convert(base, root, node)
-            w->convert(path, w->core_of(W_BIG_KEY_PATH, [root, out]), arg.b)
+            let whole: u32 = w->core_of(W_BIG_KEY_PATH, [root, out])
+            w->add(Program.plain(Ck.Convert, path, whole, OF_A_PATH, 0, arg.b))
             w->note(Nt.Pick, node, 0, 0, root, HOW_DYNAMIC)
             return out
         }
@@ -1714,6 +1715,14 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
     if t.kind != Kd.Nominal {
         return false
     }
+    if w.is_core(into, W_BIG_ANY_HASHABLE) {
+        w->close(source)
+        return w->free_key_path(c)
+    }
+    if t.count != 2 && !w.is_part_of_path(into) {
+        // `p == \.a` with an optional `p` isn't the `==` that a `nil` is for.
+        return false
+    }
     w->close(source)
     if (
         w.is_core(into, W_BIG_WRITABLE_KEY_PATH)
@@ -1770,7 +1779,8 @@ fn (w: Program).path_kind(node: u32) u32 {
             }
         }
         if w.node(part).kind == Nk.PathChain {
-            out = W_BIG_KEY_PATH
+            // What is behind a `?` may not be there: nobody writes to it, be it an object's.
+            return W_BIG_KEY_PATH
         }
     }
     return out

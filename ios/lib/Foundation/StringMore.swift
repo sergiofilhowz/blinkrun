@@ -159,33 +159,11 @@ extension StringProtocol {
     public func applyingTransform(_ t: StringTransform, reverse: Bool) -> String? {
         switch (t, reverse) {
         case (.stripCombiningMarks, false), (.stripDiacritics, false): return _native_fold(String(self), 2)
-        case (.fullwidthToHalfwidth, false):
-            var half: [Unicode.Scalar: Unicode.Scalar] = ["\u{3000}": " "]
-            for v in 0xFF61...0xFF9F as ClosedRange<UInt32> { let c = Unicode.Scalar(v)!; half[_native_normalize(String(c), 3).unicodeScalars.first!] = c }
-            for v in 0xFF01...0xFF5E as ClosedRange<UInt32> { half[Unicode.Scalar(v)!] = Unicode.Scalar(v - 0xFEE0) }
-            var out = String.UnicodeScalarView()
-            for c in unicodeScalars {
-                // A kana with its mark is two when it is narrow.
-                for part in (0x30A0...0x30FF).contains(c.value) ? Array(_native_normalize(String(c), 0).unicodeScalars) : [c] { out.append(half[part] ?? part) }
-            }
-            return String(out)
         case (.toUnicodeName, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "\\N{\(c.properties.name ?? c.properties.nameAlias ?? "")}" }.joined()
-        case (.toUnicodeName, true): return spelled("\\N{", "}") { name in _scalarNamed(name.split(separator: " ").joined(separator: " ").uppercased()) }
-        case (.toXMLHex, true): return spelled("&#x", ";") { $0.utf8.count <= 6 ? UInt32($0, radix: 16).flatMap { Unicode.Scalar($0) } : nil }
         case (.toXMLHex, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "&#x\(String(c.value, radix: 16, uppercase: true));" }.joined()
         case (.toLatin, false) where withBytes(self, isASCII): return String(self)
-        default: unready("applyingTransform(\(t.rawValue))")
+        default: return TransformNames.all.ask(t.rawValue, reverse: reverse).map { Transform.string($0.apply(unicodeScalars.map { $0.value })) }
         }
-    }
-
-    /// Each character that is spelled between two marks as itself; what spells none stays.
-    private func spelled(_ from: String, _ to: String, _ f: (String) -> Unicode.Scalar?) -> String {
-        var out = "", rest = self[...]
-        while let a = rest.range(of: from), let b = rest[a.upperBound...].range(of: to) {
-            out += rest[..<a.lowerBound]
-            if let c = f(String(rest[a.upperBound..<b.lowerBound])) { out.unicodeScalars.append(c); rest = rest[b.upperBound...] } else { out += from; rest = rest[a.upperBound...] }
-        }
-        return out + rest
     }
 }
 public struct StringTransform: RawRepresentable, Hashable, Sendable {
@@ -193,6 +171,7 @@ public struct StringTransform: RawRepresentable, Hashable, Sendable {
     public init(_ s: String) { rawValue = s }
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let toLatin = Self("Any-Latin"), latinToKatakana = Self("Latin-Katakana"), latinToHiragana = Self("Latin-Hiragana"), hiraganaToKatakana = Self("Hiragana-Katakana"), mandarinToLatin = Self("Han-Latin")
+    public static let latinToHangul = Self("Latin-Hangul"), latinToArabic = Self("Latin-Arabic"), latinToHebrew = Self("Latin-Hebrew"), latinToThai = Self("Latin-Thai"), latinToCyrillic = Self("Latin-Cyrillic"), latinToGreek = Self("Latin-Greek")
     public static let stripCombiningMarks = Self("NFD; [:nonspacing mark:]Remove; NFC"), stripDiacritics = Self("NFD; [:Diacritic:]Remove; NFC"), fullwidthToHalfwidth = Self("Fullwidth-Halfwidth")
     public static let toUnicodeName = Self("Any-Name"), toXMLHex = Self("Any-Hex/XML")
 }

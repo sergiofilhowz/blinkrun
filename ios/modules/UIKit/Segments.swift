@@ -14,7 +14,7 @@ import CoreGraphics
         init(_ a: UISegmentedControl) { all = a; super.init(frame: .zero); isUserInteractionEnabled = false; words.textAlignment = .center; addSubview(words) }
         required init?(coder: NSCoder) { nil }
         override var part: AskedPart? { all.part(of: self) }
-        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words.text ?? image?.accessibilityLabel ?? image?.symbolName.map(SymbolWords.low), nil, all.ones.indices.contains(all.chosen) && all.ones[all.chosen] === self ? [.button, .selected] : isOn && all.isEnabled ? .button : [.button, .notEnabled]) }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words.text ?? image?.accessibilityLabel ?? image?.accessibilityIdentifier.map { ($0 as NSString).deletingPathExtension }, nil, all.ones.indices.contains(all.chosen) && all.ones[all.chosen] === self ? [.button, .selected] : isOn && all.isEnabled ? .button : [.button, .notEnabled]) }
     }
     /// The scopes of a search bar: on glass, with a darker plate under the one that is chosen.
     var isScopes = false { didSet { changed() } }
@@ -114,7 +114,7 @@ import CoreGraphics
             a[.font] = nil
             a[.foregroundColor] = nil
             if let t, !a.isEmpty { a[.font] = font; a[.foregroundColor] = ink; o.words.attributedText = NSAttributedString(string: t, attributes: a) }
-            o.picture.image = o.image.map { m in let m = m.renderingMode == .automatic ? m.withRenderingMode(.alwaysTemplate) : m; return m.symbolName != nil && m.symbolLook == Symbol.Look() ? m.with(look: Symbol.Look(size: 13, weight: on ? 0.23 : 0, scale: .large)) : m }
+            o.picture.image = o.image.map { $0.renderingMode == .automatic ? $0.withRenderingMode(.alwaysTemplate) : $0 }
             o.picture.tintColor = ink
             if o.image != nil, o.picture.superview == nil { o.addSubview(o.picture) } else if o.image == nil, o.picture.superview != nil { o.picture.removeFromSuperview() }
         }
@@ -130,8 +130,8 @@ import CoreGraphics
         let font = words[.normal]?[.font] as? UIFont ?? .systemFont(ofSize: 13, weight: .medium)
         return max(least, NSAttributedString(string: t, attributes: [.font: font]).size().width.rounded(.up) + 18)
     }
-    /// By itself it is a point lower than what it asks for when somebody fits it.
-    open override var intrinsicContentSize: CGSize { CGSize(width: ones.isEmpty ? UIView.noIntrinsicMetric : room, height: 31) }
+    /// By itself it is a point lower than what it asks for when somebody fits it, if there are only words in it.
+    open override var intrinsicContentSize: CGSize { CGSize(width: ones.isEmpty ? UIView.noIntrinsicMetric : room, height: ones.contains { $0.image != nil } ? 32 : 31) }
     private var room: CGFloat {
         let all = ones.map(wants), most = zip(ones, all).filter { $0.0.wide == 0 }.map(\.1).max() ?? 0
         return apportionsSegmentWidthsByContent ? all.reduce(0, +) : zip(ones, all).reduce(0) { $0 + ($1.0.wide > 0 ? $1.1 : most) }

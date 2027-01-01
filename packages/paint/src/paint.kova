@@ -26,7 +26,9 @@ pub fn record(
 
 fn (r: mut Recorder)->record_page(page: Page, source: layout::StyleSource) {
     let root: layout::BoxId = page.layout.tree.root
-    r.root_scroll = page.layout.scroll_of(root)
+    if page.state.lead == null {
+        r.root_scroll = page.layout.scroll_of(root)
+    }
     r.caret_root = page.caret_root()
     for drawing in page.state.drawings {
         r.lettered->push(drawing.list.has_text())

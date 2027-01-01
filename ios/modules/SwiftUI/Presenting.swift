@@ -66,7 +66,7 @@ final class Presents: Doing {
             let (scheme, wide, tall) = (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass)
             e = env
             // Where it comes from says nothing of what it is in.
-            for name in ["inList", "inForm", "inStack", "column", "inBar", "largeTitle", "drawer", "onGlass"] { e[told: name] = nil }
+            for name in ["inList", "inForm", "inStack", "oldStack", "column", "inBar", "largeTitle", "drawer", "onGlass"] { e[told: name] = nil }
             e[told: "barTop"] = full ? nil : [CGFloat(16)]
             (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass, e.isPresented) = (scheme, wide, tall, true)
             e.dismiss = goes

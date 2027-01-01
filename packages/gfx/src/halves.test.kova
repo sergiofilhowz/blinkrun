@@ -1,0 +1,83 @@
+import gfx::raster
+import std::math
+import std::testing
+
+// Made small and large eight px at a time, a picture is as the rule for one px has it.
+
+fn speckled(width: u32, height: u32) Surface {
+    var out = Surface.new(width, height)
+    var chance: u64 = 11
+    for px in mut out.pixels {
+        chance = chance *% 6364136223846793005 +% 1442695040888963407
+        px.* = u32((chance >> 32) & 0xFFFFFFFF)
+    }
+    return out
+}
+
+fn channel_at(p: u32, k: u32) u32 {
+    return (p >> (k * 8)) & 255
+}
+
+test "a picture half as large has the mean of four px, and a doubled one is between four" {
+    for width in [_]u32([1, 2, 7, 8, 9, 10, 17, 31, 40]) {
+        for height in [_]u32([1, 2, 5]) {
+            let s: Surface = speckled(width, height)
+            let low: Surface = s.thinned()
+            testing::expect(low.width == (width + 1) / 2 && low.height == (height + 1) / 2)
+            for y in 0..<low.height {
+                for x in 0..<low.width {
+                    let right: u32 = math::min(2 * x + 1, width - 1)
+                    let below: u32 = math::min(2 * y + 1, height - 1)
+                    for k in u32(0)..<4 {
+                        let sum: u32 = (
+                            channel_at(s.pixel(2 * x, 2 * y), k)
+                            + channel_at(s.pixel(right, 2 * y), k)
+                            + channel_at(s.pixel(2 * x, below), k)
+                            + channel_at(s.pixel(right, below), k)
+                        )
+                        testing::expect(channel_at(low.pixel(x, y), k) == (sum + 2) / 4)
+                    }
+                }
+            }
+            let back: Surface = low.doubled(width, height)
+            testing::expect(back.width == width && back.height == height)
+            for y in 0..<height {
+                for x in 0..<width {
+                    let x1: u32 = next_nearest(x, low.width)
+                    let y1: u32 = next_nearest(y, low.height)
+                    for k in u32(0)..<4 {
+                        let sum: u32 = (
+                            9 * channel_at(low.pixel(x / 2, y / 2), k)
+                            + 3 * channel_at(low.pixel(x1, y / 2), k)
+                            + 3 * channel_at(low.pixel(x / 2, y1), k)
+                            + channel_at(low.pixel(x1, y1), k)
+                        )
+                        testing::expect(channel_at(back.pixel(x, y), k) == (sum + 8) / 16)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The px of the small picture that is next nearest
+fn next_nearest(x: u32, size: u32) u32 {
+    if x % 2 == 0 {
+        return math::max(x / 2, 1) - 1
+    }
+    return math::min(x / 2 + 1, size - 1)
+}
+
+test "what is around a box becomes its mirror image" {
+    let s: Surface = speckled(23, 19)
+    var m: Surface = s.clone()
+    let box = raster::Region{ left: 5, top: 4, right: 14, bottom: 9 }
+    m->mirror_at(box)
+    for y in 0..<19 {
+        for x in 0..<23 {
+            let from_x: i32 = mirror_place(i32(x), 5, 14)
+            let from_y: i32 = mirror_place(i32(y), 4, 9)
+            testing::expect(m.pixel(u32(x), u32(y)) == s.pixel(u32(from_x), u32(from_y)))
+        }
+    }
+}
