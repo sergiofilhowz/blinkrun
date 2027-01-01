@@ -335,9 +335,42 @@ extension Unicode.ParseResult: Sendable where T: Sendable {}
     var endIndex: Int { return Int(_count) }
     subscript(i: Int) -> UInt8 { return UInt8(truncatingIfNeeded: (_bits >> UInt32(i * 8))) }
 }
+// One or two of UTF-16
+@frozen struct _UIntBuffer<Element: UnsignedInteger & FixedWidthInteger>: BidirectionalCollection, RandomAccessCollection, Equatable, Sendable {
+    typealias Index = Int
+    var _storage: UInt32, _count: UInt8
+    var startIndex: Int { return 0 }
+    var endIndex: Int { return Int(_count) }
+    subscript(i: Int) -> Element { return Element(truncatingIfNeeded: _storage >> UInt32(i * Element.bitWidth)) }
+}
+extension Unicode.UTF16 {
+    typealias EncodedScalar = _UIntBuffer<UInt16>
+    static var encodedReplacementCharacter: EncodedScalar { return EncodedScalar(_storage: 0xFFFD, _count: 1) }
+    static func encode(_ x: Unicode.Scalar) -> EncodedScalar? {
+        if x.value < 0x1_0000 { return EncodedScalar(_storage: x.value, _count: 1) }
+        return EncodedScalar(_storage: UInt32(leadSurrogate(x)) | UInt32(trailSurrogate(x)) << 16, _count: 2)
+    }
+    static func decode(_ source: EncodedScalar) -> Unicode.Scalar {
+        if source._count == 1 { return Unicode.Scalar(_value: UInt32(source[0])) }
+        return Unicode.Scalar(_value: 0x1_0000 + ((UInt32(source[0]) - 0xD800) << 10) + (UInt32(source[1]) - 0xDC00))
+    }
+}
+extension Unicode.UTF32 {
+    typealias EncodedScalar = CollectionOfOne<UInt32>
+    static var encodedReplacementCharacter: EncodedScalar { return EncodedScalar(0xFFFD) }
+    static func encode(_ x: Unicode.Scalar) -> EncodedScalar? { return EncodedScalar(x.value) }
+    static func decode(_ source: EncodedScalar) -> Unicode.Scalar { return Unicode.Scalar(_value: source[0]) }
+}
+extension Unicode.ASCII {
+    typealias EncodedScalar = CollectionOfOne<UInt8>
+    static var encodedReplacementCharacter: EncodedScalar { return EncodedScalar(0x1A) }
+    static func encode(_ x: Unicode.Scalar) -> EncodedScalar? { return x.value < 0x80 ? EncodedScalar(UInt8(x.value)) : nil }
+    static func decode(_ source: EncodedScalar) -> Unicode.Scalar { return Unicode.Scalar(_value: UInt32(source[0])) }
+}
 extension Unicode.UTF8 {
     typealias EncodedScalar = _ValidUTF8Buffer
     static var encodedReplacementCharacter: EncodedScalar { return _encoded("\u{FFFD}") }
+    static func encode(_ x: Unicode.Scalar) -> EncodedScalar? { return _encoded(x) }
     static func _encoded(_ x: Unicode.Scalar) -> EncodedScalar {
         var bits: UInt32 = 0, shift: UInt32 = 0
         encode(x) { bits |= UInt32($0) << shift; shift += 8 }

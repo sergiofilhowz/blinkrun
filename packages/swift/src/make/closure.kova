@@ -745,7 +745,15 @@ pub fn (m: mut Maker)->function_value(
     var key: Key = Key.of(Ik.Plain, decl, pack)
     key.type = self_type
     key.b = of
-    let empty: bool = is_static(d) || d.kind == lang::Dk.Init || d.kind == lang::Dk.Case
+    var empty: bool = d.kind == lang::Dk.Case
+    if is_static(d) || d.kind == lang::Dk.Init {
+        // `type.read` of a `P.Type`, or of a class that one below it may stand for: which type it
+        // is is known only there.
+        empty = (
+            m.kind_of(self.type) != lang::Kd.Meta
+            || !(m.is_class(self_type) || m.is_open_self(decl, self_type))
+        )
+    }
     if empty || self.form == Vf.Nothing {
         return m->code_value(m->instance(key), of)
     }

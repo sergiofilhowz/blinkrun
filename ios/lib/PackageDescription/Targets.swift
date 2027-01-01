@@ -137,8 +137,6 @@ public struct CSetting {
     public static func disableWarning(_ name: String, _ c: BuildSettingCondition? = nil) -> CSetting { enableWarning(name, c) }
     public static func treatWarning(_ name: String, as level: SwiftSetting.WarningTreatment, _ c: BuildSettingCondition? = nil) -> CSetting { enableWarning(name, c) }
     public static func treatAllWarnings(as level: SwiftSetting.WarningTreatment, _ c: BuildSettingCondition? = nil) -> CSetting { enableWarning("all", c) }
-    public static func enableWarning(_ name: String, _ c: BuildSettingCondition? = nil) -> CSetting { CSetting(one: Setting(kind: "warning", words: [name], condition: c)) }
-    public static func disableWarning(_ name: String, _ c: BuildSettingCondition? = nil) -> CSetting { CSetting(one: Setting(kind: "warning", words: [name], condition: c)) }
 }
 public struct CXXSetting {
     let one: Setting

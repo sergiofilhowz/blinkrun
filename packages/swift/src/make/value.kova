@@ -826,6 +826,25 @@ pub fn (m: mut Maker)->nil(type: u32) Val {
     return m->make_case(type, CASE_NONE, Val.nothing(lang::T_VOID))
 }
 
+// What a variable without a first value has: `nil`, or a tuple of those; nothing if it has none.
+pub fn (m: mut Maker)->first_nil(type: u32) ?Val {
+    if m.w.unwrapped(type) != 0 {
+        return m->nil(type)
+    }
+    if m.kind_of(type) != lang::Kd.Tuple || type == lang::T_VOID {
+        return null
+    }
+    var parts = List<Val>.new()
+    for i in 0..<(usize(m.w.types.at(type).count) / 2) {
+        let one: ?Val = m->first_nil(m.w.types.part(type, 2 * i + 1))
+        if one == null {
+            return null
+        }
+        parts->push(one)
+    }
+    return m->join(type, parts)
+}
+
 // What is in an optional that is known to have something.
 pub fn (m: mut Maker)->inside(v: Val) Val {
     let l: Layout = m->layout(v.type)

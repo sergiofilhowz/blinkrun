@@ -128,6 +128,7 @@ public struct _WrittenTest {
 @MainActor enum Running {
     nonisolated(unsafe) static var failures = 0, known: [(Issue) -> Bool] = [], sides: String?
     static func run(_ id: String, _ suites: [_TestSuite], _ t: _WrittenTest) {
+        _isInTesting = { Test.current != nil }
         let traits: [any Trait] = suites.flatMap { $0.traits.map { $0 as any Trait } } + t.traits.map { $0 as any Trait }
         let test = Test(id: id, name: t.name, displayName: t.said, traits: traits)
         let shown = t.said.map { "\"\($0)\"" } ?? t.name, began = ProcessInfo.processInfo.systemUptime

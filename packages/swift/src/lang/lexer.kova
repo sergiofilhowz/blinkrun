@@ -778,6 +778,12 @@ fn (p: mut Parser)->read(i: usize, after_dot: bool) {
             p.tok.quoted = true
             p.tok.end = u32(end + 1)
             p.tok.atom = p->intern_range(i + 1, end)
+            match p.tok.atom {
+                W_INIT => p.tok.atom = NAMED_INIT
+                W_DEINIT => p.tok.atom = NAMED_DEINIT
+                W_SUBSCRIPT => p.tok.atom = NAMED_SUBSCRIPT
+                _ => {}
+            }
         }
         '#' => {
             if p.opens_string(i) {

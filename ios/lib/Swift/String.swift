@@ -147,6 +147,19 @@ protocol StringProtocol: BidirectionalCollection, Comparable, ExpressibleByStrin
     init(_ part: Substring)
 }
 extension StringProtocol {
+    init<C: Collection, E: _UnicodeEncoding>(decoding units: C, as encoding: E.Type) where C.Element == E.CodeUnit { self.init(String(decoding: units, as: encoding)[...]) }
+    init(cString: UnsafePointer<CChar>) { self.init(String(cString: cString)[...]) }
+    init<E: _UnicodeEncoding>(decodingCString units: UnsafePointer<E.CodeUnit>, as encoding: E.Type) {
+        var count = 0
+        while units[count] != 0 { count += 1 }
+        self.init(String(decoding: UnsafeBufferPointer(start: units, count: count), as: encoding)[...])
+    }
+    func withCString<R, E: _UnicodeEncoding>(encodedAs encoding: E.Type, _ body: (UnsafePointer<E.CodeUnit>) throws -> R) rethrows -> R {
+        var units: [E.CodeUnit] = []
+        for scalar in unicodeScalars { units.append(contentsOf: E.encode(scalar) ?? E.encodedReplacementCharacter) }
+        units.append(0)
+        return try units.withUnsafeBufferPointer { try body($0.baseAddress!) }
+    }
     func _step(_ at: inout String.Index) -> Character? {
         if at._at >= _to { return nil }
         let from = _begin(_base, at, _from, _to)
@@ -606,6 +619,10 @@ func _scalarAt(_ s: String, _ at: Int) -> UInt32 {
 
 protocol _UnicodeEncoding {
     associatedtype CodeUnit: UnsignedInteger & FixedWidthInteger
+    associatedtype EncodedScalar: BidirectionalCollection where EncodedScalar.Element == CodeUnit
+    static var encodedReplacementCharacter: EncodedScalar { get }
+    static func encode(_ content: Unicode.Scalar) -> EncodedScalar?
+    static func decode(_ content: EncodedScalar) -> Unicode.Scalar
     static func _decode<C: Collection>(_ units: C) -> String where C.Element == CodeUnit
     static func _validate<C: Collection>(_ units: C) -> String? where C.Element == CodeUnit
 }
@@ -668,7 +685,6 @@ protocol UnicodeCodec: _UnicodeEncoding {
         static func width(_ x: Unicode.Scalar) -> Int { return _bytesOf(x.value) }
         static func isASCII(_ x: UInt8) -> Bool { return x < 0x80 }
         static func isContinuation(_ x: UInt8) -> Bool { return x & 0xC0 == 0x80 }
-        static func encode(_ x: Unicode.Scalar) -> [UInt8]? { return Array(String(x).utf8) }
     }
     struct UTF16: UnicodeCodec, Sendable {
         typealias CodeUnit = UInt16

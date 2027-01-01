@@ -23,6 +23,8 @@ struct Frame {
     // `nil`, and `[]` or `[:]`, given before anything says of what
     nils: List<u32>,
     empties: List<u32>,
+    // What is given where another one gives something that it has nothing in common with, or 0
+    apart: u32,
 }
 
 // `[]` or `[:]`
@@ -880,6 +882,7 @@ fn (w: mut Program)->check_inside(
         builder: builder,
         nils: List<u32>.new(),
         empties: List<u32>.new(),
+        apart: 0,
     }
     var given: u32 = result
     let n: Node = w.node(node)
@@ -947,6 +950,7 @@ fn (w: mut Program)->check_inside(
             type: key_type,
             builder: builder,
             result: given,
+            apart: f.apart,
             notes: own notes,
             wrong: own wrong,
             wrong_node: wrong_node,
@@ -1012,6 +1016,7 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
                 builder: 0,
                 nils: List<u32>.new(),
                 empties: List<u32>.new(),
+                apart: 0,
             }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
@@ -1132,6 +1137,7 @@ fn (w: mut Program)->main_statements(node: u32) {
         builder: 0,
         nils: List<u32>.new(),
         empties: List<u32>.new(),
+        apart: 0,
     }
     var at: u32 = 0
     for i in 0..<w.p.tree.count(list) {
@@ -1276,6 +1282,9 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
                     f.found = type
                 } else if !w.names_differ_in(f.found, type) {
                     f.found = w->join(f.found, type)
+                    if f.apart == 0 && f.found != type && !w->may_go(type, f.found, NO_GENERICS) {
+                        f.apart = n.a
+                    }
                 }
             }
         }
@@ -2411,6 +2420,9 @@ pub fn (w: mut Program)->self_scope(decl: u32) u32 {
     var flags: u32 = D_LET
     if (d.flags & D_MUTATING) != 0 || d.kind == Dk.Init {
         flags = D_SETTABLE
+    } else if (d.flags & D_LAZY) != 0 && !w.decl(w.type_around(d.parent)).kind.is_class() {
+        // `lazy var names = load()`, which may change what it is in
+        flags = D_SETTABLE
     }
     let made: u32 = w->local(d.node, W_SELF, type, flags | D_ARGUMENT, 15)
     w.entry_self = made
@@ -2438,6 +2450,7 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
         builder: builder,
         nils: List<u32>.new(),
         empties: List<u32>.new(),
+        apart: 0,
     }
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {

@@ -679,6 +679,7 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
     }
     let cut: usize = w.cut
     w.cut = NO_CUT
+    w.bounding->push(type)
     var found = List<u32>.new()
     var above: u32 = 0
     if t.kind == Kd.Opaque {
@@ -704,7 +705,13 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
         for at > NO_GENERICS {
             for i in 0..<w.generics[usize(at)].requirements.len() {
                 let r: Requirement = w.generics[usize(at)].requirements[i]
-                if r.kind == Rk.Same || (r.a != type && w->reduce(r.a, g) != type) {
+                if r.kind == Rk.Same {
+                    if r.b == type {
+                        w->bound_beside(mut found, mut above, r.a, type, g)
+                    }
+                    continue
+                }
+                if r.a != type && w->reduce(r.a, g) != type {
                     continue
                 }
                 if r.kind == Rk.Conforms {
@@ -722,10 +729,13 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
             root = w.types.at(root).a
             let above_it: u32 = w->bound(root, g)
             for i in 0..<(usize(w.types.at(above_it).count) / 2) {
-                w->bound_from(mut found, mut above, w.types.part(above_it, 2 * i), type, root)
+                let one: u32 = w.types.part(above_it, 2 * i)
+                w->bound_from(mut found, mut above, one, type, root)
+                w->bound_by_others(mut found, mut above, one, type, root, g)
             }
         }
     }
+    w.bounding->pop()
     let all: u32 = w->make_any(above, own found)
     if w.cut == NO_CUT {
         if w.ready(g) && !w.types.has(type, HAS_VAR) {
@@ -736,6 +746,61 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
         w.cut = math::min(w.cut, cut)
     }
     return all
+}
+
+// What is known of `other`, which is the same type as `type` by what a requirement says: a clock's
+// `Duration` is the one of its `Instant`.
+fn (w: mut Program)->bound_beside(
+    found: mut List<u32>,
+    above: mut u32,
+    other: u32,
+    type: u32,
+    g: u32,
+) {
+    var root: u32 = other
+    for w.types.kind(root) == Kd.Member {
+        root = w.types.at(root).a
+        if w.bounding.contains(root) {
+            if root != type {
+                w.cut = 0
+            }
+            continue
+        }
+        let above_it: u32 = w->bound(root, g)
+        for i in 0..<(usize(w.types.at(above_it).count) / 2) {
+            w->bound_from(mut found, mut above, w.types.part(above_it, 2 * i), other, root)
+        }
+    }
+}
+
+// What a protocol of `root` says by another name for `type`
+fn (w: mut Program)->bound_by_others(
+    found: mut List<u32>,
+    above: mut u32,
+    protocol: u32,
+    type: u32,
+    root: u32,
+    g: u32,
+) {
+    let count: usize = w.nominal(protocol).refines.len()
+    for k in 0..<(count + 1) {
+        var one: u32 = protocol
+        if k > 0 {
+            one = w.nominal(protocol).refines[k - 1]
+        }
+        let own_g: u32 = w->generics_of(one)
+        for i in 0..<w.generics[usize(own_g)].requirements.len() {
+            let r: Requirement = w.generics[usize(own_g)].requirements[i]
+            if r.kind == Rk.Same && w.types.kind(r.b) == Kd.Member && w.is_path(r.b, type, root) {
+                let self: u32 = w.types->make(Kd.Pack, 0, [root])
+                // As it is said: brought down it would be `type` again.
+                let said: Ty = w.types.at(r.a)
+                let holder: u32 = w->substitute(said.a, own_g, self, g)
+                let other: u32 = w.types->make(Kd.Member, holder, w.types.list_of(r.a).clone())
+                w->bound_beside(mut found, mut above, other, type, g)
+            }
+        }
+    }
 }
 
 fn (w: Program).ready(g: u32) bool {

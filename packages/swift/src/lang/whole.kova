@@ -260,7 +260,7 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     // What tells two functions apart and isn't kept in their types
     let here: String = w.part_of(x.node, FN_PARAMETERS)
     let there: String = w.part_of(y.node, FN_PARAMETERS)
-    for word in ["Sendable", "MainActor", "sending ", "consuming ", "borrowing "] {
+    for word in ["Sendable", "MainActor", "sending ", "consuming ", "borrowing ", "autoclosure"] {
         if here.contains(word) != there.contains(word) {
             return false
         }
