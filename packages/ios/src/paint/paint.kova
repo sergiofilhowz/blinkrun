@@ -521,7 +521,11 @@ fn (e: Easel).paint_of(
     }
     if kind == 4 {
         let id: u32 = r->word()
-        let quality: gfx::Quality = r->quality()
+        let quality: gfx::Quality
+        match r->picked().larger {
+            Picking.Nearest => quality = gfx::Quality.Nearest
+            _ => quality = gfx::Quality.Low
+        }
         let matrix: raster::Matrix = r->matrix()
         let picture: ?gfx::Surface = e.pictures.get(id)
         if picture == null {
@@ -693,16 +697,122 @@ fn (h: mut Hand)->shadow(r: mut Reader) !ListError {
     h.painter->restore()
 }
 
-fn (r: mut Reader)->quality() gfx::Quality {
-    match r->word() {
-        0 => return gfx::Quality.Nearest
-        1 => return gfx::Quality.Low
-        2 => return gfx::Quality.Medium
+// How px between px are found.
+enum Picking {
+    Nearest,
+    // Mixes the four around, however small the picture gets: as layers do it.
+    Linear,
+    // Weighs all that a px covers when the picture gets smaller, as contexts do.
+    Weighed,
+    // The mean of four places in a px when it gets smaller.
+    Four,
+    // Between the sizes of the picture halved over and over, and from sizes that lie so many halves
+    // further down.
+    Halves {
+        further: f32,
+    },
+}
+
+struct Picked {
+    smaller: Picking,
+    larger: Picking,
+    // It goes on past its edges.
+    beyond: bool,
+}
+
+fn (r: mut Reader)->picked() Picked {
+    let word: u32 = r->word()
+    let smaller: Picking = r->picking(word & 0xFF)
+    let larger: u32 = word >> 16
+    let beyond: bool = (word & 0x200) != 0
+    if larger == 0 {
+        return Picked{ smaller: smaller, larger: smaller, beyond: beyond }
+    }
+    return Picked{ smaller: smaller, larger: r->picking(larger - 1), beyond: beyond }
+}
+
+fn (r: mut Reader)->picking(kind: u32) Picking {
+    match kind {
+        0 => return Picking.Nearest
+        1 => return Picking.Linear
+        2 => return Picking.Weighed
+        3 => return Picking.Four
+        4 => return Picking.Halves{ further: r->number() }
         _ => {
             r.bad = true
-            return gfx::Quality.Low
+            return Picking.Linear
         }
     }
+}
+
+// Lays a part of a picture down as it was asked.
+fn (h: mut Hand)->lay(
+    picture: gfx::Surface,
+    from: raster::Rect,
+    to: raster::Rect,
+    picked: Picked,
+    paint: gfx::Paint,
+) {
+    let m: raster::Matrix = h.painter.matrix()
+    let wide: f32 = math::sqrt(m.a * m.a + m.b * m.b) * (to.right - to.left)
+    let high: f32 = math::sqrt(m.c * m.c + m.d * m.d) * (to.bottom - to.top)
+    let from_wide: f32 = from.right - from.left
+    let from_high: f32 = from.bottom - from.top
+    var picking: Picking = picked.smaller
+    if wide * high >= from_wide * from_high {
+        picking = picked.larger
+    }
+    var sampling = gfx::Sampling{
+        quality: gfx::Quality.Low,
+        exact: true,
+        beyond: picked.beyond,
+        ..
+    }
+    var four: bool = false
+    match picking {
+        Picking.Linear => {}
+        Picking.Nearest => {
+            sampling.quality = gfx::Quality.Nearest
+            sampling.later = true
+        }
+        Picking.Halves => sampling.between = picking.further
+        Picking.Weighed => {}
+        Picking.Four => four = true
+    }
+    match picking {
+        Picking.Weighed, Picking.Four => {
+            let all = raster::Rect{
+                left: 0.0,
+                top: 0.0,
+                right: f32(picture.width),
+                bottom: f32(picture.height),
+            }
+            let part: raster::Rect = from.intersect(all)
+            // To as many px as it covers; an axis that isn't made smaller stays as it is.
+            let width: f32 = math::min(math::floor(wide + 0.5), from_wide)
+            let height: f32 = math::min(math::floor(high + 0.5), from_high)
+            let whole_px: bool = (
+                math::floor(from.left) == from.left
+                && math::floor(from.top) == from.top
+                && math::floor(from.right) == from.right
+                && math::floor(from.bottom) == from.bottom
+            )
+            let less: bool = width < from_wide || height < from_high
+            if part == from && whole_px && less && width >= 1.0 && height >= 1.0 {
+                let small: gfx::Surface
+                if four {
+                    small = four_each(picture, part, u32(width), u32(height))
+                } else {
+                    small = weighed(picture, part, u32(width), u32(height))
+                }
+                let whole = raster::Rect{ left: 0.0, top: 0.0, right: width, bottom: height }
+                h.painter->draw_image(small, whole, to, sampling, paint)
+                return
+            }
+        }
+        _ => {}
+    }
+    h.painter->draw_image(picture, from, to, sampling, paint)
 }
 
 fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
@@ -710,7 +820,7 @@ fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
     let from: raster::Rect = r->rect()
     let to: raster::Rect = r->rect()
     let smooth: bool = r->edges()
-    let quality: gfx::Quality = r->quality()
+    let picked: Picked = r->picked()
     let blend: gfx::Blend = try r->blend()
     let opacity: f32 = r->share()
     let stencil: bool = r->word() != 0
@@ -721,9 +831,8 @@ fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
     var paint: gfx::Paint = gfx::Paint.solid(gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: opacity })
     paint.blend = blend
     paint.smooth = smooth
-    let sampling = gfx::Sampling{ quality: quality, exact: true, .. }
     if !stencil {
-        h.painter->draw_image(picture, from, to, sampling, paint)
+        h->lay(picture, from, to, picked, paint)
         return
     }
     // The colour is laid where the picture isn't clear: by a layer whose colours are all that one.
@@ -760,7 +869,7 @@ fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
     )
     paint = gfx::Paint.solid(gfx::BLACK)
     paint.smooth = smooth
-    h.painter->draw_image(picture, from, to, sampling, paint)
+    h->lay(picture, from, to, picked, paint)
     h.painter->restore()
 }
 

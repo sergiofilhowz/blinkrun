@@ -99,7 +99,7 @@ import Foundation
         return UIImage(cgImage: CGImage(width: w, height: h) {
             let l = DisplayList()
             var t = 0
-            for y in ys { var s = 0; for x in xs { l.image(c, from: CGRect(x: x.lowerBound, y: y.lowerBound, width: x.count, height: y.count), to: CGRect(x: s, y: t, width: x.count, height: y.count), quality: .none); s += x.count }; t += y.count }
+            for y in ys { var s = 0; for x in xs { l.image(c, from: CGRect(x: x.lowerBound, y: y.lowerBound, width: x.count, height: y.count), to: CGRect(x: s, y: t, width: x.count, height: y.count), by: .nearest); s += x.count }; t += y.count }
             return l
         }, scale: i.scale, orientation: .up)
     }

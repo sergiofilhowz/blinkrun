@@ -615,7 +615,7 @@ extension Image {
     func look<T>(_ name: String) -> T? { looks.last { $0.0 == name }.flatMap { $0.1 as? T } }
     @MainActor func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
         guard !r.isEmpty else { return }
-        let mode: TemplateRenderingMode? = look("renderingMode"), quality: CGInterpolationQuality = switch look("interpolation") ?? Interpolation.medium { case .none: .none; case .low: .low; case .high: .high; default: .default }
+        let mode: TemplateRenderingMode? = look("renderingMode"), way: ListSampling = switch look("interpolation") ?? Interpolation.medium { case .none: .nearest; case .high: .four; default: .linear }
         let ink = pen.dye(ForegroundStyle(), e)
         if e.isBlank {
             let s = e.blankSymbol.side, r = symbolName == nil ? r : CGRect(x: r.midX - s / 2, y: r.midY - s / 2, width: s, height: s)
@@ -625,7 +625,7 @@ extension Image {
         func symbol() { if let s = sign(e) { paintSymbol(s, r, e, pen) } }
         func catalogued(_ u: UIImage) {
             let u = mode == nil ? u : u.withRenderingMode(mode == .template ? .alwaysTemplate : .alwaysOriginal), shape = u.renderingMode == .alwaysTemplate
-            picture(u, r, shape ? ink : nil, quality, pen)
+            picture(u, r, shape ? ink : nil, way, pen)
         }
         switch own {
         case .symbol: symbol()
@@ -641,21 +641,21 @@ extension Image {
         case .ui(let u):
             if u.symbolName != nil, u.renderingMode != .alwaysOriginal { return symbol() }
             catalogued(u.seen(e.traits))
-        case .pixels(let c, let s): picture(UIImage(cgImage: c, scale: s, orientation: .up), r, mode == .template ? ink : nil, quality, pen)
+        case .pixels(let c, let s): picture(UIImage(cgImage: c, scale: s, orientation: .up), r, mode == .template ? ink : nil, way, pen)
         // What lies between the edges is stretched, also where the catalogue says to lay it again and again.
         case .named: if let u = kept?.seen(e.traits) { if u.symbolName != nil { return symbol() }; catalogued(u.resizingMode == .tile && u.isStretched ? u.resizableImage(withCapInsets: u.capInsets, resizingMode: .stretch) : u) }
         }
     }
     /// With an ink only where the picture is opaque counts.
-    @MainActor private func picture(_ u: UIImage, _ r: CGRect, _ ink: Dye?, _ quality: CGInterpolationQuality, _ pen: Pen) {
+    @MainActor private func picture(_ u: UIImage, _ r: CGRect, _ ink: Dye?, _ way: ListSampling, _ pen: Pen) {
         var u = u
         if let (caps, way): (EdgeInsets, ResizingMode) = look("resizable"), caps != EdgeInsets() || way == .tile || u.isStretched { u = u.resizableImage(withCapInsets: UIEdgeInsets(top: caps.top, left: caps.leading, bottom: caps.bottom, right: caps.trailing), resizingMode: way == .tile ? .tile : .stretch) }
-        guard let ink else { return u.write(into: pen.list, in: r, quality: quality) }
-        if let c = ink.color { return u.withRenderingMode(.alwaysTemplate).write(into: pen.list, in: r, tint: c, blend: ink.blend.core, quality: quality) }
+        guard let ink else { return u.write(into: pen.list, in: r, by: way) }
+        if let c = ink.color { return u.withRenderingMode(.alwaysTemplate).write(into: pen.list, in: r, tint: c, blend: ink.blend.core, by: way) }
         pen.list.layer(opacity: ink.share, blend: ink.blend.core)
         pen.list.fill(.rect(r), ink.ink(r))
         pen.list.layer(blend: .destinationIn)
-        u.write(into: pen.list, in: r, quality: quality)
+        u.write(into: pen.list, in: r, by: way)
         pen.list.restore()
         pen.list.restore()
     }
