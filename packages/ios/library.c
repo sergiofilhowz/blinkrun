@@ -1484,6 +1484,9 @@ static const uint8_t modules_SwiftUI_Modifiers_swift[] = {
 static const uint8_t modules_SwiftUI_Moving_swift[] = {
 #embed "../../ios/modules/SwiftUI/Moving.swift"
 };
+static const uint8_t modules_SwiftUI_Newer_swift[] = {
+#embed "../../ios/modules/SwiftUI/Newer.swift"
+};
 static const uint8_t modules_SwiftUI_Nodes_swift[] = {
 #embed "../../ios/modules/SwiftUI/Nodes.swift"
 };
@@ -1492,6 +1495,12 @@ static const uint8_t modules_SwiftUI_Older_swift[] = {
 };
 static const uint8_t modules_SwiftUI_Opening_swift[] = {
 #embed "../../ios/modules/SwiftUI/Opening.swift"
+};
+static const uint8_t modules_SwiftUI_Outlines_swift[] = {
+#embed "../../ios/modules/SwiftUI/Outlines.swift"
+};
+static const uint8_t modules_SwiftUI_Parts_swift[] = {
+#embed "../../ios/modules/SwiftUI/Parts.swift"
 };
 static const uint8_t modules_SwiftUI_Phases_swift[] = {
 #embed "../../ios/modules/SwiftUI/Phases.swift"
@@ -2371,9 +2380,12 @@ static const struct {
     {"modules/SwiftUI/Menus.swift", modules_SwiftUI_Menus_swift, sizeof modules_SwiftUI_Menus_swift},
     {"modules/SwiftUI/Modifiers.swift", modules_SwiftUI_Modifiers_swift, sizeof modules_SwiftUI_Modifiers_swift},
     {"modules/SwiftUI/Moving.swift", modules_SwiftUI_Moving_swift, sizeof modules_SwiftUI_Moving_swift},
+    {"modules/SwiftUI/Newer.swift", modules_SwiftUI_Newer_swift, sizeof modules_SwiftUI_Newer_swift},
     {"modules/SwiftUI/Nodes.swift", modules_SwiftUI_Nodes_swift, sizeof modules_SwiftUI_Nodes_swift},
     {"modules/SwiftUI/Older.swift", modules_SwiftUI_Older_swift, sizeof modules_SwiftUI_Older_swift},
     {"modules/SwiftUI/Opening.swift", modules_SwiftUI_Opening_swift, sizeof modules_SwiftUI_Opening_swift},
+    {"modules/SwiftUI/Outlines.swift", modules_SwiftUI_Outlines_swift, sizeof modules_SwiftUI_Outlines_swift},
+    {"modules/SwiftUI/Parts.swift", modules_SwiftUI_Parts_swift, sizeof modules_SwiftUI_Parts_swift},
     {"modules/SwiftUI/Phases.swift", modules_SwiftUI_Phases_swift, sizeof modules_SwiftUI_Phases_swift},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift},
