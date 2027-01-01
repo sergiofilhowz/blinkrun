@@ -1658,6 +1658,9 @@ static const uint8_t modules_UIKit_RowMenus_swift[] = {
 static const uint8_t modules_UIKit_RowSide_swift[] = {
 #embed "../../ios/modules/UIKit/RowSide.swift"
 };
+static const uint8_t modules_UIKit_Scenes_swift[] = {
+#embed "../../ios/modules/UIKit/Scenes.swift"
+};
 static const uint8_t modules_UIKit_Scroll_swift[] = {
 #embed "../../ios/modules/UIKit/Scroll.swift"
 };
@@ -2348,6 +2351,7 @@ static const struct {
     {"modules/UIKit/RowFingers.swift", modules_UIKit_RowFingers_swift, sizeof modules_UIKit_RowFingers_swift},
     {"modules/UIKit/RowMenus.swift", modules_UIKit_RowMenus_swift, sizeof modules_UIKit_RowMenus_swift},
     {"modules/UIKit/RowSide.swift", modules_UIKit_RowSide_swift, sizeof modules_UIKit_RowSide_swift},
+    {"modules/UIKit/Scenes.swift", modules_UIKit_Scenes_swift, sizeof modules_UIKit_Scenes_swift},
     {"modules/UIKit/Scroll.swift", modules_UIKit_Scroll_swift, sizeof modules_UIKit_Scroll_swift},
     {"modules/UIKit/Search.swift", modules_UIKit_Search_swift, sizeof modules_UIKit_Search_swift},
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift},
