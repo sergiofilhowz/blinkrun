@@ -227,7 +227,16 @@ fn (w: Program).wrapped_among(decl: u32) List<u32> {
         }
     }
     // Those of the type itself aren't among its fields.
-    let list: u32 = w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)
+    w.add_wrapped_of_type(decl, decl, mut out)
+    for place in w.nominals[info].extensions {
+        w.add_wrapped_of_type(decl, place, mut out)
+    }
+    return out
+}
+
+// `place`: the type, or an extension of it
+fn (w: Program).add_wrapped_of_type(decl: u32, place: u32, out: mut List<u32>) {
+    let list: u32 = w.field(w.node(w.decl(place).node).c, TY_MEMBERS)
     for i in 0..<w.p.tree.count(list) {
         let n: Node = w.node(w.p.tree.item(list, i))
         if (
@@ -245,14 +254,16 @@ fn (w: Program).wrapped_among(decl: u32) List<u32> {
             }
             var at: u32 = w.members.get(pair(decl, name.a)) ?? 0
             for at != 0 {
-                if (w.decl(at).flags & (D_WRAPPED | D_STATIC)) == (D_WRAPPED | D_STATIC) {
+                let both: bool = (
+                    (w.decl(at).flags & (D_WRAPPED | D_STATIC)) == (D_WRAPPED | D_STATIC)
+                )
+                if both && w.decl(at).parent == place {
                     out->push(at)
                 }
                 at = w.decl(at).next
             }
         }
     }
-    return out
 }
 
 // `_x` of a variable that `@Observable` watches: where its value is, read and set without telling.
