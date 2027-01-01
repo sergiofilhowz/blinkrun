@@ -63,6 +63,20 @@ extension Date {
         func start(_ s: String, lenient: Bool) -> (end: Int, value: Date)? { var end = 0; return pattern.read(s, used, locale, lenient: lenient, exact: !lenient, year: 1970, end: &end).map { (end, $0) } }
     }
 }
+/// A style that has a calendar, and a zone if it speaks of moments.
+private protocol CalendarStyle: FormatStyle { mutating func move(_ zone: TimeZone, _ calendar: Calendar) }
+extension Date.FormatStyle: CalendarStyle { fileprivate mutating func move(_ z: TimeZone, _ c: Calendar) { (timeZone, calendar) = (z, c) } }
+extension Date.IntervalFormatStyle: CalendarStyle { fileprivate mutating func move(_ z: TimeZone, _ c: Calendar) { (timeZone, calendar) = (z, c) } }
+extension Date.RelativeFormatStyle: CalendarStyle { fileprivate mutating func move(_ z: TimeZone, _ c: Calendar) { calendar = c; calendar.timeZone = z } }
+extension FormatStyle {
+    /// The same in another place of the world, whatever it says of its own.
+    @_spi(Modules) public func taken(to l: Locale, _ zone: TimeZone, _ calendar: Calendar) -> Self {
+        let s = locale(l)
+        guard var moved = s as? any CalendarStyle else { return s }
+        moved.move(zone, calendar)
+        return moved as! Self
+    }
+}
 extension Date.FormatStyle {
     /// A field and how wide it is, as CLDR's letters.
     public struct Symbol: Hashable, Sendable {

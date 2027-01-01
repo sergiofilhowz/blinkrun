@@ -378,9 +378,9 @@ extension FormatStyle { public static func currency<V: BinaryInteger>(code: Stri
 extension LocaleData {
     /// Puts a language's words between things: `{0} and {1}`, start, middle and end.
     func joined(_ said: [String], _ key: String) -> String {
-        guard said.count > 1 else { return said.first ?? "" }
-        // Where one writes from the right, an A beside others would take them along to its side: it is set apart.
-        let all = key.hasPrefix("l") && !key.hasPrefix("lu") && writesFromRight ? said.map { $0.unicodeScalars.contains { $0.properties.isAlphabetic } && LocaleData.startsFromLeft($0) ? "\u{2068}\($0)\u{2069}" : $0 } : said
+        // What is written the other way than the language would take the others along to its side: it is set apart.
+        let right = writesFromRight, all = key.hasPrefix("l") && !key.hasPrefix("lu") ? said.map { $0.beginsFromRight.map { $0 != right } == true ? $0.isolated : $0 } : said
+        guard all.count > 1 else { return all.first ?? "" }
         let p = list(key), last = all[all.count - 1]
         /// What a form has before the first, between the two and after the second.
         func parts(_ form: String) -> (Substring, Substring, Substring) {
@@ -405,13 +405,6 @@ extension LocaleData {
         return String(out + start.2)
     }
     private var writesFromRight: Bool { Locale.Language(identifier: [language, script].compactMap { $0 }.joined(separator: "-")).characterDirection == .rightToLeft }
-    /// Whether the first letter of a text isn't one of those that are written from the right.
-    static func startsFromLeft(_ s: String) -> Bool {
-        for c in s.unicodeScalars where c.properties.isAlphabetic {
-            return !((0x590...0x8FF).contains(c.value) || (0xFB1D...0xFDFF).contains(c.value) || (0xFE70...0xFEFF).contains(c.value) || (0x10800...0x10FFF).contains(c.value) || (0x1E800...0x1EFFF).contains(c.value))
-        }
-        return true
-    }
 }
 public struct ListFormatStyle<Style: FormatStyle, Base: Sequence>: FormatStyle where Style.FormatInput == Base.Element, Style.FormatOutput == String {
     public enum ListType: Int, Codable, Sendable { case and, or }

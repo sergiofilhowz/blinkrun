@@ -158,7 +158,7 @@ open class Bundle: NSObject, @unchecked Sendable {
     private(set) lazy var worded = localizations.contains { l in _native_list("\(bundlePath)/\(l).lproj").contains { $0.hasSuffix(".strings") && $0 != "InfoPlist.strings" || $0.hasSuffix(".stringsdict") } }
     func entry(_ k: String, _ name: String?, _ language: String?) -> Wording? {
         switch table(name.map { $0.isEmpty ? "Localizable" : $0 } ?? "Localizable", language)[k] {
-        case let s as String: s.isEmpty ? nil : Wording(format: s, forms: [:])
+        case let s as String: Wording(format: s, forms: [:])
         case let d as [String: Any]: (d["NSStringLocalizedFormatKey"] as? String).map { Wording(format: $0, forms: d) }
         default: nil
         }
