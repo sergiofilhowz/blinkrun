@@ -2839,6 +2839,9 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             if result == 0 {
                 result = w->kind_beside(c.b, 0)
             }
+        } else if (result == 0 || result == T_ANY) && others == 0 {
+            // `a ? 1.5 : 1 + 2`, also where that is printed
+            result = w->kind_beside(c.b, 0)
         }
         if result != 0 && result != T_ERROR {
             w->look_in(result, c.c, true, file)
@@ -3101,6 +3104,9 @@ fn (w: mut Program)->kind_beside(type: u32, depth: usize) u32 {
         let b: Bounds = w->bounds_of(to)
         if b.lower != 0 && w.types.kind(b.lower) == Kd.Nominal {
             return b.lower
+        }
+        if b.lower == 0 && (b.literals & (u32(1) << LIT_FLOAT)) != 0 {
+            return w->core_of(W_BIG_DOUBLE, [])
         }
         return w->kind_beside(to, depth + 1)
     }
@@ -5642,11 +5648,15 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
         if w->unify(v, type) && w->search() {
             w->undo(m)
             let best: ?Solution = w.s.best
-            let past: u64 = u64(SC_VIA_OPTIONAL)
-            if info.kind != V_IMPLICIT || best == null || (best.score >> past) <= (score >> past) {
+            // `a ? 1.5 : b ? 2 : 0`: an `Int` in there only goes with the 1.5 in an `Any`.
+            var past: u64 = u64(SC_DISFAVORED)
+            if info.kind == V_IMPLICIT {
+                // `own ?? (on ? .up : nil)`: a `.up` of what is in the optional asks for less.
+                past = u64(SC_VIA_OPTIONAL)
+            }
+            if best == null || (best.score >> past) <= (score >> past) {
                 return true
             }
-            // `own ?? (on ? .up : nil)`: a `.up` of what is in the optional asks for less.
             found = true
             continue
         }
