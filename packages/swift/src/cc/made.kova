@@ -202,7 +202,9 @@ pub fn (w: World).standing() u64 {
 // the library's own file was read: it is where its body is that counts.
 pub fn (w: World).is_of_library(number: u32) bool {
     let id: u32 = w.meant(w.m.functions[usize(number)])
-    return w.r.place_of(w.decls[usize(id)].at).starts_with("${w.r.library}/")
+    let path: []u8 = w.r.path_of(w.decls[usize(id)].at)
+    let over: usize = w.r.library.len()
+    return path.len() > over && path[over] == '/' && path.starts_with(w.r.library)
 }
 
 pub fn (w: World).function_name(number: u32) String {

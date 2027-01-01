@@ -40,8 +40,11 @@ pub fn (w: mut Program)->trace(decl: u32) {
             w->conform(decl, protocol, decl)
         }
     }
-    if d.mods != 0 && w.has_attribute(d.mods, W_BIG_ANIMATABLE) {
-        let protocol: u32 = w->type_named(W_BIG_ANIMATABLE, 0, d.file)
+    for macro in [W_BIG_ANIMATABLE, W_BIG_GENERABLE] {
+        if d.mods == 0 || !w.has_attribute(d.mods, macro) {
+            continue
+        }
+        let protocol: u32 = w->type_named(macro, 0, d.file)
         if w.decl(protocol).kind == Dk.Protocol {
             w->conform(decl, protocol, decl)
         }

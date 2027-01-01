@@ -144,10 +144,11 @@ final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
         (place, transitionDuration, targetTransform, isAnimated, self.from, self.to, self.pull) = (v, animated ? lasts : 0, turn, animated, from, to, pull)
     }
     var initiallyInteractive: Bool { pull != nil }
-    var isInterruptible: Bool { false }
+    /// It says so once it is over, and no sooner.
+    var isInterruptible: Bool { isOver }
     var isInteractive: Bool { pull.map { $0.goes == nil } ?? false }
     var isCancelled: Bool { pull?.goes == false }
-    var percentComplete: CGFloat { pull?.share ?? (isOver ? 1 : 0) }
+    var percentComplete: CGFloat { pull?.share ?? 0 }
     var completionVelocity: CGFloat { speed }
     var completionCurve: UIView.AnimationCurve { UIView.AnimationCurve(rawValue: 7)! }
     var containerView: UIView { place ?? UIView() }
@@ -168,7 +169,8 @@ final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
         if let s { transitionDuration = s.lasts }
         Frame.over { [self] in if let s, !along.isEmpty { s.motion.run(goesAlong, nil) } else { UIView.performWithoutAnimation(goesAlong) } }
     }
-    func ends() { isOver = true; let all = after; after = []; for f in all { f(self) } }
+    func arrives() { isOver = true }
+    func ends() { arrives(); let all = after; after = []; for f in all { f(self) } }
 }
 
 @_foreign public struct UITransitionContextViewControllerKey: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let from = Self(rawValue: "UITransitionContextFromViewController"), to = Self(rawValue: "UITransitionContextToViewController") }

@@ -61,6 +61,7 @@ extension UITableViewDataSourcePrefetching { public func tableView(_ t: UITableV
     func tableView(_ t: UITableView, titleForDeleteConfirmationButtonForRowAt: IndexPath) -> String?
     func tableView(_ t: UITableView, leadingSwipeActionsConfigurationForRowAt: IndexPath) -> UISwipeActionsConfiguration?
     func tableView(_ t: UITableView, trailingSwipeActionsConfigurationForRowAt: IndexPath) -> UISwipeActionsConfiguration?
+    func tableView(_ t: UITableView, editActionsForRowAt: IndexPath) -> [UITableViewRowAction]?
     func tableView(_ t: UITableView, shouldIndentWhileEditingRowAt: IndexPath) -> Bool
     func tableView(_ t: UITableView, willBeginEditingRowAt: IndexPath)
     func tableView(_ t: UITableView, didEndEditingRowAt: IndexPath?)
@@ -107,6 +108,7 @@ extension UITableViewDelegate {
     public func tableView(_ t: UITableView, titleForDeleteConfirmationButtonForRowAt: IndexPath) -> String? { nil }
     public func tableView(_ t: UITableView, leadingSwipeActionsConfigurationForRowAt: IndexPath) -> UISwipeActionsConfiguration? { nil }
     public func tableView(_ t: UITableView, trailingSwipeActionsConfigurationForRowAt: IndexPath) -> UISwipeActionsConfiguration? { nil }
+    public func tableView(_ t: UITableView, editActionsForRowAt: IndexPath) -> [UITableViewRowAction]? { nil }
     public func tableView(_ t: UITableView, shouldIndentWhileEditingRowAt: IndexPath) -> Bool { true }
     public func tableView(_ t: UITableView, willBeginEditingRowAt: IndexPath) {}
     public func tableView(_ t: UITableView, didEndEditingRowAt: IndexPath?) {}

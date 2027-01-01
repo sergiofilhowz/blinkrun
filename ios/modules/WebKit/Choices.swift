@@ -30,7 +30,7 @@ import UniformTypeIdentifiers
     }
     private init(_ r: inout Reader, _ w: WKWebView) {
         web = w
-        (frame, node, rect, isOfSeveral) = (r.word(), r.word(), CGRect(x: r.real(), y: r.real(), width: r.real(), height: r.real()), r.flag())
+        (frame, node, rect, isOfSeveral) = (r.word(), r.word(), r.rect(), r.flag())
     }
     private func says(_ kind: UInt8, _ more: (inout Note) -> Void = { _ in }) { web.tells(.chooses) { n in n.word(frame); n.word(node); n.byte(kind); more(&n) } }
     private func ends() {

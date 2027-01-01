@@ -188,6 +188,8 @@ pub struct FetchRequest {
     pub cause: NavigationCause = NavigationCause.Other,
     // For a window that isn't there yet.
     pub new_window: bool = false,
+    // What `<a download>` says: it is to become a file, of this name if it has one.
+    pub saves: ?String = null,
 }
 
 // What a page wants done outside; `page.io` holds them until the loop takes them.

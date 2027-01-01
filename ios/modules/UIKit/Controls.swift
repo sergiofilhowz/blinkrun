@@ -80,7 +80,8 @@ import CoreGraphics
         default: break
         }
     }
-    public convenience init(type: ButtonType = .system, primaryAction: UIAction?) { self.init(type: type); if let primaryAction { titles[.normal] = primaryAction.title; images[.normal] = primaryAction.image; addAction(primaryAction, for: .primaryActionTriggered) } }
+    public convenience init(type: ButtonType = .system, primaryAction: UIAction?) { self.init(type: type); if let primaryAction { does(primaryAction) } }
+    override func does(_ a: UIAction) { titles[.normal] = a.title; images[.normal] = a.image; super.does(a) }
     private func changed() { carry(); if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
     open func setTitle(_ t: String?, for s: State) { titles[s] = t; changed() }
     open func setAttributedTitle(_ t: NSAttributedString?, for s: State) { words[s] = t; changed() }

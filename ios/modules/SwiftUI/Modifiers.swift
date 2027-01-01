@@ -280,7 +280,8 @@ extension View {
     public nonisolated func presentationDragIndicator(_ v: Visibility) -> some View { kept("presentationDragIndicator", v) }
     public nonisolated func presentationBackground<S: ShapeStyle>(_ s: S) -> some View { kept("presentationBackground", s) }
     public nonisolated func presentationCornerRadius(_ r: CGFloat?) -> some View { kept("presentationCornerRadius", r as Any) }
-    public nonisolated func presentationCompactAdaptation(_ a: PresentationAdaptation) -> some View { kept("presentationCompactAdaptation", a) }
+    public nonisolated func presentationCompactAdaptation(_ a: PresentationAdaptation) -> some View { presentationCompactAdaptation(horizontal: a, vertical: a) }
+    public nonisolated func presentationCompactAdaptation(horizontal: PresentationAdaptation, vertical: PresentationAdaptation) -> some View { kept("presentationCompactAdaptation", horizontal, vertical) }
     public nonisolated func interactiveDismissDisabled(_ d: Bool = true) -> some View { kept("interactiveDismissDisabled", d) }
     public nonisolated func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], onCompletion: @escaping (Result<URL, any Error>) -> Void) -> some View { kept("fileImporter", PicksFiles(isPresented, { UIDocumentPickerViewController(forOpeningContentTypes: allowedContentTypes) }) { if let one = $0.first { onCompletion(.success(one)) } }) }
     public nonisolated func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], allowsMultipleSelection: Bool, onCompletion: @escaping (Result<[URL], any Error>) -> Void) -> some View { kept("fileImporter", PicksFiles(isPresented, { let c = UIDocumentPickerViewController(forOpeningContentTypes: allowedContentTypes); c.allowsMultipleSelection = allowsMultipleSelection; return c }) { onCompletion(.success($0)) }) }

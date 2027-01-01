@@ -1036,6 +1036,26 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
     }
 }
 
+// `A & B` of two types that are known, either of which may be a class
+fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
+    var above: u32 = 0
+    var found = List<u32>.new()
+    for one in [a, b] {
+        if w.types.kind(one) == Kd.Nominal {
+            above = one
+            continue
+        }
+        if w.types.kind(one) != Kd.Any {
+            return 0
+        }
+        if w.types.at(one).a != 0 {
+            above = w.types.at(one).a
+        }
+        found->append(w.types.list_of(one).clone())
+    }
+    return w->both_or_class(above, own found)
+}
+
 // `Outer.Inner` in an expression, made with `args`; or 0.
 fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
     let of: Node = w.node(n.a)
@@ -1067,26 +1087,6 @@ fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
         return 0
     }
     return w->named_as_type(node, found, base, args)
-}
-
-// `A & B` of two types that are known, either of which may be a class
-fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
-    var above: u32 = 0
-    var found = List<u32>.new()
-    for one in [a, b] {
-        if w.types.kind(one) == Kd.Nominal {
-            above = one
-            continue
-        }
-        if w.types.kind(one) != Kd.Any {
-            return 0
-        }
-        if w.types.at(one).a != 0 {
-            above = w.types.at(one).a
-        }
-        found->append(w.types.list_of(one).clone())
-    }
-    return w->both_or_class(above, own found)
 }
 
 // `T.Element` in an expression, or 0.

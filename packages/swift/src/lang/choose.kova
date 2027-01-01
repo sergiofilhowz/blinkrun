@@ -426,7 +426,21 @@ fn (w: mut Program)->same_params(a: u32, b: u32) bool {
     for i in 0..<x.count {
         let p: u32 = w.params[usize(x.info + i)].type
         let q: u32 = w.params[usize(y.info + i)].type
-        if p != q && !w.types.has(p, HAS_PARAM) && !w.types.has(q, HAS_PARAM) {
+        if p != q && (w.types.has(p, HAS_PARAM) || w.types.has(q, HAS_PARAM)) {
+            // Of those with parameters only what they are of: one that takes a class below the
+            // other's is another one.
+            let one: Ty = w.types.at(p)
+            let two: Ty = w.types.at(q)
+            if one.kind == Kd.Nominal && two.kind == Kd.Nominal && one.a != two.a {
+                if (
+                    w.decl(one.a).kind.is_class()
+                    && w.decl(two.a).kind.is_class()
+                    && w->as_type(q, one.a, w.env) == 0
+                ) {
+                    return false
+                }
+            }
+        } else if p != q {
             // One that takes more stands for it too.
             if w->clear(p) != w->clear(q) && !w->may_go(q, p, w.env) {
                 return false
@@ -3055,26 +3069,6 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         }
         w->keep_operators(usize(first), wanted)
     }
-    if equals && known == 2 && call.count == 2 && !w->has_an_equal(usize(first), c.d) {
-        // `season == "summer"`, for which only an extension of `Optional` has an `==`
-        let before: usize = w.s.choices.len()
-        for i in 0..<2 {
-            let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
-            if w.types.kind(type) != Kd.Var && w.unwrapped(type) == 0 {
-                w->look_in(w->optional(type), c.c, true, file)
-            }
-        }
-        var i: usize = before
-        for i < w.s.choices.len() {
-            // Those of the library are for two of what is in an optional.
-            if w.module_of(w.s.choices[i].decl) == w.core {
-                w.s.choices->remove_at(i)
-            } else {
-                i += 1
-            }
-        }
-        w->keep_operators(before, wanted)
-    }
     if w.s.choices.len() == usize(first) {
         let otherwise: String = w->said_operator(c.c, call)
         return w->no_operator(c.c, c.node, otherwise)
@@ -3086,29 +3080,6 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
 fn (w: mut Program)->optionals_have_own(name: u32) bool {
     for one in w->members_of(w.core_type(W_BIG_OPTIONAL), name) {
         if !w.modules[usize(w.module_of(one))].library {
-            return true
-        }
-    }
-    return false
-}
-
-// Whether one of the choices from `first` on may be what `a == b` means. What optionals have for
-// two of what is in them is for two that go together.
-fn (w: mut Program)->has_an_equal(first: usize, call: u32) bool {
-    let at: usize = usize(w.s.calls[usize(call)].first)
-    var two: [_]u32 = [w->head(w.s.args[at].type), w->head(w.s.args[at + 1].type)]
-    for i in 0..<2 {
-        let inner: u32 = w.unwrapped(two[i])
-        if inner != 0 {
-            two[i] = w->head(inner)
-        }
-    }
-    if w->may_go(two[0], two[1], NO_GENERICS) || w->may_go(two[1], two[0], NO_GENERICS) {
-        return true
-    }
-    for i in first..<w.s.choices.len() {
-        let one: Choice = w.s.choices[i]
-        if w.unwrapped(one.base) == 0 && w->plausible(one, call) {
             return true
         }
     }
@@ -3984,16 +3955,22 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
         }
     }
     if w.are_alike_tuples(a, b) {
-        // `[(x: 1, y: 2), (3, 4)]`: names that not both have are of none.
+        // `[(x: 1, y: 2), (3, 4)]`: names that not both have are of none. Those that both have in
+        // another order are as the first has them.
+        let order: List<usize> = w.tuple_order(b, a)
         var list = List<u32>.new()
         for i in 0..<(usize(w.types.at(a).count) / 2) {
+            var k: usize = i
+            if i < order.len() {
+                k = order[i]
+            }
             var name: u32 = w.types.part(a, 2 * i)
-            if name != w.types.part(b, 2 * i) {
+            if name != w.types.part(b, 2 * k) {
                 name = 0
             }
             list->push(name)
             let one: u32 = w->head(w.types.part(a, 2 * i + 1))
-            let other: u32 = w->head(w.types.part(b, 2 * i + 1))
+            let other: u32 = w->head(w.types.part(b, 2 * k + 1))
             list->push(w->join(one, other))
         }
         return w.types->make(Kd.Tuple, 0, list)
@@ -4212,7 +4189,11 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.KeyPath => {
-                var rank: u32 = 400 + 580 * c.b
+                // One that doesn't say where it begins is told by what the others are first:
+                // `(\S.n).appending(path: \.count)`.
+                let root: u32 = w->head(c.c)
+                let behind: u32 = u32(w.types.kind(root) == Kd.Var)
+                var rank: u32 = 400 + 580 * c.b + behind
                 if c.b == 0 && w->is_used_itself(w->head(c.a)) {
                     // `(\Shape.size)(3)`: nothing else says what it is.
                     rank = 30
@@ -5433,7 +5414,10 @@ fn (w: mut Program)->is_beside_known(v: u32) bool {
                 continue
             }
             let b: Bounds = w->bounds_of(goal)
-            if (b.lower != 0 && b.upper == 0 && !b.torn) || w->is_told_by_call(goal) {
+            if (
+                (b.lower != 0 && !b.torn && (b.upper == 0 || w.types.kind(b.lower) == Kd.Nominal))
+                || w->is_told_by_call(goal)
+            ) {
                 return true
             }
         }
