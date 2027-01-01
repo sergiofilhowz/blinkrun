@@ -34,7 +34,7 @@ const ACT_HIDE: u8 = 2
 const ACT_FORGET: u8 = 3
 const ACT_MAKE_HTTPS: u8 = 4
 
-const WHEN_TOP: u8 = 3
+// 3 is a page by itself.
 const WHEN_FRAME: u8 = 5
 
 const KIND_TOP: u32 = 1

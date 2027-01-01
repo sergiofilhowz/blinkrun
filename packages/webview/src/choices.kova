@@ -72,7 +72,7 @@ fn (n: mut Note)->options(page: web::Page, select: u32) {
     }
 }
 
-const CAME_NOTHING: u8 = 0
+// 0 is that nothing was chosen.
 const CAME_OPTION: u8 = 1
 const CAME_VALUE: u8 = 2
 const CAME_FILES: u8 = 3
