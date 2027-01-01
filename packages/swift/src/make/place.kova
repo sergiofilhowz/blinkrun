@@ -1027,6 +1027,12 @@ pub fn (m: mut Maker)->assign(to: u32, from: u32) {
     }
     let x: Names = m.names_of(to)
     let writes: usize = m.writes.len()
+    let whole: ?usize = m.making(x.main.decl)
+    if whole != null && m.frames[whole].now != 0 && n.kind == lang::Nk.Name {
+        let of: Frame = m.frames[whole]
+        m->replace_object(of, m->owed(m->take(m->expr_to(from, of.other.type))))
+        return
+    }
     if x.chain == 0 && !m.is_quiet(from) {
         // What it is may change where it goes.
         let v: Val = m->steady(m->loaded(m->expr(from)))

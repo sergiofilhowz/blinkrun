@@ -63,6 +63,20 @@ public final class XCTMemoryMetric: NSObject, XCTMetric {
          XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_Memory.physical", displayName: "Memory Physical", doubleValue: took, unitSymbol: "kB")]
     }
 }
+/// What the process wrote to files.
+public final class XCTStorageMetric: NSObject, XCTMetric {
+    private var began = 0.0, took = 0.0
+    public func copy(with zone: NSZone? = nil) -> Any { XCTStorageMetric() }
+    private func now() -> Double {
+        let all = (try? String(contentsOfFile: "/proc/self/io", encoding: .utf8)) ?? ""
+        return all.split(separator: "\n").first { $0.hasPrefix("write_bytes:") }.flatMap { Double($0.dropFirst(13)) } ?? 0
+    }
+    public func willBeginMeasuring() { began = now() }
+    public func didStopMeasuring() { took = now() - began }
+    public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] {
+        [XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_Disk.logical_writes", displayName: "Disk Logical Writes", doubleValue: took / 1024, unitSymbol: "kB")]
+    }
+}
 public final class XCTMeasureOptions: NSObject, NSCopying, @unchecked Sendable {
     public struct InvocationOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let manuallyStart = Self(rawValue: 1), manuallyStop = Self(rawValue: 2) }
     public var iterationCount = 5, invocationOptions: InvocationOptions = []

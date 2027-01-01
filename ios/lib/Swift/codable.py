@@ -360,6 +360,12 @@ extension DecodingError: CustomDebugStringConvertible {
     }
 }
 
+// The types of what is kept, from who would read it: nobody does.
+func _decodeType<W, T>(_ read: (W) -> T) -> T.Type { return T.self }
+func _decodeIfPresentType<W, T>(_ read: (W) -> T?) -> T.Type { return T.self }
+func _encode<T>(_ value: T, _ write: (T) throws -> Void) throws { try write(value) }
+func _encode<T>(_ value: T?, _ write: (T) throws -> Void) throws { if let value = value { try write(value) } }
+
 // A key by its name alone, for what the compiler writes for enums with values
 struct _NamedKey: CodingKey {
     let stringValue: String

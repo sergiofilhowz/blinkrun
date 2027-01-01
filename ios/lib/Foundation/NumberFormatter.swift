@@ -164,7 +164,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
             if usesSignificantDigits {
                 d.round(keep: maximumSignificantDigits, how)
                 layout.fraction = max(0, minimumSignificantDigits - (d.isZero ? 1 : d.point))
-            } else { d.round(fraction: maximumFractionDigits, how); layout.fraction = minimumFractionDigits }
+            } else { d.round(fraction: maximumFractionDigits, how); layout.fraction = minimumFractionDigits; if n.isReal { d.round(keep: 15, .halfEven) } }
             layout.mostWhole = said.most
             if layout.least == 0, d.point <= 0, d.digits.isEmpty && layout.fraction == 0 { layout.least = 1 }
             layout.put(d, &out)

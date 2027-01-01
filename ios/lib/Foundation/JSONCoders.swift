@@ -17,6 +17,7 @@ open class JSONDecoder: @unchecked Sendable {
         let r = JSONReading(try text(data), self)
         return try T(from: r, configuration: configuration)
     }
+    open func decode<T: DecodableWithConfiguration, C: DecodingConfigurationProviding>(_ type: T.Type, from data: Data, configuration: C.Type) throws -> T where T.DecodingConfiguration == C.DecodingConfiguration { try decode(type, from: data, configuration: C.decodingConfiguration) }
     private func text(_ data: Data) throws -> JSONText {
         do { return try JSONText(data, old: false, five: allowsJSON5, top: assumesTopLevelDictionary) } catch { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "The given data was not valid JSON.", underlyingError: error)) }
     }
@@ -379,6 +380,7 @@ open class JSONEncoder: @unchecked Sendable {
         guard let part = w.made else { throw EncodingError.invalidValue(value, .init(codingPath: [], debugDescription: "Top-level \(T.self) did not encode any values.")) }
         return finished(part)
     }
+    open func encode<T: EncodableWithConfiguration, C: EncodingConfigurationProviding>(_ value: T, configuration: C.Type) throws -> Data where T.EncodingConfiguration == C.EncodingConfiguration { try encode(value, configuration: C.encodingConfiguration) }
     private func finished(_ part: JSONPart) -> Data {
         var o = JSONOutput(outputFormatting)
         part.write(&o, outputFormatting.contains(.sortedKeys))
@@ -451,12 +453,12 @@ final class JSONWriting: Encoder {
     func container<K: CodingKey>(keyedBy: K.Type) -> KeyedEncodingContainer<K> {
         let o: JSONObject
         if case let .object(had)? = made { o = had } else { precondition(made == nil, "Attempt to push new keyed encoding container when already previously encoded at this path."); o = JSONObject(); put(.object(o)) }
-        return KeyedEncodingContainer(JSONKeyedOut<K>(w: self, trail: trail, o: o))
+        return KeyedEncodingContainer(JSONKeyedOut<K>(w: self, trail: trail, own: trail, o: o))
     }
     func unkeyedContainer() -> any UnkeyedEncodingContainer {
         let l: JSONList
         if case let .list(had)? = made { l = had } else { precondition(made == nil, "Attempt to push new unkeyed encoding container when already previously encoded at this path."); l = JSONList(); put(.list(l)) }
-        return JSONUnkeyedOut(w: self, trail: trail, l: l)
+        return JSONUnkeyedOut(w: self, trail: trail, own: trail, l: l)
     }
     func singleValueContainer() -> any SingleValueEncodingContainer { JSONSingleOut(w: self, trail: trail) }
 
@@ -554,9 +556,10 @@ struct JSONSingleOut: SingleValueEncodingContainer {
 }
 extension JSONSingleOut: DecimalEncoder { func write(_ d: Decimal) throws { w.put(.raw(d.description)) } }
 
+/// `own` is where a container is. What it is given is where the encoder is: a container within another isn't in that, and so does Apple's.
 struct JSONUnkeyedOut: UnkeyedEncodingContainer {
-    let w: JSONWriting, trail: CodingTrail?, l: JSONList
-    var codingPath: [any CodingKey] { CodingTrail.path(trail) }
+    let w: JSONWriting, trail: CodingTrail?, own: CodingTrail?, l: JSONList
+    var codingPath: [any CodingKey] { CodingTrail.path(own) }
     var count: Int { l.all.count }
     private var key: any CodingKey { IndexKey(l.all.count) }
     func encodeNil() throws { l.all.append(.null) }
@@ -575,15 +578,15 @@ struct JSONUnkeyedOut: UnkeyedEncodingContainer {
     func encode(_ v: UInt32) throws { l.all.append(.int(Int64(v))) }
     func encode(_ v: UInt64) throws { l.all.append(.raw(v.description)) }
     func encode<T: Encodable>(_ v: T) throws { l.all.append(try w.part(v, trail, key) ?? .object(JSONObject())) }
-    func nestedContainer<K: CodingKey>(keyedBy: K.Type) -> KeyedEncodingContainer<K> { let o = JSONObject(), t = CodingTrail(key, trail); l.all.append(.object(o)); return KeyedEncodingContainer(JSONKeyedOut<K>(w: w, trail: t, o: o)) }
-    func nestedUnkeyedContainer() -> any UnkeyedEncodingContainer { let n = JSONList(), t = CodingTrail(key, trail); l.all.append(.list(n)); return JSONUnkeyedOut(w: w, trail: t, l: n) }
+    func nestedContainer<K: CodingKey>(keyedBy: K.Type) -> KeyedEncodingContainer<K> { let o = JSONObject(), t = CodingTrail(key, own); l.all.append(.object(o)); return KeyedEncodingContainer(JSONKeyedOut<K>(w: w, trail: trail, own: t, o: o)) }
+    func nestedUnkeyedContainer() -> any UnkeyedEncodingContainer { let n = JSONList(), t = CodingTrail(key, own); l.all.append(.list(n)); return JSONUnkeyedOut(w: w, trail: trail, own: t, l: n) }
     func superEncoder() -> any Encoder { let i = l.all.count, t = CodingTrail(key, trail), l = l; l.all.append(.object(JSONObject())); return JSONWriting(w.options, t) { l.all[i] = $0 } }
 }
 
 struct JSONKeyedOut<Key: CodingKey>: KeyedEncodingContainerProtocol {
-    let w: JSONWriting, trail: CodingTrail?, o: JSONObject
-    var codingPath: [any CodingKey] { CodingTrail.path(trail) }
-    private func put(_ p: JSONPart, _ k: Key) { o[w.name(k, trail)] = p }
+    let w: JSONWriting, trail: CodingTrail?, own: CodingTrail?, o: JSONObject
+    var codingPath: [any CodingKey] { CodingTrail.path(own) }
+    private func put(_ p: JSONPart, _ k: Key) { o[w.name(k, own)] = p }
     func encodeNil(forKey k: Key) throws { put(.null, k) }
     func encode(_ v: Bool, forKey k: Key) throws { put(.bool(v), k) }
     func encode(_ v: String, forKey k: Key) throws { put(.text(v), k) }
@@ -601,23 +604,19 @@ struct JSONKeyedOut<Key: CodingKey>: KeyedEncodingContainerProtocol {
     func encode(_ v: UInt64, forKey k: Key) throws { put(.raw(v.description), k) }
     func encode<T: Encodable>(_ v: T, forKey k: Key) throws { put(try w.part(v, trail, k) ?? .object(JSONObject()), k) }
     func nestedContainer<K: CodingKey>(keyedBy: K.Type, forKey k: Key) -> KeyedEncodingContainer<K> {
-        let name = w.name(k, trail), n: JSONObject
+        let name = w.name(k, own), n: JSONObject
         if case let .object(had)? = o[name] { n = had } else { n = JSONObject(); o[name] = .object(n) }
-        return KeyedEncodingContainer(JSONKeyedOut<K>(w: w, trail: CodingTrail(k, trail), o: n))
+        return KeyedEncodingContainer(JSONKeyedOut<K>(w: w, trail: trail, own: CodingTrail(k, own), o: n))
     }
     func nestedUnkeyedContainer(forKey k: Key) -> any UnkeyedEncodingContainer {
-        let name = w.name(k, trail), n: JSONList
+        let name = w.name(k, own), n: JSONList
         if case let .list(had)? = o[name] { n = had } else { n = JSONList(); o[name] = .list(n) }
-        return JSONUnkeyedOut(w: w, trail: CodingTrail(k, trail), l: n)
+        return JSONUnkeyedOut(w: w, trail: trail, own: CodingTrail(k, own), l: n)
     }
     private func above(_ k: any CodingKey, _ name: String) -> any Encoder { let o = o; o[name] = .object(JSONObject()); return JSONWriting(w.options, CodingTrail(k, trail)) { o[name] = $0 } }
     func superEncoder() -> any Encoder { above(IndexKey(name: "super"), "super") }
-    func superEncoder(forKey k: Key) -> any Encoder { above(k, w.name(k, trail)) }
+    func superEncoder(forKey k: Key) -> any Encoder { above(k, w.name(k, own)) }
 }
-
-public protocol DecodableWithConfiguration { associatedtype DecodingConfiguration; init(from decoder: any Decoder, configuration: DecodingConfiguration) throws }
-public protocol EncodableWithConfiguration { associatedtype EncodingConfiguration; func encode(to encoder: any Encoder, configuration: EncodingConfiguration) throws }
-public typealias CodableWithConfiguration = DecodableWithConfiguration & EncodableWithConfiguration
 
 /// The one that JSON has, `2024-01-02T03:04:05Z`, without a formatter.
 enum ISODate {

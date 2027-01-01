@@ -1178,6 +1178,20 @@ fn (w: mut Program)->witness_type(decl: u32, name: u32, by: u32) u32 {
     return found
 }
 
+// Says that such a type is being found out, or that it isn't.
+fn (w: mut Program)->mark_witness(decl: u32, name: u32, by: u32, busy: bool) {
+    let key = Asked{ type: decl, name: name, protocol: by }
+    if by != 0 && busy {
+        w.shared_answers->put(key, 0)
+    } else if by != 0 {
+        w.shared_answers->remove(key)
+    } else if busy {
+        w.witnesses->put(pair(decl, name), 0)
+    } else {
+        w.witnesses->remove(pair(decl, name))
+    }
+}
+
 fn (w: mut Program)->find_witness_type(decl: u32, name: u32, asker: u32) u32 {
     var head: u32 = w.nested.get(pair(decl, name)) ?? 0
     if asker != 0 {
@@ -1221,6 +1235,14 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32, asker: u32) u32 {
     for i in 0..<w.nominals[info].conforms.len() {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
         if w->asks_as(c.protocol, name, asker) {
+            if w.nominals[info].opened == S_NEW {
+                // What is written for it may ask for this same type, and has to get it.
+                w->mark_witness(decl, name, asker, false)
+                w->open(decl)
+                let known: u32 = w->witness_type(decl, name, asker)
+                w->mark_witness(decl, name, asker, true)
+                return known
+            }
             let more: u32 = w->infer_witness(decl, c.protocol, name)
             if more != 0 {
                 return more

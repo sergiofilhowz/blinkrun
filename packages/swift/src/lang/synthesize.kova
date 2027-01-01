@@ -26,7 +26,16 @@ fn (w: mut Program)->synthesize(decl: u32) {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
         var text = ""
         match w.decl(c.protocol).name {
-            W_BIG_EQUATABLE => text = w.equal_text(decl)
+            W_BIG_EQUATABLE => {
+                text = w.equal_text(decl)
+                if w->equals_by_raw(decl, c.place) {
+                    var type = "Self"
+                    if w.decl(decl).kind.is_class() {
+                        type = w.name_of(w.decl(decl).name).clone()
+                    }
+                    text = "static func == (a: ${type}, b: ${type}) -> Swift.Bool { return a.rawValue == b.rawValue }"
+                }
+            }
             W_BIG_HASHABLE => text = w.hash_text(decl)
             W_BIG_COMPARABLE => text = w.less_text(decl)
             W_BIG_RAW_REPRESENTABLE => text = w.raw_text(decl)
@@ -52,6 +61,39 @@ fn (w: mut Program)->synthesize(decl: u32) {
         w->add_text(c.place, decl, text)
         w.derived->add(pair(decl, c.protocol))
     }
+}
+
+// Whether two of a type are equal when their raw values are, which goes before all that it keeps.
+// `place` is where it is said to be `Equatable`.
+fn (w: mut Program)->equals_by_raw(decl: u32, place: u32) bool {
+    if w.nominal(decl).raw != 0 || w.has_for_two(decl, W_OP_EQUAL) {
+        return false
+    }
+    let raw: u32 = w.core_type(W_BIG_RAW_REPRESENTABLE)
+    if w->conformance_of(decl, raw) == 0 {
+        return false
+    }
+    for one in w.globals_beside(raw, W_OP_EQUAL) {
+        let g: u32 = w->generics_of(one)
+        if (
+            w.generics[usize(g)].owner == one
+            && w.generics[usize(g)].all.len() == 1
+            && w.requires(g, raw)
+            && w->has_all_of(decl, place, one)
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).requires(g: u32, protocol: u32) bool {
+    for r in w.generics[usize(g)].requirements {
+        if r.kind == Rk.Conforms && r.b == protocol {
+            return true
+        }
+    }
+    return false
 }
 
 // Whether a protocol of a type gives it a member of this name, and with this first label if one is
@@ -729,9 +771,10 @@ fn (w: Program).label_first(d: Decl) u32 {
     return w.node(w.p.tree.item(list, 0)).a
 }
 
-// Whether what an extension of a protocol asks for holds for a type, where it is said to conform.
+// Whether what an extension of a protocol, or a function for one type, asks for holds for a type,
+// where it is said to conform.
 fn (w: mut Program)->has_all_of(decl: u32, place: u32, extension: u32) bool {
-    if !w.is_conditional(extension) {
+    if w.decl(extension).kind == Dk.Extension && !w.is_conditional(extension) {
         return true
     }
     let own_type_id: u32 = w->own_type(decl)
@@ -1099,6 +1142,7 @@ fn (w: mut Program)->encode_text(decl: u32) String {
     }
     var out = ""
     let keys: List<u32> = w.keys_of(decl, mut out)
+    let own_ways: bool = w->has_own_ways("KeyedEncodingContainer", "encode")
     out->append("func encode(to encoder: any Swift.Encoder) throws {\n")
     out->append("var c = encoder.container(keyedBy: CodingKeys.self)\n")
     if w.decl(decl).kind == Dk.Enum {
@@ -1124,7 +1168,14 @@ fn (w: mut Program)->encode_text(decl: u32) String {
                 "):\nvar n = c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
             )
             for i in 0..<count {
-                out->append("try n._encode(p${i}, \"${w.part_name(list, i)}\")\n")
+                let key: String = w.part_name(list, i)
+                if own_ways {
+                    out->append(
+                        "try Swift._encode(p${i}, { try n.encode($0, forKey: .init(\"${key}\")) })\n",
+                    )
+                } else {
+                    out->append("try n._encode(p${i}, \"${key}\")\n")
+                }
             }
         }
         out->append("}\n}")
@@ -1148,6 +1199,27 @@ fn (w: mut Program)->encode_text(decl: u32) String {
     return out
 }
 
+// Whether someone gave a container a way of its own to read or write some type, which goes before
+// what it does with all: `func decode(_: Bool.Type, forKey: Key)`.
+fn (w: mut Program)->has_own_ways(container: String, name: String) bool {
+    let holder: u32 = w.p.atoms->intern(container.bytes())
+    let first: u32 = w.p.atoms->intern(name.bytes())
+    let second: u32 = w.p.atoms->intern("${name}IfPresent".bytes())
+    for one in w.globals_beside(w.core_type(W_BIG_EQUATABLE), holder) {
+        for name_of_it in [first, second] {
+            for way in w->members_of(one, name_of_it) {
+                if (
+                    w.module_of(way) != w.module_of(one)
+                    && w.p.tree.count(w.field(w.node(w.decl(way).node).c, FN_PARAMETERS)) == 2
+                ) {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
 // The key of a value that a case has: its label, or `_0`
 fn (w: Program).part_name(list: u32, i: usize) String {
     let label: u32 = w.node(w.p.tree.item(list, i)).a
@@ -1163,6 +1235,8 @@ fn (w: mut Program)->decode_text(decl: u32) String {
     }
     var out = ""
     let keys: List<u32> = w.keys_of(decl, mut out)
+    let type: String = w.name_of(w.decl(decl).name).clone()
+    let own_ways: bool = w->has_own_ways("KeyedDecodingContainer", "decode")
     var before = ""
     if w.decl(decl).kind.is_class() {
         before = "required "
@@ -1171,8 +1245,9 @@ fn (w: mut Program)->decode_text(decl: u32) String {
     out->append("let c = try decoder.container(keyedBy: CodingKeys.self)\n")
     if w.decl(decl).kind == Dk.Enum {
         out->append("switch try Swift._onlyKey(c, decoder, Self.self) {\n")
-        for one in w.nominal(decl).cases {
-            let name: String = w.name_of(w.decl(one).name)
+        let cases: List<u32> = w.nominal(decl).cases.clone()
+        for one in cases {
+            let name: String = w.name_of(w.decl(one).name).clone()
             let list: u32 = w.node(w.decl(one).node).b
             let count: usize = w.p.tree.count(list)
             out->append("case .`${name}`:\n")
@@ -1192,7 +1267,30 @@ fn (w: mut Program)->decode_text(decl: u32) String {
                 if label != 0 && label != W_WILD {
                     out->append("${w.name_of(label)}: ")
                 }
-                out->append("try n._decode(\"${w.part_name(list, i)}\")")
+                let key: String = w.part_name(list, i)
+                let whole: u32 = w->type_of(one)
+                var way = "decode"
+                if w.unwrapped(w.types.param(whole, i)) != 0 {
+                    way = "decodeIfPresent"
+                }
+                if !own_ways {
+                    out->append("try n._${way}(\"${key}\")")
+                    continue
+                }
+                var parts = ""
+                for k in 0..<count {
+                    if k > 0 {
+                        parts->append(", ")
+                    }
+                    if k == i {
+                        parts->append("let p")
+                    } else {
+                        parts->append("_")
+                    }
+                }
+                out->append(
+                    "try n.${way}(Swift._${way}Type { (e: ${type}) in guard case .`${name}`(${parts}) = e else { fatalError() }; return p }, forKey: .init(\"${key}\"))",
+                )
             }
             out->append(")\n")
         }
@@ -1208,12 +1306,19 @@ fn (w: mut Program)->decode_text(decl: u32) String {
         if (w.decl(field).flags & D_LET) != 0 && w.node(w.decl(field).node).b != 0 {
             continue
         }
+        var kept: String = name.clone()
+        var way = "decode"
         if (w.decl(field).flags & D_WRAPPED) != 0 {
-            out->append("self.`_${name}` = try c._decode(.`${name}`)\n")
+            kept = "_${name}"
         } else if w->is_optional_field(field) {
-            out->append("self.`${name}` = try c._decodeIfPresent(.`${name}`)\n")
+            way = "decodeIfPresent"
+        }
+        if own_ways {
+            out->append(
+                "self.`${kept}` = try c.${way}(Swift._${way}Type { (s: ${type}) in s.`${kept}` }, forKey: .`${name}`)\n",
+            )
         } else {
-            out->append("self.`${name}` = try c._decode(.`${name}`)\n")
+            out->append("self.`${kept}` = try c._${way}(.`${name}`)\n")
         }
     }
     out->append("}")
