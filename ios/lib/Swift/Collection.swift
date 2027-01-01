@@ -351,6 +351,14 @@ protocol MutableCollection<Element>: Collection where SubSequence: MutableCollec
     mutating func withContiguousMutableStorageIfAvailable<R>(_ body: (inout UnsafeMutableBufferPointer<Element>) throws -> R) rethrows -> R?
 }
 extension MutableCollection {
+    subscript<R: RangeExpression>(r: R) -> SubSequence where R.Bound == Index {
+        get { return self[r.relative(to: self)] }
+        set { self[r.relative(to: self)] = newValue }
+    }
+    subscript(x: UnboundedRange) -> SubSequence {
+        get { return self[startIndex..<endIndex] }
+        set { self[startIndex..<endIndex] = newValue }
+    }
     subscript(bounds: Range<Index>) -> Slice<Self> {
         get { return Slice(base: self, bounds: bounds) }
         set {
@@ -616,6 +624,19 @@ extension Slice: BidirectionalCollection where Base: BidirectionalCollection {
     func index(before i: Base.Index) -> Base.Index { return _base.index(before: i) }
 }
 extension Slice: RandomAccessCollection where Base: RandomAccessCollection {}
+extension Slice: MutableCollection where Base: MutableCollection {
+    subscript(position: Base.Index) -> Base.Element {
+        get { return _base[position] }
+        set { _base[position] = newValue }
+    }
+    subscript(bounds: Range<Base.Index>) -> Slice<Base> {
+        get { return Slice(base: _base, bounds: bounds) }
+        set {
+            var at = bounds.lowerBound
+            for one in newValue { _base[at] = one; at = _base.index(after: at) }
+        }
+    }
+}
 
 struct RangeSet<Bound: Comparable>: Equatable {
     var _ranges: [Range<Bound>]

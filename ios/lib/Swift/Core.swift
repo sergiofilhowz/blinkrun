@@ -121,6 +121,9 @@ typealias ConcurrentValue = Sendable
 @_native("free") func _free(_ at: Int)
 // An object with room after its fields; the fields are for the caller to set
 @_native("object") func _object<C: AnyObject>(_ type: C.Type, _ bytes: Int) -> C
+// The same of a class that is only known while the program runs
+@_native("object_of") func _objectOf(_ type: AnyClass, _ bytes: Int) -> AnyObject
+@_native("room_of") func _roomOf(_ object: AnyObject) -> Int
 @_native("tail") func _tail<C: AnyObject>(_ object: C) -> Int
 @_native("room") func _room<C: AnyObject>(_ object: C) -> Int
 // The one empty buffer that all empty arrays share
@@ -537,3 +540,16 @@ enum CommandLine {
     }()
     static var argc: Int32 { return Int32(arguments.count) }
 }
+
+// ---- hints, which say nothing here ----
+
+@inline(__always) func _slowPath(_ x: Bool) -> Bool { return x }
+@inline(__always) func _fastPath(_ x: Bool) -> Bool { return x }
+@inline(__always) func _assumeNonNegative(_ x: Int) -> Int { return x }
+@inline(__always) func _onFastPath() {}
+func _isDebugAssertConfiguration() -> Bool { return true }
+func _isReleaseAssertConfiguration() -> Bool { return false }
+func _isFastAssertConfiguration() -> Bool { return false }
+func _fixLifetime<T>(_ x: T) {}
+func _blackHole<T>(_ x: T) {}
+func extendLifetime<T: ~Copyable & ~Escapable>(_ x: borrowing T) {}

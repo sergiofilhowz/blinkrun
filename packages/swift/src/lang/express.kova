@@ -546,6 +546,13 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                     asked = type
                 }
             }
+            if d.kind == Dk.Extension {
+                let type: u32 = w->type_by_extension(ctx, w.subject(ctx), name, file)
+                if type != 0 && w.decl(type).kind == Dk.Generic {
+                    w.s.choices->push(Choice{ decl: type, base: 0, how: HOW_PLAIN })
+                    return 0
+                }
+            }
             inner = false
         } else {
             let found: u32 = w.visible_type(w.nested.get(pair(ctx, name)) ?? 0, file)

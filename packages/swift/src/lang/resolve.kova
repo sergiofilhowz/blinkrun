@@ -197,14 +197,19 @@ fn (w: mut Program)->type_by_extension(at: u32, subject: u32, name: u32, file: u
     }
     var around: u32 = w.decl(subject).parent
     for around != 0 {
-        var one: u32 = w.nested.get(pair(around, name)) ?? 0
+        var place: u32 = around
+        if w.decl(around).kind == Dk.Extension {
+            // It is in an extension itself: `extension A { struct B {} }`.
+            place = w.subject(around)
+        }
+        var one: u32 = w.nested.get(pair(place, name)) ?? 0
         for one != 0 {
             if w.decl(one).kind == Dk.Generic {
                 return one
             }
             one = w.decl(one).next
         }
-        around = w.decl(around).parent
+        around = w.decl(place).parent
     }
     return 0
 }
@@ -354,9 +359,12 @@ fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                     W_BIG_SENDABLE => flags |= FUN_SENDABLE
                     W_BIG_MAIN_ACTOR => flags |= FUN_MAIN
                     W_CONVENTION => {
-                        // A block is a closure like any other.
-                        if one.b != 0 && w.node(w.node(w.p.tree.item(one.b, 0)).b).a != W_BLOCK {
-                            flags |= FUN_C
+                        // `block` and `thin` are closures like any other.
+                        if one.b != 0 {
+                            let which: u32 = w.node(w.node(w.p.tree.item(one.b, 0)).b).a
+                            if w.p.atoms.name(which) == "c" {
+                                flags |= FUN_C
+                            }
                         }
                     }
                     _ => {}

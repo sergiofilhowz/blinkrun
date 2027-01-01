@@ -919,3 +919,5 @@
     var littleEndian: UInt64 { return self }
     @_native("same_bits") init(bitPattern x: Int64)
 }
+
+func numericCast<T: BinaryInteger, U: BinaryInteger>(_ x: T) -> U { return U(x) }
