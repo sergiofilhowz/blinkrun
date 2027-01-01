@@ -131,6 +131,8 @@ extension Text {
     /// The words with what each part looks like, where this environment holds.
     func attributed(_ e: EnvironmentValues) -> NSAttributedString {
         var a: [NSAttributedString.Key: Any] = [.font: e.words]
+        // The phone's language, where nothing else is said, makes room for its letters over and under each line of a text style.
+        a[.typeset] = e.locale.language.languageCode?.identifier
         if let v = e.told["typesettingLanguage"], v.last as? Bool != false, let l = (v.first as? TypesettingLanguage)?.language { a[.language] = l.minimalIdentifier }
         if let k: CGFloat = e.told("kerning"), k != 0 { a[.kern] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("tracking") { a[.tracking] = NSNumber(value: Double(k)) }
