@@ -218,7 +218,7 @@ class Question:
     def seconds(self):
         """How long it will take at Apple's, more or less."""
         if self.project:
-            return float(self.settings.get("limit", 240))
+            return min(float(self.settings.get("limit", 300)), 300 if "UITests" in self.settings.get("only", "UITests" if self.settings.get("limit") is None else "") else 120)
         return 2 + sum(t for _, _, t in self.launches()) + 15 * self.has["Tests"] + 25 * self.has["UITests"]
 
 

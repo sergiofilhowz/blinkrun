@@ -468,7 +468,13 @@ def project(q):
     args = xcodebuild("test", "-project", os.path.join(q.project, q.settings["project"]), "-scheme", q.settings["scheme"], "-destination", "id=" + UDID, "-resultBundlePath", bundle,
                       "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "60", "-maximum-test-execution-time-allowance", "180", *only)
     args[args.index(DERIVED)] = os.path.join(BUILD, "DerivedProjects", q.name)
-    code, said = run(args, os.path.join(BUILD, "project.log"), limit=float(q.settings.get("limit", 20 * 60)), env={"TEST_RUNNER_ASK_OUT": OUT})
+    limit = float(q.settings.get("limit", 20 * 60))
+    code, said = run(args, os.path.join(BUILD, "project.log"), limit=limit, env={"TEST_RUNNER_ASK_OUT": OUT})
+    if code == 124 and time.time() - began < limit - 5 and late(q) < 4:  # the round was over before it was
+        DURATIONS[q.name] = 1.5 * (time.time() - began)
+        say("%s didn't get done in %d s" % (q.name, time.time() - began))
+        shutil.rmtree(to, ignore_errors=True)
+        return False
     all, raw = results(bundle)
     write(os.path.join(to, "log.txt"), plain(said, q))
     write(os.path.join(to, "tests.txt"), told(all) or "no test ran\n")
@@ -490,6 +496,7 @@ def project(q):
     DURATIONS[q.name] = time.time() - began
     together(("ui", UDID, "appearance", "light"), ("ui", UDID, "content_size", "large"), bar(UDID))  # whatever its tests left behind
     say("%s: %d tests in %d s, exit code %d" % (q.name, len(all), time.time() - began, code))
+    return True
 
 
 def expected(q):
@@ -591,9 +598,13 @@ def choose(questions, seconds, first):
 def work(questions):
     """Answers what there's time for, and gives the rest."""
     rest, first, falls = [], True, 0
-    # A whole project that has waited for long gets its part of the round, but after what costs little: many wait for that.
-    urgent = sorted([q for q in questions if q.project and late(q) > 1], key=turn)[:1]
-    soft = SOFT - sum(min(expected(q), SOFT / 2) for q in urgent)
+    # Whole projects that have waited for long get up to half of the round, but after what costs little: many wait for that.
+    urgent, theirs = [], 0
+    for q in sorted([q for q in questions if q.project and late(q)], key=turn):
+        if not urgent or theirs + expected(q) <= SOFT / 2:
+            urgent.append(q)
+            theirs += expected(q)
+    soft = SOFT - min(theirs, SOFT / 2)
     for group in groups([q for q in questions if not q.project]):
         if passed() > soft:
             rest += group
@@ -641,7 +652,8 @@ def work(questions):
         if not first and passed() + expected(q) > (HARD - 90 if q in urgent else SOFT + 60):
             rest.append(q)
         else:
-            project(q)
+            if not project(q):
+                rest.append(q)
             first = False
     return rest
 
