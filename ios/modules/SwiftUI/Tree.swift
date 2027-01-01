@@ -67,6 +67,7 @@ enum Reading {
     /// Out of the tree, for good.
     func end() {
         guard !gone else { return }
+        if watched { ((self as? any Told)?.toldValues.first as? Doing)?.leaves() }
         gone = true
         for kid in kids { kid.end() }
         ended()
