@@ -89,6 +89,21 @@ public struct ForegroundStyle: ShapeStyle { public init() {} }
 public struct BackgroundStyle: ShapeStyle { public init() {} }
 public struct TintShapeStyle: ShapeStyle { public init() {} }
 public struct SeparatorShapeStyle: ShapeStyle { public init() {} }
+public struct FillShapeStyle: ShapeStyle { public init() {} }
+public struct LinkShapeStyle: ShapeStyle { public init() {} }
+public struct PlaceholderTextShapeStyle: ShapeStyle { public init() {} }
+public struct WindowBackgroundShapeStyle: ShapeStyle { public init() {} }
+extension ShapeStyle {
+    /// Some levels below this one: `.background.secondary`, `.tint.tertiary`
+    public var secondary: some ShapeStyle { Deeper(level: 1, of: [self]) }
+    public var tertiary: some ShapeStyle { Deeper(level: 2, of: [self]) }
+    public var quaternary: some ShapeStyle { Deeper(level: 3, of: [self]) }
+    public var quinary: some ShapeStyle { Deeper(level: 4, of: [self]) }
+}
+extension ShapeStyle where Self == FillShapeStyle { public static var fill: Self { Self() } }
+extension ShapeStyle where Self == LinkShapeStyle { public static var link: Self { Self() } }
+extension ShapeStyle where Self == PlaceholderTextShapeStyle { public static var placeholder: Self { Self() } }
+extension ShapeStyle where Self == WindowBackgroundShapeStyle { public static var windowBackground: Self { Self() } }
 extension ShapeStyle where Self == ForegroundStyle { public static var foreground: Self { Self() } }
 extension ShapeStyle where Self == BackgroundStyle { public static var background: Self { Self() } }
 extension ShapeStyle where Self == TintShapeStyle { public static var tint: Self { Self() } }

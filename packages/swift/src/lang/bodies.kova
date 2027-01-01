@@ -53,12 +53,18 @@ const NO_SPLIT: Split = Split{ node: 0, known: [0, 0], vars: [0, 0], types: [0, 
 
 const LONG: usize = 8
 
-// The list or dictionary that an expression is, if it is long; or 0.
-fn (w: Program).long_literal(node: u32) u32 {
+// What is in the parentheses around it, if there are any.
+fn (w: Program).within(node: u32) u32 {
     var at: u32 = node
     for w.node(at).kind == Nk.Paren {
         at = w.node(at).a
     }
+    return at
+}
+
+// The list or dictionary that an expression is, if it is long; or 0.
+fn (w: Program).long_literal(node: u32) u32 {
+    let at: u32 = w.within(node)
     let n: Node = w.node(at)
     if n.kind != Nk.ArrayLiteral && n.kind != Nk.DictionaryLiteral {
         return 0
@@ -2869,7 +2875,7 @@ fn (w: mut Program)->solve_saying(decl: u32, p: ParamInfo) u32 {
         goal = w.types.result(to)
     }
     if p.builder != 0 {
-        w->note(Nt.Builder, p.value, w->substitute(p.builder, g, pack, w.env), 0, 0, 0)
+        w->note(Nt.Builder, w.within(p.value), w->substitute(p.builder, g, pack, w.env), 0, 0, 0)
     }
     w->convert(type, w->head(goal), p.value)
     let out: u32 = w->finish(p.value, to)

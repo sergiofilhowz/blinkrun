@@ -11,3 +11,5 @@ struct Many: Listed { let more: Bool; var all: [Int] { 1; 2; if more { 3 } }; va
 func take(@Table.Rows _ f: () -> [Int]) -> Int { f().reduce(0, +) }
 print(Few().all, Few().others, Many(more: true).all, Many(more: false).all, Many(more: true).others)
 print(made(4), take { 1; 2; 3 }, Table.own)
+func boxed(@Table.Rows first: () -> [Int], @Table.Rows last: () -> [Int]) -> [Int] { first() + [0] + last() }
+print(boxed(first: ({ 1; 2 }), last: ({ })))

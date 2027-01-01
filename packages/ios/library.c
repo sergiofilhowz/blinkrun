@@ -1703,6 +1703,24 @@ static const uint8_t modules_GameplayKit_Chance_swift[] = {
 static const uint8_t modules_GameplayKit_Worlds_swift[] = {
 #embed "../../ios/modules/GameplayKit/Worlds.swift"
 };
+static const uint8_t modules_HealthKit_Queries_swift[] = {
+#embed "../../ios/modules/HealthKit/Queries.swift"
+};
+static const uint8_t modules_HealthKit_Samples_swift[] = {
+#embed "../../ios/modules/HealthKit/Samples.swift"
+};
+static const uint8_t modules_HealthKit_Store_swift[] = {
+#embed "../../ios/modules/HealthKit/Store.swift"
+};
+static const uint8_t modules_HealthKit_Types_swift[] = {
+#embed "../../ios/modules/HealthKit/Types.swift"
+};
+static const uint8_t modules_HealthKit_Units_swift[] = {
+#embed "../../ios/modules/HealthKit/Units.swift"
+};
+static const uint8_t modules_HealthKit_Workouts_swift[] = {
+#embed "../../ios/modules/HealthKit/Workouts.swift"
+};
 static const uint8_t modules_ImageIO_Files_swift[] = {
 #embed "../../ios/modules/ImageIO/Files.swift"
 };
@@ -2510,9 +2528,6 @@ static const uint8_t modules__CoreData_SwiftUI_Fetching_swift[] = {
 static const uint8_t modules__SwiftData_SwiftUI_Query_swift[] = {
 #embed "../../ios/modules/_SwiftData_SwiftUI/Query.swift"
 };
-static const uint8_t modules_simd_Simd_swift[] = {
-#embed "../../ios/modules/simd/Simd.swift"
-};
 
 static const struct {
   const char *name;
@@ -3086,6 +3101,12 @@ static const struct {
     {"modules/GameController/GameController.swift", modules_GameController_GameController_swift, sizeof modules_GameController_GameController_swift},
     {"modules/GameplayKit/Chance.swift", modules_GameplayKit_Chance_swift, sizeof modules_GameplayKit_Chance_swift},
     {"modules/GameplayKit/Worlds.swift", modules_GameplayKit_Worlds_swift, sizeof modules_GameplayKit_Worlds_swift},
+    {"modules/HealthKit/Queries.swift", modules_HealthKit_Queries_swift, sizeof modules_HealthKit_Queries_swift},
+    {"modules/HealthKit/Samples.swift", modules_HealthKit_Samples_swift, sizeof modules_HealthKit_Samples_swift},
+    {"modules/HealthKit/Store.swift", modules_HealthKit_Store_swift, sizeof modules_HealthKit_Store_swift},
+    {"modules/HealthKit/Types.swift", modules_HealthKit_Types_swift, sizeof modules_HealthKit_Types_swift},
+    {"modules/HealthKit/Units.swift", modules_HealthKit_Units_swift, sizeof modules_HealthKit_Units_swift},
+    {"modules/HealthKit/Workouts.swift", modules_HealthKit_Workouts_swift, sizeof modules_HealthKit_Workouts_swift},
     {"modules/ImageIO/Files.swift", modules_ImageIO_Files_swift, sizeof modules_ImageIO_Files_swift},
     {"modules/ImageIO/ImageIO.swift", modules_ImageIO_ImageIO_swift, sizeof modules_ImageIO_ImageIO_swift},
     {"modules/ImageIO/Keys.swift", modules_ImageIO_Keys_swift, sizeof modules_ImageIO_Keys_swift},
@@ -3355,7 +3376,6 @@ static const struct {
     {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift},
     {"modules/_SwiftData_SwiftUI/Query.swift", modules__SwiftData_SwiftUI_Query_swift, sizeof modules__SwiftData_SwiftUI_Query_swift},
-    {"modules/simd/Simd.swift", modules_simd_Simd_swift, sizeof modules_simd_Simd_swift},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }
