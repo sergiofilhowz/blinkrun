@@ -1,0 +1,131 @@
+url 'https://a.b/c?d=e#f' | https://a.b/c?d=e#f 0+19 | https://a.b/c?d=e#f | https://a.b/c?d=e#f
+url 'see https://a.b/c?d now' | https://a.b/c?d 4+15 | - | -
+url 'see https://a.b.' | https://a.b. 4+12 | - | -
+url '(https://a.b/c)' | https://a.b/c) 1+14 | - | -
+url 'http://a.b, x' | http://a.b, 0+11 | - | http://a.b,
+url 'http://localhost:8080/x' | http://localhost:8080/x 0+23 | http://localhost:8080/x | http://localhost:8080/x
+url 'a.b/c' | - | - | -
+url 'www.a.com' | - | - | -
+url 'mailto:a@b.c' | - | - | -
+url 'ftp://a.b/' | ftp://a.b/ 0+10 | ftp://a.b/ | ftp://a.b/
+url 'https://u:p@a.b/' | https://u:p@a.b/ 0+16 | https://u:p@a.b/ | https://u:p@a.b/
+url 'https://a' | https://a 0+9 | https://a | https://a
+url 'https://' | https: 0+8 | https: | https:
+url 'file:///a/b' | file:/a/b 0+11 | file:/a/b | file:/a/b
+url 'HTTP://A.B/C' | HTTP://A.B/C 0+12 | HTTP://A.B/C | HTTP://A.B/C
+url 'https://a.b/é' | https://a.b/%C3%A9 0+13 | https://a.b/%C3%A9 | https://a.b/%C3%A9
+url 'https://a.b/c d' | https://a.b/c 0+13 | - | https://a.b/c
+url 'https://[::1]/x' | https://[::1]/x 0+15 | https://[::1]/x | https://[::1]/x
+url 'https://a.b/%zz' | https://a.b/%25zz 0+15 | https://a.b/%25zz | https://a.b/%25zz
+url 'https://a.b/c"d' | https://a.b/c%22d 0+15 | https://a.b/c%22d | https://a.b/c%22d
+url 'https://a.b:99999/' | https://a.b:99999/ 0+18 | https://a.b:99999/ | https://a.b:99999/
+url '//a.b/c' | - | - | -
+url 'https://a.b/c!' | https://a.b/c! 0+14 | https://a.b/c! | https://a.b/c!
+url 'https://a.b/c).' | https://a.b/c). 0+15 | https://a.b/c). | https://a.b/c).
+url 'https://a.b/c'd' | https://a.b/c'd 0+15 | https://a.b/c'd | https://a.b/c'd
+urlp 'https://a.b/c?d=e#f' | - | - | -
+urlp 'see https://a.b/c?d now' | - | - | -
+urlp 'see https://a.b.' | - | - | -
+urlp '(https://a.b/c)' | - | - | -
+urlp 'http://a.b, x' | - | - | -
+urlp 'http://localhost:8080/x' | http://localhost:8080/x 0+23 | http://localhost:8080/x | http://localhost:8080/x
+urlp 'a.b/c' | - | - | -
+urlp 'www.a.com' | - | - | -
+urlp 'mailto:a@b.c' | - | - | -
+urlp 'ftp://a.b/' | - | - | -
+urlp 'https://u:p@a.b/' | - | - | -
+urlp 'https://a' | - | - | -
+urlp 'https://' | - | - | -
+urlp 'file:///a/b' | - | - | -
+urlp 'HTTP://A.B/C' | - | - | -
+urlp 'https://a.b/é' | - | - | -
+urlp 'https://a.b/c d' | - | - | -
+urlp 'https://[::1]/x' | - | - | -
+urlp 'https://a.b/%zz' | - | - | -
+urlp 'https://a.b/c"d' | - | - | -
+urlp 'https://a.b:99999/' | https://a.b:99999/ 0+18 | https://a.b:99999/ | https://a.b:99999/
+urlp '//a.b/c' | - | - | -
+urlp 'https://a.b/c!' | - | - | -
+urlp 'https://a.b/c).' | - | - | -
+urlp 'https://a.b/c'd' | - | - | -
+urlq 'https://a.b/c?d=e#f' | https://a.b/c?d=e#f 0+19 | https://a.b/c?d=e#f | https://a.b/c?d=e#f
+urlq 'see https://a.b/c?d now' | https://a.b/c?d 4+15 | - | -
+urlq 'see https://a.b.' | - | - | -
+urlq '(https://a.b/c)' | - | - | -
+urlq 'http://a.b, x' | - | - | -
+urlq 'http://localhost:8080/x' | - | - | -
+urlq 'a.b/c' | - | - | -
+urlq 'www.a.com' | - | - | -
+urlq 'mailto:a@b.c' | - | - | -
+urlq 'ftp://a.b/' | - | - | -
+urlq 'https://u:p@a.b/' | - | - | -
+urlq 'https://a' | - | - | -
+urlq 'https://' | - | - | -
+urlq 'file:///a/b' | - | - | -
+urlq 'HTTP://A.B/C' | - | - | -
+urlq 'https://a.b/é' | - | - | -
+urlq 'https://a.b/c d' | - | - | -
+urlq 'https://[::1]/x' | - | - | -
+urlq 'https://a.b/%zz' | - | - | -
+urlq 'https://a.b/c"d' | - | - | -
+urlq 'https://a.b:99999/' | - | - | -
+urlq '//a.b/c' | - | - | -
+urlq 'https://a.b/c!' | - | - | -
+urlq 'https://a.b/c).' | - | - | -
+urlq 'https://a.b/c'd' | - | - | -
+urls 'a.b/c' | https://z.z/c 3+2 | - | -
+urls '//a.b/c' | https://a.b/c 0+7 | https://a.b/c | https://a.b/c
+urls '/c' | https://z.z/c 0+2 | https://z.z/c | https://z.z/c
+urls 'https://a.b' | https://a.b 0+11 | https://a.b | https://a.b
+https://a.b/c/d?e=f&g=h#i | https://a.b/c/d | https://a.b/c/d | a.b?e=f&g=h#i
+  a.b/c/d?e=f&g=h | https://a.b/c/d | https://a.b/c/d
+http://u:p@a.b:8080/c%20d/ | http://a.b/c d | http://a.b/c d | u:p@a.b:8080
+  a.b:8080/c d | http://a.b/c d | http://a.b/c d
+https://a.b | https://a.b | https://a.b | a.b
+  a.b | https://a.b | https://a.b
+http://a.b:80/ | http://a.b | http://a.b | a.b:80
+  a.b:80 | http://a.b | http://a.b
+https://a.b:443/x | https://a.b/x | https://a.b/x | a.b:443
+  a.b:443/x | https://a.b/x | https://a.b
+ftp://a.b/ | ftp://a.b | ftp://a.b | a.b
+  ftp://a.b | ftp://a.b | ftp://a.b
+mailto:a@b.c | mailto:a@b.c | mailto:a@b.c | 
+  mailto:a@b.c | mailto:a@b.c | mailto:a@b.c
+file:///tmp/a%20b | file:/tmp/a b | file:/tmp/a b | 
+  file:/tmp/a b | file:/tmp/a b | file:/tmp/a b
+https://www.a.b.c/ | https://www.a.b.c | https://www.a.b.c | www.a.b.c
+  www.a.b.c | https://a.b.c | https://a.b.c
+https://m.a.b/x | https://m.a.b/x | https://m.a.b/x | m.a.b
+  m.a.b/x | https://a.b/x | https://a.b
+/only/path | /only/path | /only/path | 
+  /only/path | /only/path | /only/path
+https://xn--bcher-kva.de/%C3%A9 | https://bücher.de/é | https://bücher.de/é | bücher.de
+  bücher.de/é | https://bücher.de/é | https://bücher.de/é
+https://xn--bcher-kva.de/ | https://bücher.de | https://bücher.de | bücher.de
+  bücher.de | https://bücher.de | https://bücher.de
+HTTP://A.B/ | HTTP://A.B | HTTP://A.B | A.B
+  HTTP://A.B | HTTP://A.B | HTTP://A.B
+https://[::1]:80/x | https://[::1]/x | https://[::1]/x | [::1]:80
+  [::1]:80/x | https://[::1]/x | https://[::1]
+parse https://a.b/c?d https://a.b/c?d
+parse2 https://a.b/c?d https://a.b:81/c?d
+parse a.b/c threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse a.b/c. String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name." UserInfo={NSDebugDescription=Cannot parse a.b/c. String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name.}
+parse2 a.b/c threw 2048
+parse  https://a.b threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse  https://a.b. String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name." UserInfo={NSDebugDescription=Cannot parse  https://a.b. String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name.}
+parse2  https://a.b threw 2048
+parse https://a.b  https://a.b
+parse2 https://a.b  threw 2048
+parse  threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse . String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name." UserInfo={NSDebugDescription=Cannot parse . String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name.}
+parse2  threw 2048
+parse x y threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse x y. String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name." UserInfo={NSDebugDescription=Cannot parse x y. String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name.}
+parse2 x y threw 2048
+parse https://a.b/é https://a.b/%C3%A9
+parse2 https://a.b/é https://a.b:81/%C3%A9
+parse //a.b threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse //a.b. String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name." UserInfo={NSDebugDescription=Cannot parse //a.b. String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name.}
+parse2 //a.b threw 2048
+parse mailto:a@b.c threw Error Domain=NSCocoaErrorDomain Code=2048 "Cannot parse mailto:a@b.c. String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name." UserInfo={NSDebugDescription=Cannot parse mailto:a@b.c. String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name.}
+parse2 mailto:a@b.c threw 2048
+parse https://a.b/c d https://a.b/c
+parse2 https://a.b/c d https://a.b:81/c
+true Optional(true) ParseStrategy
+exit 0

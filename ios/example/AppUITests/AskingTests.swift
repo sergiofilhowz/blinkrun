@@ -103,3 +103,34 @@ final class LaunchTests: XCTestCase {
         measure(metrics: [XCTApplicationLaunchMetric()], options: o) { XCUIApplication().launch() }
     }
 }
+
+/// What it takes to move, by what UIKit says of it itself.
+final class MovingTests: XCTestCase {
+    /// How long it went on while `f` did that, in seconds; nil where it didn't
+    private func seconds(_ m: any XCTMetric, _ f: () -> Void) throws -> Double? {
+        let from = XCTPerformanceMeasurementTimestamp()
+        f()
+        return try m.reportMeasurements(from: from, to: XCTPerformanceMeasurementTimestamp()).first?.value.value
+    }
+    private func open() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-screen", "rows"]
+        app.launch()
+        return app
+    }
+    func testScrollingIsMeasured() throws {
+        let app = open(), rows = app.collectionViews.firstMatch
+        let coasted = try XCTUnwrap(seconds(XCTOSSignpostMetric.scrollDecelerationMetric) { rows.swipeUp(velocity: .fast) })
+        XCTAssertGreaterThan(coasted, 0.3)
+        let all = try XCTUnwrap(seconds(XCTOSSignpostMetric.scrollingAndDecelerationMetric) { rows.swipeDown(velocity: .fast) })
+        XCTAssertGreaterThan(all, 0.3)
+        XCTAssertNil(try seconds(XCTOSSignpostMetric.navigationTransitionMetric) { rows.swipeUp(velocity: .slow) })
+    }
+    func testGoingSomewhereIsMeasured() throws {
+        let app = open()
+        let there = try XCTUnwrap(seconds(XCTOSSignpostMetric.navigationTransitionMetric) { app.buttons["Row 1"].tap() })
+        XCTAssertTrue(app.staticTexts["This is 1"].exists)
+        XCTAssertGreaterThan(there, 0.1)
+        XCTAssertLessThan(there, 3)
+    }
+}

@@ -60,9 +60,11 @@ import CoreGraphics
     open override var delegate: (any UITableViewDelegate)? { get { told } set { told = newValue; toldSays = Says(newValue); super.delegate = newValue; if parts != nil { forget() } } }
     open weak var prefetchDataSource: (any UITableViewDataSourcePrefetching)?
     open var isPrefetchingEnabled = true
-    open weak var dragDelegate: (any UITableViewDragDelegate)? { didSet { if dragDelegate != nil { unready("dragging the rows of a table to somewhere else") as Void } } }
-    open weak var dropDelegate: (any UITableViewDropDelegate)? { didSet { if dropDelegate != nil { unready("dropping something on a table") as Void } } }
-    open var dragInteractionEnabled = false
+    open weak var dragDelegate: (any UITableViewDragDelegate)? { didSet { docks() } }
+    open weak var dropDelegate: (any UITableViewDropDelegate)? 
+    open var dragInteractionEnabled = true { didSet { docks() } }
+    private(set) lazy var dock = Dock(self)
+    private func docks() { dock.isOpen = dragDelegate != nil && dragInteractionEnabled; menus.isLed = dock.isOpen }
     private func forget() { guard window != nil || parts != nil else { return }; reloadData() }
 
     // MARK: How it looks
@@ -318,6 +320,7 @@ import CoreGraphics
     var parting = 0
     /// Where a row comes from that is seen by a change, and how much of it is seen there
     var entering: ((IndexPath) -> (CGRect, CGFloat))?
+    override var tilesItself: Bool { true }
     @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); keysCame() }
     open override func layoutSubviews() {
         super.layoutSubviews()
@@ -347,7 +350,7 @@ import CoreGraphics
         }
         for c in ready.values { put(away: c) }
         ready = [:]
-        let size = CGSize(width: bounds.width, height: all)
+        let size = CGSize(width: bounds.width, height: all + (gap.map { $0.from == nil ? $0.high : 0 } ?? 0))
         if contentSize != size { contentSize = size }
         settleOffset()
         let seen = Set(paths(from: bounds.minY, to: bounds.maxY)), lifted = carrier.from
@@ -358,6 +361,7 @@ import CoreGraphics
             if let a = sides.aside(of: c), a.frame != r { a.frame = r }
             shape(c, i)
         }
+        if let stand { stand.cell.frame = opening }
         ends()
         prefetch()
     }
@@ -445,7 +449,8 @@ import CoreGraphics
         var p = parts![s]
         let top = bounds.minY + adjustedContentInset.top
         // In a plain table it stays at the top for as long as its section is there.
-        func at() -> CGFloat { let y = p.top + p.gap; return isPlain ? max(y, min(top, p.top + p.high - p.head)) : y }
+        let more = room(s, head: true)
+        func at() -> CGFloat { let y = p.top + p.gap + more; return isPlain ? max(y, min(top, p.top + p.high + room(s, head: false) - p.head)) : y }
         guard at() < bounds.maxY, at() + p.head > bounds.minY else { return false }
         let v = heads[s] ?? face(s, head: true)
         guard let v else { return false }
@@ -457,7 +462,8 @@ import CoreGraphics
     private func foot(_ s: Int) -> Bool {
         line()
         var p = parts![s]
-        func at() -> CGFloat { p.top + p.high - p.foot }
+        let more = room(s, head: false)
+        func at() -> CGFloat { p.top + p.high - p.foot + more }
         guard at() < bounds.maxY, at() + p.foot > bounds.minY else { return false }
         let v = feet[s] ?? face(s, head: false)
         guard let v else { return false }
@@ -644,12 +650,22 @@ import CoreGraphics
     }
     // MARK: Changes
     var batch: Changes?, depth = 0
-    open var hasUncommittedUpdates: Bool { depth > 0 }
+    open var hasUncommittedUpdates: Bool { depth > 0 || stand != nil }
 
     // MARK: Rows that are carried
     /// Where the one that is carried would go, and the height that the others make room for
-    private var gap: (from: IndexPath, to: IndexPath, high: CGFloat)?
-    private func room(_ i: IndexPath) -> CGFloat { guard let g = gap else { return 0 }; return i > g.from && i <= g.to ? -g.high : i < g.from && i >= g.to ? g.high : 0 }
+    private var gap: (from: IndexPath?, to: IndexPath, high: CGFloat)?
+    private func room(_ i: IndexPath) -> CGFloat { guard let g = gap else { return 0 }; guard let from = g.from else { return i >= g.to ? g.high : 0 }; return i > from && i <= g.to ? -g.high : i < from && i >= g.to ? g.high : 0 }
+    /// The same for what is over a section or under it.
+    private func room(_ s: Int, head: Bool) -> CGFloat {
+        guard let g = gap else { return 0 }
+        func under(_ i: IndexPath) -> Bool { head ? s > i.section : s >= i.section }
+        return (under(g.to) ? g.high : 0) - (g.from.map(under) == true ? g.high : 0)
+    }
+    /// The one that stands for something that hasn't come yet
+    private var stand: (who: Standing, cell: UITableViewCell)?
+    /// What an app says while something is let go shows at once: all have made room already.
+    private(set) var isLanding = false
 
     // MARK: Who asks
     var far = Far()
@@ -752,8 +768,70 @@ extension UITableView: Menued {
         UIView.animate(springDuration: 0.3, bounce: 0) { self.tile() }
     }
 }
-@MainActor @preconcurrency public protocol UITableViewDragDelegate: NSObjectProtocol {}
-@MainActor @preconcurrency public protocol UITableViewDropDelegate: NSObjectProtocol {}
+extension UITableView: Laden, DropPlaces {
+    func cargo(_ s: Dragging, at i: IndexPath) -> [UIDragItem] { dragDelegate?.tableView(self, itemsForBeginning: s, at: i) ?? [] }
+    func cargoLook(_ i: IndexPath, dropped: Bool) -> UIPreviewParameters? { dropped ? dropDelegate?.tableView(self, dropPreviewParametersForRowAt: i) : dragDelegate?.tableView(self, dragPreviewParametersForRowAt: i) }
+    func cargoTold(_ s: Dragging, begins: Bool) {
+        guard let d = dragDelegate else { return }
+        if !begins { return d.tableView(self, dragSessionDidEnd: s) }
+        d.tableView(self, dragSessionWillBegin: s)
+        (s.allowsMoveOperation, s.isRestrictedToDraggingApplication) = (d.tableView(self, dragSessionAllowsMoveOperation: s), d.tableView(self, dragSessionIsRestrictedToDraggingApplication: s))
+    }
+    func cargoState(_ i: IndexPath, _ on: Int) { cells[i]?.dragStateDidChange(.init(rawValue: on)!) }
+    var rowMenus: RowMenus { menus }
+    func cargoMoves(_ i: IndexPath) -> Bool { sourceSays.has("tableView:moveRowAt:to:") && source?.tableView(self, canMoveRowAt: i) == true }
+    var isDock: Bool { dropDelegate != nil }
+    func dropPlaces(at p: CGPoint) -> [any DropPlace] { dropDelegate != nil || dock.from != nil ? [dock] : [] }
+    func dockMay(_ s: Dragging) -> Bool { dropDelegate?.tableView(self, canHandle: s) == true }
+    func dockTold(_ s: Dragging, _ e: Dock.Event) {
+        switch e {
+        case .enters: dropDelegate?.tableView(self, dropSessionDidEnter: s)
+        case .exits: dropDelegate?.tableView(self, dropSessionDidExit: s)
+        case .ends: dropDelegate?.tableView(self, dropSessionDidEnd: s)
+        }
+    }
+    func dockSays(_ s: Dragging, _ i: IndexPath?) -> (proposal: UIDropProposal, intent: Int) { let p = dropDelegate!.tableView(self, dropSessionDidUpdate: s, withDestinationIndexPath: i); return (p, p.intent.rawValue) }
+    /// What an app says while something is let go is seen at once, as all have made room already; what it doesn't say goes back.
+    private func lands(_ f: () -> Void) {
+        (gap, isLanding) = (nil, true)
+        f()
+        isLanding = false
+        if stand == nil { UIView.animate(springDuration: 0.3, bounce: 0) { self.tile() } }
+    }
+    func dockGets(_ d: Dragging, _ to: IndexPath?, _ from: IndexPath?, _ p: UIDropProposal) { lands { dropDelegate?.tableView(self, performDropWith: RowLanding(d, to, from, p, self)) } }
+    /// The place between two rows, or after the last, whose middle is nearest
+    func place(for p: CGPoint) -> IndexPath? {
+        let h = openingHigh, near = (indexPathsForVisibleRows ?? []).flatMap { i in let r = rectForRow(at: i); return [(i, r.minY)] + (i.row == parts![i.section].rows.count - 1 ? [(IndexPath(row: i.row + 1, section: i.section), r.maxY)] : []) }
+        if near.isEmpty { return parts?.isEmpty == false ? IndexPath(row: 0, section: 0) : nil }
+        return near.min { abs($0.1 + h / 2 - p.y) < abs($1.1 + h / 2 - p.y) }?.0
+    }
+    private var openingHigh: CGFloat { rowHeight >= 0 ? rowHeight : Self.row }
+    func opens(_ i: IndexPath?) { gap = i.map { (nil, $0, openingHigh) }; UIView.animate(springDuration: 0.3, bounce: 0) { self.tile() } }
+    func closes() { gap = nil; UIView.animate(springDuration: 0.3, bounce: 0) { self.tile() } }
+    /// The room that the others have made
+    private var opening: CGRect {
+        guard let g = gap else { return .zero }
+        let n = parts![g.to.section].rows.count, y = g.to.row < n ? place(g.to).minY : n > 0 ? place(IndexPath(row: n - 1, section: g.to.section)).maxY : rectForHeader(inSection: g.to.section).maxY
+        return CGRect(x: 0, y: y, width: bounds.width, height: g.high)
+    }
+    func frame(at i: IndexPath) -> CGRect? { if let stand, stand.who.at == i { return opening }; return parts != nil && i.section < parts!.count && i.row < parts![i.section].rows.count ? rectForRow(at: i) : nil }
+    func stands(_ h: Standing) {
+        gap = (nil, h.at, h.high >= 0 ? h.high : openingHigh)
+        let c = dequeueReusableCell(withIdentifier: h.id) ?? UITableViewCell()
+        stand = (h, c)
+        h.dress(c)
+        UIView.performWithoutAnimation { addSubview(c); tile(); c.layoutIfNeeded() }
+    }
+    func standsNoMore(_ h: Standing, _ then: ((IndexPath) -> Void)?) -> Bool {
+        guard let s = stand, s.who === h else { return false }
+        stand = nil
+        s.cell.removeFromSuperview()
+        lands { if let then { then(h.at); insertRows(at: [h.at], with: .none) } }
+        return true
+    }
+    public var hasActiveDrag: Bool { dock.from != nil }
+    public var hasActiveDrop: Bool { dock.isOver || stand != nil }
+}
 
 // MARK: Its controller
 

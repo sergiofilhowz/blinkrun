@@ -454,7 +454,7 @@ struct RegexParser {
             let from = i + 1
             while i < b.count, b[i] != 125 { i += 1 }
             let n = String(String.UnicodeScalarView(b[min(from, i)..<i].compactMap(Unicode.Scalar.init))).uppercased()
-            guard i < b.count, let v = (0...0x10ffff as ClosedRange<UInt32>).first(where: { Unicode.Scalar($0)?.properties.name == n }) else { throw fault("a character of that name") }
+            guard i < b.count, let v = _scalarNamed(n)?.value else { throw fault("a character of that name") }
             i += 1
             return v
         // Any other letter is itself for ICU.

@@ -86,7 +86,7 @@ extension Box {
             return [voice { $0.accessibilityLabel = env.isTakenOut ? Self.blank(name) : name; $0.accessibilityTraits = p.image.symbol?.hasPrefix("checkmark") == true ? [.image, .selected] : .image; $0.more = AskedPart(frame: p.drawn, symbol: p.image.symbol) }]
         case let p as PressBox:
             let inside = p.own.spoken()
-            return [voice { v in Self.merge(inside, into: v, under: true); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove([.staticText, .image, .selected]); let n = p.pressed; v.act = { [weak n] in n?.fire() }; v.more = p.pressing(inside) }]
+            return [voice { v in Self.merge(inside, into: v, under: true); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove(inside.count == 1 ? [.staticText, .image] : [.staticText, .image, .selected]); let n = p.pressed; v.act = { [weak n] in n?.fire() }; v.more = p.pressing(inside) }]
         case _ where Asked.isOn && told != nil: return told!
         case let h as HostedBox: return [h.view]
         case let m as Marked: return m.marked()
@@ -153,6 +153,7 @@ extension Marked {
             }
             return [voice { v in if how == .combine { Self.merge(inside, into: v) } }]
         case "accessibilityRepresentation", "accessibilityChildren": let all = (node as? any Sided)?.beside.flatMap { $0.spoken() } ?? []; return all.isEmpty ? own.spoken() : all
+        case "gauge": return [voice { ($0.accessibilityLabel, $0.accessibilityValue) = (words(values[0]), words(values[1]) ?? values[2] as? String) }]
         case "kind", "one", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named": return Asked.isOn ? kinds() : own.spoken()
         case "glassed" where Asked.isOn:
             // One thing on glass is as large as the glass.

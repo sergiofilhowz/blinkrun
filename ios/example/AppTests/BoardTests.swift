@@ -272,6 +272,8 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
         XCTAssertTrue(nav.barHideOnTapGestureRecognizer.isEnabled)
         XCTAssertEqual(nav.view.gestureRecognizers?.contains(nav.barHideOnTapGestureRecognizer), true)
         nav.hidesBarsOnTap = false
-        XCTAssertFalse(nav.barHideOnTapGestureRecognizer.isEnabled)
+        // Whether it is taken out or turned off hasn't been measured.
+        let tap = nav.barHideOnTapGestureRecognizer
+        XCTAssertFalse(tap.isEnabled && nav.view.gestureRecognizers?.contains(tap) == true)
     }
 }

@@ -185,3 +185,15 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 74. ~~What is `unavailable` was taken where it is used, and exit tests ran, which an iPhone doesn't have.~~ Done on ios-net (`programs/refused/unavailable`, `programs/refused/exit-tests`), in Apple's words.
 75. `["a"].map(String.init)` isn't Swift: Apple's refuses it as ambiguous, and so do we (`programs/refused/ambiguous-inits`). With Foundation imported we say something else of it: that `map` may throw.
 76. ~~An index of a key path that isn't `Hashable` was accepted.~~ Done on ios-net (`programs/refused/path-indices`); the doubtful ones (`Any`, `any Hashable`, `Int.Type`, an index left to its default) are asked of Apple's in `ios-net-indices`.
+77. ~~Parameter packs: an element was changed where its pack is gone through, a pack was the same as one type, an empty pack in the middle and `Row<>` weren't known.~~ Done on ios-net (`programs/packs-everywhere`, `refused/packs`). Left, all accepted here and refused by Apple's: a closure in a `for … in repeat each` loop, a tuple pattern over a pack's tuple, `(repeat each S)` given back as an optional tuple.
+78. ~~An `Any.Type` was opened for a `T.Type`, which Swift 5 doesn't do.~~ Done on ios-net (`programs/refused/any-types`).
+79. ~~`#available(iOS 30, *)` was true.~~ Done on ios-net: versions are compared whole (`programs/refused/since`).
+80. ~~A wrapper on a parameter did nothing, and one under another name (`typealias Raised = Up`) wasn't one.~~ Done on ios-net (`programs/wrapped-parameters`). Left: `$x:` as the label of an argument isn't read; such a parameter can be assigned to.
+81. ~~A variadic function as a value ended the compiler.~~ Done on ios-net: it takes a list.
+82. ~~What an `init` sets in a `defer`, a closure or a function in it called no `didSet`.~~ Done on ios-net.
+83. ~~`\(date)` and the like in a regex took blanks before them, names longer than the pattern asks for, and numbers that don't fit.~~ Done on ios-net (`programs/numbers-and-dates-in-regexes`: 295 lines as Apple's).
+84. ~~A URL in a text ended at a comma or a bracket, `URL.FormatStyle` kept the last `/`.~~ Done on ios-net (`programs/urls-read-and-shown`: 130 lines, one differs: `URL.FormatStyle().parseStrategy == .url` is false on Apple's).
+85. ~~`func f(_ c: Int?) -> Int?? { c.map { $0 } }` gave `.some(nil)` for `nil`; `c ?? 7 as Any` made an `Any?`.~~ Done on ios-net (`programs/optionals-in-optionals`).
+86. ~~`enum CircleCodingKeys` of a program, which names the values of a case, was passed over; errors called the key `_NamedKey`.~~ Done on ios-net (`programs/keys-of-cases`).
+87. ~~`allowsJSON5` ended the run.~~ Done on ios-net (`ios/lib/Foundation/JSON5Text.swift`), its errors' words unmeasured as yet.
+88. ~~A regex as a pattern of a `switch` was accepted.~~ Done on ios-net: Apple's has no `~=` for one.

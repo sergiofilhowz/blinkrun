@@ -6,3 +6,5 @@ extension UIWindow {
     /// clear at the top and none below, whatever its size.
     static func ofThePhone() -> UIWindow { UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene) }
 }
+/// Who comes is told that it is there when it has been laid out, and after the main queue had its turn.
+@MainActor func arrives() async { try? await Task.sleep(for: .milliseconds(20)) }

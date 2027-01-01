@@ -52,14 +52,16 @@ private final class Telling: UIViewController {
         window.layoutIfNeeded()
         XCTAssertEqual(said(c.view.safeAreaInsets), "116 34")
     }
-    func testAScreenIsMadeWhenItsTabIsChosen() {
+    func testAScreenIsMadeWhenItsTabIsChosen() async {
         let t = tabs(3), all = t.viewControllers!
+        await arrives()
         XCTAssertEqual(all.map(\.isViewLoaded), [true, false, false])
         XCTAssertEqual(Telling.take(), ["T0 will", "T0 did"])
         t.selectedIndex = 2
         window.layoutIfNeeded()
+        await arrives()
         XCTAssertEqual(all.map(\.isViewLoaded), [true, false, true])
-        XCTAssertEqual(Set(Telling.take()), ["T0 leaves", "T2 will", "T0 left", "T2 did"])
+        XCTAssertEqual(Telling.take(), ["T2 will", "T0 leaves", "T0 left", "T2 did"])
         XCTAssertTrue(t.selectedViewController === all[2])
         XCTAssertNil(all[0].view.window)
     }
@@ -100,11 +102,12 @@ private final class Telling: UIViewController {
         func presentationCount(for p: UIPageViewController) -> Int { 4 }
         func presentationIndex(for p: UIPageViewController) -> Int { 0 }
     }
-    func testPagesAndTheirDots() {
+    func testPagesAndTheirDots() async {
         let b = Book(), p = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
         (p.dataSource, p.delegate) = (b, b)
         p.setViewControllers([b.all[0]], direction: .forward, animated: false)
         show(p)
+        await arrives()
         XCTAssertEqual(said(b.all[0].view.convert(b.all[0].view.bounds, to: nil)), "0 0 402 814.333")
         XCTAssertEqual(said(b.all[0].view.safeAreaInsets), "62 34")
         XCTAssertEqual(Telling.take(), ["0 will", "0 did"])
@@ -140,8 +143,9 @@ private final class Telling: UIViewController {
     }
     private func line(_ n: UINavigationController) -> [String] { n.viewControllers.map { ($0 as? UINavigationController)?.viewControllers.first?.title ?? $0.title ?? "" } }
 
-    func testTheyAreOneStack() {
+    func testTheyAreOneStack() async {
         let (s, n) = split()
+        await arrives()
         XCTAssertTrue(s.isCollapsed)
         XCTAssertEqual(line(n), ["First", "Second"])
         XCTAssertTrue(n.viewControllers[1] is UINavigationController)
