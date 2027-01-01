@@ -105,7 +105,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         for b in all {
             // What is said of a section is said of each of its rows.
             if let s = b.section { parts.append((s.header, s.rows, s.footer, s.env, sequence(first: b, next: { ($0 as? Around)?.own }).compactMap { $0 as? Marked })) }
-            else if let last = parts.last, last.env == nil { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], nil, [])) }
+            else if !parts.isEmpty, parts[parts.count - 1].env == nil { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], nil, [])) }
         }
         let rooms = parts.map { SectionRoom($0.env ?? env, look) }
         /// Two sections that want different room between them get the smaller.

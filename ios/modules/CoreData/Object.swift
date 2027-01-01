@@ -16,14 +16,18 @@ open class NSManagedObjectID: NSObject, NSCopying, @unchecked Sendable {
     init(_ e: NSEntityDescription, _ s: NSPersistentStore, _ k: _Key) { (entity, store, of, _key) = (e, s, s.identifier, k) }
     open var persistentStore: NSPersistentStore? { store }
     open var isTemporaryID: Bool { _key.table < 0 }
-    open func uriRepresentation() -> URL { URL(string: text)! }
-    private var text: String { isTemporaryID ? "x-coredata:///\(entity.name ?? "")/t\(NSManagedObjectID.run)\(1 - _key.pk)" : "x-coredata://\(of)/\(entity.name ?? "")/p\(_key.pk)" }
+    open func uriRepresentation() -> URL { URL(string: _text)! }
+    public final var _text: String { isTemporaryID ? "x-coredata:///\(entity.name ?? "")/t\(NSManagedObjectID.run)\(1 - _key.pk)" : "x-coredata://\(of)/\(entity.name ?? "")/p\(_key.pk)" }
     /// Temporary ones are told apart from those of another run.
     private static let run = UUID().uuidString
     public func copy(with zone: NSZone? = nil) -> Any { self }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSManagedObjectID).map { $0._key == _key } ?? false }
     open override var hash: Int { Int(truncatingIfNeeded: _key.pk) ^ Int(_key.table) << 40 }
-    open override var description: String { "0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) <\(text)>" }
+    open override var description: String { "0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) <\(_text)>" }
+    /// Which one it is among those of its store, or of those that are in none; and the same of what `_text` said.
+    public final var _number: Int64 { _key.pk }
+    public static func _number(_ text: String) -> Int64 { let n = text[(text.lastIndex(of: "/") ?? text.startIndex)...].dropFirst(); return n.first == "p" ? Int64(n.dropFirst()) ?? 0 : 1 - (Int64(n.dropFirst(1 + run.count)) ?? 1) }
+    public final func _is(_ o: NSManagedObjectID) -> Bool { _key == o._key }
 }
 public struct NSSnapshotEventType: OptionSet, Sendable {
     public let rawValue: UInt
