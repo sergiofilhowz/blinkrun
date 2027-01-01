@@ -13,11 +13,12 @@ import XCTest
         XCTAssertEqual(VNDetectedObjectObservation(boundingBox: r).boundingBox, r)
     }
     func testRequestsAreMade() {
-        let words = VNRecognizeTextRequest { _, _ in }
+        let words = VNRecognizeTextRequest { r, _ in _ = (r.results as? [VNRecognizedTextObservation])?.compactMap { $0.topCandidates(1).first?.string } }
         XCTAssertEqual(words.recognitionLevel, .accurate)
         words.recognitionLanguages = ["pt-BR"]
         XCTAssertEqual(words.recognitionLanguages, ["pt-BR"])
         XCTAssertNil(words.results)
+        XCTAssertNil((words as VNRequest).results)
         let codes = VNDetectBarcodesRequest(); codes.symbologies = [.qr]
         XCTAssertEqual(codes.symbologies, [.qr])
     }
