@@ -4193,6 +4193,17 @@ fn (c: Con).said_open() String {
 fn (w: mut Program)->say_stuck() {
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
+        if c.kind != Ck.Implicit || c.done {
+            continue
+        }
+        let base: u32 = w->head(c.a)
+        if w.types.kind(base) == Kd.Var {
+            w->fail(c.node, w->said_nowhere(base, c.c))
+            return
+        }
+    }
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
         if !c.done && c.node != 0 {
             w->fail(c.node, c.said_open())
             return
@@ -4382,7 +4393,8 @@ fn (w: mut Program)->search() bool {
             }
             w->look_by_protocols(base, c.c, me)
             if w.s.choices.len() == usize(first) {
-                return w->fail(c.node, "nothing says which type `.${w.name_of(c.c)}` is of")
+                let text: String = w->said_nowhere(base, c.c)
+                return w->fail(c.node, text)
             }
             return w->pick_from(c.b, first, c.d, c.node) && w->search()
         }
@@ -4486,6 +4498,32 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32, apart: u32) {
             w->keep_those_of_self(first)
         }
     }
+}
+
+// What is wrong with `.name` where nothing has it: the protocol that is asked for, if one is
+fn (w: mut Program)->said_nowhere(base: u32, name: u32) String {
+    let any: u32 = w->any_wanted(base)
+    var protocol: u32 = 0
+    if any != 0 {
+        protocol = w.types.part(any, 0)
+    }
+    let v: u32 = w->asked_of(base, 0)
+    if protocol == 0 && v != 0 {
+        var at: u32 = w.info(v).wait
+        for at != 0 {
+            let one: Wait = w.s.waits[usize(at)]
+            at = one.next
+            let c: Con = w.s.cons[usize(one.con)]
+            if c.kind == Ck.Conforms && !c.done && w->head(c.a) == v {
+                protocol = c.b
+            }
+        }
+    }
+    let text: String = w.name_of(name).clone()
+    if protocol == 0 {
+        return "cannot infer contextual base in reference to member '${text}'"
+    }
+    return "type '${w.name_of(w.decl(protocol).name)}' has no member '${text}'"
 }
 
 // Of the choices from `first` on, only those that say which type `Self` is

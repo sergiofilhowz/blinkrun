@@ -18,6 +18,8 @@ public struct SourceLocation: Hashable, Comparable, Sendable, Codable, CustomStr
     public var description: String { "\(fileName):\(line):\(column)" }
     public static func < (a: SourceLocation, b: SourceLocation) -> Bool { (a.fileID, a.line, a.column) < (b.fileID, b.line, b.column) }
 }
+/// `#_sourceLocation`, which most often is what a parameter has if nothing is given: where that call is.
+public func _macro__sourceLocation(fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column) -> SourceLocation { SourceLocation(fileID: fileID, filePath: filePath, line: line, column: column) }
 public protocol CustomTestStringConvertible { var testDescription: String { get } }
 public protocol CustomTestArgumentEncodable: Sendable { associatedtype ID: Encodable; var id: ID { get } }
 extension String {

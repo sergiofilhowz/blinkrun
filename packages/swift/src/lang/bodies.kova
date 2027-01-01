@@ -2649,8 +2649,9 @@ fn (w: mut Program)->check_accessors(decl: u32) {
             var to: u32 = 0
             if w.node(n.a).kind == Nk.PatternTyped {
                 to = type
-                if w.node(w.node(n.a).a).kind != Nk.PatternName {
-                    to = w->type_at(w.node(n.a).b, d.parent)
+                if w.node(w.node(n.a).a).kind == Nk.PatternTuple {
+                    let at = Where{ ctx: d.parent, file: d.file, some: Some.No, whose: 0 }
+                    to = w->resolve(w.node(n.a).b, at)
                 }
             }
             w->solve_for(n.a, n.b, to, inside)

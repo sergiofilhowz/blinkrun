@@ -2469,6 +2469,9 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         }
         return w->fail_inside(made.wrong_node, made.wrong)
     }
+    if w->is_lost(made.result) {
+        w->lose()
+    }
     if result == 0 {
         var ends: u32 = 0
         if made.result == T_VOID && w.node(c.node).kind == Nk.Closure {

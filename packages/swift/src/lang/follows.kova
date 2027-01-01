@@ -75,7 +75,12 @@ fn (w: Program).has_lost_part(type: u32) bool {
 
 // Whether a text says only that the types couldn't be found.
 fn (p: Problem).is_open() bool {
-    return p.text.contains("not enough is said") || p.text.contains("nothing says what")
+    for some in ["not enough is said", "nothing says what", "cannot infer contextual base"] {
+        if p.text.contains(some) {
+            return true
+        }
+    }
+    return false
 }
 
 // Whether a name isn't there: that follows from nothing.

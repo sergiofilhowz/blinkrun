@@ -753,12 +753,12 @@ fn (w: mut Program)->undo(to: Mark) {
 }
 
 fn (w: mut Program)->fail(node: u32, text: String) bool {
-    return w->fail_after(w.s.notes.len(), node, text)
+    return w->fail_after(w.s.trail.len() << 32, node, text)
 }
 
-// In the body of a closure: what is around it went well.
+// In the body of a closure, which did up to `node`.
 fn (w: mut Program)->fail_inside(node: u32, text: String) bool {
-    return w->fail_after(1000 + w.s.notes.len(), node, text)
+    return w->fail_after((w.s.trail.len() << 32) + usize(w.node(node).at), node, text)
 }
 
 fn (w: mut Program)->fail_after(known: usize, node: u32, text: String) bool {
@@ -789,7 +789,10 @@ fn (w: mut Program)->fail_surely(node: u32, text: String) bool {
 // Whether what is wrong now is worth more than what was wrong before. The first thing that is wrong
 // on the first way is most often what is wrong.
 fn (w: Program).may_say() bool {
-    return w.s.wrong.len() == 0 || (w.s.far && !w.s.wrong_sure && w.s.notes.len() > w.s.wrong_after)
+    return (
+        w.s.wrong.len() == 0
+        || (w.s.far && !w.s.wrong_sure && (w.s.trail.len() << 32) > w.s.wrong_after)
+    )
 }
 
 // Goes on with what is known until nothing more follows. False if it can't be.

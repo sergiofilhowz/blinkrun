@@ -551,8 +551,22 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
     }
     let n: lang::Node = m.w.node(p.value)
     if n.kind == lang::Nk.MacroUse {
-        // `#line` is that of the caller.
-        return m->place_value(n.a, type)
+        // `#line` is that of the caller, and so is that of a macro that has it.
+        m->prepare(r.decl)
+        let of: Names = m.names_of(p.value)
+        if !of.found || m.w.decl(of.main.decl).kind != lang::Dk.Function {
+            return m->place_value(n.a, type)
+        }
+        if m.w.p.tree.count(n.b) == 0 {
+            let mark: u32 = m.mark()
+            let called: Request = Request.of(of.main.decl, of.main.pack, 0, mark)
+            let what: u32 = m.w->type_of(of.main.decl)
+            var all = List<Val>.new()
+            for k in 0..<m.w.types.arity(what) {
+                all->push(m->default_value(called, k, m.w.types.param(what, k)))
+            }
+            return m->call(called, own all, Val.nothing(type))
+        }
     }
     m->prepare(r.decl)
     let at: usize = m.at
