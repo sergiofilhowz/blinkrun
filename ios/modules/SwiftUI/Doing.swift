@@ -142,7 +142,7 @@ private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
     "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariant", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
-    "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "speechSpellsOutCharacters", "searchFocused", "searchField", "privacySensitive",
+    "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchField", "privacySensitive",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
 private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
@@ -159,7 +159,7 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
     }
     if inherited.contains(name) || forNext.contains(name) {
         // Said twice, both stay: a button's own style over the list's, an anchor for each role.
-        if name == "contentMargins" || name == "defaultScrollAnchor" || name == "onScrollPhaseChange" { e[told: name] = (e[told: name] ?? []) + [v] } else { e[told: name] = v }
+        if name == "contentMargins" || name == "listSectionMargins" || name == "defaultScrollAnchor" || name == "onScrollPhaseChange" { e[told: name] = (e[told: name] ?? []) + [v] } else { e[told: name] = v }
         return
     }
     switch name {
@@ -217,14 +217,14 @@ private let marks: Set<String> = [
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
-    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "listRowSeparator", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
-    "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
+    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
+    "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
     "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
 /// Those that only say something of each row they are around.
 private let ofRows: Set<String> = ["id", "tag", "selectionDisabled", "listRowInsets", "listRowSeparator", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "containerValue"]
+private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "presentationSizing", "inspectorColumnWidth"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }

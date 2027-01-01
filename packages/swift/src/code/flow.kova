@@ -123,6 +123,11 @@ pub fn (c: Code).reads_of(i: Ins, out: mut List<u32>) {
             }
             out->push(i.b)
         }
+        Op.FloatFma => {
+            out->push(i.a)
+            out->push(i.b)
+            out->push(i.c)
+        }
         Op.Copy => {
             if (i.a & SLOT) == 0 {
                 out->push(i.a)
@@ -174,6 +179,7 @@ pub fn (c: Code).writes_of(i: Ins, out: mut List<u32>) {
         Op.FloatMul,
         Op.FloatDiv,
         Op.FloatSqrt,
+        Op.FloatFma,
         Op.FloatNeg,
         Op.FloatAbs,
         Op.FloatRound,
@@ -216,6 +222,7 @@ fn (i: Ins).idle() bool {
         Op.FloatMul,
         Op.FloatDiv,
         Op.FloatSqrt,
+        Op.FloatFma,
         Op.FloatNeg,
         Op.FloatAbs,
         Op.FloatRound,
@@ -631,6 +638,9 @@ fn (f: Flow).read_through(c: mut Code, one: mut Ins) {
             }
         }
         _ => {
+            if one.op == Op.FloatFma {
+                one.c = f.source(c, one.c)
+            }
             if one.a != 0 && (one.a & SLOT) == 0 {
                 one.a = f.source(c, one.a)
             }
@@ -818,6 +828,11 @@ fn (f: mut Flow)->find_spans(c: Code) {
                     }
                 }
                 Op.Div, Op.Rem, Op.MulWide => f.divisions->push(2 * i)
+                Op.FloatFma => {
+                    if f.spans[usize(one.dst)].like == 0 {
+                        f.spans[usize(one.dst)].like = one.c
+                    }
+                }
                 Op.FloatAdd, Op.FloatSub, Op.FloatMul, Op.FloatDiv => {
                     if f.spans[usize(one.dst)].like == 0 {
                         f.spans[usize(one.dst)].like = one.a
