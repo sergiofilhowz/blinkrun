@@ -77,7 +77,7 @@ final class AskedPiece: UIAccessibilityElement {
         t.label = info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? info.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
         // What the app has over the keys is in a window of its own before theirs, which is there without it too.
         func over() -> Thing { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); w.kids = Keyboard.over.map { of($0, true) } ?? []; return w }
-        t.kids = UIWindow.seen.filter { !($0 is Board.Pane) }.flatMap { ($0 === Keyboard.window ? [over()] : []) + of($0, true) }
+        t.kids = UIWindow.seen.filter { !($0 is Board.Pane) }.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + of($0, true) }
         // What points at something comes with a window of its own, which has nothing.
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
