@@ -120,11 +120,11 @@ private struct Restore: View {
         if buttons[.redeemCode] == .visible { Button(String(system: "Redeem Code")) { unready("the sheet that takes a code") } }
         if let signsIn = dress.signsIn, buttons[.signIn] != .hidden { Button(String(system: "Already subscribed? Sign In")) { signsIn() } }
         if buttons[.policies] == .visible || !dress.policies.isEmpty && buttons[.policies] != .hidden {
-            HStack(spacing: 4) { Policy(kind: .termsOfService, name: String(system: "Terms of Service")); Text("and"); Policy(kind: .privacyPolicy, name: String(system: "Privacy Policy")) }.font(.footnote).foregroundStyle(dress.policyInk ?? AnyShapeStyle(.secondary))
+            HStack(spacing: 4) { Policy(kind: .termsOfService, name: String(system: "Terms of Service")); Text(verbatim: String(system: "and")); Policy(kind: .privacyPolicy, name: String(system: "Privacy Policy")) }.font(.footnote).foregroundStyle(dress.policyInk ?? AnyShapeStyle(.secondary))
         }
     }
     private struct Policy: View {
-        let kind: SubscriptionStorePolicyKind, name: LocalizedStringKey
+        let kind: SubscriptionStorePolicyKind, name: String
         @State private var shown = false
         @Environment(\.dress) private var dress
         @Environment(\.openURL) private var open

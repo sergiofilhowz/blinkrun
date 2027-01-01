@@ -208,6 +208,7 @@ Remove {0}
 Reorder {0}
 , 
 {0}%
+and
 <pt
 Cancel=Cancelar
 Done=OK
@@ -413,6 +414,7 @@ Email=E-mail
 Insert {0}=Inserir {0}
 Remove {0}=Remover {0}
 Reorder {0}=Reordenar {0}
+and=e
 <pt_PT
 Save=Guardar
 Search=Pesquisar
@@ -722,6 +724,7 @@ Email=Correo electrónico
 Insert {0}=Insertar {0}
 Remove {0}=Eliminar {0}
 Reorder {0}=Reordenar {0}
+and=y
 <es_419
 Done=Listo
 Add=Agregar
@@ -955,6 +958,7 @@ Email=E-mail
 Insert {0}=Insérer {0}
 Remove {0}=Supprimer {0}
 Reorder {0}=Réorganiser {0}
+and=et
 <de
 Cancel=Abbrechen
 Done=Fertig
@@ -1160,6 +1164,7 @@ Email=E-Mail
 Insert {0}={0} einfügen
 Remove {0}={0} entfernen
 Reorder {0}={0} neu anordnen
+and=und
 <it
 Cancel=Annulla
 Done=Fine
@@ -1365,6 +1370,7 @@ Email=E-mail
 Insert {0}=Inserisci {0}
 Remove {0}=Rimuovi {0}
 Reorder {0}=Riordina {0}
+and=e
 <ja
 Cancel=キャンセル
 Done=完了
@@ -1570,6 +1576,7 @@ Email=メール
 Insert {0}={0}を挿入
 Remove {0}={0}を削除
 Reorder {0}={0}を並べ替え
+and=と
 <ko
 Cancel=취소
 Done=완료
@@ -1775,6 +1782,7 @@ Email=이메일
 Insert {0}={0} 삽입
 Remove {0}={0} 제거
 Reorder {0}={0} 순서 변경
+and=및
 <zh
 Cancel=取消
 Done=完成
@@ -1980,6 +1988,7 @@ Email=电子邮件
 Insert {0}=插入{0}
 Remove {0}=移除{0}
 Reorder {0}=重新排序{0}
+and=和
 <zh_Hant
 Cancel=取消
 Done=完成
@@ -2185,6 +2194,7 @@ Email=電子郵件
 Insert {0}=插入{0}
 Remove {0}=移除{0}
 Reorder {0}=重新排序{0}
+and=和
 <ar
 Cancel=إلغاء
 Done=تم
@@ -2392,6 +2402,7 @@ Remove {0}=إزالة {0}
 Reorder {0}=إعادة ترتيب {0}
 , =‏، 
 {0}%=‏{0}
+and=و
 <he
 Cancel=ביטול
 Done=סיום
@@ -2597,6 +2608,7 @@ Email=דוא״ל
 Insert {0}=הוספת {0}
 Remove {0}=הסרת {0}
 Reorder {0}=סידור מחדש של {0}
+and=ו
 <ru
 Cancel=Отменить
 Done=Готово
@@ -2802,6 +2814,7 @@ Email=Электронная почта
 Insert {0}=Вставить {0}
 Remove {0}=Удалить {0}
 Reorder {0}=Изменить порядок {0}
+and=и
 <nl
 Cancel=Annuleer
 Done=Gereed
@@ -3007,6 +3020,7 @@ Email=E-mail
 Insert {0}=Voeg {0} in
 Remove {0}=Verwijder {0}
 Reorder {0}=Verander volgorde van {0}
+and=en
 <tr
 Cancel=Vazgeç
 Done=Bitti
@@ -3212,6 +3226,7 @@ Email=E-posta
 Insert {0}={0} ekle
 Remove {0}={0} kaldır
 Reorder {0}={0} yeniden sırala
+and=ve
 <pl
 Cancel=Anuluj
 Done=Gotowe
@@ -3417,6 +3432,7 @@ Email=Email
 Insert {0}=Wstaw {0}
 Remove {0}=Usuń {0}
 Reorder {0}=Zmień kolejność: {0}
+and=i
 <sv
 Cancel=Avbryt
 Done=Klar
@@ -3622,6 +3638,7 @@ Email=E-post
 Insert {0}=Infoga {0}
 Remove {0}=Ta bort {0}
 Reorder {0}=Ändra ordning på {0}
+and=och
 <da
 Cancel=Annuller
 Done=OK
@@ -3827,6 +3844,7 @@ Email=E-mail
 Insert {0}=Indsæt {0}
 Remove {0}=Fjern {0}
 Reorder {0}=Omarranger {0}
+and=og
 <no
 Cancel=Avbryt
 Done=Ferdig
@@ -4032,6 +4050,7 @@ Email=E-post
 Insert {0}=Sett inn {0}
 Remove {0}=Fjern {0}
 Reorder {0}=Endre rekkefølge på {0}
+and=og
 <fi
 Cancel=Kumoa
 Done=Valmis
@@ -4237,6 +4256,7 @@ Email=Sähköposti
 Insert {0}=Lisää {0}
 Remove {0}=Poista {0}
 Reorder {0}=Järjestä uudelleen {0}
+and=ja
 <cs
 Cancel=Zrušit
 Done=Hotovo
@@ -4442,6 +4462,7 @@ Email=E-mail
 Insert {0}=Vložit {0}
 Remove {0}=Odstranit {0}
 Reorder {0}=Změnit pořadí {0}
+and=a
 <uk
 Cancel=Скасувати
 Done=Готово
@@ -4647,6 +4668,7 @@ Email=Е-пошта
 Insert {0}=Вставити {0}
 Remove {0}=Вилучити {0}
 Reorder {0}=Змінити порядок {0}
+and=і
 <el
 Cancel=Ακύρωση
 Done=Τέλος
@@ -4852,6 +4874,7 @@ Email=Email
 Insert {0}=Εισαγωγή {0}
 Remove {0}=Αφαίρεση {0}
 Reorder {0}=Αναδιάταξη {0}
+and=και
 <hi
 Cancel=रद्द करें
 Done=पूर्ण
@@ -5057,6 +5080,7 @@ Email=ईमेल
 Insert {0}={0} डालें
 Remove {0}={0} हटाएँ
 Reorder {0}={0} को फिर से क्रम में लगाएँ
+and=और
 <th
 Cancel=ยกเลิก
 Done=เสร็จสิ้น
@@ -5262,6 +5286,7 @@ Email=อีเมล
 Insert {0}=แทรก {0}
 Remove {0}=เอา {0} ออก
 Reorder {0}=จัดลำดับ {0} ใหม่
+and=และ
 <vi
 Cancel=Hủy
 Done=Xong
@@ -5467,6 +5492,7 @@ Email=Email
 Insert {0}=Chèn {0}
 Remove {0}=Xóa {0}
 Reorder {0}=Sắp xếp lại {0}
+and=và
 <id
 Cancel=Batalkan
 Done=Selesai
@@ -5672,3 +5698,4 @@ Email=Email
 Insert {0}=Sisipkan {0}
 Remove {0}=Hapus {0}
 Reorder {0}=Susun ulang {0}
+and=dan
