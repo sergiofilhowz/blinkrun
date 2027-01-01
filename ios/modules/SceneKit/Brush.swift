@@ -279,8 +279,8 @@ extension SCNNode {
 }
 extension SCNGeometry {
     func shownMesh(_ n: SCNNode, far: Float) -> Mesh {
-        if let all = levelsOfDetail, !all.isEmpty { if let l = all.filter({ $0.worldSpaceDistance > 0 && CGFloat(far) >= $0.worldSpaceDistance }).max(by: { $0.worldSpaceDistance < $1.worldSpaceDistance }), let g = l.geometry { return g.mesh } }
-        return n.morpher.map { $0.mixed(mesh) } ?? mesh
+        if let all = levelsOfDetail, !all.isEmpty { if let l = all.filter({ $0.worldSpaceDistance > 0 && CGFloat(far) >= $0.worldSpaceDistance }).max(by: { $0.worldSpaceDistance < $1.worldSpaceDistance }), let g = l.geometry { return g.ready } }
+        return n.morpher.map { $0.mixed(ready) } ?? ready
     }
 }
 

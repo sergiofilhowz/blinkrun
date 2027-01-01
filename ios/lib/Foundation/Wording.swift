@@ -37,18 +37,32 @@
 extension String {
     /// Whether there are letters in it that go from right to left.
     @_spi(Modules) public var goesLeft: Bool { unicodeScalars.contains { let v = $0.value; return v >= 0x590 && (v <= 0x8FF || v >= 0xFB1D && v <= 0xFDFF || v >= 0xFE70 && v <= 0xFEFC || v >= 0x10800 && v <= 0x10FFF || v >= 0x1E800 && v <= 0x1EFFF) } }
+    /// Whether its first letter is one of those; nil where there is no letter.
+    @_spi(Modules) public var beginsFromRight: Bool? {
+        for c in unicodeScalars where c.properties.isAlphabetic { return String(c).goesLeft }
+        return nil
+    }
     /// Kept apart from what is around it, so that neither turns the other.
     @_spi(Modules) public var isolated: String { "\u{2068}\(self)\u{2069}" }
+}
+
+/// What is kept apart of all that is put between words: everything where they begin from the right, else only what goes from right to left.
+@_spi(Modules) public enum Apart {
+    case nothing, leftward, all
+    /// `said`: the words and what is between them, in their order.
+    public init(_ said: [String]) { self = !said.contains(where: \.goesLeft) ? .nothing : said.lazy.compactMap(\.beginsFromRight).first == true ? .all : .leftward }
+    public func holds(_ s: String) -> String { self == .all || self == .leftward && s.goesLeft ? s.isolated : s }
 }
 
 /// What a table has for a key: words with marks, and for each name in them (`%#@files@`) the forms that go with a number.
 @_spi(Modules) public struct Wording {
     public enum Part { case own(String), value(Int, String) }
     let format: String, forms: [String: Any]
+    /// Translated as nothing, for which a text has its key and a string nothing.
+    public var isEmpty: Bool { format.isEmpty }
 
-    /// Whether some of it goes from right to left: words that are put into it are kept apart then.
-    public static func turns(_ all: [Part], _ values: [Between]) -> Bool {
-        all.contains { switch $0 { case .own(let s): s.goesLeft; case .value(let i, _): if i < values.count, values[i].isWords { values[i].said("%@", nil).goesLeft } else { false } } }
+    static func apart(_ all: [Part], _ values: [Between]) -> Apart {
+        Apart(all.map { switch $0 { case .own(let s): s; case .value(let i, _): i < values.count && values[i].isWords ? values[i].said("%@", nil) : "" } })
     }
     /// Its words, and which value is between them with which mark.
     public func parts(_ values: [Between], _ l: Locale) -> [Part] { var next = 0; return cut(format, nil, &next, values, l) }
@@ -123,30 +137,30 @@ extension String {
         }
         /// In the words of a table, of this key or of another that stands for it; or in its own, if the table has none. `spoken`: in the language of
         /// the locale, as a resource is, and not only with its numbers.
-        private func parts(_ bundle: Bundle?, _ table: String?, _ other: String?, _ l: Locale, _ spoken: Bool) -> ([Wording.Part], turns: Bool) {
+        private func parts(_ bundle: Bundle?, _ table: String?, _ other: String?, _ l: Locale, _ spoken: Bool) -> ([Wording.Part], Apart) {
             let found = (bundle ?? .main).wording(other ?? key, table, spoken ? l : nil)
-            if found == nil, plain { return ([.own(key)], false) }
+            if found == nil, plain { return ([.own(key)], .nothing) }
             let held = values.map(\.held), all = (found ?? Wording(format: key, forms: [:])).parts(held, l)
-            return (all, Wording.turns(all, held))
+            return (all, Wording.apart(all, held))
         }
-        private func said(_ i: Int, _ mark: String, _ l: Locale, _ turns: Bool) -> String { let s = values[i].held.said(mark, l); return turns && values[i].held.isWords ? s.isolated : s }
+        private func said(_ i: Int, _ mark: String, _ l: Locale, _ apart: Apart) -> String { let s = values[i].held.said(mark, l); return values[i].held.isWords ? apart.holds(s) : s }
         func said(_ bundle: Bundle?, _ table: String?, _ value: String?, key other: String? = nil, _ l: Locale = .current, spoken: Bool = false) -> String {
-            let (all, turns) = parts(bundle, table, other, l, spoken)
+            let (all, apart) = parts(bundle, table, other, l, spoken)
             return all.map { switch $0 {
             case .own(let s): s
-            case .value(let i, let mark): i < values.count ? said(i, mark, l, turns) : ""
+            case .value(let i, let mark): i < values.count ? said(i, mark, l, apart) : ""
             } }.joined()
         }
         /// The same where the words go on to be read as Markdown, in which those of values have no part: letters that no text has stand for them.
         func marked(_ bundle: Bundle?, _ table: String?, key other: String? = nil, _ l: Locale, spoken: Bool = false) -> (String, [AttributedString.Filling]) {
             var out = "", all: [AttributedString.Filling] = []
-            let (parts, turns) = parts(bundle, table, other, l, spoken)
+            let (parts, apart) = parts(bundle, table, other, l, spoken)
             for one in parts {
                 switch one {
                 case .own(let s): out += s
                 case .value(let i, let mark) where i < values.count:
                     out.unicodeScalars.append(UnicodeScalar(AttributedString.firstPlace + UInt32(all.count))!)
-                    all.append(AttributedString.Filling(said(i, mark, l, turns), values[i].held, i))
+                    all.append(AttributedString.Filling(said(i, mark, l, apart), values[i].held, i))
                 case .value: break
                 }
             }

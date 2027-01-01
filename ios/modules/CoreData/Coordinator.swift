@@ -32,7 +32,7 @@ open class NSPersistentStore: NSObject, @unchecked Sendable {
     final var _isMemory: Bool { type == NSInMemoryStoreType }
     final let _tells: Bool
 
-    public required init(persistentStoreCoordinator root: NSPersistentStoreCoordinator?, configurationName name: String?, at url: URL, options: [AnyHashable: Any]? = nil) { unready("a persistent store of an app's own class") }
+    public init(persistentStoreCoordinator root: NSPersistentStoreCoordinator?, configurationName name: String?, at url: URL, options: [AnyHashable: Any]? = nil) { unready("a persistent store of an app's own class") }
     init(_ c: NSPersistentStoreCoordinator, _ t: String, _ name: String?, _ u: URL?, _ o: [AnyHashable: Any]?, _ s: _Shelf, readOnly: Bool) {
         (persistentStoreCoordinator, type, configurationName, url, options, _shelf, isReadOnly) = (c, t, name ?? "PF_DEFAULT_CONFIGURATION_NAME", u, o, s, readOnly)
         _base = s.number << 12

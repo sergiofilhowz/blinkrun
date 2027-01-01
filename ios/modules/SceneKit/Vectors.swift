@@ -73,10 +73,15 @@ public func SCNMatrix4MakeTranslation(_ x: Float, _ y: Float, _ z: Float) -> SCN
 public func SCNMatrix4MakeScale(_ x: Float, _ y: Float, _ z: Float) -> SCNMatrix4 { SCNMatrix4(Mat.scaled(SIMD3(x, y, z))) }
 public func SCNMatrix4MakeRotation(_ angle: Float, _ x: Float, _ y: Float, _ z: Float) -> SCNMatrix4 { SCNMatrix4(simd_float4x4(Turn.quaternion(axis: SIMD4(x, y, z, angle)))) }
 public func SCNMatrix4Translate(_ m: SCNMatrix4, _ x: Float, _ y: Float, _ z: Float) -> SCNMatrix4 { var m = m; m.m41 += x; m.m42 += y; m.m43 += z; return m }
-public func SCNMatrix4Scale(_ m: SCNMatrix4, _ x: Float, _ y: Float, _ z: Float) -> SCNMatrix4 { SCNMatrix4Mult(m, SCNMatrix4MakeScale(x, y, z)) }
-public func SCNMatrix4Rotate(_ m: SCNMatrix4, _ angle: Float, _ x: Float, _ y: Float, _ z: Float) -> SCNMatrix4 { SCNMatrix4Mult(m, SCNMatrix4MakeRotation(angle, x, y, z)) }
+// What these two add is done before what the matrix does.
+public func SCNMatrix4Scale(_ m: SCNMatrix4, _ x: Float, _ y: Float, _ z: Float) -> SCNMatrix4 { SCNMatrix4Mult(SCNMatrix4MakeScale(x, y, z), m) }
+public func SCNMatrix4Rotate(_ m: SCNMatrix4, _ angle: Float, _ x: Float, _ y: Float, _ z: Float) -> SCNMatrix4 { SCNMatrix4Mult(SCNMatrix4MakeRotation(angle, x, y, z), m) }
 public func SCNMatrix4Mult(_ a: SCNMatrix4, _ b: SCNMatrix4) -> SCNMatrix4 { SCNMatrix4(Mat.then(simd_float4x4(a), simd_float4x4(b))) }
-public func SCNMatrix4Invert(_ m: SCNMatrix4) -> SCNMatrix4 { SCNMatrix4(Mat.back(simd_float4x4(m))) }
+public func SCNMatrix4Invert(_ m: SCNMatrix4) -> SCNMatrix4 {
+    let a = simd_float4x4(m)
+    guard a.determinant != 0 else { let n = V4(repeating: .nan); var out = SCNMatrix4(simd_float4x4(n, n, n, n)); out.m11 = .infinity; return out }
+    return SCNMatrix4(Mat.back(a))
+}
 public func SCNMatrix4IsIdentity(_ m: SCNMatrix4) -> Bool { simd_float4x4(m) == matrix_identity_float4x4 }
 public func SCNMatrix4EqualToMatrix4(_ a: SCNMatrix4, _ b: SCNMatrix4) -> Bool { simd_float4x4(a) == simd_float4x4(b) }
 
@@ -93,6 +98,10 @@ typealias V3 = SIMD3<Float>
 typealias V4 = SIMD4<Float>
 typealias M4 = simd_float4x4
 extension SIMD4 where Scalar == Float { var xyz: V3 { V3(x, y, z) } }
+
+/// How a thing and its name are told.
+func at(_ o: AnyObject) -> String { "0x" + String(Int(bitPattern: Unmanaged.passUnretained(o).toOpaque()), radix: 16) }
+func called(_ name: String?) -> String { name.map { " '\($0)'" } ?? "" }
 
 enum Mat {
     static func moved(_ v: V3) -> M4 { M4(V4(1, 0, 0, 0), V4(0, 1, 0, 0), V4(0, 0, 1, 0), V4(v, 1)) }
@@ -119,28 +128,40 @@ enum Mat {
         return simd_float3x3(x * s, y * s, z * s)
     }
     static func made(_ p: V3, _ q: simd_quatf, _ s: V3) -> M4 { let r = simd_float3x3(q).columns; return M4(V4(r.0 * s.x, 0), V4(r.1 * s.y, 0), V4(r.2 * s.z, 0), V4(p, 1)) }
+    /// Where it goes to, how it turns and how large it makes things. What it slants besides is left in the turn, which has no length of 1 then.
     static func parts(_ m: M4) -> (V3, simd_quatf, V3) {
         let (a, b, c, d) = m.columns
         var s = V3(simd_length(a.xyz), simd_length(b.xyz), simd_length(c.xyz))
-        if simd_dot(simd_cross(a.xyz, b.xyz), c.xyz) < 0 { s = -s }
-        func one(_ v: V3, _ k: Float, _ other: V3) -> V3 { k == 0 ? other : v / k }
-        let r = simd_float3x3(one(a.xyz, s.x, V3(1, 0, 0)), one(b.xyz, s.y, V3(0, 1, 0)), one(c.xyz, s.z, V3(0, 0, 1)))
-        return (d.xyz, simd_quatf(r).normalized, s)
+        let room = simd_dot(simd_cross(a.xyz, b.xyz), c.xyz)
+        if room == 0 { return (d.xyz, Turn.none, V3()) }
+        if room < 0 { s = -s }
+        return (d.xyz, Turn.of(a.xyz / s.x, b.xyz / s.y, c.xyz / s.z), s)
     }
 }
 
-/// The three ways to say a turn: a quaternion, an axis with an angle, and angles around x, y and z, of which z comes first and x last.
+/// The three ways to say a turn: a quaternion, an axis with an angle, and angles around x, y and z, of which x comes first and z last.
 enum Turn {
     static let none = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
     static func quaternion(axis v: V4) -> simd_quatf { let n = simd_length(v.xyz); return n == 0 ? none : simd_quatf(angle: v.w, axis: v.xyz / n) }
-    static func quaternion(angles v: V3) -> simd_quatf { simd_quatf(angle: v.x, axis: V3(1, 0, 0)) * simd_quatf(angle: v.y, axis: V3(0, 1, 0)) * simd_quatf(angle: v.z, axis: V3(0, 0, 1)) }
+    static func quaternion(angles v: V3) -> simd_quatf { simd_quatf(angle: v.z, axis: V3(0, 0, 1)) * simd_quatf(angle: v.y, axis: V3(0, 1, 0)) * simd_quatf(angle: v.x, axis: V3(1, 0, 0)) }
     static func axis(_ q: simd_quatf) -> V4 {
-        let n = simd_length(q.imag)
-        return n < 1e-7 ? V4() : V4(q.imag / n, 2 * atan2(n, q.real))
+        // Of one that is no turn the angle is no number, as on an iPhone.
+        let w = abs(q.real) > 1 && abs(q.real) < 1.0001 ? (q.real < 0 ? -1 : 1) : q.real, n = (1 - w * w).squareRoot()
+        return V4(n > 1e-6 ? q.imag / n : q.imag, 2 * acos(w))
+    }
+    /// The turn that brings the three ways of a room along these, which needn't stand upright on each other.
+    static func of(_ a: V3, _ b: V3, _ c: V3) -> simd_quatf {
+        let t = a.x + b.y + c.z
+        if t > 0 { let w = (1 + t).squareRoot() / 2, k = 1 / (4 * w); return simd_quatf(ix: (b.z - c.y) * k, iy: (c.x - a.z) * k, iz: (a.y - b.x) * k, r: w) }
+        if a.x >= b.y && a.x >= c.z { let x = max(0, 1 + a.x - b.y - c.z).squareRoot() / 2, k = 1 / (4 * x); return simd_quatf(ix: x, iy: (a.y + b.x) * k, iz: (c.x + a.z) * k, r: (b.z - c.y) * k) }
+        if b.y >= c.z { let y = max(0, 1 + b.y - a.x - c.z).squareRoot() / 2, k = 1 / (4 * y); return simd_quatf(ix: (a.y + b.x) * k, iy: y, iz: (b.z + c.y) * k, r: (c.x - a.z) * k) }
+        let z = max(0, 1 + c.z - a.x - b.y).squareRoot() / 2, k = 1 / (4 * z)
+        return simd_quatf(ix: (c.x + a.z) * k, iy: (b.z + c.y) * k, iz: z, r: (a.y - b.x) * k)
     }
     static func angles(_ q: simd_quatf) -> V3 {
-        let m = simd_float3x3(q).columns, s = max(-1, min(1, m.2.x))
-        if abs(s) > 0.999999 { return V3(atan2(m.1.z, m.1.y), asin(s), 0) }
-        return V3(atan2(-m.2.y, m.2.z), asin(s), atan2(-m.1.x, m.0.x))
+        let n = simd_length(q.vector), v = n == 0 ? none.vector : q.vector / n, (x, y, z, w) = (v.x, v.y, v.z, v.w), s = 2 * (w * y - x * z)
+        // Straight up or down, an iPhone's angles go the other way.
+        if abs(s) > 0.999999 { return V3(s < 0 ? 2 * atan2(x, w) : -2 * atan2(x, w), s < 0 ? .pi / 2 : -.pi / 2, 0) }
+        return V3(atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)), asin(s), atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
     }
 }

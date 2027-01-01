@@ -18,7 +18,7 @@ final class UnitConverterReciprocal: UnitConverter, @unchecked Sendable {
 }
 open class Unit: NSObject, NSCopying, @unchecked Sendable {
     public let symbol: String
-    public required init(symbol: String) { self.symbol = symbol }
+    public init(symbol: String) { self.symbol = symbol }
     open func copy(with zone: NSZone? = nil) -> Any { self }
     open override func isEqual(_ o: Any?) -> Bool { (o as? Unit).map { type(of: $0) == type(of: self) && $0.symbol == symbol } ?? false }
     open override var hash: Int { symbol.hashValue }
@@ -29,8 +29,8 @@ open class Dimension: Unit, @unchecked Sendable {
     private(set) var name: String?
     /// Said of those that Foundation has, whether a language has a word for them or not.
     private(set) var known = false
-    public required init(symbol: String, converter: UnitConverter) { self.converter = converter; super.init(symbol: symbol) }
-    public required init(symbol: String) { converter = UnitConverter(); super.init(symbol: symbol) }
+    public init(symbol: String, converter: UnitConverter) { self.converter = converter; super.init(symbol: symbol) }
+    public override init(symbol: String) { converter = UnitConverter(); super.init(symbol: symbol) }
     open class func baseUnit() -> Self { fatalError("*** You must override baseUnit in your class \(self) to define its base unit.") }
     static func of(_ s: String, _ k: Double, _ name: String?, plus c: Double = 0) -> Self { let u = Self(symbol: s, converter: UnitConverterLinear(coefficient: k, constant: c)); u.name = name; u.known = true; return u }
     static func turned(_ s: String, _ k: Double, _ name: String?) -> Self { let u = Self(symbol: s, converter: UnitConverterReciprocal(k)); u.name = name; u.known = true; return u }

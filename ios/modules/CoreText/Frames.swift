@@ -11,14 +11,16 @@ enum LineEnds {
 @_spi(Modules) public struct ParagraphLook {
     public var alignment = CTTextAlignment.natural, wrap = CTLineBreakMode.byWordWrapping, isLeftward = false
     public var first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, multiple: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0
-    /// Where tabs lead to, and how far apart they are after the last of those; nil is a tab of another kind than one that begins there.
-    public var tabs: [CGFloat?] = (1...12).map { CGFloat($0) * 28 }, every: CGFloat = 0
+    /// Where tabs lead to, with how much of the words after one stands before it: nothing, half of them or all. After the last they are so far apart.
+    public var tabs: [(at: CGFloat, part: CGFloat)] = (1...12).map { (CGFloat($0) * 28, 0) }, every: CGFloat = 0
     public init() {}
-    /// Where the pen stands after a tab.
-    func stop(after pen: CGFloat) -> CGFloat {
-        for t in tabs { guard let t else { unready("tabs of CoreText that end or centre words") }; if t > pen + 1e-6 { return t } }
-        let step = every > 0 ? every : 28
-        return (pen / step + 1e-6).rounded(.down) * step + step
+    static func part(_ a: CTTextAlignment) -> CGFloat { a == .right ? 1 : a == .center ? 0.5 : 0 }
+    /// Where the pen stands after a tab, which takes no room where there are no more.
+    func stop(after pen: CGFloat) -> (at: CGFloat, part: CGFloat) {
+        if let t = tabs.first(where: { $0.at > pen + 1e-6 }) { return t }
+        guard every > 0 else { return (pen, 0) }
+        let last = tabs.last?.at ?? 0
+        return (last + ((pen - last) / every + 1e-6).rounded(.down) * every + every, 0)
     }
 }
 @_spi(Modules) public protocol ParagraphSaying: AnyObject {
@@ -43,7 +45,7 @@ extension CTParagraphStyle: ParagraphSaying {
         l.isLeftward = settings[.baseWritingDirection]?.first == 1
         (l.first, l.head, l.tail, l.multiple) = (number(.firstLineHeadIndent), number(.headIndent), number(.tailIndent), number(.lineHeightMultiple))
         (l.least, l.most, l.spacing, l.after, l.before) = (number(.minimumLineHeight), number(.maximumLineHeight), number(.lineSpacing), number(.paragraphSpacing), number(.paragraphSpacingBefore))
-        if let stops { l.tabs = stops.map { $0.alignment == .left || $0.alignment == .natural ? CGFloat($0.location) : nil } }
+        if let stops { l.tabs = stops.map { (CGFloat($0.location), ParagraphLook.part($0.alignment)) } }
         l.every = number(.defaultTabInterval)
         return l
     }
@@ -82,8 +84,8 @@ extension CTLine {
     fileprivate func edges(_ i: Int) -> (begins: CGFloat, ends: CGFloat)? {
         for r in runs where i >= r.start {
             guard let k = r.indices.firstIndex(of: i) else { continue }
-            var (low, high) = (r.places[k], r.places[k] + r.advances[k]), m = k + 1
-            while m < r.indices.count, r.indices[m] == i { (low, high) = (min(low, r.places[m]), max(high, r.places[m] + r.advances[m])); m += 1 }
+            var (low, high) = (r.places[k] - (r.pairs[k - 1] ?? 0) / 2, r.places[k] + r.advances[k] - (r.pairs[k] ?? 0) / 2), m = k + 1
+            while m < r.indices.count, r.indices[m] == i { (low, high) = (min(low, r.places[m]), max(high, r.places[m] + r.advances[m] - (r.pairs[m] ?? 0) / 2)); m += 1 }
             return r.isLeftward ? (high, low) : (low, high)
         }
         return nil
@@ -278,31 +280,62 @@ public func CTRunGetTextMatrix(_ r: CTRun) -> CGAffineTransform { r.font.matrix 
 public final class CTFramesetter: @unchecked Sendable { let setter: CTTypesetter; init(_ t: NSAttributedString) { setter = CTTypesetter(t) } }
 /// Lines in a shape. Where each begins counts from the corner at the left and the bottom of the shape's box, y up.
 public final class CTFrame: @unchecked Sendable {
-    let path: CGPath, asked: CFRange, lines: [CTLine], origins: [CGPoint], seen: Int, used: CGSize
-    init(_ t: CTTypesetter, _ from: Int, _ length: Int, _ path: CGPath) {
-        let box = path.boundingBoxOfPath, n = t.text.length, end = length == 0 ? n : min(n, from + length), units = t.units, shape = path.isRect(nil) ? nil : path.flat(pieces: 8)
+    let path: CGPath, asked: CFRange, lines: [CTLine], origins: [CGPoint], seen: Int, used: CGSize, attributes: CFDictionary?
+    fileprivate let isUpright: Bool
+    init(_ t: CTTypesetter, _ from: Int, _ length: Int, _ path: CGPath, _ attributes: CFDictionary? = nil) {
+        var box = path.boundingBoxOfPath, inset: CGFloat = 0, progression = CTFrameProgression.topToBottom, rule = CGPathFillRule.evenOdd, clips: [Open] = []
+        func number(_ v: Any) -> CGFloat { (v as? NSNumber).map { CGFloat(truncating: $0) } ?? 0 }
+        func isWinding(_ v: Any) -> Bool { Int(number(v)) == Int(CTFramePathFillRule.windingNumber.rawValue) }
+        for (key, v) in attributes as? [String: Any] ?? [:] {
+            switch key as CFString {
+            case kCTFrameProgressionAttributeName: progression = CTFrameProgression(rawValue: UInt32(number(v))) ?? .topToBottom
+            case kCTFramePathFillRuleAttributeName: rule = isWinding(v) ? .winding : .evenOdd
+            case kCTFramePathWidthAttributeName: inset = number(v) / 2
+            case kCTFrameClippingPathsAttributeName:
+                for one in v as? [Any] ?? [] {
+                    let d = one as? [String: Any] ?? [:]
+                    if let p = d.isEmpty ? one as? CGPath : d[kCTFramePathClippingPathAttributeName as String] as? CGPath { clips.append(Open(p, d[kCTFramePathFillRuleAttributeName as String].map(isWinding) == true ? .winding : .evenOdd)) }
+                }
+            default: unready("lines of CoreText with \(key)") as Void
+            }
+        }
+        let isRect = path.isRect(nil), isUpright = progression == .topToBottom, whole = box.size
+        if !isRect || !clips.isEmpty, inset != 0 || !isUpright { unready("lines of CoreText in a shape with an edge of its own, or from top to bottom") as Void }
+        box = box.insetBy(dx: inset, dy: inset)
+        // Lines that go down are laid out as if they went to the right, and are turned.
+        let room = isUpright ? box.size : CGSize(width: box.height, height: box.width)
+        let n = t.text.length, end = length == 0 ? n : min(n, from + length), units = t.units, shape = isRect && clips.isEmpty ? nil : Open(path, rule)
         var at = from, y: CGFloat = 0, lines: [CTLine] = [], origins: [CGPoint] = [], wide: CGFloat = 0, foot: CGFloat = 0, fresh = true, tall: (up: CGFloat, down: CGFloat)?
+        // Something in the way parts a line in several, from the left to the right.
+        var row: (spans: [(left: CGFloat, right: CGFloat)], next: Int, up: CGFloat, down: CGFloat)?
         while at < end {
             let look = (t.text.attribute(NSAttributedString.Key(rawValue: kCTParagraphStyleAttributeName as String), at: at, effectiveRange: nil) as? any ParagraphSaying)?.look ?? ParagraphLook()
             // In a shape a line has the room that is free over all of its height, which is known from its letters: those of the first try are the line's first.
-            let high = tall ?? { let one = t.line(at, 1); return Self.height(one, look) }(), before = fresh && at > from ? look.before : 0
-            var span = (left: CGFloat.zero, right: box.width)
-            if let shape {
-                guard box.height - y - before - high.up - high.down >= -1e-6 else { break }
-                let all = Self.free(shape, box.maxY - y - before - high.up - high.down, box.maxY - y - before)
-                if all.count > 1 { unready("lines of CoreText in a shape with a hole") as Void }
-                guard let one = all.first else { y += high.up + high.down; tall = nil; continue }
-                span = (one.0 - box.minX, one.1 - box.minX)
+            let before = fresh && at > from ? look.before : 0
+            if row == nil {
+                let high = shape == nil ? (0, 0) : tall ?? { let one = t.line(at, 1); return Self.height(one, look) }()
+                row = ([(0, room.width)], 0, high.0, high.1)
+                if let shape {
+                    let low = box.maxY - y - before - high.0 - high.1
+                    guard low - box.minY >= -1e-6 else { break }
+                    row!.spans = Self.free([shape] + clips, low, low + high.0 + high.1).map { ($0.0 - box.minX, $0.1 - box.minX) }
+                    if row!.spans.isEmpty { y += high.0 + high.1; (row, tall) = (nil, nil); continue }
+                }
             }
-            let indent = fresh ? look.first : look.head, room = (look.tail > 0 ? min(look.tail, span.right - span.left) : span.right - span.left + look.tail) - indent
-            let count = min(end - at, look.wrap == .byWordWrapping || look.wrap == .byCharWrapping ? t.letters(at, Double(room), byLetter: look.wrap == .byCharWrapping) : t.letters(at, .infinity, byLetter: false))
+            let high = row!, span = high.spans[high.next], isLast = high.next + 1 == high.spans.count
+            let indent = fresh ? look.first : look.head, room = (look.tail > 0 ? min(look.tail, span.right - span.left) : span.right - span.left + look.tail) - indent, edge = span.left + indent
+            let count = min(end - at, look.wrap == .byWordWrapping || look.wrap == .byCharWrapping ? t.letters(at, Double(room), byLetter: look.wrap == .byCharWrapping, edge: edge) : t.letters(at, .infinity, byLetter: false, edge: edge))
             guard count > 0 else { break }
-            var line = t.line(at, count)
+            var line = t.line(at, count, edge: edge)
             let (up, down, lead, hang) = Self.heights(line, look)
             if shape != nil {
                 // Not even a letter has room here.
-                if line.width - line.tail > room + 1e-6, count == 1 { y += high.up + high.down; tall = nil; continue }
-                if up > high.up || down > high.down { tall = (max(up, high.up), max(down, high.down)); continue }
+                if line.width - line.tail > room + 1e-6, count == 1 {
+                    if isLast { y += high.up + high.down; row = nil } else { row!.next += 1 }
+                    tall = nil
+                    continue
+                }
+                if high.next == 0, up > high.up || down > high.down { tall = (max(up, high.up), max(down, high.down)); row = nil; continue }
                 tall = nil
             }
             y += before
@@ -310,22 +343,29 @@ public final class CTFrame: @unchecked Sendable {
                 let dots = CTLine(NSAttributedString(string: "\u{2026}", attributes: t.text.attributes(at: look.wrap == .byTruncatingHead ? at : at + count - 1, effectiveRange: nil)))
                 line = CTLineCreateTruncatedLine(line, Double(room), look.wrap == .byTruncatingHead ? .start : look.wrap == .byTruncatingTail ? .end : .middle, dots) ?? line
             }
-            // A line is seen as long as the letters hang into the shape with all that they have.
-            guard y + up + hang <= box.height + 1e-6 else { break }
+            // A line is seen as long as its letters are in the box with all that hangs down; in another shape it is enough that the line is.
+            guard shape != nil || y + up + hang <= (isUpright ? box.height : box.width) + 1e-6 else { break }
             let last = LineEnds.ends(units[at + count - 1]) || at + count == n, free = room - (line.width - line.tail)
             if look.alignment == .justified, !last, free > 0 { line = CTLineCreateJustifiedLine(line, 1, Double(room)) ?? line }
             let toRight = look.alignment == .right || look.alignment == .natural && (look.isLeftward || line.runs.first.map { $0.isLeftward } == true && line.runs.allSatisfy { $0.isLeftward })
-            let x = span.left + indent + (toRight ? max(0, free) : look.alignment == .center ? max(0, free) / 2 : 0)
+            let x = edge + (toRight ? max(0, free) : look.alignment == .center ? max(0, free) / 2 : 0)
             lines.append(line)
-            origins.append(CGPoint(x: x, y: box.height - y - up))
+            switch progression {
+            case .topToBottom: origins.append(CGPoint(x: inset + x, y: whole.height - inset - y - up))
+            case .rightToLeft: origins.append(CGPoint(x: whole.width - inset - y - up, y: whole.height - inset - x))
+            case .leftToRight: origins.append(CGPoint(x: inset + y + down, y: whole.height - inset - x))
+            }
             wide = max(wide, indent + line.width - line.tail + max(0, -look.tail))
             foot = y + up + hang
-            y += up + down + lead + look.spacing
             at += count
             fresh = LineEnds.ends(units[at - 1])
+            if !fresh, !isLast { row!.next += 1; continue }
+            y += up + down + lead + look.spacing
+            row = nil
             if fresh { y += look.after }
         }
-        (self.path, asked, self.lines, self.origins, seen, used) = (path, CFRange(location: from, length: end - from), lines, origins, at - from, CGSize(width: wide, height: (foot - 1e-6).rounded(.up)))
+        (self.path, self.attributes, self.isUpright) = (path, attributes, isUpright)
+        (asked, self.lines, self.origins, seen, used) = (CFRange(location: from, length: end - from), lines, origins, at - from, CGSize(width: wide, height: (foot - 1e-6).rounded(.up)))
     }
     private static func height(_ l: CTLine, _ look: ParagraphLook) -> (up: CGFloat, down: CGFloat) { let h = heights(l, look); return (h.up, h.down) }
     /// A line's parts over and under its foot in whole points, the room after it, and how far its letters hang down.
@@ -338,14 +378,19 @@ public final class CTFrame: @unchecked Sendable {
         if set != high { up = (up + (set - high) / 2).rounded(.down); down = set - lead - up; hang = down }
         return (up, down, lead, hang)
     }
-    /// Where a shape is open from `low` to `top`, from the left.
-    private static func free(_ shape: [[CGPoint]], _ low: CGFloat, _ top: CGFloat) -> [(CGFloat, CGFloat)] {
-        var shut: [(CGFloat, CGFloat)] = [], cuts: [CGFloat] = []
+    /// A shape of straight lines, and what of it is inside.
+    fileprivate struct Open {
+        let rings: [[CGPoint]], rule: CGPathFillRule
+        init(_ p: CGPath, _ r: CGPathFillRule) { (rings, rule) = (p.flat(within: 0.5), r) }
+    }
+    /// Where the first shape is open from `low` to `top` and none of the others is, from the left.
+    private static func free(_ shapes: [Open], _ low: CGFloat, _ top: CGFloat) -> [(CGFloat, CGFloat)] {
+        var shut: [(CGFloat, CGFloat)] = [], cuts: [(x: CGFloat, up: Int, of: Int)] = []
         let middle = (low + top) / 2
-        for ring in shape where ring.count > 2 {
+        for (k, ring) in shapes.enumerated().flatMap({ k, s in s.rings.map { (k, $0) } }) where ring.count > 2 {
             for (i, a) in ring.enumerated() {
                 let b = ring[(i + 1) % ring.count]
-                if (a.y > middle) != (b.y > middle) { cuts.append(a.x + (b.x - a.x) * (middle - a.y) / (b.y - a.y)) }
+                if (a.y > middle) != (b.y > middle) { cuts.append((a.x + (b.x - a.x) * (middle - a.y) / (b.y - a.y), b.y > a.y ? 1 : -1, k)) }
                 let (p, q) = a.y < b.y ? (a, b) : (b, a)
                 guard q.y > low + 1e-6, p.y < top - 1e-6 else { continue }
                 func x(_ y: CGFloat) -> CGFloat { q.y == p.y ? p.x : p.x + (q.x - p.x) * (y - p.y) / (q.y - p.y) }
@@ -354,11 +399,12 @@ public final class CTFrame: @unchecked Sendable {
             }
         }
         shut.sort { $0.0 < $1.0 }
-        cuts.sort()
+        /// An odd number of edges lies to the left of what is inside, or more that go one way than the other.
+        func holds(_ k: Int, _ x: CGFloat) -> Bool { let all = cuts.filter { $0.of == k && $0.x < x }; return shapes[k].rule == .evenOdd ? all.count % 2 == 1 : all.reduce(0) { $0 + $1.up } != 0 }
         var out: [(CGFloat, CGFloat)] = [], edge = shut.first?.1 ?? 0
         for s in shut {
-            // It is inside where an odd number of edges lies to the left.
-            if s.0 > edge + 1e-6, cuts.filter({ $0 < (edge + s.0) / 2 }).count % 2 == 1 { out.append((edge, s.0)) }
+            let x = (edge + s.0) / 2
+            if s.0 > edge + 1e-6, holds(0, x), !shapes.indices.dropFirst().contains(where: { holds($0, x) }) { out.append((edge, s.0)) }
             edge = max(edge, s.1)
         }
         return out
@@ -368,9 +414,13 @@ public func CTFramesetterCreateWithAttributedString(_ s: NSAttributedString) -> 
 public func CTFramesetterCreateWithTypesetter(_ t: CTTypesetter) -> CTFramesetter { CTFramesetter(t.text) }
 public func CTFramesetterGetTypesetter(_ f: CTFramesetter) -> CTTypesetter { f.setter }
 public func CTFramesetterCreateFrame(_ f: CTFramesetter, _ range: CFRange, _ path: CGPath, _ attributes: CFDictionary?) -> CTFrame {
-    if let a = attributes, a.count > 0, let key = a.allKeys.first(where: { ($0 as? String) != "CTFramePathFillRule" }) { unready("lines of CoreText with \(key)") as Void }
-    return CTFrame(f.setter, range.location, range.length, path)
+    CTFrame(f.setter, range.location, range.length, path, attributes)
 }
+@_foreign public enum CTFrameProgression: UInt32, Sendable { case topToBottom, rightToLeft, leftToRight }
+@_foreign public enum CTFramePathFillRule: UInt32, Sendable { case evenOdd, windingNumber }
+nonisolated(unsafe) public let kCTFrameProgressionAttributeName = "CTFrameProgression" as CFString, kCTFramePathFillRuleAttributeName = "CTFramePathFillRule" as CFString, kCTFramePathWidthAttributeName = "CTFramePathWidth" as CFString
+nonisolated(unsafe) public let kCTFrameClippingPathsAttributeName = "CTFrameClippingPaths" as CFString, kCTFramePathClippingPathAttributeName = "CTFramePathClippingPath" as CFString
+public func CTFrameGetFrameAttributes(_ f: CTFrame) -> CFDictionary? { f.attributes }
 public func CTFramesetterSuggestFrameSizeWithConstraints(_ f: CTFramesetter, _ range: CFRange, _ attributes: CFDictionary?, _ room: CGSize, _ fits: UnsafeMutablePointer<CFRange>?) -> CGSize {
     func most(_ x: CGFloat) -> CGFloat { x <= 0 || x > 1e6 ? 1e6 : x }
     let frame = CTFrame(f.setter, range.location, range.length, CGPath(rect: CGRect(x: 0, y: 0, width: most(room.width), height: most(room.height)), transform: nil))
@@ -384,5 +434,14 @@ public func CTFrameGetLines(_ f: CTFrame) -> CFArray { f.lines as NSArray as CFA
 public func CTFrameGetLineOrigins(_ f: CTFrame, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { let end = range.length == 0 ? f.origins.count : range.location + range.length; for i in range.location..<end { out[i - range.location] = f.origins[i] } }
 public func CTFrameDraw(_ f: CTFrame, _ ctx: CGContext) {
     let box = f.path.boundingBoxOfPath
-    for (l, p) in zip(f.lines, f.origins) { ctx.textPosition = CGPoint(x: box.minX + p.x, y: box.minY + p.y); CTLineDraw(l, ctx) }
+    for (l, p) in zip(f.lines, f.origins) {
+        let at = CGPoint(x: box.minX + p.x, y: box.minY + p.y)
+        if f.isUpright { ctx.textPosition = at; CTLineDraw(l, ctx); continue }
+        ctx.saveGState()
+        ctx.translateBy(x: at.x, y: at.y)
+        ctx.rotate(by: -.pi / 2)
+        ctx.textPosition = .zero
+        CTLineDraw(l, ctx)
+        ctx.restoreGState()
+    }
 }

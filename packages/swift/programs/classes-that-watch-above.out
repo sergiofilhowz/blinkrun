@@ -1,0 +1,21 @@
+job 0 3 (String, Optional<Int>)
+load 0 3
+will a
+last nil
+plain 0 1
+job 3 4 (String, Optional<Int>)
+load 3 4
+job 4 9 (String, Optional<Int>)
+load 4 9
+will -
+last Optional(("a", Optional(1)))
+9 1
+pair 5 Int String
+job 0 5 Array<String>
+mine 0
+pair 7 Int String
+job 5 7 Array<String>
+mine 5
+last nil
+7
+exit 0

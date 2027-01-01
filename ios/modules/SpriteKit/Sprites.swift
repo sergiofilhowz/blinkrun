@@ -39,8 +39,8 @@ import AVFoundation
     override func paint(_ list: DisplayList, _ alpha: CGFloat) {
         let r = room!
         guard let texture else { list.room(r, color, blendMode, alpha); return }
-        let q: CGInterpolationQuality = texture.filteringMode == .nearest ? .none : .default, dye = ListFilter.dye(color, colorBlendFactor), from = texture.piece
-        guard centerRect != CGRect(x: 0, y: 0, width: 1, height: 1) else { list.picture(texture.image, from: from, in: r, quality: q, blend: blendMode, alpha, filter: dye); return }
+        let q: ListSampling = texture.filteringMode == .nearest ? .nearest : .linear, dye = ListFilter.dye(color, colorBlendFactor), from = texture.piece
+        guard centerRect != CGRect(x: 0, y: 0, width: 1, height: 1) else { list.picture(texture.image, from: from, in: r, by: q, blend: blendMode, alpha, filter: dye); return }
         // The corners keep the size that they have in the picture, and what lies between them is stretched.
         let own = texture.size(), c = centerRect, (sx, sy) = (max(abs(xScale), 1e-6), max(abs(yScale), 1e-6))
         func cuts(_ low: CGFloat, _ high: CGFloat, _ own: CGFloat, _ from: CGFloat, _ long: CGFloat, _ s: CGFloat) -> [CGFloat] {
@@ -51,7 +51,7 @@ import AVFoundation
         // Where two of them meet, each covers its part of a px, and the two are added up.
         list.layer(blendMode, alpha) {
             for i in 0..<3 { for k in 0..<3 where xs[i + 1] > xs[i] && ys[k + 1] > ys[k] && us[i + 1] > us[i] && vs[k + 1] > vs[k] {
-                list.picture(texture.image, from: CGRect(x: from.minX + us[i] * from.width, y: from.minY + (1 - vs[k + 1]) * from.height, width: (us[i + 1] - us[i]) * from.width, height: (vs[k + 1] - vs[k]) * from.height), in: CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]), quality: q, blend: .add, 1, filter: dye)
+                list.picture(texture.image, from: CGRect(x: from.minX + us[i] * from.width, y: from.minY + (1 - vs[k + 1]) * from.height, width: (us[i + 1] - us[i]) * from.width, height: (vs[k + 1] - vs[k]) * from.height), in: CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]), by: q, blend: .add, 1, filter: dye)
             } }
         }
     }

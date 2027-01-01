@@ -4,6 +4,8 @@ import CoreGraphics
 
 @_foreign public nonisolated enum NSLayoutAttribute: Int, Sendable {
     case notAnAttribute, left, right, top, bottom, leading, trailing, width, height, centerX, centerY, lastBaseline, firstBaseline, leftMargin, rightMargin, topMargin, bottomMargin, leadingMargin, trailingMargin, centerXWithinMargins, centerYWithinMargins
+    /// Where it is on the screen depends on the way one reads.
+    var readsAlong: Bool { switch self { case .leading, .trailing, .leadingMargin, .trailingMargin: true; default: false } }
 }
 @MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject {
     let what: NSLayoutAttribute
@@ -47,7 +49,8 @@ import CoreGraphics
     /// The view that keeps it: the nearest that both ends are in, or are.
     private weak var holder: UIView?
     init(_ a: AnyObject?, _ of: Attribute, _ r: Relation, _ b: AnyObject?, _ to: Attribute, _ m: CGFloat, _ c: CGFloat) { (firstItem, firstAttribute, relation, secondItem, secondAttribute, multiplier, constant) = (a, of, r, b, to, m, c) }
-    public convenience init(item a: Any, attribute: Attribute, relatedBy: Relation, toItem b: Any?, attribute to: Attribute, multiplier: CGFloat, constant: CGFloat) { self.init(a as AnyObject, attribute, relatedBy, b as AnyObject?, b == nil ? .notAnAttribute : to, b == nil ? 0 : multiplier, constant) }
+    public convenience override init() { self.init(nil, .notAnAttribute, .equal, nil, .notAnAttribute, 1, 0) }
+    public convenience init(item a: Any, attribute: Attribute, relatedBy: Relation, toItem b: Any?, attribute to: Attribute, multiplier: CGFloat, constant: CGFloat) { self.init(a as AnyObject, attribute, relatedBy, b as AnyObject?, b == nil ? .notAnAttribute : to, multiplier, constant) }
     static func view(_ i: AnyObject?) -> UIView? { i as? UIView ?? (i as? UILayoutGuide)?.owningView }
     open var isActive = false {
         didSet {

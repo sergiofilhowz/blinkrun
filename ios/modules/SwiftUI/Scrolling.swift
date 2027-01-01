@@ -34,6 +34,11 @@ final class HostingScrollView: UIScrollView {
     }
     /// The part of its insets that the app asked for.
     var margins = EdgeInsets()
+    /// What the app asked for around its bars, and how high the buttons are that it goes on under.
+    var ofBars = EdgeInsets(), tools: CGFloat = 0
+    override var roomOfBars: UIEdgeInsets {
+        UIEdgeInsets(top: contentInset.top - margins.top - tall - drawer + ofBars.top, left: contentInset.left - margins.leading + ofBars.leading, bottom: contentInset.bottom - margins.bottom - tools + ofBars.bottom, right: contentInset.right - margins.trailing + ofBars.trailing)
+    }
     /// The part of them at the sides that it doesn't scroll to. An app never hears of it.
     var aside = UIEdgeInsets.zero
     /// How high the title is that goes with what is in it. That room is no more once the title is gone.
@@ -50,7 +55,18 @@ final class HostingScrollView: UIScrollView {
     override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { (node as? ScrollNode)?.lands(to, from, speed) ?? to }
     private func isSide(_ f: UITouch) -> Bool { (node as? ListNode)?.sides.takes(f, self) == true }
     var top: Box? { last ?? (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
-    override var accessibilityElements: [Any]? { get { guard let top else { return nil }; return (top.node?.host?.far { self.top!.spoken() } ?? top.spoken()).dotsLast } set {} }
+    /// What is told of what is in it
+    var said: [NSObject]? { guard let top else { return nil }; return (top.node?.host?.far { self.top!.spoken() } ?? top.spoken()).dotsLast }
+    /// A test finds all of it in one thing that is as large as it can scroll over.
+    override var accessibilityElements: [Any]? {
+        get {
+            guard let said, Asked.isOn, !(node is ListNode), let top else { return said }
+            let r = CGRect(x: -aside.left, y: -aside.top, width: contentSize.width + aside.left, height: contentSize.height + aside.top), all = top.piece(.other, at: convert(r, to: nil), in: said, byPlace: true)
+            all.isAccessibilityElement = false
+            return [all]
+        }
+        set {}
+    }
     override var part: AskedPart? { AskedPart(node is ListNode ? .collectionView : .scrollView, byPlace: !(node is ListNode)) }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
@@ -112,14 +128,16 @@ class ScrollNode: OneNode, Scrolls {
         var inner = env
         for name in ["defaultScrollAnchor", "scrollPosition", "onScrollPhaseChange", "refreshable", "scrollTargetBehavior", "contentMargins"] where inner[told: name] != nil { inner[told: name] = nil }
         if let refresh { inner.refresh = RefreshAction(run: refresh) }
-        margins = EdgeInsets()
-        for one in (env[told: "contentMargins"] ?? []).compactMap({ $0 as? [Any] }) where (one[2] as? ContentMarginPlacement)?.own != 2 {
-            let e = one[0] as! Edge.Set
-            if let i = one[1] as? EdgeInsets { margins = i } else if let n = one[1] as? CGFloat { if e.contains(.top) { margins.top = n }; if e.contains(.leading) { margins.leading = n }; if e.contains(.bottom) { margins.bottom = n }; if e.contains(.trailing) { margins.trailing = n } }
+        (margins, ofBars) = (EdgeInsets(), EdgeInsets())
+        for one in (env[told: "contentMargins"] ?? []).compactMap({ $0 as? [Any] }) {
+            let e = one[0] as! Edge.Set, place = (one[2] as? ContentMarginPlacement)?.own
+            func add(_ m: inout EdgeInsets) { if let i = one[1] as? EdgeInsets { m = i } else if let n = one[1] as? CGFloat { if e.contains(.top) { m.top = n }; if e.contains(.leading) { m.leading = n }; if e.contains(.bottom) { m.bottom = n }; if e.contains(.trailing) { m.trailing = n } } }
+            if place != 2 { add(&margins) }
+            if place != 1 { add(&ofBars) }
         }
         kid = growAny(kid, of(v), inner)
     }
-    private var margins = EdgeInsets(), refresh: (@Sendable () async -> Void)?, phases: [Any] = [], behavior: (any ScrollTargetBehavior)?
+    private var margins = EdgeInsets(), ofBars = EdgeInsets(), refresh: (@Sendable () async -> Void)?, phases: [Any] = [], behavior: (any ScrollTargetBehavior)?
     /// Somebody, or itself, moves it, or nobody any more.
     func went(_ from: UIScrollView.Going, _ to: UIScrollView.Going) {
         guard !phases.isEmpty else { return }
@@ -184,14 +202,16 @@ class ScrollNode: OneNode, Scrolls {
         }
         override func place(_ g: Ground) { (scroll?.scroll as? HostingScrollView)?.last = own; scroll?.place(own, frame, g, by: self) { self.inner($0) } }
     }
+    /// Turns the pages of a `TabView`.
+    private var isPages: Bool { (ups().dropFirst().first { $0 is any Scrolls || $0 is any Tabbed } as? any Tabbed)?.hasRow == false }
     /// What is free at its sides is part of what is in it.
     func keeps(_ left: CGFloat, _ right: CGFloat) -> Bool { false }
     private func place(_ own: Box, _ frame: CGRect, _ g: Ground, by box: Box, _ inner: (ProposedViewSize) -> ProposedViewSize) {
         // It lies on whole px.
         let k = max(1, env.displayScale), edges = [frame.minX, frame.minY, frame.maxX, frame.maxY].map { $0.isFinite ? ($0 * k).rounded() / k : $0 }
         let frame = CGRect(x: edges[0], y: edges[1], width: edges[2] - edges[0], height: edges[3] - edges[1])
-        // It goes on under bars at all of its sides, and what is in it stays clear of them.
-        let room = bled(frame, g, .all)
+        // It goes on under bars at all of its sides, and what is in it stays clear of them. But the pages of a `TabView` end where it does.
+        let room = bled(frame, g, axes == .horizontal && isPages ? [.leading, .trailing] : .all)
         box.surround(view, g)
         g.canvas.add(view, room, g)
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
@@ -204,7 +224,7 @@ class ScrollNode: OneNode, Scrolls {
         let was = (offset: view.contentOffset, inset: view.contentInset, size: view.contentSize, bounds: lastRoom), seen = CGSize(width: room.width - under.left - under.right, height: room.height - under.top + drawer - under.bottom)
         let q = inner(ProposedViewSize(seen)), s = own.size(q)
         let size = CGSize(width: max(s.width, axes.contains(.horizontal) ? 0 : seen.width), height: max(s.height, axes.contains(.vertical) ? 0 : seen.height))
-        view.margins = margins
+        (view.margins, view.ofBars, view.tools) = (margins, ofBars, room.maxY > frame.maxY ? g.tools : 0)
         view.loose = UIEdgeInsets(top: margins.top + tall + drawer, left: margins.leading, bottom: margins.bottom, right: margins.trailing)
         if view.contentInset != under { view.contentInset = under }
         if view.contentSize != size { view.contentSize = size }

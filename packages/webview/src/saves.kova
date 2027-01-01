@@ -37,7 +37,7 @@ fn (e: mut Engine)->save_action(store: u32, id: u32, number: u32) {
         if page != null {
             v.handed = page.local_content(request.ask.url)
         }
-        v.tab->turn_down(frame, id)
+        v.tab->turn_down(frame, id, "net::ERR_ABORTED")
         return true
     })
     let it: ?mut View = mut e.views->get(view)

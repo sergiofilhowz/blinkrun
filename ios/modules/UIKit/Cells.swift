@@ -61,9 +61,12 @@ final class Hairline: UIView {
 
     // MARK: Words and picture
     private var words: UILabel?, more: UILabel?, picture: UIImageView?
+    /// On a phone with an accessibility size what it says takes the lines that it needs, and what is else beside each other is one under the other. In a view that is alone in having such a size it isn't so.
+    private let stacks = UIScreen.main.traitCollection.preferredContentSizeCategory.isAccessibilityCategory
     private func label(_ size: CGFloat, _ c: UIColor, _ a: NSTextAlignment = .natural) -> UILabel {
         let l = UILabel()
-        (l.font, l.textColor, l.textAlignment) = (.preferredFont(forTextStyle: size == 17 ? .body : size == 15 ? .subheadline : .footnote), c, a)
+        (l.font, l.textColor, l.textAlignment) = (.preferredFont(forTextStyle: size == 17 ? .body : size == 15 ? .subheadline : .footnote), c, stacks ? .natural : a)
+        if stacks { l.numberOfLines = 0 }
         contentView.addSubview(l)
         return l
     }
@@ -201,7 +204,7 @@ final class Hairline: UIView {
         for e in ends { e.removeFromSuperview() }
         ends = []
         if let own { if own.superview !== self { addSubview(own) } } else {
-            let kinds: [EndSign.Kind] = switch type { case .none: []; case .disclosureIndicator: [.chevron]; case .detailDisclosureButton: [.chevron, .info]; case .checkmark: [.check]; case .detailButton: [.info] }
+            let kinds: [RowSizes.Sign] = switch type { case .none: []; case .disclosureIndicator: [.chevron]; case .detailDisclosureButton: [.chevron, .info]; case .checkmark: [.check]; case .detailButton: [.info] }
             ends = kinds.map { EndSign($0, self) }
             for e in ends { addSubview(e) }
         }
@@ -209,23 +212,26 @@ final class Hairline: UIView {
     }
     /// A chevron, a check mark, or the button that tells more.
     final class EndSign: UIView {
-        enum Kind { case chevron, check, info }
-        let kind: Kind
+        let kind: RowSizes.Sign
         private weak var cell: UITableViewCell?
-        private let picture: UIImage
+        private var picture = UIImage(), sizes: RowSizes?
         private var isDown = false { didSet { alpha = isDown ? 0.3 : 1 } }
-        init(_ k: Kind, _ c: UITableViewCell) {
+        init(_ k: RowSizes.Sign, _ c: UITableViewCell) {
             (kind, cell) = (k, c)
-            switch k {
-            case .chevron: picture = UIImage(systemName: "chevron.forward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))!
-            case .check: picture = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))!
-            case .info: picture = UIImage(systemName: "info.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, scale: .large))!
-            }
-            super.init(frame: CGRect(origin: .zero, size: k == .chevron ? CGSize(width: 31 / 3.0, height: 14) : k == .check ? CGSize(width: 19, height: 52 / 3.0) : CGSize(width: 77 / 3.0, height: 77 / 3.0)))
+            super.init(frame: .zero)
+            fit(RowSizes(c.traitCollection))
             isOpaque = false
             isUserInteractionEnabled = k == .info
         }
         required init?(coder: NSCoder) { nil }
+        /// As large as the text around it
+        func fit(_ now: RowSizes) {
+            if let sizes, sizes == now { return }
+            sizes = now
+            picture = UIImage(systemName: kind == .chevron ? "chevron.forward" : kind == .check ? "checkmark" : "info.circle", withConfiguration: now.look(kind))!
+            bounds.size = picture.size
+            setNeedsDisplay()
+        }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
             let s = picture.size, r = CGRect(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft && kind == .chevron
             if flip { list.save(); list.mirror(in: r) }
@@ -308,6 +314,7 @@ final class Hairline: UIView {
 
     // MARK: Lines and layout
     weak var table: UITableView?
+    override var madeFor: UIView? { table }
     private var isGrouped: Bool { table.map { $0.style != .plain } ?? false }
     private var inset: UIEdgeInsets?
     open var separatorInset: UIEdgeInsets {
@@ -357,18 +364,19 @@ final class Hairline: UIView {
         func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         let free = clear
         var end = w - free.end - (hasHandle ? 56 : 0), held = false
-        // Each has a column that is at least as wide as a symbol.
+        // Each has a column that is as wide as a symbol.
+        let sizes = RowSizes(traitCollection)
         // Beside the corners of a phone on its side it is four points nearer to what is kept clear than to the edge of one that stands.
         var at = w - free.end - (hasHandle ? 64 : free.end > 0 ? 16 : 20)
         if let v = edits ? editingAccessoryView : accessoryView, v.superview === self {
             let s = v.frame.size
-            // Over the line under the row
-            put(v, CGRect(x: at - s.width, y: snap((h - 1 / px - s.height) / 2), width: s.width, height: s.height))
+            put(v, CGRect(x: at - s.width, y: (((h - s.height) / 2) * px + 0.01).rounded() / px, width: s.width, height: s.height))
             (end, held) = (at - s.width, true)
         }
         for e in ends {
-            let s = e.bounds.size, room = e.kind == .chevron ? s.width : 24
-            put(e, CGRect(x: at - room + (room - s.width) / 2, y: e.kind == .info ? snap((h - s.height) / 2 - 0.16) : snap((h - s.height) / 2), width: s.width, height: s.height))
+            e.fit(sizes)
+            let s = e.bounds.size, room = e.kind == .chevron || sizes.isLarge ? s.width : sizes.column
+            put(e, CGRect(x: at - room + (room - s.width) / 2, y: snap((h - s.height) / 2 - sizes.lift(e.kind)), width: s.width, height: s.height))
             (end, held) = (at - room, true)
             at -= room + 8
         }
@@ -382,43 +390,55 @@ final class Hairline: UIView {
     private func has(_ l: UILabel?) -> Bool { !(l?.text ?? "").isEmpty }
     /// The words and the picture of a cell of the old kind; how high it is for them.
     @discardableResult private func place(_ size: CGSize, _ held: Bool, only: Bool = false) -> CGFloat {
-        guard words != nil || more != nil || picture != nil else { return 52 }
+        let sizes = RowSizes(traitCollection), one = sizes.one
+        guard words != nil || more != nil || picture != nil else { return one }
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         let indent = CGFloat(indentationLevel) * indentationWidth, lead = (start > 0 ? 16 : 20) + indent, right = held ? 8 : side
-        var x = lead, tall: CGFloat = 52
+        var x = lead, tall = one
         if let p = picture {
             if let i = p.image {
-                let s = p.intrinsicContentSize, symbol = i.symbolName != nil, left = (start > 0 ? 16 : side) + indent, at = symbol ? left + max(0, (24 - s.width) / 2) : left
-                put(p, CGRect(x: at, y: (h - s.height) / 2 - (symbol ? 1 : 0), width: s.width, height: s.height))
-                x = at + s.width + 16
+                let s = p.intrinsicContentSize, symbol = i.symbolName != nil, left = (start > 0 ? 16 : side) + indent, column = symbol ? sizes.column : 0, at = left + (column > 0 ? (column - s.width) / 2 : 0), px = max(1, traitCollection.displayScale)
+                // A symbol is put where it is lined up, which leaves out what of it is over and under the letters.
+                var r = p.frame(forAlignmentRect: CGRect(x: at, y: (h - s.height) / 2 - (symbol ? 1 / 6 : 0), width: s.width, height: s.height))
+                r.origin.y = (r.minY * px - 0.01).rounded() / px
+                put(p, r)
+                x = max(left + column, at + s.width) + 15
                 if !symbol { tall = max(tall, s.height + 1) }
             } else { put(p, .zero) }
         }
         let wide = max(0, w - x - right)
         func fit(_ l: UILabel?, _ w: CGFloat) -> CGSize { guard has(l) else { return .zero }; let s = l!.sizeThatFits(CGSize(width: w, height: 0)); return CGSize(width: min(s.width, w), height: s.height) }
-        let a = fit(words, style == .value2 ? 91 : wide)
+        /// Words of more than one line have less around them than one line has.
+        func folded(_ high: CGFloat, _ l: UILabel?) -> CGFloat { let p = l?.font.pointSize ?? 17; return high > (stacks ? 0 : 1.4 * p) ? ceil(high + RowSizes.fold(p) - 0.01) : 0 }
+        let a = fit(words, style == .value2 && !stacks ? 91 : wide)
+        if stacks, style == .value1 || style == .value2 {
+            let b = fit(more, wide), all = a.height + b.height, y = ceil((h - all) / 2)
+            put(words, CGRect(x: x, y: y, width: a.width, height: a.height))
+            put(more, CGRect(x: x, y: y + a.height, width: b.width, height: b.height))
+            return max(tall + (style == .value2 ? sizes.pair - one : 0), folded(all, words ?? more))
+        }
         switch style {
         case .default:
             put(words, CGRect(x: x, y: 0, width: wide, height: h))
-            return max(tall, a.height > 24 ? a.height + 23.667 : 0)
+            return max(tall, folded(a.height, words))
         case .value1:
             let b = fit(more, max(0, wide - a.width - 6)), y = ceil((h - a.height) / 2)
             put(words, has(words) ? CGRect(x: x, y: y, width: a.width, height: a.height) : .zero)
             put(more, has(more) ? CGRect(x: w - right - b.width, y: has(words) ? y : ceil((h - b.height) / 2), width: b.width, height: b.height) : .zero)
-            return max(tall, a.height > 24 ? a.height + 23.667 : 0)
+            return max(tall, folded(a.height, words))
         case .value2:
             let b = fit(more, max(0, w - x - 97 - right)), y = ceil((h - max(a.height, b.height)) / 2)
             put(words, has(words) ? CGRect(x: x, y: y, width: 91, height: a.height) : .zero)
             put(more, has(more) ? CGRect(x: x + 97, y: y, width: b.width, height: b.height) : .zero)
-            return max(tall, max(a.height, b.height) > 24 ? max(a.height, b.height) + 19.333 : 0)
+            return max(tall + sizes.pair - one, folded(max(a.height, b.height), words ?? more))
         case .subtitle:
             let b = fit(more, wide)
-            guard has(more) else { put(words, CGRect(x: x, y: ceil((h - a.height) / 2), width: a.width, height: a.height)); put(more, .zero); return max(tall, a.height > 24 ? a.height + 23.667 : 0) }
-            let all = a.height + 3 + b.height, y = ((h - all - 2.667) / 2).rounded()
+            guard has(more) else { put(words, CGRect(x: x, y: ceil((h - a.height) / 2), width: a.width, height: a.height)); put(more, .zero); return max(tall, folded(a.height, words)) }
+            let u = sizes.under, all = a.height + u.gap + b.height, px = max(1, traitCollection.displayScale), y = (((h - all) / 2 - u.up) * px).rounded() / px
             put(words, CGRect(x: x, y: y, width: a.width, height: a.height))
-            put(more, CGRect(x: x, y: y + a.height + 3, width: b.width, height: b.height))
-            return max(tall, ceil(all + 20))
+            put(more, CGRect(x: x, y: y + a.height + u.gap, width: b.width, height: b.height))
+            return max(tall, ceil(all + u.room - 0.01))
         }
     }
     /// It is as high as its content in the width that the row has.
@@ -432,7 +452,7 @@ final class Hairline: UIView {
         if let shown {
             if shown.frame != contentView.bounds { shown.frame = contentView.bounds }
             let s = shown.systemLayoutSizeFitting(CGSize(width: wide, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-            return CGSize(width: target.width, height: (shown is UIListContentView ? max(52, s.height) : s.height) + 1)
+            return CGSize(width: target.width, height: max((content as? UIListContentConfiguration)?.least(traitCollection) ?? 0, s.height) + 1)
         }
         if contentView.subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) {
             let s = contentView.systemLayoutSizeFitting(CGSize(width: wide, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
@@ -513,20 +533,22 @@ extension Looks {
     public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); sendSubviewToBack(contentView); isOpaque = false }
     open func prepareForReuse() {}
     weak var table: UITableView?
+    override var madeFor: UIView? { table }
     /// Whether it is under the section, and whether the table made it, for a title.
     var isFoot = false, isOwn = false
     private var words: UILabel?, more: UILabel?
     public var textLabel: UILabel? {
         if words == nil, content == nil {
             let l = UILabel()
-            (l.font, l.textColor, l.numberOfLines) = (isFoot ? Self.small : .preferredFont(forTextStyle: .headline), .secondaryLabel, table?.style == .plain ? 1 : 0)
+            // They go with what the phone has for its text, and not with a view that has another.
+            (l.font, l.textColor, l.numberOfLines) = (isFoot ? Self.small : .preferredFont(forTextStyle: .headline, compatibleWith: UIScreen.main.traitCollection), .secondaryLabel, table?.style == .plain ? 1 : 0)
             contentView.addSubview(l)
             words = l
         }
         return words
     }
     /// Small, in lines that are 16 points high
-    private static var small: UIFont { let f = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize); return f.spread((f.lineHeight + 0.4).rounded(.up) - f.lineHeight) }
+    private static var small: UIFont { let f = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UIScreen.main.traitCollection).pointSize); return f.spread((f.lineHeight + 0.4).rounded(.up) - f.lineHeight) }
     public var detailTextLabel: UILabel? { if more == nil, content == nil { let l = UILabel(); (l.font, l.textColor) = (.preferredFont(forTextStyle: .footnote), .secondaryLabel); contentView.addSubview(l); more = l }; return more }
     open var backgroundView: UIView? { didSet { oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
     private var content: (any UIContentConfiguration)?, shown: (UIView & UIContentView)?

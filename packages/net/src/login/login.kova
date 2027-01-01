@@ -97,6 +97,33 @@ fn sha_of(text: String) String {
     return hex_of(hash)
 }
 
+// What a 401 asks for.
+pub struct Offer {
+    pub is_digest: bool,
+    pub realm: String,
+}
+
+// The one that `Login.answer` takes; null when there is none.
+pub fn offer_of(challenges: headers::Headers, target: url::Url) ?Offer {
+    let nobody = Login{ username: "", password: "", .. }
+    let said: ?String = nobody.answer(challenges, "GET", target.request_target(), 0)
+    if said == null {
+        return null
+    }
+    let is_digest: bool = said.starts_with("Digest ")
+    for i in 0..<challenges.len() {
+        let value: String = challenges.value(i).trim()
+        if !challenges.is_named(i, "www-authenticate") {
+            continue
+        }
+        let cut: std::Cut = value.cut(" ") ?? std::Cut{ before: value, after: "" }
+        if ascii::equal_ignore_case(cut.before, "digest") == is_digest {
+            return Offer{ is_digest: is_digest, realm: quoted_value(cut.after, "realm") ?? "" }
+        }
+    }
+    return Offer{ is_digest: is_digest, realm: "" }
+}
+
 // The value of `Authorization` that answers a 401 (or of `Proxy-Authorization` for a 407): Digest
 // when the server takes it, else Basic. Null when it asks for something else. `random` is for the
 // nonce.

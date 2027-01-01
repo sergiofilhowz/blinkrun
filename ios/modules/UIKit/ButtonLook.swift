@@ -123,8 +123,18 @@ extension UIButton.Configuration {
         case .large: 20
         }
     }
-    var titleFont: UIFont { .systemFont(ofSize: buttonSize == .mini || buttonSize == .small ? 15 : 17) }
-    var moreFont: UIFont { .systemFont(ofSize: buttonSize == .mini || buttonSize == .small ? 12 : 13) }
+    /// As large as the text around it. In several lines its words stand closer than those of a label.
+    private func font(_ s: UIFont.TextStyle, _ t: UITraitCollection) -> UIFont { let c = t.preferredContentSizeCategory; return UIFont.systemFont(ofSize: s.points(c)).leaded(s, c).spread(-2) }
+    func titleFont(_ t: UITraitCollection) -> UIFont { font(buttonSize == .mini || buttonSize == .small ? .subheadline : .body, t) }
+    func moreFont(_ t: UITraitCollection) -> UIFont { font(buttonSize == .mini || buttonSize == .small ? .caption1 : .footnote, t) }
+    /// With the accessibility sizes there is more at its ends, unless an app says how much.
+    func room(_ t: UITraitCollection) -> NSDirectionalEdgeInsets {
+        if let ownRoom { return ownRoom }
+        var e = usualRoom
+        let more = CGFloat(max(0, t.preferredContentSizeCategory.place - 6)) * 2
+        (e.leading, e.trailing) = (e.leading + more, e.trailing + more)
+        return e
+    }
 }
 
 // MARK: Where its parts are
@@ -146,8 +156,6 @@ extension UIButton.Configuration {
     private func say(_ l: UILabel, _ t: AttributedString?, _ font: UIFont, _ c: UIColor, _ turn: UIConfigurationTextAttributesTransformer?, _ how: NSLineBreakMode) {
         var t = t
         if t?.characters.isEmpty == true { t = nil }
-        // In several lines they stand closer than those of a label.
-        let size = font.pointSize, font = font.leaded(size == 17 ? .body : size == 15 ? .subheadline : size == 13 ? .footnote : .caption1).spread(-2)
         l.font = font
         l.textColor = c
         if let t {
@@ -164,14 +172,14 @@ extension UIButton.Configuration {
     }
     /// Brings the labels and the picture to what is said.
     func dress() {
-        let c = seen, ink = c.ink ?? .label
-        say(words, c.attributedTitle ?? button.title(for: button.state).map { AttributedString($0) }, c.titleFont, ink, c.titleTextAttributesTransformer, c.titleLineBreakMode)
-        say(more, c.attributedSubtitle, c.moreFont, ink, c.subtitleTextAttributesTransformer, c.subtitleLineBreakMode)
+        let c = seen, ink = c.ink ?? .label, traits = button.traitCollection, big = c.titleFont(traits)
+        say(words, c.attributedTitle ?? button.title(for: button.state).map { AttributedString($0) }, big, ink, c.titleTextAttributesTransformer, c.titleLineBreakMode)
+        say(more, c.attributedSubtitle, c.moreFont(traits), ink, c.subtitleTextAttributesTransformer, c.subtitleLineBreakMode)
         let i = c.showsActivityIndicator ? nil : c.image ?? button.image(for: button.state)
         picture.image = i.map { i in
             guard i.symbolName != nil else { return i }
             let t = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i
-            let own = t.symbolLook == Symbol.Look() ? t.with(look: Symbol.Look(size: c.titleFont.pointSize, scale: .large)) : t
+            let own = t.symbolLook == Symbol.Look() ? t.with(look: Symbol.Look(size: big.pointSize, scale: .large)) : t
             return c.preferredSymbolConfigurationForImage.flatMap { own.applyingSymbolConfiguration($0) } ?? own
         }
         picture.tintColor = c.imageColorTransformer?(ink) ?? ink
@@ -183,7 +191,7 @@ extension UIButton.Configuration {
             put(spinner!, true)
         } else if let s = spinner { s.removeFromSuperview(); spinner = nil }
         let pops = c.indicator == .popup || c.indicator == .automatic && button.showsMenuAsPrimaryAction && button.changesSelectionAsPrimaryAction
-        if pops, mark.image == nil { mark.image = UIImage(systemName: "chevron.up.chevron.down")?.with(look: Symbol.Look(size: 13, weight: 0.23)).withRenderingMode(.alwaysTemplate) }
+        if pops { let l = Symbol.Look(size: traits.preferredContentSizeCategory == .large ? 13 : UIFont.TextStyle.body.points(traits.preferredContentSizeCategory) * 13 / 17, weight: 0.23); if mark.image?.symbolLook != l { mark.image = UIImage(systemName: "chevron.up.chevron.down")?.with(look: l).withRenderingMode(.alwaysTemplate) } }
         mark.tintColor = c.indicatorColorTransformer?(ink) ?? ink
         put(mark, pops)
     }
@@ -194,10 +202,10 @@ extension UIButton.Configuration {
     /// Where each part is in a room, or in as much as it needs.
     func places(_ room: CGSize?, wide most: CGFloat = .infinity) -> Places {
         dress()
-        let c = seen, e = c.contentInsets, px = max(1, button.traitCollection.displayScale)
+        let c = seen, e = c.room(button.traitCollection), px = max(1, button.traitCollection.displayScale)
         var p = Places()
         let edge = c.imagePlacement, beside = !edge.contains(.top) && !edge.contains(.bottom), has = picture.superview != nil || spinner != nil
-        let a = around, line = (c.titleFont.lineHeight * px).rounded(.up) / px, full = spinner != nil ? CGSize(width: line, height: line) : has ? picture.image!.size : .zero, part = CGSize(width: full.width, height: full.height - a.top - a.bottom)
+        let a = around, line = (c.titleFont(button.traitCollection).lineHeight * px).rounded(.up) / px, full = spinner != nil ? CGSize(width: line, height: line) : has ? picture.image!.size : .zero, part = CGSize(width: full.width, height: full.height - a.top - a.bottom)
         let sign = mark.superview == nil ? CGSize.zero : mark.image!.size, signRoom = sign == .zero ? 0 : sign.width + 4
         let limit = (room?.width ?? most) - e.leading - e.trailing - signRoom, gap = has && (words.superview != nil || more.superview != nil) ? c.imagePadding : 0
         let left = beside ? limit - part.width - gap : limit

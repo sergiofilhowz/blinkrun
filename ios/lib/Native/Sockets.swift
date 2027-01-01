@@ -165,3 +165,25 @@ public func _hostName() -> String {
     return String(decoding: all[65..<130].prefix { $0 != 0 }, as: UTF8.self)
 }
 public func _flagsOf(_ file: Int32) -> Int32 { return Int32(system(72, Int(file), 3)) }
+
+/// What the system has counted of a stream: bytes without headers, packets with them, times in seconds.
+public struct _Traffic: Sendable {
+    public var sent: UInt64 = 0, came: UInt64 = 0, again: UInt64 = 0, packetsOut: UInt64 = 0, packetsIn: UInt64 = 0, disordered: UInt64 = 0
+    public var trip = 0.0, varies = 0.0, least = 0.0
+    public init() {}
+}
+public func _traffic(_ s: Int32) -> _Traffic? {
+    var b = [UInt64](repeating: 0, count: 32), n: UInt32 = 256
+    let r = b.withUnsafeMutableBytes { b in withUnsafeMutablePointer(to: &n) { _option(s, 6, 11, b.baseAddress!, $0) } }
+    if r < 0 { return nil }
+    // `struct tcp_info`: what an older system doesn't count stays 0.
+    return b.withUnsafeBytes { b in
+        func small(_ at: Int) -> UInt64 { UInt64(b.load(fromByteOffset: at, as: UInt32.self)) }
+        func large(_ at: Int) -> UInt64 { b.load(fromByteOffset: at, as: UInt64.self) }
+        func time(_ at: Int) -> Double { let t = small(at); return t == UInt64(UInt32.max) ? 0 : Double(t) / 1e6 }
+        var t = _Traffic()
+        (t.again, t.came, t.packetsOut, t.packetsIn, t.disordered) = (large(208), large(128), small(136), small(140), small(224) * small(20))
+        (t.sent, t.trip, t.varies, t.least) = (large(200) - t.again, time(68), time(72), time(148))
+        return t
+    }
+}

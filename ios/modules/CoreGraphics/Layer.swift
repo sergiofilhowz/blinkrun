@@ -21,7 +21,7 @@ extension CGContext {
         list.transform(CGAffineTransform(translationX: 0, y: l.size.height - CGFloat(c.height)))
         c.write(into: drawn)
         // It is px by then, as many as a unit has in the context it was made for. In a page of a file it stays what it was.
-        if makesFile { list.append(drawn) } else { list.image(drawn.image(width: Int((CGFloat(c.width) * c.fine).rounded(.up)), height: Int((CGFloat(c.height) * c.fine).rounded(.up)), scale: c.fine, opaque: false), to: CGRect(x: 0, y: 0, width: c.width, height: c.height), quality: pen.interpolation) }
+        if makesFile { list.append(drawn) } else { list.image(drawn.image(width: Int((CGFloat(c.width) * c.fine).rounded(.up)), height: Int((CGFloat(c.height) * c.fine).rounded(.up)), scale: c.fine, opaque: false), to: CGRect(x: 0, y: 0, width: c.width, height: c.height), by: pen.interpolation.way) }
         list.restore()
         saveGState()
         concatenate(CGAffineTransform(a: r.width / l.size.width, b: 0, c: 0, d: -r.height / l.size.height, tx: r.minX, ty: r.maxY))
