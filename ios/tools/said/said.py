@@ -7,7 +7,10 @@ Each folder here is a question (ios/tools/ask) whose tests fail on purpose. Ever
 Where ours is known to differ, `differs.txt` has the name of the test and why, and a test named there that is the same is told too.
 
 A folder with `printed.txt` instead is about the lines that such tests print, one after the other, with those of XCTest itself among them.
-It has them as `printed` below leaves them: without times, places in memory and the frames of a stack."""
+It has them as `printed` below leaves them: without times, places in memory and the frames of a stack.
+
+A folder with `steps.txt` and a whole `Project/` is about tests of an app's interface: what they print, and the steps that XCUITest tells of,
+as `steps` below leaves them. It has only those that are the same."""
 import difflib
 import json
 import os
@@ -84,24 +87,69 @@ def printed(lines):
     return out
 
 
+# Steps that stand where the one before them does, however deep that is, and those that tell of how Apple's goes about a look at the app.
+FLAT = re.compile(r'(Start Test|Set Up|Tear Down|".*" Alert from|Alert from|Invoking (?!UI inter)|Confirmed succ|Default interr|Added attach|Checking for reports)')
+INNER = re.compile(r"(Interface orientation changed|Collecting debug information|Requesting snapshot|Capturing element debug|Find: |Checking existence of `Button \(Elements matching predicate .user|Terminate )")
+RUNNER = re.compile(r"^(20\d\d-\d\d-\d\d \S+ xcodebuild|objc\[|20\d\d-\d\d-\d\d \d\d:\d\d:\d\d\.\d+.*\[\d+:\d+\])")
+
+
+def steps(lines):
+    """The same of a test of the interface, with its steps from the outermost one on"""
+    out, now = {}, None
+    for line in lines:
+        m = re.search(r"Test Case '-\[\w+\.(\w+) (\w+)\]' started", line)
+        if m:
+            name, n = m[1] + "/" + m[2], 1
+            now = name
+            while now in out:
+                n += 1
+                now = "%s#%d" % (name, n)
+            out[now] = []
+            continue
+        if now is None or RUNNER.match(line):
+            continue
+        over = re.match(r"Test Case '-\[\w+\.%s\]' (passed|failed|skipped)" % now.split("#")[0].replace("/", " "), line)
+        for what, to in ((r"^(\s+)t =\s+[\d.]+s ", r"\1t "), (r"(?:Project)?/\S*/(\w+\.swift)", r"\1"), (r" \(\d+\.\d+ seconds\)\.?", ""), (r"0x[0-9a-f]+", "0x…"),
+                         (r"(pid: |dev\.blinkrun\.probe:)\d+", r"\1N"), (r"20\d\d-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?", "DATE"), (r"(windowContextID: )\d+", r"\1N"),
+                         (r"average: [\d.]+, relative standard deviation: [\d.]+%, values: \[[\d., ]+\]", "average"), (r"(took|after) \d+\.\d+", r"\1 N"),
+                         (r', "kXCTAttachmentLegacySnapshot com\.apple\.dt\.xctest\.element-snapshot"', ""), (r"\{\{[-\d.]+, [-\d.]+\}, \{[-\d.]+, [-\d.]+\}\}", "{{}}")):
+            line = re.sub(what, to, line)
+        if line.strip() or over:
+            out[now].append(line)
+        if over:
+            now = None
+    for name, all_ in out.items():
+        found = [line.startswith("    ") and re.match(r"    t ( *)(.*)", line) for line in all_]
+        least = min((len(m[1]) for m in found if m and not FLAT.match(m[2])), default=0)
+        out[name] = [line if not m else "    t " + ("" if FLAT.match(m[2]) else " " * (len(m[1]) - least)) + m[2] for line, m in zip(all_, found) if not m or not INNER.match(m[2])]
+    return out
+
+
 def compare(folder, ios):
     """How many tests there are, and what is to be said of those that differ"""
-    lines = os.path.join(folder, "printed.txt")
+    lines, read = os.path.join(folder, "printed.txt"), printed
+    if not os.path.exists(lines):
+        lines, read = os.path.join(folder, "steps.txt"), steps
+    wanted = None
+    if os.path.exists(lines):
+        wanted = {part.split("\n", 1)[0]: part.split("\n")[1:] for part in open(lines, encoding="utf-8").read().rstrip("\n")[4:].split("\n### ")}
     q = Question(folder)
     with tempfile.TemporaryDirectory(prefix="said-") as temp:
-        root = os.path.join(temp, "project")
-        generate([q], root, alone=True)
+        root, which = os.path.join(temp, "project"), ["--unit"]
+        if wanted is not None and read is steps:
+            root, which = os.path.join(folder, "Project"), ["--ui"] + sorted({name.split("#")[0] for name in wanted})
+        else:
+            generate([q], root, alone=True)
         env = dict(os.environ, BLINKRUN_NETWORK="off")
-        r = subprocess.run([ios, "test", root, "--unit", "--offline", "-j", "4", "--output", temp + "/result"] + ["--printed"] * os.path.exists(lines), env=env, cwd=temp,
+        r = subprocess.run([ios, "test", root] + which + ["--offline", "-j", "4", "--output", temp + "/result"] + ["--printed"] * (wanted is not None), env=env, cwd=temp,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
         results = temp + "/result/results.json"
         if not os.path.exists(results):
             return 0, ["nothing came of it:", r.stdout.decode(errors="replace")[-2000:]]
-        if os.path.exists(lines):
+        if wanted is not None:
             mine = {}
             for one in json.load(open(results, encoding="utf-8")).values():
-                mine.update(printed(one.get("printed", "").split("\n")))
-            wanted = {part.split("\n", 1)[0]: part.split("\n")[1:] for part in open(lines, encoding="utf-8").read().rstrip("\n")[4:].split("\n### ")}
+                mine.update(read(one.get("printed", "").split("\n")))
         else:
             source = open(os.path.join(folder, "Tests.swift"), encoding="utf-8").read()
             mine = ours(results, shown_names(source))
@@ -155,7 +203,7 @@ def main():
         at = args.index("--ios")
         ios = args[at + 1]
         del args[at:at + 2]
-    names = args or sorted(d for d in os.listdir(HERE) if any(os.path.exists(os.path.join(HERE, d, f)) for f in ("apple.txt", "printed.txt")))
+    names = args or sorted(d for d in os.listdir(HERE) if any(os.path.exists(os.path.join(HERE, d, f)) for f in ("apple.txt", "printed.txt", "steps.txt")))
     bad = count = 0
     for name in names:
         n, out = compare(os.path.join(HERE, name), os.path.abspath(ios))
