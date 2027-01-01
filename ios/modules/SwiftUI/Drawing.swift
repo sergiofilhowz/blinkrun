@@ -256,6 +256,10 @@ extension Box {
             for one in b.own.left { one.write(pen) }
             for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; one.write(pen) }
         case let b as Filling_: b.all.first?.write(pen)
+        case let b as Inset where b.isBar:
+            b.own.write(pen)
+            pen.live { [weak b] in b?.veil($0) }
+            for one in b.bar { one.write(pen) }
         case let b as HostedBox: b.lent(pen) { $0.live { [weak b] in b?.view.layer.write(into: $0.list, scale: $0.scale) } }
         case let b as ScrollNode.ScrollBox:
             // Its ground goes on under the edges of the screen, on its way too.
@@ -347,6 +351,7 @@ extension Marked {
         }
         switch name {
         case "hidden": break
+        case "matchedTransitionSource": pen.live { [weak self] in if let self, v[0] as? ZoomKey != ZoomSource.away || ZoomSource.away == nil { own.write($0) } }
         case "glassPool": let near = number(0); pen.live { [own] in $0.one { pen in GlassPool.draw(into: pen.list, spacing: near) { var p = pen; p.list = $0; own.write(p) } } }
         case "glassUnion":
             guard let pool = list.follower as? GlassPool, let id = v[0] as? [AnyHashable] else { return own.write(pen) }

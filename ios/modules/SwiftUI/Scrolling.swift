@@ -18,6 +18,7 @@ final class HostingScrollView: UIScrollView {
         // A field that stays under a large title goes up with it, and a finger has to find it there.
         if let n = node as? ScrollNode, n.env.told("drawer") == Seek.At.under, n.env.told("largeTitle") == true { n.host?.unplaced() }
         node?.host?.scrolled()
+        (node as? ListNode)?.index?.stands(in: self)
         if let t: WeakNode = node?.env.told("shrinks") { (t.node as? any Shrinking)?.scrolled(self) }
     }
     /// What is in it, as it was last put in its place.
@@ -51,6 +52,7 @@ final class HostingScrollView: UIScrollView {
     override var part: AskedPart? { AskedPart(node is ListNode ? .collectionView : .scrollView, byPlace: !(node is ListNode)) }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
+        if let i = (node as? ListNode)?.index, i.superview === self, i.frame.contains(p) { return i }
         return top?.under(p, self, event) ?? self
     }
     override var isMultipleTouchEnabled: Bool { get { true } set {} }
