@@ -10,7 +10,7 @@ extension UIInterfaceOrientation {
 }
 extension Phone {
     /// How the app stands on the screen.
-    nonisolated(unsafe) static var way = UIInterfaceOrientation.portrait
+    nonisolated(unsafe) static var way = MainActor.assumeIsolated { Turning.first }
     var isLying: Bool { Self.way.isLandscape }
     /// The screen as the app has it.
     var screen: CGSize { isLying ? CGSize(width: size.height, height: size.width) : size }
@@ -18,13 +18,17 @@ extension Phone {
 
 @MainActor enum Turning {
     /// How the phone is held.
-    private(set) static var held = UIDeviceOrientation.portrait
-    /// How many want to hear of it
-    static var listeners = 0
+    private(set) static var held = ProcessInfo.processInfo.environment["BLINKRUN_HELD"].flatMap(Int.init).flatMap(UIDeviceOrientation.init) ?? .portrait
+    /// How an app opens: as the phone is held then, if it may
+    fileprivate static var first: UIInterfaceOrientation { let all = said.subtracting(.portraitUpsideDown); return order(nil).first { all.contains($0.mask) } ?? .portrait }
+    private static func order(_ now: UIInterfaceOrientation?) -> [UIInterfaceOrientation] { [UIInterfaceOrientation(held: held), now, .portrait, .landscapeRight, .landscapeLeft].compactMap { $0 } }
+    /// How many want to hear of it. The system is one.
+    static var listeners = 1
+    private static var isHeard: Bool { listeners > 0 }
     static func hold(_ o: UIDeviceOrientation) {
         guard o != held, o != .unknown else { return }
         held = o
-        if listeners > 0 { NotificationCenter.default.post(name: UIDevice.orientationDidChangeNotification, object: UIDevice.current) }
+        if isHeard { NotificationCenter.default.post(name: UIDevice.orientationDidChangeNotification, object: UIDevice.current) }
         settle()
     }
 
@@ -48,8 +52,7 @@ extension Phone {
     static func settle(wanted: UIInterfaceOrientationMask? = nil, animated: Bool = true) {
         let w = UIApplication.shared.keyWindow ?? UIWindow.seen.first, all = ways(w), may = wanted.map { all.intersection($0) } ?? all
         guard !may.isEmpty else { return }
-        let order: [UIInterfaceOrientation?] = [UIInterfaceOrientation(held: held), Phone.way, .portrait, .landscapeRight, .landscapeLeft]
-        if let new = order.lazy.compactMap({ $0 }).first(where: { may.contains($0.mask) }) { turn(to: new, animated) }
+        if let new = order(Phone.way).first(where: { may.contains($0.mask) }) { turn(to: new, animated) }
     }
     private static func turn(to new: UIInterfaceOrientation, _ animated: Bool) {
         let old = Phone.way
@@ -58,7 +61,7 @@ extension Phone {
         Phone.way = new
         let screen = UIScreen.main.bounds, angle: CGFloat = quarter ? (new == .landscapeRight || old == .landscapeLeft ? .pi / 2 : -.pi / 2) : .pi
         for w in windows where w.windowScene != nil {
-            let moves = Coordinator(w, lasts: quarter ? 0.4 : 0.8, turn: CGAffineTransform(rotationAngle: angle), animated), size = w.frame == was ? screen.size : w.frame.size
+            let moves = Coordinator(w, lasts: quarter ? 0.3 : 0.6, turn: CGAffineTransform(rotationAngle: angle), animated), size = w.frame == was ? screen.size : w.frame.size
             func each(_ f: (UIViewController) -> Void) { var at = w.rootViewController; while let c = at { f(c); at = c.over } }
             if quarter {
                 let traits = UIScreen.main.traitCollection

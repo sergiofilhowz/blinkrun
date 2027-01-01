@@ -33,11 +33,12 @@ extension Box {
                     p.accessibilityLabel = SymbolWords.low(n)
                     if Symbol.isKnown(n + ".fill") { p.more!.symbol = n + ".fill"; p.accessibilityLabel = SymbolWords.low(n + ".fill") }
                 }
-                t.more = AskedPart(.button, pictures, symbol: (b.node as? any Tabbed)?.isNamed(i) == true ? given : nil)
+                t.more = AskedPart(.button, pictures, symbol: (b.node as? any Tabbed)?.isNamed(i) == true && b.env.verticalSizeClass != .compact ? given : nil)
             }
             var whole = frame
             whole.origin.y = row.frame.minY
-            whole.size.height = 83
+            whole.size.height = b.env.verticalSizeClass == .compact ? 64 : 83
+            if b.env.verticalSizeClass == .compact, let all = b.canvas?.view.bounds { (whole.origin.x, whole.size.width) = (all.minX, all.width) }
             return [piece(.other, in: b.own.spoken() + [piece(.tabBar, "Tab Bar", at: seen(whole), in: tabs)])]
         case let b as PagesBox:
             let n = b.dots(), at = b.at
@@ -221,8 +222,9 @@ extension Marked {
                 $0.accessibilityLabel = words(values[0]) ?? "Search"
                 $0.accessibilityValue = field?.text
                 // At the top it is the glass, at the bottom what is within it.
-                var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field }, frame: { let high: CGFloat = frame.midY < (canvas?.view.window?.bounds.midY ?? 0) ? 44 : 28; return CGRect(x: frame.minX, y: frame.midY - high / 2, width: frame.width, height: high) }())
+                var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field }, frame: { let high: CGFloat = frame.midY < (env.verticalSizeClass == .compact ? 110 : canvas?.view.window?.bounds.midY ?? 0) ? 44 : 28; return CGRect(x: frame.minX, y: frame.midY - high / 2, width: frame.width, height: high) }())
                 (p.placeholder, p.hasFocus) = ($0.accessibilityLabel, field?.isFirstResponder == true)
+                for case let wipe as Voiced in all where wipe.accessibilityLabel == "Clear text" { wipe.more?.frame = seen(CGRect(x: frame.maxX - 33.333, y: frame.midY - 10.333, width: 20, height: 20)) }
                 $0.more = p
             }]
         case "worth":

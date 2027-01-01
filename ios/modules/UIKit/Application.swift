@@ -14,7 +14,7 @@ public nonisolated struct Phone: Sendable {
     /// Apple's simulator gives the name it has itself.
     public var name = getenv("SIMULATOR_DEVICE_NAME").map { String(cString: $0) } ?? "iPhone", model = "iPhone", machine = "iPhone18,3", idiom = UIUserInterfaceIdiom.phone, system = "27.2", size = CGSize(width: 402, height: 874), scale: CGFloat = 3, frames = 120
     /// What the island and the home bar take.
-    public var safeArea: UIEdgeInsets { isLying ? UIEdgeInsets(top: 20, left: 62, bottom: 20, right: 62) : UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0) }
+    public var safeArea: UIEdgeInsets { isLying ? UIEdgeInsets(top: 0, left: 62, bottom: 20, right: 62) : UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0) }
     public var statusBar: CGFloat { isLying ? 0 : 54 }
     public init() {}
     nonisolated(unsafe) public static var current = Phone()
@@ -351,7 +351,7 @@ extension UIApplication {
         becomeKey()
         NotificationCenter.default.post(name: UIWindow.didBecomeKeyNotification, object: self)
     }
-    open func makeKeyAndVisible() { isHidden = false; makeKey(); layoutIfNeeded() }
+    open func makeKeyAndVisible() { isHidden = false; makeKey(); layoutIfNeeded(); if windowScene != nil { Turning.settle(animated: false) } }
     open func becomeKey() {}
     open func resignKey() { isKeyWindow = false; NotificationCenter.default.post(name: UIWindow.didResignKeyNotification, object: self) }
     var ownHolds: [Any] = [], ownLate: [Any] = []

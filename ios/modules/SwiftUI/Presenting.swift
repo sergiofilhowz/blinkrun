@@ -81,7 +81,7 @@ final class Presents: Doing {
             c.view.layoutIfNeeded()
             let how = (c.view as? HostView)?.host.said(["presentationCompactAdaptation"])["presentationCompactAdaptation"]?[0] as? PresentationAdaptation
             c.modalPresentationStyle = how?.own == 2 || how?.own == 1 ? .popover : how?.own == 4 ? .fullScreen : .pageSheet
-            if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)) }
+            if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
         }
         from.present(c, animated: true)
         c.dress()
@@ -111,6 +111,8 @@ extension Node {
         for b in boxes { if let c = b.canvas?.view { r = r.union(c === v ? b.frame : c.convert(b.frame, to: v)) } }
         return r
     }
+    /// The same, wherever that is by then.
+    func followed(in v: UIView) -> () -> CGRect { { [weak self, weak v] in guard let self, let v else { return .null }; return self.reach(in: v) } }
 }
 extension Host {
     /// What modifiers of these names say, the outermost of each; those in the rows of a list aren't asked.
@@ -157,7 +159,7 @@ final class Alerts: Doing {
         func look(_ n: Node) { if let p = n as? any Pressed { all.append(p) } else { n.kids.forEach(look) } }
         look(buttons!)
         fields(buttons!).forEach { c.add($0.field) }
-        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect) = (h.view, node.reach(in: h.view)) }
+        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect) = (h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
         for p in all {
             let name = p.boxes.flatMap { $0.spoken() }.compactMap(\.accessibilityLabel).joined(separator: " ")
             let a = UIAlertAction(title: name, style: p.role == .cancel ? .cancel : p.role == .destructive ? .destructive : .default) { [weak self] _ in self?.alert = nil; p.fire(); on.wrappedValue = false }

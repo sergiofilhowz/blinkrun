@@ -176,18 +176,21 @@ class ScrollNode: OneNode, Scrolls {
         }
         override func place(_ g: Ground) { (scroll?.scroll as? HostingScrollView)?.last = own; scroll?.place(own, frame, g, by: self) { self.inner($0) } }
     }
+    /// What is free at its sides is part of what is in it.
+    func keeps(_ left: CGFloat, _ right: CGFloat) -> Bool { false }
     private func place(_ own: Box, _ frame: CGRect, _ g: Ground, by box: Box, _ inner: (ProposedViewSize) -> ProposedViewSize) {
         // It lies on whole px.
         let k = max(1, env.displayScale), edges = [frame.minX, frame.minY, frame.maxX, frame.maxY].map { $0.isFinite ? ($0 * k).rounded() / k : $0 }
         let frame = CGRect(x: edges[0], y: edges[1], width: edges[2] - edges[0], height: edges[3] - edges[1])
-        let room = bled(frame, g, axes.contains(.vertical) ? [.top, .bottom] : [.leading, .trailing])
+        let room = bled(frame, g, self is any Listing ? .all : axes.contains(.vertical) ? [.top, .bottom] : [.leading, .trailing])
         box.surround(view, g)
         g.canvas.add(view, room, g)
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
         let had = tall, went = view.contentOffset.y + view.contentInset.top - view.drawer
         view.drawer = drawer
         tall = env.told("largeTitle") == true && axes.contains(.vertical) && frame.minY - room.minY > ScreenBox.tall ? ScreenBox.tall : 0
-        let under = UIEdgeInsets(top: frame.minY - room.minY + margins.top + drawer, left: frame.minX - room.minX + margins.leading, bottom: room.maxY - frame.maxY + margins.bottom, right: room.maxX - frame.maxX + margins.trailing)
+        let inside = keeps(frame.minX - room.minX, room.maxX - frame.maxX)
+        let under = UIEdgeInsets(top: frame.minY - room.minY + margins.top + drawer, left: (inside ? 0 : frame.minX - room.minX) + margins.leading, bottom: room.maxY - frame.maxY + margins.bottom, right: (inside ? 0 : room.maxX - frame.maxX) + margins.trailing)
         let was = (offset: view.contentOffset, inset: view.contentInset, size: view.contentSize, bounds: lastRoom), seen = CGSize(width: room.width - under.left - under.right, height: room.height - under.top + drawer - under.bottom)
         let q = inner(ProposedViewSize(seen)), s = own.size(q)
         let size = CGSize(width: max(s.width, axes.contains(.horizontal) ? 0 : seen.width), height: max(s.height, axes.contains(.vertical) ? 0 : seen.height))

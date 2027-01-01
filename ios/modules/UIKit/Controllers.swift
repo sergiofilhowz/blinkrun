@@ -154,6 +154,8 @@ import CoreGraphics
     private func enters(_ c: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
         let window = view.window, moves = animated && UIView.areAnimationsEnabled && window?.isHidden == false
         var swing: Swing?
+        // It may ask for the phone to be held another way.
+        if c.hides, window?.windowScene != nil { Turning.settle() }
         // What fills the screen leaves nothing to be seen of this one.
         let left = c.hides ? parts(moves) : {}
         let there = c.coming(moves) {
@@ -198,6 +200,7 @@ import CoreGraphics
             away.last!()
             over = nil
             for c in all { (c.passage, c.from, c.over) = (.stands, nil, nil) }
+            if all[0].hides, view.window?.windowScene != nil { Turning.settle() }
             completion?()
             all.forEach { $0.passed() }
         }
@@ -355,7 +358,10 @@ extension UIAdaptivePresentationControllerDelegate {
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {}
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
-@MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController { open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
+@MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController {
+    /// Where what it comes from is now, if that is known better than the rectangle it was given
+    @_spi(Modules) public var follows: (() -> CGRect)?
+    open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
 @MainActor @preconcurrency public protocol UISheetPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {
     func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ c: UISheetPresentationController)
 }

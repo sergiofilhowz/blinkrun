@@ -205,17 +205,25 @@ import CoreGraphics
         let one = max(94, widest.rounded(.up) + 56)
         return (one, min(one - 8, n > 1 ? (352 - one) / (n - 1) : one))
     }
+    /// On a phone that lies on its side a name is beside its picture, and a tab is as wide as the two of them.
+    public static let tabPictureLying = Symbol.Look(size: 17.2, weight: UIFont.Weight.regular.rawValue, scale: .medium)
+    public static func tab(lying name: String, _ picture: CGFloat?) -> CGFloat {
+        let font = UIFont.systemFont(ofSize: 12), wide = NSAttributedString(string: name, attributes: [.font: font]).lines(font: font).size.width
+        return (picture.map { $0 + 8 } ?? 0) + (wide * 3).rounded(.up) / 3 + 18
+    }
     /// What lies under the one that shows
     public static func tabOn(into list: DisplayList, _ r: CGRect, dark: Bool) {
         list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [1.137, 0, 0, 0, -0.204, 0, 1.137, 0, 0, -0.204, 0, 0, 1.137, 0, -0.204, 0, 0, 0, 1, 0])], in: capsule(r))
     }
     static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, _ name: String, badge: String?, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, badge ground: CGColor, scale: CGFloat) {
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        if let picture { let s = picture.size; picture.write(into: list, in: CGRect(x: px(r.midX - s.width / 2), y: px(tabMiddle - s.height / 2), width: s.width, height: s.height), tint: picture.renderingMode == .alwaysOriginal ? nil : ink) }
+        let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies ? r.midY : tabMiddle
+        if let picture { let s = picture.size; picture.write(into: list, in: CGRect(x: px(across - s.width / 2), y: px(down - s.height / 2), width: s.width, height: s.height), tint: picture.renderingMode == .alwaysOriginal ? nil : ink) }
         func line(_ t: String, _ f: UIFont, _ c: CGColor, middle: CGPoint) { let s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: r.width, atMost: 1, font: f); s.write(l, at: CGPoint(x: px(middle.x - l.size.width / 2), y: px(middle.y - l.size.height / 2)), font: f, color: c, into: list) }
-        line(name, own ?? .systemFont(ofSize: 10, weight: on ? .semibold : .medium), words, middle: CGPoint(x: r.midX, y: 40.5))
+        let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 6
+        line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: lies ? CGPoint(x: (from + r.maxX - 12) / 2, y: r.midY) : CGPoint(x: r.midX, y: 40.5))
         if let badge {
-            let f = UIFont.systemFont(ofSize: 12, weight: .medium), w = max(18.333, NSAttributedString(string: badge, attributes: [.font: f]).size().width + 8), b = CGRect(x: px(r.midX + 11.83), y: 2, width: w, height: 18.333)
+            let f = UIFont.systemFont(ofSize: 12, weight: .medium), w = max(18.333, NSAttributedString(string: badge, attributes: [.font: f]).size().width + 8), b = CGRect(x: px(across + (lies ? 5 : 11.83)), y: lies ? -2 : 2, width: w, height: 18.333)
             list.fill(capsule(b), .color(ground))
             line(badge, f, CGColor(gray: 1, alpha: 1), middle: CGPoint(x: b.midX, y: b.midY))
         }

@@ -155,18 +155,35 @@ final class TabsBox: Box {
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     override func place(_ g: Ground) {
         let end = g.whole.maxY > frame.maxY && abs(g.safe.maxY - frame.maxY) < 0.5 ? g.whole.maxY : frame.maxY
+        // How much of the screen the row keeps
+        let up: CGFloat = env.verticalSizeClass == .compact ? 64 : 83
         var room = frame, g2 = g
-        if row != nil { room.size.height = max(0, min(frame.maxY, end - 83) - frame.minY); g2.safe.size.height = room.maxY - g.safe.minY; if g.own != nil { g2.own = max(room.maxY, end - 83) } }
+        if row != nil { room.size.height = max(0, min(frame.maxY, end - up) - frame.minY); g2.safe.size.height = room.maxY - g.safe.minY; if g.own != nil { g2.own = max(room.maxY, end - up) } }
         let p = ProposedViewSize(room.size), s = own.size(p)
         own.put(CGPoint(x: room.midX - s.width / 2, y: room.midY - s.height / 2), p, g2, by: self)
-        if let row { let p = ProposedViewSize(width: frame.width - 42, height: nil), s = row.size(p); row.put(CGPoint(x: frame.midX - s.width / 2, y: end - 83), p, g, by: self) }
+        if let row { let p = ProposedViewSize(width: frame.width - 42, height: nil), s = row.size(p); row.put(CGPoint(x: frame.midX - s.width / 2, y: end - up), p, g, by: self) }
     }
 }
 /// The row itself: 62 high, each tab as wide as its name asks, and all of them no wider than the screen lets.
 struct TabRow: View {
     let faces: [TabFace], at: Int, tint: Color, pick: (Int) -> Void
     @Environment(\.colorScheme) private var scheme
-    var body: some View {
+    @Environment(\.verticalSizeClass) private var tall
+    var body: some View { if tall == .compact { lying } else { standing } }
+    /// The name of a tab beside its picture, and each as wide as they are
+    private var lying: some View {
+        HStack(spacing: 4) {
+            ForEach(faces.indices, id: \.self) { i in
+                Button { pick(i) } label: { LyingTabFaceView(face: faces[i], on: i == at, tint: tint) }
+                    .buttonStyle(QuietButtonStyle())
+                    .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: scheme == .dark) } } }
+                    .accessibilityLabel(faces[i].words).accessibilityAddTraits(i == at ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
+    }
+    @ViewBuilder private var standing: some View {
         let (one, step) = Looks.tabs(faces.map(\.words)), dark = scheme == .dark
         HStack(spacing: step - one) {
             ForEach(faces.indices, id: \.self) { i in
@@ -178,6 +195,23 @@ struct TabRow: View {
         }
         .padding(4)
         .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
+    }
+}
+struct LyingTabFaceView: View {
+    let face: TabFace, on: Bool, tint: Color
+    private var picture: UIImage? { face.picture.flatMap { let c = UIImage.SymbolConfiguration(pointSize: Looks.tabPictureLying.size); return UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0, withConfiguration: c) } }
+    var body: some View {
+        let size = picture?.size, wide = Looks.tab(lying: face.words, size?.width)
+        HStack(spacing: 8) {
+            if let p = face.picture, let size {
+                Color.clear.frame(width: size.width, height: size.height)
+                    .overlay { Image(systemName: p).symbolVariant(.fill).font(.system(size: Looks.tabPictureLying.size)).imageScale(.medium) }
+                    .overlay(alignment: .topTrailing) { if let b = face.badge { TabBadge(words: b).fixedSize().offset(x: 12, y: -9) } }
+            }
+            Text(verbatim: face.words).font(.system(size: 12, weight: on ? .semibold : .regular)).fixedSize().frame(width: wide - 18 - (size.map { $0.width + 8 } ?? 0))
+        }
+        .foregroundStyle(on ? tint : Color(uiColor: .label))
+        .padding(.leading, 6).padding(.trailing, 12).frame(height: 36)
     }
 }
 struct TabFaceView: View {
