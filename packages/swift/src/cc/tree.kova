@@ -245,6 +245,12 @@ struct Label {
     addressed: bool,
 }
 
+// A type that was declared somewhere, and by which reading of it
+struct Before {
+    chunk: u32,
+    type: u32,
+}
+
 // A local name that hides another until its block ends
 struct Shadow {
     name: u32,
@@ -292,6 +298,8 @@ pub struct World {
     pub in_swift: bool,
     // ---- the function that is read ----
     shadows: List<Shadow>,
+    // The types that were declared, by place and name
+    places: Map<u64, Before>,
     depth: u32,
     locals: List<u32>,
     labels: List<Label>,
@@ -358,6 +366,7 @@ pub fn World.new() World {
         library_module: "",
         in_swift: false,
         shadows: List<Shadow>.new(),
+        places: Map<u64, Before>.new(),
         depth: 0,
         locals: List<u32>.new(),
         labels: List<Label>.new(),
