@@ -4,7 +4,8 @@ import Native
 //
 // UNMEASURED, as nothing is announced from a Mac for it: when a browser says that it is ready and what it has found (at once, and all that
 // is there together); which interfaces a result has (none but the loopback is used); that a connection to a service that isn't there
-// stays `preparing` until it is; that a listener which is cancelled doesn't say that its name is gone.
+// stays `preparing` until it is; that a listener which is cancelled doesn't say that its name is gone; that a service goes a second after
+// that was said (RFC 6762, and so MultipeerConnectivity does it there).
 
 /// What is said of a service: keys, each with a text, with bytes, with nothing after its `=`, or without one.
 public struct NWTXTRecord: Collection, Hashable, Sendable, CustomDebugStringConvertible {

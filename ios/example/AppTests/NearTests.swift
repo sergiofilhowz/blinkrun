@@ -105,6 +105,36 @@ import XCTest
         look.stopBrowsingForPeers()
         a.session.disconnect()
     }
+    /// What each of two hears, in the order of Apple's simulator.
+    func testWhatTwoPeersHearInWhichOrder() throws {
+        final class Log: @unchecked Sendable { var all: [String] = [], over: XCTestExpectation? }
+        final class One: NSObject, MCSessionDelegate, MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDelegate, @unchecked Sendable {
+            let id: MCPeerID, session: MCSession, log: Log
+            init(_ n: String, _ l: Log) { id = MCPeerID(displayName: n); session = MCSession(peer: id, securityIdentity: nil, encryptionPreference: .none); log = l; super.init(); session.delegate = self }
+            private func say(_ t: String) { log.all.append("\(id.displayName): \(t)") }
+            func session(_ s: MCSession, peer p: MCPeerID, didChange state: MCSessionState) { say("\(p.displayName) \(state.rawValue) of \(s.connectedPeers.count) main \(Thread.isMainThread)"); if state == .connected { log.over?.fulfill() } }
+            func session(_ s: MCSession, didReceive d: Data, fromPeer p: MCPeerID) { say("got \(d.count) of \(p.displayName)"); log.over?.fulfill() }
+            func session(_ s: MCSession, didReceive: InputStream, withName n: String, fromPeer: MCPeerID) {}
+            func session(_ s: MCSession, didStartReceivingResourceWithName n: String, fromPeer: MCPeerID, with: Progress) {}
+            func session(_ s: MCSession, didFinishReceivingResourceWithName n: String, fromPeer: MCPeerID, at u: URL?, withError e: (any Error)?) {}
+            func advertiser(_ a: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer p: MCPeerID, withContext c: Data?, invitationHandler f: @escaping (Bool, MCSession?) -> Void) { say("invited by \(p.displayName) \(c?.count ?? -1)"); f(true, session) }
+            func browser(_ b: MCNearbyServiceBrowser, foundPeer p: MCPeerID, withDiscoveryInfo i: [String: String]?) { say("found \(p.displayName) \(i ?? [:])"); b.invitePeer(p, to: session, withContext: Data([1, 2]), timeout: 10) }
+            func browser(_ b: MCNearbyServiceBrowser, lostPeer p: MCPeerID) { say("lost \(p.displayName)"); log.over?.fulfill() }
+        }
+        let log = Log(), a = One("Ann", log), b = One("Ben", log)
+        let out = MCNearbyServiceAdvertiser(peer: b.id, discoveryInfo: ["v": "1"], serviceType: "blink-test"), look = MCNearbyServiceBrowser(peer: a.id, serviceType: "blink-test")
+        func waits(_ n: Int, _ body: () throws -> Void) rethrows { let e = expectation(description: "over"); e.expectedFulfillmentCount = n; log.over = e; try body(); wait(for: [e], timeout: 10); log.over = nil }
+        (out.delegate, look.delegate) = (b, a)
+        waits(2) { out.startAdvertisingPeer(); look.startBrowsingForPeers() }
+        try waits(1) { try a.session.send(Data([1, 2, 3]), toPeers: a.session.connectedPeers, with: .reliable) }
+        waits(1) { out.stopAdvertisingPeer(); b.session.disconnect() }
+        func of(_ n: String) -> [String] { log.all.filter { $0.hasPrefix(n) } }
+        XCTAssertEqual(of("Ann"), ["Ann: found Ben [\"v\": \"1\"]", "Ann: Ben 1 of 0 main false", "Ann: Ben 2 of 1 main false", "Ann: Ben 0 of 0 main false", "Ann: lost Ben"])
+        XCTAssertEqual(of("Ben"), ["Ben: invited by Ann 2", "Ben: Ann 1 of 0 main false", "Ben: Ann 2 of 1 main false", "Ben: got 3 of Ann", "Ben: Ann 0 of 0 main false"])
+        XCTAssertEqual(log.all.suffix(3), ["Ben: Ann 0 of 0 main false", "Ann: Ben 0 of 0 main false", "Ann: lost Ben"])
+        XCTAssertEqual([a.session.connectedPeers, b.session.connectedPeers], [[], []])
+        look.stopBrowsingForPeers()
+    }
     private func join(_ a: Peer, _ others: [Peer]) -> (MCNearbyServiceBrowser, [MCNearbyServiceAdvertiser]) {
         let look = MCNearbyServiceBrowser(peer: a.id, serviceType: "blink-test"), out = others.map { MCNearbyServiceAdvertiser(peer: $0.id, discoveryInfo: nil, serviceType: "blink-test") }
         look.delegate = a
@@ -133,7 +163,10 @@ import XCTest
         o.close()
         wait(for: [a.heard!], timeout: 10)
         XCTAssertEqual(a.got.last, "song of Ben: 200000")
-        XCTAssertThrowsError(try a.session.send(Data(), toPeers: [MCPeerID(displayName: "Nobody")], with: .reliable)) { XCTAssertEqual(($0 as? MCError)?.code, .notConnected) }
+        XCTAssertThrowsError(try a.session.send(Data(), toPeers: [MCPeerID(displayName: "Nobody")], with: .reliable)) { e in
+            let e = e as NSError
+            XCTAssertEqual([e.domain, "\(e.code)", e.localizedDescription], ["MCSession", "1", "Peers (\n    Nobody\n) not connected"])
+        }
         b.left = expectation(description: "left")
         a.session.disconnect()
         wait(for: [b.left!], timeout: 10)

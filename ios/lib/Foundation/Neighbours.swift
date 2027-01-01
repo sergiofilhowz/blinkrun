@@ -19,6 +19,7 @@ public struct _Offer: Hashable, Sendable {
     }
     /// The local net is the only one there is.
     public static func isNear(_ domain: String?) -> Bool { ["", "local", "local."].contains(domain?.lowercased() ?? "") }
+    fileprivate var key: [String] { [name.lowercased(), type.lowercased()] }
     fileprivate func isAt(_ type: String) -> Bool { self.type.lowercased() == type }
 }
 
@@ -26,7 +27,8 @@ public enum _Nearby {
     public enum Event { case came(_Offer), changed(_Offer, _Offer), went(_Offer) }
     private struct Look { let type: String, heard: ([Event]) -> Void }
     nonisolated(unsafe) private static var last: UInt64 = 0, offers: [UInt64: _Offer] = [:], coming: Set<UInt64> = [], others: [UInt16: Other] = [:], looks: [UInt64: Look] = [:]
-    nonisolated(unsafe) private static var air: _Air?, door: Door?
+    nonisolated(unsafe) private static var air: _Air?, door: Door?, leaving: [[String]: Gone] = [:]
+    private final class Gone { let offer: _Offer, who: Set<UInt64>; init(_ o: _Offer, _ w: Set<UInt64>) { (offer, who) = (o, w) } }
 
     /// Offers a service, under a name with a number after it if there is one of that name; where that isn't allowed, `done` hears nil.
     public static func offer(_ o: _Offer, renames: Bool, _ done: @escaping (_Offer?) -> Void) -> UInt64 {
@@ -86,10 +88,33 @@ public enum _Nearby {
         return found
     }
 
+    /// That one has gone is heard a second later, as in every local net (RFC 6762, 10.1): whoever is back by then never went.
     private static func tell(_ all: [Event]) {
-        for l in looks.values {
-            let own = all.filter { e in switch e { case .came(let o), .changed(_, let o), .went(let o): o.isAt(l.type) } }
+        for (n, l) in looks {
+            let own = all.compactMap { (e: Event) -> Event? in
+                switch e {
+                case .changed(_, let o): return o.isAt(l.type) ? e : nil
+                case .came(let o):
+                    guard o.isAt(l.type) else { return nil }
+                    if let was = leaving[o.key], was.who.contains(n) { return was.offer == o ? nil : .changed(was.offer, o) }
+                    return e
+                case .went: return nil
+                }
+            }
             if !own.isEmpty { l.heard(own) }
+        }
+        for case .came(let o) in all { leaving[o.key] = nil }
+        for case .went(let o) in all {
+            let who = Set(looks.filter { o.isAt($0.value.type) }.keys)
+            if who.isEmpty { continue }
+            let g = Gone(o, who)
+            leaving[o.key] = g
+            _ = _spawn {
+                _rest(until: _now(0) + 1_000_000_000)
+                guard leaving[o.key] === g else { return }
+                leaving[o.key] = nil
+                for (n, l) in looks where g.who.contains(n) { l.heard([.went(o)]) }
+            }
         }
     }
     /// Says something to all programs of this machine; false if none can be reached.

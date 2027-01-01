@@ -5,10 +5,11 @@ import Network
 // Phones near each other. Near are the programs that run on this machine at the same time, and the parts of one program: they find and
 // reach each other over 127.0.0.1, and nothing of it leaves the machine. Begun without a network, a program finds only its own.
 //
-// In which order and on which queue Apple's says what is from its documentation, and wasn't compared with a phone: see UNMEASURED below.
+// As on Apple's simulator: who was invited and who invites hear `connecting` once that was accepted, and `connectedPeers` has the other
+// from `connected` on; the one who calls `disconnect` hears `notConnected` first, then the other; a session's delegate isn't called on the
+// main thread; that an advertiser has gone is heard after that.
 //
-// UNMEASURED: the delegates of an advertiser and a browser are called on the main queue, a session's on one of its own; who calls
-// `disconnect` hears `notConnected` of each peer too; who is declined, or waits too long, hears `notConnected` without a `connecting`;
+// UNMEASURED, from the documentation: the delegates of an advertiser and a browser are called on the main queue; who is declined, or waits too long, hears `notConnected` without a `connecting`;
 // a browser isn't told of an advertiser with its own peer; what the errors say, and what the sheet and the question look like.
 
 /// A phone, or whoever speaks for one. Two are the same if one came from the other, by whatever way: not by the name.
