@@ -1449,6 +1449,9 @@ IN_A_ROW modules_CoreGraphics_Inks_swift[] = {
 IN_A_ROW modules_CoreGraphics_Image_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Image.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreGraphics_Heic_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Heic.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreGraphics_Fax_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Fax.swift" suffix(,)
 10};
@@ -3631,6 +3634,7 @@ static const struct {
     {"modules/CoreGraphics/Corners.swift", modules_CoreGraphics_Corners_swift, sizeof modules_CoreGraphics_Corners_swift - 1},
     {"modules/CoreGraphics/DisplayList.swift", modules_CoreGraphics_DisplayList_swift, sizeof modules_CoreGraphics_DisplayList_swift - 1},
     {"modules/CoreGraphics/Fax.swift", modules_CoreGraphics_Fax_swift, sizeof modules_CoreGraphics_Fax_swift - 1},
+    {"modules/CoreGraphics/Heic.swift", modules_CoreGraphics_Heic_swift, sizeof modules_CoreGraphics_Heic_swift - 1},
     {"modules/CoreGraphics/Image.swift", modules_CoreGraphics_Image_swift, sizeof modules_CoreGraphics_Image_swift - 1},
     {"modules/CoreGraphics/Inks.swift", modules_CoreGraphics_Inks_swift, sizeof modules_CoreGraphics_Inks_swift - 1},
     {"modules/CoreGraphics/Kinds.swift", modules_CoreGraphics_Kinds_swift, sizeof modules_CoreGraphics_Kinds_swift - 1},
