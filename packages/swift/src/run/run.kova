@@ -603,6 +603,9 @@ fn (r: mut Runner)->make_c(number: u32, io: std::Io) u64!std::IoError {
     for one in r.m.w.c.places_made() {
         r.marks->push(code::Mark{ from: one.from, node: one.node | IN_C })
     }
+    if !r.m.w.c.is_of_library(number) {
+        raw::may_turn_anywhere(at, at + size)
+    }
     if !r.own_c && !r.m.w.c.is_of_library(number) {
         r.own_c = true
         r->mind_turns()
