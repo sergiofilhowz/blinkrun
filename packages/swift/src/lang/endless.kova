@@ -46,18 +46,36 @@ pub fn (w: mut Program)->check_endless(modules: []u32) {
 fn (w: mut Program)->check_loose(list: u32) {
     for i in 0..<w.p.tree.count(list) {
         let item: u32 = w.p.tree.item(list, i)
-        match w.node(item).kind {
-            Nk.Import, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.Extension => {}
-            Nk.TypeAlias, Nk.Function, Nk.Macro, Nk.Var, Nk.Operator, Nk.PrecedenceGroup => {}
-            Nk.Missing, Nk.MacroUse => {}
-            Nk.If, Nk.Guard, Nk.While, Nk.Repeat, Nk.For, Nk.Switch, Nk.Do, Nk.Defer => {
-                w->problem(item, "statements are not allowed at the top level")
-            }
-            Nk.Return, Nk.Throw, Nk.Break, Nk.Continue, Nk.Labeled, Nk.Fallthrough, Nk.Yield => {
-                w->problem(item, "statements are not allowed at the top level")
-            }
-            _ => w->problem(item, "expressions are not allowed at the top level")
+        let said: String = w.said_loose(item)
+        if said != "" {
+            w->problem(item, "${said} are not allowed at the top level")
         }
+    }
+}
+
+// Whether a file has statements besides what it declares.
+pub fn (w: Program).has_statements(file: usize) bool {
+    for item in w.p.tree.items(w.node(w.files[file].block).a) {
+        if w.said_loose(item) != "" {
+            return true
+        }
+    }
+    return false
+}
+
+// What something at the top of a file is where it declares nothing, or "".
+fn (w: Program).said_loose(item: u32) String {
+    match w.node(item).kind {
+        Nk.Import, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.Extension => return ""
+        Nk.TypeAlias, Nk.Function, Nk.Macro, Nk.Var, Nk.Operator, Nk.PrecedenceGroup => return ""
+        Nk.Missing, Nk.MacroUse => return ""
+        Nk.If, Nk.Guard, Nk.While, Nk.Repeat, Nk.For, Nk.Switch, Nk.Do, Nk.Defer => {
+            return "statements"
+        }
+        Nk.Return, Nk.Throw, Nk.Break, Nk.Continue, Nk.Labeled, Nk.Fallthrough, Nk.Yield => {
+            return "statements"
+        }
+        _ => return "expressions"
     }
 }
 

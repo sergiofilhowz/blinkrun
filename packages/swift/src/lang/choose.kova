@@ -1933,7 +1933,12 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
             if info.builder != 0 {
                 let g: u32 = w->generics_of(decl)
                 let builder: u32 = w->substitute(info.builder, g, pack, w.env)
-                w->note(Nt.Builder, arg.node, builder, 0, 0, 0)
+                // `footer: ({ … })`
+                var body: u32 = arg.node
+                for w.node(body).kind == Nk.Paren {
+                    body = w.node(body).a
+                }
+                w->note(Nt.Builder, body, builder, 0, 0, 0)
             }
             let given: u32 = w->given_for(arg, flags)
             // An `any P`, or an `any P.Type`
@@ -3463,7 +3468,12 @@ fn (w: mut Program)->next_step() Step {
                             if asked != 0 {
                                 let there: Bounds = w->bounds_of(asked)
                                 var rank: u32 = 320
-                                if there.lower == 0 && there.upper == 0 && there.below < 2 {
+                                if (
+                                    there.lower == 0
+                                    && there.upper == 0
+                                    && there.below < 2
+                                    && w->beside_of(base, 0) == 0
+                                ) {
                                     rank = 30
                                     if !w->protocols_have(base, c.c) {
                                         rank = 330
@@ -4406,8 +4416,21 @@ fn (w: mut Program)->search() bool {
         Sk.Implicit => {
             // `.x` where only a protocol is asked for: what its extensions have for one type
             let c: Con = w.s.cons[usize(step.at)]
-            w->close(step.at)
             let base: u32 = w->head(c.a)
+            if w->asked_of(base, 0) != 0 {
+                // `on ? Color.accentColor : .secondary`, which may also be a style of its own: it
+                // is what the other one is, if that has it.
+                let beside: u32 = w->beside_of(base, 0)
+                if beside != 0 && beside != NOT_YET && w.types.kind(beside) == Kd.Nominal {
+                    let m: Mark = w.mark()
+                    let found: bool = w->unify(base, beside) && w->search()
+                    w->undo(m)
+                    if found {
+                        return true
+                    }
+                }
+            }
+            w->close(step.at)
             let first: u32 = w->begin_choices()
             var me: u32 = 0
             if w.s.chain == 2 {
@@ -4431,6 +4454,42 @@ fn (w: mut Program)->search() bool {
 fn (w: mut Program)->close(con: u32) {
     w.s.cons[usize(con)].done = true
     w.s.trail->push(Undo{ what: Uk.Done, at: con, old: 0 })
+}
+
+// What goes where a variable does besides, and it isn't known yet
+const NOT_YET: u32 = 0xffffffff
+
+// What else goes where a variable does, up to the one that something is asked of: a type, as that
+// of the first in `on ? Color.accentColor : .secondary`; or 0.
+fn (w: mut Program)->beside_of(v: u32, depth: usize) u32 {
+    if depth > 6 || w->bounds_of(v).conforms {
+        return 0
+    }
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument) || w->head(c.a) != v {
+            continue
+        }
+        let next: u32 = w->head(c.b)
+        if next == v || w.types.kind(next) != Kd.Var || w.info(next).kind == V_LITERAL {
+            continue
+        }
+        let b: Bounds = w->bounds_of(next)
+        if b.lower != 0 {
+            return b.lower
+        }
+        if b.below > 1 {
+            return NOT_YET
+        }
+        let found: u32 = w->beside_of(next, depth + 1)
+        if found != 0 {
+            return found
+        }
+    }
+    return 0
 }
 
 // The variable that something is asked of, which this one goes to; or 0.
@@ -4725,6 +4784,13 @@ fn (w: mut Program)->try_types(v: u32) bool {
         for name in LOOSE_TYPES {
             ways->push(w->core_of(name, []))
         }
+    }
+    let reals: u32 = u32(1) << LIT_FLOAT
+    let real: bool = number || (info.kind == V_LITERAL && u32(info.lit) == LIT_FLOAT)
+    let of_numbers: bool = b.literals != 0 && (b.literals & ~(numbers | reals)) == 0
+    if w.s.loose && b.upper == 0 && b.lower == 0 && (real || of_numbers) {
+        // `[0.5, 1.2].map { Sample(level: $0) }`, where a level is a `Float`
+        ways->push(w->core_of(W_BIG_FLOAT, []))
     }
     let texts: u32 = u32(1) << LIT_TEXT
     let text: bool = info.kind == V_LITERAL && u32(info.lit) == LIT_TEXT
