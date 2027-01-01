@@ -47,6 +47,11 @@ def finish(q, out, more=False):
     return [c for c, _ in q.cases if ": answered" not in went.get(c, "")]
 
 
+def owner(f, cases):
+    """Whose file this is: a-b.png may be that of a or of a-b."""
+    return max((c for c in cases if re.match(re.escape(c) + r"[.-]", f)), key=len, default=None)
+
+
 def join(old, new, again):
     """The answers to the cases that were asked again, in `new`, get the rest from the `old` answer."""
     notes = lambda d: dict((l.split(":")[0], l) for l in read(os.path.join(d, "cases.txt")).splitlines()) if os.path.exists(os.path.join(d, "cases.txt")) else {}
@@ -54,7 +59,7 @@ def join(old, new, again):
     all = list(had) + [c for c in got if c not in had]
     for f in sorted(os.listdir(old)):
         to, at = os.path.join(new, f), os.path.join(old, f)
-        whose = max((c for c in all + again if re.match(re.escape(c) + r"[.-]", f)), key=len, default=None)
+        whose = owner(f, all + again)
         if f in ("tests.txt", "log.txt", "crash.txt") and os.path.exists(to):
             write(to, read(at) + "\n--- asked again: %s\n\n" % ", ".join(again) + read(to))
         elif whose not in again and f not in ("cases.txt", "failed.txt") and not os.path.exists(to):
@@ -213,7 +218,7 @@ class Question:
     def seconds(self):
         """How long it will take at Apple's, more or less."""
         if self.project:
-            return float(self.settings.get("limit", 240))
+            return min(float(self.settings.get("limit", 300)), 300 if "UITests" in self.settings.get("only", "UITests" if self.settings.get("limit") is None else "") else 120)
         return 2 + sum(t for _, _, t in self.launches()) + 15 * self.has["Tests"] + 25 * self.has["UITests"]
 
 

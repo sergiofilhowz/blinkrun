@@ -32,7 +32,8 @@ import CoreGraphics
         public static let transitionFlipFromLeft = Self(rawValue: 1 << 20), transitionFlipFromRight = Self(rawValue: 2 << 20), transitionCurlUp = Self(rawValue: 3 << 20), transitionCurlDown = Self(rawValue: 4 << 20), transitionCrossDissolve = Self(rawValue: 5 << 20)
         public static let transitionFlipFromTop = Self(rawValue: 6 << 20), transitionFlipFromBottom = Self(rawValue: 7 << 20), preferredFramesPerSecond60 = Self(rawValue: 3 << 24), preferredFramesPerSecond30 = Self(rawValue: 7 << 24)
     }
-    @_foreign public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear }
+    /// The seventh has no name: what the keyboard goes by, and a hand that lets go.
+    @_foreign public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear, _keys = 7 }
 
     public let layer: CALayer
     open class var layerClass: AnyClass { CALayer.self }
@@ -396,16 +397,16 @@ import CoreGraphics
     open var safeAreaInsets: UIEdgeInsets {
         guard let window, window !== self else { return .zero }
         // In a sheet it is what the sheet says.
-        let panel = nearest(Panel.self), ground: UIView = panel ?? window
+        let hosted = Self.someAreClear ? sequence(first: self, next: { $0.superview }).first { $0.tied?.clear != nil } : nil, panel = nearest(Panel.self), ground: UIView = hosted ?? panel ?? window
         var all: CGRect
-        if let panel { all = panel.bounds.inset(by: panel.safe) } else {
+        if let hosted { all = hosted.bounds.inset(by: hosted.tied!.clear!) } else if let panel { all = panel.bounds.inset(by: panel.safe) } else {
             var top: UIView = self
             while let one = top.superview, one !== window { top = one }
             all = window.bounds.inset(by: top.controller == nil ? window.safeAreaInsets : window.rootInsets)
         }
         // A controller on the way may want more, and that goes for all that is in its view.
         if UIViewController.someWantMore {
-            for v in sequence(first: self, next: { $0.superview === ground ? nil : $0.superview }).reversed() {
+            for v in sequence(first: self, next: { $0 === ground || $0.superview === ground ? nil : $0.superview }).reversed() {
                 guard let more = v.controller?.additionalSafeAreaInsets, more != .zero else { continue }
                 let r = v.convert(v.bounds, to: ground), (a, b) = (CGPoint(x: max(all.minX, r.minX) + more.left, y: max(all.minY, r.minY) + more.top), CGPoint(x: min(all.maxX, r.maxX) - more.right, y: min(all.maxY, r.maxY) - more.bottom))
                 all = CGRect(x: a.x, y: a.y, width: max(0, b.x - a.x), height: max(0, b.y - a.y))
@@ -416,6 +417,14 @@ import CoreGraphics
         let isOut = own.minY < ground.bounds.minY || own.minX < ground.bounds.minX || own.maxY > ground.bounds.maxY || own.maxX > ground.bounds.maxX
         func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, isOut ? min(most, n) : n) }
         return UIEdgeInsets(top: part(all.minY - own.minY, own.height), left: part(all.minX - own.minX, own.width), bottom: part(own.maxY - all.maxY, own.height), right: part(own.maxX - all.maxX, own.width))
+    }
+    private static var someAreClear = false
+    /// SwiftUI says how much of its edges the bars around it cover. Nothing: it is as the window says.
+    @_spi(Modules) public final func keepsClear(of e: UIEdgeInsets?) {
+        guard tied?.clear != e else { return }
+        needTied().clear = e
+        Self.someAreClear = true
+        clearChanged()
     }
     /// What is clear of it is something else now, for it and all that is in it.
     func clearChanged() { hearsOfEdges(); setNeedsLayout(); if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }; for v in subviews { v.clearChanged() } }
@@ -499,6 +508,7 @@ import CoreGraphics
     func traitsMayHaveChanged() {
         let was = lastTraits, now = traitCollection, first = was == nil
         lastTraits = now
+        if !first, was !== now { Stamps.turned(self) }
         // One that was made before it was anywhere has the colours of nowhere.
         if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
         // Measured: one that comes to where it is seen for the first time hears of it too, as if it had been like the screen.

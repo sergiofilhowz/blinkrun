@@ -160,6 +160,33 @@ import XCTest
         w.isHidden = true
     }
 
+    private struct Leaves17<T: Transition>: View {
+        @ObservedObject var say: Say
+        let how: T
+        var body: some View { ZStack(alignment: .topLeading) { if say.on { Color.black.frame(width: 100, height: 20).transition(how) } }.frame(width: 300, height: 20, alignment: .topLeading) }
+    }
+    /// Halfway out: how far the black goes from the left
+    private func halfway(_ t: some Transition) -> [Int] {
+        let say = Say(), w = window(Leaves17(say: say, how: t))
+        Frame.stands = 1000
+        withAnimation(.linear(duration: 0.2)) { say.on = false }
+        turn()
+        Frame.stands = 1000.1
+        let p = seen(w)
+        Frame.stands = nil
+        w.isHidden = true
+        return (0..<30).filter { p.at(CGFloat($0 * 10 + 5), 10)[0] < 100 }
+    }
+    func testTheTransitionsThatAreKindsOfTheirOwn() {
+        XCTAssertEqual(halfway(.move(edge: .leading)), Array(0..<5))
+        XCTAssertEqual(halfway(.slide), Array(5..<15))
+        XCTAssertEqual(halfway(.offset(x: 40)), Array(2..<12))
+        XCTAssertEqual(halfway(.scale(0.2)), Array(2..<8))
+        XCTAssertEqual(halfway(.scale(0, anchor: .leading)), Array(0..<5))
+        XCTAssertEqual(halfway(.scale(0, anchor: .leading).combined(with: .offset(x: 40))), Array(2..<7))
+        XCTAssertEqual(halfway(.asymmetric(insertion: .slide, removal: .move(edge: .leading))), Array(0..<5))
+    }
+
     // MARK: UIKit
 
     func testAnAnimatedViewCarriesItsAnimations() throws {

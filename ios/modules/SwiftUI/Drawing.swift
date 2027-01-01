@@ -77,22 +77,20 @@ extension EnvironmentValues {
         case let d as Deeper:
             guard let first = d.of.first else { return plain([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, .quaternaryLabel][min(4, d.level)]) }
             if d.level < d.of.count { return dye(d.of[d.level]) }
+            switch first {
+            case is ForegroundStyle: return dye(Deeper(level: d.level, of: foregrounds))
+            case let h as HierarchicalShapeStyle: return dye(Deeper(level: d.level + h.level, of: foregrounds))
+            case let b as Deeper: return dye(Deeper(level: d.level + b.level, of: b.of))
+            case let a as AnyShapeStyle: return dye(Deeper(level: d.level, of: [a.own]))
+            // The system's own, each with its name
+            case is BackgroundStyle where told["backgroundStyle"] == nil, is WindowBackgroundShapeStyle: return plain([UIColor.systemBackground, .secondarySystemBackground, .tertiarySystemBackground][min(2, d.level)])
+            case is FillShapeStyle: return plain([UIColor.systemFill, .secondarySystemFill, .tertiarySystemFill, .quaternarySystemFill][min(3, d.level)])
+            default: break
+            }
             var under = dye(first)
             under.opacity *= [1, 0.5, 0.25, 0.18, 0.18][min(4, d.level)]
             return under
         case is BackgroundStyle: return (told["backgroundStyle"]?.first as? any ShapeStyle).map { dye($0) } ?? plain(.systemBackground)
-        case let l as Lower:
-            // Grounds and fills have colours of their own on each level, anything else gets weaker.
-            func own(_ all: [UIColor]) -> Dye { plain(all[min(l.level, all.count - 1)]) }
-            switch l.of {
-            case let a as AnyShapeStyle: return dye(Lower(level: l.level, of: a.own))
-            case let m as Lower: return dye(Lower(level: l.level + m.level, of: m.of))
-            case let h as HierarchicalShapeStyle: return dye(Deeper(level: l.level + h.level, of: foregrounds))
-            case is ForegroundStyle: return dye(Deeper(level: l.level, of: foregrounds))
-            case is FillShapeStyle: return own([.systemFill, .secondarySystemFill, .tertiarySystemFill, .quaternarySystemFill])
-            case is BackgroundStyle where told["backgroundStyle"]?.first is any ShapeStyle == false, is WindowBackgroundShapeStyle: return own([.systemBackground, .secondarySystemBackground, .tertiarySystemBackground])
-            default: return dye(Deeper(level: l.level, of: [l.of]))
-            }
         case is FillShapeStyle: return plain(.systemFill)
         case is TintShapeStyle, is SelectionShapeStyle: return dye(tint_)
         case is PlaceholderTextShapeStyle: return plain(.placeholderText)
@@ -570,18 +568,19 @@ extension PictureBox {
         var pen = pen
         pen.node = node
         let r = pen.snap(frame)
-        guard let w = node?.ways?[3] as? MovesPicture else { return image.paint(r, env, pen) }
+        func put(_ i: Image, _ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { let (l, t) = i.sides(e); i.paint(CGRect(x: r.minX - l, y: r.minY, width: r.width + l + t, height: r.height), e, pen) }
+        guard let w = node?.ways?[3] as? MovesPicture else { return put(image, r, env, pen) }
         let k = w.part
         if !w.isMoving { node!.ways![3] = nil }
-        if k >= 1 { return image.paint(r, env, pen) }
+        if k >= 1 { return put(image, r, env, pen) }
         // Each as large as it is itself, both in the same middle.
         func room(_ s: CGSize) -> CGRect { pen.snap(CGRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)) }
         pen.list.layer()
         pen.list.layer(opacity: 1 - k, blend: .plusLighter)
-        w.image.paint(room(w.size), w.env, pen)
+        put(w.image, room(w.size), w.env, pen)
         pen.list.restore()
         pen.list.layer(opacity: k, blend: .plusLighter)
-        image.paint(room(spot.size), env, pen)
+        put(image, room(spot.size), env, pen)
         pen.list.restore()
         pen.list.restore()
     }
@@ -842,7 +841,7 @@ extension ListFilter {
         guard size.width > 0, size.height > 0 else { return nil }
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.append(own)
-        return list.image(width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), scale: 1, opaque: isOpaque)
+        return list.image(width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), opaque: isOpaque, wide: colorMode == .nonLinear ? CGColorSpace.extendedSRGB : colorMode == .linear ? CGColorSpace.linearSRGB : CGColorSpace.extendedLinearSRGB)
     }
     public var uiImage: UIImage? { cgImage.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
     public func render(rasterizationScale: CGFloat = 1, renderer: (CGSize, (CGContext) -> Void) -> Void) {

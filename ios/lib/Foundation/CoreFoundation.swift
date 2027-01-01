@@ -23,6 +23,8 @@ public typealias CFTimeInterval = Double
 public typealias CFAbsoluteTime = Double
 public final class CFAllocator: @unchecked Sendable {}
 public let kCFAllocatorDefault: CFAllocator? = nil
+public typealias CFNull = NSNull
+nonisolated(unsafe) public let kCFNull: CFNull! = NSNull()
 public let kCFBooleanTrue: CFBoolean! = NSNumber(value: true)
 public let kCFBooleanFalse: CFBoolean! = NSNumber(value: false)
 public let kCFErrorDomainCFNetwork = "kCFErrorDomainCFNetwork" as CFString

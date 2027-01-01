@@ -4,14 +4,15 @@
 #   ios/tools/whole.sh [--suites] [--since COMMIT] [--note NAME] [part...]
 #
 #   embedded   packages/ios/library.c has every file of ios/lib and ios/modules
-#   types      the types of every line of our modules
+#   types      the types of every line of our modules, and what each gives on to who imports it alone (exports.txt)
 #   example    the types of ios/example, and its tests, each that is announced being in what is reported
 #   said       what tests that fail are told with, beside Apple's words (ios/tools/said)
-#   programs, c, refused, offline     the scripts of these names in packages/swift/tools
+#   programs, c, refused, offline     the scripts of these names in packages/swift/tools, and deep.py with the third
 #   cases      what Foundation and Regex answer beside Apple's: the test.sh of both in ios/lib
 #   tests      `kova check --release` and `kova test` of ios, swift and what else changed since COMMIT
 #              (default: origin/ios-stage-1)
 #   suites     the packages of SUITES.md: only when it is named, or with --suites
+#   nio        programs that use swift-nio, of the packages that suites has: with it
 #
 # What each part wrote is in kova-out/whole/<part>.log. With --note, when all is well, the last line says how the tests of the
 # example do beside those of the last time it was given, in processor time, memory and the program's size: both programs run
@@ -36,7 +37,7 @@ while [ $# -gt 0 ]; do case $1 in
     -h|--help) sed -n '2,/^set /s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) parts+=("$1"); shift ;;
 esac; done
-if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example said programs c refused offline cases tests ${suites:+suites}); fi
+if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example said programs c refused offline cases tests ${suites:+suites nio}); fi
 [ -n "$there" ] || rm -rf "$out"
 mkdir -p "$out"
 
@@ -99,7 +100,7 @@ part() {
         cp packages/ios/library.c "$out/library.c"
         python3 packages/ios/tools/embed.py
         cmp "$out/library.c" packages/ios/library.c ;;
-    types) "$swift/check" --lib=ios/lib --lib=ios/modules ;;
+    types) "$swift/check" --lib=ios/lib --lib=ios/modules && SWIFT=$swift ios/tools/exports.py ;;
     example)
         # What no test calls is never made, so that its types are looked at by themselves.
         "$ios" check ios/example >"$out/example-types.log" 2>&1 || { tail -30 "$out/example-types.log"; return 1; }
@@ -120,7 +121,7 @@ part() {
         done
         return 1 ;;
     c) CC=$swift/cc packages/swift/tools/programs-c.sh ;;
-    refused) IN=$swift packages/swift/tools/refused.sh ;;
+    refused) IN=$swift packages/swift/tools/refused.sh && IN=$swift packages/swift/tools/deep.py ;;
     offline) SWIFT=$swift/swift CC=$swift/cc packages/swift/tools/offline.sh ;;
     cases)
         local code=0
@@ -137,6 +138,11 @@ part() {
         local code=$? one
         for one in "$out"/suites/*.log; do counted "$one" "${one%.log}" || code=1; done
         return $code ;;
+    nio)
+        local from=$TMPDIR/nio have=${SUITES:-$HOME/.cache/blinkrun/ios/suites} one
+        mkdir -p "$from"
+        for one in swift-nio swift-atomics swift-collections; do ln -s "$(ls -d "$have/$one"-[0-9]* | sort -V | tail -1)" "$from/$one"; done
+        BLINKRUN_IOS_PACKAGES=$from SWIFT=$swift/swift packages/swift/tools/nio.sh ;;
     speed) speed ;;
     *) echo "there is no part $1"; return 2 ;;
     esac
@@ -175,7 +181,7 @@ words() {
     local log=$out/$1.log
     case $1 in
     embedded) grep ' files$' "$log" ;;
-    types) grep -o '^[0-9]* files, .* problems' "$log" ;;
+    types) grep -oE '^[0-9]+ files, .* problems|^[0-9]+ modules, .* lacking' "$log" | paste -sd ';' | sed 's/;/; /g' ;;
     example) grep -E '^  [0-9]+ (passed|failed|skipped|not ready)|of processor' "$log" | sed 's/^ *//' | paste -sd ';' | sed 's/;/; /g' ;;
     tests) awk '/^== /{name=$2} /^[0-9]+ tests: /{printf "%s%s %d of %d", comma, name, $3, $1; comma=", "}' "$log" ;;
     offline) tail -1 "$log" ;;
@@ -201,9 +207,9 @@ run() {
 # The names of what went wrong in a part, or how it ended.
 wrong() {
     case $1 in
-    types) grep -m8 '^[^ ]*:[0-9]*:[0-9]*: ' "$out/$1.log" ;;
+    types) grep -m8 -E '^[^ ]*:[0-9]*:[0-9]*: | lacks: ' "$out/$1.log" ;;
     example) sed -n '/ failed, by reason:/,$p; / not ready/p; /LOST/p' "$out/$1.log" ;;
-    said|programs|c|refused) grep '^===' "$out/$1.log" ;;
+    said|programs|c|refused|nio) grep '^===' "$out/$1.log" ;;
     suites) grep -E 'is written down|LOST' "$out/$1.log" ;;
     cases) grep -E -A1 '[1-9][0-9]* of them not|ended with' "$out/$1.log" | grep -v '^--' ;;
     tests) grep -A1 -E '^FAIL|error\[' "$out/$1.log" ;;
@@ -213,7 +219,7 @@ wrong() {
 # All parts of this machine; the first lines are theirs, as each ends.
 local_parts() {
     local one bad=0 pids=()
-    if wants 'types|programs|c|refused|offline|cases'; then build swift swift cc check & pids+=($!); fi
+    if wants 'types|programs|c|refused|offline|cases|nio'; then build swift swift cc check & pids+=($!); fi
     if wants 'example|said|suites|speed'; then build ios ios & pids+=($!); fi
     for one in "${pids[@]+"${pids[@]}"}"; do wait "$one" || { echo "BAD build     see kova-out/whole/build-*.log"; grep -h -m5 'error' "$out"/build-*.log; return 1; }; done
     pids=()
@@ -236,7 +242,7 @@ else
     away() {
         local on=$1 with=() one; shift
         [ $# -gt 0 ] || return 0
-        if [[ " $* " == *" suites "* ]]; then
+        if [[ " $* " =~ \ (suites|nio)\  ]]; then
             # There is no network there: what is missing is fetched here.
             FETCH=1 packages/swift/tools/suites.sh >"$out/fetch.log" 2>&1 || { echo "BAD fetch     see kova-out/whole/fetch.log"; return 1; }
             while read -r one; do with+=(--with "$one"); done <"$out/fetch.log"
@@ -254,7 +260,7 @@ else
     pids=()
     # Tests of the packages read fonts/ (docs/SUITES.md), which git doesn't know and so isn't there: many pass without having looked.
     # shellcheck disable=SC2046
-    { away vps $(of 'example said suites') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
+    { away vps $(of 'example said suites nio') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
     # shellcheck disable=SC2207
     parts=($(of 'embedded programs offline tests'))
     # The tests want some of this machine, too.

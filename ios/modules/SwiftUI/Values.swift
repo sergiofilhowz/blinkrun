@@ -75,13 +75,7 @@ extension ShapeStyle {
     public func opacity(_ o: Double) -> some ShapeStyle { ChangedStyle(own: self, name: "opacity", values: [o]) }
     public func blendMode(_ m: BlendMode) -> some ShapeStyle { ChangedStyle(own: self, name: "blendMode", values: [m]) }
     public func shadow(_ s: ShadowStyle) -> some ShapeStyle { ChangedStyle(own: self, name: "shadow", values: [s]) }
-    /// The levels below it.
-    public var secondary: some ShapeStyle { Lower(level: 1, of: self) }
-    public var tertiary: some ShapeStyle { Lower(level: 2, of: self) }
-    public var quaternary: some ShapeStyle { Lower(level: 3, of: self) }
-    public var quinary: some ShapeStyle { Lower(level: 4, of: self) }
 }
-struct Lower: ShapeStyle { let level: Int, of: any ShapeStyle }
 /// The ink that is there, changed.
 extension ShapeStyle where Self == AnyShapeStyle {
     public static func opacity(_ o: Double) -> some ShapeStyle { ForegroundStyle().opacity(o) }
@@ -95,6 +89,13 @@ public struct ForegroundStyle: ShapeStyle { public init() {} }
 public struct BackgroundStyle: ShapeStyle { public init() {} }
 public struct TintShapeStyle: ShapeStyle { public init() {} }
 public struct SeparatorShapeStyle: ShapeStyle { public init() {} }
+extension ShapeStyle {
+    /// Some levels below this one: `.background.secondary`, `.tint.tertiary`. What lies on a background, a fill that shows less, a colour that is weaker.
+    public var secondary: some ShapeStyle { Deeper(level: 1, of: [self]) }
+    public var tertiary: some ShapeStyle { Deeper(level: 2, of: [self]) }
+    public var quaternary: some ShapeStyle { Deeper(level: 3, of: [self]) }
+    public var quinary: some ShapeStyle { Deeper(level: 4, of: [self]) }
+}
 extension ShapeStyle where Self == ForegroundStyle { public static var foreground: Self { Self() } }
 extension ShapeStyle where Self == BackgroundStyle { public static var background: Self { Self() } }
 extension ShapeStyle where Self == TintShapeStyle { public static var tint: Self { Self() } }
@@ -109,11 +110,11 @@ extension ShapeStyle where Self == SelectionShapeStyle { public static var selec
 extension ShapeStyle where Self == PlaceholderTextShapeStyle { public static var placeholder: Self { Self() } }
 extension ShapeStyle where Self == LinkShapeStyle { public static var link: Self { Self() } }
 extension ShapeStyle where Self == WindowBackgroundShapeStyle { public static var windowBackground: Self { Self() } }
-public struct MaterialActiveAppearance: Equatable, Sendable { let kind: Int; public static let automatic = Self(kind: 0), active = Self(kind: 1), inactive = Self(kind: 2), matchWindow = Self(kind: 3) }
+public struct MaterialActiveAppearance: Equatable, Sendable { let kind: Int; public static let automatic = Self(kind: 0), active = Self(kind: 1), matchWindow = Self(kind: 3); @available(iOS, unavailable) public static let inactive = Self(kind: 2) }
 public struct Material: ShapeStyle { let level: Int; public static let ultraThin = Self(level: 0), thin = Self(level: 1), regular = Self(level: 2), thick = Self(level: 3), ultraThick = Self(level: 4), bar = Self(level: 5) }
 extension ShapeStyle where Self == Material { public static var ultraThinMaterial: Self { .ultraThin }; public static var thinMaterial: Self { .thin }; public static var regularMaterial: Self { .regular }; public static var thickMaterial: Self { .thick }; public static var ultraThickMaterial: Self { .ultraThick }; public static var bar: Self { .bar } }
 
-public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Sendable {
+public nonisolated struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Sendable {
     public enum RGBColorSpace: Hashable, Sendable { case sRGB, sRGBLinear, displayP3 }
     /// The four numbers, each in the straight scale of light that SwiftUI gives and in sRGB.
     public struct Resolved: Hashable, ShapeStyle, Sendable, Codable, Animatable, CustomStringConvertible {
@@ -232,7 +233,7 @@ public struct AnyGradient: Hashable, ShapeStyle, Sendable {
     }
 }
 extension Gradient { public func colorSpace(_ s: ColorSpace) -> AnyGradient { AnyGradient(own: self, soft: false, space: s) } }
-public struct LinearGradient: Basic, ShapeStyle, Sendable {
+public nonisolated struct LinearGradient: Basic, ShapeStyle, Sendable {
     let gradient: AnyGradient, from: UnitPoint, to: UnitPoint
     init(any: AnyGradient, startPoint: UnitPoint, endPoint: UnitPoint) { (gradient, from, to) = (any, startPoint, endPoint) }
     public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) { self.init(any: AnyGradient(gradient), startPoint: startPoint, endPoint: endPoint) }
@@ -245,7 +246,7 @@ extension ShapeStyle where Self == LinearGradient {
     public static func linearGradient(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(colors: colors, startPoint: startPoint, endPoint: endPoint) }
     public static func linearGradient(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(stops: stops, startPoint: startPoint, endPoint: endPoint) }
 }
-public struct RadialGradient: Basic, ShapeStyle, Sendable {
+public nonisolated struct RadialGradient: Basic, ShapeStyle, Sendable {
     let gradient: AnyGradient, center: UnitPoint, from: CGFloat, to: CGFloat
     init(any: AnyGradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { (gradient, self.center, from, to) = (any, center, startRadius, endRadius) }
     public init(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.init(any: AnyGradient(gradient), center: center, startRadius: startRadius, endRadius: endRadius) }
@@ -259,7 +260,7 @@ extension ShapeStyle where Self == RadialGradient {
     public static func radialGradient(stops: [Gradient.Stop], center: UnitPoint = .center, startRadius: CGFloat = 0, endRadius: CGFloat) -> Self { Self(stops: stops, center: center, startRadius: startRadius, endRadius: endRadius) }
 }
 /// As a radial one in a square, whose side is 1, that is stretched to the room.
-public struct EllipticalGradient: Basic, ShapeStyle, Sendable {
+public nonisolated struct EllipticalGradient: Basic, ShapeStyle, Sendable {
     let gradient: AnyGradient, center: UnitPoint, from: CGFloat, to: CGFloat
     init(any: AnyGradient, center: UnitPoint, startRadiusFraction: CGFloat, endRadiusFraction: CGFloat) { (gradient, self.center, from, to) = (any, center, startRadiusFraction, endRadiusFraction) }
     public init(gradient: Gradient, center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) { self.init(any: AnyGradient(gradient), center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction) }
@@ -273,7 +274,7 @@ extension ShapeStyle where Self == EllipticalGradient {
     public static func ellipticalGradient(stops: [Gradient.Stop], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) -> Self { Self(stops: stops, center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction) }
 }
 /// A turn in such a square
-public struct AngularGradient: Basic, ShapeStyle, Sendable {
+public nonisolated struct AngularGradient: Basic, ShapeStyle, Sendable {
     let gradient: AnyGradient, center: UnitPoint, from: Angle, to: Angle
     init(any: AnyGradient, center: UnitPoint, startAngle: Angle, endAngle: Angle) { (gradient, self.center, from, to) = (any, center, startAngle, endAngle) }
     public init(gradient: Gradient, center: UnitPoint, startAngle: Angle = .zero, endAngle: Angle = .zero) { self.init(any: AnyGradient(gradient), center: center, startAngle: startAngle, endAngle: endAngle) }

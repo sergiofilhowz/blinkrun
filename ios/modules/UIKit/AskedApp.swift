@@ -51,6 +51,8 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         looks = true
         defer { looks = false }
         Frame.moves = false
+        Frame.spinsNot = true
+        defer { Frame.spinsNot = false }
         let list = UIScreen.main.list(scale: 1), same = shown.map { list.isSame(as: $0) } ?? false
         (shown, due) = (list, CACurrentMediaTime() + 1 / 60)
         if Frame.moves || !same { moved = now }

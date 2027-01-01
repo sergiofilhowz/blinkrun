@@ -112,7 +112,23 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func applicationWillEnterForeground(_ a: UIApplication)
     func application(_ a: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool
     func application(_ a: UIApplication, configurationForConnecting: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration
+    func application(_ a: UIApplication, didFailToRegisterForRemoteNotificationsWithError: any Error)
+    // What the system tells of here only if it is asked of it from outside, which nobody can yet
+    func application(_ a: UIApplication, continue: NSUserActivity, restorationHandler: @escaping ([any UIUserActivityRestoring]?) -> Void) -> Bool
+    func application(_ a: UIApplication, willContinueUserActivityWithType: String) -> Bool
+    func application(_ a: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken: Data)
+    func application(_ a: UIApplication, didReceiveRemoteNotification: [AnyHashable: Any], fetchCompletionHandler: @escaping (UIBackgroundFetchResult) -> Void)
+    func application(_ a: UIApplication, performFetchWithCompletionHandler: @escaping (UIBackgroundFetchResult) -> Void)
+    func application(_ a: UIApplication, handleEventsForBackgroundURLSession: String, completionHandler: @escaping () -> Void)
+    func application(_ a: UIApplication, didDiscardSceneSessions: Set<UISceneSession>)
+    func applicationSignificantTimeChange(_ a: UIApplication)
+    func applicationProtectedDataDidBecomeAvailable(_ a: UIApplication)
+    func applicationProtectedDataWillBecomeUnavailable(_ a: UIApplication)
 }
+@_foreign public nonisolated enum UIBackgroundFetchResult: UInt, Sendable { case newData, noData, failed }
+/// What can be as it was when somebody went on with something elsewhere
+@MainActor @preconcurrency public protocol UIUserActivityRestoring: NSObjectProtocol { func restoreUserActivityState(_ a: NSUserActivity) }
+extension UIResponder: UIUserActivityRestoring { @objc open func restoreUserActivityState(_ a: NSUserActivity) {} }
 extension UIApplicationDelegate {
     public func application(_ a: UIApplication, willFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { true }
     public func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { true }
@@ -125,6 +141,17 @@ extension UIApplicationDelegate {
     public func applicationWillEnterForeground(_ a: UIApplication) {}
     public func application(_ a: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool { false }
     public func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration { s.configuration }
+    public func application(_ a: UIApplication, didFailToRegisterForRemoteNotificationsWithError: any Error) {}
+    public func application(_ a: UIApplication, continue: NSUserActivity, restorationHandler: @escaping ([any UIUserActivityRestoring]?) -> Void) -> Bool { false }
+    public func application(_ a: UIApplication, willContinueUserActivityWithType: String) -> Bool { false }
+    public func application(_ a: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken: Data) {}
+    public func application(_ a: UIApplication, didReceiveRemoteNotification: [AnyHashable: Any], fetchCompletionHandler: @escaping (UIBackgroundFetchResult) -> Void) {}
+    public func application(_ a: UIApplication, performFetchWithCompletionHandler: @escaping (UIBackgroundFetchResult) -> Void) {}
+    public func application(_ a: UIApplication, handleEventsForBackgroundURLSession: String, completionHandler: @escaping () -> Void) {}
+    public func application(_ a: UIApplication, didDiscardSceneSessions: Set<UISceneSession>) {}
+    public func applicationSignificantTimeChange(_ a: UIApplication) {}
+    public func applicationProtectedDataDidBecomeAvailable(_ a: UIApplication) {}
+    public func applicationProtectedDataWillBecomeUnavailable(_ a: UIApplication) {}
 }
 
 @MainActor @preconcurrency open class UIApplication: UIResponder {
@@ -170,10 +197,13 @@ extension UIApplicationDelegate {
     @discardableResult open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:]) async -> Bool { let can = canOpenURL(url); if can { opened.append(url); OpenApp.tell("open", url.absoluteString) }; return can }
     private var tasks = 0
     open func beginBackgroundTask(withName: String? = nil, expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { tasks += 1; return UIBackgroundTaskIdentifier(rawValue: tasks) }
-    open func beginBackgroundTask(expirationHandler: (() -> Void)?) -> UIBackgroundTaskIdentifier { beginBackgroundTask(withName: nil, expirationHandler: expirationHandler) }
+    open func beginBackgroundTask(expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { beginBackgroundTask(withName: nil, expirationHandler: expirationHandler) }
     open func endBackgroundTask(_ t: UIBackgroundTaskIdentifier) {}
     open var backgroundTimeRemaining: TimeInterval { .greatestFiniteMagnitude }
-    open func registerForRemoteNotifications() {}
+    /// Nobody sends any to this phone, so an app hears what one without leave to receive them does.
+    open func registerForRemoteNotifications() {
+        DispatchQueue.main.async { [self] in delegate?.application(self, didFailToRegisterForRemoteNotificationsWithError: NSError(domain: NSCocoaErrorDomain, code: 3000, userInfo: [NSLocalizedDescriptionKey: "no valid “aps-environment” entitlement string found for application"])) }
+    }
     open func sendEvent(_ event: UIEvent) { for one in windows { one.sendEvent(event) } }
     @discardableResult open func sendAction(_ action: Selector, to target: Any?, from sender: Any?, for event: UIEvent?) -> Bool {
         guard let on = target ?? keyWindow?.first?.target(forAction: action, withSender: sender) else { return false }

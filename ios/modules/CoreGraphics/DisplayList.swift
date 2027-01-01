@@ -393,4 +393,10 @@ public final class DisplayList: @unchecked Sendable {
     public func image(width: Int, height: Int, scale: CGFloat, opaque: Bool = false) -> CGImage {
         CGImage(painted: Painter.paint(self, width, height, scale, opaque), width: width, height: height)
     }
+    /// One that says it has room for colours beyond those of the screen, as it has at Apple's.
+    @_spi(Modules) public func image(width: Int, height: Int, opaque: Bool, wide space: CFString) -> CGImage {
+        var k = PixelKind.drawn(opaque: opaque, wide: true)
+        k.space = CGColorSpace(name: space)
+        return CGImage(painted: Painter.paint(self, width, height, 1, opaque), width: width, height: height, k)
+    }
 }

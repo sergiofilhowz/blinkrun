@@ -192,11 +192,13 @@ private struct EditSwitch: Made {
 extension RangeReplaceableCollection where Self: MutableCollection, Index == Int {
     public mutating func remove(atOffsets all: IndexSet) { for i in all.reversed() { remove(at: index(startIndex, offsetBy: i)) } }
 }
-extension MutableCollection where Self: RangeReplaceableCollection, Index == Int {
+extension MutableCollection where Index == Int {
     /// The place they go to is counted with all of them still where they were.
     public mutating func move(fromOffsets all: IndexSet, toOffset to: Int) {
-        let taken = all.map { self[startIndex + $0] }, before = all.filter { $0 < to }.count
-        for i in all.reversed() { remove(at: startIndex + i) }
-        insert(contentsOf: taken, at: startIndex + to - before)
+        var before: [Element] = [], taken: [Element] = [], after: [Element] = [], at = 0
+        for x in self { if all.contains(at) { taken.append(x) } else if at < to { before.append(x) } else { after.append(x) }; at += 1 }
+        precondition(to <= at && (all.last ?? -1) < at, "Index out of range")
+        at = startIndex
+        for x in before + taken + after { self[at] = x; formIndex(after: &at) }
     }
 }

@@ -94,6 +94,8 @@ final class TupleNode<T>: SomeNode {
     }
 }
 extension ForEach: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { (Data.self as? any FromViews.Type)?.node(up, host, env) ?? EachNode<Data, ID, Content>(Self.self, up, host, env) } }
+protocol Modified { associatedtype Content: View; var content: Content { get }; var name: String { get }; var values: [Any] { get } }
+extension Kept: Modified {}
 /// A collection that stays as it is, whatever becomes of where it came from.
 private protocol Steady {}
 extension Array: Steady {}
@@ -132,6 +134,17 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         guard let view, let held else { return nil }
         if let id = id.base as? ID { return (0..<held.count).first { view.id(held[$0]) == id } }
         return (0..<held.count).first { AnyHashable(view.id(held[$0])) == id }
+    }
+    /// One that has no view yet may have been given a name by `id(_:)`.
+    func sleeper(called id: AnyHashable) -> Int? {
+        guard let view, let held, Content.self is any Modified.Type, awake.count < held.count else { return nil }
+        let up = Set(awake)
+        return (0..<held.count).first { i in
+            guard !up.contains(i) else { return false }
+            var v: any View = view.content(held[i])
+            while let one = v as? any Modified { if one.name == "id", one.values.first as? AnyHashable == id { return true }; v = one.content }
+            return false
+        }
     }
     /// The numbers of a range that never changes are no names.
     var isNamed: Bool { view?.unnamed != true }
@@ -251,11 +264,16 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     }
     override func ended() { for r in rested { r.node.end() }; (view, held) = (nil, nil); (sleeping, awake, rested, views) = ([], [], [], [:]) }
 }
+extension Named {
+    /// What a picker or a list takes a view for that has no tag: its name, or else its place. In `ForEach(3..<9)` a 4 is the fifth, 7.
+    func picked(at i: Int) -> AnyHashable { isNamed ? id(at: i) : AnyHashable(i) }
+}
 /// Elements with names: `node(at:)` is nil for one that isn't near what shows.
 @MainActor protocol Named: Node {
     var ids: [AnyHashable] { get }
     func id(at i: Int) -> AnyHashable
     func place(of id: AnyHashable) -> Int?
+    func sleeper(called id: AnyHashable) -> Int?
     var isNamed: Bool { get }
     /// Those that have one, and which they are.
     var all: [Node] { get }

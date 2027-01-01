@@ -1,0 +1,11 @@
+[^a] ["a", "A", "<b>", "<B>", "<d>a<y>", "<c><i><t><y><Y>", "a<b><d>A"]
+[^A] ["a", "A", "<b>", "<B>", "<d>a<y>", "<c><i><t><y><Y>", "a<b><d>A"]
+[^a-c]+ ["a", "A", "b", "B", "<d>a<y>", "c<ityY>", "ab<d>A"]
+([^aeiouy]|qu)y$ ["a", "A", "b", "B", "day", "cityY", "abdA"]
+[a-z&&[^b]]+ ["<a>", "<A>", "b", "B", "<day>", "<cityY>", "<a>b<dA>"]
+[a[^b]] ["<a>", "<A>", "b", "B", "<d><a><y>", "<c><i><t><y><Y>", "<a>b<d><A>"]
+\P{Lu} ["a", "A", "b", "B", "day", "cityY", "abdA"]
+\W ["a", "A", "b", "B", "day", "cityY", "abdA"]
+[^\W\d]+ ["<a>", "<A>", "<b>", "<B>", "<day>", "<cityY>", "<abdA>"]
+-a- DA-
+exit 0

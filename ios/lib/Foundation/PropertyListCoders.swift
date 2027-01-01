@@ -20,10 +20,11 @@ final class PlistWriting: Encoder {
     let options: PropertyListEncoder
     var trail: CodingTrail?, made: Any?
     let place: ((Any) -> Void)?
+    private var within = 0
     var codingPath: [any CodingKey] { CodingTrail.path(trail) }
     var userInfo: [CodingUserInfoKey: Any] { options.userInfo }
     init(_ o: PropertyListEncoder, _ t: CodingTrail?, _ p: ((Any) -> Void)? = nil) { (options, trail, place) = (o, t, p) }
-    func put(_ v: Any) { made = v; place?(v) }
+    func put(_ v: Any) { made = v; if within == 0 { place?(v) } }
     static func plain(_ v: Any) -> Any {
         if let l = v as? PlistList { return l.all.map(plain) }
         if let d = v as? PlistDict { return d.all.mapValues(plain) }
@@ -37,7 +38,8 @@ final class PlistWriting: Encoder {
         if let n = boxed(v) as? NSNumber, !(v is CGFloat), !n.isDecimal { return n }
         let was = (self.trail, made)
         (self.trail, made) = (key.map { CodingTrail($0, trail) } ?? trail, nil)
-        defer { (self.trail, made) = was }
+        within += 1
+        defer { (self.trail, made) = was; within -= 1 }
         try v.encode(to: self)
         return made
     }

@@ -29,6 +29,13 @@ public func _messageHolder(_ object: AnyObject, _ name: String) -> Any.Type? {
     return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self)
 }
 
+@_native("rt.written_name") func _writtenName(_ object: AnyObject, _ i: Int) -> String
+/// The variables that the files of an app, its extensions of our classes too, let Objective-C write in an object of this kind
+public func _written(_ object: AnyObject) -> [String] {
+    var all: [String] = []
+    while true { let n = _writtenName(object, all.count); if n.isEmpty { return all }; all.append(n) }
+}
+
 /// Where a function of the program is, by the symbol that Apple's compiler would give it: 0 if there is none, 1 if that can't be told.
 @_native("rt.symbol") public func _symbol(_ name: String) -> Int
 

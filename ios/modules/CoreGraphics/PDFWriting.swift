@@ -6,12 +6,28 @@ import Foundation
 /// The bytes of a file as it grows: its things one after the other, and where each begins.
 @_spi(Modules) public final class PDFOutput {
     private var bytes = Array("%PDF-1.3\n%".utf8) + [0xC4, 0xE5, 0xF2, 0xE5, 0xEB, 0xA7, 0xF3, 0xA0, 0xD0, 0xC4, 0xC6, 10], places: [Int] = [], copies: [String: Int] = [:]
+    private var lock: PDFKey?, id: [UInt8] = [], now = 0
     public init() {}
+    /// Asks for a password from here on, if somebody wants one: the words that `CGContext` and `PDFDocument` have for it are the same.
+    public func lock(_ said: [String: Any]) {
+        func word(_ k: String) -> [UInt8]? { (said[k] as? String).map { Array($0.utf8) } }
+        let (user, owner) = (word("kCGPDFContextUserPassword"), word("kCGPDFContextOwnerPassword"))
+        guard user != nil || owner != nil else { return }
+        var may = (said["kCGPDFContextAccessPermissions"] as? NSNumber)?.uint32Value ?? 0xFF
+        for (k, bits) in [("kCGPDFContextAllowsPrinting", UInt32(3)), ("kCGPDFContextAllowsCopying", 48)] { if let y = said[k] as? NSNumber, !y.boolValue { may &= ~bits } }
+        var p: UInt32 = 0xFFFF_F0C0
+        for (bit, place) in [3, 12, 4, 11, 5, 10, 6, 9].enumerated() where may >> UInt32(bit) & 1 == 1 { p |= 1 << UInt32(place - 1) }
+        id = (0..<16).map { _ in UInt8.random(in: 128...255) }
+        lock = PDFKey(user: user ?? [], owner: owner ?? [], allowed: Int32(bitPattern: p), id: id)
+    }
+    public static let maker = "iOS \(ProcessInfo.processInfo.operatingSystemVersionString) Quartz PDFContext"
+    /// The first version that has what is in it.
+    public func needs(version v: UInt8) { if bytes[7] < 48 + v { bytes[7] = 48 + v } }
     /// The number of a thing that comes later.
     public func number() -> Int { places.append(0); return places.count }
     @discardableResult public func put(_ t: PDFThing, as own: Int? = nil) -> PDFThing {
         let n = own ?? number()
-        places[n - 1] = bytes.count
+        (places[n - 1], now) = (bytes.count, n)
         bytes += Array("\(n) 0 obj\n".utf8)
         write(t)
         bytes += Array("\nendobj\n".utf8)
@@ -49,12 +65,13 @@ import Foundation
         case .name(let n): Self.say(name: n, &bytes)
         case .ref(let n, let g): bytes += Array("\(n) \(g) R".utf8)
         case .text(let b):
+            let b = now == 0 ? b : lock?.open(b, now, 0, words: true) ?? b
             if b.allSatisfy({ $0 >= 32 && $0 < 127 }) { bytes.append(40); for c in b { if c == 40 || c == 41 || c == 92 { bytes.append(92) }; bytes.append(c) }; bytes.append(41) }
             else { bytes.append(60); for c in b { bytes += [Self.hex[Int(c >> 4)], Self.hex[Int(c & 15)]] }; bytes.append(62) }
         case .list(let l): bytes += [91, 32]; for i in l.items { write(i); bytes.append(32) }; bytes.append(93)
         case .dict(let d): write(d)
         case .stream(let s):
-            let b = s.packed
+            let b = lock?.open(s.packed, now, 0, words: false) ?? s.packed
             s.dict.all["Length"] = .whole(b.count)
             write(s.dict)
             bytes += Array("\nstream\n".utf8) + b + Array("\nendstream".utf8)
@@ -88,15 +105,18 @@ import Foundation
     }
     public func copy(_ d: PDFDict, from f: PDFFile) -> [String: PDFThing] { d.all.mapValues { copy($0, from: f) } }
     public func end(root: PDFThing, info: PDFThing?) -> Data {
+        now = 0
+        let key = lock.map { k in lock = nil; needs(version: 4); return put(k.said) }
         let at = bytes.count
         var table = Array("xref\n0 \(places.count + 1)\n0000000000 65535 f \n".utf8)
         for p in places { let s = String(p); table += Array((String(repeating: "0", count: 10 - s.count) + s + (p == 0 ? " 65535 f \n" : " 00000 n \n")).utf8) }
         bytes += table
         var seed: UInt64 = 0xCBF2_9CE4_8422_2325, other: UInt64 = 0x9E37_79B9_7F4A_7C15
         for b in bytes { seed = (seed ^ UInt64(b)) &* 0x100_0000_01B3; other = (other ^ seed) &* 0xFF51_AFD7_ED55_8CCD }
-        let id = PDFThing.text((0..<16).map { UInt8(truncatingIfNeeded: ($0 < 8 ? seed : other) >> UInt64(8 * ($0 & 7))) | 0x80 })
+        let id = PDFThing.text(key != nil ? self.id : (0..<16).map { UInt8(truncatingIfNeeded: ($0 < 8 ? seed : other) >> UInt64(8 * ($0 & 7))) | 0x80 })
         var d: [String: PDFThing] = ["Size": .whole(places.count + 1), "Root": root, "ID": .list(PDFList([id, id]))]
         if let info { d["Info"] = info }
+        if let key { d["Encrypt"] = key }
         bytes += Array("trailer\n".utf8)
         write(PDFDict(d))
         bytes += Array("\nstartxref\n\(at)\n%%EOF\n".utf8)
@@ -267,6 +287,7 @@ final class PDFTeller {
         // A page's own list is upside down, as its first words say; what is kept apart is not.
         let whole = form(outer), rest = Sheet(from: outer.from, base: outer.base), g = name("G")
         rest.save()
+        out.needs(version: 4)
         rest.use("ExtGState", g, out.put(.dict(PDFDict(["Type": .name("ExtGState"), "SMask": .dict(PDFDict(["Type": .name("Mask"), "S": .name(light ? "Luminosity" : "Alpha"), "G": through]))]))))
         rest.say(op: "/\(g) gs")
         sheet = rest
@@ -280,6 +301,7 @@ final class PDFTeller {
         let a = (max(0, min(1, alpha)) * 1000).rounded() / 1000, key = a == 1 && blend == 0 ? "" : "\(a) \(blend)"
         guard key != sheet.state else { return }
         sheet.state = key
+        if a < 1 || blend != 0 { out.needs(version: 4) }
         let thing = kept.states[key] ?? out.put(.dict(PDFDict(["Type": .name("ExtGState"), "ca": .real(a), "CA": .real(a), "BM": .name(Self.blends[Int(blend)]), "AIS": .yes(false)])))
         kept.states[key] = thing
         let n = "G" + key.replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: ".", with: "_")
@@ -385,6 +407,7 @@ final class PDFTeller {
             look(opacity, blend)
             if isClear {
                 let g = name("G"), n = name("S"), form = form(alike: true) { self.sheet.use("Shading", n, self.shading(kind, places, stops, before, after, alpha: true)); self.sheet.say(op: "/\(n) sh") }
+                out.needs(version: 4)
                 sheet.use("ExtGState", g, out.put(.dict(PDFDict(["Type": .name("ExtGState"), "SMask": .dict(PDFDict(["Type": .name("Mask"), "S": .name("Luminosity"), "G": form]))]))))
                 sheet.say(op: "/\(g) gs")
             }
@@ -466,6 +489,7 @@ final class PDFTeller {
             // One colour everywhere, and as much of it as the picture has.
             (d["Width"], d["Height"]) = (.whole(1), .whole(1))
             d["ColorSpace"] = .name("DeviceRGB")
+            out.needs(version: 4)
             d["SMask"] = out.put(["Type": .name("XObject"), "Subtype": .name("Image"), "Width": .whole(i.width), "Height": .whole(i.height), "BitsPerComponent": .whole(8), "ColorSpace": .name("DeviceGray"), "Interpolate": .yes(!sharp)], clear)
             return keep(out.put(d, tint[0..<3].map { UInt8(max(0, min(255, ($0 * 255).rounded()))) }))
         }
@@ -473,7 +497,7 @@ final class PDFTeller {
         var body = [UInt8](repeating: 0, count: n * each)
         for k in 0..<n { let a = Int(clear[k]); for c in 0..<each { let x = Int(px[4 * k + c]); body[k * each + c] = a == 255 ? UInt8(x) : a == 0 ? 0 : UInt8(min(255, (x * 255 + a / 2) / a)) } }
         d["ColorSpace"] = .name(isGray ? "DeviceGray" : "DeviceRGB")
-        if isClear { d["SMask"] = out.put(["Type": .name("XObject"), "Subtype": .name("Image"), "Width": .whole(i.width), "Height": .whole(i.height), "BitsPerComponent": .whole(8), "ColorSpace": .name("DeviceGray"), "Interpolate": .yes(!sharp)], clear) }
+        if isClear { out.needs(version: 4); d["SMask"] = out.put(["Type": .name("XObject"), "Subtype": .name("Image"), "Width": .whole(i.width), "Height": .whole(i.height), "BitsPerComponent": .whole(8), "ColorSpace": .name("DeviceGray"), "Interpolate": .yes(!sharp)], clear) }
         return keep(out.put(d, body))
     }
     /// What PDF has no words for, as px: three for a point, unless that would be too many. `blend` is where the word for its mixing lies, which then is the picture's.

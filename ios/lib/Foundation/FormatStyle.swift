@@ -93,7 +93,8 @@ public struct NumberStyling: Codable, Hashable, Sendable {
     private static let rules: [FloatingPointRoundingRule] = [.toNearestOrEven, .toNearestOrAwayFromZero, .up, .down, .towardZero, .awayFromZero]
     mutating func round(_ r: FloatingPointRoundingRule, _ s: Double?) { rule = NumberStyling.rules.firstIndex(of: r) ?? 0; step = s }
 
-    func text(_ from: NumberDigits) -> String {
+    /// `seen` hears which number it comes to be when it is rounded, and how many digits it has after the point.
+    func text(_ from: NumberDigits, seen: (Double, Int) -> Void = { _, _ in }) -> String {
         var d = from, layout = NumberLayout(), out: [UInt8] = []
         let l = locale.held, s = l.symbols
         guard d.kind == .finite else { return signed(d, Array((d.kind == .nan ? s[7] : s[6]).utf8), l) }
@@ -134,6 +135,7 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         } else { round(&d) }
         if let w = precision?.whole { layout.least = w.lowerBound; if w.upperBound < 999 { layout.mostWhole = w.upperBound } }
         layout.put(d, &out)
+        seen(d.decimal.doubleValue, max(d.fraction, layout.fraction))
         if notation == 1 { out += s[5].utf8; if wide < 0 { out += s[4].utf8 }; out += l.ownDigits(Array(String(abs(wide)).utf8)) }
         if let name {
             let form = l.form(name.split(separator: ";").map(String.init), d.decimal.doubleValue.magnitude, digits: d.fraction) ?? name, p = NumberPattern(form)
