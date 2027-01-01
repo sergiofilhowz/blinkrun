@@ -161,7 +161,8 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
 // MARK: The layout
 
 @MainActor @preconcurrency open class NSTextContainer: NSObject {
-    open var size: CGSize, lineFragmentPadding: CGFloat = 5, maximumNumberOfLines = 0, lineBreakMode = NSLineBreakMode.byWordWrapping, exclusionPaths: [UIBezierPath] = [], widthTracksTextView = false, heightTracksTextView = false
+    open var size: CGSize, lineFragmentPadding: CGFloat = 5, maximumNumberOfLines = 0, lineBreakMode = NSLineBreakMode.byWordWrapping, widthTracksTextView = false, heightTracksTextView = false
+    open var exclusionPaths: [UIBezierPath] = [] { didSet { layoutManager?.invalidateLayout(forCharacterRange: NSRange(), actualCharacterRange: nil) } }
     open weak var layoutManager: NSLayoutManager?
     public init(size: CGSize) { self.size = size }
     @MainActor public override convenience init() { self.init(size: .zero) }
@@ -195,6 +196,8 @@ extension NSLayoutManagerDelegate {
 
     private struct Laid { var text: TextLines, rects: [CGRect], used: [CGRect], bases: [CGFloat], size: CGSize, whole: CGRect, count: Int }
     private var laid: Laid?, properties: [GlyphProperty]?
+    /// Around shapes, whether a paragraph begins under the one before it, as in the newer of Apple's two ways to lay out text.
+    var startsParagraphsApart = false
     open func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength: Int, invalidatedRange: NSRange) { laid = nil }
     open func invalidateLayout(forCharacterRange: NSRange, actualCharacterRange a: NSRangePointer?) { laid = nil; a?.pointee = forCharacterRange }
     open func invalidateGlyphs(forCharacterRange: NSRange, changeInLength: Int, actualCharacterRange a: NSRangePointer?) { laid = nil; a?.pointee = forCharacterRange }
@@ -204,14 +207,19 @@ extension NSLayoutManagerDelegate {
         let size = textContainers.first?.size ?? .zero
         if let laid, laid.size == size { return laid }
         guard let c = textContainers.first else { return Laid(text: NSAttributedString().lines(), rects: [], used: [], bases: [], size: .zero, whole: .zero, count: 0) }
-        if !c.exclusionPaths.isEmpty { unready("a text that flows around a shape") as Void }
         let storage = textStorage ?? NSTextStorage(), pad = c.lineFragmentPadding, endless = size.width <= 0 || size.width > 1e6, count = storage.length
-        let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .systemFont(ofSize: 12), hidden: hidden(storage))
+        let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .systemFont(ofSize: 12), hidden: hidden(storage)) { way in
+            if c.exclusionPaths.isEmpty { return }
+            let shapes = c.exclusionPaths.map { Obstacle($0.cgPath, evenOdd: $0.usesEvenOddFillRule) }
+            (way.pad, way.sharesRows) = (pad, !startsParagraphsApart)
+            way.around = { c.around(shapes, $0, $1, endless ? 1e7 : size.width) }
+        }
         var out = Laid(text: text, rects: [], used: [], bases: [], size: size, whole: .null, count: count), down: CGFloat = 0
         for (i, line) in text.lines.enumerated() {
-            let next = i + 1 < text.lines.count ? text.lines[i + 1].top : line.top + line.height
+            let next = i + 1 < text.lines.count ? line.space == nil ? text.lines[i + 1].top : line.top + line.height + (text.lines.last!.top > line.top ? line.gap : 0) : line.top + line.height
             var rect = CGRect(x: 0, y: line.top + down, width: endless ? text.size.width + 2 * pad : size.width, height: next - line.top)
-            var used = CGRect(x: line.x, y: rect.minY, width: line.width + 2 * pad, height: rect.height), base = line.baseline - line.top
+            if let s = line.space { (rect.origin.x, rect.size.width) = (s.from, s.to - s.from) }
+            var used = CGRect(x: line.x, y: rect.minY, width: line.space == nil ? line.full + 2 * pad : min(line.full + 2 * pad, rect.maxX - line.x), height: rect.height), base = line.baseline - line.top
             let was = rect.height
             if let delegate, !line.range.isEmpty { laid = Laid(text: text, rects: [], used: [], bases: [], size: size, whole: .zero, count: count); _ = delegate.layoutManager(self, shouldSetLineFragmentRect: &rect, lineFragmentUsedRect: &used, baselineOffset: &base, in: c, forGlyphRange: NSRange(line.range)) }
             down += rect.height - was
@@ -276,14 +284,16 @@ extension NSLayoutManagerDelegate {
     open var extraLineFragmentTextContainer: NSTextContainer? { extra == nil ? nil : textContainers.first }
     open func setExtraLineFragmentRect(_ r: CGRect, usedRect: CGRect, textContainer: NSTextContainer) { _ = lines; if let extra { laid?.rects[extra] = r; laid?.used[extra] = usedRect } }
     open func propertyForGlyph(at i: Int) -> GlyphProperty { _ = lines; if let properties, properties.indices.contains(i) { return properties[i] }; let u = ((textStorage?.string ?? "") as NSString).character(at: i); return u == 0x20 ? .elastic : u < 0x20 ? .controlCharacter : [] }
-    open func usedRect(for c: NSTextContainer) -> CGRect { let w = lines.whole; return w.isNull ? .zero : CGRect(x: w.minX, y: 0, width: w.width, height: w.maxY) }
+    open func usedRect(for c: NSTextContainer) -> CGRect { let w = lines.whole; return w.isNull ? .zero : w }
     open func glyphRange(for: NSTextContainer) -> NSRange { NSRange(location: 0, length: lines.count) }
     open func glyphRange(forCharacterRange r: NSRange, actualCharacterRange a: NSRangePointer?) -> NSRange { a?.pointee = r; return r }
     open func characterRange(forGlyphRange r: NSRange, actualGlyphRange a: NSRangePointer?) -> NSRange { a?.pointee = r; return r }
     open func glyphRange(forBoundingRect r: CGRect, in: NSTextContainer) -> NSRange {
         let l = lines
         guard !l.rects.isEmpty, l.count > 0, r.maxY > 0, r.minY < l.rects.last!.maxY else { return NSRange(location: 0, length: 0) }
-        let a = l.text.lines[line(at: r.minY, l)].range.lowerBound, b = l.text.lines[line(at: max(r.minY, r.maxY - 0.001), l)].range.upperBound
+        var end = line(at: max(r.minY, r.maxY - 0.001), l)
+        while end + 1 < l.rects.count, l.rects[end + 1].minY == l.rects[end].minY { end += 1 }
+        let a = l.text.lines[line(at: r.minY, l)].range.lowerBound, b = l.text.lines[end].range.upperBound
         return NSRange(location: a, length: b - a)
     }
     open func glyphRange(forBoundingRectWithoutAdditionalLayout r: CGRect, in c: NSTextContainer) -> NSRange { glyphRange(forBoundingRect: r, in: c) }
@@ -312,7 +322,9 @@ extension NSLayoutManagerDelegate {
         let l = lines
         part?.pointee = 0
         guard !l.rects.isEmpty, l.count > 0 else { return 0 }
-        let n = line(at: p.y, l), r = l.text.lines[n].range
+        var n = line(at: p.y, l)
+        while n + 1 < l.rects.count, l.rects[n + 1].minY == l.rects[n].minY, l.rects[n + 1].minX <= p.x { n += 1 }
+        let r = l.text.lines[n].range
         guard !r.isEmpty else { return max(0, l.count - 1) }
         var (low, high) = (r.lowerBound, r.upperBound - 1)
         while low < high { let mid = (low + high + 1) / 2; if pen(mid) <= p.x { low = mid } else { high = mid - 1 } }

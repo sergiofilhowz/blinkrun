@@ -8,11 +8,18 @@ import CoreGraphics
         public var count: Int, font: CTFont, kern: CGFloat = 0, lift: CGFloat = 0, room: CGRect?
         public init(count: Int, font: CTFont, kern: CGFloat = 0, lift: CGFloat = 0, room: CGRect? = nil) { (self.count, self.font, self.kern, self.lift, self.room) = (count, font, kern, lift, room) }
     }
-    public struct Line { public var range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat; public var baseline: CGFloat { top + height - below } }
+    /// `width` is without the spaces it was broken at, `full` with them.
+    public struct Line { public var range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, full: CGFloat, space: Space?; public var baseline: CGFloat { top + height - below } }
+    /// A part of a row that no shape is in, from one x to another.
+    public struct Space { public var from: CGFloat, to: CGFloat; public init(from: CGFloat, to: CGFloat) { (self.from, self.to) = (from, to) } }
     /// How high a text says that its lines are, whatever its fonts do: so many points, or so many times the size of the letters and so much more.
     public enum Pitch { case exact(CGFloat), sizes(CGFloat, more: CGFloat) }
     public struct Way {
         public var width = CGFloat.infinity, lines = 0, spacing: CGFloat = 0, multiple: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, before: CGFloat = 0, after: CGFloat = 0, byLetter = false, alignment = NSTextAlignment.natural, pitch: Pitch?
+        /// Where text may be around shapes: for a row at so much from the top and so high, the first place from there on where there is room, and its spaces.
+        public var around: ((_ top: CGFloat, _ height: CGFloat) -> (top: CGFloat, spaces: [Space]))?
+        /// What each space keeps free at both its ends, and whether a row may have the end of a paragraph and the next one.
+        public var pad: CGFloat = 0, sharesRows = false
         public init() {}
         public init(_ p: NSParagraphStyle?) {
             guard let p else { return }
@@ -33,11 +40,12 @@ import CoreGraphics
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, size: CGFloat)] = [], end = 0
         for r in runs { end += r.count; fonts.append((end, max(r.font.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(r.font.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), r.font.leadingOfFile, r.font.size)) }
-        var at = 0, top: CGFloat = 0, gap: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true
+        var at = 0, top: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true, room = CGFloat.infinity, row: [Space] = [], rowTop: CGFloat = 0, bottom: CGFloat = 0
         func close(_ from: Int, _ to: Int, _ width: CGFloat, _ indent: CGFloat, last: Bool) {
             var blank = to, more = width
-            if !last { while blank > from, units[blank - 1] == 0x20 { blank -= 1; more += advances[blank] } }
-            wide = max(wide, min(way.width, indent + more))
+            while last, blank > from, units[blank - 1] == 10 || units[blank - 1] == 13 { blank -= 1 }
+            while blank > from, units[blank - 1] == 0x20 { blank -= 1; more += advances[blank] }
+            wide = max(wide, min(way.width, indent + (last ? width : more)))
             while run < fonts.count - 1, fonts[run].end <= from { run += 1 }
             var (up, down, lead, size): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0), i = run
             while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); size = max(size, fonts[i].size); if fonts[i].end >= to { break }; i += 1 }
@@ -51,16 +59,24 @@ import CoreGraphics
                 (below, lead) = (h - up, 0)
             }
             if fresh, from > 0 { top += way.before }
-            lines.append(Line(range: from..<to, x: indent, top: top, height: h, ascent: up, descent: down, width: width, below: below))
             // What a paragraph says is between its lines takes the place of what the font does.
-            gap = max(lead, way.spacing) + (last ? way.after : 0)
-            top += h + gap
-            widest = max(widest, indent + width)
+            let gap = max(lead, way.spacing) + (last ? way.after : 0)
+            lines.append(Line(range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, full: max(width, min(more, room)), space: row.first))
+            widest = max(widest, lines.last!.x + width)
+            bottom = max(bottom, top + h)
+            rowTop = max(rowTop, top + h + gap)
+            if row.count > 1, way.sharesRows || !last { row.removeFirst(); return }
+            (top, row, rowTop) = (rowTop, [], 0)
         }
+        /// As high as the letters at a place are, before it is known what else the row has.
+        func height(_ i: Int) -> CGFloat { let f = fonts.first { $0.end > i } ?? fonts.last; return f.map { $0.ascent + $0.descent } ?? 0 }
+        func begin() { if let around = way.around, row.isEmpty { (top, row) = around(top, height(at)) } }
         let n = units.count
         while true {
             // One line: as many letters as fit, back to the last place where it may break.
-            let indent = fresh ? way.first : way.head, room = (way.tail <= 0 ? way.width + way.tail : min(way.tail, way.width)) - indent + 0.001
+            begin()
+            let indent = fresh ? way.first : way.head, whole = row.first.map { $0.to - $0.from - 2 * way.pad } ?? way.width
+            room = (way.tail <= 0 ? whole + way.tail : min(way.tail, whole)) - indent + 0.001
             var pen: CGFloat = 0, i = at, seen: CGFloat = 0, spot = -1, spotWidth: CGFloat = 0, ended = false, wrapped = false
             while i < n {
                 let c = units[i]
@@ -92,13 +108,13 @@ import CoreGraphics
                 fresh = false
                 continue
             }
-            if ended { let two = units[i] == 13 && i + 1 < n && units[i + 1] == 10; close(at, i + (two ? 2 : 1), seen, indent, last: true); at = i + (two ? 2 : 1); fresh = true; if at < n { continue }; close(at, at, 0, way.first, last: true); break }
+            if ended { let two = units[i] == 13 && i + 1 < n && units[i + 1] == 10; close(at, i + (two ? 2 : 1), seen, indent, last: true); at = i + (two ? 2 : 1); fresh = true; if at < n { continue }; begin(); close(at, at, 0, way.first, last: true); break }
             close(at, n, seen, indent, last: true)
             break
         }
-        size = CGSize(width: widest, height: max(0, top - gap))
+        size = CGSize(width: widest, height: bottom)
         let whole = way.width.isFinite ? way.width : widest
-        if way.alignment == .center || way.alignment == .right { for i in lines.indices { lines[i].x += (whole - lines[i].x - lines[i].width) / (way.alignment == .center ? 2 : 1) } }
+        if way.alignment == .center || way.alignment == .right { for i in lines.indices { let s = lines[i].space, end = s.map { $0.to - 2 * way.pad } ?? whole; lines[i].x += (end - lines[i].x - lines[i].width) / (way.alignment == .center ? 2 : 1) } }
     }
 
     /// The same lines, each put in a width: 0 at its start, 0.5 in the middle, 1 at its end.
@@ -168,7 +184,7 @@ extension NSAttributedString {
         return lines(width: width, atMost: atMost, font: usual).lean(to: length)
     }
     /// The lines of this text in a width, by what its letters say of themselves.
-    @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .systemFont(ofSize: 12), hidden: [Bool]? = nil) -> TextLines {
+    @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .systemFont(ofSize: 12), hidden: [Bool]? = nil, _ more: (inout TextLines.Way) -> Void = { _ in }) -> TextLines {
         let units = Array(string.utf16)
         var runs: [TextLines.Run] = [], at = 0, way = TextLines.Way(units.isEmpty ? nil : attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         while at < units.count {
@@ -181,6 +197,7 @@ extension NSAttributedString {
         if runs.isEmpty { runs = [.init(count: 0, font: usual)] }
         (way.width, way.lines) = (width, atMost)
         way.pitch = units.isEmpty ? nil : (attribute(.pitch, at: 0, effectiveRange: nil) as? HeldPitch)?.pitch
+        more(&way)
         return TextLines(units, runs, way, hidden: hidden)
     }
 }

@@ -71,4 +71,23 @@ import XCTest
         let hollow = String(repeating: "\u{200B}", count: 20_000)
         XCTAssertEqual(size(hollow + some, 2), size(some, 2))
     }
+
+    /// As Apple's simulator lays them out: a space at the end of a row takes a letter at least, a row with none goes on under the shape.
+    func testTextGoesAroundShapes() {
+        func rows(_ shape: UIBezierPath) -> [String] {
+            let t = UITextView(frame: CGRect(x: 0, y: 0, width: 370, height: 200))
+            (t.text, t.font) = ("The quick brown fox jumps over the lazy dog, and then it goes home", .systemFont(ofSize: 17))
+            t.textContainer.exclusionPaths = [shape]
+            let m = t.layoutManager
+            var out: [String] = []
+            m.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: m.numberOfGlyphs)) { r, _, _, g, _ in
+                out.append("\(Int(r.minX)),\(Int(r.minY)) " + (t.text as NSString).substring(with: g))
+            }
+            return out
+        }
+        XCTAssertEqual(rows(UIBezierPath(rect: CGRect(x: 140, y: 30, width: 90, height: 20))), ["0,0 The quick brown fox jumps over the lazy dog, ", "0,20 and then it goes ", "230,20 home"])
+        XCTAssertEqual(rows(UIBezierPath(ovalIn: CGRect(x: 240, y: 20, width: 120, height: 120))), ["0,0 The quick brown fox jumps over the ", "302,0 lazy ", "0,20 dog, and then it goes home"])
+        XCTAssertEqual(rows(UIBezierPath(rect: CGRect(x: 0, y: 0, width: 360, height: 33))), ["0,33 The quick brown fox jumps over the lazy dog, ", "0,53 and then it goes home"])
+        XCTAssertEqual(rows(UIBezierPath(rect: CGRect(x: 200, y: 0, width: 166, height: 20))).prefix(3), ["0,0 The quick brown fox ", "366,0 j", "0,20 umps over the lazy dog, and then it goes home"])
+    }
 }

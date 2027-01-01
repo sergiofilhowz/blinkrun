@@ -200,13 +200,13 @@ extension UITextViewDelegate {
         textStorage = layoutManager.textStorage ?? NSTextStorage()
         super.init(frame: frame)
         textContainer.widthTracksTextView = true
-        if textContainer.layoutManager == nil { layoutManager.addTextContainer(textContainer) }
+        if textContainer.layoutManager == nil { layoutManager.startsParagraphsApart = true; layoutManager.addTextContainer(textContainer) }
         if layoutManager.textStorage == nil { textStorage.addLayoutManager(layoutManager) }
         choosing = Choosing(self)
     }
     private var choosing: Choosing!
     public override convenience init(frame: CGRect) { self.init(frame: frame, textContainer: nil) }
-    public convenience init(usingTextLayoutManager: Bool) { self.init(frame: .zero, textContainer: nil) }
+    public convenience init(usingTextLayoutManager newer: Bool) { self.init(frame: .zero, textContainer: nil); layoutManager.startsParagraphsApart = newer }
     public required init?(coder: NSCoder) { unready("a view out of a nib") }
 
     private var told: (any UITextViewDelegate)? { delegate as? any UITextViewDelegate }
@@ -223,7 +223,17 @@ extension UITextViewDelegate {
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
     open var font: UIFont? = .systemFont(ofSize: 12) { didSet { relook(.font, font) } }
     open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
-    open var textAlignment = NSTextAlignment.natural
+    open var textAlignment = NSTextAlignment.natural {
+        didSet {
+            func turned(_ p: Any?) -> NSParagraphStyle { let p = (p as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle(); p.alignment = textAlignment; return p }
+            var all: [(NSRange, NSParagraphStyle)] = []
+            textStorage.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: textStorage.length)) { p, r, _ in all.append((r, turned(p))) }
+            textStorage.beginEditing()
+            for (r, p) in all { textStorage.addAttribute(.paragraphStyle, value: p, range: r) }
+            textStorage.endEditing()
+            typingAttributes[.paragraphStyle] = turned(typingAttributes[.paragraphStyle])
+        }
+    }
     open var typingAttributes: [NSAttributedString.Key: Any] = [:]
     open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, isFindInteractionEnabled = false, borderStyle = 0, usesStandardTextScaling = false, adjustsFontForContentSizeCategory = false
     open var isEditable = true, isSelectable = true
@@ -392,7 +402,9 @@ extension UITextViewDelegate {
         defer { textContainer.size = was }
         textContainer.size = CGSize(width: size.width > 0 && size.width < 1e6 ? max(0, size.width - i.left - i.right) : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         let used = layoutManager.usedRect(for: textContainer), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        return CGSize(width: ((used.maxX + i.left + i.right) * px - 0.001).rounded(.up) / px, height: ((used.maxY + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
+        // The older way to lay out text doesn't count what a shape has free above the first line.
+        let high = layoutManager.startsParagraphsApart ? used.maxY : used.height
+        return CGSize(width: ((used.width + i.left + i.right) * px - 0.001).rounded(.up) / px, height: ((high + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
     }
     open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : sizeThatFits(CGSize(width: bounds.width, height: 0)) }
 
