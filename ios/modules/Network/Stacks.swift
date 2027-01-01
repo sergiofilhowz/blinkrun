@@ -124,8 +124,9 @@ public struct IP: NetworkProtocolOptions {
 }
 public struct TCP: StreamProtocol {
     public typealias BelowProtocol = IP
-    public struct Metadata: NetworkMetadataProtocol, Sendable {}
-    public static func _metadata(_ m: _Came) -> Metadata { Metadata() }
+    /// Whether nothing comes after it, and what else is known of it
+    public struct Metadata: NetworkMetadataProtocol, Sendable { public let endOfStream: Bool, other: [NWProtocolMetadata] }
+    public static func _metadata(_ m: _Came) -> Metadata { Metadata(endOfStream: m.whole, other: m.protocols) }
     public var _stack: _Stack { var s = below; s.transport = made.fresh; return s }
     private var made = Made { NWProtocolTCP.Options() }, below = IP()._stack
     public init() {}
@@ -162,8 +163,9 @@ public struct UDP: DatagramProtocol {
 public struct TLS: StreamProtocol {
     public enum PeerAuthentication: Sendable { case none, optional, required }
     public typealias BelowProtocol = TCP
-    public struct Metadata: NetworkMetadataProtocol, Sendable {}
-    public static func _metadata(_ m: _Came) -> Metadata { Metadata() }
+    /// Whether nothing comes after it, and what else is known of it
+    public struct Metadata: NetworkMetadataProtocol, Sendable { public let endOfStream: Bool, other: [NWProtocolMetadata] }
+    public static func _metadata(_ m: _Came) -> Metadata { Metadata(endOfStream: m.whole, other: m.protocols) }
     public var _stack: _Stack { below.with(tells: false, made.fresh) }
     private var made = Made { NWProtocolTLS.Options() }, below = TCP()._stack
     public init() {}
