@@ -126,4 +126,37 @@ final class PageTests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(page.staticTexts["day input day change 2027-03-12 day blur"].waitForExistence(timeout: 2))
     }
+
+    private func browses(_ button: String) {
+        app.launchArguments = ["-screen", "browsing"]
+        app.launch()
+        app.buttons[button].tap()
+    }
+    func testSafariOverTheApp() {
+        browses("Read")
+        XCTAssertTrue(page.staticTexts["Who are you?"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Reload"].exists && app.buttons["Open in Safari"].isEnabled && !app.buttons["Back"].isEnabled)
+        page.links["Next"].tap()
+        XCTAssertTrue(page.staticTexts["The next page"].waitForExistence(timeout: 5))
+        app.buttons["Back"].tap()
+        XCTAssertTrue(page.staticTexts["Who are you?"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.staticTexts["loaded true, finished"].waitForExistence(timeout: 5))
+    }
+    func testSomebodySignsInOnAPage() {
+        browses("Sign in")
+        let asked = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertTrue(asked.waitForExistence(timeout: 5))
+        XCTAssertTrue(asked.label.hasSuffix("Wants to Use “127.0.0.1” to Sign In"))
+        asked.buttons["Continue"].tap()
+        XCTAssertTrue(page.links["It is me"].waitForExistence(timeout: 10))
+        page.links["It is me"].tap()
+        XCTAssertTrue(app.staticTexts["example-app://back?code=7"].waitForExistence(timeout: 5))
+    }
+    func testSomebodyGoesAwayInsteadOfSigningIn() {
+        browses("Sign in alone")
+        XCTAssertTrue(page.links["It is me"].waitForExistence(timeout: 10))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.staticTexts["canceled"].waitForExistence(timeout: 5))
+    }
 }

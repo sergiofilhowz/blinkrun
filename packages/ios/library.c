@@ -1952,6 +1952,9 @@ static const uint8_t modules_QuartzCore_Movement_swift[] = {
 static const uint8_t modules_QuickLook_QuickLook_swift[] = {
 #embed "../../ios/modules/QuickLook/QuickLook.swift"
 };
+static const uint8_t modules_SafariServices_PageScreen_swift[] = {
+#embed "../../ios/modules/SafariServices/PageScreen.swift"
+};
 static const uint8_t modules_SafariServices_SafariServices_swift[] = {
 #embed "../../ios/modules/SafariServices/SafariServices.swift"
 };
@@ -3367,6 +3370,7 @@ static const struct {
     {"modules/QuartzCore/Metal.swift", modules_QuartzCore_Metal_swift, sizeof modules_QuartzCore_Metal_swift},
     {"modules/QuartzCore/Movement.swift", modules_QuartzCore_Movement_swift, sizeof modules_QuartzCore_Movement_swift},
     {"modules/QuickLook/QuickLook.swift", modules_QuickLook_QuickLook_swift, sizeof modules_QuickLook_QuickLook_swift},
+    {"modules/SafariServices/PageScreen.swift", modules_SafariServices_PageScreen_swift, sizeof modules_SafariServices_PageScreen_swift},
     {"modules/SafariServices/SafariServices.swift", modules_SafariServices_SafariServices_swift, sizeof modules_SafariServices_SafariServices_swift},
     {"modules/SceneKit/Actions.swift", modules_SceneKit_Actions_swift, sizeof modules_SceneKit_Actions_swift},
     {"modules/SceneKit/Brush.swift", modules_SceneKit_Brush_swift, sizeof modules_SceneKit_Brush_swift},

@@ -1,4 +1,6 @@
+import AuthenticationServices
 import PDFKit
+import SafariServices
 import Testing
 import SwiftUI
 import UIKit
