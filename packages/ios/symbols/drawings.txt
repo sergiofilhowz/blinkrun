@@ -528,7 +528,7 @@ esim R 4 4 82 82 14 s Tesim 45 45 20 f
 eurosign T€ 0 0 70 f
 eurozonesign T₠ 0 0 70 f
 ev.charger M 8 104 V 16 Q 8 4 20 4 H 54 Q 66 4 66 16 V 104 M 4 104 H 70 M 66 56 H 76 Q 84 56 84 64 V 80 C 84 96 100 96 100 80 V 48 M 90 24 V 34 M 110 24 V 34 M 86 34 H 114 V 40 C 114 50 86 50 86 40 Z s M 40 26 L 24 52 H 36 L 32 74 L 50 46 H 38 Z g 2
-exclamationmark M 7 6 L 7 58 w 1.35 M 7 86 V 86.1 w 1.85
+exclamationmark M 7 6 L 7 58 w 1.4 M 7 86 V 86.1 w 1.9
 exclamationmark.2 M 7 6 V 58 w 1.35 O 7 86 7.6 f M 37 6 V 58 w 1.35 O 37 86 7.6 f
 exclamationmark.3 M 7 6 V 58 w 1.35 O 7 86 7.6 f M 43 6 V 58 w 1.35 O 43 86 7.6 f M 79 6 V 58 w 1.35 O 79 86 7.6 f
 exclamationmark.questionmark @exclamationmark 0 0 18 93 @questionmark 30 0 49 93

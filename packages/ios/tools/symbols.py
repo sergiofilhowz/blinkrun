@@ -11,16 +11,16 @@ drawings is in either.
 The table, all numbers little-endian. It begins with six of four bytes: how many names, measures and drawings there are, and where the
 indexes of their blocks begin; the last two lie together, and after them is where the last block ends. Everything else is compressed in small blocks (deflate), so that a question
 unpacks two or three of them and nothing is unpacked before.
-  names      256 a block, in the order of their bytes. Its index has for each block where its entry is (4 bytes each), an entry is where
+  names      1024 a block, in the order of their bytes. Its index has for each block where its entry is (4 bytes each), an entry is where
              the block begins (4), how many bytes it has (2), how many measures (2) and drawings (2) come before it, and its first name
              (a byte for the length). In a block: for each name how many bytes it has in common with the one before, how many follow, and
              these; then for each name the low bytes and then the high bytes of a number: 0 the next measure, 1 a part of a drawing that
              is no symbol, from 2 on a measure, and after the last of them the number of the name it has now; then for each a byte, the
              year's place in `YEARS` and 32 times how it turns (0 not, 1 as in a mirror, 2 in part); then a bit for each that has a drawing.
-  measures   128 a block, of 15 numbers in 16384ths of the letters' size: outline's width, height, how far it goes below the line, left
+  measures   512 a block, of 15 numbers in 16384ths of the letters' size: outline's width, height, how far it goes below the line, left
              margin, right margin, in the usual weight, and how much more each is in the thinnest and in the boldest. All first numbers
              of the block, low bytes and then high bytes, then all second ones, and so on.
-  drawings   64 a block, in the order of the names, each ended by 0: 1 to 200 is a number from -20 to 179, 201 and a byte half that byte,
+  drawings   256 a block, in the order of the names, each ended by 0: 1 to 200 is a number from -20 to 179, 201 and a byte half that byte,
              202 and two bytes that number less 10000 in tenths, 203 a length and a word, from 210 on a word of `WORDS`.
 """
 import bisect
@@ -32,7 +32,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLACE = os.path.join(HERE, 'symbols')
-NAMES, MEASURES, DRAWINGS = 256, 128, 64
+NAMES, MEASURES, DRAWINGS = 1024, 512, 256
 YEARS = ['2019', '2019.1', '2020', '2020.1', '2020.2', '2021', '2021.1', '2021.2', '2021.3', '2022', '2022.1', '2022.2', '2023', '2023.1', '2023.2', '2023.3', '2023.4', '2024', '2024.1', '2024.2', '2024.3', '2024.4', '2025', '2025.1', '2026', '2026.1', '2026.2']
 WORDS = 'M L H V Q C Z O E R A s t w f g x y z i j k h # % ~ $'.split()
 

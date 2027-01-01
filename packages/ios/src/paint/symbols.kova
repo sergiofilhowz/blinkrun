@@ -10,11 +10,11 @@ import std::ptr
 pub const ASKS_SYMBOL: u32 = 18
 
 // How many names, measures and drawings a block has
-const NAMES: usize = 256
+const NAMES: usize = 1024
 
-const MEASURES: usize = 128
+const MEASURES: usize = 512
 
-const DRAWINGS: usize = 64
+const DRAWINGS: usize = 256
 
 // Of a measure: five numbers in three weights
 const NUMBERS: usize = 15
