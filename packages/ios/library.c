@@ -959,6 +959,9 @@ static const uint8_t lib_Foundation_Paths_swift[] = {
 static const uint8_t lib_Foundation_Permissions_swift[] = {
 #embed "../../ios/lib/Foundation/Permissions.swift"
 };
+static const uint8_t lib_Foundation_Places_swift[] = {
+#embed "../../ios/lib/Foundation/Places.swift"
+};
 static const uint8_t lib_Foundation_Predicates_swift[] = {
 #embed "../../ios/lib/Foundation/Predicates.swift"
 };
@@ -1294,6 +1297,15 @@ static const uint8_t modules_CoreGraphics_Path_swift[] = {
 };
 static const uint8_t modules_CoreGraphics_Regions_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Regions.swift"
+};
+static const uint8_t modules_CoreLocation_Live_swift[] = {
+#embed "../../ios/modules/CoreLocation/Live.swift"
+};
+static const uint8_t modules_CoreLocation_Manager_swift[] = {
+#embed "../../ios/modules/CoreLocation/Manager.swift"
+};
+static const uint8_t modules_CoreLocation_Values_swift[] = {
+#embed "../../ios/modules/CoreLocation/Values.swift"
 };
 static const uint8_t modules_CoreMedia_CoreMedia_swift[] = {
 #embed "../../ios/modules/CoreMedia/CoreMedia.swift"
@@ -1850,6 +1862,9 @@ static const uint8_t modules_XCUIAutomation_Elements_swift[] = {
 static const uint8_t modules_XCUIAutomation_Interruptions_swift[] = {
 #embed "../../ios/modules/XCUIAutomation/Interruptions.swift"
 };
+static const uint8_t modules_XCUIAutomation_Location_swift[] = {
+#embed "../../ios/modules/XCUIAutomation/Location.swift"
+};
 
 static const struct {
   const char *name;
@@ -2175,6 +2190,7 @@ static const struct {
     {"lib/Foundation/Operation.swift", lib_Foundation_Operation_swift, sizeof lib_Foundation_Operation_swift},
     {"lib/Foundation/Paths.swift", lib_Foundation_Paths_swift, sizeof lib_Foundation_Paths_swift},
     {"lib/Foundation/Permissions.swift", lib_Foundation_Permissions_swift, sizeof lib_Foundation_Permissions_swift},
+    {"lib/Foundation/Places.swift", lib_Foundation_Places_swift, sizeof lib_Foundation_Places_swift},
     {"lib/Foundation/Predicates.swift", lib_Foundation_Predicates_swift, sizeof lib_Foundation_Predicates_swift},
     {"lib/Foundation/Process.swift", lib_Foundation_Process_swift, sizeof lib_Foundation_Process_swift},
     {"lib/Foundation/Progress.swift", lib_Foundation_Progress_swift, sizeof lib_Foundation_Progress_swift},
@@ -2287,6 +2303,9 @@ static const struct {
     {"modules/CoreGraphics/Painter.swift", modules_CoreGraphics_Painter_swift, sizeof modules_CoreGraphics_Painter_swift},
     {"modules/CoreGraphics/Path.swift", modules_CoreGraphics_Path_swift, sizeof modules_CoreGraphics_Path_swift},
     {"modules/CoreGraphics/Regions.swift", modules_CoreGraphics_Regions_swift, sizeof modules_CoreGraphics_Regions_swift},
+    {"modules/CoreLocation/Live.swift", modules_CoreLocation_Live_swift, sizeof modules_CoreLocation_Live_swift},
+    {"modules/CoreLocation/Manager.swift", modules_CoreLocation_Manager_swift, sizeof modules_CoreLocation_Manager_swift},
+    {"modules/CoreLocation/Values.swift", modules_CoreLocation_Values_swift, sizeof modules_CoreLocation_Values_swift},
     {"modules/CoreMedia/CoreMedia.swift", modules_CoreMedia_CoreMedia_swift, sizeof modules_CoreMedia_CoreMedia_swift},
     {"modules/CoreText/Breaks.swift", modules_CoreText_Breaks_swift, sizeof modules_CoreText_Breaks_swift},
     {"modules/CoreText/CoreText.swift", modules_CoreText_CoreText_swift, sizeof modules_CoreText_CoreText_swift},
@@ -2472,6 +2491,7 @@ static const struct {
     {"modules/XCUIAutomation/Audits.swift", modules_XCUIAutomation_Audits_swift, sizeof modules_XCUIAutomation_Audits_swift},
     {"modules/XCUIAutomation/Elements.swift", modules_XCUIAutomation_Elements_swift, sizeof modules_XCUIAutomation_Elements_swift},
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift},
+    {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }

@@ -192,12 +192,13 @@ public struct MarkDimensions<DataElement> {
     public static func fixed(_ p: KeyPath<DataElement, CGFloat>) -> Self { Self { .fixed($0[keyPath: p]) } }
 }
 public struct MarkStackingMethod: Hashable, Sendable { let own: Int; public static let standard = Self(own: 0), normalized = Self(own: 1), center = Self(own: 2), unstacked = Self(own: 3) }
-public struct InterpolationMethod: Hashable, Sendable {
+public struct InterpolationMethod: Hashable, Sendable, CustomStringConvertible {
     enum Own: Hashable, Sendable { case linear, monotone, cardinal(CGFloat), catmullRom(CGFloat), start, center, end }
     let own: Own
     public static let linear = Self(own: .linear), monotone = Self(own: .monotone), cardinal = Self(own: .cardinal(0)), catmullRom = Self(own: .catmullRom(0.5)), stepStart = Self(own: .start), stepCenter = Self(own: .center), stepEnd = Self(own: .end)
     public static func cardinal(tension: CGFloat) -> Self { Self(own: .cardinal(tension)) }
     public static func catmullRom(alpha: CGFloat) -> Self { Self(own: .catmullRom(alpha)) }
+    public var description: String { switch own { case .linear: "linear"; case .monotone: "monotone"; case .cardinal: "cardinal"; case .catmullRom: "catmullRom"; case .start: "stepStart"; case .center: "stepCenter"; case .end: "stepEnd" } }
 }
 
 // MARK: Notes beside marks

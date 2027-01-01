@@ -77,6 +77,7 @@ extension ToggleStyle where Self == SwitchToggleStyle { public nonisolated stati
 extension ToggleStyle where Self == ButtonToggleStyle { public nonisolated static var button: Self { Self() } }
 
 public struct Picker<Label: View, Selection: Hashable, Content: View>: Basic { let selection: Binding<Selection>, content: Content, label: Label; public nonisolated init(selection: Binding<Selection>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
+extension Picker { public nonisolated init(selection: Binding<Selection>, label: Label, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { label } } }
 extension Picker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Selection>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Selection>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(s) } } }
 public protocol PickerStyle {}
 public struct DefaultPickerStyle: PickerStyle {}; public struct SegmentedPickerStyle: PickerStyle {}; public struct MenuPickerStyle: PickerStyle {}; public struct WheelPickerStyle: PickerStyle {}; public struct InlinePickerStyle: PickerStyle {}

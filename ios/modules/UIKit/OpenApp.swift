@@ -229,11 +229,12 @@ import CoreGraphics
             let until = CACurrentMediaTime() + 10
             while true { do { _ = try place(of: rest); return } catch { if CACurrentMediaTime() > until { throw error }; wait(0.05) } }
         case "look": UIScreen.main.style = rest == "dark" ? .dark : .light
+        case "place": _Place.say(rest)
         case "turn":
             guard let o = ["left": UIDeviceOrientation.landscapeLeft, "right": .landscapeRight, "up": .portrait][rest] else { throw Lost(description: "turn left, right or up") }
             Turning.hold(o)
         case "shot": write(to: rest); return
-        default: throw Lost(description: "a step is tap, double, hold, swipe, drag, type, key, wait, look, turn or shot")
+        default: throw Lost(description: "a step is tap, double, hold, swipe, drag, type, key, wait, look, turn, place or shot")
         }
         settle(0.15, most: 3)
     }
