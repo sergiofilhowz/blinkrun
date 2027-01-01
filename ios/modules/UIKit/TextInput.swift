@@ -703,7 +703,6 @@ extension UITextViewDelegate {
     open weak var textDragDelegate: (any UITextDragDelegate)?, textDropDelegate: (any UITextDropDelegate)?, pasteDelegate: (any UITextPasteDelegate)?
     open var textDragInteraction: UIDragInteraction? { nil }
     open var textDropInteraction: UIDropInteraction? { nil }
-    open var pasteConfiguration: UIPasteConfiguration?
     public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextViewTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextViewTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextViewTextDidEndEditingNotification")
 }
 
@@ -714,6 +713,7 @@ extension UITextViewDelegate {
     func textFieldDidBeginEditing(_ f: UITextField)
     func textFieldShouldEndEditing(_ f: UITextField) -> Bool
     func textFieldDidEndEditing(_ f: UITextField)
+    func textFieldDidEndEditing(_ f: UITextField, reason: UITextField.DidEndEditingReason)
     func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool
     func textFieldDidChangeSelection(_ f: UITextField)
     func textFieldShouldClear(_ f: UITextField) -> Bool
@@ -725,6 +725,8 @@ extension UITextFieldDelegate {
     public func textFieldDidBeginEditing(_ f: UITextField) {}
     public func textFieldShouldEndEditing(_ f: UITextField) -> Bool { true }
     public func textFieldDidEndEditing(_ f: UITextField) {}
+    /// Who has this one isn't asked the other.
+    public func textFieldDidEndEditing(_ f: UITextField, reason: UITextField.DidEndEditingReason) { textFieldDidEndEditing(f) }
     public func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool { true }
     public func textFieldDidChangeSelection(_ f: UITextField) {}
     public func textFieldShouldClear(_ f: UITextField) -> Bool { true }
@@ -736,6 +738,7 @@ extension UITextFieldDelegate {
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     @_foreign("UITextBorderStyle") public nonisolated enum BorderStyle: Int, Sendable { case none, line, bezel, roundedRect }
     @_foreign public nonisolated enum ViewMode: Int, Sendable { case never, whileEditing, unlessEditing, always }
+    @_foreign("UITextFieldDidEndEditingReason") public nonisolated enum DidEndEditingReason: Int, Sendable { case committed }
     open weak var delegate: (any UITextFieldDelegate)?
     private var words = "", marked: NSRange?, picked = NSRange(location: 0, length: 0)
     open var text: String? { get { words } set { looks = nil; holds(newValue ?? "") } }
@@ -770,9 +773,6 @@ extension UITextFieldDelegate {
     open var typingAttributes: [NSAttributedString.Key: Any]?
     open var font: UIFont? = .systemFont(ofSize: 17) { didSet { relook(.font, font) } }
     open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
-    /// What lies under it where it has no border of the system's, and another when it is off.
-    open var background: UIImage? { didSet { setNeedsDisplay() } }
-    open var disabledBackground: UIImage? { didSet { setNeedsDisplay() } }
     open var adjustsFontSizeToFitWidth = false { didSet { redo() } }
     open var minimumFontSize: CGFloat = 0 { didSet { redo() } }
     open var placeholder: String?, attributedPlaceholder: NSAttributedString?, textAlignment = NSTextAlignment.natural, borderStyle = BorderStyle.none, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
@@ -840,7 +840,7 @@ extension UITextFieldDelegate {
         follows()
         choosing.goes()
         setNeedsLayout()
-        delegate?.textFieldDidEndEditing(self)
+        delegate?.textFieldDidEndEditing(self, reason: .committed)
         sendActions(for: .editingDidEnd)
         return true
     }
@@ -1022,6 +1022,9 @@ extension UITextFieldDelegate {
         if !isFirstResponder { becomeFirstResponder() }
     }
     func empties() { text = "" }
+    /// Pictures of the app's own in place of the border, which the round one doesn't let through
+    open var background: UIImage? { didSet { setNeedsDisplay() } }
+    open var disabledBackground: UIImage? { didSet { setNeedsDisplay() } }
     /// What is under its words
     func bed(into list: DisplayList) {
         let t = traitCollection, r = borderRect(forBounds: bounds)
@@ -1089,7 +1092,6 @@ extension UITextFieldDelegate {
     open weak var textDragDelegate: (any UITextDragDelegate)?, textDropDelegate: (any UITextDropDelegate)?, pasteDelegate: (any UITextPasteDelegate)?
     open var textDragInteraction: UIDragInteraction? { nil }
     open var textDropInteraction: UIDropInteraction? { nil }
-    open var pasteConfiguration: UIPasteConfiguration?
     public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextFieldTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextFieldTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextFieldTextDidEndEditingNotification")
 }
 
@@ -1150,4 +1152,3 @@ extension UITextField: Choosable {
 }
 /// The caret, as whoever draws it.
 @MainActor @preconcurrency public protocol UITextCursorView: UIView { var isBlinking: Bool { get set }; func resetBlinkAnimation() }
-extension UITextView { public func paste(itemProviders all: [NSItemProvider]) { unready("a paste of files") as Void } }

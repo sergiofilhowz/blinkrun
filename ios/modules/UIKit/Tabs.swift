@@ -4,7 +4,7 @@ import CoreGraphics
 
 @_foreign public nonisolated enum UIBarStyle: Int, Sendable { case `default`, black }
 /// What a button of a bar and a tab have in common.
-@MainActor @preconcurrency open class UIBarItem: NSObject {
+@MainActor @preconcurrency open class UIBarItem: NSObject, UIAccessibilityIdentification {
     public override init() { super.init() }
     open var title: String? { didSet { changed() } }
     open var image: UIImage? { didSet { changed() } }
@@ -77,6 +77,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         init(_ i: UITabBarItem, _ b: UITabBar) { (item, bar) = (i, b); super.init(frame: .zero); isUserInteractionEnabled = false }
         required init?(coder: NSCoder) { nil }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { bar.paint(self, into: list, scale: scale) }
+        override var standsFor: NSObject? { item }
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (item.words, item.badgeValue.map { n in Int(n).map { "\($0) item" + ($0 == 1 ? "" : "s") } ?? n }, bar.selectedItem === item ? [.button, .selected] : .button) }
         override var part: AskedPart? {
             let p = item.picture(false).map { i -> NSObject in let lies = bounds.height < 50; return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, Looks.place(i, middle: CGPoint(x: lies ? 6 + i.size.width / 2 : bounds.midX, y: lies || item.words.isEmpty ? bounds.midY : Looks.tabMiddle), scale: max(1, traitCollection.displayScale))) }

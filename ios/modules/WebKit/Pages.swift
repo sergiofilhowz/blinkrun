@@ -88,6 +88,8 @@ import Observation
     /// What has changed of the view, for whoever watches this
     private func looks() {
         if url != web.url { url = web.url }
+        let bars = web.themeColor.map { Color(uiColor: $0) }
+        if bars != themeColor { themeColor = bars }
         if title != web.title ?? "" { title = web.title ?? "" }
         if isLoading != web.isLoading { isLoading = web.isLoading }
         if estimatedProgress != web.estimatedProgress { estimatedProgress = web.estimatedProgress }
@@ -101,7 +103,7 @@ import Observation
     public private(set) var backForwardList = BackForwardList()
     public var hasOnlySecureContent: Bool { url?.scheme == "https" }
     public var serverTrust: SecTrust? { nil }
-    public var themeColor: Color? { nil }
+    public private(set) var themeColor: Color?
     public var isWritingToolsActive: Bool { false }
     public var fullscreenState: FullscreenState { .notInFullscreen }
     public var isBlockedByScreenTime: Bool { false }

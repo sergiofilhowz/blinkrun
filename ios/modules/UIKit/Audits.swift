@@ -9,7 +9,12 @@ import Foundation
     /// Of all that is on the screen now, each before what is in it
     static func of(_ all: [Thing], _ types: UInt64) -> [Found] {
         let room = UIScreen.main.bounds
-        let seen = all.enumerated().filter { $1.isAudited && $1.frame.intersects(room) }
+        // Nobody uses what lies under a sheet. What has no view is another object each time, so they are known by what they say and where they are.
+        func said(_ t: Thing) -> String { "\(t.kind.rawValue) \(t.frame) \(t.identifier)\u{1F}\(t.label)" }
+        var front: Set<String> = []
+        func go(_ t: Thing) { front.insert(said(t)); t.kids.forEach(go) }
+        go(Thing.app())
+        let seen = all.enumerated().filter { $1.isAudited && $1.frame.intersects(room) && front.contains(said($1)) }
         var out: [Found] = []
         func look(_ type: UInt64, _ f: (Thing) -> (String, String)?) {
             guard types & type != 0 else { return }

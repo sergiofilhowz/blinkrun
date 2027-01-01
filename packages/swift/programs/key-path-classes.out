@@ -1,0 +1,56 @@
+\E.n
+\E.m
+\E.t
+\E.twice
+\E.both
+\E.c
+\E.v
+\E.self
+\E.t..0
+\E.t..1
+\E.t..1.count
+\E.m.count
+\E.m.first
+\E.m.first!
+\E.m.subscript(_: Int)
+\E.subscript(_: Int)
+\E.subscript(name: String, of: Int)
+\E.m.subscript(_: <unknown>)
+\E.n?.s?
+\E.n?.o
+\E.n?.e.n
+\E.n!.s
+\E.n?.z?
+\E.n?.s.count?
+\E.n!
+\E.n!.o!
+\E.n?.e.n?.s?
+\Array<Int>.count
+\Array<Int>.subscript(_: Int)
+\Dictionary<String, Int>.subscript(_: <unknown>)
+\String.count
+\Optional<String>?.count?
+\Optional<String>!.count
+\Optional<Int>.hashValue
+\Optional<Int>.self
+\(Int, a: String)..0
+\(Int, a: String).a
+\Seen.n
+\Seen.c
+\Base.b
+\Base.w
+\Derived.b
+\Derived.d
+\Derived.w
+\Date.timeIntervalSince1970
+\URL.path
+\CGPoint.x
+\CGRect.size.width
+\E.n?.s? \E.n?.s??.count? \E.n?.s? \E.n!.s \E.m.subscript(_: Int) \E.m.subscript(_: Int)
+true true true false true
+KeyPath<E, Optional<String>> KeyPath<E, Optional<Int>> ReferenceWritableKeyPath<E, String> WritableKeyPath<E, Int> KeyPath<E, Int> WritableKeyPath<E, Int> KeyPath<E, Int> WritableKeyPath<E, Int> KeyPath<Seen, Int> KeyPath<Derived, Int>
+E Optional<String> true \E.n?.s?
+Optional("\\E.n?.s??.count?") nil Optional("\\E.m.count")
+Optional("a") Optional(1) a 1 ["b"] [1] [Optional(1)] ["b"] [2] [1] Optional(4) 4
+Optional(8) nil Optional(24) Optional(0)
+exit 0

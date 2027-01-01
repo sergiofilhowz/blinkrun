@@ -577,7 +577,10 @@ SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Export
 def kept(folder):
     """Why a question has to wait for more than its turn, or None."""
     at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hold.txt")
-    if any(fnmatch.fnmatch(os.path.basename(folder), h) for h in (read(at).split() if os.path.exists(at) else [])):
+    listed = read(at).split() if os.path.exists(at) else []
+    if "!" + os.path.basename(folder) in listed:  # looked at: what is asked of it now isn't touched by any of this
+        return None
+    if any(fnmatch.fnmatch(os.path.basename(folder), h) for h in listed):
         return "hold.txt"
     said = "\n".join(read(f) for f in glob.glob(os.path.join(folder, "**/*.swift"), recursive=True))
     if re.search(r"\btypeKey\b", said):

@@ -268,6 +268,9 @@ extension UIScrollViewDelegate {
 @MainActor @preconcurrency open class UIControl: UIView {
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    public convenience init(frame: CGRect, primaryAction: UIAction?) { self.init(frame: frame); if let primaryAction { does(primaryAction) } }
+    /// What it is for; a button is called by it as well.
+    func does(_ a: UIAction) { addAction(a, for: .primaryActionTriggered) }
     /// A finger goes through one that is off, to what is behind it: measured.
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let hit = super.hitTest(p, with: event); return hit === self && !isEnabled ? nil : hit }
     /// What a finger does to a control is the control's, and nothing of who is behind it, as long as that is what the control is for.

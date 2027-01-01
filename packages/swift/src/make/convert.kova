@@ -142,7 +142,11 @@ fn (m: mut Maker)->same_form(a: u32, b: u32) bool {
         return l.size == k.size
     }
     if x.kind == lang::Kd.Tuple && y.kind == lang::Kd.Tuple && x.count == y.count {
+        let order: List<usize> = m.w.tuple_order(a, b)
         for i in 0..<(usize(x.count) / 2) {
+            if i < order.len() && order[i] != i {
+                return false
+            }
             let p: u32 = m.w.types.part(a, 2 * i + 1)
             let q: u32 = m.w.types.part(b, 2 * i + 1)
             if !m->same_form(p, q) {
@@ -304,9 +308,14 @@ fn (m: mut Maker)->bytes_of(text: Val) Val {
 
 fn (m: mut Maker)->convert_tuple(v: Val, to: u32) Val {
     let kept: Val = m->steady(v)
+    let order: List<usize> = m.w.tuple_order(v.type, to)
     var parts = List<Val>.new()
     for i in 0..<(usize(m.w.types.at(to).count) / 2) {
-        let one: Val = m->part_number(kept, i)
+        var from: usize = i
+        if i < order.len() {
+            from = order[i]
+        }
+        let one: Val = m->part_number(kept, from)
         parts->push(m->owed(m->take(m->convert(one, m.w.types.part(to, 2 * i + 1)))))
     }
     return m->join(to, parts)

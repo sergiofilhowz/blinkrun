@@ -93,8 +93,10 @@ extension UIPasteboard {
     public var color: UIColor? { get { colors?.first } set { colors = newValue.map { [$0] } } }
     public var hasColors: Bool { colors != nil }
     public func setItemProviders(_ all: [NSItemProvider], localOnly: Bool, expirationDate: Date?) { itemProviders = all }
-    public func setObjects(_ all: [Any]) { setObjects(all, localOnly: false, expirationDate: nil) }
-    public func setObjects(_ all: [Any], localOnly: Bool, expirationDate: Date?) { itemProviders = all.map { NSItemProvider(object: $0) } }
+    public func setObjects(_ all: [any NSItemProviderWriting]) { setObjects(all, localOnly: false, expirationDate: nil) }
+    public func setObjects(_ all: [any NSItemProviderWriting], localOnly: Bool, expirationDate: Date?) { itemProviders = all.map { NSItemProvider(object: $0) } }
+    public func setObjects<T>(_ all: [T]) where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderWriting { setObjects(all.map { $0._bridgeToObjectiveC() }) }
+    public func setObjects<T>(_ all: [T], localOnly: Bool, expirationDate: Date?) where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderWriting { setObjects(all.map { $0._bridgeToObjectiveC() }, localOnly: localOnly, expirationDate: expirationDate) }
     public func itemSet(withPasteboardTypes t: [String]) -> IndexSet? { let s = IndexSet(items.indices.filter { i in t.contains { items[i][$0] != nil } }); return s.isEmpty ? nil : s }
     public func contains(pasteboardTypes t: [String], inItemSet s: IndexSet?) -> Bool { (s ?? IndexSet(items.indices)).contains { i in items.indices.contains(i) && t.contains { items[i][$0] != nil } } }
     public static let typeListString: [String] = ["public.utf8-plain-text", "public.text"], typeListURL: [String] = ["public.url"], typeListImage: [String] = ["public.png", "public.jpeg", "com.compuserve.gif", "com.apple.uikit.image"], typeListColor: [String] = ["com.apple.uikit.color"]

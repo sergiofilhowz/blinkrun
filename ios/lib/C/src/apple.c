@@ -210,7 +210,7 @@ kern_return_t task_info(task_name_t task, task_flavor_t what, task_info_t to, ma
     *count = words;
     return KERN_SUCCESS;
 }
-// Of this thread only: the others wait as long as somebody asks.
+// The other threads wait as long as somebody asks.
 kern_return_t thread_info(thread_inspect_t thread, thread_flavor_t what, thread_info_t to, mach_msg_type_number_t *count) {
     if (what == THREAD_IDENTIFIER_INFO) {
         if (*count < THREAD_IDENTIFIER_INFO_COUNT) return KERN_INVALID_ARGUMENT;
@@ -222,6 +222,11 @@ kern_return_t thread_info(thread_inspect_t thread, thread_flavor_t what, thread_
     if (what != THREAD_BASIC_INFO) __not_ready("thread_info", what);
     if (*count < THREAD_BASIC_INFO_COUNT) return KERN_INVALID_ARGUMENT;
     struct thread_basic_info info = {0};
+#ifdef __IN_SWIFT
+    long worked = __native_stack(NATIVE_WORKED, thread, 0);
+    info.user_time.seconds = (integer_t)(worked / 1000000000);
+    info.user_time.microseconds = (integer_t)(worked % 1000000000 / 1000);
+#endif
     info.policy = POLICY_TIMESHARE;
     info.run_state = thread == mach_thread_self() ? TH_STATE_RUNNING : TH_STATE_WAITING;
     memcpy(to, &info, sizeof info);

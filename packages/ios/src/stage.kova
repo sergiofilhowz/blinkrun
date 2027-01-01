@@ -64,6 +64,7 @@ fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
         starts: List<usize>.new(),
         folder: folder.clone(),
         executable: "${folder}/${plan.product}",
+        given: plan.launch.clone(),
     }
     return Built{ program: own w, app: own app }
 }
@@ -143,14 +144,19 @@ fn (built: own Built).open(
             given->push("${e.key}=${e.value}")
         }
     }
-    for one in around {
-        given->push(one.clone())
+    for one in built.app.given.variables {
+        project::put_variable(mut given, one)
     }
+    for one in around {
+        project::put_variable(mut given, one)
+    }
+    let arguments: List<String> = built.app.given.arguments.clone()
     let executable: String = built.app.executable.clone()
     var r: run::Runner = run::Runner.new(own built.program)
     r.program = executable.clone()
     r.arguments->clear()
     r.arguments->push(own executable)
+    r.arguments->append(own arguments)
     r.environment = own given
     r.profile = profile.clone()
     var screen: Screen = Screen.new(r.environment)
