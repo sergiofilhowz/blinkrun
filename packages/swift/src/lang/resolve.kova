@@ -66,16 +66,6 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if here != there && !w.reach[usize(here) * w.modules.len() + usize(there)] {
         return false
     }
-    if d.kind == Dk.Init && there == w.core && !w.modules[usize(here)].library {
-        // `init(_text:)` is the library's own: `[s].map(Character.init)` doesn't mean it.
-        let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
-        if w.p.tree.count(list) > 0 {
-            let label: u32 = w.node(w.p.tree.item(list, 0)).a
-            if label != W_WILD && w.name_of(label).starts_with("_") {
-                return false
-            }
-        }
-    }
     return here == there || w.is_public(decl) || w.files[usize(file)].opened.contains(there)
 }
 
@@ -800,7 +790,48 @@ fn (w: mut Program)->note_written(node: u32, g: u32, list: []u32, at: Where) {
     }
     w.applied_at->add(node)
     let pack: u32 = w.types->make(Kd.Pack, 0, list)
+    w->ask_by_signature(node, g, pack, at.ctx)
     w.applied->push(Written{ node: node, of: g, pack: pack, ctx: at.ctx })
+}
+
+// `func f<K>(_ all: [K: Int])`: that `K` is `Hashable` goes without saying, as `all` couldn't be
+// otherwise. So it is for all that a function's parameters and result name, and not for its body.
+fn (w: mut Program)->ask_by_signature(node: u32, of: u32, pack: u32, ctx: u32) {
+    let d: Decl = w.decl(ctx)
+    if d.kind != Dk.Function && d.kind != Dk.Init && d.kind != Dk.Subscript {
+        return
+    }
+    let g: u32 = w->generics_of(ctx)
+    if w.generics[usize(g)].owner != ctx || (d.flags & D_SYNTHETIC) != 0 {
+        return
+    }
+    let record: u32 = w.node(d.node).c
+    var body: u32 = w.field(record, FN_BODY)
+    if d.kind == Dk.Subscript && body != 0 && (w.field(record, FN_KIND) & 4) != 0 {
+        body = w.p.tree.item(body, 0)
+    }
+    if body != 0 && w.node(node).at >= w.node(body).at {
+        return
+    }
+    for i in 0..<w.generics[usize(of)].requirements.len() {
+        let r: Requirement = w.generics[usize(of)].requirements[i]
+        if r.kind != Rk.Conforms {
+            continue
+        }
+        let a: u32 = w->reduce(w->substitute(r.a, of, pack, g), g)
+        var root: u32 = a
+        for w.types.kind(root) == Kd.Member {
+            root = w.types.at(root).a
+        }
+        if w.types.kind(root) != Kd.Param || w->satisfies(a, r.b, g) {
+            continue
+        }
+        let from: usize = usize(w.generics[usize(g)].count_around)
+        if w.generics[usize(g)].all[from..].contains(w.types.at(root).a) {
+            w.generics[usize(g)].requirements->push(Requirement{ kind: Rk.Conforms, a: a, b: r.b })
+            w.bounds->remove(pair(g, a))
+        }
+    }
 }
 
 // Says of the types that were written since the last time which of them can't be.

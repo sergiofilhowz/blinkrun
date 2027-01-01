@@ -21,6 +21,10 @@ const PAGE: u64 = 16384
 // put it together, 15 to 90 ms for 24 MB that take 7 in small pages.)
 const LARGE: u64 = 1 << 20
 
+// The pages of one that is larger, a whole photo, aren't kept for the next: they'd count for who
+// draws it in another place meanwhile.
+const MOST_SPARE: u64 = 64 << 20
+
 // The class of blocks that hold so many bytes
 fn class_for(bytes: u64) u64 {
     if bytes <= SMALL {
@@ -200,7 +204,7 @@ pub fn give_block(at: u64) {
         // What grows has asked for more before: this one is of no use to it, and the new one fills
         // up.
         forget_spare()
-        if size >= kept(LAST_LARGE) {
+        if size >= kept(LAST_LARGE) && size <= MOST_SPARE {
             set_kept(SPARE, at)
         } else {
             raw::forget(at, size)

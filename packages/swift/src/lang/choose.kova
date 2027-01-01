@@ -3718,7 +3718,12 @@ fn (w: mut Program)->try_choices(con: u32) bool {
             w.s.numbers = true
             continue
         }
-        if c.b == 0 || w->plausible(one, c.b - 1) {
+        if c.b == 0 {
+            // `init(_text:)` is the library's own: `[s].map(Character.init)` doesn't mean it.
+            if !w.is_inner_init(one.decl) {
+                ways->push(k)
+            }
+        } else if w->plausible(one, c.b - 1) {
             ways->push(k)
         }
     }
@@ -3788,6 +3793,20 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         w->undo(m)
     }
     return found
+}
+
+// An `init` of the standard library whose first label begins with `_`
+fn (w: Program).is_inner_init(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Init || w.module_of(decl) != w.core || d.node == 0 {
+        return false
+    }
+    let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
+    if (d.flags & D_SYNTHETIC) != 0 || w.p.tree.count(list) == 0 {
+        return false
+    }
+    let label: u32 = w.node(w.p.tree.item(list, 0)).a
+    return label != W_WILD && w.name_of(label).starts_with("_")
 }
 
 // Whether two functions of extensions take the same, none of it being of a type they choose.
