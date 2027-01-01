@@ -720,7 +720,7 @@ final class Load {
         while true {
             let (phase, n) = s.shake()
             switch phase {
-            case .shaking:
+            case .shaking, .signing:
                 if n != -35 { throw unsafe(s.problem) }
                 _ = try wait(l.file, s.owes ? 5 : 1)
             case .judging:
@@ -728,6 +728,7 @@ final class Load {
                 m.negotiatedTLSCipherSuite = tls_ciphersuite_t(rawValue: s.suite)
                 m.networkProtocolName = s.protocol.isEmpty ? nil : s.protocol
                 try believe(s, name)
+                if s.isAsked { try introduce(s, name) }
                 s.trust(true)
             case .open:
                 while s.owes { let n = s.flush(); if n < 0 { if n != -35 { throw unsafe(-9816) }; _ = try wait(l.file, 4) } }
@@ -763,6 +764,12 @@ final class Load {
         guard trust.refusal != nil else { return }
         throw unsafe(-9813, ["NSErrorClientCertificateStateKey": NSNumber(value: 0), "NSErrorPeerCertificateChainKey": chain as NSArray, "NSURLErrorFailingURLPeerTrustErrorKey": trust], ["kCFStreamPropertySSLPeerCertificates": chain as NSArray, "kCFStreamPropertySSLPeerTrust": trust])
     }
+    /// The server would like to know who is there. Who has nothing to show goes on without.
+    private func introduce(_ s: _Secure, _ host: String) throws {
+        let (what, with) = try asked(URLAuthenticationChallenge(URLProtectionSpace(host, port(request.url!), "https", nil, NSURLAuthenticationMethodClientCertificate), nil, 0, nil))
+        if what == .cancelAuthenticationChallenge { throw failure(-999) }
+        if what == .useCredential, let i = with?.identity { i._show(s, with!.certificates as? [SecCertificate] ?? []) }
+    }
     /// What is asked of a whole session is asked of a task when nobody answers for the session.
     private func asked(_ c: URLAuthenticationChallenge) throws -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let none: (URLSession.AuthChallengeDisposition, URLCredential?) = (.performDefaultHandling, nil)
@@ -795,7 +802,7 @@ final class Load {
         while at < bytes.count {
             let n = l.give(bytes.baseAddress! + at, bytes.count - at)
             if n > 0 { at += n; active = _now(0); continue }
-            if n != -35 { if let lane = l.lane, lane.wrong == nil { return false }; throw Broken() }
+            if n != -35 { try turnedDown(); if let lane = l.lane, lane.wrong == nil { return false }; throw Broken() }
             if try !goes(l) { return false }
         }
         while l.owes { let n = l.secure!.flush(); if n == 0 { break }; if n != -35 { throw Broken() }; if try !goes(l) { return false } }
@@ -813,6 +820,8 @@ final class Load {
         return false
     }
     private struct Broken: Error {}
+    /// With TLS 1.3 the server says what it thinks of this side's certificate when this side is done already. UNMEASURED
+    private func turnedDown() throws { if let s = link!.carrier.secure, s.phase == .failed { throw unsafe(s.problem) } }
     private func told(_ n: Int) {
         task.countOfBytesSent += Int64(n)
         now!.countOfRequestBodyBytesSent += Int64(n)
@@ -936,7 +945,7 @@ final class Load {
             if n > 0 { active = _now(0); return true }
             if n == 0 { return false }
             if n == -40 { throw unread() }
-            if n != -35 { if let lane = l.lane { throw lost(lane) }; throw Broken() }
+            if n != -35 { try turnedDown(); if let lane = l.lane { throw lost(lane) }; throw Broken() }
             _ = try wait(l, 1)
         }
     }

@@ -100,6 +100,21 @@ const RSA_PSS_RSAE_SHA512: u16 = 0x0806
 const RSA_PKCS1_SHA256: u16 = 0x0401
 const RSA_PKCS1_SHA384: u16 = 0x0501
 const RSA_PKCS1_SHA512: u16 = 0x0601
+// One that isn't offered: it is for who has such a key and talks to somebody that takes it.
+const ECDSA_SECP521R1_SHA512: u16 = 0x0603
+
+fn offered_schemes() [8]u16 {
+    return [
+        ECDSA_SECP256R1_SHA256,
+        ECDSA_SECP384R1_SHA384,
+        RSA_PSS_RSAE_SHA256,
+        RSA_PSS_RSAE_SHA384,
+        RSA_PSS_RSAE_SHA512,
+        RSA_PKCS1_SHA256,
+        RSA_PKCS1_SHA384,
+        RSA_PKCS1_SHA512,
+    ]
+}
 
 // The random of a ServerHello that is a HelloRetryRequest (RFC 8446, 4.1.3): SHA-256 of
 // "HelloRetryRequest".
@@ -169,6 +184,10 @@ enum Alert implements std::Error, std::Equality {
     MissingExtension,
     UnsupportedExtension,
     NoRenegotiation,
+    // What only a server says, or who can't sign.
+    InternalError,
+    UnknownPskIdentity,
+    CertificateRequired,
 }
 
 // The alert's number on the wire (RFC 8446, 6).
@@ -191,6 +210,9 @@ fn (a: Alert).code() u8 {
         Alert.MissingExtension => return 109
         Alert.UnsupportedExtension => return 110
         Alert.NoRenegotiation => return 100
+        Alert.InternalError => return 80
+        Alert.UnknownPskIdentity => return 115
+        Alert.CertificateRequired => return 116
     }
 }
 
@@ -383,22 +405,7 @@ fn client_hello(
     }
     put_extension(mut extensions, SUPPORTED_GROUPS, groups)
     put_extension(mut extensions, EC_POINT_FORMATS, [u8(1), 0])
-    let schemes: [_]u16 = [
-        ECDSA_SECP256R1_SHA256,
-        ECDSA_SECP384R1_SHA384,
-        RSA_PSS_RSAE_SHA256,
-        RSA_PSS_RSAE_SHA384,
-        RSA_PSS_RSAE_SHA512,
-        RSA_PKCS1_SHA256,
-        RSA_PKCS1_SHA384,
-        RSA_PKCS1_SHA512,
-    ]
-    var algorithms = List<u8>.new()
-    put16(mut algorithms, u16(2 * schemes.len()))
-    for scheme in schemes {
-        put16(mut algorithms, scheme)
-    }
-    put_extension(mut extensions, SIGNATURE_ALGORITHMS, algorithms)
+    put_extension(mut extensions, SIGNATURE_ALGORITHMS, scheme_list())
     if offers(suites, false) {
         var entries = List<u8>.new()
         for share in shares {
@@ -416,6 +423,17 @@ fn client_hello(
     }
     put_vector16(mut body, extensions)
     return message(CLIENT_HELLO, body)
+}
+
+// The schemes that this side verifies, after their length.
+fn scheme_list() List<u8> {
+    let schemes: [8]u16 = offered_schemes()
+    var algorithms = List<u8>.new()
+    put16(mut algorithms, u16(2 * schemes.len()))
+    for scheme in schemes {
+        put16(mut algorithms, scheme)
+    }
+    return algorithms
 }
 
 // Whether one of `suites` is of TLS 1.2, or of 1.3.
@@ -696,11 +714,11 @@ fn read_encrypted_extensions(bytes: []u8, asked_name: bool, asked_protocol: bool
 }
 
 // Reads the CertificateRequest `bytes` of the handshake (RFC 8446, 4.3.2): an empty context, and
-// `signature_algorithms` among its extensions. This client, sending no certificate, reads no
-// further than the shape of the two it knows, as Go's: `signature_algorithms` a list of schemes,
+// `signature_algorithms` among its extensions, which it gives. Else this client reads no further
+// than the shape of the two it knows, as Go's: `signature_algorithms` a list of schemes,
 // `certificate_authorities` (4.2.4) a list of names, neither empty, with nothing after it; another
 // shape is `DecodeError`.
-fn read_certificate_request(bytes: []u8) !Alert {
+fn read_certificate_request(bytes: []u8) Cursor!Alert {
     var r = Cursor.over(bytes)
     try r->take(4)
     let context: Cursor = try r->vector8(bytes)
@@ -709,7 +727,7 @@ fn read_certificate_request(bytes: []u8) !Alert {
     if !context.empty() {
         return Alert.IllegalParameter
     }
-    var algorithms = false
+    var algorithms: ?Cursor = null
     var seen = List<u16>.new()
     for !extensions.empty() {
         let kind: u16 = try extensions->uint16(bytes)
@@ -721,7 +739,7 @@ fn read_certificate_request(bytes: []u8) !Alert {
             if schemes.empty() || (schemes.end - schemes.at) % 2 != 0 {
                 return Alert.DecodeError
             }
-            algorithms = true
+            algorithms = schemes
         } else if kind == CERTIFICATE_AUTHORITIES {
             var names: Cursor = try data->vector16(bytes)
             try data.finish()
@@ -736,9 +754,10 @@ fn read_certificate_request(bytes: []u8) !Alert {
             }
         }
     }
-    if !algorithms {
+    if algorithms == null {
         return Alert.MissingExtension
     }
+    return algorithms
 }
 
 // The certificates of the Certificate `bytes` (RFC 8446, 4.4.2), the server's own first, each

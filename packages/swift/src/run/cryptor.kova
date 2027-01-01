@@ -6,7 +6,7 @@ import swiftc::raw
 // way it goes, how a block goes on to the next, the cipher, whether its end is filled up, a block's
 // bytes, how many bytes it holds that aren't a whole block yet, how long the key is, what `crypt`
 // keeps of a chain of blocks, the key, and what RC4 has instead: 256 bytes in an order, and two
-// places.
+// places. RC2's key is there too, as it may be longer than the others.
 const MODE: u64 = 4
 
 const ALGORITHM: u64 = 8
@@ -38,6 +38,8 @@ const DES: u32 = 1
 const DES3: u32 = 2
 
 const ARC4: u32 = 4
+
+const RC2: u32 = 5
 
 const BAD_PARAMETER: i32 = -4300
 
@@ -131,6 +133,7 @@ fn begin_cryptor(at: u64, ways: u64, key: u64, key_bytes: u64, block: u64) i32 {
             mode = crypt::RC4
             right = key_bytes >= 1 && key_bytes <= 512
         }
+        RC2 => right = key_bytes >= 1 && key_bytes <= 128
         _ => return UNREADY
     }
     if !right {
@@ -155,7 +158,11 @@ fn begin_cryptor(at: u64, ways: u64, key: u64, key_bytes: u64, block: u64) i32 {
         return 0
     }
     raw::set32(at + KEY_BYTES, u32(key_bytes))
-    raw::move_bytes(at + KEY, key, key_bytes)
+    if algorithm == RC2 {
+        raw::move_bytes(at + ORDER, key, key_bytes)
+    } else {
+        raw::move_bytes(at + KEY, key, key_bytes)
+    }
     set_chain(at, block)
     return 0
 }
@@ -217,6 +224,10 @@ fn bytes_out(at: u64, count: u64, with_end: bool) u64 {
 
 fn cipher_of(at: u64) crypt::Blocks {
     var key = List<u8>.new()
+    if raw::get32(at + ALGORITHM) == RC2 {
+        raw::take(at + ORDER, u64(raw::get32(at + KEY_BYTES)), mut key)
+        return crypt::Blocks.of_rc2(key)
+    }
     raw::take(at + KEY, u64(raw::get32(at + KEY_BYTES)), mut key)
     return crypt::Blocks.new(raw::get32(at + ALGORITHM) == AES, key)
 }

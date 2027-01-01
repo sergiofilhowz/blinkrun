@@ -1,0 +1,767 @@
+== plain
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== rsa
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["far.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["far.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== rsa with its chain
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 2 ["far.test", "Test Root"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 2 ["far.test", "Test Root"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== no identity
+  listener ready
+  listener cancelled
+  client preparing
+  client waiting(tls -9824)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9858)
+  server cancelled
+== names
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn b name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn b name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== no name in common
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== only the client has names
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== only the server has names
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== 1.2 of the server
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 303 c02c alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 303 c02c alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== 1.2 of the client, rsa
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["far.test"] name near.test
+  client ready
+  client has 303 c030 alpn - name near.test peer 1 ["far.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 303 c030 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== nothing in common
+  listener ready
+  listener cancelled
+  client preparing
+  client waiting(tls -9836)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9836)
+  server cancelled
+== nothing in common, the other way
+  listener ready
+  listener cancelled
+  client preparing
+  client waiting(tls -9836)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9836)
+  server cancelled
+== refused
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client waiting(tls -9808)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9825)
+  server cancelled
+== 1.2 refused
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client waiting(tls -9808)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9825)
+  server cancelled
+== no server name
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name -
+  client ready
+  client has 304 1301 alpn - name - peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name - peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== asks for a certificate, none
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got - true POSIXErrorCode(rawValue: 5): Input/output error
+  client failed(POSIXErrorCode(rawValue: 5): Input/output error)
+  client then -1 false POSIXErrorCode(rawValue: 57): Socket is not connected
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9829)
+  server cancelled
+== 1.2 asks, none
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client waiting(tls -9824)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9858)
+  server cancelled
+== asks, gets one
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got - true POSIXErrorCode(rawValue: 5): Input/output error
+  client failed(POSIXErrorCode(rawValue: 5): Input/output error)
+  client then -1 false POSIXErrorCode(rawValue: 57): Socket is not connected
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9813)
+  server cancelled
+== asks, gets one, says yes
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server judges 1
+  server ready
+  server has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== asks, says no
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got - true POSIXErrorCode(rawValue: 5): Input/output error
+  client failed(POSIXErrorCode(rawValue: 5): Input/output error)
+  client then -1 false POSIXErrorCode(rawValue: 57): Socket is not connected
+  client cancelled
+  server setup
+  server preparing
+  server judges 1
+  server failed(tls -9808)
+  server cancelled
+== 1.2 asks, gets rsa, says yes
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 303 c02c alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server judges 1
+  server ready
+  server has 303 c02c alpn - name near.test peer 1 ["far.test"] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== 1.2 asks, says no
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client waiting(tls -9825)
+  client cancelled
+  server setup
+  server preparing
+  server judges 1
+  server failed(tls -9808)
+  server cancelled
+== judges without asking
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== would like one, none
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== would like one, gets one
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server judges 1
+  server ready
+  server has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== the client chooses
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client is asked, name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server judges 1
+  server ready
+  server has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== the client chooses none
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client is asked, name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got - true POSIXErrorCode(rawValue: 5): Input/output error
+  client failed(POSIXErrorCode(rawValue: 5): Input/output error)
+  client then -1 false POSIXErrorCode(rawValue: 57): Socket is not connected
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9829)
+  server cancelled
+== the client has one and chooses
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client is asked, name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server judges 1
+  server ready
+  server has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== 1.2 the client chooses
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client is asked, name near.test
+  client ready
+  client has 303 c02c alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server judges 1
+  server ready
+  server has 303 c02c alpn - name near.test peer 1 ["near.test"] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== nobody asks the client
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== the client's suites
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== the client's suites of 1.2
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 303 cca9 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 303 cca9 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== the server's suites
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== the server's suites of 1.2
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 303 c02b alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 303 c02b alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== one of 1.2, and 1.3 is allowed
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== none in common
+  listener ready
+  listener cancelled
+  client preparing
+  client waiting(tls -9824)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9858)
+  server cancelled
+== keys
+  listener ready
+  listener cancelled
+  client preparing
+  client ready
+  client has 303 a8 alpn - name near.test peer 0 [] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 303 a8 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== keys, 1.2 said
+  listener ready
+  listener cancelled
+  client preparing
+  client ready
+  client has 303 a8 alpn - name near.test peer 0 [] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 303 a8 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== keys, longer ones
+  listener ready
+  listener cancelled
+  client preparing
+  client ready
+  client has 303 a9 alpn - name near.test peer 0 [] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 303 a9 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== keys, no suites
+  listener ready
+  listener cancelled
+  client preparing
+  client waiting(tls -9824)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9858)
+  server cancelled
+== keys, 1.3 only
+  listener ready
+  listener cancelled
+  client preparing
+  client waiting(tls -9824)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9858)
+  server cancelled
+== another key
+  listener ready
+  listener cancelled
+  client preparing
+  client waiting(tls -9820)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9846)
+  server cancelled
+== another name
+  listener ready
+  listener cancelled
+  client preparing
+  client waiting(tls -9864)
+  client cancelled
+  server setup
+  server preparing
+  server failed(tls -9864)
+  server cancelled
+== keys and an identity
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== only the server has keys
+  listener ready
+  listener cancelled
+  client preparing
+  client judges 1 ["near.test"] name near.test
+  client ready
+  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 304 1301 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+== two keys
+  listener ready
+  listener cancelled
+  client preparing
+  client ready
+  client has 303 a8 alpn - name near.test peer 0 [] early false
+  client sent nil
+  client got there false nil
+  client then -1 true nil
+  client cancelled
+  server setup
+  server preparing
+  server ready
+  server has 303 a8 alpn - name near.test peer 0 [] early false
+  server got hello false nil
+  server sent nil
+  server then -1 true nil
+  server cancelled
+exit 0

@@ -51,11 +51,16 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
     /// An endpoint only says where something is; what is said of a service comes with a browser's result.
     public var txtRecord: NWTXTRecord? { nil }
     public var interface: NWInterface? { switch self { case .hostPort(let h, _): h.interface; case .service(_, _, _, let i): i; default: nil } }
+    /// As names are written for the net: with a `\` before what isn't plain in the name of the service, and a dot at the end of a domain
+    private static func named(_ n: String, _ t: String, _ d: String) -> String {
+        let name = n.utf8.map { b in b == 46 || b == 92 ? "\\" + String(UnicodeScalar(b)) : b > 32 ? String(decoding: [b], as: UTF8.self) : "\\" + String(format: "%03d", b) }.joined()
+        return name + "." + (t.hasSuffix(".") ? String(t.dropLast()) : t) + (d.isEmpty ? "" : "." + d + (d.hasSuffix(".") ? "" : "."))
+    }
     public var debugDescription: String {
         switch self {
         case .hostPort(.ipv6(let a), let p): "\(a).\(p)"
         case .hostPort(let h, let p): "\(h):\(p)"
-        case .service(let n, let t, let d, let i): "\(n).\(t)\(t.hasSuffix(".") ? "" : ".")\(d)" + (i.map { "%\($0)" } ?? "")
+        case .service(let n, let t, let d, let i): NWEndpoint.named(n, t, d) + (i.map { "%\($0)" } ?? "")
         case .unix(let p): p
         case .url(let u): u.absoluteString
         }

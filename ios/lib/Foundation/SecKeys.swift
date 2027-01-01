@@ -231,6 +231,24 @@ extension SecKey {
         }
     }
 }
+extension SecKey {
+    /// A secret one as PKCS #8 has it (RFC 5958), on a curve as RFC 5915 says
+    convenience init?(pkcs8: ArraySlice<UInt8>) {
+        var all = _DER(pkcs8)
+        guard var s = try? all.sequence(), (try? s.number()) != nil, var kind = try? s.sequence(), let name = try? kind.object(), let b = try? s.take(4).content else { return nil }
+        switch name {
+        case "1.2.840.113549.1.1.1": guard let k = try? rsaSecret(Array(b)) else { return nil }; self.init(.rsa(k))
+        case "1.2.840.10045.2.1":
+            guard let c: _Curve = ["1.2.840.10045.3.1.7": .p256, "1.3.132.0.34": .p384, "1.3.132.0.35": .p521][(try? kind.object()) ?? ""] else { return nil }
+            var inner = _DER(b)
+            guard var k = try? inner.sequence(), (try? k.number()) == [1], let d = try? k.take(4).content, d.count <= c.size else { return nil }
+            let secret = [UInt8](repeating: 0, count: c.size - d.count) + d
+            guard let p = c.publicKey(secret) else { return nil }
+            self.init(.curve(c, p, secret: secret))
+        default: return nil
+        }
+    }
+}
 public func SecKeyCopyPublicKey(_ key: SecKey) -> SecKey? { key.open }
 public func SecKeyCopyExternalRepresentation(_ key: SecKey, _ error: SecKeyError?) -> CFData? {
     if key._enclave != nil { wrong(error, -4, "export not implemented for key \(key)"); return nil }
