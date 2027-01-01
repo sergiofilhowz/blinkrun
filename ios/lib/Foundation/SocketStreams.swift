@@ -8,6 +8,9 @@ final class Wire: @unchecked Sendable {
     fileprivate(set) var trust: SecTrust?
     /// That bytes may be sent: with TLS, once both have agreed
     private(set) var isReady = false
+    /// That the other side threw the connection away: who reads sees an end, and who writes hears of it.
+    private(set) var isLost = false
+    private var isLeft = (read: false, write: false)
     private var state = Stream.Status.notOpen, wrong: NSError?, session: URLSession?, task: URLSessionStreamTask?, reading = false, writing = false
 
     init(_ host: String, _ port: Int) {
@@ -29,14 +32,14 @@ final class Wire: @unchecked Sendable {
             task!.begun = { [weak self] e, all in self?.begun(e, all) }
             if secure { task!.startSecureConnection() }
             task!.resume()
-        case .open: s.connected()
+        case .open: s.connected(); read()
         case .error: s.broke(wrong!)
         default: break
         }
     }
     /// Is called once there is a connection, and once more when nobody else can read it, where that is asked for.
     private func begun(_ e: (any Error)?, _ all: Bool) {
-        if let e { return fail(e) }
+        if let e { return loses(e) ? () : fail(e) }
         if all { isReady = true }
         if state == .opening {
             state = .open
@@ -47,6 +50,11 @@ final class Wire: @unchecked Sendable {
         read()
         write()
     }
+    private func loses(_ e: any Error) -> Bool {
+        guard !secure, state == .open, Wire.told(e as NSError).code == 54 else { return false }
+        isLost = true
+        return true
+    }
     /// `setProperty` once it is open: it goes on as TLS.
     func becomeSecure() { secure = true; if state == .open { isReady = false; task?.startSecureConnection() } }
 
@@ -56,34 +64,42 @@ final class Wire: @unchecked Sendable {
         task!.readData(ofMinLength: 1, maxLength: come.room - come.held.count, timeout: 0) { [weak self] d, end, e in
             guard let self else { return }
             reading = false
-            if let e { return fail(e) }
+            if let e, !loses(e) { return fail(e) }
             if let d { come.held += d.array }
-            if end { come.over = true }
+            if end || isLost { come.over = true }
             come.reads.callAll()
             come.input?.tell([])
             read()
         }
     }
     private func write() {
-        guard isReady, state == .open, !writing else { return }
-        if go.held.isEmpty { if go.over { task!.closeWrite() }; return }
+        guard isReady, state == .open || state == .closed, !writing else { return }
+        if go.held.isEmpty {
+            if state == .closed { task!.closeWrite(); session!.finishTasksAndInvalidate() }
+            return
+        }
         writing = true
         let now = go.held
         go.held = []
-        task!.write(Data(now), timeout: 0) { [weak self] e in
-            guard let self else { return }
+        // It stays until all is sent, whoever lets go of the streams before.
+        task!.write(Data(now), timeout: 0) { [self] e in
             writing = false
-            if let e { return fail(e) }
+            if let e { return secure ? fail(e) : broke() }
             go.writes.callAll()
             go.output?.tell([])
             write()
         }
     }
-    /// One end was closed.
+    /// One end was closed. The other side hears of it once both are.
     func close(_ s: Stream) {
-        if s is InputStream { come.over = true; task?.closeRead() } else { go.over = true; write() }
-        if come.over, go.over, state != .error { state = .closed; opened.callAll(); session?.finishTasksAndInvalidate(); if !isReady { task?.cancel() } }
+        if s is InputStream { isLeft.read = true; come.over = true; task?.closeRead() } else { isLeft.write = true; go.over = true }
+        guard isLeft.read, isLeft.write, state != .error, state != .closed else { return }
+        state = .closed
+        opened.callAll()
+        if isReady { write() } else { task?.cancel(); session?.finishTasksAndInvalidate() }
     }
+    /// Something was written to who isn't there any more.
+    func broke() { fail(NSError(domain: NSPOSIXErrorDomain, code: 32, userInfo: ["_kCFStreamErrorCodeKey": NSNumber(value: 32), "_kCFStreamErrorDomainKey": NSNumber(value: 1)])) }
     private func fail(_ e: any Error) {
         guard state == .open || state == .opening else { return }
         (state, wrong) = (.error, Wire.told(e as NSError))
@@ -93,13 +109,14 @@ final class Wire: @unchecked Sendable {
     }
     /// What a stream says of it: what the system said, and not what a session makes of that
     private static func told(_ e: NSError) -> NSError {
+        func made(_ domain: String, _ code: Int, _ said: Int, _ of: Int, _ more: [String: Any] = [:]) -> NSError { NSError(domain: domain, code: code, userInfo: more.merging(["_kCFStreamErrorCodeKey": NSNumber(value: said), "_kCFStreamErrorDomainKey": NSNumber(value: of)]) { a, _ in a }) }
         let info = e.userInfo
-        guard let code = (info["_kCFStreamErrorCodeKey"] as? NSNumber)?.intValue, let domain = (info["_kCFStreamErrorDomainKey"] as? NSNumber)?.intValue else { return e.domain == NSPOSIXErrorDomain ? NSError(domain: e.domain, code: e.code) : NSError(domain: NSPOSIXErrorDomain, code: 54) }
+        guard let code = (info["_kCFStreamErrorCodeKey"] as? NSNumber)?.intValue, let domain = (info["_kCFStreamErrorDomainKey"] as? NSNumber)?.intValue else { let n = e.domain == NSPOSIXErrorDomain ? e.code : 54; return made(NSPOSIXErrorDomain, n, n, 1) }
         switch domain {
-        case 3: return NSError(domain: NSOSStatusErrorDomain, code: code)
-        case 12: return NSError(domain: kCFErrorDomainCFNetwork as String, code: 2, userInfo: ["kCFGetAddrInfoFailureKey": NSNumber(value: code)])
-        case 1: return NSError(domain: NSPOSIXErrorDomain, code: code)
-        default: return NSError(domain: NSPOSIXErrorDomain, code: code == -2102 ? 60 : 54)
+        case 3: return made(NSOSStatusErrorDomain, code, code, 3)
+        case 12: return made(kCFErrorDomainCFNetwork as String, 2, code, 12, ["kCFGetAddrInfoFailureKey": NSNumber(value: code)])
+        case 1: return made(NSPOSIXErrorDomain, code, code, 1)
+        default: let n = code == -2102 ? 60 : 54; return made(NSPOSIXErrorDomain, n, n, 1)
         }
     }
 
@@ -107,10 +124,10 @@ final class Wire: @unchecked Sendable {
 
     func property(_ k: Stream.PropertyKey) -> Any? {
         switch k.rawValue {
-        case "kCFStreamPropertySocketRemoteHostName": return host
+        case "kCFStreamPropertySocketRemoteHostName": return host as NSString
         case "kCFStreamPropertySocketRemotePortNumber": return NSNumber(value: port)
         case "kCFStreamPropertySSLPeerTrust": return trust
-        case "kCFStreamPropertySocketSecurityLevel": return (secure ? StreamSocketSecurityLevel.negotiatedSSL : .none).rawValue
+        case "kCFStreamPropertySocketSecurityLevel": return secure ? StreamSocketSecurityLevel.negotiatedSSL.rawValue as NSString : nil
         case "kCFStreamPropertySocketNativeHandle": return task?.file.map { var f = $0; return Data(bytes: &f, count: 4) }
         default: return nil
         }
