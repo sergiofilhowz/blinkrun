@@ -274,6 +274,9 @@ pub const FACT_FORCED: u32 = 1
 // A closure that takes one tuple apart
 pub const FACT_SPLAT: u32 = 2
 
+// A closure whose statements a result builder takes
+pub const FACT_BUILT: u32 = 8
+
 // A key path that is used as a function
 pub const FACT_FUNCTION: u32 = 4
 
@@ -400,6 +403,13 @@ pub struct Program {
     derived: Set<u64>,
     // What is written to in the body that is looked at, and whether `self` can change there
     places: List<Spot>,
+    // The bodies of what is checked, which are gone through once all of it is known
+    ways: List<Way>,
+    // The `self` of what is checked, and how many problems there were before
+    entry_self: u32,
+    told: usize,
+    // Whether all is checked that there is, and not only what runs
+    whole: bool,
     self_changes: bool,
     // Whether the names of the pattern that is read are under `var`
     names_change: bool,
@@ -511,6 +521,10 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         applied_at: Set<u32>.new(),
         derived: Set<u64>.new(),
         places: List<Spot>.new(),
+        ways: List<Way>.new(),
+        entry_self: 0,
+        told: 0,
+        whole: false,
         self_changes: false,
         names_change: false,
         outside: Map<u32, u32>.new(),

@@ -408,7 +408,13 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
     }
     for one in w->members_of(found, W_INIT) {
         w->type_of(one)
-        if w.decl(one).count == 0 {
+        let d: Decl = w.decl(one)
+        if d.count != 0 {
+            continue
+        }
+        // What an extension adds isn't asked:
+        // `extension State where Value: ExpressibleByNilLiteral`.
+        if w.decl(d.parent).kind != Dk.Extension {
             return true
         }
     }

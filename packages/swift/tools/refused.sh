@@ -15,7 +15,9 @@ bad=0
 for name in "${names[@]}"; do
     file=programs/refused/$name.swift
     # The first looks at what a file declares, the second at what it does.
-    said=$(for one in check swift; do timeout -k 2 20 "$in/$one" --lib=../../ios/lib "$file" 2>&1 </dev/null; done)
+    libs=(--lib=../../ios/lib)
+    if grep -q '^import SwiftUI' "$file"; then libs+=(--lib=../../ios/modules); fi
+    said=$(for one in check swift; do timeout -k 2 20 "$in/$one" "${libs[@]}" "$file" 2>&1 </dev/null; done)
     ours=$(grep -o "^$file:[0-9]*:" <<<"$said" | cut -d: -f2 | sort -nu)
     theirs=$(grep -n '// refused$' "$file" | cut -d: -f1)
     if [ "$ours" != "$theirs" ]; then

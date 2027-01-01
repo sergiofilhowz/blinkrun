@@ -131,6 +131,7 @@ pub fn (p: mut Parser)->body(node: u32) u32 {
     p->begin(body.a, body.b)
     p->next()
     let block: u32 = p->block_items(body.a)
+    p.tree.nodes[usize(block)].end = body.b + 1
     p.tree.nodes[usize(node)].c = block
     return block
 }

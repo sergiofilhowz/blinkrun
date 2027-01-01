@@ -130,7 +130,8 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
         return ""
     }
     if main.how == HOW_ITEM {
-        return w->why_stays(n.a, false)
+        // A tuple may get its values one by one.
+        return w->why_stays(n.a, first)
     }
     if main.decl == 0 {
         if n.kind == Nk.Index {
@@ -221,7 +222,7 @@ fn (w: Program).why_local_stays(decl: u32, first: bool) String {
     }
     let name: String = w.name_of(d.name).clone()
     if (d.flags & (D_LET | D_SETTABLE)) == D_LET {
-        if first && (d.flags & D_LATER) != 0 {
+        if first && (d.flags & D_LATER) != 0 && d.parent == w.s.ctx {
             return ""
         }
         if (d.flags & D_ARGUMENT) != 0 {
