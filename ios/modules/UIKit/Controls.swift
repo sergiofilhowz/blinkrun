@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -111,7 +112,7 @@ import CoreGraphics
     open var currentTitleColor: UIColor { colors[state] ?? (isEnabled || buttonType == .custom ? colors[.normal] : nil) ?? (buttonType == .custom ? .white : isEnabled ? tintColor : .tertiaryLabel) }
     open var currentTitle: String? { title(for: state) }
     open var currentImage: UIImage? { image(for: state) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? currentImage?.accessibilityLabel, look?.said.subtitle, ((isSelected ? [.button, .selected] : .button) as UIAccessibilityTraits).union(isEnabled ? [] : .notEnabled)) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? ([.detailDisclosure, .infoLight, .infoDark].contains(buttonType) ? "More Info" : currentImage?.accessibilityLabel ?? currentImage?.named?.name), look?.said.subtitle, ((isSelected ? [.button, .selected] : .button) as UIAccessibilityTraits).union(isEnabled ? [] : .notEnabled)) }
 
     open override var isEnabled: Bool { didSet { changed() } }
     open override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { changed() } } }
@@ -226,7 +227,7 @@ import CoreGraphics
 @MainActor @preconcurrency open class UIRefreshControl: UIControl {
     public private(set) var isRefreshing = false
     open var attributedTitle: NSAttributedString?
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { isRefreshing ? ("Refreshing content", nil, []) : nil }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { isRefreshing ? (String(system: "Refreshing content"), nil, []) : nil }
     /// The room that it takes at the top, and how far somebody pulls before it begins.
     static let room: CGFloat = 60, far: CGFloat = 172
     private var scroll: UIScrollView? { superview as? UIScrollView }
@@ -282,7 +283,7 @@ import CoreGraphics
     open var onTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var thumbTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open func setOn(_ on: Bool, animated: Bool) { guard on != isOn else { return }; isOn = on; if animated, window != nil, UIView.areAnimationsEnabled { swing = .toggle } }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, isOn ? "1" : "0", [.button, .toggleButton]) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (sequence(first: self as UIView, next: \.superview).lazy.compactMap { ($0 as? UITableViewCell)?.title }.first, isOn ? "1" : "0", [.button, .toggleButton]) }
     /// It is always as large as it is.
     open override var intrinsicContentSize: CGSize { CGSize(width: 61, height: 28) }
     open override var alignmentRectInsets: UIEdgeInsets { UIEdgeInsets(top: 0, left: 0, bottom: 0, right: Looks.switchSize.width - 61) }
@@ -300,7 +301,7 @@ import CoreGraphics
     open var style = Style.medium { didSet { invalidateIntrinsicContentSize() } }
     open var hidesWhenStopped = true, color: UIColor! = .secondaryLabel
     public private(set) var isAnimating = false
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? "In progress" : "Progress halted", isAnimating ? "1" : "0", []) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? String(system: "In progress") : String(system: "Progress halted"), isAnimating ? "1" : "0", []) }
     public init(style: Style) {
         self.style = style
         super.init(frame: .zero)

@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import ImageIO
 import SwiftUI
 import UIKit
@@ -69,7 +70,7 @@ struct Shelf: View {
     var body: some View {
         NavigationStack {
             Group {
-                if all.isEmpty { ContentUnavailableView("No Photos", systemImage: "photo.on.rectangle", description: Text("Pictures in the folder Photos of the app's home show here.")) }
+                if all.isEmpty { ContentUnavailableView(String(system: "No Photos"), systemImage: "photo.on.rectangle", description: Text("Pictures in the folder Photos of the app's home show here.")) }
                 else {
                     ScrollView {
                         LazyVGrid(columns: [GridItem](repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
@@ -80,10 +81,10 @@ struct Shelf: View {
                     }.defaultScrollAnchor(.bottom, for: .initialOffset)
                 }
             }
-            .navigationTitle("Photos").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(String(system: "Photos")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { done([]) } }
-                if most != 1 { ToolbarItem(placement: .confirmationAction) { Button("Add", systemImage: "checkmark") { done(ordered ? chosen : all.filter(chosen.contains)) }.disabled(chosen.isEmpty) } }
+                ToolbarItem(placement: .cancellationAction) { Button(String(system: "Cancel"), systemImage: "xmark") { done([]) } }
+                if most != 1 { ToolbarItem(placement: .confirmationAction) { Button(String(system: "Add"), systemImage: "checkmark") { done(ordered ? chosen : all.filter(chosen.contains)) }.disabled(chosen.isEmpty) } }
             }
         }
     }

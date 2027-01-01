@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 
 // The bars around a screen: the title and the buttons over it, those under it, and the row of tabs. The buttons lie on
@@ -219,7 +220,7 @@ extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host
     }
 }
 
-final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
+final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, Stacked {
     private let of: (Any) -> NavigationStack<C>
     init(_ t: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> NavigationStack<C>) { self.of = of; super.init(t, up, host, env) }
     private(set) var turn: PageTurn?, rest: Rest?, zoomed: ZoomKey?
@@ -227,7 +228,13 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     /// Keeps how the screen looks, before another one comes.
     private func turns(back: Bool) {
         // A finger has drawn it away already; or it did so far, and the app goes somewhere else.
-        if let pull { let was = pull.isOver; pull.stops(); (self.pull, turn) = (nil, nil); if was { return } }
+        if let p = pull {
+            pull = nil
+            if p.goes == true, !p.isOver { return }
+            p.stops()
+            turn = nil
+        }
+        settles()
         guard let host, let screen, screen.canvas != nil, host.view.window != nil, !host.isStill, UIView.areAnimationsEnabled else { return }
         var page = DisplayList(), buttons = PageTurn.Buttons()
         let scale = host.view.traitCollection.displayScale
@@ -238,27 +245,40 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     }
     /// The upper screen goes away under a finger, or comes back from there: the one below it is what there is until then.
     private var pull: PagePull?, finger: PageFinger?
+    /// The screen that it has: it hears that it went once it is away, and nothing if it comes back.
+    private var drawnAway: Node?
+    private func settles() {
+        guard let n = drawnAway else { return }
+        drawnAway = nil
+        leaving.removeAll { $0 === n }
+        if !over.contains(where: { $0.node === n }) { n.end() }
+    }
     /// How many lie over the first one, but for that.
     private var deep: Int { over.count - (pull == nil ? 0 : 1) }
     private func draws() -> PagePull? {
-        guard let host, let screen else { return nil }
-        let p = PagePull { [weak self] in
+        // An app that decides itself whether a finger may, may say so at any time.
+        guard let host, let screen, deep > 0, pull == nil, turn?.isMoving != true else { return nil }
+        let p = PagePull(width: screen.frame.width) { [weak self] in
             guard let self else { return }
-            // From here on the row that led there goes back to how it was.
+            // The path is shorter from here on, and the row that led there goes back to how it was.
+            if pull?.goes == true { back() }
             if pull?.goes != nil { self.host?.redrawn() }
             self.screen?.canvas?.view.setNeedsDisplay()
-        } over: { [weak self] in self?.drawn($0) }
+        } over: { [weak self] _ in self?.drawn() }
         var page = DisplayList(), buttons = PageTurn.Buttons()
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
+        drawnAway = top
+        if let drawnAway { leaving.append(drawnAway) }
         (turn, pull) = (PageTurn(page: page, buttons: buttons, back: true, pull: p), p)
         bar()
         reshaped()
         return p
     }
-    private func drawn(_ away: Bool) {
+    private func drawn() {
         turn = nil
-        if away { return back() }
+        settles()
+        // The app may want it to stay all the same.
         pull = nil
         bar()
         reshaped()
@@ -277,7 +297,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     private var relinked = false
     private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
     /// What is over a screen: a large title, or something else that a list begins right after.
-    private struct Head: Equatable { let large: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, closes: Bool, scheme: ColorScheme?, named: Called.Same? }
+    private struct Head: Equatable { let large: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, closes: Bool, scheme: ColorScheme?, isSolid: Bool, named: Called.Same? }
     private var heads: [Head] = []
     private lazy var goesBack = DismissAction { [weak self] in self?.back() }
     private var top: Node? { deep > 0 ? over[deep - 1].node : root }
@@ -341,6 +361,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             if now != told { told = now; out.stepped() }
             return
         }
+        meetsUIKit()
         let was = top, columns = view.columns
         if let c = columns, let p = c.prefers {
             var now = NavigationSplitViewColumn.sidebar
@@ -360,7 +381,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             var had = old
             for _ in 0..<2 {
                 var e = inner
-                e[told: "largeTitle"] = i < heads.count && heads[i].tight ? [heads[i].large, heads[i].tall] : nil
+                e[told: "largeTitle"] = i < heads.count && heads[i].tight ? [heads[i].large, heads[i].tall, heads[i].isSolid] : nil
                 e[told: "drawer"] = i < heads.count ? heads[i].drawer.map { [$0, heads[i].closes] } : nil
                 e[told: "barScheme"] = i < heads.count ? heads[i].scheme.map { [$0] } : nil
                 if i > 0 { e.dismiss = goesBack; e.isPresented = true }
@@ -375,7 +396,11 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         // A link that says its screen anew is under the first one: that one made again would say it again, without end.
         if !(relinked && root != nil && heads.first == head(0, notes(0, root))) { root = grown(root, 0, view.content, inner) }
         relinked = false
-        if begins, let root { host?.begins(root, .first) }
+        if begins, let root {
+            // It was there for a moment, even if others lie over it from the beginning.
+            if !mine.isEmpty { leaves(root, after: 0) { [weak self] in self?.host?.view.setNeedsLayout() } }
+            host?.begins(root, .first)
+        }
         var i = 0
         func put(_ id: AnyHashable, _ v: any View, _ env: EnvironmentValues, _ by: Node? = nil, spare: Node? = nil) {
             let old = i < over.count && over[i].id == id ? over[i].node : nil
@@ -432,6 +457,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         // The one that is drawn away is gone as the one below it is at rest.
         if moves, over.count > i, over.last?.node === was, let gone = over.popLast()?.node { leaves(gone, after: 0.49) { gone.end() } }
         else if moves, let was { leaves(was, after: 0.54) { [weak self] in self?.host?.view.setNeedsLayout() } }
+        if over.count == i + 1, over[i].node === drawnAway { over.removeLast() }
         drop(to: i)
         heads.removeLast(max(0, heads.count - i - 1))
         bar()
@@ -441,10 +467,26 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             if let i = focus.lastIndex(where: { $0.screen.node === top }) { let to = focus[i].field; focus.removeSubrange(i...); host?.settled { _ = to.field?.becomeFirstResponder() } }
             reshaped()
         }
-        // The app doesn't want it to go.
-        if pull?.isOver == true { pull = nil; bar(); reshaped() }
-        if finger == nil, let host { finger = PageFinger(on: host.view) { [weak self] in self?.may($0) == true } begins: { [weak self] in self?.draws() } }
     }
+    private(set) var controller: UINavigationController?
+    /// What is in a screen finds it as it is made.
+    private func meetsUIKit() {
+        guard finger == nil, let host else { return }
+        finger = PageFinger(on: host.view) { [weak self] in self?.may($0) == true } begins: { [weak self] in self?.draws() }
+        let c = StackController(finger: { [weak self] in self?.finger }, deep: { [weak self] in self?.deep ?? 0 }, goes: { [weak self] in self?.goes(to: $0) }, changed: { [weak self] in self?.reshaped() })
+        controller = c
+        host.controller?.addChild(c)
+        c.didMove(toParent: host.controller)
+        c.loadViewIfNeeded()
+    }
+    /// Only so many are left over the first one.
+    private func goes(to n: Int) {
+        guard n < deep else { return }
+        while !links.isEmpty, deep(links: links.count) > n { links.removeLast().off?() }
+        if let way = view?.way { let now = way.get(); if now.count > n { way.set(Array(now.prefix(n))) } } else if own.count > n { own.removeLast(own.count - n) }
+        changed()
+    }
+    private func deep(links n: Int) -> Int { (view?.way.map { $0.get().count } ?? own.count) + n }
     /// The button that leads back.
     private func bar() {
         title()
@@ -453,7 +495,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         e[told: "barScheme"] = heads[deep].scheme.map { [$0] }
         e.dress(forBar: .leading)
         // It is called by the screen that it leads to.
-        let to = Notes(under: deep > 1 ? over[deep - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? "Back"
+        let to = Notes(under: deep > 1 ? over[deep - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? String(system: "Back")
         back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.backward") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
     }
     /// The title, if it can be touched.
@@ -471,6 +513,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     /// What a screen wants of the bars. The first one has the field of a search that is asked for around the whole stack.
     private func notes(_ i: Int, _ n: Node?) -> Notes {
         var all = Notes(under: n)
+        if controller?.isNavigationBarHidden == true { all.hidden = true }
         guard i == 0, all.seek == nil else { return all }
         for n in ups() where n !== self {
             if n is any Tabbed || n is any Navigates { break }
@@ -481,7 +524,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
         let large = !n.isSought && isLarge(i, n)
-        return Head(large: large, tall: large ? ScreenBox.tall + n.more : 0, tight: large || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true, scheme: n.scheme, named: n.named?.same)
+        return Head(large: large, tall: large ? ScreenBox.tall + n.more : 0, tight: large || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true, scheme: n.scheme, isSolid: n.grounds == .visible, named: n.named?.same)
     }
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
         // A phone on its side has no room for it.
@@ -557,7 +600,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         screen = s
         return [s]
     }
-    override func ended() { finger?.leaves(); let out = leaving; leaving = []; for n in out { n.end() }; (view, turn, pull, finger, screen) = (nil, nil, nil, nil, nil); own = []; links = [] }
+    override func ended() { finger?.leaves(); controller?.removeFromParent(); let out = leaving; leaving = []; for n in out { n.end() }; (view, turn, pull, drawnAway, finger, controller, screen) = (nil, nil, nil, nil, nil, nil, nil); own = []; links = [] }
 }
 
 extension EnvironmentValues {
@@ -896,10 +939,8 @@ final class ScreenBox: Box, Drawn {
         if shows {
             let share = max(0, min(1, (gone - (large ? seek?.at == .under ? tall : tall - 16 : 0)) / 16))
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
-            if ground == nil, let said = UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) {
-                let top = canvas?.view.bounds.minY ?? frame.minY
-                if let said { list.fill(.rect(CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)), .color(said)) }
-            } else if share > 0, ground == nil, !Box.goesOn(own, edge) {
+            let said = ground == nil ? UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) : nil
+            if said == nil, share > 0, ground == nil, !Box.goesOn(own, edge) {
                 let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000)
                 switch own.first?.node?.firstScroll?.env.edges[.top] { case .hidden: break; case .soft: list.softened(under: CGRect(x: frame.minX, y: 0, width: frame.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, share, dark: dark, over: over, scale: pen.scale) }
             }
@@ -911,9 +952,12 @@ final class ScreenBox: Box, Drawn {
                 bigLine?.write(pen)
                 list.restore()
             }
-            // The app's own ground goes over the large title too.
+            // The app's own ground goes over the large title too, and so does one that is said of all bars.
+            let under = edge + (large ? max(0, tall - max(0, gone)) : 0), top = canvas?.view.bounds.minY ?? frame.minY
+            if let said, let said { list.fill(.rect(CGRect(x: frame.minX, y: top, width: frame.width, height: under - top)), .color(said)) }
+            if let c = Stamps.ink(\UINavigationBar.backgroundColor, env.lit(scheme).traits) { list.fill(.rect(CGRect(x: frame.minX, y: frame.minY + over_, width: frame.width, height: under - frame.minY - over_)), .color(c)) }
             if let ground, stays || share > 0 {
-                let e = env.lit(scheme), top = canvas?.view.bounds.minY ?? frame.minY, all = CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)
+                let e = env.lit(scheme), all = CGRect(x: frame.minX, y: top, width: frame.width, height: under - top)
                 if !stays { list.layer(opacity: share) }
                 pen.fill(.rect(pen.snap(all)), in: all, pen.dye(ground, e), e)
                 if !stays { list.restore() }

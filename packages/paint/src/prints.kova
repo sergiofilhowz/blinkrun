@@ -168,7 +168,7 @@ pub fn (l: DisplayList).prints(state: State, on_ground: bool) Prints {
             d->real(k.amount)
             d->blend(k.blend)
             d->number(u64(k.smooth))
-            if k.b != 0 && k.kind != MarkKind.Picture && k.kind != MarkKind.Tiles {
+            if k.is_shaded() {
                 let g: usize = usize(k.b) - 1
                 if gradients[g] == 0 {
                     var one: Digest = Digest.new(1)
@@ -232,6 +232,7 @@ pub fn (l: DisplayList).prints(state: State, on_ground: bool) Prints {
                 MarkKind.Frame => {
                     d->number(state.look_of_drawing(k.a, on_ground, mut drawings))
                     d->rect(l.rects[usize(k.c)])
+                    d->number(u64(k.b))
                 }
                 MarkKind.Tiles => {
                     let t: TileRun = l.tiles[usize(k.a)]

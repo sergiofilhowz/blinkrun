@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 @_foreign public nonisolated enum UIModalPresentationStyle: Int, Sendable { case automatic = -2, none, fullScreen, pageSheet, formSheet, currentContext, custom, overFullScreen, overCurrentContext, popover }
@@ -28,12 +29,12 @@ import CoreGraphics
     open func viewDidLoad() {}
     /// Whether what it shows is edited
     open var isEditing = false
-    open func setEditing(_ e: Bool, animated: Bool) { isEditing = e; if let b = edits { (b.title, b.style) = (e ? "Done" : "Edit", e ? .done : .plain) } }
+    open func setEditing(_ e: Bool, animated: Bool) { isEditing = e; if let b = edits { (b.title, b.style) = (e ? String(system: "Done") : String(system: "Edit"), e ? .done : .plain) } }
     private var edits: UIBarButtonItem?
     /// The button that says "Edit", and "Done" while it is
     open var editButtonItem: UIBarButtonItem {
         if let edits { return edits }
-        let b = UIBarButtonItem(title: isEditing ? "Done" : "Edit", style: isEditing ? .done : .plain, target: nil, action: nil)
+        let b = UIBarButtonItem(title: isEditing ? String(system: "Done") : String(system: "Edit"), style: isEditing ? .done : .plain, target: nil, action: nil)
         b.primaryAction = UIAction(title: b.title ?? "") { [weak self] _ in self.map { $0.setEditing(!$0.isEditing, animated: true) } }
         edits = b
         return b
@@ -56,8 +57,8 @@ import CoreGraphics
     open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
     open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
     open func updateViewConstraints() { view.updateConstraints() }
-    /// What its view keeps free at the sides at least, unless it says that it doesn't want that.
-    open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let w = viewIfLoaded?.bounds.width ?? 0, n: CGFloat = w >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
+    /// What its view keeps free at the sides at least, unless it says that it doesn't want that. A phone that lies keeps what it keeps when it stands.
+    open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let b = viewIfLoaded?.bounds.size ?? .zero, s = (viewIfLoaded?.window?.bounds ?? UIScreen.main.bounds).size, n: CGFloat = min(b.width, s.width, s.height) >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
     open var viewRespectsSystemMinimumLayoutMargins = true { didSet { viewIfLoaded?.layoutMarginsDidChange() } }
     open func didReceiveMemoryWarning() {}
     private(set) var seen = false
@@ -75,6 +76,8 @@ import CoreGraphics
     open func endAppearanceTransition() { let end = byHand; byHand = nil; end?() }
     /// Its parent is taking it in, or letting it go, and says so once it is there, or away.
     var moving: Bool?
+    /// It comes back to where it was before it was away, and its parent has nothing to say to that.
+    var stays = false
     /// `lasts`: how long it takes to get there.
     func appear(_ moves: Bool = false, _ lasts: Double = 0) { let there = coming(moves); if lasts > 0 { Frame.after(lasts, there) } else { Frame.over(later: true, there) } }
     /// Its view is where it is to be seen, and hasn't been laid out there: it is told so in the view's turn.
@@ -114,7 +117,7 @@ import CoreGraphics
     func leaves() { willMove(toParent: nil); moving = false; let gone = parts(false); viewIfLoaded?.removeFromSuperview(); gone(); moved() }
     /// It is where its parent wanted it, or away from it.
     func moved() {
-        guard let way = moving else { return }
+        guard let way = moving, !stays else { return }
         moving = nil
         if !way { quits() }
         didMove(toParent: parent)
@@ -149,7 +152,7 @@ import CoreGraphics
     open func addChild(_ c: UIViewController) { takesIn(c); if seen { c.moving = true } }
     final func takesIn(_ c: UIViewController) { if c.parent != nil { c.removeFromParent() }; c.willMove(toParent: self); children.append(c); c.parent = self }
     open func removeFromParent() { guard parent != nil else { return }; quits(); didMove(toParent: nil) }
-    private func quits() { parent?.children.removeAll { $0 === self }; parent = nil }
+    final func quits() { parent?.children.removeAll { $0 === self }; parent = nil }
     open func willMove(toParent p: UIViewController?) { if p == nil, seen { moving = false } }
     open func didMove(toParent: UIViewController?) {}
 
@@ -364,7 +367,10 @@ import CoreGraphics
     }
     /// A finger took its sheet away.
     func leftByHand() {}
-    open var modalPresentationStyle = UIModalPresentationStyle.automatic, modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
+    /// As it was told; `automatic` is said to be a form sheet.
+    var toldStyle = UIModalPresentationStyle.automatic
+    open var modalPresentationStyle: UIModalPresentationStyle { get { toldStyle == .automatic ? .formSheet : toldStyle } set { toldStyle = newValue } }
+    open var modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
         let h: UIPresentationController = modalPresentationStyle == .popover ? popoverPresentationController! : plainHow
@@ -391,7 +397,9 @@ import CoreGraphics
     open func setToolbarItems(_ all: [UIBarButtonItem]?, animated: Bool) { toolbarItems = all }
     open internal(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
-    open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
+    /// The stack of SwiftUI's that it is in
+    @_spi(Modules) public final weak var stack: UINavigationController?
+    open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController ?? $0.stack }.first(where: { _ in true }) }
     static var someWantMore = false
     /// How far its view goes where bars are, and whether that goes for bars that nobody sees through too
     open var edgesForExtendedLayout = UIRectEdge.all { didSet { if edgesForExtendedLayout != oldValue { edgesChanged() } } }
@@ -406,7 +414,7 @@ import CoreGraphics
     open var restoresFocusAfterTransition = true, providesPresentationContextTransitionStyle = false, focusGroupIdentifier: String?, interactionActivityTrackingBaseName: String?
     /// The nearest one around it that does this, or itself
     open func targetViewController(forAction a: Selector, sender: Any?) -> UIViewController? { sequence(first: self as UIViewController) { $0.parent }.first { $0.canPerformAction(a, withSender: sender) } }
-    open var disablesAutomaticKeyboardDismissal: Bool { modalPresentationStyle == .formSheet }
+    open var disablesAutomaticKeyboardDismissal: Bool { toldStyle == .formSheet }
     private(set) var ownCommands: [UIKeyCommand] = []
     open func addKeyCommand(_ k: UIKeyCommand) { ownCommands.append(k) }
     open func removeKeyCommand(_ k: UIKeyCommand) { ownCommands.removeAll { $0 === k } }
@@ -496,7 +504,8 @@ import CoreGraphics
     open var hidesBackButton = false { didSet { changed() } }
     open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { changed() } }
     var more: More?
-    open var prompt: String?, backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
+    open var prompt: String? { didSet { if prompt != oldValue { changed() } } }
+    open var backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
     open var leftBarButtonItem: UIBarButtonItem? { get { leftBarButtonItems?.first } set { leftBarButtonItems = newValue.map { [$0] } } }
     open var rightBarButtonItem: UIBarButtonItem? { get { rightBarButtonItems?.first } set { rightBarButtonItems = newValue.map { [$0] } } }
     public override init() { super.init() }
@@ -528,8 +537,8 @@ import CoreGraphics
     public init(title: String? = nil, image: UIImage? = nil, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = nil; super.init(); (self.title, self.image, self.primaryAction, self.menu) = (title ?? primaryAction?.title, image ?? primaryAction?.image, primaryAction, menu) }
     public init(image: UIImage?, style: Style = .plain, target: Any?, action: Selector?) { kind = nil; super.init(); (self.image, self.style, self.target, self.action) = (image, style, target as AnyObject?, action) }
     public init(customView v: UIView) { kind = nil; super.init(); customView = v }
-    public init(barButtonSystemItem k: SystemItem, target: Any? = nil, action: Selector? = nil) { kind = k; super.init(); (self.target, self.action) = (target as AnyObject?, action) }
-    public init(systemItem k: SystemItem, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = k; super.init(); (self.primaryAction, self.menu) = (primaryAction, menu) }
+    public init(barButtonSystemItem k: SystemItem, target: Any? = nil, action: Selector? = nil) { kind = k; super.init(); if k == .done { style = .done }; (self.target, self.action) = (target as AnyObject?, action) }
+    public init(systemItem k: SystemItem, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = k; super.init(); if k == .done { style = .done }; (self.primaryAction, self.menu) = (primaryAction, menu) }
     public class func flexibleSpace() -> UIBarButtonItem { UIBarButtonItem(barButtonSystemItem: .flexibleSpace) }
     public class func fixedSpace(_ w: CGFloat) -> UIBarButtonItem { let i = UIBarButtonItem(barButtonSystemItem: .fixedSpace); i.width = w; return i }
 }

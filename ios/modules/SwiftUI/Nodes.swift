@@ -548,17 +548,6 @@ extension Canvas: Leaf {
     func box(_ n: Node) -> Box { InkBox(n, renderer, named) }
     func takes(_ box: Box) -> Bool { (box as? InkBox)?.take(renderer, named) != nil }
 }
-extension _ShapeView: Leaf {
-    func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {
-        n.set(0, from: style, was, to: new.style, e)
-        n.set(1, from: shape, was, to: new.shape, e)
-        if let line, let to = new.line { n.set(2, from: line, was, to: to, e) }
-    }
-    func box(_ n: Node) -> Box {
-        let s = shape, fill = fill, line = line
-        return Filling(n, outline: { [weak n] room, p in let path = s.lies(in: room, n?.env.layoutDirection ?? .leftToRight, by: n?.boxes.first); return line.map { path.strokedPath($0).contains(p) } ?? path.contains(p, eoFill: fill.isEOFilled) }) { s.sizeThatFits($0) }
-    }
-}
 extension Text: Leaf {
     func box(_ n: Node) -> Box { TextBox(self, n) }
     func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {

@@ -171,7 +171,8 @@ extension BoardCoder {
         func day(_ k: String) -> Date? { at.kid(k)?["timeIntervalSinceReferenceDate"].flatMap { Double($0) }.map { Date(timeIntervalSinceReferenceDate: $0) } }
         if let t = day("minimumDate") { d.minimumDate = t }
         if let t = day("maximumDate") { d.maximumDate = t }
-        if at.bool("useCurrentDate") != true, let t = day("date") { d.date = t }
+        // Without a word about it the day is that of who drew it, and today is meant.
+        if at.bool("useCurrentDate") == false, let t = day("date") { d.date = t }
         if let s = at.number("countDownDuration") ?? at.number("countdownDuration"), d.datePickerMode == .countDownTimer { d.countDownDuration = Double(s) }
     }
 

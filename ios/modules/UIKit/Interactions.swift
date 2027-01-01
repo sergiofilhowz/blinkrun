@@ -207,7 +207,7 @@ extension UIContextMenuInteractionDelegate {
     public override func willMove(to v: UIView?) { super.willMove(to: v); view?.removeGestureRecognizer(hold) }
     public override func didMove(to v: UIView?) { super.didMove(to: v); v?.addGestureRecognizer(hold) }
     private func held() {
-        if hold.state == .began, let view, let m = own?() { return Menus.open(m, at: view.bounds, of: view, by: view) }
+        if hold.state == .began, let view, let m = own?() { return Menus.open(m, at: view.bounds, of: view, by: view, fixed: (view as? UIButton)?.preferredMenuElementOrder == .fixed) }
         guard hold.state == .began, let view, let c = delegate?.contextMenuInteraction(self, configurationForMenuAtLocation: hold.location(in: view)), let m = c.actionProvider?([]) else { return }
         let shown = c.shows(), moves = MenuMoves(shown)
         delegate?.contextMenuInteraction(self, willDisplayMenuFor: c, animator: moves)

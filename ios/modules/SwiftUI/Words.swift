@@ -272,7 +272,7 @@ final class TextBox: Box {
             if k == 1, env.lineSpacing > 0 { let p = NSMutableParagraphStyle(); (p.lineSpacing, p.lineBreakStrategy) = (env.lineSpacing, .standard); m.addAttribute(.paragraphStyle, value: p, range: all) }
             t = m
         }
-        if k == 1, let f = env.segmentFont { t = NSAttributedString(string: t.string, attributes: [.font: f, .foregroundColor: UIColor.label.resolvedColor(with: env.traits)]) }
+        if k == 1, let f = env.segmentFont { t = NSAttributedString(string: t.string, attributes: [.font: f, .foregroundColor: env.segmentInk]) }
         if k == 1, env.isTakenOut, t.length > 0 { t = blank(t) }
         if words.count > 8 { words.removeSubrange(1..<5) }
         words.append((k, t))

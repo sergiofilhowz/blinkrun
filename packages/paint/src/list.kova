@@ -172,6 +172,16 @@ pub struct Mark implements std::Equality {
     pub color: gfx::Color,
 }
 
+// Whether `b` is a gradient's place.
+pub fn (m: Mark).is_shaded() bool {
+    return (
+        m.b != 0
+        && m.kind != MarkKind.Picture
+        && m.kind != MarkKind.Tiles
+        && m.kind != MarkKind.Frame
+    )
+}
+
 // A picture repeated: its part `source` fills a tile of `width` by `height` at (x, y), and again
 // after each step.
 pub struct TileRun implements std::Equality {

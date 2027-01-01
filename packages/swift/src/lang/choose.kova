@@ -1027,6 +1027,12 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         w.open_holes = holes
         w->note_vars()
         type = w->reduce(w->clear(type), w.env)
+        if (d.flags & D_PACK) != 0 && w.types.kind(type) == Kd.Pack {
+            // `each P` in a type of an `each P`, which has all of them as one argument
+            if w.types.at(type).count == 1 && w.types.kind(w.types.part(type, 0)) == Kd.Each {
+                type = w.types.at(w.types.part(type, 0)).a
+            }
+        }
         let meta: u32 = w.types->make(Kd.Meta, type, [])
         w->note(Nt.Pick, node, c.decl, type, c.base, c.how)
         return w->relate(meta, into, Ck.Equal, node)

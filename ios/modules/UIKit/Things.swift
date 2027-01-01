@@ -1,5 +1,5 @@
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // What a test of the interface finds on the screen: each view and element with its kind, its words and its place, one in the
 // other as Xcode's tests have them. It is made when somebody asks.
@@ -109,7 +109,7 @@ final class AskedPiece: UIAccessibilityElement {
         for w in kids where w.kind == .window {
             guard let fills = (w.who as? UIWindow)?.rootViewController?.viewIfLoaded else { continue }
             w.kids = w.kids.map { k in
-                guard k.who === fills, k.kind == .other else { return k }
+                guard k.who === fills else { return k }
                 return (0..<(fills is any AskedHost ? 3 : 2)).reduce(k) { t, _ in let o = Thing(fills); (o.frame, o.kids) = (w.frame, [t]); return o }
             }
         }
@@ -170,32 +170,39 @@ final class AskedPiece: UIAccessibilityElement {
         case let f as UITextField: (t.placeholder, t.hasFocus) = (f.placeholder ?? f.attributedPlaceholder?.string, f.isFirstResponder); if (f.text ?? "").isEmpty { t.value = nil }; if t.label == t.placeholder || t.label == f.text { t.label = "" }
         case let i as UIImageView: if t.identifier.isEmpty { t.identifier = i.image?.accessibilityIdentifier ?? "" }; if t.label.isEmpty { t.label = i.image?.accessibilityLabel ?? "" }
         case let a as UITextView: t.hasFocus = a.isFirstResponder; if a.isField { if a.text.isEmpty { t.placeholder = t.label }; t.label = "" } else if t.label == a.text { t.label = "" }; if t.value == nil, !a.text.isEmpty { t.value = a.text }
-        case let l as UITableView: if t.label.isEmpty, l.isBare { t.label = "Empty list" }
+        case let l as UITableView: if t.label.isEmpty, l.isBare { t.label = String(system: "Empty list") }
         default: break
         }
         var over: [NSObject]?
         if Asked.seesBelow {} else if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true || $0 is MenuStage || ($0.next as? UIViewController)?.hidesAll == true }) { over = Array(w.subviews[i...]) }
         // What an app says takes all of one's attention hides those beside it.
         else if part?.inside == nil, let v = view?.subviews.last(where: { $0.accessibilityViewIsModal && !isGone($0) }) { over = [v] }
-        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
+        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).configuration == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
         // The words of a button that is off aren't.
         t.kids = inside.flatMap { of($0, t.isEnabled || enabled && (o is UIButton || (o as? UIResponder)?.standsFor is UIMenuElement)) }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
-        if part?.byPlace == true { sort(&t.kids, line: t.kind == .navigationBar ? 21 : 8); if t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
+        if part?.byPlace ?? (view.map(isPlain) == true && !t.kids.contains { [.navigationBar, .tabBar, .toolbar].contains($0.kind) }) { sort(&t.kids, line: t.kind == .navigationBar ? 21 : t.kind == .cell ? .infinity : 8); if part != nil, t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
-        if let s = view as? UIScrollView { t.bars(s) }
+        if let s = view as? UIScrollView, t.kind != .pickerWheel { t.bars(s) }
         if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }
         return [t]
     }
+    /// A view that only keeps others, an app's own or not: those are read by where they lie, and not as they were put in.
+    private static func isPlain(_ v: UIView) -> Bool {
+        guard v.part == nil, v.accessibilityElements == nil, !(v is UIScrollView || v is UIControl || v is UIWindow) else { return false }
+        if type(of: v) == UIView.self || type(of: v) == UIStackView.self { return true }
+        let name = NSStringFromClass(type(of: v))
+        return name.contains(".") && !name.hasPrefix("SwiftUI.")
+    }
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
-    /// From the top to the bottom, and those of a line from one side to the other.
+    /// From the top to the bottom, and those of a line from one side to the other. A row is one line, whatever it has over each other.
     private static func sort(_ all: inout [Thing], line: CGFloat) {
         // What scrolls begins where nothing covers it.
         func top(_ t: Thing) -> CGFloat { t.frame.minY + max(0, (t.who as? UIScrollView)?.adjustedContentInset.top ?? 0) }
         all.sort { a, b in
             let over = top(a) - top(b), aside = a.isTurned && b.isTurned ? b.frame.minX - a.frame.minX : a.frame.minX - b.frame.minX
-            // Of two that begin at one place, the lower one in height comes first.
-            return abs(over) >= line ? over < 0 : abs(aside) > 0.34 ? aside < 0 : abs(over) > 0.01 ? over < 0 : a.frame.height < b.frame.height - 0.01
+            // Of two that begin at one place, the lower one in height comes first, but not in a row.
+            return abs(over) >= line ? over < 0 : abs(aside) > 0.34 ? aside < 0 : abs(over) > 0.01 ? over < 0 : line < .infinity && a.frame.height < b.frame.height - 0.01
         }
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
@@ -224,7 +231,8 @@ final class AskedPiece: UIAccessibilityElement {
     private func bars(_ s: UIScrollView) {
         let i = s.adjustedContentInset, size = s is UITextView && !s.isScrollEnabled ? s.bounds.size : s.contentSize, r = frame, room = CGSize(width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)
         guard room.width > 0, room.height > 0 else { return }
-        func bar(_ name: String, _ full: CGFloat, _ long: CGFloat, _ room: CGFloat, _ at: CGFloat, _ place: CGRect, _ thumb: (CGFloat, CGFloat) -> CGRect = { _, _ in .zero }, short: CGFloat = 0, past: CGFloat = 0) {
+        let turned = s.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func bar(_ name: String, across: Bool = false, _ full: CGFloat, _ long: CGFloat, _ room: CGFloat, _ at: CGFloat, _ place: CGRect, _ thumb: (CGFloat, CGFloat) -> CGRect = { _, _ in .zero }, short: CGFloat = 0, past: CGFloat = 0) {
             let t = Thing(s), pages = max(1, Int(full.rounded(.up))), left = long - room
             t.frame = place
             // The part of it that is seen, three points from its ends: as long as what is seen is of the whole. Until somebody scrolls it is as it was with nothing in it.
@@ -241,22 +249,24 @@ final class AskedPiece: UIAccessibilityElement {
                 k.frame = thumb(track - size + 3, size)
                 if k.frame.width > 0 { t.kids = [k] }
             }
-            t.label = "\(name) scroll bar, \(pages) page\(pages == 1 ? "" : "s")"
-            t.value = "\(left > 0 ? Int((max(0, min(1, at / left)) * 100).rounded()) : 0)%"
+            t.label = name + ", " + String(system: "{0} pages", one: "{0} page", pages)
+            let part = left > 0 ? max(0, min(1, at / left)) : 0
+            // From right to left the beginning is at the right.
+            t.value = String(systemPercent: Int(((across && turned ? 1 - part : part) * 100).rounded()))
             kids.append(t)
         }
         // A sheet may be a little smaller than it is laid out.
-        let (beside, under) = s.barRoom, k = s.bounds.width > 0 ? r.width / s.bounds.width : 1, rows = s is UITableView || s is UITextView
+        let (beside, under) = s.barRoom(), k = s.bounds.width > 0 ? r.width / s.bounds.width : 1, rows = s is UITableView || s is UITextView
         for _ in 0..<(rows ? 1 : 2) {
             if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView, (s as? UITextView)?.isField != true {
                 let x = r.maxX - beside.right * k, y = r.minY + beside.top * k
                 // That of rows that begin below the top of the screen doesn't heed the corners yet.
                 let past = (s.isRows || s is UICollectionView) && s.convert(s.bounds, to: nil).minY > 0.5 ? max(0, beside.bottom - i.bottom) * k : 0
-                bar("Vertical", size.height / room.height, size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: x - 3 * k - min(30 * k, r.width / 2), y: y, width: min(30 * k, r.width / 2), height: r.height - (beside.top + beside.bottom) * k), { CGRect(x: x - 6 * k, y: y + $0, width: 3 * k, height: $1) }, past: past)
+                bar(String(system: "Vertical scroll bar"), size.height / room.height, size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: x - 3 * k - min(30 * k, r.width / 2), y: y, width: min(30 * k, r.width / 2), height: r.height - (beside.top + beside.bottom) * k), { CGRect(x: x - 6 * k, y: y + $0, width: 3 * k, height: $1) }, past: past)
             }
             if s.showsHorizontalScrollIndicator, size.width > 0 {
                 let x = r.minX + under.left * k, y = r.maxY - under.bottom * k
-                bar("Horizontal", size.width / room.width, size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: x, y: y - 3 * k - min(30 * k, r.height / 2), width: r.width - (under.left + under.right) * k, height: min(30 * k, r.height / 2)), { CGRect(x: x + $0, y: y - 6 * k, width: $1, height: 3 * k) }, short: under.right == 0 && s.showsVerticalScrollIndicator && (size.height > room.height || !(s is UITextView)) ? 3 : 0)
+                bar(String(system: "Horizontal scroll bar"), across: true, size.width / room.width, size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: x, y: y - 3 * k - min(30 * k, r.height / 2), width: r.width - (under.left + under.right) * k, height: min(30 * k, r.height / 2)), { CGRect(x: x + $0, y: y - 6 * k, width: $1, height: 3 * k) }, short: under.right == 0 && s.showsVerticalScrollIndicator && (size.height > room.height || !(s is UITextView)) ? 3 : 0)
             }
         }
     }

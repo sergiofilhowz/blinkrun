@@ -207,6 +207,9 @@ IN_A_ROW modules_UIKit_TableChanges_swift[] = {
 IN_A_ROW modules_UIKit_Table_swift[] = {
 #embed "../../ios/modules/UIKit/Table.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_TabMore_swift[] = {
+#embed "../../ios/modules/UIKit/TabMore.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_SystemMore_swift[] = {
 #embed "../../ios/modules/UIKit/SystemMore.swift" suffix(,)
 10};
@@ -633,6 +636,9 @@ IN_A_ROW modules_SwiftUI_State_swift[] = {
 IN_A_ROW modules_SwiftUI_Stacks_swift[] = {
 #embed "../../ios/modules/SwiftUI/Stacks.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Stacked_swift[] = {
+#embed "../../ios/modules/SwiftUI/Stacked.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Springs_swift[] = {
 #embed "../../ios/modules/SwiftUI/Springs.swift" suffix(,)
 10};
@@ -659,6 +665,9 @@ IN_A_ROW modules_SwiftUI_Rows_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Resources_swift[] = {
 #embed "../../ios/modules/SwiftUI/Resources.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Reshaped_swift[] = {
+#embed "../../ios/modules/SwiftUI/Reshaped.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Pressing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Pressing.swift" suffix(,)
@@ -1008,6 +1017,9 @@ IN_A_ROW modules_Network_WebSocket_swift[] = {
 IN_A_ROW modules_Network_TLS_swift[] = {
 #embed "../../ios/modules/Network/TLS.swift" suffix(,)
 10};
+IN_A_ROW modules_Network_Stacks_swift[] = {
+#embed "../../ios/modules/Network/Stacks.swift" suffix(,)
+10};
 IN_A_ROW modules_Network_Reports_swift[] = {
 #embed "../../ios/modules/Network/Reports.swift" suffix(,)
 10};
@@ -1019,6 +1031,9 @@ IN_A_ROW modules_Network_Framer_swift[] = {
 10};
 IN_A_ROW modules_Network_Connection_swift[] = {
 #embed "../../ios/modules/Network/Connection.swift" suffix(,)
+10};
+IN_A_ROW modules_Network_Channel_swift[] = {
+#embed "../../ios/modules/Network/Channel.swift" suffix(,)
 10};
 IN_A_ROW modules_Network_Browser_swift[] = {
 #embed "../../ios/modules/Network/Browser.swift" suffix(,)
@@ -1848,6 +1863,9 @@ IN_A_ROW lib_Foundation_TimeZone_swift[] = {
 IN_A_ROW lib_Foundation_Thread_swift[] = {
 #embed "../../ios/lib/Foundation/Thread.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_SystemWords_swift[] = {
+#embed "../../ios/lib/Foundation/SystemWords.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_StringSearch_swift[] = {
 #embed "../../ios/lib/Foundation/StringSearch.swift" suffix(,)
 10};
@@ -1934,6 +1952,9 @@ IN_A_ROW lib_Foundation_Permissions_swift[] = {
 10};
 IN_A_ROW lib_Foundation_Paths_swift[] = {
 #embed "../../ios/lib/Foundation/Paths.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_PKCS12_swift[] = {
+#embed "../../ios/lib/Foundation/PKCS12.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_Operation_swift[] = {
 #embed "../../ios/lib/Foundation/Operation.swift" suffix(,)
@@ -2237,6 +2258,9 @@ IN_A_ROW lib_Combine_Sources_swift[] = {
 10};
 IN_A_ROW lib_Combine_OfFoundation_swift[] = {
 #embed "../../ios/lib/Combine/OfFoundation.swift" suffix(,)
+10};
+IN_A_ROW lib_Combine_Known_swift[] = {
+#embed "../../ios/lib/Combine/Known.swift" suffix(,)
 10};
 IN_A_ROW lib_Combine_Joins_swift[] = {
 #embed "../../ios/lib/Combine/Joins.swift" suffix(,)
@@ -3256,6 +3280,7 @@ static const struct {
     {"lib/C/src/sys/syscall.h", lib_C_src_sys_syscall_h, sizeof lib_C_src_sys_syscall_h - 1},
     {"lib/Combine/Combine.swift", lib_Combine_Combine_swift, sizeof lib_Combine_Combine_swift - 1},
     {"lib/Combine/Joins.swift", lib_Combine_Joins_swift, sizeof lib_Combine_Joins_swift - 1},
+    {"lib/Combine/Known.swift", lib_Combine_Known_swift, sizeof lib_Combine_Known_swift - 1},
     {"lib/Combine/OfFoundation.swift", lib_Combine_OfFoundation_swift, sizeof lib_Combine_OfFoundation_swift - 1},
     {"lib/Combine/Sources.swift", lib_Combine_Sources_swift, sizeof lib_Combine_Sources_swift - 1},
     {"lib/Combine/Steps.swift", lib_Combine_Steps_swift, sizeof lib_Combine_Steps_swift - 1},
@@ -3357,6 +3382,7 @@ static const struct {
     {"lib/Foundation/NumberWords.swift", lib_Foundation_NumberWords_swift, sizeof lib_Foundation_NumberWords_swift - 1},
     {"lib/Foundation/Objects.swift", lib_Foundation_Objects_swift, sizeof lib_Foundation_Objects_swift - 1},
     {"lib/Foundation/Operation.swift", lib_Foundation_Operation_swift, sizeof lib_Foundation_Operation_swift - 1},
+    {"lib/Foundation/PKCS12.swift", lib_Foundation_PKCS12_swift, sizeof lib_Foundation_PKCS12_swift - 1},
     {"lib/Foundation/Paths.swift", lib_Foundation_Paths_swift, sizeof lib_Foundation_Paths_swift - 1},
     {"lib/Foundation/Permissions.swift", lib_Foundation_Permissions_swift, sizeof lib_Foundation_Permissions_swift - 1},
     {"lib/Foundation/PersonNames.swift", lib_Foundation_PersonNames_swift, sizeof lib_Foundation_PersonNames_swift - 1},
@@ -3386,6 +3412,7 @@ static const struct {
     {"lib/Foundation/StringFormat.swift", lib_Foundation_StringFormat_swift, sizeof lib_Foundation_StringFormat_swift - 1},
     {"lib/Foundation/StringMore.swift", lib_Foundation_StringMore_swift, sizeof lib_Foundation_StringMore_swift - 1},
     {"lib/Foundation/StringSearch.swift", lib_Foundation_StringSearch_swift, sizeof lib_Foundation_StringSearch_swift - 1},
+    {"lib/Foundation/SystemWords.swift", lib_Foundation_SystemWords_swift, sizeof lib_Foundation_SystemWords_swift - 1},
     {"lib/Foundation/Thread.swift", lib_Foundation_Thread_swift, sizeof lib_Foundation_Thread_swift - 1},
     {"lib/Foundation/TimeZone.swift", lib_Foundation_TimeZone_swift, sizeof lib_Foundation_TimeZone_swift - 1},
     {"lib/Foundation/Transforms.swift", lib_Foundation_Transforms_swift, sizeof lib_Foundation_Transforms_swift - 1},
@@ -3662,10 +3689,12 @@ static const struct {
     {"modules/NaturalLanguage/NaturalLanguage.swift", modules_NaturalLanguage_NaturalLanguage_swift, sizeof modules_NaturalLanguage_NaturalLanguage_swift - 1},
     {"modules/NaturalLanguage/Tokens.swift", modules_NaturalLanguage_Tokens_swift, sizeof modules_NaturalLanguage_Tokens_swift - 1},
     {"modules/Network/Browser.swift", modules_Network_Browser_swift, sizeof modules_Network_Browser_swift - 1},
+    {"modules/Network/Channel.swift", modules_Network_Channel_swift, sizeof modules_Network_Channel_swift - 1},
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift - 1},
     {"modules/Network/Framer.swift", modules_Network_Framer_swift, sizeof modules_Network_Framer_swift - 1},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift - 1},
     {"modules/Network/Reports.swift", modules_Network_Reports_swift, sizeof modules_Network_Reports_swift - 1},
+    {"modules/Network/Stacks.swift", modules_Network_Stacks_swift, sizeof modules_Network_Stacks_swift - 1},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift - 1},
     {"modules/Network/WebSocket.swift", modules_Network_WebSocket_swift, sizeof modules_Network_WebSocket_swift - 1},
     {"modules/NotificationCenter/NotificationCenter.swift", modules_NotificationCenter_NotificationCenter_swift, sizeof modules_NotificationCenter_NotificationCenter_swift - 1},
@@ -3782,6 +3811,7 @@ static const struct {
     {"modules/SwiftUI/Picked.swift", modules_SwiftUI_Picked_swift, sizeof modules_SwiftUI_Picked_swift - 1},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift - 1},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift - 1},
+    {"modules/SwiftUI/Reshaped.swift", modules_SwiftUI_Reshaped_swift, sizeof modules_SwiftUI_Reshaped_swift - 1},
     {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift - 1},
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift - 1},
     {"modules/SwiftUI/Scrolling.swift", modules_SwiftUI_Scrolling_swift, sizeof modules_SwiftUI_Scrolling_swift - 1},
@@ -3791,6 +3821,7 @@ static const struct {
     {"modules/SwiftUI/Spacing.swift", modules_SwiftUI_Spacing_swift, sizeof modules_SwiftUI_Spacing_swift - 1},
     {"modules/SwiftUI/Speaking.swift", modules_SwiftUI_Speaking_swift, sizeof modules_SwiftUI_Speaking_swift - 1},
     {"modules/SwiftUI/Springs.swift", modules_SwiftUI_Springs_swift, sizeof modules_SwiftUI_Springs_swift - 1},
+    {"modules/SwiftUI/Stacked.swift", modules_SwiftUI_Stacked_swift, sizeof modules_SwiftUI_Stacked_swift - 1},
     {"modules/SwiftUI/Stacks.swift", modules_SwiftUI_Stacks_swift, sizeof modules_SwiftUI_Stacks_swift - 1},
     {"modules/SwiftUI/State.swift", modules_SwiftUI_State_swift, sizeof modules_SwiftUI_State_swift - 1},
     {"modules/SwiftUI/Styles.swift", modules_SwiftUI_Styles_swift, sizeof modules_SwiftUI_Styles_swift - 1},
@@ -3933,6 +3964,7 @@ static const struct {
     {"modules/UIKit/Symbols.swift", modules_UIKit_Symbols_swift, sizeof modules_UIKit_Symbols_swift - 1},
     {"modules/UIKit/SystemAsks.swift", modules_UIKit_SystemAsks_swift, sizeof modules_UIKit_SystemAsks_swift - 1},
     {"modules/UIKit/SystemMore.swift", modules_UIKit_SystemMore_swift, sizeof modules_UIKit_SystemMore_swift - 1},
+    {"modules/UIKit/TabMore.swift", modules_UIKit_TabMore_swift, sizeof modules_UIKit_TabMore_swift - 1},
     {"modules/UIKit/Table.swift", modules_UIKit_Table_swift, sizeof modules_UIKit_Table_swift - 1},
     {"modules/UIKit/TableChanges.swift", modules_UIKit_TableChanges_swift, sizeof modules_UIKit_TableChanges_swift - 1},
     {"modules/UIKit/TableFar.swift", modules_UIKit_TableFar_swift, sizeof modules_UIKit_TableFar_swift - 1},

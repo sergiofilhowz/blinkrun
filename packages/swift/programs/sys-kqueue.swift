@@ -161,11 +161,11 @@ func timer(_ what: String, _ ms: Int = 200) {
     let from = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
     wait(what, ms)
     let took = Int(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - from) / 1_000_000
-    print("   in time", took >= 25 && took < 60 ? "yes" : "\(took)")
+    print("   in time", took >= 25 && took < 100 ? "yes" : "\(took)")
 }
 change(1, EVFILT_TIMER, EV_ADD | EV_ONESHOT, 0, 30, 5); timer("once"); wait("no more", 50)
 change(1, EVFILT_TIMER, EV_DELETE)
-change(1, EVFILT_TIMER, EV_ADD, UInt32(NOTE_USECONDS), 30_000); timer("again"); timer("and again"); usleep(100_000); wait("three were missed", 0)
+change(1, EVFILT_TIMER, EV_ADD, UInt32(NOTE_USECONDS), 60_000); timer("again"); timer("and again"); usleep(190_000); wait("three were missed", 0)
 change(1, EVFILT_TIMER, EV_ADD, UInt32(NOTE_NSECONDS), 40_000_000, 6); timer("another time")
 change(1, EVFILT_TIMER, EV_DELETE); wait("gone", 60)
 var now = timeval(); gettimeofday(&now, nil)

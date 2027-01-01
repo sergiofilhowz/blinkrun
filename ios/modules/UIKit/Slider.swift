@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -81,6 +82,11 @@ import CoreGraphics
     open override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         rests()
         super.touchesBegan(touches, with: event)
+    }
+    /// A finger that goes along it is for it, on the thumb or not: what it is in neither scrolls nor goes back.
+    open override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if g.view !== self, let d = (g as? UIPanGestureRecognizer)?.whole, abs(d.x) > abs(d.y) { return false }
+        return super.gestureRecognizerShouldBegin(g)
     }
     private func rests() { thumb.stops(); if let end = ends { ends = nil; end() } }
     /// That the finger moved is told before what it made of the value.
@@ -206,7 +212,7 @@ import CoreGraphics
     /// One that loses its finger to somebody else says its value all the same.
     open override func cancelTracking(with event: UIEvent?) { thumb.stops(); tell(.valueChanged, event) }
     /// Of as much as may be used.
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "\(Int((share / CGFloat(max(0.0001, trackConfiguration?.enabledRange.upperBound ?? 1)) * 100).rounded()))%", .adjustable) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, String(systemPercent: Int((share / CGFloat(max(0.0001, trackConfiguration?.enabledRange.upperBound ?? 1)) * 100).rounded())), .adjustable) }
     open override func accessibilityIncrement() { by(0.1) }
     open override func accessibilityDecrement() { by(-0.1) }
     private func by(_ p: Float) { setValue(now + p * long, animated: true); tell(.valueChanged, nil) }

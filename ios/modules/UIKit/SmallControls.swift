@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 // Controls that are little more than a drawing: a stepper, the bar of a progress, the dots of pages, the well of a colour. Measured on
@@ -65,7 +66,7 @@ import CoreGraphics
     open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State) { unready("the pictures of a stepper") }
     open override var part: AskedPart? {
         func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, name, name: name, CGRect(x: x, y: 0, width: 47, height: 32), enabled: on) }
-        return AskedPart(.stepper, [half(0, "Decrement", isEnabled && less), half(47, "Increment", isEnabled && more)])
+        return AskedPart(.stepper, [half(0, String(system: "Decrement"), isEnabled && less), half(47, String(system: "Increment"), isEnabled && more)])
     }
 }
 
@@ -76,6 +77,10 @@ import CoreGraphics
     private var high: CGFloat { progressViewStyle == .bar ? 8 / 3.0 : 4 }
     /// It is never higher than it is.
     open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(x: newValue.minX, y: newValue.minY, width: newValue.width, height: high) } }
+    /// Its upper end stays where constraints have it, which give it less than that.
+    open override var bounds: CGRect { get { super.bounds } set { over = (high - newValue.height) / 2; super.bounds = CGRect(x: newValue.minX, y: newValue.minY, width: newValue.width, height: high) } }
+    open override var center: CGPoint { get { super.center } set { super.center = CGPoint(x: newValue.x, y: newValue.y + over); over = 0 } }
+    private var over: CGFloat = 0
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var progressViewStyle = Style.default { didSet { if progressViewStyle != oldValue { let f = frame; frame = f; invalidateIntrinsicContentSize(); setNeedsDisplay() } } }
     private var part_: Float = 0, chase = Chase(0, 16)
@@ -96,7 +101,7 @@ import CoreGraphics
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: progressViewStyle == .bar ? 5 / 3.0 : 4) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: high) }
     override var usualHug: UILayoutPriority { .defaultLow }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Progress", "\(Int((Double(part_) * 100).rounded()))%", .updatesFrequently) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Progress"), String(systemPercent: Int((Double(part_) * 100).rounded())), .updatesFrequently) }
     open override var part: AskedPart? { AskedPart(.progressIndicator, [], frame: convert(bounds.insetBy(dx: 0, dy: -10), to: nil)) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let t = traitCollection, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
@@ -126,7 +131,7 @@ import CoreGraphics
         c.chose = { [weak self] in self?.selectedColor = $0; self?.sendActions(for: .valueChanged) }
         c.opens(in: window)
     }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Color", selectedColor?.accessibilityName, .button) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Color"), selectedColor?.accessibilityName, .button) }
 }
 
 /// The dots of pages. A tap on one side of the one that shows goes a page that way.
@@ -201,7 +206,7 @@ import CoreGraphics
         interactionState = .none
     }
     open override func cancelTracking(with event: UIEvent?) { interactionState = .none }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "page \(now + 1) of \(many)", .adjustable) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, String(system: "page {0} of {1}", now + 1, many), .adjustable) }
     open override var part: AskedPart? { AskedPart(.pageIndicator, [], frame: convert(CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + 5), to: nil)) }
 }
 @MainActor @preconcurrency open class UIPageControlProgress: NSObject { open var currentProgress: Float = 0, isProgressVisible = true }

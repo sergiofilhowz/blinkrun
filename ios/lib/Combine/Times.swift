@@ -118,7 +118,7 @@ extension Publishers {
         public init(upstream: Upstream, dueTime: Context.SchedulerTimeType.Stride, scheduler: Context, options: Context.SchedulerOptions?) { (self.upstream, self.dueTime, self.scheduler, self.options) = (upstream, dueTime, scheduler, options) }
         public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.subscribe(Quiet(s, scheduler, options, dueTime)) }
     }
-    /// A value goes on when nothing came after it for a while.
+    /// A value goes on when nothing came after it for a while, whether it was asked for or not.
     final class Quiet<Down: Subscriber, S: Scheduler>: Waiting<Down.Input, Down.Failure, Down, S> {
         private let due: S.SchedulerTimeType.Stride
         private var turn = 0, last = false
@@ -126,7 +126,7 @@ extension Publishers {
         override func begin() { down.receive(subscription: self); up?.request(.unlimited) }
         override func receive(_ v: Down.Input) -> Subscribers.Demand {
             let mine = locked { turn += 1; return turn }
-            on.schedule(after: on.now.advanced(by: due), tolerance: on.minimumTolerance, options: options) { self.locked { if self.turn == mine, !self.last { self.give(v) } } }
+            on.schedule(after: on.now.advanced(by: due), tolerance: on.minimumTolerance, options: options) { self.locked { if self.turn == mine, !self.last, !self.ended { _ = self.down.receive(v) } } }
             return .none
         }
         override func receive(completion c: Subscribers.Completion<Down.Failure>) { guard !last else { return }; last = true; on.schedule(options: options) { guard !self.ended else { return }; self.over(); self.down.receive(completion: c) } }
@@ -251,7 +251,11 @@ extension Publishers {
                 switch full {
                 case .dropNewest: return .none
                 case .dropOldest: all.removeFirst()
-                case .customError(let e): cancel(); down.receive(completion: .failure(e())); return .none
+                case .customError(let e):
+                    // What is there already is still given.
+                    end = .failure(e())
+                    lets()
+                    return drain()
                 }
             }
             all.append(v)
@@ -264,7 +268,10 @@ extension Publishers {
             defer { busy = false }
             var n = 0
             while !ended, wanted > 0, !all.isEmpty { wanted -= 1; wanted += down.receive(all.removeFirst()); n += 1 }
-            if !ended, all.isEmpty, let end { over(); down.receive(completion: end) }
+            // A failure comes behind what was asked for, whatever else there is.
+            var fails = false
+            if n > 0, case .failure? = end { fails = true }
+            if !ended, all.isEmpty || fails, let end { all = []; over(); down.receive(completion: end) }
             return prefetch == .keepFull ? .max(n) : .none
         }
         override func receive(completion c: Subscribers.Completion<Down.Failure>) { lock.lock(); defer { lock.unlock() }; guard !ended, end == nil else { return }; end = c; _ = drain() }
@@ -296,11 +303,12 @@ extension DispatchQueue: Scheduler {
         public func advanced(by n: Stride) -> Self { .init(dispatchTime + n.timeInterval) }
         public func hash(into h: inout Hasher) { h.combine(dispatchTime.rawValue) }
         public struct Stride: SchedulerTimeIntervalConvertible, Comparable, SignedNumeric, ExpressibleByFloatLiteral, Hashable, Codable, Sendable {
-            public var magnitude: Int
+            private var _nanoseconds: Int
+            public var magnitude: Int { get { _nanoseconds } set { _nanoseconds = newValue } }
             public var timeInterval: DispatchTimeInterval { .nanoseconds(magnitude) }
-            init(ns: Int) { magnitude = ns }
+            init(ns: Int) { _nanoseconds = ns }
             public init(_ t: DispatchTimeInterval) {
-                switch t { case .seconds(let n): magnitude = n * 1_000_000_000; case .milliseconds(let n): magnitude = n * 1_000_000; case .microseconds(let n): magnitude = n * 1000; case .nanoseconds(let n): magnitude = n; default: magnitude = .max }
+                switch t { case .seconds(let n): _nanoseconds = n * 1_000_000_000; case .milliseconds(let n): _nanoseconds = n * 1_000_000; case .microseconds(let n): _nanoseconds = n * 1000; case .nanoseconds(let n): _nanoseconds = n; default: _nanoseconds = .max }
             }
             public init(floatLiteral v: Double) { self = .seconds(v) }
             public init(integerLiteral v: Int) { self = .seconds(v) }
