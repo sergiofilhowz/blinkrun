@@ -248,7 +248,7 @@ nonisolated final class SVGReader {
             guard let h = t.has["href"] ?? t.has["xlink:href"], h.hasPrefix("data:"), let comma = h.firstIndex(of: ","), let d = Data(base64Encoded: String(h[h.index(after: comma)...]), options: .ignoreUnknownCharacters), let i = UIImage(data: d)?.cgImage else { break }
             let r = Self.room(t, CGSize(width: i.width, height: i.height)), px = CGRect(x: 0, y: 0, width: CGFloat(i.width), height: CGFloat(i.height))
             list.clip(.rect(r))
-            list.image(i, to: px.applying(Self.fit(px, r, t.has["preserveAspectRatio"])), drawn: true)
+            list.image(i, to: px.applying(Self.fit(px, r, t.has["preserveAspectRatio"])), by: .mean)
         case "text":
             // All that is in it is one line, in the look of the whole and neither bold nor slanted, from the first of its places on.
             func words(_ t: VectorTag) -> String { t.said.map { switch $0 { case .words(let s): s; case .tag(let k): words(k) } }.joined() }
@@ -278,7 +278,7 @@ nonisolated final class SVGReader {
             for k in mask.kids { draw(k, l) }
             let drawn = list
             (list, isMask) = (outer, was)
-            if whole.width >= 1, whole.height >= 1, whole.width * whole.height < 4e7 { list.image(CGImage(width: Int(whole.width), height: Int(whole.height), drawn: { drawn }), to: whole, drawn: true) }
+            if whole.width >= 1, whole.height >= 1, whole.width * whole.height < 4e7 { list.image(CGImage(width: Int(whole.width), height: Int(whole.height), drawn: { drawn }), to: whole, by: .mean) }
             list.restore()
             list.restore()
         }

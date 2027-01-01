@@ -195,14 +195,16 @@ class ScrollNode: OneNode, Scrolls {
         }
         override func place(_ g: Ground) { (scroll?.scroll as? HostingScrollView)?.last = own; scroll?.place(own, frame, g, by: self) { self.inner($0) } }
     }
+    /// Turns the pages of a `TabView`.
+    private var isPages: Bool { (ups().dropFirst().first { $0 is any Scrolls || $0 is any Tabbed } as? any Tabbed)?.hasRow == false }
     /// What is free at its sides is part of what is in it.
     func keeps(_ left: CGFloat, _ right: CGFloat) -> Bool { false }
     private func place(_ own: Box, _ frame: CGRect, _ g: Ground, by box: Box, _ inner: (ProposedViewSize) -> ProposedViewSize) {
         // It lies on whole px.
         let k = max(1, env.displayScale), edges = [frame.minX, frame.minY, frame.maxX, frame.maxY].map { $0.isFinite ? ($0 * k).rounded() / k : $0 }
         let frame = CGRect(x: edges[0], y: edges[1], width: edges[2] - edges[0], height: edges[3] - edges[1])
-        // It goes on under bars at all of its sides, and what is in it stays clear of them.
-        let room = bled(frame, g, .all)
+        // It goes on under bars at all of its sides, and what is in it stays clear of them. But the pages of a `TabView` end where it does.
+        let room = bled(frame, g, axes == .horizontal && isPages ? [.leading, .trailing] : .all)
         box.surround(view, g)
         g.canvas.add(view, room, g)
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
