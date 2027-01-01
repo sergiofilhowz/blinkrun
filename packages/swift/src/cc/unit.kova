@@ -1,3 +1,5 @@
+import std::mem
+
 // A program in C: its modules, each with its flags, and their files.
 
 // Notes how files of a module are read: where `#include` looks, and what is defined, as after `-D`.
@@ -212,13 +214,32 @@ fn (w: mut World)->open_library() {
     w.unopened = false
     w.opening = true
     let folder: String = w.r.library.clone()
-    let config: u32 = w->add_config(["${folder}/src"], ["_GNU_SOURCE"])
+    var defines = List<String>.from(["_GNU_SOURCE"])
+    if w.in_swift {
+        defines->push("__IN_SWIFT")
+    }
+    let config: u32 = w->add_config(["${folder}/src"], defines)
     for name in LIBRARY {
         if !w->read_unit("${folder}/src/${name}.c", config) {
             panic("the C library isn't at ${folder}")
         }
     }
     w.opening = false
+}
+
+// A file that is read when somebody calls what no other has.
+pub fn (w: mut World)->add_source(path: String, config: u32) {
+    w.sources->push(Source{ path: path.clone(), config: config })
+}
+
+// Reads the files that weren't yet.
+fn (w: mut World)->open_sources() {
+    let all: List<Source> = mem::replace(mut w.sources, List<Source>.new())
+    for one in all {
+        if !w->read_unit(one.path, one.config) {
+            w.problems->push(Failure{ at: 0, text: "there is no file ${one.path}" })
+        }
+    }
 }
 
 // Reads the declarations of a file; false if there is none. What is wrong with it goes to

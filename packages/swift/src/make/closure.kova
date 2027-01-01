@@ -647,6 +647,12 @@ pub fn (m: mut Maker)->solid(v: Val) Val {
     let context: Val = m->make_context(v.node)
     m.at = at
     let to: u32 = m.c->number(i64(m.entries[usize(id)]))
+    if (m.w.types.at(v.type).a & lang::FUN_C) != 0 {
+        if context.form != Vf.Nothing {
+            m->unready("a closure that holds something, where C is to call it")
+        }
+        return Val.words(v.type, [to])
+    }
     if context.form == Vf.Nothing {
         return Val.words(v.type, [to, m.c->number(0)])
     }
@@ -752,7 +758,9 @@ fn (m: mut Maker)->call_value(f: Val, args: List<Val>, mark: u32) Val {
     for a in args {
         m->pass(mut list, a)
     }
-    list->push(one.v[1])
+    if (flags & lang::FUN_C) == 0 {
+        list->push(one.v[1])
+    }
     let t = Target{ kind: Tk.Address, at: one.v[0], cell: 0, word: 0 }
     return m->finish_call(m->emit_call(t, own list, result, flags), mark)
 }

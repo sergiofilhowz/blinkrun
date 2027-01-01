@@ -282,8 +282,12 @@ pub struct World {
     // functions has them: Swift wants to see those.
     keeps_names: bool,
     pub modules: List<Module>,
+    // Files that are read once something of them is asked for
+    sources: List<Source>,
     // What Swift calls the module that has the C library, if anything
     pub library_module: String,
+    // The program is in Swift: memory and standard output are had from there.
+    pub in_swift: bool,
     // ---- the function that is read ----
     shadows: List<Shadow>,
     depth: u32,
@@ -320,6 +324,11 @@ struct Param {
     flags: u32,
 }
 
+struct Source {
+    path: String,
+    config: u32,
+}
+
 pub fn World.new() World {
     var w = World{
         r: Reader.new(),
@@ -342,7 +351,9 @@ pub fn World.new() World {
         param_names: List<u32>.new(),
         keeps_names: true,
         modules: List<Module>.new(),
+        sources: List<Source>.new(),
         library_module: "",
+        in_swift: false,
         shadows: List<Shadow>.new(),
         depth: 0,
         locals: List<u32>.new(),

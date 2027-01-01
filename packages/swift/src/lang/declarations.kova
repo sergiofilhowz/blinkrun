@@ -237,6 +237,8 @@ pub fn (p: mut Parser)->attribute() u32 {
                         && text != "_silgen_name"
                         && text != "_cdecl"
                         && text != "_native"
+                        && text != "_c"
+                        && text != "_layout"
                     )
                     || text == "inline"
                     || text == "backDeployed"

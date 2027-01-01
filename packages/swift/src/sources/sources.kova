@@ -1,5 +1,7 @@
 import std
 import std::fs
+import std::mem
+import swiftc::cc
 import swiftc::lang
 
 // The modules that a program is made of. A folder of modules has one in each folder that is in it,
@@ -33,6 +35,8 @@ pub struct Sources {
     pub modules: List<Module>,
     // What `#if os(…)` is true of
     pub system: String,
+    // Modules in C
+    pub c: cc::World,
 }
 
 // What `#if` asks for, everywhere, and in modules that don't say how they are compiled
@@ -48,7 +52,10 @@ const STAYS: String = "NonisolatedNonsendingByDefault"
 const MOST_BYTES: usize = 64_000_000
 
 pub fn Sources.new() Sources {
-    return Sources{ modules: List<Module>.new(), system: "iOS" }
+    var c: cc::World = cc::World.new()
+    c.in_swift = true
+    c.library_module = "Darwin"
+    return Sources{ modules: List<Module>.new(), system: "iOS", c: own c }
 }
 
 // Adds all modules of a folder. One that is there already stays as it is.
@@ -59,6 +66,10 @@ pub fn (s: mut Sources)->add_folder(folder: String, io: std::Io) !std::IoError {
     }
     for one in found {
         if one.kind != fs::Kind.Dir || s.index_of(one.name) != null {
+            continue
+        }
+        if one.name == C_LIBRARY {
+            s.c->use_library("${folder}/${C_LIBRARY}")
             continue
         }
         var files = List<File>.new()
@@ -87,6 +98,39 @@ pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, wa
             wanted: false,
         },
     )
+}
+
+// Adds a target in C: where its public headers are, how it is compiled (`-I…`, `-D…`), its files.
+pub fn (s: mut Sources)->add_c(name: String, headers: String, flags: []String, files: []String) {
+    var paths = List<String>.new()
+    var defines = List<String>.new()
+    for one in flags {
+        if one.starts_with("-I") {
+            paths->push(one[2..].clone())
+        } else if one.starts_with("-D") {
+            defines->push(one[2..].clone())
+        }
+    }
+    let config: u32 = s.c->add_config(paths, defines)
+    s.c->add_modules(name, headers, config)
+    for one in files {
+        s.c->add_source(one, config)
+    }
+}
+
+// The text that stands for a module in C, if there is one of this name
+fn (s: mut Sources)->show_c(name: String) ?usize {
+    let id: ?u32 = s.c.module_named(name)
+    if id == null {
+        return null
+    }
+    let text: String = s.c->swift_of(id)
+    s->add_module_with(
+        name,
+        List<File>.from([File{ path: "${name}.h.swift", text: own text }]),
+        Ways{ .. },
+    )
+    return s.modules.len() - 1
 }
 
 fn (s: Sources).index_of(name: String) ?usize {
@@ -160,6 +204,9 @@ fn first_name(word: String) String {
     return word.clone()
 }
 
+// The folder beside those of modules that has the library of C
+const C_LIBRARY: String = "C"
+
 // What may be between `import` and the name, and before `import`
 const KINDS_OF: [8]String = [
     "struct",
@@ -175,7 +222,10 @@ const KINDS_OF: [8]String = [
 const BEFORE: [5]String = ["public", "internal", "private", "fileprivate", "package"]
 
 fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
-    let i: ?usize = s.index_of(name)
+    var i: ?usize = s.index_of(name)
+    if i == null {
+        i = s->show_c(name)
+    }
     if i == null || s.modules[i].wanted {
         return
     }
@@ -222,6 +272,9 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     for one in s.modules {
         config.modules->add(atoms->intern(one.name.bytes()))
     }
+    for i in 0..<s.c.module_count() {
+        config.modules->add(atoms->intern(s.c.module_name(i).bytes()))
+    }
     var order = List<usize>.new()
     s->want("Swift", mut order)
     for name in names {
@@ -232,10 +285,21 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         let module: u32 = w->module_named(s.modules[i].name)
         w->begin_module(s.modules[i].ways.words, s.modules[i].ways.language)
         w.modules[usize(module)].main = s.modules[i].ways.main
+        let c: ?u32 = s.c.module_named(s.modules[i].name)
+        if c != null {
+            w.modules[usize(module)].c = c + 1
+        }
         w.modules[usize(module)].stays = s.modules[i].ways.words.contains(STAYS)
         for one in s.modules[i].files {
             w->add_file(one.path, one.text, module)
         }
     }
+    for one in s.c.problems {
+        w.problems->push(
+            lang::Problem{ node: 0, at: 0, text: "${s.c.r.place_of(one.at)}: ${one.text}" },
+        )
+    }
+    s.c.problems->clear()
+    w.c = mem::replace(mut s.c, cc::World.new())
     return w
 }

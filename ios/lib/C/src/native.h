@@ -31,3 +31,7 @@ long __call(long n, long a, long b, long c, long d, long e, long f);
 const char *__error_text(int code);
 // Writes everything that waits to be written.
 void __flush_all(void);
+// Memory of who runs this, where that isn't C by itself
+void *__native_alloc(unsigned long size);
+void __native_free(void *at);
+unsigned long __native_room(void *at);

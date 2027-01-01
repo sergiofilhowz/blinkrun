@@ -132,6 +132,15 @@ static void *large(size_t size) {
     return (char *)c + HEAD;
 }
 
+#ifdef __IN_SWIFT
+
+// What one of them asks for the other may give back.
+void *malloc(size_t size) { return __native_alloc(size ? size : 1); }
+void free(void *at) { if (at) __native_free(at); }
+size_t malloc_usable_size(void *at) { return at ? __native_room(at) : 0; }
+
+#else
+
 void *malloc(size_t size) {
     if (size > MOST) return large(size);
     unsigned kind = kind_of(size);
@@ -164,6 +173,8 @@ size_t malloc_usable_size(void *at) {
     if (c->size) return c->size;
     return c->bytes - ((char *)at - (char *)c - HEAD);
 }
+
+#endif
 
 size_t malloc_size(const void *at) { return malloc_usable_size((void *)at); }
 size_t malloc_good_size(size_t size) { return size > MOST ? size : size_of(kind_of(size)); }
@@ -207,6 +218,9 @@ void *reallocarray(void *at, size_t count, size_t size) {
 
 void *aligned_alloc(size_t align, size_t size) {
     if (align <= 16) return malloc(size);
+#ifdef __IN_SWIFT
+    __native_fail("not ready: memory at a multiple of more than 16", 86);
+#endif
     if (align > 32768 || (align & (align - 1))) {
         errno = EINVAL;
         return 0;

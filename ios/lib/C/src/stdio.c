@@ -7,7 +7,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef __IN_SWIFT
+int __output_is_shared = 1;
+#else
 int __output_is_shared;
+#endif
 
 static FILE in_file = {._file = 0, ._reads = 1};
 static FILE out_file = {._file = 1, ._writes = 1, ._how = -1, ._next = &in_file};

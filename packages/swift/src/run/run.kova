@@ -1,5 +1,6 @@
 import std
 import std::fs
+import swiftc::cc
 import swiftc::code
 import swiftc::lang
 import swiftc::make
@@ -16,6 +17,14 @@ const CODE_BYTES: u64 = 512 << 20
 const DATA_BYTES: u64 = 256 << 20
 
 const DOOR_BYTES: u64 = 64 << 20
+
+// The same for modules in C
+const C_DOOR_BYTES: u64 = 32 << 20
+
+const C_DATA_BYTES: u64 = 512 << 20
+
+// Of a number that is of a function in C, and of a place in its text
+const IN_C: u32 = 0x80000000
 
 // The stack of the program's main task, and of each other one
 const MAIN_STACK: u64 = 64 << 20
@@ -83,6 +92,9 @@ pub struct Runner {
     names: Map<u32, String>,
     // The methods that were asked for by name
     messages: Map<String, u64>,
+    // Where functions in C are called, and how many of these doors there are
+    c_doors: u64,
+    c_hung: u32,
 }
 
 pub fn Runner.new(w: own lang::Program) Runner {
@@ -92,7 +104,8 @@ pub fn Runner.new(w: own lang::Program) Runner {
     }
     raw::be_here(shared)
     take_heap()
-    let room: u64 = raw::pages(CODE_BYTES + DATA_BYTES + DOOR_BYTES, true)
+    let all: u64 = CODE_BYTES + DATA_BYTES + DOOR_BYTES + C_DOOR_BYTES + C_DATA_BYTES
+    let room: u64 = raw::pages(all, true)
     if room == 0 {
         panic("there is no memory for the program's code")
     }
@@ -155,6 +168,8 @@ pub fn Runner.new(w: own lang::Program) Runner {
         over: false,
         names: Map<u32, String>.new(),
         messages: Map<String, u64>.new(),
+        c_doors: 0,
+        c_hung: 0,
     }
     r.m.make_stub = ways.make
     r.m.current_at = shared + CURRENT
@@ -166,6 +181,14 @@ pub fn Runner.new(w: own lang::Program) Runner {
     raw::watch(shared + WATCHED)
     r->name_heap(heap)
     r->name_functions()
+    let c_doors: u64 = room + CODE_BYTES + DATA_BYTES + DOOR_BYTES
+    let c_data: u64 = c_doors + C_DOOR_BYTES
+    r.m.w.c->be_at(
+        cc::Room{ doors: c_doors, data: c_data, data_end: c_data + C_DATA_BYTES },
+        ways.trap,
+    )
+    r.c_doors = c_doors
+    r->name_c_functions(heap)
     return r
 }
 
@@ -270,7 +293,7 @@ c fn co_set_job(job: u64) u64 {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [35]String = [
+const ASKS: [38]String = [
     "trap",
     "unready",
     "try_failed",
@@ -306,6 +329,9 @@ const ASKS: [35]String = [
     "rt.is_main",
     "rt.host",
     "rt.host_take",
+    "c.write",
+    "c.exit",
+    "c.fail",
 ]
 
 fn (r: mut Runner)->name_functions() {
@@ -369,6 +395,63 @@ fn (r: mut Runner)->name_functions() {
 
 // ---- making ----
 
+// What the C library is built on, here
+fn (r: mut Runner)->name_c_functions(h: Heap) {
+    for one in cc::natives() {
+        r.m.w.c->give_native(one.name, one.at)
+    }
+    var next: u64 = r.next
+    for one in cc::native_code(mut next) {
+        r.m.w.c->give_native(one.name, one.at)
+    }
+    r.next = next
+    for name in ["write", "exit", "fail"] {
+        r.m.w.c->give_native("__native_${name}", r.m.runtime.get("c.${name}") ?? 0)
+    }
+    r.m.w.c->give_native("__native_alloc", h.alloc)
+    r.m.w.c->give_native("__native_free", raw::at1(rt_give))
+    r.m.w.c->give_native("__native_room", raw::at1(rt_room))
+}
+
+// The doors of functions in C that somebody has asked for since
+fn (r: mut Runner)->hang_doors() {
+    for r.c_hung < r.m.w.c.function_count() {
+        // mov r11d, number; jmp make
+        let door: u64 = r.c_doors + 16 * u64(r.c_hung)
+        raw::set16(door, 0xBB41)
+        raw::set32(door + 2, r.c_hung | IN_C)
+        raw::set8(door + 6, 0xE9)
+        raw::set32(door + 7, u32.wrap(r.ways.make -% (door + 11)))
+        r.c_hung += 1
+    }
+}
+
+fn (r: mut Runner)->make_c(number: u32, io: std::Io) u64!std::IoError {
+    let at: u64 = r.next
+    let wrong: ?String = r.m.w.c->make(number, at)
+    if wrong != null {
+        try r->fail(wrong, r.node_of_caller(), io)
+        r.code = 86
+        return 0
+    }
+    let size: u64 = u64(r.m.w.c.code_made().len())
+    if at + size + 4096 > r.end {
+        panic("the program is too large")
+    }
+    raw::put(at, r.m.w.c.code_made())
+    r->hang_doors()
+    let door: u64 = r.c_doors + 16 * u64(number)
+    raw::set8(door, 0xE9)
+    raw::set32(door + 1, u32.wrap(at -% (door + 5)))
+    r.next = (at + size + 15) & ~u64(15)
+    r.made->push(Made{ at: at, end: at + size, id: number | IN_C })
+    r.marks_of->push(u32(r.marks.len()))
+    for one in r.m.w.c.places_made() {
+        r.marks->push(code::Mark{ from: one.from, node: one.node | IN_C })
+    }
+    return at
+}
+
 // Where the code of an instance is, made now if it isn't there.
 fn (r: mut Runner)->make(id: u32) u64 {
     let i: usize = usize(id)
@@ -410,7 +493,23 @@ fn (r: mut Runner)->make(id: u32) u64 {
     r.made->push(Made{ at: at, end: at + size, id: id })
     r.marks_of->push(u32(r.marks.len()))
     r.marks->append(r.e.places)
+    r->hang_doors()
     return at
+}
+
+fn (r: mut Runner)->name_of(id: u32) String {
+    if (id & IN_C) != 0 {
+        return r.m.w.c.function_name(id & ~IN_C)
+    }
+    return r.m->name_of(id)
+}
+
+// A place in the program as text
+fn (r: Runner).text_of_place(node: u32) String {
+    if (node & IN_C) != 0 {
+        return r.m.w.c.r.place_of(node & ~IN_C)
+    }
+    return r.m.w.place_of(r.m.w.node(node).at)
 }
 
 // ---- running ----
@@ -471,7 +570,18 @@ fn (r: mut Runner)->answer(host: mut Host, io: std::Io) !std::IoError {
             out = try r->answer_function(name, io)
         }
     } else if kind == u64(ASK_MAKE) {
-        out = r->make(u32(asked(0)))
+        let id: u32 = u32(asked(0))
+        if (id & IN_C) != 0 {
+            out = try r->make_c(id & ~IN_C, io)
+        } else {
+            out = r->make(id)
+            let wrong: ?String = r.m.w.c->set_waiting()
+            r->hang_doors()
+            if wrong != null {
+                try r->fail(wrong, r.node_of_caller(), io)
+                r.code = 86
+            }
+        }
     } else if kind == u64(ASK_DISPATCH) {
         let question: u32 = u32(raw::get64(asked(0) + 16))
         let id: ?u32 = r.m->answer(question, asked(1))
@@ -626,10 +736,38 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             let_go_text(old)
             return 1
         }
+        "c.write" => {
+            if asked(0) == 1 {
+                raw::take(asked(1), asked(2), mut r.out)
+                return asked(2)
+            }
+            try r->flush(io)
+            return raw::system(1, asked(0), asked(1), asked(2), 0, 0, 0)
+        }
+        "c.exit" => {
+            try r->flush(io)
+            r.over = true
+            r.code = u8(asked(0) & 0xFF)
+        }
+        "c.fail" => {
+            try r->fail(text_to_zero(asked(0)), r.node_of_caller(), io)
+            r.code = u8(asked(1) & 0xFF)
+        }
         "rt.scalar_name" => set_words(asked(0), 0, ASCII)
         _ => panic("`${name}` isn't answered")
     }
     return 0
+}
+
+// A text of C, which ends with a 0
+fn text_to_zero(at: u64) String {
+    var bytes = List<u8>.new()
+    var i: u64 = at
+    for i != 0 && raw::get8(i) != 0 {
+        bytes->push(raw::get8(i))
+        i += 1
+    }
+    return String.from(own bytes)
 }
 
 fn (r: mut Runner)->flush(io: std::Io) !std::IoError {
@@ -717,6 +855,9 @@ fn (r: mut Runner)->is_main(at: u64, held: u64) bool {
     } else {
         return false
     }
+    if (id & IN_C) != 0 {
+        return false
+    }
     let key: make::Key = r.m.insts[usize(id)].key
     if key.kind == make::Ik.Convert && held != 0 {
         let of: u64 = held + u64(r.m->box_at(key.type))
@@ -750,7 +891,11 @@ fn (r: Runner).node_of_caller() u32 {
 
 fn (r: mut Runner)->trapped(at: u64, io: std::Io) !std::IoError {
     let which: u32 = raw::get32(at)
-    let node: u32 = raw::get32(at + 4)
+    var node: u32 = raw::get32(at + 4)
+    let k: ?usize = r.made_at(at)
+    if k != null && (r.made[k].id & IN_C) != 0 {
+        node |= IN_C
+    }
     try r->fail(trap_text(which), node, io)
     if which == code::TRAP_UNREADY {
         r.code = 86
@@ -770,7 +915,7 @@ fn (r: mut Runner)->gone_wrong(io: std::Io) !std::IoError {
     }
     let k: ?usize = r.made_at(at)
     if k != null {
-        text->append(" (${at - r.made[k].at} bytes into ${r.m->name_of(r.made[k].id)})")
+        text->append(" (${at - r.made[k].at} bytes into ${r->name_of(r.made[k].id)})")
     }
     set_kept(TASK_STACK, kept(WRONG_STACK))
     try r->fail(text, r.node_at(at), io)
@@ -804,7 +949,7 @@ fn (r: mut Runner)->fail(text: String, node: u32, io: std::Io) !std::IoError {
     try r->flush(io)
     var all = ""
     if node != 0 {
-        all->append("${r.m.w.place_of(r.m.w.node(node).at)}: ")
+        all->append("${r.text_of_place(node)}: ")
     }
     all->append("${text}\n")
     all->append(r->trace())
@@ -849,10 +994,10 @@ fn (r: mut Runner)->trace() String {
         last = node
         var place = ""
         if node != 0 {
-            place = r.m.w.place_of(r.m.w.node(node).at)
+            place = r.text_of_place(node)
         }
         let id: u32 = r.made[k].id
-        let line = "    in ${r.m->name_of(id)}  ${place}\n"
+        let line = "    in ${r->name_of(id)}  ${place}\n"
         count += 1
         if count <= SHOWN_NEAR {
             out->append(line)

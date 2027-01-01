@@ -263,11 +263,51 @@ pub fn (w: mut World)->function_in(id: u32, name: String) ?u32 {
 
 // The same for a variable: where it is
 pub fn (w: mut World)->variable_in(id: u32, name: String) ?u64 {
+    w->open_sources()
     let d: u32 = w->named_in(id, name)
     if w.decls[usize(d)].kind != Dk.Var {
         return null
     }
     return w->address_of_global(d)
+}
+
+pub fn (w: World).module_count() usize {
+    return w.modules.len()
+}
+
+pub fn (w: World).module_name(i: usize) String {
+    return w.modules[i].name.clone()
+}
+
+// The module of a name, or null
+pub fn (w: World).module_named(name: String) ?u32 {
+    for i, one in w.modules {
+        if one.name == name {
+            return u32(i)
+        }
+    }
+    return null
+}
+
+// Where a function is called that a module has: its door, or a native
+pub fn (w: mut World)->address_in(id: u32, name: String) ?u64 {
+    let d: u32 = w->named_in(id, name)
+    if d == 0 || w.decls[usize(d)].kind != Dk.Function {
+        return null
+    }
+    return w->door_of(d)
+}
+
+// Gives variables that somebody else has asked for their first values.
+pub fn (w: mut World)->set_waiting() ?String {
+    w->set_globals()
+    if w.r.failure == null {
+        return null
+    }
+    let f: Failure = w.r.failure
+    let said: String = "${w.r.place_of(f.at)}: ${f.text}"
+    w.r.failure = null
+    return said
 }
 
 fn (w: mut World)->named_in(id: u32, name: String) u32 {

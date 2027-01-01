@@ -1,4 +1,5 @@
 import std
+import swiftc::cc
 
 // A program: all its sources, what they declare, and the types of it all. Everything is worked out
 // when it is first asked for.
@@ -218,6 +219,8 @@ pub struct Module {
     pub name: u32,
     pub decl: u32,
     pub exports: List<u32>,
+    // Its number among those in C, + 1
+    pub c: u32,
     // What doesn't say otherwise is isolated to the main actor.
     pub main: bool,
     // `async` functions that don't say otherwise stay where they are called from.
@@ -280,6 +283,8 @@ pub struct Problem {
 
 pub struct Program {
     pub p: Parser,
+    // What its modules in C have
+    pub c: cc::World,
     pub types: Types,
     pub decls: List<Decl>,
     pub params: List<ParamInfo>,
@@ -389,6 +394,7 @@ pub struct Precedence {
 pub fn Program.new(config: own Config, atoms: own Atoms) Program {
     var w = Program{
         p: Parser.new("", own atoms, own config),
+        c: cc::World.new(),
         types: Types.new(),
         decls: List<Decl>.new(),
         params: List<ParamInfo>.new(),

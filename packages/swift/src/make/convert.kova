@@ -151,6 +151,9 @@ fn (m: mut Maker)->same_calls(a: u32, b: u32) bool {
     if n != m.w.types.arity(b) {
         return false
     }
+    if ((m.w.types.at(a).a ^ m.w.types.at(b).a) & lang::FUN_C) != 0 {
+        return false
+    }
     for i in 0..<n {
         let p: u32 = m.w.types.param(b, i)
         let q: u32 = m.w.types.param(a, i)
@@ -164,6 +167,24 @@ fn (m: mut Maker)->same_calls(a: u32, b: u32) bool {
 }
 
 fn (m: mut Maker)->convert_function(v: Val, to: u32) Val {
+    let from_c: bool = (m.w.types.at(v.type).a & lang::FUN_C) != 0
+    let to_c: bool = (m.w.types.at(to).a & lang::FUN_C) != 0
+    if from_c && to_c {
+        return v.as_type(to)
+    }
+    if to_c {
+        // What holds nothing is called with nothing after its arguments, where C has nothing.
+        let same: u32 = m.w.types->make(
+            lang::Kd.Function,
+            m.w.types.at(to).a & ~lang::FUN_C,
+            m.w.types.list_of(to).clone(),
+        )
+        let one: Val = m->loaded(m->solid(m->convert_function(v, same)))
+        return Val.words(to, [one.v[0]])
+    }
+    if from_c {
+        return m->holding(m->instance(Key.for_type(Ik.Convert, v.type, to)), v, to)
+    }
     if m->same_calls(v.type, to) {
         return v.as_type(to)
     }
@@ -183,6 +204,9 @@ pub fn (m: mut Maker)->holding(id: u32, v: Val, type: u32) Val {
 
 // A function value that holds nothing
 pub fn (m: mut Maker)->code_value(id: u32, type: u32) Val {
+    if (m.w.types.at(type).a & lang::FUN_C) != 0 {
+        return Val.words(type, [m.c->number(i64(m.entries[usize(id)]))])
+    }
     return Val.words(type, [m.c->number(i64(m.entries[usize(id)])), m.c->number(0)])
 }
 
