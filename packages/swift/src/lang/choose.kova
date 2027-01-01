@@ -2824,7 +2824,14 @@ fn (w: mut Program)->next_step() Step {
             }
             Ck.Implicit => {
                 let base: u32 = w->head(c.a)
-                if w.types.kind(base) == Kd.Var && best.rank > 30 {
+                if (
+                    w.types.kind(base) == Kd.Var
+                    && best.rank > 2
+                    && w->any_wanted(base) != 0
+                    && w->protocols_have(base, c.c)
+                ) {
+                    best = Step{ kind: Sk.Implicit, at: u32(i), rank: 2 }
+                } else if w.types.kind(base) == Kd.Var && best.rank > 30 {
                     let b: Bounds = w->bounds_of(base)
                     if b.lower == 0 && b.upper != 0 && w.types.kind(b.upper) == Kd.Nominal {
                         // `.list(all.map { … })` where one is wanted: what it takes says what the
@@ -3239,12 +3246,12 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
     return false
 }
 
-// Whether it is what a literal of a dictionary is of, and that is given away. A list goes to one of
-// wider types by itself, so it needn't wait.
+// Whether it is what a literal of a list or a dictionary is of, and that is given away: what takes
+// it may say that it is of wider types, or no list at all.
 fn (w: mut Program)->is_in_given(v: u32) bool {
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
-        if c.done || c.kind != Ck.Literal || c.b != LIT_DICTIONARY {
+        if c.done || c.kind != Ck.Literal || (c.b != LIT_DICTIONARY && c.b != LIT_ARRAY) {
             continue
         }
         if (w->head(c.c) == v || w->head(c.d) == v) && w->is_given_away(w->head(c.a)) {
@@ -3607,8 +3614,29 @@ fn (w: mut Program)->asked_of(v: u32, depth: usize) u32 {
     return 0
 }
 
+// The `any P` that a variable is to go to, or an optional one; or 0.
+fn (w: mut Program)->any_wanted(v: u32) u32 {
+    var upper: u32 = w->bounds_of(v).upper
+    if upper != 0 && w.unwrapped(upper) != 0 {
+        upper = w->head(w.unwrapped(upper))
+    }
+    if w.types.kind(upper) != Kd.Any || w.types.at(upper).count == 0 {
+        return 0
+    }
+    return upper
+}
+
 fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
     let file: u32 = w.decl(w.s.ctx).file
+    let any: u32 = w->any_wanted(base)
+    if any != 0 {
+        for k in 0..<(usize(w.types.at(any).count) / 2) {
+            let from: usize = usize(w->begin_choices())
+            w->look_in_protocol(w.types.part(any, 2 * k), base, name, true, file)
+            w->keep_those_of_self(from)
+        }
+        return
+    }
     let v: u32 = w->asked_of(base, 0)
     if v == 0 {
         return
@@ -3621,16 +3649,20 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
         if c.kind == Ck.Conforms && !c.done && w->head(c.a) == v {
             let first: usize = usize(w->begin_choices())
             w->look_in_protocol(c.b, v, name, true, file)
-            // Only what says which type `Self` is there
-            var i: usize = first
-            for i < w.s.choices.len() {
-                let g: u32 = w->generics_of(w.s.choices[i].decl)
-                if w.says_self(g) {
-                    i += 1
-                } else {
-                    w.s.choices->remove_at(i)
-                }
-            }
+            w->keep_those_of_self(first)
+        }
+    }
+}
+
+// Of the choices from `first` on, only those that say which type `Self` is
+fn (w: mut Program)->keep_those_of_self(first: usize) {
+    var i: usize = first
+    for i < w.s.choices.len() {
+        let g: u32 = w->generics_of(w.s.choices[i].decl)
+        if w.says_self(g) {
+            i += 1
+        } else {
+            w.s.choices->remove_at(i)
         }
     }
 }

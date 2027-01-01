@@ -100,17 +100,24 @@ public struct Test: Sendable, Identifiable {
 public struct _TestSuite {
     let name: String?, traits: [any SuiteTrait]
     public init(_ name: String? = nil, _ traits: any SuiteTrait...) { (self.name, self.traits) = (name, traits) }
+    // `@Suite(.serialized)`: a name that isn't there is no `nil`.
+    public init(_ first: any SuiteTrait, _ others: any SuiteTrait...) { (name, traits) = (nil, [first] + others) }
 }
 public struct _Test {
     public typealias Body = @Sendable () async throws -> Void
     let name: String, said: String?, traits: [any TestTrait], cases: [(words: String?, run: Body)]
     private init(_ n: String, _ s: String?, _ t: [any TestTrait], _ c: [(String?, Body)]) { (name, said, traits, cases) = (n, s, t, c) }
     public init(_ n: String, _ s: String? = nil, _ t: any TestTrait..., body: @escaping Body) { self.init(n, s, t, [(nil, body)]) }
-    public init<C: Collection>(_ n: String, _ s: String? = nil, _ t: any TestTrait..., arguments c: C, body: @escaping @Sendable (C.Element) async throws -> Void) {
-        self.init(n, s, t, c.map { one in nonisolated(unsafe) let one = one; return (String(describingForTest: one), { try await body(one) }) })
+    public init(_ n: String, _ first: any TestTrait, _ t: any TestTrait..., body: @escaping Body) { self.init(n, nil, [first] + t, [(nil, body)]) }
+    public init<C: Collection>(_ n: String, _ s: String? = nil, _ t: any TestTrait..., arguments c: C, body: @escaping @Sendable (C.Element) async throws -> Void) { self.init(n, s, t, Self.each(c, body)) }
+    public init<C: Collection>(_ n: String, _ first: any TestTrait, _ t: any TestTrait..., arguments c: C, body: @escaping @Sendable (C.Element) async throws -> Void) { self.init(n, nil, [first] + t, Self.each(c, body)) }
+    public init<A: Collection, B: Collection>(_ n: String, _ s: String? = nil, _ t: any TestTrait..., arguments a: A, _ b: B, body: @escaping @Sendable (A.Element, B.Element) async throws -> Void) { self.init(n, s, t, Self.both(a, b, body)) }
+    public init<A: Collection, B: Collection>(_ n: String, _ first: any TestTrait, _ t: any TestTrait..., arguments a: A, _ b: B, body: @escaping @Sendable (A.Element, B.Element) async throws -> Void) { self.init(n, nil, [first] + t, Self.both(a, b, body)) }
+    private static func each<C: Collection>(_ c: C, _ body: @escaping @Sendable (C.Element) async throws -> Void) -> [(String?, Body)] {
+        c.map { one in nonisolated(unsafe) let one = one; return (String(describingForTest: one), { try await body(one) }) }
     }
-    public init<A: Collection, B: Collection>(_ n: String, _ s: String? = nil, _ t: any TestTrait..., arguments a: A, _ b: B, body: @escaping @Sendable (A.Element, B.Element) async throws -> Void) {
-        self.init(n, s, t, a.flatMap { x in b.map { y in nonisolated(unsafe) let both = (x, y); return ("\(String(describingForTest: x)), \(String(describingForTest: y))", { try await body(both.0, both.1) }) } })
+    private static func both<A: Collection, B: Collection>(_ a: A, _ b: B, _ body: @escaping @Sendable (A.Element, B.Element) async throws -> Void) -> [(String?, Body)] {
+        a.flatMap { x in b.map { y in nonisolated(unsafe) let both = (x, y); return ("\(String(describingForTest: x)), \(String(describingForTest: y))", { try await body(both.0, both.1) }) } }
     }
 }
 /// Adds a test to those of its suite.
