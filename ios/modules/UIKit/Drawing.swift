@@ -95,7 +95,7 @@ extension NSAttributedString {
     }
     @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ pens: (Int) -> CGFloat, _ from: CGFloat, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
         func ink(_ v: Any?) -> CGColor? { (v as? UIColor)?.cgColor ?? v.flatMap { type(of: $0) == CGColor.self ? ($0 as! CGColor) : nil } }
-        func number(_ k: NSAttributedString.Key) -> CGFloat { CGFloat(CoreGraphics.number(a[k]) ?? 0) }
+        func number(_ k: NSAttributedString.Key) -> CGFloat { CGFloat(CoreGraphics.number(a[k]) ?? (a[k] as? NSUnderlineStyle).map { Double($0.rawValue) } ?? 0) }
         let font = a[.font] as? UIFont ?? usual, y = y - number(.baselineOffset), px = 1 / max(1, UITraitCollection.current.displayScale)
         if let back = ink(a[.backgroundColor]) { list.fill(.rect(CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)), .color(back)) }
         let shadow = a[.shadow] as? NSShadow, shade = shadow.flatMap { ink($0.shadowColor ?? UIColor(white: 0, alpha: 1 / 3)) }

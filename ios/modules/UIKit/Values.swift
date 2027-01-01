@@ -96,6 +96,23 @@ public nonisolated final class UITraitCollection: NSObject, @unchecked Sendable 
 @MainActor @preconcurrency public protocol UITraitEnvironment: AnyObject { var traitCollection: UITraitCollection { get } }
 @MainActor @preconcurrency public protocol UITraitChangeRegistration {}
 @MainActor @preconcurrency public final class TraitWatch: UITraitChangeRegistration { let traits: [any UITraitDefinition.Type], told: (AnyObject, UITraitCollection) -> Void; init(_ t: [any UITraitDefinition.Type], _ told: @escaping (AnyObject, UITraitCollection) -> Void) { (traits, self.told) = (t, told) } }
+/// A view, or a controller, that says when something around it is another.
+@MainActor @preconcurrency public protocol UITraitChangeObservable: AnyObject {
+    @_spi(Modules) func watch(_ w: TraitWatch)
+    @_spi(Modules) func unwatch(_ r: any UITraitChangeRegistration)
+}
+extension UITraitChangeObservable {
+    @discardableResult public func registerForTraitChanges<T: UITraitChangeObservable>(_ traits: [any UITraitDefinition.Type], handler: @escaping (T, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watch(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping (Self, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! Self, $1) }; watch(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { on, was in action.send(to: on, on, was) }; watch(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], target: Any, action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { [weak to = target as AnyObject] on, was in if let to { action.send(to: to, on, was) } }; watch(w); return w }
+    public func unregisterForTraitChanges(_ r: any UITraitChangeRegistration) { unwatch(r) }
+}
+extension UIView: UITraitChangeObservable {}
+extension UIViewController: UITraitChangeObservable {
+    func watch(_ w: TraitWatch) { watches.append(w) }
+    func unwatch(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
+}
 
 // MARK: Colours
 

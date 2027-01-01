@@ -160,6 +160,7 @@ import CoreGraphics
 
     // MARK: Asked from outside
     open var numberOfSections: Int { known(); return parts!.count }
+    var isBare: Bool { known(); return parts!.allSatisfy { $0.rows.count == 0 } }
     open func numberOfRows(inSection s: Int) -> Int { known(); return parts!.indices.contains(s) ? parts![s].rows.count : 0 }
     open func rect(forSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; line(); let skip = isPlain ? 0 : parts![s].gap; return CGRect(x: 0, y: parts![s].top + skip, width: bounds.width, height: parts![s].high - skip) }
     open func rectForHeader(inSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; line(); return CGRect(x: 0, y: parts![s].top + parts![s].gap, width: bounds.width, height: parts![s].head) }
@@ -359,9 +360,12 @@ import CoreGraphics
         if entering != nil, c.alpha < 1 { c.alpha = 1 }
     }
     private func shift(_ d: CGFloat) { pulled.y += d; contentOffset.y += d }
+    private var settled: CGFloat = 0
     /// A table that became shorter doesn't stay past its end, unless a finger has it there.
     private func settleOffset() {
-        guard going == .stands, window != nil || contentOffset.y > 0 else { return }
+        let old = settled
+        settled = contentSize.height
+        guard going == .stands, window != nil || contentOffset.y > 0, settled < old else { return }
         let e = ends.y
         if contentOffset.y > e.upperBound, contentOffset.y > e.lowerBound { contentOffset.y = max(e.lowerBound, e.upperBound) }
     }
