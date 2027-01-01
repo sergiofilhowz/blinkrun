@@ -4,7 +4,7 @@
 # What Apple's gives is in Tests/Apple, made once on a Mac. KNOWN.txt has the lines that are meant to differ.
 #   SWIFT=…/swift       the program that runs one; packages/swift's own when it isn't said
 #   JOBS=4              so many areas at the same time
-here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); out=${OUT:-${TMPDIR:-/tmp}/blinkrun-foundation}; mkdir -p "$out"
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); out=${OUT:-${TMPDIR:-$HOME/.cache/blinkrun/tmp}/blinkrun-foundation}; mkdir -p "$out"
 umask 022; ulimit -c 0
 swift=${SWIFT:-$root/packages/swift/kova-out/release/swift}
 [ -x "$swift" ] || { echo "there is no $swift: (cd $root/packages/swift && kova build --release cmd/swift)"; exit 2; }

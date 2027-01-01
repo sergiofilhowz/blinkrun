@@ -17,6 +17,9 @@
 # the same tests at the same moment, three times each, so that whatever else the machine does weighs on both. That
 # goes to ios/tools/SPEED.md under NAME.
 #
+# What it and all that it starts make for themselves is in a folder of its own under TMPDIR (default: ~/.cache/blinkrun/tmp), which
+# is gone when it ends or is stopped.
+#
 # LONGE=<command> runs parts elsewhere: `longe --on vps|vps2 [--with PATH] [--get PATH] -- COMMAND…` has to run COMMAND in a
 # copy of this worktree. Programs that talk to each other stay here, as the address of a machine belongs to what they write.
 set -uo pipefail
@@ -29,12 +32,39 @@ while [ $# -gt 0 ]; do case $1 in
     --since) since=$2; shift 2 ;;
     --note) note=$2; shift 2 ;;
     --there) there=1; shift ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set /s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) parts+=("$1"); shift ;;
 esac; done
 if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example programs c refused offline cases tests ${suites:+suites}); fi
 [ -n "$there" ] || rm -rf "$out"
 mkdir -p "$out"
+
+# The first of the folders that are written to which has no room left; nothing else says it as plainly, and then every part fails
+# in words of its own.
+full() {
+    local where free files all
+    for where in "$TMPDIR" "$out" /tmp; do
+        read -r free files all < <(df --output=avail,iavail,itotal "$where" 2>/dev/null | tail -1)
+        if [ "${free:-0}" -lt 20000 ] || { [ "${all:-0}" -gt 0 ] && [ "$files" -lt 200 ]; }; then
+            echo "$where"
+            return 0
+        fi
+    done
+    return 1
+}
+export TMPDIR=${TMPDIR:-$HOME/.cache/blinkrun/tmp}
+mkdir -p "$TMPDIR"
+if where=$(full); then echo "BAD room      no room for files in $where: nothing was run"; exit 1; fi
+# There, where a worktree has a TMPDIR of its own and does one thing at a time, a round that is stopped has no time to clean up.
+[ -z "$there" ] || rm -rf "${TMPDIR:?}"/*
+TMPDIR=$(mktemp -d "$TMPDIR/whole.XXXXXX") || exit 1
+# Ends what this started and is still there: first those that would start more.
+below() { local one; for one in $(pgrep -P "$1"); do echo "$one"; below "$one"; done; }
+# shellcheck disable=SC2046
+stop() { kill $(below $$) 2>/dev/null; wait; }
+trap 'rm -rf "$TMPDIR"' EXIT
+trap 'stop; exit 130' INT
+trap 'stop; exit 143' TERM HUP
 swift=$root/packages/swift/kova-out/release
 ios=$root/packages/ios/kova-out/release/ios
 
@@ -242,5 +272,12 @@ END
         END {match(than, /[0-9.]+ MB\)( GROWN)?$/); program = substr(than, RSTART, RLENGTH); sub(/\).*/, "", program)
             gsub(/ \([^)]*\)/, "", than); print "| " date " | " note " | " tests " | " time " | " memory " | " program " | " than " |"}' "$out/example.log" >>$table
     tail -1 $table
+fi
+if [ $bad -ne 0 ]; then
+    if where=$(full); then
+        echo "BAD room      no room for files in $where: what is bad above may be so by that alone"
+    elif line=$(grep -hm1 -iE 'no space left on device|the disk is full' "$out"/*.log); then
+        echo "BAD room      no room for files while it ran, and there is some now: ${line:0:200}"
+    fi
 fi
 exit $bad
