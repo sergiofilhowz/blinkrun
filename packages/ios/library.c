@@ -1574,6 +1574,9 @@ static const uint8_t modules_CoreImage_Codes_swift[] = {
 static const uint8_t modules_CoreImage_Context_swift[] = {
 #embed "../../ios/modules/CoreImage/Context.swift"
 };
+static const uint8_t modules_CoreImage_Descriptors_swift[] = {
+#embed "../../ios/modules/CoreImage/Descriptors.swift"
+};
 static const uint8_t modules_CoreImage_Filter_swift[] = {
 #embed "../../ios/modules/CoreImage/Filter.swift"
 };
@@ -3019,6 +3022,7 @@ static const struct {
     {"modules/CoreImage/BuiltIns.swift", modules_CoreImage_BuiltIns_swift, sizeof modules_CoreImage_BuiltIns_swift},
     {"modules/CoreImage/Codes.swift", modules_CoreImage_Codes_swift, sizeof modules_CoreImage_Codes_swift},
     {"modules/CoreImage/Context.swift", modules_CoreImage_Context_swift, sizeof modules_CoreImage_Context_swift},
+    {"modules/CoreImage/Descriptors.swift", modules_CoreImage_Descriptors_swift, sizeof modules_CoreImage_Descriptors_swift},
     {"modules/CoreImage/Filter.swift", modules_CoreImage_Filter_swift, sizeof modules_CoreImage_Filter_swift},
     {"modules/CoreImage/Image.swift", modules_CoreImage_Image_swift, sizeof modules_CoreImage_Image_swift},
     {"modules/CoreImage/Kit.swift", modules_CoreImage_Kit_swift, sizeof modules_CoreImage_Kit_swift},
