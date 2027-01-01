@@ -363,14 +363,18 @@ enum Digits {
 
 public func NSLog(_ format: String, _ args: any CVarArg...) { log(Formatted.text(format, args, nil)) }
 public func NSLogv(_ format: String, _ args: CVaListPointer) { log(Formatted.text(format, [], nil, args)) }
+/// A moment as it is in front of a line of the log: `2026-12-31 23:59:59.999`
+public func _logged(_ d: Date) -> String {
+    let at = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: d)
+    func two(_ n: Int?) -> String { String(n! + 100).dropFirst().description }
+    return "\(at.year!)-\(two(at.month))-\(two(at.day)) \(two(at.hour)):\(two(at.minute)):\(two(at.second)).\(String(at.nanosecond! / 1_000_000 + 1000).dropFirst())"
+}
 /// One write for a line, so that those of others don't get into it
 private func log(_ text: String) {
     if text.isEmpty { return }
     var thread: UInt64 = 0
     pthread_threadid_np(nil, &thread)
-    let at = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: Date())
-    func two(_ n: Int?) -> String { String(n! + 100).dropFirst().description }
-    let day = "\(at.year!)-\(two(at.month))-\(two(at.day)) \(two(at.hour)):\(two(at.minute)):\(two(at.second)).\(String(at.nanosecond! / 1_000_000 + 1000).dropFirst())"
+    let day = _logged(Date())
     var line = "\(day) \(ProcessInfo.processInfo.processName)[\(getpid()):\(thread)] \(text)"
     if !line.hasSuffix("\n") { line += "\n" }
     line.withUTF8 { _ = write(2, $0.baseAddress, $0.count) }

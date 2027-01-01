@@ -853,13 +853,13 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
 // `$n.Element` can't be known before `$n` is: another variable stands for it until then.
 fn (w: mut Program)->var_for_member(base: u32, name: u32) u32 {
     let member: u32 = w.types->make(Kd.Member, base, [name])
-    let known: ?u32 = w.member_vars.get(member)
+    let known: ?u32 = w.s.member_vars.get(member)
     if known != null {
         return known
     }
     let made: u32 = w->fresh_var()
-    w.member_vars->put(member, made)
-    w.new_members->push(member)
+    w.s.member_vars->put(member, made)
+    w.s.new_members->push(member)
     return made
 }
 
@@ -1715,6 +1715,13 @@ pub fn (w: Program).mentions(type: u32, part: u32) bool {
                 }
             }
         }
+        Kd.Opaque => {
+            for i in 1..<usize(t.count) {
+                if w.mentions(w.types.part(type, i), part) {
+                    return true
+                }
+            }
+        }
         Kd.Tuple => {
             for i in 0..<(usize(t.count) / 2) {
                 if w.mentions(w.types.part(type, 2 * i + 1), part) {
@@ -1728,6 +1735,16 @@ pub fn (w: Program).mentions(type: u32, part: u32) bool {
             }
             for i in 0..<w.types.arity(type) {
                 if w.mentions(w.types.param(type, i), part) {
+                    return true
+                }
+            }
+        }
+        Kd.Any => {
+            if t.a != 0 && w.mentions(t.a, part) {
+                return true
+            }
+            for i in 0..<(usize(t.count) / 2) {
+                if w.mentions(w.types.part(type, 2 * i + 1), part) {
                     return true
                 }
             }

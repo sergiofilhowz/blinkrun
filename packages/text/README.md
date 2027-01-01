@@ -1,8 +1,7 @@
 # text
 
 Everything about text that needs no browser: UTF-16, Unicode, regular expressions, numbers, big integers, dates and Intl.
-The judge is Chromium 145 (ICU 77.1, Unicode 16, CLDR 47). Nothing here does I/O but `date::Zone.load` and
-`intl::DateTimeFormat.load`, which read time zones from the tz database of the machine.
+The judge is Chromium 145 (ICU 77.1, Unicode 16, CLDR 47). Nothing here does I/O: the time zones are in the program too.
 
 Text is WTF-8 in a `String`; functions for JavaScript take and give UTF-16 units (`[]u16`), and most that layout needs have a
 twin ending in `_text`. Encodings other than UTF-8 and UTF-16 are in the package `charset`.
@@ -43,7 +42,7 @@ number::to_text(1e21)                                    // 1e+21
 number::from_text(utf16::from_text(" 0x1F "))            // 31
 bigint::BigInt.of(3).power(bigint::BigInt.of(50))        // null when the result is too large for V8
 
-let zone = date::Zone.load("America/Sao_Paulo", io)
+let zone = date::Zone.named("America/Sao_Paulo")
 date::parse(utf16::from_text("2026-12-28T10:00"), zone)  // 1798462800000
 date::to_text(0, zone)                                   // Wed Dec 31 1969 21:00:00 GMT-0300 (Brasilia Standard Time)
 
@@ -108,6 +107,11 @@ They are written by scripts from public data in `.suites` and are not edited by 
 
     python3 -I tools/unicode_tables.py ../../.suites/ucd16 src/unicode
     python3 -I tools/cldr_tables.py ../../.suites/cldr47 src
+    python3 -I tools/zone_table.py /usr/share/zoneinfo/tzdata.zi data/zones.bin
+
+`data/zones.bin` has every zone and link of the tz database 2026f, which is in the public domain, with all changes and the rule that goes on: 57 KB, where
+the machine's files are 3 MB. A zone is found by halves and only that one is unpacked. `tools/against/zones.sh` compares every change of each with what
+`zdump` says of the machine's.
 
 ## What is missing
 
@@ -117,8 +121,7 @@ They are written by scripts from public data in `.suites` and are not edited by 
   `supportedLocalesOf` leaves it out.
 - **Calendars**: Gregorian only. Another one is accepted as an option and resolves to `gregory`.
 - **Intl.DurationFormat** and Temporal values as arguments.
-- **Time zones** come from the machine: a newer tz database differs from Chromium's in what changed since (Vancouver, Casablanca…), and
-  one packed without `backzone` differs before 1970 in zones that were merged (Accra, for one).
+- **Time zones** are of a newer tz database than Chromium's and differ in what changed since (Vancouver, Casablanca…).
 - `upper` of a whole text knows Turkish, Azeri and Lithuanian, not the Greek and Armenian rules.
 - `line-break: strict` and `loose`.
 - The collations `emoji`, `eor` and `search` order as the standard one.

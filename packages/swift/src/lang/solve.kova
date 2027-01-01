@@ -272,6 +272,8 @@ pub struct Solver {
     // The first thing that went wrong on the way that got furthest
     wrong_node: u32,
     wrong: String,
+    // Whether that is only one type that isn't another
+    wrong_kind: bool,
     steps: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
@@ -293,6 +295,9 @@ pub struct Solver {
     as_base: bool,
     // Variables for the `some` types of the body itself, and which of them each is
     hidden: List<[2]u32>,
+    // `$n.Element` and the variable of this solver that stands for it
+    member_vars: Map<u32, u32>,
+    new_members: List<u32>,
 }
 
 pub fn Solver.new(base: u32) Solver {
@@ -315,6 +320,7 @@ pub fn Solver.new(base: u32) Solver {
         best: null,
         wrong_node: 0,
         wrong: "",
+        wrong_kind: false,
         steps: 0,
         loose: false,
         numbers: false,
@@ -327,6 +333,8 @@ pub fn Solver.new(base: u32) Solver {
         chained: false,
         as_base: false,
         hidden: List<[2]u32>.new(),
+        member_vars: Map<u32, u32>.new(),
+        new_members: List<u32>.new(),
     }
     s.waits->push(Wait{ con: 0, next: 0 })
     return s
@@ -453,9 +461,9 @@ pub fn (w: mut Program)->head(type: u32) u32 {
 pub fn (w: mut Program)->clear(type: u32) u32 {
     let done: u32 = w->solved(type)
     w->note_vars()
-    for w.new_members.len() > 0 {
-        let member: u32 = w.new_members->pop() ?? 0
-        let made: u32 = w.member_vars.get(member) ?? 0
+    for w.s.new_members.len() > 0 {
+        let member: u32 = w.s.new_members->pop() ?? 0
+        let made: u32 = w.s.member_vars.get(member) ?? 0
         w->add(
             Con{
                 kind: Ck.Assoc,
@@ -568,6 +576,10 @@ fn (w: mut Program)->wait_on(con: u32, type: u32) {
                 w->wait_on(con, to)
                 return
             }
+            if t.a < w.s.base {
+                // One of who waits for this: nothing that is asked here says what it is.
+                return
+            }
             let i: usize = usize(t.a - w.s.base)
             let first: u32 = w.s.infos[i].wait
             if first != 0 && w.s.waits[usize(first)].con == con {
@@ -664,7 +676,7 @@ fn (w: mut Program)->undo(to: Mark) {
         w.s.infos->keep_first(to.infos)
         w.vars->keep_first(usize(w.s.base) + to.infos)
         // Those of the way that is left behind may come again, for other things.
-        w.member_vars->clear()
+        w.s.member_vars->clear()
     }
     w.s.score = to.score
 }
@@ -674,6 +686,7 @@ fn (w: mut Program)->fail(node: u32, text: String) bool {
     if w.s.wrong.len() == 0 {
         w.s.wrong = text.clone()
         w.s.wrong_node = node
+        w.s.wrong_kind = false
     }
     return false
 }
@@ -915,7 +928,7 @@ fn (w: mut Program)->sees_open(scope: u32) bool {
     for at != 0 {
         let s: Scope = w.scopes[usize(at)]
         let of: u32 = w->clear(w.decl(s.decl).type)
-        if w.types.has(of, HAS_VAR) {
+        if w.types.has(of, HAS_VAR) && w.has_own_var(of) {
             return true
         }
         at = s.before
@@ -938,7 +951,9 @@ fn (w: mut Program)->fail_between(node: u32, a: u32, b: u32) bool {
     }
     let from: String = w->show_type(w->clear(a))
     let to: String = w->show_type(w->clear(b))
-    return w->fail(node, "`${from}` isn't `${to}`")
+    w->fail(node, "`${from}` isn't `${to}`")
+    w.s.wrong_kind = true
+    return false
 }
 
 // Whether a conversion says nothing yet: one side isn't known at all.

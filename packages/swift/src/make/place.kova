@@ -1373,7 +1373,8 @@ fn (m: mut Maker)->global_place(decl: u32) Val {
         let state: u32 = m.c->load(code::AS_64, m.c->number(i64(at)), 0)
         m.c->branch_number(code::EQUAL, state, 1, ready, first)
         m.c->put(first)
-        let id: u32 = m->instance(Key.of(Ik.Initial, decl, 0))
+        let pack: u32 = m->pack_of_kept(decl)
+        let id: u32 = m->instance(Key.of(Ik.Initial, decl, pack))
         m->call_plain(id, [])
         m.c->jump(ready)
         m.c->put(ready)
@@ -1387,6 +1388,21 @@ fn (m: mut Maker)->global_place(decl: u32) Val {
     var out: Val = Val.memory(type, base, 16)
     out.shaky = true
     return out
+}
+
+// What the types around a `static let` are: in `extension [Int]`, which may have one, an `Int`. 0
+// where there are none.
+fn (m: mut Maker)->pack_of_kept(decl: u32) u32 {
+    let g: u32 = m.w->generics_of(decl)
+    let all: List<u32> = m.w.generics[usize(g)].all.clone()
+    if all.len() == 0 {
+        return 0
+    }
+    var types = List<u32>.new()
+    for one in all {
+        types->push(m.w->reduce(m.w.types->make(lang::Kd.Param, one, []), g))
+    }
+    return m.w.types->make(lang::Kd.Pack, 0, types)
 }
 
 // A variable of a module in C
