@@ -123,11 +123,14 @@ pub fn (w: mut Program)->conformance(type: u32, protocol: u32, g: u32) u32 {
         }
         Kd.Dynamic => return w->conformance(t.a, protocol, g)
         Kd.Any => {
-            // An `any P` isn't a `P`, but for errors.
+            // An `any P` isn't a `P`, but for errors and for the protocols of Objective-C.
             if protocol == w.core_type(W_BIG_ANY_OBJECT) {
                 return u32(w->is_object(type, g))
             }
-            if protocol != w.core_type(W_BIG_ERROR) {
+            if (
+                protocol != w.core_type(W_BIG_ERROR)
+                && w.attribute_of(w.decl(protocol).mods, W_OBJC) == 0
+            ) {
                 return 0
             }
             return u32(w->promises(type, protocol))

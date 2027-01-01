@@ -154,13 +154,14 @@ fn is_file(at: String, io: std::Io) bool {
 }
 
 // Folders that are one thing, with a name of their own
-const WHOLE: [9]String = [
+const WHOLE: [10]String = [
     ".lproj",
     ".bundle",
     ".xcassets",
     ".icon",
     ".docc",
     ".xcdatamodeld",
+    ".xcdatamodel",
     ".xcmappingmodel",
     ".framework",
     ".xcframework",

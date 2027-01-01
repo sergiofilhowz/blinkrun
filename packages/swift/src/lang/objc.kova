@@ -1,3 +1,4 @@
+import std
 import std::ascii
 
 // What a program says by name while it runs: `#selector`, `perform`, `value(forKey:)`. The names
@@ -210,6 +211,68 @@ pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool) u
         }
     }
     return w->objc_other(class, name)
+}
+
+// A class by the name that Objective-C has for it: `Module.Outer.Inner`, or what its `@objc(…)`
+// says. Those that come with blinkrun go by their own name alone, too.
+pub fn (w: mut Program)->class_by_name(name: String) u32 {
+    let parts: ?std::Cut = name.cut(".")
+    if parts != null {
+        for i in 0..<w.modules.len() {
+            // `.Book` is the `Book` of whichever module of the app has one.
+            if parts.before == "" {
+                let atom: u32 = w.p.atoms->intern(parts.after.bytes())
+                let mine: u32 = w.global_named(u32(i), atom)
+                if !w.modules[i].library && mine != 0 && w.decl(mine).kind == Dk.Class {
+                    return mine
+                }
+                continue
+            }
+            if w.name_of(w.modules[i].name) != parts.before {
+                continue
+            }
+            var at: u32 = 0
+            for part in parts.after.split(".") {
+                let atom: u32 = w.p.atoms->intern(part.bytes())
+                if at == 0 {
+                    at = w.global_named(u32(i), atom)
+                } else {
+                    at = w->type_within(at, atom)
+                }
+                if at == 0 || !w.decl(at).kind.is_type() {
+                    return 0
+                }
+            }
+            if w.decl(at).kind == Dk.Class {
+                return at
+            }
+        }
+        return 0
+    }
+    for i in 1..<u32(w.decls.len()) {
+        let d: Decl = w.decl(i)
+        if d.kind == Dk.Class && d.mods != 0 && w.objc_given(d) == name {
+            return i
+        }
+    }
+    let atom: u32 = w.p.atoms->intern(name.bytes())
+    for i in 0..<u32(w.modules.len()) {
+        let found: u32 = w.global_named(i, atom)
+        if w.modules[usize(i)].library && found != 0 && w.decl(found).kind == Dk.Class {
+            return found
+        }
+    }
+    return 0
+}
+
+// The type of this name that is declared in another one, or 0
+fn (w: mut Program)->type_within(outer: u32, name: u32) u32 {
+    for one in w->members_of(outer, name) {
+        if w.decl(one).kind.is_type() {
+            return one
+        }
+    }
+    return 0
 }
 
 // One whose name is only in its `@objc(…)`

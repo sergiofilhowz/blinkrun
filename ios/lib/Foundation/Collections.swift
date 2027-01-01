@@ -337,14 +337,17 @@ open class NSSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequenc
 open class NSMutableSet: NSSet, @unchecked Sendable {
     public convenience init(capacity: Int) { self.init() }
     public override func copy(with zone: NSZone? = nil) -> Any { NSSet(set: held) }
-    open func add(_ x: Any) { held.insert(plainKey(x)) }
-    open func addObjects(from all: [Any]) { for x in all { add(x) } }
-    open func remove(_ x: Any) { held.remove(plainKey(x)) }
-    open func removeAllObjects() { held = [] }
-    open func union(_ o: Set<AnyHashable>) { held.formUnion(NSSet(set: o).held) }
-    open func intersect(_ o: Set<AnyHashable>) { held.formIntersection(NSSet(set: o).held) }
-    open func minus(_ o: Set<AnyHashable>) { held.subtract(NSSet(set: o).held) }
-    open func setSet(_ o: Set<AnyHashable>) { held = NSSet(set: o).held }
+    /// For a set that stands for what somebody else has
+    open func _changed() {}
+    open func add(_ x: Any) { held.insert(plainKey(x)); _changed() }
+    open func addObjects(from all: [Any]) { for x in all { held.insert(plainKey(x)) }; _changed() }
+    open func remove(_ x: Any) { held.remove(plainKey(x)); _changed() }
+    open func removeAllObjects() { held = []; _changed() }
+    open func union(_ o: Set<AnyHashable>) { held.formUnion(NSSet(set: o).held); _changed() }
+    open func intersect(_ o: Set<AnyHashable>) { held.formIntersection(NSSet(set: o).held); _changed() }
+    open func minus(_ o: Set<AnyHashable>) { held.subtract(NSSet(set: o).held); _changed() }
+    open func setSet(_ o: Set<AnyHashable>) { held = NSSet(set: o).held; _changed() }
+    open func filter(using p: NSPredicate) { held = held.filter { p.evaluate(with: $0.base) }; _changed() }
 }
 open class NSCountedSet: NSMutableSet, @unchecked Sendable {
     private var times: [AnyHashable: Int] = [:]
@@ -353,6 +356,7 @@ open class NSCountedSet: NSMutableSet, @unchecked Sendable {
     public override init(set: Set<AnyHashable>) { super.init(set: set); for x in held { times[x] = 1 } }
     open func count(for x: Any) -> Int { times[plainKey(x)] ?? 0 }
     open override func add(_ x: Any) { times[plainKey(x), default: 0] += 1; super.add(x) }
+    open override func addObjects(from all: [Any]) { for x in all { add(x) } }
     open override func remove(_ x: Any) { let k = plainKey(x); guard let n = times[k] else { return }; times[k] = n > 1 ? n - 1 : nil; if n == 1 { super.remove(x) } }
     open override func removeAllObjects() { times = [:]; super.removeAllObjects() }
 }
@@ -392,27 +396,69 @@ open class NSOrderedSet: NSObject, NSCopying, NSMutableCopying, Sequence, Expres
     open override var description: String { OldStyle.set(list, 0) }
 }
 open class NSMutableOrderedSet: NSOrderedSet, @unchecked Sendable {
-    open func add(_ x: Any) { if there.insert(plainKey(x)).inserted { list.append(x) } }
-    open func addObjects(from all: [Any]) { for x in all { add(x) } }
-    open func insert(_ x: Any, at i: Int) { if there.insert(plainKey(x)).inserted { list.insert(x, at: i) } }
-    open func remove(_ x: Any) { if there.remove(plainKey(x)) != nil { list.removeAll { same($0, x) } } }
-    open func removeObject(at i: Int) { there.remove(plainKey(list.remove(at: i))) }
-    open func removeAllObjects() { list = []; there = [] }
+    /// For a set that stands for what somebody else has
+    open func _changed() {}
+    private func become(_ all: [Any]) { (list, there) = ([], []); for x in all where there.insert(plainKey(x)).inserted { list.append(x) }; _changed() }
+    open func add(_ x: Any) { if there.insert(plainKey(x)).inserted { list.append(x); _changed() } }
+    open func addObjects(from all: [Any]) { for x in all where there.insert(plainKey(x)).inserted { list.append(x) }; _changed() }
+    open func insert(_ x: Any, at i: Int) { if there.insert(plainKey(x)).inserted { list.insert(x, at: i); _changed() } }
+    open func insert(_ all: [Any], at places: IndexSet) { for (x, i) in zip(all, places) where there.insert(plainKey(x)).inserted { list.insert(x, at: i) }; _changed() }
+    open func remove(_ x: Any) { if there.remove(plainKey(x)) != nil { list.removeAll { same($0, x) }; _changed() } }
+    open func removeObject(at i: Int) { there.remove(plainKey(list.remove(at: i))); _changed() }
+    open func removeObjects(at places: IndexSet) { for i in places.reversed() { there.remove(plainKey(list.remove(at: i))) }; _changed() }
+    open func removeObjects(in all: [Any]) { let gone = Set(all.map(plainKey)); list.removeAll { gone.contains(plainKey($0)) }; there.subtract(gone); _changed() }
+    open func removeAllObjects() { list = []; there = []; _changed() }
+    open func replaceObject(at i: Int, with x: Any) { there.remove(plainKey(list[i])); there.insert(plainKey(x)); list[i] = x; _changed() }
+    open func replaceObjects(at places: IndexSet, with all: [Any]) { for (i, x) in zip(places, all) { there.remove(plainKey(list[i])); there.insert(plainKey(x)); list[i] = x }; _changed() }
+    open func exchangeObject(at i: Int, withObjectAt k: Int) { list.swapAt(i, k); _changed() }
+    /// Those at `places` go to where `to` is once they are out.
+    open func moveObjects(at places: IndexSet, to: Int) { let some = places.map { list[$0] }; for i in places.reversed() { list.remove(at: i) }; list.insert(contentsOf: some, at: to); _changed() }
+    open func union(_ o: NSOrderedSet) { addObjects(from: o.list) }
+    open func minus(_ o: NSOrderedSet) { removeObjects(in: o.list) }
+    open func intersect(_ o: NSOrderedSet) { become(list.filter { o.contains($0) }) }
+    open func sort(using all: [NSSortDescriptor]) { become(NSArray(array: list).sortedArray(using: all)) }
+    open func sort(comparator f: (Any, Any) -> ComparisonResult) { become(list.sorted { f($0, $1) == .orderedAscending }) }
+    open func filter(using p: NSPredicate) { become(list.filter { p.evaluate(with: $0) }) }
+}
+extension NSOrderedSet {
+    public func sortedArray(using all: [NSSortDescriptor]) -> [Any] { NSArray(array: list).sortedArray(using: all) }
+    public func filtered(using p: NSPredicate) -> NSOrderedSet { NSOrderedSet(array: list.filter { p.evaluate(with: $0) }) }
+    public func objects(at places: IndexSet) -> [Any] { places.map { list[$0] } }
+    public func enumerateObjects(options: NSEnumerationOptions, using f: (Any, Int, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(options.contains(.reverse) ? Array(list.indices.reversed()) : Array(list.indices)) { f(list[$0], $0, $1) } }
 }
 
 open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
-    public let key: String?, ascending: Bool
+    public let key: String?, ascending: Bool, keyPath: AnyKeyPath?
+    public private(set) var selector: Selector?
     let how: Comparator, value: (Any) -> Any?
     public init<Root, Value>(keyPath: KeyPath<Root, Value>, ascending: Bool, comparator: @escaping Comparator) {
-        (key, self.ascending, how) = (nil, ascending, comparator)
-        value = { ($0 as? Root)?[keyPath: keyPath] }
+        // What Objective-C knows has a name.
+        (key, self.ascending, self.keyPath, how) = (Root.self is NSObject.Type ? keyPath._path : nil, ascending, keyPath, comparator)
+        value = { ($0 as? Root).flatMap { _plainOptional($0[keyPath: keyPath]) } }
     }
-    public convenience init<Root, Value>(keyPath: KeyPath<Root, Value>, ascending: Bool) { self.init(keyPath: keyPath, ascending: ascending, comparator: NSSortDescriptor.natural) }
+    public convenience init(key: String?, ascending: Bool, selector: Selector?) {
+        self.init(key: key, ascending: ascending, comparator: selector.flatMap { Self.named[$0.name] } ?? { a, b in
+            guard let selector, let r = selector.send(to: a as AnyObject, b) else { return NSSortDescriptor.natural(a, b) }
+            return r as? ComparisonResult ?? (r as? NSNumber).flatMap { ComparisonResult(rawValue: $0.intValue) } ?? .orderedSame
+        })
+        self.selector = selector
+    }
+    /// The comparisons that texts have of themselves
+    private static let named: [String: Comparator] = [
+        "compare:": natural,
+        "caseInsensitiveCompare:": { ($0 as? String).flatMap { a in ($1 as? String).map { a.caseInsensitiveCompare($0) } } ?? natural($0, $1) },
+        "localizedCompare:": { ($0 as? String).flatMap { a in ($1 as? String).map { a.localizedCompare($0) } } ?? natural($0, $1) },
+        "localizedCaseInsensitiveCompare:": { ($0 as? String).flatMap { a in ($1 as? String).map { a.localizedCaseInsensitiveCompare($0) } } ?? natural($0, $1) },
+        "localizedStandardCompare:": { ($0 as? String).flatMap { a in ($1 as? String).map { a.localizedStandardCompare($0) } } ?? natural($0, $1) },
+    ]
+    public convenience init<Root, Value>(keyPath: KeyPath<Root, Value>, ascending: Bool) { self.init(keyPath: keyPath, ascending: ascending, comparator: NSSortDescriptor.natural); _isOwn = false }
+    /// Whether its maker said how to compare
+    public private(set) var _isOwn = true
     public init(key: String?, ascending: Bool, comparator: @escaping Comparator) {
-        (self.key, self.ascending, how) = (key, ascending, comparator)
+        (self.key, self.ascending, keyPath, how) = (key, ascending, nil, comparator)
         value = { x in key == nil || key == "self" ? x : (x as AnyObject as? NSObject)?.value(forKeyPath: key!) }
     }
-    public convenience init(key: String?, ascending: Bool) { self.init(key: key, ascending: ascending, comparator: NSSortDescriptor.natural) }
+    public convenience init(key: String?, ascending: Bool) { self.init(key: key, ascending: ascending, comparator: NSSortDescriptor.natural); _isOwn = false }
     public func copy(with zone: NSZone? = nil) -> Any { self }
     open var comparator: Comparator { how }
     open func compare(_ a: Any, to b: Any) -> ComparisonResult {
@@ -426,7 +472,7 @@ open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
         return ascending ? r : r.reversed
     }
     open var reversedSortDescriptor: Any { NSSortDescriptor(like: self) }
-    private init(like o: NSSortDescriptor) { (key, ascending, how, value) = (o.key, !o.ascending, o.how, o.value) }
+    private init(like o: NSSortDescriptor) { (key, ascending, keyPath, selector, how, value, _isOwn) = (o.key, !o.ascending, o.keyPath, o.selector, o.how, o.value, o._isOwn) }
     static func compare(_ a: Any, _ b: Any, _ all: [NSSortDescriptor]) -> ComparisonResult { for d in all { let r = d.compare(a, to: b); if r != .orderedSame { return r } }; return .orderedSame }
     static func natural(_ a: Any, _ b: Any) -> ComparisonResult {
         if let a = a as? String, let b = b as? String { return a.compare(b) }
@@ -434,7 +480,12 @@ open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
         if let a = a as? Date, let b = b as? Date { return a.compare(b) }
         unready("sorting \(type(of: a)) with a sort descriptor that has no comparator")
     }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSSortDescriptor).map { $0.key == key && $0.ascending == ascending && $0.selector == selector && $0.keyPath == keyPath } ?? false }
+    open override var hash: Int { (key ?? "").hashValue }
+    open override var description: String { "(\(key ?? keyPath.map { "\($0)" } ?? "(null)"), \(ascending ? "ascending" : "descending"), \(selector?.name ?? "compare:"))" }
 }
+/// What is in an optional that is known only as anything
+func _plainOptional(_ v: Any) -> Any? { if case Optional<Any>.some(let x) = v as Any? { return x is NSNull ? nil : x }; return nil }
 
 // MARK: Text of the old kind, `{ a = 1; }`
 

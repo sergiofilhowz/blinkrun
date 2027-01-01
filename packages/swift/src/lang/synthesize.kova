@@ -26,7 +26,11 @@ fn (w: mut Program)->synthesize(decl: u32) {
         let one: u32 = w.entries[i]
         if one != 0 && w.subject(w.decl(one).parent) == decl {
             w.entries[i] = 0
-            w->declare_entry(one, decl)
+            if w.is_managed(w.decl(one).mods) {
+                w->declare_managed(one, decl)
+            } else {
+                w->declare_entry(one, decl)
+            }
         }
     }
     for i in 0..<w.nominals[info].conforms.len() {
