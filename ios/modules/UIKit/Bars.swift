@@ -57,7 +57,7 @@ final class BarButton: UIControl {
         addAction(UIAction { [weak self, weak i] _ in
             guard let self, let i else { return }
             if let back { return back() }
-            if let a = i.primaryAction { a.from = i; a.handler(a) } else if let m = i.menu { Menus.open(m, at: bounds, of: self, by: i) }
+            if let a = i.primaryAction { a.from = i; a.handler(a) } else if let m = i.menu { Menus.open(m, at: bounds, of: self, by: i, fixed: i.preferredMenuElementOrder == .fixed) }
             if let action = i.action { UIApplication.shared.sendAction(action, to: i.target, from: i, for: nil) }
         }, for: .primaryActionTriggered)
     }

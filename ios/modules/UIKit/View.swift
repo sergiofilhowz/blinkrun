@@ -454,7 +454,7 @@ import CoreGraphics
         // What is tied to the top of the keys goes with them.
         if inWindow != nil, tied?.own.contains(where: { $0.name == "UIViewKeyboardLayoutGuide" }) == true {
             tiesChanged()
-            if Keyboard.sways { UIView.animate(withDuration: 0.25, delay: 0, options: UIView.AnimationOptions(rawValue: 7 << 16)) { self.ground.layoutIfNeeded() } }
+            if Keyboard.sways { ground.layoutIfNeeded() }
         }
         for v in subviews { v.keyboardMoved() }
     }
@@ -732,8 +732,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     var vibrance: CGFloat?
     /// The lines that there is room for, smaller or closer together where that is allowed.
     private func fitted(_ m: NSMutableAttributedString, _ r: CGSize) -> (TextLines, UIFont) {
-        let all = NSRange(location: 0, length: m.length), least = r.height + 0.35
-        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.cutting = lineBreakMode } }
+        let all = NSRange(location: 0, length: m.length), least = r.height + 0.1
+        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.cutting = lineBreakMode; $0.keepsWords = numberOfLines != 1 } }
         func fits(_ t: TextLines) -> Bool { !t.truncated && !t.breaksWords && (t.lines.count < 2 || t.size.height <= least) }
         var font = font!, t = laid(numberOfLines, font)
         if adjustsFontSizeToFitWidth, !fits(t) {
@@ -780,10 +780,10 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         if let vibrance {
             return Looks.lit(vibrance, dark: traitCollection.userInterfaceStyle == .dark, into: list) { c in
                 m.addAttribute(.foregroundColor, value: UIColor(cgColor: c), range: all)
-                m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: c, into: list)
+                m.write(t, at: CGPoint(x: r.minX, y: y), font: font, color: c, into: list)
             }
         }
-        seen { m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, into: list) }
+        seen { m.write(t, at: CGPoint(x: r.minX, y: y), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, into: list) }
     }
     /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.
     open override func draw(_ rect: CGRect) { drawText(in: rect) }

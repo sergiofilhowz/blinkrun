@@ -51,35 +51,45 @@ import CoreGraphics
         let high = stand.place()
         if high > 0 { go(to: CGRect(x: 0, y: whole.maxY - high, width: whole.width, height: high), from: whole) } else if room != nil { go(to: nil, from: whole) }
     }
+    /// How long it is on its way
+    static let long = 0.3833
+    /// What is changed while this is told goes as the keys do, whatever it asks for itself.
     private static func go(to r: CGRect?, from whole: CGRect) {
         let was = room
         guard was != r else { return }
+        // Keys that only turn into others are there at once.
+        let comes = (was == nil) != (r == nil), moves = comes && UIView.areAnimationsEnabled && UIWindow.seen.contains { $0 !== window && !$0.isHidden }
         let below = CGRect(x: 0, y: whole.maxY, width: whole.width, height: (r ?? was)?.height ?? 0)
         let info: [AnyHashable: Any] = [
-            UIResponder.keyboardFrameBeginUserInfoKey: NSValue(cgRect: was ?? below), UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: r ?? below),
-            UIResponder.keyboardAnimationDurationUserInfoKey: NSNumber(value: 0.25), UIResponder.keyboardAnimationCurveUserInfoKey: NSNumber(value: 7), UIResponder.keyboardIsLocalUserInfoKey: NSNumber(value: true),
+            UIResponder.keyboardFrameBeginUserInfoKey: NSValue(cgRect: was ?? .zero), UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: r ?? below),
+            UIResponder.keyboardAnimationDurationUserInfoKey: NSNumber(value: comes ? long : 0), UIResponder.keyboardAnimationCurveUserInfoKey: NSNumber(value: 7), UIResponder.keyboardIsLocalUserInfoKey: NSNumber(value: true),
         ]
         func tell(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: UIScreen.main, userInfo: info) }
-        tell(UIResponder.keyboardWillChangeFrameNotification)
-        if (was == nil) != (r == nil) || r != nil { tell(r == nil ? UIResponder.keyboardWillHideNotification : UIResponder.keyboardWillShowNotification) }
+        func along(_ f: @escaping () -> Void) { if moves { Motion(long, 0, [], (555.027, 47.118, 0)).run(f, nil) } else { f() } }
+        along {
+            tell(UIResponder.keyboardWillChangeFrameNotification)
+            tell(r == nil ? UIResponder.keyboardWillHideNotification : UIResponder.keyboardWillShowNotification)
+        }
         room = r
         // It comes from under the screen and goes there, and until it is away it is still to be seen.
         turn += 1
-        sways = UIView.areAnimationsEnabled && UIWindow.seen.contains { $0 !== window && !$0.isHidden }
+        sways = moves
         if r != nil {
             window?.isHidden = false
-            if was == nil, sways { Swing.sheet.move(stand.layer, "position", CGPoint(x: 0, y: r!.height), CGPoint.zero, adds: true) }
+            if was == nil, sways { Swing.keys.move(stand.layer, "position", CGPoint(x: 0, y: r!.height), CGPoint.zero, adds: true) }
         } else {
-            let mine = turn, s = Swing.sheet
+            let mine = turn, s = Swing.keys
             func away() { guard turn == mine else { return }; window?.isHidden = true; stand.fill(own: nil, over: nil); stand.keys.ask(nil) }
             if sways { s.move(stand.layer, "position", CGPoint.zero, CGPoint(x: 0, y: was!.height), adds: true); s.after(away) } else { away() }
         }
-        for w in UIWindow.seen where w !== window { w.keyboardMoved() }
-        DispatchQueue.main.async {
-            guard room == r else { return }
+        along { for w in UIWindow.seen where w !== window { w.keyboardMoved() } }
+        let mine = turn
+        func ends() {
+            guard turn == mine else { return }
             tell(UIResponder.keyboardDidChangeFrameNotification)
             tell(r == nil ? UIResponder.keyboardDidHideNotification : UIResponder.keyboardDidShowNotification)
         }
+        if moves { Frame.after(long, ends) } else { DispatchQueue.main.async { ends() } }
     }
 }
 /// Over all the others, and only there for a finger where the keys are.

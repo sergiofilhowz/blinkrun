@@ -59,6 +59,8 @@ import CoreGraphics
         public var asLettersAre = false
         /// What becomes of a last line that there is no more room for: it ends after a word or a letter, or has dots somewhere.
         public var cutting = NSLineBreakMode.byTruncatingTail
+        /// A label that may have more lines than it has room for
+        public var keepsWords = false
         /// The room that a font wants under its letters: between two lines, which that of a font by name isn't, or under every line whatever its font is, or nowhere.
         public enum Leading { case between, all, none }
         public var leading = Leading.between
@@ -87,7 +89,7 @@ import CoreGraphics
         func of(_ p: NSParagraphStyle?) -> Way {
             var w = Way(p)
             w.pages = pages
-            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps, w.asLettersAre, w.leading, w.cutting, w.isOlder) = (width, lines, pitch, around, pad, sharesRows, sides, isLabel, isNewer, usualHyphens, mayEnd, gaps, asLettersAre, leading, cutting, isOlder)
+            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps, w.asLettersAre, w.leading, w.cutting, w.isOlder, w.keepsWords) = (width, lines, pitch, around, pad, sharesRows, sides, isLabel, isNewer, usualHyphens, mayEnd, gaps, asLettersAre, leading, cutting, isOlder, keepsWords)
             if w.hyphens == 0 { w.hyphens = usualHyphens }
             if isLabel { w.ending = nil; if p == nil { w.strategy = .standard } }
             w.indent(p)
@@ -335,7 +337,7 @@ import CoreGraphics
                 if end < n { end += units[end] == 13 && end + 1 < n && units[end + 1] == 10 ? 2 : 1 }
                 switch way.cutting {
                 // The only line of a label keeps the letters that fit.
-                case .byWordWrapping where wrapped && spot > at && !way.byLetter && !(way.isLabel && way.lines == 1): close(at, spot, spotWidth, indent, last: true)
+                case .byWordWrapping where wrapped && spot > at && !way.byLetter && !(way.isLabel && way.lines == 1 && !way.keepsWords): close(at, spot, spotWidth, indent, last: true)
                 case .byWordWrapping, .byCharWrapping: close(at, i, seen, indent, last: true)
                 case .byClipping:
                     // What begins past the edge stands at it.
