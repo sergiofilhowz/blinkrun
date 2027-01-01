@@ -41,6 +41,8 @@ import swiftc::code
 struct Shown {
     out: String,
     module: u32,
+    // What is shown is what somebody asks for, whoever says it.
+    asked: bool,
     // What structs, unions and enums without a name are called, by their number
     records: Map<u32, String>,
     enums: Map<u32, String>,
@@ -72,16 +74,73 @@ struct Kept {
 // The source in Swift that declares what a module has
 pub fn (w: mut World)->swift_of(id: u32) String {
     w->stand_in(id)
+    let all: List<Seen> = w.seen()
+    var s: Shown = w.begin_showing(id, all)
+    w.show_imports(mut s, all)
+    for one in all {
+        if one.what == Ak.Tag || w.module_of(one.file, id) == id {
+            w->show(mut s, one)
+        }
+    }
+    return w.end_showing(mut s)
+}
+
+// The source in Swift that declares what `t` is asked for, and then is asked for by that. The
+// headers are those of the C library, and `id` is the module that stands for it.
+pub fn (w: mut World)->swift_of_library(id: u32, t: mut Table) String {
+    w.modules[usize(id)].headers = t.headers()
+    w->stand_in(id)
+    let all: List<Seen> = w.seen()
+    var s: Shown = w.begin_showing(id, all)
+    s.asked = true
+    var done = List<bool>.filled(all.len(), false)
+    for {
+        let before: usize = t.count
+        for i, one in all {
+            if !done[i] && t.is_asked(w.r.names.name(one.name)) {
+                done[i] = true
+                let from: usize = s.out.len()
+                w->show(mut s, one)
+                t->ask(s.out[from..])
+            }
+        }
+        if t.count == before {
+            return w.end_showing(mut s)
+        }
+    }
+}
+
+// All that the headers of the C library have for Swift: a header and a name of each
+pub fn (w: mut World)->names_of_library(id: u32, headers: own List<String>) List<[2]String> {
+    w.modules[usize(id)].headers = own headers
+    w->stand_in(id)
+    let all: List<Seen> = w.seen()
+    var s: Shown = w.begin_showing(id, all)
+    s.asked = true
+    var out = List<[2]String>.new()
+    let root: String = "${w.r.library}/include/"
+    for one in all {
+        s.out->clear()
+        w->show(mut s, one)
+        let path: String = w.r.files[usize(one.file)].path
+        if s.out.len() > 0 && path.starts_with(root) {
+            out->push([path[root.len()..].clone(), w.r.names.name(one.name).clone()])
+        }
+    }
+    return out
+}
+
+fn (w: World).begin_showing(id: u32, all: List<Seen>) Shown {
     var s = Shown{
         out: "",
         module: id,
+        asked: false,
         records: Map<u32, String>.new(),
         enums: Map<u32, String>.new(),
         constants: Map<u32, u32>.new(),
         missing: "",
         properties: List<Property>.new(),
     }
-    let all: List<Seen> = w.seen()
     for one in all {
         if one.what == Ak.Decl {
             w.name_by(mut s, w.decls[usize(one.is)])
@@ -92,22 +151,18 @@ pub fn (w: mut World)->swift_of(id: u32) String {
             s.constants->put(d, u32(i) + 1)
         }
     }
-    w.show_imports(mut s, all)
-    for one in all {
-        match one.what {
-            Ak.Macro => {
-                if w.module_of(one.file, id) == id {
-                    w->show_macro(mut s, one)
-                }
-            }
-            Ak.Tag => w->show_tag(mut s, one)
-            Ak.Decl => {
-                if w.module_of(one.file, id) == id {
-                    w->show_decl(mut s, one.is)
-                }
-            }
-        }
+    return s
+}
+
+fn (w: mut World)->show(s: mut Shown, one: Seen) {
+    match one.what {
+        Ak.Macro => w->show_macro(mut s, one)
+        Ak.Tag => w->show_tag(mut s, one)
+        Ak.Decl => w->show_decl(mut s, one.is)
     }
+}
+
+fn (w: World).end_showing(s: mut Shown) String {
     w.show_properties(mut s)
     s->add_helpers()
     if s.missing.len() > 0 {
@@ -381,6 +436,9 @@ fn (w: mut World)->show_tag(s: mut Shown, one: Seen) {
 }
 
 fn (w: World).is_mine(s: Shown, at: u32) bool {
+    if s.asked {
+        return true
+    }
     let file: u32 = w.r.file_of(at)
     return file != NO_FILE && w.module_of(file, s.module) == s.module
 }

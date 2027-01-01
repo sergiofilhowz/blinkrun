@@ -1,0 +1,141 @@
+// The names of the C library that `import Darwin` gives Swift, beside what `ios/lib/Darwin` says
+// itself: `ios/lib/C/Darwin.names`, which `cmd/darwin` writes. Each of its lines is a header and
+// the names that are said in it. A program is read with those of them that are in its own text, and
+// with what those are said with, as the importer writes them from the headers; where no such name
+// is in it, no header is read.
+
+pub struct Table {
+    text: String,
+    // Open addressing, a power of two: where a name begins in the text, + 1
+    slots: List<u32>,
+    // By the slot: whether the name is asked for
+    asked: List<bool>,
+    // How many are
+    pub count: usize,
+}
+
+const SLOTS: usize = 8192
+
+pub fn Table.new(text: own String) Table {
+    var t = Table{
+        text: own text,
+        slots: List<u32>.filled(SLOTS, 0),
+        asked: List<bool>.filled(SLOTS, false),
+        count: 0,
+    }
+    let all: []u8 = t.text.bytes()
+    var i: usize = 0
+    for i < all.len() {
+        let line: usize = end_of_line(all, i)
+        if all[i] != '/' {
+            i = after_name(all, i) + 1
+            for i < line {
+                let end: usize = after_name(all, i)
+                let at: usize = t.slot_of(all[i..<end])
+                t.slots[at] = u32(i) + 1
+                i = end + 1
+            }
+        }
+        i = line + 1
+    }
+    return t
+}
+
+fn end_of_line(all: []u8, from: usize) usize {
+    var i: usize = from
+    for i < all.len() && all[i] != '\n' {
+        i += 1
+    }
+    return i
+}
+
+// Where a header or a name ends
+fn after_name(all: []u8, from: usize) usize {
+    var i: usize = from
+    for i < all.len() && all[i] > ' ' {
+        i += 1
+    }
+    return i
+}
+
+// The slot of a name, or the free one where it would be
+fn (t: Table).slot_of(name: []u8) usize {
+    var h: u32 = 0x811c9dc5
+    for b in name {
+        h = (h ^ u32(b)) *% 0x01000193
+    }
+    var at: usize = usize(h ^ (h >> 15)) % SLOTS
+    let all: []u8 = t.text.bytes()
+    for t.slots[at] != 0 {
+        let from: usize = usize(t.slots[at]) - 1
+        let end: usize = from + name.len()
+        if end <= all.len() && all[from..<end] == name && (end == all.len() || all[end] <= ' ') {
+            return at
+        }
+        at = (at + 1) % SLOTS
+    }
+    return at
+}
+
+// Asks for all names that are in a text in Swift. Lines of comment say nothing.
+pub fn (t: mut Table)->ask(text: String) {
+    let all: []u8 = text.bytes()
+    var i: usize = 0
+    var fresh = true
+    for i < all.len() {
+        let b: u8 = all[i]
+        if b <= ' ' {
+            fresh = fresh || b == '\n'
+            i += 1
+            continue
+        }
+        if fresh && b == '/' && i + 1 < all.len() && all[i + 1] == '/' {
+            i = end_of_line(all, i)
+            continue
+        }
+        fresh = false
+        if !is_name_byte(b) {
+            i += 1
+            continue
+        }
+        let from: usize = i
+        for i < all.len() && is_name_byte(all[i]) {
+            i += 1
+        }
+        if b > '9' {
+            let at: usize = t.slot_of(all[from..<i])
+            if t.slots[at] != 0 && !t.asked[at] {
+                t.asked[at] = true
+                t.count += 1
+            }
+        }
+    }
+}
+
+fn (t: Table).is_asked(name: String) bool {
+    return t.asked[t.slot_of(name.bytes())]
+}
+
+// The headers that have what is asked for
+fn (t: Table).headers() List<String> {
+    var out = List<String>.new()
+    let all: []u8 = t.text.bytes()
+    var i: usize = 0
+    for i < all.len() {
+        let line: usize = end_of_line(all, i)
+        if all[i] != '/' {
+            let header: String = t.text[i..<after_name(all, i)]
+            i += header.len() + 1
+            for i < line {
+                let end: usize = after_name(all, i)
+                if t.is_asked(t.text[i..<end]) {
+                    out->push(header.clone())
+                    break
+                }
+                i = end + 1
+            }
+        }
+        i = line + 1
+    }
+    return out
+}

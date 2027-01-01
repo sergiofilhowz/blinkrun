@@ -1,0 +1,171 @@
+import std
+import std::fs
+import std::stdout
+import swiftc::cc
+import swiftc::lang
+import swiftc::sources
+
+// Writes `ios/lib/C/Darwin.names`: what `import Darwin` gives Swift of the C library. That is all
+// that the headers in `ios/lib/C/include` say and Swift can have, but for what Darwin has in Swift,
+// and what Apple's Swift doesn't show. Run it in packages/swift after a change of any of them:
+//
+//     kova run cmd/darwin
+//
+//   With `--check` it writes nothing, and says whether the file is as it would be written.
+
+const LIBRARY: String = "../../ios/lib"
+
+const INCLUDE: String = "../../ios/lib/C/include"
+
+const TABLE: String = "../../ios/lib/C/Darwin.names"
+
+const HEAD: String = """
+    // The names that Swift has of the C library by `import Darwin`, after the header that says them.
+    // Written by `kova run cmd/darwin` in packages/swift: run it again after a change of the headers or of Darwin.
+
+    """
+
+const MOST_BYTES: usize = 1_000_000
+
+// Modules whose names count before those of C
+const BEFORE: [3]String = ["Swift", "Darwin", "__C"]
+
+// Headers that Apple's Swift shows nothing of, or only by another module than Darwin
+const HIDDEN: String = """
+    Availability.h AvailabilityInternal.h AvailabilityMacros.h AvailabilityVersions.h
+    TargetConditionals.h assert.h crt_externs.h fenv.h gethostuuid.h libkern/OSCacheControl.h
+    libkern/OSReturn.h mach/boolean.h mach/mach_vm.h os/os_sync_wait_on_address.h pthread/introspection.h
+    pthread/stack_np.h stdalign.h stdarg.h stdatomic.h stdbool.h sys/cdefs.h sys/endian.h
+    sys/uio.h
+    """
+
+const HIDDEN_FOLDERS: [2]String = ["CommonCrypto/", "mach-o/"]
+
+// Names that it doesn't show of other headers, or only to say what to use instead
+const NOT_SEEN: String = """
+    AbsoluteTime Boolean Byte ByteCount ByteOffset BytePtr CHAR_MIN ConstLogicalAddress
+    ConstStr255Param ConstStringPtr FLT_EVAL_METHOD FLT_ROUNDS Fixed FixedPtr Fract Handle
+    INTMAX_MAX IPV6_DONTFRAG IPV6_HOPLIMIT IPV6_PKTINFO IPV6_RECVHOPLIMIT IPV6_RECVPKTINFO
+    ItemCount LangCode LogicalAddress MB_CUR_MAX MFD_ALLOW_SEALING MFD_CLOEXEC NFDBITS
+    OSAtomicFifoDequeue OSAtomicFifoEnqueue OSTypePtr OS_UNFAIR_LOCK_FLAG_ADAPTIVE_SPIN
+    OS_UNFAIR_LOCK_FLAG_NONE PBVersion PTRDIFF_MAX PhysicalAddress Point Ptr RSIZE_MAX Rect
+    RegionCode ResType SCHAR_MIN SHRT_MIN SInt SInt16 SInt32 SInt64 SInt8 ScriptCode ShortFixed
+    SignedByte Size Str255 StringPtr UCHAR_MAX UINTMAX_MAX USHRT_MAX UniCharCount UniCharPtr
+    UnsignedFixed _CLOCK_MONOTONIC _CLOCK_MONOTONIC_RAW _CLOCK_MONOTONIC_RAW_APPROX
+    _CLOCK_PROCESS_CPUTIME_ID _CLOCK_REALTIME _CLOCK_THREAD_CPUTIME_ID _CLOCK_UPTIME_RAW
+    _CLOCK_UPTIME_RAW_APPROX _NSIG __cmsg_nxthdr __dirstream __fpclassify _setjmp be16dec be16enc
+    be32dec be32enc be64dec be64enc daemon drem finite fork gamma htonl htons jrand48 kNilOptions
+    kVariableLengthArray le16dec le16enc le32dec le32enc le64dec le64enc localeconv_l lrand48
+    math_errhandling mrand48 nrand48 ntohl ntohs os_unfair_lock_flags_t pclose popen
+    posix_spawn_file_actions_addchdir querylocale rand rand_r random rinttol roundtol setjmp
+    shmid_ds significand srand strcasecmp_l strcasestr_l strcoll_l strftime_l strncasecmp_l
+    strptime_l strxfrm_l system vasprintf_l vfprintf_l vprintf_l vsnprintf_l vsprintf vsprintf_l
+    vsscanf_l wctrans_t
+    """
+
+fn words_of(text: String) Set<String> {
+    var out = Set<String>.new()
+    for line in text.split("\n") {
+        for word in line.split(" ") {
+            if word.len() > 0 {
+                out->add(word.clone())
+            }
+        }
+    }
+    return out
+}
+
+// `PRId8` and the like are two texts in C, one after the other.
+fn is_two_texts(name: String) bool {
+    return (
+        (name.starts_with("PRI") || name.starts_with("SCN"))
+        && !name.starts_with("PRIO_")
+        && (name.ends_with("8") || name.ends_with("64") || name.ends_with("MAX"))
+    )
+}
+
+fn headers(io: std::Io) List<String>!std::IoError {
+    let hidden: Set<String> = words_of(HIDDEN)
+    var out = List<String>.new()
+    var folders = List<String>.from([""])
+    var at: usize = 0
+    for at < folders.len() {
+        let folder: String = folders[at].clone()
+        at += 1
+        for one in try fs::readdir("${INCLUDE}/${folder}", io) ?? List<fs::DirEntry>.new() {
+            let path: String = "${folder}${one.name}"
+            if one.kind == fs::Kind.Dir {
+                if !HIDDEN_FOLDERS.contains("${path}/") {
+                    folders->push("${path}/")
+                }
+            } else if !hidden.contains(path) {
+                out->push(path.clone())
+            }
+        }
+    }
+    out->sort()
+    return out
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var all: sources::Sources = sources::Sources.new()
+    try all->add_folder(LIBRARY, io)
+    var p: lang::Program = all->program(["Darwin"])
+    var modules = List<u32>.new()
+    for name in BEFORE {
+        modules->push(p->module_named(name))
+    }
+
+    var w: cc::World = cc::World.new()
+    w.in_swift = true
+    w->use_library("${LIBRARY}/C")
+    w->add_library_module("__C")
+    let names: List<[2]String> = w->names_of_library(0, try headers(io))
+
+    for one in w.problems {
+        try stdout::print("${w.r.place_of(one.at)}: ${one.text}\n", io)
+    }
+    if w.problems.len() > 0 {
+        return 1
+    }
+
+    let hidden: Set<String> = words_of(HIDDEN)
+    var passed: Set<String> = words_of(NOT_SEEN)
+    var by = Map<String, String>.new()
+    for one in names {
+        let name: String = one[1]
+        if hidden.contains(one[0]) || passed.contains(name) || is_two_texts(name) {
+            continue
+        }
+        passed->add(name.clone())
+        let atom: u32 = p.p.atoms->intern(name.bytes())
+        var known = false
+        for m in modules {
+            known = known || p.global_named(m, atom) != 0
+        }
+        if !known {
+            by->put(one[0].clone(), "${by.get(one[0]) ?? one[0]} ${name}")
+        }
+    }
+    var lines = List<String>.new()
+    for line in by.values() {
+        lines->push(line.clone())
+    }
+    lines->sort()
+    var text: String = HEAD.clone()
+    for line in lines {
+        text->append("${line}\n")
+    }
+    if args.contains("--check") {
+        var file: fs::FileReader = try fs::FileReader.open(TABLE, io)
+        if try file->read_all(MOST_BYTES, io) != text {
+            try stdout::print("${TABLE} is to be written again: kova run cmd/darwin\n", io)
+            return 1
+        }
+        return 0
+    }
+    var file: fs::FileWriter = try fs::FileWriter.open(TABLE, fs::IfExists.Truncate, io)
+    try file->write(text.bytes(), io)
+    try stdout::print("${passed.len()} names\n", io)
+    return 0
+}

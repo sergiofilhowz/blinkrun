@@ -191,7 +191,10 @@ fn (w: mut World)->room_for(bytes: u64, align: u64) u64 {
 }
 
 // The address of a variable that stays. It gets its first value before anything runs that may see
-// it.
+// it. Where a program in Swift has its `stdin`, `stdout` and `stderr`, from `raw::here()`: what C
+// calls `__streams`
+pub const AT_STREAMS: u64 = 16640
+
 fn (w: mut World)->address_of_global(id: u32) u64 {
     let d: usize = usize(w.meant(id))
     if w.decls[d].value != 0 {
@@ -199,6 +202,9 @@ fn (w: mut World)->address_of_global(id: u32) u64 {
     }
     let flags: u32 = w.decls[d].flags
     if (flags & D_DEFINED) == 0 {
+        if w.in_swift && w.r.names.name(w.decls[d].name) == "__streams" {
+            return raw::here() + AT_STREAMS
+        }
         w->not_ready("the variable `${w.r.names.name(w.decls[d].name)}`")
         return 0
     }

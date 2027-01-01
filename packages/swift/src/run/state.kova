@@ -93,6 +93,8 @@ pub const AT_FILES: u64 = 304
 
 // From 16384 to 16640: whether the program has a network, in `raw/flight.kova`: only it uses it.
 
+// From 16640 to 16928 are standard input, output and errors: `cc::AT_STREAMS`.
+
 pub const NEWS: u64 = 196608
 
 pub const MOST_NEWS: u64 = 8000

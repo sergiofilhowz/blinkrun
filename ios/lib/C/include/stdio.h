@@ -20,7 +20,7 @@
 #define P_tmpdir "/var/tmp/"
 #endif
 
-typedef struct _IO_FILE {
+typedef struct __sFILE {
     int _file;
     // What was read and what isn't written yet: `_at` is the next byte, up to `_end`.
     unsigned char *_buffer, *_at, *_end;
@@ -35,7 +35,7 @@ typedef struct _IO_FILE {
     // Memory that the program gets, with `open_memstream`
     char **_text;
     size_t *_size;
-    struct _IO_FILE *_next;
+    struct __sFILE *_next;
 } FILE;
 
 typedef off_t fpos_t;
