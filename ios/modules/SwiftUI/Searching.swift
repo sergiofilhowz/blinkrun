@@ -16,8 +16,17 @@ public struct SearchFieldPlacement: Sendable {
     public static func navigationBarDrawer(displayMode: NavigationBarDrawerDisplayMode) -> Self { Self(own: .drawer(always: displayMode.always)) }
 }
 @MainActor @preconcurrency public struct DismissSearchAction { var run: (@MainActor () -> Void)?; public func callAsFunction() { nonisolated(unsafe) let run = run; MainActor.assumeIsolated { run?() } } }
-private nonisolated(unsafe) let keys = (searching: OwnKey(false), dismiss: OwnKey(DismissSearchAction()), completes: OwnKey(((Any) -> Void)?.none))
+private nonisolated(unsafe) let keys = (searching: OwnKey(false), dismiss: OwnKey(DismissSearchAction()), completes: OwnKey(((Any) -> Void)?.none), link: OwnKey(SearchLink?.none))
+/// Ties the tab to search in to the search itself: who chooses the one begins the other, and who ends that is back in the tab that they came from.
+struct SearchLink: Equatable {
+    @MainActor final class Turn { var now = 0, done = 0, leave: () -> Void = {} }
+    let own: Turn, turn: Int
+    static func == (a: Self, b: Self) -> Bool { a.own === b.own && a.turn == b.turn }
+    /// Whether the tab was chosen since this was asked the last time.
+    @MainActor var begins: Bool { defer { own.done = own.now }; return own.done != own.now }
+}
 extension EnvironmentValues {
+    var searchLink: SearchLink? { get { self[own: keys.link] } set { self[own: keys.link] = newValue } }
     /// Writes what is suggested into the field, where things are suggested.
     var completes: ((Any) -> Void)? { get { self[own: keys.completes] } set { self[own: keys.completes] = newValue } }
     /// A phone shows them in the place of what is searched.
@@ -129,7 +138,7 @@ extension View {
 }
 public struct ToolbarDefaultItemKind: Sendable, Equatable { let own: Int; public static let search = Self(own: 0), sidebarToggle = Self(own: 1), title = Self(own: 2) }
 /// Says where the field stands among the buttons.
-public struct DefaultToolbarItem: ToolbarContent, Basic {
+public struct DefaultToolbarItem: CustomizableToolbarContent, Basic {
     let kind: ToolbarDefaultItemKind, at: ToolbarItemPlacement
     public nonisolated init(kind: ToolbarDefaultItemKind, placement: ToolbarItemPlacement = .automatic) { (self.kind, at) = (kind, placement) }
 }
@@ -168,7 +177,8 @@ struct Searched<Content: View>: View {
     let content: Content, text: Binding<String>, shown: Binding<Bool>?, place: SearchFieldPlacement, prompt: Text?, tokens: Tokens?
     nonisolated init(content: Content, text: Binding<String>, shown: Binding<Bool>?, place: SearchFieldPlacement, prompt: Text?, tokens: Tokens? = nil) { (self.content, self.text, self.shown, self.place, self.prompt, self.tokens) = (content, text, shown, place, prompt, tokens) }
     @State private var own = false
-    private func ends() { withAnimation(.keys) { (shown ?? $own).wrappedValue = false; if !text.wrappedValue.isEmpty { text.wrappedValue = "" }; if tokens?.all().isEmpty == false { tokens?.drop(nil) } } }
+    @Environment(\.searchLink) private var link
+    private func ends() { withAnimation(.keys) { (shown ?? $own).wrappedValue = false; if !text.wrappedValue.isEmpty { text.wrappedValue = "" }; if tokens?.all().isEmpty == false { tokens?.drop(nil) } }; link?.own.leave() }
     var body: some View {
         let on = shown ?? $own
         content
@@ -176,6 +186,7 @@ struct Searched<Content: View>: View {
             .environment(\.isSearching, on.wrappedValue)
             .environment(\.dismissSearch, DismissSearchAction(run: ends))
             .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, isUp: place.isUp, ends: ends), Seek(on: on.wrappedValue, place: place.own, isOffered: shown != nil))
+            .onChange(of: link?.turn, initial: true) { if let link, link.begins, !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
     }
 }
 /// The field without its glass, and while it is used the button that ends that, and the scopes under it.

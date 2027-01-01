@@ -243,7 +243,9 @@
             // The rows that come into sight are made before anybody hears of how far it scrolled.
             for one in all where !one.acts && one.node is any Lazy && !one.node.gone { one.node.settle(self) }
             if unplaced_, round < 40 { rouses = true; continue }
-            for one in all where !one.acts && !(one.node is any Lazy) && !one.node.gone { one.node.settle(self) }
+            for one in all where !one.acts && !(one.node is any Lazy) && !one.node.measures && !one.node.gone { one.node.settle(self) }
+            // How large they are is told from outside to inside, and of what stands beside each other the last first.
+            for one in all.reversed() where !one.acts && one.node.measures && !(one.node is any Lazy) && !one.node.gone { one.node.settle(self) }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
             let heard = !fresh.isEmpty

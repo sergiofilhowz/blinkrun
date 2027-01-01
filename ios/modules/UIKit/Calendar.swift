@@ -142,9 +142,9 @@ final class MonthView: UIView {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        let g = grid(bounds.width), right = g.left + g.all, pitch: CGFloat = isView ? 130 / 3 : 137 / 3, end: CGFloat = floats ? 12.5 : 14.5
+        let g = grid(bounds.width), right = g.left + g.all, pitch: CGFloat = floats ? 137 / 3 : 130 / 3
         title.frame = CGRect(x: isView ? 8 : g.left + (floats ? 6 : 8), y: 16, width: title.fit, height: 113 / 3)
-        ahead.frame = CGRect(x: isView ? bounds.width + 6 - 130 / 3 : right - end - 65 / 3, y: 16, width: 130 / 3, height: 113 / 3)
+        ahead.frame = CGRect(x: floats ? right - 12.5 - 65 / 3 : (isView ? bounds.width : right) + 6 - 130 / 3, y: 16, width: 130 / 3, height: 113 / 3)
         back.frame = ahead.frame.offsetBy(dx: -pitch, dy: 0)
         // The weeks share what room there is, where it is more than six need.
         let high = isView ? max(g.high * min(1, 5 / CGFloat(weeks)), ((bounds.height - 313 / 3) / CGFloat(max(5, weeks)) * 3 + 0.01).rounded(.down) / 3) : (6 * g.high / CGFloat(max(1, weeks)) * 3).rounded(.down) / 3
