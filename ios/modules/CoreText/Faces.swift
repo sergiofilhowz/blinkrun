@@ -53,7 +53,7 @@ public final class Face: @unchecked Sendable {
     }()
     private let lock = NSLock()
     /// Nil for a letter that it lacks.
-    func advance(_ c: UInt32) -> CGFloat? { lock.withLock { wide[c] } }
+    func advance(_ c: UInt32) -> CGFloat? { lock.withLock { wide[c] ?? Blanks.place(c).flatMap { isWide ? wide[0x20] : Blanks.part($0, hasSerifs ? Blanks.serif : Blanks.plain) } } }
     func kern(_ a: UInt32, _ b: UInt32) -> CGFloat { a < 0x1_0000 && b < 0x1_0000 ? lock.withLock { near[a << 16 | b] ?? 0 } : 0 }
 }
 

@@ -146,6 +146,19 @@ final class FontTests: XCTestCase {
         check(tab, [0, 5.744, 14.692, 24.703, 28, 37.571, 46.851, 52.645, 61.925, 66.275, 75.763, 85.043])
         XCTAssertEqual(places(CTLineCreateJustifiedLine(tab, 1, 137.776))[1], 5.744, accuracy: 0.01)
     }
+    /// The white ones are parts of the em, of a digit, of a full stop and of the usual space, and what comes to every letter at a size comes to them.
+    func testWideAndNarrowSpaces() {
+        let all: [UInt32] = [0xA0, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x202F, 0x205F, 0x3000]
+        func same(_ f: UIFont, _ w: [CGFloat], line: UInt = #line) {
+            for (c, w) in zip(all, w) { XCTAssertEqual(("n" + String(Character(Unicode.Scalar(c)!)) + "n" as NSString).size(withAttributes: [.font: f]).width - ("nn" as NSString).size(withAttributes: [.font: f]).width, w, accuracy: 0.002, String(c, radix: 16), line: line) }
+        }
+        same(.systemFont(ofSize: 12), [3.3750, 6, 12, 6, 12, 3.9961, 3, 1.9922, 7.5586, 3.5625, 1.6875, 0.8438, 1.6875, 2.6660, 11.9183])
+        same(.preferredFont(forTextStyle: .body), [4.3496, 8.0684, 16.5684, 8.0684, 16.5684, 5.2295, 3.8184, 2.3906, 10.2764, 4.6152, 1.9590, 0.7637, 1.9590, 3.3452, 16.8512])
+        same(.systemFont(ofSize: 34), [7.3545, 17.3818, 34.3818, 17.3818, 34.3818, 11.7041, 8.8818, 6.0264, 20.9346, 7.6865, 3.8682, 2.1250, 3.8682, 7.9355, 32.2105])
+        same(.boldSystemFont(ofSize: 17), [4.0973, 8.0684, 16.5684, 8.0684, 16.5684, 5.2295, 3.8184, 2.3906, 10.7232, 5.1620, 1.8328, 0.7006, 1.8328, 3.3452, 16.8512])
+        same(.monospacedSystemFont(ofSize: 17, weight: .regular), [10.5088] + [CGFloat](repeating: 10.2349, count: 13) + [16.8512])
+        same(UIFont(name: "Helvetica", size: 17)!, [4.7231, 8.5, 17, 4.7231, 14.1611, 5.6611, 4.7231, 2.8306, 9.4546, 1.7847, 0.7471, 0.2490, 2.3657, 4.7231, 17])
+    }
     func testALineThatIsCutKeepsItsLetters() {
         let f = UIFont.systemFont(ofSize: 17), l = line("The quick brown fox jumps over the lazy dog and sleeps in the shade of a tree", f), dots = line("\u{2026}", f)
         func told(_ l: CTLine?) -> [Int] { (l.map { CTLineGetGlyphRuns($0) as! [CTRun] } ?? []).flatMap { r in var all = [CFIndex](repeating: 0, count: CTRunGetGlyphCount(r)); CTRunGetStringIndices(r, CFRange(location: 0, length: 0), &all); return all } }

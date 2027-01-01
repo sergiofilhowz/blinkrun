@@ -240,6 +240,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if let file, let g = glyph(c), !file.widths.isEmpty, let cut { return CGFloat(cut.width(g)) * size / CGFloat(file.unitsPerEm) }
         if !isSystem, let other = rest.first(where: { !$0.isSystem && $0.has(c) }) { return other.advance(c) }
         if let w = face?.advance(c) { return w * size }
+        if file == nil, let w = blank(c) { return w * size }
         if let one = instead(c) { return one.advance(c) }
         if file == nil, (0x30...0x39).contains(c), c != 0x30, features.contains("tnum") { return freshAdvance(0x30) }
         // What joins the letter before it, or says how to show it, has no width of its own.
@@ -257,6 +258,21 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if (0x3041..<0x3100).contains(c) { return size * part(Signs.kana) }
         if (0x2E80..<0xA4D0).contains(c) || (0xF900..<0xFB00).contains(c) || (0xFF00..<0xFF61).contains(c) || (0x20000..<0x40000).contains(c) { return size * part(Signs.squares) }
         return size * 0.6
+    }
+    /// The white ones between letters, by what each is a part of: the em, a digit, a full stop, the usual space. What comes to each letter of the system's font at a size comes to them too.
+    private func blank(_ c: UInt32) -> CGFloat? {
+        if c == 0x1680 { return 922 / 2048 }
+        if c == 0x180E { return 0.389 }
+        guard let i = Blanks.place(c) else { return nil }
+        if system == .mono { return 1233 / 2048 }
+        if system == .serif { return Blanks.part(i, Blanks.serif) }
+        // The tables have in them what comes to small letters at 17 points and to large ones at 28.
+        let large = place.large, more = (place.more - 52 * (1 - large) + 28 * large) / 2048
+        // A digit that is as wide as the others, which are wider the heavier they are.
+        if i == 7 { let heavy = place.light == 1 ? place.between : 0; return ((1290 + 170 * heavy) * (1 - large) + (1238 + 174 * heavy) * large) / 2048 + more }
+        if system == .rounded { return Blanks.part(i, Blanks.rounded) + more }
+        func like(_ c: UInt32) -> CGFloat { freshAdvance(c) / size }
+        return i == 8 ? like(0x2E) : i == 9 || i == 11 ? (like(0x20) - more) / 2 + more : i == 10 ? (like(0x20) - more) / 4 + more : Blanks.part(i, Blanks.usual) + more
     }
     /// How much wider a letter is because it leans, as a part of the size. Only the usual letters are others then.
     private func leaning(_ c: UInt32) -> CGFloat {
@@ -287,6 +303,15 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         }
         return nil
     }
+}
+
+/// U+2000 to U+200A, U+202F and U+205F in 2048ths of the size: in the system's font, in the one of it that is rounded, and in Times New Roman and Helvetica, which write them for fonts that lack them.
+/// Digits, full stops and parts of a space are as the letters are and stand as 0.
+enum Blanks {
+    static let usual = [1024, 2048, 1024, 2048, 682, 512, 340, 0, 0, 0, 0, 0, 455], rounded = [1024, 2048, 1166, 2008, 683, 512, 341, 0, 520, 410, 114, 410, 512]
+    static let serif = [1024, 2048, 1024, 2048, 683, 512, 341, 1024, 512, 410, 171, 410, 569], plain = [1024, 2048, 569, 1706, 682, 569, 341, 1139, 215, 90, 30, 285, 569]
+    static func place(_ c: UInt32) -> Int? { (0x2000...0x200A).contains(c) ? Int(c - 0x2000) : c == 0x202F ? 11 : c == 0x205F ? 12 : nil }
+    static func part(_ i: Int, _ all: [Int]) -> CGFloat { CGFloat(all[i]) / 2048 }
 }
 
 public final class CTFontDescriptor: NSObject, NSSecureCoding, @unchecked Sendable {
