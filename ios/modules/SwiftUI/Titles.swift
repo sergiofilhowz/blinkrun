@@ -66,8 +66,8 @@ struct CalledTitle: View {
             } label: {
                 HStack(spacing: 7.333) {
                     Text(verbatim: named.words).font(Font(font))
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary).frame(width: 17.333, height: 17.333)
-                        .background(Circle().fill(Color(uiColor: .secondarySystemFill))).accessibilityHidden(true)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary).frame(width: 17.333, height: 17.333)
+                        .background(Circle().fill(Color(uiColor: .secondarySystemFill))).padding(.trailing, 1.333).offset(y: 0.333).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }

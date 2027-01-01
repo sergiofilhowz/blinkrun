@@ -166,6 +166,9 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         w.type(code, named[letters] == nil ? letters : "", holding: held)
     }
     private static func write(_ c: Character) {
+        // They come as from a keyboard with a wire: that on the screen stays as it is.
+        Keyboard.isPassedBy = true
+        defer { Keyboard.isPassedBy = false }
         if named[String(c)] != nil { press(String(c), []) } else { (UIWindow.seen.reversed().lazy.compactMap(\.holder).first as? any UIKeyInput)?.insertText(String(c)) }
     }
 }

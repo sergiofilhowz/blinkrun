@@ -6,6 +6,7 @@ import CoreGraphics
 
 @_spi(Modules) @MainActor public enum Keyboard {
     /// Whether keys show on the glass. Whoever has a keyboard of plastic switches them off; what an app puts over them stays.
+    static var isPassedBy = false
     public static var isOn = ProcessInfo.processInfo.environment["BLINKRUN_IOS_KEYS"] != "off" { didSet { if oldValue != isOn { update() } } }
     /// Over all other windows, while there is something in it.
     public private(set) static var window: UIWindow?
@@ -170,7 +171,7 @@ final class KeysView: UIView {
     /// The next letter is large at the start of the text, of a sentence or of a word, as the field wants.
     func look() {
         defer { setNeedsLayout(); setNeedsDisplay() }
-        guard shift != .locked, let input else { return }
+        guard shift != .locked, !Keyboard.isPassedBy, let input else { return }
         let s = before, end = s.last { $0 != " " }
         switch isLogin ? .none : input.autocapitalizationType {
         case .none: shift = .off
