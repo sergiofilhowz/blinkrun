@@ -1,4 +1,4 @@
-// Regular expressions put together of parts. Each part is a tree for `Regex`, and its type says what it captures: the text of the whole first, which a part loses where it goes into a longer one.
+// Regular expressions put together of parts. Each part is a tree for `Regex`, and its type says what it captures: the text of the whole first, which a part loses where it goes into a longer one. What a literal says by names, `(Substring, x: Substring)`, isn't of that form: the overloads that nobody prefers take it as one thing, and what it captures is lost.
 
 @resultBuilder public enum RegexComponentBuilder {
     public static func buildBlock() -> Regex<Substring> { Regex(_tree: .sequence([])) }
@@ -6,15 +6,21 @@
     public static func buildExpression<R: RegexComponent>(_ regex: R) -> R { regex }
     public static func buildLimitedAvailability(_ component: some RegexComponent) -> Regex<Substring> { Regex(_tree: component.regex._tree) }
     public static func buildPartialBlock<W0, W1, each C0, each C1, R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> Regex<(Substring, repeat each C0, repeat each C1)> where R0.RegexOutput == (W0, repeat each C0), R1.RegexOutput == (W1, repeat each C1) { Regex(_tree: .sequence([accumulated.regex._tree, next.regex._tree])) }
-    // What a literal says by names, `(Substring, x: Substring)`, isn't of that form, and is lost beside another part.
+    @_disfavoredOverload public static func buildPartialBlock<W0, each C0, R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> Regex<(Substring, repeat each C0)> where R0.RegexOutput == (W0, repeat each C0) { Regex(_tree: .sequence([accumulated.regex._tree, next.regex._tree])) }
+    @_disfavoredOverload public static func buildPartialBlock<W1, each C1, R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> Regex<(Substring, repeat each C1)> where R1.RegexOutput == (W1, repeat each C1) { Regex(_tree: .sequence([accumulated.regex._tree, next.regex._tree])) }
     @_disfavoredOverload public static func buildPartialBlock<R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> Regex<Substring> { Regex(_tree: .sequence([accumulated.regex._tree, next.regex._tree])) }
 }
 @resultBuilder public enum AlternationBuilder {
     public static func buildExpression<R: RegexComponent>(_ regex: R) -> R { regex }
     public static func buildPartialBlock<W, each C, R: RegexComponent>(first component: R) -> ChoiceOf<(Substring, repeat (each C)?)> where R.RegexOutput == (W, repeat each C) { ChoiceOf(Regex(_tree: .choice([component.regex._tree]))) }
-    public static func buildPartialBlock<W0, W1, each C0, each C1, R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> ChoiceOf<(Substring, repeat each C0, repeat (each C1)?)> where R0.RegexOutput == (W0, repeat each C0), R1.RegexOutput == (W1, repeat each C1) {
-        guard case let .choice(all) = accumulated.regex._tree else { return ChoiceOf(Regex(_tree: .choice([accumulated.regex._tree, next.regex._tree]))) }
-        return ChoiceOf(Regex(_tree: .choice(all + [next.regex._tree])))
+    public static func buildPartialBlock<W0, W1, each C0, each C1, R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> ChoiceOf<(Substring, repeat each C0, repeat (each C1)?)> where R0.RegexOutput == (W0, repeat each C0), R1.RegexOutput == (W1, repeat each C1) { ChoiceOf(Regex(_tree: either(accumulated, next))) }
+    @_disfavoredOverload public static func buildPartialBlock<R: RegexComponent>(first component: R) -> ChoiceOf<Substring> { ChoiceOf(Regex(_tree: .choice([component.regex._tree]))) }
+    @_disfavoredOverload public static func buildPartialBlock<W0, each C0, R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> ChoiceOf<(Substring, repeat each C0)> where R0.RegexOutput == (W0, repeat each C0) { ChoiceOf(Regex(_tree: either(accumulated, next))) }
+    @_disfavoredOverload public static func buildPartialBlock<W1, each C1, R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> ChoiceOf<(Substring, repeat (each C1)?)> where R1.RegexOutput == (W1, repeat each C1) { ChoiceOf(Regex(_tree: either(accumulated, next))) }
+    @_disfavoredOverload public static func buildPartialBlock<R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> ChoiceOf<Substring> { ChoiceOf(Regex(_tree: either(accumulated, next))) }
+    private static func either(_ a: some RegexComponent, _ b: some RegexComponent) -> RegexTree {
+        guard case let .choice(all) = a.regex._tree else { return .choice([a.regex._tree, b.regex._tree]) }
+        return .choice(all + [b.regex._tree])
     }
 }
 
@@ -36,24 +42,34 @@ public struct One<Output>: RegexComponent {
 public struct OneOrMore<Output>: RegexComponent {
     public let regex: Regex<Output>
     public init<W, each C, Component: RegexComponent>(_ component: Component, _ behavior: RegexRepetitionBehavior? = nil) where Output == (Substring, repeat each C), Component.RegexOutput == (W, repeat each C) { regex = Regex(_tree: .times(component.regex._tree, 1, -1, behavior)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent>(_ component: Component, _ behavior: RegexRepetitionBehavior? = nil) where Output == Substring, Component.RegexOutput == W { regex = Regex(_tree: .times(component.regex._tree, 1, -1, behavior)) }
     public init<W, each C, Component: RegexComponent>(_ behavior: RegexRepetitionBehavior? = nil, @RegexComponentBuilder _ component: () -> Component) where Output == (Substring, repeat each C), Component.RegexOutput == (W, repeat each C) { regex = Regex(_tree: .times(component().regex._tree, 1, -1, behavior)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent>(_ behavior: RegexRepetitionBehavior? = nil, @RegexComponentBuilder _ component: () -> Component) where Output == Substring, Component.RegexOutput == W { regex = Regex(_tree: .times(component().regex._tree, 1, -1, behavior)) }
 }
 public struct ZeroOrMore<Output>: RegexComponent {
     public let regex: Regex<Output>
     public init<W, each C, Component: RegexComponent>(_ component: Component, _ behavior: RegexRepetitionBehavior? = nil) where Output == (Substring, repeat (each C)?), Component.RegexOutput == (W, repeat each C) { regex = Regex(_tree: .times(component.regex._tree, 0, -1, behavior)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent>(_ component: Component, _ behavior: RegexRepetitionBehavior? = nil) where Output == Substring, Component.RegexOutput == W { regex = Regex(_tree: .times(component.regex._tree, 0, -1, behavior)) }
     public init<W, each C, Component: RegexComponent>(_ behavior: RegexRepetitionBehavior? = nil, @RegexComponentBuilder _ component: () -> Component) where Output == (Substring, repeat (each C)?), Component.RegexOutput == (W, repeat each C) { regex = Regex(_tree: .times(component().regex._tree, 0, -1, behavior)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent>(_ behavior: RegexRepetitionBehavior? = nil, @RegexComponentBuilder _ component: () -> Component) where Output == Substring, Component.RegexOutput == W { regex = Regex(_tree: .times(component().regex._tree, 0, -1, behavior)) }
 }
 public struct Optionally<Output>: RegexComponent {
     public let regex: Regex<Output>
     public init<W, each C, Component: RegexComponent>(_ component: Component, _ behavior: RegexRepetitionBehavior? = nil) where Output == (Substring, repeat (each C)?), Component.RegexOutput == (W, repeat each C) { regex = Regex(_tree: .times(component.regex._tree, 0, 1, behavior)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent>(_ component: Component, _ behavior: RegexRepetitionBehavior? = nil) where Output == Substring, Component.RegexOutput == W { regex = Regex(_tree: .times(component.regex._tree, 0, 1, behavior)) }
     public init<W, each C, Component: RegexComponent>(_ behavior: RegexRepetitionBehavior? = nil, @RegexComponentBuilder _ component: () -> Component) where Output == (Substring, repeat (each C)?), Component.RegexOutput == (W, repeat each C) { regex = Regex(_tree: .times(component().regex._tree, 0, 1, behavior)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent>(_ behavior: RegexRepetitionBehavior? = nil, @RegexComponentBuilder _ component: () -> Component) where Output == Substring, Component.RegexOutput == W { regex = Regex(_tree: .times(component().regex._tree, 0, 1, behavior)) }
 }
 public struct Repeat<Output>: RegexComponent {
     public let regex: Regex<Output>
     public init<W, each C, Component: RegexComponent>(_ component: Component, count: Int) where Output == (Substring, repeat (each C)?), Component.RegexOutput == (W, repeat each C) { precondition(count >= 0, "Must specify a positive count"); regex = Regex(_tree: .times(component.regex._tree, count, count, nil)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent>(_ component: Component, count: Int) where Output == Substring, Component.RegexOutput == W { precondition(count >= 0, "Must specify a positive count"); regex = Regex(_tree: .times(component.regex._tree, count, count, nil)) }
     public init<W, each C, Component: RegexComponent>(count: Int, @RegexComponentBuilder _ component: () -> Component) where Output == (Substring, repeat (each C)?), Component.RegexOutput == (W, repeat each C) { precondition(count >= 0, "Must specify a positive count"); regex = Regex(_tree: .times(component().regex._tree, count, count, nil)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent>(count: Int, @RegexComponentBuilder _ component: () -> Component) where Output == Substring, Component.RegexOutput == W { precondition(count >= 0, "Must specify a positive count"); regex = Regex(_tree: .times(component().regex._tree, count, count, nil)) }
     public init<W, each C, Component: RegexComponent, R: RangeExpression>(_ component: Component, _ expression: R, _ behavior: RegexRepetitionBehavior? = nil) where Output == (Substring, repeat (each C)?), Component.RegexOutput == (W, repeat each C), R.Bound == Int { let (low, high) = ends(expression); regex = Regex(_tree: .times(component.regex._tree, low, high, behavior)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent, R: RangeExpression>(_ component: Component, _ expression: R, _ behavior: RegexRepetitionBehavior? = nil) where Output == Substring, Component.RegexOutput == W, R.Bound == Int { let (low, high) = ends(expression); regex = Regex(_tree: .times(component.regex._tree, low, high, behavior)) }
     public init<W, each C, Component: RegexComponent, R: RangeExpression>(_ expression: R, _ behavior: RegexRepetitionBehavior? = nil, @RegexComponentBuilder _ component: () -> Component) where Output == (Substring, repeat (each C)?), Component.RegexOutput == (W, repeat each C), R.Bound == Int { let (low, high) = ends(expression); regex = Regex(_tree: .times(component().regex._tree, low, high, behavior)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent, R: RangeExpression>(_ expression: R, _ behavior: RegexRepetitionBehavior? = nil, @RegexComponentBuilder _ component: () -> Component) where Output == Substring, Component.RegexOutput == W, R.Bound == Int { let (low, high) = ends(expression); regex = Regex(_tree: .times(component().regex._tree, low, high, behavior)) }
 }
 private func ends<R: RangeExpression>(_ r: R) -> (Int, Int) where R.Bound == Int {
     let all = r.relative(to: 0..<Int.max)
@@ -68,7 +84,9 @@ public struct ChoiceOf<Output>: RegexComponent {
 public struct Local<Output>: RegexComponent {
     public let regex: Regex<Output>
     public init<W, each C, Component: RegexComponent>(_ component: Component) where Output == (Substring, repeat each C), Component.RegexOutput == (W, repeat each C) { regex = Regex(_tree: .alone(component.regex._tree)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent>(_ component: Component) where Output == Substring, Component.RegexOutput == W { regex = Regex(_tree: .alone(component.regex._tree)) }
     public init<W, each C, Component: RegexComponent>(@RegexComponentBuilder _ component: () -> Component) where Output == (Substring, repeat each C), Component.RegexOutput == (W, repeat each C) { regex = Regex(_tree: .alone(component().regex._tree)) }
+    @_disfavoredOverload public init<W, Component: RegexComponent>(@RegexComponentBuilder _ component: () -> Component) where Output == Substring, Component.RegexOutput == W { regex = Regex(_tree: .alone(component().regex._tree)) }
 }
 
 // MARK: Places
@@ -121,22 +139,34 @@ public struct Capture<Output>: RegexComponent {
     public let regex: Regex<Output>
     private init(_ r: RegexTree, _ reference: AnyObject? = nil, _ make: ((Any) throws -> Any?)? = nil) { regex = Regex(_tree: .capture(r, make, reference)) }
     public init<R: RegexComponent, W, each C>(_ component: R) where Output == (Substring, W, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component.regex._tree) }
+    @_disfavoredOverload public init<R: RegexComponent, W>(_ component: R) where Output == (Substring, W), R.RegexOutput == W { self.init(component.regex._tree) }
     public init<R: RegexComponent, W, each C>(_ component: R, as reference: Reference<W>) where Output == (Substring, W, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component.regex._tree, reference.mark) }
+    @_disfavoredOverload public init<R: RegexComponent, W>(_ component: R, as reference: Reference<W>) where Output == (Substring, W), R.RegexOutput == W { self.init(component.regex._tree, reference.mark) }
     public init<R: RegexComponent, W, each C, NewCapture>(_ component: R, transform: @escaping (W) throws -> NewCapture) where Output == (Substring, NewCapture, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component.regex._tree, nil) { try transform($0 as! W) } }
+    @_disfavoredOverload public init<R: RegexComponent, W, NewCapture>(_ component: R, transform: @escaping (W) throws -> NewCapture) where Output == (Substring, NewCapture), R.RegexOutput == W { self.init(component.regex._tree, nil) { try transform($0 as! W) } }
     public init<R: RegexComponent, W, each C, NewCapture>(_ component: R, as reference: Reference<NewCapture>, transform: @escaping (W) throws -> NewCapture) where Output == (Substring, NewCapture, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component.regex._tree, reference.mark) { try transform($0 as! W) } }
+    @_disfavoredOverload public init<R: RegexComponent, W, NewCapture>(_ component: R, as reference: Reference<NewCapture>, transform: @escaping (W) throws -> NewCapture) where Output == (Substring, NewCapture), R.RegexOutput == W { self.init(component.regex._tree, reference.mark) { try transform($0 as! W) } }
     public init<R: RegexComponent, W, each C>(@RegexComponentBuilder _ component: () -> R) where Output == (Substring, W, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component().regex._tree) }
+    @_disfavoredOverload public init<R: RegexComponent, W>(@RegexComponentBuilder _ component: () -> R) where Output == (Substring, W), R.RegexOutput == W { self.init(component().regex._tree) }
     public init<R: RegexComponent, W, each C>(as reference: Reference<W>, @RegexComponentBuilder _ component: () -> R) where Output == (Substring, W, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component().regex._tree, reference.mark) }
+    @_disfavoredOverload public init<R: RegexComponent, W>(as reference: Reference<W>, @RegexComponentBuilder _ component: () -> R) where Output == (Substring, W), R.RegexOutput == W { self.init(component().regex._tree, reference.mark) }
     public init<R: RegexComponent, W, each C, NewCapture>(@RegexComponentBuilder _ component: () -> R, transform: @escaping (W) throws -> NewCapture) where Output == (Substring, NewCapture, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component().regex._tree, nil) { try transform($0 as! W) } }
+    @_disfavoredOverload public init<R: RegexComponent, W, NewCapture>(@RegexComponentBuilder _ component: () -> R, transform: @escaping (W) throws -> NewCapture) where Output == (Substring, NewCapture), R.RegexOutput == W { self.init(component().regex._tree, nil) { try transform($0 as! W) } }
     public init<R: RegexComponent, W, each C, NewCapture>(as reference: Reference<NewCapture>, @RegexComponentBuilder _ component: () -> R, transform: @escaping (W) throws -> NewCapture) where Output == (Substring, NewCapture, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component().regex._tree, reference.mark) { try transform($0 as! W) } }
+    @_disfavoredOverload public init<R: RegexComponent, W, NewCapture>(as reference: Reference<NewCapture>, @RegexComponentBuilder _ component: () -> R, transform: @escaping (W) throws -> NewCapture) where Output == (Substring, NewCapture), R.RegexOutput == W { self.init(component().regex._tree, reference.mark) { try transform($0 as! W) } }
 }
 /// Where nothing comes of a capture, that way doesn't match.
 public struct TryCapture<Output>: RegexComponent {
     public let regex: Regex<Output>
     private init(_ r: RegexTree, _ reference: AnyObject?, _ make: @escaping (Any) throws -> Any?) { regex = Regex(_tree: .capture(r, make, reference)) }
     public init<R: RegexComponent, W, each C, NewCapture>(_ component: R, transform: @escaping (W) throws -> NewCapture?) where Output == (Substring, NewCapture, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component.regex._tree, nil) { try transform($0 as! W) } }
+    @_disfavoredOverload public init<R: RegexComponent, W, NewCapture>(_ component: R, transform: @escaping (W) throws -> NewCapture?) where Output == (Substring, NewCapture), R.RegexOutput == W { self.init(component.regex._tree, nil) { try transform($0 as! W) } }
     public init<R: RegexComponent, W, each C, NewCapture>(_ component: R, as reference: Reference<NewCapture>, transform: @escaping (W) throws -> NewCapture?) where Output == (Substring, NewCapture, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component.regex._tree, reference.mark) { try transform($0 as! W) } }
+    @_disfavoredOverload public init<R: RegexComponent, W, NewCapture>(_ component: R, as reference: Reference<NewCapture>, transform: @escaping (W) throws -> NewCapture?) where Output == (Substring, NewCapture), R.RegexOutput == W { self.init(component.regex._tree, reference.mark) { try transform($0 as! W) } }
     public init<R: RegexComponent, W, each C, NewCapture>(@RegexComponentBuilder _ component: () -> R, transform: @escaping (W) throws -> NewCapture?) where Output == (Substring, NewCapture, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component().regex._tree, nil) { try transform($0 as! W) } }
+    @_disfavoredOverload public init<R: RegexComponent, W, NewCapture>(@RegexComponentBuilder _ component: () -> R, transform: @escaping (W) throws -> NewCapture?) where Output == (Substring, NewCapture), R.RegexOutput == W { self.init(component().regex._tree, nil) { try transform($0 as! W) } }
     public init<R: RegexComponent, W, each C, NewCapture>(as reference: Reference<NewCapture>, @RegexComponentBuilder _ component: () -> R, transform: @escaping (W) throws -> NewCapture?) where Output == (Substring, NewCapture, repeat each C), R.RegexOutput == (W, repeat each C) { self.init(component().regex._tree, reference.mark) { try transform($0 as! W) } }
+    @_disfavoredOverload public init<R: RegexComponent, W, NewCapture>(as reference: Reference<NewCapture>, @RegexComponentBuilder _ component: () -> R, transform: @escaping (W) throws -> NewCapture?) where Output == (Substring, NewCapture), R.RegexOutput == W { self.init(component().regex._tree, reference.mark) { try transform($0 as! W) } }
 }
 
 // MARK: Kinds of characters

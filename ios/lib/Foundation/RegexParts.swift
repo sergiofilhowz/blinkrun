@@ -1,10 +1,10 @@
 // What of Foundation's can be a part of a regex: the numbers, dates and URLs that are read from where the regex is. Each says how far it went.
 import Regex
 
-/// Reads from `i` on, no more of it than it takes: a text may be long, and a number seldom is. Blanks before it aren't its own.
-func reading<T>(_ s: String, _ i: String.Index, _ b: Range<String.Index>, _ read: (String) throws -> (end: Int, value: T)?) rethrows -> (upperBound: String.Index, output: T)? {
+/// Reads from `i` on, no more of it than it takes: a text may be long, and a number seldom is. Blanks before it aren't its own, unless `blanks` says so.
+func reading<T>(_ s: String, _ i: String.Index, _ b: Range<String.Index>, blanks: Bool = false, _ read: (String) throws -> (end: Int, value: T)?) rethrows -> (upperBound: String.Index, output: T)? {
     var most = 128
-    if i < b.upperBound, s.unicodeScalars[i].properties.isWhitespace { return nil }
+    if !blanks, i < b.upperBound, s.unicodeScalars[i].properties.isWhitespace { return nil }
     while i < b.upperBound {
         let all = s.unicodeScalars, cut = all.index(i, offsetBy: most, limitedBy: b.upperBound) ?? b.upperBound
         let piece = String(s[i..<cut])
@@ -83,7 +83,7 @@ extension Date.FormatStyle: CustomConsumingRegexComponent {
 }
 extension Date.ParseStrategy: CustomConsumingRegexComponent {
     public typealias RegexOutput = Date
-    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Date)? { reading(input, index, bounds) { start($0, lenient: false, exact: true) } }
+    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Date)? { reading(input, index, bounds, blanks: isLenient, start) }
 }
 extension Date.ISO8601FormatStyle: CustomConsumingRegexComponent {
     public typealias RegexOutput = Date
@@ -98,7 +98,7 @@ extension RegexComponent where Self == Date.FormatStyle {
     public static func dateTime(date: Date.FormatStyle.DateStyle, time: Date.FormatStyle.TimeStyle, locale: Locale, timeZone: TimeZone, calendar: Calendar? = nil) -> Self { Self(date: date, time: time, locale: locale, calendar: calendar ?? locale.calendar, timeZone: timeZone) }
 }
 extension RegexComponent where Self == Date.ParseStrategy {
-    public static func date(format: Date.FormatString, locale: Locale, timeZone: TimeZone, calendar: Calendar? = nil, twoDigitStartDate: Date = Date(timeIntervalSince1970: 0)) -> Self { Self(format: format, locale: locale, timeZone: timeZone, calendar: calendar ?? locale.calendar, twoDigitStartDate: twoDigitStartDate) }
+    public static func date(format: Date.FormatString, locale: Locale, timeZone: TimeZone, calendar: Calendar? = nil, twoDigitStartDate: Date = Date(timeIntervalSince1970: 0)) -> Self { Self(format: format, locale: locale, timeZone: timeZone, calendar: calendar ?? locale.calendar, isLenient: false, twoDigitStartDate: twoDigitStartDate) }
 }
 extension RegexComponent where Self == Date.ISO8601FormatStyle {
     public static var iso8601: Self { Self() }

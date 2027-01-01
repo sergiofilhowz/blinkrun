@@ -125,6 +125,11 @@ public func _leaveBody() {
     _giveMain()
     while true { _park() }
 }
+/// What is done here goes on no longer, for good; whoever had the thread goes on.
+public func _leaveTask() -> Never {
+    _giveMain()
+    while true { _park() }
+}
 enum _Bodies { static var now = 0 }
 
 // ---- the other actors ----

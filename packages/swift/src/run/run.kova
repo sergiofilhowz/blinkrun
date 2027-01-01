@@ -2,6 +2,7 @@ import net::tls
 import jscore
 import std
 import std::fs
+import std::math
 import swiftc::cc
 import swiftc::code
 import swiftc::crypt
@@ -42,6 +43,17 @@ struct Made {
     at: u64,
     end: u64,
     id: u32,
+    frame: code::Frame,
+}
+
+// The functions that are being called, the nearest one first
+struct Walk {
+    at: u64,
+    end: u64,
+    // What is in `rbp`
+    base: u64,
+    // Where the one that was stopped is, past the first byte of the instruction, or 0
+    now: u64,
 }
 
 // Whoever runs a program, for what is no matter of a language: a phone has a screen. It answers a
@@ -62,6 +74,11 @@ pub struct Runner {
     pub m: make::Maker,
     // The instance whose instructions are to be seen, by the beginning of its name
     pub look_at: String,
+    // Who it is: told to end by SIGTERM it writes where it was, and ends with `TOLD_TO_END`. "" for
+    // a program that just ends then.
+    pub says_where: String,
+    // It was stopped in its own code, at `WRONG_CODE`.
+    stopped: bool,
     pub looked: String,
     // The file that says at the end where the time went, or ""
     pub profile: String,
@@ -197,6 +214,8 @@ pub fn Runner.new(w: own lang::Program) Runner {
     var r = Runner{
         m: make::Maker.new(own w, data, doors),
         look_at: "",
+        says_where: "",
+        stopped: false,
         looked: "",
         profile: "",
         slow: List<Slow>.new(),
@@ -634,7 +653,7 @@ fn (r: mut Runner)->make_c(number: u32) ?String {
     raw::set8(door, 0xE9)
     raw::set32(door + 1, u32.wrap(at -% (door + 5)))
     r.next = (at + size + 15) & ~u64(15)
-    r.made->push(Made{ at: at, end: at + size, id: number | IN_C })
+    r.made->push(Made{ at: at, end: at + size, id: number | IN_C, frame: r.m.w.c.frame_made() })
     r.marks_of->push(u32(r.marks.len()))
     for one in r.m.w.c.places_made() {
         r.marks->push(code::Mark{ from: one.from, node: one.node | IN_C })
@@ -695,7 +714,7 @@ fn (r: mut Runner)->make(id: u32) u64 {
     raw::set8(door, 0xE9)
     raw::set32(door + 1, u32.wrap(at -% (door + 5)))
     r.next = (at + size + 15) & ~u64(15)
-    r.made->push(Made{ at: at, end: at + size, id: id })
+    r.made->push(Made{ at: at, end: at + size, id: id, frame: r.e.frame_made() })
     r.marks_of->push(u32(r.marks.len()))
     r.marks->append(r.e.places)
     let first: bool = !r.has_turns && r.e.turns.len() > 0
@@ -760,10 +779,16 @@ fn (r: mut Runner)->run(host: mut Host, io: std::Io) u8!std::IoError {
     set_kept(MAIN_AT, 1)
     r->go_to(1)
     let profiled: bool = r.profile != "" && r.begin_profile()
+    if r.says_where != "" {
+        raw::mind_end()
+    }
     for !r.over {
         raw::enter(r.ways.enter, raw::here(), 0)
         try r->answer(mut host, io)
         r->mind_missed()
+        if !r.over && raw::told_to_end() {
+            try r->say_where(io)
+        }
     }
     try r->flush(io)
     if profiled {
@@ -1203,6 +1228,12 @@ fn (r: mut Runner)->trapped(at: u64, io: std::Io) !std::IoError {
 
 // The machine has stopped the program: it has used up its stack, or what it reads isn't there.
 fn (r: mut Runner)->gone_wrong(io: std::Io) !std::IoError {
+    r.stopped = true
+    set_kept(TASK_STACK, kept(WRONG_STACK))
+    if raw::told_to_end() {
+        try r->say_where(io)
+        return
+    }
     let at: u64 = kept(WRONG_CODE)
     let address: u64 = kept(WRONG_ADDRESS)
     let s: Stack = r.stacks[usize(kept(CURRENT)) - 1]
@@ -1216,7 +1247,6 @@ fn (r: mut Runner)->gone_wrong(io: std::Io) !std::IoError {
     if k != null {
         text->append(" (${at - r.made[k].at} bytes into ${r->name_of(r.made[k].id)})")
     }
-    set_kept(TASK_STACK, kept(WRONG_STACK))
     try r->fail(text, r.node_at(at), io)
 }
 
@@ -1259,6 +1289,33 @@ fn (r: mut Runner)->fail(text: String, node: u32, io: std::Io) !std::IoError {
     try err->write(all.bytes(), io)
     r.over = true
     r.code = 132
+}
+
+pub const TOLD_TO_END: u8 = 143
+
+// How many of the stacks that wait are told of
+const SHOWN_STACKS: usize = 4
+
+// Ends the program because it was told to, and says where it was: what was being called where it
+// ran or waits, and where others wait that have called something of the program's own.
+fn (r: mut Runner)->say_where(io: std::Io) !std::IoError {
+    try r->flush(io)
+    let here: usize = usize(kept(CURRENT)) - 1
+    var all = "${r.says_where} was here when it was stopped:\n"
+    all->append(r->trace_of(here))
+    var count: usize = 0
+    for i in 0..<r.stacks.len() {
+        if i == here || r.stacks[i].ended || count == SHOWN_STACKS || r.nearest_own_of(i) == "" {
+            continue
+        }
+        count += 1
+        all->append("  while this waited:\n")
+        all->append(r->trace_of(i))
+    }
+    var err = fs::FileWriter.stderr(io)
+    try err->write(all.bytes(), io)
+    r.over = true
+    r.code = TOLD_TO_END
 }
 
 // How many of the functions being called are told of
@@ -1307,18 +1364,82 @@ fn without_inner(name: String, deepest: usize) String {
     return out
 }
 
-// The line of the nearest function being called that isn't of the library, or "".
-fn (r: Runner).nearest_own() String {
-    let me: usize = usize(kept(CURRENT)) - 1
-    let end: u64 = r.stacks[me].at + r.stacks[me].bytes
-    var at: u64 = (kept(TASK_STACK) + 7) & ~u64(7)
-    for at < end {
-        let x: u64 = raw::get64(at)
-        at += 8
-        if r.made_at(x) == null || x < r.made[0].at {
+// The functions that are being called on a stack: the one that runs, or one that waits
+fn (r: Runner).walk_of(i: usize) Walk {
+    let s: Stack = r.stacks[i]
+    let runs: bool = i == usize(kept(CURRENT)) - 1
+    var from: u64 = s.pointer
+    if runs {
+        from = kept(TASK_STACK)
+    }
+    from = math::max((from + 7) & ~u64(7), s.at + GUARD)
+    if !runs || !r.stopped {
+        // `leave` has put six registers there, `rbp` the second one.
+        return Walk{ at: from, end: s.at + s.bytes, base: raw::get64(from + 32), now: 0 }
+    }
+    var w = Walk{ at: from, end: s.at + s.bytes, base: raw::base_then(), now: 0 }
+    let k: ?usize = r.made_at(kept(WRONG_CODE))
+    if k != null {
+        // The one that was stopped goes back to what its own frame says, unless it had only begun.
+        var after: Walk = w
+        after->leave_frame(r.made[k].frame)
+        if after.at > w.at && after.at < w.end && r.made_at(raw::get64(after.at)) != null {
+            w = after
+        }
+        w.now = kept(WRONG_CODE) + 1
+    }
+    return w
+}
+
+// Goes to where a function, whose frame begins at `w.at`, has what it goes back to.
+fn (w: mut Walk)->leave_frame(frame: code::Frame) {
+    var back: u64 = w.at + u64(frame.size)
+    if frame.based {
+        back = w.base +% u64(frame.size)
+    }
+    if back >= w.at && back < w.end && back % 8 == 0 {
+        if frame.old != 0 {
+            w.base = raw::get64(back - 8 * u64(frame.old))
+        }
+        w.at = back
+    }
+}
+
+// What the next function goes back to, and which one it goes back to. A frame is as large as it was
+// made, so what calls that are over have left in it isn't taken for one that goes on.
+fn (r: Runner).next_call(w: mut Walk) ?[2]u64 {
+    if w.now != 0 {
+        let x: u64 = w.now
+        w.now = 0
+        return [x, u64(r.made_at(x) ?? 0)]
+    }
+    for w.at < w.end {
+        let x: u64 = raw::get64(w.at)
+        w.at += 8
+        let k: ?usize = r.made_at(x)
+        if k == null || x <= r.made[k].at {
             continue
         }
-        let k: usize = r.made_at(x) ?? 0
+        w->leave_frame(r.made[k].frame)
+        return [x, u64(k)]
+    }
+    return null
+}
+
+// The line of the nearest function being called that isn't of the library, or "".
+fn (r: Runner).nearest_own() String {
+    return r.nearest_own_of(usize(kept(CURRENT)) - 1)
+}
+
+fn (r: Runner).nearest_own_of(stack: usize) String {
+    var walk: Walk = r.walk_of(stack)
+    for {
+        let call: ?[2]u64 = r.next_call(mut walk)
+        if call == null {
+            break
+        }
+        let x: u64 = call[0]
+        let k: usize = usize(call[1])
         var i: usize = usize(r.marks_of[k])
         var to: usize = r.marks.len()
         if k + 1 < r.made.len() {
@@ -1349,27 +1470,25 @@ fn (r: Runner).is_own(node: u32) bool {
     return false
 }
 
-// The functions that are being called: whatever is on the stack that is an address in one of them.
 fn (r: mut Runner)->trace() String {
+    return r->trace_of(usize(kept(CURRENT)) - 1)
+}
+
+// The functions that are being called on a stack, each in a line, the nearest first.
+fn (r: mut Runner)->trace_of(stack: usize) String {
     var out = ""
-    let me: usize = usize(kept(CURRENT)) - 1
-    let end: u64 = r.stacks[me].at + r.stacks[me].bytes
-    var at: u64 = (kept(TASK_STACK) + 7) & ~u64(7)
-    if at < r.stacks[me].at + GUARD {
-        at = r.stacks[me].at + GUARD
-    }
+    var walk: Walk = r.walk_of(stack)
     var count: usize = 0
     var last: u32 = 0
     // The nearest ones, and those that it all began with
     var first = List<String>.new()
-    for at < end {
-        let x: u64 = raw::get64(at)
-        at += 8
-        let k: ?usize = r.made_at(x)
-        if k == null || x < r.made[0].at {
-            continue
+    for {
+        let call: ?[2]u64 = r.next_call(mut walk)
+        if call == null {
+            break
         }
-        let node: u32 = r.node_at(x)
+        let k: usize = usize(call[1])
+        let node: u32 = r.node_at(call[0])
         if node == last {
             continue
         }
@@ -1407,16 +1526,14 @@ fn (r: mut Runner)->trace() String {
 // The same for the program: a line of each, of module, function, address and how far into it.
 fn (r: mut Runner)->calls() String {
     var out = ""
-    let me: usize = usize(kept(CURRENT)) - 1
-    let end: u64 = r.stacks[me].at + r.stacks[me].bytes
-    var at: u64 = (kept(TASK_STACK) + 7) & ~u64(7)
-    for at < end {
-        let x: u64 = raw::get64(at)
-        at += 8
-        let k: ?usize = r.made_at(x)
-        if k == null || x < r.made[0].at || x == r.made[k].at {
-            continue
+    var walk: Walk = r.walk_of(usize(kept(CURRENT)) - 1)
+    for {
+        let call: ?[2]u64 = r.next_call(mut walk)
+        if call == null {
+            break
         }
+        let x: u64 = call[0]
+        let k: usize = usize(call[1])
         let id: u32 = r.made[k].id
         var module = "C"
         if (id & IN_C) == 0 && r.m.insts[usize(id)].key.decl != 0 {
