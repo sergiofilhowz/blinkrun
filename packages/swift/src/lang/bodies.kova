@@ -1353,6 +1353,7 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
 }
 
 fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
+    w->check_vars(node, false)
     if w.node(node).b != 0 && w.has_wrapper(w.node(node).b) {
         w->unwrap_locals(node, scope)
     }
