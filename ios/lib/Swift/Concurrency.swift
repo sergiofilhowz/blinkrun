@@ -592,6 +592,7 @@ protocol GlobalActor {
 @globalActor final actor MainActor: GlobalActor {
     static let shared = MainActor()
     init() {}
+    nonisolated func enqueue(_ job: UnownedJob) { Task { @MainActor in job._run() } }
     nonisolated static func run<T: Sendable>(resultType: T.Type = T.self, body: @MainActor @Sendable () throws -> T) async rethrows -> T { _leaveMain(); return try await body() }
     nonisolated static func assumeIsolated<T: Sendable>(_ operation: @MainActor () throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T {
         if !_onMain() { fatalError("Incorrect actor executor assumption; expected 'MainActor' executor.", file: file, line: line) }
@@ -812,7 +813,22 @@ final class _Stream<Element> {
     var most = Int.max
     var newest = false
     var onEnd: ((Bool) -> Void)?
+    // What it was given to call, as it was given
+    var onTermination: Any?
+    // Where nothing is put into it: what makes the next one, when that is asked for
+    var produce: (() async throws -> Element?)?
     init() {}
+    func produced(_ make: () async throws -> Element?) async throws -> Element? {
+        return try await withTaskCancellationHandler {
+            if let one = try await make() { return one }
+            produce = nil
+            ended = true
+            return nil
+        } onCancel: {
+            produce = nil
+            end(nil, true)
+        }
+    }
     deinit { if !ended { onEnd?(true) } }
     // 0 kept, 1 dropped, 2 ended
     func put(_ one: Element) -> (Int, Element?, Int) {
@@ -875,10 +891,12 @@ struct AsyncStream<Element>: AsyncSequence {
             return how == 0 ? .enqueued(remaining: left) : (how == 1 ? .dropped(dropped!) : .terminated)
         }
         @discardableResult func yield(with result: sending Result<Element, Never>) -> YieldResult { return yield(result.get()) }
+        @discardableResult func yield() -> YieldResult where Element == () { return yield(()) }
         func finish() { _stream.stream?.end(nil, false) }
         var onTermination: (@Sendable (Termination) -> Void)? {
-            get { return nil }
+            get { return _stream.stream?.onTermination as? @Sendable (Termination) -> Void }
             nonmutating set {
+                _stream.stream?.onTermination = newValue
                 guard let call = newValue else { _stream.stream?.onEnd = nil; return }
                 _stream.stream?.onEnd = { call($0 ? .cancelled : .finished) }
             }
@@ -896,13 +914,9 @@ struct AsyncStream<Element>: AsyncSequence {
         build(Continuation(_stream: _Held(_stream)))
     }
     init(unfolding produce: @escaping () async -> Element?, onCancel: (@Sendable () -> Void)? = nil) {
-        let stream = _Stream<Element>()
-        _stream = stream
-        stream.onEnd = { if $0 { onCancel?() } }
-        Task {
-            while let one = await produce() { _ = stream.put(one) }
-            stream.end(nil, false)
-        }
+        _stream = _Stream<Element>()
+        _stream.produce = produce
+        _stream.onEnd = { if $0 { onCancel?() } }
     }
     static func makeStream(of elementType: Element.Type = Element.self, bufferingPolicy limit: Continuation.BufferingPolicy = .unbounded) -> (stream: AsyncStream<Element>, continuation: Continuation) {
         var kept: Continuation?
@@ -912,8 +926,11 @@ struct AsyncStream<Element>: AsyncSequence {
     struct Iterator: AsyncIteratorProtocol {
         typealias Failure = Never
         let _stream: _Stream<Element>
-        mutating func next() async -> Element? { return try! _stream.next() }
-        mutating func next(isolation actor: isolated (any Actor)?) async -> Element? { return try! _stream.next() }
+        mutating func next() async -> Element? {
+            if let make = _stream.produce { return try! await _stream.produced(make) }
+            return try! _stream.next()
+        }
+        mutating func next(isolation actor: isolated (any Actor)?) async -> Element? { return await next() }
     }
     typealias AsyncIterator = Iterator
     func makeAsyncIterator() -> Iterator { return Iterator(_stream: _stream) }
@@ -941,10 +958,12 @@ struct AsyncThrowingStream<Element, Failure: Error>: AsyncSequence {
             case .failure(let error): finish(throwing: error); return .terminated
             }
         }
+        @discardableResult func yield() -> YieldResult where Element == () { return yield(()) }
         func finish(throwing error: Failure? = nil) { _stream.stream?.end(error, false) }
         var onTermination: (@Sendable (Termination) -> Void)? {
-            get { return nil }
+            get { return _stream.stream?.onTermination as? @Sendable (Termination) -> Void }
             nonmutating set {
+                _stream.stream?.onTermination = newValue
                 guard let call = newValue else { _stream.stream?.onEnd = nil; return }
                 let held = _stream
                 _stream.stream?.onEnd = { call($0 ? .cancelled : .finished(held.stream?.failure as? Failure)) }
@@ -955,9 +974,12 @@ struct AsyncThrowingStream<Element, Failure: Error>: AsyncSequence {
     }
     struct Iterator: AsyncIteratorProtocol {
         let _stream: _Stream<Element>
-        mutating func next() async throws -> Element? { return try _stream.next() }
+        mutating func next() async throws -> Element? {
+            if let make = _stream.produce { return try await _stream.produced(make) }
+            return try _stream.next()
+        }
         mutating func next(isolation actor: isolated (any Actor)?) async throws(Failure) -> Element? {
-            do { return try _stream.next() } catch { throw error as! Failure }
+            do { return try await next() } catch { throw error as! Failure }
         }
     }
     typealias AsyncIterator = Iterator
@@ -973,15 +995,9 @@ extension AsyncThrowingStream where Failure == any Error {
         }
         build(Continuation(_stream: _Held(_stream)))
     }
-    init(unfolding produce: @escaping () async throws -> Element?) {
-        let stream = _Stream<Element>()
-        _stream = stream
-        Task {
-            do {
-                while let one = try await produce() { _ = stream.put(one) }
-                stream.end(nil, false)
-            } catch { stream.end(error, false) }
-        }
+    init(unfolding produce: @escaping () async throws -> Element?) where Failure == any Error {
+        _stream = _Stream<Element>()
+        _stream.produce = produce
     }
     static func makeStream(of elementType: Element.Type = Element.self, throwing failureType: Failure.Type = Failure.self, bufferingPolicy limit: Continuation.BufferingPolicy = .unbounded) -> (stream: AsyncThrowingStream<Element, any Error>, continuation: Continuation) {
         var kept: Continuation?

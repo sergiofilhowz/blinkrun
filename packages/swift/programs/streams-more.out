@@ -1,0 +1,34 @@
+made 0
+got 1 of 1
+got 2 of 2
+made 2
+rest 3
+made 4
+try 1
+try 2
+caught Broken()
+Optional(4) 4
+true
+false
+ended finished
+2 terminated
+enqueued(remaining: 1)
+enqueued(remaining: 0)
+dropped(1)
+end finished(Optional(main.Broken()))
+2
+3
+broke Broken()
+[97, 233, 8364, 55357, 56832] [97, 233, 8364, 128512] [195, 169]
+true [97, 65533, 40] true
+true [65533] true
+false [55357, 56832] false
+true [65533, 65533, 65533] true
+true [65533, 65533] true
+true [65533, 65] true
+scalar A
+scalar 😀
+error
+scalar B
+error
+exit 0

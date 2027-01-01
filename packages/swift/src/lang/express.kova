@@ -1593,7 +1593,7 @@ fn (w: mut Program)->closure_fits_type(node: u32, type: u32) bool {
         let only: u32 = w->head(w.types.param(type, 0))
         if shape.count == 0 {
             // `{ … }` that says nothing of what it is given: that is nothing.
-            return only == T_VOID
+            return only == T_VOID || w.types.kind(only) == Kd.Var
         }
         let kind: Kd = w.types.kind(only)
         if kind == Kd.Tuple && usize(w.types.at(only).count) / 2 != usize(shape.count) {
@@ -1625,6 +1625,12 @@ fn (w: mut Program)->shape_closure(v: u32, b: u32) bool {
     if !w->closure_fits_type(at, into) {
         let text: String = w->show_type(w->clear(into))
         return w->fail(at, "this closure isn't a `${text}`")
+    }
+    if w.types.arity(into) == 1 && w->shape_of(at).count == 0 {
+        let only: u32 = w->head(w.types.param(into, 0))
+        if only != T_VOID && !w->relate(only, T_VOID, Ck.Equal, at) {
+            return false
+        }
     }
     w->close(info.source - 1)
     return w->open_closure(at, v, into, info.extra)
@@ -1941,6 +1947,14 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
                 w.s.cons->push(later)
                 return true
             }
+        } else if !c.now {
+            // `Future<T>`: where that goes may say what `T` is.
+            var later: Con = c
+            later.done = false
+            later.queued = false
+            later.d = 1
+            w.s.cons->push(later)
+            return true
         }
     }
     var builder: u32 = w->clear(w.builder_for(c.node))

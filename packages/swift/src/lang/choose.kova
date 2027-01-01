@@ -1216,7 +1216,17 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
         }
         Kd.Function => return x.kind == Kd.Function && x.count == y.count
         Kd.Tuple => return x.kind == Kd.Tuple && x.count == y.count
-        Kd.Meta => return x.kind == Kd.Meta
+        Kd.Meta => {
+            if x.kind != Kd.Meta {
+                return false
+            }
+            let p: u32 = w->head(x.a)
+            let q: u32 = w->head(y.a)
+            if w.types.kind(p) != Kd.Nominal || w.types.kind(q) != Kd.Nominal {
+                return true
+            }
+            return w.types.at(p).a == w.types.at(q).a || w->may_go(p, q, g)
+        }
         _ => return true
     }
 }
@@ -1995,6 +2005,8 @@ struct Bounds {
     below: u32,
     // One of those is a variable
     open_below: bool,
+    // What comes is of types that have nothing above them both
+    torn: bool,
 }
 
 // Whether it can only be the one thing that goes into it.
@@ -2012,6 +2024,7 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
         only: 0,
         below: 0,
         open_below: false,
+        torn: false,
     }
     let info: VarInfo = w.info(v)
     if info.source != 0 && !w.s.cons[usize(info.source - 1)].done {
@@ -2070,7 +2083,12 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                         } else if out.lower == 0 {
                             out.lower = low
                         } else {
-                            out.lower = w->join(out.lower, low)
+                            let whole: u32 = w->join(out.lower, low)
+                            if whole == out.lower && !w->may_go(low, whole, NO_GENERICS) {
+                                // `[A.self, B.self]`: only where it goes says what both are.
+                                out.torn = true
+                            }
+                            out.lower = whole
                         }
                     }
                 } else if a == v {
@@ -2124,6 +2142,15 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
         }
         let inner: u32 = w->join(x, y)
         return w->optional(inner)
+    }
+    if w.types.kind(a) == Kd.Meta && w.types.kind(b) == Kd.Meta {
+        // `[B.self, C.self]`, both being an `A`
+        let one: u32 = w->head(w.types.at(a).a)
+        let other: u32 = w->head(w.types.at(b).a)
+        if w.types.kind(one) == Kd.Nominal && w.types.kind(other) == Kd.Nominal {
+            let whole: u32 = w->join(one, other)
+            return w.types->make(Kd.Meta, whole, [])
+        }
     }
     if w->may_go(a, b, NO_GENERICS) {
         return b
@@ -2351,7 +2378,10 @@ fn (w: mut Program)->next_step() Step {
             if b.open_below && b.upper == 0 {
                 rank += 5
             }
-            if b.is_direct() && info.kind == V_PLAIN {
+            if b.torn && rank < 110 {
+                rank = 110
+            }
+            if !b.torn && b.is_direct() && info.kind == V_PLAIN {
                 // `f([1, 2])` or `f(all.map { … })` where `f` takes any sequence: it is a list, and
                 // that says what its elements are to be.
                 rank = 9
