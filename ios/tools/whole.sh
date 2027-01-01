@@ -5,8 +5,9 @@
 #
 #   embedded   packages/ios/library.c has every file of ios/lib and ios/modules
 #   types      the types of every line of our modules
-#   example    the tests of ios/example, each that is announced being in what is reported
+#   example    the types of ios/example, and its tests, each that is announced being in what is reported
 #   programs, c, refused, offline     the scripts of these names in packages/swift/tools
+#   cases      what Foundation and Regex answer beside Apple's: the test.sh of both in ios/lib
 #   tests      `kova check --release` and `kova test` of ios, swift and what else changed since COMMIT
 #              (default: origin/ios-stage-1)
 #   suites     the packages of SUITES.md: only when it is named, or with --suites
@@ -15,6 +16,9 @@
 # example do beside those of the last time it was given, in processor time, memory and the program's size: both programs run
 # the same tests at the same moment, three times each, so that whatever else the machine does weighs on both. That
 # goes to ios/tools/SPEED.md under NAME.
+#
+# What it and all that it starts make for themselves is in a folder of its own under TMPDIR (default: ~/.cache/blinkrun/tmp), which
+# is gone when it ends or is stopped.
 #
 # LONGE=<command> runs parts elsewhere: `longe --on vps|vps2 [--with PATH] [--get PATH] -- COMMAND…` has to run COMMAND in a
 # copy of this worktree. Programs that talk to each other stay here, as the address of a machine belongs to what they write.
@@ -28,12 +32,39 @@ while [ $# -gt 0 ]; do case $1 in
     --since) since=$2; shift 2 ;;
     --note) note=$2; shift 2 ;;
     --there) there=1; shift ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set /s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) parts+=("$1"); shift ;;
 esac; done
-if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example programs c refused offline tests ${suites:+suites}); fi
+if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example programs c refused offline cases tests ${suites:+suites}); fi
 [ -n "$there" ] || rm -rf "$out"
 mkdir -p "$out"
+
+# The first of the folders that are written to which has no room left; nothing else says it as plainly, and then every part fails
+# in words of its own.
+full() {
+    local where free files all
+    for where in "$TMPDIR" "$out" /tmp; do
+        read -r free files all < <(df --output=avail,iavail,itotal "$where" 2>/dev/null | tail -1)
+        if [ "${free:-0}" -lt 20000 ] || { [ "${all:-0}" -gt 0 ] && [ "$files" -lt 200 ]; }; then
+            echo "$where"
+            return 0
+        fi
+    done
+    return 1
+}
+export TMPDIR=${TMPDIR:-$HOME/.cache/blinkrun/tmp}
+mkdir -p "$TMPDIR"
+if where=$(full); then echo "BAD room      no room for files in $where: nothing was run"; exit 1; fi
+# There, where a worktree has a TMPDIR of its own and does one thing at a time, a round that is stopped has no time to clean up.
+[ -z "$there" ] || rm -rf "${TMPDIR:?}"/*
+TMPDIR=$(mktemp -d "$TMPDIR/whole.XXXXXX") || exit 1
+# Ends what this started and is still there: first those that would start more.
+below() { local one; for one in $(pgrep -P "$1"); do echo "$one"; below "$one"; done; }
+# shellcheck disable=SC2046
+stop() { kill $(below $$) 2>/dev/null; wait; }
+trap 'rm -rf "$TMPDIR"' EXIT
+trap 'stop; exit 130' INT
+trap 'stop; exit 143' TERM HUP
 swift=$root/packages/swift/kova-out/release
 ios=$root/packages/ios/kova-out/release/ios
 
@@ -68,7 +99,10 @@ part() {
         python3 packages/ios/tools/embed.py
         cmp "$out/library.c" packages/ios/library.c ;;
     types) "$swift/check" --lib=ios/lib --lib=ios/modules ;;
-    example) BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-4}" --output "$out/example"
+    example)
+        # What no test calls is never made, so that its types are looked at by themselves.
+        "$ios" check ios/example >"$out/example-types.log" 2>&1 || { tail -30 "$out/example-types.log"; return 1; }
+        BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-8}" --output "$out/example"
         local code=$?
         counted "$out/example.log" "$out/example" && return $code ;;
     programs)
@@ -77,11 +111,22 @@ part() {
         local again
         again=$(sed -n 's/^=== //p' "$out/programs.log")
         [ "$(wc -w <<<"$again")" -le 5 ] || return 1
-        # shellcheck disable=SC2086
-        SWIFT=$swift/swift JOBS=1 packages/swift/tools/programs.sh $again && echo "0 differ, but only the second time: "$again ;;
+        for _ in 1 2 3; do
+            sleep 2
+            # shellcheck disable=SC2086
+            SWIFT=$swift/swift JOBS=1 packages/swift/tools/programs.sh $again && echo "0 differ, but not at once: "$again && return 0
+        done
+        return 1 ;;
     c) CC=$swift/cc packages/swift/tools/programs-c.sh ;;
     refused) IN=$swift packages/swift/tools/refused.sh ;;
     offline) SWIFT=$swift/swift CC=$swift/cc packages/swift/tools/offline.sh ;;
+    cases)
+        local code=0
+        for one in Foundation Regex; do
+            echo "== $one"
+            SWIFT=$swift/swift OUT=$out/cases-$one "ios/lib/$one/test.sh" || code=1
+        done
+        return $code ;;
     tests) for one in $PACKAGES; do
             echo "== $one"
             (cd "packages/$one" && kova check --release . && kova test .) || return 1
@@ -132,6 +177,7 @@ words() {
     example) grep -E '^  [0-9]+ (passed|failed|skipped|not ready)|of processor' "$log" | sed 's/^ *//' | paste -sd ';' | sed 's/;/; /g' ;;
     tests) awk '/^== /{name=$2} /^[0-9]+ tests: /{printf "%s%s %d of %d", comma, name, $3, $1; comma=", "}' "$log" ;;
     offline) tail -1 "$log" ;;
+    cases) awk '/^== /{name=$2} / that shouldn/{printf "%s%s %d lines, %d differ", comma, name, $1, $3; comma="; "}' "$log" ;;
     suites) grep 'packages, .* differ$' "$log" ;;
     speed) tail -1 "$log" ;;
     *) grep ' differ$' "$log" ;;
@@ -155,14 +201,15 @@ wrong() {
     example) sed -n '/ failed, by reason:/,$p; / not ready/p; /LOST/p' "$out/$1.log" ;;
     programs|c|refused) grep '^===' "$out/$1.log" ;;
     suites) grep -E 'is written down|LOST' "$out/$1.log" ;;
-    tests) grep -E '^fail|error\[' "$out/$1.log" ;;
+    cases) grep -E -A1 '[1-9][0-9]* of them not|ended with' "$out/$1.log" | grep -v '^--' ;;
+    tests) grep -A1 -E '^FAIL|error\[' "$out/$1.log" ;;
     esac | grep . || tail -5 "$out/$1.log"
 }
 
 # All parts of this machine; the first lines are theirs, as each ends.
 local_parts() {
     local one bad=0 pids=()
-    if wants 'types|programs|c|refused|offline'; then build swift swift cc check & pids+=($!); fi
+    if wants 'types|programs|c|refused|offline|cases'; then build swift swift cc check & pids+=($!); fi
     if wants 'example|suites|speed'; then build ios ios & pids+=($!); fi
     for one in "${pids[@]+"${pids[@]}"}"; do wait "$one" || { echo "BAD build     see kova-out/whole/build-*.log"; grep -h -m5 'error' "$out"/build-*.log; return 1; }; done
     pids=()
@@ -197,10 +244,13 @@ else
         return 1
     }
     pids=()
+    # Tests of the packages read fonts/ (docs/SUITES.md), which git doesn't know and so isn't there: many pass without having looked.
     # shellcheck disable=SC2046
-    { away vps $(of 'example suites') & pids+=($!); away vps2 $(of 'types c refused tests') & pids+=($!); }
+    { away vps $(of 'example suites') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
     # shellcheck disable=SC2207
-    parts=($(of 'embedded programs offline'))
+    parts=($(of 'embedded programs offline tests'))
+    # The tests want some of this machine, too.
+    wants tests && export JOBS=${JOBS:-3}
     if [ ${#parts[@]} -gt 0 ]; then local_parts || bad=1; fi
     for one in "${pids[@]}"; do wait "$one" || bad=1; done
     parts=("${all[@]}")
@@ -225,5 +275,12 @@ END
         END {match(than, /[0-9.]+ MB\)( GROWN)?$/); program = substr(than, RSTART, RLENGTH); sub(/\).*/, "", program)
             gsub(/ \([^)]*\)/, "", than); print "| " date " | " note " | " tests " | " time " | " memory " | " program " | " than " |"}' "$out/example.log" >>$table
     tail -1 $table
+fi
+if [ $bad -ne 0 ]; then
+    if where=$(full); then
+        echo "BAD room      no room for files in $where: what is bad above may be so by that alone"
+    elif line=$(grep -hm1 -iE 'no space left on device|the disk is full' "$out"/*.log); then
+        echo "BAD room      no room for files while it ran, and there is some now: ${line:0:200}"
+    fi
 fi
 exit $bad

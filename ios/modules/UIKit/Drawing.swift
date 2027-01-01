@@ -24,6 +24,7 @@ extension NSAttributedString {
         HeldInk.room = CGRect(origin: p, size: t.size)
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
+            if let mode = line.ending, mode != .byClipping { cut(t, line, mode, room - line.x, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
             if n == t.lines.count - 1, t.truncated, mode != .byClipping { cut(t, line, mode, room, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
         }
@@ -62,8 +63,9 @@ extension NSAttributedString {
         write(Array(string.utf16), range, t, end: stop, p.x, p.y, usual, ink, tint, line, into: list)
     }
     /// A part of one line of a text view, on its baseline. A background has been drawn before.
-    @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, room: CGFloat, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
-        if t.truncated, line.range == t.lines.last?.range { return cut(t, line, .byTruncatingTail, room, p, .bare, .color(.black), nil, into: list) }
+    @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, room: CGFloat, mode: NSLineBreakMode, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
+        let last = t.truncated && line.range == t.lines.last?.range
+        if let mode = line.ending ?? (last ? mode : nil), mode != .byClipping { return cut(t, line, mode, room - line.x, p, .bare, .color(.black), nil, into: list) }
         let units = Array(string.utf16)
         var at = range.lowerBound
         while at < range.upperBound {

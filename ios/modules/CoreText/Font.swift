@@ -229,14 +229,17 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public func advance(_ letter: UInt32, then next: UInt32) -> CGFloat { next == 0xFE0F && letter > 0x20 ? lock.withLock { picture.advance } : advance(letter) }
     /// How far the pen goes on for a letter.
     public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter); known[letter] = w; return w } }
+    /// What only says something of the letters around it: joiners, soft hyphens, marks of direction. No font shows it.
+    private static func isUnseen(_ c: UInt32) -> Bool { c == 0xAD || c == 0x61C || c >= 0x200B && ((0x200B...0x200F).contains(c) || (0x202A...0x202E).contains(c) || (0x2060...0x206F).contains(c) || (0xFE00...0xFE0F).contains(c) || c == 0xFEFF || (0xE0000...0xE01FF).contains(c)) }
     private func freshAdvance(_ c: UInt32) -> CGFloat {
+        if Self.isUnseen(c) { return 0 }
         if let file, let g = glyph(c), !file.widths.isEmpty, let cut { return CGFloat(cut.width(g)) * size / CGFloat(file.unitsPerEm) }
         if !isSystem, let other = rest.first(where: { !$0.isSystem && $0.has(c) }) { return other.advance(c) }
         if let w = face?.advance(c) { return w * size }
         if let one = instead(c) { return one.advance(c) }
         if file == nil, (0x30...0x39).contains(c), c != 0x30, features.contains("tnum") { return freshAdvance(0x30) }
         // What joins the letter before it, or says how to show it, has no width of its own.
-        if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x200B...0x200F).contains(c) || (0xFE00...0xFE0F).contains(c) || (0x1F3FB...0x1F3FF).contains(c) || c == 0x2060 || c == 0xFEFF || (0xE0000...0xE01FF).contains(c) || c < 0x20 { return 0 }
+        if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x1F3FB...0x1F3FF).contains(c) || c < 0x20 { return 0 }
         if isPicture(c) { return picture.advance }
         let sign = c >= Signs.first && c < 0x2C00 ? (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] : 0
         if isMono, c < 0x2E80 { return sign != 0 ? CGFloat(sign) / 16_384 * size : size * 1266 / 2048 }

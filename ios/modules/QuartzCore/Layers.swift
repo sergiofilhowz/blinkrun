@@ -278,26 +278,29 @@ extension CALayerDelegate {
     open func add(_ animation: CAAnimation, forKey key: String?) {
         let own = animation.copied()
         if own.duration == 0 { own.duration = CATransaction.animationDuration() }
-        if own.timingFunction == nil, !(own is CASpringAnimation), let f = CATransaction.animationTimingFunction() { own.timingFunction = f }
-        if own.beginTime == 0 { own.beginTime = clock(Frame.time); Frame.fresh.append((self, own)) }
+        if own.timingFunction == nil, own.meter == nil, !(own is CASpringAnimation), let f = CATransaction.animationTimingFunction() { own.timingFunction = f }
+        let now = Frame.time
+        if own.beginTime == 0 { own.beginTime = clock(now); if clock(now + 1) != own.beginTime { Frame.fresh.append((self, own)) } }
         var key = key
         if let t = own as? CATransition {
             if t.type != .fade { unready("a CATransition of the type \(t.type.rawValue)") as Void }
             key = kCATransition
             if t.before == nil { t.before = DisplayList(); write(into: t.before!, scale: Self.lastScale) }
         }
+        own.tally?.lands()
         if let key { stop { $0 == key } }
         animations.append((key ?? UUID().uuidString, own))
+        own.meter?.holds(self, animations.last!.key)
         CATransaction.waits(left(own) ?? 0)
         own.delegate?.animationDidStart(own)
         watch(own)
     }
     /// The seconds until an animation is over, if ever.
     private func left(_ a: CAAnimation) -> Double? {
-        guard a.speed != 0, a.whole < 1e7 else { return nil }
-        let end = a.whole / Double(a.speed) + a.beginTime, now = Frame.time
-        // A clock that stands never comes to it.
-        guard clock(now + 1) != clock(now) else { return nil }
+        guard a.speed != 0, a.whole < 1e7, a.meter == nil else { return nil }
+        let now = Frame.time, on = clock(now + 1) - clock(now), end = on < 0 ? a.beginTime : a.whole / Double(a.speed) + a.beginTime
+        // A clock that stands never comes to it, and one that goes back comes to where it began.
+        guard on != 0 else { return nil }
         return max(0, unclock(end) - now)
     }
     private func watch(_ a: CAAnimation) {
@@ -305,17 +308,18 @@ extension CALayerDelegate {
         nonisolated(unsafe) let a = a
         Frame.after(wait) { [weak self] in self?.end(a) }
     }
-    private func watchAll() { for (_, a) in animations { watch(a) } }
+    private func watchAll() { guard speed != 0 else { return }; for (_, a) in animations { watch(a) }; for l in sublayers ?? [] { l.watchAll() } }
     private func end(_ a: CAAnimation) {
         guard animations.contains(where: { $0.animation === a }), !told.contains(ObjectIdentifier(a)), let left = left(a) else { return }
         if left > 0.001 { return watch(a) }
         if a.isRemovedOnCompletion { animations.removeAll { $0.animation === a } } else { told.insert(ObjectIdentifier(a)) }
         a.delegate?.animationDidStop(a, finished: true)
+        a.tally?.leaves(true)
     }
     private func stop(_ which: (String) -> Bool) {
         let gone = animations.filter { which($0.key) }
         animations.removeAll { which($0.key) }
-        for (_, a) in gone where told.remove(ObjectIdentifier(a)) == nil { a.delegate?.animationDidStop(a, finished: false) }
+        for (_, a) in gone where told.remove(ObjectIdentifier(a)) == nil { a.delegate?.animationDidStop(a, finished: false); a.tally?.leaves(false) }
     }
     open func removeAnimation(forKey key: String) { stop { $0 == key } }
     open func removeAllAnimations() { stop { _ in true } }
@@ -340,6 +344,7 @@ extension CALayerDelegate {
         // A view's own way of coming and going is another one.
         if key == "hidden", delegate != nil { return }
         guard !Self.isQuiet, delegate != nil || isSeen, !CATransaction.disableActions(), let action = action(forKey: key), !(action is NSNull) else { return }
+        (action as? CAAnimation)?.meter?.changes(self, key, from: old)
         if let a = action as? CABasicAnimation, a.isAdditive, a.fromValue == nil, let old, let new = shown(key) {
             // What it is short of where it is to be goes away little by little, whatever else moves it at the same time.
             for (key, from, none) in Self.short(key, old, new) {

@@ -1,0 +1,143 @@
+import std
+import std::time
+import swiftc::run
+
+// Of the processes that run tests one is followed: what it makes of the program is made here too,
+// so that all that are begun later have it. Without it each would make the same thousands of
+// functions by itself, those that open the app before all.
+
+struct Lead {
+    // The process
+    pid: i32,
+    lesson: run::Lesson,
+    is_app: bool,
+    // When it last told of something
+    heard: std::Instant,
+    since: std::Instant,
+    // There is more to learn from it than was learned.
+    ahead: bool,
+    over: bool,
+}
+
+// Who is begun while the lead is still busy learns nothing for the others.
+const QUIET: std::Duration = 100ms
+
+// An app that hasn't made anything for so long is open.
+const RESTS: std::Duration = 30ms
+
+// Nobody waits for longer than that for the first one to have shown what all need.
+const PATIENCE: std::Duration = 2s
+
+// So many nanoseconds are spent on learning before the workers are looked at again.
+const TURN: u64 = 3_000_000
+
+// What the process that is begun next is to tell by, if it is the one to be followed from now on.
+fn (round: mut Round)->next_lesson(io: std::Io) ?run::Lesson {
+    if !round.learns {
+        return null
+    }
+    if round.lead != null {
+        let quiet: bool = time::monotonic(io) - round.lead.heard >= QUIET
+        if round.lead.ahead || !(round.lead.over || quiet) {
+            return null
+        }
+        round->leave_lead()
+    }
+    return run::Lesson.open()
+}
+
+fn (round: mut Round)->leave_lead() {
+    if round.lead != null {
+        if round.lead.is_app {
+            round.knows_app = true
+        } else {
+            round.knows_tests = true
+        }
+        round.lead.lesson.close()
+        round.lead = null
+    }
+}
+
+fn (round: mut Round)->follow(pid: i32, lesson: ?run::Lesson, is_app: bool, io: std::Io) {
+    if lesson == null {
+        return
+    }
+    lesson.keep()
+    let now: std::Instant = time::monotonic(io)
+    round.lead = Lead{
+        pid: pid,
+        lesson: lesson,
+        is_app: is_app,
+        heard: now,
+        since: now,
+        ahead: false,
+        over: false,
+    }
+}
+
+// Learns for a while. Whether there is more already.
+fn (round: mut Round)->learn(r: mut run::Runner, io: std::Io) bool {
+    if round.lead == null {
+        return false
+    }
+    let now: std::Instant = time::monotonic(io)
+    let before: u64 = round.lead.lesson.done
+    let how: run::Learned = r->learn(mut round.lead.lesson, TURN)
+    if round.lead.lesson.done != before {
+        round.lead.heard = now
+    }
+    round.lead.ahead = how == run::Learned.Some
+    let all: bool = how == run::Learned.All
+    let quiet: bool = all && now - round.lead.heard > RESTS
+    if round.lead.is_app {
+        round.knows_app = round.knows_app || quiet || now - round.lead.since > PATIENCE
+    } else {
+        for one in round.running {
+            if one.worker.pid == round.lead.pid && one.opened && all {
+                round.knows_tests = true
+            }
+        }
+        round.knows_tests = round.knows_tests || now - round.lead.since > PATIENCE
+    }
+    if how == run::Learned.Nothing || (all && round.lead.over) {
+        round->leave_lead()
+    }
+    return how == run::Learned.Some
+}
+
+// A process has ended: what it told is still here.
+fn (round: mut Round)->end_lead(pid: i32) {
+    if round.lead != null && round.lead.pid == pid {
+        round.lead.over = true
+    }
+}
+
+// Whether others are to wait until the first one has shown what all need.
+fn (round: Round).waits_for_lead(app: bool) bool {
+    if round.lead == null || round.lead.is_app != app {
+        return false
+    }
+    if app {
+        return !round.knows_app
+    }
+    return !round.knows_tests
+}
+
+// Rings when there is more to learn; below 0 when there is nobody to learn from.
+fn (round: Round).bell() i32 {
+    if round.lead == null {
+        return -1
+    }
+    return round.lead.lesson.bell
+}
+
+// For how many ms the workers may be left alone
+fn (round: Round).patience(more: bool) i32 {
+    if more {
+        return 0
+    }
+    if round.waits_for_lead(false) || round.waits_for_lead(true) {
+        return 10
+    }
+    return 200
+}

@@ -58,8 +58,9 @@ extension Font {
         var low = false, up = false
         for c in changes { if case .caps = c { (low, up) = (true, true) } else if case .lowerCaps = c { low = true } else if case .upperCaps = c { up = true } }
         guard low || up, let f = a[.font] as? UIFont else { return nil }
-        let m = NSMutableAttributedString(string: "\u{200B}", attributes: a)
+        let m = NSMutableAttributedString()
         var small = a
+        small[.tall] = f
         small[.font] = f.withSize(f.pointSize * 0.83)
         for c in s { let one = low && c.isLowercase || up && c.isUppercase; m.append(NSAttributedString(string: one ? c.uppercased() : String(c), attributes: one ? small : a)) }
         return m
@@ -106,18 +107,12 @@ extension EnvironmentValues {
     }
     /// The font that words have here, with what modifiers said of it.
     var words: UIFont { voice.all.uiKit(self) }
-    /// The language that words are cut in: that of the phone, if an app says no other.
-    var hyphens: String {
-        if let v = told["typesettingLanguage"], v.last as? Bool != false, let l = v.first as? Locale.Language { return l.maximalIdentifier }
-        return Self.language
-    }
-    private static let language = Locale.preferredLanguages.first ?? "en"
 }
 
 extension Text {
     /// The words with what each part looks like, where this environment holds.
     func attributed(_ e: EnvironmentValues) -> NSAttributedString {
-        var a: [NSAttributedString.Key: Any] = [.font: e.words, .hyphens: e.hyphens]
+        var a: [NSAttributedString.Key: Any] = [.font: e.words]
         if let k: CGFloat = e.told("kerning") { a[.kern] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("tracking") { a[.tracking] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("baselineOffset") { a[.baselineOffset] = NSNumber(value: Double(k)) }
@@ -183,6 +178,8 @@ extension Text {
                 var b = a
                 let own = run[AttributeScopes.SwiftUIAttributes.FontAttribute.self], i = run.inlinePresentationIntent ?? []
                 if own != nil || !i.isEmpty { b[.font] = Voice(font: own, weight: i.contains(.stronglyEmphasized) ? .bold : nil, italic: i.contains(.emphasized) ? true : nil, mono: i.contains(.code) ? true : nil).around(voice).all.uiKit(e) }
+                else if let f = run[AttributeScopes.UIKitAttributes.FontAttribute.self] { b[.font] = f }
+                if let l = run.languageIdentifier { b[.language] = l }
                 if let k = run[AttributeScopes.SwiftUIAttributes.KerningAttribute.self] { b[.kern] = NSNumber(value: Double(k)) }
                 if let k = run[AttributeScopes.SwiftUIAttributes.TrackingAttribute.self] { b[.tracking] = NSNumber(value: Double(k)) }
                 if let c = run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] { b[.foregroundColor] = UIColor(cgColor: c.resolve(in: e).cgColor) }
@@ -340,6 +337,11 @@ final class TextBox: Box {
     func plain(_ p: ProposedViewSize) -> CGSize {
         let l = laid(p), scale = env.displayScale
         var s = CGSize(width: l.wide, height: l.size.height)
+        // Lines that don't begin at the edge are as wide as from the first letter to the last, blanks that there is room for included. Letters that are wider than the room don't count beyond it.
+        if env.multilineTextAlignment != .leading, l.lines.count > 1, let w = p.width, w.isFinite {
+            let part: CGFloat = env.multilineTextAlignment == .center ? 0.5 : 1, all = l.lines.indices.map { i in let one = l.lines[i], x = max(0, (w - one.width) * part); return (x, min(w, x + (isFull(i, l) ? one.full : one.width))) }
+            s.width = max(s.width, all.map(\.1).max()! - all.map(\.0).min()!)
+        }
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
         if l.truncated, env.truncationMode != .tail, let w = p.width, case let (t, l) = drawn(p), let last = l.lines.last { s.width = max(l.lines.dropLast().map(\.width).max() ?? 0, t.ending(l, last, env.truncationMode == .head ? .byTruncatingHead : .byTruncatingMiddle, w, env.words).1.size.width) }
         if let least: Int = env.told("leastLines"), l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }

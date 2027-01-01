@@ -9,8 +9,7 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../programs/c"
 cc=${CC:-../../kova-out/dev/cc}
-out=${OUT:-$(mktemp -d)}
-mkdir -p "$out"
+. ../../tools/out.sh
 names=("$@")
 if [ $# -eq 0 ]; then
     for file in *.c; do names+=("${file%.c}"); done

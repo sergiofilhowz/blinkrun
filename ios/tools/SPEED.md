@@ -8,3 +8,4 @@ the program of the line above, both over the same tests at the same moment. Seco
 | 2027-01-01 13:59 | ios-stage-1 of January 1, 2027 | 247 | 22.7s | 115 MB | 28.9 MB | |
 | 2027-01-01 14:16 | store, text, uikit, net, data, actors, speed, ask, xctest | 254 | 33.4s | 117 MB | 29.1 MB | +2.2 % processor, -0.9 % memory, +0.7 % size |
 | 2027-01-01 14:32 | stage-1, apps, ask, net, uikit, xctest, symbols, graphics, text | 300 | 48.1s | 129 MB | 32.2 MB | +2.2 % processor, +5.1 % memory, +10.7 % size GROWN |
+| 2027-01-01 15:07 | pixels, actors, store, uikit, apps, speed, text, stage-1 | 354 | 41.8s | 137 MB | 34.4 MB | -56.1 % processor, +4.3 % memory, +6.8 % size GROWN |
