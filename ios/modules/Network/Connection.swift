@@ -139,12 +139,14 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 (name, port) = (u.host() ?? "", UInt16(u.port ?? (["wss", "https"].contains(u.scheme?.lowercased()) ? 443 : 80)))
                 path = (u.path(percentEncoded: true).isEmpty ? "/" : u.path(percentEncoded: true)) + (u.query(percentEncoded: true).map { "?" + $0 } ?? "")
             case .unix(let p): path = p
-            case .service: unready("a connection to a service that is known by its name")
+            case .service(let n, let t, _, _):
+                guard let o = _Nearby.find(n, t, until: until, stopped: { self.cancels }) else { try check(); throw posix(60) }
+                (name, port) = ("127.0.0.1", o.port)
             }
             if parameters.requiredLocalEndpoint != nil { unready("NWParameters.requiredLocalEndpoint for who calls") }
             var all = [_Address(raw: [1, 0] + Array(path.utf8) + [0])]
             if case .unix = endpoint {} else {
-                if NWPathMonitor.network.status != .satisfied, !isNear { throw posix(50) }
+                if NWPathMonitor.network.status != .satisfied, !isNear, name != "127.0.0.1" { throw posix(50) }
                 switch _addresses(of: name, v4: ip != .v6, v6: ip != .v4, until: until, stopped: { self.cancels }) {
                 case .failure(let e): try check(); throw _now(0) >= until ? posix(60) : NWError.dns(e == .tryAgain ? -65568 : -65554)
                 case .success(let found): all = found.map { var a = $0; a.port = port; return a }
@@ -486,17 +488,40 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
 
 public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable {
     public enum State: Equatable, Sendable { case setup, waiting(NWError), ready, failed(NWError), cancelled }
-    public struct Service: Equatable, Sendable { public let name: String?, type: String, domain: String?, txtRecord: Data?; public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: Data? = nil) { (self.name, self.type, self.domain, self.txtRecord) = (name, type, domain, txtRecord) } }
+    public struct Service: Equatable, Sendable {
+        public let name: String?, type: String, domain: String?
+        public var txtRecord: Data?, noAutoRename = false
+        public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: Data? = nil) { (self.name, self.type, self.domain, self.txtRecord) = (name, type, domain, txtRecord) }
+        public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord) { self.init(name: name, type: type, domain: domain, txtRecord: txtRecord.data) }
+        public var txtRecordObject: NWTXTRecord? { get { txtRecord.map { NWTXTRecord($0) } } set { txtRecord = newValue?.data } }
+    }
     public enum ServiceRegistrationChange: Equatable, Sendable { case add(NWEndpoint), remove(NWEndpoint) }
     public static let InfiniteConnectionLimit = Int.max
     public let parameters: NWParameters
-    public var service: Service?, serviceRegistrationUpdateHandler: (@Sendable (ServiceRegistrationChange) -> Void)?, stateUpdateHandler: (@Sendable (State) -> Void)?, newConnectionHandler: (@Sendable (NWConnection) -> Void)?
+    public var service: Service? { didSet { if offered != nil { offer(oldValue) } } }
+    public var serviceRegistrationUpdateHandler: (@Sendable (ServiceRegistrationChange) -> Void)?, stateUpdateHandler: (@Sendable (State) -> Void)?, newConnectionHandler: (@Sendable (NWConnection) -> Void)?
     /// How many more are taken: the others wait.
     public var newConnectionLimit = NWListener.InfiniteConnectionLimit { didSet { if stack != 0 { _wake(stack) } } }
     public private(set) var state = State.setup, port: NWEndpoint.Port?, queue: DispatchQueue?
     private static var made = 0
     private let number: Int
-    private var stack = 0, cancels = false
+    private var stack = 0, cancels = false, offered: UInt64? = 0, known: NWEndpoint?
+    /// Lets others find it, under the name that it gets for that.
+    private func offer(_ was: Service? = nil) {
+        if let was, let service, offered != 0, (was.name, was.type, was.domain) == (service.name, service.type, service.domain) { return _Nearby.change(offered!, text: [UInt8](service.txtRecord ?? Data([0]))) }
+        if offered != 0 { _Nearby.withdraw(offered!) }
+        if let known { queue!.async { self.serviceRegistrationUpdateHandler?(.remove(known)) } }
+        (offered, known) = (0, nil)
+        guard let service, state == .ready, _Offer.isNear(service.domain) else { return }
+        guard _Offer.isType(service.type) else { return become(.failed(.dns(-65540))) }
+        offered = _Nearby.offer(_Offer(name: service.name ?? _Offer.called, type: service.type, port: port!.rawValue, text: [UInt8](service.txtRecord ?? Data([0]))), renames: !service.noAutoRename) { [weak self] o in
+            guard let self else { return }
+            guard let o else { return become(.failed(.dns(-65548))) }
+            let e = NWEndpoint.service(name: o.name, type: o.type, domain: "local.", interface: nil)
+            known = e
+            queue!.async { self.serviceRegistrationUpdateHandler?(.add(e)) }
+        }
+    }
     public init(using p: NWParameters, on port: NWEndpoint.Port = .any) throws {
         NWListener.made += 1
         (parameters, self.port, number) = (p, port, NWListener.made)
@@ -508,18 +533,20 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
     public func cancel() {
         guard queue != nil, !cancels else { return }
         cancels = true
+        if offered != nil, offered != 0 { _Nearby.withdraw(offered!) }
+        offered = nil
         if stack != 0 { _wake(stack) } else { become(.cancelled) }
     }
     public func start(queue q: DispatchQueue) {
         guard queue == nil else { return }
         queue = q
         if parameters.tls != nil { unready("NWListener with TLS") }
-        if service != nil { unready("NWListener.service: a name that others find in the local net") }
         guard newConnectionHandler != nil else { return become(.failed(posix(22))) }
         let (f, e) = bound()
         if e != 0 { return become(.failed(posix(e))) }
         port = NWEndpoint.Port(integerLiteral: _ownAddress(f)!.port)
         become(.ready)
+        offer()
         stack = _spawn { [self] in
             if parameters.udp { hear(Hub(f)) } else { serve(f) }
             stack = 0

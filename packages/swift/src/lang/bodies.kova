@@ -2666,7 +2666,13 @@ fn (w: mut Program)->write(notes: []Note) {
                 }
                 let id: u32 = u32(w.picks.len())
                 w.picks->push(Pick{ decl: n.a, pack: n.b, base: n.c, next: 0, how: n.how })
-                if n.a != 0 && n.how != HOW_ITEM && !w.can_set(n.a) {
+                // (A path within the module can write whatever can be written by anybody in it.)
+                if (
+                    n.a != 0
+                    && n.how != HOW_ITEM
+                    && !w.can_set(n.a)
+                    && w.module_of(n.a) != w.module_of(w.s.ctx)
+                ) {
                     w.facts->of(n.node).flags |= FACT_SEALED
                 }
                 if w.facts.at(n.node).pick == 0 {

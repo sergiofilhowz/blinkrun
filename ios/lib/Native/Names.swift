@@ -43,6 +43,9 @@ private func hosts() -> [(_Address, [String])] {
     }
 }
 
+/// Names of the local net (`iPhone.local`) that programs of this machine go by, this one's too
+nonisolated(unsafe) public var _localNames: Set<String> = []
+
 public func _addresses(of host: String, v4: Bool = true, v6: Bool = true, until: UInt64 = .max, stopped: () -> Bool = { false }) -> Result<[_Address], _NameError> {
     if let a = _Address(host) { return .success([a]) }
     var name = host.lowercased()
@@ -52,6 +55,7 @@ public func _addresses(of host: String, v4: Bool = true, v6: Bool = true, until:
     if name == "localhost" || name.hasSuffix(".localhost") {
         return .success((v6 ? [_Address(v6: [UInt8](repeating: 0, count: 15) + [1])] : []) + (v4 ? [_Address(v4: [127, 0, 0, 1])] : []))
     }
+    if _localNames.contains(name) { return v4 ? .success([_Address(v4: [127, 0, 0, 1])]) : .failure(.unknown) }
     // Nobody is asked, and what this machine's own list says of its net isn't so for a phone without one.
     if _isOffline { return .failure(.unknown) }
     let known = hosts().filter { $0.1.contains(name) }.map(\.0).filter { $0.isV6 ? v6 : v4 }
