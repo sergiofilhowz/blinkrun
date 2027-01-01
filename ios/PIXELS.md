@@ -30,7 +30,7 @@ The program ends with code 86 and the name of what it was asked for. It never sh
 - Layers: `CATextLayer`, a layer whose y goes up, filters and compositing filters, a clip by a layer, transitions other than a fade, flips and curls, an animation of a key it doesn't know.
 - Text: letters of a material, `Font.width`, a path out of a string, `dynamicTypeSize`, more than 2048 different emoji in lines of CoreText.
 - SwiftUI: a view in a `Canvas`, the preview of an app's own menu, more than five tabs, a picture that is no symbol in a tab, the wheels of a timer, keyframes of a type of the app's, default toolbar items other than the search field.
-- Drag and drop works, but a picture of the screen can't be had while something is dragged: what goes with the finger isn't drawn.
+- Words that are dropped into a field are there at once; Apple's shows a second copy of them for a moment as the picture of them goes. The drag and drop delegates of a table stop the app.
 - The keyboard of emoji, writing by voice, some return keys, and in the menu over a selection what belongs to other apps: Look Up, Translate, Share….
 - Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
 - PDF and web pages, a second scene, a phone on its side, a `CGImage` with 16 bits a part.

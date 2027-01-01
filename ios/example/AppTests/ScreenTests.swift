@@ -76,6 +76,14 @@ import XCTest
         XCTAssertEqual(place("b"), CGRect(x: 145, y: 372, width: 110, height: 110))
     }
 
+    /// A slider is as high as its thumb in a list, and a little higher in a form.
+    func testASliderInARow() {
+        show(List { Slider(value: .constant(0.5)).background(Mark(name: "a")) })
+        XCTAssertEqual(place("a")?.height, 22)
+        show(Form { Slider(value: .constant(0.5)).background(Mark(name: "b")) })
+        XCTAssertEqual(place("b")?.height, 31)
+    }
+
     private struct Counting: View {
         @State private var count = 0
         let told: (Int) -> Void, given: (@escaping () -> Void) -> Void
@@ -153,7 +161,8 @@ import XCTest
         XCTAssertNotNil(place("off"))
         XCTAssertEqual(place("around")?.size, CGSize(width: 50, height: 50))
     }
-    /// A view is asked for its body again only when what it was given isn't the same.
+    /// A view is asked for its body again only when what it was given isn't the same. (Apple's asks also for an `any` or an array that is
+    /// made anew, which can't be seen.)
     func testAViewGivenTheSameIsNotAskedAgain() {
         final class Count { var n = 0 }
         struct Dog: Animal { var name = "Rex" }
@@ -227,6 +236,27 @@ import XCTest
         f.up()
         XCTAssertEqual(log, ["tap"])
     }
+    /// An app's own `==` may leave something out: what it leaves out is shown all the same.
+    func testWhatIsEqualOnlyByNameIsShownAgain() {
+        struct Row: Equatable { let id: Int; var name: String; static func == (a: Row, b: Row) -> Bool { a.id == b.id } }
+        final class Seen { var all: [String: String] = [:], set: ((String) -> Void)?, keep: ((String) -> Void)? }
+        struct One: View { let row: Row, seen: Seen; var body: some View { seen.all["one"] = row.name; return Text(row.name) } }
+        struct Many: View { let rows: [Row], seen: Seen; var body: some View { seen.all["many"] = rows[0].name; return Text(rows[0].name) } }
+        struct Outer: View {
+            let seen: Seen
+            @State private var name = "Rex"
+            @State private var kept = Row(id: 1, name: "Rex")
+            var body: some View {
+                seen.set = { name = $0 }; seen.keep = { kept.name = $0 }; seen.all["kept"] = kept.name
+                return VStack { Text(kept.name); One(row: Row(id: 1, name: name), seen: seen); Many(rows: [Row(id: 1, name: name)], seen: seen) }
+            }
+        }
+        let seen = Seen()
+        show(Outer(seen: seen))
+        seen.set?("Bob"); seen.keep?("Tom"); settle()
+        XCTAssertEqual(seen.all, ["one": "Bob", "many": "Bob", "kept": "Tom"])
+    }
+
     func testVoiceOverFindsAndPresses() throws {
         var bought = 0
         struct Screen: View { let buy: () -> Void; @State private var on = false; var body: some View { VStack { Text("Basket").accessibilityAddTraits(.isHeader); Button(action: buy) { Label("Buy", systemImage: "cart") }; Toggle("Express", isOn: $on); Text("secret").accessibilityHidden(true) } } }
@@ -289,14 +319,15 @@ import XCTest
         XCTAssertEqual(place("late")?.width, 100)
     }
 
+    private final class Made { nonisolated(unsafe) static var count = 0; let n: Int; init() { Made.count += 1; n = Made.count } }
+    private struct One: View { let k: Int; @State private var made = Made(); var body: some View { Text("\(k) \(made.n)") } }
+    private struct Ones: View { let k: Int; var body: some View { One(k: k); One(k: k) } }
     func testAStateIsMadeOnceTheViewShows() {
-        final class Made { nonisolated(unsafe) static var count = 0; let n: Int; init() { Made.count += 1; n = Made.count } }
-        struct One: View { let k: Int; @State private var made = Made(); var body: some View { Text("\(k) \(made.n)") } }
         _ = One(k: 0)
         XCTAssertEqual(Made.count, 0)
-        let v = show(VStack { One(k: 1); One(k: 1) })
+        let v = show(Ones(k: 1))
         XCTAssertEqual(Made.count, 2)
-        (window?.rootViewController as? UIHostingController<VStack<TupleView<(One, One)>>>)?.rootView = VStack { One(k: 2); One(k: 2) }
+        (window?.rootViewController as! UIHostingController<Ones>).rootView = Ones(k: 2)
         v.layoutIfNeeded()
         XCTAssertEqual(Made.count, 2)
     }
@@ -357,8 +388,9 @@ import XCTest
         log.set?(200); settle()
         XCTAssertTrue(log.shown.contains(200))
         XCTAssertFalse(log.shown.contains(500))
+        // Where the app itself sends it, the binding keeps what it says: only a finger changes that.
         scroll.contentOffset.y += 100; settle()
-        XCTAssertEqual(log.at, 202)
+        XCTAssertEqual(log.at, 200)
         XCTAssertGreaterThan(tall, 0)
     }
 
@@ -404,15 +436,16 @@ import XCTest
         XCTAssertNil(root.presentedViewController)
         hand.set?(true); settle()
         let sheet = try XCTUnwrap(root.presentedViewController)
-        sheet.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
         XCTAssertEqual(hand.seen, ["in"])
         let done = (sheet.view.accessibilityElements as? [NSObject])?.first
         XCTAssertEqual(done?.accessibilityLabel, "Done")
         XCTAssertEqual(done?.accessibilityActivate(), true); settle()
-        XCTAssertNil(root.presentedViewController)
-        // It is seen until it is under the screen.
+        // It is there until it is under the screen.
+        XCTAssertTrue(root.presentedViewController === sheet)
         XCTAssertEqual(hand.gone, 0)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
+        XCTAssertNil(root.presentedViewController)
         XCTAssertEqual(hand.gone, 1)
         XCTAssertEqual(hand.seen, ["in", "out"])
     }

@@ -290,7 +290,26 @@ extension UINavigationControllerDelegate {
     public func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) {}
 }
 @MainActor @preconcurrency open class UINavigationController: UIViewController {
-    private var all: [UIViewController] = [] { didSet { for c in oldValue where !all.contains(c) { c.viewIfLoaded?.removeFromSuperview(); c.removeFromParent() }; for c in all where c.parent !== self { addChild(c) }; show() } }
+    private var all: [UIViewController] = [] {
+        didSet {
+            let v = viewIfLoaded as? Screens
+            for c in oldValue where !all.contains(c) { c.willMove(toParent: nil); c.moving = false; if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } }
+            for c in all where c.parent !== self { addChild(c); c.moving = true; if c !== all.last { c.moved() } }
+            // The next layout shows who is the last then.
+            if let v { v.isDue = true; v.setNeedsLayout() }
+        }
+    }
+    override var tellsFirst: Bool { true }
+    /// The first one is told of as this one comes itself.
+    override func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void {
+        let there = super.coming(moves, enters: enters)
+        guard !toldFirst, let c = topViewController else { return there }
+        toldFirst = true
+        delegate?.navigationController(self, willShow: c, animated: moves)
+        delegate?.navigationController(self, didShow: c, animated: moves)
+        return there
+    }
+    fileprivate var toldFirst = false
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
     open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
@@ -311,20 +330,22 @@ extension UINavigationControllerDelegate {
     private func turn(_ animated: Bool, back: Bool, _ change: () -> Void) {
         let v = viewIfLoaded as? Screens
         if animated { v?.keep(back: back) }
+        else { v?.kept = nil }
         change()
-        v?.kept = nil
     }
     @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard all.count > 1 else { return nil }; var last: UIViewController?; turn(animated, back: true) { last = all.removeLast() }; return last }
     @discardableResult open func popToRootViewController(animated: Bool) -> [UIViewController]? { guard all.count > 1 else { return nil }; let gone = Array(all.dropFirst()); turn(animated, back: true) { all = [all[0]] }; return gone }
     @discardableResult open func popToViewController(_ c: UIViewController, animated: Bool) -> [UIViewController]? { guard let i = all.firstIndex(of: c) else { return nil }; let gone = Array(all.dropFirst(i + 1)); turn(animated, back: true) { all = Array(all.prefix(i + 1)) }; return gone }
     open override func viewDidLoad() { super.viewDidLoad(); show() }
-    private func show() { guard let v = viewIfLoaded as? Screens else { return }; navigationBar.setItems(all.map(\.navigationItem), animated: false); v.show(topViewController) }
+    fileprivate func show() { guard let v = viewIfLoaded as? Screens else { return }; v.isDue = false; navigationBar.setItems(all.map(\.navigationItem), animated: false); v.show(topViewController) }
 
     /// The controller's view with the bars over it.
     private final class Screens: UIView {
         private unowned let own: UINavigationController
         private let room = Panel()
-        private weak var shown: UIViewController?
+        private(set) weak var shown: UIViewController?
+        /// Another one is to be shown with the next layout.
+        var isDue = false
         init(_ c: UINavigationController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.navigationBar); addSubview(c.toolbar) }
         required init?(coder: NSCoder) { unready() }
         /// The bar at the bottom is there even if nobody sees it.
@@ -355,28 +376,33 @@ extension UINavigationControllerDelegate {
             turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }
         }
         func show(_ c: UIViewController?) {
-            guard shown !== c else { return }
             let turn = kept, moves = turn != nil
-            (kept, self.turn) = (nil, turn)
-            if let c { own.delegate?.navigationController(own, willShow: c, animated: moves) }
-            let left = shown?.parts(moves)
-            shown?.viewIfLoaded?.removeFromSuperview()
+            kept = nil
+            guard shown !== c else { return }
+            self.turn = turn
+            let was = shown, left = was?.parts(moves)
+            was?.viewIfLoaded?.removeFromSuperview()
             shown = c
-            if let turn { turn.swing.after { left?() } } else { left?() }
-            setNeedsLayout()
-            guard let c else { return }
-            c.view.frame = bounds
-            c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            layoutIfNeeded()
-            room.addSubview(c.view)
-            if window != nil { c.appear(moves, turn?.swing.lasts ?? 0) }
-            guard let turn else { own.delegate?.navigationController(own, didShow: c, animated: false); return }
+            lay()
+            var there: (() -> Void)?
+            if let c {
+                c.view.frame = room.bounds
+                c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
+            }
+            let told = own.seen
+            func done() {
+                left?()
+                if was?.moving == false { was?.moved() }
+                there?()
+                if let c, told { own.toldFirst = true; own.delegate?.navigationController(own, didShow: c, animated: moves) }
+            }
+            guard let turn else { return done() }
             (room.layer.away, own.navigationBar.layer.away) = (true, true)
             setNeedsDisplay()
             turn.swing.after { [weak self] in
-                guard let self else { return }
-                own.delegate?.navigationController(own, didShow: c, animated: true)
-                guard self.turn?.swing.from == turn.swing.from else { return }
+                done()
+                guard let self, self.turn?.swing.from == turn.swing.from else { return }
                 self.turn = nil
                 (room.layer.away, own.navigationBar.layer.away) = (false, false)
                 setNeedsDisplay()
@@ -384,6 +410,9 @@ extension UINavigationControllerDelegate {
         }
         override func layoutSubviews() {
             super.layoutSubviews()
+            if isDue { own.show() } else { lay() }
+        }
+        private func lay() {
             let safe = safeAreaInsets, bar = own.navigationBar, low = own.toolbar!
             bar.isHidden = own.isNavigationBarHidden
             low.isHidden = own.isToolbarHidden

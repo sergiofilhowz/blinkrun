@@ -213,7 +213,7 @@ final class Stage: UIView {
     /// It goes, and is out of the window once it is away.
     func leaves(now: Bool = false, _ done: @escaping () -> Void) {
         isUserInteractionEnabled = false
-        guard !now, window != nil, way == .sheet || way == .question || atTip != nil else { shown?.viewIfLoaded?.removeFromSuperview(); below?.covered(by: nil, nil); removeFromSuperview(); return DispatchQueue.main.async { done() } }
+        guard !now, window != nil, way == .sheet || way == .question || atTip != nil else { below?.covered(by: nil, nil); done(); return removeFromSuperview() }
         if way == .popover || isBalloon, let small = atTip {
             let s = Swing.burst
             (swing, goes) = (s, true)

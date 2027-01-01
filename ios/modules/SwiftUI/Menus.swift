@@ -36,6 +36,17 @@ extension Node {
         Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed, margin: low ? 28 : 16, lift: lift, lifted: held.map { f in { f()?.spoken() ?? [] } }) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { own.end() } } }
     }
 }
+extension Marked {
+    /// Opens the menu that it gives. In a list it is the whole row that is held.
+    func menuOpens(_ row: RowBox?) -> () -> Void {
+        let own = values[0] as! any View
+        if values.count > 1 { unready("the preview of a menu that an app makes") as Void }
+        return { [weak self, weak list = row?.node as? ListNode, key = row?.key] in
+            guard let n = self?.node else { return }
+            n.open(own, held: { [weak n] in key == nil ? n?.boxes.first : list?.rows.first { $0.key == key } })
+        }
+    }
+}
 @MainActor enum MenuReader {
     static weak var away: Node? { didSet { oldValue?.host?.redrawn(); away?.host?.redrawn() } }
     private enum Found { case one(UIMenuElement), line }

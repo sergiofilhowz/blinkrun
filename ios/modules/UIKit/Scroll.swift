@@ -86,9 +86,12 @@ extension UIScrollViewDelegate {
     private var bars: ScrollBars?
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
+    /// Whether a finger has moved it since somebody last wanted to know.
+    @_spi(Modules) public var wentByHand = false
     @_spi(Modules) public internal(set) var going = Going.stands {
         didSet {
             guard going != oldValue else { return }
+            if going == .held || going == .coasts { wentByHand = true }
             if going == .held || going == .coasts { if bars == nil { bars = ScrollBars(self) }; bars?.show() } else { bars?.rest() }
             went(from: oldValue, to: going)
         }

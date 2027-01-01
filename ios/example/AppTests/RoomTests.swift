@@ -113,6 +113,48 @@ import XCTest
         XCTAssertEqual(said.count, 2)
         low.isHidden = true
     }
+    private final class Page: UIViewController {
+        var name = "", told: (String) -> Void = { _ in }
+        private func say(_ s: String) { told("\(name) \(s)" + (isBeingPresented ? " as it comes" : isBeingDismissed ? " as it goes" : "")) }
+        override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); say("will appear") }
+        override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); say("did appear") }
+        override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); say("will disappear") }
+        override func viewDidDisappear(_ a: Bool) { super.viewDidDisappear(a); say("did disappear") }
+    }
+    /// What goes over a screen and away again tells all of them in this order, and waits for what is on its way.
+    func testOneScreenOverAnother() {
+        var log: [String] = []
+        func page(_ n: String, _ s: UIModalPresentationStyle = .automatic) -> Page { let p = Page(); (p.name, p.told, p.modalPresentationStyle) = (n, { log.append($0) }, s); return p }
+        func wait(_ t: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: t)) }
+        let root = page("root"), inner = page("inner"), a = page("a", .fullScreen), b = page("b")
+        window.rootViewController = root
+        root.addChild(inner); root.view.addSubview(inner.view); inner.didMove(toParent: root)
+        window.makeKeyAndVisible()
+        wait(0.1)
+        log = []
+        // All that it is in is under it, and it is there for both of them.
+        inner.present(a, animated: false) { log.append("there") }
+        XCTAssertEqual(log, [])
+        XCTAssertTrue(root.presentedViewController === a && inner.presentedViewController === a && a.presentingViewController === root)
+        wait(0.1)
+        XCTAssertEqual(log, ["root will disappear", "inner will disappear", "a will appear as it comes", "a did appear as it comes", "root did disappear", "inner did disappear", "there"])
+        log = []
+        a.present(b, animated: true)
+        root.dismiss(animated: true) { log.append("gone") }
+        // It comes all the way, and then both go.
+        XCTAssertTrue(b.isBeingPresented && !a.isBeingDismissed)
+        wait(1.3)
+        XCTAssertEqual(log, ["b will appear as it comes", "b did appear as it comes", "b will disappear as it goes", "a will disappear as it goes", "root will appear", "inner will appear", "b did disappear as it goes", "root did appear", "inner did appear", "a did disappear as it goes", "gone"])
+        XCTAssertTrue(root.presentedViewController == nil && a.presentedViewController == nil && b.view.window == nil && a.view.window == nil)
+        log = []
+        root.present(a, animated: false); wait(0.1)
+        root.dismiss(animated: true); root.present(b, animated: false)
+        XCTAssertTrue(root.presentedViewController === a && a.isBeingDismissed)
+        wait(1)
+        XCTAssertTrue(root.presentedViewController === b)
+        window.isHidden = true
+        XCTAssertEqual(log.last, "b did appear as it comes")
+    }
     /// The app takes a sheet away while a finger pulls it: the finger has nothing any more, and the sheet goes all the same.
     func testASheetGoesAwayUnderAFinger() {
         window.rootViewController = UIViewController()
