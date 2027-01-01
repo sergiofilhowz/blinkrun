@@ -16,6 +16,13 @@
 @_native("rt.collate") func _collate(_ a: String, _ b: String, _ language: String, _ ignore: Int) -> Int
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
 @_native("rt.line_breaks") func _lineBreaks(_ at: Int, _ count: Int, _ into: Int) -> Int
+/// Of the time zones that come with blinkrun: 0 one by its name, as a file of the tz database, 1 all names, a line each, 2 the version.
+/// How long it is, and it is written if there is room for it.
+@_native("rt.zone") func _zone(_ what: Int, _ name: String, _ to: Int, _ room: Int) -> Int
+public func _zoneBytes(_ what: Int, _ name: String = "") -> [UInt8] {
+    let room = what == 1 ? 16384 : 8192
+    return [UInt8](unsafeUninitializedCapacity: room) { b, n in n = _zone(what, name, Int(bitPattern: b.baseAddress!), room) }
+}
 @_native("rt.host") func _host(_ kind: Int, _ at: Int, _ count: Int) -> Int
 @_native("rt.host_take") func _hostTake(_ to: Int)
 @_native("rt.script") func _script(_ kind: Int, _ at: Int, _ count: Int) -> Int

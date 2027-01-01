@@ -1,6 +1,5 @@
 // Dates: the zone comes first, a time value or the parts of a local time next.
 
-import std
 import std::math
 import text::date
 import text::utf16
@@ -16,9 +15,9 @@ fn read_time(text: String) f64 {
     return f64(i64.parse(text) ?? 0)
 }
 
-fn date_answers(kind: String, inputs: []String, io: std::Io) List<String> {
+fn date_answers(kind: String, inputs: []String) List<String> {
     var out = List<String>.new()
-    let zone: date::Zone = date::Zone.load(inputs[0], io) ?? date::Zone.utc()
+    let zone: date::Zone = date::Zone.named(inputs[0]) ?? date::Zone.utc()
     match kind {
         "date_utc" => {
             let t: f64 = read_time(inputs[1])
