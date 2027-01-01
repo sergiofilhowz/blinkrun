@@ -134,6 +134,14 @@ open class Bundle: NSObject, @unchecked Sendable {
         tables[k] = out
         return out
     }
+    private(set) lazy var worded = localizations.contains { l in _native_list("\(bundlePath)/\(l).lproj").contains { $0.hasSuffix(".strings") && $0 != "InfoPlist.strings" || $0.hasSuffix(".stringsdict") } }
+    func entry(_ k: String, _ name: String?, _ language: String?) -> Wording? {
+        switch table(name.map { $0.isEmpty ? "Localizable" : $0 } ?? "Localizable", language)[k] {
+        case let s as String: Wording(format: s, forms: [:])
+        case let d as [String: Any]: (d["NSStringLocalizedFormatKey"] as? String).map { Wording(format: $0, forms: d) }
+        default: nil
+        }
+    }
     open func localizedString(forKey k: String, value: String?, table name: String?) -> String {
         let t = table(name.map { $0.isEmpty ? "Localizable" : $0 } ?? "Localizable", nil)
         if let s = t[k] as? String { return s }
@@ -189,48 +197,8 @@ public func NSLocalizedString(_ key: String, tableName: String? = nil, bundle: B
 // MARK: String(localized:)
 
 extension String {
-    /// What is between the parts of a text to be translated, as its key has them: `%lld files`.
-    public struct LocalizationValue: ExpressibleByStringInterpolation, Equatable, Codable, Sendable {
-        var key: String
-        private var values: [String]
-        public init(_ s: String) { (key, values) = (s, []) }
-        public init(stringLiteral s: String) { self.init(s) }
-        public init(stringInterpolation i: StringInterpolation) { (key, values) = (i.key, i.values) }
-        public struct StringInterpolation: StringInterpolationProtocol {
-            var key = "", values: [String] = [], numbers: [Double?] = []
-            public init(literalCapacity: Int, interpolationCount: Int) { key.reserveCapacity(literalCapacity) }
-            public mutating func appendLiteral(_ s: String) { key += s.replacingOccurrences(of: "%", with: "%%") }
-            private mutating func add(_ spec: String, _ s: String) { key += spec; values.append(s) }
-            public mutating func appendInterpolation(_ s: String) { add("%@", s) }
-            public mutating func appendInterpolation<T: BinaryInteger>(_ v: T) { add("%lld", String(v)) }
-            public mutating func appendInterpolation(_ v: Double) { add("%lf", String(format: "%lf", v)) }
-            public mutating func appendInterpolation(_ v: Float) { add("%f", String(format: "%f", v)) }
-            public mutating func appendInterpolation<T: BinaryInteger>(_ v: T, specifier: String) { add(specifier, String(format: specifier, Int(v))) }
-            public mutating func appendInterpolation(_ v: Double, specifier: String) { add(specifier, String(format: specifier, v)) }
-            public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == String { add("%@", format.format(v)) }
-            public mutating func appendInterpolation<T>(_ v: T) { add("%@", "\(v)") }
-        }
-        func said(_ bundle: Bundle?, _ table: String?, _ value: String?) -> String {
-            let s = (bundle ?? .main).localizedString(forKey: key, value: value, table: table)
-            guard s.utf8.contains(37) else { return s }
-            // Each value takes the place of its mark, by order or by its number: `%2$@`.
-            var out = "", i = s.startIndex, next = 0
-            while i < s.endIndex {
-                guard s[i] == "%" else { out.append(s[i]); i = s.index(after: i); continue }
-                var j = s.index(after: i), digits = ""
-                if j < s.endIndex, s[j] == "%" { out += "%"; i = s.index(after: j); continue }
-                while j < s.endIndex, s[j].isNumber { digits.append(s[j]); j = s.index(after: j) }
-                var at = next
-                if j < s.endIndex, s[j] == "$", let n = Int(digits) { at = n - 1; j = s.index(after: j) } else { next += 1 }
-                while j < s.endIndex, !"@diuxXfFgGeEsc".contains(s[j]) { j = s.index(after: j) }
-                if at < values.count { out += values[at] }
-                i = j < s.endIndex ? s.index(after: j) : j
-            }
-            return out
-        }
-    }
-    public init(localized v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.said(bundle, table, nil) }
-    public init(localized k: StaticString, defaultValue v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = (bundle ?? .main).localizedString(forKey: "\(k)", value: v.said(nil, "\u{0}", nil), table: table) }
+    public init(localized v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.said(bundle, table, nil, locale) }
+    public init(localized k: StaticString, defaultValue v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.said(bundle, table, nil, key: "\(k)", locale) }
     public init(localized r: LocalizedStringResource) { self = r.said }
 }
 public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatable, Codable, Sendable, CustomLocalizedStringResourceConvertible {
@@ -241,7 +209,7 @@ public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatab
     public init(_ k: StaticString, defaultValue v: String.LocalizationValue, table: String? = nil, locale: Locale = .current, bundle: BundleDescription = .main, comment: StaticString? = nil) { (key, defaultValue, self.table, self.locale, self.bundle) = ("\(k)", v, table, locale, bundle) }
     public init(stringLiteral s: String) { self.init(String.LocalizationValue(s)) }
     public init(stringInterpolation i: String.LocalizationValue.StringInterpolation) { self.init(String.LocalizationValue(stringInterpolation: i)) }
-    var said: String { var b = Bundle.main; if case let .atURL(u) = bundle, let one = Bundle(url: u) { b = one }; return key == defaultValue.key ? defaultValue.said(b, table, nil) : b.localizedString(forKey: key, value: defaultValue.said(nil, "\u{0}", nil), table: table) }
+    var said: String { var b = Bundle.main; if case let .atURL(u) = bundle, let one = Bundle(url: u) { b = one }; return defaultValue.said(b, table, nil, key: key, locale) }
     public var localizedStringResource: LocalizedStringResource { self }
 }
 public protocol CustomLocalizedStringResourceConvertible { var localizedStringResource: LocalizedStringResource { get } }
