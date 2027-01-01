@@ -206,7 +206,7 @@ import CoreGraphics
     private func passed() { let all = then; then = []; all.forEach { $0() } }
 
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
-        if covers == nil, let s = seeks ?? sequence(first: self as UIViewController, next: { $0.parent }).lazy.compactMap({ $0 as? UISearchController }).first(where: { _ in true }), s.isActive { return s.ends(completion) }
+        if covers == nil, let s = seeks ?? sequence(first: self as UIViewController, next: { $0.parent }).lazy.compactMap({ $0 as? UISearchController }).first(where: { _ in true }), s.isActive { return s.ends(atOnce: !animated, completion) }
         // What is over it, or else itself.
         guard let c = covers ?? presentingViewController?.over, let from = c.from else { completion?(); return }
         from.sends(c, animated, completion)

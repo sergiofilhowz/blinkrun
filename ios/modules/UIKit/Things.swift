@@ -55,10 +55,17 @@ final class AskedPiece: UIAccessibilityElement {
 @_spi(Modules) public enum Asked {
     /// A test asks, not somebody who hears the screen: what things are in is told too.
     @MainActor public static var isOn = false
+    /// What a test of the interface would find: how deep it is, its kind, what it says, and where it is
+    @MainActor public static func tree() -> [(depth: Int, kind: Kind, label: String, frame: CGRect)] {
+        var out: [(depth: Int, kind: Kind, label: String, frame: CGRect)] = []
+        func go(_ t: Thing, _ d: Int) { out.append((d, t.kind, t.label, t.frame)); for k in t.kids { go(k, d + 1) } }
+        go(Thing.app(), 0)
+        return out
+    }
 }
 
 @MainActor final class Thing {
-    let who: NSObject
+    var who: NSObject
     var kind = Kind.other, identifier = "", label = "", title = "", value: String?, placeholder: String?, frame = CGRect.zero, isEnabled = true, isSelected = false, hasFocus = false, isTurned = false, kids: [Thing] = []
     private init(_ w: NSObject) { who = w }
 
@@ -73,13 +80,21 @@ final class AskedPiece: UIAccessibilityElement {
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
     }
+    /// A row by itself, in its own room
+    static func told(of c: UITableViewCell) -> Thing {
+        ground = c
+        defer { ground = nil }
+        return of(c, true).first ?? Thing(c)
+    }
+    private static weak var ground: UIView?
     private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 } == true }
     /// It, or what is in it where it is nothing by itself.
     private static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
+        if let r = o as? FarRow { return [r.now(isNext: r.isNext)] }
         guard !isGone(o) else { return [] }
         let t = Thing(o), view = o as? UIView, part = (o as? UIResponder)?.part, traits = o.accessibilityTraits, reads = o.isAccessibilityElement
         t.kind = part?.kind ?? kind(view, traits, reads)
-        t.frame = part?.frame ?? (view.map { v in v.window.map { v.convert(v.bounds, to: $0) } ?? v.frame } ?? o.accessibilityFrame)
+        t.frame = part?.frame ?? (view.map { v in v.window.map { v.convert(v.bounds, to: $0) } ?? ground.map { v.convert(v.bounds, to: $0) } ?? v.frame } ?? o.accessibilityFrame)
         t.identifier = (o as? any UIAccessibilityIdentification)?.accessibilityIdentifier ?? part?.symbol ?? ""
         t.isEnabled = part?.isOn == true || enabled && !traits.contains(.notEnabled) && (o as? UIControl)?.isEnabled != false
         t.isSelected = traits.contains(.selected)
@@ -190,6 +205,7 @@ final class AskedPiece: UIAccessibilityElement {
     }
     /// Where a finger would be on it: its middle, or what shows of it.
     func hit() -> CGPoint? {
+        if who is FarRow { return nil }
         if let p = part?.point { return p }
         let whole = UIScreen.main.bounds
         var seen = frame.intersection(whole)
@@ -212,6 +228,7 @@ final class AskedPiece: UIAccessibilityElement {
     }
     /// Brings it to where it is seen.
     func reveal() -> Bool {
+        if let r = who as? FarRow { r.reveal(); return true }
         var up = (who as? UIView)?.superview ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView, did = false
         while let v = up {
             if let s = v as? UIScrollView {

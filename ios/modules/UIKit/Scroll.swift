@@ -67,8 +67,10 @@ extension UIScrollViewDelegate {
         // Only the ways it goes, but for a screen with bars, which are over it in any case.
         let safe = contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets, across = contentInsetAdjustmentBehavior == .always || contentSize.width > bounds.width || mainWay == .horizontal
         let down = contentInsetAdjustmentBehavior == .always || contentSize.height > bounds.height || alwaysBounceVertical || mainWay == .vertical || contentInsetAdjustmentBehavior == .automatic && underBars
-        return UIEdgeInsets(top: contentInset.top + (down ? safe.top : 0), left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + (down ? safe.bottom : 0), right: contentInset.right + (across ? safe.right : 0))
+        return UIEdgeInsets(top: contentInset.top + (down ? safe.top : 0), left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + max(down ? safe.bottom : 0, covered), right: contentInset.right + (across ? safe.right : 0))
     }
+    /// What of it the keys are over, where it makes room for them by itself
+    var covered: CGFloat = 0
     private var underBars: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController != nil } }; return false }
     /// What of the room around it goes with the content, as a large title does.
     @_spi(Modules) public var loose = UIEdgeInsets.zero
