@@ -654,10 +654,6 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
     }
     if wanted != 0 {
         let made: Val = m->cast(v, wanted)
-        if m->is_null(from) {
-            // As an optional of what it isn't, it is the `nil` that it stands for.
-            return m->some(made.as_type(to))
-        }
         return m->map_optional_to(made, to, out)
     }
     if m.is_class(from) && m.is_class(to) {

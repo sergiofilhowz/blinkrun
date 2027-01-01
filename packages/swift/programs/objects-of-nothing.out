@@ -1,0 +1,22 @@
+true true a
+true true true a true
+Optional(1)
+nil true
+true false false true
+(
+    "<null>",
+    1
+) true true
+true true
+{
+    a = "<null>";
+} true
+Optional([nil, Optional(1)]) nil nil
+(
+    "<null>"
+) true true
+(
+    "<null>",
+    2
+)
+exit 0

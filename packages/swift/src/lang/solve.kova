@@ -1021,6 +1021,7 @@ fn (w: mut Program)->run(con: u32) bool {
             let inner: u32 = w.unwrapped(a)
             if inner == 0 && a != T_ERROR {
                 into = w->optional(a)
+                w->cost(SC_OPTIONAL)
             }
             if (
                 inner != 0 && c.c != 0 && !w->has_named(w->head(inner), c.c) && w->has_named(a, c.c)

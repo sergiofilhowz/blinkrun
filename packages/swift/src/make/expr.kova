@@ -1776,6 +1776,13 @@ fn (m: mut Maker)->is_other(v: Val, type: u32) bool {
 
 // `T(…)`: `x.init(…)` where the type is known only while running.
 fn (m: mut Maker)->construct(r: Request, n: lang::Node, node: u32) Val {
+    if m->is_null(r.self_type) && m.w.decl(r.decl).count == 0 {
+        let only: u32 = m->null_object(m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT)))
+        if only != 0 {
+            let of: Request = Request.of(only, m->empty_pack(), 0, m.mark())
+            return m->call(of, vals([]), Val.nothing(lang::T_VOID)).as_type(r.self_type)
+        }
+    }
     var self: Val = Val.nothing(lang::T_VOID)
     let of: u32 = m->type_of_node(n.a)
     if m.is_class(r.self_type) && m.kind_of(of) == lang::Kd.Meta {
