@@ -20,7 +20,8 @@
         }
     }
     private static func wide<T: FixedWidthInteger>(_ n: T) -> Bool { T.bitWidth >= 64 }
-    var count: Double? { switch self { case .words: nil; case .whole(let n): Double(n); case .natural(let n): Double(n); case .real(let d): d; case .styled(_, let n): n.count } }
+    public var isWords: Bool { switch self { case .words, .styled: true; default: false } }
+    public var count: Double? { switch self { case .words: nil; case .whole(let n): Double(n); case .natural(let n): Double(n); case .real(let d): d; case .styled(_, let n): n.count } }
     /// As a mark has it, `%.1f`, in the signs of a language.
     public func said(_ mark: String, _ l: Locale?) -> String {
         let kind = mark.last ?? "@"
@@ -33,11 +34,22 @@
     }
 }
 
+extension String {
+    /// Whether there are letters in it that go from right to left.
+    @_spi(Modules) public var goesLeft: Bool { unicodeScalars.contains { let v = $0.value; return v >= 0x590 && (v <= 0x8FF || v >= 0xFB1D && v <= 0xFDFF || v >= 0xFE70 && v <= 0xFEFC || v >= 0x10800 && v <= 0x10FFF || v >= 0x1E800 && v <= 0x1EFFF) } }
+    /// Kept apart from what is around it, so that neither turns the other.
+    @_spi(Modules) public var isolated: String { "\u{2068}\(self)\u{2069}" }
+}
+
 /// What a table has for a key: words with marks, and for each name in them (`%#@files@`) the forms that go with a number.
 @_spi(Modules) public struct Wording {
     public enum Part { case own(String), value(Int, String) }
     let format: String, forms: [String: Any]
 
+    /// Whether some of it goes from right to left: words that are put into it are kept apart then.
+    public static func turns(_ all: [Part], _ values: [Between]) -> Bool {
+        all.contains { switch $0 { case .own(let s): s.goesLeft; case .value(let i, _): if i < values.count, values[i].isWords { values[i].said("%@", nil).goesLeft } else { false } } }
+    }
     /// Its words, and which value is between them with which mark.
     public func parts(_ values: [Between], _ l: Locale) -> [Part] { var next = 0; return cut(format, nil, &next, values, l) }
 
@@ -82,11 +94,11 @@ extension Bundle {
     /// The language that its words are in: the app's, or the one that a language's people would read.
     @_spi(Modules) public func tongue(_ l: Locale? = nil) -> String {
         guard let l, l.identifier != Locale.current.identifier else { return preferredLocalizations.first ?? developmentLocalization ?? "en" }
-        return Bundle.preferredLocalizations(from: localizations.filter { $0 != "Base" }, forPreferences: [l.identifier]).first ?? developmentLocalization ?? "en"
+        return language(for: l) ?? "en"
     }
     /// What the table of this name has for a key, in the app's language or in the one that a language's people would read; nil if nothing.
     @_spi(Modules) public func wording(_ key: String, _ table: String?, _ l: Locale? = nil) -> Wording? {
-        entry(key, table, l.flatMap { $0.identifier == Locale.current.identifier ? nil : Bundle.preferredLocalizations(from: localizations.filter { $0 != "Base" }, forPreferences: [$0.identifier]).first })
+        entry(key, table, l.flatMap { $0.identifier == Locale.current.identifier ? nil : language(for: $0) })
     }
 }
 
@@ -111,26 +123,30 @@ extension String {
         }
         /// In the words of a table, of this key or of another that stands for it; or in its own, if the table has none. `spoken`: in the language of
         /// the locale, as a resource is, and not only with its numbers.
-        private func parts(_ bundle: Bundle?, _ table: String?, _ other: String?, _ l: Locale, _ spoken: Bool) -> [Wording.Part] {
+        private func parts(_ bundle: Bundle?, _ table: String?, _ other: String?, _ l: Locale, _ spoken: Bool) -> ([Wording.Part], turns: Bool) {
             let found = (bundle ?? .main).wording(other ?? key, table, spoken ? l : nil)
-            if found == nil, plain { return [.own(key)] }
-            return (found ?? Wording(format: key, forms: [:])).parts(values.map(\.held), l)
+            if found == nil, plain { return ([.own(key)], false) }
+            let held = values.map(\.held), all = (found ?? Wording(format: key, forms: [:])).parts(held, l)
+            return (all, Wording.turns(all, held))
         }
+        private func said(_ i: Int, _ mark: String, _ l: Locale, _ turns: Bool) -> String { let s = values[i].held.said(mark, l); return turns && values[i].held.isWords ? s.isolated : s }
         func said(_ bundle: Bundle?, _ table: String?, _ value: String?, key other: String? = nil, _ l: Locale = .current, spoken: Bool = false) -> String {
-            parts(bundle, table, other, l, spoken).map { switch $0 {
+            let (all, turns) = parts(bundle, table, other, l, spoken)
+            return all.map { switch $0 {
             case .own(let s): s
-            case .value(let i, let mark): i < values.count ? values[i].held.said(mark, l) : ""
+            case .value(let i, let mark): i < values.count ? said(i, mark, l, turns) : ""
             } }.joined()
         }
         /// The same where the words go on to be read as Markdown, in which those of values have no part: letters that no text has stand for them.
         func marked(_ bundle: Bundle?, _ table: String?, key other: String? = nil, _ l: Locale, spoken: Bool = false) -> (String, [AttributedString.Filling]) {
             var out = "", all: [AttributedString.Filling] = []
-            for one in parts(bundle, table, other, l, spoken) {
+            let (parts, turns) = parts(bundle, table, other, l, spoken)
+            for one in parts {
                 switch one {
                 case .own(let s): out += s
                 case .value(let i, let mark) where i < values.count:
                     out.unicodeScalars.append(UnicodeScalar(AttributedString.firstPlace + UInt32(all.count))!)
-                    all.append(AttributedString.Filling(values[i].held.said(mark, l), values[i].held, i))
+                    all.append(AttributedString.Filling(said(i, mark, l, turns), values[i].held, i))
                 case .value: break
                 }
             }
