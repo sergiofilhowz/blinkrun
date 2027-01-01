@@ -1790,6 +1790,12 @@ static const uint8_t modules_EventKit_Things_swift[] = {
 static const uint8_t modules_EventKitUI_Controllers_swift[] = {
 #embed "../../ios/modules/EventKitUI/Controllers.swift"
 };
+static const uint8_t modules_FoundationModels_Content_swift[] = {
+#embed "../../ios/modules/FoundationModels/Content.swift"
+};
+static const uint8_t modules_FoundationModels_Session_swift[] = {
+#embed "../../ios/modules/FoundationModels/Session.swift"
+};
 static const uint8_t modules_GameController_GameController_swift[] = {
 #embed "../../ios/modules/GameController/GameController.swift"
 };
@@ -3487,6 +3493,8 @@ static const struct {
     {"modules/EventKit/Store.swift", modules_EventKit_Store_swift, sizeof modules_EventKit_Store_swift},
     {"modules/EventKit/Things.swift", modules_EventKit_Things_swift, sizeof modules_EventKit_Things_swift},
     {"modules/EventKitUI/Controllers.swift", modules_EventKitUI_Controllers_swift, sizeof modules_EventKitUI_Controllers_swift},
+    {"modules/FoundationModels/Content.swift", modules_FoundationModels_Content_swift, sizeof modules_FoundationModels_Content_swift},
+    {"modules/FoundationModels/Session.swift", modules_FoundationModels_Session_swift, sizeof modules_FoundationModels_Session_swift},
     {"modules/GameController/GameController.swift", modules_GameController_GameController_swift, sizeof modules_GameController_GameController_swift},
     {"modules/GameKit/GameKit.swift", modules_GameKit_GameKit_swift, sizeof modules_GameKit_GameKit_swift},
     {"modules/GameplayKit/Chance.swift", modules_GameplayKit_Chance_swift, sizeof modules_GameplayKit_Chance_swift},
