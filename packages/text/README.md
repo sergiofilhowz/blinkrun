@@ -113,6 +113,13 @@ They are written by scripts from public data in `.suites` and are not edited by 
 the machine's files are 3 MB. A zone is found by halves and only that one is unpacked. `tools/against/zones.sh` compares every change of each with what
 `zdump` says of the machine's.
 
+    python3 tools/locale_table.py <icu4c-78.3-data.zip, unpacked>/data <CLDR's common/supplemental/likelySubtags.xml> data/locales.bin
+
+`data/locales.bin` has what CLDR 48 says in its 246 languages and 909 places, for the Foundation of `ios/lib`: 3,069 KB, of which the names of languages are
+659 KB, those of time zones 538, money 497, units 474, countries 345, numbers and dates 184, lengths of time 126, other calendars 125, numbers in words 50, intervals 48
+and names of people 10. Each part of a language is packed by itself (Zstandard, with the same part of a language near to it as the dictionary) and unpacked when something
+of it is first asked for, in 0.1 to 1 ms; what is in it is found by halves. The tool's `patch` has what Apple's says otherwise, as it was measured.
+
 ## What is missing
 
 - **Words and lines in Thai, Lao, Khmer and Burmese, and words in Chinese and Japanese**: ICU cuts them with dictionaries, which

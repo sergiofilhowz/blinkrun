@@ -872,6 +872,9 @@ static const uint8_t lib_Foundation_DateComponentsFormatter_swift[] = {
 static const uint8_t lib_Foundation_DateFormatter_swift[] = {
 #embed "../../ios/lib/Foundation/DateFormatter.swift"
 };
+static const uint8_t lib_Foundation_DateIntervals_swift[] = {
+#embed "../../ios/lib/Foundation/DateIntervals.swift"
+};
 static const uint8_t lib_Foundation_DatePattern_swift[] = {
 #embed "../../ios/lib/Foundation/DatePattern.swift"
 };
@@ -926,8 +929,8 @@ static const uint8_t lib_Foundation_Locale_swift[] = {
 static const uint8_t lib_Foundation_LocaleNames_swift[] = {
 #embed "../../ios/lib/Foundation/LocaleNames.swift"
 };
-static const uint8_t lib_Foundation_LocaleTables_swift[] = {
-#embed "../../ios/lib/Foundation/LocaleTables.swift"
+static const uint8_t lib_Foundation_LocaleText_swift[] = {
+#embed "../../ios/lib/Foundation/LocaleText.swift"
 };
 static const uint8_t lib_Foundation_Markdown_swift[] = {
 #embed "../../ios/lib/Foundation/Markdown.swift"
@@ -949,6 +952,9 @@ static const uint8_t lib_Foundation_NumberFormatter_swift[] = {
 };
 static const uint8_t lib_Foundation_NumberText_swift[] = {
 #embed "../../ios/lib/Foundation/NumberText.swift"
+};
+static const uint8_t lib_Foundation_NumberWords_swift[] = {
+#embed "../../ios/lib/Foundation/NumberWords.swift"
 };
 static const uint8_t lib_Foundation_Objects_swift[] = {
 #embed "../../ios/lib/Foundation/Objects.swift"
@@ -2167,6 +2173,7 @@ static const struct {
     {"lib/Foundation/Date.swift", lib_Foundation_Date_swift, sizeof lib_Foundation_Date_swift},
     {"lib/Foundation/DateComponentsFormatter.swift", lib_Foundation_DateComponentsFormatter_swift, sizeof lib_Foundation_DateComponentsFormatter_swift},
     {"lib/Foundation/DateFormatter.swift", lib_Foundation_DateFormatter_swift, sizeof lib_Foundation_DateFormatter_swift},
+    {"lib/Foundation/DateIntervals.swift", lib_Foundation_DateIntervals_swift, sizeof lib_Foundation_DateIntervals_swift},
     {"lib/Foundation/DatePattern.swift", lib_Foundation_DatePattern_swift, sizeof lib_Foundation_DatePattern_swift},
     {"lib/Foundation/DateStyle.swift", lib_Foundation_DateStyle_swift, sizeof lib_Foundation_DateStyle_swift},
     {"lib/Foundation/Decimal.swift", lib_Foundation_Decimal_swift, sizeof lib_Foundation_Decimal_swift},
@@ -2185,7 +2192,7 @@ static const struct {
     {"lib/Foundation/Loading.swift", lib_Foundation_Loading_swift, sizeof lib_Foundation_Loading_swift},
     {"lib/Foundation/Locale.swift", lib_Foundation_Locale_swift, sizeof lib_Foundation_Locale_swift},
     {"lib/Foundation/LocaleNames.swift", lib_Foundation_LocaleNames_swift, sizeof lib_Foundation_LocaleNames_swift},
-    {"lib/Foundation/LocaleTables.swift", lib_Foundation_LocaleTables_swift, sizeof lib_Foundation_LocaleTables_swift},
+    {"lib/Foundation/LocaleText.swift", lib_Foundation_LocaleText_swift, sizeof lib_Foundation_LocaleText_swift},
     {"lib/Foundation/Markdown.swift", lib_Foundation_Markdown_swift, sizeof lib_Foundation_Markdown_swift},
     {"lib/Foundation/Measurement.swift", lib_Foundation_Measurement_swift, sizeof lib_Foundation_Measurement_swift},
     {"lib/Foundation/NSAttributedString.swift", lib_Foundation_NSAttributedString_swift, sizeof lib_Foundation_NSAttributedString_swift},
@@ -2193,6 +2200,7 @@ static const struct {
     {"lib/Foundation/Notifications.swift", lib_Foundation_Notifications_swift, sizeof lib_Foundation_Notifications_swift},
     {"lib/Foundation/NumberFormatter.swift", lib_Foundation_NumberFormatter_swift, sizeof lib_Foundation_NumberFormatter_swift},
     {"lib/Foundation/NumberText.swift", lib_Foundation_NumberText_swift, sizeof lib_Foundation_NumberText_swift},
+    {"lib/Foundation/NumberWords.swift", lib_Foundation_NumberWords_swift, sizeof lib_Foundation_NumberWords_swift},
     {"lib/Foundation/Objects.swift", lib_Foundation_Objects_swift, sizeof lib_Foundation_Objects_swift},
     {"lib/Foundation/Operation.swift", lib_Foundation_Operation_swift, sizeof lib_Foundation_Operation_swift},
     {"lib/Foundation/Paths.swift", lib_Foundation_Paths_swift, sizeof lib_Foundation_Paths_swift},
