@@ -334,7 +334,8 @@ import CoreGraphics
                 var end = way.isOlder || way.isNewer ? (at..<n).first { [10, 13, 0x2028, 0x2029].contains(units[$0]) } ?? n : n
                 if end < n { end += units[end] == 13 && end + 1 < n && units[end + 1] == 10 ? 2 : 1 }
                 switch way.cutting {
-                case .byWordWrapping where wrapped && spot > at && !way.byLetter: close(at, spot, spotWidth, indent, last: true)
+                // The only line of a label keeps the letters that fit.
+                case .byWordWrapping where wrapped && spot > at && !way.byLetter && !(way.isLabel && way.lines == 1): close(at, spot, spotWidth, indent, last: true)
                 case .byWordWrapping, .byCharWrapping: close(at, i, seen, indent, last: true)
                 case .byClipping:
                     // What begins past the edge stands at it.
