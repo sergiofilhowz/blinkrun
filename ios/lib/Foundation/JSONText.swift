@@ -73,6 +73,8 @@ final class JSONText {
         }
     }
     func digits(_ i: Int) -> String { String(decoding: bytes[range(i)], as: UTF8.self) }
+    /// One in hexadecimal that no `Int64` holds: Apple's makes no `Double` of it either.
+    func isHuge(_ i: Int) -> Bool { guard let r = written[i], bytes[r].contains(where: { $0 | 32 == 120 }) else { return false }; return int(i) == nil }
     /// Infinity or NaN, which only JSON5 has
     func odd(_ i: Int) -> Double? {
         guard kind(i) == JSONText.real else { return nil }
