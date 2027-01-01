@@ -1,10 +1,15 @@
-// AES (FIPS 197) with no tables, whose places in the cache would tell of the key: four blocks at
-// once, as eight planes, one for each bit of a byte. In a plane, block `k` has the 16 bits from 16
-// k on, one for each byte. `std::crypto` has AES in GCM, which is faster, and no more: this is for
-// what that doesn't do, a key of 192 bits, a nonce of another length, and single blocks.
+// AES (FIPS 197), by the processor's own instructions if it has them, and else with no tables,
+// whose places in the cache would tell of the key: four blocks at once, as eight planes, one for
+// each bit of a byte. In a plane, block `k` has the 16 bits from 16 k on, one for each byte.
+// `std::crypto` has AES in GCM, which is faster, and no more: this is for what that doesn't do, a
+// key of 192 bits, a nonce of another length, and single blocks.
+
+import swiftc::raw
 
 pub struct Aes {
-    // For each round, its key's planes, the same for the four blocks
+    // The key of each round, one after the other
+    words: List<u8>,
+    // None if the processor does it. For each round, its key's planes, the same for the four blocks
     rounds: List<[8]u64>,
 }
 
@@ -167,6 +172,10 @@ fn with_key(a: [8]u64, key: [8]u64) [8]u64 {
 
 // A key of 16, 24 or 32 bytes
 pub fn Aes.new(key: []u8) Aes {
+    let ready: List<u8> = raw::aes_keys(key)
+    if ready.len() > 0 {
+        return Aes{ words: own ready, rounds: List<[8]u64>.new() }
+    }
     let n: usize = key.len() / 4
     let count: usize = 4 * (n + 7)
     var words: List<u8> = key.clone()
@@ -198,11 +207,14 @@ pub fn Aes.new(key: []u8) Aes {
         }
         rounds->push(planes)
     }
-    return Aes{ rounds: own rounds }
+    return Aes{ words: own words, rounds: own rounds }
 }
 
 // Each block of `bytes` by itself, which are whole ones
 pub fn (a: Aes).blocks(bytes: []u8, back: bool) List<u8> {
+    if a.rounds.len() == 0 {
+        return raw::aes_apart(a.words, back, bytes)
+    }
     var out = List<u8>.new()
     let last: usize = a.rounds.len() - 1
     for piece in bytes.chunks(64) {
