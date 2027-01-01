@@ -48,6 +48,8 @@ import CoreGraphics
         configurationUpdateHandler?(self)
         isUpdating = false
     }
+    /// What it has on is made out as soon as it is somewhere.
+    open override func didMoveToSuperview() { super.didMoveToSuperview(); if superview != nil, look != nil { update() } }
     open var subtitleLabel: UILabel? { look?.more }
     open var contentEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
     public override init(frame: CGRect) { super.init(frame: frame); titleLabel?.font = .systemFont(ofSize: 18) }
@@ -76,7 +78,7 @@ import CoreGraphics
     open func titleColor(for s: State) -> UIColor? { colors[s] ?? colors[.normal] }
     open var currentTitle: String? { title(for: state) }
     open var currentImage: UIImage? { image(for: state) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? currentImage.flatMap { $0.accessibilityLabel ?? $0.symbolName.map(SymbolWords.low) }, nil, isEnabled ? .button : [.button, .notEnabled]) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? currentImage.flatMap { $0.accessibilityLabel ?? $0.symbolName.map(SymbolWords.low) }, look?.said.subtitle, ((isSelected ? [.button, .selected] : .button) as UIAccessibilityTraits).union(isEnabled ? [] : .notEnabled)) }
 
     open override var isEnabled: Bool { didSet { changed() } }
     open override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { changed() } } }
@@ -119,6 +121,7 @@ import CoreGraphics
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { update(); return look?.places(nil, wide: size.width > 0 ? size.width : .infinity).size ?? intrinsicContentSize }
     open override func tintColorDidChange() { super.tintColorDidChange(); changed() }
+    override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { titleLabel!.font.middle(traitCollection.displayScale) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { if let look { return look.paint(into: list) }; if let i = grounds[state] ?? grounds[.normal] { seen { i.write(into: list, in: bounds) } } }
 }

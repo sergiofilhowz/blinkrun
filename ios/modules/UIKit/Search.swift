@@ -90,7 +90,8 @@ extension UISearchBarDelegate {
         if clear < 1 { list.restore() }
     }
     open override var part: AskedPart? {
-        var p = AskedPart(.searchField, [leftView?.superview, rightView?.superview === self ? rightView : nil, wipe].compactMap { $0 === leftView?.superview ? leftView : $0 })
+        // By itself a test takes it for any other field.
+        var p = AskedPart(bar == nil ? .textField : .searchField, [leftView?.superview, rightView?.superview === self ? rightView : nil, wipe].compactMap { $0 === leftView?.superview ? leftView : $0 })
         (p.placeholder, p.hasFocus) = (prompted, isFirstResponder)
         return p
     }
@@ -292,6 +293,13 @@ final class EndButton: UIControl {
         let px = 1 / scale, line = traitCollection.userInterfaceStyle == .dark ? CGColor(red: 84 / 255, green: 84 / 255, blue: 88 / 255, alpha: 0.477) : CGColor(red: 60 / 255, green: 60 / 255, blue: 67 / 255, alpha: 0.113)
         if let c = barTintColor { list.fill(.rect(bounds), .color(Looks.ink(c, traitCollection))) }
         for y in hasScopes ? [0] : [0, bounds.height - px] { list.fill(.rect(CGRect(x: 0, y: y, width: bounds.width, height: px)), .color(line)) }
+    }
+
+    open override var part: AskedPart? {
+        guard place == .own else { return nil }
+        // What is behind it is a picture, and so is what is behind its scopes.
+        let bed = AskedPiece(self, .image, bounds, in: [])
+        return AskedPart(.other, hasScopes ? subviews.filter { $0 !== scopes } + [bed, AskedPiece(self, .image, CGRect(x: 0, y: bounds.height - 47, width: bounds.width, height: 47), in: []), scopes] : [bed] + subviews)
     }
 
     // MARK: What happens to it

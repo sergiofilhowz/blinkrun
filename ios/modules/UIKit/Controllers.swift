@@ -47,8 +47,9 @@ import CoreGraphics
     open var viewRespectsSystemMinimumLayoutMargins = true { didSet { viewIfLoaded?.layoutMarginsDidChange() } }
     open func didReceiveMemoryWarning() {}
     private(set) var seen = false
-    /// Tells its children before it is told itself, but for the first time that it comes.
+    /// Tells its children before it is told itself, but for the first time that it comes, unless it does so then too.
     var tellsFirst: Bool { false }
+    var tellsFirstAtOnce: Bool { false }
     private var cameOnce = false
     /// Its parent is taking it in, or letting it go, and says so once it is there, or away.
     var moving: Bool?
@@ -57,7 +58,7 @@ import CoreGraphics
     /// Says that it comes, `enters` being what puts its view into the window; and what is to be called once it is there.
     func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void {
         guard !seen else { enters(); return {} }
-        let late = tellsFirst && cameOnce
+        let late = tellsFirst && (cameOnce || tellsFirstAtOnce)
         (seen, cameOnce) = (true, true)
         _ = view
         var rest: [() -> Void] = []
@@ -123,6 +124,20 @@ import CoreGraphics
     private var over: UIViewController?
     private weak var from: UIViewController?
     /// The one that is over this one, or over one that this is in.
+    private var scrolled: [(edge: NSDirectionalRectEdge, view: () -> UIScrollView?)] = []
+    /// What the bars at these edges go with, where it isn't the one that they find.
+    open func setContentScrollView(_ s: UIScrollView?, for e: NSDirectionalRectEdge) {
+        scrolled = scrolled.compactMap { let left = $0.edge.subtracting(e); return left.isEmpty ? nil : (left, $0.view) } + (s == nil ? [] : [(e, { [weak s] in s })])
+        navigationController?.outermost.viewIfLoaded?.setNeedsLayout()
+    }
+    open func setContentScrollView(_ s: UIScrollView?) { setContentScrollView(s, for: [.top, .bottom]) }
+    open func contentScrollView(for e: NSDirectionalRectEdge) -> UIScrollView? { scrolled.first { $0.edge.contains(e) }?.view() }
+    open var splitViewController: UISplitViewController? { sequence(first: self as UIViewController) { $0.parent }.dropFirst().lazy.compactMap { $0 as? UISplitViewController }.first { _ in true } }
+    /// The nearest one that it is in and that has a way to show another one does it; else it lies over this one.
+    open func show(_ c: UIViewController, sender: Any?) {
+        if let p = sequence(first: self as UIViewController, next: { $0.parent }).dropFirst().first(where: { $0 is UINavigationController || $0 is UISplitViewController }) { p.show(c, sender: sender) } else { present(c, animated: true) }
+    }
+    open func showDetailViewController(_ c: UIViewController, sender: Any?) { if let s = splitViewController { s.showDetailViewController(c, sender: sender) } else { present(c, animated: true) } }
     open var presentedViewController: UIViewController? { over ?? parent?.presentedViewController }
     open var presentingViewController: UIViewController? { from ?? parent?.presentingViewController }
     open var isBeingPresented: Bool { passage == .comes }
@@ -150,6 +165,7 @@ import CoreGraphics
     }
     private func enters(_ c: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
         let window = view.window, moves = animated && UIView.areAnimationsEnabled && window?.isHidden == false
+        c.loadViewIfNeeded()
         var swing: Swing?
         // What fills the screen leaves nothing to be seen of this one.
         let left = c.hides ? parts(moves) : {}
@@ -220,12 +236,12 @@ import CoreGraphics
     open private(set) lazy var presentationController: UIPresentationController? = UIPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
-    open var title: String? { didSet { navigationController?.navigationBar.changed(); tabItem?.title = title } }
+    open var title: String? { didSet { navigationItem.said = nil; navigationController?.outermost.navigationBar.changed(); tabItem?.title = title } }
     private var tabItem: UITabBarItem?
     /// What its tab says. One that has nothing of its own says what the first of its screens does.
     open var tabBarItem: UITabBarItem! {
         get { if let tabItem { return tabItem }; if let c = (self as? UINavigationController)?.viewControllers.first { return c.tabBarItem }; let i = UITabBarItem(title: title, image: nil, tag: 0); tabItem = i; return i }
-        set { tabItem = newValue; tabBarController?.again() }
+        set { guard tabItem !== newValue else { return }; tabItem = newValue; tabBarController?.again() }
     }
     open var hidesBottomBarWhenPushed = false
     open private(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
@@ -266,7 +282,7 @@ import CoreGraphics
 @MainActor @preconcurrency open class UINavigationItem: NSObject {
     @_foreign public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }
     weak var owner: UIViewController?
-    func changed() { owner?.navigationController?.navigationBar.changed() }
+    func changed() { owner?.navigationController?.outermost.navigationBar.changed() }
     /// Where the field of a search is: at the bottom of the screen with the buttons there, or under the title.
     @_foreign public nonisolated enum SearchBarPlacement: Int, Sendable { case automatic, integrated, stacked, integratedCentered, integratedButton; public static let inline = Self.integrated }
     open var searchController: UISearchController? { didSet { guard searchController !== oldValue else { return }; oldValue?.item = nil; oldValue?.searchBar.place = .own; searchController?.item = self; changed() } }
@@ -288,7 +304,11 @@ import CoreGraphics
         if !n.isToolbarHidden, let all = c.toolbarItems, !all.isEmpty { return !all.contains { $0.isSeat } }
         return n.tabBarController != nil
     }
-    open var title: String? { didSet { changed() } }
+    /// That of its screen, unless it has one of its own
+    /// How much of the bar was folded away when it was last seen
+    var folded: CGFloat?
+    open var title: String? { get { said ?? owner?.title } set { said = newValue; changed() } }
+    fileprivate var said: String?
     open var titleView: UIView? { didSet { changed() } }
     /// What the button says that leads back to it
     open var backButtonTitle: String?

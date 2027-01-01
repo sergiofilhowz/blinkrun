@@ -461,6 +461,7 @@ extension UITextFieldDelegate {
     open var text: String? { get { words } set { words = newValue ?? ""; marked = nil; setNeedsLayout(); move(to: NSRange(location: words.utf16.count, length: 0)) } }
     open var attributedText: NSAttributedString? { get { NSAttributedString(string: words, attributes: defaultTextAttributes) } set { text = newValue?.string } }
     open var placeholder: String?, attributedPlaceholder: NSAttributedString?, font: UIFont? = .systemFont(ofSize: 17), textColor: UIColor? = .label, textAlignment = NSTextAlignment.natural, borderStyle = BorderStyle.none, defaultTextAttributes: [NSAttributedString.Key: Any] = [:], typingAttributes: [NSAttributedString.Key: Any]?, clearsOnBeginEditing = false, adjustsFontSizeToFitWidth = false, minimumFontSize: CGFloat = 0, adjustsFontForContentSizeCategory = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (font ?? .systemFont(ofSize: 17)).middle(traitCollection.displayScale) }
     open var clearButtonMode = ViewMode.never, leftView: UIView?, leftViewMode = ViewMode.never, rightView: UIView?, rightViewMode = ViewMode.never
     private var ownInput: UIView?, ownBar: UIView?

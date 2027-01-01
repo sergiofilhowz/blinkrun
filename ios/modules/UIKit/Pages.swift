@@ -52,7 +52,7 @@ extension UIPageViewControllerDelegate {
     private var now: UIViewController?, before: UIViewController?, after: UIViewController?, asked = (before: false, after: false)
     open var viewControllers: [UIViewController]? { now.map { [$0] } ?? [] }
     /// The one that a finger or the app brings, and what is to be said then.
-    private var coming: UIViewController?, there: (() -> Void)?, done: ((Bool) -> Void)?, byApp = false
+    private var coming: UIViewController?, there: (() -> Void)?, away: (() -> Void)?, done: ((Bool) -> Void)?, byApp = false
 
     open override func loadView() {
         let v = UIView(frame: UIScreen.main.bounds)
@@ -70,15 +70,23 @@ extension UIPageViewControllerDelegate {
     private var flat: Bool { navigationOrientation == .horizontal }
     private var turned: Bool { flat && (viewIfLoaded?.effectiveUserInterfaceLayoutDirection == .rightToLeft) }
 
+    override var tellsFirst: Bool { true }
+    override var tellsFirstAtOnce: Bool { true }
+    /// Its page is in its place by then, and comes with it.
+    override func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void { _ = view; arrange(); return super.coming(moves, enters: enters) }
+
     open func setViewControllers(_ c: [UIViewController]?, direction: NavigationDirection, animated: Bool, completion: ((Bool) -> Void)? = nil) {
         guard let c = c?.first else { unready("a UIPageViewController without a page") }
         if coming != nil { rest(at: coming, told: false) }
+        c.loadViewIfNeeded()
         guard animated, let was = now, was !== c, viewIfLoaded?.window != nil else {
             let was = now
             now = c
             forget()
+            let there = seen && was !== c ? c.coming(false) { place() } : nil
+            if isViewLoaded, there == nil { place() }
             if was !== c { was.map(leaves) }
-            if isViewLoaded { if seen { c.coming(false) { place() }() } else { place() } }
+            there?()
             if dots != nil { point() }
             if let completion { DispatchQueue.main.async { completion(true) } }
             return
@@ -87,7 +95,7 @@ extension UIPageViewControllerDelegate {
         asked = (asked.before || direction == .reverse, asked.after || direction == .forward)
         for one in [before, after] where one !== c { one.map(leaves) }
         place()
-        begins(c)
+        begins(c, from: was)
         (done, byApp) = (completion, true)
         scroll.setContentOffset(offset(direction == .forward ? 1 : -1), animated: true)
     }
@@ -161,9 +169,10 @@ extension UIPageViewControllerDelegate {
     }
 
     // MARK: On its way
-    private func begins(_ c: UIViewController) {
+    private func begins(_ c: UIViewController, from: UIViewController) {
         coming = c
         there = c.coming(true) { place() }
+        away = from.parts(true)
     }
     /// How far it is turned to the next one
     private func far(_ s: UIScrollView) -> CGFloat { ((flat ? s.contentOffset.x : s.contentOffset.y) - step) * (turned ? -1 : 1) }
@@ -179,9 +188,9 @@ extension UIPageViewControllerDelegate {
         guard abs(far) > 0.01 else { return }
         // The finger went back over where it began.
         if !(far > 0 ? asked.after : asked.before) { ask(far > 0, other: false); edges() }
-        guard let c = far > 0 ? after : before else { return }
+        guard let now, let c = far > 0 ? after : before else { return }
         delegate?.pageViewController(self, willTransitionTo: [c])
-        begins(c)
+        begins(c, from: now)
     }
     open func scrollViewDidEndDragging(_ s: UIScrollView, willDecelerate goes: Bool) { if !goes { ends() } }
     open func scrollViewDidEndDecelerating(_ s: UIScrollView) { ends() }
@@ -193,13 +202,16 @@ extension UIPageViewControllerDelegate {
     }
     private func rest(at c: UIViewController?, told: Bool) {
         guard let was = now, let c, let came = coming else { return }
-        defer { there = nil }
         coming = nil
         let turned = c !== was, left = turned ? was : came
         now = c
-        let gone = left.parts(true)
+        // Nothing came of it: the one goes again, and the other is back.
+        if !turned { away?(); there?(); away = came.parts(true); there = was.coming(true) }
         out(left) { left.viewIfLoaded?.removeFromSuperview() }
-        gone()
+        let (here, gone) = (there, away)
+        (there, away) = (nil, nil)
+        here?()
+        gone?()
         var wants = false
         if turned {
             let forward = c === after
@@ -207,7 +219,8 @@ extension UIPageViewControllerDelegate {
             wants = (forward ? before : after) == nil
             leaves((forward ? before : after) ?? UIViewController())
             (before, after, asked) = forward ? (was, nil, (true, false)) : (nil, was, (false, true))
-            there?()
+            // One that the app put there is the only one, as long as nobody is asked for more.
+            if byApp, dataSource == nil { forget() }
         }
         place()
         // It counts by itself, and only asks for a page that the app put there.

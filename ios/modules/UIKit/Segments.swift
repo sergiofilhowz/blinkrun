@@ -205,6 +205,6 @@ import CoreGraphics
     open override func cancelTracking(with event: UIEvent?) { (took, carries) = (nil, false); if chosen >= 0 { plate.go(CGFloat(chosen)) }; setNeedsDisplay() }
 
     // MARK: Who asks
-    open override var part: AskedPart? { AskedPart(.segmentedControl, ones) }
+    open override var part: AskedPart? { var p = AskedPart(.segmentedControl, ones); p.isOn = true; return p }
     private func part(of o: One) -> AskedPart? { AskedPart(.button, o.image == nil ? [] : [o.picture]) }
 }

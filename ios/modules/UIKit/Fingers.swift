@@ -19,8 +19,23 @@ extension UIWindow {
         if !new.isEmpty { down(new, event) }
         let moved = those(.moved), up = those(.ended), off = those(.cancelled)
         if !moved.isEmpty { move(moved, event) }
+        // A tap on the clock
+        let onClock = up.count == 1 && windowScene != nil && up[0].start.y < Phone.current.statusBar && hypot(up[0].last.x - up[0].start.x, up[0].last.y - up[0].start.y) < 10 && event.timestamp - up[0].began < 0.5
         if !up.isEmpty { lift(up, event, cancelled: false) }
+        if onClock { clockTapped() }
         if !off.isEmpty { lift(off, event, cancelled: true) }
+    }
+    /// Brings what is scrolled on this screen back to its top, if it is the only one that wants to.
+    private func clockTapped() {
+        var top = rootViewController, all: [UIScrollView] = []
+        while let c = top, let next = c.presentedViewController, next !== c { top = next }
+        func look(_ v: UIView) {
+            guard !v.isHidden, v.alpha > 0.01, v.convert(v.bounds, to: nil).intersects(bounds) else { return }
+            if let s = v as? UIScrollView, s.scrollsToTop { all.append(s) }
+            v.subviews.forEach(look)
+        }
+        top?.viewIfLoaded.map(look)
+        if all.count == 1 { all[0].goesToTop() }
     }
     /// The recognizers of these fingers, each with those that are its own.
     private func each(_ h: [Hold], _ f: (UIGestureRecognizer, [Hold]) -> Void) {
