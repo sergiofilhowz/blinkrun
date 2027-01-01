@@ -87,7 +87,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         }
     }
     /// What only asks, and does nothing to the app
-    private static let asks: Set = ["see", "rest", "stir", "state", "hit", "over", "part", "picture", "noted", "signposts"]
+    private static let asks: Set = ["see", "audit", "rest", "stir", "state", "hit", "over", "part", "picture", "noted", "signposts"]
     private static func obey(_ line: String) {
         let cut = line.firstIndex(of: " ") ?? line.endIndex, word = line[..<cut], rest = String(line[cut...].dropFirst())
         let n = rest.split(separator: " ").map { Double($0) ?? 0 }
@@ -99,6 +99,14 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
             seen = []
             var out: [UInt8] = []
             root.write(0, &out, &seen)
+            return answer(out)
+        case "audit":
+            let root = Thing.app().deepened()
+            seen = []
+            var out: [UInt8] = []
+            root.write(0, &out, &seen)
+            out.append(0x1D)
+            for one in Audit.of(seen, UInt64(rest) ?? 0) { out += Array("\(one.at)\u{1F}\(one.type)\u{1F}\(one.compact)\u{1F}\(one.detail)".utf8); out.append(0x1E) }
             return answer(out)
         case "rest": waits = CACurrentMediaTime(); return
         case "stir": stirs = CACurrentMediaTime() + n[0]; return

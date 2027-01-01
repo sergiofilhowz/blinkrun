@@ -39,6 +39,8 @@ public func _XCTAutomationFail(_ m: String, _ shows: [(String, Data, String)] = 
 /// Something around the test went wrong; it goes on.
 public func _XCTSystemFail(_ m: String) { let (f, l) = Going.caller(); Going.fail(m, f, l, .system) }
 /// The app ended by itself while the test was on, which is found out at its end.
+/// Something that an audit found: the test goes on with the next, if it goes on after failures.
+public func _XCTAuditFail(_ m: String, _ detail: String, _ shows: [(String, Data, String)]) { let (f, l) = Going.caller(); Going.fail(m, f, l, ._automation, detail: detail, shows: shows.map { XCTAttachment(uniformTypeIdentifier: $0.2, name: $0.0, payload: $0.1) }) }
 @MainActor public func _XCTCrashFail(_ m: String) {
     let test = Going.now?.test
     test?.place = .unknown

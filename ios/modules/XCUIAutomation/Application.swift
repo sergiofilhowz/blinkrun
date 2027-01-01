@@ -122,13 +122,27 @@ import XCTest
             (alone.elementType, alone.label, alone.frame) = (.application, " ", UIScreen.main.bounds)
             return alone
         }
+        return read(told[...]).first
+    }
+    /// What an audit finds on its screen: what it is about, its kind, and in words
+    func audited(_ types: UInt64) -> [(of: Seen, type: UInt64, compact: String, detail: String)]? {
+        line?.ask("audit \(types)").map { told in
+            let cut = told.firstIndex(of: 0x1D) ?? told.endIndex, all = read(told[..<cut])
+            return told[cut...].dropFirst().split(separator: 0x1E).compactMap { one in
+                let w = one.split(separator: 0x1F).map { String(decoding: $0, as: UTF8.self) }
+                guard w.count == 4, let at = Int(w[0]), at < all.count, let type = UInt64(w[1]) else { return nil }
+                return (all[at], type, w[2], w[3])
+            }
+        }
+    }
+    /// The app and all that is in it, each before what is in that
+    private func read(_ told: ArraySlice<UInt8>) -> [Seen] {
         Self.looks += 1
-        var root: Seen?, above: [Seen] = [], at = 0
+        var all: [Seen] = [], above: [Seen] = []
         for line in told.split(separator: 0x1E) {
             let w = line.split(separator: 0x1F, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
             guard w.count == 13, let depth = Int(w[0]), let type = UInt(w[1]), let marks = Int(w[2]) else { continue }
-            let s = Seen(Self.looks, at)
-            at += 1
+            let s = Seen(Self.looks, all.count)
             s.elementType = ElementType(rawValue: type) ?? .other
             (s.isEnabled, s.isSelected, s.hasFocus) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0)
             if s.elementType == .window { let sizes = Int(w[12]) ?? 0; (s.horizontalSizeClass, s.verticalSizeClass) = (XCUIElement.SizeClass(rawValue: sizes / 10) ?? .unspecified, XCUIElement.SizeClass(rawValue: sizes % 10) ?? .unspecified) }
@@ -139,12 +153,13 @@ import XCTest
             s.placeholderValue = w[11].isEmpty ? nil : String(w[11].dropFirst())
             if s.value == nil, let hint = s.placeholderValue { (s.value, s.isHollow) = (hint, true) }
             above.removeLast(max(0, above.count - depth))
-            if let up = above.last { up.kids.append(s); s.up = up } else if root == nil { root = s; s.pid = self.line?.pid ?? 0 }
-            s.isMain = s.elementType == .window && root?.kids.count == 1
+            if let up = above.last { up.kids.append(s); s.up = up } else if all.isEmpty { s.pid = self.line?.pid ?? 0 }
+            all.append(s)
+            s.isMain = s.elementType == .window && all[0].kids.count == 1
             above.append(s)
         }
-        if let root { room = root.frame }
-        return root
+        if let app = all.first { room = app.frame }
+        return all
     }
     /// Waits until nothing moves in it any more.
     func settle(aloud: Bool = true) { if aloud { _step("Wait for \(name) to idle") }; _ = line?.ask("rest") }

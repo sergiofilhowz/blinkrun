@@ -61,6 +61,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
     init(_ look: Int, _ at: Int) { (self.look, self.at) = (look, at) }
     /// What its name in a step is: `"Say" Button`
     var words: String { ([identifier, title, label, value.map { "\($0)" } ?? ""].first { !$0.isEmpty }.map { "\"\($0)\" " } ?? "") + elementType.words }
+    /// The same one, or one that says the same of itself
+    func isAlike(_ s: Seen) -> Bool { (elementType, identifier, label, title) == (s.elementType, s.identifier, s.label, s.title) }
     /// What it may be called
     var names: [String] { [identifier, label, title, value as? String ?? "", placeholderValue ?? ""] }
     func walk(_ f: (Seen) -> Void) { for k in kids { f(k); k.walk(f) } }
@@ -137,12 +139,12 @@ final class Seen: NSObject, XCUIElementSnapshot {
 
 /// The way from an app to some of its elements.
 indirect enum Way {
-    case app, below(Way, XCUIElement.ElementType), among(Way, XCUIElement.ElementType), where_(Way, NSPredicate), kind(Way, XCUIElement.ElementType), named(Way, XCUIElement.ElementType, String), holding(Way, NSPredicate?, XCUIElement.ElementType, String?), item(Way, Int), first(Way)
+    case app, below(Way, XCUIElement.ElementType), among(Way, XCUIElement.ElementType), where_(Way, NSPredicate), kind(Way, XCUIElement.ElementType), named(Way, XCUIElement.ElementType, String), holding(Way, NSPredicate?, XCUIElement.ElementType, String?), item(Way, Int), first(Way), same(Way, Seen, Int)
     /// What it is a step from
     var before: Way? {
         switch self {
         case .app: nil
-        case .below(let w, _), .among(let w, _), .where_(let w, _), .kind(let w, _), .named(let w, _, _), .holding(let w, _, _, _), .item(let w, _), .first(let w): w
+        case .below(let w, _), .among(let w, _), .where_(let w, _), .kind(let w, _), .named(let w, _, _), .holding(let w, _, _, _), .item(let w, _), .first(let w), .same(let w, _, _): w
         }
     }
     @MainActor func found(_ root: Seen) -> [Seen] { before.map { step($0.found(root)) } ?? [root] }
@@ -165,6 +167,7 @@ indirect enum Way {
         case .holding(_, let p, let t, let name): return all.filter { one in var has = false; one.walk { if !has, isIt($0, t), p?.evaluate(with: $0) ?? true, name.map($0.names.contains) ?? true { has = true } }; return has }
         case .item(_, let i): return i >= 0 && i < all.count ? [all[i]] : []
         case .first: return Array(all.prefix(1))
+        case .same(_, let s, let i): let alike = all.filter { $0.isAlike(s) }; return i < alike.count ? [alike[i]] : []
         }
     }
     /// The step in words
@@ -179,6 +182,7 @@ indirect enum Way {
         case .holding(_, let p, let t, let n): return "Elements containing elements matching " + (p.map { "predicate '\($0.predicateFormat)'" } ?? "type \(t.words)\(n.map { " with identifier '\($0)'" } ?? "")")
         case .item(_, let i): return "Element at index \(i)"
         case .first: return "First Match"
+        case .same(_, let s, _): return "Descendant with identity binding to \(s.words)"
         }
     }
     private var type: XCUIElement.ElementType {
@@ -344,7 +348,10 @@ extension XCUIElementTypeQueryProvider {
     public func element(matching t: XCUIElement.ElementType, identifier: String?) -> XCUIElement { matching(t, identifier: identifier).element }
     public subscript(_ name: String) -> XCUIElement { one(named(.any, name)) }
     public var allElementsBoundByIndex: [XCUIElement] { all("Get all elements bound by index for").indices.map { one(.item(way, $0)) } }
-    public var allElementsBoundByAccessibilityElement: [XCUIElement] { all("Get all elements bound by accessibility element for").enumerated().map { XCUIElement(app, .item(way, $0), $1.words) } }
+    public var allElementsBoundByAccessibilityElement: [XCUIElement] {
+        let all = all("Get all elements bound by accessibility element for")
+        return all.map { one in XCUIElement(app, .same(way, one, all.prefix { $0 !== one }.count { $0.isAlike(one) }), one.words) }
+    }
     public func descendants(matching t: XCUIElement.ElementType) -> XCUIElementQuery { XCUIElementQuery(app, .below(way, t), t) }
     public func children(matching t: XCUIElement.ElementType) -> XCUIElementQuery { XCUIElementQuery(app, .among(way, t), t) }
     public func matching(_ p: NSPredicate) -> XCUIElementQuery { with(.where_(way, p)) }
@@ -614,9 +621,10 @@ struct Trouble: Error {
         }
     }
     public func screenshot() -> XCUIScreenshot {
+        if way.isApp { _step("Find the \(words)"); return app.picture("Screenshot of \(words)") }
+        _step("Checking existence of `\(words)`")
         let all = app.picture("Screenshot of \(words)")
-        guard let s = try? find() else { return all }
-        return way.isApp ? all : all.part(s.frame)
+        return (try? find()).map { all.part($0.frame) } ?? all
     }
 }
 extension Way { var isApp: Bool { if case .app = self { return true }; return false } }
