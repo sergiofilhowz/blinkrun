@@ -677,7 +677,7 @@ fn (w: mut Program)->run(con: u32) bool {
             if w->relate(a, b, c.kind, c.node) {
                 return true
             }
-            if c.kind == Ck.Convert && c.c == OF_A_CAST && w->stands_for(a, b) {
+            if c.kind == Ck.Convert && c.c == OF_A_CAST && w->stands_for_held(a, b) {
                 return true
             }
             return w->fail_between(c.node, c.a, c.b)
@@ -1246,6 +1246,12 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
                 if w.is_marker(r.b) {
                     continue
                 }
+                if w.types.kind(a) == Kd.Pack {
+                    for k in 0..<usize(w.types.at(a).count) {
+                        w->add(Program.plain(Ck.Conforms, w.types.part(a, k), r.b, 0, 0, node))
+                    }
+                    continue
+                }
                 w->add(
                     Con{
                         kind: Ck.Conforms,
@@ -1510,7 +1516,10 @@ fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
         w->cost(SC_FUNCTION)
     }
     for i in 0..<w.types.arity(a) {
-        if ((w.types.param_flags(a, i) ^ w.types.param_flags(b, i)) & ARG_INOUT) != 0 {
+        if (
+            ((w.types.param_flags(a, i) ^ w.types.param_flags(b, i)) & (ARG_INOUT | ARG_VARIADIC))
+            != 0
+        ) {
             return false
         }
         if !w->relate_heads(w.types.param(b, i), w.types.param(a, i), Ck.Convert, node) {

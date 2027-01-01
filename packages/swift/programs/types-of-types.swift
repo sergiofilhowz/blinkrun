@@ -1,0 +1,6 @@
+print(Int.Type.self, Any.Type.self, AnyObject.Type.self, String.Type.Type.self, [Int].Type.self, Int?.Type.self)
+let t: Any.Type = Any.self; print(t)
+func f(_ a: Any.Type) { print(a, a == Int.self, a == Int.Type.self) }; f(Int.Type.self); f(Int.self)
+struct G<T> { static func k() { print(T.Type.self, T.self, G<T>.Type.self, Self.Type.self) } }; G<Int>.k(); G<String.Type>.k()
+print(type(of: Int.self), type(of: type(of: 3)), type(of: Int.self) == Int.Type.self)
+print(unsafeBitCast(unsafeBitCast(Int.self as Any.Type, to: Int.self), to: Any.Type.self))

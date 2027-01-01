@@ -235,7 +235,7 @@ c fn co_set_job(job: u64) u64 {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [26]String = [
+const ASKS: [33]String = [
     "trap",
     "unready",
     "try_failed",
@@ -249,6 +249,12 @@ const ASKS: [26]String = [
     "rt.reflect_case",
     "rt.reflect_above",
     "rt.reflect_class",
+    "rt.type_count",
+    "rt.type_part",
+    "rt.type_place",
+    "rt.type_label",
+    "rt.type_what",
+    "rt.any_from",
     "rt.co_spawn",
     "rt.co_park",
     "rt.co_wake",
@@ -258,6 +264,7 @@ const ASKS: [26]String = [
     "rt.co_watched",
     "rt.scalar_name",
     "rt.message",
+    "rt.message_holder",
     "rt.flush",
     "rt.exit",
     "rt.given",
@@ -307,6 +314,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.remainder", raw::at2(remainder))
     r->name("rt.fma", raw::at3(fma))
     r->name("rt.random", raw::at1(random))
+    r->name("rt.room", raw::at1(rt_room))
     r->name("rt.now", raw::at1(clock_now))
     r->name("rt.reflect_kind", raw::at2(reflect_kind))
     r->name("rt.co_current", raw::at1(co_current))
@@ -408,7 +416,13 @@ fn (r: mut Runner)->answer(io: std::Io) !std::IoError {
     } else if kind == u64(ASK_MAKE) {
         out = r->make(u32(asked(0)))
     } else if kind == u64(ASK_DISPATCH) {
-        out = r->dispatch(asked(0), asked(1))
+        let question: u32 = u32(raw::get64(asked(0) + 16))
+        let id: ?u32 = r.m->answer(question, asked(1))
+        if id == null {
+            try r->fail(r.m->unanswered(question, asked(1)), r.node_of_caller(), io)
+        } else {
+            out = r->dispatch(asked(0), asked(1), question, id)
+        }
     } else if kind == u64(ASK_TRAP) {
         try r->trapped(asked(0), io)
     } else if kind == u64(ASK_ENDED) {
@@ -470,10 +484,25 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
         "rt.reflect_child" => r->reflect_child(asked(0), asked(1), asked(2), i64.wrap(asked(3)))
         "rt.reflect_above" => return u64.wrap(r->reflect_above(asked(0), asked(1), asked(2)))
         "rt.reflect_class" => return r->reflect_class(asked(0), asked(1), asked(2))
+        "rt.type_count" => return u64(r->parts_of(r.known_type(asked(0)), 0, false).len())
+        "rt.type_part" => return r->type_part(asked(0), asked(1))
+        "rt.type_place" => return r->parts_of(r.known_type(asked(0)), 0, false)[usize(asked(1))].at
+        "rt.type_label" => {
+            let all: List<Part> = r->parts_of(r.known_type(asked(1)), 0, false)
+            let label: u32 = all[usize(asked(2))].name
+            if label == 0 {
+                put_kova_text(asked(0), "")
+            } else {
+                put_kova_text(asked(0), r.m.w.name_of(label).clone())
+            }
+        }
+        "rt.type_what" => return r->type_what(asked(0), asked(1))
+        "rt.any_from" => r->put_any(asked(0), r.known_type(asked(1)), asked(2))
         "rt.reflect_case" => {
             let case: String = r->reflect_case(asked(1), asked(2))
             put_kova_text(asked(0), case)
         }
+        "rt.message_holder" => return r->message_holder(asked(0), text_of(asked(2), asked(3)))
         "rt.message" => return r->message(asked(0), asked(1), text_of(asked(3), asked(4)), asked(5))
         "rt.co_spawn" => return r->begin_stack(asked(0), asked(1))
         "rt.co_park" => {
@@ -559,12 +588,7 @@ fn read_line(to: u64, io: std::Io) u64!std::IoError {
 }
 
 // Which code answers the question of a cell for a type: known from then on.
-fn (r: mut Runner)->dispatch(cell: u64, info: u64) u64 {
-    let question: u32 = u32(raw::get64(cell + 16))
-    let id: ?u32 = r.m->answer(question, info)
-    if id == null {
-        panic("nothing answers for a type")
-    }
+fn (r: mut Runner)->dispatch(cell: u64, info: u64, question: u32, id: u32) u64 {
     let at: u64 = r->make(id)
     raw::set64(cell, info)
     raw::set64(cell + 8, at)

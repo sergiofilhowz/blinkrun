@@ -75,11 +75,7 @@ final class TupleNode<T>: SomeNode {
         var parts: [any View] = []
         withUnsafeBytes(of: value) { bytes in
             guard let p = bytes.baseAddress else { return }
-            _ = _forEachField(of: T.self) { _, at, type, _ in
-                func open<V>(_: V.Type) -> (any View)? { (p + at).assumingMemoryBound(to: V.self).pointee as? any View }
-                if let one = _openExistential(type, do: open) { parts.append(one) }
-                return true
-            }
+            for one in _Shape.of(T.self).fields { if let one = _value(one.type, at: p + one.at) as? any View { parts.append(one) } }
         }
         for (i, one) in parts.enumerated() { if i < all.count { all[i] = growAny(all[i], one, env) } else { all.append(growAny(nil, one, env)) } }
     }

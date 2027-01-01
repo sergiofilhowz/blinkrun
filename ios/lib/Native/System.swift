@@ -12,6 +12,7 @@
 @_native("rt.fold") func _fold(_ text: String, _ what: Int) -> String
 @_native("rt.collate") func _collate(_ a: String, _ b: String, _ language: String, _ ignore: Int) -> Int
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
+@_native("rt.room") func _room(_ at: Int) -> Int
 @_native("rt.math") func _math(_ what: Int, _ x: Double, _ y: Double) -> Double
 
 func system(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int {
@@ -25,6 +26,27 @@ private let _codes: [Int: Int] = [
 ]
 func apple(_ r: Int) -> Int { return r >= 0 || r < -4095 ? r : -(_codes[-r] ?? -r) }
 private var failed: Int32 = 0
+/// Any call of the kernel's, by its number: what it gives, or -errno.
+public func _native_call(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int { return system(call, a, b, c, d, e) }
+/// All of a file that says it has no size, as those of `/proc`
+public func _native_text(_ path: String) -> String? {
+    let file = _native_open(path, 0, 0)
+    guard file >= 0 else { failed = -file; return nil }
+    defer { _ = _native_close(file) }
+    var all: [UInt8] = [], room = [UInt8](repeating: 0, count: 4096)
+    while true {
+        let n = _native_read(file, &room, 4096)
+        if n <= 0 { return String(decoding: all, as: UTF8.self) }
+        all += room[..<n]
+    }
+}
+/// How much a block of memory that was given out holds
+public func _native_block_size(_ at: Int) -> Int { return at == 0 ? 0 : _room(at) }
+/// Bytes of address space, of memory, and of what of it is shared with files
+public func _native_memory() -> [Int] {
+    let all = (_native_text("/proc/self/statm") ?? "").split(separator: " ").compactMap { Int($0) }
+    return all.count > 2 ? [all[0] * 4096, all[1] * 4096, all[2] * 4096] : [0, 0, 0]
+}
 private func with(_ path: String, _ call: (Int) -> Int) -> Int { return path.withCString { call(Int(bitPattern: $0)) } }
 private func with(_ a: String, _ b: String, _ call: (Int, Int) -> Int) -> Int { return with(a) { x in with(b) { y in call(x, y) } } }
 /// -100: a path that isn't whole is from where the process is.

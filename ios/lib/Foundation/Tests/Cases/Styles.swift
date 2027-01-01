@@ -30,7 +30,9 @@ let strategy = Date.ParseStrategy(format: "\(year: .defaultDigits)-\(month: .two
 for s in ["2024-03-05 14:07", "2024-03-05", "24-3-5 1:2", "2024-13-05 14:07"] { do { say("own \(s)", try Date(s, strategy: strategy).timeIntervalSinceReferenceDate) } catch { say("own \(s)", ["\((error as NSError).domain)", "\((error as NSError).code)"]) } }
 say("verbatim", moments[0].formatted(Date.VerbatimFormatStyle(format: "\(day: .twoDigits)/\(month: .abbreviated)/\(year: .defaultDigits) at \(hour: .defaultDigits(clock: .twelveHour, hourCycle: .oneBased)) \(dayPeriod: .standard(.abbreviated))", locale: Locale(identifier: "en_US"), timeZone: utc, calendar: Calendar(identifier: .gregorian))))
 topic = "relative "
-let away: [Double] = [-1, -59, -61, 90, -3600, 7300, -103680, 181440, -691200, 3456000, -34560000, 69120000]
+// Whole days, months and years from now: what time it is now changes nothing.
+func later(_ unit: Calendar.Component, _ n: Int) -> Double { let now = Date(); return Calendar.current.date(byAdding: unit, value: n, to: now)!.timeIntervalSince(now) }
+let away: [Double] = [-1, -59, -61, 90, -3600, 7300, -86400, 259200, -604800, later(.month, 2), later(.year, -1), later(.year, 3)]
 for l in places.prefix(7) { for (k, u) in [Date.RelativeFormatStyle.UnitsStyle.abbreviated, .narrow, .wide, .spellOut].enumerated() { for (j, p) in [Date.RelativeFormatStyle.Presentation.numeric, .named].enumerated() {
     var s = Date.RelativeFormatStyle(presentation: p, unitsStyle: u, locale: Locale(identifier: l)); s.capitalizationContext = .unknown
     if k == 3 && l != "en_US" { continue }

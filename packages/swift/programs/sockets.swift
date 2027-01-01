@@ -34,7 +34,7 @@ print(all)
 var who = sockaddr_in(), size = socklen_t(MemoryLayout<sockaddr_in>.size)
 print(withUnsafeMutablePointer(to: &who) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getpeername(s, $0, &size) } }, size, who.sin_family, UInt16(bigEndian: who.sin_port) == server.port, who.sin_len)
 // Without waiting, and for no longer than a time
-print(fcntl(s, F_GETFL, 0) & O_NONBLOCK, fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK), fcntl(s, F_GETFL, 0) & O_NONBLOCK)
+print(fcntl(s, F_GETFL, 0) & O_NONBLOCK != 0, fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK), fcntl(s, F_GETFL, 0) & O_NONBLOCK != 0)
 print(recv(s, &got, 10, 0), errno == EAGAIN, errno == EWOULDBLOCK)
 _ = fcntl(s, F_SETFL, 0)
 var t = timeval(tv_sec: 0, tv_usec: 30_000)

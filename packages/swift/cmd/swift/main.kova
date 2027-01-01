@@ -7,7 +7,7 @@ import swiftc::sources
 
 // Runs a Swift program:
 //
-//     kova run --release cmd/swift -- --lib=../../ios/lib main.swift [more.swift]...
+//     kova run --release cmd/swift -- --lib=../../ios/lib main.swift [more.swift]... [-- word...]
 //
 // A `--lib` is a folder with modules, each in a folder of its name; there can be more than one. The
 // file called `main.swift`, or the only one, has the program's statements.
@@ -18,8 +18,15 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var timed = false
     var look = ""
     var given = List<sources::File>.new()
+    var words = List<String>.new()
+    var over = false
     for path in args[1..] {
-        if path == "--time" {
+        if over {
+            words->push(path.clone())
+        } else if path == "--" {
+            // What is after it is for the program.
+            over = true
+        } else if path == "--time" {
             timed = true
         } else if path.starts_with("--look=") {
             look = path[7..].clone()
@@ -49,6 +56,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var r: run::Runner = run::Runner.new(own w)
     r.look_at = own look
     r.arguments->push(args[0].clone())
+    r.arguments->append(own words)
     r.program = args[0].clone()
     let around: String = try read_all("/proc/self/environ", io)
     for one in around.split("\0") {

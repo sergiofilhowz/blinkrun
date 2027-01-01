@@ -58,7 +58,7 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
 
     // By name: `Runtime.swift` has how.
     open func responds(to selector: Selector!) -> Bool { _message(self, selector.name, 0) != nil }
-    open func value(forKey key: String) -> Any? { _message(self, key, 1).map { $0(self, nil, nil) } ?? value(forUndefinedKey: key) }
+    open func value(forKey key: String) -> Any? { (_message(self, key, 1) ?? _message(self, "is" + key.prefix(1).uppercased() + key.dropFirst(), 1)).map { $0(self, nil, nil).map { $0 as AnyObject } } ?? value(forUndefinedKey: key) }
     open func setValue(_ value: Any?, forKey key: String) { if let set = _message(self, key, 2) { _ = set(self, value, nil) } else { setValue(value, forUndefinedKey: key) } }
     open func value(forKeyPath path: String) -> Any? { path.split(separator: ".").reduce(self as Any?) { ($0 as? NSObject)?.value(forKey: String($1)) } }
     open func setValue(_ value: Any?, forKeyPath path: String) {

@@ -108,6 +108,10 @@ extension DispatchSourceTimer {
 public protocol DispatchSourceRead: DispatchSourceProtocol {}
 public protocol DispatchSourceWrite: DispatchSourceProtocol {}
 public protocol DispatchSourceSignal: DispatchSourceProtocol {}
+public protocol DispatchSourceMemoryPressure: DispatchSourceProtocol {
+    var data: DispatchSource.MemoryPressureEvent { get }
+    var mask: DispatchSource.MemoryPressureEvent { get }
+}
 public protocol DispatchSourceUserDataAdd: DispatchSourceProtocol { func add(data: UInt) }
 public protocol DispatchSourceUserDataOr: DispatchSourceProtocol { func or(data: UInt) }
 
@@ -181,6 +185,12 @@ public class DispatchSource: DispatchObject, DispatchSourceProtocol, @unchecked 
     public class func makeReadSource(fileDescriptor: Int32, queue: DispatchQueue? = nil) -> any DispatchSourceRead { return FileSource(queue, fileDescriptor, 1) }
     public class func makeWriteSource(fileDescriptor: Int32, queue: DispatchQueue? = nil) -> any DispatchSourceWrite { return FileSource(queue, fileDescriptor, 4) }
     public class func makeSignalSource(signal: Int32, queue: DispatchQueue? = nil) -> any DispatchSourceSignal { return SignalSource(queue, handle: UInt(signal)) }
+    public struct MemoryPressureEvent: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let normal = Self(rawValue: 1), warning = Self(rawValue: 2), critical = Self(rawValue: 4), all = Self(rawValue: 7)
+    }
+    public class func makeMemoryPressureSource(eventMask: MemoryPressureEvent, queue: DispatchQueue? = nil) -> any DispatchSourceMemoryPressure { return MemoryPressure(queue, mask: eventMask.rawValue) }
     public class func makeUserDataAddSource(queue: DispatchQueue? = nil) -> any DispatchSourceUserDataAdd { return UserSource(queue) }
     public class func makeUserDataOrSource(queue: DispatchQueue? = nil) -> any DispatchSourceUserDataOr { return UserSource(queue) }
 }
@@ -242,4 +252,19 @@ final class SignalSource: DispatchSource, DispatchSourceSignal, @unchecked Senda
 final class UserSource: DispatchSource, DispatchSourceUserDataAdd, DispatchSourceUserDataOr, @unchecked Sendable {
     func add(data: UInt) { kept &+= data; if kept != 0 { say() } }
     func or(data: UInt) { kept |= data; if kept != 0 { say() } }
+}
+/// How short of memory the phone is. It never is by itself: who tests an app says so.
+public final class MemoryPressure: DispatchSource, DispatchSourceMemoryPressure, @unchecked Sendable {
+    private static var all: [Weak] = []
+    private struct Weak { weak var one: MemoryPressure? }
+    public static func say(_ event: MemoryPressureEvent) { for one in all { one.one?.hear(event) } }
+    public var data: MemoryPressureEvent { return MemoryPressureEvent(rawValue: super.data) }
+    public var mask: MemoryPressureEvent { return MemoryPressureEvent(rawValue: super.mask) }
+    override func begin() { Self.all.removeAll { $0.one == nil }; Self.all.append(Weak(one: self)) }
+    override func end() { Self.all.removeAll { $0.one == nil || $0.one === self } }
+    private func hear(_ event: MemoryPressureEvent) {
+        guard super.mask & event.rawValue != 0 else { return }
+        kept = event.rawValue
+        say()
+    }
 }

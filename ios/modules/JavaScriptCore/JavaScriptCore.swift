@@ -1,4 +1,4 @@
-@_exported import BlinkrunFoundation
+@_exported import Foundation
 public final class JSVirtualMachine: NSObject { public override init() { super.init() } }
 public final class JSContext: NSObject {
     public var exceptionHandler: ((JSContext?, JSValue?) -> Void)?, exception: JSValue?, name: String?, isInspectable = false

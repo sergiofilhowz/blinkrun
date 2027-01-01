@@ -1,4 +1,4 @@
-@_spi(Modules) import BlinkrunFoundation
+@_spi(Modules) import Foundation
 
 // Connections and listeners, over the computer's own sockets: TCP, and WebSocket on it. TLS and UDP say that they aren't ready.
 

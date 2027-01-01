@@ -154,9 +154,26 @@ final class Zone: @unchecked Sendable {
             kinds.append(Kind(offset: Int(int(p, 4)), summer: file[p + 4] != 0, short: String(decoding: file[name...].prefix { $0 != 0 }, as: UTF8.self)))
         }
         if wide == 8 { rule = Rule(Substring(decoding: file[(names + char + leap * 12 + isstd + isut + 1)...].prefix { $0 != 10 }, as: UTF8.self)) }
+        turn()
         // Of what a place did before 1900 a phone knows nothing but the last of it, which is as Apple has it.
     }
 
+    /// Ireland's winter, and the Ramadan of Morocco, may be told as the time that is moved, with less than the standard one. Here, as on a phone, it is always the later clock that is the moved one.
+    private func turn() {
+        func kind(_ k: Kind, _ summer: Bool) -> UInt8 {
+            if let i = kinds.firstIndex(where: { $0.offset == k.offset && $0.summer == summer && $0.short == k.short }) { return UInt8(i) }
+            guard kinds.count < 256 else { return 0 }
+            kinds.append(Kind(offset: k.offset, summer: summer, short: k.short))
+            return UInt8(kinds.count - 1)
+        }
+        for i in times.indices.dropFirst() {
+            let low = kinds[Int(after[i])], high = kinds[Int(after[i - 1])]
+            guard low.summer, low.offset < high.offset else { continue }
+            after[i] = kind(low, false)
+            // One that lasted for years was no summer.
+            if !high.summer, times[i] - times[i - 1] < 366 * 86400 { after[i - 1] = kind(high, true) }
+        }
+    }
     private func place(_ t: Int) -> Int { var low = 0, high = times.count; while low < high { let m = (low + high) / 2; if Int(times[m]) <= t { low = m + 1 } else { high = m } }; return low }
     func at(_ t: Int) -> Kind {
         guard let last = times.last else { return rule?.at(t) ?? kinds[0] }
@@ -196,7 +213,7 @@ final class Zone: @unchecked Sendable {
         if let z = known[id] { return z }
         var made: Zone?
         if id == "GMT" || id == "UTC" { made = fixed(0) } else if !id.isEmpty, id.utf8.allSatisfy({ URLParts.allowed($0, 16) || $0 == 95 || $0 == 47 }), !id.contains("..") {
-            read: for name in [id, links[id]] { for f in folders { if let name, let bytes = Files.read(f + name), let z = Zone(id: id, file: bytes) { made = z; break read } } }
+            read: for name in [id, links[id], linked(id)] { for f in folders { if let name, let bytes = Files.read(f + name), let z = Zone(id: id, file: bytes) { made = z; break read } } }
             if made == nil, let said = builtin(links[id] ?? id), let rule = Rule(said) { made = Zone(id: id, kind: rule.winter); made!.rule = rule }
         }
         guard let z = made ?? (id.hasPrefix("GMT") ? offset(id) : nil) else { return nil }
@@ -223,6 +240,15 @@ final class Zone: @unchecked Sendable {
         guard !digits.isEmpty, digits.count <= 4, digits.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { return nil }
         let v = digits.reduce(0) { $0 * 10 + Int($1 - 48) }, t = digits.count <= 2 ? v * 3600 : v / 100 * 3600 + v % 100 * 60
         return t % 3600 < 3600 && t <= 18 * 3600 ? fixed(sign == 45 ? -t : t) : nil
+    }
+    /// What another name is for, by the list that comes with the files: they may be without the old names themselves.
+    private static func linked(_ id: String) -> String? {
+        for f in folders {
+            guard let b = Files.read(f + "tzdata.zi") else { continue }
+            let end = Array((" " + id).utf8)
+            for line in b.split(separator: 10) where line.first == 76 && line.count > end.count + 2 && line.suffix(end.count).elementsEqual(end) { return String(decoding: line.dropFirst(2).dropLast(end.count), as: UTF8.self) }
+        }
+        return nil
     }
     static func reset() { found = nil }
     nonisolated(unsafe) private static var found: Zone?

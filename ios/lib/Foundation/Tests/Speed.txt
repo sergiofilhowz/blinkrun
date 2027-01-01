@@ -1,0 +1,35 @@
+JSONDecoder, 2,000 records	57576
+JSONDecoder with ISO dates	76917
+JSONEncoder, 2,000 records	39929
+JSONEncoder with ISO dates	41507
+JSONSerialization reads	60305
+JSONSerialization writes	293720
+base64 of 1 MB	2609
+1 MB from base64	2199
+text from 190 KB of UTF-8	423
+components(separatedBy: line)	34242
+components(separatedBy: set)	120415
+replacingOccurrences	33793
+range(of:) at the end	13446
+range(of:) in any case	13824
+trimming 10,000 texts	62568
+contains, 10,000 short texts	29461
+DateFormatter writes 2,000	15329
+DateFormatter reads 2,000	321143
+ISO8601DateFormatter writes 2,000	15299
+ISO8601DateFormatter reads 2,000	364842
+Date.formatted, 2,000	24517
+dateComponents, 2,000	4550
+startOfDay, 2,000	23501
+date(byAdding:), 2,000	8380
+NumberFormatter, 10,000	42245
+Int.formatted, 10,000	47211
+String(format:), 10,000	137655
+regular expression, 4,000 found	46037
+regular expression, 5,000 short	20390
+URL(string:), 10,000	19212
+appendingPathComponent, 10,000	42108
+UUID text, 10,000	110936
+binary property list reads	47862
+XML property list reads	89925
+binary property list writes	209440

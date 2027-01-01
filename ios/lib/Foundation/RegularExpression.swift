@@ -1,3 +1,5 @@
+import Regex
+
 extension NSRegularExpression {
     public struct Options: OptionSet, Sendable {
         public let rawValue: UInt

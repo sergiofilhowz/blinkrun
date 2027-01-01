@@ -1,0 +1,24 @@
+8 10 12
+[1, 12, 3]
+will nil was nil
+will ["a", "init"] was ["a"]
+will 6 was 5
+true ["a", "init"] 6 nil
+will false was true
+will ["a", "init", "b"] was ["a", "init"]
+will ["z", "init", "b"] was ["a", "init", "b"]
+will 8 was 6
+will Optional("x") was nil
+will 4 was 0
+didSet 0 4
+false ["z", "init", "b"] 8 x projected ["z", "init", "b"] 9
+will nil was nil
+will ["a", "init"] was ["a"]
+will 4 was 3
+will 1.5 was 1.5
+will 2.0 was 1.5
+will false was true
+2.0 false projected 2.0
+will [] was ["z", "init", "b"]
+[]
+exit 0

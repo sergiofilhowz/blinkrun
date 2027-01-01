@@ -75,6 +75,14 @@ pub struct Inst {
     pub size: u32,
 }
 
+// The types given for all the parameters, and which one of `count` is at hand; `whole` is 0 outside
+// of a `repeat`.
+pub struct Each {
+    pub whole: u32,
+    pub at: usize,
+    pub count: usize,
+}
+
 pub struct Maker {
     pub w: lang::Program,
     pub c: code::Code,
@@ -105,11 +113,15 @@ pub struct Maker {
     // The value of the `let (a, b) = …` whose names are being given theirs, and which that is; or 0
     whole: Val,
     whole_of: u32,
+    // Which of the types of a parameter pack is meant, in a `repeat`
+    each: Each,
     lists: List<u32>,
     // Closures and local functions: what they see of what is around them, and whether they stay
     seen: Map<u32, u32>,
     named: Map<u32, u32>,
     staying: Map<u32, bool>,
+    // What stands for the `@autoclosure` around a closure
+    around: Map<u32, u32>,
     boxed: Map<u32, bool>,
     scanned: List<bool>,
     // Calls in the runtime by their name
@@ -237,10 +249,12 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         fits: Map<u32, u32>.new(),
         whole: Val.nothing(lang::T_VOID),
         whole_of: 0,
+        each: Each{ whole: 0, at: 0, count: 0 },
         lists: List<u32>.new(),
         seen: Map<u32, u32>.new(),
         named: Map<u32, u32>.new(),
         staying: Map<u32, bool>.new(),
+        around: Map<u32, u32>.new(),
         boxed: Map<u32, bool>.new(),
         scanned: List<bool>.new(),
         runtime: Map<String, u64>.new(),

@@ -41,7 +41,7 @@ extension NSObjectProtocol {
     @MainActor public func accessibilityElementIsFocused() -> Bool { heard?.accessibilityElementIsFocused() ?? false }
 }
 
-@MainActor @preconcurrency open class UIAccessibilityElement: UIResponder, UIAccessibilityIdentification, NamedValues {
+@MainActor @preconcurrency open class UIAccessibilityElement: UIResponder, UIAccessibilityIdentification {
     open weak var accessibilityContainer: AnyObject?
     open var accessibilityFrameInContainerSpace = CGRect.zero
     public init(accessibilityContainer: Any) { self.accessibilityContainer = accessibilityContainer as AnyObject; super.init(); isAccessibilityElement = true }
@@ -50,7 +50,6 @@ extension NSObjectProtocol {
         get { given ?? (accessibilityContainer as? UIView).flatMap { v in v.window.map { v.convert(accessibilityFrameInContainerSpace, to: $0) } } ?? accessibilityFrameInContainerSpace }
         set { given = newValue }
     }
-    public nonisolated func namedValue(_ key: String) -> Any? { MainActor.assumeIsolated { key == "accessibilityIdentifier" ? accessibilityIdentifier : key == "accessibilityLabel" ? accessibilityLabel : unready("UIAccessibilityElement value(forKey: \"\(key)\")") } }
 }
 @MainActor @preconcurrency public final class UIAccessibilityCustomAction: NSObject {
     public typealias Handler = (UIAccessibilityCustomAction) -> Bool

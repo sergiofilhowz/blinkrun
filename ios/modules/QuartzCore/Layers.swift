@@ -67,8 +67,7 @@ extension CALayerDelegate {
     }
 }
 
-@MainActor @preconcurrency open class CALayer: NSObject, KeyValueObserving, NamedValues, NamedPaths, @unchecked Sendable {
-    public let watchers = KeyWatchers()
+@MainActor @preconcurrency open class CALayer: NSObject, @unchecked Sendable {
     public required override init() { super.init() }
     public init(layer: Any) {
         super.init()
@@ -196,23 +195,16 @@ extension CALayerDelegate {
     open func convertTime(_ t: CFTimeInterval, from: CALayer?) -> CFTimeInterval { t }
     open func convertTime(_ t: CFTimeInterval, to: CALayer?) -> CFTimeInterval { t }
 
-    public func namedPath(_ path: String) -> Any? { path.contains(".") ? namedValue(path) : nil }
-    open func namedValue(_ key: String) -> Any? {
-        switch key {
-        case "opacity": opacity
-        case "transform": transform
+    /// The parts of a layer's transform and place that have names of their own
+    open override func value(forKeyPath path: String) -> Any? {
+        switch path {
         case "transform.translation.x": transform.m41
         case "transform.translation.y": transform.m42
         case "transform.scale", "transform.scale.x": hypot(transform.m11, transform.m12)
         case "transform.rotation", "transform.rotation.z": atan2(transform.m12, transform.m11)
-        case "position": position
         case "position.x": position.x
         case "position.y": position.y
-        case "bounds": bounds
-        case "contentsRect": contentsRect
-        case "hidden": isHidden
-        case "sublayers": sublayers
-        default: unready("\(type(of: self)) value(forKey: \"\(key)\")")
+        default: super.value(forKeyPath: path)
         }
     }
 }

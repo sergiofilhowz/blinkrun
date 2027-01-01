@@ -195,8 +195,21 @@ fn (w: mut Program)->declare_somes(parameters: u32, at: Where) {
 
 // `where …`
 fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
+    // `C: Collection` before all that names a `C.Index`, wherever it is written
     for i in 0..<w.p.tree.count(list) {
         let r: Node = w.node(w.p.tree.item(list, i))
+        if w.is_plain_bound(r) {
+            let bare: u32 = w->read_type(r.a, at)
+            if bare != T_ERROR {
+                w->constrain(g, bare, r.b, at)
+            }
+        }
+    }
+    for i in 0..<w.p.tree.count(list) {
+        let r: Node = w.node(w.p.tree.item(list, i))
+        if w.is_plain_bound(r) {
+            continue
+        }
         let left: u32 = w->read_type(r.a, at)
         if left == T_ERROR {
             continue
@@ -209,6 +222,12 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
             w->constrain(g, left, r.b, at)
         }
     }
+}
+
+// `T: P`
+fn (w: Program).is_plain_bound(requirement: Node) bool {
+    let subject: Node = w.node(requirement.a)
+    return requirement.c == 0 && subject.kind == Nk.TypeName && subject.c == 0
 }
 
 // `subject: node`, a protocol, a class or several of them.
@@ -674,7 +693,11 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
             if list.len() == 2 && list[0] == 0 && t.count != 2 {
                 return list[1]
             }
-            if list.len() == 2 && w.types.kind(w.types.part(type, 1)) == Kd.Each {
+            if (
+                list.len() == 2
+                && w.types.kind(w.types.part(type, 1)) == Kd.Each
+                && w.types.kind(list[1]) != Kd.Each
+            ) {
                 return list[1]
             }
             return w.types->make(Kd.Tuple, 0, list)
@@ -704,6 +727,20 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
             return w.types->make(Kd.Opened, inner, [mark])
         }
         Kd.Each => {
+            if how.op == Op.Substitute {
+                // As a tuple
+                var list = List<u32>.new()
+                w->spread(mut list, type, how)
+                if list.len() == 1 {
+                    return list[0]
+                }
+                var pairs = List<u32>.new()
+                for one in list {
+                    pairs->push(0)
+                    pairs->push(one)
+                }
+                return w.types->make(Kd.Tuple, 0, pairs)
+            }
             let inner: u32 = w->rewrite(t.a, how)
             return w.types->make(Kd.Each, inner, [])
         }
@@ -753,7 +790,8 @@ fn (w: mut Program)->rewrite_pairs(type: u32, from: usize, offset: usize, how: R
         let one: u32 = w.types.part(type, i + offset)
         let word: u32 = w.types.part(type, i + 1 - offset)
         var types = List<u32>.new()
-        if w.types.kind(one) == Kd.Each && how.op == Op.Substitute {
+        let whole: bool = offset == 0 && (word & ARG_PACK) != 0
+        if w.types.kind(one) == Kd.Each && how.op == Op.Substitute && !whole {
             w->spread(mut types, one, how)
         } else {
             types->push(w->rewrite(one, how))

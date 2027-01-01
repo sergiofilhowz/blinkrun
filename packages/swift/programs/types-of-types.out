@@ -1,0 +1,9 @@
+Int.Type Any.Type AnyObject.Type String.Type.Type Array<Int>.Type Optional<Int>.Type
+Any
+Int.Type false true
+Int true false
+Int.Type Int G<Int>.Type G<Int>.Type
+String.Type.Type String.Type G<String.Type>.Type G<String.Type>.Type
+Int.Type Int.Type true
+Int
+exit 0

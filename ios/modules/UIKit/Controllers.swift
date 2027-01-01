@@ -70,7 +70,7 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
     open var title: String?, navigationItem = UINavigationItem(), toolbarItems: [UIBarButtonItem]?
-    open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first }
+    open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
     open var additionalSafeAreaInsets = UIEdgeInsets.zero
 
     open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }

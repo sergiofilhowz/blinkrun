@@ -160,9 +160,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         return line[2].replacingOccurrences(of: "%N", with: name).replacingOccurrences(of: "%F", with: folder ?? "")
     }
     private var ownReason: String? {
-        if domain == NSPOSIXErrorDomain {
-            return _errorText(code)
-        }
+        if domain == NSPOSIXErrorDomain { return posixText(code) }
         guard domain == NSCocoaErrorDomain else { return nil }
         switch code {
         case 4 where (info["NSUserStringVariant"] as? [String])?.contains("Folder") == true, 260 where (info["NSUserStringVariant"] as? [String])?.contains("Folder") == true: return "The folder doesn’t exist."

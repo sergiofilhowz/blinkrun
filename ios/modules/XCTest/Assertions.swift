@@ -1,4 +1,4 @@
-@_exported import BlinkrunFoundation
+@_exported import Foundation
 @_exported import UIKit
 
 // What a test says must be so. The words of a failure are XCTest's own.
