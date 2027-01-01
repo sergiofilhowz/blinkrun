@@ -164,3 +164,12 @@ open class CNContactVCardSerialization: NSObject {
         return out
     }
 }
+
+/// What is chosen in Settings
+open class CNContactsUserDefaults: NSObject, @unchecked Sendable {
+    nonisolated(unsafe) private static let only = CNContactsUserDefaults()
+    open class func shared() -> CNContactsUserDefaults { only }
+    open var sortOrder: CNContactSortOrder { .familyName }
+    /// The country of the phone, in small letters
+    open var countryCode: String { (Locale.current.region?.identifier ?? "US").lowercased() }
+}

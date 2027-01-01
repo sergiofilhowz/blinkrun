@@ -7,6 +7,9 @@ public protocol NSObjectProtocol: AnyObject {
     var hash: Int { get }
     func `self`() -> Self
     func isProxy() -> Bool
+    func isKind(of type: AnyClass) -> Bool
+    func isMember(of type: AnyClass) -> Bool
+    func responds(to selector: Selector!) -> Bool
     var description: String { get }
     var debugDescription: String { get }
 }

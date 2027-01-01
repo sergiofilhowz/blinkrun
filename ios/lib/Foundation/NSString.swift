@@ -89,8 +89,8 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     var places: Places { isOurs ? ownPlaces : Places(held) }
 
     public override init() { own = "" }
-    init(holding s: String) { own = s }
-    public required init(string: String) { own = string }
+    convenience init(holding s: String) { self.init(); own = s }
+    public required convenience init(string: String) { self.init(); own = string }
     public required convenience init(stringLiteral value: StaticString) { self.init(string: value.description) }
     public convenience init(characters: UnsafePointer<unichar>, length: Int) { self.init(string: String(utf16CodeUnits: characters, count: length)) }
     public convenience init(format: String, _ args: any CVarArg...) { self.init(string: String(format: format, arguments: args)) }
@@ -104,7 +104,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public convenience init?(utf8String: UnsafePointer<Int8>) { self.init(cString: utf8String, encoding: 4) }
     public convenience init(contentsOf url: URL, encoding: UInt) throws { self.init(string: try String(contentsOf: url, encoding: .init(rawValue: encoding))) }
     public convenience init(contentsOfFile path: String, encoding: UInt) throws { self.init(string: try String(contentsOfFile: path, encoding: .init(rawValue: encoding))) }
-    public required convenience init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; self.init(string: s) }
+    public required init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; own = s }
     public func encode(with coder: NSCoder) { coder.encode(held, forKey: "NS.string") }
     public static var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { type(of: self) == NSString.self ? self : NSString(holding: held) }
@@ -276,11 +276,9 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
 }
 
 open class NSMutableString: NSString, @unchecked Sendable {
-    public required init(string: String) { super.init(string: string) }
     public override init() { super.init() }
-    public required init(capacity: Int) { super.init() }
-    public required convenience init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; self.init(string: s) }
-    public required convenience init(stringLiteral s: StaticString) { self.init(string: s.description) }
+    public convenience init(capacity: Int) { self.init() }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
     open override func copy(with zone: NSZone? = nil) -> Any { NSString(holding: held) }
     private var writesOwn: Bool { type(of: self) == NSMutableString.self }
     open func append(_ s: String) { if writesOwn { held += s } else { replaceCharacters(in: NSRange(location: length, length: 0), with: s) } }
