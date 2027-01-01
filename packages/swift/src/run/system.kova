@@ -10,7 +10,12 @@ import text::utf16
 // tables of Unicode, and functions on numbers.
 
 c fn system_call(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, _: u64) u64 {
-    return raw::system(n, a, b, c, d, e, f)
+    return raw::system_of_program(n, a, b, c, d, e, f)
+}
+
+// Whether the program has no network: see `raw/flight.kova`
+c fn is_offline(_: u64) u64 {
+    return u64(raw::is_offline())
 }
 
 c fn class_above(info: u64) u64 {

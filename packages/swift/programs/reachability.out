@@ -1,0 +1,55 @@
+zero true 2  true 2 
+near true 2  true 2  true 2 
+link true 20002 
+outside true 2  true 2 
+localhost true 2 
+127.0.0.1 true 2  true 2 
+empty nil 1002 Invalid argument
+invalid true 2 
+bad nil 1002 Invalid argument
+pair nil 1002 Invalid argument
+<SCNetworkReachability 0x [0x]> {address = 127.0.0.1} true
+<SCNetworkReachability 0x [0x]> {name = localhost}
+<SCNetworkReachability 0x [0x]> {address = ::1}
+callback true
+scheduled true
+times 0
+again true
+queue meanwhile false 1002 Invalid argument
+off true true
+off again false 1002
+queue true
+queue twice false 1002
+none true false 1002
+callback nil true
+by name 2 true
+0 Success!
+1001 Failed!
+1002 Invalid argument
+1003 Permission denied
+1004 No such key
+1005 Key already defined
+1006 Lock already held
+1007 Lock required for this operation
+1008 unknown error code
+1009 unknown error code
+1010 unknown error code
+2001 Configuration daemon session not active
+2002 Configuration daemon not (no longer) available
+2003 Notifier is currently active
+2004 unknown error code
+2005 unknown error code
+3001 Preference session not active
+3002 Preferences update currently in progress
+3003 Configuration file not found
+3004 No such link
+3005 Write attempted on stale version of object
+4001 Network reachability cannot be determined
+22 Invalid argument
+1 Operation not permitted
+9999 unknown error code
+com.apple.SystemConfiguration 1002 com.apple.SystemConfiguration
+0 1001 1002 1003 1004 1005 1006 1007 2001 2002 2003 3001 3002 3003 3004 3005 3006 4001
+["1", "2", "4", "8", "10", "20", "10000", "20000", "40000", "8"]
+SCNetworkReachabilityFlags(rawValue: 2) SCNetworkReachabilityFlags(rawValue: 131074)
+exit 0

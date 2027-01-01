@@ -1,0 +1,4 @@
+module CWays {
+    header "ways.h"
+    export *
+}

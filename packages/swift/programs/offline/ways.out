@@ -1,0 +1,74 @@
+-- Swift, by sockets
+127.0.0.1 connect Network is unreachable, sendto Network is unreachable, connect for datagrams Network is unreachable
+::1 connect No route to host, sendto No route to host, connect for datagrams No route to host
+::ffff:127.0.0.1 connect Network is unreachable, sendto Network is unreachable, connect for datagrams Network is unreachable
+0.0.0.0 connect Network is unreachable, sendto Network is unreachable, connect for datagrams Network is unreachable
+:: connect No route to host, sendto No route to host, connect for datagrams No route to host
+its address connect Network is unreachable, sendto Network is unreachable, connect for datagrams Network is unreachable
+elsewhere Network is unreachable No route to host
+-- C
+C connect Network is unreachable, sendto Network is unreachable, sendmsg Network is unreachable, connect for datagrams Network is unreachable
+C connect No route to host, sendto No route to host, sendmsg No route to host, connect for datagrams No route to host
+C connect Network is unreachable, sendto Network is unreachable, sendmsg Network is unreachable, connect for datagrams Network is unreachable
+-- a socket of its own beside another's
+the other address Network is unreachable - its own went
+shared ["Network is unreachable"]
+shared datagrams ["Network is unreachable"]
+-- its own
+127.0.0.1 went 0.0.0.0 went ::1 went mapped went alone on a port to share went
+datagrams went
+came 5
+after its end Network is unreachable
+-- a file's name
+unix went
+-- names
+localhost is there
+127.0.0.1 is there
+::1 is there
+example.com nodename nor servname provided, or not known
+its name nodename nor servname provided, or not known
+with an address: lo0
+-- URLSession
+NSURLErrorDomain -1009 true The Internet connection appears to be offline.
+NSURLErrorDomain -1009 true The Internet connection appears to be offline.
+NSURLErrorDomain -1009 true The Internet connection appears to be offline.
+NSURLErrorDomain -1009 true The Internet connection appears to be offline.
+NSURLErrorDomain -1009 true The Internet connection appears to be offline.
+NSURLErrorDomain -1009 true The Internet connection appears to be offline.
+NSURLErrorDomain -1009 true The Internet connection appears to be offline.
+-- Network
+waiting(POSIXErrorCode(rawValue: 51): Network is unreachable)
+waiting(POSIXErrorCode(rawValue: 65): No route to host)
+waiting(POSIXErrorCode(rawValue: 51): Network is unreachable)
+waiting(POSIXErrorCode(rawValue: 50): Network is down)
+its own listener: ready
+the path: unsatisfied (No network route)
+-- SystemConfiguration
+everywhere 0 its address 0 itself 2 a name 0
+told of a name: 0
+-- by the kernel's own numbers
+connect Network is unreachable - connect of x32 Function not implemented
+with its first bytes Network is unreachable
+io_uring Function not implemented - ptrace Function not implemented - a file of another's Function not implemented
+packets Address family not supported by protocol family - SMC Address family not supported by protocol family - VSOCK Address family not supported by protocol family
+code: true Operation not permitted
+-- another program
+one that connects ends with 7
+one that sends ends with 7
+one that is given a socket ends with 7
+one that does neither ends with 5
+with another environment from now on: Network is unreachable
+exit 0
+-- C by itself
+C connect Network is unreachable, sendto Network is unreachable, sendmsg Network is unreachable, connect for datagrams Network is unreachable
+C connect No route to host, sendto No route to host, sendmsg No route to host, connect for datagrams No route to host
+C connect Network is unreachable, sendto Network is unreachable, sendmsg Network is unreachable, connect for datagrams Network is unreachable
+exit 0
+-- who came
+tcp4 nobody
+tcp6 nobody
+udp4 nobody
+udp6 nobody
+sharedtcp nobody
+sharedudp nobody
+unix somebody
