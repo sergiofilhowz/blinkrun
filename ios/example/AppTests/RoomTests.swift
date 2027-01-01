@@ -61,6 +61,29 @@ import XCTest
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
         XCTAssertTrue(seen.at.isEmpty)
     }
+    /// What ignores the safe area goes under the edges that it touches, and begins there. All as measured on Apple's.
+    func testOnlyATouchedEdgeIsIgnored() {
+        var at = CGRect.zero
+        func place(_ v: some View) -> CGRect {
+            window.rootViewController = UIHostingController(rootView: v)
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            return at
+        }
+        func high(_ h: CGFloat, _ e: Edge.Set = .all) -> some View { Color.red.frame(width: 402, height: h).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { at = $0 }.ignoresSafeArea(edges: e) }
+        // The safe part goes from 62 to 840, and one that touches neither end of it stays in its middle.
+        XCTAssertEqual(place(high(100)).minY, 401)
+        XCTAssertEqual(place(high(800)).minY, 0)
+        XCTAssertEqual(place(high(900)).minY, 0)
+        XCTAssertEqual(place(high(1000)).minY, -49)
+        XCTAssertEqual(place(high(778, .top)).minY, 0)
+        XCTAssertEqual(place(high(778, .bottom)).minY, 96)
+        XCTAssertEqual(place(high(874, .bottom)).minY, 14)
+        XCTAssertEqual(place(VStack(spacing: 0) { high(100); Spacer(minLength: 0) }).minY, 0)
+        XCTAssertEqual(place(VStack(spacing: 0) { Spacer(minLength: 0); high(100) }).minY, 740)
+        let wide = place(Color.red.aspectRatio(0.5, contentMode: .fit).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { at = $0 }.ignoresSafeArea())
+        XCTAssertEqual(wide, CGRect(x: 6.5, y: 0, width: 402, height: 804))
+    }
     /// The row of tabs is as dark as the tab that shows says, and then its tab has no tint.
     func testATabSaysHowDarkItsRowIs() {
         func look(_ dark: Binding<Bool>) -> some View {

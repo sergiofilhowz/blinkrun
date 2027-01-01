@@ -511,14 +511,15 @@ final class Bleeding: Around {
     let edges: Edge.Set, of: SafeAreaRegions
     init(_ e: Edge.Set, _ of: SafeAreaRegions, _ own: Box, _ n: Node) { (edges, self.of) = (e, of); super.init(own, n) }
     override func place(_ g: Ground) {
-        let offered = CGRect(origin: frame.origin, size: CGSize(width: proposal.width ?? frame.width, height: proposal.height ?? frame.height))
-        let room = bled(offered, g, edges, of), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - offered.width }, height: proposal.height.map { $0 + room.height - offered.height })
+        // The edges that it touches go on, and it is offered that much more.
+        let room = bled(frame, g, edges, of), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - frame.width }, height: proposal.height.map { $0 + room.height - frame.height })
         var g = g
         g.safe = bled(g.safe, g, edges, of)
         if edges.contains(.bottom), of.contains(.keyboard) { g.own = nil }
-        // Smaller than its room, it stays in the middle of what it had; else it fills the new one.
+        // It begins where its room does, or ends there if only the far edge is one that it goes under. Nobody puts it in the middle.
         let d = own.dimensions(q)
-        own.put(CGPoint(x: room.minX + (room.width - d.width) / 2, y: room.minY + (room.height - d.height) / 2), q, g, by: self)
+        func at(_ first: Edge.Set, _ last: Edge.Set, _ low: CGFloat, _ high: CGFloat, _ size: CGFloat) -> CGFloat { edges.contains(last) && !edges.contains(first) ? high - size : low }
+        own.put(CGPoint(x: at(.leading, .trailing, room.minX, room.maxX, d.width), y: at(.top, .bottom, room.minY, room.maxY, d.height)), q, g, by: self)
     }
 }
 /// Another view along an edge, that what is inside goes under.
