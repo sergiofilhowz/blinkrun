@@ -83,7 +83,13 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
     }
     for i in 0..<w.p.tree.count(params) {
         let one: Node = w.node(w.p.tree.item(params, i))
-        if one.b != 0 {
+        if one.c == 2 {
+            let type: u32 = w->read_type(one.b, at)
+            if type != T_ERROR && !w.is_core(type, W_BIG_INT) {
+                let text: String = w->show_type(type)
+                w->problem(one.b, "`${text}` can't be the type of a value among the parameters")
+            }
+        } else if one.b != 0 {
             let type: u32 = w.types->make(Kd.Param, w.param_named(decl, one.a), [])
             w->constrain(g, type, one.b, at)
         }
@@ -136,7 +142,12 @@ fn (w: mut Program)->open_extension(decl: u32) u32 {
         // `extension [Int]` is `extension Array where Element == Int`
         var args = List<u32>.new()
         match subject.kind {
-            Nk.TypeArray, Nk.TypeOptional => args->push(subject.a)
+            Nk.TypeArray, Nk.TypeOptional => {
+                if subject.b != 0 {
+                    args->push(subject.b)
+                }
+                args->push(subject.a)
+            }
             Nk.TypeDictionary => {
                 args->push(subject.a)
                 args->push(subject.b)
@@ -807,7 +818,7 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
             let inner: u32 = w->rewrite(t.a, how)
             return w.types->make(Kd.Each, inner, [])
         }
-        Kd.Error, Kd.Module, Kd.Stored => return type
+        Kd.Error, Kd.Module, Kd.Stored, Kd.Count => return type
     }
 }
 

@@ -2039,6 +2039,9 @@ pub fn (m: Maker).sort_of(type: u32) u32 {
             let decl: u32 = m.decl_of(type)
             let d: lang::Decl = m.w.decl(decl)
             let foreign: bool = m.w.has_attribute(d.mods, lang::W_X_FOREIGN)
+            if m.w.is_core(type, lang::W_X_SLOTS) {
+                return 0
+            }
             if d.kind == lang::Dk.Enum {
                 if foreign {
                     return SORT_C_ENUM

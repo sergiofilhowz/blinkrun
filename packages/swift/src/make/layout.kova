@@ -27,6 +27,8 @@ pub enum Lk implements std::Equality {
     // Objects that aren't kept by this
     Weak,
     Unowned,
+    // So many of one type, one after the other: `first` is the type, `full` how many
+    Slots,
 }
 
 // How an enum says which case it is
@@ -289,6 +291,9 @@ fn (m: mut Maker)->lay_value(type: u32, decl: u32) Layout {
                     l.niche = Niche{ leaf: 1, at: 8, w: code::AS_64, first: 0, count: 1 }
                     return l
                 }
+                if native == "slots" {
+                    return m->lay_slots(type)
+                }
                 var l: Layout = Layout.number(type, native_width(native))
                 if native == "ptr" {
                     l.niche = Niche{ leaf: 0, at: 0, w: code::AS_64, first: 0, count: 1 }
@@ -316,6 +321,30 @@ fn (m: mut Maker)->lay_value(type: u32, decl: u32) Layout {
         }
         _ => return Layout.empty(type)
     }
+}
+
+// What an `InlineArray` has. It is never in registers: its elements are asked for by number.
+fn (m: mut Maker)->lay_slots(type: u32) Layout {
+    let count: i64 = m.w.types.number_of(m.w.types.part(type, 0))
+    let element: u32 = m.w.types.part(type, 1)
+    let of: Layout = m->layout(element)
+    var l: Layout = Layout.empty(type)
+    if count < 0 || count * i64(of.stride()) > 0x7FFF0000 {
+        m->unready("an `InlineArray` of ${count} elements")
+        return l
+    }
+    l.size = u32(count) * of.stride()
+    l.align = of.align
+    l.sole = of.sole
+    if l.size == 0 {
+        return l
+    }
+    l.kind = Lk.Slots
+    l.plain = of.plain
+    l.words = false
+    l.first = element
+    l.full = u32(count)
+    return l
 }
 
 // The fields that a struct or a class has itself, with the types they are kept as.

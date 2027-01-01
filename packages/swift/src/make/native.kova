@@ -793,6 +793,8 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
             m->put(args[1], a, 0)
             return none
         }
+        // Room for a value in this function, that says nothing yet and is let go of by nobody
+        "hollow" => return Val.words(result, [m->address_of(m->room(t))])
         "assign" => {
             if l.size > 0 {
                 m->replace(args[1], a, 0, false)

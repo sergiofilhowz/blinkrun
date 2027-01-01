@@ -222,7 +222,12 @@ fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
 pub fn (w: mut Program)->extended(node: u32, file: u32) u32 {
     let n: Node = w.node(node)
     match n.kind {
-        Nk.TypeArray => return w.core_type(W_BIG_ARRAY)
+        Nk.TypeArray => {
+            if n.b != 0 {
+                return w.core_type(W_BIG_INLINE_ARRAY)
+            }
+            return w.core_type(W_BIG_ARRAY)
+        }
         Nk.TypeDictionary => return w.core_type(W_BIG_DICTIONARY)
         Nk.TypeOptional => return w.core_type(W_BIG_OPTIONAL)
         Nk.TypeName => {}
@@ -435,6 +440,8 @@ fn (w: mut Program)->declare_generics(list: u32, owner: u32, file: u32) {
         var flags: u32 = 0
         if n.c == 1 {
             flags = D_PACK
+        } else if n.c == 2 {
+            flags = D_LET
         }
         w->nest(owner, w->declare(Dk.Generic, node, n.a, 0, owner, file, flags))
     }

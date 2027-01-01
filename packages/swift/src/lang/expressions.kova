@@ -407,6 +407,7 @@ fn (p: Parser).can_trail(id: u32) bool {
         Nk.Chain,
         Nk.Force,
         Nk.Paren,
+        Nk.TypeValue,
         Nk.Closure => return true
         _ => return false
     }
@@ -589,6 +590,7 @@ fn (p: mut Parser)->collection() u32 {
     let at: u32 = p.tok.at
     let plain: bool = p.plain
     p.plain = false
+    let here: Place = p.place()
     p->next()
     if p.is(Tk.Colon) {
         p->next()
@@ -600,6 +602,13 @@ fn (p: mut Parser)->collection() u32 {
     var pairs = false
     for !p.is(Tk.RightBracket) && !p.is(Tk.End) {
         out->push(p->expression())
+        if out.len() == 1 && p.word(W_OF) && p.failure == null {
+            // `[3 of Int](repeating: 0)`
+            p->back(here)
+            p.plain = plain
+            let type: u32 = p->type_simple()
+            return p->node(Nk.TypeValue, at, type, 0, 0)
+        }
         if p->take(Tk.Colon) {
             pairs = true
             out->push(p->expression())

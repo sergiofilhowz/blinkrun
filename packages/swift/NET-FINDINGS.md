@@ -102,3 +102,17 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 34. ~~A real number has an `init` for its own type only, and the others go by the generic one: `Float16(.sin(Float(x)))` finds `.sin` in no type.~~ Done on ios-net (`programs/half-in-c`).
 
 35. The C library has no `erf`, `erfc`, `lgamma`, `tgamma`, `j0`… `yn` and `__exp10`: who calls one ends the run with `unready`. (swift-numerics' `logGamma` is the only one that we met.)
+
+36. ~~A closure that is called where it is written, or kept, takes no place: `{ (x: inout Int) in x += 1 }(&n)`. `bytes.reduce(0) { $0 | $1 } == 0` isn't made out. `Outer.Name(…)` inside of `Name` is always of the type around it.~~ Done on ios-net (`programs/closures-at-once`).
+
+37. ~~A `subscript` of an extension of a protocol answers for an associated type although it takes something else (`RangeSet`).~~ Done on ios-net (`programs/range-sets`).
+
+38. ~~`borrow` and `mutate` accessors.~~ Done on ios-net (`programs/borrow-mutate`). The Mac takes only one `return` in each, and only of what is kept; ours takes more.
+
+39. ~~Numbers among the parameters (`<let N: Int>`), `InlineArray`, `[3 of Int]`, and `for` over what is `Iterable` and no `Sequence` (spans, `InlineArray`).~~ Done on ios-net (`programs/inline-array`). Apple's own compiler (6.4.4) ends such a `for case …` at the first element that doesn't fit; ours goes on to the next, as `for` does everywhere else. It also falls on a program with a type inside of one with a number among its parameters, and on a key path through a `borrow`.
+
+40. ~~What a generic function gives of a type goes to an `Any.Type` as `Any`: `func f() -> Any.Type { type(of: [1]) }`.~~ Done on ios-net (`programs/types-of-values`).
+
+41. ~~Two statements on a line without a `;`, which Swift refuses, are taken.~~ Done on ios-net (`programs/refused/two-on-a-line`).
+
+42. `AnyCollection`: its `SubSequence` is itself on the Mac, and there is no `AnyIndex`. `[kevent](repeating:count:)` of a structure of C is taken by ours without its `init()`.

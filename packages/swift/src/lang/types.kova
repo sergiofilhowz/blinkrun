@@ -194,7 +194,13 @@ fn (p: mut Parser)->type_simple() u32 {
         }
         Tk.LeftBracket => {
             p->next()
-            let first: u32 = p->type_whole()
+            let first: u32 = p->type_or_number()
+            if p->take_word(W_OF) {
+                // `[3 of Int]`
+                let of: u32 = p->type_whole()
+                p->want(Tk.RightBracket, "`]`")
+                return p->node(Nk.TypeArray, at, of, first, 0)
+            }
             if p->take(Tk.Colon) {
                 let value: u32 = p->type_whole()
                 p->want(Tk.RightBracket, "`]`")
@@ -319,8 +325,11 @@ fn (p: mut Parser)->type_arguments() u32 {
 }
 
 fn (p: mut Parser)->type_or_number() u32 {
+    let at: u32 = p.tok.at
+    if p.operator(W_OP_MINUS) && p->peek().kind == Tk.Int {
+        p->next()
+    }
     if p.is(Tk.Int) {
-        let at: u32 = p.tok.at
         p->next()
         return p->node(Nk.IntLiteral, at, 0, 0, 0)
     }

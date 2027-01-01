@@ -1362,79 +1362,97 @@ pub const W_BIG_BUILTIN: u32 = 453
 // `_vector`
 pub const W_X_VECTOR: u32 = 454
 
+// `InlineArray`
+pub const W_BIG_INLINE_ARRAY: u32 = 455
+
+// `_Slots`
+pub const W_X_SLOTS: u32 = 456
+
+// `Iterable`
+pub const W_BIG_ITERABLE: u32 = 457
+
+// `makeBorrowingIterator`
+pub const W_MAKE_BORROWING_ITERATOR: u32 = 458
+
+// `BorrowingIteratorProtocol`
+pub const W_BIG_BORROWING_ITERATOR_PROTOCOL: u32 = 459
+
+// `nextSpan`
+pub const W_NEXT_SPAN: u32 = 460
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 455
+pub const W_OP_ASSIGN: u32 = 461
 
 // `->`
-pub const W_OP_ARROW: u32 = 456
+pub const W_OP_ARROW: u32 = 462
 
 // `<`
-pub const W_OP_LESS: u32 = 457
+pub const W_OP_LESS: u32 = 463
 
 // `>`
-pub const W_OP_GREATER: u32 = 458
+pub const W_OP_GREATER: u32 = 464
 
 // `&`
-pub const W_OP_AMP: u32 = 459
+pub const W_OP_AMP: u32 = 465
 
 // `?`
-pub const W_OP_QUESTION: u32 = 460
+pub const W_OP_QUESTION: u32 = 466
 
 // `!`
-pub const W_OP_BANG: u32 = 461
+pub const W_OP_BANG: u32 = 467
 
 // `.`
-pub const W_OP_DOT: u32 = 462
+pub const W_OP_DOT: u32 = 468
 
 // `*`
-pub const W_OP_STAR: u32 = 463
+pub const W_OP_STAR: u32 = 469
 
 // `-`
-pub const W_OP_MINUS: u32 = 464
+pub const W_OP_MINUS: u32 = 470
 
 // `+`
-pub const W_OP_PLUS: u32 = 465
+pub const W_OP_PLUS: u32 = 471
 
 // `~`
-pub const W_OP_TILDE: u32 = 466
+pub const W_OP_TILDE: u32 = 472
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 467
+pub const W_OP_ELLIPSIS: u32 = 473
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 468
+pub const W_OP_HALF_OPEN: u32 = 474
 
 // `&&`
-pub const W_OP_AND: u32 = 469
+pub const W_OP_AND: u32 = 475
 
 // `||`
-pub const W_OP_OR: u32 = 470
+pub const W_OP_OR: u32 = 476
 
 // `??`
-pub const W_OP_COALESCE: u32 = 471
+pub const W_OP_COALESCE: u32 = 477
 
 // `==`
-pub const W_OP_EQUAL: u32 = 472
+pub const W_OP_EQUAL: u32 = 478
 
 // `~=`
-pub const W_OP_MATCH: u32 = 473
+pub const W_OP_MATCH: u32 = 479
 
 // `/`
-pub const W_OP_SLASH: u32 = 474
+pub const W_OP_SLASH: u32 = 480
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 475
+pub const W_OP_SHIFT_LEFT: u32 = 481
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 476
+pub const W_OP_SHIFT_RIGHT: u32 = 482
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 477
+pub const W_OP_MASK_LEFT: u32 = 483
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 478
+pub const W_OP_MASK_RIGHT: u32 = 484
 
-pub const WORD_COUNT: usize = 478
+pub const WORD_COUNT: usize = 484
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1894,6 +1912,12 @@ const WORDS: [WORD_COUNT]String = [
     "_regexLiteral",
     "Builtin",
     "_vector",
+    "InlineArray",
+    "_Slots",
+    "Iterable",
+    "makeBorrowingIterator",
+    "BorrowingIteratorProtocol",
+    "nextSpan",
     "=",
     "->",
     "<",

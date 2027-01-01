@@ -692,6 +692,9 @@ fn (m: mut Maker)->name(node: u32, n: lang::Node, x: Names, type: u32) Val {
     if d.kind == lang::Dk.Var && (d.flags & lang::D_LOCAL) != 0 && m.w.holder(p.decl) == 0 {
         return m->forced(node, m->local_value(p.decl))
     }
+    if d.kind == lang::Dk.Generic && (d.flags & lang::D_LET) != 0 {
+        return m->number_param(p, type)
+    }
     if d.kind.names_type() || d.kind == lang::Dk.Module {
         return m->meta(m.w.types.at(type).a)
     }
@@ -704,6 +707,29 @@ fn (m: mut Maker)->name(node: u32, n: lang::Node, x: Names, type: u32) Val {
         }
     }
     return m->forced(node, m->read_pick(p, self, type, m.watches(p.decl)))
+}
+
+// `N`, where `let N: Int` is among the parameters
+fn (m: mut Maker)->number_param(p: lang::Pick, type: u32) Val {
+    var of: u32 = 0
+    let base: u32 = m->base_type(p)
+    if m.kind_of(base) == lang::Kd.Nominal {
+        let g: u32 = m.w->generics_of(m.w.types.at(base).a)
+        for i, one in m.w.generics[usize(g)].all {
+            if one == p.decl {
+                of = m.w.types.part(base, i)
+            }
+        }
+    }
+    if of == 0 {
+        let param: u32 = m.w.types->make(lang::Kd.Param, p.decl, [])
+        of = m->here(param)
+    }
+    if m.kind_of(of) != lang::Kd.Count {
+        m->say("nothing is known of `${m.w.name_of(m.w.decl(p.decl).name)}`")
+        return Val.nothing(type)
+    }
+    return m->int(m.w.types.number_of(of)).as_type(type)
 }
 
 // The type that something is a member of.
@@ -826,6 +852,10 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
         return m->dynamic_member(node, n.b, x, m->link(n.a))
     }
     let d: lang::Decl = m.w.decl(p.decl)
+    if d.kind == lang::Dk.Generic && (d.flags & lang::D_LET) != 0 {
+        m->forget(m->link(n.a))
+        return m->number_param(p, type)
+    }
     if d.kind.names_type() {
         return m->meta(m.w.types.at(type).a)
     }
@@ -2157,9 +2187,41 @@ fn (m: mut Maker)->array_literal(list: u32, type: u32) Val {
     if m.w.is_core(type, lang::W_BIG_ARRAY) {
         return m->array_of(nodes, m.w.types.part(type, 0))
     }
+    if m.w.is_core(type, lang::W_BIG_INLINE_ARRAY) {
+        return m->inline_literal(nodes, type)
+    }
     let element: u32 = m->literal_type(type, lang::W_BIG_ARRAY_LITERAL_ELEMENT, lang::T_ERROR)
     let all: Val = m->array_of(nodes, element)
     return m->by_literal(lang::W_BIG_EXPRESSIBLE_BY_ARRAY_LITERAL, type, all)
+}
+
+// `[1, 2, 3]` for an `InlineArray`. What is made already ends here if a later one throws.
+fn (m: mut Maker)->inline_literal(nodes: []u32, type: u32) Val {
+    let element: u32 = m.w.types.part(type, 1)
+    let of: Layout = m->layout(element)
+    if m->layout(type).size == 0 {
+        for node in nodes {
+            m->forget(m->expr_to(node, element))
+        }
+        return Val.nothing(type)
+    }
+    let whole: Val = m->room(type)
+    if of.plain {
+        for i, node in nodes {
+            let mark: u32 = m.mark()
+            m->put(m->expr_to(node, element), whole.base, i64(i) * i64(of.stride()))
+            m->close(mark)
+        }
+        return whole
+    }
+    var parts = List<Val>.new()
+    for node in nodes {
+        parts->push(m->owed(m->take(m->expr_to(node, element))))
+    }
+    for i, part in parts {
+        m->put(part, whole.base, i64(i) * i64(of.stride()))
+    }
+    return m->owed(whole)
 }
 
 fn (m: mut Maker)->dictionary_literal(list: u32, type: u32) Val {

@@ -40,6 +40,8 @@ pub enum Kd implements std::Equality {
     // a: type, list: `STORED_…`; how a variable is kept that isn't kept as itself. Only for who
     // lays values out
     Stored,
+    // a: the low half of a number, list: the high one; what stands for `let N: Int`
+    Count,
 }
 
 pub const STORED_WEAK: u32 = 1
@@ -74,6 +76,7 @@ fn (k: Kd).number() u32 {
         Kd.Pack => return 14
         Kd.Module => return 15
         Kd.Stored => return 16
+        Kd.Count => return 17
     }
 }
 
@@ -216,7 +219,7 @@ fn (t: Types).has_of(kind: Kd, a: u32, list: []u32) u8 {
                 has |= t.items[usize(list[2 * i + 1])].has
             }
         }
-        Kd.Module, Kd.Stored => {}
+        Kd.Module, Kd.Stored, Kd.Count => {}
     }
     return has
 }
@@ -282,6 +285,15 @@ fn (t: mut Types)->grow() {
         }
         t.table[usize(i)] = u32(id) + 1
     }
+}
+
+pub fn (t: mut Types)->count(number: i64) u32 {
+    let bits: u64 = u64.wrap(number)
+    return t->make(Kd.Count, u32(bits & 0xFFFFFFFF), [u32(bits >> 32)])
+}
+
+pub fn (t: Types).number_of(id: u32) i64 {
+    return i64.wrap((u64(t.part(id, 0)) << 32) | u64(t.at(id).a))
 }
 
 pub fn (t: Types).at(id: u32) Ty {

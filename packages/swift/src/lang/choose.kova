@@ -718,6 +718,12 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     if c.how == HOW_OPTIONAL {
         w->cost(SC_VIA_OPTIONAL)
     }
+    if d.kind == Dk.Generic && (d.flags & D_LET) != 0 {
+        // `N`, where `let N: Int` is among the parameters
+        let type: u32 = w->core_of(W_BIG_INT, [])
+        w->note(Nt.Pick, node, c.decl, 0, c.base, c.how)
+        return w->relate(type, into, Ck.Equal, node)
+    }
     if d.kind.names_type() {
         // The name of a type, by itself or in another one
         var type: u32 = 0
@@ -3333,8 +3339,13 @@ fn (w: mut Program)->try_types(v: u32) bool {
         if (b.literals & (u32(1) << LIT_NIL)) != 0 && w.unwrapped(first) == 0 {
             first = w->optional(first)
         }
+        if b.upper != 0 && w.types.kind(first) == Kd.Meta && w.types.has(first, HAS_VAR) {
+            // `some ? type(of: 1) : type(of: "a")` for an `Any.Type`: neither says what the other
+            // is.
+            ways->push(b.upper)
+        }
         ways->push(first)
-        if b.upper != 0 {
+        if b.upper != 0 && !ways.contains(b.upper) {
             ways->push(b.upper)
         }
         if w.unwrapped(first) == 0 {
