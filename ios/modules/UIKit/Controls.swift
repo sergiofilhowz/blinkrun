@@ -65,9 +65,9 @@ import CoreGraphics
     open var isHovered: Bool { false }
     open var isHeld: Bool { false }
     public override init(frame: CGRect) { super.init(frame: frame); titleLabel?.font = .systemFont(ofSize: 18) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    public convenience init(type: ButtonType) {
-        self.init(frame: .zero)
+    public required init?(coder: NSCoder) { super.init(coder: coder); if let b = coder.nib { takes(b.buttonType); b.read(self) } }
+    public convenience init(type: ButtonType) { self.init(frame: .zero); takes(type) }
+    private func takes(_ type: ButtonType) {
         buttonType = type
         if type != .custom { titleLabel?.font = .systemFont(ofSize: 15) }
         switch type {
@@ -219,7 +219,7 @@ import CoreGraphics
 }
 @MainActor @preconcurrency open class UISwitch: UIControl {
     public override init(frame: CGRect) { super.init(frame: CGRect(origin: frame.origin, size: Looks.switchSize)) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }
     private var swing: Swing?
     open var onTintColor: UIColor? { didSet { setNeedsDisplay() } }
@@ -245,7 +245,7 @@ import CoreGraphics
     public private(set) var isAnimating = false
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? "In progress" : "Progress halted", isAnimating ? "1" : "0", []) }
     public init(style: Style) { self.style = style; super.init(frame: .zero) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open override var intrinsicContentSize: CGSize { style == .large ? CGSize(width: 37, height: 37) : CGSize(width: 20, height: 20) }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {

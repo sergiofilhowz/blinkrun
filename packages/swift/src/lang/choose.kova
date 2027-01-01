@@ -1947,6 +1947,8 @@ fn (w: mut Program)->fill_defaults(decl: u32, pack: u32, f: u32, fits: []u32, no
             info.value == 0
             || info.value >= VALUE_OWN
             || fits.contains(u32(i))
+            // `make: ((Int) -> C)? = nil` says nothing of `C`.
+            || w.node(info.value).kind == Nk.NilLiteral
             || !w.default_says(decl, info.type)
         ) {
             continue
@@ -2739,6 +2741,7 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
     }
     var at: u32 = info.wait
     var said: u32 = 0xFFFFFFFF
+    var wished: u32 = 0
     var guard: usize = 0
     for at != 0 && guard < 5000 {
         guard += 1
@@ -2824,10 +2827,19 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                 }
             }
             Ck.Conforms => out.conforms = true
+            Ck.Bridge => {
+                if w->head(c.a) == v {
+                    wished = w->head(c.b)
+                }
+            }
             Ck.Literal, Ck.Equal => {}
             Ck.Assoc => {}
             _ => {}
         }
+    }
+    if wished != 0 && out.upper != 0 {
+        // `make() as Label` of a `<T: View>`
+        out.upper = w->nearer(out.upper, wished)
     }
     return out
 }
@@ -2850,6 +2862,32 @@ fn (w: mut Program)->meet(a: u32, b: u32) u32 {
         return b
     }
     return a
+}
+
+// Of a class that something has to go to and one that it is made by `as`, the one that comes from
+// the other, or the first.
+fn (w: mut Program)->nearer(a: u32, b: u32) u32 {
+    for one in [b, w.unwrapped(b)] {
+        if one != 0 && w->is_below(one, a) {
+            return one
+        }
+    }
+    let inner: u32 = w.unwrapped(a)
+    if inner != 0 && w->is_below(inner, b) {
+        return inner
+    }
+    return a
+}
+
+// Whether this class is the other one, or comes from it.
+fn (w: mut Program)->is_below(class: u32, other: u32) bool {
+    return (
+        w.types.kind(class) == Kd.Nominal
+        && w.decl(w.types.at(class).a).kind == Dk.Class
+        && w.types.kind(other) == Kd.Nominal
+        && w.decl(w.types.at(other).a).kind == Dk.Class
+        && w->may_go(class, other, NO_GENERICS)
+    )
 }
 
 // The type that values of both types can go to.

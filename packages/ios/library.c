@@ -1688,6 +1688,27 @@ static const uint8_t modules_UIKit_AskedApp_swift[] = {
 static const uint8_t modules_UIKit_Bars_swift[] = {
 #embed "../../ios/modules/UIKit/Bars.swift"
 };
+static const uint8_t modules_UIKit_BoardCells_swift[] = {
+#embed "../../ios/modules/UIKit/BoardCells.swift"
+};
+static const uint8_t modules_UIKit_BoardControllers_swift[] = {
+#embed "../../ios/modules/UIKit/BoardControllers.swift"
+};
+static const uint8_t modules_UIKit_BoardControls_swift[] = {
+#embed "../../ios/modules/UIKit/BoardControls.swift"
+};
+static const uint8_t modules_UIKit_BoardFile_swift[] = {
+#embed "../../ios/modules/UIKit/BoardFile.swift"
+};
+static const uint8_t modules_UIKit_BoardLaunch_swift[] = {
+#embed "../../ios/modules/UIKit/BoardLaunch.swift"
+};
+static const uint8_t modules_UIKit_BoardViews_swift[] = {
+#embed "../../ios/modules/UIKit/BoardViews.swift"
+};
+static const uint8_t modules_UIKit_Boards_swift[] = {
+#embed "../../ios/modules/UIKit/Boards.swift"
+};
 static const uint8_t modules_UIKit_ButtonLook_swift[] = {
 #embed "../../ios/modules/UIKit/ButtonLook.swift"
 };
@@ -1807,6 +1828,9 @@ static const uint8_t modules_UIKit_RowMenus_swift[] = {
 };
 static const uint8_t modules_UIKit_RowSide_swift[] = {
 #embed "../../ios/modules/UIKit/RowSide.swift"
+};
+static const uint8_t modules_UIKit_Scenes_swift[] = {
+#embed "../../ios/modules/UIKit/Scenes.swift"
 };
 static const uint8_t modules_UIKit_Scroll_swift[] = {
 #embed "../../ios/modules/UIKit/Scroll.swift"
@@ -2547,6 +2571,13 @@ static const struct {
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift},
+    {"modules/UIKit/BoardCells.swift", modules_UIKit_BoardCells_swift, sizeof modules_UIKit_BoardCells_swift},
+    {"modules/UIKit/BoardControllers.swift", modules_UIKit_BoardControllers_swift, sizeof modules_UIKit_BoardControllers_swift},
+    {"modules/UIKit/BoardControls.swift", modules_UIKit_BoardControls_swift, sizeof modules_UIKit_BoardControls_swift},
+    {"modules/UIKit/BoardFile.swift", modules_UIKit_BoardFile_swift, sizeof modules_UIKit_BoardFile_swift},
+    {"modules/UIKit/BoardLaunch.swift", modules_UIKit_BoardLaunch_swift, sizeof modules_UIKit_BoardLaunch_swift},
+    {"modules/UIKit/BoardViews.swift", modules_UIKit_BoardViews_swift, sizeof modules_UIKit_BoardViews_swift},
+    {"modules/UIKit/Boards.swift", modules_UIKit_Boards_swift, sizeof modules_UIKit_Boards_swift},
     {"modules/UIKit/ButtonLook.swift", modules_UIKit_ButtonLook_swift, sizeof modules_UIKit_ButtonLook_swift},
     {"modules/UIKit/Calendar.swift", modules_UIKit_Calendar_swift, sizeof modules_UIKit_Calendar_swift},
     {"modules/UIKit/Catalogue.swift", modules_UIKit_Catalogue_swift, sizeof modules_UIKit_Catalogue_swift},
@@ -2587,6 +2618,7 @@ static const struct {
     {"modules/UIKit/RowFingers.swift", modules_UIKit_RowFingers_swift, sizeof modules_UIKit_RowFingers_swift},
     {"modules/UIKit/RowMenus.swift", modules_UIKit_RowMenus_swift, sizeof modules_UIKit_RowMenus_swift},
     {"modules/UIKit/RowSide.swift", modules_UIKit_RowSide_swift, sizeof modules_UIKit_RowSide_swift},
+    {"modules/UIKit/Scenes.swift", modules_UIKit_Scenes_swift, sizeof modules_UIKit_Scenes_swift},
     {"modules/UIKit/Scroll.swift", modules_UIKit_Scroll_swift, sizeof modules_UIKit_Scroll_swift},
     {"modules/UIKit/Search.swift", modules_UIKit_Search_swift, sizeof modules_UIKit_Search_swift},
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift},
