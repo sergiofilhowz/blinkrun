@@ -68,7 +68,12 @@ pub fn Sources.new() Sources {
     var c: cc::World = cc::World.new()
     c.in_swift = true
     c.library_module = "Darwin"
-    return Sources{ modules: List<Module>.new(), system: "iOS", c: own c, targets: List<Target>.new() }
+    return Sources{
+        modules: List<Module>.new(),
+        system: "iOS",
+        c: own c,
+        targets: List<Target>.new(),
+    }
 }
 
 // Adds all modules of a folder. One that is there already stays as it is.

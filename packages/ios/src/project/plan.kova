@@ -42,7 +42,7 @@ pub struct Module {
     pub outside: bool,
 }
 
-fn Module.of(name: String) Module {
+pub fn Module.of(name: String) Module {
     return Module{
         name: name.clone(),
         files: List<String>.new(),

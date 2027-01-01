@@ -348,11 +348,17 @@ fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                 flags |= FUN_STAYS
             }
             for i in 0..<w.p.tree.count(mods.b) {
-                match w.node(w.p.tree.item(mods.b, i)).a {
+                let one: Node = w.node(w.p.tree.item(mods.b, i))
+                match one.a {
                     W_ESCAPING => flags |= FUN_ESCAPING
                     W_BIG_SENDABLE => flags |= FUN_SENDABLE
                     W_BIG_MAIN_ACTOR => flags |= FUN_MAIN
-                    W_CONVENTION => flags |= FUN_C
+                    W_CONVENTION => {
+                        // A block is a closure like any other.
+                        if one.b != 0 && w.node(w.node(w.p.tree.item(one.b, 0)).b).a != W_BLOCK {
+                            flags |= FUN_C
+                        }
+                    }
                     _ => {}
                 }
             }

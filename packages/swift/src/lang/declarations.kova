@@ -228,7 +228,7 @@ pub fn (p: mut Parser)->attribute() u32 {
     if p.touches(Tk.LeftParen) {
         var raw = false
         match name {
-            W_AVAILABLE, W_OBJC, W_CONVENTION, W_ISOLATED => raw = true
+            W_AVAILABLE, W_OBJC, W_ISOLATED => raw = true
             _ => {
                 let text: String = p.atoms.name(name)
                 raw = (

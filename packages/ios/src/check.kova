@@ -1,5 +1,6 @@
 import ios::project
 import std
+import std::env
 import std::time
 import swiftc::lang
 
@@ -7,7 +8,16 @@ import swiftc::lang
 
 fn (o: Order).run_check(io: std::Io) u8!Failure {
     let from: std::Instant = time::monotonic(io)
-    let plan: project::Plan = try o.read_plan(io)
+    var plan: project::Plan = try o.read_plan(io)
+    // For work on the compiler: a file that is checked as if it were another module of the project
+    let probe: String = env::get("BLINKRUN_IOS_PROBE", io) ?? ""
+    if probe != "" {
+        var m: project::Module = project::Module.of("Probe")
+        m.files->push(probe.clone())
+        m.main = true
+        m.words->push("DEBUG")
+        plan.modules->push(own m)
+    }
     var w: lang::Program = try read_tests(plan, io)
     w->link()
     var out: String = problems_of(w, w.problems.len())

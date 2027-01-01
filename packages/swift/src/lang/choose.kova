@@ -2086,7 +2086,11 @@ fn (w: mut Program)->next_step() Step {
                 if alive == 1 {
                     rank = 0
                 } else if c.b == 0 {
-                    // Nothing narrows it down but what it is used for.
+                    // Nothing narrows it down but what it is used for. However many there are, that
+                    // is seen to before a variable is made what something asks for.
+                    if alive > MANY {
+                        rank = 40 + MANY
+                    }
                     rank += 20
                 } else if w.decl(w.s.choices[usize(c.c)].decl).name == W_OP_COALESCE {
                     // Which of the two depends on where it goes: `all["x"] = [a ?? "", b]`.
@@ -2435,6 +2439,9 @@ fn (w: mut Program)->say_stuck() {
 // ---- the search ----
 
 const MOST_STEPS: usize = 400_000
+
+// Of more choices than these, how many they are says no more.
+const MANY: u32 = 45
 
 // What a second try begins with: it has fewer steps.
 pub const LOOSE_FROM: usize = 350_000
