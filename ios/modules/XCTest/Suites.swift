@@ -231,6 +231,7 @@ final class Going: @unchecked Sendable {
         if issue.isFailure, issue.type != .unmatchedExpectedFailure, let e = lock.withLock({ me?.expected ?? [] }).last(where: { $0.takes(issue) }) {
             e.count += 1
             print("\(issue.sourceCodeContext.location?.words ?? "<unknown>:0"): Expected failure in \(words): \(issue.compactDescription)\(e.why.map { " Reason: (\($0))" } ?? "")")
+            if now === me { _TestReport.tell("known") }
             let done = XCTExpectedFailure(e.why, issue)
             return XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: done) }
         }
@@ -306,6 +307,11 @@ public func _recordBeside(_ said: String, _ file: String?, _ line: Int, error: (
     let place = file.map { XCTSourceCodeLocation(filePath: $0, lineNumber: line) }
     if isFailure { return Going.fail(said, file ?? "<unknown>", UInt(line), error == nil ? .assertionFailure : .thrownError, error: error) }
     me.test.record(XCTIssue(type: .assertionFailure, compactDescription: said, sourceCodeContext: XCTSourceCodeContext(location: place), severity: .warning))
+}
+public func _knownBeside(_ said: String, _ place: String?) {
+    guard let me = Going.now else { return }
+    print("\(place ?? "<unknown>:0"): Expected failure in \(MainActor.assumeIsolated { Going.words(me.test) }): \(said)")
+    _TestReport.tell("known")
 }
 /// A test that Swift Testing's `Test.cancel` ends
 public func _skipBeside(_ why: String?, _ file: String, _ line: Int) -> any Error { XCTSkip(XCTSkippedTestContext(why, why.map { ": \($0)" } ?? "", file, UInt(line))) }

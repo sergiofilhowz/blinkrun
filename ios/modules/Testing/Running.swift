@@ -203,7 +203,7 @@ enum Running {
         let place = issue.sourceLocation
         if around.test == nil, _isBeside {
             if !more.isEmpty { whole += ": " + more.map(\.1).joined(separator: "\n") }
-            if issue.known == nil { _recordBeside(whole, place?.filePath, place?.line ?? 0, error: issue.error, isFailure: issue.isFailure) }
+            if issue.known != nil { _knownBeside(whole, place.map { "\($0.fileName):\($0.line)" }) } else { _recordBeside(whole, place?.filePath, place?.line ?? 0, error: issue.error, isFailure: issue.isFailure) }
             return
         }
         let t = around.test, symbol = issue.known != nil ? "━" : issue.severity == .warning ? "⚠︎" : "✘"
@@ -215,7 +215,7 @@ enum Running {
             if issue.known != nil { s.knowns += 1 } else if issue.severity == .warning { s.warnings += 1 } else { s.errors += 1 }
             step = s.outer
         }
-        guard issue.known == nil else { return }
+        if issue.known != nil { if on?.test?.isSuite == false { _TestReport.tell("known") }; return }
         // In the report only the parts themselves are told, before the comments, and warnings after what failed.
         let words = why.map(\.rawValue).joined(separator: "\n")
         var between = ": "
