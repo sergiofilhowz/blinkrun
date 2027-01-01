@@ -275,6 +275,12 @@ fn split_scripts(text: String) List<Piece> {
     return pieces
 }
 
+// Whether a text begins with a sign that is drawn as a picture.
+pub fn starts_with_emoji(text: String) bool {
+    let first: ?utf8::Decoded = utf8::get(text, 0)
+    return first != null && end_of_emoji(text, 0, first.code_point) > 0
+}
+
 // Where the emoji that starts at `at` with `c` ends, or `at` when this is text: the sequences of
 // Unicode's emoji data as Blink's `EmojiPresentationScanner` knows them.
 fn end_of_emoji(text: String, at: usize, c: u32) usize {

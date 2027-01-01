@@ -133,7 +133,20 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated init(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { own = .span(r, pauseTime, countsDown, showsHours) }
     public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { own = .verbatim(format.format(v)) }
     nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.key; case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
-    public nonisolated static func == (a: Text, b: Text) -> Bool { a.words == b.words && a.looks.map(\.name) == b.looks.map(\.name) && zip(a.looks, b.looks).allSatisfy { ($0.value as? AnyHashable) == ($1.value as? AnyHashable) } }
+    /// The same words with the same looks, in each of its parts.
+    public nonisolated static func == (a: Text, b: Text) -> Bool {
+        guard a.looks.map(\.name) == b.looks.map(\.name), alikeAll(a.looks.map(\.value), b.looks.map(\.value)) else { return false }
+        switch (a.own, b.own) {
+        case (.verbatim(let x), .verbatim(let y)): return x == y
+        case (.key(let x), .key(let y)): return x == y
+        case (.attributed(let x), .attributed(let y)): return x == y
+        case (.image(let x), .image(let y)): return x == y
+        case (.date(let x, let s), .date(let y, let t)): return x == y && s == t
+        case (.span(let x, let p, let d, let h), .span(let y, let q, let e, let i)): return x == y && p == q && d == e && h == i
+        case (.both(let x, let y), .both(let z, let w)): return x == z && y == w
+        default: return false
+        }
+    }
     private nonisolated func look(_ name: String, _ v: Any) -> Text { var t = self; t.looks.append((name, v)); return t }
     public nonisolated static func + (a: Text, b: Text) -> Text { Text(.both(a, b)) }
     public nonisolated func font(_ f: Font?) -> Text { look("font", f as Any) }
@@ -157,25 +170,7 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated func accessibilityLabel(_ t: Text) -> Text { look("accessibilityLabel", t) }
     public nonisolated func accessibilityTextContentType(_ t: AccessibilityTextContentType) -> Text { look("accessibilityTextContentType", t) }
 
-    // MARK: The lines, once laid out
-    public struct Layout: RandomAccessCollection, Equatable, @unchecked Sendable {
-        public struct CharacterIndex: Comparable, Hashable, Strideable, Sendable { let at: Int; public static func < (a: Self, b: Self) -> Bool { a.at < b.at }; public func distance(to o: Self) -> Int { o.at - at }; public func advanced(by n: Int) -> Self { Self(at: at + n) } }
-        public struct TypographicBounds: Equatable, Sendable { public var origin = CGPoint.zero, width: CGFloat = 0, ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0; public init() {}; public var rect: CGRect { CGRect(x: origin.x, y: origin.y - ascent, width: width, height: ascent + descent) } }
-        public struct RunSlice: RandomAccessCollection, Equatable { public let run: Run, indices: Range<Int>; public var startIndex: Int { indices.lowerBound }; public var endIndex: Int { indices.upperBound }; public subscript(i: Int) -> RunSlice { RunSlice(run: run, indices: i..<i + 1) }; public subscript(r: Range<Int>) -> RunSlice { RunSlice(run: run, indices: r) }; public var typographicBounds: TypographicBounds { run.typographicBounds }; public var characterIndices: [CharacterIndex] { unready() } }
-        public struct Run: RandomAccessCollection, Equatable { public var startIndex: Int { 0 }; public var endIndex: Int { 0 }; public subscript(i: Int) -> RunSlice { RunSlice(run: self, indices: i..<i + 1) }; public subscript(r: Range<Int>) -> RunSlice { RunSlice(run: self, indices: r) }; public subscript<T: TextAttribute>(key: T.Type) -> T? { nil }; public var typographicBounds: TypographicBounds { TypographicBounds() }; public var layoutDirection: LayoutDirection { .leftToRight }; public var characterIndices: [CharacterIndex] { [] } }
-        public struct Line: RandomAccessCollection, Equatable { let runs: [Run]; public var origin: CGPoint { .zero }; public var startIndex: Int { 0 }; public var endIndex: Int { runs.count }; public subscript(i: Int) -> Run { runs[i] }; public var typographicBounds: TypographicBounds { TypographicBounds() } }
-        let lines: [Line]
-        public var startIndex: Int { 0 }
-        public var endIndex: Int { lines.count }
-        public subscript(i: Int) -> Line { lines[i] }
-        public var isTruncated: Bool { false }
-    }
-    public struct LayoutKey: PreferenceKey { public struct AnchoredLayout: @unchecked Sendable, Equatable { public var origin: Anchor<CGPoint>, layout: Layout }; public static let defaultValue: [AnchoredLayout] = []; public static func reduce(value: inout [AnchoredLayout], nextValue: () -> [AnchoredLayout]) { value += nextValue() } }
 }
-public protocol TextAttribute {}
-public struct TextProxy { public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { unready("the size of a text") } }
-public protocol TextRenderer: Animatable { func draw(layout: Text.Layout, in ctx: inout GraphicsContext); func sizeThatFits(proposal: ProposedViewSize, text: TextProxy) -> CGSize; var displayPadding: EdgeInsets { get } }
-extension TextRenderer { public func sizeThatFits(proposal: ProposedViewSize, text: TextProxy) -> CGSize { text.sizeThatFits(proposal) }; public var displayPadding: EdgeInsets { EdgeInsets() } }
 public struct AccessibilityTextContentType: Sendable { let own: Int; public static let plain = Self(own: 0), console = Self(own: 1), fileSystem = Self(own: 2), messaging = Self(own: 3), narrative = Self(own: 4), sourceCode = Self(own: 5), spreadsheet = Self(own: 6), wordProcessing = Self(own: 7) }
 
 public struct Image: Equatable, Basic, @unchecked Sendable {
@@ -202,7 +197,7 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
         return o == .up ? .pixels(c, scale) : .ui(UIImage(cgImage: c, scale: scale, orientation: way))
     }
     public nonisolated init(size: CGSize, label: Text? = nil, opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, renderer: @escaping (inout GraphicsContext) -> Void) { own = .drawn(size, renderer); self.label = label }
-    public nonisolated static func == (a: Image, b: Image) -> Bool { switch (a.own, b.own) { case (.ui(let x), .ui(let y)): x === y; case (.named(let x), .named(let y)), (.symbol(let x), .symbol(let y)): x == y; case (.pixels(let x, _), .pixels(let y, _)): x === y; default: false } }
+    public nonisolated static func == (a: Image, b: Image) -> Bool { guard a.looks.map({ $0.0 }) == b.looks.map({ $0.0 }), alikeAll(a.looks.map { $0.1 }, b.looks.map { $0.1 }) else { return false }; return switch (a.own, b.own) { case (.ui(let x), .ui(let y)): x === y; case (.named(let x), .named(let y)), (.symbol(let x), .symbol(let y)): x == y; case (.pixels(let x, _), .pixels(let y, _)): x === y; default: false } }
     private nonisolated func look(_ n: String, _ v: Any) -> Image { var i = self; i.looks.append((n, v)); return i }
     public nonisolated func resizable(capInsets: EdgeInsets = EdgeInsets(), resizingMode: ResizingMode = .stretch) -> Image { look("resizable", (capInsets, resizingMode)) }
     public nonisolated func renderingMode(_ m: TemplateRenderingMode?) -> Image { look("renderingMode", m as Any) }

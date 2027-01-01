@@ -251,6 +251,7 @@ extension CTFontDescriptor {
         guard let f = file else { return adding([kCTFontTraitsAttribute: traits.merging([kCTFontSymbolicTrait: t.rawValue, kCTFontWeightTrait: t.contains(.traitBold) ? CGFloat(0.4) : 0]) { $1 }]) }
         return FontShelf.members(of: f.family).lazy.map { CTFontDescriptor([kCTFontNameAttribute: $0]) }.first { $0.symbolicTraits.isSuperset(of: t) && $0.symbolicTraits.isDisjoint(with: SymbolicTraits([.traitBold, .traitItalic]).subtracting(t)) }
     }
+    public nonisolated func withMatrix(_ m: CGAffineTransform) -> CTFontDescriptor { adding([kCTFontMatrixAttribute: NSValue(holding: m)]) }
     public nonisolated func addingAttributes(_ a: [AttributeName: Any]) -> CTFontDescriptor { adding(Dictionary(uniqueKeysWithValues: a.map { ($0.rawValue as NSString, $1) })) }
 }
 public nonisolated final class UIFontMetrics: NSObject, @unchecked Sendable {

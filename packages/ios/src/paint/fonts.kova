@@ -118,7 +118,7 @@ fn (f: mut Fonts)->open_folders(io: std::Io) !ListError {
     var sets = List<gfx::FontSet>.new()
     for i in 0..<f.files.len() {
         let one: FileFont = f.files[i].clone()
-        sets->push(f->select(one.family, one.weight, one.wishes))
+        sets->push(f->select(one.family, one.weight, one.wishes, false))
     }
     var ids = List<u32>.new()
     for e in f.known.entries() {
@@ -175,7 +175,7 @@ fn (f: mut Fonts)->add(r: mut Reader) !ListError {
             if !f->declare(family, own file) {
                 return ListError.Unreadable{ what: "font", id: id }
             }
-            font.set = f->select(family, weight, wishes)
+            font.set = f->select(family, weight, wishes, false)
             font.file = f.files.len()
             f.files->push(FileFont{ family: own family, weight: weight, wishes: own wishes })
         }
@@ -186,33 +186,63 @@ fn (f: mut Fonts)->add(r: mut Reader) !ListError {
     f.known->put(id, font)
 }
 
-fn (f: mut Fonts)->select(family: String, weight: f32, wishes: []sfnt::AxisValue) gfx::FontSet {
-    return f.system->select_in(
-        f.scope,
-        [family, "Noto Color Emoji", "Noto Sans", "sans-serif"],
-        weight,
-        false,
-        100.0,
-        "",
-        wishes,
-        true,
-    )
+// The machine's fonts for what ours lack. A sign that is an emoji as well is drawn as a letter
+// where nothing asks for the picture, so the emoji come last there.
+const OTHERS: [14]String = [
+    "Noto Sans",
+    "Noto Sans Symbols",
+    "Noto Sans Symbols 2",
+    "Noto Sans Math",
+    "DejaVu Sans",
+    "Noto Sans CJK SC",
+    "Droid Sans Fallback",
+    "Noto Sans Arabic",
+    "Noto Sans Hebrew",
+    "Noto Sans Thai",
+    "Noto Sans Devanagari",
+    "Noto Sans Bengali",
+    "sans-serif",
+    EMOJI,
+]
+const EMOJI: String = "Noto Color Emoji"
+
+fn (f: mut Fonts)->select(
+    family: String,
+    weight: f32,
+    wishes: []sfnt::AxisValue,
+    pictures: bool,
+) gfx::FontSet {
+    var families = List<String>.from([family.clone()])
+    if pictures {
+        families->push(EMOJI)
+    }
+    for one in OTHERS {
+        families->push(one.clone())
+    }
+    return f.system->select_in(f.scope, families, weight, false, 100.0, "", wishes, true)
 }
 
 // What to shape text of a size with.
-fn (f: mut Fonts)->set_for(font: ListFont, size: f32) gfx::FontSet {
+fn (f: mut Fonts)->set_for(font: ListFont, size: f32, pictures: bool) gfx::FontSet {
     let kind: FontKind = font.kind
     match kind {
-        FontKind.File => return font.set
+        FontKind.File => {
+            if !pictures {
+                return font.set
+            }
+            let one: FileFont = f.files[font.file].clone()
+            return f->select(one.family, one.weight, one.wishes, true)
+        }
         FontKind.Stand => {
             if !kind.optical {
-                return f->select(FAMILIES[kind.family], font.weight, [])
+                return f->select(FAMILIES[kind.family], font.weight, [], pictures)
             }
             let at: f32 = math::round(math::clamp(size, SMALL, LARGE))
             return f->select(
                 FAMILIES[kind.family],
                 font.weight,
                 [sfnt::AxisValue{ tag: OPTICAL_SIZE, value: at }],
+                pictures,
             )
         }
     }
