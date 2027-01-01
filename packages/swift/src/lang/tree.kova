@@ -312,6 +312,8 @@ pub const PA_VARIADIC: usize = 3
 pub const EFFECT_ASYNC: u32 = 1
 pub const EFFECT_THROWS: u32 = 2
 pub const EFFECT_RETHROWS: u32 = 4
+// Beside `EFFECT_ASYNC`
+pub const EFFECT_REASYNC: u32 = 8
 
 // `Mods`, and what stands before a type
 pub const MOD_STATIC: u32 = 1
