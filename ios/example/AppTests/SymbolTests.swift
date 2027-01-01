@@ -129,6 +129,19 @@ import XCTest
         v.addSymbolEffect(.appear, animated: false); XCTAssertEqual(ink(), whole)
     }
 
+    /// UIKit says it in small letters where it is what a button does, and SwiftUI has the same words with capitals.
+    func testWhatASymbolIsCalled() throws {
+        let called = ["trash": "trash", "plus.circle.fill": "add", "xmark": "Close", "person.crop.circle.badge.checkmark": "Person cropped in a circle with a checkmark badge", "questionmark.bubble": "Question mark in a speech bubble", "play.tv": "Play button on a TV",
+                      "circle.lefthalf.filled": "Circle with the left half filled", "10.arrow.trianglehead.clockwise": "Number ten with a clockwise triangle-headed arrow", "bolt.shield.fill": "Lightning bolt in a filled shield"]
+        for (n, words) in called {
+            XCTAssertEqual(UIImage(systemName: n)?.accessibilityLabel, words, n)
+            let s = UIHostingController(rootView: Image(systemName: n)), w = UIWindow.ofThePhone()
+            w.rootViewController = s; w.isHidden = false; w.layoutIfNeeded()
+            defer { w.isHidden = true }
+            XCTAssertEqual((s.view.accessibilityElements?.first as? NSObject)?.accessibilityLabel, words.localizedCapitalized, n)
+        }
+    }
+
     /// Who asked for it is told when it is over, it looks as before then, and what was asked to go on goes on until it is taken away.
     func testASymbolMovesAndComesToRest() async throws {
         let w = UIWindow.ofThePhone(), v = UIImageView(image: try symbol("star.fill", 60))
