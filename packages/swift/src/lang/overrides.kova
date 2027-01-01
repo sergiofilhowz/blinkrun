@@ -389,6 +389,10 @@ fn (w: mut Program)->check_class(class: u32) {
         if (asked.flags & D_REQUIRED) == 0 || ((asked.flags & D_CONVENIENCE) != 0 && whole) {
             continue
         }
+        if w.is_unavailable(each[0]) {
+            // The class above takes it from everybody under it.
+            continue
+        }
         var found = false
         for one in w->members_of(class, W_INIT) {
             if w->nearness(one, each[0], each[1], env) == STANDS {
@@ -533,8 +537,6 @@ fn (w: mut Program)->nearness(one: u32, above: u32, at: u32, env: u32) u32 {
     }
     let fits: bool = w->calls_alike(open, asked, d.kind == Dk.Init) && w->search_plain()
     w.vars->keep_first(usize(w.s.base))
-    w.member_vars->clear()
-    w.new_members->clear()
     w.s = own saved
     w.env = before
     if !fits {
