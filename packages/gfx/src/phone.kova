@@ -1,0 +1,271 @@
+import gfx::sfnt
+import std::math
+
+// The fonts as an iPhone names them. None of its own is on this machine: for the system's one of
+// ours is drawn, with letters as wide as those, and the others have relatives here that are as wide
+// by design. A name that an iPhone doesn't know leads to nothing, whatever the machine has.
+
+// How wide the letters of the system's font are, by measures of it.
+pub struct LetterWidths {
+    // What the letters of a table are: from where to where, one after the other.
+    pub ranges: List<u32>,
+    // Six tables in 16384ths of the size, 0 where there is none: ultra light, regular and black as
+    // small letters have them, then as large ones do.
+    pub widths: List<u16>,
+    // By size how much of the large letters there is to them, and how much comes to each, in
+    // 2048ths.
+    pub sizes: List<[3]f32>,
+    // Both letters of a pair, and how much nearer they stand or farther apart, in 2048ths: small
+    // and regular, large and regular, small and bold, large and bold.
+    pub pairs: Map<u32, [4]i16>,
+}
+
+struct Phone {
+    // Where our own two are declared.
+    scope: u32,
+    sans: u32,
+    mono: u32,
+    // The first has the widths of another, see `FontSystem.letters`.
+    stands_in: bool,
+}
+
+const PHONE_SANS: String = "sans"
+const PHONE_MONO: String = "mono"
+
+// San Francisco's capitals are 1443/2048 of the size high and Inter's 1490/2048.
+const SANS_SHRINK: f32 = 0.9685
+const MONO_SHRINK: f32 = 0.9925
+
+const PHONE_STYLE: RenderStyle = RenderStyle{
+    hinting: Hinting.None,
+    subpixel: true,
+    lcd: false,
+    precise: false,
+    ..
+}
+
+// From now on names of fonts mean what they do on an iPhone. `sans` is drawn for the system's font
+// and `mono` for the one with equal widths. The widths are null for the system's own.
+pub fn (f: mut FontSystem)->be_phone(
+    sans: own List<u8>,
+    mono: own List<u8>,
+    letters: own ?LetterWidths,
+) bool {
+    let sans_face: ?u32 = f->add_face(own sans)
+    let mono_face: ?u32 = f->add_face(own mono)
+    if sans_face == null || mono_face == null {
+        return false
+    }
+    let scope: u32 = f->add_scope()
+    var size: f32 = 1.0
+    if letters != null {
+        size = SANS_SHRINK
+    }
+    f->declare_own(scope, PHONE_SANS, sans_face, size, 1950.0, 494.0)
+    f->declare_own(scope, PHONE_MONO, mono_face, MONO_SHRINK, 1950.0, 494.0)
+    f.phone = Phone{ scope: scope, sans: sans_face, mono: mono_face, stands_in: letters != null }
+    f.letters = own letters
+    f.fallback->clear()
+    return true
+}
+
+fn (f: mut FontSystem)->declare_own(
+    scope: u32,
+    family: String,
+    face: u32,
+    size: f32,
+    ascent: f32,
+    descent: f32,
+) {
+    let fit = Adjustment{
+        size: size,
+        ascent: ascent / 2048.0 / size,
+        descent: descent / 2048.0 / size,
+        line_gap: 0.0,
+    }
+    let fitted: u32 = f->adjusted_face(face, fit)
+    f->declare(
+        scope,
+        WebFace{
+            family: family.clone(),
+            weight_from: 1.0,
+            weight_to: 1000.0,
+            italic: false,
+            stretch_from: 100.0,
+            stretch_to: 100.0,
+            ranges: List<u32>.new(),
+            face: fitted,
+        },
+    )
+}
+
+// What is drawn for a name: one of our own two, families of the machine with `|` between them, or
+// "" for a name that no iPhone has.
+fn phone_family(key: String) String {
+    for family in PHONE_FAMILIES {
+        for name in family[0].split("|") {
+            if name == key {
+                return family[1].clone()
+            }
+        }
+    }
+    return ""
+}
+
+const PHONE_FAMILIES: [8][2]String = [
+    ["system-ui|-apple-system|ui-sans-serif|ui-rounded|-webkit-system-font", PHONE_SANS],
+    ["ui-monospace", PHONE_MONO],
+    // Both come from Bitstream's Vera.
+    ["menlo", "dejavu sans mono|liberation mono|cousine"],
+    ["verdana", "dejavu sans|liberation sans|arimo"],
+    ["courier|courier new|monospace|american typewriter", "liberation mono|cousine"],
+    ["apple color emoji|emoji", "noto color emoji"],
+    [
+        "arial|helvetica|helvetica neue|sans-serif|trebuchet ms|avenir|avenir next|avenir next condensed|gill sans|futura|optima|din alternate|din condensed|arial rounded mt bold|chalkboard se|noteworthy|marker felt|kailasa|thonburi|geeza pro|pingfang sc|pingfang tc|pingfang hk|hiragino sans|apple sd gothic neo",
+        "liberation sans|arimo",
+    ],
+    [
+        "times|times new roman|serif|-webkit-standard|ui-serif|georgia|palatino|baskerville|didot|cochin|hoefler text|charter|rockwell|bodoni 72|bodoni 72 oldstyle|cursive|fantasy|snell roundhand|papyrus|zapfino|copperplate|bradley hand|hiragino mincho pron",
+        "liberation serif|tinos",
+    ],
+]
+
+// What a family of an iPhone is drawn with. Where the machine has none of those that are meant, it
+// is the letters without serifs.
+fn (f: mut FontSystem)->add_phone_family(
+    phone_scope: u32,
+    key: String,
+    weight: f32,
+    italic: bool,
+    stretch: f32,
+    wishes: []sfnt::AxisValue,
+    found: mut List<SetFont>,
+) {
+    let family: String = phone_family(key)
+    if family == "" {
+        return
+    }
+    for name in family.split("|") {
+        let ids: ?List<u32> = f.families.get(name)
+        if ids != null {
+            let font: u32 = f->style_face(f.closest(ids, weight, italic, stretch), weight, italic)
+            found->push(SetFont{ font: font, ranges: List<u32>.new() })
+            return
+        }
+    }
+    var own_name: String = PHONE_SANS
+    if family == PHONE_MONO || family.contains("liberation mono") {
+        own_name = PHONE_MONO
+    }
+    if f->add_web_family(phone_scope, own_name, weight, italic, stretch, wishes, mut found) {}
+}
+
+// How far the pen goes on for a letter of one of our own two, null where its file says it.
+fn stand_in_advance(phone: ?Phone, letters: ?LetterWidths, font: Font, c: u32, size: f32) ?f32 {
+    if phone == null || font.weight == 0.0 {
+        return null
+    }
+    if font.face == phone.mono {
+        return size * 1266.0 / 2048.0
+    }
+    if letters == null {
+        return null
+    }
+    return letters.advance(c, size, font.weight)
+}
+
+// Whether a font's widths are those of `f.letters` and not what its own file says.
+fn (f: FontSystem).goes_by_letters(font: Font) bool {
+    return font.weight != 0.0 && f.phone != null && f.phone.stands_in && f.phone.sans == font.face
+}
+
+fn point_of(x: f32, all: [][2]f32) f32 {
+    if x <= all[0][0] {
+        return all[0][1]
+    }
+    for i in 1..<all.len() {
+        if x <= all[i][0] {
+            let part: f32 = (x - all[i - 1][0]) / (all[i][0] - all[i - 1][0])
+            return all[i - 1][1] + (all[i][1] - all[i - 1][1]) * part
+        }
+    }
+    return all[all.len() - 1][1]
+}
+
+// By weight how far a letter is on its way from ultra light, 0, over regular, 1, to black, 2.
+const BY_WEIGHT: [9][2]f32 = [
+    [100.0, 0.0],
+    [200.0, 0.216],
+    [300.0, 0.659],
+    [400.0, 1.0],
+    [500.0, 1.183],
+    [600.0, 1.317],
+    [700.0, 1.5],
+    [800.0, 1.767],
+    [900.0, 2.0],
+]
+
+// How much of the large letters there is to those of a size, and how much comes to each of them.
+fn (l: LetterWidths).by_size(size: f32) [2]f32 {
+    let last: usize = l.sizes.len() - 1
+    if size <= l.sizes[0][0] {
+        return [l.sizes[0][1], l.sizes[0][2]]
+    }
+    for i in 1..=last {
+        let a: [3]f32 = l.sizes[i - 1]
+        let b: [3]f32 = l.sizes[i]
+        if size <= b[0] {
+            let part: f32 = (size - a[0]) / (b[0] - a[0])
+            return [a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part]
+        }
+    }
+    return [l.sizes[last][1], l.sizes[last][2]]
+}
+
+// How far the pen goes on for a letter, in px; null for one that isn't in the tables.
+fn (l: LetterWidths).advance(c: u32, size: f32, weight: f32) ?f32 {
+    let count: usize = l.widths.len() / 6
+    var before: usize = 0
+    for range in l.ranges.chunks(2) {
+        if c < range[0] || c >= range[1] {
+            before += usize(range[1] - range[0])
+            continue
+        }
+        let at: usize = before + usize(c - range[0])
+        if l.widths[count + at] == 0 {
+            return null
+        }
+        let way: f32 = point_of(weight, BY_WEIGHT)
+        let first: usize = usize(math::min(way, 1.0))
+        let part: f32 = way - f32(first)
+        let look: [2]f32 = l.by_size(size)
+        var width: f32 = 0.0
+        for table in 0..<2 {
+            let from: usize = (table * 3 + first) * count + at
+            var here: f32 = f32(l.widths[from])
+            if part > 0.0 {
+                here = here * (1.0 - part) + f32(l.widths[from + count]) * part
+            }
+            if table == 0 {
+                width += here * (1.0 - look[0])
+            } else {
+                width += here * look[0]
+            }
+        }
+        return (width / 16384.0 + look[1] / 2048.0) * size
+    }
+    return null
+}
+
+// How much farther than its width the pen goes after a letter for the one that comes next.
+fn (l: LetterWidths).pair(a: u32, b: u32, size: f32, weight: f32) f32 {
+    let all: ?[4]i16 = l.pairs.get((a << 16) | (b & 0xFFFF))
+    if all == null || a > 0xFFFF || b > 0xFFFF {
+        return 0.0
+    }
+    let bold: f32 = math::clamp((point_of(weight, BY_WEIGHT) - 1.0) / 0.5, 0.0, 1.0)
+    let large: f32 = l.by_size(size)[0]
+    let regular: f32 = f32(all[0]) * (1.0 - large) + f32(all[1]) * large
+    let heavy: f32 = f32(all[2]) * (1.0 - large) + f32(all[3]) * large
+    return (regular * (1.0 - bold) + heavy * bold) * size / 2048.0
+}

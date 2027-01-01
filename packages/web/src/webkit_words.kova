@@ -1,0 +1,62 @@
+// What WebKit says where this engine says it as Chromium does, for pages in web views of apps.
+
+// A `DOMException` of WebKit's says by its name what is wrong, and hardly ever more.
+fn webkit_exception_text(name: String) ?String {
+    match name {
+        "IndexSizeError" => return "The index is not in the allowed range."
+        "HierarchyRequestError" => return "The operation would yield an incorrect node tree."
+        "WrongDocumentError" => return "The object is in the wrong document."
+        "InvalidCharacterError" => return "The string contains invalid characters."
+        "NoModificationAllowedError" => return "The object can not be modified."
+        "NotFoundError" => return "The object can not be found here."
+        "NotSupportedError" => return "The operation is not supported."
+        "InUseAttributeError" => return "The attribute is in use."
+        "InvalidStateError" => return "The object is in an invalid state."
+        "SyntaxError" => return "The string did not match the expected pattern."
+        "InvalidModificationError" => return "The object can not be modified in this way."
+        "NamespaceError" => return "The operation is not allowed by Namespaces in XML."
+        "InvalidAccessError" => return "The object does not support the operation or argument."
+        "TypeMismatchError" => {
+            return "The type of an object was incompatible with the expected type of the parameter associated to the object."
+        }
+        "SecurityError" => return "The operation is insecure."
+        "NetworkError" => return "A network error occurred."
+        "AbortError" => return "The operation was aborted."
+        "URLMismatchError" => return "The given URL does not match another URL."
+        "QuotaExceededError" => return "The quota has been exceeded."
+        "TimeoutError" => return "The operation timed out."
+        "InvalidNodeTypeError" => {
+            return "The supplied node is incorrect or has an incorrect ancestor for this operation."
+        }
+        "DataCloneError" => return "The object can not be cloned."
+        "EncodingError" => return "The encoding operation (either encoded or decoding) failed."
+        "NotReadableError" => return "The I/O read operation failed."
+        "UnknownError" => {
+            return "The operation failed for an unknown transient reason (e.g. out of memory)."
+        }
+        "ConstraintError" => {
+            return "A mutation operation in a transaction failed because a constraint was not satisfied."
+        }
+        "DataError" => return "Provided data is inadequate."
+        "TransactionInactiveError" => {
+            return "A request was placed against a transaction which is currently not active, or which is finished."
+        }
+        "ReadOnlyError" => return "A write operation was attempted in a read-only transaction."
+        "VersionError" => {
+            return "An attempt was made to open a database using a lower version than the existing version."
+        }
+        "OperationError" => return "The operation failed for an operation-specific reason."
+        "NotAllowedError" => {
+            return "The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission."
+        }
+        _ => return null
+    }
+}
+
+// The message of a `TypeError` for a request that failed.
+fn (p: Page).load_failed_text() String {
+    if p.options.in_app {
+        return "Load failed"
+    }
+    return "Failed to fetch"
+}

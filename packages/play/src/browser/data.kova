@@ -1,7 +1,7 @@
 import jsvm
 import play::clone
-import std::math
 import std
+import std::math
 import std::mem
 
 // What the browser says to the test realm, as plain data: the realm's half turns it into values.

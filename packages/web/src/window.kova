@@ -165,8 +165,11 @@ fn (p: mut Page)->open_window(
     } else {
         goes = own address
     }
+    if !p.lets_open() {
+        return jsvm::NULL
+    }
     let window: u32 = p->open_tab(goes, target, features, own how, is_known)
-    if !is_known {
+    if !is_known || window == 0 {
         return jsvm::NULL
     }
     return p->remote_window(mut vm, window)

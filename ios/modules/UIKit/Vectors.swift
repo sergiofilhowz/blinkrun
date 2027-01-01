@@ -172,8 +172,8 @@ nonisolated final class SVGReader {
             let a = n.count > 3 ? parts[3].hasSuffix("%") ? n[3] / 100 : n[3] : 1
             if s.hasPrefix("hsl") {
                 let h = n[0] / 60, sat = n[1] / 100, l = n[2] / 100
-                func part(_ k: CGFloat) -> CGFloat { let x = (k + h * 2).truncatingRemainder(dividingBy: 12); return 255 * (l - sat * min(l, 1 - l) * max(-1, min(x - 3, 9 - x, 1))) }
-                return of(part(0), part(8), part(4), a)
+                func hue(_ k: CGFloat) -> CGFloat { let x = (k + h * 2).truncatingRemainder(dividingBy: 12); return 255 * (l - sat * min(l, 1 - l) * max(-1, min(x - 3, 9 - x, 1))) }
+                return of(hue(0), hue(8), hue(4), a)
             }
             func part(_ i: Int) -> CGFloat { parts[i].hasSuffix("%") ? n[i] * 2.55 : n[i] }
             return of(part(0), part(1), part(2), a)

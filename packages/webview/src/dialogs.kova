@@ -35,3 +35,27 @@ fn ask_app(
     let is_yes: bool = r->flag()
     return web::DialogAnswer{ accept: is_yes, text: r->text() }
 }
+
+// A page opens a window: the app gives a web view for it, or none. What that one is like comes with
+// the answer, and its `OPENS` is on the way by then.
+fn ask_for_window(line: u64, wish: web::WindowWish, earlier: []web::PageEvent) ?web::TabOptions {
+    let view: u32 = whose_turn(line)
+    for event in earlier {
+        tell_event(line, view, event)
+    }
+    var note: Note = Note.new(SAYS_POPUP, view)
+    note->word(wish.frame)
+    note->word(wish.tab)
+    note->byte(cause_number(wish.cause))
+    note->text(wish.url)
+    note->text(wish.features)
+    let answer: List<u8> = ask(line, note)
+    if answer.len() == 0 {
+        return null
+    }
+    var r: Reader = Reader.new(own answer)
+    if !r->flag() {
+        return null
+    }
+    return r->tab_options()
+}

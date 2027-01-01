@@ -84,100 +84,49 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
             }
         }
     }
-    /// The same with the words that go with a number: each keeps the looks of its first letter.
-    private func bent(_ all: [Inline], _ with: String, _ l: Locale) -> [Inline] {
-        var counts: [Double?] = []
-        for one in pieces { switch one { case .own: break; case .value(_, let v): counts.append(v.count); case .text: counts.append(nil) } }
-        let changes = Grammar.bent(all.map { $0.text == nil ? $0.said : "\u{FFFC}" }.joined(), marked: with, in: (bundle ?? .main).tongue(l), counts)
-        guard !changes.isEmpty else { return all }
-        var out = all
-        for (r, word) in changes.reversed() {
-            var at = 0, given = false
-            for i in out.indices {
-                let n = out[i].text == nil ? all[i].said.count : 1, a = max(r.lowerBound, at), z = min(r.upperBound, at + n)
-                if a < z, out[i].text == nil {
-                    let s = out[i].said, from = s.index(s.startIndex, offsetBy: a - at), to = s.index(from, offsetBy: z - a)
-                    out[i].said.replaceSubrange(from..<to, with: given ? "" : word)
-                    given = true
-                }
-                at += n
-            }
-        }
-        return out
+    /// The language that the app says it in, which is that of its hyphens too, whatever its own letters are.
+    func language(_ l: Locale) -> String? {
+        let b = bundle ?? .main
+        guard l.languageCode != Locale.current.languageCode, b.localizations.count > 1 else { return b.preferredLocalizations.first }
+        return Bundle.preferredLocalizations(from: b.localizations.filter { $0 != "Base" } + [b.developmentLocalization].compactMap { $0 }, forPreferences: [l.identifier] + Locale.preferredLanguages).first
     }
     func words(_ l: Locale) -> String { inlines(l).map { $0.text?.words ?? $0.said }.joined() }
 
     /// Words that look alike: 1 bold, 2 italic, 4 code, 8 struck out, added up. Or another text, as it is.
     struct Inline: Equatable { var said = "", look = 0, link: String?, text: Text? }
-    func inlines(_ l: Locale) -> [Inline] { inlines(told(l), l) }
-    private func inlines(_ all: [Piece], _ l: Locale) -> [Inline] {
-        let marks: Set<Character> = ["*", "_", "`", "~", "[", "\\", "^"]
-        guard all.contains(where: { if case .own(let s) = $0 { s.contains(where: marks.contains) } else if case .text = $0 { true } else { false } }) else {
+    func inlines(_ l: Locale) -> [Inline] {
+        let all = told(l)
+        // Words that can't have a mark of Markdown in them are as they are.
+        func isMarked(_ s: String) -> Bool { s.utf8.contains { $0 < 0x80 && ($0 == 0x2A || $0 == 0x5F || $0 == 0x60 || $0 == 0x7E || $0 == 0x5B || $0 == 0x5C || $0 == 0x3C || $0 == 0x26 || $0 == 0x40) } || s.contains("://") || s.contains("www.") }
+        guard all.contains(where: { if case .own(let s) = $0 { isMarked(s) } else if case .text = $0 { true } else { false } }) else {
             return [Inline(said: all.map { switch $0 { case .own(let s): s; case .value(let mark, let v): v.said(mark, l); case .text: "" } }.joined())]
         }
-        // Letter by letter: whether a mark in it counts, and where another text stands in for one.
-        var letters: [(c: Character, live: Bool, text: Text?)] = []
-        for one in all {
-            switch one {
-            case .own(let s): for c in s { letters.append((c, true, nil)) }
-            case .value(let mark, let v): for c in v.said(mark, l) { letters.append((c, false, nil)) }
-            case .text(let t): letters.append(("\u{FFFC}", false, t))
-            }
+        // A letter that no text has stands for each value and each other text, whose own marks don't count.
+        var held: [Piece] = [], words = ""
+        for one in all { if case .own(let s) = one { words += s } else { words.unicodeScalars.append(UnicodeScalar(0xF0000 + UInt32(held.count))!); held.append(one) } }
+        func place(_ u: UnicodeScalar) -> Piece? { let n = Int(u.value) - 0xF0000; return held.indices.contains(n) ? held[n] : nil }
+        func said(_ s: String) -> String { s.unicodeScalars.reduce(into: "") { if case .value(let mark, let v)? = place($1) { $0 += v.said(mark, l) } else { $0.unicodeScalars.append($1) } } }
+        guard var read = try? AttributedString(markdown: words, options: .init(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return [Inline(said: said(words))] }
+        // `^[3 cup](inflect: true)`: words that go with a number, which has to be there to be counted.
+        if words.contains("^["), read.runs.contains(where: { $0.inflect != nil }) {
+            read = read.runs.reduce(into: AttributedString()) { $0 += AttributedString(said(String(read[$1.range].characters)), attributes: $1.attributes) }
+            read = read.inflected((bundle ?? .main).tongue(l), pieces.compactMap { switch $0 { case .own: nil; case .value(_, let v): .some(v.count); case .text: .some(nil) } })
         }
         var out: [Inline] = []
-        func put(_ i: Int, _ look: Int, _ link: String?) {
-            if let t = letters[i].text { return out.append(Inline(look: look, link: link, text: t)) }
-            if let last = out.last, last.text == nil, last.look == look, last.link == link { out[out.count - 1].said.append(letters[i].c) } else { out.append(Inline(said: String(letters[i].c), look: look, link: link)) }
-        }
-        func run(_ i: Int, _ to: Int) -> Int { var n = 0; while i + n < to, letters[i + n].live, letters[i + n].c == letters[i].c { n += 1 }; return n }
-        /// Where what was opened by a `[` before this ends.
-        func closing(_ from: Int, _ to: Int) -> Int? {
-            var deep = 1
-            for k in from..<max(from, to) where letters[k].live && letters[k - 1].c != "\\" { if letters[k].c == "[" { deep += 1 } else if letters[k].c == "]" { deep -= 1; if deep == 0 { return k } } }
-            return nil
-        }
-        func read(_ from: Int, _ to: Int, _ look: Int, _ link: String?) {
-            var i = from
-            while i < to {
-                let c = letters[i].c
-                guard letters[i].live, marks.contains(c) else { put(i, look, link); i += 1; continue }
-                if c == "\\", i + 1 < to, letters[i + 1].live, letters[i + 1].c.isPunctuation || letters[i + 1].c.isSymbol { put(i + 1, look, link); i += 2; continue }
-                if c == "`", let end = (i + 1..<to).first(where: { letters[$0].live && letters[$0].c == "`" }) { for k in i + 1..<end { put(k, look | 4, link) }; i = end + 1; continue }
-                if c == "[", let mid = (i + 1..<to).first(where: { letters[$0].live && letters[$0].c == "]" }), mid + 1 < to, letters[mid + 1].c == "(", let end = (mid + 2..<to).first(where: { letters[$0].c == ")" }) { read(i + 1, mid, look, String(letters[mid + 2..<end].map(\.c))); i = end + 1; continue }
-                // `^[3 cup](inflect: true)`: words that are told something of, which isn't shown.
-                if c == "^" {
-                    guard i + 1 < to, letters[i + 1].live, letters[i + 1].c == "[", let mid = closing(i + 2, to), mid + 1 < to, letters[mid + 1].c == "(", let end = (mid + 2..<to).first(where: { letters[$0].live && letters[$0].c == ")" }) else { put(i, look, link); i += 1; continue }
-                    let with = String(letters[mid + 2..<end].map(\.c)), before = out
-                    out = []
-                    read(i + 2, mid, look, link)
-                    let inner = bent(out, with, l)
-                    out = before + inner
-                    i = end + 1
-                    continue
+        for run in read.runs {
+            let how = run.inlinePresentationIntent ?? [], link = run.link.map { said($0.absoluteString.removingPercentEncoding ?? $0.absoluteString) == said($0.absoluteString) ? $0.absoluteString : said($0.absoluteString.removingPercentEncoding!) }
+            let look = (how.contains(.stronglyEmphasized) ? 1 : 0) | (how.contains(.emphasized) ? 2 : 0) | (how.contains(.code) ? 4 : 0) | (how.contains(.strikethrough) ? 8 : 0)
+            func put(_ s: String) { if !s.isEmpty { if let last = out.last, last.text == nil, last.look == look, last.link == link { out[out.count - 1].said += s } else { out.append(Inline(said: s, look: look, link: link)) } } }
+            var part = ""
+            for u in read.characters[run.range].map({ String($0) }).joined().unicodeScalars {
+                switch place(u) {
+                case .text(let t)?: put(part); part = ""; out.append(Inline(look: look, link: link, text: t))
+                case .value(let mark, let v)?: part += v.said(mark, l)
+                default: part.unicodeScalars.append(u)
                 }
-                if c == "*" || c == "_" || c == "~" {
-                    let n = run(i, to), long = min(n, 2), next = i + n, word = i > from && (letters[i - 1].c.isLetter || letters[i - 1].c.isNumber)
-                    // It opens before a word, and closes after one, with as many as opened it.
-                    if n <= 3, c != "~" || n == 2, next < to, !letters[next].c.isWhitespace, c != "_" || !word {
-                        var k = next
-                        while k < to {
-                            if letters[k].live, letters[k].c == c {
-                                let m = run(k, to), after = k + m
-                                if m >= n, !letters[k - 1].c.isWhitespace, c != "_" || after >= to || !(letters[after].c.isLetter || letters[after].c.isNumber) { break }
-                                k = after
-                            } else { k += 1 }
-                        }
-                        if k < to { read(next, k, look | (c == "~" ? 8 : n == 3 ? 3 : long == 2 ? 1 : 2), link); i = k + n; continue }
-                    }
-                    for k in i..<i + n { put(k, look, link) }
-                    i += n
-                    continue
-                }
-                put(i, look, link)
-                i += 1
             }
+            put(part)
         }
-        read(0, letters.count, 0, nil)
         return out
     }
 }
@@ -233,6 +182,8 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated func strikethrough(_ on: Bool = true, pattern: LineStyle.Pattern = .solid, color: Color? = nil) -> Text { look("strikethrough", [on, pattern, color] as [AnyHashable]) }
     public nonisolated func underline(_ on: Bool = true, pattern: LineStyle.Pattern = .solid, color: Color? = nil) -> Text { look("underline", [on, pattern, color] as [AnyHashable]) }
     public nonisolated func kerning(_ k: CGFloat) -> Text { look("kerning", k) }
+    public nonisolated func typesettingLanguage(_ l: Locale.Language, isEnabled: Bool = true) -> Text { typesettingLanguage(.explicit(l), isEnabled: isEnabled) }
+    public nonisolated func typesettingLanguage(_ l: TypesettingLanguage, isEnabled: Bool = true) -> Text { isEnabled ? look("typesettingLanguage", l) : self }
     public nonisolated func tracking(_ k: CGFloat) -> Text { look("tracking", k) }
     public nonisolated func baselineOffset(_ k: CGFloat) -> Text { look("baselineOffset", k) }
     public nonisolated func customAttribute<T: TextAttribute>(_ a: T) -> Text { look("customAttribute", a) }
@@ -300,6 +251,7 @@ extension TextSelectability where Self == DisabledTextSelectability { public sta
 
 extension AttributeScopes {
     public struct SwiftUIAttributes: AttributeScope {
+        public static func _has(_ name: String) -> Bool { name.hasPrefix("SwiftUI.") || name.hasPrefix("UIAccessibility") || FoundationAttributes._has(name) }
         public enum FontAttribute: AttributedStringKey { public typealias Value = Font; public static let name = "SwiftUI.Font" }
         public enum ForegroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.ForegroundColor" }
         public enum BackgroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.BackgroundColor" }
