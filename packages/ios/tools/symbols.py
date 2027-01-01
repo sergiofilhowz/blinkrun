@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Packs what blinkrun knows of the system's symbols into packages/ios/symbols/table.bin, which the program has in itself:
 
-    python3 packages/ios/tools/symbols.py            packs sizes.txt and drawings.txt
-    python3 packages/ios/tools/symbols.py missing    names that have no drawing and get a neutral shape
+    python3 packages/ios/tools/symbols.py
 
 sizes.txt has facts, measured by asking Apple's simulator (tools/symbol_sizes.py writes it): the names, how much room each takes, since
 when it is there. drawings.txt has our own drawings, in the language that ios/modules/UIKit/SymbolParts.swift explains. Nothing of Apple's
