@@ -65,7 +65,8 @@ const ASK_BIGINT: u8 = 23
 // Which relation, and two values
 const ASK_COMPARE: u8 = 24
 
-// What a value is, as bits: an array, a date, true, something that can be called
+// What a value is, as bits: an array, a date, true, something that can be called, an object or a
+// function of the program
 const ASK_WHAT: u8 = 25
 
 // What the function that runs was called with: `this`, itself, how many arguments, the arguments
@@ -213,6 +214,9 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
             let n: u32 = vm.running_realm()
             vm->drop_realm(n)
             d.classes->keep_where(fn(e: std::MapEntry<u64, Value>) bool {
+                return (e.key >> 32) != u64(n)
+            })
+            d.inits->keep_where(fn(e: std::MapEntry<u64, Value>) bool {
                 return (e.key >> 32) != u64(n)
             })
             d.contexts -= 1
@@ -425,6 +429,9 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
             }
             if vm.is_callable(v) {
                 bits |= 8
+            }
+            if d.number_of(vm, v) != 0 {
+                bits |= 16
             }
             out->push(R_DATA)
             out->push(bits)

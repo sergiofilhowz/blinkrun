@@ -72,11 +72,11 @@ open class JSContext: NSObject {
     }
 
     /// Calls a function of the program for a script: its arguments are in `reply`, and what it gives goes to `back`.
-    func run(_ function: Function, _ reply: inout Reply, _ back: inout Wire) {
+    func run(_ function: Function, _ this: AnyObject?, _ reply: inout Reply, _ back: inout Wire) {
         let before = exception
         exception = nil
         JSContext.calls.append(Call(context: self, stack: _stackSerial()))
-        let result = function.call(&reply, self)
+        let result = function.call(&reply, self, this)
         let mine = JSContext.calls.lastIndex { $0.context === self }!
         JSContext.calls.remove(at: mine)
         if let thrown = exception {

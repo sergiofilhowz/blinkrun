@@ -171,7 +171,14 @@ open class JSValue: NSObject {
     open func toSize() -> CGSize { CGSize(width: part("width"), height: part("height")) }
     open func toRect() -> CGRect { CGRect(origin: toPoint(), size: toSize()) }
     open func toRange() -> NSRange { NSRange(location: Int(part("location")), length: Int(part("length"))) }
-    open override var description: String { toString() ?? "" }
+    /// An object of the program says itself what it is.
+    open override var description: String {
+        if kind == Tag.object, bits & 16 != 0, let it = tree(.tree) {
+            if let type = it as? AnyClass { return NSStringFromClass(type) }
+            if bits & 8 == 0, let object = it as? NSObject { return object.description }
+        }
+        return toString() ?? ""
+    }
     open override var debugDescription: String { description }
 
     // ---- properties ----
