@@ -397,7 +397,14 @@ final class KeysView: UIView {
     override var part: AskedPart? {
         guard Asked.isOn else { return nil }
         layoutIfNeeded()
-        func piece(_ k: Key, _ kind: Kind, _ label: String, _ name: String? = nil, selected: Bool = false) -> AskedPiece { AskedPiece(self, kind, label, name: name, k.r, selected: selected) }
+        func piece(_ k: Key, _ kind: Kind, _ label: String, _ name: String? = nil, selected: Bool = false) -> AskedPiece { AskedPiece(self, kind, label, name: name, cell(k.r), selected: selected) }
+        // Between keys there is nothing for a finger: each goes on until the next begins.
+        let left: CGFloat = isPad ? 0.333 : 2, right: CGFloat = isPad ? 6.333 : 4, up: CGFloat = isPad ? 0 : 1
+        func cell(_ r: CGRect) -> CGRect {
+            let next = all.lazy.map(\.r).filter { $0.minY == r.minY && $0.minX > r.minX }.map(\.minX).min()
+            let end = next.flatMap { $0 - r.maxX < 8 ? $0 - left : nil } ?? r.maxX + right
+            return CGRect(x: r.minX - left, y: r.minY - up, width: end - r.minX + left, height: r.height + (isPad ? 6 : 11))
+        }
         var keys: [NSObject] = [], beside: [NSObject] = [], whole = CGRect.null
         for k in all {
             let one: AskedPiece
@@ -415,11 +422,11 @@ final class KeysView: UIView {
             case .talk: beside.append(piece(k, .button, "Dictate", "dictation")); continue
             case .word: beside.append(piece(k, .other, k.label)); continue
             }
-            whole = whole.union(k.r)
+            if case .emoji = k.does {} else { whole = whole.union(cell(k.r)) }
             keys.append(one)
         }
         guard !whole.isNull else { return nil }
-        let r = CGRect(x: 0, y: whole.minY - 7, width: bounds.width, height: whole.height + 14)
+        let r = CGRect(x: 0, y: whole.minY - 7, width: bounds.width, height: whole.height + (isPad ? 11 : 10))
         return AskedPart(.other, [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys, byPlace: true)])] + beside)
     }
     /// Each key is heard and found by its name.

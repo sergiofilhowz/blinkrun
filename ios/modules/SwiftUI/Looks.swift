@@ -192,6 +192,7 @@ struct Segments<S: Hashable, C: View>: View {
                     .font(.system(size: 13, weight: i == now ? .medium : .regular))
                     .foregroundStyle(Color.primary)
                     .accessibilityAddTraits(i == now ? .isSelected : [])
+                    .kept("segment")
             }
         }
         .background {
