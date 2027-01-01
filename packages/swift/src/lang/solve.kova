@@ -533,6 +533,8 @@ pub fn (w: mut Program)->add_for(result: u32, con: Con) {
 // What `c` of a conversion says when it is that of an `as`: an object may go to the value it stands
 // for.
 pub const OF_A_CAST: u32 = 1
+// And when it is what a generic parameter may be at most: the `Base` of an `S: Base`.
+pub const OF_A_LIMIT: u32 = 2
 
 pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
     w->add(
@@ -1485,7 +1487,7 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
             }
             Rk.Inherits => {
                 let b: u32 = w->clear(w->substitute(r.b, of, pack, w.env))
-                w->convert(a, b, node)
+                w->add(Program.plain(Ck.Convert, a, b, OF_A_LIMIT, 0, node))
             }
         }
     }

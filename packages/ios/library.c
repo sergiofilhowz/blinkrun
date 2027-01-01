@@ -1568,6 +1568,24 @@ static const uint8_t modules_GameplayKit_Chance_swift[] = {
 static const uint8_t modules_GameplayKit_Worlds_swift[] = {
 #embed "../../ios/modules/GameplayKit/Worlds.swift"
 };
+static const uint8_t modules_HealthKit_Queries_swift[] = {
+#embed "../../ios/modules/HealthKit/Queries.swift"
+};
+static const uint8_t modules_HealthKit_Samples_swift[] = {
+#embed "../../ios/modules/HealthKit/Samples.swift"
+};
+static const uint8_t modules_HealthKit_Store_swift[] = {
+#embed "../../ios/modules/HealthKit/Store.swift"
+};
+static const uint8_t modules_HealthKit_Types_swift[] = {
+#embed "../../ios/modules/HealthKit/Types.swift"
+};
+static const uint8_t modules_HealthKit_Units_swift[] = {
+#embed "../../ios/modules/HealthKit/Units.swift"
+};
+static const uint8_t modules_HealthKit_Workouts_swift[] = {
+#embed "../../ios/modules/HealthKit/Workouts.swift"
+};
 static const uint8_t modules_ImageIO_ImageIO_swift[] = {
 #embed "../../ios/modules/ImageIO/ImageIO.swift"
 };
@@ -2801,6 +2819,12 @@ static const struct {
     {"modules/GameController/GameController.swift", modules_GameController_GameController_swift, sizeof modules_GameController_GameController_swift},
     {"modules/GameplayKit/Chance.swift", modules_GameplayKit_Chance_swift, sizeof modules_GameplayKit_Chance_swift},
     {"modules/GameplayKit/Worlds.swift", modules_GameplayKit_Worlds_swift, sizeof modules_GameplayKit_Worlds_swift},
+    {"modules/HealthKit/Queries.swift", modules_HealthKit_Queries_swift, sizeof modules_HealthKit_Queries_swift},
+    {"modules/HealthKit/Samples.swift", modules_HealthKit_Samples_swift, sizeof modules_HealthKit_Samples_swift},
+    {"modules/HealthKit/Store.swift", modules_HealthKit_Store_swift, sizeof modules_HealthKit_Store_swift},
+    {"modules/HealthKit/Types.swift", modules_HealthKit_Types_swift, sizeof modules_HealthKit_Types_swift},
+    {"modules/HealthKit/Units.swift", modules_HealthKit_Units_swift, sizeof modules_HealthKit_Units_swift},
+    {"modules/HealthKit/Workouts.swift", modules_HealthKit_Workouts_swift, sizeof modules_HealthKit_Workouts_swift},
     {"modules/ImageIO/ImageIO.swift", modules_ImageIO_ImageIO_swift, sizeof modules_ImageIO_ImageIO_swift},
     {"modules/Intents/Intents.swift", modules_Intents_Intents_swift, sizeof modules_Intents_Intents_swift},
     {"modules/IntentsUI/IntentsUI.swift", modules_IntentsUI_IntentsUI_swift, sizeof modules_IntentsUI_IntentsUI_swift},

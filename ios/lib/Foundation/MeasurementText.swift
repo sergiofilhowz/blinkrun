@@ -206,3 +206,42 @@ open class MeasurementFormatter: Formatter, @unchecked Sendable {
     open func string(from u: Unit) -> String { unitWords[u.symbol].map { unitStyle == .long ? $0.many : unitStyle == .short ? $0.narrow : $0.short.trimmingCharacters(in: .whitespaces) } ?? u.symbol }
     open override func string(for o: Any?) -> String? { nil }
 }
+
+/// What the three older ones for one kind each have in common: a number and a unit that the caller names.
+open class _OneKindFormatter: Formatter, @unchecked Sendable {
+    open var unitStyle = Formatter.UnitStyle.medium, numberFormatter: NumberFormatter! = { let f = NumberFormatter(); f.numberStyle = .decimal; return f }()
+    func text(_ v: Double, _ symbol: String) -> String {
+        let n = numberFormatter.string(from: NSNumber(value: v)) ?? "", w = unitWords[symbol]!
+        return n + (unitStyle == .long ? " " + (n == "1" ? w.one : w.many) : unitStyle == .short ? w.narrow : w.short)
+    }
+    func word(_ v: Double, _ symbol: String) -> String { let w = unitWords[symbol]!; return unitStyle == .long ? (v == 1 ? w.one : w.many) : unitStyle == .short ? w.narrow : w.short.trimmingCharacters(in: .whitespaces) }
+    var isMetric: Bool { (numberFormatter.locale ?? .current).measurementSystem != .us }
+    open override func string(for o: Any?) -> String? { nil }
+}
+open class MassFormatter: _OneKindFormatter, @unchecked Sendable {
+    public enum Unit: Int, Sendable { case gram = 11, kilogram = 14, ounce = 1537, pound = 1538, stone = 1539; var symbol: String { switch self { case .gram: "g"; case .kilogram: "kg"; case .ounce: "oz"; case .pound: "lb"; case .stone: "st" } } }
+    open var isForPersonMassUse = false
+    open func string(fromValue v: Double, unit u: Unit) -> String { text(v, u.symbol) }
+    open func unitString(fromValue v: Double, unit u: Unit) -> String { word(v, u.symbol) }
+    open func string(fromKilograms k: Double) -> String { let (v, u) = own(k); return text(v, u.symbol) }
+    open func unitString(fromKilograms k: Double, usedUnit: UnsafeMutablePointer<Unit>?) -> String { let (v, u) = own(k); usedUnit?.pointee = u; return word(v, u.symbol) }
+    private func own(_ k: Double) -> (Double, Unit) { isMetric ? (k >= 1 || isForPersonMassUse ? (k, .kilogram) : (k * 1000, .gram)) : k / 0.45359237 >= 1 || isForPersonMassUse ? (k / 0.45359237, .pound) : (k / 0.028349523125, .ounce) }
+}
+open class LengthFormatter: _OneKindFormatter, @unchecked Sendable {
+    public enum Unit: Int, Sendable { case millimeter = 8, centimeter, meter = 11, kilometer = 14, inch = 1281, foot, yard, mile; var symbol: String { switch self { case .millimeter: "mm"; case .centimeter: "cm"; case .meter: "m"; case .kilometer: "km"; case .inch: "in"; case .foot: "ft"; case .yard: "yd"; case .mile: "mi" } } }
+    open var isForPersonHeightUse = false
+    open func string(fromValue v: Double, unit u: Unit) -> String { text(v, u.symbol) }
+    open func unitString(fromValue v: Double, unit u: Unit) -> String { word(v, u.symbol) }
+    open func string(fromMeters m: Double) -> String { let (v, u) = own(m); return text(v, u.symbol) }
+    open func unitString(fromMeters m: Double, usedUnit: UnsafeMutablePointer<Unit>?) -> String { let (v, u) = own(m); usedUnit?.pointee = u; return word(v, u.symbol) }
+    private func own(_ m: Double) -> (Double, Unit) { isMetric ? (isForPersonHeightUse ? (m * 100, .centimeter) : m >= 1000 ? (m / 1000, .kilometer) : m >= 1 ? (m, .meter) : m >= 0.01 ? (m * 100, .centimeter) : (m * 1000, .millimeter)) : m >= 1609.344 ? (m / 1609.344, .mile) : m >= 0.9144 && !isForPersonHeightUse ? (m / 0.9144, .yard) : m >= 0.3048 ? (m / 0.3048, .foot) : (m / 0.0254, .inch) }
+}
+open class EnergyFormatter: _OneKindFormatter, @unchecked Sendable {
+    public enum Unit: Int, Sendable { case joule = 11, kilojoule = 14, calorie = 1793, kilocalorie; var symbol: String { switch self { case .joule: "J"; case .kilojoule: "kJ"; case .calorie: "cal"; case .kilocalorie: "kCal" } } }
+    open var isForFoodEnergyUse = false
+    open func string(fromValue v: Double, unit u: Unit) -> String { text(v, u.symbol) }
+    open func unitString(fromValue v: Double, unit u: Unit) -> String { word(v, u.symbol) }
+    open func string(fromJoules j: Double) -> String { let (v, u) = own(j); return text(v, u.symbol) }
+    open func unitString(fromJoules j: Double, usedUnit: UnsafeMutablePointer<Unit>?) -> String { let (v, u) = own(j); usedUnit?.pointee = u; return word(v, u.symbol) }
+    private func own(_ j: Double) -> (Double, Unit) { isMetric && !isForFoodEnergyUse ? (j >= 1000 ? (j / 1000, .kilojoule) : (j, .joule)) : j >= 4184 ? (j / 4184, .kilocalorie) : (j / 4.184, .calorie) }
+}
