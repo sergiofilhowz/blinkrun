@@ -177,6 +177,8 @@ extension DragPicture {
     public var room = CGRect.zero, picture = DragPicture(size: .zero) { _, _, _ in }, preview: (() -> DragPicture?)?, tell: (Step) -> Void = { _ in }
     /// What opens instead if the finger stays where it is.
     public var menu: (() -> Void)?
+    /// The text whose words they are, and which of them.
+    var words: (own: any Choosable, range: NSRange)?
     private weak var from: UIView?, window: UIWindow?
     private var start = CGPoint.zero, at = CGPoint.zero, begun = false, done = false
     private(set) var figure: DragFigure?

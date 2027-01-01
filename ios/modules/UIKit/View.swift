@@ -257,6 +257,8 @@ import CoreGraphics
     open var forFirstBaselineLayout: UIView { self }
     open var forLastBaselineLayout: UIView { self }
     /// Where that line is: at a part of its height, and so much further down. `wide`: how wide words are that break.
+    /// Whether it has words, whose line others can go by
+    var hasLine: Bool { false }
     func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (last ? 1 : 0, 0) }
     /// How high it is depends on how wide.
     var wrapsWords: Bool { false }
@@ -548,8 +550,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let shade = rich == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
         if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }
         defer { if shade != nil { list.restore() } }
-        if let vibrance { list.layer(blend: traitCollection.userInterfaceStyle == .dark ? .plusLighter : .difference); m.addAttribute(.foregroundColor, value: UIColor(white: vibrance, alpha: 1), range: all) }
-        defer { if vibrance != nil { list.restore() } }
+        if let vibrance {
+            return Looks.lit(vibrance, dark: traitCollection.userInterfaceStyle == .dark, into: list) { c in
+                m.addAttribute(.foregroundColor, value: UIColor(cgColor: c), range: all)
+                m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: c, mode: lineBreakMode, room: r.width, into: list)
+            }
+        }
         seen { m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, mode: lineBreakMode, room: r.width, into: list) }
     }
     /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.
@@ -558,6 +564,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     var given: CGFloat?
     open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : given ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
     override var wrapsWords: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
+    override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
         // The first line stands by the top of the label and the last one by its bottom, whatever more room there is; each on a whole px.
         let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font), px = max(1, traitCollection.displayScale)

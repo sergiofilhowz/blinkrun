@@ -110,7 +110,7 @@ extension Image {
     @MainActor var uiKit: UIImage? {
         switch own {
         case .ui(let i): i
-        case .named(let n): UIImage(named: n)
+        case .named: kept
         case .symbol(let n): UIImage(systemName: n)
         case .pixels(let i, let k): UIImage(cgImage: i, scale: k, orientation: .up)
         case .drawn: unready("a drawn picture in a menu")

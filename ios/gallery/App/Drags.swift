@@ -47,6 +47,7 @@ struct DragsScreen: View {
             case 1: others; proposals
             case 2: listed
             case 3: nested
+            case 5: words
             default: fields
             }
             Text(log.lines.suffix(14).joined(separator: "\n")).font(.system(size: 12)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -109,6 +110,15 @@ struct DragsScreen: View {
         .onChange(of: text) { log.say("field: \(text)") }
         .onChange(of: more) { log.say("editor: \(more)") }
     }
+    /// Words that are chosen and dragged from one text to another, or to somewhere else in the same one.
+    private var words: some View {
+        VStack(spacing: 20) {
+            TextField("Write", text: $text).textFieldStyle(.roundedBorder)
+            Words(text: "The quick brown fox jumps over the lazy dog and sleeps in the shade", name: "text", log: log).frame(height: 110).border(.gray)
+            Words(text: "Only to be read", name: "fixed", log: log, writes: false).frame(height: 40).border(.gray)
+        }
+        .onChange(of: text) { log.say("field: \(text)") }
+    }
     private var nested: some View {
         VStack(spacing: 20) {
             sources
@@ -116,5 +126,47 @@ struct DragsScreen: View {
                 .frame(width: 300, height: 200).background(Color(white: 0.95))
                 .dropDestination(for: String.self) { all, at in log.say("Outer get \(all) at \(DragLog.at(at))"); return true } isTargeted: { log.say("Outer \($0)") }
         }
+    }
+}
+/// A text of UIKit's that tells what it is asked when its words are dragged, or when some are let go over it.
+private struct Words: UIViewRepresentable {
+    let text: String, name: String, log: DragLog
+    var writes = true
+    func makeCoordinator() -> Ear { Ear(name, log) }
+    func makeUIView(context: Context) -> UITextView {
+        let v = UITextView()
+        v.font = .systemFont(ofSize: 17)
+        v.text = text
+        v.isEditable = writes
+        (v.delegate, v.textDragDelegate, v.textDropDelegate) = (context.coordinator, context.coordinator, context.coordinator)
+        return v
+    }
+    func updateUIView(_ v: UITextView, context: Context) {}
+    final class Ear: NSObject, UITextViewDelegate, UITextDragDelegate, UITextDropDelegate {
+        let name: String, log: DragLog
+        init(_ n: String, _ l: DragLog) { (name, log) = (n, l) }
+        private func range(_ v: UIView, _ r: UITextRange) -> String {
+            guard let v = v as? UITextView else { return "?" }
+            return "\(v.offset(from: v.beginningOfDocument, to: r.start))+\(v.offset(from: r.start, to: r.end))"
+        }
+        private func at(_ v: UIView, _ p: UITextPosition) -> Int { (v as? UITextView).map { $0.offset(from: $0.beginningOfDocument, to: p) } ?? -1 }
+        func textViewDidChange(_ v: UITextView) { log.say("\(name): \(v.text ?? "")") }
+        func textViewDidChangeSelection(_ v: UITextView) { log.say("\(name) has \(v.selectedRange.location)+\(v.selectedRange.length)") }
+        func textViewDidEndEditing(_ v: UITextView) { log.say("\(name) ends") }
+        func textViewDidBeginEditing(_ v: UITextView) { log.say("\(name) begins") }
+        func textDraggableView(_ v: UIView & UITextDraggable, itemsForDrag r: any UITextDragRequest) -> [UIDragItem] {
+            log.say("\(name) gives \(range(v, r.dragRange)) \(r.isSelected) \(r.suggestedItems.count) \(r.existingItems.count)")
+            return r.suggestedItems
+        }
+        func textDraggableView(_ v: UIView & UITextDraggable, dragSessionWillBegin: any UIDragSession) { log.say("\(name) drag begins") }
+        func textDraggableView(_ v: UIView & UITextDraggable, dragSessionDidEnd: any UIDragSession, with o: UIDropOperation) { log.say("\(name) drag ends \(o.rawValue)") }
+        func textDroppableView(_ v: UIView & UITextDroppable, proposalForDrop r: any UITextDropRequest) -> UITextDropProposal {
+            log.say("\(name) asked \(at(v, r.dropPosition)) \(r.isSameView) \(r.suggestedProposal.operation.rawValue) \(r.suggestedProposal.dropAction.rawValue)", often: true)
+            return r.suggestedProposal
+        }
+        func textDroppableView(_ v: UIView & UITextDroppable, willPerformDrop r: any UITextDropRequest) { log.say("\(name) gets at \(at(v, r.dropPosition)) \(r.isSameView) \(r.suggestedProposal.operation.rawValue)") }
+        func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnter: any UIDropSession) { log.say("\(name) entered") }
+        func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidExit: any UIDropSession) { log.say("\(name) left") }
+        func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnd: any UIDropSession) { log.say("\(name) drop ends") }
     }
 }

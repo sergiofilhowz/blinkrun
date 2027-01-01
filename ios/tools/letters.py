@@ -50,7 +50,7 @@ def main():
     pairs = {}
     for i, name in enumerate(['regular 17', 'regular 28', 'bold 17', 'bold 28']):
         for both, k in read['pairs ' + name].items():
-            pairs.setdefault(both, [0, 0, 0, 0])[i] = max(-128, min(127, round(k * 2048 / int(name.split()[1]) / 4)))
+            pairs.setdefault(both, [0, 0, 0, 0])[i] = round(k * 2048 / int(name.split()[1]))
 
     def text(data):
         t = base64.b64encode(data).decode()
@@ -75,10 +75,10 @@ def main():
         n = ord('H')
         rounded = [(int(k.split()[2]), units('rounded', 'regular', int(k.split()[2]))[n] - units('default', 'regular', 28)[n]) for k in read if k.startswith('rounded regular ')]
         w(f"    static let roundedSizes: [(size: CGFloat, large: CGFloat, more: CGFloat)] = [{', '.join(f'({s}, 1, {k:g})' for s, k in sorted(rounded))}]\n")
-        w('    /// Pairs that stand nearer together or farther apart: both letters, then by how much, in 512ths, small and regular, large and regular, small and bold, large and bold.\n')
-        data = b''.join(struct.pack('<HH4b', ord(p[0]), ord(p[1]), *k) for p, k in sorted(pairs.items()) if any(k))
-        w('    static let pairs: [UInt32: [Int8]] = {\n        let d = numbers(' + text(data)[:-1].replace('\n        """', '\n        """)', 1) + '\n')
-        w('        var out: [UInt32: [Int8]] = [:]\n        for i in stride(from: 0, to: d.count, by: 4) { out[UInt32(d[i]) << 16 | UInt32(d[i + 1])] = [d[i + 2], d[i + 3]].flatMap { [Int8(truncatingIfNeeded: $0), Int8(truncatingIfNeeded: $0 >> 8)] } }\n        return out\n    }()\n')
+        w('    /// Pairs that stand nearer together or farther apart: both letters, then by how much, in 2048ths, small and regular, large and regular, small and bold, large and bold.\n')
+        data = b''.join(struct.pack('<HH4h', ord(p[0]), ord(p[1]), *k) for p, k in sorted(pairs.items()) if any(k))
+        w('    static let pairs: [UInt32: [Int16]] = {\n        let d = numbers(' + text(data)[:-1].replace('\n        """', '\n        """)', 1) + '\n')
+        w('        var out: [UInt32: [Int16]] = [:]\n        for i in stride(from: 0, to: d.count, by: 6) { out[UInt32(d[i]) << 16 | UInt32(d[i + 1])] = d[(i + 2)..<(i + 6)].map { Int16(bitPattern: $0) } }\n        return out\n    }()\n')
         w('    static func numbers(_ text: String) -> [UInt16] { let d = [UInt8](Data(base64Encoded: text)!); return stride(from: 0, to: d.count, by: 2).map { UInt16(d[$0]) | UInt16(d[$0 + 1]) << 8 } }\n}\n')
 
 

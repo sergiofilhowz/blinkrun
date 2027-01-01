@@ -222,7 +222,7 @@ extension Image {
         if let given = label { return given.words }
         switch own {
         case .symbol(let n): return SymbolWords.of(n)
-        case .named(let n): return n
+        case .named(let n, _): return n
         case .ui(let i): return i.accessibilityLabel
         default: return nil
         }

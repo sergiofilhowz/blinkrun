@@ -14,6 +14,7 @@ import Foundation
     var takesChoice: Bool { get }
     func edge(_ i: Int) -> CGRect
     func parts(_ r: NSRange) -> [CGRect]
+    func letters(_ r: NSRange, into list: DisplayList, scale: CGFloat)
     /// The app's say in the menu.
     func menu(_ usual: [UIMenuElement]) -> UIMenu?
 }
@@ -23,7 +24,7 @@ import Foundation
     private let tap = UITapGestureRecognizer(target: nil, action: nil), hold = UILongPressGestureRecognizer(target: nil, action: nil)
     /// The handles, over all that is in the window.
     private var ends: ChoiceEnds?, loupe: Loupe?
-    private var isOpen = false, came: CFTimeInterval = 0, shut: CFTimeInterval = 0
+    private var isOpen = false, came: CFTimeInterval = 0, shut: CFTimeInterval = 0, drag: Dragging?
     init(_ v: any Choosable) {
         own = v
         for g in [tap, hold] { g.cancelsTouchesInView = false; v.addGestureRecognizer(g) }
@@ -85,7 +86,27 @@ import Foundation
     private func holds() {
         guard own.takesChoice, let f = hold.fingers.first else { return }
         let p = f.location(in: own)
-        if hold.state == .began, own.isFirstResponder, own.chosen.length > 0, inside(p), let ends { ends.takes(ends.convert(p, from: own)); return }
+        if hold.state == .began, own.isFirstResponder, own.chosen.length > 0, inside(p), let ends {
+            // Near an end the finger has that, and elsewhere the words themselves, if the app gives them.
+            if ends.takes(ends.convert(p, from: own)) { return }
+            if let d = TextDrag.take(own) {
+                close()
+                // The finger is over for the text, which would have the keyboard again as it lifts.
+                (drag, hold.cancelsTouchesInView) = (d, true)
+                d.lift(at: f.location(in: nil))
+                return
+            }
+        }
+        if let d = drag {
+            let at = f.location(in: nil)
+            switch hold.state {
+            case .changed: return d.go(to: at)
+            case .ended: d.go(to: at); d.drop()
+            default: d.cancel()
+            }
+            (drag, hold.cancelsTouchesInView) = (nil, false)
+            return
+        }
         if let ends, ends.isHeld { return hold.state == .changed ? ends.goes(ends.convert(p, from: own)) : ends.lets() }
         switch hold.state {
         case .began, .changed:
@@ -186,8 +207,8 @@ final class ChoiceEnds: UIView {
         return best.map { Grip(stays: $0.first ? NSMaxRange(own.chosen) : own.chosen.location, by: CGPoint(x: $0.line.midX - p.x, y: $0.line.midY - p.y)) }
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { near(p) == nil ? nil : self }
-    /// A finger that holds on to what is chosen has the end that is nearest to it.
-    func takes(_ p: CGPoint) { grip = near(p, .infinity) }
+    /// A finger that holds on to what is chosen has an end that is near it.
+    func takes(_ p: CGPoint) -> Bool { grip = near(p, 30); return isHeld }
     func goes(_ p: CGPoint) {
         guard let grip else { return }
         // The menu goes once the finger does.

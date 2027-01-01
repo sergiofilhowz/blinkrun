@@ -7,8 +7,23 @@ final class HostedBox: Box {
     let view: UIView, of: (ProposedViewSize) -> CGSize
     init(_ v: UIView, _ n: Node, _ of: @escaping (ProposedViewSize) -> CGSize) { (view, self.of) = (v, of); super.init(n) }
     override func measure(_ p: ProposedViewSize) -> CGSize { of(p) }
-    override func place(_ g: Ground) { surround(view, g); g.canvas.add(view, frame, g) }
+    /// What is around the view, and how much of it on each side
+    var edge: (view: UIView, by: CGSize)?
+    /// Told how large the view is before it goes in
+    var fits: ((CGSize) -> Void)?
+    override func place(_ g: Ground) {
+        surround(view, g)
+        if let edge { surround(edge.view, g); g.canvas.add(edge.view, frame, g) }
+        let f = edge.map { frame.insetBy(dx: $0.by.width, dy: $0.by.height) } ?? frame
+        fits?(f.size)
+        g.canvas.add(view, f, g)
+    }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
+        if let t = view as? UITextView, t.isField, let f = t.font {
+            let edge = edge?.by.height ?? 0
+            if id == VerticalAlignment.firstTextBaseline.id { return edge + f.ascender }
+            if id == VerticalAlignment.lastTextBaseline.id { return size(p).height - edge + f.descender }
+        }
         guard let f = (view as? UITextField)?.font, id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id else { return nil }
         return size(p).height / 2 + (f.ascender + f.descender) / 2
     }
@@ -190,7 +205,7 @@ final class AreaNode: Node {
     struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: String?, grows: Bool }
     private let area = UITextView(frame: .zero), of: (Any) -> Given
     private lazy var ear = AreaEar(self)
-    private var given: Given!, telling = false
+    private var given: Given!, telling = false, spaced: CGFloat = 0
     init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> Given) { self.of = of; super.init(kind, up, host, env); area.delegate = ear; area.backgroundColor = .clear }
     override func take(_ v: Any, _ env: EnvironmentValues) { given = of(v); self.env = env; waiting = false; again() }
     override func again() {
@@ -204,6 +219,14 @@ final class AreaNode: Node {
         if !same(area.font, f) { area.font = f; resize() }
         telling = true
         if area.text != text { area.text = text; resize() }
+        let side: NSTextAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
+        if spaced != env.lineSpacing || area.textAlignment != side { (spaced, area.textAlignment) = (env.lineSpacing, side); resize() }
+        if spaced > 0 {
+            let p = NSMutableParagraphStyle()
+            (p.lineSpacing, p.alignment) = (spaced, side)
+            area.typingAttributes[.paragraphStyle] = p
+            area.textStorage.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: area.textStorage.length))
+        }
         if let r = picked?.range(in: text), area.selectedRange != r { area.selectedRange = r }
         telling = false
     }
@@ -212,15 +235,36 @@ final class AreaNode: Node {
     func focus() { host?.view.setNeedsLayout() }
     /// On a field that grows, Return is "done" when somebody waits for that.
     func enters(_ s: String) -> Bool { if given.grows, s == "\n", env[told: "submitLabel"] != nil, env[told: "onSubmit"] != nil { submit(env); return true }; return false }
+    private var around: UITextField?
     override func makeBoxes() -> [Box] {
-        [HostedBox(area, self) { [weak self] p in
+        // The look with a border has it around the lines.
+        let bordered = given.grows && (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil, by = bordered ? CGSize(width: 6, height: 4) : .zero
+        if bordered { let b = around ?? UITextField(frame: .zero); (b.borderStyle, b.isUserInteractionEnabled, b.accessibilityElementsHidden, b.isEnabled) = (.roundedRect, false, true, env.isEnabled); around = b } else { around?.removeFromSuperview(); around = nil }
+        let box = HostedBox(area, self) { [weak self] p in
             guard let self else { return .zero }
             if !given.grows { return p.replacingUnspecifiedDimensions() }
-            let f = env.words, px = env.displayScale, width = p.width.map { $0.isFinite ? $0 : CGFloat.infinity } ?? .infinity
-            let shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text, s = NSAttributedString(string: shown, attributes: [.font: f]).lines(width: width, font: f).size, one = f.lineHeight, least: Int = env.told("leastLines") ?? 1
-            let h = min(max(s.height, one * CGFloat(least)), env.lineLimit.map { one * CGFloat($0) } ?? .infinity)
-            return CGSize(width: p.width.map { $0.isFinite ? $0 : s.width } ?? s.width, height: (h * px - 0.001).rounded(.up) / px)
-        }]
+            let s = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)
+            return CGSize(width: p.width.map { $0.isFinite ? $0 : s.width + 2 * by.width } ?? s.width + 2 * by.width, height: min(s.height, max(p.height ?? .infinity, 0)) + 2 * by.height)
+        }
+        box.edge = around.map { ($0, by) }
+        // What has more lines than there is room for scrolls.
+        if given.grows { box.fits = { [weak self] s in self.map { n in n.area.isScrollEnabled = n.high(s.width, all: true).height > s.height + 0.5 } } }
+        return [box]
+    }
+    /// How tall so many lines are. Each has the space to the next one, the last one too, and it all ends at a whole point; but where lines are
+    /// counted, the last one goes without.
+    private func high(_ width: CGFloat, all: Bool = false) -> CGSize {
+        let f = env.words, px = env.displayScale, shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text
+        func lines(_ s: String, _ width: CGFloat) -> TextLines { NSAttributedString(string: s, attributes: [.font: f]).lines(width: width, font: f) }
+        let s = lines(shown, width), count = CGFloat(max(1, s.lines.count)), bare = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - bare, one = (bare * px - 0.001).rounded(.up) / px
+        func counted(_ n: Int) -> CGFloat { one + CGFloat(n - 1) * (next + spaced) }
+        var h = (count * next + (count - 1) * spaced - 0.001).rounded(.up)
+        let least: Int? = env.told("leastLines")
+        if !all {
+            if let least { h = max(h, counted(least)) }
+            if let most = env.lineLimit { h = min(h, least == nil && most > 1 ? counted(most).rounded(.down) : counted(most)) }
+        }
+        return CGSize(width: s.size.width, height: h)
     }
     override func ended() { if area.isFirstResponder { area.resignFirstResponder() }; area.removeFromSuperview() }
 }

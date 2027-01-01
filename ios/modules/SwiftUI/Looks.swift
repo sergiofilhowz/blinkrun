@@ -75,7 +75,7 @@ struct Plate {
     /// A switch that is a button: with a ground while it is on.
     static func held(_ e: EnvironmentValues, on: Bool, down: Bool) -> Plate {
         var p = bordered(e, nil, prominent: false, down: down)
-        p.ground = !on ? nil : e.isEnabled || e.colorScheme == .light ? AnyShapeStyle(e.tinted.opacity(0.18)) : EnvironmentValues.system(.secondarySystemFill)
+        p.ground = on ? AnyShapeStyle(e.tinted.opacity(0.18)) : nil
         p.ink = e.isEnabled ? e.tinted : EnvironmentValues.system(.tertiaryLabel)
         return p
     }
@@ -174,31 +174,32 @@ final class OnlyNode<S: Hashable, C: View>: OneNode {
 }
 /// Parts as wide as each other, from whole points to whole points.
 struct EvenRow: Layout {
-    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * ((subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0).rounded(.up) + 11), height: 31) }
+    var high: CGFloat = 31
+    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * ((subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0).rounded(.up) + 11), height: high) }
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
+        for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count, high: high + 1); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
     }
-    static func part(_ r: CGRect, _ i: Int, _ n: Int) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = (CGFloat(i) * w).rounded(.down), b = i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: 32) }
+    static func part(_ r: CGRect, _ i: Int, _ n: Int, high: CGFloat) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = (CGFloat(i) * w).rounded(.down), b = i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: high) }
 }
 struct Segments<S: Hashable, C: View>: View {
     let selection: Binding<S>, tags: [S], content: C
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
     var body: some View {
-        let now = tags.firstIndex(of: selection.wrappedValue)
-        EvenRow().callAsFunction {
+        let now = tags.firstIndex(of: selection.wrappedValue), high: CGFloat = size == .large || size == .extraLarge ? 48 : 31
+        EvenRow(high: high).callAsFunction {
             ForEach(tags.indices, id: \.self) { i in
                 Button { selection.wrappedValue = tags[i] } label: { Only(tag: tags[i], content: content).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
                     .buttonStyle(QuietButtonStyle())
-                    .font(.system(size: 13, weight: i == now ? .medium : .regular))
-                    .foregroundStyle(Color.primary)
+                    .transformEnvironment(\.self) { $0[told: "inSegment"] = [i == now] }
                     .accessibilityAddTraits(i == now ? .isSelected : [])
                     .kept("segment")
             }
         }
         .background {
             Sketch(mirrors: true) { r, e, pen in
-                let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: 32))
-                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count) }, e.traits)
+                let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: high + 1))
+                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, e.traits)
             }
         }
         .opacity(enabled ? 1 : 0.5)
@@ -228,5 +229,9 @@ extension LabeledContent where Label == Text {
 extension LabeledContent where Label == Text, Content == Text {
     public nonisolated init<S: StringProtocol>(_ k: LocalizedStringKey, value: S) { self.init(content: { Text(value) }) { Text(k) } }
     @_disfavoredOverload public nonisolated init<A: StringProtocol, B: StringProtocol>(_ s: A, value: B) { self.init(content: { Text(value) }) { Text(s) } }
+}
+extension EnvironmentValues {
+    /// A segment has words or a picture, which look as the system has them whatever they say of themselves.
+    var segmentFont: UIFont? { let on: Bool? = told("inSegment"); return on.map { .systemFont(ofSize: 13, weight: $0 ? .medium : .regular) } }
 }
 extension LabeledContent: Made { func made(_ n: Node) -> some View { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") } }

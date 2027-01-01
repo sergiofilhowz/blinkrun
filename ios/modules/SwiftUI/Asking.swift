@@ -140,6 +140,8 @@ extension Marked {
         guard !pictures.isEmpty else { return others }
         for case let v as Voiced in all { v.isOfLabel = true; v.isMore = v.accessibilityTraits.contains(.image) }
         if others.count == 1, let v = others[0] as? Voiced { v.more = AskedPart(frame: pictures.reduce(v.accessibilityFrame) { r, p in r.union((p as? Voiced)?.more?.frame ?? p.accessibilityFrame) }) }
+        // Who begins farther to the left comes first. What the words have went through a number of 32 bits, whose last digits decide where both begin at the same place.
+        if others.count == 1, pictures.count == 1, env.layoutDirection == .leftToRight, let words = (others[0] as? Voiced)?.more?.frame, let p = pictures[0] as? Voiced, CGFloat(Float(words.minX)) <= (p.more?.frame ?? p.accessibilityFrame).minX { return others + pictures }
         return pictures + others
     }
     /// What the controls here are made of.
@@ -170,7 +172,8 @@ extension Marked {
             // Words are on whether the whole is or not; a picture is off with it, and what it shows is not.
             for case let v as Voiced in all {
                 v.more = v.more ?? AskedPart()
-                if let n = v.more!.symbol { v.more!.inside = [piece(.image, SymbolWords.low(n), name: n, at: (own.pressed?.own.spoken().first as? Voiced)?.more?.frame)]; (v.more!.inside![0] as? Voiced)?.more?.isOn = true } else { v.more!.isOn = true }
+                if v.more!.symbol == nil, let id = (own.pressed?.own.spoken().first as? Voiced)?.accessibilityIdentifier, !id.isEmpty { v.accessibilityIdentifier = id }
+                if let n = v.more!.symbol { v.more!.inside = [piece(.image, SymbolWords.low(n), name: n, at: own.pressed.flatMap { $0.picture }.map { $0.seen($0.frame) })]; (v.more!.inside![0] as? Voiced)?.more?.isOn = true } else { v.more!.isOn = true }
             }
             return all
         case "along":
@@ -237,6 +240,7 @@ extension Marked {
 }
 extension Box {
     fileprivate var pressed: PressBox? { self as? PressBox ?? (self as? Around)?.own.pressed }
+    fileprivate var picture: PictureBox? { self as? PictureBox ?? inside.lazy.compactMap(\.picture).first }
 }
 /// What is over or under the rows of a section.
 final class HeadBox: Around {
