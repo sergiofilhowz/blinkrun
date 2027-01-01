@@ -4,7 +4,7 @@
 @_exported import CoreVideo
 @_exported import Foundation
 import ImageIO
-import simd
+@_exported import simd
 
 // What is seen in a picture. There is no model here that sees: requests and what they would find can be made, set and compared, and a request
 // that is carried out says that it can't be.
