@@ -70,8 +70,8 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
         guard let dot = path.lastIndex(of: ".") else { return setValue(value, forKey: path) }
         (self.value(forKeyPath: String(path[..<dot])) as? NSObject)?.setValue(value, forKey: String(path[path.index(after: dot)...]))
     }
-    open func value(forUndefinedKey key: String) -> Any? { fatalError("[<\(className(type(of: self)))> valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
-    open func setValue(_ value: Any?, forUndefinedKey key: String) { fatalError("[<\(className(type(of: self)))> setValue:forUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
+    open func value(forUndefinedKey key: String) -> Any? { _raise(NSExceptionName("NSUnknownKeyException"), "[<\(className(type(of: self))) \(Unmanaged.passUnretained(self).toOpaque())> valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
+    open func setValue(_ value: Any?, forUndefinedKey key: String) { _raise(NSExceptionName("NSUnknownKeyException"), "[<\(className(type(of: self))) \(Unmanaged.passUnretained(self).toOpaque())> setValue:forUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
     open func willChangeValue(forKey key: String) { KeyWatchers.willChange(self, key) }
     open func didChangeValue(forKey key: String) { KeyWatchers.didChange(self, key) }
     open func observeValue(forKeyPath path: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {}

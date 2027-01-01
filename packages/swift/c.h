@@ -382,6 +382,8 @@ static inline uint64_t sw_system(uint64_t n, uint64_t a, uint64_t b, uint64_t c,
 // Eight words: where the stack that runs begins and ends, where to go on, with which stack; then
 // what was found: the instruction, the stack, the address that isn't there, the signal.
 static uint64_t *sw_watched;
+// What was in `rbp` then
+static uint64_t sw_wrong_base;
 
 static void sw_crash(int signal, siginfo_t *info, void *context) {
     ucontext_t *u = context;
@@ -391,6 +393,7 @@ static void sw_crash(int signal, siginfo_t *info, void *context) {
         sw_watched[5] = sp;
         sw_watched[6] = (uint64_t)info->si_addr;
         sw_watched[7] = (uint64_t)signal;
+        sw_wrong_base = (uint64_t)u->uc_mcontext.gregs[REG_RBP];
         u->uc_mcontext.gregs[REG_RIP] = (int64_t)sw_watched[2];
         u->uc_mcontext.gregs[REG_RSP] = (int64_t)sw_watched[3];
         return;
@@ -401,6 +404,30 @@ static void sw_crash(int signal, siginfo_t *info, void *context) {
     plain.sa_handler = SIG_DFL;
     sigaction(signal, &plain, NULL);
 }
+
+// Somebody has asked this process to end (SIGTERM) who wants to know where the program was. Its own code is
+// left at once, as if it had gone wrong there; whoever answers it, or waits for it, looks at this.
+static volatile sig_atomic_t sw_to_end;
+
+static void sw_end(int signal, siginfo_t *info, void *context) {
+    uint64_t sp = (uint64_t)((ucontext_t *)context)->uc_mcontext.gregs[REG_RSP];
+    if (!sw_to_end && sw_watched && sp >= sw_watched[0] && sp < sw_watched[1]) sw_crash(signal, info, context);
+    sw_to_end = 1;
+}
+
+static inline void sw_mind_end(void) {
+    struct sigaction act;
+    memset(&act, 0, sizeof act);
+    act.sa_sigaction = sw_end;
+    // No SA_RESTART: a wait ends by it.
+    act.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigfillset(&act.sa_mask);
+    sigaction(SIGTERM, &act, NULL);
+}
+
+static inline bool sw_told_to_end(void) { return sw_to_end != 0; }
+
+static inline uint64_t sw_base_then(void) { return sw_wrong_base; }
 
 // ---- taking turns ----
 
