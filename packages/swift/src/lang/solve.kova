@@ -274,6 +274,8 @@ pub struct Solver {
     wrong: String,
     // Whether that is only one type that isn't another
     wrong_kind: bool,
+    // Whether no way makes it right, as with a name that isn't there
+    wrong_sure: bool,
     steps: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
@@ -324,6 +326,7 @@ pub fn Solver.new(base: u32) Solver {
         wrong_node: 0,
         wrong: "",
         wrong_kind: false,
+        wrong_sure: false,
         steps: 0,
         loose: false,
         chain: 0,
@@ -693,6 +696,20 @@ fn (w: mut Program)->fail(node: u32, text: String) bool {
         w.s.wrong = text.clone()
         w.s.wrong_node = node
         w.s.wrong_kind = false
+        w.s.wrong_sure = false
+    }
+    return false
+}
+
+// The same of something that no way makes right, such as a name that isn't there: what was wrong on
+// one way or another before it says less.
+fn (w: mut Program)->fail_surely(node: u32, text: String) bool {
+    if !w.s.wrong_sure {
+        w.s.wrong = ""
+    }
+    if w.s.wrong.len() == 0 {
+        w->fail(node, text)
+        w.s.wrong_sure = true
     }
     return false
 }

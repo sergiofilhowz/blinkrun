@@ -318,6 +318,7 @@ pub struct Checked {
     pub notes: List<Note>,
     pub wrong: String,
     pub wrong_node: u32,
+    pub wrong_sure: bool,
     pub next: u32,
 }
 
@@ -329,6 +330,8 @@ pub struct Problem {
     pub mild: bool = false,
     // Apple's finds it in what a body does, once the types of the whole module are right.
     pub late: bool = false,
+    // It is wrong whatever the types around it are, as a name that isn't there.
+    pub sure: bool = false,
 }
 
 pub struct Program {
@@ -636,6 +639,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
             notes: List<Note>.new(),
             wrong: "",
             wrong_node: 0,
+            wrong_sure: false,
             next: 0,
         },
     )

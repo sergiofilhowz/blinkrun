@@ -526,13 +526,13 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             at = node
         }
         let text: String = w.s.wrong.clone()
-        w->problem(at, text)
+        w->say_wrong(at, text)
         return T_ERROR
     }
     let ready: bool = w->settle()
     let all: Mark = w.mark()
     var found: bool = ready && w->search()
-    if ready && !found && w.s.chain == 1 {
+    if ready && !found && w.s.chain == 1 && !w.s.wrong_sure {
         w->undo(all)
         w.s.wrong = ""
         w.s.chain = 2
@@ -540,7 +540,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         found = w->search()
     }
     var text: String = w.s.wrong.clone()
-    if ready && !found && w.s.numbers {
+    if ready && !found && w.s.numbers && !w.s.wrong_sure {
         // `(97..<123).map { Unicode.Scalar($0) }.filter { all.contains($0) }`: of `UInt8`
         let node_then: u32 = w.s.wrong_node
         w->undo(all)
@@ -562,7 +562,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             at = node
         }
         w->undo(all)
-        w->problem(at, text)
+        w->say_wrong(at, text)
         return T_ERROR
     }
     for i, to in best.binds {
@@ -624,6 +624,15 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         }
     }
     return out
+}
+
+// What came of an expression that can't be made out
+fn (w: mut Program)->say_wrong(node: u32, text: String) {
+    let before: usize = w.problems.len()
+    w->problem(node, text)
+    if w.problems.len() > before {
+        w.problems[before].sure = w.s.wrong_sure
+    }
 }
 
 // Whether what the dictionaries of this expression have for keys can be one, and what its key paths
@@ -883,9 +892,11 @@ fn (w: mut Program)->check_inside(
     w->leave(own saved)
     var wrong = ""
     var wrong_node: u32 = 0
+    var wrong_sure = false
     if w.problems.len() > problems {
         wrong = w.problems[problems].text.clone()
         wrong_node = w.problems[problems].node
+        wrong_sure = w.problems[problems].sure
         w.problems->keep_first(problems)
     }
     let notes: List<Note> = mem::replace(mut w.log, own log)
@@ -898,6 +909,7 @@ fn (w: mut Program)->check_inside(
             notes: own notes,
             wrong: own wrong,
             wrong_node: wrong_node,
+            wrong_sure: wrong_sure,
             next: w.checked_at.get(key) ?? 0,
         },
     )

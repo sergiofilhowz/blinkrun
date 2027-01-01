@@ -86,6 +86,7 @@ private final class Queried<Element: PersistentModel> {
     @State private var kept = Queried<Element>()
     @State private var turn = 0
     private let descriptor: FetchDescriptor<Element>, transaction: Transaction
+    public init() where Result == [Element] { self.init(FetchDescriptor(), nil as Transaction?) }
     fileprivate init(_ d: FetchDescriptor<Element>, _ t: Transaction?) { (descriptor, transaction) = (d, t ?? Transaction()) }
     public var modelContext: ModelContext { context }
     public var fetchError: (any Error)? { _ = turn; return kept.error }
@@ -97,7 +98,6 @@ private final class Queried<Element: PersistentModel> {
     }
 }
 extension Query where Result == [Element] {
-    public init() { self.init(FetchDescriptor(), nil as Transaction?) }
     public init(animation: Animation) { self.init(FetchDescriptor(), Transaction(animation: animation)) }
     public init(transaction: Transaction) { self.init(FetchDescriptor(), transaction as Transaction?) }
     public init(_ d: FetchDescriptor<Element>, animation: Animation) { self.init(d, Transaction(animation: animation) as Transaction?) }

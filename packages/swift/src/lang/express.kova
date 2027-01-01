@@ -508,7 +508,7 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
         w->note(Nt.Pick, node, self, 0, 0, HOW_OF_SELF)
     }
     if w.s.choices.len() == usize(first) {
-        w->fail(node, "there is no `${w.name_of(n.a)}` here")
+        w->fail_surely(node, "there is no `${w.name_of(n.a)}` here")
         return T_ERROR
     }
     if (
@@ -2287,6 +2287,9 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     let made: Checked = w.checked[usize(done)].clone()
     w->note(Nt.Body, c.node, done, 0, 0, 0)
     if made.wrong.len() > 0 {
+        if made.wrong_sure {
+            return w->fail_surely(made.wrong_node, made.wrong)
+        }
         return w->fail(made.wrong_node, made.wrong)
     }
     if result == 0 {
