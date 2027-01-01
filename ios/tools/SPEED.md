@@ -1,0 +1,8 @@
+# Time, memory and size, join by join
+
+Written by `ios/tools/whole.sh --note`. Tests, time and memory are those of `ios/example`; what comes after them is measured against
+the program of the line above, both over the same tests at the same moment. Seconds of two lines don't compare: the machine does other work too.
+
+| Date | What came in | Tests | Time | Memory of a process | Program | Against the line above |
+|---|---|---:|---:|---:|---:|---|
+| 2027-01-01 13:59 | ios-stage-1 of January 1, 2027 | 247 | 22.7s | 115 MB | 28.9 MB | |
