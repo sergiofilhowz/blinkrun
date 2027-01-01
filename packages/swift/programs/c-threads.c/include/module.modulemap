@@ -1,0 +1,4 @@
+module Threads {
+    header "thr.h"
+    export *
+}

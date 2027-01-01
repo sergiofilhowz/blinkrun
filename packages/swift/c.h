@@ -203,6 +203,43 @@ static void sw_crash(int signal, siginfo_t *info, void *context) {
     sigaction(signal, &plain, NULL);
 }
 
+// ---- taking turns ----
+
+// The stacks of a program go on one after the other where they wait. Its own code in C may never do:
+// a clock that counts only what this thread works for rings every two milliseconds, and where the
+// instruction is in code that was made for the program, its stack asks whose turn it is.
+static uint64_t sw_turn_from, sw_turn_to, sw_turn_ask;
+
+static void sw_turn(int signal, siginfo_t *info, void *context) {
+    ucontext_t *u = context;
+    uint64_t at = (uint64_t)u->uc_mcontext.gregs[REG_RIP];
+    if (at < sw_turn_from || at >= sw_turn_to) return;
+    int why = errno;
+    ((sw_go1)sw_turn_ask)(at);
+    errno = why;
+}
+
+// Begins with it, in this process.
+static inline void sw_take_turns(uint64_t from, uint64_t to, uint64_t ask) {
+    sw_turn_from = from;
+    sw_turn_to = to;
+    sw_turn_ask = ask;
+    struct sigaction act;
+    memset(&act, 0, sizeof act);
+    act.sa_sigaction = sw_turn;
+    act.sa_flags = SA_SIGINFO | SA_RESTART | SA_NODEFER;
+    sigaction(SIGVTALRM, &act, NULL);
+    struct sigevent how;
+    memset(&how, 0, sizeof how);
+    how.sigev_notify = SIGEV_THREAD_ID;
+    how.sigev_signo = SIGVTALRM;
+    how._sigev_un._tid = (int)syscall(SYS_gettid);
+    timer_t timer;
+    if (timer_create(CLOCK_THREAD_CPUTIME_ID, &how, &timer) != 0) return;
+    struct itimerspec every = {{0, 2000000}, {0, 2000000}};
+    timer_settime(timer, 0, &every, NULL);
+}
+
 static inline void sw_watch(uint64_t words) {
     static char room[65536];
     static const int all[5] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP};

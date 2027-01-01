@@ -969,6 +969,12 @@ pub fn (m: mut Maker)->read_member(
         if is_static(d) {
             return m->read_global(decl)
         }
+        let above: u32 = m->overridden(decl)
+        if above != 0 {
+            // It only watches the variable of a class above, which has the value.
+            let of: u32 = m->plain_type(m->self_of(above, pack))
+            return m->read_member(above, pack, self, of, true)
+        }
         if !direct {
             m->say_read(decl, self, self_type)
         }

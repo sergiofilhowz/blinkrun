@@ -358,6 +358,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         if c != null {
             w.modules[usize(module)].c = c + 1
         }
+        w.modules[usize(module)].six = s.modules[i].ways.language[0] >= 6
         w.modules[usize(module)].stays = s.modules[i].ways.words.contains(STAYS)
         for one in s.modules[i].files {
             w->add_file(one.path, one.text, module)

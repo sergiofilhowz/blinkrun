@@ -943,6 +943,18 @@ fn (w: mut Program)->fit(call: u32, decl: u32, type: u32) bool {
     }
     // Closures after the brackets
     var begun = false
+    if i + 1 == usize(c.count) {
+        let last: usize = w->last_for_closure(w.s.args[usize(c.first) + i].node, decl, type, p)
+        if last > p {
+            // Should this not do, the first that takes one has it.
+            w.s.backward = true
+            p = last
+            begun = true
+            i = usize(c.count)
+            w.s.fits->push(u32(last))
+            p += 1
+        }
+    }
     for i < usize(c.count) {
         let label: u32 = w.s.args[usize(c.first) + i].label
         for {
@@ -990,6 +1002,59 @@ fn (w: mut Program)->fit(call: u32, decl: u32, type: u32) bool {
         p += 1
     }
     return true
+}
+
+// Before Swift 6, the one closure after a call goes to the last parameter that it may be for, if
+// those on the way to it have a value of their own; else 0.
+fn (w: mut Program)->last_for_closure(closure: u32, decl: u32, type: u32, from: usize) usize {
+    if decl == 0 || w.modules[usize(w.module_of(w.s.ctx))].six {
+        return 0
+    }
+    if w.node(closure).kind != Nk.Closure {
+        return 0
+    }
+    let first: usize = usize(w.decl(decl).info)
+    let count: usize = w.types.arity(type)
+    var last: usize = 0
+    for p in from..<count {
+        let wanted: u32 = w.types.param(type, p)
+        if w.takes_closure(wanted) {
+            last = p
+        }
+        let many: bool = (w.types.param_flags(type, p) & (ARG_VARIADIC | ARG_PACK)) != 0
+        if w.params[first + p].value == 0 && !many {
+            // What must have a value has to get this one, and nothing after it.
+            if last != p {
+                return 0
+            }
+            for k in (p + 1)..<count {
+                if (
+                    w.params[first + k].value == 0
+                    && (w.types.param_flags(type, k) & (ARG_VARIADIC | ARG_PACK)) == 0
+                ) {
+                    return 0
+                }
+            }
+            break
+        }
+    }
+    if last <= from {
+        return 0
+    }
+    var wanted: u32 = w->head(w.types.param(type, last))
+    for w.unwrapped(wanted) != 0 {
+        wanted = w->head(w.unwrapped(wanted))
+    }
+    if w.types.kind(wanted) == Kd.Function && !w->closure_fits_type(closure, wanted) {
+        return 0
+    }
+    if w.forward {
+        w.forwards->add(closure)
+    }
+    if w.forwards.contains(closure) {
+        return 0
+    }
+    return last
 }
 
 // Whether a closure can't be what the parameter `p` takes, and one after it takes closures too.

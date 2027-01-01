@@ -19,6 +19,8 @@ public final class _Line {
     @discardableResult public func wait(until: UInt64 = .max) -> Bool {
         let me = Place(_currentStack())
         places.append(me)
+        // Who only looks, maybe again and again, lets others do what it looks for.
+        if until != .max && _now(0) >= until { _yieldStack() }
         while !me.called {
             if until != .max {
                 if _now(0) >= until {

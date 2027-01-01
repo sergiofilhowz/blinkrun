@@ -261,6 +261,8 @@ pub struct Solver {
     loose: bool,
     // Whether it has a number written with digits
     numbers: bool,
+    // Whether a closure after a call went to the last that takes one, not to the first
+    backward: bool,
     pub scope: u32,
     pub ctx: u32,
     // While a chain of members and calls is read: what its `.x` is a member of, and whether it has
@@ -295,6 +297,7 @@ pub fn Solver.new(base: u32) Solver {
         steps: 0,
         loose: false,
         numbers: false,
+        backward: false,
         scope: 0,
         ctx: 0,
         implicit: 0,
