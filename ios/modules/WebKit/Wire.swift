@@ -45,11 +45,19 @@ import Native
     private static var knowsLetters = false
     /// The answer to a page that stands still for it
     static func answer(_ bytes: [UInt8]) { _ = _native_host(42, bytes) }
+    /// When the last thing that was passed on was what a script gave
+    private static var answered: ContinuousClock.Instant?
     /// What was said is passed on in its order, also if whoever hears it turns the run loop meanwhile.
     private static func hear() {
         listen()
         while said < waiting.count {
             let n = waiting[said]
+            // Whoever awaits a script goes on before the app hears what else came of it, as with a page in another process.
+            if let answered, n[0] == Says.action.rawValue || n[0] == Says.state.rawValue || n[0] == Says.history.rawValue {
+                let rest = ContinuousClock.now.duration(to: answered + .milliseconds(2))
+                if rest > .zero { return DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(2)) { MainActor.assumeIsolated { hear() } } }
+            }
+            answered = n[0] == Says.result.rawValue ? .now : nil
             said += 1
             if said == waiting.count { waiting = []; said = 0 }
             pass(n)
@@ -70,7 +78,7 @@ import Native
         case .cookiesMoved: stores[r.word()]?.httpCookieStore.moved()
         case .saved: WKDownload.hears(&r)
         case .kept: stores[r.word()]?.keeps(&r)
-        case let kind?: if let view { view.hears(kind, &r) } else if kind == .dialog || kind == .popup { answer([]) }
+        case let kind?: if let view { view.hears(kind, &r) } else if kind.stands { answer([]) }
         case nil: fatalError("what a web page says isn't understood: \(kind)")
         }
     }
@@ -85,7 +93,7 @@ import Native
                 var r = Reader(waiting[i])
                 let kind = Says(rawValue: r.byte())
                 _ = r.word()
-                if kind == .dialog { return nil }
+                if kind?.stands == true { return nil }
                 if kind == .answer, r.word() == number { waiting.remove(at: i); return r }
             }
             usleep(200)
@@ -94,7 +102,11 @@ import Native
     }
 }
 
-enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses, saved }
+enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses, saved, goesWithin }
+extension Says {
+    /// The page stands still until it has its answer.
+    var stands: Bool { self == .dialog || self == .popup || self == .goesWithin }
+}
 enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
 
 struct Note {

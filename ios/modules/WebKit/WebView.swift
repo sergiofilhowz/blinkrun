@@ -1,10 +1,10 @@
 @_spi(Modules) import UIKit
-import Foundation
+@_spi(Modules) import Foundation
 
 /// Where a page is on its way, as WebKit keeps it: what the app has just asked for counts before all else, then what is being loaded, then what is there.
 struct Stand {
     enum Step { case provisional, committed, finished }
-    var step = Step.finished, asked: (number: UInt32, url: String)?, coming = "", url = "", title = "", progress = 0.0, back = false, forward = false, theme: UInt32 = 0
+    var step = Step.finished, asked: (number: UInt32, url: String)?, coming = "", url = "", title = "", progress = 0.0, back = false, forward = false, theme: UInt32 = 0, origin = "null"
     var isLoading: Bool { asked != nil || step != .finished }
     var shown: String { asked?.url ?? (step == .provisional ? coming : url) }
     var done: Double { asked != nil ? 0.1 : progress }
@@ -228,16 +228,26 @@ struct Stand {
 
     /// What the app has begun, by its own number, until the page has one for it; what is under way, by the page's; and what is there and not done.
     private var asked: [UInt32: WKNavigation] = [:], trips: [UInt32: WKNavigation] = [:], here: WKNavigation?, frames: [UInt32: URLRequest] = [:]
+    /// Whether all of the document has come: what is drawn from then on is more than its beginning.
+    private var isRead = false, hasAnswer = false, begun = ContinuousClock.now
     private func trip(_ id: UInt32) -> WKNavigation { if let n = trips[id] { return n }; let n = WKNavigation(); trips[id] = n; return n }
     func frame(_ number: UInt32, _ url: String? = nil) -> WKFrameInfo {
-        let here = url ?? (number == 1 ? stand.url : ""), r = here.isEmpty ? frames[number] : URL(string: here).map { URLRequest(url: $0) }
-        return WKFrameInfo(number, r ?? URLRequest(url: URL(string: "about:blank")!), self)
+        let blank = URL(string: "about:blank")!, top = WKSecurityOrigin(stand.origin)
+        if number == 1 { return WKFrameInfo(number, URLRequest(url: URL(string: url ?? stand.url) ?? blank), top, self) }
+        let r = url.map { URL(string: $0).map { URLRequest(url: $0) } } ?? frames[number]
+        // A blank document in a page is that page's.
+        guard let r, let u = r.url, u.scheme != "about" else { return WKFrameInfo(number, r ?? URLRequest(url: .nothing), top, self) }
+        return WKFrameInfo(number, r, WKSecurityOrigin(u.scheme == "data" ? "null" : u.absoluteString), self)
     }
 
     func hears(_ kind: Says, _ r: inout Reader) {
         r.zoom = pageZoom
         switch kind {
-        case .tiles: let c = content.takes(&r); if c != base { base = c; wears() }; swipe?.isDrawn()
+        case .tiles:
+            let c = content.takes(&r)
+            if c != base { base = c; wears() }
+            swipe?.isDrawn()
+            if isRead, stand.step == .committed, begun.duration(to: .now) > .milliseconds(100) { turns { $0.progress = max($0.progress, 0.8) } }
         case .size: takesSize(&r)
         case .scroll:
             let i = scroll.adjustedContentInset, k = scroll.zoomScale
@@ -250,6 +260,7 @@ struct Stand {
             if id != 0 { trips[id] = t; t?.number = n } else if stand.asked?.number == n { turns { $0.asked = nil } }
         case .begun:
             let t = trip(r.word())
+            hasAnswer = false
             turns { s in if let a = s.asked, a.number == t.number { s.coming = a.url; s.asked = nil }; s.step = .provisional; s.progress = 0.1 }
             navigationDelegate?.webView(self, didStartProvisionalNavigation: t)
         case .moved:
@@ -260,9 +271,10 @@ struct Stand {
             let id = r.word(), t = trip(id), to = r.text()
             trips[id] = nil
             here = t
-            turns { s in if s.url != to { (s.url, s.title) = (to, "") }; s.step = .committed; s.progress = max(s.progress, 0.5) }
+            (isRead, begun) = (false, .now)
+            turns { s in s.url = to; s.step = .committed; if hasAnswer { s.progress = max(s.progress, 0.5) } }
             navigationDelegate?.webView(self, didCommit: t)
-        case .read: turns { s in if s.step == .committed { s.progress = 0.8 } }
+        case .read: isRead = true
         case .finished:
             guard let t = here else { return }
             here = nil
@@ -275,16 +287,20 @@ struct Stand {
                 // What is there was stopped before it was whole.
                 guard let t = here else { return }
                 here = nil
-                turns { $0.step = .finished }
+                turns { s in (s.step, s.progress) = (.finished, 1) }
                 navigationDelegate?.webView(self, didFail: t, withError: e)
                 return
             }
             let hasBegun = stand.step == .provisional && stand.asked?.number != t.number
-            turns { s in if s.asked?.number == t.number { s.asked = nil } else if hasBegun { s.step = .finished } }
-            if hasBegun { navigationDelegate?.webView(self, didFailProvisionalNavigation: t, withError: e) }
+            // WebKit itself goes on saying that it loads when nothing has come yet of what is stopped.
+            guard hasBegun else { return }
+            turns { $0.step = .finished }
+            navigationDelegate?.webView(self, didFailProvisionalNavigation: t, withError: e)
+            turns { $0.progress = 1 }
         case .state:
-            let url = r.text(), title = r.text(), back = r.flag(), forward = r.flag(), theme = r.word()
-            turns { s in (s.url, s.title, s.back, s.forward, s.theme) = (url, title, back, forward, theme) }
+            let url = r.text(), title = r.text(), back = r.flag(), forward = r.flag(), theme = r.word(), origin = r.text()
+            turns { s in (s.back, s.forward) = (back, forward) }
+            turns { s in (s.url, s.title, s.theme, s.origin) = (url, title, theme, origin) }
         case .result: answers(&r)
         case .message: posts(&r)
         case .dialog: asks(&r)
@@ -298,6 +314,7 @@ struct Stand {
             whenTurned?()
         case .closed: uiDelegate?.webViewDidClose(self)
         case .chooses: Choice.begins(&r, in: self)
+        case .goesWithin: asksToMove(&r)
         case .missing: unready("a page's \(r.text())") as Void
         case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved: break
         }
@@ -313,15 +330,20 @@ struct Stand {
         turns { $0.asked = (n, url) }
         return (n, t)
     }
+    /// As a page reads it: without what leads nowhere
+    private static func written(_ u: URL) -> String {
+        let s = u.standardized, isBare = ["http", "https"].contains(s.scheme) && s.path.isEmpty && s.query == nil && s.fragment == nil
+        return isBare ? s.absoluteString + "/" : s.absoluteString
+    }
     @discardableResult open func load(_ r: URLRequest) -> WKNavigation? {
         guard let url = r.url else { return nil }
-        let (n, t) = begins(url.absoluteString)
+        let (n, t) = begins(Self.written(url))
         tells(.loads) { o in o.word(n); o.text(url.absoluteString); o.text(r.httpMethod ?? "GET"); o.data([UInt8](r.httpBody ?? Data())); o.fields((r.allHTTPHeaderFields ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, $0.value) }) }
         return t
     }
     /// What an app gives as a page is no place of the history, unless it stands for an answer to a request.
     private func show(_ d: [UInt8], _ kind: String, _ url: URL?, stays: Bool = false) -> WKNavigation {
-        let at = url.map { $0.absoluteString.isEmpty ? "about:blank" : $0.absoluteString } ?? "about:blank", (n, t) = begins(at)
+        let at = url.map { $0.absoluteString.isEmpty ? "about:blank" : Self.written($0) } ?? "about:blank", (n, t) = begins(at)
         tells(.shows) { o in o.word(n); o.text(at); o.text(kind); o.data(d); o.flag(stays) }
         return t
     }
@@ -377,7 +399,7 @@ struct Stand {
     open func stopLoading() { if isOpen { tells(.stops) { _ in } } }
 
     private func decides(_ r: inout Reader) {
-        let question = r.word(), id = r.word(), cause = r.byte(), frame = r.word(), isWindow = r.flag(), isFile = r.flag(), url = r.text()
+        let question = r.word(), id = r.word(), cause = r.byte(), frame = r.word(), from = r.word(), isWindow = r.flag(), isFile = r.flag(), url = r.text()
         var q = URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!)
         q.httpMethod = r.text()
         let body = r.data()
@@ -387,7 +409,7 @@ struct Stand {
         let isOurs = frame == 1 && !isWindow && stand.asked != nil && trips[id]?.number == stand.asked!.number, to = self.frame(frame, frame == 1 ? nil : frames[frame]?.url?.absoluteString ?? "")
         if frame == 1, !isOurs, !isWindow { trip(id).number = 0; turns { $0.coming = url } }
         if !isWindow { frames[frame] = q }
-        let a = WKNavigationAction(to, isWindow ? nil : to, Self.types[Int(cause)], q, isFile)
+        let a = WKNavigationAction(from == 0 || from == frame ? to : self.frame(from), isWindow ? nil : to, Self.types[Int(cause)], q, isFile)
         if isWindow { wished = a }
         func say(_ p: WKNavigationActionPolicy, _ how: WKWebpagePreferences) {
             if p != .allow, isOurs { turns { $0.asked = nil } }
@@ -405,9 +427,20 @@ struct Stand {
         let owed = Owed<(WKNavigationActionPolicy, WKWebpagePreferences)>("webView:decidePolicyForNavigationAction:decisionHandler:", d) { say($0.0, $0.1) }
         d.webView(self, decidePolicyFor: a, preferences: usual) { p, c in owed.say((p, c)) }
     }
+    /// Another place of the page that is there: it stands still until the app has said whether it may go.
+    private func asksToMove(_ r: inout Reader) {
+        let frame = r.word(), cause = r.byte(), to = self.frame(frame)
+        var q = URLRequest(url: URL(string: r.text()) ?? URL(string: "about:blank")!)
+        q.mainDocumentURL = frame == 1 ? q.url : URL(string: stand.url)
+        func say(_ p: WKNavigationActionPolicy) { Pages.answer([p == .allow ? 1 : 0]) }
+        guard let d = navigationDelegate else { return say(.allow) }
+        let owed = Owed<WKNavigationActionPolicy>("webView:decidePolicyForNavigationAction:decisionHandler:", d, say)
+        d.webView(self, decidePolicyFor: WKNavigationAction(to, to, Self.types[Int(cause)], q, false), preferences: configuration.defaultWebpagePreferences.copied) { p, _ in owed.say(p) }
+    }
     private func shows(_ r: inout Reader) {
         let question = r.word(), frame = r.word(), (answer, _) = r.answer(), can = r.flag()
         let a = WKNavigationResponse(frame == 1, answer, can)
+        if frame == 1 { hasAnswer = true }
         func say(_ p: WKNavigationResponsePolicy) {
             let saved = p == .download ? WKDownload(frames[frame] ?? answer.url.map { URLRequest(url: $0) }, self.frame(frame), self, byUser: false) : nil
             var n = Note(.decides, 0)
@@ -446,7 +479,7 @@ struct Stand {
         let a = cause == 0 ? nil : wished
         wished = nil
         var n = Note()
-        if let w = uiDelegate?.webView(self, createWebViewWith: c, for: a ?? WKNavigationAction(from, nil, .other, URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!), false), windowFeatures: f) {
+        if let w = uiDelegate?.webView(self, createWebViewWith: c, for: a ?? WKNavigationAction(from, nil, .other, URLRequest(url: URL(string: url) ?? .nothing), false), windowFeatures: f) {
             if w.configuration.window != tab { NSException(name: .internalInconsistencyException, reason: "Returned WKWebView was not created with the given configuration.", userInfo: nil).raise() }
             w.opens()
             n.flag(true)
@@ -558,10 +591,18 @@ enum Trouble {
     @MainActor static func of(_ said: String, _ url: String) -> any Error {
         if said.hasPrefix("app:"), let n = UInt32(said.dropFirst(4)), let e = given.removeValue(forKey: n) { return e }
         let name = said.prefix { $0 != "\n" }, known = all.first { "net::ERR_" + $0.0 == name }
-        let (domain, code, words) = said == "interrupted" ? ("WebKitErrorDomain", 102, "Frame load interrupted") : said == "blocked" ? ("WebKitErrorDomain", 104, "The URL was blocked by a content blocker") : known.map { (NSURLErrorDomain, $0.1, $0.2) } ?? (NSURLErrorDomain, -1, "unknown error")
-        var more: [String: Any] = [NSLocalizedDescriptionKey: words, NSURLErrorFailingURLStringErrorKey: url]
+        var more: [String: Any] = [:]
         more[NSURLErrorFailingURLErrorKey] = URL(string: url)
-        return NSError(domain: domain, code: code, userInfo: more)
+        // Those of WebKit's own say less than those of the network.
+        let own: (Int, String)? = ["interrupted": (102, "Frame load interrupted"), "blocked": (104, "The URL was blocked by a content blocker"), "net::ERR_UNSAFE_PORT": (103, "Not allowed to use restricted network port")][said]
+        if let own {
+            more[NSLocalizedDescriptionKey] = own.1
+            return NSError(domain: "WebKitErrorDomain", code: own.0, userInfo: more)
+        }
+        if known?.1 == NSURLErrorCancelled { return NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled, userInfo: more) }
+        more[NSLocalizedDescriptionKey] = known?.2 ?? "unknown error"
+        more[NSURLErrorFailingURLStringErrorKey] = url
+        return NSError(domain: NSURLErrorDomain, code: known?.1 ?? -1, userInfo: more)
     }
     private static let all: [(String, Int, String)] = [
         ("ABORTED", -999, "cancelled"), ("TIMED_OUT", -1001, "The request timed out."), ("CONNECTION_TIMED_OUT", -1001, "The request timed out."), ("UNKNOWN_URL_SCHEME", -1002, "unsupported URL"), ("INVALID_URL", -1000, "bad URL"),

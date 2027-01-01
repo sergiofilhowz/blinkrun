@@ -3,6 +3,8 @@ import net::url
 // What an app keeps of where a tab has been, to go on there another day, in another process.
 
 pub struct KeptPlace {
+    // What `journey` calls it; of no meaning another day.
+    pub item: u32 = 0,
     pub url: String,
     // Places within one document have one number.
     pub document: u32,
@@ -31,6 +33,7 @@ pub fn (t: mut Tab)->kept_places() List<KeptPlace> {
         }
         out->push(
             KeptPlace{
+                item: stop.item,
                 url: stop.url.clone(),
                 document: stop.document,
                 scroll: entry.scroll,
@@ -82,6 +85,7 @@ pub fn (t: mut Tab)->recall(places: []KeptPlace, at: usize) u32 {
             HistoryEntry{
                 item: item,
                 address: address.clone(),
+                initial: address.clone(),
                 state: Parcel{ bytes: it.state.clone(), .. },
                 document: first + it.document,
                 scroll: it.scroll,

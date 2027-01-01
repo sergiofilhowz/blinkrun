@@ -20,7 +20,8 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
         // What comes here is made of parts that are fine already.
         if let (text, parts) = URLParts.read(text, encoding: true) { held = Held(text, parts, base) } else { held = Held("", withBytes("") { URLParts($0)! }, base) }
     }
-    fileprivate static var nothing: URL { URL("", nil) }
+    /// One without any text, which some of Apple's own calls give
+    @_spi(Modules) public static var nothing: URL { URL("", nil) }
     public init?(string: String) { self.init(string: string, encodingInvalidCharacters: true) }
     public init?(string: String, encodingInvalidCharacters e: Bool) {
         guard !string.isEmpty, let (text, parts) = URLParts.read(string, encoding: e) else { return nil }
