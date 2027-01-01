@@ -25,7 +25,7 @@ final class Presents: Doing {
         /// What the views in it say about the sheet.
         func dress() {
             guard isViewLoaded, let h = (view as? HostView)?.host, let sheet = sheetPresentationController else { return }
-            let all = h.said(["presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "interactiveDismissDisabled"])
+            let all = h.said(["presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "interactiveDismissDisabled", "presentationContentInteraction", "presentationBackgroundInteraction"])
             isModalInPresentation = all["interactiveDismissDisabled"]?[0] as? Bool ?? false
             let heights = Array(all["presentationDetents"]?[0] as? Set<PresentationDetent> ?? [.large]), choice = all["presentationDetents"]?.dropFirst().first as? Binding<PresentationDetent>, chosen = choice?.wrappedValue
             let line = all["presentationDragIndicator"]?[0] as? Visibility ?? .automatic, r = (all["presentationCornerRadius"]?[0]).flatMap { number($0) }.map { CGFloat($0) }
@@ -35,7 +35,8 @@ final class Presents: Doing {
                 under = v
                 if sheetGround !== v { sheetGround = v }
             }
-            let now: [AnyHashable] = [Set(heights), chosen, line, r]
+            let scrolls = (all["presentationContentInteraction"]?[0] as? PresentationContentInteraction) == .scrolls, free = (all["presentationBackgroundInteraction"]?[0] as? PresentationBackgroundInteraction)?.most
+            let now: [AnyHashable] = [Set(heights), chosen, line, r, scrolls, free]
             // What a finger chose is told to who keeps the choice.
             sheet.chose = choice.map { c in { id in if let to = heights.first(where: { $0.uiKit.identifier == id }), to != c.wrappedValue { c.wrappedValue = to } } }
             guard now != said else { return }
@@ -44,6 +45,8 @@ final class Presents: Doing {
             if let chosen { sheet.selectedDetentIdentifier = chosen.uiKit.identifier }
             sheet.prefersGrabberVisible = line == .visible || line == .automatic && heights.count > 1
             sheet.preferredCornerRadius = r
+            sheet.prefersScrollingExpandsWhenScrolledToEdge = !scrolls
+            sheet.largestUndimmedDetentIdentifier = free?.uiKit.identifier
             sheet.invalidateDetents()
         }
         override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); dress() }

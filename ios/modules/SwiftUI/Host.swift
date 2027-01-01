@@ -195,10 +195,10 @@
         func visit(_ b: Box) { guard b.canvas != nil else { return }; b.moved(self); for one in b.inside { visit(one) } }
         visit(shown)
     }
-    /// The first screens of stacks that have just come. As Apple's hear that they came they have no size yet, so that a `scrollTo` said there leads nowhere. A list goes there all the same.
+    /// The first screens of stacks that have just come. As Apple's hear that they came they have no size yet, so that a `scrollTo` said there to what is in a lazy stack leads nowhere.
     private var fresh: [WeakNode] = []
     func begins(_ screen: Node) { fresh.append(WeakNode(node: screen)) }
-    func isFresh(_ n: Node) -> Bool { !fresh.isEmpty && !(n.ups().first { $0 is ScrollNode } is ListNode) && n.ups().contains { up in fresh.contains { $0.node === up } } }
+    func isFresh(_ n: Node) -> Bool { !fresh.isEmpty && n.ups().contains { up in fresh.contains { $0.node === up } } }
     /// All that has to be done before a frame shows, again while something it does changes something else.
     func pass() { view.seen { go() } }
     private func go() {
@@ -219,7 +219,10 @@
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
             let heard = !fresh.isEmpty && fresh.contains { $0.node.map(appears) ?? true }
-            for one in all.reversed() where one.acts && !one.node.gone { one.node.settle(self) }
+            // Of what was made together, the last is told first; what is in a tree that changes by itself was made after all that is around it.
+            var waves: [[any Settling]] = [[]]
+            for one in all where one.acts && !one.node.gone { let w = Int(one.node.wave); while waves.count <= w { waves.append([]) }; waves[w].append(one.node) }
+            for wave in waves { for one in wave.reversed() where !one.gone { one.settle(self) } }
             if heard { fresh.removeAll { $0.node.map(appears) ?? true } }
             // Who came is told before who went.
             let left = went; went = []

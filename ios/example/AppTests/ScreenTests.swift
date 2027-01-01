@@ -141,12 +141,12 @@ import XCTest
         XCTAssertEqual(scroll.contentOffset.y, 2500 - 54)
         XCTAssertEqual(place("50")?.minY, 54)
     }
-    /// What a stack's first screen asks for as it comes: a list goes there, a scroll view has no size yet.
+    /// What a stack's first screen asks for as it comes: a list goes there, a lazy stack has no size yet.
     func testAListGoesToARowAsItComes() throws {
         struct Screen<C: View>: View { @ViewBuilder let what: C; var body: some View { NavigationStack { ScrollViewReader { p in what.onAppear { p.scrollTo(12, anchor: .top) } } } } }
         show(Screen { List(0..<40) { Text("Row \($0)").id($0) } })
         XCTAssertEqual(try XCTUnwrap(first(UIScrollView.self)).contentOffset.y > 300, true)
-        show(Screen { ScrollView { VStack { ForEach(0..<40) { Text("Row \($0)").id($0).frame(height: 50) } } } })
+        show(Screen { ScrollView { LazyVStack { ForEach(0..<40) { Text("Row \($0)").id($0).frame(height: 50) } } } })
         XCTAssertEqual(try XCTUnwrap(first(UIScrollView.self)).contentOffset.y < 0, true)
     }
     func testAFieldTellsItsBinding() throws {
