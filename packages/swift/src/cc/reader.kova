@@ -1,4 +1,5 @@
 import std
+import std::math
 import swiftc::raw
 
 // Bytes to tokens, for the preprocessor and by way of it for the parser. All files that a program
@@ -130,7 +131,7 @@ fn (r: mut Reader)->file_at(path: String) u32 {
     }
     let from: u32 = u32(r.src.len())
     var id: u32 = NO_FILE
-    if r.from_disk && read_file(path, mut r.src) {
+    if r.from_disk && r->read_file(path) {
         id = r->close_file(path, from)
     }
     r.known->put(path.clone(), id)
@@ -153,38 +154,39 @@ pub fn (r: mut Reader)->give_file(path: String, text: []u8) u32 {
     return id
 }
 
+const SYS_READ: u64 = 0
+
 const SYS_OPEN: u64 = 2
 
 const SYS_CLOSE: u64 = 3
 
-const SYS_LSEEK: u64 = 8
+// The bytes of a file after those of `out`; false if it can't be read. A path of a file goes into
+// the first of these bytes, then the file piece by piece into the rest.
+const PATH_BYTES: usize = 4096
+const PIECE_BYTES: u64 = 1 << 16
 
-const SYS_MMAP: u64 = 9
-
-// The bytes of a file after those of `out`; false if it can't be read.
-fn read_file(path: String, out: mut List<u8>) bool {
-    let room: u64 = raw::pages(4096, false)
-    if path.len() >= 4096 {
+fn (r: mut Reader)->read_file(path: String) bool {
+    if path.len() >= PATH_BYTES {
         return false
     }
-    raw::put(room, path)
-    let fd: u64 = raw::system(SYS_OPEN, room, 0, 0, 0, 0, 0)
-    raw::give_pages(room, 4096)
+    if r.room == 0 {
+        r.room = raw::pages(u64(PATH_BYTES) + PIECE_BYTES, false)
+    }
+    raw::put(r.room, path)
+    raw::set8(r.room + u64(path.len()), 0)
+    let fd: u64 = raw::system(SYS_OPEN, r.room, 0, 0, 0, 0, 0)
     if i64.wrap(fd) < 0 {
         return false
     }
-    let size: u64 = raw::system(SYS_LSEEK, fd, 0, 2, 0, 0, 0)
-    var done: bool = size == 0
-    if i64.wrap(size) > 0 && size < (1 << 30) {
-        let at: u64 = raw::system(SYS_MMAP, 0, size, 1, 2, fd, 0)
-        if i64.wrap(at) > 0 {
-            raw::take(at, size, mut out)
-            raw::give_pages(at, size)
-            done = true
+    let to: u64 = r.room + u64(PATH_BYTES)
+    for {
+        let got: u64 = raw::system(SYS_READ, fd, to, PIECE_BYTES, 0, 0, 0)
+        if i64.wrap(got) <= 0 {
+            raw::system(SYS_CLOSE, fd, 0, 0, 0, 0, 0)
+            return got == 0
         }
+        raw::take(to, got, mut r.src)
     }
-    raw::system(SYS_CLOSE, fd, 0, 0, 0, 0, 0)
-    return done
 }
 
 pub fn (r: Reader).file_of(at: u32) u32 {
@@ -209,13 +211,35 @@ pub fn (r: Reader).line_of(at: u32) u32 {
     if file == NO_FILE {
         return 0
     }
-    var line: u32 = 1
-    for i in r.files[usize(file)].from..<at {
-        if r.src[usize(i)] == '\n' {
-            line += 1
-        }
+    return r.lines_before(usize(at)) - r.lines_before(usize(r.files[usize(file)].from)) + 1
+}
+
+const LINES_STEP: usize = 4096
+
+// How many lines end before a place in the whole text
+fn (r: Reader).lines_before(to: usize) u32 {
+    let step: usize = math::min(to / LINES_STEP, r.lines.len())
+    var at: usize = step * LINES_STEP
+    var count: u32 = 0
+    if step > 0 {
+        count = r.lines[step - 1]
     }
-    return line
+    for at + LANES <= to {
+        let b: u8x16 = u8x16.load(r.src[at..<(at + LANES)])
+        count += u32((b == u8x16.filled('\n')).count())
+        at += LANES
+    }
+    for i in at..<to {
+        count += u32(r.src[i] == '\n')
+    }
+    return count
+}
+
+// Makes places in what was read until now quick to tell the line of.
+fn (r: mut Reader)->count_lines() {
+    for (r.lines.len() + 1) * LINES_STEP <= r.src.len() {
+        r.lines->push(r.lines_before((r.lines.len() + 1) * LINES_STEP))
+    }
 }
 
 // `path:line:column`
@@ -240,6 +264,15 @@ pub fn (r: Reader).text_of(t: Token) []u8 in r {
 // Past the comment that begins at `i`: what stands between `/*` and `*/`.
 fn (r: Reader).past_comment(i: usize) usize {
     var at: usize = i + 2
+    for at + LANES < r.src.len() {
+        let b: u8x16 = u8x16.load(r.src[at..<(at + LANES)])
+        let after: u8x16 = u8x16.load(r.src[(at + 1)..<(at + 1 + LANES)])
+        let ends: mask8x16 = (b == u8x16.filled('*')) & (after == u8x16.filled('/'))
+        if ends.any() {
+            return at + usize(math::trailing_zeros(ends.to_bits())) + 2
+        }
+        at += LANES
+    }
     for at + 1 < r.src.len() {
         if r.src[at] == '*' && r.src[at + 1] == '/' {
             return at + 2
@@ -528,15 +561,97 @@ pub struct Later {
 
 const NO_LATER: Later = Later{ at: 0, chunk: 0, time: 0, end: 0 }
 
-// Goes past what is between brackets, as fast as bytes can be looked at: directives count, as they
-// may define names. With `list`, stops at a comma or semicolon outside of all brackets, else after
-// the brace that closes the one before.
-fn (r: mut Reader)->pass(list: bool) {
+const LANES: usize = 16
+
+// The next byte from `i` on that counts in what is between braces: a brace, `"`, `'`, `/` or `#`
+fn (r: Reader).next_mark(i: usize) usize {
+    var at: usize = i
+    for at + LANES <= r.limit {
+        let b: u8x16 = u8x16.load(r.src[at..<(at + LANES)])
+        // The bytes of these pairs differ in one bit.
+        let quotes: mask8x16 = (b | u8x16.filled(1)) == u8x16.filled('#')
+        let others: mask8x16 = (b | u8x16.filled(8)) == u8x16.filled('/')
+        let braces: mask8x16 = (b == u8x16.filled('{')) | (b == u8x16.filled('}'))
+        let marks: mask8x16 = quotes | others | braces
+        if marks.any() {
+            return at + usize(math::trailing_zeros(marks.to_bits()))
+        }
+        at += LANES
+    }
+    for at < r.limit {
+        match r.src[at] {
+            '{', '}', '"', '\'', '/', '#' => return at
+            _ => at += 1
+        }
+    }
+    return at
+}
+
+// Whether nothing stands before a place in its line
+fn (r: Reader).is_first(i: usize) bool {
+    var at: usize = i
+    for at > 0 && (r.src[at - 1] == ' ' || r.src[at - 1] == '\t') {
+        at -= 1
+    }
+    return at == 0 || r.src[at - 1] == '\n'
+}
+
+// Goes past the brace that closes the one before, as fast as bytes can be looked at: directives
+// count, as they may define names.
+fn (r: mut Reader)->pass_braces() {
     var at: usize = r.at
     var depth: usize = 1
-    if list {
-        depth = 0
+    for {
+        at = r.next_mark(at)
+        if at >= r.limit {
+            r.at = at
+            if r.frames.len() == 0 {
+                return
+            }
+            r->close_frame()
+            at = r.at
+            continue
+        }
+        match r.src[at] {
+            '{' => {
+                depth += 1
+                at += 1
+            }
+            '}' => {
+                depth -= 1
+                at += 1
+                if depth == 0 {
+                    r.at = at
+                    return
+                }
+            }
+            '"', '\'' => at = r.past_quote(at)
+            '/' => {
+                let next: u8 = r.byte(at + 1)
+                if next == '/' {
+                    at = r.line_end(at)
+                } else if next == '*' {
+                    at = r.past_comment(at)
+                } else {
+                    at += 1
+                }
+            }
+            _ => {
+                at += 1
+                if r.is_first(at - 1) {
+                    r.at = at
+                    r->directive()
+                    at = r.at
+                }
+            }
+        }
     }
+}
+
+// Goes to a comma or semicolon outside of all brackets, or to one that closes what was open before.
+fn (r: mut Reader)->pass_value() {
+    var at: usize = r.at
+    var depth: usize = 0
     for {
         if at >= r.limit {
             r.at = at
@@ -548,7 +663,12 @@ fn (r: mut Reader)->pass(list: bool) {
             continue
         }
         match r.src[at] {
-            '{', '(', '[' => {
+            '{' => {
+                r.at = at + 1
+                r->pass_braces()
+                at = r.at
+            }
+            '(', '[' => {
                 depth += 1
                 at += 1
             }
@@ -559,10 +679,6 @@ fn (r: mut Reader)->pass(list: bool) {
                 }
                 depth -= 1
                 at += 1
-                if depth == 0 && !list {
-                    r.at = at
-                    return
-                }
             }
             ',', ';' => {
                 if depth == 0 {
