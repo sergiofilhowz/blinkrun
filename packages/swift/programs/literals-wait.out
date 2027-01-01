@@ -1,0 +1,10 @@
+Array<Int> 1
+Array<Array<Int>> 3
+Dictionary<String, Array<Int>> 0
+Array<Array<Int>> 2
+Array<Array<Int>> 1
+Array<Int> 2
+Set<String> 1
+Array<Int> [1, 2] 2
+Int 1
+exit 0

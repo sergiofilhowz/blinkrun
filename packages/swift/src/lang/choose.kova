@@ -3547,8 +3547,8 @@ fn (w: Program).is_pointer(type: u32) bool {
     return w.is_core(type, W_BIG_UNSAFE_POINTER) || w.is_core(type, W_BIG_UNSAFE_RAW_POINTER)
 }
 
-// Whether this is given to something that isn't chosen yet: `options == []`, `f([.a])` with more
-// than one `f`
+// Whether this is given to something that isn't chosen yet, or not called: `options == []`,
+// `f([.a])` with more than one `f`
 fn (w: mut Program)->is_given_away(v: u32) bool {
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
@@ -3567,6 +3567,8 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
             Ck.Pick => call = c.b
             Ck.Operator => call = c.d + 1
             Ck.Member, Ck.Implicit => call = c.d
+            // `f([Int](), [.a])`, which waits to hear whether what it is given is an `any P`
+            Ck.Apply => call = (c.c + 1) * u32(c.d == 2 && !c.now)
             _ => {}
         }
         if call == 0 {
