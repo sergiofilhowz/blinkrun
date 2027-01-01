@@ -37,7 +37,8 @@ final class PDFPages {
     private(set) var isOpen = false, isOver = false
     /// What can be seen of the page that is open, or of those that say nothing else.
     var box: CGRect { sizes["MediaBox"] ?? usual }
-    private lazy var root = out.number(), tree = out.number()
+    private lazy var root = out.number()
+    private lazy var tree = out.number()
     /// Without somebody who takes it, it is a part of what another puts together.
     init(_ c: CGDataConsumer?, _ b: CGRect, _ said: [String: Any], into o: PDFOutput = PDFOutput()) {
         (out, to, usual, teller) = (o, c, b.standardized, PDFTeller.Kept())
