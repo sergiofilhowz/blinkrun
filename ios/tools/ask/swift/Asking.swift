@@ -55,6 +55,9 @@ import XCTest
         let app = XCUIApplication(bundleIdentifier: bundle), answer = Answer(app, name, folder)
         app.launchEnvironment = ["ASK_CASE": name, "ASK_OUT": root]
         app.launchArguments = arguments
+        #if BLINKRUN_IOS
+        app.launchEnvironment["BLINKRUN_HOUR"] = "9:41"
+        #endif
         defer {
             app.terminate()
             if dark { device.appearance = .light }

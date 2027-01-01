@@ -135,7 +135,7 @@ class Question:
         """How long it will take at Apple's, more or less."""
         if self.project:
             return float(self.settings.get("limit", 240))
-        return 6 + len(self.cases) * (9 if self.shows or self.has["Ask"] else 6) + 15 * self.has["Tests"] + 25 * self.has["UITests"]
+        return 6 + len(self.cases) * (7.5 if self.shows or self.has["Ask"] else 5.5) + 15 * self.has["Tests"] + 25 * self.has["UITests"]
 
 
 def swift(s):
