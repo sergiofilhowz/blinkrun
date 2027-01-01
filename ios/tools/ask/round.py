@@ -342,7 +342,7 @@ def nights(q):
 
 
 def phone(dark):
-    """XCUIDevice can't make the simulator dark, whatever it says, so that is done from outside, for all that want it in one go."""
+    """XCUIDevice makes the simulator dark only seconds later, if at all, so that is done from outside, for all that want it in one go."""
     global DARK
     if dark != DARK:
         code, said = simctl("ui", UDID, "appearance", "dark" if dark else "light")
@@ -488,6 +488,7 @@ def project(q):
         write(os.path.join(to, "crash.txt"), plain(fell, q))
     whole(q)
     DURATIONS[q.name] = time.time() - began
+    together(("ui", UDID, "appearance", "light"), ("ui", UDID, "content_size", "large"), bar(UDID))  # whatever its tests left behind
     say("%s: %d tests in %d s, exit code %d" % (q.name, len(all), time.time() - began, code))
 
 

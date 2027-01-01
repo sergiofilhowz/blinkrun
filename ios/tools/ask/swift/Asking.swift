@@ -59,9 +59,13 @@ private func attempt(_ work: () -> Void) -> Bool { work(); return true }
         test.continueAfterFailure = true
         let device = XCUIDevice.shared
         #if BLINKRUN_IOS
-        if dark { device.appearance = .dark }  // at Apple's it has no effect: round.py does it from outside
+        if dark { device.appearance = .dark }  // at Apple's it comes too late: round.py does it from outside
         #endif
-        if turn == "left" { device.orientation = .landscapeLeft } else if turn == "right" { device.orientation = .landscapeRight }
+        switch turn {
+        case "left": device.orientation = .landscapeLeft
+        case "right": device.orientation = .landscapeRight
+        default: if [.landscapeLeft, .landscapeRight].contains(device.orientation) { device.orientation = .portrait }  // somebody left it so
+        }
         defer {
             #if BLINKRUN_IOS
             if dark { device.appearance = .light }
