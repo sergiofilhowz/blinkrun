@@ -12,6 +12,8 @@ true
 ["a6.0bc6.0e", "a7.0bc7.0e", "f8.0g", "hmk", "lm3.0n1q", "lm3.0n2q", "rs1tw", "x1.0y", "a2.0b"]
 ["akbd", "albd", "ef1.0gh", "ef2.0g-f3.0gh", "i4.0jk", "l5.0mn", "o6.0pq", "r7.0st", "u8.0vw", "x9.0yz"]
 [3, 5, 8, 8, 9, 18, 12] 342
+ssis!idsssis!idsssis!ids
+ssisidsddssisidsddssisidsdd
 Optional(1) nil nil Optional(5) nil 1
 Optional(2) nil Optional(5)
 is 1
@@ -19,4 +21,46 @@ is m
 Optional(3) a Optional("m") Int Optional<Int> Optional<Int> String
 1.0 [Optional(1), Optional(1), nil] [1, 1] [1, 1] [Optional(1), Optional(1)]
 m 9
+red [text Hop in red]
+blue [text Hop in blue]
+size 8 [(text Hop) by 8.0]
+size 10 [(text Hop) by 10.5]
+side 8 [(text Hop) by 8.0]
+side 10 [(text Hop) by 10.5]
+plain 0 [text Hop]
+inked 0 [text Hop in red]
+padded 0 [(text Hop) by 4.0]
+both 0 [(text Hop in red) by 0.5]
+boxed 0 [[text Hop]]
+row 0 [text Hop + text hop in blue]
+ink by name 0 [text Hop in red]
+key 0 [text Hop 1]
+text 0 [text Hop]
+empty 0 []
+made 0 [(text Hop) by 2.0]
+number 0 [0.5]
+plain 1 [text Hop]
+inked 1 [text Hop in red]
+padded 1 [(text Hop) by 4.0]
+both 1 [(text Hop in red) by 0.5]
+boxed 1 [[text Hop]]
+row 1 [text Hop + text hop in blue]
+ink by name 1 [text Hop in red]
+key 1 [text Hop 1]
+text 1 [text Hop]
+empty 1 []
+made 1 [(text Hop) by 2.0]
+number 1 [0.5]
+plain 2 [text Hop]
+inked 2 [text Hop in red]
+padded 2 [(text Hop) by 4.0]
+both 2 [(text Hop in red) by 0.5]
+boxed 2 [[text Hop]]
+row 2 [text Hop + text hop in blue]
+ink by name 2 [text Hop in red]
+key 2 [text Hop 1]
+text 2 [text Hop]
+empty 2 []
+made 2 [(text Hop) by 2.0]
+number 2 [0.5]
 exit 0

@@ -77,7 +77,7 @@ final class MovesBlend: Moves {
         case let s as AnyShapeStyle: return parts(s.own, e)
         case let g as LinearGradient: return of(g.gradient.shown(e), g.from, g.to)
         case let g as Gradient: return of(g, .top, .bottom)
-        case let g as AnyGradient: return of(g.own.shown(e), .top, .bottom)
+        case let g as AnyGradient: return of(g.shown(e), .top, .bottom)
         default: return nil
         }
     }
@@ -163,13 +163,19 @@ final class MovesDigits: MovesWords {
     }
 }
 /// A picture, or a symbol, that becomes another.
-final class MovesPicture: MovesPart {
+class MovesPicture: MovesPart {
     let image: Image, size: CGSize, env: EnvironmentValues
     @MainActor init(_ b: PictureBox, _ e: EnvironmentValues, _ a: Animation) { (image, size, env) = (b.image, b.spot.size, e); super.init(a) }
     private var last: CGFloat = 0
     private var isSymbol: Bool { switch image.own { case .symbol: return true; case .ui(let u): return u.symbolName != nil; default: return false } }
     /// Apple's symbols follow a slow animation for half a second, stand still then, and are the others at its end.
     override var part: CGFloat { if Frame.time - began <= 0.5 || !isMoving || !isSymbol { last = super.part }; return last }
+}
+/// A symbol that goes as another one comes.
+final class SwapsSymbol: MovesPicture {
+    let swap: SymbolSwap
+    @MainActor init(_ b: PictureBox, _ e: EnvironmentValues, _ c: SymbolCall) { swap = SymbolSwap(c.effect, c.options); super.init(b, e, .default) }
+    override var isMoving: Bool { MainActor.assumeIsolated { !swap.isOver } }
 }
 extension Color.Resolved {
     init(_ c: CGColor) { self = Color(cgColor: c).resolve(in: EnvironmentValues()) }

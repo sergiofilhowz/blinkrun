@@ -41,24 +41,9 @@ extension EnvironmentValues {
 
 // MARK: The environment
 
-public enum ContentSizeCategory: Hashable, CaseIterable, Sendable {
-    case extraSmall, small, medium, large, extraLarge, extraExtraLarge, extraExtraExtraLarge, accessibilityMedium, accessibilityLarge, accessibilityExtraLarge, accessibilityExtraExtraLarge, accessibilityExtraExtraExtraLarge
-    public init?(_ c: UIContentSizeCategory) { guard let i = UIContentSizeCategory.all.firstIndex(of: c) else { return nil }; self = Self.allCases[i] }
-    private var place: Int { Self.allCases.firstIndex(of: self)! }
-    public var isAccessibilityCategory: Bool { self >= .accessibilityMedium }
-    public static func < (a: Self, b: Self) -> Bool { a.place < b.place }
-    public static func <= (a: Self, b: Self) -> Bool { a.place <= b.place }
-    public static func > (a: Self, b: Self) -> Bool { a.place > b.place }
-    public static func >= (a: Self, b: Self) -> Bool { a.place >= b.place }
-    fileprivate init(_ s: DynamicTypeSize) { self = Self.allCases[s.rawValue] }
-    fileprivate var size: DynamicTypeSize { DynamicTypeSize(rawValue: place)! }
-}
-extension UIContentSizeCategory { public init(_ c: ContentSizeCategory?) { self.init(c?.size) } }
 /// How much what lies behind something stands out, as a row's that is chosen.
 public enum BackgroundProminence: Hashable, Sendable { case standard, increased }
 extension EnvironmentValues {
-    /// The older name of `dynamicTypeSize`
-    public var sizeCategory: ContentSizeCategory { get { ContentSizeCategory(dynamicTypeSize) } set { dynamicTypeSize = newValue.size } }
     public var backgroundProminence: BackgroundProminence { get { told("backgroundProminence") ?? .standard } set { self[told: "backgroundProminence"] = [newValue] } }
     public var backgroundMaterial: Material? { get { told("backgroundMaterial") } set { self[told: "backgroundMaterial"] = newValue.map { [$0] } } }
     /// Nobody films this screen or looks at it from elsewhere.

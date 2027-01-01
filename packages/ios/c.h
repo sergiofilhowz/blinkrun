@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -212,6 +213,36 @@ static inline int32_t ios_wait_for(int32_t pid) {
   while (waitpid(pid, &status, 0) < 0)
     if (errno != EINTR) return 256;
   return WIFSIGNALED(status) ? 256 + WTERMSIG(status) : WEXITSTATUS(status);
+}
+
+// Whether two rows of px are the same.
+static inline bool ios_alike(const uint32_t *a, const uint32_t *b, size_t count) {
+  return a == b || __builtin_memcmp(a, b, count * sizeof *a) == 0;
+}
+
+// How many px are the same from the start of both on.
+static inline size_t ios_alike_for(const uint32_t *a, const uint32_t *b, size_t count) {
+  size_t i = 0;
+  while (i + 8 <= count && __builtin_memcmp(a + i, b + i, 32) == 0) i += 8;
+  while (i < count && a[i] == b[i]) i++;
+  return i;
+}
+
+// A number for a row of px, mostly another for another row. Four at once, as none waits for the one before.
+static inline uint64_t ios_sum(const uint32_t *px, size_t count) {
+  const uint64_t by = 0x9E3779B97F4A7C15u;
+  uint64_t s[4] = {1, 2, 3, 4}, last = count;
+  size_t i = 0;
+  for (; i + 8 <= count; i += 8)
+    for (int k = 0; k < 4; k++) {
+      uint64_t two;
+      __builtin_memcpy(&two, px + i + 2 * k, 8);
+      s[k] = (s[k] ^ two) * by;
+      s[k] ^= s[k] >> 29;
+    }
+  for (; i < count; i++) last = (last ^ px[i]) * by;
+  for (int k = 0; k < 4; k++) last = ((last ^ s[k]) * by) ^ (last >> 31);
+  return last;
 }
 
 // Two ends of a pipe: where an app hears of fingers and keys, and where it is told of them.

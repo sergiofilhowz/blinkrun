@@ -1,44 +1,51 @@
 import SwiftUI
-import UIKit
 import XCTest
 
-/// Who is given a binding into something that is observed hears of it when what is there changes.
+/// Modifiers that depend on what is around the view, and what the macro `@Animatable` writes
 @MainActor final class GivenTests: XCTestCase {
-    private struct Point { var x = 1, y = 1 }
-    private final class Kept: ObservableObject { @Published var n = 1; @Published var p = Point(); @Published var all = [1, 2] }
-    private final class Log { var all: [String] = []; func add(_ s: String) { all.append(s) }; func taken() -> [String] { defer { all = [] }; return all.sorted() } }
-    private struct Child: View { let name: String, log: Log; @Binding var n: Int; var body: some View { log.add("\(name) \(n)"); return Text("\(n)") } }
-    private struct Mid: View { let name: String, log: Log, n: Binding<Int>; var body: some View { Child(name: name, log: log, n: n) } }
-    private struct Shown: UIViewRepresentable {
-        let log: Log, n: Binding<Int>
-        func makeUIView(context: Context) -> UILabel { UILabel() }
-        func updateUIView(_ v: UILabel, context: Context) { log.add("kit \(n.wrappedValue)") }
+    private struct Room: ViewModifier { let by: CGFloat; func body(content: Content) -> some View { content.padding(.horizontal, by) } }
+    private struct ByDirection: EnvironmentalModifier {
+        let times: CGFloat
+        func resolve(in e: EnvironmentValues) -> some ViewModifier { Room(by: times * (e.layoutDirection == .rightToLeft ? 30 : 10)) }
     }
-    private struct All: View {
-        @ObservedObject var kept: Kept
-        let log: Log
-        var body: some View {
-            VStack {
-                Child(name: "n", log: log, n: $kept.n); Mid(name: "deep", log: log, n: $kept.n); Shown(log: log, n: $kept.n)
-                Child(name: "x", log: log, n: $kept.p.x); Child(name: "y", log: log, n: $kept.p.y)
-                ForEach($kept.all, id: \.self) { $v in Child(name: "each", log: log, n: $v) }
-                Child(name: "second", log: log, n: $kept.all[1])
-            }
-        }
+    private func wide(_ v: some View) -> CGFloat { UIHostingController(rootView: v).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width }
+    func testAModifierIsMadeOfWhatIsAround() {
+        let box = Color.red.frame(width: 40, height: 40)
+        XCTAssertEqual(wide(box.modifier(ByDirection(times: 1))), 60)
+        XCTAssertEqual(wide(box.modifier(ByDirection(times: 2)).environment(\.layoutDirection, .rightToLeft)), 160)
+        XCTAssertEqual(wide(box.modifier(ByDirection(times: 1).concat(Room(by: 5)))), 70)
     }
-    private var window: UIWindow!
-    private func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)); window.layoutIfNeeded() }
 
-    func testWhatIsBoundChanges() {
-        let kept = Kept(), log = Log()
-        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        window.rootViewController = UIHostingController(rootView: All(kept: kept, log: log)); window.isHidden = false; window.layoutIfNeeded()
-        XCTAssertEqual(log.taken(), ["deep 1", "each 1", "each 2", "kit 1", "n 1", "second 2", "x 1", "y 1"])
-        kept.n = 2; turn()
-        XCTAssertEqual(log.taken(), ["deep 2", "kit 2", "n 2"])
-        kept.p.x = 3; turn()
-        XCTAssertEqual(log.taken().filter { !$0.hasPrefix("kit") }, ["x 3"])
-        kept.all[1] = 5; turn()
-        XCTAssertEqual(log.taken().filter { !$0.hasPrefix("kit") }, ["each 5", "second 5"])
+    @Animatable struct Blob: Shape {
+        var turn: Double, at: CGPoint
+        @AnimatableIgnored var name = "blob"
+        var size: CGFloat = 2
+        let corners = 3
+        func path(in r: CGRect) -> Path { Path(ellipseIn: CGRect(origin: at, size: CGSize(width: size, height: size))) }
+    }
+    @Animatable struct Counted: View { var n: Double; var body: some View { Text("\(n)") } }
+    func testAllThatCanChangeMoves() {
+        var a = Blob(turn: 1, at: CGPoint(x: 2, y: 3))
+        let b = Blob(turn: 3, at: CGPoint(x: 4, y: 9), name: "other", size: 6)
+        var way = b.animatableData - a.animatableData
+        way.scale(by: 0.5)
+        a.animatableData += way
+        XCTAssertEqual([a.turn, a.at.x, a.at.y, a.size], [2, 3, 6, 4])
+        XCTAssertEqual(a.name, "blob")
+        var c = Counted(n: 2)
+        c.animatableData.scale(by: 3)
+        XCTAssertEqual(c.n, 6)
+        XCTAssertTrue((c as Any) is any Animatable)
+    }
+
+    func testTheOlderNamesOfTheSizes() {
+        XCTAssertEqual(ContentSizeCategory(.extraSmall), .extraSmall)
+        XCTAssertEqual(ContentSizeCategory(.accessibilityExtraLarge), .accessibilityExtraLarge)
+        XCTAssertNil(ContentSizeCategory(.unspecified))
+        XCTAssertTrue(ContentSizeCategory.large < .extraLarge && ContentSizeCategory.accessibilityMedium.isAccessibilityCategory)
+        XCTAssertEqual(UIContentSizeCategory(ContentSizeCategory.small), .small)
+        var e = EnvironmentValues()
+        e.sizeCategory = .accessibilityMedium
+        XCTAssertEqual(e.dynamicTypeSize, .accessibility1)
     }
 }

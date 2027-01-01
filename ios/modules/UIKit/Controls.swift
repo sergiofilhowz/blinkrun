@@ -103,7 +103,7 @@ import CoreGraphics
     open var currentTitleColor: UIColor { colors[state] ?? (isEnabled || buttonType == .custom ? colors[.normal] : nil) ?? (buttonType == .custom ? .white : isEnabled ? tintColor : .tertiaryLabel) }
     open var currentTitle: String? { title(for: state) }
     open var currentImage: UIImage? { image(for: state) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? currentImage.flatMap { $0.accessibilityLabel ?? $0.symbolName.map(SymbolWords.low) }, look?.said.subtitle, ((isSelected ? [.button, .selected] : .button) as UIAccessibilityTraits).union(isEnabled ? [] : .notEnabled)) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? currentImage?.accessibilityLabel, look?.said.subtitle, ((isSelected ? [.button, .selected] : .button) as UIAccessibilityTraits).union(isEnabled ? [] : .notEnabled)) }
 
     open override var isEnabled: Bool { didSet { changed() } }
     open override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { changed() } } }

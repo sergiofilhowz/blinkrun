@@ -13,16 +13,15 @@ struct Turned {
     matrix: [9]f32,
     bounds: raster::Rect,
     scale: f32,
+    smooth: bool,
 }
-
-// Added to the kind of a paint whose edges aren't smoothed.
-const HARD: u32 = 256
 
 // Paints lists. Fonts and pictures that one of them brought stay for those after it.
 pub struct Easel {
     fonts: Fonts,
     lines: Lines,
     pictures: Map<u32, gfx::Surface>,
+    lenses: Lenses,
     // What `paint_next` painted last
     last: ?Plan,
 }
@@ -42,6 +41,7 @@ pub fn Easel.open(folders: []String, given: String, io: std::Io) Easel!std::IoEr
         fonts: try Fonts.open(folders, given, io),
         lines: Lines.new(),
         pictures: Map<u32, gfx::Surface>.new(),
+        lenses: Lenses.new(),
         last: null,
     }
 }
@@ -91,11 +91,13 @@ pub fn (e: mut Easel)->paint_on(
         return ListError.Foreign
     }
     var hand = Hand{ painter: gfx::Painter.over(own under), levels: List<?Turned>.new(), over: 0 }
+    hand.painter->set_exact()
     if fresh && (flags & 1) != 0 {
         hand.painter->clear(gfx::BLACK)
     }
     hand.painter->translate(0.0, -f32(top))
     hand.painter->scale(scale, scale)
+    e.lenses->next()
     let all: usize = r.words.len()
     for r.at < all {
         r.end = all
@@ -140,9 +142,10 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
         2 => try h->restore()
         3 => h.painter->transform(r->matrix())
         4 => {
+            let smooth: bool = r->edges()
             let rule: raster::FillRule = r->rule()
             let shape: Shape = try r->shape()
-            h->clip(shape, rule)
+            h->clip(shape, rule, smooth)
         }
         5 => try h->begin_layer(mut r)
         6 => h->begin_turned(mut r)
@@ -161,10 +164,11 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
             }
         }
         14 => {
+            let from: usize = r.at
             let g: Glass = r->glass()
             let shape: Shape = try r->shape()
             if !r.bad {
-                h->glass(shape, g)
+                h->glass(shape, g, r.words[from..<r.at], mut e.lenses)
             }
         }
         15 => {
@@ -266,14 +270,18 @@ fn (h: mut Hand)->restore() !ListError {
         right: i32(picture.width),
         bottom: i32(picture.height),
     }
-    h.painter->draw_projected(picture, whole, through, gfx::Paint.solid(gfx::BLACK))
+    var paint: gfx::Paint = gfx::Paint.solid(gfx::BLACK)
+    paint.smooth = t.smooth
+    h.painter->draw_projected(picture, whole, through, paint)
 }
 
-fn (h: mut Hand)->clip(shape: Shape, rule: raster::FillRule) {
+fn (h: mut Hand)->clip(shape: Shape, rule: raster::FillRule, smooth: bool) {
+    h.painter->set_ramp(shape.is_round())
     match shape {
-        Shape.Round => h.painter->clip_round_rect(shape.shape, true)
-        Shape.Outline => h.painter->clip_path(shape.path, rule, true)
+        Shape.Round => h.painter->clip_round_rect(shape.shape, smooth)
+        Shape.Outline => h.painter->clip_path(shape.path, rule, smooth)
     }
+    h.painter->set_ramp(false)
 }
 
 fn (h: mut Hand)->begin_layer(r: mut Reader) !ListError {
@@ -304,6 +312,7 @@ fn (h: mut Hand)->begin_turned(r: mut Reader) {
     for i in 0..<9 {
         matrix[i] = r->number()
     }
+    let smooth: bool = r->word() != 0
     if r.bad {
         return
     }
@@ -315,10 +324,13 @@ fn (h: mut Hand)->begin_turned(r: mut Reader) {
     let width: u32 = math::max(u32(math::ceil((bounds.right - bounds.left) * scale)), 1)
     let height: u32 = math::max(u32(math::ceil((bounds.bottom - bounds.top) * scale)), 1)
     var painter = gfx::Painter.new(width, height)
+    painter->set_exact()
     painter->scale(scale, scale)
     painter->translate(-bounds.left, -bounds.top)
     let below: gfx::Painter = mem::replace(mut h.painter, own painter)
-    h.levels->push(Turned{ below: own below, matrix: matrix, bounds: bounds, scale: scale })
+    h.levels->push(
+        Turned{ below: own below, matrix: matrix, bounds: bounds, scale: scale, smooth: smooth },
+    )
 }
 
 fn (h: mut Hand)->backdrop(r: mut Reader) !ListError {
@@ -330,7 +342,7 @@ fn (h: mut Hand)->backdrop(r: mut Reader) !ListError {
     }
     let bounds: raster::Rect = shape.bounds()
     h.painter->save()
-    h->clip(shape, rule)
+    h->clip(shape, rule, true)
     h.painter->begin_layer(
         bounds,
         gfx::LayerOptions{ filters: own filters, see_below: true, mirror: bounds, rough: true, .. },
@@ -444,10 +456,12 @@ fn (e: Easel).fill(h: mut Hand, r: mut Reader) !ListError {
     let opacity: f32 = r->share()
     let paint: gfx::Paint = try e.paint_of(mut h, mut r, blend, opacity)
     let shape: Shape = try r->shape()
+    h.painter->set_ramp(shape.is_round())
     match shape {
         Shape.Round => h.painter->fill_round_rect(shape.shape, paint)
         Shape.Outline => h.painter->fill_path(shape.path, rule, paint)
     }
+    h.painter->set_ramp(false)
 }
 
 fn (e: Easel).stroke(h: mut Hand, r: mut Reader) !ListError {
@@ -479,7 +493,15 @@ fn (e: Easel).stroke(h: mut Hand, r: mut Reader) !ListError {
     let paint: gfx::Paint = try e.paint_of(mut h, mut r, blend, opacity)
     let shape: Shape = try r->shape()
     if stroke.width > 0.0 {
-        h.painter->stroke_path(shape.path(), stroke, paint)
+        let plain: bool = stroke.dashes.len() == 0
+        h.painter->set_ramp(shape.is_round() && plain)
+        let bent: ?raster::RoundRect = shape.bent(stroke.join == raster::Join.Miter)
+        if bent != null && plain {
+            h.painter->fill_path(smooth_ring(bent, stroke.width), raster::FillRule.NonZero, paint)
+        } else {
+            h.painter->stroke_path(shape.path(), stroke, paint)
+        }
+        h.painter->set_ramp(false)
     }
 }
 
@@ -530,6 +552,7 @@ fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
     let id: u32 = r->word()
     let from: raster::Rect = r->rect()
     let to: raster::Rect = r->rect()
+    let smooth: bool = r->edges()
     let quality: gfx::Quality = r->quality()
     let blend: gfx::Blend = try r->blend()
     let opacity: f32 = r->share()
@@ -540,7 +563,8 @@ fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
     }
     var paint: gfx::Paint = gfx::Paint.solid(gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: opacity })
     paint.blend = blend
-    let sampling = gfx::Sampling{ quality: quality, .. }
+    paint.smooth = smooth
+    let sampling = gfx::Sampling{ quality: quality, exact: true, .. }
     if !stencil {
         h.painter->draw_image(picture, from, to, sampling, paint)
         return
@@ -577,7 +601,9 @@ fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
             ..
         },
     )
-    h.painter->draw_image(picture, from, to, sampling, gfx::Paint.solid(gfx::BLACK))
+    paint = gfx::Paint.solid(gfx::BLACK)
+    paint.smooth = smooth
+    h.painter->draw_image(picture, from, to, sampling, paint)
     h.painter->restore()
 }
 

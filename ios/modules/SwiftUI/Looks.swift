@@ -207,6 +207,7 @@ struct Segments<S: Hashable, C: View>: View {
                 Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, e.traits)
             }
         }
+        .frame(height: onGlass ? 36 : nil, alignment: .top)
         .opacity(enabled ? 1 : 0.5)
     }
 }
@@ -244,6 +245,7 @@ extension EnvironmentValues {
 extension LabeledContent: Made {
     func made(_ n: Node) -> some View {
         if let s = n.env.told["labeledContentStyle"]?.first as? any LabeledContentStyle, !(s is AutomaticLabeledContentStyle) { AnyView(erased(s, LabeledContentStyleConfiguration(label: Given(label), content: Given(content)))) }
+        else if n.inColumns { NamedRow(name: label, control: content).kept("worth") }
         else { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") }
     }
     private func erased<S: LabeledContentStyle>(_ s: S, _ c: LabeledContentStyleConfiguration) -> any View { Styled(kind: "labeledContentStyle", style: s) { $0.makeBody(configuration: c) } }

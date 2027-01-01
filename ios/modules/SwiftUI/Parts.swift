@@ -81,18 +81,53 @@ final class PartsNode: Node {
     let sections: Bool
     private var view: (of: any View, make: (Found) -> any View)?, base: Node?, made_: Node?
     private var was: [ObjectIdentifier] = [], parts: [ObjectIdentifier: Box] = [:], lent: [WeakNode] = []
+    /// What the places say where the app put them, for the views there: a font, a color. By the outermost node that is one of them and nothing else.
+    static var placed: [ObjectIdentifier: (node: WeakNode, says: EnvironmentValues.Beyond, from: WeakNode)] = [:]
+    private var says: [ObjectIdentifier: EnvironmentValues.Beyond] = [:], makes = false, isOther = false, times = 0
     init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, sections: Bool, _ read: @escaping (Any) -> (of: any View, make: (Found) -> any View)) { (self.read, self.sections) = (read, sections); super.init(kind, up, host, env) }
     override var kids: [Node] { [base, made_].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { kid === made_ }
     override func take(_ v: Any, _ env: EnvironmentValues) {
         (view, self.env, waiting) = (read(v), env, false)
         guard let view else { return }
-        func open(_ v: some View) { base = grow(base, v, env, self) }
-        open(view.of)
+        growBase(view.of)
         again()
     }
+    private func growBase(_ v: some View) {
+        var env = env
+        if times > 0 { env[told: "parts"] = [times] }
+        base = grow(base, v, env, self)
+    }
+    /// Somebody put one of them where the environment is another.
+    fileprivate func put(_ k: ObjectIdentifier, in e: EnvironmentValues) {
+        let new = e.beyond(env)
+        switch (says[k], new) { case (nil, nil): return; case (let a?, let b?) where a.says(b): return; default: break }
+        says[k] = new
+        if makes { isOther = true } else { dress() }
+    }
+    private func dress() {
+        guard let view, let base else { return }
+        isOther = false
+        for (k, b) in parts {
+            guard var n = b.core.node else { continue }
+            while n !== base, let up = n.up, !(n.boxes.contains { $0 === b }) { n = up }
+            while n !== base, let up = n.up, up.boxes.count == 1, up.boxes[0] === b { n = up }
+            Self.placed[ObjectIdentifier(n)] = says[k].map { (WeakNode(node: n), $0, WeakNode(node: self)) }
+        }
+        times += 1
+        growBase(view.of)
+        let all = base.boxes
+        was = all.map { ObjectIdentifier($0) }
+        func one(_ b: Box) { parts[ObjectIdentifier(b.core.node ?? self)] = b }
+        for b in all { if sections, let s = b.section { (s.header + s.footer + s.rows).forEach(one) } else { one(b) } }
+        for l in lent { l.node?.reshaped() }
+    }
+    private func forget(all: Bool) { if !Self.placed.isEmpty { Self.placed = Self.placed.filter { $0.value.node.node?.gone == false && !(all && $0.value.from.node === self) } } }
     override func again() {
         guard let view, let base else { return }
+        (makes, isOther) = (true, false)
+        defer { makes = false; if isOther { dress() } }
+        if !says.isEmpty { forget(all: false) }
         let all = base.boxes
         was = all.map { ObjectIdentifier($0) }
         parts = [:]
@@ -120,7 +155,7 @@ final class PartsNode: Node {
         if let base, base.boxes.map({ ObjectIdentifier($0) }) != was { changed() }
         return made_?.boxes ?? []
     }
-    override func ended() { view = nil }
+    override func ended() { view = nil; if !says.isEmpty { forget(all: true) } }
 }
 /// The place where the app puts one of them.
 final class PartNode: Node {
@@ -129,6 +164,7 @@ final class PartNode: Node {
         let v = v as! Subview
         if of?.id != v.id { reshaped() }
         (of, self.env) = (v, env)
+        (v.owner.node as? PartsNode)?.put(v.id.own, in: env)
     }
     override func makeBoxes() -> [Box] { of.flatMap { ($0.owner.node as? PartsNode)?.lends(to: self, $0.id.own) }.map { [$0] } ?? [] }
 }

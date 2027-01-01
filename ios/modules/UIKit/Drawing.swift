@@ -69,7 +69,7 @@ extension NSAttributedString {
     /// A part of one line of a text view, on its baseline. A background has been drawn before.
     @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, room: CGFloat, mode: NSLineBreakMode, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
         let last = t.truncated && line.range == t.lines.last?.range
-        if let mode = line.ending ?? (last ? mode : nil) { return cut(t, line, mode, room - line.x, p, .systemFont(ofSize: 12), .color(.black), nil, into: list) }
+        if let mode = line.ending ?? (last ? mode : nil) { return cut(t, line, mode, room - line.x, p, .bare, .color(.black), nil, into: list) }
         let units = Array(string.utf16)
         var at = range.lowerBound
         while at < range.upperBound {
@@ -78,8 +78,8 @@ extension NSAttributedString {
             let to = min(range.upperBound, max(at + 1, NSMaxRange(r)))
             a[.backgroundColor] = nil
             // Letters that a delegate took out show nothing.
-            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }; i = k } }
-            else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }
+            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }; i = k } }
+            else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }
             at = to
         }
     }
@@ -136,7 +136,7 @@ extension NSAttributedString {
     @MainActor func drawLines(_ t: TextLines, at p: CGPoint, mode: NSLineBreakMode, room: CGFloat = .infinity) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let list = DisplayList()
-        write(t, at: p, font: .systemFont(ofSize: 12), color: .black, mode: mode, room: room, into: list)
+        write(t, at: p, font: .bare, color: .black, mode: mode, room: room, into: list)
         ctx.add(.list(list))
     }
 }
@@ -147,9 +147,9 @@ extension UIImage {
     /// Which way up it is, as files count it.
     nonisolated var exif: Int { switch imageOrientation { case .up: 1; case .upMirrored: 2; case .down: 3; case .downMirrored: 4; case .leftMirrored: 5; case .right: 6; case .rightMirrored: 7; case .left: 8 } }
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape.
-    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, quality: CGInterpolationQuality = .default) {
+    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, quality: CGInterpolationQuality = .default, moving: SymbolMoving? = nil, smooth: Bool = true) {
         guard !r.isEmpty else { return }
-        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, quality: quality) }
+        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, quality: quality, moving: moving, smooth: smooth) }
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
@@ -166,16 +166,16 @@ extension UIImage {
                 }
                 if said?.isMany == true { dye = .own(i) }
             }
-            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, opacity: opacity, blend: blend)
+            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, opacity: opacity, blend: blend, moving: moving)
         case .lines(let v) where v.pixels == nil || abs(r.width - v.size.width) + abs(r.height - v.size.height) < 0.01: v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
         case .pixels, .marks, .lines:
             guard let image = if case .lines(let v) = own { v.pixels } else if case .pixels(let c) = own { c } else { cgImage } else { return }
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal
-            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }; return }
-            if imageOrientation == .up { return list.image(image, to: r, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }
+            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth) }; return }
+            if imageOrientation == .up { return list.image(image, to: r, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth) }
             list.save()
             list.transform(CGImage.upright(exif).concatenating(CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY)))
-            list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil)
+            list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth)
             list.restore()
         }
     }
@@ -255,6 +255,7 @@ extension UIScreen {
     /// The same as a list, with so many px to a point.
     @_spi(Modules) public func list(scale: CGFloat) -> DisplayList {
         let list = DisplayList(), all = UIWindow.seen
+        Frame.beatsIfLate()
         for w in all { w.layoutIfNeeded() }
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: 1)))

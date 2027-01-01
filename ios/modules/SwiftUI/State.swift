@@ -119,6 +119,28 @@ public struct EnvironmentValues: CustomStringConvertible {
         new.looks = before.looks
         return same ? before : new
     }
+    /// What it says otherwise than `e`, by name; nil for what it says no more.
+    func beyond(_ e: EnvironmentValues) -> Beyond? {
+        guard stamp != e.stamp else { return nil }
+        var out = Beyond()
+        for k in Set(own.keys).union(e.own.keys) { if let a = own[k], let b = e.own[k], alikeAny(a, b) { continue }; out.own[k] = .some(own[k]) }
+        for k in Set(told.keys).union(e.told.keys) { if let a = told[k], let b = e.told[k], alikeAll(a, b) { continue }; out.told[k] = .some(told[k]) }
+        return out.own.isEmpty && out.told.isEmpty ? nil : out
+    }
+    /// The same for who was in `e` and is where `b` came from now. What was said on the way from `e` to this one counts more.
+    mutating func take(_ b: Beyond, from e: EnvironmentValues) {
+        for (k, v) in b.own { switch (own[k], e.own[k]) { case (nil, nil): own[k] = v; case (let x?, let y?) where alikeAny(x, y): own[k] = v; default: break } }
+        for (k, v) in b.told { switch (told[k], e.told[k]) { case (nil, nil): told[k] = v; case (let x?, let y?) where alikeAll(x, y): told[k] = v; default: break } }
+        changed()
+    }
+    struct Beyond {
+        var own: [ObjectIdentifier: Any?] = [:], told: [String: [Any]?] = [:]
+        func says(_ b: Beyond) -> Bool {
+            own.count == b.own.count && told.count == b.told.count
+                && own.allSatisfy { k, v in b.own[k].map { w in v == nil && w == nil || v != nil && w != nil && alikeAny(v!, w!) } == true }
+                && told.allSatisfy { k, v in b.told[k].map { w in v == nil && w == nil || v != nil && w != nil && alikeAll(v!, w!) } == true }
+        }
+    }
     subscript<T>(own name: OwnKey<T>) -> T { get { own[ObjectIdentifier(name)] as? T ?? name.usual } set { put(ObjectIdentifier(name), self[own: name], newValue) } }
 }
 final class OwnKey<T>: @unchecked Sendable { let usual: T; init(_ u: T) { usual = u } }
@@ -145,6 +167,19 @@ public enum DynamicTypeSize: Int, CaseIterable, Comparable, Hashable, Sendable {
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
     public init?(_ c: UIContentSizeCategory) { guard let i = UIContentSizeCategory.all.firstIndex(of: c) else { return nil }; self.init(rawValue: i) }
 }
+/// What `DynamicTypeSize` was called before, which apps still ask for.
+public enum ContentSizeCategory: Hashable, CaseIterable, Sendable {
+    case extraSmall, small, medium, large, extraLarge, extraExtraLarge, extraExtraExtraLarge, accessibilityMedium, accessibilityLarge, accessibilityExtraLarge, accessibilityExtraExtraLarge, accessibilityExtraExtraExtraLarge
+    public init?(_ c: UIContentSizeCategory) { guard let s = DynamicTypeSize(c) else { return nil }; self = Self.allCases[s.rawValue] }
+    var size: DynamicTypeSize { DynamicTypeSize(rawValue: Self.allCases.firstIndex(of: self)!)! }
+    public var isAccessibilityCategory: Bool { size.isAccessibilitySize }
+    public static func < (a: Self, b: Self) -> Bool { a.size < b.size }
+    public static func <= (a: Self, b: Self) -> Bool { a.size <= b.size }
+    public static func > (a: Self, b: Self) -> Bool { a.size > b.size }
+    public static func >= (a: Self, b: Self) -> Bool { a.size >= b.size }
+}
+extension EnvironmentValues { public var sizeCategory: ContentSizeCategory { get { ContentSizeCategory.allCases[dynamicTypeSize.rawValue] } set { dynamicTypeSize = newValue.size } } }
+extension UIContentSizeCategory { public init(_ s: ContentSizeCategory?) { self.init(s?.size) } }
 extension UIContentSizeCategory { public init(_ s: DynamicTypeSize?) { self = s.map { Self.all[$0.rawValue] } ?? .unspecified } }
 public struct DismissAction {
     final class Deed { let run: @MainActor () -> Void; init(_ f: @escaping @MainActor () -> Void) { run = f } }
@@ -298,11 +333,12 @@ final class FocusCell<V: Hashable> {
     private init(_ r: @escaping () -> Value, _ w: @escaping (Value) -> Void) { (read, write) = (r, w) }
     public var wrappedValue: Value { get { read() } nonmutating set { write(newValue) } }
     public var projectedValue: Binding<Value> { Binding(get: read, set: write) }
-    private static func plain(_ usual: Value, _ key: String, _ store: UserDefaults?) -> Self { let s = store ?? .standard; return Self({ s.object(forKey: key) as? Value ?? usual }, { s.set($0, forKey: key) }) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Bool { self = Self.plain(wrappedValue, key, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Int { self = Self.plain(wrappedValue, key, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Double { self = Self.plain(wrappedValue, key, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == String { self = Self.plain(wrappedValue, key, store) }
+    /// What is kept as something else is read as `UserDefaults` reads it: "YES" is true, and 2.5 the number 2.
+    private static func plain(_ usual: Value, _ key: String, _ store: UserDefaults?, _ read: ((UserDefaults) -> Value)? = nil) -> Self { let s = store ?? .standard; return Self({ let o = s.object(forKey: key); return o as? Value ?? (o == nil ? nil : read?(s)) ?? usual }, { s.set($0, forKey: key) }) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Bool { self = Self.plain(wrappedValue, key, store) { $0.bool(forKey: key) } }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Int { self = Self.plain(wrappedValue, key, store) { $0.integer(forKey: key) } }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Double { self = Self.plain(wrappedValue, key, store) { $0.double(forKey: key) } }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == String { self = Self.plain(wrappedValue, key, store) { $0.string(forKey: key) ?? wrappedValue } }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Data { self = Self.plain(wrappedValue, key, store) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == String { let s = store ?? .standard; self.init({ s.string(forKey: key).flatMap(Value.init) ?? wrappedValue }, { s.set($0.rawValue, forKey: key) }) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { let s = store ?? .standard; self.init({ (s.object(forKey: key) as? Int).flatMap(Value.init) ?? wrappedValue }, { s.set($0.rawValue, forKey: key) }) }
@@ -310,10 +346,10 @@ final class FocusCell<V: Hashable> {
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == URL { let s = store ?? .standard; self.init({ s.url(forKey: key) ?? wrappedValue }, { s.set($0, forKey: key) }) }
     /// What isn't there is nil, and nil takes it away.
     private static func maybe<T>(_ key: String, _ store: UserDefaults?, _ read: @escaping (UserDefaults) -> T?) -> Self where Value == T? { let s = store ?? .standard; return Self({ read(s) }, { s.set($0, forKey: key) }) }
-    public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Bool } }
-    public init(_ key: String, store: UserDefaults? = nil) where Value == Int? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Int } }
-    public init(_ key: String, store: UserDefaults? = nil) where Value == Double? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Double } }
-    public init(_ key: String, store: UserDefaults? = nil) where Value == String? { self = Self.maybe(key, store) { $0.object(forKey: key) as? String } }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { self = Self.maybe(key, store) { $0.object(forKey: key) == nil ? nil : $0.bool(forKey: key) } }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Int? { self = Self.maybe(key, store) { $0.object(forKey: key) == nil ? nil : $0.integer(forKey: key) } }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Double? { self = Self.maybe(key, store) { $0.object(forKey: key) == nil ? nil : $0.double(forKey: key) } }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == String? { self = Self.maybe(key, store) { $0.string(forKey: key) } }
     public init(_ key: String, store: UserDefaults? = nil) where Value == Data? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Data } }
     public init(_ key: String, store: UserDefaults? = nil) where Value == Date? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Date } }
     public init(_ key: String, store: UserDefaults? = nil) where Value == URL? { self = Self.maybe(key, store) { $0.url(forKey: key) } }

@@ -680,6 +680,7 @@ fn (p: mut Page)->show_blank(vm: mut jsvm::Vm) {
     }
     p->add_optional_members(mut vm)
     p->enter_history(p.address.clone(), NavigationKind.Push, null)
+    p.history.entries[p.history.index].is_aside = p.options.in_app
     p->run_outside_scripts(mut vm)
 }
 
@@ -761,6 +762,7 @@ fn (p: mut Page)->content_loaded(vm: mut jsvm::Vm) {
     )
     p.loading.times.content_loaded_end = p.clock.time()
     p->show_fragment(mut vm, false)
+    p->run_last_outside_scripts(mut vm)
     // What scripts change from now on, in `load` at the earliest, has a style to move from.
     p->ensure_style()
     p->open_service_messages()

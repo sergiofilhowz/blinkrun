@@ -1,28 +1,6 @@
 import CoreGraphics
 
-// A gradient that is as far stretched as what it fills, one between the points of a net, and gradients that go from colour to colour another way.
-
-// MARK: As wide and as high as its room
-
-public nonisolated struct EllipticalGradient: Basic, ShapeStyle, Sendable {
-    let gradient: Gradient, center: UnitPoint, from: CGFloat, to: CGFloat
-    init(any g: Gradient, _ c: UnitPoint, _ a: CGFloat, _ b: CGFloat) { (gradient, center, from, to) = (g, c, a, b) }
-    public init(gradient: Gradient, center: UnitPoint = .center, startRadiusFraction a: CGFloat = 0, endRadiusFraction b: CGFloat = 0.5) { self.init(any: gradient, center, a, b) }
-    public init(colors: [Color], center: UnitPoint = .center, startRadiusFraction a: CGFloat = 0, endRadiusFraction b: CGFloat = 0.5) { self.init(gradient: Gradient(colors: colors), center: center, startRadiusFraction: a, endRadiusFraction: b) }
-    public init(stops: [Gradient.Stop], center: UnitPoint = .center, startRadiusFraction a: CGFloat = 0, endRadiusFraction b: CGFloat = 0.5) { self.init(gradient: Gradient(stops: stops), center: center, startRadiusFraction: a, endRadiusFraction: b) }
-    func ink(_ r: CGRect, _ e: EnvironmentValues) -> Ink {
-        let c = r.at(center, e)
-        return .radial(e.stops(gradient), .zero, from, .zero, to, CGAffineTransform(a: max(r.width, 0.001), b: 0, c: 0, d: max(r.height, 0.001), tx: c.x, ty: c.y))
-    }
-}
-extension ShapeStyle where Self == EllipticalGradient {
-    public static func ellipticalGradient(_ g: Gradient, center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) -> Self { Self(gradient: g, center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction) }
-    public static func ellipticalGradient(_ g: AnyGradient, center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) -> Self { Self(any: g.own, center, startRadiusFraction, endRadiusFraction) }
-    public static func ellipticalGradient(colors: [Color], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) -> Self { Self(colors: colors, center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction) }
-    public static func ellipticalGradient(stops: [Gradient.Stop], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) -> Self { Self(stops: stops, center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction) }
-}
-extension EllipticalGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: pen.snap(r), e.dye(self), e) } }
-extension EllipticalGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
+// A gradient between the points of a net.
 
 // MARK: A net of points
 
@@ -241,8 +219,3 @@ final class MovesNet: Moves {
     }
     static func net(_ s: Any) -> MeshGradient? { (s as? AnyShapeStyle).map { net($0.own) } ?? s as? MeshGradient }
 }
-
-// MARK: From colour to colour another way
-
-extension Gradient { public func colorSpace(_ s: ColorSpace) -> AnyGradient { var g = self; g.space = s; return AnyGradient(g) } }
-extension AnyGradient { public func colorSpace(_ s: Gradient.ColorSpace) -> AnyGradient { own.colorSpace(s) } }

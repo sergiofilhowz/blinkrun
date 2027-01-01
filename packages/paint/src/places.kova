@@ -250,7 +250,11 @@ fn (r: mut Recorder)->place_one(
                 || has_transform_nodes(s, full)
                 || has_deep_steps(source.tables(), full)
             ) {
-                r->place_transform(l, b, source.tables(), full, travel, draws, mut at)
+                var lead: [2]f64 = [0.0, 0.0]
+                if s.position == css::Position.Fixed && travel != null {
+                    lead = page.state.lead ?? lead
+                }
+                r->place_transform(l, b, source.tables(), full, travel, draws, lead, mut at)
             }
         }
         next.effect = r->place_effects(page, source, b, full, around, mut at)
@@ -429,7 +433,7 @@ fn travel_under(l: layout::Layout, b: layout::BoxId, s: layout::BoxStyle) ?raste
 // The box moves to a transform of its own. Its corner is rounded to whole px there; what is left of
 // it stays with the marks unless they are turned or stretched, or will be. An `svg` always has one,
 // so that its ground and its contents are in one chunk when no `viewBox` stretches them
-// (`NeedsPaintOffsetTranslation`).
+// (`NeedsPaintOffsetTranslation`). `lead` is `State.lead` for what stands in the window.
 fn (r: mut Recorder)->place_transform(
     l: layout::Layout,
     b: layout::BoxId,
@@ -437,6 +441,7 @@ fn (r: mut Recorder)->place_transform(
     full: css::Style,
     travel: ?raster::Rect,
     draws: bool,
+    lead: [2]f64,
     at: mut Place,
 ) {
     let given: ?layout::Matrix = l.own_transform(b)
@@ -457,7 +462,7 @@ fn (r: mut Recorder)->place_transform(
     let holder: layout::BoxId = l.work.geo[usize(b)].container
     let x: i32 = layout::round_px(at.x)
     let y: i32 = layout::round_px(at.y)
-    var matrix: layout::Matrix = layout::Matrix.translate(f64(x), f64(y), 0.0)
+    var matrix: layout::Matrix = layout::Matrix.translate(f64(x) + lead[0], f64(y) + lead[1], 0.0)
     var around: raster::Rect = NOWHERE
     if nested {
         r.list.transforms->push(

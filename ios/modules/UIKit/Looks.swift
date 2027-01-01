@@ -232,6 +232,12 @@ import CoreGraphics
         let over: CGFloat = loose ? 28 : 20, free = room - over
         return (own.map { over + (all < free ? $0 * free / all : $0 - (all - free) / n) }, over)
     }
+    /// Under what an app has over them, few tabs are as wide as that.
+    public static func fullTabs(_ n: Int, in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
+        guard n > 1 else { return ([CGFloat](repeating: room, count: n), 0) }
+        let w = (room + 8 * CGFloat(n - 1)) / CGFloat(n) + 1.333
+        return ([CGFloat](repeating: w, count: n), (CGFloat(n) * w - room) / CGFloat(n - 1))
+    }
     /// On a phone that lies on its side a name is beside its picture, and a tab is as wide as the two of them.
     public static let tabPictureLying = Symbol.Look(size: 17.2, weight: UIFont.Weight.regular.rawValue, scale: .medium)
     public static func tab(lying name: String, _ picture: CGFloat?) -> CGFloat {

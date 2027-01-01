@@ -40,6 +40,23 @@ pub struct Filler {
     clips: bool,
     // Whether px are in or out, see `hard.kova`.
     hard: bool,
+    // Whether paths may be filled by their true cover, and whether this one is, see `exact.kova`.
+    exact: bool,
+    by_cover: bool,
+    // Whether edges fade evenly, and the lines near the row for that. See `set_ramp`.
+    ramp: bool,
+    rims: List<Slope>,
+    near: List<Slope>,
+    next_near: usize,
+    // Twice the area of each of its rings, less than nothing when it runs against the clock, and
+    // whether all its lines are straight.
+    turn: [2]f64,
+    sharp: bool,
+    part: usize,
+    slopes: List<Slope>,
+    sloping: List<Slope>,
+    sums: List<f64>,
+    spans: List<Span>,
     // Whether edges are too many for a look at where they cross.
     crowded: bool,
     next_edge: usize,
@@ -140,6 +157,19 @@ pub fn Filler.new() Filler {
         small: false,
         clips: false,
         hard: false,
+        exact: false,
+        by_cover: false,
+        ramp: false,
+        rims: List<Slope>.new(),
+        near: List<Slope>.new(),
+        next_near: 0,
+        turn: [0.0, 0.0],
+        sharp: false,
+        part: 0,
+        slopes: List<Slope>.new(),
+        sloping: List<Slope>.new(),
+        sums: List<f64>.new(),
+        spans: List<Span>.new(),
         crowded: false,
         next_edge: 0,
         left: Edge.blank(),
@@ -211,6 +241,7 @@ fn (f: mut Filler)->start_any(path: Path, rule: FillRule, within: Region) {
     f.rule = rule
     f.ended = true
     f.box = null
+    f.by_cover = false
     let everywhere = Region{
         left: -1000000000,
         top: -1000000000,
@@ -229,6 +260,11 @@ fn (f: mut Filler)->start_any(path: Path, rule: FillRule, within: Region) {
     }
     f.fits_across = bounds.left >= within.left && bounds.right <= within.right
     f.convex = path.is_convex()
+    if f.exact && !f.hard && (f.convex || rule == FillRule.NonZero) {
+        let region: Region = f.region
+        f->start_exact(path, region)
+        return
+    }
     let wide: i64 = i64(bounds.right) - i64(bounds.left)
     let high: i64 = i64(bounds.bottom) - i64(bounds.top)
     f.small = !f.clips && !f.hard && wide <= 32 && ((wide + 3) & ~3) * high <= 1024
@@ -481,7 +517,9 @@ pub fn (f: mut Filler)->next_row() ?Row {
         f.to = -FAR
         f.in_parts = false
         f.gathers = false
-        if f.hard {
+        if f.by_cover {
+            f->exact_row(y)
+        } else if f.hard {
             f->hard_row(y)
         } else if f.convex {
             f->convex_row(y, bottom)

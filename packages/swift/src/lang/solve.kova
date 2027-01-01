@@ -276,6 +276,12 @@ pub struct Solver {
     opened: u32,
     score: u64,
     best: ?Solution,
+    // What came of the groups that were solved by themselves
+    solved: List<Solved>,
+    // How much is written down for those
+    written: usize,
+    // The search of such a group has just begun.
+    entered: bool,
     // The first thing that went wrong on the way that got furthest
     wrong_node: u32,
     wrong: String,
@@ -287,10 +293,6 @@ pub struct Solver {
     // Where the conditions and the variables lie of the group that is solved now
     cons_in: Reach,
     vars_in: Reach,
-    // For how many variables more it isn't asked whether the conditions are of one piece, and for
-    // how many after the next time
-    rest: usize,
-    rest_next: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
     // The nodes of what is written to
@@ -302,6 +304,8 @@ pub struct Solver {
     // `.blue.opacity(0.5)` has been tried as a chain that stays in one type (1), and as one that
     // ends in another (2).
     chain: u8,
+    // Something was given up as it asks for more than what has been found
+    dearer: bool,
     // The parts of two tuples must have the same names: a member against what a protocol asks for
     exact: bool,
     // Whether it has a number written with digits
@@ -347,6 +351,9 @@ pub fn Solver.new(base: u32) Solver {
         opened: 0,
         score: 0,
         best: null,
+        solved: List<Solved>.new(),
+        written: 0,
+        entered: false,
         wrong_node: 0,
         wrong: "",
         wrong_kind: false,
@@ -354,13 +361,12 @@ pub fn Solver.new(base: u32) Solver {
         steps: 0,
         cons_in: EVERYWHERE,
         vars_in: EVERYWHERE,
-        rest: 0,
-        rest_next: 1,
         loose: false,
         places: List<u32>.new(),
         writes: false,
         wide: List<u32>.new(),
         chain: 0,
+        dearer: false,
         exact: false,
         numbers: false,
         backward: false,
@@ -597,6 +603,8 @@ pub fn (w: mut Program)->add_for(result: u32, con: Con) {
 pub const OF_A_CAST: u32 = 1
 // The same when it is what `T: Base` asks of `T`.
 pub const OF_A_BOUND: u32 = 2
+// The path of `x[keyPath: p]`, which may also be one of which not all is known.
+pub const OF_A_PATH: u32 = 3
 
 // The same of what a closure gives, which may never come back.
 const OF_A_BODY: u32 = 3
@@ -835,6 +843,23 @@ fn (w: mut Program)->wake_operator(type: u32) {
     }
 }
 
+fn (w: Program).is_part_of_path(type: u32) bool {
+    return w.is_core(type, W_BIG_PARTIAL_KEY_PATH) || w.is_core(type, W_BIG_ANY_KEY_PATH)
+}
+
+// `x[keyPath: p]` for a path that doesn't say what it leads to, an `Any`, nor even what from: there
+// may be none in an `x` then. `to` is the whole path that would stand there.
+fn (w: mut Program)->read_part(path: u32, to: u32, node: u32) bool {
+    let root: u32 = w->head(w.types.part(to, 0))
+    let value: u32 = w->head(w.types.part(to, 1))
+    if w.is_core(path, W_BIG_PARTIAL_KEY_PATH) {
+        let from: u32 = w->head(w.types.part(path, 0))
+        return w->relate(from, root, Ck.Equal, node) && w->relate(T_ANY, value, Ck.Equal, node)
+    }
+    let maybe: u32 = w->optional(T_ANY)
+    return w->relate(T_ANY, root, Ck.Equal, node) && w->relate(maybe, value, Ck.Equal, node)
+}
+
 fn (w: mut Program)->run(con: u32) bool {
     let c: Con = w.s.cons[usize(con)]
     w.may_wait = c.waits
@@ -857,6 +882,9 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             if w->must_wait(a, b, c.kind) {
                 return w->later(con)
+            }
+            if c.kind == Ck.Convert && c.c == OF_A_PATH && w.is_part_of_path(a) {
+                return w->read_part(a, b, c.node)
             }
             if w->relate(a, b, c.kind, c.node) {
                 return true

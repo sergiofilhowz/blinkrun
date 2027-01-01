@@ -243,11 +243,9 @@ extension UITextViewDelegate {
         get { NSAttributedString(attributedString: textStorage) }
         set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); marked = nil; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn() }
     }
-    private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; if hasFont { a[.font] = font }; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
+    private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; a[.font] = font; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
-    open var font: UIFont? = .systemFont(ofSize: 12) { didSet { hasFont = font != nil; relook(.font, font) } }
-    /// The font is one that somebody chose.
-    private var hasFont = false
+    open var font: UIFont? { didSet { relook(.font, font) } }
     open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
     open var textAlignment = NSTextAlignment.natural {
         didSet {
@@ -675,8 +673,8 @@ extension UITextFieldDelegate {
     open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).rangeOfComposedCharacterSequence(at: $0)) } }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         let shown = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, w = lines(shown.isEmpty ? " " : shown.replacingOccurrences(of: "\n", with: " ")).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        // A font of a style brings its own room between lines, another one gets a little.
-        let high = font?.lineHeight ?? 0, more = font?.leading ?? 0, up = { (v: CGFloat) in (v * px - 0.001).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
+        // A font of a style brings its own room between lines, another one gets a little, also one by name that wants room.
+        let high = font?.lineHeight ?? 0, more = font.map { $0.isSystem ? $0.leading : 0 } ?? 0, up = { (v: CGFloat) in (v * px - 0.001).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
         return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, tall + 8)) : CGSize(width: w.rounded(.up), height: tall)
     }
     open override var intrinsicContentSize: CGSize { sizeThatFits(.zero) }

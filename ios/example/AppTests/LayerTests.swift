@@ -85,10 +85,10 @@ import XCTest
         func words(_ how: (CATextLayer) -> Void) -> CATextLayer { let l = CATextLayer(); (l.string, l.font, l.fontSize, l.foregroundColor) = ("one two three four", UIFont.systemFont(ofSize: 5), 20, UIColor.red.cgColor); how(l); return l }
         let line = words { _ in }.preferredFrameSize()
         XCTAssertGreaterThan(line.width, 150)
-        let two = words { $0.isWrapped = true; $0.bounds.size.width = 100 }.preferredFrameSize()
-        XCTAssertLessThanOrEqual(two.width, 100)
-        XCTAssertEqual(two.height, line.height * 2, accuracy: 0.01)
-        XCTAssertEqual(words { $0.string = "" }.preferredFrameSize(), .zero)
+        // One that wraps says no more than its font's size, and the size of others is whole and a point wider than the words.
+        XCTAssertEqual(words { $0.isWrapped = true; $0.bounds.size.width = 100 }.preferredFrameSize(), CGSize(width: 1, height: 20))
+        XCTAssertEqual(words { $0.string = "" }.preferredFrameSize(), CGSize(width: 1, height: 0))
+        XCTAssertEqual(words { ($0.font, $0.fontSize, $0.string) = (nil, 17, "two\nlines") }.preferredFrameSize(), CGSize(width: 36, height: 41))
         // Where there is ink, and of what colour.
         func ink(_ how: @escaping (CATextLayer) -> Void) -> (from: CGFloat, to: CGFloat, low: CGFloat) {
             let p = picture(CGSize(width: 300, height: 100)) { $0.addSublayer(words { $0.frame = CGRect(x: 0, y: 0, width: 300, height: 100); how($0) }) }
@@ -174,6 +174,15 @@ import XCTest
         check(p, 15, 50, [255, 255, 255])
         check(p, 20, 50, [255, 51, 51], "one that fades")
         check(p, 35, 46, [255, 153, 153], "one that grows")
+        // One that begins later gives off the first at once. With the end of one all are gone, unless it is to be filled.
+        p = shot { _, c in c.beginTime = 0.5 }
+        for x in [CGFloat(30), 50, 70] { check(p, x, 50, [255, 0, 0], "a later one") }
+        check(p, 40, 50, [255, 255, 255])
+        p = shot { _, c in c.duration = 2.5 }
+        for x in [CGFloat(20), 40, 60] { check(p, x, 50, [255, 255, 255], "after the end") }
+        p = shot { _, c in (c.duration, c.fillMode) = (2.5, .forwards) }
+        for x in [CGFloat(40), 60] { check(p, x, 50, [255, 0, 0], "one that stays") }
+        check(p, 20, 50, [255, 255, 255], "one that isn't born any more")
         // By the name of its cell.
         let l = CAEmitterLayer(), c = CAEmitterCell()
         c.name = "snow"

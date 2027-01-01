@@ -1,0 +1,148 @@
+### KMeasure/testSecondRuns
+§ a
+§ a
+Tests.swift:5: Test Case '-[M.KMeasure testSecondRuns]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+Tests.swift:5: error: -[M.KMeasure testSecondRuns] : Can only record one set of metrics per test method. (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testSecondRuns]' failed
+### KMeasure/testSecondOldRuns
+§ a
+§ a
+Tests.swift:6: Test Case '-[M.KMeasure testSecondOldRuns]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+Tests.swift:6: error: -[M.KMeasure testSecondOldRuns] : Can only record one set of metrics per test method. (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testSecondOldRuns]' failed
+### KMeasure/testOldThenNew
+Tests.swift:7: Test Case '-[M.KMeasure testOldThenNew]' measured [Time, seconds] average, performanceMetricID:com.apple.XCTPerformanceMetric_WallClockTime, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.100, maxStandardDeviation: 0.100
+Tests.swift:7: error: -[M.KMeasure testOldThenNew] : Can only record one set of metrics per test method. (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testOldThenNew]' failed
+### KMeasure/testUnknownRuns
+Tests.swift:8: error: -[M.KMeasure testUnknownRuns] : Unknown metric: own (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testUnknownRuns]' failed
+### KMeasure/testNoStopInOne
+§ 1
+§ 2
+§ 3
+Tests.swift:9: error: -[M.KMeasure testNoStopInOne] : *** -[__NSArrayM setObject:atIndexedSubscript:]: index 2 beyond bounds [0 .. 0] (NSRangeException)
+Test Case '-[M.KMeasure testNoStopInOne]' failed
+### KMeasure/testStopInAutoInOne
+§ 1
+§ 2
+§ 3
+Tests.swift:10: error: -[M.KMeasure testStopInAutoInOne] : *** -[__NSArrayM setObject:atIndexedSubscript:]: index 2 beyond bounds for empty array (NSRangeException)
+Test Case '-[M.KMeasure testStopInAutoInOne]' failed
+### KMeasure/testNoneStarted
+§ 1
+§ 2
+§ 3
+§ 4
+Tests.swift:11: error: -[M.KMeasure testNoneStarted] : Non-zero exit code from iteration [1] code=5 (Failed to run Block)
+Test Case '-[M.KMeasure testNoneStarted]' failed
+### KMeasure/testNeitherInManual
+§ in
+§ in
+Tests.swift:12: error: -[M.KMeasure testNeitherInManual] : -startMeasuring wasn't called this iteration in manualStart mode (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testNeitherInManual]' failed
+### KMeasure/testStartOnly
+§ in
+§ in
+Tests.swift:13: error: -[M.KMeasure testStartOnly] : -stopMeasuring wasn't called this iteration in manualStop mode (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testStartOnly]' failed
+### KMeasure/testStopOnlyInStop
+§ in
+Tests.swift:14: error: -[M.KMeasure testStopOnlyInStop] : -startMeasuring wasn't called this iteration in manualStart mode (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testStopOnlyInStop]' failed
+### KMeasure/testStopInStartMode
+§ in
+§ more
+§ in
+§ more
+Tests.swift:15: error: -[M.KMeasure testStopInStartMode] : -stopMeasuring shouldn't be called in autoStop mode (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testStopInStartMode]' failed
+### KMeasure/testStartInStopMode
+§ in
+§ more
+§ in
+§ more
+Tests.swift:16: Test Case '-[M.KMeasure testStartInStopMode]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+Test Case '-[M.KMeasure testStartInStopMode]' passed
+### KMeasure/testNewInOld
+§ in
+§ inner
+§ inner
+Tests.swift:17: Test Case '-[M.KMeasure testNewInOld]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+§ in
+Tests.swift:17: error: -[M.KMeasure testNewInOld] : Can only record one set of metrics per test method. (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testNewInOld]' failed
+### KMeasure/testOldInNew
+§ in
+§ inner
+§ inner
+§ inner
+§ inner
+§ inner
+§ inner
+§ inner
+§ inner
+§ inner
+§ inner
+§ in
+Tests.swift:18: error: -[M.KMeasure testOldInNew] : -stopMeasuring shouldn't be called in autoStop mode (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testOldInNew]' failed
+### KMeasure/testFailsInOne
+§ 1
+§ 2
+Tests.swift:19: error: -[M.KMeasure testFailsInOne] : failed - x
+§ 3
+Tests.swift:19: Test Case '-[M.KMeasure testFailsInOne]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+Test Case '-[M.KMeasure testFailsInOne]' failed
+### KMeasure/testRaisesInOne
+§ 1
+§ 2
+Tests.swift:20: error: -[M.KMeasure testRaisesInOne] : r (NSGenericException)
+Test Case '-[M.KMeasure testRaisesInOne]' failed
+### KMeasure/testOfSetUp
+Tests.swift:22: Test Case '-[M.KMeasure testOfSetUp]' measured [Time, seconds] average, performanceMetricID:com.apple.XCTPerformanceMetric_WallClockTime, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.100, maxStandardDeviation: 0.100
+§ test
+Tests.swift:21: error: -[M.KMeasure testOfSetUp] : Can only record one set of metrics per test method. (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testOfSetUp]' failed
+### KMeasure/testUneven
+Test Case '-[M.KMeasure testUneven]' passed
+### KMeasure/testThrowsInOne
+§ asked 1
+§ asked 2
+Tests.swift:34: error: -[M.KMeasure testThrowsInOne] : Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist." (NSInternalInconsistencyException)
+Test Case '-[M.KMeasure testThrowsInOne]' failed
+### KWait/testInvertedMet
+§ Error Domain=com.apple.XCTestErrorDomain Code=0 "(null)"
+Tests.swift:37: error: -[M.KWait testInvertedMet] : Fulfilled inverted expectation "a".
+Test Case '-[M.KWait testInvertedMet]' failed
+### KWait/testOrderHandler
+§ Error Domain=com.apple.XCTestErrorDomain Code=0 "(null)"
+Tests.swift:38: error: -[M.KWait testOrderHandler] : Asynchronous wait failed: Exceeded timeout of 0.1 seconds, with unfulfilled expectations: "a".
+Tests.swift:38: error: -[M.KWait testOrderHandler] : failed - in handler
+Test Case '-[M.KWait testOrderHandler]' failed
+### KWait/testWaitForTwice
+Tests.swift:39: error: -[M.KWait testWaitForTwice] : API violation - call made to wait without any expectations having been set. (NSInternalInconsistencyException)
+Test Case '-[M.KWait testWaitForTwice]' failed
+### KWait/testTimesOfWords
+Tests.swift:40: error: -[M.KWait testTimesOfWords] : Asynchronous wait failed: Exceeded timeout of 0.001 seconds, with unfulfilled expectations: "t".
+Tests.swift:40: error: -[M.KWait testTimesOfWords] : Asynchronous wait failed: Exceeded timeout of 0.123457 seconds, with unfulfilled expectations: "t".
+Test Case '-[M.KWait testTimesOfWords]' failed
+### KWait/testOneOfCount
+Tests.swift:41: error: -[M.KWait testOneOfCount] : Asynchronous wait failed: Exceeded timeout of 0.05 seconds, with unfulfilled expectations: "a".
+Test Case '-[M.KWait testOneOfCount]' failed
+### KWait/testDarwin
+§ Expect Darwin notification 'dev.one.two' | Expect Darwin notification 'dev.one.two'
+§ Expect notification 'n' from any object
+§ Expect notification 'n' from o
+§ Expect change to 'k' of {
+}
+§ Expect value of 'k' of {
+} to be '3'
+§ Expect predicate `count == 1` for object {
+}
+§ Expect predicate `count == 1`
+Test Case '-[M.KWait testDarwin]' passed
+### KWait/testChanged
+§ b
+Tests.swift:43: error: -[M.KWait testChanged] : Asynchronous wait failed: Exceeded timeout of 0.01 seconds, with unfulfilled expectations: "b".
+Test Case '-[M.KWait testChanged]' failed

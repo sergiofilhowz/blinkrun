@@ -48,6 +48,11 @@ extension UIImage {
     public convenience init?(named n: String, in b: Bundle? = nil, variableValue v: Double, configuration c: Configuration? = nil) { self.init(named: n, in: b, with: c); var m = more ?? More(); m.value = v; more = m }
     public var variableValue: Double? { more?.value }
 
+    // MARK: What is said of it
+    /// A symbol of the system has words for it, and an app's own has none.
+    @MainActor public var accessibilityLabel: String? { get { more?.label ?? symbolName.flatMap { $0.hasPrefix("/") ? nil : SymbolWords.low($0) } } set { var m = more ?? More(); m.label = newValue; more = m } }
+    @MainActor public var accessibilityIdentifier: String? { get { more?.sign ?? symbolName.map { Symbol($0).title } ?? named?.name } set { var m = more ?? More(); m.sign = newValue; more = m } }
+
     // MARK: Made ready
     public func byPreparingForDisplay() async -> UIImage? { self }
     public func prepareForDisplay(completionHandler done: @escaping @Sendable (UIImage?) -> Void) { DispatchQueue.global().async { done(self) } }
@@ -71,6 +76,7 @@ extension UIImage {
     public class var checkmark: UIImage { own("checkmark.circle.fill", .tintColor) }
     public class var strokedCheckmark: UIImage { own("checkmark.circle.fill", .tintColor) }
 }
+extension UIImage: @MainActor UIAccessibilityIdentification {}
 /// The pictures that are one by their name, for other looks of the phone
 public nonisolated final class UIImageAsset: NSObject, @unchecked Sendable {
     private var all: [(UITraitCollection?, UIImage)]

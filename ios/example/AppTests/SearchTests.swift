@@ -51,7 +51,7 @@ import XCTest
         return [window, Keyboard.window].lazy.compactMap { $0.flatMap(look) }.first { _ in true }
     }
     private func tap(_ label: String) throws {
-        let r = try XCTUnwrap(room(label), label), f = Finger(CGPoint(x: r.midX, y: r.midY), in: ["close", "Clear text", "Find a row"].contains(label) ? window : Keyboard.window!)
+        let r = try XCTUnwrap(room(label), label), f = Finger(CGPoint(x: r.midX, y: r.midY), in: ["close", "Close", "Clear text", "Find a row"].contains(label) ? window : Keyboard.window!)
         f.down(); f.up()
         window.layoutIfNeeded()
     }
@@ -65,6 +65,18 @@ import XCTest
         try await Task.sleep(for: .milliseconds(700))
     }
 
+    /// In the bar at the bottom a space that doesn't grow only parts two buttons, and the other takes all there is.
+    func testSpacesAtTheBottom() throws {
+        window.rootViewController = UIHostingController(rootView: NavigationStack { Text("Here").toolbar {
+            ToolbarItem(placement: .bottomBar) { Button("One", systemImage: "star") {} }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) { Button("Two", systemImage: "heart") {} }
+            ToolbarSpacer(.fixed, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) { Button("Three", systemImage: "bell") {} }
+        } })
+        window.makeKeyAndVisible()
+        for (s, x) in [("One", 52.0), ("Two", 290), ("Three", 350)] { XCTAssertEqual(try XCTUnwrap(room(s), s).midX, x, accuracy: 0.7, s) }
+    }
     /// In a tab, over what doesn't scroll, the field stays under a bar that is empty, and the rest begins under both.
     func testTheFieldOfATabThatDoesNotScroll() throws {
         window.rootViewController = UIHostingController(rootView: TabView { NavigationStack { Text("Here").searchable(text: .constant(""), prompt: "Find a row") }.tabItem { Text("One") }; Text("B").tabItem { Text("Two") } })
@@ -125,7 +137,7 @@ import XCTest
         try tap("Find a row")
         XCTAssertTrue(said.isOn)
         XCTAssertEqual(try XCTUnwrap(room("Find a row")).midY, 84, accuracy: 1)
-        try tap("close")
+        try tap("Close")
         try await pull(500, -40)
         XCTAssertNil(room("Find a row"), "and goes in again")
     }

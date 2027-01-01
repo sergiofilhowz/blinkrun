@@ -530,7 +530,7 @@ final class GridBox: Arranged {
                 if o.c.unsized.contains(.vertical) { q.height = high; d = o.c.box.dimensions(q) }
                 let w = o.c.whole ? whole : room(o.c), start = o.c.whole ? 0 : left[o.c.column]
                 if let a = o.c.anchor { spots.append(Spot(at: CGPoint(x: start + (w - d.width) * a.x, y: y + (high - d.height) * a.y), p: q)); continue }
-                let h = o.c.whole ? layout.alignment.horizontal : across[o.c.column], of = ViewDimensions(width: w, height: 0, own: { _ in nil })
+                let h = o.c.whole || o.c.span > 1 ? layout.alignment.horizontal : across[o.c.column], of = ViewDimensions(width: w, height: 0, own: { _ in nil })
                 spots.append(Spot(at: CGPoint(x: start + of[h.id] - d[h.id], y: o.c.unsized.contains(.vertical) ? y + (high - d.height) / 2 : y + up - d[v.id]), p: q))
             }
             y += high + (line < gapsY.count ? gapsY[line] : 0)
