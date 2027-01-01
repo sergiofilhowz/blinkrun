@@ -350,6 +350,14 @@ final class ScrollTo<V: Hashable>: Doing {
     }
     private var offset: (at: CGPoint, size: CGSize)?
 }
+/// Shows how far something is scrolled, for a moment.
+final class Flashes<V: Equatable>: Doing {
+    private let value: V, first: Bool
+    private var was: V?
+    nonisolated init(_ v: V, first: Bool) { (value, self.first) = (v, first) }
+    override func began(after old: Doing?) { was = (old as? Flashes<V>)?.was }
+    override func settle(_ h: Host) { let flash = was.map { $0 != value } ?? first; was = value; if flash { node?.firstScroll?.scroll?.flashScrollIndicators() } }
+}
 final class ScrollAt: Doing {
     let place: Binding<ScrollPosition>, anchor: UnitPoint?
     private var was: ScrollPosition?

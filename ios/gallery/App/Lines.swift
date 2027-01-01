@@ -87,13 +87,43 @@ struct AroundScreen: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let v = UIView(), words = "The quick brown fox jumps over the lazy dog, and then it goes home to sleep until the next day comes around. "
         let round = UITextView(frame: CGRect(x: 16, y: 10, width: 370, height: 200)), square = UITextView(frame: CGRect(x: 16, y: 230, width: 370, height: 200)), middle = UITextView(frame: CGRect(x: 16, y: 450, width: 370, height: 200))
-        for t in [round, square, middle] { (t.text, t.font, t.backgroundColor, t.isScrollEnabled) = (words + words, .systemFont(ofSize: 17), .secondarySystemBackground, false); v.addSubview(t) }
+        let older = UITextView(usingTextLayoutManager: false)
+        older.frame = CGRect(x: 16, y: 670, width: 370, height: 100)
+        for t in [round, square, middle, older] { (t.text, t.font, t.backgroundColor, t.isScrollEnabled) = (words + words, .systemFont(ofSize: 17), .secondarySystemBackground, false); v.addSubview(t) }
         round.textContainer.exclusionPaths = [UIBezierPath(ovalIn: CGRect(x: 240, y: 20, width: 120, height: 120))]
         square.textContainer.exclusionPaths = [UIBezierPath(rect: CGRect(x: 0, y: 0, width: 80, height: 50)), UIBezierPath(rect: CGRect(x: 200, y: 90, width: 200, height: 30))]
         middle.textContainer.exclusionPaths = [UIBezierPath(rect: CGRect(x: 140, y: 30, width: 90, height: 70))]
         return v
     }
     func updateUIView(_ v: UIView, context: Context) {}
+}
+/// Letters that come nearer to each other before the last ones are left out.
+struct TightScreen: View {
+    private func one(_ t: String, _ size: CGFloat, _ whole: CGFloat, _ less: CGFloat, _ on: Bool = true) -> some View {
+        Text(t).font(.system(size: size)).lineLimit(1).allowsTightening(on).frame(width: whole - less, alignment: .leading).border(.red, width: 1 / 3)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            one("A line that is squeezed a little", 17, 222, 6, false)
+            ForEach([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24] as [CGFloat], id: \.self) { one("A line that is squeezed a little", 17, 222, $0) }
+            ForEach([0, 2, 4, 6, 8, 10, 12] as [CGFloat], id: \.self) { one("A line that is squeezed a little", 12, 166, $0) }
+            ForEach([0, 3, 6, 9, 12, 15] as [CGFloat], id: \.self) { one("Squeezed a little", 28, 199, $0) }
+            Text("On two lines they come nearer to each other too before one of them ends").lineLimit(2).allowsTightening(true).frame(width: 260, alignment: .leading).border(.red, width: 1 / 3)
+            Text("On two lines they come nearer to each other too before one of them ends").lineLimit(2).frame(width: 260, alignment: .leading).border(.red, width: 1 / 3)
+        }
+    }
+}
+/// Emoji, and signs that other fonts have.
+struct SignsScreen: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach([11, 13, 17, 22, 28, 40] as [CGFloat], id: \.self) { s in Text("Aa 😀👍🏽👩‍👩‍👧🇧🇷❤️ Bb").font(.system(size: s)).border(.red, width: 1 / 3) }
+            Text("★ ☆ ✓ ✗ → ⇒ ∞ ≠ ■ □ ● ○ ◆ ♠ ♥ ☎ ⌘ ⌥ ⇧ ⏎").border(.red, width: 1 / 3)
+            Text("漢字 かな カナ 한글 中文，标点。").border(.red, width: 1 / 3)
+            Text("Ελληνικά Кириллица עברית العربية").border(.red, width: 1 / 3)
+            Text("½ ⅓ ² ³ ₂ € £ ¥ ₹ ₿ © ® ™ § ¶ † ‡ … — –").border(.red, width: 1 / 3)
+        }
+    }
 }
 /// Bars with a ground of the app's choice.
 struct GroundsOfBarsScreen: View {
@@ -106,6 +136,10 @@ struct GroundsOfBarsScreen: View {
         case 2: NavigationStack { list.toolbarBackground(.visible, for: .navigationBar) }
         case 3: NavigationStack { list.toolbarColorScheme(.dark, for: .navigationBar).toolbarBackground(.indigo, for: .navigationBar).toolbarBackgroundVisibility(.visible, for: .navigationBar) }
         case 4: NavigationStack { list.navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(.hidden, for: .navigationBar) }
+        case 6: NavigationStack { list.toolbarBackground(.yellow, for: .navigationBar).toolbarBackgroundVisibility(.visible, for: .navigationBar) }
+        case 7: NavigationStack { list.toolbar { ToolbarItem(placement: .bottomBar) { Button("Low") {} } }.navigationBarTitleDisplayMode(.inline).toolbarBackground(.yellow, for: .bottomBar).toolbarBackgroundVisibility(.visible, for: .bottomBar) }
+        case 8: NavigationStack { list.navigationBarTitleDisplayMode(.inline).toolbarColorScheme(.dark, for: .navigationBar) }
+        case 9: NavigationStack { list.navigationBarTitleDisplayMode(.inline).toolbarBackground(.ultraThinMaterial, for: .navigationBar).toolbarBackgroundVisibility(.visible, for: .navigationBar) }
         default: TabView { Tab("One", systemImage: "star") { list.toolbarBackground(.yellow, for: .tabBar).toolbarBackgroundVisibility(.visible, for: .tabBar) }; Tab("Two", systemImage: "heart") { Text("Two") } }
         }
     }

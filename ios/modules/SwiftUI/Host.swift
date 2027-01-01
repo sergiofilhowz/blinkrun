@@ -245,7 +245,10 @@
         canvas.settle()
     }
     func size(_ p: ProposedViewSize) -> CGSize { while renew() {}; return root.box.size(p) }
+    /// What the bar at the top wants the hour and the battery to be written in, once something is under it.
+    var hour: UIStatusBarStyle?
     func paint(into list: DisplayList, scale: CGFloat) {
+        hour = nil
         let pen = Pen(list: list, scale: scale)
         view.seen { Box.drawn { gone(pen); shown.write(pen) } }
     }
@@ -359,6 +362,7 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     }
     private var wanted = false
     open override var prefersStatusBarHidden: Bool { (isViewLoaded ? own.host.said(["statusBarHidden"])["statusBarHidden"]?.first as? Bool : nil) ?? super.prefersStatusBarHidden }
+    open override var preferredStatusBarStyle: UIStatusBarStyle { (isViewLoaded ? own.host.hour : nil) ?? super.preferredStatusBarStyle }
     open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
     open override var keyCommands: [UIKeyCommand]? { let all = (super.keyCommands ?? []) + (isViewLoaded ? own.host.commands : []); return all.isEmpty ? nil : all }
     public var sizingOptions: UIHostingControllerSizingOptions = []

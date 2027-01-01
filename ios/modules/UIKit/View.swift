@@ -406,7 +406,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
             var k: CGFloat = 1
             while t.truncated, k > least { k = max(least, k - 0.02); font = self.font.withSize(self.font.pointSize * k); m.addAttribute(.font, value: font, range: all); t = m.lines(width: r.width, atMost: numberOfLines, font: font) }
         }
-        let px = 1 / max(1, traitCollection.displayScale), y = r.minY + (((r.height - t.size.height) / 2) / px).rounded() * px, color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
+        // One line begins on a whole px.
+        let px = max(1, traitCollection.displayScale), rest = (r.height - t.size.height) / 2, y = r.minY + (numberOfLines == 1 ? (rest * px).rounded() / px : rest), color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
         // A label's own shadow has hard edges.
         let shade = attributedText == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
         if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }

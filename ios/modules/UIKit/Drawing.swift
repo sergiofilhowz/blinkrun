@@ -16,14 +16,14 @@ extension NSAttributedString.Key { @_spi(Modules) public static let heldInk = NS
 
 extension NSAttributedString {
     /// Writes laid out lines, whose top left corner is at `p`. `mode` says what a line that is cut off ends in; `room` is how wide it may be.
+    /// Letters stand on whole px: with `apart` a line is no nearer to the first one than it should be.
     @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, color: CGColor, tint: CGColor? = nil, mode: NSLineBreakMode = .byTruncatingTail, room: CGFloat = .infinity, into list: DisplayList) { write(t, at: p, font: usual, ink: .color(color), tint: tint, mode: mode, room: room, into: list) }
-    @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, ink color: Ink, tint: CGColor? = nil, mode: NSLineBreakMode = .byTruncatingTail, room: CGFloat = .infinity, into list: DisplayList) {
+    @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, ink color: Ink, tint: CGColor? = nil, mode: NSLineBreakMode = .byTruncatingTail, room: CGFloat = .infinity, apart: Bool = false, into list: DisplayList) {
         guard length > 0 else { return }
         let units = Array(string.utf16)
         HeldInk.room = CGRect(origin: p, size: t.size)
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
-            // Letters stand on whole px.
-            let k = max(1, UITraitCollection.current.displayScale), x = p.x + line.x, y = ((p.y + line.baseline) * k).rounded() / k
+            let k = max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
             if n == t.lines.count - 1, t.truncated, mode != .byClipping { cut(t, line, mode, room, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
             write(units, line.range, { t.pens[$0] }, end: line.width, x, y, usual, color, tint, line, into: list)
         }
