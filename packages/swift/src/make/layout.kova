@@ -278,7 +278,17 @@ fn (m: mut Maker)->lay_nominal(type: u32, decl: u32) Layout {
             if as_c != 0 {
                 return m->lay_as_c(type, parts, as_c)
             }
-            return m->lay_fields(type, parts)
+            var l: Layout = m->lay_fields(type, parts)
+            if m.w.attribute_of(d.mods, lang::W_X_VECTOR) != 0 {
+                // `SIMD3<Float>`: as much as the next power of two, and as far apart as that
+                var whole: u32 = 1
+                for whole < l.size {
+                    whole *= 2
+                }
+                l.size = whole
+                l.align = math::min(whole, 16)
+            }
+            return l
         }
         _ => return Layout.empty(type)
     }

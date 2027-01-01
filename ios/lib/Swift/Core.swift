@@ -15,6 +15,7 @@ precedencegroup MultiplicationPrecedence { associativity: left higherThan: Addit
 precedencegroup BitwiseShiftPrecedence { higherThan: MultiplicationPrecedence }
 
 postfix operator ...
+prefix operator .!
 prefix operator ...
 prefix operator ..<
 prefix operator !
@@ -48,6 +49,15 @@ infix operator != : ComparisonPrecedence
 infix operator === : ComparisonPrecedence
 infix operator !== : ComparisonPrecedence
 infix operator ~= : ComparisonPrecedence
+infix operator .< : ComparisonPrecedence
+infix operator .<= : ComparisonPrecedence
+infix operator .> : ComparisonPrecedence
+infix operator .>= : ComparisonPrecedence
+infix operator .== : ComparisonPrecedence
+infix operator .!= : ComparisonPrecedence
+infix operator .& : LogicalConjunctionPrecedence
+infix operator .^ : LogicalDisjunctionPrecedence
+infix operator .| : LogicalDisjunctionPrecedence
 infix operator && : LogicalConjunctionPrecedence
 infix operator || : LogicalDisjunctionPrecedence
 infix operator *= : AssignmentPrecedence
@@ -65,6 +75,9 @@ infix operator &>>= : AssignmentPrecedence
 infix operator &= : AssignmentPrecedence
 infix operator ^= : AssignmentPrecedence
 infix operator |= : AssignmentPrecedence
+infix operator .&= : AssignmentPrecedence
+infix operator .^= : AssignmentPrecedence
+infix operator .|= : AssignmentPrecedence
 
 typealias Void = ()
 typealias AnyClass = AnyObject.Type

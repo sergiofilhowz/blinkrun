@@ -1332,79 +1332,82 @@ pub const W_X_REGEX_LITERAL: u32 = 443
 // `Builtin`
 pub const W_BIG_BUILTIN: u32 = 444
 
+// `_vector`
+pub const W_X_VECTOR: u32 = 445
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 445
+pub const W_OP_ASSIGN: u32 = 446
 
 // `->`
-pub const W_OP_ARROW: u32 = 446
+pub const W_OP_ARROW: u32 = 447
 
 // `<`
-pub const W_OP_LESS: u32 = 447
+pub const W_OP_LESS: u32 = 448
 
 // `>`
-pub const W_OP_GREATER: u32 = 448
+pub const W_OP_GREATER: u32 = 449
 
 // `&`
-pub const W_OP_AMP: u32 = 449
+pub const W_OP_AMP: u32 = 450
 
 // `?`
-pub const W_OP_QUESTION: u32 = 450
+pub const W_OP_QUESTION: u32 = 451
 
 // `!`
-pub const W_OP_BANG: u32 = 451
+pub const W_OP_BANG: u32 = 452
 
 // `.`
-pub const W_OP_DOT: u32 = 452
+pub const W_OP_DOT: u32 = 453
 
 // `*`
-pub const W_OP_STAR: u32 = 453
+pub const W_OP_STAR: u32 = 454
 
 // `-`
-pub const W_OP_MINUS: u32 = 454
+pub const W_OP_MINUS: u32 = 455
 
 // `+`
-pub const W_OP_PLUS: u32 = 455
+pub const W_OP_PLUS: u32 = 456
 
 // `~`
-pub const W_OP_TILDE: u32 = 456
+pub const W_OP_TILDE: u32 = 457
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 457
+pub const W_OP_ELLIPSIS: u32 = 458
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 458
+pub const W_OP_HALF_OPEN: u32 = 459
 
 // `&&`
-pub const W_OP_AND: u32 = 459
+pub const W_OP_AND: u32 = 460
 
 // `||`
-pub const W_OP_OR: u32 = 460
+pub const W_OP_OR: u32 = 461
 
 // `??`
-pub const W_OP_COALESCE: u32 = 461
+pub const W_OP_COALESCE: u32 = 462
 
 // `==`
-pub const W_OP_EQUAL: u32 = 462
+pub const W_OP_EQUAL: u32 = 463
 
 // `~=`
-pub const W_OP_MATCH: u32 = 463
+pub const W_OP_MATCH: u32 = 464
 
 // `/`
-pub const W_OP_SLASH: u32 = 464
+pub const W_OP_SLASH: u32 = 465
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 465
+pub const W_OP_SHIFT_LEFT: u32 = 466
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 466
+pub const W_OP_SHIFT_RIGHT: u32 = 467
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 467
+pub const W_OP_MASK_LEFT: u32 = 468
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 468
+pub const W_OP_MASK_RIGHT: u32 = 469
 
-pub const WORD_COUNT: usize = 468
+pub const WORD_COUNT: usize = 469
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1854,6 +1857,7 @@ const WORDS: [WORD_COUNT]String = [
     "_sides",
     "_regexLiteral",
     "Builtin",
+    "_vector",
     "=",
     "->",
     "<",
