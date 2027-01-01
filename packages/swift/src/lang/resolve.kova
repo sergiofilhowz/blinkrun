@@ -404,6 +404,17 @@ pub fn (w: mut Program)->resolve(node: u32, at: Where) u32 {
     return w->reduce(type, w->generics_of(at.ctx))
 }
 
+// What a generic parameter is where it is given on as it is: a pack all that it has, as
+// `repeat each T`.
+fn (w: mut Program)->own_arg(param: u32) u32 {
+    let type: u32 = w.types->make(Kd.Param, param, [])
+    if (w.decl(param).flags & D_PACK) == 0 {
+        return type
+    }
+    let each: u32 = w.types->make(Kd.Each, type, [])
+    return w.types->make(Kd.Pack, 0, [each])
+}
+
 fn (w: mut Program)->fresh_var() u32 {
     w.vars->push(0)
     return w.types->make(Kd.Var, u32(w.vars.len()) - 1, [])
@@ -448,7 +459,7 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
             if !may_be_value && w.is_value(type) {
                 w->problem(
                     node,
-                    "`${w.name_of(w.decl(w.types.at(type).a).name)}` is a value, and a type is wanted here",
+                    "using value generic `${w.name_of(w.decl(w.types.at(type).a).name)}` here is not allowed",
                 )
                 return T_ERROR
             }
@@ -461,6 +472,14 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                 w.wants_value = true
                 let count: u32 = w->read_type(n.b, at)
                 w.wants_value = false
+                if w.types.kind(count) != Kd.Var && count != T_ERROR && !w.is_value(count) {
+                    let text: String = w->show_type(count)
+                    w->problem(
+                        n.b,
+                        "cannot pass type `${text}` as a value for generic value `count`",
+                    )
+                    return T_ERROR
+                }
                 return w->core_of(W_BIG_INLINE_ARRAY, [count, of])
             }
             return w->array(of)
@@ -537,7 +556,17 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                             }
                         }
                     }
-                    _ => {}
+                    W_ISOLATED => {
+                        if w.whole {
+                            flags |= FUN_ERASED
+                        }
+                    }
+                    _ => {
+                        if w.whole && w.actors.contains(one.a) {
+                            let actor: u32 = w->type_named(one.a, at.ctx, at.file)
+                            flags |= w->actor_bits(actor)
+                        }
+                    }
                 }
             }
             if (flags & FUN_MAIN) != 0 || w.has_attribute(n.b, W_CONCURRENT) {
@@ -558,7 +587,7 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
         Nk.TypeValue => return w->read_type(n.a, at)
         _ => {}
     }
-    w->problem(node, "a type is wanted here")
+    w->problem(node, "type placeholder not allowed here")
     return T_ERROR
 }
 
@@ -697,7 +726,7 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
             more = ": `@Entry` is for extensions of `EnvironmentValues`, `ContainerValues`, "
             more->append("`Transaction` and `FocusedValues`")
         }
-        w->problem(node, "there is no type `${w.name_of(n.a)}` here${more}")
+        w->problem(node, "cannot find type '${w.name_of(n.a)}' in scope${more}")
         return T_ERROR
     }
     return w->apply_name(node, found, 0, n.b, at)
@@ -719,9 +748,9 @@ fn (w: mut Program)->are_values(args: u32, g: u32, around: usize, list: List<u32
             continue
         }
         let text: String = w->show_type(list[i])
-        var said = "`${w.name_of(param.name)}` is a type, and `${text}` a value"
+        var said = "cannot use value type `${text}` for generic argument `${w.name_of(param.name)}`"
         if wanted {
-            said = "`${w.name_of(param.name)}` is a value, and `${text}` a type"
+            said = "cannot pass type `${text}` as a value for generic value `${w.name_of(param.name)}`"
         }
         w->problem(w.p.tree.item(args, i - around), said)
         return false
@@ -806,14 +835,20 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
         // (`Outer.Name(…)` in an expression says nothing of its arguments, even inside of `Name`.)
         if w.is_inside(at.ctx, decl) && !(w.open_holes && base != 0) {
             for i in (total - own_count)..<total {
-                list->push(w.types->make(Kd.Param, w.generics[usize(g)].all[i], []))
+                list->push(w->own_arg(w.generics[usize(g)].all[i]))
             }
         } else if w.open_holes {
-            for _ in (total - own_count)..<total {
+            for i in (total - own_count)..<total {
                 list->push(w->fresh_var())
+                if (w.decl(w.generics[usize(g)].all[i]).flags & D_PACK) != 0 {
+                    w.s.many->push(u32(w.vars.len()) - 1)
+                }
             }
         } else {
-            w->problem(node, "`${w.name_of(d.name)}` wants types in `<…>`")
+            w->problem(
+                node,
+                "reference to generic type '${w.name_of(d.name)}' requires arguments in <...>",
+            )
             return T_ERROR
         }
     }
@@ -943,7 +978,17 @@ fn (w: mut Program)->ask_all(g: u32, of: u32, pack: u32) {
         if r.kind == Rk.Inherits {
             continue
         }
-        let a: u32 = w->reduce(w->substitute(r.a, of, pack, g), g)
+        let a: u32 = w->demanded(r.a, of, pack, g)
+        if w.types.kind(a) == Kd.Pack && r.kind == Rk.Conforms {
+            // `func put<each K>(_ one: Cache<repeat each K>)`
+            for k in 0..<usize(w.types.at(a).count) {
+                let one: u32 = w.one_of(w.types.part(a, k))
+                if w.is_open(one) && !w->satisfies(one, r.b, g) {
+                    w->ask_one(g, one, r.b)
+                }
+            }
+            continue
+        }
         if r.kind == Rk.Same {
             // `func chain<A, B>(_: A, _: B) -> Chain<A, B>`, which wants the same elements of both
             let b: u32 = w->reduce(w->substitute(r.b, of, pack, g), g)
@@ -989,11 +1034,11 @@ pub fn (w: mut Program)->check_written() {
         }
         let r: Requirement = w.generics[usize(one.of)].requirements[which - 1]
         let given: u32 = w->substitute(r.a, one.of, one.pack, g)
-        let text: String = w->show_type(given)
+        let text: String = w->told_type(given)
         match r.kind {
             Rk.Conforms => {
                 let name: String = w.name_of(w.decl(r.b).name)
-                w->problem(one.node, "`${text}` doesn't conform to `${name}`")
+                w->problem(one.node, "type '${text}' does not conform to protocol '${name}'")
             }
             Rk.Same, Rk.Inherits => {
                 let wanted: u32 = w->substitute(r.b, one.of, one.pack, g)
@@ -1057,7 +1102,7 @@ fn (w: mut Program)->outer_args(
     let g: u32 = w->generics_of(w.decl(decl).parent)
     for i in 0..<count {
         // Named through a class below: what that one's superclass has.
-        list->push(w.types->make(Kd.Param, w.generics[usize(g)].all[i], []))
+        list->push(w->own_arg(w.generics[usize(g)].all[i]))
     }
     var from: u32 = w.type_around(at.ctx)
     if around != 0 && w.decl(around).kind == Dk.Protocol {
@@ -1128,8 +1173,8 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
     }
     let found: u32 = w->type_in(base, n.a, at)
     if found == T_ERROR {
-        let of: String = w->show_type(base)
-        w->problem(node, "there is no type `${w.name_of(n.a)}` in `${of}`")
+        let of: String = w->told_whole(base)
+        w->problem(node, "'${w.name_of(n.a)}' is not a member type of ${of}")
         return T_ERROR
     }
     if found != T_VOID {
@@ -1293,7 +1338,7 @@ pub fn (w: mut Program)->own_type(decl: u32) u32 {
         let g: usize = usize(w->generics_of(decl))
         var list = List<u32>.new()
         for i in 0..<w.generics[g].all.len() {
-            list->push(w.types->make(Kd.Param, w.generics[g].all[i], []))
+            list->push(w->own_arg(w.generics[g].all[i]))
         }
         type = w.types->make(Kd.Nominal, decl, list)
     }
@@ -1390,6 +1435,12 @@ fn (w: mut Program)->join_any(found: mut List<u32>, above: mut u32, node: u32, a
             return
         }
         Nk.TypeName => {
+            let hidden: u32 = w->protocol_behind(n, at)
+            if hidden != 0 {
+                found->push(hidden)
+                found->push(0)
+                return
+            }
             if n.b != 0 {
                 let decl: u32 = w->protocol_named(n, at)
                 if decl != 0 {
@@ -1419,6 +1470,23 @@ fn (w: mut Program)->join_any(found: mut List<u32>, above: mut u32, node: u32, a
     }
 }
 
+// `C: Collection` in a type that answers a protocol with an associated type `Collection`: what that
+// is for this type isn't a protocol, so that the one of this name which everybody sees is meant.
+fn (w: mut Program)->protocol_behind(n: Node, at: Where) u32 {
+    if n.c != 0 || n.b != 0 {
+        return 0
+    }
+    let near: u32 = w->type_named(n.a, at.ctx, at.file)
+    if w.decl(near).kind != Dk.Associated {
+        return 0
+    }
+    let found: u32 = w->type_named(n.a, 0, at.file)
+    if w.decl(found).kind == Dk.Protocol {
+        return found
+    }
+    return 0
+}
+
 fn (w: mut Program)->protocol_named(n: Node, at: Where) u32 {
     var found: u32 = 0
     if n.c == 0 {
@@ -1443,7 +1511,7 @@ fn (w: mut Program)->read_some(node: u32, of: u32, at: Where) u32 {
             var list = List<u32>.new()
             list->push(node)
             for i in 0..<w.generics[usize(g)].all.len() {
-                list->push(w.types->make(Kd.Param, w.generics[usize(g)].all[i], []))
+                list->push(w->own_arg(w.generics[usize(g)].all[i]))
             }
             if d.kind == Dk.Missing {
                 return T_ERROR

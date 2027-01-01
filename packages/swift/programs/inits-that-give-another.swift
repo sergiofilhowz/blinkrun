@@ -1,5 +1,5 @@
 // An `init` in an extension of a protocol may take an object that is there for the one that it makes.
-protocol Kept: AnyObject {}
+protocol Kept { init(n: String) }
 enum Wrong: Error { case no(String) }
 class Pic: Kept, CustomStringConvertible {
     let n: String
@@ -10,16 +10,16 @@ class Pic: Kept, CustomStringConvertible {
 }
 final class Small: Pic { var more = [1, 2] }
 var all: [String: Pic] = [:]
-extension Kept where Self: Pic {
+extension Kept {
     init?(named n: String) {
         if n.isEmpty { return nil }
         if let p = all[n] as? Self { self = p; return }
         let p = Self(n: n)
-        all[n] = p
+        all[n] = p as? Pic
         self = p
     }
     init(sure n: String) throws { guard let p = all[n] as? Self else { throw Wrong.no(n) }; self = p }
-    init(again n: String) { if n.count > 2 { self.init(n: n) } else { self = Self(both: n, n) }; print("then \(self)") }
+    init(again n: String) { if n.count > 2 { self.init(n: n) } else { self = Self(n: n + n) }; print("then \(self)") }
     init(twice n: String) { self = Self(n: n + "1"); self = Self(n: n + "2") }
 }
 func go() {

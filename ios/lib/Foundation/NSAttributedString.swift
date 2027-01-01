@@ -199,7 +199,7 @@ final class WordsOfText: NSMutableString, @unchecked Sendable {
     required init?(coder: NSCoder) { nil }
     required init(string: String) { text = NSMutableAttributedString(string: string); super.init(string: string) }
     required init(capacity: Int) { text = NSMutableAttributedString(); super.init(capacity: capacity) }
-    required convenience init(stringLiteral s: String) { self.init(string: s) }
+    required convenience init(stringLiteral s: StaticString) { self.init(string: s.description) }
     override func replaceCharacters(in r: NSRange, with s: String) { text.replaceCharacters(in: r, with: s); super.replaceCharacters(in: r, with: s) }
     override func append(_ s: String) { replaceCharacters(in: NSRange(location: length, length: 0), with: s) }
     override func appendFormat(_ f: String, _ args: any CVarArg...) { append(String(format: f, arguments: args)) }

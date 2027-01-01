@@ -42,6 +42,21 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
             count += w->check_inner(inner)
         }
     }
+    // The statements of the file that is the program
+    for i in 0..<w.files.len() {
+        if w.files[i].main && modules.contains(w.files[i].module) {
+            w->main_function()
+            count += 1
+            for w.inner.len() > 0 {
+                let inner: u32 = w.inner->pop() ?? 0
+                count += w->check_inner(inner)
+            }
+            break
+        }
+    }
+    w->check_crossings()
+    w->check_vows(modules)
+    w->check_since(modules)
     return count
 }
 
@@ -113,7 +128,7 @@ fn (w: mut Program)->check_repeat(id: u32) {
     var at: u32 = d.next
     for at != 0 {
         if w->repeats(at, id) {
-            w->problem(d.node, "invalid redeclaration of `${w.name_of(d.name)}`")
+            w->problem(d.node, "invalid redeclaration of '${w->told_name(id)}'")
             return
         }
         at = w.decl(at).next
@@ -133,7 +148,7 @@ fn (w: mut Program)->check_repeat(id: u32) {
             if w.node(w.decl(at).node).at > w.node(later).at {
                 later = w.decl(at).node
             }
-            w->problem(later, "invalid redeclaration of `${w.name_of(d.name)}`")
+            w->problem(later, "invalid redeclaration of '${w->told_name(id)}'")
             return
         }
         at = w.decl(at).next
@@ -358,7 +373,7 @@ fn (w: mut Program)->check_names(names: mut List<u32>) {
         let name: u32 = w.named_by(names[i])
         for j in 0..<i {
             if name != 0 && name != W_WILD && w.named_by(names[j]) == name {
-                w->problem(names[i], "invalid redeclaration of `${w.name_of(name)}`")
+                w->problem(names[i], "invalid redeclaration of '${w.name_of(name)}'")
                 break
             }
         }
@@ -431,7 +446,7 @@ fn (w: mut Program)->check_block(list: u32) {
             let name: u32 = w.node(names[k]).a
             for j in 0..<k {
                 if name != W_WILD && w.node(names[j]).a == name && w.same_here(names[j], names[k]) {
-                    w->problem(names[k], "invalid redeclaration of `${w.name_of(name)}`")
+                    w->problem(names[k], "invalid redeclaration of '${w.name_of(name)}'")
                     break
                 }
             }

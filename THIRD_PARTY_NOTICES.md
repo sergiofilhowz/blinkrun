@@ -25,6 +25,7 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | fdlibm, © Sun Microsystems | `packages/jslib/src/fdlibm/fdlibm.kova` | [its own](#fdlibm) |
 | [Skia](https://skia.org) | Filling, strokes, blending, filters and noise: `packages/gfx/src`, `packages/paint` | [BSD-3-Clause](#skia) |
 | [FreeType](https://freetype.org) | The autohinter and its data (`packages/gfx/src/autofit`), the hinter of CFF fonts, by Adobe (`packages/gfx/src/sfnt/cff_hints.kova`) | [FreeType](#freetype) |
+| Adobe's [glyph list](https://github.com/adobe-type-tools/agl-aglfn) and its measures of the 14 fonts that every reader of PDF has | Names, codes and widths of letters in files of PDF, rewritten as Swift: `ios/modules/CoreGraphics/PDFNames.swift` | [BSD-3-Clause, and its own](#adobe) |
 | [Skrifa](https://github.com/googlefonts/fontations) | The interpreter for the instructions of TrueType: `packages/gfx/src/sfnt/bytecode.kova` | [MIT](#skrifa) |
 | [HarfBuzz](https://github.com/harfbuzz/harfbuzz) | The joining of Arabic letters and the order of shaping: `packages/gfx/src/shape` | [Old MIT](#harfbuzz) |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | WebP: `packages/gfx/src/codec/webp*.kova` | [BSD-3-Clause](#libwebp) |
@@ -38,6 +39,7 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | Standards of the [W3C](https://www.w3.org), SVG's reference code for `feTurbulence` among them | Interfaces in `packages/web/src/idl_*.kova`, `packages/gfx/src/noise.kova` | [W3C](#w3c) |
 | Standards of the [WHATWG](https://whatwg.org), and [web-platform-tests](https://github.com/web-platform-tests/wpt), which has the interfaces of all | Interfaces in `packages/web/src/idl_*.kova`, names of characters in `packages/dom/src/html/entities.kova`, labels of encodings in `packages/charset` | [BSD-3-Clause](#whatwg-and-web-platform-tests) |
 | [Inter](https://github.com/rsms/inter), © 2020 The Inter Project Authors, and [Geist Mono](https://github.com/vercel/geist-font), © 2024 The Geist Project Authors | The letters that stand in for an iPhone's own, unchanged as Google Fonts has them: `packages/ios/fonts` | [OFL 1.1](#sil-open-font-license) |
+| [Swift](https://github.com/swiftlang/swift) 6.4, © 2014-2026 Apple Inc. and the Swift project authors | The words in which the compiler refuses a program, and the rules of who may use what of an actor, which follow `lib/Sema/TypeCheckConcurrency.cpp`: `packages/swift/src/lang` | [Apache 2.0 with the Runtime Library Exception](#apache-license-20) |
 | [Node.js](https://nodejs.org) | Its modules are written anew; messages, codes and the layout of `util.inspect` are its own: `packages/play/lib/node` | [MIT](#nodejs) |
 
 ### LGPL
@@ -78,7 +80,7 @@ What Kova 0.3 puts into the programs it builds, as its own `THIRD_PARTY_NOTICES.
 
 ## Apache License 2.0
 
-For Playwright and Puppeteer, diff-match-patch, Kova, HACL\*, fiat-crypto and mlkem-native.
+For Playwright and Puppeteer, diff-match-patch, Kova, Swift, HACL\*, fiat-crypto and mlkem-native.
 
 ```text
                                  Apache License
@@ -299,6 +301,13 @@ conflicts with the conditions of the GPLv2, you may retroactively and
 prospectively choose to deem waived or otherwise exclude such Section(s) of
 the License, but only in their entirety and only with respect to the Combined
 Software.
+
+---- Runtime Library Exception to the Apache 2.0 License, for Swift ----
+
+As an exception, if you use this Software to compile your source code and
+portions of this Software are embedded into the binary product as a result,
+you may redistribute such product without providing attribution as would
+otherwise be required by Sections 4(a), 4(b) and 4(d) of the License.
 ```
 
 ## GNU Lesser General Public License 2.1
@@ -1495,6 +1504,48 @@ have read and understood the terms and conditions of the
 FreeType Project License as well as those provided in this section,
 and you accept them fully.
 ```
+
+## Adobe
+
+The glyph list (`glyphlist.txt`, `aglfn.txt`, `zapfdingbats.txt`), Copyright 2002-2019 Adobe (http://www.adobe.com/):
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+Neither the name of Adobe nor the names of its contributors may be
+used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The measures of the fonts (AFM), Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All Rights Reserved. Only the widths of
+letters are kept, in another form:
+
+This file and the 14 PostScript(R) AFM files it accompanies may be used, copied, 
+and distributed for any purpose and without charge, with or without modification, 
+provided that all copyright notices are retained; that the AFM files are not 
+distributed without this file; that all modifications to this file or any of 
+the AFM files are prominently noted in the modified file(s); and that this 
+paragraph is not modified. Adobe Systems has no responsibility or obligation 
+to support the use of the AFM files.
 
 ## Skrifa
 

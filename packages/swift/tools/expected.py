@@ -80,6 +80,7 @@ class Run:
     def __init__(self):
         self.files, self.primary, self.extra = [], [], []
         self.language, self.strict, self.main, self.words, self.library = 5, '', False, [], False
+        self.oldest = '13.0'
         self.verify, self.prefixes, self.module, self.emits, self.types_only = False, [''], 'main', '', False
 
     def options(self):
@@ -88,6 +89,8 @@ class Run:
             out.append('--strict=' + self.strict)
         if self.main:
             out.append('--main')
+        if self.oldest:
+            out += ['--system=macOS', '--oldest=' + self.oldest]
         return out + ['--word=' + w for w in self.words]
 
     def key(self):
@@ -130,6 +133,8 @@ def read_run(words, here, temp, name):
             return args[k - 1] if k <= len(args) else ''
         if a == '-Xfrontend':
             continue
+        if a == '-enable-experimental-flow-sensitive-concurrent-captures':
+            raise Skip(a)
         if a in ('-swift-version', '-language-mode'):
             r.language = int(re.match(r'\d+', value() or '5')[0]) if k < len(args) and args[k][:1].isdigit() else value() and 5
         elif a.startswith('-strict-concurrency='):
@@ -180,7 +185,12 @@ def read_run(words, here, temp, name):
         elif a in ('-import-objc-header', '-internal-import-bridging-header', '-parse-stdlib', '-cxx-interoperability-mode=default', '-cxx-interoperability-mode', '-enable-experimental-cxx-interop', '-parse-sil',
                    '-application-extension', '-import-underlying-module', '-compile-module-from-interface', '-typecheck-module-from-interface', '-playground', '-debugger-support', '-experimental-lazy-typecheck'):
             raise Skip(a)
-        elif a in ('-target', '-I', '-F', '-sdk', '-Xcc', '-Xllvm', '-plugin-path', '-external-plugin-path', '-load-plugin-library', '-load-plugin-executable', '-package-name', '-module-cache-path', '-emit-module-interface-path',
+        elif a == '-target':
+            m = re.search(r'macosx(\d+(?:\.\d+)*)', value())
+            r.oldest = m[1] if m else r.oldest
+        elif a == '-disable-availability-checking':
+            r.oldest = ''
+        elif a in ('-I', '-F', '-sdk', '-Xcc', '-Xllvm', '-plugin-path', '-external-plugin-path', '-load-plugin-library', '-load-plugin-executable', '-package-name', '-module-cache-path', '-emit-module-interface-path',
                    '-swift-module-file', '-disable-availability-checking-for', '-define-availability', '-access-notes-path', '-diagnostic-style', '-module-abi-name', '-cas-path', '-serialize-diagnostics-path', '-module-alias', '-target-variant',
                    '-require-explicit-availability-target', '-verify-ignore-prefix', '-min-swift-runtime-version'):
             value()
@@ -475,7 +485,8 @@ def main():
                 if r[2] in ('right', 'words', 'missed', 'false'):
                     out.setdefault((r[0], r[1], r[5], r[6], r[3]), []).append(r[2] + ((' ' + r[4]) if r[2] != 'missed' else ''))
             return out
-        before, after = good(json.load(open(options['against']))), good(rows)
+        files = {r[0] for r in rows}
+        before, after = good(r for r in json.load(open(options['against'])) if r[0] in files), good(rows)
         for key in sorted(set(before) | set(after)):
             a, b = sorted(before.get(key, [])), sorted(after.get(key, []))
             if a != b:

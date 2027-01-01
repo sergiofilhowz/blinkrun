@@ -519,6 +519,8 @@ class Padded: Around {
 /// Another view behind or before one, which alone says the size.
 final class Layered: Around {
     let other: [Box], front: Bool, alignment: Alignment, wide: Edge.Set
+    /// Around a section of a list: what lies under each of its rows.
+    var ofRows: [ObjectIdentifier: [Box]] = [:]
     init(_ other: [Box], front: Bool, _ a: Alignment, wide: Edge.Set = [], _ own: Box, _ n: Node) { (self.other, self.front, alignment, self.wide) = (other, front, a, wide); super.init(own, n) }
     override var inside: [Box] { front ? [own] + other : other + [own] }
     /// What lies over or under something in a stack is in that stack, too: a line in it stands or lies like the stack's own.

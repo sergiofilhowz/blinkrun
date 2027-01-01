@@ -116,6 +116,9 @@ fn (m: mut Maker)->place_of(node: u32) Val {
     match n.kind {
         lang::Nk.Paren, lang::Nk.Await => return m->place_of(n.a)
         lang::Nk.Try, lang::Nk.Marked => {
+            if n.kind == lang::Nk.Marked && n.a == lang::W_EACH && m.each.whole != 0 {
+                return m->place_of_each(n.b)
+            }
             if n.kind == lang::Nk.Marked || n.a == 0 {
                 return m->place_of(n.b)
             }
@@ -175,6 +178,21 @@ fn (m: mut Maker)->place_of(node: u32) Val {
         return v
     }
     return m->in_memory(v)
+}
+
+// `&(each x)`: where one part of the tuple `x` is
+fn (m: mut Maker)->place_of_each(node: u32) Val {
+    let now: Each = m.each
+    let pack: u32 = m.frames[m.at].pack
+    m.frames[m.at].pack = now.whole
+    m.each = Each{ whole: 0, at: 0, count: 0 }
+    let all: Val = m->in_memory(m->place_of(node))
+    m.frames[m.at].pack = pack
+    m.each = now
+    if now.count == 1 {
+        return all
+    }
+    return m->part_number(all, now.at)
 }
 
 fn (m: mut Maker)->place_forced(node: u32, place: Val) Val {
@@ -489,6 +507,7 @@ fn (m: mut Maker)->modifies(r: Request) bool {
 
 // Begins to do what an accessor says in the function that uses it: the frame of that.
 fn (m: mut Maker)->open_accessor(r: Request, args: []Val, self: Val) usize {
+    m->prepare(r.decl)
     let at: usize = m.at
     var kept = List<Val>.new()
     for one in args {
@@ -1367,7 +1386,7 @@ fn (m: mut Maker)->global_place(decl: u32) Val {
         return m->c_place(decl, c_name)
     }
     let at: u64 = m->global_at(decl)
-    if raw::get64(at) != 1 && !m.w.is_main(decl) {
+    if (m.tells || raw::get64(at) != 1) && !m.w.is_main(decl) {
         let ready: u32 = m.c->label()
         let first: u32 = m.c->label()
         let state: u32 = m.c->load(code::AS_64, m.c->number(i64(at)), 0)

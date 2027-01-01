@@ -183,7 +183,7 @@ fn (w: mut Program)->check_parts(who: Debtor, protocol: u32) {
     var keys = List<u32>.new()
     if codes {
         var made = ""
-        keys = w.keys_of(who.decl, mut made)
+        keys = w->keys_of(who.decl, mut made)
         for key in keys {
             if w.field_named(who.decl, key) == 0 && !w->keeps_above(who, key) {
                 w->owes(who, protocol, "it keeps no `${w.name_of(key)}`, which is among its keys")
@@ -195,7 +195,11 @@ fn (w: mut Program)->check_parts(who: Debtor, protocol: u32) {
         let one: u32 = w.nominals[info].fields[i]
         let f: Decl = w.decl(one)
         let text: String = w.name_of(f.name).clone()
-        if codes && !keys.contains(f.name) {
+        var key: u32 = f.name
+        if codes && (f.flags & D_TRACKED) != 0 {
+            key = w->name_untold(one)
+        }
+        if codes && !keys.contains(key) {
             if kind == W_BIG_DECODABLE && !w.has_value(one) && (f.flags & D_LAZY) == 0 {
                 w->owes(who, protocol, "its `${text}` has neither a key nor a value")
                 return
@@ -442,7 +446,7 @@ fn (w: mut Program)->asked_type(who: Debtor, ask: u32, g: u32) u32 {
     var args = List<u32>.new()
     args->push(who.type)
     for i in 1..<w.generics[usize(of)].all.len() {
-        args->push(w.types->make(Kd.Param, w.generics[usize(of)].all[i], []))
+        args->push(w->own_arg(w.generics[usize(of)].all[i]))
     }
     let pack: u32 = w.types->make(Kd.Pack, 0, args)
     return w->reduce(w->substitute_self(type, of, pack, g, who.type), g)
@@ -527,7 +531,8 @@ fn (w: mut Program)->has_type_of(who: Debtor, one: u32, ask: u32, holder: u32) b
         args->push(w->new_var(0))
     }
     let pack: u32 = w.types->make(Kd.Pack, 0, args)
-    let given: u32 = w->clear(w->substitute_self(p, of, pack, g, who.type))
+    // What the protocol says to be the same type goes by one name on both sides.
+    let given: u32 = w->clear(w->reduce(w->substitute_self(p, of, pack, g, who.type), g))
     if of > NO_GENERICS && w.generics[usize(of)].owner == one {
         w->ask_requirements(of, pack, 0)
     }

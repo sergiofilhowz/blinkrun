@@ -40,6 +40,9 @@ import CoreGraphics
     public init(frame: CGRect) {
         layer = (Self.layerClass as! CALayer.Type).init()
         super.init()
+        begins(frame)
+    }
+    private func begins(_ frame: CGRect) {
         layer.isOpaque = !(self is UILabel)
         layer.delegate = self
         layer.frame = frame
@@ -47,7 +50,12 @@ import CoreGraphics
         layer.setNeedsDisplay()
     }
     public override convenience init() { self.init(frame: .zero) }
-    public required init?(coder: NSCoder) { unready("a view out of a nib") }
+    public required init?(coder: NSCoder) {
+        layer = (Self.layerClass as! CALayer.Type).init()
+        super.init()
+        begins(.zero)
+        coder.nib?.read(self)
+    }
 
     // MARK: Place
     open var frame: CGRect { get { layer.frame } set { let old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.frame = newValue; sized(from: old) } }
@@ -136,6 +144,7 @@ import CoreGraphics
         guard inWindow !== new else { return }
         willMove(toWindow: new)
         inWindow = new
+        if new != nil { Stamps.press(self) }
         for one in subviews { one.enter(new) }
         didMoveToWindow()
         controller?.moved(in: new != nil)
@@ -157,8 +166,9 @@ import CoreGraphics
     open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() }; changed(\UIView.isHidden, from: old, to: newValue) } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
-    open var backgroundColor: UIColor? { didSet { if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
+    open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
     private var ownTint: UIColor?
+    final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
@@ -443,7 +453,7 @@ import CoreGraphics
 
     /// What moves only when its layer is told so by `Motion`.
     open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
-        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event) else { return NSNull() }
+        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event, on: layer) else { return NSNull() }
         return a
     }
     public class func performWithoutAnimation(_ actions: () -> Void) { let was = areAnimationsEnabled; areAnimationsEnabled = false; actions(); areAnimationsEnabled = was }
@@ -552,7 +562,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     /// The one whose time it is
     private var now: UIImage? { runs.flatMap { r in frames.map { $0[min($0.count - 1, Int(((Frame.time - r.at) / lasts).truncatingRemainder(dividingBy: 1) * Double($0.count) + 1e-6))] } } }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var shown: UIImage? { if let now, animationImages != nil { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
     open override var intrinsicContentSize: CGSize { shown.map(Self.room) ?? super.intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
@@ -568,6 +578,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 @_foreign public nonisolated enum UIBaselineAdjustment: Int, Sendable { case alignBaselines, alignCenters, none }
 @_foreign public nonisolated enum UILabelVibrancy: Int, Sendable { case none, automatic }
 @MainActor @preconcurrency open class UILabel: UIView {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     /// One of them is there: words that an app gave a look of their own, or plain ones.
     private var plain: String?, rich: NSAttributedString?
     open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; (plain, rich) = (newValue, nil); resized() } }
@@ -690,7 +702,7 @@ extension UIFont {
     open var effect: UIVisualEffect? { didSet { setNeedsDisplay() } }
     public let contentView = UIView()
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); coder.nib?.read(self) }
     open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, n = min(layer.cornerRadius, bounds.width / 2, bounds.height / 2)

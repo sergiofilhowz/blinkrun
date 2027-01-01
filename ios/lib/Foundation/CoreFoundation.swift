@@ -100,7 +100,7 @@ public func CFLocaleCopyPreferredLanguages() -> CFArray! { Locale.preferredLangu
 public func CFStringIsHyphenationAvailableForLocale(_ l: CFLocale!) -> Bool { _native_hyphen_cuts([0x61], l.localeIdentifier) != nil }
 public typealias UTF32Char = UInt32
 /// The last place before `at` where its word may be cut; what is outside of `limit` is no part of the word.
-public func CFStringGetHyphenationLocationBeforeIndex(_ s: CFString!, _ at: CFIndex, _ limit: CFRange, _ options: CFOptionFlags, _ l: CFLocale!, _ sign: UnsafeMutablePointer<UTF32Char>!) -> CFIndex {
+public func CFStringGetHyphenationLocationBeforeIndex(_ s: CFString!, _ at: CFIndex, _ limit: CFRange, _ options: CFOptionFlags, _ l: CFLocale!, _ sign: UnsafeMutablePointer<UInt32>!) -> CFIndex {
     let end = min(s.length, limit.location + limit.length)
     guard at > limit.location, at <= end else { return kCFNotFound }
     func apart(_ i: Int) -> Bool { let c = s.character(at: i); return c == 0x20 || c == 0xA0 || (9...13).contains(c) || c == 0x2028 || c == 0x2029 || c == 0x3000 }
