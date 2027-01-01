@@ -386,6 +386,26 @@ fn (a: mut Asm)->vex(map: u8, reg: u8, rm: u8) {
     a->byte(0x79)
 }
 
+// vfmadd231ss and sd, FMA, which a machine with BMI has too: to += x * y
+pub fn (a: mut Asm)->fused(w: u8, to: u8, x: u8, y: u8) {
+    var second: u8 = 0x42
+    if to < 8 {
+        second |= 0x80
+    }
+    if y < 8 {
+        second |= 0x20
+    }
+    var third: u8 = ((15 - x) << 3) | 1
+    if w == AS_F64 {
+        third |= 0x80
+    }
+    a->byte(0xC4)
+    a->byte(second)
+    a->byte(third)
+    a->byte(0xB9)
+    a->byte(0xC0 | ((to & 7) << 3) | (y & 7))
+}
+
 pub fn (a: mut Asm)->clear_real(to: u8) {
     a->rr(0, false, 0x570F, to, to, false)
 }
