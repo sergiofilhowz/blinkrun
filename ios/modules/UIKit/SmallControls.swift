@@ -107,7 +107,7 @@ import CoreGraphics
     }
 }
 
-/// The round well that shows a colour. Pressed, Apple's brings its colours, which ours has not.
+/// The round well that shows a colour. Pressed, it brings the system's screen for one.
 @MainActor @preconcurrency open class UIColorWell: UIControl {
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -116,7 +116,16 @@ import CoreGraphics
     open override var intrinsicContentSize: CGSize { CGSize(width: 28, height: 28) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { Looks.well(into: list, in: bounds, Looks.ink(selectedColor ?? .clear, traitCollection), traitCollection) }
-    open override func endTracking(_ t: UITouch?, with event: UIEvent?) { if isTouchInside { unready("the colours that a UIColorWell brings") } }
+    open override func endTracking(_ t: UITouch?, with event: UIEvent?) { if isTouchInside { opens() } }
+    open override func accessibilityActivate() -> Bool { opens(); return true }
+    open var supportsEyedropper = true, maximumLinearExposure: CGFloat = 1
+    private func opens() {
+        let c = UIColorPickerViewController()
+        (c.title, c.supportsAlpha, c.supportsEyedropper, c.maximumLinearExposure) = (title, supportsAlpha, supportsEyedropper, maximumLinearExposure)
+        if let selectedColor { c.selectedColor = selectedColor }
+        c.chose = { [weak self] in self?.selectedColor = $0; self?.sendActions(for: .valueChanged) }
+        c.opens(in: window)
+    }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Color", selectedColor?.accessibilityName, .button) }
 }
 

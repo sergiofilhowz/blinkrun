@@ -1,0 +1,44 @@
+// The letters of a syllable of Khmer in the order they stand in: what is before goes to the start.
+fn (l: FaceLayout).order_khmer(buf: mut Buffer, plan: usize, broken: bool) {
+    if broken {
+        buf->add_circles(AT_END)
+    }
+    let has: u32 = l.plans[plan].has
+    var start: usize = 0
+    for start < buf.info.len() {
+        let end: usize = buf.syllable_end(start)
+        if (buf.info[start].syllable() & 15) != IS_OTHER {
+            buf->order_khmer_syllable(has, start, end)
+        }
+        start = end
+    }
+}
+
+fn (buf: mut Buffer)->order_khmer_syllable(has: u32, start: usize, end: usize) {
+    for i in mut buf.info[(start + 1)..<end] {
+        i.mask |= has & (MASK_BELOW | MASK_ABOVE | MASK_POST)
+    }
+    var coengs: u32 = 0
+    for i in (start + 1)..<end {
+        let kind: u8 = buf.info[i].class
+        if kind == IS_HALANT && coengs <= 2 && i + 1 < end {
+            coengs += 1
+            if buf.info[i + 1].class != IS_RA {
+                continue
+            }
+            // A ro below its letter is before all of it.
+            buf.info[i].mask |= has & MASK_PREF
+            buf.info[i + 1].mask |= has & MASK_PREF
+            buf->merge_clusters(start, i + 2)
+            buf->carry(i, start)
+            buf->carry(i + 1, start + 1)
+            for after in mut buf.info[(i + 2)..<end] {
+                after.mask |= has & MASK_AFTER_RO
+            }
+            coengs = 2
+        } else if kind == IS_SIGN_BEFORE {
+            buf->merge_clusters(start, i + 1)
+            buf->carry(i, start)
+        }
+    }
+}

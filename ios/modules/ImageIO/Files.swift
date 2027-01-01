@@ -8,6 +8,17 @@ private func little(_ n: Int, _ count: Int = 4) -> [UInt8] { (0..<count).map { U
 /// One picture with all that is to be said of it.
 struct Shown {
     var image: CGImage, looks: [String: Any]
+    /// What the numbers of its colours mean, where that isn't sRGB, and whether they are greys.
+    var space: CGColorSpace?, isGray = false
+    init(image: CGImage, looks: [String: Any]) { (self.image, self.looks) = (image, looks) }
+    /// With 8 bits for each colour as they are: a file says what they mean, and nothing is made into sRGB.
+    var kept: Shown {
+        guard let s = image.colorSpace, s.numberOfComponents != 4, s.model == .rgb || s.model == .monochrome, !image.isMask, s.model == .monochrome || Samples.profile(s) != nil else { return self }
+        var o = self
+        if image.bitsPerComponent == 8, s.model == .rgb { o.image = image.copy(colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) ?? image } else if let all = Samples(image) { o.image = all.coarse } else { return self }
+        (o.space, o.isGray) = (s.model == .monochrome || Samples.profile(s) != nil ? s : nil, s.model == .monochrome)
+        return o
+    }
     func said(_ k: String) -> [String: Any] { Notes.said(looks[k]) }
     var isClear: Bool { ![CGImageAlphaInfo.none, .noneSkipLast, .noneSkipFirst].contains(image.alphaInfo) }
     var turned: Int? { (number(looks["Orientation"]) ?? number(said("{TIFF}")["Orientation"])).map { Int($0) } }
@@ -20,7 +31,7 @@ struct Shown {
         if own, let d = dense { (t["XResolution"], t["YResolution"], t["ResolutionUnit"]) = (d.x, d.y, 2) }
         let a = said("{IPTC}")
         if let w = a["Caption/Abstract"], t["ImageDescription"] == nil { t["ImageDescription"] = w }
-        (e["ColorSpace"], e["PixelXDimension"], e["PixelYDimension"]) = (1, image.width, image.height)
+        (e["ColorSpace"], e["PixelXDimension"], e["PixelYDimension"]) = (space == nil ? 1 : nil, image.width, image.height)
         return (t, e, said("{GPS}"))
     }
     /// What agencies are told, with what the camera said of the same.
@@ -42,21 +53,75 @@ struct Shown {
     }
 }
 
+/// The samples of a picture as it has them, from 0 to 1, the opacity last, by which the others are multiplied.
+struct Samples {
+    var all: [Float], parts: Int, isClear: Bool, deep: Int, isFloat: Bool, width: Int, height: Int
+    /// What a file says of colours that aren't those of sRGB.
+    static func profile(_ s: CGColorSpace) -> [UInt8]? {
+        if ["kCGColorSpaceSRGB", "kCGColorSpaceExtendedSRGB", "kCGColorSpaceDeviceRGB"].contains(s.name as String? ?? "") { return nil }
+        return s.packed
+    }
+    init?(_ i: CGImage) {
+        let b = i.bitsPerComponent, n = i.colorSpace?.numberOfComponents ?? 0, info = i.bitmapInfo, each = b / 8, px = i.bitsPerPixel / 8, a = i.alphaInfo
+        guard n == 1 || n == 3, [8, 16, 32].contains(b), i.decode == nil, !i.isMask, let d = i.dataProvider?.data as Data? else { return nil }
+        let small = [0x1000, 0x2000].contains(info.rawValue & 0x7000), turned = b == 8 && small, first = [.first, .premultipliedFirst, .noneSkipFirst].contains(a) ? 1 : 0, most = Float((1 << min(b, 24)) - 1), isFloat = info.contains(.floatComponents), clear = [.first, .last, .premultipliedFirst, .premultipliedLast].contains(a), times = a == .first || a == .last
+        (width, height, deep, isClear) = (i.width, i.height, b, clear); self.isFloat = isFloat
+        let parts = n + (clear ? 1 : 0)
+        var out = [Float](repeating: 0, count: width * height * parts), o = 0
+        d.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
+            func sample(_ at: Int, _ k: Int) -> Float {
+                if b == 8 { return Float(p[at + (turned ? px - 1 - k : k)]) / most }
+                var v = 0
+                for j in 0..<each { v = v << 8 | Int(p[at + k * each + (small ? each - 1 - j : j)]) }
+                return !isFloat ? Float(v) / (b == 16 ? most : 4_294_967_295) : b == 16 ? Float(Float16(bitPattern: UInt16(v))) : Float(bitPattern: UInt32(v))
+            }
+            for y in 0..<i.height { for x in 0..<i.width {
+                let at = y * i.bytesPerRow + x * px, over = clear ? sample(at, first == 1 ? 0 : n) : 1
+                for k in 0..<n { out[o + k] = sample(at, first + k) * (times ? over : 1) }
+                if clear { out[o + n] = over }
+                o += parts
+            } }
+        }
+        (all, self.parts) = (out, parts)
+    }
+    /// Colours that aren't multiplied by the opacity.
+    var apart: [Float] {
+        guard isClear else { return all }
+        var o = all
+        for i in stride(from: 0, to: o.count, by: parts) { let a = o[i + parts - 1]; if a > 0 { for k in 0..<parts - 1 { o[i + k] /= a } } }
+        return o
+    }
+    static func whole(_ v: [Float], _ deep: Int) -> [UInt8] {
+        if deep == 8 { return v.map { UInt8(min(255, max(0, ($0 * 255).rounded()))) } }
+        return v.flatMap { let n = UInt16(min(65535, max(0, ($0 * 65535).rounded()))); return [UInt8(n >> 8), UInt8(n & 255)] }
+    }
+    /// The same with 8 bits each, where greys are three times the same.
+    var coarse: CGImage {
+        let v = Samples.whole(all, 8), n = parts - (isClear ? 1 : 0)
+        var o: [UInt8] = []
+        o.reserveCapacity(width * height * 4)
+        for i in stride(from: 0, to: v.count, by: parts) { o += n == 1 ? [v[i], v[i], v[i]] : [v[i], v[i + 1], v[i + 2]]; o.append(isClear ? v[i + n] : 255) }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: (isClear ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast).rawValue), provider: CGDataProvider(data: Data(o) as CFData)!, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
+    }
+}
+
 enum Files {
     static func jpeg(_ s: Shown) -> Data {
-        // Steps that grow with how little is asked for; the shapes of the two tables are always the same.
-        let q = max(0, min(1, number(s.looks["kCGImageDestinationLossyCompressionQuality"]) ?? 0.75)), known: [(Double, Double)] = [(0, 4), (0.25, 2.7), (0.5, 0.8), (0.75, 0.28), (0.8, 0.23), (1, 0.01)]
-        let i = max(1, known.firstIndex { q <= $0.0 }!), (a, b) = (known[i - 1], known[i]), k = a.1 + (b.1 - a.1) * (q - a.0) / (b.0 - a.0)
+        let s = s.kept
+        // Two tables that are always the same, and by how much they count for each twentieth of quality.
+        let q = max(0, min(1, number(s.looks["kCGImageDestinationLossyCompressionQuality"]) ?? 0.75))
+        let much = [1, 0.9959, 0.969, 0.9025, 0.7955, 0.6666, 0.5367, 0.4214, 0.3265, 0.2553, 0.2002, 0.1582, 0.1265, 0.1008, 0.0831, 0.0692, 0.058, 0.0483, 0.0403, 0.03525, 0.004], i = min(19, Int(q * 20)), k = much[i] + (much[i + 1] - much[i]) * (q * 20 - Double(i))
         func table(_ t: [Double]) -> [UInt8] { t.map { UInt8(max(1, min(255, ($0 * k).rounded()))) } }
-        let steps: [Double] = [7, 7, 12, 17, 23, 29, 35, 42, 49, 55, 55, 55, 55], light = (0..<64).map { steps[max(1, $0 / 8) + max(1, $0 % 8) - 2] }
-        var color = [Double](repeating: 57.5, count: 64)
-        for (at, v) in [(0, 8.5), (1, 9), (2, 14), (3, 24), (8, 9), (9, 13), (10, 13), (11, 39), (16, 14), (17, 13), (18, 32), (24, 24), (25, 39)] { color[at] = v }
-        let file = [UInt8](Painter.jpeg(s.flat, light: table(light), color: table(color))), n = s.notes(own: false), d = s.dense.map { (Int($0.x), Int($0.y)) } ?? (72, 72), agency = Notes.agency(s.agency(times: true))
+        let steps: [Double] = [28, 28, 48, 68, 92, 116, 140, 168, 196, 220, 220, 220, 220], light = (0..<64).map { steps[max(1, $0 / 8) + max(1, $0 % 8) - 2] }
+        var color = [Double](repeating: 230, count: 64)
+        for (at, v) in [(0, 34.0), (1, 36), (2, 56), (3, 96), (8, 36), (9, 52), (10, 52), (11, 156), (16, 56), (17, 52), (18, 128), (24, 96), (25, 156)] { color[at] = v }
+        let file = [UInt8](Painter.jpeg(s.flat, light: table(light), color: table(color), halved: q < 1, gray: s.isGray)), n = s.notes(own: false), d = s.dense.map { (Int($0.x), Int($0.y)) } ?? (72, 72), agency = Notes.agency(s.agency(times: true))
         let block = Array("Exif\0\0".utf8) + Notes.block(n.tiff, n.exif, n.gps)
         var out: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE0, 0, 16] + Array("JFIF\0".utf8) + [1, 1, 0]
         out += big(d.0, 2) + big(d.1, 2) + [0, 0]
         if block.count < 65_534 { out += [0xFF, 0xE1] + big(block.count + 2, 2) + block }
         if !agency.isEmpty, agency.count < 65_000 { let even = agency.count % 2; out += [0xFF, 0xED] + big(agency.count + even + 28, 2) + Array("Photoshop 3.0\0".utf8) + Array("8BIM".utf8) + [4, 4, 0, 0] + big(agency.count) + agency + [UInt8](repeating: 0, count: even) }
+        if let space = s.space { let p = s.isGray ? space.packed! : Samples.profile(space)!; out += [0xFF, 0xE2] + big(p.count + 16, 2) + Array("ICC_PROFILE\0".utf8) + [1, 1] + p }
         return Data(out + file.dropFirst(20))
     }
 
@@ -75,13 +140,29 @@ enum Files {
         return out
     }
     static func png(_ all: [Shown], _ whole: [String: Any]) -> Data {
-        func file(_ s: Shown) -> [(name: String, data: ArraySlice<UInt8>)] { chunks([UInt8](Painter.png(s.image, interlaced: number(s.said("{PNG}")["InterlaceType"]) == 1))) }
-        let s = all[0], first = file(s), n = s.notes(own: true), a = s.agency(times: false), own = s.said("{PNG}")
+        let own = all.count == 1 && (all[0].image.bitsPerComponent > 8 || all[0].image.colorSpace?.model == .monochrome) ? Samples(all[0].image) : nil, all = all.map(\.kept)
+        func file(_ s: Shown) -> [(name: String, data: ArraySlice<UInt8>)] {
+            guard let own else { return plain(s) }
+            // Deeper ones and greys, each row as how much it differs from the px before.
+            if number(s.said("{PNG}")["InterlaceType"]) == 1 { unready("a PNG of greys or of 16 bits that comes in seven steps") }
+            let deep = min(16, own.deep), b = Samples.whole(own.apart, deep), step = own.parts * deep / 8, row = own.width * step
+            var rows: [UInt8] = []
+            rows.reserveCapacity(b.count + own.height)
+            for y in 0..<own.height { rows.append(1); for x in y * row..<(y + 1) * row { rows.append(x - y * row < step ? b[x] : b[x] &- b[x - step]) } }
+            let kind: UInt8 = (s.isGray ? 0 : 2) + (own.isClear ? 4 : 0)
+            return [("IHDR", (big(own.width) + big(own.height) + [UInt8(deep), kind, 0, 0, 0])[...]), ("IDAT", Painter.zlib(rows)[...]), ("IEND", [])]
+        }
+        func plain(_ s: Shown) -> [(name: String, data: ArraySlice<UInt8>)] { chunks([UInt8](Painter.png(s.image, interlaced: number(s.said("{PNG}")["InterlaceType"]) == 1))) }
+        let s = all[0], first = file(s), n = s.notes(own: true), a = s.agency(times: false), words = s.said("{PNG}")
         var out: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10] + chunk("IHDR", Array(first[0].data))
         if all.count > 1 { out += chunk("acTL", big(all.count) + big(Int(number(whole["LoopCount"]) ?? 0))) }
-        out += chunk("sRGB", [0]) + chunk("eXIf", Notes.block(n.tiff, n.exif, n.gps))
+        if let space = s.space {
+            out += chunk("iCCP", Array("ICC Profile".utf8) + [0, 0] + Painter.zlib(s.isGray ? space.packed! : Samples.profile(space)!))
+            if space.name == CGColorSpace.displayP3 { out += chunk("cICP", [12, 13, 0, 1]) }
+        } else { out += chunk("sRGB", [0]) }
+        out += chunk("eXIf", Notes.block(n.tiff, n.exif, n.gps))
         if let d = s.dense { out += chunk("pHYs", big(Int((d.x / 0.0254).rounded())) + big(Int((d.y / 0.0254).rounded())) + [1]) }
-        for k in ["Title", "Author", "Description", "Copyright", "CreationTime", "Software", "Disclaimer", "Warning", "Source", "Comment"] { if let w = own[k] as? String { out += chunk("iTXt", Array((k == "CreationTime" ? "Creation Time" : k).utf8) + [0, 0, 0, 0, 0] + Array(w.utf8)) } }
+        for k in ["Title", "Author", "Description", "Copyright", "CreationTime", "Software", "Disclaimer", "Warning", "Source", "Comment"] { if let w = words[k] as? String { out += chunk("iTXt", Array((k == "CreationTime" ? "Creation Time" : k).utf8) + [0, 0, 0, 0, 0] + Array(w.utf8)) } }
         if !a.isEmpty { out += chunk("iTXt", Array("XML:com.adobe.xmp".utf8) + [0, 0, 0, 0, 0] + Notes.packet(a)) }
         for k in a.keys where !["Keywords", "Byline", "Caption/Abstract"].contains(k) { unready("writing \(k) of {IPTC} in a PNG") as Void }
         guard all.count > 1 else { for c in first where c.name != "IHDR" && c.name != "sRGB" { out += chunk(c.name, Array(c.data)) }; return Data(out) }
@@ -183,20 +264,22 @@ enum Files {
     // MARK: Without packing
 
     static func tiff(_ s: Shown) -> Data {
-        let w = s.image.width, h = s.image.height, each = s.isClear ? 4 : 3, all = s.image.pixels
+        let own = s.image.bitsPerComponent > 8 || s.image.colorSpace?.model == .monochrome ? Samples(s.image) : nil, s = s.kept
+        let w = s.image.width, h = s.image.height, each = own?.parts ?? (s.isClear ? 4 : 3), clear = own?.isClear ?? (each == 4), deep = min(16, own?.deep ?? 8), all = own == nil ? s.image.pixels : []
         var n = s.notes(own: true)
         // The file has the size and the colours in its own words.
         if s.said("{Exif}").isEmpty { n.exif = [:] } else { n.exif["ColorSpace"] = nil }
         var px = all
-        if each == 3 { px = []; px.reserveCapacity(w * h * 3); for i in stride(from: 0, to: all.count, by: 4) { px += all[i..<i + 3] } }
+        if let own { px = own.isFloat ? own.all.flatMap { let v = Float16($0).bitPattern; return [UInt8(v >> 8), UInt8(v & 255)] } : Samples.whole(own.all, deep) } else if each == 3 { px = []; px.reserveCapacity(w * h * 3); for i in stride(from: 0, to: all.count, by: 4) { px += all[i..<i + 3] } }
         if px.count % 2 == 1 { px.append(0) }
         var t = n.tiff
         t["Orientation"] = s.turned ?? 1
         t["ResolutionUnit"] = t["ResolutionUnit"] ?? 2
-        var more: [Notes.Field] = [(256, 4, 1, big(w)), (257, 4, 1, big(h)), (258, 3, each, (0..<each).flatMap { _ in big(8, 2) }), (259, 3, 1, big(1, 2)), (262, 3, 1, big(2, 2)), (273, 4, 1, big(8)), (277, 3, 1, big(each, 2)), (278, 4, 1, big(h)), (279, 4, 1, big(w * h * each))]
-        if each == 4 { more.append((338, 3, 1, big(1, 2))) }
-        let profile = CGColorSpace(name: CGColorSpace.sRGB)!.copyICCData()! as Data, agency = Notes.agency(s.agency(times: true))
-        more.append((34675, 7, profile.count, [UInt8](profile)))
+        var more: [Notes.Field] = [(256, 4, 1, big(w)), (257, 4, 1, big(h)), (258, 3, each, (0..<each).flatMap { _ in big(deep, 2) }), (259, 3, 1, big(1, 2)), (262, 3, 1, big(s.isGray ? 1 : 2, 2)), (273, 4, 1, big(8)), (277, 3, 1, big(each, 2)), (278, 4, 1, big(h)), (279, 4, 1, big(w * h * each * deep / 8))]
+        if clear { more.append((338, 3, 1, big(1, 2))) }
+        if own?.isFloat == true { more.append((339, 3, each, (0..<each).flatMap { _ in big(3, 2) })) }
+        let profile = (s.space ?? CGColorSpace(name: CGColorSpace.sRGB)!).packed!, agency = Notes.agency(s.agency(times: true))
+        more.append((34675, 7, profile.count, profile))
         if !agency.isEmpty { more.append((33723, 7, agency.count, agency)) }
         return Data(Notes.block(t, n.exif, n.gps, more: more, after: px))
     }

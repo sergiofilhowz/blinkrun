@@ -203,6 +203,7 @@ final class Stage: UIView {
     private func sendAway(_ c: UIViewController, _ how: UIPresentationController, push: Double = 0) {
         self.push = push
         how.delegate?.presentationControllerWillDismiss(how)
+        c.leftByHand()
         c.presentingViewController?.dismiss(animated: true) { how.delegate?.presentationControllerDidDismiss(how) }
     }
     private var push = 0.0
@@ -435,7 +436,7 @@ extension UIViewController {
         if self is UIAlertController { return .question }
         switch modalPresentationStyle {
         case .automatic, .pageSheet, .formSheet: return .sheet
-        case .popover: let p = popoverPresentationController!; return (p.delegate?.adaptivePresentationStyle(for: p) ?? .automatic) == .none ? .popover : .sheet
+        case .popover: let p = popoverPresentationController!; return (p.delegate?.adaptivePresentationStyle(for: p, traitCollection: traitCollection) ?? .automatic) == .none ? .popover : .sheet
         default: return nil
         }
     }

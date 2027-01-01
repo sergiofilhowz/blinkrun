@@ -50,6 +50,23 @@ final class AssetTests: XCTestCase {
         func parts(_ s: UIUserInterfaceStyle) -> [Int] { (c.resolvedColor(with: UITraitCollection(userInterfaceStyle: s)).cgColor.components ?? []).map { Int(($0 * 255).rounded()) } }
         XCTAssertEqual(parts(.light), [192, 64, 32, 255]); XCTAssertEqual(parts(.dark), [255, 128, 64, 255])
     }
+    /// What Xcode makes of a drawing isn't all that a browser would: names of tags win over classes, filters don't count, a mask in red is half a mask, and one in black none.
+    func testWhatADrawingMaySay() throws {
+        let c = try XCTUnwrap(picture("rules").cgImage), w = c.width, k = w / 60
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: w, height: w, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(c, in: CGRect(x: 0, y: 0, width: w, height: w))
+        let bytes = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+        func px(_ x: Int, _ y: Int) -> [Int] { (0..<4).map { Int(bytes[(y * k * w + x * k) * 4 + $0]) } }
+        func same(_ x: Int, _ y: Int, _ want: [Int], _ by: Int = 3, line: UInt = #line) { let is_ = px(x, y); XCTAssertTrue(zip(is_, want).allSatisfy { abs($0 - $1) <= by }, "\(is_) is not \(want)", line: line) }
+        same(5, 5, [0, 0, 255, 255]); same(17, 5, [0, 255, 0, 255]); same(25, 1, [255, 0, 0, 255]); same(23, 5, [0, 0, 0, 0])
+        same(41, 5, [0, 0, 0, 130]); same(53, 5, [0, 0, 0, 0])
+        same(1, 16, [0, 128, 0, 255]); same(3, 16, [0, 0, 0, 0]); same(9, 16, [0, 128, 0, 255])
+        same(14, 16, [255, 38, 0, 255], 12); same(24, 16, [145, 33, 150, 255], 8)
+        same(41, 17, [0, 0, 0, 0]); same(53, 14, [255, 0, 0, 255]); same(53, 19, [0, 0, 0, 0])
+        // Words are one line in one colour.
+        let seen = (0..<30).flatMap { x in (20..<52).map { px(x, $0) } }.filter { $0[3] == 255 }
+        XCTAssertGreaterThan(seen.count, 20); XCTAssertTrue(seen.allSatisfy { $0[0] == 0 && $0[2] == 255 })
+    }
     /// A drawing that isn't kept as one is made of pixels when the app is built: larger, its edges are soft.
     func testADrawingIsSoftWhenItIsLarger() throws {
         let f = UIGraphicsImageRendererFormat(); f.scale = 1

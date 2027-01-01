@@ -168,6 +168,8 @@ fn (p: mut Parser)->begin(from: u32, to: u32) {
     p.at = usize(from)
     p.limit = usize(to)
     p.tok = NO_TOKEN
+    // The first token comes after this place: what is before it isn't looked at for comments.
+    p.tok.end = from
     p.last_end = from
     p.before = from
     p.depth = 0

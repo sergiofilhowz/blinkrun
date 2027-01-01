@@ -146,12 +146,15 @@ fn (w: mut Program)->keep_body(way: u8, node: u32, effects: u32) {
 }
 
 pub fn (w: mut Program)->check_crossings() {
-    for i in 0..<w.rules.bodies.len() {
+    // Those of the modules before have been looked at.
+    let first: usize = w.rules.crossed
+    w.rules.crossed = w.rules.bodies.len()
+    for i in first..<w.rules.bodies.len() {
         if w.rules.bodies[i].how == VALUE {
             w.rules.values->put(w.rules.bodies[i].ctx, u32(i))
         }
     }
-    for i in 0..<w.rules.bodies.len() {
+    for i in first..<w.rules.bodies.len() {
         let b: Body = w.rules.bodies[i]
         let d: Decl = w.decl(b.ctx)
         var up: u32 = 0
@@ -539,6 +542,9 @@ fn (w: mut Program)->cross_node(node: u32, use: u8, c: mut Crosser) {
             var room: Room = w.rules.rooms[usize(c.room)]
             room.up = c.room
             room.kind = Rm.Defer
+            // It runs where what is around it does, and not beside that.
+            room.apart = false
+            room.sent = false
             room.from = n.at
             room.to = n.end
             room.waits = room.waits && w.node(n.a).kind == Nk.Block && w.waits(w.node(n.a).a)
@@ -1416,6 +1422,7 @@ fn (w: mut Program)->cross_reference(node: u32, decl: u32, who: ?Who, use: u8, c
         Dk.Var, Dk.Subscript, Dk.Function, Dk.Init => {}
         _ => return
     }
+    w->check_noasync(node, decl, c.room)
     let x: Cross = w->cross_to(decl, who, c.room, use, node)
     let later: bool = (d.flags & D_ASYNC) != 0
     if later && (d.kind == Dk.Var || d.kind == Dk.Subscript) && w.rules.rooms[usize(c.room)].waits {
@@ -1620,6 +1627,7 @@ fn (w: Program).is_self_or_super(node: u32) bool {
 
 // A call of a function that is declared somewhere
 fn (w: mut Program)->cross_apply(node: u32, decl: u32, who: ?Who, n: Node, c: mut Crosser) {
+    w->check_noasync(node, decl, c.room)
     var x: Cross = w->cross_to(decl, who, c.room, READ, node)
     if x.to.kind == Dm.Given {
         x = w->cross_to_given(decl, n, c.room)

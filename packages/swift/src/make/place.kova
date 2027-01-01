@@ -1063,12 +1063,21 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
     let plain: bool = (
         (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) == 0 && m->overridden(r.decl) == 0
     )
-    // In a `defer` or a closure of an `init`, who watches a variable hears of it.
+    // In a `defer` or a closure of an `init`, who watches a variable hears of it; and always of one
+    // that a class above has.
     let heard: bool = (
         (d.flags & lang::D_OBSERVED) != 0
         && own_self != null
-        && (m.deferring > 0 || own_self != m.at)
+        && (m.deferring > 0 || own_self != m.at || !m.is_own_field(own_self, r.decl))
     )
+    if (
+        plain
+        && (d.flags & lang::D_OBSERVED) != 0
+        && m->leaves_self(name)
+        && m.is_own_field(m.at, r.decl)
+    ) {
+        return Aim.at(m->field_of(self, r.decl, r.self_type))
+    }
     if plain && own_self != null && !heard {
         let before: usize = m.at
         m.at = own_self
@@ -1085,6 +1094,23 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
         return Aim.at(m->field_of(self, r.decl, r.self_type))
     }
     return out
+}
+
+// Whether a variable is one of the very type whose `init` or `deinit` a frame is.
+fn (m: Maker).is_own_field(frame: usize, decl: u32) bool {
+    return m.w.holder(decl) == m.decl_of(m.frames[frame].self_type)
+}
+
+// Whether this is in a `deinit` itself, with `name` for its `self`: nobody hears what it sets.
+fn (m: mut Maker)->leaves_self(name: u32) bool {
+    let decl: u32 = m.frames[m.at].decl
+    return (
+        name != 0
+        && decl != 0
+        && m.deferring == 0
+        && m.w.decl(decl).name == lang::W_DEINIT
+        && m.w->self_decl(decl) == name
+    )
 }
 
 // `self = value` in an `init` that has set nothing yet

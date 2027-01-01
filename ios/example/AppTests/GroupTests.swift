@@ -29,6 +29,22 @@ import XCTest
         check("nameless", 16, 72, 52)
         check("fixed", 16, 132, 82.98)
     }
+    func testAGaugeIsAsLargeAsItsStyleAndSaysHowFullItIs() {
+        func all(_ v: UIView) -> [NSObject] { ((v.accessibilityElements as? [NSObject]) ?? v.subviews).flatMap { o in o.isAccessibilityElement ? [o] : (o as? UIView).map(all) ?? [] } }
+        show(VStack(alignment: .leading, spacing: 14) {
+            at("linear", Gauge(value: 30, in: 0...120) { Text("Speed") } currentValueLabel: { Text("30") })
+            at("line", Gauge(value: 0.25) { Text("Line") }.gaugeStyle(.accessoryLinear))
+            at("thin", Gauge(value: 2.0) { Text("Thin") } currentValueLabel: { Text("all") }.gaugeStyle(.accessoryLinearCapacity))
+            at("ring", Gauge(value: 0.4) { Text("km") } currentValueLabel: { Text("40") }.gaugeStyle(.accessoryCircular))
+            at("full", Gauge(value: 0.4) { Text("km") } currentValueLabel: { Text("40") }.gaugeStyle(.accessoryCircularCapacity).frame(width: 120, height: 120))
+        }.padding(20))
+        check("linear", 20, 362, 73.74)
+        check("line", 20, 362, 8)
+        check("thin", 20, 362, 46.67)
+        check("ring", 20, 58, 58)
+        check("full", 20, 120, 120)
+        XCTAssertEqual(all(window.rootViewController!.view).map { "\($0.accessibilityLabel ?? "-"): \($0.accessibilityValue ?? "-")" }, ["Speed, 30: 25%", "Line: 25%", "Thin, all: 100%", "km, 40: 40%", "40: 40%"])
+    }
     func testControlsThatBelongTogetherAreTheEvenPartsOfOne() async throws {
         @MainActor final class Said { var all: [String] = [] }
         let said = Said()

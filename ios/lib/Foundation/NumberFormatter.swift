@@ -257,6 +257,9 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         if got == nil, said.positive != nil, said.negative == nil { r = NumberReader(locale.held.symbols); (r.point, r.first) = (decimalSeparator, 0); got = whole(r.read(s)) }
         guard let (value, minus, spaced) = got else { return nil }
         var d = value.double(minus)
+        // What is too big, or so small that a `Double` has it with fewer digits or not at all, is no number here; less than nothing is nothing.
+        guard d.isNormal || d == 0 && value.isZero else { return nil }
+        if d == 0 { d = 0 }
         if let m = multiplier?.doubleValue, m != 0 { d /= m }
         let out: NSNumber
         if generatesDecimalNumbers { out = NSDecimalNumber(decimal: multiplier == nil ? value.decimal(minus) ?? .nan : NumberDigits(d).decimal) }

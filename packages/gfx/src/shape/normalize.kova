@@ -3,7 +3,9 @@ import gfx::ucd
 
 // Looks the glyphs of the buffer's characters up. Characters the font lacks are taken apart, marks
 // it lacks are joined to their letter, as HarfBuzz does. Glyph 0 stays where nothing helped.
-pub fn (buf: mut Buffer)->map_glyphs(face: mut sfnt::Face) {
+// `joining_sign` is that of a script that is written in syllables, 0 for others: the vowels of such
+// a one are always taken apart, because a part of them goes elsewhere.
+pub fn (buf: mut Buffer)->map_glyphs(face: mut sfnt::Face, joining_sign: u32) {
     var simple: bool = true
     for i in mut buf.info {
         if i.code >= 0x300 {
@@ -46,7 +48,7 @@ pub fn (buf: mut Buffer)->map_glyphs(face: mut sfnt::Face) {
             }
         }
         if ucd::is_mark(properties) {
-            marks = true
+            marks = marks || k > 0
             if ucd::is_nonspacing_mark(properties) {
                 flags |= FLAG_MARK
             }
@@ -68,10 +70,39 @@ pub fn (buf: mut Buffer)->map_glyphs(face: mut sfnt::Face) {
         last = code
     }
     buf->join_graphemes()
-    buf->decompose_all(mut face)
+    let apart: bool = joining_sign != 0
+    if apart {
+        buf->part_vowels()
+        buf.halant = face->glyph(joining_sign)
+        buf.circle = face->glyph(0x25CC)
+    }
+    buf->decompose_all(mut face, apart, marks)
     if marks {
         buf->order_marks()
-        buf->compose_all(mut face)
+        buf->compose_all(mut face, apart)
+    }
+}
+
+// A dotted circle parts a vowel from a sign that would make it look like another one.
+fn (buf: mut Buffer)->part_vowels() {
+    var i: usize = 1
+    for i < buf.info.len() {
+        let pair: u32 = (buf.info[i - 1].code << 16) | buf.info[i].code
+        let at: usize = REFUSED.binary_search(fn(p: u32) bool {
+            return p >= pair
+        })
+        var refused: bool = at < REFUSED.len() && REFUSED[at] == pair
+        if i >= 2 && pair == 0x94D0907 {
+            refused = buf.info[i - 2].code == 0x930
+        }
+        if refused {
+            var circle: Info = buf.info[i]
+            circle.code = 0x25CC
+            circle.flags = 0
+            buf.info->insert_at(i, circle)
+            i += 1
+        }
+        i += 1
     }
 }
 
@@ -131,7 +162,7 @@ fn (buf: mut Buffer)->join_graphemes() {
     }
 }
 
-fn (buf: mut Buffer)->decompose_all(face: mut sfnt::Face) {
+fn (buf: mut Buffer)->decompose_all(face: mut sfnt::Face, apart: bool, marks: bool) {
     var i: usize = 0
     for i < buf.info.len() {
         let code: u32 = buf.info[i].code
@@ -150,11 +181,25 @@ fn (buf: mut Buffer)->decompose_all(face: mut sfnt::Face) {
         }
         let glyph: u32 = face->glyph(code)
         buf.info[i].glyph = glyph
-        if glyph != 0 {
+        // What a letter with a mark is made of counts when more marks follow it: a mark below goes
+        // to the letter before one that it had already.
+        let marked: bool = (
+            marks
+            && (
+                (i > 0 && ucd::is_mark(ucd::properties(code)))
+                || (i + 1 < buf.info.len() && ucd::is_mark(ucd::properties(buf.info[i + 1].code)))
+            )
+        )
+        if glyph != 0 && !apart && !marked {
             i += 1
             continue
         }
-        let parts: List<u32> = take_apart(mut face, code)
+        let parts: List<u32>
+        if apart || glyph != 0 {
+            parts = take_all_apart(mut face, code)
+        } else {
+            parts = take_apart(mut face, code)
+        }
         if parts.len() > 0 {
             let was: Info = buf.info[i]
             for k, c in parts {
@@ -177,6 +222,10 @@ fn (buf: mut Buffer)->decompose_all(face: mut sfnt::Face) {
             i += parts.len()
             continue
         }
+        if glyph != 0 {
+            i += 1
+            continue
+        }
         match code {
             // Hyphens and spaces have understudies.
             0x2011 => buf.info[i].glyph = face->glyph(0x2010)
@@ -190,6 +239,48 @@ fn (buf: mut Buffer)->decompose_all(face: mut sfnt::Face) {
         }
         i += 1
     }
+}
+
+// The parts that a character of a script written in syllables has in the end, when the font has a
+// glyph for each; else empty.
+fn take_all_apart(face: mut sfnt::Face, code: u32) List<u32> {
+    var parts = List<u32>.new()
+    match code {
+        // These stay as they are.
+        0x931, 0x9DC, 0x9DD, 0xB94 => return parts
+        // Vowels of Khmer with a part before, of which Unicode doesn't know.
+        0x17BE, 0x17BF, 0x17C0, 0x17C4, 0x17C5 => {
+            if face->glyph(0x17C1) != 0 && face->glyph(code) != 0 {
+                parts->push(0x17C1)
+                parts->push(code)
+            }
+            return parts
+        }
+        _ => {}
+    }
+    var tail = List<u32>.new()
+    var c: u32 = code
+    for {
+        let d: ?ucd::Decomposition = ucd::decompose(c)
+        if d == null {
+            break
+        }
+        if d.second != 0 {
+            if face->glyph(d.second) == 0 {
+                break
+            }
+            tail->push(d.second)
+        }
+        c = d.first
+    }
+    if c == code || face->glyph(c) == 0 {
+        return parts
+    }
+    parts->push(c)
+    for t in tail.reversed() {
+        parts->push(t)
+    }
+    return parts
 }
 
 fn is_selector(c: u32) bool {
@@ -246,8 +337,8 @@ fn mark_order(code: u32) u32 {
         25 => return 11
         27..=32 => return class + 1
         33 => return 27
-        84 => return 0
-        91 => return 0
+        84 => return 4
+        91 => return 5
         103 => return 3
         130 => return 132
         132 => return 131
@@ -272,9 +363,85 @@ fn (buf: mut Buffer)->order_marks() {
             buf->merge_clusters(j, i + 1)
         }
     }
+    var start: usize = 0
+    for start < buf.info.len() {
+        if mark_order(buf.info[start].code) == 0 {
+            start += 1
+            continue
+        }
+        var end: usize = start + 1
+        for end < buf.info.len() && mark_order(buf.info[end].code) != 0 {
+            end += 1
+        }
+        buf->order_marks_of_script(start, end)
+        start = end
+    }
 }
 
-fn (buf: mut Buffer)->compose_all(face: mut sfnt::Face) {
+// In Arabic the small letters among the marks stand nearer to their letter than the vowels. In
+// Hebrew a meteg goes between two vowels of one letter.
+fn (buf: mut Buffer)->order_marks_of_script(from: usize, end: usize) {
+    var start: usize = from
+    var i: usize = from
+    for class in [u32(220), 230] {
+        for i < end && mark_order(buf.info[i].code) < class {
+            i += 1
+        }
+        var last: usize = i
+        for (
+            last < end
+            && mark_order(buf.info[last].code) == class
+            && is_small_letter(buf.info[last].code)
+        ) {
+            last += 1
+        }
+        if last == i {
+            continue
+        }
+        buf->merge_clusters(start, last)
+        for k in i..<last {
+            buf->carry(k, start)
+            start += 1
+        }
+        i = last
+    }
+    for k in (from + 2)..<end {
+        let first: u32 = mark_order(buf.info[k - 2].code)
+        let second: u32 = mark_order(buf.info[k - 1].code)
+        let third: u32 = mark_order(buf.info[k].code)
+        if (
+            (first == 20 || first == 21)
+            && (second == 22 || second == 23)
+            && (third == 25 || third == 220)
+        ) {
+            buf->merge_clusters(k - 1, k + 1)
+            buf->turn(k - 1, k + 1)
+            break
+        }
+    }
+}
+
+fn is_small_letter(c: u32) bool {
+    match c {
+        0x654,
+        0x655,
+        0x658,
+        0x6DC,
+        0x6E3,
+        0x6E7,
+        0x6E8,
+        0x8CA,
+        0x8CB,
+        0x8CD,
+        0x8CE,
+        0x8CF,
+        0x8D3,
+        0x8F3 => return true
+        _ => return false
+    }
+}
+
+fn (buf: mut Buffer)->compose_all(face: mut sfnt::Face, apart: bool) {
     var starter: usize = 0
     var i: usize = 1
     for i < buf.info.len() {
@@ -286,7 +453,13 @@ fn (buf: mut Buffer)->compose_all(face: mut sfnt::Face) {
         }
         let order: u32 = mark_order(info.code)
         if i == starter + 1 || mark_order(buf.info[i - 1].code) < order {
-            let whole: u32 = ucd::compose(buf.info[starter].code, info.code)
+            let first: u32 = buf.info[starter].code
+            var whole: u32 = 0
+            if apart && first == 0x9AF && info.code == 0x9BC {
+                whole = 0x9DF
+            } else if !apart || (buf.info[starter].flags & FLAG_CONTINUATION) == 0 {
+                whole = ucd::compose(first, info.code)
+            }
             if whole != 0 {
                 let glyph: u32 = face->glyph(whole)
                 if glyph != 0 {

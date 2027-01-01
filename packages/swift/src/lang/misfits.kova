@@ -1,3 +1,4 @@
+import std::mem
 import std
 
 // What is said of types that don't fit, in the words that Swift has for it: these go by where the
@@ -281,7 +282,7 @@ fn (w: Program).is_in_closure(node: u32) bool {
 
 // A name that nobody has, or none that could be called so
 fn (w: mut Program)->said_unfound(n: Node, call: u32) String {
-    if w.s.wrong.len() > 0 {
+    if !w.may_say() {
         return ""
     }
     let first: usize = usize(w->begin_choices())
@@ -388,6 +389,29 @@ fn (w: mut Program)->told_whole(type: u32) String {
     let decl: u32 = w.types.at(type).a
     let module: String = w.name_of(w.modules[usize(w.module_of(decl))].name)
     return "${w.told_kind(decl)} '${module}.${text}'"
+}
+
+// The same for the name of a type that an extension is to be of, before any type is read
+fn (w: mut Program)->said_lost_type(n: Node, file: u32) String {
+    let name: String = w.name_of(n.a).clone()
+    var outer: u32 = 0
+    if n.c != 0 {
+        outer = w->extended(n.c, file)
+    }
+    if outer == 0 {
+        return "cannot find type '${name}' in scope"
+    }
+    var path: String = w.name_of(w.decl(outer).name).clone()
+    var around: u32 = w.decl(outer).parent
+    for around != 0 {
+        let of: u32 = w.subject(around)
+        if w.decl(of).kind.is_type() {
+            path = "${w.name_of(w.decl(of).name)}.${path}"
+        }
+        around = w.decl(of).parent
+    }
+    let module: String = w.name_of(w.modules[usize(w.module_of(outer))].name)
+    return "'${name}' is not a member type of ${w.told_kind(outer)} '${module}.${path}'"
 }
 
 // ---- arguments ----
@@ -629,4 +653,94 @@ fn (w: Program).told_call(decl: u32) String {
         _ => {}
     }
     return "${w.told_kind(decl)} '${w.name_of(w.decl(decl).name)}'"
+}
+
+// ---- patterns ----
+
+// Whether a pattern names what it finds: then it is no expression that could be compared.
+fn (w: Program).binds_names(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Binding => return true
+        Nk.Paren, Nk.Chain, Nk.Cast => return w.binds_names(n.a)
+        Nk.Tuple, Nk.Call => {
+            var list: u32 = n.a
+            if n.kind == Nk.Call {
+                list = n.b
+            }
+            for i in 0..<w.p.tree.count(list) {
+                if w.binds_names(w.node(w.p.tree.item(list, i)).b) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return false
+    }
+}
+
+// The names of a pattern that fits nothing, for what comes after it.
+fn (w: mut Program)->bind_lost(node: u32, scope: u32, names: bool) u32 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Binding => return w->bind_lost(n.a, scope, true)
+        Nk.Name => {
+            if names {
+                return w->bind_name(node, n.a, T_ERROR, scope, D_SETTABLE)
+            }
+            return scope
+        }
+        Nk.Paren, Nk.Chain, Nk.Cast => return w->bind_lost(n.a, scope, names)
+        Nk.Tuple, Nk.Call => {
+            var list: u32 = n.a
+            if n.kind == Nk.Call {
+                list = n.b
+            }
+            var at: u32 = scope
+            for i in 0..<w.p.tree.count(list) {
+                at = w->bind_lost(w.node(w.p.tree.item(list, i)).b, at, names)
+            }
+            return at
+        }
+        _ => return scope
+    }
+}
+
+// Says why a pattern with names in it can't be one for a value of that type.
+fn (w: mut Program)->no_pattern(node: u32, type: u32, scope: u32, names: bool) u32 {
+    let n: Node = w.node(node)
+    if type != T_ERROR && !w.types.has(type, HAS_ERROR) {
+        var at: u32 = node
+        var text: String = "a value is wanted here"
+        if n.kind == Nk.Tuple {
+            text = w->said_parts(type)
+        } else if n.kind == Nk.Call && w.node(n.a).kind == Nk.Member {
+            at = n.a
+            var of: u32 = type
+            if w.node(n.a).a != 0 {
+                let from: Solver = Solver.new(u32(w.vars.len()))
+                let saved: Solver = mem::replace(mut w.s, own from)
+                w.s.ctx = saved.ctx
+                w.s.place = saved.place
+                of = w->as_written_type(w.node(n.a).a)
+                w->leave(own saved)
+            }
+            if of == 0 {
+                of = type
+            }
+            let name: String = w.name_of(w.node(n.a).b).clone()
+            text = "type '${w->told_type(of)}' has no member '${name}'"
+        }
+        w->problem(at, text)
+    }
+    return w->bind_lost(node, scope, names)
+}
+
+// Why `(a, b)` can't stand for a value of that type
+fn (w: mut Program)->said_parts(type: u32) String {
+    let shown: String = w->told_type(type)
+    if w.types.kind(type) == Kd.Tuple || type == T_VOID {
+        return "tuple pattern has the wrong length for tuple type '${shown}'"
+    }
+    return "tuple pattern cannot match values of the non-tuple type '${shown}'"
 }

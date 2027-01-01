@@ -1,6 +1,6 @@
 @MainActor @preconcurrency public protocol Gesture<Value> { associatedtype Value; associatedtype Body: Gesture; @MainActor @preconcurrency var body: Body { get } }
 extension Never: Gesture { public typealias Value = Never }
-public protocol BasicGesture: Gesture where Body == Never {}
+nonisolated public protocol BasicGesture: Gesture where Body == Never {}
 extension BasicGesture { public var body: Never { unready("the body of \(Self.self)") } }
 public struct GestureMask: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let none: Self = [], gesture = Self(rawValue: 1), subviews = Self(rawValue: 2), all: Self = [.gesture, .subviews] }
 @propertyWrapper public struct GestureState<Value>: DynamicProperty {
@@ -18,7 +18,7 @@ extension GestureState where Value: ExpressibleByNilLiteral { public init() { se
 public struct TapGesture: BasicGesture, Sendable { public typealias Value = Void; public var count: Int; public nonisolated init(count: Int = 1) { self.count = count } }
 public struct SpatialTapGesture: BasicGesture { public struct Value: Equatable, Sendable { public var location: CGPoint }; let count: Int, space: any CoordinateSpaceProtocol; public nonisolated init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.count, space) = (count, coordinateSpace) } }
 public struct LongPressGesture: BasicGesture, Sendable { public typealias Value = Bool; public var minimumDuration: Double, maximumDistance: CGFloat; public nonisolated init(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10) { (self.minimumDuration, self.maximumDistance) = (minimumDuration, maximumDistance) } }
-public struct DragGesture: BasicGesture {
+@MainActor @preconcurrency public struct DragGesture: BasicGesture {
     public struct Value: Equatable, Sendable {
         public var time: Date, location: CGPoint, startLocation: CGPoint, velocity: CGSize
         public var translation: CGSize { CGSize(width: location.x - startLocation.x, height: location.y - startLocation.y) }

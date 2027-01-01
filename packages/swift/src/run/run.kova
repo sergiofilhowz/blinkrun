@@ -151,6 +151,8 @@ pub struct Runner {
     turns_in: u64,
     // Whether a function was made that may be stopped for another's turn
     has_turns: bool,
+    // What in the program's own C isn't to be cut in two: from where, to where, one after the other
+    wholes: List<[2]u64>,
     // How often one stack has gone on after another; that count at the last tick of the clock, and
     // how many ticks it has been so
     switches: u64,
@@ -264,6 +266,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         own_c: false,
         turns_in: 0,
         has_turns: false,
+        wholes: List<[2]u64>.new(),
         switches: 0,
         turn_of: 0,
         turn_ticks: 0,
@@ -669,6 +672,9 @@ fn (r: mut Runner)->make_c(number: u32) ?String {
     keep_marks(places, mut r.marks)
     if !r.m.w.c.is_of_library(number) {
         raw::may_turn_anywhere(at, at + size)
+        for one in r.m.w.c.wholes_made() {
+            r.wholes->push([at + u64(one[0]), at + u64(one[1])])
+        }
     }
     if !r.own_c && !r.m.w.c.is_of_library(number) {
         r.own_c = true

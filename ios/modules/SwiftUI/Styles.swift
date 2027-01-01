@@ -54,14 +54,14 @@ extension Menu where Label == MenuStyleConfiguration.Label, Content == MenuStyle
 
 public struct ProgressViewStyleConfiguration { public typealias Label = Given; public typealias CurrentValueLabel = Given; public let fractionCompleted: Double?; public var label: Label?, currentValueLabel: CurrentValueLabel? }
 @MainActor @preconcurrency public protocol ProgressViewStyle { associatedtype Body: View; typealias Configuration = ProgressViewStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
-public struct DefaultProgressViewStyle: ProgressViewStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { ProgressView(c).progressViewStyle(self) } }
-public struct LinearProgressViewStyle: ProgressViewStyle {
+nonisolated public struct DefaultProgressViewStyle: ProgressViewStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { ProgressView(c).progressViewStyle(self) } }
+nonisolated public struct LinearProgressViewStyle: ProgressViewStyle {
     var tint: Color?
     public nonisolated init() {}
     public nonisolated init(tint: Color) { self.tint = tint }
     public func makeBody(configuration c: Configuration) -> some View { ProgressView(c).progressViewStyle(self) }
 }
-public struct CircularProgressViewStyle: ProgressViewStyle {
+nonisolated public struct CircularProgressViewStyle: ProgressViewStyle {
     var tint: Color?
     public nonisolated init() {}
     public nonisolated init(tint: Color) { self.tint = tint }

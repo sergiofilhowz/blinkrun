@@ -11,14 +11,16 @@ struct Form {
 }
 /// Lines and words of the axes.
 struct Wire { let from: CGPoint, to: CGPoint, stroke: StrokeStyle, ink: any ShapeStyle; var rolls = false }
-struct Word { let text: Text, at: CGRect, ink: (any ShapeStyle)?, font: Font?; var rolls = false }
-struct Shown { let view: AnyView, at: CGRect; var rolls = false }
+struct Word { let text: Text, at: CGRect, ink: (any ShapeStyle)?, font: Font?; var rolls = false, side: Edge?, turn = 0.0 }
+struct Shown { let view: AnyView, at: CGRect; var rolls = false, side: Edge? }
+/// An axis that the app has in its hand: where its words are, and what the app makes of them.
+struct Strip { let side: Edge, at: CGRect, thick: CGFloat, rolls: Bool, style: (ChartAxisContent) -> AnyView }
 
 @MainActor final class Solved {
     let said: Said, env: EnvironmentValues, room: CGSize
     let marks: [One], notes: [Note]
     private(set) var x = Scale(.straight, 0, 1), y = Scale(.straight, 0, 1), plot = CGRect.zero
-    private(set) var forms: [Form] = [], wires: [Wire] = [], words: [Word] = [], views: [Shown] = []
+    private(set) var forms: [Form] = [], wires: [Wire] = [], words: [Word] = [], views: [Shown] = [], strips: [Strip] = []
     /// As large as the plot, or longer the way that it scrolls: what is in it is at the same places as if nobody had scrolled.
     private(set) var field = CGSize.zero
     /// Where each mark is in the plot.
@@ -144,17 +146,38 @@ struct Shown { let view: AnyView, at: CGRect; var rolls = false }
         for i in marks.indices { if let (p, q) = reach(i, a) { low = min(low, p, q); high = max(high, p, q) } }
         guard low <= high else { return s }
         if case .log = law {} else if !s.isMoment, auto.zero ?? true { low = min(low, 0); high = max(high, 0) }
-        if !s.isMoment { (low, high) = rounded(low, high, law) }
+        let marks = said(a, of: way)
+        // Numbers go to the next mark of the axis unless the axis says that they don't, and moments only when it says so.
+        let (down, up) = (marks?.low ?? !s.isMoment, marks?.high ?? !s.isMoment)
+        if down || up { let (p, q) = s.isMoment ? around(low, high, marks, s.calendar) : rounded(low, high, law, marks); if down { low = p }; if up { high = q } }
         if let f = auto.change { let all = f([s.isMoment ? .moment(Date(timeIntervalSinceReferenceDate: low)) : .number(low), s.isMoment ? .moment(Date(timeIntervalSinceReferenceDate: high)) : .number(high)]).compactMap(\.along); (low, high) = (all.first ?? low, all.last ?? high) }
         (s.low, s.high) = auto.reversed == true ? (high, low) : (low, high)
         return s
     }
     /// A domain that the data gives ends at marks of the axis.
-    private func rounded(_ a: Double, _ b: Double, _ law: Scale.Law) -> (Double, Double) {
+    private func rounded(_ a: Double, _ b: Double, _ law: Scale.Law, _ marks: AxisMarkValues?) -> (Double, Double) {
         guard a != b else { return a == 0 ? (0, 1) : (min(a, 0), max(a, 0)) }
         if case .log = law { return (pow(10, log10(a).rounded(.down)), pow(10, log10(b).rounded(.up))) }
-        let all = Ticks.numbers(a, b, about: Measures.ticks, outside: true)
+        if case .stride(let step)? = marks?.own, step > 0, marks?.low == true || marks?.high == true { return ((a / step).rounded(.down) * step, (b / step).rounded(.up) * step) }
+        var n = Measures.ticks
+        if case .automatic(let wanted?, _)? = marks?.own { n = wanted }
+        let all = Ticks.numbers(a, b, about: n, outside: true)
         return (all.first ?? a, all.last ?? b)
+    }
+    /// From the last mark before two moments to the first one after them.
+    private func around(_ a: Double, _ b: Double, _ marks: AxisMarkValues?, _ c: Calendar) -> (Double, Double) {
+        let (from, to) = (Date(timeIntervalSinceReferenceDate: a), Date(timeIntervalSinceReferenceDate: b))
+        var pace: Ticks.Pace?, calendar = c
+        switch marks?.own { case .steps(let part, let count, let own): pace = Ticks.Pace(part: part, count: count, seconds: 0); calendar = own ?? c; case .automatic(let n, _): pace = Ticks.moments(from, to, about: n ?? Measures.ticks, c).1; default: break }
+        let all = pace.map { Ticks.moments(from, to, $0, calendar, outside: true) } ?? []
+        return ((all.first ?? from).timeIntervalSinceReferenceDate, (all.last.map { max($0, to) } ?? to).timeIntervalSinceReferenceDate)
+    }
+    /// The first values that the app asked for on an axis.
+    private func said(_ a: Axis, of way: Said.Way) -> AxisMarkValues? {
+        guard case .these(let c) = way.axis else { return nil }
+        var all: [Marking] = []
+        for one in c { markingsOf(one, AxisLook(), &all) }
+        return all.first { $0.values.low != nil || $0.values.high != nil }?.values ?? all.first?.values
     }
 
     // MARK: Axes
@@ -215,11 +238,11 @@ struct Shown { let view: AnyView, at: CGRect; var rolls = false }
             xs = axis(.horizontal, x); ys = axis(.vertical, y)
             plot = r
             for one in ys {
-                let w = size(one).width
+                let w = styled(said.y, one, CGSize(width: size(one).width, height: plot.height)).width
                 if one.position == .leading { plot.origin.x += w; plot.size.width -= w } else { plot.size.width -= w }
             }
             for one in xs {
-                let h = size(one).height
+                let h = styled(said.x, one, CGSize(width: plot.width, height: size(one).height)).height
                 if one.position == .top { plot.origin.y += h; plot.size.height -= h } else { plot.size.height -= h }
             }
             plot.size.width = max(0, plot.width); plot.size.height = max(0, plot.height)
@@ -267,6 +290,13 @@ struct Shown { let view: AnyView, at: CGRect; var rolls = false }
         if case .view(let v) = l.own { return _measured(v.font(look.font ?? .caption), env) }
         return text(l, d, s, pace).map { _measured($0.font(look.font ?? .caption), env) } ?? .zero
     }
+    private func turned(_ l: Part.Label, _ s: CGSize) -> CGSize { l.turn == .vertical || l.turn == .verticalReversed ? CGSize(width: s.height, height: s.width) : s }
+    /// What is left of it once the app had it in its hand.
+    private func styled(_ way: Said.Way, _ a: Axis_, _ s: CGSize) -> CGSize {
+        guard let style = way.style else { return s }
+        let across = a.position == .leading || a.position == .trailing
+        return _measured(style(ChartAxisContent(across: across, thick: across ? s.width : s.height)), env, across ? ProposedViewSize(width: nil, height: s.height) : ProposedViewSize(width: s.width, height: nil))
+    }
     /// How much an axis takes beside the plot.
     private func size(_ a: Axis_) -> CGSize {
         var out = CGSize.zero
@@ -276,39 +306,106 @@ struct Shown { let view: AnyView, at: CGRect; var rolls = false }
             case .grid: break
             case .tick(let l, _): let n = Measures.tick(l); out.width = max(out.width, n); out.height = max(out.height, n)
             case .label(let l):
-                let s = measure(l, p.look, m.datum, upright ? x : y, a.pace)
+                // Inside the plot, or told not to, words take no room from it.
+                if l.offsets == false || a.preset == .inset { continue }
+                let s = turned(l, measure(l, p.look, m.datum, upright ? x : y, a.pace))
                 out.width = max(out.width, s.width + (l.x ?? Measures.beside)); out.height = max(out.height, s.height + (l.y ?? Measures.below))
             }
         } }
         return out
     }
     private func write(_ a: Axis_, _ s: Scale, _ way: Axis) {
-        let first = a.position == .leading || a.position == .top
+        let first = a.position == .leading || a.position == .top, style = (way == .horizontal ? said.x : said.y).style
+        let side: Edge = way == .horizontal ? first ? .top : .bottom : first ? .leading : .trailing
+        if let style {
+            let own = size(a), full = styled(way == .horizontal ? said.x : said.y, a, way == .horizontal ? CGSize(width: plot.width, height: own.height) : CGSize(width: own.width, height: plot.height))
+            let long = way == rolls ? field : plot.size
+            strips.append(Strip(side: side, at: way == .horizontal ? CGRect(x: plot.minX, y: first ? plot.minY - full.height : plot.maxY, width: long.width, height: full.height) : CGRect(x: first ? plot.minX - full.width : plot.maxX, y: plot.minY, width: full.width, height: long.height), thick: way == .horizontal ? own.height : own.width, rolls: rolls == way, style: style))
+        }
+        let edge = way == .horizontal ? CGRect(x: plot.minX, y: plot.minY, width: way == rolls ? field.width : plot.width, height: plot.height) : CGRect(x: plot.minX, y: plot.minY, width: plot.width, height: way == rolls ? field.height : plot.height)
+        func wire(_ p: CGPoint, _ q: CGPoint, _ w: StrokeStyle, _ look: AxisLook) { let (x, y) = (look.shift.width, look.shift.height); wires.append(Wire(from: CGPoint(x: p.x + x, y: p.y + y), to: CGPoint(x: q.x + x, y: q.y + y), stroke: w, ink: look.ink ?? Measures.faint, rolls: rolls == way)) }
+        var said: [Said_] = []
         for m in a.marks {
             guard let at = s.at(m.datum) else { continue }
+            // From here to the next one: half of it is the middle of a day, or of whatever goes from mark to mark.
+            let span: (CGFloat, CGFloat)? = s.isNames ? (at - s.step / 2, at + s.step / 2) : { let far = m.next.flatMap { s.at($0) } ?? s.end; return abs(far - at) < 0.5 ? nil : (at, far) }()
+            let middle = span.map { ($0.0 + $0.1) / 2 }
             for p in m.parts {
-                let ink = p.look.ink
+                // Names are in the middle of their steps unless somebody says otherwise, and all others where they are.
+                let centred = p.centred ?? s.isNames
+                guard let at = centred ? middle : s.isNames ? span!.0 : at else { continue }
                 switch p.kind {
                 case .grid(let stroke):
-                    if s.isNames && stroke == nil && ink == nil && p.centred == nil { continue }
-                    let w = stroke ?? Measures.grid, c = ink ?? Measures.faint
-                    wires.append(way == .horizontal ? Wire(from: CGPoint(x: plot.minX + at, y: plot.minY), to: CGPoint(x: plot.minX + at, y: plot.maxY), stroke: w, ink: c, rolls: rolls == way) : Wire(from: CGPoint(x: plot.minX, y: plot.minY + at), to: CGPoint(x: plot.maxX, y: plot.minY + at), stroke: w, ink: c, rolls: rolls == way))
+                    if s.isNames && stroke == nil && p.look.ink == nil && p.centred == nil { continue }
+                    let w = stroke ?? Measures.grid
+                    if way == .horizontal { wire(CGPoint(x: plot.minX + at, y: plot.minY), CGPoint(x: plot.minX + at, y: plot.maxY), w, p.look) } else { wire(CGPoint(x: plot.minX, y: plot.minY + at), CGPoint(x: plot.maxX, y: plot.minY + at), w, p.look) }
                 case .tick(let l, let stroke):
-                    let n = Measures.tick(l), w = stroke ?? Measures.grid, c = ink ?? Measures.faint
+                    let n = Measures.tick(l), w = stroke ?? Measures.grid
                     guard n > 0 else { continue }
-                    if way == .horizontal { let y = first ? plot.minY : plot.maxY; wires.append(Wire(from: CGPoint(x: plot.minX + at, y: y), to: CGPoint(x: plot.minX + at, y: y + (first ? -n : n)), stroke: w, ink: c, rolls: rolls == way)) }
-                    else { let x = first ? plot.minX : plot.maxX; wires.append(Wire(from: CGPoint(x: x, y: plot.minY + at), to: CGPoint(x: x + (first ? -n : n), y: plot.minY + at), stroke: w, ink: c, rolls: rolls == way)) }
+                    if way == .horizontal { let y = first ? plot.minY : plot.maxY; wire(CGPoint(x: plot.minX + at, y: y), CGPoint(x: plot.minX + at, y: y + (first ? -n : n)), w, p.look) }
+                    else { let x = first ? plot.minX : plot.maxX; wire(CGPoint(x: x, y: plot.minY + at), CGPoint(x: x + (first ? -n : n), y: plot.minY + at), w, p.look) }
                 case .label(let l):
-                    let size = measure(l, p.look, m.datum, s, a.pace), gapX = l.x ?? Measures.beside, gapY = l.y ?? Measures.below
-                    var r = CGRect(origin: .zero, size: size)
-                    if way == .horizontal { r.origin = CGPoint(x: plot.minX + at - (s.isNames ? size.width / 2 : -gapX), y: first ? plot.minY - gapY - size.height : plot.maxY + gapY) }
-                    else { r.origin = CGPoint(x: first ? plot.minX - gapX - size.width : plot.maxX + gapX, y: plot.minY + at - size.height / 2) }
-                    r.origin.x += p.look.shift.width; r.origin.y += p.look.shift.height
-                    if case .view(let v) = l.own { views.append(Shown(view: AnyView(v.font(p.look.font ?? .caption).foregroundStyle(secondary(or: ink))), at: r, rolls: rolls == way)) }
-                    else if let t = text(l, m.datum, s, a.pace) { words.append(Word(text: t, at: r, ink: ink, font: p.look.font, rolls: rolls == way)) }
+                    let own = measure(l, p.look, m.datum, s, a.pace), size = turned(l, own), gapX = l.x ?? Measures.beside, gapY = l.y ?? Measures.below
+                    var r = CGRect(origin: .zero, size: size), room: CGFloat?
+                    // Which point of the words is at the mark: above and below the plot only the side that it is at counts, beside it how high.
+                    if way == .horizontal {
+                        let x = l.anchor?.x ?? (centred ? 0.5 : 0)
+                        r.origin = CGPoint(x: plot.minX + at - x * size.width + (1 - 2 * x) * gapX, y: first == (a.preset == .inset) ? (first ? plot.minY + gapY : plot.maxY + gapY) : (first ? plot.minY - gapY - size.height : plot.maxY - gapY - size.height))
+                        if a.preset == .aligned { r.origin.x = m.index == 0 ? plot.minX + at : m.next == nil ? plot.minX + at - size.width : plot.minX + at - size.width / 2 }
+                        if centred, s.isNames { room = s.step }
+                    } else {
+                        r.origin = CGPoint(x: first == (a.preset == .inset) ? (first ? plot.minX + gapX : plot.maxX + gapX) : (first ? plot.minX - gapX - size.width : plot.maxX - gapX - size.width), y: plot.minY + at - (l.anchor?.y ?? 0.5) * size.height)
+                        if a.preset == .aligned { r.origin.y = min(max(r.minY, edge.minY), max(edge.minY, edge.maxY - size.height)) }
+                    }
+                    said.append(Said_(at: r, own: own, label: l, mark: m, look: p.look, room: room))
                 }
             }
         }
+        line(&said, along: way, a)
+        for one in kept(said, along: way) {
+            let r = one.at.offsetBy(dx: one.look.shift.width, dy: one.look.shift.height), turn = one.label.turn == .vertical ? 90.0 : one.label.turn == .verticalReversed ? -90 : 0
+            if case .view(let v) = one.label.own {
+                let v = v.font(one.look.font ?? .caption).foregroundStyle(secondary(or: one.look.ink))
+                views.append(Shown(view: turn == 0 ? AnyView(v) : AnyView(v.fixedSize().rotationEffect(.degrees(turn))), at: r, rolls: rolls == way, side: style == nil ? nil : side))
+            } else if let t = text(one.label, one.mark.datum, s, a.pace) {
+                // Cut to its step
+                if turn == 0, one.at.width < one.own.width { views.append(Shown(view: AnyView(t.font(one.look.font ?? .caption).foregroundStyle(secondary(or: one.look.ink)).lineLimit(1)), at: r, rolls: rolls == way, side: style == nil ? nil : side)); continue }
+                words.append(Word(text: t, at: r, ink: one.look.ink, font: one.look.font, rolls: rolls == way, side: style == nil ? nil : side, turn: turn))
+            }
+        }
+    }
+    /// The words of one mark, before it is known whether there is room for them.
+    private struct Said_ { var at: CGRect; let own: CGSize, label: Part.Label, mark: Mark, look: AxisLook, room: CGFloat? }
+    /// Words of several lengths beside a plot stand at one edge.
+    private func line(_ all: inout [Said_], along way: Axis, _ a: Axis_) {
+        guard way == .vertical else { return }
+        let wide = all.map(\.at.width).max() ?? 0
+        for i in all.indices {
+            let how = all[i].label.several?.horizontal, first = a.position == .leading, room = wide - all[i].at.width
+            let from = first ? all[i].at.maxX - wide : all[i].at.minX
+            switch how { case nil: break; case .leading: all[i].at.origin.x = from; case .center: all[i].at.origin.x = from + room / 2; default: all[i].at.origin.x = from + room }
+        }
+    }
+    /// Of words that would lie over each other the first stays, or the one that says it is more important. Names are cut to their steps instead.
+    private func kept(_ all: [Said_], along way: Axis) -> [Said_] {
+        var out: [Said_] = [], rest: [(i: Int, first: Int, gap: CGFloat)] = []
+        for (i, one) in all.enumerated() {
+            switch one.label.collision.own {
+            case .disabled: out.append(one)
+            case .greedy(let first, let gap): rest.append((i, first, gap ?? 0))
+            case .truncate, .automatic:
+                guard let room = one.room else { if case .automatic = one.label.collision.own { rest.append((i, 0, 0)) } else { out.append(one) }; continue }
+                var cut = one
+                if one.label.turn == .automatic || one.label.turn == .horizontal, one.at.width > room { cut.at = CGRect(x: one.at.midX - room / 2, y: one.at.minY, width: room, height: one.at.height) }
+                out.append(cut)
+            }
+        }
+        var taken: [CGRect] = []
+        for one in rest.enumerated().sorted(by: { ($1.element.first, $0.offset) < ($0.element.first, $1.offset) }).map(\.element) {
+            let r = all[one.i].at, wide = way == .horizontal ? r.insetBy(dx: -one.gap, dy: 0) : r.insetBy(dx: 0, dy: -one.gap)
+            if !taken.contains(where: { $0.insetBy(dx: 0.01, dy: 0.01).intersects(wide) }) { taken.append(r); out.append(all[one.i]) }
+        }
+        return out
     }
 
     // MARK: The legend

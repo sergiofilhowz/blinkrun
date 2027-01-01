@@ -1,8 +1,8 @@
 @_exported import UIKit
 @_exported import simd
 
-// Chance, where a seed gives the same numbers each time. The generators are the well-known ones that Apple names: RC4's stream, a linear
-// congruence and the Mersenne twister. That each gives what it gives on a phone wasn't compared yet.
+// Chance, where a seed gives the same numbers each time, and the same as on a phone: the twister is that of 64 bits, of which each number
+// has the upper half, and the congruence that of `drand48`. RC4's stream wasn't compared yet.
 
 @objc public protocol GKRandom { func nextInt() -> Int; func nextInt(upperBound: Int) -> Int; func nextUniform() -> Float; func nextBool() -> Bool }
 
@@ -13,17 +13,17 @@ open class GKRandomSource: NSObject, GKRandom, NSCopying, NSSecureCoding, @unche
     /// The next 32 bits. Those of the source of the system can't be told before.
     func bits() -> UInt32 { UInt32.random(in: .min ... .max) }
     open func nextInt() -> Int { Int(Int32(bitPattern: bits())) }
+    /// The upper bits for a power of two, and else what is left over: so some come a little more often than others.
     open func nextInt(upperBound n: Int) -> Int {
-        guard n > 1 else { return 0 }
-        // What is left over at the end of the range is thrown away, so that each is as likely.
-        let n = UInt32(clamping: n), most = UInt32.max - UInt32.max % n
-        while true { let b = bits(); if b < most { return Int(b % n) } }
+        guard n > 0 else { return 0 }
+        let b = UInt64(bits()), n = UInt64(UInt32(clamping: n))
+        return Int(n & (n - 1) == 0 ? (b * n) >> 32 : b % n)
     }
-    open func nextUniform() -> Float { Float(bits()) / Float(UInt32.max) }
-    open func nextBool() -> Bool { nextInt(upperBound: 2) == 1 }
+    open func nextUniform() -> Float { Float(bits() >> 8) * (1 / Float(0xFFFFFF)) }
+    open func nextBool() -> Bool { bits() >> 31 == 1 }
     open func arrayByShufflingObjects(in a: [Any]) -> [Any] {
         var a = a
-        for i in stride(from: a.count - 1, to: 0, by: -1) { a.swapAt(i, nextInt(upperBound: i + 1)) }
+        for i in a.indices { a.swapAt(i, nextInt(upperBound: i + 1)) }
         return a
     }
     public static var supportsSecureCoding: Bool { true }
@@ -56,28 +56,28 @@ open class GKLinearCongruentialRandomSource: GKRandomSource, @unchecked Sendable
     public override init() { seed = .random(in: .min ... .max); super.init() }
     public init(seed: UInt64) { self.seed = seed; super.init() }
     public required init?(coder: NSCoder) { seed = 0; super.init(coder: coder) }
-    override func bits() -> UInt32 { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return UInt32(truncatingIfNeeded: seed >> 32) }
+    override func bits() -> UInt32 { seed = (seed &* 0x5DEE_CE66D &+ 11) & 0xFFFF_FFFF_FFFF; return UInt32(truncatingIfNeeded: seed >> 16) }
 }
 open class GKMersenneTwisterRandomSource: GKRandomSource, @unchecked Sendable {
     open var seed: UInt64 { didSet { begin() } }
-    private var m: [UInt32] = [], at = 0
+    private var m: [UInt64] = [], at = 0
     public override init() { seed = .random(in: .min ... .max); super.init(); begin() }
     public init(seed: UInt64) { self.seed = seed; super.init(); begin() }
     public required init?(coder: NSCoder) { seed = 0; super.init(coder: coder); begin() }
     private func begin() {
-        m = [UInt32(truncatingIfNeeded: seed)]
-        for i in 1..<624 { m.append(1812433253 &* (m[i - 1] ^ m[i - 1] >> 30) &+ UInt32(i)) }
-        at = 624
+        m = [seed]
+        for i in 1..<312 { m.append(6364136223846793005 &* (m[i - 1] ^ m[i - 1] >> 62) &+ UInt64(i)) }
+        at = 312
     }
     override func bits() -> UInt32 {
-        if at == 624 {
-            for i in 0..<624 { let y = m[i] & 0x8000_0000 | m[(i + 1) % 624] & 0x7FFF_FFFF; m[i] = m[(i + 397) % 624] ^ y >> 1 ^ (y & 1 == 0 ? 0 : 0x9908_B0DF) }
+        if at == 312 {
+            for i in 0..<312 { let y = m[i] & 0xFFFF_FFFF_8000_0000 | m[(i + 1) % 312] & 0x7FFF_FFFF; m[i] = m[(i + 156) % 312] ^ y >> 1 ^ (y & 1 == 0 ? 0 : 0xB502_6F5A_A966_19E9) }
             at = 0
         }
         var y = m[at]
         at += 1
-        y ^= y >> 11; y ^= y << 7 & 0x9D2C_5680; y ^= y << 15 & 0xEFC6_0000; y ^= y >> 18
-        return y
+        y ^= y >> 29 & 0x5555_5555_5555_5555; y ^= y << 17 & 0x71D6_7FFF_EDA6_0000; y ^= y << 37 & 0xFFF7_EEE0_0000_0000; y ^= y >> 43
+        return UInt32(truncatingIfNeeded: y >> 32)
     }
 }
 
@@ -94,9 +94,11 @@ open class GKRandomDistribution: NSObject, GKRandom, @unchecked Sendable {
     open class func d20() -> Self { make(20) }
     private class func make(_ n: Int) -> Self { (self == GKShuffledDistribution.self ? GKShuffledDistribution(forDieWithSideCount: n) : self == GKGaussianDistribution.self ? GKGaussianDistribution(forDieWithSideCount: n) : GKRandomDistribution(forDieWithSideCount: n)) as! Self }
     open func nextInt() -> Int { lowestValue + source.nextInt(upperBound: numberOfPossibleOutcomes) }
-    open func nextInt(upperBound n: Int) -> Int { guard n > lowestValue else { return lowestValue }; while true { let v = nextInt(); if v < n { return v } } }
-    open func nextUniform() -> Float { numberOfPossibleOutcomes < 2 ? 1 : Float(nextInt() - lowestValue) / Float(numberOfPossibleOutcomes - 1) }
-    open func nextBool() -> Bool { nextUniform() >= 0.5 }
+    /// Each below is as likely, whatever the distribution; so is either answer.
+    open func nextInt(upperBound n: Int) -> Int { lowestValue + source.nextInt(upperBound: min(n, highestValue + 1) - lowestValue) }
+    /// The share that the next one has of the highest.
+    open func nextUniform() -> Float { Float(nextInt()) / Float(highestValue) }
+    open func nextBool() -> Bool { source.nextBool() }
 }
 /// Most are near the middle, and nearly all within three deviations.
 open class GKGaussianDistribution: GKRandomDistribution, @unchecked Sendable {
@@ -110,17 +112,15 @@ open class GKGaussianDistribution: GKRandomDistribution, @unchecked Sendable {
         }
     }
 }
-/// None comes again before all the others were there.
+/// None comes again before all the others were there; the last of them may be the first of the next time.
 open class GKShuffledDistribution: GKRandomDistribution, @unchecked Sendable {
-    private var left: [Int] = [], last: Int?
+    private var left: [Int] = []
     open override func nextInt() -> Int {
         if left.isEmpty {
             left = Array(lowestValue...highestValue)
-            for i in stride(from: left.count - 1, to: 0, by: -1) { left.swapAt(i, source.nextInt(upperBound: i + 1)) }
-            if left.count > 1, left.last == last { left.swapAt(0, left.count - 1) }
+            for i in left.indices { left.swapAt(i, source.nextInt(upperBound: i + 1)) }
         }
-        last = left.removeLast()
-        return last!
+        return left.removeLast()
     }
 }
 

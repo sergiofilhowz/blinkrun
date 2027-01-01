@@ -91,6 +91,22 @@ float exp2f(float);
 long double exp2l(long double);
 double __exp10(double);
 float __exp10f(float);
+double __cospi(double);
+float __cospif(float);
+double __sinpi(double);
+float __sinpif(float);
+double __tanpi(double);
+float __tanpif(float);
+struct __float2 { float __sinval; float __cosval; };
+struct __double2 { double __sinval; double __cosval; };
+struct __float2 __sincosf_stret(float);
+struct __double2 __sincos_stret(double);
+struct __float2 __sincospif_stret(float);
+struct __double2 __sincospi_stret(double);
+static inline void __sincosf(float x, float *s, float *c) { struct __float2 r = __sincosf_stret(x); *s = r.__sinval; *c = r.__cosval; }
+static inline void __sincos(double x, double *s, double *c) { struct __double2 r = __sincos_stret(x); *s = r.__sinval; *c = r.__cosval; }
+static inline void __sincospif(float x, float *s, float *c) { struct __float2 r = __sincospif_stret(x); *s = r.__sinval; *c = r.__cosval; }
+static inline void __sincospi(double x, double *s, double *c) { struct __double2 r = __sincospi_stret(x); *s = r.__sinval; *c = r.__cosval; }
 double expm1(double);
 float expm1f(float);
 long double expm1l(long double);

@@ -63,6 +63,9 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var localizedInfoDictionary: [String: Any]? { info }
     open func object(forInfoDictionaryKey k: String) -> Any? { info[k] ?? infoDictionary?[k] }
     open var bundleIdentifier: String? { infoDictionary?["CFBundleIdentifier"] as? String }
+    /// The file of its code, which here only says that there is none.
+    open var executablePath: String? { (infoDictionary?["CFBundleExecutable"] as? String).map { bundlePath + "/" + $0 }.flatMap { Files.there($0) ? $0 : nil } }
+    open var executableURL: URL? { executablePath.map { URL(fileURLWithPath: $0) } }
     open var principalClass: AnyClass? { (infoDictionary?["NSPrincipalClass"] as? String).flatMap(classNamed) }
 
     // MARK: Languages
@@ -75,13 +78,18 @@ open class Bundle: NSObject, @unchecked Sendable {
     open lazy var preferredLocalizations: [String] = {
         // What is in Base is in the language that the app was written in, and there is no folder for that one then.
         let own = localizations.contains("Base") ? developmentLocalization.map { [$0] } ?? [] : []
-        let all = localizations.filter { $0 != "Base" }, found = Bundle.preferredLocalizations(from: own.filter { !all.contains($0) } + all)
-        return found.isEmpty ? developmentLocalization.map { [$0] } ?? [] : found
+        let all = localizations.filter { $0 != "Base" }
+        // What is said in an app is in one language: its bundles have that of the whole, whatever else they could say.
+        let app = Bundle.main, wanted = self === app || app.localizations.isEmpty || app.infoDictionary?["CFBundleAllowMixedLocalizations"] as? Bool == true ? Locale.preferredLanguages : Bundle.main.preferredLocalizations
+        return Bundle.matched(own.filter { !all.contains($0) } + all, wanted) ?? (developmentLocalization ?? all.first).map { [$0] } ?? []
     }()
+    /// The one that a language's people would read, or that it was written in.
+    func language(for l: Locale) -> String? { Bundle.matched(localizations.filter { $0 != "Base" }, [l.identifier])?.first ?? developmentLocalization }
     open class func preferredLocalizations(from all: [String]) -> [String] { preferredLocalizations(from: all, forPreferences: nil) }
-    open class func preferredLocalizations(from all: [String], forPreferences wanted: [String]?) -> [String] {
+    open class func preferredLocalizations(from all: [String], forPreferences wanted: [String]?) -> [String] { matched(all, wanted ?? Locale.preferredLanguages) ?? [all.first ?? "en"] }
+    private static func matched(_ all: [String], _ wanted: [String]) -> [String]? {
         func parts(_ s: String) -> [String] { let l = LocaleData.of(s); return LocaleData.likely(l.language ?? "en", l.script, l.region) }
-        for w in wanted ?? Locale.preferredLanguages {
+        for w in wanted {
             let p = parts(w)
             if let one = all.first(where: { $0.replacingOccurrences(of: "_", with: "-") == w.replacingOccurrences(of: "_", with: "-") }) ?? all.first(where: { let q = parts($0); return q == p }) ?? all.first(where: { let q = parts($0); return q[0] == p[0] && q[1] == p[1] }) {
                 // The language with no place is there for what this one lacks.
@@ -89,7 +97,7 @@ open class Bundle: NSObject, @unchecked Sendable {
                 return parts(one) != p && base != one && all.contains(base) ? [one, base] : [one]
             }
         }
-        return [all.first ?? "en"]
+        return nil
     }
 
     // MARK: Files
@@ -98,7 +106,9 @@ open class Bundle: NSObject, @unchecked Sendable {
     private func folders(_ sub: String?, _ language: String?) -> [String] {
         let under = sub.map { $0.isEmpty ? "" : "/" + $0 } ?? ""
         if let language { return [bundlePath + under + "/\(language).lproj"] }
-        return [bundlePath + under] + preferredLocalizations.map { bundlePath + under + "/\($0).lproj" } + [bundlePath + under + "/Base.lproj"]
+        // What a language lacks is there in the one that the app was written in.
+        let all = preferredLocalizations, last = developmentLocalization.flatMap { all.contains($0) ? nil : $0 }
+        return [bundlePath + under] + (all + [last, "Base"].compactMap { $0 }).map { bundlePath + under + "/\($0).lproj" }
     }
     open func path(forResource name: String?, ofType ext: String?, inDirectory sub: String?, forLocalization language: String?) -> String? {
         let e = ext.map { $0.isEmpty ? "" : $0.hasPrefix(".") ? $0 : "." + $0 } ?? ""
@@ -116,7 +126,9 @@ open class Bundle: NSObject, @unchecked Sendable {
     open func url(forResource n: String?, withExtension e: String?, subdirectory d: String?, localization l: String?) -> URL? { path(forResource: n, ofType: e, inDirectory: d, forLocalization: l).map { URL(fileURLWithPath: $0) } }
     open func paths(forResourcesOfType ext: String?, inDirectory sub: String?, forLocalization l: String?) -> [String] {
         let e = ext.map { $0.isEmpty ? "" : $0.hasPrefix(".") ? $0 : "." + $0 } ?? ""
-        return folders(sub, l).flatMap { f in _native_list(f).sorted().filter { e.isEmpty ? !$0.hasSuffix(".lproj") : $0.hasSuffix(e) }.map { f + "/" + $0 } }
+        // What two languages have counts once: the one that comes first has it.
+        var seen = Set<String>()
+        return folders(sub, l).flatMap { f in _native_list(f).sorted().filter { (e.isEmpty || $0.hasSuffix(e)) && seen.insert($0).inserted }.map { f + "/" + $0 } }
     }
     open func paths(forResourcesOfType e: String?, inDirectory d: String?) -> [String] { paths(forResourcesOfType: e, inDirectory: d, forLocalization: nil) }
     open func urls(forResourcesWithExtension e: String?, subdirectory d: String?) -> [URL]? { let all = paths(forResourcesOfType: e, inDirectory: d); return all.isEmpty ? nil : all.map { URL(fileURLWithPath: $0) } }
@@ -131,15 +143,20 @@ open class Bundle: NSObject, @unchecked Sendable {
         var out: [String: Any] = [:]
         for ext in ["strings", "stringsdict"] {
             guard let p = path(forResource: name, ofType: ext, inDirectory: nil, forLocalization: language), let b = Files.read(p), let t = (try? PropertyListSerialization.propertyList(from: Data(b), format: nil)) as? [String: Any] else { continue }
-            out.merge(t) { $1 }
+            out.merge(t) { old, new in
+                // Words for each kind of device: those of a phone, or else those of all others.
+                guard let d = (new as? [String: Any])?["NSStringDeviceSpecificRuleType"] as? [String: Any] else { return new }
+                return d["iphone"] ?? old
+            }
         }
+        for (k, v) in out { if let d = (v as? [String: Any])?["NSStringDeviceSpecificRuleType"] as? [String: Any] { out[k] = d["iphone"] ?? d["other"] } }
         tables[k] = out
         return out
     }
     private(set) lazy var worded = localizations.contains { l in _native_list("\(bundlePath)/\(l).lproj").contains { $0.hasSuffix(".strings") && $0 != "InfoPlist.strings" || $0.hasSuffix(".stringsdict") } }
     func entry(_ k: String, _ name: String?, _ language: String?) -> Wording? {
         switch table(name.map { $0.isEmpty ? "Localizable" : $0 } ?? "Localizable", language)[k] {
-        case let s as String: Wording(format: s, forms: [:])
+        case let s as String: s.isEmpty ? nil : Wording(format: s, forms: [:])
         case let d as [String: Any]: (d["NSStringLocalizedFormatKey"] as? String).map { Wording(format: $0, forms: d) }
         default: nil
         }
