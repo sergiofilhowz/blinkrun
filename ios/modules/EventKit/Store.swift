@@ -1,4 +1,5 @@
 import Foundation
+@_exported import CoreGraphics
 import UIKit
 
 // The phone's calendar: one that is empty at first and kept with the app, for no other app is here to share it.

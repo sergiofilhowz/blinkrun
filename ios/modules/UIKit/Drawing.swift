@@ -150,7 +150,8 @@ extension UIImage {
         switch own {
         case .none: return
         case .symbol(let name):
-            let s = Symbol(name), i = Ink.color(ink ?? .black), said = more?.said
+            // By itself one is black; one that wants to have several colours has that of buttons for what it is given.
+            let s = Symbol(name), i = Ink.color(ink ?? (s.wish == .hierarchical || s.wish == .multicolor ? UIColor.systemBlue.cgColor : .black)), said = more?.said
             var dye = SymbolDye.one(i)
             if self.tint == nil {
                 switch said?.way {

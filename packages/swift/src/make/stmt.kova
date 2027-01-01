@@ -76,7 +76,12 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
         }
         lang::Nk.Break, lang::Nk.Continue => m->leave_loop(n)
         lang::Nk.Fallthrough => {
-            let l: Loop = m.loops[m.loops.len() - 1]
+            // The `switch` may be around a loop that this is in.
+            var at: usize = m.loops.len() - 1
+            for m.w.node(m.loops[at].node).kind != lang::Nk.Switch {
+                at -= 1
+            }
+            let l: Loop = m.loops[at]
             m->leave_to(l.top)
             m.c->jump(l.fall)
         }

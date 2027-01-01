@@ -582,6 +582,14 @@ fn (w: mut Program)->nearness(one: u32, above: u32, at: u32, env: u32) u32 {
     if !w.waits_alike(one, above) || w->own_count(one) != w->own_count(above) {
         return NEAR_TYPE
     }
+    if w.p.tree.count(w.field(w.node(d.node).c, FN_WHERE)) > 0 {
+        // `init() where T == Int` is there for some only.
+        let a: Decl = w.decl(above)
+        let theirs: bool = (a.flags & D_SYNTHETIC) == 0
+        if !theirs || w.part_of(d.node, FN_WHERE) != w.part_of(a.node, FN_WHERE) {
+            return NEAR_TYPE
+        }
+    }
     let g: u32 = w->env_with(w.types.list_of(at).clone(), env, above)
     let asked: u32 = w->type_above(above, at, g)
     let own_type: u32 = w->own_type(w.subject(w.holder(one)))

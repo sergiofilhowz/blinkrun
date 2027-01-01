@@ -107,7 +107,7 @@ public struct AxisMarkValues {
     enum Own { case automatic(Int?, Double?), stride(Double), steps(Calendar.Component, Int, Calendar?), these([Datum]) }
     let own: Own
     var low: Bool?, high: Bool?
-    public static let automatic = Self(own: .automatic(nil, nil))
+    public static var automatic: Self { Self(own: .automatic(nil, nil)) }
     public static func automatic(desiredCount: Int? = nil, roundLowerBound: Bool? = nil, roundUpperBound: Bool? = nil) -> Self { Self(own: .automatic(desiredCount, nil), low: roundLowerBound, high: roundUpperBound) }
     public static func automatic<P: Plottable & BinaryInteger>(minimumStride: P, desiredCount: Int? = nil, roundLowerBound: Bool? = nil, roundUpperBound: Bool? = nil) -> Self { Self(own: .automatic(desiredCount, Double(minimumStride)), low: roundLowerBound, high: roundUpperBound) }
     @_disfavoredOverload public static func automatic<P: Plottable & BinaryFloatingPoint>(minimumStride: P, desiredCount: Int? = nil, roundLowerBound: Bool? = nil, roundUpperBound: Bool? = nil) -> Self { Self(own: .automatic(desiredCount, Double(minimumStride)), low: roundLowerBound, high: roundUpperBound) }

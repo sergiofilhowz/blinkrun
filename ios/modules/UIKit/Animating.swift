@@ -47,6 +47,8 @@ import os
         l.add(s, forKey: "swing " + key)
     }
     func after(_ f: @escaping () -> Void) { Frame.after(lasts) { f() } }
+    /// The same for what an app changes
+    var motion: Motion { Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
 }
 
 /// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.
@@ -115,11 +117,13 @@ import os
         duration = out.map { o.contains(.overrideInheritedDuration) ? d : $0.duration } ?? d
         meter = m ?? (o.contains(.overrideInheritedDuration) ? nil : out?.meter)
         let same = out != nil && !o.contains(.overrideInheritedCurve)
-        spring = s ?? (same ? out!.spring : nil)
+        spring = s ?? (same ? out!.spring : o.rawValue >> 16 & 7 == 7 ? Self.seventh(duration) : nil)
         options = same ? o.subtracting(.curveLinear).union(out!.options.intersection(.curveLinear)) : o
         (self.delay, self.steps) = (delay, steps)
     }
 
+    /// The curve without a name is a spring that doesn't swing, of whose way a thousandth is left at the end: measured.
+    static func seventh(_ d: Double) -> (Double, Double, Double) { let w = 9.2335 / max(d, 0.001); return (w * w, 2 * w, 0) }
     private static let keys: Set<String> = ["position", "bounds", "opacity", "transform", "backgroundColor", "cornerRadius", "borderWidth", "borderColor", "shadowOpacity", "shadowRadius", "shadowOffset", "shadowColor", "contentsRect", "zPosition", "anchorPoint", "sublayerTransform",
                                             "path", "strokeEnd", "strokeStart", "fillColor", "strokeColor", "lineWidth", "colors", "locations", "startPoint", "endPoint"]
     static func curve(_ o: UIView.AnimationOptions) -> CAMediaTimingFunction { CAMediaTimingFunction(name: [.easeInEaseOut, .easeIn, .easeOut, .linear][Int(o.rawValue >> 16 & 3)]) }
