@@ -4062,7 +4062,7 @@ fn (w: mut Program)->next_step() Step {
                 if best.rank > 39 && w->makes_range(c) {
                     best = Step{ kind: Sk.Operator, at: u32(i), rank: 39 }
                 } else if best.rank > 190 {
-                    let rank: u32 = w->operator_rank(c)
+                    let rank: u32 = w->operator_rank(c, best.rank)
                     if best.rank > rank {
                         best = Step{ kind: Sk.Operator, at: u32(i), rank: rank }
                     }
@@ -4765,7 +4765,7 @@ fn (w: mut Program)->makes_range(c: Con) bool {
 
 // Of the operators that wait, the one of which the most is known goes first: in `a + 1 << 16` the
 // `+` says what the 1 is.
-fn (w: mut Program)->operator_rank(c: Con) u32 {
+fn (w: mut Program)->operator_rank(c: Con, best: u32) u32 {
     if w->shifts_literal(c) {
         return 200
     }
@@ -4785,7 +4785,8 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
     }
     let goal: u32 = w->result_goal(c.b, 0)
     if goal == 0 || goal == T_ERROR {
-        if w->goes_to_unknown(c.b, 0) {
+        // That takes long to find out in a long sum, and is asked only while it can matter.
+        if best > 200 && w->goes_to_unknown(c.b, 0) {
             // `Big(8 * 3).divisor(with: 2 * 9)`: what `Big(…)` is says what the other is to be.
             return 203
         }
@@ -4879,7 +4880,7 @@ fn (w: mut Program)->operator_before(con: u32) u32 {
                 let j: usize = w.s.cons_in.at(other)
                 let one: Con = w.s.cons[j]
                 if !one.done && one.kind == Ck.Operator && w->head(one.b) == from {
-                    if w->operator_rank(one) == 190 {
+                    if w->operator_rank(one, 0) == 190 {
                         return u32(j)
                     }
                 }
