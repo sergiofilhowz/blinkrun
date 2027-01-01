@@ -57,6 +57,7 @@ final class BarButton: UIControl {
         addAction(UIAction { [weak self, weak i] _ in
             guard let self, let i else { return }
             if let back { return back() }
+            if i.changesSelectionAsPrimaryAction, i.menu == nil { i.isSelected.toggle() }
             if let a = i.primaryAction { a.from = i; a.handler(a) } else if let m = i.menu { Menus.open(m, at: bounds, of: self, by: i, fixed: i.preferredMenuElementOrder == .fixed) }
             if let action = i.action { UIApplication.shared.sendAction(action, to: i.target, from: i, for: nil) }
         }, for: .primaryActionTriggered)
@@ -98,13 +99,14 @@ final class BarButton: UIControl {
     override func layoutSubviews() { super.layoutSubviews(); if let v = item.customView { let s = own; v.frame = CGRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2, width: s.width, height: s.height) } }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard item.customView == nil else { return }
-        let color = said(state_)[.foregroundColor] as? UIColor, ink = color.map { Looks.ink($0, traitCollection) } ?? (!isEnabled ? Looks.offItemInk(loud: isLoud, dark: traitCollection.userInterfaceStyle == .dark) : isLoud ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection)), s = self.own, faint: CGFloat = !isHighlighted || isLoud ? 1 : traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2
+        let color = words == nil ? nil : said(state_)[.foregroundColor] as? UIColor, ink = color.map { Looks.ink($0, traitCollection) } ?? (!isEnabled ? Looks.offItemInk(loud: isLoud, dark: traitCollection.userInterfaceStyle == .dark) : isLoud || item.isSelected ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection)), s = self.own, faint: CGFloat = !isHighlighted || isLoud ? 1 : traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2
         let r = CGRect(x: ((bounds.width - s.width) / 2 * scale).rounded() / scale, y: ((bounds.height - s.height) / 2 * scale).rounded() / scale, width: s.width, height: s.height)
         list.save()
         list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
         lift.paint(piece, dark: traitCollection.userInterfaceStyle == .dark, tinted: isLoud, bar: true, held: isHighlighted, into: list) {
             list.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY))
             if faint < 1 { list.layer(opacity: faint) }
+            if item.isSelected, !isLoud { list.fill(Looks.capsule(bounds.insetBy(dx: 0, dy: deep ? 4 : 5)), .color(Looks.ink(item.tintColor ?? tintColor, traitCollection))) }
             let said = looks?()?.of(state_), shift = item.titlePositionAdjustment(for: .default), moved = shift != .zero ? shift : said?.map(\.titlePositionAdjustment).first { $0 != .zero } ?? .zero
             if let i = item.backgroundImage(for: state_, barMetrics: .default) ?? item.backgroundImage(for: .normal, barMetrics: .default) ?? said?.compactMap(\.backgroundImage).first, i.size.width > 0 { i.write(into: list, in: CGRect(x: 0, y: (bounds.height - i.size.height) / 2, width: bounds.width, height: i.size.height), tint: nil) }
             if let (a, l) = text { a.write(l, at: CGPoint(x: r.midX - l.size.width / 2 + moved.horizontal, y: r.minY + moved.vertical), font: font, color: ink, into: list) }
@@ -210,16 +212,24 @@ final class BarButton: UIControl {
     static var tall: CGFloat { BarSize.large }
     /// The top controller's own title, when its item has none.
     private var title: String? { topItem?.title ?? stack?.line.last?.title }
+    /// What an app asks stands over all else, which is that much further down.
+    private var ask: CGFloat { topItem?.prompt?.isEmpty == false && !inPlace ? 34 : 0 }
+    private var head: CGFloat { Self.high + ask }
+    private var asks: (NSAttributedString, TextLines, CGRect)? {
+        guard ask > 0, let t = topItem?.prompt else { return nil }
+        let f = UIFont.systemFont(ofSize: 13), s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: max(0, bounds.width - 32), atMost: 1, font: f), w = (l.size.width * 3).rounded(.up) / 3
+        return (s, l, CGRect(x: ((bounds.width - w) / 2 * 3).rounded() / 3, y: 29 / 3, width: w, height: 47 / 3))
+    }
     /// How high a large title is, with the line under it
     private var tall: CGFloat { Self.tall + (topItem?.more.map { $0.largeSubtitle ?? $0.subtitle ?? $0.richLargeUnder.map { String($0.characters) } ?? "" }?.isEmpty == false ? 19.333 : 0) }
     var isLarge: Bool {
         guard !inPlace, prefersLargeTitles, traitCollection.verticalSizeClass != .compact else { return false }
-        let way = topItem?.largeTitleDisplayMode ?? .automatic
-        return way != .never && (way == .always || stack == nil || (items?.count ?? 0) < 2)
+        // One that says nothing is as the one before it.
+        return (items ?? []).last { $0.largeTitleDisplayMode != .automatic }?.largeTitleDisplayMode != .never
     }
     var full: CGFloat {
         let field = isStacked ? seeker?.searchBar.barHigh ?? 0 : 0
-        return inPlace ? field : Self.high + (isLarge ? tall : 0) + field
+        return inPlace ? field : head + (isLarge ? tall : 0) + field
     }
     func changed() { dressed = false; setNeedsLayout(); stack?.viewIfLoaded?.setNeedsLayout() }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: stands) }
@@ -313,14 +323,15 @@ final class BarButton: UIControl {
     }
     override open var part: AskedPart? {
         var all: [NSObject] = (lead + trail).flatMap(\.cells)
+        if let (s, _, r) = asks { all.append(AskedPiece(self, .staticText, s.string, r)) }
         if inPlace {} else if let naming { all.append(naming) } else if let v = topItem?.titleView { all.append(v) } else if let hint, !(isLarge && up < tall - 10) { all.append(hint) } else if let title = (isLarge && up < tall - 10 ? topItem?.largeTitle : nil) ?? title, !title.isEmpty {
             let big = isLarge && up < tall - 10, s = big ? NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: 34, weight: .bold)]).size() : words()?.1.size ?? .zero
-            let r = big ? CGRect(x: 16, y: Self.high + (tall > Self.tall ? 6.67 : 3.67) - up, width: s.width, height: s.height) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
+            let r = big ? CGRect(x: 16, y: head + (tall > Self.tall ? 6.67 : 3.67) - up, width: s.width, height: s.height) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
             // Whole pixels around it, as a label has
             let wide = (r.width * px).rounded(.up) / px, x = big ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
             all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
             if let l = big ? bigUnder : under(.infinity) {
-                let p = big ? CGPoint(x: 16, y: Self.high + 45 - up) : CGPoint(x: (at?.x ?? 0) + (s.width - l.1.size.width) / 2, y: (at?.y ?? 0) + 18)
+                let p = big ? CGPoint(x: 16, y: head + 45 - up) : CGPoint(x: (at?.x ?? 0) + (s.width - l.1.size.width) / 2, y: (at?.y ?? 0) + s.height)
                 all.append(AskedPiece(self, .staticText, l.0.string, CGRect(origin: p, size: l.1.size)))
             }
         }
@@ -352,9 +363,9 @@ final class BarButton: UIControl {
         super.layoutSubviews()
         if !dressed { dress() }
         var x = BarSize.side, right = bounds.width - BarSize.side
-        for i in lead.indices { lead[i].lay(x, 0, deep: true); x = lead[i].frame.maxX + 12 }
-        for i in trail.indices.reversed() { right -= trail[i].width(true); trail[i].lay(right, 0, deep: true); right -= 12 }
-        func middle(_ s: CGSize) -> CGPoint { var at = bounds.midX - s.width / 2; if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }; return CGPoint(x: at, y: 22 - s.height / 2) }
+        for i in lead.indices { lead[i].lay(x, ask, deep: true); x = lead[i].frame.maxX + 12 }
+        for i in trail.indices.reversed() { right -= trail[i].width(true); trail[i].lay(right, ask, deep: true); right -= 12 }
+        func middle(_ s: CGSize) -> CGPoint { var at = bounds.midX - s.width / 2; if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }; return CGPoint(x: at, y: ask + 22 - s.height / 2) }
         if isStacked, let b = seeker?.searchBar {
             let away = min(folded, folds.field), h = b.barHigh - away
             b.open_ = BarSize.field - min(away, BarSize.field)
@@ -364,10 +375,10 @@ final class BarButton: UIControl {
             b.frame = CGRect(x: 0, y: stands + over - h, width: bounds.width, height: h)
         }
         // A field of a search takes all of it, and reaches under it.
-        if let b = topItem?.titleView as? UISearchBar, !inPlace { b.beside = (lead.isEmpty ? x : x - 4, trail.isEmpty ? bounds.width - right : bounds.width - right - 4); b.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 64); at = nil }
-        else if inPlace { at = nil } else if let naming { naming.frame = CGRect(x: x, y: 5, width: max(0, right - x), height: 34); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = CGRect(origin: middle(s), size: s); at = nil } else if let l = words(right - x) {
+        if let b = topItem?.titleView as? UISearchBar, !inPlace { b.beside = (lead.isEmpty ? x : x - 4, trail.isEmpty ? bounds.width - right : bounds.width - right - 4); b.frame = CGRect(x: 0, y: ask, width: bounds.width, height: 64); at = nil }
+        else if inPlace { at = nil } else if let naming { naming.frame = CGRect(x: x, y: ask + 5, width: max(0, right - x), height: 34); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = CGRect(origin: middle(s), size: s); at = nil } else if let l = words(right - x) {
             // Where there is a line under it they stand as one, and a chevron stands after them.
-            let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(l.1.size.width, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: u.map { $0.height + 18 } ?? l.1.size.height))
+            let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(l.1.size.width, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: l.1.size.height + (u?.height ?? 0)))
             at = CGPoint(x: p.x + (wide - more - l.1.size.width) / 2, y: p.y)
             if let hint { hint.words = title ?? ""; hint.frame = CGRect(x: p.x, y: p.y, width: wide, height: l.1.size.height); hint.isHidden = isLarge && up < tall - 10 }
         } else { at = nil }
@@ -405,18 +416,19 @@ final class BarButton: UIControl {
         }
     }
     func paint(into list: DisplayList, scale: CGFloat, buttons: Bool) {
-        let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, up = (up * scale).rounded() / scale, large = isLarge, over = convert(CGPoint.zero, to: window).y, r = CGRect(x: -2, y: -max(over, 0) - 2, width: bounds.width + 4, height: max(over, 0) + 2 + Self.high)
+        let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, up = (up * scale).rounded() / scale, large = isLarge, over = convert(CGPoint.zero, to: window).y, r = CGRect(x: -2, y: -max(over, 0) - 2, width: bounds.width + 4, height: max(over, 0) + 2 + head)
         let share = max(0, min(1, (gone - (large ? isStacked && folds.field == 0 ? tall : 36 : 0)) / 16)), look = look(scrolled: share > 0)
         // All that the bar is high, with a large title and what is under it.
-        if look.isDressed || look.shadowImage != nil || look.shadowColor !== UIBarAppearance.line { look.paint(into: list, CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + max(Self.high, stands + max(0, self.over))), traitCollection) }
-        if look.isDressed {} else if share > 0, look.ground == .usual { list.scrolled(under: r, share, dark: dark, scale: scale) }
+        if look.isDressed || look.shadowImage != nil || look.shadowColor !== UIBarAppearance.line { look.paint(into: list, CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + max(head, stands + max(0, self.over))), traitCollection) }
+        if look.isDressed {} else if share > 0, look.ground != .solid { list.scrolled(under: r, share, dark: dark, scale: scale) }
         let ink = Looks.ink(.label, traitCollection)
+        if let (s, l, r) = asks { s.write(l, at: r.origin, font: .systemFont(ofSize: 13), color: ink, into: list) }
         if large, up < tall, let title = topItem?.largeTitle ?? title {
             let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .systemFont(ofSize: 34, weight: .bold), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
             list.save()
-            if up > 0 { list.clip(.rect(CGRect(x: 0, y: Self.high, width: bounds.width, height: tall))) }
-            s.write(l, at: CGPoint(x: 16, y: Self.high + (tall > Self.tall ? 6.67 : 3.67) - up), font: f, color: ink, into: list)
-            if let (s, l, f) = bigUnder { s.write(l, at: CGPoint(x: 16, y: Self.high + 45 - up), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+            if up > 0 { list.clip(.rect(CGRect(x: 0, y: head, width: bounds.width, height: tall))) }
+            s.write(l, at: CGPoint(x: 16, y: head + (tall > Self.tall ? 6.67 : 3.67) - up), font: f, color: ink, into: list)
+            if let (s, l, f) = bigUnder { s.write(l, at: CGPoint(x: 16, y: head + 45 - up), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
             list.restore()
         }
         if !buttons, let v = topItem?.titleView { list.save(); list.transform(CGAffineTransform(translationX: v.frame.minX, y: v.frame.minY)); v.layer.writeOwn(into: list, scale: scale); list.restore() }
@@ -424,10 +436,10 @@ final class BarButton: UIControl {
         if let at, let (s, l, f) = words(bounds.width - 32) {
             let share = large ? max(0, min(1, (up - 36) / 16)) : 1
             if share > 0 {
-                let m = look.titlePositionAdjustment, at = CGPoint(x: at.x + m.horizontal, y: at.y + m.vertical)
+                let m = under(0) == nil ? look.titlePositionAdjustment : .zero, at = CGPoint(x: at.x + m.horizontal, y: at.y + m.vertical)
                 list.layer(opacity: share)
                 s.write(l, at: CGPoint(x: (at.x * scale).rounded() / scale, y: (at.y * scale).rounded() / scale), font: f, color: ink, into: list)
-                if let (a, u, f) = under(bounds.width - 32) { a.write(u, at: CGPoint(x: ((at.x + (l.size.width - u.size.width) / 2) * scale).rounded() / scale, y: ((at.y + 18) * scale).rounded() / scale), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+                if let (a, u, f) = under(bounds.width - 32) { a.write(u, at: CGPoint(x: ((at.x + (l.size.width - u.size.width) / 2) * scale).rounded() / scale, y: ((at.y + l.size.height) * scale).rounded() / scale), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
                 list.restore()
             }
         }

@@ -50,7 +50,7 @@ extension UIScrollViewDelegate {
             let old = bounds.origin, newValue = CGPoint(x: newValue.x + 0, y: newValue.y + 0)
             bounds.origin = newValue
             changed(\UIScrollView.contentOffset, from: old, to: newValue)
-            if newValue != old { bar?.scrolled(self); bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
+            if newValue != old { bar?.scrolled(self); if UITabBarController.someShrinks { TabFold.hears(self) }; bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
         }
     }
     /// A bar over it that gets lower as it is scrolled, and higher again

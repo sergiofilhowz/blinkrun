@@ -496,7 +496,8 @@ import CoreGraphics
     open var hidesBackButton = false { didSet { changed() } }
     open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { changed() } }
     var more: More?
-    open var prompt: String?, backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
+    open var prompt: String? { didSet { if prompt != oldValue { changed() } } }
+    open var backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
     open var leftBarButtonItem: UIBarButtonItem? { get { leftBarButtonItems?.first } set { leftBarButtonItems = newValue.map { [$0] } } }
     open var rightBarButtonItem: UIBarButtonItem? { get { rightBarButtonItems?.first } set { rightBarButtonItems = newValue.map { [$0] } } }
     public override init() { super.init() }

@@ -2747,6 +2747,9 @@ static const uint8_t modules_UIKit_SystemAsks_swift[] = {
 static const uint8_t modules_UIKit_SystemMore_swift[] = {
 #embed "../../ios/modules/UIKit/SystemMore.swift"
 };
+static const uint8_t modules_UIKit_TabMore_swift[] = {
+#embed "../../ios/modules/UIKit/TabMore.swift"
+};
 static const uint8_t modules_UIKit_Table_swift[] = {
 #embed "../../ios/modules/UIKit/Table.swift"
 };
@@ -3863,6 +3866,7 @@ static const struct {
     {"modules/UIKit/Symbols.swift", modules_UIKit_Symbols_swift, sizeof modules_UIKit_Symbols_swift},
     {"modules/UIKit/SystemAsks.swift", modules_UIKit_SystemAsks_swift, sizeof modules_UIKit_SystemAsks_swift},
     {"modules/UIKit/SystemMore.swift", modules_UIKit_SystemMore_swift, sizeof modules_UIKit_SystemMore_swift},
+    {"modules/UIKit/TabMore.swift", modules_UIKit_TabMore_swift, sizeof modules_UIKit_TabMore_swift},
     {"modules/UIKit/Table.swift", modules_UIKit_Table_swift, sizeof modules_UIKit_Table_swift},
     {"modules/UIKit/TableChanges.swift", modules_UIKit_TableChanges_swift, sizeof modules_UIKit_TableChanges_swift},
     {"modules/UIKit/TableFar.swift", modules_UIKit_TableFar_swift, sizeof modules_UIKit_TableFar_swift},
