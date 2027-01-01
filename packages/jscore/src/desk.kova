@@ -40,6 +40,9 @@ struct Desk implements jsvm::Host {
     things: Map<u64, Value>,
     classes: Map<u64, Value>,
     faces: Map<u32, u32>,
+    // How many of them were made since the last collection. Each keeps an object of the program,
+    // whose size nobody here knows.
+    new_things: usize,
     kinds: Map<u32, List<u8>>,
     // The calls of the program's functions that haven't come back, the last one on top.
     calls: List<Call>,
@@ -68,6 +71,7 @@ fn Desk.new() Desk {
         things: Map<u64, Value>.new(),
         classes: Map<u64, Value>.new(),
         faces: Map<u32, u32>.new(),
+        new_things: 0,
         kinds: Map<u32, List<u8>>.new(),
         calls: List<Call>.new(),
         seed: random(),

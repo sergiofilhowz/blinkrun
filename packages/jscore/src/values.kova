@@ -190,6 +190,7 @@ fn (d: mut Desk)->take_function(vm: mut Vm, r: mut Reader) Value {
 
 fn (d: mut Desk)->know(vm: Vm, id: u32, v: Value) {
     d.things->put(here(vm, id), v)
+    d.new_things += 1
     d.faces->put(id, (d.faces.get(id) ?? 0) + 1)
 }
 

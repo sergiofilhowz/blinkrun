@@ -123,7 +123,8 @@ fn (d: mut Desk)->rest(vm: mut Vm, out: mut List<u8>) {
             d->collect(mut vm, mut out)
         }
     }
-    if vm.wants_collection() || d.untidy {
+    let many: bool = d.new_things > 10_000 && d.new_things > d.things.len() / 2
+    if vm.wants_collection() || d.untidy || many {
         d.untidy = false
         d->collect(mut vm, mut out)
     }
@@ -138,6 +139,7 @@ fn run_jobs(vm: mut Vm, d: mut Desk) bool!Thrown {
 // answer.
 fn (d: mut Desk)->collect(vm: mut Vm, out: mut List<u8>) {
     vm->collect(mut d)
+    d.new_things = 0
     var gone = List<u8>.new()
     var count: u32 = 0
     for dead in vm->take_dead() {
