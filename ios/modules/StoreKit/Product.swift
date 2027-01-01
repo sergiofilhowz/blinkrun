@@ -51,6 +51,8 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
     }
     /// It is bought at once: the sheet of Apple's that asks once more isn't shown here.
     @discardableResult public func purchase(options: Set<PurchaseOption> = []) async throws -> PurchaseResult {
+        if Shop.here.fails { throw StoreKitError.unknown }
+        if Shop.here.asks { return .pending }
         _noted("StoreKit's sheet that confirms a purchase isn't shown: what the app buys is bought")
         let many = options.first { $0.name == "quantity" }?.value.base as? Int ?? 1
         guard (1...10).contains(many) else { throw PurchaseError.invalidQuantity }

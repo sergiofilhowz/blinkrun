@@ -16,30 +16,40 @@ struct ShopFile: Decodable {
     let products: [Good]?, nonRenewingSubscriptions: [Good]?, subscriptionGroups: [Group]?, settings: Settings?
 }
 /// One that was bought, as it is kept.
-struct Sale: Codable, Sendable {
-    var id: UInt64, original: UInt64, product: String, type: String, group: String?, bought: Date, first: Date, period: String?, many = 1, token: UUID?, finished = false, revoked: Date?, renews = true
+@_spi(Modules) public struct Sale: Codable, Sendable {
+    public var id: UInt64, original: UInt64, product: String, type: String, group: String?, bought: Date, first: Date, period: String?, many = 1, token: UUID?, finished = false, revoked: Date?, renews = true
+    /// Ended before its time
+    public var over: Date?
     /// When it ends: a subscription that goes on ends with the time that it is in now.
-    func ends(_ now: Date = Date()) -> Date? {
+    public func ends(_ now: Date = Date()) -> Date? {
+        if let over { return over }
         guard let period, let p = Product.SubscriptionPeriod(period) else { return nil }
         var end = p.after(bought)
         while renews, end <= now { end = p.after(end) }
         return end
     }
 }
-final class Shop: @unchecked Sendable {
-    static let here = Shop()
+@_spi(Modules) public final class Shop: @unchecked Sendable {
+    public static let here = Shop()
     private let lock = NSRecursiveLock()
-    let file: ShopFile?
-    private(set) var goods: [Product] = []
+    private(set) var file: ShopFile?
+    public private(set) var goods: [Product] = []
     private var sales: [Sale] = []
     private var next: UInt64 = 0
     /// Who listens for what is bought elsewhere than where it is asked for
     var ears: [UUID: (Sale) -> Void] = [:]
     private static let place = NSHomeDirectory() + "/Library/.sales"
+    /// What a test wants of whoever buys: that it fails, or that somebody is asked who isn't here
+    public var fails = false, asks = false
     private init() {
         file = FileManager.default.contents(atPath: Bundle.main.bundlePath + "/.storekit").flatMap { try? JSONDecoder().decode(ShopFile.self, from: $0) }
         sales = FileManager.default.contents(atPath: Self.place).flatMap { try? JSONDecoder().decode([Sale].self, from: $0) } ?? []
         next = sales.map(\.id).max().map { $0 + 1 } ?? 0
+        fill()
+    }
+    /// Another file's goods, and nothing sold.
+    public func open(_ d: Data) throws { let f = try JSONDecoder().decode(ShopFile.self, from: d); lock.withLock { (file, sales, next, fails, asks) = (f, [], 0, false, false); keep(); fill() } }
+    private func fill() {
         guard let file else { return }
         goods = (file.products ?? []).map { Product($0, nil, self) } + (file.nonRenewingSubscriptions ?? []).map { Product($0, nil, self) } + (file.subscriptionGroups ?? []).flatMap { g in (g.subscriptions ?? []).map { Product($0, g, self) } }
     }
@@ -51,8 +61,8 @@ final class Shop: @unchecked Sendable {
     }
     var storefront: String { file?.settings?._storefront ?? "USA" }
     private func keep() { try? JSONEncoder().encode(sales).write(to: URL(fileURLWithPath: Self.place)) }
-    var all: [Sale] { lock.withLock { sales } }
-    func sells(_ p: Product, many: Int, token: UUID?) -> Sale {
+    public var all: [Sale] { lock.withLock { sales } }
+    public func sells(_ p: Product, many: Int = 1, token: UUID? = nil) -> Sale {
         lock.withLock {
             let first = p.type == .consumable ? nil : sales.first { $0.product == p.id || $0.group != nil && $0.group == p.subscription?.subscriptionGroupID }
             // What can only be had once isn't bought again.
@@ -66,8 +76,9 @@ final class Shop: @unchecked Sendable {
             return s
         }
     }
-    func change(_ id: UInt64, _ f: (inout Sale) -> Void) { lock.withLock { if let i = sales.firstIndex(where: { $0.id == id }) { f(&sales[i]); keep() } } }
-    func forget() { lock.withLock { sales = []; keep() } }
+    public func change(_ id: UInt64, _ f: (inout Sale) -> Void) { lock.withLock { if let i = sales.firstIndex(where: { $0.id == id }) { f(&sales[i]); keep() } } }
+    public func drop(_ id: UInt64) { lock.withLock { sales.removeAll { $0.id == id }; keep() } }
+    public func forget() { lock.withLock { sales = []; keep() } }
     /// What still counts: everything that lasts, and the subscriptions that go on.
     var holds: [Sale] {
         let now = Date()
@@ -77,5 +88,5 @@ final class Shop: @unchecked Sendable {
             return !all.contains { $0.product == s.product && $0.id > s.id && s.type == Product.ProductType.nonConsumable.rawValue }
         }
     }
-    func tell(_ s: Sale) { let all = lock.withLock { Array(ears.values) }; all.forEach { $0(s) } }
+    public func tell(_ s: Sale) { let all = lock.withLock { Array(ears.values) }; all.forEach { $0(s) } }
 }

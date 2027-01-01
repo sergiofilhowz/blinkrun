@@ -21,7 +21,7 @@ open class BGProcessingTask: BGTask, @unchecked Sendable {}
 open class BGHealthResearchTask: BGProcessingTask, @unchecked Sendable {}
 open class BGContinuedProcessingTask: BGTask, @unchecked Sendable { public let progress = Progress(totalUnitCount: 0); open private(set) var title = "", subtitle = ""; open func updateTitle(_ t: String, subtitle s: String) { (title, subtitle) = (t, s) } }
 open class BGTaskScheduler: NSObject, @unchecked Sendable {
-    public static let shared = BGTaskScheduler()
+    public static let shared = BGTaskScheduler(), errorDomain = "BGTaskSchedulerErrorDomain"
     open class var supportedResources: BGContinuedProcessingTaskRequest.Resources { [] }
     private var known: Set<String> = []
     private static var permitted: [String] { Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? [] }

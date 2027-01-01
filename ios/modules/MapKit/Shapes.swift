@@ -16,6 +16,9 @@ open class MKPointAnnotation: MKShape, @unchecked Sendable {
     public override init() { super.init() }
     public convenience init(coordinate c: CLLocationCoordinate2D) { self.init(); at = c }
     public convenience init(coordinate c: CLLocationCoordinate2D, title: String?, subtitle: String?) { self.init(coordinate: c); (self.title, self.subtitle) = (title, subtitle) }
+    /// The same two as Swift sees them out of Apple's headers
+    public convenience init(__coordinate c: CLLocationCoordinate2D) { self.init(coordinate: c) }
+    public convenience init(__coordinate c: CLLocationCoordinate2D, title: String?, subtitle: String?) { self.init(coordinate: c, title: title, subtitle: subtitle) }
 }
 open class MKPlacemark: CLPlacemark, MKAnnotation, @unchecked Sendable {
     private let at: CLLocationCoordinate2D
