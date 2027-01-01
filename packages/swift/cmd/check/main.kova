@@ -10,25 +10,83 @@ import swiftc::sources
 //
 // A `--lib` is a folder with modules, each in a folder of its name; there can be more than one. The
 // bodies checked are those of the modules named, or of all when neither a name nor a file is given.
+//
+// What stands before the files says how they are compiled: `--language=6`, `--strict=targeted`,
+// `--main` for `-default-isolation MainActor`, `--word=` for a condition or a feature, `--script`
+// for a file whose statements are the program. `--in=Name` begins another module: what follows is
+// its own, and the last module is the one that is checked. `--warnings` also says what Apple's
+// compiler only warns of, and `--raw` what kind each problem is.
+
+struct Given {
+    name: String,
+    files: List<sources::File>,
+    ways: sources::Ways,
+    script: bool,
+}
+
+fn Given.new(name: String) Given {
+    var ways = sources::Ways{ .. }
+    for word in sources::PLAIN {
+        ways.words->push(word.clone())
+    }
+    return Given{
+        name: name.clone(),
+        files: List<sources::File>.new(),
+        ways: own ways,
+        script: false,
+    }
+}
 
 fn main(args: []String, io: std::Io) u8!std::IoError {
     var all: sources::Sources = sources::Sources.new()
     var of = List<String>.new()
-    var given = List<sources::File>.new()
+    var given = List<Given>.new()
+    given->push(Given.new("main"))
+    var raw = false
+    var warns = false
     for path in args[1..] {
+        let last: usize = given.len() - 1
         if path.starts_with("--of=") {
             of->push(path[5..].clone())
         } else if path.starts_with("--lib=") {
             try all->add_folder(path[6..], io)
+        } else if path.starts_with("--in=") {
+            if given[last].files.len() == 0 {
+                given->pop()
+            }
+            given->push(Given.new(path[5..]))
+        } else if path.starts_with("--language=") {
+            given[last].ways.language = [u32.parse(path[11..]) ?? 5, 0]
+        } else if path.starts_with("--strict=") {
+            given[last].ways.strict = lang::strict_of(path[9..])
+        } else if path.starts_with("--word=") {
+            given[last].ways.words->push(path[7..].clone())
+        } else if path == "--main" {
+            given[last].ways.main = true
+        } else if path == "--script" {
+            given[last].script = true
+        } else if path == "--raw" {
+            raw = true
+        } else if path == "--warnings" {
+            warns = true
         } else {
-            given->push(try sources::File.read(path, io))
+            given[last].files->push(try sources::File.read(path, io))
         }
     }
     var names: List<String> = of.clone()
-    if given.len() > 0 {
-        all->add_module("main", own given)
-        names->push("main")
-        of->push("main")
+    var script = ""
+    for i in 0..<given.len() {
+        if given[i].files.len() == 0 {
+            continue
+        }
+        if given[i].script {
+            script = given[i].files[given[i].files.len() - 1].path.clone()
+        }
+        all->add_module_with(given[i].name, given[i].files.clone(), given[i].ways.clone())
+        if i == given.len() - 1 {
+            names->push(given[i].name.clone())
+            of->push(given[i].name.clone())
+        }
     }
     if names.len() == 0 {
         for one in all.modules {
@@ -37,6 +95,12 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     }
     let from: std::Instant = time::monotonic(io)
     var w: lang::Program = all->program(names)
+    for i in 0..<w.files.len() {
+        if script != "" && w.files[i].path == script {
+            w.files[i].main = true
+        }
+    }
+    w.warns = warns
     let read: std::Instant = time::monotonic(io)
     w->link()
     let linked: std::Instant = time::monotonic(io)
@@ -50,7 +114,19 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     let checked: std::Instant = time::monotonic(io)
     var out = ""
     for p in w.problems {
-        out->append("${w.place_of(p.at)}: ${p.text}\n")
+        var kind = ""
+        if raw {
+            kind = "error: "
+            if p.mild {
+                kind = "warning: "
+            }
+            if p.late {
+                kind = "late ${kind}"
+            }
+        } else if p.mild {
+            kind = "warning: "
+        }
+        out->append("${w.place_of(p.at)}: ${kind}${p.text}\n")
     }
     out->append(
         "${w.files.len()} files, ${bodies} bodies, ${w.problems.len()} problems; read ${read - from}, link ${linked - read}, check ${checked - linked}\n",

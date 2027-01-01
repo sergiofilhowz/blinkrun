@@ -630,6 +630,10 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                     w.s.choices->push(Choice{ decl: type, base: 0, how: HOW_PLAIN })
                     return 0
                 }
+                if asked == 0 && type != 0 && w.decl(type).kind == Dk.Associated {
+                    // `where Self: P`, and `P` asks for a type of that name.
+                    asked = type
+                }
             }
             inner = false
         } else {

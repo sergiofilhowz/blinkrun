@@ -389,6 +389,10 @@ fn (w: mut Program)->check_class(class: u32) {
         if (asked.flags & D_REQUIRED) == 0 || ((asked.flags & D_CONVENIENCE) != 0 && whole) {
             continue
         }
+        if w.is_unavailable(each[0]) {
+            // The class above takes it from everybody under it.
+            continue
+        }
         var found = false
         for one in w->members_of(class, W_INIT) {
             if w->nearness(one, each[0], each[1], env) == STANDS {
@@ -400,7 +404,9 @@ fn (w: mut Program)->check_class(class: u32) {
             let whose: String = w.whose(each[0])
             let labels: String = w.labels_of(each[0])
             let text = "`${name}` needs the `required init${labels.trim()}` of ${whose}"
-            w.problems->push(Problem{ node: d.node, at: w.node(d.node).end - 1, text: own text })
+            w.problems->push(
+                Problem{ node: d.node, at: w.node(d.node).end - 1, text: own text, .. },
+            )
             return
         }
     }

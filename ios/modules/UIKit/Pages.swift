@@ -95,7 +95,7 @@ extension UIPageViewControllerDelegate {
         asked = (asked.before || direction == .reverse, asked.after || direction == .forward)
         for one in [before, after] where one !== c { one.map(leaves) }
         place()
-        begins(c, from: was)
+        begins(c, from: was, later: true)
         (done, byApp) = (completion, true)
         scroll.setContentOffset(offset(direction == .forward ? 1 : -1), animated: true)
     }
@@ -169,11 +169,18 @@ extension UIPageViewControllerDelegate {
     }
 
     // MARK: On its way
-    private func begins(_ c: UIViewController, from: UIViewController) {
+    /// `later`: both are told of it a turn later, as where an app turns the page.
+    private func begins(_ c: UIViewController, from: UIViewController, later: Bool = false) {
         coming = c
-        there = c.coming(true) { place() }
-        away = from.parts(true)
+        tells = { [weak self] in
+            guard let self else { return }
+            tells = nil
+            there = c.coming(true) { self.place() }
+            away = from.parts(true)
+        }
+        if later { DispatchQueue.main.async { [weak self] in if let self, coming === c { tells?() } } } else { tells?() }
     }
+    private var tells: (() -> Void)?
     /// How far it is turned to the next one
     private func far(_ s: UIScrollView) -> CGFloat { ((flat ? s.contentOffset.x : s.contentOffset.y) - step) * (turned ? -1 : 1) }
     open func scrollViewWillBeginDragging(_ s: UIScrollView) {
@@ -202,6 +209,7 @@ extension UIPageViewControllerDelegate {
     }
     private func rest(at c: UIViewController?, told: Bool) {
         guard let was = now, let c, let came = coming else { return }
+        tells?()
         coming = nil
         let turned = c !== was, left = turned ? was : came
         now = c
@@ -215,8 +223,8 @@ extension UIPageViewControllerDelegate {
         var wants = false
         if turned {
             let forward = c === after
-            // Where it began there was nothing on the other side.
-            wants = (forward ? before : after) == nil
+            // Where it began there was nothing on the other side, as somebody had said.
+            wants = forward ? before == nil && asked.before : after == nil && asked.after
             leaves((forward ? before : after) ?? UIViewController())
             (before, after, asked) = forward ? (was, nil, (true, false)) : (nil, was, (false, true))
             // One that the app put there is the only one, as long as nobody is asked for more.

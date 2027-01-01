@@ -3,6 +3,8 @@
 public enum Visibility: Hashable, CaseIterable, Sendable { case automatic, visible, hidden }
 public struct RedactionReasons: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let placeholder = Self(rawValue: 1), privacy = Self(rawValue: 2), invalidated = Self(rawValue: 4) }
 public struct TaskPriorityOrNone {}
+/// A turn in space, around an axis through a place of the frame.
+struct Turn3: Sendable { let angle: Angle, x: CGFloat, y: CGFloat, z: CGFloat, anchor: UnitPoint, deep: CGFloat, perspective: CGFloat }
 @MainActor @preconcurrency public protocol VisualEffect: Sendable, Animatable {}
 public struct EmptyVisualEffect: VisualEffect { public nonisolated init() {} }
 public struct ChangedEffect<E: VisualEffect>: VisualEffect { let own: E, name: String, values: [any Sendable] }
@@ -16,6 +18,11 @@ extension VisualEffect {
     public nonisolated func blur(radius: CGFloat, opaque: Bool = false) -> some VisualEffect { with("blur", radius) }
     public nonisolated func rotationEffect(_ a: Angle, anchor: UnitPoint = .center) -> some VisualEffect { with("rotationEffect", a, anchor) }
     public nonisolated func brightness(_ v: Double) -> some VisualEffect { with("brightness", v) }
+    public nonisolated func contrast(_ v: Double) -> some VisualEffect { with("contrast", v) }
+    public nonisolated func saturation(_ v: Double) -> some VisualEffect { with("saturation", v) }
+    public nonisolated func grayscale(_ v: Double) -> some VisualEffect { with("saturation", 1 - max(0, min(1, v))) }
+    public nonisolated func hueRotation(_ a: Angle) -> some VisualEffect { with("hueRotation", a) }
+    public nonisolated func rotation3DEffect(_ a: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some VisualEffect { with("rotation3DEffect", Turn3(angle: a, x: axis.x, y: axis.y, z: axis.z, anchor: anchor, deep: anchorZ, perspective: perspective)) }
 }
 
 extension View {
@@ -225,8 +232,8 @@ extension View {
     public nonisolated func id<ID: Hashable>(_ i: ID) -> some View { kept("id", i) }
     public nonisolated func onAppear(perform: (() -> Void)? = nil) -> some View { kept("onAppear", Appears(perform, nil)) }
     public nonisolated func onDisappear(perform: (() -> Void)? = nil) -> some View { kept("onDisappear", Appears(nil, perform)) }
-    public nonisolated func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: nil, same: { _ in true }) { [f = Handed(f)] in Task(priority: priority) { await f.v() } }) }
-    public nonisolated func task<T: Equatable>(id: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: id, same: { ($0.id as? T) == id }) { [f = Handed(f)] in Task(priority: priority) { await f.v() } }) }
+    public nonisolated func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: nil, same: { _ in true }) { [f = Handed(f)] in Task.immediate(priority: priority, operation: f.v) }) }
+    public nonisolated func task<T: Equatable>(id: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: id, same: { ($0.id as? T) == id }) { [f = Handed(f)] in Task.immediate(priority: priority, operation: f.v) }) }
     public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping (V, V) -> Void) -> some View { kept("onChange", Changes(v, first: initial, f)) }
     public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping () -> Void) -> some View { kept("onChange", Changes(v, first: initial) { _, _ in f() }) }
     @_disfavoredOverload public nonisolated func onChange<V: Equatable>(of v: V, perform f: @escaping (V) -> Void) -> some View { kept("onChange", Changes(v, first: false) { f($1) }) }
@@ -272,6 +279,7 @@ extension View {
     public nonisolated func navigationTitle(_ k: LocalizedStringKey) -> some View { kept("navigationTitle", Text(k)) }
     public nonisolated func navigationTitle(_ t: Text) -> some View { kept("navigationTitle", t) }
     @_disfavoredOverload public nonisolated func navigationTitle<S: StringProtocol>(_ s: S) -> some View { kept("navigationTitle", Text(verbatim: String(s))) }
+    public nonisolated func navigationTitle(_ t: Binding<String>) -> some View { kept("navigationTitle", Text(verbatim: t.wrappedValue)) }
     public nonisolated func navigationBarTitleDisplayMode(_ m: NavigationBarItem.TitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m) }
     public nonisolated func navigationBarHidden(_ h: Bool) -> some View { kept("navigationBarHidden", h) }
     public nonisolated func navigationBarBackButtonHidden(_ h: Bool = true) -> some View { kept("navigationBarBackButtonHidden", h) }

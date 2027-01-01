@@ -1,12 +1,9 @@
 // The names of the time zones: which are the same zone, and what they are called over time.
 
-import std
 import std::ascii
-import std::fs
 
 pub const NO_METAZONE: u8 = 255
 const NO_ZONE: u16 = 0xFFFF
-const ZONE_DIRECTORY: String = "/usr/share/zoneinfo/"
 
 fn main_zone(name: String) u16 {
     let at: usize = ZONE_NAMES.binary_search(fn(known: String) bool {
@@ -42,9 +39,8 @@ pub fn zone_ids() List<String> {
     return out
 }
 
-// Reads a zone from the tz database of the machine; null for a name nobody knows or without a file
-// there.
-pub fn Zone.load(name: String, io: std::Io) ?Zone {
+// A zone as the program has it; null for a name nobody knows.
+pub fn Zone.named(name: String) ?Zone {
     let known: u16 = main_zone(name)
     if known == NO_ZONE {
         return null
@@ -53,24 +49,13 @@ pub fn Zone.load(name: String, io: std::Io) ?Zone {
     if id == "UTC" || id == "Factory" {
         return Zone.fixed(id, 0)
     }
-    for file in [ZONE_FILES[usize(known)], id, name] {
-        if file.len() == 0 {
-            continue
-        }
-        let bytes: String!std::IoError = read_file("${ZONE_DIRECTORY}${file}", io)
-        if bytes.error == null {
-            let zone: ?Zone = Zone.read(id, bytes.bytes())
-            if zone != null {
-                return zone
-            }
+    for one in [ZONE_FILES[usize(known)], id, name] {
+        let file: ?List<u8> = zone_file(one)
+        if file != null {
+            return Zone.read(id, file)
         }
     }
     return null
-}
-
-fn read_file(path: String, io: std::Io) String!std::IoError {
-    var file = try fs::FileReader.open(path, io)
-    return try file->read_all(1 << 20, io)
 }
 
 // The metazone of a zone at a time in seconds, by its index in the tables of names: zones that are

@@ -57,7 +57,13 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect { (space as? UIView)?.convert(r, to: self) ?? r }
 }
 
-@_foreign public nonisolated enum UIDeviceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown }
+@_foreign public nonisolated enum UIDeviceOrientation: Int, Sendable {
+    case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown
+    public var isPortrait: Bool { self == .portrait || self == .portraitUpsideDown }
+    public var isLandscape: Bool { self == .landscapeLeft || self == .landscapeRight }
+    public var isFlat: Bool { self == .faceUp || self == .faceDown }
+    public var isValidInterfaceOrientation: Bool { isPortrait || isLandscape }
+}
 @MainActor @preconcurrency public final class UIDevice: NSObject {
     @_foreign public nonisolated enum BatteryState: Int, Sendable { case unknown, unplugged, charging, full }
     public static let current = UIDevice()
@@ -133,7 +139,7 @@ extension UIApplicationDelegate {
     private var leaves = false
     open internal(set) var connectedScenes: Set<UIScene> = []
     open var openSessions: Set<UISceneSession> { Set(connectedScenes.map(\.session)) }
-    open var shortcutItems: [UIApplicationShortcutItem]?, applicationState = State.active, isIdleTimerDisabled = false, applicationIconBadgeNumber = 0
+    open var applicationState = State.active, isIdleTimerDisabled = false, applicationIconBadgeNumber = 0
     open var windows: [UIWindow] { connectedScenes.flatMap { ($0 as? UIWindowScene)?.windows ?? [] } }
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
     open var supportsMultipleScenes: Bool { Phone.current.idiom == .pad }

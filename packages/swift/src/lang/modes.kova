@@ -1,0 +1,64 @@
+// How strictly a module's concurrency is checked: by its language, `SWIFT_STRICT_CONCURRENCY` and
+// the features that it asks for.
+
+// Only what says something of concurrency itself is looked at.
+pub const MINIMAL: u8 = 0
+
+// What uses `async`, actors or `Sendable` is as well.
+pub const TARGETED: u8 = 1
+
+// Everything is.
+pub const COMPLETE: u8 = 2
+
+pub fn strict_of(word: String) u8 {
+    match word {
+        "complete" => return COMPLETE
+        "targeted" => return TARGETED
+        _ => return MINIMAL
+    }
+}
+
+// What is part of Swift 6, and has to be asked for in Swift 5
+const IN_SIX: [9]u32 = [
+    W_BIG_STRICT_CONCURRENCY,
+    W_BIG_DISABLE_OUTWARD_ACTOR_INFERENCE,
+    W_BIG_ISOLATED_DEFAULT_VALUES,
+    W_BIG_GLOBAL_CONCURRENCY,
+    W_BIG_INFER_SENDABLE_FROM_CAPTURES,
+    W_BIG_REGION_BASED_ISOLATION,
+    W_BIG_DYNAMIC_ACTOR_ISOLATION,
+    W_BIG_GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY,
+    0,
+]
+
+// Says how a module is compiled.
+pub fn (w: mut Program)->set_ways(module: u32, language: u32, strict: u8, words: []String) {
+    let m: usize = usize(module)
+    w.modules[m].six = language >= 6
+    w.modules[m].strict = strict
+    for word in words {
+        if word.starts_with("StrictConcurrency=") {
+            w.modules[m].strict = strict_of(word[18..])
+        }
+        w.modules[m].features->add(w.p.atoms->intern(word.bytes()))
+    }
+    if language >= 6 || w.modules[m].features.contains(W_BIG_STRICT_CONCURRENCY) {
+        w.modules[m].strict = COMPLETE
+    }
+}
+
+pub fn (w: Program).has_feature(module: u32, feature: u32) bool {
+    let m: usize = usize(module)
+    if w.modules[m].features.contains(feature) {
+        return true
+    }
+    if w.modules[m].six {
+        for one in IN_SIX {
+            if one == feature {
+                return true
+            }
+        }
+    }
+    // Regions come with the rest in Swift 5.
+    return feature == W_BIG_REGION_BASED_ISOLATION && w.modules[m].strict == COMPLETE
+}

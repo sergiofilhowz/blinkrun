@@ -163,6 +163,34 @@ fn sort_of(c: u32) Sort {
 // A name of Swift for what is called so in a catalogue: its words as one, without a last `Color` or
 // `Image`. Without small letters they stay as they are.
 fn symbol_of(name: String, names_type: bool) String {
+    var words: List<String> = words_in(name)
+    for words.len() > 1 {
+        let last: String = unicode::lower(words[words.len() - 1])
+        if last != "color" && last != "image" {
+            break
+        }
+        words->pop()
+    }
+    var has_upper = false
+    var has_lower = false
+    for one in words {
+        for c in utf8::code_points(one.bytes()) {
+            has_upper = has_upper || sort_of(c) == Sort.Upper
+            has_lower = has_lower || sort_of(c) == Sort.Lower
+        }
+    }
+    if has_upper && !has_lower {
+        return allowed(words.join("_"))
+    }
+    return joined(words, names_type)
+}
+
+// The same for a key in a catalogue of texts, which keeps all its words.
+fn symbol_in(name: String, names_type: bool) String {
+    return joined(words_in(name), names_type)
+}
+
+fn words_in(name: String) List<String> {
     var units = List<u32>.new()
     for c in utf8::code_points(name.bytes()) {
         units->push(c)
@@ -194,35 +222,25 @@ fn symbol_of(name: String, names_type: bool) String {
     if word != "" {
         words->push(own word)
     }
-    for words.len() > 1 {
-        let last: String = unicode::lower(words[words.len() - 1])
-        if last != "color" && last != "image" {
-            break
-        }
-        words->pop()
-    }
-    var has_upper = false
-    var has_lower = false
-    for one in words {
-        for c in utf8::code_points(one.bytes()) {
-            has_upper = has_upper || sort_of(c) == Sort.Upper
-            has_lower = has_lower || sort_of(c) == Sort.Lower
-        }
-    }
+    return words
+}
+
+fn joined(words: List<String>, names_type: bool) String {
     var out = ""
-    if has_upper && !has_lower {
-        out = words.join("_")
-    } else {
-        for i, one in words {
-            if i == 0 && !names_type {
-                out->append(unicode::lower(one))
-            } else {
-                out->append(upper_first(one))
-            }
+    for i, one in words {
+        if i == 0 && !names_type {
+            out->append(unicode::lower(one))
+        } else {
+            out->append(upper_first(one))
         }
     }
+    return allowed(out)
+}
+
+// A name that Swift takes.
+fn allowed(out: String) String {
     if out == "" {
-        return out
+        return ""
     }
     if out.bytes()[0] >= 48 && out.bytes()[0] <= 57 {
         return "_${out}"
@@ -232,7 +250,7 @@ fn symbol_of(name: String, names_type: bool) String {
             return "`${out}`"
         }
     }
-    return out
+    return out.clone()
 }
 
 fn upper_first(word: String) String {

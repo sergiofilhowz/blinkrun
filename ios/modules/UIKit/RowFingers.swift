@@ -103,7 +103,7 @@ final class RowPan: UIPanGestureRecognizer {
         let t = table.traitCollection, flip = table.effectiveUserInterfaceLayoutDirection == .rightToLeft
         var mine: Aside?
         let buttons = c.actions.map { a in
-            RowSide.Button(title: a.title ?? "", symbol: a.image?.symbolName.map { Symbol.isKnown($0 + ".fill") && a.style == .destructive ? $0 : $0 }, picture: a.image?.symbolName == nil ? a.image : nil, ground: Looks.ink(a.backgroundColor ?? .systemGray3, t), press: { [weak self] in
+            RowSide.Button(title: a.title ?? "", symbol: a.image?.symbolName, picture: a.image?.symbolName == nil ? a.image : nil, ground: Looks.ink(a.backgroundColor ?? .systemGray3, t), press: { [weak self] in
                 a.handler(a, mine ?? cell) { _ in DispatchQueue.main.async { MainActor.assumeIsolated { if let one = mine { self?.shut(one) } } } }
             })
         }

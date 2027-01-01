@@ -61,3 +61,16 @@ test "lines" {
         line_breaks(utf16::from_text("ab cd"), LineRules{ .. }) == List<usize>.from([3]),
     )
 }
+
+// What iOS 27.2 answered, by `CTTypesetterSuggestLineBreak`.
+test "lines of an iPhone" {
+    let text = "“one”“two” a –b 漢“漢”漢 ラーメン 100% $5 (a)“b”"
+    var ends = List<usize>.new()
+    for end in phone_line_breaks(utf16::from_text(text)) {
+        ends->push(utf16::byte_offset(text, end))
+    }
+    testing::expect(
+        cut(text, ends)
+        == "“one”|“two” |a |–b |漢|“漢”|漢 |ラー|メ|ン |100% |$5 |(a)|“b”",
+    )
+}

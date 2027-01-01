@@ -212,6 +212,7 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
         }
     }
     m.names_assets = t.settings.get("ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS") != "NO"
+    m.names_strings = t.settings.is_on("STRING_CATALOG_GENERATE_SYMBOLS")
     let more: String = t.settings.get(
         "ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS",
     )

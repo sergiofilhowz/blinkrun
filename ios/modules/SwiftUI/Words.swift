@@ -157,7 +157,7 @@ extension Text {
         }
         switch own {
         case .key(let k):
-            let parts = k.inlines
+            let parts = k.inlines(e.locale)
             if parts.count == 1, parts[0].text == nil, parts[0].look == 0 { return written(parts[0].said) }
             let m = NSMutableAttributedString()
             for one in parts {

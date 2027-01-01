@@ -36,41 +36,70 @@ public struct Font: Hashable, Sendable {
 }
 
 public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @unchecked Sendable {
-    /// What a literal is made of: its own words, where marks as in Markdown count, values, where they don't, and other texts.
-    enum Piece { case own(String), value(String), text(Text) }
+    /// What a literal is made of: its own words, where marks as in Markdown count, values, where they don't, with their place in the key, and other texts.
+    enum Piece: Equatable { case own(String), value(String, Between), text(Text) }
     public struct StringInterpolation: StringInterpolationProtocol {
         var pieces: [Piece] = []
         public init(literalCapacity: Int, interpolationCount: Int) {}
-        private mutating func say(_ s: String) { pieces.append(.value(s)) }
+        private mutating func say(_ s: String) { pieces.append(.value("%@", .words(s))) }
         public mutating func appendLiteral(_ s: String) { if !s.isEmpty { pieces.append(.own(s)) } }
         public mutating func appendInterpolation(_ s: String) { say(s) }
         public mutating func appendInterpolation(_ t: Text) { pieces.append(.text(t)) }
         public mutating func appendInterpolation(_ i: Image) { pieces.append(.text(Text(i))) }
-        public mutating func appendInterpolation<T>(_ v: T) { say("\(v)") }
-        public mutating func appendInterpolation<T>(_ v: T, specifier: String) { say((v as? any CVarArg).map { String(format: specifier, $0) } ?? "\(v)") }
+        public mutating func appendInterpolation(_ a: AttributedString) { pieces.append(.text(Text(a))) }
+        public mutating func appendInterpolation(_ r: LocalizedStringResource) { pieces.append(.text(Text(r))) }
+        public mutating func appendInterpolation(_ d: Date, style: Text.DateStyle) { pieces.append(.text(Text(d, style: style))) }
+        public mutating func appendInterpolation(_ r: ClosedRange<Date>) { pieces.append(.text(Text(r))) }
+        public mutating func appendInterpolation(_ i: DateInterval) { pieces.append(.text(Text(i))) }
+        public mutating func appendInterpolation(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { pieces.append(.text(Text(timerInterval: r, pauseTime: pauseTime, countsDown: countsDown, showsHours: showsHours))) }
+        public mutating func appendInterpolation<T>(_ v: T) { if let n = Between.number(v) { pieces.append(.value(n.mark, n.held)) } else { say("\(v)") } }
+        public mutating func appendInterpolation<T>(_ v: T, specifier: String) { if let n = Between.number(v) { pieces.append(.value(specifier, n.held)) } else { say((v as? any CVarArg).map { String(format: specifier, $0) } ?? "\(v)") } }
+        public mutating func appendInterpolation<T>(_ v: T, formatter: Formatter) { say(formatter.string(for: v) ?? "\(v)") }
         public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { say(format.format(v)) }
+        public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == AttributedString { pieces.append(.text(Text(format.format(v)))) }
     }
-    let pieces: [Piece], key: String
-    private init(pieces p: [Piece]) { pieces = p; key = Self.inlines(p).map { $0.text?.words ?? $0.said }.joined() }
+    private let pieces: [Piece]
+    /// Where its words are looked for.
+    var table: String?, bundle: Bundle?
+    private init(pieces p: [Piece]) { pieces = p }
     public init(_ s: String) { self.init(pieces: [.own(s)]) }
     public init(stringLiteral s: String) { self.init(pieces: [.own(s)]) }
     public init(stringInterpolation i: StringInterpolation) { self.init(pieces: i.pieces) }
-    public static func == (a: Self, b: Self) -> Bool { a.key == b.key && a.inlines == b.inlines }
+    init(_ r: LocalizedStringResource) { self.init(String(localized: r)) }
+
+    /// `%lld files`; a literal with no values is its own key, signs and all.
+    private var key: String {
+        if pieces.count == 1, case .own(let s) = pieces[0] { return s }
+        return pieces.map { switch $0 { case .own(let s): s.replacingOccurrences(of: "%", with: "%%"); case .value(let mark, _): mark; case .text: "%@" } }.joined()
+    }
+    /// The pieces of its translation, or its own if there is none.
+    private func told(_ l: Locale) -> [Piece] {
+        let b = bundle ?? .main
+        guard b.hasWords, let found = b.wording(key, table, l) else { return pieces }
+        let values = pieces.filter { if case .own = $0 { false } else { true } }
+        return found.parts(values.map { if case .value(_, let v) = $0 { v } else { .words("") } }, l).compactMap {
+            switch $0 {
+            case .own(let s): .own(s)
+            case .value(let i, let mark): i >= values.count ? nil : if case .value(_, let v) = values[i] { .value(mark, v) } else { values[i] }
+            }
+        }
+    }
+    func words(_ l: Locale) -> String { inlines(l).map { $0.text?.words ?? $0.said }.joined() }
 
     /// Words that look alike: 1 bold, 2 italic, 4 code, 8 struck out, added up. Or another text, as it is.
     struct Inline: Equatable { var said = "", look = 0, link: String?, text: Text? }
-    var inlines: [Inline] { Self.inlines(pieces) }
-    private static func inlines(_ all: [Piece]) -> [Inline] {
+    func inlines(_ l: Locale) -> [Inline] { Self.inlines(told(l), l) }
+    private static func inlines(_ all: [Piece], _ l: Locale) -> [Inline] {
         let marks: Set<Character> = ["*", "_", "`", "~", "[", "\\"]
         guard all.contains(where: { if case .own(let s) = $0 { s.contains(where: marks.contains) } else if case .text = $0 { true } else { false } }) else {
-            return [Inline(said: all.map { switch $0 { case .own(let s), .value(let s): s; case .text: "" } }.joined())]
+            return [Inline(said: all.map { switch $0 { case .own(let s): s; case .value(let mark, let v): v.said(mark, l); case .text: "" } }.joined())]
         }
         // Letter by letter: whether a mark in it counts, and where another text stands in for one.
         var letters: [(c: Character, live: Bool, text: Text?)] = []
         for one in all {
             switch one {
             case .own(let s): for c in s { letters.append((c, true, nil)) }
-            case .value(let s): for c in s { letters.append((c, false, nil)) }
+            case .value(let mark, let v): for c in v.said(mark, l) { letters.append((c, false, nil)) }
             case .text(let t): letters.append(("\u{FFFC}", false, t))
             }
         }
@@ -127,14 +156,17 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     nonisolated init(_ o: Own) { own = o }
     public nonisolated init(verbatim s: String) { own = .verbatim(s) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S) { own = .verbatim(String(s)) }
-    public nonisolated init(_ k: LocalizedStringKey, tableName: String? = nil, bundle: Bundle? = nil, comment: StaticString? = nil) { own = .key(k) }
+    public nonisolated init(_ k: LocalizedStringKey, tableName: String? = nil, bundle: Bundle? = nil, comment: StaticString? = nil) { var k = k; (k.table, k.bundle) = (tableName, bundle); own = .key(k) }
+    @_disfavoredOverload public nonisolated init(_ r: LocalizedStringResource) { own = .key(LocalizedStringKey(r)) }
     /// Out of the way of a literal, which is a key.
     @_disfavoredOverload public nonisolated init(_ a: AttributedString) { own = .attributed(a) }
     public nonisolated init(_ i: Image) { own = .image(i) }
     public nonisolated init(_ d: Date, style: DateStyle) { own = .date(d, style) }
+    public nonisolated init(_ r: ClosedRange<Date>) { own = .verbatim((r.lowerBound..<r.upperBound).formatted()) }
+    public nonisolated init(_ i: DateInterval) { own = .verbatim((i.start..<i.end).formatted()) }
     public nonisolated init(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { own = .span(r, pauseTime, countsDown, showsHours) }
     public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { own = .verbatim(format.format(v)) }
-    nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.key; case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
+    nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.words(.current); case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
     /// The same words with the same looks, in each of its parts.
     public nonisolated static func == (a: Text, b: Text) -> Bool {
         guard a.looks.map(\.name) == b.looks.map(\.name), alikeAll(a.looks.map(\.value), b.looks.map(\.value)) else { return false }

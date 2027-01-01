@@ -37,21 +37,6 @@ extension NSObjectProtocol {
     func keeps(_ w: UIWindow) { if let set = _message(self, "window", 2) { _ = set(self, w, nil) } }
 }
 
-/// What the app's icon offers under a long press. Nobody presses it here.
-@MainActor @preconcurrency open class UIApplicationShortcutItem: NSObject {
-    public fileprivate(set) var type: String, localizedTitle: String, localizedSubtitle: String?, icon: UIApplicationShortcutIcon?, userInfo: [String: any NSSecureCoding]?
-    public init(type: String, localizedTitle: String, localizedSubtitle: String? = nil, icon: UIApplicationShortcutIcon? = nil, userInfo: [String: any NSSecureCoding]? = nil) { (self.type, self.localizedTitle, self.localizedSubtitle, self.icon, self.userInfo) = (type, localizedTitle, localizedSubtitle, icon, userInfo) }
-}
-@MainActor @preconcurrency public final class UIMutableApplicationShortcutItem: UIApplicationShortcutItem {
-    public override var type: String { get { super.type } set { super.type = newValue } }
-    public override var localizedTitle: String { get { super.localizedTitle } set { super.localizedTitle = newValue } }
-}
-@MainActor @preconcurrency public final class UIApplicationShortcutIcon: NSObject {
-    let image: UIImage?
-    public init(systemImageName n: String) { image = UIImage(systemName: n) }
-    public init(templateImageName n: String) { image = UIImage(named: n) }
-}
-
 extension UIApplication {
     /// Opens the app: its delegate hears of it, its scene gets its own delegate and the window that `window` makes, and it goes on for
     /// as long as the process does. Under tests it goes back to them. `scenes`: whether it has any, which a delegate of an app without
