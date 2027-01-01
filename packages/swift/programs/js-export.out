@@ -1,0 +1,82 @@
+typeof p -> object 
+p.x -> 1 
+p.x = 5; p.x -> 5 
+p.label -> p5.0,2.0 
+p.label = 3; p.label -> p5.0,2.0 
+'use strict'; p.label = 3 -> undefined EXC TypeError: Attempted to assign to readonly property. line 1 stack global code@
+p.hidden -> undefined 
+p.y -> undefined 
+p.notExported -> undefined 
+p.next -> undefined 
+p.next = p; p.next === p -> true 
+p.next = null; p.next -> undefined 
+p.movedBy(1).x -> 6 
+p.movedBy -> function () {
+    [native code]
+} 
+typeof p.movedBy -> function 
+p.movedBy.name ->  
+p.movedBy.length -> 0 
+p.movedBy('2').label -> p7.0,2.0 
+p.addTo(1, 2) -> 3 
+p.add(1,2) -> undefined EXC TypeError: p.add is not a function. (In 'p.add(1,2)', 'p.add' is undefined) line 1 stack global code@
+  plain 5.0 [object Point] 0 function () {
+    [native code]
+}
+p.plain() -> undefined 
+  plain 5.0 [object Point] 2 function () {
+    [native code]
+}
+p.plain(1, 2) -> undefined 
+p.take(q => q === p) -> true 
+p.optional(null) -> null 
+p.optional(undefined) -> undefined 
+p.optional() -> undefined 
+p.optional('a') -> a 
+p.optional(5) -> 5 
+Point -> Point 
+typeof Point -> function 
+new Point(7, 8).label -> p7.0,8.0 
+new Point().label -> pnan,nan 
+Point(1, 2) -> undefined EXC TypeError: Cannot call a class constructor without |new| line 1 stack Point@[native code]
+global code@
+Point.origin().label -> p0.0,0.0 
+Point.makeY(1,2) -> undefined EXC TypeError: Point.makeY is not a function. (In 'Point.makeY(1,2)', 'Point.makeY' is undefined) line 1 stack global code@
+Point.makeWithXY(1,2).label -> p1.0,2.0 
+new Point(1,2) instanceof Point -> true 
+p instanceof Point -> true 
+s instanceof Point -> true 
+s instanceof Sub -> true 
+p.movedBy.call(s, 1).x -> 4 
+JSON.stringify(Object.getOwnPropertyNames(p)) -> [] 
+JSON.stringify(Object.getOwnPropertyNames(Object.getPrototypeOf(p)).sort()) -> ["addTo","constructor","label","movedBy","next","optional","plain","take","x"] 
+JSON.stringify(Object.getOwnPropertyNames(Object.getPrototypeOf(s)).sort()) -> ["constructor","sub","z"] 
+JSON.stringify(Object.getOwnPropertyNames(Point).sort()) -> ["length","makeWithXY","name","origin","prototype"] 
+JSON.stringify(Object.getOwnPropertyDescriptor(Object.getPrototypeOf(p), 'x')) -> {"enumerable":false,"configurable":true} 
+JSON.stringify(Object.getOwnPropertyDescriptor(Object.getPrototypeOf(p), 'movedBy')) -> {"writable":true,"enumerable":false,"configurable":true} 
+var k = []; for (var i in p) k.push(i); k.join() ->  
+JSON.stringify(p) -> {} 
+s.x -> 3 
+s.z -> 7 
+s.z = 9; s.sub() -> sub 9 
+s.label -> sub-label 
+s.movedBy(1).label -> p4.0,4.0 
+new Sub(1, 2).z -> 7 
+s.extra = 1; s.extra -> 1 
+Object.prototype.toString.call(p) -> [object Point] 
+p.constructor === Point -> true 
+Object.getPrototypeOf(Object.getPrototypeOf(s)) === Object.getPrototypeOf(p) -> true 
+try { p.movedBy.call({}, 1) } catch (e) { e.message } -> self type check failed for Objective-C instance method 
+try { p.next = 5 } catch (e) { e.message } -> Argument does not match Objective-C Class 
+typeof Two -> object 
+new Two(1) -> undefined EXC TypeError: TwoConstructor is not a constructor (evaluating 'new Two(1)') line 1 stack global code@
+String(Two) -> [object TwoConstructor] 
+typeof both.quiet -> undefined 
+both.loud() -> loud 
+typeof both.maybe -> undefined 
+both.calledWith('n', {a: 1, b: 2}) -> n2 
+JSON.stringify(Object.getOwnPropertyNames(Object.getPrototypeOf(both)).sort()) -> ["calledWith","constructor","loud"] 
+p5.0,2.0,false,p1.0,1.0
+class P3 extends Point { get three() { return 3 + this.x } }; [new P3(4, 5) instanceof Point] -> true 
+var n = 0; for (var i = 0; i < 1000; i++) n += p.addTo(i, 1); n -> 500500 
+exit 0

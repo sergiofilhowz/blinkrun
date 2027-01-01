@@ -97,6 +97,8 @@ test "a script calls a function of the program, which runs another script" {
         let fiber: u32 = call->word()
         same(call->word(), 0)
         same(call->word(), 7)
+        // Called on no object of the program
+        same(call->word(), 0)
         let n: f64 = call->real()
         // The same realm again, while the first script waits
         same(c->number("var inner = ${n} * 2; inner"), n * 2)
