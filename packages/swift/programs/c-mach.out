@@ -1,0 +1,137 @@
+hw.machine 0 0 6 arm64 | 0 6 | 0 6 1
+hw.pagesize 0 0 8 16384 | 0 8 | 0 6 116
+hw.pagesize32 0 0 8 16384 | 0 8 | 0 6 117
+hw.cpufrequency -1 2 0  | -1 0 | 0 6 121
+hw.tbfrequency 0 0 8 24000000 | 0 8 | 0 6 129
+hw.cachelinesize 0 0 8 128 | 0 8 | 0 6 124
+hw.byteorder 0 0 4 1234 | 0 4 | 0 6 4
+hw.cputype 0 0 4 16777228 | 0 4 | 0 6 109
+hw.cpusubtype 0 0 4 2 | 0 4 | 0 6 110
+hw.cpu64bit_capable 0 0 4 1 | 0 4 | 0 6 111
+hw.packages 0 0 4 1 | 0 4 | 0 6 131
+hw.epoch 0 0 4 1 | 0 4 | 0 6 10
+hw.vectorunit 0 0 4 0 | 0 4 | 0 6 13
+kern.ostype 0 0 7 Darwin | 0 7 | 0 1 1
+kern.osrelease 0 0 7 27.2.0 | 0 7 | 0 1 2
+kern.osrevision 0 0 4 199506 | 0 4 | 0 1 3
+kern.boottime 0 0 16  | 0 16 | 0 1 21
+kern.argmax 0 0 4 1048576 | 0 4 | 0 1 8
+kern.ngroups 0 0 4 16 | 0 4 | 0 1 18
+kern.posix1version 0 0 4 200112 | 0 4 | 0 1 17
+kern.job_control 0 0 4 1 | 0 4 | 0 1 19
+kern.saved_ids 0 0 4 1 | 0 4 | 0 1 20
+vm.pagesize 0 0 4 16384 | 0 4 | 0 2 265
+nope.nope -1 2 0  | -1 0 | -1
+hw.nope -1 2 0  | -1 0 | -1
+ -1 2 0  | -1 0 | -1
+short -1 34 4
+1.1 0 0 7 Darwin
+1.2 0 0 7 27.2.0
+1.3 0 0 4 
+  199506
+1.8 0 0 4 
+  1048576
+6.1 0 0 6 arm64
+6.4 0 0 4 
+  1234
+6.7 0 0 4 
+  16384
+6.15 -1 2 512 
+6.14 -1 2 512 
+6.23 0 0 4 
+  24000000
+6.12 -1 2 512 
+6.16 0 0 4 
+  128
+8.1 0 0 30 /usr/bin:/bin:/usr/sbin:/sbin
+8.8 0 0 4 
+  2048
+6.99 -1 2 512 
+77.1 -1 2 512 
+proc 0 648 1 1 2 0
+flags 4 uid 1 1
+1 1 1 16384 16383 14
+16384 16383 14
+0 16384
+host 0 12 100000c 2 1
+sem 0 0 49 0 0 0 15 268435466
+0 (os/kern) successful
+1 (os/kern) invalid address
+2 (os/kern) protection failure
+3 (os/kern) no space available
+4 (os/kern) invalid argument
+5 (os/kern) failure
+6 (os/kern) resource shortage
+7 (os/kern) not receiver
+8 (os/kern) no access
+9 (os/kern) memory failure
+10 (os/kern) memory error
+11 (os/kern) already in set
+12 (os/kern) not in set
+13 (os/kern) name exists
+14 (os/kern) aborted
+15 (os/kern) invalid name
+16 (os/kern) invalid task
+17 (os/kern) invalid right
+18 (os/kern) invalid value
+19 (os/kern) urefs overflow
+20 (os/kern) invalid capability
+21 (os/kern) right exists
+22 (os/kern) invalid host
+23 (os/kern) memory present
+24 (os/kern) memory data moved
+25 (os/kern) memory restart copy
+26 (os/kern) invalid processor set
+27 (os/kern) policy limit
+28 (os/kern) invalid policy
+29 (os/kern) invalid object
+30 (os/kern) already waiting
+31 (os/kern) default set
+32 (os/kern) exception protected
+33 (os/kern) invalid ledger
+34 (os/kern) invalid memory control
+35 (os/kern) invalid security
+36 (os/kern) not depressed
+37 (os/kern) object terminated
+38 (os/kern) lock set destroyed
+39 (os/kern) lock unstable
+40 (os/kern) lock owned by another
+41 (os/kern) lock owned by self
+42 (os/kern) semaphore destroyed
+43 (os/kern) RPC terminated
+44 (os/kern) terminate orphan
+45 (os/kern) let orphan continue
+46 (os/kern) service not supported
+47 (os/kern) remote node down
+48 (os/kern) thread not waiting
+49 (os/kern) operation timed out
+50 (os/kern) code signing error
+51 (os/kern) policy is static
+52 (os/kern) insufficient input buffer size
+53 (os/kern) denied by security policy
+54 (os/kern) missing kernel collection
+55 (os/kern) invalid kernel collection
+56 (os/kern) result not found
+57 (os/kern) access to unmapped guard-object slot attempted
+(ipc/send) invalid destination port|(ipc/rcv) timed out|(null)
+(os/kern)|(ipc/send)|(?/?)
+vm 0 1 0 0 0 0 0
+0 1 1
+0 0 1 0
+0 10 1
+0 12 1 0
+4
+0 93 16384 1
+0 8
+0 4
+0 10 1 1 0
+0 1
+0 -1 60 -1 2 -1 22
+0
+30 15 true
+a=b 1
+é é
+c 0 1
+true true 0 true
+1
+exit 0

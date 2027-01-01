@@ -21,8 +21,24 @@ uint64_t clock_gettime_nsec_np(clockid_t clock) {
     struct timespec t;
     return clock_gettime(clock, &t) ? 0 : t.tv_sec * 1000000000ULL + t.tv_nsec;
 }
+// Only the stack that asks waits; nothing here cuts it short, so nothing is left.
 int nanosleep(const struct timespec *time, struct timespec *left) {
+#ifdef __IN_SWIFT
+    if (time->tv_sec < 0 || time->tv_nsec < 0 || time->tv_nsec >= 1000000000) {
+        errno = EINVAL;
+        return -1;
+    }
+    long me = __native_current(0);
+    unsigned long until = __native_time() + time->tv_sec * 1000000000UL + time->tv_nsec;
+    do {
+        __native_stack(NATIVE_WAKE_AT, me, until);
+        __native_stack(NATIVE_PARK, 0, 0);
+    } while (__native_time() < until);
+    __native_stack(NATIVE_WAKE_AT, me, 0);
+    return 0;
+#else
     return (int)CALL2(nanosleep, time, left);
+#endif
 }
 int usleep(useconds_t n) {
     struct timespec t = {n / 1000000, n % 1000000 * 1000};

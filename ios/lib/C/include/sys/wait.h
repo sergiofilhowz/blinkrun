@@ -17,3 +17,15 @@ typedef enum { P_ALL, P_PID, P_PGID } idtype_t;
 #define WSTOPSIG(s) WEXITSTATUS(s)
 pid_t wait(int *);
 pid_t waitpid(pid_t, int *, int);
+#define WCOREFLAG 0200
+#define _WSTATUS(x) (_W_INT(x) & 0177)
+#define _WSTOPPED 0177
+#define W_EXITCODE(ret, sig) ((ret) << 8 | (sig))
+#define W_STOPCODE(sig) ((sig) << 8 | _WSTOPPED)
+#define WAIT_ANY (-1)
+#define WAIT_MYPGRP 0
+#include <signal.h>
+struct rusage;
+int waitid(idtype_t, id_t, siginfo_t *, int);
+pid_t wait3(int *, int, struct rusage *);
+pid_t wait4(pid_t, int *, int, struct rusage *);

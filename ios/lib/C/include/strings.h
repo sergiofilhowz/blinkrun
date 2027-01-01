@@ -10,3 +10,6 @@ int ffsl(long);
 int ffsll(long long);
 int strcasecmp(const char *, const char *);
 int strncasecmp(const char *, const char *, size_t);
+int fls(int);
+int flsl(long);
+int flsll(long long);

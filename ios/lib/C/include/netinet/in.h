@@ -126,7 +126,63 @@ extern const struct in6_addr in6addr_loopback;
 #define IN6_IS_ADDR_SITELOCAL(a) ((a)->s6_addr[0] == 0xfe && ((a)->s6_addr[1] & 0xc0) == 0xc0)
 #define IN6_IS_ADDR_MULTICAST(a) ((a)->s6_addr[0] == 0xff)
 #define IN6_ARE_ADDR_EQUAL(a, b) (__builtin_memcmp(a, b, 16) == 0)
-uint32_t htonl(uint32_t);
-uint16_t htons(uint16_t);
-uint32_t ntohl(uint32_t);
-uint16_t ntohs(uint16_t);
+// In brackets: there are macros of these names.
+uint32_t (htonl)(uint32_t);
+uint16_t (htons)(uint16_t);
+uint32_t (ntohl)(uint32_t);
+uint16_t (ntohs)(uint16_t);
+#define IPPROTO_GGP 3
+#define IPPROTO_IPIP IPPROTO_IPV4
+#define IPPROTO_EGP 8
+#define IPPROTO_PUP 12
+#define IPPROTO_IDP 22
+#define IPPROTO_TP 29
+#define IPPROTO_RSVP 46
+#define IPPROTO_GRE 47
+#define IPPROTO_EON 80
+#define IPPROTO_ETHERIP 97
+#define IPPROTO_ENCAP 98
+#define IPPROTO_PIM 103
+#define IPPROTO_IPCOMP 108
+#define IPPROTO_PGM 113
+#define IPPROTO_DIVERT 254
+#define IPPROTO_DONE 257
+#define IPPORT_RESERVEDSTART 600
+#define IN_CLASSA_NET 0xff000000
+#define IN_CLASSA_NSHIFT 24
+#define IN_CLASSA_HOST 0x00ffffff
+#define IN_CLASSA_MAX 128
+#define IN_CLASSB_NET 0xffff0000
+#define IN_CLASSB_NSHIFT 16
+#define IN_CLASSB_HOST 0x0000ffff
+#define IN_CLASSB_MAX 65536
+#define IN_CLASSC_NET 0xffffff00
+#define IN_CLASSC_NSHIFT 8
+#define IN_CLASSC_HOST 0x000000ff
+#define IN_CLASSD_NET 0xf0000000
+#define IN_CLASSD_NSHIFT 28
+#define IN_CLASSD_HOST 0x0fffffff
+#define IN_LOOPBACKNET 127
+
+#define IN_CLASSA(i) (((uint32_t)(i) & 0x80000000) == 0)
+#define IN_CLASSB(i) (((uint32_t)(i) & 0xc0000000) == 0x80000000)
+#define IN_CLASSC(i) (((uint32_t)(i) & 0xe0000000) == 0xc0000000)
+#define IN_CLASSD(i) (((uint32_t)(i) & 0xf0000000) == 0xe0000000)
+#define IN_MULTICAST(i) IN_CLASSD(i)
+#define IN_EXPERIMENTAL(i) (((uint32_t)(i) & 0xf0000000) == 0xf0000000)
+#define IN_BADCLASS(i) (((uint32_t)(i) & 0xf0000000) == 0xf0000000)
+#define INADDR_UNSPEC_GROUP ((uint32_t)0xe0000000)
+#define INADDR_ALLHOSTS_GROUP ((uint32_t)0xe0000001)
+#define INADDR_ALLRTRS_GROUP ((uint32_t)0xe0000002)
+#define INADDR_ALLMDNS_GROUP ((uint32_t)0xe00000fb)
+#define INADDR_MAX_LOCAL_GROUP ((uint32_t)0xe00000ff)
+#define IN_LINKLOCALNETNUM ((uint32_t)0xA9FE0000)
+#define IN_LINKLOCAL(i) (((uint32_t)(i) & IN_CLASSB_NET) == IN_LINKLOCALNETNUM)
+#define IN_LOOPBACK(i) (((uint32_t)(i) & 0xff000000) == 0x7f000000)
+#define IN_ZERONET(i) (((uint32_t)(i) & 0xff000000) == 0)
+#define IN_PRIVATE(i) \
+    ((((uint32_t)(i) & 0xff000000) == 0x0a000000) || (((uint32_t)(i) & 0xfff00000) == 0xac100000) || (((uint32_t)(i) & 0xffff0000) == 0xc0a80000))
+#define IN_ANY_LOCAL(i) (IN_LINKLOCAL(i) || IN_LOCAL_GROUP(i))
+#define IN_LOCAL_GROUP(i) (((uint32_t)(i) & 0xffffff00) == 0xe0000000)
+#define IN_ARE_ADDR_EQUAL(a, b) (__builtin_memcmp(&(a)->s_addr, &(b)->s_addr, sizeof(struct in_addr)) == 0)
+int bindresvport(int, struct sockaddr_in *);

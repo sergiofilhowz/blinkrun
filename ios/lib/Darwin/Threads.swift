@@ -5,13 +5,14 @@ import Native
 
 // MARK: Waiting
 
-/// Who waits for something, beginning with who has waited longest; each of them is on the stack that waits.
-private struct Waiting { var next: UnsafeMutablePointer<Waiting>?, stack: Int, told: Int }
+/// Who waits for something, beginning with who has waited longest; each of them is on the stack that waits. `of` is for what has
+/// no room for a line of its own.
+private struct Waiting { var next: UnsafeMutablePointer<Waiting>?, stack: Int, told: Int, of = 0 }
 private typealias Queue = UnsafeMutablePointer<UnsafeMutablePointer<Waiting>?>
 
 /// Waits to be told, or until a time by the clock of `_now(0)`. Who is told to look does what `begin` says first.
-private func wait(in line: Queue, until: UInt64 = .max, begin: () -> Void = {}) -> Bool {
-    var me = Waiting(next: nil, stack: _currentStack(), told: 0)
+private func wait(in line: Queue, of: Int = 0, until: UInt64 = .max, begin: () -> Void = {}) -> Bool {
+    var me = Waiting(next: nil, stack: _currentStack(), told: 0, of: of)
     return withUnsafeMutablePointer(to: &me) { me in
         var last = line
         while let one = last.pointee { last = next(one) }
@@ -405,7 +406,7 @@ private func rest(_ l: UnsafeMutablePointer<pthread_rwlock_t>, _ take: (UnsafeMu
     return 0
 }
 
-/// Who has it, and nothing else: there is no more room in it, so who waits is kept beside, by where the lock is.
+/// Who has it, and nothing else: there is no more room in it, so all who wait for one are in a line that C has as well (`C/src/apple.c`).
 public struct os_unfair_lock_s: Sendable {
     public var _os_unfair_lock_opaque: UInt32
     public init() { _os_unfair_lock_opaque = 0 }
@@ -413,15 +414,11 @@ public struct os_unfair_lock_s: Sendable {
 }
 public typealias os_unfair_lock = os_unfair_lock_s
 public typealias os_unfair_lock_t = UnsafeMutablePointer<os_unfair_lock>
-private var waiting: [os_unfair_lock_t: _Line] = [:]
+private var atLocks: Queue { return (UnsafeMutableRawPointer(__error()!) + 8).assumingMemoryBound(to: UnsafeMutablePointer<Waiting>?.self) }
 private func short() -> UInt32 { return UInt32(truncatingIfNeeded: _stackSerial()) }
 public func os_unfair_lock_lock(_ l: os_unfair_lock_t) {
     precondition(l.pointee._os_unfair_lock_opaque != short(), "BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an os_unfair_lock")
-    while !os_unfair_lock_trylock(l) {
-        let line = waiting[l] ?? _Line()
-        waiting[l] = line
-        line.wait()
-    }
+    while !os_unfair_lock_trylock(l) { _ = wait(in: atLocks, of: Int(bitPattern: l)) }
 }
 public func os_unfair_lock_trylock(_ l: os_unfair_lock_t) -> Bool {
     if l.pointee._os_unfair_lock_opaque != 0 { return false }
@@ -429,10 +426,13 @@ public func os_unfair_lock_trylock(_ l: os_unfair_lock_t) -> Bool {
     return true
 }
 public func os_unfair_lock_unlock(_ l: os_unfair_lock_t) {
+    precondition(l.pointee._os_unfair_lock_opaque == short(), "BUG IN CLIENT OF LIBPLATFORM: Unlock of an os_unfair_lock not owned by current thread")
     l.pointee._os_unfair_lock_opaque = 0
-    guard !waiting.isEmpty, let line = waiting[l] else { return }
-    line.callOne()
-    if line.isEmpty { waiting[l] = nil }
+    var at = atLocks
+    while let one = at.pointee {
+        if one.pointee.of == Int(bitPattern: l) { return tell(at) }
+        at = next(one)
+    }
 }
 public func os_unfair_lock_assert_owner(_ l: UnsafePointer<os_unfair_lock>) { precondition(l.pointee._os_unfair_lock_opaque == short()) }
 public func os_unfair_lock_assert_not_owner(_ l: UnsafePointer<os_unfair_lock>) { precondition(l.pointee._os_unfair_lock_opaque != short()) }

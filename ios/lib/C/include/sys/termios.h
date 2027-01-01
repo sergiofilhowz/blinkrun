@@ -1,2 +1,40 @@
 #pragma once
 #include <termios.h>
+#define OFILL 0x00000080
+#define NLDLY 0x00000300
+#define TABDLY 0x00000c04
+#define CRDLY 0x00003000
+#define FFDLY 0x00004000
+#define BSDLY 0x00008000
+#define VTDLY 0x00010000
+#define OFDEL 0x00020000
+#define NL0 0x00000000
+#define NL1 0x00000100
+#define TAB0 0x00000000
+#define TAB1 0x00000400
+#define TAB2 0x00000800
+#define TAB3 0x00000004
+#define CR0 0x00000000
+#define CR1 0x00001000
+#define CR2 0x00002000
+#define CR3 0x00003000
+#define FF0 0x00000000
+#define FF1 0x00004000
+#define BS0 0x00000000
+#define BS1 0x00008000
+#define VT0 0x00000000
+#define VT1 0x00010000
+#define CCTS_OFLOW 0x00010000
+#define CRTS_IFLOW 0x00020000
+#define CRTSCTS (CCTS_OFLOW|CRTS_IFLOW)
+#define CDTR_IFLOW 0x00040000
+#define CDSR_OFLOW 0x00080000
+#define CCAR_OFLOW 0x00100000
+#define MDMBUF CCAR_OFLOW
+#define B7200 7200
+#define B14400 14400
+#define B28800 28800
+#define B76800 76800
+#define EXTA 19200
+#define EXTB 38400
+#define CCEQ(val, c) ((c) == (val) ? (val) != _POSIX_VDISABLE : 0)

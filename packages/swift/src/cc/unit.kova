@@ -311,7 +311,7 @@ const LIBRARY: [17]String = [
 ]
 
 // What few programs ask for: read when somebody calls what no other file has
-const MORE: [1]String = ["crypto"]
+const MORE: [3]String = ["crypto", "apple", "small"]
 
 // Reads what the library declares, once somebody may call it.
 fn (w: mut World)->open_library() {

@@ -1,5 +1,6 @@
 // Types that several headers have, as Apple's systems have them
 #pragma once
+#include <sys/cdefs.h>
 
 typedef __SIZE_TYPE__ size_t;
 typedef long ssize_t;

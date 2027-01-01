@@ -1,9 +1,50 @@
 #pragma once
-#define __IPHONE_OS_VERSION_MIN_REQUIRED 170000
-#define __IPHONE_OS_VERSION_MAX_ALLOWED 260000
-#define API_AVAILABLE(...)
-#define API_UNAVAILABLE(...)
-#define API_DEPRECATED(...)
-#define __OSX_AVAILABLE_STARTING(...)
-#define __OSX_AVAILABLE(...)
-#define __IOS_AVAILABLE(...)
+#include <AvailabilityVersions.h>
+#define MAC_OS_X_VERSION_10_0 __MAC_10_0
+#define MAC_OS_X_VERSION_10_1 __MAC_10_1
+#define MAC_OS_X_VERSION_10_2 __MAC_10_2
+#define MAC_OS_X_VERSION_10_3 __MAC_10_3
+#define MAC_OS_X_VERSION_10_4 __MAC_10_4
+#define MAC_OS_X_VERSION_10_5 __MAC_10_5
+#define MAC_OS_X_VERSION_10_6 __MAC_10_6
+#define MAC_OS_X_VERSION_10_7 __MAC_10_7
+#define MAC_OS_X_VERSION_10_8 __MAC_10_8
+#define MAC_OS_X_VERSION_10_9 __MAC_10_9
+#define MAC_OS_X_VERSION_10_10 __MAC_10_10
+#define MAC_OS_X_VERSION_10_10_2 __MAC_10_10_2
+#define MAC_OS_X_VERSION_10_10_3 __MAC_10_10_3
+#define MAC_OS_X_VERSION_10_11 __MAC_10_11
+#define MAC_OS_X_VERSION_10_11_2 __MAC_10_11_2
+#define MAC_OS_X_VERSION_10_11_3 __MAC_10_11_3
+#define MAC_OS_X_VERSION_10_11_4 __MAC_10_11_4
+#define MAC_OS_X_VERSION_10_12 __MAC_10_12
+#define MAC_OS_X_VERSION_10_12_1 __MAC_10_12_1
+#define MAC_OS_X_VERSION_10_12_2 __MAC_10_12_2
+#define MAC_OS_X_VERSION_10_12_4 __MAC_10_12_4
+#define MAC_OS_X_VERSION_10_13 __MAC_10_13
+#define MAC_OS_X_VERSION_10_13_1 __MAC_10_13_1
+#define MAC_OS_X_VERSION_10_13_2 __MAC_10_13_2
+#define MAC_OS_X_VERSION_10_13_4 __MAC_10_13_4
+#define MAC_OS_X_VERSION_10_14 __MAC_10_14
+#define MAC_OS_X_VERSION_10_14_1 __MAC_10_14_1
+#define MAC_OS_X_VERSION_10_14_4 __MAC_10_14_4
+#define MAC_OS_X_VERSION_10_14_5 __MAC_10_14_5
+#define MAC_OS_X_VERSION_10_14_6 __MAC_10_14_6
+#define MAC_OS_X_VERSION_10_15 __MAC_10_15
+#define MAC_OS_X_VERSION_10_15_1 __MAC_10_15_1
+#define MAC_OS_X_VERSION_10_15_4 __MAC_10_15_4
+#define MAC_OS_X_VERSION_10_16 __MAC_10_16
+#define MAC_OS_VERSION_11_0 __MAC_11_0
+#define MAC_OS_VERSION_12_0 __MAC_12_0
+#define MAC_OS_VERSION_13_0 __MAC_13_0
+#define MAC_OS_VERSION_14_0 __MAC_14_0
+#define MAC_OS_VERSION_15_0 __MAC_15_0
+#define MAC_OS_VERSION_26_0 __MAC_26_0
+#define MAC_OS_VERSION_27_0 __MAC_27_0
+// What an app for the phone finds: nothing was ever taken away from it.
+#define MAC_OS_X_VERSION_MIN_REQUIRED MAC_OS_X_VERSION_10_15
+#define MAC_OS_X_VERSION_MAX_ALLOWED __MAC_27_0
+#define WEAK_IMPORT_ATTRIBUTE __attribute__((weak_import))
+#define DEPRECATED_ATTRIBUTE __attribute__((deprecated))
+#define DEPRECATED_MSG_ATTRIBUTE(s) __attribute__((deprecated(s)))
+#define UNAVAILABLE_ATTRIBUTE __attribute__((unavailable))

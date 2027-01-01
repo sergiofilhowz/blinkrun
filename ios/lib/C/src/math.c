@@ -212,7 +212,12 @@ float nanf(const char *s) { return __builtin_nanf(""); }
 long double nanl(const char *s) { return __builtin_nan(""); }
 
 // The machine rounds to the nearest, always.
+_Noreturn void __not_ready(const char *call, long what);
 int fegetround(void) { return 0; }
-int fesetround(int how) { return how; }
+int fesetround(int how) {
+    if (how) __not_ready("fesetround", how);
+    return 0;
+}
 int feclearexcept(int which) { return 0; }
-int fetestexcept(int which) { return 0; }
+// Nobody keeps what went wrong with numbers, and it isn't said that nothing did.
+int fetestexcept(int which) { __not_ready("fetestexcept", which); }

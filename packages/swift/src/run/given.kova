@@ -1,0 +1,64 @@
+import swiftc::raw
+
+// What the program is given: its arguments (0), its environment (1), where it is (2). C and Swift
+// have the same.
+
+// The `i`th text of a list, or null
+fn (r: Runner).given(which: u64, i: usize) ?String {
+    if which == 2 {
+        if i > 0 {
+            return null
+        }
+        return r.program.clone()
+    }
+    let list: []String
+    if which == 1 {
+        list = r.environment
+    } else {
+        list = r.arguments
+    }
+    if i >= list.len() {
+        return null
+    }
+    return list[i].clone()
+}
+
+// The same for C: how long it is and one more, or 0 if there is none; as much of it as there is
+// room for is put at `to`, with a 0 after it.
+fn (r: Runner).give_to_c(what: u64, at: u64) u64 {
+    let text: ?String = r.given(what & 0xFF, usize(what >> 8))
+    if text == null {
+        return 0
+    }
+    let to: u64 = raw::get64(at)
+    let room: u64 = raw::get64(at + 8)
+    if room > 0 {
+        var n: usize = text.len()
+        if u64(n) >= room {
+            n = usize(room) - 1
+        }
+        raw::put(to, text.bytes()[..<n])
+        raw::set8(to + u64(n), 0)
+    }
+    return u64(text.len()) + 1
+}
+
+// A variable of the environment: `NAME=value`, or only `NAME` for none
+fn (r: mut Runner)->set_variable(text: String) {
+    let end: usize = text.index_of("=") ?? text.len()
+    let begin: String = "${text[..<end]}="
+    var all = List<String>.new()
+    var gone: bool = end == text.len()
+    for one in r.environment {
+        if !one.starts_with(begin) {
+            all->push(one.clone())
+        } else if !gone {
+            gone = true
+            all->push(text.clone())
+        }
+    }
+    if !gone {
+        all->push(text.clone())
+    }
+    r.environment = own all
+}

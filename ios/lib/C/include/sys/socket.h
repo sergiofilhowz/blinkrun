@@ -151,3 +151,79 @@ ssize_t sendto(int, const void *, size_t, int, const struct sockaddr *, socklen_
 ssize_t recvfrom(int, void *, size_t, int, struct sockaddr *, socklen_t *);
 ssize_t sendmsg(int, const struct msghdr *, int);
 ssize_t recvmsg(int, struct msghdr *, int);
+#define AF_IMPLINK 3
+#define PF_IMPLINK AF_IMPLINK
+#define AF_PUP 4
+#define PF_PUP AF_PUP
+#define AF_CHAOS 5
+#define PF_CHAOS AF_CHAOS
+#define AF_NS 6
+#define PF_NS AF_NS
+#define AF_ISO 7
+#define PF_ISO AF_ISO
+#define AF_OSI 7
+#define PF_OSI AF_OSI
+#define AF_ECMA 8
+#define PF_ECMA AF_ECMA
+#define AF_DATAKIT 9
+#define PF_DATAKIT AF_DATAKIT
+#define AF_CCITT 10
+#define PF_CCITT AF_CCITT
+#define AF_SNA 11
+#define PF_SNA AF_SNA
+#define AF_DECnet 12
+#define PF_DECnet AF_DECnet
+#define AF_DLI 13
+#define PF_DLI AF_DLI
+#define AF_LAT 14
+#define PF_LAT AF_LAT
+#define AF_HYLINK 15
+#define PF_HYLINK AF_HYLINK
+#define AF_APPLETALK 16
+#define PF_APPLETALK AF_APPLETALK
+#define AF_COIP 20
+#define PF_COIP AF_COIP
+#define AF_CNT 21
+#define PF_CNT AF_CNT
+#define AF_IPX 23
+#define PF_IPX AF_IPX
+#define AF_SIP 24
+#define PF_SIP AF_SIP
+#define AF_NDRV 27
+#define PF_NDRV AF_NDRV
+#define AF_ISDN 28
+#define PF_ISDN AF_ISDN
+#define AF_NATM 31
+#define PF_NATM AF_NATM
+#define AF_NETBIOS 33
+#define PF_NETBIOS AF_NETBIOS
+#define AF_PPP 34
+#define PF_PPP AF_PPP
+#define AF_UTUN 38
+#define PF_UTUN AF_UTUN
+#define AF_MAX 41
+#define PF_MAX AF_MAX
+#define NET_MAXID AF_MAX
+#define NET_RT_DUMP 1
+#define NET_RT_FLAGS 2
+#define NET_RT_IFLIST 3
+#define NET_RT_STAT 4
+#define NET_RT_TRASH 5
+#define NET_RT_IFLIST2 6
+#define NET_RT_DUMP2 7
+#define SO_DONTTRUNC 0x2000
+#define SO_WANTMORE 0x4000
+#define SO_WANTOOBFLAG 0x8000
+
+struct sockproto {
+    uint16_t sp_family;
+    uint16_t sp_protocol;
+};
+struct sf_hdtr {
+    struct iovec *headers;
+    int hdr_cnt;
+    struct iovec *trailers;
+    int trl_cnt;
+};
+int sockatmark(int);
+int sendfile(int, int, off_t, off_t *, struct sf_hdtr *, int);

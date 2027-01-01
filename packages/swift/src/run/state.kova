@@ -81,6 +81,10 @@ pub const ACTOR: u64 = 280
 // What went wrong with the last call of the system, for C and for Swift
 pub const ERRNO: u64 = 288
 
+// Who waits for a lock of four bytes, in `Darwin/Threads.swift` and `C/src/apple.c`: only they use
+// it.
+pub const AT_LOCKS: u64 = 296
+
 pub const NEWS: u64 = 196608
 
 pub const MOST_NEWS: u64 = 8000

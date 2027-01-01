@@ -1,0 +1,180 @@
+struct dirent 1048 8
+ d_ino 0 8 d_seekoff 8 8 d_reclen 16 2 d_namlen 18 2 d_type 20 1 d_name 21 1024
+Dl_info 32 8
+ dli_fname 0 8 dli_fbase 8 8 dli_sname 16 8 dli_saddr 24 8
+struct flock 24 8
+ l_start 0 8 l_len 8 8 l_pid 16 4 l_type 20 2 l_whence 22 2
+fstore_t 32 8
+ fst_flags 0 4 fst_posmode 4 4 fst_offset 8 8 fst_length 16 8 fst_bytesalloc 24 8
+struct radvisory 16 8
+ ra_offset 0 8 ra_count 8 4
+fenv_t 16 8
+fexcept_t 2 2
+FTSENT 112 8
+ fts_cycle 0 8 fts_parent 8 8 fts_link 16 8 fts_number 24 8 fts_pointer 32 8 fts_accpath 40 8 fts_path 48 8 fts_errno 56 4 fts_symfd 60 4 fts_pathlen 64 2 fts_namelen 66 2 fts_ino 72 8 fts_dev 80 4 fts_nlink 84 2 fts_level 86 2 fts_info 88 2 fts_flags 90 2 fts_instr 92 2 fts_statp 96 8 fts_name 104 1
+FTS 72 8
+ fts_cur 0 8 fts_child 8 8 fts_array 16 8 fts_dev 24 4 fts_path 32 8 fts_rfd 40 4 fts_pathlen 44 4 fts_nitems 48 4 fts_compar 56 8 fts_options 64 4
+struct option 32 8
+ name 0 8 has_arg 8 4 flag 16 8 val 24 4
+struct group 32 8
+ gr_name 0 8 gr_passwd 8 8 gr_gid 16 4 gr_mem 24 8
+struct ifaddrs 56 8
+ ifa_next 0 8 ifa_name 8 8 ifa_flags 16 4 ifa_addr 24 8 ifa_netmask 32 8 ifa_dstaddr 40 8 ifa_data 48 8
+struct lconv 96 8
+ decimal_point 0 8 thousands_sep 8 8 grouping 16 8 int_curr_symbol 24 8 currency_symbol 32 8 mon_decimal_point 40 8 mon_thousands_sep 48 8 mon_grouping 56 8 positive_sign 64 8 negative_sign 72 8 int_frac_digits 80 1 frac_digits 81 1 p_cs_precedes 82 1 p_sep_by_space 83 1 n_cs_precedes 84 1 n_sep_by_space 85 1 p_sign_posn 86 1 n_sign_posn 87 1 int_p_cs_precedes 88 1 int_n_cs_precedes 89 1 int_p_sep_by_space 90 1 int_n_sep_by_space 91 1 int_p_sign_posn 92 1 int_n_sign_posn 93 1
+struct if_nameindex 16 8
+ if_index 0 4 if_name 8 8
+struct addrinfo 48 8
+ ai_flags 0 4 ai_family 4 4 ai_socktype 8 4 ai_protocol 12 4 ai_addrlen 16 4 ai_canonname 24 8 ai_addr 32 8 ai_next 40 8
+struct hostent 32 8
+ h_name 0 8 h_aliases 8 8 h_addrtype 16 4 h_length 20 4 h_addr_list 24 8
+struct servent 32 8
+ s_name 0 8 s_aliases 8 8 s_port 16 4 s_proto 24 8
+struct protoent 24 8
+ p_name 0 8 p_aliases 8 8 p_proto 16 4
+struct sockaddr_in 16 4
+ sin_len 0 1 sin_family 1 1 sin_port 2 2 sin_addr 4 4 sin_zero 8 8
+struct sockaddr_in6 28 4
+ sin6_len 0 1 sin6_family 1 1 sin6_port 2 2 sin6_flowinfo 4 4 sin6_addr 8 16 sin6_scope_id 24 4
+struct in_addr 4 4
+ s_addr 0 4
+struct in6_addr 16 4
+struct ip_mreq 8 4
+ imr_multiaddr 0 4 imr_interface 4 4
+struct ip_mreqn 12 4
+ imr_multiaddr 0 4 imr_address 4 4 imr_ifindex 8 4
+struct ip_mreq_source 12 4
+ imr_multiaddr 0 4 imr_sourceaddr 4 4 imr_interface 8 4
+struct ipv6_mreq 20 4
+ ipv6mr_multiaddr 0 16 ipv6mr_interface 16 4
+struct in_pktinfo 12 4
+ ipi_ifindex 0 4 ipi_spec_dst 4 4 ipi_addr 8 4
+struct ip 20 4
+ ip_tos 1 1 ip_len 2 2 ip_id 4 2 ip_off 6 2 ip_ttl 8 1 ip_p 9 1 ip_sum 10 2 ip_src 12 4 ip_dst 16 4
+struct tcphdr 20 4
+ th_sport 0 2 th_dport 2 2 th_seq 4 4 th_ack 8 4 th_flags 13 1 th_win 14 2 th_sum 16 2 th_urp 18 2
+struct udphdr 8 2
+ uh_sport 0 2 uh_dport 2 2 uh_ulen 4 2 uh_sum 6 2
+os_unfair_lock 4 4
+struct pollfd 8 4
+ fd 0 4 events 4 2 revents 6 2
+nfds_t 4 4
+pthread_t 8 8
+pthread_attr_t 64 8
+pthread_mutex_t 64 8
+pthread_mutexattr_t 16 8
+pthread_cond_t 48 8
+pthread_condattr_t 16 8
+pthread_rwlock_t 200 8
+pthread_rwlockattr_t 24 8
+pthread_once_t 16 8
+pthread_key_t 8 8
+struct sched_param 8 4
+ sched_priority 0 4
+struct passwd 72 8
+ pw_name 0 8 pw_passwd 8 8 pw_uid 16 4 pw_gid 20 4 pw_change 24 8 pw_class 32 8 pw_gecos 40 8 pw_dir 48 8 pw_shell 56 8 pw_expire 64 8
+jmp_buf 192 4
+sigjmp_buf 196 4
+struct sigaction 16 8
+ sa_handler 0 8 sa_mask 8 4 sa_flags 12 4
+siginfo_t 104 8
+ si_signo 0 4 si_errno 4 4 si_code 8 4 si_pid 12 4 si_uid 16 4 si_status 20 4 si_addr 24 8 si_value 32 8 si_band 40 8
+stack_t 24 8
+ ss_sp 0 8 ss_size 8 8 ss_flags 16 4
+sigset_t 4 4
+int_fast8_t 1 1
+int_fast16_t 2 2
+int_fast32_t 4 4
+int_fast64_t 8 8
+uint_fast8_t 1 1
+uint_fast16_t 2 2
+uint_fast32_t 4 4
+uint_fast64_t 8 8
+int_least8_t 1 1
+int_least16_t 2 2
+int_least32_t 4 4
+int_least64_t 8 8
+intmax_t 8 8
+uintptr_t 8 8
+fpos_t 8 8
+div_t 8 4
+ quot 0 4 rem 4 4
+ldiv_t 16 8
+ quot 0 8 rem 8 8
+struct statfs 2168 8
+ f_bsize 0 4 f_iosize 4 4 f_blocks 8 8 f_bfree 16 8 f_bavail 24 8 f_files 32 8 f_ffree 40 8 f_fsid 48 8 f_owner 56 4 f_type 60 4 f_flags 64 4 f_fssubtype 68 4 f_fstypename 72 16 f_mntonname 88 1024 f_mntfromname 1112 1024
+struct rlimit 16 8
+ rlim_cur 0 8 rlim_max 8 8
+struct rusage 144 8
+ ru_utime 0 16 ru_stime 16 16 ru_maxrss 32 8 ru_ixrss 40 8 ru_minflt 64 8 ru_majflt 72 8 ru_nvcsw 128 8 ru_nivcsw 136 8
+fd_set 128 4
+struct sockaddr 16 1
+ sa_len 0 1 sa_family 1 1 sa_data 2 14
+struct sockaddr_storage 128 8
+ ss_len 0 1 ss_family 1 1
+struct msghdr 48 8
+ msg_name 0 8 msg_namelen 8 4 msg_iov 16 8 msg_iovlen 24 4 msg_control 32 8 msg_controllen 40 4 msg_flags 44 4
+struct cmsghdr 12 4
+ cmsg_len 0 4 cmsg_level 4 4 cmsg_type 8 4
+struct linger 8 4
+ l_onoff 0 4 l_linger 4 4
+struct stat 144 8
+ st_dev 0 4 st_mode 4 2 st_nlink 6 2 st_ino 8 8 st_uid 16 4 st_gid 20 4 st_rdev 24 4 st_atimespec 32 16 st_mtimespec 48 16 st_ctimespec 64 16 st_birthtimespec 80 16 st_size 96 8 st_blocks 104 8 st_blksize 112 4 st_flags 116 4 st_gen 120 4
+struct statvfs 64 8
+ f_bsize 0 8 f_frsize 8 8 f_blocks 16 4 f_bfree 20 4 f_bavail 24 4 f_files 28 4 f_ffree 32 4 f_favail 36 4 f_fsid 40 8 f_flag 48 8 f_namemax 56 8
+struct timeval 16 8
+ tv_sec 0 8 tv_usec 8 4
+struct timezone 8 4
+ tz_minuteswest 0 4 tz_dsttime 4 4
+struct itimerval 32 8
+ it_interval 0 16 it_value 16 16
+struct iovec 16 8
+ iov_base 0 8 iov_len 8 8
+struct sockaddr_un 106 1
+ sun_len 0 1 sun_family 1 1 sun_path 2 104
+struct utsname 1280 1
+ sysname 0 256 nodename 256 256 release 512 256 version 768 256 machine 1024 256
+struct termios 72 8
+ c_iflag 0 8 c_oflag 8 8 c_cflag 16 8 c_lflag 24 8 c_cc 32 20 c_ispeed 56 8 c_ospeed 64 8
+struct winsize 8 2
+ ws_row 0 2 ws_col 2 2 ws_xpixel 4 2 ws_ypixel 6 2
+struct tm 56 8
+ tm_sec 0 4 tm_min 4 4 tm_hour 8 4 tm_mday 12 4 tm_mon 16 4 tm_year 20 4 tm_wday 24 4 tm_yday 28 4 tm_isdst 32 4 tm_gmtoff 40 8 tm_zone 48 8
+struct timespec 16 8
+ tv_sec 0 8 tv_nsec 8 8
+clockid_t 4 4
+mbstate_t 128 8
+wint_t 4 4
+wchar_t 4 4
+wctype_t 4 4
+wctrans_t 4 4
+dev_t 4 4
+mode_t 2 2
+nlink_t 2 2
+ino_t 8 8
+off_t 8 8
+uid_t 4 4
+gid_t 4 4
+pid_t 4 4
+id_t 4 4
+size_t 8 8
+ssize_t 8 8
+time_t 8 8
+suseconds_t 4 4
+useconds_t 4 4
+blkcnt_t 8 8
+blksize_t 4 4
+fsblkcnt_t 4 4
+fsfilcnt_t 4 4
+clock_t 8 8
+socklen_t 4 4
+key_t 4 4
+u_char 1 1
+u_short 2 2
+u_int 4 4
+u_long 8 8
+u_int64_t 8 8
+caddr_t 8 8
+fixpt_t 4 4
+segsz_t 4 4
+exit 0

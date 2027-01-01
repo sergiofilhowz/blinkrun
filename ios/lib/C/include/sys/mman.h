@@ -55,6 +55,21 @@ int posix_madvise(void *, size_t, int);
 int mlock(const void *, size_t);
 int munlock(const void *, size_t);
 void *mremap(void *, size_t, size_t, int, ...);
-int memfd_create(const char *, unsigned);
 int shm_open(const char *, int, ...);
 int shm_unlink(const char *);
+#define MAP_COPY MAP_PRIVATE
+#define MAP_RESILIENT_CODESIGN 0x2000
+#define MAP_RESILIENT_MEDIA 0x4000
+#define MAP_TRANSLATED_ALLOW_EXECUTE 0x20000
+#define MAP_UNIX03 0x40000
+#define MAP_TPRO 0x80000
+#define MADV_ZERO 11
+#define MINCORE_REFERENCED_OTHER 0x8
+#define MINCORE_MODIFIED_OTHER 0x10
+#define MINCORE_PAGED_OUT 0x20
+#define MINCORE_COPIED 0x40
+#define MINCORE_ANONYMOUS 0x80
+int mlockall(int);
+int munlockall(void);
+int mincore(const void *, size_t, char *);
+int minherit(void *, size_t, int);

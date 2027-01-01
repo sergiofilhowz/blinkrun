@@ -1,4 +1,5 @@
 #pragma once
+#include <stdbool.h>
 #define RTLD_LAZY 0x1
 #define RTLD_NOW 0x2
 #define RTLD_LOCAL 0x4
@@ -21,3 +22,5 @@ void *dlsym(void *, const char *);
 int dlclose(void *);
 char *dlerror(void);
 int dladdr(const void *, Dl_info *);
+typedef struct dl_info Dl_info_t;
+bool dlopen_preflight(const char *);

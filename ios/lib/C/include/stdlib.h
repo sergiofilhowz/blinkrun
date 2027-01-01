@@ -1,4 +1,5 @@
 #pragma once
+#include <_types.h>
 typedef __SIZE_TYPE__ size_t;
 typedef __WCHAR_TYPE__ wchar_t;
 #ifndef NULL
@@ -34,6 +35,17 @@ double drand48(void);
 long lrand48(void);
 long mrand48(void);
 void srand48(long);
+unsigned short *seed48(unsigned short[3]);
+void lcong48(unsigned short[7]);
+double erand48(unsigned short[3]);
+long jrand48(unsigned short[3]);
+long nrand48(unsigned short[3]);
+char *initstate(unsigned, char *, size_t);
+char *setstate(const char *);
+void sranddev(void);
+void srandomdev(void);
+void arc4random_addrandom(unsigned char *, int);
+void arc4random_stir(void);
 unsigned arc4random(void);
 unsigned arc4random_uniform(unsigned);
 void arc4random_buf(void *, size_t);
@@ -41,7 +53,7 @@ void arc4random_buf(void *, size_t);
 void *malloc(size_t);
 void *calloc(size_t, size_t);
 void *realloc(void *, size_t);
-void *reallocarray(void *, size_t, size_t);
+void *reallocf(void *, size_t);
 void free(void *);
 void *aligned_alloc(size_t, size_t);
 int posix_memalign(void **, size_t, size_t);
@@ -61,6 +73,12 @@ int system(const char *);
 
 void *bsearch(const void *, const void *, size_t, size_t, int (*)(const void *, const void *));
 void qsort(void *, size_t, size_t, int (*)(const void *, const void *));
+void qsort_r(void *, size_t, size_t, void *, int (*)(void *, const void *, const void *));
+int heapsort(void *, size_t, size_t, int (*)(const void *, const void *));
+int mergesort(void *, size_t, size_t, int (*)(const void *, const void *));
+void psort(void *, size_t, size_t, int (*)(const void *, const void *));
+int radixsort(const unsigned char **, int, const unsigned char *, unsigned);
+int sradixsort(const unsigned char **, int, const unsigned char *, unsigned);
 
 int abs(int);
 long labs(long);
@@ -82,3 +100,25 @@ const char *getprogname(void);
 void setprogname(const char *);
 char *mkdtemp(char *);
 #include <alloca.h>
+long a64l(const char *);
+char *l64a(long);
+char *ecvt(double, int, int *, int *);
+char *fcvt(double, int, int *, int *);
+char *gcvt(double, int, char *);
+extern char *suboptarg;
+int getsubopt(char **, char *const *, char **);
+long long strtonum(const char *, long long, long long, const char **);
+long long strtoq(const char *, char **, int);
+unsigned long long strtouq(const char *, char **, int);
+int getloadavg(double[], int);
+int at_quick_exit(void (*)(void));
+char *mktemp(char *);
+int posix_openpt(int);
+int grantpt(int);
+int unlockpt(int);
+char *ptsname(int);
+int ptsname_r(int, char *, size_t);
+int daemon(int, int);
+char *devname(dev_t, mode_t);
+int rpmatch(const char *);
+#include <sys/wait.h>

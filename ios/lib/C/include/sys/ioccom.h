@@ -13,3 +13,6 @@
 #define _IOR(g, n, t) _IOC(IOC_OUT, (g), (n), sizeof(t))
 #define _IOW(g, n, t) _IOC(IOC_IN, (g), (n), sizeof(t))
 #define _IOWR(g, n, t) _IOC(IOC_INOUT, (g), (n), sizeof(t))
+#define IOCBASECMD(x) ((x) & ~(IOCPARM_MASK << 16))
+#define IOCGROUP(x) (((x) >> 8) & 0xff)
+#define IOCPARM_MAX (IOCPARM_MASK + 1)

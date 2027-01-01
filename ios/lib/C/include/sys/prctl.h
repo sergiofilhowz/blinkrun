@@ -1,5 +1,0 @@
-#pragma once
-#define PR_SET_PDEATHSIG 1
-#define PR_SET_NAME 15
-#define PR_GET_NAME 16
-int prctl(int, ...);
