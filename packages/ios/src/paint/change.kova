@@ -1,0 +1,791 @@
+import gfx
+import gfx::raster
+import std
+import std::math
+import std::mem
+
+// What has to be painted again when one list follows another: mostly next to nothing. Each
+// operation has a box it stays in, and what two lists don't have in common leads to rows of px.
+// Those are painted by themselves, and of the list only what shows in them.
+
+const EMPTY: raster::Rect = raster::Rect{ left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+const ALL: raster::Rect = raster::Rect{
+    left: -FARTHEST,
+    top: -FARTHEST,
+    right: FARTHEST,
+    bottom: FARTHEST,
+}
+// Rows that lie closer together than this are painted as one.
+const CLOSE: i32 = 24
+
+struct Op {
+    code: u32,
+    // Where its own words start, and how many there are
+    at: usize,
+    length: usize,
+    // The `restore` that ends it, for what has one, or itself
+    last: usize,
+    // Where px may change because of it and what it holds, in px of the picture
+    box: raster::Rect,
+    // What it looks at of what is below it: empty for nearly all
+    sight: raster::Rect,
+    // By how many rows a px it makes may lie from one that it looked at for it
+    reach: f32,
+    // It holds something that shows as one: when a part changes, all of it does.
+    whole: bool,
+}
+
+// A rectangle that hides all that is below it.
+struct Solid {
+    op: usize,
+    box: raster::Rect,
+}
+
+struct Plan {
+    r: Reader,
+    width: u32,
+    height: u32,
+    scale: f32,
+    flags: u32,
+    ops: List<Op>,
+    solids: List<Solid>,
+    // The operations with a sight
+    lookers: List<usize>,
+}
+
+// Rows from the first up to the second
+struct Rows {
+    from: i32,
+    to: i32,
+}
+
+// What a `save`, `layer` or `turned` leaves to its `restore`
+struct Group {
+    op: usize,
+    matrix: raster::Matrix,
+    clip: raster::Rect,
+    square: bool,
+    room: raster::Rect,
+    sight: raster::Rect,
+    spread: f32,
+    // Where it shows, whatever is in it
+    shows: ?raster::Rect,
+    solids: usize,
+}
+
+fn common(a: raster::Rect, b: raster::Rect) raster::Rect {
+    let c: raster::Rect = a.intersect(b)
+    if c.left >= c.right || c.top >= c.bottom {
+        return EMPTY
+    }
+    return c
+}
+
+fn both(a: raster::Rect, b: raster::Rect) raster::Rect {
+    if a.is_empty() {
+        return b
+    }
+    if b.is_empty() {
+        return a
+    }
+    return joined(a, b)
+}
+
+fn holds(a: raster::Rect, b: raster::Rect) bool {
+    return a.left <= b.left && a.top <= b.top && a.right >= b.right && a.bottom >= b.bottom
+}
+
+fn is_upright(m: raster::Matrix) bool {
+    return m.b == 0.0 && m.c == 0.0
+}
+
+// Reads a whole list, without painting. What is wrong with it is an error as in `paint`, but for
+// the words of an operation, which only that one reads in full.
+fn Plan.of(list: []u8) Plan!ListError {
+    var r = Reader.over(list)
+    if r.bad || r->word() != MAGIC {
+        return ListError.Foreign
+    }
+    let version: u32 = r->word()
+    if version != VERSION {
+        return ListError.OtherVersion{ found: version }
+    }
+    let width: u32 = r->word()
+    let height: u32 = r->word()
+    let scale: f32 = r->number()
+    let flags: u32 = r->word()
+    if width > LARGEST_SIDE || height > LARGEST_SIDE || u64(width) * u64(height) > MOST_PX {
+        return ListError.TooLarge{ width: width, height: height }
+    }
+    var p = Plan{
+        r: own r,
+        width: width,
+        height: height,
+        scale: scale,
+        flags: flags,
+        ops: List<Op>.new(),
+        solids: List<Solid>.new(),
+        lookers: List<usize>.new(),
+    }
+    try p->walk()
+    p->mark_choices()
+    for i, op in p.ops {
+        if !op.sight.is_empty() {
+            p.lookers->push(i)
+        }
+    }
+    return p
+}
+
+fn (p: mut Plan)->walk() !ListError {
+    var m = raster::Matrix{ a: p.scale, b: 0.0, c: 0.0, d: p.scale, e: 0.0, f: 0.0 }
+    var clip = raster::Rect{ left: 0.0, top: 0.0, right: f32(p.width), bottom: f32(p.height) }
+    // Whether the clip has no corners but those of a rectangle
+    var square: bool = true
+    var room: raster::Rect = EMPTY
+    var sights: raster::Rect = EMPTY
+    // How many layers are open, which nothing in them is hidden by
+    var inner: usize = 0
+    var groups = List<Group>.new()
+    let all: usize = p.r.words.len()
+    for p.r.at < all {
+        p.r.end = all
+        let code: u32 = p.r->word()
+        let length: usize = usize(p.r->word())
+        if p.r.bad || length > all - p.r.at {
+            return ListError.Short
+        }
+        let at: usize = p.r.at
+        p.r.end = at + length
+        let here: usize = p.ops.len()
+        var op = Op{
+            code: code,
+            at: at,
+            length: length,
+            last: here,
+            box: EMPTY,
+            sight: EMPTY,
+            reach: 2.0 * FARTHEST,
+            whole: false,
+        }
+        match code {
+            1, 5, 6 => {
+                var g = Group{
+                    op: here,
+                    matrix: m,
+                    clip: clip,
+                    square: square,
+                    room: room,
+                    sight: sights,
+                    spread: 0.0,
+                    shows: null,
+                    solids: p.solids.len(),
+                }
+                if code == 5 {
+                    let blend: gfx::Blend!ListError = p.r->blend()
+                    p.r.at = at
+                    let spread: ?f32 = p.r->spread()
+                    if spread == null || blend.error != null || !is_bounded(blend) {
+                        op.whole = true
+                        g.shows = clip
+                    } else if spread > 0.0 {
+                        op.whole = true
+                        g.spread = spread * gfx::mean_scale(m) * 2.0
+                    }
+                    inner += 1
+                } else if code == 6 {
+                    op.whole = true
+                    let laid: ?raster::Rect = p.r->laid()
+                    if laid != null {
+                        g.shows = common(laid.mapped(m).outset(2.0, 2.0), clip)
+                    } else {
+                        g.shows = clip
+                    }
+                    clip = ALL
+                    inner += 1
+                }
+                groups->push(g)
+                room = EMPTY
+                sights = EMPTY
+            }
+            2 => {
+                let ended: ?Group = groups->pop()
+                if ended == null {
+                    return ListError.Unbalanced
+                }
+                let g: Group = ended
+                var box: raster::Rect = room
+                let shows: ?raster::Rect = g.shows
+                if shows != null {
+                    box = shows
+                } else if g.spread > 0.0 && !room.is_empty() {
+                    box = common(room.outset(g.spread, g.spread), g.clip)
+                }
+                let code_before: u32 = p.ops[g.op].code
+                if code_before == 6 {
+                    // What is in it lies somewhere else altogether.
+                    for i in (g.op + 1)..<here {
+                        p.ops[i].box = box
+                        p.ops[i].sight = EMPTY
+                    }
+                    sights = EMPTY
+                }
+                if code_before != 1 {
+                    inner -= 1
+                    p.solids->keep_first(g.solids)
+                }
+                if p.ops[g.op].whole {
+                    p.ops[g.op].sight = sights
+                    if g.spread > 0.0 && sights.is_empty() {
+                        p.ops[g.op].sight = box
+                        p.ops[g.op].reach = g.spread + 4.0
+                    } else if g.spread > 0.0 {
+                        p.ops[g.op].sight = both(sights, box)
+                    }
+                }
+                p.ops[g.op].box = box
+                p.ops[g.op].last = here
+                m = g.matrix
+                clip = g.clip
+                square = g.square
+                room = both(g.room, box)
+                sights = both(g.sight, sights)
+            }
+            3 => m = p.r->matrix().then(m)
+            4 => {
+                p.r.at += 1
+                let kind: u32 = p.r.words[math::min(p.r.at, all - 1)]
+                let box: raster::Rect = p.r->box().mapped(m)
+                square = square && kind == 0 && is_upright(m)
+                if square {
+                    clip = common(clip, box)
+                } else {
+                    clip = common(clip, box.outset(2.0, 2.0))
+                }
+            }
+            7 => {
+                let spread: ?f32 = p.r->filters_spread()
+                if spread != null {
+                    op.reach = spread * gfx::mean_scale(m) + 4.0
+                    p.r.at += 1
+                    let box: raster::Rect = p.r->box().mapped(m)
+                    op.box = common(box.outset(2.0, 2.0), clip)
+                    op.sight = box.outset(2.0, 2.0)
+                } else {
+                    op.box = clip
+                    op.sight = clip
+                }
+            }
+            14 => {
+                let g: Glass = p.r->glass()
+                let box: raster::Rect = p.r->box().mapped(m).outset(4.0, 4.0)
+                op.box = common(box, clip)
+                op.sight = box
+                op.reach = g.reach_of(gfx::mean_scale(m))
+                if g.open {
+                    // Its px are halved on the way, which has to begin at the same one.
+                    op.reach = 2.0 * FARTHEST
+                    let more: f32 = math::max(g.wide, g.narrow) * gfx::mean_scale(m) * 2.5 + 2.0
+                    op.sight = box.outset(more, more)
+                }
+            }
+            15 => op.sight = p.r->rect().mapped(m).outset(1.0, 1.0)
+            16, 20 => {}
+            8, 9, 10, 11, 12, 13 => {
+                let drawn: ?raster::Rect = p.r->drawn(code)
+                if drawn == null {
+                    op.box = clip
+                } else if drawn.left <= drawn.right && drawn.top <= drawn.bottom {
+                    op.box = common(drawn.mapped(m).outset(2.0, 2.0), clip)
+                }
+                p.r.at = at
+                if code == 8 && inner == 0 && square && is_upright(m) && p.r->is_solid() {
+                    let box: raster::Rect = common(p.r->rect().mapped(m), clip)
+                    if box.right - box.left >= f32(p.width) {
+                        p.solids->push(Solid{ op: here, box: box })
+                    }
+                }
+            }
+            _ => return ListError.Unknown{ what: "operation", code: code }
+        }
+        if p.r.bad {
+            return ListError.Malformed{ code: code }
+        }
+        if code != 1 && code != 2 && code != 5 && code != 6 {
+            room = both(room, op.box)
+            sights = both(sights, op.sight)
+        }
+        p.ops->push(op)
+        p.r.at = at + length
+    }
+    if groups.len() > 0 {
+        return ListError.Unbalanced
+    }
+}
+
+// What an `if light` chooses between shows where either of them does.
+fn (p: mut Plan)->mark_choices() {
+    for i in 0..<p.ops.len() {
+        if p.ops[i].code != 15 {
+            continue
+        }
+        let at: usize = p.ops[i].at
+        var end: usize = at + p.ops[i].length + usize(p.r.words[at + 5])
+        var box: raster::Rect = EMPTY
+        var k: usize = i + 1
+        for k < p.ops.len() && p.ops[k].at < end {
+            if p.ops[k].code == 16 && p.ops[k].at + p.ops[k].length == end {
+                end += usize(p.r.words[p.ops[k].at])
+            }
+            box = both(box, p.ops[k].box)
+            k += 1
+        }
+        p.solids->keep_where(fn(s: Solid) bool {
+            return s.op < i || s.op >= k
+        })
+        p.ops[i].box = box
+    }
+}
+
+// Where an operation draws, in its own space. Null where that can't be told.
+fn (r: mut Reader)->drawn(code: u32) ?raster::Rect {
+    match code {
+        8 => {
+            r.at += 3
+            r->skip_paint()
+            return r->box()
+        }
+        9 => {
+            let width: f32 = r->number()
+            let miter: f32 = math::max(r->number(), 1.0)
+            r.at += 3
+            let dashes: usize = r->count(1)
+            r.at += dashes + 2
+            r->skip_paint()
+            return r->box().outset(width * miter, width * miter)
+        }
+        10 => {
+            let dx: f32 = r->number()
+            let dy: f32 = r->number()
+            let far: f32 = r->number() * 4.0
+            r.at += 6
+            return r->box().outset(math::abs(dx) + far, math::abs(dy) + far)
+        }
+        11 => {
+            r.at += 5
+            return upright(r->rect())
+        }
+        12 => return r->letters_box()
+        _ => return r->glyphs_box()
+    }
+}
+
+// Whether a fill is a rectangle that nothing shows through. Its place is what comes next then.
+fn (r: mut Reader)->is_solid() bool {
+    r.at += 1
+    let plain: bool = r->word() == 0 && r->number() >= 1.0 && (r->word() & ~HARD) == 0
+    if !plain {
+        return false
+    }
+    r.at += 3
+    return r->number() >= 1.0 && r->word() == 0
+}
+
+// How far filters spread px, in points, or null where that isn't known.
+fn (r: mut Reader)->filters_spread() ?f32 {
+    var far: f32 = 0.0
+    for _ in 0..<r->count(2) {
+        match r->word() {
+            0 => far += r->number() * 4.0
+            1 => r.at += 20
+            2 => {
+                let dx: f32 = math::abs(r->number())
+                let dy: f32 = math::abs(r->number())
+                far += math::max(dx, dy) + r->number() * 4.0
+                r.at += 4
+            }
+            3 => {}
+            4 => r.at += 8
+            _ => return null
+        }
+    }
+    return far
+}
+
+// Rows that change, and which operation of the new list does it: what looks at them before doesn't
+// see it.
+struct Change {
+    rows: Rows,
+    op: usize,
+}
+
+// Which operations of two lists differ, and where that shows.
+struct Search {
+    changes: List<Change>,
+    height: i32,
+}
+
+fn rows_of(box: raster::Rect, height: i32) Rows {
+    if box.is_empty() {
+        return Rows{ from: 0, to: 0 }
+    }
+    return Rows{
+        from: i32(math::floor(math::clamp(box.top, 0.0, f32(height)))),
+        to: i32(math::ceil(math::clamp(box.bottom, 0.0, f32(height)))),
+    }
+}
+
+fn (r: Rows).is_empty() bool {
+    return r.from >= r.to
+}
+
+fn (r: Rows).within(o: Rows) Rows {
+    return Rows{ from: math::max(r.from, o.from), to: math::min(r.to, o.to) }
+}
+
+fn (r: Rows).and(o: Rows) Rows {
+    if r.is_empty() {
+        return o
+    }
+    if o.is_empty() {
+        return r
+    }
+    return Rows{ from: math::min(r.from, o.from), to: math::max(r.to, o.to) }
+}
+
+// With as many more rows at both ends
+fn (r: Rows).spread(by: f32) Rows {
+    let more: i32 = i32(math::min(math::ceil(by), FARTHEST))
+    return Rows{ from: r.from - more, to: r.to + more }
+}
+
+fn (s: mut Search)->add(box: raster::Rect, op: usize) {
+    let rows: Rows = rows_of(box, s.height)
+    if !rows.is_empty() {
+        s.changes->push(Change{ rows: rows, op: op })
+    }
+}
+
+// Whether two operations are the same with all that they hold.
+fn (a: Plan).is_same(i: usize, b: Plan, k: usize) bool {
+    let one: Op = a.ops[i]
+    let two: Op = b.ops[k]
+    if one.code != two.code {
+        return false
+    }
+    if one.code == 15 || one.code == 16 {
+        // The last word only says how long something is that is compared by itself.
+        let count: usize = one.length - 1
+        return a.r.words[one.at..<(one.at + count)] == b.r.words[two.at..<(two.at + count)]
+    }
+    let end: usize = a.ops[one.last].at + a.ops[one.last].length
+    let other_end: usize = b.ops[two.last].at + b.ops[two.last].length
+    return (
+        end - one.at == other_end - two.at
+        && a.r.words[(one.at - 1)..<end] == b.r.words[(two.at - 1)..<other_end]
+    )
+}
+
+fn (p: Plan).own_words(i: usize) []u32 in p {
+    return p.r.words[p.ops[i].at..<(p.ops[i].at + p.ops[i].length)]
+}
+
+// What of the operations from `i` up to `end` changes how the ones after them are drawn.
+fn (p: Plan).turns(from: usize, end: usize) bool {
+    var i: usize = from
+    for i < end {
+        if p.ops[i].code == 3 || p.ops[i].code == 4 {
+            return true
+        }
+        i = p.ops[i].last + 1
+    }
+    return false
+}
+
+fn (s: mut Search)->add_all(p: Plan, from: usize, end: usize, op: usize) {
+    var i: usize = from
+    for i < end {
+        s->add(p.ops[i].box, op)
+        i = p.ops[i].last + 1
+    }
+}
+
+fn (p: Plan).steps(from: usize, end: usize) List<usize> {
+    var out = List<usize>.new()
+    var i: usize = from
+    for i < end {
+        out->push(i)
+        i = p.ops[i].last + 1
+    }
+    return out
+}
+
+// What is in two groups that are the same by themselves, or in the two lists
+fn (s: mut Search)->compare(
+    a: Plan,
+    a_from: usize,
+    a_end: usize,
+    b: Plan,
+    b_from: usize,
+    b_end: usize,
+) {
+    let old: List<usize> = a.steps(a_from, a_end)
+    let new: List<usize> = b.steps(b_from, b_end)
+    var first: usize = 0
+    for first < old.len() && first < new.len() && a.is_same(old[first], b, new[first]) {
+        first += 1
+    }
+    var i: usize = old.len()
+    var k: usize = new.len()
+    for i > first && k > first && a.is_same(old[i - 1], b, new[k - 1]) {
+        i -= 1
+        k -= 1
+    }
+    if i == first && k == first {
+        return
+    }
+    if i == k {
+        for n in first..<i {
+            let x: usize = old[n]
+            let y: usize = new[n]
+            if a.is_same(x, b, y) {
+                continue
+            }
+            let one: Op = a.ops[x]
+            let two: Op = b.ops[y]
+            if a.turns(x, x + 1) || b.turns(y, y + 1) {
+                s->add_all(a, x, a_end, y)
+                s->add_all(b, y, b_end, y)
+                return
+            }
+            let parts: bool = one.code == two.code && one.last > x && !one.whole && !two.whole
+            if parts && a.own_words(x) == b.own_words(y) {
+                s->compare(a, x + 1, one.last, b, y + 1, two.last)
+            } else {
+                s->add(one.box, y)
+                s->add(two.box, y)
+            }
+        }
+        return
+    }
+    let a_first: usize = first_of(old, first, a_end)
+    let b_first: usize = first_of(new, first, b_end)
+    var a_last: usize = first_of(old, i, a_end)
+    var b_last: usize = first_of(new, k, b_end)
+    if a.turns(a_first, a_last) || b.turns(b_first, b_last) {
+        a_last = a_end
+        b_last = b_end
+    }
+    s->add_all(a, a_first, a_last, b_first)
+    s->add_all(b, b_first, b_last, b_first)
+}
+
+fn first_of(all: []usize, n: usize, end: usize) usize {
+    if n < all.len() {
+        return all[n]
+    }
+    return end
+}
+
+// The rows that `b` changes of what `a` made. What looks at some of them changes with them.
+fn (a: Plan).changed_rows(b: Plan) List<Rows> {
+    let height: i32 = i32(b.height)
+    var s = Search{ changes: List<Change>.new(), height: height }
+    s->compare(a, 0, a.ops.len(), b, 0, b.ops.len())
+    for i in b.lookers {
+        let op: Op = b.ops[i]
+        let seen: Rows = rows_of(op.sight, height)
+        var rows = Rows{ from: 0, to: 0 }
+        for c in s.changes {
+            let here: Rows = c.rows.within(seen)
+            if c.op < i && !here.is_empty() {
+                rows = rows.and(here)
+            }
+        }
+        if !rows.is_empty() {
+            let shown: Rows = rows.spread(op.reach).within(rows_of(op.box, height))
+            if !shown.is_empty() {
+                s.changes->push(Change{ rows: shown, op: i })
+            }
+        }
+    }
+    var out = List<Rows>.new()
+    for c in s.changes {
+        var all: Rows = c.rows
+        var rest = List<Rows>.new()
+        for r in out {
+            if r.from <= all.to + CLOSE && all.from <= r.to + CLOSE {
+                all = all.and(r)
+            } else {
+                rest->push(r)
+            }
+        }
+        rest->push(all)
+        out = own rest
+    }
+    var sum: i32 = 0
+    for r in out {
+        sum += r.to - r.from
+    }
+    if sum * 3 > height * 2 {
+        return List<Rows>.from([Rows{ from: 0, to: height }])
+    }
+    return out
+}
+
+// The rows that have to be painted for some of them to be right: with those that somebody looks at
+// for these, and so on down.
+fn (p: Plan).rows_for(wanted: Rows) Rows {
+    let height: i32 = i32(p.height)
+    var out: Rows = wanted
+    for k in (0..<p.lookers.len()).reversed() {
+        let op: Op = p.ops[p.lookers[k]]
+        let made: Rows = out.within(rows_of(op.box, height))
+        if !made.is_empty() {
+            out = out.and(made.spread(op.reach).within(rows_of(op.sight, height)))
+        }
+    }
+    return out
+}
+
+// Some rows of the screen, from `top` on. The picture has others above them and below, which aren't
+// to be seen.
+pub struct Part {
+    pub top: u32,
+    pub height: u32,
+    pub above: u32,
+    pub picture: gfx::Surface,
+}
+
+// What `list` changes of the picture that the list before it here made: nothing at all, a few rows,
+// or the whole. `spare` is a picture that nobody needs any more.
+pub fn (e: mut Easel)->paint_next(
+    list: []u8,
+    spare: mut ?gfx::Surface,
+    io: std::Io,
+) List<Part>!ListError {
+    var plan: Plan = try Plan.of(list)
+    var rows = List<Rows>.from([Rows{ from: 0, to: i32(plan.height) }])
+    // Should this fail, there is no telling what is on the screen.
+    let last: ?Plan = mem::replace(mut e.last, null)
+    if last != null && last.is_like(plan) {
+        rows = last.changed_rows(plan)
+    }
+    for i in 0..<plan.ops.len() {
+        if plan.ops[i].code == 20 {
+            plan->open(i)
+            try e.fonts->add(mut plan.r)
+            try plan.check(i)
+        }
+    }
+    var out = List<Part>.new()
+    for r in rows {
+        let all: Rows = plan.rows_for(r).spread(8.0).within(Rows{ from: 0, to: i32(plan.height) })
+        var ground: ?gfx::Surface = null
+        if all.from == 0 && all.to == i32(plan.height) {
+            ground = mem::replace(mut spare, null)
+        }
+        out->push(
+            Part{
+                top: u32(r.from),
+                height: u32(r.to - r.from),
+                above: u32(r.from - all.from),
+                picture: try e->paint_rows(mut plan, all, own ground, io),
+            },
+        )
+    }
+    e.last = own plan
+    return out
+}
+
+fn (a: Plan).is_like(b: Plan) bool {
+    return a.width == b.width && a.height == b.height && a.scale == b.scale && a.flags == b.flags
+}
+
+// Has the reader at the words of an operation.
+fn (p: mut Plan)->open(i: usize) {
+    p.r.at = p.ops[i].at
+    p.r.end = p.ops[i].at + p.ops[i].length
+}
+
+fn (p: Plan).check(i: usize) !ListError {
+    if p.r.bad || p.r.at != p.ops[i].at + p.ops[i].length {
+        return ListError.Malformed{ code: p.ops[i].code }
+    }
+}
+
+fn (e: mut Easel)->paint_rows(
+    p: mut Plan,
+    rows: Rows,
+    spare: own ?gfx::Surface,
+    io: std::Io,
+) gfx::Surface!ListError {
+    let here = raster::Rect{
+        left: 0.0,
+        top: f32(rows.from),
+        right: f32(p.width),
+        bottom: f32(rows.to),
+    }
+    // What lies below this isn't seen.
+    var floor: usize = 0
+    var hidden: bool = false
+    for s in p.solids {
+        if holds(s.box, here) {
+            floor = s.op
+            hidden = true
+        }
+    }
+    let height: u32 = u32(rows.to - rows.from)
+    var under = gfx::Surface.new(0, 0)
+    var fresh: bool = true
+    if spare != null && spare.width == p.width && spare.height == height {
+        under = own spare
+        fresh = false
+    } else {
+        under = gfx::Surface.new(p.width, height)
+    }
+    var hand = Hand{ painter: gfx::Painter.over(own under), levels: List<?Turned>.new(), over: 0 }
+    if !hidden {
+        if (p.flags & 1) != 0 {
+            hand.painter->clear(gfx::BLACK)
+        } else if !fresh {
+            hand.painter->clear(gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0 })
+        }
+    }
+    hand.painter->translate(0.0, -here.top)
+    hand.painter->scale(p.scale, p.scale)
+    var i: usize = 0
+    for i < p.ops.len() {
+        let op: Op = p.ops[i]
+        // All but what says how the ones after it are drawn
+        let draws: bool = op.code != 2 && op.code != 3 && op.code != 4 && op.code < 15
+        if op.code == 20 || (draws && ((hidden && op.last < floor) || !op.is_in(here))) {
+            i = op.last + 1
+            continue
+        }
+        p->open(i)
+        try e->follow(mut hand, mut p.r, op.code, io)
+        try p.check(i)
+        let end: usize = p.r.end + hand.over
+        hand.over = 0
+        i += 1
+        for i < p.ops.len() && p.ops[i].at <= end {
+            i += 1
+        }
+    }
+    if hand.levels.len() > 0 {
+        return ListError.Unbalanced
+    }
+    return hand.painter->end()
+}
+
+fn (op: Op).is_in(here: raster::Rect) bool {
+    return !op.box.is_empty() && op.box.top < here.bottom && op.box.bottom > here.top
+}
+
+// The rows that count
+pub fn (p: Part).pixels() []u32 in p {
+    let width: usize = usize(p.picture.width)
+    let first: usize = usize(p.above) * width
+    return p.picture.pixels[first..<(first + usize(p.height) * width)]
+}

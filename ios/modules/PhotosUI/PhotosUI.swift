@@ -4,7 +4,26 @@ public struct PHPickerFilter: Hashable, Sendable { indirect enum Own: Hashable, 
 public struct PHPickerConfiguration: Sendable { public enum Selection: Int, Sendable { case `default`, ordered, people, continuous }; public enum Mode: Int, Sendable { case `default`, compact }; public struct Capabilities: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let search = Self(rawValue: 1), stagingArea = Self(rawValue: 2), collectionNavigation = Self(rawValue: 4), selectionActions = Self(rawValue: 8), sensitivityAnalysisIntervention = Self(rawValue: 16) }; public var mode = Mode.default, disabledCapabilities: Capabilities = [], edgesWithoutContentMargins: NSDirectionalRectEdge = []; public enum AssetRepresentationMode: Int, Sendable { case automatic, current, compatible }; public var filter: PHPickerFilter?, selectionLimit = 1, selection = Selection.default, preferredAssetRepresentationMode = AssetRepresentationMode.automatic, preselectedAssetIdentifiers: [String] = []; public init() {} }
 public struct PHPickerResult: Hashable { public let itemProvider: NSItemProvider, assetIdentifier: String? }
 @MainActor @preconcurrency public protocol PHPickerViewControllerDelegate: AnyObject { func picker(_ p: PHPickerViewController, didFinishPicking: [PHPickerResult]) }
-@MainActor @preconcurrency public final class PHPickerViewController: UIViewController { public let configuration: PHPickerConfiguration; public weak var delegate: (any PHPickerViewControllerDelegate)?; public init(configuration: PHPickerConfiguration) { self.configuration = configuration; super.init(nibName: nil, bundle: nil) }; public required init?(coder: NSCoder) { unready("a controller out of a nib") } }
+/// The pictures of the phone to choose from, over the app. One that closes it without any tells its delegate so, too.
+@MainActor @preconcurrency public final class PHPickerViewController: UIViewController {
+    public let configuration: PHPickerConfiguration
+    public weak var delegate: (any PHPickerViewControllerDelegate)?
+    public init(configuration: PHPickerConfiguration) { self.configuration = configuration; super.init(nibName: nil, bundle: nil) }
+    public required init?(coder: NSCoder) { unready("a controller out of a nib") }
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        if configuration.mode == .compact { unready("a picker of pictures in one line") }
+        let shelf = UIHostingController(rootView: Shelf(all: Library.all(configuration.filter), most: configuration.selectionLimit, ordered: configuration.selection == .ordered) { [weak self] all in
+            guard let self else { return }
+            self.delegate?.picker(self, didFinishPicking: all.map { PHPickerResult(itemProvider: $0.given, assetIdentifier: nil) })
+        })
+        addChild(shelf)
+        shelf.view.frame = view.bounds
+        shelf.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(shelf.view)
+        shelf.didMove(toParent: self)
+    }
+}
 
 /// A picture that who uses the phone picked, before it is read.
 public struct PhotosPickerItem: Hashable, @unchecked Sendable {
@@ -12,15 +31,79 @@ public struct PhotosPickerItem: Hashable, @unchecked Sendable {
     public var itemIdentifier: String? { nil }
     public var supportedContentTypes: [UTType] { given.registeredContentTypes }
     public func loadTransferable<T: Transferable>(type: T.Type) async throws -> T? {
-        guard T.self == Data.self else { unready("a picked picture as \(T.self)") }
-        return try await withCheckedThrowingContinuation { c in given.loadDataRepresentation(for: UTType.image) { d, e in if let e { c.resume(throwing: e) } else { c.resume(returning: d as! T?) } } }
+        try await withCheckedThrowingContinuation { c in loadTransferable(type: type) { c.resume(with: $0) } }
+    }
+    @discardableResult public func loadTransferable<T: Transferable>(type: T.Type, completionHandler done: @escaping @Sendable (Result<T?, any Error>) -> Void) -> Progress {
+        guard T.self == Data.self || T.self == Image.self else { unready("a picked picture as \(T.self)") }
+        let kind = supportedContentTypes.first { $0.conforms(to: .image) || $0.conforms(to: .movie) } ?? .image
+        return given.loadDataRepresentation(for: kind) { d, e in
+            if let e { return done(.failure(e)) }
+            if T.self == Image.self { return done(.success(d.flatMap { UIImage(data: $0) }.map { Image(uiImage: $0) } as! T?)) }
+            done(.success(d as! T?))
+        }
     }
 }
-public struct PhotosPickerSelectionBehavior: Hashable, Sendable { let own: Int; public static let `default` = Self(own: 0), ordered = Self(own: 1), continuous = Self(own: 2) }
-public struct PhotosPicker<Label: View>: View {
-    public typealias Body = Never
-    let one: Binding<PhotosPickerItem?>?, many: Binding<[PhotosPickerItem]>?, matching: PHPickerFilter?, most: Int?, label: Label
-    public var body: Never { unready("the picker of pictures") }
-    public nonisolated init(selection: Binding<PhotosPickerItem?>, matching: PHPickerFilter? = nil, preferredItemEncoding: PHPickerConfiguration.AssetRepresentationMode = .automatic, @ViewBuilder label: () -> Label) { (one, many, self.matching, most, self.label) = (selection, nil, matching, 1, label()) }
-    public nonisolated init(selection: Binding<[PhotosPickerItem]>, maxSelectionCount: Int? = nil, selectionBehavior: PhotosPickerSelectionBehavior = .default, matching: PHPickerFilter? = nil, preferredItemEncoding: PHPickerConfiguration.AssetRepresentationMode = .automatic, @ViewBuilder label: () -> Label) { (one, many, self.matching, most, self.label) = (nil, selection, matching, maxSelectionCount, label()) }
+public struct PhotosPickerSelectionBehavior: Hashable, Sendable {
+    let own: Int
+    public static let `default` = Self(own: 0), ordered = Self(own: 1), continuous = Self(own: 2), continuousAndOrdered = Self(own: 3)
+}
+
+/// A button that opens the phone's pictures.
+@MainActor @preconcurrency public struct PhotosPicker<Label: View>: View {
+    private let asks: Asks, label: Label
+    @State private var open = false
+    public var body: some View { Button { open = true } label: { label }.modifier(Opens(open: $open, asks: asks)) }
+    public nonisolated init(selection: Binding<PhotosPickerItem?>, matching: PHPickerFilter? = nil, preferredItemEncoding: PHPickerConfiguration.AssetRepresentationMode = .automatic, @ViewBuilder label: () -> Label) {
+        (asks, self.label) = (Asks(one: selection, many: nil, most: 1, how: .default, matching: matching, mode: preferredItemEncoding), label())
+    }
+    public nonisolated init(selection: Binding<[PhotosPickerItem]>, maxSelectionCount: Int? = nil, selectionBehavior: PhotosPickerSelectionBehavior = .default, matching: PHPickerFilter? = nil, preferredItemEncoding: PHPickerConfiguration.AssetRepresentationMode = .automatic, @ViewBuilder label: () -> Label) {
+        (asks, self.label) = (Asks(one: nil, many: selection, most: maxSelectionCount ?? 0, how: selectionBehavior, matching: matching, mode: preferredItemEncoding), label())
+    }
+}
+extension PhotosPicker where Label == Text {
+    public nonisolated init(_ title: LocalizedStringKey, selection: Binding<PhotosPickerItem?>, matching: PHPickerFilter? = nil, preferredItemEncoding: PHPickerConfiguration.AssetRepresentationMode = .automatic) {
+        self.init(selection: selection, matching: matching, preferredItemEncoding: preferredItemEncoding) { Text(title) }
+    }
+    public nonisolated init(_ title: LocalizedStringKey, selection: Binding<[PhotosPickerItem]>, maxSelectionCount: Int? = nil, selectionBehavior: PhotosPickerSelectionBehavior = .default, matching: PHPickerFilter? = nil, preferredItemEncoding: PHPickerConfiguration.AssetRepresentationMode = .automatic) {
+        self.init(selection: selection, maxSelectionCount: maxSelectionCount, selectionBehavior: selectionBehavior, matching: matching, preferredItemEncoding: preferredItemEncoding) { Text(title) }
+    }
+}
+extension View {
+    public nonisolated func photosPicker(isPresented: Binding<Bool>, selection: Binding<PhotosPickerItem?>, matching: PHPickerFilter? = nil, preferredItemEncoding: PHPickerConfiguration.AssetRepresentationMode = .automatic) -> some View {
+        modifier(Opens(open: isPresented, asks: Asks(one: selection, many: nil, most: 1, how: .default, matching: matching, mode: preferredItemEncoding)))
+    }
+    public nonisolated func photosPicker(isPresented: Binding<Bool>, selection: Binding<[PhotosPickerItem]>, maxSelectionCount: Int? = nil, selectionBehavior: PhotosPickerSelectionBehavior = .default, matching: PHPickerFilter? = nil, preferredItemEncoding: PHPickerConfiguration.AssetRepresentationMode = .automatic) -> some View {
+        modifier(Opens(open: isPresented, asks: Asks(one: nil, many: selection, most: maxSelectionCount ?? 0, how: selectionBehavior, matching: matching, mode: preferredItemEncoding)))
+    }
+}
+
+/// What a view of SwiftUI's wants of the picker, and where the answer goes.
+struct Asks {
+    let one: Binding<PhotosPickerItem?>?, many: Binding<[PhotosPickerItem]>?, most: Int, how: PhotosPickerSelectionBehavior, matching: PHPickerFilter?, mode: PHPickerConfiguration.AssetRepresentationMode
+    var configuration: PHPickerConfiguration {
+        if how == .continuous || how == .continuousAndOrdered { unready("pictures that are chosen while the picker is open") }
+        var c = PHPickerConfiguration()
+        (c.selectionLimit, c.filter, c.preferredAssetRepresentationMode, c.selection) = (most, matching, mode, how == .ordered ? .ordered : .default)
+        return c
+    }
+}
+struct Opens: ViewModifier {
+    @Binding var open: Bool
+    let asks: Asks
+    func body(content: Content) -> some View { content.sheet(isPresented: $open) { Chooser(asks: asks) { open = false }.ignoresSafeArea() } }
+}
+private struct Chooser: UIViewControllerRepresentable {
+    let asks: Asks, close: () -> Void
+    final class Ear: PHPickerViewControllerDelegate {
+        var own: Chooser
+        init(_ c: Chooser) { own = c }
+        func picker(_ p: PHPickerViewController, didFinishPicking all: [PHPickerResult]) {
+            // Closed without any, what was chosen before stays.
+            if !all.isEmpty { own.asks.one?.wrappedValue = PhotosPickerItem(given: all[0].itemProvider); own.asks.many?.wrappedValue = all.map { PhotosPickerItem(given: $0.itemProvider) } }
+            own.close()
+        }
+    }
+    func makeCoordinator() -> Ear { Ear(self) }
+    func makeUIViewController(context: Context) -> PHPickerViewController { let c = PHPickerViewController(configuration: asks.configuration); c.delegate = context.coordinator; return c }
+    func updateUIViewController(_ c: PHPickerViewController, context: Context) { context.coordinator.own = self }
 }

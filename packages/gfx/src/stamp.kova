@@ -1,0 +1,130 @@
+import gfx::raster
+import std::math
+
+// A shape that is painted time and again, as a line of text that scrolls by: how much of each px it
+// covers is found once.
+pub struct Stamp {
+    runs: List<StampRun>,
+    coverage: List<u8>,
+}
+
+// Px of a row that are covered at least a little
+struct StampRun {
+    y: i32,
+    left: i32,
+    from: u32,
+    count: u32,
+}
+
+// So many px that aren't covered end a run.
+const STAMP_GAP: usize = 8
+const LARGEST_STAMP: i32 = 8192
+
+// Null for what is too large to be kept.
+pub fn Stamp.of(path: raster::Path, m: raster::Matrix, filler: mut raster::Filler) ?Stamp {
+    var out = Stamp{ runs: List<StampRun>.new(), coverage: List<u8>.new() }
+    let there: raster::Path = path.mapped(m)
+    let box: raster::Region = there.bounds().region(ALL_PX).outset(1)
+    if there.is_empty() || box.is_empty() {
+        return out
+    }
+    if box.right - box.left > LARGEST_STAMP || box.bottom - box.top > LARGEST_STAMP {
+        return null
+    }
+    filler->start(there, raster::FillRule.NonZero, box)
+    for let row = filler->next_row() {
+        let line: []u8 = filler.coverage(row)
+        var i: usize = 0
+        for i < line.len() {
+            if line[i] == 0 {
+                i += 1
+                continue
+            }
+            var end: usize = i + 1
+            var clear: usize = 0
+            for k in (i + 1)..<line.len() {
+                if line[k] != 0 {
+                    end = k + 1
+                    clear = 0
+                } else {
+                    clear += 1
+                    if clear == STAMP_GAP {
+                        break
+                    }
+                }
+            }
+            out.runs->push(
+                StampRun{
+                    y: row.y,
+                    left: row.left + i32(i),
+                    from: u32(out.coverage.len()),
+                    count: u32(end - i),
+                },
+            )
+            out.coverage->append(line[i..<end])
+            i = end
+        }
+    }
+    return out
+}
+
+// How many bytes it takes
+pub fn (s: Stamp).size() usize {
+    return s.runs.len() * 16 + s.coverage.len()
+}
+
+// Paints what a stamp covers, moved by whole px.
+pub fn (p: mut Painter)->press(s: Stamp, x: i32, y: i32, paint: Paint) {
+    let brush: Brush = p.brush(paint)
+    if brush.is_blank() {
+        return
+    }
+    let region: raster::Region = p.state.region
+    var threads = Threads.new()
+    for run in s.runs {
+        let row: i32 = run.y + y
+        if row < region.top {
+            continue
+        }
+        if row >= region.bottom {
+            break
+        }
+        let left: i32 = math::max(run.left + x, region.left)
+        let right: i32 = math::min(run.left + x + i32(run.count), region.right)
+        if left >= right {
+            continue
+        }
+        let count: usize = usize(right - left)
+        let from: usize = usize(run.from) + usize(left - run.left - x)
+        let to: usize = p.place(left, row)
+        let coverage: []u8 = s.coverage[from..<(from + count)]
+        if p.state.mask == 0 {
+            brush.lay(
+                mut p.target.pixels[to..<(to + count)],
+                left,
+                row,
+                coverage,
+                mut p.inks[0..<count],
+                p.images,
+                Surface.new(0, 0),
+                mut threads,
+            )
+            continue
+        }
+        copy_bytes(mut p.shade[0..<count], coverage)
+        multiply_coverage(
+            mut p.shade[0..<count],
+            p.masks[usize(p.state.mask) - 1].row(row, left, count),
+        )
+        brush.lay(
+            mut p.target.pixels[to..<(to + count)],
+            left,
+            row,
+            p.shade[0..<count],
+            mut p.inks[0..<count],
+            p.images,
+            Surface.new(0, 0),
+            mut threads,
+        )
+    }
+}

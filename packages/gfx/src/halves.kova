@@ -1,0 +1,147 @@
+import gfx::raster
+import std::math
+
+// A wide blur leaves nothing that needs all the px. Where nobody asks for Skia's very own, what
+// goes through one is made half as large first, or a quarter, and large again after it.
+
+// From this sigma on, in px
+const WIDE_BLUR: f32 = 6.0
+// What making a picture small and large again blurs by itself, as a sigma squared
+const HALVING_BLURS: f32 = 0.75
+
+// By how much a picture can be made smaller for its filters: 1 is not at all. They have to start
+// with the blur and go on with colours alone.
+fn (p: Painter).halvings(options: LayerOptions) u32 {
+    if !options.rough || options.filters.len() == 0 {
+        return 1
+    }
+    var sigma: f32 = 0.0
+    for i, f in options.filters {
+        match f {
+            Filter.Blur => {
+                if i > 0 || f.x != f.y {
+                    return 1
+                }
+                sigma = f.x * mean_scale(p.state.matrix)
+            }
+            _ => {
+                if f.step() == null {
+                    return 1
+                }
+            }
+        }
+    }
+    var times: u32 = 1
+    for sigma >= WIDE_BLUR && times < 8 {
+        sigma = sigma / 2.0
+        times *= 2
+    }
+    return times
+}
+
+// Runs the filters over a picture that is smaller by `times`, and gives back one as large as this.
+fn (s: Surface).filtered_small(filters: []Filter, scale: f32, times: u32) Surface {
+    var sizes = List<[2]u32>.new()
+    var low: Surface = s.thinned()
+    sizes->push([s.width, s.height])
+    var step: u32 = 2
+    for step < times {
+        sizes->push([low.width, low.height])
+        low = low.thinned()
+        step *= 2
+    }
+    let small: f32 = scale / f32(times)
+    for f in filters {
+        match f {
+            Filter.Blur => {
+                let sigma: f32 = f.x * small
+                let less: f32 = math::sqrt(math::max(sigma * sigma - HALVING_BLURS, 0.0))
+                low->blur(less, less, null)
+            }
+            _ => {}
+        }
+    }
+    var steps = List<Recolor>.new()
+    for f in filters {
+        let one: ?Recolor = f.step()
+        if one != null {
+            steps->push(one)
+        }
+    }
+    low->recolored(steps)
+    for let size = sizes->pop() {
+        low = low.doubled(size[0], size[1])
+    }
+    return low
+}
+
+// Half as large each way, rounded up: a px is the mean of four, and never of more as in `halved`.
+fn (s: Surface).thinned() Surface {
+    var out = Surface.new((s.width + 1) / 2, (s.height + 1) / 2)
+    let width: usize = usize(s.width)
+    for y in 0..<usize(out.height) {
+        let first: usize = 2 * y * width
+        let second: usize = math::min(2 * y + 1, usize(s.height) - 1) * width
+        let above: []u32 = s.pixels[first..<(first + width)]
+        let below: []u32 = s.pixels[second..<(second + width)]
+        let row: usize = y * usize(out.width)
+        let line: mut []u32 = mut out.pixels[row..<(row + usize(out.width))]
+        for x in 0..<line.len() {
+            let left: usize = 2 * x
+            let right: usize = math::min(left + 1, width - 1)
+            let a: u32 = above[left]
+            let b: u32 = above[right]
+            let c: u32 = below[left]
+            let d: u32 = below[right]
+            let even: u32 = (a & PAIRS) +% (b & PAIRS) +% (c & PAIRS) +% (d & PAIRS) +% 0x00020002
+            let odd: u32 = (
+                ((a >> 8) & PAIRS)
+                +% ((b >> 8) & PAIRS)
+                +% ((c >> 8) & PAIRS)
+                +% ((d >> 8) & PAIRS)
+                +% 0x00020002
+            )
+            line[x] = ((even >> 2) & PAIRS) | (((odd >> 2) & PAIRS) << 8)
+        }
+    }
+    return out
+}
+
+// As large as it was before `thinned`, each px between the four that are near.
+fn (s: Surface).doubled(width: u32, height: u32) Surface {
+    var out = Surface.new(width, height)
+    let small: usize = usize(s.width)
+    // Of two rows, three parts of one and one of the other: each px twice, as red and blue and as
+    // green and alpha. There is one more at each end.
+    var even = List<u32>.filled(small + 2, 0)
+    var odd = List<u32>.filled(small + 2, 0)
+    for y in 0..<usize(height) {
+        let near: usize = y / 2
+        var far: usize = near
+        if y % 2 == 0 {
+            far = math::max(near, 1) - 1
+        } else {
+            far = math::min(near + 1, usize(s.height) - 1)
+        }
+        let a: []u32 = s.pixels[(near * small)..<((near + 1) * small)]
+        let b: []u32 = s.pixels[(far * small)..<((far + 1) * small)]
+        for x in 0..<small {
+            even[x + 1] = (a[x] & PAIRS) *% 3 +% (b[x] & PAIRS)
+            odd[x + 1] = ((a[x] >> 8) & PAIRS) *% 3 +% ((b[x] >> 8) & PAIRS)
+        }
+        even[0] = even[1]
+        odd[0] = odd[1]
+        even[small + 1] = even[small]
+        odd[small + 1] = odd[small]
+        let row: usize = y * usize(width)
+        let line: mut []u32 = mut out.pixels[row..<(row + usize(width))]
+        for x in 0..<line.len() {
+            let here: usize = x / 2 + 1
+            let beside: usize = here + 2 * (x % 2) - 1
+            let e: u32 = even[here] *% 3 +% even[beside] +% 0x00080008
+            let o: u32 = odd[here] *% 3 +% odd[beside] +% 0x00080008
+            line[x] = ((e >> 4) & PAIRS) | (((o >> 4) & PAIRS) << 8)
+        }
+    }
+    return out
+}

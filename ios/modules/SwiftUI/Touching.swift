@@ -8,7 +8,7 @@
     let phase: Phase, at: CGPoint, start: CGPoint, time: Date, began: Date, speed: CGSize, box: Box
     /// A place on the box's canvas, as one of these spaces has it.
     func place(_ p: CGPoint, _ s: CoordinateSpace) -> CGPoint {
-        let own = box.frame, there = box.frame(in: s)
+        let own = box.frame, there = box.frame(in: s), p = s == .global ? p : box.brought(p)
         return s == .local ? CGPoint(x: p.x - own.minX, y: p.y - own.minY) : CGPoint(x: p.x - own.minX + there.minX, y: p.y - own.minY + there.minY)
     }
 }
@@ -175,10 +175,9 @@ extension Box {
         if let m = self as? Marked {
             if m.name == "allowsHitTesting", m.values[0] as? Bool == false { return nil }
             if m.name == "hidden" || m.name == "opacity" && (m.values[0] as? Double ?? 1) < 0.01 { return nil }
-            if ["clipShape", "clipped", "cornerRadius"].contains(m.name), !frame.contains(p) { return nil }
-            if m.name == "clipShape", let s = m.values[0] as? any Shape, !s.lies(in: frame, env.layoutDirection).contains(p, eoFill: (m.values[1] as? FillStyle)?.isEOFilled == true) { return nil }
+            if let t = m.turning { return t.a * t.d == t.b * t.c ? nil : m.own.hit(p.applying(t.inverted()), e) }
             // What is touched is the shape, whatever is drawn; a shape for another end, as the menu's preview, changes nothing here.
-            if m.name == "contentShape", frame.contains(p), (m.values[0] as? ContentShapeKinds)?.contains(.interaction) != false {
+            if m.name == "contentShape", (m.values[0] as? ContentShapeKinds)?.contains(.interaction) != false {
                 guard let s = m.values.lazy.compactMap({ $0 as? any Shape }).first, s.lies(in: frame, env.layoutDirection).contains(p, eoFill: m.values.last as? Bool == true) else { return nil }
                 return m.own.hit(p, e) ?? self
             }
@@ -187,11 +186,11 @@ extension Box {
         // A button in a bar is all of its room.
         if let s = self as? ScreenBox, let c = s.cell(at: p) { return c.hit(CGPoint(x: c.frame.midX, y: c.frame.midY), e) }
         switch self {
-        // A mask is only looked through.
+        // A mask is only looked through. Neither it nor what cuts a view takes away from where that can be touched.
         case let m as Layered where (m.node as? any Told)?.toldName == "mask": return m.own.hit(p, e)
         case is TextBox, is PictureBox: return frame.contains(p) ? self : nil
         case let h as HostedBox: return h.view.hitTest(canvas.map { h.view.convert(p, from: $0.view) } ?? p, with: e) != nil ? self : nil
-        case let f as Filling: return f.covers(p) && !clear ? self : nil
+        case let f as Filling: return f.covers(p) && !f.clear ? self : nil
         default: break
         }
         for one in inside.enumerated().sorted(by: { ($0.element.depth, $0.offset) > ($1.element.depth, $1.offset) }) { if one.element.canvas === canvas, !hides(one.element), let h = one.element.hit(p, e) { return h } }
@@ -199,12 +198,29 @@ extension Box {
     }
     /// The view that gets a finger there: one of UIKit's, a scroll view's, or the one that all this is in.
     func under(_ p: CGPoint, _ v: UIView, _ e: UIEvent?) -> UIView? {
-        let b = hit(p, e)
+        let b = hit(p, e), p = b?.brought(p) ?? p
         if let h = b as? HostedBox { return h.view.hitTest(h.view.convert(p, from: v), with: e) ?? v }
         if let s = (b as? ScrollNode.ScrollBox)?.node as? ScrollNode, let inner = s.scroll { return inner.hitTest(inner.convert(p, from: v), with: e) ?? v }
         return v
     }
-    private var clear: Bool { ((node as? LeafNode<Color>)?.view).map { $0 == .clear } ?? false }
+    /// A point of the canvas as this box has it, which may be in something that is turned or made larger.
+    func brought(_ p: CGPoint) -> CGPoint {
+        var all: [CGAffineTransform] = []
+        for b in sequence(first: self, next: \.over) { if b.canvas !== canvas { break }; if b !== self, let t = (b as? Marked)?.turning { all.append(t) } }
+        return all.reversed().reduce(p) { q, t in t.a * t.d == t.b * t.c ? q : q.applying(t.inverted()) }
+    }
+}
+extension Filling {
+    /// What is all clear isn't there for a finger.
+    fileprivate var clear: Bool {
+        guard let wash = ((node as? any Leafy)?.leaf as? any Painted)?.wash else { return false }
+        switch env.dye(wash).own {
+        case .material: return false
+        case .color(let c): return c.alpha == 0
+        case .room(let f):
+            switch f(frame) { case .color(let c): return c.alpha == 0; case .linear(let s, _, _, _, _, _), .radial(let s, _, _, _, _, _, _, _), .angular(let s, _, _, _): return s.allSatisfy { $0.color.alpha == 0 }; case .tiles: return false }
+        }
+    }
 }
 
 /// One of those that would have a finger.

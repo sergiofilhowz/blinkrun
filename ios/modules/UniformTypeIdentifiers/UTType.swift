@@ -192,7 +192,7 @@ extension URL {
 public func startTypes() { _ = UTType.hooked }
 
 extension NSItemProvider {
-    public func registeredContentTypes(conformingTo t: UTType?) -> [UTType] { registeredTypeIdentifiers.compactMap { UTType($0) }.filter { t == nil || $0.conforms(to: t!) } }
+    public func registeredContentTypes(conformingTo t: UTType?) -> [UTType] { _ = UTType.hooked; return registeredTypeIdentifiers.compactMap { UTType($0) }.filter { t == nil || $0.conforms(to: t!) } }
     public func registerDataRepresentation(for t: UTType, visibility: NSItemProviderRepresentationVisibility = .all, loadHandler: @escaping (@escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress?) { registerDataRepresentation(forTypeIdentifier: t.identifier, visibility: visibility, loadHandler: loadHandler) }
     @discardableResult public func loadDataRepresentation(for t: UTType, completionHandler done: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress { loadDataRepresentation(forTypeIdentifier: t.identifier, completionHandler: done) }
     /// The third word is whether the file is the original, opened in its place.

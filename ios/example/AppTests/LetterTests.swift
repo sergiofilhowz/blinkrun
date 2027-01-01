@@ -86,4 +86,22 @@ private struct Listening: TextRenderer {
         XCTAssertEqual(box.lines.first?.minX ?? 0, 10, accuracy: 0.5)
         XCTAssertEqual(box.lines.first?.minY ?? 0, 10, accuracy: 1)
     }
+    /// The rows that the last line of some words ends in, in a picture of `scale` px a point. As measured on Apple's.
+    private func foot(_ v: some View, _ scale: CGFloat) -> Int {
+        let r = ImageRenderer(content: v.foregroundStyle(.black).background(.white))
+        r.scale = scale
+        let c = r.cgImage!
+        var b = [UInt8](repeating: 0, count: c.width * c.height * 4)
+        CGContext(data: &b, width: c.width, height: c.height, bitsPerComponent: 8, bytesPerRow: c.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            .draw(c, in: CGRect(x: 0, y: 0, width: c.width, height: c.height))
+        return (0..<c.height).last { y in (0..<c.width).contains { let i = (y * c.width + $0) * 4; return b[i + 3] == 255 && b[i] < 200 } }! + 1
+    }
+    func testLettersStandOnThePxOfThePicture() {
+        let one = Text("E").font(.system(size: 40))
+        for (scale, off, want) in [(1, 0, 38), (1, 0.4, 38), (1, 0.5, 39), (2, 0, 76), (2, 0.4, 77), (2, 0.6, 77), (2, 0.75, 78), (3, 0.25, 115), (3, 0.9, 117)] as [(CGFloat, CGFloat, Int)] {
+            XCTAssertEqual(foot(one.padding(.top, off), scale), want, "\(off) further down at \(scale)")
+        }
+        let two = Text("E\nE").font(.system(size: 40)).lineHeight(.exact(points: 42.4))
+        for (scale, want) in [(1, 83), (2, 165), (3, 248)] as [(CGFloat, Int)] { XCTAssertEqual(foot(two, scale), want, "two lines at \(scale)") }
+    }
 }

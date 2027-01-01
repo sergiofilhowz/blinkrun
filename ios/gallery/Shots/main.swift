@@ -82,6 +82,8 @@ import SwiftUI
     // As the pictures from Apple's simulator have it.
     Status.now.hour = "09:41"
     Status.now.charging = true
+    // Apple's pictures have the line at the bottom only now and then.
+    Status.now.line = ProcessInfo.processInfo.environment["LINE"] != nil
 
     for one in wanted.isEmpty ? Screens.all.map(\.name) : Array(wanted) {
         let parts = one.split(separator: ":", maxSplits: 1).map(String.init), name = parts[0].split(separator: "~").map(String.init)

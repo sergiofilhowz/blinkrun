@@ -175,7 +175,9 @@ extension Outline {
 // MARK: Boxes
 
 /// A view without others in it that shows something: a colour, a shape.
-@MainActor protocol Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) }
+@MainActor protocol Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen); var wash: (any ShapeStyle)? { get } }
+extension Painted { /// All it is painted with, if that is one thing.
+    var wash: (any ShapeStyle)? { self as? any ShapeStyle } }
 /// A node with one of these.
 @MainActor protocol Leafy: Node { var leaf: any View { get } }
 extension LeafNode: Leafy { var leaf: any View { view } }
@@ -185,6 +187,7 @@ extension LinearGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValu
 extension RadialGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: pen.snap(r), e.dye(self), e) } }
 extension AngularGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: pen.snap(r), e.dye(self), e) } }
 extension _ShapeView: Painted {
+    var wash: (any ShapeStyle)? { under == nil ? style : nil }
     func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
         let r = pen.snap(r)
         (under?.own as? any Painted)?.paint(r, e, pen)
@@ -289,8 +292,12 @@ extension Marked {
     func look(_ pen: Pen) {
         let v = node?.ways == nil ? values : node!.now(values), list = pen.list, e = env
         func change(_ filters: ListFilter...) { pen.layer(filters: filters) { own.write($0) } }
-        func turn(_ t: CGAffineTransform, _ at: CGPoint) { list.save(); list.transform(around(t, at)); own.write(pen); list.restore() }
         func number(_ i: Int) -> CGFloat { v[i] as? CGFloat ?? CGFloat(v[i] as! Double) }
+        if let t = turning {
+            guard t.a * t.d != t.b * t.c else { return }
+            list.save(); list.transform(t); own.write(pen); list.restore()
+            return
+        }
         switch name {
         case "hidden": break
         case "opacity": let o = max(0, min(1, number(0))); if o > 0 { var p = pen; p.fade *= o; own.write(p) }
@@ -323,9 +330,6 @@ extension Marked {
         case "hueRotation": change(.hue((v[0] as! Angle).radians))
         case "blendMode": pen.layer(blend: (v[0] as! BlendMode).core) { own.write($0) }
         case "compositingGroup", "drawingGroup": pen.layer { own.write($0) }
-        case "scaleEffect": let k = v[0] as! CGSize; if k.width != 0, k.height != 0 { turn(CGAffineTransform(scaleX: k.width, y: k.height), frame.at(v[1] as! UnitPoint)) }
-        case "rotationEffect": turn(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
-        case "transformEffect": turn(v[0] as! CGAffineTransform, frame.origin)
         case "projectionEffect":
             let m = v[0] as! ProjectionTransform, own = CATransform3DMakeTranslation(-frame.minX, -frame.minY, 0).then(m.solid).then(CATransform3DMakeTranslation(frame.minX, frame.minY, 0))
             turn3(own, pen)
@@ -335,13 +339,26 @@ extension Marked {
             var far = CATransform3DIdentity
             far.m34 = -number(4) / max(1, max(frame.width, frame.height))
             turn3(CATransform3DMakeTranslation(-at.x, -at.y, -z).then(CATransform3DMakeRotation((v[0] as! Angle).radians, axis.x, axis.y, axis.z)).then(far).then(CATransform3DMakeTranslation(at.x, at.y, z)), pen)
-        case "flipsForRightToLeftLayoutDirection": if v[0] as! Bool, turned { turn(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) } else { own.write(pen) }
-        case "visualEffect": seen((v[0] as! (EmptyVisualEffect, GeometryProxy) -> any VisualEffect)(EmptyVisualEffect(), GeometryProxy(self)), pen)
-        case "scrollTransition":
-            let make = v[2] as! (EmptyVisualEffect, ScrollTransitionPhase) -> any VisualEffect
-            seen(make(EmptyVisualEffect(), phase(v[1] as? Axis)), pen)
-        default: own.write(pen)
+        default: if let effect { seen(effect, pen) } else { own.write(pen) }
         }
+    }
+    /// How it is made larger, turned or moved on the plane, if it says so: for what is drawn, and for a finger on it.
+    var turning: CGAffineTransform? {
+        guard ["scaleEffect", "rotationEffect", "transformEffect", "flipsForRightToLeftLayoutDirection"].contains(name) else { return nil }
+        let v = node?.ways == nil ? values : node!.now(values)
+        switch name {
+        case "scaleEffect": let k = v[0] as! CGSize; return around(CGAffineTransform(scaleX: k.width, y: k.height), frame.at(v[1] as! UnitPoint))
+        case "rotationEffect": return around(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
+        case "transformEffect": return around(v[0] as! CGAffineTransform, frame.origin)
+        case "flipsForRightToLeftLayoutDirection": return v[0] as! Bool && turned ? around(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) : nil
+        default: return nil
+        }
+    }
+    private var effect: (any VisualEffect)? {
+        let v = node?.ways == nil ? values : node!.now(values)
+        if name == "visualEffect" { return (v[0] as! (EmptyVisualEffect, GeometryProxy) -> any VisualEffect)(EmptyVisualEffect(), GeometryProxy(self)) }
+        if name == "scrollTransition" { return (v[2] as! (EmptyVisualEffect, ScrollTransitionPhase) -> any VisualEffect)(EmptyVisualEffect(), phase(v[1] as? Axis)) }
+        return nil
     }
     /// Where it is on its way through the scroll view: wholly in sight, or partly gone at one of the ends.
     private func phase(_ a: Axis?) -> ScrollTransitionPhase {
@@ -451,7 +468,7 @@ extension TextBox {
         }
         for one in d.shadows { pen.list.layer(filters: [.shadow(CGSize(width: one.x, height: one.y), one.radius, one.color.resolve(in: e).cgColor)]) }
         if d.share < 1 || d.blend != .normal { pen.list.layer(opacity: d.share, blend: d.blend.core) }
-        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: r.width + 0.01, apart: true, into: pen.list)
+        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: r.width + 0.01, apart: true, scale: pen.scale, into: pen.list)
         if d.share < 1 || d.blend != .normal { pen.list.restore() }
         for _ in d.shadows { pen.list.restore() }
     }
@@ -595,7 +612,7 @@ extension GraphicsContext {
                 let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), measured = t.measure(in: size)
                 let from = r?.origin ?? CGPoint(x: at.x - measured.width * anchor.x, y: at.y - measured.height * anchor.y), d = dye(t.shading, t.env), room = CGRect(origin: from, size: measured)
                 let (text, lines) = t.drawn(in: size)
-                text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: d.ink(room), room: size.width, apart: true, into: list)
+                text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: d.ink(room), room: size.width, apart: true, scale: pen.scale, into: list)
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
                 var e = i.env
