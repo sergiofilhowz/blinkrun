@@ -2345,22 +2345,6 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
     if w->may_go(b, a, NO_GENERICS) {
         return a
     }
-    let of: Ty = w.types.at(a)
-    if of.kind == Kd.Nominal && w.types.kind(b) == Kd.Nominal && w.types.at(b).a == of.a {
-        if w.is_core(a, W_BIG_ARRAY) || w.is_core(a, W_BIG_DICTIONARY) {
-            // `[b, c]` of a list of one class and one of another: a list of what both are
-            let parts: List<u32> = w.types.list_of(a).clone()
-            let others: List<u32> = w.types.list_of(b).clone()
-            let last: usize = parts.len() - 1
-            if last == 0 || parts[0] == others[0] {
-                var whole: List<u32> = parts.clone()
-                whole[last] = w->join(parts[last], others[last])
-                if w->may_go(others[last], whole[last], NO_GENERICS) {
-                    return w.types->make(Kd.Nominal, of.a, whole)
-                }
-            }
-        }
-    }
     // The nearest class above both
     var at: u32 = a
     for at != 0 {
@@ -2624,7 +2608,11 @@ fn (w: mut Program)->next_step() Step {
             rank = 205
         }
         if info.kind == V_PLAIN && rank > 34 && b.is_of_lists() {
-            rank = 34
+            // Before what they have: `[[B()], [C()]]` is of lists of what both are.
+            rank = 8
+            if w->is_given_away(v) {
+                rank = 34
+            }
         }
         if info.kind == V_LITERAL && rank > 300 && info.lit != u8(LIT_NIL) {
             rank = 300
