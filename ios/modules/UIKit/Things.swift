@@ -152,8 +152,8 @@ final class AskedPiece: UIAccessibilityElement {
     private func bars(_ s: UIScrollView) {
         let i = s.adjustedContentInset, size = s.contentSize, r = frame, room = CGSize(width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)
         guard room.width > 0, room.height > 0 else { return }
-        func bar(_ name: String, _ long: CGFloat, _ room: CGFloat, _ at: CGFloat, _ place: CGRect, _ thumb: (CGFloat, CGFloat) -> CGRect = { _, _ in .zero }, short: CGFloat = 0) {
-            let t = Thing(s), pages = max(1, Int((long / room).rounded(.up))), left = long - room
+        func bar(_ name: String, _ full: CGFloat, _ long: CGFloat, _ room: CGFloat, _ at: CGFloat, _ place: CGRect, _ thumb: (CGFloat, CGFloat) -> CGRect = { _, _ in .zero }, short: CGFloat = 0) {
+            let t = Thing(s), pages = max(1, Int(full.rounded(.up))), left = long - room
             t.frame = place
             // The part of it that is seen, three points from its ends: as long as what is seen is of the whole.
             if left > 0 {
@@ -173,16 +173,16 @@ final class AskedPiece: UIAccessibilityElement {
             // Along the edges of the screen they stay out of its round corners.
             let whole = UIScreen.main.bounds, corner: CGFloat = 62
             func clear(_ gap: CGFloat, _ side: CGFloat) -> CGFloat { side < 1 ? max(0, corner - max(0, gap)) : 0 }
-            let right = whole.maxX - r.maxX, low = whole.maxY - r.maxY, top = max(i.top, clear(r.minY - whole.minY, right)), bottom = max(aboveTools(s) ? 0 : i.bottom, clear(low, right)), over = i.bottom > corner && !aboveTools(s) ? i.bottom : 0, x = max(i.left, clear(r.minX - whole.minX, low)), y = max(i.right, clear(right, low))
+            let right = whole.maxX - r.maxX, low = whole.maxY - r.maxY, top = max(i.top - (s.bar == nil ? 0 : s.loose.top), clear(r.minY - whole.minY, right)), bottom = max(aboveTools(s) ? 0 : i.bottom, clear(low, right)), over = i.bottom > corner && !aboveTools(s) ? i.bottom : 0, x = max(i.left, clear(r.minX - whole.minX, low)), y = max(i.right, clear(right, low))
             for _ in 0..<(s is UITableView || s is UITextView ? 1 : 2) {
-                if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView { bar("Vertical", size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: r.maxX - 33, y: r.minY + top, width: 30, height: r.height - top - bottom)) { CGRect(x: r.maxX - 6, y: r.minY + top + $0, width: 3, height: $1) } }
-                if s.showsHorizontalScrollIndicator, size.width > 0 { bar("Horizontal", size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: r.minX + x, y: r.maxY - over - 33, width: r.width - x - y, height: 30), { CGRect(x: r.minX + x + $0, y: r.maxY - over - 6, width: $1, height: 3) }, short: y == 0 && s.showsVerticalScrollIndicator ? 3 : 0) }
+                if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView { bar("Vertical", size.height / room.height, size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: r.maxX - 33, y: r.minY + top, width: 30, height: r.height - top - bottom)) { CGRect(x: r.maxX - 6, y: r.minY + top + $0, width: 3, height: $1) } }
+                if s.showsHorizontalScrollIndicator, size.width > 0 { bar("Horizontal", size.width / room.width, size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: r.minX + x, y: r.maxY - over - 33, width: r.width - x - y, height: 30), { CGRect(x: r.minX + x + $0, y: r.maxY - over - 6, width: $1, height: 3) }, short: y == 0 && s.showsVerticalScrollIndicator ? 3 : 0) }
             }
             return
         }
         for _ in 0..<2 {
-            if s.showsVerticalScrollIndicator, size.height > 0 { bar("Vertical", size.height, room.height, s.contentOffset.y + i.top, CGRect(x: r.maxX - 33, y: r.minY + i.top, width: 30, height: room.height)) }
-            if s.showsHorizontalScrollIndicator, size.width > 0 { bar("Horizontal", size.width, room.width, s.contentOffset.x + i.left, CGRect(x: r.minX + i.left, y: r.maxY - i.bottom - 33, width: room.width, height: 30)) }
+            if s.showsVerticalScrollIndicator, size.height > 0 { bar("Vertical", size.height / room.height, size.height, room.height, s.contentOffset.y + i.top, CGRect(x: r.maxX - 33, y: r.minY + i.top, width: 30, height: room.height)) }
+            if s.showsHorizontalScrollIndicator, size.width > 0 { bar("Horizontal", size.width / room.width, size.width, room.width, s.contentOffset.x + i.left, CGRect(x: r.minX + i.left, y: r.maxY - i.bottom - 33, width: room.width, height: 30)) }
         }
     }
 

@@ -40,7 +40,7 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency public protocol UIContentConfiguration { func makeContentView() -> UIView & UIContentView; func updated(for state: any UIConfigurationState) -> Self }
-@MainActor @preconcurrency public protocol UIContentView: NSObjectProtocol { var configuration: any UIContentConfiguration { get set }; func supports(_ configuration: any UIContentConfiguration) -> Bool }
+@MainActor @preconcurrency public protocol UIContentView: NSObjectProtocol { var configuration: any UIContentConfiguration { get set }; @_alwaysThere func supports(_ configuration: any UIContentConfiguration) -> Bool }
 extension UIContentView { public func supports(_ c: any UIContentConfiguration) -> Bool { type(of: c) == type(of: configuration) } }
 
 /// Makes one colour of another.

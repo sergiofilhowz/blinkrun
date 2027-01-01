@@ -77,7 +77,7 @@ final class Leads: Doing {
     }
     private mutating func look(_ n: Node) {
         // It has bars of its own.
-        if n is any Navigates || n is any Tabbed { return }
+        if n is any Tabbed || n is any Navigates && n.split == nil { return }
         guard let t = n as? any Told else { return n.kids.forEach { look($0) } }
         let v = t.toldValues
         switch t.toldName {
@@ -158,14 +158,15 @@ public struct NavigationPath: Equatable {
 /// The values that lead to the screens, wherever the app keeps them.
 struct Way { let get: () -> [AnyHashable], set: ([AnyHashable]) -> Void }
 public struct NavigationStack<Content: View>: Basic {
-    let content: Content, way: Way?
-    public nonisolated init(@ViewBuilder root: () -> Content) { (content, way) = (root(), nil) }
-    public nonisolated init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Content) { (content, way) = (root(), Way(get: { path.wrappedValue.all }, set: { path.wrappedValue.all = $0 })) }
+    let content: Content, way: Way?, columns: Columns?
+    nonisolated init(content: Content, way: Way?, columns: Columns?) { (self.content, self.way, self.columns) = (content, way, columns) }
+    public nonisolated init(@ViewBuilder root: () -> Content) { self.init(content: root(), way: nil, columns: nil) }
+    public nonisolated init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Content) { self.init(content: root(), way: Way(get: { path.wrappedValue.all }, set: { path.wrappedValue.all = $0 }), columns: nil) }
     public nonisolated init<D>(path: Binding<D>, @ViewBuilder root: () -> Content) where D: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, D.Element: Hashable {
-        (content, way) = (root(), Way(get: { path.wrappedValue.map { AnyHashable($0) } }, set: { path.wrappedValue = D($0.compactMap { $0.base as? D.Element }) }))
+        self.init(content: root(), way: Way(get: { path.wrappedValue.map { AnyHashable($0) } }, set: { path.wrappedValue = D($0.compactMap { $0.base as? D.Element }) }), columns: nil)
     }
 }
-extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { StackNode<Content>(Self.self, up, host, env) } }
+extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { StackNode<Content>(Self.self, up, host, env) { $0 as! Self } } }
 
 @MainActor protocol Turns: Node { var turn: PageTurn? { get }; var rest: Rest? { get } }
 /// What a search takes from the screen as it begins or ends, as it looked: a title goes up as it fades.
@@ -183,20 +184,22 @@ extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host
     }
 }
 
-final class StackNode<C: View>: Node, Navigates, Covers, Turns {
+final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
+    private let of: (Any) -> NavigationStack<C>
+    init(_ t: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> NavigationStack<C>) { self.of = of; super.init(t, up, host, env) }
     private(set) var turn: PageTurn?, rest: Rest?
     private var screen: ScreenBox?
     /// Keeps how the screen looks, before another one comes.
-    private func turns(to ids: [AnyHashable]) {
-        guard ids != over.map(\.id), let host, let screen, screen.canvas != nil, host.view.window != nil, !host.isStill, UIView.areAnimationsEnabled else { return }
+    private func turns(back: Bool) {
+        guard let host, let screen, screen.canvas != nil, host.view.window != nil, !host.isStill, UIView.areAnimationsEnabled else { return }
         var page = DisplayList(), buttons: [(at: CGRect, list: DisplayList)] = []
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
-        turn = PageTurn(page: page, buttons: buttons, back: ids.count < over.count)
+        turn = PageTurn(page: page, buttons: buttons, back: back)
     }
     private var view: NavigationStack<C>?, root: Node?
     /// The screens over the first: of the app's path, or of links.
-    private var own: [AnyHashable] = [], links: [Link_] = [], over: [(id: AnyHashable, node: Node)] = [], back_: Node?
+    private var own: [AnyHashable] = [], links: [Link_] = [], over: [(id: AnyHashable, node: Node, of: WeakNode?)] = [], back_: Node?
     private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
     /// What is over a screen: a large title, or something else that a list begins right after.
     private struct Head: Equatable { let large: Bool, tight: Bool, drawer: Seek.At?, scheme: ColorScheme? }
@@ -213,16 +216,57 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
     }
     func screen(of n: Node) -> Node? { n.ups().first { $0.up === self } }
 
-    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? NavigationStack<C>, env, false); again() }
+    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (of(v), env, false); again() }
+
+    // MARK: Columns
+    private var chosen = Chosen(), busy = false, told: [AnyHashable] = []
+    /// A screen that isn't the first of a column: it isn't in the column any more.
+    private var inner: EnvironmentValues { var e = env; e[told: "inStack"] = [true]; e[told: "column"] = nil; return e }
+    private var merges: (any Splits)? { view?.columns == nil ? split : nil }
+    var steps: [Step] {
+        guard let view else { return [] }
+        var path = own, e = inner
+        if let way = view.way { reading { path = way.get() } }
+        (e.dismiss, e.isPresented) = (goesBack, true)
+        return path.enumerated().map { Step(id: [AnyHashable($0.offset), $0.element], env: e, to: nil, value: $0.element) } + links.map { Step(id: $0.id, env: e, to: $0.to(), value: nil) }
+    }
+    func stepped() { if !busy { changed() } }
+    func chose(in l: ListNode) { if let k = column(of: l), l.chosen.isEmpty == false { chosen.deep = k + 1; changed() } }
+    private func node(_ k: Int) -> Node? { k == 0 ? root : over.first { $0.id == AnyHashable(Column(k: k)) }?.node }
+    private func column(of l: ListNode) -> Int? { (0..<(view?.columns?.rest.count ?? 0)).first { node($0)?.chooser === l } }
+    private struct Column: Hashable { let k: Int }
+    /// What was chosen in a column since it was looked at shows the next one, or takes it away.
+    private func looks(at k: Int, _ n: Node?) {
+        let now = n?.chooser?.chosen ?? [], was = chosen.last[k] ?? []
+        chosen.last[k] = now
+        if now != was { chosen.deep = now.isEmpty ? min(chosen.deep, k) : k + 1 }
+    }
+
     override func again() {
         guard let view else { return }
-        let was = top
-        var path = own
-        if let way = view.way { reading { path = way.get() } }
-        turns(to: path.enumerated().map { [AnyHashable($0.offset), $0.element] as AnyHashable } + links.map(\.id))
+        busy = true
+        defer { busy = false }
+        if let out = merges {
+            root = grow(root, view.content, { var e = env; e[told: "inStack"] = [true]; return e }(), self)
+            let now = steps.map(\.id)
+            if now != told { told = now; out.stepped() }
+            return
+        }
+        let was = top, columns = view.columns
+        if let c = columns, let p = c.prefers {
+            var now = NavigationSplitViewColumn.sidebar
+            reading { now = p.wrappedValue }
+            if now != chosen.prefers { (chosen.prefers, chosen.deep) = (now, c.at(now)) }
+        }
+        var turned = false
+        /// What shows now is kept once, as something else comes.
+        func turns(_ back: Bool) { if !turned { turned = true; self.turns(back: back) } }
+        let mine = columns == nil ? steps : []
+        if columns == nil, mine.map(\.id) != over.map(\.id) { turns(mine.count < over.count) }
         var inner = env
         inner[told: "inStack"] = [true]
-        func grown(_ old: Node?, _ i: Int, _ v: any View) -> Node {
+        if columns != nil { inner[told: "column"] = [WeakNode(node: self)] }
+        func grown(_ old: Node?, _ i: Int, _ v: any View, _ inner: EnvironmentValues) -> Node {
             // The list under a large title begins right after it, and only what the screen says tells which title it has.
             var had = old
             for _ in 0..<2 {
@@ -238,17 +282,27 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
             }
             return had!
         }
-        root = grown(root, 0, view.content)
+        root = grown(root, 0, view.content, inner)
         var i = 0
-        func put(_ id: AnyHashable, _ v: any View) {
+        func put(_ id: AnyHashable, _ v: any View, _ env: EnvironmentValues, _ by: Node? = nil) {
             let old = i < over.count && over[i].id == id ? over[i].node : nil
-            if old == nil { drop(to: i); heads.removeLast(max(0, heads.count - i - 1)) }
-            let n = grown(old, i + 1, v)
-            if i < over.count { over[i].node = n } else { over.append((id, n)) }
+            if old == nil { turns(false); drop(to: i); heads.removeLast(max(0, heads.count - i - 1)) }
+            let n = grown(old, i + 1, v, env)
+            if i < over.count { over[i].node = n } else { over.append((id, n, by.map { WeakNode(node: $0) })) }
             i += 1
         }
-        for v in path { if let to = destination(v) { put([AnyHashable(i), v], to) } else { put([AnyHashable(i), v], Text("")) } }
-        for one in links { put(one.id, one.to()) }
+        func put(_ all: [Step], by: Node?) { for s in all { put(by.map { [AnyHashable(ObjectIdentifier($0)), s.id] as AnyHashable } ?? s.id, s.to ?? s.value.flatMap { destination($0) } ?? Text(""), s.env, by) } }
+        if let c = columns {
+            for k in 0...c.rest.count {
+                if k > 0 { put(Column(k: k), c.rest[k - 1], inner) }
+                let n = k == 0 ? root : over[i - 1].node
+                if let f = n?.flow { put(f.steps, by: f) }
+                if k < c.rest.count { looks(at: k, n) }
+                if chosen.deep <= k { break }
+            }
+            put(steps, by: nil)
+            if over.count > i { turns(true) }
+        } else { put(mine, by: nil) }
         drop(to: i)
         heads.removeLast(max(0, heads.count - i - 1))
         if over.isEmpty { back_?.end(); back_ = nil } else {
@@ -267,7 +321,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
         }
     }
     private func drop(to count: Int) {
-        while over.count > count { let n = over.removeLast().node; n.each { (($0 as? any Told)?.toldValues.first as? Doing)?.leaves() }; n.end() }
+        while over.count > count { over.removeLast().node.end() }
     }
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
@@ -287,13 +341,27 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
         for n in kids { look(n) }
         return found
     }
+    /// The stack that put the last screen here, if that is one in a column.
+    private var flowing: (any Navigates)? { over.last?.of?.node as? any Navigates }
     func go(_ v: Any?, _ to: (() -> any View)?) {
+        if let flowing { return flowing.go(v, to) }
         if let to { links.append(Link_(id: UUID(), to: to, off: nil)); return changed() }
         guard let v = v as? AnyHashable else { return }
         if let way = view?.way { way.set(way.get() + [v]) } else { own.append(v) }
         changed()
     }
     func back() {
+        if let flowing { return flowing.back() }
+        // Nothing is chosen in the column that it goes back to.
+        if links.isEmpty, own.isEmpty, let c = view?.columns, let k = (over.last?.id.base as? Column)?.k {
+            let l = node(k - 1)?.chooser
+            chosen.deep = k - 1
+            chosen.last[k - 1] = []
+            l?.choice?.set([])
+            chosen.prefers = c.name(k - 1)
+            c.prefers?.wrappedValue = c.name(k - 1)
+            return changed()
+        }
         if let l = links.popLast() { l.off?() } else if let way = view?.way { way.set(Array(way.get().dropLast())) } else if !own.isEmpty { own.removeLast() }
         changed()
     }
@@ -303,6 +371,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
         changed()
     }
     override func makeBoxes() -> [Box] {
+        if merges != nil { return root?.boxes ?? [] }
         let notes = Notes(under: top), i = over.count
         // Something was said since the screen was made.
         if i < heads.count, head(i, notes) != heads[i] { changed() }

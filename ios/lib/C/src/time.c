@@ -237,16 +237,8 @@ static int read_rules(const char *s) {
     return 1;
 }
 
-static int read_file(const char *path) {
-    int file = open(path, O_RDONLY | O_CLOEXEC);
-    if (file < 0) return 0;
-    struct stat s;
-    const unsigned char *p = MAP_FAILED;
-    if (!fstat(file, &s) && S_ISREG(s.st_mode) && s.st_size > 44) {
-        p = mmap(0, s.st_size, PROT_READ, MAP_PRIVATE, file, 0);
-    }
-    close(file);
-    if (p == MAP_FAILED || memcmp(p, "TZif", 4) || p[4] < '2') return 0;
+static int read_zone(const unsigned char *p) {
+    if (memcmp(p, "TZif", 4) || p[4] < '2') return 0;
     // The first part has times of 32 bits; the second one is what counts.
     long skip = 44;
     static const int bytes[6] = {1, 1, 8, 5, 6, 1};
@@ -263,6 +255,26 @@ static int read_file(const char *path) {
     const char *tail = zone.names + letters + leaps * 12 + standard + utc;
     if (*tail == '\n') read_rules(tail + 1);
     return 1;
+}
+
+// One of those that come with blinkrun, whatever the machine has: by its name, or by its path in the machine's folder
+static int known_zone(const char *name) {
+    static unsigned char kept[8192];
+    const char *in = strstr(name, "zoneinfo/");
+    if (in) name = in + 9;
+    unsigned long n = __native_zone(0, name, strlen(name), kept, sizeof kept);
+    return n && n <= sizeof kept && read_zone(kept);
+}
+
+// A file that isn't one of those
+static int read_file(const char *path) {
+    int file = open(path, O_RDONLY | O_CLOEXEC);
+    if (file < 0) return 0;
+    struct stat s;
+    const unsigned char *p = MAP_FAILED;
+    if (!fstat(file, &s) && S_ISREG(s.st_mode) && s.st_size > 44) p = mmap(0, s.st_size, PROT_READ, MAP_PRIVATE, file, 0);
+    close(file);
+    return p != MAP_FAILED && read_zone(p);
 }
 
 static void call_zone(int summer, long offset, const char *name) {
@@ -284,12 +296,13 @@ void tzset(void) {
     strlcpy(last, want ? want : "\1", sizeof last);
     int found = 0;
     if (!want) {
-        found = read_file("/etc/localtime");
+        char path[PATH_MAX];
+        long n = readlink("/etc/localtime", path, sizeof path - 1);
+        if (n > 0) path[n] = 0, found = known_zone(path);
+        if (!found) found = read_file("/etc/localtime");
     } else {
         if (*want == ':') want++;
-        char path[PATH_MAX];
-        snprintf(path, sizeof path, "%s%s", *want == '/' ? "" : "/usr/share/zoneinfo/", want);
-        found = *want && (read_file(path) || read_rules(want));
+        found = *want && (known_zone(want) || *want == '/' && read_file(want) || read_rules(want));
     }
     if (!found) strcpy(zone.name[0], "UTC");
     tzname[0] = tzname[1] = "   ";
