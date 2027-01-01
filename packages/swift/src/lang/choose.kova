@@ -921,7 +921,7 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         type = w->optional(type)
     }
     w->note(Nt.Pick, node, c.decl, opened[1], c.base, how)
-    if w.types.kind(into) == Kd.Var {
+    if w.types.kind(into) == Kd.Var && !w.is_outer(into) {
         let i: usize = usize(w.types.at(into).a - w.s.base)
         w.s.trail->push(Undo{ what: Uk.Picked, at: u32(i), old: w.s.infos[i].picked })
         w.s.infos[i].picked = u32(w.s.notes.len())
@@ -1742,7 +1742,7 @@ fn (w: mut Program)->make_and_call(c: Con, call: CallInfo, first: u32) bool {
 // The reference that a function came from
 fn (w: Program).picked_for(var_type: u32) u32 {
     var at: u32 = var_type
-    for w.types.kind(at) == Kd.Var && w.types.at(at).a >= w.s.base {
+    for w.types.kind(at) == Kd.Var && !w.is_outer(at) {
         let i: usize = usize(w.types.at(at).a - w.s.base)
         if w.s.infos[i].picked != 0 {
             return w.s.infos[i].picked
@@ -1759,6 +1759,9 @@ fn (w: Program).picked_for(var_type: u32) u32 {
 fn (w: mut Program)->keep_picked(from: u32, to: u32) {
     let picked: u32 = w.picked_for(from)
     if picked == 0 || w.s.notes[usize(picked - 1)].how != HOW_ASKED || w.types.kind(to) != Kd.Var {
+        return
+    }
+    if w.is_outer(to) {
         return
     }
     let i: usize = usize(w.types.at(to).a - w.s.base)
@@ -2278,10 +2281,10 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     // An operator is chosen when all that it stands between is known: `a == b` with a text for `b`
     // may still be one of an optional.
     var open: u32 = 0
-    // `number != nil` is asked of an optional also where it isn't one.
+    // `number != nil` is asked of an optional also where it isn't one, and so is `case nil` of an `Any`.
     var beside_nil = false
     let equals: bool = c.c == W_OP_EQUAL || w.name_of(c.c) == "!="
-    if equals {
+    if equals || c.c == W_OP_MATCH {
         for i in 0..<usize(call.count) {
             let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
             beside_nil = (
@@ -4078,7 +4081,10 @@ fn (w: mut Program)->is_member_base(variable: usize) bool {
         let c: Con = w.s.cons[usize(one.con)]
         if (c.kind == Ck.Member || c.kind == Ck.Unwrap) && !c.done {
             let base: u32 = w->head(c.a)
-            if w.types.kind(base) == Kd.Var && usize(w.types.at(base).a - w.s.base) == variable {
+            if (
+                w.types.kind(base) == Kd.Var
+                && usize(w.types.at(base).a) == usize(w.s.base) + variable
+            ) {
                 return true
             }
         }
@@ -4152,7 +4158,7 @@ const LOOSE_TYPES: [6]u32 = [
 
 // Tries all that is open. Whether a way was found; the best is in `best`.
 fn (w: mut Program)->search() bool {
-    if !w->settle() {
+    if w->sinks(w.decl(w.s.ctx).node) || !w->settle() {
         return false
     }
     let best: ?Solution = w.s.best

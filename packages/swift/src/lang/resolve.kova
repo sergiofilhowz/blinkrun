@@ -447,6 +447,9 @@ fn (w: Program).count_at(node: u32) i64 {
 }
 
 pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
+    if w->sinks(node) {
+        return T_ERROR
+    }
     let n: Node = w.node(node)
     let may_be_value: bool = w.wants_value
     w.wants_value = false
@@ -1617,7 +1620,7 @@ fn (w: Program).scope_of(decl: u32) u32 {
 // All protocols that a protocol refines.
 pub fn (w: mut Program)->refine(decl: u32) {
     let info: usize = usize(w.decl(decl).info)
-    if w.nominals[info].lineage != S_NEW {
+    if w.nominals[info].lineage != S_NEW || w->sinks(w.decl(decl).node) {
         return
     }
     w.nominals[info].lineage = S_BUSY
@@ -1644,7 +1647,8 @@ pub fn (w: mut Program)->refine(decl: u32) {
     }
     for i in 0..<(found.len() / 2) {
         let one: u32 = found[2 * i]
-        if one == decl {
+        if one == decl || w.nominal(one).lineage == S_BUSY {
+            w->problem(d.node, "`${w.name_of(d.name)}` refines itself")
             continue
         }
         w->refine(one)

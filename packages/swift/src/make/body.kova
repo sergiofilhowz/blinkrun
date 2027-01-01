@@ -50,6 +50,7 @@ fn (m: mut Maker)->begin() {
 
 pub fn (m: mut Maker)->make(id: u32) {
     let before: usize = m.problems.len()
+    m.sunk = false
     m->make_code(id)
     let decl: u32 = m.insts[usize(id)].key.decl
     var text: String = (m.wrong.get(decl) ?? "").clone()

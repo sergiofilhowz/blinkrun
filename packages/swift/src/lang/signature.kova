@@ -14,6 +14,9 @@ pub fn (w: mut Program)->type_of(decl: u32) u32 {
         // A variable whose value needs itself: only the outermost says so.
         return T_ERROR
     }
+    if w->sinks(d.node) {
+        return T_ERROR
+    }
     w.decls[usize(decl)].state = S_BUSY
     let unsure: bool = w.unsure
     w.unsure = false

@@ -1538,6 +1538,9 @@ static const uint8_t modules_Security_Security_swift[] = {
 static const uint8_t modules_SwiftUI_Accessibility_swift[] = {
 #embed "../../ios/modules/SwiftUI/Accessibility.swift"
 };
+static const uint8_t modules_SwiftUI_Alerting_swift[] = {
+#embed "../../ios/modules/SwiftUI/Alerting.swift"
+};
 static const uint8_t modules_SwiftUI_Animation_swift[] = {
 #embed "../../ios/modules/SwiftUI/Animation.swift"
 };
@@ -1972,6 +1975,9 @@ static const uint8_t modules_UIKit_Tabs_swift[] = {
 };
 static const uint8_t modules_UIKit_Text_swift[] = {
 #embed "../../ios/modules/UIKit/Text.swift"
+};
+static const uint8_t modules_UIKit_TextChecker_swift[] = {
+#embed "../../ios/modules/UIKit/TextChecker.swift"
 };
 static const uint8_t modules_UIKit_TextDrag_swift[] = {
 #embed "../../ios/modules/UIKit/TextDrag.swift"
@@ -2584,6 +2590,7 @@ static const struct {
     {"modules/Security/Names.swift", modules_Security_Names_swift, sizeof modules_Security_Names_swift},
     {"modules/Security/Security.swift", modules_Security_Security_swift, sizeof modules_Security_Security_swift},
     {"modules/SwiftUI/Accessibility.swift", modules_SwiftUI_Accessibility_swift, sizeof modules_SwiftUI_Accessibility_swift},
+    {"modules/SwiftUI/Alerting.swift", modules_SwiftUI_Alerting_swift, sizeof modules_SwiftUI_Alerting_swift},
     {"modules/SwiftUI/Animation.swift", modules_SwiftUI_Animation_swift, sizeof modules_SwiftUI_Animation_swift},
     {"modules/SwiftUI/Asking.swift", modules_SwiftUI_Asking_swift, sizeof modules_SwiftUI_Asking_swift},
     {"modules/SwiftUI/AsyncImage.swift", modules_SwiftUI_AsyncImage_swift, sizeof modules_SwiftUI_AsyncImage_swift},
@@ -2729,6 +2736,7 @@ static const struct {
     {"modules/UIKit/TableTold.swift", modules_UIKit_TableTold_swift, sizeof modules_UIKit_TableTold_swift},
     {"modules/UIKit/Tabs.swift", modules_UIKit_Tabs_swift, sizeof modules_UIKit_Tabs_swift},
     {"modules/UIKit/Text.swift", modules_UIKit_Text_swift, sizeof modules_UIKit_Text_swift},
+    {"modules/UIKit/TextChecker.swift", modules_UIKit_TextChecker_swift, sizeof modules_UIKit_TextChecker_swift},
     {"modules/UIKit/TextDrag.swift", modules_UIKit_TextDrag_swift, sizeof modules_UIKit_TextDrag_swift},
     {"modules/UIKit/TextDrop.swift", modules_UIKit_TextDrop_swift, sizeof modules_UIKit_TextDrop_swift},
     {"modules/UIKit/TextInput.swift", modules_UIKit_TextInput_swift, sizeof modules_UIKit_TextInput_swift},
