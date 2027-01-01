@@ -57,7 +57,7 @@ final class BarButton: UIControl {
         }
     }
     var isBack = false
-    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : item.accessibilityIdentifier) : nil }
+    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: min(0, (bounds.width - bounds.height) / 2), dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : item.accessibilityIdentifier) : nil }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (name, nil, isEnabled ? .button : [.button, .notEnabled]) : nil }
     override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay(); superview?.setNeedsDisplay() } } }
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { lift.at = one.location(in: superview) }; super.touchesBegan(t, with: event) }

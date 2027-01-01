@@ -151,7 +151,7 @@ extension Marked {
                 guard Asked.isOn else { return }
                 if v.accessibilityLabel == nil { v.accessibilityLabel = words(values[1]) }
                 let all = own.spoken(), press = all.count == 1 ? (all[0] as? Voiced)?.more : nil
-                v.more = AskedPart(.switch, press?.kind == .button ? press!.inside : all, byPlace: true, frame: all.contains { $0 is UISwitch } ? high(28) : nil)
+                v.more = AskedPart(.switch, press?.kind == .button ? press!.inside : all, byPlace: true, frame: all.contains { $0 is UISwitch } ? high(28) : press?.kind == .button && !on.wrappedValue ? seen(frame.insetBy(dx: 12, dy: 7)) : nil)
             }]
         case "accessibilityLabel": return each { $0.accessibilityLabel = words(values[0]) }
         case "accessibilityValue": return each { $0.accessibilityValue = words(values[0]) }

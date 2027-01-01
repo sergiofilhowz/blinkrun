@@ -706,6 +706,12 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
         }
         _ => {}
     }
+    if d.kind == Dk.Alias {
+        let whole: u32 = w->open_alias(decl)
+        if whole != 0 {
+            return w->apply_name(node, whole, 0, args, at)
+        }
+    }
     let g: u32 = w->generics_of(decl)
     let around: usize = usize(w.generics[usize(g)].count_around)
     let total: usize = w.generics[usize(g)].all.len()
@@ -824,6 +830,11 @@ fn (w: mut Program)->ask_by_signature(node: u32, of: u32, pack: u32, ctx: u32) {
     if body != 0 && w.node(node).at >= w.node(body).at {
         return
     }
+    w->ask_all(g, of, pack)
+}
+
+// Asks of the parameters of a function, whose `g` is, what `of` asks of `pack`.
+fn (w: mut Program)->ask_all(g: u32, of: u32, pack: u32) {
     for i in 0..<w.generics[usize(of)].requirements.len() {
         let r: Requirement = w.generics[usize(of)].requirements[i]
         if r.kind == Rk.Inherits {
@@ -840,15 +851,32 @@ fn (w: mut Program)->ask_by_signature(node: u32, of: u32, pack: u32, ctx: u32) {
             }
             continue
         }
+        if !w.types.has(a, HAS_PARAM) || w->satisfies(a, r.b, g) {
+            continue
+        }
         var root: u32 = a
         for w.types.kind(root) == Kd.Member {
             root = w.types.at(root).a
         }
-        if w.types.kind(root) != Kd.Param || w->satisfies(a, r.b, g) {
+        if w.types.kind(root) == Kd.Nominal {
+            // `[Box<K>: V]`, a `Box` being hashable where what is in it is
+            let known: u32 = w->conformance(a, r.b, g)
+            if known > CONFORMS {
+                let c: Conformance = w.conformances[usize(known - 2)]
+                let under: u32 = w->generics_of(c.place)
+                if c.place != c.type && w.generics[usize(under)].owner == c.place {
+                    let as_it: u32 = w->as_type(a, c.type, g)
+                    let list: List<u32> = w.types.list_of(as_it).clone()
+                    w->ask_all(g, under, w.types->make(Kd.Pack, 0, list))
+                }
+            }
             continue
         }
         let from: usize = usize(w.generics[usize(g)].count_around)
-        if w.generics[usize(g)].all[from..].contains(w.types.at(root).a) {
+        if (
+            w.types.kind(root) == Kd.Param
+            && w.generics[usize(g)].all[from..].contains(w.types.at(root).a)
+        ) {
             w.generics[usize(g)].requirements->push(Requirement{ kind: Rk.Conforms, a: a, b: r.b })
             w.bounds->remove(pair(g, a))
         }
@@ -1069,6 +1097,41 @@ fn (w: mut Program)->type_in(base: u32, name: u32, at: Where) u32 {
     }
 }
 
+// The type that `typealias Storage = Tree.Storage` is another name of, which wants types of its own
+// where it is used, `Storage<Int>`; or 0.
+fn (w: mut Program)->open_alias(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    if d.state == S_KNOWN && d.type != T_ERROR {
+        return 0
+    }
+    let n: Node = w.node(w.field(w.node(d.node).c, AL_TYPE))
+    if n.kind != Nk.TypeName || n.b != 0 {
+        return 0
+    }
+    var found: u32 = 0
+    if n.c == 0 {
+        found = w->type_named(n.a, decl, d.file)
+    } else {
+        let base: Node = w.node(n.c)
+        if base.kind != Nk.TypeName || base.c != 0 {
+            return 0
+        }
+        let outer: u32 = w->type_named(base.a, decl, d.file)
+        if outer == 0 || !w.decl(outer).kind.is_type() {
+            return 0
+        }
+        found = w.nested.get(pair(outer, n.a)) ?? 0
+    }
+    if found == 0 || found == decl || !w.decl(found).kind.is_type() || w.is_inside(decl, found) {
+        return 0
+    }
+    let g: usize = usize(w->generics_of(found))
+    if w.generics[g].owner != found || w.decl(found).kind == Dk.Protocol {
+        return 0
+    }
+    return found
+}
+
 pub fn (w: mut Program)->alias_type(decl: u32) u32 {
     let d: Decl = w.decl(decl)
     if d.state == S_KNOWN {
@@ -1077,6 +1140,10 @@ pub fn (w: mut Program)->alias_type(decl: u32) u32 {
     if d.state == S_BUSY {
         w->problem(d.node, "`${w.name_of(d.name)}` stands for itself")
         return T_ERROR
+    }
+    let open: u32 = w->open_alias(decl)
+    if open != 0 {
+        return w->own_type(open)
     }
     w.decls[usize(decl)].state = S_BUSY
     let holes: bool = w.open_holes

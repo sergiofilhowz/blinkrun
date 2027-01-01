@@ -13,7 +13,7 @@ extension Box {
         return v
     }
     /// A rectangle of the canvas, on the screen.
-    fileprivate func seen(_ r: CGRect) -> CGRect { canvas.flatMap { c in c.view.window.map { c.view.convert(r, to: $0) } } ?? r }
+    func seen(_ r: CGRect) -> CGRect { canvas.flatMap { c in c.view.window.map { c.view.convert(r, to: $0) } } ?? r }
     /// What a box has that is more than those in it.
     var told: [NSObject]? {
         switch self {
@@ -57,7 +57,7 @@ extension Box {
                 return p
             }
             return cell(inside, b.frame.offsetBy(dx: by, dy: 0)).map { c in if let v = c as? Voiced { v.more!.inside! += buttons }; return c }
-        case let b as HeadBox: return cell(b.own.spoken(), b.frame.insetBy(dx: b.side, dy: 0))
+        case let b as HeadBox: return cell(b.own.spoken(), CGRect(x: b.frame.minX + b.side, y: b.frame.minY + b.over, width: b.frame.width - 2 * b.side, height: b.frame.height - b.over))
         default: return nil
         }
     }
@@ -88,9 +88,9 @@ extension PressBox {
             let one = inside[0] as? Voiced, kind = one?.more
             return AskedPart(.button, kind?.kind == .button ? inside : [], symbol: one?.isOfLabel == true ? nil : kind?.symbol)
         }
-        // A label's words are as large as the button.
+        // A label's words are as large as a button that has a shape.
         let words = inside.compactMap { $0 as? Voiced }.filter { $0.isOfLabel && !$0.accessibilityTraits.contains(.image) }
-        if words.count == 1, inside.allSatisfy({ ($0 as? Voiced)?.isOfLabel == true }) { words[0].more = AskedPart(frame: seen(frame)) }
+        if node?.inList != true, words.count == 1, (words[0].more?.frame ?? frame).width < frame.width - 4, inside.allSatisfy({ ($0 as? Voiced)?.isOfLabel == true }) { words[0].more = AskedPart(frame: seen(frame)) }
         return AskedPart(.button, inside, byPlace: true)
     }
 }
@@ -129,7 +129,7 @@ extension Marked {
         }
         guard !pictures.isEmpty else { return others }
         for case let v as Voiced in all { v.isOfLabel = true; v.isMore = v.accessibilityTraits.contains(.image) }
-        if others.count == 1, let v = others[0] as? Voiced { v.more = AskedPart(frame: seen(frame)) }
+        if others.count == 1, let v = others[0] as? Voiced { v.more = AskedPart(frame: pictures.reduce(v.accessibilityFrame) { r, p in r.union((p as? Voiced)?.more?.frame ?? p.accessibilityFrame) }) }
         return pictures + others
     }
     /// What the controls here are made of.
@@ -201,7 +201,8 @@ extension Marked {
             return [voice {
                 $0.accessibilityLabel = words(values[0]) ?? "Search"
                 $0.accessibilityValue = field?.text
-                var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field })
+                // At the top it is the glass, at the bottom what is within it.
+                var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field }, frame: { let high: CGFloat = frame.midY < (canvas?.view.window?.bounds.midY ?? 0) ? 44 : 28; return CGRect(x: frame.minX, y: frame.midY - high / 2, width: frame.width, height: high) }())
                 (p.placeholder, p.hasFocus) = ($0.accessibilityLabel, field?.isFirstResponder == true)
                 $0.more = p
             }]
@@ -218,8 +219,9 @@ extension Box {
 }
 /// What is over or under the rows of a section.
 final class HeadBox: Around {
-    let side: CGFloat
-    init(_ own: Box, side: CGFloat, _ n: Node) { self.side = side; super.init(own, n) }
+    /// How far from the edges what is its own begins, and how far under what it follows
+    let side: CGFloat, over: CGFloat
+    init(_ own: Box, side: CGFloat, over: CGFloat = 0, _ n: Node) { (self.side, self.over) = (side, over); super.init(own, n) }
 }
 protocol OptionalProtocol_ { var some: Any? { get } }
 extension Optional: OptionalProtocol_ { var some: Any? { self } }

@@ -62,7 +62,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         var out: [Box] = [], before: RowBox?
         rows = []
         for (n, part) in parts.enumerated() {
-            for h in part.header { out.append(HeadBox(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, self)) }
+            for h in part.header { out.append(HeadBox(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, over: kind == .plain ? 22 : 0, self)) }
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, self)
                 rows.append(row)

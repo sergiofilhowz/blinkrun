@@ -4,11 +4,12 @@
 
 @inline(never) func _overflow() -> Never { _trap("arithmetic overflow") }
 
-@frozen struct Int128: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral {
+@frozen struct Int128: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, Codable {
     typealias IntegerLiteralType = Int128
     typealias Magnitude = UInt128
     typealias Stride = Int
     typealias Words = [UInt]
+    init(_truncatingBits bits: UInt) { self.init(truncatingIfNeeded: bits) }
     var _low: UInt64, _high: UInt64
     init(_low: UInt64, _high: UInt64) { self._low = _low; self._high = _high }
     init() { _low = 0; _high = 0 }
@@ -180,11 +181,12 @@
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(self) }
 }
 
-@frozen struct UInt128: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral {
+@frozen struct UInt128: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, Codable {
     typealias IntegerLiteralType = UInt128
     typealias Magnitude = UInt128
     typealias Stride = Int
     typealias Words = [UInt]
+    init(_truncatingBits bits: UInt) { self.init(truncatingIfNeeded: bits) }
     var _low: UInt64, _high: UInt64
     init(_low: UInt64, _high: UInt64) { self._low = _low; self._high = _high }
     init() { _low = 0; _high = 0 }

@@ -65,6 +65,8 @@ final class AskedPiece: UIAccessibilityElement {
         (t.kind, t.frame) = (.application, UIScreen.main.bounds)
         t.label = info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? info.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
         t.kids = UIWindow.seen.flatMap { of($0, true) }
+        // What points at something comes with a window of its own, which has nothing.
+        if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
     }
     private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 } == true }
@@ -103,7 +105,7 @@ final class AskedPiece: UIAccessibilityElement {
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
     /// From the top to the bottom, and those of a line from one side to the other.
     private static func sort(_ all: inout [Thing]) {
-        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < 8 ? a.frame.minX < b.frame.minX : a.frame.minY < b.frame.minY }
+        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < 8 ? a.frame.minX < b.frame.minX - 0.5 : a.frame.minY < b.frame.minY }
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {

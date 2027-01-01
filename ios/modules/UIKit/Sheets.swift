@@ -38,7 +38,10 @@ final class Stage: UIView {
         case .question:
             let q = (view as! QuestionView).asked
             return AskedPart(.other, isBalloon ? [region(bounds), AskedPiece(self, .popover, plate.frame, in: [q])] : [q])
-        case .popover: return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, plate.frame, in: [view])])
+        case .popover:
+            // Its arrow is a part of it.
+            let all = tip.map { plate.frame.union(CGRect(origin: $0, size: .zero)) } ?? plate.frame
+            return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, all, in: [view])])
         case .sheet:
             guard let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
             var all: [NSObject] = isGlass ? [region(CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3))] : []
@@ -50,6 +53,7 @@ final class Stage: UIView {
 
     /// Lets a part of what is below through, as glass.
     private(set) var isGlass = false
+    var points: Bool { !goes && (way == .popover || isBalloon) }
     /// Where a popover's arrow ends.
     private var tip: CGPoint?
     /// What the app wants under the view in the place of the glass.
