@@ -79,6 +79,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     var hasRow: Bool { pages == nil }
     override var kids: [Node] { [kid, row].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { false }
+    override var opens: Bool { true }
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? TabView<S, C>, env, false); host?.watch(self); again() }
 
     private var tabs: [Box] { kid?.boxes ?? [] }
