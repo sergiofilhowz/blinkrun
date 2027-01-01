@@ -16,9 +16,16 @@ import CoreGraphics
         let path: CGPath?, ground: UIColor, hides: (Bool) -> Void
         public init(path: CGPath? = nil, ground: UIColor = .systemBackground, hides: @escaping (Bool) -> Void) { (self.path, self.ground, self.hides) = (path, ground, hides) }
     }
-    /// What an app shows over a menu in place of what was held. Without a size it is as large as there is room for.
+    /// What an app shows over a menu in place of what was held, or alone where the menu has nothing in it.
     public struct Shown {
         let controller: UIViewController, size: CGSize?
+        /// How large its view is: as it wants to be, in its own proportions where that is too much, and without a wish as wide as the screen. 300 is measured on one phone only.
+        func page(in screen: CGSize) -> CGSize {
+            let most = CGSize(width: screen.width, height: max(44, screen.height - 300))
+            guard let size else { return most }
+            let k = min(1, most.width / max(1, size.width), most.height / max(1, size.height))
+            return CGSize(width: size.width * k, height: size.height * k)
+        }
         /// A tap on it
         var tapped: (() -> Void)?
         public init(_ c: UIViewController, _ s: CGSize?) { (controller, size) = (c, s) }
@@ -41,11 +48,19 @@ import CoreGraphics
         s.layoutIfNeeded()
         s.comes(out: away)
     }
-    /// The menu of a view that is held, which is lifted as the app says and isn't where it was as long as it is there.
+    /// The menu of a view that is held, which is lifted as the app says, and from where it says, and isn't where it was as long as it is there.
     static func open(_ m: UIMenu, of p: UITargetedPreview, by who: AnyObject?, shown: Shown?, gone: @escaping () -> Void) {
-        let v = p.view, path = p.parameters.visiblePath?.cgPath
-        open(m, at: path?.boundingBoxOfPath ?? v.bounds, of: v, by: who, lift: { [weak v] list, scale in v?.layer.writeOwn(into: list, scale: scale) }, looks: Lifted(path: path, ground: p.parameters.backgroundColor ?? .systemBackground) { [weak v] in v?.layer.away = $0 },
-             lifted: { [weak v] in shown.map { [$0.controller.view] } ?? v.map { [$0] } ?? [] }, shown: shown, gone: gone)
+        let v = p.view, t = p.target, own = p.parameters.visiblePath?.cgPath, ground = p.parameters.backgroundColor ?? .systemBackground
+        let hides = { [weak v] (away: Bool) -> Void in v?.layer.away = away }, lifted = { [weak v] () -> [NSObject] in shown.map { [$0.controller.view] } ?? v.map { [$0] } ?? [] }
+        if v.window != nil, t.container === v.superview ?? v, t.center == v.center {
+            open(m, at: own?.boundingBoxOfPath ?? v.bounds, of: v, by: who, lift: { [weak v] list, scale in v?.layer.writeOwn(into: list, scale: scale) }, looks: Lifted(path: own, ground: ground, hides: hides), lifted: lifted, shown: shown, gone: gone)
+        } else {
+            // Somewhere else than the view is, which needn't be anywhere.
+            var there = CGAffineTransform(translationX: -v.bounds.midX, y: -v.bounds.midY).concatenating(t.transform).concatenating(CGAffineTransform(translationX: t.center.x, y: t.center.y))
+            let path = own?.copy(using: &there), place = there
+            v.layoutIfNeeded()
+            open(m, at: path?.boundingBoxOfPath ?? v.bounds.applying(place), of: t.container, by: who, lift: { list, scale in list.save(); list.transform(place); v.layer.writeOwn(into: list, scale: scale); list.restore() }, looks: Lifted(path: path, ground: ground, hides: hides), lifted: lifted, shown: shown, gone: gone)
+        }
     }
     /// The menu of a selection: a row over the point, or under it where there is no room.
     static func words(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject?, gone: (() -> Void)? = nil) {
@@ -77,7 +92,8 @@ final class MenuStage: UIView {
         (p.clipsToBounds, p.layer.cornerRadius, p.layer.cornerCurve, p.isUserInteractionEnabled) = (true, 32, .continuous, false)
         insertSubview(p, at: 0)
         plate = p
-        c.beginAppearanceTransition(true, animated: true)
+        v.frame = CGRect(origin: .zero, size: s.page(in: bounds.size))
+        c.beginAppearanceTransition(true, animated: false)
         p.addSubview(v)
         c.endAppearanceTransition()
     }
@@ -188,12 +204,14 @@ final class MenuStage: UIView {
     override func layoutSubviews() { super.layoutSubviews(); place() }
     override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
 
+    /// An app's own preview without a menu
+    private var isBare: Bool { shown != nil && menu.children.isEmpty }
     /// What was held is a little larger than it was: its longer side by 26 points, or by a part of itself if that is less.
     private var raised: CGRect {
         if let shown {
-            // In the middle of what was held, as far as the screen and the menu let it.
-            let a = room, most = CGSize(width: bounds.width - 32, height: max(44, a.height - 48 - min(panels.first?.high ?? 0, MenuPanel.most))), s = shown.size ?? most, w = min(s.width, most.width), h = min(s.height, most.height)
-            return CGRect(x: max(16, min(bounds.width - 16 - w, ((from.midX - w / 2) * 3).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((from.midY - h / 2) * 3).rounded() / 3)), width: w, height: h)
+            // In the middle of what was held, as far as the screen lets it, and made smaller if it is as wide as that; without a menu in the middle of the screen.
+            let a = room, page = shown.page(in: bounds.size), k = min(1, (bounds.width - 32) / max(1, page.width)), (w, h) = (((page.width * k * 3).rounded(.up) / 3), (page.height * k * 3).rounded(.up) / 3), mid = isBare ? CGPoint(x: bounds.midX, y: bounds.midY) : CGPoint(x: from.midX, y: from.midY)
+            return CGRect(x: max(16, min(bounds.width - 16 - w, ((mid.x - w / 2) * 3).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((mid.y - h / 2) * 3).rounded() / 3)), width: w, height: h)
         }
         // It stays off the edges of the screen, which a row as wide as that is made smaller for.
         let k = min(1 + min(0.15, 26 / max(1, from.width, from.height)), max(0.1, (bounds.width - 32) / max(1, from.width))), w = (from.width * k * 3).rounded(.up) / 3, h = (from.height * k * 3).rounded(.up) / 3, a = room
@@ -216,11 +234,16 @@ final class MenuStage: UIView {
             // On the side with more room; what reaches the edge of the screen has it at its own edge.
             // It is in the middle of what is in the middle of the screen, and else along the edge that leaves it room.
             let r = raised
-            if from.minX < 16, shown == nil { x = 16 } else if abs(r.midX - bounds.midX) > 10 { x = r.minX + MenuPanel.wide <= bounds.width - 16 ? r.minX : max(16, r.maxX - MenuPanel.wide) }
+            if abs(off) <= 20 { x = ((r.midX - MenuPanel.wide / 2) * 3).rounded() / 3 }
+            else if from.minX < 16 { x = 16 } else if abs(r.midX - bounds.midX) > 10 { x = r.minX + MenuPanel.wide <= bounds.width - 16 ? r.minX : max(16, r.maxX - MenuPanel.wide) }
             y = raised.maxY + 16
             if raised.minY - all.minY > all.maxY - raised.maxY, raised.minY - 16 - high >= all.minY { y = raised.minY - 16 - high; up = true }
-            else if y + high > all.maxY { moved = all.maxY - high - y; y += moved }
-            if let plate, let v = plate.subviews.first { plate.frame = r.offsetBy(dx: 0, dy: moved); v.frame = plate.bounds }
+            else if y + high > all.maxY, !isBare { moved = all.maxY - high - y; y += moved }
+            if let plate, let shown, let v = plate.subviews.first {
+                let page = shown.page(in: bounds.size), k = r.width / max(1, page.width)
+                plate.frame = r.offsetBy(dx: 0, dy: moved)
+                (v.bounds.size, v.center, v.transform) = (page, CGPoint(x: plate.bounds.midX, y: plate.bounds.midY), abs(k - 1) < 0.01 ? .identity : CGAffineTransform(scaleX: k, y: k))
+            }
         } else if let corner {
             (x, y) = (corner.x, max(all.minY, min(corner.y, all.maxY - high)))
         } else {
@@ -229,6 +252,7 @@ final class MenuStage: UIView {
             up = over > all.maxY - y
             y = up ? max(all.minY, all.minY + over - high) : min(y, all.maxY - high)
         }
+        first.isHidden = isBare
         first.turned = up && !fixed && lift == nil
         let last = panels.last!
         let part = (from.midX - x) / MenuPanel.wide, lean: CGFloat = part < 0.4 ? 0 : part > 0.6 ? 1 : 0.5
@@ -269,7 +293,7 @@ final class MenuStage: UIView {
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2)))
         let r = raised.offsetBy(dx: 0, dy: moved), k = r.width / max(1, from.width), there = CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX - from.midX * k, ty: r.midY - from.midY * k)
         let shape = shown == nil ? looks.flatMap { l in l.own.path?.copy(using: [CGAffineTransform(translationX: l.zero.x, y: l.zero.y).concatenating(there)]) }.map { Outline.path($0) } ?? .rounded(r, 14, smooth: true) : .rounded(r, 32, smooth: true)
-        list.shadow(shape, .zero, sigma: 20, CGColor(gray: 0, alpha: 0.3), hollow: true)
+        list.shadow(shape, .zero, sigma: 22, CGColor(gray: 0, alpha: 0.3), hollow: true)
         if shown != nil { return }
         list.save()
         list.clip(shape)
@@ -325,6 +349,8 @@ final class MenuPanel: UIView {
     private enum Part { case row(UIMenuElement), title(String, top: Bool), line, gap, cells([UIMenuElement], MenuTiles.Kind), head(UIMenu) }
     private unowned let stage: MenuStage
     private let room = UIScrollView(), marked: Bool
+    /// Over a screen that is darker, for something that was held, it is of the glass that bars have.
+    private var glass: Looks.Glazing { stage.lift == nil ? .menu : .bar }
     let menu: UIMenu, isInside: Bool
     /// What it asks for and doesn't have yet.
     private(set) var late: [UIDeferredMenuElement] = []
@@ -407,7 +433,7 @@ final class MenuPanel: UIView {
         let drop = CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h), end = min(34, min(w, h) / 2), shape = Outline.rounded(drop, end + (min(w, h) / 2 - end) * s.bend, smooth: true)
         if s.glass > 0 {
             list.layer(opacity: s.glass)
-            Looks.glass(into: list, shape, as: .menu, dark: dark)
+            Looks.glass(into: list, shape, as: glass, dark: dark)
             list.restore()
         }
         guard s.ink > 0 else { return }
@@ -476,7 +502,7 @@ final class MenuPanel: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, r = min(34, bounds.height / 2)
         if let growth { return paint(growth, into: list, dark: dark, scale: scale) }
-        Looks.glass(into: list, .rounded(bounds, r, smooth: true), as: .menu, dark: dark)
+        Looks.glass(into: list, .rounded(bounds, r, smooth: true), as: glass, dark: dark)
         paintLines(into: list, dark: dark)
     }
     private func paintLines(into list: DisplayList, dark: Bool) {
