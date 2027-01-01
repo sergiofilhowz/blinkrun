@@ -197,26 +197,24 @@ test "what isn't a list, or not all of one, is refused" (sim: testing::World) {
     testing::expect(Maker{ bytes: List<u8>.new(), mark: 0 }.problem(sim.io()) == ListError.Foreign)
 }
 
-// Its places are those the system gives for the same rectangles.
-test "continuous corners bend where the system's do" {
+test "a corner runs out into a side that has room, and is a circle's where it has none" {
     let wide = raster::RoundRect.even(
         raster::Rect{ left: 0.0, top: 0.0, right: 100.0, bottom: 100.0 },
         10.0,
     )
     let p: raster::Path = smooth_corners(wide)
     testing::expect(close_to(p.points[0], 0.0, 15.2866))
-    testing::expect(close_to(p.points[1], 0.0, 10.8849))
-    testing::expect(close_to(p.points[2], 0.0, 8.68407))
-    testing::expect(close_to(p.points[3], 0.749114, 6.31494))
-    testing::expect(close_to(p.points[9], 15.2866, 0.0))
-    let tight = raster::RoundRect.even(
-        raster::Rect{ left: 0.0, top: 0.0, right: 100.0, bottom: 100.0 },
-        40.0,
+    testing::expect(close_to(p.points[3], 0.7825, 6.3133))
+    testing::expect(close_to(p.points[6], 2.92893, 2.92893))
+    testing::expect(close_to(p.points[12], 15.2866, 0.0))
+    let pill = raster::RoundRect.even(
+        raster::Rect{ left: 0.0, top: 0.0, right: 100.0, bottom: 40.0 },
+        20.0,
     )
-    let q: raster::Path = smooth_corners(tight)
-    testing::expect(close_to(q.points[0], 0.0, 50.0))
-    testing::expect(close_to(q.points[1], 0.0, 40.8305))
-    testing::expect(close_to(q.points[2], 0.0, 33.7156))
+    let q: raster::Path = smooth_corners(pill)
+    testing::expect(close_to(q.points[0], 0.0, 20.0))
+    testing::expect(close_to(q.points[3], 1.5224, 12.34634))
+    testing::expect(close_to(q.points[12], 30.5733, 0.0))
 }
 
 fn close_to(p: raster::Point, x: f32, y: f32) bool {
@@ -338,6 +336,39 @@ test "glass is made in bands that nobody sees" (sim: testing::World) {
     testing::expect(s.pixel(1, 100) == 0xFF0000FF)
 }
 
+test "glass that stays where it is looks the same each time" (sim: testing::World) {
+    var easel: Easel!std::IoError = Easel.open([], "", sim.io())
+    if easel.error != null {
+        panic("no easel")
+    }
+    // By itself, in a layer that fades, and over the end of the screen
+    for where in 0..<3 {
+        for turn in 0..<4 {
+            var m = Maker.new(120, 200, 1.0)
+            m->red_box(0.0, 0.0, 120.0, 90.0 + f32(turn % 2) * 7.0)
+            if where == 1 {
+                m->op(5, [0, n(0.5), 0, 0])
+            }
+            m->begin(14)
+            m->words([n(6.0), n(2.0), n(0.5), n(0.5), 0, n(0.3), n(0.6), 0, 0, 0, 0, 0])
+            m->words([n(11.0), n(20.0), n(0.2), n(0.1), n(0.1), n(0.1), 0])
+            let x: f32 = 10.0 + f32(where / 2) * 50.0
+            m->words([1, n(x), n(30.0), n(90.0), n(120.0)])
+            m->words([n(30.0), n(30.0), n(30.0), n(30.0), 0])
+            m->end()
+            if where == 1 {
+                m->op(2, [])
+            }
+            let now: gfx::Surface!ListError = easel->paint(m.bytes, sim.io())
+            if now.error != null {
+                panic("${now.error}")
+            }
+            // By somebody who never saw it
+            testing::expect(now.pixels == m.painted(sim.io()).pixels)
+        }
+    }
+}
+
 test "a picture stays under its number until it is forgotten" (sim: testing::World) {
     var easel: Easel!std::IoError = Easel.open([], "", sim.io())
     if easel.error != null {
@@ -427,6 +458,61 @@ test "a tone makes what is below lighter or darker, inside of its shape" (sim: t
     let inside: u32 = s.pixel(1, 1) & 0xFF
     testing::expect(inside >= 114 && inside <= 116)
     testing::expect((s.pixel(6, 1) & 0xFF) == 128)
+}
+
+// Light becomes 0.2 and a half of what it was, in a room of 4 points.
+fn (m: mut Maker)->pale_ink() {
+    m->words([5, 1, 4, n(1.0), n(0.2), n(0.5), 0, 0, 0, 0, 0])
+    m->words([n(0.0), n(0.0), n(4.0), n(4.0)])
+}
+
+test "a shape may be filled with what lies below it" (sim: testing::World) {
+    var m = Maker.new(16, 8, 1.0)
+    m->grey_box(0.5, 0.0, 0.0, 16.0, 8.0)
+    // Half opaque, and wider than the room that it looks at
+    m->begin(8)
+    m->words([0, 0, n(0.5)])
+    m->pale_ink()
+    m->words([0, n(0.0), n(0.0), n(6.0), n(6.0)])
+    m->end()
+    // Twice, in a layer: the second one sees what the first one left.
+    m->op(5, [0, n(1.0), 0, 0])
+    for _ in 0..<2 {
+        m->begin(8)
+        m->words([0, 0, n(1.0), 5, 1, 4, n(1.0), n(0.2), n(0.5), 0, 0, 0, 0, 0])
+        m->words([n(10.0), n(0.0), n(4.0), n(4.0)])
+        m->words([0, n(10.0), n(0.0), n(4.0), n(4.0)])
+        m->end()
+    }
+    m->op(2, [])
+    let s: gfx::Surface = m.painted(sim.io())
+    let half: u32 = s.pixel(1, 1) & 0xFF
+    testing::expect(half >= 120 && half <= 122)
+    testing::expect((s.pixel(5, 5) & 0xFF) == half)
+    testing::expect((s.pixel(7, 7) & 0xFF) == 128)
+    let twice: u32 = s.pixel(11, 1) & 0xFF
+    testing::expect(twice >= 107 && twice <= 110)
+}
+
+test "what is turned in space sees what lies behind it" (sim: testing::World) {
+    var m = Maker.new(20, 20, 1.0)
+    m->grey_box(0.5, 0.0, 0.0, 20.0, 20.0)
+    m->red_box(0.0, 0.0, 10.0, 20.0)
+    m->op(6, [n(0.0), n(0.0), n(20.0), n(20.0), n(0.5), 0, n(5.0), 0, n(1.0), 0, 0, 0, n(1.0), 1])
+    // All of the picture, which shows what is between 5 and 15
+    m->begin(7)
+    m->words([1, 4, n(1.0), n(0.2), n(0.5), 0, 0, 0, 0, 0, 0])
+    m->words([0, n(0.0), n(0.0), n(20.0), n(20.0)])
+    m->end()
+    m->op(2, [])
+    let s: gfx::Surface = m.painted(sim.io())
+    let grey: u32 = s.pixel(13, 10)
+    testing::expect((grey & 0xFF) >= 114 && (grey & 0xFF) <= 116)
+    testing::expect((s.pixel(17, 10) & 0xFF) == 128)
+    // Red is darker than half of white, and is lifted more.
+    let red: u32 = s.pixel(7, 10)
+    testing::expect((red & 0xFF) == 255 && ((red >> 8) & 0xFF) > 20 && ((red >> 8) & 0xFF) < 40)
+    testing::expect(s.pixel(2, 10) == 0xFF0000FF)
 }
 
 test "a shadow may leave out what lies under its shape" (sim: testing::World) {

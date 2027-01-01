@@ -9,7 +9,7 @@ class Work: NSObject {
     @objc func run(_ done: (() -> Void)?) throws {}
     @objc func rest() async {}
     @objc func rest(for seconds: Double) async throws {}
-    @objc(own:) func other(_ x: Int) throws {}
+    @objc(own:error:) func other(_ x: Int) throws {}
     @objc func plain(_ x: Int, done: () -> Void) {}
 }
 print(#selector(Work.stop), #selector(Work.save(_:)), #selector(Work.save(_:to:)))

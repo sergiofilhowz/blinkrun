@@ -1,5 +1,5 @@
-import jsvm
 import jslib
+import jsvm
 import net
 import net::headers
 import net::login
@@ -8,8 +8,8 @@ import play::browser
 import play::clone
 import play::os
 import play::pattern
-import play::syntax
 import std::base64
+import text::plain
 import web
 
 // What a test gives, as the browser takes it.
@@ -312,7 +312,7 @@ fn mime_of(name: String) String {
     if dot == null {
         return ""
     }
-    match syntax::lower_case(name[(dot + 1)..]) {
+    match plain::lower_case(name[(dot + 1)..]) {
         "txt", "text", "log" => return "text/plain"
         "html", "htm" => return "text/html"
         "css" => return "text/css"

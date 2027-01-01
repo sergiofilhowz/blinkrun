@@ -380,7 +380,7 @@ extension NSTextLayoutManagerDelegate {
         while at < last, !stop.boolValue {
             let next = min(last, NSMaxRange(s.rangeOfComposedCharacterSequence(at: at)))
             block(inner.pen(at), place(at), true, &stop)
-            if !stop.boolValue { block(next < last ? inner.pen(next) : inner.pen(at) + inner.width(at), place(at), false, &stop) }
+            if !stop.boolValue { block(next < last ? inner.pen(next) : inner.pen(at) + inner.width(at: at), place(at), false, &stop) }
             at = next
         }
     }

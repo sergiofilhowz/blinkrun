@@ -113,7 +113,7 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     if let d: Bool = e.told("autocorrectionDisabled") { v.autocorrectionType = d ? .no : .default }
     if let l: SubmitLabel = e.told("submitLabel") { v.returnKeyType = l.own }
     if e[told: "searchField"] != nil {
-        (v.enablesReturnKeyAutomatically, v.returnKeyType) = (true, e.told("submitLabel").map { (l: SubmitLabel) in l.own } ?? .search)
+        (v.enablesReturnKeyAutomatically, v.returnKeyType) = (e.told("searchField") != true, e.told("submitLabel").map { (l: SubmitLabel) in l.own } ?? .search)
         // No words are guessed for it.
         if e.told["autocorrectionDisabled"] == nil { v.autocorrectionType = .no }
     }

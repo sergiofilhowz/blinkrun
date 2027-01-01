@@ -3,10 +3,10 @@ import net::cookies
 import net::fetch
 import net::headers
 import net::url
-import play::syntax
 import std
 import std::math
 import std::mem
+import text::plain
 import web
 
 // Requests of pages on their way: routing, redirects and events around `net::fetch`, which knows
@@ -450,7 +450,7 @@ fn (c: mut Context)->note_no_page(record: u32, answer: fetch::Answer) {
     if r == null || r.resource_type != "document" {
         return
     }
-    let how: String = syntax::lower_case((answer.headers.get("Content-Disposition") ?? "").trim())
+    let how: String = plain::lower_case((answer.headers.get("Content-Disposition") ?? "").trim())
     let is_file: bool = how != "" && !how.starts_with("inline")
     r.is_no_page = is_file || answer.status == 204 || answer.status == 205
 }

@@ -8,7 +8,7 @@ extension CTFont: SizedFont {
     public var listName: String {
         if let file { return "\(file.postScript) \(ObjectIdentifier(file).hashValue) \(cut?.key ?? []) \(slant)" }
         if let face { return "\(face.postScript) \(slant)" }
-        return "\(system) \(cssWeight.rounded()) \(slant)"
+        return "\(system) \(cssWeight.rounded()) \(slant)" + (width == 0 ? "" : " \(width)")
     }
     public var listTitle: String { file?.postScript ?? "SFUI-Regular" }
     public func listPicture(_ text: String) -> CGRect? {
@@ -30,8 +30,7 @@ extension CTFont: SizedFont {
 
     /// How far its letters lean to the right on their way up.
     public var slant: CGFloat {
-        let leans = number((descriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any])?[kCTFontSymbolicTrait]) ?? 0
-        return matrix.c + (isSystem && UInt32(leans) & 1 != 0 ? 0.176 : 0)
+        matrix.c + (isSystem && Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0) & 1 != 0 ? 0.176 : 0)
     }
     /// The same letters without what its matrix does to them.
     public var upright: CTFont { CTFont(descriptor.matrix == nil ? descriptor : descriptor.adding([kCTFontMatrixAttribute: NSNull()]), size: size) }
@@ -58,7 +57,7 @@ extension CTFont: SizedFont {
     }
     func has(_ c: UInt32) -> Bool { file.map { $0.glyphs[c] != nil } ?? face.map { c < 0x20 || $0.advance(c) != nil } ?? true }
     private func makeFallback() -> CTFont {
-        let f = CTFont(CTFontDescriptor([kCTFontNameAttribute: isWide ? ".AppleSystemUIFontMonospaced-Regular" : ".SFUI-Regular", kCTFontTraitsAttribute: [kCTFontWeightTrait: weight]]), size: size)
+        let f = CTFont(.system(weight, mono: isWide), size: size)
         (f.isForeign, f.hasSerifs) = (true, face?.hasSerifs == true)
         return f
     }

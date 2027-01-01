@@ -67,6 +67,10 @@ pub struct Navigation {
     refusal: ?FrameLoad = null,
     // The answer was no document: the one there is stays, and the page around it waits no longer.
     fell_through: bool = false,
+    // In an app: what needs nobody outside, until the app has said that it may be shown.
+    unasked: ?LocalNavigation = null,
+    // The same for links and forms that want a window of their own.
+    wished: List<WishedWindow> = List<WishedWindow>.new(),
 }
 
 pub fn Navigation.new() Navigation {
@@ -118,6 +122,7 @@ pub struct NavigationAsk {
     // What another window had behind a `blob:` address when it sent this one there: by now the
     // address may be revoked.
     pub held: ?LocalContent = null,
+    pub cause: NavigationCause = NavigationCause.Other,
 }
 
 // ---- asking ------------------------------------------------------------------------------------------------------------
@@ -155,13 +160,14 @@ pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own Naviga
         p->go_to_fragment(mut vm, address, how.kind, id)
         return id
     }
-    if !p->may_leave(mut vm) {
+    // An app is asked first, see `go_on`.
+    if !p.options.in_app && !p->may_leave(mut vm) {
         return 0
     }
     p.navigation_scripts->clear()
     if !how.from_outside && how.stride == null && how.entry == null {
         p->cut_short(mut vm)
-        if how.text == null && !is_browsed(address.scheme()) {
+        if how.text == null && !is_browsed(address.scheme()) && !p.options.in_app {
             // For another program: the page stays. There is none here.
             p->drop_navigation()
             return 0
@@ -209,6 +215,9 @@ pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own Naviga
             }
         }
         p.navigation.pending = own pending
+        if p.options.in_app && !p.has_parent {
+            p->ask_app(how.cause, null, null)
+        }
         return id
     }
     let is_top: bool = p.frame == MAIN_FRAME
@@ -265,6 +274,10 @@ pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own Naviga
             navigation: true,
             ..
         }
+        if p.options.in_app {
+            p->ask_app(how.cause, own request, how.held)
+            return id
+        }
         p->answer_navigation_here(own request, how.held)
         return id
     }
@@ -278,6 +291,7 @@ pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own Naviga
             resource_type: "document",
             navigation: true,
             by_history: how.entry != null && how.kind != NavigationKind.Reload,
+            cause: how.cause,
             ..
         },
     )
@@ -330,16 +344,25 @@ fn (p: mut Page)->drop_navigation() {
     if pending.load != 0 && !pending.ended {
         p.io->push(IoRequest.Cancel{ id: pending.load })
     }
+    p->give_up_navigation("net::ERR_ABORTED")
+}
+
+fn (p: mut Page)->give_up_navigation(why: String) {
+    let pending: ?PendingNavigation = p.navigation.pending
+    if pending == null {
+        return
+    }
     p.events->push(
         PageEvent.NavigationFailed{
             frame: p.frame,
             navigation: pending.id,
             url: pending.address.href().clone(),
-            text: "net::ERR_ABORTED",
+            text: why.clone(),
         },
     )
     p.trail->go_back_on(pending.stride)
     p.navigation.pending = null
+    p.navigation.unasked = null
 }
 
 // Runs what a `javascript:` address says, in a task of its own, which `load` waits for. Going
@@ -412,9 +435,7 @@ fn (p: mut Page)->lets_leave(vm: mut jsvm::Vm) bool {
     if !asked || !p.input.was_touched() {
         return true
     }
-    let ask: AskFn = p.ask
-    let answer: DialogAnswer = ask(p.ask_token, DialogKind.BeforeUnload, "", "")
-    return answer.accept
+    return p->put_question(DialogKind.BeforeUnload, "", "").accept
 }
 
 // ---- the answer --------------------------------------------------------------------------------------------------------------
@@ -458,6 +479,11 @@ fn (p: mut Page)->navigation_event(event: IoEvent) bool {
 
 fn (p: mut Page)->navigation_failed(why: String) {
     if p.navigation.pending == null {
+        return
+    }
+    if p.options.in_app {
+        // No page of errors takes the place of the one that is there.
+        p->give_up_navigation(why)
         return
     }
     p.navigation.pending.ended = true
@@ -830,12 +856,19 @@ fn (p: mut Page)->arrive(vm: mut jsvm::Vm, pending: PendingNavigation, is_renewe
 
 // Scripts of the outside come before all of the document's.
 fn (p: mut Page)->run_outside_scripts(vm: mut jsvm::Vm) {
+    if p.options.in_app {
+        p->open_worlds(mut vm)
+    }
+    p->greet_app(mut vm)
     for name in p.options.exposed.clone() {
         p.expose_function(mut vm, name)
     }
     // Out of the page while they run, as they change it and compiled ones are large.
     let scripts: List<InitScript> = mem::replace(mut p.options.init_scripts, List<InitScript>.new())
     for script in scripts {
+        if script.at_end || (script.only_on_top && p.has_parent) {
+            continue
+        }
         let result: jsvm::Value!jsvm::Thrown = p->run_outside_script(mut vm, script)
         if result.error != null {
             p->report_thrown(mut vm, result.error)
@@ -845,14 +878,35 @@ fn (p: mut Page)->run_outside_scripts(vm: mut jsvm::Vm) {
     p.options.init_scripts = own scripts
 }
 
+fn (p: mut Page)->run_last_outside_scripts(vm: mut jsvm::Vm) {
+    for script in p.options.init_scripts.clone() {
+        if !script.at_end || (script.only_on_top && p.has_parent) {
+            continue
+        }
+        let result: jsvm::Value!jsvm::Thrown = p->run_outside_script(mut vm, script)
+        if result.error != null {
+            p->report_thrown(mut vm, result.error)
+        }
+        p->checkpoint(mut vm)
+    }
+}
+
 fn (p: mut Page)->run_outside_script(
     vm: mut jsvm::Vm,
     script: InitScript,
 ) jsvm::Value!jsvm::Thrown {
+    let before: u32 = vm->enter_realm(p->realm_of_world(mut vm, script.world))
+    let result: jsvm::Value!jsvm::Thrown
     if script.code != null {
-        return try vm->run_script(mut p, script.code)
+        result = vm->run_script(mut p, script.code)
+    } else {
+        result = vm->evaluate(mut p, script.source, script.url)
     }
-    return try vm->evaluate(mut p, script.source, script.url)
+    vm->enter_realm(before)
+    if result.error != null {
+        return result.error
+    }
+    return result
 }
 
 // Who the document belongs to: `about:` and `srcdoc` ones to whoever made them.
@@ -905,7 +959,7 @@ fn (p: mut Page)->follow_link(vm: mut jsvm::Vm, node: u32, event: u32) {
         target = "_blank"
     }
     let rel: String = lower_ascii(p.dom.attribute(node, names::REL) ?? "")
-    var how = NavigationAsk{ policy: p.policy_at(node), .. }
+    var how = NavigationAsk{ policy: p.policy_at(node), cause: NavigationCause.Link, .. }
     if rel.contains("noreferrer") {
         how.referrer = ""
     }
@@ -1044,6 +1098,10 @@ pub fn (p: mut Page)->go_in_target(
         && !features.contains("noreferrer")
         && (name != "_blank" || features.contains("opener"))
     )
+    if p.options.in_app {
+        p->ask_for_window(address, target, features, own how, is_known)
+        return
+    }
     p->open_tab(address, target, features, own how, is_known)
 }
 
@@ -1085,7 +1143,7 @@ fn (p: mut Page)->form_sent(vm: mut jsvm::Vm, sending: FormSending) {
     if address == null {
         return
     }
-    var how = NavigationAsk{ referrer: p.url.clone(), .. }
+    var how = NavigationAsk{ referrer: p.url.clone(), cause: NavigationCause.Form, .. }
     if sending.post {
         how.method = "POST"
         how.body = sending.body.clone()

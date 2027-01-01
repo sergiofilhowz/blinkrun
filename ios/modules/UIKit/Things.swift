@@ -6,7 +6,7 @@ import Foundation
 
 /// The kinds of `XCUIElement.ElementType` that something here is.
 @_spi(Modules) public enum Kind: UInt {
-    case other = 1, application = 2, window = 4, sheet = 5, alert = 7, button = 9, keyboard = 19, key = 20, navigationBar = 21, tabBar = 22, toolbar = 24, table = 26, collectionView = 32, slider = 33, pageIndicator = 34, progressIndicator = 35, activityIndicator = 36, segmentedControl = 37, picker = 38, pickerWheel = 39, `switch` = 40, link = 42, image = 43, searchField = 45, scrollView = 46, staticText = 48, textField = 49, secureTextField = 50, datePicker = 51, textView = 52, menuItem = 54, map = 57, popover = 18, colorWell = 67, cell = 75, stepper = 79
+    case other = 1, application = 2, window = 4, sheet = 5, alert = 7, button = 9, keyboard = 19, key = 20, navigationBar = 21, tabBar = 22, toolbar = 24, table = 26, collectionView = 32, slider = 33, pageIndicator = 34, progressIndicator = 35, activityIndicator = 36, segmentedControl = 37, picker = 38, pickerWheel = 39, `switch` = 40, link = 42, image = 43, searchField = 45, scrollView = 46, staticText = 48, textField = 49, secureTextField = 50, datePicker = 51, textView = 52, menuItem = 54, map = 57, webView = 58, popover = 18, colorWell = 67, cell = 75, stepper = 79
 }
 /// What an element says of itself only to a test.
 @_spi(Modules) public struct AskedPart {
@@ -21,6 +21,8 @@ import Foundation
     public var placeholder: String?
     /// Somebody writes in it.
     public var hasFocus = false
+    /// Something else of what has it is over its middle.
+    public var isCovered = false
     /// Where a finger goes for it, when that isn't its middle
     public var point: CGPoint?
     /// How far along it is, of a slider
@@ -52,6 +54,8 @@ final class AskedPiece: UIAccessibilityElement {
         if selected { accessibilityTraits.insert(.selected) }
     }
 }
+/// A view that SwiftUI's things are in
+@_spi(Modules) public protocol AskedHost: UIView {}
 @_spi(Modules) public enum Asked {
     /// A test asks, not somebody who hears the screen: what things are in is told too.
     @MainActor public static var isOn = false
@@ -91,6 +95,17 @@ final class AskedPiece: UIAccessibilityElement {
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
     }
+    /// As another process finds it: between a window and what fills it UIKit has two views, and SwiftUI one more.
+    func deepened() -> Thing {
+        for w in kids where w.kind == .window {
+            guard let fills = (w.who as? UIWindow)?.rootViewController?.viewIfLoaded else { continue }
+            w.kids = w.kids.map { k in
+                guard k.who === fills, k.kind == .other else { return k }
+                return (0..<(fills is any AskedHost ? 3 : 2)).reduce(k) { t, _ in let o = Thing(fills); (o.frame, o.kids) = (w.frame, [t]); return o }
+            }
+        }
+        return self
+    }
     /// A row by itself, in its own room
     static func told(of c: UITableViewCell) -> Thing {
         ground = c
@@ -105,9 +120,23 @@ final class AskedPiece: UIAccessibilityElement {
         let t = Thing(UIApplication.shared)
         (t.kind, t.frame, t.label) = (.application, UIScreen.main.bounds, " ")
         t.kids = Board.pane.map { of($0, true) } ?? []
+        // What keeps the camera and the like has its own names for what it asks, and each of its buttons has another one in it.
+        if let name = Board.service {
+            func go(_ t: Thing) {
+                if t.kind == .alert { t.identifier = name + "-alert" }
+                guard t.kind == .button else { return t.kids.forEach(go) }
+                t.identifier = answer(t.label)
+                let inner = Thing(t.who)
+                (inner.kind, inner.identifier, inner.label, inner.frame) = (t.kind, t.identifier, t.label, t.frame)
+                t.kids = [inner]
+            }
+            go(t)
+        }
         return t
     }
     private static func inWindow(_ o: NSObject) -> CGRect { let c = ((o as? UIAccessibilityElement)?.accessibilityContainer as? UIView)?.window?.frame.origin ?? .zero; return o.accessibilityFrame.offsetBy(dx: -c.x, dy: -c.y) }
+    /// What one of its buttons is found by
+    private static func answer(_ title: String) -> String { Board.service.map { $0 + (title == "Don’t Allow" ? "-deny-button" : "-allow-button") } ?? title }
     private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 || Menus.took($0) } == true }
     /// It, or what is in it where it is nothing by itself.
     private static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
@@ -130,7 +159,7 @@ final class AskedPiece: UIAccessibilityElement {
         case let f as UITextField where f.isSecureTextEntry: (t.placeholder, t.hasFocus, t.label) = (f.placeholder ?? f.attributedPlaceholder?.string, f.isFirstResponder, ""); t.value = (f.text ?? "").isEmpty ? nil : String(repeating: "•", count: f.text!.count)
         case is UISearchTextField: break
         case let f as UITextField: (t.placeholder, t.hasFocus) = (f.placeholder ?? f.attributedPlaceholder?.string, f.isFirstResponder); if (f.text ?? "").isEmpty { t.value = nil }; if t.label == t.placeholder || t.label == f.text { t.label = "" }
-        case let i as UIImageView: if let n = i.image?.symbolName { if t.identifier.isEmpty { t.identifier = Symbol(n).title }; if t.label.isEmpty { t.label = SymbolWords.low(n) } } else if t.identifier.isEmpty, let n = i.image?.named { t.identifier = n.name }
+        case let i as UIImageView: if t.identifier.isEmpty { t.identifier = i.image?.accessibilityIdentifier ?? "" }; if t.label.isEmpty { t.label = i.image?.accessibilityLabel ?? "" }
         case let a as UITextView: t.hasFocus = a.isFirstResponder; if a.isField { if a.text.isEmpty { t.placeholder = t.label }; t.label = "" } else if t.label == a.text { t.label = "" }; if t.value == nil, !a.text.isEmpty { t.value = a.text }
         case let l as UITableView: if t.label.isEmpty, l.isBare { t.label = "Empty list" }
         default: break
@@ -218,18 +247,19 @@ final class AskedPiece: UIAccessibilityElement {
 
     private var own: UIView? { who as? UIView ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView }
     private var sizes: UITraitCollection { own?.traitCollection ?? UIScreen.main.traitCollection }
-    /// What lies over it and waits for an answer: whose it is, its name, and the answer that only makes it go.
+    /// What lies over it and waits for an answer: whose it is, its name, and the answer that only makes it go, by its identifier where it has one.
     var over: String {
-        if let q = Board.question { return ["board", q.title ?? "", q.leaves?.title ?? ""].joined(separator: "\u{1F}") }
+        func words(_ whose: String, _ q: UIAlertController, _ id: String) -> String { let a = q.leaves, t = a?.title ?? ""; return [whose, id, q.title ?? "", whose == "board" ? Self.answer(t) : t, a?.style == .cancel ? "no" : ""].joined(separator: "\u{1F}") }
+        if let q = Board.question { return words("board", q, Board.service.map { $0 + "-alert" } ?? "") }
         for w in UIWindow.seen.reversed() {
             guard let s = w.subviews.last(where: { ($0 as? Stage)?.way == .question }) as? Stage, let q = s.shown as? UIAlertController, q.preferredStyle == .alert else { continue }
-            return own?.isDescendant(of: s) == true ? "" : ["alert", q.title ?? "", q.leaves?.title ?? ""].joined(separator: "\u{1F}")
+            return own?.isDescendant(of: s) == true ? "" : words("alert", q, q.view.accessibilityIdentifier ?? "")
         }
         return ""
     }
     func write(_ depth: Int, _ out: inout [UInt8], _ all: inout [Thing]) {
         all.append(self)
-        func n(_ v: CGFloat) -> String { "\(Double((v * 1000).rounded() / 1000))" }
+        func n(_ v: CGFloat) -> String { "\(Double(v))" }
         let marks = (isEnabled ? 1 : 0) | (isSelected ? 2 : 0) | (hasFocus ? 4 : 0)
         let words = ["\(depth)", "\(kind.rawValue)", "\(marks)", n(frame.minX), n(frame.minY), n(frame.width), n(frame.height), identifier, label, title, value.map { "s" + $0 } ?? "", placeholder.map { "s" + $0 } ?? "", "\(sizes.horizontalSizeClass.rawValue * 10 + sizes.verticalSizeClass.rawValue)"]
         out += Array(words.joined(separator: "\u{1F}").utf8)
@@ -238,7 +268,7 @@ final class AskedPiece: UIAccessibilityElement {
     }
     /// Where a finger would be on it: its middle, or what shows of it.
     func hit() -> CGPoint? {
-        if who is FarRow { return nil }
+        if who is FarRow || part?.isCovered == true { return nil }
         if let p = part?.point { return CGPoint(x: p.x + corner.x, y: p.y + corner.y) }
         let whole = UIScreen.main.bounds
         var seen = frame.intersection(whole)

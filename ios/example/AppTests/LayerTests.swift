@@ -174,6 +174,38 @@ import XCTest
         check(p, 15, 50, [255, 255, 255])
         check(p, 20, 50, [255, 51, 51], "one that fades")
         check(p, 35, 46, [255, 153, 153], "one that grows")
+        // One that begins later gives off the first at once. With the end of one all are gone, unless it is to be filled.
+        p = shot { _, c in c.beginTime = 0.5 }
+        for x in [CGFloat(30), 50, 70] { check(p, x, 50, [255, 0, 0], "a later one") }
+        check(p, 40, 50, [255, 255, 255])
+        p = shot { _, c in c.duration = 2.5 }
+        for x in [CGFloat(20), 40, 60] { check(p, x, 50, [255, 255, 255], "after the end") }
+        p = shot { _, c in (c.duration, c.fillMode) = (2.5, .forwards) }
+        for x in [CGFloat(40), 60] { check(p, x, 50, [255, 0, 0], "one that stays") }
+        check(p, 20, 50, [255, 255, 255], "one that isn't born any more")
+        // At the very end none is born, and none when it goes on once more.
+        p = shot { _, c in (c.duration, c.repeatCount) = (2, 3) }
+        check(p, 60, 50, [255, 0, 0], "the first")
+        for x in [CGFloat(20), 40] { check(p, x, 50, [255, 255, 255], "one that comes too late") }
+        // Twice as fast they come and go twice as often, and move as ever.
+        p = shot { _, c in (c.speed, c.lifetime) = (2, 2) }
+        check(p, 20, 50, [255, 0, 0], "one of many")
+        check(p, 30, 50, [255, 255, 255], "one that lived half as long")
+        // What another gives off begins where that is by then.
+        p = shot { _, c in
+            let k = CAEmitterCell()
+            (k.contents, k.contentsScale, k.birthRate, k.lifetime, k.beginTime, k.duration, k.velocity, k.emissionLongitude) = (dot.cgImage, dot.scale, 10, 10, 0.5, 0.05, 20, .pi / 2)
+            (c.birthRate, c.duration, c.fillMode, c.emitterCells) = (1, 1.5, .forwards, [k])
+        }
+        check(p, 20, 90, [255, 0, 0], "one of a particle")
+        // Away from the sides of its shape, or along them.
+        for (way, at) in [(CGFloat(0), CGPoint(x: 50, y: 20)), (.pi / 2, CGPoint(x: 80, y: 50))] {
+            p = shot { l, c in
+                (l.emitterPosition, l.emitterShape, l.emitterMode, l.emitterSize) = (CGPoint(x: 50, y: 50), .line, .surface, .zero)
+                (l.timeOffset, c.velocity, c.emissionLongitude) = (1.5, 60, way)
+            }
+            check(p, at.x, at.y, [255, 0, 0], "one from a line")
+        }
         // By the name of its cell.
         let l = CAEmitterLayer(), c = CAEmitterCell()
         c.name = "snow"
@@ -181,6 +213,25 @@ import XCTest
         l.setValue(7, forKeyPath: "emitterCells.snow.birthRate")
         XCTAssertEqual(c.birthRate, 7)
         XCTAssertEqual(l.value(forKeyPath: "emitterCells.snow.birthRate") as? Float, 7)
+    }
+    /// A layer whose time is over isn't there any more, and one whose time is to come not yet.
+    func testLayersHaveTheirTime() {
+        func shot(_ how: (CALayer) -> Void) -> [Int] {
+            picture { all in
+                let l = CALayer()
+                (l.frame, l.backgroundColor) = (all.bounds, UIColor.red.cgColor)
+                how(l)
+                all.addSublayer(l)
+            }.at(50, 50).prefix(3).map(Int.init)
+        }
+        let now = CACurrentMediaTime(), red = [255, 0, 0], none = [255, 255, 255]
+        XCTAssertEqual(CALayer().duration, .infinity)
+        XCTAssertEqual(shot { $0.beginTime = now - 5 }, red)
+        XCTAssertEqual(shot { ($0.beginTime, $0.duration) = (now - 5, 2) }, none)
+        XCTAssertEqual(shot { ($0.beginTime, $0.duration, $0.fillMode) = (now - 5, 2, .forwards) }, red)
+        XCTAssertEqual(shot { ($0.beginTime, $0.duration) = (now - 5, 20) }, red)
+        XCTAssertEqual(shot { $0.beginTime = now + 50 }, none)
+        XCTAssertEqual(shot { ($0.beginTime, $0.fillMode) = (now + 50, .backwards) }, red)
     }
     /// The same seed gives the same picture, whenever it is asked for.
     func testChanceIsTheSameEachTime() {

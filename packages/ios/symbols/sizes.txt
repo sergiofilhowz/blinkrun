@@ -4,620 +4,620 @@
 // more: how much more is free at the left than the law says, in the small scale in the thinnest, the usual and the boldest weight, then in the
 // large one, and the same of the right; then how much sticks out at the left and at the right of what it is lined up by, in the usual, the
 // thinnest and the boldest weight. Below the numbers are the symbols that measure this, each with the year since when it is there, and whether
-// it is turned over where words go from right to left; after a # its ranks, a letter for the colour that each has by itself (- for the one it
+// it is turned over where words go from right to left, and whether a variable value lights steps of it or is drawn as a part of a line; after a # its ranks, a letter for the colour that each has by itself (- for the one it
 // is given, . for a rank that it hasn't), and a fourth one for the sign in a badge. After an @ is how far what is covered stays away from the
 // outline's left, top, right and bottom, in 300ths of the letters' size, in the thinnest, the usual and the boldest weight, if that is more than 1:
 // an outline has room in it for what is cut out around a badge or a stroke. At the end are names of before, and those that they have now.
 29881 29862 4353 2617 2617 28390 28372 3607 2617 2616 31994 31992 5418 2617 2618
- 0.circle 2019 #--
- 0.circle.ar 2022.1 #--
+ 0.circle 2019 drawn #--
+ 0.circle.ar 2022.1 drawn #--
  0.circle.fill 2019 #w.-
  0.circle.fill.ar 2022.1 #w.-
  0.circle.fill.hi 2023.2 #w.-
- 0.circle.hi 2023.2 #--
- 00.circle 2019 #--
- 00.circle.ar 2023.2 #--
+ 0.circle.hi 2023.2 drawn #--
+ 00.circle 2019 drawn #--
+ 00.circle.ar 2023.2 drawn #--
  00.circle.fill 2019 #w.-
  00.circle.fill.ar 2023.2 #w.-
  00.circle.fill.hi 2023.2 #w.-
- 00.circle.hi 2023.2 #--
- 01.circle 2019 #--
- 01.circle.ar 2023.2 #--
+ 00.circle.hi 2023.2 drawn #--
+ 01.circle 2019 drawn #--
+ 01.circle.ar 2023.2 drawn #--
  01.circle.fill 2019 #w.-
  01.circle.fill.ar 2023.2 #w.-
  01.circle.fill.hi 2023.2 #w.-
- 01.circle.hi 2023.2 #--
- 02.circle 2019 #--
- 02.circle.ar 2023.2 #--
+ 01.circle.hi 2023.2 drawn #--
+ 02.circle 2019 drawn #--
+ 02.circle.ar 2023.2 drawn #--
  02.circle.fill 2019 #w.-
  02.circle.fill.ar 2023.2 #w.-
  02.circle.fill.hi 2023.2 #w.-
- 02.circle.hi 2023.2 #--
- 03.circle 2019 #--
- 03.circle.ar 2023.2 #--
+ 02.circle.hi 2023.2 drawn #--
+ 03.circle 2019 drawn #--
+ 03.circle.ar 2023.2 drawn #--
  03.circle.fill.ar 2023.2 #w.-
  03.circle.fill.hi 2023.2 #w.-
- 03.circle.hi 2023.2 #--
- 04.circle 2019 #--
- 04.circle.ar 2023.2 #--
+ 03.circle.hi 2023.2 drawn #--
+ 04.circle 2019 drawn #--
+ 04.circle.ar 2023.2 drawn #--
  04.circle.fill 2019 #w.-
  04.circle.fill.ar 2023.2 #w.-
  04.circle.fill.hi 2023.2 #w.-
- 04.circle.hi 2023.2 #--
- 05.circle 2019 #--
- 05.circle.ar 2023.2 #--
+ 04.circle.hi 2023.2 drawn #--
+ 05.circle 2019 drawn #--
+ 05.circle.ar 2023.2 drawn #--
  05.circle.fill 2019 #w.-
  05.circle.fill.ar 2023.2 #w.-
  05.circle.fill.hi 2023.2 #w.-
- 05.circle.hi 2023.2 #--
- 06.circle 2019 #--
- 06.circle.ar 2023.2 #--
+ 05.circle.hi 2023.2 drawn #--
+ 06.circle 2019 drawn #--
+ 06.circle.ar 2023.2 drawn #--
  06.circle.fill 2019 #w.-
  06.circle.fill.ar 2023.2 #w.-
  06.circle.fill.hi 2023.2 #w.-
- 06.circle.hi 2023.2 #--
- 07.circle 2019 #--
- 07.circle.ar 2023.2 #--
+ 06.circle.hi 2023.2 drawn #--
+ 07.circle 2019 drawn #--
+ 07.circle.ar 2023.2 drawn #--
  07.circle.fill.ar 2023.2 #w.-
  07.circle.fill.hi 2023.2 #w.-
- 07.circle.hi 2023.2 #--
- 08.circle 2019 #--
- 08.circle.ar 2023.2 #--
+ 07.circle.hi 2023.2 drawn #--
+ 08.circle 2019 drawn #--
+ 08.circle.ar 2023.2 drawn #--
  08.circle.fill 2019 #w.-
  08.circle.fill.ar 2023.2 #w.-
  08.circle.fill.hi 2023.2 #w.-
- 08.circle.hi 2023.2 #--
- 09.circle 2019 #--
- 09.circle.ar 2023.2 #--
+ 08.circle.hi 2023.2 drawn #--
+ 09.circle 2019 drawn #--
+ 09.circle.ar 2023.2 drawn #--
  09.circle.fill 2019 #w.-
  09.circle.fill.ar 2023.2 #w.-
  09.circle.fill.hi 2023.2 #w.-
- 09.circle.hi 2023.2 #--
- 1.circle 2019 #--
- 1.circle.ar 2022.1 #--
+ 09.circle.hi 2023.2 drawn #--
+ 1.circle 2019 drawn #--
+ 1.circle.ar 2022.1 drawn #--
  1.circle.fill 2019 #w.-
  1.circle.fill.ar 2022.1 #w.-
  1.circle.fill.hi 2023.2 #w.-
- 1.circle.hi 2023.2 #--
- 10.circle 2019 #--
- 10.circle.ar 2023.2 #--
+ 1.circle.hi 2023.2 drawn #--
+ 10.circle 2019 drawn #--
+ 10.circle.ar 2023.2 drawn #--
  10.circle.fill 2019 #w.-
  10.circle.fill.ar 2023.2 #w.-
  10.circle.fill.hi 2023.2 #w.-
- 10.circle.hi 2023.2 #--
- 11.circle 2019 #--
- 11.circle.ar 2023.2 #--
+ 10.circle.hi 2023.2 drawn #--
+ 11.circle 2019 drawn #--
+ 11.circle.ar 2023.2 drawn #--
  11.circle.fill 2019 #w.-
  11.circle.fill.ar 2023.2 #w.-
  11.circle.fill.hi 2023.2 #w.-
- 11.circle.hi 2023.2 #--
- 12.circle 2019 #--
- 12.circle.ar 2023.2 #--
+ 11.circle.hi 2023.2 drawn #--
+ 12.circle 2019 drawn #--
+ 12.circle.ar 2023.2 drawn #--
  12.circle.fill 2019 #w.-
  12.circle.fill.ar 2023.2 #w.-
  12.circle.fill.hi 2023.2 #w.-
- 12.circle.hi 2023.2 #--
- 13.circle 2019 #--
- 13.circle.ar 2023.2 #--
+ 12.circle.hi 2023.2 drawn #--
+ 13.circle 2019 drawn #--
+ 13.circle.ar 2023.2 drawn #--
  13.circle.fill 2019 #w.-
  13.circle.fill.ar 2023.2 #w.-
  13.circle.fill.hi 2023.2 #w.-
- 13.circle.hi 2023.2 #--
- 14.circle 2019 #--
- 14.circle.ar 2023.2 #--
+ 13.circle.hi 2023.2 drawn #--
+ 14.circle 2019 drawn #--
+ 14.circle.ar 2023.2 drawn #--
  14.circle.fill 2019 #w.-
  14.circle.fill.ar 2023.2 #w.-
  14.circle.fill.hi 2023.2 #w.-
- 14.circle.hi 2023.2 #--
- 15.circle 2019 #--
- 15.circle.ar 2023.2 #--
+ 14.circle.hi 2023.2 drawn #--
+ 15.circle 2019 drawn #--
+ 15.circle.ar 2023.2 drawn #--
  15.circle.fill 2019 #w.-
  15.circle.fill.ar 2023.2 #w.-
  15.circle.fill.hi 2023.2 #w.-
- 15.circle.hi 2023.2 #--
- 16.circle 2019 #--
- 16.circle.ar 2023.2 #--
+ 15.circle.hi 2023.2 drawn #--
+ 16.circle 2019 drawn #--
+ 16.circle.ar 2023.2 drawn #--
  16.circle.fill 2019 #w.-
  16.circle.fill.ar 2023.2 #w.-
  16.circle.fill.hi 2023.2 #w.-
- 16.circle.hi 2023.2 #--
- 17.circle 2019 #--
- 17.circle.ar 2023.2 #--
+ 16.circle.hi 2023.2 drawn #--
+ 17.circle 2019 drawn #--
+ 17.circle.ar 2023.2 drawn #--
  17.circle.fill 2019 #w.-
  17.circle.fill.ar 2023.2 #w.-
  17.circle.fill.hi 2023.2 #w.-
- 17.circle.hi 2023.2 #--
- 18.circle 2019 #--
- 18.circle.ar 2023.2 #--
+ 17.circle.hi 2023.2 drawn #--
+ 18.circle 2019 drawn #--
+ 18.circle.ar 2023.2 drawn #--
  18.circle.fill 2019 #w.-
  18.circle.fill.ar 2023.2 #w.-
  18.circle.fill.hi 2023.2 #w.-
- 18.circle.hi 2023.2 #--
- 19.circle 2019 #--
- 19.circle.ar 2023.2 #--
+ 18.circle.hi 2023.2 drawn #--
+ 19.circle 2019 drawn #--
+ 19.circle.ar 2023.2 drawn #--
  19.circle.fill 2019 #w.-
  19.circle.fill.ar 2023.2 #w.-
  19.circle.fill.hi 2023.2 #w.-
- 19.circle.hi 2023.2 #--
- 2.circle 2019 #--
- 2.circle.ar 2022.1 #--
+ 19.circle.hi 2023.2 drawn #--
+ 2.circle 2019 drawn #--
+ 2.circle.ar 2022.1 drawn #--
  2.circle.fill 2019 #w.-
  2.circle.fill.ar 2022.1 #w.-
  2.circle.fill.hi 2023.2 #w.-
- 2.circle.hi 2023.2 #--
- 20.circle 2019 #--
- 20.circle.ar 2023.2 #--
+ 2.circle.hi 2023.2 drawn #--
+ 20.circle 2019 drawn #--
+ 20.circle.ar 2023.2 drawn #--
  20.circle.fill 2019 #w.-
  20.circle.fill.ar 2023.2 #w.-
  20.circle.fill.hi 2023.2 #w.-
- 20.circle.hi 2023.2 #--
- 21.circle 2019 #--
- 21.circle.ar 2023.2 #--
+ 20.circle.hi 2023.2 drawn #--
+ 21.circle 2019 drawn #--
+ 21.circle.ar 2023.2 drawn #--
  21.circle.fill 2019 #w.-
  21.circle.fill.ar 2023.2 #w.-
  21.circle.fill.hi 2023.2 #w.-
- 21.circle.hi 2023.2 #--
- 22.circle 2019 #--
- 22.circle.ar 2023.2 #--
+ 21.circle.hi 2023.2 drawn #--
+ 22.circle 2019 drawn #--
+ 22.circle.ar 2023.2 drawn #--
  22.circle.fill 2019 #w.-
  22.circle.fill.ar 2023.2 #w.-
  22.circle.fill.hi 2023.2 #w.-
- 22.circle.hi 2023.2 #--
- 23.circle 2019 #--
- 23.circle.ar 2023.2 #--
+ 22.circle.hi 2023.2 drawn #--
+ 23.circle 2019 drawn #--
+ 23.circle.ar 2023.2 drawn #--
  23.circle.fill 2019 #w.-
  23.circle.fill.ar 2023.2 #w.-
  23.circle.fill.hi 2023.2 #w.-
- 23.circle.hi 2023.2 #--
- 24.circle 2019 #--
- 24.circle.ar 2023.2 #--
+ 23.circle.hi 2023.2 drawn #--
+ 24.circle 2019 drawn #--
+ 24.circle.ar 2023.2 drawn #--
  24.circle.fill 2019 #w.-
  24.circle.fill.ar 2023.2 #w.-
  24.circle.fill.hi 2023.2 #w.-
- 24.circle.hi 2023.2 #--
- 25.circle 2019 #--
- 25.circle.ar 2023.2 #--
+ 24.circle.hi 2023.2 drawn #--
+ 25.circle 2019 drawn #--
+ 25.circle.ar 2023.2 drawn #--
  25.circle.fill 2019 #w.-
  25.circle.fill.ar 2023.2 #w.-
  25.circle.fill.hi 2023.2 #w.-
- 25.circle.hi 2023.2 #--
- 26.circle 2019 #--
- 26.circle.ar 2023.2 #--
+ 25.circle.hi 2023.2 drawn #--
+ 26.circle 2019 drawn #--
+ 26.circle.ar 2023.2 drawn #--
  26.circle.fill 2019 #w.-
  26.circle.fill.ar 2023.2 #w.-
  26.circle.fill.hi 2023.2 #w.-
- 26.circle.hi 2023.2 #--
- 27.circle 2019 #--
- 27.circle.ar 2023.2 #--
+ 26.circle.hi 2023.2 drawn #--
+ 27.circle 2019 drawn #--
+ 27.circle.ar 2023.2 drawn #--
  27.circle.fill.ar 2023.2 #w.-
  27.circle.fill.hi 2023.2 #w.-
- 27.circle.hi 2023.2 #--
- 28.circle 2019 #--
- 28.circle.ar 2023.2 #--
+ 27.circle.hi 2023.2 drawn #--
+ 28.circle 2019 drawn #--
+ 28.circle.ar 2023.2 drawn #--
  28.circle.fill 2019 #w.-
  28.circle.fill.ar 2023.2 #w.-
  28.circle.fill.hi 2023.2 #w.-
- 28.circle.hi 2023.2 #--
- 29.circle 2019 #--
- 29.circle.ar 2023.2 #--
+ 28.circle.hi 2023.2 drawn #--
+ 29.circle 2019 drawn #--
+ 29.circle.ar 2023.2 drawn #--
  29.circle.fill 2019 #w.-
  29.circle.fill.ar 2023.2 #w.-
  29.circle.fill.hi 2023.2 #w.-
- 29.circle.hi 2023.2 #--
- 2h.circle 2023 #--
+ 29.circle.hi 2023.2 drawn #--
+ 2h.circle 2023 drawn #--
  2h.circle.fill 2023 #w.-
- 3.circle.ar 2022.1 #--
+ 3.circle.ar 2022.1 drawn #--
  3.circle.fill 2019 #w.-
  3.circle.fill.ar 2022.1 #w.-
  3.circle.fill.hi 2023.2 #w.-
- 3.circle.hi 2023.2 #--
- 30.circle 2019 #--
- 30.circle.ar 2023.2 #--
+ 3.circle.hi 2023.2 drawn #--
+ 30.circle 2019 drawn #--
+ 30.circle.ar 2023.2 drawn #--
  30.circle.fill 2019 #w.-
  30.circle.fill.ar 2023.2 #w.-
  30.circle.fill.hi 2023.2 #w.-
- 30.circle.hi 2023.2 #--
- 31.circle 2019 #--
- 31.circle.ar 2023.2 #--
+ 30.circle.hi 2023.2 drawn #--
+ 31.circle 2019 drawn #--
+ 31.circle.ar 2023.2 drawn #--
  31.circle.fill 2019 #w.-
  31.circle.fill.ar 2023.2 #w.-
  31.circle.fill.hi 2023.2 #w.-
- 31.circle.hi 2023.2 #--
- 32.circle 2019 #--
- 32.circle.ar 2023.2 #--
+ 31.circle.hi 2023.2 drawn #--
+ 32.circle 2019 drawn #--
+ 32.circle.ar 2023.2 drawn #--
  32.circle.fill 2019 #w.-
  32.circle.fill.ar 2023.2 #w.-
  32.circle.fill.hi 2023.2 #w.-
- 32.circle.hi 2023.2 #--
- 33.circle 2019 #--
- 33.circle.ar 2023.2 #--
+ 32.circle.hi 2023.2 drawn #--
+ 33.circle 2019 drawn #--
+ 33.circle.ar 2023.2 drawn #--
  33.circle.fill 2019 #w.-
  33.circle.fill.ar 2023.2 #w.-
  33.circle.fill.hi 2023.2 #w.-
- 33.circle.hi 2023.2 #--
- 34.circle 2019 #--
- 34.circle.ar 2023.2 #--
+ 33.circle.hi 2023.2 drawn #--
+ 34.circle 2019 drawn #--
+ 34.circle.ar 2023.2 drawn #--
  34.circle.fill 2019 #w.-
  34.circle.fill.ar 2023.2 #w.-
  34.circle.fill.hi 2023.2 #w.-
- 34.circle.hi 2023.2 #--
- 35.circle 2019 #--
- 35.circle.ar 2023.2 #--
+ 34.circle.hi 2023.2 drawn #--
+ 35.circle 2019 drawn #--
+ 35.circle.ar 2023.2 drawn #--
  35.circle.fill 2019 #w.-
  35.circle.fill.ar 2023.2 #w.-
  35.circle.fill.hi 2023.2 #w.-
- 35.circle.hi 2023.2 #--
- 36.circle 2019 #--
- 36.circle.ar 2023.2 #--
+ 35.circle.hi 2023.2 drawn #--
+ 36.circle 2019 drawn #--
+ 36.circle.ar 2023.2 drawn #--
  36.circle.fill 2019 #w.-
  36.circle.fill.ar 2023.2 #w.-
  36.circle.fill.hi 2023.2 #w.-
- 36.circle.hi 2023.2 #--
- 37.circle 2019 #--
- 37.circle.ar 2023.2 #--
+ 36.circle.hi 2023.2 drawn #--
+ 37.circle 2019 drawn #--
+ 37.circle.ar 2023.2 drawn #--
  37.circle.fill 2019 #w.-
  37.circle.fill.ar 2023.2 #w.-
  37.circle.fill.hi 2023.2 #w.-
- 37.circle.hi 2023.2 #--
- 38.circle 2019 #--
- 38.circle.ar 2023.2 #--
+ 37.circle.hi 2023.2 drawn #--
+ 38.circle 2019 drawn #--
+ 38.circle.ar 2023.2 drawn #--
  38.circle.fill 2019 #w.-
  38.circle.fill.ar 2023.2 #w.-
  38.circle.fill.hi 2023.2 #w.-
- 38.circle.hi 2023.2 #--
- 39.circle 2019 #--
- 39.circle.ar 2023.2 #--
+ 38.circle.hi 2023.2 drawn #--
+ 39.circle 2019 drawn #--
+ 39.circle.ar 2023.2 drawn #--
  39.circle.fill 2019 #w.-
  39.circle.fill.ar 2023.2 #w.-
  39.circle.fill.hi 2023.2 #w.-
- 39.circle.hi 2023.2 #--
- 4.alt.circle 2019 #--
+ 39.circle.hi 2023.2 drawn #--
+ 4.alt.circle 2019 drawn #--
  4.alt.circle.fill 2019 #w.-
- 4.circle 2019 #--
- 4.circle.ar 2022.1 #--
+ 4.circle 2019 drawn #--
+ 4.circle.ar 2022.1 drawn #--
  4.circle.fill 2019 #w.-
  4.circle.fill.ar 2022.1 #w.-
  4.circle.fill.hi 2023.2 #w.-
- 4.circle.hi 2023.2 #--
- 40.circle 2019 #--
- 40.circle.ar 2023.2 #--
+ 4.circle.hi 2023.2 drawn #--
+ 40.circle 2019 drawn #--
+ 40.circle.ar 2023.2 drawn #--
  40.circle.fill 2019 #w.-
  40.circle.fill.ar 2023.2 #w.-
  40.circle.fill.hi 2023.2 #w.-
- 40.circle.hi 2023.2 #--
- 41.circle 2019 #--
- 41.circle.ar 2023.2 #--
+ 40.circle.hi 2023.2 drawn #--
+ 41.circle 2019 drawn #--
+ 41.circle.ar 2023.2 drawn #--
  41.circle.fill 2019 #w.-
  41.circle.fill.ar 2023.2 #w.-
  41.circle.fill.hi 2023.2 #w.-
- 41.circle.hi 2023.2 #--
- 42.circle 2019 #--
- 42.circle.ar 2023.2 #--
+ 41.circle.hi 2023.2 drawn #--
+ 42.circle 2019 drawn #--
+ 42.circle.ar 2023.2 drawn #--
  42.circle.fill 2019 #w.-
  42.circle.fill.ar 2023.2 #w.-
  42.circle.fill.hi 2023.2 #w.-
- 42.circle.hi 2023.2 #--
- 43.circle 2019 #--
- 43.circle.ar 2023.2 #--
+ 42.circle.hi 2023.2 drawn #--
+ 43.circle 2019 drawn #--
+ 43.circle.ar 2023.2 drawn #--
  43.circle.fill 2019 #w.-
  43.circle.fill.ar 2023.2 #w.-
  43.circle.fill.hi 2023.2 #w.-
- 43.circle.hi 2023.2 #--
- 44.circle 2019 #--
- 44.circle.ar 2023.2 #--
+ 43.circle.hi 2023.2 drawn #--
+ 44.circle 2019 drawn #--
+ 44.circle.ar 2023.2 drawn #--
  44.circle.fill 2019 #w.-
  44.circle.fill.ar 2023.2 #w.-
  44.circle.fill.hi 2023.2 #w.-
- 44.circle.hi 2023.2 #--
- 45.circle 2019 #--
- 45.circle.ar 2023.2 #--
+ 44.circle.hi 2023.2 drawn #--
+ 45.circle 2019 drawn #--
+ 45.circle.ar 2023.2 drawn #--
  45.circle.fill 2019 #w.-
  45.circle.fill.ar 2023.2 #w.-
  45.circle.fill.hi 2023.2 #w.-
- 45.circle.hi 2023.2 #--
- 46.circle 2019 #--
- 46.circle.ar 2023.2 #--
+ 45.circle.hi 2023.2 drawn #--
+ 46.circle 2019 drawn #--
+ 46.circle.ar 2023.2 drawn #--
  46.circle.fill 2019 #w.-
  46.circle.fill.ar 2023.2 #w.-
  46.circle.fill.hi 2023.2 #w.-
- 46.circle.hi 2023.2 #--
- 47.circle 2019 #--
- 47.circle.ar 2023.2 #--
+ 46.circle.hi 2023.2 drawn #--
+ 47.circle 2019 drawn #--
+ 47.circle.ar 2023.2 drawn #--
  47.circle.fill 2019 #w.-
  47.circle.fill.ar 2023.2 #w.-
  47.circle.fill.hi 2023.2 #w.-
- 47.circle.hi 2023.2 #--
- 48.circle 2019 #--
- 48.circle.ar 2023.2 #--
+ 47.circle.hi 2023.2 drawn #--
+ 48.circle 2019 drawn #--
+ 48.circle.ar 2023.2 drawn #--
  48.circle.fill 2019 #w.-
  48.circle.fill.ar 2023.2 #w.-
  48.circle.fill.hi 2023.2 #w.-
- 48.circle.hi 2023.2 #--
- 49.circle 2019 #--
- 49.circle.ar 2023.2 #--
+ 48.circle.hi 2023.2 drawn #--
+ 49.circle 2019 drawn #--
+ 49.circle.ar 2023.2 drawn #--
  49.circle.fill 2019 #w.-
  49.circle.fill.ar 2023.2 #w.-
  49.circle.fill.hi 2023.2 #w.-
- 49.circle.hi 2023.2 #--
- 4a.circle 2023 #--
+ 49.circle.hi 2023.2 drawn #--
+ 4a.circle 2023 drawn #--
  4a.circle.fill 2023 #w.-
- 4h.circle 2023 #--
+ 4h.circle 2023 drawn #--
  4h.circle.fill 2023 #w.-
- 4l.circle 2023 #--
+ 4l.circle 2023 drawn #--
  4l.circle.fill 2023 #w.-
- 5.circle 2019 #--
- 5.circle.ar 2022.1 #--
+ 5.circle 2019 drawn #--
+ 5.circle.ar 2022.1 drawn #--
  5.circle.fill 2019 #w.-
  5.circle.fill.ar 2022.1 #w.-
  5.circle.fill.hi 2023.2 #w.-
- 5.circle.hi 2023.2 #--
- 50.circle 2019 #--
- 50.circle.ar 2023.2 #--
+ 5.circle.hi 2023.2 drawn #--
+ 50.circle 2019 drawn #--
+ 50.circle.ar 2023.2 drawn #--
  50.circle.fill 2019 #w.-
  50.circle.fill.ar 2023.2 #w.-
  50.circle.fill.hi 2023.2 #w.-
- 50.circle.hi 2023.2 #--
- 6.alt.circle 2019 #--
+ 50.circle.hi 2023.2 drawn #--
+ 6.alt.circle 2019 drawn #--
  6.alt.circle.fill 2019 #w.-
- 6.circle 2019 #--
- 6.circle.ar 2022.1 #--
+ 6.circle 2019 drawn #--
+ 6.circle.ar 2022.1 drawn #--
  6.circle.fill 2019 #w.-
  6.circle.fill.ar 2022.1 #w.-
  6.circle.fill.hi 2023.2 #w.-
- 6.circle.hi 2023.2 #--
- 7.circle 2019 #--
- 7.circle.ar 2022.1 #--
+ 6.circle.hi 2023.2 drawn #--
+ 7.circle 2019 drawn #--
+ 7.circle.ar 2022.1 drawn #--
  7.circle.fill 2019 #w.-
  7.circle.fill.ar 2022.1 #w.-
  7.circle.fill.hi 2023.2 #w.-
- 7.circle.hi 2023.2 #--
- 8.circle 2019 #--
- 8.circle.ar 2022.1 #--
+ 7.circle.hi 2023.2 drawn #--
+ 8.circle 2019 drawn #--
+ 8.circle.ar 2022.1 drawn #--
  8.circle.fill 2019 #w.-
  8.circle.fill.ar 2022.1 #w.-
  8.circle.fill.hi 2023.2 #w.-
- 8.circle.hi 2023.2 #--
- 9.alt.circle 2019 #--
+ 8.circle.hi 2023.2 drawn #--
+ 9.alt.circle 2019 drawn #--
  9.alt.circle.fill 2019 #w.-
- 9.circle 2019 #--
- 9.circle.ar 2022.1 #--
+ 9.circle 2019 drawn #--
+ 9.circle.ar 2022.1 drawn #--
  9.circle.fill 2019 #w.-
  9.circle.fill.ar 2022.1 #w.-
  9.circle.fill.hi 2023.2 #w.-
- 9.circle.hi 2023.2 #--
- a.circle 2019 #--
+ 9.circle.hi 2023.2 drawn #--
+ a.circle 2019 drawn #--
  a.circle.fill 2019 #w.-
- abs.circle 2022.1 #oo
+ abs.circle 2022.1 drawn #oo
  abs.circle.fill 2022.1 #w.o
- accessibility 2023 #bb
+ accessibility 2023 drawn #bb
  accessibility.fill 2023 #w.b
- airplane.circle 2020 mirrored #oo
- airplay.audio.circle 2024 #--
- airplay.video.circle 2024 #--
+ airplane.circle 2020 mirrored drawn #oo
+ airplay.audio.circle 2024 steps #--
+ airplay.video.circle 2024 drawn #--
  airtag 2021 #-
  airtag.fill 2021 #-
- american.football.circle 2024 #--
+ american.football.circle 2024 drawn #--
  american.football.circle.fill 2024 #w.-
- american.football.professional.circle 2024 #--
+ american.football.professional.circle 2024 drawn #--
  american.football.professional.circle.fill 2024 #w.-
- ant.circle 2019 #--
- antenna.radiowaves.left.and.right.circle 2021 #gg
+ ant.circle 2019 drawn #--
+ antenna.radiowaves.left.and.right.circle 2021 steps #gg
  antenna.radiowaves.left.and.right.slash.circle 2024 #--
- apple.meditate.circle 2024 #--
+ apple.meditate.circle 2024 drawn #--
  apple.meditate.circle.fill 2024 #w.-
- apple.terminal.circle 2023.3 #--
- archivebox.circle 2020 #--
- arrow.backward.circle 2020 mirrored #--
+ apple.terminal.circle 2023.3 drawn #--
+ archivebox.circle 2020 drawn #--
+ arrow.backward.circle 2020 mirrored drawn #--
  arrow.backward.circle.fill 2020 mirrored #w.-
- arrow.backward.to.line.circle 2021 mirrored #--
+ arrow.backward.to.line.circle 2021 mirrored drawn #--
  arrow.backward.to.line.circle.fill 2021 mirrored #w.-
- arrow.clockwise.circle 2019 #--
+ arrow.clockwise.circle 2019 drawn #--
  arrow.clockwise.circle.fill 2019 #w.-
- arrow.counterclockwise.circle 2019 #--
+ arrow.counterclockwise.circle 2019 drawn #--
  arrow.counterclockwise.circle.fill 2019 #w.-
- arrow.down.backward.and.arrow.up.forward.circle 2023 mirrored #--
+ arrow.down.backward.and.arrow.up.forward.circle 2023 mirrored drawn #--
  arrow.down.backward.and.arrow.up.forward.circle.fill 2023 mirrored #w.-
- arrow.down.backward.circle 2020 mirrored #--
+ arrow.down.backward.circle 2020 mirrored drawn #--
  arrow.down.backward.circle.fill 2020 mirrored #w.-
- arrow.down.circle 2019 #--
+ arrow.down.circle 2019 drawn #--
  arrow.down.circle.fill 2019 #w.-
- arrow.down.forward.and.arrow.up.backward.circle 2020 mirrored #--
+ arrow.down.forward.and.arrow.up.backward.circle 2020 mirrored drawn #--
  arrow.down.forward.and.arrow.up.backward.circle.fill 2020 mirrored #w.-
- arrow.down.forward.circle 2020 mirrored #--
+ arrow.down.forward.circle 2020 mirrored drawn #--
  arrow.down.forward.circle.fill 2020 mirrored #w.-
- arrow.down.left.and.arrow.up.right.circle 2023 #--
+ arrow.down.left.and.arrow.up.right.circle 2023 drawn #--
  arrow.down.left.and.arrow.up.right.circle.fill 2023 #w.-
- arrow.down.left.arrow.up.right.circle 2023 #--
+ arrow.down.left.arrow.up.right.circle 2023 drawn #--
  arrow.down.left.arrow.up.right.circle.fill 2023 #w.-
- arrow.down.left.circle 2019 #--
+ arrow.down.left.circle 2019 drawn #--
  arrow.down.left.circle.fill 2019 #w.-
- arrow.down.right.and.arrow.up.left.circle 2020 #--
+ arrow.down.right.and.arrow.up.left.circle 2020 drawn #--
  arrow.down.right.and.arrow.up.left.circle.fill 2020 #w.-
- arrow.down.right.circle 2019 #--
+ arrow.down.right.circle 2019 drawn #--
  arrow.down.right.circle.fill 2019 #w.-
- arrow.down.to.line.circle 2021 #--
+ arrow.down.to.line.circle 2021 drawn #--
  arrow.down.to.line.circle.fill 2021 #w.-
- arrow.forward.circle 2020 mirrored #--
+ arrow.forward.circle 2020 mirrored drawn #--
  arrow.forward.circle.fill 2020 mirrored #w.-
- arrow.forward.to.line.circle 2021 mirrored #--
+ arrow.forward.to.line.circle 2021 mirrored drawn #--
  arrow.forward.to.line.circle.fill 2021 mirrored #w.-
- arrow.left.and.right.circle 2019 #--
+ arrow.left.and.right.circle 2019 drawn #--
  arrow.left.and.right.circle.fill 2019 #w.-
- arrow.left.arrow.right.circle 2020 #--
+ arrow.left.arrow.right.circle 2020 drawn #--
  arrow.left.arrow.right.circle.fill 2020 #w.-
- arrow.left.circle 2019 #--
+ arrow.left.circle 2019 drawn #--
  arrow.left.circle.fill 2019 #w.-
- arrow.left.to.line.circle 2021 #--
+ arrow.left.to.line.circle 2021 drawn #--
  arrow.left.to.line.circle.fill 2021 #w.-
- arrow.right.circle 2019 #--
+ arrow.right.circle 2019 drawn #--
  arrow.right.circle.fill 2019 #w.-
- arrow.right.to.line.circle 2021 #--
+ arrow.right.to.line.circle 2021 drawn #--
  arrow.right.to.line.circle.fill 2021 #w.-
  arrow.trianglehead.2.clockwise.rotate.90.circle 2024 #--
  arrow.trianglehead.2.clockwise.rotate.90.circle.fill 2024 #w.-
- arrow.trianglehead.turn.up.right.circle 2024 #bb
+ arrow.trianglehead.turn.up.right.circle 2024 drawn #bb
  arrow.trianglehead.turn.up.right.circle.fill 2024 #w.b
- arrow.up.and.down.circle 2019 #--
+ arrow.up.and.down.circle 2019 drawn #--
  arrow.up.and.down.circle.fill 2019 #w.-
- arrow.up.arrow.down.circle 2019 #--
+ arrow.up.arrow.down.circle 2019 drawn #--
  arrow.up.arrow.down.circle.fill 2019 #w.-
- arrow.up.backward.and.arrow.down.forward.circle 2020 mirrored #--
+ arrow.up.backward.and.arrow.down.forward.circle 2020 mirrored drawn #--
  arrow.up.backward.and.arrow.down.forward.circle.fill 2020 mirrored #w.-
- arrow.up.backward.circle 2020 mirrored #--
+ arrow.up.backward.circle 2020 mirrored drawn #--
  arrow.up.backward.circle.fill 2020 mirrored #w.-
- arrow.up.circle 2019 #--
+ arrow.up.circle 2019 drawn #--
  arrow.up.circle.fill 2019 #w.-
- arrow.up.forward.and.arrow.down.backward.circle 2023 mirrored #--
+ arrow.up.forward.and.arrow.down.backward.circle 2023 mirrored drawn #--
  arrow.up.forward.and.arrow.down.backward.circle.fill 2023 mirrored #w.-
- arrow.up.forward.circle 2020 mirrored #--
+ arrow.up.forward.circle 2020 mirrored drawn #--
  arrow.up.forward.circle.fill 2020 mirrored #w.-
- arrow.up.left.and.arrow.down.right.circle 2020 #--
+ arrow.up.left.and.arrow.down.right.circle 2020 drawn #--
  arrow.up.left.and.arrow.down.right.circle.fill 2020 #w.-
- arrow.up.left.arrow.down.right.circle 2023 #--
+ arrow.up.left.arrow.down.right.circle 2023 drawn #--
  arrow.up.left.arrow.down.right.circle.fill 2023 #w.-
- arrow.up.left.circle 2019 #--
+ arrow.up.left.circle 2019 drawn #--
  arrow.up.left.circle.fill 2019 #w.-
- arrow.up.right.and.arrow.down.left.circle 2023 #--
+ arrow.up.right.and.arrow.down.left.circle 2023 drawn #--
  arrow.up.right.and.arrow.down.left.circle.fill 2023 #w.-
- arrow.up.right.circle 2019 #--
+ arrow.up.right.circle 2019 drawn #--
  arrow.up.right.circle.fill 2019 #w.-
- arrow.up.to.line.circle 2021 #--
+ arrow.up.to.line.circle 2021 drawn #--
  arrow.up.to.line.circle.fill 2021 #w.-
- arrow.uturn.backward.circle 2020 mirrored #--
+ arrow.uturn.backward.circle 2020 mirrored drawn #--
  arrow.uturn.backward.circle.fill 2020 mirrored #w.-
- arrow.uturn.down.circle 2019 #--
+ arrow.uturn.down.circle 2019 drawn #--
  arrow.uturn.down.circle.fill 2019 #w.-
- arrow.uturn.forward.circle 2020 mirrored #--
+ arrow.uturn.forward.circle 2020 mirrored drawn #--
  arrow.uturn.forward.circle.fill 2020 mirrored #w.-
- arrow.uturn.left.circle 2019 #--
+ arrow.uturn.left.circle 2019 drawn #--
  arrow.uturn.left.circle.fill 2019 #w.-
- arrow.uturn.right.circle 2019 #--
+ arrow.uturn.right.circle 2019 drawn #--
  arrow.uturn.right.circle.fill 2019 #w.-
- arrow.uturn.up.circle 2019 #--
+ arrow.uturn.up.circle 2019 drawn #--
  arrow.uturn.up.circle.fill 2019 #w.-
- arrowshape.backward.circle 2023 mirrored #--
+ arrowshape.backward.circle 2023 mirrored drawn #--
  arrowshape.backward.circle.fill 2023 mirrored #w.-
- arrowshape.down.circle 2023 #--
+ arrowshape.down.circle 2023 drawn #--
  arrowshape.down.circle.fill 2023 #w.-
- arrowshape.forward.circle 2023 mirrored #--
+ arrowshape.forward.circle 2023 mirrored drawn #--
  arrowshape.forward.circle.fill 2023 mirrored #w.-
- arrowshape.left.circle 2023 #--
+ arrowshape.left.circle 2023 drawn #--
  arrowshape.left.circle.fill 2023 #w.-
- arrowshape.right.circle 2023 #--
+ arrowshape.right.circle 2023 drawn #--
  arrowshape.right.circle.fill 2023 #w.-
- arrowshape.turn.up.backward.2.circle 2020 mirrored #--
- arrowshape.turn.up.backward.circle 2020 mirrored #--
+ arrowshape.turn.up.backward.2.circle 2020 mirrored drawn #--
+ arrowshape.turn.up.backward.circle 2020 mirrored drawn #--
  arrowshape.turn.up.backward.circle.fill 2020 mirrored #w.-
- arrowshape.turn.up.forward.circle 2020 mirrored #--
+ arrowshape.turn.up.forward.circle 2020 mirrored drawn #--
  arrowshape.turn.up.forward.circle.fill 2020 mirrored #w.-
- arrowshape.turn.up.left.2.circle 2020 #--
- arrowshape.turn.up.left.circle 2019 #--
+ arrowshape.turn.up.left.2.circle 2020 drawn #--
+ arrowshape.turn.up.left.circle 2019 drawn #--
  arrowshape.turn.up.left.circle.fill 2019 #w.-
- arrowshape.turn.up.right.circle 2019 #--
+ arrowshape.turn.up.right.circle 2019 drawn #--
  arrowshape.turn.up.right.circle.fill 2019 #w.-
- arrowshape.up.circle 2023 #--
+ arrowshape.up.circle 2023 drawn #--
  arrowshape.up.circle.fill 2023 #w.-
- arrowtriangle.backward.circle 2020 mirrored #--
+ arrowtriangle.backward.circle 2020 mirrored drawn #--
  arrowtriangle.backward.circle.fill 2020 mirrored #w.-
- arrowtriangle.down.circle 2019 #--
+ arrowtriangle.down.circle 2019 drawn #--
  arrowtriangle.down.circle.fill 2019 #w.-
- arrowtriangle.forward.circle 2020 mirrored #--
+ arrowtriangle.forward.circle 2020 mirrored drawn #--
  arrowtriangle.forward.circle.fill 2020 mirrored #w.-
- arrowtriangle.left.circle 2019 #--
+ arrowtriangle.left.circle 2019 drawn #--
  arrowtriangle.left.circle.fill 2019 #w.-
- arrowtriangle.right.circle 2019 #--
+ arrowtriangle.right.circle 2019 drawn #--
  arrowtriangle.right.circle.fill 2019 #w.-
- arrowtriangle.up.circle 2019 #--
+ arrowtriangle.up.circle 2019 drawn #--
  arrowtriangle.up.circle.fill 2019 #w.-
  asterisk.circle.fill 2019 #w.-
- at.circle 2020 #bb
+ at.circle 2020 drawn #bb
  at.circle.fill 2020 #w.b
- australian.football.circle 2024 #--
+ australian.football.circle 2024 drawn #--
  australian.football.circle.fill 2024 #w.-
- australiandollarsign.circle 2023 #--
+ australiandollarsign.circle 2023 drawn #--
  australiandollarsign.circle.fill 2023 #w.-
- australsign.circle 2019 #--
+ australsign.circle 2019 drawn #--
  australsign.circle.fill 2019 #w.-
- b.circle 2019 #--
+ b.circle 2019 drawn #--
  b.circle.fill 2019 #w.-
- backpack.circle 2022.1 #--
- backward.circle 2021 #--
+ backpack.circle 2022.1 drawn #--
+ backward.circle 2021 drawn #--
  backward.circle.fill 2021 #w.-
- backward.end.circle 2022 #--
+ backward.end.circle 2022 drawn #--
  backward.end.circle.fill 2022 #w.-
- bag.circle 2020 #--
- bahtsign.circle 2019 #--
+ bag.circle 2020 drawn #--
+ bahtsign.circle 2019 drawn #--
  bahtsign.circle.fill 2019 #w.-
  barometer 2020 #--
  baseball 2022 #-
- baseball.circle 2022 #--
+ baseball.circle 2022 drawn #--
  baseball.circle.fill 2022 #w.-
  baseball.fill 2022 #-
  basketball 2022 #-
- basketball.circle 2022 #--
+ basketball.circle 2022 drawn #--
  basketball.circle.fill 2022 #w.-
- battery.100percent.circle 2023 mirrored #gg
+ battery.100percent.circle 2023 mirrored drawn #gg
  battery.100percent.circle.fill 2023 mirrored #w.g
- bed.double.circle 2021 #ii
- bell.badge.circle 2021 mirrored #rr
- bell.circle 2019 #rr
- bell.slash.circle 2020 #r-
- bicycle.circle 2020 mirrored #--
- binoculars.circle 2023 #--
+ bed.double.circle 2021 drawn #ii
+ bell.badge.circle 2021 mirrored drawn #rr
+ bell.circle 2019 drawn #rr
+ bell.slash.circle 2020 drawn #r-
+ bicycle.circle 2020 mirrored drawn #--
+ binoculars.circle 2023 drawn #--
  binoculars.circle.fill 2023 #w.-
- bird.circle 2023 mirrored #--
- bitcoinsign.circle 2019 #--
+ bird.circle 2023 mirrored drawn #--
+ bitcoinsign.circle 2019 drawn #--
  bitcoinsign.circle.fill 2019 #w.-
- bolt.car.circle 2021 #gg
- bolt.circle 2019 #yy
- bolt.horizontal.circle 2019 #--
- bolt.slash.circle 2020 #y-
- book.circle 2019 #--
- book.closed.circle 2021 mirrored #--
- bookmark.circle 2020 #rr
+ bolt.car.circle 2021 drawn #gg
+ bolt.circle 2019 drawn #yy
+ bolt.horizontal.circle 2019 drawn #--
+ bolt.slash.circle 2020 drawn #y-
+ book.circle 2019 drawn #--
+ book.closed.circle 2021 mirrored drawn #--
+ bookmark.circle 2020 drawn #rr
  bookmark.circle.fill 2020 #w.r
- books.vertical.circle 2021 #--
- brazilianrealsign.circle 2020.1 #--
+ books.vertical.circle 2021 drawn #--
+ brazilianrealsign.circle 2020.1 drawn #--
  brazilianrealsign.circle.fill 2020.1 #w.-
- briefcase.circle 2021 #nn
- bubble.circle 2023 mirrored #--
- bubble.left.circle 2021 #--
- bubble.right.circle 2021 #--
+ briefcase.circle 2021 drawn #nn
+ bubble.circle 2023 mirrored drawn #--
+ bubble.left.circle 2021 drawn #--
+ bubble.right.circle 2021 drawn #--
  building.2.crop.circle 2020 #-
- building.classical.columns.circle 2026 #--
+ building.classical.columns.circle 2026 drawn #--
  building.columns.circle.fill 2021 #w.-
  button.programmable 2022 #--
- c.circle 2019 #--
+ c.circle 2019 drawn #--
  c.circle.fill 2019 #w.-
- calendar.circle 2019 mirrored #rr
- calendar.day.timeline.leading.circle 2025 mirrored #--
+ calendar.circle 2019 mirrored drawn #rr
+ calendar.day.timeline.leading.circle 2025 mirrored drawn #--
  calendar.day.timeline.leading.circle.fill 2025 mirrored #w.-
- calendar.day.timeline.left.circle 2025 #--
+ calendar.day.timeline.left.circle 2025 drawn #--
  calendar.day.timeline.left.circle.fill 2025 #w.-
- calendar.day.timeline.right.circle 2025 #--
+ calendar.day.timeline.right.circle 2025 drawn #--
  calendar.day.timeline.right.circle.fill 2025 #w.-
- calendar.day.timeline.trailing.circle 2025 mirrored #--
+ calendar.day.timeline.trailing.circle 2025 mirrored drawn #--
  calendar.day.timeline.trailing.circle.fill 2025 mirrored #w.-
  camera.aperture 2020 #-
  camera.aperture.closed 2026.2 #-
  camera.aperture.open 2026.2 #-
- camera.circle 2019 #--
- camera.macro.circle 2021.3 #--
+ camera.circle 2019 drawn #--
+ camera.macro.circle 2021.3 drawn #--
  camera.macro.circle.fill 2021.3 #w.-
  camera.macro.slash.circle 2024 #--
  camera.macro.slash.circle.fill 2024 #w.-
- car.circle 2020 #bb
- cart.circle 2020.1 mirrored #--
- cat.circle 2023 mirrored #--
- cedisign.circle 2019 #--
+ car.circle 2020 drawn #bb
+ cart.circle 2020.1 mirrored drawn #--
+ cat.circle 2023 mirrored drawn #--
+ cedisign.circle 2019 drawn #--
  cedisign.circle.fill 2019 #w.-
- cellularbars.circle 2025 mirrored #--
- cellularbars.circle.fill 2025 mirrored #w.-
- centsign.circle 2019 #--
+ cellularbars.circle 2025 mirrored drawn #--
+ cellularbars.circle.fill 2025 mirrored drawn #w.-
+ centsign.circle 2019 drawn #--
  centsign.circle.fill 2019 #w.-
- character.circle 2024 #--
- character.circle.ar 2024 #--
- character.circle.bn 2024.1 #--
+ character.circle 2024 drawn #--
+ character.circle.ar 2024 drawn #--
+ character.circle.bn 2024.1 drawn #--
  character.circle.fill 2024 #w.-
  character.circle.fill.ar 2024 #w.-
  character.circle.fill.bn 2024.1 #w.-
@@ -638,57 +638,57 @@
  character.circle.fill.te 2024.1 #w.-
  character.circle.fill.th 2024 #w.-
  character.circle.fill.zh 2024 #w.-
- character.circle.gu 2024.1 #--
- character.circle.he 2024 #--
- character.circle.hi 2024 #--
- character.circle.ja 2024 #--
- character.circle.kn 2024.1 #--
- character.circle.ko 2024 #--
- character.circle.ml 2024.1 #--
- character.circle.mni 2024.1 #--
- character.circle.mr 2024.1 #--
- character.circle.or 2024.1 #--
- character.circle.pa 2024.1 #--
- character.circle.sat 2024.1 #--
- character.circle.si 2024.1 #--
- character.circle.ta 2024.1 #--
- character.circle.te 2024.1 #--
- character.circle.th 2024 #--
- character.circle.zh 2024 #--
+ character.circle.gu 2024.1 drawn #--
+ character.circle.he 2024 drawn #--
+ character.circle.hi 2024 drawn #--
+ character.circle.ja 2024 drawn #--
+ character.circle.kn 2024.1 drawn #--
+ character.circle.ko 2024 drawn #--
+ character.circle.ml 2024.1 drawn #--
+ character.circle.mni 2024.1 drawn #--
+ character.circle.mr 2024.1 drawn #--
+ character.circle.or 2024.1 drawn #--
+ character.circle.pa 2024.1 drawn #--
+ character.circle.sat 2024.1 drawn #--
+ character.circle.si 2024.1 drawn #--
+ character.circle.ta 2024.1 drawn #--
+ character.circle.te 2024.1 drawn #--
+ character.circle.th 2024 drawn #--
+ character.circle.zh 2024 drawn #--
  character.duployan 2022 #-
- chart.line.downtrend.xyaxis.circle 2022 mirrored #--
- chart.line.flattrend.xyaxis.circle 2022 mirrored #--
- chart.line.uptrend.xyaxis.circle 2021 mirrored #--
+ chart.line.downtrend.xyaxis.circle 2022 mirrored drawn #--
+ chart.line.flattrend.xyaxis.circle 2022 mirrored drawn #--
+ chart.line.uptrend.xyaxis.circle 2021 mirrored drawn #--
  chart.pie 2019 #-
- checkmark.circle 2019 #bb
+ checkmark.circle 2019 drawn #bb
  checkmark.circle.fill 2019 #w.b
- chevron.backward.circle 2020 mirrored #--
+ chevron.backward.circle 2020 mirrored drawn #--
  chevron.backward.circle.fill 2020 mirrored #w.-
- chevron.down.circle 2019 #--
+ chevron.down.circle 2019 drawn #--
  chevron.down.circle.fill 2019 #w.-
- chevron.forward.circle 2020 mirrored #--
+ chevron.forward.circle 2020 mirrored drawn #--
  chevron.forward.circle.fill 2020 mirrored #w.-
- chevron.left.circle 2019 #--
+ chevron.left.circle 2019 drawn #--
  chevron.left.circle.fill 2019 #w.-
- chevron.right.circle 2019 #--
+ chevron.right.circle 2019 drawn #--
  chevron.right.circle.fill 2019 #w.-
- chevron.up.circle 2019 #--
+ chevron.up.circle 2019 drawn #--
  chevron.up.circle.fill 2019 #w.-
- chineseyuanrenminbisign.circle 2023 #--
+ chineseyuanrenminbisign.circle 2023 drawn #--
  chineseyuanrenminbisign.circle.fill 2023 #w.-
- circle 2019 #-
+ circle 2019 drawn #-
  circle.bottomhalf.filled 2021 #-
  circle.bottomhalf.filled.inverse 2023 #-
  circle.bottomrighthalf.pattern.checkered 2024 #-
- circle.circle 2020 #--
+ circle.circle 2020 drawn #--
  circle.circle.fill 2020 #w.-
  circle.dashed 2020 #-
- circle.dotted.circle 2023 #--
+ circle.dotted.circle 2023 drawn #--
  circle.dotted.circle.fill 2023 #w.-
  circle.fill 2019 #-
- circle.grid.3x3.circle 2021 #--
+ circle.grid.3x3.circle 2021 drawn #--
  circle.grid.3x3.circle.fill 2021 #w.-
- circle.hexagongrid.circle 2021 #--
+ circle.hexagongrid.circle 2021 drawn #--
  circle.lefthalf.filled 2021 #-
  circle.lefthalf.filled.inverse 2023 #-
  circle.lefthalf.filled.righthalf.striped.horizontal 2023 #-
@@ -700,293 +700,293 @@
  circle.tophalf.filled 2021 #-
  circle.tophalf.filled.inverse 2023 #-
  clock 2019 #do
- clock.circle 2021 #--
+ clock.circle 2021 drawn #--
  clock.circle.fill 2021 #w.-
  clock.fill 2019 #-
- cloud.bolt.circle 2022 #--
- cloud.bolt.rain.circle 2022 #--
- cloud.circle 2022 #--
- cloud.drizzle.circle 2022 #--
- cloud.fog.circle 2022 #--
- cloud.hail.circle 2022 #--
- cloud.heavyrain.circle 2022 #--
- cloud.moon.bolt.circle 2022 #--
- cloud.moon.circle 2022 #--
- cloud.moon.rain.circle 2022 #--
- cloud.rain.circle 2022 #--
- cloud.sleet.circle 2022 #--
- cloud.snow.circle 2022 #--
- cloud.sun.bolt.circle 2022 #--
- cloud.sun.circle 2022 #--
- cloud.sun.rain.circle 2022 #--
- coat.circle 2025 #--
+ cloud.bolt.circle 2022 drawn #--
+ cloud.bolt.rain.circle 2022 drawn #--
+ cloud.circle 2022 drawn #--
+ cloud.drizzle.circle 2022 drawn #--
+ cloud.fog.circle 2022 drawn #--
+ cloud.hail.circle 2022 drawn #--
+ cloud.heavyrain.circle 2022 drawn #--
+ cloud.moon.bolt.circle 2022 drawn #--
+ cloud.moon.circle 2022 drawn #--
+ cloud.moon.rain.circle 2022 drawn #--
+ cloud.rain.circle 2022 drawn #--
+ cloud.sleet.circle 2022 drawn #--
+ cloud.snow.circle 2022 drawn #--
+ cloud.sun.bolt.circle 2022 drawn #--
+ cloud.sun.circle 2022 drawn #--
+ cloud.sun.rain.circle 2022 drawn #--
+ coat.circle 2025 drawn #--
  coat.circle.fill 2025 #w.-
- coloncurrencysign.circle 2019 #--
+ coloncurrencysign.circle 2019 drawn #--
  coloncurrencysign.circle.fill 2019 #w.-
- command.circle 2020 #--
- creditcard.circle 2020 #--
+ command.circle 2020 drawn #--
+ creditcard.circle 2020 drawn #--
  creditcard.circle.fill 2020 #w.-
  cricket.ball 2022 #-
- cricket.ball.circle 2022 #--
+ cricket.ball.circle 2022 drawn #--
  cricket.ball.circle.fill 2022 #w.-
  cricket.ball.fill 2022 #-
- cross.case.circle 2022.1 #--
- cross.circle 2020 #rr
- cruzeirosign.circle 2019 #--
+ cross.case.circle 2022.1 drawn #--
+ cross.circle 2020 drawn #rr
+ cruzeirosign.circle 2019 drawn #--
  cruzeirosign.circle.fill 2019 #w.-
- cube.circle 2025 #--
+ cube.circle 2025 drawn #--
  cube.circle.fill 2025 #w.-
- d.circle 2019 #--
+ d.circle 2019 drawn #--
  d.circle.fill 2019 #w.-
- danishkronesign.circle 2023 #--
+ danishkronesign.circle 2023 drawn #--
  danishkronesign.circle.fill 2023 #w.-
- diamond.circle 2021 #--
+ diamond.circle 2021 drawn #--
  diamond.circle.fill 2021 #w.-
- dishwasher.circle 2023 #--
- divide.circle 2019 #--
+ dishwasher.circle 2023 drawn #--
+ divide.circle 2019 drawn #--
  divide.circle.fill 2019 #w.-
- document.circle 2024 #--
+ document.circle 2024 drawn #--
  document.circle.fill 2024 #w.-
- dog.circle 2023 mirrored #--
+ dog.circle 2023 mirrored drawn #--
  dog.circle.fill 2023 mirrored #w.-
- dollarsign.circle 2019 #--
+ dollarsign.circle 2019 drawn #--
  dollarsign.circle.fill 2019 #w.-
- dongsign.circle 2019 #--
+ dongsign.circle 2019 drawn #--
  dongsign.circle.fill 2019 #w.-
- dot.arrowtriangles.up.right.down.left.circle 2020 #--
- drop.circle 2021 #--
+ dot.arrowtriangles.up.right.down.left.circle 2020 drawn #--
+ drop.circle 2021 drawn #--
  drop.circle.fill 2021 #w.-
- dryer.circle 2023 #--
- e.circle 2019 #--
+ dryer.circle 2023 drawn #--
+ e.circle 2019 drawn #--
  e.circle.fill 2019 #w.-
- eject.circle 2020 #--
+ eject.circle 2020 drawn #--
  eject.circle.fill 2020 #w.-
- ellipsis.circle 2019 #--
- ellipsis.circle.fill 2019 #w.-
- envelope.circle 2019 #--
- environments.circle 2025 #--
- environments.slash.circle 2025 #--
- equal.circle 2019 #--
+ ellipsis.circle 2019 steps #--
+ ellipsis.circle.fill 2019 steps #w.-
+ envelope.circle 2019 drawn #--
+ environments.circle 2025 drawn #--
+ environments.slash.circle 2025 drawn #--
+ equal.circle 2019 drawn #--
  equal.circle.fill 2019 #w.-
  escape 2019 #--
- eurosign.circle 2019 #--
+ eurosign.circle 2019 drawn #--
  eurosign.circle.fill 2019 #w.-
- eurozonesign.circle 2023 #--
+ eurozonesign.circle 2023 drawn #--
  eurozonesign.circle.fill 2023 #w.-
  ev.plug.ac.type.1 2023 #--
  ev.plug.ac.type.1.fill 2023 #-.-
  ev.plug.dc.chademo 2023 #--
  ev.plug.dc.chademo.fill 2023 #-.-
- exclamationmark.bubble.circle 2021 mirrored #--
- exclamationmark.circle 2019 #rr
+ exclamationmark.bubble.circle 2021 mirrored drawn #--
+ exclamationmark.circle 2019 drawn #rr
  exclamationmark.circle.fill 2019 #w.r
- eye.circle 2020 #--
- eye.slash.circle 2021 #--
- f.circle 2019 #--
- f.cursive.circle 2019 #--
+ eye.circle 2020 drawn #--
+ eye.slash.circle 2021 drawn #--
+ f.circle 2019 drawn #--
+ f.cursive.circle 2019 drawn #--
  f.cursive.circle.fill 2019 #w.-
  face.dashed 2020 #--
  face.dashed.fill 2020 #--
  face.smiling 2020 #--
  face.smiling.inverse 2022 #w.-
- fan.circle 2025 #--
+ fan.circle 2025 drawn #--
  fan.circle.fill 2025 #w.-
- figure.2.circle 2023 #--
+ figure.2.circle 2023 drawn #--
  figure.2.circle.fill 2023 #w.-
- figure.american.football.circle 2024 #--
+ figure.american.football.circle 2024 drawn #--
  figure.american.football.circle.fill 2024 #w.-
- figure.archery.circle 2024 #--
+ figure.archery.circle 2024 drawn #--
  figure.archery.circle.fill 2024 #w.-
- figure.australian.football.circle 2024 #--
+ figure.australian.football.circle 2024 drawn #--
  figure.australian.football.circle.fill 2024 #w.-
- figure.badminton.circle 2024 #--
+ figure.badminton.circle 2024 drawn #--
  figure.badminton.circle.fill 2024 #w.-
- figure.barre.circle 2024 #--
+ figure.barre.circle 2024 drawn #--
  figure.barre.circle.fill 2024 #w.-
- figure.baseball.circle 2024 #--
+ figure.baseball.circle 2024 drawn #--
  figure.baseball.circle.fill 2024 #w.-
- figure.basketball.circle 2024 #--
+ figure.basketball.circle 2024 drawn #--
  figure.basketball.circle.fill 2024 #w.-
- figure.bowling.circle 2024 #--
+ figure.bowling.circle 2024 drawn #--
  figure.bowling.circle.fill 2024 #w.-
- figure.boxing.circle 2024 #--
+ figure.boxing.circle 2024 drawn #--
  figure.boxing.circle.fill 2024 #w.-
- figure.child.circle 2023 #--
+ figure.child.circle 2023 drawn #--
  figure.child.circle.fill 2023 #w.-
- figure.climbing.circle 2024 #--
+ figure.climbing.circle 2024 drawn #--
  figure.climbing.circle.fill 2024 #w.-
- figure.cooldown.circle 2024 #--
+ figure.cooldown.circle 2024 drawn #--
  figure.cooldown.circle.fill 2024 #w.-
- figure.core.training.circle 2024 #--
+ figure.core.training.circle 2024 drawn #--
  figure.core.training.circle.fill 2024 #w.-
- figure.cricket.circle 2024 #--
+ figure.cricket.circle 2024 drawn #--
  figure.cricket.circle.fill 2024 #w.-
- figure.cross.training.circle 2024 #--
+ figure.cross.training.circle 2024 drawn #--
  figure.cross.training.circle.fill 2024 #w.-
- figure.curling.circle 2024 #--
+ figure.curling.circle 2024 drawn #--
  figure.curling.circle.fill 2024 #w.-
- figure.dance.circle 2024 #--
+ figure.dance.circle 2024 drawn #--
  figure.dance.circle.fill 2024 #w.-
- figure.disc.sports.circle 2024 #--
+ figure.disc.sports.circle 2024 drawn #--
  figure.disc.sports.circle.fill 2024 #w.-
- figure.elliptical.circle 2024 #--
+ figure.elliptical.circle 2024 drawn #--
  figure.elliptical.circle.fill 2024 #w.-
- figure.equestrian.sports.circle 2024 #--
+ figure.equestrian.sports.circle 2024 drawn #--
  figure.equestrian.sports.circle.fill 2024 #w.-
- figure.fall.circle 2022 #--
+ figure.fall.circle 2022 drawn #--
  figure.fall.circle.fill 2022 #w.-
- figure.fencing.circle 2024 #--
+ figure.fencing.circle 2024 drawn #--
  figure.fencing.circle.fill 2024 #w.-
- figure.fishing.circle 2024 #--
+ figure.fishing.circle 2024 drawn #--
  figure.fishing.circle.fill 2024 #w.-
- figure.flexibility.circle 2024 #--
+ figure.flexibility.circle 2024 drawn #--
  figure.flexibility.circle.fill 2024 #w.-
- figure.golf.circle 2024 #--
+ figure.golf.circle 2024 drawn #--
  figure.golf.circle.fill 2024 #w.-
- figure.gymnastics.circle 2024 #--
+ figure.gymnastics.circle 2024 drawn #--
  figure.gymnastics.circle.fill 2024 #w.-
- figure.hand.cycling.circle 2024 #--
+ figure.hand.cycling.circle 2024 drawn #--
  figure.hand.cycling.circle.fill 2024 #w.-
- figure.handball.circle 2024 #--
+ figure.handball.circle 2024 drawn #--
  figure.handball.circle.fill 2024 #w.-
- figure.highintensity.intervaltraining.circle 2024 #--
+ figure.highintensity.intervaltraining.circle 2024 drawn #--
  figure.highintensity.intervaltraining.circle.fill 2024 #w.-
- figure.hiking.circle 2024 #--
+ figure.hiking.circle 2024 drawn #--
  figure.hiking.circle.fill 2024 #w.-
- figure.hockey.circle 2024 #--
- figure.hunting.circle 2024 #--
+ figure.hockey.circle 2024 drawn #--
+ figure.hunting.circle 2024 drawn #--
  figure.hunting.circle.fill 2024 #w.-
- figure.ice.skating.circle 2024 #--
+ figure.ice.skating.circle 2024 drawn #--
  figure.ice.skating.circle.fill 2024 #w.-
- figure.indoor.cycle.circle 2024 #--
+ figure.indoor.cycle.circle 2024 drawn #--
  figure.indoor.cycle.circle.fill 2024 #w.-
- figure.indoor.rowing.circle 2024 #--
+ figure.indoor.rowing.circle 2024 drawn #--
  figure.indoor.rowing.circle.fill 2024 #w.-
- figure.indoor.soccer.circle 2024 #--
+ figure.indoor.soccer.circle 2024 drawn #--
  figure.indoor.soccer.circle.fill 2024 #w.-
- figure.jumprope.circle 2024 #--
+ figure.jumprope.circle 2024 drawn #--
  figure.jumprope.circle.fill 2024 #w.-
- figure.kickboxing.circle 2024 #--
+ figure.kickboxing.circle 2024 drawn #--
  figure.kickboxing.circle.fill 2024 #w.-
- figure.lacrosse.circle 2024 #--
+ figure.lacrosse.circle 2024 drawn #--
  figure.lacrosse.circle.fill 2024 #w.-
- figure.martial.arts.circle 2024 #--
+ figure.martial.arts.circle 2024 drawn #--
  figure.martial.arts.circle.fill 2024 #w.-
- figure.mind.and.body.circle 2024 #--
+ figure.mind.and.body.circle 2024 drawn #--
  figure.mind.and.body.circle.fill 2024 #w.-
- figure.mixed.cardio.circle 2024 #--
+ figure.mixed.cardio.circle 2024 drawn #--
  figure.mixed.cardio.circle.fill 2024 #w.-
- figure.open.water.swim.circle 2024 #--
+ figure.open.water.swim.circle 2024 drawn #--
  figure.open.water.swim.circle.fill 2024 #w.-
- figure.outdoor.cycle.circle 2024 #--
+ figure.outdoor.cycle.circle 2024 drawn #--
  figure.outdoor.cycle.circle.fill 2024 #w.-
- figure.outdoor.rowing.circle 2024 #--
+ figure.outdoor.rowing.circle 2024 drawn #--
  figure.outdoor.rowing.circle.fill 2024 #w.-
- figure.outdoor.soccer.circle 2024 #--
+ figure.outdoor.soccer.circle 2024 drawn #--
  figure.outdoor.soccer.circle.fill 2024 #w.-
- figure.pickleball.circle 2024 #--
+ figure.pickleball.circle 2024 drawn #--
  figure.pickleball.circle.fill 2024 #w.-
- figure.pilates.circle 2024 #--
+ figure.pilates.circle 2024 drawn #--
  figure.pilates.circle.fill 2024 #w.-
- figure.play.circle 2024 #--
+ figure.play.circle 2024 drawn #--
  figure.play.circle.fill 2024 #w.-
- figure.pool.swim.circle 2024 #--
+ figure.pool.swim.circle 2024 drawn #--
  figure.pool.swim.circle.fill 2024 #w.-
- figure.racquetball.circle 2024 #--
+ figure.racquetball.circle 2024 drawn #--
  figure.racquetball.circle.fill 2024 #w.-
- figure.roll.circle 2024 mirrored #--
+ figure.roll.circle 2024 mirrored drawn #--
  figure.roll.circle.fill 2024 mirrored #w.-
- figure.roll.runningpace.circle 2024 mirrored #--
+ figure.roll.runningpace.circle 2024 mirrored drawn #--
  figure.roll.runningpace.circle.fill 2024 mirrored #w.-
- figure.rolling.circle 2024 #--
+ figure.rolling.circle 2024 drawn #--
  figure.rolling.circle.fill 2024 #w.-
- figure.rugby.circle 2024 #--
+ figure.rugby.circle 2024 drawn #--
  figure.rugby.circle.fill 2024 #w.-
- figure.run.circle 2022 mirrored #--
+ figure.run.circle 2022 mirrored drawn #--
  figure.run.circle.fill 2022 mirrored #w.-
- figure.run.treadmill.circle 2024 mirrored #--
+ figure.run.treadmill.circle 2024 mirrored drawn #--
  figure.run.treadmill.circle.fill 2024 mirrored #w.-
- figure.sailing.circle 2024 #--
+ figure.sailing.circle 2024 drawn #--
  figure.sailing.circle.fill 2024 #w.-
- figure.skateboarding.circle 2024 #--
+ figure.skateboarding.circle 2024 drawn #--
  figure.skateboarding.circle.fill 2024 #w.-
- figure.skiing.crosscountry.circle 2024 #--
+ figure.skiing.crosscountry.circle 2024 drawn #--
  figure.skiing.crosscountry.circle.fill 2024 #w.-
- figure.skiing.downhill.circle 2024 #--
+ figure.skiing.downhill.circle 2024 drawn #--
  figure.skiing.downhill.circle.fill 2024 #w.-
- figure.snowboarding.circle 2024 #--
+ figure.snowboarding.circle 2024 drawn #--
  figure.snowboarding.circle.fill 2024 #w.-
- figure.socialdance.circle 2024 #--
+ figure.socialdance.circle 2024 drawn #--
  figure.socialdance.circle.fill 2024 #w.-
- figure.softball.circle 2024 #--
+ figure.softball.circle 2024 drawn #--
  figure.softball.circle.fill 2024 #w.-
- figure.squash.circle 2024 #--
+ figure.squash.circle 2024 drawn #--
  figure.squash.circle.fill 2024 #w.-
- figure.stair.stepper.circle 2024 #--
+ figure.stair.stepper.circle 2024 drawn #--
  figure.stair.stepper.circle.fill 2024 #w.-
- figure.stairs.circle 2024 #--
+ figure.stairs.circle 2024 drawn #--
  figure.stairs.circle.fill 2024 #w.-
- figure.step.training.circle 2024 #--
+ figure.step.training.circle 2024 drawn #--
  figure.step.training.circle.fill 2024 #w.-
- figure.strengthtraining.functional.circle 2024 #--
+ figure.strengthtraining.functional.circle 2024 drawn #--
  figure.strengthtraining.functional.circle.fill 2024 #w.-
- figure.strengthtraining.traditional.circle 2024 #--
+ figure.strengthtraining.traditional.circle 2024 drawn #--
  figure.strengthtraining.traditional.circle.fill 2024 #w.-
- figure.surfing.circle 2024 #--
+ figure.surfing.circle 2024 drawn #--
  figure.surfing.circle.fill 2024 #w.-
- figure.table.tennis.circle 2024 #--
+ figure.table.tennis.circle 2024 drawn #--
  figure.table.tennis.circle.fill 2024 #w.-
- figure.taichi.circle 2024 #--
+ figure.taichi.circle 2024 drawn #--
  figure.taichi.circle.fill 2024 #w.-
- figure.tennis.circle 2024 #--
+ figure.tennis.circle 2024 drawn #--
  figure.tennis.circle.fill 2024 #w.-
- figure.track.and.field.circle 2024 #--
+ figure.track.and.field.circle 2024 drawn #--
  figure.track.and.field.circle.fill 2024 #w.-
- figure.volleyball.circle 2024 #--
+ figure.volleyball.circle 2024 drawn #--
  figure.volleyball.circle.fill 2024 #w.-
- figure.walk.circle 2020 mirrored #--
+ figure.walk.circle 2020 mirrored drawn #--
  figure.walk.circle.fill 2020 mirrored #w.-
- figure.walk.suitcase.rolling.circle 2025 mirrored #--
+ figure.walk.suitcase.rolling.circle 2025 mirrored drawn #--
  figure.walk.suitcase.rolling.circle.fill 2025 mirrored #w.-
- figure.walk.treadmill.circle 2024 mirrored #--
+ figure.walk.treadmill.circle 2024 mirrored drawn #--
  figure.walk.treadmill.circle.fill 2024 mirrored #w.-
- figure.water.fitness.circle 2024 #--
+ figure.water.fitness.circle 2024 drawn #--
  figure.water.fitness.circle.fill 2024 #w.-
- figure.waterpolo.circle 2024 #--
+ figure.waterpolo.circle 2024 drawn #--
  figure.waterpolo.circle.fill 2024 #w.-
- figure.wave.circle 2020 #--
+ figure.wave.circle 2020 drawn #--
  figure.wave.circle.fill 2020 #w.-
- figure.wrestling.circle 2024 #--
+ figure.wrestling.circle 2024 drawn #--
  figure.wrestling.circle.fill 2024 #w.-
- figure.yoga.circle 2024 #--
+ figure.yoga.circle 2024 drawn #--
  figure.yoga.circle.fill 2024 #w.-
- film.circle 2021 #--
+ film.circle 2021 drawn #--
  film.circle.fill 2021 #w.-
- fish.circle 2022.1 mirrored #--
- flag.2.crossed.circle 2022 #--
+ fish.circle 2022.1 mirrored drawn #--
+ flag.2.crossed.circle 2022 drawn #--
  flag.2.crossed.circle.fill 2022 #w.-
- flag.circle 2019 #oo
- flag.pattern.checkered.circle 2024 #--
- flag.slash.circle 2020 #o-
- flame.circle 2021 #--
- flashlight.off.circle 2023 #--
- flashlight.on.circle 2023 #--
- flashlight.slash.circle 2023 #--
- florinsign.circle 2019 #--
+ flag.circle 2019 drawn #oo
+ flag.pattern.checkered.circle 2024 drawn #--
+ flag.slash.circle 2020 drawn #o-
+ flame.circle 2021 drawn #--
+ flashlight.off.circle 2023 drawn #--
+ flashlight.on.circle 2023 drawn #--
+ flashlight.slash.circle 2023 drawn #--
+ florinsign.circle 2019 drawn #--
  florinsign.circle.fill 2019 #w.-
- folder.circle 2019 #ii
- fork.knife.circle 2021 #oo
+ folder.circle 2019 drawn #ii
+ fork.knife.circle 2021 drawn #oo
  fork.knife.circle.fill 2021 #w.o
- forward.circle 2021 #--
+ forward.circle 2021 drawn #--
  forward.circle.fill 2021 #w.-
- forward.end.circle 2022 #--
+ forward.end.circle 2022 drawn #--
  forward.end.circle.fill 2022 #w.-
- francsign.circle 2019 #--
+ francsign.circle 2019 drawn #--
  francsign.circle.fill 2019 #w.-
- fuelpump.circle 2021 #--
- g.circle 2019 #--
+ fuelpump.circle 2021 drawn #--
+ g.circle 2019 drawn #--
  g.circle.fill 2019 #w.-
- gamecontroller.circle 2024 #--
+ gamecontroller.circle 2024 drawn #--
  gauge.with.dots.needle.0percent 2023 #--
  gauge.with.dots.needle.100percent 2023 #--
  gauge.with.dots.needle.33percent 2023 #--
@@ -997,9 +997,9 @@
  gauge.with.dots.needle.bottom.50percent 2023 #--
  gauge.with.needle 2023 #--
  gauge.with.needle.fill 2023 #-.-
- gear.circle 2021 #aa
- gearshape.circle 2021 #--
- gift.circle 2020 #--
+ gear.circle 2021 drawn #aa
+ gearshape.circle 2021 drawn #--
+ gift.circle 2020 drawn #--
  globe 2019 #-
  globe.americas 2021 #-
  globe.americas.fill 2021 #-
@@ -1009,163 +1009,163 @@
  globe.central.south.asia.fill 2022 #-
  globe.europe.africa 2021 #-
  globe.europe.africa.fill 2021 #-
- graduationcap.circle 2021 #--
- greaterthan.circle 2019 #--
+ graduationcap.circle 2021 drawn #--
+ greaterthan.circle 2019 drawn #--
  greaterthan.circle.fill 2019 #w.-
- greaterthanorequalto.circle 2024 #--
+ greaterthanorequalto.circle 2024 drawn #--
  greaterthanorequalto.circle.fill 2024 #w.-
- grid.circle 2019 #--
+ grid.circle 2019 drawn #--
  grid.circle.fill 2019 #w.-
- guaranisign.circle 2019 #--
+ guaranisign.circle 2019 drawn #--
  guaranisign.circle.fill 2019 #w.-
  gyroscope 2020 #-
- h.circle 2019 #--
+ h.circle 2019 drawn #--
  h.circle.fill 2019 #w.-
- hammer.circle 2021 #--
- hand.raised.circle 2021 #bb
+ hammer.circle 2021 drawn #--
+ hand.raised.circle 2021 drawn #bb
  hand.raised.circle.fill 2021 #w.b
- hand.thumbsdown.circle 2021 #--
+ hand.thumbsdown.circle 2021 drawn #--
  hand.thumbsdown.circle.fill 2021 #w.-
- hand.thumbsup.circle 2021 #--
+ hand.thumbsup.circle 2021 drawn #--
  hand.thumbsup.circle.fill 2021 #w.-
- handbag.circle 2023 #--
- hare.circle 2023 mirrored #--
+ handbag.circle 2023 drawn #--
+ hare.circle 2023 mirrored drawn #--
  hare.circle.fill 2023 mirrored #w.-
- headphones.circle 2020 #--
- headset.circle 2024 #--
- heart.circle 2019 #rr
+ headphones.circle 2020 drawn #--
+ headset.circle 2024 drawn #--
+ heart.circle 2019 drawn #rr
  heart.circle.fill 2019 #w.r
- heart.slash.circle 2019 #r-
+ heart.slash.circle 2019 drawn #r-
  heart.slash.circle.fill 2019 #w.r
- heat.waves.circle 2025 #--
- hockey.puck.circle 2022 #--
+ heat.waves.circle 2025 drawn #--
+ hockey.puck.circle 2022 drawn #--
  hockey.puck.circle.fill 2022 #w.-
- hourglass.circle 2021 #ii
+ hourglass.circle 2021 drawn #ii
  hourglass.circle.fill 2021 #w.i
- house.and.flag.circle 2022.1 #--
- house.circle 2020 #cc
+ house.and.flag.circle 2022.1 drawn #--
+ house.circle 2020 drawn #cc
  house.circle.fill 2020 #w.c
- house.lodge.circle 2022.1 #--
- hryvniasign.circle 2019 #--
+ house.lodge.circle 2022.1 drawn #--
+ hryvniasign.circle 2019 drawn #--
  hryvniasign.circle.fill 2019 #w.-
- hurricane.circle 2022 #--
- hydrogen.circle 2024.3 #--
+ hurricane.circle 2022 drawn #--
+ hydrogen.circle 2024.3 drawn #--
  hydrogen.circle.fill 2024.3 #w.-
- i.circle 2019 #--
+ i.circle 2019 drawn #--
  i.circle.fill 2019 #w.-
- icloud.circle 2019 #cc
- indianrupeesign.circle 2019 #--
+ icloud.circle 2019 drawn #cc
+ indianrupeesign.circle 2019 drawn #--
  indianrupeesign.circle.fill 2019 #w.-
- infinity.circle 2020.1 #--
+ infinity.circle 2020.1 drawn #--
  infinity.circle.fill 2020.1 #w.-
- info.circle 2019 #bb
+ info.circle 2019 drawn #bb
  info.circle.fill 2019 #w.b
- inset.filled.circle 2024 #--
+ inset.filled.circle 2024 drawn #--
  inset.filled.circle.dashed 2024 #--
- inset.filled.rectangle.and.person.filled.circle 2024.2 mirrored #--
+ inset.filled.rectangle.and.person.filled.circle 2024.2 mirrored drawn #--
  ipad.gen1.crop.homebutton.circle 2025 #-
- iphone.circle 2021 #--
+ iphone.circle 2021 drawn #--
  iphone.crop.circle 2024 #-
- iphone.gen1.circle 2022.1 #--
+ iphone.gen1.circle 2022.1 drawn #--
  iphone.gen1.crop.circle 2024 #-
  iphone.gen1.crop.homebutton.circle 2025 #-
- iphone.gen1.radiowaves.left.and.right.circle 2022.1 #--
- iphone.gen1.slash.circle 2022.1 #--
- iphone.gen2.circle 2022.1 #--
+ iphone.gen1.radiowaves.left.and.right.circle 2022.1 steps #--
+ iphone.gen1.slash.circle 2022.1 drawn #--
+ iphone.gen2.circle 2022.1 drawn #--
  iphone.gen2.crop.circle 2024 #-
- iphone.gen2.radiowaves.left.and.right.circle 2022.1 #--
- iphone.gen2.slash.circle 2022.1 #--
- iphone.gen3.circle 2022.1 #--
+ iphone.gen2.radiowaves.left.and.right.circle 2022.1 steps #--
+ iphone.gen2.slash.circle 2022.1 drawn #--
+ iphone.gen3.circle 2022.1 drawn #--
  iphone.gen3.crop.circle 2024 #-
- iphone.gen3.slash.circle 2022.1 #--
- iphone.slash.circle 2021 #--
- j.circle 2019 #--
+ iphone.gen3.slash.circle 2022.1 drawn #--
+ iphone.slash.circle 2021 drawn #--
+ j.circle 2019 drawn #--
  j.circle.fill 2019 #w.-
- jacket.circle 2025 #--
+ jacket.circle 2025 drawn #--
  jacket.circle.fill 2025 #w.-
- k.circle 2019 #--
+ k.circle 2019 drawn #--
  k.circle.fill 2019 #w.-
- key.circle 2025 #--
- kipsign.circle 2019 #--
+ key.circle 2025 drawn #--
+ kipsign.circle 2019 drawn #--
  kipsign.circle.fill 2019 #w.-
- kph.circle 2022.1 #--
+ kph.circle 2022.1 drawn #--
  kph.circle.fill 2022.1 #w.-
- l.circle 2019 #--
+ l.circle 2019 drawn #--
  l.circle.fill 2019 #w.-
- l1.circle 2023 #--
+ l1.circle 2023 drawn #--
  l1.circle.fill 2023 #w.-
- l2.circle 2023 #--
+ l2.circle 2023 drawn #--
  l2.circle.fill 2023 #w.-
- ladybug.circle 2023 #--
- ladybug.slash.circle 2024 #--
- larisign.circle 2019 #--
+ ladybug.circle 2023 drawn #--
+ ladybug.slash.circle 2024 drawn #--
+ larisign.circle 2019 drawn #--
  larisign.circle.fill 2019 #w.-
- lb.circle 2023 #--
+ lb.circle 2023 drawn #--
  lb.circle.fill 2023 #w.-
- leaf.circle 2021 #gg
+ leaf.circle 2021 drawn #gg
  leaf.circle.fill 2021 #w.g
- left.circle 2023 #--
+ left.circle 2023 drawn #--
  left.circle.fill 2023 #w.-
- lessthan.circle 2019 #--
+ lessthan.circle 2019 drawn #--
  lessthan.circle.fill 2019 #w.-
- lessthanorequalto.circle 2024 #--
+ lessthanorequalto.circle 2024 drawn #--
  lessthanorequalto.circle.fill 2024 #w.-
  lifepreserver 2020 #-
- lightbulb.circle 2021 #--
+ lightbulb.circle 2021 drawn #--
  lightbulb.circle.fill 2021 #w.-
- line.2.horizontal.decrease.circle 2021 #--
+ line.2.horizontal.decrease.circle 2021 drawn #--
  line.2.horizontal.decrease.circle.fill 2021 #w.-
  line.3.crossed.swirl.circle 2020 #-
- line.3.horizontal.circle 2021 #--
+ line.3.horizontal.circle 2021 drawn #--
  line.3.horizontal.circle.fill 2021 #w.-
- line.3.horizontal.decrease.circle 2021 #--
+ line.3.horizontal.decrease.circle 2021 drawn #--
  line.3.horizontal.decrease.circle.fill 2021 #w.-
- link.circle 2019 #bb
- lirasign.circle 2019 #--
+ link.circle 2019 drawn #bb
+ lirasign.circle 2019 drawn #--
  lirasign.circle.fill 2019 #w.-
- list.bullet.circle 2021 mirrored #--
+ list.bullet.circle 2021 mirrored drawn #--
  list.bullet.circle.fill 2021 mirrored #w.-
- lizard.circle 2023 mirrored #--
- location.circle 2019 #bb
+ lizard.circle 2023 mirrored drawn #--
+ location.circle 2019 drawn #bb
  location.circle.fill 2019 #w.b
- location.north.circle 2021 #bb
- location.slash.circle 2022 #b-
+ location.north.circle 2021 drawn #bb
+ location.slash.circle 2022 drawn #b-
  location.slash.circle.fill 2022 #w.b
- lock.circle 2019 #aa
- lt.circle 2023 #--
+ lock.circle 2019 drawn #aa
+ lt.circle 2023 drawn #--
  lt.circle.fill 2023 #w.-
- m.circle 2019 #--
+ m.circle 2019 drawn #--
  m.circle.fill 2019 #w.-
- magnifyingglass.circle 2019 #--
+ magnifyingglass.circle 2019 drawn #--
  magnifyingglass.circle.fill 2019 #w.-
- malaysianringgitsign.circle 2024 #--
+ malaysianringgitsign.circle 2024 drawn #--
  malaysianringgitsign.circle.fill 2024 #w.-
- manatsign.circle 2019 #--
+ manatsign.circle 2019 drawn #--
  manatsign.circle.fill 2019 #w.-
- map.circle 2021 #--
+ map.circle 2021 drawn #--
  map.circle.fill 2021 #w.-
- mappin.and.ellipse.circle 2023 #rr
- mappin.circle 2019.1 #rr
- mappin.slash.circle 2021 #r-
- message.badge.circle 2022 partly #--
- message.badge.circle.rtl 2022 #--
- message.circle 2019 #gg
- microbe.circle 2022 #--
+ mappin.and.ellipse.circle 2023 drawn #rr
+ mappin.circle 2019.1 drawn #rr
+ mappin.slash.circle 2021 drawn #r-
+ message.badge.circle 2022 partly drawn #--
+ message.badge.circle.rtl 2022 drawn #--
+ message.circle 2019 drawn #gg
+ microbe.circle 2022 drawn #--
  microbe.circle.fill 2022 #w.-
- microphone.circle 2024 #oo
+ microphone.circle 2024 drawn #oo
  microphone.circle.fill 2024 #w.o
- microphone.dynamic.on.stand.circle 2026 #--
+ microphone.dynamic.on.stand.circle 2026 drawn #--
  microphone.dynamic.on.stand.circle.fill 2026 #w.-
- microphone.slash.circle 2024 #o-
+ microphone.slash.circle 2024 drawn #o-
  microphone.slash.circle.fill 2024 #w.o
- millsign.circle 2019 #--
+ millsign.circle 2019 drawn #--
  millsign.circle.fill 2019 #w.-
- minus.circle 2019 #rr
+ minus.circle 2019 drawn #rr
  minus.circle.fill 2019 #w.r
- moon.circle 2019 #--
- moon.dust.circle 2023 #--
- moon.haze.circle 2022 #--
- moon.stars.circle 2022 #--
+ moon.circle 2019 drawn #--
+ moon.dust.circle 2023 drawn #--
+ moon.haze.circle 2022 drawn #--
+ moon.stars.circle 2022 drawn #--
  moonphase.first.quarter 2022 #-.-
  moonphase.first.quarter.inverse 2022 #-.-
  moonphase.full.moon 2022 #-.-
@@ -1182,92 +1182,92 @@
  moonphase.waxing.crescent.inverse 2022 #-.-
  moonphase.waxing.gibbous 2022 #-.-
  moonphase.waxing.gibbous.inverse 2022 #-.-
- moonrise.circle 2023 #--
+ moonrise.circle 2023 drawn #--
  moonrise.circle.fill 2023 #w.-
- moonset.circle 2023 #--
+ moonset.circle 2023 drawn #--
  moonset.circle.fill 2023 #w.-
- mountain.2.circle 2022.1 #--
- mph.circle 2022.1 #--
+ mountain.2.circle 2022.1 drawn #--
+ mph.circle 2022.1 drawn #--
  mph.circle.fill 2022.1 #w.-
- multiply.circle 2019 #--
+ multiply.circle 2019 drawn #--
  multiply.circle.fill 2019 #w.-
- n.circle 2019 #--
+ n.circle 2019 drawn #--
  n.circle.fill 2019 #w.-
- nairasign.circle 2019 #--
+ nairasign.circle 2019 drawn #--
  nairasign.circle.fill 2019 #w.-
  network 2020 #b
- newspaper.circle 2021 mirrored #--
- norwegiankronesign.circle 2023 #--
+ newspaper.circle 2021 mirrored drawn #--
+ norwegiankronesign.circle 2023 drawn #--
  norwegiankronesign.circle.fill 2023 #w.-
  nosign 2019 #-
- notequal.circle 2024 #--
+ notequal.circle 2024 drawn #--
  notequal.circle.fill 2024 #w.-
- number.sign.circle 2026 #--
+ number.sign.circle 2026 drawn #--
  number.sign.circle.fill 2026 #w.-
- o.circle 2019 #--
+ o.circle 2019 drawn #--
  o.circle.fill 2019 #w.-
- oar.2.crossed.circle 2024 #--
+ oar.2.crossed.circle 2024 drawn #--
  oar.2.crossed.circle.fill 2024 #w.-
  opticaldisc 2020 #-
- p.circle 2019 #--
+ p.circle 2019 drawn #--
  p.circle.fill 2019 #w.-
- paperclip.circle 2019.1 #--
- paperplane.circle 2020 #--
+ paperclip.circle 2019.1 drawn #--
+ paperplane.circle 2020 drawn #--
  paperplane.circle.fill 2020 #w.b
- parkingsign.circle 2021 #--
+ parkingsign.circle 2021 drawn #--
  parkingsign.circle.fill 2021 #w.-
- pause.circle 2019 #--
+ pause.circle 2019 drawn #--
  pause.circle.fill 2019 #w.-
- pawprint.circle 2021 #--
+ pawprint.circle 2021 drawn #--
  pawprint.circle.fill 2021 #w.-
  peacesign 2021 #-
- pencil.circle 2019 #--
+ pencil.circle 2019 drawn #--
  pencil.tip.crop.circle 2019 #-
  pencil.tip.crop.circle.fill 2023 #w.-
- person.2.circle 2020 #--
- person.bust.circle 2023 #--
+ person.2.circle 2020 drawn #--
+ person.bust.circle 2023 drawn #--
  person.bust.circle.fill 2023 #w.-
- person.circle 2019 #--
+ person.circle 2019 drawn #--
  person.crop.circle 2019 #-
- person.crop.circle.dashed.circle 2023 #--
+ person.crop.circle.dashed.circle 2023 drawn #--
  person.crop.circle.dashed.circle.fill 2023 #w.-
  person.crop.circle.fill 2019 #w.-
- personalhotspot.circle 2021 #--
- peruviansolessign.circle 2024 #--
+ personalhotspot.circle 2021 drawn #--
+ peruviansolessign.circle 2024 drawn #--
  peruviansolessign.circle.fill 2024 #w.-
- pesetasign.circle 2019 #--
+ pesetasign.circle 2019 drawn #--
  pesetasign.circle.fill 2019 #w.-
- pesosign.circle 2019 #--
+ pesosign.circle 2019 drawn #--
  pesosign.circle.fill 2019 #w.-
- pet.carrier.circle 2025 #--
+ pet.carrier.circle 2025 drawn #--
  pet.carrier.circle.fill 2025 #w.-
- phone.arrow.up.right.circle 2022 #--
- phone.circle 2019 #gg
- phone.down.circle 2019 #rr
- phone.pause.circle 2025 #--
- photo.artframe.circle 2023 #--
+ phone.arrow.up.right.circle 2022 drawn #--
+ phone.circle 2019 drawn #gg
+ phone.down.circle 2019 drawn #rr
+ phone.pause.circle 2025 drawn #--
+ photo.artframe.circle 2023 drawn #--
  photo.artframe.circle.fill 2023 #w.-
- photo.circle 2021 #--
+ photo.circle 2021 drawn #--
  photo.circle.fill 2021 #w.-
- pi.circle 2024.3 #--
+ pi.circle 2024.3 drawn #--
  pi.circle.fill 2024.3 #w.-
- pill.circle 2022 #--
- pills.circle 2021 #--
- pin.circle 2019.1 #oo
- play.circle 2019 #--
+ pill.circle 2022 drawn #--
+ pills.circle 2021 drawn #--
+ pin.circle 2019.1 drawn #oo
+ play.circle 2019 drawn #--
  play.circle.fill 2019 #w.-
- play.rectangle.on.rectangle.circle 2021 #--
+ play.rectangle.on.rectangle.circle 2021 drawn #--
  play.rectangle.on.rectangle.circle.fill 2021 #w.-
- playpause.circle 2022 #--
+ playpause.circle 2022 drawn #--
  playpause.circle.fill 2022 #w.-
- plus.circle 2019 #gg
+ plus.circle 2019 drawn #gg
  plus.circle.dashed 2023.3 #--
  plus.circle.fill 2019 #w.g
- plusminus.circle 2019 #--
- polishzlotysign.circle 2023 #--
+ plusminus.circle 2019 drawn #--
+ polishzlotysign.circle 2023 drawn #--
  polishzlotysign.circle.fill 2023 #w.-
- popcorn.circle 2022 #--
- power.circle 2021 #--
+ popcorn.circle 2022 drawn #--
+ power.circle 2021 drawn #--
  power.circle.fill 2021 #w.-
  poweroff 2020 #-
  poweroutlet.type.c 2022 #--
@@ -1278,230 +1278,230 @@
  poweroutlet.type.h.fill 2022 #-.-
  poweroutlet.type.k 2022 #--
  poweroutlet.type.k.fill 2022 #-.-
- purchased.circle 2019 #--
+ purchased.circle 2019 drawn #--
  purchased.circle.fill 2019 #w.-
- q.circle 2019 #--
+ q.circle 2019 drawn #--
  q.circle.fill 2019 #w.-
- questionmark.circle 2019 #oo
- questionmark.circle.ar 2020 #oo
+ questionmark.circle 2019 drawn #oo
+ questionmark.circle.ar 2020 drawn #oo
  questionmark.circle.dashed 2024 #--
  questionmark.circle.dashed.ar 2024 #--
  questionmark.circle.fill 2019 #w.o
  questionmark.circle.fill.ar 2020 #w.o
- r.circle 2019 #--
+ r.circle 2019 drawn #--
  r.circle.fill 2019 #w.-
- r1.circle 2023 #--
+ r1.circle 2023 drawn #--
  r1.circle.fill 2023 #w.-
- r2.circle 2023 #--
+ r2.circle 2023 drawn #--
  r2.circle.fill 2023 #w.-
- rb.circle 2023 #--
+ rb.circle 2023 drawn #--
  rb.circle.fill 2023 #w.-
- record.circle 2020 #--
+ record.circle 2020 drawn #--
  record.circle.fill 2020 #w.-
- recordingtape.circle 2022 #--
+ recordingtape.circle 2022 drawn #--
  recordingtape.circle.fill 2022 #w.-
- rectangle.on.rectangle.circle 2021 #--
+ rectangle.on.rectangle.circle 2021 drawn #--
  rectangle.on.rectangle.circle.fill 2021 #w.-
- rectangle.on.rectangle.slash.circle 2021 #--
+ rectangle.on.rectangle.slash.circle 2021 drawn #--
  rectangle.on.rectangle.slash.circle.fill 2021 #w.-
- repeat.1.circle 2020.1 #--
- repeat.1.circle.ar 2021 #--
+ repeat.1.circle 2020.1 drawn #--
+ repeat.1.circle.ar 2021 drawn #--
  repeat.1.circle.fill 2020.1 #w.-
  repeat.1.circle.fill.ar 2021 #w.-
  repeat.1.circle.fill.hi 2021 #w.-
- repeat.1.circle.hi 2021 #--
- repeat.circle 2020.1 #--
+ repeat.1.circle.hi 2021 drawn #--
+ repeat.circle 2020.1 drawn #--
  repeat.circle.fill 2020.1 #w.-
- restart.circle 2020 #--
- right.circle 2023 #--
+ restart.circle 2020 drawn #--
+ right.circle 2023 drawn #--
  right.circle.fill 2023 #w.-
  rotate.3d 2020 #-
- rotate.3d.circle 2023 #--
- rt.circle 2023 #--
+ rotate.3d.circle 2023 drawn #--
+ rt.circle 2023 drawn #--
  rt.circle.fill 2023 #w.-
- rublesign.circle 2019 #--
+ rublesign.circle 2019 drawn #--
  rublesign.circle.fill 2019 #w.-
- rugbyball.circle 2024 #--
+ rugbyball.circle 2024 drawn #--
  rugbyball.circle.fill 2024 #w.-
- rupeesign.circle 2019 #--
+ rupeesign.circle 2019 drawn #--
  rupeesign.circle.fill 2019 #w.-
- s.circle 2019 #--
+ s.circle 2019 drawn #--
  s.circle.fill 2019 #w.-
  safari 2019 #--
  safari.fill 2019 #w.-
- sailboat.circle 2022.1 #--
- scissors.circle 2021 mirrored #--
- sharedwithyou.circle 2024 #--
+ sailboat.circle 2022.1 drawn #--
+ scissors.circle 2021 mirrored drawn #--
+ sharedwithyou.circle 2024 drawn #--
  shazam.logo 2022 #--
- shekelsign.circle 2020 #--
+ shekelsign.circle 2020 drawn #--
  shekelsign.circle.fill 2020 #w.-
- shippingbox.circle 2021 #--
+ shippingbox.circle 2021 drawn #--
  shippingbox.circle.fill 2021 #w.-
- shoe.arrow.trianglehead.up.right.circle 2025 #--
+ shoe.arrow.trianglehead.up.right.circle 2025 drawn #--
  shoe.arrow.trianglehead.up.right.circle.fill 2025 #w.-
- shoe.circle 2023 mirrored #--
+ shoe.circle 2023 mirrored drawn #--
  shoe.circle.fill 2023 mirrored #w.-
- shuffle.circle 2020.1 mirrored #--
+ shuffle.circle 2020.1 mirrored drawn #--
  shuffle.circle.fill 2020.1 mirrored #w.-
- signpost.and.arrowtriangle.up.circle 2022.1 #--
- signpost.left.circle 2022.1 #--
- signpost.right.and.left.circle 2022.1 #--
- signpost.right.circle 2022.1 #--
- singaporedollarsign.circle 2024 #--
+ signpost.and.arrowtriangle.up.circle 2022.1 drawn #--
+ signpost.left.circle 2022.1 drawn #--
+ signpost.right.and.left.circle 2022.1 drawn #--
+ signpost.right.circle 2022.1 drawn #--
+ singaporedollarsign.circle 2024 drawn #--
  singaporedollarsign.circle.fill 2024 #w.-
- slash.circle 2019 #--
+ slash.circle 2019 drawn #--
  slash.circle.fill 2019 #w.-
  sleep 2020 #-
- sleep.circle 2021 #--
- smallcircle.circle 2019 #--
+ sleep.circle 2021 drawn #--
+ smallcircle.circle 2019 drawn #--
  smallcircle.circle.fill 2019 #w.-
- smallcircle.filled.circle 2021 #--
+ smallcircle.filled.circle 2021 drawn #--
  smallcircle.filled.circle.fill 2021 #w.-
- smoke.circle 2022 #--
- snowflake.circle 2021 #--
+ smoke.circle 2022 drawn #--
+ snowflake.circle 2021 drawn #--
  snowflake.circle.fill 2021 #w.-
  soccerball 2022 #-
- soccerball.circle 2022 #--
+ soccerball.circle 2022 drawn #--
  soccerball.circle.fill 2022 #w.-
  soccerball.circle.fill.inverse 2022 #w.-
  soccerball.circle.inverse 2022 #--
  soccerball.inverse 2022 #-
- sos.circle 2022.1 #--
+ sos.circle 2022.1 drawn #--
  sos.circle.fill 2022.1 #w.-
- speaker.circle 2021 mirrored #--
- speaker.slash.circle 2020 partly #--
- speaker.slash.circle.rtl 2020 #--
- speaker.wave.2.circle 2020 mirrored #--
- sportscourt.circle 2022 #--
+ speaker.circle 2021 mirrored drawn #--
+ speaker.slash.circle 2020 partly drawn #--
+ speaker.slash.circle.rtl 2020 drawn #--
+ speaker.wave.2.circle 2020 mirrored steps #--
+ sportscourt.circle 2022 drawn #--
  sportscourt.circle.fill 2022 #w.-
- square.and.arrow.up.circle 2021 #--
+ square.and.arrow.up.circle 2021 drawn #--
  square.and.arrow.up.circle.fill 2021 #w.-
- square.and.pencil.circle 2022 #--
- square.circle 2020 #--
- star.circle 2019 #yy
+ square.and.pencil.circle 2022 drawn #--
+ square.circle 2020 drawn #--
+ star.circle 2019 drawn #yy
  star.circle.fill 2019 #w.y
- staroflife.circle 2020 #--
- steeringwheel.circle 2023 #--
+ staroflife.circle 2020 drawn #--
+ steeringwheel.circle 2023 drawn #--
  steeringwheel.circle.fill 2023 #w.-
- sterlingsign.circle 2019 #--
- stethoscope.circle 2021 #--
- stop.circle 2019 #--
+ sterlingsign.circle 2019 drawn #--
+ stethoscope.circle 2021 drawn #--
+ stop.circle 2019 drawn #--
  stop.circle.fill 2019 #w.-
- storefront.circle 2023 #--
+ storefront.circle 2023 drawn #--
  storefront.circle.fill 2023 #w.-
- suitcase.circle 2025 #--
+ suitcase.circle 2025 drawn #--
  suitcase.circle.fill 2025 #w.-
- suitcase.rolling.and.film.circle 2025 #--
+ suitcase.rolling.and.film.circle 2025 drawn #--
  suitcase.rolling.and.film.circle.fill 2025 #w.-
- suitcase.rolling.and.suitcase.circle 2025 #--
+ suitcase.rolling.and.suitcase.circle 2025 drawn #--
  suitcase.rolling.and.suitcase.circle.fill 2025 #w.-
- suitcase.rolling.circle 2025 #--
+ suitcase.rolling.circle 2025 drawn #--
  suitcase.rolling.circle.fill 2025 #w.-
- sun.dust.circle 2022 #--
- sun.haze.circle 2022 #--
- sun.horizon.circle 2023 #--
- sun.max.circle 2021 #--
- sun.rain.circle 2023 #--
- sun.snow.circle 2023 #--
- sunrise.circle 2022 #--
- sunset.circle 2022 #--
- swedishkronasign.circle 2023 #--
+ sun.dust.circle 2022 drawn #--
+ sun.haze.circle 2022 drawn #--
+ sun.horizon.circle 2023 drawn #--
+ sun.max.circle 2021 drawn #--
+ sun.rain.circle 2023 drawn #--
+ sun.snow.circle 2023 drawn #--
+ sunrise.circle 2022 drawn #--
+ sunset.circle 2022 drawn #--
+ swedishkronasign.circle 2023 drawn #--
  swedishkronasign.circle.fill 2023 #w.-
  swirl.circle.righthalf.filled 2023 #-
  swirl.circle.righthalf.filled.inverse 2023 #-
- t.circle 2019 #--
+ t.circle 2019 drawn #--
  t.circle.fill 2019 #w.-
- tag.circle 2019 #--
- target 2020 #-
- teletype.answer.circle 2021 #gg
- teletype.circle 2020 #gg
- tengesign.circle 2019 #--
+ tag.circle 2019 drawn #--
+ target 2020 steps #-
+ teletype.answer.circle 2021 drawn #gg
+ teletype.circle 2020 drawn #gg
+ tengesign.circle 2019 drawn #--
  tengesign.circle.fill 2019 #w.-
- tennis.racket.circle 2022 #--
+ tennis.racket.circle 2022 drawn #--
  tennis.racket.circle.fill 2022 #w.-
  tennisball 2022 #-
- tennisball.circle 2022 #--
+ tennisball.circle 2022 drawn #--
  tennisball.circle.fill 2022 #w.-
  tennisball.fill 2022 #-
- tent.2.circle 2022.1 #--
- tent.circle 2022.1 #--
- theatermasks.circle 2021 #--
- thermometer.snowflake.circle 2022 #--
+ tent.2.circle 2022.1 drawn #--
+ tent.circle 2022.1 drawn #--
+ theatermasks.circle 2021 drawn #--
+ thermometer.snowflake.circle 2022 drawn #--
  thermometer.snowflake.circle.fill 2022 #w.-
- thermometer.sun.circle 2022 #--
- thermometer.variable.and.figure.circle 2023 #--
- ticket.circle 2025 #--
+ thermometer.sun.circle 2022 drawn #--
+ thermometer.variable.and.figure.circle 2023 drawn #--
+ ticket.circle 2025 drawn #--
  ticket.circle.fill 2025 #w.-
  timer 2019 #do
- timer.circle 2022 #--
+ timer.circle 2022 drawn #--
  timer.circle.fill 2022 #w.-
  togglepower 2020 #--
- toilet.circle 2022.1 #--
- tornado.circle 2022 #--
- tortoise.circle 2023 mirrored #--
+ toilet.circle 2022.1 drawn #--
+ tornado.circle 2022 drawn #--
+ tortoise.circle 2023 mirrored drawn #--
  tortoise.circle.fill 2023 mirrored #w.-
- tram.circle 2020 #--
- trash.circle 2019 #rr
- trash.slash.circle 2021 #r-
- tray.circle 2020 #--
- tree.circle 2022.1 #gg
+ tram.circle 2020 drawn #--
+ trash.circle 2019 drawn #rr
+ trash.slash.circle 2021 drawn #r-
+ tray.circle 2020 drawn #--
+ tree.circle 2022.1 drawn #gg
  tree.circle.fill 2022.1 #w.g
- triangle.circle 2020 #--
- trophy.circle 2022 #--
- tropicalstorm.circle 2022 #--
- tsa.circle 2024 #--
+ triangle.circle 2020 drawn #--
+ trophy.circle 2022 drawn #--
+ tropicalstorm.circle 2022 drawn #--
+ tsa.circle 2024 drawn #--
  tsa.circle.fill 2024 #w.-
- tshirt.circle 2023 #--
+ tshirt.circle 2023 drawn #--
  tshirt.circle.fill 2023 #w.-
- tugriksign.circle 2019 #--
+ tugriksign.circle 2019 drawn #--
  tugriksign.circle.fill 2019 #w.-
- turkishlirasign.circle 2019 #--
+ turkishlirasign.circle 2019 drawn #--
  turkishlirasign.circle.fill 2019 #w.-
- tv.circle 2019 #--
+ tv.circle 2019 drawn #--
  tv.circle.fill 2019 #w.-
- u.circle 2019 #--
+ u.circle 2019 drawn #--
  u.circle.fill 2019 #w.-
- umbrella.circle 2025 #--
- v.circle 2019 #--
+ umbrella.circle 2025 drawn #--
+ v.circle 2019 drawn #--
  v.circle.fill 2019 #w.-
- video.circle 2019 #gg
- video.slash.circle 2023 #g-
+ video.circle 2019 drawn #gg
+ video.slash.circle 2023 drawn #g-
  viewfinder.circle.fill 2019 #w.-
- vision.pro.circle 2024 #--
+ vision.pro.circle 2024 drawn #--
  vision.pro.circle.fill 2024 #w.-
- vision.pro.slash.circle 2024 #--
+ vision.pro.slash.circle 2024 drawn #--
  vision.pro.slash.circle.fill 2024 #w.-
  volleyball 2022 #-
- volleyball.circle 2022 #--
+ volleyball.circle 2022 drawn #--
  volleyball.circle.fill 2022 #w.-
- w.circle 2019 #--
+ w.circle 2019 drawn #--
  w.circle.fill 2019 #w.-
  wake 2020 #-
- wake.circle 2021 #--
- washer.circle 2023 #--
- wave.3.backward.circle 2020 mirrored #--
- wave.3.down.circle 2024 #--
- wave.3.forward.circle 2020 mirrored #--
- wave.3.left.circle 2020 #--
- wave.3.right.circle 2020 #--
- wave.3.up.circle 2024 #--
- waveform.circle 2019 #--
- wifi.circle 2021 #bb
- wifi.exclamationmark.circle 2023 #--
- wind.circle 2022 #--
- wind.snow.circle 2022 #--
- wonsign.circle 2019 #--
+ wake.circle 2021 drawn #--
+ washer.circle 2023 drawn #--
+ wave.3.backward.circle 2020 mirrored steps #--
+ wave.3.down.circle 2024 steps #--
+ wave.3.forward.circle 2020 mirrored steps #--
+ wave.3.left.circle 2020 steps #--
+ wave.3.right.circle 2020 steps #--
+ wave.3.up.circle 2024 steps #--
+ waveform.circle 2019 steps #--
+ wifi.circle 2021 steps #bb
+ wifi.exclamationmark.circle 2023 drawn #--
+ wind.circle 2022 drawn #--
+ wind.snow.circle 2022 drawn #--
+ wonsign.circle 2019 drawn #--
  wonsign.circle.fill 2019 #w.-
  wrongwaysign 2022.1 #rr
- x.circle 2019 #--
+ x.circle 2019 drawn #--
  x.circle.fill 2019 #w.-
- xmark.circle 2019 #rr
+ xmark.circle 2019 drawn #rr
  xmark.circle.fill 2019 #w.r
- y.circle 2019 #--
+ y.circle 2019 drawn #--
  y.circle.fill 2019 #w.-
- yensign.circle 2019 #--
+ yensign.circle 2019 drawn #--
  yensign.circle.fill 2019 #w.-
- z.circle 2019 #--
+ z.circle 2019 drawn #--
  z.circle.fill 2019 #w.-
 26958 26973 2924 3738 3738 25617 25616 2228 3738 3738 29040 29041 3944 3738 3738
  0.square 2019 #--
@@ -2322,8 +2322,8 @@
  video.square.fill 2021 #w.g
  w.square 2019 #--
  w.square.fill 2019 #w.-
- wifi.square 2021 #bb
- wifi.square.fill 2021 #w.b
+ wifi.square 2021 steps #bb
+ wifi.square.fill 2021 steps #w.b
  wonsign.square 2019 #--
  wonsign.square.fill 2019 #w.-
  x.square 2019 #--
@@ -2451,7 +2451,7 @@
  9.calendar.hi 2025 #rr
  calendar 2019 mirrored #r
  calendar.day 2026 mirrored #r
- ellipsis.calendar 2025 #rr
+ ellipsis.calendar 2025 steps #rr
  pad.header 2025 #-
  star.calendar 2026 #rr
  text.pad.header 2025 mirrored #--
@@ -2571,7 +2571,7 @@
 35475 21625 224 3738 3738 33736 21708 307 3738 3738 40364 23029 960 3738 3738
  2h 2023 #-
 29881 29862 4353 2617 2617 28390 28372 3607 2617 2616 31994 31992 5452 2617 2618
- 3.circle 2019 #--
+ 3.circle 2019 drawn #--
 36749 21649 254 3738 3738 35756 21665 304 3738 3738 42303 23495 1186 3738 3738
  4a 2023 #-
 37182 21625 224 3738 3738 35659 21708 307 3738 3738 41375 23029 960 3738 3738
@@ -2607,14 +2607,14 @@
  car.side.air.circulate 2022.1 #--
  car.side.arrowtriangle.up 2022.1 #--
  key.car.side 2024.3 #--
- wave.3.down.car.side 2024 #--
+ wave.3.down.car.side 2024 steps #--
 52172 23563 1134 3738 3738 49374 21526 190 3738 3738 56943 26853 2789 3738 3738
  air.car.side.fill 2024 #w.-
  car.side.air.circulate.fill 2022.1 #w.-
  car.side.arrowtriangle.up.fill 2022.1 #-.-
  car.side.fill 2022.1 #-
  key.car.side.fill 2024.3 #w.-
- wave.3.down.car.side.fill 2024 #w.-
+ wave.3.down.car.side.fill 2024 steps #w.-
 45596 21990 426 3738 3738 42815 21758 310 3738 3738 53755 24009 1461 3738 3738
  air.conditioner 2025.1 #- @0,1,1,1,0,2,1,3,0,3,1,3
 35197 34673 6746 3738 3738 30560 29672 4279 3738 3738 39395 43248 11018 3738 3738
@@ -2635,7 +2635,7 @@
  convertible.side.arrowtriangle.up 2024 #-- @0,3,1,0,0,7,1,0,0,12,1,1
  convertible.side.front.open 2024 #- @0,3,1,0,0,7,1,0,0,12,1,1
  key.convertible.side 2024.3 #-- @0,3,1,0,0,7,1,0,0,12,1,1
- wave.3.down.convertible.side 2024 #-- @0,3,1,0,0,7,1,0,0,12,1,1
+ wave.3.down.convertible.side 2024 steps #-- @0,3,1,0,0,7,1,0,0,12,1,1
 53981 24355 1615 3738 3738 52341 21804 191 3738 3738 58523 29483 3509 3738 3735
  air.convertible.side.fill 2024 #w.- @0,3,1,0,0,7,1,0,0,12,1,1
  convertible.side.air.circulate.fill 2024 #w.- @0,3,1,0,0,7,1,0,0,12,1,1
@@ -2644,14 +2644,14 @@
  convertible.side.fill 2024 #- @0,3,1,0,0,7,1,0,0,12,1,1
  convertible.side.front.open.fill 2024 #- @0,3,1,0,0,7,1,0,0,12,1,1
  key.convertible.side.fill 2024.3 #w.- @0,3,1,0,0,7,1,0,0,12,1,1
- wave.3.down.convertible.side.fill 2024 #w.- @0,3,1,0,0,7,1,0,0,12,1,1
+ wave.3.down.convertible.side.fill 2024 steps #w.- @0,3,1,0,0,7,1,0,0,12,1,1
 55532 23816 1328 3738 3738 53893 21282 53 3738 3738 61805 27759 3721 3738 3738
  air.pickup.side 2024 #--
  key.truck.pickup.side 2024.3 #--
  truck.pickup.side 2023 #-
  truck.pickup.side.air.circulate 2023 #--
  truck.pickup.side.arrowtriangle.up 2023 #--
- wave.3.down.pickup.side 2024 #--
+ wave.3.down.pickup.side 2024 steps #--
 55532 23288 801 3738 3738 53893 21286 56 3738 3738 61805 27481 3442 3738 3738
  air.pickup.side.fill 2024 #w.-
  key.truck.pickup.side.fill 2024.3 #w.-
@@ -2659,7 +2659,7 @@
  truck.pickup.side.air.fresh.fill 2023 #-.-
  truck.pickup.side.arrowtriangle.up.fill 2023 #-.-
  truck.pickup.side.fill 2023 #-
- wave.3.down.pickup.side.fill 2024 #w.-
+ wave.3.down.pickup.side.fill 2024 steps #w.-
 28757 34420 6624 3738 0 24070 29369 4107 3738 0 31527 39888 9365 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2773 1823 627
  air.purifier 2022 #-- @0,0,1,1,0,1,1,0,0,0,2,1
  air.purifier.fill 2022 #-.- @0,0,1,1,0,1,1,0,0,0,3,1
@@ -2669,7 +2669,7 @@
  suv.side 2022.1 #-
  suv.side.air.circulate 2022.1 #--
  suv.side.arrowtriangle.up 2022.1 #--
- wave.3.down.suv.side 2024 #--
+ wave.3.down.suv.side 2024 steps #--
 51946 23289 801 3738 3738 48320 21286 56 3738 3738 56120 26453 2757 3738 3738
  air.suv.side.fill 2024 #w.-
  key.suv.side.fill 2024.3 #w.-
@@ -2677,17 +2677,17 @@
  suv.side.air.fresh.fill 2022.1 #-.-
  suv.side.arrowtriangle.up.fill 2022.1 #-.-
  suv.side.fill 2022.1 #-
- wave.3.down.suv.side.fill 2024 #w.-
+ wave.3.down.suv.side.fill 2024 steps #w.-
 33012 29824 4334 3738 218 30114 26148 2496 3738 0 36193 31217 5030 3738 2086 1 1 1 0 0 0 -13 55 -7 21 -93 9 0 0 0 0 343 0
  airplane 2019 mirrored #o
 35364 30171 2531 3686 3440 32814 26544 1653 3702 3488 37683 33608 3932 3734 3713
  airplane.arrival 2021 mirrored #-- @0,1,3,0,1,1,3,1,1,3,1,0
 29881 29862 4371 2617 2617 28390 28372 3626 2617 2616 31994 31992 5436 2617 2618
  airplane.circle.fill 2020 mirrored #w.o
- airplay.audio.circle.fill 2024 #w.-
+ airplay.audio.circle.fill 2024 steps #w.-
  airplay.video.circle.fill 2024 #w.-
  ant.circle.fill 2019 #w.-
- antenna.radiowaves.left.and.right.circle.fill 2021 #w.g
+ antenna.radiowaves.left.and.right.circle.fill 2021 steps #w.g
  antenna.radiowaves.left.and.right.slash.circle.fill 2024 #w.-
  apple.terminal.circle.fill 2023.3 #w.-
  archivebox.circle.fill 2020 #w.-
@@ -2774,15 +2774,15 @@
  inset.filled.rectangle.and.person.filled.circle.fill 2024.2 mirrored #w.-
  iphone.circle.fill 2021 #w.-
  iphone.gen1.circle.fill 2022.1 #w.-
- iphone.gen1.radiowaves.left.and.right.circle.fill 2022.1 #w.-
+ iphone.gen1.radiowaves.left.and.right.circle.fill 2022.1 steps #w.-
  iphone.gen1.slash.circle.fill 2022.1 #w.-
  iphone.gen2.circle.fill 2022.1 #w.-
- iphone.gen2.radiowaves.left.and.right.circle.fill 2022.1 #w.-
+ iphone.gen2.radiowaves.left.and.right.circle.fill 2022.1 steps #w.-
  iphone.gen2.slash.circle.fill 2022.1 #w.-
  iphone.gen3.circle.fill 2022.1 #w.-
- iphone.gen3.radiowaves.left.and.right.circle.fill 2022.1 #w.-
+ iphone.gen3.radiowaves.left.and.right.circle.fill 2022.1 steps #w.-
  iphone.gen3.slash.circle.fill 2022.1 #w.-
- iphone.radiowaves.left.and.right.circle.fill 2021 #w.-
+ iphone.radiowaves.left.and.right.circle.fill 2021 steps #w.-
  iphone.slash.circle.fill 2021 #w.-
  key.circle.fill 2025 #w.-
  ladybug.circle.fill 2023 #w.-
@@ -2832,7 +2832,7 @@
  speaker.circle.fill 2021 mirrored #w.-
  speaker.slash.circle.fill 2020 partly #w.-
  speaker.slash.circle.fill.rtl 2020 #w.-
- speaker.wave.2.circle.fill 2020 mirrored #w.k
+ speaker.wave.2.circle.fill 2020 mirrored steps #w.k
  staroflife.circle.fill 2020 #w.-
  stethoscope.circle.fill 2021 #w.-
  sun.dust.circle.fill 2022 #w.-
@@ -2864,14 +2864,14 @@
  video.slash.circle.fill 2023 #w.g
  wake.circle.fill 2021 #w.-
  washer.circle.fill 2023 #w.-
- wave.3.backward.circle.fill 2020 mirrored #w.-
- wave.3.down.circle.fill 2024 #w.-
- wave.3.forward.circle.fill 2020 mirrored #w.-
- wave.3.left.circle.fill 2020 #w.-
- wave.3.right.circle.fill 2020 #w.-
- wave.3.up.circle.fill 2024 #w.-
- waveform.circle.fill 2019 #w.-
- wifi.circle.fill 2021 #w.b
+ wave.3.backward.circle.fill 2020 mirrored steps #w.-
+ wave.3.down.circle.fill 2024 steps #w.-
+ wave.3.forward.circle.fill 2020 mirrored steps #w.-
+ wave.3.left.circle.fill 2020 steps #w.-
+ wave.3.right.circle.fill 2020 steps #w.-
+ wave.3.up.circle.fill 2024 steps #w.-
+ waveform.circle.fill 2019 steps #w.-
+ wifi.circle.fill 2021 steps #w.b
  wifi.exclamationmark.circle.fill 2023 #w.-
  wind.circle.fill 2022 #w.-
  wind.snow.circle.fill 2022 #w.-
@@ -2934,9 +2934,9 @@
 27176 31088 5176 3738 3741 22076 26650 2527 3738 3738 29246 33309 6078 3738 3741
  airplaneseat 2025 mirrored #-
 29985 29500 3931 2617 2614 28908 28523 3501 2617 2617 31103 30614 4485 2617 2617
- airplay.audio 2024 #-
+ airplay.audio 2024 steps #-
 37277 31468 3931 0 2614 34214 28967 3501 0 2617 39311 33211 4485 0 2617 0 0 0 0 0 0 0 0 0 0 0 0 4677 2690 5593 0 0 0
- airplay.audio.badge.exclamationmark 2024 #r-.w @11,5,1,0,20,20,0,1,24,25,1,0
+ airplay.audio.badge.exclamationmark 2024 steps #r-.w @11,5,1,0,20,20,0,1,24,25,1,0
 34192 29758 5302 3738 3738 32304 27672 3812 3738 3738 37331 32751 7004 3738 3738
  airplay.video 2024 #-.- @0,0,1,12,0,0,1,20,0,0,1,24
 42548 34444 5302 0 3738 40031 30967 3812 0 3738 44655 37696 7004 0 3738 0 0 0 0 0 0 0 0 0 0 0 0 4617 3990 3587 0 0 0
@@ -2984,13 +2984,13 @@
  airpods.pro.chargingcase.wireless.fill 2024 #-
  airpods.pro.gen3.chargingcase.wireless.fill 2026 #-
 60274 25539 2191 2617 2617 55057 24480 1661 2617 2617 66582 28058 3468 2617 2614
- airpods.pro.chargingcase.wireless.radiowaves.left.and.right 2024 #--
- airpods.pro.gen1.chargingcase.wireless.radiowaves.left.and.right 2026 #--
- airpods.pro.gen3.chargingcase.wireless.radiowaves.left.and.right 2026 #--
+ airpods.pro.chargingcase.wireless.radiowaves.left.and.right 2024 steps #--
+ airpods.pro.gen1.chargingcase.wireless.radiowaves.left.and.right 2026 steps #--
+ airpods.pro.gen3.chargingcase.wireless.radiowaves.left.and.right 2026 steps #--
 60274 25539 2191 2617 2617 55057 24480 1661 2617 2617 66582 28058 3451 2617 2614
- airpods.pro.chargingcase.wireless.radiowaves.left.and.right.fill 2024 #--
- airpods.pro.gen1.chargingcase.wireless.radiowaves.left.and.right.fill 2026 #--
- airpods.pro.gen3.chargingcase.wireless.radiowaves.left.and.right.fill 2026 #--
+ airpods.pro.chargingcase.wireless.radiowaves.left.and.right.fill 2024 steps #--
+ airpods.pro.gen1.chargingcase.wireless.radiowaves.left.and.right.fill 2026 steps #--
+ airpods.pro.gen3.chargingcase.wireless.radiowaves.left.and.right.fill 2026 steps #--
 45292 27425 2383 2323 2324 40572 24809 1241 2621 2621 50621 31300 3960 1558 1559
  airpods.pro.gen1 2026 #-- @12,13,12,0,15,16,15,0,22,22,21,1
 33162 25539 2191 2617 2617 31357 24480 1661 2617 2617 36044 28058 3468 2617 2617
@@ -3013,14 +3013,14 @@
 19675 33752 6378 3738 3738 16545 29546 4026 3738 3738 22956 37192 8210 3738 3738
  airport.extreme.tower 2020 #-
 39051 25719 2281 2617 2617 34795 23169 1006 2617 2617 45584 30848 4845 2617 2617
- airtag.radiowaves.forward 2021 mirrored #--
- airtag.radiowaves.forward.fill 2021 mirrored #--
- sensor.tag.radiowaves.forward 2021 mirrored #--
- sensor.tag.radiowaves.forward.fill 2021 mirrored #--
+ airtag.radiowaves.forward 2021 mirrored steps #--
+ airtag.radiowaves.forward.fill 2021 mirrored steps #--
+ sensor.tag.radiowaves.forward 2021 mirrored steps #--
+ sensor.tag.radiowaves.forward.fill 2021 mirrored steps #--
 39051 25719 2281 2617 2617 34795 23169 1006 2617 2617 45601 30848 4845 2617 2616
- airtag.radiowaves.forward.fill.rtl 2021 #--
+ airtag.radiowaves.forward.fill.rtl 2021 steps #--
 39051 25719 2281 2617 2617 34795 23169 1006 2617 2617 45601 30848 4880 2617 2616
- airtag.radiowaves.forward.rtl 2021 #--
+ airtag.radiowaves.forward.rtl 2021 steps #--
 28008 30430 3429 2617 2616 27048 29337 2915 2617 2617 29085 33692 5147 2617 2615
  alarm 2019 #do @0,1,1,0,0,1,1,1,0,0,0,3
  alarm.fill 2019 #- @0,1,1,0,0,1,1,1,0,0,0,3
@@ -3036,8 +3036,8 @@
  alarm.slash 2026 #oo @12,3,13,13,23,18,23,24,28,10,28,28
  alarm.slash.fill 2026 #-- @12,3,13,13,23,18,23,24,28,10,28,28
 52524 30430 3466 2617 2616 48251 29337 2952 2617 2617 56800 33692 5184 2617 2619
- alarm.waves.left.and.right 2022 #-- @0,1,1,0,0,1,0,1,0,0,1,3
- alarm.waves.left.and.right.fill 2022 #-- @0,1,1,0,0,1,0,1,0,0,1,3
+ alarm.waves.left.and.right 2022 steps #-- @0,1,1,0,0,1,0,1,0,0,1,3
+ alarm.waves.left.and.right.fill 2022 steps #-- @0,1,1,0,0,1,0,1,0,0,1,3
 28130 33955 6395 3738 3738 25033 30825 4855 3738 3738 33237 39069 8998 3738 3738
  align.horizontal.center 2021 #--
  align.horizontal.center.fill 2021 #--
@@ -3078,7 +3078,7 @@
  ant 2019 #- @2,0,3,0,2,0,3,1,3,0,3,1
  ant.fill 2019 #- @2,0,3,0,2,0,3,1,3,0,3,1
 31097 27363 2930 2617 2617 27338 25624 2268 2617 2617 35881 28637 3961 2617 2617
- antenna.radiowaves.left.and.right 2019 #gg @0,1,1,0,0,2,1,0,0,4,1,0
+ antenna.radiowaves.left.and.right 2019 steps #gg @0,1,1,0,0,2,1,0,0,4,1,0
 32499 32812 2930 2381 1459 30015 30576 2268 2049 504 36209 34876 3961 2605 2302
  antenna.radiowaves.left.and.right.slash 2021 #gg @6,13,13,1,2,21,11,0,0,26,1,1
 26986 27463 3174 3738 3738 26688 27215 3058 3738 3738 27271 27790 3335 3738 3738
@@ -3148,8 +3148,8 @@
  arrow.up.document.fill 2024 #w.-
  bookmark.text.page 2026.2 mirrored #-
  bookmark.text.page.fill 2026.2 mirrored #-
- chart.bar.horizontal.page 2024 mirrored #-
- chart.bar.horizontal.page.fill 2024 mirrored #-..w
+ chart.bar.horizontal.page 2024 mirrored steps #-
+ chart.bar.horizontal.page.fill 2024 mirrored steps #-..w
  checkmark.rectangle.portrait 2020 #--
  checkmark.rectangle.portrait.fill 2020 #w.-
  checkmark.seal.text.page 2024 partly #-
@@ -3257,7 +3257,7 @@
 36318 36753 6971 2617 0 32228 33144 5232 2617 701 38792 38886 8211 2617 0 0 0 0 0 0 0 -40 113 -14 65 -192 18 0 0 0 667 0 1020
  apple.haptics.and.music.note.slash 2024 #-- @0,13,13,15,0,20,21,21,0,26,26,25
 34954 31026 4835 3738 3738 31410 29287 4073 3738 3738 38974 34185 6503 3738 3742
- apple.homekit 2025 #ooo @0,2,1,1,0,3,1,0,0,3,1,1
+ apple.homekit 2025 steps #ooo @0,2,1,1,0,3,1,0,0,3,1,1
 32550 33927 6354 2542 2287 31043 32569 5709 2542 2303 35643 35806 7501 2611 2588
  apple.image.playground 2024 #- @1,4,4,1,1,4,4,0,0,1,1,0
  apple.image.playground.fill 2024 #-..w @1,4,4,1,1,4,4,0,0,1,1,0
@@ -3330,10 +3330,10 @@
  arrowtriangle.right.inset.filled.rightthird.rectangle 2026 #--
  arrowtriangle.right.rightside.rectangle 2026 #--
  aspectratio 2019.1 #-
- camera.metering.center.weighted 2020 #--
+ camera.metering.center.weighted 2020 steps #--
  camera.metering.center.weighted.average 2020 #-
- camera.metering.matrix 2020 #--
- camera.metering.multispot 2020 #--
+ camera.metering.matrix 2020 steps #--
+ camera.metering.multispot 2020 steps #--
  camera.metering.none 2020 #--
  camera.metering.partial 2020 #--
  camera.metering.spot 2020 #--
@@ -3371,7 +3371,7 @@
  inset.filled.lefthalf.rectangle 2024 #--
  inset.filled.lefthalf.righthalf.rectangle 2024 #---
  inset.filled.lefthalf.topright.bottomright.rectangle 2024 #---
- inset.filled.leftthird.middlethird.rightthird.rectangle 2025 mirrored #--
+ inset.filled.leftthird.middlethird.rightthird.rectangle 2025 mirrored steps #--
  inset.filled.leftthird.rectangle 2024 #--
  inset.filled.rectangle 2024 #--
  inset.filled.righthalf.arrow.right.rectangle 2024 #--
@@ -3389,7 +3389,7 @@
  inset.filled.topleft.topright.bottomhalf.rectangle 2024 #---
  inset.filled.topleft.topright.bottomleft.bottomright.rectangle 2024 #--
  inset.filled.topright.rectangle 2024 #--
- inset.filled.topthird.middlethird.bottomthird.rectangle 2025 #--
+ inset.filled.topthird.middlethird.bottomthird.rectangle 2025 steps #--
  inset.filled.topthird.rectangle 2024 #--
  inset.filled.toptrailing.rectangle 2024 mirrored #--
  inset.filled.trailinghalf.arrow.trailing.rectangle 2024 mirrored #--
@@ -3513,13 +3513,13 @@
 37869 27325 2745 2221 2833 32869 24129 1271 2751 2906 44714 32932 5163 1749 2688
  applepencil.and.scribble 2023 #-- @2,2,1,5,8,3,3,10,12,3,3,15
 26603 24058 1204 269 3202 25626 23246 1055 1030 3288 33198 30327 4216 0 3076 1 0 4 1 0 -52 0 -1 0 1 -1 -1 0 0 543 0 0 0
- applepencil.doubletap 2024 #-- @0,1,1,1,0,5,2,2,1,2,3,3
+ applepencil.doubletap 2024 steps #-- @0,1,1,1,0,5,2,2,1,2,3,3
 23674 23446 1204 3198 3200 23359 23297 1055 3297 3277 29633 29576 4216 3040 3094
  applepencil.gen1 2023 #- @1,1,1,2,2,2,2,2,3,3,3,4
 29172 28023 3447 2991 2819 25595 25042 2023 2991 2914 34979 34664 6762 2991 2710
  applepencil.hover 2024 #-- @0,2,1,0,0,3,2,0,0,3,3,0
 23978 23473 1231 2894 3197 23597 23457 1215 3059 3280 30996 30997 5637 1677 3086
- applepencil.squeeze 2024 #-- @0,1,0,0,1,2,2,2,1,3,3,2
+ applepencil.squeeze 2024 steps #-- @0,1,0,0,1,2,2,2,1,3,3,2
 14604 28961 3904 3704 3709 11905 25997 2430 3721 3724 18137 31813 5345 3667 3671
  applepencil.tip 2023 #--
 26102 36377 7609 3704 3015 24413 34754 6799 3721 3061 28651 38826 8843 3718 2904
@@ -3568,7 +3568,7 @@
 33650 29967 5433 266 1811 29312 26804 3396 2650 2259 39379 34557 7935 1167 1596 1 176 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0
  applewatch.case.sizes 2024 #-.- @11,1,0,11,20,0,0,20,24,0,0,24
 46834 31341 5119 2616 2616 39614 26953 2916 2617 2617 57076 35950 7399 2617 2615
- applewatch.radiowaves.left.and.right 2020 #---
+ applewatch.radiowaves.left.and.right 2020 steps #---
 28489 30756 4799 2617 2614 26320 28338 3591 2617 2617 31448 33047 5945 2617 2614
  applewatch.side.right 2020.2 #--
 28962 31341 5103 508 507 22818 26953 2917 1800 1783 32245 35950 7397 784 737
@@ -3658,20 +3658,20 @@
  apps.iphone.landscape.rtl 2020 #--
  platter.2.filled.iphone.landscape 2021 #--
 39459 37827 9084 4877 0 37008 33986 6352 4960 0 43094 40694 10329 4774 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2763 2300 3550
- aqi.high 2020.1 #y-.w @0,0,10,1,0,1,20,15,0,0,24,12
+ aqi.high 2020.1 steps #y-.w @0,0,10,1,0,1,20,15,0,0,24,12
 30300 34874 6858 5607 5607 28396 32854 5849 5607 5607 33049 37905 8374 5607 5607
- aqi.low 2020.1 #-
+ aqi.low 2020.1 steps #-
 31014 35581 7212 5251 5249 28944 33363 6103 5333 5334 33969 38825 8834 5147 5147
- aqi.medium 2020.1 #-
+ aqi.medium 2020.1 steps #-
 32617 28299 3612 2617 2614 31159 26842 2900 2617 2617 35168 30645 4721 2617 2617
- aqi.medium.gauge.open 2025 #-- @0,1,1,1,0,0,1,2,0,1,1,4
- fan.gauge.open 2025 #-- @0,1,1,1,0,0,1,2,0,1,1,4
- flame.gauge.open 2025 #-- @0,1,1,1,0,0,1,2,0,1,1,4
- gauge.open 2025 #- @0,1,1,1,0,0,1,2,0,1,1,4
- heart.gauge.open 2025 #-- @0,1,1,1,0,0,1,2,0,1,1,4
- heat.waves.gauge.open 2025 #-- @0,1,1,1,0,0,1,2,0,1,1,4
- thermometer.gauge.open 2025 #-- @0,1,1,1,0,0,1,2,0,1,1,4
- umbrella.gauge.open 2025 #-- @0,1,1,1,0,0,1,2,0,1,1,4
+ aqi.medium.gauge.open 2025 drawn #-- @0,1,1,1,0,0,1,2,0,1,1,4
+ fan.gauge.open 2025 drawn #-- @0,1,1,1,0,0,1,2,0,1,1,4
+ flame.gauge.open 2025 drawn #-- @0,1,1,1,0,0,1,2,0,1,1,4
+ gauge.open 2025 drawn #- @0,1,1,1,0,0,1,2,0,1,1,4
+ heart.gauge.open 2025 drawn #-- @0,1,1,1,0,0,1,2,0,1,1,4
+ heat.waves.gauge.open 2025 drawn #-- @0,1,1,1,0,0,1,2,0,1,1,4
+ thermometer.gauge.open 2025 drawn #-- @0,1,1,1,0,0,1,2,0,1,1,4
+ umbrella.gauge.open 2025 drawn #-- @0,1,1,1,0,0,1,2,0,1,1,4
 17047 30806 4824 3738 3738 12046 25904 2374 3738 3738 20706 34478 6661 3738 3735
  arcade.stick 2023 #--
 28945 30806 4824 3738 3437 23994 25904 2374 3738 3559 37013 34632 6815 3738 3204
@@ -3778,11 +3778,11 @@
  arrow.trianglehead.clockwise.heart.fill 2024 #w.-
  arrow.up.heart 2020 #--
  arrow.up.heart.fill 2020 #w.-
- bolt.heart 2020 #--
+ bolt.heart 2020 drawn #--
  bolt.heart.fill 2020 #w.-
- heart 2019 #r
+ heart 2019 drawn #r
  heart.fill 2019 #r
- lock.heart 2025 #--
+ lock.heart 2025 drawn #--
  lock.heart.fill 2025 #w.-
  suit.heart 2019 #r
  suit.heart.fill 2019 #r
@@ -3805,7 +3805,7 @@
  arrow.down.message 2022 #--
  arrow.up.message 2020 #--
  checkmark.message 2022 #--
- ellipsis.message 2022 #--
+ ellipsis.message 2022 steps #--
  exclamationmark.message 2024.1 #--
  message 2019 #g
  plus.message 2020 #--
@@ -3815,7 +3815,7 @@
  arrow.down.message.fill 2022 #w.-
  arrow.up.message.fill 2020 #w.-
  checkmark.message.fill 2022 #w.-
- ellipsis.message.fill 2022 #w.-
+ ellipsis.message.fill 2022 steps #w.-
  exclamationmark.message.fill 2024.1 #w.-
  message.fill 2019 #g
  plus.message.fill 2020 #w.-
@@ -3918,7 +3918,7 @@
  document.viewfinder.fill 2024 #--
  dot.circle.viewfinder 2021 #--
  dot.viewfinder 2021 #--
- ellipsis.viewfinder 2022.1 #--
+ ellipsis.viewfinder 2022.1 steps #--
  exclamationmark.viewfinder 2026 #--
  faceid 2019 #gg
  key.viewfinder 2021.3 #--
@@ -4228,7 +4228,7 @@
 26089 30236 4555 3738 3738 26519 30568 4704 3738 3738 28413 31605 5226 3738 3738
  asterisk 2021 #-
 29881 29881 4346 2617 2617 28390 28390 3568 2617 2616 31994 31994 5418 2617 2618
- asterisk.circle 2019 #--
+ asterisk.circle 2019 drawn #--
 30371 31162 5619 2617 2615 30172 30997 5304 2617 2617 31286 31266 5976 2617 2615
  at 2019 #b
 39595 33420 5619 0 2615 37989 31599 5304 0 2617 41510 35603 5976 0 2615 0 0 0 0 0 0 0 0 0 0 0 0 6607 5200 7607 0 0 0
@@ -4336,95 +4336,95 @@
  yensign.building.classical 2026 #--
  yensign.building.classical.fill 2026 #w.-
 35264 29327 4088 2617 2618 33409 27870 3326 2616 2617 37933 31758 5293 2617 2616
- australiandollarsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- australsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- bahtsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- bitcoinsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- brazilianrealsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- cedisign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- centsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- chineseyuanrenminbisign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- coloncurrencysign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- cruzeirosign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- danishkronesign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- dollarsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- dongsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- eurosign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- eurozonesign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- florinsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- francsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- gauge.chart.lefthalf.righthalf 2025 #- @0,1,1,2,0,1,1,1,0,1,0,2
- guaranisign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- hryvniasign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- indianrupeesign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- kipsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- larisign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- lirasign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- malaysianringgitsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- manatsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- millsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- nairasign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- norwegiankronesign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- peruviansolessign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- pesetasign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- pesosign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- polishzlotysign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- rublesign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- rupeesign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- shekelsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- singaporedollarsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- sterlingsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- swedishkronasign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- tengesign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- tugriksign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- turkishlirasign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- wonsign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
- yensign.gauge.chart.lefthalf.righthalf 2024 #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ australiandollarsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ australsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ bahtsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ bitcoinsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ brazilianrealsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ cedisign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ centsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ chineseyuanrenminbisign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ coloncurrencysign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ cruzeirosign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ danishkronesign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ dollarsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ dongsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ eurosign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ eurozonesign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ florinsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ francsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ gauge.chart.lefthalf.righthalf 2025 steps #- @0,1,1,2,0,1,1,1,0,1,0,2
+ guaranisign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ hryvniasign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ indianrupeesign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ kipsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ larisign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ lirasign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ malaysianringgitsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ manatsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ millsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ nairasign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ norwegiankronesign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ peruviansolessign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ pesetasign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ pesosign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ polishzlotysign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ rublesign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ rupeesign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ shekelsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ singaporedollarsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ sterlingsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ swedishkronasign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ tengesign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ tugriksign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ turkishlirasign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ wonsign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
+ yensign.gauge.chart.lefthalf.righthalf 2024 steps #-- @0,1,1,2,0,1,1,1,0,1,0,2
 35264 29346 4091 2617 2618 33409 27888 3346 2616 2617 37933 31794 5362 2617 2616
- australiandollarsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- australsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- bahtsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- bitcoinsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- brazilianrealsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- cedisign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- centsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- chineseyuanrenminbisign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- coloncurrencysign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- cruzeirosign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- danishkronesign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- dollarsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- dongsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- eurosign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- eurozonesign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- florinsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- francsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- gauge.chart.leftthird.topthird.rightthird 2025 #- @0,0,1,2,0,1,1,1,0,0,0,2
- guaranisign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- hryvniasign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- indianrupeesign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- kipsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- larisign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- lirasign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- malaysianringgitsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- manatsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- millsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- nairasign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- norwegiankronesign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- peruviansolessign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- pesetasign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- pesosign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- polishzlotysign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- rublesign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- rupeesign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- shekelsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- singaporedollarsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- sterlingsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- swedishkronasign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- tengesign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- tugriksign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- turkishlirasign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- wonsign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
- yensign.gauge.chart.leftthird.topthird.rightthird 2024 #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ australiandollarsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ australsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ bahtsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ bitcoinsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ brazilianrealsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ cedisign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ centsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ chineseyuanrenminbisign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ coloncurrencysign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ cruzeirosign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ danishkronesign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ dollarsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ dongsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ eurosign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ eurozonesign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ florinsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ francsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ gauge.chart.leftthird.topthird.rightthird 2025 steps #- @0,0,1,2,0,1,1,1,0,0,0,2
+ guaranisign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ hryvniasign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ indianrupeesign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ kipsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ larisign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ lirasign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ malaysianringgitsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ manatsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ millsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ nairasign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ norwegiankronesign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ peruviansolessign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ pesetasign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ pesosign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ polishzlotysign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ rublesign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ rupeesign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ shekelsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ singaporedollarsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ sterlingsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ swedishkronasign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ tengesign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ tugriksign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ turkishlirasign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ wonsign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
+ yensign.gauge.chart.leftthird.topthird.rightthird 2024 steps #-- @0,0,1,2,0,1,1,1,0,0,0,2
 32746 32764 5805 2617 2616 31371 31390 5127 2616 2617 33601 33603 6223 2617 2616
  australiandollarsign.ring 2024 #--
  australsign.ring 2024 #--
@@ -4471,50 +4471,50 @@
  wonsign.ring 2024 #--
  yensign.ring 2024 #--
 32696 32746 5805 2632 2658 31355 31371 5127 2616 2641 33870 33875 6360 2481 2490
- australiandollarsign.ring.dashed 2024 #--
- australsign.ring.dashed 2024 #--
- bahtsign.ring.dashed 2024 #--
- bitcoinsign.ring.dashed 2024 #--
- brazilianrealsign.ring.dashed 2024 #--
- cedisign.ring.dashed 2024 #--
- centsign.ring.dashed 2024 #--
- chineseyuanrenminbisign.ring.dashed 2024 #--
- coloncurrencysign.ring.dashed 2024 #--
- cruzeirosign.ring.dashed 2024 #--
- danishkronesign.ring.dashed 2024 #--
- dollarsign.ring.dashed 2024 #--
- dongsign.ring.dashed 2024 #--
- eurosign.ring.dashed 2024 #--
- eurozonesign.ring.dashed 2024 #--
- florinsign.ring.dashed 2024 #--
- francsign.ring.dashed 2024 #--
- guaranisign.ring.dashed 2024 #--
- hryvniasign.ring.dashed 2024 #--
- indianrupeesign.ring.dashed 2024 #--
- kipsign.ring.dashed 2024 #--
- larisign.ring.dashed 2024 #--
- lirasign.ring.dashed 2024 #--
- malaysianringgitsign.ring.dashed 2024 #--
- manatsign.ring.dashed 2024 #--
- millsign.ring.dashed 2024 #--
- nairasign.ring.dashed 2024 #--
- norwegiankronesign.ring.dashed 2024 #--
- peruviansolessign.ring.dashed 2024 #--
- pesetasign.ring.dashed 2024 #--
- pesosign.ring.dashed 2024 #--
- polishzlotysign.ring.dashed 2024 #--
- ring.dashed 2025 #-
- rublesign.ring.dashed 2024 #--
- rupeesign.ring.dashed 2024 #--
- shekelsign.ring.dashed 2024 #--
- singaporedollarsign.ring.dashed 2024 #--
- sterlingsign.ring.dashed 2024 #--
- swedishkronasign.ring.dashed 2024 #--
- tengesign.ring.dashed 2024 #--
- tugriksign.ring.dashed 2024 #--
- turkishlirasign.ring.dashed 2024 #--
- wonsign.ring.dashed 2024 #--
- yensign.ring.dashed 2024 #--
+ australiandollarsign.ring.dashed 2024 steps #--
+ australsign.ring.dashed 2024 steps #--
+ bahtsign.ring.dashed 2024 steps #--
+ bitcoinsign.ring.dashed 2024 steps #--
+ brazilianrealsign.ring.dashed 2024 steps #--
+ cedisign.ring.dashed 2024 steps #--
+ centsign.ring.dashed 2024 steps #--
+ chineseyuanrenminbisign.ring.dashed 2024 steps #--
+ coloncurrencysign.ring.dashed 2024 steps #--
+ cruzeirosign.ring.dashed 2024 steps #--
+ danishkronesign.ring.dashed 2024 steps #--
+ dollarsign.ring.dashed 2024 steps #--
+ dongsign.ring.dashed 2024 steps #--
+ eurosign.ring.dashed 2024 steps #--
+ eurozonesign.ring.dashed 2024 steps #--
+ florinsign.ring.dashed 2024 steps #--
+ francsign.ring.dashed 2024 steps #--
+ guaranisign.ring.dashed 2024 steps #--
+ hryvniasign.ring.dashed 2024 steps #--
+ indianrupeesign.ring.dashed 2024 steps #--
+ kipsign.ring.dashed 2024 steps #--
+ larisign.ring.dashed 2024 steps #--
+ lirasign.ring.dashed 2024 steps #--
+ malaysianringgitsign.ring.dashed 2024 steps #--
+ manatsign.ring.dashed 2024 steps #--
+ millsign.ring.dashed 2024 steps #--
+ nairasign.ring.dashed 2024 steps #--
+ norwegiankronesign.ring.dashed 2024 steps #--
+ peruviansolessign.ring.dashed 2024 steps #--
+ pesetasign.ring.dashed 2024 steps #--
+ pesosign.ring.dashed 2024 steps #--
+ polishzlotysign.ring.dashed 2024 steps #--
+ ring.dashed 2025 steps #-
+ rublesign.ring.dashed 2024 steps #--
+ rupeesign.ring.dashed 2024 steps #--
+ shekelsign.ring.dashed 2024 steps #--
+ singaporedollarsign.ring.dashed 2024 steps #--
+ sterlingsign.ring.dashed 2024 steps #--
+ swedishkronasign.ring.dashed 2024 steps #--
+ tengesign.ring.dashed 2024 steps #--
+ tugriksign.ring.dashed 2024 steps #--
+ turkishlirasign.ring.dashed 2024 steps #--
+ wonsign.ring.dashed 2024 steps #--
+ yensign.ring.dashed 2024 steps #--
 22229 27293 3068 3738 3738 19977 25306 2074 3738 3738 26147 26839 2832 3738 3738
  australsign 2022 #-
 40671 29555 4199 3738 1109 33203 24753 1798 3738 1791 45090 32727 5785 3738 931
@@ -4550,28 +4550,28 @@
 24174 36743 7042 3701 3699 21475 32537 4922 3701 3702 26714 40252 8774 3701 3704
  backpack.fill 2022 #-
 52401 25719 2281 2617 2617 46440 23169 1006 2617 2617 60339 30848 4880 2617 2615
- backpack.sensor.tag.radiowaves.left.and.right 2025 #--
- backpack.sensor.tag.radiowaves.left.and.right.fill 2025 #--.w
- bicycle.sensor.tag.radiowaves.left.and.right 2025 #--
- bicycle.sensor.tag.radiowaves.left.and.right.fill 2025 #--.w
- briefcase.sensor.tag.radiowaves.left.and.right 2025 #--
- briefcase.sensor.tag.radiowaves.left.and.right.fill 2025 #--.w
- camera.sensor.tag.radiowaves.left.and.right 2025 #--
- camera.sensor.tag.radiowaves.left.and.right.fill 2025 #--.w
- handbag.sensor.tag.radiowaves.left.and.right 2025 #--
- handbag.sensor.tag.radiowaves.left.and.right.fill 2025 #--.w
- headphones.sensor.tag.radiowaves.left.and.right 2025 #--
- headphones.sensor.tag.radiowaves.left.and.right.fill 2025 #--.w
- jacket.sensor.tag.radiowaves.left.and.right 2025 #--
- jacket.sensor.tag.radiowaves.left.and.right.fill 2025 #--.w
- key.sensor.tag.radiowaves.left.and.right 2025 #--
- key.sensor.tag.radiowaves.left.and.right.fill 2025 #--.w
- sensor.radiowaves.left.and.right 2025 #--
- sensor.radiowaves.left.and.right.fill 2025 #--
- umbrella.sensor.tag.radiowaves.left.and.right 2025 #--
- umbrella.sensor.tag.radiowaves.left.and.right.fill 2025 #--.w
- wallet.sensor.tag.radiowaves.left.and.right 2025 #--
- wallet.sensor.tag.radiowaves.left.and.right.fill 2025 #--.w
+ backpack.sensor.tag.radiowaves.left.and.right 2025 steps #--
+ backpack.sensor.tag.radiowaves.left.and.right.fill 2025 steps #--.w
+ bicycle.sensor.tag.radiowaves.left.and.right 2025 steps #--
+ bicycle.sensor.tag.radiowaves.left.and.right.fill 2025 steps #--.w
+ briefcase.sensor.tag.radiowaves.left.and.right 2025 steps #--
+ briefcase.sensor.tag.radiowaves.left.and.right.fill 2025 steps #--.w
+ camera.sensor.tag.radiowaves.left.and.right 2025 steps #--
+ camera.sensor.tag.radiowaves.left.and.right.fill 2025 steps #--.w
+ handbag.sensor.tag.radiowaves.left.and.right 2025 steps #--
+ handbag.sensor.tag.radiowaves.left.and.right.fill 2025 steps #--.w
+ headphones.sensor.tag.radiowaves.left.and.right 2025 steps #--
+ headphones.sensor.tag.radiowaves.left.and.right.fill 2025 steps #--.w
+ jacket.sensor.tag.radiowaves.left.and.right 2025 steps #--
+ jacket.sensor.tag.radiowaves.left.and.right.fill 2025 steps #--.w
+ key.sensor.tag.radiowaves.left.and.right 2025 steps #--
+ key.sensor.tag.radiowaves.left.and.right.fill 2025 steps #--.w
+ sensor.radiowaves.left.and.right 2025 steps #--
+ sensor.radiowaves.left.and.right.fill 2025 steps #--
+ umbrella.sensor.tag.radiowaves.left.and.right 2025 steps #--
+ umbrella.sensor.tag.radiowaves.left.and.right.fill 2025 steps #--.w
+ wallet.sensor.tag.radiowaves.left.and.right 2025 steps #--
+ wallet.sensor.tag.radiowaves.left.and.right.fill 2025 steps #--.w
 39788 22365 604 617 3738 35665 20775 -191 981 3738 48127 26914 2879 386 3738
  backward 2019 #-
  backward.fill 2019 #-
@@ -4604,8 +4604,8 @@
  character.bubble.zh 2021 #--
  checkmark.bubble 2021 partly #--
  checkmark.bubble.rtl 2023 #--
- ellipsis.bubble 2020 mirrored #--
- ellipsis.vertical.bubble 2021 mirrored #--
+ ellipsis.bubble 2020 mirrored steps #--
+ ellipsis.vertical.bubble 2021 mirrored steps #--
  exclamationmark.bubble 2019 mirrored #--
  info.bubble 2022 partly #--
  info.bubble.rtl 2023 #--
@@ -4621,8 +4621,8 @@
  quote.bubble 2019 partly #--
  quote.bubble.rtl 2020 #--
  rectangle.3.group.bubble 2023 mirrored #--
- speaker.wave.2.bubble 2023 partly #--
- speaker.wave.2.bubble.rtl 2023 #--
+ speaker.wave.2.bubble 2023 partly steps #--
+ speaker.wave.2.bubble.rtl 2023 steps #--
  star.bubble 2021 mirrored #--
  text.bubble 2019 partly #--
  text.bubble.rtl 2020 #--
@@ -4657,8 +4657,8 @@
  character.bubble.fill.zh 2021 #w.-
  checkmark.bubble.fill 2021 partly #-.-
  checkmark.bubble.fill.rtl 2023 #-.-
- ellipsis.bubble.fill 2020 mirrored #w.-
- ellipsis.vertical.bubble.fill 2021 mirrored #w.-
+ ellipsis.bubble.fill 2020 mirrored steps #w.-
+ ellipsis.vertical.bubble.fill 2021 mirrored steps #w.-
  exclamationmark.bubble.fill 2019 mirrored #w.-
  info.bubble.fill 2022 partly #w.-
  info.bubble.fill.rtl 2023 #w.-
@@ -4673,8 +4673,8 @@
  quote.bubble.fill 2019 partly #w.-
  quote.bubble.fill.rtl 2020 #w.-
  rectangle.3.group.bubble.fill 2023 mirrored #w.-
- speaker.wave.2.bubble.fill 2023 partly #w.-
- speaker.wave.2.bubble.fill.rtl 2023 #w.-
+ speaker.wave.2.bubble.fill 2023 partly steps #w.-
+ speaker.wave.2.bubble.fill.rtl 2023 steps #w.-
  star.bubble.fill 2021 mirrored #w.-
  text.bubble.fill 2019 partly #w.-
  text.bubble.fill.rtl 2020 #w.-
@@ -4697,8 +4697,8 @@
 31700 22365 604 1121 5831 28421 20775 -191 1121 5913 37137 26914 2879 1293 6052
  backward.frame.fill 2020 #-
 35236 28622 3733 2617 2857 32885 27827 3335 2617 3751 43441 33963 6454 2617 3762
- badge.plus.radiowaves.forward 2020 mirrored #g-.w @0,1,0,1,0,2,0,2,0,4,0,4
- badge.plus.radiowaves.right 2019 #g-.w @0,1,0,1,0,2,0,2,0,4,0,4
+ badge.plus.radiowaves.forward 2020 mirrored steps #g-.w @0,1,0,1,0,2,0,2,0,4,0,4
+ badge.plus.radiowaves.right 2019 steps #g-.w @0,1,0,1,0,2,0,2,0,4,0,4
 25993 29469 4162 3738 3738 24503 27615 3218 3738 3738 28620 32756 5800 3738 3738
  bag 2019 #-
  bag.fill 2019 #-
@@ -4867,9 +4867,9 @@
 27636 30236 4539 3105 3105 26411 28746 3794 3750 3750 31971 32709 5776 2300 2303
  bell 2019 #r
 52242 30236 4539 2617 2615 48417 28746 3794 2617 2617 60123 32709 5776 2617 2615
- bell.and.waves.left.and.right 2022 #--
+ bell.and.waves.left.and.right 2022 steps #--
 52242 30815 4837 2617 2615 48417 28778 3810 2617 2617 60123 32804 5841 2617 2615
- bell.and.waves.left.and.right.fill 2022 #--
+ bell.and.waves.left.and.right.fill 2022 steps #--
 28492 32364 4539 3105 2249 26340 29864 3794 3750 3822 32064 34006 5776 2300 2211
  bell.badge 2020 mirrored #r- @0,11,0,0,0,21,9,0,0,14,1,0
 28492 32937 4837 3105 2249 26340 29857 3810 3750 3822 31002 34135 5841 2831 2742
@@ -4884,9 +4884,9 @@
  bell.badge.slash.fill.rtl 2023 #-- @12,5,13,13,20,14,20,18,22,11,15,11
  bell.badge.slash.rtl 2023 #-- @12,5,13,13,20,16,20,21,21,11,9,12
 32741 34511 4539 3105 0 28618 32723 3794 3750 1543 36918 36636 5776 2300 0 0 0 0 0 0 0 -120 249 -30 196 -422 40 0 0 0 2000 0 2643
- bell.badge.waveform 2023 #-- @0,16,15,0,0,25,24,0,0,25,25,0
+ bell.badge.waveform 2023 steps #-- @0,16,15,0,0,25,24,0,0,25,25,0
 32711 35084 4837 3105 0 28621 32716 3810 3750 1540 36366 36765 5841 2831 0 0 0 0 0 0 0 -118 248 -30 194 -421 40 0 0 0 1970 0 2623
- bell.badge.waveform.fill 2023 #-- @0,16,15,0,0,24,24,1,0,25,25,0
+ bell.badge.waveform.fill 2023 steps #-- @0,16,15,0,0,24,24,1,0,25,25,0
 32732 33458 5863 1173 0 30563 32183 4737 2878 475 35725 36091 7677 1053 0 -1 1 0 0 -1 0 -4 77 -9 6 -59 12 0 0 0 57 0 197
  bell.badge.waveform.slash 2025 #-- @9,0,12,10,19,0,4,14,12,0,0,20
 32710 33458 5588 1096 40 30524 32183 4760 2521 870 35723 36091 7613 1053 0 0 1 0 -1 1 -1 0 102 -13 0 0 11 0 0 0 0 0 193
@@ -5137,7 +5137,7 @@
  rotate.3d.fill 2023 #-
  steeringwheel 2022.1 #-
  tire 2024 #-
- viewfinder.circle 2019 #--
+ viewfinder.circle 2019 drawn #--
 37958 35861 7300 2991 2991 38024 35728 7249 2991 2991 43219 38664 8851 2991 2991
  burst 2019 #-
 36813 34784 6761 2991 2991 38038 35777 7274 2991 2991 41556 37178 8108 2991 2994
@@ -5384,16 +5384,16 @@
 33914 34430 6548 3043 3046 36315 33883 6300 3391 3408 36354 37560 8211 2679 2689
  car.ferry.fill 2021 #- @3,0,4,1,7,1,8,0,11,0,10,0
 28545 35653 5144 3738 3738 26740 32506 3704 3738 3738 30005 38817 6870 3738 3738
- car.front.waves.down 2023 #-- @0,2,1,0,0,3,1,0,0,3,1,0
+ car.front.waves.down 2023 steps #-- @0,2,1,0,0,3,1,0,0,3,1,0
 28557 35653 5144 3738 3738 26901 32506 3704 3738 3738 30106 38817 6870 3738 3738
- car.front.waves.down.fill 2023 #-- @0,2,1,0,0,3,1,0,0,3,1,0
+ car.front.waves.down.fill 2023 steps #-- @0,2,1,0,0,3,1,0,0,3,1,0
 55201 35112 3675 2617 2615 50134 32248 3725 2617 2617 60502 38560 6713 2617 2618
- car.front.waves.left.and.right.and.up 2024 #--
- car.front.waves.left.and.right.and.up.fill 2024 #--
+ car.front.waves.left.and.right.and.up 2024 steps #--
+ car.front.waves.left.and.right.and.up.fill 2024 steps #--
 28545 35112 5144 3738 3738 26740 32248 3704 3738 3738 30005 38560 6870 3738 3738
- car.front.waves.up 2022.1 #--
+ car.front.waves.up 2022.1 steps #--
 28557 35112 5144 3738 3738 26901 32248 3704 3738 3738 30106 38560 6870 3738 3738
- car.front.waves.up.fill 2022.1 #--
+ car.front.waves.up.fill 2022.1 steps #--
 42626 31306 6864 3522 3520 38850 28657 4877 3655 3662 49452 32910 8242 3323 3319
  car.rear.and.collision.road.lane 2023 #rr @1,0,0,1,2,1,3,1,4,1,5,1
 42648 35695 7292 3504 3523 38889 32300 5570 3636 3639 49454 37490 9146 3322 3320
@@ -5434,27 +5434,27 @@
 53817 21917 397 3565 3589 50472 20510 -315 3631 3640 63773 24714 1798 3482 3473
  car.rear.road.lane.dashed.arrowtriangle.2.outward 2025 #-- @1,1,2,0,2,1,2,0,3,1,2,0
 45896 30661 4745 3504 3520 39935 26605 2725 3636 3640 53269 32614 5616 3322 3319
- car.rear.road.lane.distance.1 2024 #-- @1,1,2,0,2,0,3,0,4,1,5,0
- car.rear.road.lane.distance.2 2024 #-- @1,1,2,0,2,0,3,0,4,1,5,0
- car.rear.road.lane.distance.3 2024 #-- @1,1,2,0,2,0,3,0,4,1,5,0
- car.rear.road.lane.distance.4 2024 #-- @1,1,2,0,2,0,3,0,4,1,5,0
- car.rear.road.lane.distance.5 2024 #-- @1,1,2,0,2,0,3,0,4,1,5,0
+ car.rear.road.lane.distance.1 2024 steps #-- @1,1,2,0,2,0,3,0,4,1,5,0
+ car.rear.road.lane.distance.2 2024 steps #-- @1,1,2,0,2,0,3,0,4,1,5,0
+ car.rear.road.lane.distance.3 2024 steps #-- @1,1,2,0,2,0,3,0,4,1,5,0
+ car.rear.road.lane.distance.4 2024 steps #-- @1,1,2,0,2,0,3,0,4,1,5,0
+ car.rear.road.lane.distance.5 2024 steps #-- @1,1,2,0,2,0,3,0,4,1,5,0
 49543 37764 11847 3504 0 45321 32796 8916 3636 0 57286 41159 14162 3322 0 0 0 0 1 0 0 0 186 0 0 0 0 0 0 0 37 1373 697
- car.rear.road.lane.distance.1.and.gauge.open.with.lines.needle.67percent.and.arrowtriangle 2024 #-- @1,0,2,36,2,0,2,49,4,0,3,54
- car.rear.road.lane.distance.2.and.gauge.open.with.lines.needle.67percent.and.arrowtriangle 2024 #-- @1,0,2,36,2,0,2,49,4,0,3,54
- car.rear.road.lane.distance.3.and.gauge.open.with.lines.needle.67percent.and.arrowtriangle 2024 #-- @1,0,2,36,2,0,2,49,4,0,3,54
- car.rear.road.lane.distance.4.and.gauge.open.with.lines.needle.67percent.and.arrowtriangle 2024 #-- @1,0,2,36,2,0,2,49,4,0,3,54
- car.rear.road.lane.distance.5.and.gauge.open.with.lines.needle.67percent.and.arrowtriangle 2024 #-- @1,0,2,36,2,0,2,49,4,0,3,54
+ car.rear.road.lane.distance.1.and.gauge.open.with.lines.needle.67percent.and.arrowtriangle 2024 steps #-- @1,0,2,36,2,0,2,49,4,0,3,54
+ car.rear.road.lane.distance.2.and.gauge.open.with.lines.needle.67percent.and.arrowtriangle 2024 steps #-- @1,0,2,36,2,0,2,49,4,0,3,54
+ car.rear.road.lane.distance.3.and.gauge.open.with.lines.needle.67percent.and.arrowtriangle 2024 steps #-- @1,0,2,36,2,0,2,49,4,0,3,54
+ car.rear.road.lane.distance.4.and.gauge.open.with.lines.needle.67percent.and.arrowtriangle 2024 steps #-- @1,0,2,36,2,0,2,49,4,0,3,54
+ car.rear.road.lane.distance.5.and.gauge.open.with.lines.needle.67percent.and.arrowtriangle 2024 steps #-- @1,0,2,36,2,0,2,49,4,0,3,54
 40038 30214 4538 3522 3529 35037 27796 3329 3655 3671 44776 34098 6471 3358 3374
  car.rear.road.lane.off 2024 #-- @1,0,0,1,2,1,3,0,4,0,3,1
 42672 28900 397 3507 3506 38847 26731 -315 3656 3648 49457 33229 1798 3322 3318
- car.rear.road.lane.wave.up 2024 #--- @1,1,1,0,2,0,3,1,4,1,5,0
+ car.rear.road.lane.wave.up 2024 steps #--- @1,1,1,0,2,0,3,1,4,1,5,0
 37237 22189 669 3621 3558 35796 21013 189 3687 3662 39528 23687 1301 3539 3410
  car.rear.tilt.road.lanes.curved.right 2024 #-- @1,1,1,1,1,0,2,1,2,0,4,1
 28545 35112 7013 3738 3738 26740 32248 5573 3738 3738 29800 38560 8739 3738 3738
- car.rear.waves.up 2022.1 #--
+ car.rear.waves.up 2022.1 steps #--
 28356 35092 6993 3738 3738 26634 32128 5453 3738 3738 29611 38458 8637 3738 3742
- car.rear.waves.up.fill 2022.1 #--
+ car.rear.waves.up.fill 2022.1 steps #--
 52172 25371 1272 3738 3738 49374 22125 179 3738 3738 56943 27443 2924 3738 3738
  car.side.air.fresh 2022.1 #-- @0,7,1,0,0,17,1,1,0,5,1,0
 52172 23609 1134 3738 3738 49374 21522 190 3738 3738 56943 26858 2789 3738 3738
@@ -5512,7 +5512,7 @@
 32594 37337 7647 3738 3721 29299 34836 6654 3738 3738 34488 40143 9416 3738 3735
  car.side.rear.and.exclamationmark.and.car.side.front.off 2024 #--
 39989 33774 5377 3738 3738 35932 31670 3887 3738 3738 42318 36461 6805 3738 3741
- car.side.rear.and.wave.3.and.car.side.front 2023 #-- @0,1,1,1,0,2,1,1,0,3,1,0
+ car.side.rear.and.wave.3.and.car.side.front 2023 steps #-- @0,1,1,1,0,2,1,1,0,3,1,0
 26071 23701 1272 3738 3738 24416 21515 179 3738 3738 29264 26988 2924 3738 3742
  car.side.rear.crop.trunk.partition 2024 #--
 26041 23563 1134 3738 3738 24418 21526 190 3738 3738 29226 26853 2789 3738 3741
@@ -5586,8 +5586,8 @@
  car.top.door.sliding.right.open 2023 #r
  car.top.door.sliding.right.open.fill 2023 #r
 38050 28895 3862 3723 3725 35384 28250 3547 3738 3738 39589 29152 3997 3738 3735
- car.top.front.radiowaves.front.left.and.front.and.front.right 2024 #--
- car.top.front.radiowaves.front.left.and.front.and.front.right.fill 2024 #--
+ car.top.front.radiowaves.front.left.and.front.and.front.right 2024 steps #--
+ car.top.front.radiowaves.front.left.and.front.and.front.right.fill 2024 steps #--
 47429 29386 4133 3738 3738 42561 27399 3140 3738 3738 57980 31364 5182 3738 3741
  car.top.lane.dashed.arrowtriangle.inward 2022.1 #--
  car.top.lane.dashed.arrowtriangle.inward.fill 2022.1 #--
@@ -5608,42 +5608,42 @@
 40965 40928 9702 0 0 41297 41259 9884 0 0 42471 42451 9989 1042 0 0 0 90 0 0 -384 0 0 78 0 0 0 1530 2523 0 2143 3300 60
  car.top.lane.dashed.departure.right.slash.fill 2024.3 #-- @2,3,3,3,18,19,19,18,27,28,20,28
 37207 43491 9365 3556 3568 32984 39831 8090 3672 3668 38561 45428 10268 3395 3411
- car.top.radiowaves.2.front.left.front.front.right 2024.1 #--- @1,12,0,0,2,20,1,1,3,25,3,0
+ car.top.radiowaves.2.front.left.front.front.right 2024.1 steps #--- @1,12,0,0,2,20,1,1,3,25,3,0
 37207 43476 9239 3556 3568 32984 39833 7898 3672 3668 38561 45426 10002 3395 3411
- car.top.radiowaves.2.front.left.front.front.right.fill 2024.1 #--- @1,12,0,0,2,20,1,1,3,25,3,0
+ car.top.radiowaves.2.front.left.front.front.right.fill 2024.1 steps #--- @1,12,0,0,2,20,1,1,3,25,3,0
 37207 43472 13156 3556 3568 32984 39813 11500 3672 3668 38561 45426 14036 3395 3411
- car.top.radiowaves.2.rear.left.rear.rear.right 2024.1 #--- @1,1,0,11,2,0,1,21,3,1,3,24
+ car.top.radiowaves.2.rear.left.rear.rear.right 2024.1 steps #--- @1,1,0,11,2,0,1,21,3,1,3,24
 37207 43472 13156 3556 3568 32984 39813 11500 3672 3668 38561 45426 14019 3395 3411
- car.top.radiowaves.2.rear.left.rear.rear.right.fill 2024.1 #--- @1,1,0,11,2,0,1,21,3,1,3,24
+ car.top.radiowaves.2.rear.left.rear.rear.right.fill 2024.1 steps #--- @1,1,0,11,2,0,1,21,3,1,3,24
 20132 40095 9469 3738 3738 17499 36915 7879 3738 3738 20962 41262 10113 3738 3738
- car.top.radiowaves.front 2022.1 #--
- car.top.radiowaves.front.fill 2022.1 #--
+ car.top.radiowaves.front 2022.1 steps #--
+ car.top.radiowaves.front.fill 2022.1 steps #--
 20132 39651 9255 3738 3738 17499 36952 7897 3738 3738 20962 41043 9884 3738 3738
- car.top.radiowaves.rear 2022.1 #--
- car.top.radiowaves.rear.fill 2022.1 #--
+ car.top.radiowaves.rear 2022.1 steps #--
+ car.top.radiowaves.rear.fill 2022.1 steps #--
 28671 37947 8395 3692 3741 25839 35595 7219 3742 3738 30382 38957 8831 3682 3741
- car.top.radiowaves.rear.left 2022.1 #--
- car.top.radiowaves.rear.left.fill 2022.1 #--
+ car.top.radiowaves.rear.left 2022.1 steps #--
+ car.top.radiowaves.rear.left.fill 2022.1 steps #--
 37231 37947 8395 3692 3685 34217 35595 7219 3742 3743 39837 38974 8849 3682 3684
- car.top.radiowaves.rear.left.and.rear.right 2022.1 #--
- car.top.radiowaves.rear.left.and.rear.right.fill 2022.1 #--
+ car.top.radiowaves.rear.left.and.rear.right 2022.1 steps #--
+ car.top.radiowaves.rear.left.and.rear.right.fill 2022.1 steps #--
 33959 38705 8774 3738 3738 32485 37678 8261 3738 3738 34390 39881 9362 3738 3738
- car.top.radiowaves.rear.left.car.top.front 2024 #--
- car.top.radiowaves.rear.right.car.top.front 2024 #--
+ car.top.radiowaves.rear.left.car.top.front 2024 steps #--
+ car.top.radiowaves.rear.right.car.top.front 2024 steps #--
 33944 38705 8790 3738 3738 32486 37678 8259 3738 3738 34388 39881 9364 3738 3738
- car.top.radiowaves.rear.left.car.top.front.fill 2024 #--
- car.top.radiowaves.rear.right.car.top.front.fill 2024 #--
+ car.top.radiowaves.rear.left.car.top.front.fill 2024 steps #--
+ car.top.radiowaves.rear.right.car.top.front.fill 2024 steps #--
 28671 37947 8395 3738 3695 25839 35595 7219 3738 3742 30382 38957 8831 3738 3684
- car.top.radiowaves.rear.right 2022.1 #--
- car.top.radiowaves.rear.right.fill 2022.1 #--
+ car.top.radiowaves.rear.right 2022.1 steps #--
+ car.top.radiowaves.rear.right.fill 2022.1 steps #--
 36099 45114 8395 0 3683 32125 41255 7219 0 3743 38633 47332 8831 0 3683 0 0 0 0 0 0 0 0 0 0 0 0 3690 2547 4513 0 0 0
- car.top.radiowaves.rear.right.badge.exclamationmark 2023 #r-.w @11,12,0,0,20,21,0,0,24,25,0,1
- car.top.radiowaves.rear.right.badge.exclamationmark.fill 2023 #r-.w @11,12,0,0,20,21,0,0,24,25,0,1
- car.top.radiowaves.rear.right.badge.xmark 2023 #r-.w @11,12,0,0,20,21,0,0,24,25,0,1
- car.top.radiowaves.rear.right.badge.xmark.fill 2023 #r-.w @11,12,0,0,20,21,0,0,24,25,0,1
+ car.top.radiowaves.rear.right.badge.exclamationmark 2023 steps #r-.w @11,12,0,0,20,21,0,0,24,25,0,1
+ car.top.radiowaves.rear.right.badge.exclamationmark.fill 2023 steps #r-.w @11,12,0,0,20,21,0,0,24,25,0,1
+ car.top.radiowaves.rear.right.badge.xmark 2023 steps #r-.w @11,12,0,0,20,21,0,0,24,25,0,1
+ car.top.radiowaves.rear.right.badge.xmark.fill 2023 steps #r-.w @11,12,0,0,20,21,0,0,24,25,0,1
 38050 27423 3093 3723 3725 35384 25072 1951 3738 3738 39589 27423 3129 3738 3735
- car.top.rear.radiowaves.rear.left.and.rear.and.rear.right 2024 #--
- car.top.rear.radiowaves.rear.left.and.rear.and.rear.right.fill 2024 #--
+ car.top.rear.radiowaves.rear.left.and.rear.and.rear.right 2024 steps #--
+ car.top.rear.radiowaves.rear.left.and.rear.and.rear.right.fill 2024 steps #--
 29762 42307 10420 3533 3731 27327 39889 9278 3533 3732 28031 41669 10353 3533 3741
  car.top.video.rear.left 2024 #-- @2,0,1,3,2,1,1,2,2,0,1,3
  car.top.video.rear.left.fill 2024 #-- @2,0,1,3,2,1,1,2,2,0,1,3
@@ -5764,7 +5764,7 @@
 21337 33042 5989 3738 3738 19930 32379 5840 3738 3738 23792 32325 5575 3738 3738
  cedisign 2022 #-
 37261 25420 2132 3738 3738 31300 23234 1039 3738 3738 44702 28451 3647 3738 3738
- cellularbars 2022 mirrored #-
+ cellularbars 2022 mirrored steps #-
  cellularbars.short.cellularbars 2026 mirrored #--
 17589 27434 3146 3738 3741 16314 26225 2533 3738 3738 20153 27364 3104 3738 3738
  centsign 2022 #-
@@ -6008,21 +6008,21 @@
 51788 20585 -267 3738 3738 48211 20701 -118 3738 3738 63968 22273 558 3738 3738
  characters.uppercase.ru 2024 #-
 37211 27577 3211 3738 3738 34644 27064 2913 3738 3738 43594 28884 3942 3738 3738
- chart.bar 2019 mirrored #-
+ chart.bar 2019 mirrored steps #-
 36795 27390 3024 3738 3738 34659 27059 2908 3738 3738 43035 28385 3682 3738 3738
- chart.bar.fill 2019 mirrored #-
+ chart.bar.fill 2019 mirrored steps #-
 32663 27042 2958 3738 3738 31520 26015 2428 3738 3738 36878 29040 3960 3738 3738
- chart.bar.xaxis 2020 mirrored #--
- chart.bar.xaxis.ascending 2023 mirrored #--
- chart.bar.xaxis.descending 2025 mirrored #--
+ chart.bar.xaxis 2020 mirrored steps #--
+ chart.bar.xaxis.ascending 2023 mirrored steps #--
+ chart.bar.xaxis.descending 2025 mirrored steps #--
 41779 35310 11226 3738 0 39791 33770 10183 3738 0 44939 36919 11840 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5377 4533 4320
- chart.bar.xaxis.ascending.badge.clock 2023 mirrored #--.w @0,0,12,12,0,1,21,20,0,1,25,24
+ chart.bar.xaxis.ascending.badge.clock 2023 mirrored steps #--.w @0,0,12,12,0,1,21,20,0,1,25,24
 41779 35310 11226 0 3738 39791 33770 10183 0 3738 44939 36919 11840 0 3738 0 0 0 0 0 0 0 0 0 0 0 0 5377 4533 4323 0 0 0
- chart.bar.xaxis.ascending.badge.clock.rtl 2023 #--.w @11,0,0,12,20,1,1,20,24,1,1,24
+ chart.bar.xaxis.ascending.badge.clock.rtl 2023 steps #--.w @11,0,0,12,20,1,1,20,24,1,1,24
 28808 28455 3649 3738 3738 26010 27031 2937 3738 3738 30940 32421 5649 3738 3738
- chart.bar.yaxis 2024 mirrored #--
+ chart.bar.yaxis 2024 mirrored steps #--
 31477 27083 3058 3738 3738 30748 26983 2926 3738 3738 34559 30769 4645 3738 3738
- chart.dots.scatter 2022.1 mirrored #--
+ chart.dots.scatter 2022.1 mirrored steps #--
  chart.line.flattrend.xyaxis 2022 mirrored #--
  chart.xyaxis.line 2021 mirrored #--
 31477 27083 3058 3738 3738 30748 26983 2926 3738 3738 35159 30769 4645 3738 3441
@@ -6257,8 +6257,8 @@
  cloud.rain 2019 #-- @0,1,1,1,0,0,1,2,0,1,1,2
  cloud.rain.fill 2019 #wc @0,1,1,1,0,0,1,2,0,1,1,2
 32926 30263 4602 3738 3738 32247 28541 3708 3738 3738 34731 31860 5356 3738 3738
- cloud.rainbow.crop 2024 #rw
- cloud.rainbow.crop.fill 2024 #rw
+ cloud.rainbow.crop 2024 steps #rw
+ cloud.rainbow.crop.fill 2024 steps #rw
 33436 35985 8642 2617 1122 32691 35273 8940 2617 1121 36077 38807 10326 2617 1118
  cloud.sleet 2019 #--
  cloud.sleet.fill 2019 #wc
@@ -6625,8 +6625,8 @@
  door.right.hand.closed 2022 #--
  door.right.hand.open 2022 #--
 37207 44517 13079 3556 3568 32984 40576 10778 3672 3668 38561 46890 14267 3395 3411
- dot.car.top.radiowaves.2.rear.left.rear.rear.right 2024.1 #--- @1,0,0,12,2,1,1,20,3,0,3,25
- dot.car.top.radiowaves.2.rear.left.rear.rear.right.fill 2024.1 #--- @1,0,0,12,2,1,1,20,3,0,3,25
+ dot.car.top.radiowaves.2.rear.left.rear.rear.right 2024.1 steps #--- @1,0,0,12,2,1,1,20,3,0,3,25
+ dot.car.top.radiowaves.2.rear.left.rear.rear.right.fill 2024.1 steps #--- @1,0,0,12,2,1,1,20,3,0,3,25
 42400 35547 8401 2617 0 38343 32981 6530 2617 257 46374 39104 10304 2617 0 0 0 0 0 0 0 -78 41 -5 127 -70 7 0 0 0 1293 0 2367
  dot.circle.and.hand.point.up.left.fill 2021 #-- @0,0,24,20,0,1,33,29,0,1,40,34
 33799 34035 8526 2617 0 30454 32297 7532 2617 556 35686 37040 10466 2617 0 0 0 0 0 0 0 -78 90 -11 127 -152 15 0 0 0 1293 0 1080
@@ -6636,13 +6636,13 @@
 24639 31398 5128 3738 3738 23380 30835 4879 3738 3738 27302 33059 5934 3738 3738
  dot.list.bullet.page 2026.2 mirrored #--
 23864 28954 3955 2617 2617 21562 26139 2547 2617 2617 27552 32991 5982 2617 2617
- dot.radiowaves.forward 2020 mirrored #-- @0,1,1,1,0,2,1,2,0,3,1,3
+ dot.radiowaves.forward 2020 mirrored steps #-- @0,1,1,1,0,2,1,2,0,3,1,3
 38150 26589 2732 2617 2617 32420 25000 1920 2617 2617 42819 28158 3519 2617 2614
- dot.radiowaves.left.and.right 2019 #-- @0,1,1,1,0,2,1,2,0,3,0,3
+ dot.radiowaves.left.and.right 2019 steps #-- @0,1,1,1,0,2,1,2,0,3,0,3
 23864 28954 3955 2617 2618 21562 26139 2547 2617 2617 27415 32683 5776 2617 2615
- dot.radiowaves.right 2019 #-- @0,1,1,1,0,2,1,2,0,3,1,3
+ dot.radiowaves.right 2019 steps #-- @0,1,1,1,0,2,1,2,0,3,1,3
 22114 22114 412 3738 3738 21302 21302 48 3738 3738 25728 25728 2168 3738 3735
- dot.radiowaves.up.forward 2021 mirrored #-
+ dot.radiowaves.up.forward 2021 mirrored steps #-
 35614 35629 7255 2617 2617 33643 33642 6261 2616 2617 36698 36699 7790 2617 2614
  dot.scope 2023 #-
  helm 2019 #-
@@ -6743,7 +6743,7 @@
 30096 34163 7654 3738 0 26105 31861 5965 3738 0 33353 36087 8387 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4983 2480 5923
  ear.badge.checkmark 2020 #b-.w @0,0,12,11,0,0,20,20,0,0,25,25
 28323 36057 9549 3738 0 23985 33971 8075 3738 0 31175 38553 10853 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3210 360 3743
- ear.badge.waveform 2023 #-- @0,0,15,16,0,0,24,24,0,0,25,25
+ ear.badge.waveform 2023 steps #-- @0,0,15,16,0,0,24,24,0,0,25,25
 29449 33791 7282 3738 0 26402 31953 6057 3738 0 31462 37108 9408 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4333 2777 4030
  ear.trianglebadge.exclamationmark 2020 #y-.w @0,0,11,11,0,0,20,21,0,1,24,24
 18491 27750 2694 3738 2323 16603 25166 1518 3738 2621 22966 32560 4809 3738 1554
@@ -6790,15 +6790,15 @@
 56231 30753 7533 3364 0 44987 26779 4801 3364 0 56326 31832 8092 3364 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 6743 5350 7670
  electronic.toll.collection.rectangle.trianglebadge.exclamationmark.fill 2024.3 #y- @0,0,10,11,0,0,19,20,0,1,24,24
 27319 5557 -7800 2617 2617 23461 4397 -8380 2616 2617 30052 7583 -6787 2617 2617
- ellipsis 2019 #-
+ ellipsis 2019 steps #-
 35061 31554 4353 2617 0 32312 29021 3607 2617 0 36224 33802 5418 2617 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2563 1307 1613
- ellipsis.circle.badge 2025 #r- @0,7,12,0,0,17,20,0,0,19,25,0
- ellipsis.circle.badge.fill 2025 #r- @0,7,12,0,0,17,20,0,0,19,25,0
+ ellipsis.circle.badge 2025 steps #r- @0,7,12,0,0,17,20,0,0,19,25,0
+ ellipsis.circle.badge.fill 2025 steps #r- @0,7,12,0,0,17,20,0,0,19,25,0
 36803 30251 4570 3738 3738 32978 30566 4703 3738 3738 45387 32601 5741 3738 3741
- ellipsis.curlybraces 2021 #--
+ ellipsis.curlybraces 2021 steps #--
 31710 20524 -309 3738 3738 27570 17527 -1815 3738 3738 37226 24120 1483 3738 3738
- ellipsis.rectangle 2020 #--
- ellipsis.rectangle.fill 2020 #w.-
+ ellipsis.rectangle 2020 steps #--
+ ellipsis.rectangle.fill 2020 steps #w.-
 42197 26653 2748 3738 3738 34695 22646 745 3738 3738 48113 30274 4558 3738 3738
  engine.combustion 2022.1 #-
 46972 26876 2748 3738 0 41242 23133 745 3738 0 50545 30286 4558 3738 1306 1 1 1 0 0 0 0 0 39 0 0 -232 0 0 0 1037 2810 0
@@ -7003,7 +7003,7 @@
 41877 29356 6289 0 3738 39642 26491 4418 0 3738 45226 32409 7815 0 3738 0 0 0 0 0 0 0 0 0 0 0 0 3563 3267 3130 0 0 0
  externaldrive.badge.timemachine 2020 #-- @1,0,1,12,3,0,1,20,8,1,0,24
 41639 27340 4274 0 3738 39884 24492 2419 0 3738 46052 30596 6002 0 3738 0 0 0 0 0 0 0 0 0 0 0 0 3327 3510 3957 0 0 0
- externaldrive.badge.wifi 2020 #b- @16,0,1,12,25,1,1,22,32,0,0,26
+ externaldrive.badge.wifi 2020 steps #b- @16,0,1,12,25,1,1,22,32,0,0,26
 31049 32388 5467 3738 3738 27059 28364 3596 3738 3738 35711 36303 8311 3738 3741
  externaldrive.connected.to.line.below 2020 #-
 30096 32182 5470 3738 3738 27198 28341 3616 3738 3738 34236 36282 8311 3738 3738
@@ -7026,7 +7026,7 @@
 41415 29107 6289 0 3738 39660 26491 4418 0 3738 45828 33411 8843 0 3738 0 0 0 0 0 0 0 0 0 0 0 0 3980 3253 5437 0 0 0
  externaldrive.fill.badge.timemachine 2020 #-- @1,0,0,12,3,1,1,20,8,1,0,24
 41242 27092 4274 0 3738 39917 24492 2419 0 3738 45187 30570 6002 0 3738 0 0 0 0 0 0 0 0 0 0 0 0 3807 3510 4797 0 0 0
- externaldrive.fill.badge.wifi 2020 #b- @16,0,1,12,25,0,1,22,32,0,0,26
+ externaldrive.fill.badge.wifi 2020 steps #b- @16,0,1,12,25,0,1,22,32,0,0,26
 39996 29534 6716 0 3738 38158 27083 5010 0 3738 43741 32757 8189 0 3738 0 0 0 0 0 0 0 0 0 0 0 0 2563 1750 3350 0 0 0
  externaldrive.fill.trianglebadge.exclamationmark 2022 #y-.w @11,0,0,11,20,1,0,20,24,0,1,24
 40874 29782 6716 0 3738 38126 27083 5010 0 3738 45446 32784 8189 0 3738 0 0 0 0 0 0 0 0 0 0 0 0 2563 1750 3350 0 0 0
@@ -7129,8 +7129,8 @@
 36838 32653 5547 3574 3577 33460 29557 4338 3590 3591 39727 35533 6727 3519 3516
  figure.2.arms.open 2022 #- @2,0,2,0,2,0,1,0,2,1,3,0
 29477 32633 5617 3738 3738 25933 30348 4656 3738 3738 32264 35839 7327 3738 3735
- figure.2.ascending 2026 mirrored #--
- figure.2.descending 2026 mirrored #--
+ figure.2.ascending 2026 mirrored steps #--
+ figure.2.descending 2026 mirrored steps #--
 38128 33775 6668 2284 3577 34750 30678 5460 2300 3591 40999 36655 7849 2246 3516
  figure.2.left.holdinghands 2024 #- @14,0,2,12,15,0,1,12,15,0,3,12
 38128 33775 6668 3574 2287 34750 30678 5460 3590 2301 40999 36655 7849 3519 2244
@@ -7908,7 +7908,7 @@
 29819 31174 5078 3738 3738 28031 28971 3952 3738 3738 32544 33214 6052 3738 3738
  headphones 2019 #- @0,0,1,3,0,0,1,4,0,1,1,5
 27788 30495 4662 3738 3738 26033 27631 3238 3738 3738 30969 31357 5099 3738 3738
- headphones.dots 2024.2 #--
+ headphones.dots 2024.2 steps #--
 29804 31062 4920 3731 3732 28032 29224 4026 3698 3699 32542 33282 6051 3738 3738
  headphones.over.ear 2025 #- @0,1,0,1,0,0,1,2,0,0,1,2
 34075 34091 7061 1377 1846 29985 29984 4759 3165 2370 36549 36516 7735 1702 1777
@@ -7916,9 +7916,9 @@
 31680 34443 6643 3738 3738 29030 31230 5036 3738 3738 33986 38204 8523 3738 3741
  headset 2024 #- @0,1,1,1,0,1,1,2,0,1,1,2
 32482 31216 4694 3738 2615 30280 29676 3701 3738 2617 35002 33494 5795 3738 2618
- hearingdevice.and.signal.meter 2022 #--
+ hearingdevice.and.signal.meter 2022 steps #--
 32482 31232 4723 3738 2615 30280 29675 3779 3738 2617 35002 33496 5813 3738 2618
- hearingdevice.and.signal.meter.fill 2022 #--
+ hearingdevice.and.signal.meter.fill 2022 steps #--
 36890 35901 3323 3738 0 35035 34692 2114 3738 0 38857 37201 4726 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4067 3853 3770
  heart.badge.bolt 2025 #-- @0,25,15,1,0,36,21,0,0,42,25,0
 36890 35901 3323 3738 0 35035 34692 2114 3738 0 39371 37201 4726 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4067 3853 3770
@@ -8166,9 +8166,9 @@
 39848 35583 9605 3738 0 36105 33281 8131 3738 0 44200 39203 11629 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1127 877 1113
  house.badge.exclamationmark.fill 2024 #r-.w @0,0,12,12,0,0,21,21,0,1,24,24
 40160 35541 9562 3738 0 36666 33123 7972 3738 0 43570 40042 12467 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1440 1440 483
- house.badge.wifi 2024 #b- @0,1,16,12,0,1,26,22,0,1,32,26
+ house.badge.wifi 2024 steps #b- @0,1,16,12,0,1,26,22,0,1,32,26
 41042 35541 9562 3738 0 37018 33123 7972 3738 0 45848 39939 12364 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2320 1787 2760
- house.badge.wifi.fill 2024 #b- @0,1,16,12,0,1,26,22,0,1,32,26
+ house.badge.wifi.fill 2024 steps #b- @0,1,16,12,0,1,26,22,0,1,32,26
 60660 25498 2186 3375 3379 52960 23147 994 3607 3652 67732 30654 4767 2812 2805
  house.lodge 2022.1 #- @1,1,1,0,4,0,3,1,9,0,9,0
 66111 29880 4189 633 667 56009 25657 2103 2073 2113 74340 35739 7010 0 0 0 0 17 0 -1 -132 0 0 20 0 0 -141 0 0 493 0 0 503
@@ -8181,18 +8181,18 @@
 27018 28465 3654 3738 3738 22150 24722 1783 3738 3738 30050 31207 5008 3738 3738
  humidifier 2022 #-
 23674 33711 6277 3735 3738 18906 28942 3893 3718 3738 25040 36345 7620 3738 3738
- humidifier.and.droplets 2022 #--
+ humidifier.and.droplets 2022 steps #--
 23606 33711 6277 3738 3738 18870 28942 3893 3738 3738 24966 36345 7620 3738 3738
- humidifier.and.droplets.fill 2022 #--
+ humidifier.and.droplets.fill 2022 steps #--
 24591 33734 6435 3738 3738 21097 30074 4366 3738 3738 27041 36065 7386 3738 3738
- humidifier.and.ellipsis 2025 #--
- humidifier.and.ellipsis.fill 2025 #--
+ humidifier.and.ellipsis 2025 steps #--
+ humidifier.and.ellipsis.fill 2025 steps #--
 26927 28465 3654 3738 3738 22158 24722 1783 3738 3738 29749 31207 5008 3738 3738
  humidifier.fill 2022 #-
 33633 27609 5238 3609 1742 31662 25887 4344 3709 2621 35898 30302 7054 3400 0 -1 0 -1 0 0 0 0 0 107 0 0 -444 0 0 0 0 0 1667
- humidity 2021 #-- @0,0,11,12,1,1,20,20,3,1,24,24
+ humidity 2021 steps #-- @0,0,11,12,1,1,20,20,3,1,24,24
 33633 27609 5238 3609 0 31662 25887 4344 3709 2670 35898 30302 7054 3400 0 -1 0 -1 0 0 0 -48 430 -52 80 -730 70 0 0 0 807 0 1937
- humidity.fill 2021 #-- @0,0,11,12,1,1,20,20,3,1,24,24
+ humidity.fill 2021 steps #-- @0,0,11,12,1,1,20,20,3,1,24,24
 18666 30535 4689 2617 2617 17176 29045 3944 2617 2617 21190 34995 6919 2617 2620
  hurricane 2019 #w
  tropicalstorm 2019 #w
@@ -8398,7 +8398,7 @@
 25282 31514 5277 3295 3287 23064 29692 4300 3411 3394 29468 36574 7710 3219 3216
  iphone.duo.open.partial.portrait 2026.2 #-.- @3,0,3,1,4,1,5,0,5,0,6,1
 46834 26955 2912 2616 2616 39614 25597 2249 2617 2617 57076 32449 5655 2617 2615
- iphone.duo.radiowaves.left.and.right 2026.2 #---
+ iphone.duo.radiowaves.left.and.right 2026.2 steps #---
 29272 31091 7048 3738 0 25728 29667 6319 3738 0 33737 36924 10130 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5190 4610 4697
  iphone.duo.rear.camera.trianglebadge.exclamationmark 2026.2 #y-.w @0,0,11,11,0,0,20,21,0,1,25,24
 31345 26651 2795 3738 3738 32338 26634 2745 3738 3738 39442 32735 5803 3738 3738
@@ -8424,7 +8424,7 @@
  iphone.gen3.motion 2024 mirrored #--- @0,4,1,4,0,3,1,3,0,8,1,7
  iphone.motion 2024 mirrored #--- @0,4,1,4,0,3,1,3,0,8,1,7
 46834 31017 4932 2616 2616 39614 28417 3640 2617 2617 57076 36705 7740 2617 2615
- iphone.gen1.radiowaves.left.and.right 2022.1 #---
+ iphone.gen1.radiowaves.left.and.right 2022.1 steps #---
 26820 32711 6626 3738 2033 22531 29532 4755 3738 2645 34576 38898 9933 3738 1700
  iphone.gen1.sizes 2025 #-.- @0,1,12,11,0,1,18,17,0,0,21,21
  iphone.gen2.sizes 2025 #-.- @0,1,12,11,0,1,18,17,0,0,21,21
@@ -8438,9 +8438,9 @@
 31036 30509 4744 3738 3741 28436 25889 2360 3738 3738 36706 36228 7595 3738 3738
  iphone.gen2.landscape.slash 2024 #-- @0,13,1,13,0,21,1,20,0,26,1,26
 46834 31002 4916 2616 2616 39614 28419 3642 2617 2617 57076 36703 7738 2617 2615
- iphone.gen2.radiowaves.left.and.right 2022.1 #---
- iphone.gen3.radiowaves.left.and.right 2022.1 #---
- iphone.radiowaves.left.and.right 2020 #---
+ iphone.gen2.radiowaves.left.and.right 2022.1 steps #---
+ iphone.gen3.radiowaves.left.and.right 2022.1 steps #---
+ iphone.radiowaves.left.and.right 2020 steps #---
 30512 31048 4962 0 0 25908 28415 3638 607 568 36280 36708 7743 0 0 -14 98 -12 23 -166 16 -14 91 -11 22 -155 15 237 0 963 230 0 2877
  iphone.gen2.slash 2022.1 #-- @13,1,13,0,20,1,20,1,26,1,26,0
 31020 18833 -1177 3738 3738 28437 15886 -2634 3738 3738 36704 24663 1717 3738 3738
@@ -8449,8 +8449,8 @@
 31020 30509 4744 3738 3738 28437 25889 2360 3738 3738 36704 36228 7595 3738 3738
  iphone.gen3.landscape.slash 2024 #-- @0,13,1,13,0,21,1,20,0,26,1,26
 29881 29881 4307 2617 2617 28390 28390 3611 2617 2616 31994 31994 5344 2617 2618
- iphone.gen3.radiowaves.left.and.right.circle 2022.1 #--
- iphone.radiowaves.left.and.right.circle 2021 #--
+ iphone.gen3.radiowaves.left.and.right.circle 2022.1 steps #--
+ iphone.radiowaves.left.and.right.circle 2021 steps #--
 26759 31002 4916 1645 1643 23447 28419 3642 1827 1792 31397 36703 7738 1469 1503
  iphone.gen3.slash 2022.1 #-- @0,1,1,0,1,1,2,0,1,1,1,0
 28092 37272 7054 3738 1740 23356 33546 5630 3738 2649 34453 42460 9444 3738 1326
@@ -8491,10 +8491,10 @@
 26942 40685 9705 3701 3630 23432 36562 7171 3701 3697 27101 38969 8030 3667 3496
  key.2.on.ring.fill 2024 #- @0,0,1,1,0,0,2,1,1,0,2,3
 33968 31398 5128 3738 3738 32080 30835 4879 3738 3738 39487 33059 5968 3738 3738
- key.car.radiowaves.forward 2024 mirrored #-- @0,1,1,0,0,0,1,1,0,0,7,0
- key.car.radiowaves.forward.fill 2024 mirrored #--
- key.car.radiowaves.forward.fill.rtl 2024 #--
- key.car.radiowaves.forward.rtl 2024 #--
+ key.car.radiowaves.forward 2024 mirrored steps #-- @0,1,1,0,0,0,1,1,0,0,7,0
+ key.car.radiowaves.forward.fill 2024 mirrored steps #--
+ key.car.radiowaves.forward.fill.rtl 2024 steps #--
+ key.car.radiowaves.forward.rtl 2024 steps #--
 19031 31398 5128 3738 3741 17773 30835 4879 3738 3738 23408 33059 5968 3738 3738
  key.card 2024 #--
  key.card.fill 2024 #w.-
@@ -8505,9 +8505,9 @@
 36253 18709 -1224 3636 3730 34481 17516 -1820 3686 3729 38185 21084 -36 3540 3738
  key.horizontal.fill 2022.1 #- @1,1,1,0,1,1,1,0,2,0,1,1
 32837 37317 7763 3738 3738 28448 35729 6604 3738 3738 35544 38733 8624 3738 3738
- key.radiowaves.forward 2022.1 #-- @0,1,1,1,0,2,1,2,0,4,1,3
+ key.radiowaves.forward 2022.1 steps #-- @0,1,1,1,0,2,1,2,0,4,1,3
 31955 37267 7712 3738 3741 28461 35794 6669 3738 3738 35450 38623 8514 3738 3738
- key.radiowaves.forward.fill 2022.1 #-- @0,0,1,1,0,2,1,2,0,4,1,2
+ key.radiowaves.forward.fill 2022.1 steps #-- @0,0,1,1,0,2,1,2,0,4,1,2
 40445 37317 7763 0 3732 34699 35729 6604 0 3734 44210 38733 8624 0 3738 0 0 0 0 0 0 0 0 0 0 0 0 3870 2513 4927 0 0 0
  key.radiowaves.forward.slash 2023 #-- @16,1,0,1,21,2,1,2,28,4,1,3
 39577 37267 7712 0 3733 34792 35794 6669 0 3734 44116 38623 8514 0 3738 0 0 0 0 0 0 0 0 0 0 0 0 3883 2593 4927 0 0 0
@@ -8680,7 +8680,7 @@
  light.strip.2 2022 #-
  light.strip.2.fill 2022 #-
 29622 30198 4512 3738 3738 27056 28344 3635 3738 3738 33059 35797 7335 3738 3738
- light.tube.rays 2026 #--
+ light.tube.rays 2026 steps #--
 19602 34063 6004 3738 3738 18393 32456 4928 3738 3738 21450 37793 8287 3738 3738
  lightbulb 2019 #-
  lightbulb.fill 2019 #--
@@ -8734,11 +8734,11 @@
 26769 26762 2860 3198 3203 23142 23102 1039 3297 3299 30035 30069 4410 2991 2999
  line.diagonal.trianglehead.up.right.left.down 2025 #- @1,2,1,1,2,2,2,2,4,4,4,4
 33591 26292 2577 3738 3741 29418 24073 1467 3738 3738 40621 30528 4695 3738 3742
- lines.measurement.horizontal 2021 #-
+ lines.measurement.horizontal 2021 steps #-
 29978 15396 1274 3738 3738 25143 13095 280 3738 3738 33448 19753 2734 3738 3738
- lines.measurement.horizontal.aligned.bottom 2025 #-
+ lines.measurement.horizontal.aligned.bottom 2025 steps #-
 26271 30561 4702 3738 3738 23953 26289 2566 3738 3738 31899 37287 8065 3738 3741
- lines.measurement.vertical 2023 #-
+ lines.measurement.vertical 2023 steps #-
 24994 24049 1792 3738 3741 24100 22741 1229 3738 3738 25919 25678 1945 3738 3738
  lineweight 2020 #-
 32859 32927 5771 2466 2471 30491 30526 4562 2548 2563 35517 35370 7037 2345 2335
@@ -8779,7 +8779,7 @@
 29507 22775 835 3738 3738 28017 20903 -109 3738 3738 33333 27469 3193 3738 3738
  list.triangle 2020 mirrored #ds @0,2,1,1,0,2,1,2,0,4,1,5
 32506 32469 5656 2617 2617 31513 31475 5160 2617 2617 34532 34734 6789 2617 2617
- livephoto 2019 #-
+ livephoto 2019 steps #-
  livephoto.play 2019 #-
 38662 33356 6543 2617 0 36427 31402 5085 2617 0 40350 35481 7535 2617 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3540 2297 3200
  livephoto.badge.automatic 2023 #--.w @0,1,12,0,0,0,20,9,0,0,25,8
@@ -9007,9 +9007,9 @@
 36183 31104 2602 507 2617 32887 27560 1708 1699 2617 40064 34798 4384 683 2620
  message.badge.rtl 2022 #rg @9,11,0,0,20,21,1,0,19,24,0,1
 41129 34258 8347 2617 0 37436 31873 7122 2617 0 45591 37810 9873 2617 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4440 2850 4840
- message.badge.waveform 2023 #-- @0,0,15,16,0,0,24,24,0,1,25,24
+ message.badge.waveform 2023 steps #-- @0,0,15,16,0,0,24,24,0,1,25,24
 41114 34030 8206 2617 0 37438 31811 7113 2617 0 46069 37719 9859 2617 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4620 3623 5320
- message.badge.waveform.fill 2023 #-- @0,1,15,15,0,1,24,24,0,1,25,24
+ message.badge.waveform.fill 2023 steps #-- @0,1,15,15,0,1,24,24,0,1,25,24
 31540 27825 3269 2149 2984 29933 27428 2888 3061 2991 33197 29382 4411 1923 2991
  metronome 2019 #- @0,1,0,0,7,1,1,0,11,0,0,1
 31967 27828 3269 2150 2556 29897 27448 2888 3061 3027 33894 29382 4411 1958 2261
@@ -9020,9 +9020,9 @@
 20965 31344 4060 4440 4454 18564 30152 3166 4308 4286 28117 36152 6973 4005 4006
  microphone 2024 #o
 30808 31344 4060 3738 3738 27827 30152 3166 3738 3738 38289 36152 6973 3738 3738
- microphone.and.signal.meter 2024 #oo
+ microphone.and.signal.meter 2024 steps #oo
 30946 31191 4060 3738 3738 27816 30165 3166 3738 3738 38304 36238 6973 3738 3738
- microphone.and.signal.meter.fill 2024 #oo
+ microphone.and.signal.meter.fill 2024 steps #oo
 30791 31344 4060 4440 0 25906 30152 3166 4308 0 35436 36152 6973 4005 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5373 3057 3313
  microphone.badge.ellipsis 2024 #--.w @0,0,11,0,0,1,20,0,0,0,24,0
  microphone.badge.plus 2024 #g-.w @0,0,11,0,0,1,20,0,0,0,24,0
@@ -9068,7 +9068,7 @@
 42145 37231 5360 3738 3738 39397 33671 4333 3738 3738 45055 40552 7872 3738 3738
  minus.plus.batteryblock.stack.exclamationmark.fill 2022.1 #r.r
 29978 25466 1274 3738 3738 25143 23231 280 3738 3738 33448 28713 2734 3738 3738
- minus.plus.lines.measurement.horizontal.aligned.bottom 2025 #--
+ minus.plus.lines.measurement.horizontal.aligned.bottom 2025 steps #--
 40815 22656 740 3738 3741 40054 21298 61 3738 3738 44882 26214 2528 3738 3738
  mirror.side.left 2022 #-.- @0,0,1,2,0,0,1,3,0,1,1,5
  mirror.side.right 2022 #-.- @0,0,1,2,0,0,1,3,0,1,1,5
@@ -9231,8 +9231,8 @@
  oilcan.and.thermometer 2024 #-- @9,11,1,1,14,21,0,0,18,23,11,1
  oilcan.and.thermometer.fill 2024 #-- @9,11,1,1,14,21,0,0,18,23,11,1
 35710 25132 1987 2991 2991 35113 24271 1557 2991 2991 36126 26290 2558 2991 2991
- opticid 2023 #--
- opticid.fill 2023 #w.-
+ opticid 2023 steps #--
+ opticid.fill 2023 steps #w.-
 30453 25277 2062 3738 3738 26379 22214 538 3738 3738 34327 30720 4764 3738 3738
  oven 2022 #-
 29281 25277 2062 3738 3738 26416 22214 538 3738 3738 34202 30720 4764 3738 3738
@@ -9282,13 +9282,13 @@
 18554 27762 3352 3738 3738 16881 27332 3286 3738 3738 24850 30902 4942 3738 3738
  parkingsign 2021 #-
 20416 30696 4826 3738 3741 18164 29173 4014 3738 3759 26133 35951 7394 3738 3738
- parkingsign.radiowaves.down.right.off 2024 #--
+ parkingsign.radiowaves.down.right.off 2024 steps #--
 44904 29521 3352 2617 2617 39754 28825 3286 2616 2617 54076 31055 4942 2617 2614
- parkingsign.radiowaves.left.and.right 2023 #-- @0,1,0,0,0,2,1,0,0,2,1,0
+ parkingsign.radiowaves.left.and.right 2023 steps #-- @0,1,0,0,0,2,1,0,0,2,1,0
 44904 36297 6787 2617 2617 39754 30469 4336 2616 2617 54076 39994 8503 2617 2614
  parkingsign.radiowaves.left.and.right.slash 2024 #-- @0,7,0,11,0,20,1,21,0,26,1,26
 44752 29521 3352 2617 2615 36224 28825 3286 2617 2617 55938 31055 4942 2617 2619
- parkingsign.radiowaves.right.and.safetycone 2023 #-- @0,1,1,0,0,2,1,0,0,2,1,0
+ parkingsign.radiowaves.right.and.safetycone 2023 steps #-- @0,1,1,0,0,2,1,0,0,2,1,0
 50349 30202 5792 3738 3738 46772 29093 5047 3738 3738 59034 32834 6874 3738 3738
  parkingsign.steeringwheel 2023 #-
 37801 36700 7770 3025 3738 35466 34464 6644 3190 3738 42781 40837 9840 2579 3738
@@ -9393,17 +9393,17 @@
 42181 37158 9345 3738 1471 40608 33150 7424 3738 2652 43558 39545 10452 3738 952
  person.2.slash.fill 2022 #-- @0,13,11,13,0,20,23,20,0,26,28,26
 48831 33068 4988 3738 748 47506 30717 3514 3738 748 54985 36648 6378 4595 748
- person.2.wave.2 2021 mirrored #-- @0,1,1,11,0,2,1,21,0,4,0,28
+ person.2.wave.2 2021 mirrored steps #-- @0,1,1,11,0,2,1,21,0,4,0,28
 48448 32671 4590 3738 749 47355 30568 3365 3738 747 54349 36009 5723 3738 744
- person.2.wave.2.fill 2021 mirrored #-- @0,1,1,12,0,2,1,21,0,4,1,27
+ person.2.wave.2.fill 2021 mirrored steps #-- @0,1,1,12,0,2,1,21,0,4,1,27
 55984 29126 4988 3738 3738 55090 27056 3514 3738 3738 58023 31156 6378 3738 3741
  person.3 2019 #-- @0,0,1,11,0,1,1,20,0,0,1,28
 55205 28316 4638 3738 3738 54791 26759 3644 3738 3738 56303 29878 5721 3738 3738
  person.3.fill 2019 #-- @0,0,1,11,0,1,1,20,0,0,1,28
 60431 29126 4988 1728 3738 59438 27056 3514 2589 3738 63964 31156 6378 999 3738
- person.3.sequence 2021 mirrored #--- @11,0,1,11,20,1,1,20,28,0,0,28
+ person.3.sequence 2021 mirrored steps #--- @11,0,1,11,20,1,1,20,28,0,0,28
 59509 28316 4638 1735 3738 59211 26759 3644 2629 3738 62261 29878 5721 981 3735
- person.3.sequence.fill 2021 mirrored #--- @11,0,1,11,20,1,1,20,28,0,0,28
+ person.3.sequence.fill 2021 mirrored steps #--- @11,0,1,11,20,1,1,20,28,0,0,28
 38734 27123 2985 2848 2880 33121 25947 2405 2881 2909 42557 28399 3621 2824 2825
  person.and.arrow.left.and.arrow.right.outward 2024 #-- @1,1,1,0,1,1,2,0,2,0,2,1
 34748 29776 5347 3738 3741 34748 29776 5347 3738 3738 37009 31557 6220 3738 3738
@@ -9510,13 +9510,13 @@
 33471 33502 5923 348 0 31716 31713 4995 680 0 36291 36243 7523 0 0 0 1 18 0 0 -85 0 0 0 0 0 0 0 0 663 1697 683 2973
  person.slash.fill 2023 #-- @21,22,21,21,22,23,22,22,26,26,26,26
 32072 37000 9100 3538 3513 27419 34500 7991 3654 3657 32968 37545 9180 3445 3455
- person.spatialaudio.3d.fill 2025 #-- @1,1,0,3,2,2,3,3,3,3,3,3
+ person.spatialaudio.3d.fill 2025 steps #-- @1,1,0,3,2,2,3,3,3,3,3,3
 32072 34587 6687 3538 3529 27419 31805 5296 3654 3655 32968 35517 7152 3445 3478
- person.spatialaudio.fill 2025 #-- @1,2,0,0,2,2,3,1,3,4,3,0
+ person.spatialaudio.fill 2025 steps #-- @1,2,0,0,2,2,3,1,3,4,3,0
 35349 30108 7415 3507 3514 30183 28270 6653 3656 3640 36337 31849 8620 3424 3420
- person.spatialaudio.stereo.3d.fill 2025 #-- @1,0,1,3,2,1,2,2,3,1,4,3
+ person.spatialaudio.stereo.3d.fill 2025 steps #-- @1,0,1,3,2,1,2,2,3,1,4,3
 35349 28002 5308 3507 3517 30183 26461 4844 3656 3660 36337 29183 5954 3424 3420
- person.spatialaudio.stereo.fill 2025 #-- @1,0,0,0,2,1,3,0,3,0,4,1
+ person.spatialaudio.stereo.fill 2025 steps #-- @1,0,0,0,2,1,3,0,3,0,4,1
 43982 31731 7681 3738 0 41896 29694 6307 3738 0 45776 33737 8656 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5717 4343 6660
  person.text.rectangle.badge.clock.fill 2026 #--.w @0,0,12,12,0,1,21,20,0,1,25,24
 43458 30467 6417 3738 0 42183 28281 4893 3738 0 43812 32230 7149 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5193 4630 4697
@@ -9524,9 +9524,9 @@
 43553 30467 6417 3738 0 42559 28281 4893 3738 0 43814 32230 7149 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5287 5007 4700
  person.text.rectangle.trianglebadge.exclamationmark.fill 2025 #y-.w @0,0,11,11,0,0,20,20,0,1,25,24
 33636 31065 2985 3738 750 32229 29608 2405 3738 748 35886 32195 3621 4595 3228
- person.wave.2 2021 mirrored #-- @0,1,1,0,0,2,0,0,0,4,0,1
+ person.wave.2 2021 mirrored steps #-- @0,1,1,0,0,2,0,0,0,4,0,1
 33177 30668 2587 3738 746 32084 29459 2256 3738 748 35429 31557 2965 3738 3232
- person.wave.2.fill 2021 mirrored #-- @0,1,1,0,0,2,1,1,0,4,1,0
+ person.wave.2.fill 2021 mirrored steps #-- @0,1,1,0,0,2,1,1,0,4,1,0
 37082 27981 2985 3738 0 34432 27617 2405 3738 0 38720 29137 3621 4595 394 1 1 0 0 0 -1 0 0 217 0 0 -403 0 0 0 2693 1450 0
  person.wave.2.inward 2026 #-- @0,1,1,0,0,1,2,1,0,3,2,0
 37082 27584 2587 3738 0 34432 27468 2256 3738 0 39576 28482 2965 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3157 1597 923
@@ -9572,9 +9572,9 @@
  phone.fill.badge.checkmark 2022 #b-.w @11,1,0,11,20,1,0,20,24,0,0,25
  phone.fill.badge.plus 2019 #g-.w @11,1,0,11,20,1,0,20,24,0,0,25
 30923 29109 3725 3364 1095 27413 27321 2384 3364 2075 34491 31645 4968 3364 241
- phone.badge.waveform 2023 #--
+ phone.badge.waveform 2023 steps #--
 30923 28479 3095 3364 227 27413 27353 2416 3364 2046 32966 31046 4369 3364 389 1 1 1 1 1 1 0 115 0 1 0 1 0 0 0 0 0 0
- phone.badge.waveform.fill 2023 #--
+ phone.badge.waveform.fill 2023 steps #--
 31146 30874 3725 3364 856 27354 27032 2384 3364 2110 33522 33072 4968 3364 1285
  phone.connection 2020 #-- @0,1,0,0,0,1,1,1,0,2,2,1
 30213 29491 3095 3364 448 27249 27107 2416 3364 2079 33186 32221 4369 3364 212
@@ -9584,7 +9584,7 @@
 34591 12568 -4286 2617 2617 32736 12054 -4501 2616 2617 37946 13841 -3658 2617 2617
  phone.down.fill 2019 #r
 58033 21141 -8 2617 2618 53644 18691 -1233 2617 2617 67061 22001 422 2617 2616
- phone.down.waves.left.and.right 2022 #-- @0,1,1,1,0,2,1,2,0,4,0,3
+ phone.down.waves.left.and.right 2022 steps #-- @0,1,1,1,0,2,1,2,0,4,0,3
 27295 27347 3095 3364 3364 25954 25989 2416 3364 3364 30027 29895 4369 3364 3364
  phone.fill 2019 #g
 28608 30049 3725 3364 3395 25925 27830 2384 3364 3544 31880 32761 4968 3364 2920
@@ -9709,7 +9709,7 @@
  pointer.arrow.and.square.on.square.dashed 2025 #-- @0,1,16,14,0,0,28,25,0,0,29,31
 29881 30081 4573 2617 2617 28390 29204 4440 2617 2616 31994 32870 6313 2617 2618
  pointer.arrow.click 2025 #-- @0,1,0,1,0,0,1,2,0,0,1,3
- pointer.arrow.click.2 2025 #-- @0,1,0,1,0,0,1,2,0,0,1,3
+ pointer.arrow.click.2 2025 steps #-- @0,1,0,1,0,0,1,2,0,0,1,3
 31947 36244 4573 551 2755 29778 34704 4440 1230 2605 34580 38248 6313 31 2633
  pointer.arrow.click.badge.clock 2025 #--.w @11,12,1,1,20,21,0,2,24,25,1,3
 19428 26183 2259 3738 3104 16647 22887 785 3738 3497 23630 31417 4797 3738 2687
@@ -9799,7 +9799,7 @@
  printer.dotmatrix.filled.and.paper 2021 #- @11,0,12,1,20,1,21,0,24,1,25,0
  printer.filled.and.paper 2021 #- @11,0,12,1,20,1,21,0,24,1,25,0
 31691 31694 5212 2617 2617 30548 30568 4649 2617 2617 36488 36488 7609 2617 2617
- progress.indicator 2024 #-
+ progress.indicator 2024 steps #-
 25442 16917 -7138 3738 3738 22362 13373 -10682 3738 3738 27685 24482 -943 3738 3738
  projective 2019 #-
 21240 27889 3364 3738 3741 19816 26531 2900 3738 3738 25977 30642 4506 3738 3738
@@ -9835,9 +9835,9 @@
  radio 2020 #- @0,1,1,0,0,2,1,0,0,3,1,0
  radio.fill 2020 #- @0,1,1,0,0,2,1,0,0,3,1,0
 42810 22365 606 2617 2615 41933 21322 93 2617 2617 45257 24076 1468 2617 2616
- rainbow 2023 #r
+ rainbow 2023 steps #r
 31788 31799 5321 2617 2617 31026 31005 4924 2617 2617 36522 36523 7683 2617 2617
- rays 2019 #-
+ rays 2019 steps #-
 24639 32472 6201 3738 3738 23380 30949 4992 3738 3738 27302 35260 8169 3738 3738
  receipt 2024.2 mirrored #- @0,1,1,2,0,0,1,6,0,0,1,10
  receipt.fill 2024.2 mirrored #- @0,1,1,2,0,0,1,6,0,0,1,10
@@ -9870,9 +9870,9 @@
 37787 31839 2924 3738 484 37026 28693 2228 3738 524 38068 32555 3961 3738 1061
  rectangle.and.paperclip 2019 #-- @0,30,31,1,0,30,30,0,0,35,27,0
 45639 30254 3056 3738 0 41698 27307 2096 3738 0 53459 34216 3978 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4510 4007 3513
- rectangle.and.pencil.and.ellipsis 2020 partly #-- @0,27,27,0,0,27,27,0,0,35,33,0
+ rectangle.and.pencil.and.ellipsis 2020 partly steps #-- @0,27,27,0,0,27,27,0,0,35,33,0
 37389 28832 3056 3738 3741 33961 25968 2096 3738 3738 46197 31235 3978 3738 3735
- rectangle.and.pencil.and.ellipsis.rtl 2020 #-- @0,2,1,1,0,2,1,0,0,4,1,0
+ rectangle.and.pencil.and.ellipsis.rtl 2020 steps #-- @0,2,1,1,0,2,1,0,0,4,1,0
 27706 36889 7871 3738 3738 26365 32302 5603 3738 3738 30815 43612 11330 3738 3738
  rectangle.arrowtriangle.2.inward 2020 #--
 27706 37447 8152 3738 3738 26365 33572 6247 3738 3738 30815 45870 12459 3738 3738
@@ -10062,9 +10062,9 @@
 32982 34456 3378 2617 2615 30036 28941 348 2617 2617 36808 39233 6090 2617 2614
  robotic.vacuum.and.arrowtriangle.up.fill 2024.3 #-- @0,2,1,1,0,2,1,1,0,4,1,1
 33201 29939 4614 2617 2617 30038 25916 2411 2617 2617 36831 35927 7442 2617 2614
- robotic.vacuum.and.ellipsis 2024.3 #--
+ robotic.vacuum.and.ellipsis 2024.3 steps #--
 32982 29032 4614 2617 2615 30036 25687 2411 2617 2617 36808 34980 7442 2617 2614
- robotic.vacuum.and.ellipsis.fill 2024.3 #--
+ robotic.vacuum.and.ellipsis.fill 2024.3 steps #--
 32982 19323 -1070 2617 2615 30036 16210 -3190 2617 2617 36808 23971 -811 2617 2614
  robotic.vacuum.fill 2024 #- @0,1,1,1,0,1,1,1,0,0,1,2
 32693 29910 4376 3738 3738 29695 29380 4112 3738 3738 33514 33002 5974 3738 3738
@@ -10130,8 +10130,8 @@
 23910 38104 8868 3738 3738 23380 38518 8719 3738 3738 26420 42950 10612 3738 3741
  selection.pin.in.out 2019 #-
 35596 25386 2115 3738 3741 31904 23764 1303 3738 3738 39253 27202 3023 3738 3738
- sensor 2022 #--
- sensor.fill 2022 #--
+ sensor 2022 steps #--
+ sensor.fill 2022 steps #--
 20241 22889 1680 3738 3738 18138 22756 1299 3738 3738 25258 25366 3422 3738 3741
  shadow 2020 #d @1,1,1,2,1,1,1,4,1,1,1,5
 36142 27751 3290 3738 3738 32648 25531 2198 3738 3738 38798 29468 4138 3738 3735
@@ -10139,7 +10139,7 @@
 36142 35307 7176 3738 3738 32648 29842 4344 3738 3738 39466 39423 9606 3413 3407
  sharedwithyou.slash 2024 #-- @0,13,1,13,0,21,1,20,3,26,3,26
 43676 25007 1542 2617 2615 40646 22722 399 2617 2617 46525 27391 2742 2617 2619
- shareplay 2021 #--
+ shareplay 2021 steps #--
 43676 33647 8043 2617 2615 40646 28928 5609 2617 2617 46525 39268 11383 2617 2619
  shareplay.slash 2021 #-- @1,11,1,13,1,21,1,20,1,26,1,26
 24176 26294 2568 3738 3738 22123 24903 1873 3738 3738 28652 26176 2510 3738 3741
@@ -10185,21 +10185,21 @@
 27888 34159 6526 3738 3004 26613 32570 5714 3738 3039 30623 37698 8324 3738 2870
  shoeprints.fill 2022 #- @0,0,8,6,0,0,8,6,0,0,9,8
 23746 31693 5282 3738 3738 19324 27835 3328 3738 3738 28139 36635 8263 3738 3738
- shower 2022 #--
- shower.fill 2022 #--
+ shower 2022 steps #--
+ shower.fill 2022 steps #--
 33475 32033 5440 3738 3738 29286 28373 3618 3738 3738 38762 35752 7332 3738 3738
- shower.handheld 2022 #-- @0,5,1,1,0,3,1,0,0,3,1,0
+ shower.handheld 2022 steps #-- @0,5,1,1,0,3,1,0,0,3,1,0
 33922 31953 5392 3738 3738 29269 28178 3521 3738 3738 38810 35748 7329 3738 3738
- shower.handheld.fill 2022 #-- @0,4,1,1,0,2,1,1,0,3,1,0
+ shower.handheld.fill 2022 steps #-- @0,4,1,1,0,2,1,1,0,3,1,0
 35169 20044 -572 3738 3738 29672 19713 -721 3738 3738 39584 23780 1327 3738 3741
- shower.sidejet 2022 #--
- shower.sidejet.fill 2022 #--
+ shower.sidejet 2022 steps #--
+ shower.sidejet.fill 2022 steps #--
 33775 26541 2725 3738 3639 29585 23809 1334 3738 3640 40311 32788 6118 3738 3511
  shuffle 2019 mirrored #- @0,1,2,0,0,1,2,0,0,0,3,1
 26502 26741 2816 3738 3738 25392 25615 2237 3738 3738 29853 30096 4463 3738 3738
- signal.meter.horizontal.bars.4 2026.2 #-
+ signal.meter.horizontal.bars.4 2026.2 steps #-
 26523 26314 2594 3738 3741 25248 25387 2114 3738 3738 29019 28771 3809 3738 3735
- signal.meter.vertical.bars.4 2026.2 #-
+ signal.meter.vertical.bars.4 2026.2 steps #-
 44011 32250 8193 3735 3738 39970 30825 7763 3718 3738 47433 34417 10391 3738 3738
  signature 2019 #--
 44074 29935 8963 3738 3738 40248 28345 8002 3738 3738 47433 32497 10501 3738 3738
@@ -10274,8 +10274,8 @@
 26654 25769 1600 3738 3738 24832 24278 1649 3738 3738 31423 30280 4142 3738 3738
  slider.vertical.3 2020 #-
 33021 33036 5962 2617 2615 31713 31712 5316 2617 2617 33588 33590 6252 2617 2615
- slowmo 2019 #-
- timelapse 2019 #-
+ slowmo 2019 steps #-
+ timelapse 2019 drawn #-
 35266 25659 2262 1808 1869 35332 25361 2081 1874 1869 38575 28599 3826 1863 1866
  smoke 2019 #-
 37625 27522 4186 1560 0 35075 26380 3176 2057 948 40408 31583 6575 2072 0 0 0 0 0 -1 0 -27 153 -18 43 -259 25 0 0 0 440 0 687
@@ -10338,18 +10338,18 @@
 37408 25835 2354 4464 3014 35073 24212 1526 3718 3758 41755 27856 3368 5015 4857
  speaker.trianglebadge.exclamationmark.fill 2025 mirrored #y-.w
 26030 25838 2354 4464 4467 24540 24232 1526 3718 3738 30661 27856 3368 5015 5018
- speaker.wave.1 2020 mirrored #--
+ speaker.wave.1 2020 mirrored steps #--
 32495 32499 5671 2991 2991 29631 29651 4247 2991 2991 33648 33648 6246 2991 2991
- speaker.wave.1.arrowtriangles.up.right.down.left 2024 partly #--
+ speaker.wave.1.arrowtriangles.up.right.down.left 2024 partly steps #--
 26030 25835 2354 4464 4467 24540 24212 1526 3718 3738 30661 27856 3368 5015 5018
- speaker.wave.1.fill 2020 mirrored #--
+ speaker.wave.1.fill 2020 mirrored steps #--
 32688 25838 2354 4464 4467 30303 24232 1526 3718 3738 39494 27856 3368 5015 5013
- speaker.wave.2 2020 mirrored #--
+ speaker.wave.2 2020 mirrored steps #--
 32688 25835 2354 4464 4467 30303 24212 1526 3718 3738 39494 27856 3368 5015 5013
- speaker.wave.2.fill 2020 mirrored #--
+ speaker.wave.2.fill 2020 mirrored steps #--
 39314 28622 3733 4464 4465 36069 27827 3335 3718 3718 48307 33963 6454 5015 5018
- speaker.wave.3 2020 mirrored #-- @0,1,1,1,0,2,0,2,0,4,1,4
- speaker.wave.3.fill 2020 mirrored #-- @0,1,1,1,0,2,0,2,0,4,1,4
+ speaker.wave.3 2020 mirrored steps #-- @0,1,1,1,0,2,0,2,0,4,1,4
+ speaker.wave.3.fill 2020 mirrored steps #-- @0,1,1,1,0,2,0,2,0,4,1,4
 35350 25838 2354 4464 4468 30730 24232 1526 3718 3738 39219 27856 3368 5015 5014
  speaker.zzz 2019 mirrored #--
 35350 25835 2354 4464 4468 30730 24212 1526 3718 3738 39219 27856 3368 5015 5014
@@ -10370,8 +10370,8 @@
 30816 23899 1391 3738 3738 25600 20405 -398 3738 3738 34931 26555 2676 3738 3738
  sprinkler 2022 #-
 26233 28755 3221 3738 3738 22094 24881 1879 3738 3738 32023 34146 6433 3738 3738
- sprinkler.and.droplets 2022 #--
- sprinkler.and.droplets.fill 2022 #--
+ sprinkler.and.droplets 2022 steps #--
+ sprinkler.and.droplets.fill 2022 steps #--
 30816 23899 1391 3738 3738 25600 20405 -398 3738 3738 34931 26555 2693 3738 3738
  sprinkler.fill 2022 #-
 29926 30568 5042 3738 3738 27658 29143 3651 3738 3738 32015 34448 6638 3738 3738
@@ -10381,15 +10381,15 @@
 33933 32570 5042 1735 1735 29876 30252 3651 2629 2629 36844 36862 6638 1324 1325
  square.2.layers.3d.fill 2023 #-- @11,12,12,0,20,20,21,1,24,25,25,0
 29926 32516 6026 3738 3738 27658 31390 4784 3738 3738 32015 35974 7402 3738 3738
- square.3.layers.3d 2022 #--
+ square.3.layers.3d 2022 steps #--
  square.3.layers.3d.bottom.filled 2022 #--
  square.3.layers.3d.middle.filled 2022 #--
  square.3.layers.3d.top.filled 2022 #--
 28893 34299 6577 3738 3738 27238 32113 5467 3738 3738 32360 37518 8181 3738 3738
- square.3.layers.3d.down.backward 2021.1 mirrored #-- @0,4,1,3,0,5,1,7,0,9,1,10
- square.3.layers.3d.down.forward 2021.1 mirrored #-- @0,4,1,3,0,5,1,7,0,9,1,10
- square.3.layers.3d.down.left 2021.1 #-- @0,4,1,3,0,5,1,7,0,9,1,10
- square.3.layers.3d.down.right 2021.1 #-- @0,4,1,3,0,5,1,7,0,9,1,10
+ square.3.layers.3d.down.backward 2021.1 mirrored steps #-- @0,4,1,3,0,5,1,7,0,9,1,10
+ square.3.layers.3d.down.forward 2021.1 mirrored steps #-- @0,4,1,3,0,5,1,7,0,9,1,10
+ square.3.layers.3d.down.left 2021.1 steps #-- @0,4,1,3,0,5,1,7,0,9,1,10
+ square.3.layers.3d.down.right 2021.1 steps #-- @0,4,1,3,0,5,1,7,0,9,1,10
 34563 35201 6577 1941 0 30390 32038 5467 2653 1662 37465 37615 8181 1585 792 0 0 -1 0 0 -1 -9 268 12 14 -144 -42 0 0 0 140 0 0
  square.3.layers.3d.down.backward.slash.rtl 2022 #-- @11,3,12,3,18,15,20,6,22,10,26,10
  square.3.layers.3d.down.forward.slash.rtl 2022 #-- @11,3,12,3,18,15,20,6,22,10,26,10
@@ -10493,26 +10493,26 @@
 26965 26973 2930 3738 3738 25657 25616 2268 3738 3738 29057 29041 3961 3738 3735
  square.split.1x2.fill 2019 #-
 32462 40137 11539 3738 99 32893 42074 12019 3738 0 33382 39162 9862 3738 2427 1 1 1 0 0 0 -6 258 -32 10 -101 41 0 0 0 0 1607 0
- square.stack.3d.down.forward 2020 mirrored #-- @0,36,54,72,0,18,37,53,0,9,14,27
- square.stack.3d.down.forward.fill 2020 mirrored #-- @0,36,54,72,0,18,37,53,0,9,14,27
- square.stack.3d.down.right 2019 #-- @0,36,54,72,0,18,37,53,0,9,14,27
- square.stack.3d.down.right.fill 2019 #-- @0,36,54,72,0,18,37,53,0,9,14,27
+ square.stack.3d.down.forward 2020 mirrored steps #-- @0,36,54,72,0,18,37,53,0,9,14,27
+ square.stack.3d.down.forward.fill 2020 mirrored steps #-- @0,36,54,72,0,18,37,53,0,9,14,27
+ square.stack.3d.down.right 2019 steps #-- @0,36,54,72,0,18,37,53,0,9,14,27
+ square.stack.3d.down.right.fill 2019 steps #-- @0,36,54,72,0,18,37,53,0,9,14,27
 36413 37622 8234 2914 0 36695 38963 8913 2997 0 38238 37099 7971 2982 455 0 1 1 -1 0 0 0 0 39 0 0 -212 0 0 0 940 2433 0
- square.stack.3d.forward.dottedline 2020 mirrored #- @0,51,54,51,0,39,40,38,0,25,25,26
- square.stack.3d.forward.dottedline.fill 2020 mirrored #- @0,51,54,51,0,39,40,38,0,25,25,26
+ square.stack.3d.forward.dottedline 2020 mirrored steps #- @0,51,54,51,0,39,40,38,0,25,25,26
+ square.stack.3d.forward.dottedline.fill 2020 mirrored steps #- @0,51,54,51,0,39,40,38,0,25,25,26
 36706 35440 5843 273 273 38776 36715 4800 0 0 34710 37106 7382 2005 2002 -16 284 -35 27 -278 46 -16 284 -34 27 -278 46 0 1763 0 0 1763 0
- square.stack.3d.up 2019 #-- @56,54,56,0,34,32,34,0,13,12,14,0
- square.stack.3d.up.fill 2019 #-- @56,54,56,0,34,32,34,0,13,12,14,0
+ square.stack.3d.up 2019 steps #-- @56,54,56,0,34,32,34,0,13,12,14,0
+ square.stack.3d.up.fill 2019 steps #-- @56,54,56,0,34,32,34,0,13,12,14,0
 42532 39104 9507 273 0 42300 38111 6195 0 0 43026 41232 11508 2005 0 -16 284 -35 27 -278 46 0 0 0 0 0 0 0 1763 0 5553 5287 6313
- square.stack.3d.up.badge.automatic 2023 #--.w @56,54,11,11,34,32,20,20,13,12,24,24
+ square.stack.3d.up.badge.automatic 2023 steps #--.w @56,54,11,11,34,32,20,20,13,12,24,24
 42292 39104 9507 273 0 41166 38111 6195 0 0 43026 41232 11508 2005 0 -16 284 -35 27 -278 46 0 0 0 0 0 0 0 1763 0 5313 4153 6313
- square.stack.3d.up.badge.automatic.fill 2023 #--.w @56,54,11,11,34,32,20,20,13,12,24,24
+ square.stack.3d.up.badge.automatic.fill 2023 steps #--.w @56,54,11,11,34,32,20,20,13,12,24,24
 37180 37103 7506 0 273 38736 37832 5916 0 0 38359 38611 8886 0 652 0 88 0 0 0 0 -16 284 -34 27 -278 46 200 1723 307 0 1763 0
  square.stack.3d.up.slash 2019 #-- @40,54,55,11,24,32,34,17,25,12,26,15
  square.stack.3d.up.slash.fill 2019 #-- @40,54,55,11,24,32,34,17,25,12,26,15
 42961 39116 9519 273 0 41819 38090 6174 0 0 43665 41251 11527 2005 0 -16 284 -35 27 -278 46 0 0 0 0 0 0 0 1763 0 5983 4807 6953
- square.stack.3d.up.trianglebadge.exclamationmark 2023 #y-.w @56,53,11,11,34,32,20,20,13,12,24,24
- square.stack.3d.up.trianglebadge.exclamationmark.fill 2023 #y-.w @56,53,11,11,34,32,20,20,13,12,24,24
+ square.stack.3d.up.trianglebadge.exclamationmark 2023 steps #y-.w @56,53,11,11,34,32,20,20,13,12,24,24
+ square.stack.3d.up.trianglebadge.exclamationmark.fill 2023 steps #y-.w @56,53,11,11,34,32,20,20,13,12,24,24
 27974 26283 2677 3738 3738 19843 22110 143 3738 3738 30409 25313 1258 3738 3738
  squareroot 2024 mirrored #-
 33940 26271 2507 3738 3738 31009 23042 967 3738 3738 35312 27004 2918 3738 3741
@@ -10823,7 +10823,7 @@
 37454 31721 7678 0 3738 36345 29634 6287 0 3738 40104 33737 8657 0 3735 0 0 0 0 0 0 0 0 0 0 0 0 4523 3977 4073 0 0 0
  text.pad.header.badge.clock.rtl 2025 #-- @11,1,1,11,20,1,0,20,24,1,1,24
 38122 32622 8578 3738 0 36168 30916 7568 3738 0 40761 34540 9460 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5193 3800 4733
- text.pad.header.badge.waveform 2026.2 #-- @0,1,15,15,0,1,24,24,0,1,25,25
+ text.pad.header.badge.waveform 2026.2 steps #-- @0,1,15,15,0,1,24,24,0,1,25,25
 46998 30620 4754 3738 3738 41848 28997 3959 3738 3738 52949 33549 6223 3738 3738
  text.page.and.line.vertical.and.text.page 2026 mirrored #--
  text.page.and.line.vertical.and.text.page.rtl 2026 #--
@@ -11231,7 +11231,7 @@
 52680 36993 6803 1013 3231 48805 34278 5975 2123 3339 59407 41592 8673 25 3072 0 0 29 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0
  theatermasks.fill 2021 #-- @16,16,5,14,27,27,6,15,37,37,7,16
 24591 37278 7611 3738 3738 21097 33404 4349 3738 3738 27041 37993 8402 3738 3738
- thermometer.and.ellipsis 2025 #--
+ thermometer.and.ellipsis 2025 steps #--
 30771 35208 6024 3738 3738 29430 30174 3954 3738 3738 33675 38481 7540 3738 3738
  thermometer.and.liquid.waves 2022.1 #-- @0,11,1,1,0,21,1,0,0,23,1,1
 31046 35416 6024 3649 3735 29407 31392 3954 3766 3738 33705 38475 7540 3728 3738
@@ -11239,17 +11239,17 @@
 34655 35208 6024 0 3738 32569 30174 3954 599 3738 37597 38481 7540 0 3738 -8 96 -12 15 -149 16 0 0 0 0 0 1 147 0 183 0 0 0
  thermometer.and.liquid.waves.trianglebadge.exclamationmark 2024 #y-.w @0,11,1,1,0,21,0,0,0,23,0,1
 19051 32528 5676 3738 0 16253 32098 5461 3738 1336 23582 35052 6955 3738 0 1 1 1 0 0 0 0 215 -26 0 -2 35 0 0 0 3 0 713
- thermometer.high 2022 #r-w
- thermometer.low 2022 #cww
- thermometer.medium 2022 #www
+ thermometer.high 2022 drawn #r-w
+ thermometer.low 2022 drawn #cww
+ thermometer.medium 2022 drawn #www
 29244 32528 5676 0 0 24657 32098 5461 0 0 33261 35600 6955 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1443 730 2277 5013 2597 4390
  thermometer.medium.slash 2022 #-- @13,0,13,1,20,1,20,0,26,5,26,1
 29072 36172 7386 908 0 26737 35642 6574 1504 0 33521 39469 9167 405 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 123 50 170
- thermometer.snowflake 2019 #cww @11,0,1,11,17,8,2,18,22,22,2,23
+ thermometer.snowflake 2019 drawn #cww @11,0,1,11,17,8,2,18,22,22,2,23
 30270 37723 5687 3237 0 29127 38286 5521 3071 0 34142 40945 6955 3700 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2533 2220 2620
- thermometer.sun 2019 #--- @7,0,0,1,5,1,1,0,0,1,0,0
+ thermometer.sun 2019 drawn #--- @7,0,0,1,5,1,1,0,0,1,0,0
 31478 39433 7396 2029 0 29574 39399 6634 2625 0 36316 43157 9167 1526 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2533 2220 2620
- thermometer.sun.fill 2020 #ryw @11,0,1,12,17,1,1,17,22,0,1,22
+ thermometer.sun.fill 2020 drawn #ryw @11,0,1,12,17,1,1,17,22,0,1,22
 32977 32600 5790 2617 2617 32182 31788 5310 2616 2617 35560 35289 7073 2617 2600
  thermometer.transmission 2022.1 #-- @0,1,1,1,0,0,1,1,0,1,0,2
 15308 32528 5676 3738 3741 13851 32098 5461 3738 3738 19127 35052 7126 3738 3741
@@ -11264,7 +11264,7 @@
  ticket 2020 #-
  ticket.fill 2020 #-
 38905 33648 6573 2617 0 36487 31661 5265 2617 0 40049 34855 7517 2617 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3270 2157 3847
- timelapse.badge.automatic 2026.2 #--.w @0,0,12,0,0,1,21,6,0,0,26,13
+ timelapse.badge.automatic 2026.2 steps #--.w @0,0,12,0,0,1,21,6,0,0,26,13
 50363 26973 2930 3738 3738 47581 25616 2268 3738 3738 54701 29041 3961 3738 3738
  timeline.selection 2020 #--
 33229 33226 6036 933 959 29752 29732 4298 1927 1949 36259 36276 7568 484 501
@@ -11284,7 +11284,7 @@
 41626 25816 2339 2617 2617 39986 24193 1528 2617 2617 44473 28660 3761 2617 2617
  torus 2020.1 #-
 32389 31865 5416 2540 2586 30186 29663 4207 2623 2600 35029 34540 6802 2540 2569
- touchid 2020 #kk @0,0,1,1,1,0,1,2,1,1,1,2
+ touchid 2020 steps #kk @0,0,1,1,1,0,1,2,1,1,1,2
 40512 30289 4495 3738 3738 36273 28782 3899 3738 3738 44147 36156 7482 3738 3735
  tow.hitch 2024 #-
 48629 30289 4495 3738 3738 42502 28782 3899 3738 3738 53861 36156 7482 3738 3738
@@ -11437,9 +11437,9 @@
  tv.and.mediabox 2020.1 #-- @0,1,12,11,0,1,21,20,0,1,25,25
  tv.and.mediabox.fill 2022 #-- @0,1,12,11,0,1,21,20,0,1,25,25
 46074 32011 6793 3738 0 42431 28153 4558 3738 0 48881 36045 8602 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5723 4917 5707
- tv.badge.wifi 2023 #b- @0,0,16,12,0,1,26,21,0,1,32,23
+ tv.badge.wifi 2023 steps #b- @0,0,16,12,0,1,26,21,0,1,32,23
 47249 32011 6793 3738 0 42778 28153 4558 3738 0 51482 36045 8602 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 6900 5260 8307
- tv.badge.wifi.fill 2023 #b- @0,0,16,12,0,1,26,21,0,1,32,23
+ tv.badge.wifi.fill 2023 steps #b- @0,0,16,12,0,1,26,21,0,1,32,23
 36614 35148 5029 3738 3738 33783 29916 3025 3738 3738 39679 39645 6839 3618 3616
  tv.slash 2023 #-- @0,14,1,6,0,24,1,10,1,28,2,6
  tv.slash.fill 2023 #-- @0,14,1,6,0,24,1,10,1,28,2,6
@@ -11482,9 +11482,9 @@
 44281 30336 7860 0 2154 42013 28515 6170 0 2271 47193 32211 8833 0 2917 0 0 0 0 0 0 0 0 0 0 0 0 3747 3150 5330 0 0 0
  video.badge.shield.exclamationmark.fill 2026 #--.w @11,1,0,12,20,1,0,22,24,1,0,26
 45066 31068 8454 0 2019 42798 29446 7113 0 2302 47258 33672 9971 0 2628 0 0 0 0 0 0 0 0 0 0 0 0 4397 3967 5103 0 0 0
- video.badge.waveform 2023 #-- @15,1,0,15,24,0,0,24,24,0,0,25
+ video.badge.waveform 2023 steps #-- @15,1,0,15,24,0,0,24,24,0,0,25
 46016 30931 8454 0 2154 43185 29457 7113 0 2271 49046 33434 10056 0 2917 0 0 0 0 0 0 0 0 0 0 0 0 5480 4323 7183 0 0 0
- video.badge.waveform.fill 2023 #-- @15,0,0,15,24,1,0,24,24,1,1,25
+ video.badge.waveform.fill 2023 steps #-- @15,0,0,15,24,1,0,24,24,1,1,25
 19230 33464 6153 3738 3738 16481 29854 4349 3738 3738 22413 36213 7528 3738 3738
  video.doorbell 2022 #--
  video.doorbell.fill 2022 #-.-
@@ -11540,8 +11540,8 @@
  wand.and.outline 2024.2 #-- @0,0,19,25,0,2,12,18,0,3,33,34
  wand.and.outline.inverse 2024.2 #-- @0,0,19,25,0,2,12,18,0,3,33,34
 31200 31227 4987 2617 2617 31034 31012 4871 2617 2617 36579 36497 7615 2617 2617
- wand.and.rays 2019 #--
- wand.and.rays.inverse 2019 #--
+ wand.and.rays 2019 steps #--
+ wand.and.rays.inverse 2019 steps #--
 28874 29043 2998 3324 4859 26126 27387 1574 4218 5513 32452 32870 4703 1970 2962
  wand.and.sparkles 2024 #-- @0,0,1,2,0,1,2,2,0,0,3,4
 28871 29043 2998 3324 4862 26106 27387 1574 4218 5528 32452 32870 4703 1970 2962
@@ -11552,13 +11552,13 @@
 24485 34652 6760 3738 3738 22118 32367 5634 3738 3738 26989 38183 8522 3738 3738
  watch.analog 2023 #--
 30771 22733 764 3738 3738 29430 20482 -346 3738 3738 33675 24579 1717 3738 3738
- water.waves 2022 #-
+ water.waves 2022 steps #-
 30771 26939 4969 3738 3738 29430 24869 4042 3738 3738 33675 29432 6570 3738 3738
- water.waves.and.arrow.trianglehead.down 2024 #-- @0,0,1,15,0,1,1,22,0,1,1,29
+ water.waves.and.arrow.trianglehead.down 2024 steps #-- @0,0,1,15,0,1,1,22,0,1,1,29
 40878 29216 7246 3738 0 38145 26219 5391 3738 0 44709 32092 9230 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 6370 4977 7297
- water.waves.and.arrow.trianglehead.down.trianglebadge.exclamationmark 2024 #y-.w @0,1,11,10,0,1,20,20,0,0,25,24
+ water.waves.and.arrow.trianglehead.down.trianglebadge.exclamationmark 2024 steps #y-.w @0,1,11,10,0,1,20,20,0,0,25,24
 30771 26537 4567 3738 3738 29430 24599 3772 3738 3738 33675 28915 6053 3738 3738
- water.waves.and.arrow.trianglehead.up 2024 #-- @0,0,1,12,0,1,1,17,0,1,1,24
+ water.waves.and.arrow.trianglehead.up 2024 steps #-- @0,0,1,12,0,1,1,17,0,1,1,24
 32514 32300 5562 2806 2927 29285 28027 3426 3816 3806 35902 35873 7366 2627 2635
  water.waves.slash 2022 #-- @0,14,0,13,9,20,9,20,11,22,12,23
 16804 34793 6818 3738 3738 15164 33104 5973 3738 3738 19308 37308 8076 3738 3738
@@ -11566,33 +11566,33 @@
 16063 34686 6757 3738 3741 15185 33113 5979 3738 3738 17053 37296 8069 3738 3738
  waterbottle.fill 2023 #-
 21795 36480 7701 2617 1963 18798 32539 5698 2617 2410 28200 43821 11344 2617 1046
- wave.3.backward 2020 mirrored #- @0,3,2,3,0,8,7,9,0,19,16,19
- wave.3.left 2020 #- @0,3,2,3,0,8,7,9,0,19,16,19
+ wave.3.backward 2020 mirrored steps #- @0,3,2,3,0,8,7,9,0,19,16,19
+ wave.3.left 2020 steps #- @0,3,2,3,0,8,7,9,0,19,16,19
 36480 21807 400 1755 1795 32539 18777 -1388 2385 2388 43821 28202 2028 732 818
- wave.3.down 2024 #- @2,2,2,1,9,8,8,0,19,17,19,0
+ wave.3.down 2024 steps #- @2,2,2,1,9,8,8,0,19,17,19,0
 21795 36480 7701 1961 2617 18798 32539 5698 2408 2617 28200 43821 11344 1044 2617
- wave.3.forward 2020 mirrored #- @2,3,0,3,7,8,0,9,16,19,1,19
- wave.3.right 2020 #- @2,3,0,3,7,8,0,9,16,19,1,19
+ wave.3.forward 2020 mirrored steps #- @2,3,0,3,7,8,0,9,16,19,1,19
+ wave.3.right 2020 steps #- @2,3,0,3,7,8,0,9,16,19,1,19
 36480 21795 1056 1755 1795 32539 18798 -1180 2385 2388 43821 28200 3600 732 818
- wave.3.up 2024 #- @2,0,2,3,9,0,8,7,19,0,19,16
+ wave.3.up 2024 steps #- @2,0,2,3,9,0,8,7,19,0,19,16
 26983 30605 4733 3738 3738 23125 29181 4021 3738 3738 31463 34040 6442 3738 3738
- waveform 2019 #-
+ waveform 2019 steps #-
 39460 34111 8240 3738 0 34012 30833 5673 3738 0 44464 37064 9467 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4853 3990 5567
- waveform.and.person 2026 #-- @0,1,12,11,0,1,22,21,0,0,28,25
+ waveform.and.person 2026 steps #-- @0,1,12,11,0,1,22,21,0,0,28,25
 36420 32485 6614 3738 0 31187 29024 3865 3738 0 41875 35665 8067 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5700 4323 6673
- waveform.badge.checkmark 2024.1 #b-.w @0,1,12,0,0,0,20,19,0,0,25,17
- waveform.badge.exclamationmark 2021 #r-.w @0,1,12,0,0,0,20,19,0,0,25,17
- waveform.badge.minus 2021 #r-.w @0,1,12,0,0,0,20,19,0,0,25,17
- waveform.badge.plus 2021 #g-.w @0,1,12,0,0,0,20,19,0,0,25,17
- waveform.badge.xmark 2024.1 #r-.w @0,1,12,0,0,0,20,19,0,0,25,17
+ waveform.badge.checkmark 2024.1 steps #b-.w @0,1,12,0,0,0,20,19,0,0,25,17
+ waveform.badge.exclamationmark 2021 steps #r-.w @0,1,12,0,0,0,20,19,0,0,25,17
+ waveform.badge.minus 2021 steps #r-.w @0,1,12,0,0,0,20,19,0,0,25,17
+ waveform.badge.plus 2021 steps #g-.w @0,1,12,0,0,0,20,19,0,0,25,17
+ waveform.badge.xmark 2024.1 steps #r-.w @0,1,12,0,0,0,20,19,0,0,25,17
 36476 32686 6814 3738 0 31608 29655 4496 3738 0 41255 37470 9873 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5753 4743 6053
- waveform.badge.magnifyingglass 2023 #-- @0,0,12,5,0,0,21,21,0,0,25,25
+ waveform.badge.magnifyingglass 2023 steps #-- @0,0,12,5,0,0,21,21,0,0,25,25
 34363 34031 8160 3738 0 29577 30819 5660 3738 0 38387 36594 8996 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3640 2713 3187
- waveform.badge.microphone 2024 #-- @0,1,11,11,0,1,20,20,0,0,25,25
+ waveform.badge.microphone 2024 steps #-- @0,1,11,11,0,1,20,20,0,0,25,25
 26983 13417 -3853 3738 3738 23125 10850 -5145 3738 3738 31463 14815 -3169 3738 3738
- waveform.low 2025 #-
+ waveform.low 2025 steps #-
 26983 23410 1136 3738 3738 23125 21721 291 3738 3738 31463 25223 2034 3738 3738
- waveform.mid 2025 #-
+ waveform.mid 2025 steps #-
 35925 33920 6725 2991 2991 36472 32711 6062 2991 2991 39133 38646 9091 2991 2991
  waveform.path 2019 #- @0,2,0,1,0,4,0,3,0,6,0,6
 42101 34165 6969 0 2991 40048 32691 6042 0 2991 46235 38672 9118 0 2991 0 0 0 0 0 0 0 0 0 0 0 0 3187 587 4110 0 0 0
@@ -11632,14 +11632,14 @@
 36013 32535 3297 3738 0 33711 30133 2420 3738 0 37595 34497 4322 3738 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4523 3977 4053
  widget.small.badge.plus 2024 mirrored #g-.w @0,12,12,0,0,21,21,0,0,24,25,1
 33109 23721 985 3159 3162 32232 23092 770 2612 2601 35539 25756 2058 2212 2215
- wifi 2019 #b @2,0,2,1,3,1,2,0,3,0,4,0
+ wifi 2019 steps #b @2,0,2,1,3,1,2,0,3,0,4,0
 36368 28440 5703 3159 0 33884 26121 3799 2612 954 39359 30248 6550 2212 0 0 -1 0 0 0 0 -5 154 -19 9 -97 25 0 0 0 97 0 1607
- wifi.badge.lock 2025 mirrored #-- @2,1,11,9,3,1,20,20,3,1,18,16
+ wifi.badge.lock 2025 mirrored steps #-- @2,1,11,9,3,1,20,20,3,1,18,16
 33109 30307 3759 3159 3162 32232 28618 2402 2612 2601 35539 32342 5416 2212 2215
  wifi.exclamationmark 2019 #-- @2,20,2,18,3,23,2,22,3,25,4,24
 41813 27912 3368 3738 3738 37177 24303 1563 3738 3738 48205 34156 6507 3738 3738
- wifi.router 2022 #--
- wifi.router.fill 2022 #--
+ wifi.router 2022 steps #--
+ wifi.router.fill 2022 steps #--
 33109 30869 2621 3159 3162 32232 28551 1727 2612 2601 35539 32952 3546 2212 2215
  wifi.slash 2019 #-- @2,13,2,10,3,20,2,17,3,26,4,15
 30161 25978 2426 3640 2823 29582 23957 1399 3706 2225 32099 28922 3876 3557 2539
@@ -11714,7 +11714,7 @@
 23492 23476 1182 3594 3598 22018 22019 470 3710 3699 25858 25857 2377 3432 3423
  xmark 2019 #r @0,1,1,0,1,2,1,2,3,3,4,3
 29881 29862 4409 2617 2617 28390 28372 3664 2617 2616 31994 31992 5474 2617 2618
- xmark.bin.circle 2020 #--
+ xmark.bin.circle 2020 drawn #--
 34210 34226 6533 2139 2143 32323 32321 5572 2272 2266 35551 35570 7198 2077 2075
  xmark.seal.fill 2019 #w.- @3,4,3,3,5,5,6,5,5,6,5,6
 27546 26967 2907 3738 3404 25973 25393 2128 3738 3645 30533 29697 4270 3738 2862

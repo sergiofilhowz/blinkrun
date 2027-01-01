@@ -98,6 +98,8 @@ import UniformTypeIdentifiers
         window.layoutIfNeeded()
         // What a screen does as it appears is done by then, also where the machine has much else to do: that takes turns of the loop, not only time.
         for _ in 0..<5 { wait(0.01) }
+        // Its second sheet comes a second after the first.
+        if name[0] == "sheetsheet" { wait(2) }
         let laid = Date()
         var down: [Finger] = []
         let steps = parts.count > 1 ? parts[1].split(separator: ",") : []

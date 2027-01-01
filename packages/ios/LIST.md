@@ -47,7 +47,7 @@ there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.
 - A **rule**: `u`, 0 what the outline winds around, 1 even-odd.
 - A **shape**: `u` kind, then
   - 0 a rectangle: `x y width height`;
-  - 1 a rounded one: `x y width height`, the radii of the corners from the top left clockwise, `u` 0 for circles, 1 for the system's continuous corners;
+  - 1 a rounded one: `x y width height`, the radii of the corners from the top left clockwise, `u` 0 for circles, 1 for the system's continuous corners (which are a little other ones where round corners differ);
   - 2 an ellipse: `x y width height`;
   - 3 a path: `u` steps, `u` points, the steps a byte each and filled up to a word (0 move, 1 line, 2 a curve with one control point, 3 with two, 4 close), then `x y` of the points in the order of drawing: control points first.
 - A **paint**: `u` kind, with 256 added where edges aren't smoothed, then
@@ -56,6 +56,7 @@ there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.
   - 2 a radial one, `x y radius` of the circle where it starts and of the one where it ends;
   - 3 an angular one, `x y` of its middle and `f` where it starts in radians, clockwise from the right;
   - 4 a picture that repeats: `u` its number, `u` quality.
+  - 5 what was painted so far, seen through filters: `u` how many, the filters, `x y width height` of the room at whose edges they see it mirrored. Nothing follows.
 
   A gradient goes on with a matrix (`a b c d tx ty`) from its own space to that of the shape, `u` flags (1 what lies before the start is painted too, 2 what lies after the end), `u` how many stops, for each `f` where and a colour. A
   picture goes on with the matrix alone.

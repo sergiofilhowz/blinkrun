@@ -29,6 +29,14 @@ struct Pairs {
         return sum
     }
 
+    /// Those of Latin letters, signs and quotes by both letters, for whoever keeps a table of its own: in each look by how much.
+    var latin: [UInt32: [Int16]] {
+        let all = [0x20..<0x7F, 0xA0..<0x100, 0x2013..<0x2027].joined().map { UInt32($0) }, seconds = all.compactMap { c in Self.place(c).map { (c, Int(second[$0])) } }.filter { $0.1 > 0 }
+        var out: [UInt32: [Int16]] = [:]
+        for a in all { guard let p = Self.place(a), first[p] > 0 else { continue }; for (b, k) in seconds { let n = Int(cells[Int(first[p]) * across + k]); if n > 0 { out[a << 16 | b] = Array(near[n * kinds..<(n + 1) * kinds]) } } }
+        return out
+    }
+
     /// Of the usual letters: small and regular, large and regular, small and bold, large and bold.
     static let system = Self(#""' # % & ( *^° + ,.… -‐ / 0 1 2 3 4 5 6 7 8 9 :; < = > ? @ AÀÁÂÃÄÅĀĂĄǍǞǠǺȀȂȦḀẠẢẤẦẨẪẬẮẰẲẴẶ BḂḄḆ CÇĆĈĊČḈ DOQÒÓÔÕÖĎŌŎŐƠǑǪǬȌȎȪȬȮȰḊḌḎḐḒṌṎṐṒỌỎỐỒỔỖỘỚỜỞỠỢ EÈÉÊËĒĔĖĘĚȄȆȨḔḖḘḚḜẸẺẼẾỀỂỄỆ FḞ GĜĞĠĢǦǴḠ HIMNÌÍÎÏÑĤĨĪĬĮİŃŅŇǏǸȈȊȞḢḤḦḨḪḬḮḾṀṂṄṆṈṊỈỊ JUÙÚÛÜĴŨŪŬŮŰŲƯǓǕǗǙǛȔȖṲṴṶṸṺỤỦỨỪỬỮỰ KĶǨḰḲḴ LĹĻḶḸḺḼ PṔṖ RŔŖŘȐȒṘṚṜṞ SŚŜŞŠȘṠṢṤṦṨ TŢŤȚṪṬṮṰ VṼṾ WŴẀẂẄẆẈ XẊẌ YÝŶŸȲẎỲỴỶỸ ZŹŻŽẐẒẔ [{ \ _ ahmnàåąĥņǎǟǡǹǻȁȃȟȧḁḣḥḧḩḫḿṁṃṅṇṉṋẖạảấầẩẫậắằẳẵặ bopòơǒǫǭȍȏȫȭȯȱḃḅḇṍṏṑṓṕṗọỏốồổỗộớờởỡợ cçċḉ dḋḍḏḑḓ eèėęȅȇȩḕḗḙḛḝẹẻẽếềểễệ fḟ gqġǧǵḡ ijìįıǐǰȉȋḭḯỉị kķǩḱḳḵ lĺļḷḹḻḽ rŗȑȓṙṛṝṟ sşșṡṣṥṧṩ tţțṫṭṯṱẗ uùůųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự vyȳṽṿẏẙỳỵỷỹ wŵẁẃẅẇẉẘ xẋẍ zżẑẓẕ } « · » ß áâãäñāăńň æ éêëēĕě íîïĩīĭĵ óôõöōŏő ø úûüũūŭ ýÿŷ ćĉč ď ĝğģ Ľ ľ ŕř śŝš ť ű źž ΑΔΛ Β Γ ΕΞ Ζ ΗΙΜΝΠΪ ΘΟΦ Κ Ρ Σ Τ ΥΫ Χ Ψ Ω ά έε ήη ίιϊ ΰυψϋύ α β γν δ ζ θ κ λ μ ξ ορφό π ς σ τ χ ωώ ЁЕ ЄС А Б ВЗ ГҐ ДЦЩ Ж К ОЭЮ Р Т У Ф Х ЪЬ а борфэю вз гґ дцщ её ж к сє т у х ъь – — ‘“ ’” • ™"#, #"! "' # & ( ) *^ + ,. -‐ / 06 1 2 3 4 5 7 8 9 : ; < = > ? @ AÀÁÂÃÄÅĀĂĄǍǞǠǺȀȂȦḀẠẢẤẦẨẪẬẮẰẲẴẶ BDEFHIKLMNPRÈÉÊËÌÍÎÏÑĎĒĔĖĘĚĤĨĪĬĮİĶĹĻĽŃŅŇŔŖŘǏǨǸȄȆȈȊȐȒȞȨḂḄḆḊḌḎḐḒḔḖḘḚḜḞḢḤḦḨḪḬḮḰḲḴḶḸḺḼḾṀṂṄṆṈṊṔṖṘṚṜṞẸẺẼẾỀỂỄỆỈỊ CGOQÇÒÓÔÕÖĆĈĊČĜĞĠĢŌŎŐƠǑǦǪǬǴȌȎȪȬȮȰḈḠṌṎṐṒỌỎỐỒỔỖỘỚỜỞỠỢ JĴ SŚŜŞŠȘṠṢṤṦṨ TŢŤȚṪṬṮṰ UÙÚÛÜŨŪŬŮŰŲƯǓǕǗǙǛȔȖṲṴṶṸṺỤỦỨỪỬỮỰ VṼṾ WŴẀẂẄẆẈ XẊẌ YÝŶŸȲẎỲỴỶỸ ZŹŻŽẐẒẔ [ \ ]} _ aáåąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ bhklĥķĺļľǩȟḃḅḇḣḥḧḩḫḱḳḵḷḹḻḽẖ cdeoqçéóćċďėęġģơǒǫǭȅȇȍȏȩȫȭȯȱḉḋḍḏḑḓḕḗḙḛḝṍṏṑṓẹẻẽếềểễệọỏốồổỗộớờởỡợ fḟ gǧǵḡ iíįǐȉȋḭḯỉị jǰ mnrńņňŕŗǹȑȓḿṁṃṅṇṉṋṙṛṝṟ pṕṗ sśşșṡṣṥṧṩ tţťțṫṭṯṱẗ uúůųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự vyýȳṽṿẏẙỳỵỷỹ wŵẁẃẅẇẉẘ xẋẍ zźżẑẓẕ { ~ « ° · » ß àâãäāă æ èêëòôõöĉčēĕěĝğōŏő ì îïĩīĭ ñ ø ùûüũūŭű ÿŷ ı ĵ ř ŝš ž ΑΔΛ Ζ ΘΟΦ Ξ Σ Τ ΥΫ Χ Ψ Ω άα έε ήη ί ΰυψϋύ β γν δ ζ θ ι κ λ μ ξ οςσφό π ρ τ χ ωώ ϊ ЄОС А Д Ж З Л Т У Ф Х Ч Ъ Э Я а б вгикмнпрцшщыьюґ д еосфє ж з й л т у х ч ъ э я ё і ї – — ‘“ ’” • … ™"#, 4, """
         AQAAAB4BiwEARR0CAAAAHgH7AscBtwNjAjsAHQADgwJ3swE7AAAAHQABOwAxAAi/Au8BtQLRAQLzA48DjwO/Ag4ATwAnAAAAHgAAAE8AJwcAAAAeAAAAAB4FAAAAHgUATwAnAwBPACcBAAAAHgW/Au8BtQLRAQkATwAnAABPACcEAAAAHgAAJwATAAAnABMAACcAEwUAJwATAQBPACcCAE8AJwKP\

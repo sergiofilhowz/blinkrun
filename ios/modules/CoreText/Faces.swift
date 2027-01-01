@@ -104,36 +104,26 @@ extension CTFont {
     public var names: (postScript: String, family: String, full: String, style: String) {
         if let file { return (file.postScript, file.family, file.full, file.subfamily) }
         if let face { return (face.postScript, face.family, face.full, face.style) }
-        // The usual letters say their weight and that they lean.
-        let all = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"], leans = descriptor.signs & 1 != 0
-        let name = system == .usual ? ".SFUI-" + all[max(0, min(8, Int((cssWeight / 100).rounded()) - 1))] + (leans ? "Italic" : "") : descriptor.name ?? ""
-        return (name, ".AppleSystemUIFont", "System Font", "Regular")
+        return ownNames
     }
 }
 extension CTFontDescriptor {
-    /// The style of text that it is for, and the one of a family by its style's name.
-    public static let usage: NSString = "NSCTFontUIUsageAttribute", style: NSString = "NSFontFaceAttribute"
-    private var traits: [NSString: Any] { attributes[kCTFontTraitsAttribute] as? [NSString: Any] ?? [:] }
+    /// The one of a family by its style's name.
+    public static let style: NSString = "NSFontFaceAttribute"
     /// What it is like, a bit for each: leaning, bold, and so on.
     public var signs: UInt32 {
         if let file { let s = file.subfamily.lowercased(); return (s.contains("bold") ? 2 : 0) | (s.contains("italic") || s.contains("oblique") ? 1 : 0) }
         if let face { return face.traits }
-        return UInt32(number(traits[kCTFontSymbolicTrait]) ?? 0) | ((number(traits[kCTFontWeightTrait]) ?? 0) >= 0.3 ? 2 : 0)
+        return ownSigns
     }
     /// The one of the same family that is like this. Nil where there is none.
     public func with(signs s: UInt32) -> CTFontDescriptor? {
         func one(_ name: String) -> CTFontDescriptor { CTFontDescriptor(attributes.filter { ![kCTFontTraitsAttribute, kCTFontFamilyNameAttribute, Self.style].contains($0.key) }).adding([kCTFontNameAttribute: name]) }
         if let face {
-            // What isn't bold is as heavy as the usual one of the family, however light this one is.
-            let w = s & 2 != 0 ? max(face.weight, 0.4) : 0
-            return Faces.like(face, weight: w, traits: s).flatMap { $0.traits & 2 == s & 2 ? one($0.postScript) : nil }
+            // As heavy as the family's usual font or its bold one, however light or heavy this one is.
+            return Faces.like(face, weight: s & 2 != 0 ? 0.4 : 0, traits: s).flatMap { $0.traits & 2 == s & 2 ? one($0.postScript) : nil }
         }
-        guard let file else {
-            // The letters that are lighter than usual or a little heavier have no bold ones. Large titles are bolder than other words.
-            let w = number(traits[kCTFontWeightTrait]) ?? 0, large = ["UICTFontTextStyleTitle0", "UICTFontTextStyleTitle1", "UICTFontTextStyleTitle2"].contains(attributes[Self.usage] as? String)
-            let now = s & 2 != 0 ? w == 0 ? large ? 0.4 : 0.3 : w : w >= 0.3 ? 0 : w
-            return adding([kCTFontTraitsAttribute: traits.merging([kCTFontSymbolicTrait: s, kCTFontWeightTrait: now]) { $1 }])
-        }
+        guard let file else { return own(signs: s) }
         return FontShelf.members(of: file.family).first { CTFontDescriptor([kCTFontNameAttribute: $0]).signs & 3 == s & 3 }.map(one)
     }
     /// The fonts that it may mean, the best first.
@@ -163,7 +153,7 @@ public func CTFontCopyDefaultCascadeListForLanguages(_ f: CTFont, _ languages: C
 public func CTFontCopyDisplayName(_ f: CTFont) -> CFString { f.names.full as CFString }
 public func CTFontCopyLocalizedName(_ f: CTFont, _ key: CFString, _ language: UnsafeMutablePointer<Unmanaged<CFString>?>?) -> CFString? { CTFontCopyName(f, key) }
 public func CTFontGetSymbolicTraits(_ f: CTFont) -> CTFontSymbolicTraits { CTFontSymbolicTraits(rawValue: f.descriptor.signs) }
-public func CTFontCopyTraits(_ f: CTFont) -> CFDictionary { [kCTFontSymbolicTrait: f.descriptor.signs, kCTFontWeightTrait: f.weight, kCTFontWidthTrait: f.face?.width ?? 0, kCTFontSlantTrait: f.face?.lean ?? (f.descriptor.signs & 1 != 0 ? 0.07 : 0)] as [NSString: Any] as CFDictionary }
+public func CTFontCopyTraits(_ f: CTFont) -> CFDictionary { [kCTFontSymbolicTrait: f.descriptor.signs, kCTFontWeightTrait: f.weight, kCTFontWidthTrait: f.width, kCTFontSlantTrait: f.face?.lean ?? (f.descriptor.signs & 1 != 0 ? 0.07 : 0)] as [NSString: Any] as CFDictionary }
 public func CTFontGetUnitsPerEm(_ f: CTFont) -> UInt32 { UInt32(f.file?.unitsPerEm ?? f.face?.unitsPerEm ?? 2048) }
 public func CTFontGetSlantAngle(_ f: CTFont) -> CGFloat { f.file.map { CGFloat($0.italicAngle) } ?? f.face?.angle ?? (f.descriptor.signs & 1 != 0 ? -10 : 0) }
 public func CTFontCreateCopyWithSymbolicTraits(_ f: CTFont, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?, _ traits: CTFontSymbolicTraits, _ mask: CTFontSymbolicTraits) -> CTFont? {

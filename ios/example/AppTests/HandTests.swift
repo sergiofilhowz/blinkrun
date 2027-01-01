@@ -225,6 +225,19 @@ import XCTest
         XCTAssertEqual(ear.taps, 0)
         touch(150, 420)
         XCTAssertEqual([pressed, ear.taps], [1, 1])
+        // Segments and a field keep theirs too, and neither tells of a finger that lifts; a slider's knob loses it, and tells its value then.
+        let parts = UISegmentedControl(items: ["left", "right"]), field = UITextField(), knob = UISlider()
+        var heard: [String] = []
+        for (i, (c, n)) in ([(parts, "parts"), (field, "field"), (knob, "knob")] as [(UIControl, String)]).enumerated() {
+            c.frame = CGRect(x: 100, y: 460 + CGFloat(i) * 50, width: 200, height: 40)
+            c.addAction(UIAction { _ in heard.append(n) }, for: [.valueChanged, .touchUpInside, .editingDidBegin])
+            back.addSubview(c)
+        }
+        window.layoutIfNeeded()
+        touch(130, 480); touch(130, 530); touch(115, 580)
+        XCTAssertEqual(heard, ["parts", "field", "knob"])
+        XCTAssertEqual(ear.taps, 2)
+        field.resignFirstResponder()
     }
     func testTheKeysAsATestFindsThem() {
         let f = UITextField(frame: CGRect(x: 20, y: 100, width: 200, height: 40))

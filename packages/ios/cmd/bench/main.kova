@@ -3,10 +3,13 @@
 //   bench FOLDER          paints each list of a folder after the one before it, as `run` does
 //   bench FOLDER check    and compares each picture with the same one painted from nothing
 //
+// Then how long it takes to write down for the page what each picture changes.
+//
 // A file is the kind of a request, one byte, and its bytes: see src/paint/answer.kova and
 // src/screen.kova.
 
 import gfx
+import ios::live
 import ios::paint
 import std
 import std::fs
@@ -33,6 +36,31 @@ fn distance(a: gfx::Surface, b: gfx::Surface) u32 {
     return most
 }
 
+// The box of the px that are further apart than this
+fn where(a: gfx::Surface, b: gfx::Surface, least: u32) String {
+    var left: u32 = a.width
+    var right: u32 = 0
+    var top: u32 = a.height
+    var bottom: u32 = 0
+    for y in 0..<a.height {
+        for x in 0..<a.width {
+            let p: u32 = a.pixel(x, y)
+            let q: u32 = b.pixel(x, y)
+            for shift in [_]u32([0, 8, 16]) {
+                let one: u32 = (p >> shift) & 255
+                let other: u32 = (q >> shift) & 255
+                if math::max(one, other) - math::min(one, other) > least {
+                    left = math::min(left, x)
+                    right = math::max(right, x + 1)
+                    top = math::min(top, y)
+                    bottom = math::max(bottom, y + 1)
+                }
+            }
+        }
+    }
+    return "x ${left} to ${right}, y ${top} to ${bottom}"
+}
+
 fn main(args: []String, io: std::Io) u8!std::IoError {
     if args.len() < 2 {
         stderr::print("usage: bench FOLDER [check]\n", io)
@@ -46,8 +74,15 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var rows: u64 = 0
     var all: u64 = 0
     var farthest: u32 = 0
+    var place = ""
+    // Another as soon as one px of one picture is
+    var sum: u64 = 1
     var spare: ?gfx::Surface = null
     var now = gfx::Surface.new(0, 0)
+    var film: live::Film = live::Film.new()
+    var filming: std::Duration = 0s
+    var written: usize = 0
+    var written_down = List<u8>.new()
     for one in (try fs::readdir(args[1], io)) ?? List<fs::DirEntry>.new() {
         if !one.name.ends_with(".bin") {
             continue
@@ -72,23 +107,45 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         longest = math::max(longest, took)
         count += 1
         var parts: List<paint::Part> = own painted
+        // The third and fourth word of a list are its width and height.
+        let width: u32 = paint::word_at(bytes, 8)
+        let height: u32 = paint::word_at(bytes, 12)
+        if now.width != width || now.height != height {
+            now = gfx::Surface.new(width, height)
+        }
+        var first: usize = usize(height)
+        var end: usize = 0
+        for p in parts {
+            let at: usize = usize(p.top) * usize(now.width)
+            let px: []u32 = p.pixels()
+            now.pixels[at..<(at + px.len())] = px
+            rows += u64(p.height)
+            first = math::min(first, usize(p.top))
+            end = math::max(end, usize(p.top + p.height))
+        }
+        all += u64(now.height)
+        let before: std::Instant = time::monotonic(io)
+        written_down->clear()
+        film->turn(now, first, end, mut written_down)
+        filming += time::monotonic(io) - before
+        written += written_down.len()
         if checks {
             let whole: gfx::Surface!paint::ListError = easel->paint(bytes, io)
             if whole.error != null {
                 stderr::print("${one.name}: ${whole.error}\n", io)
                 return 1
             }
-            if now.width != whole.width || now.height != whole.height {
-                now = gfx::Surface.new(whole.width, whole.height)
+            let far: u32 = distance(now, whole)
+            if far > farthest {
+                farthest = far
+                place = "${one.name}, ${where(now, whole, far / 2)}"
+                for p in parts {
+                    place->append(", painted ${p.top} to ${p.top + p.height}")
+                }
             }
-            for p in parts {
-                let at: usize = usize(p.top) * usize(now.width)
-                let px: []u32 = p.pixels()
-                now.pixels[at..<(at + px.len())] = px
-                rows += u64(p.height)
+            for px in now.pixels {
+                sum = (sum ^ u64(px)) *% 0x9E3779B97F4A7C15
             }
-            all += u64(now.height)
-            farthest = math::max(farthest, distance(now, whole))
         }
         let last: ?paint::Part = parts->pop()
         if last != null {
@@ -100,11 +157,15 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         return 1
     }
     try stdout::print("${count} pictures, ${total / count} each, ${longest} at most\n", io)
+    try stdout::print(
+        "${filming / count} each to write down, ${written / usize(count)} bytes, ${rows * 100 / all}% of the rows\n",
+        io,
+    )
     if checks {
-        try stdout::print(
-            "${rows * 100 / all}% of the rows, at most ${farthest} of 255 beside the whole picture\n",
-            io,
-        )
+        try stdout::print("at most ${farthest} of 255 beside the whole picture, sum ${sum}\n", io)
+        if farthest > 0 {
+            try stdout::print("the farthest in ${place}\n", io)
+        }
     }
     return 0
 }

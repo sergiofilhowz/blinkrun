@@ -794,6 +794,7 @@ fn (f: mut FontSystem)->shape_gap(
     let layout_id: usize = f->font_layout(font_id)
     let font: Font = f.fonts[usize(font_id)]
     let size: f32 = f.drawn_size(font_id, css_size)
+    let by_letters: bool = f.goes_by_letters(font)
     let entry: mut FaceEntry = mut f.faces[usize(font.face)]
     let coords: []f32 = f.places[usize(font.variation)]
     let by_unicode: bool = (
@@ -862,6 +863,17 @@ fn (f: mut FontSystem)->shape_gap(
             }
         }
     }
+    var kerns = true
+    for a in asked {
+        kerns = kerns && (a.tag != 0x6B65726E || a.value != 0)
+    }
+    if by_letters {
+        // The file's pairs and stand-ins are for its own widths.
+        feature_set += 1 << 24
+        for tag in [u32(0x6B65726E), 0x63616C74] {
+            asked->push(shape::Feature{ tag: tag, value: 0 })
+        }
+    }
     let plan: usize = layout->plan(
         bytes,
         script,
@@ -908,7 +920,21 @@ fn (f: mut FontSystem)->shape_gap(
                 }
             }
         }
+        if advance != 0 {
+            let width: ?f32 = stand_in_advance(f.phone, f.letters, font, info.code, css_size)
+            if width != null {
+                advance = in_fixed(width)
+            }
+        }
         f.buffer.pos->push(shape::Position.at_advance(advance))
+    }
+    if by_letters && kerns && f.letters != null {
+        for n in 1..<f.buffer.info.len() {
+            let first: u32 = f.buffer.info[n - 1].code
+            let next: u32 = f.buffer.info[n].code
+            let more: f32 = f.letters.pair(first, next, css_size, font.weight)
+            f.buffer.pos[n - 1].advance += in_fixed(more)
+        }
     }
     layout->position_all(entry.face.bytes(), mut f.buffer, plan, fixed, entry.face.metrics.units)
     if !font.style.subpixel {

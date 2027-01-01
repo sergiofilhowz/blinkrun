@@ -28,9 +28,12 @@ extension CTFont {
     @_foreign("UIFontWidth") public nonisolated struct Width: Hashable, Sendable, RawRepresentable {
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
-        public static let condensed = Self(rawValue: -0.2), compressed = Self(rawValue: -0.4), standard = Self(rawValue: 0), expanded = Self(rawValue: 0.2)
+        public init(_ rawValue: CGFloat) { self.rawValue = rawValue }
+        public static let condensed = Self(rawValue: -0.20000000298023224), compressed = Self(rawValue: -0.30000001192092896), standard = Self(rawValue: 0), expanded = Self(rawValue: 0.20000000298023224)
     }
-    public nonisolated class func systemFont(ofSize s: CGFloat, weight w: Weight, width: Width) -> CTFont { if width != .standard { unready("letters wider or narrower than usual, UIFont.Width") as Void }; return .systemFont(ofSize: s, weight: w) }
+    public nonisolated class func systemFont(ofSize s: CGFloat, weight w: Weight, width: Width) -> CTFont { let f = UIFont.systemFont(ofSize: s, weight: w); return width == .standard ? f : f.as(wide: width.rawValue) }
+    /// With letters that are wider or narrower
+    @_spi(Modules) public nonisolated func `as`(wide w: CGFloat) -> CTFont { CTFont(descriptor.adding([kCTFontTraitsAttribute: (descriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any] ?? [:]).merging([kCTFontWidthTrait: w]) { $1 }]), size: size, matrix: matrix) }
     public nonisolated class var smallSystemFontSize: CGFloat { 12 }
     public nonisolated class var buttonFontSize: CGFloat { 18 }
 }

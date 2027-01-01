@@ -58,6 +58,19 @@ pub struct InitScript {
     pub url: String = "",
     // Compiled already, for whoever keeps it between documents; `source` is not read then.
     pub code: ?jsvm::Code = null,
+    // Runs once the document is read instead, after `DOMContentLoaded`.
+    pub at_end: bool = false,
+    // Not in the frames of the page.
+    pub only_on_top: bool = false,
+    pub world: u32 = 0,
+}
+
+// A name that an app listens to, in one of its worlds of scripts.
+pub struct AppHandler implements std::Equality {
+    pub name: String,
+    // The app has an answer to each message.
+    pub answers: bool = false,
+    pub world: u32 = 0,
 }
 
 // How a tab is. Every field can change later, with the function of its name.
@@ -92,6 +105,15 @@ pub struct TabOptions {
     // A script of a secure page opens it: so is its blank document, and what stays of the window
     // when it goes to another one of the same origin.
     pub is_of_secure: bool = false,
+    // The page is in a web view of an app, where it meets WebKit's ways and no Chromium's. Who
+    // shows it is asked before every navigation, see given.kova.
+    pub in_app: bool = false,
+    // Scripts open windows only for a user who has just done something.
+    pub blocks_popups: bool = false,
+    // What is in `window.webkit.messageHandlers`.
+    pub app_handlers: List<AppHandler> = List<AppHandler>.new(),
+    // The worlds that its scripts have run in so far.
+    pub worlds: Set<u32> = Set<u32>.new(),
 }
 
 pub const MAIN_FRAME: u32 = 1
@@ -111,6 +133,18 @@ pub struct Frame {
 pub enum NavigationKind implements std::Equality {
     Push,
     Replace,
+    Reload,
+    // A document that an app gives: the history has none of it, and what comes after it takes its
+    // place.
+    Aside,
+}
+
+// What a navigation came from.
+pub enum NavigationCause implements std::Equality {
+    Other,
+    Link,
+    Form,
+    History,
     Reload,
 }
 
@@ -148,6 +182,10 @@ pub struct FetchRequest {
     pub integrity: String = "",
     // Back or forward in the history.
     pub by_history: bool = false,
+    // Of a navigation.
+    pub cause: NavigationCause = NavigationCause.Other,
+    // For a window that isn't there yet.
+    pub new_window: bool = false,
 }
 
 // What a page wants done outside; `page.io` holds them until the loop takes them.
@@ -337,6 +375,16 @@ pub enum PageEvent {
         call: u32,
         args: jsvm::Value,
     },
+    // `webkit.messageHandlers.<name>.postMessage(value)`, the value as `tree_of` writes it. With a
+    // `call` the app answers, by `tab->answer`.
+    AppMessage {
+        frame: u32,
+        url: String,
+        world: u32,
+        name: String,
+        call: u32,
+        value: List<u8>,
+    },
     WorkerStarted {
         frame: u32,
         worker: u32,
@@ -347,6 +395,17 @@ pub enum PageEvent {
     },
     // `window.close()`.
     Closed,
+}
+
+// A window that a page is about to open.
+pub struct WindowWish {
+    pub frame: u32,
+    // The number of its tab.
+    pub tab: u32,
+    // "" for none.
+    pub url: String,
+    pub features: String,
+    pub cause: NavigationCause,
 }
 
 pub enum DialogKind implements std::Equality {
@@ -362,10 +421,12 @@ pub struct DialogAnswer {
 }
 
 // Asks the outside while the script waits: `page.ask`, with `page.ask_token` as the first argument.
-pub type AskFn = fn(u64, DialogKind, String, String) DialogAnswer
+// In a web view of an app it also gets what the page has told of and nobody has taken, so that the
+// app hears of it all in its order.
+pub type AskFn = fn(u64, DialogKind, String, String, []PageEvent) DialogAnswer
 
 // Nobody listens: dialogs are dismissed, and leaving is allowed.
-pub fn ask_nobody(_: u64, kind: DialogKind, _: String, _: String) DialogAnswer {
+pub fn ask_nobody(_: u64, kind: DialogKind, _: String, _: String, _: []PageEvent) DialogAnswer {
     return DialogAnswer{ accept: kind == DialogKind.BeforeUnload, .. }
 }
 

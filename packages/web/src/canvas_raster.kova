@@ -162,7 +162,7 @@ fn paint_image(
         image,
         from,
         to,
-        gfx::Sampling{ quality: how, apart: false, live: live },
+        gfx::Sampling{ quality: how, apart: false, live: live, .. },
         flat,
     )
 }

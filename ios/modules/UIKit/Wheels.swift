@@ -1,11 +1,12 @@
 import CoreGraphics
 
-// What is picked from wheels: rows of 32 points, the one in the middle picked once they stand.
+// What is picked from wheels: rows of 32 points unless an app says more, the one in the middle picked once they stand.
 
 /// A column of a picker. Three lie over each other, as on an iPhone: the one that turns, and what is seen over and under it.
 final class Wheel: UIScrollView, UIScrollViewDelegate {
-    static let tall: CGFloat = 32
-    var rows = 0 { didSet { contentSize = CGSize(width: bounds.width, height: CGFloat(max(1, rows)) * Self.tall + max(0, bounds.height - Self.tall)) } }
+    /// How high a row is.
+    var tall: CGFloat = 32 { didSet { if tall != oldValue { let r = rows; rows = r } } }
+    var rows = 0 { didSet { contentSize = CGSize(width: bounds.width, height: CGFloat(max(1, rows)) * tall + max(0, bounds.height - tall)) } }
     /// Somebody turned it, and it stands at a row.
     var turned: ((Int) -> Void)?
     var scrolled: ((CGPoint) -> Void)?
@@ -18,6 +19,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         AskedPart(.pickerWheel, [], frame: (superview as? UIPickerView).map { p in p.convert(p.reach(of: self), to: nil) })
     }
     override var accessibilityValue: String? { get { (superview as? UIPickerView)?.words(self, row) } set {} }
+    override var accessibilityLabel: String? { get { (superview as? UIPickerView)?.named(self) } set {} }
     override var accessibilityTraits: UIAccessibilityTraits { get { isChosen ? [.adjustable, .selected] : .adjustable } set {} }
     /// Apple's says so of the wheels of a date, and beside a day of those of its time, but not of a time alone.
     private var isChosen: Bool {
@@ -27,9 +29,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     override func layoutSubviews() { super.layoutSubviews(); let n = rows; if contentSize.width != bounds.width { rows = n } }
 
     /// The row it goes to, or that is the nearest to its middle.
-    var row: Int { goal ?? max(0, min(rows - 1, Int((contentOffset.y / Self.tall).rounded()))) }
+    var row: Int { goal ?? max(0, min(rows - 1, Int((contentOffset.y / tall).rounded()))) }
     func go(to r: Int, animated: Bool) {
-        let to = CGPoint(x: 0, y: CGFloat(r) * Self.tall)
+        let to = CGPoint(x: 0, y: CGFloat(r) * tall)
         goal = animated && to != contentOffset ? r : nil
         super.setContentOffset(to, animated: goal != nil)
     }
@@ -40,15 +42,15 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         // Stopped on its way.
         if !animated, turning, !own { rests() }
     }
-    private func rests() { let r = row; goal = nil; super.setContentOffset(CGPoint(x: 0, y: CGFloat(r) * Self.tall), animated: false); turned?(r) }
+    private func rests() { let r = row; goal = nil; super.setContentOffset(CGPoint(x: 0, y: CGFloat(r) * tall), animated: false); turned?(r) }
     /// Let go, it slows down as anything that scrolls, and comes to rest at a row.
-    override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { CGPoint(x: 0, y: max(0, min(CGFloat(rows - 1), (to.y / Self.tall).rounded())) * Self.tall) }
+    override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { CGPoint(x: 0, y: max(0, min(CGFloat(rows - 1), (to.y / tall).rounded())) * tall) }
     /// A tap brings another row to the middle.
     func turn(by n: Int) {
         let to = max(0, min(rows - 1, row + n))
         guard to != row else { return }
         goal = nil
-        super.setContentOffset(CGPoint(x: 0, y: CGFloat(to) * Self.tall), animated: true)
+        super.setContentOffset(CGPoint(x: 0, y: CGFloat(to) * tall), animated: true)
     }
     func scrollViewDidScroll(_ v: UIScrollView) { scrolled?(contentOffset) }
     func scrollViewDidEndScrollingAnimation(_ v: UIScrollView) { if goal == nil { rests() } else { goal = nil } }
@@ -58,8 +60,38 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
 
 @MainActor @preconcurrency open class UIPickerView: UIView {
     open weak var dataSource: (any UIPickerViewDataSource)? { didSet { reloadAllComponents() } }
-    open weak var delegate: (any UIPickerViewDelegate)?
+    open weak var delegate: (any UIPickerViewDelegate)? { didSet { says = Says(delegate); reloadAllComponents() } }
+    private var says = Says(nil)
     private var columns: [[Wheel]] = [], asked = true
+    /// Nothing is drawn of it any more, as on an iPhone.
+    open var showsSelectionIndicator = true
+    /// The rows that an app makes views for, which are here while they can be seen. They are drawn on the drum, and have their window, their look and their size here.
+    private struct Spot: Hashable { let c: Int, r: Int }
+    private var made: [Spot: UIView] = [:], spare: [Int: [UIView]] = [:]
+    private lazy var shelf: UIView = { let v = UIView(); v.isHidden = true; v.isUserInteractionEnabled = false; addSubview(v); return v }()
+    private var hasViews: Bool { draws == nil && says.has("pickerView:viewForRow:forComponent:reusing:") }
+    private func stock() {
+        guard hasViews, bounds.width > 0, let delegate else { return }
+        var due: Set<Spot> = []
+        for (c, all) in columns.enumerated() {
+            let high = all[0].tall, at = all[0].contentOffset.y / high, far = .pi / 2 * around / high
+            for r in max(0, Int((at - far).rounded(.up)))..<max(0, min(all[0].rows, Int(at + far) + 1)) { due.insert(Spot(c: c, r: r)) }
+        }
+        for (s, v) in made where !due.contains(s) { made[s] = nil; spare[s.c, default: []].append(v) }
+        for s in due.sorted(by: { ($0.c, $0.r) < ($1.c, $1.r) }) {
+            let old = made[s], v = old ?? delegate.pickerView(self, viewForRow: s.r, forComponent: s.c, reusing: spare[s.c]?.popLast())
+            if old == nil { made[s] = v; if v.superview !== shelf { shelf.addSubview(v) } }
+            let z = CGSize(width: room(s.c, columns.count).width, height: columns[s.c][0].tall)
+            if v.bounds.size != z { v.frame = CGRect(origin: .zero, size: z) }
+        }
+    }
+    /// The view of a row, while there is one.
+    open func view(forRow r: Int, forComponent c: Int) -> UIView? { _ = fill(); stock(); return made[Spot(c: c, r: r)] }
+    open func rowSize(forComponent c: Int) -> CGSize { let all = fill(); return all.indices.contains(c) ? CGSize(width: room(c, all.count).width, height: all[c][0].tall) : .zero }
+    fileprivate func named(_ w: Wheel) -> String? {
+        guard says.has("pickerView:accessibilityLabelForComponent:"), let c = columns.firstIndex(where: { $0[0] === w }) else { return nil }
+        return (delegate as? any UIPickerViewAccessibilityDelegate)?.pickerView(self, accessibilityLabelForComponent: c)
+    }
     /// The columns, made when they are first asked for.
     private func fill() -> [[Wheel]] {
         guard asked else { return columns }
@@ -77,12 +109,18 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
                 let all = (0..<3).map { _ in Wheel(frame: .zero) }
                 all.forEach(addSubview)
                 all[1].isUserInteractionEnabled = false; all[2].isUserInteractionEnabled = false
-                all[0].scrolled = { [weak a = all[1], weak b = all[2]] in a?.contentOffset = $0; b?.contentOffset = $0 }
+                all[0].scrolled = { [weak self, weak a = all[1], weak b = all[2]] in a?.contentOffset = $0; b?.contentOffset = $0; self?.stock() }
                 all[0].turned = { [weak self] r in guard let self else { return }; delegate?.pickerView(self, didSelectRow: r, inComponent: c) }
                 return all
             }
             setNeedsLayout()
         }
+        if draws == nil, !columns.isEmpty {
+            given = says.has("pickerView:widthForComponent:") ? columns.indices.map { delegate?.pickerView(self, widthForComponent: $0) ?? 0 } : []
+            if says.has("pickerView:rowHeightForComponent:") { for (c, all) in columns.enumerated() { let high = max(1, delegate?.pickerView(self, rowHeightForComponent: c) ?? 32); all.forEach { $0.tall = high } }; band = 2 + (columns.map { $0[0].tall }.max() ?? 32) }
+        }
+        made.values.forEach { $0.removeFromSuperview() }
+        (made, spare) = ([:], [:])
         for (c, all) in columns.enumerated() { let rows = numberOfRows(inComponent: c); all.forEach { $0.rows = rows }; all[0].go(to: max(0, min(rows - 1, c < was.count ? was[c] : 0)), animated: false) }
         return columns
     }
@@ -97,7 +135,11 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open func reloadAllComponents() { asked = true; setNeedsLayout() }
     open func reloadComponent(_ c: Int) { reloadAllComponents() }
     override open var part: AskedPart? { AskedPart(.picker, fill().compactMap(\.first)) }
-    fileprivate func words(_ w: Wheel, _ r: Int) -> String? { columns.firstIndex { $0[0] === w }.flatMap { delegate?.pickerView(self, titleForRow: r, forComponent: $0) } }
+    fileprivate func words(_ w: Wheel, _ r: Int) -> String? { columns.firstIndex { $0[0] === w }.flatMap { c in
+        if hasViews { return made[Spot(c: c, r: r)].flatMap { v in v.accessibilityLabel ?? (v as? UILabel)?.text ?? v.subviews.compactMap { ($0 as? UILabel)?.text }.first } }
+        if draws == nil, says.has("pickerView:attributedTitleForRow:forComponent:"), let s = delegate?.pickerView(self, attributedTitleForRow: r, forComponent: c) { return s.string }
+        return delegate?.pickerView(self, titleForRow: r, forComponent: c)
+    } }
     /// Goes to the row with those words, for a test: as a finger would, and whoever listens hears of it.
     func turn(_ w: Wheel, to v: String) -> Bool {
         let now = w.row, all = (0..<max(0, w.rows)).sorted { abs($0 - now) < abs($1 - now) }
@@ -116,9 +158,12 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     /// How wide its wheels are, if each asks for a width of its own, and whether the one that it has is no larger than itself.
     var widths: [CGFloat] = [] { didSet { setNeedsLayout() } }
     @_spi(Modules) public var isOne = false
+    /// How wide an app wants them
+    private var given: [CGFloat] = []
     /// Where a wheel is: what goes round reaches over what is seen of it.
     private func span(_ c: Int) -> (x: CGFloat, wide: CGFloat) {
         let n = CGFloat(max(1, columns.count))
+        let widths = draws == nil ? given : widths
         guard widths.count == columns.count, !widths.isEmpty else { let wide = ((bounds.width - 18 - 5 * (n - 1)) / n).rounded(.down); return (9 + CGFloat(c) * (wide + 5), wide) }
         return (((bounds.width - widths.reduce(0, +) - 5 * (n - 1)) / 2).rounded() + widths[..<c].reduce(0) { $0 + $1 + 5 }, widths[c])
     }
@@ -131,7 +176,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     private func tapped(_ p: CGPoint) {
         let y = p.y - bounds.midY
         guard !columns.isEmpty, abs(y) > band / 2 else { return }
-        columns[column(at: p.x)][0].turn(by: Int((asin(max(-1, min(1, y / around))) / Self.turn).rounded()))
+        columns[column(at: p.x)][0].turn(by: Int((asin(max(-1, min(1, y / around))) / (Self.turn * columns[column(at: p.x)][0].tall / 32)).rounded()))
     }
     /// A finger turns a wheel wherever it is on it.
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
@@ -142,15 +187,30 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     @_spi(Modules) public var draws: ((DisplayList, Int, Int, CGRect, Bool, CGFloat) -> Void)?
     /// The height of the band in the middle, and where columns are that aren't as wide as each other.
     @_spi(Modules) public var band: CGFloat = 34
-    private func room(_ c: Int, _ n: Int) -> CGRect { let w = (bounds.width - 18) / CGFloat(n); return CGRect(x: 9 + CGFloat(c) * w, y: 0, width: w, height: 32) }
+    private func room(_ c: Int, _ n: Int) -> CGRect { if draws == nil, given.count == n, n > 0 { let s = span(c); return CGRect(x: s.x, y: 0, width: s.wide, height: 32) }; let w = (bounds.width - 18) / CGFloat(n); return CGRect(x: 9 + CGFloat(c) * w, y: 0, width: w, height: 32) }
     private func row(_ list: DisplayList, _ r: Int, _ c: Int, _ room: CGRect, _ mid: Bool, _ scale: CGFloat) {
         if let draws { return draws(list, r, c, room, mid, scale) }
+        if hasViews {
+            guard let v = made[Spot(c: c, r: r)] else { return }
+            v.layer.layoutIfNeeded()
+            list.save()
+            list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: room.minX, ty: room.midY - v.bounds.height / 2))
+            v.layer.writeOwn(into: list, scale: scale)
+            return list.restore()
+        }
+        if says.has("pickerView:attributedTitleForRow:forComponent:"), let own = delegate?.pickerView(self, attributedTitleForRow: r, forComponent: c) {
+            // In its own colours, and in the letters that the wheel has.
+            let s = NSMutableAttributedString(attributedString: own)
+            s.addAttribute(.font, value: UIFont.systemFont(ofSize: mid ? 23.5 : 21), range: NSRange(location: 0, length: s.length))
+            let l = s.lines(font: .systemFont(ofSize: 21))
+            return s.write(l, at: CGPoint(x: room.midX - l.size.width / 2, y: room.midY - l.size.height / 2), font: .systemFont(ofSize: 21), color: Looks.ink(.label, traitCollection), into: list)
+        }
         let font = UIFont.systemFont(ofSize: mid ? 23.5 : 21), s = NSAttributedString(string: delegate?.pickerView(self, titleForRow: r, forComponent: c) ?? "?", attributes: [.font: font]), l = s.lines(font: font)
         s.write(l, at: CGPoint(x: room.midX - l.size.width / 2, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(.label, traitCollection), into: list)
     }
     /// The rows lie on a drum that is seen from the front; the ones on it are pale, and those far up or down paler still.
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let all = fill(), mid = bounds.midY, high = Wheel.tall, half = band / 2, around = around, turn = Self.turn, wide = CGRect(x: 0, y: mid - 108, width: bounds.width, height: 216)
+        let all = fill(), mid = bounds.midY, half = band / 2, around = around, wide = CGRect(x: 0, y: mid - 108, width: bounds.width, height: 216)
         guard !all.isEmpty else { return }
         seen {
             list.save()
@@ -160,8 +220,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
                 list.clip(.rect(part))
                 list.layer(opacity: 0.447)
                 for (c, column) in all.enumerated() {
-                    let at = column[0].contentOffset.y / high, count = numberOfRows(inComponent: c), room = room(c, all.count)
-                    for r in max(0, Int(at) - 4)..<max(0, min(count, Int(at) + 6)) {
+                    let high = column[0].tall, turn = Self.turn * high / 32, at = column[0].contentOffset.y / high, count = column[0].rows, room = room(c, all.count), far = Int(.pi / 2 / turn)
+                    for r in max(0, Int(at) - far)..<max(0, min(count, Int(at) + far + 2)) {
                         let a = (CGFloat(r) - at) * turn
                         guard abs(a) < .pi / 2 - 0.02 else { continue }
                         let k = CGSize(width: 1 - 0.06 * (1 - cos(a)), height: cos(a)), own = CGRect(x: draws == nil ? bounds.midX + (room.midX - bounds.midX) * 0.9 - room.width / 2 : room.minX, y: -16, width: room.width, height: 32)
@@ -181,7 +241,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             list.save()
             list.clip(.rect(CGRect(x: 0, y: mid - half, width: bounds.width, height: band)))
             for (c, column) in all.enumerated() {
-                let at = column[0].contentOffset.y / high, count = numberOfRows(inComponent: c), room = room(c, all.count)
+                let high = column[0].tall, at = column[0].contentOffset.y / high, count = column[0].rows, room = room(c, all.count)
                 for r in max(0, Int(at) - 1)..<max(0, min(count, Int(at) + 3)) where abs(CGFloat(r) - at) < 1.05 { row(list, r, c, CGRect(x: room.minX, y: mid - 16 + (CGFloat(r) - at) * high, width: room.width, height: 32), true, scale) }
             }
             list.restore()
@@ -194,13 +254,15 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
     open override func layoutSubviews() {
         super.layoutSubviews()
-        let all = fill(), wide = bounds.width / CGFloat(max(1, all.count)), high = Wheel.tall
+        let all = fill(), wide = bounds.width / CGFloat(max(1, all.count))
         for (c, column) in all.enumerated() {
+            let high = column[0].tall
             let x = CGFloat(c) * wide, y = (bounds.height - high) / 2
             column[0].frame = CGRect(x: x, y: y, width: wide, height: high)
             column[1].frame = CGRect(x: x, y: 0, width: wide, height: max(0, y))
             column[2].frame = CGRect(x: x, y: y + high, width: wide, height: max(0, y))
         }
+        stock()
     }
 }
 
@@ -284,6 +346,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         case .dayOfMonth: 49
         case .year: 75
         case .day: 135
+        case .hours: 60
         case .hour: alone ? 55 : 45
         case .half: alone ? 65 : 51
         default: 50
@@ -346,11 +409,18 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         case (_, .hour): return (1, 21 + 26 * short, 17.3 + 26 * short)
         case (_, .minute): return (0.5, 67.5 + 30 * short, 66.7 + 30 * short)
         case (_, .half): return (0.5, 122.5, 122.7)
-        default: unready("the wheels of a timer")
+        // Not measured.
+        case (_, .hours): return (1, -66, -65)
+        default: return (1, 46, 45)
         }
     }
     private func write(_ r: Int, _ c: Int, _ room: CGRect, _ mid: Bool, into list: DisplayList) {
         guard wheels.parts.indices.contains(c) else { return }
+        // What a timer counts stands still beside its wheels.
+        if mid, datePickerMode == .countDownTimer, let view, r == view.selectedRow(inComponent: c) {
+            let f = UIFont.systemFont(ofSize: 17, weight: .semibold), hours = wheels.parts[c] == .hours, s = NSAttributedString(string: hours ? r == 1 ? "hour" : "hours" : "min", attributes: [.font: f]), l = s.lines(font: f)
+            s.write(l, at: CGPoint(x: bounds.midX + (hours ? -58 : 54), y: bounds.midY - l.size.height / 2), font: f, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
+        }
         let p = wheels.parts[c], at = place(p), font = UIFont.systemFont(ofSize: mid ? 23.5 : 21), s = NSAttributedString(string: words(p, r), attributes: [.font: font]), l = s.lines(font: font)
         s.write(l, at: CGPoint(x: bounds.midX + (mid ? at.mid : at.pale) - l.size.width * at.line, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
     }

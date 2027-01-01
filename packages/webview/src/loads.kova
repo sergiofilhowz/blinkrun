@@ -1,0 +1,892 @@
+import net
+import net::chromium
+import net::cookies
+import net::cors
+import net::fetch
+import net::headers
+import net::url
+import std
+import std::fs
+import std::mem
+import web
+
+// Requests of pages on their way, around `net::fetch`, which knows what a browser may and must
+// send. Here the app is asked before a document goes out and before its answer is shown, and what
+// it answers itself is taken from it.
+
+// A `WKWebsiteDataStore`: what its pages share.
+struct Store {
+    session: fetch::Session,
+    shared: web::Shared,
+    next_tab: u32,
+    // The jar's number when somebody looked last, and whether something else has changed since.
+    revision: u64,
+    has_moved: bool,
+    // The app keeps it for the next time, and when it is told of it: see stores.kova.
+    is_kept: bool,
+    keep_at: f64,
+    // The views whose tabs lie in `shared.lent` for a turn, and what stands in for a tab meanwhile.
+    away: List<LentTab>,
+    spares: List<web::Tab>,
+}
+
+struct LentTab {
+    view: u32,
+    tab: u32,
+}
+
+const CACHE_BYTES: usize = 32 << 20
+
+fn Store.new(agent: String) Store {
+    var who: chromium::Identity = chromium::Identity.headless()
+    who->disguise(agent, true)
+    return Store{
+        session: fetch::Session.new(own who, CACHE_BYTES),
+        shared: web::Shared.new(),
+        next_tab: 1,
+        revision: 1,
+        has_moved: false,
+        is_kept: false,
+        keep_at: f64.INF,
+        away: List<LentTab>.new(),
+        spares: List<web::Tab>.new(),
+    }
+}
+
+// The store's things go into a page for its turn, the jar of the network and the fonts of all pages
+// among them, and come back after it.
+fn (s: mut Store)->lend(tab: mut web::Tab, machine: mut web::Machine) {
+    mem::swap(mut s.shared.machine, mut machine)
+    s.shared.cookies = mem::replace(mut s.session.jar, cookies::Jar.new())
+    tab.page.shared = mem::replace(mut s.shared, web::Shared.new())
+}
+
+fn (s: mut Store)->take_back(tab: mut web::Tab, machine: mut web::Machine) {
+    s.shared = mem::replace(mut tab.page.shared, web::Shared.new())
+    mem::swap(mut s.shared.machine, mut machine)
+    s.session.jar = mem::replace(mut s.shared.cookies, cookies::Jar.new())
+}
+
+// Scripts of a page see into the windows that they opened, or that opened them: their tabs are at
+// hand for its turn.
+fn (s: mut Store)->lend_tabs(store: u32, of: u32, views: mut Map<u32, View>, template: web::Tab) {
+    let tied: List<u32> = s.shared.tied_to(of)
+    if tied.len() == 0 {
+        return
+    }
+    for view in mut views->values() {
+        let number: u32 = view.tab.page.options.tab
+        if view.store != store || !tied.contains(number) {
+            continue
+        }
+        let spare: ?web::Tab = s.spares->pop()
+        let place: web::Tab
+        if spare != null {
+            place = own spare
+        } else {
+            place = template.clone()
+        }
+        s.shared.lent->put(number, mem::replace(mut view.tab, own place))
+        s.away->push(LentTab{ view: view.id, tab: number })
+    }
+}
+
+fn (s: mut Store)->take_tabs_back(views: mut Map<u32, View>) {
+    for let it = s.away->pop() {
+        let tab: ?web::Tab = s.shared.lent->remove(it.tab)
+        let view: ?mut View = mut views->get(it.view)
+        if tab != null && view != null {
+            s.spares->push(mem::replace(mut view.tab, own tab))
+        }
+    }
+}
+
+enum Wire {
+    Flight {
+        store: u32,
+        id: u32,
+    },
+    Socket {
+        store: u32,
+        id: u32,
+    },
+}
+
+struct Flight {
+    view: u32,
+    frame: u32,
+    // As the page asked.
+    request: web::FetchRequest,
+    fetch: ?fetch::Fetch = null,
+    wire: u64 = 0,
+    stop: ?std::Stop = null,
+    // The app answers it: a scheme of its own.
+    is_apps: bool = false,
+    // The app thinks about the answer; what comes meanwhile.
+    is_held: bool = false,
+    held: List<web::IoEvent> = List<web::IoEvent>.new(),
+}
+
+// What the app has to say yes to.
+enum Question {
+    // A document may be asked for.
+    Action {
+        store: u32,
+        id: u32,
+    },
+    // A redirect may be followed.
+    Redirect {
+        store: u32,
+        id: u32,
+        request: net::Request,
+    },
+    // An answer may be shown.
+    Response {
+        store: u32,
+        id: u32,
+    },
+}
+
+fn (e: mut Engine)->ask_question(question: own Question) u32 {
+    let id: u32 = e.next_question
+    e.next_question += 1
+    e.questions->put(id, own question)
+    return id
+}
+
+// What a page wants of the outside.
+fn (e: mut Engine)->ask_outside(store: u32, view: u32, wish: own web::IoRequest) {
+    match wish {
+        web::IoRequest.Fetch => e->begin(store, view, own wish.request)
+        web::IoRequest.Cancel => e->cancel(store, wish.id)
+        web::IoRequest.Refuse => e->cancel(store, wish.id)
+        web::IoRequest.Answered => {}
+        web::IoRequest.SocketOpen => {
+            e->open_socket(store, view, wish.id, wish.url, own wish.protocols)
+        }
+        web::IoRequest.SocketSend => e->send_in_socket(store, wish.id, wish.binary, wish.bytes)
+        web::IoRequest.SocketClose => e->close_socket(store, wish.id, wish.code, wish.reason)
+    }
+}
+
+// The numbers of requests are those of a store.
+fn flight_key(store: u32, id: u32) u64 {
+    return (u64(store) << 32) | u64(id)
+}
+
+fn (e: Engine).flight(store: u32, id: u32) ?Flight in e {
+    return e.flights.get(flight_key(store, id))
+}
+
+fn (e: mut Engine)->flight_mut(store: u32, id: u32) ?mut Flight in e {
+    return e.flights->get(flight_key(store, id))
+}
+
+fn (e: mut Engine)->deliver(view: u32, event: own web::IoEvent) {
+    let it: ?mut View = mut e.views->get(view)
+    if it != null {
+        it.inbound->push(own event)
+    }
+}
+
+fn (e: mut Engine)->begin(store: u32, view: u32, request: own web::FetchRequest) {
+    let id: u32 = request.id
+    let is_navigation: bool = request.navigation
+    e.flights->put(
+        flight_key(store, id),
+        Flight{ view: view, frame: request.frame, request: own request, .. },
+    )
+    if is_navigation {
+        e->ask_before(store, id)
+    } else {
+        e->go(store, id)
+    }
+}
+
+// Asks the app whether a document may be asked for: `decidePolicyFor navigationAction`.
+fn (e: mut Engine)->ask_before(store: u32, id: u32) {
+    let flight: ?Flight = e.flight(store, id)
+    if flight == null {
+        return
+    }
+    let request: web::FetchRequest = flight.request.clone()
+    let view: u32 = flight.view
+    let question: u32 = e->ask_question(Question.Action{ store: store, id: id })
+    e.tell_action(question, view, request, request.ask.url.href())
+}
+
+fn cause_number(cause: web::NavigationCause) u8 {
+    match cause {
+        web::NavigationCause.Other => return 0
+        web::NavigationCause.Link => return 1
+        web::NavigationCause.Form => return 2
+        web::NavigationCause.History => return 3
+        web::NavigationCause.Reload => return 4
+    }
+}
+
+fn (e: Engine).tell_action(question: u32, view: u32, request: web::FetchRequest, address: String) {
+    let it: ?View = e.views.get(view)
+    if it == null {
+        return
+    }
+    var note: Note = Note.new(SAYS_ACTION, view)
+    note->word(question)
+    note->word(request.id)
+    note->byte(cause_number(request.cause))
+    note->word(request.frame)
+    note->flag(request.new_window)
+    note->text(address)
+    note->text(request.ask.method)
+    note->data(request.body)
+    let extra: ?List<String> = it.extra.get(request.id)
+    let count: usize = request.ask.headers.len()
+    if extra != null {
+        note->word(u32(count + extra.len() / 2))
+    } else {
+        note->word(u32(count))
+    }
+    for i in 0..<count {
+        note->text(request.ask.headers.name(i))
+        note->text(request.ask.headers.value(i))
+    }
+    if extra != null {
+        for one in extra {
+            note->text(one)
+        }
+    }
+    e.say_note(note)
+}
+
+const SAYS_YES: u8 = 1
+
+// What the app has decided.
+fn (e: mut Engine)->decide(r: mut Reader) {
+    let question: ?Question = e.questions->remove(r->word())
+    let is_yes: bool = r->byte() == SAYS_YES
+    if question == null {
+        return
+    }
+    match question {
+        Question.Action => e->decide_action(question.store, question.id, is_yes)
+        Question.Redirect => {
+            if is_yes {
+                let flight: ?Flight = e.flight(question.store, question.id)
+                if flight != null && flight.frame == web::MAIN_FRAME {
+                    var note: Note = Note.new(SAYS_MOVED, flight.view)
+                    note->word(question.id)
+                    note->text(question.request.url.href())
+                    e.say_note(note)
+                }
+                e->send(question.store, question.id, own question.request)
+            } else {
+                e->break_off(question.store, question.id, "net::ERR_ABORTED")
+            }
+        }
+        Question.Response => {
+            let flight: ?mut Flight = mut e->flight_mut(question.store, question.id)
+            if flight == null {
+                return
+            }
+            if !is_yes {
+                e->break_off(question.store, question.id, INTERRUPTED)
+                return
+            }
+            flight.is_held = false
+            let view: u32 = flight.view
+            var held: List<web::IoEvent> = mem::replace(mut flight.held, List<web::IoEvent>.new())
+            for let event = held->pop_first() {
+                e->deliver(view, own event)
+            }
+            e->drop_ended(question.store, question.id)
+        }
+    }
+}
+
+// WebKit's own error 102.
+const INTERRUPTED: String = "interrupted"
+
+fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool) {
+    let flight: ?Flight = e.flight(store, id)
+    if flight == null {
+        return
+    }
+    let view: u32 = flight.view
+    let frame: u32 = flight.frame
+    let scheme: String = flight.request.ask.url.scheme().clone()
+    let is_window: bool = flight.request.new_window
+    let goes: bool = e->in_page(view, fn(v: mut View) bool {
+        if !is_yes {
+            v.tab->turn_down(frame, id)
+            return false
+        }
+        if frame == web::MAIN_FRAME && !is_window {
+            var note: Note = Note.new(SAYS_BEGUN, v.id)
+            note->word(id)
+            v.say(note)
+        }
+        return v.tab->go_on(frame, id)
+    })
+    match scheme {
+        "about", "data", "blob" => {
+            e->forget(store, id)
+            return
+        }
+        _ => {}
+    }
+    if goes {
+        e->go(store, id)
+    } else {
+        e->forget(store, id)
+    }
+}
+
+// Does something in a page outside of its turn, with what it shares lent.
+fn (e: mut Engine)->in_page(id: u32, work: fn(mut View) bool) bool {
+    let taken: ?View = e.views->remove(id)
+    if taken == null {
+        return false
+    }
+    var view: View = own taken
+    let store: ?mut Store = mut e.stores->get(view.store)
+    if store == null {
+        return false
+    }
+    store->lend_tabs(view.store, view.tab.page.options.tab, mut e.views, e.template)
+    store->lend(mut view.tab, mut e.machine)
+    turns(e.line.pages, id)
+    let done: bool = work(mut view)
+    view->look_around()
+    store->take_back(mut view.tab, mut e.machine)
+    store->take_tabs_back(mut e.views)
+    e.views->put(id, own view)
+    return done
+}
+
+fn (e: mut Engine)->forget(store: u32, id: u32) {
+    let gone: ?Flight = e.flights->remove(flight_key(store, id))
+    if gone != null && e.wires->remove(gone.wire) == null {}
+}
+
+// ---- out ---------------------------------------------------------------------------------------
+
+// A request goes to whoever answers it.
+fn (e: mut Engine)->go(store: u32, id: u32) {
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null {
+        return
+    }
+    let flight: ?mut Flight = mut e.flights->get(flight_key(store, id))
+    if flight == null {
+        return
+    }
+    let view: ?View = e.views.get(flight.view)
+    if view == null {
+        return
+    }
+    let address: url::Url = flight.request.ask.url.clone()
+    let scheme: String = address.scheme()
+    if view.schemes.contains(scheme) {
+        flight.is_apps = true
+        var note: Note = Note.new(SAYS_TASK, view.id)
+        note->word(store)
+        note->word(id)
+        note->text(address.href())
+        note->text(flight.request.ask.method)
+        note->data(flight.request.body)
+        note->word(u32(flight.request.ask.headers.len()))
+        for i in 0..<flight.request.ask.headers.len() {
+            note->text(flight.request.ask.headers.name(i))
+            note->text(flight.request.ask.headers.value(i))
+        }
+        e.say_note(note)
+        return
+    }
+    if scheme == "file" {
+        // Only pages from files may have files.
+        let from: String = view.tab.page.address.scheme()
+        if !flight.request.navigation && from != "file" {
+            e->fail(store, id, "net::ERR_ACCESS_DENIED")
+            return
+        }
+        e.errands->push(Errand.Read{ store: store, id: id, path: url::decode(address.pathname()) })
+        return
+    }
+    if flight.request.navigation && !address.is_http() {
+        e->fail(store, id, "net::ERR_UNKNOWN_URL_SCHEME")
+        return
+    }
+    let extra: ?List<String> = view.extra.get(id)
+    if extra != null {
+        for i in 0..<(extra.len() / 2) {
+            flight.request.ask.headers->set(extra[i * 2], extra[i * 2 + 1])
+        }
+    }
+    let top_site: String
+    if flight.request.navigation && flight.frame == web::MAIN_FRAME {
+        top_site = cookies::site_of(address.origin())
+    } else {
+        top_site = cookies::site_of(view.tab.page.address.origin())
+    }
+    var parts = List<net::BodyPart>.new()
+    if flight.request.body.len() > 0 {
+        parts->push(net::BodyPart.Bytes{ bytes: flight.request.body.clone() })
+    }
+    var made: fetch::Fetch = fetch::Fetch.new(
+        flight.request.ask.clone(),
+        own parts,
+        top_site,
+        flight.request.initiator,
+    )
+    made.is_foreign = flight.request.foreign
+    let step: fetch::Step = home.session->begin(mut made, e.now / 1000)
+    flight.fetch = own made
+    e->follow(store, id, own step)
+}
+
+fn (e: mut Engine)->follow(store: u32, id: u32, step: own fetch::Step) {
+    match step {
+        fetch::Step.Send => e->send(store, id, own step.request)
+        fetch::Step.Answer => e->answer(store, id, own step.answer)
+        fetch::Step.Fail => {
+            var text: String = step.failure.text()
+            if step.text != "" {
+                text = "${text}\n${step.text}"
+            }
+            e->fail(store, id, text)
+        }
+        fetch::Step.Elsewhere => e->fail(store, id, "net::ERR_FILE_NOT_FOUND")
+    }
+}
+
+// Whether a request would leave this process, which an app without a network can't.
+fn (e: Engine).is_cut_off(address: url::Url) bool {
+    if !e.line.is_offline {
+        return false
+    }
+    let host: String = address.hostname()
+    if host != "localhost" && host != "[::1]" && !host.starts_with("127.") {
+        return true
+    }
+    return !is_heard_here(address.connection_port() ?? 0)
+}
+
+fn (e: mut Engine)->send(store: u32, id: u32, request: own net::Request) {
+    if e.is_cut_off(request.url) {
+        e->fail(store, id, "net::ERR_INTERNET_DISCONNECTED")
+        return
+    }
+    let wire: u64 = e.next_wire
+    e.next_wire += 1
+    let flight: ?mut Flight = mut e->flight_mut(store, id)
+    if flight == null {
+        return
+    }
+    let before: u64 = flight.wire
+    let stop = std::Stop.new()
+    let for_task: std::Stop = stop.after(0s)
+    request.id = wire
+    flight.wire = wire
+    flight.stop = own stop
+    if flight.fetch != null {
+        flight.fetch.wire = wire
+    }
+    if e.wires->remove(before) == null {}
+    e.wires->put(wire, Wire.Flight{ store: store, id: id })
+    e.errands->push(Errand.Send{ request: own request, stop: own for_task })
+}
+
+// A file of this machine, as a page has it.
+fn (e: mut Engine)->read_file(store: u32, id: u32, path: String, io: std::Io) {
+    let flight: ?Flight = e.flight(store, id)
+    if flight == null {
+        return
+    }
+    let address: url::Url = flight.request.ask.url.clone()
+    let bytes: List<u8>!std::IoError = read_all(path, io)
+    if bytes.error != null {
+        e->fail(store, id, "net::ERR_FILE_NOT_FOUND")
+        return
+    }
+    var list = headers::Headers.new()
+    list->add("Content-Type", type_of(path))
+    list->add("Content-Length", "${bytes.len()}")
+    e->answer(store, id, whole_answer(address, own list, own bytes))
+}
+
+fn read_all(path: String, io: std::Io) List<u8>!std::IoError {
+    var file: fs::FileReader = try fs::FileReader.open(path, io)
+    let text: String = try file->read_all(1 << 30, io)
+    return text.bytes().clone()
+}
+
+fn whole_answer(address: url::Url, list: own headers::Headers, body: own List<u8>) fetch::Answer {
+    return fetch::Answer{
+        kind: fetch::Kind.Basic,
+        status: 200,
+        reason: "OK",
+        headers: own list,
+        url: address.clone(),
+        is_redirected: false,
+        from_cache: false,
+        body: own body,
+        ..
+    }
+}
+
+// What a phone calls a file by its name.
+fn type_of(path: String) String {
+    let at: ?usize = path.last_index_of(".")
+    if at == null {
+        return "text/plain"
+    }
+    match lower(path[(at + 1)..]) {
+        "html", "htm" => return "text/html"
+        "xhtml" => return "application/xhtml+xml"
+        "xml" => return "text/xml"
+        "js", "mjs" => return "text/javascript"
+        "css" => return "text/css"
+        "json" => return "application/json"
+        "svg" => return "image/svg+xml"
+        "png" => return "image/png"
+        "jpg", "jpeg" => return "image/jpeg"
+        "gif" => return "image/gif"
+        "webp" => return "image/webp"
+        "ico" => return "image/x-icon"
+        "woff2" => return "font/woff2"
+        "woff" => return "font/woff"
+        "ttf" => return "font/ttf"
+        "otf" => return "font/otf"
+        "wasm" => return "application/wasm"
+        "mp4", "m4v" => return "video/mp4"
+        "mp3" => return "audio/mpeg"
+        "pdf" => return "application/pdf"
+        "zip" => return "application/zip"
+        _ => return "text/plain"
+    }
+}
+
+// ---- back --------------------------------------------------------------------------------------
+
+fn (e: mut Engine)->hear_net(event: own net::Event) {
+    let whose: ?Wire = e.wires.get(event.id())
+    if whose == null {
+        return
+    }
+    match whose {
+        Wire.Flight => {
+            let home: ?mut Store = mut e.stores->get(whose.store)
+            if home == null {
+                return
+            }
+            let flight: ?mut Flight = mut e.flights->get(flight_key(whose.store, whose.id))
+            if flight == null || flight.fetch == null {
+                return
+            }
+            var events: List<net::Event> = home.session->screen(
+                mut flight.fetch,
+                own event,
+                e.now / 1000,
+            )
+            if flight.fetch.is_withheld && flight.stop != null {
+                flight.stop.request()
+            }
+            for let one = events->pop_first() {
+                e->hear_flight(whose.store, whose.id, own one)
+            }
+        }
+        Wire.Socket => e->hear_socket(whose.store, whose.id, own event)
+    }
+}
+
+fn (e: mut Engine)->hear_flight(store: u32, id: u32, event: own net::Event) {
+    match event {
+        net::Event.Responded => e->hear_head(store, id, event.response, event.body, event.end)
+        net::Event.Data => e->take_body(store, id, event.bytes, event.end)
+        net::Event.Sent => {
+            let flight: ?Flight = e.flight(store, id)
+            if flight != null && flight.request.reports {
+                e->deliver(flight.view, web::IoEvent.Sent{ id: id, bytes: event.bytes })
+            }
+        }
+        net::Event.Failed => e->fail(store, id, event.failure.text())
+        _ => {}
+    }
+}
+
+fn (e: mut Engine)->hear_head(
+    store: u32,
+    id: u32,
+    response: net::Response,
+    body: []u8,
+    end: ?net::Completion,
+) {
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null {
+        return
+    }
+    let flight: ?mut Flight = mut e.flights->get(flight_key(store, id))
+    if flight == null || flight.fetch == null {
+        return
+    }
+    let hops: usize = flight.fetch.addresses.len()
+    flight.fetch->took(response.timing)
+    let step: fetch::Step = home.session->answered(
+        mut flight.fetch,
+        response.status,
+        response.reason,
+        response.headers.clone(),
+        e.now / 1000,
+    )
+    let is_redirect: bool = flight.fetch.addresses.len() != hops
+    match step {
+        fetch::Step.Send => {
+            if !is_redirect || !flight.request.navigation {
+                e->send(store, id, own step.request)
+                return
+            }
+            let request: web::FetchRequest = flight.request.clone()
+            let view: u32 = flight.view
+            let address: String = flight.fetch.hop.url.href().clone()
+            let question: u32 = e->ask_question(
+                Question.Redirect{ store: store, id: id, request: own step.request },
+            )
+            e.tell_action(question, view, request, address)
+        }
+        fetch::Step.Answer => {
+            let is_whole: bool = step.answer.body != null
+            e->answer(store, id, own step.answer)
+            if !is_whole {
+                e->take_body(store, id, body, end)
+            }
+        }
+        _ => e->follow(store, id, own step)
+    }
+}
+
+// Something for the page, unless the app still thinks about the answer.
+fn (e: mut Engine)->give(store: u32, id: u32, event: own web::IoEvent) {
+    let flight: ?mut Flight = mut e->flight_mut(store, id)
+    if flight == null {
+        return
+    }
+    if flight.is_held {
+        flight.held->push(own event)
+        return
+    }
+    e->deliver(flight.view, own event)
+}
+
+// The head of an answer. For a document the app is asked whether it may be shown.
+fn (e: mut Engine)->answer(store: u32, id: u32, answer: own fetch::Answer) {
+    let flight: ?Flight = e.flight(store, id)
+    if flight == null {
+        return
+    }
+    if flight.request.resource_type == "media" && flight.fetch != null {
+        let media: fetch::Media = flight.fetch.media()
+        e->give(store, id, web::IoEvent.Media{ id: id, media: media })
+    }
+    let again: ?mut Flight = mut e->flight_mut(store, id)
+    if again == null {
+        return
+    }
+    let view: u32 = again.view
+    if again.request.navigation {
+        again.is_held = true
+        let frame: u32 = again.frame
+        let question: u32 = e->ask_question(Question.Response{ store: store, id: id })
+        e.tell_response(question, view, frame, answer)
+    }
+    let body: ?List<u8> = answer.body.clone()
+    e->give(store, id, web::IoEvent.Head{ id: id, answer: own answer })
+    if body == null {
+        return
+    }
+    if body.len() > 0 {
+        e->give(store, id, web::IoEvent.Body{ id: id, bytes: body.clone() })
+    }
+    e->give(store, id, web::IoEvent.End{ id: id })
+    e->drop_ended(store, id)
+}
+
+fn (e: Engine).tell_response(question: u32, view: u32, frame: u32, answer: fetch::Answer) {
+    var note: Note = Note.new(SAYS_RESPONSE, view)
+    note->word(question)
+    note->word(frame)
+    note->text(answer.url.href())
+    note->word(u32(answer.status))
+    note->flag(answer.url.is_http())
+    note->word(u32(answer.headers.len()))
+    for i in 0..<answer.headers.len() {
+        note->text(answer.headers.name(i))
+        note->text(answer.headers.value(i))
+    }
+    note->flag(web::can_show_answer(answer))
+    e.say_note(note)
+}
+
+fn (e: mut Engine)->take_body(store: u32, id: u32, bytes: []u8, end: ?net::Completion) {
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null {
+        return
+    }
+    let flight: ?mut Flight = mut e.flights->get(flight_key(store, id))
+    if flight == null || flight.fetch == null {
+        return
+    }
+    if end != null {
+        flight.fetch.encoded = end.content_bytes
+    }
+    home.session->received(mut flight.fetch, bytes, end != null)
+    if bytes.len() > 0 {
+        e->give(store, id, web::IoEvent.Body{ id: id, bytes: List<u8>.from(bytes) })
+    }
+    if end != null {
+        e->give(
+            store,
+            id,
+            web::IoEvent.Weighed{ id: id, encoded: end.content_bytes, was_asked: true },
+        )
+        e->give(store, id, web::IoEvent.End{ id: id })
+        e->drop_ended(store, id)
+    }
+}
+
+// Nothing more comes of a request whose end the page has.
+fn (e: mut Engine)->drop_ended(store: u32, id: u32) {
+    let flight: ?Flight = e.flight(store, id)
+    if flight == null || flight.is_held {
+        return
+    }
+    e->forget(store, id)
+}
+
+fn (e: mut Engine)->fail(store: u32, id: u32, text: String) {
+    let flight: ?mut Flight = mut e->flight_mut(store, id)
+    if flight == null {
+        return
+    }
+    let view: u32 = flight.view
+    flight.is_held = false
+    e->deliver(view, web::IoEvent.Failed{ id: id, text: text.clone() })
+    e->forget(store, id)
+}
+
+// The app has said no in the middle of it.
+fn (e: mut Engine)->break_off(store: u32, id: u32, text: String) {
+    let flight: ?Flight = e.flight(store, id)
+    if flight != null && flight.stop != null {
+        flight.stop.request()
+    }
+    e->fail(store, id, text)
+}
+
+// The page wants it no more.
+fn (e: mut Engine)->cancel(store: u32, id: u32) {
+    let flight: ?Flight = e.flight(store, id)
+    if flight == null {
+        return
+    }
+    if flight.stop != null {
+        flight.stop.request()
+    }
+    if flight.is_apps {
+        var note: Note = Note.new(SAYS_TASK_ENDS, flight.view)
+        note->word(store)
+        note->word(id)
+        e.say_note(note)
+    }
+    e->forget(store, id)
+}
+
+// The view is gone, and all it had under way with it.
+fn (e: mut Engine)->drop_view(store: u32, view: u32) {
+    var gone = List<u32>.new()
+    for entry in e.flights.entries() {
+        if entry.value.view == view {
+            gone->push(u32.wrap(entry.key))
+        }
+    }
+    var sockets = List<u32>.new()
+    for entry in e.sockets.entries() {
+        if entry.value.view == view {
+            sockets->push(u32.wrap(entry.key))
+        }
+    }
+    for id in gone {
+        e->cancel(store, id)
+    }
+    for id in sockets {
+        e->leave_socket(store, id)
+    }
+}
+
+// ---- what the app answers itself ---------------------------------------------------------------
+
+fn (e: mut Engine)->take_head(r: mut Reader) {
+    let store: u32 = r->word()
+    let id: u32 = r->word()
+    let address: ?url::Url = url::Url.parse(r->text(), null)
+    let status = u16.wrap(r->word())
+    var list = headers::Headers.new()
+    for _ in 0..<r->word() {
+        let name: String = r->text()
+        list->add(name, r->text())
+    }
+    let flight: ?Flight = e.flight(store, id)
+    if flight == null {
+        return
+    }
+    // The rules between places hold for the app's own as well.
+    let wish: chromium::Ask = flight.request.ask.clone()
+    let hop: chromium::Hop = wish.first_hop()
+    let has_credentials: bool = wish.credentials == chromium::Credentials.Include
+    let tainting: cors::Tainting = cors::tainting_of(wish, hop) ?? cors::Tainting.Cors
+    if tainting == cors::Tainting.Cors {
+        var asker: String = "null"
+        if hop.origin != null {
+            asker = hop.origin.serialize()
+        }
+        if cors::refusal(list, asker, has_credentials, false) != null {
+            e->deliver(flight.view, web::IoEvent.Failed{ id: id, text: "net::ERR_FAILED" })
+            e->cancel(store, id)
+            return
+        }
+    }
+    var answer: fetch::Answer = whole_answer(
+        own address ?? wish.url.clone(),
+        cors::readable(list, tainting, has_credentials),
+        List<u8>.new(),
+    )
+    answer.body = null
+    answer.status = status
+    match tainting {
+        cors::Tainting.Basic => {}
+        cors::Tainting.Cors => answer.kind = fetch::Kind.Cors
+        cors::Tainting.Opaque => {
+            answer.kind = fetch::Kind.Opaque
+            answer.status = 0
+            answer.reason = ""
+            answer.outside = fetch::Outside{ status: status, reason: "OK", headers: own list }
+        }
+    }
+    e->answer(store, id, own answer)
+}
+
+fn (e: mut Engine)->take_feed(r: mut Reader) {
+    let store: u32 = r->word()
+    let id: u32 = r->word()
+    e->give(store, id, web::IoEvent.Body{ id: id, bytes: r->data() })
+}
+
+fn (e: mut Engine)->take_end(r: mut Reader) {
+    let store: u32 = r->word()
+    let id: u32 = r->word()
+    if r->flag() {
+        e->give(store, id, web::IoEvent.End{ id: id })
+        e->drop_ended(store, id)
+    } else {
+        e->fail(store, id, r->text())
+    }
+}

@@ -48,14 +48,20 @@ extension CALayer {
     /// The shape of its background, with its corners.
     public var outline: Outline { outline(bounds, inset: 0) }
     private func outline(_ r: CGRect, inset: CGFloat) -> Outline {
-        if let own = corners { return .rounded(r.insetBy(dx: inset, dy: inset), own.map { max(0, $0 - inset) }, smooth: cornerCurve == .continuous) }
+        if let own = corners { return .rounded(r.insetBy(dx: inset, dy: inset), own.map { max(0, $0 - inset) }, smooth: true) }
         let r = r.insetBy(dx: inset, dy: inset), most = min(bounds.width, bounds.height) / 2, k = max(0, min(cornerRadius, most) - inset)
         guard k > 0 else { return .rect(r) }
         func of(_ c: CACornerMask) -> CGFloat { maskedCorners.contains(c) ? k : 0 }
-        return .rounded(r, [of(.layerMinXMinYCorner), of(.layerMaxXMinYCorner), of(.layerMaxXMaxYCorner), of(.layerMinXMaxYCorner)], smooth: cornerCurve == .continuous)
+        return .rounded(r, [of(.layerMinXMinYCorner), of(.layerMaxXMinYCorner), of(.layerMaxXMaxYCorner), of(.layerMinXMaxYCorner)], smooth: true)
     }
-    /// Edges that lie askew show their steps, unless the layer is asked to smooth them; round corners are smooth in any case.
-    var isSmooth: Bool { allowsEdgeAntialiasing && !edgeAntialiasingMask.isEmpty || corners != nil || cornerRadius > 0 }
+    /// Edges that lie askew show their steps, unless the layer is asked to smooth them; round corners are smooth in any case, and so are those of a picture made of the layer first.
+    @_spi(Modules) public var isSmooth: Bool { shouldRasterize || allowsEdgeAntialiasing && !edgeAntialiasingMask.isEmpty || corners != nil || cornerRadius > 0 }
+    /// Whether its edges, which aren't turned, lie between the px.
+    private func liesBetween(_ scale: CGFloat) -> Bool {
+        guard transform.m12 == 0, transform.m21 == 0, transform.isFlat else { return false }
+        let r = bounds.applying(toSuper)
+        return [r.minX, r.minY, r.maxX, r.maxY].contains { abs($0 * scale - ($0 * scale).rounded()) > 0.02 }
+    }
     /// From its own space to its superlayer's, depth and all.
     var toSuper3D: CATransform3D {
         CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
@@ -98,7 +104,7 @@ extension CALayer {
         if !animations.isEmpty { displayIfNeeded() }
         let undo = animations.isEmpty || Self.isStill ? nil : enact(Frame.time)
         defer { undo?() }
-        guard !isHidden, !away, opacity > 0 else { return }
+        guard !isHidden, !away, opacity > 0, hasTime else { return }
         var place = toSuper3D
         if let under { place = place.then(under) }
         if spreads { return writeLayers(into: list, scale: scale, under: place) }
@@ -131,12 +137,23 @@ extension CALayer {
             else { list.layer(filters: [.shadow(shadowOffset, shadowRadius, c)]); ends += 1 }
         }
         let smooth = isSmooth
+        // Round corners that lie at a fraction of a px: only px whose middle is in the bounds are touched, each as much as the edge covers of it.
+        let cut = smooth && liesBetween(scale), holds = (backgroundColor?.alpha ?? 0) > 0 || borderWidth > 0
+        if cut, holds { list.save(); list.clip(.rect(bounds), smooth: false) }
         if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b), smooth: smooth) }
-        if masksToBounds { list.save(); list.clip(outline, smooth: smooth) }
-        paint(into: list, scale: scale)
-        writeLayers(into: list, scale: scale, under: nil)
+        if cut, holds { list.restore() }
+        if masksToBounds { list.save(); if cut { list.clip(.rect(bounds), smooth: false) }; list.clip(outline, smooth: smooth) }
+        if let around { around(self, list) { paint(into: $0, scale: scale); writeLayers(into: $0, scale: scale, under: nil) } } else {
+            paint(into: list, scale: scale)
+            writeLayers(into: list, scale: scale, under: nil)
+        }
         if masksToBounds { list.restore() }
-        if borderWidth > 0, let c = borderColor, c.alpha > 0 { list.stroke(outline(bounds, inset: borderWidth / 2), .color(c), ListLine(borderWidth), smooth: smooth) }
+        if borderWidth > 0, let c = borderColor, c.alpha > 0 {
+            // A border is smooth also where the edge it lies along shows its steps.
+            if !smooth || cut { list.save(); list.clip(.rect(bounds), smooth: false) }
+            list.stroke(outline(bounds, inset: borderWidth / 2), .color(c), ListLine(borderWidth))
+            if !smooth || cut { list.restore() }
+        }
         if let mask { list.layer(blend: .destinationIn); mask.write(into: list, scale: scale); list.restore() }
         for _ in 0..<ends { list.restore() }
     }
@@ -158,8 +175,8 @@ extension CALayer {
         }
         guard let image = contents as? CGImage else { unready("a layer's contents of the kind \(type(of: contents))") }
         let w = CGFloat(image.width), h = CGFloat(image.height), from = CGRect(x: contentsRect.minX * w, y: contentsRect.minY * h, width: contentsRect.width * w, height: contentsRect.height * h)
-        let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), quality: CGInterpolationQuality = magnificationFilter == .nearest ? .none : .default
-        let to = CALayer.place(size, in: bounds, contentsGravity)
+        let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), to = CALayer.place(size, in: bounds, contentsGravity)
+        let quality: CGInterpolationQuality = (to.width * Self.lastScale < from.width ? minificationFilter : magnificationFilter) == .nearest ? .none : .default
         guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, quality: quality, smooth: isSmooth) }
         // Its edges keep their size, and what is between them stretches.
         let c = contentsCenter, left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height

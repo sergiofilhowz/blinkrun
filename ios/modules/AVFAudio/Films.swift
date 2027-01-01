@@ -46,7 +46,9 @@ import Foundation
         if ["ftyp", "moov", "mdat", "wide", "free", "skip"].contains(where: { says($0, 4) }) { return try movie(f) }
         if says("fLaC", 0) { return flac([UInt8](try f.part(0, 64)), f.count) }
         if says("ID3", 0) || d.count > 2 && d[0] == 0xFF && d[1] & 0xE6 == 0xE2 { return try layer3(f) }
-        for (word, at, name) in [("FORM", 0, "AIFF"), ("caff", 0, "CAF"), ("#EXTM3U", 0, "HLS"), ("#!AMR", 0, "AMR")] where says(word, at) { unready("reading a film: \(name)") as Void }
+        if says("caff", 0) { return try core(f) }
+        if says("FORM", 0), says("AIFF", 8) || says("AIFC", 8) { return try aiff(f) }
+        for (word, at, name) in [("#EXTM3U", 0, "HLS"), ("#!AMR", 0, "AMR")] where says(word, at) { unready("reading a film: \(name)") as Void }
         if d.count > 2, d[0] == 0xFF, d[1] & 0xF6 == 0xF0 { unready("reading a film: ADTS") as Void }
         throw Wrong.unknown
     }
@@ -81,6 +83,46 @@ import Foundation
             at += 8 + size + size % 2
         }
         throw Wrong.broken
+    }
+    private static func core(_ f: FilmPieces) throws -> Film {
+        var at = 8, a = AudioStreamBasicDescription(), frames: Int64?
+        while at + 12 <= f.count {
+            let h = [UInt8](try f.part(at, 12)), b = Box(all: h, range: 0..<12), name = b.name(0)
+            // The last one may not say how long it is.
+            let size = b.number(4, 8) < 0 ? f.count - at - 12 : b.number(4, 8)
+            if name == "desc" {
+                let d = [UInt8](try f.part(at + 12, 32)), b = Box(all: d, range: 0..<d.count), flags = b.number(12, 4)
+                let isPlain = b.name(8) == "lpcm"
+                a = AudioStreamBasicDescription(mSampleRate: Double(bitPattern: UInt64(bitPattern: Int64(b.number(0, 8)))), mFormatID: UInt32(b.number(8, 4)), mFormatFlags: isPlain ? (flags & 1 == 1 ? kAudioFormatFlagIsFloat : kAudioFormatFlagIsSignedInteger) | (flags & 2 == 0 ? kAudioFormatFlagIsBigEndian : 0) | kAudioFormatFlagIsPacked : UInt32(flags), mBytesPerPacket: UInt32(b.number(16, 4)), mFramesPerPacket: UInt32(b.number(20, 4)), mBytesPerFrame: isPlain ? UInt32(b.number(16, 4)) : 0, mChannelsPerFrame: UInt32(b.number(24, 4)), mBitsPerChannel: UInt32(b.number(28, 4)), mReserved: 0)
+            }
+            if name == "pakt" { let d = [UInt8](try f.part(at + 12, 24)); frames = Int64(Box(all: d, range: 0..<d.count).number(8, 8)) }
+            if name == "data", frames == nil, a.mBytesPerPacket > 0 { frames = Int64(min(size, f.count - at - 12) - 4) / Int64(a.mBytesPerPacket) * Int64(a.mFramesPerPacket) }
+            at += 12 + size
+        }
+        guard a.mSampleRate > 0, let frames else { throw Wrong.broken }
+        return heard(a, frames)
+    }
+    private static func aiff(_ f: FilmPieces) throws -> Film {
+        var at = 12
+        while at + 8 <= f.count {
+            let h = [UInt8](try f.part(at, 8)), size = Box(all: h, range: 0..<8).number(4, 4)
+            if Box(all: h, range: 0..<8).name(0) == "COMM" {
+                let d = [UInt8](try f.part(at + 8, min(size, 22))), b = Box(all: d, range: 0..<d.count), channels = b.number(0, 2), bits = b.number(6, 2)
+                // The rate is a number of 80 bits.
+                let rate = Double(UInt64(truncatingIfNeeded: b.number(10, 8))) * pow(2, Double((b.number(8, 2) & 0x7FFF) - 16383 - 63))
+                guard rate > 0 else { throw Wrong.broken }
+                let isLittle = d.count >= 22 && b.name(18) == "sowt", one = UInt32(channels * ((bits + 7) / 8))
+                return heard(AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked | (isLittle ? 0 : kAudioFormatFlagIsBigEndian), mBytesPerPacket: one, mFramesPerPacket: 1, mBytesPerFrame: one, mChannelsPerFrame: UInt32(channels), mBitsPerChannel: UInt32(bits), mReserved: 0), Int64(b.number(2, 4)))
+            }
+            at += 8 + size + size % 2
+        }
+        throw Wrong.broken
+    }
+    private static func heard(_ a: AudioStreamBasicDescription, _ frames: Int64) -> Film {
+        var a = a, out: CMFormatDescription?
+        _ = CMAudioFormatDescriptionCreate(allocator: nil, asbd: &a, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &out)
+        let t = CMTime(value: frames, timescale: Int32(a.mSampleRate))
+        return Film(duration: t, tracks: [Track(duration: t, format: out, bits: Float(a.mSampleRate) * Float(a.mBytesPerFrame * 8))])
     }
     private static func flac(_ d: [UInt8], _ count: Int) -> Film {
         func bits(_ from: Int, _ n: Int) -> Int { (from..<from + n).reduce(0) { $0 << 1 | ($1 / 8 < d.count ? Int(d[$1 / 8] >> UInt8(7 - $1 % 8) & 1) : 0) } }

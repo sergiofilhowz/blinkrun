@@ -47,6 +47,41 @@ final class FontTests: XCTestCase {
         XCTAssertEqual(UIFont.italicSystemFont(ofSize: 17).fontName, ".SFUI-RegularItalic")
         XCTAssertTrue(UIFont.systemFont(ofSize: 17).description.hasSuffix("> font-family: \".SFUI-Regular\"; font-weight: normal; font-style: normal; font-size: 17.00pt"))
     }
+    /// A descriptor of the system's says what the font is for, and its size: names of these fonts find nothing.
+    func testWhatASystemFontIsMadeOf() throws {
+        let f = UIFont.systemFont(ofSize: 17, weight: .bold), d = f.fontDescriptor
+        XCTAssertEqual(d.fontAttributes[UIFontDescriptor.AttributeName(rawValue: "NSCTFontUIUsageAttribute")] as? String, "CTFontBoldUsage")
+        XCTAssertNil(d.fontAttributes[.name])
+        XCTAssertEqual(d.pointSize, 17)
+        XCTAssertEqual(UIFont(descriptor: d, size: 0), f)
+        XCTAssertEqual(UIFont(descriptor: try XCTUnwrap(UIFont.systemFont(ofSize: 15).fontDescriptor.withSymbolicTraits(.traitItalic)), size: 0).pointSize, 15)
+        XCTAssertEqual(UIFont.preferredFont(forTextStyle: .body).fontDescriptor.fontAttributes[UIFontDescriptor.AttributeName(rawValue: "NSCTFontUIUsageAttribute")] as? String, "UICTFontTextStyleBody")
+        for (design, family, name) in [(.default, ".AppleSystemUIFont", ".SFUI-Bold"), (.serif, ".AppleSystemUIFontSerif", ".NewYork-Bold"), (.rounded, ".AppleSystemUIFontRounded", ".AppleSystemUIFontRounded-Bold"), (.monospaced, ".AppleSystemUIFontMonospaced", ".AppleSystemUIFontMonospaced-Bold")] as [(UIFontDescriptor.SystemDesign, String, String)] {
+            let g = UIFont(descriptor: try XCTUnwrap(d.withDesign(design)), size: 0)
+            XCTAssertEqual(g.familyName, family)
+            XCTAssertEqual(g.fontName, name)
+        }
+        for (name, found) in [(".SFUI-Regular", "TimesNewRomanPSMT"), (".NewYork-Regular", "TimesNewRomanPSMT"), (".AppleSystemUIFont", ".SFUI-Regular"), (".AppleSystemUIFontSerif-Regular", ".NewYork-Regular")] { XCTAssertEqual(UIFont(name: name, size: 17)?.fontName, found) }
+    }
+    /// Only the usual weight gets heavier by being bold.
+    func testASystemFontMadeBold() throws {
+        for (w, name) in [(.light, ".SFUI-Light"), (.regular, ".SFUI-Semibold"), (.medium, ".SFUI-Medium"), (.heavy, ".SFUI-Heavy")] as [(UIFont.Weight, String)] {
+            XCTAssertEqual(UIFont(descriptor: try XCTUnwrap(UIFont.systemFont(ofSize: 17, weight: w).fontDescriptor.withSymbolicTraits(.traitBold)), size: 0).fontName, name)
+        }
+    }
+    func testWideAndNarrowLetters() {
+        for (w, name, wide) in [(.compressed, "Compressed", 102.667), (.condensed, "Condensed", 121), (UIFont.Width(0.1), "SemiExpanded", 171.333), (.expanded, "Expanded", 191.667)] as [(UIFont.Width, String, CGFloat)] {
+            let f = UIFont.systemFont(ofSize: 17, weight: .regular, width: w), l = UILabel()
+            XCTAssertEqual(f.fontName, ".SFUI-\(name)Regular")
+            (l.font, l.text) = (f, "Hamburgefonts 123")
+            XCTAssertEqual(l.intrinsicContentSize.width, wide, accuracy: 0.34, name)
+            XCTAssertEqual(f.lineHeight, UIFont.systemFont(ofSize: 17).lineHeight)
+        }
+        func width(_ f: Font) -> CGFloat { UIHostingController(rootView: Text("Hamburgefonts 123").font(f)).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width }
+        XCTAssertEqual(width(.body.width(.condensed)), 121, accuracy: 0.34)
+        // The other designs have one width only.
+        XCTAssertEqual(width(.system(size: 17, design: .serif).width(.condensed)), width(.system(size: 17, design: .serif)))
+    }
     func testAFontByNameHasItsOwnMeasures() throws {
         let f = try XCTUnwrap(UIFont(name: "Helvetica", size: 17))
         XCTAssertEqual(f.ascender, 15.640, accuracy: 0.001)

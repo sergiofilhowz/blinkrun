@@ -46,6 +46,18 @@ final class Voiced: UIAccessibilityElement {
     override func accessibilityDecrement() { step?(.decrement) }
     override func accessibilityPerformEscape() -> Bool { guard let escape else { return false }; escape(); return true }
 }
+extension Voiced: Lettered {
+    var lettering: [Lettering] { box?.lettering ?? [] }
+}
+extension Box {
+    /// Of all the words in it
+    fileprivate var lettering: [Lettering] {
+        guard let t = self as? TextBox else { return inside.flatMap(\.lettering) }
+        guard !t.env.isBlank, t.string.length > 0 else { return [] }
+        let f = t.string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? t.env.words, room = CGSize(width: t.frame.width + 0.5, height: t.frame.height + 0.5)
+        return [Lettering(size: f.pointSize, isCut: t.laid(ProposedViewSize(room)).truncated)]
+    }
+}
 extension UIAccessibilityTraits {
     init(_ t: AccessibilityTraits) {
         self = []
@@ -77,7 +89,7 @@ extension Box {
             let cover = Asked.isOn && env.isBlank ? t.blank(t.string).measured(width: t.frame.width, atMost: 0, font: env.words).wide : 0
             return words.isEmpty ? [] : [voice {
                 $0.accessibilityLabel = t.text.spoken ?? words
-                $0.accessibilityTraits = .staticText
+                $0.accessibilityTraits = Asked.isOn && !env.isEnabled ? [.staticText, .notEnabled] : .staticText
                 // Who draws the words itself may ask for room around them.
                 if Asked.isOn, let r = env.renderer { let m = r.displayPadding; $0.more = AskedPart(frame: t.seen(t.frame.inset(by: UIEdgeInsets(top: -m.top, left: -(t.turned ? m.trailing : m.leading), bottom: -m.bottom, right: -(t.turned ? m.leading : m.trailing))))) }
                 if Asked.isOn { let links = t.links; if !links.isEmpty { $0.more = AskedPart(nil, links.map { l in t.piece(.link, l.words, name: l.to.absoluteString, at: t.seen(l.rects.reduce(.null) { $0.union($1) })) }, frame: $0.more?.frame) } }
@@ -170,6 +182,11 @@ extension Marked {
             // The number is the value of what it is beside.
             let all = own.spoken()
             if all.count == 2, let v = all.first as? Voiced { v.accessibilityValue = values[0] as? String; v.more = v.more ?? AskedPart(); v.more!.fillsRow = true }
+            return all
+        case "badge" where Asked.isOn && node?.inList != true:
+            // Anywhere else it is the value of all there is in it.
+            let all = own.spoken(), told = (values[0] as? Int).map { $0 == 0 ? "" : "\($0)" } ?? words(values[0]) ?? ""
+            if !told.isEmpty { for case let v as Voiced in all where v.accessibilityValue?.isEmpty != false { v.accessibilityValue = told } }
             return all
         case "scaleEffect" where Asked.isOn, "rotationEffect" where Asked.isOn, "transformEffect" where Asked.isOn, "rotation3DEffect" where Asked.isOn, "projectionEffect" where Asked.isOn, "visualEffect" where Asked.isOn, "scrollTransition" where Asked.isOn: return turnedToo(own.spoken())
         case "labelled":

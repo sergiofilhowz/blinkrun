@@ -604,7 +604,7 @@ extension NSLayoutManagerDelegate {
         let l = lines
         guard !l.rects.isEmpty else { return CGRect(x: pad, y: 0, width: 2, height: 0) }
         let n = line(of: i, l), one = l.text.lines[n]
-        return CGRect(x: pen(i), y: l.rects[n].minY + l.bases[n] - one.ascent, width: 2, height: one.ascent + one.descent)
+        return CGRect(x: pen(i), y: l.rects[n].minY + l.bases[n] - one.ascent, width: 2, height: one.ascent + one.descent + one.named)
     }
     /// The place between two letters that is closest to a point.
     func place(_ p: CGPoint, in c: NSTextContainer? = nil) -> Int {

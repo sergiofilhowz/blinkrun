@@ -255,7 +255,7 @@ extension Box {
             if m.name == "background" { return m.own.hit(p, e) ?? (m.paints(p) ? m : nil) }
             // What is touched is the shape, whatever is drawn; a shape for another end, as the menu's preview, changes nothing here.
             if m.name == "contentShape", (m.values[0] as? ContentShapeKinds)?.contains(.interaction) != false {
-                guard let s = m.values.lazy.compactMap({ $0 as? any Shape }).first, s.lies(in: frame, env.layoutDirection).contains(p, eoFill: m.values.last as? Bool == true) else { return nil }
+                guard let s = m.values.lazy.compactMap({ $0 as? any Shape }).first, s.lies(in: frame, env.layoutDirection, by: self).contains(p, eoFill: m.values.last as? Bool == true) else { return nil }
                 return m.own.hit(p, e) ?? self
             }
         }
@@ -295,7 +295,7 @@ extension Marked {
     fileprivate func paints(_ p: CGPoint) -> Bool {
         guard let wash = values[0] as? any ShapeStyle, !isClear(wash) else { return false }
         if name == "border" { let w = values[1] as! CGFloat; return frame.contains(p) && !frame.insetBy(dx: w, dy: w).contains(p) }
-        if values.count > 1, let s = values[1] as? any Shape { return s.lies(in: frame, env.layoutDirection).contains(p, eoFill: (values[2] as? FillStyle)?.isEOFilled == true) }
+        if values.count > 1, let s = values[1] as? any Shape { return s.lies(in: frame, env.layoutDirection, by: self).contains(p, eoFill: (values[2] as? FillStyle)?.isEOFilled == true) }
         return (values.count > 1 && values[1] is Edge.Set ? reachWide : frame).contains(p)
     }
 }
@@ -306,7 +306,7 @@ extension Box {
         case .material: return false
         case .color(let c): return c.alpha == 0
         case .room(let f):
-            switch f(frame) { case .color(let c): return c.alpha == 0; case .linear(let s, _, _, _, _, _), .radial(let s, _, _, _, _, _, _, _), .angular(let s, _, _, _): return s.allSatisfy { $0.color.alpha == 0 }; case .tiles: return false }
+            switch f(frame) { case .color(let c): return c.alpha == 0; case .linear(let s, _, _, _, _, _), .radial(let s, _, _, _, _, _, _, _), .angular(let s, _, _, _): return s.allSatisfy { $0.color.alpha == 0 }; case .tiles, .below: return false }
         }
     }
 }
@@ -502,7 +502,7 @@ extension Box {
         if let next = rivals.compactMap({ $0.kept ? nil : $0.wants() }).min() {
             let wait = lifted ? next : next - now.timeIntervalSince(began)
             // What is due already is told as soon as this is done, and not again after that.
-            if wait > 0 || phase != .waited { timer = Timer.scheduledTimer(withTimeInterval: max(0.001, wait), repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.go(.waited, self.last) } } }
+            if wait > 0 || phase != .waited { timer = Timer.inAnyMode(withTimeInterval: max(0.001, wait), repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.go(.waited, self.last) } } }
         } else if lifted { rivals = [] }
     }
 }

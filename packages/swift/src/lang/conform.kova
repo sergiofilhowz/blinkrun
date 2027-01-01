@@ -37,6 +37,12 @@ pub fn (w: mut Program)->trace(decl: u32) {
             w->conform(decl, protocol, decl)
         }
     }
+    if d.mods != 0 && w.has_attribute(d.mods, W_BIG_ANIMATABLE) {
+        let protocol: u32 = w->type_named(W_BIG_ANIMATABLE, 0, d.file)
+        if w.decl(protocol).kind == Dk.Protocol {
+            w->conform(decl, protocol, decl)
+        }
+    }
     var kept: u32 = 0
     if w.is_model(decl) {
         kept = W_BIG_PERSISTENT_MODEL

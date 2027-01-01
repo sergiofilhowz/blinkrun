@@ -260,6 +260,10 @@ fn (w: mut Program)->said(all: mut Question, node: u32) String {
     if n.kind == Nk.Paren {
         return w->said(mut all, n.a)
     }
+    if n.kind == Nk.Return && n.a != 0 {
+        // `if all { return true } else { return x.isOpen }`
+        return w->said(mut all, n.a)
+    }
     if n.kind == Nk.Name || n.kind == Nk.Dollar {
         let which: ?usize = all.number(w.name_of(n.a))
         if which != null {

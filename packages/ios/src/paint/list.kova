@@ -61,6 +61,12 @@ pub struct Header {
     pub flags: u32,
 }
 
+// Where a paint shows what lies below it, and how far from there it looks.
+struct Looked {
+    room: raster::Rect,
+    spread: f32,
+}
+
 // The words of one operation. Reading past them gives zeros and is noted, so that who reads asks
 // once, at the end.
 struct Reader {
@@ -68,6 +74,8 @@ struct Reader {
     at: usize,
     end: usize,
     bad: bool,
+    // Of the last paint that was skipped
+    sees: ?Looked,
 }
 
 fn Reader.over(bytes: []u8) Reader {
@@ -81,7 +89,7 @@ fn Reader.over(bytes: []u8) Reader {
         }
     }
     let end: usize = words.len()
-    return Reader{ words: own words, at: 0, end: end, bad: bytes.len() % 4 != 0 }
+    return Reader{ words: own words, at: 0, end: end, bad: bytes.len() % 4 != 0, sees: null }
 }
 
 fn (r: mut Reader)->word() u32 {
@@ -372,7 +380,44 @@ enum Shape {
     },
     Outline {
         path: raster::Path,
+        // One that says what it is, not where its edge goes: the renderer finds that by its
+        // distance.
+        round: bool,
+        // The rectangle whose corners bend so.
+        bent: ?raster::RoundRect,
     },
+}
+
+fn (s: Shape).is_round() bool {
+    match s {
+        Shape.Round => return true
+        Shape.Outline => return s.round
+    }
+}
+
+// The rectangle that it is, plain or with the system's corners. One that has square corners is only
+// that where a line around it has them as well.
+fn (s: Shape).bent(square: bool) ?raster::RoundRect {
+    match s {
+        Shape.Round => {
+            if square && s.shape.is_plain() {
+                return s.shape
+            }
+            return null
+        }
+        Shape.Outline => {
+            let round: ?raster::RoundRect = s.bent
+            if round == null {
+                return null
+            }
+            for radius in round.x {
+                if radius <= 0.0 && !square {
+                    return null
+                }
+            }
+            return round
+        }
+    }
 }
 
 fn (r: mut Reader)->shape() Shape!ListError {
@@ -387,7 +432,7 @@ fn (r: mut Reader)->shape() Shape!ListError {
                 round.y[i] = radius
             }
             if r->word() == 1 && !round.is_plain() {
-                return Shape.Outline{ path: smooth_corners(round) }
+                return Shape.Outline{ path: smooth_corners(round), round: true, bent: round }
             }
             return Shape.Round{ shape: round.fitted() }
         }
@@ -400,9 +445,9 @@ fn (r: mut Reader)->shape() Shape!ListError {
                 (box.right - box.left) / 2.0,
                 (box.bottom - box.top) / 2.0,
             )
-            return Shape.Outline{ path: own path }
+            return Shape.Outline{ path: own path, round: true, bent: null }
         }
-        3 => return Shape.Outline{ path: r->path() }
+        3 => return Shape.Outline{ path: r->path(), round: false, bent: null }
         _ => return ListError.Unknown{ what: "shape", code: kind }
     }
 }

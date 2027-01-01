@@ -209,7 +209,7 @@
     /// Which room a screen has now: that of its beginning as long as somebody reads it, in one that is seen.
     func step(of screen: Node, _ isLarge: Bool) -> (how: Early, step: Int)? {
         guard let i = fresh.firstIndex(where: { $0.screen.node === screen }) else { return nil }
-        if fresh[i].isRead == nil { fresh[i].isRead = view.window != nil && watching.contains { $0.node is any Sizing && $0.node!.ups().contains { $0 === screen } } }
+        if fresh[i].isRead == nil { fresh[i].isRead = view.window != nil && watching.contains { ($0.node is any Sizing || ($0.node as? any Settling)?.measures == true) && $0.node!.ups().contains { $0 === screen } } }
         if fresh[i].step == 1, isLarge || fresh[i].how == .pushed { fresh[i].step = 2 }
         return fresh[i].step == 2 || fresh[i].isRead == false ? nil : (fresh[i].how, fresh[i].step)
     }
@@ -233,7 +233,7 @@
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
             if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); stir() }
             watching.removeAll { $0.node == nil || $0.node!.gone || !$0.node!.watched }
-            let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts) } }
+            let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts || $0.isTold) } }
             // The rows that come into sight are made before anybody hears of how far it scrolled.
             for one in all where !one.acts && one.node is any Lazy && !one.node.gone { one.node.settle(self) }
             if unplaced_, round < 40 { rouses = true; continue }
@@ -241,7 +241,8 @@
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
             let heard = !fresh.isEmpty
-            tell(all.compactMap { $0.acts && !$0.node.gone ? $0.node : nil })
+            tell(all.compactMap { $0.acts && !$0.node.gone && !$0.node.isTold ? $0.node : nil })
+            for one in all.reversed() where one.node.isTold && !one.node.gone { one.node.settle(self) }
             rouses = false
             if heard { advance() }
             // Who came is told before who went.
@@ -406,7 +407,7 @@ extension EnvironmentValues {
 
 // MARK: In UIKit
 
-final class HostView: UIView {
+final class HostView: UIView, AskedHost {
     override var looksAtModels: Bool { false }
     private(set) lazy var host = Host(self)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }

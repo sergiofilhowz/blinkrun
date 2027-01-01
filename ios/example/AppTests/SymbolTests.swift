@@ -110,6 +110,11 @@ import XCTest
         func strong(_ v: Double) throws -> Int { let p = try picture(Image(systemName: "wifi", variableValue: v)); return stride(from: 3, to: p.bytes.count, by: 4).filter { p.bytes[$0] == 255 }.count }
         let all = try [0, 0.3, 0.6, 1].map(strong)
         XCTAssertEqual(all, all.sorted()); XCTAssertEqual(Set(all).count, 4); XCTAssertEqual(all[0], 0)
+        XCTAssertEqual(try strong(0.67), try strong(0.5))
+        // A ring has no steps: so much of it is drawn. A star has neither.
+        func ink(_ n: String, _ v: Double) throws -> Int { let p = try Pixels(XCTUnwrap(UIImage(systemName: n, variableValue: v, configuration: UIImage.SymbolConfiguration(pointSize: 60))).withTintColor(.black, renderingMode: .alwaysOriginal)); return stride(from: 3, to: p.bytes.count, by: 4).reduce(0) { $0 + Int(p.bytes[$1]) } }
+        let ring = try [0, 0.25, 0.5, 0.75, 1].map { try ink("star.circle", $0) }
+        XCTAssertEqual(ring, ring.sorted()); XCTAssertEqual(Set(ring).count, 5); XCTAssertEqual(try ink("star", 0), try ink("star", 1))
     }
 
     func testWhatHasGoneIsNotSeen() throws {
@@ -122,6 +127,64 @@ import XCTest
         XCTAssertGreaterThan(whole, 0)
         v.addSymbolEffect(.disappear, animated: false); XCTAssertEqual(ink(), 0)
         v.addSymbolEffect(.appear, animated: false); XCTAssertEqual(ink(), whole)
+    }
+
+    /// UIKit says it in small letters where it is what a button does, and SwiftUI has the same words with capitals.
+    func testWhatASymbolIsCalled() throws {
+        let called = ["trash": "trash", "plus.circle.fill": "add", "xmark": "Close", "person.crop.circle.badge.checkmark": "Person cropped in a circle with a checkmark badge", "questionmark.bubble": "Question mark in a speech bubble", "play.tv": "Play button on a TV",
+                      "circle.lefthalf.filled": "Circle with the left half filled", "10.arrow.trianglehead.clockwise": "Number ten with a clockwise triangle-headed arrow", "bolt.shield.fill": "Lightning bolt in a filled shield"]
+        for (n, words) in called {
+            XCTAssertEqual(UIImage(systemName: n)?.accessibilityLabel, words, n)
+            let s = UIHostingController(rootView: Image(systemName: n)), w = UIWindow.ofThePhone()
+            w.rootViewController = s; w.isHidden = false; w.layoutIfNeeded()
+            defer { w.isHidden = true }
+            XCTAssertEqual((s.view.accessibilityElements?.first as? NSObject)?.accessibilityLabel, words.localizedCapitalized, n)
+        }
+    }
+
+    /// Who asked for it is told when it is over, it looks as before then, and what was asked to go on goes on until it is taken away.
+    func testASymbolMovesAndComesToRest() async throws {
+        let w = UIWindow.ofThePhone(), v = UIImageView(image: try symbol("star.fill", 60))
+        v.sizeToFit(); w.addSubview(v); w.isHidden = false
+        defer { w.isHidden = true }
+        func look() -> [UInt8] { Pixels(UIGraphicsImageRenderer(size: v.bounds.size).image { _ in v.drawHierarchy(in: v.bounds, afterScreenUpdates: true) }).bytes }
+        let still = look()
+        let told = await withCheckedContinuation { c in
+            v.addSymbolEffect(.bounce) { c.resume(returning: $0.isFinished && $0.effect is BounceSymbolEffect && $0.sender as? UIImageView === v) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { XCTAssertNotEqual(look(), still) }
+        }
+        XCTAssertTrue(told)
+        XCTAssertEqual(look(), still)
+        v.addSymbolEffect(.scale.up, animated: false)
+        XCTAssertNotEqual(look(), still)
+        v.removeSymbolEffect(ofType: .scale, animated: false)
+        XCTAssertEqual(look(), still)
+        let circle = try symbol("circle.fill", 60)
+        _ = await withCheckedContinuation { c in v.setSymbolImage(circle, contentTransition: .replace) { c.resume(returning: $0.isFinished) } }
+        XCTAssertEqual(v.image, circle)
+        XCTAssertNotEqual(look(), still)
+    }
+
+    func testAPictureIsLinedUpByItsLineOfLetters() throws {
+        let i = try XCTUnwrap(UIImage(systemName: "person.crop.circle.badge.plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 30))), v = UIImageView(image: i), e = i.alignmentRectInsets
+        XCTAssertEqual(v.frame.size, i.size); XCTAssertEqual(v.alignmentRectInsets, e); XCTAssertEqual(e.left, 5, accuracy: 0.4)
+        XCTAssertEqual(v.intrinsicContentSize.width, i.size.width - e.left - e.right, accuracy: 0.01)
+        let s = UIStackView(arrangedSubviews: [v, UIImageView(image: UIImage(systemName: "star"))]); (s.axis, s.alignment) = (.vertical, .leading)
+        let box = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 200)); s.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(s)
+        NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 20), s.topAnchor.constraint(equalTo: box.topAnchor, constant: 20)])
+        box.layoutIfNeeded(); s.layoutIfNeeded()
+        XCTAssertEqual(v.convert(v.bounds, to: box).minX, 20 - e.left, accuracy: 0.01)
+    }
+    func testPicturesOfTheSameSymbolAreEqual() throws {
+        typealias C = UIImage.SymbolConfiguration
+        func star(_ c: C? = nil) -> UIImage { UIImage(systemName: "star", withConfiguration: c)! }
+        XCTAssertEqual(star(), star(.unspecified)); XCTAssertEqual(star(C(pointSize: 20)), star(C(pointSize: 20)))
+        XCTAssertNotEqual(star(), star(C(pointSize: 17))); XCTAssertNotEqual(star(), star(C(weight: .regular))); XCTAssertNotEqual(star(), star().withRenderingMode(.alwaysTemplate))
+        // A font says how bold it is, also when that is the usual.
+        XCTAssertEqual(star(C(pointSize: 17, weight: .bold).applying(C(font: .systemFont(ofSize: 17)))).size, star().size)
+        XCTAssertEqual(star().accessibilityLabel, "favorite"); XCTAssertEqual(star().accessibilityIdentifier, "star")
+        let c = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }.cgImage)
+        XCTAssertEqual(UIImage(cgImage: c), UIImage(cgImage: c)); XCTAssertNotEqual(UIImage(cgImage: c), UIImage(cgImage: c, scale: 2, orientation: .up))
     }
 
     // MARK: An app's own

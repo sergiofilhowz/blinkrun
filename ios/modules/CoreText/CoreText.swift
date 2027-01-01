@@ -34,8 +34,8 @@ public func CTFontCreateUIFontForLanguage(_ type: CTFontUIFontType, _ size: CGFl
 }
 public func CTFontCreateWithFontDescriptor(_ d: CTFontDescriptor, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?) -> CTFont { CTFont(d, size: size, matrix: matrix?.pointee ?? .identity) }
 public func CTFontCreateCopyWithAttributes(_ f: CTFont, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?, _ d: CTFontDescriptor?) -> CTFont { CTFont(d.map { f.descriptor.adding($0.attributes) } ?? f.descriptor, size: size == 0 ? f.size : size, matrix: matrix?.pointee ?? f.matrix) }
-public func CTFontCopyFontDescriptor(_ f: CTFont) -> CTFontDescriptor { f.descriptor }
-public func CTFontCopyAttribute(_ f: CTFont, _ key: CFString) -> CFTypeRef? { CTFontDescriptorCopyAttribute(f.descriptor, key) }
+public func CTFontCopyFontDescriptor(_ f: CTFont) -> CTFontDescriptor { f.descriptor.adding([kCTFontSizeAttribute: f.size]) }
+public func CTFontCopyAttribute(_ f: CTFont, _ key: CFString) -> CFTypeRef? { CTFontDescriptorCopyAttribute(CTFontCopyFontDescriptor(f), key) }
 public func CTFontCopyPostScriptName(_ f: CTFont) -> CFString { f.names.postScript as CFString }
 public func CTFontCopyFamilyName(_ f: CTFont) -> CFString { f.names.family as CFString }
 public func CTFontCopyFullName(_ f: CTFont) -> CFString { f.names.full as CFString }

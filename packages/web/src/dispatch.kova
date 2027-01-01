@@ -339,7 +339,12 @@ fn (p: mut Page)->call_listener(
         return
     }
     let target: Target = p.dom_events.at(event).current
-    let this: jsvm::Value = p->target_value(mut vm, target)
+    let this: jsvm::Value
+    if target.is_window() {
+        this = p.window_for(vm, callback)
+    } else {
+        this = p->target_value(mut vm, target)
+    }
     let argument: jsvm::Value = p->wrap_event(mut vm, event)
     let outer: u32 = p.current_event
     if !target.is_node() || p.dom.node(p.dom.root(target.handle)).kind != dom::NodeKind.ShadowRoot {
