@@ -2384,6 +2384,9 @@ static const uint8_t modules_UIKit_Controls_swift[] = {
 static const uint8_t modules_UIKit_Diffable_swift[] = {
 #embed "../../ios/modules/UIKit/Diffable.swift"
 };
+static const uint8_t modules_UIKit_DocumentPicker_swift[] = {
+#embed "../../ios/modules/UIKit/DocumentPicker.swift"
+};
 static const uint8_t modules_UIKit_DragFigure_swift[] = {
 #embed "../../ios/modules/UIKit/DragFigure.swift"
 };
@@ -2398,6 +2401,9 @@ static const uint8_t modules_UIKit_Dynamics_swift[] = {
 };
 static const uint8_t modules_UIKit_Events_swift[] = {
 #embed "../../ios/modules/UIKit/Events.swift"
+};
+static const uint8_t modules_UIKit_FilePages_swift[] = {
+#embed "../../ios/modules/UIKit/FilePages.swift"
 };
 static const uint8_t modules_UIKit_Fingers_swift[] = {
 #embed "../../ios/modules/UIKit/Fingers.swift"
@@ -3505,11 +3511,13 @@ static const struct {
     {"modules/UIKit/Controllers.swift", modules_UIKit_Controllers_swift, sizeof modules_UIKit_Controllers_swift},
     {"modules/UIKit/Controls.swift", modules_UIKit_Controls_swift, sizeof modules_UIKit_Controls_swift},
     {"modules/UIKit/Diffable.swift", modules_UIKit_Diffable_swift, sizeof modules_UIKit_Diffable_swift},
+    {"modules/UIKit/DocumentPicker.swift", modules_UIKit_DocumentPicker_swift, sizeof modules_UIKit_DocumentPicker_swift},
     {"modules/UIKit/DragFigure.swift", modules_UIKit_DragFigure_swift, sizeof modules_UIKit_DragFigure_swift},
     {"modules/UIKit/Dragging.swift", modules_UIKit_Dragging_swift, sizeof modules_UIKit_Dragging_swift},
     {"modules/UIKit/Drawing.swift", modules_UIKit_Drawing_swift, sizeof modules_UIKit_Drawing_swift},
     {"modules/UIKit/Dynamics.swift", modules_UIKit_Dynamics_swift, sizeof modules_UIKit_Dynamics_swift},
     {"modules/UIKit/Events.swift", modules_UIKit_Events_swift, sizeof modules_UIKit_Events_swift},
+    {"modules/UIKit/FilePages.swift", modules_UIKit_FilePages_swift, sizeof modules_UIKit_FilePages_swift},
     {"modules/UIKit/Fingers.swift", modules_UIKit_Fingers_swift, sizeof modules_UIKit_Fingers_swift},
     {"modules/UIKit/FlowLayout.swift", modules_UIKit_FlowLayout_swift, sizeof modules_UIKit_FlowLayout_swift},
     {"modules/UIKit/FontPicker.swift", modules_UIKit_FontPicker_swift, sizeof modules_UIKit_FontPicker_swift},

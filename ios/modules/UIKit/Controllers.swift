@@ -606,13 +606,3 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
     @_spi(Modules) public func add(_ f: UITextField) { textFields = (textFields ?? []) + [f] }
     open func addTextField(configurationHandler: ((UITextField) -> Void)? = nil) { let f = UITextField(); configurationHandler?(f); textFields = (textFields ?? []) + [f] }
 }
-@MainActor @preconcurrency public protocol UIDocumentPickerDelegate: NSObjectProtocol { func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt: [URL]); func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) }
-extension UIDocumentPickerDelegate { public func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt: [URL]) {}; public func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) {} }
-@MainActor @preconcurrency open class UIDocumentPickerViewController: UIViewController {
-    open weak var delegate: (any UIDocumentPickerDelegate)?
-    open var allowsMultipleSelection = false, shouldShowFileExtensions = false, directoryURL: URL?
-    public let types: [UTType], exported: [URL]
-    public init(forOpeningContentTypes: [UTType], asCopy: Bool = false) { (types, exported) = (forOpeningContentTypes, []); super.init(nibName: nil, bundle: nil) }
-    public init(forExporting: [URL], asCopy: Bool = false) { (types, exported) = ([], forExporting); super.init(nibName: nil, bundle: nil) }
-    public required init?(coder: NSCoder) { (types, exported) = ([], []); super.init(coder: coder) }
-}
