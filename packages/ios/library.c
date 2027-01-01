@@ -1808,6 +1808,9 @@ static const uint8_t modules_UIKit_Tabs_swift[] = {
 static const uint8_t modules_UIKit_Text_swift[] = {
 #embed "../../ios/modules/UIKit/Text.swift"
 };
+static const uint8_t modules_UIKit_TextChecker_swift[] = {
+#embed "../../ios/modules/UIKit/TextChecker.swift"
+};
 static const uint8_t modules_UIKit_TextDrag_swift[] = {
 #embed "../../ios/modules/UIKit/TextDrag.swift"
 };
@@ -2506,6 +2509,7 @@ static const struct {
     {"modules/UIKit/TableTold.swift", modules_UIKit_TableTold_swift, sizeof modules_UIKit_TableTold_swift},
     {"modules/UIKit/Tabs.swift", modules_UIKit_Tabs_swift, sizeof modules_UIKit_Tabs_swift},
     {"modules/UIKit/Text.swift", modules_UIKit_Text_swift, sizeof modules_UIKit_Text_swift},
+    {"modules/UIKit/TextChecker.swift", modules_UIKit_TextChecker_swift, sizeof modules_UIKit_TextChecker_swift},
     {"modules/UIKit/TextDrag.swift", modules_UIKit_TextDrag_swift, sizeof modules_UIKit_TextDrag_swift},
     {"modules/UIKit/TextDrop.swift", modules_UIKit_TextDrop_swift, sizeof modules_UIKit_TextDrop_swift},
     {"modules/UIKit/TextInput.swift", modules_UIKit_TextInput_swift, sizeof modules_UIKit_TextInput_swift},

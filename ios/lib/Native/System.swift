@@ -30,6 +30,12 @@ public func _languageBytes(_ name: String, _ part: Int) -> [UInt8] {
     let count = _language(name, part, 0, 0)
     return count == 0 ? [] : [UInt8](unsafeUninitializedCapacity: count) { b, n in n = _language(name, part, Int(bitPattern: b.baseAddress!), count) }
 }
+/// The words of English, a line each and sorted by their bytes; `!` ends one that isn't to be offered.
+@_native("rt.words") func _words(_ to: Int, _ room: Int) -> Int
+public func _wordsBytes() -> [UInt8] {
+    let count = _words(0, 0)
+    return count == 0 ? [] : [UInt8](unsafeUninitializedCapacity: count) { b, n in n = _words(Int(bitPattern: b.baseAddress!), count) }
+}
 @_native("rt.host") func _host(_ kind: Int, _ at: Int, _ count: Int) -> Int
 @_native("rt.host_take") func _hostTake(_ to: Int)
 @_native("rt.script") func _script(_ kind: Int, _ at: Int, _ count: Int) -> Int
