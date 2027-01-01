@@ -11,21 +11,29 @@ extension EnvironmentValues {
     public var purchase: PurchaseAction { PurchaseAction() }
 }
 
-private struct Hears { var start: ((Product) async -> Void)?, end: ((Product, Result<Product.PurchaseResult, any Error>) async -> Void)?, options: ((Product) -> Set<Product.PurchaseOption>)? }
+private struct Hears { var start: ((Product) async -> Void)?, end: ((Product, Result<Product.PurchaseResult, any Error>) async -> Void)?, options: ((Product) async -> Set<Product.PurchaseOption>)? }
 private struct HearsKey: EnvironmentKey { static let defaultValue = Hears() }
 private struct LookKey: EnvironmentKey { nonisolated(unsafe) static let defaultValue: any ProductViewStyle = AutomaticProductViewStyle() }
 private struct ButtonsKey: EnvironmentKey { static let defaultValue: [StoreButtonKind: Visibility] = [:] }
 private struct PlanIconKey: EnvironmentKey { static let defaultValue: ((Product, Product.SubscriptionInfo) -> AnyView)? = nil }
+/// What is said of a shop's looks
+private struct Dress {
+    var control: any SubscriptionStoreControlStyle = AutomaticSubscriptionStoreControlStyle(), label = SubscriptionStoreButtonLabel.automatic
+    var item: AnyShapeStyle?, shape: AnyShape?, ground: AnyShapeStyle?, policyInk: AnyShapeStyle?, policies: [SubscriptionStorePolicyKind: Policy] = [:], signsIn: (() -> Void)?, describes = true, borders = false
+    enum Policy { case url(URL), view(AnyView) }
+}
+private struct DressKey: EnvironmentKey { nonisolated(unsafe) static let defaultValue = Dress() }
 extension EnvironmentValues {
     fileprivate var hears: Hears { get { self[HearsKey.self] } set { self[HearsKey.self] = newValue } }
     fileprivate var goodLook: any ProductViewStyle { get { self[LookKey.self] } set { self[LookKey.self] = newValue } }
     fileprivate var shopButtons: [StoreButtonKind: Visibility] { get { self[ButtonsKey.self] } set { self[ButtonsKey.self] = newValue } }
+    fileprivate var dress: Dress { get { self[DressKey.self] } set { self[DressKey.self] = newValue } }
     fileprivate var planIcon: ((Product, Product.SubscriptionInfo) -> AnyView)? { get { self[PlanIconKey.self] } set { self[PlanIconKey.self] = newValue } }
 }
 @MainActor private func buy(_ p: Product, _ h: Hears) async {
     await h.start?(p)
     let r: Result<Product.PurchaseResult, any Error>
-    do { r = .success(try await p.purchase(options: h.options?(p) ?? [])) } catch { r = .failure(error) }
+    do { r = .success(try await p.purchase(options: await h.options?(p) ?? [])) } catch { r = .failure(error) }
     if let end = h.end { await end(p, r) } else if case .success(.success(let t)) = r { if case .verified(let t) = t { Shop.here.all.last { $0.id == t.id }.map { Shop.here.tell($0) } } }
 }
 
@@ -47,10 +55,11 @@ private struct Price: View {
 }
 private struct Row: View {
     let c: ProductViewStyleConfiguration, icon: CGFloat
+    @Environment(\.dress) private var dress
     var body: some View {
         switch c.state {
         case .loading: ProgressView().frame(maxWidth: .infinity)
-        case .success(let p): HStack(spacing: 12) { c.icon.frame(maxWidth: icon, maxHeight: icon); VStack(alignment: .leading, spacing: 2) { Text(verbatim: p.displayName).font(.headline); Text(verbatim: p.description).font(.subheadline).foregroundStyle(.secondary) }; Spacer(minLength: 0); Price(c: c) }
+        case .success(let p): HStack(spacing: 12) { c.icon.frame(maxWidth: icon, maxHeight: icon).overlay { if dress.borders { RoundedRectangle(cornerRadius: icon * 0.225, style: .continuous).strokeBorder(.quaternary, lineWidth: 1) } }; VStack(alignment: .leading, spacing: 2) { Text(verbatim: p.displayName).font(.headline); if dress.describes { Text(verbatim: p.description).font(.subheadline).foregroundStyle(.secondary) } }; Spacer(minLength: 0); Price(c: c) }
         default: Label("Product Unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
         }
     }
@@ -104,9 +113,24 @@ public struct StoreView<Icon: View, PlaceholderIcon: View>: View {
 }
 private struct Restore: View {
     let buttons: [StoreButtonKind: Visibility]
+    @Environment(\.dress) private var dress
     var body: some View {
         if buttons[.restorePurchases] == .visible { Button("Restore Purchases") { Task { try? await AppStore.sync() } } }
         if buttons[.redeemCode] == .visible { Button("Redeem Code") { unready("the sheet that takes a code") } }
+        if let signsIn = dress.signsIn, buttons[.signIn] != .hidden { Button("Already subscribed? Sign In") { signsIn() } }
+        if buttons[.policies] == .visible || !dress.policies.isEmpty && buttons[.policies] != .hidden {
+            HStack(spacing: 4) { Policy(kind: .termsOfService, name: "Terms of Service"); Text("and"); Policy(kind: .privacyPolicy, name: "Privacy Policy") }.font(.footnote).foregroundStyle(dress.policyInk ?? AnyShapeStyle(.secondary))
+        }
+    }
+    private struct Policy: View {
+        let kind: SubscriptionStorePolicyKind, name: LocalizedStringKey
+        @State private var shown = false
+        @Environment(\.dress) private var dress
+        @Environment(\.openURL) private var open
+        var body: some View {
+            Button(name) { switch dress.policies[kind] { case .url(let u): open(u); case .view: shown = true; case nil: _noted("the \(kind.name) of a shop has no place to go to") } }.buttonStyle(.plain).underline()
+                .sheet(isPresented: $shown) { if case .view(let v)? = dress.policies[kind] { v } }
+        }
     }
 }
 
@@ -114,6 +138,8 @@ private struct Restore: View {
 
 public struct SubscriptionStoreView<Content: View>: View {
     private let group: String?, ids: [String], words: Content?
+    private var relations = Product.SubscriptionRelationship.all
+    @Environment(\.dress) private var dress
     @State private var goods: [Product] = []
     @State private var chosen: String?
     @State private var has: String?
@@ -121,9 +147,14 @@ public struct SubscriptionStoreView<Content: View>: View {
     @Environment(\.hears) private var hears
     @Environment(\.planIcon) private var icon
     @Environment(\.dismiss) private var dismiss
-    private var sold: [Product] { goods.sorted { $0.subscription?.groupLevel ?? 0 != $1.subscription?.groupLevel ?? 0 ? $0.subscription?.groupLevel ?? 0 < $1.subscription?.groupLevel ?? 0 : $0.price < $1.price } }
-    public init(groupID: String, visibleRelationships: Product.SubscriptionRelationship = .all, @ViewBuilder marketingContent: () -> Content) { (group, ids, words) = (groupID, [], marketingContent()) }
-    public init(groupID: String, visibleRelationships: Product.SubscriptionRelationship = .all) where Content == EmptyView { (group, ids, words) = (groupID, [], nil) }
+    /// Who has a plan may be shown only what is above it, below it or beside it.
+    private func isShown(_ p: Product) -> Bool {
+        guard let own = goods.first(where: { $0.id == has })?.subscription, let it = p.subscription else { return true }
+        return relations.contains(p.id == has ? .current : it.groupLevel < own.groupLevel ? .upgrade : it.groupLevel > own.groupLevel ? .downgrade : .crossgrade)
+    }
+    private var sold: [Product] { goods.filter(isShown).sorted { $0.subscription?.groupLevel ?? 0 != $1.subscription?.groupLevel ?? 0 ? $0.subscription?.groupLevel ?? 0 < $1.subscription?.groupLevel ?? 0 : $0.price < $1.price } }
+    public init(groupID: String, visibleRelationships: Product.SubscriptionRelationship = .all, @ViewBuilder marketingContent: () -> Content) { (group, ids, words, relations) = (groupID, [], marketingContent(), visibleRelationships) }
+    public init(groupID: String, visibleRelationships: Product.SubscriptionRelationship = .all) where Content == EmptyView { (group, ids, words, relations) = (groupID, [], nil, visibleRelationships) }
     public init(productIDs: some Collection<Product.ID>, @ViewBuilder marketingContent: () -> Content) { (group, ids, words) = (nil, Array(productIDs), marketingContent()) }
     public init(productIDs: some Collection<Product.ID>) where Content == EmptyView { (group, ids, words) = (nil, Array(productIDs), nil) }
     public init(subscriptions: some Collection<Product>, @ViewBuilder marketingContent: () -> Content) { (group, ids, words) = (nil, subscriptions.map(\.id), marketingContent()) }
@@ -131,31 +162,49 @@ public struct SubscriptionStoreView<Content: View>: View {
     public var body: some View {
         VStack(spacing: 16) {
             ScrollView { if let words { words.padding(.top) } else { Text(verbatim: goods.first?.subscription?.groupDisplayName ?? "").font(.title.bold()).padding(.top, 40) } }
-            VStack(spacing: 8) { ForEach(sold) { plan($0) } }
-            if let p = goods.first(where: { $0.id == chosen }) {
-                Button { Task { await buy(p, hears); await reads() } } label: { Text(has == p.id ? "Subscribed" : "Subscribe").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(has == p.id)
-                Text("Auto-renews for \(p.displayPrice)/\(p.subscription?.subscriptionPeriod.formatted().replacingOccurrences(of: "1 ", with: "") ?? "") until canceled.").font(.footnote).foregroundStyle(.secondary)
+            Group {
+                if dress.control is ButtonsSubscriptionStoreControlStyle {
+                    VStack(spacing: 8) { ForEach(sold) { buys($0, dress.label == .automatic ? .multiline : dress.label) } }
+                } else {
+                    VStack(spacing: 8) { ForEach(sold) { plan($0) } }
+                    if let p = goods.first(where: { $0.id == chosen }) {
+                        buys(p, dress.label)
+                        Text("Auto-renews for \(pace(p)) until canceled.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
             }
             Restore(buttons: buttons)
-        }.padding()
+        }.padding().background { if let g = dress.ground { Rectangle().fill(g).ignoresSafeArea() } }
             .overlay(alignment: .topTrailing) { if buttons[.cancellation] == .visible { Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).padding() } }
             .task { goods = Shop.here.goods.filter { g in group.map { $0 == g.subscription?.subscriptionGroupID } ?? ids.contains(g.id) }; await reads(); if chosen == nil { chosen = has ?? sold.first?.id } }
+    }
+    private func pace(_ p: Product) -> String { p.displayPrice + "/" + (p.subscription?.subscriptionPeriod.formatted().replacingOccurrences(of: "1 ", with: "") ?? "") }
+    private func buys(_ p: Product, _ l: SubscriptionStoreButtonLabel) -> some View {
+        Button { Task { await buy(p, hears); await reads() } } label: {
+            Group {
+                if has == p.id { Text("Subscribed") }
+                else if l == .price { Text(verbatim: pace(p)) }
+                else if l == .displayName { Text(verbatim: p.displayName) }
+                else if l == .multiline { VStack(spacing: 0) { Text(verbatim: p.displayName); Text(verbatim: pace(p)).font(.footnote) } }
+                else { Text("Subscribe") }
+            }.frame(maxWidth: .infinity)
+        }.buttonStyle(.borderedProminent).controlSize(.large).disabled(has == p.id)
     }
     private func plan(_ p: Product) -> some View {
         Button { chosen = p.id } label: {
             HStack(spacing: 12) {
                 if let icon, let s = p.subscription { icon(p, s) }
-                VStack(alignment: .leading, spacing: 2) { Text(verbatim: p.displayName).font(.headline); Text(verbatim: p.displayPrice + "/" + (p.subscription?.subscriptionPeriod.formatted().replacingOccurrences(of: "1 ", with: "") ?? "")).font(.subheadline); Text(verbatim: p.description).font(.footnote).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 2) { Text(verbatim: p.displayName).font(.headline); Text(verbatim: pace(p)).font(.subheadline); if dress.describes { Text(verbatim: p.description).font(.footnote).foregroundStyle(.secondary) } }
                 Spacer(minLength: 0)
                 Image(systemName: chosen == p.id ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen == p.id ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-            }.padding().background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 16))
+            }.padding().background(dress.item ?? AnyShapeStyle(.quaternary.opacity(0.5)), in: dress.shape ?? AnyShape(.rect(cornerRadius: 16)))
         }.buttonStyle(.plain).accessibilityAddTraits(chosen == p.id ? .isSelected : [])
     }
     private func reads() async { has = Shop.here.holds.last { s in goods.contains { $0.id == s.product } }?.product }
 }
 extension Product { public struct SubscriptionRelationship: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let current = Self(rawValue: 1), upgrade = Self(rawValue: 2), downgrade = Self(rawValue: 4), crossgrade = Self(rawValue: 8), all: Self = [.current, .upgrade, .downgrade, .crossgrade] } }
 public struct StoreButtonKind: Hashable, Sendable { let name: String; public static let automatic = Self(name: "automatic"), cancellation = Self(name: "cancellation"), policies = Self(name: "policies"), redeemCode = Self(name: "redeemCode"), restorePurchases = Self(name: "restorePurchases"), signIn = Self(name: "signIn") }
-public struct SubscriptionStoreButtonLabel: Sendable { public static let automatic = Self(), action = Self(), displayName = Self(), multiline = Self(), price = Self(), singleLine = Self() }
+public struct SubscriptionStoreButtonLabel: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), action = Self(own: 1), displayName = Self(own: 2), multiline = Self(own: 3), price = Self(own: 4), singleLine = Self(own: 5) }
 public struct SubscriptionStorePolicyKind: Hashable, Sendable { let name: String; public static let privacyPolicy = Self(name: "privacy"), termsOfService = Self(name: "terms") }
 @MainActor @preconcurrency public protocol SubscriptionStoreControlStyle {}
 public struct AutomaticSubscriptionStoreControlStyle: SubscriptionStoreControlStyle { public nonisolated init() {} }
@@ -182,20 +231,20 @@ extension View {
     public nonisolated func productViewStyle(_ s: some ProductViewStyle) -> some View { environment(\.goodLook, s) }
     public nonisolated func onInAppPurchaseStart(perform f: ((Product) async -> Void)?) -> some View { transformEnvironment(\.hears) { $0.start = f } }
     public nonisolated func onInAppPurchaseCompletion(perform f: ((Product, Result<Product.PurchaseResult, any Error>) async -> Void)?) -> some View { transformEnvironment(\.hears) { $0.end = f } }
-    public nonisolated func inAppPurchaseOptions(_ f: ((Product) async -> Set<Product.PurchaseOption>)?) -> some View { self }
+    public nonisolated func inAppPurchaseOptions(_ f: ((Product) async -> Set<Product.PurchaseOption>)?) -> some View { transformEnvironment(\.hears) { $0.options = f } }
     public nonisolated func storeButton(_ v: Visibility, for k: StoreButtonKind...) -> some View { transformEnvironment(\.shopButtons) { for one in k { $0[one] = v } } }
     public nonisolated func subscriptionStoreControlIcon(@ViewBuilder icon f: @escaping (Product, Product.SubscriptionInfo) -> some View) -> some View { environment(\.planIcon) { AnyView(f($0, $1)) } }
-    public nonisolated func subscriptionStoreControlStyle(_ s: some SubscriptionStoreControlStyle) -> some View { self }
-    public nonisolated func subscriptionStoreButtonLabel(_ l: SubscriptionStoreButtonLabel) -> some View { self }
-    public nonisolated func subscriptionStorePickerItemBackground(_ s: some ShapeStyle) -> some View { self }
-    public nonisolated func subscriptionStorePickerItemBackground(_ s: some ShapeStyle, in: some Shape) -> some View { self }
-    public nonisolated func subscriptionStoreControlBackground(_ s: some ShapeStyle) -> some View { self }
-    public nonisolated func subscriptionStorePolicyDestination(url: URL, for k: SubscriptionStorePolicyKind) -> some View { self }
-    public nonisolated func subscriptionStorePolicyDestination(for k: SubscriptionStorePolicyKind, @ViewBuilder destination: () -> some View) -> some View { self }
-    public nonisolated func subscriptionStorePolicyForegroundStyle(_ s: some ShapeStyle) -> some View { self }
-    public nonisolated func subscriptionStoreSignInAction(_ f: (() -> Void)?) -> some View { self }
-    public nonisolated func productDescription(_ v: Visibility) -> some View { self }
-    public nonisolated func productIconBorder() -> some View { self }
+    public nonisolated func subscriptionStoreControlStyle(_ s: some SubscriptionStoreControlStyle) -> some View { transformEnvironment(\.dress) { $0.control = s } }
+    public nonisolated func subscriptionStoreButtonLabel(_ l: SubscriptionStoreButtonLabel) -> some View { transformEnvironment(\.dress) { $0.label = l } }
+    public nonisolated func subscriptionStorePickerItemBackground(_ s: some ShapeStyle) -> some View { transformEnvironment(\.dress) { $0.item = AnyShapeStyle(s) } }
+    public nonisolated func subscriptionStorePickerItemBackground(_ s: some ShapeStyle, in f: some Shape) -> some View { transformEnvironment(\.dress) { $0.item = AnyShapeStyle(s); $0.shape = AnyShape(f) } }
+    public nonisolated func subscriptionStoreControlBackground(_ s: some ShapeStyle) -> some View { transformEnvironment(\.dress) { $0.ground = AnyShapeStyle(s) } }
+    public nonisolated func subscriptionStorePolicyDestination(url: URL, for k: SubscriptionStorePolicyKind) -> some View { transformEnvironment(\.dress) { $0.policies[k] = .url(url) } }
+    public nonisolated func subscriptionStorePolicyDestination(for k: SubscriptionStorePolicyKind, @ViewBuilder destination: () -> some View) -> some View { let v = AnyView(destination()); return transformEnvironment(\.dress) { $0.policies[k] = .view(v) } }
+    public nonisolated func subscriptionStorePolicyForegroundStyle(_ s: some ShapeStyle) -> some View { transformEnvironment(\.dress) { $0.policyInk = AnyShapeStyle(s) } }
+    public nonisolated func subscriptionStoreSignInAction(_ f: (() -> Void)?) -> some View { transformEnvironment(\.dress) { $0.signsIn = f } }
+    public nonisolated func productDescription(_ v: Visibility) -> some View { transformEnvironment(\.dress) { $0.describes = v != .hidden } }
+    public nonisolated func productIconBorder() -> some View { transformEnvironment(\.dress) { $0.borders = true } }
     public nonisolated func subscriptionStatusTask(for group: String, priority: TaskPriority = .medium, action: @escaping (EntitlementTaskState<[Product.SubscriptionInfo.Status]>) async -> Void) -> some View {
         task(id: group, priority: priority) { await action(.loading); await action(.success((try? await Product.SubscriptionInfo.status(for: group)) ?? [])); for await s in Product.SubscriptionInfo.Status.updates where s.transaction.unsafePayloadValue.subscriptionGroupID == group { await action(.success([s])) } }
     }
@@ -209,7 +258,7 @@ extension View {
     public nonisolated func manageSubscriptionsSheet(isPresented b: Binding<Bool>, subscriptionGroupID: String) -> some View { asks(b, "the sheet with the subscriptions") }
     public nonisolated func refundRequestSheet(for: Transaction.ID, isPresented b: Binding<Bool>, onDismiss: ((Result<Transaction.RefundRequestStatus, Transaction.RefundRequestError>) -> Void)? = nil) -> some View { asks(b, "the sheet that asks for money back") }
     public nonisolated func offerCodeRedemption(isPresented b: Binding<Bool>, onCompletion: @escaping (Result<Void, any Error>) -> Void = { _ in }) -> some View { asks(b, "the sheet that takes a code") }
-    public nonisolated func appStoreOverlay(isPresented: Binding<Bool>, configuration: @escaping () -> SKOverlay.Configuration) -> some View { self }
+    public nonisolated func appStoreOverlay(isPresented: Binding<Bool>, configuration: @escaping () -> SKOverlay.Configuration) -> some View { onChange(of: isPresented.wrappedValue, initial: true) { _, now in if now { _noted("the App Store's card of another app isn't shown") } } }
 }
 /// What the shop itself would say to somebody: that a price goes up, that a card was refused. It says nothing here.
 public struct Message: Hashable, Sendable {
