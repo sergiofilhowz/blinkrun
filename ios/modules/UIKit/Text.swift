@@ -388,14 +388,14 @@ extension NSLayoutManagerDelegate {
     open var allowsNonContiguousLayout = false, showsInvisibleCharacters = false, showsControlCharacters = false, usesDefaultHyphenation = false, limitsLayoutForSuspiciousContents = false
     open var hasNonContiguousLayout: Bool { false }
     @MainActor public override init() { super.init() }
-    /// Words go on into the next container where one is full; that isn't here, and a second one that is asked for anything says so.
+    /// Words go on into the next container where one is full.
     open func addTextContainer(_ c: NSTextContainer) { textContainers.append(c); c.layoutManager = self; laid = nil }
     open func insertTextContainer(_ c: NSTextContainer, at i: Int) { textContainers.insert(c, at: i); c.layoutManager = self; laid = nil }
     open func removeTextContainer(at i: Int) { textContainers.remove(at: i).layoutManager = nil; laid = nil }
     open func textContainerChangedGeometry(_ c: NSTextContainer) { laid = nil }
     /// A container of the newer text layout, which isn't told of this one.
     func adopt(_ c: NSTextContainer?) { textContainers = c.map { [$0] } ?? [] }
-    // MARK: The lines. A glyph for each UTF-16 unit, and one container.
+    // MARK: The lines. A glyph for each UTF-16 unit.
 
     /// What no line has to do with: how letters look only as long as somebody says so, and paragraphs that aren't shown.
     var overlay: [(range: NSRange, a: [NSAttributedString.Key: Any])] = [] { didSet { painted = nil } }
@@ -410,7 +410,7 @@ extension NSLayoutManagerDelegate {
         return all
     }
     /// `tops` is where the letters of each line begin, under what a paragraph keeps free over it.
-    private struct Laid { var text: TextLines, rects: [CGRect] = [], used: [CGRect] = [], bases: [CGFloat] = [], tops: [CGFloat] = [], size: CGSize, whole = CGRect.zero, count: Int }
+    private struct Laid { var text: TextLines, rects: [CGRect] = [], used: [CGRect] = [], bases: [CGFloat] = [], tops: [CGFloat] = [], sizes: [CGSize], whole: [CGRect] = [], count: Int }
     private var laid: Laid?, properties: [GlyphProperty]?
     /// Around shapes, whether a paragraph begins under the one before it, as in the newer of Apple's two ways to lay out text.
     var startsParagraphsApart = false
@@ -425,10 +425,21 @@ extension NSLayoutManagerDelegate {
     var before: (() -> Void)?
     private var lines: Laid {
         before?()
-        let size = textContainers.first?.size ?? .zero
-        if let laid, laid.size == size { return laid }
-        guard let c = textContainers.first else { return Laid(text: NSAttributedString().lines(), size: .zero, count: 0) }
-        let storage = textStorage ?? NSTextStorage(), pad = c.lineFragmentPadding, endless = size.width <= 0 || size.width > 1e6, count = storage.length
+        let sizes = textContainers.map(\.size)
+        if let laid, laid.sizes == sizes { return laid }
+        guard let c = textContainers.first else { return Laid(text: NSAttributedString().lines(), sizes: [], count: 0) }
+        func isEndless(_ c: NSTextContainer) -> Bool { c.size.width <= 0 || c.size.width > 1e6 }
+        let size = c.size, storage = textStorage ?? NSTextStorage(), pad = c.lineFragmentPadding, endless = isEndless(c), count = storage.length
+        func around(_ c: NSTextContainer) -> ((CGFloat, CGFloat) -> (top: CGFloat, spaces: [TextLines.Space]))? {
+            if c.exclusionPaths.isEmpty { return nil }
+            let shapes = c.exclusionPaths.map { Obstacle($0.cgPath, evenOdd: $0.usesEvenOddFillRule) }
+            return { c.around(shapes, $0, $1, isEndless(c) ? 1e7 : c.size.width) }
+        }
+        // Only the old layout leaves out what a container has no more room for.
+        let isPaged = !startsParagraphsApart && (textContainers.count > 1 || size.height > 0 && size.height < 1e6)
+        let pages = !isPaged ? [] : textContainers.map { c in
+            TextLines.Page(width: isEndless(c) ? .infinity : max(0, c.size.width - 2 * c.lineFragmentPadding), height: c.size.height > 0 ? c.size.height : .infinity, pad: c.lineFragmentPadding, lines: c.maximumNumberOfLines, cutting: c.lineBreakMode, around: around(c))
+        }
         let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .bare, hidden: hidden(storage)) { way in
             (way.sides, way.isNewer, way.usualHyphens) = (writes && startsParagraphsApart, startsParagraphsApart, usesDefaultHyphenation ? 1 : 0)
             (way.isOlder, way.asLettersAre, way.leading) = (!startsParagraphsApart, !writes, usesFontLeading ? .all : .none)
@@ -446,29 +457,29 @@ extension NSLayoutManagerDelegate {
                 }
             }
             if let mayEnd { way.mayEnd = mayEnd }
-            if c.exclusionPaths.isEmpty { return }
-            let shapes = c.exclusionPaths.map { Obstacle($0.cgPath, evenOdd: $0.usesEvenOddFillRule) }
-            (way.pad, way.sharesRows) = (pad, !startsParagraphsApart)
-            way.around = { c.around(shapes, $0, $1, endless ? 1e7 : size.width) }
+            way.pages = pages
+            if textContainers.contains(where: { !$0.exclusionPaths.isEmpty }) { (way.pad, way.sharesRows, way.around) = (pad, !startsParagraphsApart, around(c)) }
         }
-        var out = Laid(text: text, size: size, whole: .null, count: count), down: CGFloat = 0, end: CGFloat = 0
+        var out = Laid(text: text, sizes: sizes, whole: textContainers.map { _ in .null }, count: count), down: CGFloat = 0, end: CGFloat = 0
         for (i, line) in text.lines.enumerated() {
-            let more = i + 1 < text.lines.count && (line.space == nil || text.lines.last!.top > line.top), top = line.space == nil ? end : line.top
+            let c = textContainers[line.page], size = c.size, pad = c.lineFragmentPadding, endless = isEndless(c)
+            if i > 0, text.lines[i - 1].page != line.page { (down, end) = (0, 0) }
+            let more = i + 1 < text.lines.count && text.lines[i + 1].page == line.page && (line.space == nil || text.lines.last!.top > line.top), top = line.space == nil ? end : line.top
             end = line.top + line.height + (more ? line.gap : 0)
             var rect = CGRect(x: 0, y: top + down, width: endless ? text.size.width + 2 * pad : size.width, height: end - top)
             if let s = line.space { (rect.origin.x, rect.size.width) = (s.from, s.to - s.from) }
             // What is free over a paragraph and under it isn't used.
             var used = CGRect(x: line.x, y: line.top + down, width: line.space == nil ? line.full + 2 * pad : min(line.full + 2 * pad, rect.maxX - line.x), height: end - line.top - (more ? line.after : 0)), base = line.baseline - top
             let was = rect.height
-            if let delegate, !line.range.isEmpty { laid = Laid(text: text, size: size, count: count); _ = delegate.layoutManager(self, shouldSetLineFragmentRect: &rect, lineFragmentUsedRect: &used, baselineOffset: &base, in: c, forGlyphRange: NSRange(line.range)) }
+            if let delegate, !line.range.isEmpty { laid = Laid(text: text, sizes: sizes, count: count); _ = delegate.layoutManager(self, shouldSetLineFragmentRect: &rect, lineFragmentUsedRect: &used, baselineOffset: &base, in: c, forGlyphRange: NSRange(line.range)) }
             if folds.contains(where: { NSLocationInRange(line.range.lowerBound, $0) }) { rect.size.height = 0; used.size.height = 0 }
             out.tops.append(line.top + down)
             down += rect.height - was
             out.rects.append(rect); out.used.append(used); out.bases.append(base)
-            out.whole = out.whole.union(used)
+            out.whole[line.page] = out.whole[line.page].union(used)
         }
         laid = out
-        delegate?.layoutManager(self, didCompleteLayoutFor: c, atEnd: true)
+        if let delegate { for (i, c) in textContainers.enumerated() where !isPaged || i == 0 || text.lines.contains(where: { $0.page == i }) { delegate.layoutManager(self, didCompleteLayoutFor: c, atEnd: text.unlaid == count && text.lines.last?.page ?? 0 <= i) } }
         return out
     }
     /// Whether the newer text layout's delegate lets a line end before a letter, with a hyphen or without.
@@ -543,14 +554,21 @@ extension NSLayoutManagerDelegate {
         while low < high { let mid = (low + high + 1) / 2; if l.text.lines[mid].range.lowerBound <= i { low = mid } else { high = mid - 1 } }
         return max(0, low)
     }
-    private func line(at y: CGFloat, _ l: Laid) -> Int {
-        var (low, high) = (0, l.rects.count - 1)
+    private func line(at y: CGFloat, _ l: Laid, _ of: Range<Int>) -> Int {
+        var (low, high) = (of.lowerBound, of.upperBound - 1)
         while low < high { let mid = (low + high) / 2; if l.rects[mid].maxY > y { high = mid } else { low = mid + 1 } }
         return max(0, low)
     }
     private var pad: CGFloat { textContainers.first?.lineFragmentPadding ?? 0 }
+    private func pad(_ n: Int, _ l: Laid) -> CGFloat { textContainers[l.text.lines[n].page].lineFragmentPadding }
+    /// The lines that a container has. One that isn't said is the first.
+    private func own(_ c: NSTextContainer?, _ l: Laid) -> Range<Int> {
+        guard textContainers.count > 1, let c, let page = textContainers.firstIndex(where: { $0 === c }) else { return 0..<(l.text.lines.firstIndex { $0.page > 0 } ?? l.text.lines.count) }
+        let from = l.text.lines.firstIndex { $0.page == page } ?? l.text.lines.count
+        return from..<(l.text.lines[from...].firstIndex { $0.page != page } ?? l.text.lines.count)
+    }
     /// Where the letter at `i` starts, across the container: its right end if it is read from there.
-    func pen(_ i: Int) -> CGFloat { let l = lines; guard !l.rects.isEmpty else { return pad }; let one = l.text.lines[line(of: i, l)]; return pad + one.x + l.text.caret(whole(i), in: one) }
+    func pen(_ i: Int) -> CGFloat { let l = lines; guard !l.rects.isEmpty else { return pad }; let n = line(of: i, l), one = l.text.lines[n]; return pad(n, l) + one.x + l.text.caret(whole(i), in: one) }
     /// In the newer layout a place in the middle of a letter is where that begins.
     private func whole(_ i: Int) -> Int {
         let s = (textStorage?.string ?? "") as NSString
@@ -568,10 +586,10 @@ extension NSLayoutManagerDelegate {
         return CGRect(x: pen(i), y: l.rects[n].minY + l.bases[n] - one.ascent, width: 2, height: one.ascent + one.descent)
     }
     /// The place between two letters that is closest to a point.
-    func place(_ p: CGPoint) -> Int {
-        let l = lines
-        guard !l.rects.isEmpty else { return 0 }
-        let one = l.text.lines[line(at: p.y, l)], x = p.x - pad - one.x
+    func place(_ p: CGPoint, in c: NSTextContainer? = nil) -> Int {
+        let l = lines, some = own(c, l)
+        guard !some.isEmpty else { return l.rects.isEmpty ? 0 : l.text.unlaid }
+        let n = line(at: p.y, l, some), one = l.text.lines[n], x = p.x - pad(n, l) - one.x
         var i = one.range.lowerBound, best = i, far = abs(l.text.caret(i, in: one) - x)
         // Beside the line it is where the line begins or ends.
         if let ways = l.text.ways, !one.range.isEmpty, x < 0 || x > one.width { let end = one.range.upperBound; return (x < 0) == (ways.level(ofParagraphAt: i) & 1 == 1) ? ends(end - 1) ? end - 1 : end : i }
@@ -581,7 +599,7 @@ extension NSLayoutManagerDelegate {
     /// Where a line ends that a point is past the end of.
     func end(before p: CGPoint) -> Int? {
         let l = lines
-        guard !l.rects.isEmpty, case let n = line(at: p.y, l), case let r = l.text.lines[n].range, !r.isEmpty, !isLeftward(paragraphAt: r.lowerBound), p.x > l.used[n].maxX - pad else { return nil }
+        guard !l.rects.isEmpty, case let n = line(at: p.y, l, own(nil, l)), case let r = l.text.lines[n].range, !r.isEmpty, !isLeftward(paragraphAt: r.lowerBound), p.x > l.used[n].maxX - pad(n, l) else { return nil }
         return ends(r.upperBound - 1) ? place(p) : r.upperBound
     }
     private func ends(_ i: Int) -> Bool { let s = (textStorage?.string ?? "") as NSString; return i < s.length && (s.character(at: i) == 10 || s.character(at: i) == 13) }
@@ -598,28 +616,33 @@ extension NSLayoutManagerDelegate {
     private var extra: Int? { let l = lines; return l.text.lines.last.flatMap { $0.range.isEmpty && !l.text.truncated ? l.rects.count - 1 : nil } }
     open var extraLineFragmentRect: CGRect { extra.map { lines.rects[$0] } ?? .zero }
     open var extraLineFragmentUsedRect: CGRect { extra.map { lines.used[$0] } ?? .zero }
-    open var extraLineFragmentTextContainer: NSTextContainer? { extra == nil ? nil : textContainers.first }
+    open var extraLineFragmentTextContainer: NSTextContainer? { extra.map { textContainers[lines.text.lines[$0].page] } }
     open func setExtraLineFragmentRect(_ r: CGRect, usedRect: CGRect, textContainer: NSTextContainer) { _ = lines; if let extra { laid?.rects[extra] = r; laid?.used[extra] = usedRect } }
     open func propertyForGlyph(at i: Int) -> GlyphProperty { _ = lines; if let properties, properties.indices.contains(i) { return properties[i] }; let u = ((textStorage?.string ?? "") as NSString).character(at: i); return u == 0x20 ? .elastic : u < 0x20 ? .controlCharacter : [] }
-    open func usedRect(for c: NSTextContainer) -> CGRect { let w = lines.whole; return w.isNull ? .zero : w }
-    open func glyphRange(for: NSTextContainer) -> NSRange { NSRange(location: 0, length: lines.count) }
+    open func usedRect(for c: NSTextContainer) -> CGRect { let w = lines.whole; return textContainers.firstIndex { $0 === c }.map { w[$0].isNull ? .zero : w[$0] } ?? .zero }
+    open func glyphRange(for c: NSTextContainer) -> NSRange {
+        let l = lines, some = own(c, l)
+        return some.isEmpty ? NSRange(location: l.rects.isEmpty ? 0 : l.text.unlaid, length: 0) : NSRange(l.text.lines[some.lowerBound].range.lowerBound..<l.text.lines[some.upperBound - 1].range.upperBound)
+    }
     open func glyphRange(forCharacterRange r: NSRange, actualCharacterRange a: NSRangePointer?) -> NSRange { a?.pointee = r; return r }
     open func characterRange(forGlyphRange r: NSRange, actualGlyphRange a: NSRangePointer?) -> NSRange { a?.pointee = r; return r }
-    open func glyphRange(forBoundingRect r: CGRect, in: NSTextContainer) -> NSRange {
+    open func glyphRange(forBoundingRect r: CGRect, in c: NSTextContainer) -> NSRange {
         let l = lines
-        guard !l.rects.isEmpty, l.count > 0, r.maxY > 0, r.minY < l.rects.last!.maxY else { return NSRange(location: 0, length: 0) }
-        var end = line(at: max(r.minY, r.maxY - 0.001), l)
-        while end + 1 < l.rects.count, l.rects[end + 1].minY == l.rects[end].minY { end += 1 }
-        let a = l.text.lines[line(at: r.minY, l)].range.lowerBound, b = l.text.lines[end].range.upperBound
+        let some = own(c, l)
+        guard !some.isEmpty, l.count > 0, r.maxY > 0, r.minY < l.rects[some.upperBound - 1].maxY else { return NSRange(location: 0, length: 0) }
+        var end = line(at: max(r.minY, r.maxY - 0.001), l, some)
+        while end + 1 < some.upperBound, l.rects[end + 1].minY == l.rects[end].minY { end += 1 }
+        let a = l.text.lines[line(at: r.minY, l, some)].range.lowerBound, b = l.text.lines[end].range.upperBound
         return NSRange(location: a, length: b - a)
     }
     open func glyphRange(forBoundingRectWithoutAdditionalLayout r: CGRect, in c: NSTextContainer) -> NSRange { glyphRange(forBoundingRect: r, in: c) }
     /// A piece for each line that the range is in.
-    private func pieces(_ r: NSRange, toTheEdge: Bool, to end: CGFloat? = nil) -> [CGRect] {
-        let l = lines
-        guard !l.rects.isEmpty else { return [] }
+    private func pieces(_ r: NSRange, toTheEdge: Bool, to end: CGFloat? = nil, in c: NSTextContainer? = nil) -> [CGRect] {
+        let l = lines, some = c.map { own($0, l) } ?? l.rects.indices
+        guard !some.isEmpty, r.location < l.text.unlaid || l.text.unlaid == l.count else { return [] }
         return (line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - 1), l)).flatMap { n -> [CGRect] in
-            let one = l.text.lines[n], from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r)), x = pen(from), onward = toTheEdge && to == one.range.upperBound && (end != nil || NSMaxRange(r) > to || to > from && ends(to - 1))
+            guard some.contains(n) else { return [] }
+            let pad = pad(n, l), one = l.text.lines[n], from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r)), x = pen(from), onward = toTheEdge && to == one.range.upperBound && (end != nil || NSMaxRange(r) > to || to > from && ends(to - 1))
             if let ways = l.text.ways, from < to {
                 // Words of both kinds are in parts, and those that touch are one.
                 var all = l.text.parts(from..<to).map { (from: pad + one.x + $0.from, to: pad + one.x + $0.to) }.sorted { $0.from < $1.from }
@@ -634,23 +657,24 @@ extension NSLayoutManagerDelegate {
             return [CGRect(x: x, y: l.rects[n].minY, width: max(0, end - x), height: l.rects[n].height)]
         }
     }
-    open func boundingRect(forGlyphRange r: NSRange, in: NSTextContainer) -> CGRect { let all = pieces(r, toTheEdge: false); return all.dropFirst().reduce(all.first ?? .zero) { $0.union($1) } }
-    open func enumerateEnclosingRects(forGlyphRange r: NSRange, withinSelectedGlyphRange: NSRange, in: NSTextContainer, using f: @escaping (CGRect, UnsafeMutablePointer<ObjCBool>) -> Void) { var stop = ObjCBool(false); for one in pieces(r, toTheEdge: true) { f(one, &stop); if stop.boolValue { return } } }
-    open func lineFragmentRect(forGlyphAt i: Int, effectiveRange r: NSRangePointer?) -> CGRect { let l = lines; guard !l.rects.isEmpty else { return .zero }; let n = line(of: i, l); r?.pointee = NSRange(l.text.lines[n].range); return l.rects[n] }
+    open func boundingRect(forGlyphRange r: NSRange, in c: NSTextContainer) -> CGRect { let all = pieces(r, toTheEdge: false, in: c); return all.dropFirst().reduce(all.first ?? .zero) { $0.union($1) } }
+    open func enumerateEnclosingRects(forGlyphRange r: NSRange, withinSelectedGlyphRange: NSRange, in c: NSTextContainer, using f: @escaping (CGRect, UnsafeMutablePointer<ObjCBool>) -> Void) { var stop = ObjCBool(false); for one in pieces(r, toTheEdge: true, in: c) { f(one, &stop); if stop.boolValue { return } } }
+    open func lineFragmentRect(forGlyphAt i: Int, effectiveRange r: NSRangePointer?) -> CGRect { let l = lines; guard !l.rects.isEmpty, i < l.text.unlaid || l.text.unlaid == l.count else { return .zero }; let n = line(of: i, l); r?.pointee = NSRange(l.text.lines[n].range); return l.rects[n] }
     open func lineFragmentRect(forGlyphAt i: Int, effectiveRange r: NSRangePointer?, withoutAdditionalLayout: Bool) -> CGRect { lineFragmentRect(forGlyphAt: i, effectiveRange: r) }
-    open func lineFragmentUsedRect(forGlyphAt i: Int, effectiveRange r: NSRangePointer?) -> CGRect { let l = lines; guard !l.rects.isEmpty else { return .zero }; let n = line(of: i, l); r?.pointee = NSRange(l.text.lines[n].range); return l.used[n] }
+    open func lineFragmentUsedRect(forGlyphAt i: Int, effectiveRange r: NSRangePointer?) -> CGRect { let l = lines; guard !l.rects.isEmpty, i < l.text.unlaid || l.text.unlaid == l.count else { return .zero }; let n = line(of: i, l); r?.pointee = NSRange(l.text.lines[n].range); return l.used[n] }
     open func lineFragmentUsedRect(forGlyphAt i: Int, effectiveRange r: NSRangePointer?, withoutAdditionalLayout: Bool) -> CGRect { lineFragmentUsedRect(forGlyphAt: i, effectiveRange: r) }
     /// Where a letter sits on its baseline, from the corner of its line.
-    open func location(forGlyphAt i: Int) -> CGPoint { let l = lines; guard !l.rects.isEmpty else { return .zero }; let n = line(of: i, l); return CGPoint(x: (l.text.ways == nil ? pen(i) : pad + l.text.lines[n].x + l.text.pens[min(i, l.text.pens.count - 1)]) - l.rects[n].minX, y: l.bases[n]) }
+    open func location(forGlyphAt i: Int) -> CGPoint { let l = lines; guard !l.rects.isEmpty else { return .zero }; let n = line(of: i, l); return CGPoint(x: (l.text.ways == nil ? pen(i) : pad(n, l) + l.text.lines[n].x + l.text.pens[min(i, l.text.pens.count - 1)]) - l.rects[n].minX, y: l.bases[n]) }
     open func glyphIndexForCharacter(at i: Int) -> Int { i }
     open func characterIndexForGlyph(at i: Int) -> Int { i }
     open func glyphIndex(for p: CGPoint, in c: NSTextContainer) -> Int { glyphIndex(for: p, in: c, fractionOfDistanceThroughGlyph: nil) }
-    open func glyphIndex(for p: CGPoint, in: NSTextContainer, fractionOfDistanceThroughGlyph part: UnsafeMutablePointer<CGFloat>?) -> Int {
-        let l = lines
+    open func glyphIndex(for p: CGPoint, in c: NSTextContainer, fractionOfDistanceThroughGlyph part: UnsafeMutablePointer<CGFloat>?) -> Int {
+        let l = lines, some = own(c, l)
         part?.pointee = 0
-        guard !l.rects.isEmpty, l.count > 0 else { return 0 }
-        var n = line(at: p.y, l)
-        while n + 1 < l.rects.count, l.rects[n + 1].minY == l.rects[n].minY, l.rects[n + 1].minX <= p.x { n += 1 }
+        guard !some.isEmpty, l.count > 0 else { return 0 }
+        var n = line(at: p.y, l, some)
+        let pad = pad(n, l)
+        while n + 1 < some.upperBound, l.rects[n + 1].minY == l.rects[n].minY, l.rects[n + 1].minX <= p.x { n += 1 }
         let r = l.text.lines[n].range
         guard !r.isEmpty else { return max(0, l.count - 1) }
         if let ways = l.text.ways {
@@ -677,18 +701,24 @@ extension NSLayoutManagerDelegate {
         let l = lines
         part?.pointee = 0
         // Under a last line break is the end of the text.
-        if let extra, p.y >= l.rects[extra].minY { return l.count }
+        if let extra, own(c, l).contains(extra), p.y >= l.rects[extra].minY { return l.count }
         return glyphIndex(for: p, in: c, fractionOfDistanceThroughGlyph: part)
     }
-    open func textContainer(forGlyphAt: Int, effectiveRange r: NSRangePointer?) -> NSTextContainer? { r?.pointee = NSRange(location: 0, length: lines.count); return textContainers.first }
+    open func textContainer(forGlyphAt i: Int, effectiveRange r: NSRangePointer?) -> NSTextContainer? {
+        let l = lines
+        guard !l.rects.isEmpty, i < l.text.unlaid || l.text.unlaid == l.count else { return nil }
+        let c = textContainers[l.text.lines[line(of: i, l)].page]
+        r?.pointee = glyphRange(for: c)
+        return c
+    }
     open func isValidGlyphIndex(_ i: Int) -> Bool { (0..<numberOfGlyphs).contains(i) }
-    open func firstUnlaidCharacterIndex() -> Int { numberOfGlyphs }
+    open func firstUnlaidCharacterIndex() -> Int { lines.text.unlaid }
     open func truncatedGlyphRange(inLineFragmentForGlyphAt i: Int) -> NSRange { let l = lines; return (l.rects.isEmpty ? nil : l.text.lines[line(of: i, l)].gone).map { NSRange($0) } ?? NSRange(location: NSNotFound, length: 0) }
     open func enumerateLineFragments(forGlyphRange r: NSRange, using f: @escaping (CGRect, CGRect, NSTextContainer, NSRange, UnsafeMutablePointer<ObjCBool>) -> Void) {
         let l = lines
-        guard r.length > 0, !l.rects.isEmpty, let c = textContainers.first else { return }
+        guard r.length > 0, !l.rects.isEmpty, r.location < l.text.unlaid else { return }
         var stop = ObjCBool(false)
-        for n in line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l) where !l.text.lines[n].range.isEmpty { f(l.rects[n], l.used[n], c, NSRange(l.text.lines[n].range), &stop); if stop.boolValue { return } }
+        for n in line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l) where !l.text.lines[n].range.isEmpty { f(l.rects[n], l.used[n], textContainers[l.text.lines[n].page], NSRange(l.text.lines[n].range), &stop); if stop.boolValue { return } }
     }
     open func drawBackground(forGlyphRange r: NSRange, at p: CGPoint) {
         guard let ctx = UIGraphicsGetCurrentContext(), let storage = looks, r.length > 0 else { return }
@@ -757,7 +787,7 @@ extension NSLayoutManagerDelegate {
     private func write(_ r: NSRange, _ storage: NSTextStorage, at p: CGPoint) {
         guard let ctx = UIGraphicsGetCurrentContext(), r.length > 0 else { return }
         let l = lines, list = DisplayList()
-        guard !l.rects.isEmpty else { return }
+        guard !l.rects.isEmpty, r.location < l.text.unlaid || l.text.unlaid == l.count else { return }
         let px = max(1, UITraitCollection.current.displayScale)
         for n in line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - 1), l) {
             let one = l.text.lines[n], from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r))
@@ -770,7 +800,7 @@ extension NSLayoutManagerDelegate {
                 let top = (p.y + row(k, l).top) * px
                 y = ((top + 0.01).rounded(.down) + y * px - top + 0.02).rounded(.up) / px
             }
-            storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad + one.x, y: y), hides: unshown.isEmpty ? properties : (0..<storage.length).map { i in unshown.contains(i) ? .null : properties?[i] ?? [] }, into: list)
+            storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad(n, l) + one.x, y: y), hides: unshown.isEmpty ? properties : (0..<storage.length).map { i in unshown.contains(i) ? .null : properties?[i] ?? [] }, into: list)
         }
         ctx.add(.list(list))
     }
@@ -795,7 +825,7 @@ extension NSLayoutManagerDelegate {
     /// Less than nothing for what is no attachment.
     open func attachmentSize(forGlyphAt i: Int) -> CGSize { let a = textStorage?.attributes(at: i, effectiveRange: nil) ?? [:]; return (a[.attachment] as? NSTextAttachment)?.room(a, i, max(0, (textContainers.first?.size.width ?? 0) - 2 * pad)).size ?? CGSize(width: -1, height: -1) }
     open func fractionOfDistanceThroughGlyph(for p: CGPoint, in c: NSTextContainer) -> CGFloat { var part: CGFloat = 0; _ = glyphIndex(for: p, in: c, fractionOfDistanceThroughGlyph: &part); return part }
-    open func firstUnlaidGlyphIndex() -> Int { numberOfGlyphs }
+    open func firstUnlaidGlyphIndex() -> Int { lines.text.unlaid }
     /// Each place in a letter's line that a caret may be at, and where that is from the line's left end.
     open func getLineFragmentInsertionPoints(forCharacterAt i: Int, alternatePositions: Bool, inDisplayOrder: Bool, positions: UnsafeMutablePointer<CGFloat>?, characterIndexes: UnsafeMutablePointer<Int>?) -> Int {
         let l = lines

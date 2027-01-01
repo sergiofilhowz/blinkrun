@@ -677,7 +677,7 @@ extension UITextViewDelegate {
         let firsts = all.indices.filter { all[$0].minY == top }, lasts = all.indices.filter { all[$0].minY == low }, start = isLeftward(from) ? firsts.last : firsts.first, end = isLeftward(to - 1) ? lasts.first : lasts.last
         return all.enumerated().map { Picked($1, first: $0 == start, last: $0 == end, isLeftward(from) ? .rightToLeft : .leftToRight) }
     }
-    open func closestPosition(to p: CGPoint) -> UITextPosition? { fit(bounds.width); return Place(laying.place(CGPoint(x: p.x - corner.x, y: p.y - corner.y))) }
+    open func closestPosition(to p: CGPoint) -> UITextPosition? { fit(bounds.width); return Place(laying.place(CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer)) }
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? {
         guard hasText else { return nil }

@@ -16,17 +16,25 @@ import CoreGraphics
     }
     /// `width` is without the spaces it was broken at, `full` with them. `hyphen` is where the one stands that a cut word ends in; `ending` how a paragraph ends
     /// that has one line because its style says so.
-    public struct Line { public var range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat; public var baseline: CGFloat { top + height - below } }
+    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat; public var baseline: CGFloat { top + height - below } }
     /// A part of a row that no shape is in, from one x to another.
     public struct Space { public var from: CGFloat, to: CGFloat; public init(from: CGFloat, to: CGFloat) { (self.from, self.to) = (from, to) } }
     /// How high a text says that its lines are, whatever its fonts do: so many points, or so many times the size of the letters and so much more.
     public enum Pitch { case exact(CGFloat), sizes(CGFloat, more: CGFloat) }
+    /// A container: its room between its paddings, and how many lines it may have.
+    public struct Page {
+        public var width: CGFloat, height: CGFloat, pad: CGFloat, lines: Int, cutting: NSLineBreakMode, around: ((_ top: CGFloat, _ height: CGFloat) -> (top: CGFloat, spaces: [Space]))?
+        public init(width: CGFloat, height: CGFloat, pad: CGFloat, lines: Int, cutting: NSLineBreakMode, around: ((_ top: CGFloat, _ height: CGFloat) -> (top: CGFloat, spaces: [Space]))?) { (self.width, self.height, self.pad, self.lines, self.cutting, self.around) = (width, height, pad, lines, cutting, around) }
+    }
     public struct Way {
         public var width = CGFloat.infinity, lines = 0, spacing: CGFloat = 0, multiple: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, before: CGFloat = 0, after: CGFloat = 0, start: UInt32 = 0, byLetter = false, alignment = NSTextAlignment.natural, pitch: Pitch?
         /// Where text may be around shapes: for a row at so much from the top and so high, the first place from there on where there is room, and its spaces.
         public var around: ((_ top: CGFloat, _ height: CGFloat) -> (top: CGFloat, spaces: [Space]))?
         /// What each space keeps free at both its ends, and whether a row may have the end of a paragraph and the next one.
         public var pad: CGFloat = 0, sharesRows = false
+        /// The containers of a text that goes on in the next one where one is full.
+        public var pages: [Page] = []
+        mutating func turn(to n: Int) { guard pages.indices.contains(n) else { return }; let p = pages[n]; (width, around, pad, lines, cutting) = (p.width, p.around, p.pad, n == pages.count - 1 ? p.lines : 0, p.cutting) }
         /// Whether a paragraph that is read from the right stands there, as where one writes. Words that are only shown stand where others do.
         public var sides = false
         /// Where letters after a tab stand: at the next of these places, or after the last of them at so many times a width.
@@ -74,6 +82,7 @@ import CoreGraphics
         }
         func of(_ p: NSParagraphStyle?) -> Way {
             var w = Way(p)
+            w.pages = pages
             (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps, w.asLettersAre, w.leading, w.cutting, w.isOlder) = (width, lines, pitch, around, pad, sharesRows, sides, isLabel, isNewer, usualHyphens, mayEnd, gaps, asLettersAre, leading, cutting, isOlder)
             if w.hyphens == 0 { w.hyphens = usualHyphens }
             if isLabel { w.ending = nil; if p == nil { w.strategy = .standard } }
@@ -82,6 +91,8 @@ import CoreGraphics
         }
     }
     public private(set) var lines: [Line] = [], truncated = false, breaksWords = false, size = CGSize.zero
+    /// The first unit that no container had room for, or the end of the text.
+    public private(set) var unlaid = 0
     /// How wide it is with the spaces that lines were broken at.
     public private(set) var wide: CGFloat = 0
     public var whole: CGSize { CGSize(width: max(wide, size.width), height: size.height) }
@@ -114,6 +125,9 @@ import CoreGraphics
         var at = 0, start = 0, top: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true, room = CGFloat.infinity, row: [Space] = [], rowTop: CGFloat = 0, bottom: CGFloat = 0
         /// How each line lies in its room, whose right end is at `edge`.
         var lying: [(alignment: NSTextAlignment, edge: CGFloat, last: Bool)] = [], under: CGFloat = 0, free = CGFloat.infinity
+        /// Which container is being filled, the first line in it, and where a line begins that it has no more room for.
+        var page = 0, turned = 0, refused: (at: Int, fresh: Bool)?
+        way.turn(to: 0)
         let foreign = way.asLettersAre && units.contains { $0 >= 0x590 }
         /// How high the letters of a stretch are, where some are of other fonts than the one they have.
         func heights(_ r: Range<Int>) -> (CGFloat, CGFloat, CGFloat) {
@@ -131,11 +145,11 @@ import CoreGraphics
         func close(_ from: Int, _ to: Int, _ width: CGFloat, _ indent: CGFloat, last: Bool, cut: Bool = false, hyphen: CGFloat? = nil, ending: NSLineBreakMode? = nil, gone: Range<Int>? = nil) {
             // A picture that is too wide takes no more than there is.
             var end = to, width = from < to && units[from] == 0xFFFC ? min(width, room - 0.001) : width
+            if refused != nil { return }
             while last, end > from, units[end - 1] == 10 || units[end - 1] == 13 { end -= 1 }
             let more = cut || end == from ? width : max(width, pens[end])
             // The blanks at the end of a text of several lines count for nothing; others count as its letters do.
             let own = last && from > 0 && end == units.count ? width : more
-            (wide, free, bare) = (max(wide, min(way.width, indent + own)), min(free, indent - way.listed), max(bare, min(way.width, indent + own) - way.listed))
             while run < fonts.count - 1, fonts[run].end <= from { run += 1 }
             var (up, down, lead, size): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, fonts.isEmpty ? 0 : -.infinity, 0), i = run
             while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); size = max(size, fonts[i].size); if fonts[i].end >= to { break }; i += 1 }
@@ -152,12 +166,15 @@ import CoreGraphics
                 (below, lead, under) = (h - size, 0, 0)
             }
             let said = way.gaps?(from..<to, CGRect(x: 0, y: top, width: way.width + 2 * way.pad, height: h))
-            if fresh, from > 0 || said?.before != nil { top += said?.before ?? way.before }
+            let over = fresh && (from > 0 || said?.before != nil) ? said?.before ?? way.before : 0
+            if !way.pages.isEmpty, case let p = way.pages[page], top + over + h > p.height + 0.001 || p.lines > 0 && page + 1 < way.pages.count && lines.count - turned >= p.lines { refused = (from, fresh); return }
+            (wide, free, bare) = (max(wide, min(way.width, indent + own)), min(free, indent - way.listed), max(bare, min(way.width, indent + own) - way.listed))
+            top += over
             // What somebody puts under a line is a part of it, under the last one too.
             if let more = said?.line { h += more; below += more }
             // What a paragraph says is between its lines takes the place of what the font does.
             let after = last ? said?.after ?? way.after : 0, gap = (said?.line != nil ? 0 : way.spacing > 0 ? max(lead, way.spacing) : lead) + after
-            lines.append(Line(range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, after: after, full: max(width, min(gone == nil ? more : width, room)), space: row.first, hyphen: hyphen, ending: ending, gone: gone, indent: indent))
+            lines.append(Line(page: page, range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, after: after, full: max(width, min(gone == nil ? more : width, room)), space: row.first, hyphen: hyphen, ending: ending, gone: gone, indent: indent))
             lying.append((way.alignment, (row.first?.from ?? 0) + indent + room - 0.001, last))
             widest = max(widest, lines.last!.x + width)
             bottom = max(bottom, top + h)
@@ -244,9 +261,16 @@ import CoreGraphics
             return (front..<back, wide + dots + rest)
         }
         var least = -1
+        unlaid = n
         while true {
+            if let back = refused {
+                (page, unlaid) = (page + 1, back.at)
+                guard page < way.pages.count else { break }
+                (refused, at, fresh, top, rowTop, row, before, turned, unlaid) = (nil, back.at, back.fresh, 0, 0, [], nil, lines.count, n)
+                way.turn(to: page)
+            }
             // One line: as many letters as fit, back to the last place where it may break.
-            if fresh, !styles.isEmpty { way = styles[styled(at)].way }
+            if fresh, !styles.isEmpty { way = styles[styled(at)].way; way.turn(to: page) }
             begin()
             let indent = fresh ? way.first : way.head, whole = row.first.map { $0.to - $0.from - 2 * way.pad } ?? way.width
             room = (way.tail <= 0 ? whole + way.tail : whole.isFinite ? min(way.tail, whole) : whole) - indent + 0.001
@@ -279,10 +303,11 @@ import CoreGraphics
                 (at, fresh) = (end, true)
                 if more { continue }
                 if line { begin(); close(at, at, 0, way.first, last: true) }
+                if refused != nil { continue }
                 break
             }
             if !wrapped { pens[i] = pen }
-            if way.lines > 0, lines.count == way.lines - 1, wrapped || (ended && i + 1 < n) {
+            if way.lines > 0, lines.count - turned == way.lines - 1, wrapped || (ended && i + 1 < n) {
                 // The last line there is room for.
                 truncated = true
                 switch way.cutting {
@@ -294,6 +319,7 @@ import CoreGraphics
                     close(at, n, wrapped ? room - 0.001 : seen, indent, last: true, cut: true)
                 case let mode: let kept = shorter(at..<n, mode); close(at, n, min(room, kept.width), indent, last: true, cut: true, gone: kept.gone)
                 }
+                if refused != nil { continue }
                 break
             }
             if wrapped, spot > at, let asks = way.mayEnd, !may.isEmpty, !asks(spot, false), let k = (at + 1..<spot).last(where: { may[$0] && breaks($0) && asks($0, false) }) {
@@ -313,8 +339,9 @@ import CoreGraphics
                 continue
             }
             if let end = pushes(at, i) { at = before!.at; pushed = at; least = end; continue }
-            if ended { let two = units[i] == 13 && i + 1 < n && units[i + 1] == 10; close(at, i + (two ? 2 : 1), seen, indent, last: true); at = i + (two ? 2 : 1); fresh = true; if at < n { continue }; begin(); close(at, at, 0, way.first, last: true); break }
+            if ended { let two = units[i] == 13 && i + 1 < n && units[i + 1] == 10; close(at, i + (two ? 2 : 1), seen, indent, last: true); at = i + (two ? 2 : 1); fresh = true; if at < n { continue }; begin(); close(at, at, 0, way.first, last: true); if refused != nil { continue }; break }
             close(at, n, seen, indent, last: true)
+            if refused != nil { continue }
             break
         }
         if way.width.isFinite, lying.contains(where: { $0.alignment == .justified && !$0.last }) {
