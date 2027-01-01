@@ -208,13 +208,12 @@ final class Zone: @unchecked Sendable {
     // MARK: Where they come from
 
     nonisolated(unsafe) private static var known: [String: Zone] = [:]
-    static let folders = ["/usr/share/zoneinfo/", "/usr/share/lib/zoneinfo/", "/usr/lib/zoneinfo/"]
     static func of(_ id: String) -> Zone? {
         if let z = known[id] { return z }
         var made: Zone?
         if id == "GMT" || id == "UTC" { made = fixed(0) } else if !id.isEmpty, id.utf8.allSatisfy({ URLParts.allowed($0, 16) || $0 == 95 || $0 == 47 }), !id.contains("..") {
-            read: for name in [id, links[id], linked(id)] { for f in folders { if let name, let bytes = Files.read(f + name), let z = Zone(id: id, file: bytes) { made = z; break read } } }
-            if made == nil, let said = builtin(links[id] ?? id), let rule = Rule(said) { made = Zone(id: id, kind: rule.winter); made!.rule = rule }
+            let file = _zoneBytes(0, id)
+            if !file.isEmpty { made = Zone(id: id, file: file) }
         }
         guard let z = made ?? (id.hasPrefix("GMT") ? offset(id) : nil) else { return nil }
         known[id] = z
@@ -241,15 +240,6 @@ final class Zone: @unchecked Sendable {
         let v = digits.reduce(0) { $0 * 10 + Int($1 - 48) }, t = digits.count <= 2 ? v * 3600 : v / 100 * 3600 + v % 100 * 60
         return t % 3600 < 3600 && t <= 18 * 3600 ? fixed(sign == 45 ? -t : t) : nil
     }
-    /// What another name is for, by the list that comes with the files: they may be without the old names themselves.
-    private static func linked(_ id: String) -> String? {
-        for f in folders {
-            guard let b = Files.read(f + "tzdata.zi") else { continue }
-            let end = Array((" " + id).utf8)
-            for line in b.split(separator: 10) where line.first == 76 && line.count > end.count + 2 && line.suffix(end.count).elementsEqual(end) { return String(decoding: line.dropFirst(2).dropLast(end.count), as: UTF8.self) }
-        }
-        return nil
-    }
     static func reset() { found = nil }
     nonisolated(unsafe) private static var found: Zone?
     static var system: Zone {
@@ -257,7 +247,7 @@ final class Zone: @unchecked Sendable {
         var z: Zone?
         if let tz = ProcessInfo.processInfo.environment["TZ"], !tz.isEmpty {
             let name = tz.hasPrefix(":") ? String(tz.dropFirst()) : tz
-            z = of(folders.first { name.hasPrefix($0) }.map { String(name.dropFirst($0.count)) } ?? name)
+            z = of(name.range(of: "zoneinfo/", options: [.literal, .backwards]).map { String(name[$0.upperBound...]) } ?? name)
         }
         if z == nil {
             let real = Paths.real("/etc/localtime")
@@ -266,95 +256,14 @@ final class Zone: @unchecked Sendable {
         found = z ?? fixed(0)
         return found!
     }
-    static var version: String {
-        for f in folders { if let b = Files.read(f + "tzdata.zi") { return String(decoding: b.prefix { $0 != 10 }.dropFirst("# version ".utf8.count), as: UTF8.self) } }
-        return "2026a"
-    }
+    static var version: String { String(decoding: _zoneBytes(2), as: UTF8.self) }
     static let all: [String] = {
-        for f in folders {
-            guard let b = Files.read(f + "tzdata.zi") else { continue }
-            var out: [String] = []
-            for line in b.split(separator: 10) where line.first == 90 || line.first == 76 {
-                let words = line.split(separator: 32), name = String(decoding: words[line.first == 90 ? 1 : 2], as: UTF8.self)
-                if let slash = name.firstIndex(of: "/"), !["Etc", "SystemV", "US", "Canada", "Brazil", "Chile", "Mexico"].contains(name[..<slash]) { out.append(name) }
-            }
-            return (out + ["GMT"]).sorted()
+        let names = String(decoding: _zoneBytes(1), as: UTF8.self).split(separator: "\n").filter { n in
+            guard let slash = n.firstIndex(of: "/") else { return n == "GMT" }
+            return !["Etc", "SystemV", "US", "Canada", "Brazil", "Chile", "Mexico"].contains(n[..<slash])
         }
-        return rules.split(separator: "\n").flatMap { $0.split(separator: " ").dropFirst().map(String.init) }.sorted()
+        return names.map(String.init)
     }()
-
-    // MARK: Without the system's files
-
-    private static func builtin(_ id: String) -> Substring? { rules.split(separator: "\n").first { $0.split(separator: " ").dropFirst().contains { $0 == id } }?.prefix { $0 != " " } }
-    /// The rule of now for the places that most people are in.
-    private static let rules = """
-        EST5EDT,M3.2.0,M11.1.0 America/New_York America/Detroit America/Toronto
-        EST5 America/Panama America/Jamaica America/Cancun
-        CST6CDT,M3.2.0,M11.1.0 America/Chicago America/Winnipeg
-        CST6 America/Mexico_City America/Costa_Rica America/Guatemala America/El_Salvador America/Managua America/Regina
-        MST7MDT,M3.2.0,M11.1.0 America/Denver America/Edmonton
-        MST7 America/Phoenix America/Hermosillo
-        PST8PDT,M3.2.0,M11.1.0 America/Los_Angeles America/Vancouver America/Tijuana
-        AKST9AKDT,M3.2.0,M11.1.0 America/Anchorage America/Juneau
-        HST10 Pacific/Honolulu
-        AST4ADT,M3.2.0,M11.1.0 America/Halifax Atlantic/Bermuda
-        AST4 America/Puerto_Rico America/Santo_Domingo
-        NST3:30NDT,M3.2.0,M11.1.0 America/St_Johns
-        <-02>2 America/Noronha Atlantic/South_Georgia
-        <-03>3 America/Sao_Paulo America/Bahia America/Fortaleza America/Recife America/Belem America/Maceio America/Araguaina America/Argentina/Buenos_Aires America/Buenos_Aires America/Montevideo America/Asuncion
-        <-04>4 America/Manaus America/Cuiaba America/Campo_Grande America/Porto_Velho America/Boa_Vista America/La_Paz America/Caracas
-        <-04>4<-03>,M9.1.6/24,M4.1.6/24 America/Santiago
-        <-05>5 America/Bogota America/Lima America/Guayaquil America/Rio_Branco
-        GMT0BST,M3.5.0/1,M10.5.0 Europe/London Europe/Belfast
-        IST-1GMT0,M10.5.0,M3.5.0/1 Europe/Dublin
-        WET0WEST,M3.5.0/1,M10.5.0 Europe/Lisbon Atlantic/Canary Atlantic/Madeira
-        <-01>1<+00>,M3.5.0/0,M10.5.0/1 Atlantic/Azores
-        CET-1CEST,M3.5.0,M10.5.0/3 Europe/Paris Europe/Berlin Europe/Madrid Europe/Rome Europe/Amsterdam Europe/Brussels Europe/Vienna Europe/Zurich Europe/Stockholm Europe/Oslo Europe/Copenhagen Europe/Warsaw Europe/Prague Europe/Budapest Europe/Belgrade Europe/Zagreb Europe/Ljubljana Europe/Luxembourg Europe/Monaco Europe/Malta
-        EET-2EEST,M3.5.0/3,M10.5.0/4 Europe/Athens Europe/Helsinki Europe/Kiev Europe/Kyiv Europe/Bucharest Europe/Sofia Europe/Riga Europe/Tallinn Europe/Vilnius Asia/Nicosia
-        EET-2 Africa/Tripoli Europe/Kaliningrad
-        EET-2EEST,M4.5.5/0,M10.5.4/24 Africa/Cairo
-        MSK-3 Europe/Moscow Europe/Minsk Europe/Simferopol
-        <+03>-3 Europe/Istanbul Asia/Riyadh Asia/Baghdad Asia/Kuwait Asia/Qatar
-        IST-2IDT,M3.4.4/26,M10.5.0 Asia/Jerusalem Asia/Tel_Aviv
-        <+0330>-3:30 Asia/Tehran
-        <+04>-4 Asia/Dubai Asia/Muscat Asia/Baku Asia/Tbilisi Asia/Yerevan
-        <+0430>-4:30 Asia/Kabul
-        PKT-5 Asia/Karachi
-        <+05>-5 Asia/Tashkent Asia/Almaty Asia/Yekaterinburg
-        IST-5:30 Asia/Kolkata Asia/Calcutta
-        <+0530>-5:30 Asia/Colombo
-        <+0545>-5:45 Asia/Kathmandu Asia/Katmandu
-        <+06>-6 Asia/Dhaka
-        <+0630>-6:30 Asia/Yangon Asia/Rangoon
-        <+07>-7 Asia/Bangkok Asia/Ho_Chi_Minh Asia/Saigon Asia/Novosibirsk
-        WIB-7 Asia/Jakarta
-        CST-8 Asia/Shanghai Asia/Taipei Asia/Macau
-        HKT-8 Asia/Hong_Kong
-        PST-8 Asia/Manila
-        <+08>-8 Asia/Singapore Asia/Kuala_Lumpur
-        AWST-8 Australia/Perth
-        JST-9 Asia/Tokyo
-        KST-9 Asia/Seoul
-        ACST-9:30 Australia/Darwin
-        ACST-9:30ACDT,M10.1.0,M4.1.0/3 Australia/Adelaide Australia/Broken_Hill
-        AEST-10 Australia/Brisbane Australia/Lindeman
-        AEST-10AEDT,M10.1.0,M4.1.0/3 Australia/Sydney Australia/Melbourne Australia/Hobart Australia/Canberra
-        <+1030>-10:30<+11>-11,M10.1.0,M4.1.0 Australia/Lord_Howe
-        <+10>-10 Asia/Vladivostok
-        NZST-12NZDT,M9.5.0,M4.1.0/3 Pacific/Auckland Antarctica/McMurdo
-        <+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45 Pacific/Chatham
-        <+12>-12 Pacific/Fiji
-        <+13>-13 Pacific/Tongatapu Pacific/Apia
-        <+14>-14 Pacific/Kiritimati
-        SAST-2 Africa/Johannesburg
-        CAT-2 Africa/Harare Africa/Maputo
-        WAT-1 Africa/Lagos Africa/Luanda
-        EAT-3 Africa/Nairobi Africa/Addis_Ababa
-        GMT0 Africa/Abidjan Africa/Accra Africa/Dakar Atlantic/Reykjavik
-        CET-1 Africa/Algiers Africa/Tunis
-        <+01>-1 Africa/Casablanca
-        UTC0 Etc/UTC Etc/GMT Etc/UCT Zulu
-        """
 
     // MARK: What they are called
 

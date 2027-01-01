@@ -1,0 +1,151 @@
+@_spi(Fingers) @_spi(Modules) import UIKit
+@_spi(Modules) import QuartzCore
+@_spi(Modules) import SwiftUI
+import XCTest
+@testable import App
+
+/// Rows that are chosen, and the columns of a NavigationSplitView, which are screens of one stack on a phone.
+@MainActor final class ColumnTests: XCTestCase {
+    private var window: UIWindow!
+    override func setUp() async throws { window = .ofThePhone() }
+    override func tearDown() async throws { window.isHidden = true }
+    private func show(_ v: some View) { window.rootViewController = UIHostingController(rootView: v); window.makeKeyAndVisible(); window.layoutIfNeeded() }
+    /// All that can be read on the screen: of a screen that another one covers nothing.
+    private func read() -> [String: CGRect] {
+        var all: [String: CGRect] = [:]
+        func look(_ o: NSObject) {
+            if let l = o.accessibilityLabel, o.accessibilityFrame.width > 0, all[l] == nil { all[l] = o.accessibilityFrame }
+            for one in (o.accessibilityElements ?? []) + ((o as? UIView)?.subviews ?? []) { if let one = one as? NSObject { look(one) } }
+        }
+        window.layoutIfNeeded()
+        look(window)
+        return all
+    }
+    private func tap(_ s: String, line: UInt = #line) async throws {
+        let r = try XCTUnwrap(read()[s], "no \(s) in \(read().keys.sorted())", line: line), f = Finger(CGPoint(x: r.midX, y: r.midY), in: window)
+        f.down(); f.up()
+        try await Task.sleep(for: .milliseconds(700))
+    }
+
+    @Observable final class Kept { var one: Int?; var other: String?; var some: Set<Int> = []; var path: [Int] = []; var column = NavigationSplitViewColumn.sidebar }
+    private struct Two: View {
+        @Bindable var kept: Kept
+        var body: some View {
+            NavigationSplitView { List(1..<6, id: \.self, selection: $kept.one) { Text("Thing \($0)") }.navigationTitle("Things") }
+                detail: { if let n = kept.one { Text("About \(n)").navigationTitle("Title \(n)") } else { Text("Nothing") } }
+        }
+    }
+    func testWhatIsChosenShowsTheNextColumnAndGoingBackChoosesNothing() async throws {
+        let kept = Kept()
+        show(Two(kept: kept))
+        XCTAssertNotNil(read()["Thing 2"])
+        XCTAssertNil(read()["Nothing"])
+        try await tap("Thing 2")
+        XCTAssertEqual(kept.one, 2)
+        XCTAssertNotNil(read()["About 2"])
+        XCTAssertNil(read()["Thing 2"])
+        try await tap("Things")
+        XCTAssertNil(kept.one)
+        XCTAssertNotNil(read()["Thing 2"])
+        kept.one = 4
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertNotNil(read()["About 4"])
+        kept.one = nil
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertNotNil(read()["Thing 4"])
+    }
+    func testAStackInAColumnIsPartOfTheWholeOne() async throws {
+        struct Whole: View {
+            @Bindable var kept: Kept
+            var body: some View {
+                NavigationSplitView { List(1..<6, id: \.self, selection: $kept.one) { Text("Thing \($0)") }.navigationTitle("Things") } detail: {
+                    NavigationStack(path: $kept.path) {
+                        NavigationLink("Further", value: 7).navigationTitle("Detail").navigationDestination(for: Int.self) { Text("Page \($0)").navigationTitle("On \($0)") }
+                    }
+                }
+            }
+        }
+        let kept = Kept()
+        show(Whole(kept: kept))
+        try await tap("Thing 3")
+        try await tap("Further")
+        XCTAssertEqual(kept.path, [7])
+        XCTAssertNotNil(read()["Page 7"])
+        kept.path.append(8)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertNotNil(read()["Page 8"])
+        try await tap("On 7")
+        XCTAssertEqual(kept.path, [7])
+        try await tap("Detail")
+        XCTAssertEqual(kept.path, [])
+        XCTAssertEqual(kept.one, 3)
+        XCTAssertNotNil(read()["Further"])
+        try await tap("Things")
+        XCTAssertNil(kept.one)
+        XCTAssertNotNil(read()["Thing 3"])
+    }
+    func testThreeColumnsLeadOneToTheOther() async throws {
+        struct Whole: View {
+            @Bindable var kept: Kept
+            var body: some View {
+                NavigationSplitView { List(1..<4, id: \.self, selection: $kept.one) { Text("Thing \($0)") }.navigationTitle("Things") }
+                    content: { List(["a", "b"], id: \.self, selection: $kept.other) { Text("Part \($0)") }.navigationTitle("Parts") }
+                    detail: { Text("End \(kept.one ?? 0)\(kept.other ?? "")") }
+            }
+        }
+        let kept = Kept()
+        show(Whole(kept: kept))
+        try await tap("Thing 1")
+        try await tap("Part b")
+        XCTAssertNotNil(read()["End 1b"])
+        try await tap("Parts")
+        XCTAssertNil(kept.other)
+        XCTAssertEqual(kept.one, 1)
+        XCTAssertNotNil(read()["Part b"])
+    }
+    func testTheAppSaysWhichColumnShows() async throws {
+        struct Whole: View {
+            @Bindable var kept: Kept
+            var body: some View { NavigationSplitView(preferredCompactColumn: $kept.column) { Button("Go") { kept.column = .detail }.navigationTitle("Side") } detail: { Button("Home") { kept.column = .sidebar } } }
+        }
+        let kept = Kept()
+        kept.column = .detail
+        show(Whole(kept: kept))
+        try await tap("Home")
+        XCTAssertNotNil(read()["Go"])
+        try await tap("Go")
+        try await tap("Side")
+        XCTAssertEqual(kept.column, .sidebar)
+        XCTAssertNotNil(read()["Go"])
+    }
+
+    func testRowsAreChosenByTheirTagsOrNames() async throws {
+        struct Whole: View {
+            @Bindable var kept: Kept
+            var body: some View { List(selection: $kept.other) { Text("A").tag("a"); Text("None"); Text("Off").tag("off").selectionDisabled(); ForEach(["x", "y"], id: \.self) { Text($0) } } }
+        }
+        let kept = Kept()
+        show(Whole(kept: kept))
+        try await tap("A")
+        XCTAssertEqual(kept.other, "a")
+        try await tap("y")
+        XCTAssertEqual(kept.other, "y")
+        try await tap("None")
+        try await tap("Off")
+        XCTAssertEqual(kept.other, "y")
+    }
+    func testSeveralRowsAreChosenWhileTheListIsEdited() async throws {
+        struct Whole: View {
+            @Bindable var kept: Kept
+            @State var mode = EditMode.inactive
+            var body: some View { VStack { Button("Edit") { mode = mode == .active ? .inactive : .active }; List(1..<6, id: \.self, selection: $kept.some) { Text("Thing \($0)") }.environment(\.editMode, $mode) } }
+        }
+        let kept = Kept()
+        show(Whole(kept: kept))
+        try await tap("Thing 1")
+        XCTAssertEqual(kept.some, [])
+        try await tap("Edit")
+        for s in ["Thing 1", "Thing 3", "Thing 4", "Thing 3"] { try await tap(s) }
+        XCTAssertEqual(kept.some, [1, 4])
+    }
+}

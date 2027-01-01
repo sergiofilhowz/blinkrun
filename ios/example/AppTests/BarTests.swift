@@ -85,4 +85,50 @@ import XCTest
         wait(0.1)
         XCTAssertEqual(s.contentOffset.y, 352)
     }
+
+    /// Says when it comes and goes.
+    private final class Found: UIViewController {
+        var log: [String] = []
+        func take() -> [String] { defer { log = [] }; return log }
+        override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); log.append("will") }
+        override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); log.append("did") }
+        override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); log.append("leaves") }
+        override func viewDidDisappear(_ a: Bool) { super.viewDidDisappear(a); log.append("left") }
+    }
+    func testASearchIsPresentedByItsScreen() {
+        let found = Found(), by = UISearchController(searchResultsController: found), n = screen { $0.navigationItem.searchController = by; $0.navigationItem.preferredSearchBarPlacement = .stacked }, home = n.topViewController!
+        by.searchBar.scopeButtonTitles = ["All", "Some"]
+        UIView.performWithoutAnimation { by.isActive = true }
+        XCTAssertTrue(home.presentedViewController === by && by.presentingViewController === home && found.parent === by)
+        // It is there from the beginning, and seen once there is something to look for.
+        XCTAssertEqual(found.take(), ["will", "did"])
+        XCTAssertTrue(found.view.isHidden)
+        XCTAssertFalse(by.searchBar.showsScopeBar)
+        by.searchBar.text = "a"
+        window.layoutIfNeeded()
+        XCTAssertFalse(found.view.isHidden)
+        XCTAssertTrue(by.searchBar.showsScopeBar)
+        XCTAssertEqual(n.navigationBar.frame.height, 90)
+        // Another screen comes over it, and goes again.
+        n.pushViewController(UIViewController(), animated: false)
+        window.layoutIfNeeded()
+        XCTAssertEqual(found.take(), ["leaves", "left"])
+        n.popViewController(animated: false)
+        window.layoutIfNeeded()
+        XCTAssertEqual(found.take(), ["will", "did"])
+        XCTAssertFalse(found.view.isHidden)
+        UIView.performWithoutAnimation { home.dismiss(animated: false) }
+        XCTAssertFalse(by.isActive)
+        XCTAssertNil(home.presentedViewController)
+        XCTAssertEqual(found.take(), ["leaves", "left"])
+    }
+    func testAFieldOfASearchAsATitle() {
+        let b = UISearchBar(), n = screen { $0.navigationItem.titleView = b }
+        func field() -> CGRect { window.layoutIfNeeded(); return b.searchTextField.convert(b.searchTextField.bounds, to: nil) }
+        XCTAssertEqual(field(), CGRect(x: 16, y: 72, width: 370, height: 44))
+        n.topViewController!.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .add)
+        XCTAssertEqual(field(), CGRect(x: 16, y: 72, width: 318, height: 44))
+        b.showsCancelButton = true
+        XCTAssertEqual(field(), CGRect(x: 16, y: 72, width: 263, height: 44))
+    }
 }

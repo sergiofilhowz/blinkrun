@@ -73,7 +73,7 @@ open class AVURLAsset: AVAsset, @unchecked Sendable {
 }
 public let AVURLAssetPreferPreciseDurationAndTimingKey = "AVURLAssetPreferPreciseDurationAndTimingKey", AVURLAssetOverrideMIMETypeKey = "AVURLAssetOverrideMIMETypeKey"
 public protocol AVAssetResourceLoaderDelegate: NSObjectProtocol { func resourceLoader(_ l: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource: AVAssetResourceLoadingRequest) -> Bool; func resourceLoader(_ l: AVAssetResourceLoader, didCancel: AVAssetResourceLoadingRequest) }
-extension AVAssetResourceLoaderDelegate { public func resourceLoader(_ l: AVAssetResourceLoader, didCancel: AVAssetResourceLoadingRequest) {} }
+extension AVAssetResourceLoaderDelegate { public func resourceLoader(_ l: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource: AVAssetResourceLoadingRequest) -> Bool { false }; public func resourceLoader(_ l: AVAssetResourceLoader, didCancel: AVAssetResourceLoadingRequest) {} }
 public final class AVAssetResourceLoader: NSObject, @unchecked Sendable { public private(set) weak var delegate: (any AVAssetResourceLoaderDelegate)?; public private(set) var delegateQueue: DispatchQueue?; public func setDelegate(_ d: (any AVAssetResourceLoaderDelegate)?, queue: DispatchQueue?) { (delegate, delegateQueue) = (d, queue) } }
 public final class AVAssetResourceLoadingContentInformationRequest: NSObject { public var contentType: String?, contentLength: Int64 = 0, isByteRangeAccessSupported = false }
 public final class AVAssetResourceLoadingDataRequest: NSObject { public let requestedOffset: Int64, requestedLength: Int, requestsAllDataToEndOfResource: Bool; public private(set) var currentOffset: Int64, given = Data(); init(_ at: Int64, _ n: Int, _ all: Bool) { (requestedOffset, requestedLength, requestsAllDataToEndOfResource, currentOffset) = (at, n, all, at) }; public func respond(with d: Data) { given += d; currentOffset += Int64(d.count) } }
@@ -111,6 +111,12 @@ open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
 }
 @MainActor @preconcurrency open class AVSampleBufferDisplayLayer: CALayer, @unchecked Sendable { open override func paint(into list: DisplayList, scale: CGFloat) { unready("the picture of an AVSampleBufferDisplayLayer") }; public let sampleBufferRenderer = AVSampleBufferVideoRenderer(); open var videoGravity = AVLayerVideoGravity.resizeAspect, preventsDisplaySleepDuringVideoPlayback = true, preventsCapture = false; open var isReadyForDisplay: Bool { sampleBufferRenderer.last != nil } }
 @_foreign public enum AVAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized }
-public final class AVCaptureDevice: NSObject, @unchecked Sendable { public class func authorizationStatus(for: AVMediaType) -> AVAuthorizationStatus { .notDetermined }; public class func requestAccess(for: AVMediaType) async -> Bool { false } }
+/// A phone without a camera: an app may ask whether it may use it.
+public final class AVCaptureDevice: NSObject, @unchecked Sendable {
+    private static func name(_ t: AVMediaType) -> (String, String, String) { t == .audio ? ("microphone", "Would Like to Access the Microphone", "NSMicrophoneUsageDescription") : ("camera", "Would Like to Access the Camera", "NSCameraUsageDescription") }
+    public class func authorizationStatus(for t: AVMediaType) -> AVAuthorizationStatus { switch _Permissions.status(name(t).0) { case .undetermined: .notDetermined; case .denied: .denied; case .granted: .authorized } }
+    public class func requestAccess(for t: AVMediaType, completionHandler f: @escaping @Sendable (Bool) -> Void) { let n = name(t); _Permissions.ask(n.0, n.1, reason: n.2, otherwise: false) { yes in DispatchQueue.global().async { f(yes) } } }
+    public class func requestAccess(for t: AVMediaType) async -> Bool { await withCheckedContinuation { c in requestAccess(for: t) { c.resume(returning: $0) } } }
+}
 
 extension NSValue { public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }

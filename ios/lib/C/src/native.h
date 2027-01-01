@@ -45,6 +45,8 @@ long __native_mac(long kind, long what, void *state, const void *from, unsigned 
 long __native_derive(long kind, const void *password, unsigned long count, const void *salt, unsigned long salt_count, unsigned long rounds, void *out,
     unsigned long out_count);
 long __native_cryptor(long what, void *at, unsigned long a, unsigned long b, unsigned long c, unsigned long d, unsigned long e, long unused);
+// A time zone by its name, as a file of the tz database, if it isn't longer than there is room for: how long it is, or 0. `what` is 0.
+unsigned long __native_zone(long what, const char *name, unsigned long count, void *to, unsigned long room);
 // Where `errno` is, for C and for Swift
 int *__native_errno(void);
 // `CLOCK_MONOTONIC`, in nanoseconds

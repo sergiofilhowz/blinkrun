@@ -1,0 +1,31 @@
+f
+arg g
+arg h
+Optional("m1") Optional(1) nil
+Optional(Optional(w)) Optional(1) Optional(4) Optional("z1")
+f
+q7
+has h
+3 5
+4
+nil nil nil
+nil nil nil nil
+-1 1
+no n
+below
+nil nil nil
+nil nil nil nil
+below
+-1 1
+no n
+Optional(4) Optional(2) nil nil
+nil
+f
+Optional(4)
+nil
+5 !2
+nil
+[4] [Optional(4), nil] [Optional(1), nil]
+told 1
+nil
+exit 0

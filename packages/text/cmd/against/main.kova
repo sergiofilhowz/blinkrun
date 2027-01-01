@@ -42,20 +42,20 @@ fn unescape(text: String) List<u16> {
 }
 
 // What this package answers; empty for a kind nobody knows.
-fn answers(kind: String, inputs: []String, io: std::Io) List<String> {
+fn answers(kind: String, inputs: []String) List<String> {
     match kind {
         "property", "case", "normal", "text_case", "text_normal" => {
             return unicode_answers(kind, inputs)
         }
         "grapheme", "word", "sentence", "line", "blink_line" => return segment_answers(kind, inputs)
         "regexp" => return regexp_answers(inputs)
-        "date", "date_utc", "date_parse" => return date_answers(kind, inputs, io)
+        "date", "date_utc", "date_parse" => return date_answers(kind, inputs)
         "bigint", "bigint_bits", "bigint_float", "bigint_power", "read_bigint" => {
             return bigint_answers(kind, inputs)
         }
         "locale", "negotiate" => return locale_answers(kind, inputs)
         "number_format", "number_range", "number_text" => return number_format_answers(kind, inputs)
-        "date_format", "date_range" => return date_format_answers(kind, inputs, io)
+        "date_format", "date_range" => return date_format_answers(kind, inputs)
         "collation", "collator" => return collator_answers(kind, inputs)
         "list" => return list_answers(inputs)
         "locale_info" => return locale_info_answers(inputs)
@@ -70,8 +70,8 @@ fn answers(kind: String, inputs: []String, io: std::Io) List<String> {
     }
 }
 
-fn run_case(fields: []String, io: std::Io) ?String {
-    let got: List<String> = answers(fields[0], fields[1..], io)
+fn run_case(fields: []String) ?String {
+    let got: List<String> = answers(fields[0], fields[1..])
     if got.len() == 0 {
         return "unknown kind"
     }
@@ -108,7 +108,7 @@ fn main(args: []String, io: std::Io) !std::IoError {
         if !scores.contains(fields[0]) {
             scores->put(fields[0].clone(), Score{ passed: 0, failed: 0 })
         }
-        let problem: ?String = run_case(fields, io)
+        let problem: ?String = run_case(fields)
         let score: mut Score = mut scores->at(fields[0])
         if problem == null {
             score.passed += 1

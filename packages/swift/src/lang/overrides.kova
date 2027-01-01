@@ -404,7 +404,9 @@ fn (w: mut Program)->check_class(class: u32) {
             let whose: String = w.whose(each[0])
             let labels: String = w.labels_of(each[0])
             let text = "`${name}` needs the `required init${labels.trim()}` of ${whose}"
-            w.problems->push(Problem{ node: d.node, at: w.node(d.node).end - 1, text: own text })
+            w.problems->push(
+                Problem{ node: d.node, at: w.node(d.node).end - 1, text: own text, .. },
+            )
             return
         }
     }
