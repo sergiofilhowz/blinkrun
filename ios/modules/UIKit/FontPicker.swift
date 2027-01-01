@@ -1,6 +1,6 @@
 import CoreGraphics
 import CoreText
-import Foundation
+@_spi(Modules) import Foundation
 
 // The system's screen for a font: the families there are, each in its own letters, and their faces if an app wants them.
 // How it is laid out is not measured yet.
@@ -58,7 +58,7 @@ private final class FontList: UITableViewController, UISearchResultsUpdating {
             }
         }
         super.init(style: .plain)
-        title = family ?? "Choose Font"
+        title = family ?? String(system: "Choose Font")
         shown = Array(all.indices)
     }
     required init?(coder: NSCoder) { nil }

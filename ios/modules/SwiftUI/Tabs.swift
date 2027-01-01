@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 
 // Several screens of which one shows: chosen from a row of glass at the bottom, or by turning pages.
@@ -30,7 +31,7 @@ extension Tab where Label == DefaultTabLabel { public nonisolated init(value: Va
 extension Tab where Value == Never, Label == DefaultTabLabel { public nonisolated init(role: TabRole?, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(role: role) } } }
 nonisolated public struct DefaultTabLabel: View {
     let role: TabRole?
-    public var body: some View { if role == .search { SwiftUI.Label("Search", systemImage: "magnifyingglass") } }
+    public var body: some View { if role == .search { SwiftUI.Label(String(system: "Search"), systemImage: "magnifyingglass") } }
 }
 extension Tab: Made { func made(_ n: Node) -> some View { let l = label, room = Begins(content: content).kept("tabRole", role); if let value { room.tabItem { l }.tag(value) } else { room.tabItem { l } } } }
 /// What is in a tab: it begins when the tab shows for the first time, and is there from then on.
@@ -72,7 +73,7 @@ extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env
 struct TabFace: Equatable {
     var words = "", picture: String?, own: Image?, badge: String?, isSearch = false
     /// What is told of its badge: a number is one of things.
-    var told: String { badge.map { n in Int(n).map { "\(n) item" + ($0 == 1 ? "" : "s") } ?? n } ?? "" }
+    var told: String { badge.map { n in Int(n).map { String(system: "{0} items", one: "{0} item", $0) } ?? n } ?? "" }
 }
 /// Has a row of tabs that gets small, or large again, as somebody scrolls.
 @MainActor protocol Shrinking: Node { func scrolled(_ v: UIScrollView) }
@@ -169,10 +170,10 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         // It is made once it shows.
         if faces.count > 5, inMore || more != nil {
             let first = most, way = Way(get: { [weak self] in self?.over.map { [AnyHashable($0)] } ?? [] }, set: { [weak self] in self?.open($0.last?.base as? Int) })
-            let rest = Array(order[first...]), list = MoreList(faces: rest.map { faces[$0] }) { [weak self] in self?.open(rest[$0]) }.ignoresSafeArea().navigationTitle(Text(verbatim: "More")).navigationBarTitleDisplayMode(.inline)
+            let rest = Array(order[first...]), list = MoreList(faces: rest.map { faces[$0] }) { [weak self] in self?.open(rest[$0]) }.ignoresSafeArea().navigationTitle(Text(verbatim: String(system: "More"))).navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: Int.self) { [weak self] i in Seat { if let self, self.tabs.indices.contains(i) { [self.tabs[i]] } else { [] } } }
             var e = inner
-            e[told: "stackName"] = ["More"]
+            e[told: "stackName"] = [String(system: "More")]
             more = grow(more, NavigationStack(content: list, way: way, columns: nil), e, self)
         }
         var e = env
@@ -185,7 +186,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
             func open<V: View>(_ v: V) { accessory = grow(accessory, AccessoryPlate(content: v), a, self) }
             open(v)
         } else { accessory?.end(); accessory = nil }
-        row = grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: "More", picture: "ellipsis")] : []), at: inMore ? most : place(at), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
+        row = grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: String(system: "More"), picture: "ellipsis")] : []), at: inMore ? most : place(at), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
         if was != at || wasIn != inMore { reshaped() }
     }
     private func pick(_ i: Int) {
@@ -322,7 +323,7 @@ struct TabRow: View {
         if faces.indices.contains(at) {
             Button { pick(at) } label: { TabPicture(face: faces[at]).foregroundStyle(tint).frame(width: 48, height: 48).contentShape(Rectangle()) }
                 .buttonStyle(QuietButtonStyle())
-                .accessibilityLabel(faces[at].words).accessibilityValue("Collapsed").accessibilityAddTraits(.isSelected)
+                .accessibilityLabel(faces[at].words).accessibilityValue(String(system: "Collapsed")).accessibilityAddTraits(.isSelected)
                 .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
         }
     }

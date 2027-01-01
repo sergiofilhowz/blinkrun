@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -107,16 +108,16 @@ final class MenuStage: UIView {
         // The glass is views inside views too, which a test sees.
         let glass = box(r, [box(r, [box(r, [box(r, [box(r, [box(cap)])]), box(r, [box(cap)])])])])
         let plate = box(whole, [box(r, [box(r, [box(r), list]), glass])])
-        return AskedPart(.other, lift == nil ? [box(bounds, [plate])] : [box(bounds), box(bounds, [AskedPiece(self, .other, "Preview", raised.offsetBy(dx: 0, dy: moved), in: lifted?() ?? []), plate])])
+        return AskedPart(.other, lift == nil ? [box(bounds, [plate])] : [box(bounds), box(bounds, [AskedPiece(self, .other, String(system: "Preview"), raised.offsetBy(dx: 0, dy: moved), in: lifted?() ?? []), plate])])
     }
     /// It scrolls, if there is more than it has room for, and has the bars of that, each of them twice. They stay out of its round corners.
     private func bars(_ r: CGRect) -> [NSObject] {
         // Those of one inside another are as long as the first menu's, and the one along the bottom keeps clear of the screen's corner.
         let r = CGRect(x: r.minX, y: r.minY, width: r.width, height: panels[0].over.height), clear = min(30, ((r.height - 4) / 2).rounded()), x = r.minX.rounded(.down)
-        let full = panels.last.map { Int((($0.high - 0.5) / max(1, $0.over.height)).rounded(.up)) } ?? 1, pages = full > 1 ? "\(full) pages" : "1 page"
-        func bar(_ n: String, _ at: CGRect, _ thumb: CGRect) -> NSObject { AskedPiece(self, .other, "\(n) scroll bar, \(n == "Vertical" ? pages : "1 page")", value: "0%", at, in: [AskedPiece(self, .other, nil, thumb)]) }
+        let full = panels.last.map { Int((($0.high - 0.5) / max(1, $0.over.height)).rounded(.up)) } ?? 1, said = { (n: Int) in ", " + String(system: "{0} pages", one: "{0} page", n) }, pages = said(full)
+        func bar(_ n: String, _ at: CGRect, _ thumb: CGRect) -> NSObject { AskedPiece(self, .other, n, value: String(systemPercent: n.hasPrefix(String(system: "Horizontal scroll bar")) && effectiveUserInterfaceLayoutDirection == .rightToLeft ? 100 : 0), at, in: [AskedPiece(self, .other, nil, thumb)]) }
         let up = CGRect(x: x + r.width - 33, y: r.minY + clear, width: 30, height: r.height - 2 * clear), long = max(36, up.height - 6), side = max(x, 62), along = CGRect(x: side, y: r.maxY - clear - 33, width: min(x + r.width, bounds.width - 62) - side, height: 30)
-        let both = { [bar("Vertical", up, CGRect(x: up.maxX - 3, y: up.maxY - 3 - long, width: 3, height: long)), bar("Horizontal", along, CGRect(x: along.minX + 3, y: along.maxY - 3, width: along.width - (full > 1 ? 9 : 6), height: 3))] }
+        let both = { [bar(String(system: "Vertical scroll bar") + pages, up, CGRect(x: up.maxX - 3, y: up.maxY - 3 - long, width: 3, height: long)), bar(String(system: "Horizontal scroll bar") + said(1), along, CGRect(x: along.minX + 3, y: along.maxY - 3, width: along.width - (full > 1 ? 9 : 6), height: 3))] }
         return both() + both()
     }
     /// It grows out of what it comes from like a drop, and back into it. What it came out of isn't seen until then.
@@ -572,8 +573,8 @@ final class MenuRow: UIControl {
         func shows(_ more: CGFloat) { if let n = image?.symbolName { add(n, SymbolWords.low(n), spot(n, 17, .regular, left + 12).insetBy(dx: -more / 2, dy: -more / 2)) } }
         // That of a head is there twice, the first a little larger.
         if leadsBack { shows(1 / 3) }
-        if own is UIMenu { picture("chevron.forward", "Forward", CGSize(width: 9.333, height: 12.667), bounds.maxX - 31) }
-        if leadsBack { picture("chevron.forward", "Forward", CGSize(width: 12.667, height: 9.333), bounds.maxX - 31) }
+        if own is UIMenu { picture("chevron.forward", String(system: "Forward"), CGSize(width: 9.333, height: 12.667), bounds.maxX - 31) }
+        if leadsBack { picture("chevron.forward", String(system: "Forward"), CGSize(width: 12.667, height: 9.333), bounds.maxX - 31) }
         shows(0)
         return AskedPart(.button, all, symbol: nil)
     }
@@ -729,14 +730,14 @@ final class MenuCells: UIView {
         all = flat(m).map { MenuCell($0, s) }
         super.init(frame: .zero)
         all.forEach(addSubview)
-        arrow.accessibilityLabel = "Forward"
+        arrow.accessibilityLabel = String(system: "Forward")
         arrow.addAction(UIAction { [weak self, weak s] _ in if let self, let s { s.more(convert(round, to: s)) } }, for: .primaryActionTriggered)
     }
     required init?(coder: NSCoder) { unready() }
     /// A test finds its words, and a button at each end to go on, whether there is more or not.
     var asked: [NSObject] {
         func page(_ name: String, _ x: CGFloat) -> NSObject { AskedPiece(self, .button, name, CGRect(x: x, y: 4, width: 36, height: 36)) }
-        return [AskedPiece(self, .collectionView, bounds, in: shown.map(\.asked)), page("Previous Page", -31), page("Next Page", bounds.width - 4)]
+        return [AskedPiece(self, .collectionView, bounds, in: shown.map(\.asked)), page(String(system: "Previous Page"), -31), page(String(system: "Next Page"), bounds.width - 4)]
     }
     func place(_ from: CGRect, in room: CGRect) {
         let most = room.width - 32, high: CGFloat = 44, size: CGFloat = 36

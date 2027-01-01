@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 @_foreign public nonisolated enum UIKeyboardType: Int, Sendable { case `default`, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad, twitter, webSearch, asciiCapableNumberPad }
@@ -1011,7 +1012,7 @@ extension UITextFieldDelegate {
     func shows(_ m: ViewMode) -> Bool { m == .always || m == (isEditing ? .whileEditing : .unlessEditing) }
     @_spi(Modules) public var vibrance: CGFloat?
     var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled }
-    override open var part: AskedPart? { clears ? AskedPart(nil, [AskedPiece(self, .button, "Clear text", clearButtonRect(forBounds: bounds))]) : super.part }
+    override open var part: AskedPart? { clears ? AskedPart(nil, [AskedPiece(self, .button, String(system: "Clear text"), clearButtonRect(forBounds: bounds))]) : super.part }
     /// The room of the words, between what stands beside them.
     func inner(_ r: CGRect) -> CGRect {
         let side: CGFloat = switch borderStyle { case .none: 0; case .line: 2; case .bezel, .roundedRect: 7 }
@@ -1141,7 +1142,7 @@ final class Wipe: UIControl {
         m.write(into: list, in: CGRect(x: ((bounds.width - s.width) / 2 * scale).rounded() / scale, y: ((bounds.height - s.height) / 2 * scale).rounded() / scale, width: s.width, height: s.height), look: look, .color(Looks.ink(ink, traitCollection)))
     }
     override var part: AskedPart? { AskedPart(.button, []) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Clear text", nil, .button) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Clear text"), nil, .button) }
     /// A finger doesn't have to hit it that well.
     override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -8, dy: -12).contains(p) }
 }

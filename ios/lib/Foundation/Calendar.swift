@@ -644,11 +644,6 @@ public struct DateComponents: Hashable, Codable, CustomStringConvertible, Custom
         (self.hour, self.minute, self.second, self.nanosecond) = (hour, minute, second, nanosecond)
         (self.weekday, self.weekdayOrdinal, self.quarter, self.weekOfMonth, self.weekOfYear, self.yearForWeekOfYear) = (weekday, weekdayOrdinal, quarter, weekOfMonth, weekOfYear, yearForWeekOfYear)
     }
-    public init(calendar: Calendar? = nil, timeZone: TimeZone? = nil, era: Int? = nil, year: Int? = nil, month: Int? = nil, day: Int? = nil, hour: Int? = nil, minute: Int? = nil, second: Int? = nil, nanosecond: Int? = nil,
-                weekday: Int? = nil, weekdayOrdinal: Int? = nil, quarter: Int? = nil, weekOfMonth: Int? = nil, weekOfYear: Int? = nil, yearForWeekOfYear: Int? = nil, dayOfYear: Int?) {
-        self.init(calendar: calendar, timeZone: timeZone, era: era, year: year, month: month, day: day, hour: hour, minute: minute, second: second, nanosecond: nanosecond, weekday: weekday, weekdayOrdinal: weekdayOrdinal, quarter: quarter, weekOfMonth: weekOfMonth, weekOfYear: weekOfYear, yearForWeekOfYear: yearForWeekOfYear)
-        self.dayOfYear = dayOfYear
-    }
     public func value(for c: Calendar.Component) -> Int? {
         switch c {
         case .era: return era

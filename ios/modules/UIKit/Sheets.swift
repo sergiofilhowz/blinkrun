@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -32,7 +33,7 @@ final class Stage: UIView {
         // A tap beside what is shown sends it away.
         func region(_ r: CGRect) -> AskedPiece {
             let p = plate.frame, free = p.minY > safeAreaInsets.top + 20 ? CGPoint(x: bounds.midX, y: (safeAreaInsets.top + p.minY) / 2) : CGPoint(x: bounds.midX, y: (p.maxY + bounds.maxY) / 2)
-            return AskedPiece(self, .other, "dismiss popup", name: "PopoverDismissRegion", r, point: convert(free, to: nil))
+            return AskedPiece(self, .other, String(system: "dismiss popup"), name: "PopoverDismissRegion", r, point: convert(free, to: nil))
         }
         switch way {
         case .question:
@@ -45,7 +46,7 @@ final class Stage: UIView {
         case .sheet:
             guard let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
             var all: [NSObject] = isGlass && !isOpen ? [region(CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3))] : []
-            if let r = grab { all.append(AskedPiece(plate, .button, "Sheet Grabber", value: s.now?.identifier == .large ? "Expanded" : "Half screen", r)) }
+            if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
             return AskedPart(.other, all + [view])
         }
     }

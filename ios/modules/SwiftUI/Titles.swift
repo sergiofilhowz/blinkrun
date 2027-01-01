@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 
 // The title of a screen when it can be touched: one that has a menu, or that somebody gives another name. Measured on
@@ -28,10 +29,10 @@ public struct RenameButton<Label: View>: Basic {
 extension RenameButton: Made {
     @ViewBuilder func made(_ n: Node) -> some View {
         let rename = n.env.rename
-        Button { rename?() } label: { if n.inMenu { Text("Rename") } else { label } }.disabled(rename == nil)
+        Button { rename?() } label: { if n.inMenu { Text(verbatim: String(system: "Rename")) } else { label } }.disabled(rename == nil)
     }
 }
-extension RenameButton where Label == SwiftUI.Label<Text, Image> { public nonisolated init() { self.init(own: SwiftUI.Label("Rename", systemImage: "pencil")) } }
+extension RenameButton where Label == SwiftUI.Label<Text, Image> { public nonisolated init() { self.init(own: SwiftUI.Label(String(system: "Rename"), systemImage: "pencil")) } }
 /// An item of a bar with other rooms, or with no glass under it.
 public struct ToolbarPart<Content: View>: ToolbarContent, Basic { let content: Content, glass: Visibility }
 extension ToolbarPart: Made { func made(_ n: Node) -> some View { content.kept("toolbarPart", glass) } }
@@ -62,7 +63,7 @@ struct CalledTitle: View {
             .frame(maxWidth: .infinity).frame(height: 34)
         } else {
             Menu {
-                if let menu = named.menu { menu } else { Button { renames = true } label: { Label("Rename", systemImage: "pencil") } }
+                if let menu = named.menu { menu } else { Button { renames = true } label: { Label(String(system: "Rename"), systemImage: "pencil") } }
             } label: {
                 HStack(spacing: 7.333) {
                     Text(verbatim: named.words).font(Font(font))

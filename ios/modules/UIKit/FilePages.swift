@@ -1,5 +1,5 @@
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 import UniformTypeIdentifiers
 
 // A file as the system shows it to somebody who only wants to look at it: for a UIDocumentInteractionController and for QuickLook.
@@ -72,7 +72,7 @@ import UniformTypeIdentifiers
     }
     public func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { paper?.numberOfPages ?? 0 }
     public func tableView(_ t: UITableView, heightForRowAt i: IndexPath) -> CGFloat { let b = paper?.page(at: i.row + 1)?.getBoxRect(.cropBox) ?? .zero; return b.width > 0 ? (t.bounds.width * b.height / b.width).rounded() + 8 : 44 }
-    public func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { let c = Sheet(style: .default, reuseIdentifier: nil); c.page = paper?.page(at: i.row + 1); c.accessibilityLabel = "Page \(i.row + 1)"; return c }
+    public func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { let c = Sheet(style: .default, reuseIdentifier: nil); c.page = paper?.page(at: i.row + 1); c.accessibilityLabel = String(system: "Page {0}", i.row + 1); return c }
 }
 
 /// Several files beside each other, with the name of the one that is seen, a way to share it and one to leave. It is put into the controller that

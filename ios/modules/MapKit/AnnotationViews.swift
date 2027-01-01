@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import SwiftUI
 
 // What stands at a place of a map: views that are as large as they are at every height, and what opens over one that is chosen.
@@ -190,7 +191,7 @@ final class MapLabel: UIView {
         c.restoreGState()
         tintColor.setFill(); UIBezierPath(ovalIn: bounds.insetBy(dx: 3, dy: 3)).fill()
     }
-    override open var accessibilityLabel: String? { get { super.accessibilityLabel ?? "My Location" } set { super.accessibilityLabel = newValue } }
+    override open var accessibilityLabel: String? { get { super.accessibilityLabel ?? String(system: "My Location") } set { super.accessibilityLabel = newValue } }
 }
 
 /// What opens over a view that is chosen: its title, its subtitle and what the app puts beside them.

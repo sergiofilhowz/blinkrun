@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 // A bar of tabs, and the controller that shows one of its screens over it. Measured on Apple's simulator (iOS 27.2).
@@ -31,8 +32,8 @@ import CoreGraphics
     public override init() { kind = nil; super.init() }
     public init(title: String?, image: UIImage?, tag: Int) { kind = nil; super.init(); (self.title, self.image, self.tag) = (title, image, tag) }
     public init(title: String?, image: UIImage?, selectedImage: UIImage?) { kind = nil; super.init(); (self.title, self.image, self.selectedImage) = (title, image, selectedImage) }
-    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = Self.names[k.rawValue] }
-    public required init?(coder: NSCoder) { kind = coder.nib?.tab; super.init(); if let k = kind { title = Self.names[k.rawValue] }; coder.nib?.read(self) }
+    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = String(system: Self.names[k.rawValue]) }
+    public required init?(coder: NSCoder) { kind = coder.nib?.tab; super.init(); if let k = kind { title = String(system: Self.names[k.rawValue]) }; coder.nib?.read(self) }
     open var selectedImage: UIImage? { didSet { changed() } }
     open var badgeValue: String? { didSet { changed() } }
     open var badgeColor: UIColor? { didSet { changed() } }
@@ -83,7 +84,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         required init?(coder: NSCoder) { nil }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { bar.paint(self, into: list, scale: scale) }
         override var standsFor: NSObject? { item }
-        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (item.words, item.badgeValue.map { n in Int(n).map { "\($0) item" + ($0 == 1 ? "" : "s") } ?? n }, bar.selectedItem === item ? [.button, .selected] : .button) }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (item.words, item.badgeValue.map { n in Int(n).map { String(system: "{0} items", one: "{0} item", $0) } ?? n }, bar.selectedItem === item ? [.button, .selected] : .button) }
         override var part: AskedPart? {
             let p = item.picture(false).map { i -> NSObject in let lies = bounds.height < 50; return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, Looks.place(i, middle: CGPoint(x: lies ? 6 + i.size.width / 2 : bounds.midX, y: lies || item.words.isEmpty ? bounds.midY : Looks.tabMiddle), scale: max(1, traitCollection.displayScale))) }
             return AskedPart(.button, p.map { [$0] } ?? [])
@@ -173,7 +174,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     /// What is under it gets the fingers that miss its glass.
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { super.hitTest(p, with: event).flatMap { $0 === self && !plate.contains(p) ? nil : $0 } }
     override open var part: AskedPart? { AskedPart(.tabBar, ones) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? ("Tab Bar", nil, []) : nil }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? (String(system: "Tab Bar"), nil, []) : nil }
 }
 
 // MARK: The controller
@@ -216,7 +217,7 @@ extension UITabBarControllerDelegate {
     func dressed() -> UITabBarItem { item.fills = true; dress(); return item }
 }
 @MainActor @preconcurrency open class UISearchTab: UITab {
-    public init(title: String = "Search", image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider) }
+    public init(title: String = String(system: "Search"), image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider) }
 }
 
 @MainActor @preconcurrency open class UITabBarController: UIViewController, UITabBarDelegate {
@@ -280,7 +281,7 @@ extension UITabBarControllerDelegate {
     private var count: Int { own.isEmpty ? all.count : shown.count }
     /// The last of five tabs leads to those that have no room.
     private var most: Int { count > 5 ? 4 : count }
-    private lazy var more: UINavigationController = { let n = UINavigationController(rootViewController: MoreTabs(self)); n.title = "More"; return n }()
+    private lazy var more: UINavigationController = { let n = UINavigationController(rootViewController: MoreTabs(self)); n.title = String(system: "More"); return n }()
     open var moreNavigationController: UINavigationController { more }
     private func controller(_ i: Int) -> UIViewController? { own.isEmpty ? all.indices.contains(i) ? all[i] : nil : shown.indices.contains(i) ? shown[i].viewController : nil }
     fileprivate var rest: [UIViewController] { (most..<max(most, count)).compactMap(controller) }
@@ -431,7 +432,7 @@ extension UITabBarControllerDelegate {
 @_spi(Modules) public final class MoreTabs: UITableViewController {
     private let all: () -> [UITabBarItem], pick: (Int) -> Void
     private var canMove: () -> Bool = { false }
-    public init(_ all: @escaping () -> [UITabBarItem], _ pick: @escaping (Int) -> Void) { (self.all, self.pick) = (all, pick); super.init(style: .plain); title = "More" }
+    public init(_ all: @escaping () -> [UITabBarItem], _ pick: @escaping (Int) -> Void) { (self.all, self.pick) = (all, pick); super.init(style: .plain); title = String(system: "More") }
     fileprivate convenience init(_ t: UITabBarController) {
         self.init({ [weak t] in t?.rest.map { $0.tabBarItem! } ?? [] }) { [weak t] in if let t { t.moreNavigationController.pushViewController(t.rest[$0], animated: true) } }
         canMove = { [weak t] in t?.customizableViewControllers?.isEmpty == false }

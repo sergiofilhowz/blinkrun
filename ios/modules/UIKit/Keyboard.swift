@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 @_spi(Modules) import QuartzCore
 
@@ -452,7 +453,7 @@ final class KeysView: UIView {
         // Between keys there is nothing for a finger: each goes on until the next begins.
         let left: CGFloat = isPad ? lies ? 0 : 0.333 : 2, right: CGFloat = isPad ? lies ? 6 : 6.333 : 4, up: CGFloat = isPad ? 0 : 1
         // The button of the voice, under the keys, has words that are empty. It is there twice, or once and off where nothing is dictated.
-        func voice(_ r: CGRect, _ enabled: Bool) -> AskedPiece { AskedPiece(self, .button, "Dictate", name: "dictation", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)], enabled: enabled) }
+        func voice(_ r: CGRect, _ enabled: Bool) -> AskedPiece { AskedPiece(self, .button, String(system: "Dictate"), name: "dictation", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)], enabled: enabled) }
         let low = CGRect(x: bounds.width - 76.563, y: bounds.height - (lies ? 65.634 : 68.634), width: 68.085, height: 68.735)
         func cell(_ r: CGRect) -> CGRect {
             let next = all.lazy.map(\.r).filter { $0.minY == r.minY && $0.minX > r.minX }.map(\.minX).min()
@@ -471,7 +472,7 @@ final class KeysView: UIView {
             case .plane(let p): one = p == .letters || plane == .letters ? piece(k, .key, p == .letters ? "letters" : "numbers", "more") : piece(k, .button, p == .more ? "symbols" : "numbers", "shift")
             case .enter:
                 let name = Self.names[input?.returnKeyType ?? .default] ?? "Return"
-                one = piece(k, .button, name.lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
+                one = piece(k, .button, String(system: name).lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
             case .space: one = piece(k, .key, "space", "space")
             case .emoji: one = piece(k, .button, "Emoji", "emoji")
             case .talk: beside += [voice(low, true), voice(low, true)]; continue
@@ -507,9 +508,9 @@ final class KeysView: UIView {
         var guesses: [NSObject] = []
         if hasRow {
             let row = CGRect(x: lies ? bounds.midX - 362 : 0, y: 0, width: lies ? 724 : bounds.width, height: 44), third = row.width / 3
-            let all = isLogin ? [AskedPiece(self, .button, "Passwords", row.insetBy(dx: 30, dy: 0), in: [AskedPiece(self, .image, nil, name: "kb-autofill-key", CGRect(x: row.midX - 50.5, y: 14, width: 13, height: 23))])]
+            let all = isLogin ? [AskedPiece(self, .button, String(system: "Passwords"), row.insetBy(dx: 30, dy: 0), in: [AskedPiece(self, .image, nil, name: "kb-autofill-key", CGRect(x: row.midX - 50.5, y: 14, width: 13, height: 23))])]
                 : words.enumerated().map { i, s in AskedPiece(self, .button, s, CGRect(x: row.minX + CGFloat(i) * third, y: 0, width: third, height: 44)) }
-            let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: [AskedPiece(self, .scrollView, nil, row), AskedPiece(self, .other, "Typing Predictions", row, in: all)])
+            let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: [AskedPiece(self, .scrollView, nil, row), AskedPiece(self, .other, String(system: "Typing Predictions"), row, in: all)])
             guesses = [AskedPiece(self, .other, nil, name: "SystemInputAssistantView", row, in: [page])]
         }
         return AskedPart(.other, guesses + [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])] + beside)
@@ -527,10 +528,10 @@ final class KeysView: UIView {
                 case .shift: "shift"
                 case .delete: "delete"
                 case .plane(let p): p == .letters ? "letters" : p == .more ? "symbols" : "numbers"
-                case .enter: Self.names[input?.returnKeyType ?? .default] ?? "return"
+                case .enter: Self.names[input?.returnKeyType ?? .default].map { String(system: $0) } ?? String(system: "Return").lowercased()
                 case .space: "space"
                 case .emoji: "Emoji"
-                case .talk: "Dictate"
+                case .talk: String(system: "Dictate")
                 case .word: k.label
                 }
                 return e
@@ -551,7 +552,7 @@ final class KeysView: UIView {
             for x in ends { list.fill(Looks.capsule(CGRect(x: x, y: 13, width: 1, height: 24)), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.076 : 0.066))) }
         }
         if hasRow, isLogin {
-            let c = CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.585 : 0.675), f = UIFont.systemFont(ofSize: 17), s = NSAttributedString(string: "Passwords", attributes: [.font: f]), l = s.lines(font: f), x = bounds.midX - 30.33
+            let c = CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.585 : 0.675), f = UIFont.systemFont(ofSize: 17), s = NSAttributedString(string: String(system: "Passwords"), attributes: [.font: f]), l = s.lines(font: f), x = bounds.midX - 30.33
             s.write(l, at: CGPoint(x: x, y: 31 - (l.lines.first?.baseline ?? 0)), font: f, color: c, into: list)
             KeySign.key.draw(into: list, in: CGRect(x: x - 20.33, y: 14, width: 13.33, height: 23), c)
         }

@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import UIKit
 
 // A value in its range, things in a box, a few controls that belong together, and how a form is made: each by a style that an app can
@@ -22,7 +23,7 @@ extension Gauge: Made {
         let c = GaugeStyleConfiguration(value: value, label: Given(hidden ? AnyView(EmptyView()) : AnyView(label)), currentValueLabel: now.map { Given($0) }, minimumValueLabel: least.map { Given($0) }, maximumValueLabel: most.map { Given($0) }, markedValueLabels: marked.map { Given($0) })
         // A full ring says what it shows, every other one both what it is called and how much it is.
         let said: [any View] = s is AccessoryCircularCapacityGaugeStyle ? [now as (any View)? ?? label] : [label] + (now.map { [$0] } ?? [])
-        return AnyView(erased(s, c)).kept("gauge", "\(Int((value * 100).rounded()))%", said)
+        return AnyView(erased(s, c)).kept("gauge", String(systemPercent: Int((value * 100).rounded()), bare: true), said)
     }
     private func erased<S: GaugeStyle>(_ s: S, _ c: GaugeStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }

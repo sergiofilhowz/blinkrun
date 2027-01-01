@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 import PhotosUI
 import UniformTypeIdentifiers
@@ -121,7 +122,7 @@ import UniformTypeIdentifiers
         var isChosen = false
         func row(_ name: String, _ symbol: String, _ f: @escaping () -> Void) { rows.append(UIAction(title: name, image: UIImage(systemName: symbol)) { _ in isChosen = true; f() }) }
         if kinds.isEmpty || !seen.isEmpty {
-            row("Photo Library", "photo.on.rectangle") { [self] in
+            row(String(system: "Photo Library"), "photo.on.rectangle") { [self] in
                 var c = PHPickerConfiguration()
                 c.selectionLimit = isOfSeveral ? 0 : 1
                 let images = seen.contains { $0.conforms(to: .image) }, films = seen.contains { $0.conforms(to: .movie) }
@@ -130,9 +131,9 @@ import UniformTypeIdentifiers
                 p.delegate = self
                 shows(p)
             }
-            row(seen.allSatisfy { $0.conforms(to: .image) } && !seen.isEmpty ? "Take Photo" : "Take Photo or Video", "camera") { [self] in unready("the camera for a web page") as Void; takes(nil) }
+            row(seen.allSatisfy { $0.conforms(to: .image) } && !seen.isEmpty ? String(system: "Take Photo") : String(system: "Take Photo or Video"), "camera") { [self] in unready("the camera for a web page") as Void; takes(nil) }
         }
-        row(isOfSeveral ? "Choose Files" : "Choose File", "folder") { [self] in
+        row(isOfSeveral ? String(system: "Choose Files") : String(system: "Choose File"), "folder") { [self] in
             let p = UIDocumentPickerViewController(forOpeningContentTypes: folders ? [.folder] : kinds.isEmpty ? [.item] : kinds)
             p.allowsMultipleSelection = isOfSeveral
             p.delegate = self
@@ -181,8 +182,8 @@ private final class MomentController: UIViewController, UIPopoverPresentationCon
     required init?(coder: NSCoder) { unready() }
     override func viewDidLoad() {
         super.viewDidLoad()
-        let back = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Reset") { [unowned self] _ in resets(); dismiss(animated: true) })
-        let done = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Done") { [unowned self] _ in dismiss(animated: true) })
+        let back = UIButton(configuration: .plain(), primaryAction: UIAction(title: String(system: "Reset")) { [unowned self] _ in resets(); dismiss(animated: true) })
+        let done = UIButton(configuration: .plain(), primaryAction: UIAction(title: String(system: "Done")) { [unowned self] _ in dismiss(animated: true) })
         let row = UIStackView(arrangedSubviews: [back, UIView(), done]), all = UIStackView(arrangedSubviews: [picker, row])
         all.axis = .vertical
         all.translatesAutoresizingMaskIntoConstraints = false

@@ -231,8 +231,10 @@ struct QuietButtonStyle: ButtonStyle { func makeBody(configuration c: Configurat
 /// A view with something small at the end of its row.
 struct Badged<V: View>: Made {
     let own: V, badge: Text?
+    /// What is told of it: a number without the signs of the language
+    var told: String?
     func made(_ n: Node) -> some View {
-        if n.inList, let badge { HStack { own; Spacer(minLength: 0); badge.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("badged", badge.words) } else { own }
+        if n.inList, let badge { HStack { own; Spacer(minLength: 0); badge.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("badged", told ?? badge.words) } else { own }
     }
 }
 /// What something is called, and what it is worth, at the two ends of a row.

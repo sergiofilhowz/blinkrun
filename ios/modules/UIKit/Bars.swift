@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -302,7 +303,7 @@ final class BarButton: UIControl {
         if (items?.count ?? 0) > 1, !i.hidesBackButton, lead.isEmpty || i.leftItemsSupplementBackButton {
             let own = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), style: .plain, target: nil, action: nil), b = BarButton(own, deep: true) { [weak self] in if let a = self?.topItem?.backAction { a.handler(a) } else { self?.goBack() } }
             b.sign = look(scrolled: false).back
-            b.accessibilityLabel = backItem?.backBarButtonItem?.title ?? backItem?.backButtonTitle ?? backItem?.title ?? stack.flatMap { s in let all = s.line; return all.count > 1 ? all[all.count - 2].title : nil } ?? "Back"
+            b.accessibilityLabel = backItem?.backBarButtonItem?.title ?? backItem?.backButtonTitle ?? backItem?.title ?? stack.flatMap { s in let all = s.line; return all.count > 1 ? all[all.count - 2].title : nil } ?? String(system: "Back")
             b.isBack = true
             lead.insert(BarPiece(cells: [b]), at: 0)
         }
@@ -533,7 +534,7 @@ final class BarButton: UIControl {
     var isOverKeys = false
     func changed() { dressed = false; setNeedsLayout() }
     override open var part: AskedPart? { AskedPart(.toolbar, subviews, frame: window?.bounds, symbol: "Toolbar") }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? ("Toolbar", nil, []) : nil }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? (String(system: "Toolbar"), nil, []) : nil }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let a = look
         // To the end of the screen, as far as the bar is at the end of it.
@@ -662,7 +663,7 @@ extension UINavigationControllerDelegate {
         override var part: AskedPart? {
             var all: [NSObject] = [room]
             if !own.isNavigationBarHidden, !own.navigationBar.isAway, own.outer == nil { all.insert(own.navigationBar, at: 0) }
-            if !own.toolbar.isHidden { all.append(own.toolbar) } else if own.outer == nil { all.append(AskedPiece(self, .toolbar, "Toolbar", name: "Toolbar")) }
+            if !own.toolbar.isHidden { all.append(own.toolbar) } else if own.outer == nil { all.append(AskedPiece(self, .toolbar, String(system: "Toolbar"), name: "Toolbar")) }
             return AskedPart(.other, all)
         }
         /// How it looked until now; and while one screen makes room for the other.
@@ -921,11 +922,11 @@ extension UIBarButtonItem {
         if let own = words ?? title.flatMap({ $0.isEmpty ? nil : $0 }) ?? image?.accessibilityLabel, !own.isEmpty { return own }
         switch kind {
         case nil: return symbol.map(SymbolWords.low)
-        case .trash?: return "Delete"
-        case .done?: return "Done"
-        case .cancel?: return "Cancel"
-        case .stop?: return "Stop"
-        default: return symbol.map(SymbolWords.of)
+        case .trash?: return String(system: "Delete")
+        case .done?: return String(system: "Done")
+        case .cancel?: return String(system: "Cancel")
+        case .stop?: return String(system: "Stop")
+        default: return symbol.map { String(system: SymbolWords.of($0)) }
         }
     }
     var symbol: String? {
@@ -952,5 +953,5 @@ extension UIBarButtonItem {
         default: nil
         }
     }
-    var words: String? { switch kind { case .edit?: "Edit"; case .save?: "Save"; case nil where image == nil: title; default: nil } }
+    var words: String? { switch kind { case .edit?: String(system: "Edit"); case .save?: String(system: "Save"); case nil where image == nil: title; default: nil } }
 }

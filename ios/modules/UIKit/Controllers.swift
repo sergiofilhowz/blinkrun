@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 @_foreign public nonisolated enum UIModalPresentationStyle: Int, Sendable { case automatic = -2, none, fullScreen, pageSheet, formSheet, currentContext, custom, overFullScreen, overCurrentContext, popover }
@@ -28,12 +29,12 @@ import CoreGraphics
     open func viewDidLoad() {}
     /// Whether what it shows is edited
     open var isEditing = false
-    open func setEditing(_ e: Bool, animated: Bool) { isEditing = e; if let b = edits { (b.title, b.style) = (e ? "Done" : "Edit", e ? .done : .plain) } }
+    open func setEditing(_ e: Bool, animated: Bool) { isEditing = e; if let b = edits { (b.title, b.style) = (e ? String(system: "Done") : String(system: "Edit"), e ? .done : .plain) } }
     private var edits: UIBarButtonItem?
     /// The button that says "Edit", and "Done" while it is
     open var editButtonItem: UIBarButtonItem {
         if let edits { return edits }
-        let b = UIBarButtonItem(title: isEditing ? "Done" : "Edit", style: isEditing ? .done : .plain, target: nil, action: nil)
+        let b = UIBarButtonItem(title: isEditing ? String(system: "Done") : String(system: "Edit"), style: isEditing ? .done : .plain, target: nil, action: nil)
         b.primaryAction = UIAction(title: b.title ?? "") { [weak self] _ in self.map { $0.setEditing(!$0.isEditing, animated: true) } }
         edits = b
         return b

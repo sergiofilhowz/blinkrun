@@ -1,6 +1,6 @@
 @_spi(Modules) import QuartzCore
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // The days of a month to pick one from, in its place or on a plate of glass over the rest, and the small plates that open it.
 
@@ -104,10 +104,10 @@ final class MonthView: UIView {
     var asked: [NSObject] {
         guard wheels == nil else { return subviews.filter { !$0.isHidden } }
         func piece(_ v: Part, _ label: String, _ name: String, _ value: String? = nil, in inside: [NSObject] = []) -> AskedPiece { AskedPiece(v, .button, label, value: value, name: "DatePicker." + name, in: inside, enabled: v.isEnabled) }
-        let parts = [piece(back, "Previous Month", "PreviousMonth"), piece(ahead, "Next Month", "NextMonth"), piece(title, "Show year picker", "Show", title.words, in: [AskedPiece(title, .staticText, title.words, CGRect(x: 4, y: 4, width: title.fit - 67 / 3, height: title.bounds.height - 8), in: [])])]
+        let parts = [piece(back, String(system: "Previous Month"), "PreviousMonth"), piece(ahead, String(system: "Next Month"), "NextMonth"), piece(title, String(system: "Show year picker"), String(system: "Show"), title.words, in: [AskedPiece(title, .staticText, title.words, CGRect(x: 4, y: 4, width: title.fit - 67 / 3, height: title.bounds.height - 8), in: [])])]
         let days = cells.map { c in AskedPiece(c, .button, c.accessibilityLabel, in: [AskedPiece(c, .staticText, c.words, c.wordsRoom)], enabled: c.isEnabled, selected: c.isSelected) }
         let x = isView ? grid(bounds.width).left : 5 / 3, w = isView ? min(391, bounds.width) : bounds.width - 3
-        return [AskedPiece(self, .button, "Month", value: title.words, CGRect(x: x, y: 16, width: w, height: 113 / 3), in: parts), AskedPiece(self, .collectionView, CGRect(x: x, y: 256 / 3, width: w, height: bounds.height - (isView ? 304 : 280) / 3), in: days)]
+        return [AskedPiece(self, .button, String(system: "Month"), value: title.words, CGRect(x: x, y: 16, width: w, height: 113 / 3), in: parts), AskedPiece(self, .collectionView, CGRect(x: x, y: 256 / 3, width: w, height: bounds.height - (isView ? 304 : 280) / 3), in: days)]
     }
     private func has(_ d: Date) -> Bool {
         let c = own
@@ -201,7 +201,7 @@ final class MonthView: UIView {
         var words = "", go: (() -> Void)?
         init(_ k: Kind) { kind = k; super.init(frame: .zero) }
         required init?(coder: NSCoder) { unready() }
-        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (kind == .title ? words : kind == .back ? "Previous Month" : "Next Month", nil, isEnabled ? .button : [.button, .notEnabled]) }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (kind == .title ? words : kind == .back ? String(system: "Previous Month") : String(system: "Next Month"), nil, isEnabled ? .button : [.button, .notEnabled]) }
         override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { setNeedsDisplay() } } }
         override func tell(_ e: Event, _ event: UIEvent?) { super.tell(e, event); if e == .touchUpInside { go?() } }
         private var font: UIFont { page?.picker.font(17, .semibold) ?? .systemFont(ofSize: 17, weight: .semibold) }
