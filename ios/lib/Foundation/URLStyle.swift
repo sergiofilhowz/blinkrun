@@ -75,7 +75,11 @@ extension URL {
             if let f = part(.fragment, fragment) { out += "#" + f }
             return out
         }
-        public var parseStrategy: URL.ParseStrategy { URL.ParseStrategy() }
+        /// What is always shown has to be there. (For a part that is shown but now and then, and for a host, unmeasured.)
+        public var parseStrategy: URL.ParseStrategy {
+            func asked<T>(_ o: When) -> URL.ParseStrategy.ComponentParseStrategy<T> { o == .always ? .required : .optional }
+            return URL.ParseStrategy(scheme: asked(scheme.when), user: asked(user.when), password: asked(password.when), host: asked(host.when), port: asked(port.when), path: asked(path.when), query: asked(query.when), fragment: asked(fragment.when))
+        }
     }
     fileprivate func said(_ c: FormatStyle.Component) -> String? {
         switch c {
