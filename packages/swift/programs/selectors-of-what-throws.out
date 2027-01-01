@@ -9,3 +9,4 @@ save:error: true
 save:to:error: true
 loadWithNamed:error:done: true
 loadWithNamed:done: false
+exit 0
