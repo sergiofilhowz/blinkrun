@@ -166,3 +166,12 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    struct Own: C { func f() -> String { return "its own" } }
    print(Own().inside(), ask(Own()))          // `its own its own`; here `default of B default of B`
    ```
+
+23. Since 7d1b765 (3c1a16f is right): `x ?? .member` that goes into an optional is nil when `x` is. `NumberFormatter.locale` is written so, and every `string(from:)` of one ends the program:
+
+   ```swift
+   struct L { let name: String; static var current: L { return L(name: "en") } }
+   let none: L? = nil
+   let m: L! = none ?? .current, o: L? = none ?? .current, p: L = none ?? .current
+   print(m?.name ?? "nil", o?.name ?? "nil", p.name)   // `en en en`; here `nil nil en`
+   ```
