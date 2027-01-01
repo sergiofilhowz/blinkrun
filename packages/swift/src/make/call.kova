@@ -760,6 +760,37 @@ fn (m: mut Maker)->ask_any(
     return m->emit_call(t, own list, result, how)
 }
 
+// `self` as the `any` of the protocol that asks for `r.decl`, and the same in `r`: of a class that
+// is known, one below it may have what it hasn't.
+pub fn (m: mut Maker)->as_unknown(r: mut Request, self: Val) Val {
+    if m.is_open_self(r.decl, r.self_type) {
+        return self
+    }
+    var any: u32 = m.w->any_of(m.w.subject(m.w.holder(r.decl)))
+    r.self_type = any
+    r.pack = m.w.types->make(lang::Kd.Pack, 0, [any])
+    if m.kind_of(self.type) == lang::Kd.Meta {
+        any = m.w.types->make(lang::Kd.Meta, any, [])
+    }
+    return m->convert(self, any)
+}
+
+// Whether what is in `self` has what its protocol lets a class leave out: a word. `self` is as
+// `as_unknown` gives it.
+pub fn (m: mut Maker)->asks_for(r: Request, self: Val) u32 {
+    let one: Val = m->loaded(self)
+    var word: u32 = one.v[0]
+    if m.kind_of(self.type) != lang::Kd.Meta {
+        word = one.v[1]
+    }
+    let q: u32 = m->question(
+        Question{ kind: Qk.Has, decl: r.decl, pack: r.pack, type: r.self_type },
+    )
+    let bare: u32 = m.c->operate(code::Op.And, code::AS_64, word, m.c->number(-2), 0)
+    let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: bare }
+    return m->emit_call(t, List<u32>.new(), m.ids.truth, 0).v[0]
+}
+
 // Whether a member changes the value it is of.
 fn (m: Maker).is_changing(decl: u32, ask: Qk) bool {
     let d: lang::Decl = m.w.decl(decl)
@@ -947,6 +978,10 @@ fn (m: mut Maker)->wants_inline(decl: u32) bool {
         return false
     }
     m->check(decl)
+    if m.wrong.contains(decl) {
+        // It ends there, and says why.
+        return false
+    }
     let block: u32 = m->block_of(body)
     let list: u32 = m.w.node(block).a
     if m.w.p.tree.count(list) != 1 {

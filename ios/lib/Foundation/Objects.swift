@@ -30,7 +30,6 @@ func className(_ type: Any.Type) -> String {
     return name.utf8.starts(with: own.utf8.prefix(module)) ? String(decoding: name.utf8.dropFirst(module), as: UTF8.self) : name
 }
 public func NSStringFromClass(_ type: AnyClass) -> String { className(type) }
-public func NSClassFromString(_ name: String) -> AnyClass? { _classNamed(name) }
 
 open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConvertible, CustomDebugStringConvertible {
     public init() {}

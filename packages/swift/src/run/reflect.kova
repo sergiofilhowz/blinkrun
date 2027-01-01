@@ -490,6 +490,17 @@ fn (r: mut Runner)->message_holder(object: u64, name: String) u64 {
     return 0
 }
 
+// The class that is called so, as `Module.Outer.Inner` or by what its `@objc(…)` says: 0 for none.
+fn (r: mut Runner)->class_named(name: String) u64 {
+    let decl: u32 = r.m.w->class_by_name(name)
+    let g: u32 = r.m.w->generics_of(decl)
+    if decl == 0 || r.m.w.generics[usize(g)].all.len() > 0 {
+        return 0
+    }
+    let type: u32 = r.m.w->own_type(decl)
+    return r.m->info(r.m->plain_type(type))
+}
+
 // For a value that is a function of a type that only its program knows: the function `name` and how
 // many parameters that one has, of a module that is generic over their types and the result's, as
 // `(Any, AnyObject) -> Any?` at `out`. Whether there is one.

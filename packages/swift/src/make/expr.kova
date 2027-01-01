@@ -696,6 +696,9 @@ fn (m: mut Maker)->name(node: u32, n: lang::Node, x: Names, type: u32) Val {
             self = m->meta(m->base_type(p))
         }
     }
+    if p.how == lang::HOW_ASKED {
+        return m->read_asked(p, self, type)
+    }
     return m->forced(node, m->read_pick(p, self, type, m.watches(p.decl)))
 }
 
@@ -852,8 +855,57 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
         return m->meta(m.w.types.at(type).a)
     }
     let self: Val = m->base_value(n.a, p)
+    if p.how == lang::HOW_ASKED {
+        return m->read_asked(p, self, type)
+    }
     let above: bool = m.is_super(n.a) || (m.is_self(n.a) && m.watches(p.decl))
     return m->forced(node, m->read_pick(p, self, type, above))
+}
+
+// What a class may have or not, as an optional.
+fn (m: mut Maker)->read_asked(p: lang::Pick, of: Val, type: u32) Val {
+    let pack: u32 = m->pack_here(p.pack)
+    var r: Request = Request.of(p.decl, pack, m->owner_type(p, pack), m.mark())
+    let self: Val = m->steady(m->as_unknown(mut r, of))
+    let home: Val = m->home(type)
+    let yes: u32 = m.c->label()
+    let no: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m.c->branch_number(code::EQUAL, m->asks_for(r, self), 0, no, yes)
+    m.c->put(yes)
+    let mark: u32 = m.mark()
+    var v: Val = Val.nothing(lang::T_VOID)
+    if m.w.decl(p.decl).kind == lang::Dk.Var {
+        v = m->read_member(r.decl, r.pack, self, r.self_type, false)
+    } else {
+        let plain: u32 = m->plain_type(m.w.unwrapped(type))
+        v = m->function_value(r.decl, r.pack, self, r.self_type, plain)
+    }
+    m->settle(m->convert(v, type), home)
+    m->close(mark)
+    m.c->jump(done)
+    m.c->put(no)
+    m->settle(m->nil(type), home)
+    m.c->jump(done)
+    m.c->put(done)
+    return m->owed(home)
+}
+
+// Ends the chain, or the program, if what is called is something that the class left out.
+fn (m: mut Maker)->need_asked(r: Request, self: Val, forced: bool) {
+    let yes: u32 = m.c->label()
+    let no: u32 = m.c->label()
+    m.c->branch_number(code::EQUAL, m->asks_for(r, self), 0, no, yes)
+    m.c->put(no)
+    if forced {
+        m.c->place(m.node)
+        m.c->trap(code::TRAP_NIL)
+    } else {
+        let chain: ChainEnd = m.chains[m.chains.len() - 1]
+        m->leave_to(chain.mark)
+        m.c->jump(chain.none)
+    }
+    m.c->put(yes)
 }
 
 // Whether this is in the `willSet` or the `didSet` of a variable itself, where `self` has it as it
@@ -1555,6 +1607,14 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
         of = inner.a
         inner = m.w.node(of)
     }
+    if inner.kind == lang::Nk.Chain || inner.kind == lang::Nk.Force {
+        // `q.f?()`, where a class may leave `f` out
+        let p: lang::Pick = m.names_of(inner.a).main
+        if p.how == lang::HOW_ASKED && m.w.decl(p.decl).kind == lang::Dk.Function {
+            of = inner.a
+            inner = m.w.node(of)
+        }
+    }
     let c: Names = m.names_of(of)
     var name: lang::Node = inner
     for name.kind == lang::Nk.Specialized || name.kind == lang::Nk.Labelled {
@@ -1639,8 +1699,12 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
         } else {
             self = m->meta(r.self_type)
         }
-        if !m.are_quiet(n.b) || (self.shaky && !m->is_simple(p.decl)) {
+        if !m.are_quiet(n.b) || (self.shaky && !m->is_simple(p.decl)) || p.how == lang::HOW_ASKED {
             self = m->steady(self)
+        }
+        if p.how == lang::HOW_ASKED {
+            self = m->steady(m->as_unknown(mut r, self))
+            m->need_asked(r, self, m.w.node(n.a).kind == lang::Nk.Force)
         }
     }
     // Without what `a?` asks for there are no arguments either.

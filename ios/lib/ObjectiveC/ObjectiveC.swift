@@ -1,2 +1,2 @@
-// `NSObject`, its pool and what goes with them are in Foundation.
+// What programs use of Objective-C's runtime is in Foundation, as `NSObject` is.
 @_exported import Foundation

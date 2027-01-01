@@ -60,25 +60,70 @@ public struct Logger: Sendable {
     public func fault(_ m: OSLogMessage) { log(level: .fault, m) }
 }
 
-public struct OSSignpostID: Hashable, Sendable { let id: UInt64; public static let exclusive = Self(id: 0xEEEE_B0B5_B2B2_EEEE), invalid = Self(id: 0) }
-public struct OSSignpostIntervalState: Sendable {}
-public struct OSSignposter: Sendable {
-    public init(subsystem: String, category: String) {}
-    public init(logger: Logger) {}
-    public init() {}
-    public var isEnabled: Bool { false }
-    public func makeSignpostID() -> OSSignpostID { .exclusive }
-    public func beginInterval(_ name: StaticString, id: OSSignpostID = .exclusive, _ m: OSLogMessage = "") -> OSSignpostIntervalState { OSSignpostIntervalState() }
-    public func endInterval(_ name: StaticString, _ state: OSSignpostIntervalState, _ m: OSLogMessage = "") {}
-    public func emitEvent(_ name: StaticString, id: OSSignpostID = .exclusive, _ m: OSLogMessage = "") {}
-    public func withIntervalSignpost<T>(_ name: StaticString, id: OSSignpostID = .exclusive, around task: () throws -> T) rethrows -> T { try task() }
+/// The signposts that were set up, the last ones of them: a test may measure the time between two (`XCTOSSignpostMetric`).
+public enum _Signposts {
+    public struct One: Sendable { public let type: OSSignpostType, id: UInt64, at: UInt64; let of: String }
+    private static let lock = NSLock(), most = 20_000
+    nonisolated(unsafe) private static var all: [One] = [], last: UInt64 = 0
+    static func key(_ subsystem: String, _ category: String, _ name: String) -> String { "\(subsystem)\u{1F}\(category)\u{1F}\(name)" }
+    static func add(_ t: OSSignpostType, _ to: Logger, _ name: StaticString, _ id: OSSignpostID) {
+        let one = One(type: t, id: id.rawValue, at: DispatchTime.now().uptimeNanoseconds, of: key(to.subsystem, to.category, "\(name)"))
+        lock.withLock { all.append(one); if all.count > most { all.removeFirst(most / 2) } }
+    }
+    public static func of(_ subsystem: String, _ category: String, _ name: String) -> [One] { let k = key(subsystem, category, name); return lock.withLock { all.filter { $0.of == k } } }
+    static func number() -> UInt64 { lock.withLock { last += 1; return last } }
 }
-
-extension OSSignpostID { public init(log: OSLog) { self = .exclusive } }
-public final class OSLog: NSObject, @unchecked Sendable { public struct Category: Sendable { public static let pointsOfInterest = Self(), dynamicTracing = Self() }; public static let `default` = OSLog(subsystem: "", category: ""), disabled = OSLog(subsystem: "", category: ""); let to: Logger; public init(subsystem: String, category: String) { to = Logger(subsystem: subsystem, category: category) }; public convenience init(subsystem: String, category: Category) { self.init(subsystem: subsystem, category: "") }; public func isEnabled(type: OSLogType) -> Bool { false }; public var signpostsEnabled: Bool { false } }
-public enum OSSignpostType: UInt8, Sendable { case event, begin, end }
-public func os_signpost(_ t: OSSignpostType, dso: UnsafeRawPointer? = nil, log: OSLog, name: StaticString, signpostID: OSSignpostID = .exclusive) {}
-public func os_signpost(_ t: OSSignpostType, dso: UnsafeRawPointer? = nil, log: OSLog, name: StaticString, signpostID: OSSignpostID = .exclusive, _ format: StaticString, _ a: any CVarArg...) {}
+public struct OSSignpostID: Hashable, Comparable, Sendable {
+    public let rawValue: UInt64
+    public init(_ value: UInt64) { rawValue = value }
+    public init(log: OSLog) { self.init(_Signposts.number()) }
+    public init(log: OSLog, object: AnyObject) { self.init(UInt64(UInt(bitPattern: ObjectIdentifier(object)))) }
+    public static let exclusive = Self(0xEEEE_B0B5_B2B2_EEEE), invalid = Self(0), null = Self(.max)
+    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+}
+public final class OSSignpostIntervalState: Codable, @unchecked Sendable {
+    let id: OSSignpostID
+    init(_ id: OSSignpostID) { self.id = id }
+    public init(from d: any Decoder) throws { id = OSSignpostID(try d.singleValueContainer().decode(UInt64.self)) }
+    public func encode(to e: any Encoder) throws { var c = e.singleValueContainer(); try c.encode(id.rawValue) }
+    public static func beginState(id: OSSignpostID) -> OSSignpostIntervalState { OSSignpostIntervalState(id) }
+}
+public struct OSSignposter: Sendable {
+    private let to: Logger, on: Bool
+    public init(subsystem: String, category: String) { (to, on) = (Logger(subsystem: subsystem, category: category), true) }
+    public init(subsystem: String, category: OSLog.Category) { self.init(subsystem: subsystem, category: category.name) }
+    public init(logger: Logger) { (to, on) = (logger, true) }
+    public init(logHandle l: OSLog) { (to, on) = (l.to, l.signpostsEnabled) }
+    public init() { (to, on) = (Logger(), true) }
+    public static let disabled = Self(logHandle: .disabled)
+    public var isEnabled: Bool { on }
+    private func add(_ t: OSSignpostType, _ name: StaticString, _ id: OSSignpostID) { if on { _Signposts.add(t, to, name, id) } }
+    public func makeSignpostID() -> OSSignpostID { OSSignpostID(_Signposts.number()) }
+    public func makeSignpostID(from o: AnyObject) -> OSSignpostID { OSSignpostID(UInt64(UInt(bitPattern: ObjectIdentifier(o)))) }
+    public func beginInterval(_ name: StaticString, id: OSSignpostID = .exclusive) -> OSSignpostIntervalState { add(.begin, name, id); return OSSignpostIntervalState(id) }
+    public func beginInterval(_ name: StaticString, id: OSSignpostID = .exclusive, _ m: OSLogMessage) -> OSSignpostIntervalState { beginInterval(name, id: id) }
+    public func beginAnimationInterval(_ name: StaticString, id: OSSignpostID = .exclusive) -> OSSignpostIntervalState { beginInterval(name, id: id) }
+    public func beginAnimationInterval(_ name: StaticString, id: OSSignpostID = .exclusive, _ m: OSLogMessage) -> OSSignpostIntervalState { beginInterval(name, id: id) }
+    public func endInterval(_ name: StaticString, _ state: OSSignpostIntervalState) { add(.end, name, state.id) }
+    public func endInterval(_ name: StaticString, _ state: OSSignpostIntervalState, _ m: OSLogMessage) { add(.end, name, state.id) }
+    public func emitEvent(_ name: StaticString, id: OSSignpostID = .exclusive) { add(.event, name, id) }
+    public func emitEvent(_ name: StaticString, id: OSSignpostID = .exclusive, _ m: OSLogMessage) { add(.event, name, id) }
+    public func withIntervalSignpost<T>(_ name: StaticString, id: OSSignpostID = .exclusive, around task: () throws -> T) rethrows -> T { let s = beginInterval(name, id: id); defer { endInterval(name, s) }; return try task() }
+    public func withIntervalSignpost<T>(_ name: StaticString, id: OSSignpostID = .exclusive, _ m: OSLogMessage, around task: () throws -> T) rethrows -> T { try withIntervalSignpost(name, id: id, around: task) }
+}
+public final class OSLog: NSObject, @unchecked Sendable {
+    public struct Category: Sendable { let name: String; public static let pointsOfInterest = Self(name: "PointsOfInterest"), dynamicTracing = Self(name: "DynamicTracing"), dynamicStackTracing = Self(name: "DynamicStackTracing") }
+    public static let `default` = OSLog(subsystem: "", category: ""), disabled = OSLog(Logger(), on: false)
+    let to: Logger
+    public let signpostsEnabled: Bool
+    private init(_ to: Logger, on: Bool) { (self.to, signpostsEnabled) = (to, on) }
+    public convenience init(subsystem: String, category: String) { self.init(Logger(subsystem: subsystem, category: category), on: true) }
+    public convenience init(subsystem: String, category: Category) { self.init(subsystem: subsystem, category: category.name) }
+    public func isEnabled(type: OSLogType) -> Bool { false }
+}
+@_foreign public enum OSSignpostType: UInt8, Sendable { case event, begin, end }
+public func os_signpost(_ t: OSSignpostType, dso: UnsafeRawPointer? = nil, log: OSLog, name: StaticString, signpostID: OSSignpostID = .exclusive) { if log.signpostsEnabled { _Signposts.add(t, log.to, name, signpostID) } }
+public func os_signpost(_ t: OSSignpostType, dso: UnsafeRawPointer? = nil, log: OSLog, name: StaticString, signpostID: OSSignpostID = .exclusive, _ format: StaticString, _ a: any CVarArg...) { os_signpost(t, log: log, name: name, signpostID: signpostID) }
 public func os_log(_ format: StaticString, dso: UnsafeRawPointer? = nil, log: OSLog = .default, type: OSLogType = .default, _ a: any CVarArg...) { log.to.log(level: type, "\(logged(format, a))") }
 public func os_log(_ type: OSLogType, dso: UnsafeRawPointer? = nil, log: OSLog = .default, _ format: StaticString, _ a: any CVarArg...) { log.to.log(level: type, "\(logged(format, a))") }
 @_disfavoredOverload public func os_log(_ m: OSLogMessage) { OSLog.default.to.log(m) }

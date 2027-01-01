@@ -105,15 +105,22 @@ extension UISplitViewControllerDelegate {
     // MARK: One stack of them
 
     override var tellsFirst: Bool { true }
-    override func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void { collapse(); return super.coming(moves, enters: enters) }
-    open override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); if view.window != nil { collapse() } }
+    override func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void {
+        // Where the app brings its own stacks it hears that they are one before the screen comes, and else after that.
+        let isNew = !isCollapsed, brings = style == .unspecified ? old.first is UINavigationController : !given.values.contains { !($0 is UINavigationController) }
+        collapse()
+        if isNew, brings { delegate?.splitViewControllerDidCollapse(self) }
+        let there = super.coming(moves, enters: enters)
+        if isNew, !brings { delegate?.splitViewControllerDidCollapse(self) }
+        return there
+    }
+    open override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); if view.window != nil, !isCollapsed { collapse(); delegate?.splitViewControllerDidCollapse(self) } }
     open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); children.first?.viewIfLoaded?.frame = view.bounds }
     private func collapse() {
         guard !isCollapsed else { return }
         if traitCollection.horizontalSizeClass == .regular { unready("the columns of a UISplitViewController beside each other, as an iPad has them") }
         isCollapsed = true
         gather(top: .secondary)
-        delegate?.splitViewControllerDidCollapse(self)
     }
     private func takes(_ c: UIViewController) {
         for one in children where one !== c { one.leaves() }
@@ -141,11 +148,13 @@ extension UISplitViewControllerDelegate {
         takes(root)
     }
     private func gatherOld() {
+        guard let first = old.first else { return mode() }
+        for c in old.prefix(2) where !(c is UINavigationController) { c.loadViewIfNeeded() }
         mode()
-        guard let first = old.first else { return }
         let all = delegate?.primaryViewController(forCollapsing: self) ?? first
         if old.count > 1 {
             let eaten = delegate?.splitViewController(self, collapseSecondary: old[1], onto: all) == true
+            if !eaten { ((old[1] as? UINavigationController)?.viewControllers.first ?? old[1]).loadViewIfNeeded() }
             delegate?.splitViewController(self, willShow: .primary)
             if !eaten, let n = all as? UINavigationController {
                 (stacks[.primary], stacks[.secondary], n.columns) = (n, old[1] as? UINavigationController, self)

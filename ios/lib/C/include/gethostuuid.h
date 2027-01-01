@@ -1,3 +1,4 @@
 #pragma once
 #include <_types.h>
-int gethostuuid(unsigned char *, const struct timespec *);
+typedef unsigned char uuid_t[16];
+int gethostuuid(uuid_t, const struct timespec *);

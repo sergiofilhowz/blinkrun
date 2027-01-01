@@ -75,6 +75,8 @@ public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDeb
 
 open class URLResponse: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open internal(set) var url: URL?, mimeType: String?, expectedContentLength: Int64, textEncodingName: String?
+    /// One of nothing, which tests make.
+    public override init() { (url, mimeType, expectedContentLength, textEncodingName) = (nil, nil, -1, nil) }
     public init(url: URL, mimeType: String?, expectedContentLength n: Int, textEncodingName e: String?) { (self.url, self.mimeType, expectedContentLength, textEncodingName) = (url, mimeType ?? "application/octet-stream", Int64(n), e) }
     public required init?(coder c: NSCoder) { (url, mimeType, expectedContentLength, textEncodingName) = ((c.decodeObject(forKey: "NS.url") as? URL), c.decodeObject(forKey: "NS.mimeType") as? String, c.decodeInt64(forKey: "NS.expectedContentLength"), c.decodeObject(forKey: "NS.textEncodingName") as? String) }
     open func encode(with c: NSCoder) { c.encode(url, forKey: "NS.url"); c.encode(mimeType, forKey: "NS.mimeType"); c.encode(expectedContentLength, forKey: "NS.expectedContentLength"); c.encode(textEncodingName, forKey: "NS.textEncodingName") }

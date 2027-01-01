@@ -277,7 +277,9 @@ fn (w: mut Program)->end_reached(block: u32, result: u32) {
 }
 
 fn (w: mut Program)->problem_at_end(block: u32, text: String) {
-    w.problems->push(Problem{ node: block, at: w.node(block).end - 1, text: text.clone() })
+    w.problems->push(
+        Problem{ node: block, at: w.node(block).end - 1, text: text.clone(), late: true, .. },
+    )
 }
 
 // Whether there is no value of a type: `Never`
@@ -534,7 +536,7 @@ fn (w: mut Program)->use_run(run: Run, node: u32, f: mut Walk) {
             }
         } else if has_bit(f.now.missing, i) && !f.is_quiet() {
             let decl: u32 = f.leaves[i].decl
-            w->problem(node, "`${w.name_of(w.decl(decl).name)}` may have no value yet here")
+            w->late_problem(node, "`${w.name_of(w.decl(decl).name)}` may have no value yet here")
             return
         }
     }
@@ -556,7 +558,7 @@ fn (w: mut Program)->use_self(node: u32, f: mut Walk) {
         let first: u32 = f.first_missing()
         if first != 0 {
             let name: String = w.name_of(w.decl(first).name).clone()
-            w->problem(node, "`self` is used here, and its `${name}` may have no value yet")
+            w->late_problem(node, "`self` is used here, and its `${name}` may have no value yet")
             return
         }
         if f.how == MAKES {
@@ -568,7 +570,7 @@ fn (w: mut Program)->use_self(node: u32, f: mut Walk) {
         if f.how == LEAVES {
             text = "`self` is used here, before `self.init` or `self = …`"
         }
-        w->problem(node, text)
+        w->late_problem(node, text)
     }
 }
 
@@ -588,7 +590,10 @@ fn (w: mut Program)->give_run(run: Run, node: u32, f: mut Walk) {
         if i < f.base {
             if f.leaves[i].once && !said && !f.is_quiet() {
                 let name: String = w.name_of(w.decl(f.leaves[i].decl).name).clone()
-                w->problem(node, "`${name}` is a `let`: it gets its value where it is, not in here")
+                w->late_problem(
+                    node,
+                    "`${name}` is a `let`: it gets its value where it is, not in here",
+                )
                 said = true
             }
             w->use_run(Run{ from: i, count: 1, found: true }, node, mut f)
@@ -596,7 +601,7 @@ fn (w: mut Program)->give_run(run: Run, node: u32, f: mut Walk) {
         }
         if f.leaves[i].once && has_bit(f.now.given, i) && !said && !f.is_quiet() {
             let name: String = w.name_of(w.decl(f.leaves[i].decl).name).clone()
-            w->problem(node, "`${name}` is a `let`, and may have its value already")
+            w->late_problem(node, "`${name}` is a `let`, and may have its value already")
             said = true
         }
         put_bit(mut f.now.missing, i, false)
@@ -650,7 +655,7 @@ fn (w: mut Program)->give_self(node: u32, f: mut Walk) {
             let d: Decl = w.decl(f.leaves[i].decl)
             if f.leaves[i].once && has_bit(f.now.given, i) && !f.is_quiet() {
                 let name: String = w.name_of(d.name).clone()
-                w->problem(node, "`${name}` is a `let`, and may have its value already")
+                w->late_problem(node, "`${name}` is a `let`, and may have its value already")
                 break
             }
         }
@@ -834,7 +839,7 @@ fn (w: mut Program)->leave_init(node: u32, at: u32, f: mut Walk) {
         }
     }
     if text.len() > 0 {
-        w.problems->push(Problem{ node: node, at: where, text: own text })
+        w.problems->push(Problem{ node: node, at: where, text: own text, late: true, .. })
         f.left = true
     }
 }
@@ -847,10 +852,13 @@ fn (w: mut Program)->other_init(node: u32, above: bool, f: mut Walk) {
     if above && f.how == ADDS && !f.is_quiet() {
         let first: u32 = f.first_missing()
         if has_bit(f.now.given, f.made) {
-            w->problem(node, "`super.init` may have been called already")
+            w->late_problem(node, "`super.init` may have been called already")
         } else if first != 0 {
             let name: String = w.name_of(w.decl(first).name).clone()
-            w->problem(node, "`super.init` is called here, and `${name}` may have no value yet")
+            w->late_problem(
+                node,
+                "`super.init` is called here, and `${name}` may have no value yet",
+            )
         }
     }
     f->made_whole()

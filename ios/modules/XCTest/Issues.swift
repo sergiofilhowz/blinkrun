@@ -106,7 +106,7 @@ public final class XCTExpectedFailure: NSObject, @unchecked Sendable {
     public let test: XCTest
     public private(set) var startDate: Date?, stopDate: Date?
     fileprivate(set) var failed = 0, odd = 0, skipped = 0, done = 0
-    public init(test: XCTest) { self.test = test }
+    public required init(test: XCTest) { self.test = test }
     open func start() { startDate = Date() }
     open func stop() { stopDate = Date(); done = 1 }
     open func record(_ i: XCTIssue) { guard i.isFailure else { return }; if i.type == .assertionFailure || i.type == .performanceRegression { failed += 1 } else { odd += 1 } }
@@ -132,17 +132,6 @@ open class XCTestSuiteRun: XCTestRun, @unchecked Sendable {
     open override var unexpectedExceptionCount: Int { testRuns.reduce(0) { $0 + $1.unexpectedExceptionCount } }
     open override var testDuration: TimeInterval { testRuns.reduce(0) { $0 + $1.testDuration } }
 }
-/// Tests that go together.
-@MainActor @preconcurrency open class XCTestSuite: XCTest {
-    private let called: String
-    open private(set) var tests: [XCTest] = []
-    public init(name: String) { called = name }
-    open func addTest(_ t: XCTest) { tests.append(t) }
-    open override var name: String { called }
-    open override var testCaseCount: Int { tests.reduce(0) { $0 + $1.testCaseCount } }
-    open override var testRunClass: AnyClass? { XCTestSuiteRun.self }
-}
-
 // MARK: Who wants to hear of it
 
 @MainActor @preconcurrency public protocol XCTestObservation: NSObjectProtocol {

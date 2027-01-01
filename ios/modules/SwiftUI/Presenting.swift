@@ -47,7 +47,8 @@ final class Presents: Doing {
             sheet.invalidateDetents()
         }
         override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); dress() }
-        override func isAway() { super.isAway(); let f = left; left = nil; f?() }
+        /// Who showed it hears that it is gone before what was in it.
+        override func isAway() { let f = left; left = nil; f?(); super.isAway() }
     }
     override func began(after old: Doing?) { if let old = old as? Presents { over = old.over }; asked = false }
     override func again() { asked = false; if let node, let h = node.host { settle(h) } }
@@ -62,7 +63,7 @@ final class Presents: Doing {
             let (scheme, wide, tall) = (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass)
             e = env
             // Where it comes from says nothing of what it is in.
-            for name in ["inList", "inForm", "inStack", "inBar", "largeTitle", "drawer", "onGlass"] { e[told: name] = nil }
+            for name in ["inList", "inForm", "inStack", "column", "inBar", "largeTitle", "drawer", "onGlass"] { e[told: name] = nil }
             e[told: "barTop"] = full ? nil : [CGFloat(16)]
             (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass, e.isPresented) = (scheme, wide, tall, true)
             e.dismiss = goes

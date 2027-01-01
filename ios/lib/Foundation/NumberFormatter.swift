@@ -135,6 +135,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     // MARK: Writing
 
     open class func localizedString(from n: NSNumber, number style: Style) -> String { let f = NumberFormatter(); f.numberStyle = style; return f.string(from: n) ?? "" }
+    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let n = number(from: s) else { return false }; out?.pointee = n; return true }
     open override func string(for v: Any?) -> String? { (v as? NSNumber ?? v.flatMap(boxed) as? NSNumber).flatMap(string(from:)) }
     open func string(from n: NSNumber) -> String? {
         var d = NumberDigits(n)

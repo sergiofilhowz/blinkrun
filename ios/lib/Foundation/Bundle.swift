@@ -27,8 +27,9 @@ open class Bundle: NSObject, @unchecked Sendable {
     }
     public convenience init?(identifier: String) { guard let b = Bundle.all.first(where: { $0.bundleIdentifier == identifier }) else { return nil }; self.init(folder: b.bundlePath) }
     private static var all: [Bundle] { [main] + (ofModule.values.sorted() + known).map { Bundle(folder: $0) } }
-    open class var allBundles: [Bundle] { [main] }
-    open class var allFrameworks: [Bundle] { ofModule.values.sorted().map { Bundle(folder: $0) } }
+    private static func others(tests: Bool) -> [Bundle] { ofModule.values.filter { $0.hasSuffix(".xctest") == tests }.sorted().map { Bundle(folder: $0) } }
+    open class var allBundles: [Bundle] { [main] + others(tests: true) }
+    open class var allFrameworks: [Bundle] { others(tests: false) }
 
     open override func isEqual(_ o: Any?) -> Bool { (o as? Bundle).map { $0.bundlePath == bundlePath } ?? false }
     open override var hash: Int { bundlePath.hashValue }
@@ -47,7 +48,7 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var appStoreReceiptURL: URL? { bundleURL.appendingPathComponent("StoreKit/sandboxReceipt") }
     open var isLoaded: Bool { true }
     open func load() -> Bool { true }
-    open func classNamed(_ n: String) -> AnyClass? { NSKeyedUnarchiver.finder?(n) }
+    open func classNamed(_ n: String) -> AnyClass? { NSKeyedUnarchiver.finder?(n) ?? _classNamed(n) }
 
     // MARK: What it says of itself
 
@@ -133,28 +134,62 @@ open class Bundle: NSObject, @unchecked Sendable {
         tables[k] = out
         return out
     }
+    private(set) lazy var worded = localizations.contains { l in _native_list("\(bundlePath)/\(l).lproj").contains { $0.hasSuffix(".strings") && $0 != "InfoPlist.strings" || $0.hasSuffix(".stringsdict") } }
+    func entry(_ k: String, _ name: String?, _ language: String?) -> Wording? {
+        switch table(name.map { $0.isEmpty ? "Localizable" : $0 } ?? "Localizable", language)[k] {
+        case let s as String: Wording(format: s, forms: [:])
+        case let d as [String: Any]: (d["NSStringLocalizedFormatKey"] as? String).map { Wording(format: $0, forms: d) }
+        default: nil
+        }
+    }
     open func localizedString(forKey k: String, value: String?, table name: String?) -> String {
         let t = table(name.map { $0.isEmpty ? "Localizable" : $0 } ?? "Localizable", nil)
         if let s = t[k] as? String { return s }
         // Words that change with a number carry their rules with them, for String(format:locale:) to read.
-        if let d = t[k] as? [String: Any], let s = d["NSStringLocalizedFormatKey"] as? String { Plurals.rules[s] = d; return s }
+        if let d = t[k] as? [String: Any], let s = d["NSStringLocalizedFormatKey"] as? String { return Plurals.named(s, d) }
         return value.map { $0.isEmpty ? k : $0 } ?? k
     }
 }
 /// What a `.stringsdict` says: `%#@files@` and, for `files`, a form for one, for few and for the others.
 enum Plurals {
     nonisolated(unsafe) static var rules: [String: [String: Any]] = [:]
-    static func text(_ format: String, _ rule: [String: Any], _ args: [CVarArg], _ locale: Locale?) -> String {
-        var out = format, at = 0
-        while let r = out.range(of: "%#@"), let end = out[r.upperBound...].firstIndex(of: "@") {
-            let name = String(out[r.upperBound..<end])
-            guard let one = rule[name] as? [String: Any], at < args.count else { break }
-            let n = (args[at] as? any BinaryInteger).map { Double(Int64(truncatingIfNeeded: $0)) } ?? (args[at] as? Double) ?? 0, l = (locale ?? .current).held
-            let form = (n == 0 ? one["zero"] as? String : nil) ?? one[l.plural(n)] as? String ?? one["other"] as? String ?? ""
-            out.replaceSubrange(r.lowerBound...end, with: String(format: form, locale: locale, arguments: [args[at]]))
-            at += 1
+    /// The format by which these rules are found. Another key may have the same one with rules of its own: then its parts get names that nobody else has.
+    static func named(_ format: String, _ rule: [String: Any]) -> String {
+        var (format, rule, n) = (format, rule, 1)
+        while let known = rules[format], !NSDictionary(dictionary: known).isEqual(to: rule) {
+            n += 1
+            for (name, forms) in rule where forms is [String: Any] && format.contains("#@\(name)@") {
+                let new = name.components(separatedBy: "\u{2060}")[0] + "\u{2060}\(n)"
+                format = format.replacingOccurrences(of: "#@\(name)@", with: "#@\(new)@")
+                (rule[name], rule[new]) = (nil, forms)
+            }
         }
-        return out
+        rules[format] = rule
+        return format
+    }
+    /// The format with the forms that these numbers ask for, in which each value is named by its place: `%1$lld files` for `%#@files@` and a 3.
+    static func open(_ format: String, _ rule: [String: Any], _ locale: Locale?, _ number: (Int) -> Double) -> String {
+        let held = (locale ?? .current).held
+        var out: [UInt8] = []
+        /// `first` is the value that comes next where none is named, `own` the one that a form is chosen by, which is its `%arg` too.
+        func read(_ f: [UInt8], _ first: Int, _ own: Int?) {
+            var i = 0, next = first
+            while i < f.count {
+                guard f[i] == 37, i + 1 < f.count else { out.append(f[i]); i += 1; continue }
+                i += 1
+                if f[i] == 37 { out += [37, 37]; i += 1; continue }
+                if let own, f[i...].starts(with: "arg".utf8) { out += "%\(own + 1)$lld".utf8; i += 3; continue }
+                var k = i, at = 0
+                while k < f.count, f[k] >= 48, f[k] <= 57 { at = at * 10 + Int(f[k] - 48); k += 1 }
+                if k < f.count, f[k] == 36, at > 0 { at -= 1; i = k + 1 } else { at = next; next += 1 }
+                guard f[i...].starts(with: "#@".utf8), let end = f[(i + 2)...].firstIndex(of: 64) else { out += "%\(at + 1)$".utf8; continue }
+                let forms = rule[String(decoding: f[(i + 2)..<end], as: UTF8.self)] as? [String: Any], n = number(at)
+                read(Array((((n == 0 ? forms?["zero"] : nil) ?? forms?[held.plural(n)] ?? forms?["other"]) as? String ?? "").utf8), at, at)
+                i = end + 1
+            }
+        }
+        read(Array(format.utf8), 0, nil)
+        return String(decoding: out, as: UTF8.self)
     }
 }
 public func NSLocalizedString(_ key: String, tableName: String? = nil, bundle: Bundle = .main, value: String = "", comment: String) -> String { bundle.localizedString(forKey: key, value: value, table: tableName) }
@@ -162,48 +197,8 @@ public func NSLocalizedString(_ key: String, tableName: String? = nil, bundle: B
 // MARK: String(localized:)
 
 extension String {
-    /// What is between the parts of a text to be translated, as its key has them: `%lld files`.
-    public struct LocalizationValue: ExpressibleByStringInterpolation, Equatable, Codable, Sendable {
-        var key: String
-        private var values: [String]
-        public init(_ s: String) { (key, values) = (s, []) }
-        public init(stringLiteral s: String) { self.init(s) }
-        public init(stringInterpolation i: StringInterpolation) { (key, values) = (i.key, i.values) }
-        public struct StringInterpolation: StringInterpolationProtocol {
-            var key = "", values: [String] = [], numbers: [Double?] = []
-            public init(literalCapacity: Int, interpolationCount: Int) { key.reserveCapacity(literalCapacity) }
-            public mutating func appendLiteral(_ s: String) { key += s.replacingOccurrences(of: "%", with: "%%") }
-            private mutating func add(_ spec: String, _ s: String) { key += spec; values.append(s) }
-            public mutating func appendInterpolation(_ s: String) { add("%@", s) }
-            public mutating func appendInterpolation<T: BinaryInteger>(_ v: T) { add("%lld", String(v)) }
-            public mutating func appendInterpolation(_ v: Double) { add("%lf", String(format: "%lf", v)) }
-            public mutating func appendInterpolation(_ v: Float) { add("%f", String(format: "%f", v)) }
-            public mutating func appendInterpolation<T: BinaryInteger>(_ v: T, specifier: String) { add(specifier, String(format: specifier, Int(v))) }
-            public mutating func appendInterpolation(_ v: Double, specifier: String) { add(specifier, String(format: specifier, v)) }
-            public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == String { add("%@", format.format(v)) }
-            public mutating func appendInterpolation<T>(_ v: T) { add("%@", "\(v)") }
-        }
-        func said(_ bundle: Bundle?, _ table: String?, _ value: String?) -> String {
-            let s = (bundle ?? .main).localizedString(forKey: key, value: value, table: table)
-            guard s.utf8.contains(37) else { return s }
-            // Each value takes the place of its mark, by order or by its number: `%2$@`.
-            var out = "", i = s.startIndex, next = 0
-            while i < s.endIndex {
-                guard s[i] == "%" else { out.append(s[i]); i = s.index(after: i); continue }
-                var j = s.index(after: i), digits = ""
-                if j < s.endIndex, s[j] == "%" { out += "%"; i = s.index(after: j); continue }
-                while j < s.endIndex, s[j].isNumber { digits.append(s[j]); j = s.index(after: j) }
-                var at = next
-                if j < s.endIndex, s[j] == "$", let n = Int(digits) { at = n - 1; j = s.index(after: j) } else { next += 1 }
-                while j < s.endIndex, !"@diuxXfFgGeEsc".contains(s[j]) { j = s.index(after: j) }
-                if at < values.count { out += values[at] }
-                i = j < s.endIndex ? s.index(after: j) : j
-            }
-            return out
-        }
-    }
-    public init(localized v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.said(bundle, table, nil) }
-    public init(localized k: StaticString, defaultValue v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = (bundle ?? .main).localizedString(forKey: "\(k)", value: v.said(nil, "\u{0}", nil), table: table) }
+    public init(localized v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.said(bundle, table, nil, locale) }
+    public init(localized k: StaticString, defaultValue v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.said(bundle, table, nil, key: "\(k)", locale) }
     public init(localized r: LocalizedStringResource) { self = r.said }
 }
 public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatable, Codable, Sendable, CustomLocalizedStringResourceConvertible {
@@ -214,7 +209,7 @@ public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatab
     public init(_ k: StaticString, defaultValue v: String.LocalizationValue, table: String? = nil, locale: Locale = .current, bundle: BundleDescription = .main, comment: StaticString? = nil) { (key, defaultValue, self.table, self.locale, self.bundle) = ("\(k)", v, table, locale, bundle) }
     public init(stringLiteral s: String) { self.init(String.LocalizationValue(s)) }
     public init(stringInterpolation i: String.LocalizationValue.StringInterpolation) { self.init(String.LocalizationValue(stringInterpolation: i)) }
-    var said: String { var b = Bundle.main; if case let .atURL(u) = bundle, let one = Bundle(url: u) { b = one }; return key == defaultValue.key ? defaultValue.said(b, table, nil) : b.localizedString(forKey: key, value: defaultValue.said(nil, "\u{0}", nil), table: table) }
+    var said: String { var b = Bundle.main; if case let .atURL(u) = bundle, let one = Bundle(url: u) { b = one }; return defaultValue.said(b, table, nil, key: key, locale) }
     public var localizedStringResource: LocalizedStringResource { self }
 }
 public protocol CustomLocalizedStringResourceConvertible { var localizedStringResource: LocalizedStringResource { get } }

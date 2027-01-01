@@ -54,10 +54,17 @@ public final class UNUserNotificationCenter: NSObject, @unchecked Sendable {
     public var answer = true
     public weak var delegate: (any UNUserNotificationCenterDelegate)?
     private let lock = NSLock()
-    private var status = UNAuthorizationStatus.notDetermined, delivered: [UNNotification] = [], pending: [UNNotificationRequest] = [], categories: Set<UNNotificationCategory> = []
+    private var quiet = false
+    private var status: UNAuthorizationStatus { switch _Permissions.status("notifications") { case .undetermined: quiet ? .provisional : .notDetermined; case .denied: .denied; case .granted: .authorized } }
+    private var delivered: [UNNotification] = [], pending: [UNNotificationRequest] = [], categories: Set<UNNotificationCategory> = []
     public func notificationSettings() async -> UNNotificationSettings { UNNotificationSettings(lock.withLock { status }) }
     public func getNotificationSettings(completionHandler: @escaping @Sendable (UNNotificationSettings) -> Void) { completionHandler(UNNotificationSettings(lock.withLock { status })) }
-    @discardableResult public func requestAuthorization(options: UNAuthorizationOptions = []) async throws -> Bool { lock.withLock { if status == .notDetermined { status = answer ? .authorized : .denied }; return status == .authorized } }
+    @discardableResult public func requestAuthorization(options: UNAuthorizationOptions = []) async throws -> Bool { await withCheckedContinuation { c in requestAuthorization(options: options) { yes, _ in c.resume(returning: yes) } } }
+    public func requestAuthorization(options: UNAuthorizationOptions = [], completionHandler f: @escaping @Sendable (Bool, (any Error)?) -> Void) {
+        // Quiet ones need nobody's leave.
+        if options.contains(.provisional), status == .notDetermined { quiet = true; return f(true, nil) }
+        _Permissions.ask("notifications", "Would Like to Send You Notifications", "Notifications may include alerts, sounds, and icon badges. These can be configured in Settings.", otherwise: answer) { f($0, nil) }
+    }
     public func setNotificationCategories(_ c: Set<UNNotificationCategory>) { lock.withLock { categories = c } }
     public func notificationCategories() async -> Set<UNNotificationCategory> { lock.withLock { categories } }
     public func add(_ r: UNNotificationRequest, withCompletionHandler done: (@Sendable ((any Error)?) -> Void)? = nil) { lock.withLock { if r.trigger == nil { delivered.removeAll { $0.request.identifier == r.identifier }; if status == .authorized { delivered.append(UNNotification(request: r)) } } else { pending.removeAll { $0.identifier == r.identifier }; pending.append(r) } }; done?(nil) }

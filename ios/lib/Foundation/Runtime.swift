@@ -14,6 +14,7 @@ public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConver
     public func _holder(in target: AnyObject) -> Any.Type? { _messageHolder(target, name) }
 }
 public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
+public func NSClassFromString(_ name: String) -> AnyClass? { _classNamed(name) }
 public func NSStringFromSelector(_ selector: Selector) -> String { selector.name }
 
 extension NSObjectProtocol {

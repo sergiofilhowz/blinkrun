@@ -19,6 +19,9 @@ struct App {
     cases: List<lang::TestCase>,
     // How many of them, the first ones, run inside of the app. The others open it themselves.
     inside: usize,
+    // The modules that they are of, and where those of each begin
+    modules: List<String>,
+    starts: List<usize>,
     // The folder that is the app on an iPhone, and the program in it, which isn't there
     folder: String,
     executable: String,
@@ -46,6 +49,13 @@ fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
         let symbols: ?String = m.symbols(shows_screens(files), io)
         if symbols != null {
             files->push(sources::File{ path: "GeneratedAssetSymbols.swift", text: symbols.clone() })
+        }
+        let texts: ?String!project::ProjectError = m.string_symbols(io)
+        if texts.error != null {
+            return Failure{ message: "${texts.error}" }
+        }
+        if texts != null {
+            files->push(sources::File{ path: "GeneratedStringSymbols.swift", text: texts.clone() })
         }
         let ways = sources::Ways{ main: m.main, words: m.words.clone(), language: m.language, .. }
         all->add_module_with(m.name, own files, own ways)
@@ -104,11 +114,17 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
         return Failure{ message: "${plan.app} has no `@main`, so there is no app to open" }
     }
     var cases = List<lang::TestCase>.new()
+    var modules = List<String>.new()
+    var starts = List<usize>.new()
     for name in plan.tests {
+        modules->push(name.clone())
+        starts->push(cases.len())
         cases->append(w->add_tests(w->module_named(name)))
     }
     let inside: usize = cases.len()
     for name in plan.driving {
+        modules->push(name.clone())
+        starts->push(cases.len())
         cases->append(w->add_tests(w->module_named(name)))
     }
     if w.problems.len() > 0 {
@@ -122,10 +138,23 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     let app = App{
         cases: own cases,
         inside: inside,
+        modules: own modules,
+        starts: own starts,
         folder: folder.clone(),
         executable: "${folder}/${executable}",
     }
     return Built{ program: own w, app: own app }
+}
+
+// Which module a test is of, by its place
+fn (b: App).module_of(i: usize) String {
+    var at: usize = 0
+    for k, start in b.starts {
+        if start <= i {
+            at = k
+        }
+    }
+    return b.modules[at].clone()
 }
 
 // What the project itself has, without the packages it is built on.
@@ -172,8 +201,19 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
         var into: String = folder.clone()
         if m.bundle != "" {
             into = "${folder}/${m.bundle}"
+        } else if plan.tests.contains(m.name) || plan.driving.contains(m.name) {
+            // Tests are in a bundle of their own.
+            into = "${folder}/PlugIns/${m.name}.xctest"
+            try make_folder(into, io)
+            let none = Map<String, plist::Value>.new()
+            let info: String = project::info_xml(plan.bundles.get(m.name) ?? none)
+            try write_whole("${into}/Info.plist", info.bytes(), io)
         }
         for one in m.resources {
+            if one.to.ends_with(".xcstrings") {
+                try lay_texts(one.from, into, io)
+                continue
+            }
             try copy(one.from, "${into}/${one.to}", io)
         }
     }
@@ -187,6 +227,19 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
     let info: String = project::info_xml(facts)
     try write_whole("${folder}/Info.plist", info.bytes(), io)
     return folder
+}
+
+// A catalogue of texts is a table for each language in an app.
+fn lay_texts(from: String, into: String, io: std::Io) !Failure {
+    let all: List<project::Table>!project::ProjectError = project::string_tables(from, io)
+    if all.error != null {
+        return Failure{ message: "${all.error}" }
+    }
+    for one in all {
+        let to: String = "${into}/${one.path}"
+        try make_folder(path::dirname(to), io)
+        try write_whole(to, one.text.bytes(), io)
+    }
 }
 
 // Copies a file or a folder; a folder that is there already gets what is missing.

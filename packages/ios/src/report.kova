@@ -35,12 +35,28 @@ pub fn (v: Verdict).is_bad() bool {
 }
 
 pub struct TestResult {
+    // The bundle that it is of
+    pub module: String,
     pub group: String,
     pub name: String,
     pub verdict: Verdict,
     // What it said of it, or what its process said last
     pub said: String,
+    // All that it and its app printed, and the files that it attached
+    pub printed: String,
+    pub files: List<String>,
     pub took: std::Duration,
+}
+
+// Takes in another go of the same test: the worst of them counts.
+pub fn (t: mut TestResult)->add(other: TestResult) {
+    if other.verdict.is_bad() && !t.verdict.is_bad() {
+        t.verdict = other.verdict
+    }
+    t.said->append(other.said)
+    t.printed->append(other.printed)
+    t.files->append(other.files.clone())
+    t.took += other.took
 }
 
 pub fn (t: TestResult).title() String {
@@ -142,7 +158,22 @@ pub fn results_json(all: []TestResult) String {
         if one.said != "" {
             row->put("said", json::Value.Text{ value: one.said.clone() })
         }
-        out->put(one.name.clone(), json::Value.Object{ members: own row })
+        if one.printed != "" {
+            row->put("printed", json::Value.Text{ value: most_of(one.printed) })
+        }
+        if one.files.len() > 0 {
+            var files = List<json::Value>.new()
+            for file in one.files {
+                files->push(json::Value.Text{ value: file.clone() })
+            }
+            row->put("attachments", json::Value.List{ items: own files })
+        }
+        // Two bundles may have classes, and these tests, that are called the same.
+        var name: String = one.name.clone()
+        if out.get(name) != null {
+            name = "${one.module}.${name}"
+        }
+        out->put(own name, json::Value.Object{ members: own row })
     }
     let text: String!serde::SerializeError = json::serialize_indented(
         json::Value.Object{ members: own out },
@@ -227,6 +258,9 @@ pub fn junit_xml(all: []TestResult) String {
                     "<failure message=\"${escaped(one.message())}\" type=\"${one.verdict.name()}\">${escaped(one.said)}</failure>",
                 )
             }
+            if one.printed != "" {
+                out->append("<system-out>${escaped(most_of(one.printed))}</system-out>")
+            }
             out->append("</testcase>\n")
         }
         out->append("</testsuite>\n")
@@ -240,6 +274,47 @@ pub fn junit_xml(all: []TestResult) String {
 const SHOWN: usize = 10
 
 const SHOWN_LINES: usize = 16
+
+// What a file keeps of a test that prints without end: how it began, and its end
+const KEPT: usize = 200_000
+
+fn most_of(printed: String) String {
+    if printed.len() <= 2 * KEPT {
+        return printed.clone()
+    }
+    let left: usize = printed.len() - 2 * KEPT
+    return "${printed[..<KEPT]}\n… ${left} bytes …\n${printed[(printed.len() - KEPT)..]}"
+}
+
+// The last lines of what a test printed, without those that only say that it began and ended.
+fn last_lines(printed: String, most: usize) String {
+    var lines = List<String>.new()
+    for line in printed.lines() {
+        if !line.starts_with("Test Case '") && !line.starts_with("Test Suite '") {
+            lines->push(line.trim_end().clone())
+        }
+    }
+    var out = ""
+    var from: usize = 0
+    if lines.len() > most {
+        from = lines.len() - most
+        out->append("    … ${from} lines before, all of them in results.json\n")
+    }
+    for line in lines[from..] {
+        out->append("    ${line}\n")
+    }
+    return out
+}
+
+// Whether a test printed more than what is said of it anyway.
+fn (t: TestResult).says_more() bool {
+    for line in last_lines(t.printed, t.printed.len()).lines() {
+        if line.trim() != "" && !line.contains(": error: -[") {
+            return true
+        }
+    }
+    return false
+}
 
 struct Reason {
     text: String,
@@ -303,6 +378,12 @@ pub fn summary(all: []TestResult, wall: std::Duration) String {
                 if n < SHOWN_LINES {
                     out->append("    ${line.trim_end()}\n")
                 }
+            }
+            if one.says_more() {
+                out->append("\n    It printed:\n${last_lines(one.printed, 2 * SHOWN_LINES)}")
+            }
+            for file in one.files {
+                out->append("    attached: ${file}\n")
             }
         }
     }

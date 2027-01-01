@@ -265,23 +265,9 @@ fn (w: mut Program)->type_by_extension(at: u32, subject: u32, name: u32, file: u
             if r.c != 0 || left.kind != Nk.TypeName || left.a != W_BIG_SELF || left.c != 0 {
                 continue
             }
-            // `Self: P`, or `Self: P & Q`
-            var asked: List<u32> = List<u32>.from([r.b])
-            if w.node(r.b).kind == Nk.TypeAll {
-                asked = w.p.tree.items(w.node(r.b).a).clone()
-            }
-            for one in asked {
-                let right: Node = w.node(one)
-                if right.kind != Nk.TypeName || right.c != 0 {
-                    continue
-                }
-                let protocol: u32 = w->type_named(right.a, w.decl(at).parent, file)
-                if protocol != 0 && w.decl(protocol).kind == Dk.Protocol {
-                    let found: u32 = w->nested_type(protocol, name, file)
-                    if found != 0 {
-                        return found
-                    }
-                }
+            let found: u32 = w->type_by_bound(r.b, name, w.decl(at).parent, file)
+            if found != 0 {
+                return found
             }
         }
         return 0
@@ -301,6 +287,35 @@ fn (w: mut Program)->type_by_extension(at: u32, subject: u32, name: u32, file: u
             one = w.decl(one).next
         }
         around = w.decl(place).parent
+    }
+    return 0
+}
+
+// The type `name` in what `Self` is said to be: `P`, `P & Q`, or another name of either.
+fn (w: mut Program)->type_by_bound(node: u32, name: u32, ctx: u32, file: u32) u32 {
+    let n: Node = w.node(node)
+    if n.kind == Nk.TypeAll {
+        for i in 0..<w.p.tree.count(n.a) {
+            let found: u32 = w->type_by_bound(w.p.tree.item(n.a, i), name, ctx, file)
+            if found != 0 {
+                return found
+            }
+        }
+        return 0
+    }
+    if n.kind != Nk.TypeName || n.c != 0 {
+        return 0
+    }
+    let bound: u32 = w->type_named(n.a, ctx, file)
+    if bound == 0 {
+        return 0
+    }
+    let d: Decl = w.decl(bound)
+    if d.kind == Dk.Protocol {
+        return w->nested_type(bound, name, file)
+    }
+    if d.kind == Dk.Alias {
+        return w->type_by_bound(w.field(w.node(d.node).c, AL_TYPE), name, d.parent, d.file)
     }
     return 0
 }

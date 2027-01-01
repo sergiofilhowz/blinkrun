@@ -3,7 +3,8 @@
 #
 #   tools/suites.sh [name...]        IOS=<binary>, by default the one that packages/ios builds for release;
 #                                    SUITES=<folder>, where the packages are fetched to; OUT=<folder>;
-#                                    JOBS=<how many at once>, by default 4; LIMIT=<seconds for a package>
+#                                    JOBS=<how many at once>, by default 4; LIMIT=<seconds for a package>;
+#                                    FETCH=1 only fetches them, and prints where each is
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 ios=${IOS:-../ios/kova-out/release/ios}
@@ -24,7 +25,11 @@ while IFS='|' read -r _ package version tests pass fail _; do
     fi
     what=$folder/Package.swift
     # The tests of one read a file that only its Xcode project carries, and those of the other are only there.
-    case $name in SwiftyJSON | DeepDiff) what=$folder ;; esac
+    case $name in SwiftyJSON | DeepDiff) what=$(echo "$folder"/*.xcodeproj) ;; esac
+    if [ -n "${FETCH:-}" ]; then
+        echo "$folder"
+        continue
+    fi
     timeout -k 5 "${LIMIT:-900}" "$ios" test "$what" -j "${JOBS:-4}" --output "$out/$name" >"$out/$name.log" 2>&1 </dev/null
     passed=$(sed -n 's/^  \([0-9]*\) passed (.*/\1/p' "$out/$name.log" | tail -1)
     failed=$(sed -n 's/^  \([0-9]*\) failed, by reason:/\1/p' "$out/$name.log" | tail -1)
@@ -38,5 +43,6 @@ while IFS='|' read -r _ package version tests pass fail _; do
         echo "$name $version: $now; $kept is written down ($out/$name.log)"
     fi
 done < <(grep '^| \[' SUITES.md)
+if [ -n "${FETCH:-}" ]; then exit 0; fi
 echo "$count packages, $bad differ"
 [ "$bad" -eq 0 ]

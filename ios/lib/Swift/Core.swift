@@ -583,7 +583,19 @@ final class __SwiftValue: CustomStringConvertible {
     var description: String { return String(reflecting: _held) }
 }
 func _toObject<T: _ObjectiveCBridgeable>(_ x: T) -> AnyObject { return x._bridgeToObjectiveC() }
-func _boxObject<T>(_ x: T) -> AnyObject { return __SwiftValue(x) }
+func _boxObject<T>(_ x: T) -> AnyObject {
+    if let type = x as? Any.Type { return _typeObject(type) }
+    return __SwiftValue(x)
+}
+// A type is one object however often it is seen as one: `===` and who keeps things by object find it again.
+var _typeObjects: [Int: AnyObject] = [:]
+func _typeObject(_ type: Any.Type) -> AnyObject {
+    let id = _identity(type)
+    if let known = _typeObjects[id] { return known }
+    let made = __SwiftValue(type)
+    _typeObjects[id] = made
+    return made
+}
 func _fromObject<T: _ObjectiveCBridgeable>(_ x: AnyObject) -> T? {
     var made: T? = nil
     return T._conditionallyBridgeFromObjectiveC(unsafeDowncast(x, to: T._ObjectiveCType.self), result: &made) ? made : nil

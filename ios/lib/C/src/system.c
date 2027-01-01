@@ -96,6 +96,18 @@ static int path_of(int file, char *to, size_t room) {
     return n < 0 ? -1 : 0;
 }
 
+// Who has the lock may be another stack: then this one asks again a little later.
+static int ask_again(long got, int may_wait) {
+#ifdef __IN_SWIFT
+    if (got >= 0 || !may_wait || errno != EAGAIN) return 0;
+    struct timespec t = {0, 2000000};
+    nanosleep(&t, 0);
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 struct own_lock { short type, whence; long start, size; int who; };
 
 static int lock(int file, int how, struct flock *l) {
@@ -132,18 +144,6 @@ static int allocate(int file, fstore_t *s) {
 static int twin(int file, int new) {
     if (new >= 0 && new != file) __file_way_is(__fork_closes_is(new, 0), __file_way(file));
     return new;
-}
-
-// Who has the lock may be another stack: then this one asks again a little later.
-static int ask_again(long got, int may_wait) {
-#ifdef __IN_SWIFT
-    if (got >= 0 || !may_wait || errno != EAGAIN) return 0;
-    struct timespec t = {0, 2000000};
-    nanosleep(&t, 0);
-    return 1;
-#else
-    return 0;
-#endif
 }
 
 int fcntl(int file, int what, ...) {
