@@ -360,6 +360,10 @@ pub fn (m: mut Maker)->instance(key: Key) u32 {
     return id
 }
 
+pub fn (m: Maker).has_instance(key: Key) bool {
+    return m.inst_at.contains(key)
+}
+
 // `mov r11d, id; jmp make_stub`
 fn (m: mut Maker)->door(id: u32) u64 {
     let at: u64 = m.doors->room(16, 16)

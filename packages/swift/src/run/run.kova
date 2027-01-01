@@ -130,6 +130,8 @@ pub struct Runner {
     each_known: usize,
     unpackers: List<Unpacker>,
     secures: List<?tls::Engine>,
+    teller: Teller,
+    ahead: Ahead,
 }
 
 pub fn Runner.new(w: own lang::Program) Runner {
@@ -231,6 +233,8 @@ pub fn Runner.new(w: own lang::Program) Runner {
         each_known: 0,
         unpackers: List<Unpacker>.new(),
         secures: List<?tls::Engine>.new(),
+        teller: Teller.new(),
+        ahead: Ahead.new(),
     }
     r.m.make_stub = ways.make
     r.m.current_at = shared + CURRENT
@@ -713,6 +717,9 @@ fn (r: mut Runner)->run(host: mut Host, io: std::Io) u8!std::IoError {
     let id: u32 = r.m->instance(make::Key.of(make::Ik.Main, main, 0))
     let at: u64 = r->make(id)
     r.code_from = r.next
+    if r.made.len() > 1 {
+        r.code_from = r.made[0].at
+    }
     r->new_stack(MAIN_STACK, MAIN_ROOM, at, 0)
     set_kept(MAIN_AT, 1)
     r->go_to(1)
@@ -754,6 +761,8 @@ fn (r: mut Runner)->answer(host: mut Host, io: std::Io) !std::IoError {
             if wrong != null {
                 try r->fail(wrong, r.node_of_caller(), io)
                 r.code = 86
+            } else {
+                r->tell_made()
             }
         }
     } else if kind == u64(ASK_DISPATCH) {

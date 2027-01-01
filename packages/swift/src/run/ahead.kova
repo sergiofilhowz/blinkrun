@@ -1,0 +1,342 @@
+import std
+import swiftc::lang
+import swiftc::make
+import swiftc::raw
+
+// Functions that are made once for many processes. Each of those that were forked from one says
+// what it makes, in memory that both have; what two of them wanted that one makes too, and who is
+// forked after that has it from the beginning. Declarations, nodes, names and types have the same
+// numbers on both sides if they were there at the fork. A type that is newer is told by its parts,
+// and a function with anything else that is newer isn't told.
+
+// Enough for some hundred thousand functions. Only what is written takes memory.
+const TOLD_BYTES: u64 = 16 << 20
+const TOLD_TYPE: u32 = 1
+const TOLD_KEY: u32 = 2
+
+const MAP: u64 = 9
+const UNMAP: u64 = 11
+const READ_AND_WRITE: u64 = 3
+// Shared, of no file, and not counted before it is used
+const SHARED_MEMORY: u64 = 0x4021
+
+const INSTANCES: [27]make::Ik = [
+    make::Ik.Body,
+    make::Ik.Getter,
+    make::Ik.Setter,
+    make::Ik.Address,
+    make::Ik.New,
+    make::Ik.Closure,
+    make::Ik.Later,
+    make::Ik.Held,
+    make::Ik.Bound,
+    make::Ik.Curried,
+    make::Ik.Plain,
+    make::Ik.Witness,
+    make::Ik.WitnessGetter,
+    make::Ik.WitnessSetter,
+    make::Ik.Open,
+    make::Ik.Convert,
+    make::Ik.ConvertValue,
+    make::Ik.Cast,
+    make::Ik.Initial,
+    make::Ik.End,
+    make::Ik.EndAt,
+    make::Ik.CopyAt,
+    make::Ik.PathRead,
+    make::Ik.PathWrite,
+    make::Ik.PathPut,
+    make::Ik.Message,
+    make::Ik.Main,
+]
+
+// The kinds of types that can be told
+const TYPES: [9]lang::Kd = [
+    lang::Kd.Nominal,
+    lang::Kd.Tuple,
+    lang::Kd.Function,
+    lang::Kd.Meta,
+    lang::Kd.Any,
+    lang::Kd.Inout,
+    lang::Kd.Each,
+    lang::Kd.Pack,
+    lang::Kd.Count,
+]
+
+// What one process tells another
+pub struct Told {
+    // How many bytes there are, then those
+    at: u64,
+    // How many the other one has read
+    read: u64,
+    // The types that were told: their number there, and here
+    types: Map<u32, u32>,
+}
+
+// The side of the one that tells
+struct Teller {
+    // 0 when there is nobody to tell
+    at: u64,
+    used: u64,
+    // How many of `made` were looked at
+    made: usize,
+    // How many there were of each at the fork
+    decls: u32,
+    nodes: u32,
+    names: u32,
+    types: u32,
+    known: Set<u32>,
+}
+
+// The side of the one that makes them for all
+struct Ahead {
+    // How many have told of each
+    heard: Map<make::Key, u32>,
+    wanted: List<make::Key>,
+    next: usize,
+}
+
+fn Teller.new() Teller {
+    return Teller{
+        at: 0,
+        used: 0,
+        made: 0,
+        decls: 0,
+        nodes: 0,
+        names: 0,
+        types: 0,
+        known: Set<u32>.new(),
+    }
+}
+
+fn Ahead.new() Ahead {
+    return Ahead{ heard: Map<make::Key, u32>.new(), wanted: List<make::Key>.new(), next: 0 }
+}
+
+// Before the fork: what the new process will tell goes there.
+pub fn Told.open() Told {
+    let at: u64 = raw::system(MAP, 0, TOLD_BYTES, READ_AND_WRITE, SHARED_MEMORY, u64.wrap(-1), 0)
+    var out = Told{ at: 0, read: 0, types: Map<u32, u32>.new() }
+    // Without it each process makes all it needs by itself.
+    if i64.wrap(at) > 0 {
+        out.at = at
+    }
+    return out
+}
+
+pub fn (t: Told).close() {
+    if t.at != 0 {
+        raw::system(UNMAP, t.at, TOLD_BYTES, 0, 0, 0, 0)
+    }
+}
+
+// In the new process, before it runs
+pub fn (r: mut Runner)->tell_to(told: Told) {
+    r.teller.at = told.at
+    r.teller.made = r.made.len()
+    r.teller.decls = u32(r.m.w.decls.len())
+    r.teller.nodes = u32(r.m.w.p.tree.nodes.len())
+    r.teller.names = u32(r.m.w.p.atoms.len())
+    r.teller.types = u32(r.m.w.types.items.len())
+}
+
+fn (r: mut Runner)->tell_made() {
+    if r.teller.at == 0 {
+        return
+    }
+    for r.teller.made < r.made.len() {
+        let id: u32 = r.made[r.teller.made].id
+        r.teller.made += 1
+        if (id & IN_C) == 0 {
+            let key: make::Key = r.m.insts[usize(id)].key
+            r->tell(key)
+        }
+    }
+}
+
+fn (r: mut Runner)->tell(key: make::Key) {
+    if key.decl >= r.teller.decls || key.node >= r.teller.nodes || key.kind == make::Ik.Main {
+        return
+    }
+    if !r->tell_type(key.pack) || !r->tell_type(key.type) || !r->tell_type(key.b) {
+        return
+    }
+    for i, kind in INSTANCES {
+        if kind == key.kind {
+            r.teller->write([TOLD_KEY, u32(i), key.decl, key.node, key.pack, key.type, key.b])
+            return
+        }
+    }
+}
+
+// What the words of a type are.
+enum Word implements std::Equality {
+    Plain,
+    Decl,
+    Name,
+    Type,
+}
+
+fn first_word(kind: lang::Kd) Word {
+    match kind {
+        lang::Kd.Nominal => return Word.Decl
+        lang::Kd.Meta, lang::Kd.Any, lang::Kd.Inout, lang::Kd.Each => return Word.Type
+        _ => return Word.Plain
+    }
+}
+
+fn word_at(kind: lang::Kd, i: usize) Word {
+    let even: bool = i % 2 == 0
+    match kind {
+        lang::Kd.Nominal, lang::Kd.Pack => return Word.Type
+        lang::Kd.Tuple => {
+            if even {
+                return Word.Name
+            }
+            return Word.Type
+        }
+        lang::Kd.Function => {
+            if even || i == 1 {
+                return Word.Type
+            }
+            return Word.Plain
+        }
+        lang::Kd.Any => {
+            if even {
+                return Word.Decl
+            }
+            return Word.Type
+        }
+        _ => return Word.Plain
+    }
+}
+
+// Tells of a type that is newer than the fork. False for one that can't be told.
+fn (r: mut Runner)->tell_type(type: u32) bool {
+    if type < r.teller.types || r.teller.known.contains(type) {
+        return true
+    }
+    let t: lang::Ty = r.m.w.types.at(type)
+    var kind: ?usize = null
+    for i, one in TYPES {
+        if one == t.kind {
+            kind = i
+        }
+    }
+    if kind == null || !r->tell_word(first_word(t.kind), t.a) {
+        return false
+    }
+    let list: List<u32> = r.m.w.types.list_of(type).clone()
+    for i, one in list {
+        if !r->tell_word(word_at(t.kind, i), one) {
+            return false
+        }
+    }
+    var words = List<u32>.from([TOLD_TYPE, type, u32(kind), t.a, u32(list.len())])
+    words->append(own list)
+    r.teller->write(words)
+    r.teller.known->add(type)
+    return true
+}
+
+fn (r: mut Runner)->tell_word(part: Word, word: u32) bool {
+    match part {
+        Word.Plain => return true
+        Word.Decl => return word < r.teller.decls
+        Word.Name => return word < r.teller.names
+        Word.Type => return r->tell_type(word)
+    }
+}
+
+fn (t: mut Teller)->write(words: []u32) {
+    let bytes: u64 = 4 * u64(words.len())
+    if t.at == 0 || 8 + t.used + bytes > TOLD_BYTES {
+        t.at = 0
+        return
+    }
+    for i, one in words {
+        raw::set32(t.at + 8 + t.used + 4 * u64(i), one)
+    }
+    t.used += bytes
+    raw::set64(t.at, t.used)
+}
+
+// Takes what was told since the last time.
+pub fn (r: mut Runner)->hear(told: mut Told) {
+    if told.at == 0 {
+        return
+    }
+    let all: u64 = raw::get64(told.at)
+    for told.read < all {
+        let at: u64 = told.at + 8 + told.read
+        if raw::get32(at) == TOLD_TYPE {
+            let count: u64 = u64(raw::get32(at + 16))
+            r->hear_type(mut told, at, usize(count))
+            told.read += 20 + 4 * count
+            continue
+        }
+        told.read += 28
+        let key = make::Key{
+            kind: INSTANCES[usize(raw::get32(at + 4))],
+            decl: raw::get32(at + 8),
+            node: raw::get32(at + 12),
+            pack: told.here(raw::get32(at + 16)),
+            type: told.here(raw::get32(at + 20)),
+            b: told.here(raw::get32(at + 24)),
+        }
+        let times: u32 = (r.ahead.heard.get(key) ?? 0) + 1
+        r.ahead.heard->put(key, times)
+        if times == 2 {
+            r.ahead.wanted->push(key)
+        }
+    }
+}
+
+fn (t: Told).here(type: u32) u32 {
+    return t.types.get(type) ?? type
+}
+
+fn (r: mut Runner)->hear_type(told: mut Told, at: u64, count: usize) {
+    let kind: lang::Kd = TYPES[usize(raw::get32(at + 8))]
+    var a: u32 = raw::get32(at + 12)
+    if first_word(kind) == Word.Type {
+        a = told.here(a)
+    }
+    var list = List<u32>.new()
+    for i in 0..<count {
+        let one: u32 = raw::get32(at + 20 + 4 * u64(i))
+        if word_at(kind, i) == Word.Type {
+            list->push(told.here(one))
+        } else {
+            list->push(one)
+        }
+    }
+    told.types->put(raw::get32(at + 4), r.m.w.types->make(kind, a, list))
+}
+
+// Makes some of what two have wanted; whether there is more of it.
+pub fn (r: mut Runner)->make_ahead(most: usize) bool {
+    var left: usize = most
+    for left > 0 && r.ahead.next < r.ahead.wanted.len() {
+        let key: make::Key = r.ahead.wanted[r.ahead.next]
+        r.ahead.next += 1
+        // Where a closure belongs is known once the function around it is made.
+        if key.node != 0 && key.kind != make::Ik.Message && !r.m.has_instance(key) {
+            continue
+        }
+        let id: u32 = r.m->instance(key)
+        if r.m.insts[usize(id)].made || r.next > r.end - ROOM_LEFT {
+            continue
+        }
+        r->make(id)
+        // What is wrong with a variable of C is for who wants it.
+        r.m.w.c->set_waiting()
+        r->hang_doors()
+        r->spread_each()
+        left -= 1
+    }
+    return r.ahead.next < r.ahead.wanted.len()
+}
+
+// Code that a process can still make by itself
+const ROOM_LEFT: u64 = 64 << 20

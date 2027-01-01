@@ -21,6 +21,7 @@ struct Driven {
     socket: String,
     told: List<u8>,
     printed: List<u8>,
+    makes: run::Told,
 }
 
 fn (o: Order).launch(
@@ -38,6 +39,7 @@ fn (o: Order).launch(
         }
     }
     let home: String = "${round.running[at].home}/app"
+    let makes: run::Told = run::Told.open()
     let begun: workers::Begun = workers::begin("/")
     match begun {
         workers::Begun.Here => {
@@ -47,6 +49,7 @@ fn (o: Order).launch(
                     socket: read.socket.clone(),
                     told: List<u8>.new(),
                     printed: List<u8>.new(),
+                    makes: own makes,
                 },
             )
         }
@@ -59,6 +62,7 @@ fn (o: Order).launch(
             r.environment->push("BLINKRUN_STAGE=asked")
             r.environment->push("BLINKRUN_ASKS=${read.socket}")
             r.environment->append(own read.environment)
+            r->tell_to(makes)
             var screen = Screen.new(r.environment)
             let code: u8!std::IoError = r->run_in(mut screen, io)
             if code.error != null {
@@ -67,7 +71,10 @@ fn (o: Order).launch(
                 workers::leave(i32(code))
             }
         }
-        workers::Begun.None => return Failure{ message: "there is no room for another process" }
+        workers::Begun.None => {
+            makes.close()
+            return Failure{ message: "there is no room for another process" }
+        }
     }
 }
 
@@ -86,6 +93,7 @@ fn (round: mut Round)->tend(at: usize, io: std::Io) !Failure {
             continue
         }
         let gone: Driven = round.running[at].apps->remove_at(i)
+        gone.makes.close()
         let end: workers::End = gone.worker.end()
         round->count(end)
         // The test that waits for it waits no more.
@@ -107,6 +115,7 @@ fn (round: mut Round)->count(end: workers::End) {
 // Ends the apps that a test has left open.
 fn (round: mut Round)->close_apps(at: usize) {
     for let one = round.running[at].apps->pop() {
+        one.makes.close()
         one.worker.kill()
         round->count(one.worker.end())
     }

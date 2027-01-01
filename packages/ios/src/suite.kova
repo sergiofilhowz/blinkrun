@@ -67,6 +67,8 @@ struct Running {
     late: bool,
     // That it has open
     apps: List<Driven>,
+    // The functions that it makes, for those that come after it
+    makes: run::Told,
 }
 
 struct Round {
@@ -84,6 +86,8 @@ struct Round {
     shut: String,
     cpu: std::Duration,
     memory: i64,
+    // Whether any test opens apps
+    drives: bool,
 }
 
 // The tests that were asked for, by their place among all.
@@ -244,6 +248,7 @@ fn (o: Order).start(
         try make_folder(folder, io)
         profile = "${folder}/${round.homes_made}-${b.cases[tests[0]].group}.txt"
     }
+    let makes: run::Told = run::Told.open()
     // An app begins at the root, where it may write nothing.
     let begun: workers::Begun = workers::begin("/")
     match begun {
@@ -261,6 +266,7 @@ fn (o: Order).start(
                     opened: false,
                     late: false,
                     apps: List<Driven>.new(),
+                    makes: own makes,
                 },
             )
         }
@@ -276,6 +282,7 @@ fn (o: Order).start(
                 r.environment->push("BLINKRUN_STAGE=asks")
             }
             r.profile = own profile
+            r->tell_to(makes)
             var screen = Screen.new(r.environment)
             let code: u8!std::IoError = r->run_in(mut screen, io)
             if code.error != null {
@@ -284,7 +291,10 @@ fn (o: Order).start(
                 workers::leave(i32(code))
             }
         }
-        workers::Begun.None => return Failure{ message: "there is no room for another process" }
+        workers::Begun.None => {
+            makes.close()
+            return Failure{ message: "there is no room for another process" }
+        }
     }
 }
 
@@ -451,6 +461,7 @@ fn (round: mut Round)->bury(at: usize, cases: []lang::TestCase, io: std::Io) !Fa
     round->close_apps(at)
     var gone: Running = round.running->remove_at(at)
     let end: workers::End = gone.worker.end()
+    gone.makes.close()
     round->count(end)
     try remove_folder(gone.home, io)
     var said: String = tail_of(gone.printed)
@@ -550,6 +561,7 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         shut: "",
         cpu: 0s,
         memory: 0,
+        drives: chosen[chosen.len() - 1] >= b.inside,
     }
     var most: usize = o.workers
     if round.jobs.len() < most {
@@ -601,6 +613,9 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     return 0
 }
 
+// How many functions are made between two looks at the tests: a few ms of work
+const AHEAD: usize = 64
+
 // By how much more time a test has that drives an app
 const FROM_OUTSIDE: i64 = 10
 
@@ -620,7 +635,20 @@ fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: 
                 all->push(app.worker)
             }
         }
-        workers::wait(all, 200)
+        // What those need that are still to come is made while there is nothing else to do.
+        var pause: i32 = 200
+        if round.jobs.len() > 0 || round.drives {
+            for i in 0..<round.running.len() {
+                r->hear(mut round.running[i].makes)
+                for k in 0..<round.running[i].apps.len() {
+                    r->hear(mut round.running[i].apps[k].makes)
+                }
+            }
+            if r->make_ahead(AHEAD) {
+                pause = 0
+            }
+        }
+        workers::wait(all, pause)
         let now: std::Instant = time::monotonic(io)
         var i: usize = 0
         for i < round.running.len() {
