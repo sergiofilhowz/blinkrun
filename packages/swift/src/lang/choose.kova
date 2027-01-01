@@ -489,6 +489,11 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
     }
     if w.s.choices.len() == usize(first) {
         let text: String = w->show_type(w->clear(base))
+        if w.s.wrong_kind && w.node(c.node).kind == Nk.PathMember {
+            // `@Environment(\.nobodyHasThis)`: that a key path isn't a type, which `Environment`
+            // takes as well, says nothing.
+            w.s.wrong = ""
+        }
         return w->fail(c.node, "`${text}` has no member `${w.name_of(c.c)}`")
     }
     return w->pick_from(c.b, first, c.d, c.node)
@@ -742,6 +747,9 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     if (d.flags & D_DISFAVORED) != 0 {
         w->cost(SC_DISFAVORED)
     }
+    if d.mods != 0 && w.has_attribute(d.mods, W_UNAVAILABLE) {
+        w->cost(SC_BARRED)
+    }
     if c.how == HOW_OPTIONAL {
         w->cost(SC_VIA_OPTIONAL)
     }
@@ -827,7 +835,31 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         }
         type = w.types->make(Kd.Function, 0, [type, 0, self, flags])
     }
-    w->note(Nt.Pick, node, c.decl, opened[1], c.base, c.how)
+    var how: u8 = c.how
+    if how == HOW_PLAIN && w->is_left_open(c) {
+        let base: u32 = w->head(c.base)
+        if (d.flags & D_REQUIREMENT) == 0 || w.types.kind(base) == Kd.Nominal {
+            let name: String = w.name_of(d.name).clone()
+            let who: String = w.name_of(w.decl(w.subject(w.holder(c.decl))).name).clone()
+            if w.types.kind(base) != Kd.Nominal {
+                return w->fail(
+                    node,
+                    "`${who}` lets a class leave `${name}` out: it is asked for with a `?`",
+                )
+            }
+            let text: String = w->show_type(w->clear(base))
+            return w->fail(node, "`${text}` has no `${name}`: `${who}` lets a class leave it out")
+        }
+        if w.node(node).kind == Nk.PathMember || d.kind == Dk.Subscript {
+            return w->fail(
+                node,
+                "what a class may leave out isn't ready for a key path or a subscript",
+            )
+        }
+        how = HOW_ASKED
+        type = w->optional(type)
+    }
+    w->note(Nt.Pick, node, c.decl, opened[1], c.base, how)
     if w.types.kind(into) == Kd.Var {
         let i: usize = usize(w.types.at(into).a - w.s.base)
         w.s.trail->push(Undo{ what: Uk.Picked, at: u32(i), old: w.s.infos[i].picked })
@@ -1619,6 +1651,99 @@ fn (w: Program).picked_for(var_type: u32) u32 {
     return 0
 }
 
+// `q.f?(a: 1)`: what is called is still the `f` of a protocol, with its labels.
+fn (w: mut Program)->keep_picked(from: u32, to: u32) {
+    let picked: u32 = w.picked_for(from)
+    if picked == 0 || w.s.notes[usize(picked - 1)].how != HOW_ASKED || w.types.kind(to) != Kd.Var {
+        return
+    }
+    let i: usize = usize(w.types.at(to).a - w.s.base)
+    w.s.trail->push(Undo{ what: Uk.Picked, at: u32(i), old: w.s.infos[i].picked })
+    w.s.infos[i].picked = picked
+}
+
+// Whether it is what a class may have left out, and not what one of Apple's is known to have.
+fn (w: mut Program)->is_left_open(c: Choice) bool {
+    if w.holder(c.decl) == 0 || w.decl(w.subject(w.holder(c.decl))).kind != Dk.Protocol {
+        return false
+    }
+    if (w.decl(c.decl).flags & D_REQUIREMENT) != 0 {
+        if !w->may_be_left_out(c.decl) {
+            return false
+        }
+    } else if !w->stands_in(c.decl) {
+        return false
+    }
+    return !w->has_from_library(w->head(c.base), w.subject(w.holder(c.decl)))
+}
+
+// Whether a protocol leaves it to a class to have this: it says `@objc optional`. Those of Apple's
+// that come from Objective-C have something for it in an extension here, which the modules that
+// come with blinkrun call without asking; those that have it on Apple's too say `@_alwaysThere`.
+fn (w: mut Program)->may_be_left_out(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.mods != 0 && (w.node(d.mods).a & MOD_OPTIONAL) != 0 {
+        return true
+    }
+    return (
+        (d.flags & D_STATIC) == 0
+        && w->other_half(decl) != 0
+        && !w.has_attribute(d.mods, W_X_ALWAYS_THERE)
+    )
+}
+
+// Whether this is only what the modules here have for what a class left out: a program doesn't see
+// it.
+fn (w: mut Program)->stands_in(decl: u32) bool {
+    if (w.decl(decl).flags & D_REQUIREMENT) != 0 {
+        return false
+    }
+    let asked: u32 = w->other_half(decl)
+    return asked != 0 && w->may_be_left_out(asked)
+}
+
+// For what a protocol from Objective-C asks for, what its extension here has for it, and the other
+// way round; or 0.
+fn (w: mut Program)->other_half(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    if (
+        !w.modules[usize(w.module_of(decl))].library
+        || w.modules[usize(w.module_of(w.s.ctx))].library
+        || w.holder(decl) == 0
+    ) {
+        return 0
+    }
+    let protocol: u32 = w.subject(w.holder(decl))
+    if w.decl(protocol).kind != Dk.Protocol || !w->tells(protocol) {
+        return 0
+    }
+    for one in w->members_of(protocol, d.name) {
+        let o: Decl = w.decl(one)
+        if ((o.flags ^ d.flags) & D_REQUIREMENT) != 0 && o.kind == d.kind {
+            if (
+                d.kind == Dk.Var
+                || (w.same_labels(one, decl) && w->type_of(one) == w->type_of(decl))
+            ) {
+                return one
+            }
+        }
+    }
+    return 0
+}
+
+// Whether a class is, or is made of, one of Apple's that does what a protocol asks for:
+// `super.tableView(…)` in a class made of `UITableViewController`.
+fn (w: mut Program)->has_from_library(class: u32, protocol: u32) bool {
+    var at: u32 = class
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        if w.modules[usize(w.module_of(w.types.at(at).a))].library {
+            return w->conformance(at, protocol, w.env) != 0
+        }
+        at = w->superclass(at, w.env)
+    }
+    return false
+}
+
 // `EFFECT_…` of a function with these flags
 fn effects_of(flags: u32) u8 {
     var out: u32 = 0
@@ -1908,36 +2033,12 @@ fn (w: mut Program)->opens_freely(decl: u32, at: usize, param: u32, node: u32, f
         let free: bool = (w.types.param_flags(type, i) & ARG_INOUT) == 0
         if (
             !w.stays_apart(w.types.param(type, i), param, false)
-            || (!free && w.names_type(w.types.param(type, i), param))
+            || (!free && w.mentions(w.types.param(type, i), param))
         ) {
             return false
         }
     }
     return true
-}
-
-fn (w: Program).names_type(type: u32, param: u32) bool {
-    if type == param {
-        return true
-    }
-    if !w.types.has(type, HAS_PARAM) {
-        return false
-    }
-    let t: Ty = w.types.at(type)
-    match t.kind {
-        Kd.Meta, Kd.Inout, Kd.Each, Kd.Member => {
-            if w.names_type(t.a, param) {
-                return true
-            }
-        }
-        _ => {}
-    }
-    for one in w.types.list_of(type) {
-        if one != 0 && w.names_type(one, param) {
-            return true
-        }
-    }
-    return false
 }
 
 // Whether a parameter is only where a value of it is given to who calls: `gives` is so for what a
@@ -1946,7 +2047,7 @@ fn (w: Program).stays_apart(type: u32, param: u32, gives: bool) bool {
     if type == param {
         return gives
     }
-    if !w.names_type(type, param) {
+    if !w.mentions(type, param) {
         return true
     }
     let t: Ty = w.types.at(type)
@@ -1964,7 +2065,7 @@ fn (w: Program).stays_apart(type: u32, param: u32, gives: bool) bool {
             for i in 0..<w.types.arity(type) {
                 let of: u32 = w.types.param(type, i)
                 let changed: bool = (w.types.param_flags(type, i) & ARG_INOUT) != 0
-                if !w.stays_apart(of, param, !gives) || (changed && w.names_type(of, param)) {
+                if !w.stays_apart(of, param, !gives) || (changed && w.mentions(of, param)) {
                     return false
                 }
             }
@@ -2105,6 +2206,15 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             texts = 0
         }
         w->look_in(type, c.c, true, file)
+        if (
+            c.c == W_OP_EQUAL
+            && w.types.kind(type) == Kd.Nominal
+            && w.decl(w.types.at(type).a).kind.is_class()
+            && w->has_literal(call)
+        ) {
+            // `number == 1`: the `==` of `NSObject` takes no literal, `Equatable`'s two of one type.
+            w->look_in_protocol(w.core_type(W_BIG_EQUATABLE), type, c.c, true, file)
+        }
         var inner: u32 = w.unwrapped(type)
         if inner == 0 && beside_nil {
             w->look_in(w->optional(type), c.c, true, file)
@@ -2389,6 +2499,16 @@ fn (w: mut Program)->look_globals(name: u32, file: u32) {
 }
 
 // Only those that stand where this one does
+fn (w: mut Program)->has_literal(call: CallInfo) bool {
+    for i in 0..<usize(call.count) {
+        let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
+        if w.types.kind(type) == Kd.Var && w.info(type).kind == V_LITERAL {
+            return u32(w.info(type).lit) != LIT_NIL
+        }
+    }
+    return false
+}
+
 fn (w: mut Program)->keep_operators(first: usize, wanted: u32) {
     var i: usize = first
     for i < w.s.choices.len() {
@@ -2784,9 +2904,12 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.Body => {
-                if c.d == 1 && best.rank > 32 {
-                    // Several statements, and nothing says what they are to give.
-                    best = Step{ kind: Sk.Body, at: u32(i), rank: 32 }
+                // Several statements, and nothing says what they are to give. In
+                // `list.append(.one(of: all.compactMap { …; return .x }))` it is `append` that
+                // does.
+                let after: u32 = 32 + 68 * u32(w->has_implicit())
+                if c.d == 1 && best.rank > after {
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: after }
                 }
                 if c.d == 4 && best.rank > 285 {
                     best = Step{ kind: Sk.Body, at: u32(i), rank: 285 }
@@ -3049,6 +3172,20 @@ fn (w: mut Program)->next_step() Step {
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
     return best
+}
+
+// Whether there is a `.x` that waits for what it is a member of.
+fn (w: mut Program)->has_implicit() bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind == Ck.Implicit && !c.done {
+            let base: u32 = w->head(c.a)
+            if w.types.kind(base) == Kd.Var {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether it is a `[]` or a `[:]` of which nothing says what it has.
@@ -3585,7 +3722,9 @@ fn (w: mut Program)->search() bool {
             w->close(step.at)
             let base: u32 = w->head(c.a)
             let first: u32 = w->begin_choices()
-            w->look_by_protocols(base, c.c)
+            // `.blue.opacity(0.5)`: only the last one is what goes there, so the first has a type
+            // of its own
+            w->look_by_protocols(base, c.c, w->new_var(c.node))
             if w.s.choices.len() == usize(first) {
                 return w->fail(c.node, "nothing says which type `.${w.name_of(c.c)}` is of")
             }
@@ -3627,7 +3766,7 @@ fn (w: mut Program)->asked_of(v: u32, depth: usize) u32 {
     return 0
 }
 
-fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
+fn (w: mut Program)->look_by_protocols(base: u32, name: u32, me: u32) {
     let file: u32 = w.decl(w.s.ctx).file
     let v: u32 = w->asked_of(base, 0)
     if v == 0 {
@@ -3640,7 +3779,7 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
         let c: Con = w.s.cons[usize(one.con)]
         if c.kind == Ck.Conforms && !c.done && w->head(c.a) == v {
             let first: usize = usize(w->begin_choices())
-            w->look_in_protocol(c.b, v, name, true, file)
+            w->look_in_protocol(c.b, me, name, true, file)
             // Only what says which type `Self` is there
             var i: usize = first
             for i < w.s.choices.len() {
@@ -3658,7 +3797,7 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
 // Whether a protocol that `base` is to conform to has a `.name` for everyone.
 fn (w: mut Program)->protocols_have(base: u32, name: u32) bool {
     let first: u32 = w->begin_choices()
-    w->look_by_protocols(base, name)
+    w->look_by_protocols(base, name, base)
     let found: bool = w.s.choices.len() > usize(first)
     for w.s.choices.len() > usize(first) {
         w.s.choices->pop()
@@ -4343,8 +4482,6 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
     }
     fits = fits && w->search_plain()
     w.vars->keep_first(usize(w.s.base))
-    w.member_vars->clear()
-    w.new_members->clear()
     w.s = own saved
     w.env = env
     return fits

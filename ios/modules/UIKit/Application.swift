@@ -37,11 +37,20 @@ public nonisolated struct Phone: Sendable {
             if oldValue != style { for w in UIWindow.seen { w.traitsMayHaveChanged() } }
         }
     }
+    /// How large people want their words. Tests ask for one as they do at Apple's, by an argument.
+    @_spi(Modules) public var words = UserDefaults.standard.string(forKey: "UIPreferredContentSizeCategoryName").map { UIContentSizeCategory(rawValue: $0) } ?? ProcessInfo.processInfo.environment["BLINKRUN_TEXT"].flatMap { UIContentSizeCategory(short: $0) } ?? .large {
+        didSet {
+            guard oldValue != words else { return }
+            UITraitCollection.current = traitCollection
+            for w in UIWindow.seen { w.traitsMayHaveChanged() }
+            NotificationCenter.default.post(name: UIContentSizeCategory.didChangeNotification, object: self, userInfo: [UIContentSizeCategory.newValueUserInfoKey: words.rawValue])
+        }
+    }
     private var made: UITraitCollection?
     public var traitCollection: UITraitCollection {
         let tall = (Turning.wasLying ?? Phone.current.isLying) && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
-        if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall { return made }
-        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
+        if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall, made.preferredContentSizeCategory == words { return made }
+        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
         made = new
         return new
     }
@@ -57,7 +66,13 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect { (space as? UIView)?.convert(r, to: self) ?? r }
 }
 
-@_foreign public nonisolated enum UIDeviceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown }
+@_foreign public nonisolated enum UIDeviceOrientation: Int, Sendable {
+    case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown
+    public var isPortrait: Bool { self == .portrait || self == .portraitUpsideDown }
+    public var isLandscape: Bool { self == .landscapeLeft || self == .landscapeRight }
+    public var isFlat: Bool { self == .faceUp || self == .faceDown }
+    public var isValidInterfaceOrientation: Bool { isPortrait || isLandscape }
+}
 @MainActor @preconcurrency public final class UIDevice: NSObject {
     @_foreign public nonisolated enum BatteryState: Int, Sendable { case unknown, unplugged, charging, full }
     public static let current = UIDevice()
@@ -122,6 +137,8 @@ extension UIApplicationDelegate {
     /// Its own delegate, which nobody else holds.
     @_spi(Modules) public var own: (any UIApplicationDelegate)? { didSet { delegate = own } }
     fileprivate var opened_: UIWindow?
+    /// Whether its scenes hear of what becomes of it, and not its delegate
+    var hasScenes: Bool { opened_ != nil }
     /// SwiftUI's scene hears of it here.
     @_spi(Modules) public var stateChanged: (() -> Void)?
     private var leaves = false
@@ -210,7 +227,7 @@ extension UIApplication {
         guard leaves != away, let scene = connectedScenes.first as? UIWindowScene else { return }
         leaves = away
         // An app with scenes hears of it by its scenes.
-        let alone = opened_ == nil ? delegate : nil
+        let alone = hasScenes ? nil : delegate
         func step(_ state: State, _ stage: UIScene.ActivationState, _ n: Notification.Name, _ m: Notification.Name) {
             (applicationState, scene.activationState) = (state, stage)
             NotificationCenter.default.post(name: m, object: scene)
@@ -225,7 +242,7 @@ extension UIApplication {
             step(.inactive, .foregroundInactive, Self.willEnterForegroundNotification, UIScene.willEnterForegroundNotification)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
-            guard leaves == away, applicationState == .inactive else { return }
+            guard leaves == away, applicationState == .inactive, away || !Board.isAsking else { return }
             if away {
                 scene.delegate?.sceneDidEnterBackground(scene); alone?.applicationDidEnterBackground(self)
                 step(.background, .background, Self.didEnterBackgroundNotification, UIScene.didEnterBackgroundNotification)
@@ -241,6 +258,7 @@ extension UIApplication {
         let app = shared, scene = app.connectedScenes.first as! UIWindowScene
         UITraitCollection.current = UIScreen.main.traitCollection
         startTypes()
+        Board.start()
         _ = app.delegate?.application(app, didFinishLaunchingWithOptions: nil)
         NotificationCenter.default.post(name: didFinishLaunchingNotification, object: app)
         let how = app.delegate?.application(app, configurationForConnecting: scene.session, options: UIScene.ConnectionOptions())
@@ -254,10 +272,20 @@ extension UIApplication {
         // The first screen: what was asked for once it shows is done, too.
         for _ in 0..<3 { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        // Without this an app that begins in one of them would show a black screen, as if that were its first.
+        if app.opened_ == nil, scene.windows.isEmpty {
+            if let board = firstScene?["UISceneStoryboardFile"] ?? Bundle.main.infoDictionary?["UIMainStoryboardFile"] { unready("the storyboard \(board), which the app begins in") as Void }
+            if let name = firstScene?["UISceneDelegateClassName"] { unready("the delegate of a scene, \(name), which the app's Info.plist names") as Void }
+        }
         OpenApp.go()
     }
 }
 extension UIApplication {
+    /// What the app's Info.plist says of the scene that it opens with.
+    static var firstScene: [String: Any]? {
+        let all = (Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any])?["UISceneConfigurations"] as? [String: Any]
+        return (all?["UIWindowSceneSessionRoleApplication"] as? [[String: Any]])?.first
+    }
     /// An app whose `@main` is its delegate: what adapt.py writes for one calls this.
     public static func open(_ own: any UIApplicationDelegate) { shared.own = own; open { _ in nil } }
 }

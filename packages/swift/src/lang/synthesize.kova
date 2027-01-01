@@ -500,6 +500,11 @@ fn (w: mut Program)->wrapper_call(decl: u32, node: u32, wanted: u32, called: boo
         w->equal(value, wanted, w.decl(decl).node)
     }
     let out: u32 = w->finish(node, type)
+    if wanted == 0 && w.types.kind(out) == Kd.Nominal {
+        // `@Published var n = 1` in a structure
+        let value: u32 = w->member_named(w.types.at(out).a, W_WRAPPED_VALUE)
+        w->check_available(value, w.decl(decl).node, w.s.ctx)
+    }
     w->leave(own saved)
     return out
 }

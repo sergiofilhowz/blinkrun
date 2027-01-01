@@ -28,6 +28,8 @@ pub struct Order {
     // NAME=value
     pub variables: List<String>,
     pub lists: bool,
+    // What every test printed is shown, not only of those that failed.
+    pub prints: bool,
     // What packages have is checked too.
     pub all: bool,
     // Each process says where its time went, in `profile` of the output's folder.
@@ -50,19 +52,31 @@ const LONG: f64 = 2
 struct Job {
     tests: List<usize>,
     seconds: f64,
+    // What is left of one whose process ended
+    again: bool,
+}
+
+// Which bundle a test is of, and whether it drives an app from outside
+struct Whose {
+    module: String,
+    drives: bool,
 }
 
 struct Running {
     worker: workers::Worker,
+    whose: Whose,
     home: String,
     // Those without a turn yet
     left: List<usize>,
     on: ?usize,
     since: std::Instant,
     told: List<u8>,
+    // Since the last mark, and what was printed between the last two
     printed: List<u8>,
-    // Of the test that is on
+    between: String,
+    // Of the test that is on: what is wrong with it, and the files that it put by
     wrong: List<String>,
+    files: List<String>,
     opened: bool,
     late: bool,
     // That it has open
@@ -70,14 +84,22 @@ struct Running {
 }
 
 struct Round {
+    // Those of the app, and what its classes say while they run that they have besides
+    cases: List<lang::TestCase>,
+    // For each of them
+    whose: List<Whose>,
     jobs: List<Job>,
     running: List<Running>,
     results: List<TestResult>,
+    // What went wrong around the tests of a class
+    asides: List<TestResult>,
     // How many of each group are still to come
     open: Map<String, usize>,
     groups: usize,
+    prints: bool,
     homes: String,
     homes_made: usize,
+    attachments: String,
     // When it began, in seconds since 1970
     booted: i64,
     // Why the app itself doesn't open
@@ -119,24 +141,20 @@ fn (o: Order).chosen(cases: []lang::TestCase, inside: usize) List<usize>!Failure
 // Which tests go together: those of a class as long as they are few and short, the longest first.
 // Those that open the app themselves, from `inside` on, stay with their class: one may go on with
 // what the one before it left in the app's home.
-fn jobs_of(
-    cases: []lang::TestCase,
-    inside: usize,
-    chosen: []usize,
-    past: Map<String, f64>,
-) List<Job> {
+fn (b: App).jobs_of(chosen: []usize, past: Map<String, f64>) List<Job> {
+    let cases: []lang::TestCase = b.cases
     var out = List<Job>.new()
-    var job = Job{ tests: List<usize>.new(), seconds: 0 }
+    var job = Job{ tests: List<usize>.new(), seconds: 0, again: false }
     for i in chosen {
         var long: f64 = past.get(cases[i].name) ?? 0.01
         var ends: bool = job.tests.len() == EACH || job.seconds + long > LONG
-        if i >= inside {
+        if i >= b.inside {
             long = past.get(cases[i].name) ?? 5
             ends = job.tests.len() > 0 && cases[job.tests[0]].group != cases[i].group
         }
-        if job.tests.len() > 0 && ends {
+        if job.tests.len() > 0 && (ends || b.module_of(job.tests[0]) != b.module_of(i)) {
             out->push(own job)
-            job = Job{ tests: List<usize>.new(), seconds: 0 }
+            job = Job{ tests: List<usize>.new(), seconds: 0, again: false }
         }
         job.tests->push(i)
         job.seconds += long
@@ -144,8 +162,8 @@ fn jobs_of(
     if job.tests.len() > 0 {
         out->push(own job)
     }
-    out->sort_by(fn(a: Job, b: Job) bool {
-        return a.seconds > b.seconds
+    out->sort_by(fn(a: Job, c: Job) bool {
+        return a.seconds > c.seconds
     })
     return out
 }
@@ -180,6 +198,10 @@ fn (o: Order).surroundings(
 ) List<String> {
     var out: List<String> = o.app_surroundings(b, home, round, io)
     out->push("BLINKRUN_TELL=${tell}")
+    out->push("BLINKRUN_ATTACHMENTS=${round.attachments}")
+    if o.wanted.len() > 0 || o.pattern != "" {
+        out->push("BLINKRUN_SOME=1")
+    }
     // There, and empty
     out->push("XCTestConfigurationFilePath=")
     for e in env::all(io).entries() {
@@ -227,14 +249,15 @@ fn (o: Order).start(
     b: App,
     r: mut run::Runner,
     round: mut Round,
-    tests: own List<usize>,
+    job: own Job,
     io: std::Io,
 ) !Failure {
+    let tests: List<usize> = job.tests.clone()
     round.homes_made += 1
     let home: String = "${round.homes}/${round.homes_made}"
     try make_home(home, io)
-    let drives: bool = tests[0] >= b.inside
-    if drives {
+    let whose: Whose = round.whose[tests[0]].clone()
+    if whose.drives {
         try make_home("${home}/app", io)
     }
     var profile = ""
@@ -242,7 +265,7 @@ fn (o: Order).start(
         // A worker has a folder of its own, from where the output's isn't found.
         let folder: String = try absolute("${o.output}/profile", io)
         try make_folder(folder, io)
-        profile = "${folder}/${round.homes_made}-${b.cases[tests[0]].group}.txt"
+        profile = "${folder}/${round.homes_made}-${round.cases[tests[0]].group}.txt"
     }
     // An app begins at the root, where it may write nothing.
     let begun: workers::Begun = workers::begin("/")
@@ -251,13 +274,16 @@ fn (o: Order).start(
             round.running->push(
                 Running{
                     worker: begun.worker,
+                    whose: whose.clone(),
                     home: own home,
-                    left: own tests,
+                    left: tests.clone(),
                     on: null,
                     since: time::monotonic(io),
                     told: List<u8>.new(),
                     printed: List<u8>.new(),
+                    between: "",
                     wrong: List<String>.new(),
+                    files: List<String>.new(),
                     opened: false,
                     late: false,
                     apps: List<Driven>.new(),
@@ -269,11 +295,15 @@ fn (o: Order).start(
             r.arguments->clear()
             r.arguments->push(b.executable.clone())
             for i in tests {
-                r.arguments->push(b.cases[i].name.clone())
+                r.arguments->push(round.cases[i].name.clone())
             }
             r.environment = o.surroundings(b, home, round, begun.tell, io)
-            if drives {
+            if whose.drives {
                 r.environment->push("BLINKRUN_STAGE=asks")
+            }
+            r.environment->push("BLINKRUN_TESTS=${whose.module}")
+            if job.again {
+                r.environment->push("BLINKRUN_AGAIN=1")
             }
             r.profile = own profile
             var screen = Screen.new(r.environment)
@@ -323,21 +353,23 @@ fn unescaped(text: String) String {
     return out
 }
 
-fn (round: mut Round)->note(
-    case: lang::TestCase,
-    verdict: Verdict,
-    said: String,
-    took: std::Duration,
-    io: std::Io,
-) !Failure {
-    let result = TestResult{
-        group: case.group.clone(),
-        name: case.name.clone(),
-        verdict: verdict,
-        said: said.clone(),
-        took: took,
+fn (round: mut Round)->note(case: lang::TestCase, result: TestResult, io: std::Io) !Failure {
+    var known = false
+    for one in mut round.results {
+        if one.module == result.module && one.group == result.group && one.name == result.name {
+            // A class may have a test several times.
+            one->add(result)
+            known = true
+        }
     }
-    round.results->push(result.clone())
+    if !known {
+        round.results->push(result.clone())
+    }
+    try round->count_down(case, io)
+}
+
+// A test of a group is done, or isn't there after all.
+fn (round: mut Round)->count_down(case: lang::TestCase, io: std::Io) !Failure {
     let left: usize = (round.open.get(case.group) ?? 1) - 1
     round.open->put(case.group.clone(), left)
     if left > 0 {
@@ -345,6 +377,16 @@ fn (round: mut Round)->note(
     }
     round.groups += 1
     try say(round.line_of(case.group), io)
+    if round.prints {
+        for one in round.results {
+            if one.group == case.group && one.printed.trim() != "" && !one.verdict.is_bad() {
+                try say(
+                    "\n     ${one.title()}\n${last_lines(one.printed, one.printed.len())}\n",
+                    io,
+                )
+            }
+        }
+    }
 }
 
 fn (round: Round).line_of(group: String) String {
@@ -380,7 +422,6 @@ fn (round: Round).line_of(group: String) String {
 
 // What a worker tells, and what it asks for.
 fn (o: Order).hear(b: App, r: mut run::Runner, round: mut Round, at: usize, io: std::Io) !Failure {
-    let cases: []lang::TestCase = b.cases
     for line in lines_of(mut round.running[at].told) {
         let parts: ?std::Cut = line.cut(" ")
         if parts == null {
@@ -390,18 +431,58 @@ fn (o: Order).hear(b: App, r: mut run::Runner, round: mut Round, at: usize, io: 
         match parts.before {
             "open" => round.running[at].opened = true
             "launch" => try o.launch(words, b, mut r, mut round, at, io)
+            "mark" => round->cut_at(at, words)
+            "making" => {
+                // Should its process end now, it is the one to answer for it.
+                let k: ?usize = round.place_of(at, words)
+                if k != null {
+                    let first: usize = round.running[at].left->remove_at(k)
+                    round.running[at].left->insert_at(0, first)
+                }
+            }
+            "more" => {
+                let i: usize = round->case_named(at, words)
+                round.running[at].left->push(i)
+                let group: String = round.cases[i].group.clone()
+                round.open->put(group.clone(), (round.open.get(group) ?? 0) + 1)
+            }
+            "none" => {
+                let k: ?usize = round.place_of(at, words)
+                if k != null {
+                    let i: usize = round.running[at].left->remove_at(k)
+                    try round->count_down(round.cases[i].clone(), io)
+                }
+            }
             "began" => {
-                for k in 0..<round.running[at].left.len() {
-                    if cases[round.running[at].left[k]].name == words {
-                        round.running[at].on = round.running[at].left->remove_at(k)
-                        break
-                    }
+                let k: ?usize = round.place_of(at, words)
+                if k != null {
+                    round.running[at].on = round.running[at].left->remove_at(k)
                 }
                 round.running[at].since = time::monotonic(io)
-                round.running[at].printed->clear()
                 round.running[at].wrong->clear()
+                round.running[at].files->clear()
             }
             "wrong", "why" => round.running[at].wrong->push(own words)
+            "kept" => round.running[at].files->push(own words)
+            // Something around the tests of a class
+            "aside" => {
+                let whose: ?std::Cut = words.cut(" ")
+                if whose == null {
+                    continue
+                }
+                round.asides->push(
+                    TestResult{
+                        module: round.running[at].whose.module.clone(),
+                        group: whose.before.clone(),
+                        name: whose.before.clone(),
+                        verdict: Verdict.Failed,
+                        said: "${whose.after}\n",
+                        printed: "",
+                        files: List<String>.new(),
+                        took: 0s,
+                    },
+                )
+            }
             "passed", "failed", "skipped" => {
                 let on: ?usize = round.running[at].on
                 if on == null {
@@ -419,13 +500,73 @@ fn (o: Order).hear(b: App, r: mut run::Runner, round: mut Round, at: usize, io: 
                         said->append("${one}\n")
                     }
                 }
-                let took: std::Duration = time::monotonic(io) - round.running[at].since
+                let case: lang::TestCase = round.cases[on].clone()
+                let result = TestResult{
+                    module: round.running[at].whose.module.clone(),
+                    group: case.group.clone(),
+                    name: case.name.clone(),
+                    verdict: verdict,
+                    said: own said,
+                    printed: round.running[at].between.clone(),
+                    files: round.running[at].files.clone(),
+                    took: time::monotonic(io) - round.running[at].since,
+                }
                 round.running[at].on = null
-                try round->note(cases[on], verdict, said, took, io)
+                try round->note(case, result, io)
             }
             _ => {}
         }
     }
+}
+
+// Where a test is among those that wait for their turn
+fn (round: Round).place_of(at: usize, name: String) ?usize {
+    for i, one in round.running[at].left {
+        if round.cases[one].name == name {
+            return i
+        }
+    }
+    return null
+}
+
+// The place of a test that is known, or one for a test that isn't yet, in the class of its name.
+// Another bundle may have one that is called the same.
+fn (round: mut Round)->case_named(at: usize, name: String) usize {
+    for i, one in round.cases {
+        if one.name == name && round.whose[i].module == round.running[at].whose.module {
+            return i
+        }
+    }
+    let end: usize = name.index_of("/") ?? name.len()
+    round.whose->push(round.running[at].whose.clone())
+    round.cases->push(
+        lang::TestCase{
+            name: name.clone(),
+            group: name[..<end].clone(),
+            new: false,
+            path: "",
+            line: 0,
+        },
+    )
+    return round.cases.len() - 1
+}
+
+// A mark was printed, and everything before it: that is what there is between the last one and it.
+fn (round: mut Round)->cut_at(at: usize, mark: String) {
+    round.running[at].worker.read_output(mut round.running[at].printed)
+    let all = String.from(round.running[at].printed.clone())
+    let parts: ?std::Cut = all.cut("\u{1E}${mark}\n")
+    if parts == null {
+        // Somebody has the standard output for himself.
+        return
+    }
+    round.running[at].between = parts.before.clone()
+    for app in mut round.running[at].apps {
+        app.worker.read_output(mut app.printed)
+        app->give(mut round.running[at].between)
+    }
+    round.running[at].printed->clear()
+    round.running[at].printed->append(parts.after.bytes())
 }
 
 const TAIL: usize = 6000
@@ -447,7 +588,7 @@ fn end_text(code: i32) String {
 
 // What a worker that has ended leaves: an answer for the test that was on, and the rest for
 // another.
-fn (round: mut Round)->bury(at: usize, cases: []lang::TestCase, io: std::Io) !Failure {
+fn (round: mut Round)->bury(at: usize, io: std::Io) !Failure {
     round->close_apps(at)
     var gone: Running = round.running->remove_at(at)
     let end: workers::End = gone.worker.end()
@@ -482,11 +623,21 @@ fn (round: mut Round)->bury(at: usize, cases: []lang::TestCase, io: std::Io) !Fa
         if all.trim() == "" {
             all = end_text(end.code)
         }
-        let took: std::Duration = time::monotonic(io) - gone.since
-        try round->note(cases[on], verdict, all, took, io)
+        let case: lang::TestCase = round.cases[on].clone()
+        let result = TestResult{
+            module: gone.whose.module.clone(),
+            group: case.group.clone(),
+            name: case.name.clone(),
+            verdict: verdict,
+            said: own all,
+            printed: "",
+            files: gone.files.clone(),
+            took: time::monotonic(io) - gone.since,
+        }
+        try round->note(case, result, io)
     }
     if gone.left.len() > 0 {
-        round.jobs->insert_at(0, Job{ tests: own gone.left, seconds: 0 })
+        round.jobs->insert_at(0, Job{ tests: own gone.left, seconds: 0, again: true })
     }
 }
 
@@ -538,14 +689,27 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     for i in chosen {
         open->put(b.cases[i].group.clone(), (open.get(b.cases[i].group) ?? 0) + 1)
     }
+    let attachments: String = try absolute("${o.output}/attachments", io)
+    if is_there(attachments, io) {
+        try remove_folder(attachments, io)
+    }
+    var whose = List<Whose>.new()
+    for i in 0..<b.cases.len() {
+        whose->push(Whose{ module: b.module_of(i), drives: i >= b.inside })
+    }
     var round = Round{
-        jobs: jobs_of(b.cases, b.inside, chosen, past),
+        cases: b.cases.clone(),
+        whose: own whose,
+        jobs: b.jobs_of(chosen, past),
         running: List<Running>.new(),
         results: List<TestResult>.new(),
+        asides: List<TestResult>.new(),
         open: own open,
         groups: 0,
+        prints: o.prints,
         homes: "${env::get("TMPDIR", io) ?? "/tmp"}/blinkrun-ios-${workers::own_id()}",
         homes_made: 0,
+        attachments: own attachments,
         booted: time::now(io).unix_seconds(),
         shut: "",
         cpu: 0s,
@@ -580,12 +744,20 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     }
     let wall: std::Duration = time::monotonic(io) - began
     var results: List<TestResult> = round.results.clone()
+    results->append(round.asides.clone())
     results->sort_by(fn(a: TestResult, c: TestResult) bool {
         if a.group != c.group {
             return a.group < c.group
         }
         return a.name < c.name
     })
+    if !o.prints {
+        for one in mut results {
+            if !one.verdict.is_bad() {
+                one.printed = ""
+            }
+        }
+    }
     try write_whole("${o.output}/results.json", results_json(results).bytes(), io)
     try write_whole("${o.output}/junit.xml", junit_xml(results).bytes(), io)
     try say(summary(results, wall), io)
@@ -608,7 +780,7 @@ fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: 
     for round.jobs.len() > 0 || round.running.len() > 0 {
         for round.jobs.len() > 0 && round.running.len() < most && round.shut == "" {
             let job: Job = round.jobs->remove_at(0)
-            try o.start(b, mut r, mut round, job.tests.clone(), io)
+            try o.start(b, mut r, mut round, own job, io)
         }
         if round.running.len() == 0 || workers::stopped() {
             return
@@ -631,7 +803,7 @@ fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: 
             try round->tend(i, io)
             w.read_output(mut round.running[i].printed)
             if over {
-                try round->bury(i, b.cases, io)
+                try round->bury(i, io)
                 continue
             }
             var limit: std::Duration = o.limit

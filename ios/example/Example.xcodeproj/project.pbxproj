@@ -4,7 +4,7 @@
 	classes = {};
 	objectVersion = 77;
 	objects = {
-		B00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; TargetAttributes = {B00000000000000000000003 = {TestTargetID = B00000000000000000000002; }; }; }; buildConfigurationList = B00000000000000000000010; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = B00000000000000000000004; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = B00000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (B00000000000000000000002, B00000000000000000000003); };
+		B00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; TargetAttributes = {B00000000000000000000003 = {TestTargetID = B00000000000000000000002; }; B00000000000000000000040 = {TestTargetID = B00000000000000000000002; }; }; }; buildConfigurationList = B00000000000000000000010; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = B00000000000000000000004; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = B00000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (B00000000000000000000002, B00000000000000000000003, B00000000000000000000040); };
 		B00000000000000000000002 = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B00000000000000000000011;
@@ -29,8 +29,20 @@
 			productReference = B00000000000000000000009;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
-		B00000000000000000000004 = {isa = PBXGroup; children = (B00000000000000000000006, B00000000000000000000007, B00000000000000000000005); sourceTree = "<group>"; };
-		B00000000000000000000005 = {isa = PBXGroup; children = (B00000000000000000000008, B00000000000000000000009); name = Products; sourceTree = "<group>"; };
+		B00000000000000000000040 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B00000000000000000000043;
+			buildPhases = (B00000000000000000000045, B00000000000000000000046, B00000000000000000000047);
+			buildRules = ();
+			dependencies = (B00000000000000000000048);
+			fileSystemSynchronizedGroups = (B00000000000000000000041);
+			name = AppUITests;
+			productName = AppUITests;
+			productReference = B00000000000000000000042;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		B00000000000000000000004 = {isa = PBXGroup; children = (B00000000000000000000006, B00000000000000000000007, B00000000000000000000041, B00000000000000000000005); sourceTree = "<group>"; };
+		B00000000000000000000005 = {isa = PBXGroup; children = (B00000000000000000000008, B00000000000000000000009, B00000000000000000000042); name = Products; sourceTree = "<group>"; };
 		B00000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
 		B00000000000000000000007 = {isa = PBXFileSystemSynchronizedRootGroup; path = AppTests; sourceTree = "<group>"; };
 		B00000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -61,6 +73,7 @@
 		B00000000000000000000014 = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				INFOPLIST_KEY_NSCameraUsageDescription = "To see what you buy.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -83,6 +96,22 @@
 		B00000000000000000000023 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B00000000000000000000024 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B00000000000000000000025 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B00000000000000000000041 = {isa = PBXFileSystemSynchronizedRootGroup; path = AppUITests; sourceTree = "<group>"; };
+		B00000000000000000000042 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = AppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000043 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000044); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		B00000000000000000000044 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = dev.blinkrun.example.uitests;
+				TEST_TARGET_NAME = App;
+			};
+			name = Debug;
+		};
+		B00000000000000000000045 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B00000000000000000000046 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B00000000000000000000047 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B00000000000000000000048 = {isa = PBXTargetDependency; target = B00000000000000000000002; targetProxy = B00000000000000000000049; };
+		B00000000000000000000049 = {isa = PBXContainerItemProxy; containerPortal = B00000000000000000000001; proxyType = 1; remoteGlobalIDString = B00000000000000000000002; remoteInfo = App; };
 		B00000000000000000000030 = {isa = PBXTargetDependency; target = B00000000000000000000002; targetProxy = B00000000000000000000031; };
 		B00000000000000000000031 = {isa = PBXContainerItemProxy; containerPortal = B00000000000000000000001; proxyType = 1; remoteGlobalIDString = B00000000000000000000002; remoteInfo = App; };
 	};

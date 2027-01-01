@@ -126,3 +126,16 @@ final class Change: @unchecked Sendable {
         await Task.yield()
     }
 }
+/// For who looks at the same again and again: what was read the last time isn't waited for any more.
+@_spi(Modules) public final class Hearing {
+    let own: Waiting
+    init(_ w: Waiting) { own = w }
+    deinit { own.stop() }
+    public static func track(_ h: inout Hearing?, _ apply: () -> Void, _ change: @escaping () -> Void) {
+        let (_, read) = tracked(apply)
+        if read.all.isEmpty { h = nil; return }
+        let w = Waiting(change)
+        h = Hearing(w)
+        w.wait(read.all)
+    }
+}

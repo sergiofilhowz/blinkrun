@@ -2,17 +2,6 @@
 #include <stdio.h>
 #include <time.h>
 
-// Reads a file of at most `room` bytes; -1 when there is none.
-static inline long jslib_read_file(const char *path, unsigned char *out, size_t room) {
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        return -1;
-    }
-    size_t n = fread(out, 1, room, f);
-    fclose(f);
-    return (long)n;
-}
-
 // The C library's own, as V8 calls it.
 static inline double jslib_pow(double x, double y) {
     return pow(x, y);

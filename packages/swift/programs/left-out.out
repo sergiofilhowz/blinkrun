@@ -1,0 +1,13 @@
+Optional(2) nil
+Optional<Int> Optional(2)
+Optional<Optional<String>> Optional(nil) nil
+Optional(3) nil nil Optional("1") nil
+2 7 nil none
+2
+Optional(2)
+Optional<Int> Optional(2)
+Optional<Optional<String>> Optional(nil)
+Optional<() -> Int> Optional((Function))
+[Optional(2), nil]
+Optional(2) Optional(3) Optional(nil)
+exit 0
