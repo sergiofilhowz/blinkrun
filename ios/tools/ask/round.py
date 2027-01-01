@@ -248,6 +248,9 @@ def crashes(since, name):
     return got
 
 
+NOISE = re.compile(r"""^\S+ \S+ Q_\w+\[[\d:a-f]+\] \[Default\] (Received request to|Idle notifier|Sending (main run loop|animations) idle).*\n(\s+"query runtime.*\n|\}\n)*|^objc\[\d+\]: Class \w+ is implemented in both .*\n|.*IDELaunchParametersSnapshot.*\n""", re.M)
+
+
 def whole(q):
     """The answer is complete, as far as there is one."""
     to = os.path.join(OUT, q.name)
@@ -280,11 +283,12 @@ def chunk(questions):
         for m in re.finditer(r"(?ms)^Test Suite '%s_\w+\.xctest' started.*?^Test Suite '%s_\w+\.xctest' \w+ at .*?$" % (q.module, q.module), said):
             text += m.group(0) + "\n"
         for f in sorted(glob.glob(os.path.join(to, "*.log"))):
-            printed = read(f)
+            with open(f, encoding="utf-8", errors="replace") as one:
+                printed = NOISE.sub("", one.read())
             if printed.strip():
                 text += "\n--- the app printed, in %s:\n%s" % (os.path.basename(f)[:-4], printed)
             os.unlink(f)
-        write(os.path.join(to, "log.txt"), plain(text or "\n".join(said.splitlines()[-80:]), q))
+        write(os.path.join(to, "log.txt"), plain(NOISE.sub("", text) or "\n".join(said.splitlines()[-80:]), q))
         fell = crashes(began, q.module)
         if fell:
             write(os.path.join(to, "crash.txt"), plain(fell, q))
