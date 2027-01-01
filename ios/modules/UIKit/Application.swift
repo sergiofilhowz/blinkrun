@@ -38,10 +38,12 @@ public nonisolated struct Phone: Sendable {
         }
     }
     private var made: UITraitCollection?
+    /// How large the phone's letters are: `-UIPreferredContentSizeCategoryName` among the app's arguments says so, as tests have it.
+    private let letters = UserDefaults.standard.string(forKey: "UIPreferredContentSizeCategoryName").map(UIContentSizeCategory.init(rawValue:))
     public var traitCollection: UITraitCollection {
         let tall = (Turning.wasLying ?? Phone.current.isLying) && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
         if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall { return made }
-        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
+        let new = UITraitCollection { $0.userInterfaceStyle = self.style; if let all = self.letters { $0.preferredContentSizeCategory = all }; $0.displayScale = self.scale; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
         made = new
         return new
     }
@@ -57,7 +59,13 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect { (space as? UIView)?.convert(r, to: self) ?? r }
 }
 
-@_foreign public nonisolated enum UIDeviceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown }
+@_foreign public nonisolated enum UIDeviceOrientation: Int, Sendable {
+    case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown
+    public var isPortrait: Bool { self == .portrait || self == .portraitUpsideDown }
+    public var isLandscape: Bool { self == .landscapeLeft || self == .landscapeRight }
+    public var isFlat: Bool { self == .faceUp || self == .faceDown }
+    public var isValidInterfaceOrientation: Bool { isPortrait || isLandscape }
+}
 @MainActor @preconcurrency public final class UIDevice: NSObject {
     @_foreign public nonisolated enum BatteryState: Int, Sendable { case unknown, unplugged, charging, full }
     public static let current = UIDevice()
@@ -122,6 +130,8 @@ extension UIApplicationDelegate {
     /// Its own delegate, which nobody else holds.
     @_spi(Modules) public var own: (any UIApplicationDelegate)? { didSet { delegate = own } }
     fileprivate var opened_: UIWindow?
+    /// Whether its scenes hear of what becomes of it, and not its delegate
+    var hasScenes: Bool { opened_ != nil }
     /// SwiftUI's scene hears of it here.
     @_spi(Modules) public var stateChanged: (() -> Void)?
     private var leaves = false
@@ -210,7 +220,7 @@ extension UIApplication {
         guard leaves != away, let scene = connectedScenes.first as? UIWindowScene else { return }
         leaves = away
         // An app with scenes hears of it by its scenes.
-        let alone = opened_ == nil ? delegate : nil
+        let alone = hasScenes ? nil : delegate
         func step(_ state: State, _ stage: UIScene.ActivationState, _ n: Notification.Name, _ m: Notification.Name) {
             (applicationState, scene.activationState) = (state, stage)
             NotificationCenter.default.post(name: m, object: scene)
@@ -225,7 +235,7 @@ extension UIApplication {
             step(.inactive, .foregroundInactive, Self.willEnterForegroundNotification, UIScene.willEnterForegroundNotification)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
-            guard leaves == away, applicationState == .inactive else { return }
+            guard leaves == away, applicationState == .inactive, away || !Board.isAsking else { return }
             if away {
                 scene.delegate?.sceneDidEnterBackground(scene); alone?.applicationDidEnterBackground(self)
                 step(.background, .background, Self.didEnterBackgroundNotification, UIScene.didEnterBackgroundNotification)
@@ -241,6 +251,7 @@ extension UIApplication {
         let app = shared, scene = app.connectedScenes.first as! UIWindowScene
         UITraitCollection.current = UIScreen.main.traitCollection
         startTypes()
+        Board.start()
         _ = app.delegate?.application(app, didFinishLaunchingWithOptions: nil)
         NotificationCenter.default.post(name: didFinishLaunchingNotification, object: app)
         let how = app.delegate?.application(app, configurationForConnecting: scene.session, options: UIScene.ConnectionOptions())
