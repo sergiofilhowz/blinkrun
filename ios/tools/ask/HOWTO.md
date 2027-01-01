@@ -71,7 +71,6 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
     // swift: 6             the language's mode, 5 if not said
     // scenes: none         no UIApplicationSceneManifest; nor is one made when your Info.plist has it or a UIMainStoryboardFile
     // isolation: none      without it everything is on the main actor, as in ios/example
-
     // together             cases share a launch of the app, one after the other: see below
     // apart                each case opens the app anew
 
