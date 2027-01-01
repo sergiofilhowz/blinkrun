@@ -99,6 +99,7 @@ final class RowPan: UIPanGestureRecognizer {
         }
         let side = RowSide(ObjectIdentifier(cell), right: leading == flip, full: c.performsFirstActionWithFullSwipe, buttons) { mine = nil }
         side.isOfTable = true
+        side.isHard = c.actions.first?.style == .destructive
         let one = Aside(side, cell, i)
         one.all = self
         mine = one
@@ -154,14 +155,15 @@ final class RowPan: UIPanGestureRecognizer {
         guard let one = all.first(where: { $0.side.held }) else { return }
         // A closed row leaves out the first points of the finger's way.
         let s = one.side, r = one.bounds, way: CGFloat = s.right ? -1 : 1, d = max(0, s.from + g.whole.x * way - (s.from > 0 ? 0 : 25))
+        s.finger(at: g.location(in: nil).x, of: table.window?.bounds.width ?? r.width)
         switch g.state {
         case .began, .changed:
             s.attached = false
             s.aside.put(d)
         default:
-            let speed = g.velocity(in: table).x * way, all = s.total(r)
+            let speed = g.velocity(in: table).x * way, all = s.total(r), goes = s.presses(r)
             s.held = false
-            if g.state == .ended, s.full, d >= s.far(r) { s.aside.go(r.width + 10, speed: max(0, speed)); press(one, 0) }
+            if g.state == .ended, goes { s.aside.go(r.width + 10, speed: max(0, speed)); press(one, 0) }
             else { let stays = g.state == .ended && d + speed * 0.1 > all / 2; s.aside.go(stays ? all : 0, speed: speed); if !stays { tell(one, false) } }
         }
         s.aim(r)

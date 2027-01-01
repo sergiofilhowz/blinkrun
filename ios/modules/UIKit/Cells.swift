@@ -4,7 +4,8 @@ import CoreGraphics
 
 /// The thin lines of lists.
 final class Hairline: UIView {
-    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { list.fill(.rect(bounds), .color(Looks.ink(.separator, traitCollection))) }
+    var color = UIColor.separator
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { list.fill(.rect(bounds), .color(Looks.ink(color, traitCollection))) }
     override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false; isOpaque = false }
     required init?(coder: NSCoder) { super.init(coder: coder) }
     override var part: AskedPart? { AskedPart(.other, []) }
@@ -325,7 +326,7 @@ final class Hairline: UIView {
     var isLast = false
     /// The margins that the table has for its rows.
     private var side: CGFloat { table?.style == .insetGrouped ? 20 : 16 }
-    open override var usualMargins: UIEdgeInsets { UIEdgeInsets(top: 15, left: side, bottom: 15, right: side) }
+    override var usualMargins: NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: 15, leading: side, bottom: 15, trailing: side) }
     open override func layoutSubviews() {
         super.layoutSubviews()
         measures = true

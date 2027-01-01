@@ -50,7 +50,7 @@ import CoreGraphics
     public required init?(coder: NSCoder) { unready("a view out of a nib") }
 
     // MARK: Place
-    open var frame: CGRect { get { layer.frame } set { let old = bounds.size; layer.frame = newValue; sized(from: old) } }
+    open var frame: CGRect { get { layer.frame } set { let old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.frame = newValue; sized(from: old) } }
     open var bounds: CGRect { get { layer.bounds } set { let old = bounds.size; layer.bounds = newValue; sized(from: old) } }
     open var center: CGPoint { get { layer.position } set { layer.position = newValue; pulls() } }
     open var transform: CGAffineTransform { get { layer.affineTransform() } set { layer.setAffineTransform(newValue) } }
@@ -225,10 +225,12 @@ import CoreGraphics
     }
     private func go(to r: CGRect) {
         let old = bounds.size, a = layer.anchorPoint
-        if r.size != old { layer.bounds.size = r.size }
+        if r.size != old { resizes(r.size); layer.bounds.size = r.size }
         layer.position = CGPoint(x: r.minX + a.x * r.width, y: r.minY + a.y * r.height)
         sized(from: old)
     }
+    /// It is about to have this size, other than by its bounds.
+    func resizes(_ s: CGSize) {}
     open class var requiresConstraintBasedLayout: Bool { false }
     /// Whether it is to say its constraints anew; and whether one of those in it is.
     private var saysRules = true, wantsRules = true

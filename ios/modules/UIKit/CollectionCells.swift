@@ -1,0 +1,499 @@
+@_spi(Modules) import QuartzCore
+import CoreGraphics
+
+// What a collection is made of: cells, and what stands around them. In a list a cell has lines, and signs at its ends
+// (`UICellAccessory`). The measures are those of Apple's simulator (iOS 27.2).
+
+@MainActor @preconcurrency open class UICollectionReusableView: UIView {
+    public internal(set) var reuseIdentifier: String?
+    /// Which one of the collection it is, and how it was last told to look.
+    weak var collection: UICollectionView?
+    var key: Kept?, look: UICollectionViewLayoutAttributes?
+    /// Where it waits to be used again; over which others it is; whether its corners are round.
+    var pool: String?, height = 0, isShaped = false
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    open func prepareForReuse() {}
+    open func apply(_ a: UICollectionViewLayoutAttributes) {}
+    open func willTransition(from: UICollectionViewLayout, to: UICollectionViewLayout) {}
+    open func didTransition(from: UICollectionViewLayout, to: UICollectionViewLayout) {}
+    /// How large it wants to be, where the layout only guessed that.
+    open func preferredLayoutAttributesFitting(_ a: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
+        guard a.guesses.wide || a.guesses.high, let s = fit(a) else { return a }
+        let b = a.copy() as! UICollectionViewLayoutAttributes, k = max(1, traitCollection.displayScale)
+        func snap(_ v: CGFloat) -> CGFloat { (v * k - 0.01).rounded(.up) / k }
+        b.size = CGSize(width: a.guesses.wide ? snap(s.width) : a.size.width, height: a.guesses.high ? snap(s.height) : a.size.height)
+        return b
+    }
+    /// Nil where nothing in it says anything of its size.
+    func fit(_ a: UICollectionViewLayoutAttributes) -> CGSize? { fit(self, a) }
+    func fit(_ v: UIView, _ a: UICollectionViewLayoutAttributes) -> CGSize? {
+        guard v is UIStackView || v.subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) else { return nil }
+        return v.systemLayoutSizeFitting(CGSize(width: a.guesses.wide ? 0 : a.size.width, height: a.guesses.high ? 0 : a.size.height), withHorizontalFittingPriority: a.guesses.wide ? .fittingSizeLevel : .required, verticalFittingPriority: a.guesses.high ? .fittingSizeLevel : .required)
+    }
+    /// It is there again as something else.
+    func begins() {}
+}
+
+@MainActor @preconcurrency open class UICollectionViewCell: UICollectionReusableView {
+    @_foreign("UICollectionViewCellDragState") public nonisolated enum DragState: Int, Sendable { case none, lifting, dragging }
+    /// Says when what is in it may need another size.
+    final class Room: UIView { weak var cell: UICollectionViewCell?; override func grew() { cell?.sizes() } }
+    private let room = Room()
+    open var contentView: UIView { room }
+    public override init(frame: CGRect) {
+        super.init(frame: frame)
+        room.cell = self
+        room.frame = bounds
+        addSubview(room)
+        isOpaque = false
+    }
+    public required init?(coder: NSCoder) { unready("a cell out of a nib") }
+
+    // MARK: What it is in
+    open var isSelected = false { didSet { if isSelected != oldValue { marked() } } }
+    open var isHighlighted = false { didSet { if isHighlighted != oldValue { marked() } } }
+    private func marked() { setNeedsUpdateConfiguration(); dress(); collection?.lines(around: self) }
+    var isMarked: Bool { isSelected || isHighlighted }
+    open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0) }; setNeedsLayout(); setNeedsDisplay() } }
+    open var selectedBackgroundView: UIView? { didSet { if selectedBackgroundView !== oldValue { oldValue?.removeFromSuperview(); dress() } } }
+    private func dress() {
+        guard let v = selectedBackgroundView else { return }
+        if isMarked { if v.superview == nil { insertSubview(v, at: backgroundView == nil ? 0 : 1) }; v.frame = bounds } else { v.removeFromSuperview() }
+    }
+    open var configurationState: UICellConfigurationState {
+        var s = UICellConfigurationState(traitCollection: traitCollection)
+        (s.isSelected, s.isHighlighted, s.isEditing, s.isSwiped, s.isReordering, s.isDisabled) = (isSelected, isHighlighted, edits, isSwiped, isCarried, !isUserInteractionEnabled)
+        s.isExpanded = isOpen
+        return s
+    }
+    /// The collection is edited; what is under it is shown.
+    var edits = false { didSet { if edits != oldValue { setNeedsUpdateConfiguration(); setNeedsLayout() } } }
+    var isOpen: Bool { false }
+
+    // MARK: Configurations
+    private var content: (any UIContentConfiguration)?
+    private(set) var shown: (UIView & UIContentView)?
+    open var automaticallyUpdatesContentConfiguration = true, automaticallyUpdatesBackgroundConfiguration = true
+    open var contentConfiguration: (any UIContentConfiguration)? {
+        get { content }
+        set { content = newValue; if let newValue { apply(newValue) } else { shown?.removeFromSuperview(); shown = nil; setNeedsLayout() } }
+    }
+    private func apply(_ c: any UIContentConfiguration) {
+        let c = automaticallyUpdatesContentConfiguration ? c.updated(for: configurationState) : c
+        if let shown, shown.supports(c) { shown.configuration = c } else {
+            shown?.removeFromSuperview()
+            let v = c.makeContentView()
+            shown = v
+            v.frame = contentView.bounds
+            contentView.insertSubview(v, at: 0)
+        }
+        sizes()
+        setNeedsLayout()
+    }
+    private var ground: UIBackgroundConfiguration?
+    /// An app said what is behind it, be that nothing.
+    private(set) var ownGround = false
+    open var backgroundConfiguration: UIBackgroundConfiguration? {
+        get { ownGround ? ground : backgroundColor == nil && backgroundView == nil ? usualGround : nil }
+        set { (ground, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay() }
+    }
+    open func defaultBackgroundConfiguration() -> UIBackgroundConfiguration { usualGround ?? .clear() }
+    var usualGround: UIBackgroundConfiguration? { nil }
+    public typealias ConfigurationUpdateHandler = (UICollectionViewCell, UICellConfigurationState) -> Void
+    open var configurationUpdateHandler: ConfigurationUpdateHandler? { didSet { setNeedsUpdateConfiguration() } }
+    private var isStale = false
+    open func setNeedsUpdateConfiguration() { isStale = true; setNeedsLayout(); setNeedsDisplay() }
+    open func updateConfiguration(using s: UICellConfigurationState) { if automaticallyUpdatesContentConfiguration, let c = content { apply(c) }; setNeedsDisplay() }
+    func update() {
+        guard isStale else { return }
+        isStale = false
+        let s = configurationState
+        updateConfiguration(using: s)
+        configurationUpdateHandler?(self, s)
+    }
+    open override func traitCollectionDidChange(_ was: UITraitCollection?) { super.traitCollectionDidChange(was); setNeedsUpdateConfiguration() }
+    open override var backgroundColor: UIColor? { didSet { setNeedsDisplay() } }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        guard let g = backgroundConfiguration else { return }
+        if isSwiped, !ownGround { return }
+        var s = configurationState
+        // While a finger moves it aside, the buttons' own ground is under it.
+        s.isSwiped = false
+        (automaticallyUpdatesBackgroundConfiguration ? g.updated(for: s) : g).write(into: list, bounds, self)
+    }
+
+    // MARK: Layout
+    private var measures = false
+    func sizes() { if !measures { collection?.grew(self) } }
+    open override func invalidateIntrinsicContentSize() { super.invalidateIntrinsicContentSize(); sizes() }
+    open override func layoutSubviews() {
+        super.layoutSubviews()
+        measures = true
+        defer { measures = false }
+        update()
+        arrange(bounds.size)
+        backgroundView?.frame = bounds
+        if let v = selectedBackgroundView, v.superview === self { v.frame = bounds }
+        shown?.frame = contentView.bounds
+        collection?.lines(of: self)
+    }
+    /// Puts the content, and what is at its ends, where they belong in this size.
+    func arrange(_ size: CGSize) { let r = CGRect(origin: .zero, size: size); if contentView.frame != r { contentView.frame = r } }
+    override func fit(_ a: UICollectionViewLayoutAttributes) -> CGSize? {
+        measures = true
+        defer { measures = false }
+        update()
+        if !a.guesses.wide, bounds.width != a.size.width { bounds.size.width = a.size.width }
+        arrange(CGSize(width: a.size.width, height: bounds.height))
+        let w = contentView.bounds.width, out = a.size.width - w, b = a.copy() as! UICollectionViewLayoutAttributes
+        b.size.width = w
+        guard let s = shown.map({ v in v.systemLayoutSizeFitting(CGSize(width: a.guesses.wide ? 0 : w, height: a.guesses.high ? 0 : a.size.height), withHorizontalFittingPriority: a.guesses.wide ? .fittingSizeLevel : .required, verticalFittingPriority: a.guesses.high ? .fittingSizeLevel : .required) }) ?? fit(contentView, b) else { return nil }
+        return CGSize(width: s.width + out, height: s.height)
+    }
+
+    // MARK: In a list
+    /// What the list says of it, and the lines over and under it
+    var row: ListRow? { look?.row }
+    private(set) var over: Hairline?, under: Hairline?
+    var rowLine: UIView? { under }
+    /// Where its line begins and ends: the same as its words.
+    var lineEnds: (CGFloat, CGFloat) { let m = row?.edge ?? 16; return (m, m) }
+    private func put(_ l: inout Hairline?, _ r: CGRect?, _ c: UIColor?) {
+        guard let r else { l?.removeFromSuperview(); l = nil; return }
+        if l == nil { l = Hairline(); addSubview(l!) }
+        if l!.frame != r { l!.frame = r }
+        if l!.color != c { l!.color = c ?? .separator; l!.setNeedsDisplay() }
+    }
+    func lines(over a: CGRect?, under b: CGRect?, _ c: UIColor? = nil) { put(&over, a, c); put(&under, b, c) }
+    /// It is under buttons that a finger uncovered; a finger carries it.
+    var isSwiped = false { didSet { if isSwiped != oldValue { setNeedsUpdateConfiguration() } } }
+    var swipeGround: CGColor? { ownGround ? nil : usualGround.map { Looks.ink($0.backgroundColor ?? .clear, traitCollection) } }
+    var isCarried = false { didSet { if isCarried != oldValue { setNeedsUpdateConfiguration(); collection?.lines(around: self) } } }
+    open func dragStateDidChange(_ s: DragState) {}
+    override func begins() { isStale = true }
+
+    // MARK: Who asks
+    /// What is at its ends, for who asks what is on the screen
+    var pieces: [NSObject] { [] }
+    override open var part: AskedPart? {
+        let by = collection?.sides?.aside(of: self).map { $0.side.right ? -$0.side.aside.to : $0.side.aside.to } ?? 0
+        var inside: [NSObject] = row == nil && backgroundConfiguration == nil ? [] : [AskedPiece(self, .other, bounds, in: [AskedPiece(self, .other, bounds, in: [])])]
+        inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews as [NSObject] : [contentView]
+        inside += pieces
+        var p = AskedPart(.cell, inside)
+        p.aside = by
+        return p
+    }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { nil }
+    open override var accessibilityTraits: UIAccessibilityTraits { get { var t = super.accessibilityTraits; if isSelected { t.insert(.selected) }; return t } set { super.accessibilityTraits = newValue } }
+    /// What is read of it: all its words.
+    var name: String {
+        func look(_ v: UIView) -> [String] { v.isHidden ? [] : v.isAccessibilityElement ? [v.accessibilityLabel].compactMap { $0 } : v.subviews.flatMap(look) }
+        return accessibilityLabel ?? look(contentView).filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+extension UICollectionViewCell: Face {}
+
+// MARK: What is at the ends of a cell in a list
+
+@MainActor @preconcurrency public struct UICellAccessory {
+    @_foreign("UICellAccessoryDisplayedState") public nonisolated enum DisplayedState: Int, Sendable { case always, whenEditing, whenNotEditing }
+    @_foreign("UICellAccessoryType") public nonisolated enum AccessoryType: Int, Sendable { case disclosureIndicator, outlineDisclosure, checkmark, delete, insert, reorder, multiselect, label, detail, popUpMenu, customView }
+    public nonisolated enum LayoutDimension: Hashable, Sendable { case actual, standard, custom(CGFloat) }
+    public enum Placement {
+        public typealias Position = ([UICellAccessory]) -> Int
+        case leading(displayed: DisplayedState = .always, at: Position = { $0.count }), trailing(displayed: DisplayedState = .always, at: Position = { _ in 0 })
+    }
+    public static func position(before t: AccessoryType) -> Placement.Position { { all in all.firstIndex { $0.accessoryType == t } ?? 0 } }
+    public static func position(after t: AccessoryType) -> Placement.Position { { all in all.lastIndex { $0.accessoryType == t }.map { $0 + 1 } ?? all.count } }
+
+    /// What may be said of all of them
+    private struct Said { var hidden: Bool?, wide: LayoutDimension?, tint: UIColor? }
+    public struct DisclosureIndicatorOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor) = (isHidden, reservedLayoutWidth, tintColor) } }
+    public struct OutlineDisclosureOptions {
+        public nonisolated enum Style: Int, Sendable { case automatic, header, cell }
+        public var style: Style?, isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?
+        public init(style: Style? = nil, isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil) { (self.style, self.isHidden, self.reservedLayoutWidth, self.tintColor) = (style, isHidden, reservedLayoutWidth, tintColor) }
+    }
+    public struct CheckmarkOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor) = (isHidden, reservedLayoutWidth, tintColor) } }
+    public struct DetailOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor) = (isHidden, reservedLayoutWidth, tintColor) } }
+    public struct DeleteOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, backgroundColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, backgroundColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor, self.backgroundColor) = (isHidden, reservedLayoutWidth, tintColor, backgroundColor) } }
+    public struct InsertOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, backgroundColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, backgroundColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor, self.backgroundColor) = (isHidden, reservedLayoutWidth, tintColor, backgroundColor) } }
+    public struct MultiselectOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, backgroundColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, backgroundColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor, self.backgroundColor) = (isHidden, reservedLayoutWidth, tintColor, backgroundColor) } }
+    public struct ReorderOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, showsVerticalSeparator: Bool?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, showsVerticalSeparator: Bool? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor, self.showsVerticalSeparator) = (isHidden, reservedLayoutWidth, tintColor, showsVerticalSeparator) } }
+    public struct PopUpMenuOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor) = (isHidden, reservedLayoutWidth, tintColor) } }
+    public struct LabelOptions {
+        public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, font: UIFont?, adjustsFontForContentSizeCategory: Bool?
+        public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, font: UIFont? = nil, adjustsFontForContentSizeCategory: Bool? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor, self.font, self.adjustsFontForContentSizeCategory) = (isHidden, reservedLayoutWidth, tintColor, font, adjustsFontForContentSizeCategory) }
+    }
+    public struct CustomViewConfiguration {
+        public var customView: UIView, placement: Placement, isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, maintainsFixedSize: Bool?
+        public init(customView: UIView, placement: Placement, isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, maintainsFixedSize: Bool? = nil) { (self.customView, self.placement, self.isHidden, self.reservedLayoutWidth, self.tintColor, self.maintainsFixedSize) = (customView, placement, isHidden, reservedLayoutWidth, tintColor, maintainsFixedSize) }
+    }
+
+    public let accessoryType: AccessoryType
+    let displayed: DisplayedState
+    private let said: Said
+    /// More of some of them: what is behind a sign, the words of a label, an app's own view and its place, a menu
+    var ground: UIColor?, text: String?, font: UIFont?, line: Bool?, view: UIView?, place: Placement?, menu: UIMenu?, isHead = false, pressed: (() -> Void)?, changed: ((UIMenuElement) -> Void)?
+    private init(_ t: AccessoryType, _ d: DisplayedState, _ h: Bool?, _ w: LayoutDimension?, _ c: UIColor?) { (accessoryType, displayed, said) = (t, d, Said(hidden: h, wide: w, tint: c)) }
+    var isHidden: Bool { said.hidden == true }
+    var tint: UIColor? { said.tint }
+    var wide: LayoutDimension? { said.wide }
+    var isLeading: Bool { switch accessoryType { case .delete, .insert, .multiselect: true; case .customView: { if case .leading = place! { return true }; return false }(); default: false } }
+
+    public static func disclosureIndicator(displayed d: DisplayedState = .always, options o: DisclosureIndicatorOptions = .init()) -> Self { Self(.disclosureIndicator, d, o.isHidden, o.reservedLayoutWidth, o.tintColor) }
+    public static func outlineDisclosure(displayed d: DisplayedState = .always, options o: OutlineDisclosureOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.outlineDisclosure, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); (a.pressed, a.isHead) = (actionHandler, o.style == .header); return a }
+    public static func checkmark(displayed d: DisplayedState = .always, options o: CheckmarkOptions = .init()) -> Self { Self(.checkmark, d, o.isHidden, o.reservedLayoutWidth, o.tintColor) }
+    public static func detail(displayed d: DisplayedState = .always, options o: DetailOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.detail, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); a.pressed = actionHandler; return a }
+    public static func delete(displayed d: DisplayedState = .whenEditing, options o: DeleteOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.delete, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); (a.pressed, a.ground) = (actionHandler, o.backgroundColor); return a }
+    public static func insert(displayed d: DisplayedState = .whenEditing, options o: InsertOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.insert, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); (a.pressed, a.ground) = (actionHandler, o.backgroundColor); return a }
+    public static func multiselect(displayed d: DisplayedState = .whenEditing, options o: MultiselectOptions = .init()) -> Self { var a = Self(.multiselect, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); a.ground = o.backgroundColor; return a }
+    public static func reorder(displayed d: DisplayedState = .whenEditing, options o: ReorderOptions = .init()) -> Self { var a = Self(.reorder, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); a.line = o.showsVerticalSeparator; return a }
+    public static func label(text: String, displayed d: DisplayedState = .always, options o: LabelOptions = .init()) -> Self { var a = Self(.label, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); (a.text, a.font) = (text, o.font); return a }
+    public static func popUpMenu(_ m: UIMenu, displayed d: DisplayedState = .always, options o: PopUpMenuOptions = .init(), selectedElementDidChangeHandler: ((UIMenuElement) -> Void)? = nil) -> Self { var a = Self(.popUpMenu, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); (a.menu, a.changed) = (m, selectedElementDidChangeHandler); return a }
+    public static func customView(configuration c: CustomViewConfiguration) -> Self {
+        let d: DisplayedState = switch c.placement { case .leading(let d, _): d; case .trailing(let d, _): d }
+        var a = Self(.customView, d, c.isHidden, c.reservedLayoutWidth, c.tintColor)
+        (a.view, a.place) = (c.customView, c.placement)
+        return a
+    }
+}
+
+/// A sign at an end of a cell: a chevron, a check, a button, the handle that it is carried by.
+final class CellSign: UIView {
+    let what: UICellAccessory
+    private weak var cell: UICollectionViewListCell?
+    private let picture: UIImage?
+    private var isDown = false { didSet { alpha = isDown ? 0.3 : 1 } }
+    /// How far a chevron is turned, of an item whose own items are shown
+    private var turn = Chase(0, 14)
+    init(_ a: UICellAccessory, _ c: UICollectionViewListCell) {
+        (what, cell) = (a, c)
+        func symbol(_ n: String, _ size: CGFloat, _ w: UIImage.SymbolWeight, _ s: UIImage.SymbolScale = .default) -> UIImage { UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: w, scale: s))! }
+        switch a.accessoryType {
+        case .disclosureIndicator, .outlineDisclosure: picture = symbol("chevron.forward", 13, .semibold)
+        case .checkmark: picture = symbol("checkmark", 17, .semibold)
+        case .detail: picture = symbol("info.circle", 17, .regular, .large)
+        case .popUpMenu: picture = symbol("chevron.up.chevron.down", 13, .semibold)
+        default: picture = nil
+        }
+        super.init(frame: CGRect(origin: .zero, size: Self.size(a)))
+        if c.isOpen { turn = Chase(1, 14) }
+        isOpaque = false
+        isUserInteractionEnabled = ![.disclosureIndicator, .checkmark, .label, .reorder, .multiselect].contains(a.accessoryType)
+    }
+    required init?(coder: NSCoder) { nil }
+    static func size(_ a: UICellAccessory) -> CGSize {
+        switch a.accessoryType {
+        case .disclosureIndicator: CGSize(width: 14, height: 14)
+        case .popUpMenu: CGSize(width: 14, height: 14)
+        case .outlineDisclosure: CGSize(width: 44, height: 44)
+        case .checkmark: CGSize(width: 19, height: 52 / 3.0)
+        case .detail, .delete, .insert, .multiselect: CGSize(width: 77 / 3.0, height: 77 / 3.0)
+        case .reorder: CGSize(width: 27, height: 44)
+        case .label: { let f = font(a), s = NSAttributedString(string: a.text ?? "", attributes: [.font: f]).lines(font: f).size; return CGSize(width: (s.width * 3 - 0.01).rounded(.up) / 3, height: (s.height).rounded(.up)) }()
+        case .customView: .zero
+        }
+    }
+    private static func font(_ a: UICellAccessory) -> UIFont { a.font ?? .preferredFont(forTextStyle: .body) }
+    /// How much room it takes between the others
+    static func room(_ a: UICellAccessory, _ size: CGSize) -> CGFloat {
+        switch a.wide {
+        case .custom(let w)?: return w
+        case .standard?: return 24
+        default: break
+        }
+        return switch a.accessoryType { case .disclosureIndicator, .outlineDisclosure, .popUpMenu: 14; case .checkmark, .detail, .delete, .insert, .multiselect, .reorder: 24; case .label, .customView: size.width }
+    }
+    func open(_ on: Bool, animated: Bool) { if animated { turn.go(on ? 1 : 0) } else { turn = Chase(on ? 1 : 0, 14) }; setNeedsDisplay() }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let mid = CGPoint(x: bounds.midX, y: bounds.midY), t = traitCollection, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let c = Looks.ink(what.tint ?? { switch what.accessoryType { case .disclosureIndicator, .popUpMenu: .tertiaryLabel; case .label: .secondaryLabel; default: tintColor } }(), t)
+        switch what.accessoryType {
+        case .delete: Looks.minus(into: list, at: mid, t)
+        case .insert: Looks.plus(into: list, at: mid, t)
+        case .multiselect: Looks.choice(into: list, at: mid, on: cell?.isSelected == true, tint: c, t)
+        case .reorder: Looks.handle(into: list, at: CGPoint(x: mid.x, y: mid.y + 0.519), wide: 21.49, thick: 1.404, apart: 4.776, t)
+        case .label: let f = Self.font(what), s = NSAttributedString(string: what.text ?? "", attributes: [.font: f]), l = s.lines(font: f); s.write(l, at: CGPoint(x: 0, y: (bounds.height - l.size.height) / 2), font: f, color: c, into: list)
+        default:
+            guard let picture else { return }
+            let s = picture.size, r = CGRect(x: mid.x - s.width / 2, y: mid.y - s.height / 2, width: s.width, height: s.height), k = turn.now()
+            list.save()
+            if flip, what.accessoryType != .checkmark { list.mirror(in: r) }
+            if k > 0 { list.transform(CGAffineTransform(translationX: mid.x, y: mid.y).rotated(by: k * .pi / 2).translatedBy(x: -mid.x, y: -mid.y)) }
+            seen { picture.write(into: list, in: r, tint: c) }
+            list.restore()
+        }
+    }
+    override func tintColorDidChange() { super.tintColorDidChange(); setNeedsDisplay() }
+    override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: min(0, (bounds.width - 44) / 2), dy: min(0, (bounds.height - 44) / 2)).contains(p) }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { isDown = true }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { if let p = t.first?.location(in: self) { isDown = bounds.insetBy(dx: -40, dy: -40).contains(p) } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { isDown = false }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { if isDown { cell?.pressed(self) }; isDown = false }
+    override var part: AskedPart? {
+        switch what.accessoryType {
+        case .disclosureIndicator, .checkmark, .detail, .outlineDisclosure, .popUpMenu: AskedPart(.button, [])
+        case .label: AskedPart(.staticText, [])
+        case .delete, .insert, .multiselect:
+            AskedPart(.button, [AskedPiece(self, .image, what.accessoryType == .multiselect ? "Circle" : what.accessoryType == .insert ? "add" : "remove", name: what.accessoryType == .multiselect ? cell?.isSelected == true ? "selected" : "circle" : what.accessoryType == .insert ? "plus.circle.fill" : "minus.circle.fill", bounds)])
+        case .reorder: AskedPart(.button, [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: 0, y: bounds.midY - 7.5, width: 27, height: 15))])
+        case .customView: nil
+        }
+    }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? {
+        switch what.accessoryType {
+        case .disclosureIndicator: ("chevron", nil, [.button, .notEnabled])
+        case .checkmark: ("checkmark", nil, [.button, .notEnabled])
+        case .detail: ("More Info", nil, .button)
+        case .outlineDisclosure: (cell?.isOpen == true ? "Collapse" : "Expand", nil, .button)
+        case .popUpMenu: ("Menu", nil, .button)
+        case .label: (what.text, nil, .staticText)
+        case .delete: ("Remove " + (cell?.name ?? ""), nil, .button)
+        case .insert: ("Insert " + (cell?.name ?? ""), nil, .button)
+        case .reorder: ("Reorder " + (cell?.name ?? ""), nil, .button)
+        default: nil
+        }
+    }
+}
+
+@MainActor @preconcurrency open class UICollectionViewListCell: UICollectionViewCell {
+    open func defaultContentConfiguration() -> UIListContentConfiguration {
+        switch row?.role {
+        case .head: return row!.look.isSide ? .sidebarHeader() : .header()
+        case .foot: return .footer()
+        default: return row?.look.isSide == true ? .sidebarCell() : .cell()
+        }
+    }
+    override var usualGround: UIBackgroundConfiguration? {
+        guard let row else { return .listCell() }
+        switch row.role {
+        case .cell where !row.isHeadItem: return row.look.isSide ? .listSidebarCell() : .listCell().inList(grouped: row.look.conf.appearance != .plain)
+        case .foot: return .listFooter()
+        default: return .listHeader()
+        }
+    }
+    open var indentationLevel = 0 { didSet { if indentationLevel != oldValue { moved() } } }
+    private var ownIndent: CGFloat?
+    open var indentationWidth: CGFloat { get { ownIndent ?? (row?.look.isSide == true ? 20 : 10) } set { ownIndent = newValue; moved() } }
+    open var indentsAccessories = true { didSet { moved() } }
+    private func moved() { sizes(); setNeedsLayout() }
+    private var indent: CGFloat { CGFloat(indentationLevel) * indentationWidth }
+
+    // MARK: Accessories
+    open var accessories: [UICellAccessory] = [] { didSet { furnish() } }
+    private(set) var signs: [(a: UICellAccessory, view: UIView)] = []
+    private var isNew = true
+    override var edits: Bool { didSet { if edits != oldValue { furnish() } } }
+    private func isSeen(_ a: UICellAccessory) -> Bool { switch a.displayed { case .always: true; case .whenEditing: edits; case .whenNotEditing: !edits } }
+    private func furnish() {
+        var all = accessories.filter { isSeen($0) && $0.accessoryType != .customView }
+        // An app's own go where it says, among those at the same end.
+        for a in accessories where a.accessoryType == .customView && isSeen(a) {
+            let mine = all.filter { $0.isLeading == a.isLeading }, at: Int = switch a.place! { case .leading(_, let at): at(mine); case .trailing(_, let at): at(mine) }
+            let k = max(0, min(mine.count, at)), others = all.filter { $0.isLeading != a.isLeading }
+            all = others + mine[..<k] + [a] + mine[k...]
+        }
+        let many = edits && collection?.allowsMultipleSelectionDuringEditing == true
+        // One that is chosen with others has a ring, and none that is taken away.
+        all = all.filter { $0.accessoryType == .multiselect ? $0.displayed == .always || many : $0.accessoryType == .delete || $0.accessoryType == .insert ? !(many && $0.displayed == .whenEditing && accessories.contains { $0.accessoryType == .multiselect }) : true }
+        let old = signs
+        signs = all.map { a in
+            if let v = a.view { return (a, v) }
+            if let same = old.first(where: { $0.a.accessoryType == a.accessoryType && a.accessoryType != .label && a.pressed == nil && a.tint == nil && a.menu == nil })?.view { return (a, same) }
+            return (a, CellSign(a, self))
+        }
+        for o in old where !signs.contains(where: { $0.view === o.view }) { o.view.removeFromSuperview() }
+        for s in signs { if s.view.superview !== self { addSubview(s.view) }; s.view.isHidden = s.a.isHidden; if let c = s.a.tint { s.view.tintColor = c } }
+        sizes()
+        setNeedsLayout()
+    }
+    func again() { furnish() }
+    override var isOpen: Bool { collection?.isOpen(self) ?? false }
+    func opens(animated: Bool) { for s in signs where s.a.accessoryType == .outlineDisclosure { (s.view as? CellSign)?.open(isOpen, animated: animated) }; setNeedsUpdateConfiguration() }
+    func pressed(_ s: CellSign) {
+        if let p = s.what.pressed { return p() }
+        switch s.what.accessoryType {
+        case .outlineDisclosure: collection?.toggle(self)
+        case .delete: collection?.reveal(self)
+        case .popUpMenu: if let m = s.what.menu { Menus.open(m, at: s.bounds, of: s, by: s) }
+        default: break
+        }
+    }
+
+    private var flips: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
+    private var rule: Hairline?
+    var handlePlace: CGRect? { signs.first { $0.a.accessoryType == .reorder && !$0.a.isHidden }.map { s in let r = s.view.frame; return CGRect(x: r.minX - 8.5, y: 0, width: 52, height: bounds.height) } }
+    override func arrange(_ size: CGSize) {
+        let w = size.width, h = size.height, px = max(1, traitCollection.displayScale), edge = row?.edge ?? 16, flip = flips
+        func snap(_ v: CGFloat) -> CGFloat { (v * px + 0.01).rounded() / px }
+        func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
+        var start: CGFloat = indentsAccessories ? indent : 0, end = w, x = start + 16, led = false
+        for s in signs where s.a.isLeading {
+            let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? CellSign.size(s.a), room = s.a.accessoryType == .customView && s.a.wide == nil ? max(24, own.width) : CellSign.room(s.a, own)
+            put(s.view, CGRect(x: x + (room - own.width) / 2, y: snap((h - own.height) / 2), width: own.width, height: own.height))
+            x += room + 8
+            led = true
+        }
+        if led { start = x - 8 }
+        if !indentsAccessories { start += indent }
+        var at = w - edge
+        let back = signs.filter { !$0.a.isLeading }
+        var line: CGRect?
+        // The handle is at the very end, whatever else there is.
+        for s in back.filter({ $0.a.accessoryType == .reorder }) + back.reversed().filter({ $0.a.accessoryType != .reorder }) {
+            let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? CellSign.size(s.a), room = CellSign.room(s.a, own)
+            let r = CGRect(x: at - room + (room - own.width) / 2, y: own.height > h ? 0 : snap((h - own.height) / 2), width: own.width, height: min(h, own.height))
+            put(s.view, r)
+            end = at - room
+            at = end - 8
+            if s.a.accessoryType == .reorder, s.a.line ?? (back.count > 1) { line = CGRect(x: at - 1, y: 0, width: 1, height: h); at -= 9 }
+        }
+        if let line { if rule == nil { rule = Hairline(); addSubview(rule!) }; put(rule!, line) } else if let r = rule { r.removeFromSuperview(); rule = nil }
+        put(contentView, CGRect(x: start, y: 0, width: max(0, end - start), height: h))
+        // The words begin where those of all rows do, as long as it isn't moved in farther than that.
+        let lead = led ? 16 : max(0, edge - start), m = UIEdgeInsets(top: 8, left: flip ? end < w ? 8 : edge : lead, bottom: 8, right: flip ? lead : end < w ? 8 : edge)
+        if contentView.layoutMargins != m { contentView.layoutMargins = m }
+    }
+    override func fit(_ a: UICollectionViewLayoutAttributes) -> CGSize? {
+        let low: CGFloat = row.map { $0.role == .cell && !$0.isHeadItem ? $0.look.isSide ? 44 : 52 : 0 } ?? 52
+        guard let s = super.fit(a) else { return CGSize(width: a.size.width, height: max(low, a.size.height)) }
+        return CGSize(width: s.width, height: shown is UIListContentView ? max(low, s.height) : s.height)
+    }
+
+    // MARK: Its line
+    private var ruled: (guide: UILayoutGuide, lead: NSLayoutConstraint, trail: NSLayoutConstraint)?
+    /// Where the line is. An app may tie it to something else; until then it begins where the words do.
+    public var separatorLayoutGuide: UILayoutGuide {
+        if let ruled { return ruled.guide }
+        let g = UILayoutGuide(), ends = usualEnds
+        addLayoutGuide(g)
+        let all = [g.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ends.0), g.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ends.1), g.bottomAnchor.constraint(equalTo: bottomAnchor), g.heightAnchor.constraint(equalToConstant: 1 / max(1, traitCollection.displayScale))]
+        for c in all { c.priority = UILayoutPriority(1) }
+        NSLayoutConstraint.activate(all)
+        ruled = (g, all[0], all[1])
+        return g
+    }
+    override var lineEnds: (CGFloat, CGFloat) {
+        let ends = usualEnds
+        guard let ruled else { return ends }
+        if ruled.lead.constant != ends.0 { ruled.lead.constant = ends.0 }
+        if ruled.trail.constant != -ends.1 { ruled.trail.constant = -ends.1 }
+        let r = ruled.guide.layoutFrame
+        return r.width > 0 ? flips ? (bounds.width - r.maxX, r.minX) : (r.minX, bounds.width - r.maxX) : ends
+    }
+    private var usualEnds: (CGFloat, CGFloat) {
+        let m = row?.edge ?? 16, off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
+        let words = (shown as? UIListContentView).flatMap { c in c.layoutIfNeeded(); return c.textStart.map { $0 + off } } ?? off + (flips ? contentView.layoutMargins.right : contentView.layoutMargins.left)
+        return (words, m)
+    }
+    override var pieces: [NSObject] { signs.filter { !$0.a.isHidden }.map(\.view) }
+    override open var part: AskedPart? {
+        var p = super.part
+        // A finger that is sent to a row goes to its sign.
+        if edits, let s = signs.first(where: { $0.a.accessoryType == .delete || $0.a.accessoryType == .insert })?.view { p?.point = s.convert(CGPoint(x: s.bounds.midX, y: s.bounds.midY), to: nil) }
+        return p
+    }
+}
