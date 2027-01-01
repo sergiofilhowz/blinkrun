@@ -4,7 +4,8 @@
     python3 tools/hyphen_tables.py <folder with hyph-en-us.tex, hyph-de-1996.tex, …>
 
 The files are those of https://github.com/hyphenation/tex-hyphen, hyph-utf8/tex/generic/hyph-utf8/patterns/tex. Each says its licence,
-and THIRD_PARTY_NOTICES.md has them. Only patterns under a permissive one are taken.
+and THIRD_PARTY_NOTICES.md has them. An iPhone cuts words of Czech, Hungarian and Romanian too, whose patterns aren't taken: they are
+under the GPL, or say nothing.
 """
 import os
 import re
@@ -12,6 +13,7 @@ import sys
 
 LANGUAGES = {
     "en": "en-us", "en_gb": "en-gb", "de": "de-1996", "fr": "fr", "es": "es", "it": "it", "pt": "pt", "nl": "nl",
+    "ca": "ca", "da": "da", "el": "el-monoton", "fi": "fi", "hr": "hr", "nb": "no", "pl": "pl", "ru": "ru", "sk": "sk", "sv": "sv", "uk": "uk",
 }
 EVERY = 16
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "hyphens")

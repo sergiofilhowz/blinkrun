@@ -88,9 +88,11 @@ fn cuts_with(word: []u16, all: []u8, starts: []u32, longest: usize) List<usize> 
         begins->push(text.len())
         i += 1 + usize(c > 0xFFFF)
         c = unicode::simple_lower(c)
-        // A digit would be taken for one of a pattern.
+        // A digit would be taken for one of a pattern, and a hyphen is the edge of two words.
         if c < 0x80 && is_digit(u8(c)) {
             c = u32('#')
+        } else if c == 0x2D {
+            c = u32('.')
         }
         utf16::push_text(mut text, c)
     }
@@ -120,14 +122,15 @@ fn cuts_with(word: []u16, all: []u8, starts: []u32, longest: usize) List<usize> 
         }
     }
     for k in LEAST..<(units.len() - LEAST + 1) {
-        if values[begins[k + 1]] % 2 == 1 && leads(word, units[k]) {
+        if values[begins[k + 1]] % 2 == 1 && leads(word, units[k]) && ends(word[..<units[k]]) {
             out->push(units[k])
         }
     }
     return out
 }
 
-// Whether a syllable of letters comes at a place, and not one letter before some sign.
+// An apostrophe is as good as a letter after a cut, as in `del-l'arte`, and not before one:
+// `o'clock`.
 fn leads(word: []u16, at: usize) bool {
     var i: usize = at
     for _ in 0..<LEAST {
@@ -135,12 +138,17 @@ fn leads(word: []u16, at: usize) bool {
             return false
         }
         let c: u32 = utf16::code_point_at(word, i)
-        if !unicode::is_letter(c) {
+        if !unicode::is_letter(c) && c != 0x27 && c != 0x2019 {
             return false
         }
         i += 1 + usize(c > 0xFFFF)
     }
     return true
+}
+
+// Whether what is before a cut is more than a letter and an apostrophe.
+fn ends(word: []u16) bool {
+    return word.len() != 2 || (word[1] != 0x27 && word[1] != 0x2019)
 }
 
 // Whose patterns a language has: its own, or those of the language without its land.
@@ -160,7 +168,24 @@ fn name_of(language: String) String {
             }
             return "en"
         }
-        "de", "fr", "es", "it", "pt", "nl" => return language[0..<end].clone()
+        "no" => return "nb".clone()
+        "de",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "ca",
+        "da",
+        "el",
+        "fi",
+        "hr",
+        "nb",
+        "pl",
+        "ru",
+        "sk",
+        "sv",
+        "uk" => return language[0..<end].clone()
         _ => return ""
     }
 }
@@ -176,6 +201,17 @@ pub fn cuts(word: []u16, language: String) List<usize> {
         "it" => return cuts_with(word, IT.bytes(), IT_STARTS, IT_LONGEST)
         "pt" => return cuts_with(word, PT.bytes(), PT_STARTS, PT_LONGEST)
         "nl" => return cuts_with(word, NL.bytes(), NL_STARTS, NL_LONGEST)
+        "ca" => return cuts_with(word, CA.bytes(), CA_STARTS, CA_LONGEST)
+        "da" => return cuts_with(word, DA.bytes(), DA_STARTS, DA_LONGEST)
+        "el" => return cuts_with(word, EL.bytes(), EL_STARTS, EL_LONGEST)
+        "fi" => return cuts_with(word, FI.bytes(), FI_STARTS, FI_LONGEST)
+        "hr" => return cuts_with(word, HR.bytes(), HR_STARTS, HR_LONGEST)
+        "nb" => return cuts_with(word, NB.bytes(), NB_STARTS, NB_LONGEST)
+        "pl" => return cuts_with(word, PL.bytes(), PL_STARTS, PL_LONGEST)
+        "ru" => return cuts_with(word, RU.bytes(), RU_STARTS, RU_LONGEST)
+        "sk" => return cuts_with(word, SK.bytes(), SK_STARTS, SK_LONGEST)
+        "sv" => return cuts_with(word, SV.bytes(), SV_STARTS, SV_LONGEST)
+        "uk" => return cuts_with(word, UK.bytes(), UK_STARTS, UK_LONGEST)
         _ => return List<usize>.new()
     }
 }
