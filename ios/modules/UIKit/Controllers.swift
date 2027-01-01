@@ -181,27 +181,38 @@ import CoreGraphics
     open func present(_ c: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
         // It is over all that this one is in, unless it is to stay within one of them.
         let all = sequence(first: self) { $0.parent }, within = c.modalPresentationStyle == .currentContext || c.modalPresentationStyle == .overCurrentContext
-        ((within ? all.first { $0.definesPresentationContext } : nil) ?? Array(all).last!).takes(c, animated, completion)
+        ((within ? all.first { $0.definesPresentationContext } : nil) ?? Array(all).last!).takes(c, by: self, animated, completion)
     }
-    private func takes(_ c: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
-        if let busy = [over, c].compactMap({ $0 }).first(where: { $0.passage == .goes }) { return busy.then.append { self.takes(c, animated, completion) } }
+    private func takes(_ c: UIViewController, by source: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
+        if let busy = [over, c].compactMap({ $0 }).first(where: { $0.passage == .goes }) { return busy.then.append { self.takes(c, by: source, animated, completion) } }
         if let over { return NSLog("%@", "Attempt to present \(c) on \(self), which is already presenting \(over)") }
         guard c.from == nil else { fatalError("Application tried to present modally a view controller \(c) that is already being presented by \(c.from!)") }
         guard view.window != nil else { return NSLog("%@", "Attempt to present \(c) on \(self), whose view is not in the window hierarchy") }
         (over, c.from, c.passage) = (c, self, .comes)
         // It is there from the next turn on.
-        Frame.after(0) { self.enters(c, animated, completion) }
+        Frame.after(0) { self.enters(c, by: source, animated, completion) }
     }
-    private func enters(_ c: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
+    private func enters(_ c: UIViewController, by source: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
         let window = view.window, moves = animated && UIView.areAnimationsEnabled && window?.isHidden == false
+        if c.transitioningDelegate != nil || c.modalPresentationStyle == .custom, let window, let own = c.ownWay(self, source, moves) {
+            c.ownHow = own.how
+            c.loadViewIfNeeded()
+            c.hadFocus = window.first
+            return c.enters(own.how, own.mover, moves, in: window, over: self) { ok in
+                c.passage = .stands
+                if !ok { (self.over, c.from, c.ownHow) = (nil, nil, nil) }
+                completion?()
+                c.passed()
+            }
+        }
         c.loadViewIfNeeded()
         var swing: Swing?
         // It may ask for the phone to be held another way.
-        if c.hides, window?.windowScene != nil { Turning.settle() }
+        if c.fills, window?.windowScene != nil { Turning.settle() }
         // What a whole screen hides has the focus no more, and doesn't get it back.
-        if c.hides { _ = window?.first?.resignFirstResponder() } else { c.hadFocus = window?.first }
+        if c.fills { _ = window?.first?.resignFirstResponder() } else { c.hadFocus = window?.first }
         // What fills the screen leaves nothing to be seen of this one.
-        let left = c.hides ? parts(moves) : {}
+        let left = c.fills ? parts(moves) : {}
         let there = c.coming(moves) {
             guard let window else { return }
             if let way = c.stageWay { _ = c.view; let s = Stage(c, way, in: window); window.addSubview(s); s.place(); if moves { s.comes(); swing = way == .question ? .question : .sheet } }
@@ -216,7 +227,7 @@ import CoreGraphics
         let done = { [weak c] in there(); left(); c?.passage = .stands; completion?(); c?.passed() }
         if let swing { swing.after(done) } else { done() }
     }
-    private var hides: Bool { modalPresentationStyle == .fullScreen || modalPresentationStyle == .currentContext }
+    var fills: Bool { modalPresentationStyle == .fullScreen || modalPresentationStyle == .currentContext }
     private func passed() { let all = then; then = []; all.forEach { $0() } }
 
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
@@ -236,7 +247,15 @@ import CoreGraphics
     }
     private func leave(_ all: [UIViewController], _ animated: Bool, _ completion: (() -> Void)?) {
         let moves = animated && UIView.areAnimationsEnabled && all.last!.viewIfLoaded?.window?.isHidden == false
-        let away = all.reversed().map { $0.parts(moves, last: $0 === all.last) }, back = all[0].hides && view.window != nil ? coming(moves) : {}
+        if all.count == 1, let c = all.first, let how = c.ownHow {
+            return c.leaves(how, moves, over: self) { ok in
+                c.passage = .stands
+                if ok { c.isAway(); (c.from, c.over, c.ownHow, self.over) = (nil, nil, nil, nil) }
+                completion?()
+                c.passed()
+            }
+        }
+        let away = all.reversed().map { $0.parts(moves, last: $0 === all.last) }, back = all[0].fills && view.window != nil ? coming(moves) : {}
         var left = all.count
         func gone() {
             left -= 1
@@ -246,12 +265,12 @@ import CoreGraphics
             away.last!()
             over = nil
             for c in all { (c.passage, c.from, c.over) = (.stands, nil, nil) }
-            if all[0].hides, view.window?.windowScene != nil { Turning.settle() }
+            if all[0].fills, view.window?.windowScene != nil { Turning.settle() }
             completion?()
             all.forEach { $0.passed() }
         }
         for c in all.reversed() {
-            let out = { c.isAway(); c.viewIfLoaded?.removeFromSuperview(); gone() }
+            let out = { c.isAway(); c.ownHow?.room?.removeFromSuperview(); c.ownHow = nil; c.viewIfLoaded?.removeFromSuperview(); gone() }
             if let stage = c.stage { stage.leaves(now: !moves, out) } else if moves, c.isViewLoaded { let s = Swing.sheet; c.cover(s, goes: true); s.after(out) } else { out() }
         }
     }
@@ -280,7 +299,19 @@ import CoreGraphics
     /// What a sheet has under this controller's view, in the place of the system's ground.
     @_spi(Modules) public var sheetGround: UIView? { get { stage?.lining } set { stage?.lining = newValue } }
     open var modalPresentationStyle = UIModalPresentationStyle.automatic, modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, preferredContentSize = CGSize.zero, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
-    open private(set) lazy var presentationController: UIPresentationController? = UIPresentationController(presentedViewController: self, presenting: nil)
+    open var presentationController: UIPresentationController? {
+        if let ownHow { return ownHow }
+        let h: UIPresentationController = modalPresentationStyle == .popover ? popoverPresentationController! : plainHow
+        return h
+    }
+    private lazy var plainHow = UIPresentationController(presentedViewController: self, presenting: nil)
+    /// As the app itself presents it
+    private var ownHow: UIPresentationController?
+    /// What goes on while one takes the place of another
+    var passing: Passing?
+    /// What goes along while this one comes or goes, or one that it is in
+    open var transitionCoordinator: (any UIViewControllerTransitionCoordinator)? { passing ?? parent?.transitionCoordinator }
+    func presented(as t: UITraitCollection?) { imposed = t }
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
     open var title: String? { didSet { navigationItem.said = nil; navigationController?.outermost.navigationBar.changed(); tabItem?.title = title } }
@@ -299,6 +330,10 @@ import CoreGraphics
     open var additionalSafeAreaInsets = UIEdgeInsets.zero { didSet { if additionalSafeAreaInsets != oldValue { Self.someWantMore = true; viewIfLoaded?.clearChanged(); viewSafeAreaInsetsDidChange() } } }
 
     open var activePresentationController: UIPresentationController? { presentingViewController == nil ? nil : presentationController }
+    open var restorationIdentifier: String?, restorationClass: (any UIViewControllerRestoration.Type)?
+    open func encodeRestorableState(with c: NSCoder) {}
+    open func decodeRestorableState(with c: NSCoder) {}
+    open func applicationFinishedRestoringState() {}
     open var restoresFocusAfterTransition = true, providesPresentationContextTransitionStyle = false, focusGroupIdentifier: String?, interactionActivityTrackingBaseName: String?
     /// The nearest one around it that does this, or itself
     open func targetViewController(forAction a: Selector, sender: Any?) -> UIViewController? { sequence(first: self as UIViewController) { $0.parent }.first { $0.canPerformAction(a, withSender: sender) } }
@@ -352,7 +387,6 @@ import CoreGraphics
     open var traitCollection: UITraitCollection { givenTraits ?? made?.superview?.traitCollection ?? parent?.traitCollection ?? UIScreen.main.traitCollection }
     open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
 }
-@MainActor @preconcurrency public protocol UIViewControllerTransitioningDelegate: NSObjectProtocol {}
 @MainActor @preconcurrency open class UINavigationItem: NSObject {
     @_foreign public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }
     weak var owner: UIViewController?
@@ -439,14 +473,6 @@ extension UIAdaptivePresentationControllerDelegate {
     public func presentationControllerShouldDismiss(_ c: UIPresentationController) -> Bool { true }
     public func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController) {}
     public func adaptivePresentationStyle(for c: UIPresentationController) -> UIModalPresentationStyle { .automatic }
-}
-@MainActor @preconcurrency open class UIPresentationController: NSObject {
-    private weak var shown: UIViewController?
-    public var presentedViewController: UIViewController { shown ?? UIViewController() }
-    open weak var delegate: (any UIAdaptivePresentationControllerDelegate)?
-    open var containerView: UIView? { presentedViewController.stage ?? presentedViewController.viewIfLoaded?.superview }
-    open var presentedView: UIView? { presentedViewController.viewIfLoaded }
-    public init(presentedViewController c: UIViewController, presenting: UIViewController?) { shown = c }
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {}
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }

@@ -26,7 +26,6 @@ extension UIImage {
     public var alignmentRectInsets: UIEdgeInsets { more?.align ?? symbolName.map { let e = Symbol($0).insets(symbolLook); return UIEdgeInsets(top: e.top, left: 0, bottom: e.bottom, right: 0) } ?? .zero }
     public func withBaselineOffset(fromBottom b: CGFloat) -> UIImage { with { $0.base = b } }
     public var baselineOffsetFromBottom: CGFloat? { more?.base ?? symbolName.map { Symbol($0).baseline(symbolLook) } }
-    public var hasBaseline: Bool { baselineOffsetFromBottom != nil }
     public func imageWithoutBaseline() -> UIImage { with { $0.base = nil } }
     public var flipsForRightToLeftLayoutDirection: Bool { more?.flips ?? false }
     public func imageFlippedForRightToLeftLayoutDirection() -> UIImage { with { $0.flips = true } }

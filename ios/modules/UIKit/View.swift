@@ -136,6 +136,7 @@ import CoreGraphics
         guard inWindow !== new else { return }
         willMove(toWindow: new)
         inWindow = new
+        if new != nil { Stamps.press(self) }
         for one in subviews { one.enter(new) }
         didMoveToWindow()
         controller?.moved(in: new != nil)
@@ -157,8 +158,9 @@ import CoreGraphics
     open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() }; changed(\UIView.isHidden, from: old, to: newValue) } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
-    open var backgroundColor: UIColor? { didSet { if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
+    open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
     private var ownTint: UIColor?
+    final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
@@ -443,7 +445,7 @@ import CoreGraphics
 
     /// What moves only when its layer is told so by `Motion`.
     open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
-        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event) else { return NSNull() }
+        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event, on: layer) else { return NSNull() }
         return a
     }
     public class func performWithoutAnimation(_ actions: () -> Void) { let was = areAnimationsEnabled; areAnimationsEnabled = false; actions(); areAnimationsEnabled = was }

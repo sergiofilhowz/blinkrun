@@ -91,18 +91,38 @@ import CoreGraphics
     let duration: Double, delay: Double, options: UIView.AnimationOptions
     /// How it swings, if it is a spring: a mass of 1 with these.
     let spring: (stiffness: Double, damping: Double, push: Double)?
-    private var used = false
-    init(_ d: Double, _ delay: Double, _ o: UIView.AnimationOptions, _ s: (Double, Double, Double)? = nil) { (duration, self.delay, options, spring) = (d, delay, o, s) }
+    /// An animator, which says itself how far all is
+    let meter: Meter?
+    /// Steps that become one movement once all of them are said
+    let steps: Steps?
+    /// How often it goes, and whether back too, where a part of the changes says so for itself
+    var repeats: (Float, Bool)?
+    private var tally: Tally?
+    /// One that is said within another lasts as long as that one and goes as that one does, if it doesn't ask for its own.
+    init(_ d: Double, _ delay: Double, _ o: UIView.AnimationOptions, _ s: (Double, Double, Double)? = nil, meter m: Meter? = nil, steps: Steps? = nil) {
+        let out = UIView.areAnimationsEnabled ? Self.now : nil
+        duration = out.map { o.contains(.overrideInheritedDuration) ? d : $0.duration } ?? d
+        meter = m ?? (o.contains(.overrideInheritedDuration) ? nil : out?.meter)
+        let same = out != nil && !o.contains(.overrideInheritedCurve)
+        spring = same ? out!.spring : s
+        options = same ? o.subtracting(.curveLinear).union(out!.options.intersection(.curveLinear)) : o
+        (self.delay, self.steps) = (delay, steps)
+    }
 
     private static let keys: Set<String> = ["position", "bounds", "opacity", "transform", "backgroundColor", "cornerRadius", "borderWidth", "borderColor", "shadowOpacity", "shadowRadius", "shadowOffset", "shadowColor", "contentsRect", "zPosition", "anchorPoint", "sublayerTransform",
                                             "path", "strokeEnd", "strokeStart", "fillColor", "strokeColor", "lineWidth", "colors", "locations", "startPoint", "endPoint"]
     static func curve(_ o: UIView.AnimationOptions) -> CAMediaTimingFunction { CAMediaTimingFunction(name: [.easeInEaseOut, .easeIn, .easeOut, .linear][Int(o.rawValue >> 16 & 3)]) }
     /// What two animations can move at the same time.
     private static let sums: Set<String> = ["position", "bounds", "transform", "cornerRadius"]
-    func action(_ key: String) -> CAAnimation? {
-        guard duration > 0 || delay > 0, Self.keys.contains(key) else { return nil }
-        used = true
+    func action(_ key: String, on layer: CALayer) -> CAAnimation? {
+        guard duration > 0 || delay > 0 || meter != nil, Self.keys.contains(key) else { return nil }
         let a: CABasicAnimation
+        if steps != nil || meter != nil {
+            a = CABasicAnimation(keyPath: key)
+            (a.duration, a.fillMode, a.meter) = (max(duration, 1e-4), .both, meter)
+            if let steps { a.taken = { [weak steps] in steps?.add($0, $1 as! CABasicAnimation) } } else { a.isAdditive = Self.sums.contains(key) }
+            return a
+        }
         if let spring {
             let s = CASpringAnimation(keyPath: key)
             (s.stiffness, s.damping, s.initialVelocity) = (spring.stiffness, spring.damping, spring.push)
@@ -112,19 +132,26 @@ import CoreGraphics
             a.timingFunction = Self.curve(options)
         }
         (a.duration, a.fillMode, a.isAdditive) = (max(duration, 1e-4), .both, Self.sums.contains(key))
-        if delay > 0 { a.beginTime = CACurrentMediaTime() + delay }
-        if options.contains(.repeat) { a.repeatCount = .greatestFiniteMagnitude; a.autoreverses = options.contains(.autoreverse) }
+        if delay > 0 { a.beginTime = layer.convertTime(Frame.time, from: nil) + delay }
+        goesAgain(a)
+        a.tally = tally
         return a
+    }
+    private func goesAgain(_ a: CAAnimation) {
+        if let repeats { (a.repeatCount, a.autoreverses) = repeats } else if options.contains(.repeat) { a.repeatCount = .greatestFiniteMagnitude; a.autoreverses = options.contains(.autoreverse) }
     }
     func run(_ body: () -> Void, _ done: ((Bool) -> Void)?) {
         let was = Self.now
         Self.now = self
+        tally = done.map { Tally($0) }
         body()
         Self.now = was
-        guard let done else { return }
+        steps?.go { l, a in
+            (a.duration, a.fillMode, a.meter, a.tally) = (max(duration, 1e-4), .both, meter, tally)
+            if meter == nil { a.timingFunction = Self.curve(options); if delay > 0 { a.beginTime = l.convertTime(Frame.time, from: nil) + delay }; goesAgain(a) }
+        }
         // Where nothing moves, the end is here already.
-        if !used || !UIView.areAnimationsEnabled { return DispatchQueue.main.async { done(true) } }
-        if !options.contains(.repeat) { Frame.after(duration + delay) { done(true) } }
+        if let done, tally?.isUsed != true { DispatchQueue.main.async { done(true) } }
     }
     /// A spring by how much it swings of which a thousandth is left after a time, looked for as UIKit does it: from 5 a second, in twelve steps.
     static func spring(_ d: Double, _ ratio: Double, _ push: Double) -> (Double, Double, Double) {
@@ -134,6 +161,28 @@ import CoreGraphics
         for _ in 0..<12 { let h = 1e-6 * w, slope = (over(w + h) - over(w - h)) / (2 * h); if slope == 0 || !slope.isFinite { break }; w -= over(w) / slope }
         guard w.isFinite, w > 0 else { return (100, 10, push) }
         return (w * w, 2 * min(z, 1) * w, push)
+    }
+}
+/// Movements that are said step by step. Each of them lasts a part of the whole, and what moves in several goes from one to the next.
+@MainActor final class Steps {
+    private var all: [(layer: CALayer, key: String, from: Any, to: Any, begins: Double, ends: Double)] = []
+    private let way: CAAnimationCalculationMode
+    /// The part of the time that is spoken of
+    var begins = 0.0, ends = 1.0
+    init(_ w: CAAnimationCalculationMode) { way = w }
+    func add(_ l: CALayer, _ a: CABasicAnimation) { if let key = a.keyPath, let from = a.fromValue, let to = l.look(key) { all.append((l, key, from, to, begins, ends)) } }
+    func go(_ with: (CALayer, CAKeyframeAnimation) -> Void) {
+        while let one = all.first {
+            let own = all.filter { $0.layer === one.layer && $0.key == one.key }.enumerated().sorted { ($0.element.begins, $0.offset) < ($1.element.begins, $1.offset) }.map(\.element)
+            all.removeAll { $0.layer === one.layer && $0.key == one.key }
+            var times = [0.0], values = [own[0].from]
+            for s in own { if s.begins > times.last! { times.append(s.begins); values.append(values.last!) }; times.append(max(s.ends, times.last!)); values.append(s.to) }
+            if times.last! < 1 { times.append(1); values.append(values.last!) }
+            let a = CAKeyframeAnimation(keyPath: one.key)
+            (a.values, a.keyTimes, a.calculationMode) = (values, times.map { NSNumber(value: $0) }, way)
+            with(one.layer, a)
+            one.layer.add(a, forKey: one.key)
+        }
     }
 }
 extension UIView {
@@ -165,4 +214,54 @@ extension UIView {
         }, completion: completion)
     }
     public class var inheritedAnimationDuration: TimeInterval { Motion.now?.duration ?? 0 }
+
+    // MARK: Step by step
+    @_foreign public nonisolated struct KeyframeAnimationOptions: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let layoutSubviews = Self(rawValue: 1), allowUserInteraction = Self(rawValue: 2), beginFromCurrentState = Self(rawValue: 4), `repeat` = Self(rawValue: 8), autoreverse = Self(rawValue: 16)
+        public static let overrideInheritedDuration = Self(rawValue: 32), overrideInheritedOptions = Self(rawValue: 512)
+        public static let calculationModeLinear = Self([]), calculationModeDiscrete = Self(rawValue: 1 << 10), calculationModePaced = Self(rawValue: 2 << 10), calculationModeCubic = Self(rawValue: 3 << 10), calculationModeCubicPaced = Self(rawValue: 4 << 10)
+    }
+    public class func animateKeyframes(withDuration d: TimeInterval, delay: TimeInterval, options o: KeyframeAnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
+        let way = [CAAnimationCalculationMode.linear, .discrete, .paced, .cubic, .cubicPaced][min(4, Int(o.rawValue >> 10 & 7))]
+        Motion(d, delay, AnimationOptions(rawValue: o.rawValue & ~(7 << 10)), steps: Steps(way)).run(animations, completion)
+    }
+    public class func addKeyframe(withRelativeStartTime a: Double, relativeDuration d: Double, animations: @escaping () -> Void) {
+        guard let s = Motion.now?.steps else { return animations() }
+        let was = (s.begins, s.ends)
+        (s.begins, s.ends) = (max(0, min(1, a)), max(0, min(1, a + d)))
+        animations()
+        (s.begins, s.ends) = was
+    }
+    /// What is changed in it goes so often, whatever the rest does.
+    public class func modifyAnimations(withRepeatCount n: CGFloat, autoreverses: Bool, animations: () -> Void) {
+        let m = Motion.now, was = m?.repeats
+        m?.repeats = (Float(n), autoreverses)
+        animations()
+        m?.repeats = was
+    }
+    @_foreign public nonisolated enum SystemAnimation: Int, Sendable { case delete }
+    /// Views that go away as what is deleted does.
+    public class func perform(_ a: SystemAnimation, on views: [UIView], options: AnimationOptions = [], animations: (() -> Void)? = nil, completion: ((Bool) -> Void)? = nil) {
+        animate(withDuration: 0.25, delay: 0, options: options, animations: { for v in views { v.alpha = 0; v.transform = v.transform.scaledBy(x: 0.01, y: 0.01) }; animations?() }) { f in views.forEach { $0.removeFromSuperview() }; completion?(f) }
+    }
+
+    // MARK: To wait for
+    @discardableResult public class func animate(withDuration d: TimeInterval, delay: TimeInterval = 0, options: AnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animate(withDuration: d, delay: delay, options: options, animations: animations) { c.resume(returning: $0) } } }
+    @discardableResult public class func animate(withDuration d: TimeInterval, delay: TimeInterval, usingSpringWithDamping z: CGFloat, initialSpringVelocity v: CGFloat, options: AnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animate(withDuration: d, delay: delay, usingSpringWithDamping: z, initialSpringVelocity: v, options: options, animations: animations) { c.resume(returning: $0) } } }
+    @discardableResult public class func animateKeyframes(withDuration d: TimeInterval, delay: TimeInterval, options: KeyframeAnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animateKeyframes(withDuration: d, delay: delay, options: options, animations: animations) { c.resume(returning: $0) } } }
+    @discardableResult public class func transition(with view: UIView, duration d: TimeInterval, options: AnimationOptions = [], animations: (() -> Void)?) async -> Bool { await withCheckedContinuation { c in transition(with: view, duration: d, options: options, animations: animations) { c.resume(returning: $0) } } }
+
+    // MARK: As it was done before there were closures
+    private static var older: [(Motion?, (Double, Double, AnimationOptions, Float, Bool))] = []
+    private static var said: (duration: Double, delay: Double, options: AnimationOptions, count: Float, back: Bool) = (0.2, 0, [], 0, false)
+    private class func say(_ f: () -> Void) { f(); let m = Motion(said.duration, said.delay, said.options); m.repeats = said.count > 0 || said.back ? (said.count, said.back) : nil; Motion.now = m }
+    public class func beginAnimations(_ id: String?, context: UnsafeMutableRawPointer?) { older.append((Motion.now, said)); said = (0.2, 0, [], 0, false); say {} }
+    public class func commitAnimations() { guard let (m, s) = older.popLast() else { return }; (Motion.now, said) = (m, s) }
+    public class func setAnimationDuration(_ d: TimeInterval) { if !older.isEmpty { say { said.duration = d } } }
+    public class func setAnimationDelay(_ d: TimeInterval) { if !older.isEmpty { say { said.delay = d } } }
+    public class func setAnimationCurve(_ c: AnimationCurve) { if !older.isEmpty { say { said.options = AnimationOptions(rawValue: UInt(c.rawValue) << 16) } } }
+    public class func setAnimationRepeatCount(_ n: Float) { if !older.isEmpty { say { said.count = n } } }
+    public class func setAnimationRepeatAutoreverses(_ b: Bool) { if !older.isEmpty { say { said.back = b } } }
 }

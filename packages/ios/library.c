@@ -1637,6 +1637,12 @@ static const uint8_t modules_UIKit_Accessibility_swift[] = {
 static const uint8_t modules_UIKit_Animating_swift[] = {
 #embed "../../ios/modules/UIKit/Animating.swift"
 };
+static const uint8_t modules_UIKit_Animators_swift[] = {
+#embed "../../ios/modules/UIKit/Animators.swift"
+};
+static const uint8_t modules_UIKit_Appearing_swift[] = {
+#embed "../../ios/modules/UIKit/Appearing.swift"
+};
 static const uint8_t modules_UIKit_Application_swift[] = {
 #embed "../../ios/modules/UIKit/Application.swift"
 };
@@ -1826,6 +1832,9 @@ static const uint8_t modules_UIKit_Symbols_swift[] = {
 static const uint8_t modules_UIKit_SystemAsks_swift[] = {
 #embed "../../ios/modules/UIKit/SystemAsks.swift"
 };
+static const uint8_t modules_UIKit_SystemMore_swift[] = {
+#embed "../../ios/modules/UIKit/SystemMore.swift"
+};
 static const uint8_t modules_UIKit_Table_swift[] = {
 #embed "../../ios/modules/UIKit/Table.swift"
 };
@@ -1864,6 +1873,9 @@ static const uint8_t modules_UIKit_Ties_swift[] = {
 };
 static const uint8_t modules_UIKit_Traits_swift[] = {
 #embed "../../ios/modules/UIKit/Traits.swift"
+};
+static const uint8_t modules_UIKit_Transitions_swift[] = {
+#embed "../../ios/modules/UIKit/Transitions.swift"
 };
 static const uint8_t modules_UIKit_Turning_swift[] = {
 #embed "../../ios/modules/UIKit/Turning.swift"
@@ -2485,6 +2497,8 @@ static const struct {
     {"modules/Testing/Testing.swift", modules_Testing_Testing_swift, sizeof modules_Testing_Testing_swift},
     {"modules/UIKit/Accessibility.swift", modules_UIKit_Accessibility_swift, sizeof modules_UIKit_Accessibility_swift},
     {"modules/UIKit/Animating.swift", modules_UIKit_Animating_swift, sizeof modules_UIKit_Animating_swift},
+    {"modules/UIKit/Animators.swift", modules_UIKit_Animators_swift, sizeof modules_UIKit_Animators_swift},
+    {"modules/UIKit/Appearing.swift", modules_UIKit_Appearing_swift, sizeof modules_UIKit_Appearing_swift},
     {"modules/UIKit/Application.swift", modules_UIKit_Application_swift, sizeof modules_UIKit_Application_swift},
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift},
@@ -2548,6 +2562,7 @@ static const struct {
     {"modules/UIKit/SymbolWords.swift", modules_UIKit_SymbolWords_swift, sizeof modules_UIKit_SymbolWords_swift},
     {"modules/UIKit/Symbols.swift", modules_UIKit_Symbols_swift, sizeof modules_UIKit_Symbols_swift},
     {"modules/UIKit/SystemAsks.swift", modules_UIKit_SystemAsks_swift, sizeof modules_UIKit_SystemAsks_swift},
+    {"modules/UIKit/SystemMore.swift", modules_UIKit_SystemMore_swift, sizeof modules_UIKit_SystemMore_swift},
     {"modules/UIKit/Table.swift", modules_UIKit_Table_swift, sizeof modules_UIKit_Table_swift},
     {"modules/UIKit/TableChanges.swift", modules_UIKit_TableChanges_swift, sizeof modules_UIKit_TableChanges_swift},
     {"modules/UIKit/TableFar.swift", modules_UIKit_TableFar_swift, sizeof modules_UIKit_TableFar_swift},
@@ -2561,6 +2576,7 @@ static const struct {
     {"modules/UIKit/Things.swift", modules_UIKit_Things_swift, sizeof modules_UIKit_Things_swift},
     {"modules/UIKit/Ties.swift", modules_UIKit_Ties_swift, sizeof modules_UIKit_Ties_swift},
     {"modules/UIKit/Traits.swift", modules_UIKit_Traits_swift, sizeof modules_UIKit_Traits_swift},
+    {"modules/UIKit/Transitions.swift", modules_UIKit_Transitions_swift, sizeof modules_UIKit_Transitions_swift},
     {"modules/UIKit/Turning.swift", modules_UIKit_Turning_swift, sizeof modules_UIKit_Turning_swift},
     {"modules/UIKit/Updates.swift", modules_UIKit_Updates_swift, sizeof modules_UIKit_Updates_swift},
     {"modules/UIKit/Values.swift", modules_UIKit_Values_swift, sizeof modules_UIKit_Values_swift},

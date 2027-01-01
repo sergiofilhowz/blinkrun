@@ -212,6 +212,7 @@ extension CAAnimation {
     }
     /// Which part of it there is at a time of the clock it goes by, how often it went before, and the seconds in it. Nothing before and after, if it doesn't say that it holds on.
     func moment(_ outside: Double) -> (part: Double, turns: Double, seconds: Double)? {
+        if let meter { let p = meter.part; return (p, 0, p * duration) }
         var t = (outside - beginTime) * Double(speed)
         if t < 0 { guard fillMode == .backwards || fillMode == .both else { return nil }; t = 0 }
         let end = t >= whole
@@ -263,6 +264,7 @@ extension CALayer {
         }
         for (_, a) in animations {
             if a is CATransition { continue }
+            if let m = a.meter { any = any || m.isMoving; put(a, t); continue }
             any = any || a.speed != 0 && (t - a.beginTime) * Double(a.speed) + a.timeOffset < a.whole
             put(a, t)
         }
@@ -273,7 +275,7 @@ extension CALayer {
     static func quietly(_ body: () -> Void) { let was = isQuiet; isQuiet = true; body(); isQuiet = was }
 
     /// Among others: what shows of a part of it, by its name, and to put another in its place.
-    func look(_ key: String) -> Any? { shown(key) }
+    @_spi(Modules) public func look(_ key: String) -> Any? { shown(key) }
 }
 
 extension CAPropertyAnimation {

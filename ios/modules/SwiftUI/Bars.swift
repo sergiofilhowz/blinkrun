@@ -451,9 +451,10 @@ extension Plate {
 
 /// Words in a bar, that no view has.
 final class TitleBox: Box, Drawn {
-    let words: String, font: UIFont, scheme: ColorScheme?
-    init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, _ n: Node) { (words, font, scheme) = (w, f, s); super.init(n) }
-    private var string: NSAttributedString { NSAttributedString(string: words, attributes: [.font: font]) }
+    let words: String, font: UIFont, scheme: ColorScheme?, said: [NSAttributedString.Key: Any]
+    /// `said`: what the app said of all such words
+    init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any], _ n: Node) { (words, font, scheme, self.said) = (w, said[.font] as? UIFont ?? f, s, said); super.init(n) }
+    private var string: NSAttributedString { NSAttributedString(string: words, attributes: said.merging([.font: font]) { a, _ in a }) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = string.lines(width: p.width ?? .infinity, atMost: 1, font: font).size; return CGSize(width: (s.width * 3 - 0.001).rounded(.up) / 3, height: s.height) }
     func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY)), font: font, color: Looks.ink(.label, env.lit(scheme).traits), into: pen.list) }
 }
@@ -493,8 +494,8 @@ final class ScreenBox: Box, Drawn {
         middle = at(.principal).flatMap(\.boxes)
         shows = !notes.hidden && !sought && (notes.title != nil || back != nil || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal).isEmpty)
         self.large = large && shows
-        title = shows && middle.isEmpty ? notes.title.map { TitleBox($0, .systemFont(ofSize: 17, weight: .semibold), notes.scheme, n) } : nil
-        big = large && shows ? notes.title.map { TitleBox($0, .systemFont(ofSize: 34, weight: .bold), notes.scheme, n) } : nil
+        title = shows && middle.isEmpty ? notes.title.map { TitleBox($0, .systemFont(ofSize: 17, weight: .semibold), notes.scheme, said: UINavigationBar.words(large: false), n) } : nil
+        big = large && shows ? notes.title.map { TitleBox($0, .systemFont(ofSize: 34, weight: .bold), notes.scheme, said: UINavigationBar.words(large: true), n) } : nil
         super.init(n)
         func pieces(_ all: [(at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)]) -> [Piece] {
             var out: [Piece] = [], open = false
@@ -705,7 +706,10 @@ final class ScreenBox: Box, Drawn {
         if shows {
             let share = max(0, min(1, (gone - (large ? seek?.at == .under ? Self.tall : 36 : 0)) / 16))
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
-            if share > 0, ground == nil { list.scrolled(under: CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000), share, dark: scheme.map { $0 == .dark } ?? dark, over: !dark, scale: pen.scale) }
+            if ground == nil, let said = UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) {
+                let top = canvas?.view.bounds.minY ?? frame.minY
+                if let said { list.fill(.rect(CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, Self.tall - max(0, gone)) : 0) - top)), .color(said)) }
+            } else if share > 0, ground == nil { list.scrolled(under: CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000), share, dark: scheme.map { $0 == .dark } ?? dark, over: !dark, scale: pen.scale) }
             if let big, gone < Self.tall {
                 list.save()
                 if gone > 0 { list.clip(.rect(CGRect(x: frame.minX, y: bar, width: frame.width, height: Self.tall))) }
