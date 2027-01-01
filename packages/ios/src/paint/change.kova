@@ -394,7 +394,7 @@ fn (r: mut Reader)->is_solid() bool {
 // How far filters spread px, in points, or null where that isn't known.
 fn (r: mut Reader)->filters_spread() ?f32 {
     var far: f32 = 0.0
-    for _ in 0..<r->count(2) {
+    for _ in 0..<r->count(1) {
         match r->word() {
             0 => far += r->number() * 4.0
             1 => r.at += 20
@@ -674,7 +674,7 @@ pub fn (e: mut Easel)->paint_next(
     for i in 0..<plan.ops.len() {
         if plan.ops[i].code == 20 {
             plan->open(i)
-            try e.fonts->add(mut plan.r)
+            try e.fonts->add(mut plan.r, io)
             try plan.check(i)
         }
     }

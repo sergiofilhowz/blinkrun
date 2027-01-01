@@ -208,7 +208,7 @@ fn (r: mut Reader)->blend() gfx::Blend!ListError {
 
 fn (r: mut Reader)->filters() List<gfx::Filter>!ListError {
     var out = List<gfx::Filter>.new()
-    for _ in 0..<r->count(2) {
+    for _ in 0..<r->count(1) {
         let kind: u32 = r->word()
         match kind {
             0 => {
