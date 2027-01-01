@@ -64,6 +64,16 @@ extension EnvironmentValues {
         case let c as Color: return Dye(own: .color(c.resolve(in: self).cgColor))
         case let c as Color.Resolved: return Dye(own: .color(c.cgColor))
         case let a as AnyShapeStyle: return dye(a.own)
+        case let c as any Changed where c.change.name == "level":
+            var level = c.change.values[0] as! Int, base = c.base
+            while let under = base as? any Changed, under.change.name == "level" { level = min(4, level + (under.change.values[0] as! Int)); base = under.base }
+            switch base {
+            case is ForegroundStyle: return dye(Deeper(level: level, of: foregrounds))
+            case let h as HierarchicalShapeStyle: return dye(Deeper(level: min(4, h.level + level), of: foregrounds))
+            case is FillShapeStyle: return plain([UIColor.systemFill, .secondarySystemFill, .tertiarySystemFill, .quaternarySystemFill, .quaternarySystemFill][level])
+            case is BackgroundStyle where told["backgroundStyle"] == nil, is WindowBackgroundShapeStyle: return plain([UIColor.systemBackground, .secondarySystemBackground, .tertiarySystemBackground, .tertiarySystemBackground, .tertiarySystemBackground][level])
+            default: return dye(Deeper(level: level, of: [base]))
+            }
         case let c as any Changed:
             var d = dye(c.base)
             switch c.change.name {

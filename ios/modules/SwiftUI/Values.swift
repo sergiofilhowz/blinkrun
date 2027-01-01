@@ -75,6 +75,11 @@ extension ShapeStyle {
     public func opacity(_ o: Double) -> some ShapeStyle { ChangedStyle(own: self, name: "opacity", values: [o]) }
     public func blendMode(_ m: BlendMode) -> some ShapeStyle { ChangedStyle(own: self, name: "blendMode", values: [m]) }
     public func shadow(_ s: ShadowStyle) -> some ShapeStyle { ChangedStyle(own: self, name: "shadow", values: [s]) }
+    /// The next ones of the same kind: what lies on a background, a fill that shows less, a colour that is weaker.
+    public var secondary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [1]) }
+    public var tertiary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [2]) }
+    public var quaternary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [3]) }
+    public var quinary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [4]) }
 }
 /// The ink that is there, changed.
 extension ShapeStyle where Self == AnyShapeStyle {
@@ -100,14 +105,14 @@ extension ShapeStyle {
     public var quaternary: some ShapeStyle { Deeper(level: 3, of: [self]) }
     public var quinary: some ShapeStyle { Deeper(level: 4, of: [self]) }
 }
-extension ShapeStyle where Self == FillShapeStyle { public static var fill: Self { Self() } }
-extension ShapeStyle where Self == LinkShapeStyle { public static var link: Self { Self() } }
-extension ShapeStyle where Self == PlaceholderTextShapeStyle { public static var placeholder: Self { Self() } }
-extension ShapeStyle where Self == WindowBackgroundShapeStyle { public static var windowBackground: Self { Self() } }
 extension ShapeStyle where Self == ForegroundStyle { public static var foreground: Self { Self() } }
 extension ShapeStyle where Self == BackgroundStyle { public static var background: Self { Self() } }
 extension ShapeStyle where Self == TintShapeStyle { public static var tint: Self { Self() } }
 extension ShapeStyle where Self == SeparatorShapeStyle { public static var separator: Self { Self() } }
+extension ShapeStyle where Self == FillShapeStyle { public static var fill: Self { Self() } }
+extension ShapeStyle where Self == WindowBackgroundShapeStyle { public static var windowBackground: Self { Self() } }
+extension ShapeStyle where Self == PlaceholderTextShapeStyle { public static var placeholder: Self { Self() } }
+extension ShapeStyle where Self == LinkShapeStyle { public static var link: Self { Self() } }
 public struct Material: ShapeStyle { let level: Int; public static let ultraThin = Self(level: 0), thin = Self(level: 1), regular = Self(level: 2), thick = Self(level: 3), ultraThick = Self(level: 4), bar = Self(level: 5) }
 extension ShapeStyle where Self == Material { public static var ultraThinMaterial: Self { .ultraThin }; public static var thinMaterial: Self { .thin }; public static var regularMaterial: Self { .regular }; public static var thickMaterial: Self { .thick }; public static var ultraThickMaterial: Self { .ultraThick }; public static var bar: Self { .bar } }
 

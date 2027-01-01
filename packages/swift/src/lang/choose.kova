@@ -2447,6 +2447,8 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     var literal: u32 = 0
     var literals = false
     var implicit = false
+    // `.small ... .large`, whose type only what takes the range says: `where R.Bound == Size`
+    var unsaid: u32 = 0
     var texts: u32 = 0
     // An operator is chosen when all that it stands between is known: `a == b` with a text for `b`
     // may still be one of an optional.
@@ -2525,6 +2527,9 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
                 }
                 literal = 0
                 others += 1
+                if type == 0 && kind == V_IMPLICIT {
+                    unsaid = type_var
+                }
             }
         } else {
             others += 1
@@ -2627,9 +2632,13 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             }
         }
     }
-    if now && others == 0 && literal != 0 && (c.c == W_OP_ELLIPSIS || c.c == W_OP_HALF_OPEN) {
-        // `(0x41...0x5A).contains(x)`: the range is of what `x` is, if not of what it would be.
-        w->look_in_protocol(w.core_type(W_BIG_COMPARABLE), literal, c.c, true, file)
+    if now && (c.c == W_OP_ELLIPSIS || c.c == W_OP_HALF_OPEN) {
+        if others == 0 && literal != 0 {
+            // `(0x41...0x5A).contains(x)`: the range is of what `x` is, if not of what it would be.
+            w->look_in_protocol(w.core_type(W_BIG_COMPARABLE), literal, c.c, true, file)
+        } else if known == 0 && unsaid != 0 && w.s.choices.len() == usize(first) {
+            w->look_in_protocol(w.core_type(W_BIG_COMPARABLE), unsaid, c.c, true, file)
+        }
     }
     if now && c.c == W_OP_MATCH && call.count == 2 {
         // `"0"..."9" ~= x`: the range is of what `x` is.
@@ -5474,7 +5483,11 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
             let from: u32 = w.types.param(p, i)
             let to: u32 = w.types.param(open_type, i)
             let inner: u32 = w->head(w.unwrapped(to))
-            if w.types.kind(from) == Kd.Param && w.types.kind(inner) == Kd.Var {
+            let many: u32 = w.types.param_flags(q, i) & ARG_VARIADIC
+            if (w.types.param_flags(p, i) & ARG_VARIADIC) != many {
+                // `f(_ x: T)` goes before `f(_ x: T...)`, whatever `T` is.
+                fits = many != 0
+            } else if w.types.kind(from) == Kd.Param && w.types.kind(inner) == Kd.Var {
                 // Of `f(_ x: T)` and `f(_ x: T?)` the second is the more particular.
                 fits = false
             } else {

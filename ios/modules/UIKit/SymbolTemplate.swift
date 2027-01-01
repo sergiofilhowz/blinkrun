@@ -41,30 +41,36 @@ nonisolated final class SymbolTemplate: @unchecked Sendable {
     private init?(_ bytes: [UInt8], title: String, wish: String?) {
         (self.title, self.wish) = (title, wish)
         guard let f = SVGReader.opened(bytes) else { return nil }
-        // Which form of the file it is: in the first the margins are another thing.
+        // Which form of the file it is: in the first the margins are another thing, and half a point is free on each side.
         let mark = Array("Template v.".utf8), version = (0..<max(0, bytes.count - mark.count - 1)).first { bytes[$0] == mark[0] && bytes[$0..<$0 + mark.count].elementsEqual(mark) }.map { Int(bytes[$0 + mark.count]) - 48 } ?? 2
         func line(_ id: String) -> (CGFloat, CGFloat)? { f.ids[id].flatMap { t in SVGReader.numbers(t.has["x1"] ?? "").first.flatMap { x in SVGReader.numbers(t.has["y1"] ?? "").first.map { (x, $0) } } } }
+        /// What is inside, seen from `left` and the middle of a capital
+        func drawn(_ n: String, _ left: CGFloat, _ middle: CGFloat) -> (parts: [Part], box: CGRect)? {
+            guard let g = f.ids[n] else { return nil }
+            var parts: [Part] = [], box = CGRect.null
+            f.each(g, CGAffineTransform(translationX: -left, y: -middle)) { t, path in
+                guard !path.isEmpty else { return }
+                parts.append(Part(path: path, classes: (t.has["class"] ?? "").split(separator: " ").map(String.init)))
+                // What the file strokes counts where the file says something of its layer, though nothing of it is seen.
+                let s = f.said(t), wide = !parts.last!.classes.contains { $0.contains("-") && !f.says("." + $0).isEmpty } || s["stroke"] ?? "none" == "none" ? 0 : SVGReader.numbers(s["stroke-width"] ?? "1").first ?? 1
+                box = box.union(path.boundingBox.insetBy(dx: -wide / 2, dy: -wide / 2))
+            }
+            return parts.isEmpty ? nil : (parts, box)
+        }
+        // Files of the first two versions have the margins of one drawing only, and what is free there is free beside each.
+        var beside: (left: CGFloat, right: CGFloat)?
+        if let left = line("left-margin")?.0, let right = line("right-margin")?.0, let d = drawn("Regular-M", left, 0) { beside = (d.box.minX, right - left - d.box.maxX) }
         for s in ["S", "M", "L"] {
             guard let foot = line("Baseline-" + s)?.1 else { continue }
             let middle = line("Capline-" + s).map { ($0.1 + foot) / 2 } ?? foot - 35.23
             for w in Self.weights {
                 let n = w + "-" + s
-                guard let g = f.ids[n], var left = line("left-margin-" + n)?.0, var right = line("right-margin-" + n)?.0 else { continue }
-                var parts: [Part] = [], box = CGRect.null
-                f.each(g, CGAffineTransform(translationX: -left, y: -middle)) { t, path in
-                    guard !path.isEmpty else { return }
-                    parts.append(Part(path: path, classes: (t.has["class"] ?? "").split(separator: " ").map(String.init)))
-                    // What the file strokes counts where the file says something of its layer, though nothing of it is seen.
-                    let s = f.said(t), wide = !parts.last!.classes.contains { $0.contains("-") && !f.says("." + $0).isEmpty } || s["stroke"] ?? "none" == "none" ? 0 : SVGReader.numbers(s["stroke-width"] ?? "1").first ?? 1
-                    box = box.union(path.boundingBox.insetBy(dx: -wide / 2, dy: -wide / 2))
+                let own = line("left-margin-" + n).flatMap { l in line("right-margin-" + n).map { (left: l.0, right: $0.0) } }
+                if let own, version != 1 {
+                    if let d = drawn(n, own.left, middle) { drawings[n] = Drawing(width: own.right - own.left, parts: d.parts, box: d.box) }
+                } else if let free = own == nil ? beside : (0.5, 0.5), let at = drawn(n, 0, middle)?.box.minX, let d = drawn(n, at - free.left, middle) {
+                    drawings[n] = Drawing(width: d.box.maxX + free.right, parts: d.parts, box: d.box)
                 }
-                if version == 1, !box.isNull {
-                    let by = CGAffineTransform(translationX: 0.5 - box.minX, y: 0)
-                    (left, right) = (0, box.width + 1)
-                    for i in parts.indices { let p = CGMutablePath(); p.addPath(parts[i].path, transform: by); parts[i].path = p }
-                    box = box.applying(by)
-                }
-                if !parts.isEmpty { drawings[n] = Drawing(width: right - left, parts: parts, box: box) }
             }
         }
         guard !drawings.isEmpty else { return nil }

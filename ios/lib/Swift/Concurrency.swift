@@ -10,6 +10,8 @@ func _spawn(_ body: @escaping () -> Void, room: Int = 0) -> Int { return _spawnS
 /// no other has its turn meanwhile, unless this one waits.
 @_native("rt.uncut") public func _uncut(_ by: Int)
 @_native("rt.co_current") func _currentStack() -> Int
+// No other stack has or gets this number, unlike its address.
+@_native("rt.co_serial") func _serial() -> Int
 @_native("rt.co_park") func _park()
 @_native("rt.co_wake") func _wake(_ stack: Int)
 @_native("rt.co_wake_at") func _wakeAt(_ stack: Int, _ nanoseconds: UInt64)
@@ -136,10 +138,58 @@ enum _Actors {
     // Which stack is in which, and which ones wait for it
     static var holders: [Int: Int] = [:]
     static var waiting: [Int: [Int]] = [:]
+    // Of each type of actor whether it says itself who runs what it does
+    static var hasOwn: [ObjectIdentifier: Bool] = [:]
+    // By the serial number of a stack that is in such an actor, the one that its executor gave it
+    static var hosts: [Int: _Host] = [:]
+    static func executor(_ actor: AnyObject) -> (any SerialExecutor)? {
+        let type = ObjectIdentifier(Swift.type(of: actor)), has = hasOwn[type]
+        if has == false { return nil }
+        let one = (actor as? any Actor)?.unownedExecutor._executor
+        if has == nil { hasOwn[type] = one != nil }
+        return one as? any SerialExecutor
+    }
+}
+// A stack of an executor's, in whose place another one is: it waits until that leaves. What its queue is, is that one's too.
+final class _Host {
+    let executor: any SerialExecutor, stack = _currentStack(), serial = _serial(), isMain = _onMain()
+    var ended = false
+    init(_ executor: any SerialExecutor) { self.executor = executor }
+    func hold(_ other: Int) {
+        if other == stack { return }
+        if isMain { _Main.lend(other, parked: true) } else { _wake(other) }
+        while !ended { _park() }
+    }
+    func end() {
+        ended = true
+        if stack == _currentStack() { return }
+        if isMain && _onMain() { _setMainAt(_Main.lenders.removeLast()) }
+        _wake(stack)
+    }
+}
+// The stack that says which queue this one is on
+public func _hostSerial() -> Int { let me = _serial(); return _Actors.hosts.isEmpty ? me : _Actors.hosts[me]?.serial ?? me }
+// To an actor whose executor is given what is to be done
+func _goTo(_ executor: any SerialExecutor, _ actor: AnyObject) {
+    let serial = _serial()
+    if let here = _Actors.hosts[serial], here.executor === executor {
+        // From one actor to another that has the same executor nobody has to wait.
+        Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(bitPattern: _actorHere())!).release()
+    } else {
+        _giveMain()
+        let me = _currentStack()
+        var host: _Host?
+        executor.enqueue(ExecutorJob(UnownedJob(_run: { let h = _Host(executor); host = h; h.hold(me) })))
+        while host == nil { _park() }
+        _Actors.hosts[serial] = host
+    }
+    _ = Unmanaged.passRetained(actor)
+    _setActorHere(unsafeBitCast(actor, to: Int.self))
 }
 func _enterActor(_ actor: AnyObject) {
     let it = unsafeBitCast(actor, to: Int.self)
     if _actorHere() == it { return }
+    if let executor = _Actors.executor(actor) { return _goTo(executor, actor) }
     // Who is in the pool's place goes on there, if nobody is in the actor.
     let stays = _onMain() && _Main.pooled && _Actors.holders[it] == nil
     if stays { _giveActor() } else { _giveMain() }
@@ -156,7 +206,7 @@ func _giveActor() {
     let it = _actorHere()
     if it == 0 { return }
     _setActorHere(0)
-    if var line = _Actors.waiting[it] {
+    if !_Actors.hosts.isEmpty, let host = _Actors.hosts.removeValue(forKey: _serial()) { host.end() } else if var line = _Actors.waiting[it] {
         let next = line.removeFirst()
         _Actors.waiting[it] = line.isEmpty ? nil : line
         _Actors.holders[it] = next
@@ -708,10 +758,16 @@ extension Actor {
     nonisolated var unownedExecutor: UnownedSerialExecutor { return UnownedSerialExecutor() }
     nonisolated func assumeIsolated<T>(_ operation: (isolated Self) throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T {
         // Who asks knows that it is there; the type of what it gives doesn't.
+        _isHere()
         return try withoutActuallyEscaping(operation) { try unsafeBitCast($0, to: ((Self) throws -> T).self)(self) }
     }
-    nonisolated func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {}
-    nonisolated func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {}
+    nonisolated func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { _isHere() }
+    nonisolated func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { _isHere() }
+    // An executor of its own says it: that of a queue knows who is on the queue without having come to the actor.
+    nonisolated func _isHere() {
+        if _actorHere() == unsafeBitCast(self, to: Int.self) { return }
+        if let e = _Actors.executor(self), _Actors.hosts[_serial()]?.executor !== e, e.isIsolatingCurrentContext() != true { e.checkIsolated() }
+    }
 }
 typealias AnyActor = Actor
 protocol GlobalActor {
