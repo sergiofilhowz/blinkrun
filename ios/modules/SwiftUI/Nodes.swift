@@ -138,14 +138,20 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     override func take(_ v: Any, _ env: EnvironmentValues) {
         // Letters of another size: nobody knows any more how long those are that rest.
         if env.dynamicTypeSize != self.env.dynamicTypeSize { rested = rested.map { Resting(at: $0.at, node: $0.node, length: $0.length, across: -1, tally: $0.tally, old: true) } }
-        view = (v as! ForEach<Data, ID, Content>); self.env = env; waiting = false
-        again()
+        let new = v as! ForEach<Data, ID, Content>, moved = env.stamp != self.env.stamp, isSame = !waiting && moved && view.map { alike($0, new) } ?? false
+        (view, self.env, waiting) = (new, env, false)
+        // Only what is around it changed: nobody asks for its views again.
+        if isSame, all.allSatisfy({ views[ObjectIdentifier($0)] != nil }) { for i in rested.indices { rested[i].old = true }; for n in all { _ = grow(n, views[ObjectIdentifier(n)]!, env, self) } } else { again() }
     }
+    /// What each of its nodes was last made of.
+    private var views: [ObjectIdentifier: Content] = [:]
     private func made(_ i: Int, _ old: Node?) -> Node {
         var content: Content?
         let one = held![i]
         Reading.by(self) { withObservationTracking { content = view!.content(one) } onChange: { [weak self] in self?.changedFromAnywhere() } }
-        return grow(old, content!, env, self)
+        let node = grow(old, content!, env, self)
+        views[ObjectIdentifier(node)] = content
+        return node
     }
     /// How many at the start and at the end have the names that they had.
     private func kept(_ old: Held, _ new: Held) -> (head: Int, tail: Int) {
@@ -189,7 +195,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         let was = all
         all = awake.map { i in made(i, had[i] ?? (late ? nil : back(AnyHashable(id(new[i])), Content.self))) }
         rested = left
-        for (i, node) in lost.sorted(by: { $0.at > $1.at }) { lose(node, AnyHashable(id(old![i]))) }
+        for (i, node) in lost.sorted(by: { $0.at > $1.at }) { views[ObjectIdentifier(node)] = nil; lose(node, AnyHashable(id(old![i]))) }
         if m != n || head < n || all.count != was.count || !zip(all, was).allSatisfy({ $0 === $1 }) { reshaped() }
     }
     func wake(_ late: [Int]) {
@@ -243,7 +249,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         guesses.append((p, size, t.count > 0 ? t.count / CGFloat(seen) : 1))
         return (size, guesses.last!.each)
     }
-    override func ended() { for r in rested { r.node.end() }; (view, held) = (nil, nil); (sleeping, awake, rested) = ([], [], []) }
+    override func ended() { for r in rested { r.node.end() }; (view, held) = (nil, nil); (sleeping, awake, rested, views) = ([], [], [], [:]) }
 }
 /// Elements with names: `node(at:)` is nil for one that isn't near what shows.
 @MainActor protocol Named: Node {
