@@ -241,7 +241,7 @@ extension UIGestureRecognizerDelegate {
     /// One in what SwiftUI shows, with one finger that goes soon after it lands, is it a picture later and counts from there.
     /// What scrolls counts from where the finger was when it had gone far enough.
     @_spi(Modules) open var holdsBack: Bool { scroll.map { !$0.isInSheet } ?? (type(of: self) != UIScreenEdgePanGestureRecognizer.self) }
-    private var isHeld = false
+    private(set) var isHeld = false
     private func holds() {
         isHeld = true
         later = Timer.inAnyMode(withTimeInterval: 0.02, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.isHeld, self.state == .possible, !self.fingers.isEmpty { self.starts(); if self.state == .began { self.took() } } } }
@@ -282,6 +282,8 @@ extension UIGestureRecognizerDelegate {
         func tries(_ p: CGPoint, _ was: CGPoint) {
             if waits { last = p; return }
             if isHeld {
+                // What lies in it has been held as long, and has it now.
+                if scroll != nil, isBeaten { later?.invalidate(); isHeld = false; state = .failed; return }
                 let d = CGPoint(x: p.x - last.x, y: p.y - last.y)
                 last = p
                 starts()
