@@ -3,41 +3,23 @@ import Foundation
 // Who may know where the phone is, and who is told. The place is the one that the command or a test of the interface gives; without one
 // it is as in a simulator that has none.
 
-public protocol CLLocationManagerDelegate: NSObjectProtocol {
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation])
-    func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading)
-    func locationManagerShouldDisplayHeadingCalibration(_ manager: CLLocationManager) -> Bool
-    func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion)
-    func locationManager(_ manager: CLLocationManager, didRange beacons: [CLBeacon], satisfying beaconConstraint: CLBeaconIdentityConstraint)
-    func locationManager(_ manager: CLLocationManager, didFailRangingFor beaconConstraint: CLBeaconIdentityConstraint, error: any Error)
-    func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion)
-    func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion)
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error)
-    func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: any Error)
-    func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus)
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager)
-    func locationManager(_ manager: CLLocationManager, didStartMonitoringFor region: CLRegion)
-    func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager)
-    func locationManagerDidResumeLocationUpdates(_ manager: CLLocationManager)
-    func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit)
-}
-extension CLLocationManagerDelegate {
-    public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {}
-    public func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {}
-    public func locationManagerShouldDisplayHeadingCalibration(_ manager: CLLocationManager) -> Bool { false }
-    public func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {}
-    public func locationManager(_ manager: CLLocationManager, didRange beacons: [CLBeacon], satisfying beaconConstraint: CLBeaconIdentityConstraint) {}
-    public func locationManager(_ manager: CLLocationManager, didFailRangingFor beaconConstraint: CLBeaconIdentityConstraint, error: any Error) {}
-    public func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {}
-    public func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {}
-    public func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {}
-    public func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: any Error) {}
-    public func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {}
-    public func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {}
-    public func locationManager(_ manager: CLLocationManager, didStartMonitoringFor region: CLRegion) {}
-    public func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {}
-    public func locationManagerDidResumeLocationUpdates(_ manager: CLLocationManager) {}
-    public func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {}
+@objc public protocol CLLocationManagerDelegate: NSObjectProtocol {
+    @objc optional func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation])
+    @objc optional func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading)
+    @objc optional func locationManagerShouldDisplayHeadingCalibration(_ manager: CLLocationManager) -> Bool
+    @objc optional func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion)
+    @objc optional func locationManager(_ manager: CLLocationManager, didRange beacons: [CLBeacon], satisfying beaconConstraint: CLBeaconIdentityConstraint)
+    @objc optional func locationManager(_ manager: CLLocationManager, didFailRangingFor beaconConstraint: CLBeaconIdentityConstraint, error: any Error)
+    @objc optional func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion)
+    @objc optional func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion)
+    @objc optional func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error)
+    @objc optional func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: any Error)
+    @objc optional func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus)
+    @objc optional func locationManagerDidChangeAuthorization(_ manager: CLLocationManager)
+    @objc optional func locationManager(_ manager: CLLocationManager, didStartMonitoringFor region: CLRegion)
+    @objc optional func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager)
+    @objc optional func locationManagerDidResumeLocationUpdates(_ manager: CLLocationManager)
+    @objc optional func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit)
 }
 
 /// What the phone knows, for every manager of the app.
@@ -96,7 +78,7 @@ enum Satellites {
 
 open class CLLocationManager: NSObject, @unchecked Sendable {
     public override init() { super.init(); Satellites.listen(); Satellites.managers.append { [weak self] in self } }
-    open weak var delegate: (any CLLocationManagerDelegate)? { didSet { if delegate != nil { later { $0.locationManagerDidChangeAuthorization($1); $0.locationManager($1, didChangeAuthorization: $1.authorizationStatus) } } } }
+    open weak var delegate: (any CLLocationManagerDelegate)? { didSet { if delegate != nil { later { $1.tells($0) } } } }
     open var authorizationStatus: CLAuthorizationStatus { Satellites.status }
     open class func authorizationStatus() -> CLAuthorizationStatus { Satellites.status }
     open var accuracyAuthorization: CLAccuracyAuthorization { .fullAccuracy }
@@ -114,16 +96,17 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
 
     /// What is told comes later, after what the app is doing now.
     private func later(_ f: @escaping (any CLLocationManagerDelegate, CLLocationManager) -> Void) { DispatchQueue.main.async { [weak self] in if let self, let d = delegate { f(d, self) } } }
-    private func fail(_ c: CLError.Code) { later { $0.locationManager($1, didFailWithError: CLError(c)) } }
+    private func fail(_ c: CLError.Code) { later { $0.locationManager?($1, didFailWithError: CLError(c)) } }
 
     open func requestWhenInUseAuthorization() { Satellites.ask(always: false) }
     open func requestAlwaysAuthorization() { Satellites.ask(always: true) }
     open func requestTemporaryFullAccuracyAuthorization(withPurposeKey: String, completion: ((any Error)?) -> Void) { completion(nil) }
     open func requestTemporaryFullAccuracyAuthorization(withPurposeKey: String) async throws {}
+    /// The older way is for who doesn't know the newer one.
+    private func tells(_ d: any CLLocationManagerDelegate) { if d.locationManagerDidChangeAuthorization?(self) == nil { d.locationManager?(self, didChangeAuthorization: authorizationStatus) } }
     fileprivate func allowed() {
         guard let d = delegate else { return }
-        d.locationManagerDidChangeAuthorization(self)
-        d.locationManager(self, didChangeAuthorization: authorizationStatus)
+        tells(d)
         if updates || changes { begin() }
         regions.values.forEach { state(of: $0.region, tells: false) }
     }
@@ -148,7 +131,7 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
         guard Satellites.mayKnow, updates || changes || once, let now = Satellites.location else { return }
         if !once, distanceFilter > 0, let last, now.distance(from: last) < distanceFilter { return }
         (once, last) = (false, now)
-        delegate?.locationManager(self, didUpdateLocations: [now])
+        delegate?.locationManager?(self, didUpdateLocations: [now])
     }
     /// The phone is elsewhere.
     fileprivate func moved() {
@@ -164,9 +147,9 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     open var monitoredRegions: Set<CLRegion> { Set(regions.values.map(\.region)) }
     open var rangedBeaconConstraints: Set<CLBeaconIdentityConstraint> { [] }
     open func startMonitoring(for r: CLRegion) {
-        guard Satellites.mayKnow else { return later { $0.locationManager($1, monitoringDidFailFor: r, withError: CLError(.regionMonitoringDenied)) } }
+        guard Satellites.mayKnow else { return later { $0.locationManager?($1, monitoringDidFailFor: r, withError: CLError(.regionMonitoringDenied)) } }
         regions[r.identifier] = (r, .unknown)
-        later { d, m in d.locationManager(m, didStartMonitoringFor: r); m.state(of: r, tells: false) }
+        later { d, m in d.locationManager?(m, didStartMonitoringFor: r); m.state(of: r, tells: false) }
     }
     open func stopMonitoring(for r: CLRegion) { regions[r.identifier] = nil }
     open func requestState(for r: CLRegion) { later { _, m in m.state(of: r, tells: true) } }
@@ -175,11 +158,11 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
         if let c = r as? CLCircularRegion, let l = location { now = c.contains(l.coordinate) ? .inside : .outside }
         let was = regions[r.identifier]?.inside
         if regions[r.identifier] != nil { regions[r.identifier]!.inside = now }
-        if tells || was != nil && was != now { delegate?.locationManager(self, didDetermineState: now, for: r) }
-        if was == .outside, now == .inside, r.notifyOnEntry { delegate?.locationManager(self, didEnterRegion: r) }
-        if was == .inside, now == .outside, r.notifyOnExit { delegate?.locationManager(self, didExitRegion: r) }
+        if tells || was != nil && was != now { delegate?.locationManager?(self, didDetermineState: now, for: r) }
+        if was == .outside, now == .inside, r.notifyOnEntry { delegate?.locationManager?(self, didEnterRegion: r) }
+        if was == .inside, now == .outside, r.notifyOnExit { delegate?.locationManager?(self, didExitRegion: r) }
     }
-    open func startRangingBeacons(satisfying c: CLBeaconIdentityConstraint) { later { $0.locationManager($1, didFailRangingFor: c, error: CLError(.rangingUnavailable)) } }
+    open func startRangingBeacons(satisfying c: CLBeaconIdentityConstraint) { later { $0.locationManager?($1, didFailRangingFor: c, error: CLError(.rangingUnavailable)) } }
     open func stopRangingBeacons(satisfying c: CLBeaconIdentityConstraint) {}
 
     // MARK: What a simulator never tells

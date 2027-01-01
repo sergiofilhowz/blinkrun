@@ -40,3 +40,21 @@ extension GeometryProxy {
     @_spi(Modules) public func _anchor(_ r: CGRect) -> Anchor<CGRect> { let own = own; return Anchor(source: .rect(r), spot: own, at: MainActor.assumeIsolated { own.box?.frame(in: .global) } ?? r) }
 }
 extension Text { @_spi(Modules) @MainActor public func _said(_ e: EnvironmentValues) -> String { attributed(e).string } }
+/// A view of UIKit that shows one of ours, with these values around it: what stands on a map.
+@_spi(Modules) @MainActor public func _hosts(_ v: some View, _ e: EnvironmentValues, in old: UIView? = nil) -> UIView {
+    let h = old as? HostView ?? HostView(frame: .zero)
+    h.isOpaque = false
+    h.host.regions = []
+    h.host.more = { $0 = e }
+    h.host.show(v)
+    return h
+}
+/// A shape in a picture of UIKit's, as a style looks here: filled, or along its line.
+@_spi(Modules) @MainActor public func _inks(_ p: CGPath, _ s: any ShapeStyle, _ line: StrokeStyle?, _ e: EnvironmentValues, in c: CGContext) {
+    let list = DisplayList(), pen = Pen(list: list, scale: e.displayScale), d = e.dye(s), room = p.boundingBoxOfPath
+    if let line { pen.stroke(.path(p), in: room, d, line) } else { pen.fill(.path(p), in: room, d, e, rule: .evenOdd) }
+    c.add(.list(list))
+}
+/// What a label says and shows, for who draws it in its own way.
+@_spi(Modules) @MainActor public func _label(_ v: some View) -> (title: Text?, image: Image?) { if let t = v as? Text { return (t, nil) }; if let l = v as? Label<Text, Image> { return (l.title, l.icon) }; return (nil, v as? Image) }
+@_spi(Modules) extension Image { @MainActor public var _picture: UIImage? { uiKit } }

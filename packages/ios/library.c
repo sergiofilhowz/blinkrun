@@ -1373,6 +1373,36 @@ static const uint8_t modules_JavaScriptCore_JSVirtualMachine_swift[] = {
 static const uint8_t modules_JavaScriptCore_Wire_swift[] = {
 #embed "../../ios/modules/JavaScriptCore/Wire.swift"
 };
+static const uint8_t modules_MapKit_AnnotationViews_swift[] = {
+#embed "../../ios/modules/MapKit/AnnotationViews.swift"
+};
+static const uint8_t modules_MapKit_Camera_swift[] = {
+#embed "../../ios/modules/MapKit/Camera.swift"
+};
+static const uint8_t modules_MapKit_Controls_swift[] = {
+#embed "../../ios/modules/MapKit/Controls.swift"
+};
+static const uint8_t modules_MapKit_Geometry_swift[] = {
+#embed "../../ios/modules/MapKit/Geometry.swift"
+};
+static const uint8_t modules_MapKit_Map_swift[] = {
+#embed "../../ios/modules/MapKit/Map.swift"
+};
+static const uint8_t modules_MapKit_MapContent_swift[] = {
+#embed "../../ios/modules/MapKit/MapContent.swift"
+};
+static const uint8_t modules_MapKit_MapView_swift[] = {
+#embed "../../ios/modules/MapKit/MapView.swift"
+};
+static const uint8_t modules_MapKit_Renderers_swift[] = {
+#embed "../../ios/modules/MapKit/Renderers.swift"
+};
+static const uint8_t modules_MapKit_Services_swift[] = {
+#embed "../../ios/modules/MapKit/Services.swift"
+};
+static const uint8_t modules_MapKit_Shapes_swift[] = {
+#embed "../../ios/modules/MapKit/Shapes.swift"
+};
 static const uint8_t modules_Metal_Metal_swift[] = {
 #embed "../../ios/modules/Metal/Metal.swift"
 };
@@ -2331,6 +2361,16 @@ static const struct {
     {"modules/JavaScriptCore/JSValue.swift", modules_JavaScriptCore_JSValue_swift, sizeof modules_JavaScriptCore_JSValue_swift},
     {"modules/JavaScriptCore/JSVirtualMachine.swift", modules_JavaScriptCore_JSVirtualMachine_swift, sizeof modules_JavaScriptCore_JSVirtualMachine_swift},
     {"modules/JavaScriptCore/Wire.swift", modules_JavaScriptCore_Wire_swift, sizeof modules_JavaScriptCore_Wire_swift},
+    {"modules/MapKit/AnnotationViews.swift", modules_MapKit_AnnotationViews_swift, sizeof modules_MapKit_AnnotationViews_swift},
+    {"modules/MapKit/Camera.swift", modules_MapKit_Camera_swift, sizeof modules_MapKit_Camera_swift},
+    {"modules/MapKit/Controls.swift", modules_MapKit_Controls_swift, sizeof modules_MapKit_Controls_swift},
+    {"modules/MapKit/Geometry.swift", modules_MapKit_Geometry_swift, sizeof modules_MapKit_Geometry_swift},
+    {"modules/MapKit/Map.swift", modules_MapKit_Map_swift, sizeof modules_MapKit_Map_swift},
+    {"modules/MapKit/MapContent.swift", modules_MapKit_MapContent_swift, sizeof modules_MapKit_MapContent_swift},
+    {"modules/MapKit/MapView.swift", modules_MapKit_MapView_swift, sizeof modules_MapKit_MapView_swift},
+    {"modules/MapKit/Renderers.swift", modules_MapKit_Renderers_swift, sizeof modules_MapKit_Renderers_swift},
+    {"modules/MapKit/Services.swift", modules_MapKit_Services_swift, sizeof modules_MapKit_Services_swift},
+    {"modules/MapKit/Shapes.swift", modules_MapKit_Shapes_swift, sizeof modules_MapKit_Shapes_swift},
     {"modules/Metal/Metal.swift", modules_Metal_Metal_swift, sizeof modules_Metal_Metal_swift},
     {"modules/MetalKit/MetalKit.swift", modules_MetalKit_MetalKit_swift, sizeof modules_MetalKit_MetalKit_swift},
     {"modules/NaturalLanguage/NaturalLanguage.swift", modules_NaturalLanguage_NaturalLanguage_swift, sizeof modules_NaturalLanguage_NaturalLanguage_swift},

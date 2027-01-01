@@ -42,7 +42,7 @@ extension Group: View where Content: View { public typealias Body = Never; publi
 @MainActor @preconcurrency public protocol DynamicViewContent: View { associatedtype Data: Collection; var data: Data { get } }
 public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
     public var data: Data
-    let id: (Data.Element) -> ID
+    @_spi(Modules) public let id: (Data.Element) -> ID
     @_spi(Modules) public let content: (Data.Element) -> Content
     let unnamed: Bool
     /// Of whatever a module makes of each: views here, marks in a chart.
