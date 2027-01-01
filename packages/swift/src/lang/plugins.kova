@@ -176,7 +176,8 @@ fn (w: mut Program)->expand_file(block: u32, module: u32, path: String, from: u3
     // Extensions go to the file, wherever the type stands that they are of.
     all->append(own late)
     if !w.is_list(w.node(block).a, all) {
-        w.p.tree.nodes[usize(block)].a = w.p.tree->list(all)
+        let listed: u32 = w.p.tree->list(all)
+        w.p.tree->set_a(block, listed)
     }
 }
 
@@ -584,9 +585,10 @@ fn (w: mut Program)->add_accessors(wish: Wish, use: u32, item: u32) {
         computed = computed || (w.node(x).a != W_WILL_SET && w.node(x).a != W_DID_SET)
         all->push(x)
     }
-    w.p.tree.nodes[usize(bind)].c = w.p.tree->list(all)
+    let listed: u32 = w.p.tree->list(all)
+    w.p.tree->set_c(bind, listed)
     if computed {
-        w.p.tree.nodes[usize(bind)].b = 0
+        w.p.tree->set_b(bind, 0)
     }
 }
 
@@ -630,12 +632,13 @@ fn (w: mut Program)->add_attributes(wish: Wish, use: u32, item: u32) {
         w->say_failure()
         let old: u32 = w.node(member).b
         if old == 0 {
-            w.p.tree.nodes[usize(member)].b = mods
+            w.p.tree->set_b(member, mods)
             continue
         }
         var all: List<u32> = List<u32>.from(w.p.tree.items(w.node(mods).b))
         all->append(List<u32>.from(w.p.tree.items(w.node(old).b)))
-        w.p.tree.nodes[usize(old)].b = w.p.tree->list(all)
+        let listed: u32 = w.p.tree->list(all)
+        w.p.tree->set_b(old, listed)
     }
 }
 
@@ -668,6 +671,6 @@ fn (w: mut Program)->expand_use(node: u32, n: Node) bool {
         w->say_failure()
         return false
     }
-    w.p.tree.nodes[usize(node)] = Node{ kind: Nk.Paren, at: n.at, end: n.end, a: made, b: 0, c: 0 }
+    w.p.tree->put(node, Node{ kind: Nk.Paren, at: n.at, end: n.end, a: made, b: 0, c: 0 })
     return true
 }
