@@ -71,6 +71,8 @@ func first(_ s: Int32, _ m: Manner, _ level: Int32, _ name: Int32) -> Int32 {
         guard t.tv_sec >= 0, t.tv_usec >= 0, t.tv_usec < 1_000_000 else { return done(-EDOM) }
         let n = UInt64(t.tv_sec) &* 1_000_000_000 &+ UInt64(t.tv_usec) * 1000
         if name == SO_SNDTIMEO { manners[s]!.sends = n } else { manners[s]!.receives = n }
+        // For C, which asks the system
+        _ = _setOption(s, 1, name == SO_SNDTIMEO ? 21 : 20, [Int(t.tv_sec), Int(t.tv_usec)], 16)
         return 0
     case (SOL_SOCKET, SO_LINGER), (SOL_SOCKET, SO_LINGER_SEC):
         guard size >= 8 else { return done(-EINVAL) }

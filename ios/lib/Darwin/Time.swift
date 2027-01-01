@@ -30,7 +30,10 @@ public let CLOCK_REALTIME = clockid_t(0), CLOCK_MONOTONIC = clockid_t(6), CLOCK_
     case CLOCK_REALTIME: own = 0
     case CLOCK_PROCESS_CPUTIME_ID: own = 2
     case CLOCK_THREAD_CPUTIME_ID: own = 3
-    default: own = 1
+    case CLOCK_UPTIME_RAW, CLOCK_UPTIME_RAW_APPROX: own = 1
+    // These go on while the machine sleeps.
+    case CLOCK_MONOTONIC, CLOCK_MONOTONIC_RAW, CLOCK_MONOTONIC_RAW_APPROX: own = 7
+    default: return done(-EINVAL)
     }
     return Int32(done(_native_call(228, own, Int(bitPattern: out))))
 }
@@ -44,6 +47,7 @@ public func time(_ out: UnsafeMutablePointer<time_t>!) -> time_t { let now = _na
 @discardableResult public func sleep(_ seconds: UInt32) -> UInt32 { _rest(until: _now(0) + UInt64(seconds) * 1_000_000_000); return 0 }
 @discardableResult public func usleep(_ micros: useconds_t) -> Int32 { _rest(until: _now(0) + UInt64(micros) * 1000); return 0 }
 @discardableResult public func nanosleep(_ time: UnsafePointer<timespec>!, _ left: UnsafeMutablePointer<timespec>!) -> Int32 {
+    guard time.pointee.tv_sec >= 0, time.pointee.tv_nsec >= 0, time.pointee.tv_nsec < 1_000_000_000 else { return done(-EINVAL) }
     _rest(until: _now(0) + UInt64(time.pointee.tv_sec) * 1_000_000_000 + UInt64(time.pointee.tv_nsec))
     return 0
 }

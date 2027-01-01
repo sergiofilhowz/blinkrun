@@ -117,7 +117,7 @@ struct tm *gmtime_r(const time_t *t, struct tm *to) {
     if (!fill(*t, to)) return 0;
     to->tm_isdst = 0;
     to->tm_gmtoff = 0;
-    to->tm_zone = "GMT";
+    to->tm_zone = "UTC";
     return to;
 }
 
@@ -134,9 +134,11 @@ time_t timegm(struct tm *t) {
 
 // ---- the zone ----
 
-char *tzname[2] = {"UTC", "UTC"};
+char *tzname[2] = {"UTC", "   "};
 long timezone;
 int daylight;
+// As `timezone`, for the summer
+static long altzone;
 
 struct rule {
     // 'M': day `day` of week `week` of month `month`; 'J': day of the year from 1 on, without the
@@ -256,6 +258,16 @@ static int read_file(const char *path) {
     return 1;
 }
 
+static void call_zone(int summer, long offset, const char *name) {
+    tzname[summer] = (char *)name;
+    if (summer) altzone = -offset, daylight = 1;
+    else timezone = -offset;
+}
+static void call_kind(long i) {
+    const unsigned char *k = zone.kinds + i * 6;
+    call_zone(k[4] != 0, four(k), zone.names + k[5]);
+}
+
 void tzset(void) {
     static char last[256] = "\1";
     const char *want = getenv("TZ");
@@ -273,12 +285,14 @@ void tzset(void) {
         found = *want && (read_file(path) || read_rules(want));
     }
     if (!found) strcpy(zone.name[0], "UTC");
-    if (zone.ruled || !found) {
-        tzname[0] = zone.name[0];
-        tzname[1] = zone.summer ? zone.name[1] : zone.name[0];
-        timezone = -zone.offset[0];
-        daylight = zone.summer;
-    }
+    tzname[0] = tzname[1] = "   ";
+    timezone = altzone = daylight = 0;
+    // The last of each kind that there ever was
+    for (long i = 0; i < zone.kind_count; i++) call_kind(i);
+    for (long i = 0; i < zone.count; i++) call_kind(zone.which[i]);
+    if (zone.ruled || !zone.kind_count) call_zone(0, zone.offset[0], zone.name[0]);
+    if (zone.ruled && zone.summer) call_zone(1, zone.offset[1], zone.name[1]);
+    if (!daylight) altzone = timezone;
 }
 
 // When a rule applies in a year, by the clock on the wall
@@ -351,25 +365,27 @@ struct tm *localtime_r(const time_t *t, struct tm *to) {
 
 time_t mktime(struct tm *t) {
     tzset();
+    if (t->tm_year < 0) {
+        if (t->tm_isdst < 0) t->tm_isdst = 0;
+        return -1;
+    }
     long wall = seconds_of(t), offset, other;
-    int summer, other_summer;
+    int summer;
     const char *name;
     // The offset a day before, and that of a day after: one of the two is right.
     offset_at(wall - 86400, &offset, &summer, &name);
-    offset_at(wall + 86400, &other, &other_summer, &name);
+    offset_at(wall + 86400, &other, &summer, &name);
     long out = wall - offset;
     if (offset != other) {
         long a, b;
-        int a_summer, b_summer;
-        offset_at(wall - offset, &a, &a_summer, &name);
-        offset_at(wall - other, &b, &b_summer, &name);
-        int a_fits = a == offset, b_fits = b == other;
-        if (b_fits && (!a_fits || (t->tm_isdst >= 0 && a_summer != (t->tm_isdst > 0)))) {
-            out = wall - other;
-        } else if (!a_fits && !b_fits) {
-            // The hour that is left out when summer begins
-            out = t->tm_isdst > 0 ? wall - (summer ? offset : other) : wall - offset;
-        }
+        offset_at(wall - offset, &a, &summer, &name);
+        offset_at(wall - other, &b, &summer, &name);
+        if (a != offset && b == other) out = wall - other;
+    }
+    // Who says that it is summer, or that it isn't, means the clock of then.
+    if (t->tm_isdst >= 0 && daylight) {
+        offset_at(out, &offset, &summer, &name);
+        if (summer != (t->tm_isdst > 0) || out + offset != wall) out = wall + (t->tm_isdst ? altzone : timezone);
     }
     if (!localtime_r(&out, t)) return -1;
     return out;
@@ -389,9 +405,22 @@ static const char *const long_months[] = {"January", "February", "March", "April
                                           "May", "June", "July", "August",
                                           "September", "October", "November", "December"};
 
+// A year as it is written: the hundreds, and two digits; what is before the year 0 says so in front
+static char *year_text(char *to, long year, int hundreds, int rest) {
+    long top = year / 100, two = year % 100;
+    *to = 0;
+    if (hundreds) sprintf(to, !top && two < 0 ? "-0" : "%02ld", top);
+    if (rest) sprintf(to + strlen(to), "%02ld", two < 0 ? -two : two);
+    return to;
+}
+
+#define IN(x, count) ((x) >= 0 && (x) < (count))
 char *asctime_r(const struct tm *t, char *to) {
-    sprintf(to, "%.3s %.3s%3d %.2d:%.2d:%.2d %d\n", days + t->tm_wday * 3, months + t->tm_mon * 3,
-            t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec, t->tm_year + 1900);
+    long year = t->tm_year + 1900L;
+    char last[24];
+    sprintf(to, year > 9999 || year < -999 ? "%.3s %.3s%3d %.2d:%.2d:%.2d     %s\n" : "%.3s %.3s%3d %.2d:%.2d:%.2d %s\n",
+            IN(t->tm_wday, 7) ? days + t->tm_wday * 3 : "???", IN(t->tm_mon, 12) ? months + t->tm_mon * 3 : "???", t->tm_mday, t->tm_hour, t->tm_min,
+            t->tm_sec, year_text(last, year, 1, 1));
     return to;
 }
 char *asctime(const struct tm *t) {
@@ -444,20 +473,25 @@ size_t strftime(char *to, size_t room, const char *f, const struct tm *t) {
         char fill_with = '0';
         *text = 0;
         switch (*f) {
-        case 'a': snprintf(text, sizeof text, "%.3s", long_days[t->tm_wday]); break;
-        case 'A': strcpy(text, long_days[t->tm_wday]); break;
+        case 'a': snprintf(text, sizeof text, "%.3s", IN(t->tm_wday, 7) ? long_days[t->tm_wday] : "?"); break;
+        case 'A': strcpy(text, IN(t->tm_wday, 7) ? long_days[t->tm_wday] : "?"); break;
         case 'h':
-        case 'b': snprintf(text, sizeof text, "%.3s", long_months[t->tm_mon]); break;
-        case 'B': strcpy(text, long_months[t->tm_mon]); break;
+        case 'b': snprintf(text, sizeof text, "%.3s", IN(t->tm_mon, 12) ? long_months[t->tm_mon] : "?"); break;
+        case 'B': strcpy(text, IN(t->tm_mon, 12) ? long_months[t->tm_mon] : "?"); break;
+        case '+': inner = "%a %b %e %H:%M:%S %Z %Y"; break;
+        case 'v': inner = "%e-%b-%Y"; break;
         case 'c': inner = "%a %b %e %H:%M:%S %Y"; break;
-        case 'C': x = year / 100; break;
+        case 'C': year_text(text, year, 1, 0); break;
         case 'd': x = t->tm_mday; break;
         case 'D':
         case 'x': inner = "%m/%d/%y"; break;
         case 'e': x = t->tm_mday, fill_with = ' '; break;
         case 'F': inner = "%Y-%m-%d"; break;
-        case 'g': iso_week(t, &x), x %= 100; break;
-        case 'G': iso_week(t, &x), digits = 1; break;
+        case 'g':
+        case 'G':
+            iso_week(t, &year);
+            year_text(text, year, *f == 'G', 1);
+            break;
         case 'H': x = t->tm_hour; break;
         case 'I': x = hour; break;
         case 'j': x = t->tm_yday + 1, digits = 3; break;
@@ -467,7 +501,6 @@ size_t strftime(char *to, size_t room, const char *f, const struct tm *t) {
         case 'M': x = t->tm_min; break;
         case 'n': strcpy(text, "\n"); break;
         case 'p': strcpy(text, t->tm_hour < 12 ? "AM" : "PM"); break;
-        case 'P': strcpy(text, t->tm_hour < 12 ? "am" : "pm"); break;
         case 'r': inner = "%I:%M:%S %p"; break;
         case 'R': inner = "%H:%M"; break;
         case 's': {
@@ -488,18 +521,21 @@ size_t strftime(char *to, size_t room, const char *f, const struct tm *t) {
         }
         case 'w': x = t->tm_wday, digits = 1; break;
         case 'W': x = (t->tm_yday + 7 - (t->tm_wday + 6) % 7) / 7; break;
-        case 'y': x = (year % 100 + 100) % 100; break;
-        case 'Y': snprintf(text, sizeof text, "%ld", year); break;
+        case 'y': year_text(text, year, 0, 1); break;
+        case 'Y': year_text(text, year, 1, 1); break;
         case 'z': {
-            long by = t->tm_gmtoff / 60;
+            // That of the zone now, whatever the date's own is
+            if (t->tm_isdst < 0) break;
+            long by = -(t->tm_isdst ? altzone : timezone) / 60;
             char sign = by < 0 ? '-' : '+';
             if (by < 0) by = -by;
             snprintf(text, sizeof text, "%c%02ld%02ld", sign, by / 60, by % 60);
             break;
         }
-        case 'Z': snprintf(text, sizeof text, "%s", t->tm_zone ? t->tm_zone : ""); break;
+        case 'Z': snprintf(text, sizeof text, "%s", t->tm_zone ? t->tm_zone : t->tm_isdst < 0 ? "" : tzname[t->tm_isdst != 0]); break;
         case '%': strcpy(text, "%"); break;
-        default: snprintf(text, sizeof text, "%%%c", *f); break;
+        case 0: f--; break;
+        default: text[0] = *f, text[1] = 0;
         }
         if (inner) {
             strftime(text, sizeof text, inner, t);

@@ -111,8 +111,32 @@ struct Manner {
     var said: [UInt64: Int32] = [:]
     var isDatagram: Bool { return type == SOCK_DGRAM }
 }
-/// The files that never block, though the program may think so
-var manners: [Int32: Manner] = [:]
+/// The files that never block, though the program may think so. What it thinks is kept where C has it too, which may change it
+/// or close the file: 1 that it blocks, 2 that it doesn't, and 0 of a file that isn't one of these, or is no more.
+struct Manners {
+    private var all: [Int32: Manner] = [:]
+    private var ways: UnsafeMutablePointer<UInt8>?
+    private static let most = 1 << 20
+    subscript(file: Int32) -> Manner? {
+        get {
+            guard let ways, file >= 0, file < Manners.most, ways[Int(file)] != 0 else { return nil }
+            // One that C has made of another
+            var one = all[file] ?? Manner()
+            one.blocks = ways[Int(file)] == 1
+            return one
+        }
+        set {
+            guard file >= 0, file < Manners.most, newValue != nil || ways != nil else { return }
+            if ways == nil {
+                ways = UnsafeMutablePointer(bitPattern: _native_map(0, Manners.most, 3, 0x22, -1, 0))
+                (UnsafeMutableRawPointer(__error()!) + 16).storeBytes(of: ways, as: UnsafeMutablePointer<UInt8>?.self)
+            }
+            ways![Int(file)] = newValue.map { $0.blocks ? 1 : 2 } ?? 0
+            all[file] = newValue
+        }
+    }
+}
+var manners = Manners()
 private var tries = 0
 
 /// Goes on until the call has been done, or can't be: -35 is that it would have to wait.
@@ -275,15 +299,36 @@ public func dup(_ file: Int32) -> Int32 { return fcntl(file, F_DUPFD, 0) }
     return r
 }
 public func poll(_ files: UnsafeMutablePointer<pollfd>!, _ count: nfds_t, _ timeout: Int32) -> Int32 {
-    let all = (0..<Int(count)).map { (file: files[$0].fd, events: UInt16(bitPattern: files[$0].events & 7) | (files[$0].events & 0x40 != 0 ? 1 : 0)) }
-    let until = timeout < 0 ? UInt64.max : _now(0) + UInt64(timeout) * 1_000_000
-    var came = _look(all)
-    while came.allSatisfy({ $0 == 0 }), _now(0) < until {
-        _ = _waitFiles(all, until: until)
-        came = _look(all)
+    let all = (0..<Int(count)).map { i -> (file: Int32, events: UInt16) in
+        let events = Int32(files[i].events)
+        let own = (events & toRead != 0 ? 1 : 0) | (events & toWrite != 0 ? 4 : 0) | events & 2 | (events & (toRead | POLLHUP) != 0 ? noMore : 0)
+        return (events == 0 ? -1 : files[i].fd, UInt16(own))
     }
-    for (i, one) in came.enumerated() { files[i].revents = Int16(bitPattern: one) | (one & 1 != 0 ? files[i].events & 0x40 : 0) }
-    return Int32(came.filter { $0 != 0 }.count)
+    // All is asked of each file; only what this one wants is waited for.
+    let asked = all.map { (file: $0.file, events: UInt16(noMore | 7)) }
+    let until = timeout < 0 ? UInt64.max : _now(0) + UInt64(timeout) * 1_000_000
+    while true {
+        var out: Int32 = 0, isFresh = false
+        for (i, came) in _look(asked).enumerated() {
+            let told = all[i].file < 0 ? 0 : asTold(Int32(files[i].events), Int32(came))
+            files[i].revents = Int16(told ?? 0)
+            if told == nil { isFresh = true } else if told != 0 { out += 1 }
+        }
+        if out != 0 || _now(0) >= until { return out }
+        // The kernel would say all the time that a socket that has called nobody is over.
+        if isFresh { _rest(until: min(until, _now(0) + 10_000_000)) } else { _ = _waitFiles(all, until: until) }
+    }
+}
+private let toRead: Int32 = 0xC3, toWrite: Int32 = 0x104, noMore: Int32 = 0x2000
+/// What the kernel says, as Apple's does: the end is only told to who asks for what has ended, and who is told that isn't told that
+/// it may write. Nothing: a socket that hasn't called anybody, which has nothing to say yet.
+private func asTold(_ events: Int32, _ came: Int32) -> Int32? {
+    if came & POLLNVAL != 0 { return POLLNVAL }
+    if came & 0x14 == 0x14, came & (noMore | 8) == 0 { return nil }
+    let ended = came & (noMore | 0x18) != 0, over = came & 0x18 != 0
+    let out = (ended ? events & toRead : came & 1 != 0 ? events & 0x41 : 0) | came & events & 2
+    if ended && events & (toRead | POLLHUP) != 0 || over && events & (toWrite | POLLHUP) != 0 { return out | POLLHUP }
+    return came & 4 != 0 ? out | events & toWrite : out
 }
 
 // MARK: Names and addresses
