@@ -740,6 +740,24 @@ static const uint8_t lib_C_src_sys_syscall_h[] = {
 static const uint8_t lib_Combine_Combine_swift[] = {
 #embed "../../ios/lib/Combine/Combine.swift"
 };
+static const uint8_t lib_Combine_Joins_swift[] = {
+#embed "../../ios/lib/Combine/Joins.swift"
+};
+static const uint8_t lib_Combine_OfFoundation_swift[] = {
+#embed "../../ios/lib/Combine/OfFoundation.swift"
+};
+static const uint8_t lib_Combine_Sources_swift[] = {
+#embed "../../ios/lib/Combine/Sources.swift"
+};
+static const uint8_t lib_Combine_Steps_swift[] = {
+#embed "../../ios/lib/Combine/Steps.swift"
+};
+static const uint8_t lib_Combine_Subjects_swift[] = {
+#embed "../../ios/lib/Combine/Subjects.swift"
+};
+static const uint8_t lib_Combine_Times_swift[] = {
+#embed "../../ios/lib/Combine/Times.swift"
+};
 static const uint8_t lib_CommonCrypto_CommonCrypto_swift[] = {
 #embed "../../ios/lib/CommonCrypto/CommonCrypto.swift"
 };
@@ -1358,6 +1376,9 @@ static const uint8_t modules_CoreText_Font_swift[] = {
 static const uint8_t modules_CoreText_Forms_swift[] = {
 #embed "../../ios/modules/CoreText/Forms.swift"
 };
+static const uint8_t modules_CoreText_Frames_swift[] = {
+#embed "../../ios/modules/CoreText/Frames.swift"
+};
 static const uint8_t modules_CoreText_Joined_swift[] = {
 #embed "../../ios/modules/CoreText/Joined.swift"
 };
@@ -1438,6 +1459,12 @@ static const uint8_t modules_QuartzCore_Animations_swift[] = {
 };
 static const uint8_t modules_QuartzCore_Drawing_swift[] = {
 #embed "../../ios/modules/QuartzCore/Drawing.swift"
+};
+static const uint8_t modules_QuartzCore_Emitters_swift[] = {
+#embed "../../ios/modules/QuartzCore/Emitters.swift"
+};
+static const uint8_t modules_QuartzCore_Kinds_swift[] = {
+#embed "../../ios/modules/QuartzCore/Kinds.swift"
 };
 static const uint8_t modules_QuartzCore_Layers_swift[] = {
 #embed "../../ios/modules/QuartzCore/Layers.swift"
@@ -1667,6 +1694,12 @@ static const uint8_t modules_UIKit_Accessibility_swift[] = {
 static const uint8_t modules_UIKit_Animating_swift[] = {
 #embed "../../ios/modules/UIKit/Animating.swift"
 };
+static const uint8_t modules_UIKit_Animators_swift[] = {
+#embed "../../ios/modules/UIKit/Animators.swift"
+};
+static const uint8_t modules_UIKit_Appearing_swift[] = {
+#embed "../../ios/modules/UIKit/Appearing.swift"
+};
 static const uint8_t modules_UIKit_Application_swift[] = {
 #embed "../../ios/modules/UIKit/Application.swift"
 };
@@ -1787,6 +1820,9 @@ static const uint8_t modules_UIKit_Pictures_swift[] = {
 static const uint8_t modules_UIKit_Pinching_swift[] = {
 #embed "../../ios/modules/UIKit/Pinching.swift"
 };
+static const uint8_t modules_UIKit_Pulling_swift[] = {
+#embed "../../ios/modules/UIKit/Pulling.swift"
+};
 static const uint8_t modules_UIKit_RowFingers_swift[] = {
 #embed "../../ios/modules/UIKit/RowFingers.swift"
 };
@@ -1853,6 +1889,9 @@ static const uint8_t modules_UIKit_Symbols_swift[] = {
 static const uint8_t modules_UIKit_SystemAsks_swift[] = {
 #embed "../../ios/modules/UIKit/SystemAsks.swift"
 };
+static const uint8_t modules_UIKit_SystemMore_swift[] = {
+#embed "../../ios/modules/UIKit/SystemMore.swift"
+};
 static const uint8_t modules_UIKit_Table_swift[] = {
 #embed "../../ios/modules/UIKit/Table.swift"
 };
@@ -1891,6 +1930,9 @@ static const uint8_t modules_UIKit_Ties_swift[] = {
 };
 static const uint8_t modules_UIKit_Traits_swift[] = {
 #embed "../../ios/modules/UIKit/Traits.swift"
+};
+static const uint8_t modules_UIKit_Transitions_swift[] = {
+#embed "../../ios/modules/UIKit/Transitions.swift"
 };
 static const uint8_t modules_UIKit_Turning_swift[] = {
 #embed "../../ios/modules/UIKit/Turning.swift"
@@ -2219,6 +2261,12 @@ static const struct {
     {"lib/C/src/sys/random.h", lib_C_src_sys_random_h, sizeof lib_C_src_sys_random_h},
     {"lib/C/src/sys/syscall.h", lib_C_src_sys_syscall_h, sizeof lib_C_src_sys_syscall_h},
     {"lib/Combine/Combine.swift", lib_Combine_Combine_swift, sizeof lib_Combine_Combine_swift},
+    {"lib/Combine/Joins.swift", lib_Combine_Joins_swift, sizeof lib_Combine_Joins_swift},
+    {"lib/Combine/OfFoundation.swift", lib_Combine_OfFoundation_swift, sizeof lib_Combine_OfFoundation_swift},
+    {"lib/Combine/Sources.swift", lib_Combine_Sources_swift, sizeof lib_Combine_Sources_swift},
+    {"lib/Combine/Steps.swift", lib_Combine_Steps_swift, sizeof lib_Combine_Steps_swift},
+    {"lib/Combine/Subjects.swift", lib_Combine_Subjects_swift, sizeof lib_Combine_Subjects_swift},
+    {"lib/Combine/Times.swift", lib_Combine_Times_swift, sizeof lib_Combine_Times_swift},
     {"lib/CommonCrypto/CommonCrypto.swift", lib_CommonCrypto_CommonCrypto_swift, sizeof lib_CommonCrypto_CommonCrypto_swift},
     {"lib/Crypto/Crypto.swift", lib_Crypto_Crypto_swift, sizeof lib_Crypto_Crypto_swift},
     {"lib/CryptoKit/Ciphers.swift", lib_CryptoKit_Ciphers_swift, sizeof lib_CryptoKit_Ciphers_swift},
@@ -2425,6 +2473,7 @@ static const struct {
     {"modules/CoreText/Drawing.swift", modules_CoreText_Drawing_swift, sizeof modules_CoreText_Drawing_swift},
     {"modules/CoreText/Font.swift", modules_CoreText_Font_swift, sizeof modules_CoreText_Font_swift},
     {"modules/CoreText/Forms.swift", modules_CoreText_Forms_swift, sizeof modules_CoreText_Forms_swift},
+    {"modules/CoreText/Frames.swift", modules_CoreText_Frames_swift, sizeof modules_CoreText_Frames_swift},
     {"modules/CoreText/Joined.swift", modules_CoreText_Joined_swift, sizeof modules_CoreText_Joined_swift},
     {"modules/CoreText/Letters.swift", modules_CoreText_Letters_swift, sizeof modules_CoreText_Letters_swift},
     {"modules/CoreText/Signs.swift", modules_CoreText_Signs_swift, sizeof modules_CoreText_Signs_swift},
@@ -2452,6 +2501,8 @@ static const struct {
     {"modules/PhotosUI/PhotosUI.swift", modules_PhotosUI_PhotosUI_swift, sizeof modules_PhotosUI_PhotosUI_swift},
     {"modules/QuartzCore/Animations.swift", modules_QuartzCore_Animations_swift, sizeof modules_QuartzCore_Animations_swift},
     {"modules/QuartzCore/Drawing.swift", modules_QuartzCore_Drawing_swift, sizeof modules_QuartzCore_Drawing_swift},
+    {"modules/QuartzCore/Emitters.swift", modules_QuartzCore_Emitters_swift, sizeof modules_QuartzCore_Emitters_swift},
+    {"modules/QuartzCore/Kinds.swift", modules_QuartzCore_Kinds_swift, sizeof modules_QuartzCore_Kinds_swift},
     {"modules/QuartzCore/Layers.swift", modules_QuartzCore_Layers_swift, sizeof modules_QuartzCore_Layers_swift},
     {"modules/QuartzCore/Metal.swift", modules_QuartzCore_Metal_swift, sizeof modules_QuartzCore_Metal_swift},
     {"modules/QuartzCore/Movement.swift", modules_QuartzCore_Movement_swift, sizeof modules_QuartzCore_Movement_swift},
@@ -2528,6 +2579,8 @@ static const struct {
     {"modules/Testing/Testing.swift", modules_Testing_Testing_swift, sizeof modules_Testing_Testing_swift},
     {"modules/UIKit/Accessibility.swift", modules_UIKit_Accessibility_swift, sizeof modules_UIKit_Accessibility_swift},
     {"modules/UIKit/Animating.swift", modules_UIKit_Animating_swift, sizeof modules_UIKit_Animating_swift},
+    {"modules/UIKit/Animators.swift", modules_UIKit_Animators_swift, sizeof modules_UIKit_Animators_swift},
+    {"modules/UIKit/Appearing.swift", modules_UIKit_Appearing_swift, sizeof modules_UIKit_Appearing_swift},
     {"modules/UIKit/Application.swift", modules_UIKit_Application_swift, sizeof modules_UIKit_Application_swift},
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift},
@@ -2568,6 +2621,7 @@ static const struct {
     {"modules/UIKit/Pages.swift", modules_UIKit_Pages_swift, sizeof modules_UIKit_Pages_swift},
     {"modules/UIKit/Pictures.swift", modules_UIKit_Pictures_swift, sizeof modules_UIKit_Pictures_swift},
     {"modules/UIKit/Pinching.swift", modules_UIKit_Pinching_swift, sizeof modules_UIKit_Pinching_swift},
+    {"modules/UIKit/Pulling.swift", modules_UIKit_Pulling_swift, sizeof modules_UIKit_Pulling_swift},
     {"modules/UIKit/RowFingers.swift", modules_UIKit_RowFingers_swift, sizeof modules_UIKit_RowFingers_swift},
     {"modules/UIKit/RowMenus.swift", modules_UIKit_RowMenus_swift, sizeof modules_UIKit_RowMenus_swift},
     {"modules/UIKit/RowSide.swift", modules_UIKit_RowSide_swift, sizeof modules_UIKit_RowSide_swift},
@@ -2590,6 +2644,7 @@ static const struct {
     {"modules/UIKit/SymbolWords.swift", modules_UIKit_SymbolWords_swift, sizeof modules_UIKit_SymbolWords_swift},
     {"modules/UIKit/Symbols.swift", modules_UIKit_Symbols_swift, sizeof modules_UIKit_Symbols_swift},
     {"modules/UIKit/SystemAsks.swift", modules_UIKit_SystemAsks_swift, sizeof modules_UIKit_SystemAsks_swift},
+    {"modules/UIKit/SystemMore.swift", modules_UIKit_SystemMore_swift, sizeof modules_UIKit_SystemMore_swift},
     {"modules/UIKit/Table.swift", modules_UIKit_Table_swift, sizeof modules_UIKit_Table_swift},
     {"modules/UIKit/TableChanges.swift", modules_UIKit_TableChanges_swift, sizeof modules_UIKit_TableChanges_swift},
     {"modules/UIKit/TableFar.swift", modules_UIKit_TableFar_swift, sizeof modules_UIKit_TableFar_swift},
@@ -2603,6 +2658,7 @@ static const struct {
     {"modules/UIKit/Things.swift", modules_UIKit_Things_swift, sizeof modules_UIKit_Things_swift},
     {"modules/UIKit/Ties.swift", modules_UIKit_Ties_swift, sizeof modules_UIKit_Ties_swift},
     {"modules/UIKit/Traits.swift", modules_UIKit_Traits_swift, sizeof modules_UIKit_Traits_swift},
+    {"modules/UIKit/Transitions.swift", modules_UIKit_Transitions_swift, sizeof modules_UIKit_Transitions_swift},
     {"modules/UIKit/Turning.swift", modules_UIKit_Turning_swift, sizeof modules_UIKit_Turning_swift},
     {"modules/UIKit/Updates.swift", modules_UIKit_Updates_swift, sizeof modules_UIKit_Updates_swift},
     {"modules/UIKit/Values.swift", modules_UIKit_Values_swift, sizeof modules_UIKit_Values_swift},
