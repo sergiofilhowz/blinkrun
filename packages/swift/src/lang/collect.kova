@@ -1,6 +1,8 @@
 // What each file declares. Types inside of types are declared at once, as they can be named from
 // anywhere; their other members once the type is asked for one.
 
+import std::math
+
 // A module by its name; made when it is first named.
 pub fn (w: mut Program)->module(name: u32) u32 {
     for i, m in w.modules {
@@ -1238,6 +1240,9 @@ fn (w: mut Program)->member(subject: u32, id: u32) {
 fn (w: mut Program)->declare_operator(node: u32) {
     let n: Node = w.node(node)
     if (w.node(n.b).a & MOD_INFIX) != 0 {
+        if (w.operators.get(n.a) ?? n.c) != n.c {
+            w.of_two_groups->put(n.a, true)
+        }
         w.operators->put(n.a, n.c)
     }
 }
@@ -1257,6 +1262,7 @@ fn (w: mut Program)->declare_group(node: u32) {
             side: side,
             assigns: w.field(n.c, PG_ASSIGNS) != 0,
             node: node,
+            under: 0,
         },
     )
 }
@@ -1276,6 +1282,7 @@ fn (w: mut Program)->order_groups() {
                     w.groups[i].level = w.groups[other].level + 1
                     changed = true
                 }
+                changed = w->goes_above(i, other) || changed
             }
             for k in 0..<w.p.tree.count(w.field(record, PG_LOWER)) {
                 let other: usize = w.group(w.p.tree.item(w.field(record, PG_LOWER), k))
@@ -1283,9 +1290,23 @@ fn (w: mut Program)->order_groups() {
                     w.groups[other].level = w.groups[i].level + 1
                     changed = true
                 }
+                changed = w->goes_above(other, i) || changed
             }
         }
     }
+}
+
+// Whether that is news. A group is above all that is below what it is above.
+fn (w: mut Program)->goes_above(high: usize, low: usize) bool {
+    if math::max(high, low) >= math::min(w.groups.len(), 64) {
+        return false
+    }
+    let all: u64 = w.groups[high].under | w.groups[low].under | (u64(1) << u64(low))
+    if w.groups[high].under == all {
+        return false
+    }
+    w.groups[high].under = all
+    return true
 }
 
 fn (w: Program).group(name: u32) usize {

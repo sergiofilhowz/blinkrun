@@ -1,3 +1,4 @@
+import std::math
 import text::segment
 
 // From an expression to conditions on its types.
@@ -1627,25 +1628,88 @@ fn (w: mut Program)->fold(node: u32) {
     }
     let list: List<u32> = w.p.tree.items(n.a).clone()
     var at: usize = 0
+    if list.len() > 3 {
+        w->check_order(list)
+    }
     let root: u32 = w->fold_from(list, mut at, 0)
     let r: Node = w.node(root)
     w.p.tree->put(node, Node{ kind: r.kind, at: n.at, end: n.end, a: r.a, b: r.b, c: r.c })
 }
 
+// `a < b < c`, and `a |+| b + c` where nothing says which of the two goes first
+fn (w: mut Program)->check_order(list: []u32) {
+    var open = List<u32>.new()
+    var at: usize = 1
+    for at < list.len() {
+        let op: u32 = list[at]
+        at += 1
+        let casts: bool = w.node(op).kind == Nk.OpAs || w.node(op).kind == Nk.OpIs
+        let right: usize = w.group_of(op)
+        for open.len() > 0 {
+            let last: u32 = open[open.len() - 1]
+            let left: usize = w.group_of(last)
+            if math::max(left, right) >= math::min(w.groups.len(), 64) {
+                break
+            }
+            if left == right && w.groups[left].side == 0 {
+                let name: String = w.name_of(w.groups[left].name).clone()
+                w->problem(
+                    last,
+                    "adjacent operators are in non-associative precedence group '${name}'",
+                )
+                return
+            }
+            if left == right && w.groups[left].side > 0 {
+                break
+            }
+            if (w.groups[right].under & (u64(1) << u64(left))) != 0 {
+                break
+            }
+            if left != right && (w.groups[left].under & (u64(1) << u64(right))) == 0 {
+                let one: String = w.name_of(w.groups[left].name).clone()
+                let other: String = w.name_of(w.groups[right].name).clone()
+                w->problem(
+                    last,
+                    "adjacent operators are in unordered precedence groups '${one}' and '${other}'",
+                )
+                return
+            }
+            open->pop()
+        }
+        // A type ends there, whatever follows.
+        if !casts {
+            at += 1
+            open->push(op)
+        }
+    }
+}
+
+// Where its group is, or too far if that isn't sure
+fn (w: Program).group_of(op: u32) usize {
+    let n: Node = w.node(op)
+    if n.kind == Nk.Op && w.of_two_groups.get(n.a) != null {
+        return w.groups.len()
+    }
+    return w.group(w.group_name(n))
+}
+
+fn (w: Program).group_name(n: Node) u32 {
+    match n.kind {
+        Nk.OpAssign => return W_BIG_ASSIGNMENT_PRECEDENCE
+        Nk.OpChoose => return W_BIG_TERNARY_PRECEDENCE
+        Nk.OpAs, Nk.OpIs => return W_BIG_CASTING_PRECEDENCE
+        _ => {}
+    }
+    let name: u32 = w.operators.get(n.a) ?? 0
+    if name == 0 {
+        return W_BIG_DEFAULT_PRECEDENCE
+    }
+    return name
+}
+
 // The level of an operator, twice, and one more if what follows binds to its right.
 fn (w: Program).rank_of(node: u32) [2]u32 {
-    let n: Node = w.node(node)
-    var name: u32 = 0
-    match n.kind {
-        Nk.OpAssign => name = W_BIG_ASSIGNMENT_PRECEDENCE
-        Nk.OpChoose => name = W_BIG_TERNARY_PRECEDENCE
-        Nk.OpAs, Nk.OpIs => name = W_BIG_CASTING_PRECEDENCE
-        _ => name = w.operators.get(n.a) ?? W_BIG_DEFAULT_PRECEDENCE
-    }
-    if name == 0 {
-        name = W_BIG_DEFAULT_PRECEDENCE
-    }
-    let g: usize = w.group(name)
+    let g: usize = w.group(w.group_name(w.node(node)))
     if g >= w.groups.len() {
         return [1, 0]
     }

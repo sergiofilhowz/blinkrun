@@ -483,6 +483,8 @@ pub struct Program {
     // `$n.T` of such a name: which protocol asks
     askers: Map<u32, u32>,
     operators: Map<u32, u32>,
+    // Operators that two modules have in different groups
+    of_two_groups: Map<u32, bool>,
     // Whether a type has a `??` of its own
     own_coalesce: bool,
     // Whether an operator of that name may give a function
@@ -666,6 +668,8 @@ pub struct Precedence {
     pub side: i8,
     pub assigns: bool,
     pub node: u32,
+    // The groups below it, by place, of the first 64
+    pub under: u64,
 }
 
 pub fn Program.new(config: own Config, atoms: own Atoms) Program {
@@ -704,6 +708,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         answered_in: Map<Asked, u32>.new(),
         askers: Map<u32, u32>.new(),
         operators: Map<u32, u32>.new(),
+        of_two_groups: Map<u32, bool>.new(),
         own_coalesce: false,
         gives_functions: Map<u32, bool>.new(),
         groups: List<Precedence>.new(),
