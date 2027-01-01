@@ -1,0 +1,16 @@
+7 8 [7] Optional((7, 1)) Int 9
+x x3 x
+x String true
+3 3 [2, 4] [1, 2]
+3 Optional(3)
+[5] ["5"]
+Optional(1.5) 2.5
+true false
+b
+15
+a true
+b true
+["a", "b"]
+2 xy
+true 4
+exit 0

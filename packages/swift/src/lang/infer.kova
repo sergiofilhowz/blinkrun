@@ -78,6 +78,7 @@ fn (w: mut Program)->learn_from(node: u32, c: Con, body: u32, names: []u32, open
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     var inner = List<u32>.new()
     for v in open {
         let made: u32 = w->new_var(node)

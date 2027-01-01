@@ -1579,7 +1579,7 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
     m->push_frame(key.decl, m.w->generics_of(key.decl), pack, key.type)
     m.frames[0].inst = id
     m.node = d.node
-    let seen: u32 = m->type_of_decl(key.decl, key.pack, any)
+    let seen: u32 = m->type_by_any(key.decl, key.pack, any)
     let real: u32 = m->type_of_decl(key.decl, pack, key.type)
     var result: u32 = seen
     if d.kind != lang::Dk.Var {
@@ -1976,7 +1976,7 @@ pub const SORT_C_ENUM: u32 = 8
 
 pub const SORT_C_TEXT: u32 = 9
 
-fn (m: Maker).sort_of(type: u32) u32 {
+pub fn (m: Maker).sort_of(type: u32) u32 {
     match m.kind_of(type) {
         lang::Kd.Tuple => return 4
         lang::Kd.Meta => return 5

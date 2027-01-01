@@ -500,6 +500,7 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         return 0
     }
     var ctx: u32 = w.s.ctx
+    var place: u32 = w.place_in(ctx)
     var inner = true
     // The type that a protocol asks for
     var asked: u32 = 0
@@ -569,12 +570,13 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
             }
             inner = false
         } else {
-            let found: u32 = w.visible_type(w.nested.get(pair(ctx, name)) ?? 0, file)
+            let found: u32 = w.type_inside(ctx, name, file, place)
             if found != 0 {
                 w.s.choices->push(Choice{ decl: found, base: 0, how: HOW_PLAIN })
                 return 0
             }
         }
+        place = w.place_around(ctx, place)
         ctx = d.parent
     }
     if asked != 0 {

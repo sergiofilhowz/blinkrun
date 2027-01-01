@@ -160,6 +160,7 @@ fn (w: mut Program)->solve_once(node: u32, to: u32, scope: u32, backward: mut bo
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     let type: u32 = w->visit(node)
     if to != 0 {
         w->convert(type, w->open_hidden(to), node)
@@ -182,6 +183,7 @@ fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     let type: u32 = w->visit(node)
     let holes: bool = w.open_holes
     w.open_holes = true
@@ -200,6 +202,7 @@ fn (w: mut Program)->solve_open(node: u32, to: u32, open: []u32, scope: u32) u32
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     let type: u32 = w->visit(node)
     for v in open {
         let made: u32 = w->new_var(node)
@@ -223,6 +226,7 @@ fn (w: mut Program)->solve_over(node: u32, wanted: u32, scope: u32) u32 {
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     let type: u32 = w->visit(node)
     if !w.is_wide(wanted) && w.types.has(type, HAS_VAR) {
         let element: u32 = w.types->make(Kd.Member, type, [W_BIG_ELEMENT])
@@ -278,6 +282,7 @@ fn (w: mut Program)->solve_given_once(node: u32, to: u32, scope: u32) bool {
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     let type: u32 = w->visit(node)
     let into: u32 = w->open_hidden(to)
     w->add(Program.plain(Ck.Give, type, into, 0, 0, node))
@@ -338,6 +343,7 @@ fn (w: mut Program)->fit_result(node: u32, type: u32, to: u32) u32 {
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = saved.scope
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     w->convert(type, w->open_hidden(to), node)
     let out: u32 = w->finish(node, type)
     w->leave(own saved)
@@ -523,6 +529,7 @@ fn (w: mut Program)->texts(n: Note) {
         let saved: Solver = mem::replace(mut w.s, own from)
         w.s.scope = n.b
         w.s.ctx = saved.ctx
+        w.s.place = saved.place
         let call: u32 = w->arguments_of(part, p.a, 0)
         let f: u32 = w->result_of(Ck.Member, holder, W_APPEND_INTERPOLATION, call + 1, part)
         let out: u32 = w->result_of(Ck.Apply, f, call, 0, part)
@@ -545,6 +552,7 @@ fn (w: mut Program)->call_known(
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     w.s.scope = saved.scope
     var nodes = List<u32>.new()
     for _ in types {
@@ -617,6 +625,7 @@ fn (w: mut Program)->check_inside(
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     var f = Frame{
         result: result,
         found: 0,
@@ -886,7 +895,10 @@ fn (w: mut Program)->hoist(list: u32, scope: u32) u32 {
         match w.node(node).kind {
             Nk.Function => functions = true
             Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias => {
-                w->declare_local(node)
+                let first: Node = w.node(w.p.tree.item(list, 0))
+                let last: Node = w.node(w.p.tree.item(list, w.p.tree.count(list) - 1))
+                let id: u32 = w->declare_local(node)
+                w.beside->put(id, pair(first.at, last.end))
             }
             _ => {}
         }
@@ -931,6 +943,14 @@ fn (w: mut Program)->declare_local(node: u32) u32 {
 
 // Checks one statement; the scope for what follows it.
 fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
+    let before: u32 = w.s.place
+    w.s.place = w.node(node).at
+    let out: u32 = w->statement_here(node, scope, mut f)
+    w.s.place = before
+    return out
+}
+
+fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
     let n: Node = w.node(node)
     match n.kind {
         Nk.NilLiteral => {
@@ -1652,6 +1672,7 @@ fn (w: mut Program)->case_named(n: Node, type: u32) [2]u32 {
         let from: Solver = Solver.new(u32(w.vars.len()))
         let saved: Solver = mem::replace(mut w.s, own from)
         w.s.ctx = saved.ctx
+        w.s.place = saved.place
         let of: u32 = w->as_written_type(n.a)
         w->leave(own saved)
         if (
@@ -1704,6 +1725,7 @@ fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     let given: u32 = w->visit(node)
     let head: u32 = w->head(given)
     if (
@@ -1801,6 +1823,7 @@ pub fn (w: mut Program)->check(decl: u32) {
 
 fn (w: mut Program)->begin_body(decl: u32) {
     w.s.ctx = decl
+    w.s.place = 0
     w.env = w->generics_of(decl)
 }
 

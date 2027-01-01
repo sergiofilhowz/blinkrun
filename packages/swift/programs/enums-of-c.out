@@ -1,0 +1,19 @@
+__C.NSComparisonResult(rawValue: -1) NSComparisonResult [__C.NSComparisonResult] NSComparisonResult
+__C.NSComparisonResult
+[__C.NSComparisonResult] Optional(__C.NSComparisonResult)
+NSComparisonResult(rawValue: 0) Optional(__C.NSComparisonResult)
+[__C.NSComparisonResult] Optional(__C.NSComparisonResult) (__C.NSComparisonResult, 1)
+- __C.NSComparisonResult
+0
+Foundation.Calendar.Component.day day [Foundation.Calendar.Component.day] __C.NSSearchPathDirectory(rawValue: 9)
+NSComparisonResult(rawValue: 0) NSComparisonResult Optional(__C.NSComparisonResult)
+NSComparisonResult(rawValue: 0) __C.NSComparisonResult(rawValue: 0) NSComparisonResult(rawValue: 0) NSComparisonResult __C.NSComparisonResult NSComparisonResult
+NSComparisonResult
+__C.NSComparisonResult
+
+- x: __C.NSComparisonResult
+▿ 1 element
+  - __C.NSComparisonResult
+▿ Optional(__C.NSComparisonResult)
+  - some: __C.NSComparisonResult
+exit 0

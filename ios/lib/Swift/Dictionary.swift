@@ -440,9 +440,9 @@ extension Dictionary: CustomStringConvertible, CustomDebugStringConvertible {
         for (key, value) in self {
             if begun { out.append(", ") }
             begun = true
-            _debugPrint(key, &out)
+            _debugPrintAny(key, &out)
             out.append(": ")
-            _debugPrint(value, &out)
+            _debugPrintAny(value, &out)
         }
         out.append("]")
         return out

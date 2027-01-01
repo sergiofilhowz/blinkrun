@@ -63,8 +63,23 @@ func readLine(strippingNewline: Bool = true) -> String? {
     return out
 }
 
-func _print<T>(_ value: T, _ out: inout String) { _printAny(value, &out) }
-func _debugPrint<T>(_ value: T, _ out: inout String) { _debugPrintAny(value, &out) }
+func _print<T>(_ value: T, _ out: inout String) {
+    _printAny(value, &out)
+    if _sort(value) == 8, !(value is any CustomStringConvertible) { _rawOfC(value, &out) }
+}
+func _debugPrint<T>(_ value: T, _ out: inout String) {
+    _debugPrintAny(value, &out)
+    if _sort(value) == 8, !(value is any CustomDebugStringConvertible), !(value is any CustomStringConvertible) { _rawOfC(value, &out) }
+}
+// What an enum of C says of itself where its type is known, and not only that it is an `Any`
+func _rawOfC(_ value: Any, _ out: inout String) {
+    guard let raw = (value as? any RawRepresentable)?.rawValue else { return }
+    out.append("(rawValue: ")
+    _debugPrintAny(raw, &out)
+    out.append(")")
+}
+// What `_reflectKind` is for all values of the type
+@_native("sort") func _sort<T>(_ value: T) -> Int
 
 func _printAny(_ value: Any, _ out: inout String) {
     let kind = _reflectKind(value)
@@ -339,7 +354,7 @@ struct _Dump {
         if let one = value as? any TextOutputStreamable { one.write(to: &out); return }
         switch mirror.displayStyle {
         case .struct, .class: out.append(_typeName(mirror.subjectType, true))
-        case .enum: out.append(_typeName(mirror.subjectType, true) + "." + _reflectCase(value))
+        case .enum: out.append(_typeName(mirror.subjectType, true) + (_reflectKind(value) == 8 ? "" : "." + _reflectCase(value)))
         default: _debugPrintAny(value, &out)
         }
     }

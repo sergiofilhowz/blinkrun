@@ -19,7 +19,11 @@
         let view = view, ours = Set(placed.map(ObjectIdentifier.init))
         for v in hosted where v.superview === view && !ours.contains(ObjectIdentifier(v)) { v.layer.isWrittenAbove = false; v.removeFromSuperview() }
         let now = view.subviews.filter { ours.contains(ObjectIdentifier($0)) }
-        if now.count != placed.count || !zip(now, placed).allSatisfy({ $0 === $1 }) { for v in placed { view.addSubview(v) } }
+        if now.count != placed.count || !zip(now, placed).allSatisfy({ $0 === $1 }) {
+            // What was here and isn't any more was taken out by the app: it stays out until the app puts it back.
+            let out = Set(hosted.filter { $0.superview !== view }.map(ObjectIdentifier.init)), here = placed.filter { !out.contains(ObjectIdentifier($0)) }
+            if now.count != here.count || !zip(now, here).allSatisfy({ $0 === $1 }) { for v in here { view.addSubview(v) } }
+        }
         hosted = placed
     }
 }
