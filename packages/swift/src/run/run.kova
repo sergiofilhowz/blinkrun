@@ -1216,7 +1216,12 @@ fn (r: mut Runner)->trace() String {
             place = r.text_of_place(node)
         }
         let id: u32 = r.made[k].id
-        let line = "    in ${shortened(r->name_of(id))}  ${place}\n"
+        let name: String = shortened(r->name_of(id))
+        if name.starts_with("main()") && !place.contains(":") {
+            // What starts a program is nobody's line.
+            continue
+        }
+        let line = "    in ${name}  ${place}\n"
         count += 1
         if count <= SHOWN_NEAR {
             out->append(line)

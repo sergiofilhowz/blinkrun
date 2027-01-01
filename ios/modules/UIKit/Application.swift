@@ -117,6 +117,7 @@ extension UIApplicationDelegate {
     fileprivate var opened_: UIWindow?
     /// SwiftUI's scene hears of it here.
     @_spi(Modules) public var stateChanged: (() -> Void)?
+    private var leaves = false
     open internal(set) var connectedScenes: Set<UIScene> = []
     open var openSessions: Set<UISceneSession> { Set(connectedScenes.map(\.session)) }
     open var applicationState = State.active, isIdleTimerDisabled = false, applicationIconBadgeNumber = 0
@@ -185,9 +186,11 @@ extension UIWindowSceneDelegate { public var window: UIWindow? { get { nil } set
 // MARK: Opening an app
 
 extension UIApplication {
-    /// Leaves the app for the home screen, or comes back to it, by way of a state in between.
+    /// Leaves the app for the home screen, or comes back to it, by way of a state in between: that lasts as long as the app takes to
+    /// shrink or to grow.
     func go(away: Bool) {
-        guard (applicationState == .background) != away, let scene = connectedScenes.first as? UIWindowScene else { return }
+        guard leaves != away, let scene = connectedScenes.first as? UIWindowScene else { return }
+        leaves = away
         // An app with scenes hears of it by its scenes.
         let alone = opened_ == nil ? delegate : nil
         func step(_ state: State, _ stage: UIScene.ActivationState, _ n: Notification.Name, _ m: Notification.Name) {
@@ -196,16 +199,22 @@ extension UIApplication {
             NotificationCenter.default.post(name: n, object: self)
             stateChanged?()
         }
-        if away {
+        if away, applicationState == .active {
             scene.delegate?.sceneWillResignActive(scene); alone?.applicationWillResignActive(self)
             step(.inactive, .foregroundInactive, Self.willResignActiveNotification, UIScene.willDeactivateNotification)
-            scene.delegate?.sceneDidEnterBackground(scene); alone?.applicationDidEnterBackground(self)
-            step(.background, .background, Self.didEnterBackgroundNotification, UIScene.didEnterBackgroundNotification)
-        } else {
+        } else if !away, applicationState == .background {
             scene.delegate?.sceneWillEnterForeground(scene); alone?.applicationWillEnterForeground(self)
             step(.inactive, .foregroundInactive, Self.willEnterForegroundNotification, UIScene.willEnterForegroundNotification)
-            scene.delegate?.sceneDidBecomeActive(scene); alone?.applicationDidBecomeActive(self)
-            step(.active, .foregroundActive, Self.didBecomeActiveNotification, UIScene.didActivateNotification)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
+            guard leaves == away, applicationState == .inactive else { return }
+            if away {
+                scene.delegate?.sceneDidEnterBackground(scene); alone?.applicationDidEnterBackground(self)
+                step(.background, .background, Self.didEnterBackgroundNotification, UIScene.didEnterBackgroundNotification)
+            } else {
+                scene.delegate?.sceneDidBecomeActive(scene); alone?.applicationDidBecomeActive(self)
+                step(.active, .foregroundActive, Self.didBecomeActiveNotification, UIScene.didActivateNotification)
+            }
         }
     }
     /// Opens the app: its delegate hears of it, its scene gets the window that `window` makes, and it goes on for as long as the

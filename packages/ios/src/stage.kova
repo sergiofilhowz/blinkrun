@@ -70,13 +70,22 @@ fn (o: Order).read_app(io: std::Io) project::Plan!Failure {
     return plan
 }
 
-// Waits for whoever else writes the folder.
+// Waits for whoever else writes the folder, and says where its app is, if it has one open.
 fn take_folder(folder: String, io: std::Io) !Failure {
     try make_folder(folder, io)
     if !workers::keep_file("${folder}/lock", false) {
-        try say("waiting for the `blinkrun ios` that writes ${folder}\n", io)
+        let at: String!Failure = read_whole("${folder}/address", io)
+        if at.error == null && at != "" {
+            try say(
+                "the app is already open at ${at}: waiting for that `blinkrun ios run` to end\n",
+                io,
+            )
+        } else {
+            try say("waiting for the `blinkrun ios` that writes ${folder}\n", io)
+        }
         if !workers::keep_file("${folder}/lock", true) {}
     }
+    try write_whole("${folder}/address", "".bytes(), io)
 }
 
 fn make_home(home: String, io: std::Io) !Failure {
@@ -280,7 +289,9 @@ pub fn (o: Order).run_live(io: std::Io) u8!Failure {
     if end != null {
         host = o.listen[..<end].clone()
     }
-    try say("${plan.product} is open at http://${host}:${door.port()}\n", io)
+    let address: String = "http://${host}:${door.port()}"
+    try write_whole("${folder}/address", address.bytes(), io)
+    try say("${plan.product} is open at ${address}\n", io)
     let shown = std::Channel<live::Shown>.new(4)
     let spares = std::Channel<gfx::Surface>.new(4)
     let page = Page{ shown: own shown.sender, spares: own spares.receiver, owed: false }
