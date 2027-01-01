@@ -1,5 +1,6 @@
 import swiftc::code
 import swiftc::raw
+import text::date
 
 // What the C library is built on: the kernel's calls, memory, and functions on numbers.
 
@@ -54,6 +55,36 @@ c fn native_math(what: u64, a: u64, b: u64, d: u64) u64 {
     return raw::math_of(what, a, b, d)
 }
 
+// As much of it as there is room for, and how long it is
+fn handed(bytes: []u8, to: u64, room: u64) u64 {
+    if u64(bytes.len()) <= room {
+        raw::put(to, bytes)
+    }
+    return u64(bytes.len())
+}
+
+// Of the time zones that are in this program: 0 is one by its name, as a file of the tz database,
+// or nothing; 1 all names, a line each; 2 the database's version.
+pub fn zone_part(what: u64, name: String, to: u64, room: u64) u64 {
+    if what == 1 {
+        return handed(date::zone_names().join("\n").bytes(), to, room)
+    }
+    if what == 2 {
+        return handed(date::zones_version().bytes(), to, room)
+    }
+    let file: ?List<u8> = date::zone_file(name)
+    if file == null {
+        return 0
+    }
+    return handed(file, to, room)
+}
+
+c fn native_zone(what: u64, name: u64, count: u64, to: u64, room: u64) u64 {
+    var bytes = List<u8>.new()
+    raw::take(name, count, mut bytes)
+    return zone_part(what, String.from(own bytes), to, room)
+}
+
 // Where there is nothing but the one stack
 c fn native_current(_: u64) u64 {
     return 1
@@ -70,6 +101,7 @@ pub fn natives() List<Native> {
     out->push(Native{ name: "strlen", at: raw::at1(native_length) })
     out->push(Native{ name: "__native_parse", at: raw::at3(native_parse) })
     out->push(Native{ name: "__native_math", at: raw::at4(native_math) })
+    out->push(Native{ name: "__native_zone", at: raw::at5(native_zone) })
     out->push(Native{ name: "__native_current", at: raw::at1(native_current) })
     return out
 }

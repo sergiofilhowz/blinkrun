@@ -476,7 +476,7 @@ extension Looks {
         for s in [CGSize(width: 11, height: 1.667), CGSize(width: 1.667, height: 11)] { list.fill(capsule(CGRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height)), .color(CGColor(gray: 1, alpha: 1))) }
     }
     /// A ring, and a filled one with a check where the row is chosen.
-    static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, _ t: UITraitCollection) {
+    @_spi(Modules) public static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, _ t: UITraitCollection) {
         let name = on ? "checkmark.circle.fill" : "circle", look = Symbol.Look(size: 17, scale: .large), s = Symbol(name), size = s.size(look)
         // The check is white, and no hole in the disc.
         if on { list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 9, y: p.y - 9, width: 18, height: 18), transform: nil)), .color(CGColor(gray: 1, alpha: 1))) }

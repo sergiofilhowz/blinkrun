@@ -231,6 +231,7 @@ extension CTTypesetter {
         guard start < u.count else { return 0 }
         var wide = [CGFloat](repeating: 0, count: u.count - start)
         for r in CTLine(text.attributedSubstring(from: NSRange(location: start, length: u.count - start))).runs { for (i, k) in r.indices.enumerated() where k < wide.count { wide[k] += r.advances[i] } }
+        let may = byLetter ? [] : Breaks.all(u)
         var pen: CGFloat = 0, i = start, spot = start
         while i < u.count {
             let c = u[i]
@@ -238,7 +239,7 @@ extension CTTypesetter {
             pen += wide[i - start]
             if c != 0x20, pen > CGFloat(width) + 0.001 { break }
             i += 1
-            if i < u.count, !byLetter, Breaks.may(u, i) { spot = i }
+            if i < u.count, !byLetter, may[i] { spot = i }
         }
         if i == u.count || byLetter || spot == start { spot = i }
         while spot > start, spot < u.count, wide[spot - start] == 0, u[spot] != 0x20 { spot -= 1 }

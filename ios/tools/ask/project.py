@@ -1,0 +1,390 @@
+"""Reads questions and makes an Xcode project of them: of many, each in modules of its own, for Apple's tools, or of a single one for
+ours. It runs on both machines, so it keeps to Python 3.9."""
+import json, os, re, shutil
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized"}
+SIZES = {"XS": "XS", "S": "S", "M": "M", "L": "L", "XL": "XL", "XXL": "XXL", "XXXL": "XXXL", "AX1": "AccessibilityM", "AX2": "AccessibilityL",
+         "AX3": "AccessibilityXL", "AX4": "AccessibilityXXL", "AX5": "AccessibilityXXXL"}
+NOT_SOURCES = {"Ask.swift", "Tests.swift", "UITests.swift", "Resources", "Packages", "Project", "Info.plist", "settings.txt", "ready", "help.txt",
+               "answer", "ours", "diff"}
+
+
+class Wrong(Exception):
+    """The question isn't one yet; says why."""
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def write(path, text):
+    """Only when it's another: what is the same needn't be built again."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if not os.path.exists(path) or read(path) != text:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+def split(s):
+    """At the commas that aren't in brackets."""
+    parts, depth = [""], 0
+    for c in s:
+        depth += (c == "(") - (c == ")")
+        if c == "," and depth == 0:
+            parts.append("")
+        else:
+            parts[-1] += c
+    return [p.strip() for p in parts if p.strip()]
+
+
+class Question:
+    def __init__(self, folder):
+        self.folder, self.name = folder, os.path.basename(os.path.normpath(folder))
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", self.name):
+            raise Wrong("a question's name has letters, digits and hyphens only, and begins with a letter: " + self.name)
+        self.module = "Q_" + self.name.replace("-", "_")
+        self.bundle = "dev.blinkrun.ask." + self.name
+        self.about, self.settings = "", {}
+        self.project = os.path.join(folder, "Project")
+        main = os.path.join(folder, "Question.swift")
+        if os.path.isdir(self.project):
+            if os.path.exists(os.path.join(folder, "settings.txt")):
+                self.take(read(os.path.join(folder, "settings.txt")).splitlines())
+            if "project" not in self.settings or "scheme" not in self.settings:
+                raise Wrong("settings.txt has to say project: and scheme:")
+            self.kind, self.cases, self.answers, self.shows = "project", [], False, False
+            return
+        self.project = None
+        if not os.path.exists(main):
+            raise Wrong("there is no Question.swift")
+        head = []
+        for line in read(main).splitlines():
+            if not line.startswith("//"):
+                break
+            head.append(line.lstrip("/").strip())
+        self.take(head)
+        self.sources = sorted(f for f in os.listdir(folder) if f not in NOT_SOURCES and not f.startswith("."))
+        for f in self.sources:
+            if os.path.isdir(os.path.join(folder, f)) or not f.endswith((".swift", ".m", ".mm", ".h", ".c", ".cpp", ".metal")):
+                raise Wrong(f + ": sources lie beside Question.swift, all else belongs into Resources/ or Packages/")
+        code = "\n".join(re.sub(r"(?m)^\s*//.*$", "", read(os.path.join(folder, f))) for f in self.sources if f.endswith(".swift"))
+        self.answers = bool(re.search(r"(?m)^\s*(?:@\w+\s+)*func\s+question\s*\(", code))
+        if re.search(r"(?m)^\s*@(main|UIApplicationMain)\b", code):
+            self.kind, self.answers = "app", False
+        elif re.search(r"\bstruct\s+Question\s*:[^{]*\bView\b", code):
+            self.kind = "view"
+        elif re.search(r"\bclass\s+Question\s*:\s*UI\w*Controller\b|\bclass\s+Question\s*:", code):
+            self.kind = "controller"
+        elif self.answers:
+            self.kind = "func"
+        else:
+            raise Wrong("Question.swift has neither struct Question: View, class Question: UIViewController, func question() nor @main")
+        self.shows = self.kind != "func"
+        self.has = {k: os.path.exists(os.path.join(folder, k + ".swift")) for k in ("Ask", "Tests", "UITests")}
+        if self.has["Ask"] and not re.search(r"\bfunc\s+ask\s*\(", read(os.path.join(folder, "Ask.swift"))):
+            raise Wrong("Ask.swift has no func ask(_ app: XCUIApplication, _ answer: Answer) throws")
+        self.cases = []
+        for one in split(self.settings.get("cases", "")) or ["answer"]:
+            m = re.fullmatch(r"([A-Za-z0-9_-]+)\s*(?:\((.*)\))?", one)
+            if not m:
+                raise Wrong("a case's name has letters, digits, - and _ only: " + one)
+            own = dict(self.settings)
+            for s in split(m.group(2) or ""):
+                k, _, v = s.partition("=")
+                own[k.strip()] = v.strip() or "yes"
+            self.cases.append((m.group(1), own))
+        if len({n.lower() for n, _ in self.cases}) < len(self.cases):
+            raise Wrong("two cases have the same name")
+        for _, s in self.cases:
+            self.arguments(s), float(s.get("settle", 1.5)), float(s.get("limit", 60))
+        self.packages = []
+        at = os.path.join(folder, "Packages")
+        for p in sorted(os.listdir(at)) if os.path.isdir(at) else []:
+            if not os.path.exists(os.path.join(at, p, "Package.swift")):
+                raise Wrong("Packages/%s has no Package.swift" % p)
+            text = read(os.path.join(at, p, "Package.swift"))
+            self.packages.append((p, re.findall(r"\.library\(\s*name:\s*\"([^\"]+)\"", text), re.findall(r"\.\w*[tT]arget\(\s*name:\s*\"([^\"]+)\"", text)))
+
+    def take(self, lines):
+        for line in lines:
+            m = re.match(r"([a-z]+)(?::\s*(.*))?$", line)
+            if m and m.group(1) in KEYS:
+                v = re.split(r"\s{3,}", m.group(2) or "yes")[0].strip()
+                if v not in ("no", ""):
+                    self.settings[m.group(1)] = v
+            elif line and not self.about:
+                self.about = line.lstrip("# ")
+
+    def arguments(self, s):
+        all = []
+        place = s.get("locale", "en_US")
+        all += ["-AppleLanguages", "(%s)" % place.replace("_", "-"), "-AppleLocale", place]
+        if "text" in s:
+            if s["text"] not in SIZES:
+                raise Wrong("text: is one of " + " ".join(SIZES))
+            all += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + SIZES[s["text"]]]
+        return all + s.get("args", "").split()
+
+    def names(self):
+        """What can't be there twice in one project."""
+        return {n.lower() for p, products, targets in self.packages for n in [p] + products + targets} if not self.project else set()
+
+    def seconds(self):
+        """How long it will take at Apple's, more or less."""
+        if self.project:
+            return float(self.settings.get("limit", 240))
+        return 6 + len(self.cases) * (9 if self.shows or self.has["Ask"] else 6) + 15 * self.has["Tests"] + 25 * self.has["UITests"]
+
+
+def swift(s):
+    return json.dumps(s, ensure_ascii=False).replace("\\/", "/")
+
+
+def asking(q, case, s):
+    parts = ["question: " + swift(q.name), "bundle: " + swift(q.bundle), "name: " + swift(case), "arguments: [%s]" % ", ".join(map(swift, q.arguments(s)))]
+    if "dark" in s:
+        parts.append("dark: true")
+    if "turn" in s:
+        parts.append("turn: " + swift(s["turn"]))
+    parts += ["settle: %s" % float(s.get("settle", 1.5 if q.shows else 0.3)), "limit: %s" % float(s.get("limit", 60))]
+    if q.answers:
+        parts.append("answers: true")
+    if not q.shows:
+        parts.append("shows: false")
+    return "Asking(%s)" % ", ".join(parts)
+
+
+MAINS = {
+    "view": """import SwiftUI
+
+@main struct AskedApp: App {
+    init() {%s}
+    var body: some Scene { WindowGroup { Question() } }
+}
+""",
+    "controller": """import UIKit
+
+@main final class AskedApp: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        #if BLINKRUN_IOS
+        window = UIWindow(frame: UIScreen.main.bounds)
+        window!.rootViewController = ROOT
+        window!.makeKeyAndVisible()
+        #endif
+        %s
+        return true
+    }
+    #if !BLINKRUN_IOS
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let c = UISceneConfiguration(name: nil, sessionRole: session.role)
+        c.delegateClass = AskedScene.self
+        return c
+    }
+    #endif
+}
+#if !BLINKRUN_IOS
+final class AskedScene: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let w = UIWindow(windowScene: scene)
+        w.rootViewController = ROOT
+        window = w
+        w.makeKeyAndVisible()
+    }
+}
+#endif
+""",
+}
+RUN = " Ask.run { Ask.tell(try await question()) } "
+
+COMMON = {"CODE_SIGNING_ALLOWED": "NO", "CURRENT_PROJECT_VERSION": "1", "MARKETING_VERSION": "1.0", "GENERATE_INFOPLIST_FILE": "YES",
+          "IPHONEOS_DEPLOYMENT_TARGET": "26.0", "PRODUCT_NAME": "$(TARGET_NAME)", "SDKROOT": "iphoneos", "TARGETED_DEVICE_FAMILY": "1",
+          "ONLY_ACTIVE_ARCH": "YES", "SWIFT_OPTIMIZATION_LEVEL": "-Onone", "ENABLE_TESTABILITY": "YES", "ENABLE_DEBUG_DYLIB": "NO",
+          "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG", "DEBUG_INFORMATION_FORMAT": "dwarf", "ENABLE_USER_SCRIPT_SANDBOXING": "NO"}
+
+
+class Project:
+    """An Xcode project, written in the words that both readers know."""
+
+    def __init__(self, root, name):
+        self.root, self.name, self.objects, self.count = root, name, {}, 0
+        self.targets, self.groups, self.products, self.packages, self.tests = [], [], [], [], []
+
+    def add(self, isa, **keys):
+        self.count += 1
+        id = "A%023X" % self.count
+        self.objects[id] = dict(isa=isa, **keys)
+        return id
+
+    def configurations(self, settings):
+        one = self.add("XCBuildConfiguration", buildSettings=settings, name="Debug")
+        return self.add("XCConfigurationList", buildConfigurations=[one], defaultConfigurationIsVisible="0", defaultConfigurationName="Debug")
+
+    def target(self, name, kind, folder, settings, libraries=(), products=(), needs=()):
+        types = {"app": ("com.apple.product-type.application", "wrapper.application", name + ".app"),
+                 "unit": ("com.apple.product-type.bundle.unit-test", "wrapper.cfbundle", name + ".xctest"),
+                 "ui": ("com.apple.product-type.bundle.ui-testing", "wrapper.cfbundle", name + ".xctest"),
+                 "library": ("com.apple.product-type.library.static", "archive.ar", "lib%s.a" % name)}[kind]
+        group = self.add("PBXFileSystemSynchronizedRootGroup", path=folder, sourceTree="<group>")
+        product = self.add("PBXFileReference", explicitFileType=types[1], includeInIndex="0", path=types[2], sourceTree="BUILT_PRODUCTS_DIR")
+        self.groups.append(group)
+        self.products.append(product)
+        linked = [self.add("PBXBuildFile", fileRef=self.objects[l]["productReference"]) for l in libraries]
+        made = []
+        for p in products:
+            d = self.add("XCSwiftPackageProductDependency", productName=p)
+            made.append(d)
+            linked.append(self.add("PBXBuildFile", productRef=d))
+        phases = [self.add("PBXSourcesBuildPhase", buildActionMask="2147483647", files=[], runOnlyForDeploymentPostprocessing="0"),
+                  self.add("PBXFrameworksBuildPhase", buildActionMask="2147483647", files=linked, runOnlyForDeploymentPostprocessing="0")]
+        if kind != "library":
+            phases.append(self.add("PBXResourcesBuildPhase", buildActionMask="2147483647", files=[], runOnlyForDeploymentPostprocessing="0"))
+        depends = []
+        for other in list(libraries) + list(needs):
+            proxy = self.add("PBXContainerItemProxy", containerPortal="PROJECT", proxyType="1", remoteGlobalIDString=other, remoteInfo=self.objects[other]["name"])
+            depends.append(self.add("PBXTargetDependency", target=other, targetProxy=proxy))
+        id = self.add("PBXNativeTarget", buildConfigurationList=self.configurations(settings), buildPhases=phases, buildRules=[], dependencies=depends,
+                      fileSystemSynchronizedGroups=[group], name=name, packageProductDependencies=made, productName=name, productReference=product,
+                      productType=types[0])
+        self.targets.append(id)
+        if kind in ("unit", "ui"):
+            self.tests.append(id)
+        return id
+
+    def save(self):
+        products = self.add("PBXGroup", children=self.products, name="Products", sourceTree="<group>")
+        main = self.add("PBXGroup", children=self.groups + [products], sourceTree="<group>")
+        references = [self.add("XCLocalSwiftPackageReference", relativePath=p) for p in self.packages]
+        tested = {t: {"TestTargetID": self.objects[self.objects[t]["dependencies"][-1]]["target"]} for t in self.tests if self.objects[t].get("dependencies")
+                  and self.objects[self.objects[self.objects[t]["dependencies"][-1]]["target"]]["productType"].endswith("application")}
+        root = self.add("PBXProject", attributes={"BuildIndependentTargetsInParallel": "1", "LastUpgradeCheck": "2700", "TargetAttributes": tested},
+                        buildConfigurationList=self.configurations(COMMON), developmentRegion="en", hasScannedForEncodings="0", knownRegions=["en", "Base"],
+                        mainGroup=main, minimizedProjectReferenceProxies="1", packageReferences=references, preferredProjectObjectVersion="77",
+                        productRefGroup=products, projectDirPath="", projectRoot="", targets=self.targets)
+
+        def text(v, pad):
+            if isinstance(v, dict):
+                return "{\n" + "".join("%s\t%s = %s;\n" % (pad, text(k, ""), text(w, pad + "\t")) for k, w in v.items()) + pad + "}"
+            if isinstance(v, (list, tuple)):
+                return "(" + "".join("\n%s\t%s," % (pad, text(w, pad + "\t")) for w in v) + "\n" + pad + ")"
+            v = root if v == "PROJECT" else str(v)
+            return v if re.fullmatch(r"[A-Za-z0-9_./]+", v) else '"%s"' % v.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+        all = {"archiveVersion": "1", "classes": {}, "objectVersion": "77", "objects": self.objects, "rootObject": root}
+        at = os.path.join(self.root, self.name + ".xcodeproj")
+        write(os.path.join(at, "project.pbxproj"), "// !$*UTF8*$!\n" + text(all, "") + "\n")
+
+        def reference(t):
+            o = self.objects[t]
+            return '<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="%s" BuildableName="%s" BlueprintName="%s" ReferencedContainer="container:%s.xcodeproj"/>' % (
+                t, self.objects[o["productReference"]]["path"], o["name"], self.name)
+        write(os.path.join(at, "xcshareddata/xcschemes/%s.xcscheme" % self.name), """<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2700" version="1.7">
+<BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries>%s</BuildActionEntries></BuildAction>
+<TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.PosixSpawn" shouldUseLaunchSchemeArgsEnv="NO" systemAttachmentLifetime="keepNever"><Testables>%s</Testables></TestAction>
+</Scheme>
+""" % ("".join('<BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">%s</BuildActionEntry>' % reference(t) for t in self.targets),
+            "".join('<TestableReference skipped="NO" parallelizable="NO">%s</TestableReference>' % reference(t) for t in self.tests)))
+
+
+def generate(questions, root, alone=False):
+    """Makes the project of `questions` in `root`. `alone`: for our own command, which takes one question with one app and one bundle of each kind."""
+    was = {os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs} if os.path.isdir(root) else set()
+    now = set()
+
+    def put(to, text):
+        now.add(os.path.join(root, to))
+        write(os.path.join(root, to), text)
+
+    def copy(a, to):
+        for d, _, fs in os.walk(a) if os.path.isdir(a) else [(os.path.dirname(a), [], [os.path.basename(a)])]:
+            for f in fs:
+                if f == ".DS_Store" or ".build" in d.split(os.sep):
+                    continue
+                b = os.path.join(root, to, os.path.relpath(os.path.join(d, f), a)) if os.path.isdir(a) else os.path.join(root, to)
+                now.add(b)
+                os.makedirs(os.path.dirname(b), exist_ok=True)
+                x = os.path.join(d, f)
+                if not (os.path.exists(b) and open(x, "rb").read() == open(b, "rb").read()):
+                    shutil.copyfile(x, b)
+
+    here = read(os.path.join(HERE, "swift/Ask.swift"))
+    there = read(os.path.join(HERE, "swift/Asking.swift"))
+    p = Project(root, "Ask")
+    libraries, one = [], questions[0]
+    for q in questions:
+        put("Asks/Asking.swift", there)
+        m = q.module
+        named = "nonisolated let askedQuestion = %s\n" % swift(q.name)
+        for f in q.sources:
+            copy(os.path.join(q.folder, f), "%s/App/%s" % (m, f))
+        if os.path.isdir(os.path.join(q.folder, "Resources")):
+            copy(os.path.join(q.folder, "Resources"), "%s/App/Resources" % m)
+        put(m + "/App/AskedQuestion.swift", named + here)
+        if not alone:
+            put(m + "/App/asked_log.c", '#define ASKED "%s"\n' % q.name + read(os.path.join(HERE, "swift/log.c")))
+        if q.kind != "app":
+            put(m + "/App/AskedApp.swift", MAINS["view" if q.kind == "view" else "controller"].replace("%s", RUN if q.answers else "")
+                .replace("ROOT", "Question()" if q.kind == "controller" else "UIViewController()"))
+        language = {"SWIFT_VERSION": q.settings.get("swift", "5") + ".0"}
+        if q.settings.get("isolation") != "none":
+            language["SWIFT_DEFAULT_ACTOR_ISOLATION"] = "MainActor"
+        if "optimized" in q.settings or any(float(s.get("limit", 60)) > 300 for _, s in q.cases):
+            language["SWIFT_OPTIMIZATION_LEVEL"] = "-O"
+        sets = dict(language, PRODUCT_BUNDLE_IDENTIFIER=q.bundle, INFOPLIST_KEY_UIApplicationSceneManifest_Generation="YES", INFOPLIST_KEY_UILaunchScreen_Generation="YES",
+                    INFOPLIST_KEY_UISupportedInterfaceOrientations="UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight")
+        if os.path.exists(os.path.join(q.folder, "Info.plist")):
+            copy(os.path.join(q.folder, "Info.plist"), m + "/Info.plist")
+            sets["INFOPLIST_FILE"] = m + "/Info.plist"
+        if "Bridging.h" in q.sources:
+            sets["SWIFT_OBJC_BRIDGING_HEADER"] = m + "/App/Bridging.h"
+        products = []
+        for name, libs, _ in q.packages:
+            copy(os.path.join(q.folder, "Packages", name), "%s/Packages/%s" % (m, name))
+            p.packages.append("%s/Packages/%s" % (m, name))
+            products += libs
+        app = p.target(m, "app", m + "/App", sets, products=products)
+        if q.has["Tests"]:
+            copy(os.path.join(q.folder, "Tests.swift"), m + "/Tests/Tests.swift")
+            put(m + "/Tests/AskedQuestion.swift", named + here)
+            p.target(m + "_Tests", "unit", m + "/Tests", dict(language, PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".tests", BUNDLE_LOADER="$(TEST_HOST)",
+                     TEST_HOST="$(BUILT_PRODUCTS_DIR)/%s.app/%s" % (m, m)), needs=[app])
+        if q.has["UITests"]:
+            copy(os.path.join(q.folder, "UITests.swift"), m + "/UITests/UITests.swift")
+            put(m + "/UITests/Asking.swift", there)
+            p.target(m + "_UITests", "ui", m + "/UITests", dict(language, PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".uitests", TEST_TARGET_NAME=m), needs=[app])
+        entry = ""
+        if q.has["Ask"]:
+            if alone:
+                copy(os.path.join(q.folder, "Ask.swift"), "Asks/Ask.swift")
+            else:
+                copy(os.path.join(q.folder, "Ask.swift"), m + "/Ask/Ask.swift")
+                put(m + "/Ask/Asking.swift", there)
+                body = "".join("        case %s: try %s.run(test, ask)\n" % (swift(c), asking(q, c, s)) for c, s in q.cases)
+                put(m + "/Ask/Entry.swift", "import XCTest\n\n@MainActor public func entry_%s(_ test: XCTestCase, _ name: String) throws {\n    switch name {\n%s        default: break\n    }\n}\n" % (m, body.replace("        case", "    case")))
+                libraries.append(p.target(m + "_Ask", "library", m + "/Ask", dict(language, ENABLE_TESTING_SEARCH_PATHS="YES", PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".ask", SKIP_INSTALL="YES")))
+                entry = "import %s_Ask\n" % m
+        body = ""
+        for c, s in q.cases:
+            call = "try entry_%s(self, %s)" % (m, swift(c)) if entry else "try %s.run(self, %s)" % (asking(q, c, s), "ask" if q.has["Ask"] else "nil")
+            allowed = float(s.get("limit", 60)) + 30
+            body += "    func test_%s() throws { executionTimeAllowance = %s; %s }\n" % (c.replace("-", "_"), allowed, call)
+        put("Asks/%s.swift" % m, "import XCTest\n%s\n@MainActor final class %s: XCTestCase {\n%s}\n" % (entry, m, body))
+    sets = {"PRODUCT_BUNDLE_IDENTIFIER": "dev.blinkrun.ask", "SWIFT_VERSION": "5.0", "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor"}
+    if alone:
+        if one.has["Ask"]:
+            sets["SWIFT_VERSION"] = one.settings.get("swift", "5") + ".0"
+        sets["TEST_TARGET_NAME"] = one.module
+    p.target("Asks", "ui", "Asks", sets, libraries=libraries, needs=[app] if alone else [])
+    p.save()
+    now |= {os.path.join(root, "Ask.xcodeproj", f) for f in ("project.pbxproj", "xcshareddata/xcschemes/Ask.xcscheme")}
+    for f in was - now:
+        if ".xcodeproj" not in f:
+            os.unlink(f)
+    for d, ds, fs in os.walk(root, topdown=False):
+        if not os.listdir(d):
+            os.rmdir(d)

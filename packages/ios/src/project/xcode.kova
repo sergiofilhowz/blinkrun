@@ -572,6 +572,9 @@ pub fn read_xcode(
             }
             plan.tests->push(t.module_name())
         }
+        var info: Map<String, plist::Value> = try x.info(t, io)
+        info->put("CFBundlePackageType", plist::Value.text("BNDL"))
+        plan.bundles->put(t.module_name(), own info)
         x.needed(t.id, mut ids)
         if !ids.contains(t.id) {
             ids->push(t.id.clone())

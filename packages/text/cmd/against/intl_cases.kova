@@ -238,14 +238,13 @@ fn defaults_of(name: String) intl::DateDefaults {
     }
 }
 
-fn date_format_answers(kind: String, inputs: []String, io: std::Io) List<String> {
+fn date_format_answers(kind: String, inputs: []String) List<String> {
     var out = List<String>.new()
     let made: intl::DateTimeFormat!intl::IntlError = intl::DateTimeFormat.load(
         [inputs[0]],
         read_options(inputs[1]),
         defaults_of(inputs[2]),
         date::Zone.utc(),
-        io,
     )
     if made.error != null {
         out->push(error_text(made.error))
