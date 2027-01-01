@@ -16,7 +16,8 @@ import swiftc::sources
 // for a condition or a feature, `--script` for a file whose statements are the program. `--in=Name`
 // begins another module: what follows is its own, and the last module is the one that is checked.
 // `--warnings` also says what Apple's compiler only warns of, and `--raw` what kind each problem
-// is.
+// is. `--slow=5` tells of the expressions whose types take 5 ms or more to find: each app that
+// comes by one waits for it.
 
 struct Given {
     name: String,
@@ -45,6 +46,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     given->push(Given.new("main"))
     var raw = false
     var warns = false
+    var slow: u64 = 0
     var system = "iOS"
     for path in args[1..] {
         let last: usize = given.len() - 1
@@ -73,6 +75,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             given[last].script = true
         } else if path == "--raw" {
             raw = true
+        } else if path.starts_with("--slow=") {
+            slow = (u64.parse(path[7..]) ?? 10) * 1_000_000
         } else if path == "--warnings" {
             warns = true
         } else {
@@ -116,9 +120,11 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         }
     }
     w.warns = warns
+    w.slow_from = slow
     w.system = own system
     let read: std::Instant = time::monotonic(io)
     w->link()
+    w->check_imports()
     let linked: std::Instant = time::monotonic(io)
     var wanted = List<u32>.new()
     for i, m in w.modules {
@@ -143,6 +149,10 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             kind = "warning: "
         }
         out->append("${w.place_of(p.at)}: ${kind}${p.text}\n")
+    }
+    for one in w.slow {
+        let at: u32 = w.p.tree.at(one.node).at
+        out->append("${w.place_of(at)}: takes ${one.took / 1_000_000} ms\n")
     }
     out->append(
         "${w.files.len()} files, ${bodies} bodies, ${w.problems.len()} problems; read ${read - from}, link ${linked - read}, check ${checked - linked}\n",

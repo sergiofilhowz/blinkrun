@@ -300,16 +300,6 @@ pub fn scale(x: f64, by: i64) f64 {
 }
 
 #c(never_blocks)
-pub fn fmod(x: f64, y: f64) f64 {
-    return c::sw_fmod(x, y)
-}
-
-#c(never_blocks)
-pub fn remainder(x: f64, y: f64) f64 {
-    return c::sw_remainder(x, y)
-}
-
-#c(never_blocks)
 pub fn fma(x: f64, y: f64, z: f64) f64 {
     return c::sw_fma(x, y, z)
 }

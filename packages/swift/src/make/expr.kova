@@ -30,7 +30,7 @@ pub fn (m: Maker).names_of(node: u32) Names {
     if usize(node) >= m.w.facts.len() {
         return out
     }
-    var at: u32 = m.w.facts[usize(node)].pick
+    var at: u32 = m.w.facts.at(node).pick
     for at != 0 {
         let p: lang::Pick = m.w.picks[usize(at)]
         match p.how {
@@ -79,7 +79,7 @@ pub fn (m: mut Maker)->expr(node: u32) Val {
 
 // Whether what an expression is was written as a `T`, or as what is of one.
 fn (m: Maker).is_named_type(node: u32) bool {
-    match m.w.types.kind(m.w.facts[usize(node)].type) {
+    match m.w.types.kind(m.w.facts.at(node).type) {
         lang::Kd.Param, lang::Kd.Member, lang::Kd.Opaque => return true
         _ => return false
     }
@@ -799,7 +799,7 @@ fn (m: mut Maker)->self_meta(type: u32) Val {
 }
 
 fn (m: mut Maker)->forced(node: u32, v: Val) Val {
-    if (m.w.facts[usize(node)].flags & lang::FACT_FORCED) != 0 && m.w.unwrapped(v.type) != 0 {
+    if (m.w.facts.at(node).flags & lang::FACT_FORCED) != 0 && m.w.unwrapped(v.type) != 0 {
         if m.kind_of(v.type) == lang::Kd.Nominal {
             return m->unwrap(v, code::TRAP_NIL)
         }
@@ -1667,14 +1667,14 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
     if m.w.is_type_of(n) {
         let of: u32 = m.w.node(m.w.p.tree.item(n.b, 0)).b
         let v: Val = m->expr(of)
-        let known: lang::Kd = m.w.types.kind(m.w.facts[usize(of)].type)
+        let known: lang::Kd = m.w.types.kind(m.w.facts.at(of).type)
         if (
             m.kind_of(v.type) == lang::Kd.Any
             && (known == lang::Kd.Param || known == lang::Kd.Member)
         ) {
             // A `T` that is an `any`: nobody looks what is in it, unless it is sure to be an
             // object.
-            let said: u32 = m.w.facts[usize(of)].type
+            let said: u32 = m.w.facts.at(of).type
             let g: u32 = m.frames[m.at].g
             if !m.w->is_object(said, g) {
                 return m->meta(v.type)

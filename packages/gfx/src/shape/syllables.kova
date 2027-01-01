@@ -1,0 +1,586 @@
+import gfx::sfnt
+import gfx::ucd
+
+// Scripts that write a syllable as a whole: the letters of each are put in the order they stand in
+// before the font joins them. What is done is HarfBuzz's.
+const SHAPES_PLAIN: u8 = 0
+const SHAPES_INDIC: u8 = 1
+const SHAPES_KHMER: u8 = 2
+const SHAPES_MYANMAR: u8 = 3
+
+// What a letter is in its syllable: `Info.class`, by the numbers of gen/syllables.py.
+const IS_CONSONANT: u8 = 1
+const IS_VOWEL: u8 = 2
+const IS_NUKTA: u8 = 3
+const IS_HALANT: u8 = 4
+const IS_ZWNJ: u8 = 5
+const IS_ZWJ: u8 = 6
+const IS_SIGN: u8 = 7
+const IS_BINDU: u8 = 8
+const IS_TONE: u8 = 9
+const IS_PLACEHOLDER: u8 = 10
+const IS_CIRCLE: u8 = 11
+const IS_SHIFTER: u8 = 12
+const IS_SIGN_AFTER: u8 = 13
+const IS_REPHA: u8 = 14
+const IS_RA: u8 = 15
+const IS_MEDIAL: u8 = 16
+const IS_STACKER: u8 = 18
+const IS_SIGN_BELOW: u8 = 21
+const IS_SIGN_BEFORE: u8 = 22
+const IS_ASAT: u8 = 32
+const IS_MEDIAL_RA: u8 = 36
+const IS_SELECTOR: u8 = 40
+
+// Where it belongs: bits 16 to 19 of `Info.flags`.
+const AT_REPH: u32 = 1
+const AT_SIGN_BEFORE: u32 = 2
+const AT_BEFORE: u32 = 3
+const AT_BASE: u32 = 4
+const AT_MAIN: u32 = 5
+const AT_BEFORE_BELOW: u32 = 7
+const AT_BELOW: u32 = 8
+const AT_AFTER_BELOW: u32 = 9
+const AT_AFTER: u32 = 11
+const AT_AFTER_ALL: u32 = 12
+const AT_MARKS: u32 = 13
+const AT_END: u32 = 14
+
+// The kinds of syllables that matter: the low half of bits 8 to 15 of `Info.flags`, whose high half
+// tells one from the next.
+const IS_SYMBOL: u32 = 3
+const IS_BROKEN: u32 = 4
+const IS_OTHER: u32 = 5
+const NO_END: u8 = 7
+
+// Features that not every glyph of a syllable has, by the bits that the positions of Arabic have.
+const MASK_REPH: u32 = 2
+const MASK_PREF: u32 = 4
+const MASK_BELOW: u32 = 8
+const MASK_ABOVE: u32 = 0x10
+const MASK_HALF: u32 = 0x20
+const MASK_POST: u32 = 0x40
+const MASK_INIT: u32 = 0x80
+const MASK_AFTER_RO: u32 = 0x20
+
+// Each feature and its mask. Those that are first have a stage each: nukt, akhn, rphf, rkrf, pref,
+// blwf, abvf, half, pstf, vatu, cjct; then init, pres, abvs, blws, psts, haln together.
+const INDIC_FEATURES: [34]u32 = [
+    0x6E756B74,
+    1,
+    0x616B686E,
+    1,
+    0x72706866,
+    2,
+    0x726B7266,
+    1,
+    0x70726566,
+    4,
+    0x626C7766,
+    8,
+    0x61627666,
+    0x10,
+    0x68616C66,
+    0x20,
+    0x70737466,
+    0x40,
+    0x76617475,
+    1,
+    0x636A6374,
+    1,
+    0x696E6974,
+    0x80,
+    0x70726573,
+    1,
+    0x61627673,
+    1,
+    0x626C7773,
+    1,
+    0x70737473,
+    1,
+    0x68616C6E,
+    1,
+]
+const INDIC_STAGES: u32 = 11
+
+// pref, blwf, abvf, pstf, cfar; then pres, abvs, blws, psts.
+const KHMER_FEATURES: [18]u32 = [
+    0x70726566,
+    4,
+    0x626C7766,
+    8,
+    0x61627666,
+    0x10,
+    0x70737466,
+    0x40,
+    0x63666172,
+    0x20,
+    0x70726573,
+    1,
+    0x61627673,
+    1,
+    0x626C7773,
+    1,
+    0x70737473,
+    1,
+]
+// rphf, pref, blwf, pstf with a stage each; then pres, abvs, blws, psts.
+const MYANMAR_FEATURES: [16]u32 = [
+    0x72706866,
+    1,
+    0x70726566,
+    1,
+    0x626C7766,
+    1,
+    0x70737466,
+    1,
+    0x70726573,
+    1,
+    0x61627673,
+    1,
+    0x626C7773,
+    1,
+    0x70737473,
+    1,
+]
+
+const STAGE_LOCAL: u32 = 2
+const STAGE_FIRST: u32 = 3
+const STAGE_REPH: u32 = 5
+const STAGE_PREF: u32 = 7
+const STAGE_BELOW: u32 = 8
+const STAGE_POST: u32 = 11
+const STAGE_VATU: u32 = 12
+const STAGE_INDIC: u32 = 14
+const STAGE_KHMER: u32 = 3
+const STAGE_MYANMAR: u32 = 7
+
+const LIGA: u32 = 0x6C696761
+const CCMP: u32 = 0x63636D70
+const LOCL: u32 = 0x6C6F636C
+
+// How a script is shaped, unless the font says nothing of it and has rules for any script instead.
+fn script_shapes(script: u32) u8 {
+    match ucd::script_tag(script) {
+        // Beng, Deva, Gujr, Guru, Knda, Mlym, Orya, Taml, Telu
+        0x42656E67,
+        0x44657661,
+        0x47756A72,
+        0x47757275,
+        0x4B6E6461,
+        0x4D6C796D,
+        0x4F727961,
+        0x54616D6C,
+        0x54656C75 => return SHAPES_INDIC
+        // Khmr, Mymr
+        0x4B686D72 => return SHAPES_KHMER
+        0x4D796D72 => return SHAPES_MYANMAR
+        _ => return SHAPES_PLAIN
+    }
+}
+
+// Lists the features of these scripts that others don't have. Gives the stage of the ones they
+// share.
+fn list_syllable_features(list: mut List<Wanted>, shapes: u8) u32 {
+    want(mut list, LOCL, 1, MASK_ALL, STAGE_LOCAL, true, true)
+    want(mut list, CCMP, 1, MASK_ALL, STAGE_LOCAL, true, true)
+    match shapes {
+        SHAPES_INDIC => {
+            for i in u32(0)..<u32(INDIC_FEATURES.len() / 2) {
+                let stage: u32
+                if i < INDIC_STAGES {
+                    stage = STAGE_FIRST + i
+                } else {
+                    stage = STAGE_INDIC
+                }
+                let k: usize = usize(i) * 2
+                want(mut list, INDIC_FEATURES[k], 1, INDIC_FEATURES[k + 1], stage, false, false)
+            }
+            for w in mut list {
+                w.within = w.stage >= STAGE_LOCAL
+            }
+            return STAGE_INDIC
+        }
+        SHAPES_KHMER => {
+            for i in 0..<(KHMER_FEATURES.len() / 2) {
+                let stage: u32
+                if i < 5 {
+                    stage = STAGE_LOCAL
+                } else {
+                    stage = STAGE_KHMER
+                }
+                want(
+                    mut list,
+                    KHMER_FEATURES[i * 2],
+                    1,
+                    KHMER_FEATURES[i * 2 + 1],
+                    stage,
+                    false,
+                    false,
+                )
+            }
+            for w in mut list {
+                w.within = w.stage == STAGE_LOCAL
+            }
+            return STAGE_KHMER
+        }
+        _ => {
+            for i in u32(0)..<u32(MYANMAR_FEATURES.len() / 2) {
+                let stage: u32
+                if i < 4 {
+                    stage = STAGE_FIRST + i
+                } else {
+                    stage = STAGE_MYANMAR
+                }
+                want(mut list, MYANMAR_FEATURES[usize(i) * 2], 1, MASK_ALL, stage, true, false)
+            }
+            for w in mut list {
+                w.within = w.stage >= STAGE_LOCAL && w.stage < STAGE_MYANMAR
+            }
+            return STAGE_MYANMAR
+        }
+    }
+}
+
+fn (i: Info).syllable() u32 {
+    return (i.flags >> 8) & 0xFF
+}
+
+fn (i: Info).place() u32 {
+    return (i.flags >> 16) & 15
+}
+
+fn (i: mut Info)->put_at(place: u32) {
+    i.flags = (i.flags & ~0xF0000) | (place << 16)
+}
+
+fn (i: Info).did_ligate() bool {
+    return (i.props & (PROP_LIGATED | PROP_MULTIPLIED)) == PROP_LIGATED
+}
+
+// Whether it is still a letter of this kind, and not one of several that became one.
+fn (i: Info).is(kind: u8) bool {
+    return i.class == kind && (i.props & PROP_LIGATED) == 0
+}
+
+fn (i: Info).is_joiner() bool {
+    return (i.class == IS_ZWJ || i.class == IS_ZWNJ) && (i.props & PROP_LIGATED) == 0
+}
+
+fn (i: Info).is_any_sign() bool {
+    return i.class == IS_SIGN || i.class == IS_SIGN_AFTER
+}
+
+// What can be the one that the others of its syllable stand around.
+fn (i: Info).is_consonant() bool {
+    if (i.props & PROP_LIGATED) != 0 {
+        return false
+    }
+    match i.class {
+        IS_CONSONANT, IS_VOWEL, IS_PLACEHOLDER, IS_CIRCLE, IS_RA, IS_MEDIAL, IS_STACKER => {
+            return true
+        }
+        _ => return false
+    }
+}
+
+fn letter_kind(c: u32) u16 {
+    for i in 0..<(LETTER_BLOCKS.len() / 3) {
+        if c < LETTER_BLOCKS[i * 3 + 1] {
+            if c < LETTER_BLOCKS[i * 3] {
+                break
+            }
+            return LETTER_KINDS[usize(c - LETTER_BLOCKS[i * 3] + LETTER_BLOCKS[i * 3 + 2])]
+        }
+    }
+    match c {
+        0x200C => return u16(AT_END << 8) | u16(IS_ZWNJ)
+        0x200D => return u16(AT_END << 8) | u16(IS_ZWJ)
+        _ => return u16(AT_END << 8)
+    }
+}
+
+// Gives each letter its kind and its syllable. Says whether there is one without a letter to stand
+// around.
+fn (buf: mut Buffer)->cut_syllables(columns: []u8, steps: []u8, ends: []u8) bool {
+    for i in mut buf.info {
+        let kind: u16 = letter_kind(i.code)
+        i.class = u8(kind & 0xFF)
+        i->put_at(u32(kind >> 8))
+    }
+    let width: usize = steps.len() / ends.len()
+    var broken: bool = false
+    var serial: u32 = 1
+    var start: usize = 0
+    for start < buf.info.len() {
+        var state: usize = 1
+        var end: usize = start + 1
+        var kind: u32 = IS_OTHER
+        for i, info in buf.info[start..<buf.info.len()] {
+            let column: usize = usize(columns[usize(info.class)])
+            state = usize(steps[state * width + column])
+            if state == 0 {
+                break
+            }
+            if ends[state] != NO_END {
+                end = start + i + 1
+                kind = u32(ends[state])
+            }
+        }
+        broken = broken || kind == IS_BROKEN
+        for i in mut buf.info[start..<end] {
+            i.flags |= ((serial << 4) | kind) << 8
+        }
+        buf->mark_unsafe(start, end)
+        serial = serial % 15 + 1
+        start = end
+    }
+    return broken
+}
+
+// Signs that have no letter get a dotted circle, which stands behind a reph that has its own sign.
+fn (buf: mut Buffer)->add_circles(place: u32) {
+    if buf.circle == 0 {
+        return
+    }
+    var last: u32 = 0
+    var i: usize = 0
+    for i < buf.info.len() {
+        let syllable: u32 = buf.info[i].syllable()
+        if syllable == last || (syllable & 15) != IS_BROKEN {
+            i += 1
+            continue
+        }
+        last = syllable
+        var circle: Info = buf.info[i]
+        circle.glyph = buf.circle
+        circle.code = 0x25CC
+        circle.class = IS_CIRCLE
+        circle.props = 0
+        circle.flags &= 0xFF00
+        circle->put_at(place)
+        for (
+            i < buf.info.len()
+            && buf.info[i].syllable() == syllable
+            && buf.info[i].class == IS_REPHA
+        ) {
+            i += 1
+        }
+        buf.info->insert_at(i, circle)
+        i += 1
+    }
+}
+
+fn (buf: Buffer).syllable_end(start: usize) usize {
+    let syllable: u32 = buf.info[start].syllable()
+    var end: usize = start + 1
+    for i in buf.info[(start + 1)..<buf.info.len()] {
+        if i.syllable() != syllable {
+            break
+        }
+        end += 1
+    }
+    return end
+}
+
+// Moves one glyph to another place, and those between by one.
+fn (buf: mut Buffer)->carry(from: usize, to: usize) {
+    var at: usize = from
+    for at != to {
+        var next: usize = at + 1
+        if to < at {
+            next = at - 1
+        }
+        buf.info->swap(at, next)
+        at = next
+    }
+}
+
+fn (buf: mut Buffer)->turn(from: usize, to: usize) {
+    buf.info[from..<to]->reverse()
+}
+
+// Signs that stand before their letter come in the order that they were written in from it on, each
+// with what belongs to it.
+fn (buf: mut Buffer)->turn_signs_before(start: usize, end: usize, kind: u8) {
+    var first: usize = end
+    var last: usize = end
+    for i, info in buf.info[start..<end] {
+        if info.place() == AT_BASE {
+            break
+        }
+        if info.place() == AT_SIGN_BEFORE {
+            if first == end {
+                first = start + i
+            }
+            last = start + i
+        }
+    }
+    if first >= last {
+        return
+    }
+    buf->turn(first, last + 1)
+    var from: usize = first
+    for i in first..=last {
+        let is: u8 = buf.info[i].class
+        if is == kind || (kind == IS_SIGN && is == IS_SIGN_AFTER) {
+            buf->turn(from, i + 1)
+            from = i + 1
+        }
+    }
+}
+
+// Whether a lookup of a stage would change just these glyphs. `bare`: only one that asks for
+// nothing around them counts.
+fn (l: mut FaceLayout)->would_change(
+    b: []u8,
+    plan: usize,
+    stage: u32,
+    glyphs: []u32,
+    bare: bool,
+) bool {
+    for s in 0..<l.plans[plan].gsub.len() {
+        let work: Step = l.plans[plan].gsub[s]
+        if work.stage != stage {
+            continue
+        }
+        let index: usize = usize(work.lookup)
+        l->prepare(b, false, index)
+        if !l.gsub.lookups[index].first.has(glyphs[0]) {
+            continue
+        }
+        for sub in l.gsub.lookups[index].subtables {
+            if would_match(b, sub, glyphs, bare) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+fn would_match(b: []u8, sub: Subtable, glyphs: []u32, bare: bool) bool {
+    if (sub.kind == 5 || sub.kind == 6) && sub.format == 3 {
+        var at: usize = sub.at + 2
+        if sub.kind == 6 {
+            let back: usize = usize(sfnt::be16(b, at))
+            at += 2 + back * 2
+            let count: usize = usize(sfnt::be16(b, at))
+            if bare && (back != 0 || sfnt::be16(b, at + 2 + count * 2) != 0) {
+                return false
+            }
+        }
+        if usize(sfnt::be16(b, at)) != glyphs.len() {
+            return false
+        }
+        var list: usize = at + 2
+        if sub.kind == 5 {
+            list += 2
+        }
+        for i, g in glyphs {
+            if coverage(b, sub.at + usize(sfnt::be16(b, list + i * 2)), g) < 0 {
+                return false
+            }
+        }
+        return true
+    }
+    let covered: i32 = coverage(b, sub.at + usize(sfnt::be16(b, sub.at + 2)), glyphs[0])
+    if covered < 0 {
+        return false
+    }
+    match sub.kind {
+        1, 2, 3, 8 => return glyphs.len() == 1
+        4 => {
+            if u32(covered) >= sfnt::be16(b, sub.at + 4) {
+                return false
+            }
+            let set: usize = sub.at + usize(sfnt::be16(b, sub.at + 6 + usize(covered) * 2))
+            for i in 0..<usize(sfnt::be16(b, set)) {
+                let ligature: usize = set + usize(sfnt::be16(b, set + 2 + i * 2))
+                if (
+                    usize(sfnt::be16(b, ligature + 2)) == glyphs.len()
+                    && follow(b, ligature + 4, 0, glyphs)
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+        5, 6 => {
+            var set: usize = usize(covered)
+            var sets: usize = sub.at + 4
+            var classes: usize = 0
+            if sub.format == 2 {
+                if sub.kind == 6 {
+                    classes = sub.at + usize(sfnt::be16(b, sub.at + 6))
+                    sets = sub.at + 10
+                } else {
+                    classes = sub.at + usize(sfnt::be16(b, sub.at + 4))
+                    sets = sub.at + 6
+                }
+                set = usize(class_of(b, classes, glyphs[0]))
+            }
+            if set >= usize(sfnt::be16(b, sets)) || sfnt::be16(b, sets + 2 + set * 2) == 0 {
+                return false
+            }
+            let rules: usize = sub.at + usize(sfnt::be16(b, sets + 2 + set * 2))
+            for r in 0..<usize(sfnt::be16(b, rules)) {
+                var rule: usize = rules + usize(sfnt::be16(b, rules + 2 + r * 2))
+                var list: usize = rule + 4
+                if sub.kind == 6 {
+                    let back: usize = usize(sfnt::be16(b, rule))
+                    rule += 2 + back * 2
+                    list = rule + 2
+                    let ahead: usize = list + usize(sfnt::be16(b, rule)) * 2 - 2
+                    if bare && (back != 0 || sfnt::be16(b, ahead) != 0) {
+                        continue
+                    }
+                }
+                if usize(sfnt::be16(b, rule)) == glyphs.len() && follow(b, list, classes, glyphs) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return false
+    }
+}
+
+// Whether the glyphs after the first are those of a list, or of its classes.
+fn follow(b: []u8, list: usize, classes: usize, glyphs: []u32) bool {
+    for i in 1..<glyphs.len() {
+        var is: u32 = glyphs[i]
+        if classes != 0 {
+            is = class_of(b, classes, is)
+        }
+        if sfnt::be16(b, list + (i - 1) * 2) != is {
+            return false
+        }
+    }
+    return true
+}
+
+// Turns characters into glyphs with the syllables in order: between the stages that need it.
+fn (l: mut FaceLayout)->substitute_syllables(b: []u8, buf: mut Buffer, plan: usize) {
+    match l.plans[plan].shapes {
+        SHAPES_INDIC => {
+            let broken: bool = buf->cut_syllables(INDIC_COLUMNS, INDIC_STEPS, INDIC_ENDS)
+            l->run_stages(b, mut buf, plan, 0, STAGE_FIRST)
+            l->order_indic(b, mut buf, plan, broken)
+            l->run_stages(b, mut buf, plan, STAGE_FIRST, STAGE_INDIC)
+            l.settle_indic(mut buf, plan)
+            l->run_stages(b, mut buf, plan, STAGE_INDIC, u32.MAX)
+        }
+        SHAPES_KHMER => {
+            l->run_stages(b, mut buf, plan, 0, STAGE_LOCAL)
+            let broken: bool = buf->cut_syllables(KHMER_COLUMNS, KHMER_STEPS, KHMER_ENDS)
+            l.order_khmer(mut buf, plan, broken)
+            l->run_stages(b, mut buf, plan, STAGE_LOCAL, u32.MAX)
+        }
+        _ => {
+            let broken: bool = buf->cut_syllables(MYANMAR_COLUMNS, MYANMAR_STEPS, MYANMAR_ENDS)
+            l->run_stages(b, mut buf, plan, 0, STAGE_FIRST)
+            buf->order_myanmar(broken)
+            l->run_stages(b, mut buf, plan, STAGE_FIRST, u32.MAX)
+        }
+    }
+}

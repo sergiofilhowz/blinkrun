@@ -144,6 +144,9 @@ private final class Telling: UIViewController {
     private func line(_ n: UINavigationController) -> [String] { n.viewControllers.map { ($0 as? UINavigationController)?.viewControllers.first?.title ?? $0.title ?? "" } }
 
     func testTheyAreOneStack() async {
+        // What the test before this one showed may still be on its way.
+        await arrives()
+        _ = Telling.take()
         let (s, n) = split()
         await arrives()
         XCTAssertTrue(s.isCollapsed)

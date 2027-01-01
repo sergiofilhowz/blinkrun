@@ -110,14 +110,21 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
                         color[i] = math::max(u32(bytes[68 + i]), 1)
                     }
                 }
+                var how: codec::ColorSize = codec::ColorSize.Halved
+                if bytes.len() > 132 && bytes[132] == 0 {
+                    how = codec::ColorSize.Whole
+                } else if bytes.len() > 132 && bytes[132] == 2 {
+                    how = codec::ColorSize.Gray
+                }
                 return codec::write_jpeg(
                     picture.width,
                     picture.height,
                     picture.pixels,
                     light,
                     color,
-                    true,
+                    how,
                     [],
+                    true,
                 )
             } else {
                 return picture.bytes()

@@ -35,9 +35,9 @@ import UniformTypeIdentifiers
 @MainActor @preconcurrency public final class WKProcessPool: NSObject {}
 @_foreign public struct WKAudiovisualMediaTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let audio = Self(rawValue: 1), video = Self(rawValue: 2), all = Self(rawValue: .max) }
 @_foreign public struct WKDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), address = Self(rawValue: 4), all = Self(rawValue: .max) }
-@MainActor @preconcurrency public final class WKPreferences: NSObject { public var minimumFontSize: CGFloat = 0, javaScriptCanOpenWindowsAutomatically = false, isFraudulentWebsiteWarningEnabled = true, isTextInteractionEnabled = true, isElementFullscreenEnabled = false, isSiteSpecificQuirksModeEnabled = true, shouldPrintBackgrounds = false, inactiveSchedulingPolicy = InactiveSchedulingPolicy.suspend; @_foreign("WKInactiveSchedulingPolicy") public enum InactiveSchedulingPolicy: Int, Sendable { case suspend, throttle, none } }
+@MainActor @preconcurrency public final class WKPreferences: NSObject { var told: [Pages.Held] = []; public var minimumFontSize: CGFloat = 0 { didSet { for t in told { t.view?.behaves() } } }; public var javaScriptCanOpenWindowsAutomatically = false, isFraudulentWebsiteWarningEnabled = true, isTextInteractionEnabled = true, isElementFullscreenEnabled = false, isSiteSpecificQuirksModeEnabled = true, shouldPrintBackgrounds = false, inactiveSchedulingPolicy = InactiveSchedulingPolicy.suspend; @_foreign("WKInactiveSchedulingPolicy") public enum InactiveSchedulingPolicy: Int, Sendable { case suspend, throttle, none } }
 @MainActor @preconcurrency public final class WKWebpagePreferences: NSObject { @_foreign("WKContentMode") public enum ContentMode: Int, Sendable { case recommended, mobile, desktop }; public var allowsContentJavaScript = true, preferredContentMode = ContentMode.recommended, isLockdownModeEnabled = false }
-@MainActor @preconcurrency public protocol WKURLSchemeTask: NSObjectProtocol { var request: URLRequest { get }; func didReceive(_ r: URLResponse); func didReceive(_ d: Data); func didFinish(); func didFailWithError(_ e: any Error) }
+public protocol WKURLSchemeTask: NSObjectProtocol { var request: URLRequest { get }; func didReceive(_ r: URLResponse); func didReceive(_ d: Data); func didFinish(); func didFailWithError(_ e: any Error) }
 @MainActor @preconcurrency public protocol WKURLSchemeHandler: NSObjectProtocol { func webView(_ w: WKWebView, start: any WKURLSchemeTask); func webView(_ w: WKWebView, stop: any WKURLSchemeTask) }
 
 @_foreign public enum WKUserScriptInjectionTime: Int, Sendable { case atDocumentStart, atDocumentEnd }
@@ -65,7 +65,7 @@ extension WKScriptMessageHandlerWithReply {
 @MainActor @preconcurrency public final class WKUserContentController: NSObject {
     public private(set) var userScripts: [WKUserScript] = [] { didSet { for t in told { t.view?.scripts() } } }
     private(set) var handlers: [(name: String, world: WKContentWorld, to: AnyObject)] = [] { didSet { for t in told { t.view?.listens() } } }
-    var rules: [WKContentRuleList] = []
+    private(set) var rules: [WKContentRuleList] = [] { didSet { for t in told { t.view?.rules() } } }
     /// The views that are made with it
     var told: [Pages.Held] = [] { didSet { if told.count > oldValue.count, told.contains(where: { $0.view == nil }) { told.removeAll { $0.view == nil } } } }
     public override init() { super.init() }
@@ -86,21 +86,8 @@ extension WKScriptMessageHandlerWithReply {
     public func remove(_ r: WKContentRuleList) { rules.removeAll { $0 === r } }
     public func removeAllContentRuleLists() { rules = [] }
 }
-@MainActor @preconcurrency public final class WKContentRuleList: NSObject { public let identifier: String; let rules: [Any]; init(_ i: String, _ r: [Any]) { (identifier, rules) = (i, r) } }
-public struct WKError: _BridgedStoredNSError, @unchecked Sendable { public let _nsError: NSError; public init(_nsError e: NSError) { _nsError = e }; @_foreign("WKErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = WKError; case unknown = 1, webContentProcessTerminated, webViewInvalidated, javaScriptExceptionOccurred, javaScriptResultTypeIsUnsupported, contentRuleListStoreCompileFailed, contentRuleListStoreLookUpFailed }; public static var errorDomain: String { "WKErrorDomain" } }
+public struct WKError: _BridgedStoredNSError, @unchecked Sendable { public let _nsError: NSError; public init(_nsError e: NSError) { _nsError = e }; @_foreign("WKErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = WKError; case unknown = 1, webContentProcessTerminated, webViewInvalidated, javaScriptExceptionOccurred, javaScriptResultTypeIsUnsupported, contentRuleListStoreCompileFailed, contentRuleListStoreLookUpFailed, contentRuleListStoreRemoveFailed, contentRuleListStoreVersionMismatch, attributedStringContentFailedToLoad, attributedStringContentLoadTimedOut, javaScriptInvalidFrameTarget, navigationAppBoundDomain, javaScriptAppBoundDomain, duplicateCredential, malformedCredential, credentialNotFound }; public static var errorDomain: String { "WKErrorDomain" } }
 public let WKErrorDomain = "WKErrorDomain"
-@MainActor @preconcurrency public final class WKContentRuleListStore: NSObject {
-    private static let one = WKContentRuleListStore()
-    public class func `default`() -> WKContentRuleListStore! { one }
-    private var lists: [String: WKContentRuleList] = [:]
-    /// The rules are read and kept; there is no page yet for them to act on.
-    public func compileContentRuleList(forIdentifier i: String!, encodedContentRuleList s: String!) async throws -> WKContentRuleList? {
-        guard let r = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [Any], !r.isEmpty else { throw WKError(.contentRuleListStoreCompileFailed) }
-        let made = WKContentRuleList(i, r); lists[i] = made; return made
-    }
-    public func contentRuleList(forIdentifier i: String!) async throws -> WKContentRuleList? { guard let l = lists[i] else { throw WKError(.contentRuleListStoreLookUpFailed) }; return l }
-    public func removeContentRuleList(forIdentifier i: String!) async throws { lists[i] = nil }
-}
 @MainActor @preconcurrency public final class WKNavigation: NSObject {
     /// The app's own number for what it has begun, 0 for what a page did
     var number: UInt32 = 0
@@ -158,7 +145,6 @@ extension WKNavigationDelegate {
         (x, y, width, height) = (number("left", "screenx"), number("top", "screeny"), number("width", "innerwidth"), number("height", "innerheight"))
     }
 }
-@MainActor @preconcurrency public final class WKOpenPanelParameters: NSObject { public let allowsMultipleSelection = false, allowsDirectories = false }
 @MainActor @preconcurrency public final class WKContextMenuElementInfo: NSObject { public let linkURL: URL? = nil }
 @MainActor @preconcurrency public protocol WKUIDelegate: NSObjectProtocol {
     func webView(_ w: WKWebView, createWebViewWith: WKWebViewConfiguration, for: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView?
@@ -172,6 +158,7 @@ extension WKNavigationDelegate {
     func webView(_ w: WKWebView, requestMediaCapturePermissionFor: WKSecurityOrigin, initiatedByFrame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void)
     func webView(_ w: WKWebView, requestDeviceOrientationAndMotionPermissionFor: WKSecurityOrigin, initiatedByFrame: WKFrameInfo, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void)
     func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void)
+    func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo) async -> [URL]?
     func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void)
 }
 extension WKUIDelegate {
@@ -185,7 +172,8 @@ extension WKUIDelegate {
     public func webView(_ w: WKWebView, runJavaScriptTextInputPanelWithPrompt: String, defaultText: String?, initiatedByFrame: WKFrameInfo) async -> String? { nil }
     public func webView(_ w: WKWebView, requestMediaCapturePermissionFor: WKSecurityOrigin, initiatedByFrame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) { decisionHandler(.prompt) }
     public func webView(_ w: WKWebView, requestDeviceOrientationAndMotionPermissionFor: WKSecurityOrigin, initiatedByFrame: WKFrameInfo, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) { decisionHandler(.prompt) }
-    public func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) { completionHandler(nil) }
+    public func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) { Task { completionHandler(await webView(w, runOpenPanelWith: p, initiatedByFrame: f)) } }
+    public func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo) async -> [URL]? { Choice.goesOn(); return nil }
     public func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) { completionHandler(nil) }
 }
 @MainActor @preconcurrency public final class WKBackForwardListItem: NSObject { let id: UInt32; public let url: URL, initialURL: URL; public internal(set) var title: String?; init(_ i: UInt32, _ u: URL) { (id, url, initialURL) = (i, u, u) } }

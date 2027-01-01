@@ -165,13 +165,13 @@ extension View {
     public nonisolated func phaseAnimator<P: Equatable>(_ phases: some Sequence<P>, trigger: some Equatable, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> some View, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { PhasesView(own: self, phases: Array(phases), trigger: trigger, content: content, animation: animation) }
 }
 /// The same as views of their own.
-public struct PhaseAnimator<Phase: Equatable, Content: View>: View {
+nonisolated public struct PhaseAnimator<Phase: Equatable, Content: View>: View {
     private let all: AnyView
     public nonisolated init(_ phases: some Sequence<Phase>, @ViewBuilder content: @escaping (Phase) -> Content, animation: @escaping (Phase) -> Animation? = { _ in .default }) { all = AnyView(EmptyView().phaseAnimator(phases, content: { content($1) }, animation: animation)) }
     public nonisolated init(_ phases: some Sequence<Phase>, trigger: some Equatable, @ViewBuilder content: @escaping (Phase) -> Content, animation: @escaping (Phase) -> Animation? = { _ in .default }) { all = AnyView(EmptyView().phaseAnimator(phases, trigger: trigger, content: { content($1) }, animation: animation)) }
     public var body: some View { all }
 }
-public struct KeyframeAnimator<Value, KeyframePath: Keyframes, Content: View>: View where KeyframePath.Value == Value {
+nonisolated public struct KeyframeAnimator<Value, KeyframePath: Keyframes, Content: View>: View where KeyframePath.Value == Value {
     private let all: AnyView
     public nonisolated init(initialValue: Value, repeating: Bool = true, @ViewBuilder content: @escaping (Value) -> Content, @KeyframesBuilder<Value> keyframes: @escaping (Value) -> KeyframePath) { all = AnyView(Keyframed(own: EmptyView(), first: initialValue, trigger: Untold(), repeats: repeating, content: { content($1) }, keyframes: keyframes)) }
     public nonisolated init(initialValue: Value, trigger: some Equatable, @ViewBuilder content: @escaping (Value) -> Content, @KeyframesBuilder<Value> keyframes: @escaping (Value) -> KeyframePath) { all = AnyView(Keyframed(own: EmptyView(), first: initialValue, trigger: trigger, repeats: false, content: { content($1) }, keyframes: keyframes)) }

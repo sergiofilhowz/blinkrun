@@ -38,7 +38,11 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var bundleURL: URL { URL(fileURLWithPath: bundlePath, isDirectory: true) }
     open var resourceURL: URL? { bundleURL }
     open var resourcePath: String? { bundlePath }
-    open var executablePath: String? { (object(forInfoDictionaryKey: "CFBundleExecutable") as? String).map { bundlePath + "/" + $0 } ?? (self == Bundle.main ? _native_program() : nil) }
+    /// The file of its code. The app has one, whatever its folder holds here; of another bundle it says whether there is any.
+    open var executablePath: String? {
+        let named = (object(forInfoDictionaryKey: "CFBundleExecutable") as? String).map { bundlePath + "/" + $0 }
+        return self == Bundle.main ? named ?? _native_program() : named.flatMap { Files.there($0) ? $0 : nil }
+    }
     open var executableURL: URL? { executablePath.map { URL(fileURLWithPath: $0) } }
     open var builtInPlugInsPath: String? { bundlePath + "/PlugIns" }
     open var builtInPlugInsURL: URL? { bundleURL.appendingPathComponent("PlugIns", isDirectory: true) }
@@ -123,7 +127,9 @@ open class Bundle: NSObject, @unchecked Sendable {
     open func url(forResource n: String?, withExtension e: String?, subdirectory d: String?, localization l: String?) -> URL? { path(forResource: n, ofType: e, inDirectory: d, forLocalization: l).map { URL(fileURLWithPath: $0) } }
     open func paths(forResourcesOfType ext: String?, inDirectory sub: String?, forLocalization l: String?) -> [String] {
         let e = ext.map { $0.isEmpty ? "" : $0.hasPrefix(".") ? $0 : "." + $0 } ?? ""
-        return folders(sub, l).flatMap { f in _native_list(f).sorted().filter { e.isEmpty ? !$0.hasSuffix(".lproj") : $0.hasSuffix(e) }.map { f + "/" + $0 } }
+        // What two languages have counts once: the one that comes first has it.
+        var seen = Set<String>()
+        return folders(sub, l).flatMap { f in _native_list(f).sorted().filter { (e.isEmpty || $0.hasSuffix(e)) && seen.insert($0).inserted }.map { f + "/" + $0 } }
     }
     open func paths(forResourcesOfType e: String?, inDirectory d: String?) -> [String] { paths(forResourcesOfType: e, inDirectory: d, forLocalization: nil) }
     open func urls(forResourcesWithExtension e: String?, subdirectory d: String?) -> [URL]? { let all = paths(forResourcesOfType: e, inDirectory: d); return all.isEmpty ? nil : all.map { URL(fileURLWithPath: $0) } }
@@ -138,8 +144,13 @@ open class Bundle: NSObject, @unchecked Sendable {
         var out: [String: Any] = [:]
         for ext in ["strings", "stringsdict"] {
             guard let p = path(forResource: name, ofType: ext, inDirectory: nil, forLocalization: language), let b = Files.read(p), let t = (try? PropertyListSerialization.propertyList(from: Data(b), format: nil)) as? [String: Any] else { continue }
-            out.merge(t) { $1 }
+            out.merge(t) { old, new in
+                // Words for each kind of device: those of a phone, or else those of all others.
+                guard let d = (new as? [String: Any])?["NSStringDeviceSpecificRuleType"] as? [String: Any] else { return new }
+                return d["iphone"] ?? old
+            }
         }
+        for (k, v) in out { if let d = (v as? [String: Any])?["NSStringDeviceSpecificRuleType"] as? [String: Any] { out[k] = d["iphone"] ?? d["other"] } }
         tables[k] = out
         return out
     }

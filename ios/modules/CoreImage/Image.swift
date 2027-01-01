@@ -155,6 +155,10 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
             return p
         }
     }
+    /// Each px by where it is.
+    func placed(_ f: @escaping (Two, Four) -> Four) -> CIImage {
+        CIImage(box, [self]) { b, k in let p = k.paint(self, b).own; for y in b.y0..<b.y1 { let t = p.row(y); for x in 0..<p.width { t[x] = f(Two(Float(b.x0 + x) + 0.5, Float(y) + 0.5), t[x]) } }; return p }
+    }
     /// What a part looks at of a picture without end, by a few of its px.
     private static func touched(_ b: Box, _ at: (Two) -> Two) -> Box {
         var lo = Two(repeating: .infinity), hi = -lo

@@ -1,0 +1,21 @@
+<svg width="60" height="60" viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <style>@media print { .a { fill: black } } .a { fill: blue } path { fill: lime }</style>
+  <defs>
+    <filter id="blur"><feGaussianBlur stdDeviation="4"/></filter>
+    <mask id="red"><rect width="60" height="60" fill="red"/></mask>
+    <mask id="black" style="mask-type:alpha"><rect width="60" height="60" fill="black"/></mask>
+    <pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="4" fill="green"/></pattern>
+    <linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+    <symbol id="s" viewBox="0 0 10 20"><rect width="10" height="10" fill="red"/></symbol>
+  </defs>
+  <rect width="10" height="10" fill="red" class="a"/>
+  <path d="M12 0H22V10H12Z" class="a"/>
+  <rect x="24" width="10" height="10" fill="red" filter="url(#blur)"/>
+  <rect x="36" width="10" height="10" fill="black" mask="url(#red)"/>
+  <rect x="48" width="10" height="10" fill="black" mask="url(#black)"/>
+  <rect y="12" width="12" height="8" fill="url(#p)"/>
+  <rect x="14" y="12" width="20" height="8" fill="url(#g)"/>
+  <switch><rect x="36" y="12" width="10" height="10" fill="red"/></switch>
+  <use xlink:href="#s" x="48" y="12" width="10" height="10"/>
+  <text x="2" y="50" font-size="40" font-family="Helvetica" fill="blue">I<tspan fill="red">I</tspan></text>
+</svg>

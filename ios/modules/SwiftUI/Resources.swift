@@ -84,10 +84,6 @@ extension Menu {
 extension Link where Label == Text {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, destination: URL) { self.init(LocalizedStringKey(k), destination: destination) }
 }
-extension ShareLink where Label == DefaultShareLinkLabel {
-    @_disfavoredOverload public nonisolated init<T: Transferable>(_ k: LocalizedStringResource, item: T, subject: Text? = nil, message: Text? = nil) { self.init(LocalizedStringKey(k), item: item, subject: subject, message: message) }
-    @_disfavoredOverload public nonisolated init<T: Transferable, I, J>(_ k: LocalizedStringResource, item: T, subject: Text? = nil, message: Text? = nil, preview: SharePreview<I, J>) { self.init(LocalizedStringKey(k), item: item, subject: subject, message: message, preview: preview) }
-}
 extension ProgressView where Now == EmptyView {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource) where Label == Text { self.init(LocalizedStringKey(k)) }
     @_disfavoredOverload public nonisolated init<V: BinaryFloatingPoint>(_ k: LocalizedStringResource, value: V?, total: V = 1) where Label == Text { self.init(LocalizedStringKey(k), value: value, total: total) }

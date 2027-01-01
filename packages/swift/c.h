@@ -351,10 +351,6 @@ static inline double sw_scale(double x, int64_t by) {
     return scalbn(x, n);
 }
 
-static inline double sw_fmod(double x, double y) { return fmod(x, y); }
-
-static inline double sw_remainder(double x, double y) { return remainder(x, y); }
-
 static inline double sw_fma(double x, double y, double z) { return fma(x, y, z); }
 
 // Nanoseconds since the machine began, or since 1970

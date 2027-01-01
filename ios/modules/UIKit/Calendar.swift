@@ -174,7 +174,7 @@ final class MonthView: UIView {
         override func layoutSubviews() { super.layoutSubviews(); if let own { let s = own.intrinsicContentSize.width > 0 ? own.intrinsicContentSize : own.bounds.size; own.frame = CGRect(x: (bounds.width - s.width) / 2, y: bounds.midY + 16, width: s.width, height: s.height) } }
         var day = Date(), at = 0, words = "", isNow = false, round: CGFloat = 44
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words, nil, UIAccessibilityTraits.button.union(isSelected ? .selected : []).union(isEnabled ? [] : .notEnabled)) }
-        override func sendActions(for e: Event) { super.sendActions(for: e); if e == .touchUpInside { page?.pick(day) } }
+        override func tell(_ e: Event, _ event: UIEvent?) { super.tell(e, event); if e == .touchUpInside { page?.pick(day) } }
         private var font: UIFont { page?.picker.font(20, isSelected ? .semibold : .regular) ?? .systemFont(ofSize: 20) }
         /// Where its number is, as large as the letters are.
         var wordsRoom: CGRect {
@@ -203,7 +203,7 @@ final class MonthView: UIView {
         required init?(coder: NSCoder) { unready() }
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (kind == .title ? words : kind == .back ? "Previous Month" : "Next Month", nil, isEnabled ? .button : [.button, .notEnabled]) }
         override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { setNeedsDisplay() } } }
-        override func sendActions(for e: Event) { super.sendActions(for: e); if e == .touchUpInside { go?() } }
+        override func tell(_ e: Event, _ event: UIEvent?) { super.tell(e, event); if e == .touchUpInside { go?() } }
         private var font: UIFont { page?.picker.font(17, .semibold) ?? .systemFont(ofSize: 17, weight: .semibold) }
         private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: words, attributes: [.font: font]); return (s, s.lines(font: font)) }
         var fit: CGFloat { (text.1.size.width * 3).rounded(.up) / 3 + 67 / 3 }
@@ -235,7 +235,7 @@ final class DatePlate: UIControl {
     /// While what it opened is there, its words are in the tint.
     var isOpen = false { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (picker.words(day: isDay), nil, picker.isEnabled ? .button : [.button, .notEnabled]) }
-    override func sendActions(for e: Event) { super.sendActions(for: e); if e == .touchUpInside { picker.open(self) } }
+    override func tell(_ e: Event, _ event: UIEvent?) { super.tell(e, event); if e == .touchUpInside { picker.open(self) } }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let (s, l) = text, t = traitCollection
         list.fill(Looks.capsule(bounds), .color(Looks.ink(.tertiarySystemFill, t)))

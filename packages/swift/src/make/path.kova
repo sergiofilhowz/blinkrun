@@ -77,7 +77,7 @@ fn (m: Maker).path_class(parts: []Part) u32 {
             // the path knows where it is, and not who may set it.
             let d: lang::Decl = m.w.decl(p.pick.decl)
             if (
-                (m.w.facts[usize(p.node)].flags & lang::FACT_SEALED) != 0
+                (m.w.facts.at(p.node).flags & lang::FACT_SEALED) != 0
                 && !(d.is_stored() && m.w.decl(m.w.type_around(d.parent)).kind == lang::Dk.Struct)
             ) {
                 out = lang::W_BIG_KEY_PATH
@@ -130,7 +130,7 @@ fn (m: mut Maker)->kept_index(part: u32, argument: u32) u32 {
                 kind: lang::Dk.Var,
                 state: lang::S_KNOWN,
                 flags: lang::D_LOCAL | lang::D_LET,
-                type: m.w.facts[usize(given.b)].type,
+                type: m.w.facts.at(given.b).type,
                 ..
             },
         )

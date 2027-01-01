@@ -20,7 +20,7 @@ struct Stand {
     open weak var navigationDelegate: (any WKNavigationDelegate)?
     open weak var uiDelegate: (any WKUIDelegate)?
     open var allowsBackForwardNavigationGestures = false, allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false, obscuredContentInsets = UIEdgeInsets.zero
-    open var customUserAgent: String? { didSet { if customUserAgent != oldValue, isOpen { unready("another `customUserAgent` for a page that is there") as Void } } }
+    open var customUserAgent: String? { didSet { if customUserAgent != oldValue { behaves() } } }
     open var pageZoom: CGFloat = 1 { didSet { if pageZoom != 1 { unready("`pageZoom`") as Void } } }
     /// For a delegate that is no delegate: a page of SwiftUI's
     var keyboardComesByItself = false
@@ -49,6 +49,7 @@ struct Stand {
         scroll.addSubview(content)
         addSubview(scroll)
         configuration.userContentController.told.append(Pages.Held(view: self))
+        configuration.preferences.told.append(Pages.Held(view: self))
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self, UITraitAccessibilityContrast.self]) { (v: WKWebView, _) in v.dresses(); v.measures() }
     }
     deinit {
@@ -77,6 +78,7 @@ struct Stand {
         Pages.tell(n)
         dresses()
         scripts()
+        if !configuration.userContentController.rules.isEmpty { rules() }
         listens()
         looksElsewhere()
     }
@@ -90,8 +92,10 @@ struct Stand {
         n.text(TimeZone.current.identifier)
         n.flag(configuration.defaultWebpagePreferences.allowsContentJavaScript)
         n.flag(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+        n.real(configuration.preferences.minimumFontSize)
         return n
     }
+    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize) } } }
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
         var n = Note(kind, id)
@@ -110,6 +114,11 @@ struct Stand {
             n.word(UInt32(all.count))
             for s in all { n.flag(s.injectionTime == .atDocumentEnd); n.flag(s.isForMainFrameOnly); n.word(s.world.id); n.text(s.source) }
         }
+    }
+    func rules() {
+        guard isOpen else { return }
+        let all = configuration.userContentController.rules.map { $0.told() }
+        tells(.usesRules) { n in n.word(UInt32(all.count)); for x in all { n.word(x) } }
     }
     func listens() {
         guard isOpen else { return }
@@ -206,7 +215,7 @@ struct Stand {
     open var canGoBack: Bool { stand.back }
     open var canGoForward: Bool { stand.forward }
     open var hasOnlySecureContent: Bool { stand.url.hasPrefix("https:") }
-    open var themeColor: UIColor? { nil }
+    open nonisolated var themeColor: UIColor? { nil }
 
     /// What the app has begun, by its own number, until the page has one for it; what is under way, by the page's; and what is there and not done.
     private var asked: [UInt32: WKNavigation] = [:], trips: [UInt32: WKNavigation] = [:], here: WKNavigation?, frames: [UInt32: URLRequest] = [:]
@@ -272,6 +281,7 @@ struct Stand {
         case .focus: content.focuses(&r)
         case .history: backForwardList.takes(&r)
         case .closed: uiDelegate?.webViewDidClose(self)
+        case .chooses: Choice.begins(&r, in: self)
         case .missing: unready("a page's \(r.text())") as Void
         case .answer, .task, .taskEnds, .cookiesMoved, .kept: break
         }
@@ -505,7 +515,7 @@ enum Trouble {
     @MainActor static func of(_ said: String, _ url: String) -> any Error {
         if said.hasPrefix("app:"), let n = UInt32(said.dropFirst(4)), let e = given.removeValue(forKey: n) { return e }
         let name = said.prefix { $0 != "\n" }, known = all.first { "net::ERR_" + $0.0 == name }
-        let (domain, code, words) = said == "interrupted" ? ("WebKitErrorDomain", 102, "Frame load interrupted") : known.map { (NSURLErrorDomain, $0.1, $0.2) } ?? (NSURLErrorDomain, -1, "unknown error")
+        let (domain, code, words) = said == "interrupted" ? ("WebKitErrorDomain", 102, "Frame load interrupted") : said == "blocked" ? ("WebKitErrorDomain", 104, "The URL was blocked by a content blocker") : known.map { (NSURLErrorDomain, $0.1, $0.2) } ?? (NSURLErrorDomain, -1, "unknown error")
         var more: [String: Any] = [NSLocalizedDescriptionKey: words, NSURLErrorFailingURLStringErrorKey: url]
         more[NSURLErrorFailingURLErrorKey] = URL(string: url)
         return NSError(domain: domain, code: code, userInfo: more)

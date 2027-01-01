@@ -1,0 +1,221 @@
+import std::math
+
+// LZ4's blocks, alone or in Apple's frames: "bv41", how long it gets, how long it is, and the
+// block; "bv4-", how long it is, and the bytes as they are; "bv4$" at the end.
+
+const LZ4_PACKED: u32 = 0x3134_7662
+const LZ4_PLAIN: u32 = 0x2D34_7662
+const LZ4_END: u32 = 0x2434_7662
+
+// As far as a repeat goes back
+const LZ4_FAR: usize = 65535
+
+// How much goes into a block
+const LZ4_BLOCK: usize = 1 << 16
+
+// A length of 15 or more goes on in bytes, up to one that isn't 255.
+fn lz4_length(data: []u8, at: mut usize, first: u32) usize!PackError {
+    var out: usize = usize(first)
+    if first == 15 {
+        for {
+            if at >= data.len() {
+                return PackError.Corrupt
+            }
+            let more: u8 = data[at]
+            at.* += 1
+            out += usize(more)
+            if more != 255 {
+                break
+            }
+        }
+    }
+    return out
+}
+
+// Reads a whole block. Stops, and is content, when `most` bytes are there.
+fn (w: mut Window)->lz4(data: []u8, most: usize) !PackError {
+    let start: usize = w.end
+    var at: usize = 0
+    for at < data.len() {
+        let head: u32 = u32(data[at])
+        at += 1
+        let literals: usize = try lz4_length(data, mut at, head >> 4)
+        if literals > data.len() - at {
+            return PackError.Corrupt
+        }
+        w->put(data[at..<(at + literals)])
+        at += literals
+        // The last has nothing that is repeated.
+        if at == data.len() || w.end - start >= most {
+            return
+        }
+        if at + 2 > data.len() {
+            return PackError.Corrupt
+        }
+        let distance: usize = usize(data[at]) | (usize(data[at + 1]) << 8)
+        at += 2
+        let length: usize = try lz4_length(data, mut at, head & 15) + 4
+        try w->repeat(distance, length)
+        if w.end - start >= most {
+            return
+        }
+    }
+    return PackError.Corrupt
+}
+
+// A block alone
+pub fn unpack_lz4(data: []u8) List<u8>!PackError {
+    var w = Window.new()
+    try w->lz4(data, MOST_ALONE)
+    w.room->keep_first(w.end)
+    return w.room
+}
+
+const MOST_ALONE: usize = 1 << 32
+
+pub struct Lz4Reader {
+    input: List<u8>,
+    window: Window,
+    done: bool,
+}
+
+pub fn Lz4Reader.new() Lz4Reader {
+    return Lz4Reader{ input: List<u8>.new(), window: Window.new(), done: false }
+}
+
+pub fn (r: Lz4Reader).is_done() bool {
+    return r.done
+}
+
+pub fn (r: mut Lz4Reader)->push(piece: []u8, out: mut List<u8>) !PackError {
+    r.input->append(piece)
+    var at: usize = 0
+    for !r.done && r.input.len() - at >= 4 {
+        let left: []u8 = r.input[at..]
+        let kind: u32 = word(left, 0)
+        if kind == LZ4_END {
+            r.done = true
+            at += 4
+            break
+        }
+        var head: usize = 8
+        if kind == LZ4_PACKED {
+            head = 12
+        } else if kind != LZ4_PLAIN {
+            return PackError.Corrupt
+        }
+        if left.len() < head {
+            break
+        }
+        let made: usize = usize(word(left, 4))
+        let count: usize = usize(word(left, head - 4))
+        if left.len() < head + count {
+            break
+        }
+        let from: usize = r.window.end
+        if kind == LZ4_PLAIN {
+            r.window->put(left[head..<(head + count)])
+        } else {
+            try r.window->lz4(left[head..<(head + count)], made)
+            if r.window.end - from != made {
+                return PackError.Corrupt
+            }
+        }
+        r.window->give(from, LZ4_FAR, mut out)
+        at += head + count
+    }
+    r.input->drop_first(at)
+}
+
+fn push_lz4_length(out: mut List<u8>, length: usize) {
+    if length >= 15 {
+        var left: usize = length - 15
+        for left >= 255 {
+            out->push(255)
+            left -= 255
+        }
+        out->push(u8(left))
+    }
+}
+
+fn push_lz4(out: mut List<u8>, literals: []u8, found: Match) {
+    let head: usize = math::min(literals.len(), 15) << 4
+    if found.length == 0 {
+        out->push(u8(head))
+    } else {
+        out->push(u8(head | math::min(found.length - 4, 15)))
+    }
+    push_lz4_length(mut out, literals.len())
+    out->append(literals)
+    if found.length > 0 {
+        out->append(u16.to_little_endian(u16(found.distance)))
+        push_lz4_length(mut out, found.length - 4)
+    }
+}
+
+// The data as one block. The format wants the last five bytes as they are, and no repeat that
+// starts in the last twelve.
+pub fn pack_lz4(data: []u8) List<u8> {
+    var out = List<u8>.new()
+    var seen = Seen.new(1 << 16)
+    var from: usize = 0
+    var at: usize = 0
+    for at + 12 < data.len() {
+        let end: usize = data.len() - 5
+        let found: Match = seen.longest(data[..<end], at, LZ4_FAR, end, 8)
+        seen->add(data, at)
+        if found.length < 4 {
+            // Where nothing repeats, don't look at every place.
+            at += 1 + ((at - from) >> 6)
+            continue
+        }
+        push_lz4(mut out, data[from..<at], found)
+        for i in 1..<math::min(found.length, 32) {
+            seen->add(data, at + i)
+        }
+        at += found.length
+        from = at
+    }
+    push_lz4(mut out, data[from..], Match{ length: 0, distance: 0 })
+    return out
+}
+
+pub struct Lz4Writer {
+    input: List<u8>,
+}
+
+pub fn Lz4Writer.new() Lz4Writer {
+    return Lz4Writer{ input: List<u8>.new() }
+}
+
+fn push_lz4_block(data: []u8, out: mut List<u8>) {
+    let made: List<u8> = pack_lz4(data)
+    if made.len() + 4 < data.len() {
+        push_word(mut out, LZ4_PACKED)
+        push_word(mut out, u32(data.len()))
+        push_word(mut out, u32(made.len()))
+        out->append(own made)
+    } else {
+        push_word(mut out, LZ4_PLAIN)
+        push_word(mut out, u32(data.len()))
+        out->append(data)
+    }
+}
+
+pub fn (w: mut Lz4Writer)->push(piece: []u8, out: mut List<u8>) {
+    w.input->append(piece)
+    var at: usize = 0
+    for w.input.len() - at >= LZ4_BLOCK {
+        push_lz4_block(w.input[at..<(at + LZ4_BLOCK)], mut out)
+        at += LZ4_BLOCK
+    }
+    w.input->drop_first(at)
+}
+
+pub fn (w: mut Lz4Writer)->finish(out: mut List<u8>) {
+    if w.input.len() > 0 {
+        push_lz4_block(w.input, mut out)
+        w.input->clear()
+    }
+    push_word(mut out, LZ4_END)
+}

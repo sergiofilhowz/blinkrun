@@ -153,7 +153,11 @@ private func take(_ file: Int32) {
     if m.msg_name != nil { give(_Address(raw: Array(UnsafeRawBufferPointer(start: name, count: min(128, length)))), m.msg_name, &message.pointee.msg_namelen) }
     let (along, isCut) = unlay(words[5], m.msg_control, m.msg_control == nil ? 0 : Int(m.msg_controllen))
     message.pointee.msg_controllen = socklen_t(along)
-    message.pointee.msg_flags = Int32(told & 1) | (told & 0x80 != 0 ? MSG_EOR : 0) | (told & 0x20 != 0 ? MSG_TRUNC : 0) | (told & 8 != 0 || isCut ? MSG_CTRUNC : 0) | how & (MSG_PEEK | MSG_WAITALL | MSG_DONTWAIT)
+    var came = Int32(told & 1)
+    if told & 0x80 != 0 { came |= MSG_EOR }
+    if told & 0x20 != 0 { came |= MSG_TRUNC }
+    if told & 8 != 0 || isCut { came |= MSG_CTRUNC }
+    message.pointee.msg_flags = came | how & (MSG_PEEK | MSG_WAITALL | MSG_DONTWAIT)
     return n
 }
 

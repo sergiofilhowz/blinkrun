@@ -239,10 +239,10 @@ open class XCTestCase: XCTest, XCTActivity, XCTWaiterDelegate {
     @_disfavoredOverload public func expectation<T: NSObject, V>(that k: KeyPath<T, V>, on o: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], willSatisfy f: XCTKeyPathExpectation<T, V>.AsynchronousFilter?) -> XCTKeyPathExpectation<T, V> { opened(XCTKeyPathExpectation(keyPath: k, observedObject: o, options: options, filter: f)) }
     /// It says that something went wrong where the test called for it.
     private func waiter() -> XCTWaiter { let w = XCTWaiter(delegate: self); w.place = Going.caller(); return w }
-    open func wait(for all: [XCTestExpectation]) { wait(for: all, timeout: .infinity, enforceOrder: false) }
-    open func wait(for all: [XCTestExpectation], timeout: TimeInterval) { wait(for: all, timeout: timeout, enforceOrder: false) }
-    open func wait(for all: [XCTestExpectation], enforceOrder: Bool) { wait(for: all, timeout: .infinity, enforceOrder: enforceOrder) }
-    open func wait(for all: [XCTestExpectation], timeout: TimeInterval, enforceOrder: Bool) { going?.hear(); _ = waiter().wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
+    @available(*, noasync, message: "Use await fulfillment(of:timeout:enforceOrder:) instead") open func wait(for all: [XCTestExpectation]) { wait(for: all, timeout: .infinity, enforceOrder: false) }
+    @available(*, noasync, message: "Use await fulfillment(of:timeout:enforceOrder:) instead") open func wait(for all: [XCTestExpectation], timeout: TimeInterval) { wait(for: all, timeout: timeout, enforceOrder: false) }
+    @available(*, noasync, message: "Use await fulfillment(of:timeout:enforceOrder:) instead") open func wait(for all: [XCTestExpectation], enforceOrder: Bool) { wait(for: all, timeout: .infinity, enforceOrder: enforceOrder) }
+    @available(*, noasync, message: "Use await fulfillment(of:timeout:enforceOrder:) instead") open func wait(for all: [XCTestExpectation], timeout: TimeInterval, enforceOrder: Bool) { going?.hear(); _ = waiter().wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
     open func waitForExpectations(timeout: TimeInterval, handler: (((any Error)?) -> Void)? = nil) {
         going?.hear()
         let w = waiter(), wanted = open.filter { !$0.isAwaited }
