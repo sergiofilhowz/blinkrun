@@ -17,27 +17,13 @@ fn (w: mut Program)->builder_has(builder: u32, name: u32) bool {
     if w.types.kind(builder) != Kd.Nominal {
         return false
     }
-    var decl: u32 = w.types.at(builder).a
-    for {
-        w->open(decl)
-        if (w.members.get(pair(decl, name)) ?? 0) != 0 {
-            return true
-        }
-        w->trace(decl)
-        for i in 0..<w.nominal(decl).conforms.len() {
-            let one: u32 = w.conformances[usize(w.nominal(decl).conforms[i])].protocol
-            w->open(one)
-            if (w.members.get(pair(one, name)) ?? 0) != 0 {
-                return true
-            }
-        }
-        // A builder that is a class has what the one above it has.
-        let above: u32 = w.nominal(decl).superclass
-        if w.types.kind(above) != Kd.Nominal {
-            return false
-        }
-        decl = w.types.at(above).a
+    let decl: u32 = w.types.at(builder).a
+    w->open(decl)
+    // Its own, or one that a protocol gives it
+    if (w.members.get(pair(decl, name)) ?? 0) != 0 {
+        return true
     }
+    return w->has_named(w.types->make(Kd.Meta, builder, []), name)
 }
 
 fn (w: mut Program)->build(
@@ -61,6 +47,7 @@ fn (w: mut Program)->build(
 fn (w: mut Program)->built(block: u32, scope: u32, f: mut Frame) u32 {
     let list: u32 = w.node(block).a
     var at: u32 = w->hoist(list, scope)
+    var named = List<[2]u32>.new()
     var parts = List<u32>.new()
     for i in 0..<w.p.tree.count(list) {
         let node: u32 = w.p.tree.item(list, i)
@@ -70,9 +57,12 @@ fn (w: mut Program)->built(block: u32, scope: u32, f: mut Frame) u32 {
         ) {
             parts->push(w->built_part(node, at, mut f))
         } else {
-            at = w->statement(node, at, mut f)
+            let after: u32 = w->statement(node, at, mut f)
+            w.names_between(node, at, after, mut named)
+            at = after
         }
     }
+    w->see_later(list, named)
     if w->builder_has(f.builder, W_BUILD_PARTIAL_BLOCK) && parts.len() > 0 {
         var whole: u32 = w->build(block, f.builder, W_BUILD_PARTIAL_BLOCK, [W_FIRST], [parts[0]], 1)
         for i in 1..<parts.len() {

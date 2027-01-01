@@ -2070,7 +2070,7 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
         list->push(context)
         m.frames[0].context = context
     } else if key.b != 0 && (d.kind == lang::Dk.Init || is_static(d)) {
-        if m.is_class(key.b) && d.kind != lang::Dk.Init {
+        if (m.is_class(key.b) && d.kind != lang::Dk.Init) || m.is_open_self(key.decl, key.b) {
             self = m->take_param(mut list, m.w.types->make(lang::Kd.Meta, key.b, []), false)
         }
     } else if key.b != 0 {

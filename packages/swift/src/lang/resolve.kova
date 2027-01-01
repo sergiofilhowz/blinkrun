@@ -422,7 +422,26 @@ pub fn (w: mut Program)->nested_type(decl: u32, name: u32, file: u32) u32 {
         if more != 0 && w.decl(more).kind != Dk.Generic {
             return more
         }
+        if more != 0 {
+            // But what the `P` of `class A<T>: P` asks for by that name is there.
+            var at: u32 = above
+            for at != 0 {
+                let class: u32 = w.types.at(at).a
+                let asked: u32 = w->nested_by_protocols(class, name, file)
+                if asked != 0 {
+                    return asked
+                }
+                at = w.nominals[usize(w.decl(class).info)].superclass
+            }
+        }
     }
+    return w->nested_by_protocols(decl, name, file)
+}
+
+// What the protocols that a type says it conforms to have under a name.
+fn (w: mut Program)->nested_by_protocols(decl: u32, name: u32, file: u32) u32 {
+    w->trace(decl)
+    let info: usize = usize(w.decl(decl).info)
     for i in 0..<w.nominals[info].conforms.len() {
         let c: u32 = w.nominals[info].conforms[i]
         let more: u32 = w.visible_type(
@@ -1084,16 +1103,19 @@ pub fn (w: mut Program)->ask_error(node: u32, type: u32, ctx: u32) {
     }
 }
 
-// Adds to what a function asks of its own parameters, and of those of what is around it.
+// Adds to what a function asks of its own parameters, and of those of what is around it: that one
+// conforms to a protocol.
 fn (w: mut Program)->ask_one(g: u32, type: u32, protocol: u32) {
+    w->ask_more(g, type, Rk.Conforms, protocol)
+}
+
+fn (w: mut Program)->ask_more(g: u32, type: u32, kind: Rk, what: u32) {
     var root: u32 = type
     for w.types.kind(root) == Kd.Member {
         root = w.types.at(root).a
     }
     if w.types.kind(root) == Kd.Param && w.generics[usize(g)].all.contains(w.types.at(root).a) {
-        w.generics[usize(g)].requirements->push(
-            Requirement{ kind: Rk.Conforms, a: type, b: protocol },
-        )
+        w.generics[usize(g)].requirements->push(Requirement{ kind: kind, a: type, b: what })
         w.bounds->remove(pair(g, type))
     }
 }
@@ -1102,10 +1124,14 @@ fn (w: mut Program)->ask_one(g: u32, type: u32, protocol: u32) {
 fn (w: mut Program)->ask_all(g: u32, of: u32, pack: u32) {
     for i in 0..<w.generics[usize(of)].requirements.len() {
         let r: Requirement = w.generics[usize(of)].requirements[i]
+        let a: u32 = w->demanded(r.a, of, pack, g)
         if r.kind == Rk.Inherits {
+            let b: u32 = w->reduce(w->substitute(r.b, of, pack, g), g)
+            if w.types.kind(b) == Kd.Nominal && w->as_type(a, w.types.at(b).a, g) == 0 {
+                w->ask_more(g, a, Rk.Inherits, b)
+            }
             continue
         }
-        let a: u32 = w->demanded(r.a, of, pack, g)
         if w.types.kind(a) == Kd.Pack && r.kind == Rk.Conforms {
             // `func put<each K>(_ one: Cache<repeat each K>)`
             for k in 0..<usize(w.types.at(a).count) {
@@ -1408,6 +1434,10 @@ fn (w: mut Program)->named_by_alias(decl: u32) u32 {
         }
     }
     if found == 0 || found == decl || !w.decl(found).kind.is_type() {
+        return 0
+    }
+    if n.c == 0 && w.is_inside(decl, found) {
+        // By itself it is made with what the one around it is made with.
         return 0
     }
     let g: usize = usize(w->generics_of(found))

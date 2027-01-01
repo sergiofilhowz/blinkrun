@@ -530,10 +530,20 @@ fn (g: mut Graph)->add_target(
     }
     for one in items_at(target, "resources") {
         let from: String = path::resolve(text_at(one, "path"), folder)
+        // Xcode only warns of one that isn't there.
+        let there: bool = is_file(from, io) || is_folder(from, io)
         match text_at(one, "rule") {
-            "process" => m->process(from, path::basename(from), io)
+            "process" => {
+                if there {
+                    m->process(from, path::basename(from), io)
+                }
+            }
             "copy" => {
-                m.resources->push(Resource{ from: from.clone(), to: path::basename(from).clone() })
+                if there {
+                    m.resources->push(
+                        Resource{ from: from.clone(), to: path::basename(from).clone() },
+                    )
+                }
             }
             _ => {}
         }

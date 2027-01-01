@@ -164,7 +164,7 @@ fn (w: mut Program)->solve_apart(node: u32, to: u32, scope: u32) ?u32 {
         }
     }
     w->fold(node)
-    if !w.has_tuples(node) {
+    if !w.has_tuples(node, to) {
         return null
     }
     let logged: usize = w.log.len()
@@ -178,12 +178,16 @@ fn (w: mut Program)->solve_apart(node: u32, to: u32, scope: u32) ?u32 {
     return null
 }
 
-fn (w: Program).has_tuples(node: u32) bool {
+// Whether a tuple that is written goes to `to` part by part.
+fn (w: Program).has_tuples(node: u32, to: u32) bool {
     let n: Node = w.node(node)
     match n.kind {
-        Nk.Paren => return w.has_tuples(n.a)
-        Nk.Ternary => return w.has_tuples(n.b) || w.has_tuples(n.c)
-        Nk.Tuple => return w.p.tree.count(n.a) > 1
+        Nk.Paren => return w.has_tuples(n.a, to)
+        Nk.Ternary => return w.has_tuples(n.b, to) || w.has_tuples(n.c, to)
+        Nk.Tuple => {
+            let count: usize = w.p.tree.count(n.a)
+            return count > 1 && count == usize(w.types.at(to).count) / 2 && w.goes_by_place(n, to)
+        }
         _ => return false
     }
 }
@@ -198,7 +202,7 @@ fn (w: mut Program)->solve_ways(node: u32, to: u32, scope: u32) u32 {
         w->solve(n.a, w->core_of(W_BIG_BOOL, []), scope)
         w->solve_ways(n.b, to, scope)
         w->solve_ways(n.c, to, scope)
-    } else if n.kind == Nk.Tuple && w.p.tree.count(n.a) == count && w.goes_by_place(n, to) {
+    } else if n.kind == Nk.Tuple && w.has_tuples(node, to) {
         var parts = List<u32>.new()
         for i in 0..<count {
             let item: Node = w.node(w.p.tree.item(n.a, i))
@@ -308,8 +312,9 @@ fn (w: mut Program)->solve_tested(node: u32, scope: u32) u32 {
     return out
 }
 
-// Solves a value for `let x: Set = […]`, whose type says only a part; the whole of it.
-fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
+// Solves a value for `let x: Set = […]`, whose type says only a part; the whole of it. With
+// `tested` it is an optional of that: `if let r: Range = …`.
+fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32, tested: bool) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
@@ -321,8 +326,16 @@ fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
     let into: u32 = w->type_at(written, w.s.ctx)
     w.open_holes = holes
     w->note_vars()
-    w->convert(type, into, node)
-    let out: u32 = w->finish(node, into)
+    var out: u32 = 0
+    if tested {
+        let whole: u32 = w->optional(into)
+        w->convert(type, whole, node)
+        let given: u32 = w->finish(node, whole)
+        out = w.unwrapped(given)
+    } else {
+        w->convert(type, into, node)
+        out = w->finish(node, into)
+    }
     w->leave(own saved)
     if w.types.kind(out) == Kd.Nominal {
         let list: List<u32> = w.types.list_of(out).clone()
@@ -696,6 +709,18 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         }
     }
     var best: ?Solution = mem::replace(mut w.s.best, null)
+    if found && best != null && !w.learning && w.has_list() && w->leaves_unsaid(best.notes) {
+        // `join([wrap(1), E<Int>()])` of `any P`s, with a `wrap` of an `E<T>`: the other one says
+        // it.
+        w->undo(all)
+        w.s.firm = true
+        w.s.steps = 0
+        let other: bool = w->search()
+        let second: ?Solution = mem::replace(mut w.s.best, null)
+        if other && second != null {
+            best = own second
+        }
+    }
     if !found || best == null {
         if ready && text.len() > 0 && text != TOO_MUCH && !w.s.wrong_sure {
             // Of ways that all fail, the one that got on the furthest knows best what is wrong.
@@ -794,6 +819,32 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         }
     }
     return out
+}
+
+// Whether the expression has a list or a dictionary written out.
+fn (w: Program).has_list() bool {
+    for one in w.s.infos {
+        if one.kind == V_LITERAL && (one.lit == u8(LIT_ARRAY) || one.lit == u8(LIT_DICTIONARY)) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether what is called has some parameter that nothing says.
+fn (w: mut Program)->leaves_unsaid(notes: []Note) bool {
+    for n in notes {
+        if n.what != Nt.Pick || !w.types.has(n.b, HAS_VAR) || !w.has_own_var(n.b) {
+            continue
+        }
+        let g: u32 = w->generics_of(n.a)
+        for i in 0..<usize(w.types.at(n.b).count) {
+            if i < w.generics[usize(g)].all.len() && w.has_own_var(w.types.part(n.b, i)) {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // `func made<T>() -> some View`: what is given says nothing of `T`, so nobody can say what it is.
@@ -1292,8 +1343,46 @@ fn (w: mut Program)->join_way(type: u32, node: u32, ways: mut Ways) {
 fn (w: mut Program)->block(node: u32, scope: u32, f: mut Frame) {
     let list: u32 = w.node(node).a
     var at: u32 = w->hoist(list, scope)
+    var named = List<[2]u32>.new()
     for i in 0..<w.p.tree.count(list) {
-        at = w->statement(w.p.tree.item(list, i), at, mut f)
+        let one: u32 = w.p.tree.item(list, i)
+        let after: u32 = w->statement(one, at, mut f)
+        w.names_between(one, at, after, mut named)
+        at = after
+    }
+    w->see_later(list, named)
+}
+
+// What a `let` or `var` of a body names, with where it is
+fn (w: Program).names_between(node: u32, before: u32, after: u32, named: mut List<[2]u32>) {
+    if w.node(node).kind != Nk.Var {
+        return
+    }
+    var at: u32 = after
+    for at != before && at != 0 {
+        named->push([w.node(node).at, w.scopes[usize(at)].decl])
+        at = w.scopes[usize(at)].before
+    }
+}
+
+// A function of a body sees what the body names after it too, if nothing before it has that name.
+fn (w: mut Program)->see_later(list: u32, named: List<[2]u32>) {
+    if named.len() == 0 {
+        return
+    }
+    for i in 0..<w.p.tree.count(list) {
+        let node: u32 = w.p.tree.item(list, i)
+        if w.node(node).kind != Nk.Function {
+            continue
+        }
+        let decl: u32 = w->declare_local(node)
+        var scope: u32 = 0
+        for one in named {
+            if one[0] > w.node(node).at {
+                scope = w->enter(scope, one[1])
+            }
+        }
+        w.comes_after->put(decl, scope)
     }
 }
 
@@ -1714,14 +1803,31 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
             Nk.ConditionLet => {
                 var pattern: Node = w.node(n.a)
                 var wanted: u32 = 0
+                var whole: u32 = 0
                 var name: u32 = n.a
                 if pattern.kind == Nk.PatternTyped {
-                    wanted = w->optional(w->type_at(pattern.b, w.s.ctx))
+                    let here = Where{
+                        ctx: w.s.ctx,
+                        file: w.decl(w.s.ctx).file,
+                        some: Some.No,
+                        whose: 0,
+                    }
+                    if n.b != 0 && w->leaves_open(pattern.b, here) {
+                        whole = w->solve_partly(n.b, pattern.b, at, true)
+                        if whole == 0 {
+                            whole = T_ERROR
+                        }
+                        whole = w->optional(whole)
+                    } else {
+                        wanted = w->optional(w->type_at(pattern.b, w.s.ctx))
+                    }
                     name = pattern.a
                     pattern = w.node(pattern.a)
                 }
                 var type: u32 = 0
-                if n.b == 0 {
+                if whole != 0 {
+                    type = whole
+                } else if n.b == 0 {
                     // `if let x`
                     type = w->solve_name(node, pattern.a, at)
                     w->keep_name(node)
@@ -1906,7 +2012,7 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
             if w.node(pattern.b).kind == Nk.TypeOf {
                 type = w->solve(w.node(pattern.b).a, 0, at)
             } else if b.b != 0 && w->leaves_open(pattern.b, here) {
-                type = w->solve_partly(b.b, pattern.b, at)
+                type = w->solve_partly(b.b, pattern.b, at, false)
                 partly = true
             } else {
                 type = w->resolve(pattern.b, here)
@@ -2364,6 +2470,89 @@ fn (w: Program).range_type(node: u32) u32 {
     }
 }
 
+// What a `.x` or a text stands for where the value's own type has no such thing, but a `~=` of the
+// program takes one beside it: `case .keyword(.if):` of a token. Or 0.
+fn (w: mut Program)->matched_as(v: u32, type: u32, node: u32) u32 {
+    let info: VarInfo = w.info(v)
+    var name: u32 = 0
+    if info.kind == V_IMPLICIT {
+        var n: Node = w.node(node)
+        for n.kind == Nk.Call || (n.kind == Nk.Member && n.a != 0) {
+            n = w.node(n.a)
+        }
+        if n.kind != Nk.Member {
+            return 0
+        }
+        name = n.b
+    }
+    var at: u32 = type
+    for at != 0 {
+        if w->may_stand_as(at, name, u32(info.lit), node) {
+            return 0
+        }
+        at = w.unwrapped(at)
+    }
+    let file: u32 = w.decl(w.s.ctx).file
+    for one in w->all_matchers() {
+        let f: u32 = w->type_of(one)
+        if (
+            w.types.kind(f) != Kd.Function
+            || w.types.arity(f) != 2
+            || !w.visible(one, file)
+            || !w->may_stand_as(w.types.param(f, 0), name, u32(info.lit), node)
+        ) {
+            continue
+        }
+        at = type
+        for at != 0 {
+            if w.types.param(f, 1) == at || w.unwrapped(w.types.param(f, 1)) == at {
+                return w.types.param(f, 0)
+            }
+            at = w.unwrapped(at)
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->may_stand_as(type: u32, name: u32, lit: u32, node: u32) bool {
+    if name != 0 {
+        return w->has_named(w.types->make(Kd.Meta, type, []), name)
+    }
+    return w.types.kind(type) != Kd.Nominal || w->takes_literal(type, lit, node)
+}
+
+fn (w: mut Program)->all_matchers() List<u32> {
+    if w.matchers != null {
+        return w.matchers.clone()
+    }
+    var out = List<u32>.new()
+    for i in 1..<w.decls.len() {
+        let d: Decl = w.decls[i]
+        if d.node == 0 || (d.kind != Dk.Extension && !d.kind.is_type()) || d.info == 0 {
+            continue
+        }
+        if w.modules[usize(w.module_of(u32(i)))].library {
+            continue
+        }
+        let list: u32 = w.field(w.node(d.node).c, TY_MEMBERS)
+        var some = false
+        for k in 0..<w.p.tree.count(list) {
+            let n: Node = w.node(w.p.tree.item(list, k))
+            some = some || (n.kind == Nk.Function && n.a == W_OP_MATCH)
+        }
+        if !some {
+            continue
+        }
+        for one in w->members_of(w.subject(u32(i)), W_OP_MATCH) {
+            if w.decl(one).kind == Dk.Function && !out.contains(one) {
+                out->push(one)
+            }
+        }
+    }
+    w.matchers = out.clone()
+    return out
+}
+
 fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
@@ -2384,7 +2573,12 @@ fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
                 to = w.unwrapped(to)
             }
         }
-        w->convert(given, to, node)
+        let beside: u32 = w->matched_as(head, type, node)
+        if beside != 0 {
+            w->equal(given, beside, node)
+        } else {
+            w->convert(given, to, node)
+        }
     }
     let range: u32 = w.range_type(node)
     if range != 0 {
@@ -2822,6 +3016,7 @@ fn (w: Program).has_return(list: u32) bool {
         awaits: false,
         returns: false,
         others: false,
+        nothing: false,
     }
     w.scan_list(mut shape, list, true)
     return shape.returns
@@ -2877,7 +3072,7 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                 }
             }
             if partly {
-                w->solve_partly(n.b, w.node(n.a).b, inside)
+                w->solve_partly(n.b, w.node(n.a).b, inside, false)
             } else {
                 w->solve_for(n.a, n.b, to, inside)
             }
@@ -3156,7 +3351,7 @@ fn (w: mut Program)->type_of_value(decl: u32, node: u32, written: u32) u32 {
     // declaration.
     var type: u32 = 0
     if written != 0 {
-        type = w->solve_partly(node, written, scope)
+        type = w->solve_partly(node, written, scope, false)
     } else {
         type = w->solve_for(w.node(d.node).a, node, 0, scope)
     }

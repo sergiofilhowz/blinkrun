@@ -77,13 +77,20 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         public static let allowLossy = Self(rawValue: 1), externalRepresentation = Self(rawValue: 2)
     }
 
-    fileprivate(set) var held: String { didSet { counted = nil } }
+    private var own: String { didSet { counted = nil } }
     private var counted: Places?
-    var places: Places { if let counted { return counted }; let p = Places(held); counted = p; return p }
+    private var ownPlaces: Places { if let counted { return counted }; let p = Places(own); counted = p; return p }
+    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSString.self || t == NSMutableString.self || t == WordsOfText.self }
+    /// What a class of somebody else's has is behind its `length` and its `character(at:)`, and changes by `replaceCharacters`.
+    fileprivate(set) var held: String {
+        get { isOurs ? own : String(decoding: (0..<length).map { character(at: $0) }, as: UTF16.self) }
+        _modify { yield &own }
+    }
+    var places: Places { isOurs ? ownPlaces : Places(held) }
 
-    public override init() { held = "" }
-    init(holding s: String) { held = s }
-    public required init(string: String) { held = string }
+    public override init() { own = "" }
+    convenience init(holding s: String) { self.init(); own = s }
+    public required convenience init(string: String) { self.init(); own = string }
     public required convenience init(stringLiteral value: StaticString) { self.init(string: value.description) }
     public convenience init(characters: UnsafePointer<unichar>, length: Int) { self.init(string: String(utf16CodeUnits: characters, count: length)) }
     public convenience init(format: String, _ args: any CVarArg...) { self.init(string: String(format: format, arguments: args)) }
@@ -97,7 +104,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public convenience init?(utf8String: UnsafePointer<Int8>) { self.init(cString: utf8String, encoding: 4) }
     public convenience init(contentsOf url: URL, encoding: UInt) throws { self.init(string: try String(contentsOf: url, encoding: .init(rawValue: encoding))) }
     public convenience init(contentsOfFile path: String, encoding: UInt) throws { self.init(string: try String(contentsOfFile: path, encoding: .init(rawValue: encoding))) }
-    public required convenience init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; self.init(string: s) }
+    public required init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; own = s }
     public func encode(with coder: NSCoder) { coder.encode(held, forKey: "NS.string") }
     public static var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { type(of: self) == NSString.self ? self : NSString(holding: held) }
@@ -111,12 +118,12 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     private func range(_ r: NSRange) -> Range<String.Index> { places.range(r, held) }
     private func said(_ r: Range<String.Index>?) -> NSRange { r.map { places.range($0, held) } ?? NSRange(location: NSNotFound, length: 0) }
 
-    open var length: Int { places.count }
+    open var length: Int { ownPlaces.count }
     open func character(at i: Int) -> unichar {
-        let p = places
-        if p.isPlain { return unichar(held.utf8[held.utf8.index(held.startIndex, offsetBy: i)]) }
+        let p = ownPlaces
+        if p.isPlain { return unichar(own.utf8[own.utf8.index(own.startIndex, offsetBy: i)]) }
         precondition(i >= 0 && i < p.count, "Range or index out of bounds")
-        return held.utf16[p.index(i, held)]
+        return own.utf16[p.index(i, own)]
     }
     open func getCharacters(_ to: UnsafeMutablePointer<unichar>, range r: NSRange) { var k = 0; for u in held.utf16[range(r)] { to[k] = u; k += 1 } }
     open func substring(from i: Int) -> String { String(held[places.index(i, held)...]) }
@@ -270,18 +277,17 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
 }
 
 open class NSMutableString: NSString, @unchecked Sendable {
-    public required init(string: String) { super.init(string: string) }
     public override init() { super.init() }
-    public required init(capacity: Int) { super.init() }
-    public required convenience init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; self.init(string: s) }
-    public required convenience init(stringLiteral s: StaticString) { self.init(string: s.description) }
+    public convenience init(capacity: Int) { self.init() }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
     open override func copy(with zone: NSZone? = nil) -> Any { NSString(holding: held) }
-    open func append(_ s: String) { held += s }
-    open func appendFormat(_ f: String, _ args: any CVarArg...) { held += String(format: f, arguments: args) }
-    open func insert(_ s: String, at i: Int) { held.insert(contentsOf: s, at: places.index(i, held)) }
-    open func deleteCharacters(in r: NSRange) { held.removeSubrange(places.range(r, held)) }
+    private var writesOwn: Bool { type(of: self) == NSMutableString.self }
+    open func append(_ s: String) { if writesOwn { held += s } else { replaceCharacters(in: NSRange(location: length, length: 0), with: s) } }
+    open func appendFormat(_ f: String, _ args: any CVarArg...) { append(String(format: f, arguments: args)) }
+    open func insert(_ s: String, at i: Int) { replaceCharacters(in: NSRange(location: i, length: 0), with: s) }
+    open func deleteCharacters(in r: NSRange) { replaceCharacters(in: r, with: "") }
     open func replaceCharacters(in r: NSRange, with s: String) { held.replaceSubrange(places.range(r, held), with: s) }
-    open func setString(_ s: String) { held = s }
+    open func setString(_ s: String) { if writesOwn { held = s } else { replaceCharacters(in: NSRange(location: 0, length: length), with: s) } }
     /// False for a transform that isn't there, and nothing is changed then.
     @discardableResult open func applyTransform(_ t: StringTransform, reverse: Bool, range r: NSRange, updatedRange to: NSRangePointer?) -> Bool {
         guard let new = substring(with: r).applyingTransform(t, reverse: reverse) else { return false }
@@ -290,15 +296,23 @@ open class NSMutableString: NSString, @unchecked Sendable {
         return true
     }
     @discardableResult open func replaceOccurrences(of a: String, with b: String, options o: CompareOptions = [], range r: NSRange) -> Int {
-        let within = places.range(r, held)
+        let text = held, within = places.range(r, text)
         if o.contains(.regularExpression) {
             guard let e = try? NSRegularExpression(pattern: a, options: o.contains(.caseInsensitive) ? .caseInsensitive : []) else { return 0 }
-            return e.replaceMatches(in: self, range: r, withTemplate: b)
+            if writesOwn { return e.replaceMatches(in: self, range: r, withTemplate: b) }
+            let all = e.matches(in: text, range: r).map { ($0.range, e.replacementString(for: $0, in: text, offset: 0, template: b)) }
+            for (one, s) in all.reversed() { replaceCharacters(in: one, with: s) }
+            return all.count
         }
-        var n = 0, from = within.lowerBound
-        while let one = held.find(a, o.subtracting(.backwards), from: from, to: within.upperBound) { n += 1; from = one.upperBound }
-        if n > 0 { held = held.replacingOccurrences(of: a, with: b, options: o, range: within) }
-        return n
+        var all: [Range<String.Index>] = [], from = within.lowerBound
+        while let one = text.find(a, o.subtracting(.backwards), from: from, to: within.upperBound) { all.append(one); from = one.upperBound }
+        if writesOwn {
+            if !all.isEmpty { held = text.replacingOccurrences(of: a, with: b, options: o, range: within) }
+        } else {
+            let p = places
+            for one in all.reversed() { replaceCharacters(in: p.range(one, text), with: b) }
+        }
+        return all.count
     }
 }
 

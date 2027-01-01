@@ -645,6 +645,7 @@ protocol UnicodeCodec: _UnicodeEncoding {
             return x < 0x80 ? .scalarValue(Unicode.Scalar(x)) : .error
         }
         static func encode(_ input: Unicode.Scalar, into processCodeUnit: (UInt8) -> Void) { processCodeUnit(input.isASCII ? UInt8(input.value) : 0x1A) }
+        static func isASCII(_ x: UInt8) -> Bool { return x < 0x80 }
         static func _decode<C: Collection>(_ units: C) -> String where C.Element == UInt8 { return UTF8._decode(units) }
         static func _validate<C: Collection>(_ units: C) -> String? where C.Element == UInt8 { return units.contains(where: { $0 >= 0x80 }) ? nil : UTF8._decode(units) }
     }
@@ -967,10 +968,12 @@ extension Int { init(_ v: Unicode.Scalar) { self = Int(v.value) } }
 
 // ---- text with values in it ----
 
-struct DefaultStringInterpolation: StringInterpolationProtocol, Sendable {
+struct DefaultStringInterpolation: StringInterpolationProtocol, CustomStringConvertible, TextOutputStreamable, Sendable {
     typealias StringLiteralType = String
     var _text: String
     @inline(__always) init(literalCapacity: Int, interpolationCount: Int) { _text = String() }
+    var description: String { return _text }
+    func write<Target: TextOutputStream>(to target: inout Target) { _text.write(to: &target) }
     @inline(__always) mutating func appendLiteral(_ literal: String) { _text.append(literal) }
     @inline(__always) mutating func appendInterpolation(_ value: String) { _text.append(value) }
     mutating func appendInterpolation(_ value: Substring) { _text.append(contentsOf: value) }

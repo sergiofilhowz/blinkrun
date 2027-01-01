@@ -190,9 +190,11 @@ struct Side {
         let s = Side(c.firstAttribute, turned: turned), t = Side(c.secondAttribute, turned: turned)
         guard s.axis == axis, let (i, gi) = item(c.firstItem, other: c.secondItem, s) else { return }
         if c.secondAttribute == .notAnAttribute { return tie(i, s, c.relation, nil, t, 0, c.constant, c.priority.rawValue, gi, from: c) }
+        // From right to left, 10 after where something begins is to the left of it.
+        let flips = turned && [c.firstAttribute, c.secondAttribute].contains { [.leading, .trailing, .leadingMargin, .trailingMargin].contains($0) }
         // One that is gone says nothing any more.
         guard let (j, gj) = item(c.secondItem, other: c.firstItem, t) else { return }
-        tie(i, s, c.relation, j, t, c.multiplier, c.constant, c.priority.rawValue, gi, gj, from: c)
+        tie(i, s, flips ? NSLayoutConstraint.Relation(rawValue: -c.relation.rawValue)! : c.relation, j, t, c.multiplier, flips ? -c.constant : c.constant, c.priority.rawValue, gi, gj, from: c)
     }
     private func wide(_ i: Int) -> Double { wides?[i] ?? 0 }
     /// What a view says of its own size

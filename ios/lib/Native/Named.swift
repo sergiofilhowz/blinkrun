@@ -43,10 +43,43 @@ public func _written(_ object: AnyObject) -> [String] {
 @_native("rt.calls") public func _calls() -> String
 
 @_native("rt.class_named") func _named(_ name: String) -> Int
-/// The class of this name: `Module.Name`, what `@objc(Name)` says, or one of Apple's in what the program has
+/// The class of this name: `Module.Name`, what `@objc(Name)` says, or one of Apple's in what the program has. One that is inside of another
+/// type goes by what `_nameInside` says.
 public func _classNamed(_ name: String) -> AnyClass? {
+    var name = name
+    if name.hasPrefix("_Tt") {
+        guard let path = _path(name.utf8.dropFirst(3)) else { return nil }
+        name = path
+    } else if name.utf8.lazy.filter({ $0 == 46 }).count > 1 {
+        return nil
+    }
     let found = _named(name)
     return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self) as? AnyClass
+}
+/// `_TtCV4main3Box4Lid` of the class `main.Box.Lid` in a struct, as the runtime of Objective-C knows it: what each is, the innermost first,
+/// then their names. What is of a module itself, generic or private stays as it is.
+public func _nameInside(_ name: String) -> String {
+    let path = name.split(separator: ".")
+    if path.count < 3 || name.utf8.contains(where: { $0 == 60 || $0 == 40 }) { return name }
+    var kinds = "", names = "\(path[0].utf8.count)\(path[0])", at = String(path[0])
+    for one in path.dropFirst() {
+        at += "." + one
+        names += "\(one.utf8.count)\(one)"
+        if _named(at) != 0 { kinds = "C" + kinds } else if _named("V:" + at) != 0 { kinds = "V" + kinds } else if _named("O:" + at) != 0 { kinds = "O" + kinds } else { return name }
+    }
+    return "_Tt" + kinds + names
+}
+private func _path(_ text: Substring.UTF8View) -> String? {
+    let kinds = text.prefix { $0 == 67 || $0 == 86 || $0 == 79 }
+    var left = text.dropFirst(kinds.count), path: [String] = []
+    while !left.isEmpty {
+        let digits = left.prefix { $0 >= 48 && $0 <= 57 }
+        guard let n = Int(String(Substring(digits))), n > 0, left.count - digits.count >= n else { return nil }
+        left = left.dropFirst(digits.count)
+        path.append(String(Substring(left.prefix(n))))
+        left = left.dropFirst(n)
+    }
+    return kinds.first == 67 && path.count == kinds.count + 1 ? path.joined(separator: ".") : nil
 }
 
 @_native("rt.opener") func _open(_ out: inout (Any, AnyObject) -> Any?, _ type: Any.Type, _ module: String, _ name: String) -> Bool

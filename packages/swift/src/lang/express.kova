@@ -14,6 +14,8 @@ pub struct Shape {
     // It says `return`; some of something else than a list as it is written
     pub returns: bool,
     pub others: bool,
+    // There is nothing in it, or a `return` of nothing
+    pub nothing: bool,
 }
 
 fn Program.plain(kind: Ck, a: u32, b: u32, c: u32, d: u32, node: u32) Con {
@@ -648,6 +650,11 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         }
         return 0
     }
+    let later: u32 = w.named_later(name)
+    if later != 0 {
+        w.s.choices->push(Choice{ decl: later, base: 0, how: HOW_PLAIN })
+        return 0
+    }
     var ctx: u32 = w.s.ctx
     var place: u32 = w.place_in(ctx)
     var inner = true
@@ -790,6 +797,19 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
     return 0
 }
 
+// What a body names so after the function that is looked at, and that is in it; or 0
+fn (w: Program).named_later(name: u32) u32 {
+    var ctx: u32 = w.s.ctx
+    for ctx != 0 && !w.decl(ctx).kind.is_type() {
+        let at: u32 = w.find_local(name, w.comes_after.get(ctx) ?? 0)
+        if at != 0 {
+            return w.scopes[usize(at)].decl
+        }
+        ctx = w.decl(ctx).parent
+    }
+    return 0
+}
+
 // A type and functions of one name, which headers of C have: `stat`, `kevent`. The name by itself,
 // and a call that one of the functions takes, mean the functions; `stat()` and `stat.self` the
 // type. Where it is a variable, `timezone`, a member says which of the two is meant.
@@ -918,62 +938,21 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
                 }
                 return w.types->make(Kd.Meta, whole, [])
             }
-            let of: Node = w.node(n.a)
-            let file: u32 = w.decl(w.s.ctx).file
-            if of.kind == Nk.Name && w->type_named(of.a, w.s.ctx, file) == 0 {
-                let m: u32 = w.module_seen(of.a, file)
-                if m == 0xFFFFFFFF {
-                    return 0
-                }
-                let found: u32 = w.type_in_module(m, n.b, file)
-                if found == 0 {
-                    return 0
-                }
-                return w->named_as_type(node, found, 0, 0)
-            }
-            let base: u32 = w->as_written_type(n.a)
-            if base == 0 {
-                return 0
-            }
-            if w.types.kind(base) != Kd.Nominal {
-                return w->type_of_param(base, n.b)
-            }
-            let apart: u32 = w->alias_for(base, n.b, w.env, file)
-            if apart != 0 {
-                return apart
-            }
-            let found: u32 = w->nested_type(w.types.at(base).a, n.b, file)
-            if found == 0 {
-                return 0
-            }
-            return w->named_as_type(node, found, base, 0)
+            return w->written_member(node, n, 0)
         }
         Nk.Specialized => {
             let of: Node = w.node(n.a)
-            let file: u32 = w.decl(w.s.ctx).file
-            var base: u32 = 0
-            var found: u32 = 0
-            if of.kind == Nk.Name {
-                found = w->type_named(of.a, w.s.ctx, file)
-            } else if of.kind == Nk.Member && of.a != 0 {
-                // `Outer.Name<Int>`, or one of a module that is named
-                let first: Node = w.node(of.a)
-                if first.kind == Nk.Name && w->type_named(first.a, w.s.ctx, file) == 0 {
-                    let m: u32 = w.module_seen(first.a, file)
-                    if m != 0xFFFFFFFF {
-                        found = w.type_in_module(m, of.b, file)
-                    }
-                } else {
-                    base = w->as_written_type(of.a)
-                    if w.types.kind(base) == Kd.Nominal {
-                        found = w->nested_type(w.types.at(base).a, of.b, file)
-                    }
-                }
+            if of.kind == Nk.Member && of.a != 0 {
+                return w->written_member(node, of, n.b)
             }
+            if of.kind != Nk.Name {
+                return 0
+            }
+            let found: u32 = w->type_named(of.a, w.s.ctx, w.decl(w.s.ctx).file)
             if found == 0 {
                 return 0
             }
-            return w->named_as_type(node, found, base, n.b)
+            return w->named_as_type(node, found, 0, n.b)
         }
         Nk.ArrayLiteral => {
             if w.p.tree.count(n.a) != 1 {
@@ -1055,6 +1034,39 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
         }
         _ => return 0
     }
+}
+
+// `Outer.Inner` in an expression, made with `args`; or 0.
+fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
+    let of: Node = w.node(n.a)
+    let file: u32 = w.decl(w.s.ctx).file
+    if of.kind == Nk.Name && w->type_named(of.a, w.s.ctx, file) == 0 {
+        let m: u32 = w.module_seen(of.a, file)
+        if m == 0xFFFFFFFF {
+            return 0
+        }
+        let found: u32 = w.type_in_module(m, n.b, file)
+        if found == 0 {
+            return 0
+        }
+        return w->named_as_type(node, found, 0, args)
+    }
+    let base: u32 = w->as_written_type(n.a)
+    if base == 0 {
+        return 0
+    }
+    if w.types.kind(base) != Kd.Nominal {
+        return w->type_of_param(base, n.b)
+    }
+    let apart: u32 = w->alias_for(base, n.b, w.env, file)
+    if apart != 0 && args == 0 {
+        return apart
+    }
+    let found: u32 = w->nested_type(w.types.at(base).a, n.b, file)
+    if found == 0 {
+        return 0
+    }
+    return w->named_as_type(node, found, base, args)
 }
 
 // `A & B` of two types that are known, either of which may be a class
@@ -1897,6 +1909,7 @@ pub fn (w: mut Program)->shape_of(node: u32) Shape {
         awaits: false,
         returns: false,
         others: false,
+        nothing: false,
     }
     let block: u32 = w.field(record, CL_BLOCK)
     w->wrap_given(w.field(record, CL_PARAMETERS), block, true)
@@ -1904,6 +1917,7 @@ pub fn (w: mut Program)->shape_of(node: u32) Shape {
     w.scan_list(mut shape, list, true)
     let signed: u32 = w.field(record, CL_SIGNED)
     let params: u32 = w.field(record, CL_PARAMETERS)
+    shape.nothing = shape.nothing || w.p.tree.count(list) == 0
     if params != 0 || signed == 2 {
         shape.named = true
         shape.count = u32(w.p.tree.count(params))
@@ -2045,6 +2059,7 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
         Nk.Return => {
             shape.returns = true
             shape.others = shape.others || w.node(n.a).kind != Nk.ArrayLiteral
+            shape.nothing = shape.nothing || n.a == 0
         }
         Nk.Do => {
             var all = false
@@ -2055,7 +2070,7 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
                 }
                 for item in w.p.tree.items(items) {
                     let i: Node = w.node(item)
-                    if i.b == 0 && (i.a == 0 || w.node(i.a).kind == Nk.Binding) {
+                    if i.b == 0 && (i.a == 0 || w.takes_errors(i.a)) {
                         all = true
                     }
                 }
@@ -2080,6 +2095,25 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
     w.scan_part(mut shape, n.kind, parts[0], n.a, loose)
     w.scan_part(mut shape, n.kind, parts[1], n.b, loose)
     w.scan_part(mut shape, n.kind, parts[2], n.c, loose)
+}
+
+// Whether a pattern of a `catch` takes every error, by how it is written: `let e`,
+// `let e as NSError`
+fn (w: Program).takes_errors(pattern: u32) bool {
+    let n: Node = w.node(pattern)
+    if n.kind == Nk.Binding {
+        return w.node(n.a).kind != Nk.Sequence || w.takes_errors(n.a)
+    }
+    if n.kind != Nk.Sequence || w.p.tree.count(n.a) != 2 {
+        return false
+    }
+    let first: Node = w.node(w.p.tree.item(n.a, 0))
+    let op: Node = w.node(w.p.tree.item(n.a, 1))
+    if op.kind != Nk.OpAs || op.a != 0 || (first.kind != Nk.Binding && first.kind != Nk.Name) {
+        return false
+    }
+    let to: Node = w.node(op.b)
+    return ["NSError", "Error", "any Error"].contains(w.p.src[usize(to.at)..<usize(to.end)])
 }
 
 fn (w: Program).scan_list(shape: mut Shape, list: u32, loose: bool) {
@@ -2126,6 +2160,13 @@ fn (w: mut Program)->closure_fits_type(node: u32, type: u32) bool {
     let flags: u32 = w.types.at(type).a
     if shape.throws && (flags & FUN_THROWS) == 0 {
         return false
+    }
+    if shape.nothing {
+        // `{}` gives no function.
+        let result: u32 = w->head(w.types.result(type))
+        if w.types.kind(result) == Kd.Function {
+            return false
+        }
     }
     return !(shape.awaits && (flags & FUN_ASYNC) == 0)
 }
@@ -2240,12 +2281,14 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
                 continue
             }
             let type: u32 = w->written(w.field(p.c, PA_TYPE))
-            var how: Ck = Ck.Convert
+            var fits = true
             if (list[2 * i + 3] & ARG_INOUT) != 0 {
                 // What is changed in place is of that very type.
-                how = Ck.Equal
+                fits = w->relate_heads(list[2 * i + 2], type, Ck.Equal, w.p.tree.item(params, i))
+            } else {
+                fits = w->goes_in_call(into, list[2 * i + 2], type, w.p.tree.item(params, i))
             }
-            if !w->relate_heads(list[2 * i + 2], type, how, w.p.tree.item(params, i)) {
+            if !fits {
                 return w->fail_between(w.p.tree.item(params, i), list[2 * i + 2], type)
             }
             list[2 * i + 2] = type
@@ -2425,6 +2468,7 @@ pub fn (w: mut Program)->local(node: u32, name: u32, type: u32, flags: u32, plac
             && known.name == name
             && known.type == type
             && known.parent == w.s.ctx
+            && ((known.flags ^ flags) & (D_LET | D_SETTABLE)) == 0
         ) {
             return id
         }
