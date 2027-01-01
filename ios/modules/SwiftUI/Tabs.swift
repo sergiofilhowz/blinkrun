@@ -53,7 +53,7 @@ extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env
 struct TabFace: Equatable { var words = "", picture: String?, badge: String? }
 
 final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
-    private var view: TabView<S, C>?, kid: Node?, row: Node?, at = 0, faces: [TabFace] = [], count = 0
+    private var view: TabView<S, C>?, kid: Node?, row: Node?, at = 0, faces: [TabFace] = [], scheme: ColorScheme?, count = 0
     private var pages: PageTabViewStyle? { env.told("tabViewStyle") }
     var hasRow: Bool { pages == nil }
     override var kids: [Node] { [kid, row].compactMap { $0 } }
@@ -88,8 +88,10 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
         at = max(0, min(at, tabs.count - 1))
         if faces.count > 5 { unready("more tabs than five") as Void }
         var e = env
+        scheme = said.scheme
+        e[told: "barScheme"] = scheme.map { [$0] }
         e.dress(forBar: .bottom)
-        row = grow(row, TabRow(faces: faces, at: at, tint: Color(cgColor: env.tintInk)) { [weak self] in self?.pick($0) }, e, self)
+        row = grow(row, TabRow(faces: faces, at: at, tint: scheme == nil ? Color(cgColor: env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
         if was != at { reshaped() }
     }
     private func pick(_ i: Int) { if let s = view?.selection { if let t = tag(i) { s.wrappedValue = t } } else { at = i }; changed(); reshaped() }
@@ -121,19 +123,26 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
         tabs.forEach(look)
         return out
     }
+    /// What the tab that shows says of the row: that it is away, and whether it is light or dark.
+    private var said: (hidden: Bool, scheme: ColorScheme?) {
+        var out: (hidden: Bool, scheme: ColorScheme?) = (false, nil)
+        func look(_ n: Node) {
+            if let t = n as? any Told, t.toldValues.dropFirst().contains(where: { ($0 as? [ToolbarPlacement])?.contains { $0.own == 1 } == true }) {
+                if t.toldName == "toolbar", t.toldValues.first as? Visibility == .hidden { out.hidden = true }
+                if t.toldName == "toolbarColorScheme", out.scheme == nil { out.scheme = t.toldValues.first as? ColorScheme }
+            }
+            for k in n.kids where (n as? any Covers)?.covers(k) != true { look(k) }
+        }
+        if tabs.indices.contains(at), let n = tabs[at].node { look(n) }
+        return out
+    }
     override func makeBoxes() -> [Box] {
         if let style = pages { return tabs.map { PagesBox($0, dots: { [weak self] in guard style.dots.own != 2, let n = self?.turned.count, n > 1 else { return 0 }; return n }, self) } }
         // One that has another name or badge since the row was made.
-        if tabs.map(Self.face) != faces { changed() }
+        let said = said
+        if tabs.map(Self.face) != faces || said.scheme != scheme { changed() }
         guard tabs.indices.contains(at) else { return [Filling_([], self)] }
-        var hidden = false
-        func look(_ n: Node) {
-            if (n as? any Covers)?.covers(n) == true { return }
-            if let t = n as? any Told, t.toldName == "toolbar", t.toldValues.first as? Visibility == .hidden, t.toldValues.dropFirst().contains(where: { ($0 as? [ToolbarPlacement])?.contains { $0.own == 1 } == true }) { hidden = true }
-            n.kids.forEach { look($0) }
-        }
-        if let n = tabs[at].node { look(n) }
-        return [TabsBox(tabs[at], row: hidden || faces.allSatisfy { $0 == TabFace() } ? nil : row?.boxes.first, self)]
+        return [TabsBox(tabs[at], row: said.hidden || faces.allSatisfy { $0 == TabFace() } ? nil : row?.boxes.first, self)]
     }
     override func ended() { view = nil }
 }
@@ -168,7 +177,7 @@ struct TabRow: View {
             ForEach(faces.indices, id: \.self) { i in
                 Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: one, height: 54) }
                     .buttonStyle(QuietButtonStyle())
-                    .background { if i == at { Sketch { r, _, pen in pen.list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [0.929, 0, 0, 0, 0, 0, 0.929, 0, 0, 0, 0, 0, 0.929, 0, 0, 0, 0, 0, 1, 0])], in: Looks.capsule(pen.snap(r))) } } }
+                    .background { if i == at { Sketch { r, _, pen in pen.list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [1.137, 0, 0, 0, -0.204, 0, 1.137, 0, 0, -0.204, 0, 0, 1.137, 0, -0.204, 0, 0, 0, 1, 0])], in: Looks.capsule(pen.snap(r))) } } }
                     .accessibilityLabel(faces[i].words).accessibilityAddTraits(i == at ? .isSelected : [])
             }
         }

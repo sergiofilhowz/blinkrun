@@ -56,6 +56,8 @@ public protocol ListFont: AnyObject {
     var listSlant: CGFloat { get }
     var listAxes: [(tag: UInt32, value: CGFloat)] { get }
     var listFile: [UInt8] { get }
+    /// Where the picture of an emoji is, y up from where it is written; nothing for a letter.
+    func listPicture(_ text: String) -> CGRect?
 }
 /// What stands for one place of the caret or more: a letter with its accents, an emoji.
 public struct ListLetter { public var text: String, x: CGFloat, y: CGFloat, advance: CGFloat; public init(_ text: String, x: CGFloat, y: CGFloat, advance: CGFloat) { (self.text, self.x, self.y, self.advance) = (text, x, y, advance) } }
@@ -202,11 +204,20 @@ public final class DisplayList: @unchecked Sendable {
         }
     }
     public func letters(_ font: any ListFont, size: CGFloat, _ all: [ListLetter], _ ink: Ink, line: CGFloat? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1) {
-        let all = all.filter { !$0.text.isEmpty }
-        guard !all.isEmpty else { return }
+        var letters: [ListLetter] = [], pictures: [ListLetter] = []
+        for one in all where !one.text.isEmpty {
+            guard let b = font.listPicture(one.text) else { letters.append(one); continue }
+            // What is an emoji here may be no more than a sign to the font that has it.
+            pictures.append(ListLetter(one.text.utf16.count == 1 ? one.text + "\u{FE0F}" : one.text, x: one.x + b.minX, y: one.y - b.minY, advance: b.width))
+        }
+        if !letters.isEmpty { self.letters(font, size, letters, ink, line, false, blend, opacity) }
+        if !pictures.isEmpty { self.letters(font, size, pictures, ink, line, true, blend, opacity) }
+    }
+    /// `pictures`: each is in a square whose left end and foot are at its place, and which is as wide as it is.
+    private func letters(_ font: any ListFont, _ size: CGFloat, _ all: [ListLetter], _ ink: Ink, _ line: CGFloat?, _ pictures: Bool, _ blend: CGBlendMode, _ opacity: CGFloat) {
         op(12) {
             words.append(number(font)); put(size)
-            words.append((font.listKind == 0 ? 0 : 1) | (line == nil ? 0 : 2))
+            words.append((font.listKind == 0 ? 0 : 1) | (line == nil ? 0 : 2) | (pictures ? 4 : 0))
             if let line { put(line) }
             put(blend); put(opacity); put(ink, true)
             words.append(UInt32(all.count))
@@ -262,6 +273,12 @@ public final class DisplayList: @unchecked Sendable {
         guard let a = Painter.ask(.shape, ask + Array(text.utf8), problem: &problem) else { unready("the glyphs of a text: \(problem)") }
         func number(_ at: Int) -> CGFloat { CGFloat(Float(bitPattern: Painter.number(a, at))) }
         return stride(from: 0, to: a.count, by: 20).map { Shaped(glyph: CGGlyph(truncatingIfNeeded: Painter.number(a, $0)), byte: Int(Painter.number(a, $0 + 4)), advance: number($0 + 8), x: number($0 + 12), y: number($0 + 16)) }
+    }
+    /// The level of each UTF-16 unit of a paragraph, odd for what goes to the left; above its eight bits, what is written there instead.
+    public static func levels(_ units: [UInt16], _ way: UInt32) -> [UInt32] {
+        var problem = ""
+        guard let a = Painter.ask(.levels, Painter.four(way) + Array(String(decoding: units, as: UTF16.self).utf8), problem: &problem), a.count == units.count * 4 else { unready("the way that words go: \(problem)") }
+        return stride(from: 0, to: a.count, by: 4).map { Painter.number(a, $0) }
     }
     /// The number of a font that the painter knows: it gets to know them with lists.
     private static func introduced(_ font: any ListFont) -> UInt32 {

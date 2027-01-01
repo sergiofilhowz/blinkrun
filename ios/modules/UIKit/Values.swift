@@ -205,7 +205,7 @@ extension CTFont {
     }
     private nonisolated static func system(_ size: CGFloat, _ weight: Weight, _ name: String = ".SFUI-Regular") -> CTFont { CTFont(CTFontDescriptor([kCTFontNameAttribute: name, kCTFontTraitsAttribute: [kCTFontWeightTrait: weight.rawValue]]), size: size) }
     public nonisolated class func systemFont(ofSize size: CGFloat, weight: Weight = .regular) -> CTFont { system(size, weight) }
-    public nonisolated class func boldSystemFont(ofSize size: CGFloat) -> CTFont { system(size, .bold) }
+    public nonisolated class func boldSystemFont(ofSize size: CGFloat) -> CTFont { system(size, .semibold) }
     public nonisolated class func italicSystemFont(ofSize size: CGFloat) -> CTFont { CTFont(system(size, .regular).descriptor.withSymbolicTraits(.traitItalic)!, size: size) }
     public nonisolated class func monospacedSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight, ".AppleSystemUIFontMonospaced-Regular") }
     public nonisolated class func monospacedDigitSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight).withEvenDigits }
@@ -225,7 +225,7 @@ extension CTFont {
     }
     public nonisolated class func preferredFont(forTextStyle style: TextStyle, compatibleWith traits: UITraitCollection? = nil) -> CTFont { system(UIFontMetrics(forTextStyle: style).scaledValue(for: style.points, compatibleWith: traits), style == .headline ? .semibold : .regular).leaded(style) }
     /// With the room between lines that a text style has.
-    @_spi(Modules) public nonisolated func leaded(_ s: TextStyle) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: s.leading / s.points]), size: size) }
+    @_spi(Modules) public nonisolated func leaded(_ s: TextStyle) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: s.leading / s.points, CTFontDescriptor.usage: s.rawValue]), size: size) }
     /// With lines so much further from each other.
     @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile + by) / size]), size: size) }
     public nonisolated convenience init?(name: String, size: CGFloat) { guard FontShelf.named(name) != nil else { return nil }; self.init(CTFontDescriptor([kCTFontNameAttribute: name]), size: size) }
@@ -254,11 +254,13 @@ extension CTFontDescriptor {
     }
     public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Dictionary(uniqueKeysWithValues: a.map { ($0.rawValue as NSString, $1) })) }
     @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024) }
+    /// The style of text that it is for.
+    fileprivate nonisolated static let usage: NSString = "NSCTFontUIUsageAttribute"
     private nonisolated var traits: [NSString: Any] { attributes[kCTFontTraitsAttribute] as? [NSString: Any] ?? [:] }
     private nonisolated var file: FontFile? { name.flatMap(FontShelf.named) ?? family.flatMap(FontShelf.named) }
     public nonisolated var symbolicTraits: SymbolicTraits {
         if let f = file { let s = f.subfamily.lowercased(); return (s.contains("bold") ? .traitBold : SymbolicTraits()).union(s.contains("italic") || s.contains("oblique") ? .traitItalic : []) }
-        return SymbolicTraits(rawValue: UInt32(number(traits[kCTFontSymbolicTrait]) ?? 0)).union((number(traits[kCTFontWeightTrait]) ?? 0) >= 0.4 ? .traitBold : [])
+        return SymbolicTraits(rawValue: UInt32(number(traits[kCTFontSymbolicTrait]) ?? 0)).union((number(traits[kCTFontWeightTrait]) ?? 0) >= 0.3 ? .traitBold : [])
     }
     @_foreign("UIFontDescriptorSystemDesign") public nonisolated struct SystemDesign: Hashable, Sendable {
         public let rawValue: String
@@ -270,7 +272,12 @@ extension CTFontDescriptor {
     public nonisolated func withDesign(_ d: SystemDesign) -> CTFontDescriptor? { file == nil ? adding([kCTFontNameAttribute: d.name]) : nil }
     /// The same family with these traits. Nil when a family of files has no such member.
     public nonisolated func withSymbolicTraits(_ t: SymbolicTraits) -> CTFontDescriptor? {
-        guard let f = file else { return adding([kCTFontTraitsAttribute: traits.merging([kCTFontSymbolicTrait: t.rawValue, kCTFontWeightTrait: t.contains(.traitBold) ? CGFloat(0.4) : 0]) { $1 }]) }
+        guard let f = file else {
+            // The letters that are lighter than usual or a little heavier have no bold ones. Large titles are bolder than other words.
+            let w = CGFloat(number(traits[kCTFontWeightTrait]) ?? 0), style = attributes[Self.usage] as? String, large = ["UICTFontTextStyleTitle0", "UICTFontTextStyleTitle1", "UICTFontTextStyleTitle2"].contains(style)
+            let now = t.contains(.traitBold) ? w == 0 ? large ? UIFont.Weight.bold.rawValue : UIFont.Weight.semibold.rawValue : w : w >= 0.3 ? 0 : w
+            return adding([kCTFontTraitsAttribute: traits.merging([kCTFontSymbolicTrait: t.rawValue, kCTFontWeightTrait: now]) { $1 }])
+        }
         return FontShelf.members(of: f.family).lazy.map { CTFontDescriptor([kCTFontNameAttribute: $0]) }.first { $0.symbolicTraits.isSuperset(of: t) && $0.symbolicTraits.isDisjoint(with: SymbolicTraits([.traitBold, .traitItalic]).subtracting(t)) }
     }
     public nonisolated func withMatrix(_ m: CGAffineTransform) -> CTFontDescriptor { adding([kCTFontMatrixAttribute: NSValue(holding: m)]) }

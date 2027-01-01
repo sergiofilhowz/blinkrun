@@ -6,6 +6,8 @@ import std
 import std::math
 import std::mem
 import std::ptr
+import text::unicode
+import text::utf16
 
 // The fonts of the lists. Letters are drawn as shapes: an iPhone has two or three px for each point
 // and fits nothing to them, so a letter is the same shape wherever it stands.
@@ -248,11 +250,33 @@ fn (f: mut Fonts)->set_for(font: ListFont, size: f32, pictures: bool) gfx::FontS
     }
 }
 
+// True for what is written from the right, by its first letter: an app gives each such part alone.
+fn is_leftward(text: String) bool {
+    if utf16::is_ascii(text) {
+        return false
+    }
+    for c in utf16::code_points(text) {
+        match unicode::bidi_class(c) {
+            unicode::BIDI_R, unicode::BIDI_AL => return true
+            unicode::BIDI_L => return false
+            _ => {}
+        }
+    }
+    return false
+}
+
+// Letters are few, but words that are drawn as one are not.
+const MOST_LETTERS: usize = 4096
+
 fn (f: mut Fonts)->letter(set: gfx::FontSet, text: String) Letter in f {
     let key = LetterKey{ set: set, text: text.clone() }
     if f.letters.get(key) == null {
+        if f.letters.len() >= MOST_LETTERS {
+            f.letters->clear()
+        }
         var runs = List<gfx::GlyphRun>.new()
-        f.system->shape(set, KEPT_SIZE, text, gfx::TextOptions{ .. }, mut runs)
+        let options = gfx::TextOptions{ rtl: is_leftward(text), .. }
+        f.system->shape(set, KEPT_SIZE, text, options, mut runs)
         var letter = Letter{
             path: raster::Path.new(),
             advance: 0.0,

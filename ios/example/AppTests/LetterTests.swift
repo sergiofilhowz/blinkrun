@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 import UIKit
 import XCTest
@@ -85,6 +86,65 @@ private struct Listening: TextRenderer {
         XCTAssertEqual(box.lines.count, 2)
         XCTAssertEqual(box.lines.first?.minX ?? 0, 10, accuracy: 0.5)
         XCTAssertEqual(box.lines.first?.minY ?? 0, 10, accuracy: 1)
+    }
+    /// Letters come nearer to each other by some 0.0137 of their size before a line is cut off, and by all of that once it is.
+    func testLettersComeNearerBeforeALineIsCutOff() throws {
+        final class Box { var cut = false, pens: [CGFloat] = [] }
+        func line(_ less: CGFloat, _ on: Bool = true, least: CGFloat = 1) throws -> Box {
+            let box = Box(), words = String(repeating: "H", count: 20), whole = (words as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 40)]).width
+            _ = try picture(Text(words).font(.system(size: 40)).lineLimit(1).allowsTightening(on).minimumScaleFactor(least).frame(width: whole - less).overlayPreferenceValue(Text.LayoutKey.self) { all in
+                let _ = (box.cut, box.pens) = (all.first!.layout.isTruncated, all.first!.layout.first!.flatMap { $0.map { $0.typographicBounds.rect.minX } })
+                Color.clear
+            })
+            return box
+        }
+        let whole = try line(0), near = try line(10), cut = try line(11)
+        XCTAssertFalse(near.cut); XCTAssertTrue(cut.cut); XCTAssertTrue(try line(1, false).cut)
+        XCTAssertEqual(near.pens.count, 20)
+        XCTAssertEqual(whole.pens[1] - near.pens[1], 10 / 19, accuracy: 0.01)
+        XCTAssertEqual(whole.pens[1] - cut.pens[1], 0.01367 * 40, accuracy: 0.01)
+        XCTAssertEqual(try line(5, least: 0.5).pens[1], try line(5, false, least: 0.5).pens[1], accuracy: 0.01, "smaller letters come first")
+    }
+    /// What is said nearest to the words wins, and a font says its weight only if nobody did. As measured on Apple's.
+    func testWhoSaysHowHeavyWordsAre() {
+        func wide(_ v: some View) -> CGFloat { UIHostingController(rootView: v).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width }
+        let t = Text("One two three")
+        XCTAssertEqual(wide(t.font(.title).bold()), wide(t.font(.title.weight(.bold))))
+        XCTAssertEqual(wide(t.bold().font(.title)), wide(t.font(.title).bold()), "whatever comes first")
+        XCTAssertEqual(wide(t.font(.body).bold()), wide(t.font(.body.weight(.semibold))), "smaller styles are less heavy")
+        XCTAssertEqual(wide(t.font(.system(size: 28, weight: .light)).bold()), wide(t.font(.system(size: 28, weight: .light))), "only what is regular gets heavier")
+        XCTAssertEqual(wide(HStack { t.fontWeight(.light) }.bold()), wide(t.fontWeight(.light)))
+        XCTAssertEqual(wide(HStack { t.bold(false) }.bold()), wide(t))
+        XCTAssertEqual(wide(t.font(.title).font(.caption)), wide(t.font(.title)))
+        XCTAssertEqual(wide(t.tracking(2).kerning(5)), wide(t.tracking(2)))
+        XCTAssertEqual(UIFont.boldSystemFont(ofSize: 17).fontDescriptor.symbolicTraits.contains(.traitBold), true)
+        XCTAssertEqual(("One two" as NSString).size(withAttributes: [.font: UIFont.boldSystemFont(ofSize: 17)]), ("One two" as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 17, weight: .semibold)]))
+    }
+    /// A line of CoreText gives its letters as they are seen, from the left.
+    func testALineOfBothWays() {
+        let l = CTLineCreateWithAttributedString(NSAttributedString(string: "One \u{5E9}\u{5DC}\u{5D5}\u{5DD} two", attributes: [.font: UIFont.systemFont(ofSize: 17)]))
+        var seen: [CFIndex] = [], ways: [Bool] = [], at: [CGFloat] = []
+        for r in CTLineGetGlyphRuns(l) as! [CTRun] {
+            let n = CTRunGetGlyphCount(r)
+            var i = [CFIndex](repeating: 0, count: n), p = [CGPoint](repeating: .zero, count: n)
+            CTRunGetStringIndices(r, CFRange(), &i)
+            CTRunGetPositions(r, CFRange(), &p)
+            seen += i
+            at += p.map(\.x)
+            ways.append(CTRunGetStatus(r).contains(.rightToLeft))
+        }
+        XCTAssertEqual(seen, [0, 1, 2, 3, 7, 6, 5, 4, 8, 9, 10, 11])
+        XCTAssertEqual(ways, [false, true, false])
+        XCTAssertEqual(at, at.sorted())
+    }
+    /// An emoji is drawn in a square that is a quarter wider than small letters are large, and a little under the line.
+    func testAnEmojiFillsItsBox() {
+        let size: CGFloat = 12, f = UIGraphicsImageRendererFormat()
+        f.scale = 4
+        let p = Pixels(UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30), format: f).image { _ in ("\u{1F7E5}" as NSString).draw(at: CGPoint(x: 5, y: 5), withAttributes: [.font: UIFont.systemFont(ofSize: size)]) })
+        let cols = (0..<p.width).filter { x in (0..<p.height).contains { p.bytes[($0 * p.width + x) * 4 + 3] > 128 } }, rows = (0..<p.height).filter { y in (0..<p.width).contains { p.bytes[(y * p.width + $0) * 4 + 3] > 128 } }
+        XCTAssertEqual(CGFloat(cols.count) / 4, 1.25 * size, accuracy: 2.5)
+        XCTAssertEqual(CGFloat(rows.count) / 4, 1.25 * size, accuracy: 2.5)
     }
     /// The rows that the last line of some words ends in, in a picture of `scale` px a point. As measured on Apple's.
     private func foot(_ v: some View, _ scale: CGFloat) -> Int {

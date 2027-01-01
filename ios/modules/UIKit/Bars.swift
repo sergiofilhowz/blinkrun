@@ -4,9 +4,9 @@ import CoreGraphics
 // The bars of UIKit: buttons on pieces of glass over the screen, a title between them, and a large one under them.
 
 @_spi(Modules) extension DisplayList {
-    /// What scrolled under a bar is seen as through milk, with a line where the bar ends.
-    public func scrolled(under r: CGRect, _ share: CGFloat, dark: Bool, scale: CGFloat) {
-        let base: CGFloat = dark ? 0.0446 : 0.73, slope: CGFloat = dark ? 0.28 : 0.27
+    /// What scrolled under a bar is seen as through milk, with a line where the bar ends. `over`: a dark bar is over a light page.
+    public func scrolled(under r: CGRect, _ share: CGFloat, dark: Bool, over: Bool = false, scale: CGFloat) {
+        let base: CGFloat = dark ? over ? 0.11 : 0.0446 : 0.73, slope: CGFloat = dark ? over ? 0.32 : 0.28 : 0.27
         backdrop([.blur(4 * share), .tone(ListTone(1 - 0.3 * share, [base * share, 1 - (1 - slope) * share, 0, 0]))], in: .rect(r))
         fill(.rect(CGRect(x: r.minX, y: r.maxY - 1 / scale, width: r.width, height: 1 / scale)), .color(CGColor(gray: dark ? 1 : 0, alpha: 0.1 * share)))
     }

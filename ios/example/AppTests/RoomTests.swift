@@ -13,6 +13,23 @@ import XCTest
     private func wait(_ s: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
 
     private func picture() -> Data { UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) } }
+    /// The row of tabs is as dark as the tab that shows says, and then its tab has no tint.
+    func testATabSaysHowDarkItsRowIs() {
+        func look(_ dark: Binding<Bool>) -> some View {
+            TabView {
+                Tab("One", systemImage: "star") { Color.white.toolbarColorScheme(dark.wrappedValue ? .dark : nil, for: .tabBar) }
+                Tab("Two", systemImage: "heart") { Color.white }
+            }
+        }
+        struct Both: View { @State var dark = false; let look: (Binding<Bool>) -> AnyView; let give: (Binding<Bool>) -> Void; var body: some View { let _ = give($dark); look($dark) } }
+        var dark: Binding<Bool>?
+        show(Both(look: { AnyView(look($0)) }, give: { dark = $0 }).environment(\.colorScheme, .light))
+        func ground() -> UInt8 { Pixels(UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }).at(window.bounds.midX + 80, window.bounds.maxY - 52)[0] }
+        XCTAssertGreaterThan(ground(), 240)
+        dark?.wrappedValue = true
+        window.layoutIfNeeded()
+        XCTAssertEqual(Int(ground()), 185, accuracy: 12)
+    }
 
     private final class Seen { var pressed: [Bool] = [], fired = 0 }
     private struct Dims: ButtonStyle {
