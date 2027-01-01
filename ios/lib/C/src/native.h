@@ -10,6 +10,9 @@ _Noreturn void __native_exit(long code);
 _Noreturn void __native_fail(const char *text, long code);
 // The bits of the `double` (or `float`) that is nearest to a decimal number of `count` bytes
 unsigned long __native_parse(const char *at, long count, long single);
+// A number of two digits of 64 bits by one that is above `high`, and what is left
+unsigned long __native_divide(
+    unsigned long high, unsigned long low, unsigned long by, unsigned long *left);
 unsigned long __native_math(long what, unsigned long a, unsigned long b, unsigned long c);
 
 // One of the kernel's calls as C has them: -1, and why in `errno`

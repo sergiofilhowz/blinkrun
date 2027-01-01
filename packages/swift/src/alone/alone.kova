@@ -96,14 +96,12 @@ fn (r: mut Runner)->name_natives() {
     var next: u64 = r.next
     let exit: u64 = r.ways.ask_function(ASK_EXIT, mut next)
     let fail: u64 = r.ways.ask_function(ASK_FAIL, mut next)
-    let jumps: cc::Jumps = cc::make_jumps(mut next)
-    r.next = next
     r->native("__native_exit", exit)
     r->native("__native_fail", fail)
-    r->native("setjmp", jumps.set)
-    r->native("_setjmp", jumps.set)
-    r->native("longjmp", jumps.go)
-    r->native("_longjmp", jumps.go)
+    for one in cc::native_code(mut next) {
+        r->native(one.name, one.at)
+    }
+    r.next = next
     for one in cc::natives() {
         r->native(one.name, one.at)
     }

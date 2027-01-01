@@ -1,37 +1,10 @@
 // What the compiler calls for whole numbers of 128 bits
 #include <math.h>
 #include <stdint.h>
+#include "native.h"
 
 typedef unsigned __int128 wide;
 typedef __int128 signed_wide;
-
-// a / b, and what is left. One digit of 64 bits is divided by halves of 32, as on paper.
-static uint64_t divide_digit(uint64_t high, uint64_t low, uint64_t b, uint64_t *left) {
-    int by = __builtin_clzl(b);
-    if (by) {
-        b <<= by;
-        high = high << by | low >> (64 - by);
-        low <<= by;
-    }
-    uint64_t b1 = b >> 32, b0 = b & 0xffffffff;
-    uint64_t l1 = low >> 32, l0 = low & 0xffffffff;
-    uint64_t q1 = high / b1, r = high % b1;
-    while (q1 >> 32 || q1 * b0 > (r << 32 | l1)) {
-        q1--;
-        r += b1;
-        if (r >> 32) break;
-    }
-    uint64_t middle = (high << 32 | l1) - q1 * b;
-    uint64_t q0 = middle / b1;
-    r = middle % b1;
-    while (q0 >> 32 || q0 * b0 > (r << 32 | l0)) {
-        q0--;
-        r += b1;
-        if (r >> 32) break;
-    }
-    *left = ((middle << 32 | l0) - q0 * b) >> by;
-    return q1 << 32 | q0;
-}
 
 static wide divide(wide a, wide b, wide *left) {
     uint64_t a1 = (uint64_t)(a >> 64), a0 = (uint64_t)a;
@@ -42,7 +15,7 @@ static wide divide(wide a, wide b, wide *left) {
     }
     if (!b1) {
         uint64_t rest, high = a1 / b0;
-        uint64_t low = divide_digit(a1 % b0, a0, b0, &rest);
+        uint64_t low = __native_divide(a1 % b0, a0, b0, &rest);
         *left = rest;
         return (wide)high << 64 | low;
     }
