@@ -4,7 +4,7 @@ import CoreGraphics
 // Buttons, switches and what turns while one waits.
 
 @MainActor @preconcurrency open class UIButton: UIControl {
-    public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
+    @_foreign("UIButtonType") public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
     private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:]
     public let titleLabel: UILabel? = UILabel(), imageView: UIImageView? = UIImageView()
     open var menu: UIMenu? { didSet { if menu != nil, let i = contextMenuInteraction, i.view == nil { addInteraction(i) } } }
@@ -144,7 +144,7 @@ import CoreGraphics
     }
 }
 @MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
-    public nonisolated enum Style: Int, Sendable { case medium = 100, large }
+    @_foreign public nonisolated enum Style: Int, Sendable { case medium = 100, large }
     open var style = Style.medium { didSet { invalidateIntrinsicContentSize() } }
     open var hidesWhenStopped = true, color: UIColor! = .secondaryLabel
     public private(set) var isAnimating = false

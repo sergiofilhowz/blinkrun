@@ -1,14 +1,14 @@
 import CoreGraphics
 
-public nonisolated struct UIAccessibilityTraits: OptionSet, Sendable, Hashable {
+@_foreign public nonisolated struct UIAccessibilityTraits: OptionSet, Sendable, Hashable {
     public let rawValue: UInt64
     public init(rawValue: UInt64) { self.rawValue = rawValue }
     public static let none = Self([]), button = Self(rawValue: 1), link = Self(rawValue: 2), image = Self(rawValue: 4), selected = Self(rawValue: 8), playsSound = Self(rawValue: 16), keyboardKey = Self(rawValue: 32), staticText = Self(rawValue: 64), summaryElement = Self(rawValue: 128)
     public static let notEnabled = Self(rawValue: 256), updatesFrequently = Self(rawValue: 512), searchField = Self(rawValue: 1024), startsMediaSession = Self(rawValue: 2048), adjustable = Self(rawValue: 4096), allowsDirectInteraction = Self(rawValue: 8192), causesPageTurn = Self(rawValue: 16384), tabBar = Self(rawValue: 32768), header = Self(rawValue: 65536), toggleButton = Self(rawValue: 1 << 53)
 }
-public nonisolated enum UIAccessibilityContainerType: Int, Sendable { case none, dataTable, list, landmark, semanticGroup }
-public nonisolated enum UIAccessibilityScrollDirection: Int, Sendable { case right = 1, left, up, down, next, previous }
-public nonisolated enum UIAccessibilityNavigationStyle: Int, Sendable { case automatic, separate, combined }
+@_foreign public nonisolated enum UIAccessibilityContainerType: Int, Sendable { case none, dataTable, list, landmark, semanticGroup }
+@_foreign public nonisolated enum UIAccessibilityScrollDirection: Int, Sendable { case right = 1, left, up, down, next, previous }
+@_foreign public nonisolated enum UIAccessibilityNavigationStyle: Int, Sendable { case automatic, separate, combined }
 @MainActor @preconcurrency public protocol UIAccessibilityIdentification: NSObjectProtocol { var accessibilityIdentifier: String? { get set } }
 
 /// What every object of an app answers to VoiceOver. Views and elements have these as their own, which a class may change;
@@ -63,8 +63,8 @@ extension NSObjectProtocol {
 @MainActor @preconcurrency public final class UIAccessibilityCustomRotor: NSObject { public var name: String; public init(name: String) { self.name = name } }
 
 /// VoiceOver's settings and what an app tells it. A test turns the settings with `UIAccessibility.settings`.
-public enum UIAccessibility {
-    public nonisolated struct Notification: Hashable, Sendable {
+@_foreign public enum UIAccessibility {
+    @_foreign("UIAccessibilityNotifications") public nonisolated struct Notification: Hashable, Sendable {
         public let rawValue: UInt32
         public init(rawValue: UInt32) { self.rawValue = rawValue }
         public static let screenChanged = Self(rawValue: 1000), layoutChanged = Self(rawValue: 1001), announcement = Self(rawValue: 1008), pageScrolled = Self(rawValue: 1009), pauseAssistiveTechnology = Self(rawValue: 1010), resumeAssistiveTechnology = Self(rawValue: 1011)
@@ -84,7 +84,7 @@ public enum UIAccessibility {
     public static var isSpeakScreenEnabled: Bool { false }
     public static func focusedElement(using: AssistiveTechnologyIdentifier?) -> Any? { nil }
     public static func convertToScreenCoordinates(_ r: CGRect, in view: UIView) -> CGRect { view.convert(r, to: view.window) }
-    public nonisolated struct AssistiveTechnologyIdentifier: Hashable, Sendable { public let rawValue: String; public static let notificationVoiceOver = Self(rawValue: "UIAccessibilityNotificationVoiceOverIdentifier") }
+    @_foreign public nonisolated struct AssistiveTechnologyIdentifier: Hashable, Sendable { public let rawValue: String; public static let notificationVoiceOver = Self(rawValue: "UIAccessibilityNotificationVoiceOverIdentifier") }
     public nonisolated static let voiceOverStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityVoiceOverStatusDidChangeNotification"), reduceMotionStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityReduceMotionStatusDidChangeNotification")
     public nonisolated static let elementFocusedNotification = Foundation.Notification.Name("UIAccessibilityElementFocusedNotification"), announcementDidFinishNotification = Foundation.Notification.Name("UIAccessibilityAnnouncementDidFinishNotification"), boldTextStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityBoldTextStatusDidChangeNotification")
     public nonisolated static let focusedElementUserInfoKey = "UIAccessibilityFocusedElementKey", unfocusedElementUserInfoKey = "UIAccessibilityUnfocusedElementKey", assistiveTechnologyUserInfoKey = "UIAccessibilityAssistiveTechnologyKey", announcementStringValueUserInfoKey = "UIAccessibilityAnnouncementKeyStringValue", announcementWasSuccessfulUserInfoKey = "UIAccessibilityAnnouncementKeyWasSuccessful"
@@ -93,7 +93,7 @@ extension NSAttributedString.Key {
     public nonisolated static let accessibilitySpeechQueueAnnouncement = Self(rawValue: "UIAccessibilitySpeechAttributeQueueAnnouncement"), accessibilitySpeechLanguage = Self(rawValue: "UIAccessibilitySpeechAttributeLanguage"), accessibilitySpeechPunctuation = Self(rawValue: "UIAccessibilitySpeechAttributePunctuation"), accessibilitySpeechAnnouncementPriority = Self(rawValue: "UIAccessibilitySpeechAttributeAnnouncementPriority")
 }
 
-public nonisolated struct UIAccessibilityTextualContext: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let wordProcessing = Self(rawValue: "wordProcessing"), narrative = Self(rawValue: "narrative"), messaging = Self(rawValue: "messaging"), spreadsheet = Self(rawValue: "spreadsheet"), fileSystem = Self(rawValue: "fileSystem"), sourceCode = Self(rawValue: "sourceCode"), console = Self(rawValue: "console") }
+@_foreign public nonisolated struct UIAccessibilityTextualContext: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let wordProcessing = Self(rawValue: "wordProcessing"), narrative = Self(rawValue: "narrative"), messaging = Self(rawValue: "messaging"), spreadsheet = Self(rawValue: "spreadsheet"), fileSystem = Self(rawValue: "fileSystem"), sourceCode = Self(rawValue: "sourceCode"), console = Self(rawValue: "console") }
 /// Read line by line, as a page of a book.
 @MainActor @preconcurrency public protocol UIAccessibilityReadingContent { func accessibilityLineNumber(for p: CGPoint) -> Int; func accessibilityContent(forLineNumber: Int) -> String?; func accessibilityFrame(forLineNumber: Int) -> CGRect; func accessibilityPageContent() -> String?; func accessibilityAttributedContent(forLineNumber: Int) -> NSAttributedString?; func accessibilityAttributedPageContent() -> NSAttributedString? }
 extension UIAccessibilityReadingContent { public func accessibilityAttributedContent(forLineNumber n: Int) -> NSAttributedString? { accessibilityContent(forLineNumber: n).map { NSAttributedString(string: $0) } }; public func accessibilityAttributedPageContent() -> NSAttributedString? { accessibilityPageContent().map { NSAttributedString(string: $0) } } }

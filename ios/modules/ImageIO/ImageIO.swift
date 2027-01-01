@@ -12,8 +12,8 @@ nonisolated(unsafe) public let kCGImagePropertyPNGDictionary = key("{PNG}"), kCG
 nonisolated(unsafe) public let kCGImagePropertyWebPDictionary = key("{WebP}"), kCGImagePropertyWebPDelayTime = key("DelayTime"), kCGImagePropertyWebPUnclampedDelayTime = key("UnclampedDelayTime")
 nonisolated(unsafe) public let kCGImagePropertyHEICSDictionary = key("{HEICS}"), kCGImagePropertyHEICSDelayTime = key("DelayTime"), kCGImagePropertyHEICSUnclampedDelayTime = key("UnclampedDelayTime")
 
-public enum CGImagePropertyOrientation: UInt32, Sendable { case up = 1, upMirrored, down, downMirrored, leftMirrored, right, rightMirrored, left }
-public enum CGImageSourceStatus: Int32, Sendable { case statusUnexpectedEOF = -5, statusInvalidData, statusUnknownType, statusReadingHeader, statusIncomplete, statusComplete }
+@_foreign public enum CGImagePropertyOrientation: UInt32, Sendable { case up = 1, upMirrored, down, downMirrored, leftMirrored, right, rightMirrored, left }
+@_foreign public enum CGImageSourceStatus: Int32, Sendable { case statusUnexpectedEOF = -5, statusInvalidData, statusUnknownType, statusReadingHeader, statusIncomplete, statusComplete }
 
 /// The bytes of a picture.
 public final class CGImageSource: @unchecked Sendable {

@@ -1,7 +1,7 @@
 import CoreGraphics
 
-public struct CAMediaTimingFillMode: Hashable, Sendable { public let rawValue: String; public static let removed = Self(rawValue: "removed"), forwards = Self(rawValue: "forwards"), backwards = Self(rawValue: "backwards"), both = Self(rawValue: "both") }
-public struct CAMediaTimingFunctionName: Hashable, Sendable {
+@_foreign public struct CAMediaTimingFillMode: Hashable, Sendable { public let rawValue: String; public static let removed = Self(rawValue: "removed"), forwards = Self(rawValue: "forwards"), backwards = Self(rawValue: "backwards"), both = Self(rawValue: "both") }
+@_foreign public struct CAMediaTimingFunctionName: Hashable, Sendable {
     public let rawValue: String
     public static let linear = Self(rawValue: "linear"), easeIn = Self(rawValue: "easeIn"), easeOut = Self(rawValue: "easeOut"), easeInEaseOut = Self(rawValue: "easeInEaseOut"), `default` = Self(rawValue: "default")
 }
@@ -30,9 +30,10 @@ extension CAAnimationDelegate {
     public func animationDidStop(_ animation: CAAnimation, finished: Bool) {}
 }
 
-public struct CAFrameRateRange: Equatable, Sendable {
-    public var minimum: Float, maximum: Float, preferred: Float?
-    public init(minimum: Float, maximum: Float, preferred: Float? = nil) { (self.minimum, self.maximum, self.preferred) = (minimum, maximum, preferred) }
+@_foreign public struct CAFrameRateRange: Equatable, Sendable {
+    public var minimum: Float, maximum: Float, __preferred: Float
+    public var preferred: Float? { get { __preferred == 0 ? nil : __preferred } set { __preferred = newValue ?? 0 } }
+    public init(minimum: Float, maximum: Float, preferred: Float? = nil) { (self.minimum, self.maximum, __preferred) = (minimum, maximum, preferred ?? 0) }
     public static let `default` = CAFrameRateRange(minimum: 0, maximum: 0, preferred: 0)
 }
 
@@ -71,7 +72,7 @@ open class CASpringAnimation: CABasicAnimation, @unchecked Sendable {
     }
     override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CASpringAnimation; (to.mass, to.stiffness, to.damping, to.initialVelocity, to.allowsOverdamping) = (mass, stiffness, damping, initialVelocity, allowsOverdamping) }
 }
-public struct CAAnimationCalculationMode: Hashable, Sendable { public let rawValue: String; public static let linear = Self(rawValue: "linear"), discrete = Self(rawValue: "discrete"), paced = Self(rawValue: "paced"), cubic = Self(rawValue: "cubic"), cubicPaced = Self(rawValue: "cubicPaced") }
+@_foreign public struct CAAnimationCalculationMode: Hashable, Sendable { public let rawValue: String; public static let linear = Self(rawValue: "linear"), discrete = Self(rawValue: "discrete"), paced = Self(rawValue: "paced"), cubic = Self(rawValue: "cubic"), cubicPaced = Self(rawValue: "cubicPaced") }
 open class CAKeyframeAnimation: CAPropertyAnimation, @unchecked Sendable {
     open var values: [Any]?, keyTimes: [NSNumber]?, timingFunctions: [CAMediaTimingFunction]?, calculationMode = CAAnimationCalculationMode.linear, path: CGPath?, rotationMode: CAAnimationRotationMode?
     override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CAKeyframeAnimation; (to.values, to.keyTimes, to.timingFunctions, to.calculationMode, to.path, to.rotationMode) = (values, keyTimes, timingFunctions, calculationMode, path, rotationMode) }
@@ -80,8 +81,8 @@ open class CAAnimationGroup: CAAnimation, @unchecked Sendable {
     open var animations: [CAAnimation]?
     override func fill(_ to: CAAnimation) { super.fill(to); (to as! CAAnimationGroup).animations = animations?.map { $0.copied() } }
 }
-public struct CATransitionType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal") }
-public struct CATransitionSubtype: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fromRight = Self(rawValue: "fromRight"), fromLeft = Self(rawValue: "fromLeft"), fromTop = Self(rawValue: "fromTop"), fromBottom = Self(rawValue: "fromBottom") }
+@_foreign public struct CATransitionType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal") }
+@_foreign public struct CATransitionSubtype: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fromRight = Self(rawValue: "fromRight"), fromLeft = Self(rawValue: "fromLeft"), fromTop = Self(rawValue: "fromTop"), fromBottom = Self(rawValue: "fromBottom") }
 public let kCATransition = "transition"
 /// From what a layer showed to what it shows now.
 open class CATransition: CAAnimation, @unchecked Sendable {
@@ -183,10 +184,10 @@ public final class CADisplayLink: NSObject, @unchecked Sendable {
     open var miterLimit: CGFloat = 10, lineCap = CAShapeLayerLineCap.butt, lineJoin = CAShapeLayerLineJoin.miter, lineDashPhase: CGFloat = 0, lineDashPattern: [NSNumber]?
     open override func paint(into list: DisplayList, scale: CGFloat) { super.paint(into: list, scale: scale); paintShape(into: list) }
 }
-public struct CAShapeLayerFillRule: Hashable, Sendable { public let rawValue: String; public static let nonZero = Self(rawValue: "non-zero"), evenOdd = Self(rawValue: "even-odd") }
-public struct CAShapeLayerLineCap: Hashable, Sendable { public let rawValue: String; public static let butt = Self(rawValue: "butt"), round = Self(rawValue: "round"), square = Self(rawValue: "square") }
-public struct CAShapeLayerLineJoin: Hashable, Sendable { public let rawValue: String; public static let miter = Self(rawValue: "miter"), round = Self(rawValue: "round"), bevel = Self(rawValue: "bevel") }
-public struct CAGradientLayerType: Hashable, Sendable { public let rawValue: String; public static let axial = Self(rawValue: "axial"), radial = Self(rawValue: "radial"), conic = Self(rawValue: "conic") }
+@_foreign public struct CAShapeLayerFillRule: Hashable, Sendable { public let rawValue: String; public static let nonZero = Self(rawValue: "non-zero"), evenOdd = Self(rawValue: "even-odd") }
+@_foreign public struct CAShapeLayerLineCap: Hashable, Sendable { public let rawValue: String; public static let butt = Self(rawValue: "butt"), round = Self(rawValue: "round"), square = Self(rawValue: "square") }
+@_foreign public struct CAShapeLayerLineJoin: Hashable, Sendable { public let rawValue: String; public static let miter = Self(rawValue: "miter"), round = Self(rawValue: "round"), bevel = Self(rawValue: "bevel") }
+@_foreign public struct CAGradientLayerType: Hashable, Sendable { public let rawValue: String; public static let axial = Self(rawValue: "axial"), radial = Self(rawValue: "radial"), conic = Self(rawValue: "conic") }
 @MainActor @preconcurrency open class CAGradientLayer: CALayer, @unchecked Sendable {
     open var colors: [Any]? { didSet { turned("colors", oldValue) } }
     open var locations: [NSNumber]? { didSet { if locations != oldValue { turned("locations", oldValue) } } }

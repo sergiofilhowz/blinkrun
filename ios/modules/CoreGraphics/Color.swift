@@ -2,9 +2,9 @@
 
 public typealias CGGlyph = UInt16
 
-public enum CGColorRenderingIntent: Int32, Sendable { case defaultIntent, absoluteColorimetric, relativeColorimetric, perceptual, saturation }
+@_foreign public enum CGColorRenderingIntent: Int32, Sendable { case defaultIntent, absoluteColorimetric, relativeColorimetric, perceptual, saturation }
 
-public enum CGColorSpaceModel: Int32, Sendable { case unknown = -1, monochrome, rgb, cmyk, lab, deviceN, indexed, pattern, XYZ }
+@_foreign public enum CGColorSpaceModel: Int32, Sendable { case unknown = -1, monochrome, rgb, cmyk, lab, deviceN, indexed, pattern, XYZ }
 public final class CGColorSpace: Hashable, @unchecked Sendable {
     public let name: CFString?
     /// How many numbers a colour has, without its opacity.
@@ -75,7 +75,7 @@ public final class CGColor: Hashable, CustomStringConvertible, @unchecked Sendab
     public var description: String { "CGColor(\(colorSpace?.name ?? "") \(components ?? []))" }
 }
 
-public struct CGGradientDrawingOptions: OptionSet, Sendable {
+@_foreign public struct CGGradientDrawingOptions: OptionSet, Sendable {
     public let rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
     public static let drawsBeforeStartLocation = Self(rawValue: 1), drawsAfterEndLocation = Self(rawValue: 2)

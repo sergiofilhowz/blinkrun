@@ -1,13 +1,13 @@
 import CoreGraphics
 
-public nonisolated struct UIKeyModifierFlags: OptionSet, Sendable, Hashable {
+@_foreign public nonisolated struct UIKeyModifierFlags: OptionSet, Sendable, Hashable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
     public static let alphaShift = Self(rawValue: 1 << 16), shift = Self(rawValue: 1 << 17), control = Self(rawValue: 1 << 18), alternate = Self(rawValue: 1 << 19), command = Self(rawValue: 1 << 20), numericPad = Self(rawValue: 1 << 21)
 }
 
 /// A key by its place, as USB numbers them.
-public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendable {
+@_foreign public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
     private init(_ n: Int) { rawValue = n }
@@ -36,9 +36,9 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
 }
 
 @MainActor @preconcurrency open class UIEvent: NSObject {
-    public enum EventType: Int, Sendable { case touches, motion, remoteControl, presses, scroll = 10, hover, transform = 14 }
-    public enum EventSubtype: Int, Sendable { case none, motionShake }
-    public struct ButtonMask: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let primary = Self(rawValue: 1), secondary = Self(rawValue: 2); public static func button(_ n: Int) -> Self { Self(rawValue: 1 << (n - 1)) } }
+    @_foreign("UIEventType") public enum EventType: Int, Sendable { case touches, motion, remoteControl, presses, scroll = 10, hover, transform = 14 }
+    @_foreign("UIEventSubtype") public enum EventSubtype: Int, Sendable { case none, motionShake }
+    @_foreign public struct ButtonMask: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let primary = Self(rawValue: 1), secondary = Self(rawValue: 2); public static func button(_ n: Int) -> Self { Self(rawValue: 1 << (n - 1)) } }
     var touches: Set<UITouch> = [], at = ProcessInfo.processInfo.systemUptime, held: UIKeyModifierFlags = [], buttons: ButtonMask = []
     @MainActor public override init() { super.init() }
     open var type: EventType { .touches }
@@ -55,8 +55,8 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
 }
 
 @MainActor @preconcurrency open class UITouch: NSObject {
-    public enum Phase: Int, Sendable { case began, moved, stationary, ended, cancelled, regionEntered, regionMoved, regionExited }
-    public enum TouchType: Int, Sendable { case direct, indirect, pencil, indirectPointer }
+    @_foreign public enum Phase: Int, Sendable { case began, moved, stationary, ended, cancelled, regionEntered, regionMoved, regionExited }
+    @_foreign("UITouchType") public enum TouchType: Int, Sendable { case direct, indirect, pencil, indirectPointer }
     var now = CGPoint.zero, before = CGPoint.zero, step = Phase.began, kind = TouchType.direct, taps = 1, time = ProcessInfo.processInfo.systemUptime
     public internal(set) weak var on: UIView?
     var hears: [UIGestureRecognizer] = []
@@ -77,8 +77,8 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
 }
 
 @MainActor @preconcurrency open class UIPress: NSObject {
-    public enum Phase: Int, Sendable { case began, changed, stationary, ended, cancelled }
-    public enum PressType: Int, Sendable { case upArrow, downArrow, leftArrow, rightArrow, select, menu, playPause }
+    @_foreign public enum Phase: Int, Sendable { case began, changed, stationary, ended, cancelled }
+    @_foreign("UIPressType") public enum PressType: Int, Sendable { case upArrow, downArrow, leftArrow, rightArrow, select, menu, playPause }
     var step = Phase.began, own: UIKey?, time = ProcessInfo.processInfo.systemUptime
     @MainActor public override init() { super.init() }
     open var key: UIKey? { own }
@@ -193,27 +193,27 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
 /// The names of the actions that the system sends. Every responder has them; only the ones that edit do something.
 @MainActor @preconcurrency public protocol UIResponderStandardEditActions: AnyObject {}
 extension UIResponder: UIResponderStandardEditActions {}
-public nonisolated enum UIEditingInteractionConfiguration: Int, Sendable { case none, `default` }
+@_foreign public nonisolated enum UIEditingInteractionConfiguration: Int, Sendable { case none, `default` }
 
 // MARK: Commands and menus
 
 @MainActor @preconcurrency public protocol UIMenuBuilder: AnyObject { func remove(menu: UIMenu.Identifier); func insertChild(_ menu: UIMenu, atEndOfMenu: UIMenu.Identifier); func insertSibling(_ menu: UIMenu, afterMenu: UIMenu.Identifier) }
 
 @MainActor @preconcurrency open class UIMenuElement: NSObject {
-    public enum State: Int, Sendable { case off, on, mixed }
-    public struct Attributes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let disabled = Self(rawValue: 1), destructive = Self(rawValue: 2), hidden = Self(rawValue: 4), keepsMenuPresented = Self(rawValue: 8) }
+    @_foreign public enum State: Int, Sendable { case off, on, mixed }
+    @_foreign public struct Attributes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let disabled = Self(rawValue: 1), destructive = Self(rawValue: 2), hidden = Self(rawValue: 4), keepsMenuPresented = Self(rawValue: 8) }
     open var title: String, image: UIImage?, subtitle: String?
     init(_ title: String, _ image: UIImage?) { (self.title, self.image) = (title, image) }
 }
 @MainActor @preconcurrency open class UIMenu: UIMenuElement {
-    public struct Identifier: Hashable, Sendable {
+    @_foreign public struct Identifier: Hashable, Sendable {
         public let rawValue: String
         public init(_ raw: String) { rawValue = raw }
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let file = Self("com.apple.menu.file"), edit = Self("com.apple.menu.edit"), view = Self("com.apple.menu.view"), window = Self("com.apple.menu.window"), help = Self("com.apple.menu.help"), format = Self("com.apple.menu.format"), standardEdit = Self("com.apple.menu.standard-edit"), lookup = Self("com.apple.menu.lookup"), share = Self("com.apple.menu.share"), find = Self("com.apple.menu.find"), replace = Self("com.apple.menu.replace"), learn = Self("com.apple.menu.learn"), autoFill = Self("com.apple.menu.autofill")
     }
-    public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let displayInline = Self(rawValue: 1), destructive = Self(rawValue: 2), singleSelection = Self(rawValue: 32) }
-    public enum ElementSize: Int, Sendable { case small, medium, large, automatic = -1 }
+    @_foreign public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let displayInline = Self(rawValue: 1), destructive = Self(rawValue: 2), singleSelection = Self(rawValue: 32) }
+    @_foreign public enum ElementSize: Int, Sendable { case small, medium, large, automatic = -1 }
     public let children: [UIMenuElement], options: Options, identifier: Identifier
     open var preferredElementSize = ElementSize.automatic
     public convenience init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, identifier: Identifier? = nil, options: Options = [], preferredElementSize: ElementSize, children: [UIMenuElement] = []) {
@@ -228,7 +228,7 @@ public nonisolated enum UIEditingInteractionConfiguration: Int, Sendable { case 
     open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); m.preferredElementSize = preferredElementSize; return m }
 }
 @MainActor @preconcurrency open class UIAction: UIMenuElement {
-    public struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ raw: String) { rawValue = raw } }
+    @_foreign public struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ raw: String) { rawValue = raw } }
     public let handler: (UIAction) -> Void, identifier: Identifier
     open var attributes: Attributes, state: State, discoverabilityTitle: String?
     public internal(set) weak var from: AnyObject?
@@ -245,7 +245,7 @@ public nonisolated enum UIEditingInteractionConfiguration: Int, Sendable { case 
     public init(title: String = "", image: UIImage? = nil, action: Selector, propertyList: Any? = nil) { (self.action, self.propertyList) = (action, propertyList); super.init(title, image) }
 }
 @MainActor @preconcurrency open class UIKeyCommand: UICommand {
-    public enum RepeatBehavior: Int, Sendable { case automatic, repeatable, nonRepeatable }
+    @_foreign("UIMenuElementRepeatBehavior") public enum RepeatBehavior: Int, Sendable { case automatic, repeatable, nonRepeatable }
     open var repeatBehavior = RepeatBehavior.automatic
     public let input: String?, modifierFlags: UIKeyModifierFlags
     open var wantsPriorityOverSystemBehavior = false, allowsAutomaticLocalization = true, allowsAutomaticMirroring = true

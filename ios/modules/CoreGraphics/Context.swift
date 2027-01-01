@@ -182,7 +182,7 @@ public final class CGContext: @unchecked Sendable {
     public func endTransparencyLayer() { restoreGState(); add(.endLayer) }
     public func convertToDeviceSpace(_ p: CGPoint) -> CGPoint { p.applying(pen.transform) }
 }
-public enum CGPathDrawingMode: Int32, Sendable { case fill, eoFill, stroke, fillStroke, eoFillStroke }
+@_foreign public enum CGPathDrawingMode: Int32, Sendable { case fill, eoFill, stroke, fillStroke, eoFillStroke }
 
 extension CGContext {
     /// A mark is mixed with those before it, or takes from them: then what is under the drawing must not be among those.

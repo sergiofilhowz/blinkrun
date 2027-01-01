@@ -7,7 +7,7 @@
 
 public let AVFoundationErrorDomain = "AVFoundationErrorDomain"
 public struct AVError: Error, CustomNSError, Sendable {
-    public enum Code: Int, Sendable { case unknown = -11800, outOfMemory = -11801, sessionNotRunning = -11803, noImageAtTime = -11832, decodeFailed = -11821, mediaServicesWereReset = -11819, exportFailed = -11820, contentIsProtected = -11831, fileFormatNotRecognized = -11828, fileFailedToParse = -11829, decoderNotFound = -11833, formatUnsupported = -11864, invalidSourceMedia = -11822, compositionTrackSegmentsNotContiguous = -11824, decoderTemporarilyUnavailable = -11839, contentIsNotAuthorized = -11835, contentIsUnavailable = -11863, failedToParse = -11853, undecodableMediaData = -11855, incompatibleAsset = -11848, noLongerPlayable = -11867, serverIncorrectlyConfigured = -11850, operationNotSupportedForAsset = -11838, failedToLoadMediaData = -11849, operationInterrupted = -11847, applicationIsNotAuthorized = -11836, mediaDiscontinuity = -11812, sessionWasInterrupted = -11846, unsupportedOutputSettings = -11861, operationNotAllowed = -11862, fileTypeDoesNotSupportSampleReferences = -11854 }
+    @_foreign("AVError") public enum Code: Int, Sendable { case unknown = -11800, outOfMemory = -11801, sessionNotRunning = -11803, noImageAtTime = -11832, decodeFailed = -11821, mediaServicesWereReset = -11819, exportFailed = -11820, contentIsProtected = -11831, fileFormatNotRecognized = -11828, fileFailedToParse = -11829, decoderNotFound = -11833, formatUnsupported = -11864, invalidSourceMedia = -11822, compositionTrackSegmentsNotContiguous = -11824, decoderTemporarilyUnavailable = -11839, contentIsNotAuthorized = -11835, contentIsUnavailable = -11863, failedToParse = -11853, undecodableMediaData = -11855, incompatibleAsset = -11848, noLongerPlayable = -11867, serverIncorrectlyConfigured = -11850, operationNotSupportedForAsset = -11838, failedToLoadMediaData = -11849, operationInterrupted = -11847, applicationIsNotAuthorized = -11836, mediaDiscontinuity = -11812, sessionWasInterrupted = -11846, unsupportedOutputSettings = -11861, operationNotAllowed = -11862, fileTypeDoesNotSupportSampleReferences = -11854 }
     public let code: Code, errorUserInfo: [String: Any]
     public init(_ c: Code, userInfo: [String: Any] = [:]) { (code, errorUserInfo) = (c, userInfo) }
     public static var errorDomain: String { AVFoundationErrorDomain }
@@ -16,9 +16,9 @@ public struct AVError: Error, CustomNSError, Sendable {
 }
 extension AVError: @unchecked Sendable {}
 
-public struct AVMediaType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let video = Self(rawValue: "vide"), audio = Self(rawValue: "soun"), text = Self(rawValue: "text"), subtitle = Self(rawValue: "sbtl") }
-public struct AVFileType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let mp4 = Self(rawValue: "public.mpeg-4"), mov = Self(rawValue: "com.apple.quicktime-movie"), m4a = Self(rawValue: "com.apple.m4a-audio"), wav = Self(rawValue: "com.microsoft.waveform-audio") }
-public struct AVLayerVideoGravity: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let resizeAspect = Self(rawValue: "AVLayerVideoGravityResizeAspect"), resizeAspectFill = Self(rawValue: "AVLayerVideoGravityResizeAspectFill"), resize = Self(rawValue: "AVLayerVideoGravityResize") }
+@_foreign public struct AVMediaType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let video = Self(rawValue: "vide"), audio = Self(rawValue: "soun"), text = Self(rawValue: "text"), subtitle = Self(rawValue: "sbtl") }
+@_foreign public struct AVFileType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let mp4 = Self(rawValue: "public.mpeg-4"), mov = Self(rawValue: "com.apple.quicktime-movie"), m4a = Self(rawValue: "com.apple.m4a-audio"), wav = Self(rawValue: "com.microsoft.waveform-audio") }
+@_foreign public struct AVLayerVideoGravity: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let resizeAspect = Self(rawValue: "AVLayerVideoGravityResizeAspect"), resizeAspectFill = Self(rawValue: "AVLayerVideoGravityResizeAspectFill"), resize = Self(rawValue: "AVLayerVideoGravityResize") }
 /// Something of a file that has to be read first.
 public struct AVAsyncProperty<Root, Value>: Sendable { let get: @Sendable (Root) async throws -> Value }
 public protocol AVAsynchronousKeyValueLoading {}
@@ -95,7 +95,7 @@ public final class AVAssetResourceLoadingRequest: NSObject, @unchecked Sendable 
 }
 public final class AVAssetImageGenerator: NSObject, @unchecked Sendable { public var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity; private let asset: AVAsset; public init(asset: AVAsset) { self.asset = asset; super.init() }; public func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { if try await asset.film().tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }; throw AVError(.noImageAtTime) }; public func cancelAllCGImageGeneration() {} }
 
-public enum AVQueuedSampleBufferRenderingStatus: Int, Sendable { case unknown, rendering, failed }
+@_foreign public enum AVQueuedSampleBufferRenderingStatus: Int, Sendable { case unknown, rendering, failed }
 open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
     /// The last picture it was given.
     public private(set) var last: CMSampleBuffer?
@@ -110,7 +110,7 @@ open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
     open func copyDisplayedPixelBuffer() -> CVPixelBuffer? { last?.imageBuffer }
 }
 @MainActor @preconcurrency open class AVSampleBufferDisplayLayer: CALayer, @unchecked Sendable { open override func paint(into list: DisplayList, scale: CGFloat) { unready("the picture of an AVSampleBufferDisplayLayer") }; public let sampleBufferRenderer = AVSampleBufferVideoRenderer(); open var videoGravity = AVLayerVideoGravity.resizeAspect, preventsDisplaySleepDuringVideoPlayback = true, preventsCapture = false; open var isReadyForDisplay: Bool { sampleBufferRenderer.last != nil } }
-public enum AVAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized }
+@_foreign public enum AVAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized }
 public final class AVCaptureDevice: NSObject, @unchecked Sendable { public class func authorizationStatus(for: AVMediaType) -> AVAuthorizationStatus { .notDetermined }; public class func requestAccess(for: AVMediaType) async -> Bool { false } }
 
 extension NSValue { public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }

@@ -1,18 +1,30 @@
 import Foundation
 
-public enum CGImageAlphaInfo: UInt32, Sendable { case none, premultipliedLast, premultipliedFirst, last, first, noneSkipLast, noneSkipFirst, alphaOnly }
-public struct CGBitmapInfo: OptionSet, Sendable {
+@_foreign public enum CGImageAlphaInfo: UInt32, Sendable, CustomStringConvertible {
+    case none, premultipliedLast, premultipliedFirst, last, first, noneSkipLast, noneSkipFirst, alphaOnly
+    public var description: String { ["none", "premultipliedLast", "premultipliedFirst", "last", "first", "noneSkipLast", "noneSkipFirst", "alphaOnly"][Int(rawValue)] }
+}
+@_foreign public enum CGImageByteOrderInfo: UInt32, Sendable { case orderDefault = 0, order16Little = 0x1000, order32Little = 0x2000, order16Big = 0x3000, order32Big = 0x4000, orderMask = 0x7000 }
+@_foreign public enum CGImagePixelFormatInfo: UInt32, Sendable { case packed = 0, RGB555 = 0x10000, RGB565 = 0x20000, RGB101010 = 0x30000, RGBCIF10 = 0x40000, mask = 0xF0000 }
+@_foreign public struct CGBitmapInfo: OptionSet, Sendable, CustomStringConvertible {
     public let rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
     public static let alphaInfoMask = Self(rawValue: 0x1F), floatComponents = Self(rawValue: 0x100), byteOrderMask = Self(rawValue: 0x7000)
     public static let byteOrder16Little = Self(rawValue: 0x1000), byteOrder32Little = Self(rawValue: 0x2000), byteOrder16Big = Self(rawValue: 0x3000), byteOrder32Big = Self(rawValue: 0x4000)
+    public var description: String {
+        func name(_ mask: UInt32, _ all: [UInt32: String]) -> String { let v = rawValue & mask; return all[v].map { "." + $0 } ?? ".init(rawValue: \(v))" }
+        let alpha = CGImageAlphaInfo(rawValue: rawValue & 0x1F).map { ".\($0)" } ?? ".init(rawValue: \(rawValue & 0x1F))"
+        let order = name(0x7000, [0: "orderDefault", 0x1000: "order16Little", 0x2000: "order32Little", 0x3000: "order16Big", 0x4000: "order32Big"])
+        let format = name(0xF0000, [0: "packed", 0x10000: "RGB555", 0x20000: "RGB565", 0x30000: "RGB101010", 0x40000: "RGBCIF10"])
+        return "CGBitmapInfo(alpha: \(alpha), component: \(name(0xF00, [0: "integer", 0x100: "float"])), byteOrder: \(order), pixelFormat: \(format))"
+    }
 }
-public enum CGInterpolationQuality: Int32, Sendable { case `default`, none, low, high, medium }
-public enum CGBlendMode: Int32, Sendable {
+@_foreign public enum CGInterpolationQuality: Int32, Sendable { case `default`, none, low, high, medium }
+@_foreign public enum CGBlendMode: Int32, Sendable {
     case normal, multiply, screen, overlay, darken, lighten, colorDodge, colorBurn, softLight, hardLight, difference, exclusion, hue, saturation, color, luminosity
     case clear, copy, sourceIn, sourceOut, sourceAtop, destinationOver, destinationIn, destinationOut, destinationAtop, xor, plusDarker, plusLighter
 }
-public enum CGTextDrawingMode: Int32, Sendable { case fill, stroke, fillStroke, invisible, fillClip, strokeClip, fillStrokeClip, clip }
+@_foreign public enum CGTextDrawingMode: Int32, Sendable { case fill, stroke, fillStroke, invisible, fillClip, strokeClip, fillStrokeClip, clip }
 
 public final class CGDataProvider: @unchecked Sendable {
     public let data: CFData?

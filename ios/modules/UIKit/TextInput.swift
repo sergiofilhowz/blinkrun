@@ -1,19 +1,19 @@
 import CoreGraphics
 
-public nonisolated enum UIKeyboardType: Int, Sendable { case `default`, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad, twitter, webSearch, asciiCapableNumberPad }
-public nonisolated enum UIKeyboardAppearance: Int, Sendable { case `default`, dark, light }
-public nonisolated enum UIReturnKeyType: Int, Sendable { case `default`, go, google, join, next, route, search, send, yahoo, done, emergencyCall, `continue` }
-public nonisolated enum UITextAutocapitalizationType: Int, Sendable { case none, words, sentences, allCharacters }
-public nonisolated enum UITextAutocorrectionType: Int, Sendable { case `default`, no, yes }
-public nonisolated enum UITextSpellCheckingType: Int, Sendable { case `default`, no, yes }
-public nonisolated enum UITextSmartQuotesType: Int, Sendable { case `default`, no, yes }
-public nonisolated enum UITextSmartDashesType: Int, Sendable { case `default`, no, yes }
-public nonisolated enum UITextSmartInsertDeleteType: Int, Sendable { case `default`, no, yes }
-public nonisolated enum UITextInlinePredictionType: Int, Sendable { case `default`, no, yes }
-public nonisolated struct UITextContentType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let URL = Self(rawValue: "url"), username = Self(rawValue: "username"), password = Self(rawValue: "password"), newPassword = Self(rawValue: "new-password"), oneTimeCode = Self(rawValue: "one-time-code"), emailAddress = Self(rawValue: "email"), name = Self(rawValue: "name")
+@_foreign public nonisolated enum UIKeyboardType: Int, Sendable { case `default`, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad, twitter, webSearch, asciiCapableNumberPad }
+@_foreign public nonisolated enum UIKeyboardAppearance: Int, Sendable { case `default`, dark, light }
+@_foreign public nonisolated enum UIReturnKeyType: Int, Sendable { case `default`, go, google, join, next, route, search, send, yahoo, done, emergencyCall, `continue` }
+@_foreign public nonisolated enum UITextAutocapitalizationType: Int, Sendable { case none, words, sentences, allCharacters }
+@_foreign public nonisolated enum UITextAutocorrectionType: Int, Sendable { case `default`, no, yes }
+@_foreign public nonisolated enum UITextSpellCheckingType: Int, Sendable { case `default`, no, yes }
+@_foreign public nonisolated enum UITextSmartQuotesType: Int, Sendable { case `default`, no, yes }
+@_foreign public nonisolated enum UITextSmartDashesType: Int, Sendable { case `default`, no, yes }
+@_foreign public nonisolated enum UITextSmartInsertDeleteType: Int, Sendable { case `default`, no, yes }
+@_foreign public nonisolated enum UITextInlinePredictionType: Int, Sendable { case `default`, no, yes }
+@_foreign public nonisolated struct UITextContentType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let URL = Self(rawValue: "url"), username = Self(rawValue: "username"), password = Self(rawValue: "password"), newPassword = Self(rawValue: "new-password"), oneTimeCode = Self(rawValue: "one-time-code"), emailAddress = Self(rawValue: "email"), name = Self(rawValue: "name")
     public static let givenName = Self(rawValue: "given-name"), familyName = Self(rawValue: "family-name"), middleName = Self(rawValue: "additional-name"), namePrefix = Self(rawValue: "honorific-prefix"), nameSuffix = Self(rawValue: "honorific-suffix"), nickname = Self(rawValue: "nickname"), jobTitle = Self(rawValue: "organization-title"), organizationName = Self(rawValue: "organization"), location = Self(rawValue: "location"), fullStreetAddress = Self(rawValue: "street-address"), streetAddressLine1 = Self(rawValue: "address-line1"), streetAddressLine2 = Self(rawValue: "address-line2"), addressCity = Self(rawValue: "address-level2"), addressState = Self(rawValue: "address-level1"), addressCityAndState = Self(rawValue: "address-level1+2"), sublocality = Self(rawValue: "address-level3"), countryName = Self(rawValue: "country-name"), postalCode = Self(rawValue: "postal-code"), telephoneNumber = Self(rawValue: "tel"), creditCardNumber = Self(rawValue: "cc-number"), creditCardName = Self(rawValue: "cc-name"), creditCardGivenName = Self(rawValue: "cc-given-name"), creditCardMiddleName = Self(rawValue: "cc-additional-name"), creditCardFamilyName = Self(rawValue: "cc-family-name"), creditCardSecurityCode = Self(rawValue: "cc-csc"), creditCardExpiration = Self(rawValue: "cc-exp"), creditCardExpirationMonth = Self(rawValue: "cc-exp-month"), creditCardExpirationYear = Self(rawValue: "cc-exp-year"), creditCardType = Self(rawValue: "cc-type"), birthdate = Self(rawValue: "bday"), birthdateDay = Self(rawValue: "bday-day"), birthdateMonth = Self(rawValue: "bday-month"), birthdateYear = Self(rawValue: "bday-year"), dateTime = Self(rawValue: "date-time"), flightNumber = Self(rawValue: "flight-number"), shipmentTrackingNumber = Self(rawValue: "shipment-tracking-number") }
-public nonisolated enum UIWritingToolsBehavior: Int, Sendable { case none = -1, `default`, complete, limited }
-public nonisolated enum UITextMathExpressionCompletionType: Int, Sendable { case `default`, no, yes }
+@_foreign public nonisolated enum UIWritingToolsBehavior: Int, Sendable { case none = -1, `default`, complete, limited }
+@_foreign public nonisolated enum UITextMathExpressionCompletionType: Int, Sendable { case `default`, no, yes }
 
 @MainActor @preconcurrency public protocol UITextInputTraits: NSObjectProtocol {
     var autocapitalizationType: UITextAutocapitalizationType { get set }
@@ -48,10 +48,10 @@ extension UITextInputTraits {
 }
 @MainActor @preconcurrency public protocol UIKeyInput: UITextInputTraits { var hasText: Bool { get }; func insertText(_ text: String); func deleteBackward() }
 
-public nonisolated enum UITextLayoutDirection: Int, Sendable { case right = 2, left, up, down }
-public nonisolated enum UITextStorageDirection: Int, Sendable { case forward, backward }
-public nonisolated struct UITextDirection: Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static func storage(_ d: UITextStorageDirection) -> Self { Self(rawValue: d.rawValue) }; public static func layout(_ d: UITextLayoutDirection) -> Self { Self(rawValue: d.rawValue) } }
-public nonisolated enum UITextGranularity: Int, Sendable { case character, word, sentence, paragraph, line, document }
+@_foreign public nonisolated enum UITextLayoutDirection: Int, Sendable { case right = 2, left, up, down }
+@_foreign public nonisolated enum UITextStorageDirection: Int, Sendable { case forward, backward }
+@_foreign public nonisolated struct UITextDirection: Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static func storage(_ d: UITextStorageDirection) -> Self { Self(rawValue: d.rawValue) }; public static func layout(_ d: UITextLayoutDirection) -> Self { Self(rawValue: d.rawValue) } }
+@_foreign public nonisolated enum UITextGranularity: Int, Sendable { case character, word, sentence, paragraph, line, document }
 @MainActor @preconcurrency open class UITextPosition: NSObject { @MainActor public override init() { super.init() } }
 @MainActor @preconcurrency open class UITextRange: NSObject { @MainActor public override init() { super.init() }; open var start: UITextPosition { UITextPosition() }; open var end: UITextPosition { UITextPosition() }; open var isEmpty: Bool { true } }
 @MainActor @preconcurrency open class UITextSelectionRect: NSObject { @MainActor public override init() { super.init() }; open var rect: CGRect { .zero }; open var writingDirection: NSWritingDirection { .natural }; open var containsStart: Bool { false }; open var containsEnd: Bool { false }; open var isVertical: Bool { false } }
@@ -109,7 +109,7 @@ extension UITextInput {
 @MainActor @preconcurrency public protocol UIInputViewAudioFeedback: NSObjectProtocol { var enableInputClicksWhenVisible: Bool { get } }
 extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bool { false } }
 @MainActor @preconcurrency open class UIInputView: UIView {
-    public nonisolated enum Style: Int, Sendable { case `default`, keyboard }
+    @_foreign public nonisolated enum Style: Int, Sendable { case `default`, keyboard }
     public let inputViewStyle: Style
     open var allowsSelfSizing = false
     public init(frame: CGRect, inputViewStyle: Style) { self.inputViewStyle = inputViewStyle; super.init(frame: frame) }
@@ -188,7 +188,7 @@ extension UITextViewDelegate {
     public let content: Content, range: NSRange
     init(_ c: Content, _ r: NSRange) { (content, range) = (c, r) }
 }
-public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), all = Self(rawValue: .max) }
+@_foreign public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), all = Self(rawValue: .max) }
 
 /// The words, the lines, the caret and the calls to its delegate are real.
 @MainActor @preconcurrency open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
@@ -431,8 +431,8 @@ extension UITextFieldDelegate {
     public func textField(_ f: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
 }
 @MainActor @preconcurrency open class UITextField: UIControl, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
-    public nonisolated enum BorderStyle: Int, Sendable { case none, line, bezel, roundedRect }
-    public nonisolated enum ViewMode: Int, Sendable { case never, whileEditing, unlessEditing, always }
+    @_foreign("UITextBorderStyle") public nonisolated enum BorderStyle: Int, Sendable { case none, line, bezel, roundedRect }
+    @_foreign public nonisolated enum ViewMode: Int, Sendable { case never, whileEditing, unlessEditing, always }
     open weak var delegate: (any UITextFieldDelegate)?
     private var words = "", marked: NSRange?, picked = NSRange(location: 0, length: 0)
     open var text: String? { get { words } set { words = newValue ?? ""; marked = nil; move(to: NSRange(location: words.utf16.count, length: 0)) } }
