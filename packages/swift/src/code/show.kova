@@ -34,6 +34,7 @@ fn (op: Op).name() String {
         Op.FloatMul => return "FloatMul"
         Op.FloatDiv => return "FloatDiv"
         Op.FloatSqrt => return "FloatSqrt"
+        Op.FloatFma => return "FloatFma"
         Op.FloatNeg => return "FloatNeg"
         Op.FloatAbs => return "FloatAbs"
         Op.FloatRound => return "FloatRound"

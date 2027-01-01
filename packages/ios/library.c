@@ -872,6 +872,9 @@ static const uint8_t lib_Foundation_DateComponentsFormatter_swift[] = {
 static const uint8_t lib_Foundation_DateFormatter_swift[] = {
 #embed "../../ios/lib/Foundation/DateFormatter.swift"
 };
+static const uint8_t lib_Foundation_DateIntervals_swift[] = {
+#embed "../../ios/lib/Foundation/DateIntervals.swift"
+};
 static const uint8_t lib_Foundation_DatePattern_swift[] = {
 #embed "../../ios/lib/Foundation/DatePattern.swift"
 };
@@ -926,8 +929,8 @@ static const uint8_t lib_Foundation_Locale_swift[] = {
 static const uint8_t lib_Foundation_LocaleNames_swift[] = {
 #embed "../../ios/lib/Foundation/LocaleNames.swift"
 };
-static const uint8_t lib_Foundation_LocaleTables_swift[] = {
-#embed "../../ios/lib/Foundation/LocaleTables.swift"
+static const uint8_t lib_Foundation_LocaleText_swift[] = {
+#embed "../../ios/lib/Foundation/LocaleText.swift"
 };
 static const uint8_t lib_Foundation_Markdown_swift[] = {
 #embed "../../ios/lib/Foundation/Markdown.swift"
@@ -949,6 +952,9 @@ static const uint8_t lib_Foundation_NumberFormatter_swift[] = {
 };
 static const uint8_t lib_Foundation_NumberText_swift[] = {
 #embed "../../ios/lib/Foundation/NumberText.swift"
+};
+static const uint8_t lib_Foundation_NumberWords_swift[] = {
+#embed "../../ios/lib/Foundation/NumberWords.swift"
 };
 static const uint8_t lib_Foundation_Objects_swift[] = {
 #embed "../../ios/lib/Foundation/Objects.swift"
@@ -1478,6 +1484,9 @@ static const uint8_t modules_SwiftUI_Modifiers_swift[] = {
 static const uint8_t modules_SwiftUI_Moving_swift[] = {
 #embed "../../ios/modules/SwiftUI/Moving.swift"
 };
+static const uint8_t modules_SwiftUI_Newer_swift[] = {
+#embed "../../ios/modules/SwiftUI/Newer.swift"
+};
 static const uint8_t modules_SwiftUI_Nodes_swift[] = {
 #embed "../../ios/modules/SwiftUI/Nodes.swift"
 };
@@ -1486,6 +1495,12 @@ static const uint8_t modules_SwiftUI_Older_swift[] = {
 };
 static const uint8_t modules_SwiftUI_Opening_swift[] = {
 #embed "../../ios/modules/SwiftUI/Opening.swift"
+};
+static const uint8_t modules_SwiftUI_Outlines_swift[] = {
+#embed "../../ios/modules/SwiftUI/Outlines.swift"
+};
+static const uint8_t modules_SwiftUI_Parts_swift[] = {
+#embed "../../ios/modules/SwiftUI/Parts.swift"
 };
 static const uint8_t modules_SwiftUI_Phases_swift[] = {
 #embed "../../ios/modules/SwiftUI/Phases.swift"
@@ -2185,6 +2200,7 @@ static const struct {
     {"lib/Foundation/Date.swift", lib_Foundation_Date_swift, sizeof lib_Foundation_Date_swift},
     {"lib/Foundation/DateComponentsFormatter.swift", lib_Foundation_DateComponentsFormatter_swift, sizeof lib_Foundation_DateComponentsFormatter_swift},
     {"lib/Foundation/DateFormatter.swift", lib_Foundation_DateFormatter_swift, sizeof lib_Foundation_DateFormatter_swift},
+    {"lib/Foundation/DateIntervals.swift", lib_Foundation_DateIntervals_swift, sizeof lib_Foundation_DateIntervals_swift},
     {"lib/Foundation/DatePattern.swift", lib_Foundation_DatePattern_swift, sizeof lib_Foundation_DatePattern_swift},
     {"lib/Foundation/DateStyle.swift", lib_Foundation_DateStyle_swift, sizeof lib_Foundation_DateStyle_swift},
     {"lib/Foundation/Decimal.swift", lib_Foundation_Decimal_swift, sizeof lib_Foundation_Decimal_swift},
@@ -2203,7 +2219,7 @@ static const struct {
     {"lib/Foundation/Loading.swift", lib_Foundation_Loading_swift, sizeof lib_Foundation_Loading_swift},
     {"lib/Foundation/Locale.swift", lib_Foundation_Locale_swift, sizeof lib_Foundation_Locale_swift},
     {"lib/Foundation/LocaleNames.swift", lib_Foundation_LocaleNames_swift, sizeof lib_Foundation_LocaleNames_swift},
-    {"lib/Foundation/LocaleTables.swift", lib_Foundation_LocaleTables_swift, sizeof lib_Foundation_LocaleTables_swift},
+    {"lib/Foundation/LocaleText.swift", lib_Foundation_LocaleText_swift, sizeof lib_Foundation_LocaleText_swift},
     {"lib/Foundation/Markdown.swift", lib_Foundation_Markdown_swift, sizeof lib_Foundation_Markdown_swift},
     {"lib/Foundation/Measurement.swift", lib_Foundation_Measurement_swift, sizeof lib_Foundation_Measurement_swift},
     {"lib/Foundation/NSAttributedString.swift", lib_Foundation_NSAttributedString_swift, sizeof lib_Foundation_NSAttributedString_swift},
@@ -2211,6 +2227,7 @@ static const struct {
     {"lib/Foundation/Notifications.swift", lib_Foundation_Notifications_swift, sizeof lib_Foundation_Notifications_swift},
     {"lib/Foundation/NumberFormatter.swift", lib_Foundation_NumberFormatter_swift, sizeof lib_Foundation_NumberFormatter_swift},
     {"lib/Foundation/NumberText.swift", lib_Foundation_NumberText_swift, sizeof lib_Foundation_NumberText_swift},
+    {"lib/Foundation/NumberWords.swift", lib_Foundation_NumberWords_swift, sizeof lib_Foundation_NumberWords_swift},
     {"lib/Foundation/Objects.swift", lib_Foundation_Objects_swift, sizeof lib_Foundation_Objects_swift},
     {"lib/Foundation/Operation.swift", lib_Foundation_Operation_swift, sizeof lib_Foundation_Operation_swift},
     {"lib/Foundation/Paths.swift", lib_Foundation_Paths_swift, sizeof lib_Foundation_Paths_swift},
@@ -2387,9 +2404,12 @@ static const struct {
     {"modules/SwiftUI/Menus.swift", modules_SwiftUI_Menus_swift, sizeof modules_SwiftUI_Menus_swift},
     {"modules/SwiftUI/Modifiers.swift", modules_SwiftUI_Modifiers_swift, sizeof modules_SwiftUI_Modifiers_swift},
     {"modules/SwiftUI/Moving.swift", modules_SwiftUI_Moving_swift, sizeof modules_SwiftUI_Moving_swift},
+    {"modules/SwiftUI/Newer.swift", modules_SwiftUI_Newer_swift, sizeof modules_SwiftUI_Newer_swift},
     {"modules/SwiftUI/Nodes.swift", modules_SwiftUI_Nodes_swift, sizeof modules_SwiftUI_Nodes_swift},
     {"modules/SwiftUI/Older.swift", modules_SwiftUI_Older_swift, sizeof modules_SwiftUI_Older_swift},
     {"modules/SwiftUI/Opening.swift", modules_SwiftUI_Opening_swift, sizeof modules_SwiftUI_Opening_swift},
+    {"modules/SwiftUI/Outlines.swift", modules_SwiftUI_Outlines_swift, sizeof modules_SwiftUI_Outlines_swift},
+    {"modules/SwiftUI/Parts.swift", modules_SwiftUI_Parts_swift, sizeof modules_SwiftUI_Parts_swift},
     {"modules/SwiftUI/Phases.swift", modules_SwiftUI_Phases_swift, sizeof modules_SwiftUI_Phases_swift},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift},
