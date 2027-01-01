@@ -79,14 +79,19 @@ extension View {
     }
     func end() { nodes.forEach { $0.end() } }
 
-    /// In a row with some room, the title stands under the picture.
-    private func isTall(_ r: CGRect) -> Bool { r.height > 60 }
+    /// All have a picture and a title.
+    private var isFull: Bool { buttons.allSatisfy { $0.symbol != nil && !$0.title.isEmpty } }
+    /// In a row with some room, the title stands under the picture then.
+    private func isTall(_ r: CGRect) -> Bool { r.height > 60 && isFull }
+    /// How wide all are then, by the longest title.
+    private var broad: CGFloat { buttons.reduce(60) { max($0, words($1).1.size.width) } }
     private func words(_ b: Button) -> (NSAttributedString, TextLines) { let s = NSAttributedString(string: b.title, attributes: [.font: Self.font]); return (s, s.lines(font: Self.font)) }
-    private static let look = Symbol.Look(size: 13), large = Symbol.Look(size: 17)
+    private static let look = Symbol.Look(size: 13), large = Symbol.Look(size: 17.5, weight: 0.23)
     private func width(_ b: Button, _ r: CGRect) -> CGFloat {
-        if isTall(r) { return 60 }
-        let w = b.title.isEmpty ? 0 : words(b).1.size.width, p = b.symbol.map { Symbol($0).size(Self.look).width } ?? 0
-        return max(44, 24 + w + p + (w > 0 && p > 0 ? 5 : 0))
+        if isTall(r) { return broad }
+        if b.title.isEmpty { return 60 }
+        let w = words(b).1.size.width, p = b.symbol.map { Symbol($0).size(Self.look).width } ?? 0
+        return max(44, (isFull ? 28.333 : 24) + w + p + (p > 0 ? 5 : 0))
     }
     /// How far aside the row is when it stays open.
     func total(_ r: CGRect) -> CGFloat { buttons.reduce(10.333) { $0 + width($1, r) + 10 } }
@@ -134,17 +139,19 @@ extension View {
             let middle = CGPoint(x: place.midX, y: place.midY)
             list.layer(opacity: share * (i > 0 ? shares[i].now() : 1))
             list.transform(CGAffineTransform(a: part, b: 0, c: 0, d: part, tx: middle.x * (1 - part), ty: middle.y * (1 - part)))
-            let plate = tall ? CGRect(x: place.minX, y: place.minY, width: place.width, height: place.height - 20) : place
-            list.fill(Looks.capsule(pen.snap(plate)), .color(b.ground))
-            let (s, l) = words(b), look = tall ? Self.large : Self.look, symbol = b.symbol.map { Symbol($0) }, size = symbol?.size(look) ?? .zero, white = CGColor(gray: 1, alpha: 1)
+            let (s, l) = words(b), high = (broad / 1.5).rounded(.down), look = tall || b.title.isEmpty ? Self.large : Self.look
+            // Both together are in the middle of the row.
+            let plate = tall ? CGRect(x: place.minX, y: place.midY - (high + 4.333 + l.size.height) / 2, width: place.width, height: high) : place, round = isFull ? plate.height / 2 : min(16, plate.height / 2)
+            list.fill(tall ? Looks.capsule(pen.snap(plate)) : .rounded(pen.snap(plate), [round, round, round, round], smooth: true), .color(b.ground))
+            let symbol = b.symbol.map { Symbol($0) }, size = symbol?.size(look) ?? .zero, white = CGColor(gray: 1, alpha: 1)
             if tall {
-                if let symbol { symbol.write(into: list, in: CGRect(origin: CGPoint(x: pen.snap(plate.midX - size.width / 2), y: pen.snap(plate.midY - size.height / 2)), size: size), look: look, .color(white)) }
-                s.write(l, at: CGPoint(x: plate.midX - l.size.width / 2, y: plate.maxY + 4.333), font: Self.font, color: Looks.ink(.secondaryLabel, e.traits), into: list)
+                if let symbol { symbol.write(into: list, in: CGRect(origin: CGPoint(x: pen.snap(plate.midX - size.width / 2), y: pen.snap(plate.midY - size.height / 2 - 0.667)), size: size), look: look, .color(white)) }
+                s.write(l, at: CGPoint(x: plate.midX - l.size.width / 2, y: plate.maxY + 3.667), font: Self.font, color: Looks.ink(.secondaryLabel, e.traits), into: list)
             } else {
                 let w = size.width + (b.title.isEmpty ? 0 : l.size.width + (symbol == nil ? 0 : 5)), mid = place.midX - w / 2, end = right ? place.minX + 16 : place.maxX - 16 - w
                 var x = i == 0 ? mid + (end - mid) * far : mid
-                if let symbol { symbol.write(into: list, in: CGRect(origin: CGPoint(x: pen.snap(x), y: pen.snap(place.midY - size.height / 2)), size: size), look: look, .color(white)); x += size.width + 5 }
-                s.write(l, at: CGPoint(x: x, y: place.midY - l.size.height / 2), font: Self.font, color: white, into: list)
+                if let symbol { symbol.write(into: list, in: CGRect(origin: CGPoint(x: pen.snap(x), y: pen.snap(place.midY - size.height / 2 - 0.667)), size: size), look: look, .color(white)); x += size.width + 5 }
+                s.write(l, at: CGPoint(x: x, y: place.midY - l.size.height / 2 - 0.667), font: Self.font, color: white, into: list)
             }
             list.restore()
         }
@@ -205,7 +212,7 @@ final class SidePan: UIPanGestureRecognizer {
             n.each { k in
                 guard let p = k as? any Pressed else { return }
                 let says = MenuReader.says(p), tint = p.env.ownTint.flatMap { p.env.dye($0).color }, red = p.role == .destructive
-                buttons.append(RowSide.Button(title: says.title, symbol: says.image?.symbolName, ground: tint ?? Looks.ink(red ? .systemRed : .systemGray, p.env.traits), press: { [weak p] in withAnimation(red ? .default : nil) { p?.fire() } }))
+                buttons.append(RowSide.Button(title: says.title, symbol: says.image?.symbolName.map { Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0 }, ground: tint ?? Looks.ink(red ? .systemRed : .systemGray3, p.env.traits), press: { [weak p] in withAnimation(red ? .default : nil) { p?.fire() } }))
             }
         }
         if edge == .trailing, buttons.isEmpty, row.deeds.deletes {

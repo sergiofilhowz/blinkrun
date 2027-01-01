@@ -106,9 +106,9 @@ final class RowBox: Around {
         }
         insets = own
         of = b
-        // What a `ForEach` made for it, or the view itself.
+        // What a `ForEach` made for it, or the view itself: as far up as there is nothing but this row.
         var from = sequence(first: b, next: { ($0 as? Around)?.own }).reversed().first?.node
-        while let one = from, let up = one.up, up !== n, !(up is any Named) { from = up }
+        while let one = from, let up = one.up, up !== n, !(up is any Named), up.kids.count < 2 { from = up }
         key = ObjectIdentifier(from ?? n)
         let edits = (n as? ListNode)?.edits == true
         (deletes, moves) = (edits && deeds.deletes, edits && deeds.moves)

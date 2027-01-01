@@ -134,6 +134,7 @@ struct GalleryApp: App {
         ("menulong", { AnyView(MenuLongScreen()) }),
         ("uimenu", { AnyView(UIMenuScreen()) }),
         ("swipe", { AnyView(SwipeScreen()) }),
+        ("swipes", { AnyView(SwipesScreen()) }),
         ("searchon", { AnyView(SearchOnScreen(drawer: false)) }),
         ("searchtop", { AnyView(SearchOnScreen(drawer: true)) }),
         ("uinav", { AnyView(UIKitBarsScreen(kind: 0).ignoresSafeArea()) }),

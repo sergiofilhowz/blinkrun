@@ -48,6 +48,21 @@ struct SwipeScreen: View {
         }
     }
 }
+/// Buttons at the sides that are a picture, a picture with words, or words alone.
+struct SwipesScreen: View {
+    private func trash(_ a: Bool, _ b: Bool) -> some View { Button(role: .destructive) { } label: { if a && b { Label("Delete", systemImage: "trash") } else if a { Image(systemName: "trash") } else { Text("Delete") } } }
+    private func flag(_ a: Bool, _ b: Bool) -> some View { Button { } label: { if a && b { Label("Flag", systemImage: "flag") } else if a { Image(systemName: "flag") } else { Text("Flag") } }.tint(.orange) }
+    var body: some View {
+        List {
+            Text("Pictures").swipeActions { trash(true, false); flag(true, false) }.swipeActions(edge: .leading) { flag(false, true) }
+            Text("Both").swipeActions { trash(true, true); flag(true, true) }.swipeActions(edge: .leading) { flag(true, false) }
+            Text("Both and a picture").swipeActions { trash(true, true); flag(true, false) }.swipeActions(edge: .leading) { flag(true, true).labelStyle(.iconOnly) }
+            Text("Words").swipeActions { trash(false, true); flag(false, true) }.swipeActions(edge: .leading) { flag(true, true).labelStyle(.titleOnly) }
+            Text("High with pictures").frame(height: 100).swipeActions { trash(true, false); flag(true, false) }
+            Text("High with words").frame(height: 100).swipeActions { trash(false, true); flag(false, true) }
+        }
+    }
+}
 /// The search field while one types, and one that is always there.
 struct SearchOnScreen: View {
     @State private var words = "Row 1"
