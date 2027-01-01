@@ -2312,6 +2312,9 @@ static const uint8_t modules_UserNotifications_UserNotifications_swift[] = {
 static const uint8_t modules_VideoToolbox_VideoToolbox_swift[] = {
 #embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
 };
+static const uint8_t modules_WebKit_Pages_swift[] = {
+#embed "../../ios/modules/WebKit/Pages.swift"
+};
 static const uint8_t modules_WebKit_WebKit_swift[] = {
 #embed "../../ios/modules/WebKit/WebKit.swift"
 };
@@ -3139,6 +3142,7 @@ static const struct {
     {"modules/UniformTypeIdentifiers/UTType.swift", modules_UniformTypeIdentifiers_UTType_swift, sizeof modules_UniformTypeIdentifiers_UTType_swift},
     {"modules/UserNotifications/UserNotifications.swift", modules_UserNotifications_UserNotifications_swift, sizeof modules_UserNotifications_UserNotifications_swift},
     {"modules/VideoToolbox/VideoToolbox.swift", modules_VideoToolbox_VideoToolbox_swift, sizeof modules_VideoToolbox_VideoToolbox_swift},
+    {"modules/WebKit/Pages.swift", modules_WebKit_Pages_swift, sizeof modules_WebKit_Pages_swift},
     {"modules/WebKit/WebKit.swift", modules_WebKit_WebKit_swift, sizeof modules_WebKit_WebKit_swift},
     {"modules/WebRTC/WebRTC.swift", modules_WebRTC_WebRTC_swift, sizeof modules_WebRTC_WebRTC_swift},
     {"modules/WidgetKit/Views.swift", modules_WidgetKit_Views_swift, sizeof modules_WidgetKit_Views_swift},
