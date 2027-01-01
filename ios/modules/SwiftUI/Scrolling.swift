@@ -149,7 +149,7 @@ class ScrollNode: OneNode, Scrolls {
         func see(_ b: Box) { if b.canvas?.view === view { all.append(b.frame.origin) } }
         func look(_ n: Node) {
             if n !== from, n is any Scrolls { return }
-            if let e = n as? any Named { e.all.forEach { $0.boxes.forEach(see) }; (n as? any Sleeper)?.sleeping.forEach(see); return }
+            if let e = n as? any Named { e.all.forEach { $0.boxes.forEach(see) }; for b in (n as? any Sleeper)?.sleeping ?? [] where b.canvas?.view === view { let at = b.places().own; all += (0..<b.count).map { at($0).origin } }; return }
             n.kids.forEach(look)
         }
         look(from)
@@ -268,8 +268,7 @@ extension Scrolls {
         func look(_ n: Node) {
             if n !== from, n is any Scrolls { return }
             if let e = n as? any Named {
-                for (k, id) in e.ids.enumerated() {
-                    guard let own = e.node(at: k) else { continue }
+                for (k, own) in zip(e.awake, e.all) {
                     var r = CGRect.null
                     for b in own.boxes where b.canvas?.view === v { r = r.union(b.frame) }
                     guard !r.isNull, r.intersects(seen) else { continue }
@@ -278,8 +277,9 @@ extension Scrolls {
                     func has(_ i: Axis, _ from: CGFloat, _ to: CGFloat) -> Bool { !axes_.contains(i == .vertical ? .vertical : .horizontal) || p[i] >= from - 0.5 && p[i] < to - 0.5 }
                     let far = has(.vertical, r.minY, r.maxY) && has(.horizontal, r.minX, r.maxX) ? 0 : hypot(axes_.contains(.horizontal) ? q.x - p.x : 0, axes_.contains(.vertical) ? q.y - p.y : 0)
                     if best == nil || far < best!.far {
-                        var own: Any? = e.isNamed ? id.base : nil
-                        if !e.isNamed { e.node(at: k)?.each { if own == nil, let t = $0 as? any Told, t.toldName == "id" { own = (t.toldValues.first as? AnyHashable)?.base } } }
+                        let node = own
+                        var own: Any? = e.isNamed ? e.id(at: k).base : nil
+                        if !e.isNamed { node.each { if own == nil, let t = $0 as? any Told, t.toldName == "id" { own = (t.toldValues.first as? AnyHashable)?.base } } }
                         best = (own, far)
                     }
                 }
@@ -295,12 +295,12 @@ extension Node {
     /// The first scroll view from here down.
     var firstScroll: (any Scrolls)? { if let s = self as? any Scrolls { return s }; for k in kids { if let s = k.firstScroll { return s } }; return nil }
     /// What has this name: said by `id(_:)`, or by the `ForEach` that made it, which may not have a view for it yet.
-    func named(_ id: AnyHashable) -> (node: Node, late: LateBox?)? {
+    func named(_ id: AnyHashable) -> (node: Node, late: (box: LateBox, at: Int)?)? {
         if let k = self as? any Told, k.toldName == "id", let v = k.toldValues.first as? AnyHashable, v == id { return (self, nil) }
-        if let e = self as? any Named, let i = e.ids.firstIndex(of: id) {
+        if let e = self as? any Named, let i = e.place(of: id) {
             if let n = e.node(at: i) { return (n, nil) }
             _ = e.boxes
-            if let b = (e as? any Sleeper)?.sleeping.first(where: { $0.index == i }) { return (e, b) }
+            if let b = (e as? any Sleeper)?.sleeping.first(where: { $0.from <= i && i < $0.from + $0.count }) { return (e, (b, i - b.from)) }
         }
         for k in kids { if let n = k.named(id) { return n } }
         return nil
@@ -309,11 +309,9 @@ extension Node {
     func place(of id: AnyHashable) -> (own: any Scrolls, view: UIScrollView, at: CGRect, lazy: Bool, late: Bool)? {
         guard let (it, late) = named(id), let own = it.ups().dropFirst(late == nil ? 1 : 0).lazy.compactMap({ $0 as? any Scrolls }).first(where: { _ in true }), let v = own.scroll else { return nil }
         var r = CGRect.null
-        for b in late.map({ [$0] }) ?? it.boxes {
-            // In a list it is all of the row.
-            let b = sequence(first: b as Box, next: \.over).first { $0 is RowBox || $0 is ScrollNode.ScrollBox } as? RowBox ?? b
-            if let c = b.canvas?.view { r = r.union(c === v ? b.frame : c.convert(b.frame, to: v)) }
-        }
+        func add(_ at: CGRect, _ b: Box) { if let c = b.canvas?.view { r = r.union(c === v ? at : c.convert(at, to: v)) } }
+        // In a list it is all of the row.
+        if let late { add(late.box.places().row(late.at), late.box) } else { for b in it.boxes { let b = sequence(first: b, next: \.over).first { $0 is RowBox || $0 is ScrollNode.ScrollBox } as? RowBox ?? b; add(b.frame, b) } }
         return r.isNull ? nil : (own, v, r, it.lazyAbove != nil || late != nil, late != nil)
     }
     func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4) {

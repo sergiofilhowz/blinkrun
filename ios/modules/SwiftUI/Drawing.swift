@@ -215,6 +215,7 @@ extension Box {
         case let b as Marked: b.look(pen)
         case let b as any Drawn: b.look(pen)
         case let b as RowBox: b.look(pen)
+        case is RowsBox: break
         case is LentBox: break
         case let b as Layered where (b.node as? any Told)?.toldName == "listRowBackground": b.own.write(pen)
         case let b as Layered where (b.node as? any Told)?.toldName == "mask":

@@ -64,6 +64,8 @@ enum Reading {
     /// Whether the boxes of this one under it go up as they are, or each with something around it.
     final var watched = false
     func passes(_ kid: Node) -> Bool { true }
+    /// Whether the boxes of this one under it are its own, and nothing is done to each: many asleep may go up as one.
+    func joins(_ kid: Node) -> Bool { false }
     /// What is around others comes before them, and of two beside each other the first.
     final func isBefore(_ n: Node) -> Bool {
         guard depth == n.depth else { return depth < n.depth }
@@ -261,6 +263,7 @@ final class BodyNode<V: View>: Node {
     private var start: V?
     private let kept = Kept_.of(V.self)
     override var kids: [Node] { kid.map { [$0] } ?? [] }
+    override func joins(_ kid: Node) -> Bool { true }
 
     override func take(_ new: Any, _ env: EnvironmentValues) {
         let new = new as! V, old = self.env
@@ -302,4 +305,5 @@ class OneNode: Node {
 class SomeNode: Node {
     var all: [Node] = []
     override var kids: [Node] { all }
+    override func joins(_ kid: Node) -> Bool { true }
 }
