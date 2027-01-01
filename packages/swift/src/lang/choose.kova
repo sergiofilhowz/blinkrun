@@ -496,6 +496,7 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
         }
     } else {
         w->look_up(base, c.c, HOW_PLAIN)
+        w->drop_stand_ins(usize(first))
     }
     if w.s.choices.len() == usize(first) && w.types.kind(base) == Kd.Meta {
         // `T.Element`, or what a type answers a protocol without saying it
@@ -2143,6 +2144,30 @@ fn (w: mut Program)->stands_in(decl: u32) bool {
     }
     let asked: u32 = w->other_half(decl)
     return asked != 0 && w->may_be_left_out(asked)
+}
+
+// Where both what a protocol asks for and what stands in for it are found, it is the first that a
+// program means: `t.delegate?.tableView?(t, didSelectRowAt: [0, 1])`.
+fn (w: mut Program)->drop_stand_ins(first: usize) {
+    if w.modules[usize(w.module_of(w.s.ctx))].library {
+        return
+    }
+    var i: usize = first
+    for i < w.s.choices.len() {
+        let one: Choice = w.s.choices[i]
+        var said = false
+        if one.decl != 0 && one.how == HOW_PLAIN && w->stands_in(one.decl) && w->is_left_open(one) {
+            let asked: u32 = w->other_half(one.decl)
+            for other in w.s.choices[first..] {
+                said = said || other.decl == asked
+            }
+        }
+        if said {
+            w.s.choices->remove_at(i)
+        } else {
+            i += 1
+        }
+    }
 }
 
 // For what a protocol from Objective-C asks for, what its extension here has for it, and the other

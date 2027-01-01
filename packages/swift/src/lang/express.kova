@@ -159,7 +159,8 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         Nk.Call => return w->call_of(node, n)
         Nk.Index => return w->index_of(node, n)
         Nk.Chain => {
-            let of: u32 = w->link_of(n.a, 0)
+            // `x.f?(a: 1)`: which `f` it is the arguments say.
+            let of: u32 = w->link_of(n.a, call)
             w.s.chained = true
             return w->result_of(Ck.Unwrap, of, 0, 0, node)
         }
