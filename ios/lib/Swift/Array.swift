@@ -37,7 +37,7 @@ final class _Buffer<Element> {
     @inline(__always) init(arrayLiteral elements: Element...) { self = elements }
     init(repeating repeatedValue: Element, count: Int) {
         precondition(count >= 0, "Can't construct Array with count < 0")
-        if count == 0 { self.init(); return }
+        if count == 0 { self = Self(); return }
         let made = _Buffer<Element>.make(count)
         var at = _tail(made)
         var n = count

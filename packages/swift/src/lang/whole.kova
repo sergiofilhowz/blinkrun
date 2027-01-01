@@ -7,6 +7,7 @@ pub fn (w: Program).module_of(decl: u32) u32 {
 // Checks all that these modules declare. How many bodies there were.
 pub fn (w: mut Program)->check_modules(modules: []u32) usize {
     var count: usize = 0
+    w.whole = true
     // Types first: opening them declares their members, which come after them.
     var id: u32 = 1
     for id < u32(w.decls.len()) {

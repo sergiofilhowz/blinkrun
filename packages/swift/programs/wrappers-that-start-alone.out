@@ -1,0 +1,14 @@
+1 nil 1
+2 nil 3
+nil false 2
+nil false 4
+nil false
+false 1
+true 1
+nil false
+nil 1
+Optional(2) 3
+5 false 7 true
+1 false 7 true
+5 true 2 false
+exit 0

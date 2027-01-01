@@ -133,7 +133,7 @@ private struct Disclosing: View {
     private func parts(_ on: Binding<Bool>) -> some View {
         Group {
             let what = HStack { label; Spacer(minLength: 0); Chevron(open: on.wrappedValue, black: true) }.contentShape(Rectangle())
-            if rows { Button(action: { on.wrappedValue.toggle() }) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: { on.wrappedValue.toggle() }) { what.padding(.vertical, 4) } }
+            if rows { Button(action: { on.wrappedValue.toggle() }) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: { on.wrappedValue.toggle() }) { what.padding(.vertical, 4).kept("opens") } }
             if on.wrappedValue { if rows { content().padding(.leading, 20) } else { VStack { content() } } }
         }
     }
