@@ -21,6 +21,7 @@ pub fn (w: mut Program)->module(name: u32) u32 {
             stays: false,
             library: false,
             six: false,
+            ..
         },
     )
     return id
@@ -63,7 +64,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
 fn (w: mut Program)->say_failure() {
     let bad: ?Failure = w.p.failure.clone()
     if bad != null {
-        w.problems->push(Problem{ node: 0, at: bad.at, text: "wanted ${bad.wanted}" })
+        w.problems->push(Problem{ node: 0, at: bad.at, text: "wanted ${bad.wanted}", .. })
         w.p.failure = null
     }
 }

@@ -21,6 +21,8 @@ nonsending concurrent _serveMain _enterMain _leaveMain asyncAfter DispatchQueue 
 objcMembers IBOutlet IBInspectable NSManaged Entry projected wrapped
 assert assertionFailure precondition
 SwiftUI EnvironmentValues ContainerValues Transaction FocusedValues defaultValue
+StrictConcurrency DisableOutwardActorInference IsolatedDefaultValues GlobalConcurrency InferSendableFromCaptures RegionBasedIsolation DynamicActorIsolation GlobalActorIsolatedTypesUsability InferIsolatedConformances NonisolatedNonsendingByDefault ImmutableWeakCaptures ExistentialAny MemberImportVisibility StrictMemorySafety
+unchecked GlobalActor AnyIsolated _unsafeInheritExecutor _allowFeatureSuppression sharedUnownedExecutor unownedExecutor
 """.split()
 MARKS = [('ASSIGN', '='), ('ARROW', '->'), ('LESS', '<'), ('GREATER', '>'), ('AMP', '&'), ('QUESTION', '?'), ('BANG', '!'), ('DOT', '.'), ('STAR', '*'), ('MINUS', '-'),
          ('PLUS', '+'), ('TILDE', '~'), ('ELLIPSIS', '...'), ('HALF_OPEN', '..<'), ('AND', '&&'), ('OR', '||'), ('COALESCE', '??'), ('EQUAL', '=='), ('MATCH', '~='), ('SLASH', '/'),
