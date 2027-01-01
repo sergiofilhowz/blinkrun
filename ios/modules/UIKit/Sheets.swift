@@ -53,7 +53,7 @@ final class Stage: UIView {
     /// Where a popover's arrow ends.
     private var tip: CGPoint?
     /// What the app wants under the view in the place of the glass.
-    var ground: UIView? { didSet { if oldValue !== ground { oldValue?.removeFromSuperview(); if let ground { plate.insertSubview(ground, at: 0) }; setNeedsLayout() } } }
+    var lining: UIView? { didSet { if oldValue !== lining { oldValue?.removeFromSuperview(); if let lining { plate.insertSubview(lining, at: 0) }; setNeedsLayout() } } }
     func place() {
         guard let c = shown, let view = c.viewIfLoaded else { return }
         let safe = edges, end = min(bounds.maxY - safe.bottom, Keyboard.top(in: window))
@@ -99,8 +99,8 @@ final class Stage: UIView {
         view.autoresizingMask = []
         view.transform = .identity
         view.frame = plate.bounds
-        ground?.frame = plate.bounds
-        c.stands(onGlass: isGlass, over: ground != nil)
+        lining?.frame = plate.bounds
+        c.stands(onGlass: isGlass, over: lining != nil)
         setNeedsDisplay()
     }
     // MARK: A finger that has it
@@ -278,7 +278,7 @@ final class Stage: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, share = share, shade = shade * share * rest
         if shade > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: shade))) }
-        guard isGlass, ground == nil, share > 0 else { return }
+        guard isGlass, lining == nil, share > 0 else { return }
         list.save()
         defer { list.restore() }
         if share != 1, let tip {

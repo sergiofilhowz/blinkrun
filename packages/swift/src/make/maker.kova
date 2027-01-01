@@ -420,7 +420,9 @@ pub fn (m: mut Maker)->check(decl: u32) {
     // What is inside of it is seen by it.
     for m.w.inner.len() > 0 {
         let inner: u32 = m.w.inner->pop() ?? 0
-        if !m.w.decl(inner).kind.is_type() {
+        if m.w.decl(inner).kind.is_type() {
+            m.w->check_local_type(inner)
+        } else {
             m->check(inner)
         }
     }

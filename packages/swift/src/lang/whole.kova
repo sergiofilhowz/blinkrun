@@ -65,6 +65,17 @@ fn (w: mut Program)->check_inner(id: u32) usize {
     return count
 }
 
+// What a type that is declared in a function owes, where the function is made to run.
+pub fn (w: mut Program)->check_local_type(id: u32) {
+    w->open(id)
+    for one in id..<u32(w.decls.len()) {
+        if one == id || w.decl(one).parent == id {
+            w->check_owed_by(one)
+            w->check_override(one)
+        }
+    }
+}
+
 // ---- what is declared twice ----
 
 // What is wrong with the declarations of a module before any of them is used: what is declared
@@ -176,6 +187,10 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     }
     if type_of_x && type_of_y {
         return w.holds_for(a) == w.holds_for(b)
+    }
+    if type_of_x != type_of_y && w.modules[usize(w.module_of(a))].library {
+        // C has both a `struct stat` and a function of that name.
+        return false
     }
     if type_of_x {
         return y.beside_type()
