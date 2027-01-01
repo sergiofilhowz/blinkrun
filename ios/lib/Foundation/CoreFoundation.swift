@@ -2,6 +2,8 @@
 
 public typealias CFString = NSString
 public typealias CFData = NSData
+public typealias CFAttributedString = NSAttributedString
+public typealias CFMutableAttributedString = NSMutableAttributedString
 public typealias CFMutableData = NSMutableData
 public typealias CFDictionary = NSDictionary
 public typealias CFMutableDictionary = NSMutableDictionary
@@ -76,7 +78,8 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     case is SecAccessControl: SecAccessControlGetTypeID()
     case is SecKey: SecKeyGetTypeID()
     case let k as any _CFKind: k._cfType
-    default: unready("CFGetTypeID of a \(type(of: of))")
+    // Any other object is no more than that to Core Foundation.
+    default: 1
     }
 }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {

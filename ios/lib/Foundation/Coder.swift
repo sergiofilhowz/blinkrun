@@ -48,7 +48,13 @@ open class NSCoder: NSObject {
 
     // What Foundation's own classes keep themselves in.
     func encodeObjects(_ all: [Any], _ k: String) { encode(all as Any?, forKey: k) }
-    func decodeObjects(_ k: String) -> [Any] { decodeObject(forKey: k) as? [Any] ?? [] }
+    func decodeObjects(_ k: String) -> [Any] {
+        if let all = decodeObject(forKey: k) as? [Any] { return all }
+        // An archiver that isn't just Foundation's own writes each under a key: `NS.object.0`.
+        var out: [Any] = []
+        while let o = decodeObject(forKey: "\(k.dropLast()).\(out.count)") { out.append(o) }
+        return out
+    }
     func decodeText(_ k: String) -> String? { decodeObject(forKey: k) as? String }
     func encodeBytes(_ d: Data, _ k: String) { encode(d as Any?, forKey: k) }
     func decodeBytes(_ k: String) -> Data? { decodeObject(forKey: k) as? Data }
@@ -150,7 +156,7 @@ open class NSKeyedUnarchiver: NSCoder {
 
     private static func bad(_ s: String) -> any Error { CocoaError(.coderReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: s]) }
     public init(forReadingFrom data: Data) throws {
-        guard let d = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any], d["$archiver"] as? String == "NSKeyedArchiver", let o = d["$objects"] as? [Any], let t = d["$top"] as? [String: Any] else {
+        guard let d = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any], (d["$archiver"] as? String)?.hasSuffix("KeyedArchiver") == true, let o = d["$objects"] as? [Any], let t = d["$top"] as? [String: Any] else {
             let head = (0..<8).map { "0x" + String($0 < data.count ? data[data.startIndex + $0] : 0, radix: 16) }.joined(separator: ", ")
             if data.isEmpty { throw NSKeyedUnarchiver.bad("*** -[NSKeyedUnarchiver _initForReadingFromData:error:throwLegacyExceptions:]: data is empty; did you forget to send -finishEncoding to the NSKeyedArchiver?") }
             throw NSKeyedUnarchiver.bad("*** -[NSKeyedUnarchiver _initForReadingFromData:error:throwLegacyExceptions:]: incomprehensible archive (\(head))")

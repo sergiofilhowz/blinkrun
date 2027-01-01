@@ -212,7 +212,7 @@ public typealias double2 = SIMD2<Double>; public typealias double3 = SIMD3<Doubl
 
 // MARK: Turns
 
-public struct simd_quatf: Equatable, CustomDebugStringConvertible, Sendable {
+public struct simd_quatf: Hashable, CustomDebugStringConvertible, Sendable {
     /// i, j, k and the real part
     public var vector: SIMD4<Float>
     public init() { vector = SIMD4<Float>() }
@@ -290,7 +290,7 @@ public func simd_matrix4x4(_ q: simd_quatf) -> simd_float4x4 { simd_float4x4(q) 
 /// Along the shorter way between the two
 public func simd_slerp(_ p: simd_quatf, _ q: simd_quatf, _ t: Float) -> simd_quatf { simd_quatf.between(p, simd_dot(p, q) >= 0 ? q : -q, t) }
 public func simd_slerp_longest(_ p: simd_quatf, _ q: simd_quatf, _ t: Float) -> simd_quatf { simd_quatf.between(p, simd_dot(p, q) >= 0 ? -q : q, t) }
-public struct simd_quatd: Equatable, CustomDebugStringConvertible, Sendable {
+public struct simd_quatd: Hashable, CustomDebugStringConvertible, Sendable {
     /// i, j, k and the real part
     public var vector: SIMD4<Double>
     public init() { vector = SIMD4<Double>() }

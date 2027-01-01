@@ -476,7 +476,7 @@ open class NSData: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unche
     public init(contentsOf url: URL, options: ReadingOptions = []) throws { held = try Data(contentsOf: url, options: options) }
     public init?(base64Encoded text: String, options: Base64DecodingOptions = []) { guard let data = Data(base64Encoded: text, options: options) else { return nil }; held = data }
     public init?(base64Encoded bytes: Data, options: Base64DecodingOptions = []) { guard let data = Data(base64Encoded: bytes, options: options) else { return nil }; held = data }
-    public required init?(coder: NSCoder) { guard let data = coder.decodeBytes("NS.data") else { return nil }; held = data }
+    public required init?(coder: NSCoder) { guard let data = coder.decodeBytes("NS.data") ?? coder.decodeBytes("NS.bytes") else { return nil }; held = data }
     public func encode(with coder: NSCoder) { coder.encodeBytes(held, "NS.data") }
     public static var supportsSecureCoding: Bool { true }
 
