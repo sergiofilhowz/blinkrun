@@ -1595,6 +1595,9 @@ static const uint8_t modules_CoreImage_Image_swift[] = {
 static const uint8_t modules_CoreImage_Kit_swift[] = {
 #embed "../../ios/modules/CoreImage/Kit.swift"
 };
+static const uint8_t modules_CoreImage_Looks_swift[] = {
+#embed "../../ios/modules/CoreImage/Looks.swift"
+};
 static const uint8_t modules_CoreImage_Makers_swift[] = {
 #embed "../../ios/modules/CoreImage/Makers.swift"
 };
@@ -3083,6 +3086,7 @@ static const struct {
     {"modules/CoreImage/Filter.swift", modules_CoreImage_Filter_swift, sizeof modules_CoreImage_Filter_swift},
     {"modules/CoreImage/Image.swift", modules_CoreImage_Image_swift, sizeof modules_CoreImage_Image_swift},
     {"modules/CoreImage/Kit.swift", modules_CoreImage_Kit_swift, sizeof modules_CoreImage_Kit_swift},
+    {"modules/CoreImage/Looks.swift", modules_CoreImage_Looks_swift, sizeof modules_CoreImage_Looks_swift},
     {"modules/CoreImage/Makers.swift", modules_CoreImage_Makers_swift, sizeof modules_CoreImage_Makers_swift},
     {"modules/CoreImage/Pieces.swift", modules_CoreImage_Pieces_swift, sizeof modules_CoreImage_Pieces_swift},
     {"modules/CoreImage/Shapes.swift", modules_CoreImage_Shapes_swift, sizeof modules_CoreImage_Shapes_swift},

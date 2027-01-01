@@ -604,7 +604,7 @@ extension UIImagePickerControllerDelegate { public func imagePickerController(_ 
     @_foreign public nonisolated enum CameraCaptureMode: Int, Sendable { case photo, video }
     @_foreign public nonisolated enum CameraDevice: Int, Sendable { case rear, front }
     @_foreign public nonisolated enum QualityType: Int, Sendable { case typeHigh, typeMedium, typeLow }
-    @_foreign public nonisolated struct InfoKey: Hashable, Sendable { public let rawValue: String; public static let originalImage = Self(rawValue: "UIImagePickerControllerOriginalImage"), editedImage = Self(rawValue: "UIImagePickerControllerEditedImage"), mediaURL = Self(rawValue: "UIImagePickerControllerMediaURL"), mediaType = Self(rawValue: "UIImagePickerControllerMediaType"), imageURL = Self(rawValue: "UIImagePickerControllerImageURL") }
+    @_foreign public nonisolated struct InfoKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let originalImage = Self(rawValue: "UIImagePickerControllerOriginalImage"), editedImage = Self(rawValue: "UIImagePickerControllerEditedImage"), mediaURL = Self(rawValue: "UIImagePickerControllerMediaURL"), mediaType = Self(rawValue: "UIImagePickerControllerMediaType"), imageURL = Self(rawValue: "UIImagePickerControllerImageURL") }
     open var sourceType = SourceType.photoLibrary, mediaTypes = [UTType.image.identifier], cameraCaptureMode = CameraCaptureMode.photo, cameraDevice = CameraDevice.rear, videoQuality = QualityType.typeMedium, allowsEditing = false, videoMaximumDuration: TimeInterval = 600
     public init() { super.init(rootViewController: UIViewController()) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }

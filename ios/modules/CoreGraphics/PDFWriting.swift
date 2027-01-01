@@ -125,7 +125,7 @@ import Foundation
 }
 extension Painter {
     /// Bytes packed as zlib does.
-    static func zlib(_ b: [UInt8]) -> [UInt8] { var problem = ""; guard let a = ask(.zlib, b, problem: &problem) else { unready("packing bytes: \(problem)") }; return a }
+    @_spi(Modules) public static func zlib(_ b: [UInt8]) -> [UInt8] { var problem = ""; guard let a = ask(.zlib, b, problem: &problem) else { unready("packing bytes: \(problem)") }; return a }
 }
 
 /// Says in the words of PDF what lists show.
