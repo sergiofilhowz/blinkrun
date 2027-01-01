@@ -77,7 +77,7 @@ public struct GraphicsContext: @unchecked Sendable {
     public func draw(_ i: Image, at p: CGPoint, anchor: UnitPoint = .center) { draw(resolve(i), at: p, anchor: anchor) }
     public func draw(_ s: ResolvedSymbol, in r: CGRect) { unready("a view in a canvas") as Void }
     public func draw(_ s: ResolvedSymbol, at p: CGPoint, anchor: UnitPoint = .center) { unready("a view in a canvas") as Void }
-    public func draw(_ l: Text.Layout.Line, options: Text.Layout.DrawingOptions = []) { add(.letters(l.of, l.of.line.range, l.moved)) }
+    public func draw(_ l: Text.Layout.Line, options: Text.Layout.DrawingOptions = []) { add(.letters(l.of, l.of.all, l.moved)) }
     public func draw(_ l: Text.Layout.Run, options: Text.Layout.DrawingOptions = []) { add(.letters(l.line.of, l.units, l.line.moved)) }
     public func draw(_ l: Text.Layout.RunSlice, options: Text.Layout.DrawingOptions = []) { add(.letters(l.run.line.of, l.units, l.run.line.moved)) }
     public func drawLayer(content: (inout GraphicsContext) throws -> Void) rethrows { var c = GraphicsContext(); c.environment = environment; try content(&c); add(.layer(c.marks.all)) }
