@@ -7,6 +7,7 @@
 #   types      the types of every line of our modules
 #   example    the tests of ios/example, each that is announced being in what is reported
 #   programs, c, refused, offline     the scripts of these names in packages/swift/tools
+#   cases      what Foundation and Regex answer beside Apple's: the test.sh of both in ios/lib
 #   tests      `kova check --release` and `kova test` of ios, swift and what else changed since COMMIT
 #              (default: origin/ios-stage-1)
 #   suites     the packages of SUITES.md: only when it is named, or with --suites
@@ -31,7 +32,7 @@ while [ $# -gt 0 ]; do case $1 in
     -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) parts+=("$1"); shift ;;
 esac; done
-if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example programs c refused offline tests ${suites:+suites}); fi
+if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example programs c refused offline cases tests ${suites:+suites}); fi
 [ -n "$there" ] || rm -rf "$out"
 mkdir -p "$out"
 swift=$root/packages/swift/kova-out/release
@@ -86,6 +87,13 @@ part() {
     c) CC=$swift/cc packages/swift/tools/programs-c.sh ;;
     refused) IN=$swift packages/swift/tools/refused.sh ;;
     offline) SWIFT=$swift/swift CC=$swift/cc packages/swift/tools/offline.sh ;;
+    cases)
+        local code=0
+        for one in Foundation Regex; do
+            echo "== $one"
+            SWIFT=$swift/swift OUT=$out/cases-$one "ios/lib/$one/test.sh" || code=1
+        done
+        return $code ;;
     tests) for one in $PACKAGES; do
             echo "== $one"
             (cd "packages/$one" && kova check --release . && kova test .) || return 1
@@ -136,6 +144,7 @@ words() {
     example) grep -E '^  [0-9]+ (passed|failed|skipped|not ready)|of processor' "$log" | sed 's/^ *//' | paste -sd ';' | sed 's/;/; /g' ;;
     tests) awk '/^== /{name=$2} /^[0-9]+ tests: /{printf "%s%s %d of %d", comma, name, $3, $1; comma=", "}' "$log" ;;
     offline) tail -1 "$log" ;;
+    cases) awk '/^== /{name=$2} / that shouldn/{printf "%s%s %d lines, %d differ", comma, name, $1, $3; comma="; "}' "$log" ;;
     suites) grep 'packages, .* differ$' "$log" ;;
     speed) tail -1 "$log" ;;
     *) grep ' differ$' "$log" ;;
@@ -159,6 +168,7 @@ wrong() {
     example) sed -n '/ failed, by reason:/,$p; / not ready/p; /LOST/p' "$out/$1.log" ;;
     programs|c|refused) grep '^===' "$out/$1.log" ;;
     suites) grep -E 'is written down|LOST' "$out/$1.log" ;;
+    cases) grep -E -A1 '[1-9][0-9]* of them not|ended with' "$out/$1.log" | grep -v '^--' ;;
     tests) grep -A1 -E '^FAIL|error\[' "$out/$1.log" ;;
     esac | grep . || tail -5 "$out/$1.log"
 }
@@ -166,7 +176,7 @@ wrong() {
 # All parts of this machine; the first lines are theirs, as each ends.
 local_parts() {
     local one bad=0 pids=()
-    if wants 'types|programs|c|refused|offline'; then build swift swift cc check & pids+=($!); fi
+    if wants 'types|programs|c|refused|offline|cases'; then build swift swift cc check & pids+=($!); fi
     if wants 'example|suites|speed'; then build ios ios & pids+=($!); fi
     for one in "${pids[@]+"${pids[@]}"}"; do wait "$one" || { echo "BAD build     see kova-out/whole/build-*.log"; grep -h -m5 'error' "$out"/build-*.log; return 1; }; done
     pids=()
@@ -203,7 +213,7 @@ else
     pids=()
     # Tests of the packages read fonts/ (docs/SUITES.md), which git doesn't know and so isn't there: many pass without having looked.
     # shellcheck disable=SC2046
-    { away vps $(of 'example suites') & pids+=($!); away vps2 $(of 'types c refused') & pids+=($!); }
+    { away vps $(of 'example suites') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
     # shellcheck disable=SC2207
     parts=($(of 'embedded programs offline tests'))
     # The tests want some of this machine, too.

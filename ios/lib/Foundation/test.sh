@@ -3,6 +3,7 @@
 #   test.sh [Area…]     every area when none is said
 # What Apple's gives is in Tests/Apple, made once on a Mac. KNOWN.txt has the lines that are meant to differ.
 #   SWIFT=…/swift       the program that runs one; packages/swift's own when it isn't said
+#   JOBS=4              so many areas at the same time
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); out=${OUT:-${TMPDIR:-/tmp}/blinkrun-foundation}; mkdir -p "$out"
 umask 022; ulimit -c 0
 swift=${SWIFT:-$root/packages/swift/kova-out/release/swift}
@@ -21,6 +22,11 @@ one() {
     echo "$area: $(wc -l < "$here/Tests/Apple/$area.txt") lines, $(grep -ac '^<' "$d/diff.txt") differ, $(wc -l < "$d/new.txt") of them not known, $took ms"
     [ $end = 0 ] || { echo "  ended with $end:"; head -c 600 "$d/own.err"; echo; }
 }
-for area in ${@:-$(cd "$here/Tests/Cases" && ls *.swift | grep -v Say.swift | sed 's/\.swift//')}; do one "$area"; done | tee "$out/all.txt"
+areas=(${@:-$(cd "$here/Tests/Cases" && ls *.swift | grep -v Say.swift | sed 's/\.swift//')})
+for area in "${areas[@]}"; do
+    while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-4}" ]; do wait -n; done
+    mkdir -p "$out/$area"; one "$area" > "$out/$area/said.txt" &
+done; wait
+for area in "${areas[@]}"; do cat "$out/$area/said.txt"; done | tee "$out/all.txt"
 echo "$(grep -o '[0-9]* lines' "$out/all.txt" | awk '{n += $1} END {print n}') lines, $(grep -o '[0-9]* of them' "$out/all.txt" | awk '{n += $1} END {print n}') that shouldn't differ (the differences are in $out/<area>/diff.txt)"
 ! grep -q 'ended with\|[1-9][0-9]* of them' "$out/all.txt"
