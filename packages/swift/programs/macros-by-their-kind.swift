@@ -34,8 +34,6 @@ func expand(_ m: Macro.Type, _ d: any Node, _ c: some Context) throws -> [String
     default: return []
     }
 }
-print(try expand(Both.self, F(), Basic()), try expand(Both.self, G(), Basic()))
-
 enum Side { case x, y, z }
 enum Payload {
     struct Parsed { var k: UInt8; var w: UnsafeBufferPointer<UInt8>; var r: Range<Int>; var s: Side; var d: Side?; var o: UInt16 }
@@ -52,14 +50,18 @@ enum Payload {
 }
 struct Whole { var p: Payload; var a: UnsafeRawPointer? }
 func size<T>(_ t: T.Type) { print(t, MemoryLayout<T>.size, MemoryLayout<T>.stride, MemoryLayout<T>.alignment) }
-size(Payload.Parsed.self)
-size(Payload.Made.self)
-size(Payload.Layout.self)
-size(Whole.self)
-let none = UnsafeBufferPointer<UInt8>(start: nil, count: 0), no = UnsafeBufferPointer<Int>(start: nil, count: 0)
-var all: [Payload] = [.parsed(.init(k: 255, w: none, r: 3..<9, s: .z, d: nil, o: 65535)), .made(.init(k: 2, t: none, p: no, n: 7, l: 8, s: .y, d: .z, o: 9)), .layout(.init(k: 3, l: no, n: -1, c: 5, f: 255))]
-all += all.reversed()
-all[1] = all[2]
-for one in all { print(one.text) }
-let maybe: [Payload?] = [all[0], nil, all[4]]
-print(maybe.map { $0?.text ?? "nil" })
+func macrosByTheirKind() {
+    print(try! expand(Both.self, F(), Basic()), try! expand(Both.self, G(), Basic()))
+    size(Payload.Parsed.self)
+    size(Payload.Made.self)
+    size(Payload.Layout.self)
+    size(Whole.self)
+    let none = UnsafeBufferPointer<UInt8>(start: nil, count: 0), no = UnsafeBufferPointer<Int>(start: nil, count: 0)
+    var all: [Payload] = [.parsed(.init(k: 255, w: none, r: 3..<9, s: .z, d: nil, o: 65535)), .made(.init(k: 2, t: none, p: no, n: 7, l: 8, s: .y, d: .z, o: 9)), .layout(.init(k: 3, l: no, n: -1, c: 5, f: 255))]
+    all += all.reversed()
+    all[1] = all[2]
+    for one in all { print(one.text) }
+    let maybe: [Payload?] = [all[0], nil, all[4]]
+    print(maybe.map { $0?.text ?? "nil" })
+}
+macrosByTheirKind()

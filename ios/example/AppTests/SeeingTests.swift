@@ -13,13 +13,20 @@ import XCTest
         XCTAssertEqual(VNDetectedObjectObservation(boundingBox: r).boundingBox, r)
     }
     func testRequestsAreMade() {
-        let words = VNRecognizeTextRequest { _, _ in }
+        let words = VNRecognizeTextRequest { r, _ in _ = (r.results as? [VNRecognizedTextObservation])?.compactMap { $0.topCandidates(1).first?.string } }
         XCTAssertEqual(words.recognitionLevel, .accurate)
         words.recognitionLanguages = ["pt-BR"]
         XCTAssertEqual(words.recognitionLanguages, ["pt-BR"])
         XCTAssertNil(words.results)
+        XCTAssertNil((words as VNRequest).results)
         let codes = VNDetectBarcodesRequest(); codes.symbologies = [.qr]
         XCTAssertEqual(codes.symbologies, [.qr])
+    }
+    func testWhatARequestFoundIsOfItsOwnKind() {
+        final class Found: VNRequest, @unchecked Sendable { override var results: [VNObservation]? { [VNFaceObservation(boundingBox: CGRect(x: 0, y: 0, width: 1, height: 0.5))] } }
+        let r: VNRequest = Found()
+        XCTAssertEqual((r.results as? [VNFaceObservation])?.first?.boundingBox.height, 0.5)
+        XCTAssertNil(r.results as? [VNBarcodeObservation])
     }
     func testWhatIsNoPicture() {
         XCTAssertThrowsError(try VNImageRequestHandler(data: Data([1, 2, 3])).perform([VNDetectFaceRectanglesRequest()]))

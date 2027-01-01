@@ -37,6 +37,7 @@ fn (p: mut Page)->go_into(vm: mut jsvm::Vm, child: own Child, at: usize, departe
     p.ask_token = other.page.ask_token
     p.fetch_now = other.page.fetch_now
     p.open_now = other.page.open_now
+    p.goes_now = other.page.goes_now
     p.above->push(Above{ tab: own other, owner: owner, at: at, departed: departed })
 }
 

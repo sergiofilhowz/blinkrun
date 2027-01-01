@@ -1593,79 +1593,85 @@ pub const W_UNOWNED_EXECUTOR: u32 = 530
 // `_always`
 pub const W_X_ALWAYS: u32 = 531
 
+// `_nullObject`
+pub const W_X_NULL_OBJECT: u32 = 532
+
+// `NSNull`
+pub const W_BIG_NSNULL: u32 = 533
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 532
+pub const W_OP_ASSIGN: u32 = 534
 
 // `->`
-pub const W_OP_ARROW: u32 = 533
+pub const W_OP_ARROW: u32 = 535
 
 // `<`
-pub const W_OP_LESS: u32 = 534
+pub const W_OP_LESS: u32 = 536
 
 // `>`
-pub const W_OP_GREATER: u32 = 535
+pub const W_OP_GREATER: u32 = 537
 
 // `&`
-pub const W_OP_AMP: u32 = 536
+pub const W_OP_AMP: u32 = 538
 
 // `?`
-pub const W_OP_QUESTION: u32 = 537
+pub const W_OP_QUESTION: u32 = 539
 
 // `!`
-pub const W_OP_BANG: u32 = 538
+pub const W_OP_BANG: u32 = 540
 
 // `.`
-pub const W_OP_DOT: u32 = 539
+pub const W_OP_DOT: u32 = 541
 
 // `*`
-pub const W_OP_STAR: u32 = 540
+pub const W_OP_STAR: u32 = 542
 
 // `-`
-pub const W_OP_MINUS: u32 = 541
+pub const W_OP_MINUS: u32 = 543
 
 // `+`
-pub const W_OP_PLUS: u32 = 542
+pub const W_OP_PLUS: u32 = 544
 
 // `~`
-pub const W_OP_TILDE: u32 = 543
+pub const W_OP_TILDE: u32 = 545
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 544
+pub const W_OP_ELLIPSIS: u32 = 546
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 545
+pub const W_OP_HALF_OPEN: u32 = 547
 
 // `&&`
-pub const W_OP_AND: u32 = 546
+pub const W_OP_AND: u32 = 548
 
 // `||`
-pub const W_OP_OR: u32 = 547
+pub const W_OP_OR: u32 = 549
 
 // `??`
-pub const W_OP_COALESCE: u32 = 548
+pub const W_OP_COALESCE: u32 = 550
 
 // `==`
-pub const W_OP_EQUAL: u32 = 549
+pub const W_OP_EQUAL: u32 = 551
 
 // `~=`
-pub const W_OP_MATCH: u32 = 550
+pub const W_OP_MATCH: u32 = 552
 
 // `/`
-pub const W_OP_SLASH: u32 = 551
+pub const W_OP_SLASH: u32 = 553
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 552
+pub const W_OP_SHIFT_LEFT: u32 = 554
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 553
+pub const W_OP_SHIFT_RIGHT: u32 = 555
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 554
+pub const W_OP_MASK_LEFT: u32 = 556
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 555
+pub const W_OP_MASK_RIGHT: u32 = 557
 
-pub const WORD_COUNT: usize = 555
+pub const WORD_COUNT: usize = 557
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -2202,6 +2208,8 @@ const WORDS: [WORD_COUNT]String = [
     "sharedUnownedExecutor",
     "unownedExecutor",
     "_always",
+    "_nullObject",
+    "NSNull",
     "=",
     "->",
     "<",

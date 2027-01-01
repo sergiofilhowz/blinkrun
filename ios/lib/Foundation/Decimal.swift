@@ -95,10 +95,10 @@
     public var isZero: Bool { mantissa == 0 && !nan }
     public var isFinite: Bool { !nan }
     public var isInfinite: Bool { false }
-    public var isSignMinus: Bool { minus }
+    public var isSignMinus: Bool { minus || nan }
     public var isNormal: Bool { !isZero && !nan }
     public var isSignaling: Bool { false }
-    public var sign: FloatingPointSign { minus ? .minus : .plus }
+    public var sign: FloatingPointSign { isSignMinus ? .minus : .plus }
     public var exponent: Int { Int(power) }
     public var significand: Decimal { Decimal(mantissa, 0, false) }
     public var magnitude: Decimal { nan ? self : Decimal(mantissa, Int(power), false) }
@@ -312,7 +312,7 @@ extension Decimal {
     public init(_exponent: Int32, _length: UInt32, _isNegative: UInt32, _isCompact: UInt32, _reserved: UInt32, _mantissa: _Parts) {
         if _length == 0 && _isNegative != 0 { self = .nan; return }
         let whole = Self.whole(_mantissa)
-        self.init(_length >= 8 ? whole : whole & ((UInt128(1) << (Int(_length) * 16)) - 1), Int(_exponent), _isNegative != 0)
+        self.init(whole, Int(_exponent), _isNegative != 0)
     }
     private static func whole(_ p: _Parts) -> UInt128 { [p.0, p.1, p.2, p.3, p.4, p.5, p.6, p.7].reversed().reduce(0) { $0 << 16 | UInt128($1) } }
     public var floatingPointClass: FloatingPointClassification { isNaN ? .quietNaN : mantissa == 0 ? .positiveZero : minus ? .negativeNormal : .positiveNormal }

@@ -338,6 +338,7 @@ fn (p: mut Page)->open_child(vm: mut jsvm::Vm, fresh: own Tab, new: NewFrame) {
     tab.page.ask_token = p.ask_token
     tab.page.fetch_now = p.fetch_now
     tab.page.open_now = p.open_now
+    tab.page.goes_now = p.goes_now
     tab.page.creator_base = p.base.clone()
     tab.page.creator_origin = p.origin.clone()
     tab.page.embedder_base = p.base.clone()
@@ -365,6 +366,7 @@ fn (p: mut Page)->open_child(vm: mut jsvm::Vm, fresh: own Tab, new: NewFrame) {
         p.documents->at(p.document).referrer = own around
     }
     if new.text == null && loads_nothing(new.address) {
+        p->tell_app_of_blank(sent.sender_frame())
         p.events->push(
             PageEvent.Committed{
                 frame: p.frame,

@@ -166,6 +166,7 @@ pub fn (w: mut Program)->check_crossings() {
             }
         }
         w->cross_from(b, d, up)
+        w->surface()
     }
     w.entry_accessor = 0
     w.entry_self = 0
@@ -450,7 +451,7 @@ struct Site {
 }
 
 fn (w: mut Program)->cross(node: u32, use: u8, c: mut Crosser) {
-    if node == 0 {
+    if node == 0 || w->sinks(node) {
         return
     }
     if c.anchor != 0 || !w.node(node).kind.is_value() {

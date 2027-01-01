@@ -106,6 +106,7 @@ import CoreGraphics
                 v.reuseIdentifier = id
             }
             v.collection = self
+            v.settle()
             v.pool = pool
             if let wanted { put(v, wanted); v.begins() }
         }
@@ -213,6 +214,7 @@ import CoreGraphics
                     v.pool = pool
                 }
                 v.collection = self
+            v.settle()
             }
             put(v, a)
             v.begins()

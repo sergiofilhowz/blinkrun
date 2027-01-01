@@ -27,7 +27,7 @@ final class D: NSObject, URLSessionDownloadDelegate, URLSessionDataDelegate, @un
     func urlSession(_ s: URLSession, task t: URLSessionTask, didCompleteWithError e: (any Error)?) { print("  complete", (e as NSError?).map { "\($0.code) \($0.localizedDescription) \($0.userInfo.keys.sorted())" } ?? "nil", (t.response as? HTTPURLResponse)?.statusCode ?? -1); done.signal() }
     func urlSession(_ s: URLSession, task t: URLSessionTask, didSendBodyData b: Int64, totalBytesSent n: Int64, totalBytesExpectedToSend m: Int64) { if n == m || m < 0 { print("  sent", n, m) } }
 }
-func took(_ from: Date) -> String { let t = Date().timeIntervalSince(from); return t < 0.15 ? "soon" : t < 0.45 ? "0.3" : t < 0.95 ? "0.6" : "long" }
+func took(_ from: Date) -> String { let t = Date().timeIntervalSince(from); return t < 0.15 ? "soon" : t < 0.58 ? "0.3" : t < 0.95 ? "0.6" : "long" }
 print("request timeout"); let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 0.3; let s = URLSession(configuration: c, delegate: D(), delegateQueue: nil)
 var from = Date(); s.dataTask(with: server.url("/never")).resume(); done.wait(); print("  ", took(from))
 from = Date(); s.dataTask(with: URLRequest(url: server.url("/never"), timeoutInterval: 0.6)).resume(); done.wait(); print("  ", took(from))

@@ -10,6 +10,11 @@ import CoreGraphics
     open var image: UIImage? { didSet { changed() } }
     open var isEnabled = true { didSet { changed() } }
     open var tag = 0, landscapeImagePhone: UIImage?, largeContentSizeImage: UIImage?, imageInsets = UIEdgeInsets.zero, landscapeImagePhoneInsets = UIEdgeInsets.zero, largeContentSizeImageInsets = UIEdgeInsets.zero
+    /// It is no view, but what shows it says these for it. Its own, so that a class may answer them by itself.
+    open var accessibilityLabel: String? { get { Told.of(self)?.label ?? (self as? UIBarButtonItem)?.said ?? (self as? UITabBarItem)?.title } set { Told.say(self) { $0.label = newValue } } }
+    open var accessibilityHint: String? { get { Told.of(self)?.hint } set { Told.say(self) { $0.hint = newValue } } }
+    open var accessibilityValue: String? { get { Told.of(self)?.value } set { Told.say(self) { $0.value = newValue } } }
+    open var accessibilityIdentifier: String? { get { Told.of(self)?.name } set { Told.say(self) { $0.name = newValue } } }
     /// Whoever shows it looks again.
     var shows: [() -> Void] = []
     func changed() { shows.forEach { $0() } }
@@ -116,7 +121,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     open override func tintColorDidChange() { super.tintColorDidChange(); ones.forEach { $0.setNeedsDisplay() } }
 
     // MARK: Where
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: BarSize.tabs + (window == nil ? 0 : safeAreaInsets.bottom)) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: BarSize.tabs + (window?.safeAreaInsets.bottom ?? 0)) }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: BarSize.tabs + (window?.safeAreaInsets.bottom ?? Phone.current.safeArea.bottom)) }
     /// The piece of glass
     private var plate = CGRect.zero

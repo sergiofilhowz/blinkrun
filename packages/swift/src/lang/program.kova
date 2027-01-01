@@ -334,6 +334,14 @@ fn (f: mut Facts)->of(node: u32) mut Fact in f {
     return f.all[usize(f.places[n / TOGETHER]) - 1 + n % TOGETHER]
 }
 
+// For a node that was made after the others
+pub fn (f: mut Facts)->add(node: u32, fact: Fact) {
+    f->reach(usize(node) + 1)
+    f->of(node).type = fact.type
+    f->of(node).pick = fact.pick
+    f->of(node).flags = fact.flags
+}
+
 fn (f: mut Facts)->reach(count: usize) {
     f.count = math::max(f.count, count)
     for f.places.len() * TOGETHER < f.count {
@@ -544,6 +552,8 @@ pub struct Program {
     names_change: bool,
     // The scope that a local function is in
     pub outside: Map<u32, u32>,
+    // What a function of a body sees of the names that the body gives after it, as a scope
+    pub comes_after: Map<u32, u32>,
     // Where what a declaration does is done, as far as it was asked
     homes: Map<u32, Home>,
     // The names of the types with `@globalActor`
@@ -716,6 +726,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         self_changes: false,
         names_change: false,
         outside: Map<u32, u32>.new(),
+        comes_after: Map<u32, u32>.new(),
         homes: Map<u32, Home>.new(),
         actors: Set<u32>.new(),
         changers: Map<u64, u32>.new(),
