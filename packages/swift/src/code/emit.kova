@@ -67,6 +67,8 @@ pub struct Emitter {
     pub places: List<Mark>,
     // Where another stack may have its turn: offsets
     pub turns: List<u32>,
+    // What isn't to be cut in two: from where, to where
+    pub wholes: List<[2]u32>,
     // How far the return address is from the stack pointer
     pub frame: u32,
     // The register that finds the frame: the stack pointer, unless it moves
@@ -89,6 +91,7 @@ pub fn Emitter.new(stubs: Stubs) Emitter {
         hops: List<Hop>.new(),
         places: List<Mark>.new(),
         turns: List<u32>.new(),
+        wholes: List<[2]u32>.new(),
         frame: 0,
         base: RSP,
         words_at: 0,
@@ -111,6 +114,7 @@ pub fn (e: mut Emitter)->emit(c: mut Code, base: u64, entries: []u64) {
     e.colds->clear()
     e.places->clear()
     e.turns->clear()
+    e.wholes->clear()
     e->open_frame(mut c)
     var mark: usize = 0
     var come: usize = 0
@@ -718,6 +722,15 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
             let at: u32 = u32(e.asm.bytes.len())
             if e.turns.len() == 0 || e.turns[e.turns.len() - 1] != at {
                 e.turns->push(at)
+            }
+        }
+        Op.Whole => {
+            let at: u32 = u32(e.asm.bytes.len())
+            if one.cc == 1 {
+                e.wholes->push([at, at])
+            } else {
+                let last: usize = e.wholes.len() - 1
+                e.wholes[last][1] = at
             }
         }
         Op.Label => e.placed[usize(one.a)] = u32(e.asm.bytes.len()) + 1

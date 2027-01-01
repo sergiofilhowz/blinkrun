@@ -385,6 +385,12 @@ pub fn may_turn_anywhere(from: u64, to: u64) {
     c::sw_may_turn_anywhere(from, to)
 }
 
+// The program is stopped where it comes to this one.
+#c(never_blocks)
+pub fn stop_at(at: u64) {
+    c::sw_stop_only(at)
+}
+
 // The functions that are being called on a stack are stopped where they come to such a place.
 #c(never_blocks)
 pub fn stop_soon(stack: u64, end: u64) {
