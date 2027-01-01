@@ -39,6 +39,25 @@ typedef unsigned int mach_port_srights_t;
 #define MACH_PORT_TYPE_PORT_RIGHTS (MACH_PORT_TYPE_SEND_RIGHTS | MACH_PORT_TYPE_RECEIVE)
 #define MACH_PORT_TYPE_PORT_OR_DEAD (MACH_PORT_TYPE_PORT_RIGHTS | MACH_PORT_TYPE_DEAD_NAME)
 #define MACH_PORT_TYPE_ALL_RIGHTS (MACH_PORT_TYPE_PORT_OR_DEAD | MACH_PORT_TYPE_PORT_SET)
+#define MACH_PORT_LIMITS_INFO 1
+#define MACH_PORT_RECEIVE_STATUS 2
+typedef struct mach_port_limits {
+    mach_port_msgcount_t mpl_qlimit;
+} mach_port_limits_t;
+typedef struct mach_port_status {
+    mach_port_rights_t mps_pset;
+    mach_port_seqno_t mps_seqno;
+    mach_port_mscount_t mps_mscount;
+    mach_port_msgcount_t mps_qlimit;
+    mach_port_msgcount_t mps_msgcount;
+    mach_port_rights_t mps_sorights;
+    boolean_t mps_srights;
+    boolean_t mps_pdrequest;
+    boolean_t mps_nsrequest;
+    natural_t mps_flags;
+} mach_port_status_t;
+#define MACH_PORT_LIMITS_INFO_COUNT ((natural_t)(sizeof(mach_port_limits_t) / sizeof(natural_t)))
+#define MACH_PORT_RECEIVE_STATUS_COUNT ((natural_t)(sizeof(mach_port_status_t) / sizeof(natural_t)))
 #define MACH_PORT_QLIMIT_DEFAULT (5)
 #define MACH_PORT_QLIMIT_MAX (1024)
 typedef integer_t *mach_port_info_t;

@@ -1759,9 +1759,17 @@ fn (w: mut Program)->free_closure(c: Con) bool {
     var list = List<u32>.new()
     list->push(w->new_var(c.node))
     list->push(0)
-    for _ in 0..<usize(shape.count) {
+    let params: u32 = w.field(w.node(c.node).a, CL_PARAMETERS)
+    for i in 0..<usize(shape.count) {
+        var marks: u32 = 0
+        if i < w.p.tree.count(params) {
+            let p: Node = w.node(w.p.tree.item(params, i))
+            if p.c != 0 && w.field(p.c, PA_TYPE) != 0 {
+                marks = w.marks_of(w.field(p.c, PA_TYPE)) & ARG_INOUT
+            }
+        }
         list->push(w->new_var(c.node))
-        list->push(0)
+        list->push(marks | w->place_for(c.a, i))
     }
     var flags: u32 = 0
     if shape.throws {
@@ -1772,6 +1780,25 @@ fn (w: mut Program)->free_closure(c: Con) bool {
     }
     let type: u32 = w.types->make(Kd.Function, flags, list)
     return w->open_closure(c.node, w->head(c.a), type, c.c)
+}
+
+// `{ $0 += 1 }(&x)`: what a closure is called with at once says which of its parameters are places.
+fn (w: mut Program)->place_for(closure: u32, i: usize) u32 {
+    let own_var: u32 = w->head(closure)
+    for k in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[k]
+        if c.kind != Ck.Apply || c.done || w->head(c.a) != own_var {
+            continue
+        }
+        let call: CallInfo = w.s.calls[usize(c.c)]
+        if i < usize(call.count) {
+            let given: u32 = w->head(w.s.args[usize(call.first) + i].type)
+            if w.types.kind(given) == Kd.Inout {
+                return ARG_INOUT
+            }
+        }
+    }
+    return 0
 }
 
 fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool {

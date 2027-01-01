@@ -31,6 +31,7 @@ protocol Collection<Element>: Sequence {
     let _elements: Elements
     var _position: Elements.Index
     @inline(__always) init(_elements: Elements) { self._elements = _elements; _position = _elements.startIndex }
+    @inline(__always) init(_elements: Elements, _position: Elements.Index) { self._elements = _elements; self._position = _position }
     @inline(__always) mutating func next() -> Elements.Element? {
         return _elements._step(&_position)
     }

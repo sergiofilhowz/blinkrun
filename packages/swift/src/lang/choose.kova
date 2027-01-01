@@ -2596,6 +2596,13 @@ fn (w: mut Program)->next_step() Step {
     if !open {
         return best
     }
+    if best.kind == Sk.Operator && best.rank == 200 {
+        let c: Con = w.s.cons[usize(best.at)]
+        let body: u32 = w->body_that_says(c)
+        if body != 0 {
+            best = Step{ kind: Sk.Body, at: body - 1, rank: 199 }
+        }
+    }
     for i in 0..<w.s.infos.len() {
         if w.vars[usize(w.s.base) + i] != 0 {
             continue
@@ -2858,6 +2865,29 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
         _ => {}
     }
     return 195
+}
+
+// `bytes.reduce(0) { $0 | $1 } == 0`: both sides may be a literal as far as is known, but the
+// closure says more of one. The place of its condition + 1, or 0.
+fn (w: mut Program)->body_that_says(c: Con) u32 {
+    let call: CallInfo = w.s.calls[usize(c.d)]
+    for i in 0..<w.s.cons.len() {
+        let one: Con = w.s.cons[i]
+        if one.kind != Ck.Body || one.done || one.d >= 2 {
+            continue
+        }
+        if w.node(one.node).kind != Nk.Closure || !w->is_single(one.node) {
+            continue
+        }
+        let closure: u32 = w->clear(one.a)
+        for k in 0..<usize(call.count) {
+            let given: u32 = w->head(w.s.args[usize(call.first) + k].type)
+            if w.types.kind(given) == Kd.Var && w.mentions(closure, given) {
+                return u32(i) + 1
+            }
+        }
+    }
+    return 0
 }
 
 // `Any`, `any P`, and their optionals

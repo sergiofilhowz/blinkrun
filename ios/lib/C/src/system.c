@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/fcntl.h>
 #include <sys/file.h>
 #include <sys/param.h>
 #include <sys/ioctl.h>
@@ -30,11 +31,45 @@
 
 // ---- files ----
 
+// A path that may not go by a link, or leave the folder that it begins in
+enum { NO_LINKS = 4, BENEATH = 8, OWN_LAST_LINK = 0400000, OWN_EMPTY = 0x1000 };
+static int open_within(int folder, const char *path, int own, int mode, int within) {
+    struct { unsigned long flags, mode, within; } how = {own, mode, within};
+    int file = (int)CALL4(openat2, OWN_FOLDER(folder), path, &how, sizeof how);
+    if (file < 0 && errno == EXDEV) errno = ENOTCAPABLE;
+    return file;
+}
+// What the ways of a call with a folder say of that, or -1 where one isn't a way of it. `known`:
+// what the call itself sees to.
+static int within(const char *call, int flags, int known) {
+    const int more = AT_REALDEV | AT_FDONLY | AT_NODELETEBUSY | AT_UNIQUE;
+    if (flags & ~(known | more | AT_SYMLINK_NOFOLLOW_ANY | AT_RESOLVE_BENEATH)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (flags & ~known & more) __not_ready(call, flags & ~known & more);
+    return (flags & AT_SYMLINK_NOFOLLOW_ANY ? NO_LINKS : 0) | (flags & AT_RESOLVE_BENEATH ? BENEATH : 0);
+}
+// What is there, held by a file of ours
+static int held(int folder, const char *path, int flags, int how) {
+    int last = flags & (AT_SYMLINK_NOFOLLOW | AT_SYMLINK_NOFOLLOW_ANY) ? OWN_LAST_LINK : 0;
+    return open_within(folder, path, OWN_PATH | OWN_CLOEXEC | last, 0, how);
+}
+static long let_go(int file, long got) {
+    int why = errno;
+    close(file);
+    errno = why;
+    return got;
+}
+
 int openat(int folder, const char *path, int flags, ...) {
     va_list more;
     va_start(more, flags);
     int mode = flags & O_CREAT ? va_arg(more, int) : 0;
-    int file = (int)CALL4(openat, OWN_FOLDER(folder), path, __open_flags(flags), mode);
+    int how = (flags & O_NOFOLLOW_ANY ? NO_LINKS : 0) | (flags & O_RESOLVE_BENEATH ? BENEATH : 0);
+    if (flags & O_UNIQUE) __not_ready("open", O_UNIQUE);
+    int file = how ? open_within(folder, path, __open_flags(flags), mode, how)
+                   : (int)CALL4(openat, OWN_FOLDER(folder), path, __open_flags(flags), mode);
     if (file < 0 || !(flags & (O_SHLOCK | O_EXLOCK))) return file;
     if (!flock(file, (flags & O_EXLOCK ? LOCK_EX : LOCK_SH) | (flags & O_NONBLOCK ? LOCK_NB : 0))) return file;
     close(file);
@@ -252,12 +287,34 @@ int flock(int file, int how) {
 }
 int access(const char *path, int how) { return (int)CALL2(access, path, how); }
 int faccessat(int folder, const char *path, int how, int flags) {
+    int in = within("faccessat", flags, AT_EACCESS | AT_SYMLINK_NOFOLLOW);
+    if (in < 0) return -1;
+    if (in) {
+        int file = held(folder, path, flags, in);
+        return file < 0 ? -1 : (int)let_go(file, CALL4(faccessat2, file, "", how, OWN_EMPTY | (flags & AT_EACCESS ? 0x200 : 0)));
+    }
     int own = (flags & AT_EACCESS ? 0x200 : 0) | (flags & AT_SYMLINK_NOFOLLOW ? OWN_NOFOLLOW : 0);
     return (int)CALL4(faccessat2, OWN_FOLDER(folder), path, how, own);
 }
 int unlink(const char *path) { return (int)CALL1(unlink, path); }
 int unlinkat(int folder, const char *path, int flags) {
-    return (int)CALL3(unlinkat, OWN_FOLDER(folder), path, flags & AT_REMOVEDIR ? 0x200 : 0);
+    int in = within("unlinkat", flags, AT_REMOVEDIR), own = flags & AT_REMOVEDIR ? 0x200 : 0;
+    if (in < 0) return -1;
+    if (!in) return (int)CALL3(unlinkat, OWN_FOLDER(folder), path, own);
+    // The folder that it is in, which may not be gone to otherwise, and the last name
+    char where[PATH_MAX];
+    size_t n = strlen(path);
+    if (n >= sizeof where) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    memcpy(where, path, n + 1);
+    while (n > 1 && where[n - 1] == '/') where[--n] = 0;
+    char *slash = strrchr(where, '/');
+    const char *last = slash ? slash + 1 : where;
+    if (slash) *slash = 0;
+    int file = held(folder, !slash ? "." : slash == where ? "/" : where, 0, in);
+    return file < 0 ? -1 : (int)let_go(file, CALL3(unlinkat, file, last, own));
 }
 int rmdir(const char *path) { return (int)CALL1(rmdir, path); }
 int mkdir(const char *path, mode_t mode) { return (int)CALL2(mkdir, path, mode); }
@@ -281,6 +338,9 @@ int renamex_np(const char *from, const char *to, unsigned flags) {
 }
 int link(const char *from, const char *to) { return (int)CALL2(link, from, to); }
 int linkat(int from_in, const char *from, int to_in, const char *to, int flags) {
+    int in = within("linkat", flags, AT_SYMLINK_FOLLOW);
+    if (in > 0) __not_ready("linkat", flags);
+    if (in < 0) return -1;
     return (int)CALL5(linkat, OWN_FOLDER(from_in), from, OWN_FOLDER(to_in), to,
                       flags & AT_SYMLINK_FOLLOW ? 0x400 : 0);
 }
@@ -348,6 +408,13 @@ int stat(const char *path, struct stat *to) { return look(HERE, path, 0, to); }
 int lstat(const char *path, struct stat *to) { return look(HERE, path, OWN_NOFOLLOW, to); }
 int fstat(int file, struct stat *to) { return look(file, "", 0x1000, to); }
 int fstatat(int folder, const char *path, struct stat *to, int flags) {
+    int in = within("fstatat", flags, AT_SYMLINK_NOFOLLOW | AT_FDONLY);
+    if (in < 0) return -1;
+    if (flags & AT_FDONLY) return fstat(folder, to);
+    if (in) {
+        int file = held(folder, path, flags, in);
+        return file < 0 ? -1 : (int)let_go(file, look(file, "", OWN_EMPTY, to));
+    }
     return look(OWN_FOLDER(folder), path, flags & AT_SYMLINK_NOFOLLOW ? OWN_NOFOLLOW : 0, to);
 }
 
@@ -361,6 +428,9 @@ static int set_times(int folder, const char *path, const struct timespec to[2], 
     return (int)CALL4(utimensat, folder, path, to ? own : 0, flags);
 }
 int utimensat(int folder, const char *path, const struct timespec to[2], int flags) {
+    int in = within("utimensat", flags, AT_SYMLINK_NOFOLLOW);
+    if (in > 0) __not_ready("utimensat", flags);
+    if (in < 0) return -1;
     return set_times(OWN_FOLDER(folder), path, to, flags & AT_SYMLINK_NOFOLLOW ? OWN_NOFOLLOW : 0);
 }
 int futimens(int file, const struct timespec to[2]) { return set_times(file, 0, to, 0); }
@@ -856,6 +926,32 @@ long sysconf(int what) {
     }
     errno = EINVAL;
     return -1;
+}
+
+size_t confstr(int what, char *to, size_t n) {
+    const char *text = 0;
+    switch (what) {
+    case _CS_PATH: text = "/usr/bin:/bin:/usr/sbin:/sbin"; break;
+    case _CS_DARWIN_USER_TEMP_DIR:
+        text = getenv("TMPDIR");
+        if (!text || !*text) text = "/tmp";
+        break;
+    }
+    if (!text) {
+        // The others are those of compilers, and folders that an app doesn't see
+        if ((what >= 2 && what <= 35) || (what >= _CS_DARWIN_USER_DIR && what <= _CS_DARWIN_USER_CACHE_DIR)) __not_ready("confstr", what);
+        errno = EINVAL;
+        return 0;
+    }
+    size_t own = strlen(text), bare = what != _CS_PATH && own && text[own - 1] != '/';
+    for (size_t i = 0; to && n && i < n; i++) {
+        to[i] = i < own ? text[i] : i == own && bare ? '/' : 0;
+        if (!to[i] || i + 1 == n) {
+            to[i] = 0;
+            break;
+        }
+    }
+    return own + bare + 1;
 }
 
 long pathconf(const char *path, int what) {

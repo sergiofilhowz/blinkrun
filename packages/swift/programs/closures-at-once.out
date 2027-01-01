@@ -1,0 +1,19 @@
+[1, 7, 3]
+[2, 2, 3]
+[2, 2, 5]
+3 3
+2 (inout Int) -> ()
+2 [1, 5] 6
+5
+8
+303 UInt16
+175 UInt8
+175 UInt8
+303.0 Double
+false true
+47 UInt8
+true false
+201 304.0 true true
+P<B>(n: 3) P<A>(n: 3)
+Q<Int>
+exit 0

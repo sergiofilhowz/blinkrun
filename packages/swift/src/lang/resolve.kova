@@ -516,7 +516,7 @@ fn (w: mut Program)->without_flags(type: u32, flags: u32) u32 {
 }
 
 // `ARG_…` of a type that is a parameter's.
-fn (w: Program).marks_of(node: u32) u32 {
+pub fn (w: Program).marks_of(node: u32) u32 {
     let n: Node = w.node(node)
     if n.kind != Nk.TypeMarked {
         return 0
@@ -678,7 +678,8 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             return T_ERROR
         }
     } else if own_count > 0 {
-        if w.is_inside(at.ctx, decl) {
+        // (`Outer.Name(…)` in an expression says nothing of its arguments, even inside of `Name`.)
+        if w.is_inside(at.ctx, decl) && !(w.open_holes && base != 0) {
             for i in (total - own_count)..<total {
                 list->push(w.types->make(Kd.Param, w.generics[usize(g)].all[i], []))
             }
