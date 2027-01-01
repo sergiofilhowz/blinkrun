@@ -108,15 +108,19 @@ They are written by scripts from public data in `.suites` and are not edited by 
     python3 -I tools/unicode_tables.py ../../.suites/ucd16 src/unicode
     python3 -I tools/cldr_tables.py ../../.suites/cldr47 src
     python3 -I tools/zone_table.py /usr/share/zoneinfo/tzdata.zi data/zones.bin
+    kova run --release cmd/trees -- <ICU's dictionaries> <TeX's patterns> data/trees.bin
 
 `data/zones.bin` has every zone and link of the tz database 2026f, which is in the public domain, with all changes and the rule that goes on: 57 KB, where
 the machine's files are 3 MB. A zone is found by halves and only that one is unpacked. `tools/against/zones.sh` compares every change of each with what
 `zdump` says of the machine's.
 
+`data/trees.bin` has the 179,033 words of ICU's dictionaries of Thai, Lao, Khmer and Burmese, and the 123,000 patterns by which TeX cuts
+words of 19 languages: 480 KB, where plain tables took 2 MB (`src/trees`). A language's tree is unpacked when a text asks for it the first
+time, in less than 1 ms for Italian, some 10 for English, 50 for Thai and 210 for Khmer, which then takes 586 KB of memory.
+
 ## What is missing
 
-- **Words and lines in Thai, Lao, Khmer and Burmese, and words in Chinese and Japanese**: ICU cuts them with dictionaries, which
-  are not here.
+- **Words in Chinese and Japanese**: ICU cuts them with a dictionary, which is not here.
 - **Locales**: data for `en`, `es`, `pt` and `de` with all their regions. Any other becomes `en-US`, and
   `supportedLocalesOf` leaves it out.
 - **Calendars**: Gregorian only. Another one is accepted as an option and resolves to `gregory`.

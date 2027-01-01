@@ -31,8 +31,8 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | [libjpeg-turbo](https://libjpeg-turbo.org) | Arithmetic and tables of JPEG: `packages/gfx/src/codec/jpeg*.kova` | [IJG](#libjpeg-turbo) |
 | [Brotli](https://github.com/google/brotli) | The static dictionary and its transforms: `brotli/tables.kova` in `packages/net/src` and `packages/gfx/src` | [MIT](#brotli) |
 | Unicode's Character Database 16, CLDR 47, UTS #46, emoji data and [ICU](https://icu.unicode.org) | Tables and rules in `packages/text`, `packages/gfx/src/ucd`, `packages/net/src/idna` | [Unicode v3](#unicode) |
-| [ICU](https://icu.unicode.org)'s dictionaries | The words of Thai, Lao, Khmer and Burmese, and how a text is cut by them: `packages/text/src/segment/*_words.kova`, `dictionary.kova` | [Unicode v3](#unicode), and [BSD-2-Clause for Lao, BSD-3-Clause for Burmese](#words-of-lao-and-burmese) |
-| [hyph-utf8](https://github.com/hyphenation/tex-hyphen), TeX's hyphenation patterns | Where words of 18 languages may be cut: `packages/text/src/hyphens/*_table.kova` | [MIT, BSD-3-Clause, LPPL and their own](#hyphenation-patterns) |
+| [ICU](https://icu.unicode.org)'s dictionaries | The words of Thai, Lao, Khmer and Burmese, and how a text is cut by them: `packages/text/data/trees.bin`, `packages/text/src/segment/dictionary.kova` | [Unicode v3](#unicode), and [BSD-2-Clause for Lao, BSD-3-Clause for Burmese](#words-of-lao-and-burmese) |
+| [hyph-utf8](https://github.com/hyphenation/tex-hyphen), TeX's hyphenation patterns | Where words of 18 languages may be cut: `packages/text/data/trees.bin` | [MIT, BSD-3-Clause, LPPL and their own](#hyphenation-patterns) |
 | The [tz database](https://www.iana.org/time-zones) 2026f, as Debian packs it | Every time zone: `packages/text/data/zones.bin` | Public domain |
 | Standards of the [W3C](https://www.w3.org), SVG's reference code for `feTurbulence` among them | Interfaces in `packages/web/src/idl_*.kova`, `packages/gfx/src/noise.kova` | [W3C](#w3c) |
 | Standards of the [WHATWG](https://whatwg.org), and [web-platform-tests](https://github.com/web-platform-tests/wpt), which has the interfaces of all | Interfaces in `packages/web/src/idl_*.kova`, names of characters in `packages/dom/src/html/entities.kova`, labels of encodings in `packages/charset` | [BSD-3-Clause](#whatwg-and-web-platform-tests) |
@@ -1768,7 +1768,7 @@ authorization of the copyright holder.
 
 ## Words of Lao and Burmese
 
-From ICU, written in another form by `packages/text/tools/word_tables.py`. The dictionaries of Thai and Khmer have [Unicode's licence](#unicode); these two have more.
+From ICU, written in another form by `packages/text/cmd/trees`. The dictionaries of Thai and Khmer have [Unicode's licence](#unicode); these two have more.
 
 Lao:
 
@@ -1856,7 +1856,7 @@ Burmese:
 
 ## Hyphenation patterns
 
-From hyph-utf8. Each language's patterns are their own authors' work, written in another form by `packages/text/tools/hyphen_tables.py`.
+From hyph-utf8. Each language's patterns are their own authors' work, written in another form by `packages/text/cmd/trees`.
 
 American English (`hyph-en-us.tex`):
 

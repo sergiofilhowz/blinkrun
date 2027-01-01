@@ -4,83 +4,19 @@
 // what Apple does with `example.com`, which it cuts before the `c`.
 
 import std::math
+import text::trees
 import text::unicode
 import text::utf16
 
 // So many letters at least stay on each side.
 const LEAST: usize = 2
 
-fn is_digit(c: u8) bool {
-    return c >= '0' && c <= '9'
-}
-
-// How the letters of the pattern at `at` stand to `key`: -1 before it, 0 the same, 1 after.
-fn compare(all: []u8, at: usize, key: []u8) i32 {
-    var i: usize = at
-    var k: usize = 0
-    for {
-        let c: u8 = all[i]
-        i += 1
-        if is_digit(c) {
-            continue
-        }
-        if c == ' ' {
-            if k == key.len() {
-                return 0
-            }
-            return -1
-        }
-        if k == key.len() || c > key[k] {
-            return 1
-        }
-        if c < key[k] {
-            return -1
-        }
-        k += 1
-    }
-}
-
-fn next_pattern(all: []u8, at: usize) usize {
-    var i: usize = at
-    for all[i] != ' ' {
-        i += 1
-    }
-    return i + 1
-}
-
-// The pattern that has just these letters. They stand by their letters, and `starts` has the place
-// of each sixteenth.
-fn find(all: []u8, starts: []u32, key: []u8) ?usize {
-    var low: usize = 0
-    var high: usize = starts.len()
-    for high - low > 1 {
-        let middle: usize = (low + high) / 2
-        if compare(all, usize(starts[middle]), key) <= 0 {
-            low = middle
-        } else {
-            high = middle
-        }
-    }
-    var at: usize = usize(starts[low])
-    for at < all.len() {
-        let order: i32 = compare(all, at, key)
-        if order == 0 {
-            return at
-        }
-        if order > 0 {
-            return null
-        }
-        at = next_pattern(all, at)
-    }
-    return null
-}
-
 // Whether the unit at `at` is one of a word's. A point or an apostrophe is, between two letters;
 // what else is no letter is between two words.
 fn inside(text: []u16, at: usize) bool {
     let c: u32 = u32(text[at])
     if c < 0x80 && c != 0x2E && c != 0x27 && c != 0x3A {
-        return c == 0x5F || is_digit(u8(c)) || unicode::is_letter(c)
+        return c == 0x5F || unicode::is_digit(c) || unicode::is_letter(c)
     }
     if c < 0x80 || c == 0x2019 || c == 0xB7 {
         return (
@@ -99,7 +35,7 @@ fn is_lettered(text: []u16, at: usize) bool {
     return unicode::is_letter(c) || unicode::is_mark(c) || unicode::is_digit(c)
 }
 
-fn cuts_with(text: []u16, all: []u8, starts: []u32, longest: usize) List<usize> {
+fn cuts_with(text: []u16, all: trees::Tree) List<usize> {
     var out = List<usize>.new()
     var from: usize = 0
     for from < text.len() {
@@ -107,7 +43,7 @@ fn cuts_with(text: []u16, all: []u8, starts: []u32, longest: usize) List<usize> 
         for to < text.len() && inside(text, to) {
             to += 1
         }
-        for cut in cuts_of_one(text[from..<to], all, starts, longest) {
+        for cut in cuts_of_one(text[from..<to], all) {
             out->push(from + cut)
         }
         from = to + 1
@@ -115,52 +51,40 @@ fn cuts_with(text: []u16, all: []u8, starts: []u32, longest: usize) List<usize> 
     return out
 }
 
-fn cuts_of_one(word: []u16, all: []u8, starts: []u32, longest: usize) List<usize> {
+fn cuts_of_one(word: []u16, all: trees::Tree) List<usize> {
     var out = List<usize>.new()
     // The word between two edges, and which of its units each letter is.
-    var text: String = ".".clone()
-    var begins = List<usize>.from([0])
+    let edge: u8 = all.sign(0x2E)
+    var signs = List<u8>.from([edge])
     var units = List<usize>.new()
     var i: usize = 0
     for i < word.len() {
-        var c: u32 = utf16::code_point_at(word, i)
+        let c: u32 = utf16::code_point_at(word, i)
         units->push(i)
-        begins->push(text.len())
         i += 1 + usize(c > 0xFFFF)
-        c = unicode::simple_lower(c)
-        // A digit would be taken for one of a pattern.
-        if c < 0x80 && is_digit(u8(c)) {
-            c = u32('#')
-        }
-        utf16::push_text(mut text, c)
+        signs->push(all.sign(unicode::simple_lower(c)))
     }
     if units.len() < 2 * LEAST {
         return out
     }
-    begins->push(text.len())
-    text->append(".")
-    begins->push(text.len())
-    var values = List<u8>.filled(text.len() + 1, 0)
-    for from in 0..<(begins.len() - 1) {
-        for to in (from + 1)..<math::min(begins.len(), from + longest + 1) {
-            let found: ?usize = find(all, starts, text.bytes()[begins[from]..<begins[to]])
-            if found == null {
-                continue
+    signs->push(edge)
+    var values = List<u8>.filled(signs.len() + 1, 0)
+    for from in 0..<signs.len() {
+        var node: usize = 0
+        for to in from..<signs.len() {
+            node = all.next(node, signs[to])
+            if node == 0 {
+                break
             }
-            var p: usize = found
-            var at: usize = begins[from]
-            for all[p] != ' ' {
-                if is_digit(all[p]) {
-                    values[at] = math::max(values[at], all[p] - '0')
-                } else {
-                    at += 1
+            if all.ends(node) {
+                for k in from..=(to + 1) {
+                    values[k] = math::max(values[k], all.digit(node, k - from))
                 }
-                p += 1
             }
         }
     }
     for k in LEAST..<(units.len() - LEAST + 1) {
-        if values[begins[k + 1]] % 2 == 1 && leads(word, units[k]) && ends(word[..<units[k]]) {
+        if values[k + 1] % 2 == 1 && leads(word, units[k]) && ends(word[..<units[k]]) {
             out->push(units[k])
         }
     }
@@ -191,65 +115,37 @@ fn ends(word: []u16) bool {
 
 // Whose patterns a language has: its own, or those of the language without its land.
 pub fn is_available(language: String) bool {
-    return name_of(language) != ""
+    return place_of(language) != null
 }
 
-fn name_of(language: String) String {
+fn place_of(language: String) ?usize {
     var end: usize = 0
     for end < language.len() && language[end] >= 'a' && language[end] <= 'z' {
         end += 1
     }
-    match language[0..<end] {
+    var name: String = language[0..<end].clone()
+    match name {
         "en" => {
             if language.ends_with("GB") {
-                return "en_gb"
+                name = "en_gb"
             }
-            return "en"
         }
-        "no" => return "nb".clone()
-        "de",
-        "fr",
-        "es",
-        "it",
-        "pt",
-        "nl",
-        "ca",
-        "da",
-        "el",
-        "fi",
-        "hr",
-        "nb",
-        "pl",
-        "ru",
-        "sk",
-        "sv",
-        "uk" => return language[0..<end].clone()
-        _ => return ""
+        "no" => name = "nb"
+        _ => {}
     }
+    for i, one in trees::CUT {
+        if one == name {
+            return trees::BURMESE + 1 + i
+        }
+    }
+    return null
 }
 
 // The places in a word, in units, where a line may end with a hyphen. No language, no places.
 pub fn cuts(word: []u16, language: String) List<usize> {
-    match name_of(language) {
-        "en" => return cuts_with(word, EN.bytes(), EN_STARTS, EN_LONGEST)
-        "en_gb" => return cuts_with(word, EN_GB.bytes(), EN_GB_STARTS, EN_GB_LONGEST)
-        "de" => return cuts_with(word, DE.bytes(), DE_STARTS, DE_LONGEST)
-        "fr" => return cuts_with(word, FR.bytes(), FR_STARTS, FR_LONGEST)
-        "es" => return cuts_with(word, ES.bytes(), ES_STARTS, ES_LONGEST)
-        "it" => return cuts_with(word, IT.bytes(), IT_STARTS, IT_LONGEST)
-        "pt" => return cuts_with(word, PT.bytes(), PT_STARTS, PT_LONGEST)
-        "nl" => return cuts_with(word, NL.bytes(), NL_STARTS, NL_LONGEST)
-        "ca" => return cuts_with(word, CA.bytes(), CA_STARTS, CA_LONGEST)
-        "da" => return cuts_with(word, DA.bytes(), DA_STARTS, DA_LONGEST)
-        "el" => return cuts_with(word, EL.bytes(), EL_STARTS, EL_LONGEST)
-        "fi" => return cuts_with(word, FI.bytes(), FI_STARTS, FI_LONGEST)
-        "hr" => return cuts_with(word, HR.bytes(), HR_STARTS, HR_LONGEST)
-        "nb" => return cuts_with(word, NB.bytes(), NB_STARTS, NB_LONGEST)
-        "pl" => return cuts_with(word, PL.bytes(), PL_STARTS, PL_LONGEST)
-        "ru" => return cuts_with(word, RU.bytes(), RU_STARTS, RU_LONGEST)
-        "sk" => return cuts_with(word, SK.bytes(), SK_STARTS, SK_LONGEST)
-        "sv" => return cuts_with(word, SV.bytes(), SV_STARTS, SV_LONGEST)
-        "uk" => return cuts_with(word, UK.bytes(), UK_STARTS, UK_LONGEST)
-        _ => return List<usize>.new()
+    let place: ?usize = place_of(language)
+    if place == null {
+        return List<usize>.new()
     }
+    return cuts_with(word, trees::Tree.of(place))
 }
