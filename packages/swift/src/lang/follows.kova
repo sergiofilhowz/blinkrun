@@ -152,7 +152,7 @@ fn (w: mut Program)->drop_followers() {
         // That there is nothing above is what leaves `super` without a type.
         let spoilt: bool = p.follows && !p.text.contains("'super' cannot")
         // What the compiler wrote itself is only wrong because of something else.
-        let written: bool = w.file_with(p.at) != NO_FILE
+        let written: bool = w.file_with(w.copied_from(p.at)) != NO_FILE
         w.problems[i].follows = (
             !written
             || (!p.is_lost_name() && (spoilt || p.text.contains("<<error>>") || w.is_of_lost(p)))

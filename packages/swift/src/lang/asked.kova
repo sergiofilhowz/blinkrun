@@ -1,3 +1,5 @@
+import std::unicode
+
 // `#Predicate<Trip> { $0.name == name }` and `#Expression`. What is written between the braces
 // stays a closure, which says whether a value fits. Beside it stands what it says as a value, so
 // that a store can ask its rows the same: names of properties, operators, and what was given to it
@@ -29,6 +31,11 @@ fn (w: mut Program)->ask(node: u32, n: Node) bool {
     }
     let record: u32 = w.node(closure).a
     let block: Node = w.node(w.field(record, CL_BLOCK))
+    let before: usize = w.problems.len()
+    w->mind_asked(n.a, w.types_given(node), closure)
+    if w.problems.len() > before {
+        return false
+    }
     if w.p.tree.count(block.a) != 1 {
         w->fail(node, "`#${w.name_of(n.a)}` has one expression")
         return false
@@ -40,11 +47,11 @@ fn (w: mut Program)->ask(node: u32, n: Node) bool {
     var all = Question{ cuts: List<Cut>.new(), bound: List<String>.new() }
     let head: String = w.bind_closure(mut all, closure)
     let said: String = w->said(mut all, body)
-    var work = "try "
+    var work = "/*@${w.node(body).at}*/try "
     if w.node(body).kind == Nk.If {
         work = ""
     }
-    work->append(w.with_cuts(all, body))
+    work->append("${w.with_cuts(all, body)}/*@*/")
     var of = ""
     for one in w.types_given(node) {
         of->append("${one}.self, ")
@@ -63,7 +70,8 @@ fn (w: mut Program)->ask(node: u32, n: Node) bool {
             if i > 0 {
                 outside->append(", ")
             }
-            outside->append("_c${i} = ${w.p.src[usize(one.from)..<usize(one.to)]}")
+            let part: String = w.p.src[usize(one.from)..<usize(one.to)]
+            outside->append("_c${i} = /*@${one.from}*/${part}/*@*/")
         }
         text = "{ [${outside}] in ${text} }()"
     }
@@ -151,7 +159,7 @@ fn (w: Program).bind_closure(all: mut Question, closure: u32) String {
     return "${head}) in "
 }
 
-// The text of a part, with the names of what comes from outside instead of it
+// The text of a part, with the names of what comes from outside instead of it, and with its places
 fn (w: Program).with_cuts(all: Question, node: u32) String {
     let n: Node = w.node(node)
     var out = ""
@@ -172,11 +180,10 @@ fn (w: Program).with_cuts(all: Question, node: u32) String {
             break
         }
         let cut: Cut = all.cuts[next]
-        out->append(w.p.src[usize(at)..<usize(cut.from)])
-        out->append("_c${next}")
+        out->append("/*@${at}*/${w.p.src[usize(at)..<usize(cut.from)]}/*@${cut.from}*/_c${next}")
         at = cut.to
     }
-    out->append(w.p.src[usize(at)..<usize(n.end)])
+    out->append("/*@${at}*/${w.p.src[usize(at)..<usize(n.end)]}")
     return out
 }
 
@@ -304,7 +311,9 @@ fn (w: mut Program)->said(all: mut Question, node: u32) String {
             let first: String = w->said(mut all, n.b)
             return ".call(\"?:\", [${condition}, ${first}, ${w->said(mut all, n.c)}])"
         }
-        Nk.Cast => return ".cast(${w->said(mut all, n.a)}, (${w.text_of(n.b)}).self, ${n.c})"
+        Nk.Cast => {
+            return ".cast(${w->said(mut all, n.a)}, (/*@${w.node(n.b).at}*/${w.text_of(n.b)}/*@*/).self, ${n.c})"
+        }
         Nk.Index => {
             var out = ".call(\"[]\", [${w->said(mut all, n.a)}"
             for one in w.p.tree.items(n.b).clone() {
@@ -393,4 +402,198 @@ fn (w: mut Program)->said_of_if(all: mut Question, n: Node, i: usize) String {
     let first: String = w->said_of_if(mut all, n, i + 1)
     all.bound[number] = ""
     return ".bind(${value}, ${number}, ${first}, ${w->said(mut all, n.c)})"
+}
+
+// ---- what Apple's macro refuses ----
+
+// The functions that it knows, as it names them: a closure after the brackets isn't among the
+// labels.
+const KNOWN_FUNCTIONS: [_]String = [
+    "contains(_:)",
+    "contains(where:)",
+    "contains()",
+    "allSatisfy(_:)",
+    "allSatisfy()",
+    "filter(_:)",
+    "filter()",
+    "flatMap(_:)",
+    "flatMap()",
+    "starts(with:)",
+    "min()",
+    "max()",
+    "localizedStandardContains(_:)",
+    "localizedCompare(_:)",
+    "caseInsensitiveCompare(_:)",
+]
+
+const UNKNOWN_OPERATORS: [_]String = ["&", "|", "^", "<<", ">>", "~=", "&+", "&-", "&*"]
+
+// Says what of a macro's closure Apple's refuses.
+fn (w: mut Program)->mind_asked(macro: u32, types: List<String>, closure: u32) {
+    let record: u32 = w.node(closure).a
+    let list: u32 = w.node(w.field(record, CL_BLOCK)).a
+    let name: String = w.name_of(macro).clone()
+    let before: usize = w.problems.len()
+    if w.p.tree.count(list) > 1 {
+        let second: u32 = w.p.tree.item(list, 1)
+        w->refuse_asked(name, w.node(second).at, "${name} body may only contain one expression")
+        return
+    }
+    for one in w.p.tree.items(list).clone() {
+        w->mind_part(name, one)
+    }
+    if types.len() == 0 || w.problems.len() > before {
+        return
+    }
+    var gives = "Bool"
+    var last: usize = types.len()
+    if macro == W_BIG_EXPRESSION {
+        last -= 1
+        gives = types[last].clone()
+    }
+    var given = ""
+    for i in 0..<last {
+        if i > 0 {
+            given->append(", ")
+        }
+        given->append(types[i])
+    }
+    var shape = Shape{
+        count: 0,
+        named: false,
+        single: false,
+        throws: false,
+        awaits: false,
+        returns: false,
+        others: false,
+        nothing: false,
+    }
+    w.scan(mut shape, w.field(record, CL_BLOCK), true)
+    if shape.count == 0 && w.p.tree.count(w.field(record, CL_PARAMETERS)) == 0 {
+        w->refuse_asked(
+            "",
+            w.node(closure).at,
+            "pack expansion requires that '${given}' and '' have the same shape",
+        )
+    } else if shape.throws {
+        w->refuse_asked(
+            "",
+            w.node(closure).at,
+            "invalid conversion from throwing function of type '(${given}) throws -> ${gives}' to non-throwing function type '(${given}) -> ${gives}'",
+        )
+    }
+}
+
+fn (w: mut Program)->refuse_asked(macro: String, at: u32, text: String) {
+    var whole: String = text.clone()
+    if macro != "" {
+        whole->append(" (from macro '${macro}')")
+    }
+    w.problems->push(Problem{ node: 0, at: at, text: own whole, .. })
+}
+
+fn (w: mut Program)->mind_part(macro: String, node: u32) {
+    if node == 0 {
+        return
+    }
+    w->fold(node)
+    let n: Node = w.node(node)
+    let not = "not supported in this ${unicode::lower(macro)}"
+    match n.kind {
+        Nk.Paren, Nk.Return, Nk.Await, Nk.Chain, Nk.Force, Nk.Cast => w->mind_part(macro, n.a)
+        Nk.Try, Nk.Prefix, Nk.Postfix => w->mind_part(macro, n.b)
+        Nk.Infix => {
+            let operator: String = w.name_of(n.c).clone()
+            if UNKNOWN_OPERATORS.contains(operator) {
+                let src: []u8 = w.p.src.bytes()
+                var at: u32 = w.node(n.a).end
+                for src[usize(at)] == ' ' || src[usize(at)] == '\n' {
+                    at += 1
+                }
+                w->refuse_asked(macro, at, "The '${operator}' operator is ${not}")
+                return
+            }
+            w->mind_part(macro, n.a)
+            w->mind_part(macro, n.b)
+        }
+        Nk.Ternary => {
+            w->mind_part(macro, n.a)
+            w->mind_part(macro, n.b)
+            w->mind_part(macro, n.c)
+        }
+        Nk.Member => {
+            if n.a == 0 {
+                w->refuse_asked(macro, n.at, "Member access without an explicit base is ${not}")
+                return
+            }
+            w->mind_part(macro, n.a)
+        }
+        Nk.Index => {
+            w->mind_part(macro, n.a)
+            w->mind_given(macro, n.b)
+        }
+        Nk.Call => w->mind_call(macro, n, not)
+        Nk.Closure => {
+            let block: u32 = w.node(w.field(n.a, CL_BLOCK)).a
+            if w.p.tree.count(block) == 1 {
+                w->mind_part(macro, w.p.tree.item(block, 0))
+            }
+        }
+        Nk.Block => {
+            if w.p.tree.count(n.a) == 1 {
+                w->mind_part(macro, w.p.tree.item(n.a, 0))
+            }
+        }
+        Nk.ConditionLet => w->mind_part(macro, n.b)
+        Nk.If => {
+            if n.c == 0 {
+                w->refuse_asked(macro, n.at, "If expressions without an else expression are ${not}")
+                return
+            }
+            for one in w.p.tree.items(n.a).clone() {
+                w->mind_part(macro, one)
+            }
+            w->mind_part(macro, n.b)
+            w->mind_part(macro, n.c)
+        }
+        Nk.Switch => w->refuse_asked(macro, n.at, "Switch expressions are ${not}")
+        _ => {}
+    }
+}
+
+fn (w: mut Program)->mind_given(macro: String, list: u32) {
+    for one in w.p.tree.items(list).clone() {
+        w->mind_part(macro, w.node(one).b)
+    }
+}
+
+fn (w: mut Program)->mind_call(macro: String, n: Node, not: String) {
+    let called: Node = w.node(n.a)
+    if called.kind != Nk.Member {
+        w->refuse_asked(macro, n.at, "Global functions are ${not}")
+        return
+    }
+    if called.a == 0 {
+        w->mind_part(macro, n.a)
+        return
+    }
+    let name: String = w.name_of(called.b).clone()
+    let all: List<u32> = w.p.tree.items(n.b).clone()
+    var labels = ""
+    for i in 0..<(all.len() - usize(n.c & 255)) {
+        let label: u32 = w.node(all[i]).a
+        if label == 0 {
+            labels->append("_:")
+        } else {
+            labels->append("${w.name_of(label)}:")
+        }
+    }
+    let whole = "${name}(${labels})"
+    w->mind_part(macro, called.a)
+    if name != "evaluate" && !KNOWN_FUNCTIONS.contains(whole) {
+        let at: u32 = called.end - u32(name.len())
+        w->refuse_asked(macro, at, "The ${whole} function is ${not}")
+        return
+    }
+    w->mind_given(macro, n.b)
 }

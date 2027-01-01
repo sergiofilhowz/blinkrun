@@ -196,9 +196,7 @@ private let inherited: Set<String> = [
 private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
 @MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
     if name == "foregroundColor" || name == "foregroundStyle" {
-        // A level is one below what was said around it, in an `AnyShapeStyle` too.
-        let v = v.map { one -> Any in var one = one; while let a = one as? AnyShapeStyle { one = a.own }; return one }
-        e[told: "foregroundStyle"] = v[0] is ForegroundStyle || (v[0] as? HierarchicalShapeStyle)?.level == 0 && e.told["foregroundStyle"] == nil ? e.told["foregroundStyle"] : v.map { one in (one as? HierarchicalShapeStyle).map { Deeper(level: $0.level, of: Array(e.foregrounds.prefix(1))) } ?? one }
+        e[told: "foregroundStyle"] = v[0] is ForegroundStyle || e.told["foregroundStyle"] == nil && (v[0] as? any ShapeStyle).flatMap(Deeper.named) == 0 ? e.told["foregroundStyle"] : v.map { one in (one as? any ShapeStyle).flatMap(Deeper.named).map(e.named) ?? one }
         return
     }
     // No weight leaves the one that was said, and not bold only takes bold away.

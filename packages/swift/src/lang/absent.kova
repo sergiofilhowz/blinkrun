@@ -16,7 +16,7 @@ pub fn (w: mut Program)->check_imports() {
     var kept = List<Problem>.new()
     for i in 0..<w.problems.len() {
         let p: Problem = w.problems[i].clone()
-        var file: u32 = w.file_with(p.at)
+        var file: u32 = w.file_with(w.written_at(p.at))
         if p.text.contains("has no member") {
             // What an import adds to other types is there for all the files of the module.
             file = w->lacking_beside(file)
