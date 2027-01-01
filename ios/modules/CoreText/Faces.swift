@@ -9,6 +9,8 @@ public final class Face: @unchecked Sendable {
     /// How far it leans, in degrees: below zero to the right.
     public let angle: CGFloat
     public let weight: CGFloat, width: CGFloat, lean: CGFloat, traits: UInt32
+    /// It is found by its name alone: no list has it.
+    public let isHidden: Bool
     private let letters: Int, pairs: Int
     init(_ line: Substring) {
         let all = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init), n = all[4].split(separator: " ").map { Double($0) ?? 0 }
@@ -17,7 +19,7 @@ public final class Face: @unchecked Sendable {
         (up, down, lead, capitals, small) = (n[1] / 1000, n[2] / 1000, n[3] / 1000, n[4] / 1000, n[5] / 1000)
         (angle, under, weight, width, lean) = (n[6], (n[7] / 1000, n[8] / 1000), n[9], n[10], n[11])
         traits = UInt32(max(0, n[12]))
-        (letters, pairs) = (Int(all[5]) ?? 0, Int(all[6]) ?? 0)
+        (letters, pairs, isHidden) = (Int(all[5]) ?? 0, Int(all[6]) ?? 0, all.count > 7)
     }
     public var isItalic: Bool { traits & 1 != 0 }
     public var isWide: Bool { traits & 1024 != 0 }
@@ -58,24 +60,44 @@ public final class Face: @unchecked Sendable {
 /// All of them, by each name they answer to.
 public enum Faces {
     private static let all: [Face] = FaceTables.faces.split(separator: "\n").map { Face($0) }
+    /// What fonts that aren't there any more find, and the names of families that mean another one than its usual font.
+    private static let older = ["chalkboard se": "chalkboardse-light", "avenir next condensed": "avenirnextcondensed-italic", "hiragino sans": "hiraginosans-w4", "times": "times new roman", "times-roman": "timesnewromanpsmt", "times-bold": "timesnewromanps-boldmt", "times-italic": "timesnewromanps-italicmt", "times-bolditalic": "timesnewromanps-bolditalicmt",
+                                "heiti sc": "pingfangsc-regular", "stheitisc-light": "pingfangsc-light", "stheitisc-medium": "pingfangsc-medium", "heiti tc": "pingfangtc-regular", "stheititc-light": "pingfangtc-light", "stheititc-medium": "pingfangtc-medium"]
     private static let byName: [String: Face] = {
         var out: [String: Face] = [:]
         for f in all { out[f.postScript.lowercased()] = f }
         for f in all where out[f.full.lowercased()] == nil { out[f.full.lowercased()] = f }
         for f in all where out[f.family.lowercased()] == nil { out[f.family.lowercased()] = usual(f.family) }
-        out["times"] = out["times new roman"]
+        for (old, new) in older { out[old] = out[new] }
         return out
     }()
     public static func named(_ name: String) -> Face? { byName[name.lowercased()] }
     /// A family by its own name.
     public static func family(_ name: String) -> Face? { usual(name) ?? (name == "Times" ? named("Times New Roman") : nil) }
-    public static let families: [String] = Set(all.map(\.family)).sorted()
+    public static let families: [String] = Set(all.lazy.filter { !$0.isHidden }.map(\.family)).sorted { $0.lowercased() < $1.lowercased() }
     public static func members(of family: String) -> [Face] { all.filter { $0.family == family } }
     /// The one of a family that is meant where nothing else is said.
-    public static func usual(_ family: String) -> Face? { members(of: family).min { far($0, 0, 0) < far($1, 0, 0) } }
+    public static func usual(_ family: String) -> Face? { members(of: family).min { far($0, 0) < far($1, 0) } }
     /// The one of a family that is nearest to a weight, with these traits.
-    public static func like(_ f: Face, weight: CGFloat, traits: UInt32) -> Face? { members(of: f.family).filter { $0.traits & 0x61 == traits & 0x61 }.min { far($0, weight, traits) < far($1, weight, traits) } }
-    private static func far(_ f: Face, _ weight: CGFloat, _ traits: UInt32) -> CGFloat { abs(f.weight - weight) + (f.traits & 0x61 == traits & 0x61 ? 0 : 10) }
+    public static func like(_ f: Face, weight: CGFloat, traits: UInt32) -> Face? { members(of: f.family).filter { $0.traits & 0x61 == traits & 0x61 }.min { far($0, weight) < far($1, weight) } }
+    /// The one that a description means: a narrow one is taken for a wide one only where that brings it much nearer to the weight.
+    static func meant(_ f: Face, weight: CGFloat, traits: UInt32) -> Face? {
+        let wide = traits & 0x60 != 0 ? traits & 0x60 : f.traits & 0x60
+        func far(_ o: Face) -> CGFloat { Self.far(o, weight) + (o.traits & 1 == traits & 1 ? 0 : 10) + (o.traits & 0x60 == wide ? 0 : 0.15) }
+        return members(of: f.family).min { far($0) < far($1) }
+    }
+    /// One that is called bold is, also where its numbers don't say so.
+    private static func far(_ f: Face, _ weight: CGFloat) -> CGFloat { abs(f.weight - weight) + (f.style == "Bold" && f.traits & 2 == 0 ? 0.01 : 0) }
+    /// The families that write what one lacks: of the same kind, or else any that has the letter.
+    static func others(of f: Face?) -> [String] { [f?.isWide == true ? "Courier New" : f?.hasSerifs == true ? "Times New Roman" : "Helvetica", "Hiragino Sans", "PingFang SC", "Apple SD Gothic Neo", "Arial Hebrew", "Geeza Pro", "Zapf Dingbats"] }
+    /// The one among those that has a letter.
+    static func instead(of f: Face, _ c: UInt32) -> Face? {
+        for name in others(of: f).prefix(2) {
+            guard let one = usual(name), let it = meant(one, weight: f.weight, traits: f.traits & 1), it !== f, it.advance(c) != nil else { continue }
+            return it
+        }
+        return nil
+    }
 }
 extension CTFont {
     /// What it is called.
@@ -99,7 +121,8 @@ extension CTFontDescriptor {
     public func with(signs s: UInt32) -> CTFontDescriptor? {
         func one(_ name: String) -> CTFontDescriptor { CTFontDescriptor(attributes.filter { ![kCTFontTraitsAttribute, kCTFontFamilyNameAttribute, Self.style].contains($0.key) }).adding([kCTFontNameAttribute: name]) }
         if let face {
-            let w = s & 2 != 0 ? max(face.weight, 0.4) : face.traits & 2 != 0 ? 0 : face.weight
+            // What isn't bold is as heavy as the usual one of the family, however light this one is.
+            let w = s & 2 != 0 ? max(face.weight, 0.4) : 0
             return Faces.like(face, weight: w, traits: s).flatMap { $0.traits & 2 == s & 2 ? one($0.postScript) : nil }
         }
         guard let file else {
@@ -133,6 +156,7 @@ public func CTFontCopyName(_ f: CTFont, _ key: CFString) -> CFString? {
     let n = f.names
     return ([kCTFontFullNameKey: n.full, kCTFontFamilyNameKey: n.family, kCTFontStyleNameKey: n.style, kCTFontPostScriptNameKey: n.postScript] as [NSString: String])[key].map { $0 as CFString }
 }
+public func CTFontCopyDefaultCascadeListForLanguages(_ f: CTFont, _ languages: CFArray?) -> CFArray? { Faces.others(of: f.face).compactMap { Faces.usual($0) }.map { CTFontDescriptor([kCTFontNameAttribute: $0.postScript]) } as NSArray }
 public func CTFontCopyDisplayName(_ f: CTFont) -> CFString { f.names.full as CFString }
 public func CTFontCopyLocalizedName(_ f: CTFont, _ key: CFString, _ language: UnsafeMutablePointer<Unmanaged<CFString>?>?) -> CFString? { CTFontCopyName(f, key) }
 public func CTFontGetSymbolicTraits(_ f: CTFont) -> CTFontSymbolicTraits { CTFontSymbolicTraits(rawValue: f.descriptor.signs) }

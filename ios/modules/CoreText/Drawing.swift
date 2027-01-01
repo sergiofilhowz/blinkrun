@@ -40,9 +40,20 @@ extension CTFont: SizedFont {
     /// The font that has a letter: this one, the ones it names for what it lacks, or the system's.
     public func having(_ c: UInt32) -> CTFont {
         guard !isSystem, !has(c) else { return self }
-        if let one = rest.first(where: { !$0.isSystem && $0.has(c) }) { return one }
+        if let one = rest.first(where: { !$0.isSystem && $0.has(c) }) ?? instead(c) { return one }
         if fallback == nil { fallback = makeFallback() }
         return fallback!
+    }
+    private static let other = NSLock()
+    /// The font by name that writes a letter which this one by name lacks.
+    func instead(_ c: UInt32) -> CTFont? {
+        guard let face, c >= 0x20, c < 0x2E80, let other = Faces.instead(of: face, c) else { return nil }
+        return Self.other.withLock {
+            if let one = others[other.postScript] { return one }
+            let one = CTFont(CTFontDescriptor([kCTFontNameAttribute: other.postScript]), size: size, matrix: matrix)
+            others[other.postScript] = one
+            return one
+        }
     }
     func has(_ c: UInt32) -> Bool { file.map { $0.glyphs[c] != nil } ?? face.map { c < 0x20 || $0.advance(c) != nil } ?? true }
     private func makeFallback() -> CTFont {

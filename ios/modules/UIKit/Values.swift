@@ -333,7 +333,7 @@ extension CTFont {
     public nonisolated var capHeight: CGFloat { capHeightOfFile }
     public nonisolated var lineHeight: CGFloat { ascentOfFile + descentOfFile }
     public nonisolated func withSize(_ size: CGFloat) -> CTFont { let f = CTFont(descriptor, size: size); f.grows = grows; return f }
-    public nonisolated class var familyNames: [String] { Set(FontShelf.families + Faces.families).sorted() }
+    public nonisolated class var familyNames: [String] { Set(FontShelf.families + Faces.families).sorted { $0.lowercased() < $1.lowercased() } }
     public nonisolated class func fontNames(forFamilyName family: String) -> [String] { let own = FontShelf.members(of: family); return own.isEmpty ? Faces.members(of: family).map(\.postScript) : own }
     public nonisolated class var systemFontSize: CGFloat { 14 }
     public nonisolated class var labelFontSize: CGFloat { 17 }

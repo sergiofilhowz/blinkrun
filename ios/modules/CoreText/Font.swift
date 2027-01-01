@@ -88,6 +88,8 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public let face: Face?
     /// Whether it is the font that the system writes with.
     public var isSystem: Bool { file == nil && face == nil }
+    /// What words are written with that have no font.
+    public static let bare = CTFont(CTFontDescriptor([kCTFontNameAttribute: "Helvetica"]), size: 12)
     public init(_ descriptor: CTFontDescriptor, size: CGFloat, matrix: CGAffineTransform = .identity) {
         (self.descriptor, self.size, self.matrix) = (descriptor, size == 0 ? descriptor.size ?? 12 : size, matrix.isIdentity ? descriptor.matrix ?? matrix : matrix)
         file = descriptor.file
@@ -172,15 +174,15 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         return on
     }()
     public var evenDigits: Bool { lock.withLock { features.contains("tnum") } }
-    private lazy var others: [[UInt16: UInt16]] = features.isEmpty ? [] : file?.others(features) ?? []
+    private lazy var swaps: [[UInt16: UInt16]] = features.isEmpty ? [] : file?.others(features) ?? []
     /// The glyph for a letter, or the one that a feature has in its place.
     func glyph(_ c: UInt32) -> UInt16? {
         guard let file, var g = file.glyphs[c] else { return nil }
-        for one in others { if let other = one[g] { g = other } }
+        for one in swaps { if let other = one[g] { g = other } }
         return g
     }
     /// What has the letters that this one lacks.
-    var fallback: CTFont?
+    var fallback: CTFont?, others: [String: CTFont] = [:]
     lazy var rest: [CTFont] = (descriptor.attributes[kCTFontCascadeListAttribute] as? [CTFontDescriptor] ?? []).map { CTFont($0, size: size) }
     /// How much farther than its width the pen goes after a letter, for the one that comes next.
     public func kern(_ a: UInt32, _ b: UInt32) -> CGFloat {
@@ -231,6 +233,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if let file, let g = glyph(c), !file.widths.isEmpty, let cut { return CGFloat(cut.width(g)) * size / CGFloat(file.unitsPerEm) }
         if !isSystem, let other = rest.first(where: { !$0.isSystem && $0.has(c) }) { return other.advance(c) }
         if let w = face?.advance(c) { return w * size }
+        if let one = instead(c) { return one.advance(c) }
         if file == nil, (0x30...0x39).contains(c), c != 0x30, features.contains("tnum") { return freshAdvance(0x30) }
         // What joins the letter before it, or says how to show it, has no width of its own.
         if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x200B...0x200F).contains(c) || (0xFE00...0xFE0F).contains(c) || (0x1F3FB...0x1F3FF).contains(c) || c == 0x2060 || c == 0xFEFF || (0xE0000...0xE01FF).contains(c) || c < 0x20 { return 0 }
@@ -297,7 +300,7 @@ public final class CTFontDescriptor: NSObject, NSSecureCoding, @unchecked Sendab
         if let style = attributes[Self.style] as? String, let it = Faces.members(of: one.family).first(where: { $0.style == style }) { return it }
         guard let t = attributes[kCTFontTraitsAttribute] as? [NSString: Any] else { return one }
         let signs = UInt32(number(t[kCTFontSymbolicTrait]) ?? 0), w = number(t[kCTFontWeightTrait]).map { CGFloat($0) }
-        return Faces.like(one, weight: w ?? (signs & 2 != 0 ? 0.4 : 0), traits: signs) ?? one
+        return Faces.meant(one, weight: w ?? (signs & 2 != 0 ? 0.4 : 0), traits: signs) ?? one
     }
     public var size: CGFloat? { number(attributes[kCTFontSizeAttribute]).map { CGFloat($0) } }
     /// How the letters are turned, as a value or as its bytes.

@@ -222,11 +222,9 @@ extension UITextViewDelegate {
         get { NSAttributedString(attributedString: textStorage) }
         set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); marked = nil; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn() }
     }
-    private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; if hasFont { a[.font] = font }; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
+    private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; a[.font] = font; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
-    open var font: UIFont? = .systemFont(ofSize: 12) { didSet { hasFont = font != nil; relook(.font, font) } }
-    /// The font is one that somebody chose.
-    private var hasFont = false
+    open var font: UIFont? { didSet { relook(.font, font) } }
     open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
     open var textAlignment = NSTextAlignment.natural {
         didSet {

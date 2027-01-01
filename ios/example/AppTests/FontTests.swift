@@ -28,6 +28,11 @@ final class FontTests: XCTestCase {
             XCTAssertEqual(UIFont(name: name, size: 17)?.fontName, found, name)
         }
         XCTAssertNil(UIFont(name: "No such font", size: 17))
+        // Some are there and in no list, some are another's name, and a few families mean another one than their usual font.
+        for (name, found) in [("Courier-Bold", "Courier-Bold"), ("Times-Roman", "TimesNewRomanPSMT"), ("Heiti SC", "PingFangSC-Regular"), ("Hiragino Sans", "HiraginoSans-W4"), ("Seravek", "Seravek")] { XCTAssertEqual(UIFont(name: name, size: 17)?.fontName, found, name) }
+        XCTAssertNil(UIFont(name: "New York", size: 17))
+        XCTAssertFalse(UIFont.familyNames.contains("Courier"))
+        XCTAssertEqual(Array(UIFont.familyNames.drop { $0 != "Didot" }.prefix(4)), ["Didot", "DIN Alternate", "DIN Condensed", "Euphemia UCAS"])
         // Core Text has an answer all the same.
         XCTAssertEqual(CTFontCopyPostScriptName(CTFontCreateWithName("No such font" as CFString, 17, nil)) as String, "Helvetica")
         XCTAssertEqual(UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: "Georgia"]), size: 17).familyName, "Georgia")
@@ -57,12 +62,54 @@ final class FontTests: XCTestCase {
         XCTAssertEqual(try turned("Helvetica", .traitItalic), "Helvetica-Oblique")
         XCTAssertEqual(try turned("Helvetica", [.traitBold, .traitItalic]), "Helvetica-BoldOblique")
         XCTAssertNil(try turned("AmericanTypewriter", .traitItalic))
+        XCTAssertEqual(try turned("AvenirNext-UltraLight", .traitItalic), "AvenirNext-Italic")
+        XCTAssertEqual(try turned("AvenirNext-Heavy", []), "AvenirNext-Regular")
+        func by(_ family: String, _ w: UIFont.Weight) -> String { UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: w]]), size: 17).fontName }
+        XCTAssertEqual(by("Helvetica Neue", .heavy), "HelveticaNeue-Bold")
+        // A narrow one where nothing else is as heavy.
+        XCTAssertEqual(by("Helvetica Neue", .black), "HelveticaNeue-CondensedBlack")
+        XCTAssertEqual(by("Avenir Next Condensed", .medium), "AvenirNextCondensed-Medium")
         XCTAssertTrue(try XCTUnwrap(UIFont(name: "Georgia-Bold", size: 17)).fontDescriptor.symbolicTraits.contains(.traitBold))
         func width(_ t: Text) -> CGFloat { UIHostingController(rootView: t).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width }
         let next = Text("Hamburg").font(.custom("AvenirNext-Regular", fixedSize: 17)), bold = Text("Hamburg").font(.custom("AvenirNext-Bold", fixedSize: 17))
         XCTAssertEqual(width(next.bold()), width(bold))
         XCTAssertNotEqual(width(next), width(bold))
         XCTAssertEqual(width(Text("Hamburg").font(.custom("No such font", fixedSize: 17))), width(Text("Hamburg").font(.custom("Helvetica", fixedSize: 17))))
+    }
+    /// A font may want room between its lines: it gets it where somebody writes, under the last line too, but not in words that are shown.
+    func testTheRoomBetweenLinesOfAFontByName() throws {
+        let f = try XCTUnwrap(UIFont(name: "AppleSymbols", size: 30)), w = words("Words\nmore\nthree", f), huge = CGSize(width: 1000, height: 1000)
+        XCTAssertEqual(f.leading, 2.505, accuracy: 0.001)
+        let l = UILabel(), t = UITextView()
+        (l.numberOfLines, l.attributedText, t.attributedText) = (0, w, w)
+        XCTAssertEqual(l.sizeThatFits(huge).height, 82.667, accuracy: 0.01)
+        XCTAssertEqual(t.sizeThatFits(huge).height, 106, accuracy: 0.01)
+        XCTAssertEqual(w.boundingRect(with: huge, options: .usesLineFragmentOrigin, context: nil).height, 82.485, accuracy: 0.01)
+        XCTAssertEqual(w.boundingRect(with: huge, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height, 90, accuracy: 0.01)
+        XCTAssertEqual(CTFramesetterSuggestFrameSizeWithConstraints(CTFramesetterCreateWithAttributedString(w), CFRange(), nil, huge, nil).height, 90)
+    }
+    func testWordsWithoutAFont() {
+        let bare = NSAttributedString(string: "Words of no font"), t = UITextView()
+        XCTAssertEqual(bare.size().width, 87.83, accuracy: 0.02)
+        XCTAssertEqual(bare.size().height, 13.8, accuracy: 0.001)
+        XCTAssertNil(t.font)
+        t.attributedText = bare
+        XCTAssertNil(t.font)
+        XCTAssertEqual(t.sizeThatFits(CGSize(width: 400, height: 400)).height, 30, accuracy: 0.01)
+        t.font = .systemFont(ofSize: 17)
+        XCTAssertEqual(t.textStorage.attribute(.font, at: 0, effectiveRange: nil) as? UIFont, .systemFont(ofSize: 17))
+    }
+    /// What a font lacks another one writes that is most like it.
+    func testLettersThatAFontLacks() throws {
+        func used(_ name: String, _ w: String) throws -> (String, CGFloat) {
+            let l = line(w, try XCTUnwrap(UIFont(name: name, size: 17))), r = try XCTUnwrap((CTLineGetGlyphRuns(l) as! [CTRun]).first)
+            return (CTFontCopyPostScriptName((CTRunGetAttributes(r) as NSDictionary)[kCTFontAttributeName] as! CTFont) as String, CTLineGetTypographicBounds(l, nil, nil, nil))
+        }
+        for (name, w, other, width) in [("Futura-Medium", "\u{448}", "Helvetica", 13.223), ("Georgia", "\u{2192}", "TimesNewRomanPSMT", 17), ("Helvetica", "\u{2192}", "HiraginoSans-W3", 17), ("Georgia", "\u{448}", "Georgia", 14.676)] as [(String, String, String, CGFloat)] {
+            let (n, got) = try used(name, w)
+            XCTAssertEqual(n, other, name + w)
+            XCTAssertEqual(got, width, accuracy: 0.02, name + w)
+        }
     }
     func testWhatCoreTextSaysOfAFont() throws {
         let f = CTFontCreateWithName("Georgia-BoldItalic" as CFString, 20, nil)

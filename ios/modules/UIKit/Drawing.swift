@@ -63,7 +63,7 @@ extension NSAttributedString {
     }
     /// A part of one line of a text view, on its baseline. A background has been drawn before.
     @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, room: CGFloat, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
-        if t.truncated, line.range == t.lines.last?.range { return cut(t, line, .byTruncatingTail, room, p, .systemFont(ofSize: 12), .color(.black), nil, into: list) }
+        if t.truncated, line.range == t.lines.last?.range { return cut(t, line, .byTruncatingTail, room, p, .bare, .color(.black), nil, into: list) }
         let units = Array(string.utf16)
         var at = range.lowerBound
         while at < range.upperBound {
@@ -72,8 +72,8 @@ extension NSAttributedString {
             let to = min(range.upperBound, max(at + 1, NSMaxRange(r)))
             a[.backgroundColor] = nil
             // Letters that a delegate took out show nothing.
-            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }; i = k } }
-            else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }
+            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }; i = k } }
+            else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }
             at = to
         }
     }
@@ -130,7 +130,7 @@ extension NSAttributedString {
     @MainActor func drawLines(_ t: TextLines, at p: CGPoint, mode: NSLineBreakMode, room: CGFloat = .infinity) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let list = DisplayList()
-        write(t, at: p, font: .systemFont(ofSize: 12), color: .black, mode: mode, room: room, into: list)
+        write(t, at: p, font: .bare, color: .black, mode: mode, room: room, into: list)
         ctx.add(.list(list))
     }
 }

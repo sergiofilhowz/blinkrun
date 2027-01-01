@@ -280,7 +280,7 @@ public final class CTFrame: @unchecked Sendable {
     private static func height(_ l: CTLine, _ look: ParagraphLook) -> (up: CGFloat, down: CGFloat) { let h = heights(l, look); return (h.up, h.down) }
     /// A line's parts over and under its foot in whole points, the room after it, and how far its letters hang down.
     private static func heights(_ l: CTLine, _ look: ParagraphLook) -> (up: CGFloat, down: CGFloat, lead: CGFloat, hang: CGFloat) {
-        let (_, low, lead) = l.heights
+        let low = l.heights.down, lead = l.heights.lead.rounded()
         var up = l.high.rounded(), down = low.rounded(), hang = low
         if look.multiple > 0 { up += (up + down + lead) * (look.multiple - 1) }
         // What is missing or too much goes to both sides alike.
