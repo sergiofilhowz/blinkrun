@@ -24,6 +24,8 @@ pub struct Ways {
     // Conditions of `#if`, and features
     pub words: List<String> = List<String>.new(),
     pub language: [2]u32 = [5, 10],
+    // `SWIFT_STRICT_CONCURRENCY`
+    pub strict: u8 = lang::MINIMAL,
     // One of those that come with blinkrun
     pub library: bool = false,
 }
@@ -57,7 +59,7 @@ struct Target {
 // What `#if` asks for, everywhere, and in modules that don't say how they are compiled
 const FLAGS: [1]String = ["BLINKRUN_IOS"]
 
-const PLAIN: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
+pub const PLAIN: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
 
 const TARGET: [5]String = ["arm64", "_ObjC", "_multithreaded", "little", "_64"]
 
@@ -327,14 +329,14 @@ pub fn program_of_tests(app: String, inside: []String, driving: []String) String
     for one in of {
         out->append("@testable import ${one}\n")
         if all != "" {
-            all->append(" + ")
+            all->append(", ")
         }
-        all->append("_tests_${one}()")
+        all->append("(\"${one}\", { _tests_${one}() })")
     }
     if app == "" {
-        out->append("_runTests(${all}) {}\n")
+        out->append("_runTests([${all}]) {}\n")
     } else {
-        out->append("@testable import ${app}\n_runTests(${all}) { _open_${app}() }\n")
+        out->append("@testable import ${app}\n_runTests([${all}]) { _open_${app}() }\n")
     }
     return out
 }
@@ -404,7 +406,12 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         if s.modules[i].name == "XCTest" {
             w.notes_throws = true
         }
-        w.modules[usize(module)].six = s.modules[i].ways.language[0] >= 6
+        w->set_ways(
+            module,
+            s.modules[i].ways.language[0],
+            s.modules[i].ways.strict,
+            s.modules[i].ways.words,
+        )
         w.modules[usize(module)].stays = s.modules[i].ways.words.contains(STAYS)
         for one in s.modules[i].files {
             w->note_attributes(one.text)
@@ -415,7 +422,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     }
     for one in s.c.problems {
         w.problems->push(
-            lang::Problem{ node: 0, at: 0, text: "${s.c.r.place_of(one.at)}: ${one.text}" },
+            lang::Problem{ node: 0, at: 0, text: "${s.c.r.place_of(one.at)}: ${one.text}", .. },
         )
     }
     s.c.problems->clear()

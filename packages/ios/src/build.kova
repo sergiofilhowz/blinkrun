@@ -1,4 +1,5 @@
 import ios::library
+import ios::plist
 import ios::project
 import std
 import std::fs
@@ -18,6 +19,9 @@ struct App {
     cases: List<lang::TestCase>,
     // How many of them, the first ones, run inside of the app. The others open it themselves.
     inside: usize,
+    // The modules that they are of, and where those of each begin
+    modules: List<String>,
+    starts: List<usize>,
     // The folder that is the app on an iPhone, and the program in it, which isn't there
     folder: String,
     executable: String,
@@ -103,11 +107,17 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
         return Failure{ message: "${plan.app} has no `@main`, so there is no app to open" }
     }
     var cases = List<lang::TestCase>.new()
+    var modules = List<String>.new()
+    var starts = List<usize>.new()
     for name in plan.tests {
+        modules->push(name.clone())
+        starts->push(cases.len())
         cases->append(w->add_tests(w->module_named(name)))
     }
     let inside: usize = cases.len()
     for name in plan.driving {
+        modules->push(name.clone())
+        starts->push(cases.len())
         cases->append(w->add_tests(w->module_named(name)))
     }
     if w.problems.len() > 0 {
@@ -121,10 +131,23 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     let app = App{
         cases: own cases,
         inside: inside,
+        modules: own modules,
+        starts: own starts,
         folder: folder.clone(),
         executable: "${folder}/${executable}",
     }
     return Built{ program: own w, app: own app }
+}
+
+// Which module a test is of, by its place
+fn (b: App).module_of(i: usize) String {
+    var at: usize = 0
+    for k, start in b.starts {
+        if start <= i {
+            at = k
+        }
+    }
+    return b.modules[at].clone()
 }
 
 // What the project itself has, without the packages it is built on.
@@ -171,6 +194,13 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
         var into: String = folder.clone()
         if m.bundle != "" {
             into = "${folder}/${m.bundle}"
+        } else if plan.tests.contains(m.name) || plan.driving.contains(m.name) {
+            // Tests are in a bundle of their own.
+            into = "${folder}/PlugIns/${m.name}.xctest"
+            try make_folder(into, io)
+            let none = Map<String, plist::Value>.new()
+            let info: String = project::info_xml(plan.bundles.get(m.name) ?? none)
+            try write_whole("${into}/Info.plist", info.bytes(), io)
         }
         for one in m.resources {
             try copy(one.from, "${into}/${one.to}", io)
