@@ -39,9 +39,11 @@ import CoreGraphics
     open override var delegate: (any UICollectionViewDelegate)? { get { told } set { told = newValue; toldSays = Says(newValue); super.delegate = newValue; if plan is UICollectionViewFlowLayout { plan.invalidateLayout() } } }
     open weak var prefetchDataSource: (any UICollectionViewDataSourcePrefetching)?
     open var isPrefetchingEnabled = true, remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, selfSizingInvalidation = SelfSizingInvalidation.enabled, reorderingCadence = ReorderingCadence.immediate
-    open weak var dragDelegate: (any UICollectionViewDragDelegate)? { didSet { if dragDelegate != nil { unready("dragging the items of a collection to somewhere else") as Void } } }
-    open weak var dropDelegate: (any UICollectionViewDropDelegate)? { didSet { if dropDelegate != nil { unready("dropping something on a collection") as Void } } }
-    open var dragInteractionEnabled = true
+    open weak var dragDelegate: (any UICollectionViewDragDelegate)? { didSet { docks() } }
+    open weak var dropDelegate: (any UICollectionViewDropDelegate)? 
+    open var dragInteractionEnabled = true { didSet { docks() } }
+    private(set) lazy var dock = Dock(self)
+    private func docks() { dock.isOpen = dragDelegate != nil && dragInteractionEnabled; rowMenus.isLed = dock.isOpen }
     open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
 
     // MARK: How many there are
@@ -172,7 +174,7 @@ import CoreGraphics
             switch a.representedElementCategory {
             case .cell:
                 guard let source else { fatalError("a collection without a data source has no cells") }
-                let c = source.collectionView(self, cellForItemAt: real(i))
+                let c = ghost?.at == i ? made(for: i) : source.collectionView(self, cellForItemAt: real(i))
                 guard c.collection === self else { fatalError("the cell returned from -collectionView:cellForItemAtIndexPath: does not have a reuseIdentifier - cells must be retrieved by calling -dequeueReusableCellWithReuseIdentifier:forIndexPath:") }
                 c.edits = edits
                 if c.isSelected != picked.contains(i) { c.isSelected = picked.contains(i) }
@@ -361,7 +363,7 @@ import CoreGraphics
     open func visibleSupplementaryViews(ofKind k: String) -> [UICollectionReusableView] { laid(); return shown.filter { $0.key.kind == k && !$0.key.isPlate }.sorted { $0.key.path < $1.key.path }.map(\.value) }
     open func indexPathsForVisibleSupplementaryElements(ofKind k: String) -> [IndexPath] { laid(); return shown.keys.filter { $0.kind == k && !$0.isPlate }.map(\.path).sorted() }
     open func isUncommitted() -> Bool { depth > 0 }
-    open var hasUncommittedUpdates: Bool { depth > 0 }
+    open var hasUncommittedUpdates: Bool { depth > 0 || ghost?.stand != nil }
 
     // MARK: To an item
     private func target(_ i: IndexPath, _ p: ScrollPosition) -> CGPoint? {
@@ -649,12 +651,13 @@ import CoreGraphics
         sure[.cell(i)] = nil
     }
     /// `virtual`: a finger carries an item over others, and the source isn't told yet.
-    private func change(_ c: Changes, virtual: Bool = false, _ done: ((Bool) -> Void)?) {
+    private func change(_ c: Changes, virtual: Bool = false, _ done: ((Bool) -> Void)?) { if isLanding, UIView.areAnimationsEnabled { UIView.performWithoutAnimation { changes(c, virtual: virtual, done) } } else { changes(c, virtual: virtual, done) } }
+    private func changes(_ c: Changes, virtual: Bool, _ done: ((Bool) -> Void)?) {
         // One that nobody has looked at yet has nothing to change.
         guard let was = counts, source != nil, isLaid else { counts = nil; plan.moved(by: nil); plan.invalidateLayout(); setNeedsLayout(); if let done { DispatchQueue.main.async { done(true) } }; return }
         let way = Passage(c), freshParts = Set(c.freshParts.map(\.at)), fresh = Set(c.fresh.map(\.at))
         var now: [Int] = []
-        if virtual { now = was; for m in c.moved { now[m.from.section] -= 1; now[m.to.section] += 1 } } else {
+        if virtual { now = was; for m in c.moved { now[m.from.section] -= 1; now[m.to.section] += 1 }; for x in c.new { now[x.at.section] += 1 }; for x in c.gone { now[x.at.section] -= 1 } } else {
             let n = max(0, source!.numberOfSections(in: self))
             guard n == was.count - c.goneParts.count + c.newParts.count else {
                 fatalError("Invalid update: invalid number of sections. The number of sections contained in the collection view after the update (\(n)) must be equal to the number of sections contained in the collection view before the update (\(was.count)), plus or minus the number of sections inserted or deleted (\(c.newParts.count) inserted, \(c.goneParts.count) deleted).")
@@ -750,11 +753,37 @@ import CoreGraphics
     private var lifted: Kept? { carried.map { .cell($0.now) } }
     /// What the source calls an item that others moved aside for the carried one
     private func real(_ i: IndexPath) -> IndexPath {
+        if let g = ghost { return i.section == g.at.section && i.item > g.at.item ? IndexPath(item: i.item - 1, section: i.section) : i }
         guard let c = carried, c.from != c.now else { return i }
         if i == c.now { return c.from }
         var x = Changes()
         x.moved = [(c.from, c.now)]
         return Passage(x).from(i) ?? i
+    }
+    /// A place that is kept for something that isn't of this collection yet, and the cell that stands there if there is one
+    private(set) var ghost: (at: IndexPath, stand: Standing?)?
+    private(set) var isLanding = false
+    private func made(for i: IndexPath) -> UICollectionViewCell {
+        guard let s = ghost?.stand else { let c = UICollectionViewCell(frame: .zero); c.collection = self; return c }
+        let c = dequeueReusableCell(withReuseIdentifier: s.id, for: i)
+        s.dress(c)
+        return c
+    }
+    private func haunt(_ to: IndexPath?, _ s: Standing?) {
+        var x = Changes()
+        switch (ghost?.at, to) {
+        case (nil, nil): return
+        case (nil, let to?): x.new = [(to, .automatic)]
+        case (let at?, nil): x.gone = [(at, .automatic)]
+        case (let at?, let to?): if at == to { return }; x.moved = [(at, to)]
+        }
+        ghost = to.map { ($0, s) }
+        change(x, virtual: true, nil)
+    }
+    /// All are again where the source has them, for an app to say what is another.
+    private func evens() {
+        if ghost != nil { haunt(nil, nil) }
+        if let c = carried { let v = cell(c.now); part(to: c.from); carried = nil; v?.look = nil; v?.isCarried = false; tile() }
     }
     func part(to: IndexPath) {
         guard let c = carried, c.now != to else { return }
@@ -820,8 +849,58 @@ import CoreGraphics
         return p
     }
 }
-@MainActor @preconcurrency public protocol UICollectionViewDragDelegate: NSObjectProtocol {}
-@MainActor @preconcurrency public protocol UICollectionViewDropDelegate: NSObjectProtocol {}
+extension UICollectionView: Laden, DropPlaces {
+    func cargo(_ s: Dragging, at i: IndexPath) -> [UIDragItem] { dragDelegate?.collectionView(self, itemsForBeginning: s, at: i) ?? [] }
+    func cargoLook(_ i: IndexPath, dropped: Bool) -> UIPreviewParameters? { dropped ? dropDelegate?.collectionView(self, dropPreviewParametersForItemAt: i) : dragDelegate?.collectionView(self, dragPreviewParametersForItemAt: i) }
+    func cargoTold(_ s: Dragging, begins: Bool) {
+        guard let d = dragDelegate else { return }
+        if !begins { return d.collectionView(self, dragSessionDidEnd: s) }
+        d.collectionView(self, dragSessionWillBegin: s)
+        (s.allowsMoveOperation, s.isRestrictedToDraggingApplication) = (d.collectionView(self, dragSessionAllowsMoveOperation: s), d.collectionView(self, dragSessionIsRestrictedToDraggingApplication: s))
+    }
+    func cargoState(_ i: IndexPath, _ on: Int) { cellForItem(at: i)?.dragStateDidChange(.init(rawValue: on)!) }
+    var rowMenus: RowMenus { menus }
+    func cargoMoves(_ i: IndexPath) -> Bool { canMove(i) }
+    var isDock: Bool { dropDelegate != nil }
+    func dropPlaces(at p: CGPoint) -> [any DropPlace] { dropDelegate != nil || dock.from != nil ? [dock] : [] }
+    func dockMay(_ s: Dragging) -> Bool { dropDelegate?.collectionView(self, canHandle: s) == true }
+    func dockTold(_ s: Dragging, _ e: Dock.Event) {
+        switch e {
+        case .enters: dropDelegate?.collectionView(self, dropSessionDidEnter: s)
+        case .exits: dropDelegate?.collectionView(self, dropSessionDidExit: s)
+        case .ends: dropDelegate?.collectionView(self, dropSessionDidEnd: s)
+        }
+    }
+    func dockSays(_ s: Dragging, _ i: IndexPath?) -> (proposal: UIDropProposal, intent: Int) { let p = dropDelegate!.collectionView(self, dropSessionDidUpdate: s, withDestinationIndexPath: i); return (p, p.intent.rawValue) }
+    /// What an app says while something is let go is seen at once, as all have made room already; what it doesn't say goes back.
+    private func lands(_ f: () -> Void) {
+        isLanding = true
+        evens()
+        f()
+        isLanding = false
+        UIView.animate(springDuration: 0.3, bounce: 0) { self.tile() }
+    }
+    func dockGets(_ d: Dragging, _ to: IndexPath?, _ from: IndexPath?, _ p: UIDropProposal) { lands { dropDelegate?.collectionView(self, performDropWith: GridLanding(d, to, from, p, self)) } }
+    /// The item that is nearest: it goes before that, or after the last one of its section.
+    func place(for p: CGPoint) -> IndexPath? {
+        let all = (collectionViewLayout.layoutAttributesForElements(in: bounds) ?? []).filter { $0.representedElementCategory == .cell }
+        func far(_ r: CGRect) -> CGFloat { let x = max(r.minX - p.x, 0, p.x - r.maxX), y = max(r.minY - p.y, 0, p.y - r.maxY); return x * x + y * y }
+        guard let best = all.min(by: { far($0.frame) < far($1.frame) }) else { return (counts?.isEmpty ?? true) ? nil : IndexPath(item: 0, section: 0) }
+        let i = best.indexPath, n = counts![i.section] - (ghost?.at.section == i.section ? 1 : 0)
+        return i.item == n - 1 && ghost?.at != i && far(best.frame) > 0 && (p.y > best.frame.maxY || p.x > best.frame.maxX) ? IndexPath(item: n, section: i.section) : i
+    }
+    func opens(_ i: IndexPath?) { haunt(i, nil) }
+    func closes() { lets(go: false) }
+    func frame(at i: IndexPath) -> CGRect? { collectionViewLayout.layoutAttributesForItem(at: i)?.frame }
+    func stands(_ h: Standing) { haunt(h.at, h) }
+    func standsNoMore(_ h: Standing, _ then: ((IndexPath) -> Void)?) -> Bool {
+        guard ghost?.stand === h else { return false }
+        lands { if let then { then(h.at); insertItems(at: [h.at]) } }
+        return true
+    }
+    public var hasActiveDrag: Bool { dock.from != nil }
+    public var hasActiveDrop: Bool { dock.isOver || ghost != nil }
+}
 /// A layout that wants to hear what is seen, each time.
 @MainActor protocol Watched { func watched(_ all: [UICollectionViewLayoutAttributes]) }
 /// A source whose items have others under them.
@@ -884,6 +963,7 @@ extension UICollectionView: Menued {
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.collectionView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.collectionView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { guard sides?.open == nil, let c = cellForItem(at: i) as? UICollectionViewListCell, c.handlePlace?.contains(convert(p, to: c)) == true else { return false }; return canMove(i) }
     func rowGoal(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath {
+        if (cellForItem(at: carried?.now ?? from) as? UICollectionViewListCell)?.row == nil { return goal(from, now, plan.targetIndexPath(forInteractivelyMovingItem: now, withPosition: p)) }
         // The place whose middle is nearest
         let all = (collectionViewLayout.layoutAttributesForElements(in: bounds) ?? []).filter { $0.representedElementCategory == .cell }
         guard let best = all.min(by: { abs($0.center.y - p.y) < abs($1.center.y - p.y) })?.indexPath else { return now }

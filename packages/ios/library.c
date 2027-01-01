@@ -1700,6 +1700,9 @@ static const uint8_t modules_UIKit_Pictures_swift[] = {
 static const uint8_t modules_UIKit_Pinching_swift[] = {
 #embed "../../ios/modules/UIKit/Pinching.swift"
 };
+static const uint8_t modules_UIKit_RowDrag_swift[] = {
+#embed "../../ios/modules/UIKit/RowDrag.swift"
+};
 static const uint8_t modules_UIKit_RowFingers_swift[] = {
 #embed "../../ios/modules/UIKit/RowFingers.swift"
 };
@@ -2452,6 +2455,7 @@ static const struct {
     {"modules/UIKit/Pages.swift", modules_UIKit_Pages_swift, sizeof modules_UIKit_Pages_swift},
     {"modules/UIKit/Pictures.swift", modules_UIKit_Pictures_swift, sizeof modules_UIKit_Pictures_swift},
     {"modules/UIKit/Pinching.swift", modules_UIKit_Pinching_swift, sizeof modules_UIKit_Pinching_swift},
+    {"modules/UIKit/RowDrag.swift", modules_UIKit_RowDrag_swift, sizeof modules_UIKit_RowDrag_swift},
     {"modules/UIKit/RowFingers.swift", modules_UIKit_RowFingers_swift, sizeof modules_UIKit_RowFingers_swift},
     {"modules/UIKit/RowMenus.swift", modules_UIKit_RowMenus_swift, sizeof modules_UIKit_RowMenus_swift},
     {"modules/UIKit/RowSide.swift", modules_UIKit_RowSide_swift, sizeof modules_UIKit_RowSide_swift},
