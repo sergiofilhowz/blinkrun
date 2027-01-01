@@ -409,7 +409,8 @@ const SC_VALUE: u32 = 4
 
 const SC_CURRIED: u32 = 0
 
-const SCORES: [13]u32 = [
+const SCORES: [14]u32 = [
+    SC_BARRED,
     SC_WAITS,
     SC_DISFAVORED,
     SC_VIA_OPTIONAL,
