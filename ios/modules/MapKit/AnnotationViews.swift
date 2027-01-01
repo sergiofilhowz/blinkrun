@@ -73,9 +73,10 @@ public let MKMapViewDefaultAnnotationViewReuseIdentifier = "MKMapViewDefaultAnno
     override open var annotation: (any MKAnnotation)? { didSet { setNeedsLayout() } }
     let balloon = Balloon(), name = MapLabel(), under = MapLabel()
     private func begins() {
-        (displayPriority, collisionMode, canShowCallout) = (.defaultHigh, .circle, false)
-        bounds.size = CGSize(width: 28, height: 28)
-        centerOffset = CGPoint(x: 0, y: -14)
+        (displayPriority, collisionMode, canShowCallout) = (.defaultLow, .circle, false)
+        bounds.size = Balloon.size
+        centerOffset = CGPoint(x: 0, y: -Balloon.size.height / 2)
+        calloutOffset = CGPoint(x: 0, y: Balloon.size.height - 5)
         for v in [balloon, name, under] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
     }
     override open func setSelected(_ s: Bool, animated: Bool) {

@@ -57,7 +57,7 @@ final class Ground: UIView {
 }
 
 @MainActor @preconcurrency open class MKMapView: UIView, UIGestureRecognizerDelegate {
-    public override init(frame: CGRect) { super.init(frame: frame); begins() }
+    public override init(frame: CGRect) { super.init(frame: frame); begins(); if !frame.isEmpty { sized(frame.size) } }
     public required init?(coder: NSCoder) { super.init(coder: coder); begins() }
     open weak var delegate: (any MKMapViewDelegate)?
     let ground = Ground(), stand = UIView(), legal = LegalLabel()
@@ -66,6 +66,7 @@ final class Ground: UIView {
     private func begins() {
         _noted("MapKit has no map data here: the ground is plain, and only what the app puts on it is drawn")
         clipsToBounds = true
+        layoutMargins = .zero
         ground.map = self
         ground.backgroundColor = Ground.land(.standard)
         (ground.isUserInteractionEnabled, stand.clipsToBounds) = (false, false)
@@ -119,29 +120,18 @@ final class Ground: UIView {
         delegate?.mapView?(self, regionWillChangeAnimated: animated)
         guard animated, window != nil, UIView.areAnimationsEnabled else {
             sight = to
+            if !annotations.isEmpty { counts() }
             delegate?.mapView?(self, regionDidChangeAnimated: animated)
             settles()
             return
         }
         flight = Flight(self, from: sight, to: to) { [weak self] in guard let self else { return }; flight = nil; delegate?.mapView?(self, regionDidChangeAnimated: true); settles() }
     }
-    private func settles() { crowds(); onMove?(true); isZoomedByHand = false }
+    private func settles() { crowds(); onMove?(true); isZoomedByHand = false; renders(loads: true) }
 
     override open func layoutSubviews() {
         super.layoutSubviews()
-        let size = bounds.size
-        if size != sight.size, size.width > 0, size.height > 0 {
-            let first = !isPlaced, before = sight.rect
-            var now = sight
-            now.size = size
-            if first { now.show(Self.first) } else if let shown { now.show(shown) } else { now.show(before); now.center = sight.center }
-            if first, let wanted { wanted(&now); self.wanted = nil }
-            now.settle(cameraZoomRange, cameraBoundary?.mapRect)
-            if first { delegate?.mapView?(self, regionWillChangeAnimated: false) }
-            sight = now
-            if first { delegate?.mapView?(self, regionDidChangeAnimated: false); loads(); settles() }
-            crowds()
-        }
+        if bounds.size != sight.size { sized(bounds.size) }
         stand.frame = bounds
         let m = layoutMargins
         legal.sizeToFit()
@@ -152,24 +142,57 @@ final class Ground: UIView {
         } else if !showsCompass { compass?.removeFromSuperview(); compass = nil }
         if showsScale { if ruler == nil { let r = MKScaleView(mapView: self); ruler = r; addSubview(r) }; ruler!.frame.origin = CGPoint(x: max(m.left, 8), y: max(m.top, 8)) } else { ruler?.removeFromSuperview(); ruler = nil }
     }
-    /// What a map shows that nobody told where to look: unmeasured.
-    static let first = MKMapRect.world
+    private func sized(_ size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        let first = !isPlaced, before = sight.rect
+        var now = sight
+        now.size = size
+        if first { now.show(Self.first) } else if let shown { now.show(shown) } else { now.show(before); now.center = sight.center }
+        if first, let wanted { wanted(&now); self.wanted = nil }
+        now.settle(cameraZoomRange, cameraBoundary?.mapRect)
+        if first { delegate?.mapView?(self, regionWillChangeAnimated: false) }
+        sight = now
+        if first { delegate?.mapView?(self, regionDidChangeAnimated: false); loads(); settles() }
+        crowds()
+    }
+    override open func didMoveToWindow() { super.didMoveToWindow(); loads() }
+    /// What a map shows that nobody told where to look: the country of the phone. Brazil is measured, the United States are as people tell of them; of others the whole world is shown.
+    static var first: MKMapRect {
+        let all = ["BR": (-14.36688, -54.492188, 39.2, 40.605469), "US": (37.13284, -95.78558, 24.9, 61.276015)]
+        return all[Locale.current.region?.identifier ?? ""].map { MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1), span: MKCoordinateSpan(latitudeDelta: $0.2, longitudeDelta: $0.3)).rect } ?? .world
+    }
     /// The rectangle that was asked for, which it goes on to show as its size changes.
     private var shown: MKMapRect?
+    private var isLoaded = false, toRender: Bool?
     private func loads() {
+        guard !isLoaded, isPlaced, window != nil else { return }
+        isLoaded = true
         delegate?.mapViewWillStartLoadingMap?(self)
         delegate?.mapViewWillStartRenderingMap?(self)
         DispatchQueue.main.async { [weak self] in guard let self else { return }; delegate?.mapViewDidFinishLoadingMap?(self); delegate?.mapViewDidFinishRenderingMap?(self, fullyRendered: true) }
     }
+    /// There is nothing to load and nothing takes time, but who waits to hear that it is done hears it: once for all that changes in one turn.
+    private func renders(loads: Bool) {
+        guard isLoaded, delegate != nil else { return }
+        defer { toRender = toRender == true || loads }
+        guard toRender == nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let loads = toRender else { return }
+            toRender = nil
+            delegate?.mapViewWillStartRenderingMap?(self)
+            if loads { delegate?.mapViewWillStartLoadingMap?(self); delegate?.mapViewDidFinishLoadingMap?(self) }
+            delegate?.mapViewDidFinishRenderingMap?(self, fullyRendered: true)
+        }
+    }
 
-    open var region: MKCoordinateRegion { get { MKCoordinateRegion(visibleMapRect) } set { setRegion(newValue, animated: false) } }
+    open var region: MKCoordinateRegion { get { var r = MKCoordinateRegion(visibleMapRect); if isPlaced, sight.pitch > 0 { r.center = centerCoordinate }; return r } set { setRegion(newValue, animated: false) } }
     open func setRegion(_ r: MKCoordinateRegion, animated: Bool) {
         precondition(CLLocationCoordinate2DIsValid(r.center) && r.span.latitudeDelta >= 0 && r.span.longitudeDelta >= 0, "Invalid Region <center:\(r.center.latitude), \(r.center.longitude) span:\(r.span.latitudeDelta), \(r.span.longitudeDelta)>")
         frees(); shown = r.rect
         go(animated) { $0.heading = 0; $0.pitch = 0; $0.show(r.rect); $0.center = MKMapPoint(r.center) }
     }
     open var centerCoordinate: CLLocationCoordinate2D { get { sight.center.coordinate } set { setCenter(newValue, animated: false) } }
-    open func setCenter(_ c: CLLocationCoordinate2D, animated: Bool) { frees(); shown = nil; go(animated) { $0.center = MKMapPoint(c) } }
+    open func setCenter(_ c: CLLocationCoordinate2D, animated: Bool) { frees(); shown = nil; go(animated) { s in let far = s.distance; s.center = MKMapPoint(c); s.distance = far } }
     open func regionThatFits(_ r: MKCoordinateRegion) -> MKCoordinateRegion { guard isPlaced else { return r }; var s = sight; (s.heading, s.pitch) = (0, 0); s.show(r.rect); s.center = MKMapPoint(r.center); s.settle(cameraZoomRange, cameraBoundary?.mapRect); return MKCoordinateRegion(s.rect) }
     open var visibleMapRect: MKMapRect { get { isPlaced ? sight.rect : Self.first } set { setVisibleMapRect(newValue, animated: false) } }
     open func setVisibleMapRect(_ r: MKMapRect, animated: Bool) { setVisibleMapRect(r, edgePadding: .zero, animated: animated) }
@@ -313,7 +336,7 @@ final class Ground: UIView {
             v.crowded = v.displayPriority != .required && !v.isSelected && kept.contains { meet($0, v) }
             if !v.crowded { kept.append(v) }
         }
-        if !new.isEmpty { delegate?.mapView?(self, didAdd: new) }
+        if !new.isEmpty { delegate?.mapView?(self, didAdd: new); renders(loads: false) }
         callout?.stands(in: bounds)
     }
     private func rank(_ v: MKAnnotationView) -> Float { v.isSelected ? 2000 : v.displayPriority.rawValue }
