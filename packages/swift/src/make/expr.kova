@@ -881,7 +881,7 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
     }
     if p.how == lang::HOW_ITEM {
         let whole: Val = m->link(n.a)
-        return m->part_number(whole, usize(p.decl))
+        return m->item(whole, n.a, usize(p.decl))
     }
     if p.how == lang::HOW_DYNAMIC {
         return m->dynamic_member(node, n.b, x, m->link(n.a))
@@ -1479,6 +1479,11 @@ fn (m: mut Maker)->repeated(node: u32) List<Val> {
 
 // `each x` in what is repeated: one part of the tuple that `x` is.
 fn (m: mut Maker)->one_of_each(node: u32) Val {
+    if m.w.types.kind(m.w.facts.at(node).type) == lang::Kd.Meta {
+        // `(each P).self`: a type, and the pack is set to the one that it is now.
+        let type: u32 = m->type_of_node(node)
+        return m->meta(m.w.types.at(type).a)
+    }
     let now: Each = m.each
     let pack: u32 = m.frames[m.at].pack
     m.frames[m.at].pack = now.whole

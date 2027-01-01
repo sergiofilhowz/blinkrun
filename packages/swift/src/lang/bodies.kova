@@ -1053,9 +1053,13 @@ fn (w: mut Program)->opened_blanks(meta: u32, node: u32) u32 {
     }
     var list: List<u32> = w.types.list_of(of).clone()
     var blanks = false
+    let g: usize = usize(w->generics_of(w.types.at(of).a))
     for i in 0..<list.len() {
         if list[i] == T_ERROR {
             list[i] = w->new_var(node)
+            if (w.decl(w.generics[g].all[i]).flags & D_PACK) != 0 {
+                w.s.many->push(w.types.at(list[i]).a)
+            }
             blanks = true
         } else if w.types.kind(list[i]) == Kd.Pack {
             var parts: List<u32> = w.types.list_of(list[i]).clone()

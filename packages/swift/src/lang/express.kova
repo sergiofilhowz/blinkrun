@@ -2864,7 +2864,7 @@ fn (w: mut Program)->blanked(builder: u32) u32 {
             continue
         }
         let one: Ty = w.types.at(list[i])
-        if one.kind != Kd.Pack {
+        if one.kind != Kd.Pack || w.open_repeat(list[i]) != 0 {
             list[i] = T_ERROR
             continue
         }

@@ -1352,6 +1352,12 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
         // `Self.B` where `Self == X`
         base = w->reduce(base, w->generics_of(at.ctx))
     }
+    if n.b != 0 {
+        let alias: u32 = w->alias_of_bound(base, n.a, at)
+        if alias != 0 {
+            return w->apply_name(node, alias, base, n.b, at)
+        }
+    }
     var found: u32 = w->type_in(base, n.a, at)
     let kind: Kd = w.types.kind(base)
     if found == T_ERROR && (kind == Kd.Param || kind == Kd.Member || kind == Kd.Opaque) {
@@ -1385,6 +1391,23 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
         return T_VOID
     }
     return w->apply_name(node, decl, base, n.b, at)
+}
+
+// `typealias Message<T>` of a protocol that a type which isn't known yet conforms to, for
+// `P.Message<Int>`; or 0.
+fn (w: mut Program)->alias_of_bound(base: u32, name: u32, at: Where) u32 {
+    match w.types.kind(base) {
+        Kd.Param, Kd.Member, Kd.Opaque => {}
+        _ => return 0
+    }
+    let bound: u32 = w->bound(base, w->generics_of(at.ctx))
+    for i in 0..<(usize(w.types.at(bound).count) / 2) {
+        let decl: u32 = w->nested_type(w.types.part(bound, 2 * i), name, at.file)
+        if decl != 0 && w.decl(decl).kind == Dk.Alias {
+            return decl
+        }
+    }
+    return 0
 }
 
 // The type `name` in the type `base`; `T_VOID` when it is a declaration of the type's own, still to
@@ -1537,6 +1560,10 @@ pub fn (w: mut Program)->alias_type(decl: u32) u32 {
     let open: u32 = w->open_alias(decl)
     if open != 0 {
         return w->own_type(open)
+    }
+    if w.field(w.node(d.node).c, AL_GENERICS) != 0 {
+        // So that its parameters have names
+        w->generics_of(decl)
     }
     w.decls[usize(decl)].state = S_BUSY
     let holes: bool = w.open_holes
