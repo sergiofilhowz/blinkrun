@@ -84,13 +84,34 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
             }
         }
     }
+    /// The same with the words that go with a number: each keeps the looks of its first letter.
+    private func bent(_ all: [Inline], _ with: String, _ l: Locale) -> [Inline] {
+        var counts: [Double?] = []
+        for one in pieces { switch one { case .own: break; case .value(_, let v): counts.append(v.count); case .text: counts.append(nil) } }
+        let changes = Grammar.bent(all.map { $0.text == nil ? $0.said : "\u{FFFC}" }.joined(), marked: with, in: (bundle ?? .main).tongue(l), counts)
+        guard !changes.isEmpty else { return all }
+        var out = all
+        for (r, word) in changes.reversed() {
+            var at = 0, given = false
+            for i in out.indices {
+                let n = out[i].text == nil ? all[i].said.count : 1, a = max(r.lowerBound, at), z = min(r.upperBound, at + n)
+                if a < z, out[i].text == nil {
+                    let s = out[i].said, from = s.index(s.startIndex, offsetBy: a - at), to = s.index(from, offsetBy: z - a)
+                    out[i].said.replaceSubrange(from..<to, with: given ? "" : word)
+                    given = true
+                }
+                at += n
+            }
+        }
+        return out
+    }
     func words(_ l: Locale) -> String { inlines(l).map { $0.text?.words ?? $0.said }.joined() }
 
     /// Words that look alike: 1 bold, 2 italic, 4 code, 8 struck out, added up. Or another text, as it is.
     struct Inline: Equatable { var said = "", look = 0, link: String?, text: Text? }
-    func inlines(_ l: Locale) -> [Inline] { Self.inlines(told(l), l) }
-    private static func inlines(_ all: [Piece], _ l: Locale) -> [Inline] {
-        let marks: Set<Character> = ["*", "_", "`", "~", "[", "\\"]
+    func inlines(_ l: Locale) -> [Inline] { inlines(told(l), l) }
+    private func inlines(_ all: [Piece], _ l: Locale) -> [Inline] {
+        let marks: Set<Character> = ["*", "_", "`", "~", "[", "\\", "^"]
         guard all.contains(where: { if case .own(let s) = $0 { s.contains(where: marks.contains) } else if case .text = $0 { true } else { false } }) else {
             return [Inline(said: all.map { switch $0 { case .own(let s): s; case .value(let mark, let v): v.said(mark, l); case .text: "" } }.joined())]
         }
@@ -109,6 +130,12 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
             if let last = out.last, last.text == nil, last.look == look, last.link == link { out[out.count - 1].said.append(letters[i].c) } else { out.append(Inline(said: String(letters[i].c), look: look, link: link)) }
         }
         func run(_ i: Int, _ to: Int) -> Int { var n = 0; while i + n < to, letters[i + n].live, letters[i + n].c == letters[i].c { n += 1 }; return n }
+        /// Where what was opened by a `[` before this ends.
+        func closing(_ from: Int, _ to: Int) -> Int? {
+            var deep = 1
+            for k in from..<max(from, to) where letters[k].live && letters[k - 1].c != "\\" { if letters[k].c == "[" { deep += 1 } else if letters[k].c == "]" { deep -= 1; if deep == 0 { return k } } }
+            return nil
+        }
         func read(_ from: Int, _ to: Int, _ look: Int, _ link: String?) {
             var i = from
             while i < to {
@@ -117,6 +144,17 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
                 if c == "\\", i + 1 < to, letters[i + 1].live, letters[i + 1].c.isPunctuation || letters[i + 1].c.isSymbol { put(i + 1, look, link); i += 2; continue }
                 if c == "`", let end = (i + 1..<to).first(where: { letters[$0].live && letters[$0].c == "`" }) { for k in i + 1..<end { put(k, look | 4, link) }; i = end + 1; continue }
                 if c == "[", let mid = (i + 1..<to).first(where: { letters[$0].live && letters[$0].c == "]" }), mid + 1 < to, letters[mid + 1].c == "(", let end = (mid + 2..<to).first(where: { letters[$0].c == ")" }) { read(i + 1, mid, look, String(letters[mid + 2..<end].map(\.c))); i = end + 1; continue }
+                // `^[3 cup](inflect: true)`: words that are told something of, which isn't shown.
+                if c == "^" {
+                    guard i + 1 < to, letters[i + 1].live, letters[i + 1].c == "[", let mid = closing(i + 2, to), mid + 1 < to, letters[mid + 1].c == "(", let end = (mid + 2..<to).first(where: { letters[$0].live && letters[$0].c == ")" }) else { put(i, look, link); i += 1; continue }
+                    let with = String(letters[mid + 2..<end].map(\.c)), before = out
+                    out = []
+                    read(i + 2, mid, look, link)
+                    let inner = bent(out, with, l)
+                    out = before + inner
+                    i = end + 1
+                    continue
+                }
                 if c == "*" || c == "_" || c == "~" {
                     let n = run(i, to), long = min(n, 2), next = i + n, word = i > from && (letters[i - 1].c.isLetter || letters[i - 1].c.isNumber)
                     // It opens before a word, and closes after one, with as many as opened it.

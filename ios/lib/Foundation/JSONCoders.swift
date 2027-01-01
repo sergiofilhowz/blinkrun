@@ -437,12 +437,13 @@ final class JSONObject {
 final class JSONWriting: Encoder {
     let options: JSONEncoder
     var trail: CodingTrail?, made: JSONPart?
-    /// Where what is made goes at once, for one that was given away.
+    /// Where what is made goes at once, for one that was given away; what is made for a part of it, `within` it, goes there with the whole.
     let place: ((JSONPart) -> Void)?
+    private var within = 0
     var codingPath: [any CodingKey] { CodingTrail.path(trail) }
     var userInfo: [CodingUserInfoKey: Any] { options.userInfo }
     init(_ options: JSONEncoder, _ trail: CodingTrail?, _ place: ((JSONPart) -> Void)? = nil) { (self.options, self.trail, self.place) = (options, trail, place) }
-    func put(_ p: JSONPart) { made = p; place?(p) }
+    func put(_ p: JSONPart) { made = p; if within == 0 { place?(p) } }
 
     func container<K: CodingKey>(keyedBy: K.Type) -> KeyedEncodingContainer<K> {
         let o: JSONObject
@@ -494,7 +495,8 @@ final class JSONWriting: Encoder {
     private func inside(_ trail: CodingTrail?, _ key: (any CodingKey)?, _ f: () throws -> Void) throws -> JSONPart? {
         let was = (self.trail, made)
         (self.trail, made) = (key.map { CodingTrail($0, trail) } ?? trail, nil)
-        defer { (self.trail, made) = was }
+        within += 1
+        defer { (self.trail, made) = was; within -= 1 }
         try f()
         return made
     }
