@@ -27,7 +27,7 @@ extension Node {
         var at = held?().map { b in b.canvas?.view.convert(b.frame, to: h.view) ?? b.frame } ?? reach(in: h.view)
         // One out of a bar comes from the glass that the button is on.
         let bar = boxes.first.flatMap { sequence(first: $0, next: \.over).lazy.compactMap { $0 as? ScreenBox }.first(where: { _ in true }) }, low = env.told("inBar") == ToolbarItemPlacement.Own.bottom
-        if let r = bar?.glass(under: CGPoint(x: at.midX, y: at.midY)) { at = r }
+        if let r = bar?.glass(under: CGPoint(x: at.midX, y: at.midY)) { at = r } else if held == nil { at.origin = CGPoint(x: (at.minX * 3).rounded() / 3, y: (at.minY * 3).rounded() / 3) }
         let own = me.growOther(nil, content, e), all = MenuReader.read(own)
         guard !all.isEmpty else { return own.end() }
         // What was chosen may still ask its views, after the menu is gone.

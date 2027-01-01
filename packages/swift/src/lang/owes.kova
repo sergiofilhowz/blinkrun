@@ -232,7 +232,12 @@ fn (w: mut Program)->keeps_above(who: Debtor, name: u32) bool {
 fn (w: mut Program)->owes(who: Debtor, protocol: u32, why: String) {
     let name: String = w.name_of(w.decl(protocol).name).clone()
     let type: String = w->show_type(who.type)
-    w->problem(w.decl(who.place).node, "`${type}` doesn't conform to `${name}`: ${why}")
+    let text: String = "type '${type}' does not conform to protocol '${name}': ${why}"
+    if w.decl(who.place).kind == Dk.Extension {
+        w->problem(w.decl(who.place).node, text)
+    } else {
+        w->problem_at_name(who.place, text)
+    }
 }
 
 // What is wrong with the answer to one requirement, if that isn't said where the answer is.
