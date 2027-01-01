@@ -74,6 +74,7 @@ do { _ = try await t2.value } catch { tell(error) }
 let t3 = Task { let (b, _) = try await plain.bytes(from: server.url("/lines")); for try await l in b.lines { print("  line", l); withUnsafeCurrentTask { $0!.cancel() } } }
 do { _ = try await t3.value } catch { tell(error) }
 print("all the tasks")
+while await !plain.allTasks.isEmpty { await breathe() }
 let x = plain.dataTask(with: server.url("/slow")), y = plain.downloadTask(with: server.url("/slow")), z = plain.uploadTask(with: URLRequest(url: server.url("/slow")), from: Data()); x.resume(); y.resume()
 try await Task.sleep(nanoseconds: 50_000_000)
 print(await plain.allTasks.count, await plain.tasks.0.count, await plain.tasks.1.count, await plain.tasks.2.count, x.taskIdentifier + 1 == y.taskIdentifier, y.taskIdentifier + 1 == z.taskIdentifier)

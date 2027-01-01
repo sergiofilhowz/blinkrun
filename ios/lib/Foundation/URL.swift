@@ -22,6 +22,12 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
     }
     /// One without any text, which some of Apple's own calls give
     @_spi(Modules) public static var nothing: URL { URL("", nil) }
+    /// What `NSURL` also takes: no text at all, and a `:` in the first name of a path.
+    fileprivate init?(loose text: String, _ base: URL?) {
+        if let u = URL(string: text, relativeTo: base) { self = u; return }
+        guard let (text, parts) = URLParts.read(text, encoding: true, colons: true) else { return nil }
+        held = Held(text, parts, base?.absoluteURL)
+    }
     public init?(string: String) { self.init(string: string, encodingInvalidCharacters: true) }
     public init?(string: String, encodingInvalidCharacters e: Bool) {
         guard !string.isEmpty, let (text, parts) = URLParts.read(string, encoding: e) else { return nil }
@@ -371,8 +377,8 @@ public struct URLComponents: Hashable, Codable, CustomStringConvertible, CustomD
 open class NSURL: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     let held: URL
     init(_ u: URL) { held = u }
-    public convenience init?(string: String) { guard let u = URL(string: string) else { return nil }; self.init(u) }
-    public convenience init?(string: String, relativeTo base: URL?) { guard let u = URL(string: string, relativeTo: base) else { return nil }; self.init(u) }
+    public convenience init?(string: String) { guard let u = URL(loose: string, nil) else { return nil }; self.init(u) }
+    public convenience init?(string: String, relativeTo base: URL?) { guard let u = URL(loose: string, base) else { return nil }; self.init(u) }
     public convenience init(fileURLWithPath path: String) { self.init(URL(fileURLWithPath: path)) }
     public convenience init(fileURLWithPath path: String, isDirectory: Bool) { self.init(URL(fileURLWithPath: path, isDirectory: isDirectory)) }
     public required init?(coder: NSCoder) {

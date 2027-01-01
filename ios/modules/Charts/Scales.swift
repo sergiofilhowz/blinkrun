@@ -60,12 +60,17 @@ enum LegendSaid { case usual, none, at(AnnotationPosition, Alignment?, CGFloat?,
 struct Said {
     var x = Way(), y = Way()
     struct Way {
-        var axis = AxisSaid.usual, titles: [Title] = [], scale = ScaleSaid()
+        /// Whether it is shown and what is in it are said apart, and neither forgets the other.
+        var shown = true, marks = AxisSaid.usual
+        var axis: AxisSaid { shown ? marks : .none }
+        var titles: [Title] = [], scale = ScaleSaid()
         var scrolls = false, seen: Double?, picks: [Picking] = [], begins: Datum?, at: Following?
         var style: ((ChartAxisContent) -> AnyView)?
     }
     var ink = ScaleSaid(), symbol = ScaleSaid(), size = ScaleSaid(), line = ScaleSaid(), angle = ScaleSaid()
-    var legend = LegendSaid.usual, plot: [(ChartPlotContent) -> AnyView] = []
+    var legendShown = true, legendSaid = LegendSaid.usual
+    var legend: LegendSaid { legendShown ? legendSaid : .none }
+    var plot: [(ChartPlotContent) -> AnyView] = []
     var under: [(Alignment, (ChartProxy) -> AnyView)] = [], over: [(Alignment, (ChartProxy) -> AnyView)] = []
     var turns: [Picking] = [], gesture: ((ChartProxy) -> AnyGesture<Void>)?, aims: (any ChartScrollTargetBehavior)?
 }
@@ -75,10 +80,10 @@ extension EnvironmentValues { var chart: Said { get { self[SaidKey.self] } set {
 extension View {
     nonisolated func chart(_ f: @escaping (inout Said) -> Void) -> some View { transformEnvironment(\.chart, transform: f) }
 
-    public nonisolated func chartXAxis(_ v: Visibility) -> some View { chart { $0.x.axis = v == .hidden ? .none : .usual } }
-    public nonisolated func chartYAxis(_ v: Visibility) -> some View { chart { $0.y.axis = v == .hidden ? .none : .usual } }
-    public nonisolated func chartXAxis<C: AxisContent>(@AxisContentBuilder content: () -> C) -> some View { let c = content(); return chart { $0.x.axis = .these([c]) } }
-    public nonisolated func chartYAxis<C: AxisContent>(@AxisContentBuilder content: () -> C) -> some View { let c = content(); return chart { $0.y.axis = .these([c]) } }
+    public nonisolated func chartXAxis(_ v: Visibility) -> some View { chart { $0.x.shown = v != .hidden } }
+    public nonisolated func chartYAxis(_ v: Visibility) -> some View { chart { $0.y.shown = v != .hidden } }
+    public nonisolated func chartXAxis<C: AxisContent>(@AxisContentBuilder content: () -> C) -> some View { let c = content(); return chart { $0.x.marks = .these([c]) } }
+    public nonisolated func chartYAxis<C: AxisContent>(@AxisContentBuilder content: () -> C) -> some View { let c = content(); return chart { $0.y.marks = .these([c]) } }
     public nonisolated func chartXAxisStyle<C: View>(@ViewBuilder content: @escaping (ChartAxisContent) -> C) -> some View { chart { $0.x.style = { AnyView(content($0)) } } }
     public nonisolated func chartYAxisStyle<C: View>(@ViewBuilder content: @escaping (ChartAxisContent) -> C) -> some View { chart { $0.y.style = { AnyView(content($0)) } } }
 
@@ -132,9 +137,9 @@ extension View {
     public nonisolated func chartSymbolSizeScale<V: Plottable>(_ all: KeyValuePairs<V, CGFloat>) -> some View { chart { $0.size = ScaleSaid(domain: _Domain(own: .these(all.map(\.key.datum))), all: all.map(\.value)) } }
     public nonisolated func chartSymbolSizeScale<V: Plottable>(mapping: @escaping (V) -> CGFloat) -> some View { chart { $0.size = ScaleSaid(of: { V($0).map(mapping) }) } }
 
-    public nonisolated func chartLegend(_ v: Visibility) -> some View { chart { $0.legend = v == .hidden ? .none : .usual } }
-    public nonisolated func chartLegend(position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil) -> some View { chart { $0.legend = .at(position, alignment, spacing, nil) } }
-    public nonisolated func chartLegend<C: View>(position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil, @ViewBuilder content: () -> C) -> some View { let v = AnyView(content()); return chart { $0.legend = .at(position, alignment, spacing, v) } }
+    public nonisolated func chartLegend(_ v: Visibility) -> some View { chart { $0.legendShown = v != .hidden } }
+    public nonisolated func chartLegend(position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil) -> some View { chart { $0.legendSaid = .at(position, alignment, spacing, nil) } }
+    public nonisolated func chartLegend<C: View>(position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil, @ViewBuilder content: () -> C) -> some View { let v = AnyView(content()); return chart { $0.legendSaid = .at(position, alignment, spacing, v) } }
 
     public nonisolated func chartPlotStyle<C: View>(@ViewBuilder content: @escaping (ChartPlotContent) -> C) -> some View { chart { $0.plot.append { AnyView(content($0)) } } }
     public nonisolated func chartBackground<V: View>(alignment: Alignment = .center, @ViewBuilder content: @escaping (ChartProxy) -> V) -> some View { chart { $0.under.append((alignment, { AnyView(content($0)) })) } }

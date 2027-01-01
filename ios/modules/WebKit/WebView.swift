@@ -303,6 +303,8 @@ struct Stand {
         case .state:
             let url = r.text(), title = r.text(), back = r.flag(), forward = r.flag(), theme = r.word(), origin = r.text()
             turns { s in (s.back, s.forward) = (back, forward) }
+            // The list of pages tells it once more, but later: who hears the title finds it there too.
+            if let i = backForwardList.currentItem, i.url.absoluteString == url, !title.isEmpty { i.title = title }
             turns { s in (s.url, s.title, s.theme, s.origin) = (url, title, theme, origin) }
         case .result: answers(&r)
         case .message: posts(&r)

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Metal
 
 /// What a filter takes, as the table says it.
 struct Taken {
@@ -116,6 +117,75 @@ open class CIKernel: NSObject, @unchecked Sendable {
 public final class CIColorKernel: CIKernel, @unchecked Sendable { public func apply(extent: CGRect, arguments: [Any]?) -> CIImage? { nil } }
 public final class CIBlendKernel: CIKernel, @unchecked Sendable { public func apply(foreground: CIImage, background: CIImage) -> CIImage? { nil } }
 public final class CIWarpKernel: CIKernel, @unchecked Sendable { public func apply(extent: CGRect, roiCallback: @escaping (Int32, CGRect) -> CGRect, image: CIImage, arguments: [Any]?) -> CIImage? { nil } }
+
+/// What a step that an app makes by itself is given, and where it puts what it makes.
+public protocol CIImageProcessorInput: AnyObject {
+    var region: CGRect { get }
+    var bytesPerRow: Int { get }
+    var format: CIFormat { get }
+    var baseAddress: UnsafeRawPointer { get }
+    var pixelBuffer: CVPixelBuffer? { get }
+    var metalTexture: (any MTLTexture)? { get }
+}
+public protocol CIImageProcessorOutput: AnyObject {
+    var region: CGRect { get }
+    var bytesPerRow: Int { get }
+    var format: CIFormat { get }
+    var baseAddress: UnsafeMutableRawPointer { get }
+    var pixelBuffer: CVPixelBuffer? { get }
+    var metalTexture: (any MTLTexture)? { get }
+    var metalCommandBuffer: (any MTLCommandBuffer)? { get }
+}
+private class Memory {
+    let region: CGRect, bytesPerRow: Int, format: CIFormat, room: UnsafeMutableRawPointer
+    init(_ b: Box, _ f: CIFormat) { (region, format, bytesPerRow) = (b.rect, f, b.width * Memory.size(f)); room = .allocate(byteCount: max(1, bytesPerRow * b.height), alignment: 16); room.initializeMemory(as: UInt8.self, repeating: 0, count: max(1, bytesPerRow * b.height)) }
+    deinit { room.deallocate() }
+    static func size(_ f: CIFormat) -> Int { switch f { case .RGBAf: 16; case .RGBAh: 8; case .RGBA8, .BGRA8: 4; default: unready("px of the format \(f.rawValue) in a step that an app makes by itself") } }
+    var pixelBuffer: CVPixelBuffer? { nil }
+    var metalTexture: (any MTLTexture)? { nil }
+    var count: Int { Int(region.width) * Int(region.height) }
+    /// The px of a place, counted in rows from the top down.
+    subscript(i: Int) -> Four {
+        get {
+            let at = room + i * Memory.size(format)
+            if format == .RGBAf { return at.loadUnaligned(as: Four.self) }
+            if format == .RGBAh { let p = at.assumingMemoryBound(to: Float16.self); return Four(Float(p[0]), Float(p[1]), Float(p[2]), Float(p[3])) }
+            let p = at.assumingMemoryBound(to: UInt8.self), v = Four(Float(p[0]), Float(p[1]), Float(p[2]), Float(p[3])) / 255
+            return format == .BGRA8 ? Four(v.z, v.y, v.x, v.w) : v
+        }
+        set(c) {
+            let at = room + i * Memory.size(format)
+            if format == .RGBAf { at.storeBytes(of: c, as: Four.self); return }
+            if format == .RGBAh { let p = at.assumingMemoryBound(to: Float16.self); (p[0], p[1], p[2], p[3]) = (Float16(c.x), Float16(c.y), Float16(c.z), Float16(c.w)); return }
+            let p = at.assumingMemoryBound(to: UInt8.self), v = pointwiseMin(Four(repeating: 255), pointwiseMax(Four(), (c * 255).rounded(.toNearestOrAwayFromZero))), (r, b) = format == .BGRA8 ? (2, 0) : (0, 2)
+            (p[r], p[1], p[b], p[3]) = (UInt8(v.x), UInt8(v.y), UInt8(v.z), UInt8(v.w))
+        }
+    }
+}
+private final class Input: Memory, CIImageProcessorInput { var baseAddress: UnsafeRawPointer { UnsafeRawPointer(room) } }
+private final class Output: Memory, CIImageProcessorOutput { var baseAddress: UnsafeMutableRawPointer { room }; var metalCommandBuffer: (any MTLCommandBuffer)? { nil } }
+open class CIImageProcessorKernel: NSObject {
+    open class func process(with inputs: [any CIImageProcessorInput]?, arguments: [String: Any]?, output: any CIImageProcessorOutput) throws {}
+    open class func roi(forInput i: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect { outputRect }
+    open class func formatForInput(at i: Int32) -> CIFormat { .RGBAh }
+    open class var outputFormat: CIFormat { .RGBAh }
+    open class var outputIsOpaque: Bool { false }
+    open class var synchronizeInputs: Bool { true }
+    open class func apply(withExtent r: CGRect, inputs: [CIImage]?, arguments: [String: Any]?) throws -> CIImage {
+        let all = inputs ?? [], out = Box(r)
+        return CIImage(out, all) { b, k in
+            let given = all.enumerated().map { i, one in
+                let want = Box(roi(forInput: Int32(i), arguments: arguments, outputRect: b.rect)), p = k.paint(one, want), m = Input(want, formatForInput(at: Int32(i)))
+                for at in 0..<m.count { m[at] = p.row(want.y1 - 1 - at / want.width)[at % want.width] }
+                return m
+            }
+            let o = Output(b, outputFormat), p = Piece(b)
+            try? process(with: given, arguments: arguments, output: o)
+            for at in 0..<o.count { var c = o[at]; if outputIsOpaque { c.w = 1 }; p.row(b.y1 - 1 - at / b.width)[at % b.width] = c }
+            return p
+        }
+    }
+}
 
 public let CIDetectorTypeFace = "CIDetectorTypeFace", CIDetectorTypeRectangle = "CIDetectorTypeRectangle", CIDetectorTypeQRCode = "CIDetectorTypeQRCode", CIDetectorTypeText = "CIDetectorTypeText"
 public let CIDetectorAccuracy = "CIDetectorAccuracy", CIDetectorAccuracyLow = "CIDetectorAccuracyLow", CIDetectorAccuracyHigh = "CIDetectorAccuracyHigh", CIDetectorTracking = "CIDetectorTracking", CIDetectorMinFeatureSize = "CIDetectorMinFeatureSize", CIDetectorSmile = "CIDetectorSmile", CIDetectorEyeBlink = "CIDetectorEyeBlink", CIDetectorImageOrientation = "CIDetectorImageOrientation", CIDetectorAspectRatio = "CIDetectorAspectRatio", CIDetectorFocalLength = "CIDetectorFocalLength", CIDetectorMaxFeatureCount = "CIDetectorMaxFeatureCount", CIDetectorNumberOfAngles = "CIDetectorNumberOfAngles", CIDetectorReturnSubFeatures = "CIDetectorReturnSubFeatures"

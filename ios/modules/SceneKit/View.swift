@@ -212,6 +212,7 @@ extension SCNNode {
     public required init?(coder: NSCoder) { super.init(coder: coder); start() }
     private func start() {
         stage.owner = self
+        backgroundColor = .white
         Clock.views.append { [weak self] in MainActor.assumeIsolated { self?.wake() } }
     }
     deinit { MainActor.assumeIsolated { link?.invalidate() } }
@@ -222,7 +223,7 @@ extension SCNNode {
     open var autoenablesDefaultLighting: Bool { get { stage.lightsUp } set { stage.lightsUp = newValue; wake() } }
     open var isPlaying: Bool { get { stage.isPlaying } set { stage.isPlaying = newValue; wake() } }
     open var sceneTime: TimeInterval { get { stage.clock } set { stage.clock = newValue; wake() } }
-    open var loops = true { didSet { wake() } }; open var rendersContinuously = false { didSet { wake() } }; open var preferredFramesPerSecond = 60 { didSet { wake() } }
+    open var loops = true { didSet { wake() } }; open var rendersContinuously = false { didSet { wake() } }; open var preferredFramesPerSecond = 0 { didSet { wake() } }
     open var antialiasingMode = SCNAntialiasingMode.none { didSet { wake() } }; open var isJitteringEnabled = false { didSet { wake() } }; open var isTemporalAntialiasingEnabled = false { didSet { wake() } }
     open var usesReverseZ = true { didSet { wake() } }
     open var allowsCameraControl = false { didSet { hands() } }

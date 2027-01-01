@@ -51,20 +51,21 @@ struct SymbolCall: Equatable, @unchecked Sendable {
 }
 extension LeafNode where V == Image {
     /// Sets going and ends what is asked for now and wasn't before. What a symbol is to be like when it is first seen needs no way there.
-    func move(_ was: EnvironmentValues?, _ e: EnvironmentValues) {
+    func move(_ was: EnvironmentValues?, _ e: EnvironmentValues, _ name: String?) {
         let new = e.told["symbolEffect"] ?? [], old = was.map { $0.told["symbolEffect"] ?? [] }
         if new.isEmpty, old?.isEmpty != false { return }
         if old.map({ $0.count != new.count }) ?? true { moving = nil }
-        let first = moving == nil, m = moving ?? SymbolMoving(), still = host?.isStill == true
+        let first = moving == nil, m = moving ?? SymbolMoving(), still = host?.isStill(for: self) == true
         moving = m
+        m.name = name.map(e.varied)
         for (i, v) in new.enumerated() {
             guard let c = v as? SymbolCall else { continue }
             let before = first ? nil : old?[i] as? SymbolCall
-            guard let on = c.isOn else { if let b = before?.value, let v = c.value, !equals(b, v) { m.begin(c.effect, c.options, held: false, still: still) }; continue }
+            guard let on = c.isOn else { if let b = before?.value, let v = c.value, !equals(b, v) { m.begin(c.effect, c.options, lasts: false, still: still) }; continue }
             guard on != (before?.isOn ?? false) else { continue }
             // One that is to appear isn't there while that is on.
             let appears = c.effect.name == "appear", e = appears ? SymbolEffectConfiguration.gone : c.effect
-            if on { m.begin(e, c.options, held: true, still: still || first && e.rest != .none) } else { m.end(e, as: appears ? (c.effect, c.options) : nil, still: still) }
+            if on { m.begin(e, c.options, lasts: true, still: still || first && e.rest != .none) } else { m.end(e, as: appears ? (c.effect, c.options) : nil, still: still) }
         }
     }
 }

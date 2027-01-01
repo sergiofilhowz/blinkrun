@@ -105,6 +105,24 @@ pub fn scalars(at: u64, count: u64, pairs: bool) u64 {
 }
 
 #c(never_blocks)
+pub fn address_of(bytes: []u8) u64 {
+    if bytes.len() == 0 {
+        return 0
+    }
+    return c::sw_address(ptr::of(bytes[0]))
+}
+
+#c(never_blocks)
+pub fn page_size() u64 {
+    return c::sw_page_size()
+}
+
+#c(never_blocks)
+pub fn lay_own(to: u64, from: u64, bytes: u64) {
+    c::sw_lay_own(to, from, bytes)
+}
+
+#c(never_blocks)
 pub fn put(to: u64, bytes: []u8) {
     if bytes.len() > 0 {
         c::sw_put(to, ptr::of(bytes[0]), u64(bytes.len()))

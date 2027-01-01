@@ -465,13 +465,13 @@ fn (m: mut Maker)->actor_bound(decl: u32) u32 {
 }
 
 fn (m: mut Maker)->actor_in(v: Val) u32 {
-    if !m.is_class(v.type) {
+    if !m->is_object(v.type) {
         return 0
     }
     return m->loaded(v).v[0]
 }
 
-fn (m: mut Maker)->shared_actor(type: u32) u32 {
+pub fn (m: mut Maker)->shared_actor(type: u32) u32 {
     let shared: u32 = m.w->member_named(type, lang::W_SHARED)
     if shared == 0 || (m.w.decl(shared).flags & lang::D_COMPUTED) != 0 {
         return 0
@@ -496,7 +496,7 @@ fn (m: mut Maker)->actor_called(decl: u32, self: Val, args: []Val) u32 {
 }
 
 // Goes to an actor, unless it is there: one stack is in it at a time.
-fn (m: mut Maker)->go_to_actor(actor: u32, name: u32) {
+pub fn (m: mut Maker)->go_to_actor(actor: u32, name: u32) {
     let there: u32 = m.c->label()
     let away: u32 = m.c->label()
     let now: u32 = m.c->load(code::AS_64, m.c->number(i64(m.actor_at)), 0)

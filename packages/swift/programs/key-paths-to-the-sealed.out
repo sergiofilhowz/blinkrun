@@ -1,0 +1,10 @@
+struct writable writable writable writable read writable writable writable writable writable
+class reference reference reference reference read reference reference reference reference reference read read
+final reference reference reference reference reference
+wrapped writable writable
+generic ["writable", "read", "writable"] ["writable", "read", "writable"]
+others read read writable writable writable writable writable writable read writable read writable writable reference read reference read
+9
+9
+ReferenceWritableKeyPath<Kept, Int> WritableKeyPath<Box, Int> WritableKeyPath<Box, Int> KeyPath<Kept, Int>
+exit 0

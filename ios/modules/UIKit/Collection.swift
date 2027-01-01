@@ -40,7 +40,7 @@ import CoreGraphics
     private(set) weak var told: (any UICollectionViewDelegate)?
     private var sourceSays = Says(nil), toldSays = Says(nil)
     open var dataSource: (any UICollectionViewDataSource)? { get { source } set { source = newValue; sourceSays = Says(newValue); if window != nil || counts != nil { reloadData() } } }
-    open override var delegate: (any UICollectionViewDelegate)? { get { told } set { told = newValue; toldSays = Says(newValue); super.delegate = newValue; if plan is UICollectionViewFlowLayout { plan.invalidateLayout() } } }
+    open override var delegate: (any UICollectionViewDelegate)? { get { told } set { told = newValue; toldSays = Says(newValue); super.delegate = newValue; if hasMenu { _ = menus }; if plan is UICollectionViewFlowLayout { plan.invalidateLayout() } } }
     open weak var prefetchDataSource: (any UICollectionViewDataSourcePrefetching)?
     open var isPrefetchingEnabled = true, remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, selfSizingInvalidation = SelfSizingInvalidation.enabled, reorderingCadence = ReorderingCadence.immediate
     open weak var dragDelegate: (any UICollectionViewDragDelegate)? { didSet { docks() } }
@@ -468,6 +468,7 @@ import CoreGraphics
     private var down: IndexPath?, isLit = false, waits: Timer?
     private(set) var sides: Asides?, carrier: Carrier?
     private lazy var menus = RowMenus(self)
+    private var hasMenu: Bool { toldSays.has("collectionView:contextMenuConfigurationForItemsAt:point:") || toldSays.has("collectionView:contextMenuConfigurationForItemAt:point:") }
     open override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? {
         let v = super.hitTest(p, with: e)
         // While the buttons of a row are out, a finger elsewhere only puts them back.
@@ -481,7 +482,7 @@ import CoreGraphics
         guard let p = t.first?.location(in: self) else { return }
         if let a = sides?.open { shuts = a; return }
         guard let i = indexPathForItem(at: p), cell(i) != nil else { return super.touchesBegan(t, with: e) }
-        let t = t.first!, hasMenu = toldSays.has("collectionView:contextMenuConfigurationForItemsAt:point:") || toldSays.has("collectionView:contextMenuConfigurationForItemAt:point:")
+        let t = t.first!, hasMenu = hasMenu
         guard picks || hasMenu else { return }
         down = i
         waits?.invalidate()
@@ -990,6 +991,7 @@ extension UICollectionView: Menued {
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { delegate?.collectionView(self, contextMenuConfigurationForItemsAt: [i], point: p) ?? delegate?.collectionView(self, contextMenuConfigurationForItemAt: i, point: p) }
     func rowsLetGo() { touchesCancelled([], with: nil) }
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, highlightPreviewForItemAt: i) }
+    func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.collectionView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.collectionView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.collectionView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { guard sides?.open == nil, let c = cellForItem(at: i) as? UICollectionViewListCell, c.handlePlace?.contains(convert(p, to: c)) == true else { return false }; return canMove(i) }
     func rowGoal(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath {

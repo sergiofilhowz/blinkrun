@@ -23,8 +23,10 @@ extension Symbol {
             }
         }
         // What a value does is known of each of the system's; a part may have steps that the whole has not.
-        if own == nil, let value { if facts.value != .steps { for i in all.indices { all[i].from = nil } }; if facts.value == .line, draws != false { all = Self.drawn(all, value) } }
-        if let moving, !moving.isEmpty { guard let m = Self.moved(all, r.size, moving) else { return }; all = m }
+        let moves = moving?.isEmpty == false
+        if own == nil, value != nil || moves, facts.value != .steps { for i in all.indices { all[i].from = nil } }
+        if own == nil, let value, facts.value == .line, draws != false { all = Self.drawn(all, value) }
+        if let moving, moves { guard let m = Self.moved(all, r.size, look.size, moving, name, turned: turned && turns) else { return }; all = m }
         list.save()
         if turned, turns { list.mirror(in: r) }
         list.transform(CGAffineTransform(translationX: r.minX, y: r.minY))
@@ -35,7 +37,7 @@ extension Symbol {
     private static func drawn(_ all: [SymbolPiece], _ value: CGFloat) -> [SymbolPiece] {
         let lines = all.indices.filter { all[$0].cut == .no && !all[$0].filled && all[$0].line > 0 }
         func box(_ i: Int) -> CGRect { all[i].path.boundingBoxOfPath }
-        func isRing(_ i: Int) -> Bool { let b = box(i); return all[i].path.isClosed && b.width > 0 && abs(b.width - b.height) < 0.02 * b.width && all[i].path.steps.allSatisfy { if case .line = $0 { false } else { true } } }
+        func isRing(_ i: Int) -> Bool { all[i].path.isRound }
         // The quicksilver stands in something round.
         func isColumn(_ i: Int) -> Bool { let b = box(i); return b.width == 0 && b.height > 0 && all.contains { let c = $0.path.boundingBoxOfPath; return $0.filled && $0.path.isClosed && $0.cut == .no && hypot(c.midX - b.midX, c.midY - b.maxY) < all[i].line } }
         guard let i = lines.first(where: isRing) ?? lines.first(where: isColumn) ?? lines.max(by: { box($0).width + box($0).height < box($1).width + box($1).height }) else { return all }
@@ -49,35 +51,63 @@ extension Symbol {
         out.insert(part, at: i + 1)
         return out
     }
-    /// Which layer each part of it is of: what is of one rank, and of one step, moves together, and a badge with the ring that is free around it.
-    private static func layers(_ all: [SymbolPiece]) -> (of: [Int], count: Int) {
-        struct Name: Hashable { let rank: Int, from: CGFloat?, mark: Bool }
-        var seen: [Name] = [], of = [Int](repeating: 0, count: all.count), rings: [Int] = []
+    /// How many steps of a variable value it has: 1 where that does something else, or nothing.
+    @_spi(Modules) @MainActor public var steps: Int {
+        guard own != nil || facts.value == .steps else { return 1 }
+        let l = Look(size: 100), s = size(l)
+        return max(1, Set((own.map { $0.pieces(size: s, look: l, mode: .monochrome, turned: false) } ?? pieces(size: s, look: l)).compactMap(\.from)).count)
+    }
+    /// What is of one rank, and of one step, moves together, and a badge with the ring that is free around it. What stands in front begins, and of the steps the last one.
+    private static func layers(_ all: [SymbolPiece], _ size: CGFloat) -> SymbolLayers {
+        struct Name: Hashable { let rank: Int, from: CGFloat? }
+        var seen: [Name] = [], rings: [Int] = [], out = SymbolLayers()
+        out.of = [Int](repeating: 0, count: all.count)
         for i in all.indices {
             let p = all[i]
             if p.cut == .always { rings.append(i); continue }
             // A sign in something full goes with that.
-            if p.cut != .no, i > 0 { of[i] = of[i - 1]; continue }
-            let n = Name(rank: p.rank, from: p.from, mark: false)
-            of[i] = seen.firstIndex(of: n) ?? { seen.append(n); return seen.count - 1 }()
-            for r in rings { of[r] = of[i] }
+            if p.cut != .no, i > 0 { out.of[i] = out.of[i - 1]; continue }
+            let n = Name(rank: p.rank, from: p.from)
+            out.of[i] = seen.firstIndex(of: n) ?? { seen.append(n); out.long.append(0); return seen.count - 1 }()
+            if draws(p) { out.long[out.of[i]] = max(out.long[out.of[i]], p.path.writes / (p.from == nil ? 1 : 2) / size) }
+            for r in rings { out.of[r] = out.of[i] }
             rings = []
         }
-        return (of, max(1, seen.count))
+        if seen.isEmpty { seen = [Name(rank: 0, from: nil)]; out.long = [0] }
+        // One that is made of more than lines and dots isn't written.
+        if all.contains(where: { $0.cut == .no && !draws($0) && max($0.box.width, $0.box.height) > 0.4 * size }) { out.long = out.long.map { _ in 0 } }
+        let steps = Set(seen.compactMap(\.from)).sorted()
+        out.step = seen.map { $0.from.flatMap { steps.firstIndex(of: $0) } }
+        out.place = seen.map { n in seen.count { $0.rank < n.rank || $0.rank == n.rank && ($0.from ?? -1) > (n.from ?? -1) } }
+        return out
     }
-    /// What its moves make of it at this moment: nil if nothing of it is there.
-    @MainActor private static func moved(_ all: [SymbolPiece], _ s: CGSize, _ moving: SymbolMoving) -> [SymbolPiece]? {
-        let (of, count) = layers(all), poses = (0..<count).map { moving.pose($0, of: count) }, c = CGPoint(x: s.width / 2, y: s.height / 2)
+    /// What can be seen being written: an open line, or a ring. All else just comes.
+    private static func draws(_ p: SymbolPiece) -> Bool { p.line > 0 && !p.filled && (!p.path.isClosed || p.path.isRound) }
+    /// What its moves make of it at this moment: nil if nothing of it is there. What is mirrored afterwards goes the other way here, so that left stays left.
+    @MainActor private static func moved(_ all: [SymbolPiece], _ s: CGSize, _ size: CGFloat, _ moving: SymbolMoving, _ name: String, turned: Bool) -> [SymbolPiece]? {
+        let l = layers(all, size), front = all.lastIndex { $0.cut == .always } ?? all.count, side: CGFloat = turned ? -1 : 1
+        // It turns and grows about the middle of what is drawn, which isn't that of its room.
+        let ink = all.reduce(CGRect.null) { $1.cut == .no ? $0.union($1.box) : $0 }, c = ink.isNull ? CGPoint(x: s.width / 2, y: s.height / 2) : CGPoint(x: ink.midX, y: ink.midY)
+        // A badge gets smaller about its own middle, and then goes with all of it.
+        let badge = front < all.count ? all[front].box : .zero
+        func poses(_ f: Bool) -> [SymbolPose?] { l.place.indices.map { moving.pose($0, l, of: name, front: f) } }
+        let back = poses(false), ahead = front < all.count ? poses(true) : back
         var out: [SymbolPiece] = []
         for i in all.indices {
-            guard let q = poses[of[i]], q.share > 0 || all[i].cut != .no, q.scale > 0.001 else { continue }
+            guard let q = (i >= front ? ahead : back)[l.of[i]], q.share > 0 || all[i].cut != .no, q.scale > 0.001 else { continue }
             var p = all[i]
             if q.scale != 1 || q.turn != 0 || q.move != .zero {
-                var t = CGAffineTransform(translationX: c.x + q.move.x * s.width, y: c.y + q.move.y * s.height).rotated(by: q.turn).scaledBy(x: q.scale, y: q.scale).translatedBy(x: -c.x, y: -c.y)
+                var t = CGAffineTransform(translationX: c.x + side * q.move.x * size, y: c.y + q.move.y * size).rotated(by: side * q.turn).scaledBy(x: q.scale, y: q.scale).translatedBy(x: -c.x, y: -c.y)
+                if i >= front, let own = back[l.of[i]], own.scale != q.scale { let k = q.scale / own.scale; t = CGAffineTransform(scaleX: own.scale, y: own.scale).translatedBy(x: c.x / own.scale - c.x, y: c.y / own.scale - c.y); t = CGAffineTransform(translationX: badge.midX, y: badge.midY).scaledBy(x: k, y: k).translatedBy(x: -badge.midX, y: -badge.midY).concatenating(t) }
                 p.path = p.path.copy(using: &t) ?? p.path
                 p.line *= q.scale
             }
-            if let l = q.line, !p.filled, p.line > 0 { if l.to <= l.from { continue }; p.path = p.path.part(from: l.from, to: l.to) }
+            if let k = q.line {
+                if draws(p), l.long[l.of[i]] > 0 || i >= front {
+                    guard k.to > k.from else { continue }
+                    p.path = p.path.written(k.from, k.to, isWave: p.from != nil, line: p.line)
+                } else if p.cut == .no { p.share *= k.rest } else if k.rest <= 0 { continue }
+            }
             if p.cut == .no { p.share *= q.share }
             out.append(p)
         }

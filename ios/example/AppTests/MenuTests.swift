@@ -96,6 +96,16 @@ import XCTest
         XCTAssertEqual(Asked.tree().filter { $0.kind == .scrollView }.count, 1)
         XCTAssertEqual(find(.image, "remove")?.width, 12.67)
     }
+    func testAClassOfItemsSaysItItself() {
+        final class Named: UIBarButtonItem { override var accessibilityLabel: String? { get { "By itself" } set {} } }
+        let bar = UINavigationBar(frame: CGRect(x: 0, y: 60, width: 402, height: 44)), item = UINavigationItem(title: "Here")
+        item.rightBarButtonItem = Named(title: "Words", style: .plain, target: nil, action: nil)
+        bar.items = [item]
+        window.rootViewController!.view.addSubview(bar)
+        window.layoutIfNeeded()
+        XCTAssertNotNil(find(.button, "By itself"))
+        XCTAssertNil(find(.button, "Words"))
+    }
     func testWhatIsChosenHappensOnce() async {
         var said: [String] = []
         await open(UIMenu(children: [act("One") { said.append("one") }, act("Two") { said.append("two") }]), at: CGRect(x: 100, y: 300, width: 120, height: 44))

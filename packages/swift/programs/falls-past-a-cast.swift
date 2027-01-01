@@ -20,6 +20,6 @@ func falls() {
   print(say(nil as Any? as Any), say(NSNull()), say(3))
   for e in [E.a(1), .b(2), .c("x"), .d] { switch e { case .a(let x): print("a", x); fallthrough; case .b(let x): print("b", x); fallthrough; default: print("rest") } }
   for f in [F.k(K(1)), .l(K(2)), .none] { switch f { case .k(let k): print("k", k.n); fallthrough; case .l(let k): print("l", k.n); case .none: print("none") } } 
-  switch K(3) as Any { case is Int: print("int"); case is K: print("K"); fallthrough; case is String: print("s"); default: print("no") }
+  switch NSObject() as Any { case is Int: print("int"); case is NSObject: print("K"); fallthrough; case is String: print("s"); default: print("no") }
 }
 falls()
