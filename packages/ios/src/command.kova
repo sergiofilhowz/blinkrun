@@ -10,6 +10,9 @@ const HELP: String = """
     Compiles an iPhone app's Swift, runs it and its tests on Linux: no Mac, no Xcode, nothing of Apple's.
     The project is a .xcodeproj or the folder that has one (default: this folder).
 
+    Its packages are fetched from their public repositories the first time, which needs no git, and stay in
+    ~/.cache/blinkrun. BLINKRUN_IOS_PACKAGES=<folder> names a folder that has them instead.
+
     Commands:
       test [project] [Class[/test]…]   run the unit tests, some at a time in processes of their own
       check [project] [Module…]        check the types of every line, without running any
@@ -150,6 +153,10 @@ pub fn run_ios(args: []String, io: std::Io) u8 {
     let code: u8!Failure = run_command(args, io)
     if code.error != null {
         stderr::print("${code.error}\n", io)
+        // As a program of Swift's ends that asks for what isn't written yet
+        if code.error.message.starts_with("not ready: ") {
+            return 86
+        }
         return 2
     }
     return code

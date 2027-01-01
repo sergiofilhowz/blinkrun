@@ -1,0 +1,236 @@
+import net
+import net::headers
+import net::http1
+import net::serve
+import net::url
+import std
+import std::fs
+import std::net as sockets
+import std::testing
+
+// The answers of `testdata` are those that git's own server gave: tools/record.sh.
+
+fn recorded(name: String, io: std::Io) List<u8>!std::IoError {
+    var file: fs::FileReader = try fs::FileReader.open("testdata/${name}", io)
+    let text: String = try file->read_all(1 << 20, io)
+    return List<u8>.from(text.bytes().clone())
+}
+
+fn server(listener: mut sockets::Listener, done: std::Stop, io: std::Io) {
+    let io_open: std::Io = io.until(done)
+    taskgroup (io_open) {
+        for {
+            let conn: sockets::Connection!std::IoError = listener->accept(io_open)
+            if conn.error != null {
+                return
+            }
+            spawn serve_one(own conn, io_open)
+        }
+    }
+}
+
+fn serve_one(conn: own sockets::Connection, io: std::Io) {
+    if answer(own conn, io).error != null {}
+}
+
+fn answer(conn: own sockets::Connection, io: std::Io) !std::IoError {
+    var c: serve::Conn = serve::Conn.over(own conn)
+    let ids: String = String.from(try recorded("ids", io))
+    for {
+        let head: ?http1::RequestHead = try c->next(io)
+        if head == null {
+            return
+        }
+        let words: String = String.from(try c->read_all(1 << 20, io))
+        var h: headers::Headers = headers::Headers.new()
+        if head.target.starts_with("/old/") {
+            h->add("Location", head.target.replace_all("/old/", "/new/"))
+            try c->respond(301, h, "", io)
+        } else if head.target.starts_with("/private/") {
+            try c->respond(401, h, "", io)
+        } else if head.target.starts_with("/page/") {
+            h->add("Content-Type", "text/html")
+            try c->respond(200, h, "<html>", io)
+        } else if head.target.ends_with("/info/refs?service=git-upload-pack") {
+            testing::expect((head.headers.first("git-protocol") ?? "") == "version=2")
+            h->add("Content-Type", "application/x-git-upload-pack-advertisement")
+            try c->respond(200, h, try recorded("greeting", io), io)
+        } else if words.contains("command=ls-refs") {
+            try c->respond(200, h, try recorded("refs", io), io)
+        } else if words.contains("want ${ids[..<40]}") {
+            try c->respond(200, h, try recorded("whole", io), io)
+        } else if words.contains("want ${ids[41..<81]}") {
+            // Where .gitmodules says that it is, from the folder that the first has moved to
+            testing::expect(head.target == "/new/part.git/git-upload-pack")
+            try c->respond(200, h, try recorded("part", io), io)
+        } else if words.contains("want ${"ab".repeat(20)}") {
+            var damaged: List<u8> = try recorded("whole", io)
+            damaged[5000] ^= 1
+            try c->respond(200, h, damaged, io)
+        } else {
+            try c->respond(200, h, try recorded("none", io), io)
+        }
+    }
+}
+
+fn text_of(path: String, io: std::Io) String {
+    var file: fs::FileReader!std::IoError = fs::FileReader.open(path, io)
+    if file.error != null {
+        return "${file.error}"
+    }
+    let text: String!std::IoError = file->read_all(1 << 20, io)
+    if text.error != null {
+        return "${text.error}"
+    }
+    return text
+}
+
+fn mode_of(path: String, io: std::Io) u32 {
+    let found: ?fs::Stat!std::IoError = fs::stat(path, io)
+    if found.error != null || found == null {
+        return 0
+    }
+    return found.mode
+}
+
+fn count_in(folder: String, io: std::Io) usize {
+    let found: ?List<fs::DirEntry>!std::IoError = fs::readdir(folder, io)
+    if found.error != null || found == null {
+        return 0
+    }
+    return found.len()
+}
+
+test "a state of a repository comes whole, with the one that lies in it" (io: std::Io) {
+    var listener: sockets::Listener = try sockets::Listener.open("127.0.0.1:0", io)
+    let at: String = "http://127.0.0.1:${listener.port()}"
+    let done = std::Stop.new()
+    let folder: String = try fs::mkdtemp(io)
+    let ids: String = String.from(try recorded("ids", io))
+    taskgroup (io) {
+        spawn server(mut listener, done, io)
+        let pool: net::Pool = net::Pool.new()
+        var r: Remote = try Remote.open("${at}/old/whole.git", pool, io)
+
+        let refs: List<Ref> = try r->refs(["refs/tags/"], pool, io)
+        testing::expect(refs.len() == 3)
+        testing::expect(refs[1].name == "refs/tags/1.0.0")
+        testing::expect(refs[1].revision == ids[..<40])
+
+        let cost: Cost = try r->check_out(ids[..<40], "${folder}/a", pool, io)
+        testing::expect(cost.files == 11)
+        let a: String = "${folder}/a"
+        testing::expect(text_of("${a}/Sources/Whole/a.swift", io) == "hello\n")
+        testing::expect(text_of("${a}/Sources/Whole/deep/same.swift", io) == "hello\n")
+        testing::expect(text_of("${a}/Sources/Whole/empty", io) == "")
+        testing::expect(text_of("${a}/Sources/Whole/um café.txt", io) == "um café\n")
+        // One of these two is made from the other.
+        let long: String = text_of("${a}/Sources/Whole/long.txt", io)
+        let longer: String = text_of("${a}/Sources/Whole/longer.txt", io)
+        testing::expect(long.len() == 18893)
+        testing::expect(longer.replace_all("changed\n", "") == long)
+        testing::expect(text_of("${a}/Parts/part/src/part.c", io).starts_with("int part"))
+        testing::expect(
+            ((try fs::readlink("${a}/Tools/link", io)) ?? "") == "../Sources/Whole/a.swift",
+        )
+        testing::expect(mode_of("${a}/Tools/run.sh", io) == 0o555)
+        testing::expect(mode_of("${a}/Package.swift", io) == 0o444)
+        // Nothing else is left behind.
+        testing::expect(count_in(folder, io) == 1)
+
+        let none: Cost!GitError = r->check_out("cd".repeat(20), "${folder}/b", pool, io)
+        testing::expect(none.error == GitError.NoRevision)
+        let damaged: Cost!GitError = r->check_out("ab".repeat(20), "${folder}/b", pool, io)
+        testing::expect(damaged.error != null)
+        testing::expect(count_in(folder, io) == 1)
+
+        let private: Remote!GitError = Remote.open("${at}/private/a", pool, io)
+        testing::expect(private.error == GitError.Private)
+        let page: Remote!GitError = Remote.open("${at}/page/a", pool, io)
+        testing::expect(page.error == GitError.NotGit)
+        done.request()
+    }
+    try fs::remove_tree(folder, io)
+}
+
+test "an object may be made from one that comes later" (io: std::Io) {
+    let folder: String = try fs::mkdtemp(io)
+    let all: List<u8> = try recorded("late", io)
+    let size: usize = all.len() - 20
+    var p: Pack = Pack.new(folder)
+    // A byte at a time: nothing may take for granted that what it reads is there.
+    for i in 0..<size {
+        try p->push(all[i..<(i + 1)], io)
+    }
+    testing::expect(p.stage == Stage.Done)
+    testing::expect(p.objects.len() == 2)
+    testing::expect(p.objects[1].id == hex_of(all[size..]))
+    try fs::remove_tree(folder, io)
+}
+
+test "any prefix and any damage of a pack is an error and not the end of the program" (
+    io: std::Io,
+) {
+    let folder: String = try fs::mkdtemp(io)
+    let all: List<u8> = try recorded("late", io)
+    let size: usize = all.len() - 20
+    for i in 0..<size {
+        let inner: String = "${folder}/${i}"
+        try fs::mkdir(inner, io)
+        var damaged: List<u8> = all[..<size].clone()
+        damaged[i] ^= 0x55
+        var p: Pack = Pack.new(inner)
+        let read: !GitError = p->push(damaged, io)
+        testing::expect(read.error != null || p.stage != Stage.Done)
+    }
+    try fs::remove_tree(folder, io)
+}
+
+fn asked(address: String) String {
+    return address_of(address)
+}
+
+test "every way to write an address leads to the same place by HTTPS" {
+    let there = "https://github.com/a/b.git"
+    for one in [
+        "https://github.com/a/b.git",
+        "https://github.com/a/b.git/",
+        "http://github.com/a/b.git",
+        "git@github.com:a/b.git",
+        "github.com:a/b.git",
+        "ssh://git@github.com/a/b.git",
+        "ssh://git@github.com:22/a/b.git",
+        "git://github.com/a/b.git",
+        "https://someone@github.com/a/b.git",
+    ] {
+        testing::expect(asked(one) == there)
+    }
+    testing::expect(asked("/home/a/b") == "/home/a/b")
+    testing::expect(asked("file:///home/a/b") == "file:///home/a/b")
+    testing::expect(place_of("https://a:b@github.com/a/b").error == GitError.Password)
+}
+
+test "what .gitmodules says" {
+    let text = """
+        [submodule "one"]
+        	path = Parts/one
+        	url = ../../c/one.git
+        [submodule "two"]
+        	url = "https://example.com/two"
+        	path = two
+        	update = none
+        [submodule "three"]
+        	path = three
+        	url = https://example.com/three
+        """
+    let at: ?url::Url = url::Url.parse("https://example.com/a/b.git", null)
+    if at == null {
+        panic("no address")
+    }
+    testing::expect(
+        (module_address(text, "Parts/one", at) ?? "") == "https://example.com/c/one.git",
+    )
+    testing::expect((module_address(text, "two", at) ?? "-") == "")
+    testing::expect((module_address(text, "three", at) ?? "") == "https://example.com/three")
+    testing::expect(module_address(text, "four", at) == null)
+}
