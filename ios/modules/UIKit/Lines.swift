@@ -20,7 +20,7 @@ import CoreGraphics
     }
     /// `width` is without the spaces it was broken at, `full` with them as far as there is room, `whole` with all. `hyphen` is where the one stands that a cut word ends in; `ending` how a paragraph ends
     /// that has one line because its style says so. `named` is the room that a font by name wants under it. `hang` is how far the blanks of a line that is read from the right go out past its left end.
-    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat; public var baseline: CGFloat { top + height - below } }
+    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat, lead: CGFloat; public var baseline: CGFloat { top + height - below } }
     /// A part of a row that no shape is in, from one x to another.
     public struct Space { public var from: CGFloat, to: CGFloat; public init(from: CGFloat, to: CGFloat) { (self.from, self.to) = (from, to) } }
     /// How high a text says that its lines are, whatever its fonts do: so many points, or so many times the size of the letters and so much more.
@@ -181,7 +181,7 @@ import CoreGraphics
             if let more = said?.line { h += more; below += more }
             // What a paragraph says is between its lines takes the place of what the system's font does, and comes to what another one does.
             let after = last ? said?.after ?? way.after : 0, gap = (said?.line != nil ? 0 : way.spacing > 0 ? max(lead, named + way.spacing) : lead) + after
-            lines.append(Line(page: page, range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, after: after, full: max(width, min(gone == nil ? more : width, room - 0.001)), whole: gone == nil ? more : width, space: row.first, hyphen: hyphen, ending: ending, gone: gone, indent: indent, named: named))
+            lines.append(Line(page: page, range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, after: after, full: max(width, min(gone == nil ? more : width, room - 0.001)), whole: gone == nil ? more : width, space: row.first, hyphen: hyphen, ending: ending, gone: gone, indent: indent, named: named, lead: way.spacing > 0 || said?.line != nil ? 0 : max(0, lead)))
             lying.append((way.alignment, (row.first?.from ?? 0) + indent + room - 0.001, last, (row.first?.from ?? 0) + indent, leftward, way.sides || way.isOlder && way.start == 2))
             if leftward, gone == nil { lines[lines.count - 1].hang = max(0, more - width) }
             widest = max(widest, lines.last!.x + width)

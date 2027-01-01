@@ -66,6 +66,15 @@ import XCTest
         _ = shown(TabView { Text("A"); Text("B") }.tabViewStyle(.page).indexViewStyle(.page(backgroundDisplayMode: .never)))
     }
 
+    /// Lines of an editor are 22 points high, each of them: letters stand 66 px under those before.
+    func testParagraphsOfAnEditorStandEvenly() throws {
+        let w = UIWindow.ofThePhone()
+        defer { w.isHidden = true }
+        w.rootViewController = UIHostingController(rootView: TextEditor(text: .constant("H\nH\nH"))); w.isHidden = false; w.layoutIfNeeded()
+        let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 3))).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+        let dark = (190..<420).filter { y in (15..<45).contains { p.at((CGFloat($0) + 0.5) / 3, (CGFloat(y) + 0.5) / 3)[0] < 100 } }, tops = dark.filter { !dark.contains($0 - 1) }
+        XCTAssertEqual(zip(tops, tops.dropFirst()).map { $1 - $0 }, [66, 66])
+    }
     /// A page's ground ends where the pages do, and doesn't go on under the clock as that of what scrolls.
     func testPagesEndAtTheSafeArea() throws {
         let w = UIWindow.ofThePhone()
