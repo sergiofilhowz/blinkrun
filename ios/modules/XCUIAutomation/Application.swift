@@ -290,6 +290,21 @@ import XCTest
     let pid: pid_t
     private(set) var isOver = false
     private static var count = 0
+    /// How long an app may take to open, and to answer, which it does between two turns of its main thread
+    private static let patience = 60.0
+    /// Has an app stopped that nobody can wait for any more. Where it was then, if it says so.
+    private static func stop(_ path: String) -> String {
+        _TestReport.tell("stop", path)
+        let end = ProcessInfo.processInfo.systemUptime + 5
+        while ProcessInfo.processInfo.systemUptime < end {
+            if let all = try? String(contentsOfFile: path + ".over", encoding: .utf8) {
+                let lines = all.split(separator: "\n").dropFirst(), last = lines.lastIndex { $0.hasPrefix("The app was here") }
+                return last.map { ". " + lines[$0...].joined(separator: "\n") } ?? ""
+            }
+            usleep(5000)
+        }
+        return ""
+    }
     init(_ arguments: [String], _ environment: [String: String]) throws {
         Self.count += 1
         path = NSTemporaryDirectory() + "asks-\(Self.count)"
@@ -299,12 +314,12 @@ import XCTest
         defer { close(door); unlink(path) }
         let asked: [String: Any] = ["socket": path, "arguments": arguments, "environment": environment.map { "\($0.key)=\($0.value)" }]
         _TestReport.tell("launch", String(decoding: try JSONSerialization.data(withJSONObject: asked), as: UTF8.self))
-        let end = ProcessInfo.processInfo.systemUptime + 60
+        let end = ProcessInfo.processInfo.systemUptime + Self.patience
         while true {
             var one = pollfd(fd: door, events: Int16(POLLIN), revents: 0)
             if poll(&one, 1, 50) > 0 { break }
             if let why = Self.why(path) { throw XCUIError(why: "it ended before it was open, \(why)") }
-            if ProcessInfo.processInfo.systemUptime > end { throw XCUIError(why: "it isn't open after 60 s") }
+            if ProcessInfo.processInfo.systemUptime > end { throw XCUIError(why: "it isn't open after \(Int(Self.patience)) s" + Self.stop(path)) }
         }
         file = accept(door, nil, nil)
         var hello = [UInt8]()
@@ -330,6 +345,15 @@ import XCTest
             let n = line.withUnsafeBytes { write(file, $0.baseAddress! + at, line.count - at) }
             if n <= 0 { over(); return nil }
             at += n
+        }
+        let end = ProcessInfo.processInfo.systemUptime + Self.patience
+        var one = pollfd(fd: file, events: Int16(POLLIN), revents: 0)
+        while poll(&one, 1, 1000) <= 0 {
+            if ProcessInfo.processInfo.systemUptime < end { continue }
+            isOver = true
+            close(file)
+            _XCTSystemFail("The app hasn't answered for \(Int(Self.patience)) s: its main thread is busy" + Self.stop(path))
+            return nil
         }
         guard let size = Self.read(file, 4) else { over(); return nil }
         let count = size.reversed().reduce(0) { $0 << 8 | Int($1) }
@@ -369,7 +393,8 @@ import XCTest
     func intervals(_ a: String, _ b: String, _ c: String) -> [(UInt64, UInt64)] {
         String(decoding: ask("signposts " + [a, b, c].joined(separator: "\u{1F}")) ?? [], as: UTF8.self).split(separator: "\n").compactMap { let w = $0.split(separator: " ").compactMap { UInt64($0) }; return w.count == 2 ? (w[0], w[1]) : nil }
     }
-    func end() { if !isOver { if pid > 0 { kill(pid, SIGKILL) }; var b: UInt8 = 0; while Foundation.read(file, &b, 1) > 0 {}; isOver = true; close(file) } }
+    /// Whoever started it ends it: a number may be another process's by now.
+    func end() { if !isOver { _TestReport.tell("ends", path); var b: UInt8 = 0; while Foundation.read(file, &b, 1) > 0 {}; isOver = true; close(file) } }
 }
 
 // MARK: The phone
@@ -431,22 +456,15 @@ public var XCUI_UI_TESTING_AVAILABLE: Int32 { 1 }
 public let XCUIVoiceOverServiceErrorDomain = "com.apple.xctest.voiceoverservice"
 @MainActor @preconcurrency public final class XCUIVoiceOverService: NSObject {
     @MainActor @preconcurrency public final class Output: NSObject { public let utterance: String; init(_ u: String) { utterance = u } }
-    public struct Error: Swift.Error, CustomNSError, Hashable, @unchecked Sendable {
-        @_foreign("XCUIVoiceOverServiceError") public enum Code: Int, Sendable {
-            case failedToStart = 1, notRunning, noSpeech, failedToStop
-            public static func ~= (c: Self, e: any Swift.Error) -> Bool { let e = e as NSError; return e.domain == XCUIVoiceOverServiceErrorDomain && e.code == c.rawValue }
-        }
-        public let code: Code, userInfo: [String: Any]
-        public init(_ c: Code, userInfo: [String: Any] = [:]) { (code, self.userInfo) = (c, userInfo) }
+    @_foreign("related decl 'e' for XCUIVoiceOverServiceError") public struct Error: _BridgedStoredNSError, @unchecked Sendable {
+        @_foreign("XCUIVoiceOverServiceError") public enum Code: Int, _ErrorCodeProtocol, Sendable { public typealias _ErrorType = XCUIVoiceOverService.Error; case failedToStart = 1, notRunning, noSpeech, failedToStop }
+        public let _nsError: NSError
+        public init(_nsError e: NSError) { _nsError = e }
         public static var failedToStart: Code { .failedToStart }
         public static var notRunning: Code { .notRunning }
         public static var noSpeech: Code { .noSpeech }
         public static var failedToStop: Code { .failedToStop }
         public static var errorDomain: String { XCUIVoiceOverServiceErrorDomain }
-        public var errorCode: Int { code.rawValue }
-        public var errorUserInfo: [String: Any] { userInfo }
-        public static func == (a: Self, b: Self) -> Bool { a as NSError == b as NSError }
-        public func hash(into h: inout Hasher) { h.combine(code) }
     }
     public var isEnabled: Bool { false }
     public func enable() throws { unready("VoiceOver in a test of the interface") }

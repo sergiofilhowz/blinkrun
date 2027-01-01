@@ -327,6 +327,10 @@ fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
             forget_spare()
         }
         r->look_at_files(wait)
+        if raw::told_to_end() {
+            try r->say_where(io)
+            return
+        }
     }
 }
 

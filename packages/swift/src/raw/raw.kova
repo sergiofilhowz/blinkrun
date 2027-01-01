@@ -384,6 +384,23 @@ pub fn stop_soon(stack: u64, end: u64) {
     c::sw_stop_soon(stack, end)
 }
 
+// From here on SIGTERM doesn't end this process: the program stops, and says where it was.
+#c(never_blocks)
+pub fn mind_end() {
+    c::sw_mind_end()
+}
+
+#c(never_blocks)
+pub fn told_to_end() bool {
+    return c::sw_told_to_end()
+}
+
+// What was in `rbp` where the program was stopped
+#c(never_blocks)
+pub fn base_then() u64 {
+    return c::sw_base_then()
+}
+
 // Has what stops a program noted in the eight words at an address: see `c.h`.
 #c(never_blocks)
 pub fn watch(words: u64) {

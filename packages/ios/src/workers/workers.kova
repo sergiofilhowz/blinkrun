@@ -90,6 +90,12 @@ pub fn (w: Worker).kill() {
     c::ios_kill(w.pid)
 }
 
+// It may say where it is before it ends: see `says_where` of `run::Runner`.
+#c(never_blocks)
+pub fn (w: Worker).ask_to_end() {
+    c::ios_ask_to_end(w.pid)
+}
+
 // Waits for the end of one whose files have ended, and lets its files go.
 #c(never_blocks)
 pub fn (w: Worker).end() End {

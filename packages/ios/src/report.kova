@@ -378,10 +378,17 @@ pub fn summary(all: []TestResult, wall: std::Duration) String {
             }
             out->append("\n  ${bad}) ${one.title()}\n\n")
             if one.verdict == Verdict.Late {
-                out->append("    It took longer than it may\n")
+                out->append(
+                    "    It took longer than it may, and was stopped after ${duration_text(one.took)}\n",
+                )
+            }
+            var most: usize = SHOWN_LINES
+            if one.verdict == Verdict.Late {
+                // Where it was, and where its app was
+                most = 4 * SHOWN_LINES
             }
             for n, line in one.said.lines() {
-                if n < SHOWN_LINES {
+                if n < most {
                     out->append("    ${line.trim_end()}\n")
                 }
             }
