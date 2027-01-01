@@ -1154,6 +1154,12 @@ static const uint8_t lib_Regex_Parser_swift[] = {
 static const uint8_t lib_Regex_Regex_swift[] = {
 #embed "../../ios/lib/Regex/Regex.swift"
 };
+static const uint8_t lib_Regex_Tree_swift[] = {
+#embed "../../ios/lib/Regex/Tree.swift"
+};
+static const uint8_t lib_RegexBuilder_RegexBuilder_swift[] = {
+#embed "../../ios/lib/RegexBuilder/RegexBuilder.swift"
+};
 static const uint8_t lib_Swift_Array_swift[] = {
 #embed "../../ios/lib/Swift/Array.swift"
 };
@@ -2369,6 +2375,8 @@ static const struct {
     {"lib/Regex/Engine.swift", lib_Regex_Engine_swift, sizeof lib_Regex_Engine_swift},
     {"lib/Regex/Parser.swift", lib_Regex_Parser_swift, sizeof lib_Regex_Parser_swift},
     {"lib/Regex/Regex.swift", lib_Regex_Regex_swift, sizeof lib_Regex_Regex_swift},
+    {"lib/Regex/Tree.swift", lib_Regex_Tree_swift, sizeof lib_Regex_Tree_swift},
+    {"lib/RegexBuilder/RegexBuilder.swift", lib_RegexBuilder_RegexBuilder_swift, sizeof lib_RegexBuilder_RegexBuilder_swift},
     {"lib/Swift/Array.swift", lib_Swift_Array_swift, sizeof lib_Swift_Array_swift},
     {"lib/Swift/Codable.swift", lib_Swift_Codable_swift, sizeof lib_Swift_Codable_swift},
     {"lib/Swift/Collection.swift", lib_Swift_Collection_swift, sizeof lib_Swift_Collection_swift},
