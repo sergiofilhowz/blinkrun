@@ -232,14 +232,14 @@ import XCTest
     private static func way(_ u: Double) -> Double {
         guard u < 1 else { return 1 }
         var low = 0.0, high = 1.0, t = 0.5
-        for _ in 0..<24 { t = (low + high) / 2; if 3 * (1 - t) * (1 - t) * t * 0.22 + 3 * (1 - t) * t * t * 0.79 + t * t * t < u { low = t } else { high = t } }
-        return 3 * (1 - t) * (1 - t) * t * 0.14 + 3 * (1 - t) * t * t * 0.92 + t * t * t
+        for _ in 0..<24 { t = (low + high) / 2; if 3 * (1 - t) * (1 - t) * t * 0.26166 + 3 * (1 - t) * t * t * 0.75861 + t * t * t < u { low = t } else { high = t } }
+        return 3 * (1 - t) * (1 - t) * t * 0.17905 + 3 * (1 - t) * t * t * 0.89058 + t * t * t
     }
     /// Sixty steps a second from a moment on. Each has its own time, and none is left out: what the app makes of them is the same
     /// on a computer that is busy.
-    private func follow(from: TimeInterval, _ seconds: TimeInterval, _ f: (CGFloat, TimeInterval) -> Void) {
+    private func follow(from: TimeInterval, _ seconds: TimeInterval, last: Bool = true, _ f: (CGFloat, TimeInterval) -> Void) {
         let steps = max(1, Int((seconds / Self.frame - 0.001).rounded(.up)))
-        for i in 1...steps {
+        for i in 1...steps where last || i < steps {
             let at = from + Double(i) * Self.frame
             wait(until: at)
             f(CGFloat(Self.way(Double(i) * Self.frame / max(Self.frame / 2, seconds))), at)
@@ -247,12 +247,12 @@ import XCTest
     }
     /// The pictures that a part of a gesture takes. A tenth of a second has seven there.
     private static func pictures(_ seconds: TimeInterval) -> TimeInterval { (abs(seconds - 0.1) < 1e-6 ? 7 : max(0, seconds * 60 - 0.001).rounded(.up)) * frame }
-    /// `speed`: in points a second.
-    func drag(_ a: CGPoint, to b: CGPoint, after: TimeInterval, speed: CGFloat, then hold: TimeInterval) {
+    /// `speed`: in points a second. A swipe's last step is that the finger leaves.
+    func drag(_ a: CGPoint, to b: CGPoint, after: TimeInterval, speed: CGFloat, then hold: TimeInterval, swipes: Bool = false) {
         let id = number(), far = hypot(b.x - a.x, b.y - a.y), began = ProcessInfo.processInfo.systemUptime
         finger("down", id, a, at: began)
         let first = Self.pictures(after), seconds = Double(far / max(1, speed))
-        follow(from: began + first, seconds) { k, t in finger("move", id, CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), at: t) }
+        follow(from: began + first, seconds, last: !swipes) { k, t in finger("move", id, CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), at: t) }
         // It counts pictures by adding them up, and so may come out at one more than there is room for.
         var sum = 0.0, count = 0.0
         for _ in 1..<max(1, Int((first / Self.frame).rounded())) { sum += Self.frame }

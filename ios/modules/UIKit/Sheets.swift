@@ -458,13 +458,13 @@ extension UIPopoverPresentationController {
         let all = CGRect(x: 0, y: safe.top, width: s.bounds.width, height: end - safe.top), from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? all).intersection(all), arrow: CGFloat = 13
         let x = max(10, min(all.maxX - 10 - size.width, from.midX - size.width / 2)), at = max(x + 34 + 15, min(x + size.width - 34 - 15, from.midX))
         func px(_ y: CGFloat) -> CGFloat { (y * 3).rounded() / 3 }
-        // Over it, under it, before it or after it: wherever its middle can be that of what it comes from, and else where it has to move aside.
+        // Over it, under it, after it or before it: wherever its middle can be that of what it comes from, and else where it has to move aside.
         let y = max(all.minY, min(all.maxY - size.height, from.midY - size.height / 2)), beside = max(y + 34 + 15, min(y + size.height - 34 - 15, from.midY))
         let ways: [(fits: Bool, mid: Bool, CGRect, CGPoint)] = [
             (from.minY - arrow - size.height >= all.minY, x == from.midX - size.width / 2, CGRect(x: x, y: from.minY - arrow - size.height, width: size.width, height: size.height), CGPoint(x: at, y: from.minY)),
             (from.maxY + arrow + size.height <= all.maxY, x == from.midX - size.width / 2, CGRect(x: x, y: from.maxY + arrow, width: size.width, height: size.height), CGPoint(x: at, y: from.maxY)),
-            (from.minX - arrow - size.width >= 10, y == from.midY - size.height / 2, CGRect(x: from.minX - arrow - size.width, y: y, width: size.width, height: size.height), CGPoint(x: from.minX, y: beside)),
-            (from.maxX + arrow + size.width <= all.maxX - 10, y == from.midY - size.height / 2, CGRect(x: from.maxX + arrow, y: y, width: size.width, height: size.height), CGPoint(x: from.maxX, y: beside))]
+            (from.maxX + arrow + size.width <= all.maxX - 10, y == from.midY - size.height / 2, CGRect(x: from.maxX + arrow, y: y, width: size.width, height: size.height), CGPoint(x: from.maxX, y: beside)),
+            (from.minX - arrow - size.width >= 10, y == from.midY - size.height / 2, CGRect(x: from.minX - arrow - size.width, y: y, width: size.width, height: size.height), CGPoint(x: from.minX, y: beside))]
         if let w = ways.first(where: { $0.fits && $0.mid }) ?? ways.first(where: { $0.fits }) { return (w.2, w.3) }
         return (CGRect(x: x, y: px(max(all.minY, from.midY - size.height / 2 - 0.83)), width: size.width, height: size.height), nil)
     }

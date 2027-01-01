@@ -18,7 +18,7 @@ public struct SearchFieldPlacement: Sendable {
 private nonisolated(unsafe) let keys = (searching: OwnKey(false), dismiss: OwnKey(DismissSearchAction()), completes: OwnKey(((Any) -> Void)?.none))
 extension EnvironmentValues {
     /// Writes what is suggested into the field, where things are suggested.
-    fileprivate var completes: ((Any) -> Void)? { get { self[own: keys.completes] } set { self[own: keys.completes] = newValue } }
+    var completes: ((Any) -> Void)? { get { self[own: keys.completes] } set { self[own: keys.completes] = newValue } }
     /// A phone shows them in the place of what is searched.
     public var searchSuggestionsPlacement: SearchSuggestionsPlacement { .content }
     public internal(set) var isSearching: Bool { get { self[own: keys.searching] } set { self[own: keys.searching] = newValue } }
@@ -92,8 +92,11 @@ private struct Suggesting: ViewModifier {
     }
     @ViewBuilder func body(content: Content) -> some View {
         if let all: AnyView = env.told("searchSuggestions"), env.told("suggestionsHidden") != true {
+            let suggests = isOn && taken != text.wrappedValue
+            // What is under them has the top that it had under its title.
             content
-                .overlay { if isOn, taken != text.wrappedValue { Group(subviews: all) { rows in if !rows.isEmpty { List { all }.listStyle(.plain).environment(\.completes, completes) } } } }
+                .transformEnvironment(\.self) { e in if suggests, e.told["largeTitle"] == nil { e[told: "largeTitle"] = [false, CGFloat(0)] } }
+                .overlay { if suggests { Group(subviews: all) { rows in if !rows.isEmpty { List { all }.listStyle(.plain).environment(\.completes, completes) } } } }
                 .onChange(of: text.wrappedValue) { _, now in if now != taken { taken = nil } }
         } else { content }
     }
