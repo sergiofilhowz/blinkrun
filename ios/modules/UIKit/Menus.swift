@@ -9,8 +9,8 @@ import CoreGraphics
     static weak var now: MenuStage?
     /// Whether a menu is open.
     public static var isOpen: Bool { now != nil }
-    /// Makes another of the menu that is open.
-    public static func change(_ f: (UIMenu) -> UIMenu) { now?.changes(f) }
+    /// The whole of the one that is open again, by who made it of something that has changed since. What is open in it stays open.
+    public static func renew(_ m: UIMenu) { now?.renews(m) }
     /// The menu of a selection is a list of all its words: the keys have no row over them as long as it is.
     fileprivate(set) static weak var list: MenuStage? { didSet { if oldValue !== list { Keyboard.update(again: true) } } }
     /// Opens a menu at a part of a view. What was held stays in the light, drawn by `lift` in the view's own places, and the rest of the
@@ -73,7 +73,7 @@ final class MenuStage: UIView {
         guard let p = panels.last else { return nil }
         let r = p.over, whole = r.union(panels[0].over), cap = CGRect(x: r.minX, y: r.minY, width: r.width, height: 44)
         func box(_ r: CGRect, _ all: [NSObject] = []) -> NSObject { AskedPiece(self, .other, r, in: all) }
-        let list = AskedPiece(self, .collectionView, CGRect(x: r.minX.rounded(.down), y: r.minY, width: r.width, height: bounds.height), in: p.asked + bars(r))
+        let list = AskedPiece(self, .collectionView, CGRect(x: r.minX, y: r.minY, width: r.width, height: bounds.height), in: p.asked + bars(r))
         // The glass is views inside views too, which a test sees.
         let glass = box(r, [box(r, [box(r, [box(r, [box(r, [box(cap)])]), box(r, [box(cap)])])])])
         let plate = box(whole, [box(r, [box(r, [box(r), list]), glass])])
@@ -82,7 +82,7 @@ final class MenuStage: UIView {
     /// It scrolls, if there is more than it has room for, and has the bars of that, each of them twice. They stay out of its round corners.
     private func bars(_ r: CGRect) -> [NSObject] {
         // Those of one inside another are as long as the first menu's, and the one along the bottom keeps clear of the screen's corner.
-        let r = CGRect(x: r.minX, y: r.minY, width: r.width, height: panels[0].over.height), clear = min(30, ((r.height - 4) / 2).rounded()), x = r.minX.rounded(.down)
+        let r = CGRect(x: r.minX, y: r.minY, width: r.width, height: panels[0].over.height), clear = min(30, ((r.height - 4) / 2).rounded()), x = r.minX
         let full = panels.last.map { Int((($0.high - 0.5) / max(1, $0.over.height)).rounded(.up)) } ?? 1, pages = full > 1 ? "\(full) pages" : "1 page"
         func bar(_ n: String, _ at: CGRect, _ thumb: CGRect) -> NSObject { AskedPiece(self, .other, "\(n) scroll bar, \(n == "Vertical" ? pages : "1 page")", value: "0%", at, in: [AskedPiece(self, .other, nil, thumb)]) }
         let up = CGRect(x: x + r.width - 33, y: r.minY + clear, width: 30, height: r.height - 2 * clear), long = max(36, up.height - 6), along = CGRect(x: x, y: r.maxY - clear - 33, width: min(r.width, bounds.width - 62 - x), height: 30)
@@ -153,6 +153,36 @@ final class MenuStage: UIView {
     }
     /// What an app makes of the menu that is seen: it takes its place.
     func changes(_ f: (UIMenu) -> UIMenu) { if let p = panels.last { put(MenuPanel(f(p.menu), self, inside: p.isInside), for: panels.count - 1) } }
+    fileprivate func renews(_ new: UIMenu) {
+        guard let first = panels.first else { return }
+        if Self.alike(first.menu, new) { return Self.take(first.menu, new) }
+        if let p = panels.first(where: \.isGrowing) { return p.once { [weak self] in self?.renews(new) } }
+        func menus(_ m: UIMenu) -> [UIMenu] { m.children.flatMap { e in (e as? UIMenu).map { $0.options.contains(.displayInline) ? menus($0) : [$0] } ?? [] } }
+        var now = new
+        for (i, p) in panels.enumerated() {
+            put(MenuPanel(now, self, inside: p.isInside), for: i)
+            guard i + 1 < panels.count else { break }
+            // The one that was open in it is the one at its place, or the one of its name.
+            let was = menus(p.menu), at = was.firstIndex { $0 === panels[i + 1].menu }, all = menus(now), same = at.flatMap { $0 < all.count ? all[$0] : nil }
+            let next = same?.title == panels[i + 1].menu.title ? same : all.first { $0.title == panels[i + 1].menu.title } ?? (all.count == was.count ? same : nil)
+            guard let next, let row = panels[i].row(of: next) else { while panels.count > i + 1 { back() }; break }
+            panels[i].opened = row
+            now = next
+        }
+        setNeedsLayout()
+    }
+    /// Whether they look the same.
+    private static func alike(_ a: UIMenuElement, _ b: UIMenuElement) -> Bool {
+        func picture(_ a: UIImage?, _ b: UIImage?) -> Bool { a === b || a?.symbolName != nil && a?.symbolName == b?.symbolName || a?.cgImage != nil && a?.cgImage === b?.cgImage }
+        guard type(of: a) == type(of: b), a.title == b.title, a.subtitle == b.subtitle, a.flags == b.flags, a.mark == b.mark, picture(a.image, b.image), a.accessibilityLabel == b.accessibilityLabel, a.accessibilityValue == b.accessibilityValue, a.accessibilityIdentifier == b.accessibilityIdentifier else { return false }
+        if let a = a as? UIMenu, let b = b as? UIMenu { return a.options == b.options && a.preferredElementSize == b.preferredElementSize && a.children.count == b.children.count && zip(a.children, b.children).allSatisfy(alike) }
+        return a is UIAction
+    }
+    /// What the other does, for one that looks the same.
+    private static func take(_ a: UIMenuElement, _ b: UIMenuElement) {
+        if let a = a as? UIAction, let b = b as? UIAction { a.handler = b.handler }
+        if let a = a as? UIMenu, let b = b as? UIMenu { for (a, b) in zip(a.children, b.children) { take(a, b) } }
+    }
     override func layoutSubviews() { super.layoutSubviews(); place() }
     override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
 
@@ -169,7 +199,7 @@ final class MenuStage: UIView {
         guard let first = panels.first else { return }
         // In the middle of what is in the middle of the screen, else along the side of it that is farther from there.
         let most = bounds.width - margin - MenuPanel.wide, off = from.midX - bounds.midX
-        var x = max(margin, min(most, abs(off) <= 20 ? from.midX - MenuPanel.wide / 2 : off < 0 ? from.minX : from.maxX - MenuPanel.wide))
+        var x = max(margin, min(most, abs(off) <= 20 ? ((from.midX - MenuPanel.wide / 2) * 3 + 1e-4).rounded() / 3 : off < 0 ? from.minX : from.maxX - MenuPanel.wide))
         if from.minX == 16 && from.minY == safe.top { x = 43 / 3 }
         let high = min(first.high, all.height, MenuPanel.most)
         moved = 0
@@ -198,7 +228,10 @@ final class MenuStage: UIView {
         // One inside another opens over the row that leads to it, and those below get smaller.
         for i in 1..<max(1, panels.count) {
             let p = panels[i], over = panels[i - 1], row = over.opened.map { over.place(of: $0) } ?? over.frame, h = min(p.high, all.height, MenuPanel.most)
-            let at = max(all.minY, min(all.maxY - h, row.midY - MenuPanel.edge - MenuRow.high / 2 - 5 / 3))
+            var at = max(all.minY, min(all.maxY - h, row.midY - MenuPanel.edge - MenuRow.high / 2 - 5 / 3))
+            p.turned = first.turned
+            // Of one that goes up, the lower edge stays over that of the one below.
+            if first.turned { at = max(all.minY, min(at, over.over.maxY - 12 - h)) }
             p.put(CGRect(x: x, y: at, width: MenuPanel.wide, height: h), under: p !== last, lean: lean)
         }
         setNeedsDisplay()
@@ -349,6 +382,7 @@ final class MenuPanel: UIView {
     var isGrowing: Bool { growth?.goes == false }
     func once(_ f: @escaping () -> Void) { growth?.swing.after(f) }
     /// The row of this one for the same element as that of another.
+    func row(of e: UIMenuElement) -> MenuRow? { parts.lazy.compactMap { $0.view as? MenuRow }.first { $0.standsFor === e } }
     func row(like r: MenuRow) -> MenuRow? { parts.lazy.compactMap { $0.view as? MenuRow }.first { $0.stands(for: r) } }
     /// What doesn't fit says so once.
     func hints() { if high > over.height + 0.5 { room.flashScrollIndicators() } }
@@ -408,7 +442,7 @@ final class MenuPanel: UIView {
     func put(_ r: CGRect, under: Bool, lean: CGFloat = 0.5) {
         over = r
         let k = under ? Self.under : 1
-        frame = CGRect(x: r.minX + r.width * (1 - k) * lean, y: r.minY, width: r.width * k, height: r.height * k)
+        frame = CGRect(x: r.minX + r.width * (1 - k) * lean, y: turned ? ((r.maxY - r.height * k) * 3).rounded() / 3 : r.minY, width: r.width * k, height: r.height * k)
         isUnder = under
         room.transform = .identity
         room.frame = CGRect(origin: .zero, size: r.size)
@@ -420,11 +454,25 @@ final class MenuPanel: UIView {
         room.contentSize = CGSize(width: r.width, height: high)
         var y = Self.edge
         lines = []
-        for p in turned ? parts.reversed() : parts {
+        for p in turned ? upward : parts {
             if let v = p.view { v.frame = CGRect(x: 0, y: y, width: r.width, height: p.high) } else if case .line = p.part { lines.append(y + 10) }
             y += p.high
         }
         setNeedsDisplay()
+    }
+    /// The other way around, but for the titles: each stays over what it is the title of, and the one that leads back over all.
+    private var upward: [(part: Part, view: UIView?, high: CGFloat)] {
+        var first = isInside ? 2 : 0
+        if case .title(_, top: true)? = parts.first?.part { first = 1 }
+        var all: [(part: Part, view: UIView?, high: CGFloat)] = [], group = all
+        for p in parts.dropFirst(first) {
+            switch p.part {
+            case .line, .gap: (all, group) = ([p] + group + all, [])
+            case .title: group.insert(p, at: 0)
+            default: if case .title? = group.first?.part { group.insert(p, at: 1) } else { group.insert(p, at: 0) }
+            }
+        }
+        return parts.prefix(first) + group + all
     }
     private var lines: [CGFloat] = []
     private let glow = Looks.Glow(0.155, spread: 92)

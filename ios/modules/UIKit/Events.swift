@@ -244,7 +244,8 @@ extension UIResponder: UIResponderStandardEditActions {}
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let paste = Self("com.apple.action.paste"), pasteAndMatchStyle = Self("com.apple.action.pasteAndMatchStyle"), pasteAndGo = Self("com.apple.action.pasteAndGo"), pasteAndSearch = Self("com.apple.action.pasteAndSearch")
     }
-    public let handler: (UIAction) -> Void, identifier: Identifier
+    public internal(set) var handler: (UIAction) -> Void
+    public let identifier: Identifier
     open var attributes: Attributes, state: State, discoverabilityTitle: String?, selectedImage: UIImage?, repeatBehavior = RepeatBehavior.automatic
     public internal(set) weak var from: AnyObject?
     public var sender: Any? { from }

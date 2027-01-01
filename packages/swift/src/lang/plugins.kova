@@ -264,8 +264,8 @@ fn (w: Program).wish(
         name: plugin.name.clone(),
         role: role.clone(),
         use: w.source_of(use),
-        decl: w.source_of(decl),
-        around: w.source_of(around.node),
+        decl: w.whole_source_of(decl),
+        around: w.whole_source_of(around.node),
         extended: "",
         conformances: List<String>.new(),
         context: around.heads.clone(),
@@ -282,6 +282,73 @@ fn (w: Program).source_of(node: u32) String {
         return ""
     }
     return w.p.src[usize(w.node(node).at)..<usize(w.node(node).end)].clone()
+}
+
+// The source of a declaration. One whose attributes stand between `#if` and `#endif` begins at the
+// `#if`, which nobody saw who read it: without that the rest can't be read.
+fn (w: Program).whole_source_of(node: u32) String {
+    if node == 0 {
+        return ""
+    }
+    let text: String = w.source_of(node)
+    var open: isize = 0
+    var at: usize = 0
+    for at < text.len() {
+        let word: String = directive_at(text, at)
+        if word == "#if" {
+            open += 1
+        } else if word == "#endif" {
+            open -= 1
+        }
+        if open < 0 {
+            break
+        }
+        at = next_line(text, at)
+    }
+    if open >= 0 {
+        return text
+    }
+    var start: usize = usize(w.node(node).at)
+    var closed: usize = 0
+    for start > 0 {
+        start -= 1
+        for start > 0 && w.p.src[start - 1] != '\n' {
+            start -= 1
+        }
+        let word: String = directive_at(w.p.src, start)
+        if word == "#endif" {
+            closed += 1
+        } else if word == "#if" {
+            if closed == 0 {
+                return w.p.src[start..<usize(w.node(node).end)].clone()
+            }
+            closed -= 1
+        }
+    }
+    return text
+}
+
+// `#if` or `#endif`, where the line that begins at `from` is one; else nothing
+fn directive_at(text: String, from: usize) String {
+    var at: usize = from
+    for at < text.len() && (text[at] == ' ' || text[at] == '\t') {
+        at += 1
+    }
+    for one in ["#if", "#endif"] {
+        let end: usize = at + one.len()
+        if text[at..].starts_with(one) && (end == text.len() || !is_name_byte(text[end])) {
+            return one.clone()
+        }
+    }
+    return ""
+}
+
+fn next_line(text: String, from: usize) usize {
+    var at: usize = from
+    for at < text.len() && text[at] != '\n' {
+        at += 1
+    }
+    return at + 1
 }
 
 // What is asked, in one text: another question has another one.
@@ -424,6 +491,7 @@ fn (w: mut Program)->expand_at(
         }
     }
     let written: List<u32> = w.plugged(item)
+    var has_body = false
     for use in written {
         let plugin: ?Plugin = w.plugins.get(w.node(use).a).clone()
         if plugin == null {
@@ -435,7 +503,12 @@ fn (w: mut Program)->expand_at(
             match role.kind {
                 "peer" => beside->append(w->declared_by_macro(wish, use, around))
                 "accessor" => w->add_accessors(wish, use, item)
-                "body" => w->add_body(wish, use, item)
+                "body" => {
+                    // The first that gives one; those of a macro around it stand before its own.
+                    if !has_body {
+                        has_body = w->add_body(wish, use, item)
+                    }
+                }
                 "member" => {
                     let within = Around{
                         node: item,
@@ -590,15 +663,17 @@ fn (w: mut Program)->add_accessors(wish: Wish, use: u32, item: u32) {
     }
 }
 
-fn (w: mut Program)->add_body(wish: Wish, use: u32, item: u32) {
+// False when nothing came of it
+fn (w: mut Program)->add_body(wish: Wish, use: u32, item: u32) bool {
     let kind: Nk = w.node(item).kind
     if kind != Nk.Function && kind != Nk.Init {
         w->problem(use, "body macro can only be applied to a function")
-        return
+        return true
     }
     let text: ?String = w->expanded(wish, use)
     if text == null {
-        return
+        // It may not have been asked yet.
+        return w.answered.get(use) == false
     }
     var block: String = text.trim().clone()
     if !block.starts_with("{") {
@@ -608,6 +683,7 @@ fn (w: mut Program)->add_body(wish: Wish, use: u32, item: u32) {
     let body: u32 = w.p->body_at(range[0], range[1])
     w->say_failure()
     w.p.tree.lists[usize(w.node(item).c) + 1 + FN_BODY] = body
+    return true
 }
 
 // The attributes that a macro gives each member
@@ -618,7 +694,7 @@ fn (w: mut Program)->add_attributes(wish: Wish, use: u32, item: u32) {
         }
         var one: Wish = wish.clone()
         one.around = wish.decl.clone()
-        one.decl = w.source_of(member)
+        one.decl = w.whole_source_of(member)
         one.context = List<String>.from([w.head_of(item)])
         one.context->append(wish.context.clone())
         let text: ?String = w->expanded(one, use)

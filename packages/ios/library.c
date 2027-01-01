@@ -761,6 +761,9 @@ static const uint8_t lib_Combine_Combine_swift[] = {
 static const uint8_t lib_Combine_Joins_swift[] = {
 #embed "../../ios/lib/Combine/Joins.swift"
 };
+static const uint8_t lib_Combine_Known_swift[] = {
+#embed "../../ios/lib/Combine/Known.swift"
+};
 static const uint8_t lib_Combine_OfFoundation_swift[] = {
 #embed "../../ios/lib/Combine/OfFoundation.swift"
 };
@@ -2300,6 +2303,9 @@ static const uint8_t modules_SwiftUI_Presenting_swift[] = {
 static const uint8_t modules_SwiftUI_Pressing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Pressing.swift"
 };
+static const uint8_t modules_SwiftUI_Reshaped_swift[] = {
+#embed "../../ios/modules/SwiftUI/Reshaped.swift"
+};
 static const uint8_t modules_SwiftUI_Resources_swift[] = {
 #embed "../../ios/modules/SwiftUI/Resources.swift"
 };
@@ -3198,6 +3204,7 @@ static const struct {
     {"lib/C/src/sys/syscall.h", lib_C_src_sys_syscall_h, sizeof lib_C_src_sys_syscall_h},
     {"lib/Combine/Combine.swift", lib_Combine_Combine_swift, sizeof lib_Combine_Combine_swift},
     {"lib/Combine/Joins.swift", lib_Combine_Joins_swift, sizeof lib_Combine_Joins_swift},
+    {"lib/Combine/Known.swift", lib_Combine_Known_swift, sizeof lib_Combine_Known_swift},
     {"lib/Combine/OfFoundation.swift", lib_Combine_OfFoundation_swift, sizeof lib_Combine_OfFoundation_swift},
     {"lib/Combine/Sources.swift", lib_Combine_Sources_swift, sizeof lib_Combine_Sources_swift},
     {"lib/Combine/Steps.swift", lib_Combine_Steps_swift, sizeof lib_Combine_Steps_swift},
@@ -3711,6 +3718,7 @@ static const struct {
     {"modules/SwiftUI/Picked.swift", modules_SwiftUI_Picked_swift, sizeof modules_SwiftUI_Picked_swift},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift},
+    {"modules/SwiftUI/Reshaped.swift", modules_SwiftUI_Reshaped_swift, sizeof modules_SwiftUI_Reshaped_swift},
     {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift},
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift},
     {"modules/SwiftUI/Scrolling.swift", modules_SwiftUI_Scrolling_swift, sizeof modules_SwiftUI_Scrolling_swift},
