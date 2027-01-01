@@ -14,6 +14,7 @@ extension _Pointer {
     func hash(into hasher: inout Hasher) { hasher.combine(_address) }
     var debugDescription: String { return "0x" + _paddedHex(UInt64(UInt(bitPattern: _address)), 16) }
     var hashValue: Int { return _rawHashValue(seed: 0) }
+    var _varArg: (Int, UInt64) { return (0, UInt64(bitPattern: Int64(_address))) }
 }
 func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     let text = String(x, radix: 16)
@@ -32,6 +33,29 @@ func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     init(_ from: UnsafeMutableRawPointer) { self.init(_address: from._address) }
     func distance(to other: OpaquePointer) -> Int { return other._address - _address }
     func advanced(by n: Int) -> OpaquePointer { return OpaquePointer(_address: _address + n) }
+}
+// A `va_list` of C's is where its next word is, and each argument has a word of its own.
+@frozen @_native("ptr") struct CVaListPointer: CustomDebugStringConvertible {
+    @_native("same_bits") init(_address: Int)
+    @_native("same_bits") var _address: Int { get }
+    var debugDescription: String { return "0x" + _paddedHex(UInt64(UInt(bitPattern: _address)), 16) }
+}
+func withVaList<R>(_ args: [CVarArg], _ body: (CVaListPointer) -> R) -> R {
+    return args.map { $0._varArg.1 }.withUnsafeBufferPointer { body(CVaListPointer(_address: $0.baseAddress?._address ?? 0)) }
+}
+// For who wants one to live on: until a pool ends, or a loop goes round.
+func getVaList(_ args: [CVarArg]) -> CVaListPointer {
+    let words = _Words(args.map { $0._varArg.1 })
+    _Lent.add(words)
+    return CVaListPointer(_address: words.at._address)
+}
+final class _Words {
+    let at: UnsafeMutablePointer<UInt64>
+    init(_ all: [UInt64]) {
+        at = .allocate(capacity: all.count + 1)
+        for i in 0..<all.count { at[i] = all[i] }
+    }
+    deinit { at.deallocate() }
 }
 @frozen @_native("ptr") struct UnsafePointer<Pointee>: _Pointer, CVarArg {
     typealias Stride = Int

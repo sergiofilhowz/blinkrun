@@ -1,0 +1,24 @@
+"LOG plain\n"
+"LOG 1 x 2.50 %\n"
+"LOG ends\n"
+"LOG two\nlines\n"
+""
+"LOG \n"
+"LOG é 3 (\n    a,\n    b\n)\n"
+"LOG none\n"
+none
+"LOG 7 text 1.500 (null)\n"
+7 text 1.500 (null)
+"LOG 1099511627776|ff|    3|4    |002.2\n"
+1099511627776|ff|    3|4    |002.2
+"LOG second first\n"
+second first
+"LOG 1970-01-01 00:00:00 +0000 http://a.b\n"
+1970-01-01 00:00:00 +0000 http://a.b
+"LOG <null>\n"
+<null>
+"LOG     42\n"
+    42
+kept 5
+1.234,50
+exit 0
