@@ -31,6 +31,7 @@ const APP_FOCUSES: u8 = 43
 const APP_PANS: u8 = 44
 const APP_SNAPS: u8 = 50
 const APP_FINDS: u8 = 51
+const APP_READS: u8 = 52
 const APP_COOKIES: u8 = 60
 const APP_SETS_COOKIE: u8 = 61
 const APP_DROPS_COOKIE: u8 = 62
