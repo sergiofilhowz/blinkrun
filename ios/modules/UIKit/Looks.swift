@@ -205,15 +205,23 @@ import CoreGraphics
         glass(into: list, capsule(r), dark: dark)
         if let on { list.fill(capsule(on.insetBy(dx: 4, dy: 4)), .color(CGColor(gray: 0, alpha: dark ? 0.7 : 0.078))) }
     }
-    // The tabs at the bottom lie a little over each other. All are as wide as the longest of their names asks, as long as that lets them be far enough apart;
-    // else each has the room of its own name, more or less of it as the screen has more or less. `over`: how far each lies over the one before.
     public static let tabPicture = Symbol.Look(size: 18, weight: UIFont.Weight.medium.rawValue, scale: .large), tabMiddle: CGFloat = 20
-    public static func tabs(_ names: [String], in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
-        let font = UIFont.systemFont(ofSize: 10, weight: .medium), words = names.map { (NSAttributedString(string: $0, attributes: [.font: font]).size().width * 3).rounded(.up) / 3 }, n = CGFloat(names.count), widest = words.max() ?? 0
-        let one = n > 4 ? ((room + 8 * (n - 1)) / n).rounded(.up) : max(94, widest + 40), step = n > 1 ? min(one - 8, (room - one) / (n - 1)) : one
-        if n < 2 || (n > 4 ? widest + 32 <= one : widest + 12 <= step) { return (names.map { _ in one }, one - step) }
-        let own = words.map { max(54, $0 + 12) }, all = own.reduce(0, +), free = room - 20
-        return (own.map { 20 + (all < free ? $0 * free / all : $0 - (all - free) / n) }, 20)
+    /// The tabs at the bottom lie a little over each other, and `over` says how far. All are as wide as the longest of their names asks, or wider where there are four or five,
+    /// which take all the room; where that leaves too little, each has the room of its own name, more or less of it as the screen has more or less. Measured with 91 bars.
+    public static func tabs(_ names: [String], picture: CGFloat = 0, in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
+        let font = UIFont.systemFont(ofSize: 10, weight: .medium), words = names.map { (NSAttributedString(string: $0, attributes: [.font: font]).size().width * 3).rounded(.up) / 3 }, n = CGFloat(names.count), widest = max(54, words.max() ?? 0)
+        func even(_ w: CGFloat) -> ([CGFloat], CGFloat) { (names.map { _ in w }, n > 1 ? max(8, (n * w - room) / (n - 1)) : 0) }
+        if n < 2 { return even(min(widest + 40, room - 48)) }
+        let most = (room + 8 * (n - 1)) / n
+        if n < 4 { return even(min(widest + 40, most)) }
+        let own = words.map { max(54, $0 + 12) }, all = own.reduce(0, +), loose = room - 28 >= 1.2 * all
+        if loose {
+            // All the room, and a little more where four have short names.
+            let full = most + (n > 4 ? 0.2 : widest > 54 || picture > 32 ? 1 : 4), w = n > 4 ? full : max(widest + 40, full)
+            if n > 4 ? widest + 20 <= w : (n * w - room) / (n - 1) < 24 { return even(w) }
+        }
+        let over: CGFloat = loose ? 28 : 20, free = room - over
+        return (own.map { over + (all < free ? $0 * free / all : $0 - (all - free) / n) }, over)
     }
     /// On a phone that lies on its side a name is beside its picture, and a tab is as wide as the two of them.
     public static let tabPictureLying = Symbol.Look(size: 17.2, weight: UIFont.Weight.regular.rawValue, scale: .medium)

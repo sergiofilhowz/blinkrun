@@ -82,6 +82,8 @@ import CoreGraphics
     let spring: (stiffness: Double, damping: Double, push: Double)?
     /// An animator, which says itself how far all is
     let meter: Meter?
+    /// The same across and down, where the two go by themselves
+    var axes: (Meter, Meter)?
     /// Steps that become one movement once all of them are said
     let steps: Steps?
     /// How often it goes, and whether back too, where a part of the changes says so for itself
@@ -110,6 +112,7 @@ import CoreGraphics
             a = CABasicAnimation(keyPath: key)
             (a.duration, a.fillMode, a.meter) = (max(duration, 1e-4), .both, meter)
             if let steps { a.taken = { [weak steps] in steps?.add($0, $1 as! CABasicAnimation) } } else { a.isAdditive = Self.sums.contains(key) }
+            if key == "position" { a.axes = axes }
             return a
         }
         if let spring {
@@ -164,9 +167,9 @@ import CoreGraphics
         while let one = all.first {
             let own = all.filter { $0.layer === one.layer && $0.key == one.key }.enumerated().sorted { ($0.element.begins, $0.offset) < ($1.element.begins, $1.offset) }.map(\.element)
             all.removeAll { $0.layer === one.layer && $0.key == one.key }
-            var times = [0.0], values = [own[0].from]
+            // Nothing is said of the time before the first and after the last.
+            var times = [own[0].begins], values = [own[0].from]
             for s in own { if s.begins > times.last! { times.append(s.begins); values.append(values.last!) }; times.append(max(s.ends, times.last!)); values.append(s.to) }
-            if times.last! < 1 { times.append(1); values.append(values.last!) }
             let a = CAKeyframeAnimation(keyPath: one.key)
             (a.values, a.keyTimes, a.calculationMode) = (values, times.map { NSNumber(value: $0) }, way)
             with(one.layer, a)
@@ -213,7 +216,8 @@ extension UIView {
         public static let calculationModeLinear = Self([]), calculationModeDiscrete = Self(rawValue: 1 << 10), calculationModePaced = Self(rawValue: 2 << 10), calculationModeCubic = Self(rawValue: 3 << 10), calculationModeCubicPaced = Self(rawValue: 4 << 10)
     }
     public class func animateKeyframes(withDuration d: TimeInterval, delay: TimeInterval, options o: KeyframeAnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
-        let way = [CAAnimationCalculationMode.linear, .discrete, .paced, .cubic, .cubicPaced][min(4, Int(o.rawValue >> 10 & 7))]
+        // As they all have their times, none is paced: measured.
+        let way = [CAAnimationCalculationMode.linear, .discrete, .linear, .cubic, .cubic][min(4, Int(o.rawValue >> 10 & 7))]
         Motion(d, delay, AnimationOptions(rawValue: o.rawValue & ~(7 << 10)), steps: Steps(way)).run(animations, completion)
     }
     public class func addKeyframe(withRelativeStartTime a: Double, relativeDuration d: Double, animations: @escaping () -> Void) {
@@ -233,11 +237,11 @@ extension UIView {
     @_foreign public nonisolated enum SystemAnimation: Int, Sendable { case delete }
     /// Views that go away as what is deleted does.
     public class func perform(_ a: SystemAnimation, on views: [UIView], options: AnimationOptions = [], animations: (() -> Void)? = nil, completion: ((Bool) -> Void)? = nil) {
-        animate(withDuration: 0.25, delay: 0, options: options, animations: { for v in views { v.alpha = 0; v.transform = v.transform.scaledBy(x: 0.01, y: 0.01) }; animations?() }) { f in views.forEach { $0.removeFromSuperview() }; completion?(f) }
+        animate(withDuration: 0.25, delay: 0, options: options, animations: { for v in views { v.alpha = 0; v.transform = v.transform.scaledBy(x: 0.25, y: 0.25) }; animations?() }) { f in views.forEach { $0.removeFromSuperview() }; completion?(f) }
     }
 
     // MARK: To wait for
-    @discardableResult public class func animate(withDuration d: TimeInterval, delay: TimeInterval = 0, options: AnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animate(withDuration: d, delay: delay, options: options, animations: animations) { c.resume(returning: $0) } } }
+    @discardableResult public class func animate(withDuration d: TimeInterval, delay: TimeInterval, options: AnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animate(withDuration: d, delay: delay, options: options, animations: animations) { c.resume(returning: $0) } } }
     @discardableResult public class func animate(withDuration d: TimeInterval, delay: TimeInterval, usingSpringWithDamping z: CGFloat, initialSpringVelocity v: CGFloat, options: AnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animate(withDuration: d, delay: delay, usingSpringWithDamping: z, initialSpringVelocity: v, options: options, animations: animations) { c.resume(returning: $0) } } }
     @discardableResult public class func animateKeyframes(withDuration d: TimeInterval, delay: TimeInterval, options: KeyframeAnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animateKeyframes(withDuration: d, delay: delay, options: options, animations: animations) { c.resume(returning: $0) } } }
     @discardableResult public class func transition(with view: UIView, duration d: TimeInterval, options: AnimationOptions = [], animations: (() -> Void)?) async -> Bool { await withCheckedContinuation { c in transition(with: view, duration: d, options: options, animations: animations) { c.resume(returning: $0) } } }

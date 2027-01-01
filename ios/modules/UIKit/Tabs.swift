@@ -120,7 +120,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     open override func layoutSubviews() {
         super.layoutSubviews()
         // On its side each has a width of its own.
-        let lies = Phone.current.isLying, own = lies ? (wide: ones.map { Looks.tab(lying: $0.item.words, $0.item.picture(false)?.size.width) }, over: -4) : Looks.tabs(ones.map(\.item.words), in: bounds.width - 50)
+        let lies = Phone.current.isLying, own = lies ? (wide: ones.map { Looks.tab(lying: $0.item.words, $0.item.picture(false)?.size.width) }, over: -4) : Looks.tabs(ones.map(\.item.words), picture: ones.map { $0.item.picture(false)?.size.width ?? 0 }.max() ?? 0, in: bounds.width - 50)
         let (each, over) = own, px = max(1, traitCollection.displayScale), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let wide = each.isEmpty ? 0 : each.reduce(8 + over) { $0 + $1 - over }
         plate = CGRect(x: ((bounds.width - wide) / 2 * px).rounded() / px, y: 0, width: wide, height: BarSize.tabsGlass)

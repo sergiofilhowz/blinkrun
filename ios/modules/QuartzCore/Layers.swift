@@ -329,6 +329,14 @@ extension CALayerDelegate {
         if let a = action as? CABasicAnimation, a.isAdditive, a.fromValue == nil, let old, let new = shown(key) {
             // What it is short of where it is to be goes away little by little, whatever else moves it at the same time.
             for (key, from, none) in Self.short(key, old, new) {
+                if let both = a.axes, let p = from as? CGPoint {
+                    for (key, far, m) in [(key + ".x", p.x, both.0), (key + ".y", p.y, both.1)] {
+                        let one = a.copied() as! CABasicAnimation
+                        (one.keyPath, one.fromValue, one.toValue, one.meter) = (key, far, CGFloat(0), m)
+                        one.run(forKey: key, object: self, arguments: nil)
+                    }
+                    continue
+                }
                 let a = a.copied() as! CABasicAnimation
                 (a.keyPath, a.fromValue, a.toValue) = (key, from, none)
                 let n = (2...).first { n in !animations.contains { $0.key == (n == 2 ? key : "\(key)-\(n - 1)") } }!

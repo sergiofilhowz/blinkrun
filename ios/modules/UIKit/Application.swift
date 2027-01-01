@@ -16,6 +16,8 @@ public nonisolated struct Phone: Sendable {
     /// What the island and the home bar take.
     public var safeArea: UIEdgeInsets { isLying ? UIEdgeInsets(top: 0, left: 62, bottom: 20, right: 62) : UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0) }
     public var statusBar: CGFloat { isLying ? 0 : 54 }
+    /// How round its glass is at the corners: what lies as far from two edges as its own corners need has corners around the same middle.
+    public static let corner: CGFloat = 62
     public init() {}
     nonisolated(unsafe) public static var current = Phone()
 }
