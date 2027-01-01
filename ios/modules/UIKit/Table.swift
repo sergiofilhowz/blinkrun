@@ -57,7 +57,13 @@ import CoreGraphics
     private(set) weak var told: (any UITableViewDelegate)?
     var sourceSays = Says(nil), toldSays = Says(nil)
     open var dataSource: (any UITableViewDataSource)? { get { source } set { source = newValue; sourceSays = Says(newValue); forget() } }
-    open override var delegate: (any UITableViewDelegate)? { get { told } set { told = newValue; toldSays = Says(newValue); super.delegate = newValue; if parts != nil { forget() } } }
+    open override var delegate: (any UITableViewDelegate)? { get { told } set {
+        (told, toldSays) = (newValue, Says(newValue))
+        super.delegate = newValue
+        // It has to listen before the first finger comes.
+        if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { _ = menus }
+        if parts != nil { forget() }
+    } }
     open weak var prefetchDataSource: (any UITableViewDataSourcePrefetching)?
     open var isPrefetchingEnabled = true
     open weak var dragDelegate: (any UITableViewDragDelegate)? { didSet { docks() } }
@@ -761,6 +767,7 @@ extension UITableView: Menued {
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { edits ? nil : delegate?.tableView(self, contextMenuConfigurationForRowAt: i, point: p) }
     func rowsLetGo() { dim(animated: false) }
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.tableView(self, previewForHighlightingContextMenuWithConfiguration: c) }
+    func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.tableView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.tableView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.tableView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { isEditing && sides.open == nil && cells[i].map { c in c.handlePlace?.contains(convert(p, to: c)) == true } == true }
     func rowGoal(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath {
