@@ -63,7 +63,8 @@ final class MenuStage: UIView {
     required init?(coder: NSCoder) { unready() }
     /// The rows of the one on top are the cells of a list as high as the screen.
     override var part: AskedPart? {
-        guard cells == nil, let p = panels.last else { return nil }
+        if let cells { return AskedPart(.other, cells.asked) }
+        guard let p = panels.last else { return nil }
         let r = p.over
         let list = AskedPiece(self, .collectionView, CGRect(x: r.minX.rounded(.down), y: r.minY, width: r.width, height: bounds.height), in: p.asked)
         return AskedPart(.other, lift == nil ? [list] : [list, AskedPiece(self, .other, "Preview", raised.offsetBy(dx: 0, dy: moved), in: lifted?() ?? [])])
@@ -475,9 +476,14 @@ final class MenuCells: UIView {
         arrow.addAction(UIAction { [weak self, weak s] _ in if let self, let s { s.more(convert(round, to: s)) } }, for: .primaryActionTriggered)
     }
     required init?(coder: NSCoder) { unready() }
+    /// A test finds its words, and a button at each end to go on, whether there is more or not.
+    var asked: [NSObject] {
+        func page(_ name: String, _ x: CGFloat) -> NSObject { AskedPiece(self, .button, name, CGRect(x: x, y: 4, width: 36, height: 36)) }
+        return [AskedPiece(self, .collectionView, bounds, in: shown.map(\.asked)), page("Previous Page", -31), page("Next Page", bounds.width - 4)]
+    }
     func place(_ from: CGRect, in room: CGRect) {
         let most = room.width - 32, high: CGFloat = 44, size: CGFloat = 36
-        func wide(_ n: Int) -> CGFloat { all[0..<n].reduce(8 + (n < all.count ? size - 1 : 0)) { $0 + $1.wide } + CGFloat(max(0, n - 1)) }
+        func wide(_ n: Int) -> CGFloat { all[0..<n].reduce(8 + (n < all.count ? size - 1 / 3 : 0)) { $0 + $1.wide } + CGFloat(max(0, n - 1)) / 3 }
         let n = (1...max(1, all.count)).last { $0 <= all.count && wide($0) <= most } ?? min(1, all.count), w = wide(n)
         shown = Array(all[0..<n])
         // Under what is in the upper half of the screen, and over the rest.
@@ -485,7 +491,7 @@ final class MenuCells: UIView {
         let x = max(room.minX + 47 / 3, min(room.maxX - 16 - w, from.midX - w / 2 + 4))
         frame = CGRect(x: (x * 3).rounded() / 3, y: ((up ? over : under) * 3).rounded() / 3, width: w, height: high)
         var at: CGFloat = 4
-        for (i, c) in all.enumerated() { c.isHidden = i >= n; if i < n { c.frame = CGRect(x: at, y: 0, width: c.wide, height: high); at += c.wide + 1 } }
+        for (i, c) in all.enumerated() { c.isHidden = i >= n; if i < n { let end = at + c.wide + (i < n - 1 ? 1 / 3 : 0); c.frame = CGRect(x: at, y: 0, width: end - at, height: high); at = end } }
         round = CGRect(x: w - 4 - size, y: 4, width: size, height: size)
         arrow.frame = round
         if n < all.count { addSubview(arrow) } else { arrow.removeFromSuperview() }
@@ -513,6 +519,7 @@ private final class MenuCell: UIControl {
     }
     required init?(coder: NSCoder) { unready() }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
+    var asked: NSObject { AskedPiece(self, .menuItem, own.title, bounds, in: own.title.isEmpty ? [] : [AskedPiece(self, .staticText, own.title, CGRect(x: 16, y: 13, width: bounds.width - 32, height: 18))], enabled: isEnabled) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let ink = Looks.menuInk(own, traitCollection)
         if own.title.isEmpty, let n = own.image?.symbolName { return Looks.symbol(n, 17, .regular, at: CGPoint(x: bounds.midX, y: bounds.midY), ink, into: list, scale: scale) }

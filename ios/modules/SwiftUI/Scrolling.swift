@@ -24,7 +24,14 @@ final class HostingScrollView: UIScrollView {
     /// The room over it that a field to search in comes out of, once all else is at its start and the finger pulls on.
     var drawer: CGFloat = 0
     /// Its insets, without what of that room is closed.
-    var shown: UIEdgeInsets { var i = contentInset; if drawer > 0 { i.top -= max(0, min(drawer, drawer - (-contentOffset.y - (i.top - drawer)))) }; return i }
+    var shown: UIEdgeInsets {
+        var i = contentInset
+        if tall > 0 { i.top -= max(0, min(tall, contentOffset.y + i.top - drawer)) }
+        if drawer > 0 { i.top -= max(0, min(drawer, drawer - (-contentOffset.y - (contentInset.top - drawer)))) }
+        return i
+    }
+    /// How high the title is that goes with what is in it. That room is no more once the title is gone.
+    var tall: CGFloat = 0
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let host = node?.host else { return }
         kept.write(into: list, scale, seen: clipsToBounds ? bounds : nil, host, self) { top?.write($0) }
@@ -120,7 +127,10 @@ class ScrollNode: OneNode, Scrolls {
         let open = -view.contentInset.top, closed = open + view.drawer
         for (a, b) in [(open, closed), (closed, closed + tall)] where to.y > a && to.y < b { return CGPoint(x: to.x, y: to.y < (a + b) / 2 ? a : b) }
         guard let behavior, !(behavior is PagingScrollTargetBehavior) else { return to }
-        let i = view.shown, room = CGSize(width: view.bounds.width - i.left - i.right, height: view.bounds.height - i.top - i.bottom)
+        var i = view.shown
+        let open = view.drawer - view.contentInset.top, closes = isNew && tall > 0
+        if closes { i.top = -open - tall }
+        let room = CGSize(width: view.bounds.width - i.left - i.right, height: view.bounds.height - i.top - i.bottom)
         func rect(_ p: CGPoint) -> CGRect { CGRect(x: p.x + i.left, y: p.y + i.top, width: room.width, height: room.height) }
         // Where it would go by itself, past its ends too.
         var target = ScrollTarget(rect: rect(to))
@@ -166,18 +176,21 @@ class ScrollNode: OneNode, Scrolls {
         }
         override func place(_ g: Ground) { (scroll?.scroll as? HostingScrollView)?.last = own; scroll?.place(own, frame, g, by: self) { self.inner($0) } }
     }
+    /// What is free at its sides is part of what is in it.
+    func keeps(_ left: CGFloat, _ right: CGFloat) -> Bool { false }
     private func place(_ own: Box, _ frame: CGRect, _ g: Ground, by box: Box, _ inner: (ProposedViewSize) -> ProposedViewSize) {
         // It lies on whole px.
         let k = max(1, env.displayScale), edges = [frame.minX, frame.minY, frame.maxX, frame.maxY].map { $0.isFinite ? ($0 * k).rounded() / k : $0 }
         let frame = CGRect(x: edges[0], y: edges[1], width: edges[2] - edges[0], height: edges[3] - edges[1])
-        let room = bled(frame, g, axes.contains(.vertical) ? [.top, .bottom] : [.leading, .trailing])
+        let room = bled(frame, g, self is any Listing ? .all : axes.contains(.vertical) ? [.top, .bottom] : [.leading, .trailing])
         box.surround(view, g)
         g.canvas.add(view, room, g)
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
         let had = tall, went = view.contentOffset.y + view.contentInset.top - view.drawer
         view.drawer = drawer
         tall = env.told("largeTitle") == true && axes.contains(.vertical) && frame.minY - room.minY > ScreenBox.tall ? ScreenBox.tall : 0
-        let under = UIEdgeInsets(top: frame.minY - room.minY + margins.top + drawer, left: frame.minX - room.minX + margins.leading, bottom: room.maxY - frame.maxY + margins.bottom, right: room.maxX - frame.maxX + margins.trailing)
+        let inside = keeps(frame.minX - room.minX, room.maxX - frame.maxX)
+        let under = UIEdgeInsets(top: frame.minY - room.minY + margins.top + drawer, left: (inside ? 0 : frame.minX - room.minX) + margins.leading, bottom: room.maxY - frame.maxY + margins.bottom, right: (inside ? 0 : room.maxX - frame.maxX) + margins.trailing)
         let was = (offset: view.contentOffset, inset: view.contentInset, size: view.contentSize, bounds: lastRoom), seen = CGSize(width: room.width - under.left - under.right, height: room.height - under.top + drawer - under.bottom)
         let q = inner(ProposedViewSize(seen)), s = own.size(q)
         let size = CGSize(width: max(s.width, axes.contains(.horizontal) ? 0 : seen.width), height: max(s.height, axes.contains(.vertical) ? 0 : seen.height))
@@ -193,7 +206,7 @@ class ScrollNode: OneNode, Scrolls {
         canvas.settle()
         func end(_ size: CGSize, _ room: CGSize, _ i: UIEdgeInsets, _ u: UnitPoint) -> CGPoint { CGPoint(x: -i.left + max(0, size.width - (room.width - i.left - i.right)) * u.x, y: -i.top + max(0, size.height - (room.height - i.top - i.bottom)) * u.y) }
         if fresh {
-            if room.width > 0, room.height > 0 { fresh = false }
+            if room.width > 0, room.height > 0 { fresh = false; Frame.after(0) { [weak self] in self?.isNew = false } }
             view.contentOffset = end(size, room.size, under, anchor(.initialOffset) ?? (env.layoutDirection == .rightToLeft && axes.contains(.horizontal) ? .topTrailing : .topLeading))
             // A drawer is closed, and a large title over a field that stays too.
             let least = drawer - under.top + (env.told("drawer") == Seek.At.under ? tall : 0)
@@ -217,8 +230,9 @@ class ScrollNode: OneNode, Scrolls {
         }
     }
     private var lastRoom: CGSize?
-    /// How high the title is that goes with what scrolls.
-    private var tall: CGFloat = 0
+    private var tall: CGFloat { get { view.tall } set { view.tall = newValue } }
+    /// Nobody has seen it yet: a large title comes only then, unless what is asked for by then has sent it away.
+    private var isNew = true
     /// What it shows is in a lazy stack.
     private var isLazy: Bool {
         func look(_ n: Node) -> Bool { n is any Lazy || !(n is any Scrolls) && n.kids.contains(where: look) }
@@ -226,8 +240,10 @@ class ScrollNode: OneNode, Scrolls {
     }
     private func close(_ a: CGPoint, _ b: CGPoint) -> Bool { abs(a.x - b.x) < 1 && abs(a.y - b.y) < 1 }
     func spot(_ r: CGRect, _ anchor: UnitPoint?) -> CGPoint? {
-        let i = view.shown, room = CGSize(width: view.bounds.width - i.left - i.right, height: view.bounds.height - i.top - i.bottom)
-        var to = view.contentOffset
+        var i = view.shown, to = view.contentOffset
+        let open = view.drawer - view.contentInset.top, closes = isNew && tall > 0
+        if closes { i.top = -open - tall }
+        let room = CGSize(width: view.bounds.width - i.left - i.right, height: view.bounds.height - i.top - i.bottom)
         if let a = anchor { to = CGPoint(x: r.minX + r.width * a.x - room.width * a.x - i.left, y: r.minY + r.height * a.y - room.height * a.y - i.top) }
         else {
             if r.minY < to.y + i.top { to.y = r.minY - i.top } else if r.maxY > to.y + i.top + room.height { to.y = min(r.minY, r.maxY - room.height) - i.top }
@@ -235,6 +251,7 @@ class ScrollNode: OneNode, Scrolls {
         }
         to.x = axes.contains(.horizontal) ? max(-i.left, min(to.x, max(0, view.contentSize.width - room.width) - i.left)) : -i.left
         to.y = axes.contains(.vertical) ? max(-i.top, min(to.y, max(0, view.contentSize.height - room.height) - i.top)) : -i.top
+        if closes, to.y <= -i.top { to.y = open }
         return to
     }
     override func ended() { view.removeFromSuperview() }
@@ -349,13 +366,15 @@ final class ScrollTo<V: Hashable>: Doing {
         if v.isScrollAnimating { offset = offset.map { _ in (v.contentOffset, v.contentSize) }; return }
         // What it names stays in sight as others come and go.
         if let old = offset, old.size != v.contentSize, !v.isTracking, let now, let p = node.place(of: AnyHashable(now)), !p.at.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(AnyHashable(now), anchor) }
-        if let old = offset, old.at != v.contentOffset, old.size == v.contentSize, let found = s.target(anchor ?? .top), found == nil || found is V, found as? V != now {
+        // Only a finger chooses another: where the app itself sends it, the binding keeps what it says.
+        if let old = offset, v.wentByHand, old.at != v.contentOffset, old.size == v.contentSize, let found = s.target(anchor ?? .top), found == nil || found is V, found as? V != now {
             let top = found as? V
             // Somebody scrolled: the binding says what is there now.
             was = .some(top)
             place.wrappedValue = top
         }
         if offset != nil { offset = (v.contentOffset, v.contentSize) }
+        if v.going == .stands { v.wentByHand = false }
     }
     private var offset: (at: CGPoint, size: CGSize)?
 }

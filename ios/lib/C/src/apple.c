@@ -299,6 +299,15 @@ size_t malloc_zone_pressure_relief(malloc_zone_t *z, size_t goal) { return 0; }
 void malloc_set_zone_name(malloc_zone_t *z, const char *name) { z->zone_name = name ? strdup(name) : 0; }
 const char *malloc_get_zone_name(malloc_zone_t *z) { return z->zone_name; }
 boolean_t malloc_zone_check(malloc_zone_t *z) { return 1; }
+// Of all zones, as there is one. What was cut once stays, and so it is the most there has been.
+#ifdef __IN_SWIFT
+void malloc_zone_statistics(malloc_zone_t *z, malloc_statistics_t *to) {
+    unsigned long all = __native_in_use(2);
+    *to = (malloc_statistics_t){.blocks_in_use = (unsigned)__native_in_use(0), .size_in_use = __native_in_use(1), .max_size_in_use = all, .size_allocated = all};
+}
+#else
+void malloc_zone_statistics(malloc_zone_t *z, malloc_statistics_t *to) { __not_ready("malloc_zone_statistics", 0); }
+#endif
 
 static size_t zone_size(malloc_zone_t *z, const void *at) { return malloc_size(at); }
 static void zone_free_sized(malloc_zone_t *z, void *at, size_t n) { free(at); }

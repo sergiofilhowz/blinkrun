@@ -80,6 +80,9 @@ fn (w: mut Program)->check_override(one: u32) {
     if !says {
         return
     }
+    if w->is_told(one, env) {
+        return
+    }
     let name: String = w.name_of(d.name).clone()
     if nearest == 0 {
         w->problem(d.node, "there is no `${name}` above to override")
@@ -404,6 +407,52 @@ fn (w: mut Program)->check_class(class: u32) {
 }
 
 // ---- types ----
+
+// Whether it is among what a protocol with `NSObjectProtocol` above it tells a class above. There
+// all of that may be left out, and a class has what its protocols ask for whether it was written or
+// not: `tableView(_:didSelectRowAt:)` of a `UITableViewController`.
+fn (w: mut Program)->is_told(one: u32, env: u32) bool {
+    let d: Decl = w.decl(one)
+    if d.kind != Dk.Function {
+        return false
+    }
+    let given: u32 = w->type_of(one)
+    let above: u32 = w->superclass(w->own_type(w.subject(w.holder(one))), env)
+    for protocol in w->protocols_of(above) {
+        w->refine(protocol)
+        var tells: bool = false
+        for i in 0..<w.nominal(protocol).refines.len() {
+            let up: u32 = w.nominal(protocol).refines[i]
+            tells = tells || w.name_of(w.decl(up).name) == "NSObjectProtocol"
+        }
+        if !tells {
+            continue
+        }
+        for asked in w->members_of(protocol, d.name) {
+            if (
+                (w.decl(asked).flags & D_REQUIREMENT) == 0
+                || w.decl(asked).kind != d.kind
+                || !w.same_labels(one, asked)
+            ) {
+                continue
+            }
+            let said: u32 = w->type_of(asked)
+            let count: usize = w.types.arity(given)
+            var same: bool = (
+                count == w.types.arity(said) && w.types.result(given) == w.types.result(said)
+            )
+            var i: usize = 0
+            for same && i < count {
+                same = w.types.param(given, i) == w.types.param(said, i)
+                i += 1
+            }
+            if same {
+                return true
+            }
+        }
+    }
+    return false
+}
 
 // Whether `one` is a member that can stand for `above`, which is one of the class `at`; if not, how
 // near it is.

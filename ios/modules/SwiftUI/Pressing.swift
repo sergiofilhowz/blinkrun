@@ -114,12 +114,20 @@ extension NavigationLink: Made {
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
 extension GroupBox: Made { func made(_ n: Node) -> some View { VStack(alignment: .leading) { label.font(.headline); content.frame(maxWidth: .infinity) }.padding(16).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
+        // Where there is no room for it, it scrolls, and goes without its picture.
+        ViewThatFits(in: .vertical) {
+            what(label.labelStyle(EmptyLabelStyle()))
+            ScrollView { what(label.labelStyle(.titleOnly).font(.title3.weight(.bold))).padding(.vertical, 16).frame(maxWidth: .infinity) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    private func what(_ label: some View) -> some View {
         VStack(spacing: 0) {
-            label.labelStyle(EmptyLabelStyle()).padding(.bottom, 3)
+            label.padding(.bottom, 3)
             about.font(.title3).foregroundStyle(EnvironmentValues.system(.secondaryLabel)).padding(.bottom, 30)
             VStack(spacing: 15.333) { actions.font(.subheadline) }.controlSize(.small)
         }
-        .multilineTextAlignment(.center).padding(.horizontal, 32).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .multilineTextAlignment(.center).padding(.horizontal, 32)
     }
 }
 extension DisclosureGroup: Made {

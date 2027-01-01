@@ -21,20 +21,24 @@ extension Box {
         case let b as TabsBox:
             guard let row = b.row else { return nil }
             let tabs = row.spoken()
-            for case let t as Voiced in tabs {
+            for (i, one) in tabs.enumerated() {
+                guard let t = one as? Voiced else { continue }
                 let pictures = (t.more?.inside ?? []).filter { $0.accessibilityTraits.contains(.image) }
+                var given: String?
                 for case let p as Voiced in pictures {
                     // Here it is as large as its room.
                     p.more?.frame = nil
                     guard let n = p.more?.symbol else { continue }
+                    given = n
                     p.accessibilityLabel = SymbolWords.low(n)
-                    if Symbol.isKnown(n + ".fill") { p.more!.symbol = n + ".fill" }
+                    if Symbol.isKnown(n + ".fill") { p.more!.symbol = n + ".fill"; p.accessibilityLabel = SymbolWords.low(n + ".fill") }
                 }
-                t.more = AskedPart(.button, pictures)
+                t.more = AskedPart(.button, pictures, symbol: (b.node as? any Tabbed)?.isNamed(i) == true && b.env.verticalSizeClass != .compact ? given : nil)
             }
             var whole = frame
             whole.origin.y = row.frame.minY
-            whole.size.height = 83
+            whole.size.height = b.env.verticalSizeClass == .compact ? 64 : 83
+            if b.env.verticalSizeClass == .compact, let all = b.canvas?.view.bounds { (whole.origin.x, whole.size.width) = (all.minX, all.width) }
             return [piece(.other, in: b.own.spoken() + [piece(.tabBar, "Tab Bar", at: seen(whole), in: tabs)])]
         case let b as PagesBox:
             let n = b.dots(), at = b.at
@@ -57,7 +61,7 @@ extension Box {
                 return p
             }
             return cell(inside, b.frame.offsetBy(dx: by, dy: 0)).map { c in if let v = c as? Voiced { v.more!.inside! += buttons }; return c }
-        case let b as HeadBox: return cell(b.own.spoken(), CGRect(x: b.frame.minX + b.side, y: b.frame.minY + b.above, width: b.frame.width - 2 * b.side, height: b.frame.height - b.above))
+        case let b as HeadBox: return cell(b.own.spoken(), CGRect(x: b.frame.minX + b.side, y: b.frame.minY + b.gap, width: b.frame.width - 2 * b.side, height: b.frame.height - b.gap))
         default: return nil
         }
     }
@@ -81,12 +85,18 @@ extension ScreenBox {
     }
 }
 extension PressBox {
+    /// One with a round border is as large as the circle in its room.
+    private var circle: CGRect? {
+        guard let n = node, (n.env.told("buttonBorderShape") as ButtonBorderShape?)?.own == 3, n.env.told["buttonStyle"] != nil else { return nil }
+        let d = min(frame.width, frame.height)
+        return seen(CGRect(x: frame.midX - d / 2, y: frame.midY - d / 2, width: d, height: d))
+    }
     /// What is in a button: nothing, where that is one thing with a name that the button has as well.
     func pressing(_ inside: [NSObject]) -> AskedPart {
         guard Asked.isOn else { return AskedPart() }
         if inside.count == 1 {
             let one = inside[0] as? Voiced, kind = one?.more
-            return AskedPart(.button, kind?.kind == .button ? inside : [], symbol: one?.isOfLabel == true ? nil : kind?.symbol)
+            return AskedPart(.button, kind?.kind == .button ? inside : [], frame: circle, symbol: one?.isOfLabel == true && env.told["inBar"] != nil ? nil : kind?.symbol)
         }
         // A label's words are as large as a button that has a shape.
         let words = inside.compactMap { $0 as? Voiced }.filter { $0.isOfLabel && !$0.accessibilityTraits.contains(.image) }
@@ -212,8 +222,9 @@ extension Marked {
                 $0.accessibilityLabel = words(values[0]) ?? "Search"
                 $0.accessibilityValue = field?.text
                 // At the top it is the glass, at the bottom what is within it.
-                var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field }, frame: { let high: CGFloat = frame.midY < (canvas?.view.window?.bounds.midY ?? 0) ? 44 : 28; return CGRect(x: frame.minX, y: frame.midY - high / 2, width: frame.width, height: high) }())
+                var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field }, frame: { let high: CGFloat = frame.midY < (env.verticalSizeClass == .compact ? 110 : canvas?.view.window?.bounds.midY ?? 0) ? 44 : 28; return CGRect(x: frame.minX, y: frame.midY - high / 2, width: frame.width, height: high) }())
                 (p.placeholder, p.hasFocus) = ($0.accessibilityLabel, field?.isFirstResponder == true)
+                for case let wipe as Voiced in all where wipe.accessibilityLabel == "Clear text" { wipe.more?.frame = seen(CGRect(x: frame.maxX - 33.333, y: frame.midY - 10.333, width: 20, height: 20)) }
                 $0.more = p
             }]
         case "worth":
@@ -230,8 +241,8 @@ extension Box {
 /// What is over or under the rows of a section.
 final class HeadBox: Around {
     /// How far from the edges what is its own begins, and how far under what it follows
-    let side: CGFloat, above: CGFloat
-    init(_ own: Box, side: CGFloat, over: CGFloat = 0, _ n: Node) { (self.side, self.above) = (side, over); super.init(own, n) }
+    let side: CGFloat, gap: CGFloat
+    init(_ own: Box, side: CGFloat, gap: CGFloat = 0, _ n: Node) { (self.side, self.gap) = (side, gap); super.init(own, n) }
 }
 protocol OptionalProtocol_ { var some: Any? { get } }
 extension Optional: OptionalProtocol_ { var some: Any? { self } }

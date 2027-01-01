@@ -59,7 +59,7 @@ extension Unicode.UTF8 {
             static var overlongEncodingByte: Kind { return Kind(rawValue: 3)! }
             static var truncatedScalar: Kind { return Kind(rawValue: 4)! }
             var description: String {
-                return ["unexpectedContinuationByte", "surrogateCodePointByte", "invalidNonSurrogateCodePointByte", "overlongEncodingByte", "truncatedScalar"][Int(rawValue)]
+                return "." + ["unexpectedContinuationByte", "surrogateCodePointByte", "invalidNonSurrogateCodePointByte", "overlongEncodingByte", "truncatedScalar"][Int(rawValue)]
             }
         }
         var kind: Kind
@@ -213,7 +213,8 @@ extension Unicode.UTF8 {
             while done < n && skipBack() { done += 1 }
             return done
         }
-        func _isBetween(_ i: Int) -> Bool { return _strIsBetween(_text, 0, codeUnits.count, String.Index(_at: i)) }
+        // Between scalars, as Apple's: that may be within a character.
+        func _isBetween(_ i: Int) -> Bool { return i == codeUnits.count || codeUnits.span[i] & 0xC0 != 0x80 }
         mutating func reset(roundingBackwardsFrom i: Int) {
             precondition(i >= 0 && i <= codeUnits.count, "Index out of bounds")
             currentCodeUnitOffset = i

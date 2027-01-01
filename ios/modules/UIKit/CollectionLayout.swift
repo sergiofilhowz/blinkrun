@@ -195,6 +195,13 @@ nonisolated struct Kept: Hashable { let kind: String?, isPlate: Bool, path: Inde
 /// A section that is scrolled by itself, across the others: where it is, what is in it, and where it stops.
 struct AisleShape {
     var frame: CGRect, size: CGSize, insets: UIEdgeInsets, groups: Heights, lead: CGFloat, behavior: UICollectionLayoutSectionOrthogonalScrollingBehavior, bounce: UICollectionLayoutSectionOrthogonalScrollingProperties
+    /// Where it begins: the group nearest to the start stands in the middle, where groups do that.
+    var first: CGFloat {
+        guard behavior == .groupPagingCentered, groups.count > 1 else { return -insets.left }
+        var groups = groups
+        let i = groups.row(at: max(0, insets.left)), a = groups.y(i) - insets.left
+        return i + 1 < groups.count && abs(groups.y(i + 1) - insets.left) < abs(a) ? groups.y(i + 1) - insets.left : a
+    }
     /// Where it comes to rest that is let go at `from`, and would go on to `to`
     @MainActor func lands(_ to: CGFloat, from: CGFloat, _ speed: CGFloat, _ c: UICollectionView, _ e: ClosedRange<CGFloat>) -> CGFloat {
         guard groups.count > 0 else { return to }

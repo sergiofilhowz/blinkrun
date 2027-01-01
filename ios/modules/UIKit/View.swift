@@ -259,9 +259,10 @@ import CoreGraphics
     /// Where that line is: at a part of its height, and so much further down. `wide`: how wide words are that break.
     func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (last ? 1 : 0, 0) }
     /// How high it is depends on how wide.
-    var wraps: Bool { false }
+    var wrapsWords: Bool { false }
     open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
-    open func sizeToFit() { bounds.size = sizeThatFits(bounds.size) }
+    /// Its first corner stays where it is, or its middle if it is turned or larger than it is.
+    open func sizeToFit() { guard transform == .identity else { bounds.size = sizeThatFits(bounds.size); return }; let at = frame.origin; bounds.size = sizeThatFits(bounds.size); let now = frame.origin; if now != at { center = CGPoint(x: center.x + at.x - now.x, y: center.y + at.y - now.y) } }
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
     open func invalidateIntrinsicContentSize() { superview?.setNeedsLayout(); if !translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() } }
     public nonisolated static let noIntrinsicMetric: CGFloat = -1, layoutFittingCompressedSize = CGSize.zero, layoutFittingExpandedSize = CGSize(width: 10_000, height: 10_000)
@@ -384,6 +385,8 @@ import CoreGraphics
     }
     @_spi(Modules) public final var surroundings: Surroundings? { didSet { if oldValue != surroundings { traitsMayHaveChanged(); setNeedsDisplay() } } }
     private var lastTraits: UITraitCollection?, watches: [TraitWatch] = []
+    func watch(_ w: TraitWatch) { watches.append(w) }
+    func unwatch(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
     func traitsMayHaveChanged() {
         let was = lastTraits, now = traitCollection
         lastTraits = now
@@ -391,18 +394,17 @@ import CoreGraphics
         if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
         if let was, was !== now {
             now.performAsCurrent {
+                controller?.traitCollectionDidChange(was)
                 traitCollectionDidChange(was)
-                for one in watches where one.traits.contains(where: { differs($0, was, now) }) { one.told(self, was) }
+                let changed = { (w: TraitWatch) in w.traits.contains { self.differs($0, was, now) } }
+                for one in watches where changed(one) { one.told(self, was) }
+                if let controller { for one in controller.watches where changed(one) { one.told(controller, was) } }
             }
         }
         for one in subviews { one.traitsMayHaveChanged() }
     }
     private func differs<T: UITraitDefinition>(_ t: T.Type, _ a: UITraitCollection, _ b: UITraitCollection) -> Bool { (a[t] as? AnyHashable) != (b[t] as? AnyHashable) }
     open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
-    @discardableResult public func registerForTraitChanges<T: AnyObject>(_ traits: [any UITraitDefinition.Type], handler: @escaping (T, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watches.append(w); return w }
-    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping (UIView, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! UIView, $1) }; watches.append(w); return w }
-    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { on, was in action.send(to: on, on, was) }; watches.append(w); return w }
-    public func unregisterForTraitChanges(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
 
     /// What moves only when its layer is told so by `Motion`.
     open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
@@ -555,7 +557,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     /// How wide it is to be while constraints are worked out; 0 as wide as its words.
     var given: CGFloat?
     open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : given ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
-    override var wraps: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
+    override var wrapsWords: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
         // The first line stands by the top of the label and the last one by its bottom, whatever more room there is; each on a whole px.
         let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font), px = max(1, traitCollection.displayScale)

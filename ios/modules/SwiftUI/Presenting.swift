@@ -47,7 +47,7 @@ final class Presents: Doing {
             sheet.invalidateDetents()
         }
         override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); dress() }
-        override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); if presentingViewController == nil || view.window != nil { let f = left; left = nil; f?() } }
+        override func isAway() { super.isAway(); let f = left; left = nil; f?() }
     }
     override func began(after old: Doing?) { if let old = old as? Presents { over = old.over }; asked = false }
     override func again() { asked = false; if let node, let h = node.host { settle(h) } }
@@ -55,7 +55,7 @@ final class Presents: Doing {
         guard let node, !asked, h.view.window != nil else { return }
         asked = true
         let shown = reading { now() }
-        if let over, over.id != shown?.id { self.over = nil; over.left = nil; let gone = gone; if let from = over.presentingViewController { from.dismiss(animated: true) { gone?() } } else { gone?() } }
+        if let over, over.id != shown?.id { self.over = nil; over.left = gone; if let from = over.presentingViewController { from.dismiss(animated: true) } else { gone?() } }
         guard let shown else { return }
         let env = node.env, off = off, full = way == .full
         func tells(_ goes: DismissAction) -> (inout EnvironmentValues) -> Void { { e in
@@ -68,7 +68,7 @@ final class Presents: Doing {
             e.dismiss = goes
         } }
         if let over { over.off = off; over.tells = tells(over.goes); over.rootView = AnyView(shown.view); return }
-        guard let from = h.presenter, from.presentedViewController == nil else { asked = false; return }
+        guard let from = h.free() else { asked = false; return }
         let c = Over(shown.id, AnyView(shown.view))
         c.off = off
         c.tells = tells(c.goes)
@@ -83,7 +83,7 @@ final class Presents: Doing {
             c.view.layoutIfNeeded()
             let how = (c.view as? HostView)?.host.said(["presentationCompactAdaptation"])["presentationCompactAdaptation"]?[0] as? PresentationAdaptation
             c.modalPresentationStyle = how?.own == 2 || how?.own == 1 ? .popover : how?.own == 4 ? .overFullScreen : .pageSheet
-            if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)) }
+            if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
         }
         from.present(c, animated: true)
         c.dress()
@@ -113,6 +113,8 @@ extension Node {
         for b in boxes { if let c = b.canvas?.view { r = r.union(c === v ? b.frame : c.convert(b.frame, to: v)) } }
         return r
     }
+    /// The same, wherever that is by then.
+    func followed(in v: UIView) -> () -> CGRect { { [weak self, weak v] in guard let self, let v else { return .null }; return self.reach(in: v) } }
 }
 extension Host {
     /// What modifiers of these names say, the outermost of each; those in the rows of a list aren't asked.
@@ -125,6 +127,13 @@ extension Host {
         }
         look(root)
         return out
+    }
+    /// Who presents, if nothing is over it yet: otherwise these views are asked again once that is gone.
+    func free() -> UIViewController? {
+        guard let from = presenter else { return nil }
+        guard from.presentedViewController != nil else { return from }
+        from.whenFree { [weak view] in view?.setNeedsLayout() }
+        return nil
     }
     /// Who presents: the controller of these views, or the window's.
     var presenter: UIViewController? { controller ?? sequence(first: view as UIResponder) { $0.next }.lazy.compactMap { $0 as? UIViewController }.first(where: { _ in true }) ?? view.window?.rootViewController }
@@ -144,7 +153,7 @@ final class Alerts: Doing {
         let shown = reading { on.wrappedValue }
         if !shown { if let alert { self.alert = nil; alert.presentingViewController?.dismiss(animated: true) }; return }
         guard alert == nil else { return }
-        guard let from = h.presenter, from.presentedViewController == nil else { asked = false; return }
+        guard let from = h.free() else { asked = false; return }
         buttons = (node as! any Growing).growOther(buttons, actions, node.env)
         words = message.map { (node as! any Growing).growOther(words, $0, node.env) }
         let c = UIAlertController(title: title, message: words.map { $0.boxes.flatMap { $0.spoken() }.compactMap(\.accessibilityLabel).joined(separator: "\n") }, preferredStyle: sheet ? .actionSheet : .alert), on = on
@@ -152,10 +161,10 @@ final class Alerts: Doing {
         func look(_ n: Node) { if let p = n as? any Pressed { all.append(p) } else { n.kids.forEach(look) } }
         look(buttons!)
         fields(buttons!).forEach { c.add($0.field) }
-        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect) = (h.view, node.reach(in: h.view)) }
+        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect) = (h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
         for p in all {
             let name = p.boxes.flatMap { $0.spoken() }.compactMap(\.accessibilityLabel).joined(separator: " ")
-            let a = UIAlertAction(title: name, style: p.role == .cancel ? .cancel : p.role == .destructive ? .destructive : .default) { [weak self] _ in self?.alert = nil; on.wrappedValue = false; p.fire() }
+            let a = UIAlertAction(title: name, style: p.role == .cancel ? .cancel : p.role == .destructive ? .destructive : .default) { [weak self] _ in self?.alert = nil; p.fire(); on.wrappedValue = false }
             a.isEnabled = !p.isOff
             c.addAction(a)
         }
@@ -189,7 +198,7 @@ final class PicksFiles: Doing {
         let shown = reading { on.wrappedValue }
         if !shown { if let picker { self.picker = nil; picker.presentingViewController?.dismiss(animated: true) }; return }
         guard picker == nil else { return }
-        guard let from = h.presenter, from.presentedViewController == nil else { asked = false; return }
+        guard let from = h.free() else { asked = false; return }
         guard let c = make() else { on.wrappedValue = false; return }
         let e = Ear()
         e.done = { [weak self] in self?.done($0) }

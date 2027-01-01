@@ -40,23 +40,51 @@ import CoreGraphics
     open func viewWillLayoutSubviews() {}
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
-    open func viewWillTransition(to: CGSize, with: any UIViewControllerTransitionCoordinator) {}
+    /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
+    open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
+    open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
     open func updateViewConstraints() { view.updateConstraints() }
     /// What its view keeps free at the sides at least, unless it says that it doesn't want that.
     open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let w = viewIfLoaded?.bounds.width ?? 0, n: CGFloat = w >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
     open var viewRespectsSystemMinimumLayoutMargins = true { didSet { viewIfLoaded?.layoutMarginsDidChange() } }
     open func didReceiveMemoryWarning() {}
-    private var seen = false
+    private(set) var seen = false
+    var watches: [TraitWatch] = []
+    /// Tells its children before it is told itself, but for the first time that it comes.
+    var tellsFirst: Bool { false }
+    private var cameOnce = false
+    /// Its parent is taking it in, or letting it go, and says so once it is there, or away.
+    var moving: Bool?
     /// `lasts`: how long it takes to get there.
-    func appear(_ moves: Bool = false, _ lasts: Double = 0) {
-        guard !seen else { return }
-        seen = true
+    func appear(_ moves: Bool = false, _ lasts: Double = 0) { let there = coming(moves); if lasts > 0 { Frame.after(lasts, there) } else { there() } }
+    /// Says that it comes, `enters` being what puts its view into the window; and what is to be called once it is there.
+    func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void {
+        guard !seen else { enters(); return {} }
+        let late = tellsFirst && cameOnce
+        (seen, cameOnce) = (true, true)
         _ = view
+        var rest: [() -> Void] = []
+        func others() { rest = children.filter { $0.viewIfLoaded?.window != nil }.map { $0.coming(moves) } }
+        if late { enters(); others() }
         viewWillAppear(moves)
+        if !late { enters() }
         viewIsAppearing(moves)
+        if !late { others() }
         // One that is gone again before that never says that it is there.
-        if lasts > 0 { Frame.after(lasts) { [weak self] in if let self, seen { viewDidAppear(moves) } } } else { viewDidAppear(moves) }
-        for one in children where one.viewIfLoaded?.window != nil { one.appear(moves, lasts) }
+        return { [weak self] in
+            if self?.tellsFirst == true { rest.forEach { $0() } }
+            if let self, seen { viewDidAppear(moves); moved() }
+            if self?.tellsFirst != true { rest.forEach { $0() } }
+        }
+    }
+    /// Its parent lets it go at once.
+    func leaves() { willMove(toParent: nil); moving = false; let gone = parts(false); viewIfLoaded?.removeFromSuperview(); gone(); moved() }
+    /// It is where its parent wanted it, or away from it.
+    func moved() {
+        guard let way = moving else { return }
+        moving = nil
+        if !way { removeFromParent() }
+        didMove(toParent: parent)
     }
     /// A child whose view comes into a window later than that of its parent appears then, once all is in its place.
     func moved(in there: Bool) {
@@ -65,13 +93,20 @@ import CoreGraphics
         DispatchQueue.main.async { [weak self] in if let self, self.parent?.seen == true, viewIfLoaded?.window != nil { appear() } }
     }
     func disappear() { parts(false)() }
-    /// Says that it goes; and what is to be called once it is away.
-    func parts(_ moves: Bool) -> () -> Void {
+    /// Says that it goes; and what is to be called once it is away, which one that isn't the last of many is told as if it hadn't moved.
+    func parts(_ moves: Bool, last: Bool = true) -> () -> Void {
         guard seen else { return {} }
         seen = false
+        var rest: [() -> Void] = []
+        if tellsFirst { rest = children.map { $0.parts(moves, last: last) } }
         viewWillDisappear(moves)
-        let rest = children.map { $0.parts(moves) }
-        return { self.viewDidDisappear(moves); rest.forEach { $0() } }
+        if !tellsFirst { rest = children.map { $0.parts(moves, last: last) } }
+        return { [self] in
+            if tellsFirst { rest.forEach { $0() } }
+            viewDidDisappear(moves && last)
+            if moving == false { moved() }
+            if !tellsFirst { rest.forEach { $0() } }
+        }
     }
 
     open override var next: UIResponder? { made?.superview ?? parent }
@@ -82,21 +117,51 @@ import CoreGraphics
     open func willMove(toParent: UIViewController?) {}
     open func didMove(toParent: UIViewController?) {}
 
-    open private(set) var presentedViewController: UIViewController?
-    open private(set) weak var presentingViewController: UIViewController?
-    open var isBeingPresented: Bool { false }
-    open var isBeingDismissed: Bool { false }
-    open var isMovingToParent: Bool { false }
-    open var isMovingFromParent: Bool { false }
+    // MARK: One over another
+
+    private enum Passage { case stands, comes, goes }
+    private var passage = Passage.stands
+    /// What was asked for while it came or went, which has to wait until it has.
+    private var then: [() -> Void] = []
+    private(set) var over: UIViewController?
+    private weak var from: UIViewController?
+    /// The one that is over this one, or over one that this is in.
+    open var presentedViewController: UIViewController? { over ?? parent?.presentedViewController }
+    open var presentingViewController: UIViewController? { from ?? parent?.presentingViewController }
+    open var isBeingPresented: Bool { passage == .comes }
+    open var isBeingDismissed: Bool { passage == .goes }
+    open var isMovingToParent: Bool { moving == true }
+    open var isMovingFromParent: Bool { moving == false }
+    /// Its view is about to leave the window for good.
+    @_spi(Modules) open func isAway() {}
+    /// Once nothing is over it any more, or what is there has come: who wants to show something looks again then.
+    @_spi(Modules) public func whenFree(_ f: @escaping () -> Void) { if let c = presentedViewController { c.then.append(f) } else { f() } }
+
     open func present(_ c: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
-        guard presentedViewController == nil else { return }
-        presentedViewController = c
-        c.presentingViewController = self
-        // What a whole screen hides has the focus no more, and doesn't get it back.
-        if c.modalPresentationStyle == .fullScreen { _ = view.window?.first?.resignFirstResponder() } else { c.hadFocus = view.window?.first }
-        let moves = animated && UIView.areAnimationsEnabled && view.window?.isHidden == false
+        // It is over all that this one is in, unless it is to stay within one of them.
+        let all = sequence(first: self) { $0.parent }, within = c.modalPresentationStyle == .currentContext || c.modalPresentationStyle == .overCurrentContext
+        ((within ? all.first { $0.definesPresentationContext } : nil) ?? Array(all).last!).takes(c, animated, completion)
+    }
+    private func takes(_ c: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
+        if let busy = [over, c].compactMap({ $0 }).first(where: { $0.passage == .goes }) { return busy.then.append { self.takes(c, animated, completion) } }
+        if let over { return NSLog("%@", "Attempt to present \(c) on \(self), which is already presenting \(over)") }
+        guard c.from == nil else { fatalError("Application tried to present modally a view controller \(c) that is already being presented by \(c.from!)") }
+        guard view.window != nil else { return NSLog("%@", "Attempt to present \(c) on \(self), whose view is not in the window hierarchy") }
+        (over, c.from, c.passage) = (c, self, .comes)
+        // It is there from the next turn on.
+        Frame.after(0) { self.enters(c, animated, completion) }
+    }
+    private func enters(_ c: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
+        let window = view.window, moves = animated && UIView.areAnimationsEnabled && window?.isHidden == false
         var swing: Swing?
-        if let window = view.window {
+        // It may ask for the phone to be held another way.
+        if c.hides, window?.windowScene != nil { Turning.settle() }
+        // What a whole screen hides has the focus no more, and doesn't get it back.
+        if c.hides { _ = window?.first?.resignFirstResponder() } else { c.hadFocus = window?.first }
+        // What fills the screen leaves nothing to be seen of this one.
+        let left = c.hides ? parts(moves) : {}
+        let there = c.coming(moves) {
+            guard let window else { return }
             if let way = c.stageWay { _ = c.view; let s = Stage(c, way, in: window); window.addSubview(s); s.place(); if moves { s.comes(); swing = way == .question ? .question : .sheet } }
             else {
                 c.view.frame = window.bounds
@@ -105,29 +170,53 @@ import CoreGraphics
                 if moves { swing = .sheet; c.cover(swing!, goes: false) }
             }
         }
-        c.appear(moves, swing?.lasts ?? 0)
-        if let completion { if let swing { swing.after(completion) } else { DispatchQueue.main.async { completion() } } }
+        // Who is let go by all on the way isn't kept for the rest of it.
+        let done = { [weak c] in there(); left(); c?.passage = .stands; completion?(); c?.passed() }
+        if let swing { swing.after(done) } else { done() }
     }
+    private var hides: Bool { modalPresentationStyle == .fullScreen || modalPresentationStyle == .currentContext }
+    private func passed() { let all = then; then = []; all.forEach { $0() } }
+
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
-        guard let c = presentedViewController else { if let from = presentingViewController { from.dismiss(animated: animated, completion: completion) } else { completion?() }; return }
-        let stage = c.stage, moves = animated && UIView.areAnimationsEnabled && c.viewIfLoaded?.window?.isHidden == false
-        c.givesFocusBack()
-        let away = c.parts(moves)
-        c.presentingViewController = nil
-        presentedViewController = nil
-        // What is still to be seen of it is only a picture that goes: another one can come already.
-        if moves, let stage { return stage.leaves { if let v = c.viewIfLoaded, v.superview === stage.plate { v.removeFromSuperview() }; away(); completion?() } }
-        if moves, let v = c.viewIfLoaded { let s = Swing.sheet; c.cover(s, goes: true); return s.after { if c.presentingViewController == nil { v.removeFromSuperview() }; away(); completion?() } }
-        away()
-        if let stage { return stage.leaves(now: true) { completion?() } }
-        c.viewIfLoaded?.removeFromSuperview()
-        if let completion { DispatchQueue.main.async { completion() } }
+        // What is over it, or else itself.
+        guard let c = presentedViewController ?? presentingViewController?.over, let from = c.from else { completion?(); return }
+        from.sends(c, animated, completion)
+    }
+    /// It goes, and all that is over it.
+    private func sends(_ c: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
+        guard over === c else { completion?(); return }
+        let all = Array(sequence(first: c) { $0.over })
+        if let busy = all.first(where: { $0.passage != .stands }) { return busy.then.append { self.sends(c, animated, completion) } }
+        all.forEach { $0.passage = .goes }
+        c.givesFocusBack(from: all)
+        Frame.after(0) { self.leave(all, animated, completion) }
+    }
+    private func leave(_ all: [UIViewController], _ animated: Bool, _ completion: (() -> Void)?) {
+        let moves = animated && UIView.areAnimationsEnabled && all.last!.viewIfLoaded?.window?.isHidden == false
+        let away = all.reversed().map { $0.parts(moves, last: $0 === all.last) }, back = all[0].hides && view.window != nil ? coming(moves) : {}
+        var left = all.count
+        func gone() {
+            left -= 1
+            guard left == 0 else { return }
+            away.dropLast().forEach { $0() }
+            back()
+            away.last!()
+            over = nil
+            for c in all { (c.passage, c.from, c.over) = (.stands, nil, nil) }
+            if all[0].hides, view.window?.windowScene != nil { Turning.settle() }
+            completion?()
+            all.forEach { $0.passed() }
+        }
+        for c in all.reversed() {
+            let out = { c.isAway(); c.viewIfLoaded?.removeFromSuperview(); gone() }
+            if let stage = c.stage { stage.leaves(now: !moves, out) } else if moves, c.isViewLoaded { let s = Swing.sheet; c.cover(s, goes: true); s.after(out) } else { out() }
+        }
     }
     /// Who had the focus before it was presented, or had it in its view when that went from a stack: it gets it again after this.
     private weak var hadFocus: UIResponder?
-    func givesFocusBack() {
+    func givesFocusBack(from all: [UIViewController] = []) {
         if let one = hadFocus { hadFocus = nil; _ = one.becomeFirstResponder() }
-        else if presentingViewController != nil, let v = viewIfLoaded, let f = v.window?.first as? UIView, f.isDescendant(of: v) { _ = f.resignFirstResponder() }
+        else if let f = viewIfLoaded?.window?.first as? UIView, all.contains(where: { $0.viewIfLoaded.map(f.isDescendant(of:)) == true }) { _ = f.resignFirstResponder() }
     }
     func leavesItsPlace() {
         guard let v = viewIfLoaded else { return }
@@ -151,7 +240,14 @@ import CoreGraphics
     open private(set) lazy var presentationController: UIPresentationController? = UIPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
-    open var title: String? { didSet { navigationController?.navigationBar.changed() } }
+    open var title: String? { didSet { navigationController?.navigationBar.changed(); tabItem?.title = title } }
+    private var tabItem: UITabBarItem?
+    /// What its tab says. One that has nothing of its own says what the first of its screens does.
+    open var tabBarItem: UITabBarItem! {
+        get { if let tabItem { return tabItem }; if let c = (self as? UINavigationController)?.viewControllers.first { return c.tabBarItem }; let i = UITabBarItem(title: title, image: nil, tag: 0); tabItem = i; return i }
+        set { tabItem = newValue; tabBarController?.again() }
+    }
+    open var hidesBottomBarWhenPushed = false
     open private(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
     open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
@@ -161,7 +257,8 @@ import CoreGraphics
     open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
     open var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
     open var shouldAutorotate: Bool { true }
-    open func setNeedsUpdateOfSupportedInterfaceOrientations() {}
+    open func setNeedsUpdateOfSupportedInterfaceOrientations() { if seen { Turning.settle() } }
+    public class func attemptRotationToDeviceOrientation() { Turning.settle() }
     open var prefersStatusBarHidden: Bool { false }
     open var preferredStatusBarStyle: UIStatusBarStyle { .default }
     open func setNeedsStatusBarAppearanceUpdate() {}
@@ -185,12 +282,32 @@ import CoreGraphics
     open var traitCollection: UITraitCollection { givenTraits ?? made?.superview?.traitCollection ?? parent?.traitCollection ?? UIScreen.main.traitCollection }
     open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
 }
-@MainActor @preconcurrency public protocol UIViewControllerTransitionCoordinator: NSObjectProtocol {}
 @MainActor @preconcurrency public protocol UIViewControllerTransitioningDelegate: NSObjectProtocol {}
 @MainActor @preconcurrency open class UINavigationItem: NSObject {
     @_foreign public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }
     weak var owner: UIViewController?
-    private func changed() { owner?.navigationController?.navigationBar.changed() }
+    func changed() { owner?.navigationController?.navigationBar.changed() }
+    /// Where the field of a search is: at the bottom of the screen with the buttons there, or under the title.
+    @_foreign public nonisolated enum SearchBarPlacement: Int, Sendable { case automatic, integrated, stacked, integratedCentered, integratedButton; public static let inline = Self.integrated }
+    open var searchController: UISearchController? { didSet { guard searchController !== oldValue else { return }; oldValue?.item = nil; oldValue?.searchBar.place = .own; searchController?.item = self; changed() } }
+    open var hidesSearchBarWhenScrolling = true { didSet { changed() } }
+    /// Once the screen was seen it stays where it is.
+    open var preferredSearchBarPlacement = SearchBarPlacement.automatic
+    private var placed: SearchBarPlacement?
+    func places(_ on: Bool) { placed = on ? placed ?? preferredSearchBarPlacement : nil }
+    open var searchBarPlacement: SearchBarPlacement { searchController == nil ? .automatic : isStacked ? .stacked : .integrated }
+    open var searchBarPlacementAllowsToolbarIntegration = true { didSet { changed() } }
+    open var searchBarPlacementAllowsExternalIntegration = false
+    /// Where the field is to be among the buttons at the bottom
+    open private(set) lazy var searchBarPlacementBarButtonItem: UIBarButtonItem = { let i = UIBarButtonItem(); i.isSeat = true; return i }()
+    /// Tabs at the bottom, or buttons that don't say where it goes, leave it no room there.
+    var isStacked: Bool {
+        guard searchController != nil else { return false }
+        if (placed ?? preferredSearchBarPlacement) == .stacked || !searchBarPlacementAllowsToolbarIntegration { return true }
+        guard let c = owner, let n = c.navigationController else { return false }
+        if !n.isToolbarHidden, let all = c.toolbarItems, !all.isEmpty { return !all.contains { $0.isSeat } }
+        return n.tabBarController != nil
+    }
     open var title: String? { didSet { changed() } }
     open var titleView: UIView? { didSet { changed() } }
     /// What the button says that leads back to it
@@ -209,12 +326,18 @@ import CoreGraphics
     open func setLeftBarButtonItems(_ i: [UIBarButtonItem]?, animated: Bool) { leftBarButtonItems = i }
     open func setRightBarButtonItems(_ i: [UIBarButtonItem]?, animated: Bool) { rightBarButtonItems = i }
 }
-@MainActor @preconcurrency open class UIBarButtonItem: NSObject {
+@MainActor @preconcurrency open class UIBarButtonItem: UIBarItem {
     @_foreign("UIBarButtonSystemItem") public nonisolated enum SystemItem: Int, Sendable { case done, cancel, edit, save, add, flexibleSpace, fixedSpace, compose, reply, action, organize, bookmarks, search, refresh, stop, camera, trash, play, pause, rewind, fastForward, undo, redo, pageCurl, close }
     @_foreign public nonisolated enum Style: Int, Sendable { case plain, done = 2, prominent = 3 }
-    open var title: String?, image: UIImage?, isEnabled = true, isHidden = false, tintColor: UIColor?, target: AnyObject?, action: Selector?, style = Style.plain, customView: UIView?, menu: UIMenu?, primaryAction: UIAction?, tag = 0, width: CGFloat = 0
+    open var isHidden = false { didSet { changed() } }
+    open var tintColor: UIColor? { didSet { changed() } }
+    open var style = Style.plain { didSet { if style != oldValue { changed() } } }
+    open var customView: UIView? { didSet { changed() } }
+    open var target: AnyObject?, action: Selector?, menu: UIMenu?, primaryAction: UIAction?, width: CGFloat = 0
     /// What the system calls it, and whether it is only a space.
     let kind: SystemItem?
+    /// It only says where a search field goes.
+    var isSeat = false
     public override init() { kind = nil; super.init() }
     public init(title: String?, style: Style = .plain, target: Any?, action: Selector?) { kind = nil; super.init(); (self.title, self.style, self.target, self.action) = (title, style, target as AnyObject?, action) }
     public init(title: String? = nil, image: UIImage? = nil, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = nil; super.init(); (self.title, self.image, self.primaryAction, self.menu) = (title ?? primaryAction?.title, image ?? primaryAction?.image, primaryAction, menu) }
@@ -249,7 +372,10 @@ extension UIAdaptivePresentationControllerDelegate {
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {}
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
-@MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController { open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
+@MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController {
+    /// Where what it comes from is now, if that is known better than the rectangle it was given
+    @_spi(Modules) public var follows: (() -> CGRect)?
+    open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
 @MainActor @preconcurrency public protocol UISheetPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {
     func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ c: UISheetPresentationController)
 }
@@ -295,7 +421,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
     /// The keys come with it.
     open override func viewIsAppearing(_ animated: Bool) { super.viewIsAppearing(animated); _ = textFields?.first?.becomeFirstResponder() }
     /// It goes, and then what was chosen happens.
-    func answer(_ a: UIAlertAction?) { presentingViewController?.dismiss(animated: true); if let a { a.handler?(a) } }
+    func answer(_ a: UIAlertAction?) { presentingViewController?.dismiss(animated: true) { if let a { a.handler?(a) } } }
     /// A field that somebody else made.
     @_spi(Modules) public func add(_ f: UITextField) { textFields = (textFields ?? []) + [f] }
     open func addTextField(configurationHandler: ((UITextField) -> Void)? = nil) { let f = UITextField(); configurationHandler?(f); textFields = (textFields ?? []) + [f] }

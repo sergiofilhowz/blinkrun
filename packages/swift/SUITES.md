@@ -6,4 +6,5 @@ at these versions, runs their tests and compares how many pass with what is writ
 | Package | Version | Tests | Pass | Fail | Why |
 |---|---|---:|---:|---:|---|
 | [swift-algorithms](https://github.com/apple/swift-algorithms) | 1.2.1 | 212 | 212 | 0 | |
+| [swift-collections](https://github.com/apple/swift-collections) | 1.7.8 | 949 | 949 | 0 | |
 | [swift-numerics](https://github.com/apple/swift-numerics) | 1.1.1 | 19 | 19 | 0 | |

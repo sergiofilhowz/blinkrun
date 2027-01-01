@@ -62,18 +62,19 @@ extension Box {
         switch self {
         case let t as TextBox:
             let written = t.string.string
-            if env.isBlank { return written.isEmpty ? [] : [voice { $0.accessibilityLabel = Self.blank(written); $0.accessibilityTraits = .staticText }] }
+            if env.isTakenOut { return written.isEmpty ? [] : [voice { $0.accessibilityLabel = Self.blank(written); $0.accessibilityTraits = .staticText }] }
             // Small capitals are only drawn.
             let words = written.hasPrefix("\u{200B}") ? t.text.words : written.replacingOccurrences(of: "\u{FFFC}", with: "")
+            let cover = Asked.isOn && env.isBlank ? t.blank(t.string).measured(width: t.frame.width, atMost: 0, font: env.words).wide : 0
             return words.isEmpty ? [] : [voice {
                 $0.accessibilityLabel = t.text.spoken ?? words
                 $0.accessibilityTraits = .staticText
                 if Asked.isOn { let links = t.links; if !links.isEmpty { $0.more = AskedPart(nil, links.map { l in t.piece(.link, l.words, name: l.to.absoluteString, at: t.seen(l.rects.reduce(.null) { $0.union($1) })) }) } }
-            }]
+            }] + (cover > 0 ? [t.piece(.staticText, Self.blank(words), at: t.seen(t.frame.insetBy(dx: (t.frame.width - cover) / 2, dy: 0)))] : [])
         case let t as TitleBox: return [voice { $0.accessibilityLabel = t.words; $0.accessibilityTraits = .header }]
         case let p as PictureBox:
             guard let name = p.image.spoken else { return Asked.isOn && !p.image.silent ? [voice { $0.more = AskedPart(.image) }] : [] }
-            return [voice { $0.accessibilityLabel = env.isBlank ? Self.blank(name) : name; $0.accessibilityTraits = p.image.symbol?.hasPrefix("checkmark") == true ? [.image, .selected] : .image; $0.more = AskedPart(frame: p.drawn, symbol: p.image.symbol) }]
+            return [voice { $0.accessibilityLabel = env.isTakenOut ? Self.blank(name) : name; $0.accessibilityTraits = p.image.symbol?.hasPrefix("checkmark") == true ? [.image, .selected] : .image; $0.more = AskedPart(frame: p.drawn, symbol: p.image.symbol) }]
         case let p as PressBox:
             let inside = p.own.spoken()
             return [voice { v in Self.merge(inside, into: v, under: true); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove([.staticText, .image, .selected]); let n = p.pressed; v.act = { [weak n] in n?.fire() }; v.more = p.pressing(inside) }]

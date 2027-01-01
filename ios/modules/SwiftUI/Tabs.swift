@@ -46,7 +46,7 @@ extension TabViewStyle where Self == DefaultTabViewStyle { public nonisolated st
 extension TabViewStyle where Self == PageTabViewStyle { public nonisolated static var page: Self { Self() }; public nonisolated static func page(indexDisplayMode: PageTabViewStyle.IndexDisplayMode) -> Self { Self(indexDisplayMode: indexDisplayMode) } }
 
 /// Has a row of tabs of its own.
-@MainActor protocol Tabbed: Node { var hasRow: Bool { get } }
+@MainActor protocol Tabbed: Node { var hasRow: Bool { get }; func isNamed(_ i: Int) -> Bool }
 extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<Selection, Content>(Self.self, up, host, env) } }
 
 /// What the row shows of a tab.
@@ -64,6 +64,8 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     /// What is said of a tab, by the modifiers right around it.
     private static func said(_ b: Box, _ name: String) -> Marked? { sequence(first: b) { ($0 as? Around)?.own }.lazy.compactMap { $0 as? Marked }.first { $0.name == name } }
     private func tag(_ i: Int) -> S? { let b = tabs[i]; return Self.said(b, "tag")?.values.first as? S ?? (S.self == Int.self ? i as? S : nil) }
+    /// A tab that nobody gave a value goes by its picture.
+    func isNamed(_ i: Int) -> Bool { i < tabs.count && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
     private static func face(_ b: Box) -> TabFace {
         var f = TabFace()
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil { f.picture = p.image.symbolName; if f.picture == nil { unready("a picture that is no symbol in a tab") } }; b.inside.forEach(look) }
@@ -154,36 +156,63 @@ final class TabsBox: Box {
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     override func place(_ g: Ground) {
         let end = g.whole.maxY > frame.maxY && abs(g.safe.maxY - frame.maxY) < 0.5 ? g.whole.maxY : frame.maxY
+        // How much of the screen the row keeps
+        let up: CGFloat = env.verticalSizeClass == .compact ? 64 : 83
         var room = frame, g2 = g
-        if row != nil { room.size.height = max(0, min(frame.maxY, end - 83) - frame.minY); g2.safe.size.height = room.maxY - g.safe.minY; if g.own != nil { g2.own = max(room.maxY, end - 83) } }
+        if row != nil { room.size.height = max(0, min(frame.maxY, end - up) - frame.minY); g2.safe.size.height = room.maxY - g.safe.minY; if g.own != nil { g2.own = max(room.maxY, end - up) } }
         let p = ProposedViewSize(room.size), s = own.size(p)
         own.put(CGPoint(x: room.midX - s.width / 2, y: room.midY - s.height / 2), p, g2, by: self)
-        if let row { let p = ProposedViewSize(width: frame.width - 42, height: nil), s = row.size(p); row.put(CGPoint(x: frame.midX - s.width / 2, y: end - 83), p, g, by: self) }
+        if let row { let p = ProposedViewSize(width: frame.width - 42, height: nil), s = row.size(p); row.put(CGPoint(x: frame.midX - s.width / 2, y: end - up), p, g, by: self) }
     }
 }
 /// The row itself: 62 high, each tab as wide as its name asks, and all of them no wider than the screen lets.
 struct TabRow: View {
     let faces: [TabFace], at: Int, tint: Color, pick: (Int) -> Void
     @Environment(\.colorScheme) private var scheme
-    private static let font = UIFont.systemFont(ofSize: 10, weight: .medium)
-    private var sizes: (one: CGFloat, step: CGFloat) {
-        let widest = faces.map { NSAttributedString(string: $0.words, attributes: [.font: Self.font]).lines(font: Self.font).size.width }.max() ?? 0, n = CGFloat(faces.count)
-        if n > 4 { let one = (352 + 8.25 * (n - 1)) / n; return (one, one - 8.25) }
-        let one = max(94, widest + 56)
-        return (one, min(one - 8, n > 1 ? (352 - one) / (n - 1) : one))
-    }
-    var body: some View {
-        let (one, step) = sizes, dark = scheme == .dark
-        HStack(spacing: step - one) {
+    @Environment(\.verticalSizeClass) private var tall
+    var body: some View { if tall == .compact { lying } else { standing } }
+    /// The name of a tab beside its picture, and each as wide as they are
+    private var lying: some View {
+        HStack(spacing: 4) {
             ForEach(faces.indices, id: \.self) { i in
-                Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: one, height: 54) }
+                Button { pick(i) } label: { LyingTabFaceView(face: faces[i], on: i == at, tint: tint) }
                     .buttonStyle(QuietButtonStyle())
-                    .background { if i == at { Sketch { r, _, pen in pen.list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [1.137, 0, 0, 0, -0.204, 0, 1.137, 0, 0, -0.204, 0, 0, 1.137, 0, -0.204, 0, 0, 0, 1, 0])], in: Looks.capsule(pen.snap(r))) } } }
+                    .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: scheme == .dark) } } }
                     .accessibilityLabel(faces[i].words).accessibilityAddTraits(i == at ? .isSelected : [])
             }
         }
         .padding(4)
         .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
+    }
+    @ViewBuilder private var standing: some View {
+        let (one, step) = Looks.tabs(faces.map(\.words)), dark = scheme == .dark
+        HStack(spacing: step - one) {
+            ForEach(faces.indices, id: \.self) { i in
+                Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: one, height: 54) }
+                    .buttonStyle(QuietButtonStyle())
+                    .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: dark) } } }
+                    .accessibilityLabel(faces[i].words).accessibilityAddTraits(i == at ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
+    }
+}
+struct LyingTabFaceView: View {
+    let face: TabFace, on: Bool, tint: Color
+    private var picture: UIImage? { face.picture.flatMap { let c = UIImage.SymbolConfiguration(pointSize: Looks.tabPictureLying.size); return UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0, withConfiguration: c) } }
+    var body: some View {
+        let size = picture?.size, wide = Looks.tab(lying: face.words, size?.width)
+        HStack(spacing: 8) {
+            if let p = face.picture, let size {
+                Color.clear.frame(width: size.width, height: size.height)
+                    .overlay { Image(systemName: p).symbolVariant(.fill).font(.system(size: Looks.tabPictureLying.size)).imageScale(.medium) }
+                    .overlay(alignment: .topTrailing) { if let b = face.badge { TabBadge(words: b).fixedSize().offset(x: 12, y: -9) } }
+            }
+            Text(verbatim: face.words).font(.system(size: 12, weight: on ? .semibold : .regular)).fixedSize().frame(width: wide - 18 - (size.map { $0.width + 8 } ?? 0))
+        }
+        .foregroundStyle(on ? tint : Color(uiColor: .label))
+        .padding(.leading, 6).padding(.trailing, 12).frame(height: 36)
     }
 }
 struct TabFaceView: View {
@@ -216,10 +245,6 @@ final class PagesBox: Around, Drawn {
         own.write(pen)
         let dots = dots()
         guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
-        let at = at
-        for i in 0..<dots {
-            let d: CGFloat = 7, x = ((frame.midX + (CGFloat(i) - CGFloat(dots - 1) / 2) * 17.5 - d / 2) * pen.scale).rounded() / pen.scale, y = ((frame.maxY - 28.33) * pen.scale).rounded() / pen.scale
-            pen.list.fill(.path(CGPath(ellipseIn: CGRect(x: x, y: y, width: d, height: d), transform: nil)), .color(CGColor(gray: 1, alpha: i == at ? 1 : 0.45)))
-        }
+        Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: at, on: CGColor(gray: 1, alpha: 1), off: CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
     }
 }

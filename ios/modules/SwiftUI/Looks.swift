@@ -98,7 +98,7 @@ struct Wording<V: View>: Made { let own: V; func made(_ n: Node) -> some View { 
 /// Of a screen with nothing on it: the picture stands over the name.
 struct EmptyLabelStyle: LabelStyle {
     func makeBody(configuration c: Configuration) -> some View {
-        VStack(spacing: 19) { c.icon.font(.system(size: 40)).foregroundStyle(EnvironmentValues.system(.secondaryLabel)); c.title.font(.title3.bold()) }
+        VStack(spacing: 19) { c.icon.font(.system(size: 40)).foregroundStyle(EnvironmentValues.system(.secondaryLabel)); c.title.font(.title3.weight(.bold)) }
     }
 }
 /// The look of a switch that is a button.
@@ -197,9 +197,8 @@ struct Segments<S: Hashable, C: View>: View {
         }
         .background {
             Sketch(mirrors: true) { r, e, pen in
-                let dark = e.colorScheme == .dark, r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: 32))
-                pen.list.fill(Looks.capsule(r), .color(Looks.ink(.tertiarySystemFill, e.traits)))
-                if let now { pen.list.fill(Looks.capsule(EvenRow.part(r, now, tags.count).insetBy(dx: 2, dy: 2)), .color(dark ? CGColor(red: 90 / 255, green: 90 / 255, blue: 95 / 255, alpha: 1) : CGColor(gray: 1, alpha: 1))) }
+                let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: 32))
+                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count) }, e.traits)
             }
         }
         .opacity(enabled ? 1 : 0.5)

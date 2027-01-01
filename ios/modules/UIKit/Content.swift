@@ -190,6 +190,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         setNeedsLayout()
         invalidateIntrinsicContentSize()
     }
+    var says: String { words.text ?? own.text ?? "" }
     /// The room over its words and under them
     var high: (CGFloat, CGFloat) { (own.directionalLayoutMargins.top, own.directionalLayoutMargins.bottom) }
     private func margins() -> UIEdgeInsets {
@@ -238,7 +239,12 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         let p = places(bounds.width), down = (bounds.height - p.high) / 2, px = max(1, traitCollection.displayScale), at = convert(CGPoint.zero, to: nil)
         // Whole px of the screen
         func snap(_ r: CGRect, _ up: CGFloat = 0.01) -> CGRect { CGRect(x: ((r.minX + at.x) * px + 0.01).rounded() / px - at.x, y: ((r.minY + down + at.y) * px + up).rounded() / px - at.y, width: r.width, height: r.height) }
-        (picture.frame, words.frame, more.frame) = (snap(p.image, -0.01), snap(p.text), snap(p.more))
+        var text = p.text
+        // Words alone in too little room are cut off; the room around them stays.
+        let over = more.superview == nil && picture.superview == nil ? max(0, p.high - bounds.height) : 0
+        if over > 0 { (text.origin.y, text.size.height) = (text.minY + over / 2, max(0, text.height - over)) }
+        if words.clipsToBounds != (over > 0) { words.clipsToBounds = over > 0 }
+        (picture.frame, words.frame, more.frame) = (snap(p.image, -0.01), snap(text), snap(p.more))
     }
     open override func layoutMarginsDidChange() { super.layoutMarginsDidChange(); setNeedsLayout() }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: places(bounds.width > 0 ? bounds.width : 320).high) }

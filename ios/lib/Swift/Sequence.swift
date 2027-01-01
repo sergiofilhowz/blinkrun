@@ -9,6 +9,8 @@ protocol Sequence<Element> {
     func makeIterator() -> Iterator
     var underestimatedCount: Int { get }
     func _customContainsEquatableElement(_ element: Element) -> Bool?
+    // A collection is gone through by its places, where a sequence has only its iterator.
+    func _mapByPlaces<T, E: Error>(_ transform: (Element) throws(E) -> T) throws(E) -> [T]?
     func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<Element>) throws -> R) rethrows -> R?
 }
 extension Sequence where Self: IteratorProtocol {
@@ -20,7 +22,9 @@ extension Sequence {
     var underestimatedCount: Int { return 0 }
     func _customContainsEquatableElement(_ element: Element) -> Bool? { return nil }
     func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<Element>) throws -> R) rethrows -> R? { return nil }
+    @inline(__always) func _mapByPlaces<T, E: Error>(_ transform: (Element) throws(E) -> T) throws(E) -> [T]? { return nil }
     func map<T, E: Error>(_ transform: (Element) throws(E) -> T) throws(E) -> [T] {
+        if let out = try _mapByPlaces(transform) { return out }
         var out = [T]()
         out.reserveCapacity(underestimatedCount)
         for one in self { out.append(try transform(one)) }
@@ -236,16 +240,38 @@ struct EnumeratedSequence<Base: Sequence>: Sequence {
     func makeIterator() -> Iterator { return Iterator(_base: _base.makeIterator(), _count: 0) }
     var underestimatedCount: Int { return _base.underestimatedCount }
 }
-extension EnumeratedSequence: Collection, BidirectionalCollection, RandomAccessCollection where Base: RandomAccessCollection {
-    typealias Index = Int
-    var startIndex: Int { return 0 }
-    var endIndex: Int { return _base.count }
-    func index(after i: Int) -> Int { return i + 1 }
-    func index(before i: Int) -> Int { return i - 1 }
-    func index(_ i: Int, offsetBy n: Int) -> Int { return i + n }
-    func distance(from a: Int, to b: Int) -> Int { return b - a }
-    subscript(i: Int) -> (offset: Int, element: Base.Element) { return (offset: i, element: _base[_base.index(_base.startIndex, offsetBy: i)]) }
+extension EnumeratedSequence: Collection where Base: Collection {
+    struct Index: Comparable {
+        let base: Base.Index
+        // 0 at the end, as nobody has counted
+        let _offset: Int
+        @inline(__always) static func == (a: Index, b: Index) -> Bool { return a.base == b.base }
+        @inline(__always) static func < (a: Index, b: Index) -> Bool { return a.base < b.base }
+    }
+    var startIndex: Index { return Index(base: _base.startIndex, _offset: 0) }
+    var endIndex: Index { return Index(base: _base.endIndex, _offset: 0) }
+    var count: Int { return _base.count }
+    var isEmpty: Bool { return _base.isEmpty }
+    func _offset(of index: Index) -> Int { return index.base == _base.endIndex ? _base.count : index._offset }
+    func distance(from start: Index, to end: Index) -> Int {
+        if start.base == _base.endIndex || end.base == _base.endIndex { return _base.distance(from: start.base, to: end.base) }
+        return end._offset - start._offset
+    }
+    func index(after index: Index) -> Index { return Index(base: _base.index(after: index.base), _offset: index._offset + 1) }
+    func index(_ i: Index, offsetBy distance: Int) -> Index {
+        let base = _base.index(i.base, offsetBy: distance)
+        return Index(base: base, _offset: (distance < 0 ? _offset(of: i) : i._offset) + distance)
+    }
+    func index(_ i: Index, offsetBy distance: Int, limitedBy limit: Index) -> Index? {
+        guard let base = _base.index(i.base, offsetBy: distance, limitedBy: limit.base) else { return nil }
+        return Index(base: base, _offset: (distance < 0 ? _offset(of: i) : i._offset) + distance)
+    }
+    subscript(position: Index) -> (offset: Int, element: Base.Element) { return (offset: position._offset, element: _base[position.base]) }
 }
+extension EnumeratedSequence: BidirectionalCollection where Base: RandomAccessCollection {
+    func index(before index: Index) -> Index { return Index(base: _base.index(before: index.base), _offset: _offset(of: index) - 1) }
+}
+extension EnumeratedSequence: RandomAccessCollection where Base: RandomAccessCollection {}
 
 struct Zip2Sequence<Sequence1: Sequence, Sequence2: Sequence>: Sequence {
     typealias Element = (Sequence1.Element, Sequence2.Element)

@@ -9,6 +9,7 @@ fn (m: mut Maker)->begin() {
     m.frames->clear()
     m.binds->clear()
     m.set->clear()
+    m.sure->clear()
     m.ends->clear()
     m.ends->push(
         End{
@@ -35,6 +36,7 @@ fn (m: mut Maker)->begin() {
     m.chains->clear()
     m.writes->clear()
     m.all_writes->clear()
+    m.forks->clear()
     m.active->clear()
     m.opened->clear()
     m.node = 0
@@ -668,6 +670,11 @@ fn (m: mut Maker)->init_value(decl: u32) Val {
     var held: Val = place
     if l.sole {
         held.whose = m->to_be_made(type)
+        if (d.flags & MAY_FAIL) != 0 && held.whose != 0 && m->own_end(type) != 0 {
+            let flag: u32 = m.c->variable(code::AS_64)
+            m.c->copy_to(flag, m.c->number(0))
+            m.spots[usize(held.whose)].whole = flag
+        }
         if l.fields == 0 {
             m.c->store(code::AS_U8, place.base, place.at, m.c->number(0))
         }
@@ -743,26 +750,45 @@ fn (m: mut Maker)->init_statements(decl: u32) {
     }
 }
 
+const MAY_FAIL: u32 = lang::D_THROWS | lang::D_FAILABLE
+
 // Where an `init` that may still fail has made all of an object, the object is told: it ends as
-// others do then, `deinit` and all.
+// others do then, `deinit` and all. So it is with a struct that has a `deinit`.
 fn (m: mut Maker)->mind_made(decl: u32, statement: u32) {
     let f: Frame = m.frames[m.at]
-    let may_fail: u32 = lang::D_THROWS | lang::D_FAILABLE
-    if f.how != Sh.Object || f.marked || (m.w.decl(decl).flags & may_fail) == 0 || m.c.ended() {
+    if f.how == Sh.None || f.marked || (m.w.decl(decl).flags & MAY_FAIL) == 0 || m.c.ended() {
         return
+    }
+    var flag: u32 = 0
+    if f.how == Sh.Value {
+        let spot: u32 = m->local_value(f.self_decl).whose
+        flag = m.spots[usize(spot)].whole
+        if flag == 0 {
+            return
+        }
+    }
+    let n: lang::Node = m.w.node(statement)
+    if n.kind == lang::Nk.Assign {
+        let set: u32 = m.names_of(n.a).main.decl
+        m.sure->add((u64(f.id) << 32) | u64(set))
     }
     var made: bool = m.calls_init(statement, lang::W_SUPER) || m.calls_init(statement, lang::W_SELF)
     if !made && m.w->superclass(f.self_type, lang::NO_GENERICS) == 0 && !m->delegates(decl) {
         made = true
         for field in m.w.nominal(m.decl_of(f.self_type)).fields {
-            if !m.has_first(field) && !m.is_set(m.at, field) {
+            let sure: bool = m.sure.contains((u64(f.id) << 32) | u64(field))
+            if !m.has_first(field) && !m.is_set(m.at, field) && !sure {
                 made = false
             }
         }
     }
     if made {
         m.frames[m.at].marked = true
-        m->mark_made(m->local_value(f.self_decl).v[0], true)
+        if flag != 0 {
+            m.c->copy_to(flag, m.c->number(1))
+        } else {
+            m->mark_made(m->local_value(f.self_decl).v[0], true)
+        }
     }
 }
 

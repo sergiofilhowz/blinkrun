@@ -187,10 +187,64 @@ import CoreGraphics
         bar(p.x + 23.5, less, up: false)
         bar(p.x + 70.2, more, up: true)
     }
-    public static func progress(into list: DisplayList, in r: CGRect, part: CGFloat, tint: CGColor, _ t: UITraitCollection) {
-        list.fill(capsule(r), .color(ink(.systemFill, t)))
-        let w = r.width * max(0, min(1, part))
-        if w > 0 { list.fill(capsule(CGRect(x: r.minX, y: r.minY, width: w, height: r.height)), .color(tint)) }
+    /// The ground of what is beside each other to choose from, and the plate under the one that is chosen.
+    public static func segments(into list: DisplayList, in r: CGRect, on: CGRect?, ink own: CGColor? = nil, _ t: UITraitCollection) {
+        list.fill(capsule(r), .color(ink(.tertiarySystemFill, t)))
+        guard let on else { return }
+        list.fill(capsule(on.insetBy(dx: 2, dy: 2)), .color(own ?? (t.userInterfaceStyle == .dark ? CGColor(red: 90 / 255, green: 90 / 255, blue: 95 / 255, alpha: 1) : CGColor(gray: 1, alpha: 1))))
+    }
+    static func scopes(into list: DisplayList, in r: CGRect, on: CGRect?, dark: Bool) {
+        glass(into: list, capsule(r), dark: dark)
+        if let on { list.fill(capsule(on.insetBy(dx: 4, dy: 4)), .color(CGColor(gray: 0, alpha: dark ? 0.7 : 0.078))) }
+    }
+    // The tabs at the bottom: each is as wide as the longest of their names asks, and they lie a little over each other.
+    public static let tabPicture = Symbol.Look(size: 18, weight: UIFont.Weight.medium.rawValue, scale: .large), tabMiddle: CGFloat = 20
+    public static func tabs(_ names: [String]) -> (one: CGFloat, step: CGFloat) {
+        let font = UIFont.systemFont(ofSize: 10, weight: .medium), widest = names.map { NSAttributedString(string: $0, attributes: [.font: font]).lines(font: font).size.width }.max() ?? 0, n = CGFloat(names.count)
+        if n > 4 { let one = (352 + 8.25 * (n - 1)) / n; return (one, one - 8.25) }
+        let one = max(94, widest.rounded(.up) + 56)
+        return (one, min(one - 8, n > 1 ? (352 - one) / (n - 1) : one))
+    }
+    /// On a phone that lies on its side a name is beside its picture, and a tab is as wide as the two of them.
+    public static let tabPictureLying = Symbol.Look(size: 17.2, weight: UIFont.Weight.regular.rawValue, scale: .medium)
+    public static func tab(lying name: String, _ picture: CGFloat?) -> CGFloat {
+        let font = UIFont.systemFont(ofSize: 12), wide = NSAttributedString(string: name, attributes: [.font: font]).lines(font: font).size.width
+        return (picture.map { $0 + 8 } ?? 0) + (wide * 3).rounded(.up) / 3 + 18
+    }
+    /// What lies under the one that shows
+    public static func tabOn(into list: DisplayList, _ r: CGRect, dark: Bool) {
+        list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [1.137, 0, 0, 0, -0.204, 0, 1.137, 0, 0, -0.204, 0, 0, 1.137, 0, -0.204, 0, 0, 0, 1, 0])], in: capsule(r))
+    }
+    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, _ name: String, badge: String?, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, badge ground: CGColor, scale: CGFloat) {
+        func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies ? r.midY : tabMiddle
+        if let picture { let s = picture.size; picture.write(into: list, in: CGRect(x: px(across - s.width / 2), y: px(down - s.height / 2), width: s.width, height: s.height), tint: picture.renderingMode == .alwaysOriginal ? nil : ink) }
+        func line(_ t: String, _ f: UIFont, _ c: CGColor, middle: CGPoint) { let s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: r.width, atMost: 1, font: f); s.write(l, at: CGPoint(x: px(middle.x - l.size.width / 2), y: px(middle.y - l.size.height / 2)), font: f, color: c, into: list) }
+        let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 6
+        line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: lies ? CGPoint(x: (from + r.maxX - 12) / 2, y: r.midY) : CGPoint(x: r.midX, y: 40.5))
+        if let badge {
+            let f = UIFont.systemFont(ofSize: 12, weight: .medium), w = max(18.333, NSAttributedString(string: badge, attributes: [.font: f]).size().width + 8), b = CGRect(x: px(across + (lies ? 5 : 11.83)), y: lies ? -2 : 2, width: w, height: 18.333)
+            list.fill(capsule(b), .color(ground))
+            line(badge, f, CGColor(gray: 1, alpha: 1), middle: CGPoint(x: b.midX, y: b.midY))
+        }
+    }
+    /// The dots of pages: how far from one another, how large, and the room of each. `less`: how many at each end are smaller, for there are more of them than are seen.
+    public static let dotStep: CGFloat = 53 / 3.0, dotSize: CGFloat = 7.6, dotRoom: CGFloat = 29 / 3.0
+    public static func dots(into list: DisplayList, middle c: CGPoint, _ n: Int, at: Int, on: CGColor, off: CGColor, scale: CGFloat) {
+        for (i, r) in dotPlaces(middle: c, n, scale: scale).enumerated() { dot(into: list, r, i == at ? on : off) }
+    }
+    static func dotPlaces(middle c: CGPoint, _ n: Int, scale: CGFloat) -> [CGRect] {
+        func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        let x = px(c.x - CGFloat(n - 1) / 2 * dotStep - dotRoom / 2), y = px(c.y - dotRoom / 2)
+        return (0..<max(0, n)).map { CGRect(x: x + CGFloat($0) * dotStep, y: y, width: dotRoom, height: dotRoom) }
+    }
+    static func dot(into list: DisplayList, _ r: CGRect, _ ink: CGColor, part: CGFloat = 1) { let s = dotSize * part; list.fill(.ellipse(CGRect(x: r.midX - s / 2, y: r.midY - s / 2, width: s, height: s)), .color(ink)) }
+    public static func progress(into list: DisplayList, in r: CGRect, part: CGFloat, tint: CGColor, track: CGColor? = nil, round: Bool = true, _ t: UITraitCollection) {
+        func bar(_ w: CGFloat) -> Outline { let r = CGRect(x: r.minX, y: r.minY, width: w, height: r.height); return round ? capsule(r) : .rect(r) }
+        list.fill(bar(r.width), .color(track ?? ink(.systemFill, t)))
+        // However little it is, it can be seen.
+        let p = max(0, min(1, part)), w = round && p > 0 ? max(2 * r.height, r.width * p) : r.width * p
+        if w > 0 { list.fill(bar(min(w, r.width)), .color(tint)) }
     }
     /// Eight strokes, one brighter than the next. It is seen at one moment of its turn, always the same.
     public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor) {

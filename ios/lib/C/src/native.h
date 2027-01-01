@@ -62,6 +62,8 @@ unsigned long __native_room(void *at);
 // How much a block was asked for, or so; it is of `size` from now on.
 unsigned long __native_size(void *at);
 void __native_resize(void *at, unsigned long size);
+// How many blocks of all are in use, of how many bytes, and how many bytes they are cut from
+unsigned long __native_in_use(int what);
 // What the program is called, and was called with
 extern const char *__progname;
 extern char **__arguments;

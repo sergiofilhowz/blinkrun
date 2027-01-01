@@ -272,9 +272,11 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
         let large = !n.isSought && isLarge(i, n)
-        return Head(large: large, tight: large || under && !n.isSought, drawer: at == .bottom || n.isSought ? nil : at, scheme: n.scheme)
+        return Head(large: large, tight: large || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, scheme: n.scheme)
     }
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
+        // A phone on its side has no room for it.
+        if env.verticalSizeClass == .compact { return false }
         guard n.title != nil || !n.items.isEmpty || i > 0 else { return false }
         return switch n.mode { case .large?: true; case .inline?: false; default: i == 0 || heads[i - 1].large }
     }
@@ -440,6 +442,8 @@ final class ScreenBox: Box, Drawn {
                 var at = isBack ? p.frame : r.insetBy(dx: 0, dy: (r.height - 36) / 2)
                 // A picture alone on its glass, and no label, is hardly larger than it is.
                 if p.cells.count == 1, !isBack, Self.isPicture(c) { let w = c.size(.unspecified).width + (r.height == 44 ? 5.667 : 2); at = CGRect(x: at.midX - w / 2, y: at.minY, width: w, height: at.height) }
+                // The one that ends a search is as large as its glass lets it.
+                if p.cells.count == 1, lone.contains(where: { $0 === p }) { let d: CGFloat = p.frame.height == 44 ? 4 : 5; at = p.frame.insetBy(dx: d, dy: d) }
                 let seen = canvas.flatMap { b in b.view.window.map { b.view.convert(at, to: $0) } }
                 v.more!.frame = seen
                 // What opens a menu has a button in it.
@@ -447,29 +451,38 @@ final class ScreenBox: Box, Drawn {
                 return all
             } }
         }
-        let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { ($0.rooms.first?.minY ?? 0) > frame.midY }, over = extra.filter { ($0.rooms.first?.minY ?? 0) <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty, isBig = big != nil && gone < Self.tall - 10
-        let r = CGRect(x: frame.minX, y: frame.minY + over_, width: frame.width, height: Self.high + (isBig ? Self.tall : 0) + (over.isEmpty ? 0 : Self.high))
-        return (own.flatMap { $0.spoken() }, has ? (big?.words ?? title?.words ?? "", r, said(lead) + ((isBig ? big : title)?.spoken() ?? []) + middle.flatMap { $0.spoken() } + said(trail + over)) : nil, said(low + under))
+        let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { $0.frame.minY > frame.midY }, over = extra.filter { $0.frame.minY <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty, isBig = big != nil && gone < Self.tall - 10
+        let r = CGRect(x: span.minX, y: frame.minY + over_, width: span.width, height: Self.high + (isBig ? Self.tall : 0) + (over.isEmpty ? 0 : Self.high))
+        // What stands in the middle is one thing among the buttons. A large title that says nothing is there all the same, and its bar has the name of its class.
+        let mid = middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(.other, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: mid)], bare = big == nil && title == nil && large && shows && gone < Self.tall - 10
+        let blank = bare ? [piece(.staticText, " ", at: seen(CGRect(x: frame.minX + 16, y: r.minY + 57.667, width: 7.333, height: 40.667)))] : []
+        return (own.flatMap { $0.spoken() }, has ? (big?.words ?? title?.words ?? (bare || lies && shows && title == nil ? "_TtGC7SwiftUI32NavigationStackHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + Self.tall) : r, said(lead) + ((isBig ? big : title)?.spoken() ?? []) + center + said(trail + over) + blank) : nil, said(low + under))
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
-    private var over_: CGFloat { env.told("barTop") ?? canvas?.view.roomOverBar ?? 0 }
+    private var over_: CGFloat { lies ? 24 : env.told("barTop") ?? canvas?.view.roomOverBar ?? 0 }
+    /// The phone lies on its side: the bars go from edge to edge, and what is in the lower one is as high as in the upper.
+    private var lies: Bool { env.verticalSizeClass == .compact && !isKeys }
+    /// From where to where the bars go, and how far from there their buttons are.
+    private var span = CGRect.zero
+    private var side: CGFloat { lies ? 38 : 16 }
     static let tall: CGFloat = 52
     static let high: CGFloat = 54
-    private static let low: CGFloat = 86
 
     override func place(_ g: Ground) {
+        span = lies ? CGRect(x: g.whole.minX, y: frame.minY, width: g.whole.width, height: frame.height) : frame
+        let lower: (high: CGFloat, up: CGFloat, side: CGFloat, over: CGFloat) = lies ? (44, 68, 38, 52) : (48, 76, 28, 56)
         // Under the title the field has a bar of its own, and it takes the title's place while one searches.
         let under = seek.map { $0.at != .bottom && $0.on } == true, field: CGFloat = under || seek?.at == .under ? Self.high : 0, seeksLow = seek.map { $0.at == .bottom && $0.on } == true
         let top = shows || field > 0 || seeksLow ? over_ + (shows ? Self.high : 0) + field + (large ? Self.tall : 0) : 0, hasLow = !low.isEmpty || seeksLow
         // The room of the buttons at the bottom goes from the edge of the screen, not from where it is safe.
         let end = g.whole.maxY > frame.maxY && abs(g.safe.maxY - frame.maxY) < 0.5 ? g.whole.maxY : frame.maxY, keys = g.own != nil
         // Over the keys the field is at their edge.
-        let bottom = !hasLow ? 0 : seeksLow && keys ? 66 : max(0, frame.maxY - (end - Self.low))
+        let bottom = !hasLow ? 0 : seeksLow && keys ? lower.up - 10 : max(0, frame.maxY - (end - lower.up - 10))
         var g2 = g
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(0, frame.height - top - bottom))
         g2.safe = CGRect(x: g.safe.minX, y: top > 0 ? room.minY : g.safe.minY, width: g.safe.width, height: (hasLow ? room.maxY : g.safe.maxY) - (top > 0 ? room.minY : g.safe.minY))
-        if hasLow, g.own != nil { g2.own = max(room.maxY, end - Self.low) }
+        if hasLow, g.own != nil { g2.own = max(room.maxY, end - lower.up - 10) }
         for one in own { let p = ProposedViewSize(room.size), s = one.size(p); one.put(CGPoint(x: room.midX - s.width / 2, y: room.midY - s.height / 2), p, g2, by: self) }
 
         let y = frame.minY + over_
@@ -485,13 +498,13 @@ final class ScreenBox: Box, Drawn {
             }
             p.frame = CGRect(x: x, y: y, width: width(p, high), height: high)
         }
-        var x = frame.minX + 16, right = frame.maxX - 16
+        var x = span.minX + side, right = span.maxX - side
         for p in lead { lay(p, x, y, 44); x = p.frame.maxX + 12 }
         for p in trail.reversed() { right -= width(p, 44); lay(p, right, y, 44); right -= 12 }
         // The title is in the middle if there is room for all of it, else right after the first buttons.
         for one in (title.map { [$0] } ?? []) + middle {
             let p = ProposedViewSize(width: max(0, right - x), height: nil), s = one.size(p)
-            var at = frame.midX - s.width / 2
+            var at = span.midX - s.width / 2
             if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }
             one.put(CGPoint(x: at, y: y + 22 - s.height / 2), p, g, by: self)
         }
@@ -501,28 +514,29 @@ final class ScreenBox: Box, Drawn {
             f.cells[0].put(r.origin, ProposedViewSize(r.size), g, by: self)
         }
         if let first = lone.first {
-            let low = seeksLow, side: CGFloat = low ? keys ? 8 : 28 : 16, high: CGFloat = low ? 48 : 44
-            let y = low ? keys ? frame.maxY - 56 : end - 76 : y + (shows ? Self.high : 0) + (large && !low ? Self.tall - (isPulled ? 0 : max(0, min(Self.tall, gone))) : 0), far = frame.maxX - side
+            // On its side the phone has more room than the field wants, and that is in the middle.
+            let low = seeksLow, wide: CGFloat = lone.count > 1 ? 594 : 440, side: CGFloat = low ? lies ? max(38, frame.width / 2 - wide / 2) : keys ? 8 : 28 : 16, high: CGFloat = low ? lower.high : 44
+            let y = low ? keys ? frame.maxY - lower.over : end - lower.up : y + (shows ? Self.high : 0) + (large && !low ? Self.tall - (isPulled ? 0 : max(0, min(Self.tall, gone))) : 0), far = frame.maxX - side
             if lone.count > 1 { lay(lone[1], far - high, y, high) }
             lay(field: first, CGRect(x: frame.minX + side, y: y, width: max(0, far - (lone.count > 1 ? high + (low ? 12 : 11) : 0) - frame.minX - side), height: high))
         }
         if let first = low.firstIndex(where: { $0?.isField == true }), let field = low[first] {
             // The field has all the room that the others leave.
-            let all = low.compactMap { $0 }, others = all.reduce(0) { $0 + ($1 === field ? 0 : width($1, 48)) }, y = end - 76
-            var x = frame.minX + 28
+            let all = low.compactMap { $0 }, others = all.reduce(0) { $0 + ($1 === field ? 0 : width($1, lower.high)) }, y = end - lower.up, side = lies && all.count == 1 ? max(38, (span.width - 440) / 2) : lower.side
+            var x = span.minX + side
             for p in all {
-                if p === field { lay(field: p, CGRect(x: x, y: y, width: max(0, frame.width - 56 - others - 12 * CGFloat(all.count - 1)), height: 48)) } else { lay(p, x, y, 48) }
+                if p === field { lay(field: p, CGRect(x: x, y: y, width: max(0, span.width - 2 * side - others - 12 * CGFloat(all.count - 1)), height: lower.high)) } else { lay(p, x, y, lower.high) }
                 x = p.frame.maxX + 12
             }
         } else if !low.isEmpty {
-            let y = isKeys ? frame.minY : end - 76, side: CGFloat = isKeys ? 16 : 28, all = low.compactMap { $0 }, taken = all.reduce(0) { $0 + width($1, 48) }, gaps = low.filter { $0 == nil }.count
-            let room = max(0, frame.width - 2 * side - taken), one = gaps > 0 ? room / CGFloat(gaps) : 0
-            var x = gaps > 0 ? frame.minX + side : frame.midX - (taken + 12 * CGFloat(max(0, all.count - 1))) / 2
+            let y = isKeys ? frame.minY : end - lower.up, side: CGFloat = isKeys ? 16 : lower.side, all = low.compactMap { $0 }, taken = all.reduce(0) { $0 + width($1, lower.high) }, gaps = low.filter { $0 == nil }.count
+            let room = max(0, span.width - 2 * side - taken), one = gaps > 0 ? room / CGFloat(gaps) : 0
+            var x = gaps > 0 ? span.minX + side : span.midX - (taken + 12 * CGFloat(max(0, all.count - 1))) / 2
             for (i, p) in low.enumerated() {
                 guard let p else { x += one; continue }
-                let w = width(p, 48)
+                let w = width(p, lower.high)
                 // One alone between two gaps is in the middle of the screen.
-                if gaps == 2, i > 0, low[i - 1] == nil, i + 1 < low.count, low[i + 1] == nil { lay(p, frame.midX - w / 2, y, 48) } else { lay(p, x, y, 48) }
+                if gaps == 2, i > 0, low[i - 1] == nil, i + 1 < low.count, low[i + 1] == nil { lay(p, span.midX - w / 2, y, lower.high) } else { lay(p, x, y, lower.high) }
                 x += w
             }
         }

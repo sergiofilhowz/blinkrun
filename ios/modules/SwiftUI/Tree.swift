@@ -231,7 +231,7 @@ final class Cell<T>: @unchecked Sendable {
     var quiet: T { get { own } set { own = newValue } }
 }
 
-/// Whether two values are the same as far as anybody could tell: by their own `==`, by who they are, or by their bytes and fields.
+/// Whether two values are the same as far as anybody could tell: by who they are, or by their bytes and fields, and by `==` only where it is the system's own.
 func alike<T>(_ a: T, _ b: T) -> Bool {
     withUnsafeBytes(of: a) { x in withUnsafeBytes(of: b) { y in
         guard let x = x.baseAddress, let y = y.baseAddress else { return true }

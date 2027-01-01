@@ -69,6 +69,16 @@ final class Aside: UIView {
         return places.indices.map { i in let b = side.buttons[i]; return AskedPiece(self, .button, b.title, places[i], in: b.title.isEmpty ? [] : [AskedPiece(self, .staticText, b.title, words[i])]) }
     }
 }
+extension Aside {
+    /// The same as a collection has them: each in the room that it was given.
+    func tree(in v: UIView) -> NSObject? {
+        guard side.aside.to > 0 else { return nil }
+        let places = side.places(bounds), words = side.titles(bounds), whole = places.reduce(places[0]) { $0.union($1) }
+        let all = CGRect(x: side.right ? whole.minX - 10 : 0, y: 0, width: side.right ? bounds.maxX - whole.minX + 10 : whole.maxX + 10, height: bounds.height)
+        let slots = places.indices.map { i in let b = side.buttons[i], r = places[i]; return AskedPiece(self, .other, CGRect(x: r.minX, y: 0, width: r.width, height: bounds.height), in: [AskedPiece(self, .button, b.title, r, in: b.title.isEmpty ? [] : [AskedPiece(self, .staticText, b.title, words[i])])]) }
+        return AskedPiece(self, .other, bounds, in: [AskedPiece(self, .other, all, in: [AskedPiece(self, .other, all, in: side.right ? slots.reversed() : slots)])])
+    }
+}
 final class RowPan: UIPanGestureRecognizer {
     var told: ((RowPan) -> Void)?
     override var holdsBack: Bool { false }

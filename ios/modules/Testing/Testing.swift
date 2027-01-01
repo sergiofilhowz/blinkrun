@@ -176,6 +176,7 @@ public struct Issue: Sendable, CustomStringConvertible {
     @discardableResult public static func record(_ error: any Error, _ comment: Comment? = nil, severity: Severity = .error, sourceLocation l: SourceLocation = SourceLocation()) -> Issue { said(.errorCaught(error), "Caught error: \(error)", comment, l, severity) }
     @discardableResult static func said(_ kind: Kind, _ text: String, _ comment: Comment?, _ l: SourceLocation?, _ severity: Severity = .error) -> Issue {
         let one = Issue(kind: kind, severity: severity, comments: comment.map { [$0] } ?? [], sourceLocation: l, text: text)
+        if ExitTest.tells != nil { ExitTest.tell(one); return one }
         for known in Running.known.reversed() where known(one) { print("✘ Test recorded a known issue\(l.map { " at \($0)" } ?? ""): \(one)"); return one }
         if severity == .warning { print("⚠ Test recorded a warning\(l.map { " at \($0)" } ?? ""): \(one)"); return one }
         Running.failures += 1
@@ -189,7 +190,7 @@ public func _sides<A, B>(_ a: A, _ b: B, _ left: String, _ op: String, _ right: 
     func one(_ v: Any, _ said: String) -> String { let is_ = String(describingForTest: v); return is_ == said ? said : "(\(said) → \(is_))" }
     Running.sides = "\(one(a, left)) \(op) \(one(b, right))"
 }
-private func failed(_ text: String, _ comment: Comment?, _ l: SourceLocation, required: Bool = false) -> ExpectationFailedError {
+func failed(_ text: String, _ comment: Comment?, _ l: SourceLocation, required: Bool = false) -> ExpectationFailedError {
     let e = Expectation(isPassing: false, isRequired: required, sourceLocation: l)
     Issue.said(.expectationFailed(e), "Expectation failed: \(Running.sides ?? text)", comment, l)
     Running.sides = nil

@@ -3723,6 +3723,12 @@ fn (w: mut Program)->try_types(v: u32) bool {
             ways->push(other_type)
         }
     }
+    if ways.len() > 0 && w.is_core(ways[0], W_BIG_ARRAY) {
+        let named: u32 = w->of_names(v, ways[0])
+        if named != 0 {
+            ways->insert_at(0, named)
+        }
+    }
     if info.kind == V_LITERAL {
         let other: u32 = w->default_type(v)
         if other != 0 && !ways.contains(other) {
@@ -3793,7 +3799,67 @@ fn (w: mut Program)->try_types(v: u32) bool {
         }
         w->undo(m)
     }
+    if !found && info.kind == V_PLAIN && b.lower != 0 && w.is_of_class(b.lower) {
+        // `views.map { … }.withUnsafeBufferPointer { f($0.baseAddress) }`, where `f` takes those of
+        // an `AnyObject`: the closure that is given them says what they are.
+        for i in 0..<w.s.cons.len() {
+            var c: Con = w.s.cons[i]
+            if c.kind != Ck.Body || c.done || c.now || w.node(c.node).kind != Nk.Closure {
+                continue
+            }
+            let given: u32 = w->clear(c.a)
+            if w.mentions(given, v) && w->is_single(c.node) {
+                w->close(u32(i))
+                c.now = true
+                w->add(c)
+                return w->search()
+            }
+        }
+    }
     return found
+}
+
+fn (w: Program).is_of_class(type: u32) bool {
+    return w.types.kind(type) == Kd.Nominal && w.decl(w.types.at(type).a).kind.is_class()
+}
+
+// An array of tuples as what is asked of the elements of `v` has them, with names or without:
+// `[(String, Int)]` goes where the elements are to be `(key: K, value: V)`. 0: they are as asked.
+fn (w: mut Program)->of_names(v: u32, list: u32) u32 {
+    let given: u32 = w->head(w.types.part(list, 0))
+    if w.types.kind(given) != Kd.Tuple {
+        return 0
+    }
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || w.types.part(c.a, 0) != W_BIG_ELEMENT {
+            continue
+        }
+        let of: u32 = w->head(w.types.at(c.a).a)
+        let asked: u32 = w->head(c.b)
+        if of != v || w.types.kind(asked) != Kd.Tuple || !w.names_differ(given, asked) {
+            continue
+        }
+        return w->array(asked)
+    }
+    return 0
+}
+
+// Whether two tuples of as many parts are the same but for names that only one of them has
+fn (w: Program).names_differ(a: u32, b: u32) bool {
+    if w.types.at(a).count != w.types.at(b).count {
+        return false
+    }
+    var differ = false
+    for i in 0..<(usize(w.types.at(a).count) / 2) {
+        let p: u32 = w.types.part(a, 2 * i)
+        let q: u32 = w.types.part(b, 2 * i)
+        if p != q && p != 0 && q != 0 {
+            return false
+        }
+        differ = differ || p != q
+    }
+    return differ
 }
 
 fn (w: mut Program)->try_choices(con: u32) bool {

@@ -88,9 +88,12 @@ extension UIScrollViewDelegate {
     private var bars: ScrollBars?
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
+    /// Whether a finger has moved it since somebody last wanted to know.
+    @_spi(Modules) public var wentByHand = false
     @_spi(Modules) public internal(set) var going = Going.stands {
         didSet {
             guard going != oldValue else { return }
+            if going == .held || going == .coasts { wentByHand = true }
             if going == .held || going == .coasts { if bars == nil { bars = ScrollBars(self) }; bars?.show() } else { bars?.rest() }
             went(from: oldValue, to: going)
         }
@@ -293,6 +296,7 @@ extension UIScrollViewDelegate {
     private func tapped(_ event: UIEvent? = nil) {
         if let s = self as? UISwitch { s.setOn(!s.isOn, animated: true); tell(.valueChanged, event) }
         if let f = self as? UITextField { _ = f.becomeFirstResponder() }
+        if let b = self as? UIButton, b.changesSelectionAsPrimaryAction, b.menu == nil { b.isSelected.toggle() }
         if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b) }
         tell(.touchUpInside, event)
         if let s = self as? UISlider { s.says() } else { tell(.primaryActionTriggered, event) }
