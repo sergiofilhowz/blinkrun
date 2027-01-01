@@ -108,7 +108,10 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
         }
         let shelf: _Shelf
         do {
-            guard let found = try _Shelf.at(path, readOnly: readOnly) else { throw failed(NSFileReadCorruptFileError, "file is not a database", 26) }
+            guard let found = try _Shelf.at(path, readOnly: readOnly) else {
+                if let f = FileHandle(forReadingAtPath: path), (try? f.read(upToCount: 15)) == Data("SQLite format 3".utf8) { NSLog("CoreData: not ready: %@ is a database of SQLite. Stores made by Apple's Core Data aren't read yet", path) }
+                throw failed(NSFileReadCorruptFileError, "file is not a database", 26)
+            }
             shelf = found
         } catch let e as POSIXError {
             throw failed(e.code == .ENOENT && !readOnly || e.code == .EACCES || e.code == .EROFS ? 512 : 256, "Failed to create file; code = \(e.code.rawValue)", 14)

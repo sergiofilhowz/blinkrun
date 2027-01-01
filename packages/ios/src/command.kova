@@ -8,7 +8,7 @@ const HELP: String = """
     Usage: blinkrun ios <command> [project]
 
     Compiles an iPhone app's Swift, runs it and its tests on Linux: no Mac, no Xcode, nothing of Apple's.
-    The project is a .xcodeproj or the folder that has one (default: this folder).
+    The project is a .xcodeproj or the folder that has one (default: this folder), or a Package.swift.
     A folder with a Package.swift and no project is one too: its libraries, and their tests without an app.
 
     Its packages are fetched from their public repositories the first time, which needs no git, and stay in

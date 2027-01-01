@@ -155,6 +155,9 @@ static const uint8_t lib_C_include_signal_h[] = {
 static const uint8_t lib_C_include_spawn_h[] = {
 #embed "../../ios/lib/C/include/spawn.h"
 };
+static const uint8_t lib_C_include_sqlite3_h[] = {
+#embed "../../ios/lib/C/include/sqlite3.h"
+};
 static const uint8_t lib_C_include_standards_h[] = {
 #embed "../../ios/lib/C/include/standards.h"
 };
@@ -703,6 +706,9 @@ static const uint8_t lib_C_src_small_c[] = {
 };
 static const uint8_t lib_C_src_socket_c[] = {
 #embed "../../ios/lib/C/src/socket.c"
+};
+static const uint8_t lib_C_src_sqlite3_c_z[] = {
+#embed "../../ios/lib/C/src/sqlite3.c.z"
 };
 static const uint8_t lib_C_src_start_c[] = {
 #embed "../../ios/lib/C/src/start.c"
@@ -2066,6 +2072,7 @@ static const struct {
     {"lib/C/include/setjmp.h", lib_C_include_setjmp_h, sizeof lib_C_include_setjmp_h},
     {"lib/C/include/signal.h", lib_C_include_signal_h, sizeof lib_C_include_signal_h},
     {"lib/C/include/spawn.h", lib_C_include_spawn_h, sizeof lib_C_include_spawn_h},
+    {"lib/C/include/sqlite3.h", lib_C_include_sqlite3_h, sizeof lib_C_include_sqlite3_h},
     {"lib/C/include/standards.h", lib_C_include_standards_h, sizeof lib_C_include_standards_h},
     {"lib/C/include/stdalign.h", lib_C_include_stdalign_h, sizeof lib_C_include_stdalign_h},
     {"lib/C/include/stdarg.h", lib_C_include_stdarg_h, sizeof lib_C_include_stdarg_h},
@@ -2249,6 +2256,7 @@ static const struct {
     {"lib/C/src/signal.c", lib_C_src_signal_c, sizeof lib_C_src_signal_c},
     {"lib/C/src/small.c", lib_C_src_small_c, sizeof lib_C_src_small_c},
     {"lib/C/src/socket.c", lib_C_src_socket_c, sizeof lib_C_src_socket_c},
+    {"lib/C/src/sqlite3.c.z", lib_C_src_sqlite3_c_z, sizeof lib_C_src_sqlite3_c_z},
     {"lib/C/src/start.c", lib_C_src_start_c, sizeof lib_C_src_start_c},
     {"lib/C/src/stdio.c", lib_C_src_stdio_c, sizeof lib_C_src_stdio_c},
     {"lib/C/src/string.c", lib_C_src_string_c, sizeof lib_C_src_string_c},

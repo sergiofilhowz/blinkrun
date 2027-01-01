@@ -92,6 +92,7 @@ pub fn (s: mut Sources)->add_folder(folder: String, io: std::Io) !std::IoError {
         }
         if one.name == C_LIBRARY {
             s.c->use_library("${folder}/${C_LIBRARY}")
+            s->add_header_modules()
             continue
         }
         var files = List<File>.new()
@@ -139,6 +140,12 @@ pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, wa
 // The library of C that isn't in a folder: who has a file of it, `include/stdio.h`
 pub fn (s: mut Sources)->give_c_library(file: own fn(String) ?String) {
     s.c->give_library(file)
+    s->add_header_modules()
+}
+
+// What iOS has as a module though it's all in C
+fn (s: mut Sources)->add_header_modules() {
+    s.c->add_header_module("SQLite3", "sqlite3.h")
 }
 
 // Adds a target in C: where its public headers are, how it is compiled (`-I…`, `-D…`), its files,
