@@ -28,7 +28,7 @@ fn (w: mut Program)->give_accessors(node: u32, text: String) {
         return
     }
     let made: u32 = w.p.tree.item(w.node(w.p.tree.item(read, 0)).a, 0)
-    w.p.tree.nodes[usize(node)].c = w.node(made).c
+    w.p.tree->set_c(node, w.node(made).c)
 }
 
 // `@NSManaged func addToTags(_ value: Tag)`: what it does is told by its name.
@@ -205,7 +205,7 @@ fn (w: mut Program)->declare_unwatched(holder: u32, decl: u32, does: String) {
     for one in w.p.tree.items(w.node(d.node).c) {
         all->push(one)
     }
-    w.p.tree.nodes[usize(d.node)].c = w.p.tree->list(all)
+    w.p.tree->set_c(d.node, w.p.tree->list(all))
 }
 
 // What `@ModelActor` writes into an actor: a context of its own.

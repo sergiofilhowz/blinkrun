@@ -23,7 +23,7 @@ test "a program says where its time went" (io: std::Io) {
     try all->add_folder("../../../../ios/lib", io)
     all->add_module(
         "main",
-        List<sources::File>.from([sources::File{ path: "main.swift", text: own text }]),
+        List<sources::File>.from([sources::File{ path: "main.swift", text: own text, .. }]),
     )
     var w: lang::Program = all->program(["main"])
     w->link()

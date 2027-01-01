@@ -162,7 +162,7 @@ extension Transcript.Prompt: Codable {
     public func streamResponse<C: Generable>(to p: Prompt, generating t: C.Type = C.self, includeSchemaInPrompt: Bool = true, options: GenerationOptions = GenerationOptions()) -> ResponseStream<C> { .init() }
     public func streamResponse<C: Generable>(to p: String, generating t: C.Type = C.self, includeSchemaInPrompt: Bool = true, options: GenerationOptions = GenerationOptions()) -> ResponseStream<C> { .init() }
     public func streamResponse<C: Generable>(generating t: C.Type = C.self, includeSchemaInPrompt: Bool = true, options: GenerationOptions = GenerationOptions(), @PromptBuilder prompt: () throws -> Prompt) rethrows -> ResponseStream<C> { _ = try prompt(); return .init() }
-    @discardableResult public func logFeedbackAttachment(sentiment: LanguageModelFeedback.Sentiment?, issues: [LanguageModelFeedback.Issue] = [], desiredOutput: Transcript.Entry? = nil) -> Data { Data() }
+    @discardableResult public func logFeedbackAttachment(sentiment: LanguageModelFeedback.Sentiment?, issues: [LanguageModelFeedback.Issue] = [], desiredOutput: Transcript.Entry? = nil) -> Data { _noted("what is thought of a model's answer is written nowhere"); return Data() }
 }
 public struct LanguageModelFeedback {
     public enum Sentiment: Hashable, CaseIterable, Sendable { case positive, negative, neutral }

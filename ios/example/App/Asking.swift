@@ -29,6 +29,16 @@ struct AskingView: View {
 }
 
 /// What comes over a screen: a menu, a sheet and a cover.
+/// Rows of both kinds in what scrolls: a test finds one thing around each.
+struct RollingView: View {
+    var body: some View {
+        VStack {
+            ScrollView { VStack(spacing: 0) { ForEach(0..<9) { Text("plain \($0)").frame(maxWidth: .infinity).frame(height: 50) } } }.frame(height: 200).accessibilityIdentifier("plain")
+            ScrollView { LazyVStack(spacing: 0) { ForEach(0..<9) { Text("lazy \($0)").frame(height: 50) } } }.frame(height: 200).accessibilityIdentifier("lazy")
+            ScrollView(.horizontal) { Color.orange.frame(width: 900, height: 40) }.frame(height: 40).accessibilityIdentifier("silent")
+        }
+    }
+}
 struct OverView: View {
     @State private var sheet = false
     @State private var cover = false

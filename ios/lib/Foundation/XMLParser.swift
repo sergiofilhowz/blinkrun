@@ -62,25 +62,35 @@ open class XMLParser: NSObject {
     open private(set) var parserError: (any Error)?
     open private(set) var publicID: String?, systemID: String?
     private var text: [UInt8] = [], at = 0, stopped = false, entities: [String: String] = [:]
-    open var lineNumber: Int { 1 + text[..<min(at, text.count)].count { $0 == 10 } }
-    open var columnNumber: Int { let t = text[..<min(at, text.count)]; return t.count - (t.lastIndex(of: 10).map { $0 + 1 } ?? 0) + 1 }
+    /// Something was wrong; and that was of the kind after which the rest is still gone through, of which nobody hears.
+    private var failed = false, quiet = false, started = false
+    private var heard: (any XMLParserDelegate)? { quiet ? nil : delegate }
+    open var lineNumber: Int { !started ? 0 : 1 + text[..<min(at, text.count)].count { $0 == 10 } }
+    open var columnNumber: Int { guard started else { return 0 }; let t = text[..<min(at, text.count)]; return t.count - (t.lastIndex(of: 10).map { $0 + 1 } ?? 0) + 1 }
     open func abortParsing() { stopped = true; parserError = NSError(domain: XMLParser.errorDomain, code: ErrorCode.delegateAbortedParseError.rawValue) }
 
     private struct Wrong: Error { let code: ErrorCode }
-    @discardableResult open func parse() -> Bool {
-        (text, at, stopped, parserError) = (XMLParser.utf8(bytes), 0, false, nil)
-        entities = ["lt": "<", "gt": ">", "amp": "&", "apos": "'", "quot": "\""]
-        do {
-            try document()
-            return !stopped
-        } catch {
-            guard !stopped, let w = error as? Wrong else { return false }
-            let e = NSError(domain: XMLParser.errorDomain, code: w.code.rawValue, userInfo: ["NSXMLParserErrorLineNumber": lineNumber, "NSXMLParserErrorColumn": columnNumber, "NSXMLParserErrorMessage": ""])
-            parserError = e
-            delegate?.parser(self, parseErrorOccurred: e)
-            return false
-        }
+    private func tell(_ code: Int) {
+        failed = true
+        guard !quiet, !stopped else { return }
+        let e = NSError(domain: XMLParser.errorDomain, code: code, userInfo: ["NSXMLParserErrorLineNumber": lineNumber, "NSXMLParserErrorColumn": columnNumber, "NSXMLParserErrorMessage": ""])
+        parserError = e
+        delegate?.parser(self, parseErrorOccurred: e)
     }
+    private func goOn(_ code: Int) { tell(code); quiet = true }
+    @discardableResult open func parse() -> Bool {
+        (text, at, stopped, parserError, failed, quiet, started) = ([], 0, false, nil, false, false, false)
+        // The first four bytes say how it is written.
+        guard bytes.count > 3 else { parserError = NSError(domain: XMLParser.errorDomain, code: ErrorCode.internalError.rawValue); return false }
+        (text, started) = (XMLParser.utf8(bytes), true)
+        entities = ["lt": "<", "gt": ">", "amp": "&", "apos": "'", "quot": "\""]
+        do { try document() } catch { if let w = error as? Wrong { tell(w.code.rawValue) } }
+        if stopped { return false }
+        // Whatever it was, in the end it is that somebody made it stop.
+        if failed { parserError = NSError(domain: XMLParser.errorDomain, code: 111) }
+        return !failed
+    }
+    private static let others: [String: String.Encoding] = ["iso-8859-1": .isoLatin1, "latin1": .isoLatin1, "windows-1252": .windowsCP1252, "iso-8859-2": .isoLatin2, "macintosh": .macOSRoman]
     /// The same text in UTF-8, by the mark it begins with or by what it says itself.
     private static func utf8(_ b: [UInt8]) -> [UInt8] {
         if b.starts(with: [0xEF, 0xBB, 0xBF]) { return Array(b[3...]) }
@@ -88,8 +98,15 @@ open class XMLParser: NSObject {
         let head = String(decoding: b.prefix(200), as: UTF8.self)
         guard head.hasPrefix("<?xml"), let r = head.range(of: "encoding="), let end = head.range(of: "?>"), r.upperBound < end.lowerBound else { return b }
         let name = head[r.upperBound...].dropFirst().prefix { $0 != "\"" && $0 != "'" }.lowercased()
-        let way: String.Encoding? = ["iso-8859-1": .isoLatin1, "latin1": .isoLatin1, "windows-1252": .windowsCP1252, "iso-8859-2": .isoLatin2, "macintosh": .macOSRoman][name]
-        return way.flatMap { String(data: Data(b), encoding: $0) }.map { Array($0.utf8) } ?? b
+        return others[name].flatMap { String(data: Data(b), encoding: $0) }.map { Array($0.utf8) } ?? b
+    }
+
+    /// What the line at the top may say: what is read as it is, or what `utf8` knows.
+    private static func reads(_ name: String) -> Bool {
+        let n = name.lowercased()
+        if ["utf-8", "utf8", "us-ascii", "ascii", "utf-16", "utf16", "utf-16le", "utf-16be"].contains(n) || others[n] != nil { return true }
+        if n.contains(where: { $0.isNumber }) { unready("XML in \(name)") }
+        return false
     }
 
     // MARK: Reading
@@ -125,31 +142,36 @@ open class XMLParser: NSObject {
             if hex { at += 1 }
             var n: UInt32 = 0, any = false
             while at < text.count, let d = Character(UnicodeScalar(text[at])).hexDigitValue, hex || d < 10 { n = min(n &* (hex ? 16 : 10) &+ UInt32(d), 0x110000); any = true; at += 1 }
-            guard any, at < text.count, text[at] == 0x3B else { throw Wrong(code: hex ? .invalidHexCharacterRefError : .invalidDecimalCharacterRefError) }
+            guard any, at < text.count, text[at] == 0x3B else { goOn((hex ? ErrorCode.invalidHexCharacterRefError : .invalidDecimalCharacterRefError).rawValue); return "" }
             at += 1
-            guard n == 9 || n == 10 || n == 13 || n >= 32, let u = UnicodeScalar(n) else { throw Wrong(code: .invalidCharacterError) }
+            guard n == 9 || n == 10 || n == 13 || n >= 32, let u = UnicodeScalar(n) else { goOn(ErrorCode.invalidCharacterError.rawValue); return "" }
             return String(Character(u))
         }
         let n = name()
         guard !n.isEmpty else { throw Wrong(code: .nameRequiredError) }
         guard at < text.count, text[at] == 0x3B else { throw Wrong(code: .entityReferenceMissingSemiError) }
         at += 1
-        guard let v = entities[n] else { throw Wrong(code: .undeclaredEntityError) }
+        guard let v = entities[n] else { goOn(ErrorCode.undeclaredEntityError.rawValue); return "" }
         return v
     }
     private func document() throws {
-        guard !text.isEmpty else { throw Wrong(code: .emptyDocumentError) }
-        delegate?.parserDidStartDocument(self)
-        if next("<?xml"), at + 5 < text.count, isSpace(text[at + 5]) { _ = try until("?>", .xmlDeclNotFinishedError) }
+        if next("<?xml"), at + 5 < text.count, isSpace(text[at + 5]) {
+            let says = try until("?>", .xmlDeclNotFinishedError)
+            if let r = says.range(of: "encoding="), let name = says[r.upperBound...].dropFirst().split(whereSeparator: { $0 == "'" || $0 == "\"" }).first, !XMLParser.reads(String(name)) {
+                at = says.utf8.distance(from: says.startIndex, to: name.endIndex) + 1
+                throw Wrong(code: .encodingNotSupportedError)
+            }
+        }
+        heard?.parserDidStartDocument(self)
         try around(before: true)
         guard at < text.count else { throw Wrong(code: .emptyDocumentError) }
-        guard text[at] == 0x3C else { throw Wrong(code: .documentStartError) }
+        guard text[at] == 0x3C else { throw Wrong(code: .emptyDocumentError) }
         try elements()
         if stopped { return }
         try around(before: false)
         if stopped { return }
         guard at >= text.count else { throw Wrong(code: .prematureDocumentEndError) }
-        delegate?.parserDidEndDocument(self)
+        heard?.parserDidEndDocument(self)
     }
     /// What may stand before and after the one element.
     private func around(before: Bool) throws {
@@ -158,14 +180,21 @@ open class XMLParser: NSObject {
             if next("<!--") { try comment() } else if next("<?") { try instruction() } else if before, next("<!DOCTYPE") { try kind() } else { return }
         }
     }
-    private func comment() throws { at += 4; let s = try until("-->", .commentNotFinishedError); delegate?.parser(self, foundComment: s) }
+    private func comment() throws {
+        at += 4
+        let from = at, s = try until("-->", .commentNotFinishedError), end = at
+        // Two of them in a row are only for its end.
+        if let two = (from..<end - 3).first(where: { text[$0] == 0x2D && text[$0 + 1] == 0x2D }) { at = two; goOn(80); at = end }
+        heard?.parser(self, foundComment: s)
+    }
     private func instruction() throws {
         at += 2
         let n = name()
         guard !n.isEmpty else { throw Wrong(code: .processingInstructionNotStartedError) }
+        if n.lowercased() == "xml" { goOn(64) }
         space()
         let s = try until("?>", .processingInstructionNotFinishedError)
-        delegate?.parser(self, foundProcessingInstructionWithTarget: n, data: s.isEmpty ? nil : s)
+        heard?.parser(self, foundProcessingInstructionWithTarget: n, data: s.isEmpty ? nil : s)
     }
     private func quote() throws -> String {
         guard at < text.count, text[at] == 0x22 || text[at] == 0x27 else { throw Wrong(code: .literalNotStartedError) }
@@ -192,7 +221,7 @@ open class XMLParser: NSObject {
                     if at < text.count, text[at] == 0x22 || text[at] == 0x27 {
                         let v = try quote()
                         if entities[n] == nil { entities[n] = v }
-                        delegate?.parser(self, foundInternalEntityDeclarationWithName: n, value: v)
+                        heard?.parser(self, foundInternalEntityDeclarationWithName: n, value: v)
                     }
                     _ = try until(">", .documentTypeDeclNotFinishedError)
                 } else if next("<!") { _ = try until(">", .documentTypeDeclNotFinishedError) } else { throw Wrong(code: .documentTypeDeclNotFinishedError) }
@@ -211,50 +240,53 @@ open class XMLParser: NSObject {
         }
         func end(_ q: String) {
             let had = open.removeLast(), t = told(q, spaces)
-            delegate?.parser(self, didEndElement: t.name, namespaceURI: t.space, qualifiedName: t.whole)
-            if shouldReportNamespacePrefixes { for p in had.new { delegate?.parser(self, didEndMappingPrefix: p) } }
+            heard?.parser(self, didEndElement: t.name, namespaceURI: t.space, qualifiedName: t.whole)
+            if shouldReportNamespacePrefixes { for p in had.new { heard?.parser(self, didEndMappingPrefix: p) } }
             spaces = had.spaces
         }
         repeat {
             if stopped { return }
-            guard at < text.count else { throw Wrong(code: open.isEmpty ? .prematureDocumentEndError : .unfinishedTagError) }
+            // (One byte alone is left where it is.)
+            guard text.count - at > (open.isEmpty ? 0 : 1) else { throw Wrong(code: .prematureDocumentEndError) }
             if text[at] != 0x3C {
                 // Words; what stands for something else comes by itself.
-                if text[at] == 0x26 { at += 1; let s = try reference(); delegate?.parser(self, foundCharacters: s); continue }
+                if text[at] == 0x26 { at += 1; let s = try reference(); heard?.parser(self, foundCharacters: s); continue }
                 let from = at
-                while at < text.count, text[at] != 0x3C, text[at] != 0x26 { if next("]]>") { throw Wrong(code: .misplacedCDATAEndStringError) }; guard text[at] >= 32 || isSpace(text[at]) else { throw Wrong(code: .invalidCharacterError) }; at += 1 }
+                while at < text.count, text[at] != 0x3C, text[at] != 0x26 {
+                    if next("]]>") { goOn(ErrorCode.misplacedCDATAEndStringError.rawValue) } else if text[at] < 32, !isSpace(text[at]) { goOn(ErrorCode.invalidCharacterError.rawValue) }
+                    at += 1
+                }
                 let s = String(decoding: text[from..<at], as: UTF8.self)
-                delegate?.parser(self, foundCharacters: s.contains("\r") ? XMLParser.lines(s) : s)
+                heard?.parser(self, foundCharacters: s.contains("\r") ? XMLParser.lines(s) : s)
                 continue
             }
             if next("<!--") { try comment(); continue }
-            if next("<![CDATA[") { at += 9; let s = try until("]]>", .cdataNotFinishedError); delegate?.parser(self, foundCDATA: Data(s.utf8)); continue }
+            if next("<![CDATA[") { at += 9; let from = at; guard let s = try? until("]]>", .cdataNotFinishedError) else { at = from; throw Wrong(code: .prematureDocumentEndError) }; heard?.parser(self, foundCDATA: Data(s.utf8)); continue }
             if next("<?") { try instruction(); continue }
-            if next("</") {
+            if next("</"), !open.isEmpty {
                 at += 2
                 let q = name()
                 space()
-                guard let last = open.last, last.name == q else { throw Wrong(code: .tagNameMismatchError) }
-                guard at < text.count, text[at] == 0x3E else { throw Wrong(code: .greaterThanSymbolRequiredError) }
+                guard !open.isEmpty, at < text.count, text[at] == 0x3E else { throw Wrong(code: .greaterThanSymbolRequiredError) }
                 at += 1
+                if open.last!.name != q { goOn(ErrorCode.tagNameMismatchError.rawValue) }
                 end(q)
                 continue
             }
             at += 1
             let q = name()
             guard !q.isEmpty else { throw Wrong(code: .nameRequiredError) }
-            var had: [String: String] = [:], closed = false
+            var had: [String: String] = [:], twice = false
             while true {
                 let from = at
                 space()
                 guard at < text.count else { throw Wrong(code: .greaterThanSymbolRequiredError) }
-                if next("/>") { at += 2; closed = true; break }
-                if text[at] == 0x3E { at += 1; break }
+                if next("/>") || text[at] == 0x3E { break }
+                guard at > from else { throw Wrong(code: .spaceRequiredError) }
                 let k = name()
-                guard !k.isEmpty else { throw Wrong(code: .greaterThanSymbolRequiredError) }
-                guard at > from, isSpace(text[from]) else { throw Wrong(code: .spaceRequiredError) }
+                guard !k.isEmpty else { throw Wrong(code: .nameRequiredError) }
                 space()
-                guard at < text.count, text[at] == 0x3D else { throw Wrong(code: .attributeHasNoValueError) }
+                guard at < text.count, text[at] == 0x3D else { goOn(ErrorCode.attributeHasNoValueError.rawValue); continue }
                 at += 1
                 space()
                 guard at < text.count, text[at] == 0x22 || text[at] == 0x27 else { throw Wrong(code: .attributeNotStartedError) }
@@ -262,26 +294,31 @@ open class XMLParser: NSObject {
                 at += 1
                 var v: [UInt8] = []
                 while true {
-                    guard at < text.count else { throw Wrong(code: .attributeNotFinishedError) }
+                    guard at < text.count, text[at] != 0x3C else {
+                        tell((at < text.count ? ErrorCode.lessThanSymbolInAttributeError : .attributeNotFinishedError).rawValue)
+                        throw Wrong(code: .spaceRequiredError)
+                    }
                     let b = text[at]
                     at += 1
                     if b == mark { break }
-                    if b == 0x3C { throw Wrong(code: .lessThanSymbolInAttributeError) }
                     if b == 0x26 { v += try reference().utf8 } else if b == 13, at < text.count, text[at] == 10 { continue } else { v.append(isSpace(b) ? 32 : b) }
                 }
-                guard had[k] == nil else { throw Wrong(code: .attributeRedefinedError) }
-                had[k] = String(decoding: v, as: UTF8.self)
+                twice = twice || had[k] != nil
+                if had[k] == nil { had[k] = String(decoding: v, as: UTF8.self) }
             }
+            if twice { goOn(ErrorCode.attributeRedefinedError.rawValue) }
             let before = spaces
             var new: [String] = []
             if shouldProcessNamespaces {
                 for (k, v) in had where k == "xmlns" || k.hasPrefix("xmlns:") { let p = k == "xmlns" ? "" : String(k.dropFirst(6)); spaces[p] = v; new.append(p); had[k] = nil }
                 new.sort()
-                if shouldReportNamespacePrefixes { for p in new { delegate?.parser(self, didStartMappingPrefix: p, toURI: spaces[p]!) } }
+                if shouldReportNamespacePrefixes { for p in new { heard?.parser(self, didStartMappingPrefix: p, toURI: spaces[p]!) } }
             }
             open.append((q, before, new))
             let t = told(q, spaces)
-            delegate?.parser(self, didStartElement: t.name, namespaceURI: t.space, qualifiedName: t.whole, attributes: had)
+            heard?.parser(self, didStartElement: t.name, namespaceURI: t.space, qualifiedName: t.whole, attributes: had)
+            let closed = text[at] == 0x2F
+            at += closed ? 2 : 1
             if closed, !stopped { end(q) }
         } while !open.isEmpty
     }

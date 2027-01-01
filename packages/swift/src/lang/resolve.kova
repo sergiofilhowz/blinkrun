@@ -207,12 +207,19 @@ fn (w: Program).is_conditional(place: u32) bool {
 }
 
 fn (w: Program).module_seen(name: u32, file: u32) u32 {
+    let said: String = w.name_of(name)
     for m in w.files[usize(file)].sees {
         if w.modules[usize(m)].name == name {
             return m
         }
+        // At Apple's what waits, and what reads texts, are in modules of their own.
+        if m == w.core && said == "_Concurrency" {
+            return m
+        }
+        if w.modules[usize(m)].name == W_BIG_REGEX && said == "_StringProcessing" {
+            return m
+        }
     }
-    let said: String = w.name_of(name)
     if said == "_Concurrency" || said == "_StringProcessing" {
         // Those are in `Swift` here.
         return w.module_of(w.core_type(W_BIG_INT))
@@ -243,8 +250,11 @@ pub fn (w: Program).only_by_name(module: u32, file: u32) bool {
 pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
     var at: u32 = ctx
     var place: u32 = w.place_in(ctx)
-    // What a protocol asks of a type of ours: any other of that name goes before it.
+    // What a protocol itself says for a type, and not an extension of it: any other of that name
+    // goes before it, also one from further out.
     var asked: u32 = 0
+    // What is in the very type whose `where` this is in goes after what is around it.
+    var inside: u32 = 0
     for at != 0 {
         let d: Decl = w.decl(at)
         var found: u32 = w.type_inside(at, name, file, place)
@@ -256,6 +266,12 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
             && !w.generics[usize(d.generics)].ready
             && w.generics[usize(d.generics)].owner == at
         )
+        if found != 0 && early && w.decl(found).kind != Dk.Generic {
+            if !w.generics[usize(d.generics)].heads {
+                inside = found
+            }
+            found = 0
+        }
         if found == 0 && !early && (d.kind.is_type() || d.kind == Dk.Extension) {
             let subject: u32 = w.subject(at)
             found = w->nested_type(subject, name, file)
@@ -264,8 +280,8 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
             }
             if (
                 found != 0
-                && w.decl(found).kind == Dk.Associated
                 && w.decl(subject).kind != Dk.Protocol
+                && w.decl(w.decl(found).parent).kind == Dk.Protocol
             ) {
                 if asked == 0 {
                     asked = found
@@ -302,6 +318,9 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         if found != 0 {
             return found
         }
+    }
+    if inside != 0 {
+        return inside
     }
     return asked
 }
@@ -647,7 +666,7 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                         }
                     }
                     _ => {
-                        if w.whole && w.actors.contains(one.a) {
+                        if w.actors.contains(one.a) {
                             let actor: u32 = w->type_named(one.a, at.ctx, at.file)
                             flags |= w->actor_bits(actor)
                         }
@@ -1103,16 +1122,19 @@ pub fn (w: mut Program)->ask_error(node: u32, type: u32, ctx: u32) {
     }
 }
 
-// Adds to what a function asks of its own parameters, and of those of what is around it.
+// Adds to what a function asks of its own parameters, and of those of what is around it: that one
+// conforms to a protocol.
 fn (w: mut Program)->ask_one(g: u32, type: u32, protocol: u32) {
+    w->ask_more(g, type, Rk.Conforms, protocol)
+}
+
+fn (w: mut Program)->ask_more(g: u32, type: u32, kind: Rk, what: u32) {
     var root: u32 = type
     for w.types.kind(root) == Kd.Member {
         root = w.types.at(root).a
     }
     if w.types.kind(root) == Kd.Param && w.generics[usize(g)].all.contains(w.types.at(root).a) {
-        w.generics[usize(g)].requirements->push(
-            Requirement{ kind: Rk.Conforms, a: type, b: protocol },
-        )
+        w.generics[usize(g)].requirements->push(Requirement{ kind: kind, a: type, b: what })
         w.bounds->remove(pair(g, type))
     }
 }
@@ -1121,10 +1143,14 @@ fn (w: mut Program)->ask_one(g: u32, type: u32, protocol: u32) {
 fn (w: mut Program)->ask_all(g: u32, of: u32, pack: u32) {
     for i in 0..<w.generics[usize(of)].requirements.len() {
         let r: Requirement = w.generics[usize(of)].requirements[i]
+        let a: u32 = w->demanded(r.a, of, pack, g)
         if r.kind == Rk.Inherits {
+            let b: u32 = w->reduce(w->substitute(r.b, of, pack, g), g)
+            if w.types.kind(b) == Kd.Nominal && w->as_type(a, w.types.at(b).a, g) == 0 {
+                w->ask_more(g, a, Rk.Inherits, b)
+            }
             continue
         }
-        let a: u32 = w->demanded(r.a, of, pack, g)
         if w.types.kind(a) == Kd.Pack && r.kind == Rk.Conforms {
             // `func put<each K>(_ one: Cache<repeat each K>)`
             for k in 0..<usize(w.types.at(a).count) {
@@ -1327,8 +1353,18 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
     if found != T_VOID {
         return found
     }
-    // A declaration that wants its own arguments
+    // A declaration that wants its own arguments, or `Void` itself: `P.Output` where
+    // `P.Output == Void`
+    for w.types.kind(base) == Kd.Dynamic {
+        base = w.types.at(base).a
+    }
+    if w.types.kind(base) != Kd.Nominal {
+        return T_VOID
+    }
     let decl: u32 = w->nested_type(w.types.at(base).a, n.a, at.file)
+    if decl == 0 || w.decl(decl).kind == Dk.Associated || w.decl(decl).kind == Dk.Generic {
+        return T_VOID
+    }
     return w->apply_name(node, decl, base, n.b, at)
 }
 

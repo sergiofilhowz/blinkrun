@@ -38,7 +38,8 @@ public final class CGContext: @unchecked Sendable {
     let flipped: Bool
     public var base = CGAffineTransform.identity
     /// How many px a unit has, where that isn't 1.
-    @_spi(Modules) public var fine: CGFloat = 1
+    @_spi(Modules) public var fine: CGFloat { get { finer ?? max(1, hypot(base.a, base.b)) } set { finer = newValue } }
+    private var finer: CGFloat?
     /// The file whose pages are drawn here, if they are.
     let pages: PDFPages?
     deinit { own?.deallocate(); pages?.finish() }
@@ -387,7 +388,7 @@ extension CGContext {
     }
     private var room: CGRect { pages.map { $0.box } ?? CGRect(x: 0, y: 0, width: width, height: height) }
     /// How many px a unit of the device has: paper has none, so what must be painted for it is made fine.
-    private var detail: CGFloat { pages == nil ? fine : 3 }
+    private var detail: CGFloat { pages == nil ? finer ?? 1 : 3 }
     /// `way` leads from where the mark is to the device.
     private func paint(_ mark: Mark, _ pen: Pen, _ list: DisplayList, _ alpha: CGFloat, _ blend: CGBlendMode, _ way: CGAffineTransform) {
         let line = ListLine(pen.lineWidth, cap: pen.cap, join: pen.join, miter: pen.miterLimit, dash: pen.dash, phase: pen.dashPhase)

@@ -13,7 +13,7 @@ nonisolated struct Obstacle {
         self.evenOdd = evenOdd
         var box = CGRect.zero
         floor = path.isRect(&box) ? box.maxY : nil
-        for part in path.flat(pieces: 8, ofQuads: 16) {
+        for part in path.flat(within: 0.5) {
             for (a, b) in zip(part, part.dropFirst() + [part[0]]) where a.y != b.y { edges.append((a, b)) }
         }
     }

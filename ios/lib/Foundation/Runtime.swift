@@ -17,6 +17,26 @@ public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
 public func NSClassFromString(_ name: String) -> AnyClass? { _classNamed(name) }
 public func NSStringFromSelector(_ selector: Selector) -> String { selector.name }
 
+// ---- methods as values ----
+
+public typealias Method = OpaquePointer
+public typealias IMP = OpaquePointer
+public func object_getClass(_ object: Any?) -> AnyClass? { object.flatMap { type(of: $0 as AnyObject) } }
+public func class_getSuperclass(_ c: AnyClass?) -> AnyClass? { c.flatMap { _native_superclass($0) } }
+// A class is made here with the methods that it has: none is put in the place of another.
+public func class_getInstanceMethod(_ c: AnyClass?, _ name: Selector) -> Method? { unready("class_getInstanceMethod") }
+public func class_getClassMethod(_ c: AnyClass?, _ name: Selector) -> Method? { unready("class_getClassMethod") }
+public func class_getMethodImplementation(_ c: AnyClass?, _ name: Selector) -> IMP? { unready("class_getMethodImplementation") }
+@discardableResult public func class_addMethod(_ c: AnyClass?, _ name: Selector, _ with: IMP, _ types: UnsafePointer<CChar>?) -> Bool { unready("class_addMethod") }
+@discardableResult public func class_replaceMethod(_ c: AnyClass?, _ name: Selector, _ with: IMP, _ types: UnsafePointer<CChar>?) -> IMP? { unready("class_replaceMethod") }
+public func method_getName(_ m: Method) -> Selector { unready("method_getName") }
+public func method_getImplementation(_ m: Method) -> IMP { unready("method_getImplementation") }
+@discardableResult public func method_setImplementation(_ m: Method, _ with: IMP) -> IMP { unready("method_setImplementation") }
+public func method_getTypeEncoding(_ m: Method) -> UnsafePointer<CChar>? { unready("method_getTypeEncoding") }
+public func method_exchangeImplementations(_ a: Method, _ b: Method) { unready("method_exchangeImplementations") }
+public func imp_implementationWithBlock(_ block: Any) -> IMP { unready("imp_implementationWithBlock") }
+@discardableResult public func object_setClass(_ object: Any?, _ c: AnyClass) -> AnyClass? { unready("object_setClass") }
+
 extension NSObjectProtocol {
     @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
         guard let object = self as? NSObject else { unready("perform of what isn't an NSObject") }

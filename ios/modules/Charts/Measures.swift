@@ -4,15 +4,16 @@ import SwiftUI
 
 enum Measures {
     /// About as many marks as an axis has.
-    static let ticks = 5
+    static func ticks(_ way: Axis) -> Int { way == .horizontal ? 4 : 5 }
     /// The share of its step that a bar takes.
-    static let bar: CGFloat = 0.65, corner: CGFloat = 0
-    static let line: CGFloat = 2, rule: CGFloat = 1, point: CGFloat = 40, knot: CGFloat = 40
-    static let grid = StrokeStyle(lineWidth: 0.5)
-    static let faint: any ShapeStyle = Color(uiColor: .separator)
+    static let bar: CGFloat = 0.7, corner: CGFloat = 2
+    static let line: CGFloat = 2, rule: CGFloat = 1, point: CGFloat = 64, knot: CGFloat = 64
+    /// The lines of an axis that runs along are dashed, and so that a tick goes on with the dashes of its line.
+    static func wire(_ way: Axis, _ start: CGFloat) -> StrokeStyle { way == .horizontal ? StrokeStyle(lineWidth: 0.5, dash: [2, 2], dashPhase: start) : StrokeStyle(lineWidth: 0.5) }
+    static let faint: any ShapeStyle = Color(uiColor: .tertiaryLabel), words = Font.caption2
     /// Between the plot and the words beside it, or under it.
-    static let beside: CGFloat = 4, below: CGFloat = 4, title: CGFloat = 4, legend: CGFloat = 8, note: CGFloat = 4
-    static func tick(_ l: AxisTick.Length) -> CGFloat { switch l.own { case .points(let n): n; case .usual: 0; case .automatic: 4; case .label, .longest: 16 } }
+    static let beside: CGFloat = 4, below: CGFloat = 4, tick: CGFloat = 4, name: CGFloat = 4, title: CGFloat = 4, legend: CGFloat = 8, note: CGFloat = 4
+    static func decimals(_ n: Double) -> Int { (0...6).first { let k = pow(10, Double($0)); return abs((n * k).rounded() - n * k) < 1e-6 * max(1, abs(n * k)) } ?? 6 }
     static let colours: [Color] = [.blue, .green, .orange, .purple, .red, .cyan, .yellow]
     static let strokes: [StrokeStyle] = [StrokeStyle(lineWidth: 2), StrokeStyle(lineWidth: 2, dash: [6, 4]), StrokeStyle(lineWidth: 2, dash: [2, 2])]
     static let sizes: ClosedRange<CGFloat> = 10...200

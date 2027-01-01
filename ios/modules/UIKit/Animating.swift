@@ -91,16 +91,18 @@ import os
         _Signposts.own(.begin, "NavigationTransition", one)
         swing.after { _Signposts.own(.end, "NavigationTransition", one) }
     }
-    /// The upper one comes from the right and has the corners of the screen; the other is pushed a third of the way, and into the dark.
-    public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, buttons now: Buttons, _ page: () -> Void) {
+    /// The upper one comes from the right, or from the left where one reads from the other side, and has the corners of the screen; the other is pushed
+    /// a third of the way, and into the dark.
+    public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, turned: Bool, buttons now: Buttons, _ page: () -> Void) {
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         if let zoom, pull == nil { grows(into: list, whole, ground: ground, zoom, page); return changes(into: list, now) }
-        let part = pull?.part ?? swing.part, far = back ? part : 1 - part, wide = whole.width, x = snap(whole.minX + wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
+        let part = pull?.part ?? swing.part, far = back ? part : 1 - part, wide = whole.width, way: CGFloat = turned ? -1 : 1, x = snap(whole.minX + way * wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
         list.save()
-        list.transform(CGAffineTransform(translationX: snap(-0.3 * wide * (1 - far)), y: 0))
+        list.transform(CGAffineTransform(translationX: snap(-0.3 * way * wide * (1 - far)), y: 0))
         if back { page() } else { list.append(self.page) }
         list.restore()
-        list.fill(.rect(CGRect(x: whole.minX, y: whole.minY, width: far < 0 ? wide : x + 62 - whole.minX, height: whole.height)), .color(CGColor(gray: 0, alpha: 0.1 * (1 - far))))
+        let seen = far < 0 ? wide : wide * far + 62
+        list.fill(.rect(CGRect(x: turned ? whole.maxX - seen : whole.minX, y: whole.minY, width: seen, height: whole.height)), .color(CGColor(gray: 0, alpha: 0.1 * (1 - far))))
         let edge = Outline.rounded(room, 62)
         list.shadow(edge, .zero, sigma: 12, CGColor(gray: 0, alpha: 0.04), hollow: true)
         list.save()

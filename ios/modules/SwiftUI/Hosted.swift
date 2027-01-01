@@ -192,7 +192,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             guard let self else { return .zero }
             let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.001).rounded(.up) / px, border = field.borderStyle == .roundedRect
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
-            return CGSize(width: p.width ?? max(words, 10), height: border ? max(34, h + 12) : words == 0 ? field.bare : h)
+            return CGSize(width: p.width ?? max(words.rounded(.up), 10) + (border ? 28 : 0), height: border ? max(34, h + 12) : words == 0 ? field.bare : h)
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
@@ -292,29 +292,29 @@ final class AreaNode: Node {
         if bordered { let b = around ?? UITextField(frame: .zero); (b.borderStyle, b.isUserInteractionEnabled, b.accessibilityElementsHidden, b.isEnabled) = (.roundedRect, false, true, env.isEnabled); around = b } else { around?.removeFromSuperview(); around = nil }
         let box = HostedBox(area, self) { [weak self] p in
             guard let self else { return .zero }
-            if !given.grows { return p.replacingUnspecifiedDimensions() }
-            let s = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)
-            return CGSize(width: p.width ?? s.width + 2 * by.width, height: min(s.height, max(p.height ?? .infinity, 0)) + 2 * by.height)
+            if !given.grows { return CGSize(width: p.width ?? 0, height: p.height ?? 10) }
+            let (s, least) = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)
+            return CGSize(width: p.width ?? s.width + 2 * by.width, height: max(least, min(s.height, (p.height ?? .infinity) - 2 * by.height)) + 2 * by.height)
         }
         box.edge = around.map { ($0, by) }
         // What has more lines than there is room for scrolls.
-        if given.grows { box.fits = { [weak self] s in self.map { n in n.area.isScrollEnabled = n.high(s.width, all: true).height > s.height + 0.5 } } }
+        if given.grows { box.fits = { [weak self] s in self.map { n in n.area.isScrollEnabled = n.high(s.width, all: true).whole.height > s.height + 0.5 } } }
         return [box]
     }
-    /// How tall so many lines are. Each has the space to the next one, the last one too, and it all ends at a whole point; but where lines are
-    /// counted, the last one goes without.
-    private func high(_ width: CGFloat, all: Bool = false) -> CGSize {
-        let f = env.words, px = env.displayScale, shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text
+    /// How tall so many lines are, and how tall at least, whatever it is offered. Each has the space to the next one, the last one too, and it all
+    /// ends at a whole point; but where lines are counted, the last one goes without, and nothing is rounded.
+    private func high(_ width: CGFloat, all: Bool = false) -> (whole: CGSize, least: CGFloat) {
+        let f = env.words, shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text
         func lines(_ s: String, _ width: CGFloat) -> TextLines { NSAttributedString(string: s, attributes: [.font: f]).lines(width: width, font: f) }
-        let s = lines(shown, width), count = CGFloat(max(1, s.lines.count)), bare = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - bare, one = (bare * px - 0.001).rounded(.up) / px
+        let s = lines(shown, width), count = CGFloat(max(1, s.lines.count)), one = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - one
         func counted(_ n: Int) -> CGFloat { one + CGFloat(n - 1) * (next + spaced) }
         var h = (count * next + (count - 1) * spaced - 0.001).rounded(.up)
         let least: Int? = env.told("leastLines")
         if !all {
             if let least { h = max(h, counted(least)) }
-            if let most = env.lineLimit { h = min(h, least == nil && most > 1 ? counted(most).rounded(.down) : counted(most)) }
+            if let most = env.lineLimit { h = min(h, counted(most)) }
         }
-        return CGSize(width: s.size.width, height: h)
+        return (CGSize(width: s.size.width, height: h), least.map(counted) ?? 0)
     }
     override func ended() { if area.isFirstResponder { area.resignFirstResponder() }; area.removeFromSuperview() }
 }

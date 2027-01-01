@@ -220,8 +220,8 @@ pub fn outline(src: String) String {
     var p: Parser = Parser.new(src.clone(), Atoms.new(), Config{ .. })
     let root: u32 = p->file()
     var i: usize = 0
-    for i < p.tree.nodes.len() && p.failure == null {
-        if p.tree.nodes[i].kind == Nk.Body {
+    for i < p.tree.len() && p.failure == null {
+        if p.tree.at(u32(i)).kind == Nk.Body {
             p->body(u32(i))
         }
         i += 1

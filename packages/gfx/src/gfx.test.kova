@@ -67,6 +67,22 @@ test "texts are as wide and high as in Chromium" (io: std::Io) {
     testing::expect(fonts->span("Arial", 16.0, "AVATAR", no_kerning) == "64.015625 17.0 18.0")
 }
 
+// The font has pictures of its own for marks of direction, which nobody sees.
+test "marks without width are the font's space" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    let set: FontSet = fonts->select(["Arial"], 400.0, false, 100.0, "en")
+    var runs = List<GlyphRun>.new()
+    fonts->shape(set, 16.0, "a\u{200F}b\u{2066}c ", TextOptions{ .. }, mut runs)
+    testing::expect(runs.len() == 1)
+    let glyphs: []Glyph = runs[0].glyphs
+    testing::expect(glyphs.len() == 6)
+    testing::expect(glyphs[1].id == glyphs[5].id && glyphs[3].id == glyphs[5].id)
+    testing::expect(glyphs[1].advance == 0.0 && glyphs[2].id != glyphs[5].id)
+}
+
 // Each has a letter that stands elsewhere than it is written, or one that others make together.
 test "syllables of India's scripts are as wide as in Chromium" (io: std::Io) {
     if try fs::stat(FONTS, io) == null {

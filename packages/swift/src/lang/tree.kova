@@ -363,19 +363,136 @@ pub struct Node {
 }
 
 pub struct Tree {
-    pub nodes: List<Node>,
+    nodes: List<Kept>,
+    // The few that don't fit into one
+    wide: List<Node>,
     pub lists: List<u32>,
 }
 
+// A node as it is kept: a program has a million, and of most `c` is 0 and the text is short.
+struct Kept {
+    // Of `KINDS`
+    kind: u8,
+    // The upper 8 of the 24 bits of `c`
+    upper: u8,
+    // From `at` to `end`, or `WIDE`
+    long: u16,
+    // Or where it is in `wide`
+    at: u32,
+    // 24 bits of `a`, 24 of `b`, and 16 of `c`
+    parts: u64,
+}
+
+const WIDE: u32 = 0xFFFF
+
+const PART: u32 = 0xFFFFFF
+
 pub fn Tree.new() Tree {
-    var t = Tree{ nodes: List<Node>.new(), lists: List<u32>.new() }
-    t.nodes->push(Node{ kind: Nk.Missing, at: 0, end: 0, a: 0, b: 0, c: 0 })
+    var t = Tree{ nodes: List<Kept>.new(), wide: List<Node>.new(), lists: List<u32>.new() }
+    t->push(Node{ kind: Nk.Missing, at: 0, end: 0, a: 0, b: 0, c: 0 })
     t.lists->push(0)
     return t
 }
 
 pub fn (t: Tree).at(node: u32) Node {
-    return t.nodes[usize(node)]
+    let k: Kept = t.nodes[usize(node)]
+    if u32(k.long) == WIDE {
+        return t.wide[usize(k.at)]
+    }
+    return Node{
+        kind: KINDS[usize(k.kind)],
+        at: k.at,
+        end: k.at + u32(k.long),
+        a: u32(k.parts & u64(PART)),
+        b: u32((k.parts >> 24) & u64(PART)),
+        c: u32(k.parts >> 48) | (u32(k.upper) << 16),
+    }
+}
+
+// How many nodes there are
+pub fn (t: Tree).len() usize {
+    return t.nodes.len()
+}
+
+pub fn (t: Tree).count_wide() usize {
+    return t.wide.len()
+}
+
+pub fn (t: mut Tree)->reserve(nodes: usize, lists: usize) {
+    t.nodes->reserve(nodes)
+    t.lists->reserve(lists)
+}
+
+// Forgets what was read since there were so many.
+pub fn (t: mut Tree)->keep_first(nodes: usize, wide: usize, lists: usize) {
+    t.nodes->keep_first(nodes)
+    t.wide->keep_first(wide)
+    t.lists->keep_first(lists)
+}
+
+fn (t: mut Tree)->keep(node: Node) Kept {
+    let long: u32 = node.end -% node.at
+    if long >= WIDE || (node.a | node.b | node.c) > PART {
+        t.wide->push(node)
+        return Kept{
+            kind: node.kind.code(),
+            upper: 0,
+            long: u16(WIDE),
+            at: u32(t.wide.len()) - 1,
+            parts: 0,
+        }
+    }
+    return Kept{
+        kind: node.kind.code(),
+        upper: u8(node.c >> 16),
+        long: u16(long),
+        at: node.at,
+        parts: u64(node.a) | (u64(node.b) << 24) | (u64(node.c & 0xFFFF) << 48),
+    }
+}
+
+// Puts another in the place of one.
+pub fn (t: mut Tree)->put(id: u32, node: Node) {
+    let before: Kept = t.nodes[usize(id)]
+    if u32(before.long) == WIDE {
+        t.wide[usize(before.at)] = node
+    } else {
+        t.nodes[usize(id)] = t->keep(node)
+    }
+}
+
+pub fn (t: mut Tree)->set_end(id: u32, end: u32) {
+    var n: Node = t.at(id)
+    n.end = end
+    t->put(id, n)
+}
+
+pub fn (t: mut Tree)->set_a(id: u32, a: u32) {
+    var n: Node = t.at(id)
+    n.a = a
+    t->put(id, n)
+}
+
+pub fn (t: mut Tree)->set_b(id: u32, b: u32) {
+    var n: Node = t.at(id)
+    n.b = b
+    t->put(id, n)
+}
+
+pub fn (t: mut Tree)->set_c(id: u32, c: u32) {
+    var n: Node = t.at(id)
+    n.c = c
+    t->put(id, n)
+}
+
+// All from `from` on are said to stand at one place.
+pub fn (t: mut Tree)->move_all(from: usize, place: u32) {
+    for i in from..<t.nodes.len() {
+        var n: Node = t.at(u32(i))
+        n.at = place
+        n.end = place
+        t->put(u32(i), n)
+    }
 }
 
 pub fn (t: Tree).count(list: u32) usize {
@@ -404,6 +521,6 @@ pub fn (t: mut Tree)->list(items: []u32) u32 {
 
 pub fn (t: mut Tree)->push(node: Node) u32 {
     let id: u32 = u32(t.nodes.len())
-    t.nodes->push(node)
+    t.nodes->push(t->keep(node))
     return id
 }

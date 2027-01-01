@@ -40,6 +40,10 @@ extension Node {
             MenuReader.isLifting = false
             list.restore()
         } }
+        // What UIKit knows of a place is where it is in pixels.
+        let k = h.view.traitCollection.displayScale, low = low
+        func snap(_ v: CGFloat) -> CGFloat { k > 0 ? (v * k).rounded() / k : v }
+        let (x, y) = (snap(at.minX), snap(at.minY)), at = CGRect(x: x, y: y, width: snap(at.maxX) - x, height: snap(at.maxY) - y)
         // What the app shows over it is a tree of its own, that knows what the view did.
         let plate = over.map { v in
             let c = UIHostingController(rootView: AnyView(v)), from = self.env
@@ -52,10 +56,6 @@ extension Node {
             let s = c.sizeThatFits(in: CGSize(width: h.view.bounds.width - 32, height: h.view.bounds.height))
             return Menus.Shown(c, s)
         }
-        // What UIKit knows of a place is where it is in pixels.
-        let k = h.view.traitCollection.displayScale, low = low
-        func snap(_ v: CGFloat) -> CGFloat { k > 0 ? (v * k).rounded() / k : v }
-        let (x, y) = (snap(at.minX), snap(at.minY)), at = CGRect(x: x, y: y, width: snap(at.maxX) - x, height: snap(at.maxY) - y)
         Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed || env.menuOrder == .fixed, margin: low ? 28 : 8, lift: lift, looks: held.flatMap { $0() }.map { b in
             Menus.Lifted(path: b.shape(for: .contextMenuPreview)) { [weak b, weak h] on in MenuReader.lifted = on && !(b is RowBox) ? b : nil; h?.redrawn() }
         }, lifted: held.map { f in { f()?.spoken() ?? [] } }, shown: plate) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { own.end() } } }

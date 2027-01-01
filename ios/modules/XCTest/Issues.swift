@@ -124,7 +124,7 @@ public final class XCTExpectedFailure: NSObject, @unchecked Sendable {
     public let test: XCTest
     public private(set) var startDate: Date?, stopDate: Date?
     fileprivate(set) var failed = 0, odd = 0, skipped = 0, done = 0
-    public required init(test: XCTest) { self.test = test }
+    public init(test: XCTest) { self.test = test }
     open func start() {
         if startDate != nil { Going.breaks("Invalid attempt to start a test run that has already been started: \(self)") }
         startDate = Date()

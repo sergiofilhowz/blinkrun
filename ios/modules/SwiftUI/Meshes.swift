@@ -161,7 +161,7 @@ struct Net {
                                 var c = top * (1 - hy) + low * hy
                                 let i = (y * pw + x) * 4
                                 if c.w < 0.999, b.w > 0 { c += b * (1 - c.w) }
-                                (px[i], px[i + 1], px[i + 2], px[i + 3]) = (byte(c.x), byte(c.y), byte(c.z), byte(c.w))
+                                (px[i], px[i + 1], px[i + 2], px[i + 3]) = (byte(min(c.x, c.w)), byte(min(c.y, c.w)), byte(min(c.z, c.w)), byte(c.w))
                             }
                         }
                     }
