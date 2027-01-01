@@ -885,7 +885,19 @@ def work(questions):
     return rest
 
 
+def slot(at="~/.local/share/claude-mini/travas/vaga-*"):
+    """Whether a slot is ours. After an hour's wait the queue starts one without any, for the case that a slot hangs; that isn't for us."""
+    for f in glob.glob(os.path.expanduser(at)):
+        when, _, who = read(f).strip().partition(" ")
+        if who.startswith("blinkrun-ask ") and abs(time.time() - float(when)) < 120:
+            return True
+    return False
+
+
 if __name__ == "__main__":
+    if not slot():
+        print("an hour went by without a slot: to wait again")
+        sys.exit(0)
     signal.signal(signal.SIGTERM, over)
     signal.signal(signal.SIGHUP, over)
     for d in (INCOMING, OUT, WORK):
