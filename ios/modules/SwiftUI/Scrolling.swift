@@ -44,7 +44,7 @@ final class HostingScrollView: UIScrollView {
     override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { (node as? ScrollNode)?.lands(to, from, speed) ?? to }
     private func isSide(_ f: UITouch) -> Bool { (node as? ListNode)?.sides.takes(f, self) == true }
     var top: Box? { last ?? (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
-    override var accessibilityElements: [Any]? { get { top?.spoken() } set {} }
+    override var accessibilityElements: [Any]? { get { guard let top else { return nil }; return top.node?.host?.far { self.top!.spoken() } ?? top.spoken() } set {} }
     override var part: AskedPart? { AskedPart(node is ListNode ? .collectionView : .scrollView, byPlace: !(node is ListNode)) }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }

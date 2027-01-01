@@ -206,6 +206,7 @@ import CoreGraphics
     open func layoutSublayers(of layer: CALayer) {
         guard layer === self.layer else { return }
         seen {
+            controller?.hearsOfEdges()
             (controller?.viewWillLayoutSubviews)?()
             placeByConstraints()
             layoutSubviews()

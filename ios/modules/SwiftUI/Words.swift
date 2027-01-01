@@ -362,7 +362,7 @@ extension Image {
         }
     }
     var symbolName: String? { switch own { case .symbol(let n): n; case .ui(let i): i.symbolName; default: nil } }
-    var stretches: Bool { looks.contains { $0.0 == "resizable" } }
+    var stretches: Bool { looks.contains { $0.0 == "resizable" } || kept?.isStretched == true }
 }
 final class PictureBox: Box {
     let image: Image

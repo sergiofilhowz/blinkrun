@@ -39,7 +39,7 @@ public nonisolated struct Phone: Sendable {
     }
     private var made: UITraitCollection?
     public var traitCollection: UITraitCollection {
-        let tall = Phone.current.isLying && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
+        let tall = (Turning.wasLying ?? Phone.current.isLying) && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
         if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall { return made }
         let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
         made = new
@@ -297,7 +297,11 @@ extension UIApplication {
     open var coordinateSpace: any UICoordinateSpace { screen.coordinateSpace }
     open var interfaceOrientation: UIInterfaceOrientation { Phone.way }
     open var sizeRestrictions: UISceneSizeRestrictions? { nil }
-    open func requestGeometryUpdate(_ p: GeometryPreferences, errorHandler: ((any Error) -> Void)? = nil) { if let p = p as? GeometryPreferences.iOS { Turning.settle(wanted: p.interfaceOrientations) } }
+    open func requestGeometryUpdate(_ p: GeometryPreferences, errorHandler: ((any Error) -> Void)? = nil) { if let p = p as? GeometryPreferences.iOS {
+        guard let all = Turning.settle(wanted: p.interfaceOrientations), let errorHandler else { return }
+        let says = "None of the requested orientations are supported by the view controller. Requested: \(p.interfaceOrientations.names); Supported: \(all.names)"
+        DispatchQueue.main.async { errorHandler(NSError(domain: "UISceneErrorDomain", code: 101, userInfo: [NSLocalizedDescriptionKey: says])) }
+    } }
 }
 @MainActor @preconcurrency public final class UISceneSizeRestrictions: NSObject { public var minimumSize = CGSize.zero, maximumSize = CGSize.zero }
 

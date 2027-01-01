@@ -40,6 +40,13 @@ import CoreGraphics
     open func viewWillLayoutSubviews() {}
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
+    /// What it was last told that its view has to keep clear of.
+    private var edges = UIEdgeInsets.zero
+    func hearsOfEdges() {
+        guard let v = viewIfLoaded, v.window != nil, v.safeAreaInsets != edges else { return }
+        edges = v.safeAreaInsets
+        viewSafeAreaInsetsDidChange()
+    }
     /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
     open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
     open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }

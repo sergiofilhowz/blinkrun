@@ -203,7 +203,7 @@
         defer { busy = false; (motion, overrides, isStill) = (nil, [:], false) }
         turn += 1
         sway()
-        for _ in 0..<60 {
+        for round in 0..<60 {
             renew()
             let whole = view.bounds, all = whole.inset(by: safeInsets), keys = keysTop
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
@@ -212,6 +212,8 @@
             watching.removeAll { $0.node == nil || $0.node!.gone }
             let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts) } }
             for one in all where !one.acts && !one.node.gone { one.node.settle(self) }
+            // Who has just got a view has no place yet: whether it shows isn't known before that.
+            if unplaced_, round < 40 { continue }
             for one in all.reversed() where one.acts && !one.node.gone { one.node.settle(self) }
             focusing?.settle(self)
             if once { once = false; continue }
@@ -253,7 +255,20 @@
     /// What is on the screen: a change shows once it is in its place.
     var shown: Box { placed ?? root.box }
     /// What a screen reader finds: nothing is read before it was put in its place.
-    func read() -> [NSObject] { if placed == nil, !busy { view.layoutIfNeeded() }; return shown.spoken() }
+    func read() -> [NSObject] {
+        if placed == nil, !busy { view.layoutIfNeeded() }
+        return far { shown.spoken() }
+    }
+    func far(_ words: () -> [NSObject]) -> [NSObject] {
+        guard Asked.isOn, !busy, !reads, watching.contains(where: { $0.node is any Lazy && !($0.node is ListNode) }) else { return words() }
+        isAskedFar = true
+        pass()
+        (isAskedFar, reads) = (false, true)
+        defer { reads = false }
+        return words()
+    }
+    /// A test asks for what is on the screen: what is a page away gets its views, and while it is read it counts as if it showed.
+    private(set) var isAskedFar = false, reads = false
     private func place(_ whole: CGRect, _ safe: CGRect, _ own: CGFloat?) {
         redrawn()
         canvas.start()
