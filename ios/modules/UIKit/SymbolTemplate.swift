@@ -42,21 +42,30 @@ nonisolated final class SymbolTemplate: @unchecked Sendable {
         (self.title, self.wish) = (title, wish)
         guard let f = SVGReader.opened(bytes) else { return nil }
         func line(_ id: String) -> (CGFloat, CGFloat)? { f.ids[id].flatMap { t in SVGReader.numbers(t.has["x1"] ?? "").first.flatMap { x in SVGReader.numbers(t.has["y1"] ?? "").first.map { (x, $0) } } } }
+        /// What is inside, seen from `left` and the middle of a capital
+        func drawn(_ n: String, _ left: CGFloat, _ middle: CGFloat) -> (parts: [Part], box: CGRect)? {
+            guard let g = f.ids[n] else { return nil }
+            var parts: [Part] = [], box = CGRect.null
+            f.each(g, CGAffineTransform(translationX: -left, y: -middle)) { t, path in
+                guard !path.isEmpty else { return }
+                parts.append(Part(path: path, classes: (t.has["class"] ?? "").split(separator: " ").map(String.init)))
+                // What the file strokes counts, though the stroke itself is only for who edits it.
+                let s = f.said(t), wide = s["stroke"] ?? "none" == "none" ? 0 : SVGReader.numbers(s["stroke-width"] ?? "1").first ?? 1
+                box = box.union(path.boundingBox.insetBy(dx: -wide / 2, dy: -wide / 2))
+            }
+            return parts.isEmpty ? nil : (parts, box)
+        }
+        // Files of the first two versions have the margins of one drawing only, and what is free there is free beside each.
+        var beside: (left: CGFloat, right: CGFloat)?
+        if let left = line("left-margin")?.0, let right = line("right-margin")?.0, let d = drawn("Regular-M", left, 0) { beside = (d.box.minX, right - left - d.box.maxX) }
         for s in ["S", "M", "L"] {
             guard let foot = line("Baseline-" + s)?.1 else { continue }
             let middle = line("Capline-" + s).map { ($0.1 + foot) / 2 } ?? foot - 35.23
             for w in Self.weights {
                 let n = w + "-" + s
-                guard let g = f.ids[n], let left = line("left-margin-" + n)?.0, let right = line("right-margin-" + n)?.0 else { continue }
-                var parts: [Part] = [], box = CGRect.null
-                f.each(g, CGAffineTransform(translationX: -left, y: -middle)) { t, path in
-                    guard !path.isEmpty else { return }
-                    parts.append(Part(path: path, classes: (t.has["class"] ?? "").split(separator: " ").map(String.init)))
-                    // What the file strokes counts, though the stroke itself is only for who edits it.
-                    let s = f.said(t), wide = s["stroke"] ?? "none" == "none" ? 0 : SVGReader.numbers(s["stroke-width"] ?? "1").first ?? 1
-                    box = box.union(path.boundingBox.insetBy(dx: -wide / 2, dy: -wide / 2))
-                }
-                if !parts.isEmpty { drawings[n] = Drawing(width: right - left, parts: parts, box: box) }
+                if let left = line("left-margin-" + n)?.0, let right = line("right-margin-" + n)?.0 {
+                    if let d = drawn(n, left, middle) { drawings[n] = Drawing(width: right - left, parts: d.parts, box: d.box) }
+                } else if let beside, let at = drawn(n, 0, middle)?.box.minX, let d = drawn(n, at - beside.left, middle) { drawings[n] = Drawing(width: d.box.maxX + beside.right, parts: d.parts, box: d.box) }
             }
         }
         guard !drawings.isEmpty else { return nil }

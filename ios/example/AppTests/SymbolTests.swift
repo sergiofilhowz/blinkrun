@@ -90,6 +90,13 @@ import XCTest
         XCTAssertEqual(px(try own(.semibold, .large)), [80, 92, 28, 15, 16])
         XCTAssertEqual(px(try own(.medium, .medium, 100)), [361, 416, 103, 27, 31])
     }
+    /// A file of the template's second version has the margins of one drawing, which all others take over.
+    func testAnOlderFileHasItsMarginsOnce() throws {
+        func width(_ w: UIImage.SymbolWeight) throws -> CGFloat { try XCTUnwrap(UIImage(named: "plate", in: Bundle(for: Self.self), with: UIImage.SymbolConfiguration(pointSize: 100, weight: w, scale: .medium))).size.width }
+        XCTAssertEqual(try width(.regular), 89, accuracy: 0.5)
+        XCTAssertEqual(try width(.ultraLight), 80, accuracy: 0.5)
+        XCTAssertEqual(try width(.black), 104, accuracy: 0.5)
+    }
     func testAnOwnSymbolHasItsOwnColours() throws {
         let i = Image("frame", bundle: Bundle(for: Self.self)), one = try picture(i.foregroundStyle(.green)), its = try picture(i.symbolRenderingMode(.multicolor))
         func colours(_ p: Pixels) -> Set<[UInt8]> { Set(stride(from: 0, to: p.bytes.count, by: 4).filter { p.bytes[$0 + 3] == 255 }.map { Array(p.bytes[$0..<$0 + 3]) }) }

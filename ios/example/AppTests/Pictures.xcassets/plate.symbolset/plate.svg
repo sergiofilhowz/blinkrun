@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="3300" height="2200">
+ <!--glyph: "", point size: 100.0, font version: "17.0d4e2", template writer version: "0"-->
+ <g id="Notes">
+  <rect height="2200" id="artboard" style="fill:white;opacity:1" width="3300" x="0" y="0"/>
+  <text id="template-version" style="stroke:none;fill:black;font-family:sans-serif;font-size:13;text-anchor:end;" transform="matrix(1 0 0 1 3036 1933)">Template v.2.0</text>
+ </g>
+ <g id="Guides">
+  <line id="Baseline-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="696" y2="696"/>
+  <line id="Capline-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="625.5409999999999" y2="625.5409999999999"/>
+  <line id="Baseline-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1126" y2="1126"/>
+  <line id="Capline-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1055.541" y2="1055.541"/>
+  <line id="Baseline-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1556" y2="1556"/>
+  <line id="Capline-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1485.541" y2="1485.541"/>
+  <line id="left-margin" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="1403.34" x2="1403.34" y1="1030.79" y2="1150.12"/>
+  <line id="right-margin" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="1492.34" x2="1492.34" y1="1030.79" y2="1150.12"/>
+ </g>
+ <g id="Symbols">
+  <g id="Black-L" transform="matrix(1 0 0 1 2867.64 1556)">
+   <path d="M12 -80.323H119.520V9.864H12Z"/>
+  </g>
+  <g id="Heavy-L" transform="matrix(1 0 0 1 2572.85 1556)">
+   <path d="M12 -80.323H115.680V9.864H12Z"/>
+  </g>
+  <g id="Bold-L" transform="matrix(1 0 0 1 2278.06 1556)">
+   <path d="M12 -80.323H111.840V9.864H12Z"/>
+  </g>
+  <g id="Semibold-L" transform="matrix(1 0 0 1 1983.27 1556)">
+   <path d="M12 -80.323H108.000V9.864H12Z"/>
+  </g>
+  <g id="Medium-L" transform="matrix(1 0 0 1 1688.48 1556)">
+   <path d="M12 -80.323H104.160V9.864H12Z"/>
+  </g>
+  <g id="Regular-L" transform="matrix(1 0 0 1 1393.68 1556)">
+   <path d="M12 -80.323H100.320V9.864H12Z"/>
+  </g>
+  <g id="Light-L" transform="matrix(1 0 0 1 1098.89 1556)">
+   <path d="M12 -80.323H96.480V9.864H12Z"/>
+  </g>
+  <g id="Thin-L" transform="matrix(1 0 0 1 804.10 1556)">
+   <path d="M12 -80.323H92.640V9.864H12Z"/>
+  </g>
+  <g id="Ultralight-L" transform="matrix(1 0 0 1 509.31 1556)">
+   <path d="M12 -80.323H88.800V9.864H12Z"/>
+  </g>
+  <g id="Black-M" transform="matrix(1 0 0 1 2879.40 1126)">
+   <path d="M12 -70.459H96.000V0.000H12Z"/>
+  </g>
+  <g id="Heavy-M" transform="matrix(1 0 0 1 2584.19 1126)">
+   <path d="M12 -70.459H93.000V0.000H12Z"/>
+  </g>
+  <g id="Bold-M" transform="matrix(1 0 0 1 2288.98 1126)">
+   <path d="M12 -70.459H90.000V0.000H12Z"/>
+  </g>
+  <g id="Semibold-M" transform="matrix(1 0 0 1 1993.77 1126)">
+   <path d="M12 -70.459H87.000V0.000H12Z"/>
+  </g>
+  <g id="Medium-M" transform="matrix(1 0 0 1 1698.56 1126)">
+   <path d="M12 -70.459H84.000V0.000H12Z"/>
+  </g>
+  <g id="Regular-M" transform="matrix(1 0 0 1 1403.34 1126)">
+   <path d="M12 -70.459H81.000V0.000H12Z"/>
+  </g>
+  <g id="Light-M" transform="matrix(1 0 0 1 1108.13 1126)">
+   <path d="M12 -70.459H78.000V0.000H12Z"/>
+  </g>
+  <g id="Thin-M" transform="matrix(1 0 0 1 812.92 1126)">
+   <path d="M12 -70.459H75.000V0.000H12Z"/>
+  </g>
+  <g id="Ultralight-M" transform="matrix(1 0 0 1 517.71 1126)">
+   <path d="M12 -70.459H72.000V0.000H12Z"/>
+  </g>
+  <g id="Black-S" transform="matrix(1 0 0 1 2888.64 696)">
+   <path d="M12 -62.709H77.520V-7.750H12Z"/>
+  </g>
+  <g id="Heavy-S" transform="matrix(1 0 0 1 2593.10 696)">
+   <path d="M12 -62.709H75.180V-7.750H12Z"/>
+  </g>
+  <g id="Bold-S" transform="matrix(1 0 0 1 2297.56 696)">
+   <path d="M12 -62.709H72.840V-7.750H12Z"/>
+  </g>
+  <g id="Semibold-S" transform="matrix(1 0 0 1 2002.02 696)">
+   <path d="M12 -62.709H70.500V-7.750H12Z"/>
+  </g>
+  <g id="Medium-S" transform="matrix(1 0 0 1 1706.48 696)">
+   <path d="M12 -62.709H68.160V-7.750H12Z"/>
+  </g>
+  <g id="Regular-S" transform="matrix(1 0 0 1 1410.93 696)">
+   <path d="M12 -62.709H65.820V-7.750H12Z"/>
+  </g>
+  <g id="Light-S" transform="matrix(1 0 0 1 1115.39 696)">
+   <path d="M12 -62.709H63.480V-7.750H12Z"/>
+  </g>
+  <g id="Thin-S" transform="matrix(1 0 0 1 819.85 696)">
+   <path d="M12 -62.709H61.140V-7.750H12Z"/>
+  </g>
+  <g id="Ultralight-S" transform="matrix(1 0 0 1 524.31 696)">
+   <path d="M12 -62.709H58.800V-7.750H12Z"/>
+  </g>
+ </g>
+</svg>
