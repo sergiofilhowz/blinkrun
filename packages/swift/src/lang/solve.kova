@@ -188,6 +188,9 @@ pub const HOW_MATCH: u8 = 12
 // The function of a result builder that takes what is here; `pack` says which part
 pub const HOW_BUILT: u8 = 13
 
+// What a protocol asks for and a class may leave out (`@objc optional`): an optional of it
+pub const HOW_ASKED: u8 = 14
+
 pub enum Nt implements std::Equality {
     // The node's type
     Type,
@@ -779,6 +782,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 let text: String = w->show_type(w->clear(a))
                 return w->fail(c.node, "`${text}` isn't optional")
             }
+            w->keep_picked(c.a, c.b)
             return w->relate(w->head(inner), w->head(c.b), Ck.Equal, c.node)
         }
         Ck.Wrap => {

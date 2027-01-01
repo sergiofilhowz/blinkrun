@@ -267,7 +267,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
         }
     }
     private func drop(to count: Int) {
-        while over.count > count { let n = over.removeLast().node; n.each { (($0 as? any Told)?.toldValues.first as? Doing)?.leaves() }; n.end() }
+        while over.count > count { over.removeLast().node.end() }
     }
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
