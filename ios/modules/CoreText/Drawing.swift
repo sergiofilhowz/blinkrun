@@ -106,7 +106,7 @@ extension CTFont: SizedFont {
                 continue
             }
             guard let first = text.unicodeScalars.first?.value, first > 0x20, first != 0xA0, first != 0xAD, first != 0xFFFC, first != 0x2028, first != 0x2029 else { continue }
-            guard i >= done else { continue }
+            guard i >= done, !Self.isUnseen(first) else { continue }
             let has = having(first)
             if has !== font { flush(); font = has }
             let end = has.file == nil ? has.word(units, i) : i
@@ -121,7 +121,7 @@ extension CTFont: SizedFont {
                 done = to
             } else if has.file != nil, line == nil {
                 var at = i
-                for c in text.unicodeScalars { if let g = has.glyph(c.value) { glyphs.append((g, CGPoint(x: x + pens(at), y: y))) }; at += c.utf16.count }
+                for c in text.unicodeScalars { if !Self.isUnseen(c.value), let g = has.glyph(c.value) { glyphs.append((g, CGPoint(x: x + pens(at), y: y))) }; at += c.utf16.count }
             } else { letters.append(ListLetter(text, x: x + pens(i), y: y, advance: has.advance(ofLetter: text))) }
         }
         flush()

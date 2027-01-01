@@ -58,8 +58,17 @@ nonisolated struct HtmlText {
                 continue
             default: break
             }
-            let isBlock = !look.display.hasPrefix("inline") && look.display != "contents"
+            let isBlock = !look.display.hasPrefix("inline") && look.display != "contents", isList = one.name == "ul" || one.name == "ol"
             guard isBlock else { go(one, look, b); continue }
+            // What an item of a list has in it stands in lines of the same paragraph.
+            if !lists.isEmpty, look.display == "block", !isList, one.name != "li" {
+                let link = b.link
+                b = Block(of: one, look)
+                b.link = link
+                go(one, look, b)
+                end("\u{2028}", look, b)
+                continue
+            }
             if let last, last != 10 {
                 if isSoft, last == 32 || last == 0x2028 { out.deleteCharacters(in: NSRange(location: out.length - 1, length: 1)) }
                 // It looks as what stands before it.
@@ -68,7 +77,7 @@ nonisolated struct HtmlText {
             let link = b.link
             b = Block(of: one, look)
             b.link = link
-            let from = out.length, isList = ["ul", "ol"].contains(one.name)
+            let from = out.length
             // The numbers and dots of a list are in its paragraphs' style, and not among the words.
             if isList {
                 let list = NSTextList(markerFormat: .init("{\(look.mark)}" + (one.name == "ol" ? "." : "")), options: 0)
@@ -77,16 +86,27 @@ nonisolated struct HtmlText {
             }
             go(one, look, b)
             // What is empty is a paragraph too.
-            if out.length == from || last != 10 { add("\n", look, b) }
+            if out.length == from || last != 10 { end("\n", look, b) }
             if isList { lists.removeLast() }
             isSoft = false
         }
     }
     private mutating func add(_ s: String, _ l: HtmlLook, _ b: Block) {
         for n in sequence(first: b.of, next: \.over) where within[ObjectIdentifier(n)] == nil { within[ObjectIdentifier(n)] = lists }
-        out.append(NSAttributedString(string: s, attributes: attributes(l, b)))
+        var a = attributes(l, b)
+        if sequence(first: b.of, next: \.over).contains(where: { $0.name == "blockquote" }) { a[.presentationIntentAttributeName] = Self.quoted }
+        out.append(NSAttributedString(string: s, attributes: a))
         isSoft = false
     }
+    /// What a block ends with is its own, and not of those around it.
+    private mutating func end(_ s: String, _ l: HtmlLook, _ b: Block) {
+        if within[ObjectIdentifier(b.of)] == nil { within[ObjectIdentifier(b.of)] = lists }
+        var a = attributes(l, b)
+        if b.of.name == "blockquote" { a[.presentationIntentAttributeName] = Self.quoted }
+        out.append(NSAttributedString(string: s, attributes: a))
+        isSoft = false
+    }
+    private static let quoted = PresentationIntent(.blockQuote, identity: 1)
     private mutating func put(_ s: String, _ l: HtmlLook, _ b: Block) {
         if case .pre = l.space { add(s, l, b); return }
         var t = "", blank = false, fresh = isFresh || isSoft
@@ -131,7 +151,10 @@ nonisolated struct HtmlText {
         let wide = l.width ?? n.values["width"].flatMap { HtmlSheet.length($0, l.size, bare: true) }, high = l.height ?? n.values["height"].flatMap { HtmlSheet.length($0, l.size, bare: true) }
         nonisolated(unsafe) var all = attributes(l, b)
         MainActor.assumeIsolated {
-            let a = NSTextAttachment(data: data, ofType: data == nil ? nil : data!.starts(with: [0xFF, 0xD8]) ? "public.jpeg" : "public.png"), own = data.flatMap { UIImage(data: $0) }?.size ?? .zero
+            let isPhoto = data!.starts(with: [0xFF, 0xD8]), a = NSTextAttachment(data: nil, ofType: isPhoto ? "public.jpeg" : "public.png"), file = FileWrapper(regularFileWithContents: data!), from = n.values["src"].flatMap(address)
+            file.preferredFilename = from.flatMap { $0.scheme == "data" || $0.lastPathComponent.isEmpty ? nil : $0.lastPathComponent } ?? "unknown." + (isPhoto ? "jpeg" : "png")
+            a.fileWrapper = file
+            let own = data.flatMap { UIImage(data: $0) }?.size ?? .zero
             let w = wide ?? high.map { own.height > 0 ? own.width * $0 / own.height : 0 } ?? own.width, h = high ?? wide.map { own.width > 0 ? own.height * $0 / own.width : 0 } ?? own.height
             a.bounds = CGRect(x: 0, y: 0, width: w, height: h)
             all[.attachment] = a
@@ -164,7 +187,7 @@ nonisolated struct HtmlText {
             // Browsers count in parts of a sixty-fourth.
             func part(_ x: CGFloat) -> CGFloat { (x * 64).rounded(.down) / 64 }
             (p.paragraphSpacing, p.headIndent, p.tailIndent) = (part(k.margin[2]), part(k.margin[3]), -part(k.margin[1]))
-            if k.indent > 0 { p.firstLineHeadIndent = k.margin[3] > 0 ? 0 : k.indent }
+            if k.indent != 0, k.alignment != .center { p.firstLineHeadIndent = max(0, p.headIndent + k.indent) }
         }
         p.textLists = within[ObjectIdentifier(b.of)] ?? lists
         return p
@@ -178,6 +201,12 @@ nonisolated struct HtmlText {
         for name in l.families {
             switch name.lowercased() {
             case "-apple-system", "system-ui", "ui-sans-serif", "blinkmacsystemfont": return system(l, weight, nil)
+            case let n where HtmlSheet.styles[n] != nil:
+                let d = UIFont.preferredFont(forTextStyle: HtmlSheet.styles[n]!).fontDescriptor
+                var t = d.symbolicTraits
+                if l.isItalic { t.insert(.traitItalic) }
+                if l.weight >= 600 { t.insert(.traitBold) }
+                return UIFont(descriptor: t == d.symbolicTraits ? d : d.withSymbolicTraits(t) ?? d, size: l.size)
             case "ui-serif": return system(l, weight, .serif)
             case "ui-rounded": return system(l, weight, .rounded)
             case "ui-monospace": return system(l, weight, .monospaced)
@@ -193,7 +222,8 @@ nonisolated struct HtmlText {
                 if l.weight >= 600 { t.insert(.traitBold) }
                 if isFamily, l.weight != 400, l.weight != 700 {
                     let some = UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: f.familyName, .traits: [UIFontDescriptor.TraitKey.weight: weight, UIFontDescriptor.TraitKey.symbolic: l.isItalic ? 1 : 0]]), size: l.size)
-                    return UIFont(name: some.fontName, size: l.size) ?? some
+                    // A little more than usual isn't bold where a family has nothing between them.
+                    if l.weight > 500 || !some.fontDescriptor.symbolicTraits.contains(.traitBold) { return UIFont(name: some.fontName, size: l.size) ?? some }
                 }
                 return t == own ? f : f.fontDescriptor.withSymbolicTraits(t).map { UIFont(descriptor: $0, size: l.size) } ?? f
             }

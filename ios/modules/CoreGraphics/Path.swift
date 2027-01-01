@@ -124,18 +124,21 @@ public class CGPath: Hashable, CustomStringConvertible, @unchecked Sendable {
         return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
     /// The outline as straight lines, one list for each part.
-    public func flat(pieces: Int = 24, ofQuads: Int? = nil) -> [[CGPoint]] {
+    public func flat(pieces: Int = 24, within: CGFloat? = nil) -> [[CGPoint]] {
         var out: [[CGPoint]] = [], from = CGPoint.zero, begin = CGPoint.zero
         func to(_ p: CGPoint) { if out.isEmpty { out.append([from]) }; out[out.count - 1].append(p); from = p }
+        func off(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint) -> CGFloat { hypot(a.x - 2 * b.x + c.x, a.y - 2 * b.y + c.y) }
+        /// Halved until no piece is farther from a curve that bends so much.
+        func halves(_ bend: CGFloat, _ most: CGFloat) -> Int { var n = 1; while bend / 8 / CGFloat(n * n) > most, n < 1024 { n *= 2 }; return n }
         for step in steps {
             switch step {
             case .move(let p): out.append([p]); (from, begin) = (p, p)
             case .line(let p): to(p)
             case .quad(let p, let c):
-                let a = from, pieces = ofQuads ?? pieces
+                let a = from, pieces = within.map { halves(2 * off(a, c, p), $0) } ?? pieces
                 for i in 1...pieces { let t = CGFloat(i) / CGFloat(pieces), u = 1 - t; to(CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * p.x, y: u * u * a.y + 2 * u * t * c.y + t * t * p.y)) }
             case .curve(let c, let d, let p):
-                let a = from
+                let a = from, pieces = within.map { halves(6 * max(off(a, c, d), off(c, d, p)), $0) } ?? pieces
                 for i in 1...pieces {
                     let t = CGFloat(i) / CGFloat(pieces), u = 1 - t, (w, x, y, z) = (u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t)
                     to(CGPoint(x: w * a.x + x * c.x + y * d.x + z * p.x, y: w * a.y + x * c.y + y * d.y + z * p.y))

@@ -96,6 +96,53 @@ final class DocumentTests: XCTestCase {
         XCTAssertEqual(try html(s).string, "a < b\nbold\n")
     }
 
+    func testLinesOfAnItemAndOtherThingsOfPages() throws {
+        func style(_ t: NSAttributedString, _ i: Int = 0) -> NSParagraphStyle? { t.attribute(.paragraphStyle, at: i, effectiveRange: nil) as? NSParagraphStyle }
+        XCTAssertEqual(try html("<ul><li><p>One</p></li><li><div>Two</div></li><li>a<br>b</li></ul>").string, "One\u{2028}\nTwo\u{2028}\na\u{2028}b\n")
+        // Parts of a table without the table are nothing.
+        XCTAssertEqual(try html("<td>a<br>b</td>").string, "a\nb")
+        XCTAssertEqual(style(try html("<ul></ul>x"), 1)?.textLists.count, 0)
+        XCTAssertEqual(style(try html("<p style=\"margin-left: 10px; text-indent: 20px\">a</p>"))?.firstLineHeadIndent, 30)
+        XCTAssertEqual(style(try html("<p style=\"text-indent: -20px; margin-left: 20px\">a</p>"))?.firstLineHeadIndent, 0)
+        let some = try html("<p style=\"font: -apple-system-body\">a <b>b</b></p><p style=\"font: -apple-system-headline\">c</p>")
+        XCTAssertEqual(["a", "b", "c"].map { font(some, at: $0)?.fontName }, [".SFUI-Regular", ".SFUI-Semibold", ".SFUI-Semibold"])
+        XCTAssertEqual(font(some, at: "c")?.pointSize, 17)
+        XCTAssertEqual(font(try html("<p style=\"font-family: Georgia; font-weight: 500\">a</p>"), at: "a")?.fontName, "Georgia")
+        let quoted = try html("<blockquote>q</blockquote>after")
+        XCTAssertNotNil(quoted.attribute(.presentationIntentAttributeName, at: 1, effectiveRange: nil))
+        XCTAssertNil(quoted.attribute(.presentationIntentAttributeName, at: 2, effectiveRange: nil))
+    }
+    /// A picture is the file of its attachment, which shows it though it has no image.
+    @MainActor func testAPictureOfAPageIsAFile() throws {
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).pngData { $0.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }
+        let t = try html("<img src=\"data:image/png;base64,\(data.base64EncodedString())\">"), a = try XCTUnwrap(t.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
+        XCTAssertNil(a.image)
+        XCTAssertNil(a.contents)
+        XCTAssertEqual(a.fileWrapper?.preferredFilename, "unknown.png")
+        XCTAssertEqual(a.fileWrapper?.regularFileContents, data)
+        XCTAssertEqual(a.image(forBounds: a.bounds, textContainer: nil, characterIndex: 0)?.size, CGSize(width: 2, height: 2))
+    }
+    /// As old Macs had it where nothing else is said, and by its first letters whatever is said.
+    func testPlainWordsAreWrittenAndRead() throws {
+        func bytes(_ s: String) throws -> [UInt8] { Array(try NSAttributedString(string: s).data(from: NSRange(location: 0, length: s.utf16.count), documentAttributes: [.documentType: NSAttributedString.DocumentType.plain])) }
+        XCTAssertEqual(try bytes("é€"), [0x8E, 0xDB])
+        XCTAssertThrowsError(try bytes("漢"))
+        func read(_ d: [UInt8], _ o: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]) throws -> String { try NSAttributedString(data: Data(d), options: o, documentAttributes: nil).string }
+        XCTAssertEqual(try read([0xE9, 0x41]), "ÈA")
+        XCTAssertEqual(try read([0xEF, 0xBB, 0xBF, 0x41]), "A")
+        let utf8: [NSAttributedString.DocumentReadingOptionKey: Any] = [.characterEncoding: String.Encoding.utf8.rawValue]
+        XCTAssertEqual(try read([0xFF, 0xFE, 0xE9, 0x00, 0x22, 0x6F], utf8), "é漢")
+        XCTAssertThrowsError(try read([0xE9, 0x41], utf8)) { XCTAssertEqual($0.localizedDescription, "The file couldn’t be opened using text encoding Unicode (UTF-8).") }
+    }
+    func testWhatIsWrittenSaysHowLettersAreDrawn() throws {
+        let t = NSMutableAttributedString(string: "end ", attributes: [.font: UIFont(name: "Courier", size: 13.5)!, .strokeWidth: 3, .underlineStyle: 2])
+        t.append(NSAttributedString(string: "\nlast", attributes: [.font: UIFont(name: "Times New Roman", size: 12)!, .foregroundColor: UIColor(red: 0.2, green: 0.4, blue: 0.6, alpha: 0.5)]))
+        func write(_ k: NSAttributedString.DocumentType) throws -> String { String(decoding: try t.data(from: NSRange(location: 0, length: t.length), documentAttributes: [.documentType: k]), as: UTF8.self) }
+        let page = try write(.html), rich = try write(.rtf)
+        for s in ["end<span class=\"Apple-converted-space\">\u{A0}</span>", "color: rgba(0, 0, 0, 0); -webkit-text-stroke: 0.405px #000000", "font: 12.0px 'Times New Roman'; color: #336699; color: rgba(51, 102, 153, 0.5)}"] { XCTAssertTrue(page.contains(s), s) }
+        for s in ["\\ulth \\ulc0 \\outl\\strokewidth60 \\strokec0 end ", "\\cssrgb\\c20000\\c40000\\c60000\\c50000;"] { XCTAssertTrue(rich.contains(s), s) }
+    }
+
     @MainActor func testWebKitReadsAPageToo() async throws {
         let (t, known) = try await NSAttributedString.fromHTML("<b>x</b>")
         XCTAssertEqual(t.string, "x")
