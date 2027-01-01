@@ -195,6 +195,8 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
     private var _class: NSManagedObject.Type?
     /// Whether it is what a class of an app stands for: its own, or a model's of SwiftData.
     final func _stands(for t: AnyClass) -> Bool { _modelType == t || _modelType == nil && _type == t }
+    /// Whether that class, or one above it, is what this entity is of.
+    public final func _isOf(_ t: AnyClass) -> Bool { var e: NSEntityDescription? = self; while let one = e { if one._stands(for: t) { return true }; e = one.superentity }; return false }
     /// SwiftData's class, whose values are in an object of ours
     public final var _modelType: AnyClass?, _objectType = NSManagedObject.self
     final var _type: NSManagedObject.Type {

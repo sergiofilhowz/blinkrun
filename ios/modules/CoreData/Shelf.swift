@@ -135,6 +135,7 @@ public final class _Shelf {
             case 1: self.readMeta(&r)
             case 2: self.readDeed(&r)
             case 3: let n = r.number(); self.deeds.removeAll { $0.number < n }
+            case 4: let gone = Set((0..<r.number()).map { _ in r.number() }); self.deeds.removeAll { gone.contains($0.number) }
             default: break
             }
         } && !model.isEmpty
@@ -285,7 +286,8 @@ public final class _Shelf {
         if let d { deeds.append(d) }
     }
     func forgetDeeds(before n: Int) throws { deeds.removeAll { $0.number < n }; if let file { var w = _Writing(); w.number(n); try file.add(3, w) } }
-    var lastDeed: Int { deeds.last?.number ?? 0 }
+    func forgetDeeds(_ gone: Set<Int>) throws { deeds.removeAll { gone.contains($0.number) }; if let file { var w = _Writing(); w.number(gone.count); for n in gone { w.number(n) }; try file.add(4, w) } }
+    var lastDeed: Int { deeds.last?.number ?? saves }
     func together<T>(_ f: () throws -> T) rethrows -> T { guard let file, !readOnly else { return try f() }; return try file.locked { catchUp(); return try f() } }
 }
 extension _Reading { mutating func rest() -> Data { var d: [UInt8] = []; while !isAtEnd { d.append(one()) }; return Data(d) } }

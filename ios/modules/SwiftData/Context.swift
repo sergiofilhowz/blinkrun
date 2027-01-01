@@ -14,6 +14,11 @@ public struct FetchDescriptor<T: PersistentModel> {
         (r.fetchLimit, r.fetchOffset, r.includesPendingChanges) = (fetchLimit ?? 0, fetchOffset ?? 0, includePendingChanges)
         return r
     }
+    /// Whether another asks for the same
+    public func _isSame(_ d: Self) -> Bool {
+        func says(_ p: Predicate<T>?) -> [_Asked] { p.map { [$0._says] } ?? [] }
+        return says(predicate) == says(d.predicate) && sortBy == d.sortBy && fetchLimit == d.fetchLimit && fetchOffset == d.fetchOffset && includePendingChanges == d.includePendingChanges
+    }
 }
 
 /// What a fetch in batches gives: models come when they are asked for.
@@ -28,17 +33,15 @@ public struct FetchResultsCollection<Element: PersistentModel>: RandomAccessColl
 public class ModelContext: Equatable, CustomDebugStringConvertible {
     public static let willSave = Notification.Name("SwiftData.ModelContextWillSave"), didSave = Notification.Name("SwiftData.ModelContextDidSave")
     public enum NotificationKey: String, Sendable { case queryGeneration, invalidatedAllIdentifiers, insertedIdentifiers = "inserted", updatedIdentifiers = "updated", deletedIdentifiers = "deleted", refreshedIdentifiers = "refreshed", invalidatedIdentifiers = "invalidated" }
-    public private(set) unowned var _container: ModelContainer
-    private let kept: ModelContainer?
+    /// The container has its main context and that has the container: as long as an app runs, they stay.
+    public let container: ModelContainer
     public let _core: NSManagedObjectContext
     var core: NSManagedObjectContext { _core }
     private var listener: (any NSObjectProtocol)?, isPlanned = false
-    public var container: ModelContainer { _container }
 
     public convenience required init(_ container: ModelContainer) { self.init(container, main: false) }
     init(_ c: ModelContainer, main: Bool) {
-        // The container has its main context, which so doesn't keep it.
-        (_container, kept) = (c, main ? nil : c)
+        container = c
         _core = NSManagedObjectContext(concurrencyType: main ? .mainQueueConcurrencyType : .confinementConcurrencyType)
         _core.persistentStoreCoordinator = c.coordinator
         _core.mergePolicy = NSMergePolicy.mergeByPropertyObjectTrump
@@ -107,8 +110,9 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
 
     // MARK: What is there
 
+    public func _models<T: PersistentModel>(_ all: [NSManagedObject]) -> [T] { all.map { unsafeDowncast($0, to: _Object.self).of(T.self) } }
     private func asked<R>(_ f: () throws -> R) throws -> R { do { return try f() } catch is _Unsupported { throw SwiftDataError.unsupportedPredicate } }
-    public func fetch<T: PersistentModel>(_ d: FetchDescriptor<T>) throws -> [T] { try asked { try core.fetch(d._request() as NSFetchRequest<NSManagedObject>).map { unsafeDowncast($0, to: _Object.self).of(T.self) } } }
+    public func fetch<T: PersistentModel>(_ d: FetchDescriptor<T>) throws -> [T] { try asked { _models(try core.fetch(d._request() as NSFetchRequest<NSManagedObject>)) } }
     public func fetch<T: PersistentModel>(_ d: FetchDescriptor<T>, batchSize: Int) throws -> FetchResultsCollection<T> {
         if d.includePendingChanges, hasChanges { throw SwiftDataError.includePendingChangesWithBatchSize }
         return try asked { FetchResultsCollection(all: try core.fetch(d._request() as NSFetchRequest<NSManagedObject>)) }

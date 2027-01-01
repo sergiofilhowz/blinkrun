@@ -1457,6 +1457,21 @@ static const uint8_t modules_Security_Names_swift[] = {
 static const uint8_t modules_Security_Security_swift[] = {
 #embed "../../ios/modules/Security/Security.swift"
 };
+static const uint8_t modules_SwiftData_Container_swift[] = {
+#embed "../../ios/modules/SwiftData/Container.swift"
+};
+static const uint8_t modules_SwiftData_Context_swift[] = {
+#embed "../../ios/modules/SwiftData/Context.swift"
+};
+static const uint8_t modules_SwiftData_History_swift[] = {
+#embed "../../ios/modules/SwiftData/History.swift"
+};
+static const uint8_t modules_SwiftData_Model_swift[] = {
+#embed "../../ios/modules/SwiftData/Model.swift"
+};
+static const uint8_t modules_SwiftData_Schema_swift[] = {
+#embed "../../ios/modules/SwiftData/Schema.swift"
+};
 static const uint8_t modules_SwiftUI_Accessibility_swift[] = {
 #embed "../../ios/modules/SwiftUI/Accessibility.swift"
 };
@@ -1933,6 +1948,9 @@ static const uint8_t modules_XCUIAutomation_Interruptions_swift[] = {
 };
 static const uint8_t modules__CoreData_SwiftUI_Fetching_swift[] = {
 #embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift"
+};
+static const uint8_t modules__SwiftData_SwiftUI_Query_swift[] = {
+#embed "../../ios/modules/_SwiftData_SwiftUI/Query.swift"
 };
 
 static const struct {
@@ -2425,6 +2443,11 @@ static const struct {
     {"modules/Security/Keychain.swift", modules_Security_Keychain_swift, sizeof modules_Security_Keychain_swift},
     {"modules/Security/Names.swift", modules_Security_Names_swift, sizeof modules_Security_Names_swift},
     {"modules/Security/Security.swift", modules_Security_Security_swift, sizeof modules_Security_Security_swift},
+    {"modules/SwiftData/Container.swift", modules_SwiftData_Container_swift, sizeof modules_SwiftData_Container_swift},
+    {"modules/SwiftData/Context.swift", modules_SwiftData_Context_swift, sizeof modules_SwiftData_Context_swift},
+    {"modules/SwiftData/History.swift", modules_SwiftData_History_swift, sizeof modules_SwiftData_History_swift},
+    {"modules/SwiftData/Model.swift", modules_SwiftData_Model_swift, sizeof modules_SwiftData_Model_swift},
+    {"modules/SwiftData/Schema.swift", modules_SwiftData_Schema_swift, sizeof modules_SwiftData_Schema_swift},
     {"modules/SwiftUI/Accessibility.swift", modules_SwiftUI_Accessibility_swift, sizeof modules_SwiftUI_Accessibility_swift},
     {"modules/SwiftUI/Animation.swift", modules_SwiftUI_Animation_swift, sizeof modules_SwiftUI_Animation_swift},
     {"modules/SwiftUI/Asking.swift", modules_SwiftUI_Asking_swift, sizeof modules_SwiftUI_Asking_swift},
@@ -2584,6 +2607,7 @@ static const struct {
     {"modules/XCUIAutomation/Elements.swift", modules_XCUIAutomation_Elements_swift, sizeof modules_XCUIAutomation_Elements_swift},
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift},
+    {"modules/_SwiftData_SwiftUI/Query.swift", modules__SwiftData_SwiftUI_Query_swift, sizeof modules__SwiftData_SwiftUI_Query_swift},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }

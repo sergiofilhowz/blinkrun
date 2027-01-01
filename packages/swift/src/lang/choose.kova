@@ -2549,6 +2549,7 @@ enum Sk implements std::Equality {
     Agreed,
     Infer,
     Empty,
+    Bridge,
 }
 
 struct Step {
@@ -2987,6 +2988,10 @@ fn (w: mut Program)->next_step() Step {
                     if plain != 0 {
                         best = Step{ kind: Sk.Bind, at: from, rank: 455 }
                     }
+                }
+                // `found(1) as Book?`, where nothing else says what it finds
+                if best.rank > 510 {
+                    best = Step{ kind: Sk.Bridge, at: u32(i), rank: 510 }
                 }
             }
             Ck.Wrap => {
@@ -3719,6 +3724,12 @@ fn (w: mut Program)->search() bool {
             w->close(step.at)
             let of: u32 = w->optional(w->head(c.a))
             return w->relate(of, w->head(c.b), Ck.Equal, c.node) && w->search()
+        }
+        Sk.Bridge => {
+            let c: Con = w.s.cons[usize(step.at)]
+            w->close(step.at)
+            w->convert(c.a, c.b, c.node)
+            return w->search()
         }
         Sk.Give => {
             let c: Con = w.s.cons[usize(step.at)]

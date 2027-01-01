@@ -79,7 +79,7 @@ final class _Inquiry {
         case .cast(let of, let type, let how):
             guard let t = type as? AnyClass else { throw _Unsupported(what: "\(a)") }
             let (r, k) = try part(of)
-            func fits(_ x: At) -> Bool { if case .who(let w) = x { var e: NSEntityDescription? = w.entity; while let one = e { if one._stands(for: t) { return true }; e = one.superentity } }; return false }
+            func fits(_ x: At) -> Bool { if case .who(let w) = x { return w.entity._isOf(t) }; return false }
             if how == 3 { return ({ Self.truth(fits(r($0))) }, .value(.booleanAttributeType)) }
             var kind = k
             if case .one(let e) = k, let below = e._family.first(where: { $0._stands(for: t) }) { kind = .one(below) }

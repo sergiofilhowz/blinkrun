@@ -41,6 +41,28 @@ extension _Asked: CustomStringConvertible {
         }
     }
 }
+extension _Asked: Equatable {
+    /// Whether they say the same of the same values. Of values that can't be told, never.
+    public static func == (a: _Asked, b: _Asked) -> Bool {
+        switch (a, b) {
+        case (.input(let x), .input(let y)): x == y
+        case (.path(let x, let n), .path(let y, let m)): n == m && x == y
+        case (.call(let f, let x), .call(let g, let y)): f == g && x == y
+        case (.chain(let x), .chain(let y)): x == y
+        case (.each(let f, let x, let i, let p), .each(let g, let y, let j, let q)): f == g && i == j && x == y && p == q
+        case (.bind(let x, let i, let p, let r), .bind(let y, let j, let q, let s)): i == j && x == y && p == q && r == s
+        case (.cast(let x, let t, let i), .cast(let y, let u, let j)): i == j && t == u && x == y
+        case (.value(let x), .value(let y)): same(x.flatMap(_bareValue), y.flatMap(_bareValue))
+        default: false
+        }
+    }
+    private static func same(_ x: Any?, _ y: Any?) -> Bool {
+        guard let x, let y else { return x == nil && y == nil }
+        if let p = x as? any _Saying, let q = y as? any _Saying { return p._says == q._says }
+        if let p = x as? AnyHashable, let q = y as? AnyHashable { return p == q }
+        return false
+    }
+}
 /// What is in an optional that is in an `Any`
 public func _bareValue(_ v: Any) -> Any? { if case Optional<Any>.some(let x) = v as Any? { return _plainOptional(x) }; return nil }
 

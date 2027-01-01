@@ -17,7 +17,7 @@ enum _Got { case one(_Kept), many([_Kept]), whos([_Who]) }
 extension _Kept {
     static func key(_ k: _Key) -> _Kept { .pair(UInt64(bitPattern: Int64(k.table)), UInt64(bitPattern: k.pk)) }
     /// Whatever a condition is asked to compare with
-    init(loose v: Any?) {
+    public init(loose v: Any?) {
         switch v {
         case nil, is NSNull: self = .none
         case let s as String: self = .text(s)

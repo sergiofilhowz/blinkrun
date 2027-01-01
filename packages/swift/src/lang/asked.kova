@@ -67,7 +67,7 @@ fn (w: mut Program)->ask(node: u32, n: Node) bool {
         }
         text = "{ [${outside}] in ${text} }()"
     }
-    let range: [2]u32 = w.p->add(text)
+    let range: [2]u32 = w.p->graft(text, node)
     let made: u32 = w.p->expression_at(range[0], range[1])
     if w.p.failure != null {
         w->say_failure()

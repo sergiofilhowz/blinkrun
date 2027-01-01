@@ -81,7 +81,7 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
                     m->check(one)
                     parts->push(d.node)
                 }
-            } else if !(n.at >= inside && n.end <= whole.end) && !out.contains(one) {
+            } else if !m.w.p.stands_in(n, inside, whole.end) && !out.contains(one) {
                 out->push(one)
                 if (d.flags & lang::D_OBSERVED) != 0 && !parts.contains(d.node) {
                     // What watches it runs where it is set.
@@ -99,8 +99,8 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
         var own_one = false
         for j in 1..<parts.len() {
             let p: lang::Node = m.w.node(parts[j])
-            let around: bool = p.at <= whole.at && p.end >= whole.end
-            if !around && p.kind == lang::Nk.Function && n.at >= p.at && n.end <= p.end {
+            let around: bool = m.w.p.stands_in(whole, p.at, p.end)
+            if !around && p.kind == lang::Nk.Function && m.w.p.stands_in(n, p.at, p.end) {
                 own_one = true
             }
         }
@@ -208,7 +208,7 @@ fn (m: Maker).see_decl(out: mut List<u32>, decl: u32, whole: lang::Node) {
         return
     }
     let n: lang::Node = m.w.node(d.node)
-    let inside: bool = n.at >= whole.at && n.end <= whole.end
+    let inside: bool = m.w.p.stands_in(n, whole.at, whole.end)
     if d.kind != lang::Dk.Var || inside || out.contains(decl) {
         return
     }

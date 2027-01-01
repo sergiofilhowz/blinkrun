@@ -53,6 +53,8 @@ pub struct Parser {
     pub failure: ?Failure,
     // Where `override` is said in the body of a function: in a class that is declared there
     pub overrides: List<u32>,
+    // What macros were replaced with: where that text begins and ends, and the macro
+    grafts: List<[3]u32>,
 }
 
 const NO_TOKEN: Token = Token{ kind: Tk.End, at: 0, end: 0, atom: 0, fresh: true, quoted: false }
@@ -72,6 +74,7 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         matching: false,
         failure: null,
         overrides: List<u32>.new(),
+        grafts: List<[3]u32>.new(),
     }
 }
 
@@ -83,6 +86,31 @@ pub fn (p: mut Parser)->add(text: String) [2]u32 {
     // Nothing of a file is right before the next one.
     p.src->append("\n")
     return [from, u32(p.src.len()) - 1]
+}
+
+// A text in the place of a macro
+pub fn (p: mut Parser)->graft(text: String, macro: u32) [2]u32 {
+    let range: [2]u32 = p->add(text)
+    p.grafts->push([range[0], range[1], macro])
+    return range
+}
+
+// Whether a node stands between two places. What a macro was replaced with stands where that is.
+pub fn (p: Parser).stands_in(node: Node, from: u32, to: u32) bool {
+    var n: Node = node
+    for {
+        if n.at >= from && n.end <= to {
+            return true
+        }
+        var i: usize = p.grafts.len()
+        for i > 0 && p.grafts[i - 1][0] > n.at {
+            i -= 1
+        }
+        if i == 0 || n.at >= p.grafts[i - 1][1] {
+            return false
+        }
+        n = p.tree.at(p.grafts[i - 1][2])
+    }
 }
 
 // The declarations of what is in `src`, and in a file that is a program its statements. Gives a
