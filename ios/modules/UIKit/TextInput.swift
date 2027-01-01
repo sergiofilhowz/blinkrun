@@ -1042,7 +1042,7 @@ extension UITextFieldDelegate {
     }
     private(set) var wipe: Wipe?
     /// Its circle is as wide as the letters are high. It takes a fifth of the light, as the border does.
-    var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 14 * (font?.pointSize ?? 17) / 17), UIColor { UIColor(white: $0.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.2) }) }
+    var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: font?.pointSize ?? 17), UIColor { UIColor(white: $0.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.2) }) }
     private func wiped() {
         guard delegate?.textFieldShouldClear(self) != false else { return }
         inputDelegate?.textWillChange(self)
