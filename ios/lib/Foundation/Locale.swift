@@ -86,7 +86,11 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public func localizedString(forRegionCode c: String) -> String? { held.name("Nr", c.uppercased()) }
     public func localizedString(forScriptCode c: String) -> String? { held.name("Nsa", c) ?? held.name("Ns", c) }
     public func localizedString(forVariantCode c: String) -> String? { held.name("Nv", c) ?? c }
-    public func localizedString(forCurrencyCode c: String) -> String? { held.find("c" + c.uppercased())?[2] ?? held.name("Nc", c.uppercased()) }
+    public func localizedString(forCurrencyCode c: String) -> String? {
+        let c = c.uppercased()
+        func said(_ l: LocaleData) -> String? { l.find("c" + c).flatMap { $0.count > 2 && $0[2] != c ? $0[2] : nil } ?? l.name("Nc", c) }
+        return said(held) ?? said(.of("en"))
+    }
     public func localizedString(for c: Calendar.Identifier) -> String? { c == .gregorian ? "Gregorian Calendar" : c == .iso8601 ? "ISO-8601 Calendar" : "\(c)" }
     public func localizedString(forCollationIdentifier c: String) -> String? { c == "standard" ? "Standard Sort Order" : nil }
     public func localizedString(forIdentifier s: String) -> String? {
@@ -416,6 +420,8 @@ final class LocaleData: @unchecked Sendable {
         for c in b { if c >= 48, c <= 57 { out += digits[Int(c - 48)] } else { out.append(c) } }
         return out
     }
+    /// Said of a language that writes no space between the letters of a money and its number.
+    lazy var tight: [String]? = find("tight")
     private var inWords: [String: NumberWords?] = [:]
     /// The rules for numbers in words (`ws`) and in a row (`wo`).
     func words(_ key: String) -> NumberWords? { if let had = inWords[key] { return had }; let w = NumberWords(key, self); inWords[key] = .some(w); return w }
@@ -427,8 +433,9 @@ final class LocaleData: @unchecked Sendable {
         return one
     }
     private func readCurrency(_ code: String) -> (symbol: String, narrow: String, name: String, plural: String) {
-        guard let c = find("c" + code) else { return (code, code, code, code) }
-        return (c[0], c.count > 1 && !c[1].isEmpty ? c[1] : c[0], c.count > 2 ? c[2] : code, c.count > 3 && !c[3].isEmpty ? c[3] : c.count > 2 ? c[2] : code)
+        let usual = LocaleText.world("narrow", code)
+        guard let c = find("c" + code) else { return (code, usual ?? code, code, code) }
+        return (c[0], c.count > 1 && !c[1].isEmpty ? c[1] : usual ?? c[0], c.count > 2 ? c[2] : code, c.count > 3 && !c[3].isEmpty ? c[3] : c.count > 2 ? c[2] : code)
     }
     lazy var money: String? = {
         let r = place
@@ -465,9 +472,11 @@ final class LocaleData: @unchecked Sendable {
     /// The form for a number among `one~{0} day|other~{0} days`, or the only one.
     func form(_ all: [String], _ value: Double, digits: Int = 0, after: String = "") -> String? {
         guard let first = all.first else { return nil }
+        // Only the names of cases end in this; a name may have years in it, 1964~2022.
+        func hasCase(_ s: String) -> Bool { ["zero", "one", "two", "few", "many", "other"].contains(String(s.prefix { $0 != "~" })) }
         let case_ = after + plural(value, digits: digits) + "~", other = after + "other~"
         if let one = all.first(where: { $0.hasPrefix(case_) }) ?? all.first(where: { $0.hasPrefix(other) }) { return String(one.drop { $0 != "~" }.dropFirst()) }
-        return after.isEmpty && !first.contains("~") ? first : all.first { $0.hasPrefix(after) && !after.isEmpty }.map { String($0.drop { $0 != "~" }.dropFirst()) }
+        return after.isEmpty && !hasCase(first) ? first : all.first { $0.hasPrefix(after) && !after.isEmpty }.map { String($0.drop { $0 != "~" }.dropFirst()) }
     }
 }
 
