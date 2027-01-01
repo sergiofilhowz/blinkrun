@@ -494,6 +494,8 @@ pub struct Program {
     wants_value: bool,
     // The name that an `each` is said of
     each_of: u32,
+    // The parameters of the function whose body is checked next
+    given: u32,
     core: u32,
     // The types that are being reduced, and the first of them that what is being worked out asked
     // for again: what rests on one that isn't done yet isn't kept.
@@ -643,6 +645,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         open_holes: false,
         wants_value: false,
         each_of: 0,
+        given: 0,
         core: 0,
         reducing: List<u64>.new(),
         bounding: List<u32>.new(),
@@ -842,7 +845,40 @@ pub fn (w: Program).type_around(decl: u32) u32 {
     return 0
 }
 
-pub fn (w: Program).file_name(at: u32) String in w {
+// Where something was written that is copied into a text that nobody wrote. Before a copy it says
+// `/*@1234*/`, its place.
+fn (w: Program).written_at(at: u32) u32 {
+    var end: u32 = 0
+    for f in w.files {
+        if at >= f.from && at <= f.to {
+            return at
+        }
+        if f.to > end && f.to < at {
+            end = f.to
+        }
+    }
+    var i: usize = usize(at)
+    for i > usize(end) + 3 {
+        i -= 1
+        if w.p.src[i] != '@' || w.p.src[i - 1] != '*' || w.p.src[i - 2] != '/' {
+            continue
+        }
+        var from: u32 = 0
+        var k: usize = i + 1
+        for k < usize(at) && w.p.src[k] >= '0' && w.p.src[k] <= '9' {
+            from = from * 10 + u32(w.p.src[k] - '0')
+            k += 1
+        }
+        if k + 2 <= usize(at) && w.p.src[k] == '*' && w.p.src[k + 1] == '/' {
+            return from + (at - u32(k) - 2)
+        }
+        return at
+    }
+    return at
+}
+
+pub fn (w: Program).file_name(place: u32) String in w {
+    let at: u32 = w.written_at(place)
     for f in w.files {
         if at >= f.from && at <= f.to {
             return f.path
@@ -851,8 +887,20 @@ pub fn (w: Program).file_name(at: u32) String in w {
     return ""
 }
 
+// The module whose file has a place.
+pub fn (w: Program).module_at(place: u32) u32 {
+    let at: u32 = w.written_at(place)
+    for f in w.files {
+        if at >= f.from && at <= f.to {
+            return f.module
+        }
+    }
+    return 0
+}
+
 // `path:line:column`
-pub fn (w: Program).place_of(at: u32) String {
+pub fn (w: Program).place_of(place: u32) String {
+    let at: u32 = w.written_at(place)
     for f in w.files {
         if at >= f.from && at <= f.to {
             var line: usize = 1

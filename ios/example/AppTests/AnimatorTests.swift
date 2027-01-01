@@ -69,7 +69,7 @@ import XCTest
     }
     func testOneMayWaitForIt() async {
         Frame.stands = nil
-        let done = await UIView.animate(withDuration: 0.02) { self.v.center.x = 125 }
+        let done = await UIView.animateKeyframes(withDuration: 0.02, delay: 0) { self.v.center.x = 125 }
         XCTAssertTrue(done)
         XCTAssertNil(v.layer.animationKeys())
     }

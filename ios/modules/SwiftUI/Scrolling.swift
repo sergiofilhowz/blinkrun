@@ -60,7 +60,6 @@ final class HostingScrollView: UIScrollView {
 }
 extension ScrollView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ScrollNode(Self.self, up, host, env, { ($0 as! Self).content }) { v in let v = v as! Self; return (v.axes, v.showsIndicators) } } }
 extension List: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ListNode(Self.self, up, host, env, { ($0 as! Self).content }) { _ in (.vertical, true) } } }
-extension Form: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ListNode(Self.self, up, host, env, { ($0 as! Self).content }) { _ in (.vertical, true) } } }
 class ScrollNode: OneNode, Scrolls {
     private let view = HostingScrollView(frame: .zero), of: (Any) -> any View, about: (Any) -> (Axis.Set, Bool)
     private(set) var axes: Axis.Set = .vertical
@@ -151,7 +150,7 @@ class ScrollNode: OneNode, Scrolls {
         func see(_ b: Box) { if b.canvas?.view === view { all.append(b.frame.origin) } }
         func look(_ n: Node) {
             if n !== from, n is any Scrolls { return }
-            if let e = n as? any Named { e.all.forEach { $0.boxes.forEach(see) }; for b in (n as? any Sleeper)?.sleeping ?? [] where b.canvas?.view === view { let at = b.places().own; all += (0..<b.count).map { at($0).origin } }; return }
+            if let e = n as? any Named { e.all.forEach { $0.boxes.forEach(see) }; for b in (n as? any Sleeper)?.sleeping ?? [] where b.canvas?.view === view { if let by = b.by { all += (0..<b.count).map { by.spot($0, of: b).origin } } }; return }
             n.kids.forEach(look)
         }
         look(from)
@@ -190,7 +189,8 @@ class ScrollNode: OneNode, Scrolls {
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
         let had = tall, went = view.contentOffset.y + view.contentInset.top - view.drawer
         view.drawer = drawer
-        tall = env.told("largeTitle") == true && axes.contains(.vertical) && frame.minY - room.minY > ScreenBox.tall ? ScreenBox.tall : 0
+        let title: CGFloat = env.told("largeTitle") == true ? env.told("largeTitle", 1) ?? ScreenBox.tall : 0
+        tall = axes.contains(.vertical) && frame.minY - room.minY > title ? title : 0
         let inside = keeps(frame.minX - room.minX, room.maxX - frame.maxX)
         let under = UIEdgeInsets(top: frame.minY - room.minY + margins.top + drawer, left: (inside ? 0 : frame.minX - room.minX) + margins.leading, bottom: room.maxY - frame.maxY + margins.bottom, right: (inside ? 0 : room.maxX - frame.maxX) + margins.trailing)
         let was = (offset: view.contentOffset, inset: view.contentInset, size: view.contentSize, bounds: lastRoom), seen = CGSize(width: room.width - under.left - under.right, height: room.height - under.top + drawer - under.bottom)
@@ -305,7 +305,14 @@ extension Node {
             _ = e.boxes
             if let b = (e as? any Sleeper)?.sleeping.first(where: { $0.from <= i && i < $0.from + $0.count }) { return (e, (b, i - b.from)) }
         }
-        for k in kids { if let n = k.named(id) { return n } }
+        guard let e = self as? any Sleeper, !e.rested.isEmpty else { for k in kids { if let n = k.named(id) { return n } }; return nil }
+        // The first that has something of that name, whether it is near what shows or not. Far from there it is the way to it itself.
+        for (i, k, isFar) in (zip(e.awake, e.all).map { ($0, $1, false) } + e.rested.map { ($0.at, $0.node, true) }).sorted(by: { $0.0 < $1.0 }) {
+            guard let n = k.named(id) else { continue }
+            if !isFar { return n }
+            _ = e.boxes
+            return e.sleeping.first { $0.from <= i && i < $0.from + $0.count }.map { (e, ($0, i - $0.from)) }
+        }
         return nil
     }
     /// Where what has this name is, in the scroll view that it is in.
@@ -314,7 +321,7 @@ extension Node {
         var r = CGRect.null
         func add(_ at: CGRect, _ b: Box) { if let c = b.canvas?.view { r = r.union(c === v ? at : c.convert(at, to: v)) } }
         // In a list it is all of the row.
-        if let late { add(late.box.places().row(late.at), late.box) } else { for b in it.boxes { let b = sequence(first: b, next: \.over).first { $0 is RowBox || $0 is ScrollNode.ScrollBox } as? RowBox ?? b; add(b.frame, b) } }
+        if let late { if let by = late.box.by { add(by.spot(late.at, of: late.box), late.box) } } else { for b in it.boxes { let b = sequence(first: b, next: \.over).first { $0 is RowBox || $0 is ScrollNode.ScrollBox } as? RowBox ?? b; add(b.frame, b) } }
         return r.isNull ? nil : (own, v, r, it.lazyAbove != nil || late != nil, late != nil)
     }
     func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4) {
@@ -329,7 +336,7 @@ extension Node {
         if again > 0, p.late || p.view.contentOffset != was, p.lazy { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1) } }
     }
 }
-@MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get } }
+@MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get }; /* how often it was said anew */ var toldTurn: Int { get } }
 
 extension ScrollViewReader: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, n in v.content(ScrollViewProxy(node: WeakNode(node: n))) } } }
 extension ScrollGeometry { @MainActor init(_ v: UIScrollView) { let i = (v as? HostingScrollView)?.shown ?? v.adjustedContentInset; self.init(contentOffset: v.contentOffset, contentSize: v.contentSize, contentInsets: EdgeInsets(top: i.top, leading: i.left, bottom: i.bottom, trailing: i.right), containerSize: v.bounds.inset(by: i).size) } }

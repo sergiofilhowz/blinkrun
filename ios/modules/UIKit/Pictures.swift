@@ -23,7 +23,7 @@ extension UIImage {
 
     // MARK: Where it stands
     public func withAlignmentRectInsets(_ e: UIEdgeInsets) -> UIImage { with { $0.align = e } }
-    public var alignmentRectInsets: UIEdgeInsets { more?.align ?? symbolName.map { let e = Symbol($0).insets(symbolLook); return UIEdgeInsets(top: e.top, left: 0, bottom: e.bottom, right: 0) } ?? .zero }
+    public var alignmentRectInsets: UIEdgeInsets { more?.align ?? symbolName.map { Symbol($0).insets(symbolLook) } ?? .zero }
     public func withBaselineOffset(fromBottom b: CGFloat) -> UIImage { with { $0.base = b } }
     public var baselineOffsetFromBottom: CGFloat? { more?.base ?? symbolName.map { Symbol($0).baseline(symbolLook) } }
     public func imageWithoutBaseline() -> UIImage { with { $0.base = nil } }

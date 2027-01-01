@@ -222,6 +222,15 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
         _rules = all
         return all
     }
+    /// The properties that the class has a `validateName(_:)` of its own for
+    private var _asks: (kind: ObjectIdentifier, all: [(Int, (AnyObject, Any?, Any?) throws -> Any?)])?
+    final func _asked(of o: NSManagedObject) -> [(Int, (AnyObject, Any?, Any?) throws -> Any?)] {
+        let kind = ObjectIdentifier(type(of: o))
+        if let _asks, _asks.kind == kind { return _asks.all }
+        let all = kind == ObjectIdentifier(NSManagedObject.self) ? [] : _all.indices.compactMap { i in _messageTrying(o, "validate\(_all[i].name.prefix(1).uppercased())\(_all[i].name.dropFirst()):error:").map { (i, $0) } }
+        _asks = (kind, all)
+        return all
+    }
 
     open var versionHash: Data { _hashed("e\(name ?? "")|\(isAbstract)|\(superentity?.name ?? "")|\(versionHashModifier ?? "")|" + _all.filter { !$0.isTransient || $0 is NSAttributeDescription }.map { $0.versionHash.base64EncodedString() }.sorted().joined(separator: ",")) }
     open func copy(with zone: NSZone? = nil) -> Any { _copied() }

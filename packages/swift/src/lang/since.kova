@@ -557,8 +557,7 @@ fn (w: Program).add_region_of(n: Node, out: mut List<Region>) {
 fn (w: Program).asked_version(n: Node) u32 {
     for i in 0..<(w.p.tree.count(n.a) / 2) {
         if is_system(w.name_of(w.p.tree.item(n.a, 2 * i)), w.system) {
-            // The last part isn't kept.
-            return (w.p.tree.item(n.a, 2 * i + 1) << 8) | 255
+            return w.p.tree.item(n.a, 2 * i + 1)
         }
     }
     return 0
@@ -566,7 +565,7 @@ fn (w: Program).asked_version(n: Node) u32 {
 
 // Whether all the systems that the program around a place is made for have a version.
 fn (w: Program).always_has(at: u32, version: u32) bool {
-    return (version & 0xFFFFFF00) <= w.modules[usize(w.module_at(at))].oldest
+    return version <= w.modules[usize(w.module_at(at))].oldest
 }
 
 // What the conditions of an `if` say of what comes after them, and of the other way

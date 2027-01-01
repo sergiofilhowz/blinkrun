@@ -18,7 +18,7 @@ for name in "${names[@]}"; do
     file=programs/refused/$name.swift
     # The first looks at what a file declares, the second at what it does.
     libs=(--lib=../../ios/lib)
-    if grep -qE '^import (SwiftUI|Testing|CoreGraphics)' "$file"; then libs+=(--lib=../../ios/modules); fi
+    if grep -qE '^import (SwiftUI|CoreGraphics|Testing|CoreTransferable|UniformTypeIdentifiers)' "$file"; then libs+=(--lib=../../ios/modules); fi
     if [ -d "programs/refused/$name.lib" ]; then libs+=("--lib=programs/refused/$name.lib"); fi
     read -ra ways < <(sed -n '1s,^// ways: ,,p' "$file")
     if [ ${#ways[@]} -gt 0 ]; then

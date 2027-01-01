@@ -1,4 +1,5 @@
 @_exported import Foundation
+@_exported import CoreLocation
 
 // How the phone moves. Like a simulator it has nothing that would feel it: every question is answered with no.
 

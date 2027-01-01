@@ -296,9 +296,32 @@ final class FocusCell<V: Hashable> {
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Data { self = Self.plain(wrappedValue, key, store) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == String { let s = store ?? .standard; self.init({ s.string(forKey: key).flatMap(Value.init) ?? wrappedValue }, { s.set($0.rawValue, forKey: key) }) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { let s = store ?? .standard; self.init({ (s.object(forKey: key) as? Int).flatMap(Value.init) ?? wrappedValue }, { s.set($0.rawValue, forKey: key) }) }
-    public init(_ key: String, store: UserDefaults? = nil) where Value == String? { let s = store ?? .standard; self.init({ s.string(forKey: key) }, { s.set($0, forKey: key) }) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Date { self = Self.plain(wrappedValue, key, store) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == URL { let s = store ?? .standard; self.init({ s.url(forKey: key) ?? wrappedValue }, { s.set($0, forKey: key) }) }
+    /// What isn't there is nil, and nil takes it away.
+    private static func maybe<T>(_ key: String, _ store: UserDefaults?, _ read: @escaping (UserDefaults) -> T?) -> Self where Value == T? { let s = store ?? .standard; return Self({ read(s) }, { s.set($0, forKey: key) }) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Bool } }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Int? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Int } }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Double? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Double } }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == String? { self = Self.maybe(key, store) { $0.object(forKey: key) as? String } }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Data? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Data } }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Date? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Date } }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == URL? { self = Self.maybe(key, store) { $0.url(forKey: key) } }
+    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == String { let s = store ?? .standard; self.init({ s.string(forKey: key).flatMap(R.init) }, { s.set($0?.rawValue, forKey: key) }) }
+    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == Int { let s = store ?? .standard; self.init({ (s.object(forKey: key) as? Int).flatMap(R.init) }, { s.set($0?.rawValue, forKey: key) }) }
 }
-@propertyWrapper public struct SceneStorage<Value>: DynamicProperty { var own: Cell<Value>; public init(wrappedValue: Value, _ key: String) { own = Cell(wrappedValue) }; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding<Value> { Binding(get: { own.value }, set: { own.value = $0 }) } }
+/// What the scene keeps: views that name the same key have the same value, and who comes back finds it. It isn't kept for the next launch.
+@propertyWrapper public struct SceneStorage<Value>: DynamicProperty {
+    var own: Cell<Value>
+    let key: String
+    private init(_ v: Value, _ k: String) { (own, key) = (Cell(v), k) }
+    public init(wrappedValue: Value, _ key: String) { self.init(wrappedValue, key) }
+    public init<T>(_ key: String) where Value == T? { self.init(nil, key) }
+    public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
+    public var projectedValue: Binding<Value> { Binding(get: { own.value }, set: { own.value = $0 }) }
+}
+/// By key and type
+@MainActor var sceneKept: [String: AnyObject] = [:]
 public protocol ContainerValueKey { associatedtype Value; static var defaultValue: Value { get } }
 /// What a view says to the container that it is in, which reads it of a `Subview`.
 public struct ContainerValues { var tagged: Any?; private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: ContainerValueKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } } }

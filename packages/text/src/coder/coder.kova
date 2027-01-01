@@ -1,0 +1,140 @@
+import c
+
+// Yes or no, packed: each answer takes as little room as it was likely. All of it is whole numbers,
+// for what was packed on one machine to be the same on another.
+
+pub struct Coder {
+    // Where the packed bytes are, and the part of all numbers that the answers up to here leave.
+    table: u32,
+    at: usize,
+    low: u32 = 0,
+    high: u32 = 0xFFFF_FFFF,
+    here: u32 = 0,
+    packs: bool,
+    pub result: List<u8> = List<u8>.new(),
+}
+
+const KNOTS: [33]i32 = [
+    1,
+    2,
+    3,
+    6,
+    10,
+    16,
+    27,
+    45,
+    73,
+    120,
+    194,
+    310,
+    488,
+    747,
+    1101,
+    1546,
+    2047,
+    2549,
+    2994,
+    3348,
+    3607,
+    3785,
+    3901,
+    3975,
+    4022,
+    4050,
+    4068,
+    4079,
+    4085,
+    4089,
+    4092,
+    4093,
+    4094,
+]
+
+// From -2047..=2047 to how likely that is, of 4096.
+pub fn squash(x: i32) i32 {
+    if x > 2047 {
+        return 4095
+    }
+    if x < -2047 {
+        return 0
+    }
+    let part: i32 = x & 127
+    let knot: usize = usize((x >> 7) + 16)
+    return (KNOTS[knot] * (128 - part) + KNOTS[knot + 1] * part + 64) >> 7
+}
+
+// The other way round, of every likelihood
+pub fn stretched() List<i32> {
+    var out = List<i32>.new()
+    for x in i32(-2047)..=2047 {
+        for out.len() <= usize(squash(x)) {
+            out->push(x)
+        }
+    }
+    for out.len() < 4096 {
+        out->push(2047)
+    }
+    return out
+}
+
+pub fn mix(a: u32, b: u32) u32 {
+    let x: u32 = (a ^ b) *% 0x9E37_79B1
+    return (x ^ (x >> 15)) *% 0x85EB_CA6B
+}
+
+#c(never_blocks)
+fn stored(table: u32, at: usize) u32 {
+    return u32(c::text_table_get(table, at, 1))
+}
+
+// To read what is in one of the program's tables from `at` on, or to pack.
+pub fn Coder.new(table: u32, at: usize, packs: bool) Coder {
+    return Coder{ table: table, at: at, packs: packs, .. }
+}
+
+// A byte that isn't packed.
+pub fn (c: mut Coder)->byte() u32 {
+    c.at += 1
+    if c.packs {
+        return 0
+    }
+    return stored(c.table, c.at - 1)
+}
+
+// Answers follow.
+pub fn (c: mut Coder)->begin() {
+    for _ in 0..<4 {
+        c.here = (c.here << 8) | c->byte()
+    }
+}
+
+// An answer, a yes being as `likely` of 4096: what it was, or to pack what is told.
+pub fn (c: mut Coder)->settle(likely: u32, told: bool) bool {
+    let middle: u32 = c.low + ((c.high - c.low) >> 12) * likely
+    var yes: bool = c.here <= middle
+    if c.packs {
+        yes = told
+    }
+    if yes {
+        c.high = middle
+    } else {
+        c.low = middle + 1
+    }
+    for ((c.low ^ c.high) >> 24) == 0 {
+        if c.packs {
+            c.result->push(u8(c.high >> 24))
+        }
+        c.low = c.low << 8
+        c.high = (c.high << 8) | 255
+        c.here = (c.here << 8) | c->byte()
+    }
+    return yes
+}
+
+// What was packed, once all answers were given.
+pub fn (c: mut Coder)->all_packed() List<u8> {
+    for shift in [_]u32([24, 16, 8, 0]) {
+        c.result->push(u8((c.low >> shift) & 255))
+    }
+    return c.result.clone()
+}

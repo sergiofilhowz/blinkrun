@@ -1386,7 +1386,7 @@ fn (w: mut Program)->fold_from(list: []u32, at: mut usize, least: u32) u32 {
 
 fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
     match n.a {
-        W_FILE, W_FILE_ID, W_FILE_PATH, W_FUNCTION, W_X_SOURCE_TEXT => {
+        W_FILE, W_FILE_ID, W_FILE_PATH, W_FUNCTION, W_X_SOURCE_TEXT, W_X_SOURCE_NOTES => {
             return w->literal(node, LIT_TEXT)
         }
         W_LINE, W_COLUMN => return w->literal(node, LIT_INT)
@@ -1777,6 +1777,7 @@ pub fn (w: mut Program)->shape_of(node: u32) Shape {
         others: false,
     }
     let block: u32 = w.field(record, CL_BLOCK)
+    w->wrap_given(w.field(record, CL_PARAMETERS), block, true)
     let list: u32 = w.node(block).a
     w.scan_list(mut shape, list, true)
     let signed: u32 = w.field(record, CL_SIGNED)
@@ -2032,6 +2033,11 @@ fn (w: mut Program)->shape_closure(v: u32, b: u32) bool {
         let text: String = w->show_type(w->clear(into))
         return w->fail(at, "this closure isn't a `${text}`")
     }
+    if (w.types.at(into).a & FUN_ASYNC) != 0 && !w->shape_of(at).awaits {
+        // As much as a function that doesn't wait where another of its name does: `f { }` is the
+        // one of the two that takes what doesn't wait.
+        w->cost(SC_WAITS)
+    }
     if w.types.arity(into) == 1 && w->shape_of(at).count == 0 {
         let only: u32 = w->head(w.types.param(into, 0))
         if only != T_VOID && !w->relate(only, T_VOID, Ck.Equal, at) {
@@ -2198,7 +2204,11 @@ fn (w: mut Program)->closure_scope(node: u32, type: u32, scope: u32) u32 {
         }
     } else {
         for i in 0..<w.types.arity(type) {
-            types->push(w.types.param(type, i))
+            var one: u32 = w.types.param(type, i)
+            if (w.types.param_flags(type, i) & ARG_VARIADIC) != 0 {
+                one = w->array(one)
+            }
+            types->push(one)
         }
     }
     for i, t in types {

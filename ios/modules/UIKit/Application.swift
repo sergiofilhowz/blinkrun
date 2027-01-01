@@ -16,6 +16,8 @@ public nonisolated struct Phone: Sendable {
     /// What the island and the home bar take.
     public var safeArea: UIEdgeInsets { isLying ? UIEdgeInsets(top: 0, left: 62, bottom: 20, right: 62) : UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0) }
     public var statusBar: CGFloat { isLying ? 0 : 54 }
+    /// How round its glass is at the corners: what lies as far from two edges as its own corners need has corners around the same middle.
+    public static let corner: CGFloat = 62
     public init() {}
     nonisolated(unsafe) public static var current = Phone()
 }
@@ -313,27 +315,34 @@ extension UIApplication {
         didSet {
             guard oldValue !== rootViewController else { return }
             let left = oldValue?.parts(false)
-            func swap() {
-                oldValue?.viewIfLoaded?.removeFromSuperview()
-                guard let v = rootViewController?.view else { return }
-                v.frame = bounds
-                v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                addSubview(v)
-            }
-            if let root = rootViewController, !isHidden { let there = root.coming(false, enters: swap); left?(); tells(there) } else { swap(); left?() }
+            oldValue?.viewIfLoaded?.removeFromSuperview()
+            guard !isHidden else { left?(); return }
+            let there = stands()
+            tells { left?(); there?() }
         }
     }
-    /// That its controller is there, which is so once the app is in front.
-    private func tells(_ there: @escaping () -> Void) { if UIApplication.shared.opens == nil { there() } else { UIApplication.shared.opens!.append(there) } }
+    /// The root's view is made and put into the window once that is shown: measured.
+    private func stands() -> (() -> Void)? {
+        guard let root = rootViewController else { return nil }
+        return root.coming(false) {
+            let v = root.view!
+            guard v.superview !== self else { return }
+            v.frame = bounds
+            v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            insertSubview(v, at: 0)
+        }
+    }
+    /// That its controller is there: once the app is in front while that opens, and after the frame at any other time.
+    private func tells(_ there: @escaping () -> Void) { if UIApplication.shared.opens == nil { Frame.over(later: true, there) } else { UIApplication.shared.opens!.append(there) } }
     open override var isHidden: Bool {
         didSet {
             guard oldValue != isHidden else { return }
             // An app that knows nothing of scenes has one all the same, and its windows are in it.
             if !isHidden, windowScene == nil, !UIApplication.shared.hasScenes { windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene }
             // A window that hides tells its controllers nothing, and neither does one that shows again.
-            if !isHidden, let root = rootViewController { tells(root.coming(false)) }
+            if !isHidden, let there = stands() { tells(there) }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
-            Frame.pass = { for one in Self.shown { one.window?.layoutIfNeeded() } }
+            Frame.pass = { for one in Self.shown { one.window?.passes() } }
             setNeedsLayout()
             if first != nil { Keyboard.update(again: true) }
         }
@@ -351,7 +360,7 @@ extension UIApplication {
         becomeKey()
         NotificationCenter.default.post(name: UIWindow.didBecomeKeyNotification, object: self)
     }
-    open func makeKeyAndVisible() { isHidden = false; makeKey(); layoutIfNeeded(); if windowScene != nil { Turning.settle(animated: false) } }
+    open func makeKeyAndVisible() { isHidden = false; makeKey(); if windowScene != nil { Turning.settle(animated: false) } }
     open func becomeKey() {}
     open func resignKey() { isKeyWindow = false; NotificationCenter.default.post(name: UIWindow.didResignKeyNotification, object: self) }
     var ownHolds: [Any] = [], ownLate: [Any] = []

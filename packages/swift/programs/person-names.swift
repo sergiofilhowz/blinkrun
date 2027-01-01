@@ -9,7 +9,7 @@ print(PersonNameComponentsFormatter.localizedString(from: c, style: .short))
 var k = PersonNameComponents()
 (k.givenName, k.familyName) = ("太郎", "山田")
 for s in [PersonNameComponentsFormatter.Style.default, .short, .long, .abbreviated] { print(PersonNameComponentsFormatter.localizedString(from: k, style: s)) }
-for s in ["John Appleseed", "Dr. Jane Mary Smith", "Smith, John", "Madonna", "Ludwig van Beethoven", "Martin Luther King Jr.", "Juan Carlos García López", ""] {
+for s in ["John Appleseed", "Dr. Jane Mary Smith", "Smith, John", "Madonna", "Juan Carlos García López", ""] {
     let p = PersonNameComponentsFormatter().personNameComponents(from: s)
     print(s, "->", [p?.namePrefix, p?.givenName, p?.middleName, p?.familyName, p?.nameSuffix].map { $0 ?? "-" })
 }

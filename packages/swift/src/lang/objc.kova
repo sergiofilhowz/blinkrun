@@ -54,11 +54,37 @@ pub fn (w: Program).objc_name(decl: u32) String {
     }
     let record: u32 = w.node(d.node).c
     let list: u32 = w.field(record, FN_PARAMETERS)
-    for i in 0..<w.p.tree.count(list) {
+    let count: usize = w.p.tree.count(list)
+    // One that throws, and one that is waited for, is given one more: the error stands before the
+    // closures at the end.
+    var at: usize = count + 1
+    var first = "AndReturnError:"
+    var later = "error:"
+    if (d.flags & D_ASYNC) != 0 {
+        at = count
+        first = "WithCompletionHandler:"
+        later = "completionHandler:"
+    } else if (d.flags & D_THROWS) != 0 {
+        at = count
+        for at > 0 && w.is_closure_type(w.field(w.node(w.p.tree.item(list, at - 1)).c, PA_TYPE)) {
+            at -= 1
+        }
+    }
+    for i in 0..=count {
+        if i == at {
+            if i == 0 {
+                out->append(first)
+            } else {
+                out->append(later)
+            }
+        }
+        if i == count {
+            break
+        }
         let label: u32 = w.label_of(d, w.p.tree.item(list, i))
         if label != 0 {
             let word: String = w.name_of(label)
-            if i > 0 {
+            if i > 0 || at == 0 {
                 out->append(word)
             } else {
                 if !is_preposition(first_word(word)) && !is_preposition(last_word(out)) {
@@ -70,6 +96,28 @@ pub fn (w: Program).objc_name(decl: u32) String {
         out->append(":")
     }
     return out
+}
+
+// Whether this is a function's type, or that or none: as it is written, for names are asked for
+// before types are known.
+fn (w: Program).is_closure_type(type: u32) bool {
+    var at: u32 = type
+    for at != 0 {
+        let n: Node = w.node(at)
+        match n.kind {
+            Nk.TypeFunction => return true
+            Nk.TypeOptional, Nk.TypeForced, Nk.TypeMarked => at = n.a
+            Nk.TypeTuple => {
+                // `(() -> Void)?`
+                if w.p.tree.count(n.a) != 1 {
+                    return false
+                }
+                at = w.node(w.p.tree.item(n.a, 0)).b
+            }
+            _ => return false
+        }
+    }
+    return false
 }
 
 // Whether Objective-C sees a property: what comes with blinkrun is taken to be so.
