@@ -223,6 +223,12 @@ fn (m: mut Maker)->opened_at(a: Aim) Val {
     r.mark = m.mark()
     if d.kind == lang::Dk.Subscript {
         now = m->read_index(r, kept, a.self)
+    } else if m.w.holder(r.decl) == 0 && (d.flags & lang::D_OBSERVED) != 0 {
+        if (d.flags & lang::D_LOCAL) != 0 {
+            now = m->take(m->solid(a.self))
+        } else {
+            now = m->take(m->solid(m->read_global(r.decl)))
+        }
     } else {
         now = m->read_member(r.decl, r.pack, a.self, r.self_type, r.above)
     }
@@ -457,12 +463,24 @@ fn (m: mut Maker)->aim_name(node: u32, n: lang::Node, x: Names) Aim {
         place.shaky = true
         var out: Aim = Aim.at(place)
         out.safe = found.late
+        if (d.flags & lang::D_OBSERVED) != 0 && !m.watches(p.decl) {
+            out.direct = false
+            out.self = place
+            out.r = Request.of(p.decl, m.frames[m.at].pack, 0, m.mark())
+            return out
+        }
         if m.making(p.decl) != null {
             out.safe = true
         }
         return out
     }
     if m.w.holder(p.decl) == 0 {
+        if (d.flags & (lang::D_OBSERVED | lang::D_COMPUTED)) != 0 && !m.watches(p.decl) {
+            var out: Aim = Aim.at(Val.nothing(lang::T_VOID))
+            out.direct = false
+            out.r = Request.of(p.decl, m->pack_here(0), 0, m.mark())
+            return out
+        }
         return Aim.at(m->global_place(p.decl))
     }
     let pack: u32 = m->pack_here(p.pack)
@@ -548,6 +566,9 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
     if d.kind != lang::Dk.Var {
         return out
     }
+    if m.watches(r.decl) && (name != 0 || is_static(d)) {
+        return m->plain_aim(r, self)
+    }
     if m.is_open_self(r.decl, r.self_type) {
         return out
     }
@@ -571,15 +592,24 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
     }
     if (d.flags & lang::D_WRAPPED) != 0 {
         let of: Val = m->storage_place(r.decl, self, r.self_type)
+        let through: u32 = m.w->through_object(r.decl)
         let own_self: ?usize = m.making(name)
         if own_self != null {
-            if !m.is_set(own_self, r.decl) && !m.w.has_value(r.decl) {
+            let early: bool = through != 0 && !m.is_whole(own_self, r.decl)
+            m.w->type_of(d.info)
+            if early || (!m.is_set(own_self, r.decl) && !m.has_first(r.decl)) {
                 // The first value: it makes the storage.
                 var at: Aim = Aim.at(of)
                 m->mind_fresh(mut at, r.decl, name)
                 at.r = r
                 return at
             }
+        }
+        if own_self == null && (d.flags & (lang::D_OBSERVED | lang::D_TRACKED)) != 0 {
+            return out
+        }
+        if through != 0 {
+            return m->aim_in(Request.of(through, r.pack, r.self_type, m.mark()), self, 0)
         }
         return m->aim_property(of, lang::W_WRAPPED_VALUE)
     }
@@ -615,6 +645,16 @@ fn (m: mut Maker)->mind_whole(a: mut Aim, decl: u32) {
     } else {
         m->calm_frame(own_self)
     }
+}
+
+// Whether an `init` has set all that it has to of the class that a field is in.
+fn (m: Maker).is_whole(frame: usize, field: u32) bool {
+    for one in m.w.nominals[usize(m.w.decl(m.w.holder(field)).info)].fields {
+        if !m.has_first(one) && !m.is_set(frame, one) {
+            return false
+        }
+    }
+    return true
 }
 
 // Whether a field that an `init` sets has nothing yet.
@@ -821,6 +861,13 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
         m->close(mark)
         return
     }
+    if (d.flags & (lang::D_LOCAL | lang::D_OBSERVED)) == (lang::D_LOCAL | lang::D_OBSERVED) {
+        if r.self_type == 0 {
+            m->set_watched(r.decl, self, value)
+            m->close(mark)
+            return
+        }
+    }
     var list = List<u32>.new()
     for a in args {
         m->pass(mut list, a)
@@ -835,6 +882,36 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
     key.type = m.self_key(r.self_type)
     let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
     m->emit_call(t, own list, lang::T_VOID, false)
+    m->close(mark)
+}
+
+// Sets a variable of a body that has observers: they run right here.
+fn (m: mut Maker)->set_watched(decl: u32, place: Val, v: Val) {
+    let before: u32 = m.accessor(decl, lang::W_WILL_SET)
+    let after: u32 = m.accessor(decl, lang::W_DID_SET)
+    var around: usize = m.at
+    for {
+        if m.frames[around].watched == decl {
+            m->unready("local variables that set each other as they are set")
+            return
+        }
+        if m.frames[around].outer == around {
+            break
+        }
+        around = m.frames[around].outer
+    }
+    let mark: u32 = m.mark()
+    var old: Val = Val.nothing(lang::T_VOID)
+    if after != 0 {
+        old = m->owed(m->take(m->solid(place)))
+    }
+    if before != 0 {
+        m->observe(before, v, decl)
+    }
+    m->fire(Aim.at(place), v)
+    if after != 0 {
+        m->observe(after, old, decl)
+    }
     m->close(mark)
 }
 

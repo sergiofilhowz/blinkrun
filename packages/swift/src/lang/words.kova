@@ -1266,67 +1266,73 @@ pub const W_X_CHANGES: u32 = 421
 // `_moves`
 pub const W_X_MOVES: u32 = 422
 
+// `_enclosingInstance`
+pub const W_X_ENCLOSING_INSTANCE: u32 = 423
+
+// `_later`
+pub const W_X_LATER: u32 = 424
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 423
+pub const W_OP_ASSIGN: u32 = 425
 
 // `->`
-pub const W_OP_ARROW: u32 = 424
+pub const W_OP_ARROW: u32 = 426
 
 // `<`
-pub const W_OP_LESS: u32 = 425
+pub const W_OP_LESS: u32 = 427
 
 // `>`
-pub const W_OP_GREATER: u32 = 426
+pub const W_OP_GREATER: u32 = 428
 
 // `&`
-pub const W_OP_AMP: u32 = 427
+pub const W_OP_AMP: u32 = 429
 
 // `?`
-pub const W_OP_QUESTION: u32 = 428
+pub const W_OP_QUESTION: u32 = 430
 
 // `!`
-pub const W_OP_BANG: u32 = 429
+pub const W_OP_BANG: u32 = 431
 
 // `.`
-pub const W_OP_DOT: u32 = 430
+pub const W_OP_DOT: u32 = 432
 
 // `*`
-pub const W_OP_STAR: u32 = 431
+pub const W_OP_STAR: u32 = 433
 
 // `-`
-pub const W_OP_MINUS: u32 = 432
+pub const W_OP_MINUS: u32 = 434
 
 // `+`
-pub const W_OP_PLUS: u32 = 433
+pub const W_OP_PLUS: u32 = 435
 
 // `~`
-pub const W_OP_TILDE: u32 = 434
+pub const W_OP_TILDE: u32 = 436
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 435
+pub const W_OP_ELLIPSIS: u32 = 437
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 436
+pub const W_OP_HALF_OPEN: u32 = 438
 
 // `&&`
-pub const W_OP_AND: u32 = 437
+pub const W_OP_AND: u32 = 439
 
 // `||`
-pub const W_OP_OR: u32 = 438
+pub const W_OP_OR: u32 = 440
 
 // `??`
-pub const W_OP_COALESCE: u32 = 439
+pub const W_OP_COALESCE: u32 = 441
 
 // `==`
-pub const W_OP_EQUAL: u32 = 440
+pub const W_OP_EQUAL: u32 = 442
 
 // `~=`
-pub const W_OP_MATCH: u32 = 441
+pub const W_OP_MATCH: u32 = 443
 
 // `/`
-pub const W_OP_SLASH: u32 = 442
+pub const W_OP_SLASH: u32 = 444
 
-pub const WORD_COUNT: usize = 442
+pub const WORD_COUNT: usize = 444
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1754,6 +1760,8 @@ const WORDS: [WORD_COUNT]String = [
     "_changing",
     "_changes",
     "_moves",
+    "_enclosingInstance",
+    "_later",
     "=",
     "->",
     "<",

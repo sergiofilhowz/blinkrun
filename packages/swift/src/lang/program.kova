@@ -337,6 +337,11 @@ pub struct Program {
     pub hidden: Map<u64, u32>,
     // The storage of a wrapped variable: the call that makes it
     pub wrappers: Map<u32, u32>,
+    // The wrapped variables of classes whose wrappers go by the object that they are in: what reads
+    // and writes them so, or 0
+    through: Map<u32, u32>,
+    // And back: of which variable it is
+    through_of: Map<u32, u32>,
     // Local functions and types by their node
     declared: Map<u32, u32>,
     // Bodies inside of the one that is checked: they are checked by themselves
@@ -412,6 +417,8 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         picks: List<Pick>.new(),
         hidden: Map<u64, u32>.new(),
         wrappers: Map<u32, u32>.new(),
+        through: Map<u32, u32>.new(),
+        through_of: Map<u32, u32>.new(),
         declared: Map<u32, u32>.new(),
         inner: List<u32>.new(),
         outside: Map<u32, u32>.new(),

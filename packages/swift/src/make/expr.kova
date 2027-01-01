@@ -233,7 +233,9 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
         lang::Nk.Call => return m->call_node(node, n, x)
         lang::Nk.Index => return m->index(node, n, x, type)
         lang::Nk.Chain => {
-            if m.kind_of(type) == lang::Kd.Meta {
+            let inner: u32 = m->type_of_node(n.a)
+            if m.kind_of(type) == lang::Kd.Meta && m.w.unwrapped(inner) == 0 {
+                // `Int?`
                 return m->meta(m.w.types.at(type).a)
             }
             return m->chain_link(n.a)
@@ -663,7 +665,7 @@ fn (m: mut Maker)->name(node: u32, n: lang::Node, x: Names, type: u32) Val {
             self = m->meta(m->base_type(p))
         }
     }
-    return m->forced(node, m->read_pick(p, self, type, false))
+    return m->forced(node, m->read_pick(p, self, type, m.watches(p.decl)))
 }
 
 // The type that something is a member of.
@@ -790,7 +792,19 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
         return m->meta(m.w.types.at(type).a)
     }
     let self: Val = m->base_value(n.a, p)
-    return m->forced(node, m->read_pick(p, self, type, m.is_super(n.a)))
+    let above: bool = m.is_super(n.a) || (m.is_self(n.a) && m.watches(p.decl))
+    return m->forced(node, m->read_pick(p, self, type, above))
+}
+
+// Whether this is in the `willSet` or the `didSet` of a variable itself, where `self` has it as it
+// is kept.
+fn (m: Maker).watches(decl: u32) bool {
+    return decl != 0 && m.frames[m.at].watched == decl
+}
+
+fn (m: Maker).is_self(node: u32) bool {
+    let n: lang::Node = m.w.node(node)
+    return node != 0 && n.kind == lang::Nk.Name && n.a == lang::W_SELF
 }
 
 fn (m: Maker).is_super(node: u32) bool {
@@ -904,6 +918,10 @@ pub fn (m: mut Maker)->read_member(
         return m->property(of, lang::W_PROJECTED_VALUE)
     }
     if (d.flags & lang::D_WRAPPED) != 0 {
+        let through: u32 = m.w->through_object(decl)
+        if through != 0 {
+            return m->read_member(through, pack, self, self_type, true)
+        }
         let of: Val = m->read_storage(decl, self, self_type)
         return m->property(of, lang::W_WRAPPED_VALUE)
     }
@@ -1339,7 +1357,8 @@ fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u
 // One argument for a parameter of type `to`.
 fn (m: mut Maker)->argument(node: u32, to: u32, flags: u32) Val {
     if (flags & lang::ARG_AUTOCLOSURE) != 0 {
-        return m.closure_value(node, to, true)
+        let whole: u32 = m->apart(node)
+        return m.closure_value(whole, to, true)
     }
     let n: lang::Node = m.w.node(node)
     if (flags & lang::ARG_INOUT) != 0 {

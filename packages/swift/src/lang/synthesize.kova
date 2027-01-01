@@ -207,6 +207,45 @@ fn (w: mut Program)->type_of_wrapper(decl: u32) u32 {
     return type
 }
 
+// The variable that stands for a wrapped one of a class whose wrapper asks for the object that it
+// is in, as `@Published` does; or 0.
+pub fn (w: mut Program)->through_object(decl: u32) u32 {
+    let known: ?u32 = w.through.get(decl)
+    if known != null {
+        return known
+    }
+    w.through->put(decl, 0)
+    let d: Decl = w.decl(decl)
+    let holder: u32 = w.holder(decl)
+    if holder == 0 || w.decl(holder).kind != Dk.Class || (d.flags & D_STATIC) != 0 {
+        return 0
+    }
+    let storage: u32 = w->type_of(d.info)
+    if w.types.kind(storage) != Kd.Nominal {
+        return 0
+    }
+    var asks = false
+    for one in w->members_of(w.types.at(storage).a, W_SUBSCRIPT) {
+        w->type_of(one)
+        let s: Decl = w.decl(one)
+        if s.count == 3 && w.params[usize(s.info)].label == W_X_ENCLOSING_INSTANCE {
+            asks = true
+        }
+    }
+    if !asks {
+        return 0
+    }
+    let name: String = w.name_of(d.name).clone()
+    var at = "type(of: _${name})[_enclosingInstance: self, wrapped: \\.${name}"
+    at->append(", storage: \\._${name}]")
+    let text = "var _through_${name}: Any { get { ${at} } set { ${at} = newValue } }"
+    w->add_text(d.parent, holder, text)
+    let made: u32 = w->member_named(holder, w.p.atoms->intern("_through_${name}".bytes()))
+    w.through_of->put(made, decl)
+    w.through->put(decl, made)
+    return made
+}
+
 // The type of a wrapped variable that isn't written: that of what is in it.
 fn (w: mut Program)->type_of_wrapped(decl: u32) u32 {
     let storage: u32 = w->type_of(w.decl(decl).info)
@@ -249,13 +288,17 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     if call == 0 {
         var list = List<u32>.new()
         if bind.b != 0 {
+            var label: u32 = W_WRAPPED_VALUE
+            if attribute.b == 0 && w->made_later(attribute.a, d.parent, d.file) {
+                label = W_X_LATER
+            }
             list->push(
                 w.p.tree->push(
                     Node{
                         kind: Nk.Argument,
                         at: bind.at,
                         end: bind.end,
-                        a: W_WRAPPED_VALUE,
+                        a: label,
                         b: bind.b,
                         c: 0,
                     },
@@ -288,11 +331,52 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     if bind.b != 0 || attribute.b != 0 || wanted == 0 {
         return T_ERROR
     }
-    // `@Binding var x: Int`: whoever makes the value gives it.
     w.problems->keep_first(problems)
     w.log->keep_first(logged)
+    if w.unwrapped(wanted) != 0 {
+        // `@Published var x: Int?` begins with nothing in it.
+        let none = Node{ kind: Nk.NilLiteral, at: bind.at, end: bind.end, a: 0, b: 0, c: 0 }
+        let value: u32 = w.p.tree->push(none)
+        let given = Node{
+            kind: Nk.Argument,
+            at: bind.at,
+            end: bind.end,
+            a: W_WRAPPED_VALUE,
+            b: value,
+            c: 0,
+        }
+        let only: u32 = w.p.tree->push(given)
+        var again: Node = w.node(call)
+        again.b = w.p.tree->list([only])
+        let second: u32 = w.p.tree->push(again)
+        w.wrappers->put(decl, second)
+        let made: u32 = w->wrapper_call(decl, second, wanted, true)
+        if made != T_ERROR {
+            return made
+        }
+        w.problems->keep_first(problems)
+        w.log->keep_first(logged)
+    }
+    // `@Binding var x: Int`: whoever makes the value gives it.
     w.wrappers->put(decl, 0)
     return w->wrapper_call(decl, attribute.c, wanted, false)
+}
+
+// Whether a wrapper makes the first value that is written for a variable only when it is asked for:
+// `@State` does, by an `init(_later:)` of its own.
+fn (w: mut Program)->made_later(name: u32, ctx: u32, file: u32) bool {
+    let found: u32 = w->type_named(name, ctx, file)
+    if found == 0 || w.decl(found).kind != Dk.Struct {
+        return false
+    }
+    for one in w->members_of(found, W_INIT) {
+        w->type_of(one)
+        let d: Decl = w.decl(one)
+        if d.count == 1 && w.params[usize(d.info)].label == W_X_LATER {
+            return true
+        }
+    }
+    return false
 }
 
 fn (w: mut Program)->wrapper_call(decl: u32, node: u32, wanted: u32, called: bool) u32 {
@@ -427,11 +511,9 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
             // `@State var x: Int` is given an `Int`, `@Binding var x: Int` a `Binding<Int>`.
             if !w->wraps_value(storage) {
                 type = storage
-                if value == 0 && (w.wrappers.get(f.info) ?? 0) != 0 {
-                    value = VALUE_OWN
-                }
-            } else if value == 0 && w.unwrapped(type) != 0 {
-                value = VALUE_NIL
+            }
+            if value == 0 && (w.wrappers.get(f.info) ?? 0) != 0 {
+                value = VALUE_OWN
             }
         } else if bind.b != 0 {
             value = VALUE_OWN

@@ -437,13 +437,15 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
         if above != 0 {
             let of: u32 = m->plain_type(m->self_of(above, f.pack))
             old = m->read_member(above, f.pack, self, of, true)
+        } else if m.w.holder(decl) == 0 {
+            old = m->read_global(decl)
         } else {
             old = m->read_member(decl, f.pack, self, f.self_type, true)
         }
         old = m->owed(m->take(old))
     }
     if before != 0 {
-        m->observe(before, new)
+        m->observe(before, new, decl)
     }
     let writes: usize = m.writes.len()
     if above != 0 {
@@ -462,7 +464,7 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
     }
     m->write_back(writes)
     if after != 0 {
-        m->observe(after, old)
+        m->observe(after, old, decl)
     }
     if watched {
         let of: u32 = m.w.global_named(m.w.core_module(), lang::W_X_DYNAMIC_SET)
@@ -482,13 +484,17 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
 fn (m: mut Maker)->plain_aim(r: Request, self: Val) Aim {
     let d: lang::Decl = m.w.decl(r.decl)
     if (d.flags & lang::D_WRAPPED) != 0 {
+        let through: u32 = m.w->through_object(r.decl)
+        if through != 0 {
+            return m->aim_in(Request.of(through, r.pack, r.self_type, m.mark()), self, 0)
+        }
         return m->aim_property(m->storage_place(r.decl, self, r.self_type), lang::W_WRAPPED_VALUE)
     }
     return Aim.at(m->storage_place(r.decl, self, r.self_type))
 }
 
 // `willSet` and `didSet`
-fn (m: mut Maker)->observe(accessor: u32, v: Val) {
+fn (m: mut Maker)->observe(accessor: u32, v: Val, of: u32) {
     let name: u32 = m.local_at(accessor)
     let at: usize = m.at
     let f: Frame = m.frames[at]
@@ -498,6 +504,9 @@ fn (m: mut Maker)->observe(accessor: u32, v: Val) {
     m.frames[frame].context = f.context
     m.frames[frame].base = m.mark()
     m.frames[frame].exit = m.c->label()
+    if (m.w.decl(of).flags & lang::D_TRACKED) == 0 && m->overridden(of) == 0 {
+        m.frames[frame].watched = of
+    }
     if name != 0 {
         var one: Val = v
         one.end = 0
@@ -1001,15 +1010,23 @@ fn (m: mut Maker)->init_above(key: Key, self_type: u32, self: Val) {
             return
         }
     }
-    let type: u32 = m->plain_type(above)
-    let one: u32 = m->plain_init(type)
-    if one == 0 {
-        return
+    let first: u32 = m->plain_type(above)
+    var type: u32 = first
+    for {
+        let one: u32 = m->plain_init(type)
+        if one != 0 {
+            m->run_init(Request.of(one, m->pack_of(type), type, m.mark()), [], self, first)
+            return
+        }
+        let next: u32 = m.w->superclass(type, lang::NO_GENERICS)
+        if next == 0 {
+            return
+        }
+        type = m->plain_type(next)
     }
-    m->run_init(Request.of(one, m->pack_of(type), type, m.mark()), [], self, 0)
 }
 
-// The `init` of a class, or of one above it, that takes nothing; or 0.
+// The `init` of a class that takes nothing, or 0.
 fn (m: mut Maker)->plain_init(type: u32) u32 {
     let decl: u32 = m.decl_of(type)
     for one in m.w->members_of(decl, lang::W_INIT) {
@@ -1029,7 +1046,7 @@ fn (m: mut Maker)->plain_init(type: u32) u32 {
 }
 
 // Runs an `init` on an object that is there. What it says, or 0 if it can't fail. `whole`: the
-// class of the object where all of it is still to be made, or 0.
+// lowest class of the object of which nothing is made yet, or 0.
 fn (m: mut Maker)->run_init(r: Request, args: []Val, object: Val, whole: u32) u32 {
     let d: lang::Decl = m.w.decl(r.decl)
     let own_type: u32 = m->plain_type(m->self_of(r.decl, r.pack))
@@ -1104,7 +1121,9 @@ fn (m: mut Maker)->call_own_init(
         m->calm()
         var one: Request = r
         var whole: u32 = 0
-        if !above && frame.whole != 0 {
+        if above {
+            whole = m->plain_type(m.w->superclass(frame.self_type, lang::NO_GENERICS))
+        } else if frame.whole != 0 {
             // What the class of the object has in its place
             whole = frame.whole
             let found: Found = m->nearest(r.decl, r.pack, whole)
@@ -1823,7 +1842,22 @@ fn (m: Maker).sort_of(type: u32) u32 {
     }
 }
 
-// The instance that answers a question for a type that was found; or null if there is none.
+// The instance that answers a question for a type that was found; or null if there is none. Says
+// what nobody answers.
+pub fn (m: mut Maker)->unanswered(question: u32, info: u64) String {
+    let q: Question = m.questions[usize(question)]
+    let type: u32 = m.info_types.get(info) ?? 0
+    var of = "what is at ${info}"
+    if type != 0 {
+        of = m.w->show_type(type)
+    }
+    var name = ""
+    if q.decl != 0 {
+        name = m.w.name_of(m.w.decl(q.decl).name).clone()
+    }
+    return "nothing answers `${name}` (${q.kind}) for ${of}"
+}
+
 pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
     let q: Question = m.questions[usize(question)]
     let type: u32 = m.info_types.get(info) ?? 0

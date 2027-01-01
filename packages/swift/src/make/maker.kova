@@ -120,6 +120,8 @@ pub struct Maker {
     seen: Map<u32, u32>,
     named: Map<u32, u32>,
     staying: Map<u32, bool>,
+    // What stands for the `@autoclosure` around a closure
+    around: Map<u32, u32>,
     boxed: Map<u32, bool>,
     scanned: List<bool>,
     // Calls in the runtime by their name
@@ -252,6 +254,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         seen: Map<u32, u32>.new(),
         named: Map<u32, u32>.new(),
         staying: Map<u32, bool>.new(),
+        around: Map<u32, u32>.new(),
         boxed: Map<u32, bool>.new(),
         scanned: List<bool>.new(),
         runtime: Map<String, u64>.new(),

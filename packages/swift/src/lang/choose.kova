@@ -446,6 +446,10 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
         if type != 0 {
             return w->relate(w.types->make(Kd.Meta, type, []), w->head(c.b), Ck.Equal, c.node)
         }
+        if c.c == W_BIG_TYPE || c.c == W_BIG_PROTOCOL {
+            // `Int.Type`, written where a value is
+            return w->relate(w.types->make(Kd.Meta, base, []), w->head(c.b), Ck.Equal, c.node)
+        }
     }
     if w.s.choices.len() == usize(first) {
         let text: String = w->show_type(w->clear(base))

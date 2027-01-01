@@ -271,6 +271,10 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
         // `_x` and `$x` of a wrapped `x`
         return w->type_of_wrapper(decl)
     }
+    let through: u32 = w.through_of.get(decl) ?? 0
+    if through != 0 {
+        return w->type_of(through)
+    }
     let pattern: Node = w.node(bind.a)
     if pattern.kind == Nk.PatternTyped {
         let here = Where{ ctx: d.parent, file: d.file, some: Some.Result, whose: decl }

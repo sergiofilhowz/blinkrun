@@ -107,8 +107,7 @@ fn (m: mut Maker)->local_vars(_: u32, n: lang::Node) {
             if (m.w.decl(decl).flags & lang::D_COMPUTED) != 0 {
                 continue
             }
-            m->unready("a local variable with observers")
-            return
+            m->check(decl)
         }
         let type: u32 = m->type_of_node(bind)
         if b.b == 0 {

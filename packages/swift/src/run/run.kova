@@ -412,7 +412,13 @@ fn (r: mut Runner)->answer(io: std::Io) !std::IoError {
     } else if kind == u64(ASK_MAKE) {
         out = r->make(u32(asked(0)))
     } else if kind == u64(ASK_DISPATCH) {
-        out = r->dispatch(asked(0), asked(1))
+        let question: u32 = u32(raw::get64(asked(0) + 16))
+        let id: ?u32 = r.m->answer(question, asked(1))
+        if id == null {
+            try r->fail(r.m->unanswered(question, asked(1)), r.node_of_caller(), io)
+        } else {
+            out = r->dispatch(asked(0), asked(1), question, id)
+        }
     } else if kind == u64(ASK_TRAP) {
         try r->trapped(asked(0), io)
     } else if kind == u64(ASK_ENDED) {
@@ -577,12 +583,7 @@ fn read_line(to: u64, io: std::Io) u64!std::IoError {
 }
 
 // Which code answers the question of a cell for a type: known from then on.
-fn (r: mut Runner)->dispatch(cell: u64, info: u64) u64 {
-    let question: u32 = u32(raw::get64(cell + 16))
-    let id: ?u32 = r.m->answer(question, info)
-    if id == null {
-        panic("nothing answers for a type")
-    }
+fn (r: mut Runner)->dispatch(cell: u64, info: u64, question: u32, id: u32) u64 {
     let at: u64 = r->make(id)
     raw::set64(cell, info)
     raw::set64(cell + 8, at)

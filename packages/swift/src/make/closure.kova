@@ -30,6 +30,24 @@ pub fn (m: Maker).closure_value(node: u32, type: u32, bare: bool) Val {
     return v
 }
 
+// A closure given where `@autoclosure` stands is inside of another one, which isn't written: a node
+// of its own stands for that one.
+pub fn (m: mut Maker)->apart(node: u32) u32 {
+    let n: lang::Node = m.w.node(node)
+    if n.kind != lang::Nk.Closure {
+        return node
+    }
+    let known: ?u32 = m.around.get(node)
+    if known != null {
+        return known
+    }
+    let made: u32 = m.w.p.tree->push(
+        lang::Node{ kind: lang::Nk.Marked, at: n.at, end: n.end, a: 0, b: node, c: 0 },
+    )
+    m.around->put(node, made)
+    return made
+}
+
 // ---- what is seen ----
 
 // The variables around a closure or a function that it names, or that the functions it calls do, as
@@ -65,6 +83,11 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
                 }
             } else if !(n.at >= inside && n.end <= whole.end) && !out.contains(one) {
                 out->push(one)
+                if (d.flags & lang::D_OBSERVED) != 0 && !parts.contains(d.node) {
+                    // What watches it runs where it is set.
+                    m->check(one)
+                    parts->push(d.node)
+                }
             }
         }
     }
@@ -369,7 +392,7 @@ fn (m: mut Maker)->look_at_argument(node: u32, type: u32, p: usize) {
     let stays: bool = (m.w.types.at(of).a & lang::FUN_ESCAPING) != 0
     if (m.w.types.param_flags(type, p) & lang::ARG_AUTOCLOSURE) != 0 {
         if stays {
-            m->let_stay(node)
+            m->let_stay(m->apart(node))
         }
         return
     }
