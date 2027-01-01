@@ -299,12 +299,7 @@ pub fn (r: mut Runner)->learn(l: mut Lesson, most: u64) Learned {
         }
         let at: u64 = l.at + LIST + 8 * l.done
         let head: u64 = raw::get64(at)
-        if raw::get64(at + 8) != r.standing() {
-            r.lost = "standing ${head >> 32}"
-            return Learned.Nothing
-        }
-        if !r->learn_one(head >> 32, at + 16) {
-            r.lost = "what ${head >> 32} ${text_of_lesson(at + 16)}"
+        if raw::get64(at + 8) != r.standing() || !r->learn_one(head >> 32, at + 16) {
             return Learned.Nothing
         }
         r.learned_wrong = r.m.problems.len()

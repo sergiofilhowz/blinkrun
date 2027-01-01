@@ -82,7 +82,6 @@ pub struct Runner {
     stood: u64,
     // How many problems came with what was learned: they are not of what runs here
     learned_wrong: usize,
-    pub lost: String,
     // Where the next code goes, and where there is no more room
     next: u64,
     end: u64,
@@ -210,7 +209,6 @@ pub fn Runner.new(w: own lang::Program) Runner {
         needs: List<u64>.new(),
         stood: 0,
         learned_wrong: 0,
-        lost: "",
         next: next,
         end: room + CODE_BYTES,
         made: List<Made>.new(),
