@@ -13,6 +13,9 @@ type Thrown = jsvm::Thrown
 // The one native that runs functions of the program.
 const N_CALL: u32 = jsvm::HOST_NATIVES
 
+// Does nothing: `console.log` and the like.
+const N_QUIET: u32 = jsvm::HOST_NATIVES + 1
+
 // A machine's table: what both sides have there.
 struct Desk implements jsvm::Host {
     // Where who waits for an answer stands, and where who has just left does.
@@ -37,10 +40,14 @@ struct Desk implements jsvm::Host {
     things: Map<u64, Value>,
     classes: Map<u64, Value>,
     faces: Map<u32, u32>,
+    // How many of them were made since the last collection. Each keeps an object of the program,
+    // whose size nobody here knows.
+    new_things: usize,
     kinds: Map<u32, List<u8>>,
     // The calls of the program's functions that haven't come back, the last one on top.
     calls: List<Call>,
     seed: u64,
+    shelf: List<Compiled>,
 }
 
 struct Call {
@@ -64,9 +71,11 @@ fn Desk.new() Desk {
         things: Map<u64, Value>.new(),
         classes: Map<u64, Value>.new(),
         faces: Map<u32, u32>.new(),
+        new_things: 0,
         kinds: Map<u32, List<u8>>.new(),
         calls: List<Call>.new(),
         seed: random(),
+        shelf: List<Compiled>.new(),
     }
 }
 
@@ -101,13 +110,13 @@ fn (d: mut Desk)->put_argument(vm: mut Vm, t: mut Tree, v: Value, kind: u8) !Thr
 
 // Calls a function of the program: the request that led here is answered with what to call, and the
 // next one is what it gave.
-pub fn (d: mut Desk)->native(vm: mut Vm, _: u32, args: Args) Value!Thrown {
+pub fn (d: mut Desk)->native(vm: mut Vm, which: u32, args: Args) Value!Thrown {
+    if which == N_QUIET {
+        return jsvm::UNDEFINED
+    }
     let callee: Value = vm.callee(args)
     let data: Value = vm.function_data(callee)
     let id: u32 = u32.wrap(vm.host_data(data))
-    if !args.new_target.is_undefined() {
-        return vm->throw_type("Objective-C blocks called as constructors must return an object.")
-    }
     let kinds: List<u8> = d.kinds.at(id).clone()
     var t = Tree{ out: List<u8>.new(), seen: List<Value>.new() }
     put_word(mut t.out, 0)
@@ -128,6 +137,9 @@ pub fn (d: mut Desk)->native(vm: mut Vm, _: u32, args: Args) Value!Thrown {
     let v: Value = d->take(mut vm, mut r)
     if threw {
         return vm->throw_value(v)
+    }
+    if !args.new_target.is_undefined() && !v.is_object() {
+        return vm->throw_type("Objective-C blocks called as constructors must return an object.")
     }
     return v
 }

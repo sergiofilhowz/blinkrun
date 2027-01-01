@@ -229,6 +229,10 @@ pub fn (vm: mut Vm)->own_property(host: mut Host, o: Value, key: Key) ?Property!
     let c: u32 = o.cell()
     let w: u64 = vm.w(c)
     if (w & O_EXOTIC) == 0 {
+        if vm.webkit && kind_of(w) == T_ERROR {
+            // Nobody is to see that `line` and the others aren't there yet.
+            vm->settle_error(c)
+        }
         return vm->ordinary_property(c, key)
     }
     match kind_of(w) {

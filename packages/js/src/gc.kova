@@ -374,6 +374,9 @@ fn (vm: mut Vm)->mark_roots(m: mut Marker, end: u32) {
     m->mark(vm.async_from_sync_prototype)
     m->reach(vm.stack_access)
     m->reach(vm.trace_name)
+    for c in vm.error_access {
+        m->reach(c)
+    }
     for i, r in vm.realms {
         if r.wanted || i == usize(vm.realm) {
             m.marked_realms[i] = true

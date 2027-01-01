@@ -1032,7 +1032,7 @@ fn (vm: mut Vm)->call_laid_out(
 }
 
 fn (vm: mut Vm)->throw_not_destructured(v: Value, first: u32, reads: bool) Thrown {
-    if reads && first != 0 {
+    if reads && first != 0 && !vm.webkit {
         return vm->throw_no_property(v, Key.atom(first), "read")
     }
     let site: syntax::Site = vm->find_site(syntax::Complaint.Destructure)

@@ -203,7 +203,7 @@ fn (g: mut Generator)->check(r: u32, name: u32) {
 }
 
 fn (g: mut Generator)->mark_name(position: u32, called: bool) {
-    if called {
+    if called && !g.p.webkit {
         g->mark(g.latest)
     } else {
         g->mark_read(position)
@@ -216,7 +216,9 @@ fn (g: mut Generator)->load_name(n: Node, to: u32, may_be_missing: bool) {
 }
 
 // The same. With `called` its errors are at the place of what came before, as V8's are.
-fn (g: mut Generator)->load_name_at(n: Node, to: u32, may_be_missing: bool, called: bool) {
+fn (g: mut Generator)->load_name_at(its: Node, to: u32, may_be_missing: bool, called: bool) {
+    var n: Node = its
+    n.pos = g.p.name_place(n)
     if (n.flags & NF_DYNAMIC) != 0 {
         g->mark_name(n.pos, called)
         let s: u32 = g->string(n.a)
@@ -266,8 +268,12 @@ fn (g: mut Generator)->store_name(node: u32, from: u32) {
 }
 
 // The same, with the place of the assignment for its errors.
-fn (g: mut Generator)->store_name_at(node: u32, from: u32, pos: u32) {
+fn (g: mut Generator)->store_name_at(node: u32, from: u32, place: u32) {
     let n: Node = g.p.nodes[usize(node)]
+    var pos: u32 = place
+    if g.p.webkit {
+        pos = g.p.name_place(n)
+    }
     if (n.flags & NF_DECLARES) != 0 {
         let v: Variable = g.p.variables[usize(n.b - 1)]
         if g.p.scopes[usize(v.scope)].kind == SCOPE_SCRIPT {
@@ -438,7 +444,7 @@ fn (g: mut Generator)->value(node: u32, to: u32) {
         E_YIELD => g->yield_value(n, to)
         E_AWAIT => {
             let r: u32 = g->operand(n.a, false)
-            g->mark(n.pos)
+            g->mark(g.p.unary_place(n))
             g->emit(OP_AWAIT, 0, to, r, g.state)
         }
         E_IMPORT => {
@@ -823,7 +829,7 @@ fn (g: mut Generator)->delete_value(n: Node, to: u32) {
                 if x.kind == E_INDEX {
                     g->discard(x.b)
                 }
-                g->mark(n.pos)
+                g->mark(g.p.unary_place(n))
                 g->throw_error(ERROR_REFERENCE, "Unsupported reference to 'super'")
                 return
             }
@@ -832,13 +838,13 @@ fn (g: mut Generator)->delete_value(n: Node, to: u32) {
                 g->jump_on(OP_JUMP_NULLISH, 0, r, g.chains[g.chains.len() - 1])
             }
             if x.kind == E_MEMBER {
-                g->mark(n.pos)
+                g->mark(g.p.unary_place(n))
                 let s: u32 = g->string(x.b)
                 g->emit(OP_DELETE, u32(g.strict), to, r, 0)
                 g->emit_word(u64(s))
             } else {
                 let key: u32 = g->operand(x.b, false)
-                g->mark(n.pos)
+                g->mark(g.p.unary_place(n))
                 g->emit(OP_DELETE_INDEX, u32(g.strict), to, r, key)
             }
         }
@@ -863,7 +869,7 @@ fn (g: mut Generator)->delete_value(n: Node, to: u32) {
                 return
             }
             let s: u32 = g->string(x.a)
-            g->mark(n.pos)
+            g->mark(g.p.unary_place(n))
             g->emit(OP_DELETE_DYNAMIC, 0, to, g.scope_register, 0)
             g->emit_word(u64(s))
         }
@@ -1049,11 +1055,11 @@ fn (g: mut Generator)->fetch(r: mut Reference, to: u32) {
         }
         REF_MEMBER => {
             let name: u32 = g.member_name(r)
-            g->mark(g.latest)
+            g->mark(g.p.link_place(n, g.latest))
             g->get_named(r.object, name, to)
         }
         REF_INDEX => {
-            g->mark(g.latest)
+            g->mark(g.p.link_place(n, g.latest))
             g->emit(OP_GET_INDEX, 1, to, r.object, r.key)
         }
         REF_PRIVATE => {
@@ -1087,15 +1093,15 @@ fn (g: mut Generator)->put(r: Reference, from: u32, pos: u32) {
             g->store_resolved(n, r.object, from)
         }
         REF_MEMBER => {
-            g->mark(pos)
+            g->mark(g.p.link_place(n, pos))
             g->set_named(r.object, g.member_name(r), from)
         }
         REF_INDEX => {
-            g->mark(pos)
+            g->mark(g.p.link_place(n, pos))
             g->emit(OP_SET_INDEX, u32(g.strict) | (u32(r.read) << 1), from, r.object, r.key)
         }
         REF_PRIVATE => {
-            g->mark(pos)
+            g->mark(g.p.link_place(n, pos))
             g->emit(OP_SET_PRIVATE, 0, from, r.object, r.key)
         }
         REF_SUPER => {
@@ -1481,7 +1487,7 @@ fn (g: mut Generator)->list_value(list: u32, to: u32) {
         let x: Node = g.p.nodes[usize(node)]
         if x.kind == E_SPREAD {
             let r: u32 = g->operand(x.a, false)
-            g->mark(g.p.nodes[usize(x.a)].pos)
+            g->mark(g.p.spread_place(x.a))
             g->emit(OP_PUSH_ALL, 0, to, r, 0)
         } else {
             let r: u32 = g->take(1)

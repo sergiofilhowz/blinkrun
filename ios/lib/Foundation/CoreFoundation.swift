@@ -51,7 +51,7 @@ public func CFURLGetTypeID() -> CFTypeID { 29 }
 public func CFDateGetTypeID() -> CFTypeID { 42 }
 public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     switch of {
-    case let n as NSNumber: ["c", "B"].contains(String(cString: n.objCType)) ? CFBooleanGetTypeID() : CFNumberGetTypeID()
+    case let n as NSNumber: n.isBool ? CFBooleanGetTypeID() : CFNumberGetTypeID()
     case is NSString: CFStringGetTypeID()
     case is NSNull: CFNullGetTypeID()
     case is NSSet: CFSetGetTypeID()

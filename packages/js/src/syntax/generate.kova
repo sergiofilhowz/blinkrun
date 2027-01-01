@@ -142,6 +142,7 @@ pub fn compile(source: String, url: String, options: Options) Code!SyntaxError {
         p.nameless_in = 1 + u32(options.kind == Kind.Function)
     }
     p.first_line = options.first_line
+    p.webkit = options.webkit
     p->parse_program(options.kind, options.parameters)
     if p.failed {
         return p.syntax_error()
@@ -401,7 +402,7 @@ fn (g: mut Generator)->begin(position: u32) {
 
 // Notes where a name is read, for the instruction that comes next.
 fn (g: mut Generator)->mark_read(position: u32) {
-    if g.begun_at == g.at() {
+    if g.begun_at == g.at() && !g.p.webkit {
         g->mark(g.latest)
     } else {
         g->mark(position)

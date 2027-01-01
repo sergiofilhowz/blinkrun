@@ -319,15 +319,17 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
     public var decimalValue: Decimal { isDecimal ? decimal : isReal ? (real.isFinite ? Decimal(string: stringValue) ?? .nan : real < 0 ? 0 : .nan) : hasSign ? Decimal(Int64(bitPattern: bits)) : Decimal(bits) }
     public var stringValue: String { description(withLocale: nil) }
 
+    /// All of the texts that a number can have for its type, one after the other: they are asked for often and nobody lets go of them.
+    private static let types = cString("c\0s\0i\0f\0d\0Q\0q")
     open override var objCType: UnsafePointer<Int8> {
         switch kind {
-        case 66, 99: return cString("c")
-        case 67, 115: return cString("s")
-        case 83, 105: return cString("i")
-        case 102: return cString("f")
-        case 100, 68: return cString("d")
-        case 81 where bits > UInt64(Int64.max): return cString("Q")
-        default: return cString("q")
+        case 66, 99: return NSNumber.types
+        case 67, 115: return NSNumber.types + 2
+        case 83, 105: return NSNumber.types + 4
+        case 102: return NSNumber.types + 6
+        case 100, 68: return NSNumber.types + 8
+        case 81 where bits > UInt64(Int64.max): return NSNumber.types + 10
+        default: return NSNumber.types + 12
         }
     }
     open override func getValue(_ to: UnsafeMutableRawPointer) {

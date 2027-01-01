@@ -135,7 +135,7 @@ fn (vm: mut Vm)->count_source(length: usize) {
 
 // Runs source text as global code, as indirect `eval`, which is what it is without a `url`.
 pub fn (vm: mut Vm)->evaluate(host: mut Host, source: String, url: String) Value!Thrown {
-    let around = syntax::Surroundings{ .. }
+    let around = syntax::Surroundings{ webkit: vm.webkit, .. }
     let name: String
     if url.len() == 0 {
         name = NO_URL
@@ -211,6 +211,7 @@ fn (vm: mut Vm)->call_eval(host: mut Host, i: u64) !Thrown {
         super_call: (context & EVAL_SUPER_CALL) != 0,
         in_field: (context & EVAL_FIELD) != 0,
         private_names: vm.private_names_around(scope),
+        webkit: vm.webkit,
     }
     vm->count_source(usize(vm.string_length(source)))
     let code: Code!SyntaxError = syntax::compile_eval(vm.utf8_of(source.cell()), NO_URL, around)
@@ -282,14 +283,14 @@ pub fn (vm: mut Vm)->make_function(
     if parameters.len() > 0 {
         // They must be parameters without the body too.
         let alone: String = "${head} anonymous(${parameters}\n) {\n}"
-        let checked: Code!SyntaxError = syntax::compile_function(alone, NO_URL)
+        let checked: Code!SyntaxError = syntax::compile_function(alone, NO_URL, vm.webkit)
         if checked.error != null {
             return vm->throw_compile(checked.error)
         }
     }
     let text: String = "${head} anonymous(${parameters}\n) {\n${body}\n}"
     vm->count_source(text.len())
-    let code: Code!SyntaxError = syntax::compile_function(text, NO_URL)
+    let code: Code!SyntaxError = syntax::compile_function(text, NO_URL, vm.webkit)
     if code.error != null {
         return vm->throw_compile(code.error)
     }
