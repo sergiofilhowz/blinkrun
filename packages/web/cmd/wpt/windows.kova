@@ -16,7 +16,7 @@ fn new_window(tab: u32) web::TabOptions {
     return web::TabOptions{ viewport: size, screen: size, tab: tab, .. }
 }
 
-fn new_window_at_once(_: u64) ?web::TabOptions {
+fn new_window_at_once(_: u64, _: web::WindowWish, _: []web::PageEvent) ?web::TabOptions {
     return new_window(0)
 }
 

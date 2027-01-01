@@ -104,6 +104,7 @@ const MOST_ROUNDS: u32 = 64
 // One turn: what came goes in, tasks run, a frame is drawn if one is due, and the app hears of it
 // all.
 fn (v: mut View)->turn(template: web::Tab) {
+    v.tab->know_template(template)
     for let event = v.inbound->pop_first() {
         v.tab->finish(own event)
     }
@@ -445,13 +446,6 @@ fn tell_event(pages: u64, view: u32, event: web::PageEvent) {
             say_note(pages, note)
         }
         web::PageEvent.Closed => say_note(pages, Note.new(SAYS_CLOSED, view))
-        web::PageEvent.Popup => {
-            var note: Note = Note.new(SAYS_POPUP, view)
-            note->word(event.frame)
-            note->text(event.url)
-            note->text(event.features)
-            say_note(pages, note)
-        }
         _ => {}
     }
 }

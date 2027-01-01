@@ -2,6 +2,7 @@ import gfx
 import jslib
 import jsvm
 import net
+import net::url
 import net::ws
 import std
 import std::fs
@@ -81,6 +82,7 @@ const FIRST_PICTURE: u32 = 1 << 31
 fn Engine.new(line: own Line) Engine {
     var realm: jsvm::Vm = jslib::template()
     realm->speak_webkit()
+    url::give_schemes_origins()
     let shared: web::Shared = web::Shared.new()
     return Engine{
         line: own line,
@@ -290,11 +292,13 @@ fn (e: mut Engine)->turn_view(id: u32, cpu: std::Cpu) {
     if store == null {
         return
     }
+    store->lend_tabs(view.store, view.tab.page.options.tab, mut e.views, e.template)
     store->lend(mut view.tab, mut e.machine)
     turns(e.line.pages, id)
     view.tiling.next = e.next_picture
     view->turn(e.template)
     store->take_back(mut view.tab, mut e.machine)
+    store->take_tabs_back(mut e.views)
     let letters: List<web::Letter> = store.shared->take_mail()
     let store_id: u32 = view.store
     e.next_picture = view.tiling.next
@@ -379,28 +383,15 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
     }
 }
 
-fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
-    let store: u32 = r->word()
+// How the app wants a page to be.
+fn (r: mut Reader)->tab_options() web::TabOptions {
     let size = web::Size{ width: math::max(r->real(), 0), height: math::max(r->real(), 0) }
     let screen = web::Size{ width: r->real(), height: r->real() }
     let scale: f64 = r->real()
-    let is_opaque: bool = r->flag()
     let agent: String = r->text()
     let locale: String = r->text()
     let zone: String = r->text()
-    let scripts: bool = r->flag()
-    var schemes = List<String>.new()
-    for _ in 0..<r->word() {
-        schemes->push(r->text())
-    }
-    if !e.stores.contains(store) {
-        e.stores->put(store, Store.new(agent))
-    }
-    let home: ?mut Store = mut e.stores->get(store)
-    if home == null {
-        return
-    }
-    let options = web::TabOptions{
+    return web::TabOptions{
         viewport: size,
         screen: screen,
         scale: scale,
@@ -409,16 +400,38 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
         user_agent: own agent,
         locale: own locale,
         timezone: own zone,
-        scripts: scripts,
-        seed: u64(id) << 53,
-        tab: home.next_tab,
+        scripts: r->flag(),
         in_app: true,
+        blocks_popups: r->flag(),
         ..
     }
+}
+
+fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
+    let store: u32 = r->word()
+    let born: u32 = r->word()
+    let is_opaque: bool = r->flag()
+    var options: web::TabOptions = r->tab_options()
+    let scale: f64 = options.scale
+    var schemes = List<String>.new()
+    for _ in 0..<r->word() {
+        schemes->push(r->text())
+    }
+    if !e.stores.contains(store) {
+        e.stores->put(store, Store.new(options.user_agent))
+    }
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null {
+        return
+    }
+    options.seed = u64(id) << 53
+    options.tab = home.next_tab
+    // A script may have made it already, and written into it.
+    var tab: web::Tab = home.shared.lent->remove(born) ?? e.template.open(own options)
     home.next_tab += 1
-    var tab: web::Tab = e.template.open(own options)
     tab.page.ask = ask_app
     tab.page.ask_token = e.line.pages
+    tab.page.open_now = ask_for_window
     e.views->put(
         id,
         View{

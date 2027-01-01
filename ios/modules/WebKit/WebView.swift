@@ -64,17 +64,14 @@ struct Stand {
         guard !isOpen else { return }
         isOpen = true
         Pages.views[id] = Pages.Held(view: self)
-        let c = configuration, size = room, screen = UIScreen.main.bounds.size
+        let c = configuration
         Pages.tellLetters()
         c.websiteDataStore.opens(agent)
         var n = Note(.opens, id)
         n.word(c.websiteDataStore.id)
-        for x in [size.width, size.height, screen.width, screen.height, pixels] { n.real(x) }
+        n.word(c.window)
         n.flag(isOpaque)
-        n.text(agent)
-        n.text(Locale.preferredLanguages.first ?? "en-US")
-        n.text(TimeZone.current.identifier)
-        n.flag(c.defaultWebpagePreferences.allowsContentJavaScript)
+        n.adds(ways)
         n.word(UInt32(c.schemes.count))
         for s in c.schemes.keys.sorted() { n.text(s) }
         Pages.tell(n)
@@ -82,6 +79,18 @@ struct Stand {
         scripts()
         listens()
         looksElsewhere()
+    }
+    /// How its pages are to be
+    private var ways: Note {
+        var n = Note()
+        let size = room, screen = UIScreen.main.bounds.size
+        for x in [size.width, size.height, screen.width, screen.height, pixels] { n.real(x) }
+        n.text(agent)
+        n.text(Locale.preferredLanguages.first ?? "en-US")
+        n.text(TimeZone.current.identifier)
+        n.flag(configuration.defaultWebpagePreferences.allowsContentJavaScript)
+        n.flag(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+        return n
     }
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
@@ -312,18 +321,18 @@ struct Stand {
     open func stopLoading() { if isOpen { tells(.stops) { _ in } } }
 
     private func decides(_ r: inout Reader) {
-        let question = r.word(), id = r.word(), cause = r.byte(), frame = r.word(), url = r.text()
+        let question = r.word(), id = r.word(), cause = r.byte(), frame = r.word(), isWindow = r.flag(), url = r.text()
         var q = URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!)
         q.httpMethod = r.text()
         let body = r.data()
         if !body.isEmpty { q.httpBody = Data(body) }
         for (k, v) in r.fields() { q.setValue(v, forHTTPHeaderField: k) }
         q.mainDocumentURL = frame == 1 ? q.url : URL(string: stand.url)
-        let isOurs = frame == 1 && stand.asked != nil && trips[id]?.number == stand.asked!.number, to = self.frame(frame, frame == 1 ? nil : frames[frame]?.url?.absoluteString ?? "")
-        if frame == 1, !isOurs { trip(id).number = 0; turns { $0.coming = url } }
-        frames[frame] = q
-        let type: [WKNavigationType] = [.other, .linkActivated, .formSubmitted, .backForward, .reload]
-        let a = WKNavigationAction(to, to, type[Int(cause)], q, false)
+        let isOurs = frame == 1 && !isWindow && stand.asked != nil && trips[id]?.number == stand.asked!.number, to = self.frame(frame, frame == 1 ? nil : frames[frame]?.url?.absoluteString ?? "")
+        if frame == 1, !isOurs, !isWindow { trip(id).number = 0; turns { $0.coming = url } }
+        if !isWindow { frames[frame] = q }
+        let a = WKNavigationAction(to, isWindow ? nil : to, Self.types[Int(cause)], q, false)
+        if isWindow { wished = a }
         func say(_ p: WKNavigationActionPolicy) {
             if p == .download { unready("a download out of a web page") as Void }
             if p != .allow, isOurs { turns { $0.asked = nil } }
@@ -366,11 +375,24 @@ struct Stand {
         default: let o = Owed<String?>("webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:", d) { say($0 != nil, $0 ?? "") }; d.webView(self, runJavaScriptTextInputPanelWithPrompt: text, defaultText: given, initiatedByFrame: frame(1)) { o.say($0) }
         }
     }
+    private static let types: [WKNavigationType] = [.other, .linkActivated, .formSubmitted, .backForward, .reload]
+    /// The last link or form that wanted a window, which comes next if it may
+    private var wished: WKNavigationAction?
+    /// The page stands still until the app has made a view for its window, or none.
     private func opensAnother(_ r: inout Reader) {
-        let from = frame(r.word()), url = r.text(), f = WKWindowFeatures(r.text())
+        let from = frame(r.word()), tab = r.word(), cause = r.byte(), url = r.text(), f = WKWindowFeatures(r.text())
         let c = configuration.copy() as! WKWebViewConfiguration
-        let a = WKNavigationAction(from, nil, .other, URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!), false)
-        if let w = uiDelegate?.webView(self, createWebViewWith: c, for: a, windowFeatures: f), !url.isEmpty, !w.isOpen { w.load(a.request) }
+        c.window = tab
+        let a = cause == 0 ? nil : wished
+        wished = nil
+        var n = Note()
+        if let w = uiDelegate?.webView(self, createWebViewWith: c, for: a ?? WKNavigationAction(from, nil, .other, URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!), false), windowFeatures: f) {
+            if w.configuration.window != tab { NSException(name: .internalInconsistencyException, reason: "Returned WKWebView was not created with the given configuration.", userInfo: nil).raise() }
+            w.opens()
+            n.flag(true)
+            n.adds(w.ways)
+        } else { n.flag(false) }
+        Pages.answer(n.bytes)
     }
 
     // MARK: Scripts

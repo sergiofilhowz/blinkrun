@@ -1,6 +1,7 @@
 import net
 import net::chromium
 import net::cookies
+import net::cors
 import net::fetch
 import net::headers
 import net::url
@@ -24,6 +25,14 @@ struct Store {
     // The app keeps it for the next time, and when it is told of it: see stores.kova.
     is_kept: bool,
     keep_at: f64,
+    // The views whose tabs lie in `shared.lent` for a turn, and what stands in for a tab meanwhile.
+    away: List<LentTab>,
+    spares: List<web::Tab>,
+}
+
+struct LentTab {
+    view: u32,
+    tab: u32,
 }
 
 const CACHE_BYTES: usize = 32 << 20
@@ -39,6 +48,8 @@ fn Store.new(agent: String) Store {
         has_moved: false,
         is_kept: false,
         keep_at: f64.INF,
+        away: List<LentTab>.new(),
+        spares: List<web::Tab>.new(),
     }
 }
 
@@ -54,6 +65,40 @@ fn (s: mut Store)->take_back(tab: mut web::Tab, machine: mut web::Machine) {
     s.shared = mem::replace(mut tab.page.shared, web::Shared.new())
     mem::swap(mut s.shared.machine, mut machine)
     s.session.jar = mem::replace(mut s.shared.cookies, cookies::Jar.new())
+}
+
+// Scripts of a page see into the windows that they opened, or that opened them: their tabs are at
+// hand for its turn.
+fn (s: mut Store)->lend_tabs(store: u32, of: u32, views: mut Map<u32, View>, template: web::Tab) {
+    let tied: List<u32> = s.shared.tied_to(of)
+    if tied.len() == 0 {
+        return
+    }
+    for view in mut views->values() {
+        let number: u32 = view.tab.page.options.tab
+        if view.store != store || !tied.contains(number) {
+            continue
+        }
+        let spare: ?web::Tab = s.spares->pop()
+        let place: web::Tab
+        if spare != null {
+            place = own spare
+        } else {
+            place = template.clone()
+        }
+        s.shared.lent->put(number, mem::replace(mut view.tab, own place))
+        s.away->push(LentTab{ view: view.id, tab: number })
+    }
+}
+
+fn (s: mut Store)->take_tabs_back(views: mut Map<u32, View>) {
+    for let it = s.away->pop() {
+        let tab: ?web::Tab = s.shared.lent->remove(it.tab)
+        let view: ?mut View = mut views->get(it.view)
+        if tab != null && view != null {
+            s.spares->push(mem::replace(mut view.tab, own tab))
+        }
+    }
 }
 
 enum Wire {
@@ -190,6 +235,7 @@ fn (e: Engine).tell_action(question: u32, view: u32, request: web::FetchRequest,
     note->word(request.id)
     note->byte(cause_number(request.cause))
     note->word(request.frame)
+    note->flag(request.new_window)
     note->text(address)
     note->text(request.ask.method)
     note->data(request.body)
@@ -269,12 +315,13 @@ fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool) {
     let view: u32 = flight.view
     let frame: u32 = flight.frame
     let scheme: String = flight.request.ask.url.scheme().clone()
+    let is_window: bool = flight.request.new_window
     let goes: bool = e->in_page(view, fn(v: mut View) bool {
         if !is_yes {
             v.tab->turn_down(frame, id)
             return false
         }
-        if frame == web::MAIN_FRAME {
+        if frame == web::MAIN_FRAME && !is_window {
             var note: Note = Note.new(SAYS_BEGUN, v.id)
             note->word(id)
             v.say(note)
@@ -297,19 +344,23 @@ fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool) {
 
 // Does something in a page outside of its turn, with what it shares lent.
 fn (e: mut Engine)->in_page(id: u32, work: fn(mut View) bool) bool {
-    let view: ?mut View = mut e.views->get(id)
-    if view == null {
+    let taken: ?View = e.views->remove(id)
+    if taken == null {
         return false
     }
+    var view: View = own taken
     let store: ?mut Store = mut e.stores->get(view.store)
     if store == null {
         return false
     }
+    store->lend_tabs(view.store, view.tab.page.options.tab, mut e.views, e.template)
     store->lend(mut view.tab, mut e.machine)
     turns(e.line.pages, id)
     let done: bool = work(mut view)
     view->look_around()
     store->take_back(mut view.tab, mut e.machine)
+    store->take_tabs_back(mut e.views)
+    e.views->put(id, own view)
     return done
 }
 
@@ -788,13 +839,39 @@ fn (e: mut Engine)->take_head(r: mut Reader) {
     if flight == null {
         return
     }
+    // The rules between places hold for the app's own as well.
+    let wish: chromium::Ask = flight.request.ask.clone()
+    let hop: chromium::Hop = wish.first_hop()
+    let has_credentials: bool = wish.credentials == chromium::Credentials.Include
+    let tainting: cors::Tainting = cors::tainting_of(wish, hop) ?? cors::Tainting.Cors
+    if tainting == cors::Tainting.Cors {
+        var asker: String = "null"
+        if hop.origin != null {
+            asker = hop.origin.serialize()
+        }
+        if cors::refusal(list, asker, has_credentials, false) != null {
+            e->deliver(flight.view, web::IoEvent.Failed{ id: id, text: "net::ERR_FAILED" })
+            e->cancel(store, id)
+            return
+        }
+    }
     var answer: fetch::Answer = whole_answer(
-        own address ?? flight.request.ask.url.clone(),
-        own list,
+        own address ?? wish.url.clone(),
+        cors::readable(list, tainting, has_credentials),
         List<u8>.new(),
     )
     answer.body = null
     answer.status = status
+    match tainting {
+        cors::Tainting.Basic => {}
+        cors::Tainting.Cors => answer.kind = fetch::Kind.Cors
+        cors::Tainting.Opaque => {
+            answer.kind = fetch::Kind.Opaque
+            answer.status = 0
+            answer.reason = ""
+            answer.outside = fetch::Outside{ status: status, reason: "OK", headers: own list }
+        }
+    }
     e->answer(store, id, own answer)
 }
 

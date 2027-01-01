@@ -68,7 +68,7 @@ import Native
         case .answer: later.removeValue(forKey: r.word())?(&r)
         case .cookiesMoved: stores[r.word()]?.httpCookieStore.moved()
         case .kept: stores[r.word()]?.keeps(&r)
-        case let kind?: if let view { view.hears(kind, &r) } else if kind == .dialog { answer([]) }
+        case let kind?: if let view { view.hears(kind, &r) } else if kind == .dialog || kind == .popup { answer([]) }
         case nil: fatalError("what a web page says isn't understood: \(kind)")
         }
     }

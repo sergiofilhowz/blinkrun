@@ -43,6 +43,17 @@ import WebKit
             t.didFinish()
         }
         func webView(_ w: WKWebView, stop t: any WKURLSchemeTask) {}
+        var opens = false, windows: [WKWebView] = []
+        func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            heard.append("window \(a.navigationType.rawValue) \(a.targetFrame == nil) \(windowFeatures.width ?? 0)")
+            guard opens else { return nil }
+            let w = WKWebView(frame: CGRect(x: 0, y: 0, width: 200, height: 200), configuration: c)
+            w.navigationDelegate = self
+            w.uiDelegate = self
+            windows.append(w)
+            return w
+        }
+        func webViewDidClose(_ w: WKWebView) { heard.append("closes \(w.title!)"); rest() }
         func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) { heard.append("asks \(m)"); completionHandler(true) }
     }
 
@@ -91,6 +102,19 @@ import WebKit
         await e.open("app://here/two")
         #expect(e.heard == ["may app://here/three -1", "starts app://here/three true", "fails Mine 7", "may app://here/two -1"])
         #expect(e.web.url?.absoluteString == "app://here/one" && !e.web.isLoading)
+    }
+
+    /// A scheme of the app's has places like any other, as apps made of web pages need.
+    @Test func originsOfTheAppsSchemes() async throws {
+        let e = Ears()
+        e.pages = ["/": "<title>Home</title>", "/data": "42"]
+        await e.open("app://here/")
+        func say(_ s: String) async -> String { do { return String(describing: try await e.web.callAsyncJavaScript(s, contentWorld: .page) ?? "nil") } catch { return (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? "\(error)" } }
+        #expect(await say("return [location.origin, self.origin, isSecureContext, new URL('app://there:8/x').origin].join()") == "app://here,app://here,true,app://there:8")
+        #expect(await say("return (await fetch('data')).text()") == "42")
+        #expect(await say("localStorage.setItem('a', 'b'); return localStorage.a") == "b")
+        #expect(await say("document.cookie = 'a=b'; return document.cookie") == "")
+        #expect(await say("return (await fetch('app://there/data')).text()") == "TypeError: Load failed")
     }
 
     @Test func framesOfAPage() async throws {
@@ -225,6 +249,34 @@ import WebKit
     final class Heights { var all: [CGFloat] = [] }
 
     /// A page's letters of the system are those of the app, and it finds no font that an iPhone hasn't.
+    /// A script has the window that the app gives it at once, and each page reaches into the other.
+    @Test func windowsOfPages() async throws {
+        let e = Ears()
+        e.pages = ["/one": "<title>One</title><a id=a target=_blank rel=opener href='app://x/two'>a</a>", "/two": "<title>Two</title><script>opener.said = 'from two'</script>"]
+        await e.open("app://x/one")
+        e.heard = []
+        #expect(try await e.web.evaluateJavaScript("String(window.open('app://x/two', 'x', 'width=100'))") as? String == "null")
+        #expect(e.heard == ["window -1 true 100"])
+        (e.opens, e.heard) = (true, [])
+        #expect(try await e.web.evaluateJavaScript("var w = open('', 'named'); w.document.body.textContent = 'written'; w.document.body.textContent") as? String == "written")
+        #expect(e.heard == ["window -1 true 0"])
+        let own = try #require(e.windows.first)
+        #expect(try await own.evaluateJavaScript("document.body.textContent + name") as? String == "writtennamed")
+        e.heard = []
+        await e.goes { _ in e.web.evaluateJavaScript("w.location = 'app://x/two'; 0") }
+        #expect(e.heard == ["may app://x/two -1", "starts app://x/two true", "commits", "finishes Two false"])
+        #expect(try await e.web.evaluateJavaScript("[said, w.document.title, w.closed].join()") as? String == "from two,Two,false")
+        e.heard = []
+        await e.goes { _ in e.web.evaluateJavaScript("w.close()") }
+        #expect(e.heard == ["closes Two"])
+        e.heard = []
+        await e.goes { _ in e.web.evaluateJavaScript("a.click()") }
+        #expect(e.heard == ["may app://x/two 0", "window 0 true 0", "may app://x/two -1", "starts app://x/two true", "commits", "finishes Two false"])
+        (e.refuses, e.heard) = ("app://x/two", [])
+        await e.goes { _ in e.web.evaluateJavaScript("a.click()") }
+        #expect(e.heard == ["may app://x/two 0"] && e.windows.count == 2)
+    }
+
     @Test func lettersOfAPage() async throws {
         let e = Ears(), words = "Hamburgefonstiv AVATAR 0123, To you."
         await e.show("<meta name=viewport content='width=device-width'><span id=s style='white-space:nowrap'>\(words)</span>")
