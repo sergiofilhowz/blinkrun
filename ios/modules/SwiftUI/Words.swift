@@ -225,7 +225,7 @@ final class TextBox: Box {
     /// The words with letters as large as they should be, and smaller by some part.
     private var words: [(k: CGFloat, of: NSAttributedString)] = [], laid: [(width: CGFloat, lines: Int, k: CGFloat, of: TextLines)] = [], fits: [(p: ProposedViewSize, k: CGFloat, width: CGFloat, lines: Int, tight: NSAttributedString?)] = []
     init(_ t: Text, _ n: Node) { text = t; super.init(n) }
-    override func forget() { super.forget(); (words, laid, fits) = ([], [], []) }
+    override func forget() { super.forget(); (words, laid, fits, plain) = ([], [], [], nil) }
     var string: NSAttributedString { string(1) }
     private func string(_ k: CGFloat) -> NSAttributedString {
         if let w = words.first(where: { $0.k == k }) { return w.of }
@@ -244,10 +244,22 @@ final class TextBox: Box {
         words.append((k, t))
         return t
     }
+    /// No paragraph of it says how it lies in its room, and nothing in it is as large as that lets it be.
+    private var isPlain: Bool {
+        if let plain { return plain }
+        let t = string(1)
+        var is_ = true
+        t.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, _, stop in if a[.paragraphStyle] != nil || a[.attachment] != nil { is_ = false; stop.pointee = true } }
+        plain = is_
+        return is_
+    }
+    private var plain: Bool?
     /// `tight`: the words with letters nearer to each other, which are kept as letters of a size less than none.
     private func lines(_ width: CGFloat, _ most: Int, _ k: CGFloat = 1, tight: NSAttributedString? = nil) -> TextLines {
         let k = tight == nil ? k : -1
         if let l = laid.first(where: { $0.width == width && $0.lines == most && $0.k == k }) { return l.of }
+        // Where there is more room than it needs its lines are those that it has in any room.
+        if tight == nil, let l = laid.first(where: { $0.width == .infinity && $0.lines == 0 && $0.k == k })?.of, l.whole.width <= width, most == 0 || l.lines.count <= most, isPlain { return l }
         let l = (tight ?? string(k)).measured(width: width, atMost: most, font: env.words)
         if laid.count > 5 { laid.removeFirst() }
         laid.append((width, most, k, l))
