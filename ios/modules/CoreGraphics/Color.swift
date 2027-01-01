@@ -46,12 +46,27 @@ public final class CGColor: Hashable, CustomStringConvertible, @unchecked Sendab
         switch (colorSpace!.numberOfComponents, colorSpace!.name as String?) {
         case (1, _): return (c[0], c[0], c[0], c[1])
         case (3, "kCGColorSpaceSRGB"), (3, "kCGColorSpaceDeviceRGB"), (3, "kCGColorSpaceExtendedSRGB"): return (c[0], c[1], c[2], c[3])
+        case (3, "kCGColorSpaceDisplayP3"), (3, "kCGColorSpaceExtendedDisplayP3"):
+            // To the light itself, from one triangle of colours to the other, and back.
+            let (r, g, b) = (Self.light(c[0]), Self.light(c[1]), Self.light(c[2]))
+            return (Self.tone(1.2249401 * r - 0.2249404 * g), Self.tone(-0.0420569 * r + 1.0420571 * g), Self.tone(-0.0196376 * r - 0.0786361 * g + 1.0982735 * b), c[3])
+        case (3, "kCGColorSpaceLinearSRGB"), (3, "kCGColorSpaceExtendedLinearSRGB"): return (Self.tone(c[0]), Self.tone(c[1]), Self.tone(c[2]), c[3])
+        case (3, "kCGColorSpaceITUR_709"), (3, "kCGColorSpaceGenericRGB"): return (c[0], c[1], c[2], c[3])
+        case (4, _): return ((1 - c[0]) * (1 - c[3]), (1 - c[1]) * (1 - c[3]), (1 - c[2]) * (1 - c[3]), c[4])
         case let (_, name): unready("CGColor in \(name ?? "another space")")
         }
     }
+    public static func light(_ x: CGFloat) -> CGFloat { let a = abs(x), l = a <= 0.04045 ? a / 12.92 : pow((a + 0.055) / 1.055, 2.4); return x < 0 ? -l : l }
+    public static func tone(_ x: CGFloat) -> CGFloat { let a = abs(x), t = a <= 0.0031308 ? a * 12.92 : 1.055 * pow(a, 1 / 2.4) - 0.055; return x < 0 ? -t : t }
     public func converted(to space: CGColorSpace, intent: CGColorRenderingIntent, options: CFDictionary?) -> CGColor? {
-        let (r, g, b, a) = rgba
-        guard space.numberOfComponents == 3 else { unready("CGColor.converted(to: \(space.name ?? ""))") }
+        let (r, g, b, a) = rgba, name = space.name as String? ?? ""
+        if space.numberOfComponents == 1 { return CGColor(space, [r == g && g == b ? r : 0.2126 * r + 0.7152 * g + 0.0722 * b, a]) }
+        guard space.numberOfComponents == 3 else { unready("CGColor.converted(to: \(name))") }
+        if name.contains("Linear") { return CGColor(space, [Self.light(r), Self.light(g), Self.light(b), a]) }
+        if name.contains("DisplayP3") {
+            let (r, g, b) = (Self.light(r), Self.light(g), Self.light(b))
+            return CGColor(space, [Self.tone(0.8224621 * r + 0.177538 * g), Self.tone(0.0331941 * r + 0.9668058 * g), Self.tone(0.0170827 * r + 0.0723974 * g + 0.9105199 * b), a])
+        }
         return CGColor(space, [r, g, b, a])
     }
     public static let black = CGColor(gray: 0, alpha: 1), white = CGColor(gray: 1, alpha: 1), clear = CGColor(gray: 0, alpha: 0)
@@ -71,5 +86,22 @@ public final class CGGradient: @unchecked Sendable {
         let all = colors.compactMap { $0 as? CGColor }
         guard all.count == colors.count, !all.isEmpty else { return nil }
         stops = all.enumerated().map { ($1, locations?[$0] ?? (all.count == 1 ? 0 : CGFloat($0) / CGFloat(all.count - 1))) }
+    }
+}
+
+/// A number out of a dictionary, whichever of Swift's or of Foundation's kinds it was put in as: here none of them is cast to
+/// another by itself, as they are on an iPhone.
+public func number(_ v: Any?) -> Double? {
+    switch v {
+    case let n as NSNumber: n.doubleValue
+    case let n as Double: n
+    case let n as CGFloat: Double(n)
+    case let n as Int: Double(n)
+    case let n as Bool: n ? 1 : 0
+    case let n as Float: Double(n)
+    case let n as UInt32: Double(n)
+    case let n as Int32: Double(n)
+    case let n as UInt: Double(n)
+    default: nil
     }
 }

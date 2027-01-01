@@ -40,6 +40,7 @@ extension Box {
         case let t as TextBox:
             let words = t.string.string.replacingOccurrences(of: "\u{FFFC}", with: "")
             return words.isEmpty ? [] : [voice { $0.accessibilityLabel = t.text.spoken ?? words; $0.accessibilityTraits = .staticText }]
+        case let t as TitleBox: return [voice { $0.accessibilityLabel = t.words; $0.accessibilityTraits = .header }]
         case let p as PictureBox:
             guard let name = p.image.spoken else { return [] }
             return [voice { $0.accessibilityLabel = name; $0.accessibilityTraits = .image }]
@@ -141,7 +142,7 @@ extension Marked {
         }
     }
 }
-@MainActor protocol Sided: Node { var beside: [Box] { get } }
+@MainActor protocol Sided: Node { var beside: [Box] { get }; var sides: [Node] { get }; var inner: Node? { get } }
 extension Text {
     /// Words said in place of the ones written.
     var spoken: String? { looks.last { $0.name == "accessibilityLabel" }.flatMap { ($0.value as? Text)?.words } }

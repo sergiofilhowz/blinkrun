@@ -34,7 +34,7 @@ pub struct Sources {
 }
 
 // What `#if` asks for
-const FLAGS: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
+const FLAGS: [3]String = ["DEBUG", "SWIFT_PACKAGE", "BLINKRUN_IOS"]
 
 const TARGET: [6]String = ["iOS", "x86_64", "simulator", "_Native", "little", "_64"]
 

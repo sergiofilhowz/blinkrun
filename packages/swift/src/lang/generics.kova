@@ -161,6 +161,8 @@ fn (w: Program).has_some(node: u32) bool {
             return w.has_some(n.a)
         }
         Nk.TypeDictionary => return w.has_some(n.a) || w.has_some(n.b)
+        // `() -> some P`: whoever calls it says which.
+        Nk.TypeFunction => return w.has_some(n.b)
         Nk.TypeName => {
             for x in w.p.tree.items(n.b) {
                 if w.has_some(x) {
@@ -1145,6 +1147,27 @@ fn (w: mut Program)->infer_witness(decl: u32, protocol: u32, name: u32) u32 {
     return 0
 }
 
+// Whether an extension of a protocol is for a type: what its `where` says of `Self` alone. The rest
+// may hang on what is being found out.
+fn (w: mut Program)->is_for(place: u32, decl: u32, protocol: u32) bool {
+    if !w.is_conditional(place) {
+        return true
+    }
+    let g: u32 = w->generics_of(place)
+    let self: u32 = w.types->make(Kd.Param, protocol, [])
+    let own_id: u32 = w->own_type(decl)
+    for i in 0..<w.generics[usize(g)].requirements.len() {
+        let r: Requirement = w.generics[usize(g)].requirements[i]
+        if r.a != self {
+            continue
+        }
+        if r.kind == Rk.Conforms && !w->satisfies(own_id, r.b, w->generics_of(decl)) {
+            return false
+        }
+    }
+    return true
+}
+
 fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, wanted: u32) u32 {
     let a: Decl = w.decl(ask)
     var at: u32 = w.members.get(pair(holder, a.name)) ?? 0
@@ -1156,6 +1179,7 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
             && ((d.flags ^ a.flags) & D_STATIC) == 0
             && d.state != S_BUSY
             && w.same_labels(at, ask)
+            && (holder == decl || w->is_for(d.parent, decl, holder))
         ) {
             let type: u32 = w->type_of(at)
             var found: u32 = w.part_at(pattern, type, wanted)

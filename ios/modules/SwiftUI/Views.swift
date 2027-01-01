@@ -39,7 +39,7 @@ public struct Group<Content> { let content: Content }
 extension Group: View where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a group") }; public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() } }
 
 @MainActor @preconcurrency public protocol DynamicViewContent: View { associatedtype Data: Collection; var data: Data { get } }
-public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> { public var data: Data; let id: (Data.Element) -> ID, content: (Data.Element) -> Content }
+public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> { public var data: Data; let id: (Data.Element) -> ID, content: (Data.Element) -> Content; var unnamed = false }
 extension ForEach: View, DynamicViewContent where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a ForEach") } }
 extension ForEach where Content: View {
     public nonisolated init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
@@ -53,7 +53,7 @@ extension ForEach where Content: View {
         self.init(data: all.indices.lazy.map { ($0, all[$0][keyPath: id]) }, id: { $0.1 }, content: { at in content(data[at.0]) })
     }
 }
-extension ForEach where Data == Range<Int>, ID == Int, Content: View { public nonisolated init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) { self.init(data: data, id: { $0 }, content: content) } }
+extension ForEach where Data == Range<Int>, ID == Int, Content: View { public nonisolated init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) { self.init(data: data, id: { $0 }, content: content, unnamed: true) } }
 
 @MainActor @preconcurrency public protocol ViewModifier { associatedtype Body: View; typealias Content = _ViewModifier_Content<Self>; @ViewBuilder @MainActor @preconcurrency func body(content: Self.Content) -> Self.Body }
 public struct _ViewModifier_Content<M: ViewModifier>: Basic { let own: AnyView }

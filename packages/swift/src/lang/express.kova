@@ -1396,9 +1396,11 @@ pub fn (w: mut Program)->shape_of(node: u32) Shape {
     return shape
 }
 
+// Whether the body of a closure is solved with what is around it: one expression, that no builder
+// takes.
 fn (w: mut Program)->is_single(node: u32) bool {
     let shape: Shape = w->shape_of(node)
-    return shape.single
+    return shape.single && (w.builder_for(node) == 0 || shape.returns)
 }
 
 // Whether a node is an expression.

@@ -1,0 +1,283 @@
+import Foundation
+
+// What is to be seen, as bytes that Kova turns into pixels: packages/ios/LIST.md has the format. Everything visible ends here:
+// layers, contexts, canvases and SwiftUI's boxes. Swift touches no pixel.
+
+/// What is filled, drawn along or cut out.
+public enum Outline {
+    case rect(CGRect), ellipse(CGRect), path(CGPath)
+    /// The radii of the corners from the top left clockwise, and whether they bend as the system's do.
+    case rounded(CGRect, [CGFloat], smooth: Bool)
+    public static func rounded(_ r: CGRect, _ radius: CGFloat, smooth: Bool = true) -> Outline { radius > 0 ? .rounded(r, [radius, radius, radius, radius], smooth: smooth) : .rect(r) }
+    public var bounds: CGRect { switch self { case .rect(let r), .ellipse(let r), .rounded(let r, _, _): r; case .path(let p): p.boundingBoxOfPath } }
+}
+/// What something is filled with.
+public enum Ink {
+    public typealias Stop = (color: CGColor, at: CGFloat)
+    case color(CGColor)
+    case linear([Stop], CGPoint, CGPoint, before: Bool = true, after: Bool = true, CGAffineTransform = .identity)
+    case radial([Stop], CGPoint, CGFloat, CGPoint, CGFloat, before: Bool = true, after: Bool = true, CGAffineTransform = .identity)
+    /// Around a point, from an angle on in radians, clockwise from the right.
+    case angular([Stop], CGPoint, CGFloat, CGAffineTransform = .identity)
+    /// A picture that repeats, from its px to the space of the shape.
+    case tiles(CGImage, CGAffineTransform)
+}
+public enum ListFilter {
+    case blur(CGFloat), colors([CGFloat]), shadow(CGSize, CGFloat, CGColor), luminance, tone(ListTone)
+    public static func saturation(_ s: CGFloat) -> ListFilter {
+        let (r, g, b): (CGFloat, CGFloat, CGFloat) = (0.2126, 0.7152, 0.0722), t = 1 - s
+        return .colors([r * t + s, g * t, b * t, 0, 0, r * t, g * t + s, b * t, 0, 0, r * t, g * t, b * t + s, 0, 0, 0, 0, 0, 1, 0])
+    }
+}
+/// What a material makes of a colour: how light it is goes through a curve (four numbers, for 1 and its powers), what is colourful stays so by `chroma`, and `add` goes on top.
+public struct ListTone {
+    public var chroma: CGFloat, curve: [CGFloat], add: [CGFloat]
+    public init(_ chroma: CGFloat, _ curve: [CGFloat], add: [CGFloat] = [0, 0, 0]) { (self.chroma, self.curve, self.add) = (chroma, curve, add) }
+}
+/// Glass: two blurs and the part of the second one, the tone (with `soft`, a strong colour counts less than a pale one), how far
+/// from the edge it bends what is below and how much, the light on its edges (a line and a glow), how dark the hair around it is (at the sides, and above and below), and whether what lies next to it
+/// shows in it too.
+public struct ListGlass {
+    public var wide: CGFloat, narrow: CGFloat, share: CGFloat, tone: ListTone, soft: CGFloat = 0, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat, glow: CGFloat, side: CGFloat, cap: CGFloat, open = false
+    public init(wide: CGFloat, narrow: CGFloat, share: CGFloat, tone: ListTone, line: CGFloat, glow: CGFloat, side: CGFloat, cap: CGFloat) { (self.wide, self.narrow, self.share, self.tone, self.line, self.glow, self.side, self.cap) = (wide, narrow, share, tone, line, glow, side, cap) }
+}
+/// A line drawn along a shape.
+public struct ListLine {
+    public var width: CGFloat, cap = CGLineCap.butt, join = CGLineJoin.miter, miter: CGFloat = 10, dash: [CGFloat] = [], phase: CGFloat = 0
+    public init(_ width: CGFloat, cap: CGLineCap = .butt, join: CGLineJoin = .miter, miter: CGFloat = 10, dash: [CGFloat] = [], phase: CGFloat = 0) { (self.width, self.cap, self.join, self.miter, self.dash, self.phase) = (width, cap, join, miter, dash, phase) }
+}
+/// A font as a list names it. CoreText's are.
+public protocol ListFont: AnyObject {
+    /// The same for fonts that are the same but for their size.
+    var listName: String { get }
+    /// 0 a file, 1 the system's, 2 with one width, 3 rounded, 4 with serifs.
+    var listKind: UInt32 { get }
+    var listWeight: CGFloat { get }
+    var listSlant: CGFloat { get }
+    var listAxes: [(tag: UInt32, value: CGFloat)] { get }
+    var listFile: [UInt8] { get }
+}
+/// What stands for one place of the caret or more: a letter with its accents, an emoji.
+public struct ListLetter { public var text: String, x: CGFloat, y: CGFloat, advance: CGFloat; public init(_ text: String, x: CGFloat, y: CGFloat, advance: CGFloat) { (self.text, self.x, self.y, self.advance) = (text, x, y, advance) } }
+
+public final class DisplayList: @unchecked Sendable {
+    fileprivate(set) var words: [UInt32] = []
+    /// The fonts and pictures it names, for whoever paints it to bring along.
+    fileprivate(set) var fonts: [UInt32: any ListFont] = [:], images: [UInt32: CGImage] = [:]
+    private var open = 0
+    public init() {}
+    public var isEmpty: Bool { words.isEmpty }
+
+    private func one(_ x: CGFloat) { let f = Float(x); words.append((f.isFinite ? min(max(f, -4e6), 4e6) : 0).bitPattern) }
+    private func put(_ all: CGFloat...) { for x in all { one(x) } }
+    private func put(_ r: CGRect) { put(r.origin.x, r.origin.y, r.size.width, r.size.height) }
+    private func put(_ t: CGAffineTransform) { put(t.a, t.b, t.c, t.d, t.tx, t.ty) }
+    private func put(_ c: CGColor) { let (r, g, b, a) = c.rgba; put(r, g, b, a) }
+    private func put(_ rule: CGPathFillRule) { words.append(rule == .evenOdd ? 1 : 0) }
+    private func put(_ blend: CGBlendMode) { if blend == .plusDarker { unready("the blend mode plusDarker") }; words.append(UInt32(blend.rawValue)) }
+    private func put(_ bytes: [UInt8]) {
+        var i = 0
+        words.reserveCapacity(words.count + bytes.count / 4 + 1)
+        while i + 4 <= bytes.count { words.append(UInt32(bytes[i]) | UInt32(bytes[i + 1]) << 8 | UInt32(bytes[i + 2]) << 16 | UInt32(bytes[i + 3]) << 24); i += 4 }
+        if i < bytes.count { var w: UInt32 = 0; for k in i..<bytes.count { w |= UInt32(bytes[k]) << UInt32(8 * (k - i)) }; words.append(w) }
+    }
+    private func put(_ s: Outline) {
+        switch s {
+        case .rect(let r): words.append(0); put(r)
+        case .rounded(let r, let radii, let smooth): words.append(1); put(r); for x in radii { put(x) }; words.append(smooth ? 1 : 0)
+        case .ellipse(let r): words.append(2); put(r)
+        case .path(let p):
+            var kinds: [UInt8] = [], points: [CGPoint] = []
+            // A curve or a line that nothing begins starts where the last one ended.
+            var fresh = true, start = CGPoint.zero
+            for step in p.steps {
+                if fresh { if case .move = step {} else if case .close = step { continue } else { kinds.append(0); points.append(start) }; fresh = false }
+                switch step {
+                case .move(let p): kinds.append(0); points.append(p); start = p
+                case .line(let p): kinds.append(1); points.append(p)
+                case .quad(let p, let c): kinds.append(2); points += [c, p]
+                case .curve(let a, let b, let p): kinds.append(3); points += [a, b, p]
+                case .close: kinds.append(4); fresh = true
+                }
+            }
+            words += [3, UInt32(kinds.count), UInt32(points.count)]
+            put(kinds)
+            for p in points { put(p.x, p.y) }
+        }
+    }
+    private func put(_ ink: Ink, _ smooth: Bool) {
+        let kind = words.count
+        defer { if !smooth { words[kind] |= 0x100 } }
+        func rest(_ stops: [Ink.Stop], _ before: Bool, _ after: Bool, _ t: CGAffineTransform) {
+            put(t)
+            words += [(before ? 1 : 0) | (after ? 2 : 0), UInt32(stops.count)]
+            for s in stops { put(s.at); put(s.color) }
+        }
+        switch ink {
+        case .color(let c): words.append(0); put(c)
+        case .linear(let stops, let a, let b, let before, let after, let t): words.append(1); put(a.x, a.y, b.x, b.y); rest(stops, before, after, t)
+        case .radial(let stops, let a, let r, let b, let s, let before, let after, let t): words.append(2); put(a.x, a.y, r); put(b.x, b.y, s); rest(stops, before, after, t)
+        case .angular(let stops, let c, let from, let t): words.append(3); put(c.x, c.y, from); rest(stops, true, true, t)
+        case .tiles(let image, let t): words += [4, name(image), 2]; put(t)
+        }
+    }
+    private func put(_ all: [ListFilter]) {
+        words.append(UInt32(all.count))
+        for one in all {
+            switch one {
+            case .blur(let s): words.append(0); put(s)
+            case .colors(let m): words.append(1); for x in m { put(x) }
+            case .shadow(let by, let s, let c): words.append(2); put(by.width, by.height, s); put(c)
+            case .luminance: words.append(3)
+            case .tone(let t): words.append(4); put(t)
+            }
+        }
+    }
+    private func put(_ t: ListTone) { put(t.chroma); for x in t.curve { put(x) }; for x in t.add { put(x) } }
+    private func op(_ code: UInt32, _ body: () -> Void) {
+        words += [code, 0]
+        let from = words.count
+        body()
+        words[from - 1] = UInt32(words.count - from)
+    }
+    private func name(_ image: CGImage) -> UInt32 { let id = image.listNumber; images[id] = image; return id }
+
+    public func save() { open += 1; op(1) {} }
+    public func restore() { open -= 1; op(2) {} }
+    public func transform(_ t: CGAffineTransform) { if !t.isIdentity { op(3) { put(t) } } }
+    public func clip(_ s: Outline, _ rule: CGPathFillRule = .winding) { op(4) { put(rule); put(s) } }
+    /// What follows until `restore` is drawn by itself, and laid down as a whole.
+    public func layer(opacity: CGFloat = 1, blend: CGBlendMode = .normal, bounds: CGRect? = nil, filters: [ListFilter] = []) { open += 1; op(5) { put(blend); put(opacity); words.append(bounds == nil ? 0 : 1); if let bounds { put(bounds) }; put(filters) } }
+    /// What follows until `restore` is drawn on a picture with these bounds, and that is laid down through a matrix of three rows.
+    public func turned(_ bounds: CGRect, _ m: [CGFloat]) { open += 1; op(6) { put(bounds); for x in m { put(x) } } }
+    public func backdrop(_ filters: [ListFilter], in s: Outline, _ rule: CGPathFillRule = .winding) { op(7) { put(filters); put(rule); put(s) } }
+    public func glass(_ g: ListGlass, in s: Outline) { op(14) { put(g.wide, g.narrow, g.share, g.tone.chroma, g.soft); for x in g.tone.curve + g.tone.add { put(x) }; put(g.reach, g.bend, g.line, g.glow, g.side, g.cap); words.append(g.open ? 1 : 0); put(s) } }
+    public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }
+    public func stroke(_ s: Outline, _ ink: Ink, _ line: ListLine, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) {
+        guard line.width > 0 else { return }
+        op(9) {
+            put(line.width, line.miter)
+            words += [UInt32(line.cap.rawValue), UInt32(line.join.rawValue)]
+            put(line.phase)
+            words.append(UInt32(line.dash.count))
+            for x in line.dash { put(x) }
+            put(blend); put(opacity); put(ink, smooth); put(s)
+        }
+    }
+    /// `hollow` leaves out what lies under the shape.
+    public func shadow(_ s: Outline, _ by: CGSize, sigma: CGFloat, _ c: CGColor, hollow: Bool = false, rule: CGPathFillRule = .winding) { op(10) { put(by.width, by.height, sigma); put(c); words.append(hollow ? 1 : 0); put(rule); put(s) } }
+    /// `from` counts in px of the image. With a `tint` only the image's opacity counts.
+    public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, quality: CGInterpolationQuality = .default, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil) {
+        let from = from ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        guard !from.isEmpty, !to.isEmpty else { return }
+        op(11) {
+            words.append(name(image)); put(from); put(to)
+            words.append(quality == .none ? 0 : quality == .low ? 1 : 2)
+            put(blend); put(opacity)
+            words.append(tint == nil ? 0 : 1)
+            if let tint { put(tint) }
+        }
+    }
+    public func letters(_ font: any ListFont, size: CGFloat, _ all: [ListLetter], _ ink: Ink, line: CGFloat? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1) {
+        let all = all.filter { !$0.text.isEmpty }
+        guard !all.isEmpty else { return }
+        op(12) {
+            words.append(number(font)); put(size)
+            words.append((font.listKind == 0 ? 0 : 1) | (line == nil ? 0 : 2))
+            if let line { put(line) }
+            put(blend); put(opacity); put(ink, true)
+            words.append(UInt32(all.count))
+            var text: [UInt8] = []
+            for one in all { let bytes = Array(one.text.utf8); words.append(UInt32(bytes.count)); put(one.x, one.y, one.advance); text += bytes }
+            put(text)
+        }
+    }
+    public func glyphs(_ font: any ListFont, size: CGFloat, _ all: [(CGGlyph, CGPoint)], _ ink: Ink, blend: CGBlendMode = .normal, opacity: CGFloat = 1) {
+        guard !all.isEmpty else { return }
+        op(13) { words.append(number(font)); put(size); put(blend); put(opacity); put(ink, true); words.append(UInt32(all.count)); for (g, p) in all { words.append(UInt32(g)); put(p.x, p.y) } }
+    }
+    private func number(_ font: any ListFont) -> UInt32 { let id = Painter.number(font.listName); fonts[id] = font; return id }
+    /// Another list, painted here.
+    public func append(_ other: DisplayList) {
+        if other.open != 0 { unready("a part of a drawing that doesn't end") }
+        save()
+        words += other.words
+        fonts.merge(other.fonts) { a, _ in a }
+        images.merge(other.images) { a, _ in a }
+        restore()
+    }
+
+    /// One of two lists, by how bright it is there before either is painted: the painter alone knows.
+    public func byLight(in r: CGRect, over limit: CGFloat, _ bright: DisplayList, else dark: DisplayList) {
+        op(15) { put(r); put(limit); words.append(0) }
+        let first = words.count
+        append(bright)
+        op(16) { words.append(0) }
+        let second = words.count
+        words[first - 1] = UInt32(second - first)
+        append(dark)
+        words[second - 1] = UInt32(words.count - second)
+    }
+
+    /// The shapes of glyphs of a font that has a file, y up.
+    public static func outlines(_ font: any ListFont, size: CGFloat, _ glyphs: [CGGlyph]) -> [CGPath] {
+        let list = DisplayList(), id = list.number(font)
+        // The painter gets to know fonts with lists.
+        _ = Painter.paint(list, 1, 1, 1, false)
+        var problem = ""
+        let ask = Painter.four(id) + Painter.four(Float(size).bitPattern) + glyphs.flatMap { Painter.four(UInt32($0)) }
+        guard let a = Painter.ask(.outlines, ask, problem: &problem) else { unready("the shapes of glyphs: \(problem)") }
+        var at = 0
+        func word() -> UInt32 { at += 4; return Painter.number(a, at - 4) }
+        func point() -> CGPoint { let x = CGFloat(Float(bitPattern: word())); return CGPoint(x: x, y: CGFloat(Float(bitPattern: word()))) }
+        return glyphs.map { _ in
+            let p = CGMutablePath(), end = Int(word()) * 4 + at
+            while at < end {
+                switch word() {
+                case 0: p.move(to: point())
+                case 1: p.addLine(to: point())
+                case 2: let c = point(); p.addQuadCurve(to: point(), control: c)
+                case 3: let c = point(), d = point(); p.addCurve(to: point(), control1: c, control2: d)
+                default: p.closeSubpath()
+                }
+            }
+            return p
+        }
+    }
+
+    // MARK: To pixels
+
+    /// The bytes for `width` by `height` px.
+    func bytes(_ width: Int, _ height: Int, scale: CGFloat, opaque: Bool, bringing: ([UInt32: any ListFont], [UInt32: CGImage]), forgetting: [UInt32]) -> [UInt8] {
+        if open != 0 { unready("a drawing that doesn't end") }
+        let whole = DisplayList()
+        whole.words = [0x4C53_4F49, 1, UInt32(width), UInt32(height), Float(scale).bitPattern, opaque ? 1 : 0]
+        for id in forgetting { whole.op(22) { whole.words += [1, id] } }
+        for (id, f) in bringing.0 {
+            whole.op(20) {
+                whole.words += [id, f.listKind]
+                whole.put(f.listWeight, f.listSlant)
+                whole.words.append(UInt32(f.listAxes.count))
+                for a in f.listAxes { whole.words.append(a.tag); whole.put(a.value) }
+                let file = f.listFile
+                whole.words.append(UInt32(file.count))
+                whole.put(file)
+            }
+        }
+        for (id, i) in bringing.1 {
+            whole.op(21) {
+                if let file = i.encoded { whole.words += [id, 0, 0, 0, UInt32(file.count)]; whole.put([UInt8](file)) }
+                else { let px = i.pixels; whole.words += [id, 1, UInt32(i.width), UInt32(i.height), UInt32(px.count)]; whole.put(px) }
+            }
+        }
+        var out: [UInt8] = []
+        out.reserveCapacity((whole.words.count + words.count) * 4)
+        for all in [whole.words, words] { for w in all { out.append(UInt8(truncatingIfNeeded: w)); out.append(UInt8(truncatingIfNeeded: w >> 8)); out.append(UInt8(truncatingIfNeeded: w >> 16)); out.append(UInt8(truncatingIfNeeded: w >> 24)) } }
+        return out
+    }
+    /// Painted, as R G B A multiplied by the opacity.
+    public func image(width: Int, height: Int, scale: CGFloat, opaque: Bool = false) -> CGImage {
+        let px = Painter.paint(self, width, height, scale, opaque)
+        return CGImage(rgba: px, width: width, height: height)
+    }
+}

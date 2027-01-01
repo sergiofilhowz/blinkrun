@@ -1380,6 +1380,15 @@ pub fn (w: mut Program)->check(decl: u32) {
             w->end_body()
         }
         Dk.Subscript, Dk.Var => w->check_accessors(decl)
+        Dk.Case => {
+            // `case line(width: Double = 1)`
+            if d.node != 0 && (d.flags & D_SYNTHETIC) == 0 && w.node(d.node).b != 0 {
+                w->type_of(decl)
+                w->begin_body(decl)
+                w->check_defaults(decl)
+                w->end_body()
+            }
+        }
         _ => {}
     }
 }

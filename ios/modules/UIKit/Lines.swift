@@ -19,6 +19,8 @@ import CoreGraphics
         }
     }
     public private(set) var lines: [Line] = [], truncated = false, size = CGSize.zero
+    /// How wide it is with the spaces that lines were broken at.
+    public private(set) var wide: CGFloat = 0
     /// Where each UTF-16 unit starts, from the start of its line; and one more, for the end.
     public private(set) var pens: [CGFloat] = []
     public private(set) var advances: [CGFloat]
@@ -29,18 +31,23 @@ import CoreGraphics
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat)] = [], end = 0
         for r in runs { end += r.count; fonts.append((end, max(r.font.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(r.font.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), r.font.leadingOfFile)) }
-        var at = 0, top: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true
+        var at = 0, top: CGFloat = 0, gap: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true
         func close(_ from: Int, _ to: Int, _ width: CGFloat, _ indent: CGFloat, last: Bool) {
+            var blank = to, more = width
+            if !last { while blank > from, units[blank - 1] == 0x20 { blank -= 1; more += advances[blank] } }
+            wide = max(wide, min(way.width, indent + more))
             while run < fonts.count - 1, fonts[run].end <= from { run += 1 }
             var (up, down, lead): (CGFloat, CGFloat, CGFloat) = (0, 0, 0), i = run
             while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); if fonts[i].end >= to { break }; i += 1 }
-            var h = up + down + lead
+            var h = up + down
             if way.multiple > 0 { h *= way.multiple }
             if way.least > 0 { h = max(h, way.least) }
             if way.most > 0 { h = min(h, way.most) }
             if fresh, from > 0 { top += way.before }
             lines.append(Line(range: from..<to, x: indent, top: top, height: h, ascent: up, descent: down, width: width))
-            top += h + way.spacing + (last ? way.after : 0)
+            // What a paragraph says is between its lines takes the place of what the font does.
+            gap = max(lead, way.spacing) + (last ? way.after : 0)
+            top += h + gap
             widest = max(widest, indent + width)
         }
         let n = units.count
@@ -82,11 +89,13 @@ import CoreGraphics
             close(at, n, seen, indent, last: true)
             break
         }
-        size = CGSize(width: widest, height: max(0, top - way.spacing - way.after))
+        size = CGSize(width: widest, height: max(0, top - gap))
         let whole = way.width.isFinite ? way.width : widest
         if way.alignment == .center || way.alignment == .right { for i in lines.indices { lines[i].x += (whole - lines[i].x - lines[i].width) / (way.alignment == .center ? 2 : 1) } }
     }
 
+    /// The same lines, each put in a width: 0 at its start, 0.5 in the middle, 1 at its end.
+    public func aligned(_ width: CGFloat, _ at: CGFloat) -> Self { var l = self; if at > 0 { for i in l.lines.indices { l.lines[i].x = (width - l.lines[i].width) * at } }; return l }
     fileprivate func lean(to end: Int) -> Self {
         var l = self
         (l.pens, l.advances) = ([], [])
@@ -109,7 +118,7 @@ import CoreGraphics
     static func advances(_ units: [UInt16], _ runs: [Run]) -> [CGFloat] {
         var out = [CGFloat](repeating: 0, count: units.count), at = 0, joined = false, flag = false
         for run in runs {
-            let end = min(units.count, at + run.count), kerned = run.room == nil && run.font.file != nil
+            let end = min(units.count, at + run.count), kerned = run.room == nil
             var last: Int?
             while at < end {
                 let c = units[at]
@@ -151,7 +160,7 @@ extension NSAttributedString {
             var r = NSRange()
             let a = attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
             let room = (a[.attachment] as? NSTextAttachment).map { $0.attachmentBounds(for: nil, proposedLineFragment: CGRect(x: 0, y: 0, width: width.isFinite ? width : 1e7, height: 0), glyphPosition: .zero, characterIndex: at) }
-            runs.append(.init(count: end - at, font: a[.font] as? CTFont ?? usual, kern: (a[.kern] as? NSNumber).map { CGFloat($0.doubleValue) } ?? a[.kern] as? CGFloat ?? 0, lift: (a[.baselineOffset] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0, room: room))
+            runs.append(.init(count: end - at, font: a[.font] as? CTFont ?? usual, kern: CGFloat(number(a[.kern]) ?? 0), lift: CGFloat(number(a[.baselineOffset]) ?? 0), room: room))
             at = end
         }
         if runs.isEmpty { runs = [.init(count: 0, font: usual)] }

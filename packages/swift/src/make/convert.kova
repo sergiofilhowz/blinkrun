@@ -477,6 +477,10 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
     }
     let inner: u32 = m.w.unwrapped(from)
     let wanted: u32 = m.w.unwrapped(to)
+    if inner != 0 && m.kind_of(to) == lang::Kd.Any && m->holds(from, to) {
+        // The optional itself is one of those, whatever is in it.
+        return m->some(m->convert(v, to))
+    }
     if inner != 0 {
         // Nothing in it is a `nil` of what is asked for, where that can be one.
         let kept: Val = m->steady(v)

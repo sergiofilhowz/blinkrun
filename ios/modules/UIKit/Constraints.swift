@@ -72,6 +72,14 @@ extension UIView {
     public var centerYAnchor: NSLayoutYAxisAnchor { .init(self, .centerY) }
     public var widthAnchor: NSLayoutDimension { .init(self, .width) }
     public var heightAnchor: NSLayoutDimension { .init(self, .height) }
+    /// What the keyboard covers, or the end of what is safe when there is none.
+    public var keyboardLayoutGuide: UILayoutGuide {
+        UILayoutGuide(self) { v in
+            var y = v.bounds.maxY - v.safeAreaInsets.bottom
+            if let w = v.window { y = min(y, v.convert(CGPoint(x: 0, y: Keyboard.top(in: w)), from: w).y) }
+            return CGRect(x: v.bounds.minX, y: y, width: v.bounds.width, height: max(0, v.bounds.maxY - y))
+        }
+    }
     public var safeAreaLayoutGuide: UILayoutGuide { UILayoutGuide(self) { $0.bounds.inset(by: $0.safeAreaInsets) } }
     public var layoutMarginsGuide: UILayoutGuide { UILayoutGuide(self) { $0.bounds.inset(by: $0.layoutMargins) } }
     public var readableContentGuide: UILayoutGuide { layoutMarginsGuide }

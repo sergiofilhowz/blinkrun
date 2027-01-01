@@ -1,0 +1,203 @@
+import c
+import gfx
+import gfx::raster
+import gfx::sfnt
+import std
+import std::math
+import std::ptr
+
+// The fonts of the lists. Letters are drawn as shapes: an iPhone has two or three px for each point
+// and fits nothing to them, so a letter is the same shape wherever it stands.
+
+const SANS: usize = 0
+const MONO: usize = 1
+// Outlines are kept at this size, which is large enough for `gfx` to leave them as they are.
+const KEPT_SIZE: f32 = 1024.0
+// San Francisco's capitals are 1443/2048 of the size high and Inter's 1490/2048, its small letters
+// 1078 and 1118: with this Inter's are as high.
+const SANS_SHRINK: f32 = 0.9685
+const MONO_SHRINK: f32 = 0.9925
+const FAMILIES: [2]String = ["sans", "mono"]
+// Where the shapes for small and for large letters are on Inter's axis.
+const SMALL: f32 = 14.0
+const LARGE: f32 = 32.0
+const OPTICAL_SIZE: u32 = 0x6F70737A
+
+enum FontKind implements std::Equality {
+    // Its glyphs are at the places its own file gives them.
+    File,
+    // One of ours stands in for the system's, whose letters are as wide as the list says.
+    Stand {
+        family: usize,
+        shrink: f32,
+        // Whether its shapes change with the size.
+        optical: bool,
+    },
+}
+
+struct ListFont {
+    kind: FontKind,
+    // Of a file.
+    set: gfx::FontSet,
+    weight: f32,
+    // Its tangent.
+    slant: f32,
+}
+
+struct LetterKey implements std::Equality, std::Hash {
+    set: gfx::FontSet,
+    text: String,
+}
+
+// A cluster ready to be drawn: shapes at KEPT_SIZE with the pen at 0, or an emoji.
+struct Letter {
+    path: raster::Path,
+    advance: f32,
+    pictures: bool,
+}
+
+struct Fonts {
+    system: gfx::FontSystem,
+    scope: u32,
+    families: u32,
+    known: Map<u32, ListFont>,
+    letters: Map<LetterKey, Letter>,
+}
+
+#c(never_blocks)
+fn own_font(which: usize) List<u8> {
+    var length: usize = 0
+    let at: ?Ptr<u8> = c::ios_font(u32(which), mut length)
+    if at == null {
+        return List<u8>.new()
+    }
+    return ptr::read_bytes(at, length)
+}
+
+// `folders` have the fonts of the machine, for what ours lack: emoji, Chinese, Arabic and so on.
+fn Fonts.open(folders: []String, io: std::Io) Fonts!std::IoError {
+    var system: gfx::FontSystem = try gfx::FontSystem.open(folders, io)
+    system->set_dense(true)
+    let scope: u32 = system->add_scope()
+    var fonts = Fonts{
+        system: own system,
+        scope: scope,
+        families: 0,
+        known: Map<u32, ListFont>.new(),
+        letters: Map<LetterKey, Letter>.new(),
+    }
+    fonts->declare(FAMILIES[SANS], own_font(SANS))
+    fonts->declare(FAMILIES[MONO], own_font(MONO))
+    return fonts
+}
+
+fn (f: mut Fonts)->declare(family: String, file: own List<u8>) bool {
+    let face: ?u32 = f.system->add_face(own file)
+    if face == null {
+        return false
+    }
+    f.system->declare(
+        f.scope,
+        gfx::WebFace{
+            family: family.clone(),
+            weight_from: 1.0,
+            weight_to: 1000.0,
+            italic: false,
+            stretch_from: 100.0,
+            stretch_to: 100.0,
+            ranges: List<u32>.new(),
+            face: face,
+        },
+    )
+    return true
+}
+
+fn (f: mut Fonts)->add(r: mut Reader) !ListError {
+    let id: u32 = r->word()
+    let kind: u32 = r->word()
+    let weight: f32 = math::clamp(r->number(), 1.0, 1000.0)
+    let slant: f32 = r->number()
+    var wishes = List<sfnt::AxisValue>.new()
+    for _ in 0..<r->count(2) {
+        let tag: u32 = r->word()
+        wishes->push(sfnt::AxisValue{ tag: tag, value: r->number() })
+    }
+    let length: usize = usize(r->word())
+    let file: List<u8> = r->bytes(length)
+    if r.bad {
+        return
+    }
+    var font = ListFont{ kind: FontKind.File, set: 0, weight: weight, slant: slant }
+    match kind {
+        0 => {
+            f.families += 1
+            let family: String = "file ${f.families}"
+            if !f->declare(family, own file) {
+                return ListError.Unreadable{ what: "font", id: id }
+            }
+            font.set = f->select(family, weight, wishes)
+        }
+        1, 3 => font.kind = FontKind.Stand{ family: SANS, shrink: SANS_SHRINK, optical: true }
+        2 => font.kind = FontKind.Stand{ family: MONO, shrink: MONO_SHRINK, optical: false }
+        _ => return ListError.Unknown{ what: "kind of font", code: kind }
+    }
+    f.known->put(id, font)
+}
+
+fn (f: mut Fonts)->select(family: String, weight: f32, wishes: []sfnt::AxisValue) gfx::FontSet {
+    return f.system->select_in(
+        f.scope,
+        [family, "Noto Color Emoji", "Noto Sans", "sans-serif"],
+        weight,
+        false,
+        100.0,
+        "",
+        wishes,
+        true,
+    )
+}
+
+// What to shape text of a size with.
+fn (f: mut Fonts)->set_for(font: ListFont, size: f32) gfx::FontSet {
+    let kind: FontKind = font.kind
+    match kind {
+        FontKind.File => return font.set
+        FontKind.Stand => {
+            if !kind.optical {
+                return f->select(FAMILIES[kind.family], font.weight, [])
+            }
+            let at: f32 = math::round(math::clamp(size, SMALL, LARGE))
+            return f->select(
+                FAMILIES[kind.family],
+                font.weight,
+                [sfnt::AxisValue{ tag: OPTICAL_SIZE, value: at }],
+            )
+        }
+    }
+}
+
+fn (f: mut Fonts)->letter(set: gfx::FontSet, text: String) Letter in f {
+    let key = LetterKey{ set: set, text: text.clone() }
+    if f.letters.get(key) == null {
+        var runs = List<gfx::GlyphRun>.new()
+        f.system->shape(set, KEPT_SIZE, text, gfx::TextOptions{ .. }, mut runs)
+        var letter = Letter{ path: raster::Path.new(), advance: 0.0, pictures: false }
+        for run in runs {
+            if f.system.has_pictures(run.font) {
+                letter.pictures = true
+            } else {
+                letter.path->add_path(
+                    f.system->run_path(run, 0.0, 0.0),
+                    raster::Matrix.translation(letter.advance, 0.0),
+                )
+            }
+            letter.advance += run.advance
+        }
+        f.letters->put(key.clone(), own letter)
+    }
+    let found: ?Letter = f.letters.get(key)
+    if found == null {
+        panic("a letter that was kept is gone")
+    }
+    return found
+}

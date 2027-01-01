@@ -91,6 +91,25 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
             }
         }
     }
+    // What a function that it calls declares is that function's own, also where one inside of it
+    // names it.
+    var k: usize = 0
+    for k < out.len() {
+        let n: lang::Node = m.w.node(m.w.decl(out[k]).node)
+        var own_one = false
+        for j in 1..<parts.len() {
+            let p: lang::Node = m.w.node(parts[j])
+            let around: bool = p.at <= whole.at && p.end >= whole.end
+            if !around && p.kind == lang::Nk.Function && n.at >= p.at && n.end <= p.end {
+                own_one = true
+            }
+        }
+        if own_one {
+            out->remove_at(k)
+        } else {
+            k += 1
+        }
+    }
     let at: u32 = m->keep_list(out)
     m.seen->put(node, at)
     return at

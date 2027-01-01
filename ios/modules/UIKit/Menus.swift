@@ -1,0 +1,497 @@
+@_spi(Modules) import QuartzCore
+import CoreGraphics
+
+// Menus: out of a button, after a long press on something, and the one of a selection, whose parts are next to one another.
+// Each is over all else in its window, and there is no more than one.
+
+@_spi(Modules) @MainActor public enum Menus {
+    /// The one that is open.
+    static weak var now: MenuStage?
+    /// Whether a menu is open.
+    public static var isOpen: Bool { now != nil }
+    /// Opens a menu at a part of a view. What was held stays in the light, drawn by `lift` in the view's own places, and the rest of the
+    /// screen gets darker. The rows of a menu that opens upwards begin at the bottom, unless their order is `fixed`.
+    public static func open(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject? = nil, fixed: Bool = false, margin: CGFloat = 16, lift: ((DisplayList, CGFloat) -> Void)? = nil, gone: (() -> Void)? = nil) {
+        guard let w = v.window else { gone?(); return }
+        close()
+        let s = MenuStage(m, v.convert(r, to: w), in: w)
+        if let lift { let zero = v.convert(CGPoint.zero, to: w); s.lift = { list, scale in list.save(); list.transform(CGAffineTransform(translationX: zero.x, y: zero.y)); lift(list, scale); list.restore() } }
+        // What it came out of isn't seen until it is gone.
+        let away = lift == nil && who === v ? v.layer : nil
+        away?.away = true
+        (s.who, s.gone, s.fixed, s.margin) = (who, gone, fixed, margin)
+        now = s
+        w.addSubview(s)
+        s.layoutIfNeeded()
+        s.comes(out: away)
+    }
+    /// The menu of a selection: a row over the point, or under it where there is no room.
+    static func words(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject?, gone: (() -> Void)? = nil) {
+        guard let w = v.window else { gone?(); return }
+        close()
+        let s = MenuStage(m, v.convert(r, to: w), in: w, inRow: true)
+        (s.who, s.gone) = (who, gone)
+        now = s
+        w.addSubview(s)
+        s.layoutIfNeeded()
+    }
+    public static func close() { guard let s = now else { return }; now = nil; s.leaves(); let f = s.gone; s.gone = nil; f?() }
+}
+
+final class MenuStage: UIView {
+    /// What it comes from, in the window.
+    private var from: CGRect
+    private let menu: UIMenu
+    /// Where it is to be, if that doesn't follow from what it comes from.
+    private var corner: CGPoint?
+    private var panels: [MenuPanel] = [], cells: MenuCells?
+    var lift: ((DisplayList, CGFloat) -> Void)? { didSet { setNeedsDisplay(); setNeedsLayout() } }
+    var gone: (() -> Void)?
+    weak var who: AnyObject?
+    var fixed = false, margin: CGFloat = 16
+    /// How far what was held had to move for the menu to have room.
+    private var moved: CGFloat = 0
+    init(_ m: UIMenu, _ from: CGRect, in w: UIWindow, inRow: Bool = false) {
+        (self.from, menu) = (from, m)
+        super.init(frame: w.bounds)
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if inRow { let c = MenuCells(m, self); cells = c; addSubview(c) } else { add(MenuPanel(m, self)) }
+    }
+    required init?(coder: NSCoder) { unready() }
+    /// It grows out of what it comes from like a drop, and back into it. What it came out of isn't seen until then.
+    private weak var source: CALayer?
+    func comes(out of: CALayer?) {
+        source = of
+        if UIView.areAnimationsEnabled, lift == nil { panels.first?.grow(from, goes: false) }
+    }
+    func leaves() {
+        isUserInteractionEnabled = false
+        guard window != nil, UIView.areAnimationsEnabled, lift == nil, cells == nil, let first = panels.first else { source?.away = false; return removeFromSuperview() }
+        for p in panels.dropFirst() { p.removeFromSuperview() }
+        first.put(first.over, under: false)
+        first.grow(from, goes: true)
+        let s = source, back = Growth.back, slow = Frame.time
+        DispatchQueue.main.asyncAfter(deadline: .now() + back[0].at) {
+            guard let s, s.away, Menus.now?.source !== s else { return }
+            s.away = false
+            // It comes to its place from where the drop was.
+            let a = CAKeyframeAnimation(keyPath: "position"), o = CABasicAnimation(keyPath: "opacity"), long = back.last!.at
+            a.values = back.map { CGPoint(x: $0.x, y: $0.y) }
+            a.keyTimes = back.map { NSNumber(value: $0.at / long) }
+            (a.isAdditive, a.duration, a.beginTime, a.fillMode) = (true, long, slow, .both)
+            (o.fromValue, o.toValue, o.duration) = (0.3, 1, 0.05)
+            s.add(a, forKey: "menu position")
+            s.add(o, forKey: "menu opacity")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Growth.leaving.last!.at) { [self] in removeFromSuperview() }
+    }
+    private func add(_ p: MenuPanel) { panels.append(p); addSubview(p); setNeedsLayout() }
+    override func layoutSubviews() { super.layoutSubviews(); place() }
+    override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
+
+    /// What was held is a little larger than it was: ten points, or a part of its size if that is less.
+    private var raised: CGRect {
+        let k = 1 + min(0.15, 10 / max(1, from.width)), w = (from.width * k * 3).rounded(.up) / 3, h = (from.height * k * 3).rounded(.up) / 3
+        return CGRect(x: ((from.midX - w / 2) * 3).rounded() / 3, y: ((from.midY - h / 2) * 3).rounded() / 3, width: w, height: h)
+    }
+    private func place() {
+        let safe = window?.safeAreaInsets ?? .zero, all = CGRect(x: 0, y: safe.top, width: bounds.width, height: min(bounds.maxY - safe.bottom, Keyboard.top(in: window)) - safe.top)
+        if let cells { return cells.place(from, in: all) }
+        guard let first = panels.first else { return }
+        // In the middle of what it comes from; where there is no room for that, along its edge.
+        let most = bounds.width - margin - MenuPanel.wide
+        var x = from.midX - MenuPanel.wide / 2
+        if from.minX == 16 && from.minY == safe.top { x = 43 / 3 } else if x < margin { x = min(most, max(margin, from.minX)) } else if x > most { x = max(margin, min(most, from.maxX - MenuPanel.wide)) }
+        let high = min(first.high, all.height, MenuPanel.most)
+        moved = 0
+        var up = false
+        var y = from.minY
+        if lift != nil {
+            y = raised.maxY + 16
+            if y + high > all.maxY {
+                if raised.minY - 16 - high >= all.minY { y = raised.minY - 16 - high; up = true } else { moved = all.maxY - high - y; y += moved }
+            }
+        } else if let corner {
+            (x, y) = (corner.x, max(all.minY, min(corner.y, all.maxY - high)))
+        } else if y + high > all.maxY { up = true; y = max(all.minY, min(from.maxY, all.maxY) - high) }
+        first.turned = up && !fixed
+        let last = panels.last!
+        first.put(CGRect(x: x, y: y, width: MenuPanel.wide, height: high), under: panels.count > 1)
+        // One inside another opens over the row that leads to it, and those below get smaller.
+        for i in 1..<max(1, panels.count) {
+            let p = panels[i], over = panels[i - 1], row = over.opened.map { over.place(of: $0) } ?? over.frame, h = min(p.high, all.height, MenuPanel.most)
+            let at = max(all.minY, min(all.maxY - h, row.midY - MenuPanel.edge - MenuRow.high / 2 - 5 / 3))
+            p.put(CGRect(x: x + 1 / 3, y: at, width: MenuPanel.wide, height: h), under: p !== last)
+        }
+        setNeedsDisplay()
+    }
+    /// The whole menu takes the place of the row of words. `at`: the arrow.
+    func more(_ at: CGRect) {
+        guard let c = cells else { return }
+        corner = CGPoint(x: max(margin, min(bounds.width - margin - MenuPanel.wide, at.maxX + 9 - MenuPanel.wide)), y: c.frame.minY - 1 / 3)
+        (from, cells) = (at, nil)
+        c.removeFromSuperview()
+        add(MenuPanel(menu, self))
+        layoutIfNeeded()
+        comes(out: nil)
+    }
+    func open(_ m: UIMenu, from row: MenuRow) { panels.last?.opened = row; add(MenuPanel(m, self, inside: true)) }
+    func back() { guard panels.count > 1 else { return Menus.close() }; panels.removeLast().removeFromSuperview(); panels.last?.opened = nil; setNeedsLayout() }
+    /// What was chosen happens once the menu is gone.
+    func choose(_ e: UIMenuElement, _ row: MenuRow?) {
+        if let m = e as? UIMenu, let row { return open(m, from: row) }
+        let stays = (e as? UIAction)?.attributes.contains(.keepsMenuPresented) == true, who = who
+        if !stays { Menus.close() }
+        if let a = e as? UIAction { a.from = who; a.handler(a) }
+        if let c = e as? UICommand, let action = c.action { UIApplication.shared.sendAction(action, to: nil, from: c, for: nil) }
+    }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        guard let lift else { return }
+        list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2)))
+        let r = raised.offsetBy(dx: 0, dy: moved), shape = Outline.rounded(r, 14, smooth: true), k = r.width / max(1, from.width)
+        list.shadow(shape, .zero, sigma: 20, CGColor(gray: 0, alpha: 0.3), hollow: true)
+        list.save()
+        list.clip(shape)
+        list.transform(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX - from.midX * k, ty: r.midY - from.midY * k))
+        lift(list, scale)
+        list.restore()
+    }
+    /// A tap next to all of them sends them away; one on a menu that another covers leads back to it.
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
+        guard let p = t.first?.location(in: self) else { return }
+        if panels.count > 1, panels.dropLast().contains(where: { $0.frame.contains(p) }) { back() } else if panels.last?.frame.contains(p) != true, cells?.frame.contains(p) != true { Menus.close() }
+    }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
+        // The menu of a selection takes no more than its own place: any other finger goes on to where it is, and the menu goes.
+        if let cells { return cells.frame.contains(p) ? super.hitTest(p, with: event) : { Menus.close(); return nil }() }
+        if let last = panels.last, last.frame.contains(p) { return super.hitTest(p, with: event) }
+        return bounds.contains(p) ? self : nil
+    }
+}
+
+/// How a menu grows out of a button and goes back into it, as measured on Apple's: parts of the way at some moments, and evenly between them.
+struct Growth {
+    struct Step { let at: Double, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, bend: CGFloat, glass: CGFloat, ink: CGFloat, blur: CGFloat, size: CGFloat }
+    private static func s(_ at: Double, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ bend: CGFloat, _ glass: CGFloat, _ ink: CGFloat, _ blur: CGFloat, _ size: CGFloat) -> Step { Step(at: at, x: x, y: y, w: w, h: h, bend: bend, glass: glass, ink: ink, blur: blur, size: size) }
+    /// `x` and `y`: how far its middle is, and it goes too far down at first; `w` and `h`: its size;
+    /// `bend`: how much of a drop it still is; then how much there is of the glass and the words, how far these are blurred, and their size.
+    static let coming = [
+        s(0, 0, 0, 0, 0, 1, 0, 0, 4, 1.2), s(0.038, 0.04, 0, 0.013, 0, 1, 0.15, 0, 4, 1.2), s(0.053, 0.067, 0.15, 0.047, 0, 1, 0.25, 0, 4, 1.2), s(0.07, 0.22, 0.44, 0.16, 0.25, 1, 0.35, 0, 4, 1.2),
+        s(0.082, 0.52, 0.92, 0.434, 0.658, 1, 0.45, 0, 4, 1.2), s(0.098, 0.635, 1.1, 0.565, 0.826, 1, 0.5, 0, 4, 1.2), s(0.133, 0.735, 1.23, 0.68, 0.945, 1, 0.7, 0.05, 4, 1.2), s(0.15, 0.818, 1.29, 0.77, 1.017, 1, 0.8, 0.12, 4, 1.2),
+        s(0.167, 0.885, 1.33, 0.843, 1.035, 1, 0.9, 0.25, 3.5, 1.2), s(0.183, 0.933, 1.33, 0.9, 1.035, 1, 0.95, 0.5, 2.5, 1.19), s(0.2, 0.973, 1.31, 0.94, 1.017, 1, 1, 0.7, 1.5, 1.18), s(0.217, 0.996, 1.28, 0.97, 0.995, 0.9, 1, 0.85, 0.7, 1.16),
+        s(0.232, 1.014, 1.23, 0.989, 1, 0.7, 1, 0.95, 0.3, 1.145), s(0.248, 1.024, 1.17, 1.012, 1.005, 0.5, 1, 1, 0, 1.129), s(0.263, 1.027, 1.12, 1.025, 1.005, 0.33, 1, 1, 0, 1.095), s(0.28, 1.027, 1.08, 1.028, 1.005, 0.2, 1, 1, 0, 1.065),
+        s(0.297, 1.027, 1.043, 1.028, 1.005, 0.1, 1, 1, 0, 1.045), s(0.313, 1.024, 1.032, 1.025, 1.005, 0, 1, 1, 0, 1.026), s(0.33, 1.02, 1.006, 1.022, 1.004, 0, 1, 1, 0, 1.012), s(0.363, 1.014, 0.995, 1.014, 1.003, 0, 1, 1, 0, 1.002),
+        s(0.397, 1.006, 0.99, 1.008, 1, 0, 1, 1, 0, 1), s(0.43, 1.003, 0.993, 1.003, 1, 0, 1, 1, 0, 1), s(0.46, 1, 1, 1, 1, 0, 1, 1, 0, 1)]
+    static let leaving = [
+        s(0, 1, 1, 1, 1, 0, 1, 1, 0, 1), s(0.015, 0.99, 1.158, 0.98, 0.995, 0.15, 1, 0.9, 0.5, 1.01), s(0.025, 0.92, 1.283, 0.89, 1.005, 0.4, 0.95, 0.75, 1, 1.03), s(0.038, 0.76, 1.24, 0.667, 0.96, 0.7, 0.9, 0.4, 2, 1.05), s(0.072, 0.58, 1.04, 0.42, 0.75, 1, 0.7, 0, 4, 1.05),
+        s(0.103, 0.5, 0.89, 0.3, 0.64, 1, 0.6, 0, 4, 1.05), s(0.122, 0.415, 0.71, 0.195, 0.565, 1, 0.5, 0, 4, 1.05), s(0.137, 0.35, 0.553, 0.1, 0.47, 1, 0.4, 0, 4, 1.05), s(0.153, 0.27, 0.41, 0.04, 0.39, 1, 0.3, 0, 4, 1.05), s(0.173, 0.17, 0.28, -0.015, 0.31, 1, 0.25, 0, 4, 1.05),
+        s(0.203, 0.035, 0.08, -0.07, 0.15, 1, 0.15, 0, 4, 1.05), s(0.233, 0.02, -0.066, -0.04, 0.01, 1, 0.1, 0, 4, 1.05), s(0.268, 0.005, -0.08, -0.02, 0, 1, 0.05, 0, 4, 1.05), s(0.3, 0, -0.06, 0, 0, 1, 0, 0, 4, 1.05)]
+    /// How far from its place a button is when it is seen again.
+    static let back: [(at: Double, x: CGFloat, y: CGFloat)] = [(0.137, 10, -8.8), (0.173, 8, -8.3), (0.203, 5, -7.5), (0.233, 2.5, -6), (0.268, 1, -4.2), (0.3, 0.3, -3.3), (0.335, 0, -2), (0.37, 0, -1), (0.43, 0, 0)]
+    static func at(_ t: Double, _ all: [Step]) -> Step {
+        guard let i = all.firstIndex(where: { $0.at > t }) else { return all.last! }
+        guard i > 0 else { return all[0] }
+        let a = all[i - 1], b = all[i], k = CGFloat((t - a.at) / (b.at - a.at))
+        func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * k }
+        return s(t, mix(a.x, b.x), mix(a.y, b.y), mix(a.w, b.w), mix(a.h, b.h), mix(a.bend, b.bend), mix(a.glass, b.glass), mix(a.ink, b.ink), mix(a.blur, b.blur), mix(a.size, b.size))
+    }
+}
+/// One menu: rows on a plate of glass.
+final class MenuPanel: UIView {
+    static let wide: CGFloat = 250, most: CGFloat = 520, edge: CGFloat = 10, under: CGFloat = 0.972
+    private enum Part { case row(UIMenuElement), title(String, top: Bool), line, cells([UIMenuElement]), head(String) }
+    private unowned let stage: MenuStage
+    private let room = UIScrollView(), marked: Bool
+    private var parts: [(part: Part, view: UIView?, high: CGFloat)] = [], isUnder = false
+    /// The row that leads to the menu over this one.
+    weak var opened: MenuRow?
+    let high: CGFloat
+    /// Over what it comes from, its rows go up from there: the first is the nearest.
+    var turned = false { didSet { if oldValue != turned { setNeedsLayout() } } }
+    init(_ m: UIMenu, _ s: MenuStage, inside: Bool = false) {
+        stage = s
+        var all: [Part] = []
+        func line() { if let last = all.last { if case .line = last { return }; all.append(.line) } }
+        func gather(_ m: UIMenu) {
+            for e in m.children {
+                guard let one = e as? UIMenu, one.options.contains(.displayInline) else { if !e.isGone { all.append(.row(e)) }; continue }
+                if one.children.allSatisfy(\.isGone) { continue }
+                line()
+                if !one.title.isEmpty { all.append(.title(one.title, top: false)) }
+                if one.preferredElementSize == .small || one.preferredElementSize == .medium { all.append(.cells(one.children.filter { !$0.isGone })) } else { gather(one) }
+                line()
+            }
+        }
+        if inside { all = [.head(m.title), .line] } else if !m.title.isEmpty { all = [.title(m.title, top: true)] }
+        gather(m)
+        if case .line? = all.last { all.removeLast() }
+        marked = all.contains { if case .row(let e) = $0 { return e.isOn }; return false }
+        var y = 2 * Self.edge, isHead = false
+        for p in all {
+            let v: UIView?, h: CGFloat
+            switch p {
+            case .row(let e): let r = MenuRow(e, s, marked: marked); (v, h) = (r, r.fit(Self.wide))
+            case .head(let t): let r = MenuRow(head: t, s); (v, h) = (r, r.fit(Self.wide))
+            case .title(let t, let top): let l = MenuTitle(t, top: top, left: marked ? 43 : 28); (v, h) = (l, l.fit(Self.wide))
+            case .cells(let all): (v, h) = (MenuTiles(all, s), 57)
+            case .line: (v, h) = (nil, isHead ? 20 : 21)
+            }
+            if case .head = p { isHead = true } else { isHead = false }
+            parts.append((p, v, h))
+            y += h
+        }
+        high = y
+        super.init(frame: .zero)
+        room.showsVerticalScrollIndicator = false
+        room.layer.masksToBounds = true
+        addSubview(room)
+        for p in parts { if let v = p.view { room.addSubview(v) } }
+    }
+    required init?(coder: NSCoder) { unready() }
+    /// While it grows or goes: what out of, and whether back into it.
+    private var growth: (swing: Swing, from: CGRect, goes: Bool)?
+    func grow(_ r: CGRect, goes: Bool) {
+        growth = (.menu, r, goes)
+        room.layer.away = true
+        setNeedsDisplay()
+        if !goes { growth!.swing.after { [weak self] in guard let self, growth?.goes == false else { return }; growth = nil; room.layer.away = false; setNeedsDisplay() } }
+    }
+    private func paint(_ g: (swing: Swing, from: CGRect, goes: Bool), into list: DisplayList, dark: Bool, scale: CGFloat) {
+        let s = Growth.at(g.swing.time, g.goes ? Growth.leaving : Growth.coming), r = g.from.offsetBy(dx: -frame.minX, dy: -frame.minY), small = CGSize(width: max(36, r.width / 2), height: min(36, max(24, r.height)))
+        let w = small.width + (bounds.width - small.width) * s.w, h = small.height + (bounds.height - small.height) * s.h
+        let x = r.midX + (bounds.midX - r.midX) * s.x, y = r.midY + (bounds.midY - r.midY) * s.y
+        let drop = CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h), end = min(34, min(w, h) / 2), shape = Outline.rounded(drop, end + (min(w, h) / 2 - end) * s.bend, smooth: true)
+        if s.glass > 0 {
+            list.layer(opacity: s.glass)
+            Looks.glass(into: list, shape, as: .menu, dark: dark)
+            list.restore()
+        }
+        guard s.ink > 0 else { return }
+        list.save()
+        list.clip(shape)
+        list.layer(opacity: s.ink, filters: s.blur > 0 ? [.blur(s.blur)] : [])
+        list.transform(CGAffineTransform(a: s.size, b: 0, c: 0, d: s.size, tx: x - bounds.midX * s.size, ty: y - bounds.midY * s.size))
+        paintLines(into: list, dark: dark)
+        room.layer.writeOwn(into: list, scale: scale)
+        list.restore()
+        list.restore()
+    }
+    /// Where it is when no other covers it.
+    private(set) var over = CGRect.zero
+    /// Puts it there; one that another covers is a little smaller, and pale.
+    func put(_ r: CGRect, under: Bool) {
+        over = r
+        let k = under ? Self.under : 1
+        frame = CGRect(x: r.midX - r.width * k / 2, y: r.minY, width: r.width * k, height: r.height * k)
+        isUnder = under
+        room.transform = .identity
+        room.frame = CGRect(origin: .zero, size: r.size)
+        room.transform = CGAffineTransform(scaleX: k, y: k)
+        room.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        room.alpha = under ? 0.5 : 1
+        (room.layer.cornerRadius, room.layer.cornerCurve) = (min(34, r.height / 2), .continuous)
+        room.isScrollEnabled = high > r.height + 0.5
+        room.contentSize = CGSize(width: r.width, height: high)
+        var y = Self.edge
+        lines = []
+        for p in turned ? parts.reversed() : parts {
+            if let v = p.view { v.frame = CGRect(x: 0, y: y, width: r.width, height: p.high) } else { lines.append(y + 10) }
+            y += p.high
+        }
+        setNeedsDisplay()
+    }
+    private var lines: [CGFloat] = []
+    private let glow = Looks.Glow(0.155, spread: 92)
+    fileprivate func touched(_ p: CGPoint?) { glow.show(p, on: self, min(34, bounds.height / 2)) }
+    /// Where a row is on the stage, when nothing covers it.
+    func place(of row: MenuRow) -> CGRect { stage.convert(row.bounds, from: row) }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let dark = traitCollection.userInterfaceStyle == .dark, r = min(34, bounds.height / 2)
+        if let growth { return paint(growth, into: list, dark: dark, scale: scale) }
+        Looks.glass(into: list, .rounded(bounds, r, smooth: true), as: .menu, dark: dark)
+        paintLines(into: list, dark: dark)
+    }
+    private func paintLines(into list: DisplayList, dark: Bool) {
+        guard !lines.isEmpty else { return }
+        let r = min(34, bounds.height / 2)
+        let k = isUnder ? Self.under : 1, ink = CGColor(gray: dark ? 1 : 0, alpha: 0.08 * (isUnder ? 0.5 : 1))
+        list.save()
+        list.clip(.rounded(bounds, r, smooth: true))
+        list.transform(CGAffineTransform(scaleX: k, y: k))
+        for y in lines { list.fill(.rect(CGRect(x: 24, y: y - room.contentOffset.y, width: Self.wide - 48, height: 1)), .color(ink)) }
+        list.restore()
+    }
+}
+extension UIMenuElement {
+    var flags: Attributes { (self as? UIAction)?.attributes ?? (self as? UICommand)?.attributes ?? [] }
+    var isGone: Bool { flags.contains(.hidden) }
+    var isOff: Bool { flags.contains(.disabled) }
+    var isOn: Bool { mark != .off }
+    var mark: State { (self as? UIAction)?.state ?? (self as? UICommand)?.state ?? .off }
+    var isRed: Bool { flags.contains(.destructive) || (self as? UIMenu)?.options.contains(.destructive) == true }
+}
+extension Looks {
+    /// A symbol with its middle there, as near to a whole pixel as it goes.
+    static func symbol(_ name: String, _ size: CGFloat, _ weight: UIFont.Weight, at p: CGPoint, _ ink: CGColor, into list: DisplayList, scale: CGFloat) {
+        let s = Symbol(name), look = Symbol.Look(size: size, weight: weight.rawValue), z = s.size(look)
+        s.write(into: list, in: CGRect(x: ((p.x - z.width / 2) * scale).rounded() / scale, y: ((p.y - z.height / 2) * scale).rounded() / scale, width: z.width, height: z.height), look: look, .color(ink))
+    }
+    /// Words and pictures in a menu.
+    static func menuInk(_ e: UIMenuElement?, _ t: UITraitCollection) -> CGColor {
+        let dark = t.userInterfaceStyle == .dark
+        if e?.isOff == true { return ink(.tertiaryLabel, t) }
+        if e?.isRed == true { return ink(.systemRed, t) }
+        return CGColor(gray: dark ? 1 : 0, alpha: 0.96)
+    }
+}
+
+/// A row with a mark, a picture, a title and a second line, or the title of a menu inside another, which leads back.
+final class MenuRow: UIControl {
+    static let high: CGFloat = 42, font = UIFont.systemFont(ofSize: 17), small = UIFont.systemFont(ofSize: 13)
+    private unowned let stage: MenuStage
+    private let own: UIMenuElement?, title: String, marked: Bool
+    init(_ e: UIMenuElement, _ s: MenuStage, marked: Bool) {
+        (own, title, stage, self.marked) = (e, e.title, s, marked)
+        super.init(frame: .zero)
+        isEnabled = !e.isOff
+        addAction(UIAction { [weak self] _ in guard let self else { return }; stage.choose(e, self) }, for: .primaryActionTriggered)
+    }
+    init(head: String, _ s: MenuStage) {
+        (own, title, stage, marked) = (nil, head, s, false)
+        super.init(frame: .zero)
+        addAction(UIAction { [weak s] _ in s?.back() }, for: .primaryActionTriggered)
+    }
+    required init?(coder: NSCoder) { unready() }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? {
+        var t: UIAccessibilityTraits = .button
+        if own?.isOn == true { t.insert(.selected) }
+        if !isEnabled { t.insert(.notEnabled) }
+        return (title, own?.subtitle, t)
+    }
+    override var isHighlighted: Bool {
+        didSet {
+            guard oldValue != isHighlighted else { return }
+            setNeedsDisplay()
+            nearest(MenuPanel.self)?.touched(isHighlighted ? at : nil)
+        }
+    }
+    /// Where the finger came down, in the window.
+    private var at = CGPoint.zero
+    override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { at = one.location(in: nil) }; super.touchesBegan(t, with: event) }
+    private var left: CGFloat { marked ? 43 : 28 }
+    private var texts: [(NSAttributedString, TextLines, UIFont)] {
+        let f = own == nil ? UIFont.systemFont(ofSize: 17, weight: .semibold) : Self.font, room = MenuPanel.wide - 28 - left - (own?.image == nil ? 0 : 36) - (own is UIMenu || own == nil ? 26 : 0)
+        var all = [(title, f)]
+        if let s = own?.subtitle, !s.isEmpty { all.append((s, Self.small)) }
+        return all.map { s, f in let a = NSAttributedString(string: s, attributes: [.font: f]); return (a, a.lines(width: room, atMost: 2, font: f), f) }
+    }
+    /// Between a title and the second line there is a little room.
+    private static let gap: CGFloat = 2.667
+    func fit(_ w: CGFloat) -> CGFloat { let t = texts; return max(Self.high, (t.reduce(21.667 + (t.count > 1 ? Self.gap : 0)) { $0 + $1.1.size.height }).rounded()) }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let ink = Looks.menuInk(own, traitCollection), texts = texts, mid = bounds.midY
+        func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        if isHighlighted { list.fill(.rounded(bounds.insetBy(dx: 10, dy: 0), 24, smooth: true), .color(traitCollection.userInterfaceStyle == .dark ? CGColor(gray: 1, alpha: 0.15) : CGColor(gray: 0, alpha: 0.107))) }
+        var x = left
+        if let own, own.isOn { Looks.symbol(own.mark == .mixed ? "minus" : "checkmark", 13.4, .semibold, at: CGPoint(x: 27.667, y: mid + 1 / 6), ink, into: list, scale: scale) }
+        if let i = own?.image {
+            if let n = i.symbolName { Looks.symbol(n, 17, .regular, at: CGPoint(x: x + 12, y: mid), ink, into: list, scale: scale) }
+            else { let s = i.size, k = min(1, 24 / max(s.width, s.height)); i.write(into: list, in: CGRect(x: snap(x + 12 - s.width * k / 2), y: snap(mid - s.height * k / 2), width: s.width * k, height: s.height * k)) }
+            x += 36
+        }
+        var y: CGFloat = 32 / 3
+        for (i, (s, l, f)) in texts.enumerated() {
+            s.write(l, at: CGPoint(x: x, y: y), font: f, color: i == 0 ? ink : Looks.ink(.secondaryLabel, traitCollection), into: list)
+            y += l.size.height + Self.gap
+        }
+        if own is UIMenu { Looks.symbol("chevron.right", 11.4, .heavy, at: CGPoint(x: bounds.maxX - 31, y: mid), ink, into: list, scale: scale) }
+        if own == nil { Looks.symbol("chevron.down", 11.4, .semibold, at: CGPoint(x: bounds.maxX - 31, y: mid), ink, into: list, scale: scale) }
+    }
+}
+/// What a part of a menu is about.
+private final class MenuTitle: UIView {
+    private let own: String, font = UIFont.systemFont(ofSize: 13, weight: .medium), top: Bool, left: CGFloat
+    init(_ s: String, top: Bool, left: CGFloat) { (own, self.top, self.left) = (s, top, left); super.init(frame: .zero); isUserInteractionEnabled = false }
+    required init?(coder: NSCoder) { unready() }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own, nil, [.staticText, .header]) }
+    private var text: (NSAttributedString, TextLines) { let a = NSAttributedString(string: own, attributes: [.font: font]); return (a, a.lines(width: MenuPanel.wide - left - 40, atMost: 2, font: font)) }
+    /// The title of the whole menu has more room over it than that of a part.
+    func fit(_ w: CGFloat) -> CGFloat { text.1.size.height + (top ? 24.667 : 12.667) }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { let (a, l) = text; a.write(l, at: CGPoint(x: left, y: top ? 10 : 5 / 3), font: font, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+}
+/// Several next to one another, a picture over a word.
+private final class MenuTiles: UIView {
+    private let all: [MenuTile]
+    init(_ e: [UIMenuElement], _ s: MenuStage) { all = e.map { MenuTile($0, s) }; super.init(frame: .zero); all.forEach(addSubview) }
+    required init?(coder: NSCoder) { unready() }
+    override func layoutSubviews() { super.layoutSubviews(); let w = (bounds.width - 16) / CGFloat(max(1, all.count)); for (i, v) in all.enumerated() { v.frame = CGRect(x: 8 + CGFloat(i) * w, y: 0, width: w, height: bounds.height) } }
+}
+private final class MenuTile: UIControl {
+    private let own: UIMenuElement
+    init(_ e: UIMenuElement, _ s: MenuStage) { own = e; super.init(frame: .zero); isEnabled = !e.isOff; addAction(UIAction { [weak s] _ in s?.choose(e, nil) }, for: .primaryActionTriggered) }
+    required init?(coder: NSCoder) { unready() }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let ink = Looks.menuInk(own, traitCollection), f = UIFont.systemFont(ofSize: 12, weight: .medium), s = NSAttributedString(string: own.title, attributes: [.font: f]), l = s.lines(width: bounds.width - 8, atMost: 1, font: f)
+        if let n = own.image?.symbolName { Looks.symbol(n, 17, .regular, at: CGPoint(x: bounds.midX, y: 18.167), ink, into: list, scale: scale) }
+        s.write(l, at: CGPoint(x: ((bounds.midX - l.size.width / 2) * scale).rounded() / scale, y: 34.333), font: f, color: ink, into: list)
+    }
+}
+
+/// The menu of a selection: as many of its words as there is room for, and an arrow to all of them where there are more.
+final class MenuCells: UIView {
+    private let all: [MenuCell], arrow = UIControl()
+    private var shown: [MenuCell] = [], round = CGRect.zero
+    init(_ m: UIMenu, _ s: MenuStage) {
+        func flat(_ m: UIMenu) -> [UIMenuElement] { m.children.flatMap { e -> [UIMenuElement] in if let i = e as? UIMenu, i.options.contains(.displayInline) { return flat(i) }; return e.isGone ? [] : [e] } }
+        all = flat(m).map { MenuCell($0, s) }
+        super.init(frame: .zero)
+        all.forEach(addSubview)
+        arrow.accessibilityLabel = "Forward"
+        arrow.addAction(UIAction { [weak self, weak s] _ in if let self, let s { s.more(convert(round, to: s)) } }, for: .primaryActionTriggered)
+    }
+    required init?(coder: NSCoder) { unready() }
+    func place(_ from: CGRect, in room: CGRect) {
+        let most = room.width - 32, high: CGFloat = 44, size: CGFloat = 36
+        func wide(_ n: Int) -> CGFloat { all[0..<n].reduce(8 + (n < all.count ? size - 1 : 0)) { $0 + $1.wide } + CGFloat(max(0, n - 1)) }
+        let n = (1...max(1, all.count)).last { $0 <= all.count && wide($0) <= most } ?? min(1, all.count), w = wide(n)
+        shown = Array(all[0..<n])
+        // Under what is in the upper half of the screen, and over the rest.
+        let over = from.minY - 16 - high, under = from.maxY + 15, up = under + high > room.maxY || from.midY > (superview?.bounds.midY ?? 0) && over >= room.minY
+        let x = max(room.minX + 47 / 3, min(room.maxX - 16 - w, from.midX - w / 2 + 4))
+        frame = CGRect(x: (x * 3).rounded() / 3, y: ((up ? over : under) * 3).rounded() / 3, width: w, height: high)
+        var at: CGFloat = 4
+        for (i, c) in all.enumerated() { c.isHidden = i >= n; if i < n { c.frame = CGRect(x: at, y: 0, width: c.wide, height: high); at += c.wide + 1 } }
+        round = CGRect(x: w - 4 - size, y: 4, width: size, height: size)
+        arrow.frame = round
+        if n < all.count { addSubview(arrow) } else { arrow.removeFromSuperview() }
+        setNeedsDisplay()
+    }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let dark = traitCollection.userInterfaceStyle == .dark
+        Looks.glass(into: list, Looks.capsule(bounds), open: true, dark: dark)
+        for c in shown.dropLast() { list.fill(.rect(CGRect(x: c.frame.maxX, y: 13, width: 1, height: 18)), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.13 : 0.1))) }
+        guard arrow.superview != nil else { return }
+        list.fill(.ellipse(round), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.052 : 0.041)))
+        Looks.symbol("chevron.right", 17, .semibold, at: CGPoint(x: round.midX + 1, y: round.midY), Looks.menuInk(nil, traitCollection), into: list, scale: scale)
+    }
+}
+private final class MenuCell: UIControl {
+    private static let font = UIFont.systemFont(ofSize: 15)
+    private let own: UIMenuElement, text: NSAttributedString, lines: TextLines
+    var wide: CGFloat { (own.title.isEmpty ? 24 : lines.size.width) + 32 }
+    init(_ e: UIMenuElement, _ s: MenuStage) {
+        (own, text) = (e, NSAttributedString(string: e.title, attributes: [.font: Self.font]))
+        lines = text.lines(font: Self.font)
+        super.init(frame: .zero)
+        isEnabled = !e.isOff
+        addAction(UIAction { [weak s] _ in s?.choose(e, nil) }, for: .primaryActionTriggered)
+    }
+    required init?(coder: NSCoder) { unready() }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let ink = Looks.menuInk(own, traitCollection)
+        if own.title.isEmpty, let n = own.image?.symbolName { return Looks.symbol(n, 17, .regular, at: CGPoint(x: bounds.midX, y: bounds.midY), ink, into: list, scale: scale) }
+        text.write(lines, at: CGPoint(x: 16, y: 13), font: Self.font, color: ink, into: list)
+    }
+}

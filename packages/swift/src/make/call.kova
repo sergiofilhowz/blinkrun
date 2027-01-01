@@ -429,6 +429,16 @@ fn (m: mut Maker)->join_fields(r: Request, args: []Val) Val {
 // What a field is kept as, made of the value that the `init` was given for it.
 fn (m: mut Maker)->field_from(f: FieldAt, v: Val, r: Request) Val {
     let d: lang::Decl = m.w.decl(f.decl)
+    if v.type != f.type && m.kind_of(v.type) == lang::Kd.Function {
+        var kept: u32 = f.type
+        if m.kind_of(kept) == lang::Kd.Stored {
+            kept = m.w.types.at(kept).a
+        }
+        if m.w.types.result(v.type) == kept {
+            // `@ViewBuilder let content: V`
+            return m->to_kept(m->call_value(v, List<Val>.new(), r.mark), f.type)
+        }
+    }
     if (d.flags & lang::D_WRAPPED) != 0 && v.type != f.type {
         // `@State var x: Int`, given an `Int`
         return m->wrap_value(f.decl, f.type, r.self_type, v)
@@ -623,9 +633,11 @@ fn (m: mut Maker)->ask_any(
         let one: Val = m->loaded(self)
         word = one.v[0]
         list->push(word)
-    } else if self.form == Vf.Memory && m.is_changing(r.decl, ask) {
-        word = m.c->load(code::AS_64, self.base, self.at + 8)
-        list->push(m->address_of(self))
+    } else if m.is_changing(r.decl, ask) {
+        // The place of it is what it takes, also where it is an object in a name that stays.
+        let at: Val = m->in_memory(self)
+        word = m.c->load(code::AS_64, at.base, at.at + 8)
+        list->push(m->address_of(at))
     } else {
         let one: Val = m->loaded(self)
         word = one.v[1]

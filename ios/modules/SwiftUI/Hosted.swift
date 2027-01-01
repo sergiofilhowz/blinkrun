@@ -95,7 +95,8 @@ extension TextSelection {
 /// A field of one line. SwiftUI makes it of a `UITextField` too.
 final class FieldNode: Node, UITextFieldDelegate_ {
     struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, label: any View, secret: Bool }
-    private let field = UITextField(frame: .zero), of: (Any) -> Given
+    let field = UITextField(frame: .zero)
+    private let of: (Any) -> Given
     private lazy var ear = FieldEar(self)
     private var given: Given!
     init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> Given) {
@@ -111,6 +112,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         dress(field, env)
         field.isSecureTextEntry = given.secret
         field.isEnabled = env.isEnabled
+        field.borderStyle = (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil ? .roundedRect : .none
         let f = env.words
         if !same(field.font, f) { field.font = f; resize() }
         field.placeholder = given.prompt?.words ?? (given.label as? Text)?.words
@@ -129,9 +131,9 @@ final class FieldNode: Node, UITextFieldDelegate_ {
     override func makeBoxes() -> [Box] {
         [HostedBox(field, self) { [weak self] p in
             guard let self else { return .zero }
-            let f = env.words, px = env.displayScale, h = (f.lineHeight * px).rounded(.up) / px, border = (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil
+            let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.001).rounded(.up) / px, border = field.borderStyle == .roundedRect
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
-            return CGSize(width: p.width.map { $0.isFinite ? $0 : max(words, 10) } ?? max(words, 10), height: border ? h + 14 : h)
+            return CGSize(width: p.width.map { $0.isFinite ? $0 : max(words, 10) } ?? max(words, 10), height: border ? max(34, h + 12) : h)
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }

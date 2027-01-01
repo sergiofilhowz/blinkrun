@@ -1,0 +1,492 @@
+@_spi(Modules) import UIKit
+
+// The bars around a screen: the title and the buttons over it, those under it, and the row of tabs. The buttons lie on
+// glass, and what scrolls goes on under all of it.
+
+// MARK: What an app says
+
+public struct ToolbarItemPlacement: Hashable, Sendable {
+    enum Own: Sendable { case automatic, principal, leading, trailing, bottom, keyboard, confirm, cancel, status }
+    let own: Own
+    public static let automatic = Self(own: .automatic), principal = Self(own: .principal), navigation = Self(own: .leading), status = Self(own: .status), keyboard = Self(own: .keyboard), bottomBar = Self(own: .bottom)
+    public static let topBarLeading = Self(own: .leading), topBarTrailing = Self(own: .trailing), navigationBarLeading = Self(own: .leading), navigationBarTrailing = Self(own: .trailing)
+    public static let primaryAction = Self(own: .trailing), secondaryAction = Self(own: .trailing), destructiveAction = Self(own: .trailing), confirmationAction = Self(own: .confirm), cancellationAction = Self(own: .cancel)
+}
+/// Here they are views like all others, which only a bar shows.
+public protocol ToolbarContent: View {}
+public typealias ToolbarContentBuilder = ViewBuilder
+extension TupleView: ToolbarContent {}
+extension _ConditionalContent: ToolbarContent {}
+extension Optional: ToolbarContent where Wrapped: View {}
+extension EmptyView: ToolbarContent {}
+extension Group: ToolbarContent where Content: View {}
+
+public struct ToolbarItem<Content: View>: ToolbarContent, Basic {
+    let at: ToolbarItemPlacement, content: Content
+    public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
+    public nonisolated init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
+}
+public struct ToolbarItemGroup<Content: View>: ToolbarContent, Basic {
+    let at: ToolbarItemPlacement, content: Content
+    public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
+}
+public struct SpacerSizing: Equatable, Sendable { let own: Int; public static let flexible = Self(own: 0), fixed = Self(own: 1) }
+/// Parts the glass of the buttons on both sides of it.
+public struct ToolbarSpacer: ToolbarContent, Basic {
+    let at: ToolbarItemPlacement, sizing: SpacerSizing
+    public nonisolated init(_ s: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) { (sizing, at) = (s, placement) }
+}
+extension ToolbarItem: Made { func made(_ n: Node) -> some View { content.kept("toolbarItem", at) } }
+extension ToolbarItemGroup: Made { func made(_ n: Node) -> some View { content.kept("toolbarItem", at) } }
+extension ToolbarSpacer: Made { func made(_ n: Node) -> some View { Spacer().kept("toolbarItem", at, sizing) } }
+
+/// A screen that comes while something says so.
+final class Leads: Doing {
+    private let now: () -> (any View)?, off: () -> Void
+    private weak var stack: (any Navigates)?
+    nonisolated init(_ now: @escaping () -> (any View)?, off: @escaping () -> Void) { (self.now, self.off) = (now, off) }
+    override func settle(_ h: Host) {
+        guard let node, stack == nil else { return }
+        let shown = reading { now() }
+        stack = node.ups().lazy.compactMap { $0 as? any Navigates }.first(where: { _ in true })
+        stack?.lead(node, shown.map { v in { v } }, off: off)
+    }
+    override func again() { stack = nil; if let node, let h = node.host { settle(h) } }
+    override func ended() { if let node { stack?.lead(node, nil, off: nil) } }
+}
+
+/// What the views of a screen say for its bars, the outermost first.
+@MainActor struct Notes {
+    struct Item { let at: ToolbarItemPlacement.Own, node: Node }
+    var title: String?, mode: NavigationBarItem.TitleDisplayMode?, hidden = false, noBack = false, noBottom = false, items: [Item] = []
+    init(under n: Node?) { if let n { look(n) } }
+    /// Only those that go over the keys, of all that is on the screen.
+    init(keysOf n: Node) { keys(n) }
+    private mutating func keys(_ n: Node) {
+        if let t = n as? any Told, t.toldName == "toolbar", !(t.toldValues.first is Visibility), let s = n as? any Sided {
+            var own: [Item] = []
+            for one in s.sides { Self.gather(one, &own) }
+            items.insert(contentsOf: own.filter { $0.at == .keyboard }.map { Item(at: .bottom, node: $0.node) }, at: 0)
+            if let k = s.inner { keys(k) }
+            return
+        }
+        for k in n.kids where (n as? any Covers)?.covers(k) != true { keys(k) }
+    }
+    private mutating func look(_ n: Node) {
+        // It has bars of its own.
+        if n is any Navigates || n is any Tabbed { return }
+        guard let t = n as? any Told else { return n.kids.forEach { look($0) } }
+        let v = t.toldValues
+        switch t.toldName {
+        case "navigationTitle": if title == nil { title = (v[0] as? Text)?.words ?? "" }
+        case "navigationBarTitleDisplayMode": if mode == nil { mode = v[0] as? NavigationBarItem.TitleDisplayMode }
+        case "navigationBarHidden": hidden = hidden || v[0] as? Bool == true
+        case "navigationBarBackButtonHidden": noBack = noBack || v[0] as? Bool == true
+        case "toolbar":
+            if let show = v[0] as? Visibility {
+                let all = v.dropFirst().compactMap { $0 as? [ToolbarPlacement] }.flatMap { $0 }.map(\.own)
+                if show == .hidden { if all.contains(0) || all.contains(3) { hidden = true }; if all.contains(2) || all.contains(3) { noBottom = true } }
+            } else if let s = n as? any Sided {
+                // Those said nearer to the screen come first.
+                var own: [Item] = []
+                for one in s.sides { Self.gather(one, &own) }
+                items.insert(contentsOf: own, at: 0)
+            }
+        default: break
+        }
+        if let s = n as? any Sided { if let k = s.inner { look(k) } } else { n.kids.forEach { look($0) } }
+    }
+    private static func gather(_ n: Node, _ all: inout [Item]) {
+        if let t = n as? any Told, t.toldName == "toolbarItem" { all.append(Item(at: (t.toldValues[0] as! ToolbarItemPlacement).own, node: n)); return }
+        func has(_ n: Node) -> Bool { (n as? any Told)?.toldName == "toolbarItem" || n.kids.contains(where: has) }
+        if has(n) { n.kids.forEach { gather($0, &all) } } else if !n.boxes.isEmpty { all.append(Item(at: .automatic, node: n)) }
+    }
+}
+
+// MARK: A stack of screens
+
+/// Has screens one over the other, and shows the last.
+@MainActor protocol Navigates: Node {
+    func go(_ v: Any?, _ to: (() -> any View)?)
+    func back()
+    /// While something says so, a screen of its own over the others.
+    func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?)
+}
+/// Parts of a tree that aren't the one that shows.
+@MainActor protocol Covers: Node { func covers(_ n: Node) -> Bool }
+
+public struct NavigationPath: Equatable {
+    var all: [AnyHashable] = []
+    public init() {}
+    public init<S: Sequence>(_ s: S) where S.Element: Hashable { all = s.map { AnyHashable($0) } }
+    public var count: Int { all.count }
+    public var isEmpty: Bool { all.isEmpty }
+    public mutating func append<V: Hashable>(_ v: V) { all.append(AnyHashable(v)) }
+    public mutating func removeLast(_ n: Int = 1) { all.removeLast(n) }
+}
+/// The values that lead to the screens, wherever the app keeps them.
+struct Way { let get: () -> [AnyHashable], set: ([AnyHashable]) -> Void }
+public struct NavigationStack<Content: View>: Basic {
+    let content: Content, way: Way?
+    public nonisolated init(@ViewBuilder root: () -> Content) { (content, way) = (root(), nil) }
+    public nonisolated init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Content) { (content, way) = (root(), Way(get: { path.wrappedValue.all }, set: { path.wrappedValue.all = $0 })) }
+    public nonisolated init<D>(path: Binding<D>, @ViewBuilder root: () -> Content) where D: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, D.Element: Hashable {
+        (content, way) = (root(), Way(get: { path.wrappedValue.map { AnyHashable($0) } }, set: { path.wrappedValue = D($0.compactMap { $0.base as? D.Element }) }))
+    }
+}
+extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { StackNode<Content>(Self.self, up, host, env) } }
+
+@MainActor protocol Turns: Node { var turn: PageTurn? { get } }
+
+final class StackNode<C: View>: Node, Navigates, Covers, Turns {
+    private(set) var turn: PageTurn?
+    private var screen: ScreenBox?
+    /// Keeps how the screen looks, before another one comes.
+    private func turns(to ids: [AnyHashable]) {
+        guard ids != over.map(\.id), let host, let screen, screen.canvas != nil, host.view.window != nil, !host.isStill, UIView.areAnimationsEnabled else { return }
+        var page = DisplayList(), buttons: [(at: CGRect, list: DisplayList)] = []
+        let scale = host.view.traitCollection.displayScale
+        host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
+        turn = PageTurn(page: page, buttons: buttons, back: ids.count < over.count)
+    }
+    private var view: NavigationStack<C>?, root: Node?
+    /// The screens over the first: of the app's path, or of links.
+    private var own: [AnyHashable] = [], links: [Link_] = [], over: [(id: AnyHashable, node: Node)] = [], back_: Node?
+    private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
+    private var large: [Bool] = []
+    private var top: Node? { over.last?.node ?? root }
+    override var kids: [Node] { [root].compactMap { $0 } + over.map(\.node) + [back_].compactMap { $0 } }
+    override func passes(_ kid: Node) -> Bool { false }
+    func covers(_ n: Node) -> Bool {
+        guard let at = n.ups().first(where: { $0.up === self }) else { return false }
+        return at !== top && at !== back_
+    }
+
+    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? NavigationStack<C>, env, false); again() }
+    override func again() {
+        guard let view else { return }
+        let was = top
+        var path = own
+        if let way = view.way { Reading.by(self) { path = way.get() } }
+        turns(to: path.enumerated().map { [AnyHashable($0.offset), $0.element] as AnyHashable } + links.map(\.id))
+        var inner = env
+        inner[told: "inStack"] = [true]
+        func grown(_ old: Node?, _ i: Int, _ v: any View) -> Node {
+            // The list under a large title begins right after it, and only what the screen says tells which title it has.
+            var had = old
+            for _ in 0..<2 {
+                var e = inner
+                e[told: "largeTitle"] = i < large.count && large[i] ? [true] : nil
+                if i > 0 { e.dismiss = DismissAction { [weak self] in self?.back() }; e.isPresented = true }
+                func open<V: View>(_ v: V) { had = grow(had, v, e, self) }
+                open(v)
+                let now = isLarge(i, Notes(under: had))
+                if i < large.count { if large[i] == now { break }; large[i] = now } else { large.append(now); if !now { break } }
+            }
+            return had!
+        }
+        root = grown(root, 0, view.content)
+        var i = 0
+        func put(_ id: AnyHashable, _ v: any View) {
+            let old = i < over.count && over[i].id == id ? over[i].node : nil
+            if old == nil { while over.count > i { over.removeLast().node.end() }; large.removeLast(max(0, large.count - i - 1)) }
+            let n = grown(old, i + 1, v)
+            if i < over.count { over[i].node = n } else { over.append((id, n)) }
+            i += 1
+        }
+        for v in path { if let to = destination(v) { put([AnyHashable(i), v], to) } else { put([AnyHashable(i), v], Text("")) } }
+        for one in links { put(one.id, one.to()) }
+        while over.count > i { over.removeLast().node.end() }
+        large.removeLast(max(0, large.count - i - 1))
+        if over.isEmpty { back_?.end(); back_ = nil } else {
+            var e = env
+            e.dress(forBar: .leading)
+            back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.left") }.accessibilityLabel("Back"), e, self)
+        }
+        if was !== top { reshaped() }
+    }
+    private func isLarge(_ i: Int, _ n: Notes) -> Bool {
+        guard n.title != nil || !n.items.isEmpty || i > 0 else { return false }
+        return switch n.mode { case .large?: true; case .inline?: false; default: i == 0 || large[i - 1] }
+    }
+    /// The view for a value, by what the screens so far say of its kind.
+    private func destination(_ v: AnyHashable) -> (any View)? {
+        var found: (any View)?
+        func look(_ n: Node) { guard found == nil else { return }; if let t = n as? any Told, t.toldName == "navigationDestination", let f = t.toldValues[0] as? (AnyHashable) -> (any View)? { found = f(v) }; n.kids.forEach { look($0) } }
+        for n in kids { look(n) }
+        return found
+    }
+    func go(_ v: Any?, _ to: (() -> any View)?) {
+        if let to { links.append(Link_(id: UUID(), to: to, off: nil)); return changed() }
+        guard let v = v as? AnyHashable else { return }
+        if let way = view?.way { way.set(way.get() + [v]) } else { own.append(v) }
+        changed()
+    }
+    func back() {
+        if let l = links.popLast() { l.off?() } else if let way = view?.way { way.set(Array(way.get().dropLast())) } else if !own.isEmpty { own.removeLast() }
+        changed()
+    }
+    func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?) {
+        let id = AnyHashable(ObjectIdentifier(by)), at = links.firstIndex { $0.id == id }
+        if let to { let l = Link_(id: id, to: to, off: off); if let at { links[at] = l } else { links.append(l) } } else if let at { links.removeSubrange(at...) } else { return }
+        changed()
+    }
+    override func makeBoxes() -> [Box] {
+        let notes = Notes(under: top), i = over.count
+        // Something was said since the screen was made.
+        if i < large.count, isLarge(i, notes) != large[i] { changed() }
+        let s = ScreenBox(top?.boxes ?? [], back: i > 0 && !notes.noBack ? back_?.boxes.first : nil, notes, large: i < large.count && large[i], self)
+        screen = s
+        return [s]
+    }
+    override func ended() { (view, turn, screen) = (nil, nil, nil); own = []; links = [] }
+}
+
+extension EnvironmentValues {
+    /// What a button in a bar starts from, whatever the screen beside it said.
+    mutating func dress(forBar at: ToolbarItemPlacement.Own) {
+        for name in ["foregroundStyle", "inList", "tint", "buttonStyle", "labelStyle", "fontWeight", "bold", "italic", "textCase", "controlSize", "toggleStyle", "pickerStyle"] { self[told: name] = nil }
+        self[told: "barTint"] = told["tint"]
+        self[told: "inBar"] = [at]
+        self[told: "labelStyle"] = [IconOnlyLabelStyle()]
+        self[told: "imageScale"] = [Image.Scale.large]
+        (font, controlSize, lineLimit, multilineTextAlignment) = (.system(size: 17, weight: .medium), .regular, 1, .leading)
+    }
+}
+extension Plate {
+    /// Black on the bar's glass, and white on the tint of the one that confirms.
+    static func inBar(_ e: EnvironmentValues, _ role: ButtonRole?, words: Bool, down: Bool) -> Plate {
+        let loud = e.told("inBar") == ToolbarItemPlacement.Own.confirm || role == .confirm
+        return Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : !words && loud ? AnyShapeStyle(Color.white) : EnvironmentValues.system(.label)), dim: down && !loud ? e.colorScheme == .dark ? 0.4 : 0.2 : 1)
+    }
+}
+
+/// Writes itself.
+@MainActor protocol Drawn: Box { func look(_ pen: Pen) }
+
+/// Words in a bar, that no view has.
+final class TitleBox: Box, Drawn {
+    let words: String, font: UIFont
+    init(_ w: String, _ f: UIFont, _ n: Node) { (words, font) = (w, f); super.init(n) }
+    private var string: NSAttributedString { NSAttributedString(string: words, attributes: [.font: font]) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = string.lines(width: p.width ?? .infinity, atMost: 1, font: font).size; return CGSize(width: (s.width * 3 - 0.001).rounded(.up) / 3, height: s.height) }
+    func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY)), font: font, color: Looks.ink(.label, env.traits), into: pen.list) }
+}
+
+/// A screen and the bars around it.
+final class ScreenBox: Box, Drawn {
+    /// Those that lie on one piece of glass, or on none.
+    final class Piece {
+        var cells: [Box] = [], rooms: [CGRect] = [], frame = CGRect.zero, glass = true, prominent = false
+        init(_ c: [Box]) { cells = c }
+    }
+    /// Over the keys there is nothing else.
+    private let isKeys: Bool
+    private let own: [Box], title: TitleBox?, big: TitleBox?, middle: [Box], shows: Bool, large: Bool
+    private var lead: [Piece] = [], trail: [Piece] = [], low: [Piece?] = [], centre: Piece?
+    init(_ own: [Box], back: Box?, _ notes: Notes, large: Bool, keys: Bool = false, _ n: Node) {
+        (self.own, isKeys) = (own, keys)
+        let items = notes.items.map { (at: $0.at, boxes: $0.node.boxes, parts: ($0.node as? any Told)?.toldValues.count == 2) }
+        func at(_ all: ToolbarItemPlacement.Own...) -> [(at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)] { items.filter { all.contains($0.at) } }
+        middle = at(.principal).flatMap(\.boxes)
+        shows = !notes.hidden && (notes.title != nil || back != nil || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal).isEmpty)
+        self.large = large && shows
+        title = shows && middle.isEmpty ? notes.title.map { TitleBox($0, .systemFont(ofSize: 17, weight: .semibold), n) } : nil
+        big = large && shows ? notes.title.map { TitleBox($0, .systemFont(ofSize: 34, weight: .bold), n) } : nil
+        super.init(n)
+        func pieces(_ all: [(at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)]) -> [Piece] {
+            var out: [Piece] = [], open = false
+            for one in all {
+                if one.parts { open = false; continue }
+                for b in one.boxes {
+                    if b.isSpacer { open = false; continue }
+                    // The one that confirms, when it is a picture, has the tint for its ground.
+                    let loud = (one.at == .confirm || (Self.button(b) as? PressBox)?.pressed?.role == .confirm) && !Self.says(b)
+                    if open, !loud, let last = out.last { last.cells.append(b) } else { let p = Piece([b]); p.prominent = loud; out.append(p) }
+                    open = !loud
+                }
+            }
+            return out
+        }
+        if shows {
+            lead = pieces(at(.leading, .cancel))
+            if let back { lead.insert(Piece([back]), at: 0) }
+            trail = pieces(at(.trailing, .automatic)) + pieces(at(.confirm))
+        }
+        if !notes.noBottom {
+            for one in at(.bottom) {
+                if one.parts { low.append(nil); continue }
+                for b in one.boxes { if b.isSpacer { low.append(nil) } else if case let last?? = low.last { last.cells.append(b) } else { low.append(Piece([b])) } }
+            }
+            let all = at(.status).flatMap(\.boxes)
+            if !all.isEmpty { low.append(nil); let p = Piece(all); p.glass = false; low.append(p); low.append(nil) }
+        }
+    }
+    private static func button(_ b: Box) -> Box? { b is PressBox ? b : b.inside.lazy.compactMap(button).first }
+    /// Whether there are words in it.
+    private static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
+    private var pieces: [Piece] { lead + trail + low.compactMap { $0 } }
+    override var inside: [Box] { own + [big, title].compactMap { $0 } + middle + pieces.flatMap(\.cells) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
+    /// How far down the bar begins: a sheet leaves some room over it.
+    private var over_: CGFloat { env.told("barTop") ?? 0 }
+    static let tall: CGFloat = 52
+    private static let high: CGFloat = 54, low: CGFloat = 86
+
+    override func place(_ g: Ground) {
+        let top = shows ? over_ + Self.high + (large ? Self.tall : 0) : 0, hasLow = !low.isEmpty
+        // The room of the buttons at the bottom goes from the edge of the screen, not from where it is safe.
+        let end = g.whole.maxY > frame.maxY && abs(g.safe.maxY - frame.maxY) < 0.5 ? g.whole.maxY : frame.maxY, bottom = hasLow ? max(0, frame.maxY - (end - Self.low)) : 0
+        var g2 = g
+        let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(0, frame.height - top - bottom))
+        g2.safe = CGRect(x: g.safe.minX, y: shows ? room.minY : g.safe.minY, width: g.safe.width, height: (hasLow ? room.maxY : g.safe.maxY) - (shows ? room.minY : g.safe.minY))
+        if hasLow, g.own != nil { g2.own = max(room.maxY, end - Self.low) }
+        for one in own { let p = ProposedViewSize(room.size), s = one.size(p); one.put(CGPoint(x: room.midX - s.width / 2, y: room.midY - s.height / 2), p, g2, by: self) }
+
+        let y = frame.minY + over_
+        func lay(_ p: Piece, _ x: CGFloat, _ y: CGFloat, _ high: CGFloat) {
+            let deep = high == 44
+            var at = x + (p.glass ? deep ? 4 : 5 : 0)
+            p.rooms = []
+            for c in p.cells {
+                let s = c.size(.unspecified), w = wide(c, alone: p.cells.count == 1, high), r = CGRect(x: at, y: y, width: w, height: high)
+                p.rooms.append(r)
+                c.put(CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2), .unspecified, g, by: self)
+                at = r.maxX + (deep ? 16 : 14)
+            }
+            p.frame = CGRect(x: x, y: y, width: width(p, high), height: high)
+        }
+        var x = frame.minX + 16, right = frame.maxX - 16
+        for p in lead { lay(p, x, y, 44); x = p.frame.maxX + 12 }
+        for p in trail.reversed() { right -= width(p, 44); lay(p, right, y, 44); right -= 12 }
+        // The title is in the middle if there is room for all of it, else right after the first buttons.
+        for one in (title.map { [$0] } ?? []) + middle {
+            let p = ProposedViewSize(width: max(0, right - x), height: nil), s = one.size(p)
+            var at = frame.midX - s.width / 2
+            if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }
+            one.put(CGPoint(x: at, y: y + 22 - s.height / 2), p, g, by: self)
+        }
+        if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + 3.67), p, g, by: self) }
+        if hasLow {
+            let y = isKeys ? frame.minY : end - 76, side: CGFloat = isKeys ? 16 : 28, all = low.compactMap { $0 }, taken = all.reduce(0) { $0 + width($1, 48) }, gaps = low.filter { $0 == nil }.count
+            let room = max(0, frame.width - 2 * side - taken), one = gaps > 0 ? room / CGFloat(gaps) : 0
+            var x = gaps > 0 ? frame.minX + side : frame.midX - (taken + 12 * CGFloat(max(0, all.count - 1))) / 2
+            for (i, p) in low.enumerated() {
+                guard let p else { x += one; continue }
+                let w = width(p, 48)
+                // One alone between two gaps is in the middle of the screen.
+                if gaps == 2, i > 0, low[i - 1] == nil, i + 1 < low.count, low[i + 1] == nil { lay(p, frame.midX - w / 2, y, 48) } else { lay(p, x, y, 48) }
+                x += w
+            }
+        }
+    }
+    /// The room of a button: words have some on both sides, a picture is no narrower than the glass is high.
+    private func wide(_ b: Box, alone: Bool, _ high: CGFloat) -> CGFloat {
+        let w = b.size(.unspecified).width, deep = high == 44
+        guard b.isButton else { return max(deep ? 36 : 38, w) }
+        if alone { return Self.says(b) ? w + (deep ? 24 : 22) : max(deep ? 36 : 38, w) }
+        return w + (deep ? 14.33 : 16.33)
+    }
+    private func width(_ p: Piece, _ high: CGFloat) -> CGFloat {
+        let deep = high == 44
+        return p.cells.reduce(p.glass ? deep ? 8 : 10 : 0) { $0 + wide($1, alone: p.cells.count == 1, high) } + CGFloat(p.cells.count - 1) * (deep ? 16 : 14)
+    }
+    func glass(under p: CGPoint) -> CGRect? { pieces.first { $0.frame.contains(p) }?.frame }
+    /// The button whose room this is in, larger than what it shows.
+    func cell(at p: CGPoint) -> Box? { for one in pieces { for (i, r) in one.rooms.enumerated() where r.contains(p) { return one.cells[i] } }; return nil }
+
+    /// How far what scrolls under the bar went.
+    private var gone: CGFloat {
+        guard let n = own.first?.node, let v = n.firstScroll?.scroll, v.bounds.width > 0 else { return 0 }
+        return v.contentOffset.y + v.contentInset.top
+    }
+    /// The screen without its buttons, and each piece of those.
+    func picture(_ scale: CGFloat) -> (DisplayList, [(at: CGRect, list: DisplayList)]) {
+        (drawn(scale) { page($0) }, pieces.map { p in (p.frame, drawn(scale) { buttons([p], $0) }) })
+    }
+    func look(_ pen: Pen) {
+        guard let t = (node as? any Turns)?.turn, t.swing.isMoving, let whole = canvas?.view.bounds else { page(pen); return buttons(pieces, pen) }
+        let now = pieces.map { p in (at: p.frame, list: drawn(pen.scale) { buttons([p], $0) }) }
+        t.look(into: pen.list, CGRect(x: frame.minX, y: whole.minY, width: frame.width, height: whole.height), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, buttons: now) { page(pen) }
+    }
+    private func drawn(_ scale: CGFloat, _ f: (Pen) -> Void) -> DisplayList { let l = DisplayList(); f(Pen(list: l, scale: scale)); return l }
+    private func page(_ pen: Pen) {
+        for one in own { one.write(pen) }
+        let e = env, dark = e.colorScheme == .dark, gone = pen.snap(gone), list = pen.list, edge = frame.minY + over_ + Self.high
+        if shows {
+            let share = max(0, min(1, (gone - (large ? 36 : 0)) / 16))
+            if share > 0 { list.scrolled(under: CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000), share, dark: dark, scale: pen.scale) }
+            if let big, gone < Self.tall {
+                list.save()
+                if gone > 0 { list.clip(.rect(CGRect(x: frame.minX, y: edge, width: frame.width, height: Self.tall))) }
+                list.transform(CGAffineTransform(translationX: 0, y: -gone))
+                big.look(pen)
+                list.restore()
+            }
+        }
+        for one in middle { one.write(pen) }
+        // Over a large one the small one only comes once that is gone.
+        if let title { let share = big == nil ? 1 : max(0, min(1, (gone - 36) / 16)); if share > 0 { list.layer(opacity: share); title.look(pen); list.restore() } }
+    }
+    private func buttons(_ pieces: [Piece], _ pen: Pen) {
+        let e = env, dark = e.colorScheme == .dark, list = pen.list
+        for p in pieces {
+            guard p.glass else { p.cells.forEach { $0.write(pen) }; continue }
+            let r = pen.snap(p.frame), all = p.cells.compactMap { (Self.button($0) as? PressBox)?.pressed }
+            func own() {
+                if !(p.cells.count == 1 && all.first?.isAway == true) { Looks.glass(into: list, Looks.capsule(r), tint: p.prominent ? e.tintInk : nil, dark: dark) }
+                for c in p.cells { c.write(pen) }
+            }
+            // The one that the finger is on, or was until now.
+            if let n = all.first(where: { $0.lift.isUp }) { n.lift.paint(r, dark: dark, tinted: p.prominent, bar: true, into: list, own) } else { own() }
+        }
+    }
+}
+/// The buttons over the keys: they are of the app's own tree, and lie in the keyboard's window.
+final class KeysRow: UIView {
+    private weak var host: Host?
+    private lazy var canvas = Board(self)
+    private var row: ScreenBox?, had: [Notes.Item] = []
+    init(_ h: Host) { host = h; super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 48)) }
+    required init?(coder: NSCoder) { unready() }
+    func fill(_ items: [Notes.Item], _ root: Node) {
+        var n = Notes(under: nil)
+        (n.items, had) = (items, items)
+        row = ScreenBox([], back: nil, n, large: false, keys: true, root)
+        place()
+    }
+    private func place() {
+        guard let row, bounds.width > 0 else { return }
+        canvas.start()
+        row.put(.zero, ProposedViewSize(bounds.size), Ground(canvas: canvas, whole: bounds, safe: bounds), by: nil)
+        canvas.settle()
+        setNeedsDisplay()
+    }
+    override func layoutSubviews() { super.layoutSubviews(); place() }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { seen { row?.write(Pen(list: list, scale: scale)) } }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = row?.under(p, self, event); return v === self && row?.cell(at: p) == nil ? nil : v }
+    override var accessibilityElements: [Any]? { get { row?.spoken() } set {} }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
+}
+extension Box {
+    /// A button, or one with something around it.
+    var isButton: Bool { self is PressBox || (self as? Around)?.own.isButton == true }
+}
+extension ScrollNode.ScrollBox {
+    /// Without a bar, what goes under the hour and the battery fades and loses its edges little by little.
+    func fades(_ pen: Pen) {
+        guard let w = view.window, view.contentOffset.y + view.contentInset.top > 0.5, view.showsUnderHour, view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return }
+        let r = view.convert(view.bounds, to: canvas?.view), dark = env.colorScheme == .dark, top = w.safeAreaInsets.top
+        guard view.convert(view.bounds, to: w).minY < 0.5, top > 0 else { return }
+        for y in [0.834, 0.726, 0.645, 0.581, 0.511, 0.435, 0.334, 0.172] {
+            pen.list.backdrop([.blur(1.2), .tone(dark ? ListTone(1, [0.0039, 0.877, 0, 0]) : ListTone(1, [0.0386, 0.9614, 0, 0]))], in: .rect(CGRect(x: r.minX - 8, y: r.minY - 40, width: r.width + 16, height: top * y + 40)))
+        }
+    }
+}
+extension UIScrollView {
+    /// One that scrolls up and down.
+    var showsUnderHour: Bool { contentSize.height + contentInset.top + contentInset.bottom > bounds.height + 0.5 }
+}

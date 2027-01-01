@@ -1,0 +1,128 @@
+@_spi(Fingers) @_spi(Modules) import UIKit
+@_spi(Modules) import QuartzCore
+import XCTest
+@testable import App
+
+/// What a finger does to what the system draws by itself: text and its menu, and the screens of a navigation controller.
+@MainActor final class HandTests: XCTestCase {
+    private var window: UIWindow!
+    override func setUp() async throws {
+        window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+    }
+    override func tearDown() async throws { UIPasteboard.general.string = nil; window.endEditing(true); window.isHidden = true; Frame.stands = nil }
+    private func touch(_ x: CGFloat, _ y: CGFloat, taps: Int = 1) { let f = Finger(CGPoint(x: x, y: y), in: window, taps: taps); f.down(); f.up() }
+    private func find(_ label: String, in v: UIView) -> UIView? {
+        if v.accessibilityLabel == label, !v.isHidden { return v }
+        for one in v.subviews.reversed() { if let r = find(label, in: one) { return r } }
+        return nil
+    }
+    private func press(_ label: String) throws { let v = try XCTUnwrap(find(label, in: window), label), r = v.convert(v.bounds, to: window); touch(r.midX, r.midY) }
+
+    /// Lines of a text at (16, 80), five points in and eight down.
+    private func area(editable: Bool = true) -> UITextView {
+        let t = UITextView(frame: CGRect(x: 16, y: 80, width: 370, height: 130))
+        (t.text, t.font, t.isEditable) = ("The quick brown fox jumps over the lazy dog, and then it sleeps in the shade of an old tree.\nA second paragraph.", .systemFont(ofSize: 17), editable)
+        window.rootViewController!.view.addSubview(t)
+        window.layoutIfNeeded()
+        return t
+    }
+    private func chosen(_ t: UITextView) -> String { (t.text as NSString).substring(with: t.selectedRange) }
+
+    func testATapPutsTheCaretAtTheEndOfAWord() {
+        let t = area()
+        touch(75, 98)
+        XCTAssertTrue(t.isFirstResponder)
+        XCTAssertEqual(t.selectedRange, NSRange(location: 9, length: 0))
+        touch(60, 98)
+        XCTAssertEqual(t.selectedRange, NSRange(location: 4, length: 0))
+    }
+    func testTwoTapsChooseAWordAndThreeAParagraph() {
+        let t = area()
+        touch(75, 98); touch(75, 98, taps: 2)
+        XCTAssertEqual(chosen(t), "quick")
+        touch(75, 98, taps: 3)
+        XCTAssertEqual(chosen(t), "The quick brown fox jumps over the lazy dog, and then it sleeps in the shade of an old tree.\n")
+    }
+    func testTheMenuOfAWord() throws {
+        let t = area()
+        touch(75, 98); touch(75, 98, taps: 2)
+        try press("Copy")
+        XCTAssertEqual(UIPasteboard.general.string, "quick")
+        XCTAssertNil(find("Copy", in: window))
+        touch(75, 98); touch(75, 98, taps: 2)
+        try press("Forward")
+        try press("Cut")
+        XCTAssertEqual(String(t.text.prefix(10)), "The  brown")
+    }
+    func testAllIsChosenFromTheMenuOfTheCaret() throws {
+        let t = area()
+        t.becomeFirstResponder()
+        t.selectedRange = NSRange(location: 4, length: 0)
+        Thread.sleep(forTimeInterval: 0.06)
+        touch(60, 98)
+        try press("Select All")
+        XCTAssertEqual(chosen(t), t.text)
+        XCTAssertNotNil(find("Copy", in: window), "the menu comes back")
+    }
+    func testAHandleIsDragged() {
+        let t = area()
+        touch(75, 98); touch(75, 98, taps: 2)
+        let end = t.convert(t.caretRect(for: t.selectedTextRange!.end), to: window), f = Finger(CGPoint(x: end.minX, y: end.maxY + 5), in: window)
+        f.down()
+        f.move(to: CGPoint(x: end.minX + 20, y: end.maxY + 5))
+        f.move(to: CGPoint(x: end.minX + 98, y: end.maxY + 5))
+        f.up()
+        XCTAssertTrue(chosen(t).hasPrefix("quick brown f"), chosen(t))
+    }
+    func testTextThatIsOnlyReadAsksForNoKeys() {
+        let t = area(editable: false)
+        touch(75, 98)
+        XCTAssertFalse(t.isFirstResponder)
+        touch(75, 98, taps: 2)
+        XCTAssertEqual(chosen(t), "quick")
+        XCTAssertEqual(window.screen.bounds.maxY, Keyboard.top(in: window))
+    }
+    func testAFieldTakesAWordToo() {
+        let f = UITextField(frame: CGRect(x: 16, y: 340, width: 370, height: 34))
+        (f.borderStyle, f.text) = (.roundedRect, "Some words in a field")
+        window.rootViewController!.view.addSubview(f)
+        touch(95, 357); touch(95, 357, taps: 2)
+        XCTAssertEqual(f.text(in: f.selectedTextRange!), "words")
+        f.isSecureTextEntry = true
+        XCTAssertFalse(f.canPerformAction(Selector("copy:"), withSender: nil))
+    }
+
+    private final class Page: UIViewController {
+        var log: [String] = []
+        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); log.append("will \(animated)") }
+        override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); log.append("did \(animated)") }
+        override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); log.append("goes \(animated)") }
+        override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); log.append("gone \(animated)") }
+    }
+    func testAPageSlidesOverTheOther() async throws {
+        let a = Page(), b = Page(), n = UINavigationController(rootViewController: a)
+        (a.title, b.title) = ("First", "Second")
+        (a.view.backgroundColor, b.view.backgroundColor) = (UIColor(red: 1, green: 0, blue: 0, alpha: 1), UIColor(red: 0, green: 0, blue: 1, alpha: 1))
+        window.rootViewController = n
+        window.layoutIfNeeded()
+        XCTAssertEqual(a.log, ["will false", "did false"])
+        let from = CACurrentMediaTime()
+        Frame.stands = from
+        n.pushViewController(b, animated: true)
+        XCTAssertEqual(b.log, ["will true"])
+        XCTAssertEqual(a.log.last, "goes true")
+        Frame.stands = from + 0.08
+        let half = Pixels(window.screen.picture())
+        XCTAssertGreaterThan(half.at(10, 500)[0], 200, "the first is still there on the left")
+        XCTAssertEqual(half.at(390, 500), [0, 0, 255, 255])
+        Frame.stands = nil
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(b.log, ["will true", "did true"])
+        XCTAssertEqual(a.log.last, "gone true")
+        XCTAssertEqual(Pixels(window.screen.picture()).at(10, 500), [0, 0, 255, 255])
+        XCTAssertIdentical(n.popViewController(animated: false), b)
+        XCTAssertEqual(a.log.last, "did false")
+    }
+}
