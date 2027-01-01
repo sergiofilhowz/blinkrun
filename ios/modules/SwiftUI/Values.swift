@@ -75,6 +75,11 @@ extension ShapeStyle {
     public func opacity(_ o: Double) -> some ShapeStyle { ChangedStyle(own: self, name: "opacity", values: [o]) }
     public func blendMode(_ m: BlendMode) -> some ShapeStyle { ChangedStyle(own: self, name: "blendMode", values: [m]) }
     public func shadow(_ s: ShadowStyle) -> some ShapeStyle { ChangedStyle(own: self, name: "shadow", values: [s]) }
+    /// The next ones of the same kind: what lies on a background, a fill that shows less, a colour that is weaker.
+    public var secondary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [1]) }
+    public var tertiary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [2]) }
+    public var quaternary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [3]) }
+    public var quinary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [4]) }
 }
 public struct ShadowStyle: Equatable, Sendable { let color: Color, radius: CGFloat, x: CGFloat, y: CGFloat, inner: Bool; public static func drop(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(color: color, radius: radius, x: x, y: y, inner: false) }; public static func inner(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.55), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(color: color, radius: radius, x: x, y: y, inner: true) } }
 public struct HierarchicalShapeStyle: ShapeStyle { let level: Int; public static let primary = Self(level: 0), secondary = Self(level: 1), tertiary = Self(level: 2), quaternary = Self(level: 3), quinary = Self(level: 4) }
@@ -83,10 +88,18 @@ public struct ForegroundStyle: ShapeStyle { public init() {} }
 public struct BackgroundStyle: ShapeStyle { public init() {} }
 public struct TintShapeStyle: ShapeStyle { public init() {} }
 public struct SeparatorShapeStyle: ShapeStyle { public init() {} }
+public struct FillShapeStyle: ShapeStyle { public init() {} }
+public struct WindowBackgroundShapeStyle: ShapeStyle { public init() {} }
+public struct PlaceholderTextShapeStyle: ShapeStyle { public init() {} }
+public struct LinkShapeStyle: ShapeStyle { public init() {} }
 extension ShapeStyle where Self == ForegroundStyle { public static var foreground: Self { Self() } }
 extension ShapeStyle where Self == BackgroundStyle { public static var background: Self { Self() } }
 extension ShapeStyle where Self == TintShapeStyle { public static var tint: Self { Self() } }
 extension ShapeStyle where Self == SeparatorShapeStyle { public static var separator: Self { Self() } }
+extension ShapeStyle where Self == FillShapeStyle { public static var fill: Self { Self() } }
+extension ShapeStyle where Self == WindowBackgroundShapeStyle { public static var windowBackground: Self { Self() } }
+extension ShapeStyle where Self == PlaceholderTextShapeStyle { public static var placeholder: Self { Self() } }
+extension ShapeStyle where Self == LinkShapeStyle { public static var link: Self { Self() } }
 public struct Material: ShapeStyle { let level: Int; public static let ultraThin = Self(level: 0), thin = Self(level: 1), regular = Self(level: 2), thick = Self(level: 3), ultraThick = Self(level: 4), bar = Self(level: 5) }
 extension ShapeStyle where Self == Material { public static var ultraThinMaterial: Self { .ultraThin }; public static var thinMaterial: Self { .thin }; public static var regularMaterial: Self { .regular }; public static var thickMaterial: Self { .thick }; public static var ultraThickMaterial: Self { .ultraThick }; public static var bar: Self { .bar } }
 
