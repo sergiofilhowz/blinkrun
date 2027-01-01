@@ -195,17 +195,21 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     public func range(of other: Data, options: SearchOptions = [], in r: Range<Int>? = nil) -> Range<Int>? {
         let r = r ?? startIndex..<endIndex, n = other.count
         guard n > 0, r.count >= n else { return nil }
-        let last = r.count - n
-        let at: Int? = self[r].withUnsafeBytes { x in
+        let at = self[r].withUnsafeBytes { x in
             other.withUnsafeBytes { y in
-                let a = x.baseAddress!, b = y.baseAddress!, first = y[0]
-                if options.contains(.anchored) { let i = options.contains(.backwards) ? last : 0; return sameBytes(a + i, b, n) ? i : nil }
-                if options.contains(.backwards) { var i = last; while i >= 0 { if x[i] == first, sameBytes(a + i, b, n) { return i }; i -= 1 } }
-                else { var i = 0; while i <= last { if x[i] == first, sameBytes(a + i, b, n) { return i }; i += 1 } }
-                return nil
+                let a = x.baseAddress!, b = y.baseAddress!, last = options.contains(.backwards)
+                if options.contains(.anchored) { let i = last ? r.count - n : 0; return sameBytes(a + i, b, n) ? i : -1 }
+                return _native_find(a, r.count, b, n, last ? 1 : 0)
             }
         }
-        return at.map { r.lowerBound + $0..<r.lowerBound + $0 + n }
+        return at < 0 ? nil : r.lowerBound + at..<r.lowerBound + at + n
+    }
+    public func firstIndex(of byte: UInt8) -> Int? { index(of: byte, 0) }
+    public func lastIndex(of byte: UInt8) -> Int? { index(of: byte, 1) }
+    public func contains(_ byte: UInt8) -> Bool { index(of: byte, 0) != nil }
+    private func index(of byte: UInt8, _ how: Int) -> Int? {
+        let at = withUnsafeBytes { x in x.isEmpty ? -1 : withUnsafeBytes(of: byte) { _native_find(x.baseAddress!, x.count, $0.baseAddress!, 1, how) } }
+        return at < 0 ? nil : startIndex + at
     }
 }
 

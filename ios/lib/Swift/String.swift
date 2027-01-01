@@ -16,6 +16,12 @@
 // The end of the character that begins at `at`, and the start of the one that ends there
 @_native("rt.str_next") func _strNext(_ s: String, _ at: Int, _ high: Int) -> Int
 @_native("rt.str_previous") func _strPrevious(_ s: String, _ at: Int, _ low: Int) -> Int
+@_native("rt.str_forward") func _strForward(_ s: String, _ at: Int, _ high: Int, _ n: Int) -> Int
+@_native("rt.str_place") func _strPlace(_ s: String) -> Int
+@_native("rt.str_scalar_count") func _strScalarCount(_ s: String, _ low: Int, _ high: Int) -> Int
+@_native("rt.mem_find") func _memFind(_ at: Int, _ count: Int, _ what: Int, _ n: Int, _ how: Int) -> Int
+@_native("str_of_byte") func _strOfByte(_ byte: UInt8) -> String
+@_native("str_same") func _strSame(_ a: String, _ b: String) -> Int
 @_native("rt.str_count") func _strCount(_ s: String, _ low: Int, _ high: Int) -> Int
 func _strIsBetween(_ s: String, _ low: Int, _ high: Int, _ i: String.Index) -> Bool {
     let at = i._at
@@ -76,6 +82,26 @@ extension String {
     }
 }
 
+// Where a character ends and begins, which is known at once between two bytes of ASCII
+@inline(__always) func _after(_ s: String, _ at: Int, _ high: Int) -> Int {
+    if at + 1 < high && s._byte(at) < 0x80 {
+        let b = s._byte(at + 1)
+        if b < 0x80 && b != 10 { return at + 1 }
+    }
+    return _strNext(s, at, high)
+}
+@inline(__always) func _before(_ s: String, _ at: Int, _ low: Int) -> Int {
+    if at > low + 1 && s._byte(at - 2) < 0x80 {
+        let b = s._byte(at - 1)
+        if b < 0x80 && b != 10 { return at - 1 }
+    }
+    return _strPrevious(s, at, low)
+}
+@inline(__always) func _character(_ s: String, _ from: Int, _ to: Int) -> Character {
+    // What is ASCII needs nobody to make it.
+    return Character(_text: to - from == 1 ? _strOfByte(s._byte(from)) : _strSlice(s, from, to))
+}
+
 // What String and Substring have in common: a string, and a part of it.
 protocol StringProtocol: BidirectionalCollection, Comparable, ExpressibleByStringInterpolation, Hashable, LosslessStringConvertible, TextOutputStream, TextOutputStreamable, CustomStringConvertible, CustomDebugStringConvertible where Element == Character, Index == String.Index, StringInterpolation == DefaultStringInterpolation, SubSequence: StringProtocol {
     associatedtype UTF8View: Collection where UTF8View.Element == UInt8, UTF8View.Index == String.Index
@@ -97,8 +123,8 @@ struct _CharacterIterator: IteratorProtocol {
     mutating func next() -> Character? {
         if _at >= _to { return nil }
         let from = _at
-        _at = _strNext(_base, from, _to)
-        return Character(_text: _strSlice(_base, from, _at))
+        _at = _after(_base, from, _to)
+        return _character(_base, from, _at)
     }
 }
 extension StringProtocol {
@@ -111,18 +137,42 @@ extension StringProtocol {
     var count: Int { return _strCount(_base, _from, _to) }
     func index(after i: String.Index) -> String.Index {
         precondition(i._at < _to, "String index is out of bounds")
-        return String.Index(_at: _strNext(_base, i._at, _to))
+        return String.Index(_at: _after(_base, i._at, _to))
     }
     func index(before i: String.Index) -> String.Index {
         precondition(i._at > _from, "String index is out of bounds")
-        return String.Index(_at: _strPrevious(_base, i._at, _from))
+        return String.Index(_at: _before(_base, i._at, _from))
+    }
+    func index(_ i: String.Index, offsetBy n: Int) -> String.Index {
+        if n > 0 {
+            let at = _strForward(_base, i._at, _to, n)
+            precondition(at >= 0, "String index is out of bounds")
+            return String.Index(_at: at)
+        }
+        var at = i, left = n
+        while left < 0 { at = index(before: at); left += 1 }
+        return at
+    }
+    func index(_ i: String.Index, offsetBy n: Int, limitedBy limit: String.Index) -> String.Index? {
+        if n > 0 && limit >= i {
+            let at = _strForward(_base, i._at, limit._at, n)
+            return at < 0 ? nil : String.Index(_at: at)
+        }
+        if n >= 0 { return index(i, offsetBy: n) }
+        var at = i, left = n
+        while left < 0 {
+            if at == limit { return nil }
+            at = index(before: at)
+            left += 1
+        }
+        return at
     }
     func distance(from start: String.Index, to end: String.Index) -> Int {
         return start._at <= end._at ? _strCount(_base, start._at, end._at) : 0 - _strCount(_base, end._at, start._at)
     }
     subscript(i: String.Index) -> Character {
         precondition(i._at >= _from && i._at < _to, "String index is out of bounds")
-        return Character(_text: _strSlice(_base, i._at, _strNext(_base, i._at, _to)))
+        return _character(_base, i._at, _after(_base, i._at, _to))
     }
     static func == (a: Self, b: Self) -> Bool { return _strEqual(a._base, a._from, a._to, b._base, b._from, b._to) }
     static func < (a: Self, b: Self) -> Bool { return _strLess(a._base, a._from, a._to, b._base, b._from, b._to) }
@@ -153,8 +203,32 @@ extension StringProtocol {
         if _base._isASCII && s._isASCII { return n <= _to - _from && _strEqual(_base, _to - n, _to, s, low, high) }
         return self.reversed().starts(with: Substring(_base: s, _from: low, _to: high).reversed())
     }
+    func split(separator: Character, maxSplits: Int = Int.max, omittingEmptySubsequences: Bool = true) -> [SubSequence] {
+        let place = _strPlace(_base)
+        // One byte is looked for among many, and then whether it is a character there.
+        if place == 0 || separator._text._count != 1 { return split(maxSplits: maxSplits, omittingEmptySubsequences: omittingEmptySubsequences, whereSeparator: { $0 == separator }) }
+        precondition(maxSplits >= 0, "Must take zero or more splits")
+        defer { _keep(_base) }
+        var byte = separator._text._byte(0), out: [SubSequence] = [], from = _from, at = _from
+        while at < _to && out.count < maxSplits {
+            let n = withUnsafePointer(to: &byte) { _memFind(place + at, _to - at, $0._address, 1, 0) }
+            if n < 0 { break }
+            at += n
+            let one = _before(_base, at + 1, _from) == at && _after(_base, at, _to) == at + 1
+            if one && (from != at || !omittingEmptySubsequences) { out.append(self[String.Index(_at: from)..<String.Index(_at: at)]) }
+            at += 1
+            if one { from = at }
+        }
+        if from != _to || !omittingEmptySubsequences { out.append(self[String.Index(_at: from)..<endIndex]) }
+        return out
+    }
     func withCString<R>(_ body: (UnsafePointer<Int8>) throws -> R) rethrows -> R {
-        let n = _to - _from
+        let n = _to - _from, place = _strPlace(_base)
+        // After the last byte of a whole one is a 0.
+        if place != 0 && _to == _base._count {
+            defer { _keep(_base) }
+            return try body(UnsafePointer(_address: place + _from))
+        }
         let at = _alloc(n + 1)
         defer { _free(at) }
         _strCopy(_base, _from, _to, at)
@@ -260,7 +334,10 @@ extension String: StringProtocol, RangeReplaceableCollection {
         return out
     }
     static func += (a: inout String, b: String) { a.append(b) }
-    static func == (a: String, b: String) -> Bool { return _strEqual(a, 0, a._count, b, 0, b._count) }
+    static func == (a: String, b: String) -> Bool {
+        let known = _strSame(a, b)
+        return known == 2 ? _strEqual(a, 0, a._count, b, 0, b._count) : known == 1
+    }
     static func < (a: String, b: String) -> Bool { return _strLess(a, 0, a._count, b, 0, b._count) }
     subscript(bounds: Range<String.Index>) -> Substring {
         precondition(bounds.lowerBound._at >= 0 && bounds.upperBound._at <= _count, "String index is out of bounds")
@@ -419,7 +496,11 @@ extension String {
         static func == (a: String.UTF8View, b: String.UTF8View) -> Bool { return a.elementsEqual(b) }
         var description: String { return _whole }
         func _withBytes<R>(_ body: (UnsafeBufferPointer<UInt8>) throws -> R) rethrows -> R {
-            let n = count
+            let n = count, place = _strPlace(_base)
+            if place != 0 {
+                defer { _keep(_base) }
+                return try body(UnsafeBufferPointer(start: UnsafePointer(_address: place + _from), count: n))
+            }
             let at = _alloc(n + 1)
             defer { _free(at) }
             _strCopy(_base, _from, _to, at)
@@ -513,6 +594,8 @@ extension String {
         var startIndex: String.Index { return String.Index(_at: _from) }
         var endIndex: String.Index { return String.Index(_at: _to) }
         var isEmpty: Bool { return _to == _from }
+        var count: Int { return _strScalarCount(_base, _from, _to) }
+        func distance(from a: String.Index, to b: String.Index) -> Int { return a <= b ? _strScalarCount(_base, a._at, b._at) : 0 - _strScalarCount(_base, b._at, a._at) }
         func index(after i: String.Index) -> String.Index { return String.Index(_at: i._at + _bytesOf(_scalarAt(_base, i._at))) }
         func index(before i: String.Index) -> String.Index {
             var at = i._at - 1
