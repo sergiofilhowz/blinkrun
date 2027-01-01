@@ -165,6 +165,7 @@ struct Only<S: Hashable, C: View>: Basic, Grown {
 }
 final class OnlyNode<S: Hashable, C: View>: OneNode {
     private var tag: S?
+    override func passes(_ from: Node) -> Bool { false }
     override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; self.env = env; if tag != v.tag { tag = v.tag; reshaped() }; kid = grow(kid, v.content, env, self) }
     override func makeBoxes() -> [Box] {
         guard let kid, let tag else { return [] }
