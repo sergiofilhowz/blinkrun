@@ -54,7 +54,7 @@ import Foundation
     public func picture(_ name: String) -> UIImage? {
         Self.lock.withLock {
             if let p = pictures[name] { return p }
-            let p = places["imageset:" + name].map(set) ?? places["symbolset:" + name].map { _ in unready("the symbol \"\(name)\" of an app's catalogue") } ?? file(name)
+            let p = places["imageset:" + name].map(set) ?? places["symbolset:" + name].flatMap { f in SymbolTemplate.of(f) == nil ? nil : UIImage(.symbol(f), points: nil, scale: 3) } ?? file(name)
             pictures[name] = .some(p)
             return p
         }

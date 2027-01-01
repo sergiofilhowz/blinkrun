@@ -1058,6 +1058,9 @@ static const uint8_t lib_Foundation_UUID_swift[] = {
 static const uint8_t lib_Foundation_UserDefaults_swift[] = {
 #embed "../../ios/lib/Foundation/UserDefaults.swift"
 };
+static const uint8_t lib_Foundation_Wording_swift[] = {
+#embed "../../ios/lib/Foundation/Wording.swift"
+};
 static const uint8_t lib_Foundation_XMLParser_swift[] = {
 #embed "../../ios/lib/Foundation/XMLParser.swift"
 };
@@ -1490,6 +1493,9 @@ static const uint8_t modules_SwiftUI_Presenting_swift[] = {
 static const uint8_t modules_SwiftUI_Pressing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Pressing.swift"
 };
+static const uint8_t modules_SwiftUI_Resources_swift[] = {
+#embed "../../ios/modules/SwiftUI/Resources.swift"
+};
 static const uint8_t modules_SwiftUI_Rows_swift[] = {
 #embed "../../ios/modules/SwiftUI/Rows.swift"
 };
@@ -1513,6 +1519,9 @@ static const uint8_t modules_SwiftUI_Speaking_swift[] = {
 };
 static const uint8_t modules_SwiftUI_Springs_swift[] = {
 #embed "../../ios/modules/SwiftUI/Springs.swift"
+};
+static const uint8_t modules_SwiftUI_Stacks_swift[] = {
+#embed "../../ios/modules/SwiftUI/Stacks.swift"
 };
 static const uint8_t modules_SwiftUI_State_swift[] = {
 #embed "../../ios/modules/SwiftUI/State.swift"
@@ -1715,8 +1724,8 @@ static const uint8_t modules_UIKit_Stack_swift[] = {
 static const uint8_t modules_UIKit_Status_swift[] = {
 #embed "../../ios/modules/UIKit/Status.swift"
 };
-static const uint8_t modules_UIKit_SymbolDrawings_swift[] = {
-#embed "../../ios/modules/UIKit/SymbolDrawings.swift"
+static const uint8_t modules_UIKit_SymbolLaw_swift[] = {
+#embed "../../ios/modules/UIKit/SymbolLaw.swift"
 };
 static const uint8_t modules_UIKit_SymbolNames_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolNames.swift"
@@ -1727,8 +1736,8 @@ static const uint8_t modules_UIKit_SymbolPaint_swift[] = {
 static const uint8_t modules_UIKit_SymbolParts_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolParts.swift"
 };
-static const uint8_t modules_UIKit_SymbolSizes_swift[] = {
-#embed "../../ios/modules/UIKit/SymbolSizes.swift"
+static const uint8_t modules_UIKit_SymbolTemplate_swift[] = {
+#embed "../../ios/modules/UIKit/SymbolTemplate.swift"
 };
 static const uint8_t modules_UIKit_SymbolWords_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolWords.swift"
@@ -2184,6 +2193,7 @@ static const struct {
     {"lib/Foundation/URLSession.swift", lib_Foundation_URLSession_swift, sizeof lib_Foundation_URLSession_swift},
     {"lib/Foundation/UUID.swift", lib_Foundation_UUID_swift, sizeof lib_Foundation_UUID_swift},
     {"lib/Foundation/UserDefaults.swift", lib_Foundation_UserDefaults_swift, sizeof lib_Foundation_UserDefaults_swift},
+    {"lib/Foundation/Wording.swift", lib_Foundation_Wording_swift, sizeof lib_Foundation_Wording_swift},
     {"lib/Foundation/XMLParser.swift", lib_Foundation_XMLParser_swift, sizeof lib_Foundation_XMLParser_swift},
     {"lib/Native/Crypt.swift", lib_Native_Crypt_swift, sizeof lib_Native_Crypt_swift},
     {"lib/Native/DER.swift", lib_Native_DER_swift, sizeof lib_Native_DER_swift},
@@ -2328,6 +2338,7 @@ static const struct {
     {"modules/SwiftUI/Phases.swift", modules_SwiftUI_Phases_swift, sizeof modules_SwiftUI_Phases_swift},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift},
+    {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift},
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift},
     {"modules/SwiftUI/Scrolling.swift", modules_SwiftUI_Scrolling_swift, sizeof modules_SwiftUI_Scrolling_swift},
     {"modules/SwiftUI/Searching.swift", modules_SwiftUI_Searching_swift, sizeof modules_SwiftUI_Searching_swift},
@@ -2336,6 +2347,7 @@ static const struct {
     {"modules/SwiftUI/Spacing.swift", modules_SwiftUI_Spacing_swift, sizeof modules_SwiftUI_Spacing_swift},
     {"modules/SwiftUI/Speaking.swift", modules_SwiftUI_Speaking_swift, sizeof modules_SwiftUI_Speaking_swift},
     {"modules/SwiftUI/Springs.swift", modules_SwiftUI_Springs_swift, sizeof modules_SwiftUI_Springs_swift},
+    {"modules/SwiftUI/Stacks.swift", modules_SwiftUI_Stacks_swift, sizeof modules_SwiftUI_Stacks_swift},
     {"modules/SwiftUI/State.swift", modules_SwiftUI_State_swift, sizeof modules_SwiftUI_State_swift},
     {"modules/SwiftUI/Tabs.swift", modules_SwiftUI_Tabs_swift, sizeof modules_SwiftUI_Tabs_swift},
     {"modules/SwiftUI/Text.swift", modules_SwiftUI_Text_swift, sizeof modules_SwiftUI_Text_swift},
@@ -2403,11 +2415,11 @@ static const struct {
     {"modules/UIKit/Split.swift", modules_UIKit_Split_swift, sizeof modules_UIKit_Split_swift},
     {"modules/UIKit/Stack.swift", modules_UIKit_Stack_swift, sizeof modules_UIKit_Stack_swift},
     {"modules/UIKit/Status.swift", modules_UIKit_Status_swift, sizeof modules_UIKit_Status_swift},
-    {"modules/UIKit/SymbolDrawings.swift", modules_UIKit_SymbolDrawings_swift, sizeof modules_UIKit_SymbolDrawings_swift},
+    {"modules/UIKit/SymbolLaw.swift", modules_UIKit_SymbolLaw_swift, sizeof modules_UIKit_SymbolLaw_swift},
     {"modules/UIKit/SymbolNames.swift", modules_UIKit_SymbolNames_swift, sizeof modules_UIKit_SymbolNames_swift},
     {"modules/UIKit/SymbolPaint.swift", modules_UIKit_SymbolPaint_swift, sizeof modules_UIKit_SymbolPaint_swift},
     {"modules/UIKit/SymbolParts.swift", modules_UIKit_SymbolParts_swift, sizeof modules_UIKit_SymbolParts_swift},
-    {"modules/UIKit/SymbolSizes.swift", modules_UIKit_SymbolSizes_swift, sizeof modules_UIKit_SymbolSizes_swift},
+    {"modules/UIKit/SymbolTemplate.swift", modules_UIKit_SymbolTemplate_swift, sizeof modules_UIKit_SymbolTemplate_swift},
     {"modules/UIKit/SymbolWords.swift", modules_UIKit_SymbolWords_swift, sizeof modules_UIKit_SymbolWords_swift},
     {"modules/UIKit/Symbols.swift", modules_UIKit_Symbols_swift, sizeof modules_UIKit_Symbols_swift},
     {"modules/UIKit/Table.swift", modules_UIKit_Table_swift, sizeof modules_UIKit_Table_swift},

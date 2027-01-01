@@ -20,6 +20,26 @@
 // The font files that come with the program: 0 the one with proportions, 1 the one without. NULL past the last.
 const uint8_t *ios_font(uint32_t which, size_t *length);
 
+// What is known of the system's symbols, packed by tools/symbols.py
+const uint8_t *ios_symbols(size_t *length);
+
+// A number of up to 4 bytes of it, little-endian; 0 past the end
+static inline uint32_t ios_symbols_get(size_t at, size_t bytes) {
+  size_t length = 0;
+  const uint8_t *from = ios_symbols(&length);
+  uint32_t x = 0;
+  if (bytes > 4 || at > length || bytes > length - at) return 0;
+  for (size_t i = 0; i < bytes; i++) x |= (uint32_t)from[at + i] << 8 * i;
+  return x;
+}
+
+// So many bytes of it from there on; NULL past the end
+static inline const uint8_t *ios_symbols_part(size_t at, size_t bytes) {
+  size_t length = 0;
+  const uint8_t *from = ios_symbols(&length);
+  return at > length || bytes > length - at ? NULL : from + at;
+}
+
 // The page that `run` shows the screen on
 const uint8_t *ios_page(size_t *length);
 

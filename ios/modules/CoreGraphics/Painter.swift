@@ -5,7 +5,7 @@ import Native
 /// it is another one beside it, `paint` of packages/ios, which stays open as long as the app runs. The px of a picture stay with the painter,
 /// under a number; what the requests are is in packages/ios/src/paint/answer.kova and screen.kova.
 public enum Painter {
-    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, show = 20, tell }
+    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, show = 20, tell }
     /// Whether the painter sees this program's memory, so that an address is enough.
     static let isHere = _native_host(0, []) != nil
     private static let lock = NSRecursiveLock()
@@ -90,6 +90,8 @@ public enum Painter {
         return out
     }
 
+    /// What the program has in itself about a symbol of the system's: how large it is (0), or how we draw it (1). Nothing when it has nothing.
+    @_spi(Modules) public static func symbol(_ what: UInt8, _ name: String) -> [UInt8] { must(.symbol, [what] + Array(name.utf8)) }
     /// Paints it, and says under which number the picture is.
     static func paint(_ list: DisplayList, _ width: Int, _ height: Int, _ scale: CGFloat, _ opaque: Bool) -> UInt32 {
         let id = nextImage()
