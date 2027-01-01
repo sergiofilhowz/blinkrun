@@ -223,7 +223,11 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
             enqueue(Entry(isBarrier: false, begin: { result = Result { try work() }; done = true; line.callOne() }, runs: true))
             if !done { line.wait() }
         }
-        return try result!.get()
+        return try told(result!) { throw $0 }
+    }
+    /// Only what `work` has thrown is thrown here, which who reads `get()` can't know.
+    private func told<T>(_ r: Result<T, any Error>, _ failed: (any Error) throws -> T) rethrows -> T {
+        switch r { case .success(let v): return v; case .failure(let e): return try failed(e) }
     }
 
     public func sync(execute block: () -> Void) { turn(false, block) }

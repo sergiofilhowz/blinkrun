@@ -3,19 +3,7 @@ import Foundation
 
 // Lines out of a longer text, and frames full of them.
 
-@_spi(Modules) public enum LineEnds {
-    /// Whether a line may end before the unit at `i`.
-    public static func breaks(_ u: [UInt16], _ i: Int) -> Bool {
-        let a = u[i - 1], b = u[i]
-        if b == 0x20 || b == 9 { return false }
-        if a == 0x20 || a == 0x200B { return true }
-        if a == 0x2D || a == 0x2010 || a == 0x2013 || a == 0x2014 { return i > 1 && u[i - 2] != 0x20 && !(0x30...0x39).contains(b) }
-        if a == 0x2F || a == 0x3F { return isLetter(b) }
-        func wide(_ c: UInt16) -> Bool { (0x2E80..<0xA4D0).contains(c) || (0xAC00..<0xD7B0).contains(c) || (0xF900..<0xFB00).contains(c) }
-        if [0x3001, 0x3002, 0x300D, 0x300F, 0x3011, 0xFF01, 0xFF0C, 0xFF1F, 0xFF09].contains(b) || [0x300C, 0x300E, 0x3010, 0xFF08].contains(a) { return false }
-        return wide(a) || wide(b) && !(0x21...0x2F).contains(a)
-    }
-    private static func isLetter(_ c: UInt16) -> Bool { (0x41...0x5A).contains(c) || (0x61...0x7A).contains(c) || c > 0xBF }
+enum LineEnds {
     static func ends(_ c: UInt16) -> Bool { c == 10 || c == 13 || c == 0x2028 || c == 0x2029 }
     static func isBlank(_ c: UInt16) -> Bool { c == 0x20 || c == 9 || ends(c) }
 }
@@ -147,46 +135,6 @@ public func CTRunGetTypographicBounds(_ r: CTRun, _ range: CFRange, _ a: UnsafeM
     return Double(r.advances[range.location..<end].reduce(0, +))
 }
 
-// MARK: Where lines end
-
-extension CTTypesetter {
-    /// How many units from `start` on go into a width.
-    func fits(_ start: Int, _ width: CGFloat, byLetter: Bool) -> Int {
-        let whole = text.string as NSString, n = text.length
-        guard start < n else { return 0 }
-        // As far as its paragraph goes, and not much farther than could be needed.
-        let units = self.units
-        var end = start
-        while end < n, !LineEnds.ends(units[end]) { end += 1 }
-        let hard = end < n ? end + (units[end] == 13 && end + 1 < n && units[end + 1] == 10 ? 2 : 1) : n
-        var most = min(end, start + 256)
-        var pens: [CGFloat] = []
-        while true {
-            let line = CTLine(text.attributedSubstring(from: NSRange(location: start, length: most - start)))
-            var wide = [CGFloat](repeating: 0, count: most - start)
-            for r in line.runs { for (k, i) in r.indices.enumerated() where i < wide.count { wide[i] += r.advances[k] } }
-            var pen: CGFloat = 0
-            pens = wide.map { pen += $0; return pen }
-            if most == end || pen > width { break }
-            most = min(end, start + (most - start) * 2)
-        }
-        var i = start, spot = start
-        while i < most {
-            if i > start, LineEnds.breaks(units, i) { spot = i }
-            // Blanks at the end of a line are never too much.
-            if pens[i - start] > width + 1e-6, !LineEnds.isBlank(units[i]) { break }
-            i += 1
-        }
-        if i == end { return hard - start }
-        if !byLetter, spot > start { return spot - start }
-        let letter = whole.rangeOfComposedCharacterSequence(at: i)
-        return max(letter.location, NSMaxRange(whole.rangeOfComposedCharacterSequence(at: start))) - start
-    }
-    func line(_ start: Int, _ length: Int) -> CTLine { let l = CTLine(text.attributedSubstring(from: NSRange(location: start, length: length))); l.from = start; return l }
-}
-public func CTTypesetterSuggestLineBreak(_ t: CTTypesetter, _ start: Int, _ width: Double) -> Int { t.fits(start, CGFloat(width), byLetter: false) }
-public func CTTypesetterSuggestClusterBreak(_ t: CTTypesetter, _ start: Int, _ width: Double) -> Int { t.fits(start, CGFloat(width), byLetter: true) }
-
 // MARK: Frames
 
 public final class CTFramesetter: @unchecked Sendable { let setter: CTTypesetter; init(_ t: NSAttributedString) { setter = CTTypesetter(t) } }
@@ -200,7 +148,7 @@ public final class CTFrame: @unchecked Sendable {
             let look = (t.text.attribute(NSAttributedString.Key(rawValue: kCTParagraphStyleAttributeName as String), at: at, effectiveRange: nil) as? any ParagraphSaying)?.look ?? ParagraphLook()
             if fresh, at > from { y += look.before }
             let indent = fresh ? look.first : look.head, room = (look.tail > 0 ? look.tail : box.width + look.tail) - indent
-            let count = min(end - at, look.wrap == .byWordWrapping || look.wrap == .byCharWrapping ? t.fits(at, room, byLetter: look.wrap == .byCharWrapping) : t.fits(at, .infinity, byLetter: false))
+            let count = min(end - at, look.wrap == .byWordWrapping || look.wrap == .byCharWrapping ? t.letters(at, Double(room), byLetter: look.wrap == .byCharWrapping) : t.letters(at, .infinity, byLetter: false))
             guard count > 0 else { break }
             var line = t.line(at, count)
             let whole = line

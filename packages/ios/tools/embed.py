@@ -3,6 +3,7 @@
 added, renamed or removed: python3 packages/ios/tools/embed.py
 """
 import os
+import re
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IOS = os.path.normpath(os.path.join(HERE, '..', '..', 'ios'))
@@ -17,15 +18,20 @@ def files():
                     yield os.path.relpath(os.path.join(folder, name), IOS)
 
 
+def called(name):
+    """By its path and not by a number: two branches that add a file each don't touch each other's lines."""
+    return re.sub(r'[^A-Za-z0-9]', '_', name)
+
+
 def main():
     all_of_them = list(files())
     with open(os.path.join(HERE, 'library.c'), 'w', encoding='utf-8') as f:
         f.write('// Written by tools/embed.py: the modules in Swift and the library of C that an app finds.\n#include "c.h"\n#include <string.h>\n\n')
-        for i, name in enumerate(all_of_them):
-            f.write(f'static const uint8_t f{i}[] = {{\n#embed "../../ios/{name}"\n}};\n')
+        for name in all_of_them:
+            f.write(f'static const uint8_t {called(name)}[] = {{\n#embed "../../ios/{name}"\n}};\n')
         f.write('\nstatic const struct {\n  const char *name;\n  const uint8_t *text;\n  size_t length;\n} files[] = {\n')
-        for i, name in enumerate(all_of_them):
-            f.write(f'    {{"{name}", f{i}, sizeof f{i}}},\n')
+        for name in all_of_them:
+            f.write(f'    {{"{name}", {called(name)}, sizeof {called(name)}}},\n')
         f.write('''};
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }

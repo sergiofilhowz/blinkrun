@@ -175,7 +175,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
             guard system != .mono, let k = Letters.pairs[a << 16 | b & 0xFFFF], a < 0x1_0000, b < 0x1_0000 else { return 0 }
             let p = place, w = max(0, min(1, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = system == .serif ? 0 : p.large
             func at(_ i: Int) -> CGFloat { CGFloat(k[i]) * (1 - l) + CGFloat(k[i + 1]) * l }
-            return (at(0) * (1 - w) + at(2) * w) * size / 512
+            return (at(0) * (1 - w) + at(2) * w) * size / 2048
         }
         guard let file, let (g, h, cut) = lock.withLock({ () -> (UInt16, UInt16, FontCut)? in guard let g = glyph(a), let h = glyph(b), let cut else { return nil }; return (g, h, cut) }) else { return 0 }
         return CGFloat(cut.kern(g, h)) * size / CGFloat(file.unitsPerEm)

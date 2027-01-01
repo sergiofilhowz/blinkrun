@@ -46,8 +46,15 @@ extension UIScrollViewDelegate {
             let old = bounds.origin
             bounds.origin = newValue
             changed(\UIScrollView.contentOffset, from: old, to: newValue)
-            if newValue != old { bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
+            if newValue != old { bar?.scrolled(self); bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
         }
+    }
+    /// A bar over it that gets lower as it is scrolled, and higher again
+    weak var bar: UINavigationBar?
+    /// What is over it looks for what it goes with.
+    open override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, let c = sequence(first: self as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first(where: { _ in true }) { c.navigationController?.outermost.viewIfLoaded?.setNeedsLayout() }
     }
     open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize); bars?.place() } }
     open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { adjustedContentInsetDidChange() } } }
@@ -66,15 +73,19 @@ extension UIScrollViewDelegate {
     /// What of the room around it goes with the content, as a large title does.
     @_spi(Modules) public var loose = UIEdgeInsets.zero
     open func adjustedContentInsetDidChange() {}
-    private var wasInset = UIEdgeInsets.zero
+    private var wasInset = UIEdgeInsets.zero, wasBars: CGFloat = 0
     /// What is at the top stays there when a bar comes or goes.
     open override func layoutSubviews() {
         super.layoutSubviews()
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)
         guard contentInsetAdjustmentBehavior != .never, i != was else { return }
-        wasInset = i
-        if abs(contentOffset.y + was.top) < 0.5 { contentOffset.y = -i.top }
+        let bars = i.top - contentInset.top, had = wasBars
+        (wasInset, wasBars) = (i, bars)
+        // More room that the app itself asks for is there to be scrolled to.
+        if abs(contentOffset.y + contentInset.top + had) < 0.5 { contentOffset.y = -i.top } else if abs(contentOffset.y + was.top) < 0.5 { contentOffset.y = max(-i.top, contentOffset.y + had - bars); if had == 0 { bar?.begins() } }
+        // All else goes up or down with the bar too, unless it is a finger that moves both.
+        else if going == .stands, had > 0, bars > 0, bars != had { let to = contentOffset.y + had - bars; contentOffset.y = bars < had ? max(contentOffset.y, min(to, ends.y.upperBound)) : to }
         if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }
         adjustedContentInsetDidChange()
     }
@@ -126,11 +137,11 @@ extension UIScrollViewDelegate {
     }
     /// Goes on for `seconds` to where `to` says, which may be another place at each step; `along`: how far it is, of 1. Whoever
     /// moves the content meanwhile moves the way that is left with it, but for a finger, which stops it.
-    @_spi(Modules) public func glide(_ seconds: Double, along: @escaping (Double) -> Double, to: @escaping () -> CGPoint?, done: (() -> Void)? = nil) {
+    @_spi(Modules) public func glide(_ seconds: Double, along: @escaping (Double) -> Double, says: Bool = true, to: @escaping () -> CGPoint?, done: (() -> Void)? = nil) {
         stops()
         let began = CACurrentMediaTime()
         var from = contentOffset, last = from, goal = to() ?? from
-        guard goal != from else { DispatchQueue.main.async { self.delegate?.scrollViewDidEndScrollingAnimation(self); done?() }; return }
+        guard goal != from else { DispatchQueue.main.async { if says { self.delegate?.scrollViewDidEndScrollingAnimation(self) }; done?() }; return }
         let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self, self.gliding === t else { return t.invalidate() }
@@ -141,11 +152,16 @@ extension UIScrollViewDelegate {
                 last = CGPoint(x: from.x + (goal.x - from.x) * k, y: from.y + (goal.y - from.y) * k)
                 if past >= seconds { self.stops() }
                 self.contentOffset = last
-                if past >= seconds { self.delegate?.scrollViewDidEndScrollingAnimation(self); done?() }
+                if past >= seconds { if says { self.delegate?.scrollViewDidEndScrollingAnimation(self) }; done?() }
             }
         }
         gliding = t
         RunLoop.main.add(t, forMode: .common)
+    }
+    /// To its top, as for a tap on the clock: fast first, and a second in all.
+    func goesToTop() {
+        guard isScrollEnabled, contentOffset.y > ends.y.lowerBound + 0.5, delegate?.scrollViewShouldScrollToTop(self) != false else { return }
+        glide(1, along: { 1 - 0.7915 * exp(-8.9 * $0) - 0.2085 * exp(-15.8 * $0) }, says: false, to: { [weak self] in self.map { CGPoint(x: $0.contentOffset.x, y: $0.ends.y.lowerBound) } }) { [weak self] in if let self { self.delegate?.scrollViewDidScrollToTop(self) } }
     }
     @_spi(Modules) public func stops() {
         gliding?.invalidate(); gliding = nil
@@ -176,7 +192,9 @@ extension UIScrollViewDelegate {
     /// Fingers are on it, and it could go with them.
     var touched = false
     open var isTracking: Bool { hand || touched }
-    open var isDragging: Bool { hand }
+    /// So is one that a finger threw, until it rests.
+    open var isDragging: Bool { hand || thrown && coasting != nil }
+    var thrown = false
     open var isDecelerating: Bool { coasting != nil }
     open var isScrollAnimating: Bool { gliding != nil }
     open var minimumZoomScale: CGFloat = 1 { didSet { unpinches() } }

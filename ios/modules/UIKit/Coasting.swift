@@ -66,7 +66,13 @@ extension UIScrollView {
     func ends(_ i: UIEdgeInsets) -> (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) {
         (0 - i.left...max(0 - i.left, contentSize.width + i.right - bounds.width), 0 - i.top...max(0 - i.top, contentSize.height + i.bottom - bounds.height))
     }
-    var ends: (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) { ends(adjustedContentInset) }
+    /// What a bar has folded away comes back before its start is reached; and something short rests under a bar with all but the field of a search.
+    var ends: (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) {
+        let i = adjustedContentInset, e = ends(i)
+        guard let (folded, field) = bar?.gives, folded > 0 else { return e }
+        let top = 0 - i.top - folded
+        return (e.x, top...max(top + field, contentSize.height + i.bottom - bounds.height))
+    }
     private var gives: (x: Bool, y: Bool) { (bounces && bouncesHorizontally && goes.x, bounces && bouncesVertically && goes.y) }
     /// The ways that it goes at all.
     var goes: (x: Bool, y: Bool) {
@@ -143,7 +149,7 @@ extension UIScrollView {
         let own = landing(CGPoint(x: goal(from.x, v.x, e.x, bounds.width), y: goal(from.y, v.y, e.y, bounds.height)), from: from, v)
         var to = own
         delegate?.scrollViewWillEndDragging(self, withVelocity: CGPoint(x: v.x / 1000, y: v.y / 1000), targetContentOffset: &to)
-        to = CGPoint(x: max(e.x.lowerBound, min(to.x, e.x.upperBound)), y: max(e.y.lowerBound, min(to.y, e.y.upperBound)))
+        to = CGPoint(x: max(e.x.lowerBound, min(to.x, e.x.upperBound)), y: max(e.y.lowerBound, min(bar?.lands(to.y, self) ?? to.y, e.y.upperBound)))
         func coast(_ from: CGFloat, _ v: CGFloat, _ to: CGFloat, _ e: ClosedRange<CGFloat>) -> Coast {
             let now = Frame.time, natural = Coast.rest(from, v, rate), m: Coast.Motion
             if isPagingEnabled { m = Coast.page(v, to: to) }
@@ -159,6 +165,7 @@ extension UIScrollView {
         let x = coast(from.x, v.x, to.x, e.x), y = coast(from.y, v.y, to.y, e.y), on = !x.stands || !y.stands
         delegate?.scrollViewDidEndDragging(self, willDecelerate: on)
         guard on, !hand else { if going == .held { going = .stands }; return }
+        thrown = e.y.contains(from.y) && e.x.contains(from.x) && (v.x != 0 || v.y != 0)
         delegate?.scrollViewWillBeginDecelerating(self)
         coasts(x, y)
     }

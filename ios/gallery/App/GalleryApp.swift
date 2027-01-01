@@ -17,7 +17,7 @@ struct GalleryApp: App {
 /// The screens by name, in the order that they were made.
 @MainActor enum Screens {
     typealias Screen = (name: String, view: () -> AnyView)
-    static let all = first + second + third
+    static let all = first + second + third + KitScreen.all
     private static let first: [Screen] = [
         ("text", { AnyView(TextScreen()) }),
         ("words", { AnyView(WordsScreen()) }),

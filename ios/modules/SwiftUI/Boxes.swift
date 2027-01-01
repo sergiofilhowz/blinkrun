@@ -529,18 +529,27 @@ final class Inset: Around {
     init(_ bar: [Box], _ e: Edge, _ a: Alignment, _ gap: CGFloat?, _ own: Box, _ n: Node) { (self.bar, edge, alignment, self.gap) = (bar, e, a, gap ?? 8); super.init(own, n) }
     override var inside: [Box] { [own] + bar }
     private var axis: Axis { edge == .top || edge == .bottom ? .vertical : .horizontal }
+    /// It is as wide as the wider of the two.
+    private func wide(_ p: ProposedViewSize) -> CGFloat { bar.map { $0.size(ProposedViewSize(axis, nil, p[axis.other]))[axis.other] }.max() ?? 0 }
     private func thick(_ p: ProposedViewSize) -> CGFloat { bar.isEmpty ? 0 : (bar.map { $0.size(ProposedViewSize(axis, nil, p[axis.other]))[axis] }.max() ?? 0) + gap }
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize { var q = p; q[axis] = p[axis].map { max(0, $0 - thick(p)) }; return q }
-    override func measure(_ p: ProposedViewSize) -> CGSize { var s = own.size(inner(p)); s[axis] += thick(p); return s }
+    override func measure(_ p: ProposedViewSize) -> CGSize { var s = own.size(inner(p)); s[axis] += thick(p); s[axis.other] = max(s[axis.other], wide(p)); return s }
     override func place(_ g: Ground) {
         let t = thick(proposal)
         var g2 = g, at = frame.origin
+        // What doesn't reach the edge of what is safe ends where it ends.
+        if edge == .bottom, frame.maxY < g.safe.maxY - 0.01 { g2.whole.size.height = frame.maxY - g.whole.minY }
+        if edge == .trailing, frame.maxX < g.safe.maxX - 0.01 { g2.whole.size.width = frame.maxX - g.whole.minX }
+        if edge == .top, frame.minY > g.safe.minY + 0.01 { g2.whole = CGRect(x: g.whole.minX, y: frame.minY, width: g.whole.width, height: g.whole.maxY - frame.minY) }
+        if edge == .leading, frame.minX > g.safe.minX + 0.01 { g2.whole = CGRect(x: frame.minX, y: g.whole.minY, width: g.whole.maxX - frame.minX, height: g.whole.height) }
         switch edge {
         case .top: at.y += t; g2.safe = CGRect(x: g.safe.minX, y: max(g.safe.minY, frame.minY) + t, width: g.safe.width, height: g.safe.maxY - max(g.safe.minY, frame.minY) - t)
         case .bottom: g2.safe.size.height = min(g.safe.maxY, frame.maxY) - t - g.safe.minY; g2.own = nil
         case .leading: at.x += t; g2.safe = CGRect(x: max(g.safe.minX, frame.minX) + t, y: g.safe.minY, width: g.safe.maxX - max(g.safe.minX, frame.minX) - t, height: g.safe.height)
         case .trailing: g2.safe.size.width = min(g.safe.maxX, frame.maxX) - t - g.safe.minX
         }
+        let d = own.dimensions(inner(proposal))
+        if d.size[axis.other] < frame.size[axis.other] { at[axis.other] += aligned(d, frame.size, alignment)[axis.other] }
         own.put(at, inner(proposal), g2, by: self)
         for one in bar {
             let q = ProposedViewSize(axis, nil, frame.size[axis.other]), d = one.dimensions(q), a = aligned(d, frame.size, alignment)

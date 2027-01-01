@@ -193,10 +193,10 @@ struct TabRow: View {
         .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
     }
     @ViewBuilder private var standing: some View {
-        let (one, step) = Looks.tabs(faces.map(\.words)), dark = scheme == .dark
-        HStack(spacing: step - one) {
+        let (wide, over) = Looks.tabs(faces.map(\.words)), dark = scheme == .dark
+        HStack(spacing: -over) {
             ForEach(faces.indices, id: \.self) { i in
-                Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: one, height: 54) }
+                Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: wide[i], height: 54) }
                     .buttonStyle(QuietButtonStyle())
                     .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: dark) } } }
                     .accessibilityLabel(faces[i].words).accessibilityAddTraits(i == at ? .isSelected : [])

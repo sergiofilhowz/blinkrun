@@ -102,10 +102,10 @@ final class MenuStage: UIView {
     override func layoutSubviews() { super.layoutSubviews(); place() }
     override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
 
-    /// What was held is a little larger than it was: ten points, or a part of its size if that is less.
+    /// What was held is a little larger than it was: its longer side by 26 points, or by a part of itself if that is less.
     private var raised: CGRect {
         // It stays off the edges of the screen, which a row as wide as that is made smaller for.
-        let k = min(1 + min(0.15, 10 / max(1, from.width)), max(0.1, (bounds.width - 32) / max(1, from.width))), w = (from.width * k * 3).rounded(.up) / 3, h = (from.height * k * 3).rounded(.up) / 3, a = room
+        let k = min(1 + min(0.15, 26 / max(1, from.width, from.height)), max(0.1, (bounds.width - 32) / max(1, from.width))), w = (from.width * k * 3).rounded(.up) / 3, h = (from.height * k * 3).rounded(.up) / 3, a = room
         return CGRect(x: max(16, min(bounds.width - 16 - w, ((from.midX - w / 2) * 3).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((from.midY - h / 2) * 3).rounded() / 3)), width: w, height: h)
     }
     private var room: CGRect { let safe = window?.safeAreaInsets ?? .zero; return CGRect(x: 0, y: safe.top, width: bounds.width, height: min(bounds.maxY - safe.bottom, Keyboard.top(in: window)) - safe.top) }
@@ -123,7 +123,9 @@ final class MenuStage: UIView {
         var y = from.minY
         if lift != nil {
             // On the side with more room; what reaches the edge of the screen has it at its own edge.
-            if from.minX < 16 { x = 16 }
+            // It is in the middle of what is in the middle of the screen, and else along the edge that leaves it room.
+            let r = raised
+            if from.minX < 16 { x = 16 } else if abs(r.midX - bounds.midX) > 10 { x = r.minX + MenuPanel.wide <= bounds.width - 16 ? r.minX : max(16, r.maxX - MenuPanel.wide) }
             y = raised.maxY + 16
             if raised.minY - all.minY > all.maxY - raised.maxY, raised.minY - 16 - high >= all.minY { y = raised.minY - 16 - high; up = true }
             else if y + high > all.maxY { moved = all.maxY - high - y; y += moved }

@@ -390,7 +390,7 @@ fn (p: mut Parser)->variables(at: u32, mods: u32, fixed: bool) u32 {
             value = p->expression()
         }
         var accessors: u32 = 0
-        if p.is(Tk.LeftBrace) && !fixed {
+        if p.is(Tk.LeftBrace) {
             accessors = p->accessors()
         }
         out->push(p->node(Nk.Bind, here, pattern, value, accessors))

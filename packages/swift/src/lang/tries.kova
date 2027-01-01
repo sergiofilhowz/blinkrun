@@ -1,0 +1,710 @@
+// What may be thrown and what has to be waited for: whether it says `try` and `await`, and whether
+// there is somebody who takes what is thrown, or who may wait. A body is gone through once, when
+// all that its names stand for is known.
+
+// What becomes of what is thrown at a place
+const NOBODY: u8 = 0
+
+// A function that `rethrows` passes on what comes from the functions that it is given, and nothing
+// else.
+const PASSED_ON: u8 = 1
+
+const TAKEN: u8 = 2
+
+struct Fate {
+    throws: u8,
+    // What `throws(E)` takes, or 0
+    kind: u32,
+    waits: bool,
+    // There is a `try` around it, and an `await`.
+    tried: bool,
+    awaited: bool,
+}
+
+const NO_FATE: Fate = Fate{ throws: NOBODY, kind: 0, waits: false, tried: false, awaited: false }
+
+struct Tries {
+    fate: Fate,
+    // Something was thrown that no function given to this one is to blame for.
+    ours: bool,
+    // The function that is gone through `rethrows`.
+    passes_on: bool,
+    // `async let` whose value may throw
+    lets: Set<u32>,
+}
+
+fn (w: mut Program)->check_tries() {
+    for i in 0..<w.ways.len() {
+        let way: Way = w.ways[i]
+        var f = Tries{ fate: NO_FATE, ours: false, passes_on: false, lets: Set<u32>.new() }
+        f.fate.waits = (way.effects & EFFECT_ASYNC) != 0
+        if (way.effects & EFFECT_RETHROWS) != 0 {
+            f.fate.throws = PASSED_ON
+            f.passes_on = true
+        } else if (way.effects & EFFECT_THROWS) != 0 && !w.is_never(way.kind) {
+            f.fate.throws = TAKEN
+            f.fate.kind = w->said_error(way.kind)
+        }
+        let d: Decl = w.decl(w.s.ctx)
+        if way.how == VALUE && d.mods != 0 && (w.node(d.mods).a & MOD_ASYNC) != 0 {
+            // `async let` of a program's first file
+            f.fate = Fate{ throws: TAKEN, kind: 0, waits: true, tried: true, awaited: true }
+        }
+        if d.name != W_MAIN || (d.flags & D_SYNTHETIC) == 0 {
+            w->look(way.node, mut f)
+            continue
+        }
+        // The variables of a program's first file are everyone's, and looked at by themselves.
+        for one in w.p.tree.items(w.node(way.node).a).clone() {
+            if w.node(one).kind != Nk.Var {
+                w->look(one, mut f)
+            }
+        }
+    }
+}
+
+// What the body that is looked at may do. An accessor says it itself.
+fn (w: mut Program)->effects_here(how: u8) [2]u32 {
+    let d: Decl = w.decl(w.s.ctx)
+    if how == VALUE {
+        if d.kind == Dk.Var && w.is_main(w.s.ctx) {
+            return [EFFECT_ASYNC | EFFECT_THROWS, 0]
+        }
+        return [0, 0]
+    }
+    if d.name == W_MAIN && (d.flags & D_SYNTHETIC) != 0 {
+        return [EFFECT_ASYNC | EFFECT_THROWS, 0]
+    }
+    if w.entry_accessor != 0 {
+        let a: Node = w.node(w.entry_accessor)
+        var error: u32 = 0
+        if w.field(a.c, AC_THROWS) != 0 {
+            error = w->type_at(w.field(a.c, AC_THROWS), w.s.ctx)
+        }
+        return [w.field(a.c, AC_EFFECTS), error]
+    }
+    if d.kind != Dk.Function && d.kind != Dk.Init {
+        return [0, 0]
+    }
+    var out: u32 = 0
+    if (d.flags & D_ASYNC) != 0 {
+        out |= EFFECT_ASYNC
+    }
+    if (d.flags & D_THROWS) != 0 {
+        out |= EFFECT_THROWS
+    }
+    if (d.flags & D_RETHROWS) != 0 {
+        out |= EFFECT_RETHROWS
+    }
+    let type: u32 = w->type_of(w.s.ctx)
+    if w.types.kind(type) != Kd.Function {
+        return [out, 0]
+    }
+    return [out, w.types.thrown(type)]
+}
+
+fn (w: Program).is_never(type: u32) bool {
+    return type != 0 && w.is_core(type, W_BIG_NEVER)
+}
+
+// `any Error` is what is thrown where nothing is said.
+fn (w: mut Program)->said_error(type: u32) u32 {
+    if type == w->any_error() {
+        return 0
+    }
+    return type
+}
+
+// ---- what is thrown, and what waits ----
+
+// Something at `node` that is called so throws an `error`. `ours`: whatever this function was
+// given.
+fn (w: mut Program)->thrown_at(node: u32, called: u32, error: u32, ours: bool, f: mut Tries) {
+    f.ours = f.ours || ours
+    if f.fate.throws == NOBODY {
+        if f.fate.tried {
+            w->problem(node, "nobody takes what ${w.called_so(called)} throws")
+        } else {
+            let who: String = w.called_so(called)
+            w->problem(node, "${who} may throw: it has no `try`, and nobody takes what it throws")
+        }
+    } else if !f.fate.tried {
+        w->problem(node, "${w.called_so(called)} may throw, and has no `try`")
+    } else {
+        w->taken_at(node, error, ours, f)
+    }
+}
+
+fn (w: Program).called_so(called: u32) String {
+    let name: u32 = w.decl(called).name
+    if called == 0 || name == 0 {
+        return "this"
+    }
+    return "`${w.name_of(name)}`"
+}
+
+// Whether somebody who takes something takes this.
+fn (w: mut Program)->taken_at(node: u32, error: u32, ours: bool, f: Tries) {
+    if f.fate.throws == PASSED_ON {
+        if ours {
+            let text = "a function that `rethrows` throws only what comes from those that it is given"
+            w->problem(node, text)
+        }
+        return
+    }
+    let into: u32 = f.fate.kind
+    let from: u32 = w->said_error(error)
+    if into == 0 || from == into {
+        return
+    }
+    if from != 0 {
+        let kind: Kd = w.types.kind(from)
+        if kind != Kd.Nominal && kind != Kd.Param {
+            return
+        }
+        if w.types.kind(into) == Kd.Nominal && w->as_type(from, w.types.at(into).a, w.env) != 0 {
+            return
+        }
+    }
+    let given: String = w->show_type(if_none(from, w->any_error()))
+    let wanted: String = w->show_type(into)
+    w->problem(node, "`${given}` may be thrown here, and only `${wanted}` is taken")
+}
+
+fn if_none(type: u32, other: u32) u32 {
+    if type == 0 {
+        return other
+    }
+    return type
+}
+
+fn (w: mut Program)->waits_at(node: u32, called: u32, f: Tries) {
+    let who: String = w.called_so(called)
+    if !f.fate.waits {
+        w->problem(node, "${who} waits, where nothing may wait: that takes something `async`")
+    } else if !f.fate.awaited {
+        w->problem(node, "${who} waits, and has no `await`")
+    }
+}
+
+// What a call, or an operator, does. `given`: whether one of the functions that it is given throws.
+fn (w: mut Program)->called_at(node: u32, called: u32, given: bool, f: mut Tries) bool {
+    let flags: u32 = w.facts[usize(node)].flags
+    if (flags & FACT_WAITS) != 0 {
+        w->waits_at(node, called, f)
+    }
+    if (flags & FACT_THROWS) == 0 {
+        return false
+    }
+    let d: Decl = w.decl(called)
+    let passes: bool = (d.flags & D_RETHROWS) != 0
+    if passes && !given {
+        return false
+    }
+    let error: u32 = w.errors.get(node) ?? 0
+    var ours: bool = !f.passes_on
+    if !ours && (passes || w->throws_as_given(called)) {
+        ours = w->gives_another(node)
+    } else if !ours {
+        ours = !w.is_given(called)
+    }
+    w->thrown_at(node, called, error, ours, mut f)
+    return true
+}
+
+// Whether what throws was given to the function that is looked at, or is a function in it. What is
+// called without a name, as `{ try f() }()`, is taken for that.
+fn (w: Program).is_given(called: u32) bool {
+    let d: Decl = w.decl(called)
+    return (
+        called == 0
+        || (d.flags & D_ARGUMENT) != 0
+        || (d.kind == Dk.Function && (d.flags & D_LOCAL) != 0)
+    )
+}
+
+// Whether a call gets a function that throws from elsewhere. What is in a closure isn't asked.
+fn (w: mut Program)->gives_another(node: u32) bool {
+    let n: Node = w.node(node)
+    if n.kind != Nk.Call {
+        return false
+    }
+    for i in 0..<w.p.tree.count(n.b) {
+        let value: u32 = w.node(w.p.tree.item(n.b, i)).b
+        if (
+            w.node(value).kind != Nk.Closure
+            && w->gives_throwing(value)
+            && !w.is_given(w.called_by(value))
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether what a function throws is a type parameter of its own, which the functions that it is
+// given say. Whether `next()` of any `AsyncIteratorProtocol` throws is said by the type that it is
+// of.
+fn (w: mut Program)->throws_as_given(called: u32) bool {
+    let d: Decl = w.decl(called)
+    if d.name == W_NEXT && (d.flags & D_REQUIREMENT) != 0 {
+        return true
+    }
+    if d.kind != Dk.Function && d.kind != Dk.Init {
+        return false
+    }
+    let type: u32 = w->type_of(called)
+    if w.types.kind(type) != Kd.Function || w.types.kind(w.types.thrown(type)) != Kd.Param {
+        return false
+    }
+    return w.decl(w.types.at(w.types.thrown(type)).a).parent == called
+}
+
+// What is called: a function, or a variable that holds one
+fn (w: Program).called_by(node: u32) u32 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Specialized, Nk.Labelled, Nk.Chain, Nk.Force, Nk.Paren => {
+            let own_pick: u32 = w.picked_at(node).decl
+            if own_pick != 0 {
+                return own_pick
+            }
+            return w.called_by(n.a)
+        }
+        _ => return w.picked_at(node).decl
+    }
+}
+
+// Whether what is given for a parameter is a function that throws
+fn (w: mut Program)->gives_throwing(node: u32) bool {
+    let n: Node = w.node(node)
+    if n.kind == Nk.Paren {
+        return w->gives_throwing(n.a)
+    }
+    if n.kind == Nk.Closure {
+        return w->shape_of(node).throws
+    }
+    if n.kind == Nk.KeyPath {
+        return false
+    }
+    var type: u32 = w.facts[usize(node)].type
+    for w.unwrapped(type) != 0 {
+        type = w.unwrapped(type)
+    }
+    if w.types.kind(type) != Kd.Function || (w.types.at(type).a & FUN_THROWS) == 0 {
+        return false
+    }
+    return !w.is_never(w.types.thrown(type))
+}
+
+// A variable whose getter throws or waits, or an `async let`
+fn (w: mut Program)->read_at(node: u32, f: mut Tries) bool {
+    let main: Pick = w.picked_at(node)
+    let id: u32 = main.decl
+    let d: Decl = w.decl(id)
+    if id == 0 || (d.kind != Dk.Var && d.kind != Dk.Subscript) {
+        return false
+    }
+    if (d.flags & D_ASYNC) != 0 {
+        w->waits_at(node, id, f)
+    }
+    if (d.flags & D_THROWS) == 0 && !f.lets.contains(id) {
+        return false
+    }
+    var error: u32 = 0
+    if (d.flags & D_THROWS) != 0 {
+        error = w->getter_error(id, d)
+        if error != 0 {
+            error = w->substitute(error, w->generics_of(id), main.pack, w.env)
+        }
+        if w.is_never(error) {
+            return false
+        }
+    }
+    w->thrown_at(node, id, error, true, mut f)
+    return true
+}
+
+// What `get throws(E)` says
+fn (w: mut Program)->getter_error(id: u32, d: Decl) u32 {
+    let n: Node = w.node(d.node)
+    var list: u32 = 0
+    if n.kind == Nk.Bind {
+        list = n.c
+    } else if n.kind == Nk.Subscript && (w.field(n.c, FN_KIND) & 4) != 0 {
+        list = w.field(n.c, FN_BODY)
+    }
+    for x in w.p.tree.items(list).clone() {
+        let a: Node = w.node(x)
+        if a.kind == Nk.Accessor && w.field(a.c, AC_THROWS) != 0 {
+            return w->type_at(w.field(a.c, AC_THROWS), id)
+        }
+    }
+    return 0
+}
+
+// ---- going through a body ----
+
+// Whether something that is thrown in it comes out of it. That is asked of expressions.
+fn (w: mut Program)->look(node: u32, f: mut Tries) bool {
+    if node == 0 {
+        return false
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Name, Nk.Dollar => return w->read_at(node, mut f)
+        Nk.Member => {
+            let inner: bool = w->look(n.a, mut f)
+            return w->read_at(node, mut f) || inner
+        }
+        Nk.Index => {
+            let inner: bool = w->look(n.a, mut f)
+            let given: bool = w->look_given(n.b, mut f)
+            return w->read_at(node, mut f) || inner || given
+        }
+        Nk.Call => return w->look_call(node, n, mut f)
+        Nk.MacroUse => {
+            // `#expect(try f())`: what it is made into takes what is thrown.
+            let before: Fate = f.fate
+            f.fate.throws = TAKEN
+            f.fate.kind = 0
+            let given: bool = w->look_all(n.b, mut f)
+            f.fate = before
+            return w->called_at(node, w.picked_at(node).decl, given, mut f)
+        }
+        Nk.Infix => {
+            if n.b != 0 && w.stands_wrong(n) {
+                let word: String = w.name_of(n.c)
+                w->problem(
+                    n.b,
+                    "`try` and `await` don't stand to the right of `${word}`: they go before the whole",
+                )
+            }
+            let left: bool = w->look(n.a, mut f)
+            let right: bool = w->look_value(n.b, mut f)
+            let called: u32 = w.picked_at(node).decl
+            let given: bool = right && w.is_later(n.b)
+            return w->called_at(node, called, given, mut f) || left || right
+        }
+        Nk.Prefix, Nk.Postfix => {
+            let inner: bool = w->look_value(n.b, mut f)
+            return w->called_at(node, w.picked_at(node).decl, false, mut f) || inner
+        }
+        Nk.Try => return w->look_try(n, mut f)
+        Nk.Await => {
+            let before: Fate = f.fate
+            if !f.fate.waits {
+                w->problem(
+                    node,
+                    "`await` is for where something may wait: that takes something `async`",
+                )
+            }
+            f.fate.waits = true
+            f.fate.awaited = true
+            let out: bool = w->look(n.a, mut f)
+            f.fate.waits = before.waits
+            f.fate.awaited = before.awaited
+            return out
+        }
+        Nk.Closure => {
+            w->look_closure(node, n, mut f)
+            return false
+        }
+        Nk.Throw => {
+            w->look(n.a, mut f)
+            f.ours = true
+            if f.fate.throws == NOBODY {
+                w->problem(node, "nobody takes what is thrown here")
+            } else {
+                let error: u32 = w.facts[usize(n.a)].type
+                w->taken_at(node, error, true, f)
+            }
+            return false
+        }
+        Nk.Do => {
+            w->look_do(node, n, mut f)
+            return false
+        }
+        Nk.For => {
+            w->look_for(node, n, mut f)
+            return false
+        }
+        Nk.Defer => {
+            let before: Fate = f.fate
+            f.fate.throws = NOBODY
+            w->look(n.a, mut f)
+            f.fate = before
+            return false
+        }
+        Nk.Var => {
+            w->look_var(n, mut f)
+            return false
+        }
+        Nk.Function, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.Extension => {
+            return false
+        }
+        Nk.TypeAlias => return false
+        _ => {}
+    }
+    let parts: String = n.kind.parts_of()
+    let a: bool = w->look_part(parts[0], n.a, mut f)
+    let b: bool = w->look_part(parts[1], n.b, mut f)
+    let c: bool = w->look_part(parts[2], n.c, mut f)
+    return a || b || c
+}
+
+fn (w: mut Program)->look_part(what: u8, value: u32, f: mut Tries) bool {
+    if what == 'n' {
+        return w->look(value, mut f)
+    }
+    if what == 'l' {
+        return w->look_all(value, mut f)
+    }
+    return false
+}
+
+fn (w: mut Program)->look_all(list: u32, f: mut Tries) bool {
+    var out = false
+    for i in 0..<w.p.tree.count(list) {
+        if w->look(w.p.tree.item(list, i), mut f) {
+            out = true
+        }
+    }
+    return out
+}
+
+// What is given to a call; whether it throws, or is a function that does
+fn (w: mut Program)->look_given(list: u32, f: mut Tries) bool {
+    var out = false
+    for i in 0..<w.p.tree.count(list) {
+        let value: u32 = w.node(w.p.tree.item(list, i)).b
+        if value != 0 && w->look_value(value, mut f) {
+            out = true
+        }
+    }
+    return out
+}
+
+fn (w: Program).is_later(node: u32) bool {
+    return (w.facts[usize(node)].flags & FACT_LATER) != 0
+}
+
+// An `@autoclosure` is run by who gets it, and there what it throws has to be taken.
+fn (w: mut Program)->look_value(node: u32, f: mut Tries) bool {
+    let flags: u32 = w.facts[usize(node)].flags
+    if (flags & FACT_LATER) == 0 {
+        return w->look(node, mut f)
+    }
+    let before: Fate = f.fate
+    f.fate.throws = NOBODY
+    f.fate.kind = 0
+    if (flags & FACT_LATER_THROWS) != 0 {
+        f.fate.throws = TAKEN
+    }
+    f.fate.waits = (flags & FACT_LATER_WAITS) != 0
+    let out: bool = w->look(node, mut f)
+    f.fate = before
+    return out
+}
+
+fn (w: mut Program)->look_call(node: u32, n: Node, f: mut Tries) bool {
+    let inner: bool = w->look(n.a, mut f)
+    let given: bool = w->look_given(n.b, mut f)
+    var called: u32 = w.picked_at(node).decl
+    if w.decl(called).kind != Dk.Init {
+        called = w.called_by(n.a)
+    }
+    var throwing = false
+    if (w.decl(called).flags & D_RETHROWS) != 0 {
+        for i in 0..<w.p.tree.count(n.b) {
+            let value: u32 = w.node(w.p.tree.item(n.b, i)).b
+            throwing = throwing || (given && w.is_later(value)) || w->gives_throwing(value)
+        }
+    }
+    return w->called_at(node, called, throwing, mut f) || inner || given
+}
+
+fn (w: mut Program)->look_try(n: Node, f: mut Tries) bool {
+    let before: Fate = f.fate
+    f.fate.tried = true
+    if n.a == 0 {
+        let out: bool = w->look(n.b, mut f)
+        f.fate.tried = before.tried
+        return out
+    }
+    let ours: bool = f.ours
+    f.fate.throws = TAKEN
+    f.fate.kind = 0
+    w->look(n.b, mut f)
+    f.fate = before
+    f.ours = ours
+    return false
+}
+
+fn (w: mut Program)->look_closure(node: u32, n: Node, f: mut Tries) {
+    w->look_all(w.field(n.a, CL_CAPTURES), mut f)
+    let type: u32 = w.facts[usize(node)].type
+    if w.types.kind(type) != Kd.Function {
+        return
+    }
+    let before: Fate = f.fate
+    let ours: bool = f.ours
+    let flags: u32 = w.types.at(type).a
+    f.fate = NO_FATE
+    f.fate.waits = (flags & FUN_ASYNC) != 0
+    if (flags & FUN_THROWS) != 0 && !w.is_never(w.types.thrown(type)) {
+        f.fate.throws = TAKEN
+        f.fate.kind = w->said_error(w.types.thrown(type))
+    }
+    w->look(w.field(n.a, CL_BLOCK), mut f)
+    f.fate = before
+    f.ours = ours
+}
+
+fn (w: mut Program)->look_do(node: u32, n: Node, f: mut Tries) {
+    let before: Fate = f.fate
+    let ours: bool = f.ours
+    f.ours = false
+    // What its `catch` gets
+    let error: u32 = w->said_error(w.facts[usize(node)].type)
+    if w->catches_any(n.b, error) {
+        f.fate.throws = TAKEN
+        f.fate.kind = 0
+    }
+    if n.c != 0 {
+        f.fate.throws = TAKEN
+        f.fate.kind = error
+    }
+    w->look(n.a, mut f)
+    f.fate = before
+    if f.fate.throws == PASSED_ON && !f.ours {
+        // It only comes here if one of the functions that were given has thrown something.
+        f.fate.throws = TAKEN
+    }
+    w->look_all(n.b, mut f)
+    f.fate = before
+    f.ours = f.ours || ours
+}
+
+// Whether one of the `catch` of a `do` takes whatever comes
+fn (w: mut Program)->catches_any(list: u32, error: u32) bool {
+    for i in 0..<w.p.tree.count(list) {
+        let items: u32 = w.node(w.p.tree.item(list, i)).a
+        if items == 0 {
+            return true
+        }
+        for k in 0..<w.p.tree.count(items) {
+            let item: Node = w.node(w.p.tree.item(items, k))
+            let of: u32 = if_none(error, w->any_error())
+            if item.b == 0 && (item.a == 0 || w->takes(item.a, of, false)) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether a pattern takes all of a type. What isn't known does. `names`: a name by itself is a new
+// one. All the cases of an enum, one by one, aren't looked at: nor are they by Apple's.
+fn (w: mut Program)->takes(pattern: u32, type: u32, names: bool) bool {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.Discard => return true
+        Nk.Binding => return w->takes(n.a, type, true)
+        Nk.Paren => return w->takes(n.a, type, names)
+        Nk.Name => return names
+        Nk.Tuple => {
+            return (
+                w.p.tree.count(n.a) == 1 && w->takes(w.node(w.p.tree.item(n.a, 0)).b, type, names)
+            )
+        }
+        Nk.Cast => {
+            let to: u32 = w.facts[usize(n.b)].type
+            return n.c == 0 && w->holds(type, to) != SOMETIMES && w->takes(n.a, to, names)
+        }
+        Nk.IsPattern => return w->holds(type, w.facts[usize(n.a)].type) != SOMETIMES
+        _ => return false
+    }
+}
+
+fn (w: mut Program)->look_for(node: u32, n: Node, f: mut Tries) {
+    w->look(w.field(n.a, FOR_PATTERN), mut f)
+    w->look(w.field(n.a, FOR_OVER), mut f)
+    let flags: u32 = w.field(n.a, FOR_FLAGS)
+    if (flags & 2) != 0 && !f.fate.waits {
+        w->problem(
+            node,
+            "`for await` is for where something may wait: that takes something `async`",
+        )
+    }
+    if (w.facts[usize(node)].flags & FACT_THROWS) != 0 {
+        let tried: bool = f.fate.tried
+        f.fate.tried = (flags & 4) != 0
+        // Where a function `rethrows`, what is gone through may be what it was given.
+        w->thrown_at(node, 0, w.errors.get(node) ?? 0, f.fate.throws != PASSED_ON, mut f)
+        f.fate.tried = tried
+    }
+    w->look(w.field(n.a, FOR_WHERE), mut f)
+    w->look(w.field(n.a, FOR_BLOCK), mut f)
+}
+
+fn (w: mut Program)->look_var(n: Node, f: mut Tries) {
+    var mods: u32 = 0
+    if n.b != 0 {
+        mods = w.node(n.b).a
+    }
+    for i in 0..<w.p.tree.count(n.a) {
+        let b: Node = w.node(w.p.tree.item(n.a, i))
+        let before: Fate = f.fate
+        if (mods & MOD_ASYNC) != 0 {
+            if !f.fate.waits {
+                w->problem(
+                    b.a,
+                    "`async let` is for where something may wait: that takes something `async`",
+                )
+            }
+            // What it does is done beside this, and told to who asks for it.
+            f.fate = Fate{ throws: TAKEN, kind: 0, waits: true, tried: true, awaited: true }
+            if w->look(b.b, mut f) {
+                w->keep_lets(b.a, mut f)
+            }
+            f.fate = before
+            continue
+        }
+        if (mods & MOD_LAZY) != 0 {
+            f.fate = NO_FATE
+        }
+        w->look(b.a, mut f)
+        w->look(b.b, mut f)
+        f.fate = before
+    }
+}
+
+fn (w: mut Program)->keep_lets(pattern: u32, f: mut Tries) {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.PatternTyped => w->keep_lets(n.a, mut f)
+        Nk.PatternTuple => {
+            for i in 0..<w.p.tree.count(n.a) {
+                w->keep_lets(w.node(w.p.tree.item(n.a, i)).b, mut f)
+            }
+        }
+        Nk.PatternName => {
+            let decl: u32 = w.bound_at(pattern)
+            if decl != 0 {
+                f.lets->add(decl)
+            }
+        }
+        _ => {}
+    }
+}
+
+// `a + try b`
+fn (w: Program).stands_wrong(n: Node) bool {
+    let right: Nk = w.node(n.b).kind
+    if right != Nk.Await && (right != Nk.Try) {
+        return false
+    }
+    let g: usize = w.group(w.operators.get(n.c) ?? W_BIG_DEFAULT_PRECEDENCE)
+    return g < w.groups.len() && !w.groups[g].assigns
+}

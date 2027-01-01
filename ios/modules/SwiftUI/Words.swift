@@ -337,7 +337,7 @@ final class TextBox: Box {
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
         if l.truncated, env.truncationMode != .tail, let w = p.width, case let (t, l) = drawn(p), let last = l.lines.last { s.width = max(l.lines.dropLast().map(\.width).max() ?? 0, t.ending(l, last, env.truncationMode == .head ? .byTruncatingHead : .byTruncatingMiddle, w, env.words).1.size.width) }
         if let least: Int = env.told("leastLines"), l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
-        return CGSize(width: (s.width * scale - 0.001).rounded(.up) / scale, height: (s.height * scale - 0.001).rounded(.up) / scale)
+        return CGSize(width: max(0, (s.width * scale - 0.001).rounded(.up) / scale) + 0, height: (s.height * scale - 0.001).rounded(.up) / scale)
     }
     /// A line that goes on in the next one.
     func isFull(_ i: Int, _ l: TextLines) -> Bool { i < l.lines.count - 1 ? (string.string as NSString).character(at: l.lines[i].range.upperBound - 1) != 10 : l.truncated }
@@ -362,7 +362,7 @@ extension Image {
         }
     }
     var symbolName: String? { switch own { case .symbol(let n): n; case .ui(let i): i.symbolName; default: nil } }
-    var stretches: Bool { looks.contains { $0.0 == "resizable" } }
+    var stretches: Bool { looks.contains { $0.0 == "resizable" } || kept?.isStretched == true }
 }
 final class PictureBox: Box {
     let image: Image

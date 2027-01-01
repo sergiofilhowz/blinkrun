@@ -8,6 +8,10 @@ extension UIInterfaceOrientation {
     init?(held o: UIDeviceOrientation) { guard (1...4).contains(o.rawValue) else { return nil }; self.init(rawValue: o.rawValue) }
     var mask: UIInterfaceOrientationMask { UIInterfaceOrientationMask(rawValue: 1 << UInt(rawValue)) }
 }
+extension UIInterfaceOrientationMask {
+    fileprivate static let named: [(Self, String)] = [(.portrait, "portrait"), (.portraitUpsideDown, "portraitUpsideDown"), (.landscapeLeft, "landscapeLeft"), (.landscapeRight, "landscapeRight")]
+    var names: String { Self.named.filter { contains($0.0) }.map(\.1).joined(separator: ", ") }
+}
 extension Phone {
     /// How the app stands on the screen.
     nonisolated(unsafe) static var way = MainActor.assumeIsolated { Turning.first }
@@ -32,12 +36,12 @@ extension Phone {
         settle()
     }
 
-    /// The ways that the app names in its Info.plist
+    /// The ways that the app names in its Info.plist. One that names none stands in any but on its head.
     static let said: UIInterfaceOrientationMask = {
         let named: [String: UIInterfaceOrientationMask] = ["UIInterfaceOrientationPortrait": .portrait, "UIInterfaceOrientationPortraitUpsideDown": .portraitUpsideDown, "UIInterfaceOrientationLandscapeLeft": .landscapeLeft, "UIInterfaceOrientationLandscapeRight": .landscapeRight]
         let info = Bundle.main.infoDictionary ?? [:], list = (info["UISupportedInterfaceOrientations~iphone"] ?? info["UISupportedInterfaceOrientations"]) as? [String] ?? []
         let all = list.reduce(into: UIInterfaceOrientationMask()) { $0.formUnion(named[$1] ?? []) }
-        return all.isEmpty ? .portrait : all
+        return all.isEmpty ? .allButUpsideDown : all
     }()
     /// The ways that the app may stand: what it says of itself, its delegate for the window, and the controller that covers the window.
     private static func ways(_ w: UIWindow?) -> UIInterfaceOrientationMask {
@@ -49,26 +53,33 @@ extension Phone {
         return all.intersection(top.supportedInterfaceOrientations)
     }
     /// Turns the app to where it may stand, as the phone is held, or as it is wanted.
-    static func settle(wanted: UIInterfaceOrientationMask? = nil, animated: Bool = true) {
+    /// Gives back the ways that there are if none of them is wanted.
+    @discardableResult static func settle(wanted: UIInterfaceOrientationMask? = nil, animated: Bool = true) -> UIInterfaceOrientationMask? {
         let w = UIApplication.shared.keyWindow ?? UIWindow.seen.first, all = ways(w), may = wanted.map { all.intersection($0) } ?? all
-        guard !may.isEmpty else { return }
+        guard !may.isEmpty else { return all }
         if let new = order(Phone.way).first(where: { may.contains($0.mask) }) { turn(to: new, animated) }
+        return nil
     }
+    /// While it is announced that the phone turns: how it was.
+    fileprivate(set) static var wasLying: Bool?
     private static func turn(to new: UIInterfaceOrientation, _ animated: Bool) {
         let old = Phone.way
         guard new != old else { return }
         PageFinger.stop()
         let quarter = old.isLandscape != new.isLandscape, windows = UIWindow.seen, was = UIScreen.main.bounds
         Phone.way = new
-        let screen = UIScreen.main.bounds, angle: CGFloat = quarter ? (new == .landscapeRight || old == .landscapeLeft ? .pi / 2 : -.pi / 2) : .pi
+        let screen = UIScreen.main.bounds, side: CGFloat = new == .landscapeRight || old == .landscapeLeft ? 1 : -1
         for w in windows where w.windowScene != nil {
-            let moves = Coordinator(w, lasts: quarter ? 0.3 : 0.6, turn: CGAffineTransform(rotationAngle: angle), animated), size = w.frame == was ? screen.size : w.frame.size
+            let moves = Coordinator(w, lasts: quarter ? 0.3 : 0.6, turn: quarter ? CGAffineTransform(a: 0, b: side, c: -side, d: 0, tx: 0, ty: 0) : CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0), animated), size = w.frame == was ? screen.size : w.frame.size
             func each(_ f: (UIViewController) -> Void) { var at = w.rootViewController; while let c = at { f(c); at = c.over } }
             if quarter {
                 let traits = UIScreen.main.traitCollection
                 each { $0.willTransition(to: traits, with: moves) }
             }
+            // Everybody has the traits of before until they are told that they changed.
+            if quarter { wasLying = old.isLandscape }
             each { $0.viewWillTransition(to: $0.viewIfLoaded?.superview === w || $0 === w.rootViewController ? size : $0.viewIfLoaded?.bounds.size ?? size, with: moves) }
+            wasLying = nil
             func changes() {
                 if quarter { UITraitCollection.current = UIScreen.main.traitCollection; w.traitsMayHaveChanged() }
                 if w.frame == was { w.frame = screen }

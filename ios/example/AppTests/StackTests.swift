@@ -361,4 +361,21 @@ private final class Box: UIView {
         b.setNeedsUpdateConstraints()
         XCTAssertEqual(told(), ["says b"])
     }
+    /// Only words have a line: what has none begins, or ends, where the first of those does.
+    func testLinesOfWordsBesideWhatHasNone() {
+        func row(_ a: UIStackView.Alignment, _ order: [Int]) -> [String] {
+            let box = UIView(), l = UILabel(), m = UILabel()
+            (l.text, l.font, m.text) = ("Large", .boldSystemFont(ofSize: 30), "small")
+            NSLayoutConstraint.activate([box.widthAnchor.constraint(equalToConstant: 30), box.heightAnchor.constraint(equalToConstant: 50)])
+            let all = [box, l, m], s = UIStackView(arrangedSubviews: order.map { all[$0] }), room = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            (s.alignment, s.spacing, s.translatesAutoresizingMaskIntoConstraints) = (a, 10, false)
+            room.addSubview(s)
+            NSLayoutConstraint.activate([s.topAnchor.constraint(equalTo: room.topAnchor), s.leadingAnchor.constraint(equalTo: room.leadingAnchor)])
+            room.layoutIfNeeded()
+            return s.arrangedSubviews.map { "\(Int($0.frame.minX.rounded())) \(Int($0.frame.minY.rounded()))" }
+        }
+        XCTAssertEqual(row(.firstBaseline, [0, 1, 2]), ["0 0", "40 0", "127 12"])
+        XCTAssertEqual(row(.firstBaseline, [1, 2, 0]), ["0 0", "87 12", "137 0"])
+        XCTAssertEqual(row(.lastBaseline, [1, 0, 2]), ["0 14", "87 0", "127 26"])
+    }
 }

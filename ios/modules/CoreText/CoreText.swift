@@ -225,6 +225,38 @@ public func CTRunDraw(_ r: CTRun, _ ctx: CGContext, _ range: CFRange) { r.draw(c
 public final class CTTypesetter: @unchecked Sendable { let text: NSAttributedString; lazy var units = Array(text.string.utf16); init(_ t: NSAttributedString) { text = t } }
 public func CTTypesetterCreateWithAttributedString(_ s: NSAttributedString) -> CTTypesetter { CTTypesetter(s) }
 public func CTTypesetterCreateLine(_ t: CTTypesetter, _ r: CFRange) -> CTLine { t.line(r.location, r.length == 0 ? t.text.length - r.location : r.length) }
+extension CTTypesetter {
+    func line(_ start: Int, _ length: Int) -> CTLine { let l = CTLine(text.attributedSubstring(from: NSRange(location: start, length: length))); l.from = start; return l }
+    /// How many letters from `start` a line has that is so wide: to the last place where it may end, or else as many as fit, and one at least.
+    func letters(_ start: Int, _ width: Double, byLetter: Bool) -> Int {
+        let u = units
+        guard start < u.count else { return 0 }
+        // Not much more of the text is laid out than could be needed.
+        var most = start
+        while true {
+            most = min(u.count, start + max(256, (most - start) * 2))
+            var wide = [CGFloat](repeating: 0, count: most - start)
+            for r in CTLine(text.attributedSubstring(from: NSRange(location: start, length: most - start))).runs { for (i, k) in r.indices.enumerated() where k < wide.count { wide[k] += r.advances[i] } }
+            var pen: CGFloat = 0, i = start, spot = start
+            while i < most {
+                let c = u[i]
+                if LineEnds.ends(c) { return i + (c == 13 && i + 1 < u.count && u[i + 1] == 10 ? 2 : 1) - start }
+                pen += wide[i - start]
+                if c != 0x20, pen > CGFloat(width) + 0.001 { break }
+                i += 1
+                if i < u.count, !byLetter, Breaks.may(u, i) { spot = i }
+            }
+            if i == most, most < u.count { continue }
+            if i == u.count || byLetter || spot == start { spot = i }
+            while spot > start, spot < most, wide[spot - start] == 0, u[spot] != 0x20 { spot -= 1 }
+            return max(1, spot - start)
+        }
+    }
+}
+public func CTTypesetterSuggestLineBreak(_ t: CTTypesetter, _ start: CFIndex, _ width: Double) -> CFIndex { t.letters(start, width, byLetter: false) }
+public func CTTypesetterSuggestLineBreakWithOffset(_ t: CTTypesetter, _ start: CFIndex, _ width: Double, _ offset: Double) -> CFIndex { t.letters(start, width - offset, byLetter: false) }
+public func CTTypesetterSuggestClusterBreak(_ t: CTTypesetter, _ start: CFIndex, _ width: Double) -> CFIndex { t.letters(start, width, byLetter: true) }
+public func CTTypesetterSuggestClusterBreakWithOffset(_ t: CTTypesetter, _ start: CFIndex, _ width: Double, _ offset: Double) -> CFIndex { t.letters(start, width - offset, byLetter: true) }
 @_foreign public enum CTWritingDirection: Int8, Sendable { case natural = -1, leftToRight, rightToLeft }
 @_foreign public enum CTParagraphStyleSpecifier: UInt32, Sendable { case alignment, firstLineHeadIndent, headIndent, tailIndent, tabStops, defaultTabInterval, lineBreakMode, lineHeightMultiple, maximumLineHeight, minimumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore, baseWritingDirection }
 @_foreign public struct CTParagraphStyleSetting { public var spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer; public init(spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer) { (self.spec, self.valueSize, self.value) = (spec, valueSize, value) } }

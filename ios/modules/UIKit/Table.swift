@@ -547,13 +547,16 @@ import CoreGraphics
     /// A finger chose it, or a key.
     private func choose(_ i: IndexPath) {
         defer { NotificationCenter.default.post(name: Self.selectionDidChangeNotification, object: self) }
-        if many, picked.contains(i) { return deselect(i) }
+        let acts = acts(i) && acts(i), alone = acts || !many
+        if !alone, picked.contains(i) { return deselect(i) }
         guard let to = told == nil ? i : told!.tableView(self, willSelectRowAt: i) else { return }
-        if !many { for old in picked.sorted() where old != to { if told?.tableView(self, willDeselectRowAt: old) != nil || told == nil { deselect(old) } } }
+        if alone { for old in picked.sorted() where acts || old != to { if told?.tableView(self, willDeselectRowAt: old) != nil || told == nil { deselect(old) } } }
         selectRow(at: to, animated: false, scrollPosition: .none)
         told?.tableView(self, didSelectRowAt: to)
-        if !edits, told?.tableView(self, canPerformPrimaryActionForRowAt: to) == true { told?.tableView(self, performPrimaryActionForRowAt: to) }
+        if acts { told?.tableView(self, performPrimaryActionForRowAt: to) }
     }
+    /// What is pressed and does something by itself is the only one chosen then, whatever else was. Apple's asks for it twice.
+    private func acts(_ i: IndexPath) -> Bool { !edits && (toldSays.has("tableView:performPrimaryActionForRowAt:") || toldSays.has("tableView:canPerformPrimaryActionForRowAt:")) && told?.tableView(self, canPerformPrimaryActionForRowAt: i) == true }
 
     // MARK: Fingers
     private var down: IndexPath?, isLit = false, waits: Timer?
