@@ -62,18 +62,7 @@ final class BarButton: UIControl {
         }, for: .primaryActionTriggered)
     }
     required init?(coder: NSCoder) { unready() }
-    /// The system's own are called by what they do.
-    private var name: String? {
-        if let own = item.accessibilityLabel ?? words ?? item.title.flatMap({ $0.isEmpty ? nil : $0 }) ?? item.image?.accessibilityLabel { return own }
-        switch item.kind {
-        case nil: return symbol.map(SymbolWords.low)
-        case .trash?: return "Delete"
-        case .done?: return "Done"
-        case .cancel?: return "Cancel"
-        case .stop?: return "Stop"
-        default: return symbol.map(SymbolWords.of)
-        }
-    }
+    private var name: String? { item.accessibilityLabel }
     var isBack = false
     /// What its bar says of buttons as they are now, and the picture that leads back
     var looks: (() -> UIBarButtonItemAppearance?)?, sign: UIImage?
@@ -90,31 +79,8 @@ final class BarButton: UIControl {
     override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay(); superview?.setNeedsDisplay() } } }
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { lift.at = one.location(in: superview) }; super.touchesBegan(t, with: event) }
     /// What the system shows for its own.
-    private var symbol: String? {
-        switch item.kind {
-        case nil: item.image?.symbolName
-        case .done?: "checkmark"
-        case .cancel?, .stop?, .close?: "xmark"
-        case .add?: "plus"
-        case .compose?: "square.and.pencil"
-        case .reply?: "arrowshape.turn.up.left"
-        case .action?: "square.and.arrow.up"
-        case .organize?: "folder"
-        case .bookmarks?: "book"
-        case .search?: "magnifyingglass"
-        case .refresh?: "arrow.clockwise"
-        case .camera?: "camera"
-        case .trash?: "trash"
-        case .play?: "play.fill"
-        case .pause?: "pause.fill"
-        case .rewind?: "backward.fill"
-        case .fastForward?: "forward.fill"
-        case .undo?: "arrow.uturn.backward"
-        case .redo?: "arrow.uturn.forward"
-        default: nil
-        }
-    }
-    var words: String? { switch item.kind { case .edit?: "Edit"; case .save?: "Save"; case nil where item.image == nil: item.title; default: nil } }
+    private var symbol: String? { item.symbol }
+    var words: String? { item.words }
     /// It has a piece of glass of its own, in the tint.
     var isLoud: Bool { item.style == .done || item.style == .prominent || item.kind == .done }
     private var font: UIFont { said(state_)[.font] as? UIFont ?? .systemFont(ofSize: 17, weight: isLoud ? .semibold : .medium) }
@@ -937,4 +903,43 @@ extension UINavigationControllerDelegate {
         }
         override func traitCollectionDidChange(_ t: UITraitCollection?) { super.traitCollectionDidChange(t); own.hands?.turned() }
     }
+}
+extension UIBarButtonItem {
+    /// The system's own are called by what they do.
+    var said: String? {
+        if let own = words ?? title.flatMap({ $0.isEmpty ? nil : $0 }) ?? image?.accessibilityLabel, !own.isEmpty { return own }
+        switch kind {
+        case nil: return symbol.map(SymbolWords.low)
+        case .trash?: return "Delete"
+        case .done?: return "Done"
+        case .cancel?: return "Cancel"
+        case .stop?: return "Stop"
+        default: return symbol.map(SymbolWords.of)
+        }
+    }
+    var symbol: String? {
+        switch kind {
+        case nil: image?.symbolName
+        case .done?: "checkmark"
+        case .cancel?, .stop?, .close?: "xmark"
+        case .add?: "plus"
+        case .compose?: "square.and.pencil"
+        case .reply?: "arrowshape.turn.up.left"
+        case .action?: "square.and.arrow.up"
+        case .organize?: "folder"
+        case .bookmarks?: "book"
+        case .search?: "magnifyingglass"
+        case .refresh?: "arrow.clockwise"
+        case .camera?: "camera"
+        case .trash?: "trash"
+        case .play?: "play.fill"
+        case .pause?: "pause.fill"
+        case .rewind?: "backward.fill"
+        case .fastForward?: "forward.fill"
+        case .undo?: "arrow.uturn.backward"
+        case .redo?: "arrow.uturn.forward"
+        default: nil
+        }
+    }
+    var words: String? { switch kind { case .edit?: "Edit"; case .save?: "Save"; case nil where image == nil: title; default: nil } }
 }

@@ -155,7 +155,7 @@ import CoreGraphics
     open func setCurrentPageIndicatorImage(_ i: UIImage?, forPage p: Int) { ownNow[p] = i; setNeedsDisplay() }
     open func currentPageIndicatorImage(forPage p: Int) -> UIImage? { ownNow[p] }
     open var progress: UIPageControlProgress? { didSet { if progress != nil { unready("the progress of a UIPageControl") } } }
-    open func size(forNumberOfPages n: Int) -> CGSize { guard n > 0 else { return .zero }; let long = Looks.dotStep * CGFloat(max(0, n)) + 20, thick: CGFloat = 77 / 3.0; return stands ? CGSize(width: thick, height: long) : CGSize(width: long, height: thick) }
+    open func size(forNumberOfPages n: Int) -> CGSize { guard n > 0 else { return .zero }; let room = Looks.dotRoom(traitCollection), long = (room + 8) * CGFloat(max(0, n)) + 20, thick = room + 16; return stands ? CGSize(width: thick, height: long) : CGSize(width: long, height: thick) }
     /// With more than eight it isn't any longer.
     open override var intrinsicContentSize: CGSize { size(forNumberOfPages: min(8, many)) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
@@ -165,7 +165,7 @@ import CoreGraphics
 
     /// How many are seen, ten at most. The one that is on keeps two beside it on each side, as long as there are more.
     private func window() -> Int {
-        let n = min(many, 10, max(1, Int(((stands ? bounds.height : bounds.width) - 20) / Looks.dotStep + 0.01)))
+        let n = min(many, 10, max(1, Int(((stands ? bounds.height : bounds.width) - 20) / (Looks.dotRoom(traitCollection) + 8) + 0.01)))
         first = max(0, min(many - n, n > 4 ? min(max(first, now - (n - 3)), now - 2) : now - n / 2))
         return n
     }
@@ -178,7 +178,7 @@ import CoreGraphics
         guard many > (hidesForSinglePage ? 1 : 0) else { return }
         let t = traitCollection, n = window(), on = Looks.ink(currentPageIndicatorTintColor ?? .white, t), off = pageIndicatorTintColor.map { Looks.ink($0, t) } ?? CGColor(gray: 1, alpha: 0.45)
         if backgroundStyle == .prominent || backgroundStyle == .automatic && interactionState == .continuous { list.fill(Looks.capsule(bounds), .color(Looks.ink(.tertiarySystemFill, t))) }
-        for (k, r) in Looks.dotPlaces(middle: stands ? CGPoint(x: bounds.midY, y: bounds.midX) : CGPoint(x: bounds.midX, y: bounds.midY), n, scale: scale).enumerated() {
+        for (k, r) in Looks.dotPlaces(middle: stands ? CGPoint(x: bounds.midY, y: bounds.midX) : CGPoint(x: bounds.midX, y: bounds.midY), n, scale: scale, room: Looks.dotRoom(t)).enumerated() {
             let i = turned ? n - 1 - k : k, page = first + i, r = stands ? CGRect(x: r.minY, y: r.minX, width: r.width, height: r.height) : r, ink = page == now ? on : off, part = part(i, n)
             guard let m = (page == now ? ownNow[page] ?? preferredCurrentPageIndicatorImage : nil) ?? own[page] ?? preferredIndicatorImage else { Looks.dot(into: list, r, ink, part: part); continue }
             let s = m.size, w = s.width * part, h = s.height * part
@@ -193,7 +193,7 @@ import CoreGraphics
         let far = along(t.location(in: self)) - from
         if interactionState != .continuous, abs(far) < 10 { return true }
         interactionState = .continuous
-        go(began + Int((far / Looks.dotStep).rounded(.towardZero)) * (turned ? -1 : 1))
+        go(began + Int((far / (Looks.dotRoom(traitCollection) + 8)).rounded(.towardZero)) * (turned ? -1 : 1))
         return true
     }
     open override func endTracking(_ t: UITouch?, with event: UIEvent?) {
