@@ -368,6 +368,7 @@ pub fn (e: mut Easel)->cluster_shapes(
     match kind {
         FontKind.File => {}
         FontKind.Stand => grow *= kind.shrink
+        FontKind.Named => grow *= kind.shrink
     }
     var set: gfx::FontSet = e.fonts->set_for(look, size, false)
     var out = List<u32>.new()
