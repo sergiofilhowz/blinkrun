@@ -53,6 +53,8 @@
     func part() { if !busy, let last = late.last, !Moving.alike(last.how, Moving.now) { pass() } }
     /// Counts what was changed in the tree: who went through all of it needn't again while nothing was.
     private(set) var changes = 0
+    /// Something looks different, and is where it was.
+    func redrawn() { changes += 1 }
     func unplaced() { changes += 1; unplaced_ = true; if !busy { view.setNeedsLayout() } }
     func watch(_ n: Node) { if !n.watched { n.watched = true; watching.append(WeakNode(node: n)) } }
     func count() { puts += 1 }
@@ -208,7 +210,7 @@
     }
     /// The canvases that are to be drawn, once all is in its place.
     private var blank: [InkBox] = []
-    func draws(_ b: InkBox) { blank.append(b); if !busy { view.setNeedsLayout() } }
+    func draws(_ b: InkBox) { changes += 1; blank.append(b); if !busy { view.setNeedsLayout() } }
     private func draw() { let all = blank; blank = []; blank += all.filter { !$0.draw(self) } }
     var regions = SafeAreaRegions.all
     var safeInsets: UIEdgeInsets { regions.contains(.container) ? view.safeAreaInsets : .zero }
@@ -237,6 +239,7 @@
     /// What a screen reader finds: nothing is read before it was put in its place.
     func read() -> [NSObject] { if placed == nil, !busy { view.layoutIfNeeded() }; return shown.spoken() }
     private func place(_ whole: CGRect, _ safe: CGRect, _ own: CGFloat?) {
+        redrawn()
         canvas.start()
         placed = root.box
         let p = ProposedViewSize(safe.size), s = root.box.size(p)
@@ -249,9 +252,9 @@
     var hour: UIStatusBarStyle?
     func paint(into list: DisplayList, scale: CGFloat) {
         hour = nil
-        let pen = Pen(list: list, scale: scale)
-        view.seen { Box.drawn { gone(pen); shown.write(pen) } }
+        kept.write(into: list, scale, seen: nil, self, view) { pen in gone(pen); shown.write(pen) }
     }
+    let kept = Written()
     /// Those that go are under those that stay.
     func gone(_ pen: Pen) { for l in leaving where l.was(in: nil) { for one in l.boxes { one.write(pen) } } }
 
@@ -304,6 +307,7 @@ extension EnvironmentValues {
 final class HostView: UIView {
     private(set) lazy var host = Host(self)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
+    override func setNeedsDisplay() { super.setNeedsDisplay(); host.kept.drop() }
     override var canBecomeFirstResponder: Bool { host.focused != nil }
     @discardableResult override func resignFirstResponder() -> Bool { let was = isFirstResponder, ok = super.resignFirstResponder(); if was, ok { host.focused = nil; setNeedsLayout() }; return ok }
     override func pressesBegan(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .down); if !rest.isEmpty { super.pressesBegan(rest, with: e) } }
@@ -373,6 +377,7 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
 final class HostContent: UIView, UIContentView {
     private lazy var host = Host(self)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
+    override func setNeedsDisplay() { super.setNeedsDisplay(); host.kept.drop() }
     var configuration: any UIContentConfiguration { didSet { show() } }
     init(_ c: any UIContentConfiguration) { configuration = c; super.init(frame: .zero); host.regions = .container; show() }
     required init?(coder: NSCoder) { unready() }

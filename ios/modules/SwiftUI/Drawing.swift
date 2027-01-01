@@ -4,7 +4,8 @@
 
 /// What is written to, and what of it can be seen.
 @MainActor struct Pen {
-    let list: DisplayList, scale: CGFloat
+    var list: DisplayList
+    let scale: CGFloat
     /// The part of the view that isn't cut off: rows outside of it aren't written.
     var seen: CGRect?
     /// What the view that is being written says and hasn't come to yet.
@@ -228,12 +229,15 @@ extension Box {
             for one in b.own.left { one.write(pen) }
             for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; one.write(pen) }
         case let b as Filling_: b.all.first?.write(pen)
-        case let b as HostedBox: b.lent(pen) { b.view.layer.write(into: $0.list, scale: $0.scale) }
+        case let b as HostedBox: b.lent(pen) { $0.live { [weak b] in b?.view.layer.write(into: $0.list, scale: $0.scale) } }
         case let b as ScrollNode.ScrollBox:
             // Its ground goes on under the edges of the screen, on its way too.
-            if b.going != nil, !b.spot.contains(b.view.frame), let c = b.view.backgroundColor { pen.one { $0.list.fill(.rect(b.view.frame), .color(c.resolvedColor(with: env.traits).cgColor)) } }
-            b.lent(pen) { b.view.layer.write(into: $0.list, scale: $0.scale) }
-            b.fades(pen)
+            pen.one { $0.live { [weak b] in
+                guard let b, b.going?.flow.isMoving == true, !b.spot.contains(b.view.frame), let c = b.view.backgroundColor else { return }
+                $0.list.fill(.rect(b.view.frame), .color(c.resolvedColor(with: b.env.traits).cgColor))
+            } }
+            b.lent(pen) { $0.live { [weak b] in b?.view.layer.write(into: $0.list, scale: $0.scale) } }
+            pen.live { [weak b] in b?.fades($0) }
         case let b as TextBox: pen.one { b.paint($0) }
         case let b as PictureBox: pen.one { b.paint($0) }
         case let b as InkBox: pen.one { b.paint($0) }

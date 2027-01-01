@@ -280,7 +280,7 @@ extension UITextViewDelegate {
             }
             ctx.write(into: list)
         }
-        if isFirstResponder, isEditable, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), Looks.caretInk(self)) }
+        if isFirstResponder, isEditable, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
     }
     open func scrollRangeToVisible(_ r: NSRange) {
         layoutIfNeeded()
@@ -623,7 +623,7 @@ extension UITextFieldDelegate {
             if empty, let vibrance { list.layer(blend: t.userInterfaceStyle == .dark ? .plusLighter : .difference); defer { list.restore() }; shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: CGColor(gray: vibrance, alpha: 1), mode: .byTruncatingTail, room: box.width, into: list) }
             else { seen { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: empty ? ink(.placeholderText) : ink(textColor ?? .label), mode: .byTruncatingTail, room: box.width, into: list) } }
         }
-        if isEditing, picked.length == 0 { Looks.caret(into: list, in: rect(picked.location, picked.location).offsetBy(dx: 1, dy: 0), Looks.caretInk(self)) }
+        if isEditing, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
     }
 
     open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default
@@ -660,6 +660,22 @@ extension UITextField: Choosable {
     func menu(_ usual: [UIMenuElement]) -> UIMenu? { delegate?.textField(self, editMenuForCharactersIn: picked, suggestedActions: usual) ?? UIMenu(children: usual) }
 }
 
+/// How much of the caret is seen. It is whole for half a second after it came somewhere, then goes in steps and comes back, once a
+/// second. That is for somebody who looks at the app while it runs; in a picture and in a test it is always there.
+@_spi(Modules) @MainActor public enum Blink {
+    public static var isOn = false
+    private static var last: (view: ObjectIdentifier, at: CGRect)?, since = 0.0, asked = 0.0
+    private static let steps: [(until: Double, seen: CGFloat)] = [(0.5375, 1), (0.575, 0.75), (0.6125, 0.5), (0.65, 0.25), (0.8875, 0), (0.925, 0.25), (0.9625, 0.5), (1, 0.75)]
+    static func seen(_ v: UIView, _ r: CGRect) -> CGFloat {
+        guard isOn else { return 1 }
+        let now = Frame.time, id = ObjectIdentifier(v)
+        if last?.view != id || last?.at != r { (last, since) = ((id, r), now) }
+        let t = (now - since).truncatingRemainder(dividingBy: 1), step = steps.first { t < $0.until } ?? steps[0], left = max(0.001, step.until - t)
+        // Nothing else may happen until the next step.
+        if asked <= now { asked = now + left; Frame.after(left) {} }
+        return step.seen
+    }
+}
 /// The caret, as whoever draws it.
 @MainActor @preconcurrency public protocol UITextCursorView: UIView { var isBlinking: Bool { get set }; func resetBlinkAnimation() }
 extension UITextView { public func paste(itemProviders all: [NSItemProvider]) { unready("a paste of files") as Void } }

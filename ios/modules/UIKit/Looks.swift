@@ -164,8 +164,11 @@ import CoreGraphics
     }
     static func handleInk(_ v: UIView) -> CGColor { isBlue(v) ? CGColor(srgbRed: 20 / 255, green: 111 / 255, blue: 225 / 255, alpha: 1) : ink(v.tintColor, v.traitCollection) }
     private static func isBlue(_ v: UIView) -> Bool { let c = v.tintColor.resolvedColor(with: v.traitCollection).cgColor; return c == UIColor.tintColor.resolvedColor(with: v.traitCollection).cgColor || c == UIColor.systemBlue.resolvedColor(with: v.traitCollection).cgColor }
-    /// The line where the next letter goes. A real one comes and goes; this one is there.
-    public static func caret(into list: DisplayList, in r: CGRect, _ color: CGColor) { list.fill(capsule(CGRect(x: r.minX - 1, y: r.minY, width: 2, height: r.height)), .color(color)) }
+    /// The line where the next letter goes, in a view.
+    static func caret(into list: DisplayList, in r: CGRect, of v: UIView) {
+        let seen = Blink.seen(v, r), c = caretInk(v)
+        if seen > 0 { list.fill(capsule(CGRect(x: r.minX - 1, y: r.minY, width: 2, height: r.height)), .color(seen < 1 ? c.copy(alpha: c.alpha * seen)! : c)) }
+    }
     public static let stepperSize = CGSize(width: 94, height: 32)
     public static func stepper(into list: DisplayList, at p: CGPoint, less: Bool, more: Bool, _ t: UITraitCollection) {
         let r = CGRect(x: p.x + 2 / 3, y: p.y, width: 93, height: 32), line = ListLine(1.77, cap: .round)

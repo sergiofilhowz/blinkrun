@@ -1,6 +1,6 @@
 @_spi(Fingers) @_spi(Modules) import UIKit
 @_spi(Modules) import QuartzCore
-import SwiftUI
+@_spi(Modules) import SwiftUI
 import XCTest
 @testable import App
 
@@ -151,5 +151,111 @@ import XCTest
         swipe(380, -360, try place("Row 2").y)
         XCTAssertEqual(said.log, ["delete"])
         XCTAssertEqual(said.rows, [0, 1, 3, 4, 5])
+    }
+
+    // MARK: Buttons in rows
+
+    private struct Mixed: View {
+        let said: Said
+        @State var on = false
+        @State var one = 1
+        private func say(_ s: String) -> () -> Void { { said.log.append(s) } }
+        var body: some View {
+            List {
+                HStack { Button("A", action: say("A")); Spacer(); Button("B", action: say("B")) }
+                HStack { Text("Words"); Button("C", role: .destructive, action: say("C")); Button("Apart", action: say("apart")).buttonStyle(.borderless) }
+                Button("Plain", action: say("plain")).buttonStyle(.plain)
+                Button("Off", action: say("off")).disabled(true)
+                HStack { Toggle("Switch", isOn: $on); Button("J", action: say("J")) }
+                HStack { Button("F", action: say("F")); Text("Tapped").onTapGesture(perform: say("tapped")) }
+                Button("Unheard", action: say("unheard")).allowsHitTesting(false)
+                Menu("Menu") { Button("Inside") {} }
+                Link("Link", destination: URL(string: "about:blank")!).environment(\.openURL, OpenURLAction { _ in said.log.append("link"); return .handled })
+            }
+        }
+    }
+    /// A row is its buttons, all of them that have no style of their own, wherever in it the finger is; what hears a finger itself has it alone.
+    func testAFingerAnywhereInARowIsForItsButtons() throws {
+        let said = Said()
+        window.rootViewController = UIHostingController(rootView: Mixed(said: said))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        func tap(_ row: String, x: CGFloat? = nil) throws -> String {
+            said.log = []
+            let p = try place(row)
+            let f = Finger(CGPoint(x: x ?? p.x, y: p.y), in: window)
+            f.down(); f.up()
+            return said.log.joined(separator: " ")
+        }
+        XCTAssertEqual(try tap("A"), "A B")
+        XCTAssertEqual(try tap("A", x: 200), "A B")
+        XCTAssertEqual(try tap("A", x: 20), "A B", "before where its letters begin")
+        XCTAssertEqual(try tap("A", x: 8), "", "outside of the card")
+        XCTAssertEqual(try tap("Words"), "C")
+        XCTAssertEqual(try tap("Apart"), "apart")
+        XCTAssertEqual(try tap("Plain"), "plain")
+        XCTAssertEqual(try tap("Plain", x: 250), "")
+        XCTAssertEqual(try tap("Off"), "")
+        XCTAssertEqual(try tap("J", x: 200), "J")
+        XCTAssertEqual(try tap("Tapped"), "tapped")
+        XCTAssertEqual(try tap("F", x: 300), "F")
+        XCTAssertEqual(try tap("Unheard"), "unheard")
+        XCTAssertEqual(try tap("Menu", x: 300), "")
+        XCTAssertEqual(try tap("Link", x: 300), "link")
+    }
+
+    /// The row is grey then, and the letters are as they were; the line over it goes with the one under it.
+    func testARowIsGreyUnderAFinger() throws {
+        window.rootViewController = UIHostingController(rootView: Mixed(said: Said()))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let b = try place("Words"), up = try place("A"), edge = ((up.y + b.y) / 2 * 3).rounded() / 3
+        func px(_ x: CGFloat, _ y: CGFloat) -> [UInt8] {
+            let c = UIScreen.main.picture().cgImage!, d = c.dataProvider!.data! as Data, at = Int((y * 3).rounded(.down)) * c.bytesPerRow + Int(x * 3) * 4
+            return Array(d[at..<at + 3])
+        }
+        XCTAssertEqual(px(200, b.y), [255, 255, 255])
+        XCTAssertNotEqual(px(200, edge - 0.3), [255, 255, 255], "the line")
+        let f = Finger(CGPoint(x: 200, y: b.y), in: window)
+        f.down()
+        XCTAssertEqual(px(200, b.y), [209, 209, 214])
+        XCTAssertEqual(px(200, edge - 0.3), [255, 255, 255])
+        f.up()
+        XCTAssertEqual(px(200, b.y), [255, 255, 255])
+    }
+
+    // MARK: What is kept
+
+    private struct Long: View {
+        @State var open = false
+        var body: some View {
+            NavigationStack {
+                List {
+                    Button(open ? "Close" : "Open") { withAnimation { open.toggle() } }
+                    if open { Text("More") }
+                    TextField("Name", text: .constant("Ann"))
+                    Menu("Menu") { Button("Inside") {} }
+                    ForEach(0..<60) { i in Text("Row \(i)").swipeActions { Button("Send") {} } }
+                }
+                .navigationTitle("Long")
+            }
+        }
+    }
+    /// What a view wrote is only used again while it would write the same.
+    func testWhatIsKeptIsWhatWouldBeWritten() throws {
+        KeptLists.checks = true
+        defer { KeptLists.checks = false }
+        window.rootViewController = UIHostingController(rootView: Long())
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        KeptLists.wrong = []
+        var last = UIScreen.main.list(scale: 3)
+        func look() { for _ in 0..<12 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)); last = UIScreen.main.list(scale: 3) } }
+        func changes(_ what: String, _ body: () throws -> Void) rethrows { let was = last; try body(); look(); XCTAssertFalse(was.isSame(as: last), what) }
+        try changes("a row more") { let f = Finger(try place("Open"), in: window); f.down(); f.up() }
+        try changes("scrolled") { let f = Finger(CGPoint(x: 200, y: 700), in: window); f.down(); for y in stride(from: 690.0, to: 400, by: -20) { f.move(to: CGPoint(x: 200, y: y)); look() }; f.up() }
+        try changes("the side of a row") { let p = try place("Row 4"), f = Finger(CGPoint(x: 300, y: p.y), in: window); f.down(); for x in stride(from: 290.0, to: 150, by: -20) { f.move(to: CGPoint(x: x, y: p.y)); look() }; f.up() }
+        changes("dark") { window.overrideUserInterfaceStyle = .dark }
+        XCTAssertEqual(KeptLists.wrong, [])
     }
 }

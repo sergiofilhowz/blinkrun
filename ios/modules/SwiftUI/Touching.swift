@@ -241,6 +241,8 @@ extension Box {
 /// One of those that would have a finger.
 @MainActor private final class Rival {
     let box: Box, alone: Bool, press: (any Pressed)?
+    /// One of the buttons that a row of a list is: those of one row hear a finger together.
+    var row = false
     var feel: ((Point) -> State), stop: () -> Void, wants: () -> TimeInterval?
     enum State { case waiting, on, done, failed }
     var state = State.waiting
@@ -250,11 +252,12 @@ extension Box {
         feel = { switch f.follow($0) { case .waiting: .waiting; case .changed: f.sure ? .on : .waiting; case .ended: .done; case .failed: .failed } }
         (stop, wants) = ({ f.stop() }, { f.wants })
     }
-    init(press p: any Pressed, _ b: Box) {
-        (box, alone, press) = (b, true, p)
+    init(press p: any Pressed, _ b: Box, row: Bool = false) {
+        (box, alone, press, self.row) = (b, true, p, row)
         feel = { at in
             // Where the button is now: it may have moved from under the finger, or be gone.
-            let near = p.host?.shows(p) != false && (p.boxes.first ?? b).frame.insetBy(dx: -40, dy: -40).contains(at.at)
+            let own = p.boxes.first ?? b, room = row ? sequence(first: own, next: \.over).first { $0 is RowBox } ?? own : own
+            let near = p.host?.shows(p) != false && room.frame.insetBy(dx: -40, dy: -40).contains(at.at)
             switch at.phase {
             case .down: p.lift.at = at.at; p.press(near); return .waiting
             case .moved: p.press(near); return .waiting
@@ -271,14 +274,20 @@ extension Box {
     private var rivals: [Rival], start: CGPoint, began = Date(), last: CGPoint, lastTime = Date(), speed = CGSize.zero, timer: Timer?, lifted = false
     private weak var host: Host?
     var over: Bool { rivals.isEmpty }
-    init(_ box: Box, _ p: CGPoint, _ h: Host) {
+    /// `row`: of a list, that the finger is on.
+    init(_ box: Box, _ p: CGPoint, _ h: Host, row: RowBox? = nil) {
         (start, last, host) = (p, p, h)
         var high: [Rival] = [], usual: [Rival] = []
         // One button has a finger: the innermost. One that is off has it too, and does nothing: the button that holds it isn't pressed.
-        var kept = false
+        var kept = false, inRow = row != nil
         for b in sequence(first: box, next: \.over) {
             guard b.canvas === box.canvas else { continue }
-            if !kept, let q = b as? PressBox, let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
+            if b === row {
+                // Nobody in the row took it: it is for all the buttons that have no style of their own, wherever they are in it.
+                if !kept { for q in row!.buttons { usual.append(Rival(press: q.pressed!, q, row: true)) }; kept = true }
+                inRow = false
+            }
+            if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
             guard let m = b as? Marked, m.env.isEnabled else { continue }
             func rival(_ g: some Gesture, _ kind: String) -> Rival { Rival(g, m, alone: kind != "simultaneousGesture") }
             switch m.name {
@@ -328,7 +337,7 @@ extension Box {
             r.state = r.feel(Point(phase: phase, at: p, start: start, time: now, began: began, speed: speed, box: r.box))
             if r.state == .failed { r.stop(); continue }
             // Who comes first has it, once it is sure; the ones that go along with any stay.
-            if r.alone, r.state == .on || r.state == .done { for other in rivals where other !== r && other.alone && (other.state == .waiting || other.state == .on) { other.stop(); other.state = .failed } }
+            if r.alone, r.state == .on || r.state == .done { for other in rivals where other !== r && other.alone && !(r.row && other.row) && (other.state == .waiting || other.state == .on) { other.stop(); other.state = .failed } }
         }
         rivals.removeAll { $0.state == .done || $0.state == .failed }
         if phase == .cancelled { for r in rivals { r.stop() }; rivals = [] }
@@ -373,8 +382,9 @@ extension Host {
             held.removeAll { $0.over }
             // The second tap of two goes on with those that wait for it.
             if let waiting = held.last, f.tapCount > 1 { waiting.go(.down, p); fingers[ObjectIdentifier(f)] = waiting; return }
-            guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) else { return }
-            let t = Touching(b, p, self)
+            let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && !$0.buttons.isEmpty }
+            guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? row else { return }
+            let t = Touching(b, p, self, row: row)
             // Two fingers on one button press nobody.
             for other in fingers.values { t.shares(other) }
             fingers[ObjectIdentifier(f)] = t

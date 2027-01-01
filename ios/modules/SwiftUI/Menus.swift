@@ -32,7 +32,7 @@ extension Node {
     }
 }
 @MainActor enum MenuReader {
-    static weak var away: Node?
+    static weak var away: Node? { didSet { oldValue?.host?.redrawn(); away?.host?.redrawn() } }
     private enum Found { case one(UIMenuElement), line }
     static func read(_ n: Node) -> [UIMenuElement] {
         var all: [Found] = []
@@ -111,9 +111,10 @@ extension SectionNode: Parted { var head: Node? { kids.first }; var inner: Node?
 extension Menu: Made {
     func made(_ n: Node) -> some View {
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", MenuPart.menu) }
-        else { let c = content; Button(action: { [weak n] in if let primary { primary() } else { n?.open(c) } }) { label } }
+        else { let c = content; apart(Button(action: { [weak n] in if let primary { primary() } else { n?.open(c) } }) { label }) }
     }
 }
+private func apart<L: View>(_ b: Button<L>) -> Button<L> { var b = b; b.isApart = true; return b }
 extension ControlGroup: Made {
     func made(_ n: Node) -> some View { if n.inMenu { VStack { content.kept("menuInside") }.kept("menuPart", MenuPart.small) } else { HStack { content } } }
 }

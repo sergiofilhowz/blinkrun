@@ -512,7 +512,7 @@ final class ScreenBox: Box, Drawn {
         (drawn(scale) { page($0) }, pieces.map { p in (p.frame, drawn(scale) { buttons([p], $0) }) })
     }
     func look(_ pen: Pen) {
-        guard let t = (node as? any Turns)?.turn, t.swing.isMoving, let whole = canvas?.view.bounds else { page(pen); return buttons(pieces, pen) }
+        guard let t = (node as? any Turns)?.turn, t.swing.isMoving, let whole = canvas?.view.bounds else { page(pen); return pen.live { [weak self] in if let self { buttons(pieces, $0) } } }
         let now = pieces.map { p in (at: p.frame, list: drawn(pen.scale) { buttons([p], $0) }) }
         t.look(into: pen.list, CGRect(x: frame.minX, y: whole.minY, width: frame.width, height: whole.height), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, buttons: now) { page(pen) }
     }
@@ -528,6 +528,10 @@ final class ScreenBox: Box, Drawn {
     private func drawn(_ scale: CGFloat, _ f: (Pen) -> Void) -> DisplayList { let l = DisplayList(); f(Pen(list: l, scale: scale)); return l }
     private func page(_ pen: Pen) {
         for one in own { one.write(pen) }
+        pen.live { [weak self] in self?.head($0) }
+    }
+    /// What lies over the page, and depends on how far that is scrolled.
+    private func head(_ pen: Pen) {
         (node as? any Turns)?.rest?.look(into: pen.list)
         let e = env, dark = e.colorScheme == .dark, gone = pen.snap(gone), list = pen.list, bar = frame.minY + over_ + Self.high, edge = bar + (seek?.at == .under ? Self.high : 0)
         if shows {

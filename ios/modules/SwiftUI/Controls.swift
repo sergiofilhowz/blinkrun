@@ -1,6 +1,8 @@
 public struct ButtonRole: Equatable, Sendable { let own: Int; public static let destructive = Self(own: 0), cancel = Self(own: 1), confirm = Self(own: 2), close = Self(own: 3) }
 public struct Button<Label: View>: Basic {
     let role: ButtonRole?, action: @MainActor () -> Void, label: Label
+    /// In a row of a list only its label hears a finger, whatever its style.
+    var isApart = false
     public nonisolated init(role: ButtonRole? = nil, action: @escaping @MainActor () -> Void, @ViewBuilder label: () -> Label) { (self.role, self.action, self.label) = (role, action, label()) }
 }
 extension Button where Label == Text {
@@ -160,6 +162,12 @@ public struct WritingToolsBehavior: Equatable, Sendable { let own: Int; public s
 public struct Menu<Label: View, Content: View>: Basic { let content: Content, label: Label, primary: (() -> Void)?; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.content, self.label, primary) = (content(), label(), nil) }; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label, primaryAction: @escaping () -> Void) { (self.content, self.label, primary) = (content(), label(), primaryAction) } }
 extension Menu where Label == SwiftUI.Label<Text, Image> { public nonisolated init(_ k: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(k, systemImage: systemImage) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(s, systemImage: systemImage) } } }
 extension Menu where Label == Text { public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(s) } } }
+extension Menu {
+    public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == Text { self.init(content: content, label: { Text(k) }, primaryAction: primaryAction) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == Text { self.init(content: content, label: { Text(s) }, primaryAction: primaryAction) }
+    public nonisolated init(_ k: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == SwiftUI.Label<Text, Image> { self.init(content: content, label: { SwiftUI.Label(k, systemImage: systemImage) }, primaryAction: primaryAction) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == SwiftUI.Label<Text, Image> { self.init(content: content, label: { SwiftUI.Label(s, systemImage: systemImage) }, primaryAction: primaryAction) }
+}
 public struct Link<Label: View>: Basic { let url: URL, label: Label; public nonisolated init(destination: URL, @ViewBuilder label: () -> Label) { (url, self.label) = (destination, label()) } }
 extension Link where Label == Text { public nonisolated init(_ k: LocalizedStringKey, destination: URL) { self.init(destination: destination) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, destination: URL) { self.init(destination: destination) { Text(s) } } }
 public struct ShareLink<Label: View>: Basic { let items: [Any], label: Label; public nonisolated init(item: URL, @ViewBuilder label: () -> Label) { (items, self.label) = ([item], label()) }; public nonisolated init(item: String, @ViewBuilder label: () -> Label) { (items, self.label) = ([item], label()) } }
