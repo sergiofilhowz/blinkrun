@@ -73,7 +73,8 @@ import CoreGraphics
     private func sized(from old: CGSize) {
         pulls()
         guard bounds.size != old else { return }
-        if contentMode == .redraw { setNeedsDisplay() }
+        // Words are set anew for their room, whatever the mode says.
+        if contentMode == .redraw || self is UILabel { setNeedsDisplay() }
         guard autoresizesSubviews else { return }
         for one in subviews where !one.autoresizingMask.isEmpty { one.follow(old, bounds.size) }
     }

@@ -1766,6 +1766,9 @@ static const uint8_t modules_UIKit_BoardFile_swift[] = {
 static const uint8_t modules_UIKit_BoardLaunch_swift[] = {
 #embed "../../ios/modules/UIKit/BoardLaunch.swift"
 };
+static const uint8_t modules_UIKit_BoardTurns_swift[] = {
+#embed "../../ios/modules/UIKit/BoardTurns.swift"
+};
 static const uint8_t modules_UIKit_BoardViews_swift[] = {
 #embed "../../ios/modules/UIKit/BoardViews.swift"
 };
@@ -2666,6 +2669,7 @@ static const struct {
     {"modules/UIKit/BoardControls.swift", modules_UIKit_BoardControls_swift, sizeof modules_UIKit_BoardControls_swift},
     {"modules/UIKit/BoardFile.swift", modules_UIKit_BoardFile_swift, sizeof modules_UIKit_BoardFile_swift},
     {"modules/UIKit/BoardLaunch.swift", modules_UIKit_BoardLaunch_swift, sizeof modules_UIKit_BoardLaunch_swift},
+    {"modules/UIKit/BoardTurns.swift", modules_UIKit_BoardTurns_swift, sizeof modules_UIKit_BoardTurns_swift},
     {"modules/UIKit/BoardViews.swift", modules_UIKit_BoardViews_swift, sizeof modules_UIKit_BoardViews_swift},
     {"modules/UIKit/Boards.swift", modules_UIKit_Boards_swift, sizeof modules_UIKit_Boards_swift},
     {"modules/UIKit/ButtonLook.swift", modules_UIKit_ButtonLook_swift, sizeof modules_UIKit_ButtonLook_swift},
