@@ -68,7 +68,7 @@ part() {
         python3 packages/ios/tools/embed.py
         cmp "$out/library.c" packages/ios/library.c ;;
     types) "$swift/check" --lib=ios/lib --lib=ios/modules ;;
-    example) BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-4}" --output "$out/example"
+    example) BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-8}" --output "$out/example"
         local code=$?
         counted "$out/example.log" "$out/example" && return $code ;;
     programs)
