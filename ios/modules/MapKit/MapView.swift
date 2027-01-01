@@ -134,8 +134,7 @@ final class Ground: UIView {
         if bounds.size != sight.size { sized(bounds.size) }
         stand.frame = bounds
         let m = layoutMargins
-        legal.sizeToFit()
-        legal.frame.origin = CGPoint(x: max(m.left, 8), y: bounds.height - max(m.bottom, 8) - legal.bounds.height + 4)
+        legal.frame = CGRect(x: m.left + LegalLabel.place.minX, y: bounds.height - m.bottom - LegalLabel.place.minY, width: LegalLabel.place.width, height: LegalLabel.place.height)
         if showsCompass, sight.heading != 0 || compass != nil {
             if compass == nil { let c = MKCompassButton(mapView: self); compass = c; addSubview(c) }
             compass!.frame.origin = CGPoint(x: bounds.width - max(m.right, 8) - compass!.bounds.width, y: max(m.top, 8))

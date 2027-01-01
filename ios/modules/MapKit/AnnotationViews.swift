@@ -72,20 +72,26 @@ public let MKMapViewDefaultAnnotationViewReuseIdentifier = "MKMapViewDefaultAnno
     open var animatesWhenAdded = false
     override open var annotation: (any MKAnnotation)? { didSet { setNeedsLayout() } }
     let balloon = Balloon(), name = MapLabel(), under = MapLabel()
+    private let spot = Spot()
     private func begins() {
         (displayPriority, collisionMode, canShowCallout) = (.defaultLow, .circle, false)
         bounds.size = Balloon.size
         centerOffset = CGPoint(x: 0, y: -Balloon.size.height / 2)
         calloutOffset = CGPoint(x: 0, y: Balloon.size.height - 5)
-        for v in [balloon, name, under] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
+        for v in [spot, balloon, name, under] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
     }
+    /// The one that is chosen is drawn large at once, and grows out of the small one.
     override open func setSelected(_ s: Bool, animated: Bool) {
+        let was = isSelected
         super.setSelected(s, animated: animated)
-        if animated { UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.65, initialSpringVelocity: 0) { self.setNeedsLayout(); self.layoutIfNeeded() } } else { setNeedsLayout() }
+        setNeedsLayout()
+        guard animated, was != s else { return }
+        layoutIfNeeded()
+        let k = Balloon.size.width / Balloon.grown.width
+        balloon.transform = CGAffineTransform(scaleX: s ? k : 1 / k, y: s ? k : 1 / k)
+        UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.65, initialSpringVelocity: 0) { self.balloon.transform = .identity }
     }
     override open func prepareForReuse() { super.prepareForReuse(); (isSelected, glyphText, glyphImage, selectedGlyphImage, markerTintColor, glyphTintColor) = (false, nil, nil, nil, nil, nil); balloon.transform = .identity }
-    /// A balloon that is chosen is as much larger.
-    static let grown: CGFloat = 2
     override open func layoutSubviews() {
         super.layoutSubviews()
         let many = (annotation as? MKClusterAnnotation)?.memberAnnotations.count
@@ -95,52 +101,88 @@ public let MKMapViewDefaultAnnotationViewReuseIdentifier = "MKMapViewDefaultAnno
         balloon.word = glyphText ?? many.map { "\($0)" }
         balloon.glyph = isSelected ? selectedGlyphImage ?? glyphImage : glyphImage
         balloon.isLarge = isSelected
-        balloon.bounds.size = Balloon.size
+        let size = isSelected ? Balloon.grown : Balloon.size, foot = isSelected ? Balloon.lift : 0
+        balloon.bounds.size = size
         balloon.layer.anchorPoint = CGPoint(x: 0.5, y: 1)
-        balloon.layer.position = CGPoint(x: bounds.midX, y: bounds.maxY)
-        balloon.transform = isSelected ? CGAffineTransform(scaleX: Self.grown, y: Self.grown) : .identity
+        balloon.layer.position = CGPoint(x: bounds.midX, y: bounds.maxY - foot)
         balloon.setNeedsDisplay()
+        (spot.isHidden, spot.fill) = (!isSelected, balloon.fill)
+        spot.bounds.size = CGSize(width: 10, height: 10)
+        spot.center = CGPoint(x: bounds.midX, y: bounds.maxY)
         let title = annotation?.title ?? nil, more = annotation?.subtitle ?? nil
-        name.set(titleVisibility == .hidden ? nil : title, .systemFont(ofSize: 11, weight: .semibold))
-        under.set(subtitleVisibility == .visible || subtitleVisibility == .adaptive && isSelected ? more : nil, .systemFont(ofSize: 10, weight: .medium))
-        name.center = CGPoint(x: bounds.midX, y: bounds.maxY + 2 + name.bounds.height / 2)
-        under.center = CGPoint(x: bounds.midX, y: name.frame.maxY + under.bounds.height / 2)
+        name.set(titleVisibility == .hidden ? nil : title, .systemFont(ofSize: 10, weight: .semibold))
+        under.set(subtitleVisibility == .visible || subtitleVisibility == .adaptive && isSelected ? more : nil, .systemFont(ofSize: 10, weight: .semibold), pale: true)
+        name.center = CGPoint(x: bounds.midX, y: bounds.maxY + 4.33 + name.bounds.height / 2)
+        under.center = CGPoint(x: bounds.midX, y: name.frame.minY + 12.67 + under.bounds.height / 2)
     }
     private var tintColorOfMarker: UIColor { .systemRed }
     /// As SwiftUI says it: any style, with what is around the map
     var ink: (any ShapeStyle)?, env = EnvironmentValues()
-    override var crown: CGPoint { isSelected ? CGPoint(x: frame.midX + calloutOffset.x, y: frame.maxY - Balloon.size.height * Self.grown + calloutOffset.y) : super.crown }
+    override var crown: CGPoint { isSelected ? CGPoint(x: frame.midX + calloutOffset.x, y: frame.maxY - Balloon.lift - Balloon.grown.height + calloutOffset.y) : super.crown }
     override open var accessibilityLabel: String? { get { super.accessibilityLabel ?? [annotation?.title ?? nil, annotation?.subtitle ?? nil].compactMap { $0 }.joined(separator: ", ") } set { super.accessibilityLabel = newValue } }
 }
-/// The shape of a marker, with a point at its foot.
-final class Balloon: UIView {
-    static let size = CGSize(width: 28, height: 34)
-    var fill = UIColor.systemRed, ink = UIColor.white, word: String?, glyph: UIImage?, isLarge = false, style: (any ShapeStyle)?, env = EnvironmentValues()
+/// Where the place is that a large marker stands above.
+private final class Spot: UIView {
+    var fill = UIColor.systemRed { didSet { setNeedsDisplay() } }
     override init(frame: CGRect) { super.init(frame: frame); isOpaque = false; backgroundColor = .clear }
     required init?(coder: NSCoder) { super.init(coder: coder) }
-    /// A disc whose sides run down into a tip.
+    override func draw(_ r: CGRect) { UIColor.white.setFill(); UIBezierPath(ovalIn: bounds).fill(); Balloon.shades(fill)[1].setFill(); UIBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2)).fill() }
+}
+/// A marker: a white disc that runs down into a tip, and a coloured one in it with a pin, letters or a picture.
+final class Balloon: UIView {
+    /// As it stands on its place, as it is when it is chosen, and how far over its place it is then.
+    static let size = CGSize(width: 94.0 / 3, height: 34.941736857096352), grown = CGSize(width: 68, height: 75.83), lift: CGFloat = 7.33
+    var fill = UIColor.systemRed, ink = UIColor.white, word: String?, glyph: UIImage?, isLarge = false, style: (any ShapeStyle)?, env = EnvironmentValues()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false; backgroundColor = .clear
+        (layer.shadowColor, layer.shadowOpacity) = (UIColor.black.cgColor, 0.3)
+    }
+    required init?(coder: NSCoder) { super.init(coder: coder) }
+    /// The disc has the radius 1 here, and the tip is 1.206 below its middle.
     static func outline(_ r: CGRect) -> UIBezierPath {
-        let p = UIBezierPath(), c = CGPoint(x: r.midX, y: r.minY + r.width / 2), k = r.width / 2, a = CGFloat.pi * 0.32
-        p.addArc(withCenter: c, radius: k, startAngle: .pi / 2 + a, endAngle: .pi / 2 - a, clockwise: true)
-        p.addQuadCurve(to: CGPoint(x: r.midX + 1, y: r.maxY - 1), controlPoint: CGPoint(x: r.midX + k * 0.3, y: r.maxY - k * 0.22))
-        p.addQuadCurve(to: CGPoint(x: r.midX - 1, y: r.maxY - 1), controlPoint: CGPoint(x: r.midX, y: r.maxY))
-        p.addQuadCurve(to: CGPoint(x: c.x - k * sin(a), y: c.y + k * cos(a)), controlPoint: CGPoint(x: r.midX - k * 0.3, y: r.maxY - k * 0.22))
+        let p = UIBezierPath(), k = r.width / 2, a: CGFloat = 0.55
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.midX + x * k, y: r.minY + (1 + y) * k) }
+        p.addArc(withCenter: at(0, 0), radius: k, startAngle: .pi / 2 + a, endAngle: .pi / 2 - a, clockwise: true)
+        p.addCurve(to: at(0.036, 1.175), controlPoint1: at(0.4827, 0.877), controlPoint2: at(0.1442, 0.9505))
+        p.addQuadCurve(to: at(-0.036, 1.175), controlPoint: at(0, 1.235))
+        p.addCurve(to: at(-sin(a), cos(a)), controlPoint1: at(-0.1442, 0.9505), controlPoint2: at(-0.4827, 0.877))
         p.close()
         return p
     }
+    /// From the upper edge to the lower one. Red is measured; another colour goes as far up and down in lightness.
+    static func shades(_ c: UIColor) -> [UIColor] {
+        if c == .systemRed { return [UIColor(red: 1, green: 0.435, blue: 0.655, alpha: 1), UIColor(red: 0.84, green: 0.055, blue: 0.18, alpha: 1)] }
+        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        func mixed(_ w: CGFloat, _ k: CGFloat) -> UIColor { UIColor(red: (r + (1 - r) * w) * k, green: (g + (1 - g) * w) * k, blue: (b + (1 - b) * w) * k, alpha: a) }
+        return [mixed(0.28, 1), mixed(0, 0.85)]
+    }
+    override func layoutSubviews() { super.layoutSubviews(); layer.shadowPath = Self.outline(bounds).cgPath; (layer.shadowOffset, layer.shadowRadius) = isLarge ? (CGSize(width: 0, height: 4), 6) : (CGSize(width: 0, height: 2), 3) }
     override func draw(_ r: CGRect) {
-        let c = UIGraphicsGetCurrentContext()!, disc = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.width)
+        let c = UIGraphicsGetCurrentContext()!, edge: CGFloat = isLarge ? 4 : 7.0 / 3
+        UIColor.white.setFill()
+        Self.outline(bounds).fill()
+        let disc = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.width).insetBy(dx: edge, dy: edge), k = disc.width / 60
         c.saveGState()
-        c.setShadow(offset: CGSize(width: 0, height: 1), blur: 2, color: UIColor.black.withAlphaComponent(0.25).cgColor)
-        let shape = Self.outline(bounds.insetBy(dx: 1, dy: 1))
-        if let style { _inks(shape.cgPath, style, nil, env, in: c) } else { fill.setFill(); shape.fill() }
+        UIBezierPath(ovalIn: disc).addClip()
+        if let style { _inks(CGPath(rect: disc, transform: nil), style, nil, env, in: c) }
+        else if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: Self.shades(fill).map { $0.resolvedColor(with: traitCollection).cgColor } as CFArray, locations: nil) { c.drawLinearGradient(g, start: CGPoint(x: disc.midX, y: disc.minY), end: CGPoint(x: disc.midX, y: disc.maxY), options: []) }
         c.restoreGState()
         if let word {
-            let t = NSAttributedString(string: word, attributes: [.font: UIFont.systemFont(ofSize: word.count > 2 ? 10 : 13, weight: .semibold), .foregroundColor: ink]), s = t.size()
+            let t = NSAttributedString(string: word, attributes: [.font: UIFont.systemFont(ofSize: (word.count > 2 ? 22 : 29) * k, weight: .semibold), .foregroundColor: ink]), s = t.size()
             t.draw(at: CGPoint(x: disc.midX - s.width / 2, y: disc.midY - s.height / 2))
-        } else {
-            let i = glyph ?? UIImage(systemName: "mappin")!, k = min(16 / max(1, i.size.width), 16 / max(1, i.size.height), 1), s = CGSize(width: i.size.width * k, height: i.size.height * k)
+        } else if let i = glyph {
+            let room = 36 * k, k = min(room / max(1, i.size.width), room / max(1, i.size.height), 1), s = CGSize(width: i.size.width * k, height: i.size.height * k)
             i.withTintColor(ink).draw(in: CGRect(x: disc.midX - s.width / 2, y: disc.midY - s.height / 2, width: s.width, height: s.height))
+        } else {
+            // A pin: its head, and a needle that gets thinner.
+            ink.setFill()
+            func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: disc.midX + x * k, y: disc.midY + y * k) }
+            UIBezierPath(arcCenter: at(0.25, -9.7), radius: 8.05 * k, startAngle: 0, endAngle: 2 * .pi, clockwise: true).fill()
+            let n = UIBezierPath()
+            n.move(to: at(-2, -0.7)); n.addQuadCurve(to: at(2.6, 0.2), controlPoint: at(0, 0.25)); n.addLine(to: at(1.85, 16.5))
+            n.addArc(withCenter: at(0.25, 16.5), radius: 1.6 * k, startAngle: 0, endAngle: .pi, clockwise: true); n.close(); n.fill()
         }
     }
 }
@@ -149,12 +191,14 @@ final class MapLabel: UIView {
     private var text: NSAttributedString?, halo: NSAttributedString?
     override init(frame: CGRect) { super.init(frame: frame); isOpaque = false; backgroundColor = .clear }
     required init?(coder: NSCoder) { super.init(coder: coder) }
-    func set(_ s: String?, _ f: UIFont) {
+    private static let ink = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.95, alpha: 1) : UIColor(red: 0.14, green: 0.16, blue: 0.16, alpha: 1) }
+    private static let light = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.1, alpha: 0.75) : UIColor(white: 1, alpha: 0.75) }
+    func set(_ s: String?, _ f: UIFont, pale: Bool = false) {
         isHidden = s?.isEmpty != false
         guard let s, !s.isEmpty else { bounds.size = .zero; return }
         guard text?.string != s else { return }
-        text = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: UIColor.label])
-        halo = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: UIColor.systemBackground, .strokeColor: UIColor.systemBackground, .strokeWidth: 25])
+        text = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: Self.ink.withAlphaComponent(pale ? 0.85 : 1)])
+        halo = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: Self.light, .strokeColor: Self.light, .strokeWidth: 30])
         let n = text!.size()
         bounds.size = CGSize(width: n.width.rounded(.up) + 4, height: n.height.rounded(.up))
         setNeedsDisplay()
@@ -170,7 +214,7 @@ final class MapLabel: UIView {
         bounds.size = CGSize(width: 32, height: 39)
         (centerOffset, calloutOffset) = (CGPoint(x: 8, y: -16), CGPoint(x: -8, y: 0))
         balloon.isUserInteractionEnabled = false
-        balloon.frame = CGRect(x: -6, y: 1, width: 28, height: 34)
+        balloon.frame = CGRect(x: -7.67, y: 0, width: Balloon.size.width, height: Balloon.size.height)
         addSubview(balloon)
     }
     open var animatesDrop = false
