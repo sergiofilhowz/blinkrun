@@ -79,7 +79,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { bar.paint(self, into: list, scale: scale) }
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (item.words, item.badgeValue.map { n in Int(n).map { "\($0) item" + ($0 == 1 ? "" : "s") } ?? n }, bar.selectedItem === item ? [.button, .selected] : .button) }
         override var part: AskedPart? {
-            let p = item.picture(false).map { i -> NSObject in let s = i.size, px = max(1, traitCollection.displayScale); return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, CGRect(x: ((bounds.height < 50 ? 6 : bounds.midX - s.width / 2) * px).rounded() / px, y: (((bounds.height < 50 || item.words.isEmpty ? bounds.midY : Looks.tabMiddle) - s.height / 2) * px).rounded() / px, width: s.width, height: s.height)) }
+            let p = item.picture(false).map { i -> NSObject in let lies = bounds.height < 50; return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, Looks.place(i, middle: CGPoint(x: lies ? 6 + i.size.width / 2 : bounds.midX, y: lies || item.words.isEmpty ? bounds.midY : Looks.tabMiddle), scale: max(1, traitCollection.displayScale))) }
             return AskedPart(.button, p.map { [$0] } ?? [])
         }
     }
