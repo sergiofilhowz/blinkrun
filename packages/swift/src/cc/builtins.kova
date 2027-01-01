@@ -224,6 +224,51 @@ fn library_builtin(name: String) Bk {
     }
 }
 
+// The type of a function of the library that the compiler knows without a header, or `T_NONE`
+fn (w: mut World)->library_type(name: String) u32 {
+    let any: u32 = w.t->pointer(T_VOID)
+    let const_any: u32 = w.t->pointer(T_VOID | Q_CONST)
+    let text: u32 = w.t->pointer(T_CHAR | Q_CONST)
+    match name {
+        "memcpy", "memmove" => return w.t->function(any, [any, const_any, T_ULONG], false, false)
+        "memset" => return w.t->function(any, [any, T_INT, T_ULONG], false, false)
+        "memcmp" => return w.t->function(T_INT, [const_any, const_any, T_ULONG], false, false)
+        "strlen" => return w.t->function(T_ULONG, [text], false, false)
+        "strcmp" => return w.t->function(T_INT, [text, text], false, false)
+        _ => {}
+    }
+    var takes: usize = real_arguments(name)
+    var of: u32 = T_DOUBLE
+    if takes == 0 && name.ends_with("f") {
+        takes = real_arguments(name[..<(name.len() - 1)])
+        of = T_FLOAT
+    } else if takes == 0 && name.ends_with("l") {
+        takes = real_arguments(name[..<(name.len() - 1)])
+        of = T_LONG_DOUBLE
+    }
+    if takes == 0 {
+        return T_NONE
+    }
+    var list = List<u32>.new()
+    for list.len() < takes {
+        list->push(of)
+    }
+    return w.t->function(of, list, false, false)
+}
+
+// How many numbers a function of `math.h` takes that gives one of the same kind; 0 for any other
+fn real_arguments(name: String) usize {
+    match name {
+        "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh" => return 1
+        "asinh", "acosh", "atanh", "exp", "exp2", "expm1", "log", "log2", "log10" => return 1
+        "log1p", "logb", "cbrt", "erf", "erfc", "lgamma", "tgamma", "round" => return 1
+        "pow", "atan2", "hypot", "fmod", "remainder", "copysign" => return 2
+        "nextafter", "fmin", "fmax", "fdim" => return 2
+        "fma" => return 3
+        _ => return 0
+    }
+}
+
 // At its `(`
 fn (w: mut World)->builtin(bk: Bk) u32 {
     let at: u32 = w.r.place

@@ -52,9 +52,13 @@ pub fn (t: TestResult).title() String {
 
 // What is wrong, in a line.
 pub fn (t: TestResult).message() String {
+    if t.verdict == Verdict.Late {
+        return "it took longer than it may"
+    }
     var first = ""
     for line in t.said.lines() {
-        if first == "" && line.trim() != "" {
+        // `Test Case 'SomeTests.testOne' started` is no reason.
+        if first == "" && line.trim() != "" && !line.trim().starts_with("Test Case '") {
             first = line.trim().clone()
         }
         if line.starts_with("not ready: ") || line.contains("Fatal error") {

@@ -337,6 +337,10 @@ pub struct Program {
     reduced: Map<u64, u32>,
     // type and name: what its associated type of that name is
     witnesses: Map<u64, u32>,
+    // How many associated types are being found out, and whether one of them was asked for
+    // meanwhile: what was read then isn't all known, and is read again later.
+    finding: u32,
+    unsure: bool,
     // Names of associated types that protocols of several modules have, and the first module of
     // each name, + 1: what a type answers hangs on which protocol asks then.
     asked_in: Map<u32, u32>,
@@ -474,6 +478,8 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         bounds: Map<u64, u32>.new(),
         reduced: Map<u64, u32>.new(),
         witnesses: Map<u64, u32>.new(),
+        finding: 0,
+        unsure: false,
         asked_in: Map<u32, u32>.new(),
         shared: Set<u32>.new(),
         shared_answers: Map<Asked, u32>.new(),

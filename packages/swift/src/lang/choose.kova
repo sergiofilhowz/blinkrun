@@ -2392,6 +2392,7 @@ enum Sk implements std::Equality {
     Element,
     Agreed,
     Infer,
+    Empty,
 }
 
 struct Step {
@@ -2980,10 +2981,32 @@ fn (w: mut Program)->next_step() Step {
                 return Step{ kind: Sk.Infer, at: u32(i), rank: 900 }
             }
         }
+        for i in 0..<w.s.cons.len() {
+            let c: Con = w.s.cons[i]
+            if w->is_empty_literal(c) {
+                return Step{ kind: Sk.Empty, at: u32(i), rank: 950 }
+            }
+        }
         w->say_stuck()
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
     return best
+}
+
+// Whether it is a `[]` or a `[:]` of which nothing says what it has.
+fn (w: mut Program)->is_empty_literal(c: Con) bool {
+    if c.kind != Ck.Literal || (c.b != LIT_ARRAY && c.b != LIT_DICTIONARY) {
+        return false
+    }
+    if w.p.tree.count(w.node(c.node).a) > 0 {
+        return false
+    }
+    return w->is_unsaid(c.c) || (c.b == LIT_DICTIONARY && w->is_unsaid(c.d))
+}
+
+fn (w: mut Program)->is_unsaid(type: u32) bool {
+    let now: u32 = w->head(type)
+    return w.types.kind(now) == Kd.Var
 }
 
 // `x.map { y }.flatMapError { … }` with more than one `flatMapError`, all of which give a `Future`
@@ -3211,7 +3234,7 @@ fn (w: mut Program)->is_in_given(v: u32) bool {
 // Whether nothing that isn't chosen yet may say what a part of a literal is: what is in
 // `f(["a": ["b": 1]])` may be a type of `f`'s that is written so.
 fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
-    if depth > 8 || w->is_given_away(v) {
+    if depth > 8 || w->is_given_away(v) || w->is_told_member(v) {
         return false
     }
     for i in 0..<w.s.cons.len() {
@@ -3251,7 +3274,44 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
     return true
 }
 
-// Whether a member of this variable is waited for Whether an associated type of it is waited for.
+// Whether something else says what an associated type of this variable is, or what this one is as
+// one: `same(slices, [[1], [2]])` of two sequences with the same `Element`.
+fn (w: mut Program)->is_told_member(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done {
+            continue
+        }
+        let member: u32 = w->head(c.b)
+        if member != v && w->head(w.types.at(c.a).a) != v {
+            continue
+        }
+        if w.types.kind(member) != Kd.Var || w->is_member_of_known(member) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether what a variable is an associated type of comes from something that isn't a literal
+fn (w: mut Program)->is_member_of_known(member: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done || w->head(c.b) != member {
+            continue
+        }
+        let base: u32 = w->head(w.types.at(c.a).a)
+        if w.types.kind(base) == Kd.Var {
+            let b: Bounds = w->bounds_of(base)
+            if b.below > b.lists + b.tables {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether an associated type of this variable is waited for.
 fn (w: mut Program)->is_asked_member(v: u32) bool {
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
@@ -3408,6 +3468,21 @@ fn (w: mut Program)->search() bool {
             w->infer_inside(c)
             c.d = 3
             w->add(c)
+            return w->search()
+        }
+        Sk.Empty => {
+            // `[].map { _ in 1 }`: whatever it would have
+            let c: Con = w.s.cons[usize(step.at)]
+            var first: u32 = T_ANY
+            if c.b == LIT_DICTIONARY {
+                first = w->core_of(W_BIG_ANY_HASHABLE, [])
+                if w->is_unsaid(c.d) && !w->unify(c.d, T_ANY) {
+                    return false
+                }
+            }
+            if w->is_unsaid(c.c) && !w->unify(c.c, first) {
+                return false
+            }
             return w->search()
         }
         Sk.Body => {

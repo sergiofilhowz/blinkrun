@@ -15,6 +15,8 @@ pub fn (w: mut Program)->type_of(decl: u32) u32 {
         return T_ERROR
     }
     w.decls[usize(decl)].state = S_BUSY
+    let unsure: bool = w.unsure
+    w.unsure = false
     let holes: bool = w.open_holes
     w.open_holes = false
     var type: u32 = T_ERROR
@@ -44,6 +46,7 @@ pub fn (w: mut Program)->type_of(decl: u32) u32 {
                 w.open_holes = holes
                 w.decls[usize(decl)].type = type
                 w.decls[usize(decl)].state = S_KNOWN
+                w.unsure = unsure
                 return type
             }
             let param: u32 = w.types->make(Kd.Param, decl, [])
@@ -54,8 +57,18 @@ pub fn (w: mut Program)->type_of(decl: u32) u32 {
     }
     w.open_holes = holes
     w.decls[usize(decl)].type = type
-    w.decls[usize(decl)].state = S_KNOWN
+    w.decls[usize(decl)].state = w.state_read()
+    w.unsure = w.unsure || unsure
     return type
+}
+
+// What is known of a declaration whose type was read: nothing yet where that asked for an
+// associated type that is being found out, for which it was read.
+fn (w: Program).state_read() u8 {
+    if w.unsure && w.finding > 0 {
+        return S_NEW
+    }
+    return S_KNOWN
 }
 
 // Reads parameters into `params`; gives the first.

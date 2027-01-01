@@ -150,7 +150,7 @@ for name, bits, pattern, exponent, fraction in FLOATS:
     @_native("{'to_bits' if bits > 16 else 'same'}") var bitPattern: {pattern} {{ get }}
     init?<T: BinaryInteger>(exactly source: T) {{
         let made = {name}(source)
-        if !_fitsInteger(Double(made), -9223372036854775808.0, 18446744073709551616.0) || T(made) != source {{ return nil }}
+        if T(exactly: made) != source {{ return nil }}
         self = made
     }}
     init?<T: BinaryFloatingPoint>(exactly source: T) {{

@@ -22,7 +22,7 @@
     @_native("to_bits") var bitPattern: UInt64 { get }
     init?<T: BinaryInteger>(exactly source: T) {
         let made = Double(source)
-        if !_fitsInteger(Double(made), -9223372036854775808.0, 18446744073709551616.0) || T(made) != source { return nil }
+        if T(exactly: made) != source { return nil }
         self = made
     }
     init?<T: BinaryFloatingPoint>(exactly source: T) {
@@ -170,7 +170,7 @@
     @_native("to_bits") var bitPattern: UInt32 { get }
     init?<T: BinaryInteger>(exactly source: T) {
         let made = Float(source)
-        if !_fitsInteger(Double(made), -9223372036854775808.0, 18446744073709551616.0) || T(made) != source { return nil }
+        if T(exactly: made) != source { return nil }
         self = made
     }
     init?<T: BinaryFloatingPoint>(exactly source: T) {
@@ -318,7 +318,7 @@
     @_native("same") var bitPattern: UInt16 { get }
     init?<T: BinaryInteger>(exactly source: T) {
         let made = Float16(source)
-        if !_fitsInteger(Double(made), -9223372036854775808.0, 18446744073709551616.0) || T(made) != source { return nil }
+        if T(exactly: made) != source { return nil }
         self = made
     }
     init?<T: BinaryFloatingPoint>(exactly source: T) {
@@ -466,7 +466,7 @@
     @_native("to_bits") var bitPattern: UInt64 { get }
     init?<T: BinaryInteger>(exactly source: T) {
         let made = CGFloat(source)
-        if !_fitsInteger(Double(made), -9223372036854775808.0, 18446744073709551616.0) || T(made) != source { return nil }
+        if T(exactly: made) != source { return nil }
         self = made
     }
     init?<T: BinaryFloatingPoint>(exactly source: T) {

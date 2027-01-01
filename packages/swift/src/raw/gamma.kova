@@ -1,0 +1,283 @@
+import std::math
+
+// `erf`, `erfc`, `tgamma` and `lgamma`, worked out in twice the digits too.
+
+const ROOT_PI: Two = Two{ hi: 1.772453850905516, lo: -0.00000000000000007666586499825799 }
+const LN_PI: Two = Two{ hi: 1.1447298858494002, lo: 0.000000000000000010265951162707826 }
+const HALF_LN_2_PI: Two = Two{ hi: 0.9189385332046728, lo: -0.000000000000000038782941580672414 }
+
+// A number times `2^k`
+struct Far {
+    part: Two,
+    k: i64,
+}
+
+fn (x: Far).plain() f64 {
+    return scaled(x.part.plain(), x.k)
+}
+
+// `e^x`, for what gives no more than there is
+fn (x: Two).raised() Far {
+    let p: Power = power(x.hi)
+    return Far{ part: p.part * sum(1.0, x.lo), k: p.k }
+}
+
+// The logarithm, what is known of it to 53 digits made better by once more of Newton's
+fn (x: Two).log() Two {
+    let y: f64 = math::log(x.hi)
+    let p: Power = power(-y)
+    let by: f64 = scaled(1.0, p.k)
+    // x / e^y - 1, which is as little as `y` is off
+    let off: Two = Two{ hi: x.hi * by, lo: x.lo * by } * p.part + one(-1.0)
+    return one(y) + off
+}
+
+// ---- the curve of the bell ----
+
+// The whole up to `x`, not above 3: 2/√π e^-x² (x + 2x³/3 + 4x⁵/15 + …)
+fn bell(x: f64) Two {
+    let square: Two = product(x, x)
+    let twice: Two = square + square
+    var term: Two = one(x)
+    var all: Two = term
+    var n: i64 = 3
+    for term.hi > all.hi * 0.000000000000000000000000000000001 {
+        term = (term * twice) / one(f64(n))
+        all = all + term
+        n += 2
+    }
+    let down: Far = (-square).raised()
+    let by: f64 = scaled(2.0, down.k)
+    return (all * down.part / ROOT_PI) * one(by)
+}
+
+// What is left after `x`, which is above 2: e^-x²/√π / (x + 1/2 / (x + 1 / (x + 3/2 / (x + …))))
+fn bell_after(x: f64) Far {
+    var under: Two = one(x)
+    var n: i64 = 160
+    for n > 0 {
+        under = one(x) + one(f64(n) / 2.0) / under
+        n -= 1
+    }
+    let down: Far = (-product(x, x)).raised()
+    return Far{ part: down.part / (under * ROOT_PI), k: down.k }
+}
+
+fn erf(x: f64) f64 {
+    let a: f64 = math::abs(x)
+    var out: f64 = x
+    if a < 2.5 {
+        if a < 0.0000000001 {
+            return ((one(x) + one(x)) / ROOT_PI).plain()
+        }
+        out = bell(a).plain()
+    } else if a >= 6.0 {
+        out = 1.0
+    } else if a >= 2.5 {
+        let rest: Far = bell_after(a)
+        out = (one(1.0) + -(rest.part * one(scaled(1.0, rest.k)))).plain()
+    }
+    if x < 0.0 {
+        return -out
+    }
+    return out
+}
+
+fn erfc(x: f64) f64 {
+    if x < -6.0 {
+        return 2.0
+    }
+    if x < -2.5 {
+        let rest: Far = bell_after(-x)
+        return (one(2.0) + -(rest.part * one(scaled(1.0, rest.k)))).plain()
+    }
+    if math::abs(x) < 0.0000000000000000001 {
+        return 1.0
+    }
+    if x < 0.0 {
+        return (one(1.0) + bell(-x)).plain()
+    }
+    if x < 2.5 {
+        return (one(1.0) + -bell(x)).plain()
+    }
+    if x > 28.0 {
+        return 0.0
+    }
+    if x >= 2.5 {
+        return bell_after(x).plain()
+    }
+    return x
+}
+
+// ---- factorials ----
+
+// The terms of Stirling's: what is above and under the line, over `y`, `y³`, `y⁵`…
+const ABOVE: [13]f64 = [
+    1.0,
+    -1.0,
+    1.0,
+    -1.0,
+    1.0,
+    -691.0,
+    1.0,
+    -3617.0,
+    43867.0,
+    -174611.0,
+    77683.0,
+    -236364091.0,
+    657931.0,
+]
+const UNDER: [13]f64 = [
+    12.0,
+    360.0,
+    1260.0,
+    1680.0,
+    1188.0,
+    360360.0,
+    156.0,
+    122400.0,
+    244188.0,
+    125400.0,
+    5796.0,
+    1506960.0,
+    300.0,
+]
+
+// From where on they are as good as twice the digits
+const STIRLING: f64 = 24.0
+
+// The logarithm of the factorial of `y - 1`
+fn (y: Two).stirling() Two {
+    let over: Two = one(1.0) / y
+    let square: Two = over * over
+    var out: Two = one(0.0)
+    var i: usize = ABOVE.len()
+    for i > 0 {
+        i -= 1
+        out = out * square + one(ABOVE[i]) / one(UNDER[i])
+    }
+    return (y + one(-0.5)) * y.log() + -y + HALF_LN_2_PI + out * over
+}
+
+// `x` above `STIRLING`, and what of `x (x + 1) (x + 2)…` that is too much
+struct Raised {
+    to: Two,
+    past: Two,
+}
+
+fn (x: Two).lifted() Raised {
+    var y: Two = x
+    var past: Two = one(1.0)
+    for y.hi < STIRLING {
+        past = past * y
+        y = y + one(1.0)
+    }
+    return Raised{ to: y, past: past }
+}
+
+// `|sin πx|`, of what isn't whole
+fn sine_of_turns(x: f64) Two {
+    let turn: Two = one(math::abs(x - math::round(x))) * Two{ hi: PI_HI, lo: PI_LO }
+    let square: Two = turn * turn
+    var out: Two = one(1.0)
+    var i: i64 = 17
+    for i > 0 {
+        out = one(1.0) + -((out * square) / one(f64(2 * i * (2 * i + 1))))
+        i -= 1
+    }
+    return out * turn
+}
+
+fn is_odd(x: f64) bool {
+    return fmod(x, 2.0) != 0.0
+}
+
+fn tgamma(x: f64) f64 {
+    if x == 0.0 {
+        return 1.0 / x
+    }
+    if x > 172.0 {
+        return x * f64.INF
+    }
+    if x < 0.0 {
+        if x == math::floor(x) {
+            return f64.NAN
+        }
+        if x < -185.0 {
+            if is_odd(math::floor(x)) {
+                return -0.0
+            }
+            return 0.0
+        }
+        // π / (sin πx · Γ(1 - x))
+        let r: Raised = sum(1.0, -x).lifted()
+        let g: Far = (-r.to.stirling()).raised()
+        let part: Two = g.part * r.past * Two{ hi: PI_HI, lo: PI_LO } / sine_of_turns(x)
+        let out: f64 = Far{ part: part, k: g.k }.plain()
+        if is_odd(math::floor(x)) {
+            return -out
+        }
+        return out
+    }
+    if !(x > 0.0) {
+        return x
+    }
+    if x < 0.00000000000000000001 {
+        return 1.0 / x
+    }
+    let r: Raised = one(x).lifted()
+    let g: Far = r.to.stirling().raised()
+    return Far{ part: g.part / r.past, k: g.k }.plain()
+}
+
+// `ln Γ(1 + e)` and `ln Γ(2 + e)`, for what is near to 0: -γe + ζ(2)/2 e² - ζ(3)/3 e³ + ζ(4)/4 e⁴,
+// and the same with what `ln(1 + e)` adds to each
+const BESIDE_ONE: [4]f64 = [
+    -0.5772156649015329,
+    0.8224670334241132,
+    -0.40068563438653143,
+    0.27058080842778454,
+]
+const BESIDE_TWO: [4]f64 = [
+    0.42278433509846713,
+    0.3224670334241132,
+    -0.06735230105319809,
+    0.02058080842778454,
+]
+
+fn beside(e: f64, by: [4]f64) f64 {
+    return e * (by[0] + e * (by[1] + e * (by[2] + e * by[3])))
+}
+
+// `ln |Γ(x)|`
+fn lgamma(x: f64) f64 {
+    let a: f64 = math::abs(x)
+    if !(a < f64.INF) {
+        return x * x
+    }
+    if x <= 0.0 && x == math::floor(x) {
+        return f64.INF
+    }
+    if a < 0.00000000000000000001 {
+        return -math::log(a)
+    }
+    if x > 10000000000000000000000000000000000000000.0 {
+        return x * (math::log(x) - 1.0)
+    }
+    if x == 1.0 || x == 2.0 {
+        return 0.0
+    }
+    if math::abs(x - 1.0) < 0.00001 {
+        return beside(x - 1.0, BESIDE_ONE)
+    }
+    if math::abs(x - 2.0) < 0.00001 {
+        return beside(x - 2.0, BESIDE_TWO)
+    }
+    if x < 0.0 {
+        let r: Raised = sum(1.0, -x).lifted()
+        let of: Two = r.to.stirling() + -r.past.log()
+        return (LN_PI + -sine_of_turns(x).log() + -of).plain()
+    }
+    let r: Raised = one(x).lifted()
+    return (r.to.stirling() + -r.past.log()).plain()
+}

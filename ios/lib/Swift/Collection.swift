@@ -786,7 +786,7 @@ extension Collection where Element: Equatable {
         }
         return self[at...]
     }
-    func split<C: Collection>(separator: C, maxSplits: Int = Int.max, omittingEmptySubsequences: Bool = true) -> [SubSequence] where C.Element == Element {
+    @_disfavoredOverload func split<C: Collection>(separator: C, maxSplits: Int = Int.max, omittingEmptySubsequences: Bool = true) -> [SubSequence] where C.Element == Element {
         var out: [SubSequence] = []
         var from = startIndex
         for one in ranges(of: separator) {
