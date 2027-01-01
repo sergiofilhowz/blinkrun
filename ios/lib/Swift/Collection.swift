@@ -619,6 +619,12 @@ struct Slice<Base: Collection>: Collection {
     func distance(from a: Base.Index, to b: Base.Index) -> Int { return _base.distance(from: a, to: b) }
     subscript(position: Base.Index) -> Base.Element { return _base[position] }
     subscript(bounds: Range<Base.Index>) -> Slice<Base> { return Slice(base: _base, bounds: bounds) }
+    func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<Base.Element>) throws -> R) rethrows -> R? {
+        return try _base.withContiguousStorageIfAvailable { all in
+            let at = _base.distance(from: _base.startIndex, to: startIndex)
+            return try body(UnsafeBufferPointer(start: all.baseAddress.map { $0 + at }, count: _base.distance(from: startIndex, to: endIndex)))
+        }
+    }
 }
 extension Slice: BidirectionalCollection where Base: BidirectionalCollection {
     func index(before i: Base.Index) -> Base.Index { return _base.index(before: i) }

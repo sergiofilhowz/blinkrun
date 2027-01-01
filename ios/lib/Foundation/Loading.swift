@@ -326,7 +326,7 @@ final class Load {
         try pause()
         let n = piece.count, task = task, session = session
         task.countOfBytesReceived += Int64(n)
-        if keep != nil { if keep!.count + n > keepMost { keep = nil } else { keep! += piece } }
+        if keep != nil { if max(keep!.count, whole.count) + n > keepMost { keep = nil } else if (task as? URLSessionDataTask)?.handler == nil { keep! += piece } }
         if let download = task as? URLSessionDownloadTask {
             var at = 0
             while at < n {
@@ -350,7 +350,11 @@ final class Load {
             if let f = d.feed {
                 f.add(piece)
                 while f.size > 1 << 20 { f.room.wait(until: limit); try check() }
-            } else if d.handler != nil { if whole.isEmpty, whole.capacity < n { whole = piece } else { whole += piece } }
+            } else if d.handler != nil {
+                // Room for all of it at once, where it is said how much that is
+                let all = Int(d.countOfBytesExpectedToReceive)
+                if whole.isEmpty, all <= n { whole = piece } else { if whole.isEmpty { whole.reserveCapacity(min(all, 1 << 28)) }; whole += piece }
+            }
             else if hasDelegate {
                 let bytes = Data(whole: piece)
                 handed += n
@@ -664,7 +668,7 @@ final class Load {
             let (phase, n) = s.shake()
             switch phase {
             case .shaking:
-                if n != -35 { throw unsafe(-9816) }
+                if n != -35 { throw unsafe(s.problem) }
                 _ = try wait(l.file, s.owes ? 5 : 1)
             case .judging:
                 m.negotiatedTLSProtocolVersion = tls_protocol_version_t(rawValue: s.version)
@@ -677,14 +681,10 @@ final class Load {
                 (m.secureConnectionStartDate, m.secureConnectionEndDate) = (start, Date())
                 return
             case .over, .failed:
-                let (a, heard) = s.alert
-                throw unsafe(heard ? Load.heard[Int(a)] ?? -9802 : Load.found[Int(a)] ?? -9838)
+                throw unsafe(s.problem)
             }
         }
     }
-    /// What the server's alerts are for Apple's systems, and then what is wrong with what it sent
-    private static let heard = [0: -9805, 10: -9819, 20: -9820, 21: -9821, 22: -9822, 30: -9823, 40: -9824, 41: -9825, 42: -9808, 43: -9826, 44: -9827, 45: -9828, 46: -9825, 47: -9830, 48: -9831, 49: -9832, 50: -9833, 51: -9834, 60: -9835, 70: -9836, 71: -9837, 80: -9838, 86: -9860, 90: -9839, 100: -9840, 110: -9800, 111: -9800, 112: -9800, 113: -9800, 114: -9808, 115: -9864, 116: -9829]
-    private static let found = [10: -9856, 20: -9846, 22: -9847, 47: -9830, 50: -9859, 51: -9845, 70: -9836]
     private func unsafe(_ n: Int, _ info: [String: Any] = [:], _ below: [String: Any] = [:]) -> any Error {
         var info = info, below = below
         if task is URLSessionStreamTask { return NSError(domain: NSOSStatusErrorDomain, code: n, userInfo: marked(["_kCFStreamErrorCodeKey": NSNumber(value: n), "_kCFStreamErrorDomainKey": NSNumber(value: 3)])) }

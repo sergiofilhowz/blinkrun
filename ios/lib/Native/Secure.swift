@@ -11,7 +11,6 @@ public final class _Secure {
     private let one: Int, file: Int32
     /// Whether there is something to send that the socket hasn't taken yet
     public private(set) var owes = true
-    private var cut = false
     /// Begins with who is called `name`, and offers what may be spoken inside, the best first.
     public init(_ file: Int32, _ name: String, _ protocols: [String] = [], old: Bool = true, new: Bool = true) {
         self.file = file
@@ -24,10 +23,14 @@ public final class _Secure {
     public var phase: Phase { return Phase(rawValue: fact(0))! }
     public var version: UInt16 { return UInt16(fact(1)) }
     public var suite: UInt16 { return UInt16(fact(2)) }
-    /// Why it failed, in TLS's numbers, and whether it was the other end that said so
-    public var alert: (code: UInt8, heard: Bool) { return (UInt8(fact(3)), fact(4) != 0) }
-    /// Whether the other end went away in the middle of it
-    public var isCut: Bool { return cut }
+    /// Why it failed, in the numbers of Apple's systems: what the other end's alert is for them, or what was wrong with what came.
+    public var problem: Int {
+        if phase != .failed { return -9816 }
+        let n = fact(3)
+        return fact(4) != 0 ? _Secure.heard[n] ?? -9802 : _Secure.found[n] ?? -9838
+    }
+    private static let heard = [0: -9805, 10: -9819, 20: -9820, 21: -9821, 22: -9822, 30: -9823, 40: -9824, 41: -9825, 42: -9808, 43: -9826, 44: -9827, 45: -9828, 46: -9825, 47: -9830, 48: -9831, 49: -9832, 50: -9833, 51: -9834, 60: -9835, 70: -9836, 71: -9837, 80: -9838, 86: -9860, 90: -9839, 100: -9840, 110: -9800, 111: -9800, 112: -9800, 113: -9800, 114: -9808, 115: -9864, 116: -9829]
+    private static let found = [10: -9856, 20: -9846, 22: -9847, 47: -9830, 50: -9859, 51: -9845, 70: -9836]
     private func name(_ what: Int) -> [UInt8] {
         let n = _tls(what, one, 0, 0)
         return [UInt8](unsafeUninitializedCapacity: n) { room, count in count = n == 0 ? 0 : _tls(what, one, Int(bitPattern: room.baseAddress), n) }
@@ -45,12 +48,11 @@ public final class _Secure {
             let p = phase
             if p != .shaking { return (p, 0) }
             let n = withUnsafeTemporaryAllocation(byteCount: 16384, alignment: 16) { take($0.baseAddress!, 16384) }
-            if n == 0 { cut = true }
             if n <= 0 { return (phase, n) }
         }
     }
-    /// What becomes of it when the certificates have been judged
-    public func trust(_ good: Bool) { _ = _tls(6, one, good ? 1 : 0, 0); owes = true }
+    /// What becomes of it when the certificates have been judged, by us or by who was asked
+    public func trust(_ good: Bool, asked: Bool = false) { _ = _tls(6, one, good ? 1 : 0, asked ? 1 : 0); owes = true }
 
     /// Sends what there is to send: 0 when all has gone.
     public func flush() -> Int {
@@ -78,7 +80,7 @@ public final class _Secure {
             switch phase { case .over: return 0; case .failed: _ = flush(); return -_Secure.broken; default: break }
             // What it is when nobody can read it goes where it will be when somebody can.
             let k = take(at, n)
-            if k > 0 { let f = flush(); if f < 0, f != -35 { return f } } else { if k == 0 { cut = true }; return k }
+            if k > 0 { let f = flush(); if f < 0, f != -35 { return f } } else { return k }
         }
     }
     /// Takes up to `n` bytes to send: how many, or -35 while what it took before hasn't gone. They have gone when it owes nothing.

@@ -1,0 +1,161 @@
+talk
+client preparing
+client ready
+client put text nil
+client put bin nil
+client got answer WebSocket/false/["ws binary protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+client put yyyyyyyyyyyyyyyyyyyy nil
+client put  nil
+client put nil nil
+client put  nil
+client put pi nil
+client put after ping nil
+client got nil WebSocket/false/["ws pong protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+client put hi nil
+client put after pong nil
+pong nil
+server got text WebSocket/false/["ws text protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+server got bin WebSocket/false/["ws binary protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+server put answer nil
+server got 70000 bytes WebSocket/false/["ws text protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+server got nil WebSocket/false/["ws text protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+server got nil WebSocket/false/["ws text protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+server part abc WebSocket/false/["ws text protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] false nil
+server got def WebSocket/false/["ws text protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+server got nil WebSocket/false/["ws ping protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+server put hi nil
+server got pi WebSocket/false/["ws ping protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+ws server preparing
+ws server ready
+ready ready
+client cancelled
+ws server failed(POSIXErrorCode(rawValue: 54): Connection reset by peer)
+failed(POSIXErrorCode(rawValue: 54): Connection reset by peer)
+ws server cancelled
+client closes
+client preparing
+client ready
+client put nil nil
+client failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+client got nil WebSocket/false/["ws close protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.goingAway)"] whole true POSIXErrorCode(rawValue: 57): Socket is not connected
+client got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 57): Socket is not connected
+client put x POSIXErrorCode(rawValue: 57): Socket is not connected
+server got nil WebSocket/false/["ws close protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.goingAway)"] whole true nil
+server got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 57): Socket is not connected
+ws server preparing
+ws server ready
+ws server failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+failed(POSIXErrorCode(rawValue: 57): Socket is not connected) failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+client cancelled
+failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+ws server cancelled
+with words
+client preparing
+client ready
+client put why nil
+client failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+client got why WebSocket/false/["ws close privateCode(4001)"] whole true POSIXErrorCode(rawValue: 57): Socket is not connected
+server got why WebSocket/false/["ws close privateCode(4001)"] whole true nil
+server put why not POSIXErrorCode(rawValue: 57): Socket is not connected
+ws server preparing
+ws server ready
+ws server failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+failed(POSIXErrorCode(rawValue: 57): Socket is not connected) failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+client cancelled
+failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+ws server cancelled
+server closes
+client preparing
+client ready
+client got nil WebSocket/false/["ws close protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.normalClosure)"] whole true nil
+client failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+client got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 57): Socket is not connected
+server put nil nil
+ws server preparing
+ws server ready
+ws server failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+failed(POSIXErrorCode(rawValue: 57): Socket is not connected) failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+client cancelled
+failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
+ws server cancelled
+server goes
+client preparing
+client ready
+client got nil Final Message/true/[] whole true nil
+client got nil nil whole false POSIXErrorCode(rawValue: 96): No message available on STREAM
+ws server preparing
+ws server ready
+ws server cancelled
+ready cancelled
+client cancelled
+cancelled
+server is thrown out
+client preparing
+client ready
+client got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 54): Connection reset by peer
+client failed(POSIXErrorCode(rawValue: 54): Connection reset by peer)
+ws server preparing
+ws server ready
+ws server cancelled
+failed(POSIXErrorCode(rawValue: 54): Connection reset by peer) cancelled
+client cancelled
+cancelled
+no word
+client preparing
+client ready
+client put raw POSIXErrorCode(rawValue: 5): Input/output error
+client failed(POSIXErrorCode(rawValue: 5): Input/output error)
+client got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 5): Input/output error
+ws server preparing
+ws server ready
+   nothing came
+failed(POSIXErrorCode(rawValue: 5): Input/output error) ready
+client cancelled
+server got nil Final Message/true/[] whole true nil
+ready
+ws server cancelled
+too much
+client preparing
+client ready
+client got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 40): Message too long
+client failed(POSIXErrorCode(rawValue: 40): Message too long)
+server put zzzzzzzzzzz nil
+server got nil WebSocket/false/["ws close protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.messageTooBig)"] whole true nil
+ws server preparing
+ws server ready
+ws server failed(POSIXErrorCode(rawValue: 40): Message too long)
+failed(POSIXErrorCode(rawValue: 40): Message too long) failed(POSIXErrorCode(rawValue: 40): Message too long)
+client cancelled
+failed(POSIXErrorCode(rawValue: 40): Message too long)
+ws server cancelled
+with protocols
+client preparing
+client ready
+ws server preparing
+ws server ready
+nil []
+ready ready
+client cancelled
+ready
+ws server cancelled
+by host
+client preparing
+client waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort)
+ws server preparing
+waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort) preparing
+asked ["a", "b"] ["Host", "X-One"]
+choosy preparing
+choosy ready
+client cancelled
+client preparing
+client ready
+b [("X-Two", "2")]
+ready ready
+asked [] ["Host"]
+choosy preparing
+choosy ready
+client cancelled
+client preparing
+client waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort)
+waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort) ready
+exit 0

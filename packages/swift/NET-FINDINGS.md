@@ -65,3 +65,36 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    func go() async { await withCheckedContinuation { k in later { print("in"); k.resume() } } }
    await go()                                 // `not enough is said to know the type`, for `in`; with `k.resume()` alone it is understood
    ```
+
+9. A literal of tuples without names isn't taken for an optional list of tuples with them, when the initializer is called as `.init`:
+
+   ```swift
+   struct R { let h: [(name: String, value: String)]?; init(_ h: [(name: String, value: String)]?) { self.h = h } }
+   let r: R = .init([("a", "b")])             // "`Array<($1, $2)>` isn't `Optional<Array<(name: String, value: String)>>`"; `R([("a", "b")])` is understood
+   print(r.h?.count ?? -1)
+   ```
+
+10. What becomes an `any Error` isn't asked for the error within it (`_getEmbeddedNSError`, as Apple's has it), so that an error can't print both as its type does and as an `NSError`. Foundation's print as the second, which is what is caught:
+
+   ```swift
+   import Foundation
+   print(URLError(.timedOut))                 // `URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)")` on a Mac; here without what is around it
+   do { throw URLError(.timedOut) } catch { print(error) }   // `Error Domain=NSURLErrorDomain Code=-1001 "(null)"`, as here
+   ```
+
+11. An initializer that may fail can't be taken with `!` by another of the same type: the compiler ends with `index 5 is out of range` in `make/layout.kova:569`:
+
+   ```swift
+   class A { let n: Int; init(_ n: Int) { self.n = n }; convenience init?(if n: Int) { if n < 0 { return nil }; self.init(n) }; convenience init() { self.init(if: 5)! } }
+   print(A().n)                               // 5
+   ```
+
+12. A tuple of places can't have one behind `?`: the compiler ends with `integer overflow` in `make/place.kova:118`:
+
+   ```swift
+   class A { var n = 0 }
+   let a: A? = A()
+   var k = 0
+   (a?.n, k) = (1, 2)
+   print(a!.n, k)                             // 1 2
+   ```

@@ -1,0 +1,156 @@
+-- UDP
+udp client preparing
+udp client ready
+udp client put one nil
+udp client put two nil
+udp client put xxxxxxxxxxxxxxxxxxxx nil
+udp client put xxxxxxxxxxxxxxxxxxxx POSIXErrorCode(rawValue: 40): Message too long
+udp part ba socket/false/["Metadata"] false nil
+udp server preparing
+udp server ready
+udp server got one socket/false/["Metadata"] whole true nil
+udp server got two socket/false/["Metadata"] whole true nil
+udp server put back nil
+udp server got 9000 bytes socket/false/["Metadata"] whole true nil
+largest true
+udp client cancelled
+udp server got b1 socket/false/["Metadata"] whole true nil
+udp server got b2 socket/false/["Metadata"] whole true nil
+ready
+udp nobody preparing
+udp nobody ready
+udp nobody put x nil
+udp nobody put y POSIXErrorCode(rawValue: 61): Connection refused
+udp server cancelled
+   nothing came
+udp nobody got nil Final Message/true/[] whole true nil
+udp nobody cancelled
+-- WebSocket
+url
+ws client preparing
+ws client ready
+ws client put text nil
+ws client put raw POSIXErrorCode(rawValue: 5): Input/output error
+ws client failed(POSIXErrorCode(rawValue: 5): Input/output error)
+ws server preparing
+ws server ready
+ws server got text WebSocket/false/["ws text protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.noStatusReceived)"] whole true nil
+   nothing came
+ws client got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 5): Input/output error
+ws client put yyyyyyyyyyyyyyyyyyyy POSIXErrorCode(rawValue: 57): Socket is not connected
+ws server put answer nil
+   nothing came
+ws client put  POSIXErrorCode(rawValue: 57): Socket is not connected
+ws client got nil nil whole false POSIXErrorCode(rawValue: 57): Socket is not connected
+ws client put hi POSIXErrorCode(rawValue: 57): Socket is not connected
+ws client put nil POSIXErrorCode(rawValue: 57): Socket is not connected
+ws server put hi nil
+   nothing came
+ws client got nil nil whole false POSIXErrorCode(rawValue: 57): Socket is not connected
+   nothing came
+ws client got nil nil whole false POSIXErrorCode(rawValue: 57): Socket is not connected
+failed(POSIXErrorCode(rawValue: 5): Input/output error) ready
+pong POSIXErrorCode(rawValue: 89): Operation canceled
+ws client cancelled
+ws server got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 54): Connection reset by peer
+ws server got nil nil whole false POSIXErrorCode(rawValue: 54): Connection reset by peer
+ws server got nil nil whole false POSIXErrorCode(rawValue: 54): Connection reset by peer
+ws server got nil nil whole false POSIXErrorCode(rawValue: 54): Connection reset by peer
+ws server failed(POSIXErrorCode(rawValue: 54): Connection reset by peer)
+ws server cancelled
+host
+ws client preparing
+ws client waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort)
+ws server preparing
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+   nothing came
+waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort) preparing
+pong POSIXErrorCode(rawValue: 89): Operation canceled
+ws client got nil nil whole false POSIXErrorCode(rawValue: 89): Operation canceled
+ws client got nil nil whole false POSIXErrorCode(rawValue: 89): Operation canceled
+ws client got nil nil whole false POSIXErrorCode(rawValue: 89): Operation canceled
+ws client got nil nil whole false POSIXErrorCode(rawValue: 89): Operation canceled
+ws client put text POSIXErrorCode(rawValue: 89): Operation canceled
+ws client put raw POSIXErrorCode(rawValue: 89): Operation canceled
+ws client put yyyyyyyyyyyyyyyyyyyy POSIXErrorCode(rawValue: 89): Operation canceled
+ws client put  POSIXErrorCode(rawValue: 89): Operation canceled
+ws client put hi POSIXErrorCode(rawValue: 89): Operation canceled
+ws client put nil POSIXErrorCode(rawValue: 89): Operation canceled
+ws client cancelled
+ws server got nil Final Message/true/[] whole true nil
+ws server put answer POSIXErrorCode(rawValue: 57): Socket is not connected
+ws server put hi POSIXErrorCode(rawValue: 57): Socket is not connected
+ws server got nil nil whole false POSIXErrorCode(rawValue: 89): Operation canceled
+ws server got nil nil whole false POSIXErrorCode(rawValue: 89): Operation canceled
+ws server got nil nil whole false POSIXErrorCode(rawValue: 89): Operation canceled
+ws server got nil nil whole false POSIXErrorCode(rawValue: 89): Operation canceled
+ws server cancelled
+ws to http preparing
+ head ["GET /path?q=1 HTTP/1.1", "Host", "Sec-WebSocket-Version: 13", "Upgrade: WebSocket", "key", "Connection: Upgrade"]
+ws to http waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort)
+waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort)
+ws to http cancelled
+-- TLS
+new true
+tls client preparing
+tls client ready
+tls client put abc nil
+tls got cba tls/true/["Metadata"] false nil
+verify 1 localhost
+metadata 772 4865 nil
+ready
+tls client cancelled
+new false
+tls client preparing
+tls client waiting(-9808: bad certificate format)
+verify 1 localhost
+waiting(-9808: bad certificate format)
+tls client cancelled
+old true
+tls client preparing
+tls client ready
+tls client put abc nil
+tls got cba tls/true/["Metadata"] false nil
+verify 1 localhost
+metadata 771 49195 nil
+ready
+tls client cancelled
+old false
+tls client preparing
+tls client waiting(-9808: bad certificate format)
+verify 1 localhost
+waiting(-9808: bad certificate format)
+tls client cancelled
+refuses true
+tls client preparing
+tls client waiting(-9824: handshake failure)
+waiting(-9824: handshake failure)
+tls client cancelled
+refuses false
+tls client preparing
+tls client waiting(-9824: handshake failure)
+waiting(-9824: handshake failure)
+tls client cancelled
+tls unknown root preparing
+tls unknown root waiting(-9813: cert chain not verified by root)
+tls unknown root cancelled
+["alert [2, 46]", "alert [2, 48]", "hello to localhost offers [\"echo\"] speaks [771, 772]", "hello to localhost offers [] speaks [771, 772]", "open 1.3"]
+false true 1 true
+-65573: <INVALID ERROR CODE>; -65572: <INVALID ERROR CODE>; -65571: NotPermitted; -65570: PolicyDenied; -65569: DefunctConnection; -65568: Timeout; -65567: PollingMode; -65566: NoRouter; -65565: NATPortMappingDisabled; -65564: NATPortMappingUnsupported; -65563: ServiceNotRunning; -65562: Transient; -65561: BadKey; -65560: BadSig; -65559: BadTime; -65558: DoubleNAT; -65557: NATTraversal; -65556: NoSuchKey; -65555: NoAuth; -65554: NoSuchRecord; -65553: Refused; -65552: BadInterfaceIndex; -65551: Incompatible; -65550: Firewall; -65549: Invalid; -65548: NameConflict; -65547: AlreadyRegistered; -65546: <INVALID ERROR CODE>; -65545: NotInitialized; -65544: Unsupported; -65543: BadFlags; -65542: BadState; -65541: BadReference; -65540: BadParam; -65539: NoMemory; -65538: NoSuchName; -65537: Unknown; -65536: <INVALID ERROR CODE>
+-9800: SSL protocol error; -9810: Internal error; -9824: handshake failure; -9858: handshake failed; -1: OSStatus -1; -67843: The certificate was not trusted.
+exit 0

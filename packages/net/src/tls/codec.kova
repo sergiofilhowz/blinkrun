@@ -160,6 +160,7 @@ enum Alert implements std::Error, std::Equality {
     BadCertificate,
     UnsupportedCertificate,
     CertificateExpired,
+    CertificateUnknown,
     UnknownCa,
     IllegalParameter,
     DecodeError,
@@ -181,6 +182,7 @@ fn (a: Alert).code() u8 {
         Alert.BadCertificate => return 42
         Alert.UnsupportedCertificate => return 43
         Alert.CertificateExpired => return 45
+        Alert.CertificateUnknown => return 46
         Alert.UnknownCa => return 48
         Alert.IllegalParameter => return 47
         Alert.DecodeError => return 50

@@ -478,11 +478,12 @@ open class NSData: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unche
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSData)?.held == held || o as? Data == held }
     open override var hash: Int { held.hashValue }
     open override var description: String {
-        let digits = Array("0123456789abcdef".utf8), n = held.count
-        func hex(_ part: Data) -> String { String(decoding: part.flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 15)]] }, as: UTF8.self) }
-        if n > 24 { return "{length = \(n), bytes = 0x\(Self.fours(hex(held.prefix(16)))) ... \(Self.fours(hex(held.suffix(8)))) }" }
-        return "{length = \(n), bytes = 0x\(hex(held))}"
+        let n = held.count
+        if n > 24 { return "{length = \(n), bytes = 0x\(Self.fours(Self.hex(held.prefix(16)))) ... \(Self.fours(Self.hex(held.suffix(8)))) }" }
+        return "{length = \(n), bytes = 0x\(Self.hex(held))}"
     }
+    open override var debugDescription: String { "<\(Self.fours(Self.hex(held)))>" }
+    private static func hex(_ part: Data) -> String { let digits = Array("0123456789abcdef".utf8); return String(decoding: part.flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 15)]] }, as: UTF8.self) }
     private static func fours(_ s: String) -> String { var out = "", n = 0; for c in s { if n == 8 { out += " "; n = 0 }; out.append(c); n += 1 }; return out }
     open func range(of other: Data, options: SearchOptions = [], in r: NSRange) -> NSRange {
         held.range(of: other, options: options, in: held.startIndex + r.location..<held.startIndex + r.upperBound).map { NSRange(location: $0.lowerBound - held.startIndex, length: $0.count) } ?? NSRange(location: NSNotFound, length: 0)

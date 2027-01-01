@@ -55,6 +55,8 @@ public final class SecCertificate: NSObject, @unchecked Sendable {
         let y = n[1] > 2 ? n[0] : n[0] - 1, m = (n[1] + 9) % 12, days = 365 * y + y / 4 - y / 100 + y / 400 + (m * 306 + 5) / 10 + n[2] - 1
         return Double((days - 730_791) * 86400 + n[3] * 3600 + n[4] * 60 + n[5])
     }
+    /// The number that its own key goes by, where it says one
+    public var _identifier: [UInt8]? { value("2.5.29.14").flatMap { v in var d = _DER(v); return (try? d.take(4)).map { Array($0.content) } } }
     func value(_ name: String) -> ArraySlice<UInt8>? { extensions.first { $0.name == name }?.value }
     /// The parts of a name, from the widest to the narrowest: what each is, and its text
     static func parts(_ name: ArraySlice<UInt8>) -> [(String, String)] {

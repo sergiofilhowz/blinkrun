@@ -334,7 +334,12 @@ public struct POSIXError: _BridgedStoredNSError, @unchecked Sendable {
     public init(_nsError e: NSError) { _nsError = e }
     public static var errorDomain: String { NSPOSIXErrorDomain }
 }
-extension POSIXErrorCode: _ErrorCodeProtocol { public typealias _ErrorType = POSIXError }
+/// One of C's: it prints without the name of its case.
+extension POSIXErrorCode: _ErrorCodeProtocol, CustomStringConvertible, CustomDebugStringConvertible {
+    public typealias _ErrorType = POSIXError
+    public var description: String { "POSIXErrorCode" }
+    public var debugDescription: String { "Darwin.POSIXErrorCode" }
+}
 
 /// Who is an `NSError` already: `as? NSError` is what asks for the function above.
 protocol _OwnError { var _own: NSError { get } }
