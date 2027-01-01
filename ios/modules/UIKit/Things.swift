@@ -6,7 +6,7 @@ import Foundation
 
 /// The kinds of `XCUIElement.ElementType` that something here is.
 @_spi(Modules) public enum Kind: UInt {
-    case other = 1, application = 2, window = 4, sheet = 5, alert = 7, button = 9, keyboard = 19, key = 20, navigationBar = 21, tabBar = 22, toolbar = 24, table = 26, collectionView = 32, slider = 33, pageIndicator = 34, progressIndicator = 35, activityIndicator = 36, segmentedControl = 37, picker = 38, pickerWheel = 39, `switch` = 40, link = 42, image = 43, searchField = 45, scrollView = 46, staticText = 48, textField = 49, secureTextField = 50, datePicker = 51, textView = 52, menuItem = 54, popover = 18, colorWell = 67, cell = 75, stepper = 79
+    case other = 1, application = 2, window = 4, sheet = 5, alert = 7, button = 9, keyboard = 19, key = 20, navigationBar = 21, tabBar = 22, toolbar = 24, table = 26, collectionView = 32, slider = 33, pageIndicator = 34, progressIndicator = 35, activityIndicator = 36, segmentedControl = 37, picker = 38, pickerWheel = 39, `switch` = 40, link = 42, image = 43, searchField = 45, scrollView = 46, staticText = 48, textField = 49, secureTextField = 50, datePicker = 51, textView = 52, menuItem = 54, map = 57, popover = 18, colorWell = 67, cell = 75, stepper = 79
 }
 /// What an element says of itself only to a test.
 @_spi(Modules) public struct AskedPart {

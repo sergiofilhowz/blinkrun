@@ -20,7 +20,9 @@ final class Voiced: UIAccessibilityElement {
         return p
     }
     init(_ b: Box) { box = b; super.init(accessibilityContainer: b.canvas?.view ?? UIView()) }
-    override var accessibilityFrame: CGRect { get { box?.frame(in: .global) ?? .zero } set {} }
+    /// Which part of its box it is, if not all.
+    var place: CGRect?
+    override var accessibilityFrame: CGRect { get { box.map { b in let r = b.frame(in: .global); return place.map { $0.offsetBy(dx: r.minX, dy: r.minY) } ?? r } ?? .zero } set {} }
     /// A button, as an action of what it is in.
     var pressed: UIAccessibilityCustomAction? {
         guard let act, let name = accessibilityLabel, accessibilityTraits.contains(.button), !accessibilityTraits.contains(.notEnabled) else { return nil }
@@ -132,6 +134,7 @@ extension Marked {
         }
         switch name {
         case "hidden": return []
+        case "speaks": return parts() + own.spoken()
         case "opacity": return (values[0] as? Double ?? 1) < 0.01 ? [] : own.spoken()
         case "accessibilityHidden": return values.allSatisfy { $0 as? Bool == true } ? [] : own.spoken()
         case "accessibilityElement":

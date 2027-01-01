@@ -2033,7 +2033,8 @@ fn (w: mut Program)->fill_defaults(decl: u32, pack: u32, f: u32, fits: []u32, no
     return true
 }
 
-// Whether an argument that isn't known yet is of an element or of a call: `f(all[1])`, `f(g(1))`
+// Whether an argument that isn't known yet is of an element or of a call, or what one of them has:
+// `f(all[1])`, `f(g(1))`, `f(all[i].ink)`
 fn (w: mut Program)->gives_later(c: Con) bool {
     let call: CallInfo = w.s.calls[usize(c.c)]
     for i in 0..<usize(call.count) {
@@ -2046,7 +2047,7 @@ fn (w: mut Program)->gives_later(c: Con) bool {
         for {
             match n.kind {
                 Nk.Argument, Nk.Try => n = w.node(n.b)
-                Nk.Force, Nk.Paren, Nk.Await, Nk.AddressOf => n = w.node(n.a)
+                Nk.Force, Nk.Paren, Nk.Await, Nk.AddressOf, Nk.Member => n = w.node(n.a)
                 Nk.Index, Nk.Call => return true
                 _ => break
             }
