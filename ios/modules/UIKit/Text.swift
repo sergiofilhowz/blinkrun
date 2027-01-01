@@ -699,12 +699,15 @@ open class NSLayoutManager: NSObject {
             let pad = pad(n, l), one = l.text.lines[n], from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r)), x = pen(from), onward = toTheEdge && to == one.range.upperBound && (end != nil || NSMaxRange(r) > to || to > from && ends(to - 1))
             if let ways = l.text.ways, from < to {
                 // Words of both kinds are in parts, and those that touch are one.
-                var all = l.text.parts(from..<to).map { (from: pad + one.x + $0.from, to: pad + one.x + $0.to) }.sorted { $0.from < $1.from }
+                // The blanks that a line ends in go out past its edge, and aren't seen there.
+                var all = l.text.parts(from..<to).map { (from: max(pad, pad + one.x + $0.from), to: pad + one.x + $0.to) }.sorted { $0.from < $1.from }
                 let leftward = ways.level(ofParagraphAt: one.range.lowerBound) & 1 == 1
                 if onward, !leftward { all.append((pad + one.x + one.width, l.rects[n].maxX - pad)) }
+                if onward, leftward, one.x > 0 { all.insert((pad, pad + one.x), at: 0) }
+                // The older layout begins the last line of several at its right edge, wherever its words are.
+                if toTheEdge, leftward, !startsParagraphsApart, r.location < one.range.lowerBound, to == NSMaxRange(r), let first = all.indices.last { all[first].to = max(all[first].to, l.rects[n].maxX - pad) }
                 var out: [CGRect] = []
                 for a in all where a.to > a.from { if let b = out.last, a.from <= b.maxX + 0.01 { out[out.count - 1].size.width = max(b.maxX, a.to) - b.minX } else { out.append(CGRect(x: a.from, y: l.rects[n].minY, width: a.to - a.from, height: l.rects[n].height)) } }
-                if onward, leftward, one.x > 0 { out.insert(CGRect(x: pad, y: l.rects[n].minY, width: one.x, height: l.rects[n].height), at: 0) }
                 return out
             }
             let last = to == one.range.upperBound, end = last && !onward && end != nil ? max(x, end!) : onward ? l.rects[n].maxX - pad : last && (to == 0 || ends(to - 1) || toTheEdge == false) ? max(x, pad + one.x + one.width) : max(x, last ? pad + one.x + one.width : pen(to))

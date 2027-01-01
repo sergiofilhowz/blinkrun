@@ -363,6 +363,8 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     private func freshAdvance(_ c: UInt32) -> CGFloat {
         if Self.isUnseen(c) { return 0 }
         if let file, let g = glyph(c), !file.widths.isEmpty, let cut { return CGFloat(cut.width(g)) * size / CGFloat(file.unitsPerEm) }
+        // Of two vowels in one letter, of Thai and of Lao, the first stands over the consonant.
+        if file == nil, c == 0xE33 || c == 0xEB3 { return freshAdvance(c - 1) }
         if !isSystem, let other = rest.first(where: { !$0.isSystem && $0.has(c) }) { return other.advance(c) }
         if let face, let w = face.advance(c) ?? Self.plain(c).flatMap({ face.advance($0) }) { return w * size }
         if file == nil, let w = blank(c) { return w * size }

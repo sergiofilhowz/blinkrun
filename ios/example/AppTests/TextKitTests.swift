@@ -463,6 +463,27 @@ import XCTest
         XCTAssertEqual(wide(100, 2), 99, accuracy: 0.01)
         XCTAssertEqual(wide(220, 1), 212.667, accuracy: 0.01)
     }
+    /// Lines that are read from the right are picked up to the edge, and the blanks they end in don't go past it.
+    func testLinesFromTheRightArePickedUpToTheEdge() {
+        func rects(_ v: UITextView, _ r: NSRange) -> [CGRect] {
+            (v.font, v.textColor, v.isScrollEnabled) = (.systemFont(ofSize: 17), .black, false)
+            v.frame = CGRect(x: 0, y: 0, width: 200, height: 100)
+            v.layoutIfNeeded()
+            let a = v.position(from: v.beginningOfDocument, offset: r.location)!, b = v.position(from: a, offset: r.length)!
+            return v.selectionRects(for: v.textRange(from: a, to: b)!).map(\.rect).filter { $0.width > 0 }
+        }
+        let words = "שלום abc עולם ועוד words in מילים כמה שורות של טקסט", newer = UITextView(usingTextLayoutManager: true), older = UITextView(usingTextLayoutManager: false)
+        (newer.text, older.text) = (words, words)
+        let all = rects(newer, NSRange(location: 0, length: 51))
+        XCTAssertEqual(all.count, 3)
+        for r in all.dropLast() { XCTAssertEqual(r.minX, 5, accuracy: 0.01); XCTAssertEqual(r.width, 190, accuracy: 0.01) }
+        XCTAssertEqual(rects(older, NSRange(location: 0, length: 51)).map(\.minX), [5, 5, 5])
+        // A part of letters that are joined picks all of them in the older layout.
+        older.text = "नमस्ते"
+        XCTAssertEqual(rects(older, NSRange(location: 0, length: 3)).first?.width ?? 0, 35.333, accuracy: 0.34)
+        older.text = "🇧🇷🇺🇸"
+        XCTAssertEqual(rects(older, NSRange(location: 2, length: 5)).first?.width ?? 0, 46, accuracy: 0.34)
+    }
     /// An app that draws a text is given its letters by the way they go, from the left, also where the start of the line is gone.
     func testARendererSeesWhichWayLettersGo() {
         let s = "abc שלום def עולם ghi מילים"

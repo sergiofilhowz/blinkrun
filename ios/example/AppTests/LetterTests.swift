@@ -98,6 +98,12 @@ import XCTest
         }
         XCTAssertEqual(wide("٢٠٠", .monospacedDigitSystemFont(ofSize: 17, weight: .regular)), 30.156, accuracy: 0.01)
     }
+    /// Of the two parts of a vowel of Thai and Lao one stands over the consonant.
+    func testAVowelOfTwoPartsIsAsWideAsTheOneBeside() {
+        XCTAssertEqual(wide("น้ำ"), 19.13, accuracy: 0.05)
+        XCTAssertEqual(wide("กำ"), wide("กา"), accuracy: 0.01)
+        XCTAssertEqual(wide("ກຳ"), wide("ກາ"), accuracy: 0.01)
+    }
     /// A digit and a sign are pictures where they are told to be, a letter never is.
     func testOnlySomeLettersCanBePictures() {
         for s in ["1", "#", "©"] { XCTAssertEqual(wide(s + "\u{FE0F}", .systemFont(ofSize: 20)), 25, accuracy: 0.01, s) }
