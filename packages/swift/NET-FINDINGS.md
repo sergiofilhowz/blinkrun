@@ -167,11 +167,10 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    print(Own().inside(), ask(Own()))          // `its own its own`; here `default of B default of B`
    ```
 
-23. Since 7d1b765 (3c1a16f is right): `x ?? .member` that goes into an optional is nil when `x` is. `NumberFormatter.locale` is written so, and every `string(from:)` of one ends the program:
+23. Since 7d1b765 (3c1a16f is right): a body of one expression without `return`, `x ?? .member`, whose result is an optional gives nil when `x` is nil. With `return`, and where it goes into a variable or an argument, it is right. `NumberFormatter.locale` is written so, and every `string(from:)` of one ends the program:
 
    ```swift
    struct L { let name: String; static var current: L { return L(name: "en") } }
-   let none: L? = nil
-   let m: L! = none ?? .current, o: L? = none ?? .current, p: L = none ?? .current
-   print(m?.name ?? "nil", o?.name ?? "nil", p.name)   // `en en en`; here `nil nil en`
+   struct S { var own: L?; var l: L? { own ?? .current }; var r: L? { return own ?? .current } }
+   print(S().l?.name ?? "nil", S().r?.name ?? "nil")   // `en en`; here `nil en`
    ```
