@@ -99,20 +99,20 @@ public struct TransferRepresentationVisibility: Sendable { let own: NSItemProvid
 
 // MARK: What can by itself
 
-extension String: Transferable { public static var transferRepresentation: DataRepresentation<String> { return DataRepresentation(contentType: .utf8PlainText, exporting: { Data($0.utf8) }, importing: { String(decoding: $0, as: UTF8.self) }) } }
-extension Data: Transferable { public static var transferRepresentation: DataRepresentation<Data> { return DataRepresentation(contentType: .data, exporting: { $0 }, importing: { $0 }) } }
+extension String: Transferable { public static var transferRepresentation: some TransferRepresentation { DataRepresentation(contentType: .utf8PlainText, exporting: { Data($0.utf8) }, importing: { String(decoding: $0, as: UTF8.self) }) } }
+extension Data: Transferable { public static var transferRepresentation: some TransferRepresentation { DataRepresentation(contentType: .data, exporting: { $0 }, importing: { $0 }) } }
 extension URL: Transferable {
     private static func read(_ d: Data) throws -> URL { guard let u = URL(string: String(decoding: d, as: UTF8.self)) else { throw NothingToTake(type: "URL") }; return u }
-    public static var transferRepresentation: ChangedTransferRepresentation<URL> {
+    public static var transferRepresentation: some TransferRepresentation {
         func way(_ t: UTType) -> [Way] { ways(of: DataRepresentation<URL>(contentType: t, exporting: { Data($0.absoluteString.utf8) }, importing: { try read($0) })) }
         var file = way(.fileURL)
         file[0].may = { ($0 as! URL).isFileURL }
-        return ChangedTransferRepresentation(ways: way(.url) + file)
+        return ChangedTransferRepresentation<URL>(ways: way(.url) + file)
     }
 }
 /// Its words only: what they look like isn't carried yet.
 extension AttributedString: Transferable {
-    public static var transferRepresentation: DataRepresentation<AttributedString> { return DataRepresentation(contentType: .utf8PlainText, exporting: { Data(String($0.characters).utf8) }, importing: { AttributedString(String(decoding: $0, as: UTF8.self)) }) }
+    public static var transferRepresentation: some TransferRepresentation { DataRepresentation(contentType: .utf8PlainText, exporting: { Data(String($0.characters).utf8) }, importing: { AttributedString(String(decoding: $0, as: UTF8.self)) }) }
 }
 
 // MARK: Item providers

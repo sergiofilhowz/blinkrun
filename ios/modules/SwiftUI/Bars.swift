@@ -434,7 +434,10 @@ final class ScreenBox: Box, Drawn {
         }
         let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { ($0.rooms.first?.minY ?? 0) > frame.midY }, over = extra.filter { ($0.rooms.first?.minY ?? 0) <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty, isBig = big != nil && gone < Self.tall - 10
         let r = CGRect(x: frame.minX, y: frame.minY + over_, width: frame.width, height: Self.high + (isBig ? Self.tall : 0) + (over.isEmpty ? 0 : Self.high))
-        return (own.flatMap { $0.spoken() }, has ? (big?.words ?? title?.words ?? "", r, said(lead) + ((isBig ? big : title)?.spoken() ?? []) + middle.flatMap { $0.spoken() } + said(trail + over)) : nil, said(low + under))
+        // What stands in the middle is one thing among the buttons. A large title that says nothing is there all the same, and its bar has the name of its class.
+        let mid = middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(.other, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: mid)], bare = big == nil && title == nil && large && shows && gone < Self.tall - 10
+        let blank = bare ? [piece(.staticText, " ", at: seen(CGRect(x: frame.minX + 16, y: r.minY + 57.667, width: 7.333, height: 40.667)))] : []
+        return (own.flatMap { $0.spoken() }, has ? (big?.words ?? title?.words ?? (bare ? "_TtGC7SwiftUI32NavigationStackHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + Self.tall) : r, said(lead) + ((isBig ? big : title)?.spoken() ?? []) + center + said(trail + over) + blank) : nil, said(low + under))
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.

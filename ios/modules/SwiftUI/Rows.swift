@@ -12,10 +12,13 @@ enum ListKind {
     @MainActor var ground: UIColor { self == .plain ? .systemBackground : .systemGroupedBackground }
 }
 
+/// What is a list too, with more room for some controls.
 final class ListNode: ScrollNode, Listing, Lazy, Settling {
     /// What the rows have at their sides, and the rows.
     private(set) lazy var sides = Sides(self)
     private(set) lazy var carry = Carry(self)
+    /// The row that a finger carries to somewhere else.
+    var given: ObjectIdentifier?
     private(set) var rows: [RowBox] = [], edits = false
     /// How much of the signs of an edited list shows.
     var signs = Chase(0)
@@ -62,7 +65,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         var out: [Box] = [], before: RowBox?
         rows = []
         for (n, part) in parts.enumerated() {
-            for h in part.header { out.append(HeadBox(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, over: kind == .plain ? 22 : 0, self)) }
+            for h in part.header { out.append(HeadBox(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, gap: kind == .plain ? 22 : 0, self)) }
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, self)
                 rows.append(row)
@@ -169,7 +172,15 @@ final class RowBox: Around {
         if let handle { let x = handle.midX + k * 40 * (1 - part); Looks.handle(into: pen.list, at: CGPoint(x: pen.snap(x), y: mid), env.traits) }
         pen.list.restore()
     }
-    func look(_ pen: Pen) { if let c = list?.carry, c.isOn { c.look(self, pen) } else { face(pen, first: first, last: last, lined: true) } }
+    func look(_ pen: Pen) {
+        // What a finger carries elsewhere is half as strong here.
+        let given = list?.given == key
+        if given { pen.list.layer(opacity: 0.5) }
+        if let c = list?.carry, c.isOn { c.look(self, pen) } else { face(pen, first: first, last: last, lined: true) }
+        if given { pen.list.restore() }
+    }
+    /// Whether a modifier is around all of it.
+    func wears(_ m: Marked) -> Bool { sequence(first: of, next: { ($0 as? Around)?.own }).contains { $0 === m } }
     /// Itself, as the first or the last of its section, and with the line under it.
     func face(_ pen: Pen, first: Bool, last: Bool, lined: Bool) {
         let side = list?.sides.side(of: self), e = env, isDown = side == nil && isDown, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
