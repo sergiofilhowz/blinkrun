@@ -362,6 +362,7 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     }
     private var wanted = false
     open override var prefersStatusBarHidden: Bool { (isViewLoaded ? own.host.said(["statusBarHidden"])["statusBarHidden"]?.first as? Bool : nil) ?? super.prefersStatusBarHidden }
+    open override var prefersHomeIndicatorAutoHidden: Bool { (isViewLoaded ? own.host.said(["persistentSystemOverlays"])["persistentSystemOverlays"]?.first as? Visibility : nil).map { $0 == .hidden } ?? super.prefersHomeIndicatorAutoHidden }
     open override var preferredStatusBarStyle: UIStatusBarStyle { (isViewLoaded ? own.host.hour : nil) ?? super.preferredStatusBarStyle }
     open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
     open override var keyCommands: [UIKeyCommand]? { let all = (super.keyCommands ?? []) + (isViewLoaded ? own.host.commands : []); return all.isEmpty ? nil : all }

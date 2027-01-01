@@ -98,7 +98,7 @@ final class Leads: Doing {
         case "toolbarBackground":
             let all = (v[1] as? [ToolbarPlacement] ?? []).map(\.own)
             if all.contains(0) || all.contains(3) { if let shown = v[0] as? Visibility { if grounds == nil { grounds = shown } } else if ground == nil { ground = v[0] as? any ShapeStyle } }
-            if all.contains(2), !(v[0] is Visibility) { unready("a ground of the bar at the bottom") }
+            // A ground of the bar at the bottom changes nothing that is seen, on Apple's too: its buttons have glass of their own.
         case "toolbarColorScheme":
             let all = (v[1] as? [ToolbarPlacement] ?? []).map(\.own)
             if scheme == nil, all.contains(0) || all.contains(3) { scheme = v[0] as? ColorScheme }
@@ -406,7 +406,7 @@ final class ScreenBox: Box, Drawn {
     override var inside: [Box] { own + [big, title].compactMap { $0 } + middle + pieces.flatMap(\.cells) }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
-    private var over_: CGFloat { env.told("barTop") ?? 0 }
+    private var over_: CGFloat { env.told("barTop") ?? canvas?.view.roomOverBar ?? 0 }
     static let tall: CGFloat = 52
     static let high: CGFloat = 54
     private static let low: CGFloat = 86

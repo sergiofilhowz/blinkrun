@@ -1,10 +1,13 @@
 import CoreGraphics
 
-// What the system shows over every app at the top of the screen: the hour, how good the signal is, the battery.
+// What the system shows over every app: the hour, how good the signal is and the battery at the top of the screen, and the line at its
+// bottom by which a finger goes home.
 
 /// What the phone says there. Whoever holds the phone sets it; the hour is that of now unless it is said.
 @_spi(Modules) public struct Status {
     public var hour: String?, cells = 4, waves = 3, battery: CGFloat = 1, charging = false
+    /// Whether the line at the bottom is there.
+    public var line = true
     public init() {}
     @MainActor public static var now = Status()
 }
@@ -34,6 +37,20 @@ extension Looks {
         }
         side(CGRect(x: 40, y: 22, width: 68, height: 22), hour)
         side(CGRect(x: width - 122, y: 22, width: 88, height: 22)) { signs(into: $0, width - 402, $1) }
+    }
+    /// The line at the bottom: grey, and the darker the lighter it is there. All numbers of it are measured on Apple's simulator.
+    static func line(into list: DisplayList, _ w: UIWindow?, _ screen: CGRect) {
+        var front = w?.front
+        while let c = front?.childForHomeIndicatorAutoHidden { front = c }
+        guard Status.now.line, front?.prefersHomeIndicatorAutoHidden != true else { return }
+        let r = CGRect(x: screen.midX - 72, y: screen.maxY - 13, width: 144, height: 5)
+        func thins(_ all: [(CGFloat, CGFloat)], _ a: CGPoint, _ b: CGPoint) { list.fill(.rect(r), .linear(all.map { (CGColor(gray: 0, alpha: $0.1), $0.0) }, a, b), blend: .destinationIn) }
+        list.layer(bounds: r)
+        list.backdrop([.blur(19), .tone(ListTone(0, [0.3, 0.15, -1.446, 0.996]))], in: .rounded(r, [2.5, 2.5, 2.5, 2.5], smooth: true))
+        thins([(0, 0.698), (0.9, 0.533), (1, 0.533)], CGPoint(x: 0, y: r.minY), CGPoint(x: 0, y: r.maxY))
+        // At its right end it is paler.
+        thins([(0, 1), (0.08, 0.987), (0.79, 0.987), (0.863, 0.954), (0.905, 0.89), (0.933, 0.806), (0.96, 0.684), (1, 0.454)], CGPoint(x: r.minX, y: 0), CGPoint(x: r.maxX, y: 0))
+        list.restore()
     }
     private static func hour(into list: DisplayList, _ ink: CGColor) {
         // The hour, in the middle of what is left of the camera.

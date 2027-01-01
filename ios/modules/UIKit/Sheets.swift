@@ -56,6 +56,7 @@ final class Stage: UIView {
                 below?.covered(by: self, nil)
             }
             plate.safe = UIEdgeInsets(top: 0, left: 0, bottom: safe.bottom, right: 0)
+            plate.overBar = 16
             grabber.isHidden = !s.prefersGrabberVisible
             grabber.frame = CGRect(x: bounds.midX - 30, y: 6, width: 60, height: 4)
         case .question:
@@ -195,6 +196,15 @@ final class Panel: UIView {
     var corners: [CGFloat] = [0, 0, 0, 0] { didSet { layer.corners = corners } }
     var safe = UIEdgeInsets.zero { didSet { if safe != oldValue { tell(self) } } }
     private func tell(_ v: UIView) { v.safeAreaInsetsDidChange(); v.subviews.forEach(tell) }
+    /// The room that it leaves over a bar.
+    var overBar: CGFloat = 0
+}
+extension UIView {
+    /// How much lower the bar of a view begins that is at the top of a sheet.
+    @_spi(Modules) public var roomOverBar: CGFloat {
+        for v in sequence(first: self, next: \.superview) { if let p = v as? Panel { return convert(CGPoint.zero, to: p).y < 0.5 ? p.overBar : 0 } }
+        return 0
+    }
 }
 /// The short line that a finger takes a sheet by.
 private final class Grabber: UIView {

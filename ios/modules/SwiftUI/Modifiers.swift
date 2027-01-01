@@ -324,4 +324,5 @@ public protocol Transferable: Sendable { associatedtype Representation; @Transfe
 public struct TransferWay<Item>: Sendable { let type: UTType }
 extension String: Transferable { public static var transferRepresentation: TransferWay<String> { TransferWay<String>(type: .utf8PlainText) } }
 extension Data: Transferable { public static var transferRepresentation: TransferWay<Data> { TransferWay<Data>(type: .data) } }
+extension Image: Transferable { public static var transferRepresentation: TransferWay<Image> { TransferWay<Image>(type: .image) } }
 extension URL: Transferable { public static var transferRepresentation: TransferWay<URL> { TransferWay<URL>(type: .url) } }

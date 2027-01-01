@@ -20,7 +20,9 @@ public final class NSFileCoordinator: NSObject {
 public class NSItemProvider: NSObject, @unchecked Sendable {
     public var suggestedName: String?
     private var types: [(id: String, load: (@escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress?)] = []
-    private var files: [String: URL] = [:]
+    private var file: URL?
+    /// Its type is asked for when somebody wants it: who knows the types may come after the file.
+    private func file(as id: String) -> URL? { file.flatMap { Self.conforms(Self.typeOfFile($0), id) ? $0 : nil } }
     private var objects: [Any] = []
 
     public override init() {}
@@ -43,7 +45,7 @@ public class NSItemProvider: NSObject, @unchecked Sendable {
         guard let url, FileManager.default.fileExists(atPath: url.path) else { return nil }
         self.init()
         suggestedName = url.lastPathComponent
-        files[Self.typeOfFile(url)] = url
+        file = url
     }
     /// Set by UniformTypeIdentifiers: which type a file's name says, and which types another one is.
     nonisolated(unsafe) public static var typeOfFile: (URL) -> String = { _ in "public.data" }
@@ -53,13 +55,13 @@ public class NSItemProvider: NSObject, @unchecked Sendable {
     public func registerFileRepresentation(forTypeIdentifier id: String, visibility: NSItemProviderRepresentationVisibility = .all, loadHandler: @escaping (@escaping (URL?, Bool, (any Error)?) -> Void) -> Progress?) {
         types.append((id, { done in loadHandler { url, _, error in done(url.flatMap { try? Data(contentsOf: $0) }, error) } }))
     }
-    public var registeredTypeIdentifiers: [String] { files.keys + types.map(\.id) }
+    public var registeredTypeIdentifiers: [String] { (file.map { [Self.typeOfFile($0)] } ?? []) + types.map(\.id) }
     public func hasItemConformingToTypeIdentifier(_ id: String) -> Bool { registeredTypeIdentifiers.contains { Self.conforms($0, id) } }
     public func hasRepresentationConforming(toTypeIdentifier id: String, fileOptions: Int = 0) -> Bool { hasItemConformingToTypeIdentifier(id) }
 
     @discardableResult public func loadDataRepresentation(forTypeIdentifier id: String, completionHandler done: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress {
         let progress = Progress(totalUnitCount: 1)
-        if let file = files.first(where: { Self.conforms($0.key, id) }) { done(try? Data(contentsOf: file.value), nil) }
+        if let file = file(as: id) { done(try? Data(contentsOf: file), nil) }
         else if let one = types.first(where: { Self.conforms($0.id, id) }) { return one.load(done) ?? progress }
         else { done(nil, CocoaError(.fileNoSuchFile)) }
         return progress
@@ -78,7 +80,7 @@ public class NSItemProvider: NSObject, @unchecked Sendable {
         }
     }
     @discardableResult public func loadInPlaceFileRepresentation(forTypeIdentifier id: String, completionHandler done: @escaping @Sendable (URL?, Bool, (any Error)?) -> Void) -> Progress {
-        if let file = files.first(where: { Self.conforms($0.key, id) }) { done(file.value, true, nil); return Progress(totalUnitCount: 1) }
+        if let file = file(as: id) { done(file, true, nil); return Progress(totalUnitCount: 1) }
         return loadFileRepresentation(forTypeIdentifier: id) { done($0, false, $1) }
     }
     public func canLoadObject<T>(ofClass: T.Type) -> Bool {

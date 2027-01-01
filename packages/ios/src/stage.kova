@@ -123,7 +123,7 @@ fn (built: own Built).open(
         "TZ=${zone}",
     ])
     for e in env::all(io).entries() {
-        if e.key.starts_with("BLINKRUN_IOS_") {
+        if e.key.starts_with("BLINKRUN_IOS_") || e.key == "BLINKRUN_NETWORK" {
             given->push("${e.key}=${e.value}")
         }
     }

@@ -178,7 +178,7 @@ fn (o: Order).surroundings(
         // As xcodebuild does it
         if e.key.starts_with("TEST_RUNNER_") {
             out->push("${e.key.trim_prefix("TEST_RUNNER_")}=${e.value}")
-        } else if e.key.starts_with("BLINKRUN_IOS_") {
+        } else if e.key.starts_with("BLINKRUN_IOS_") || e.key == "BLINKRUN_NETWORK" {
             out->push("${e.key}=${e.value}")
         }
     }

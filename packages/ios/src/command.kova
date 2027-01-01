@@ -44,6 +44,8 @@ const HELP: String = """
       --target <name>                  the app, where the project has several
       --configuration <name>           (default: Debug)
       --output <folder>                the app's folder, and what comes of tests (default: test-results/ios)
+      --offline                        without a network: the app reaches nobody, not even this machine, as an
+                                       iPhone in flight mode
       -e <NAME=value>                  a variable around the app
 
     Options of test:
@@ -137,6 +139,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     "-o", "--file" => w.order.file = try value_of(mut parser)
                     "--time" => w.order.hour = try value_of(mut parser)
                     "--dark" => w.order.dark = true
+                    "--offline" => w.order.variables->push("BLINKRUN_NETWORK=off")
                     "--listen" => w.order.listen = try value_of(mut parser)
                     "--home" => w.order.home = try value_of(mut parser)
                     "--target" => w.order.target = try value_of(mut parser)
