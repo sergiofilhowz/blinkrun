@@ -22,7 +22,7 @@ final class Voiced: UIAccessibilityElement {
     init(_ b: Box) { box = b; super.init(accessibilityContainer: b.canvas?.view ?? UIView()) }
     /// Which part of its box it is, if not all.
     var place: CGRect?
-    override var accessibilityFrame: CGRect { get { box.map { b in let r = b.frame(in: .global); return place.map { $0.offsetBy(dx: r.minX, dy: r.minY) } ?? r } ?? .zero } set {} }
+    override var accessibilityFrame: CGRect { get { box.map { b in b.seen(place.map { $0.offsetBy(dx: b.frame.minX, dy: b.frame.minY) } ?? (Asked.isOn && accessibilityTraits.contains(.button) ? b.whole(b.frame) : b.frame)) } ?? .zero } set {} }
     /// A button, as an action of what it is in.
     var pressed: UIAccessibilityCustomAction? {
         guard let act, let name = accessibilityLabel, accessibilityTraits.contains(.button), !accessibilityTraits.contains(.notEnabled) else { return nil }
@@ -179,7 +179,7 @@ extension Marked {
                 guard Asked.isOn else { return }
                 if v.accessibilityLabel == nil { v.accessibilityLabel = words(values[1]) }
                 let all = own.spoken(), press = all.count == 1 ? (all[0] as? Voiced)?.more : nil
-                v.more = AskedPart(.switch, press?.kind == .button ? press!.inside : all, byPlace: true, frame: all.contains { $0 is UISwitch } ? high(28) : press?.kind == .button && !on.wrappedValue ? seen(frame.insetBy(dx: 12, dy: 7)) : nil)
+                v.more = AskedPart(.switch, press?.kind == .button ? press!.inside : all, byPlace: true, frame: all.contains { $0 is UISwitch } ? high(28) : press?.kind == .button && !on.wrappedValue ? seen(whole(frame.insetBy(dx: 12, dy: 7))) : nil)
             }]
         case "accessibilityLabel": return each { $0.accessibilityLabel = words(values[0]) }
         case "accessibilityValue": return each { $0.accessibilityValue = words(values[0]) }
@@ -230,5 +230,12 @@ extension Image {
         case .ui(let i): return i.accessibilityLabel
         default: return nil
         }
+    }
+}
+extension [NSObject] {
+    /// The dots of pages are what a screen has last, and what a scroll view has.
+    var dotsLast: [NSObject] {
+        func isDots(_ o: NSObject) -> Bool { (o as? Voiced)?.more?.kind == .pageIndicator }
+        return contains(where: isDots) ? filter { !isDots($0) } + filter(isDots) : self
     }
 }
