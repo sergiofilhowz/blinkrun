@@ -244,8 +244,7 @@ public final class CGContext: @unchecked Sendable {
     public func drawShading(_ s: CGShading) { add(.shading(s)) }
     public func drawLinearGradient(_ g: CGGradient, start: CGPoint, end: CGPoint, options: CGGradientDrawingOptions) { add(.linear(g, start, end, options)) }
     public func drawRadialGradient(_ g: CGGradient, startCenter: CGPoint, startRadius: CGFloat, endCenter: CGPoint, endRadius: CGFloat, options: CGGradientDrawingOptions) { add(.radial(g, startCenter, startRadius, endCenter, endRadius, options)) }
-    /// Around a point, from an angle on.
-    public func drawConicGradient(_ g: CGGradient, center: CGPoint, angle: CGFloat) { add(.conic(g, center, angle)) }
+    fileprivate func drawConic(_ g: CGGradient, _ center: CGPoint, _ angle: CGFloat) { add(.conic(g, center, angle)) }
     public func beginTransparencyLayer(auxiliaryInfo: CFDictionary?) { beginLayer(nil) }
     public func beginTransparencyLayer(in r: CGRect, auxiliaryInfo: CFDictionary?) { beginLayer(r) }
     private func beginLayer(_ r: CGRect?) { add(.beginLayer(r)); saveGState(); (pen.alpha, pen.shadow, pen.blend, pen.done) = (1, nil, .normal, (pen.clips.count, pen.masks.count)) }
@@ -449,3 +448,5 @@ extension CGContext {
 }
 /// A font at a size.
 public protocol SizedFont: ListFont { var listSize: CGFloat { get }; func listAdvance(_ glyph: CGGlyph) -> CGFloat }
+/// Around a point, from an angle on. Apple has no method for it.
+public func CGContextDrawConicGradient(_ c: CGContext?, _ g: CGGradient?, _ center: CGPoint, _ angle: CGFloat) { if let c, let g { c.drawConic(g, center, angle) } }
