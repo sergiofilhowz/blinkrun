@@ -495,6 +495,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.str_hash", raw::at4(str_hash))
     r->name("rt.str_find", raw::at6(str_find))
     r->name("rt.mem_find", raw::at5(mem_find))
+    r->name("rt.mem_compare", raw::at3(compare_bytes))
     r->name("rt.str_place", raw::at2(str_place))
     r->name("rt.str_forward", raw::at5(str_forward))
     r->name("rt.str_scalar_count", raw::at4(str_scalar_count))

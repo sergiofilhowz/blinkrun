@@ -87,7 +87,6 @@ final class KeptNode<Content: View>: Node {
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
     /// It has none yet while that is being made, which asks for it already.
     override func passes(_ from: Node) -> Bool { kid == nil || from === kid }
-    override func joins(_ kid: Node) -> Bool { kid === self.kid && doing == nil && (marks.contains(name) || quiet.contains(name) || inherited.contains(name) || forNext.contains(name)) }
     override func makeBoxes() -> [Box] {
         guard let kid else { return [] }
         let all = kid.boxes
@@ -437,7 +436,6 @@ final class ModifierNode<Content: View, M: ViewModifier>: Node {
         view = v; self.env = env; waiting_ = false
         again()
     }
-    override func joins(_ kid: Node) -> Bool { !(M.self is any GeometryEffect.Type) }
     override func makeBoxes() -> [Box] { let all = super.makeBoxes(); return (view?.modifier as? any GeometryEffect).map { e in all.map { Effected(e, $0, self) } } ?? all }
     private var waiting_ = false
     override func again() {

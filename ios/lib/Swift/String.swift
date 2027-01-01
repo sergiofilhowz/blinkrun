@@ -22,6 +22,7 @@
 @_native("rt.str_place") func _strPlace(_ s: String) -> Int
 @_native("rt.str_scalar_count") func _strScalarCount(_ s: String, _ low: Int, _ high: Int) -> Int
 @_native("rt.mem_find") func _memFind(_ at: Int, _ count: Int, _ what: Int, _ n: Int, _ how: Int) -> Int
+@_native("rt.mem_compare") func _memCompare(_ a: Int, _ b: Int, _ count: Int) -> Int
 @_native("str_of_byte") func _strOfByte(_ byte: UInt8) -> String
 @_native("str_same") func _strSame(_ a: String, _ b: String) -> Int
 @_native("rt.str_count") func _strCount(_ s: String, _ low: Int, _ high: Int) -> Int

@@ -231,6 +231,8 @@ public func _native_superclass(_ type: AnyClass) -> AnyClass? { _classAbove(type
 public func _native_normalize(_ text: String, _ form: Int32) -> String { _strNormal(text, 0, text.utf8.count, [1, 0, 3, 2][Int(form)]) }
 /// Where `m` bytes are among `n`, or -1. `how` is 1 for the last place, and 2 for letters in either case, those that are looked for being small.
 public func _native_find(_ at: UnsafeRawPointer, _ n: Int, _ what: UnsafeRawPointer, _ m: Int, _ how: Int = 0) -> Int { _memFind(Int(bitPattern: at), n, Int(bitPattern: what), m, how) }
+/// Below 0, 0 or above it, as the bytes of one are less than the other's, the same or more
+public func _native_compare(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int { _memCompare(Int(bitPattern: a), Int(bitPattern: b), n) }
 public func _native_fold(_ text: String, _ what: Int32) -> String { _fold(text, Int(what)) }
 public func _native_collate(_ a: String, _ b: String, _ language: String, _ ignore: Int32) -> Int32 { Int32(_collate(a, b, language, Int(ignore))) }
 public func _native_breaks(_ text: String, _ kind: Int32) -> [Int] {
