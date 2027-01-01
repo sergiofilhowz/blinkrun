@@ -16,9 +16,9 @@ struct Taken {
     var says: [String: Any] {
         let c = switch kind { case "M", "G": "CIImage"; case "P", "R", "O", "V", "Z": "CIVector"; case "C", "Q": "CIColor"; case "X": "NSData"; case "W": "NSString"; case "J": "NSValue"; case "K": "NSObject"; default: "NSNumber" }
         var d: [String: Any] = [kCIAttributeClass: c, kCIAttributeDisplayName: key.dropFirst(5).reduce("") { $0 + ($1.isUppercase && !$0.isEmpty && !($0.last!.isUppercase) || $1.isNumber && !($0.last!.isNumber) ? " " : "") + String($1) }.replacingOccurrences(of: " Of ", with: " of ")]
-        let t: [Character: String] = ["M": "Image", "G": "Gradient", "S": "Scalar", "D": "Distance", "A": "Angle", "I": "Integer", "B": "Boolean", "T": "Time", "N": "Count", "P": "Position", "R": "Rectangle", "O": "Offset", "C": "Color", "Q": "OpaqueColor", "Z": "Position3"]
+        let t: [Character: String] = ["M": "Image", "G": "Gradient", "S": "Scalar", "D": "Distance", "A": "Angle", "I": "Integer", "B": "Boolean", "T": "Time", "N": "Count", "P": "Position", "R": "Rectangle", "O": "Offset", "C": "Color", "Q": "OpaqueColor", "Z": "Position3", "J": "Transform"]
         if let t = t[kind] { d[kCIAttributeType] = "CIAttributeType" + t }
-        if let u = usual { d[kCIAttributeDefault] = u }
+        if let u = usual { d[kCIAttributeDefault] = u; if kind == "J" { d[kCIAttributeIdentity] = u } }
         if isNumber { for (k, v) in zip([kCIAttributeDefault, kCIAttributeMin, kCIAttributeMax, kCIAttributeSliderMin, kCIAttributeSliderMax, kCIAttributeIdentity], numbers) { if let v { d[k] = v } } }
         return d
     }
@@ -58,7 +58,8 @@ open class CIFilter: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
     public var isEnabled = true
     open func setDefaults() { for t in takes { held[t.key] = t.usual } }
     open var inputKeys: [String] { other?.inputKeys ?? (built.isEmpty ? Mirror(reflecting: self).children.compactMap { $0.label?.hasPrefix("input") == true ? $0.label : nil } : takes.map(\.key)) }
-    open var outputKeys: [String] { ["outputImage"] }
+    private var isCode: Bool { built.hasSuffix("CodeGenerator") || built.hasSuffix("BarcodeGenerator") }
+    open var outputKeys: [String] { isCode ? ["outputImage", "outputCGImage"] : ["outputImage"] }
     open var attributes: [String: Any] {
         guard !built.isEmpty else { return [kCIAttributeFilterName: name, kCIAttributeFilterDisplayName: name] }
         var d: [String: Any] = [kCIAttributeFilterName: name, kCIAttributeFilterDisplayName: String(line[0]), kCIAttributeFilterCategories: line[1].utf8.map { "CICategory" + filterKinds[Int($0) - 97] } as NSArray]
@@ -71,7 +72,7 @@ open class CIFilter: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
     }
     private func takes(_ k: String) -> Bool { !built.isEmpty && takes.contains { $0.key == k } }
     open override func setValue(_ v: Any?, forKey k: String) { if let other { other.setValue(v, forKey: k) } else if takes(k) { self[k] = v } else { super.setValue(v, forKey: k) } }
-    open override func value(forKey k: String) -> Any? { if let other { return other.value(forKey: k) }; if takes(k) { return held[k] }; return k == "outputImage" ? outputImage : super.value(forKey: k) }
+    open override func value(forKey k: String) -> Any? { if let other { return other.value(forKey: k) }; if takes(k) { return held[k] }; return k == "outputImage" ? outputImage : k == "outputCGImage" && isCode ? outputImage.flatMap { CIContext().createCGImage($0, from: $0.extent) } : super.value(forKey: k) }
 
     func number(_ k: String) -> Double { CoreGraphics.number(held[k]) ?? (held[k] as? Bool).map { $0 ? 1 : 0 } ?? 0 }
     func vector(_ k: String) -> CIVector { held[k] as? CIVector ?? CIVector(x: 0, y: 0) }
