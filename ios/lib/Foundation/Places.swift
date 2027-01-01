@@ -16,5 +16,6 @@ public enum _Place {
     public static func say(_ words: String) { now = read(words); heard.forEach { $0() } }
 }
 nonisolated(unsafe) private var noted: Set<String> = []
+private let noting = NSLock()
 /// Says once on the console what is otherwise than on a phone although the app goes on.
-public func _noted(_ what: String) { if noted.insert(what).inserted { fputs("blinkrun: \(what)\n", stderr) } }
+public func _noted(_ what: String) { if noting.withLock({ noted.insert(what).inserted }) { fputs("blinkrun: \(what)\n", stderr) } }
