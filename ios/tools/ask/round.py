@@ -147,11 +147,15 @@ def errors(log, q):
                 got.append(part[:40])
         i += 1
     if not got:  # a compiler that fell, for one: all that it said
-        for m in re.finditer(r"(?m)^\w+ .*\(in target '%s(?:_\w+)?' .*\n((?:.+\n)+)" % q.module, log):
-            part = [l for l in m.group(1).splitlines() if not l.startswith("    ")]
-            if any(re.search(r"error|Stack dump|[Ff]atal|signal", l) for l in part):
-                got.append(part[:80])
-        shutil.copyfile(os.path.join(BUILD, "build.log"), os.path.join(BUILD, "build-unknown.log"))
+        part, ours = [], False
+        for l in lines + ["** "]:
+            if re.match(r"[A-Z]\w+ .*\(in target '|\*\* |The following build commands", l):
+                if ours and any(re.search(r"error|Stack dump|Assertion|[Ff]atal|signal", p) for p in part):
+                    got.append(part[:80])
+                part, ours = [], "(in target '%s" % q.module in l and re.search(r"in target '%s(_Ask|_Tests|_UITests)?'" % q.module, l) is not None
+            elif ours and l.strip() and not l.startswith("    "):
+                part.append(l[:1000])
+    got.sort(key=lambda p: " error: " not in p[0])
     return plain("\n\n".join("\n".join(p) for p in got), q)
 
 
@@ -175,7 +179,7 @@ def fail(q, why):
 
 def build(questions):
     """Builds all that can be built, and gives those."""
-    left = list(questions)
+    left, falls = list(questions), 0
     while left:
         generate(left, ROOT)
         code, log = run(xcodebuild("build-for-testing", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + UDID, "-IDEBuildingContinueBuildingAfterErrors=YES"),
@@ -191,8 +195,17 @@ def build(questions):
             half = len(left) // 2
             good = build(left[:half]) + build(left[half:])
             return build(good) if len(good) > half else good
+        why = {q.name: errors(log, q) for q in bad}
+        if any(why.values()):  # the others may only have been in the way when the build system itself fell
+            bad = [q for q in bad if why[q.name]]
+        elif "build system has crashed" in log and falls < 3:
+            falls += 1
+            say("Apple's build system crashed: once more")
+            continue
+        else:
+            shutil.copyfile(os.path.join(BUILD, "build.log"), os.path.join(BUILD, "build-unknown.log"))
         for q in bad:
-            fail(q, errors(log, q) or "\n".join(l for l in log[log.find("The following build commands failed:"):].splitlines() if q.module in l))
+            fail(q, why[q.name] or "\n".join(l for l in log[log.find("The following build commands failed:"):].splitlines() if q.module in l))
         left = [q for q in left if q not in bad]
     return []
 
