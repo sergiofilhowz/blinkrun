@@ -235,6 +235,8 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
     case "unredacted": e.redactionReasons = []
     case "controlSize": e.controlSize = v[0] as! ControlSize
     case "labelsVisibility": e.labelsVisibility = v[0] as! Visibility
+    case "findNavigator": e[told: name] = v
+    case "findDisabled", "replaceDisabled": if v[0] as! Bool { e[told: name] = v }
     case "scrollDisabled": if v[0] as! Bool { e.isScrollEnabled = false }
     case "disabled": if v[0] as! Bool { e.isEnabled = false }
     case "toolbarItem": e[told: "inBar"] = [(v[0] as! ToolbarItemPlacement).own]
@@ -276,7 +278,7 @@ private let marks: Set<String> = [
 /// Those that a row asleep goes by too, for how long it is.
 private let ofRows: Set<String> = ["listRowInsets", "listRowSeparator", "listRowSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["animation", "transaction", "holding", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
+private let quiet: Set<String> = ["animation", "transaction", "holding", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "findNavigator", "findDisabled", "replaceDisabled", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }

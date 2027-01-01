@@ -399,6 +399,9 @@ IN_A_ROW modules_UIKit_FlowLayout_swift[] = {
 IN_A_ROW modules_UIKit_Fingers_swift[] = {
 #embed "../../ios/modules/UIKit/Fingers.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Finding_swift[] = {
+#embed "../../ios/modules/UIKit/Finding.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_FilePages_swift[] = {
 #embed "../../ios/modules/UIKit/FilePages.swift" suffix(,)
 10};
@@ -3869,6 +3872,7 @@ static const struct {
     {"modules/UIKit/Dynamics.swift", modules_UIKit_Dynamics_swift, sizeof modules_UIKit_Dynamics_swift - 1},
     {"modules/UIKit/Events.swift", modules_UIKit_Events_swift, sizeof modules_UIKit_Events_swift - 1},
     {"modules/UIKit/FilePages.swift", modules_UIKit_FilePages_swift, sizeof modules_UIKit_FilePages_swift - 1},
+    {"modules/UIKit/Finding.swift", modules_UIKit_Finding_swift, sizeof modules_UIKit_Finding_swift - 1},
     {"modules/UIKit/Fingers.swift", modules_UIKit_Fingers_swift, sizeof modules_UIKit_Fingers_swift - 1},
     {"modules/UIKit/FlowLayout.swift", modules_UIKit_FlowLayout_swift, sizeof modules_UIKit_FlowLayout_swift - 1},
     {"modules/UIKit/FocusNames.swift", modules_UIKit_FocusNames_swift, sizeof modules_UIKit_FocusNames_swift - 1},

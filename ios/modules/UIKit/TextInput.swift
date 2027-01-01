@@ -446,8 +446,17 @@ extension UITextViewDelegate {
         (a[.attachment], a[.link]) = (nil, nil)
         typingAttributes = a
     }
-    open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, isFindInteractionEnabled = false, usesStandardTextScaling = false
+    open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none, roundedRect }
+    open var isFindInteractionEnabled = false { didSet {
+        guard isFindInteractionEnabled != oldValue else { return }
+        if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: finds); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
+    } }
+    open private(set) var findInteraction: UIFindInteraction?
+    private lazy var finds = OwnFinds()
+    /// What a search has found in it, and which of them it is at; and whether that may be only looked at.
+    final var found: [(range: NSRange, isNow: Bool)] = []
+    @_spi(Modules) public final var keepsWords = false
     open var borderStyle = BorderStyle.none { didSet { if borderStyle != .none { unready("a text view with a border") } } }
     open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
     private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
@@ -490,6 +499,11 @@ extension UITextViewDelegate {
     private var corner: CGPoint { CGPoint(x: textContainerInset.left, y: textContainerInset.top - laying.head) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         fit()
+        for one in found {
+            let p = CGMutablePath()
+            for r in parts(one.range) where r.intersects(bounds) { p.addRoundedRect(in: r, cornerWidth: 3, cornerHeight: 3) }
+            list.fill(.path(p), .color(Looks.ink(one.isNow ? .systemYellow : .systemYellow.withAlphaComponent(0.3), traitCollection)))
+        }
         if isFirstResponder, picked.length > 0 {
             // One shape, since the pieces of two lines touch.
             let p = CGMutablePath()
