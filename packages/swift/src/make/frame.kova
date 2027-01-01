@@ -465,7 +465,7 @@ fn (m: mut Maker)->actor_bound(decl: u32) u32 {
 }
 
 fn (m: mut Maker)->actor_in(v: Val) u32 {
-    if !m.is_class(v.type) {
+    if !m->is_object(v.type) {
         return 0
     }
     return m->loaded(v).v[0]

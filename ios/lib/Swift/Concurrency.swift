@@ -194,6 +194,7 @@ func _goTo(_ executor: any SerialExecutor, _ actor: AnyObject) {
 func _enterActor(_ actor: AnyObject) {
     let it = unsafeBitCast(actor, to: Int.self)
     if _actorHere() == it { return }
+    if actor is MainActor { return _enterMain() }
     if let executor = _Actors.executor(actor) { return _goTo(executor, actor) }
     // Who is in the pool's place goes on there, if nobody is in the actor.
     let stays = _onMain() && _Main.pooled && _Actors.holders[it] == nil
@@ -773,7 +774,7 @@ extension Actor {
     nonisolated func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { _isHere() }
     // An executor of its own says it: that of a queue knows who is on the queue without having come to the actor.
     nonisolated func _isHere() {
-        if _actorHere() == unsafeBitCast(self, to: Int.self) { return }
+        if _actorHere() == unsafeBitCast(self, to: Int.self) || self is MainActor && _onMain() { return }
         guard let e = _Actors.executor(self) else { fatalError("Incorrect actor executor assumption; Expected same executor as \(self).") }
         if _Actors.hosts[_serial()]?.executor !== e, e.isIsolatingCurrentContext() != true { e.checkIsolated() }
     }
