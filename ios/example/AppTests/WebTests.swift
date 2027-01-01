@@ -454,4 +454,80 @@ import WebKit
         e.web.pageZoom = 1
         #expect(try await e.web.callAsyncJavaScript("while (innerWidth != 320) await new Promise(r => setTimeout(r, 5)); return innerHeight", contentWorld: .page) as? Int == 480)
     }
+
+    @Test func whatThePageWantsTheBarsToLookLike() async throws {
+        let e = Ears()
+        var seen: [UIColor?] = []
+        let watch = e.web.observe(\.themeColor) { w, _ in MainActor.assumeIsolated { seen.append(w.themeColor) } }
+        await e.show("<meta name=theme-color content=red media='(min-width: 5000px)'><meta name=theme-color content='rgb(0 128 0)' id=m><meta name=theme-color content=blue>")
+        func has(_ c: UIColor?) async -> Bool { for _ in 0 ..< 400 { if e.web.themeColor == c { return true }; try? await Task.sleep(for: .milliseconds(5)) }; return false }
+        #expect(await has(UIColor(red: 0, green: 128 / 255, blue: 0, alpha: 1)))
+        _ = try await e.web.evaluateJavaScript("m.content = 'no colour'")
+        #expect(await has(UIColor(red: 0, green: 0, blue: 1, alpha: 1)))
+        _ = try await e.web.evaluateJavaScript("document.head.textContent = ''")
+        #expect(await has(nil))
+        #expect(seen.count == 3)
+        _ = watch
+    }
+
+    /// A delegate that says of each page whether its scripts run
+    final class Silent: NSObject, WKNavigationDelegate {
+        var quiet = ""
+        func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, preferences p: WKWebpagePreferences, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+            p.allowsContentJavaScript = a.request.url?.path != quiet
+            decisionHandler(.allow, p)
+        }
+        var ends: CheckedContinuation<Void, Never>?
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { ends?.resume(); ends = nil }
+    }
+    @Test func aPageWhoseScriptsAreOff() async throws {
+        let e = Ears(), d = Silent()
+        for p in ["/a", "/b"] { e.pages[p] = "<title>as it came</title><noscript>none</noscript><script>document.title = 'changed'</script>" }
+        e.web.navigationDelegate = d
+        func open(_ u: String) async { await withCheckedContinuation { d.ends = $0; e.web.load(URLRequest(url: URL(string: u)!)) } }
+        d.quiet = "/a"
+        await open("app://here/a")
+        #expect(e.web.title == "as it came")
+        // The app's own scripts run there all the same.
+        #expect(try await e.web.evaluateJavaScript("document.querySelector('noscript').children.length + document.title") as? String == "0as it came")
+        await open("app://here/b")
+        #expect(e.web.title == "changed")
+        #expect(e.web.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+    }
+
+    @Test func placesThatTheAppKeeps() async throws {
+        let e = Ears(), pages = ["/a": "<title>A</title><div style='height: 3000px'>a", "/b": "<title>B</title>b", "/c": "<title>C</title>c"]
+        e.pages = pages
+        await e.open("app://here/a")
+        _ = try await e.web.evaluateJavaScript("history.replaceState({deep: [1, 'é']}, ''); scrollTo(0, 700)")
+        await e.open("app://here/b")
+        await e.open("app://here/c")
+        await e.goes { $0.goBack() }
+        let kept = try #require(e.web.interactionState as? Data), f = Ears()
+        f.pages = pages
+        await f.goes { w in
+            w.interactionState = kept
+            #expect(w.url?.absoluteString == "app://here/b" && w.canGoBack && w.canGoForward)
+            #expect(w.backForwardList.backItem?.title == "A" && w.backForwardList.forwardItem?.url.path == "/c")
+        }
+        #expect(f.heard == ["may app://here/b 2", "starts app://here/b true", "commits", "finishes B false"])
+        let first = f.web.backForwardList.backItem
+        await f.goes { $0.goBack() }
+        #expect(f.web.title == "A" && f.web.backForwardList.currentItem === first && !f.web.canGoBack)
+        #expect(f.web.backForwardList.forwardList.map(\.title) == ["B", "C"])
+        #expect(try await f.web.callAsyncJavaScript("for (let i = 0; i < 200 && scrollY != 700; i++) await new Promise(r => setTimeout(r, 5)); return scrollY + JSON.stringify(history.state)", contentWorld: .page) as? String == "700{\"deep\":[1,\"é\"]}")
+        // A view that has shown nothing has been nowhere.
+        let none = Ears()
+        none.web.interactionState = Ears().web.interactionState
+        #expect(none.web.url == nil && none.web.backForwardList.currentItem == nil)
+    }
+
+    @Test func aPageThatGoesOnAfterItHasCome() async throws {
+        let page = WebPage()
+        for try await e in page.load(html: "<title>First</title><meta name=theme-color content=black>", baseURL: URL(string: "about:blank")!) where e == .finished { break }
+        _ = try await page.callJavaScript("setTimeout(() => document.title = 'Later', 20)")
+        for _ in 0 ..< 400 where page.title != "Later" { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(page.title == "Later")
+        #expect(page.themeColor != nil)
+    }
 }

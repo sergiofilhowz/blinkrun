@@ -197,15 +197,16 @@ pub fn (t: mut Tab)->act_for_user() {
 }
 
 // The app lets a navigation of a frame go on: a document that was there all the time is shown, for
-// others the request may go out. False when the page itself doesn't want to be left.
-pub fn (t: mut Tab)->go_on(frame: u32, id: u32) bool {
+// others the request may go out. False when the page itself doesn't want to be left. Without
+// `scripts` the document that comes runs none of its own.
+pub fn (t: mut Tab)->go_on(frame: u32, id: u32, scripts: bool) bool {
     if !t->enter(frame) {
         return false
     }
     let goes: bool
     let tab: ?mut Tab = mut t->frame_tab_mut(frame)
     if tab != null {
-        goes = tab->goes_on(id)
+        goes = tab->goes_on(id, scripts)
     } else {
         goes = false
     }
@@ -213,7 +214,7 @@ pub fn (t: mut Tab)->go_on(frame: u32, id: u32) bool {
     return goes
 }
 
-fn (t: mut Tab)->goes_on(id: u32) bool {
+fn (t: mut Tab)->goes_on(id: u32, scripts: bool) bool {
     let wish: ?WishedWindow = t.page->take_wish(id)
     if wish != null {
         t.page->open_tab(wish.address, wish.target, wish.features, wish.how.clone(), wish.is_known)
@@ -229,6 +230,9 @@ fn (t: mut Tab)->goes_on(id: u32) bool {
     // `beforeunload` may have gone elsewhere.
     if !t.page.is_going(id) {
         return false
+    }
+    if t.page.navigation.pending != null {
+        t.page.navigation.pending.is_silenced = !scripts
     }
     let local: ?LocalNavigation = t.page.navigation.unasked
     if local == null {

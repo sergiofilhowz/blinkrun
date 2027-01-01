@@ -4,7 +4,7 @@ import Foundation
 /// Where a page is on its way, as WebKit keeps it: what the app has just asked for counts before all else, then what is being loaded, then what is there.
 struct Stand {
     enum Step { case provisional, committed, finished }
-    var step = Step.finished, asked: (number: UInt32, url: String)?, coming = "", url = "", title = "", progress = 0.0, back = false, forward = false
+    var step = Step.finished, asked: (number: UInt32, url: String)?, coming = "", url = "", title = "", progress = 0.0, back = false, forward = false, theme: UInt32 = 0
     var isLoading: Bool { asked != nil || step != .finished }
     var shown: String { asked?.url ?? (step == .provisional ? coming : url) }
     var done: Double { asked != nil ? 0.1 : progress }
@@ -93,7 +93,8 @@ struct Stand {
         n.text(agent)
         n.text(Locale.preferredLanguages.first ?? "en-US")
         n.text(TimeZone.current.identifier)
-        n.flag(configuration.defaultWebpagePreferences.allowsContentJavaScript)
+        // Each page is asked for with its own word on scripts.
+        n.flag(true)
         n.flag(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
         n.real(configuration.preferences.minimumFontSize)
         return n
@@ -210,7 +211,8 @@ struct Stand {
         if old.title != new.title { changed(\WKWebView.title, from: old.title, to: new.title) }
         if old.forward != new.forward { changed(\WKWebView.canGoForward, from: old.forward, to: new.forward) }
         if old.back != new.back { changed(\WKWebView.canGoBack, from: old.back, to: new.back) }
-        if stand.asked == nil, old.asked != nil || old.step != new.step { whenTurned?() }
+        if old.theme != new.theme { changed(\WKWebView.themeColor, from: Self.color(old.theme), to: themeColor) }
+        whenTurned?()
     }
     var whenTurned: (() -> Void)?
     open var url: URL? { stand.shown.isEmpty ? nil : URL(string: stand.shown) }
@@ -220,7 +222,9 @@ struct Stand {
     open var canGoBack: Bool { stand.back }
     open var canGoForward: Bool { stand.forward }
     open var hasOnlySecureContent: Bool { stand.url.hasPrefix("https:") }
-    open var themeColor: UIColor? { nil }
+    /// What the page says by `<meta name=theme-color>`
+    open var themeColor: UIColor? { Self.color(stand.theme) }
+    private static func color(_ c: UInt32) -> UIColor? { c == 0 ? nil : UIColor(red: CGFloat(c >> 24) / 255, green: CGFloat(c >> 16 & 255) / 255, blue: CGFloat(c >> 8 & 255) / 255, alpha: CGFloat(c & 255) / 255) }
 
     /// What the app has begun, by its own number, until the page has one for it; what is under way, by the page's; and what is there and not done.
     private var asked: [UInt32: WKNavigation] = [:], trips: [UInt32: WKNavigation] = [:], here: WKNavigation?, frames: [UInt32: URLRequest] = [:]
@@ -279,8 +283,8 @@ struct Stand {
             turns { s in if s.asked?.number == t.number { s.asked = nil } else if hasBegun { s.step = .finished } }
             if hasBegun { navigationDelegate?.webView(self, didFailProvisionalNavigation: t, withError: e) }
         case .state:
-            let url = r.text(), title = r.text(), back = r.flag(), forward = r.flag()
-            turns { s in (s.url, s.title, s.back, s.forward) = (url, title, back, forward) }
+            let url = r.text(), title = r.text(), back = r.flag(), forward = r.flag(), theme = r.word()
+            turns { s in (s.url, s.title, s.back, s.forward, s.theme) = (url, title, back, forward, theme) }
         case .result: answers(&r)
         case .message: posts(&r)
         case .dialog: asks(&r)
@@ -291,6 +295,7 @@ struct Stand {
             backForwardList.takes(&r)
             // The page that is left is still what is drawn.
             if let swipe, backForwardList.currentItem !== was { was?.picture = swipe.picture(); backForwardList.thins(); swipe.came() }
+            whenTurned?()
         case .closed: uiDelegate?.webViewDidClose(self)
         case .chooses: Choice.begins(&r, in: self)
         case .missing: unready("a page's \(r.text())") as Void
@@ -346,6 +351,29 @@ struct Stand {
         tells(.goes) { o in o.word(n); o.word(UInt32(bitPattern: Int32(by))) }
         return t
     }
+    /// Where the view has been, how far down and with what state of the page's own, as bytes that an app may write to a file
+    open var interactionState: Any? {
+        get {
+            guard isOpen else { return Data(Self.kept + [UInt8](repeating: 0, count: 8)) }
+            let n = Pages.number()
+            guard var r = Pages.ask({ var o = Note(.keeps, id); o.word(n); return o }(), n) else { return nil }
+            return Data(Self.kept + r.rest())
+        }
+        set {
+            guard let d = newValue as? Data, d.starts(with: Self.kept) else { return }
+            let places = [UInt8](d.dropFirst(Self.kept.count))
+            var r = Reader(places)
+            let list = WKBackForwardList()
+            list.recalls(&r)
+            guard let to = list.currentItem else { return }
+            r = Reader(places)
+            backForwardList.recalls(&r)
+            let (n, _) = begins(to.url.absoluteString)
+            turns { ($0.back, $0.forward) = (backForwardList.backItem != nil, backForwardList.forwardItem != nil) }
+            tells(.recalls) { o in o.word(n); o.adds(bytes: places) }
+        }
+    }
+    private static let kept = Array("blinkrun places 1\n".utf8)
     open func stopLoading() { if isOpen { tells(.stops) { _ in } } }
 
     private func decides(_ r: inout Reader) {
@@ -361,19 +389,21 @@ struct Stand {
         if !isWindow { frames[frame] = q }
         let a = WKNavigationAction(to, isWindow ? nil : to, Self.types[Int(cause)], q, isFile)
         if isWindow { wished = a }
-        func say(_ p: WKNavigationActionPolicy) {
+        func say(_ p: WKNavigationActionPolicy, _ how: WKWebpagePreferences) {
             if p != .allow, isOurs { turns { $0.asked = nil } }
+            if p == .allow, frame == 1, how.preferredContentMode == .desktop { unready("a web page as on a Mac (`preferredContentMode`)") as Void }
             let saved = p == .download ? WKDownload(q, a.sourceFrame, self, byUser: cause == 1 || cause == 2) : nil
             var n = Note(.decides, 0)
             n.word(question)
-            n.byte(saved != nil ? 2 : p == .allow ? 1 : 0)
+            n.byte(saved != nil ? 2 : p != .allow ? 0 : frame == 1 && !how.allowsContentJavaScript ? 3 : 1)
             if let saved { n.word(saved.number) }
             Pages.tell(n)
             if let saved { navigationDelegate?.webView(self, navigationAction: a, didBecome: saved) }
         }
-        guard let d = navigationDelegate else { return say(isFile ? .download : .allow) }
-        let owed = Owed<(WKNavigationActionPolicy, WKWebpagePreferences)>("webView:decidePolicyForNavigationAction:decisionHandler:", d) { say($0.0) }
-        d.webView(self, decidePolicyFor: a, preferences: configuration.defaultWebpagePreferences) { p, c in owed.say((p, c)) }
+        let usual = configuration.defaultWebpagePreferences.copied
+        guard let d = navigationDelegate else { return say(isFile ? .download : .allow, usual) }
+        let owed = Owed<(WKNavigationActionPolicy, WKWebpagePreferences)>("webView:decidePolicyForNavigationAction:decisionHandler:", d) { say($0.0, $0.1) }
+        d.webView(self, decidePolicyFor: a, preferences: usual) { p, c in owed.say((p, c)) }
     }
     private func shows(_ r: inout Reader) {
         let question = r.word(), frame = r.word(), (answer, _) = r.answer(), can = r.flag()
@@ -513,7 +543,6 @@ struct Stand {
 
     // MARK: What isn't there yet
 
-    open var interactionState: Any? { get { unready("what a page was at") } set { unready("what a page was at") as Void } }
     open func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data { unready("the PDF of a web page") }
     open func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor (Result<Data, any Error>) -> Void) { unready("the PDF of a web page") as Void }
     open func closeAllMediaPresentations(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }

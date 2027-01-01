@@ -94,7 +94,7 @@ import Native
 }
 
 enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses, saved }
-enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
+enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
 
 struct Note {
     private(set) var bytes: [UInt8]
@@ -110,6 +110,7 @@ struct Note {
     mutating func long(_ x: CGFloat) { real(x / zoom) }
     mutating func data(_ x: [UInt8]) { word(UInt32(x.count)); bytes.append(contentsOf: x) }
     mutating func adds(_ n: Note) { bytes.append(contentsOf: n.bytes) }
+    mutating func adds(bytes b: [UInt8]) { bytes.append(contentsOf: b) }
     mutating func text(_ x: String) { data(Array(x.utf8)) }
     mutating func fields(_ all: [(String, String)]) { word(UInt32(all.count)); for (k, v) in all { text(k); text(v) } }
 
@@ -140,6 +141,7 @@ struct Reader {
     var zoom: CGFloat = 1
     init(_ bytes: [UInt8]) { self.bytes = bytes }
     var isOver: Bool { at >= bytes.count }
+    mutating func rest() -> [UInt8] { defer { at = bytes.count }; return Array(bytes[at...]) }
     mutating func byte() -> UInt8 { at += 1; return bytes[at - 1] }
     mutating func flag() -> Bool { byte() != 0 }
     mutating func word() -> UInt32 { at += 4; return UInt32(bytes[at - 4]) | UInt32(bytes[at - 3]) << 8 | UInt32(bytes[at - 2]) << 16 | UInt32(bytes[at - 1]) << 24 }

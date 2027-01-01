@@ -3,6 +3,7 @@ import jsvm
 import net::url
 import std
 import std::ascii
+import std::math
 import std::mem
 import web
 
@@ -19,6 +20,8 @@ struct Said implements std::Equality {
     scale: f64 = 0,
     least: f64 = 0,
     most: f64 = 0,
+    // `theme-color` as RGBA, 0 for none
+    theme: u32 = 0,
 }
 
 // A note that speaks of pictures, which go along with it.
@@ -185,6 +188,8 @@ fn (v: mut View)->obey(word: own List<u8>) {
         }
         APP_RELOADS => v->reload(mut r)
         APP_STOPS => v.tab->stop()
+        APP_KEEPS => v->keep_places(r->word())
+        APP_RECALLS => v->recall(mut r)
         APP_RUNS => v->run(mut r)
         APP_SCRIPTS => v->take_scripts(mut r)
         APP_LISTENS => v->take_listeners(mut r)
@@ -483,6 +488,7 @@ fn (v: mut View)->tell_state() {
         title: own title,
         can_go_back: v.tab.page.stride_of(-1) != null,
         can_go_forward: v.tab.page.stride_of(1) != null,
+        theme: rgba(v.tab.page->theme_color()),
         ..
     }
     let is_laid: bool = v.tab.page.window_size().width > 0 && !v.is_closed
@@ -520,7 +526,19 @@ fn (v: mut View)->tell_state() {
     note->text(v.said.title)
     note->flag(v.said.can_go_back)
     note->flag(v.said.can_go_forward)
+    note->word(v.said.theme)
     v.say(note)
+}
+
+fn rgba(color: ?gfx::Color) u32 {
+    if color == null {
+        return 0
+    }
+    var out: u32 = 0
+    for part in [color.r, color.g, color.b, color.a] {
+        out = (out << 8) | u32(math::round(math::clamp(part, 0.0, 1.0) * 255.0))
+    }
+    return out
 }
 
 // Where the page has been and could go again, when that has changed.

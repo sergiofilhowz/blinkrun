@@ -268,12 +268,14 @@ fn (e: Engine).tell_action(question: u32, view: u32, request: web::FetchRequest,
 const SAYS_YES: u8 = 1
 // It becomes a file, and its number comes next.
 const SAYS_SAVE: u8 = 2
+// Yes, and the document that comes runs no scripts of its own.
+const SAYS_SILENTLY: u8 = 3
 
 // What the app has decided.
 fn (e: mut Engine)->decide(r: mut Reader) {
     let question: ?Question = e.questions->remove(r->word())
     let word: u8 = r->byte()
-    let is_yes: bool = word == SAYS_YES
+    let is_yes: bool = word == SAYS_YES || word == SAYS_SILENTLY
     var number: u32 = 0
     if word == SAYS_SAVE {
         number = r->word()
@@ -286,7 +288,7 @@ fn (e: mut Engine)->decide(r: mut Reader) {
             if number != 0 {
                 e->save_action(question.store, question.id, number)
             } else {
-                e->decide_action(question.store, question.id, is_yes)
+                e->decide_action(question.store, question.id, is_yes, word != SAYS_SILENTLY)
             }
         }
         Question.Redirect => {
@@ -332,7 +334,7 @@ const INTERRUPTED: String = "interrupted"
 // 104, and the word for what isn't a document.
 const BLOCKED: String = "blocked"
 
-fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool) {
+fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool, scripts: bool) {
     let flight: ?Flight = e.flight(store, id)
     if flight == null {
         return
@@ -351,7 +353,7 @@ fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool) {
             note->word(id)
             v.say(note)
         }
-        return v.tab->go_on(frame, id)
+        return v.tab->go_on(frame, id, scripts)
     })
     match scheme {
         "about", "data", "blob" => {
