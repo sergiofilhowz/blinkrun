@@ -1735,6 +1735,16 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         if result == 0 && implicit {
             result = w->goal_beyond(c.b, 0)
         }
+        if result == 0 && implicit {
+            // Where it goes may come to be known: `f(at: .now() + x)` with more than one `f`.
+            w.s.choices->keep_first(usize(first))
+            w.s.cons[usize(con)].done = false
+            for i in 0..<usize(call.count) {
+                w->wait_on(con, w.s.args[usize(call.first) + i].type)
+            }
+            w->wait_on(con, c.b)
+            return true
+        }
         if (
             result != 0
             && w.types.kind(result) != Kd.Var
@@ -1979,6 +1989,7 @@ enum Sk implements std::Equality {
     Give,
     Named,
     Element,
+    Agreed,
     Infer,
 }
 
@@ -2447,6 +2458,12 @@ fn (w: mut Program)->next_step() Step {
             best = Step{ kind: Sk.Bind, at: v, rank: rank }
         }
     }
+    if best.kind == Sk.Bind && best.rank == 10 {
+        let at: u32 = w->agreed_pick(best.at)
+        if at != 0xFFFFFFFF {
+            return Step{ kind: Sk.Agreed, at: at, rank: 7 }
+        }
+    }
     if best.rank == 1000 {
         for i in 0..<w.s.cons.len() {
             let c: Con = w.s.cons[i]
@@ -2458,6 +2475,70 @@ fn (w: mut Program)->next_step() Step {
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
     return best
+}
+
+// `x.map { y }.flatMapError { … }` with more than one `flatMapError`, all of which give a `Future`
+// of what `map` gives: that much is known before one of them is chosen, and where that goes may say
+// what it is of. The choice that waits, of those whose base has `v` in it.
+fn (w: mut Program)->agreed_pick(v: u32) u32 {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || c.kind != Ck.Pick || c.b == 0 || c.now || c.d - c.c > 8 {
+            continue
+        }
+        let base: u32 = w->clear(w.s.choices[usize(c.c)].base)
+        if w.types.kind(base) != Kd.Nominal || !w.occurs(v, base) {
+            continue
+        }
+        if w->agreed_result(c) != 0 {
+            return u32(i)
+        }
+    }
+    return 0xFFFFFFFF
+}
+
+// What all functions give that may still be chosen here, if that is the same; or 0.
+fn (w: mut Program)->agreed_result(c: Con) u32 {
+    var found: u32 = 0
+    for k in c.c..<c.d {
+        let one: Choice = w.s.choices[usize(k)]
+        if one.decl == 0 || one.how != HOW_PLAIN || w.decl(one.decl).kind != Dk.Function {
+            return 0
+        }
+        if !w->plausible(one, c.b - 1) {
+            continue
+        }
+        let holder: u32 = w.holder(one.decl)
+        let type: u32 = w->type_of(one.decl)
+        if holder == 0 || w.types.kind(type) != Kd.Function {
+            return 0
+        }
+        let subject: u32 = w.subject(holder)
+        if w.decl(subject).kind == Dk.Protocol {
+            return 0
+        }
+        let result: u32 = w.types.result(type)
+        let as_it: u32 = w->as_type(w->clear(one.base), subject, w.env)
+        if as_it == 0 || result == T_VOID || w.types.has(result, HAS_OPAQUE) {
+            return 0
+        }
+        var args: List<u32> = w.types.list_of(as_it).clone()
+        let g: u32 = w->generics_of(one.decl)
+        for i in args.len()..<w.generics[usize(g)].all.len() {
+            let param: u32 = w.generics[usize(g)].all[i]
+            if w.mentions_param(result, param) {
+                return 0
+            }
+            args->push(w.types->make(Kd.Param, param, []))
+        }
+        let pack: u32 = w.types->make(Kd.Pack, 0, args)
+        let gives: u32 = w->clear(w->substitute_self(result, g, pack, w.env, one.base))
+        if found != 0 && found != gives {
+            return 0
+        }
+        found = gives
+    }
+    return found
 }
 
 // Whether one of several things of a name goes to what has `v` in it: `x.it ?? y`, `it` being both
@@ -2694,6 +2775,24 @@ fn (w: mut Program)->search() bool {
             var again: Con = c
             again.now = true
             w->add(again)
+            return w->search()
+        }
+        Sk.Agreed => {
+            var c: Con = w.s.cons[usize(step.at)]
+            w->close(step.at)
+            let f: u32 = w->head(c.a)
+            let type: u32 = w->agreed_result(c)
+            c.now = true
+            w->add(c)
+            for i in 0..<w.s.cons.len() {
+                let one: Con = w.s.cons[i]
+                if one.kind == Ck.Apply && !one.done && w->head(one.a) == f {
+                    if !w->relate(type, w->head(one.b), Ck.Equal, c.node) {
+                        return false
+                    }
+                    break
+                }
+            }
             return w->search()
         }
         Sk.Infer => {
