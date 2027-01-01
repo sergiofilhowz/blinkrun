@@ -94,8 +94,7 @@ struct DatePattern {
     private static func thousandths(_ d: Date) -> Int { let t = d.timeIntervalSinceReferenceDate; return Int(((t - t.rounded(.down)) * 1000 + 1e-4).rounded(.down)) }
     /// The part of the day that an hour is in, as the language has them.
     private static func part(_ hour: Int, _ sharp: Bool, _ locale: Locale) -> String {
-        guard let rules = LocaleTables.parts.split(separator: "\n").first(where: { $0.prefix { $0 != ":" }.split(separator: " ").contains { $0 == locale.languageCode ?? "en" } }) else { return "" }
-        for r in rules.drop(while: { $0 != ":" }).dropFirst().split(separator: " ") {
+        for r in LocaleText.world("parts:" + (locale.languageCode ?? "en")) {
             let p = r.split(separator: ","), a = Int(p[1])!, b = p.count > 2 ? Int(p[2])! : a + 1
             if p.count == 2 ? hour == a && sharp && p[0] == "noon" : a < b ? hour >= a && hour < b : hour >= a || hour < b { return String(p[0]) }
         }
@@ -320,11 +319,11 @@ struct DatePattern {
         let rest = String(decoding: b[i...], as: UTF8.self)
         if rest.hasPrefix("Greenwich Mean Time") { i += 19; return (.gmt, nil) }
         if rest.hasPrefix("Coordinated Universal Time") { i += 26; return (.gmt, nil) }
-        for line in LocaleTables.metas.split(separator: "\n") {
-            let meta = line.prefix { $0 != "=" }
+        for line in LocaleText.world("metas") {
+            let meta = line.prefix { $0 != "~" }
             guard let names = locale.held.find("z" + meta) else { continue }
             for (k, n) in names.enumerated() where which.contains(k) && !n.isEmpty && rest.hasPrefix(n) {
-                guard let place = line.drop(while: { $0 != "=" }).dropFirst().split(separator: "|").first, let t = TimeZone(identifier: String(place)) else { continue }
+                guard let place = line.drop(while: { $0 != "~" }).dropFirst().split(separator: ",").first, let t = TimeZone(identifier: String(place)) else { continue }
                 i += n.utf8.count
                 return (t, k % 3 == 0 ? nil : k % 3 == 2)
             }

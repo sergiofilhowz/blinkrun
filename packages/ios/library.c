@@ -923,8 +923,8 @@ static const uint8_t lib_Foundation_Locale_swift[] = {
 static const uint8_t lib_Foundation_LocaleNames_swift[] = {
 #embed "../../ios/lib/Foundation/LocaleNames.swift"
 };
-static const uint8_t lib_Foundation_LocaleTables_swift[] = {
-#embed "../../ios/lib/Foundation/LocaleTables.swift"
+static const uint8_t lib_Foundation_LocaleText_swift[] = {
+#embed "../../ios/lib/Foundation/LocaleText.swift"
 };
 static const uint8_t lib_Foundation_Markdown_swift[] = {
 #embed "../../ios/lib/Foundation/Markdown.swift"
@@ -2097,7 +2097,7 @@ static const struct {
     {"lib/Foundation/Loading.swift", lib_Foundation_Loading_swift, sizeof lib_Foundation_Loading_swift},
     {"lib/Foundation/Locale.swift", lib_Foundation_Locale_swift, sizeof lib_Foundation_Locale_swift},
     {"lib/Foundation/LocaleNames.swift", lib_Foundation_LocaleNames_swift, sizeof lib_Foundation_LocaleNames_swift},
-    {"lib/Foundation/LocaleTables.swift", lib_Foundation_LocaleTables_swift, sizeof lib_Foundation_LocaleTables_swift},
+    {"lib/Foundation/LocaleText.swift", lib_Foundation_LocaleText_swift, sizeof lib_Foundation_LocaleText_swift},
     {"lib/Foundation/Markdown.swift", lib_Foundation_Markdown_swift, sizeof lib_Foundation_Markdown_swift},
     {"lib/Foundation/Measurement.swift", lib_Foundation_Measurement_swift, sizeof lib_Foundation_Measurement_swift},
     {"lib/Foundation/NSAttributedString.swift", lib_Foundation_NSAttributedString_swift, sizeof lib_Foundation_NSAttributedString_swift},

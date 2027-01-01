@@ -496,6 +496,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.collate", raw::at8(collate))
     r->name("rt.breaks", raw::at5(breaks))
     r->name("rt.zone", raw::at5(zone_of))
+    r->name("rt.language", raw::at5(language_of))
     r->name("rt.static_bytes", raw::at2(static_bytes))
     r->name("rt.hash_bytes", raw::at2(hash_bytes))
     r->name("rt.text_of_int", raw::at2(text_of_int))

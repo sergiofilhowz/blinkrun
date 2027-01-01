@@ -1,0 +1,429 @@
+"""Writes data/locales.bin: what is said and how in every language that Unicode's CLDR has, from ICU's data (Unicode License v3).
+
+    python3 tools/locale_table.py <folder of icu4c-*-data.zip, unpacked> <CLDR's likelySubtags.xml> data/locales.bin
+
+What a language says is lines of `key=value|value`, in parts that are read each on its own. A place that says something another way has only those lines."""
+import collections, copy, datetime, functools, multiprocessing, os, re, sys
+import compression.zstd as zstd
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import icu
+
+PARTS = 'core relative units languages regions money zones calendars intervals words people'.split()
+KINDS = dict(core='locales', relative='locales', units='unit', languages='lang', regions='region', money='curr', zones='zone', calendars='locales', intervals='locales', words='rbnf', people='locales')
+CASES = 'zero one two few many other'.split()
+WIDTHS = dict(w='wide', a='abbreviated', n='narrow', s='short')
+CALENDARS = 'generic buddhist chinese coptic dangi ethiopic ethiopic-amete-alem hebrew indian islamic japanese persian roc'.split()
+# The units that Foundation has no name for are of no use to anybody here.
+SKIPPED = 'jp koku kosaji osaji sai shaku bu-jp cho cun chi zhang li jo-jp ken ri-jp rin sun fun to-jp se-jp light-speed night'.split()
+
+data = icu.Data(sys.argv[1])
+chain = data.chain
+
+
+def found(name, path, kind): return data.found(name, path, kind)
+
+
+def fill(t, up):
+    for k, v in (up if isinstance(up, dict) else {}).items():
+        if k not in t: t[k] = copy.deepcopy(v)
+        elif isinstance(t[k], dict): fill(t[k], v)
+
+
+def get(name, path, kind='locales'):
+    """What is at a path, and in it what only a parent has."""
+    t = found(name, path, kind)
+    if isinstance(t, dict):
+        t = copy.deepcopy(t)
+        for n in chain(name)[1:]: fill(t, found(n, path, kind))
+    return None if t == '∅∅∅' else t
+
+
+def clean(t): return {k: v for k, v in (t or {}).items() if v != '∅∅∅'} if isinstance(t, dict) else {}
+
+
+def plural(t, between='|'):
+    """Each form with its case, or the text alone when all are the same."""
+    if isinstance(t, str): return t
+    t = {k: v for k, v in (t or {}).items() if k in CASES}
+    if len(set(t.values())) == 1: return list(t.values())[0]
+    return between.join(k + '~' + v for k, v in t.items())
+
+
+KEYED = 'aliases parents likely weeks cycles hours zones metas formers sole places money digits ciphers calendars measures'.split()
+
+
+class Lines(dict):
+    def put(self, k, v):
+        """Names with what they stand for are found by halves, so they have to be by the order of their bytes."""
+        if k in KEYED or k[0] in 'rB' or k[:2] in ('Nl', 'Nr', 'Ns', 'Nt', 'Nk', 'Nv', 'zc'): v = sorted(v, key=lambda x: x.split('~')[0].encode())
+        # A bar that is said stands as U+001E.
+        v = ['' if x is None or x == '∅∅∅' else x.replace('|', '\x1e') for x in v or []]
+        assert not any('\n' in x for x in v), (k, v)
+        if any(v): self[k] = '|'.join(v)
+
+
+def get_own(n, path):
+    t = data.own(n)
+    for k in path: t = t.get(k) if isinstance(t, dict) else None
+    return t
+
+
+def core(n, out):
+    own = get(n, ['NumberElements', 'default']) or 'latn'
+    out.put('nu', [own, get(n, ['NumberElements', 'native']) or own])
+    for s in dict.fromkeys(('latn', own)):
+        # Another way to write digits has what it lacks from ours.
+        e = lambda *k: get(n, ['NumberElements', s, *k]) or get(n, ['NumberElements', 'latn', *k])
+        sym, pat = e('symbols'), e('patterns')
+        # Who says nothing of how money stands in books has it there as everywhere.
+        if not any(get_own(x, ['NumberElements', s, 'patterns', 'accountingFormat']) for x in chain(n)[:-1]): pat = pat | {'accountingFormat': pat.get('currencyFormat')}
+        if s != 'latn': fill(sym, get(n, ['NumberElements', 'latn', 'symbols'])); fill(pat, get(n, ['NumberElements', 'latn', 'patterns']))
+        v = [sym.get(k) for k in ('decimal', 'group', 'percentSign', 'plusSign', 'minusSign', 'exponential', 'infinity', 'nan')]
+        v += [str(get(n, ['NumberElements', 'minimumGroupingDigits']) or '1')] + [pat.get(k) for k in ('decimalFormat', 'percentFormat', 'currencyFormat', 'accountingFormat')]
+        if sym.get('currencyDecimal') or sym.get('currencyGroup'): v += [sym.get('currencyDecimal') or sym['decimal'], sym.get('currencyGroup') or sym['group']]
+        tail = '' if s == 'latn' else ':' + s
+        out.put('n' + tail, v)
+        out.put('nx' + tail, [sym.get('perMille'), sym.get('superscriptingExponent'), pat.get('scientificFormat'), pat.get('currencyFormat%alphaNextToNumber')])
+        for k, b, f in ('ks', 'patternsShort', 'decimalFormat'), ('kl', 'patternsLong', 'decimalFormat'), ('kc', 'patternsShort', 'currencyFormat'):
+            t = e(b, f) or {}
+            forms = [plural(t.get('1' + '0' * i), ';') for i in range(3, 20)]
+            while forms and not forms[-1]: forms.pop()
+            out.put(k + tail, forms)
+    names(n, 'gregorian', '', out)
+    g = ['calendar', 'gregorian']
+    for w in 'wan':
+        every = {k: v for k, v in clean(get(n, g + ['dayPeriod', 'format', WIDTHS[w]])).items() if k not in ('am', 'pm', 'midnight')}
+        out.put('B' + w, [k + '~' + v for k, v in every.items()])
+    if (get(n, ['contextTransforms', 'relative']) or [0])[0] == 1: out.put('cap', ['1'])
+    out.put('aw', get(n, g + ['AmPmMarkers'])); out.put('an', get(n, g + ['AmPmMarkersNarrow']))
+    out.put('A', append(n, 'gregorian'))
+    for t, name in ('a', 'standard'), ('o', 'or'), ('u', 'unit'):
+        for w, e in ('w', ''), ('s', '-short'), ('n', '-narrow'): out.put('l' + t + w, [get(n, ['listPattern', name + e, k]) for k in ('2', 'start', 'middle', 'end')])
+    out.put('q', [get(n, ['delimiters', k]) for k in ('quotationStart', 'quotationEnd', 'alternateQuotationStart', 'alternateQuotationEnd')])
+
+
+def append(n, calendar):
+    return [get(n, ['calendar', calendar, 'appendItems', k]) for k in ('Era', 'Year', 'Quarter', 'Month', 'Week', 'Day-Of-Week', 'Day', 'Hour', 'Minute', 'Second', 'Timezone')] \
+        + [get(n, ['fields', k, 'dn']) for k in ('era', 'year', 'quarter', 'month', 'week', 'weekday', 'day', 'hour', 'minute', 'second', 'zone')]
+
+
+def names(n, calendar, tail, out):
+    """What a calendar calls its months, days and eras, and how it writes dates."""
+    g = ['calendar', calendar]
+    for short, name, alone in ('M', 'monthNames', 'L'), ('E', 'dayNames', 'c'), ('Q', 'quarters', 'q'):
+        for w in WIDTHS:
+            if w == 's' and short != 'E': continue
+            f, a = get(n, g + [name, 'format', WIDTHS[w]]), get(n, g + [name, 'stand-alone', WIDTHS[w]])
+            # A month that is there twice, in a leap year, and what such a year's seventh is called.
+            f, a = ([x for x in v] if isinstance(v, list) else [] for v in (f, a))
+            out.put(tail + short + w, f)
+            if a != f: out.put(tail + alone + w, a)
+    for w in 'wan':
+        eras = get(n, g + ['eras', WIDTHS[w]])
+        if isinstance(eras, dict): eras = [eras.get(str(i)) for i in range(1 + max([int(k) for k in eras if k.isdigit()] or [-1]))]
+        out.put(tail + 'G' + w, eras)
+    out.put(tail + 'D', [x if isinstance(x, str) else x[0] for x in get(n, g + ['DateTimePatterns']) or []]); out.put(tail + 'Dt', get(n, g + ['DateTimePatterns%atTime']))
+    all = clean(get(n, g + ['availableFormats']))
+    out.put(tail + 'S', [k + '~' + (f if isinstance(f, str) else f.get('other', '')) for k, f in sorted(all.items()) if f])
+
+
+def relative(n, out):
+    for u in 'year quarter month week day hour minute second sun mon tue wed thu fri sat'.split():
+        for w, e in ('w', ''), ('s', '-short'), ('n', '-narrow'):
+            # A width that lacks something takes it from the wider one before it comes to be in no language.
+            f = {}
+            for ways in chain(n)[:-1], ['root']:
+                for x in {'-narrow': ('-narrow', '-short', ''), '-short': ('-short', ''), '': ('',)}[e]:
+                    for up in ways: fill(f, found(up, ['fields', u + x], 'locales'))
+            rel, time = clean(f.get('relative')), f.get('relativeTime', {})
+            out.put('r' + w + u, [k + '~' + v for k, v in sorted(rel.items())] + ['+' + k + '~' + v for k, v in clean(time.get('future')).items()] + ['-' + k + '~' + v for k, v in clean(time.get('past')).items()])
+
+
+@functools.cache
+def all_units():
+    t = found('root', ['unitsShort'], 'unit')
+    return [(g, u) for g in t if g not in ('compound', 'coordinate') for u in t[g] if not any(u == s or u.endswith('-' + s) for s in SKIPPED)]
+
+
+def units(n, out):
+    for group, u in all_units():
+        for w, e in ('w', ('', 'Short')), ('s', ('Short',)), ('n', ('Narrow', 'Short')):
+            f, more = {}, {}
+            for ways in chain(n)[:-1], ['root']:
+                for x in e:
+                    for up in ways:
+                        t = found(up, ['units' + x, group, u], 'unit') or {}
+                        if 'other' not in f: fill(f, {k: v for k, v in t.items() if k in CASES})
+                        fill(more, {k: v for k, v in t.items() if k in ('dnam', 'per')})
+            out.put('u' + w + u, plural(f).split('|') + [k + '~' + more[k] for k in ('dnam', 'per') if more.get(k)])
+    for w, e in ('w', ''), ('s', 'Short'), ('n', 'Narrow'):
+        t = get(n, ['units' + e, 'compound'], 'unit') or get(n, ['unitsShort', 'compound'], 'unit') or {}
+        out.put('u' + w + '*', [t.get('per') if isinstance(t.get('per'), str) else None, t.get('times') if isinstance(t.get('times'), str) else None])
+    t = get(n, ['durationUnits'], 'unit') or {}
+    out.put('ud', [t.get(k) for k in ('hm', 'hms', 'ms')])
+
+
+def languages(n, out):
+    for key, name in ('Nl', 'Languages'), ('Nlm', 'Languages%menu'), ('Nlv', 'Languages%variant'), ('Ns', 'Scripts'), ('Nsa', 'Scripts%stand-alone'), ('Nv', 'Variants'), ('Nk', 'Keys'):
+        t = clean(get(n, [name], 'lang'))
+        if key == 'Nv': t = {k: v for k, v in t.items() if k == 'POSIX'}
+        out.put(key, [k + '~' + v for k, v in sorted(t.items()) if isinstance(v, str)])
+    for k, v in clean(get(n, ['Types'], 'lang')).items():
+        if k in ('calendar', 'collation', 'numbers', 'hc', 'cf', 'ms', 'lb'): out.put('Nt' + k, [a + '~' + b for a, b in sorted(clean(v).items())])
+    out.put('Np', [get(n, ['localeDisplayPattern', k], 'lang') for k in ('pattern', 'separator', 'keyTypePattern')])
+
+
+def regions(n, out):
+    for key, name in ('Nr', 'Countries'), ('Nrs', 'Countries%short'), ('Nrv', 'Countries%variant'): out.put(key, [k + '~' + v for k, v in sorted(clean(get(n, [name], 'region')).items())])
+
+
+def money(n, out):
+    narrow, many = clean(get(n, ['Currencies%narrow'], 'curr')), get(n, ['CurrencyPlurals'], 'curr') or {}
+    for c, one in sorted((get(n, ['Currencies'], 'curr') or {}).items()): out.put('c' + c, [one[0], narrow.get(c), one[1], plural(many.get(c), ';')])
+    out.put('cp', plural(get(n, ['CurrencyUnitPatterns'], 'curr')).split('|'))
+
+
+def zones(n, out):
+    t = get(n, ['zoneStrings'], 'zone')
+    out.put('z', [t.get('gmtFormat'), t.get('gmtZeroFormat') or 'GMT', t.get('hourFormat'), t.get('regionFormat'), t.get('regionFormatStandard'), t.get('regionFormatDaylight'), t.get('fallbackFormat')])
+    cities, own = [], []
+    for k, v in sorted(t.items()):
+        if not isinstance(v, dict): continue
+        said = [v.get(x) for x in ('lg', 'ls', 'ld', 'sg', 'ss', 'sd')]
+        if k.startswith('meta:'): out.put('z' + k[5:], said)
+        elif any(said): out.put('z/' + k.replace(':', '/'), said)
+        if not k.startswith('meta:') and v.get('ec'): cities.append(k.replace(':', '/') + '~' + v['ec'])
+    out.put('zc', cities)
+
+
+def calendars(n, out):
+    for c in CALENDARS:
+        mine = Lines(); names(n, c, '', mine)
+        t = lambda *k: get(n, ['calendar', c, *k])
+        if c == 'generic': mine.put('A', append(n, 'generic'))
+        if c in ('chinese', 'dangi'):
+            mine.put('leap', [(t('monthPatterns', a, b) or {}).get('leap') for a, b in (('format', 'wide'), ('format', 'abbreviated'), ('format', 'narrow'), ('numeric', 'all'))])
+            for k in 'years', 'zodiacs', 'solarTerms', 'dayParts': mine.put('cycle' + k, t('cyclicNameSets', k, 'format', 'abbreviated'))
+        # What all calendars have alike is said once, and what is as in the usual one isn't said.
+        for k, v in mine.items():
+            usual = out.get('ygeneric:' + k) if c != 'generic' else None
+            if v == usual or k[0] in 'EcQqML' and v == said(n).get(k): continue
+            out['y' + c + ':' + k] = v
+
+
+@functools.cache
+def said(n):
+    out = Lines(); names(n, 'gregorian', '', out); return out
+
+
+def intervals(n, out):
+    for c in 'gregorian', 'generic':
+        t, tail = clean(get(n, ['calendar', c, 'intervalFormats'])), 'i' if c == 'gregorian' else 'ig'
+        for k, v in sorted(t.items()):
+            if k == 'fallback': out.put(tail + '*', [v])
+            elif isinstance(v, dict): out.put(tail + ':' + k, [a + '~' + b for a, b in sorted(clean(v).items())])
+
+
+def words(n, out):
+    """How numbers are spelled: a rule each, as ICU writes them."""
+    for k, name in ('ws', 'SpelloutRules'), ('wo', 'OrdinalRules'), ('wn', 'NumberingSystemRules'):
+        t = get(n, ['RBNFRules', name], 'rbnf')
+        if t: assert not any('\n' in x or '\x1f' in x for x in t); out[k] = '\x1f'.join(t)
+
+
+def people(n, out):
+    t = get(n, ['personNames']) or {}
+    order = t.get('nameOrderLocales', {})
+    out.put('pn', [t.get('foreignSpaceReplacement'), t.get('nativeSpaceReplacement'), t.get('initialPattern', {}).get('initial'), t.get('initialPattern', {}).get('initialSequence')])
+    for k, v in order.items(): out.put('po' + k, v if isinstance(v, list) else [v])
+    for k, v in sorted(t.get('namePattern', {}).items()): out.put('pp' + k, v if isinstance(v, list) else [v])
+
+
+def says(n, part):
+    """Whether a file has anything there but where it takes from."""
+    own = data.own(n, KINDS[part]) or {}
+    return any(not k.startswith('%%') and k != 'Version' for k in own)
+
+
+@functools.cache
+def lines(n, part):
+    """All that is so in a place, and nothing that its parent says too."""
+    up = chain(n)[1] if n != 'root' else None
+    if up and not says(n, part): return {}
+    # What the parent has and the place hasn't is there as nothing.
+    own, its = whole(n, part), whole(up, part) if up else {}
+    return {k: v for k, v in own.items() if its.get(k) != v} | {k: '' for k in its if k not in own}
+
+
+@functools.cache
+def whole(n, part):
+    if n != 'root' and not says(n, part): return whole(chain(n)[1], part)
+    out = Lines(); globals()[part](n, out)
+    patch(n, part, out)
+    return out
+
+
+names_all = [n for n in data.installed if '%%ALIAS' not in data.own(n)]
+
+
+def world():
+    """What is so whatever is spoken: where weeks begin, which money is whose, when a number is one or many."""
+    out, sup, misc = Lines(), data.own('supplementalData', 'misc'), lambda n: data.own(n, 'misc')
+    out.put('version', [sup['cldrVersion']])
+    out.put('names', names_all)
+    out.put('aliases', [n + '~' + data.own(n)['%%ALIAS'] for n in data.installed if '%%ALIAS' in data.own(n)])
+    # Of those whose parent isn't what is before their last `_`.
+    out.put('parents', [n + '~' + chain(n)[1] for n in names_all if n != 'root' and chain(n)[1] != (n.rsplit('_', 1)[0] if '_' in n else 'root')])
+    # The first day, how many days the first week has, when the weekend starts and ends. The world's goes first.
+    week = sup['weekData']; base = week['001']; of = lambda v: f'{v[0]},{v[1]},{v[2]},{v[4]}'
+    # As Apple's has it.
+    week = week | {'CN': [1] + week.get('CN', base)[1:]}
+    out.put('weeks', ['001~' + of(base)] + [r + '~' + of(v) for r, v in week.items() if r != '001' and of(v) != of(base)])
+    # Where a day has twice twelve hours, and the languages that do otherwise there.
+    hours = {r: v for r, v in sup['timeData'].items() if isinstance(v, dict) and 'preferred' in v}
+    out.put('twelve', sorted(r for r, v in hours.items() if v['preferred'] in ('h', 'hb', 'hB') and '_' not in r))
+    out.put('cycles', sorted(r + '~' + ('12' if 'h' in v['preferred'] else '24') for r, v in hours.items() if '_' in r))
+    out.put('hours', sorted(r + '~' + v['preferred'] + ',' + (v['allowed'] if isinstance(v['allowed'], str) else ' '.join(v['allowed'])) for r, v in hours.items()))
+    out.put('likely', sorted('~'.join(x) for x in re.findall(r'<likelySubtag from="(\w+)" to="(\w+)"/>', open(sys.argv[2], encoding='utf-8').read())))
+    meta = misc('metaZones'); by, then = {}, {}
+    for z, all in meta['metazoneInfo'].items():
+        z, all = z.replace(':', '/'), [x if len(x) == 3 else x + ['', '9999-12-31 23:59'] for x in all]
+        if all[-1][2][0] == '9': by.setdefault(all[-1][0], []).append(z)
+        # What each went by before that, since 1970, and until which minute.
+        old = [m + '<' + str(int(datetime.datetime.strptime(end, '%Y-%m-%d %H:%M').replace(tzinfo=datetime.timezone.utc).timestamp()) // 60) for m, _, end in all if end[0] != '9']
+        if old: then[z] = ','.join(old)
+    # What CLDR calls a zone that has other names too: often the one it had first. Those of the old rules of the United States are themselves.
+    out.put('zones', [k.replace(':', '/') + '~' + v.replace(':', '/') for k, v in misc('timezoneTypes')['typeAlias']['timezone'].items() if not re.match('[A-Z]{3}[0-9]', k)])
+    out.put('metas', [m + '~' + ','.join(sorted(z)) for m, z in sorted(by.items())])
+    out.put('formers', [z + '~' + v for z, v in sorted(then.items())])
+    # Which zone of them a place has: what it is called by is another's name elsewhere.
+    out.put('meant', sorted(m + '~' + r + '~' + z.replace(':', '/') for m, all in meta['mapTimezones'].items() for r, z in all.items() if r != '001'))
+    info, only = misc('zoneinfo64'), {}
+    for n, r, z in zip(info['Names'], info['Regions'], info['Zones']):
+        if r != '001' and isinstance(z, dict): only.setdefault(r, []).append(n)
+    # The countries that go by one zone, which has their name.
+    out.put('sole', [f'{z}~{r}' for r, z in sorted(({r: v[0] for r, v in only.items() if len(v) == 1} | {r: z.replace(':', '/') for r, z in meta['primaryZones'].items()}).items())])
+    # The parts of the day: `noon,12` is that hour alone and `night1,21,6` from one to the other.
+    days, sets = misc('dayPeriods'), {}
+    hour = lambda x: int((x[0] if isinstance(x, list) else x).split(':')[0])
+    for l, k in days['locales'].items(): sets.setdefault(k, []).append(l)
+    for k, ls in sets.items():
+        v = sorted((p + ',' + str(hour(r['at'])) if 'at' in r else p + ',' + str(hour(r['from'])) + ',' + str(hour(r['before'])) for p, r in days['rules'][k].items() if p != 'midnight'), key=lambda s: s.count(','))
+        for l in ls: out.put('parts:' + l, v)
+    # Which money is where, and how many digits it has after the point, and what it is rounded to, when that isn't two and none; then the same for cash.
+    coins = data.own('supplementalData', 'curr'); regions = {}
+    for r, all in coins['CurrencyMap'].items():
+        now = [c for c in all if isinstance(c, dict) and 'to' not in c and c.get('tender', 'true') != 'false']
+        if now: regions.setdefault(now[0]['id'], []).append(r)
+    out.put('money', [c + '~' + ','.join(sorted(r)) for c, r in sorted(regions.items())])
+    out.put('places', [c + '~' + ','.join(map(str, v)) for c, v in sorted(coins['CurrencyMeta'].items()) if c != 'DEFAULT'])
+    counts = misc('plurals')
+    for key, which in ('p', 'locales'), ('o', 'locales_ordinals'):
+        for l, k in sorted(counts[which].items()):
+            rules = [c + '~' + rule.split('@')[0].strip() for c, rule in counts['rules'][k].items() if c != 'other'] if k else []
+            out.put(key + ':' + l, rules or ['other~'])
+    ranges = misc('pluralRanges')
+    for l, k in sorted(ranges['locales'].items()): out.put('pr:' + l, [','.join(r) for r in ranges['rules'][k]])
+    out.put('digits', [k + '~' + v['desc'] for k, v in misc('numberingSystems')['numberingSystems'].items() if not v['algorithmic'] and v['radix'] == 10])
+    out.put('ciphers', [k + '~' + v['desc'] for k, v in misc('numberingSystems')['numberingSystems'].items() if v['algorithmic']])
+    out.put('calendars', [r + '~' + ','.join(v if isinstance(v, list) else [v]) for r, v in sup['calendarPreferenceData'].items()])
+    # 0 metric, 1 of the United States, 2 British; then that of heat.
+    out.put('measures', [r + '~' + str(v.get('MeasurementSystem', 0)) + ',' + str(v.get('MeasurementSystemCategory', {}).get('temperature', v.get('MeasurementSystem', 0) % 2)) for r, v in sup['measurementData'].items() if 'MeasurementSystem' in v or 'MeasurementSystemCategory' in v])
+    for q, uses in misc('units')['unitPreferenceData'].items():
+        for u, places in uses.items():
+            out.put(f'use:{q}:{u}', [r + '~' + ';'.join(x['unit'] + ('>' + str(x['geq']) if 'geq' in x else '') + ('^' + x['skeleton'] if 'skeleton' in x else '') for x in v) for r, v in places.items()])
+    out.put('surnames', sup['personNamesDefaults']['nameOrderLocalesDefault']['surnameFirst'])
+    out.put('countries', [','.join(x) for x in sup['codeMappings']])
+    alias = misc('metadata')['alias']['language']
+    out.put('threes', [v['replacement'] + '~' + k for k, v in alias.items() if v['reason'] == 'overlong' and len(k) == 3 and len(v['replacement']) == 2])
+    out.put('eras', [k + '~' + ','.join(map(str, v['start'])) for k, v in sorted(sup['calendarData']['japanese']['eras'].items(), key=lambda x: int(x[0])) if 'start' in v])
+    return out
+
+
+def patch(n, part, out):
+    """What Apple's says otherwise, as it was measured on a simulator of iOS 27."""
+    l = n.split('_')[0]
+    def swap(keys, *pairs):
+        for k in keys.split():
+            for a, b in pairs:
+                if k in out: out[k] = out[k].replace(a, b)
+    def item(k, i, v):
+        if k in out: x = out[k].split('|'); x[i] = v(x[i]) if callable(v) else v; out[k] = '|'.join(x)
+    def named(k, **names):
+        if k in out: out[k] = '|'.join(x.split('~')[0] + '~' + names.get(x.split('~')[0], x.split('~', 1)[1]) for x in out[k].split('|'))
+    if part == 'core':
+        # A date of middling length and a time are joined as long ones are.
+        if l in ('en', 'fr'): item('Dt', 2, out['Dt'].split('|')[1])
+        if l == 'en': swap('Ma La', ('Sept', 'Sep'))
+        if l == 'pl': out['Dt'] = "|".join(["{1} 'o' {0}"] * 3 + ['{1}, {0}'])
+        if n == 'en_CA': out['aw'] = 'AM|PM'
+        if l == 'sv': out['S'] += '|MMMM~MMMM'; out['Dt'] = '{1} {0}|{1} {0}|{1} {0}|{1} {0}'; item('D', 0, "'kl'. HH:mm:ss zzzz"); swap('S', ('~LLLL', '~MMMM'))
+        if l == 'de': out['S'] = re.sub(r'(?<!E)E, ', 'E ', out['S']) + '|MMMMEEEEd~EEEE, d. MMMM'; out['cap'] = '1'
+        if l in ('ja', 'zh'): swap('D S', ('日E', '日 E')); swap('S', ('~H:mm (E)', '~E H:mm'), ('~EHH:mm', '~E HH:mm'))
+        if l == 'zh' and '_Hant' not in n:
+            swap('S', ('|hm~ah:mm|', '|hm~Bh:mm|'), ('|h~ah时', '|h~Bh时')); out['las'] = out['lan'] = out['law']
+            out['Da'] = out['D'].replace('zzzz HH', 'zzzzHH').replace('z HH', 'zHH') # by a DateFormatter's styles alone
+        if l == 'ko': item('D', 7, 'y. M. d.')
+        if l == 'nl': swap('S', (' a|', '\u202fa|'))
+        if l == 'ru': item('Ma', 2, 'марта'); out['Ea'] = out['ca'] = '|'.join(x.capitalize() for x in out['Ea'].split('|'))
+    if part == 'relative' and l == 'sv': swap('rwday rsday rnday', ('i dag', 'idag'), ('i går', 'igår'), ('i morgon', 'imorgon'))
+    if part == 'money' and l == 'ja': item('cJPY', 0, '¥'); item('cJPY', 1, '￥')
+    if part == 'languages':
+        if l == 'en': named('Nl', zh_Hans='Chinese, Simplified', zh_Hant='Chinese, Traditional')
+        if l == 'ja': swap('Np', ('{0} ({1})', '{0}（{1}）')); swap('Nsa', ('(', '（'), (')', '）'))
+    if part == 'regions':
+        short = dict(x.split('~', 1) for x in out.get('Nrs', '').split('|') if x)
+        named('Nr', **{k: short[k] for k in ('HK', 'MO') if k in short})
+        if l == 'en': named('Nr', CN='China mainland')
+        if l == 'pt': named('Nr', CI='Côte d’Ivoire')
+    if part == 'zones':
+        if l == 'ru': item('zIndia', 1, 'Индия, стандартное время')
+        if n in ('en', 'en_US'): out['z/Pacific/Honolulu'] = '||||HST|'
+
+
+MODELS = 'en ru es hi ar de sv zh'.split()
+
+
+def smallest(key):
+    """A part packed by what it has in common with one of the model languages, which one (0 for none), and how."""
+    (l, part), best = key, None
+    for i, m in enumerate(MODELS):
+        if l == 'en' and i or l in MODELS and i: continue
+        known = b'' if l == 'en' else BLOCKS.get((m, part), b'')
+        if i and not known: continue
+        packed = zstd.compress(BLOCKS[key], zstd_dict=zstd.ZstdDict(known, is_raw=True) if len(known) >= 8 else None, options={zstd.CompressionParameter.compression_level: 22, zstd.CompressionParameter.content_size_flag: 1, zstd.CompressionParameter.checksum_flag: 0, zstd.CompressionParameter.dict_id_flag: 0})
+        if not best or len(packed) < len(best[1]): best = (i + 1 if len(known) >= 8 else 0), packed
+    return best
+
+
+def main():
+    groups = collections.defaultdict(list)
+    for n in names_all: groups[n.split('_')[0]].append(n)
+    blocks = {('*', PARTS[0]): ('<*\n' + ''.join(f'{k}={v}\n' for k, v in sorted(world().items()))).encode()}
+    for l, all in groups.items():
+        for part in PARTS:
+            text = ''
+            for n in sorted(all):
+                own = lines(n, part)
+                if own: text += f'<{n}\n' + ''.join(f'{k}={v}\n' for k, v in sorted(own.items()))
+            if text: blocks[l if l != 'root' else '', part] = text.encode()
+    return blocks
+
+
+if __name__ == '__main__':
+    BLOCKS = main()
+    with multiprocessing.get_context('fork').Pool(4) as pool: packed = dict(zip(BLOCKS, pool.map(smallest, BLOCKS, chunksize=8)))
+    # How many languages, their names in three bytes each, and for each where its parts lie: 24 bits, and 8 for the model. A part ends where the next begins.
+    languages_all = sorted({l for l, _ in BLOCKS}); head, body = b'', b''
+    base = 4 + 3 * len(languages_all) + 4 * (len(languages_all) * len(PARTS) + 1)
+    for l in languages_all:
+        for part in PARTS:
+            model, one = packed.get((l, part), (0, b'    '))
+            # Every frame has the same first four bytes.
+            head += (base + len(body) | model << 24).to_bytes(4, 'little'); body += one[4:]
+    head += (base + len(body)).to_bytes(4, 'little')
+    all = len(languages_all).to_bytes(2, 'little') + len(PARTS).to_bytes(2, 'little') + b''.join(l.encode().ljust(3, b'\0') for l in languages_all) + head + body
+    open(sys.argv[3], 'wb').write(all)
+    for part in PARTS: print(f'{part:10} {sum(len(t) for (l, p), t in BLOCKS.items() if p == part):9} {sum(len(t[1]) - 4 for (l, p), t in packed.items() if p == part):8}')
+    print(f"what isn't of a language: {len(BLOCKS['*', PARTS[0]])} {len(packed['*', PARTS[0]][1]) - 4}")
+    print(len(names_all), 'names,', len(languages_all), 'languages,', len(all), 'bytes, the longest part', max(map(len, BLOCKS.values())))
