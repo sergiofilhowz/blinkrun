@@ -142,7 +142,8 @@ private let inherited: Set<String> = [
 private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
 @MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
     if name == "foregroundColor" || name == "foregroundStyle" {
-        // A level is one below what was said around it.
+        // A level is one below what was said around it, in an `AnyShapeStyle` too.
+        let v = v.map { one -> Any in var one = one; while let a = one as? AnyShapeStyle { one = a.own }; return one }
         e[told: "foregroundStyle"] = v[0] is ForegroundStyle || (v[0] as? HierarchicalShapeStyle)?.level == 0 && e.told["foregroundStyle"] == nil ? e.told["foregroundStyle"] : v.count == 1 ? (v[0] as? HierarchicalShapeStyle).map { [Deeper(level: $0.level, of: e.foregrounds)] } ?? (v[0] as? any ShapeStyle).map { [$0] } : v
         return
     }

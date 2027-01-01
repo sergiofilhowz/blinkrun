@@ -1247,8 +1247,14 @@ static const uint8_t modules_Charts_Measures_swift[] = {
 static const uint8_t modules_Charts_Places_swift[] = {
 #embed "../../ios/modules/Charts/Places.swift"
 };
+static const uint8_t modules_Charts_Plots_swift[] = {
+#embed "../../ios/modules/Charts/Plots.swift"
+};
 static const uint8_t modules_Charts_Plottable_swift[] = {
 #embed "../../ios/modules/Charts/Plottable.swift"
+};
+static const uint8_t modules_Charts_Proxy_swift[] = {
+#embed "../../ios/modules/Charts/Proxy.swift"
 };
 static const uint8_t modules_Charts_Scales_swift[] = {
 #embed "../../ios/modules/Charts/Scales.swift"
@@ -2244,7 +2250,9 @@ static const struct {
     {"modules/Charts/Marks.swift", modules_Charts_Marks_swift, sizeof modules_Charts_Marks_swift},
     {"modules/Charts/Measures.swift", modules_Charts_Measures_swift, sizeof modules_Charts_Measures_swift},
     {"modules/Charts/Places.swift", modules_Charts_Places_swift, sizeof modules_Charts_Places_swift},
+    {"modules/Charts/Plots.swift", modules_Charts_Plots_swift, sizeof modules_Charts_Plots_swift},
     {"modules/Charts/Plottable.swift", modules_Charts_Plottable_swift, sizeof modules_Charts_Plottable_swift},
+    {"modules/Charts/Proxy.swift", modules_Charts_Proxy_swift, sizeof modules_Charts_Proxy_swift},
     {"modules/Charts/Scales.swift", modules_Charts_Scales_swift, sizeof modules_Charts_Scales_swift},
     {"modules/Charts/Solved.swift", modules_Charts_Solved_swift, sizeof modules_Charts_Solved_swift},
     {"modules/Charts/Symbols.swift", modules_Charts_Symbols_swift, sizeof modules_Charts_Symbols_swift},

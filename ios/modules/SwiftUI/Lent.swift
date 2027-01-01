@@ -35,3 +35,8 @@ extension Marked {
         }
     }
 }
+extension GeometryProxy {
+    /// A rectangle of it, as another view can ask for it.
+    @_spi(Modules) public func _anchor(_ r: CGRect) -> Anchor<CGRect> { let own = own; return Anchor(source: .rect(r), spot: own, at: MainActor.assumeIsolated { own.box?.frame(in: .global) } ?? r) }
+}
+extension Text { @_spi(Modules) @MainActor public func _said(_ e: EnvironmentValues) -> String { attributed(e).string } }

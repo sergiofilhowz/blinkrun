@@ -61,3 +61,10 @@ extension ChartSymbolShape where Self == BasicChartSymbolShape {
 }
 /// What stands for a point: a form that is filled, or any view.
 enum Sign { case shape(any ChartSymbolShape), view(AnyView) }
+/// A sign of whatever kind a scale has for a value.
+public struct _AnySymbol: ChartSymbolShape {
+    let own: any ChartSymbolShape
+    nonisolated init(_ s: any ChartSymbolShape) { own = s }
+    public var perceptualUnitRect: CGRect { own.perceptualUnitRect }
+    public nonisolated func path(in r: CGRect) -> Path { own.path(in: r) }
+}

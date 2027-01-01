@@ -91,6 +91,8 @@ struct One {
 /// The marks of a chart, one after the other.
 @MainActor final class Collector {
     private(set) var marks: [One] = [], notes: [Note] = []
+    /// Functions, and before which mark each is. They go over the domain that the others give.
+    var curves: [(own: Curve, look: Look, at: Int)] = []
     private var ids = 0
     func count() -> Int { ids += 1; return ids }
     func walk(_ c: any ChartContent, _ look: Look) {
@@ -100,6 +102,11 @@ struct One {
     }
     func add(_ one: One, _ look: Look) { var one = one; one.look = look; marks.append(one) }
     func note(_ n: Note) { notes.append(n) }
+    /// Marks between others, whose notes stay with them.
+    func put(_ all: [One], at i: Int) {
+        marks.insert(contentsOf: all, at: i)
+        notes = notes.map { n in n.marks.lowerBound < i ? n : Note(marks: n.marks.lowerBound + all.count..<n.marks.upperBound + all.count, position: n.position, alignment: n.alignment, spacing: n.spacing, overflow: n.overflow, view: n.view) }
+    }
 }
 
 /// Content with something more said of it.
