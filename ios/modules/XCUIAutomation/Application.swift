@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import XCTest
 
 // The app under test: a process of its own, which whoever runs the tests opens when this one asks for it. The two talk through a
 // socket: a line for each request, and an answer for each one. What the app does with them is in UIKit/AskedApp.swift.
@@ -77,6 +78,13 @@ import UIKit
     /// Notifications for all of the phone go from a test to the apps that are open and back, and what they say of how long things took.
     private static func listen() {
         guard _DarwinNotes.also == nil else { return }
+        // Where a test fails, the screen and what is on it are kept with the report.
+        _seesFailure = {
+            Self.open.sorted { $0.key < $1.key }.filter { !$0.value.isOver }.flatMap { bundle, _ in
+                let app = bundle == own ? XCUIApplication() : XCUIApplication(bundleIdentifier: bundle)
+                return [("Screenshot", app.picture().pngRepresentation, "public.png"), ("App UI hierarchy for \(app.name)", Data(app.debugDescription.utf8), "public.plain-text")]
+            }
+        }
         _DarwinNotes.also = { name in DispatchQueue.main.async { MainActor.assumeIsolated { _askAll("note \(name)") } } }
         _DarwinNotes.pull = { MainActor.assumeIsolated { for t in open.values { t.bring() } } }
         XCTOSSignpostMetric._elsewhere = { a, b, c in MainActor.assumeIsolated { open.values.flatMap { $0.intervals(a, b, c) } } }

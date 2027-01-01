@@ -118,6 +118,9 @@ private func moment(_ d: Date?) -> String { _logged(d ?? Date()) }
 }
 @MainActor private func finish(_ f: @escaping @MainActor () async throws -> Void) throws { try finish { done in Task { @MainActor in do { try await f(); done(nil) } catch { done(error) } } } }
 
+/// What is to be seen where a test fails, from who drives an app: name, data and type of each
+public nonisolated(unsafe) var _seesFailure: (@MainActor () -> [(String, Data, String)])?
+
 /// A test that is on. One begun by hand inside of another has its own.
 final class Going: @unchecked Sendable {
     let test: XCTestCase
@@ -129,6 +132,8 @@ final class Going: @unchecked Sendable {
     /// What it has put by: a file goes again with a test that was good, unless it is to stay
     var kept: [(file: URL, always: Bool)] = []
     var warned: [String] = []
+    /// Of how many failures there is a picture
+    private var seen = 0
     nonisolated(unsafe) static var now: Going?, suites: [XCTestSuite] = []
     private static let lock = NSLock()
     @MainActor private init(_ c: XCTestCase) { (test, file) = (c, Tests.of(type(of: c))?.file ?? "<unknown>") }
@@ -237,6 +242,10 @@ final class Going: @unchecked Sendable {
         }
         lock.withLock { MainActor.assumeIsolated { c.testRun }?.record(issue) }
         for a in issue.attachments { a.keep() }
+        if issue.isFailure, let me, now === me, me.seen < 10, Thread.isMainThread, let look = _seesFailure {
+            me.seen += 1
+            for (name, data, type) in MainActor.assumeIsolated(look) { XCTAttachment(uniformTypeIdentifier: type, name: name, payload: data).keep() }
+        }
         let told = issue
         XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: told) }
         let said = tell(issue, words)
