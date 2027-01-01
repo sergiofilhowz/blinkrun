@@ -79,7 +79,7 @@ final class TupleNode<T>: SomeNode {
         for (i, one) in parts.enumerated() { if i < all.count { all[i] = growAny(all[i], one, env) } else { all.append(growAny(nil, one, env)) } }
     }
 }
-extension ForEach: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { EachNode<Data, ID, Content>(Self.self, up, host, env) } }
+extension ForEach: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { (Data.self as? any FromViews.Type)?.node(up, host, env) ?? EachNode<Data, ID, Content>(Self.self, up, host, env) } }
 final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>: SomeNode, Sleeper {
     private struct Name: Hashable { let id: ID, nth: Int }
     private var view: ForEach<Data, ID, Content>?, known: [Name: Node] = [:], order: [Name] = [], elements: [Data.Element] = []
@@ -281,7 +281,7 @@ final class SectionNode<P: View, C: View, F: View>: Node {
     override func makeBoxes() -> [Box] {
         // In a list the parts look different; anywhere else they are views one after the other.
         var listed = false
-        for n in ups().dropFirst() { if n is any Listing { listed = true; break }; if n is any Lazy { break } }
+        for n in ups().dropFirst() { if n is any Listing || (n as? PartsNode)?.sections == true { listed = true; break }; if n is any Lazy { break } }
         return listed ? [SectionBox(header!.boxes, rows!.boxes, footer!.boxes, self)] : kids.flatMap(\.boxes)
     }
 }

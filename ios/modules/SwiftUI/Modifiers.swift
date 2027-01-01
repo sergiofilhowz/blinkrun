@@ -182,6 +182,10 @@ extension View {
     public nonisolated func listRowInsets(_ i: EdgeInsets?) -> some View { kept("listRowInsets", i as Any) }
     public nonisolated func listRowBackground<V: View>(_ v: V?) -> some View { kept("listRowBackground", v as Any) }
     public nonisolated func listRowSeparator(_ v: Visibility, edges: VerticalEdge.Set = .all) -> some View { kept("listRowSeparator", v, edges) }
+    public nonisolated func gridCellColumns(_ n: Int) -> some View { kept("gridCellColumns", n) }
+    public nonisolated func gridCellAnchor(_ a: UnitPoint) -> some View { kept("gridCellAnchor", a) }
+    public nonisolated func gridCellUnsizedAxes(_ a: Axis.Set) -> some View { kept("gridCellUnsizedAxes", a) }
+    public nonisolated func gridColumnAlignment(_ a: HorizontalAlignment) -> some View { kept("gridColumnAlignment", a) }
     public nonisolated func listRowSeparatorTint(_ c: Color?, edges: VerticalEdge.Set = .all) -> some View { kept("listRowSeparatorTint", c as Any, edges) }
     public nonisolated func listSectionSeparator(_ v: Visibility, edges: VerticalEdge.Set = .all) -> some View { kept("listSectionSeparator", v, edges) }
     public nonisolated func listSectionSeparatorTint(_ c: Color?, edges: VerticalEdge.Set = .all) -> some View { kept("listSectionSeparatorTint", c as Any, edges) }
