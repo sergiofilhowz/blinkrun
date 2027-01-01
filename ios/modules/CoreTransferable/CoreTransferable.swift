@@ -1,3 +1,4 @@
+import Combine
 @_exported import Foundation
 @_exported import UniformTypeIdentifiers
 
@@ -15,6 +16,7 @@ public protocol TransferRepresentation<Item>: Sendable {
 }
 extension TransferRepresentation where Body == Never { public var body: Never { fatalError() } }
 @resultBuilder public struct TransferRepresentationBuilder<Item: Transferable> {
+    public static func buildExpression<E: TopLevelEncoder, D: TopLevelDecoder>(_ r: CodableRepresentation<Item, E, D>) -> CodableRepresentation<Item, E, D> where Item: Codable, E.Output == Data, D.Input == Data { r }
     public static func buildExpression<R: TransferRepresentation>(_ r: R) -> R where R.Item == Item { r }
     public static func buildBlock<R: TransferRepresentation>(_ r: R) -> R where R.Item == Item { r }
     public static func buildBlock<each R: TransferRepresentation>(_ r: repeat each R) -> TupleTransferRepresentation<Item, (repeat each R)> {
@@ -51,11 +53,11 @@ public struct DataRepresentation<Item: Transferable>: TransferRepresentation, Wa
     public init(exportedContentType: UTType, exporting: @escaping @Sendable (Item) async throws -> Data) { ways = [Way(type: exportedContentType, give: { try await exporting($0 as! Item) })] }
     public init(importedContentType: UTType, importing: @escaping @Sendable (Data) async throws -> Item) { ways = [Way(type: importedContentType, take: { try await importing($0) })] }
 }
-public struct CodableRepresentation<Item: Transferable & Codable>: TransferRepresentation, Ways {
+public struct CodableRepresentation<Item: Transferable & Codable, Encoder: TopLevelEncoder, Decoder: TopLevelDecoder>: TransferRepresentation, Ways where Encoder.Output == Data, Decoder.Input == Data {
     let ways: [Way]
     public typealias Body = Never
-    public init(for: Item.Type = Item.self, contentType: UTType) { self.init(for: Item.self, contentType: contentType, encoder: JSONEncoder(), decoder: JSONDecoder()) }
-    public init(for: Item.Type = Item.self, contentType: UTType, encoder: JSONEncoder, decoder: JSONDecoder) { ways = [Way(type: contentType, give: { try encoder.encode($0 as! Item) }, take: { try decoder.decode(Item.self, from: $0) })] }
+    public init(for: Item.Type = Item.self, contentType: UTType) where Encoder == JSONEncoder, Decoder == JSONDecoder { self.init(for: Item.self, contentType: contentType, encoder: JSONEncoder(), decoder: JSONDecoder()) }
+    public init(for: Item.Type = Item.self, contentType: UTType, encoder: Encoder, decoder: Decoder) { ways = [Way(type: contentType, give: { try encoder.encode($0 as! Item) }, take: { try decoder.decode(Item.self, from: $0) })] }
 }
 public struct SentTransferredFile: Sendable { public let file: URL, allowAccessingOriginalFile: Bool; public init(_ file: URL, allowAccessingOriginalFile: Bool = false) { (self.file, self.allowAccessingOriginalFile) = (file, allowAccessingOriginalFile) } }
 public struct ReceivedTransferredFile: Sendable { public let file: URL, isOriginalFile: Bool }

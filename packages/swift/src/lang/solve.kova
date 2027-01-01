@@ -1688,6 +1688,9 @@ fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
     if ((x.a ^ y.a) & (FUN_ASYNC | FUN_THROWS)) != 0 {
         w->cost(SC_FUNCTION)
     }
+    if ((x.a ^ y.a) & FUN_ASYNC) != 0 {
+        w->cost(SC_WAITS)
+    }
     for i in 0..<w.types.arity(a) {
         if (
             ((w.types.param_flags(a, i) ^ w.types.param_flags(b, i)) & (ARG_INOUT | ARG_VARIADIC))
