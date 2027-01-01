@@ -441,12 +441,17 @@ final class BarButton: UIControl {
 @MainActor @preconcurrency public protocol UINavigationControllerDelegate: NSObjectProtocol {
     func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool)
     func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool)
+    func navigationController(_ n: UINavigationController, animationControllerFor o: UINavigationController.Operation, from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)?
+    func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)?
 }
 extension UINavigationControllerDelegate {
+    public func navigationController(_ n: UINavigationController, animationControllerFor o: UINavigationController.Operation, from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? { nil }
+    public func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)? { nil }
     public func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool) {}
     public func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) {}
 }
 @MainActor @preconcurrency open class UINavigationController: UIViewController {
+    @_foreign public nonisolated enum Operation: Int, Sendable { case none, push, pop }
     private var all: [UIViewController] = [] {
         didSet {
             let v = viewIfLoaded as? Screens
@@ -505,11 +510,17 @@ extension UINavigationControllerDelegate {
     open func pushViewController(_ c: UIViewController, animated: Bool) { turn(animated, back: false) { all.append(c) } }
     /// Keeps how it looks before another controller comes.
     private func turn(_ animated: Bool, back: Bool, _ change: () -> Void) {
-        let v = viewIfLoaded as? Screens
+        let v = viewIfLoaded as? Screens, was = all
         v?.stops()
         if animated { v?.keep(back: back) }
         else { v?.host.kept = nil }
         change()
+        // Who moves them is asked at once, and what goes along can be said from now on.
+        if animated, let v, v.host.kept != nil, let from = v.shown, let to = all.last, from !== to {
+            let pull = v.host.kept!.pull
+            if pull == nil, let mover = delegate?.navigationController(self, animationControllerFor: back ? .pop : .push, from: from, to: to) { v.asks(mover, from, to, was) }
+            else { going = Coordinator(v.host, lasts: 0.35, from: from, to: to, pull: pull, after: going) }
+        }
         columns?.turned(back: back)
     }
     @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard all.count > 1 else { return nil }; var last: UIViewController?; turn(animated, back: true) { last = all.removeLast() }; return last }
@@ -521,6 +532,7 @@ extension UINavigationControllerDelegate {
     func seat(of c: UIViewController) -> UIView? { (viewIfLoaded as? Screens)?.seat(of: c) }
     /// The upper one is under a finger from here on, which may let it come back.
     fileprivate func draws() { all.removeLast() }
+    fileprivate func comesBack(all: [UIViewController]) { self.all = all; names() }
     fileprivate func comesBack(_ c: UIViewController) { all.append(c); names() }
     fileprivate func show() { guard let v = viewIfLoaded as? Screens else { return }; v.isDue = false; names(); v.show(topViewController) }
 
@@ -586,6 +598,8 @@ extension UINavigationControllerDelegate {
             turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }
         }
         func show(_ c: UIViewController?) {
+            if let p = ownPass, let c, c === p.to, shown !== c { ownPass = nil; host.kept = nil; return passes(p.passing, c, p.before) }
+            ownPass = nil
             let host = host, turn = host.kept, moves = turn != nil
             host.kept = nil
             guard shown !== c else { return }
@@ -593,7 +607,7 @@ extension UINavigationControllerDelegate {
             own.tabBarController?.viewIfLoaded?.setNeedsLayout()
             // It is made before the other one is told.
             c?.loadViewIfNeeded()
-            let was = shown, pass = turn.map { Coordinator(host, lasts: PageTurn.lasts, from: was, to: c, pull: $0.pull) }
+            let was = shown, pass = turn.map { own.going ?? Coordinator(host, lasts: 0.35, from: was, to: c, pull: $0.pull) }
             own.going = pass
             let left = was?.parts(moves), told = own.seen
             was?.navigationItem.searchController?.goes()
@@ -637,12 +651,62 @@ extension UINavigationControllerDelegate {
             // Who let the stack go as a finger had it hears nothing more; otherwise it is there until the end.
             if turn?.pull != nil { pull?.over = { [weak own] away in guard let own else { return }; ends(away); if away { own.columns?.turned(back: true) } } } else if let turn { turn.after { [own] in _ = own; ends(true) } } else { ends(true) }
         }
+        /// How the app itself wants the next one to come, and who was there before it
+        private var ownPass: (passing: Passing, to: UIViewController, before: [UIViewController])?
+        func asks(_ mover: any UIViewControllerAnimatedTransitioning, _ from: UIViewController, _ to: UIViewController, _ before: [UIViewController]) {
+            own.passing?.completeTransition(true)
+            host.kept = nil
+            let p = Passing(in: room, from: from, to: to, mover: mover, hand: own.delegate?.navigationController(own, interactionControllerFor: mover), known: true)
+            ownPass = (p, to, before)
+            own.passing = p
+        }
+        /// As the app itself moves them. A hand may let the old one come back.
+        private func passes(_ p: Passing, _ c: UIViewController, _ before: [UIViewController]) {
+            guard let was = shown else { return }
+            own.tabBarController?.viewIfLoaded?.setNeedsLayout()
+            c.loadViewIfNeeded()
+            var there: (() -> Void)?
+            let left = was.parts(true)
+            was.navigationItem.searchController?.goes()
+            was.navigationItem.places(false)
+            p.views = (was.view, c.view)
+            p.stands = { [unowned self] who, first in who === c ? first ? .zero : place(c) : first ? place(was) : .zero }
+            p.over = { [weak self, weak own] ok in
+                guard let self, let own else { return }
+                let stays = ok ? c : was
+                if !ok { c.parts(true)() }
+                for v in room.subviews where v !== stays.viewIfLoaded { v.removeFromSuperview() }
+                if ok {
+                    c.view.frame = place(c)
+                    if c.view.superview !== room { room.addSubview(c.view) }
+                    left()
+                    if was.moving == false { was.moved() }
+                    there?()
+                } else {
+                    was.moving = nil
+                    shown = was
+                    was.view.frame = place(was)
+                    own.comesBack(all: before)
+                    isDue = false
+                    was.coming(true) { if was.view.superview !== room { room.addSubview(was.view) } }()
+                    own.delegate?.navigationController(own, willShow: was, animated: true)
+                }
+                own.delegate?.navigationController(own, didShow: stays, animated: true)
+                own.passing = nil
+                lay()
+            }
+            shown = c
+            UIView.transition(with: own.navigationBar, duration: p.transitionDuration, options: .transitionCrossDissolve) { self.lay() }
+            c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            there = c.coming(true) { own.delegate?.navigationController(own, willShow: c, animated: true); p.begins(); room.layoutIfNeeded() }
+            c.navigationItem.searchController?.isBack()
+        }
         /// One makes room for the other, if it is to be seen. What it gives is called when that is over.
         private func run(_ turn: PageTurn?, _ pass: Coordinator?, _ over: @escaping (Bool) -> Void) -> (Bool) -> Void {
             (self.turn, turns) = (turn, turns + 1)
             (room.layer.away, own.navigationBar.layer.away) = (turn != nil, turn != nil)
             setNeedsDisplay()
-            if let pass { UIView.animate(withDuration: pass.transitionDuration, delay: 0, options: .curveEaseInOut, animations: pass.goesAlong) }
+            if let pass { UIView.animate(withDuration: PageTurn.lasts, delay: 0, options: .curveEaseInOut, animations: pass.goesAlong) }
             turn?.pull?.hears = { [weak pass] in pass?.letsGo($0) }
             let mine = turns
             return { [weak self] away in
@@ -685,7 +749,7 @@ extension UINavigationControllerDelegate {
             (slider, slid) = (bar, slid + 1)
             let mine = slid
             if first { UIView.performWithoutAnimation { lay(); bar.frame.origin.y = out(bar) } }
-            UIView.animate(withDuration: UINavigationController.hideShowBarDuration) { self.setNeedsLayout(); self.layoutIfNeeded() } completion: { [weak self] _ in
+            UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0) { self.setNeedsLayout(); self.layoutIfNeeded() } completion: { [weak self] _ in
                 guard let self, self.slid == mine else { return }
                 self.slider = nil
                 self.lay()

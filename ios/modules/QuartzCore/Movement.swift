@@ -22,7 +22,7 @@ extension Frame {
     return along((lo + hi) / 2, y1, y2)
 }
 extension CAMediaTimingFunction {
-    func value(at x: Double) -> Double { bow(Double(points.0), Double(points.1), Double(points.2), Double(points.3), at: x) }
+    @_spi(Modules) public func value(at x: Double) -> Double { bow(Double(points.0), Double(points.1), Double(points.2), Double(points.3), at: x) }
     public func getControlPoint(at i: Int, values: UnsafeMutablePointer<Float>) { (values[0], values[1]) = i <= 0 ? (0, 0) : i == 1 ? (points.0, points.1) : i == 2 ? (points.2, points.3) : (1, 1) }
 }
 
