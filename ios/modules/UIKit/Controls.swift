@@ -6,9 +6,39 @@ import CoreGraphics
 @MainActor @preconcurrency open class UIButton: UIControl {
     @_foreign("UIButtonType") public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
     private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:]
-    public let titleLabel: UILabel? = UILabel(), imageView: UIImageView? = UIImageView()
+    private let plainLabel = UILabel(), plainImage = UIImageView()
+    open var titleLabel: UILabel? { look?.words ?? plainLabel }
+    open var imageView: UIImageView? { look?.picture ?? plainImage }
     open var menu: UIMenu? { didSet { if menu != nil, let i = contextMenuInteraction, i.view == nil { addInteraction(i) } } }
-    open var showsMenuAsPrimaryAction = false, buttonType = ButtonType.custom
+    open var showsMenuAsPrimaryAction = false { didSet { if look != nil { changed() } } }
+    open var buttonType = ButtonType.custom
+    // Once a configuration says what it is like, that is all that counts.
+    private var look: ButtonLook?, isStale = false, isUpdating = false
+    public convenience init(configuration c: Configuration, primaryAction: UIAction? = nil) { self.init(type: .system, primaryAction: primaryAction); configuration = c }
+    open var configuration: Configuration? {
+        get { look?.said }
+        set {
+            guard let newValue else { if let look { look.gone(); self.look = nil; changed(); setNeedsDisplay() }; return }
+            if let look { look.said = newValue } else { look = ButtonLook(self, newValue); titleLabel?.removeFromSuperview(); imageView?.removeFromSuperview() }
+            if !isUpdating { isStale = true }
+            changed()
+            setNeedsDisplay()
+        }
+    }
+    open var automaticallyUpdatesConfiguration = true
+    open var configurationUpdateHandler: ConfigurationUpdateHandler? { didSet { setNeedsUpdateConfiguration() } }
+    open var role = Role.normal { didSet { if look != nil { setNeedsUpdateConfiguration() } } }
+    open var changesSelectionAsPrimaryAction = false { didSet { if look != nil { changed() } } }
+    open func setNeedsUpdateConfiguration() { isStale = true; look?.changed(); setNeedsLayout(); setNeedsDisplay() }
+    open func updateConfiguration() {}
+    private func update() {
+        guard isStale, !isUpdating else { return }
+        (isStale, isUpdating) = (false, true)
+        updateConfiguration()
+        configurationUpdateHandler?(self)
+        isUpdating = false
+    }
+    open var subtitleLabel: UILabel? { look?.more }
     open var contentEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
     public override init(frame: CGRect) { super.init(frame: frame); titleLabel?.font = .systemFont(ofSize: 18) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -24,7 +54,7 @@ import CoreGraphics
         }
     }
     public convenience init(type: ButtonType = .system, primaryAction: UIAction?) { self.init(type: type); if let primaryAction { titles[.normal] = primaryAction.title; images[.normal] = primaryAction.image; addAction(primaryAction, for: .primaryActionTriggered) } }
-    private func changed() { setNeedsLayout(); invalidateIntrinsicContentSize() }
+    private func changed() { if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
     open func setTitle(_ t: String?, for s: State) { titles[s] = t; changed() }
     open func setAttributedTitle(_ t: NSAttributedString?, for s: State) { words[s] = t; changed() }
     open func setImage(_ i: UIImage?, for s: State) { images[s] = i; changed() }
@@ -36,7 +66,7 @@ import CoreGraphics
     open func titleColor(for s: State) -> UIColor? { colors[s] ?? colors[.normal] }
     open var currentTitle: String? { title(for: state) }
     open var currentImage: UIImage? { image(for: state) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (currentTitle ?? attributedTitle(for: state)?.string ?? currentImage.flatMap { $0.accessibilityLabel ?? $0.symbolName.map(SymbolWords.low) }, nil, isEnabled ? .button : [.button, .notEnabled]) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? currentImage.flatMap { $0.accessibilityLabel ?? $0.symbolName.map(SymbolWords.low) }, nil, isEnabled ? .button : [.button, .notEnabled]) }
 
     open override var isEnabled: Bool { didSet { changed() } }
     open override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { changed() } } }
@@ -63,6 +93,8 @@ import CoreGraphics
     /// The picture before the title, both in the middle.
     open override func layoutSubviews() {
         super.layoutSubviews()
+        update()
+        if let look { return look.lay() }
         let (i, t) = parts(), room = bounds.inset(by: contentEdgeInsets), w = min(t.width, max(0, room.width - i.width)), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         func snap(_ v: CGFloat) -> CGFloat { (v * px).rounded() / px }
         let left = room.midX - (i.width + w) / 2
@@ -70,12 +102,15 @@ import CoreGraphics
         titleLabel?.frame = CGRect(x: snap(left + i.width), y: snap(room.midY - t.height / 2), width: w, height: t.height)
     }
     open override var intrinsicContentSize: CGSize {
+        update()
+        if let look { return look.places(nil).size }
         let (i, t) = parts(), e = contentEdgeInsets, high = max(i.height, t.height + (t.height > 0 ? 12 : 0))
         return CGSize(width: max(t.width > 0 ? 30 : 0, i.width + t.width) + e.left + e.right, height: high + e.top + e.bottom)
     }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { update(); return look?.places(nil, wide: size.width > 0 ? size.width : .infinity).size ?? intrinsicContentSize }
+    open override func tintColorDidChange() { super.tintColorDidChange(); changed() }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { titleLabel!.font.middle(traitCollection.displayScale) }
-    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { if let i = grounds[state] ?? grounds[.normal] { seen { i.write(into: list, in: bounds) } } }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { if let look { return look.paint(into: list) }; if let i = grounds[state] ?? grounds[.normal] { seen { i.write(into: list, in: bounds) } } }
 }
 @MainActor @preconcurrency open class UIRefreshControl: UIControl {
     public private(set) var isRefreshing = false

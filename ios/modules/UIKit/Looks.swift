@@ -187,8 +187,20 @@ import CoreGraphics
         bar(p.x + 23.5, less, up: false)
         bar(p.x + 70.2, more, up: true)
     }
-    public static func progress(into list: DisplayList, in r: CGRect, part: CGFloat, tint: CGColor, _ t: UITraitCollection) {
-        list.fill(capsule(r), .color(ink(.systemFill, t)))
+    /// The ground of what is beside each other to choose from, and the plate under the one that is chosen.
+    public static func segments(into list: DisplayList, in r: CGRect, on: CGRect?, ink own: CGColor? = nil, _ t: UITraitCollection) {
+        list.fill(capsule(r), .color(ink(.tertiarySystemFill, t)))
+        guard let on else { return }
+        list.fill(capsule(on.insetBy(dx: 2, dy: 2)), .color(own ?? (t.userInterfaceStyle == .dark ? CGColor(red: 90 / 255, green: 90 / 255, blue: 95 / 255, alpha: 1) : CGColor(gray: 1, alpha: 1))))
+    }
+    /// The dots of pages, seven points wide each.
+    public static let dotStep: CGFloat = 17.5
+    public static func dots(into list: DisplayList, middle c: CGPoint, _ n: Int, at: Int, on: CGColor, off: CGColor, scale: CGFloat) {
+        func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        for i in 0..<n { list.fill(.ellipse(CGRect(x: px(c.x + (CGFloat(i) - CGFloat(n - 1) / 2) * dotStep - 3.5), y: px(c.y - 3.5), width: 7, height: 7)), .color(i == at ? on : off)) }
+    }
+    public static func progress(into list: DisplayList, in r: CGRect, part: CGFloat, tint: CGColor, track: CGColor? = nil, _ t: UITraitCollection) {
+        list.fill(capsule(r), .color(track ?? ink(.systemFill, t)))
         let w = r.width * max(0, min(1, part))
         if w > 0 { list.fill(capsule(CGRect(x: r.minX, y: r.minY, width: w, height: r.height)), .color(tint)) }
     }

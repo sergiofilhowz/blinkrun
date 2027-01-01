@@ -215,10 +215,6 @@ final class PagesBox: Around, Drawn {
         own.write(pen)
         let dots = dots()
         guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
-        let at = at
-        for i in 0..<dots {
-            let d: CGFloat = 7, x = ((frame.midX + (CGFloat(i) - CGFloat(dots - 1) / 2) * 17.5 - d / 2) * pen.scale).rounded() / pen.scale, y = ((frame.maxY - 28.33) * pen.scale).rounded() / pen.scale
-            pen.list.fill(.path(CGPath(ellipseIn: CGRect(x: x, y: y, width: d, height: d), transform: nil)), .color(CGColor(gray: 1, alpha: i == at ? 1 : 0.45)))
-        }
+        Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: at, on: CGColor(gray: 1, alpha: 1), off: CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
     }
 }

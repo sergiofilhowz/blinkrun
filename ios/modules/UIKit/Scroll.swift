@@ -293,6 +293,7 @@ extension UIScrollViewDelegate {
     private func tapped(_ event: UIEvent? = nil) {
         if let s = self as? UISwitch { s.setOn(!s.isOn, animated: true); tell(.valueChanged, event) }
         if let f = self as? UITextField { _ = f.becomeFirstResponder() }
+        if let b = self as? UIButton, b.changesSelectionAsPrimaryAction, b.menu == nil { b.isSelected.toggle() }
         if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b) }
         tell(.touchUpInside, event)
         if let s = self as? UISlider { s.says() } else { tell(.primaryActionTriggered, event) }
