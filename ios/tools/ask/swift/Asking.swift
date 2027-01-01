@@ -82,7 +82,7 @@ import XCTest
             turns += 1
             if turns % 10 == 0, answer.app.state == .notRunning { return }
             if Date() > end { answer.say("question() wasn't over after \(Int(limit)) s"); XCTFail("question() wasn't over after \(Int(limit)) s"); return }
-            Thread.sleep(forTimeInterval: 0.1)
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))  // not a sleep: that the app is gone is heard here
         }
         try? FileManager.default.removeItem(at: sign)
     }

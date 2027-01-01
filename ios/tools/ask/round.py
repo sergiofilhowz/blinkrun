@@ -319,7 +319,8 @@ def chunk(questions):
         if fell:
             write(os.path.join(to, "crash.txt"), plain(fell, q))
         files = [f for f in os.listdir(to) if f not in ("tests.txt", "log.txt", "crash.txt", "failed.txt")]
-        nothing = [c for c, _ in q.cases if not any(f.startswith((c + ".", c + "-")) for f in files)]
+        went = {t[1].rstrip("()") for t in mine if t[2] == "Passed"}
+        nothing = [c for c, _ in q.cases if "test_" + c.replace("-", "_") not in went and not any(f.startswith((c + ".", c + "-")) for f in files)]
         if nothing and not os.path.exists(os.path.join(to, "failed.txt")):
             write(os.path.join(to, "failed.txt"), "nothing came of: %s\ntests.txt, log.txt and crash.txt may say why\n" % ", ".join(nothing))
         whole(q)
