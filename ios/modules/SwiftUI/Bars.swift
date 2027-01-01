@@ -329,7 +329,8 @@ final class ScreenBox: Box, Drawn {
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
     private var over_: CGFloat { env.told("barTop") ?? 0 }
-    private static let high: CGFloat = 54, tall: CGFloat = 52, low: CGFloat = 86
+    static let tall: CGFloat = 52
+    private static let high: CGFloat = 54, low: CGFloat = 86
 
     override func place(_ g: Ground) {
         let top = shows ? over_ + Self.high + (large ? Self.tall : 0) : 0, hasLow = !low.isEmpty

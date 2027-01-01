@@ -93,6 +93,8 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     private var guesses: [(p: ProposedViewSize, size: CGSize)] = []
     /// The names of what it shows, for whoever scrolls to one or picks one.
     var ids: [AnyHashable] { order.map { AnyHashable($0.id) } }
+    /// The numbers of a range that never changes are no names.
+    var isNamed: Bool { view?.unnamed != true }
     override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! ForEach<Data, ID, Content>); self.env = env; waiting = false; again() }
     private func made(_ one: Data.Element, _ old: Node?) -> Node {
         var content: Content?
@@ -152,7 +154,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     override func ended() { view = nil; (known, elements, order, sleeping) = ([:], [], [], []) }
 }
 /// Elements with names: `node(at:)` is nil for one that hasn't been in sight.
-@MainActor protocol Named: Node { var ids: [AnyHashable] { get }; var all: [Node] { get }; func node(at i: Int) -> Node? }
+@MainActor protocol Named: Node { var ids: [AnyHashable] { get }; var isNamed: Bool { get }; var all: [Node] { get }; func node(at i: Int) -> Node? }
 extension EachNode: Named {}
 
 extension ModifiedContent: Grown where Content: View, Modifier: ViewModifier { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ModifierNode<Content, Modifier>(Self.self, up, host, env) } }

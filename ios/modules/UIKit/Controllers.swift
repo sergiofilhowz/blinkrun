@@ -253,7 +253,8 @@ public nonisolated enum UIAlertControllerStyle: Int, Sendable { case actionSheet
     public convenience init(title: String?, message: String?, preferredStyle: Style) { self.init(nibName: nil, bundle: nil); (self.title, self.message, self.preferredStyle) = (title, message, preferredStyle) }
     open func addAction(_ a: UIAlertAction) { actions.append(a); viewIfLoaded?.superview?.setNeedsLayout() }
     open override func loadView() { view = QuestionView(self) }
-    open override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); _ = textFields?.first?.becomeFirstResponder() }
+    /// The keys come with it.
+    open override func viewIsAppearing(_ animated: Bool) { super.viewIsAppearing(animated); _ = textFields?.first?.becomeFirstResponder() }
     /// It goes, and then what was chosen happens.
     func answer(_ a: UIAlertAction?) { presentingViewController?.dismiss(animated: true); if let a { a.handler?(a) } }
     /// A field that somebody else made.

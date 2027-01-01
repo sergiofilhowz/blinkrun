@@ -1,3 +1,4 @@
+@_spi(Modules) import QuartzCore
 import CoreGraphics
 
 // Buttons, switches and what turns while one waits.
@@ -76,8 +77,53 @@ import CoreGraphics
 }
 @MainActor @preconcurrency open class UIRefreshControl: UIControl {
     public private(set) var isRefreshing = false
-    open func beginRefreshing() { isRefreshing = true }
-    open func endRefreshing() { isRefreshing = false }
+    open var attributedTitle: NSAttributedString?
+    /// The room that it takes at the top, and how far somebody pulls before it begins.
+    static let room: CGFloat = 60, far: CGFloat = 172
+    private var scroll: UIScrollView? { superview as? UIScrollView }
+    /// Since when it turns, and since when it goes.
+    private var began: CFTimeInterval?, gone: CFTimeInterval?
+    open func beginRefreshing() { guard !isRefreshing else { return }; isRefreshing = true; (began, gone) = (Frame.time, nil); scroll?.setNeedsLayout() }
+    open func endRefreshing() {
+        guard isRefreshing else { return }
+        isRefreshing = false
+        gone = Frame.time
+        guard let scroll else { return }
+        scroll.setNeedsLayout()
+        let top = -scroll.adjustedContentInset.top
+        if !scroll.isTracking, scroll.contentOffset.y < top { scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: top), animated: true) }
+    }
+    /// Its eight petals come one by one as the content is pulled away from it. Then it turns, and they become one that goes around
+    /// with the others fading behind it.
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        guard let scroll else { return }
+        var shares = [CGFloat](repeating: 0, count: 8), turn: CGFloat = 0, size: CGFloat = 1
+        if let began, isRefreshing || gone != nil {
+            let t = Frame.time - began, step = Int((t * 8).rounded(.down)), late = CGFloat(min(1, max(0, t - 0.1))), left = gone.map { CGFloat(max(0, 1 - pow((Frame.time - $0) / 0.17, 2))) } ?? 1
+            guard left > 0 else { self.began = nil; return }
+            let trail: [CGFloat] = [1, 0.14, 0.27, 0.41, 0.53, 0.65, 0.77, 0.88]
+            for i in 0..<8 { shares[(i + step) % 8] = (1 + (trail[i] - 1) * late) * left }
+            (turn, size) = (CGFloat(t) * .pi / 4 / 0.33, 0.35 + 0.65 * left)
+            Frame.moves = true
+        } else {
+            let pulled = bounds.height > 0 ? -scroll.adjustedContentInset.top - scroll.contentOffset.y : 0, x = max(0, min(1, (pulled - 11) / (Self.far - 11))), all = x * x * (3 - 2 * x)
+            guard all > 0 else { return }
+            for i in 0..<8 { shares[i] = all * max(0, 1 - CGFloat(i) * (1 - all)) }
+        }
+        let dark = traitCollection.userInterfaceStyle == .dark, ink = tint?.resolvedColor(with: traitCollection).cgColor ?? (dark ? CGColor(red: 0.837, green: 0.837, blue: 0.915, alpha: 0.6) : CGColor(red: 0.089, green: 0.089, blue: 0.102, alpha: 0.615))
+        for (i, k) in shares.enumerated() where k > 0.004 {
+            let a = CGFloat(i) * .pi / 4 - .pi / 2 + turn, p = CGMutablePath(), c = CGPoint(x: bounds.midX, y: bounds.midY)
+            p.move(to: CGPoint(x: c.x + cos(a) * 7 * size, y: c.y + sin(a) * 7 * size))
+            p.addLine(to: CGPoint(x: c.x + cos(a) * 13.17 * size, y: c.y + sin(a) * 13.17 * size))
+            list.stroke(.path(p), .color(ink.copy(alpha: ink.alpha * k)!), ListLine(3.667 * size, cap: .round))
+        }
+    }
+    private var tint: UIColor?
+    open override var tintColor: UIColor! { get { super.tintColor } set { super.tintColor = newValue; tint = newValue } }
+    /// Pulled far enough.
+    func pulled() { beginRefreshing(); sendActions(for: .valueChanged) }
+    /// At the top of what shows, over whatever is pulled down from it.
+    func place(in v: UIScrollView, top: CGFloat) { let r = CGRect(x: v.bounds.minX, y: v.bounds.minY + top, width: v.bounds.width, height: Self.room); if frame != r { frame = r } }
 }
 @MainActor @preconcurrency open class UISwitch: UIControl {
     open var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }

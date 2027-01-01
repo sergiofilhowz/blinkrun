@@ -114,7 +114,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
         return out
     }
     override func makeBoxes() -> [Box] {
-        if let style = pages { return tabs.map { PagesBox($0, dots: style.dots.own != 2 && turned.count > 1 ? turned.count : 0, self) } }
+        if let style = pages { return tabs.map { PagesBox($0, dots: { [weak self] in guard style.dots.own != 2, let n = self?.turned.count, n > 1 else { return 0 }; return n }, self) } }
         // One that has another name or badge since the row was made.
         if tabs.map(Self.face) != faces { changed() }
         guard tabs.indices.contains(at) else { return [Filling_([], self)] }
@@ -189,15 +189,17 @@ struct TabBadge: View {
 }
 /// The pages with a dot for each under them, the one that shows whiter than the others.
 final class PagesBox: Around, Drawn {
-    let dots: Int
-    init(_ own: Box, dots: Int, _ n: Node) { self.dots = dots; super.init(own, n) }
+    /// How many; only known once the pages have their places.
+    let dots: () -> Int
+    init(_ own: Box, dots: @escaping () -> Int, _ n: Node) { self.dots = dots; super.init(own, n) }
     func look(_ pen: Pen) {
         own.write(pen)
+        let dots = dots()
         guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
         let at = max(0, min(dots - 1, Int((v.contentOffset.x / v.bounds.width).rounded())))
         for i in 0..<dots {
-            let x = frame.midX + (CGFloat(i) - CGFloat(dots - 1) / 2) * 17.67, d: CGFloat = 7.67
-            pen.list.fill(.path(CGPath(ellipseIn: CGRect(x: x - d / 2, y: frame.maxY - 20.83 - d / 2, width: d, height: d), transform: nil)), .color(CGColor(gray: 1, alpha: i == at ? 1 : 0.45)))
+            let d: CGFloat = 7, x = ((frame.midX + (CGFloat(i) - CGFloat(dots - 1) / 2) * 17.5 - d / 2) * pen.scale).rounded() / pen.scale, y = ((frame.maxY - 28.33) * pen.scale).rounded() / pen.scale
+            pen.list.fill(.path(CGPath(ellipseIn: CGRect(x: x, y: y, width: d, height: d), transform: nil)), .color(CGColor(gray: 1, alpha: i == at ? 1 : 0.45)))
         }
     }
 }
