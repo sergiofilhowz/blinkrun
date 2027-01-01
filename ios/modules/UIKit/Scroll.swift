@@ -84,7 +84,10 @@ extension UIScrollViewDelegate {
         super.layoutSubviews()
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)
-        guard contentInsetAdjustmentBehavior != .never, i != was else { return }
+        guard i != was else { return }
+        // Nothing that fits stays pushed up as its room changes.
+        defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
+        guard contentInsetAdjustmentBehavior != .never else { return wasInset = i }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)
         // More room that the app itself asks for is there to be scrolled to.
