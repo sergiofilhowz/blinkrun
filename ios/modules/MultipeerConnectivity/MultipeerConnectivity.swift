@@ -134,7 +134,7 @@ open class MCAdvertiserAssistant: NSObject, MCNearbyServiceAdvertiserDelegate, @
         guard let show = _Permissions.show else { return f(true, session) }
         let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "", s = session
         nonisolated(unsafe) let f = f
-        DispatchQueue.main.async { show(app, "“\(p.displayName)” wants to connect.", ["Decline", "Accept"]) { f($0 == 1, s) } }
+        DispatchQueue.main.async { show("nearby", app, "“\(p.displayName)” wants to connect.", ["Decline", "Accept"]) { f($0 == 1, s) } }
     }
 }
 @MainActor @preconcurrency public protocol MCBrowserViewControllerDelegate: NSObjectProtocol { func browserViewControllerDidFinish(_ c: MCBrowserViewController); func browserViewControllerWasCancelled(_ c: MCBrowserViewController) }
