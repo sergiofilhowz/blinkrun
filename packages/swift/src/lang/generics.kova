@@ -1048,6 +1048,88 @@ pub fn (w: Program).packs_in(node: u32, g: u32) List<usize> {
     return out
 }
 
+// Two packs are gone through together only where it is said that they are of as many: by a `repeat`
+// of both in the signature, or by a requirement.
+fn (w: mut Program)->check_shapes(node: u32, inner: u32) {
+    let g: u32 = w->generics_of(w.s.ctx)
+    let found: List<usize> = w.packs_in(inner, g)
+    for k in 1..<found.len() {
+        let a: u32 = w.generics[usize(g)].all[found[0]]
+        let b: u32 = w.generics[usize(g)].all[found[k]]
+        if !w->as_many(g, a, b) {
+            let one: String = w.name_of(w.decl(a).name).clone()
+            let other: String = w.name_of(w.decl(b).name).clone()
+            w->late_problem(
+                node,
+                "pack expansion requires that 'each ${one}' and 'each ${other}' have the same shape",
+            )
+            return
+        }
+    }
+}
+
+fn (w: mut Program)->as_many(g: u32, a: u32, b: u32) bool {
+    for r in w.generics[usize(g)].requirements {
+        if (
+            (w.mentions_param(r.a, a) && w.mentions_param(r.b, b))
+            || (w.mentions_param(r.a, b) && w.mentions_param(r.b, a))
+        ) {
+            return true
+        }
+    }
+    let owner: u32 = w.generics[usize(g)].owner
+    let type: u32 = w->type_of(owner)
+    if w.types.kind(type) != Kd.Function {
+        return false
+    }
+    if w.repeats_both(w.types.result(type), a, b) {
+        return true
+    }
+    for i in 0..<w.types.arity(type) {
+        if w.repeats_both(w.types.param(type, i), a, b) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).repeats_both(type: u32, a: u32, b: u32) bool {
+    let t: Ty = w.types.at(type)
+    if !w.types.has(type, HAS_PACK) {
+        return false
+    }
+    if t.kind == Kd.Each {
+        return w.mentions_param(t.a, a) && w.mentions_param(t.a, b)
+    }
+    match t.kind {
+        Kd.Meta, Kd.Inout => return w.repeats_both(t.a, a, b)
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                if w.repeats_both(w.types.part(type, 2 * i + 1), a, b) {
+                    return true
+                }
+            }
+        }
+        Kd.Nominal, Kd.Pack => {
+            for x in w.types.list_of(type) {
+                if w.repeats_both(x, a, b) {
+                    return true
+                }
+            }
+        }
+        Kd.Function => {
+            for i in 0..<w.types.arity(type) {
+                if w.repeats_both(w.types.param(type, i), a, b) {
+                    return true
+                }
+            }
+            return w.repeats_both(w.types.result(type), a, b)
+        }
+        _ => {}
+    }
+    return false
+}
+
 fn (w: Program).find_packs(node: u32, g: u32, out: mut List<usize>) {
     if node == 0 {
         return

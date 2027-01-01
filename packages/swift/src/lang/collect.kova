@@ -456,12 +456,19 @@ fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
 
 // `<T, U>` of `owner`: they are found as the types inside of it are.
 fn (w: mut Program)->declare_generics(list: u32, owner: u32, file: u32) {
+    var packs: u32 = 0
     for i in 0..<w.p.tree.count(list) {
         let node: u32 = w.p.tree.item(list, i)
         let n: Node = w.node(node)
         var flags: u32 = 0
         if n.c == 1 {
             flags = D_PACK
+            packs += 1
+            if w.decl(owner).kind == Dk.Enum {
+                w->problem(w.decl(owner).node, "enums cannot declare a type pack")
+            } else if packs == 2 && w.decl(owner).kind.is_type() {
+                w->problem(node, "generic type cannot declare more than one type pack")
+            }
         } else if n.c == 2 {
             flags = D_LET
         }

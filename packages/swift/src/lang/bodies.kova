@@ -605,6 +605,8 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         } else if n.what == Nt.Tied {
             w->problem(n.node, "ambiguous use of `init`")
             out = T_ERROR
+        } else if n.what == Nt.Pick && out != T_ERROR && !w.learning && w->nobody_says(n) {
+            out = T_ERROR
         }
     }
     let from: usize = w.log.len()
@@ -624,6 +626,22 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         }
     }
     return out
+}
+
+// `func made<T>() -> some View`: what is given says nothing of `T`, so nobody can say what it is.
+fn (w: mut Program)->nobody_says(n: Note) bool {
+    if !w.types.has(n.b, HAS_VAR) || !w.has_own_var(n.b) {
+        return false
+    }
+    let g: u32 = w->generics_of(n.a)
+    for i in 0..<usize(w.types.at(n.b).count) {
+        if w.has_own_var(w.types.part(n.b, i)) && i < w.generics[usize(g)].all.len() {
+            let name: String = w.name_of(w.decl(w.generics[usize(g)].all[i]).name).clone()
+            w->problem(n.node, "generic parameter `${name}` could not be inferred")
+            return true
+        }
+    }
+    return false
 }
 
 // Whether what the dictionaries of this expression have for keys can be one, and what its key paths

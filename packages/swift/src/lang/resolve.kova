@@ -564,9 +564,40 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
             }
             return w->with_flags(inner, flags)
         }
-        Nk.TypeEach => return w->read_type(n.a, at)
-        Nk.TypeRepeat => {
+        Nk.TypeEach => {
             let of: u32 = w->read_type(n.a, at)
+            let name: String = w->show_type(of)
+            if w.types.kind(of) != Kd.Param || (w.decl(w.types.at(of).a).flags & D_PACK) == 0 {
+                if of != T_ERROR {
+                    w->problem(n.a, "'each' cannot be applied to non-pack type `${name}`")
+                }
+            } else if n.b != 0 {
+                w->problem(
+                    node,
+                    "pack reference `${name}` requires expansion using keyword 'repeat'",
+                )
+            }
+            return of
+        }
+        Nk.TypeRepeat => {
+            if n.a == 0 {
+                return T_ERROR
+            }
+            let of: u32 = w->read_type(n.a, at)
+            if n.b != 0 && of != T_ERROR {
+                let name: String = w->show_type(of)
+                if n.b == 1 {
+                    w->problem(
+                        node,
+                        "pack expansion `${name}` must contain at least one pack reference",
+                    )
+                } else {
+                    w->problem(
+                        node,
+                        "pack expansion `repeat each ${name}` can only appear in a function parameter list, tuple element, or generic argument of a variadic type",
+                    )
+                }
+            }
             return w.types->make(Kd.Each, of, [])
         }
         Nk.TypeHole => {
@@ -807,6 +838,10 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
     let given: usize = w.p.tree.count(args)
     if given > 0 {
         for i in 0..<given {
+            let one: Node = w.node(w.p.tree.item(args, i))
+            if one.kind == Nk.TypeRepeat && one.a == 0 {
+                continue
+            }
             w.wants_value = true
             list->push(w->read_type(w.p.tree.item(args, i), at))
             w.wants_value = false
@@ -818,7 +853,13 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             w->pack_args(mut list, g, total - own_count)
         }
         if list.len() != total {
-            w->problem(node, "`${w.name_of(d.name)}` takes ${own_count} types, not ${given}")
+            var text: String = "`${w.name_of(d.name)}` takes ${own_count} types, not ${given}"
+            for i in (total - own_count)..<total {
+                if (w.decl(w.generics[usize(g)].all[i]).flags & D_PACK) != 0 {
+                    text = "generic type `${w.name_of(d.name)}` specialized with too few type parameters (got ${given}, but expected at least ${own_count - 1})"
+                }
+            }
+            w->problem(node, text)
             return T_ERROR
         }
     } else if own_count > 0 {

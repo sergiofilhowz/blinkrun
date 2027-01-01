@@ -455,6 +455,9 @@ fn (p: mut Parser)->pattern_typed() u32 {
         return inner
     }
     let type: u32 = p->type_whole()
+    if p.tree.at(type).kind == Nk.TypeRepeat {
+        p.tree.nodes[usize(type)].b = 2
+    }
     return p->node(Nk.PatternTyped, at, inner, type, 0)
 }
 

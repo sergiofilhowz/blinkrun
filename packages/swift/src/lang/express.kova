@@ -285,12 +285,38 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         }
         Nk.Await => return w->visit(n.a)
         Nk.Marked => {
+            if n.a == W_EACH {
+                w.each_of = n.b
+            }
             let of: u32 = w->visit(n.b)
+            w.each_of = 0
             if n.a == W_REPEAT {
+                if n.c == 1 {
+                    w->fail(node, "value pack expansion must contain at least one pack reference")
+                    return T_ERROR
+                }
+                if n.c == 2 {
+                    w->fail(
+                        node,
+                        "value pack expansion can only appear inside a function argument list, tuple element, or as the expression of a for-in loop",
+                    )
+                    return T_ERROR
+                }
                 return w.types->make(Kd.Each, of, [])
             }
             if n.a == W_EACH {
                 let head: u32 = w->head(of)
+                if n.c != 0 && head != T_ERROR {
+                    let whole: u32 = w->clear(head)
+                    let text: String = w->show_type(w.one_of(whole))
+                    w->fail(node, "pack reference 'each ${text}' can only appear in pack expansion")
+                    return T_ERROR
+                }
+                if w.types.kind(head) == Kd.Tuple && !w.names_pack(head) {
+                    let text: String = w->show_type(w->clear(head))
+                    w->fail(node, "'each' cannot be applied to non-pack type `${text}`")
+                    return T_ERROR
+                }
                 if w.types.kind(head) == Kd.Var {
                     return w->result_of(Ck.OneOf, of, 0, 0, node)
                 }
@@ -522,13 +548,23 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
         // What most names are: a variable of the body.
         let c: Choice = w.s.choices[usize(first)]
         let d: Decl = w.decl(c.decl)
+        if d.kind == Dk.Generic && (d.flags & D_PACK) != 0 && w.each_of != inner {
+            w->fail(node, "type pack `${w.name_of(d.name)}` must be referenced with 'each'")
+            return T_ERROR
+        }
         if d.kind == Dk.Associated {
             let type: u32 = w->named_as_type(node, c.decl, 0, 0)
             return w.types->make(Kd.Meta, type, [])
         }
         if d.kind == Dk.Var && (d.flags & (D_LOCAL | D_FORCED)) == D_LOCAL {
             w->note(Nt.Pick, node, c.decl, 0, 0, HOW_PLAIN)
-            return w->type_of(c.decl)
+            let type: u32 = w->type_of(c.decl)
+            if w.types.kind(type) == Kd.Each && w.each_of != inner {
+                let text: String = w->show_type(w.types.at(type).a)
+                w->fail(node, "value pack 'each ${text}' must be referenced with 'each'")
+                return T_ERROR
+            }
+            return type
         }
     }
     let out: u32 = w->new_var(node)
@@ -536,6 +572,25 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
         return T_ERROR
     }
     return out
+}
+
+// Whether a type has a parameter in it that stands for many.
+fn (w: Program).names_pack(type: u32) bool {
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Param {
+        return (w.decl(t.a).flags & D_PACK) != 0
+    }
+    if t.kind == Kd.Each {
+        return true
+    }
+    if t.kind == Kd.Tuple {
+        for i in 0..<(usize(t.count) / 2) {
+            if w.names_pack(w.types.part(type, 2 * i + 1)) {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Puts what a name may be into `choices`. Gives the `self` it is a member of, or 0.
@@ -2279,7 +2334,24 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     }
     var builder: u32 = w->clear(w.builder_for(c.node))
     if w.types.has(builder, HAS_VAR) {
-        builder = 0
+        builder = w->blanked(builder)
+        if result == 0 && c.d != BUILT_AGAIN {
+            // `init(_ state: R.State, @Builder<R.State, R.Action> _ r: () -> R)`: what it builds
+            // says what `R` is, and with that which builder it is.
+            let first: u32 = w->check_inside(c.node, c.c, type, 0, 0, builder)
+            let made: Checked = w.checked[usize(first)].clone()
+            if made.wrong.len() > 0 {
+                return w->fail(made.wrong_node, made.wrong)
+            }
+            w->add(Program.plain(Ck.Give, made.result, c.b, 0, 0, c.node))
+            var again: Con = c
+            again.done = false
+            again.queued = false
+            again.now = false
+            again.d = BUILT_AGAIN
+            w.s.cons->push(again)
+            return true
+        }
     }
     var partly: u32 = 0
     if result == 0 && w.node(c.node).kind == Nk.Closure {
@@ -2307,6 +2379,25 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         w->add(con)
     }
     return true
+}
+
+// What a closure's body waits for when what its builder makes of it is known, and the builder
+// isn't.
+const BUILT_AGAIN: u32 = 5
+
+// A builder with nothing in the place of what isn't known of it
+fn (w: mut Program)->blanked(builder: u32) u32 {
+    let t: Ty = w.types.at(builder)
+    if t.kind != Kd.Nominal {
+        return 0
+    }
+    var list: List<u32> = w.types.list_of(builder).clone()
+    for i in 0..<list.len() {
+        if w.types.has(list[i], HAS_VAR) {
+            list[i] = T_ERROR
+        }
+    }
+    return w.types->make(Kd.Nominal, t.a, list)
 }
 
 // Whether what follows the statements of a closure may be reached: not after a `throw`.

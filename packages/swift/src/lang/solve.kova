@@ -1709,6 +1709,12 @@ fn (w: mut Program)->count_packs(tuple: u32, other: u32) bool {
         }
         count = w.types.arity(tuple)
         given = w.types.arity(other)
+    } else if t.kind == Kd.Pack {
+        if o.kind != Kd.Pack || w.types.has_any_repeat(other) {
+            return false
+        }
+        count = usize(t.count)
+        given = usize(o.count)
     } else if o.kind == Kd.Tuple {
         given = usize(o.count) / 2
         for i in 0..<given {
@@ -1741,6 +1747,12 @@ fn (w: Program).open_repeat(type: u32) u32 {
     } else if t.kind == Kd.Function {
         for i in 0..<w.types.arity(type) {
             let one: u32 = w.types.param(type, i)
+            if w.types.kind(one) == Kd.Each && w.types.has(one, HAS_VAR) {
+                out = one
+            }
+        }
+    } else if t.kind == Kd.Pack {
+        for one in w.types.list_of(type) {
             if w.types.kind(one) == Kd.Each && w.types.has(one, HAS_VAR) {
                 out = one
             }

@@ -894,6 +894,9 @@ fn (w: mut Program)->pass(node: u32, f: mut Walk) {
             w->stop_at(node, mut f)
         }
         Nk.Argument, Nk.Prefix, Nk.Postfix, Nk.Marked => {
+            if n.kind == Nk.Marked && n.a == W_REPEAT {
+                w->check_shapes(node, n.b)
+            }
             w->pass(n.b, mut f)
             if n.kind == Nk.Prefix || n.kind == Nk.Postfix {
                 w->stop_at(node, mut f)

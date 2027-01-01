@@ -120,6 +120,14 @@ fn (w: mut Program)->read_params(decl: u32, list: u32, at: Where) u32 {
                 type = w->with_flags(type, FUN_INHERITS)
             }
         }
+        if (
+            label == 0
+            && !operator
+            && read.len() > 0
+            && (read[read.len() - 1].flags & (ARG_PACK | ARG_VARIADIC)) != 0
+        ) {
+            w->problem(node, "a parameter following a variadic parameter requires a label")
+        }
         read->push(
             ParamInfo{
                 label: label,
@@ -264,7 +272,7 @@ fn (w: mut Program)->check_named(decl: u32, type: u32) {
     }
     for i in usize(w.generics[g].count_around)..<w.generics[g].all.len() {
         let one: u32 = w.generics[g].all[i]
-        var found: bool = w.names_param(type, one)
+        var found: bool = w.is_said(type, one)
         for r in w.generics[g].requirements {
             // `where T == C.Element`
             found = (
@@ -279,6 +287,22 @@ fn (w: mut Program)->check_named(decl: u32, type: u32) {
             )
         }
     }
+}
+
+// Whether a parameter is in what a function takes or gives; what it throws says nothing.
+fn (w: Program).is_said(type: u32, one: u32) bool {
+    if w.types.kind(type) != Kd.Function {
+        return w.names_param(type, one)
+    }
+    if w.names_param(w.types.result(type), one) {
+        return true
+    }
+    for i in 0..<w.types.arity(type) {
+        if w.names_param(w.types.param(type, i), one) {
+            return true
+        }
+    }
+    return false
 }
 
 // Whether a type has this parameter in it, and not only an associated type of it.

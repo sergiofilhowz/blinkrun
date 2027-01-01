@@ -50,6 +50,9 @@ pub struct Parser {
     plain: bool,
     // In a pattern, `let x` is an operand
     matching: bool,
+    // How many times `repeat` is said around here, and how many times `each` was said
+    repeats: u32,
+    eaches: u32,
     pub failure: ?Failure,
     // Where `override` is said in the body of a function: in a class that is declared there
     pub overrides: List<u32>,
@@ -70,6 +73,8 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         last_end: 0,
         plain: false,
         matching: false,
+        repeats: 0,
+        eaches: 0,
         failure: null,
         overrides: List<u32>.new(),
     }
@@ -152,6 +157,7 @@ struct Place {
     at: usize,
     limit: usize,
     last_end: u32,
+    repeats: u32,
     nodes: usize,
     lists: usize,
 }
@@ -162,6 +168,7 @@ fn (p: Parser).place() Place {
         at: p.at,
         limit: p.limit,
         last_end: p.last_end,
+        repeats: p.repeats,
         nodes: p.tree.nodes.len(),
         lists: p.tree.lists.len(),
     }
@@ -172,6 +179,7 @@ fn (p: mut Parser)->back(to: Place) {
     p.at = to.at
     p.limit = to.limit
     p.last_end = to.last_end
+    p.repeats = to.repeats
     p.tree.nodes->keep_first(to.nodes)
     p.tree.lists->keep_first(to.lists)
 }
