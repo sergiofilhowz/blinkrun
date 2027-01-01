@@ -80,7 +80,7 @@ final class KeptNode<Content: View>: Node {
         (doing.map { $0.environment(&inner) }) ?? tell(name, values, &inner, content: v.content)
         if name == "transition", case let t = AnyTransition.of(values[0]), t.isMade {
             content = v.content
-            if now == nil { now = isComing ? .willAppear : .identity; if now == .willAppear { host?.settled(self) } }
+            if now == nil { now = comes(alone: t.goesAlone) ? .willAppear : .identity; if now == .willAppear { host?.settled(self) } }
             kid = growAny(kid, t.around(v.content, now!), inner)
         } else { kid = grow(kid, v.content, inner, self) }
         // A view given among the values has a place of its own.
