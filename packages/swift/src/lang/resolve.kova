@@ -323,6 +323,15 @@ pub fn (w: mut Program)->nested_type(decl: u32, name: u32, file: u32) u32 {
                 return more
             }
         }
+        // `protocol P: SomeClass` sees what is in the class.
+        let least: u32 = w.nominals[info].superclass
+        if least == 0 {
+            return 0
+        }
+        let more: u32 = w->nested_type(w.types.at(least).a, name, file)
+        if more != 0 && w.decl(more).kind != Dk.Generic {
+            return more
+        }
         return 0
     }
     w->trace(decl)

@@ -1,0 +1,9 @@
+Any P AnyObject D Error P Hashable Any Int
+Int Int D D CancellationError D String Optional<Int> Int
+Any Any ["Any"] P P ["P"] AnyObject AnyObject ["AnyObject"] D D ["D"] Int Int ["Int"]
+Optional<Any> Any Optional<P> P Optional<AnyObject> AnyObject Optional<B> D Optional<Int> Int
+false false false true true
+D D D Any Box<Any> P Box<P> D Box<B> AnyObject Box<AnyObject>
+Int Int D Int D Int Int D D D B
+["Int", "Int", "String"] ["Any"] Int Int D CancellationError
+exit 0

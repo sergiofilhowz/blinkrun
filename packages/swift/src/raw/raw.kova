@@ -59,6 +59,37 @@ pub fn compare(a: u64, b: u64, count: u64) i32 {
     return c::sw_compare(a, b, count)
 }
 
+// Where bytes are among others, or all ones. `how` is 1 for the last place, and 2 for letters in
+// either case, those that are looked for being small.
+#c(never_blocks)
+pub fn find(at: u64, count: u64, what: u64, n: u64, how: u64) u64 {
+    return c::sw_find(at, count, what, n, how)
+}
+
+// How many of the bytes are ASCII up to the first one that isn't
+#c(never_blocks)
+pub fn ascii(at: u64, count: u64) u64 {
+    return c::sw_ascii(at, count)
+}
+
+// Letters of ASCII to small ones, or to capitals
+#c(never_blocks)
+pub fn change_case(at: u64, count: u64, small: bool) {
+    c::sw_change_case(at, count, small)
+}
+
+// How many times `\r\n` is there
+#c(never_blocks)
+pub fn line_ends(at: u64, count: u64) u64 {
+    return c::sw_line_ends(at, count)
+}
+
+// How many scalars begin in UTF-8, and with `pairs` what UTF-16 takes for them
+#c(never_blocks)
+pub fn scalars(at: u64, count: u64, pairs: bool) u64 {
+    return c::sw_scalars(at, count, pairs)
+}
+
 #c(never_blocks)
 pub fn put(to: u64, bytes: []u8) {
     if bytes.len() > 0 {

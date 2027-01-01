@@ -116,3 +116,21 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 41. ~~Two statements on a line without a `;`, which Swift refuses, are taken.~~ Done on ios-net (`programs/refused/two-on-a-line`).
 
 42. `AnyCollection`: its `SubSequence` is itself on the Mac, and there is no `AnyIndex`. `[kevent](repeating:count:)` of a structure of C is taken by ours without its `init()`.
+
+43. ~~`k.t is any P.Type`, and `as?` in the same way, where `t` is read from a property or a global: what was compared was the address of the place, not the type that is kept there.~~ Done on ios-net (`programs/types-kept`).
+
+44. ~~An `any P` given where a `T` is asked for is only opened where it has to be. Swift 6 opens it wherever `T` is free to be what is in it (SE-0352): by value, by place, in an optional, as `T.Type`, in closures that take a `T`.~~ Done on ios-net (`programs/opened-in-six`, `opened-again-in-six`; `opened-in-five` is the same in Swift 5). This is also why the closures of a structure that became an `Any` looked wrapped anew each time: they never were. In Swift 5 `T` is `Any` there, and what was compared was the address of the box. It stays so in Swift 5, where the Mac has up to three words in the `any` itself.
+
+45. ~~`need(ps[1])` and `need(over(1))`, where `need` asks for a `T: P` and gets an `any P` from a subscript or from a function with several forms, are refused.~~ Done on ios-net (`programs/opened-where-asked`).
+
+46. ~~`type(of: x)` of a `T` that is an `any` looks at what is in it, where the Mac says the `any`; `Self` in a protocol's extension is what the object is, where the Mac says what it is known as.~~ Done on ios-net (`programs/types-of-any`, `self-of-a-class`).
+
+47. ~~A builder that a protocol asks for with `Self` or something associated (`@Build<Self>`) says `Self` of the protocol where a type takes it over.~~ Done on ios-net (`programs/asked-builder`, `asked-builder-plain`). That an `Optional` was named in what was refused came of it: the first try failed without a word.
+
+48. ~~A protocol of a class (`protocol P: SomeClass`) doesn't see the types that are in the class.~~ Done on ios-net (`programs/types-of-above`).
+
+49. ~~What another module has is taken for a declaration twice, and so are `f(_: Any)` and `f(_: Any & Sendable)`.~~ Done on ios-net (`programs/refused/declared-twice`). `f(_: @escaping () -> Void)` beside `f(_: () -> Void)` is taken by ours and refused by the Mac.
+
+50. ~~Looking for ASCII through the bytes doesn't see the three signs that are the same characters as `;`, `K` and a grave accent; `split(separator: "")` gives the whole.~~ Done on ios-net (`programs/twins`).
+
+51. The size of an `any` is 16 here and 32 or 40 on the Mac. `(any P).self` is named `P.Type`, on the Mac `P.Protocol`; `@Sendable` and `@MainActor` are missing in the names of types of functions. There is no `_openExistential`.

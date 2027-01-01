@@ -328,6 +328,18 @@ fn (r: mut Runner)->error_text(high: u64, low: u64) String {
 fn (r: mut Runner)->meta_cast(info: u64, to: u64) u64 {
     let type: u32 = r.m.info_types.get(info) ?? 0
     let wanted: u32 = r.m.info_types.get(to) ?? 0
+    if r.m.kind_of(type) == lang::Kd.Any && r.m.kind_of(wanted) == lang::Kd.Any {
+        // `any P` is no `P` itself, but for `any Error`.
+        let t: lang::Ty = r.m.w.types.at(wanted)
+        var asks: bool = t.a != 0
+        for i in 0..<(usize(t.count) / 2) {
+            asks = asks || !r.m.w.is_marker(r.m.w.types.part(wanted, 2 * i))
+        }
+        if asks && !(type == wanted && type == r.m.ids.any_error) {
+            return 0
+        }
+        return info
+    }
     if type == wanted {
         return info
     }

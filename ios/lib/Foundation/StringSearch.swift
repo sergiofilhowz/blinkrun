@@ -21,22 +21,13 @@ private func lower(_ c: UInt8) -> UInt8 { c >= 65 && c <= 90 ? c + 32 : c }
 struct ByteSearch {
     let text: UnsafeBufferPointer<UInt8>, needle: [UInt8], anyCase: Bool, loose: Bool
 
-    func here(_ i: Int) -> Bool {
-        if anyCase { for k in 0..<needle.count where lower(text[i + k]) != needle[k] { return false }; return true }
-        for k in 0..<needle.count where text[i + k] != needle[k] { return false }
-        return true
-    }
-    func next(from: Int, to: Int) -> Int? {
-        let first = needle[0], last = to - needle.count
-        var i = from
-        if anyCase, first >= 97, first <= 122 { while i <= last { if text[i] | 32 == first, here(i) { return i }; i += 1 } }
-        else { while i <= last { if text[i] == first, here(i) { return i }; i += 1 } }
-        return nil
-    }
-    func last(from: Int, to: Int) -> Int? {
-        var i = to - needle.count
-        while i >= from { if here(i) { return i }; i -= 1 }
-        return nil
+    func here(_ i: Int) -> Bool { look(i, i + needle.count, 0) != nil }
+    func next(from: Int, to: Int) -> Int? { look(from, to, 0) }
+    func last(from: Int, to: Int) -> Int? { look(from, to, 1) }
+    private func look(_ from: Int, _ to: Int, _ how: Int) -> Int? {
+        guard to - from >= needle.count else { return nil }
+        let i = needle.withUnsafeBytes { _native_find(UnsafeRawPointer(text.baseAddress!) + from, to - from, $0.baseAddress!, $0.count, how | (anyCase ? 2 : 0)) }
+        return i < 0 ? nil : from + i
     }
     /// Whether characters begin and end where the needle does. `\r\n` is one, and a mark belongs to what is before it.
     func whole(_ i: Int) -> Bool {
@@ -73,49 +64,76 @@ private func isPlain(_ b: UnsafeBufferPointer<UInt8>) -> Bool {
     return true
 }
 
+/// Three signs are the same as `;`, `K` and a grave accent: those of them that stand for something in a needle of ASCII.
+private func twins(_ n: UnsafeBufferPointer<UInt8>) -> [[UInt8]] {
+    ([(0x3B, [0xCD, 0xBE]), (0x4B, [0xE2, 0x84, 0xAA]), (0x60, [0xE1, 0xBF, 0xAF])] as [(UInt8, [UInt8])]).filter { n.contains($0.0) }.map(\.1)
+}
+
 extension StringProtocol {
     private func place(_ n: Int) -> Index { utf8.index(utf8.startIndex, offsetBy: n) }
 
     /// Looks between two of the text's own places. Bytes in, places out.
     /// `loose` is how what is older than Swift's String looks: a line's end is in `\r\n`, and one face in a family.
     func find(_ needle: some StringProtocol, _ o: String.CompareOptions, from: Index, to: Index, loose: Bool = false) -> Range<Index>? {
-        let a = utf8.distance(from: startIndex, to: from), z = utf8.distance(from: startIndex, to: to)
-        let quick: (known: Bool, at: Range<Int>?) = withBytes(self) { text in
-            withBytes(needle) { n in
-                guard n.count > 0, z > a else { return (true, nil) }
-                let plainNeedle = isASCII(n), folds = o.folds
-                if folds, !(plainNeedle && isASCII(text)) { return (false, nil) }
-                if !plainNeedle, !o.contains(.literal), !(isPlain(n) && isPlain(text)) { return (false, nil) }
-                // With an ASCII needle the only other ways to write it are three signs that nobody writes.
-                guard z - a >= n.count else { return (plainNeedle || !folds, nil) }
-                let anyCase = o.contains(.caseInsensitive), s = ByteSearch(text: text, needle: anyCase ? n.map(lower) : Array(n), anyCase: anyCase, loose: loose), literal = o.contains(.literal)
-                if o.contains(.anchored) {
-                    let i = o.contains(.backwards) ? z - n.count : a
-                    return (true, s.here(i) && (literal || s.whole(i)) ? i..<i + n.count : nil)
-                }
-                if o.contains(.backwards) {
-                    var end = z
-                    while let i = s.last(from: a, to: end) { if literal || s.whole(i) { return (true, i..<i + n.count) }; end = i + n.count - 1 }
-                    return (true, nil)
-                }
-                var start = a
-                while let i = s.next(from: start, to: z) { if literal || s.whole(i) { return (true, i..<i + n.count) }; start = i + 1 }
-                return (true, nil)
-            }
-        }
-        return (quick.known ? quick.at : findByCharacter(needle, o, from: a, to: z, loose)).map { place($0.lowerBound)..<place($0.upperBound) }
+        var at: Range<Index>?
+        findAll(needle, o, from: from, to: to, loose: loose) { at = $0; return false }
+        return at
     }
-
-    private func findByCharacter(_ needle: some StringProtocol, _ o: String.CompareOptions, from: Int, to: Int, _ loose: Bool) -> Range<Int>? {
-        let wanted = FoldedSearch.seen(String(needle), o)
-        guard !wanted.isEmpty else { return nil }
-        return withBytes(self) { text in var s = FoldedSearch(text: text, from: from, to: to, o: o, loose: loose, wanted: wanted); return s.find() }
+    /// One after the other, from the end with `.backwards`, for as long as `more` wants another.
+    func findAll(_ needle: some StringProtocol, _ o: String.CompareOptions, from: Index, to: Index, loose: Bool = false, _ more: (Range<Index>) -> Bool) {
+        var a = utf8.distance(from: startIndex, to: from), z = utf8.distance(from: startIndex, to: to)
+        let backwards = o.contains(.backwards)
+        /// Says what was found, and goes on behind it.
+        func found(_ at: Range<Int>) -> Bool {
+            if backwards { z = at.lowerBound } else { a = at.upperBound }
+            return more(place(at.lowerBound)..<place(at.upperBound))
+        }
+        withBytes(self) { text in
+            let known: Bool = withBytes(needle) { n in
+                guard n.count > 0, z > a else { return true }
+                let plainNeedle = isASCII(n), folds = o.folds
+                if folds, !(plainNeedle && isASCII(text)) { return false }
+                if !plainNeedle, !o.contains(.literal), !(isPlain(n) && isPlain(text)) { return false }
+                // With an ASCII needle the only other ways to write it are three signs that hardly anybody writes.
+                let anyCase = o.contains(.caseInsensitive), s = ByteSearch(text: text, needle: anyCase ? n.map(lower) : Array(n), anyCase: anyCase, loose: loose), literal = o.contains(.literal), twins = plainNeedle && !literal ? twins(n) : []
+                /// Whether a twin is where the needle would have been found before.
+                func twin(_ from: Int, _ to: Int) -> Bool {
+                    twins.contains { $0.withUnsafeBytes { _native_find(UnsafeRawPointer(text.baseAddress!) + from, to - from, $0.baseAddress!, $0.count) } >= 0 }
+                }
+                while z - a >= n.count {
+                    var at: Int?
+                    if o.contains(.anchored) {
+                        let i = backwards ? z - n.count : a
+                        if s.here(i), literal || s.whole(i) { at = i }
+                    } else if backwards {
+                        var end = z
+                        while let i = s.last(from: a, to: end) { if literal || s.whole(i) { at = i; break }; end = i + n.count - 1 }
+                    } else {
+                        var start = a
+                        while let i = s.next(from: start, to: z) { if literal || s.whole(i) { at = i; break }; start = i + 1 }
+                    }
+                    if !twins.isEmpty {
+                        // Each takes up to three bytes.
+                        let reach = 3 * n.count, anchored = o.contains(.anchored)
+                        if backwards ? twin(Swift.max(a, anchored ? z - reach : at ?? a), z) : twin(a, Swift.min(z, (anchored ? a : at ?? z) + reach)) { return false }
+                    }
+                    guard let i = at, found(i..<i + n.count) else { break }
+                }
+                return true
+            }
+            if known { return }
+            let wanted = FoldedSearch.seen(String(needle), o)
+            guard !wanted.isEmpty else { return }
+            var s = FoldedSearch(text: text, from: a, to: z, o: o, loose: loose, wanted: wanted)
+            while a < z, let at = s.find(), found(at) { (s.from, s.to) = (a, z) }
+        }
     }
 }
 
 /// Looks character by character at what is left of each once the options have let go of what they don't look at.
 private struct FoldedSearch {
-    let text: UnsafeBufferPointer<UInt8>, from: Int, to: Int, o: String.CompareOptions, loose: Bool, wanted: [UInt32]
+    let text: UnsafeBufferPointer<UInt8>, o: String.CompareOptions, loose: Bool, wanted: [UInt32]
+    var from: Int, to: Int
     /// What single ones come to: a text has few, many times each.
     private var known: [UInt32: [UInt32]] = [:]
 
@@ -224,7 +242,7 @@ extension StringProtocol {
         // The end of a line is found in `\r\n` too.
         let o: String.CompareOptions = separator == "\n" ? .literal : []
         var out: [String] = [], from = startIndex
-        while let r = find(separator, o, from: from, to: endIndex) { out.append(String(self[from..<r.lowerBound])); from = r.upperBound }
+        findAll(separator, o, from: from, to: endIndex) { out.append(String(self[from..<$0.lowerBound])); from = $0.upperBound; return true }
         out.append(String(self[from..<endIndex]))
         return out
     }
@@ -245,11 +263,8 @@ extension StringProtocol {
     public func replacingOccurrences<T: StringProtocol, R: StringProtocol>(of target: T, with new: R, options o: String.CompareOptions = [], range r: Range<Index>? = nil) -> String {
         guard !target.isEmpty else { return String(self) }
         if o.contains(.regularExpression) { return regexReplacing(String(target), String(new), o, r) }
-        var at = r?.lowerBound ?? startIndex, end = r?.upperBound ?? endIndex, found: [Range<Index>] = []
-        while let one = find(target, o, from: at, to: end, loose: true) {
-            found.append(one)
-            if o.contains(.backwards) { end = one.lowerBound } else { at = one.upperBound }
-        }
+        var found: [Range<Index>] = []
+        findAll(target, o, from: r?.lowerBound ?? startIndex, to: r?.upperBound ?? endIndex, loose: true) { found.append($0); return true }
         guard !found.isEmpty else { return String(self) }
         if o.contains(.backwards) { found.reverse() }
         var out = "", from = startIndex

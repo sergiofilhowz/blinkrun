@@ -495,7 +495,14 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, how: u32) {
             w->show_into(mut out, w.types.result(type), how)
         }
         Kd.Meta => {
+            let open: bool = w.types.kind(t.a) == Kd.Function
+            if open {
+                out->append("(")
+            }
             w->show_into(mut out, t.a, how)
+            if open {
+                out->append(")")
+            }
             out->append(".Type")
         }
         Kd.Any => {

@@ -1,0 +1,17 @@
+Int String Two D Int Int String Any C
+P Any Int Any P Int Int
+Any Any ("Int", 1) ("Int", Swift.Int) ("String", 3) ("Two", 4)
+Int String Two Int String Two
+["a": 1] Dictionary<String, Any> (Any, Int) Optional<Any> Int Any Dictionary<String, P> (P, Int)
+Any Any P Int String String Int Int Int String Int Int Two Int 3 String 4 Any P
+Int Two Int Two
+Int 2 Int 2 Int 9 Two Two(a: 5, b: 2, c: "three") Int 9 Two 7
+3 3 Int Int Int Two Any Any Any Int String Int Two String Two Two
+Int Two Int Two
+IntIntTwoInt Two(a: 1, b: 2, c: "three") 1
+["Int", "String", "Two", "D"] ["Int", "String", "C", "Two"] ["P", "P", "P", "P"] ["Int Int", "String String", "C C", "Two Two"] [1, 1, 7, 3]
+Int 1 ("Int", 1) String 1 ("String", 1) C 7 ("C", 7) Two 3 ("Two", 3) CancellationError String Array<Int> Int 1
+String Two String Int String Int
+Int
+Int
+exit 0
