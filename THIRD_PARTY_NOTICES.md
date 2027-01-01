@@ -25,6 +25,7 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | fdlibm, © Sun Microsystems | `packages/jslib/src/fdlibm/fdlibm.kova` | [its own](#fdlibm) |
 | [Skia](https://skia.org) | Filling, strokes, blending, filters and noise: `packages/gfx/src`, `packages/paint` | [BSD-3-Clause](#skia) |
 | [FreeType](https://freetype.org) | The autohinter and its data (`packages/gfx/src/autofit`), the hinter of CFF fonts, by Adobe (`packages/gfx/src/sfnt/cff_hints.kova`) | [FreeType](#freetype) |
+| Adobe's [glyph list](https://github.com/adobe-type-tools/agl-aglfn) and its measures of the 14 fonts that every reader of PDF has | Names, codes and widths of letters in files of PDF, rewritten as Swift: `ios/modules/CoreGraphics/PDFNames.swift` | [BSD-3-Clause, and its own](#adobe) |
 | [Skrifa](https://github.com/googlefonts/fontations) | The interpreter for the instructions of TrueType: `packages/gfx/src/sfnt/bytecode.kova` | [MIT](#skrifa) |
 | [HarfBuzz](https://github.com/harfbuzz/harfbuzz) | The joining of Arabic letters and the order of shaping: `packages/gfx/src/shape` | [Old MIT](#harfbuzz) |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | WebP: `packages/gfx/src/codec/webp*.kova` | [BSD-3-Clause](#libwebp) |
@@ -32,12 +33,13 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | [Brotli](https://github.com/google/brotli) | The static dictionary and its transforms: `brotli/tables.kova` in `packages/net/src` and `packages/gfx/src` | [MIT](#brotli) |
 | Unicode's Character Database 16, CLDR 47, UTS #46, emoji data and [ICU](https://icu.unicode.org) | Tables and rules in `packages/text`, `packages/gfx/src/ucd`, `packages/net/src/idna` | [Unicode v3](#unicode) |
 | Unicode's CLDR 48, as [ICU](https://github.com/unicode-org/icu/releases) 78.3 has it in text | What is said in every language: `packages/text/data/locales.bin` | [Unicode v3](#unicode) |
-| [ICU](https://icu.unicode.org)'s dictionaries | The words of Thai, Lao, Khmer and Burmese, and how a text is cut by them: `packages/text/src/segment/*_words.kova`, `dictionary.kova` | [Unicode v3](#unicode), and [BSD-2-Clause for Lao, BSD-3-Clause for Burmese](#words-of-lao-and-burmese) |
-| [hyph-utf8](https://github.com/hyphenation/tex-hyphen), TeX's hyphenation patterns | Where words of English, German, French, Spanish, Italian, Portuguese and Dutch may be cut: `packages/text/src/hyphens/*_table.kova` | [MIT, BSD-3-Clause and their own](#hyphenation-patterns) |
+| [ICU](https://icu.unicode.org)'s dictionaries | The words of Thai, Lao, Khmer and Burmese, and how a text is cut by them: `packages/text/data/trees.bin`, `packages/text/src/segment/dictionary.kova` | [Unicode v3](#unicode), and [BSD-2-Clause for Lao, BSD-3-Clause for Burmese](#words-of-lao-and-burmese) |
+| [hyph-utf8](https://github.com/hyphenation/tex-hyphen), TeX's hyphenation patterns | Where words of 18 languages may be cut: `packages/text/data/trees.bin` | [MIT, BSD-3-Clause, LPPL and their own](#hyphenation-patterns) |
 | The [tz database](https://www.iana.org/time-zones) 2026f, as Debian packs it | Every time zone: `packages/text/data/zones.bin` | Public domain |
 | Standards of the [W3C](https://www.w3.org), SVG's reference code for `feTurbulence` among them | Interfaces in `packages/web/src/idl_*.kova`, `packages/gfx/src/noise.kova` | [W3C](#w3c) |
 | Standards of the [WHATWG](https://whatwg.org), and [web-platform-tests](https://github.com/web-platform-tests/wpt), which has the interfaces of all | Interfaces in `packages/web/src/idl_*.kova`, names of characters in `packages/dom/src/html/entities.kova`, labels of encodings in `packages/charset` | [BSD-3-Clause](#whatwg-and-web-platform-tests) |
 | [Inter](https://github.com/rsms/inter), © 2020 The Inter Project Authors, and [Geist Mono](https://github.com/vercel/geist-font), © 2024 The Geist Project Authors | The letters that stand in for an iPhone's own, unchanged as Google Fonts has them: `packages/ios/fonts` | [OFL 1.1](#sil-open-font-license) |
+| [Swift](https://github.com/swiftlang/swift) 6.4, © 2014-2026 Apple Inc. and the Swift project authors | The words in which the compiler refuses a program, and the rules of who may use what of an actor, which follow `lib/Sema/TypeCheckConcurrency.cpp`: `packages/swift/src/lang` | [Apache 2.0 with the Runtime Library Exception](#apache-license-20) |
 | [Node.js](https://nodejs.org) | Its modules are written anew; messages, codes and the layout of `util.inspect` are its own: `packages/play/lib/node` | [MIT](#nodejs) |
 
 ### LGPL
@@ -78,7 +80,7 @@ What Kova 0.3 puts into the programs it builds, as its own `THIRD_PARTY_NOTICES.
 
 ## Apache License 2.0
 
-For Playwright and Puppeteer, diff-match-patch, Kova, HACL\*, fiat-crypto and mlkem-native.
+For Playwright and Puppeteer, diff-match-patch, Kova, Swift, HACL\*, fiat-crypto and mlkem-native.
 
 ```text
                                  Apache License
@@ -299,6 +301,13 @@ conflicts with the conditions of the GPLv2, you may retroactively and
 prospectively choose to deem waived or otherwise exclude such Section(s) of
 the License, but only in their entirety and only with respect to the Combined
 Software.
+
+---- Runtime Library Exception to the Apache 2.0 License, for Swift ----
+
+As an exception, if you use this Software to compile your source code and
+portions of this Software are embedded into the binary product as a result,
+you may redistribute such product without providing attribution as would
+otherwise be required by Sections 4(a), 4(b) and 4(d) of the License.
 ```
 
 ## GNU Lesser General Public License 2.1
@@ -1496,6 +1505,48 @@ FreeType Project License as well as those provided in this section,
 and you accept them fully.
 ```
 
+## Adobe
+
+The glyph list (`glyphlist.txt`, `aglfn.txt`, `zapfdingbats.txt`), Copyright 2002-2019 Adobe (http://www.adobe.com/):
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+Neither the name of Adobe nor the names of its contributors may be
+used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The measures of the fonts (AFM), Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All Rights Reserved. Only the widths of
+letters are kept, in another form:
+
+This file and the 14 PostScript(R) AFM files it accompanies may be used, copied, 
+and distributed for any purpose and without charge, with or without modification, 
+provided that all copyright notices are retained; that the AFM files are not 
+distributed without this file; that all modifications to this file or any of 
+the AFM files are prominently noted in the modified file(s); and that this 
+paragraph is not modified. Adobe Systems has no responsibility or obligation 
+to support the use of the AFM files.
+
 ## Skrifa
 
 MIT (or Apache 2.0).
@@ -1769,7 +1820,7 @@ authorization of the copyright holder.
 
 ## Words of Lao and Burmese
 
-From ICU, written in another form by `packages/text/tools/word_tables.py`. The dictionaries of Thai and Khmer have [Unicode's licence](#unicode); these two have more.
+From ICU, written in another form by `packages/text/cmd/trees`. The dictionaries of Thai and Khmer have [Unicode's licence](#unicode); these two have more.
 
 Lao:
 
@@ -1857,7 +1908,7 @@ Burmese:
 
 ## Hyphenation patterns
 
-From hyph-utf8. Each language's patterns are their own authors' work, written in another form by `packages/text/tools/hyphen_tables.py`.
+From hyph-utf8. Each language's patterns are their own authors' work, written in another form by `packages/text/cmd/trees`.
 
 American English (`hyph-en-us.tex`):
 
@@ -1872,8 +1923,7 @@ notice and this notice are preserved.
 Portuguese (`hyph-pt.tex`):
 
 ```text
-Copyright (C) 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida,
-2024 Leonardo Araujo and Aline Benevides
+Copyright (C) 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions
@@ -1903,16 +1953,18 @@ WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
-British English, German, French, Spanish, Italian (which also has another licence to choose) and Dutch:
+British English, French, Italian (which also has another licence to choose), Dutch, Danish, Greek, Slovak, Ukrainian and Polish:
 
 ```text
 Copyright (C) 1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal
-Copyright (c) 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer,
-Gisbert W. Selke, Tobias Wendorf, Keno Wehr
 Copyright (C) 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer
-Copyright (C) 1993, 1997 Javier Bezos, 2001-2019 Javier Bezos, CervanTeX
 Copyright (C) 2008-2011 Claudio Beccari
 Copyright (C) 1996 Piet Tutelaers
+Copyright (C) 1994 Frank Jensen
+Copyright (C) 2008-2011 Dimitrios Filippou
+Copyright (C) 1992 Jana Chlebíková
+Copyright (C) 1998-2001 Maksym Polyakov
+Copyright (C) 1987-1995 Hanna Kołodziejska, Bogusław Jackowski, Marek Ryćko
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -1931,6 +1983,71 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+Croatian (`hyph-hr.tex`):
+
+```text
+Copyright (C) 1994, 1996, 2011, 2015 Igor Marinović
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this file and any associated documentation
+(the "Data Files") to deal in the Data Files
+without restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, and/or sell copies of
+the Data Files, and to permit persons to whom the Data Files
+are furnished to do so, provided that
+(a) this copyright and permission notice appear with all copies
+of the Data Files,
+(b) this copyright and permission notice appear in associated
+documentation, and
+(c) there is clear notice in each modified Data File
+as well as in the documentation associated with the Data File(s)
+that the data has been modified.
+
+THE DATA FILES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT OF THIRD PARTY RIGHTS.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS
+NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL
+DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THE DATA FILES.
+
+Except as contained in this notice, the name of a copyright holder
+shall not be used in advertising or otherwise to promote the sale,
+use or other dealings in these Data Files without prior
+written authorization of the copyright holder.
+```
+
+Norwegian (`hyph-no.tex`):
+
+```text
+Copyright (C) 2004, 2005 Rune Kleveland, Ole Michael Selberg
+
+Copying and distribution of this file, with or without modification,
+is permitted in any medium without royalty provided the copyright
+notice and this notice are preserved.
+```
+
+Finnish (`hyph-fi.tex`):
+
+```text
+Copyright (C) 1986, 1988, 1989 Kauko Saarinen
+
+Patterns may be freely distributed
+```
+
+Catalan, Russian, Swedish, and German and Spanish as they were in May 2010 (`hyph-ca.tex`, `hyph-ru.tex`, `hyph-sv.tex`, `hyph-de-1996.tex`, `hyph-es.tex`) are under the [LaTeX Project Public License](https://www.latex-project.org/lppl/), version 1.2 or later; the last two version 1 or later. What is here is changed, in its form and not in its patterns; the files as their authors made them are in [hyph-utf8](https://github.com/hyphenation/tex-hyphen/tree/master/hyph-utf8/tex/generic/hyph-utf8/patterns/tex).
+
+```text
+Copyright (C) December 1991-January 1995, July 2003 Gonçal Badenes
+Copyright (C) 1999-2003 Alexander I. Lebedev
+Copyright (C) 1994 Jan Michael Rynning
+Copyright (C) 2007, 2008 Werner Lemberg
+Copyright (C) 1993, 1997 Javier Bezos, 2001-2009 Javier Bezos and CervanTeX, parts Francesc Carmona
 ```
 
 ## W3C

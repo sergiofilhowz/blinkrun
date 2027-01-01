@@ -52,8 +52,6 @@ extension NSNotification.Name {
 open class UndoManager: NSObject, @unchecked Sendable {
     private final class Group { var name = "", acts: [(AnyObject, () -> Void)] = [], inner: [Group] = [] }
     private var undos: [Group] = [], redos: [Group] = [], open_: [Group] = [], off = 0, late = false
-    /// Called with what to do at the end of the event that is being dealt with; the runtime sets it.
-    nonisolated(unsafe) public static var atEventEnd: ((@escaping () -> Void) -> Void)?
     open var groupsByEvent = true
     open var levelsOfUndo = 0 { didSet { trim() } }
     open private(set) var isUndoing = false, isRedoing = false
@@ -79,7 +77,8 @@ open class UndoManager: NSObject, @unchecked Sendable {
             precondition(groupsByEvent, "NSInternalInconsistencyException: must begin a group before registering undo")
             beginUndoGrouping()
             late = true
-            UndoManager.atEventEnd?({ [weak self] in self?.close() })
+            // The event that is being dealt with is over once its thread turns to the next one.
+            RunLoop.current.perform { [weak self] in self?.close() }
         }
         open_.last!.acts.append((target, f))
         if !isUndoing, !isRedoing { redos = [] }

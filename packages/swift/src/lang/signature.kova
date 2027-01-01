@@ -117,7 +117,12 @@ fn (w: mut Program)->read_params(decl: u32, list: u32, at: Where) u32 {
                 flags |= ARG_AUTOCLOSURE
             }
             if w.has_attribute(mods, W_X_INHERIT_ACTOR_CONTEXT) {
-                type = w->with_flags(type, FUN_INHERITS)
+                var more: u32 = FUN_INHERITS
+                let said: Node = w.node(w.attribute_of(mods, W_X_INHERIT_ACTOR_CONTEXT))
+                if w.whole && w.p.src[usize(said.end) - 1] == ')' {
+                    more |= FUN_ALWAYS
+                }
+                type = w->with_flags(type, more)
             }
         }
         read->push(
@@ -248,7 +253,82 @@ fn (w: mut Program)->signature(decl: u32) u32 {
         thrown = w->type_at(w.field(n.c, FN_THROWS), decl)
         w->ask_error(w.field(n.c, FN_THROWS), thrown, decl)
     }
-    return w->params_type(flags, result, thrown, first, count)
+    let type: u32 = w->params_type(flags, result, thrown, first, count)
+    if d.kind != Dk.Macro && (!w.unsure || w.finding == 0) {
+        w->check_named(decl, type)
+    }
+    return type
+}
+
+// Each parameter in `<…>` has to be in what a function takes or gives: nobody could say which type
+// it is otherwise.
+fn (w: mut Program)->check_named(decl: u32, type: u32) {
+    let g: usize = usize(w.decl(decl).generics)
+    if w.generics[g].owner != decl || w.modules[usize(w.module_of(decl))].library {
+        return
+    }
+    for i in usize(w.generics[g].count_around)..<w.generics[g].all.len() {
+        let one: u32 = w.generics[g].all[i]
+        var found: bool = w.names_param(type, one)
+        for r in w.generics[g].requirements {
+            // `where T == C.Element`
+            found = (
+                found || (r.kind == Rk.Same && (w.names_param(r.a, one) || w.names_param(r.b, one)))
+            )
+        }
+        if !found {
+            let name: String = w.name_of(w.decl(one).name).clone()
+            w->problem(
+                w.decl(one).node,
+                "generic parameter `${name}` is not used in function signature",
+            )
+        }
+    }
+}
+
+// Whether a type has this parameter in it, and not only an associated type of it.
+fn (w: Program).names_param(type: u32, decl: u32) bool {
+    let t: Ty = w.types.at(type)
+    if (t.has & HAS_PARAM) == 0 || t.kind == Kd.Member {
+        return false
+    }
+    if t.kind == Kd.Param {
+        return t.a == decl
+    }
+    match t.kind {
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                if w.names_param(w.types.part(type, 2 * i + 1), decl) {
+                    return true
+                }
+            }
+            return false
+        }
+        Kd.Nominal, Kd.Pack => {
+            for x in w.types.list_of(type) {
+                if w.names_param(x, decl) {
+                    return true
+                }
+            }
+            return false
+        }
+        Kd.Meta, Kd.Inout, Kd.Each => return w.names_param(t.a, decl)
+        Kd.Function => {
+            if (
+                w.names_param(w.types.result(type), decl)
+                || w.names_param(w.types.thrown(type), decl)
+            ) {
+                return true
+            }
+            for i in 0..<w.types.arity(type) {
+                if w.names_param(w.types.param(type, i), decl) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return w.types.has(type, HAS_PARAM)
+    }
 }
 
 fn (w: mut Program)->type_of_case(decl: u32) u32 {

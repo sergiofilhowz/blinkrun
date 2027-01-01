@@ -23,9 +23,9 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     private(set) var rows: [RowBox] = [] { didSet { byNode = nil } }
     private(set) var many = 0
     private(set) var edits = false
-    private var byNode: [ObjectIdentifier: RowBox]?
     override var opens: Bool { true }
     override var holds: Bool { true }
+    private var byNode: [ObjectIdentifier: RowBox]?
     /// The row that a view is in: as long as any of that shows, all in it is there.
     func row(of n: Node) -> RowBox? {
         if byNode == nil { byNode = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }) }

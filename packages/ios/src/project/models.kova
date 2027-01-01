@@ -1,0 +1,278 @@
+import std
+import std::ascii
+import ios::plist
+
+// Core Data's models (`.xcdatamodeld`): the classes that Xcode writes for their entities, and the
+// folder that an app has of them. What is in it stays the text that Xcode keeps: blinkrun's own
+// Core Data reads that.
+
+// `<name key="value">` of a model, as much of XML as Xcode writes there
+struct Tag {
+    name: String,
+    given: Map<String, String>,
+}
+
+fn (t: Tag).says(key: String) String {
+    return (t.given.get(key) ?? "").clone()
+}
+
+fn tags_of(text: String) List<Tag> {
+    var out = List<Tag>.new()
+    var rest: String = text.clone()
+    for {
+        let start: ?std::Cut = rest.cut("<")
+        if start == null {
+            return out
+        }
+        let end: ?std::Cut = start.after.cut(">")
+        if end == null {
+            return out
+        }
+        var inside: String = end.before.trim_suffix("/").trim().clone()
+        let after: String = end.after.clone()
+        rest = own after
+        if inside.starts_with("?") || inside.starts_with("!") || inside.starts_with("/") {
+            continue
+        }
+        var tag = Tag{ name: inside.clone(), given: Map<String, String>.new() }
+        let first: ?std::Cut = inside.cut(" ")
+        if first != null {
+            tag.name = first.before.clone()
+            inside = first.after.clone()
+            for {
+                let key: ?std::Cut = inside.cut("=\"")
+                if key == null {
+                    break
+                }
+                let value: ?std::Cut = key.after.cut("\"")
+                if value == null {
+                    break
+                }
+                tag.given->put(key.before.trim().clone(), without_marks(value.before))
+                inside = value.after.clone()
+            }
+        }
+        out->push(own tag)
+    }
+}
+
+fn without_marks(text: String) String {
+    if !text.contains("&") {
+        return text.clone()
+    }
+    var out: String = text.replace_all("&lt;", "<").replace_all("&gt;", ">")
+    out = out.replace_all("&quot;", "\"").replace_all("&apos;", "'").replace_all("&#10;", "\n")
+    return out.replace_all("&amp;", "&")
+}
+
+// The versions of a model by their names, `Shelf 2`, and which of them is the one in use
+pub struct Versions {
+    pub names: List<String>,
+    pub current: String,
+}
+
+pub fn versions_of(folder: String, io: std::Io) Versions {
+    var out = Versions{ names: List<String>.new(), current: "" }
+    for one in entries(folder, io) {
+        if one.name.ends_with(".xcdatamodel") {
+            out.names->push(one.name.trim_suffix(".xcdatamodel").clone())
+        }
+    }
+    let text: String!ProjectError = read_text("${folder}/.xccurrentversion", io)
+    if text.error == null {
+        let about: plist::Value!plist::PlistError = plist::parse(text)
+        if about.error == null {
+            let name: String = about.text_at("_XCCurrentVersionName")
+            out.current = name.trim_suffix(".xcdatamodel").clone()
+        }
+    }
+    if !out.names.contains(out.current) && out.names.len() > 0 {
+        out.current = out.names[0].clone()
+    }
+    return out
+}
+
+pub fn (all: Versions).info_of_versions() String {
+    var members = Map<String, plist::Value>.new()
+    members->put("NSManagedObjectModel_CurrentVersionName", plist::Value.text(all.current))
+    return plist::Value.Dict{ members: members }.xml()
+}
+
+// The type of an attribute in the class that Xcode writes
+fn (a: Tag).type_of() String {
+    let scalar: bool = a.says("usesScalarValueType") == "YES"
+    match a.says("attributeType") {
+        "String" => return "String?"
+        "Binary" => return "Data?"
+        "UUID" => return "UUID?"
+        "URI" => return "URL?"
+        "Decimal" => return "NSDecimalNumber?"
+        "Composite" => return "[String: Any]?"
+        "Date" => {
+            if scalar {
+                return "TimeInterval"
+            }
+            return "Date?"
+        }
+        "Transformable" => {
+            let own_class: String = a.says("customClassName")
+            if own_class != "" {
+                return "${own_class}?"
+            }
+            return "NSObject?"
+        }
+        "Integer 16", "Integer 32", "Integer 64", "Double", "Float", "Boolean" => {
+            if !scalar {
+                return "NSNumber?"
+            }
+            match a.says("attributeType") {
+                "Integer 16" => return "Int16"
+                "Integer 32" => return "Int32"
+                "Integer 64" => return "Int64"
+                "Double" => return "Double"
+                "Float" => return "Float"
+                _ => return "Bool"
+            }
+        }
+        _ => return "NSObject?"
+    }
+}
+
+fn is_word_taken(name: String) bool {
+    for one in TAKEN {
+        if one == name {
+            return true
+        }
+    }
+    return false
+}
+
+fn as_name(name: String) String {
+    if is_word_taken(name) {
+        return "`${name}`"
+    }
+    return name.clone()
+}
+
+// The Swift of one entity. `class` has the class too, `category` only what it has.
+fn (entity: Tag).class_text(parts: List<Tag>, classes: Map<String, String>) String {
+    let kind: String = entity.says("codeGenerationType")
+    let name: String = entity.says("name")
+    let class: String = classes.get(name) ?? name
+    var out = ""
+    if kind == "class" {
+        let above: String = classes.get(entity.says("parentEntity")) ?? "NSManagedObject"
+        out->append("@objc(${class})\npublic class ${class}: ${above} {\n}\n")
+    }
+    out->append("extension ${class} {\n")
+    out->append("    @nonobjc public class func fetchRequest() -> NSFetchRequest<${class}> {")
+    out->append(" NSFetchRequest<${class}>(entityName: \"${name}\") }\n")
+    for p in parts {
+        let called: String = p.says("name")
+        match p.name {
+            "attribute" => {
+                out->append("    @NSManaged public var ${as_name(called)}: ${p.type_of()}\n")
+            }
+            "relationship" => {
+                let to: String = classes.get(p.says("destinationEntity")) ?? "NSManagedObject"
+                var type = "${to}?"
+                if p.is_to_many() {
+                    type = "NSSet?"
+                    if p.says("ordered") == "YES" {
+                        type = "NSOrderedSet?"
+                    }
+                }
+                out->append("    @NSManaged public var ${as_name(called)}: ${type}\n")
+            }
+            "fetchedProperty" => {
+                out->append("    @NSManaged public var ${as_name(called)}: [NSManagedObject]\n")
+            }
+            _ => {}
+        }
+    }
+    out->append("}\n")
+    for p in parts {
+        if p.name != "relationship" || !p.is_to_many() {
+            continue
+        }
+        let to: String = classes.get(p.says("destinationEntity")) ?? "NSManagedObject"
+        let many: String = upper_ascii(p.says("name"))
+        let f = "    @NSManaged public func"
+        out->append("extension ${class} {\n")
+        var sets = "NSSet"
+        if p.says("ordered") == "YES" {
+            sets = "NSOrderedSet"
+            out->append("${f} insertInto${many}(_ value: ${to}, at idx: Int)\n")
+            out->append("${f} removeFrom${many}(at idx: Int)\n")
+            out->append("${f} insertInto${many}(_ values: [${to}], at indexes: NSIndexSet)\n")
+            out->append("${f} removeFrom${many}(at indexes: NSIndexSet)\n")
+            out->append("${f} replace${many}(at idx: Int, with value: ${to})\n")
+            out->append("${f} replace${many}(at indexes: NSIndexSet, with values: [${to}])\n")
+        }
+        out->append("${f} addTo${many}(_ value: ${to})\n")
+        out->append("${f} removeFrom${many}(_ value: ${to})\n")
+        out->append("${f} addTo${many}(_ values: ${sets})\n")
+        out->append("${f} removeFrom${many}(_ values: ${sets})\n}\n")
+    }
+    out->append("extension ${class}: Identifiable {}\n")
+    return out
+}
+
+fn (p: Tag).is_to_many() bool {
+    return p.says("toMany") == "YES" || (p.says("maxCount") != "1" && p.says("maxCount") != "")
+}
+
+fn upper_ascii(name: String) String {
+    if name.len() == 0 {
+        return ""
+    }
+    return "${ascii::upper(name[0..<1])}${name[1..]}"
+}
+
+// The Swift for the entities of a module's models, nothing when none of them wants any.
+pub fn (m: Module).model_classes(io: std::Io) ?String {
+    var out = ""
+    for one in m.resources {
+        var text: String!ProjectError = ""
+        if one.from.ends_with(".xcdatamodeld") {
+            let all: Versions = versions_of(one.from, io)
+            text = read_text("${one.from}/${all.current}.xcdatamodel/contents", io)
+        } else if one.from.ends_with(".xcdatamodel") {
+            text = read_text("${one.from}/contents", io)
+        } else {
+            continue
+        }
+        if text.error != null {
+            continue
+        }
+        let tags: List<Tag> = tags_of(text)
+        var classes = Map<String, String>.new()
+        for t in tags {
+            if t.name == "entity" {
+                var class: String = t.says("representedClassName").trim_prefix(".").clone()
+                if class == "" {
+                    class = "NSManagedObject"
+                }
+                classes->put(t.says("name"), own class)
+            }
+        }
+        for i in 0..<tags.len() {
+            let t: Tag = tags[i].clone()
+            let kind: String = t.says("codeGenerationType")
+            if t.name != "entity" || (kind != "class" && kind != "category") {
+                continue
+            }
+            var parts = List<Tag>.new()
+            var at: usize = i + 1
+            for at < tags.len() && tags[at].name != "entity" && tags[at].name != "elements" {
+                parts->push(tags[at].clone())
+                at += 1
+            }
+            out->append(t.class_text(parts, classes))
+        }
+    }
+    if out == "" {
+        return null
+    }
+    return "import Foundation\nimport CoreData\n${out}"
+}

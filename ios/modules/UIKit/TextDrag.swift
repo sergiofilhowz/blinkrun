@@ -27,7 +27,7 @@ import CoreGraphics
             // Ten points over and under the lines, fourteen beside them: a line isn't quite where what is chosen in it shows.
             let isLine = own is UITextField, x = whole.minX - (isLine ? 15 : 14), y = whole.minY - 9
             let room = CGRect(x: x, y: y, width: whole.width + (isLine ? 28.333 : 28), height: whole.height + (isLine ? 18.667 : 19.667)), list = DisplayList(), traits = all.traitCollection
-            let ground = traits.userInterfaceStyle == .dark ? CGColor(srgbRed: 11 / 255, green: 41 / 255, blue: 76 / 255, alpha: 1) : Looks.ink(.systemBackground, traits)
+            let ground = Looks.plate(all)
             list.save()
             list.transform(CGAffineTransform(translationX: -room.minX, y: -room.minY))
             own.letters(r, into: list, scale: traits.displayScale)
@@ -41,11 +41,19 @@ import CoreGraphics
             }
         }
         d.tell = { [weak all, weak view] what in
+            func over(_ o: UIDropOperation) { if let view { view.textDragDelegate?.textDraggableView(view, dragSessionDidEnd: d, with: o) } }
             switch what {
             case .begins:
-                if let view { view.textDragDelegate?.textDraggableView(view, dragSessionWillBegin: d) }
                 all?.resignFirstResponder()
-            case .ended(let o): if let view { view.textDragDelegate?.textDraggableView(view, dragSessionDidEnd: d, with: o) }
+                if let view { view.textDragDelegate?.textDraggableView(view, dragSessionWillBegin: d) }
+            // Words that somebody has are done with at once, those that nobody had once they are back.
+            case .given(let o):
+                over(o)
+                if d.words != nil { (all as? any Choosable)?.chosen = NSRange(location: 0, length: 0) }
+            case .ends(.cancel): (all as? any Choosable)?.chosen = NSRange(location: 0, length: 0)
+            case .ended(.cancel):
+                (all as? any Choosable)?.chosen = r
+                over(.cancel)
             default: break
             }
         }

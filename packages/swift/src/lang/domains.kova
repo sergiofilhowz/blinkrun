@@ -1,0 +1,886 @@
+import std
+
+// Which actor each declaration belongs to, in all the shades that Apple's compiler tells apart when
+// it refuses something. Where what a declaration does runs is another question, with a simpler
+// answer: `homes.kova`. This one is asked only where a whole program is checked.
+
+pub enum Dm implements std::Equality {
+    // Nobody says anything.
+    Open,
+    // `nonisolated`
+    Free,
+    // `nonisolated(unsafe)`
+    Unsafe,
+    // `@concurrent`, and what is `async` and `nonisolated` in the old way
+    Away,
+    // `nonisolated(nonsending)`
+    Stays,
+    // The actor that `self` is
+    Own,
+    // The actor that a parameter is
+    Given,
+    // A global actor
+    Shared,
+}
+
+pub struct Domain {
+    pub kind: Dm,
+    // `Shared`: the type of the actor; `Given`: which parameter, a place in `params`
+    pub at: u32,
+    // `@preconcurrency`: who knows nothing of actors yet isn't refused.
+    pub soft: bool,
+    // It is written at the declaration.
+    pub said: bool,
+}
+
+const NO_DOMAIN: Domain = Domain{ kind: Dm.Open, at: 0, soft: false, said: false }
+
+const FREE: Domain = Domain{ kind: Dm.Free, at: 0, soft: false, said: false }
+
+// What the checks of actors know of a program
+pub struct Rules {
+    domains: Map<u32, Domain>,
+    // The global actors that types of functions say, other than the main one
+    actors: List<u32>,
+    bodies: List<Body>,
+    // How many there were before the one that is checked
+    begun: usize,
+    rooms: List<Room>,
+    // In which room what is local is declared
+    room_of: Map<u32, u32>,
+    // Whether types are `Sendable`, and whether protocols ask for it
+    sendable: Map<u32, u8>,
+    promises: Map<u32, bool>,
+    // room and variable: what was looked at of what closures keep
+    captured: Set<u64>,
+    // What has to be waited for in the expression that is gone through
+    sites: List<Site>,
+    // The initial values of variables: a place in `bodies`, and the actor that it takes
+    values: Map<u32, u32>,
+    takes: Map<u32, Domain>,
+    // Local variables that are `nonisolated(unsafe)`
+    loose: Set<u32>,
+    // What a local `let` without a type is given
+    given: Map<u32, u32>,
+    // Nothing is told: it is only asked what something takes.
+    quiet: bool,
+    // Where to tell what is wrong with something that isn't written anywhere, or 0
+    instead: u32,
+    // What is used and may not be there, or is deprecated; since when things are, and since when
+    // Apple's are
+    uses: List<Use>,
+    old: List<Use>,
+    since: Map<u32, Since>,
+    table: Map<String, Since>,
+}
+
+fn Rules.new() Rules {
+    var out = Rules{
+        domains: Map<u32, Domain>.new(),
+        actors: List<u32>.new(),
+        bodies: List<Body>.new(),
+        begun: 0,
+        rooms: List<Room>.new(),
+        room_of: Map<u32, u32>.new(),
+        sendable: Map<u32, u8>.new(),
+        promises: Map<u32, bool>.new(),
+        captured: Set<u64>.new(),
+        sites: List<Site>.new(),
+        values: Map<u32, u32>.new(),
+        takes: Map<u32, Domain>.new(),
+        loose: Set<u32>.new(),
+        given: Map<u32, u32>.new(),
+        quiet: false,
+        instead: 0,
+        uses: List<Use>.new(),
+        old: List<Use>.new(),
+        since: Map<u32, Since>.new(),
+        table: Map<String, Since>.new(),
+    }
+    // What is around everything
+    out.rooms->push(
+        Room{
+            up: 0,
+            kind: Rm.Outside,
+            decl: 0,
+            domain: NO_DOMAIN,
+            actor: 0,
+            self: 0,
+            waits: false,
+            apart: false,
+            sent: false,
+            soft: false,
+            said: false,
+            from: 0,
+            to: 0,
+        },
+    )
+    return out
+}
+
+fn on_actor(actor: u32, soft: bool, said: bool) Domain {
+    return Domain{ kind: Dm.Shared, at: actor, soft: soft, said: said }
+}
+
+fn (d: Domain).is_isolated() bool {
+    return d.kind == Dm.Own || d.kind == Dm.Given || d.kind == Dm.Shared
+}
+
+// `nonisolated` of any kind but the one that stays where it is called from
+fn (d: Domain).is_free() bool {
+    return d.kind == Dm.Free || d.kind == Dm.Away || d.kind == Dm.Unsafe
+}
+
+fn (a: Domain).is_same(b: Domain) bool {
+    return a.kind == b.kind && a.at == b.at
+}
+
+// ---- what is asked of types and modules ----
+
+fn (w: Program).main_actor() u32 {
+    return w.core_type(W_BIG_MAIN_ACTOR)
+}
+
+// Whether what isn't said otherwise there belongs to the main actor.
+fn (w: Program).is_main_module(decl: u32) bool {
+    return w.modules[usize(w.module_of(decl))].main
+}
+
+// An actor, or a protocol that only actors conform to
+fn (w: mut Program)->is_actor(type: u32) bool {
+    match w.decl(type).kind {
+        Dk.Actor => return true
+        Dk.Protocol => return w->implies(type, w.core_type(W_BIG_ACTOR))
+        _ => return false
+    }
+}
+
+// The same of the type of a value: `some Actor`, `(any Actor)?`, a parameter that is one
+fn (w: mut Program)->is_actor_type(type: u32, g: u32) bool {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Nominal => {
+            let inner: u32 = w.unwrapped(type)
+            if inner != 0 {
+                return w->is_actor_type(inner, g)
+            }
+            return w->is_actor(t.a)
+        }
+        Kd.Any => {
+            for i in 0..<(usize(t.count) / 2) {
+                if w->is_actor(w.types.part(type, 2 * i)) {
+                    return true
+                }
+            }
+            return t.a != 0 && w->is_actor_type(t.a, g)
+        }
+        Kd.Param, Kd.Member, Kd.Opaque => {
+            return w->conformance(type, w.core_type(W_BIG_ACTOR), g) != 0
+        }
+        Kd.Opened, Kd.Dynamic, Kd.Inout => return w->is_actor_type(t.a, g)
+        _ => return false
+    }
+}
+
+// The libraries that were there before actors: who uses them in the old way is let. What Swift
+// itself has is new.
+fn (w: Program).is_old(decl: u32) bool {
+    let module: u32 = w.module_of(decl)
+    return module != w.core && w.modules[usize(module)].library
+}
+
+// The global actor that the type of a function names, or 0
+fn (w: Program).actor_in(type: u32) u32 {
+    let t: Ty = w.types.at(type)
+    if t.kind != Kd.Function {
+        return 0
+    }
+    if (t.a & FUN_MAIN) != 0 {
+        return w.main_actor()
+    }
+    let which: usize = usize(t.a >> FUN_ACTORS)
+    if which == 0 || which > w.rules.actors.len() {
+        return 0
+    }
+    return w.rules.actors[which - 1]
+}
+
+// What the type of a function keeps of the global actor `actor`
+fn (w: mut Program)->actor_bits(actor: u32) u32 {
+    if actor == 0 {
+        return 0
+    }
+    for i in 0..<w.rules.actors.len() {
+        if w.rules.actors[i] == actor {
+            return u32(i + 1) << FUN_ACTORS
+        }
+    }
+    if w.rules.actors.len() > 1000 {
+        return 0
+    }
+    w.rules.actors->push(actor)
+    return u32(w.rules.actors.len()) << FUN_ACTORS
+}
+
+// ---- declarations ----
+
+pub fn (w: mut Program)->domain_of(decl: u32) Domain {
+    if decl == 0 {
+        return NO_DOMAIN
+    }
+    let known: ?Domain = w.rules.domains.get(decl)
+    if known != null {
+        return known
+    }
+    // Who asks for it on the way learns nothing here.
+    w.rules.domains->put(decl, NO_DOMAIN)
+    let out: Domain = w->find_domain(decl)
+    w.rules.domains->put(decl, out)
+    return out
+}
+
+// What a declaration says of itself, or null.
+fn (w: mut Program)->said_domain(decl: u32, d: Decl) ?Domain {
+    var bits: u32 = 0
+    if d.mods != 0 {
+        bits = w.node(d.mods).a
+    }
+    if d.kind == Dk.Deinit {
+        if (bits & MOD_ISOLATED) == 0 {
+            let named: u32 = w->actor_among(d.mods, decl, d.file)
+            if (d.flags & D_MAIN) != 0 {
+                return on_actor(w.main_actor(), false, true)
+            }
+            if named != 0 {
+                return on_actor(named, false, true)
+            }
+            return Domain{ kind: Dm.Free, at: 0, soft: false, said: true }
+        }
+        let type: u32 = w.subject(w.holder(decl))
+        if w->is_actor(type) {
+            return Domain{ kind: Dm.Own, at: 0, soft: false, said: true }
+        }
+        return w->domain_of(type)
+    }
+    if d.kind == Dk.Init && (d.flags & D_SYNTHETIC) != 0 && w.decl(d.parent).kind != Dk.Actor {
+        if w->needs_actor(decl, d) {
+            return null
+        }
+        return FREE
+    }
+    if d.mods == 0 {
+        if (d.flags & D_NONISOLATED) != 0 {
+            return FREE
+        }
+        return null
+    }
+    if w.has_attribute(d.mods, W_CONCURRENT) {
+        return Domain{ kind: Dm.Away, at: 0, soft: false, said: true }
+    }
+    if (bits & MOD_STAYS) != 0 {
+        return Domain{ kind: Dm.Stays, at: 0, soft: false, said: true }
+    }
+    if (bits & MOD_NONISOLATED) != 0 {
+        var kind: Dm = Dm.Free
+        if (bits & MOD_UNSAFE) != 0 {
+            kind = Dm.Unsafe
+        } else if (d.flags & D_ASYNC) != 0 {
+            kind = Dm.Away
+            if w.stays_by_default(decl) {
+                kind = Dm.Stays
+            }
+        }
+        return Domain{ kind: kind, at: 0, soft: false, said: true }
+    }
+    var actor: u32 = 0
+    var name: u32 = W_BIG_MAIN_ACTOR
+    if (d.flags & D_MAIN) != 0 {
+        actor = w.main_actor()
+    } else {
+        actor = w->actor_among(d.mods, decl, d.file)
+        name = w.decl(actor).name
+    }
+    if actor == 0 {
+        if w.says_attribute(d.mods, "IBAction") {
+            return on_actor(w.main_actor(), true, true)
+        }
+        if (d.flags & D_NONISOLATED) != 0 {
+            return FREE
+        }
+        return null
+    }
+    // `@MainActor(unsafe)`
+    let attribute: u32 = w.attribute_of(d.mods, name)
+    let loose: bool = attribute != 0 && w.node(attribute).b != 0
+    return on_actor(
+        actor,
+        loose || w.has_attribute(d.mods, W_PRECONCURRENCY) || w.is_old(decl),
+        true,
+    )
+}
+
+// An attribute that isn't among the words that are known
+fn (w: Program).says_attribute(mods: u32, name: String) bool {
+    for one in w.p.tree.items(w.node(mods).b) {
+        if w.name_of(w.node(one).a) == name {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether the `init` that a type has without anyone writing it is for who is on the type's actor:
+// where something that it sets isn't `Sendable`, or takes that actor to be made.
+fn (w: mut Program)->needs_actor(decl: u32, d: Decl) bool {
+    w->type_of(decl)
+    if !w.has_feature(w.module_of(decl), W_BIG_ISOLATED_DEFAULT_VALUES) {
+        return w.decl(decl).count == 0
+    }
+    for i in 0..<w.nominal(d.parent).fields.len() {
+        let one: u32 = w.nominal(d.parent).fields[i]
+        let f: Decl = w.decl(one)
+        if (f.flags & D_LAZY) != 0 || w->domain_of(one).kind != Dm.Shared {
+            continue
+        }
+        if (
+            w->sendable_of(w->type_of(one), w->generics_of(one)) == NOT_SENDABLE
+            || w->taken_by(one).kind == Dm.Shared
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+// `NonisolatedNonsendingByDefault`
+fn (w: Program).stays_by_default(decl: u32) bool {
+    let module: u32 = w.module_of(decl)
+    return (
+        w.modules[usize(module)].stays
+        || w.has_feature(module, W_BIG_NONISOLATED_NONSENDING_BY_DEFAULT)
+    )
+}
+
+fn (w: mut Program)->find_domain(decl: u32) Domain {
+    let d: Decl = w.decl(decl)
+    match d.kind {
+        Dk.Function, Dk.Init, Dk.Deinit, Dk.Subscript, Dk.Var => {}
+        Dk.Struct, Dk.Class, Dk.Enum, Dk.Actor, Dk.Protocol => {}
+        _ => return NO_DOMAIN
+    }
+    if w.name_of(w.modules[usize(w.module_of(decl))].name) == "XCTest" {
+        // Our tests and what is above them run on the main thread, whatever they say. Apple's
+        // classes don't promise it. Functions with a `_` are ours alone, and what they say counts.
+        if w.holder(decl) != 0 || d.kind != Dk.Function || !w.name_of(d.name).starts_with("_") {
+            return NO_DOMAIN
+        }
+    }
+    let holder: u32 = w.holder(decl)
+    let said: ?Domain = w->said_domain(decl, d)
+    if holder == 0 && d.kind == Dk.Var && (d.flags & D_LOCAL) != 0 {
+        return said ?? NO_DOMAIN
+    }
+    if d.kind == Dk.Function || d.kind == Dk.Init || d.kind == Dk.Subscript {
+        let given: u32 = w->given_actor(decl)
+        if given != 0 {
+            return Domain{ kind: Dm.Given, at: given, soft: false, said: true }
+        }
+    }
+    if holder != 0 && w->has_own_actor(decl, d, holder, said) {
+        return Domain{ kind: Dm.Own, at: 0, soft: false, said: false }
+    }
+    if d.kind == Dk.Function && d.name == W_MAIN && (d.flags & D_STATIC) != 0 && holder != 0 {
+        if w.has_attribute(w.decl(w.subject(holder)).mods, W_MAIN) {
+            return on_actor(w.main_actor(), false, false)
+        }
+    }
+    if said != null {
+        return said
+    }
+    var above: u32 = 0
+    if (d.flags & D_OVERRIDE) != 0 && holder != 0 {
+        above = w->overridden_by(decl)
+    }
+    let plain: Domain = w->default_domain(decl, d, holder, above)
+    if (
+        d.kind == Dk.Function
+        && (d.flags & D_LOCAL) != 0
+        && !w.has_attribute(d.mods, W_BIG_SENDABLE)
+    ) {
+        return w.local_domain(decl, d)
+    }
+    if d.kind == Dk.Var && holder == 0 && w.files[usize(d.file)].main && !w.is_old(decl) {
+        let module: Module = w.modules[usize(w.module_of(decl))].clone()
+        if module.six || module.strict == COMPLETE || w.main_waits(d.file) {
+            return on_actor(w.main_actor(), !module.six && module.strict != COMPLETE, false)
+        }
+    }
+    if d.kind == Dk.Var {
+        let of: Domain = w->domain_of_wrapper(decl, d)
+        if of.kind != Dm.Open {
+            return w->inferred(decl, d, above, of, false)
+        }
+    }
+    if d.kind.is_type() {
+        let from: Domain = w->domain_from_above(decl, d)
+        if from.kind != Dm.Open {
+            let out: Domain = w->inferred(decl, d, 0, from, false)
+            if out.kind != Dm.Open {
+                return out
+            }
+        }
+        return plain
+    }
+    if holder == 0 {
+        return plain
+    }
+    let asked: Domain = w->asked_domain(decl, d, holder)
+    if asked.kind != Dm.Open {
+        let out: Domain = w->inferred(decl, d, above, asked, false)
+        if out.kind != Dm.Open {
+            return out
+        }
+    }
+    // What is of the type itself, and not of a value of it, has no actor that is one.
+    let only_shared: bool = (d.flags & D_STATIC) != 0
+    let x: Decl = w.decl(holder)
+    if x.kind == Dk.Extension {
+        let there: ?Domain = w->said_domain(holder, x)
+        if there != null {
+            return w->inferred(decl, d, above, there, only_shared)
+        }
+    }
+    let type: Domain = w->domain_of(w.subject(holder))
+    var counts: bool = type.is_isolated()
+    if type.is_free() || type.kind == Dm.Stays {
+        counts = x.kind != Dk.Extension || !w.is_main_module(holder)
+    }
+    if counts {
+        return w->inferred(decl, d, above, type, only_shared)
+    }
+    return plain
+}
+
+// The `isolated` parameter of a function, a place in `params`; or 0
+fn (w: mut Program)->given_actor(decl: u32) u32 {
+    w->type_of(decl)
+    let d: Decl = w.decl(decl)
+    for i in 0..<d.count {
+        if (w.params[usize(d.info + i)].flags & ARG_ISOLATED) != 0 {
+            return d.info + i
+        }
+    }
+    return 0
+}
+
+// Whether a member is for who is in the actor that `self` is.
+fn (w: mut Program)->has_own_actor(decl: u32, d: Decl, holder: u32, said: ?Domain) bool {
+    if (d.flags & D_STATIC) != 0 || d.kind.is_type() || !w->is_actor(w.subject(holder)) {
+        return false
+    }
+    if said != null {
+        return said.kind == Dm.Own
+    }
+    if d.kind == Dk.Deinit || (d.kind == Dk.Init && (d.flags & D_ASYNC) == 0) {
+        return false
+    }
+    let x: Decl = w.decl(holder)
+    if x.kind == Dk.Extension {
+        let there: ?Domain = w->said_domain(holder, x)
+        if there != null {
+            return false
+        }
+    }
+    return d.kind != Dk.Var || w->domain_of_wrapper(decl, d).kind != Dm.Shared
+}
+
+// Where nothing around a declaration says anything.
+fn (w: mut Program)->default_domain(decl: u32, d: Decl, holder: u32, above: u32) Domain {
+    if w.is_main_module(decl) && w->is_for_main_actor(decl, d, holder) {
+        return on_actor(w.main_actor(), !w.modules[usize(w.module_of(decl))].six, false)
+    }
+    let waits: bool = (d.flags & D_ASYNC) != 0
+    if waits && w.stays_by_default(decl) {
+        return Domain{ kind: Dm.Stays, at: 0, soft: false, said: false }
+    }
+    if d.kind == Dk.Function && w.has_attribute(d.mods, W_BIG_SENDABLE) {
+        if waits {
+            return Domain{ kind: Dm.Away, at: 0, soft: false, said: false }
+        }
+        return FREE
+    }
+    if d.kind == Dk.Init && holder != 0 && !waits && w.decl(w.subject(holder)).kind == Dk.Actor {
+        return FREE
+    }
+    if above != 0 {
+        let out: Domain = w->domain_of(above)
+        if out.kind == Dm.Stays && !waits {
+            return FREE
+        }
+        return Domain{ kind: out.kind, at: out.at, soft: out.soft, said: false }
+    }
+    return NO_DOMAIN
+}
+
+// `SWIFT_DEFAULT_ACTOR_ISOLATION`: whether this is one that the main actor gets by itself.
+fn (w: mut Program)->is_for_main_actor(decl: u32, d: Decl, holder: u32) bool {
+    if (d.flags & D_LOCAL) != 0 {
+        if d.kind == Dk.Var {
+            return false
+        }
+        let room: u32 = w.rules.room_of.get(decl) ?? 0
+        let around: Domain = w.rules.rooms[usize(room)].domain
+        return around.kind == Dm.Shared && around.at == w.main_actor()
+    }
+    if d.kind == Dk.Var && holder == 0 && w.files[usize(d.file)].main {
+        return false
+    }
+    if d.kind.is_type() {
+        if d.kind == Dk.Actor || w->is_actor(decl) || w->has_to_be_free(decl) {
+            return false
+        }
+    }
+    if holder == 0 {
+        return true
+    }
+    let type: u32 = w.subject(holder)
+    if w->is_actor(type) {
+        return false
+    }
+    if !d.kind.is_type() && w->has_to_be_free(type) {
+        return false
+    }
+    let there: Domain = w->domain_of(type)
+    if there.kind == Dm.Shared && there.at == w.main_actor() {
+        return true
+    }
+    if w.decl(holder).kind != Dk.Extension {
+        return false
+    }
+    let said: ?Domain = w->said_domain(holder, w.decl(holder))
+    return said == null && !w->has_to_be_free(type)
+}
+
+// What a type says it conforms to may ask for what anybody can use: `Error`, `CodingKey`.
+fn (w: mut Program)->has_to_be_free(type: u32) bool {
+    let d: Decl = w.decl(type)
+    if d.kind == Dk.Protocol || d.info == 0 {
+        return false
+    }
+    w->trace(type)
+    for i in 0..<w.nominal(type).conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominal(type).conforms[i])]
+        if c.place == type && w->promises_sendable(c.protocol, true) {
+            return true
+        }
+    }
+    return false
+}
+
+// What is found elsewhere goes for a declaration only if it may: an override stays what it was
+// above.
+fn (w: mut Program)->inferred(
+    decl: u32,
+    d: Decl,
+    above: u32,
+    found: Domain,
+    only_shared: bool,
+) Domain {
+    var out = Domain{ kind: found.kind, at: found.at, soft: found.soft, said: false }
+    let waits: bool = (d.flags & D_ASYNC) != 0
+    if above != 0 && out.is_isolated() {
+        let was: Domain = w->domain_of(above)
+        if !was.is_same(out) && (w.decl(above).flags & D_ASYNC) == 0 && !w.is_root_init(above) {
+            let old: bool = was.kind == Dm.Open && w->is_foreign_member(above)
+            if !old || w.modules[usize(w.module_of(decl))].strict == COMPLETE {
+                out = Domain{ kind: was.kind, at: was.at, soft: was.soft || old, said: false }
+            }
+        }
+    }
+    if out.is_free() && waits && w.stays_by_default(decl) {
+        out.kind = Dm.Stays
+    }
+    if out.is_free() {
+        let kept: bool = d.kind == Dk.Var && (d.flags & (D_STATIC | D_COMPUTED)) == 0
+        if kept || only_shared {
+            return Domain{ kind: Dm.Open, at: 0, soft: out.soft, said: false }
+        }
+        if waits && out.kind == Dm.Free {
+            out.kind = Dm.Away
+        }
+    }
+    if only_shared && out.kind != Dm.Shared && out.kind != Dm.Stays {
+        return Domain{ kind: Dm.Open, at: 0, soft: out.soft, said: false }
+    }
+    if out.kind == Dm.Own || out.kind == Dm.Given {
+        // The actor that a type is isn't the one of what is in it.
+        return Domain{ kind: Dm.Open, at: 0, soft: out.soft, said: false }
+    }
+    return out
+}
+
+// `NSObject.init`
+fn (w: Program).is_root_init(decl: u32) bool {
+    let holder: u32 = w.holder(decl)
+    return (
+        w.decl(decl).kind == Dk.Init
+        && holder != 0
+        && w.name_of(w.decl(w.subject(holder)).name) == "NSObject"
+    )
+}
+
+// Whether Apple has a member in Objective-C.
+fn (w: mut Program)->is_foreign_member(decl: u32) bool {
+    let holder: u32 = w.holder(decl)
+    return holder != 0 && w->is_foreign(w.subject(holder))
+}
+
+// The member of a class above that this one stands for, or 0
+fn (w: mut Program)->overridden_by(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    var at: u32 = w.subject(w.holder(decl))
+    for _ in 0..<100 {
+        w->trace(at)
+        let above: u32 = w.nominal(at).superclass
+        if above == 0 || w.types.kind(above) != Kd.Nominal {
+            return 0
+        }
+        at = w.types.at(above).a
+        w->open(at)
+        var one: u32 = w.members.get(pair(at, d.name)) ?? 0
+        for one != 0 {
+            let other: Decl = w.decl(one)
+            if (
+                other.kind == d.kind
+                && (other.flags & D_STATIC) == (d.flags & D_STATIC)
+                && w.same_labels(one, decl)
+            ) {
+                return one
+            }
+            one = other.next
+        }
+    }
+    return 0
+}
+
+// A wrapper's `wrappedValue` says it for the variable, its type for the storage `_x`, and its
+// `projectedValue` for `$x`.
+fn (w: mut Program)->domain_of_wrapper(decl: u32, d: Decl) Domain {
+    if (d.flags & (D_WRAPPED | D_SYNTHETIC)) == 0 || (d.flags & D_LOCAL) != 0 {
+        return NO_DOMAIN
+    }
+    let under: u32 = w->wrapped_by(decl)
+    if under != 0 {
+        let out: Domain = w->domain_of(under)
+        if out.kind == Dm.Own {
+            return NO_DOMAIN
+        }
+        return out
+    }
+    return NO_DOMAIN
+}
+
+// What a type is by its class above, what it conforms to and what its variables are wrapped in
+fn (w: mut Program)->domain_from_above(decl: u32, d: Decl) Domain {
+    let module: u32 = w.module_of(decl)
+    if d.kind == Dk.Protocol {
+        if !w.has_feature(module, W_BIG_GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY) {
+            return NO_DOMAIN
+        }
+        w->refine(decl)
+        var found: Domain = NO_DOMAIN
+        for i in 0..<w.nominal(decl).refines.len() {
+            let one: Domain = w->domain_of(w.nominal(decl).refines[i])
+            if one.kind != Dm.Shared {
+                continue
+            }
+            if found.kind == Dm.Shared && found.at != one.at {
+                return NO_DOMAIN
+            }
+            found = one
+        }
+        return found
+    }
+    w->trace(decl)
+    let above: u32 = w.nominal(decl).superclass
+    if d.kind == Dk.Class && above != 0 && w.types.kind(above) == Kd.Nominal {
+        let there: Domain = w->domain_of(w.types.at(above).a)
+        if there.kind != Dm.Open {
+            return there
+        }
+    }
+    let found: ?Domain = w->domain_from_protocols(decl)
+    if found != null && found.kind != Dm.Open {
+        return found
+    }
+    return w->domain_from_wrappers(decl, d, module)
+}
+
+// What is named comes before what it refines. Null where two of them don't agree.
+fn (w: mut Program)->domain_from_protocols(decl: u32) ?Domain {
+    var found: Domain = NO_DOMAIN
+    for named in [true, false] {
+        for i in 0..<w.nominal(decl).conforms.len() {
+            let c: Conformance = w.conformances[usize(w.nominal(decl).conforms[i])]
+            if c.place != decl || (c.by == c.protocol) != named {
+                continue
+            }
+            let one: Domain = w->domain_of(c.protocol)
+            if one.is_free() && one.kind != Dm.Unsafe {
+                if one.said && !w.is_main_module(decl) && found.kind == Dm.Open {
+                    found = one
+                }
+            } else if one.kind == Dm.Shared {
+                if found.kind == Dm.Open || (found.is_free() && named) {
+                    found = one
+                } else if !found.is_same(one) {
+                    return null
+                }
+            }
+        }
+    }
+    return found
+}
+
+// In Swift 5 `@StateObject var x` makes the type around it one of the main actor.
+fn (w: mut Program)->domain_from_wrappers(decl: u32, d: Decl, module: u32) Domain {
+    if (
+        w.modules[usize(module)].library
+        || w.has_feature(module, W_BIG_DISABLE_OUTWARD_ACTOR_INFERENCE)
+    ) {
+        return NO_DOMAIN
+    }
+    if d.kind != Dk.Struct && d.kind != Dk.Class {
+        return NO_DOMAIN
+    }
+    w->open(decl)
+    var found: Domain = NO_DOMAIN
+    for i in 0..<w.nominal(decl).fields.len() {
+        let one: u32 = w.nominal(decl).fields[i]
+        let f: Decl = w.decl(one)
+        if (f.flags & D_WRAPPED) == 0 {
+            continue
+        }
+        let beside: u32 = w.p.atoms->intern("$${w.name_of(f.name)}".bytes())
+        for x in [one, w.members.get(pair(decl, beside)) ?? 0] {
+            let there: Domain = w->domain_of_wrapper(x, w.decl(x))
+            if there.kind != Dm.Shared {
+                continue
+            }
+            if found.kind == Dm.Shared && found.at != there.at {
+                return NO_DOMAIN
+            }
+            found = there
+        }
+    }
+    return found
+}
+
+// What the protocols say that are conformed to where a member is written, of what they ask for by
+// its name
+fn (w: mut Program)->asked_domain(decl: u32, d: Decl, holder: u32) Domain {
+    let type: u32 = w.subject(holder)
+    if w.decl(type).kind == Dk.Protocol || w.decl(type).info == 0 {
+        return NO_DOMAIN
+    }
+    if !w.is_main_module(decl) && (w.decl(type).flags & D_NONISOLATED) != 0 {
+        return NO_DOMAIN
+    }
+    w->trace(type)
+    var found: Domain = NO_DOMAIN
+    var count: usize = 0
+    for i in 0..<w.nominal(type).conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominal(type).conforms[i])]
+        if c.place != holder {
+            continue
+        }
+        w->open(c.protocol)
+        var one: u32 = w.members.get(pair(c.protocol, d.name)) ?? 0
+        for one != 0 {
+            let asked: Decl = w.decl(one)
+            let there: u32 = one
+            one = asked.next
+            if (
+                (asked.flags & D_REQUIREMENT) == 0
+                || asked.kind != d.kind
+                || (asked.flags & D_STATIC) != (d.flags & D_STATIC)
+                || !w.same_labels(there, decl)
+            ) {
+                continue
+            }
+            var says: Domain = w->domain_of(there)
+            if c.by != c.protocol && (w.decl(c.by).flags & D_NONISOLATED) != 0 {
+                says = Domain{ kind: Dm.Free, at: 0, soft: false, said: true }
+            }
+            match says.kind {
+                Dm.Open, Dm.Own, Dm.Given => continue
+                Dm.Stays => {
+                    if (d.flags & D_ASYNC) == 0 {
+                        continue
+                    }
+                }
+                Dm.Free, Dm.Away, Dm.Unsafe => {
+                    if w.is_main_module(there) {
+                        continue
+                    }
+                }
+                Dm.Shared => {}
+            }
+            if (
+                count > 0
+                && (found.is_same(says) || (found.kind != Dm.Shared && says.kind != Dm.Shared))
+            ) {
+                continue
+            }
+            found = says
+            count += 1
+        }
+    }
+    if count != 1 {
+        return NO_DOMAIN
+    }
+    return found
+}
+
+// A function inside of another belongs where that one does.
+fn (w: Program).local_domain(decl: u32, d: Decl) Domain {
+    let room: u32 = w.rules.room_of.get(decl) ?? 0
+    if room == 0 {
+        return NO_DOMAIN
+    }
+    let around: Domain = w.rules.rooms[usize(room)].domain
+    if around.is_isolated() {
+        return Domain{ kind: around.kind, at: around.at, soft: around.soft, said: false }
+    }
+    var kind: Dm = Dm.Free
+    if (d.flags & D_ASYNC) != 0 {
+        kind = Dm.Away
+        if w.stays_by_default(decl) {
+            kind = Dm.Stays
+        }
+    }
+    return Domain{ kind: kind, at: 0, soft: around.soft, said: false }
+}
+
+// Whether the statements of a program's first file wait for something.
+fn (w: Program).main_waits(file: u32) bool {
+    let block: u32 = w.files[usize(file)].block
+    return w.node(block).kind == Nk.Block && w.waits(w.node(block).a)
+}
+
+// ---- in words ----
+
+fn (w: Program).told_domain(d: Domain) String {
+    match d.kind {
+        Dm.Own, Dm.Given => return "actor-isolated"
+        Dm.Shared => {
+            if d.at == w.main_actor() {
+                return "main actor-isolated"
+            }
+            return "global actor '${w.name_of(w.decl(d.at).name)}'-isolated"
+        }
+        Dm.Stays => return "nonisolated(nonsending)"
+        Dm.Away => return "@concurrent"
+        _ => return "nonisolated"
+    }
+}

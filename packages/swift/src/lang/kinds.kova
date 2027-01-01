@@ -105,6 +105,15 @@ pub const FUN_INHERITS: u32 = 256
 // `@convention(block)`: a closure like any other, but for its name
 pub const FUN_BLOCK: u32 = 512
 
+// `@isolated(any)`: it belongs to an actor that it knows itself.
+pub const FUN_ERASED: u32 = 1024
+
+// `@_inheritActorContext(always)`: whether or not it names the actor
+pub const FUN_ALWAYS: u32 = 2048
+
+// From this bit on, a global actor other than the main one that it belongs to
+pub const FUN_ACTORS: u32 = 16
+
 // A parameter
 pub const ARG_INOUT: u32 = 1
 
@@ -348,4 +357,42 @@ pub fn (t: mut Types)->tuple(types: []u32) u32 {
         list->push(x)
     }
     return t->make(Kd.Tuple, 0, list)
+}
+
+// Whether the type `id`, which this is, has a `repeat` among its own parts.
+pub fn (x: Ty).has_repeat(t: Types, id: u32) bool {
+    if (x.has & HAS_PACK) == 0 {
+        return false
+    }
+    match x.kind {
+        Kd.Each => return true
+        Kd.Pack => {
+            for i in 0..<usize(x.count) {
+                if t.kind(t.part(id, i)) == Kd.Each {
+                    return true
+                }
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(usize(x.count) / 2) {
+                if t.kind(t.part(id, 2 * i + 1)) == Kd.Each {
+                    return true
+                }
+            }
+        }
+        Kd.Function => {
+            for i in 0..<t.arity(id) {
+                if t.kind(t.param(id, i)) == Kd.Each {
+                    return true
+                }
+            }
+        }
+        _ => {}
+    }
+    return false
+}
+
+// The same of a type that is asked about by its number.
+pub fn (t: Types).has_any_repeat(id: u32) bool {
+    return t.at(id).has_repeat(t, id)
 }

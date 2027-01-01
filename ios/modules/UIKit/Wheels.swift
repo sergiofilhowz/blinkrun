@@ -469,6 +469,6 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     }
     open override func layoutSubviews() { super.layoutSubviews(); view?.frame = bounds; placePlates() }
     public override init(frame: CGRect) { super.init(frame: frame); build() }
-    public required init?(coder: NSCoder) { unready() }
+    public required init?(coder: NSCoder) { super.init(coder: coder); build(); coder.nib?.read(self) }
 }
 @_foreign public nonisolated enum UIDatePickerStyle: Int, Sendable { case automatic, wheels, compact, inline }

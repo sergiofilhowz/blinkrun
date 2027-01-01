@@ -1,0 +1,383 @@
+import std
+import std::fs
+import std::math
+import std::stdout
+import text::trees
+import text::utf16
+
+// Writes data/trees.bin: the words of Thai, Lao, Khmer and Burmese, out of ICU's `thaidict.txt`,
+// `laodict.txt`, `khmerdict.txt` and `burmesedict.txt` (icu4c/source/data/brkitr/dictionaries), and
+// the patterns of TeX's `hyph-*.tex` (hyph-utf8/tex/generic/hyph-utf8/patterns/tex), which each say
+// their licence; THIRD_PARTY_NOTICES.md has them. An iPhone cuts words of Czech, Hungarian and
+// Romanian too, whose patterns aren't taken: they are under the GPL, or say nothing.
+//
+//     kova run --release cmd/trees -- <folder of ICU's files> <folder of TeX's files> cmd/trees/measured.txt data/trees.bin
+//
+// An iPhone has TeX's patterns as they were in May 2010 (commit 639d66bd64 of
+// hyphenation/tex-hyphen), so those of German and Spanish are of then, and Portuguese's are 1.3 of
+// 2015 (6504a94aff), which are the same; the others have hardly changed since.
+
+const MOST: usize = 1 << 24
+
+// Something that a tree has: its letters, and the digits between them if it is a pattern.
+struct Row {
+    letters: List<u16>,
+    digits: List<u8>,
+}
+
+fn (a: Row).by_letters(b: Row) bool {
+    for i in 0..<math::min(a.letters.len(), b.letters.len()) {
+        if a.letters[i] != b.letters[i] {
+            return a.letters[i] < b.letters[i]
+        }
+    }
+    return a.letters.len() < b.letters.len()
+}
+
+fn words(text: String, first: u16) List<Row> {
+    var out = List<Row>.new()
+    var seen = Set<String>.new()
+    for line in text.lines() {
+        var end: usize = 0
+        let word: String = line.trim()
+        for end < word.len() && word[end] != '#' && word[end] != ' ' && word[end] != 9 {
+            end += 1
+        }
+        let letters: List<u16> = utf16::from_text(word[0..<end])
+        var is_plain: bool = letters.len() > 0
+        for c in letters {
+            // A joiner ends the stretch of letters that is looked at, so a word with one isn't
+            // found.
+            is_plain = is_plain && c >= first && c < first + 128
+        }
+        if is_plain && !seen.contains(word[0..<end]) {
+            seen->add(word[0..<end].clone())
+            out->push(Row{ letters: own letters, digits: List<u8>.new() })
+        }
+    }
+    return out
+}
+
+// What a command of a file of TeX's has between its braces.
+fn block(text: String, name: String) List<String> {
+    var all = ""
+    for line in text.lines() {
+        all->append(line[0..<(line.index_of("%") ?? line.len())])
+        all->append("\n")
+    }
+    var out = List<String>.new()
+    let from: ?usize = all.index_of(name)
+    if from == null {
+        return out
+    }
+    let rest: String = all[from..]
+    let open: usize = rest.index_of("{") ?? rest.len()
+    let close: usize = rest.index_of("}") ?? rest.len()
+    for word in rest[(open + 1)..<close].words() {
+        out->push(word.clone())
+    }
+    return out
+}
+
+// A digit is 3 bits on a phone: an 8, which TeX's files have to forbid a cut by all means, is
+// nothing.
+fn row_of(pattern: String) Row {
+    var row = Row{ letters: List<u16>.new(), digits: List<u8>.from([0]) }
+    for c in utf16::from_text(pattern) {
+        if c >= 0x30 && c <= 0x39 {
+            row.digits[row.digits.len() - 1] = u8(c - 0x30) & 7
+        } else {
+            row.letters->push(c)
+            row.digits->push(0)
+        }
+    }
+    return row
+}
+
+// The words after the name of a language in `measured.txt`, or after the `*` of all.
+fn measured(text: String, language: String) List<String> {
+    var out = List<String>.new()
+    for wanted in ["*", language] {
+        for line in text.lines() {
+            var is_first: bool = true
+            var is_wanted: bool = false
+            for word in line.words() {
+                if is_first {
+                    is_wanted = word == wanted
+                    is_first = false
+                } else if is_wanted {
+                    out->push(word.clone())
+                }
+            }
+        }
+    }
+    return out
+}
+
+fn patterns(text: String, also: []String) List<Row> {
+    var all = Map<String, Row>.new()
+    for one in block(text, "\\patterns") {
+        let row: Row = row_of(one)
+        let key: String = utf16::to_text(row.letters)
+        all->put(own key, own row)
+    }
+    // A word that is cut in its own way is a pattern of the whole word that nothing goes above.
+    var whole: List<String> = block(text, "\\hyphenation")
+    for word in also {
+        if word.starts_with("!") {
+            all->remove(utf16::to_text(row_of(word[1..]).letters))
+        } else {
+            whole->push(word.clone())
+        }
+    }
+    for word in whole {
+        var row = Row{ letters: List<u16>.from([0x2E]), digits: List<u8>.from([0, 0]) }
+        for c in utf16::from_text(word) {
+            if c == 0x2D {
+                row.digits[row.digits.len() - 1] = 9
+            } else {
+                row.letters->push(c)
+                row.digits->push(8)
+            }
+        }
+        row.digits[row.digits.len() - 1] = 0
+        row.letters->push(0x2E)
+        row.digits->push(0)
+        let key: String = utf16::to_text(row.letters)
+        all->put(own key, own row)
+    }
+    // A digit that one of a shorter pattern in it is as high as says nothing.
+    var longest: usize = 0
+    for row in all.values() {
+        longest = math::max(longest, row.letters.len())
+    }
+    var out = List<Row>.new()
+    var kept = Map<String, List<u8>>.new()
+    for long in 1..=longest {
+        for row in all.values() {
+            if row.letters.len() != long {
+                continue
+            }
+            var digits: List<u8> = row.digits.clone()
+            for from in 0..<long {
+                for to in (from + 1)..=long {
+                    if to - from < long {
+                        let inner: ?List<u8> = kept.get(utf16::to_text(row.letters[from..<to]))
+                        if inner != null {
+                            for i, digit in inner {
+                                if digit >= row.digits[from + i] {
+                                    digits[from + i] = 0
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            var says: bool = false
+            for digit in digits {
+                says = says || digit > 0
+            }
+            if says {
+                kept->put(utf16::to_text(row.letters), digits.clone())
+                out->push(Row{ letters: row.letters.clone(), digits: own digits })
+            }
+        }
+    }
+    return out
+}
+
+// How many answers each letter takes: by how often it comes, as Huffman does it.
+fn lengths_of(often: []usize) List<u8> {
+    var weights = List<usize>.from(often.clone())
+    var over = List<?usize>.filled(often.len(), null)
+    for _ in 1..<often.len() {
+        var two: [2]?usize = [null, null]
+        for i in 0..<weights.len() {
+            if over[i] != null {
+                continue
+            }
+            let first: ?usize = two[0]
+            let second: ?usize = two[1]
+            if first == null || weights[i] < weights[first] {
+                two = [i, first]
+            } else if second == null || weights[i] < weights[second] {
+                two = [first, i]
+            }
+        }
+        let a: ?usize = two[0]
+        let b: ?usize = two[1]
+        if a == null || b == null {
+            break
+        }
+        over[a] = weights.len()
+        over[b] = weights.len()
+        weights->push(weights[a] + weights[b])
+        over->push(null)
+    }
+    var out = List<u8>.new()
+    for i in 0..<often.len() {
+        var length: u8 = 0
+        var at: usize = i
+        for let next = over[at] {
+            at = next
+            length += 1
+        }
+        out->push(math::max(length, 1))
+    }
+    return out
+}
+
+struct Node {
+    from: usize,
+    to: usize,
+    depth: usize,
+}
+
+// The head of a tree and the answers to all that `text::trees` asks as it unpacks it.
+fn told_of(rows: []Row, bits: u8) List<u8> {
+    var letters = List<u16>.new()
+    var longest: usize = 0
+    for row in rows {
+        for c in row.letters {
+            if !letters.contains(c) {
+                letters->push(c)
+            }
+        }
+        if row.digits.len() > 0 {
+            longest = math::max(longest, row.letters.len())
+        }
+    }
+    letters->sort()
+    var often = List<usize>.filled(letters.len(), 0)
+    for i, row in rows {
+        var same: usize = 0
+        if i > 0 {
+            let last: []u16 = rows[i - 1].letters
+            for same < math::min(last.len(), row.letters.len()) && last[same] == row.letters[same] {
+                same += 1
+            }
+        }
+        for c in row.letters[same..] {
+            often[letters.index_of(c) ?? 0] += 1
+        }
+    }
+    // None is so rare that it takes more than 15 answers.
+    var sum: usize = 0
+    for n in often {
+        sum += n
+    }
+    for n in mut often {
+        n.* = math::max(n, sum / 8192 + 1)
+    }
+    let lengths: List<u8> = lengths_of(often)
+    let codes: List<u16> = trees::answers_of(lengths)
+    var out = List<u8>.from([u8(longest), bits, u8(letters.len())])
+    var before: u16 = 0
+    for i, c in letters {
+        let on: u16 = c - before
+        before = c
+        if on < 16 {
+            out->push((u8(on) << 4) | lengths[i])
+        } else {
+            out->append([lengths[i], u8(on & 255), u8(on >> 8)])
+        }
+    }
+    var nodes = List<Node>.from([Node{ from: 0, to: rows.len(), depth: 0 }])
+    var at: usize = 0
+    for at < nodes.len() {
+        let node: Node = nodes[at]
+        at += 1
+        var from: usize = node.from
+        if node.depth > 0 {
+            let row: Row = rows[from]
+            let ends: bool = row.letters.len() == node.depth
+            out->push(u8(ends))
+            if ends {
+                from += 1
+                for digit in row.digits {
+                    out->push(u8(digit > 0))
+                    if digit > 0 {
+                        for k in (u8(0)..<4).reversed() {
+                            out->push((digit >> k) & 1)
+                        }
+                    }
+                }
+            }
+        }
+        for from < node.to {
+            let c: u16 = rows[from].letters[node.depth]
+            var to: usize = from
+            for to < node.to && rows[to].letters[node.depth] == c {
+                to += 1
+            }
+            let sign: usize = letters.index_of(c) ?? 0
+            out->push(0)
+            for k in (u16(0)..<u16(lengths[sign])).reversed() {
+                out->push(u8((codes[sign] >> k) & 1))
+            }
+            nodes->push(Node{ from: from, to: to, depth: node.depth + 1 })
+            from = to
+        }
+        out->push(1)
+    }
+    return out
+}
+
+fn packed_tree(rows: own List<Row>, bits: u8) List<u8> {
+    rows->sort_by(Row.by_letters)
+    var g: trees::Guess = trees::Guess.new(0, told_of(rows, bits))
+    g->unpack()
+    return g->all_packed()
+}
+
+fn read(p: String, io: std::Io) String!std::IoError {
+    var file = try fs::FileReader.open(p, io)
+    return try file->read_all(MOST, io)
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    let of_words: [4]String = ["thai", "lao", "khmer", "burmese"]
+    let firsts: [4]u16 = [0xE00, 0xE80, 0x1780, 0x1000]
+    var all = List<List<u8>>.new()
+    for i, name in of_words {
+        let rows: List<Row> = words(try read("${args[1]}/${name}dict.txt", io), firsts[i])
+        let count: usize = rows.len()
+        all->push(packed_tree(own rows, 16 + u8(count > 50_000)))
+        try stdout::print("${name}: ${count} words, ${all[i].len()} bytes\n", io)
+    }
+    let known: String = try read(args[3], io)
+    for name in trees::CUT {
+        var file: String = name.clone()
+        match name {
+            "de" => file = "de-1996"
+            "el" => file = "el-monoton"
+            "en" => file = "en-us"
+            "en_gb" => file = "en-gb"
+            "nb" => file = "no"
+            _ => {}
+        }
+        let rows: List<Row> = patterns(
+            try read("${args[2]}/hyph-${file}.tex", io),
+            measured(known, name),
+        )
+        let count: usize = rows.len()
+        all->push(
+            packed_tree(own rows, 13 + u8(count > 1000) + u8(count > 4000) + u8(count > 20_000)),
+        )
+        try stdout::print("${name}: ${count} patterns, ${all[all.len() - 1].len()} bytes\n", io)
+    }
+    var out = List<u8>.new()
+    var at: usize = 4 * all.len()
+    for one in all {
+        for shift in [_]usize([0, 8, 16, 24]) {
+            out->push(u8((at >> shift) & 255))
+        }
+        at += one.len()
+    }
+    for one in all {
+        out->append(one)
+    }
+    var file = try fs::FileWriter.open(args[4], fs::IfExists.Truncate, io)
+    try file->write(out, io)
+    try stdout::print("${out.len()} bytes\n", io)
+}
