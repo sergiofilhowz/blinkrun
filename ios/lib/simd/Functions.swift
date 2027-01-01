@@ -108,8 +108,8 @@ public func simd_clamp<T: FixedWidthInteger>(_ x: T, _ min: T, _ max: T) -> T { 
 @inline(__always) public func clamp<V: SIMD>(_ x: V, min: V, max: V) -> V where V.Scalar: FixedWidthInteger { simd_clamp(x, min, max) }
 @inline(__always) public func clamp<V: SIMD>(_ x: V, min: V.Scalar, max: V.Scalar) -> V where V.Scalar: _SIMDReal { simd_clamp(x, V(repeating: min), V(repeating: max)) }
 @inline(__always) public func clamp<V: SIMD>(_ x: V, min: V.Scalar, max: V.Scalar) -> V where V.Scalar: FixedWidthInteger { simd_clamp(x, V(repeating: min), V(repeating: max)) }
-@inline(__always) public func simd_saturate<V: SIMD>(_ x: V) -> V where V.Scalar: _SIMDReal { simd_clamp(x, V(), V(repeating: 1)) }
-public func simd_saturate<T: _SIMDReal>(_ x: T) -> T { simd_clamp(x, 0, 1) }
+@inline(__always) func _saturate<V: SIMD>(_ x: V) -> V where V.Scalar: _SIMDReal { simd_clamp(x, V(), V(repeating: 1)) }
+func _saturate<T: _SIMDReal>(_ x: T) -> T { simd_clamp(x, 0, 1) }
 
 @inline(__always) public func simd_abs<V: SIMD>(_ x: V) -> V where V.Scalar: _SIMDReal { V._map(x) { abs($0) } }
 @inline(__always) public func simd_abs<V: SIMD>(_ x: V) -> V where V.Scalar: FixedWidthInteger & SignedInteger { V._map(x) { $0 < 0 ? 0 &- $0 : $0 } }
@@ -145,14 +145,13 @@ public func rsqrt<T: _SIMDReal>(_ x: T) -> T { x._rsqrt }
 public func simd_fract<T: _SIMDReal>(_ x: T) -> T { T.minimum(x - x.rounded(.down), T._belowOne) }
 @inline(__always) public func simd_fract<V: SIMD>(_ x: V) -> V where V.Scalar: _SIMDReal { V._map(x) { simd_fract($0) } }
 @inline(__always) public func fract<V: SIMD>(_ x: V) -> V where V.Scalar: _SIMDReal { simd_fract(x) }
-public func fract<T: _SIMDReal>(_ x: T) -> T { simd_fract(x) }
 
 // The edge comes first in C and last in Swift.
 public func simd_step<T: _SIMDReal>(_ edge: T, _ x: T) -> T { x < edge ? 0 : 1 }
 @inline(__always) public func simd_step<V: SIMD>(_ edge: V, _ x: V) -> V where V.Scalar: _SIMDReal { V._zip(edge, x) { simd_step($0, $1) } }
 @inline(__always) public func step<V: SIMD>(_ x: V, edge: V) -> V where V.Scalar: _SIMDReal { simd_step(edge, x) }
 public func step<T: _SIMDReal>(_ x: T, edge: T) -> T { simd_step(edge, x) }
-public func simd_smoothstep<T: _SIMDReal>(_ edge0: T, _ edge1: T, _ x: T) -> T { let t = simd_saturate((x - edge0) / (edge1 - edge0)); return t * t * T(3).addingProduct(-2, t) }
+public func simd_smoothstep<T: _SIMDReal>(_ edge0: T, _ edge1: T, _ x: T) -> T { let t = _saturate((x - edge0) / (edge1 - edge0)); return t * t * T(3).addingProduct(-2, t) }
 @inline(__always) public func simd_smoothstep<V: SIMD>(_ edge0: V, _ edge1: V, _ x: V) -> V where V.Scalar: _SIMDReal { V._zip(edge0, edge1, x) { simd_smoothstep($0, $1, $2) } }
 @inline(__always) public func smoothstep<V: SIMD>(_ x: V, edge0: V, edge1: V) -> V where V.Scalar: _SIMDReal { simd_smoothstep(edge0, edge1, x) }
 public func smoothstep<T: _SIMDReal>(_ x: T, edge0: T, edge1: T) -> T { simd_smoothstep(edge0, edge1, x) }

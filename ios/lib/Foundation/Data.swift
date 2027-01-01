@@ -1,3 +1,5 @@
+import Darwin
+
 /// Bytes. A slice shares those of what it was cut from and keeps their numbers, so its first isn't 0.
 public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes, Hashable, Codable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
     public typealias Element = UInt8
@@ -11,6 +13,21 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     public private(set) var startIndex: Int, endIndex: Int
     /// The number of `held`'s first byte.
     var base: Int
+    /// Somebody else's bytes, which stand where they were; `held` is empty then.
+    private var outside: Outside?
+
+    private final class Outside {
+        let at: UnsafeMutableRawPointer, count: Int, done: Deallocator
+        init(_ at: UnsafeMutableRawPointer, _ count: Int, _ done: Deallocator) { (self.at, self.count, self.done) = (at, count, done) }
+        deinit {
+            switch done {
+            case .free: at.deallocate()
+            case .unmap: munmap(at, count)
+            case .none: break
+            case .custom(let done): done(at, count)
+            }
+        }
+    }
 
     init(whole bytes: [UInt8]) { (held, startIndex, endIndex, base) = (bytes, 0, bytes.count, 0) }
     public init() { self.init(whole: []) }
@@ -20,15 +37,11 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     public init(bytes: [UInt8]) { self.init(whole: bytes) }
     public init<S: Sequence>(bytes: S) where S.Element == UInt8 { self.init(bytes) }
     public init(bytes: UnsafeRawPointer, count: Int) { self.init(whole: Array(UnsafeRawBufferPointer(start: bytes, count: count))) }
-    /// It is a copy all the same, and who gave the bytes gets them back at once.
+    /// They stay where they are, and go back to who gave them when nobody has them any more.
     public init(bytesNoCopy bytes: UnsafeMutableRawPointer, count: Int, deallocator: Deallocator) {
-        self.init(bytes: bytes, count: count)
-        switch deallocator {
-        case .free: bytes.deallocate()
-        case .unmap: unready("Data.Deallocator.unmap")
-        case .none: break
-        case .custom(let done): done(bytes, count)
-        }
+        self.init(whole: [])
+        let all = Outside(bytes, count, deallocator)
+        if count > 0 { outside = all; endIndex = count }
     }
     public init<T>(buffer: UnsafeBufferPointer<T>) { self.init(whole: Array(UnsafeRawBufferPointer(buffer))) }
     public init<T>(buffer: UnsafeMutableBufferPointer<T>) { self.init(whole: Array(UnsafeRawBufferPointer(buffer))) }
@@ -40,9 +53,13 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     public enum Deallocator { case free, unmap, none, custom((UnsafeMutableRawPointer, Int) -> Void) }
 
     /// Its bytes and none besides.
-    var array: [UInt8] { isWhole ? held : Array(held[startIndex - base..<endIndex - base]) }
+    var array: [UInt8] { if let outside { return Array(there(outside)) }; return isWhole ? held : Array(held[startIndex - base..<endIndex - base]) }
     private var isWhole: Bool { startIndex == base && endIndex - base == held.count }
-    private mutating func own() { if !isWhole { held = array; base = startIndex } }
+    private mutating func own() { if outside != nil || !isWhole { move() } }
+    private mutating func move() { held = array; base = startIndex; outside = nil }
+    private func there(_ o: Outside) -> UnsafeMutableRawBufferPointer { UnsafeMutableRawBufferPointer(start: o.at + (startIndex - base), count: count) }
+    /// Somebody else's bytes may be changed where they are as long as no other Data has them.
+    private mutating func mine() -> UnsafeMutableRawBufferPointer? { outside != nil && isKnownUniquelyReferenced(&outside) ? there(outside!) : nil }
 
     // MARK: As a collection
 
@@ -52,7 +69,7 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     }
     public var isEmpty: Bool { startIndex == endIndex }
     public var indices: Range<Int> { startIndex..<endIndex }
-    public var span: Span<UInt8> { held.span.extracting(startIndex - base..<endIndex - base) }
+    public var span: Span<UInt8> { if let outside { return Span(_unsafeElements: there(outside).assumingMemoryBound(to: UInt8.self)) }; return held.span.extracting(startIndex - base..<endIndex - base) }
     public var bytes: RawSpan { span.bytes }
     public var mutableSpan: MutableSpan<UInt8> { mutating get { own(); return held.mutableSpan } }
     public var mutableBytes: MutableRawSpan { mutating get { own(); var all = held.mutableSpan; return all.mutableBytes } }
@@ -62,8 +79,8 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     public func distance(from a: Int, to b: Int) -> Int { b - a }
 
     public subscript(i: Int) -> UInt8 {
-        get { precondition(i >= startIndex && i < endIndex, "Index out of range"); return held[i - base] }
-        set { precondition(i >= startIndex && i < endIndex, "Index out of range"); own(); held[i - base] = newValue }
+        get { precondition(i >= startIndex && i < endIndex, "Index out of range"); let k = i - base; return k < held.count ? held[k] : outside!.at.load(fromByteOffset: k, as: UInt8.self) }
+        set { precondition(i >= startIndex && i < endIndex, "Index out of range"); if let all = mine() { all[i - startIndex] = newValue; return }; own(); held[i - base] = newValue }
     }
     public subscript(r: Range<Int>) -> Data {
         get {
@@ -93,19 +110,19 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
             return held[at]
         }
     }
-    public func makeIterator() -> Iterator { Iterator(held: held, at: startIndex - base, end: endIndex - base) }
+    public func makeIterator() -> Iterator { outside == nil ? Iterator(held: held, at: startIndex - base, end: endIndex - base) : Iterator(held: array, at: 0, end: count) }
 
     // MARK: Changing it
 
     public mutating func reserveCapacity(_ n: Int) { own(); held.reserveCapacity(n) }
     /// What was cut away in front stays there while it is the smaller part, so that a buffer that is read and filled doesn't move at each turn.
     private mutating func open() {
-        if endIndex - base != held.count || startIndex - base > held.count / 2 { held = array; base = startIndex }
+        if outside != nil || endIndex - base != held.count || startIndex - base > held.count / 2 { move() }
     }
     public mutating func append(_ byte: UInt8) { open(); held.append(byte); endIndex += 1 }
     public mutating func append(_ other: Data) {
         open()
-        if other.isWhole { held += other.held } else { held += other.held[other.startIndex - other.base..<other.endIndex - other.base] }
+        if other.isWhole { held += other.held } else if other.outside != nil { held += other.array } else { held += other.held[other.startIndex - other.base..<other.endIndex - other.base] }
         endIndex = base + held.count
     }
     public mutating func append(_ bytes: UnsafePointer<UInt8>, count: Int) { append(UnsafeBufferPointer(start: bytes, count: count)) }
@@ -126,7 +143,7 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
         held.removeSubrange(r.lowerBound - base..<r.upperBound - base)
         endIndex -= r.count
     }
-    public mutating func removeAll(keepingCapacity keep: Bool = false) { held.removeAll(keepingCapacity: keep); (startIndex, endIndex, base) = (0, 0, 0) }
+    public mutating func removeAll(keepingCapacity keep: Bool = false) { held.removeAll(keepingCapacity: keep); outside = nil; (startIndex, endIndex, base) = (0, 0, 0) }
     public mutating func replaceSubrange<C: Collection>(_ r: Range<Int>, with bytes: C) where C.Element == UInt8 {
         precondition(r.lowerBound >= startIndex && r.upperBound <= endIndex, "Range out of bounds")
         own()
@@ -137,6 +154,7 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     public mutating func replaceSubrange(_ r: Range<Int>, with bytes: UnsafeRawPointer, count: Int) { replaceSubrange(r, with: UnsafeRawBufferPointer(start: bytes, count: count)) }
     public mutating func resetBytes(in r: Range<Int>) {
         if r.upperBound > endIndex { count = r.upperBound - startIndex }
+        if let all = mine() { for i in r { all[i - startIndex] = 0 }; return }
         own()
         for i in r { held[i - base] = 0 }
     }
@@ -146,9 +164,11 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     // MARK: The bytes as memory
 
     public func withUnsafeBytes<R>(_ f: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
-        try held.withUnsafeBytes { try f(UnsafeRawBufferPointer(rebasing: $0[startIndex - base..<endIndex - base])) }
+        if let outside { return try f(UnsafeRawBufferPointer(there(outside))) }
+        return try held.withUnsafeBytes { try f(UnsafeRawBufferPointer(rebasing: $0[startIndex - base..<endIndex - base])) }
     }
     public mutating func withUnsafeMutableBytes<R>(_ f: (UnsafeMutableRawBufferPointer) throws -> R) rethrows -> R {
+        if let all = mine() { return try f(all) }
         own()
         return try held.withUnsafeMutableBytes(f)
     }

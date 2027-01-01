@@ -98,3 +98,37 @@ final class _ScalarNames {
 }
 /// The character that Unicode calls so, for `\N{…}` in a pattern and its like
 public func _scalarNamed(_ name: String) -> Unicode.Scalar? { _ScalarNames.all.scalar(name).flatMap { Unicode.Scalar($0) } }
+
+/// In which Unicode each character came, as the part `age` of packages/text's `kinds.bin` says it
+@_native("rt.packed_part") func _packedText(_ which: Int, _ part: Int, _ to: Int, _ room: Int) -> Int
+final class _ScalarAges {
+    static let all = _ScalarAges()
+    private var stretches: [(from: UInt32, to: UInt32, age: Unicode.Version)] = []
+
+    private init() {
+        let count = _packedText(0, 4, 0, 0)
+        let text = [UInt8](unsafeUninitializedCapacity: count) { b, n in n = _packedText(0, 4, Int(bitPattern: b.baseAddress!), count) }
+        for line in text.split(separator: 10) {
+            // `11.0 v110`, and the numbers from one end to the next
+            var version = (major: 0, minor: 0), i = line.startIndex
+            while i < line.endIndex, line[i] >= 48, line[i] <= 57 { version.major = version.major * 10 + Int(line[i] - 48); i += 1 }
+            if i == line.startIndex { continue }
+            i += 1
+            while line[i] >= 48, line[i] <= 57 { version.minor = version.minor * 10 + Int(line[i] - 48); i += 1 }
+            while line[i] != 9 { i += 1 }
+            var at: UInt32 = 0, gap: UInt32 = 0, from: UInt32?
+            for c in line[(i + 1)...] + [32] {
+                if c != 32 { gap = gap * 36 + UInt32(c < 58 ? c - 48 : c - 87); continue }
+                at += gap; gap = 0
+                if let first = from { stretches.append((first, at, version)); from = nil } else { from = at }
+            }
+        }
+        stretches.sort { $0.from < $1.from }
+    }
+    func age(_ c: UInt32) -> Unicode.Version? {
+        var low = 0, high = stretches.count
+        while low < high { let m = (low + high) / 2; if stretches[m].to <= c { low = m + 1 } else { high = m } }
+        return low < stretches.count && stretches[low].from <= c ? stretches[low].age : nil
+    }
+}
+extension Unicode { public typealias Version = (major: Int, minor: Int) }

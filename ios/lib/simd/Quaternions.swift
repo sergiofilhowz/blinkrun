@@ -96,16 +96,16 @@ public func simd_act(_ q: simd_quatf, _ v: SIMD3<Float>) -> SIMD3<Float> {
 public func dot(_ p: simd_quatf, _ q: simd_quatf) -> Float { simd_dot(p, q) }
 public func length(_ q: simd_quatf) -> Float { simd_length(q) }
 public func normalize(_ q: simd_quatf) -> simd_quatf { simd_normalize(q) }
-public func simd_log(_ q: simd_quatf) -> simd_quatf {
+func _log(_ q: simd_quatf) -> simd_quatf {
     let n = simd_length(q), a = simd_angle(q) / 2
     return simd_quatf(real: log(n), imag: a == 0 ? SIMD3<Float>() : a * simd_axis(q))
 }
-public func simd_exp(_ q: simd_quatf) -> simd_quatf {
+func _exp(_ q: simd_quatf) -> simd_quatf {
     let i = simd_imag(q), a = simd_length(i), (s, c) = Float._sincos(a)
     return exp(q.vector.w) * simd_quatf(real: c, imag: a == 0 ? SIMD3<Float>() : s * simd_normalize(i))
 }
-public func log(_ q: simd_quatf) -> simd_quatf { simd_log(q) }
-public func exp(_ q: simd_quatf) -> simd_quatf { simd_exp(q) }
+public func log(_ q: simd_quatf) -> simd_quatf { _log(q) }
+public func exp(_ q: simd_quatf) -> simd_quatf { _exp(q) }
 private func apart(_ p: simd_quatf, _ q: simd_quatf) -> Float { 2 * Float._atan2(simd_length(p - q), simd_length(p + q)) }
 private func sinc(_ x: Float) -> Float { x == 0 ? 1 : sin(x) / x }
 private func between(_ p: simd_quatf, _ q: simd_quatf, _ t: Float) -> simd_quatf {
@@ -119,8 +119,8 @@ public func simd_bezier(_ a: simd_quatf, _ b: simd_quatf, _ c: simd_quatf, _ d: 
     return between(between(p, q, t), between(q, r, t), t)
 }
 private func bent(_ a: simd_quatf, _ b: simd_quatf, _ c: simd_quatf) -> simd_quatf {
-    let l = simd_log(simd_mul(simd_conjugate(b), c)), r = simd_log(simd_mul(simd_conjugate(b), a))
-    return simd_mul(b, simd_exp((l + r) * -0.25))
+    let l = _log(simd_mul(simd_conjugate(b), c)), r = _log(simd_mul(simd_conjugate(b), a))
+    return simd_mul(b, _exp((l + r) * -0.25))
 }
 public func simd_spline(_ a: simd_quatf, _ b: simd_quatf, _ c: simd_quatf, _ d: simd_quatf, _ t: Float) -> simd_quatf {
     between(between(b, c, t), between(bent(a, b, c), bent(b, c, d), t), 2 * t * (1 - t))
@@ -237,16 +237,16 @@ public func simd_act(_ q: simd_quatd, _ v: SIMD3<Double>) -> SIMD3<Double> {
 public func dot(_ p: simd_quatd, _ q: simd_quatd) -> Double { simd_dot(p, q) }
 public func length(_ q: simd_quatd) -> Double { simd_length(q) }
 public func normalize(_ q: simd_quatd) -> simd_quatd { simd_normalize(q) }
-public func simd_log(_ q: simd_quatd) -> simd_quatd {
+func _log(_ q: simd_quatd) -> simd_quatd {
     let n = simd_length(q), a = simd_angle(q) / 2
     return simd_quatd(real: log(n), imag: a == 0 ? SIMD3<Double>() : a * simd_axis(q))
 }
-public func simd_exp(_ q: simd_quatd) -> simd_quatd {
+func _exp(_ q: simd_quatd) -> simd_quatd {
     let i = simd_imag(q), a = simd_length(i), (s, c) = Double._sincos(a)
     return exp(q.vector.w) * simd_quatd(real: c, imag: a == 0 ? SIMD3<Double>() : s * simd_normalize(i))
 }
-public func log(_ q: simd_quatd) -> simd_quatd { simd_log(q) }
-public func exp(_ q: simd_quatd) -> simd_quatd { simd_exp(q) }
+public func log(_ q: simd_quatd) -> simd_quatd { _log(q) }
+public func exp(_ q: simd_quatd) -> simd_quatd { _exp(q) }
 private func apart(_ p: simd_quatd, _ q: simd_quatd) -> Double { 2 * Double._atan2(simd_length(p - q), simd_length(p + q)) }
 private func sinc(_ x: Double) -> Double { x == 0 ? 1 : sin(x) / x }
 private func between(_ p: simd_quatd, _ q: simd_quatd, _ t: Double) -> simd_quatd {
@@ -260,8 +260,8 @@ public func simd_bezier(_ a: simd_quatd, _ b: simd_quatd, _ c: simd_quatd, _ d: 
     return between(between(p, q, t), between(q, r, t), t)
 }
 private func bent(_ a: simd_quatd, _ b: simd_quatd, _ c: simd_quatd) -> simd_quatd {
-    let l = simd_log(simd_mul(simd_conjugate(b), c)), r = simd_log(simd_mul(simd_conjugate(b), a))
-    return simd_mul(b, simd_exp((l + r) * -0.25))
+    let l = _log(simd_mul(simd_conjugate(b), c)), r = _log(simd_mul(simd_conjugate(b), a))
+    return simd_mul(b, _exp((l + r) * -0.25))
 }
 public func simd_spline(_ a: simd_quatd, _ b: simd_quatd, _ c: simd_quatd, _ d: simd_quatd, _ t: Double) -> simd_quatd {
     between(between(b, c, t), between(bent(a, b, c), bent(b, c, d), t), 2 * t * (1 - t))

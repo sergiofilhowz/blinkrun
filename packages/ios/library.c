@@ -1103,6 +1103,9 @@ static const uint8_t lib_Foundation_Thread_swift[] = {
 static const uint8_t lib_Foundation_TimeZone_swift[] = {
 #embed "../../ios/lib/Foundation/TimeZone.swift"
 };
+static const uint8_t lib_Foundation_Transforms_swift[] = {
+#embed "../../ios/lib/Foundation/Transforms.swift"
+};
 static const uint8_t lib_Foundation_Truncating_swift[] = {
 #embed "../../ios/lib/Foundation/Truncating.swift"
 };
@@ -1207,6 +1210,9 @@ static const uint8_t lib_PackageDescription_Targets_swift[] = {
 };
 static const uint8_t lib_Regex_Engine_swift[] = {
 #embed "../../ios/lib/Regex/Engine.swift"
+};
+static const uint8_t lib_Regex_Kinds_swift[] = {
+#embed "../../ios/lib/Regex/Kinds.swift"
 };
 static const uint8_t lib_Regex_Parser_swift[] = {
 #embed "../../ios/lib/Regex/Parser.swift"
@@ -2832,6 +2838,7 @@ static const struct {
     {"lib/Foundation/StringSearch.swift", lib_Foundation_StringSearch_swift, sizeof lib_Foundation_StringSearch_swift},
     {"lib/Foundation/Thread.swift", lib_Foundation_Thread_swift, sizeof lib_Foundation_Thread_swift},
     {"lib/Foundation/TimeZone.swift", lib_Foundation_TimeZone_swift, sizeof lib_Foundation_TimeZone_swift},
+    {"lib/Foundation/Transforms.swift", lib_Foundation_Transforms_swift, sizeof lib_Foundation_Transforms_swift},
     {"lib/Foundation/Truncating.swift", lib_Foundation_Truncating_swift, sizeof lib_Foundation_Truncating_swift},
     {"lib/Foundation/Trust.swift", lib_Foundation_Trust_swift, sizeof lib_Foundation_Trust_swift},
     {"lib/Foundation/URL.swift", lib_Foundation_URL_swift, sizeof lib_Foundation_URL_swift},
@@ -2867,6 +2874,7 @@ static const struct {
     {"lib/PackageDescription/PackageDescription.swift", lib_PackageDescription_PackageDescription_swift, sizeof lib_PackageDescription_PackageDescription_swift},
     {"lib/PackageDescription/Targets.swift", lib_PackageDescription_Targets_swift, sizeof lib_PackageDescription_Targets_swift},
     {"lib/Regex/Engine.swift", lib_Regex_Engine_swift, sizeof lib_Regex_Engine_swift},
+    {"lib/Regex/Kinds.swift", lib_Regex_Kinds_swift, sizeof lib_Regex_Kinds_swift},
     {"lib/Regex/Parser.swift", lib_Regex_Parser_swift, sizeof lib_Regex_Parser_swift},
     {"lib/Regex/Regex.swift", lib_Regex_Regex_swift, sizeof lib_Regex_Regex_swift},
     {"lib/Regex/Tree.swift", lib_Regex_Tree_swift, sizeof lib_Regex_Tree_swift},

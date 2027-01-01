@@ -818,10 +818,40 @@ protocol UnicodeCodec: _UnicodeEncoding {
             var isEmojiModifierBase: Bool { return _scalarInfo(_value, 7) != 0 }
             var isDefaultIgnorableCodePoint: Bool { return _scalarInfo(_value, 8) != 0 }
             var isCased: Bool { return _scalarInfo(_value, 9) != 0 }
+            var isCaseIgnorable: Bool { return _scalarInfo(_value, 18) != 0 }
+            /// What few ask for, by its number in `BINARY_IDS` of packages/text
+            func _is(_ k: Int) -> Bool { return _scalarInfo(_value, 32 + k) != 0 }
+            var isBidiControl: Bool { return _is(5) }
+            var isBidiMirrored: Bool { return _is(6) }
+            var changesWhenCaseFolded: Bool { return _is(9) }
+            var changesWhenCaseMapped: Bool { return _is(10) }
+            var changesWhenLowercased: Bool { return _is(11) }
+            var changesWhenNFKCCaseFolded: Bool { return _is(12) }
+            var changesWhenTitlecased: Bool { return _is(13) }
+            var changesWhenUppercased: Bool { return _is(14) }
+            var isDash: Bool { return _is(15) }
+            var isDeprecated: Bool { return _is(17) }
+            var isDiacritic: Bool { return _is(18) }
+            var isExtender: Bool { return _is(25) }
+            var isGraphemeBase: Bool { return _is(26) }
+            var isIDSBinaryOperator: Bool { return _is(29) }
+            var isIDSTrinaryOperator: Bool { return _is(30) }
+            var isLogicalOrderException: Bool { return _is(35) }
+            var isNoncharacterCodePoint: Bool { return _is(38) }
+            var isPatternSyntax: Bool { return _is(39) }
+            var isPatternWhitespace: Bool { return _is(40) }
+            var isQuotationMark: Bool { return _is(41) }
+            var isRadical: Bool { return _is(42) }
+            var isSentenceTerminal: Bool { return _is(44) }
+            var isSoftDotted: Bool { return _is(45) }
+            var isTerminalPunctuation: Bool { return _is(46) }
+            var isUnifiedIdeograph: Bool { return _is(47) }
+            /// The Unicode in which it became a character
+            var age: Unicode.Version? { return _ScalarAges.all.age(_value) }
             var isIDStart: Bool { return _scalarInfo(_value, 10) != 0 }
             var isIDContinue: Bool { return _scalarInfo(_value, 11) != 0 }
-            var isXIDStart: Bool { return isIDStart }
-            var isXIDContinue: Bool { return isIDContinue }
+            var isXIDStart: Bool { return _is(52) }
+            var isXIDContinue: Bool { return _is(51) }
             var isIdeographic: Bool { return _scalarInfo(_value, 12) != 0 }
             var isVariationSelector: Bool { return (_value >= 0xFE00 && _value <= 0xFE0F) || (_value >= 0xE0100 && _value <= 0xE01EF) }
             var isGraphemeExtend: Bool {
