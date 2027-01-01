@@ -139,9 +139,10 @@ open class SCNSphere: _Measured {
     override func make() -> ([SCNGeometrySource], [SCNGeometryElement]) {
         if isGeodesic { unready("a geodesic sphere") }
         var w = Weave(); w.part()
-        let r = Float(radius), n = max(3, segmentCount), half = max(2, n / 2)
+        let r = Float(radius), n = max(3, segmentCount), half = max(3, n / 2)
         w.net(n, half) { s, t in
-            let a = Weave.angle(Int((s * Float(n)).rounded()), n), j = Int((t * Float(half)).rounded()), b = Float(j) / Float(half) * .pi, k = j == 0 || j == half ? 0 : sin(b), out = V3(sin(a) * k, j == half ? -1 : cos(b), cos(a) * k)
+            // From the back around by the right hand, so that the middle of a picture is in front.
+            let a = Weave.angle(2 * Int((s * Float(n)).rounded()) + n, 2 * n), j = Int((t * Float(half)).rounded()), b = Float(j) / Float(half) * .pi, k = j == 0 || j == half ? 0 : sin(b), out = V3(sin(a) * k, j == half ? -1 : cos(b), cos(a) * k)
             return (out * r, out)
         }
         return w.made

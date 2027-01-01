@@ -65,6 +65,25 @@ import XCTest
         XCTAssertEqual(try row(26..<28, of: 100, to: 25)[5..<8].map { $0 }, [0, 128, 0])
     }
 
+    /// From one colour of a layer to the next goes each number by itself, and so does the opacity: half way to clear black, red is darker.
+    func testALayerGoesFromColourToColour() {
+        func row(_ a: UIColor, _ b: UIColor) -> [[UInt8]] {
+            let l = CAGradientLayer()
+            (l.frame, l.startPoint, l.endPoint, l.colors) = (CGRect(x: 0, y: 0, width: 101, height: 4), CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5), [a.cgColor, b.cgColor])
+            let p = Pixels(UIGraphicsImageRenderer(size: l.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { UIColor.white.setFill(); $0.fill(l.bounds); l.render(in: $0.cgContext) })
+            return [0, 20, 50, 80, 100].map { p.at($0, 2) }
+        }
+        func near(_ a: [[UInt8]], _ b: [[Int]], line: UInt = #line) { for (x, y) in zip(a, b) { for (v, w) in zip(x, y) { XCTAssertEqual(Double(v), Double(w), accuracy: 3, line: line) } } }
+        near(row(.red, .clear), [[254, 1, 1], [214, 51, 51], [191, 128, 128], [214, 204, 204], [254, 254, 254]])
+        near(row(.red, .blue), [[254, 0, 1], [204, 0, 51], [128, 0, 128], [51, 0, 204], [1, 0, 254]])
+    }
+
+    /// Inks are no lights: what they make together is duller than the numbers say.
+    func testInksOnPaper() throws {
+        let c = try XCTUnwrap(CGColor(colorSpace: XCTUnwrap(CGColorSpace(name: CGColorSpace.genericCMYK)), components: [0, 0, 0.5, 0.25, 1])?.converted(to: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), intent: .defaultIntent, options: nil)?.components)
+        for (v, w) in zip(c, [0.773, 0.741, 0.466, 1]) { XCTAssertEqual(v, w, accuracy: 0.01) }
+    }
+
     /// A picture of 40 × 20 whose left half is red, in a file with these looks.
     private func file(_ type: String, _ looks: [CFString: Any]) throws -> CGImageSource {
         let p = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: .init(for: UITraitCollection(displayScale: 1))).image { c in

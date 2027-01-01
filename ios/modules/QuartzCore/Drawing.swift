@@ -237,7 +237,7 @@ extension CAGradientLayer {
     func paintGradient(into list: DisplayList) {
         let all = (colors ?? []).map { $0 as! CGColor }
         guard !all.isEmpty, !bounds.isEmpty else { return }
-        let stops: [Ink.Stop] = all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }
+        let stops: [Ink.Stop] = CGGradient(layer: all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }).stops
         func at(_ p: CGPoint) -> CGPoint { CGPoint(x: bounds.minX + p.x * bounds.width, y: bounds.minY + p.y * bounds.height) }
         let a = at(startPoint), b = at(endPoint)
         switch type {
