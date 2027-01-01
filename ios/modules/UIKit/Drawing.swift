@@ -238,6 +238,7 @@ extension UIScreen {
     /// The same as a list, with so many px to a point.
     @_spi(Modules) public func list(scale: CGFloat) -> DisplayList {
         let list = DisplayList(), all = UIWindow.seen
+        Frame.beatsIfLate()
         for w in all { w.layoutIfNeeded() }
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: 1)))

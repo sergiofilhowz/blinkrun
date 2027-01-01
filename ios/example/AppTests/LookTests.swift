@@ -37,6 +37,24 @@ import XCTest
             check(p, x + 12, y - 48, [255, 255, 255], "the knob")
         }
     }
+    /// A view that says itself how it is on its way is asked before a picture of a later moment, and not only by its own clock.
+    func testAPictureIsOfItsMoment() {
+        struct Held: CustomAnimation { func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? { var v = value; v.scale(by: 0.5); return v } }
+        struct Bar: View, Animatable {
+            var n: Double
+            var animatableData: Double { get { n } set { n = newValue } }
+            var body: some View { HStack(spacing: 0) { Color.red.frame(width: n); Color.blue } }
+        }
+        final class Model: ObservableObject { @Published var on = false }
+        struct Screen: View { @ObservedObject var m: Model; var body: some View { Bar(n: m.on ? 400 : 0).ignoresSafeArea() } }
+        let m = Model()
+        show(Screen(m: m), dark: false)
+        withAnimation(Animation(Held())) { m.on = true }
+        window.layoutIfNeeded()
+        let p = screen()
+        check(p, 190, 400, [255, 56, 60], "half of the way")
+        check(p, 210, 400, [0, 136, 255], "the rest")
+    }
     func testAListOfCards() {
         for dark in [false, true] {
             show(List(0..<3) { Text("Row \($0)") }, dark: dark)

@@ -96,8 +96,8 @@ import UniformTypeIdentifiers
         window.rootViewController = UIHostingController(rootView: Gallery(name: name[0]))
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
-        // What a screen does as it appears is done by then.
-        wait(0.05)
+        // What a screen does as it appears is done by then, also where the machine has much else to do: that takes turns of the loop, not only time.
+        for _ in 0..<5 { wait(0.01) }
         let laid = Date()
         var down: [Finger] = []
         let steps = parts.count > 1 ? parts[1].split(separator: ",") : []
@@ -118,8 +118,8 @@ import UniformTypeIdentifiers
             continue
         }
         // What turns once a second is always seen in the same place.
-        // What the system moves by itself is where it goes by then.
-        Frame.stands = (CACurrentMediaTime() + (ProcessInfo.processInfo.environment["PART"] == nil ? 1 : 0)).rounded(.up)
+        // What the system moves by itself is where it goes by then: the digits that roll take longest, 1.2 s.
+        Frame.stands = (CACurrentMediaTime() + (ProcessInfo.processInfo.environment["PART"] == nil ? 1.5 : 0)).rounded(.up)
         defer { Frame.stands = nil }
         let ready = Date(), picture = window.screen.picture(), done = Date()
         try picture.pngData()!.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name.joined() + (dark ? "-dark" : "") + ".png"))

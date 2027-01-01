@@ -9,6 +9,13 @@ extension Frame {
     /// Whether something was on its way in the last picture, so that the next one will be another.
     nonisolated(unsafe) public static var moves = false
     public static var time: CFTimeInterval { stands ?? CACurrentMediaTime() }
+    /// Who has something that says at every picture how it is on its way, and the moment that they said it of.
+    nonisolated(unsafe) private static var beating: [() -> Bool] = [], beaten = 0.0
+    /// `beat` says whether there is still something.
+    public static func beats(_ beat: @escaping () -> Bool) { beating.append(beat) }
+    public static func beat() { beaten = time; let all = beating; beating = []; beating += all.filter { $0() } }
+    /// Before a picture, where the last time is too long ago for it.
+    public static func beatsIfLate() { if !beating.isEmpty, abs(time - beaten) > 1 / 90 { beat() } }
 }
 
 /// A bow from 0 to 1, by the two points that pull at it.
