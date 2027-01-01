@@ -64,7 +64,7 @@ final class BarButton: UIControl {
     required init?(coder: NSCoder) { unready() }
     /// The system's own are called by what they do.
     private var name: String? {
-        if let own = item.accessibilityLabel ?? words ?? item.image?.accessibilityLabel { return own }
+        if let own = item.accessibilityLabel ?? words ?? item.title.flatMap({ $0.isEmpty ? nil : $0 }) ?? item.image?.accessibilityLabel { return own }
         switch item.kind {
         case nil: return symbol.map(SymbolWords.low)
         case .trash?: return "Delete"
