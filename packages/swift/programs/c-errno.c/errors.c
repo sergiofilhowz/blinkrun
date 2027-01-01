@@ -39,3 +39,5 @@ long lost_in_c(void) {
     }
     return errno == EDOM ? lost : -1;
 }
+int get_left(void) { return errno; }
+void set_left(int v) { errno = v; }

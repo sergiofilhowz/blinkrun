@@ -1024,7 +1024,7 @@ fn (w: World).show_function(s: mut Shown, id: u32) {
             labels->push(one.clone())
         }
     }
-    let member: bool = said[..<paren].contains(".")
+    let member: bool = said[..<paren].contains(".") || said[..<paren].contains(":")
     var called: String = as_name(name)
     if member {
         called = "_c_${name}"
@@ -1070,7 +1070,11 @@ fn (w: World).show_member(
     }
     let path: String = said[from..]
     let type: String = path[..<(path.last_index_of(".") ?? 0)]
-    let name: String = said[(dot + 1)..]
+    var name: String = said[(dot + 1)..].clone()
+    if dot < from {
+        // `getter:name()`: a variable outside of all types
+        name = path.clone()
+    }
     if colon > 0 {
         s.properties->push(
             Property{
@@ -1147,8 +1151,12 @@ fn (w: World).show_properties(s: mut Shown) {
             }
         }
         let gives: String = w.outer_type(s, type.a)
-        s.out->append("extension ${of} { public ${who} ${as_name(name)}: ")
-        s.out->append("${gives} { get { return ${get} }${set} } }\n")
+        let whole: String = "${as_name(name)}: ${gives} { get { return ${get} }${set} }"
+        if of.len() == 0 {
+            s.out->append("public var ${whole}\n")
+            continue
+        }
+        s.out->append("extension ${of} { public ${who} ${whole} }\n")
     }
 }
 

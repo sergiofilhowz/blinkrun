@@ -1061,7 +1061,8 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
     let own_self: ?usize = m.making(name)
     // What only watches the variable of a class above has no place of its own.
     let plain: bool = (
-        (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) == 0 && m->overridden(r.decl) == 0
+        (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) == 0
+        && m->overridden(r.decl, r.pack).decl == 0
     )
     // In a `defer` or a closure of an `init`, who watches a variable hears of it.
     let heard: bool = (

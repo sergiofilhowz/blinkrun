@@ -171,8 +171,16 @@ fn (w: Program).is_conditional(place: u32) bool {
 }
 
 fn (w: Program).module_seen(name: u32, file: u32) u32 {
+    let said: String = w.name_of(name)
     for m in w.files[usize(file)].sees {
         if w.modules[usize(m)].name == name {
+            return m
+        }
+        // At Apple's what waits, and what reads texts, are in modules of their own.
+        if m == w.core && said == "_Concurrency" {
+            return m
+        }
+        if w.modules[usize(m)].name == W_BIG_REGEX && said == "_StringProcessing" {
             return m
         }
     }
@@ -567,7 +575,7 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                         }
                     }
                     _ => {
-                        if w.whole && w.actors.contains(one.a) {
+                        if w.actors.contains(one.a) {
                             let actor: u32 = w->type_named(one.a, at.ctx, at.file)
                             flags |= w->actor_bits(actor)
                         }

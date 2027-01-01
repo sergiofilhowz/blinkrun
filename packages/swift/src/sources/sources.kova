@@ -288,7 +288,8 @@ pub fn File.read(at: String, io: std::Io) File!std::IoError {
 }
 
 // Whether a file speaks of Core Image and has it from UIKit or SwiftUI, which hand it on at
-// Apple's. Here it is only read by who uses it.
+// Apple's. Here it is only read by who uses it. An `import CoreImage` of its own may stand in an
+// `#if` that isn't for iOS: once more does no harm.
 fn comes_along(text: String) bool {
     var found = false
     for one in OF_CORE_IMAGE {
@@ -299,7 +300,7 @@ fn comes_along(text: String) bool {
     }
     var all = List<String>.new()
     imports_of(text, mut all)
-    return !all.contains("CoreImage") && (all.contains("UIKit") || all.contains("SwiftUI"))
+    return all.contains("UIKit") || all.contains("SwiftUI")
 }
 
 const OF_CORE_IMAGE: [7]String = [
