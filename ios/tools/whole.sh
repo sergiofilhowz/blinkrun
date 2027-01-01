@@ -5,7 +5,7 @@
 #
 #   embedded   packages/ios/library.c has every file of ios/lib and ios/modules
 #   types      the types of every line of our modules
-#   example    the tests of ios/example, each that is announced being in what is reported
+#   example    the types of ios/example, and its tests, each that is announced being in what is reported
 #   programs, c, refused, offline     the scripts of these names in packages/swift/tools
 #   cases      what Foundation and Regex answer beside Apple's: the test.sh of both in ios/lib
 #   tests      `kova check --release` and `kova test` of ios, swift and what else changed since COMMIT
@@ -99,7 +99,10 @@ part() {
         python3 packages/ios/tools/embed.py
         cmp "$out/library.c" packages/ios/library.c ;;
     types) "$swift/check" --lib=ios/lib --lib=ios/modules ;;
-    example) BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-8}" --output "$out/example"
+    example)
+        # What no test calls is never made, so that its types are looked at by themselves.
+        "$ios" check ios/example >"$out/example-types.log" 2>&1 || { tail -30 "$out/example-types.log"; return 1; }
+        BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-8}" --output "$out/example"
         local code=$?
         counted "$out/example.log" "$out/example" && return $code ;;
     programs)

@@ -3176,6 +3176,10 @@ fn (w: mut Program)->next_step() Step {
             // `Any`.
             rank = 90
         }
+        if rank == 10 && info.kind == V_PLAIN && w->is_widened(v, b.lower) {
+            // `["a": one].merging(more) { … }` with a `more` of `Any`s: that is what both are of.
+            rank = 205
+        }
         if rank < best.rank && (rank != 10 || !w->fed_by_choice(v)) {
             best = Step{ kind: Sk.Bind, at: v, rank: rank }
         }
@@ -3436,6 +3440,41 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
             let given: u32 = w->head(w.s.args[usize(info.first) + k].type)
             if given == v || (w.types.kind(given) == Kd.Tuple && w.occurs(v, given)) {
                 return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether `v` is what a literal is of, and some call that isn't chosen yet has a list or the like
+// of something wider.
+fn (w: mut Program)->is_widened(v: u32, lower: u32) bool {
+    let kind: Nk = w.node(w.info(v).node).kind
+    if lower == 0 || (kind != Nk.ArrayLiteral && kind != Nk.DictionaryLiteral) {
+        return false
+    }
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        var call: u32 = 0
+        if !c.done && c.kind == Ck.Pick {
+            call = c.b
+        } else if !c.done && c.kind == Ck.Member {
+            call = c.d
+        }
+        if call == 0 {
+            continue
+        }
+        let info: CallInfo = w.s.calls[usize(call) - 1]
+        for k in 0..<usize(info.count) {
+            let given: u32 = w->head(w.s.args[usize(info.first) + k].type)
+            if w.types.kind(given) != Kd.Nominal {
+                continue
+            }
+            for n in 0..<usize(w.types.at(given).count) {
+                let part: u32 = w->head(w.types.part(given, n))
+                if part != lower && w->may_go(lower, part, NO_GENERICS) {
+                    return true
+                }
             }
         }
     }
