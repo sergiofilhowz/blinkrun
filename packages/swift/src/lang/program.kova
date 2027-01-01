@@ -211,6 +211,9 @@ pub struct Generics {
     pub count_around: u32,
     // All requirements are there
     pub ready: bool,
+    // What its parameters are to be is being read, which sees nothing of what is in the type:
+    // `struct Box<T: Kept> { typealias Kept = T.Kept }`
+    pub heads: bool,
     pub requirements: List<Requirement>,
 }
 
@@ -351,6 +354,8 @@ pub struct Problem {
     pub follows: bool = false,
     // It is wrong whatever the types around it are, as a name that isn't there.
     pub sure: bool = false,
+    // The types of ours that the expression is about
+    pub about: List<u32> = List<u32>.new(),
 }
 
 pub struct Program {
@@ -450,6 +455,8 @@ pub struct Program {
     pub unwatched: Map<u32, u32>,
     // Each `@Entry var` whose key is still to be made
     entries: List<u32>,
+    // The protocols that are `@dynamicMemberLookup`
+    dynamic: List<u32>,
     // Local functions and types by their node
     declared: Map<u32, u32>,
     // Bodies inside of the one that is checked: they are checked by themselves
@@ -633,6 +640,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         through_of: Map<u32, u32>.new(),
         unwatched: Map<u32, u32>.new(),
         entries: List<u32>.new(),
+        dynamic: List<u32>.new(),
         declared: Map<u32, u32>.new(),
         inner: List<u32>.new(),
         applied: List<Written>.new(),
@@ -709,6 +717,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
                 all: List<u32>.new(),
                 count_around: 0,
                 ready: true,
+                heads: false,
                 requirements: List<Requirement>.new(),
             },
         )

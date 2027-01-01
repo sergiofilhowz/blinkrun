@@ -891,7 +891,7 @@ fn (p: mut Parser)->closure() u32 {
         if p.is(Tk.LeftParen) {
             signed = 2
             parameters = p->parameters()
-        } else if p.names_projected() || (p.is(Tk.Name) && !p.word(W_IN) && !p->effect_ahead()) {
+        } else if p.names_projected() || (p.is(Tk.Name) && !p.word(W_IN) && !p.throws_here()) {
             var names = List<u32>.new()
             for p.names_projected() || (p.is(Tk.Name) && !p.word(W_IN)) {
                 let here: u32 = p.tok.at
@@ -928,6 +928,11 @@ fn (p: mut Parser)->closure() u32 {
         signed,
     ])
     return p->node(Nk.Closure, at, record, 0, 0)
+}
+
+// In `{ async in … }` the `async` is what is given: without `()` before it nothing else is meant.
+fn (p: Parser).throws_here() bool {
+    return p.word(W_THROWS) || p.word(W_RETHROWS) || p.word(W_REASYNC)
 }
 
 // `$row`, which isn't `$0`
@@ -1081,8 +1086,7 @@ fn (p: mut Parser)->reads_signature() bool {
     if p.is(Tk.LeftParen) {
         p->skip_group()
     } else if (
-        p.names_projected()
-        || (p.is(Tk.Name) && (p.names() || p.word(W_WILD)) && !p->effect_ahead())
+        p.names_projected() || (p.is(Tk.Name) && (p.names() || p.word(W_WILD)) && !p.throws_here())
     ) {
         for {
             if !p.names() && !p.word(W_WILD) && !p.names_projected() {

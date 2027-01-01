@@ -19,6 +19,6 @@ extension EnvironmentValues {
 var e = EnvironmentValues(); e.f = 2; e.g = 3; print(e.f, e.g, e.op as Any, e.im as Any, e.clo(1), e.t, e.s, e.u, e.default, e.c, e.d)
 e.fp = 3; e.t.a = 5; e.s.append(1); print(e.fp, e.av, e.t, e.s)
 }
-main()
+MainActor.assumeIsolated { main() }
 struct V: View { @Environment(\.fp) var x; @Environment(\.t) var t; var body: some View { Text("\(x)") } }
 print(V().x, V().t)

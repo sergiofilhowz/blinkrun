@@ -81,6 +81,7 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
             Where{ ctx: decl, file: d.file, some: Some.Parameter, whose: 0 },
         )
     }
+    w.generics[usize(g)].heads = d.kind.is_type()
     for i in 0..<w.p.tree.count(params) {
         let one: Node = w.node(w.p.tree.item(params, i))
         if one.c == 2 && one.b == 0 {
@@ -103,6 +104,7 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
             w->constrain(g, type, one.b, at)
         }
     }
+    w.generics[usize(g)].heads = false
     if params != 0 && d.kind != Dk.Alias && !d.kind.is_type() {
         // `func f<V>(_ all: Table<V>) where V.Key == Int`: what a `Table` asks of its `V` says that
         // there is a `V.Key`. So does what is said to be the same as something.
@@ -241,6 +243,7 @@ fn (w: mut Program)->new_generics(decl: u32, around: u32) u32 {
             all: own all,
             count_around: count,
             ready: false,
+            heads: false,
             requirements: List<Requirement>.new(),
         },
     )
@@ -264,7 +267,9 @@ fn (w: mut Program)->open_extension(decl: u32) u32 {
     }
     let g: u32 = w->new_generics(decl, around)
     let at = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
-    w->bind_subject(g, subject, at)
+    // `extension Field<Label<Text, Image>>`, where the `Field` calls its own parameter `Label`:
+    // what is extended is named from outside.
+    w->bind_subject(g, subject, Where{ ctx: d.parent, file: d.file, some: Some.No, whose: 0 })
     w->require(g, requirements, at)
     w.generics[usize(g)].ready = true
     return g
@@ -512,6 +517,9 @@ fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<boo
             return
         }
         w->require_same(g, left, w.repeated_in(right))
+        if w.types.kind(left) == Kd.Param {
+            w->follow_param(g, left, w.repeated_in(right))
+        }
         w->follow_same(g, left)
     } else {
         w->constrain(g, left, r.b, at)
@@ -628,16 +636,21 @@ fn (w: Program).depth(type: u32) usize {
     }
 }
 
-// Kept so that the first is what is replaced by the second.
-fn (w: mut Program)->require_same(g: u32, a: u32, b: u32) {
+// Of two that are the same, the one that is replaced and the one that stays
+fn (w: Program).in_order(a: u32, b: u32) [2]u32 {
     let left: usize = w.depth(a)
     let right: usize = w.depth(b)
-    var from: u32 = a
-    var to: u32 = b
     if left == 0 || (right > left) || (right == left && b > a) {
-        from = b
-        to = a
+        return [b, a]
     }
+    return [a, b]
+}
+
+// Kept so that the first is what is replaced by the second.
+fn (w: mut Program)->require_same(g: u32, a: u32, b: u32) {
+    let two: [2]u32 = w.in_order(a, b)
+    let from: u32 = two[0]
+    let to: u32 = two[1]
     if from == to {
         return
     }
@@ -653,6 +666,68 @@ fn (w: mut Program)->require_same(g: u32, a: u32, b: u32) {
         return
     }
     w.generics[usize(g)].requirements->push(Requirement{ kind: Rk.Same, a: from, b: to })
+}
+
+// What `P == T` says by what is said of `P` already: of a `Parse<Input, P: Parser<Input>>` whose
+// `P` is a `Rest<C.Input>` the `Input` is a `C.Input`.
+fn (w: mut Program)->follow_param(g: u32, param: u32, whole: u32) {
+    if w.types.kind(whole) != Kd.Nominal {
+        return
+    }
+    var at: u32 = w.generics[usize(g)].parent
+    for at > NO_GENERICS {
+        for i in 0..<w.generics[usize(at)].requirements.len() {
+            let r: Requirement = w.generics[usize(at)].requirements[i]
+            if r.kind != Rk.Same || !w.is_part_of(r.a, param) || !w.is_open(r.b) {
+                continue
+            }
+            let known: u32 = w->reduce(w->part_from(r.a, param, whole, g), g)
+            let other: u32 = w->reduce(r.b, g)
+            if known != other && known != T_ERROR && other != T_ERROR {
+                w->require_same(g, other, known)
+                w->rename_in(g, w.in_order(other, known))
+                w.reduced->clear()
+                w.bounds->clear()
+            }
+        }
+        at = w.generics[usize(at)].parent
+    }
+}
+
+// What is said of the parts of the first of two that are the same goes for those of the second:
+// where `C.Input.Rest == C.Input`, an `Input` that is a `C.Input` has such a `Rest` too.
+fn (w: mut Program)->rename_in(g: u32, two: [2]u32) {
+    for i in 0..<w.generics[usize(g)].requirements.len() {
+        let r: Requirement = w.generics[usize(g)].requirements[i]
+        let t: Ty = w.types.at(r.a)
+        if r.kind != Rk.Same || t.kind != Kd.Member || t.a != two[0] || !w.is_open(two[1]) {
+            continue
+        }
+        var to: u32 = r.b
+        if to == two[0] {
+            to = two[1]
+        }
+        let name: u32 = w.types.part(r.a, 0)
+        w->require_same(g, w.types->make(Kd.Member, two[1], [name]), to)
+    }
+}
+
+// Whether `path` is `P.name.…` of this `P`
+fn (w: Program).is_part_of(path: u32, param: u32) bool {
+    let t: Ty = w.types.at(path)
+    return t.kind == Kd.Member && (t.a == param || w.is_part_of(t.a, param))
+}
+
+// `P.name.…` of what `P` is
+fn (w: mut Program)->part_from(path: u32, param: u32, whole: u32, g: u32) u32 {
+    if path == param {
+        return whole
+    }
+    let base: u32 = w->part_from(w.types.at(path).a, param, whole, g)
+    if base == T_ERROR {
+        return T_ERROR
+    }
+    return w->member_type(base, w.types.part(path, 0), g)
 }
 
 // What `X.Part == T` says of the rest of `X`: where a collection's parts are a `Substring`, and

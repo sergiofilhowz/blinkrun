@@ -180,7 +180,7 @@ fn (w: mut Program)->check_over(one: u32, above: u32, at: u32, env: u32) {
             )
             return
         }
-        if w.decl(d.parent).kind == Dk.Extension {
+        if w.decl(d.parent).kind == Dk.Extension && !w->is_objc(above) {
             w->problem(
                 d.node,
                 "non-'@objc' ${w->words_for(one)} declared in ${whose} cannot be overridden from extension",

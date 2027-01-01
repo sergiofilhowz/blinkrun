@@ -277,6 +277,10 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     }
     let one: u32 = w->type_of(a)
     let other: u32 = w->type_of(b)
+    if w.has_lost_part(one) || w.has_lost_part(other) {
+        // Of types that aren't there nobody knows whether they are the same.
+        return false
+    }
     if one == other {
         return true
     }

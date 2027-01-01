@@ -1383,7 +1383,13 @@ pub fn (m: Maker).are_quiet(list: u32) bool {
 
 // The values for the parameters of a call: those that are written, and the others' own.
 pub fn (m: mut Maker)->arguments(r: Request, list: u32, trailing: u32, node: u32) List<Val> {
-    let type: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
+    var type: u32 = 0
+    if m.is_open_self(r.decl, r.self_type) {
+        // A closure that is given what is inside of the `any` is given it as an `any` too.
+        type = m->type_by_any(r.decl, r.pack, r.self_type)
+    } else {
+        type = m->type_of_decl(r.decl, r.pack, r.self_type)
+    }
     let known: ?u32 = m.fits.get(node)
     var at: u32 = 0
     if known != null {
