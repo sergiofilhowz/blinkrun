@@ -14,6 +14,7 @@
 #include <sys/file.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -27,6 +28,8 @@ const uint8_t *ios_page(size_t *length);
 size_t ios_library_count(void);
 const uint8_t *ios_library_name(size_t which, size_t *length);
 const uint8_t *ios_library_text(size_t which, size_t *length);
+
+extern volatile sig_atomic_t ios_told_to_stop, ios_beside;
 
 // ---- workers: copies of this program that go on with what it has read
 
@@ -55,6 +58,7 @@ static inline int32_t ios_begin(ios_worker *w, const char *folder) {
     setpgid(0, 0);
     signal(SIGINT, SIG_DFL);
     signal(SIGTERM, SIG_DFL);
+    signal(SIGHUP, SIG_DFL);
     int nothing = open("/dev/null", O_RDONLY);
     dup2(nothing, 0), dup2(output[1], 1), dup2(output[1], 2);
     w->pid = 0, w->events = fcntl(events[1], F_DUPFD, 3), w->output = -1;
@@ -129,6 +133,51 @@ static inline int32_t ios_hold(const char *path, int32_t wait) {
   return busy ? 0 : -1;
 }
 
+// Whether there is a process of this number, whosever it is.
+static inline int32_t ios_lives(int32_t pid) { return pid <= 0 || kill(pid, 0) == 0 || errno != ESRCH; }
+
+// Holds a folder of this user's until the file that it gives is closed here and in all copies of this program, or -1: it is no
+// folder but a link, say, it is somebody else's, or somebody holds it. Who can't be seen from here, as in a container with the same
+// /tmp, is still known by that.
+static inline int32_t ios_claim(const char *path) {
+  int file = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (file < 0) return -1;
+  struct stat is;
+  if (fstat(file, &is) == 0 && is.st_uid == geteuid() && flock(file, LOCK_EX | LOCK_NB) == 0) return file;
+  close(file);
+  return -1;
+}
+
+// Makes a folder that wasn't there. 0 when something was, or it can't be made.
+static inline int32_t ios_new_folder(const char *path) { return mkdir(path, 0755) == 0; }
+
+// Goes on as two: 0 in the one that does the work, and in the other its number. That one has nothing to do but to wait for the end
+// of the first, which ends with it.
+static inline int32_t ios_part(void) {
+  pid_t parent = getpid(), pid = fork();
+  if (pid != 0) return pid;
+  prctl(PR_SET_PDEATHSIG, SIGKILL);
+  if (getppid() != parent) _exit(1);
+  signal(SIGINT, SIG_DFL);
+  signal(SIGTERM, SIG_DFL);
+  signal(SIGHUP, SIG_DFL);
+  return 0;
+}
+
+// Waits for the end of that one, which is made to end once this program is told to stop. As `ios_ended`.
+static inline int32_t ios_wait_for(int32_t pid) {
+  ios_beside = pid;
+  if (ios_told_to_stop) kill(pid, SIGKILL);
+  siginfo_t how;
+  // Its number is another's as soon as it is let go: by then no signal may end it any more.
+  while (waitid(P_PID, (id_t)pid, &how, WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
+  ios_beside = 0;
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0)
+    if (errno != EINTR) return 256;
+  return WIFSIGNALED(status) ? 256 + WTERMSIG(status) : WEXITSTATUS(status);
+}
+
 // Two ends of a pipe: where an app hears of fingers and keys, and where it is told of them.
 static inline int32_t ios_ears(int32_t *tell) {
   int ends[2];
@@ -158,8 +207,7 @@ static inline void ios_tell(int32_t file, const uint8_t *from, size_t count) {
 
 static inline int32_t ios_own_id(void) { return getpid(); }
 
-// Whether somebody asked this program to stop, once `ios_listen` was called.
-extern volatile sig_atomic_t ios_told_to_stop;
+// Once `ios_listen` was called: the signal by which somebody asked this program to stop, or 0.
 void ios_listen(void);
 static inline int32_t ios_stopped(void) { return ios_told_to_stop; }
 
