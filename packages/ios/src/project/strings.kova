@@ -58,6 +58,11 @@ pub fn string_tables(at: String, io: std::Io) List<Table>!ProjectError {
 fn (all: Catalogue).tables_of() List<Table> {
     var words = Map<String, Map<String, plist::Value>>.new()
     var rules = Map<String, Map<String, plist::Value>>.new()
+    if all.source != "" && all.entries.len() > 0 {
+        // Its keys are the words of the language that they were written in, which the app has too
+        // then.
+        words->put(all.source.clone(), Map<String, plist::Value>.new())
+    }
     for e in all.entries.entries() {
         for l in members_of(e.value, "localizations").entries() {
             let said: json::Value = on_a_phone(l.value)
