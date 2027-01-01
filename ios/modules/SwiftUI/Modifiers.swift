@@ -225,8 +225,8 @@ extension View {
     public nonisolated func id<ID: Hashable>(_ i: ID) -> some View { kept("id", i) }
     public nonisolated func onAppear(perform: (() -> Void)? = nil) -> some View { kept("onAppear", Appears(perform, nil)) }
     public nonisolated func onDisappear(perform: (() -> Void)? = nil) -> some View { kept("onDisappear", Appears(nil, perform)) }
-    public nonisolated func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: nil, same: { _ in true }) { [f = Handed(f)] in Task(priority: priority) { await f.v() } }) }
-    public nonisolated func task<T: Equatable>(id: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: id, same: { ($0.id as? T) == id }) { [f = Handed(f)] in Task(priority: priority) { await f.v() } }) }
+    public nonisolated func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: nil, same: { _ in true }) { [f = Handed(f)] in Task.immediate(priority: priority, operation: f.v) }) }
+    public nonisolated func task<T: Equatable>(id: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: id, same: { ($0.id as? T) == id }) { [f = Handed(f)] in Task.immediate(priority: priority, operation: f.v) }) }
     public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping (V, V) -> Void) -> some View { kept("onChange", Changes(v, first: initial, f)) }
     public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping () -> Void) -> some View { kept("onChange", Changes(v, first: initial) { _, _ in f() }) }
     @_disfavoredOverload public nonisolated func onChange<V: Equatable>(of v: V, perform f: @escaping (V) -> Void) -> some View { kept("onChange", Changes(v, first: false) { f($1) }) }
