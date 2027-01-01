@@ -1,0 +1,85 @@
+import jsvm
+
+// `window.webkit.messageHandlers`: the names that an app listens to, each with a `postMessage`. A
+// call is a `PageEvent.Called` whose name begins with APP_HANDLER, and the app's answer settles its
+// promise, by `tab->answer`.
+
+pub const APP_HANDLER: String = "webkit.messageHandlers."
+
+const INTERNAL_APP_MESSAGE: u32 = 4001
+
+// The names from now on. A document that began without any has no `window.webkit` and gets none.
+pub fn (t: mut Tab)->set_app_handlers(names: own List<String>) {
+    t.page->set_app_handlers(mut t.vm, names)
+}
+
+fn (p: mut Page)->set_app_handlers(vm: mut jsvm::Vm, names: []String) {
+    let object: jsvm::Value = p.outside.handlers
+    let before: List<String> = p.options.app_handlers.clone()
+    if object.is_object() {
+        for name in before {
+            if !names.contains(name) {
+                let gone: bool!jsvm::Thrown = vm->delete(mut p, object, vm->key(name))
+                if gone.error != null {
+                    vm->take_exception()
+                }
+            }
+        }
+        for name in names {
+            if !before.contains(name) {
+                add_app_handler(mut vm, object, name)
+            }
+        }
+    }
+    p.options.app_handlers = names.clone()
+    for i in 0..<p.children.len() {
+        p.children[i].tab->set_app_handlers(names.clone())
+    }
+}
+
+fn add_app_handler(vm: mut jsvm::Vm, all: jsvm::Value, name: String) {
+    let one: jsvm::Value = named_object(mut vm, "UserMessageHandler")
+    let data: jsvm::Value = vm->string(name)
+    let post: jsvm::Value = vm->native_closure(
+        internal_id(INTERNAL_APP_MESSAGE),
+        "postMessage",
+        1,
+        data,
+    )
+    vm->define(one, vm->key("postMessage"), post, jsvm::PLAIN)
+    vm->define(all, vm->key(name), one, jsvm::PLAIN)
+}
+
+// An object whose prototype says its name.
+fn named_object(vm: mut jsvm::Vm, name: String) jsvm::Value {
+    let proto: jsvm::Value = vm->object()
+    let tag: jsvm::Value = vm->string(name)
+    vm->define(proto, jsvm::Key.atom(jsvm::SYM_TO_STRING_TAG), tag, jsvm::CONFIGURABLE)
+    return vm->object_with(proto)
+}
+
+// For a new document, before any script.
+fn (p: mut Page)->greet_app(vm: mut jsvm::Vm) {
+    if p.options.app_handlers.len() == 0 {
+        return
+    }
+    let handlers: jsvm::Value = named_object(mut vm, "UserMessageHandlersNamespace")
+    p.outside.handlers = handlers
+    for name in p.options.app_handlers {
+        add_app_handler(mut vm, handlers, name)
+    }
+    let webkit: jsvm::Value = named_object(mut vm, "WebKitNamespace")
+    vm->define(webkit, vm->key("messageHandlers"), handlers, jsvm::PLAIN)
+    vm->define(p.realm.global, vm->key("webkit"), webkit, jsvm::PLAIN)
+}
+
+// What is sent is copied at once, as for another window: later changes don't reach the app.
+fn (p: mut Page)->post_to_app(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    if args.count == 0 {
+        return vm->throw_type("Not enough arguments")
+    }
+    let parcel: Parcel = try p->clone_value(mut vm, vm.arg(args, 0), Moving{ .. }, "")
+    let opened: Opened = p->open_parcel(mut vm, own parcel)
+    let name: String = vm.text(vm.function_data(vm.callee(args)))
+    return p->call_outside(mut vm, "${APP_HANDLER}${name}", opened.value)
+}

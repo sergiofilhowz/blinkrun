@@ -58,6 +58,10 @@ pub struct InitScript {
     pub url: String = "",
     // Compiled already, for whoever keeps it between documents; `source` is not read then.
     pub code: ?jsvm::Code = null,
+    // Runs once the document is read instead, after `DOMContentLoaded`.
+    pub at_end: bool = false,
+    // Not in the frames of the page.
+    pub only_on_top: bool = false,
 }
 
 // How a tab is. Every field can change later, with the function of its name.
@@ -92,6 +96,11 @@ pub struct TabOptions {
     // A script of a secure page opens it: so is its blank document, and what stays of the window
     // when it goes to another one of the same origin.
     pub is_of_secure: bool = false,
+    // The page is in a web view of an app, where it meets WebKit's ways and no Chromium's. Who
+    // shows it is asked before every navigation, see given.kova.
+    pub in_app: bool = false,
+    // The names of `window.webkit.messageHandlers`.
+    pub app_handlers: List<String> = List<String>.new(),
 }
 
 pub const MAIN_FRAME: u32 = 1
@@ -111,6 +120,15 @@ pub struct Frame {
 pub enum NavigationKind implements std::Equality {
     Push,
     Replace,
+    Reload,
+}
+
+// What a navigation came from.
+pub enum NavigationCause implements std::Equality {
+    Other,
+    Link,
+    Form,
+    History,
     Reload,
 }
 
@@ -148,6 +166,8 @@ pub struct FetchRequest {
     pub integrity: String = "",
     // Back or forward in the history.
     pub by_history: bool = false,
+    // Of a navigation.
+    pub cause: NavigationCause = NavigationCause.Other,
 }
 
 // What a page wants done outside; `page.io` holds them until the loop takes them.

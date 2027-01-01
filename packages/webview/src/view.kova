@@ -1,0 +1,614 @@
+import jsvm
+import net::url
+import std
+import std::ascii
+import std::math
+import std::mem
+import web
+
+// One web view: its page, what the app has said to it and not heard the end of, and its picture.
+
+// A navigation of the top frame: the app's number of it, for what the app began itself, or one that
+// the app doesn't know yet.
+struct Trip {
+    // The page's, which is that of its request.
+    id: u32,
+    number: u32,
+    // The app has heard that it has begun,
+    has_begun: bool = false,
+    // and that its document is there.
+    is_there: bool = false,
+}
+
+// The app counts below this.
+const OWN_TRIPS: u32 = 1 << 31
+
+// What the app was told last.
+struct Said implements std::Equality {
+    url: String = "about:blank",
+    title: String = "",
+    progress: f64 = 0,
+    is_loading: bool = false,
+    can_go_back: bool = false,
+    can_go_forward: bool = false,
+    width: f64 = 0,
+    height: f64 = 0,
+    scale: f64 = 0,
+    least: f64 = 0,
+    most: f64 = 0,
+}
+
+pub struct View {
+    id: u32,
+    store: u32,
+    tab: web::Tab,
+    // What the app has said, and what came for the page since its last turn.
+    inbox: List<List<u8>>,
+    inbound: List<web::IoEvent>,
+    letters: List<web::Letter>,
+    // For the app, each with its length before it.
+    out: List<u8>,
+    moved: List<Moved>,
+    // What the page wants of the network.
+    asked: List<web::IoRequest>,
+    // Requests that the app answers, by their scheme.
+    schemes: List<String>,
+    // The names whose messages get an answer of the app.
+    replies: List<String>,
+    calls: List<Call>,
+    trips: List<Trip>,
+    next_trip: u32,
+    // Headers that the app wants to go along with what it loads.
+    extra: Map<u32, List<String>>,
+    tiling: web::Tiling,
+    // The part of the page that the app shows, in px of the page, and how many px of the screen one
+    // of them is wide. Nothing is painted while there is none.
+    seen: web::Rect,
+    zoom: f64,
+    screen_scale: f64,
+    is_opaque: bool,
+    said: Said,
+    titles: Map<u32, String>,
+    wants_frame_at: f64,
+    is_closed: bool,
+}
+
+fn (v: mut View)->say(note: Note) {
+    v.out->append(u32.to_little_endian(u32(note.bytes.len())))
+    v.out->append(note.bytes)
+}
+
+fn (v: mut View)->say_plain(kind: u8) {
+    v->say(Note.new(kind, v.id))
+}
+
+// A frame by the app's word for it, 0 for the top one.
+fn (r: mut Reader)->frame() u32 {
+    let frame: u32 = r->word()
+    if frame == 0 {
+        return web::MAIN_FRAME
+    }
+    return frame
+}
+
+// ---- turns -------------------------------------------------------------------------------------
+
+fn (v: View).wants_turn(now: f64) bool {
+    return (
+        v.inbox.len() > 0 || v.inbound.len() > 0 || v.letters.len() > 0 || v.next_deadline() <= now
+    )
+}
+
+// When it has something to do by itself: a timer, a frame, a piece of the picture that is owed.
+fn (v: View).next_deadline() f64 {
+    if v.is_closed {
+        return f64.INF
+    }
+    var first: f64 = v.tab.next_deadline() ?? f64.INF
+    if v.owes_picture() {
+        first = 0
+    }
+    return first
+}
+
+const MOST_ROUNDS: u32 = 64
+
+// One turn: what came goes in, tasks run, a frame is drawn if one is due, and the app hears of it
+// all.
+fn (v: mut View)->turn(template: web::Tab) {
+    for let event = v.inbound->pop_first() {
+        v.tab->finish(own event)
+    }
+    if v.letters.len() > 0 {
+        v.tab->receive(v.letters)
+        v.letters->clear()
+    }
+    for let word = v.inbox->pop_first() {
+        v->obey(own word)
+        v->look_around()
+    }
+    if v.is_closed {
+        return
+    }
+    for _ in 0..<MOST_ROUNDS {
+        let now: f64 = clock()
+        v.tab->run_tasks(template, now)
+        v->look_around()
+        let due: ?f64 = v.tab.next_deadline()
+        if due == null || due > now || v.tab.page.wants_frame() || v.asked.len() > 0 {
+            break
+        }
+    }
+    v.tab->render(clock())
+    v->look_around()
+    v->settle_calls()
+    v.tab.page->after_task(mut v.tab.vm)
+    v->tell_state()
+    v->paint()
+}
+
+// What the page has said and asked for since the last look.
+fn (v: mut View)->look_around() {
+    for let event = v.tab.page.events->pop_first() {
+        v->hear(own event)
+    }
+    v.asked->append(v.tab->take_io())
+}
+
+// ---- from the app ------------------------------------------------------------------------------
+
+fn (v: mut View)->obey(word: own List<u8>) {
+    var r: Reader = Reader.new(own word)
+    let kind: u8 = r->byte()
+    r->word()
+    match kind {
+        APP_CLOSES => {
+            v.tab->close(false)
+            v.is_closed = true
+        }
+        APP_SIZES => v->take_size(mut r)
+        APP_SCROLLS => v->take_scroll(mut r)
+        APP_LOOKS => v->take_looks(mut r)
+        APP_LOADS => v->load(mut r)
+        APP_SHOWS => v->show(mut r)
+        APP_GOES => {
+            let number: u32 = r->word()
+            let id: u32 = v.tab->go(i32.wrap(r->word()))
+            v->begin_trip(id, number)
+        }
+        APP_RELOADS => v->reload(mut r)
+        APP_STOPS => v.tab->stop()
+        APP_RUNS => v->run(mut r)
+        APP_SCRIPTS => v->take_scripts(mut r)
+        APP_LISTENS => v->take_listeners(mut r)
+        APP_REPLIES => v->reply(mut r)
+        APP_TOUCHES => v->touch(mut r)
+        APP_TYPES => v.tab->insert_text(r->text())
+        APP_PRESSES => v->press(r->text())
+        APP_FOCUSES => v->leave_focus()
+        _ => {}
+    }
+}
+
+fn (v: mut View)->begin_trip(id: u32, number: u32) {
+    if id == 0 {
+        // Nothing came of it: the page is where it was.
+        var note: Note = Note.new(SAYS_FAILED, v.id)
+        note->word(number)
+        note->flag(false)
+        note->text("")
+        note->text("")
+        v->say(note)
+        return
+    }
+    v.trips->push(Trip{ id: id, number: number, .. })
+}
+
+fn (v: View).trip_at(id: u32) ?usize {
+    return v.trips.index_where(fn(it: Trip) bool {
+        return it.id == id
+    })
+}
+
+// The app's number for a navigation, a new one for what the page began.
+fn (v: mut View)->number_of(id: u32) u32 {
+    let at: ?usize = v.trip_at(id)
+    if at != null {
+        return v.trips[at].number
+    }
+    v.next_trip += 1
+    v.trips->push(Trip{ id: id, number: v.next_trip, .. })
+    return v.next_trip
+}
+
+fn (v: mut View)->load(r: mut Reader) {
+    let number: u32 = r->word()
+    let address: ?url::Url = url::Url.parse(r->text(), null)
+    var how = web::NavigationAsk{ referrer: "", by_user: true, from_outside: true, .. }
+    how.method = r->text()
+    how.body = r->data()
+    var extra = List<String>.new()
+    for _ in 0..<r->word() {
+        let name: String = r->text()
+        let value: String = r->text()
+        match lower(name) {
+            "referer" => how.referrer = value.clone()
+            "content-type" => how.content_type = value.clone()
+            _ => {
+                extra->push(own name)
+                extra->push(own value)
+            }
+        }
+    }
+    if address == null {
+        v->begin_trip(0, number)
+        return
+    }
+    let id: u32 = v.tab->load(address, own how)
+    if extra.len() > 0 {
+        v.extra->put(id, own extra)
+    }
+    v->begin_trip(id, number)
+}
+
+fn lower(text: String) String {
+    return ascii::lower(text)
+}
+
+// A document that the app has itself.
+fn (v: mut View)->show(r: mut Reader) {
+    let number: u32 = r->word()
+    let address: url::Url = url::Url.parse(r->text(), null) ?? blank()
+    let kind: String = r->text()
+    let id: u32 = v.tab->show(address, kind, r->data(), web::NavigationKind.Push)
+    v->begin_trip(id, number)
+}
+
+fn blank() url::Url {
+    let it: ?url::Url = url::Url.parse("about:blank", null)
+    if it == null {
+        panic("webview: about:blank is an address")
+    }
+    return it
+}
+
+fn (v: mut View)->reload(r: mut Reader) {
+    let number: u32 = r->word()
+    let how = web::NavigationAsk{
+        kind: web::NavigationKind.Reload,
+        by_user: true,
+        cause: web::NavigationCause.Reload,
+        ..
+    }
+    let id: u32 = v.tab->load(v.tab.page.address.clone(), own how)
+    v->begin_trip(id, number)
+}
+
+fn (v: mut View)->take_size(r: mut Reader) {
+    let size = web::Size{ width: r->real(), height: r->real() }
+    v.screen_scale = r->real()
+    v.is_opaque = r->flag()
+    if size.width > 0 && size.height > 0 {
+        v.tab->set_viewport(size)
+    }
+}
+
+fn (v: mut View)->take_scroll(r: mut Reader) {
+    let at = web::Point{ x: r->real(), y: r->real() }
+    v.seen = web::Rect{ x: at.x, y: at.y, width: r->real(), height: r->real() }
+    v.zoom = r->real()
+    v.tab->scrolled_to(at)
+}
+
+fn (v: mut View)->take_looks(r: mut Reader) {
+    var media: web::Media = v.tab.page.options.media
+    if r->flag() {
+        media.color_scheme = web::ColorScheme.Dark
+    } else {
+        media.color_scheme = web::ColorScheme.Light
+    }
+    media.reduced_motion = r->flag()
+    if r->flag() {
+        media.contrast = web::Contrast.More
+    } else {
+        media.contrast = web::Contrast.NoPreference
+    }
+    v.tab->set_media(media)
+}
+
+// All of them, for the documents to come.
+fn (v: mut View)->take_scripts(r: mut Reader) {
+    v.tab.page.options.init_scripts->clear()
+    for _ in 0..<r->word() {
+        let at_end: bool = r->flag()
+        let only_on_top: bool = r->flag()
+        v.tab->add_init_script(
+            web::InitScript{
+                source: r->text(),
+                url: "user-script",
+                at_end: at_end,
+                only_on_top: only_on_top,
+                ..
+            },
+        )
+    }
+}
+
+fn (v: mut View)->take_listeners(r: mut Reader) {
+    var names = List<String>.new()
+    v.replies->clear()
+    for _ in 0..<r->word() {
+        let name: String = r->text()
+        if r->flag() {
+            v.replies->push(name.clone())
+        }
+        names->push(own name)
+    }
+    v.tab->set_app_handlers(own names)
+}
+
+fn (v: mut View)->reply(r: mut Reader) {
+    let frame: u32 = r->word()
+    let call: u32 = r->word()
+    let ok: bool = r->flag()
+    let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(frame)
+    if tab == null {
+        return
+    }
+    let value: jsvm::Value
+    if ok {
+        value = r->value(mut tab.vm)
+    } else {
+        value = tab.vm->error(jsvm::ErrorKind.Error, r->text())
+    }
+    v.tab->answer(frame, call, ok, value)
+}
+
+const TOUCH_KINDS: [4]web::TouchKind = [
+    web::TouchKind.Start,
+    web::TouchKind.Move,
+    web::TouchKind.End,
+    web::TouchKind.Cancel,
+]
+
+fn (v: mut View)->touch(r: mut Reader) {
+    let kind: web::TouchKind = TOUCH_KINDS[usize(r->byte())]
+    var points = List<web::Point>.new()
+    for _ in 0..<r->word() {
+        points->push(web::Point{ x: r->real(), y: r->real() })
+    }
+    v.tab->touch(kind, points, 0)
+}
+
+fn (v: mut View)->press(key: String) {
+    for kind in [web::KeyKind.Down, web::KeyKind.Up] {
+        v.tab->key(kind, web::KeyInput{ key: key.clone(), code: key.clone(), .. }, 0)
+    }
+}
+
+fn (v: mut View)->leave_focus() {
+    let node: u32 = v.tab.page.focused()
+    if node != 0 {
+        v.tab->blur(web::MAIN_FRAME, node)
+    }
+}
+
+// ---- from the page -----------------------------------------------------------------------------
+
+fn (v: mut View)->hear(event: own web::PageEvent) {
+    match event {
+        web::PageEvent.Committed => {
+            if !event.same_document {
+                v->drop_calls(event.frame)
+            }
+            if event.frame != web::MAIN_FRAME || event.same_document {
+                return
+            }
+            let number: u32 = v->number_of(event.navigation)
+            let at: ?usize = v.trip_at(event.navigation)
+            if at != null {
+                v.trips[at].is_there = true
+                // What came before it has ended.
+                let trip: Trip = v.trips[at]
+                v.trips->clear()
+                v.trips->push(trip)
+            }
+            v->tell_state()
+            v->tell_trip(SAYS_COMMITTED, number)
+        }
+        web::PageEvent.Loaded => {
+            if event.frame != web::MAIN_FRAME || v.trips.len() == 0 || !v.trips[0].is_there {
+                return
+            }
+            let number: u32 = v.trips[0].number
+            if event.state == web::LoadState.DomContentLoaded {
+                v->tell_trip(SAYS_READ, number)
+                return
+            }
+            v.trips->remove_at(0)
+            v->tell_state()
+            v->tell_trip(SAYS_FINISHED, number)
+        }
+        web::PageEvent.NavigationFailed => v->hear_failure(event.navigation, event.url, event.text)
+        web::PageEvent.Called => v->hear_call(event.frame, event.name, event.call, event.args)
+        web::PageEvent.Closed => v->say_plain(SAYS_CLOSED)
+        web::PageEvent.Popup => {
+            var note: Note = Note.new(SAYS_POPUP, v.id)
+            note->word(event.frame)
+            note->text(event.url)
+            note->text(event.features)
+            v->say(note)
+        }
+        _ => {}
+    }
+}
+
+fn (v: mut View)->tell_trip(kind: u8, number: u32) {
+    var note: Note = Note.new(kind, v.id)
+    note->word(number)
+    v->say(note)
+}
+
+fn (v: mut View)->hear_failure(id: u32, address: String, text: String) {
+    let at: ?usize = v.trip_at(id)
+    if at == null {
+        return
+    }
+    let trip: Trip = v.trips->remove_at(at)
+    var note: Note = Note.new(SAYS_FAILED, v.id)
+    note->word(trip.number)
+    // The app knows of nothing that hasn't begun: it has said no itself, or something newer came.
+    note->flag(trip.has_begun)
+    note->text(address)
+    note->text(text)
+    v->tell_state()
+    v->say(note)
+}
+
+// A script posts a message to the app. Without a handler that answers, its promise is settled at
+// once.
+fn (v: mut View)->hear_call(frame: u32, name: String, call: u32, value: jsvm::Value) {
+    if !name.starts_with(web::APP_HANDLER) {
+        return
+    }
+    let handler: String = name[web::APP_HANDLER.len()..]
+    let answers: bool = v.replies.contains(handler)
+    let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(frame)
+    if tab == null {
+        return
+    }
+    let tree: List<u8> = told(mut tab, value) ?? List<u8>.from([T_NULL])
+    var note: Note = Note.new(SAYS_MESSAGE, v.id)
+    note->word(frame)
+    note->text(tab.page.url)
+    if answers {
+        note->word(call)
+    } else {
+        note->word(0)
+    }
+    note->text(handler)
+    note.bytes->append(own tree)
+    v->say(note)
+    if !answers {
+        v.tab->answer(frame, call, true, jsvm::UNDEFINED)
+    }
+}
+
+fn (v: View).is_loading() bool {
+    return v.trips.len() > 0
+}
+
+fn (v: View).progress() f64 {
+    if v.trips.len() == 0 {
+        if v.said.progress == 0 {
+            return 0
+        }
+        return 1
+    }
+    if v.trips[0].is_there {
+        return math::max(v.said.progress % 1, 0.5)
+    }
+    return 0.1
+}
+
+// Tells the app what has changed of the page as a whole.
+fn (v: mut View)->tell_state() {
+    let title: String = v.tab.page.document_title(v.tab.page.document)
+    var now = Said{
+        url: v.tab.page.url.clone(),
+        title: own title,
+        progress: v.progress(),
+        is_loading: v.is_loading(),
+        can_go_back: v.tab.page.leads(-1),
+        can_go_forward: v.tab.page.leads(1),
+        ..
+    }
+    let is_laid: bool = v.tab.page.window_size().width > 0 && !v.is_closed
+    if is_laid {
+        v.tab->ensure_layout()
+        let size: web::Size = v.tab.page.page_extent()
+        now.width = size.width
+        now.height = size.height
+        now.scale = v.tab.page.page_scale()
+        let range: [2]f64 = v.tab.page.scale_range()
+        now.least = range[0]
+        now.most = range[1]
+    }
+    if now == v.said {
+        return
+    }
+    let before: Said = mem::replace(mut v.said, own now)
+    if (
+        v.said.width != before.width
+        || v.said.height != before.height
+        || v.said.scale != before.scale
+        || v.said.least != before.least
+        || v.said.most != before.most
+    ) {
+        var size: Note = Note.new(SAYS_SIZE, v.id)
+        size->real(v.said.width)
+        size->real(v.said.height)
+        size->real(v.said.scale)
+        size->real(v.said.least)
+        size->real(v.said.most)
+        v->say(size)
+    }
+    var note: Note = Note.new(SAYS_STATE, v.id)
+    note->text(v.said.url)
+    note->text(v.said.title)
+    note->real(v.said.progress)
+    note->flag(v.said.is_loading)
+    note->flag(v.said.can_go_back)
+    note->flag(v.said.can_go_forward)
+    v->say(note)
+}
+
+// ---- the picture -------------------------------------------------------------------------------
+
+fn (v: View).has_picture() bool {
+    return !v.is_closed && v.seen.width > 0 && v.seen.height > 0 && v.zoom > 0
+}
+
+fn (v: View).owes_picture() bool {
+    return v.has_picture() && v.tiling.owes
+}
+
+// How far around what is seen there is a picture, in heights of the window.
+const AROUND: f64 = 1.0
+
+fn (v: mut View)->paint() {
+    let scale: f64 = v.zoom * v.screen_scale
+    if !v.has_picture() || v.tiling.is_of(v.tab, scale, v.is_opaque) {
+        return
+    }
+    let near = web::Rect{
+        x: v.seen.x,
+        y: v.seen.y - v.seen.height * AROUND,
+        width: v.seen.width,
+        height: v.seen.height * (1.0 + 2.0 * AROUND),
+    }
+    var news: web::TileNews = v.tab->paint_tiles(mut v.tiling, v.seen, near, scale, v.is_opaque)
+    if news.fresh.len() == 0 && news.gone.len() == 0 {
+        return
+    }
+    var note: Note = Note.new(SAYS_TILES, v.id)
+    note->real(scale)
+    note->real(f64(news.base.r))
+    note->real(f64(news.base.g))
+    note->real(f64(news.base.b))
+    note->real(f64(news.base.a))
+    note->word(u32(news.gone.len()))
+    for id in news.gone {
+        note->word(id)
+    }
+    note->word(u32(news.fresh.len()))
+    for let one = news.fresh->pop_first() {
+        note->word(one.id)
+        note->word(one.left)
+        note->word(one.top)
+        note->word(one.picture.width)
+        note->word(one.picture.height)
+        v.moved->push(Moved{ number: one.id, picture: own one.picture })
+    }
+    v->say(note)
+}

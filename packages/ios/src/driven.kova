@@ -95,6 +95,8 @@ fn (o: Order).launch(
             }
             var screen = Screen.new(r.environment)
             let code: u8!std::IoError = r->run_in(mut screen, io)
+            let cpu_end: std::Cpu = io.cpu()
+            screen.end(cpu_end)
             if code.error != null {
                 workers::leave(1)
             } else {

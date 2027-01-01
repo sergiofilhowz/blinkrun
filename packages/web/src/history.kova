@@ -203,7 +203,12 @@ fn (p: mut Page)->traverse(vm: mut jsvm::Vm, delta: i32, from_outside: bool) u32
         return p->go_to(
             mut vm,
             address,
-            NavigationAsk{ kind: NavigationKind.Reload, by_user: from_outside, .. },
+            NavigationAsk{
+                kind: NavigationKind.Reload,
+                by_user: from_outside,
+                cause: NavigationCause.Reload,
+                ..
+            },
         )
     }
     if p.has_parent {
@@ -264,6 +269,7 @@ fn (p: mut Page)->go_to_entry(vm: mut jsvm::Vm, at: usize, stride: Stride, from_
                 from_outside: true,
                 entry: item,
                 stride: stride,
+                cause: NavigationCause.History,
                 ..
             },
         )
@@ -584,7 +590,11 @@ pub fn (p: mut Page)->location_replace(vm: mut jsvm::Vm, url: String, where: u32
 
 pub fn (p: mut Page)->location_reload(vm: mut jsvm::Vm) {
     let address: url::Url = p.address.clone()
-    p->go_to(mut vm, address, NavigationAsk{ kind: NavigationKind.Reload, .. })
+    p->go_to(
+        mut vm,
+        address,
+        NavigationAsk{ kind: NavigationKind.Reload, cause: NavigationCause.Reload, .. },
+    )
 }
 
 pub fn (p: mut Page)->set_location_protocol(

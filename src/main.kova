@@ -3,6 +3,7 @@ import ios
 import play
 import play::browser
 import std
+import webview
 
 // `blinkrun test`, `blinkrun show-report`, `blinkrun --version`…, with `web` before them or
 // without, `blinkrun android …` and `blinkrun ios …`.
@@ -32,4 +33,9 @@ fn main(args: []String, io: std::Io) u8 {
 // packages/play/at_once.c.
 export c fn blinkrun_fetch_at_once(job: mut browser::AtOnce, io: std::Io) {
     job->fetch(io)
+}
+
+// The thread of an app's web pages, which begins in the same way: packages/webview/thread.c.
+export c fn blinkrun_web_pages(seat: mut webview::Seat, io: std::Io) {
+    seat->run_pages(io)
 }
