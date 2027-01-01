@@ -172,7 +172,7 @@ class Question:
         self.together = len(self.cases) > 1 and self.kind != "app" and "apart" not in self.settings and (
             "together" in self.settings or not self.has["Ask"] and not STATE.search(code))
         # What measures time or looks at something that moves has the machine to itself.
-        self.quiet = "quiet" in self.settings or bool(TIMED.search(code))
+        self.quiet = self.settings["quiet"] != "no" if "quiet" in self.settings else bool(TIMED.search(code))
         self.packages = []
         at = os.path.join(folder, "Packages")
         for p in sorted(os.listdir(at)) if os.path.isdir(at) else []:
