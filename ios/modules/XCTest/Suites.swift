@@ -71,22 +71,24 @@ open class XCTestSuite: XCTest {
     /// `Class` or `Class/test`, of any module or of the one that is named before it
     public convenience init(forTestCaseWithName n: String) {
         let parts = n.split(separator: "/", maxSplits: 1).map(String.init), of = parts.first ?? ""
-        self.init(name: of)
+        self.init(name: of.hasPrefix(Tests.module + ".") ? String(of.dropFirst(Tests.module.count + 1)) : of)
         guard let s = Tests.all.first(where: { $0.name == of || "\(Tests.module).\($0.name)" == of }) else { return }
         for t in s.tests where parts.count < 2 || t.name == parts[1] { addTest(s.kind.init(selector: Selector(t.name))) }
     }
-    public convenience init(forBundlePath p: String) { self.init(name: URL(fileURLWithPath: p).lastPathComponent); for s in Tests.all { addTest(s.kind.defaultTestSuite) } }
+    public convenience init(forBundlePath p: String) { self.init(name: URL(fileURLWithPath: p).lastPathComponent); for s in Tests.all.sorted(by: { $0.name < $1.name }) { addTest(s.kind.defaultTestSuite) } }
     open class var `default`: XCTestSuite { let s = XCTestSuite(name: "All tests"); s.addTest(XCTestSuite(forBundlePath: _testBundle.bundlePath)); return s }
     open func addTest(_ t: XCTest) { tests.append(t) }
     func keep(_ f: (XCTest) -> Bool) { tests = tests.filter(f) }
     open override var name: String { called }
     open override var testCaseCount: Int { tests.reduce(0) { $0 + $1.testCaseCount } }
     open override var testRunClass: AnyClass? { XCTestSuiteRun.self }
+    open override var description: String { "<\(kind == nil ? "\(type(of: self))" : "XCTestCaseSuite"):\(_address(self)), \(testCaseCount), \(name)>" }
+    open override var debugDescription: String { description }
     open override func perform(_ run: XCTestRun) {
-        testRun = run
         let center = XCTestObservationCenter.shared
         run.start()
         print("Test Suite '\(name)' started at \(moment(run.startDate)).")
+        if let other = Going.named { print("WARNING: Starting test suite \(self) while test case \(other.name) is still running") }
         center.tell { $0.testSuiteWillStart(self) }
         Going.suites.append(self)
         setUp()
@@ -104,6 +106,8 @@ open class XCTestSuite: XCTest {
         print("Test Suite '\(name)' \(run.hasSucceeded ? "passed" : "failed") at \(moment(run.stopDate)).\n\t Executed \(count(run.executionCount, "test")), with \(run.skipCount > 0 ? count(run.skipCount, "test") + " skipped and " : "")\(count(run.totalFailureCount, "failure")) (\(run.unexpectedExceptionCount) unexpected) in \(String(format: "%.3f (%.3f)", run.testDuration, run.totalDuration)) seconds")
     }
 }
+/// Where an object is, as Apple's writes it
+func _address(_ o: AnyObject) -> String { "0x" + String(UInt(bitPattern: ObjectIdentifier(o).hashValue), radix: 16) }
 private func moment(_ d: Date?) -> String { _logged(d ?? Date()) }
 /// An error that somebody was given, not one that was thrown
 private struct Given: Error { let error: any Error }
@@ -133,7 +137,9 @@ public nonisolated(unsafe) var _seesFailure: (@MainActor () -> [(String, Data, S
 
 /// A test that is on. One begun by hand inside of another has its own.
 final class Going: @unchecked Sendable {
-    let test: XCTestCase
+    let test: XCTestCase, run: XCTestRun
+    /// The one that was begun last and isn't over, as the log has it: a test that began another one isn't on any longer for it.
+    nonisolated(unsafe) static var named: XCTestCase?
     /// Where the class is, for what says of no line that it is there
     private let file: String
     let began = ProcessInfo.processInfo.systemUptime
@@ -162,11 +168,11 @@ final class Going: @unchecked Sendable {
     private var seen = 0
     nonisolated(unsafe) static var now: Going?, suites: [XCTestSuite] = []
     private static let lock = NSLock()
-    @MainActor private init(_ c: XCTestCase) { (test, file) = (c, Tests.of(type(of: c))?.file ?? "<unknown>") }
+    @MainActor private init(_ c: XCTestCase, _ r: XCTestRun) { (test, run, file) = (c, r, Tests.of(type(of: c))?.file ?? "<unknown>") }
 
     /// From its first event to its last
     @MainActor static func through(_ c: XCTestCase, _ run: XCTestRun) {
-        let outer = now, me = Going(c), center = XCTestObservationCenter.shared, words = words(c)
+        let outer = now, me = Going(c, run), center = XCTestObservationCenter.shared, words = words(c)
         (now, c.going) = (me, me)
         me.isOutermost = outer == nil
         let depth = XCTContext.depth
@@ -176,6 +182,9 @@ final class Going: @unchecked Sendable {
         if outer == nil { _TestReport.mark(); _TestReport.tell("began", Tests.name(c)) }
         run.start()
         print("Test Case '\(words)' started.")
+        if let named { print("WARNING: Starting test case \(c.name) while test case \(named.name) is still running") }
+        named = c
+        if _hearsRaised == nil { _hearsRaised = raised }
         _ = _thrownLine()
         center.tell { $0.testCaseWillStart(c) }
         c.invokeTest()
@@ -183,11 +192,11 @@ final class Going: @unchecked Sendable {
     }
     /// What is said once it is over
     @MainActor private func end() {
-        guard let run = test.testRun else { return }
         let words = Going.words(test)
         if isSkipped { run.skip() }
         run.stop()
         XCTestObservationCenter.shared.tell { $0.testCaseDidFinish(self.test) }
+        if Going.named === test { Going.named = nil } else { print("WARNING: Test case \(test.name) finished which isn't running") }
         if isOutermost { for one in warned { _TestReport.tell("wrong", one) } }
         let how = run.totalFailureCount > 0 ? "failed" : isSkipped ? "skipped" : "passed"
         print("Test Case '\(words)' \(how) (\(String(format: "%.3f", run.totalDuration)) seconds).")
@@ -236,7 +245,8 @@ final class Going: @unchecked Sendable {
             case .later(let f): wasLater = true; if let e = part(later: true, { try finish { try await f(test) } }) as? XCTSkip { skip(e) }
             case nil: break
             }
-            for e in test.open where !e.isAwaited { let p = Going.place(e.made); Going.fail("Failed due to unwaited expectation '\(e.expectationDescription)'.", p.0, p.1, .uncaughtException) }
+            let left = test.open.filter { !$0.isAwaited }
+            if let first = left.first { let p = Going.place(first.made); Going.fail("Failed due to unwaited expectation\(left.count > 1 ? "s" : "") \(left.map { "'\($0.expectationDescription)'" }.joined(separator: ", ")).", p.0, p.1, .uncaughtException) }
         }
         XCTContext.depth = 0
         while let one = test.after.popLast() {
@@ -269,7 +279,7 @@ final class Going: @unchecked Sendable {
     /// Something is wrong there; `ends`: whatever the test says, it goes on no longer; `later`: as if another thread had found it.
     static func fail(_ said: String, _ file: String, _ line: UInt, _ type: XCTIssue.IssueType = .assertionFailure, error: (any Error)? = nil, detail: String? = nil, ends: Bool = false, later: Bool = false) {
         let place = file == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: file, lineNumber: Int(line))
-        var issue = XCTIssue(type: type, compactDescription: said, detailedDescription: detail, sourceCodeContext: XCTSourceCodeContext(here: place), associatedError: error)
+        var issue = XCTIssue(type: type, compactDescription: said, detailedDescription: detail, sourceCodeContext: XCTSourceCodeContext(location: place), associatedError: error)
         guard let me = now else { return _hearsBeside?(said, file, Int(line)) == true ? () : aside(issue) }
         if type != .thrownError { me.judge(&issue) }
         if later || !Thread.isMainThread { return me.wait(issue) }
@@ -304,6 +314,12 @@ final class Going: @unchecked Sendable {
     }
     /// What nobody may do: Apple's throws an exception of Objective-C, which ends the test.
     static func breaks(_ said: String, _ name: String = "NSInternalInconsistencyException") { let (f, l) = caller(); fail("\(said) (\(name))", f, l, .uncaughtException, detail: "failed: caught \"\(name)\", \"\(said)\"", ends: true) }
+    /// An exception of somebody else's: on the main thread it ends the test, elsewhere and where the test is waited for the program, after it was recorded.
+    private static func raised(_ e: NSException) {
+        guard let me = now, me.isOn else { return }
+        let why = e.reason ?? "(null)", (f, l) = caller()
+        fail("\(why) (\(e.name.rawValue))", f, l, .uncaughtException, detail: "failed: caught \"\(e.name.rawValue)\", \"\(why)\"", ends: !me.isLater && Thread.isMainThread)
+    }
     static func caller() -> (String, UInt) { place(_callerLine()) }
     static func place(_ s: String) -> (String, UInt) { let p = s.split(separator: ":"); return p.count > 1 ? (p.dropLast(2).joined(separator: ":"), UInt(p[p.count - 2]) ?? 0) : ("<unknown>", 0) }
     private static func tell(_ i: XCTIssue, _ whose: String) -> String {
@@ -339,13 +355,14 @@ final class Going: @unchecked Sendable {
             let done = XCTExpectedFailure(e.why, issue)
             XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: done) }
         } else {
-            lock.withLock { here { c.testRun }?.record(issue) }
+            lock.withLock { mine?.run ?? here { c.testRun } }?.record(issue)
             for a in issue.attachments { a.keep() }
             if issue.isFailure, let me, me.seen < 10, Thread.isMainThread, let look = _seesFailure {
                 me.seen += 1
                 for (name, data, type) in here(look) { XCTAttachment(uniformTypeIdentifier: type, name: name, payload: data).keep() }
             }
             let told = issue, said = tell(issue, words)
+            if named !== c { print("WARNING: Reporting failure for test case \(c.name) which isn't running") }
             XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: told) }
             if let me { if issue.isFailure { _TestReport.tell("wrong", said) } else { me.warned.append(said) } }
         }

@@ -277,7 +277,7 @@ fn (m: mut Maker)->can_be_told(node: u32) bool {
 fn (m: mut Maker)->expectation(node: u32, n: lang::Node, x: Names) Val {
     let before: u32 = m.expecting
     m.expecting = 0
-    if m.w.p.tree.count(n.b) > 0 {
+    if (n.a == lang::W_EXPECT || n.a == lang::W_REQUIRE) && m.w.p.tree.count(n.b) > 0 {
         let first: lang::Node = m.w.node(m.w.p.tree.item(n.b, 0))
         let is_closure: bool = m.w.node(first.b).kind == lang::Nk.Closure
         if first.a == 0 && !is_closure && m.awaited != m.at + 1 {

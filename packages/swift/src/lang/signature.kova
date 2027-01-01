@@ -557,10 +557,16 @@ fn (w: mut Program)->show_nominal(out: mut String, decl: u32, type: u32, how: u3
     let d: Decl = w.decl(decl)
     let around: u32 = w.type_around(d.parent)
     if how != AS_WRITTEN && w->is_foreign(decl) {
+        let name: String = w.foreign_name(decl)
         if how == AS_WHOLE && !d.kind.is_class() {
-            out->append("__C.")
+            // What Swift makes of an error's codes is no type of C.
+            if name.starts_with("related decl ") {
+                out->append("__C_Synthesized.")
+            } else {
+                out->append("__C.")
+            }
         }
-        out->append(w.foreign_name(decl))
+        out->append(name)
         return
     }
     if around != 0 && how != AS_CALLED {

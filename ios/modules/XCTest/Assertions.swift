@@ -43,11 +43,11 @@ public func _XCTException(_ m: String, _ name: String) { Going.breaks(m, name) }
 public func XCTFail(_ m: String = "", file: StaticString = #filePath, line: UInt = #line) { Going.fail("failed" + (m.isEmpty ? "" : " - \(m)"), "\(file)", line) }
 
 /// One assertion: `wrong` says what is wrong, or nil.
-private func check(_ name: String, _ m: () -> String, _ file: StaticString, _ line: UInt, _ wrong: () throws -> String?) {
+private func check(_ name: String, _ m: () -> String, _ file: StaticString, _ line: UInt, _ thrown: XCTIssue.IssueType = .uncaughtException, _ wrong: () throws -> String?) {
     let said: String
     var name = name, type = XCTIssue.IssueType.assertionFailure
     do { guard let w = try wrong() else { return }; said = w } catch {
-        (said, type) = (": threw error \"\(error)\"", .uncaughtException)
+        (said, type) = (": threw error \"\(error)\"", thrown)
         if name.hasSuffix("WithAccuracy") { name.removeLast("WithAccuracy".count) }
     }
     let more = m()
@@ -88,4 +88,4 @@ public func XCTAssertThrowsError<T>(_ e: @autoclosure () throws -> T, _ m: @auto
     do { _ = try e() } catch { return look(error) }
     check("XCTAssertThrowsError", m, file, line) { ": did not throw an error" }
 }
-public func XCTAssertNoThrow<T>(_ e: @autoclosure () throws -> T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertNoThrow", m, file, line) { _ = try e(); return nil } }
+public func XCTAssertNoThrow<T>(_ e: @autoclosure () throws -> T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertNoThrow", m, file, line, .assertionFailure) { _ = try e(); return nil } }

@@ -27,7 +27,8 @@ final class HeardTests: XCTestCase {
     func testHowItIsPrinted() {
         XCTAssertEqual("\(XCTIssue(type: .system, compactDescription: "x"))", "System Error: x")
         XCTAssertEqual("\(XCTSourceCodeLocation(filePath: "/a b.swift", lineNumber: 2))", "XCTSourceCodeLocation file:///a%20b.swift:2")
-        XCTAssertEqual("\(XCTWaiter.Result.timedOut) \(XCUIElement.ElementType.button)", "XCTWaiterResult XCUIElementType")
+        XCTAssertEqual("\(XCTWaiter.Result.timedOut) \(XCUIElement.ElementType.button)", "XCTWaiterResult(rawValue: 2) XCUIElementType(rawValue: 9)")
+        XCTAssertEqual("\([XCTWaiter.Result.timedOut])", "[__C.XCTWaiterResult]")
         XCTAssertEqual(String(reflecting: XCTIssue.IssueType.system), "__C.XCTIssueType(rawValue: 4)")
     }
 }
