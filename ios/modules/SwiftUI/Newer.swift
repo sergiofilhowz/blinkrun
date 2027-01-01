@@ -72,6 +72,16 @@ public struct TabViewCustomization: Codable, Equatable, Sendable {
     public mutating func resetTabOrder() {}
     public mutating func resetVisibility() { tabs = [:] }
 }
+/// Where what an app puts over the row of tabs is: over it, or beside what is left of it.
+public enum TabViewBottomAccessoryPlacement: Hashable, Sendable { case inline, expanded }
+extension EnvironmentValues { public internal(set) var tabViewBottomAccessoryPlacement: TabViewBottomAccessoryPlacement? { get { told("accessoryPlacement") } set { self[told: "accessoryPlacement"] = newValue.map { [$0] } } } }
+extension View {
+    public nonisolated func tabViewBottomAccessory<C: View>(@ViewBuilder content: () -> C) -> some View { let c = content(); return kept("tabAccessory", c) }
+    public nonisolated func tabViewBottomAccessory<C: View>(isEnabled: Bool, @ViewBuilder content: () -> C) -> some View { let c = content(); return kept("tabAccessory", isEnabled ? c as Any : Optional<Never>.none as Any) }
+}
+/// Whether the row of tabs makes room as one scrolls.
+public struct TabBarMinimizeBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), never = Self(own: 1), onScrollDown = Self(own: 2), onScrollUp = Self(own: 3) }
+extension View { @ViewBuilder public nonisolated func tabBarMinimizeBehavior(_ b: TabBarMinimizeBehavior) -> some View { if b.own < 2 { self } else { kept("tabBarMinimizeBehavior", b) } } }
 extension View {
     public nonisolated func tabViewCustomization(_ b: Binding<TabViewCustomization>?) -> some View { self }
     public nonisolated func tabViewSidebarHeader<V: View>(@ViewBuilder content: () -> V) -> some View { self }

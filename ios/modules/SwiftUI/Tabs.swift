@@ -75,8 +75,16 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     private var view: TabView<S, C>?, kid: Node?, row: Node?, at = 0, faces: [TabFace] = [], scheme: ColorScheme?, count = 0
     private var pages: PageTabViewStyle? { env.told("tabViewStyle") }
     var hasRow: Bool { pages == nil }
-    override var kids: [Node] { [kid, row].compactMap { $0 } }
+    override var kids: [Node] { [kid, more, row].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { false }
+    // MARK: More than five
+    /// The last of five leads to those that have no room: to their list, and to the one over it that was chosen last. The app's own choice doesn't hear of that.
+    private var more: Node?, inMore = false, over: Int?, asked: Int?
+    private var most: Int { faces.count > 5 ? 4 : faces.count }
+    private var overSeat: SeatNode? { over == nil ? nil : more?.seat }
+    /// The tab that shows, if it isn't the list of the others
+    private var seen: Int? { inMore ? over : at }
+    private func open(_ i: Int?) { over = i; changed(); reshaped() }
     override var opens: Bool { true }
     override var hosts: Bool { true }
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? TabView<S, C>, env, false); host?.watch(self); again() }
@@ -107,7 +115,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     override func again() {
         guard let view else { return }
         var inner = env
-        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack", "column"] { inner[told: name] = nil }
+        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack", "column", "stackName"] { inner[told: name] = nil }
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }
         if pages != nil {
             open(GeometryReader { g in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { view.content.kept("page").frame(width: g.size.width, height: g.size.height) } }.scrollTargetBehavior(.paging) })
@@ -116,24 +124,47 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
         }
         open(view.content)
         faces = tabs.map(Self.face)
-        let was = at
-        reading { if let s = view.selection?.wrappedValue { at = tabs.indices.first { tag($0) == s } ?? 0 } }
-        at = max(0, min(at, tabs.count - 1))
-        if tabs.indices.contains(at) { tabs[at].node?.beginning?.begin() }
-        if faces.count > 5 { unready("more tabs than five") as Void }
+        let was = at, wasIn = inMore
+        var now: Int?
+        reading { if let s = view.selection?.wrappedValue { now = tabs.indices.first { tag($0) == s } ?? 0 } }
+        if let now, now != asked { inMore = now >= most; if inMore { over = now } }
+        asked = now
+        if let now, now < most, !inMore { at = now }
+        at = max(0, min(at, most - 1))
+        if faces.count <= 5 { (inMore, over) = (false, nil); more?.end(); more = nil } else if let o = over, o < most || o >= faces.count { over = nil }
+        if let i = seen, tabs.indices.contains(i) { tabs[i].node?.beginning?.begin() }
+        // It is made once it shows.
+        if faces.count > 5, inMore || more != nil {
+            let first = most, way = Way(get: { [weak self] in self?.over.map { [AnyHashable($0)] } ?? [] }, set: { [weak self] in self?.open($0.last?.base as? Int) })
+            let list = MoreList(faces: Array(faces[first...])) { [weak self] in self?.open(first + $0) }.ignoresSafeArea().navigationTitle(Text(verbatim: "More")).navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(for: Int.self) { [weak self] i in Seat { if let self, self.tabs.indices.contains(i) { [self.tabs[i]] } else { [] } } }
+            var e = inner
+            e[told: "stackName"] = ["More"]
+            more = grow(more, NavigationStack(content: list, way: way, columns: nil), e, self)
+        }
         var e = env
         scheme = said.scheme
         e[told: "barScheme"] = scheme.map { [$0] }
         e.dress(forBar: .bottom)
-        row = grow(row, TabRow(faces: faces, at: at, tint: scheme == nil ? Color(cgColor: env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
-        if was != at { reshaped() }
+        row = grow(row, TabRow(faces: faces[..<most] + (faces.count > 5 ? [TabFace(words: "More", picture: "ellipsis")] : []), at: inMore ? most : at, tint: scheme == nil ? Color(cgColor: env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
+        if was != at || wasIn != inMore { reshaped() }
     }
-    private func pick(_ i: Int) { if let s = view?.selection { if let t = tag(i) { s.wrappedValue = t } } else { at = i }; changed(); reshaped() }
+    private func pick(_ i: Int) {
+        if faces.count > 5 {
+            // Pressed again, it goes back to the list.
+            if i == most { if inMore { over = nil }; inMore = true; changed(); return reshaped() }
+            inMore = false
+        }
+        if let s = view?.selection { if let t = tag(i) { s.wrappedValue = t } } else { at = i }
+        changed()
+        reshaped()
+    }
     func covers(_ n: Node) -> Bool {
         let ups = Array(n.ups())
         // Of pages the one that shows, and they are there before it is known which that is.
         if pages != nil { let all = turned, now = last?.page ?? 0; return all.enumerated().contains { i, b in i != now && ups.contains { $0 === b.node } } }
-        return tabs.enumerated().contains { i, b in i != at && ups.contains { $0 === b.node } }
+        if let more, ups.contains(where: { $0 === more }) { return !inMore }
+        return tabs.enumerated().contains { i, b in i != seen && ups.contains { $0 === b.node } }
     }
     func screen(of n: Node) -> Node? { pages == nil ? n.ups().prefix { $0 !== self }.last { $0.boxes.count == 1 } : nil }
     /// Pages go with the finger, and with what the app says.
@@ -169,7 +200,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
             }
             for k in n.kids where (n as? any Covers)?.covers(k) != true { look(k) }
         }
-        if tabs.indices.contains(at), let n = tabs[at].node { look(n) }
+        if let i = seen, tabs.indices.contains(i), let n = tabs[i].node { look(n) }
         return out
     }
     override func makeBoxes() -> [Box] {
@@ -178,13 +209,18 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
         let said = said
         if tabs.map(Self.face) != faces || said.scheme != scheme { changed() }
         guard tabs.indices.contains(at) else { return [Filling_([], self)] }
-        return [TabsBox(tabs[at], row: said.hidden || faces.allSatisfy { $0 == TabFace() } ? nil : row?.boxes.first, self)]
+        let own = inMore ? more?.boxes.first : nil
+        return [TabsBox(own ?? tabs[at], lent: inMore ? { [weak self] in self?.overSeat?.reshaped() } : nil, row: said.hidden || faces.allSatisfy { $0 == TabFace() } ? nil : row?.boxes.first, self)]
     }
     override func ended() { view = nil }
 }
 final class TabsBox: Box {
     let own: Box, row: Box?
-    init(_ own: Box, row: Box?, _ n: Node) { (self.own, self.row) = (own, row); super.init(n) }
+    /// What is told when something in a tab changes that shows in another place of the tree
+    private let lent: (() -> Void)?
+    private var forgets = false
+    init(_ own: Box, lent: (() -> Void)? = nil, row: Box?, _ n: Node) { (self.own, self.lent, self.row) = (own, lent, row); super.init(n) }
+    override func forget() { super.forget(); if let lent, !forgets { forgets = true; lent(); forgets = false } }
     override var inside: [Box] { [own] + (row.map { [$0] } ?? []) }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     override func place(_ g: Ground) {
@@ -198,6 +234,33 @@ final class TabsBox: Box {
         if let row { let p = ProposedViewSize(width: frame.width - 42, height: nil), s = row.size(p); row.put(CGPoint(x: frame.midX - s.width / 2, y: end - up), p, g, by: self) }
     }
 }
+/// The list of the tabs that have no room, as UIKit has it.
+private struct MoreList: UIViewControllerRepresentable {
+    let faces: [TabFace], pick: (Int) -> Void
+    final class Coordinator { var items: [UITabBarItem] = [], pick: (Int) -> Void = { _ in } }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIViewController(context: Context) -> MoreTabs { let c = context.coordinator; return MoreTabs({ c.items }, { c.pick($0) }) }
+    func updateUIViewController(_ v: MoreTabs, context: Context) {
+        let c = context.coordinator
+        c.pick = pick
+        c.items = faces.map { f in
+            let i = UITabBarItem(title: f.words, image: f.picture.flatMap { UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0) } ?? f.own?.uiKit, selectedImage: nil)
+            i.badgeValue = f.badge
+            return i
+        }
+        v.viewIfLoaded.map { _ in v.tableView.reloadData() }
+    }
+}
+/// Shows what belongs to another place of the tree, and stays of that: what is above it there says what it hears.
+private struct Seat: Basic { let of: () -> [Box] }
+extension Seat: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { SeatNode(Self.self, up, host, env) } }
+final class SeatNode: Node {
+    private var of: (() -> [Box])?
+    override func take(_ v: Any, _ env: EnvironmentValues) { (of, self.env, waiting) = ((v as? Seat)?.of, env, false) }
+    override func makeBoxes() -> [Box] { let all = of?() ?? []; return [all.count == 1 ? all[0] : Stack(.vertical, HorizontalAlignment.center.id, nil, all, self)] }
+    override func ended() { of = nil }
+}
+extension Node { var seat: SeatNode? { self as? SeatNode ?? kids.lazy.compactMap(\.seat).first } }
 /// The row itself: 62 high, each tab as wide as its name asks, and all of them no wider than the screen lets.
 struct TabRow: View {
     let faces: [TabFace], at: Int, tint: Color, pick: (Int) -> Void
@@ -208,7 +271,7 @@ struct TabRow: View {
     private var lying: some View {
         HStack(spacing: 4) {
             ForEach(faces.indices, id: \.self) { i in
-                Button { pick(i) } label: { LyingTabFaceView(face: faces[i], on: i == at, tint: tint) }
+                Button { pick(i) } label: { LyingTabFaceView(face: faces[i], on: i == at, tint: tint).contentShape(Rectangle()) }
                     .buttonStyle(QuietButtonStyle())
                     .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: scheme == .dark) } } }
                     .accessibilityLabel(faces[i].words).accessibilityAddTraits(i == at ? .isSelected : [])
@@ -221,7 +284,7 @@ struct TabRow: View {
         let (wide, over) = Looks.tabs(faces.map(\.words)), dark = scheme == .dark
         HStack(spacing: -over) {
             ForEach(faces.indices, id: \.self) { i in
-                Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: wide[i], height: 54) }
+                Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: wide[i], height: 54).contentShape(Rectangle()) }
                     .buttonStyle(QuietButtonStyle())
                     .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: dark) } } }
                     .accessibilityLabel(faces[i].words).accessibilityAddTraits(i == at ? .isSelected : [])
