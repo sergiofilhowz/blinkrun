@@ -50,7 +50,7 @@ import CoreGraphics
     public required init?(coder: NSCoder) { unready("a view out of a nib") }
 
     // MARK: Place
-    open var frame: CGRect { get { layer.frame } set { let old = bounds.size; layer.frame = newValue; sized(from: old) } }
+    open var frame: CGRect { get { layer.frame } set { let old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.frame = newValue; sized(from: old) } }
     open var bounds: CGRect { get { layer.bounds } set { let old = bounds.size; layer.bounds = newValue; sized(from: old) } }
     open var center: CGPoint { get { layer.position } set { layer.position = newValue; pulls() } }
     open var transform: CGAffineTransform { get { layer.affineTransform() } set { layer.setAffineTransform(newValue) } }
@@ -225,10 +225,12 @@ import CoreGraphics
     }
     private func go(to r: CGRect) {
         let old = bounds.size, a = layer.anchorPoint
-        if r.size != old { layer.bounds.size = r.size }
+        if r.size != old { resizes(r.size); layer.bounds.size = r.size }
         layer.position = CGPoint(x: r.minX + a.x * r.width, y: r.minY + a.y * r.height)
         sized(from: old)
     }
+    /// It is about to have this size, other than by its bounds.
+    func resizes(_ s: CGSize) {}
     open class var requiresConstraintBasedLayout: Bool { false }
     /// Whether it is to say its constraints anew; and whether one of those in it is.
     private var saysRules = true, wantsRules = true
@@ -311,15 +313,27 @@ import CoreGraphics
     open var safeAreaInsets: UIEdgeInsets {
         guard let window, window !== self else { return .zero }
         // In a sheet it is what the sheet says.
-        if let panel = nearest(Panel.self) {
-            let all = panel.bounds.inset(by: panel.safe), own = convert(bounds, to: panel)
-            return UIEdgeInsets(top: max(0, min(own.height, all.minY - own.minY)), left: 0, bottom: max(0, min(own.height, own.maxY - all.maxY)), right: 0)
+        let panel = nearest(Panel.self), ground: UIView = panel ?? window
+        var all: CGRect
+        if let panel { all = panel.bounds.inset(by: panel.safe) } else {
+            var top: UIView = self
+            while let one = top.superview, one !== window { top = one }
+            all = window.bounds.inset(by: top.controller == nil ? window.safeAreaInsets : window.rootInsets)
         }
-        var top: UIView = self
-        while let one = top.superview, one !== window { top = one }
-        let all = window.bounds.inset(by: top.controller == nil ? window.safeAreaInsets : window.rootInsets), own = convert(bounds, to: window)
-        return UIEdgeInsets(top: max(0, min(own.height, all.minY - own.minY)), left: max(0, min(own.width, all.minX - own.minX)), bottom: max(0, min(own.height, own.maxY - all.maxY)), right: max(0, min(own.width, own.maxX - all.maxX)))
+        // A controller on the way may want more, and that goes for all that is in its view.
+        if UIViewController.someWantMore {
+            for v in sequence(first: self, next: { $0.superview === ground ? nil : $0.superview }).reversed() {
+                guard let more = v.controller?.additionalSafeAreaInsets, more != .zero else { continue }
+                let r = v.convert(v.bounds, to: ground), (a, b) = (CGPoint(x: max(all.minX, r.minX) + more.left, y: max(all.minY, r.minY) + more.top), CGPoint(x: min(all.maxX, r.maxX) - more.right, y: min(all.maxY, r.maxY) - more.bottom))
+                all = CGRect(x: a.x, y: a.y, width: max(0, b.x - a.x), height: max(0, b.y - a.y))
+            }
+        }
+        let own = convert(bounds, to: ground)
+        func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, min(most, n)) }
+        return UIEdgeInsets(top: part(all.minY - own.minY, own.height), left: part(all.minX - own.minX, own.width), bottom: part(own.maxY - all.maxY, own.height), right: part(own.maxX - all.maxX, own.width))
     }
+    /// What is clear of it is something else now, for it and all that is in it.
+    func clearChanged() { safeAreaInsetsDidChange(); setNeedsLayout(); if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }; for v in subviews { v.clearChanged() } }
     open func safeAreaInsetsDidChange() {}
     /// The keyboard came, went or has another height. Views that make room for it are laid out again.
     @_spi(Modules) open func keyboardMoved() { for v in subviews { v.keyboardMoved() } }

@@ -71,7 +71,7 @@ final class SidePan: UIPanGestureRecognizer {
     func close(but one: RowSide? = nil) { for s in all where s !== one { s.held = false; s.aside.go(0) }; paints() }
 
     func make(_ row: RowBox, _ edge: HorizontalEdge) -> RowSide? {
-        var buttons: [RowSide.Button] = [], nodes: [Node] = [], full = true
+        var buttons: [RowSide.Button] = [], nodes: [Node] = [], full = true, hard = false
         for s in row.deeds.swipes where s.edge == edge {
             guard let me = s.node as? any Growing else { continue }
             var e = s.node.env
@@ -82,14 +82,18 @@ final class SidePan: UIPanGestureRecognizer {
             n.each { k in
                 guard let p = k as? any Pressed else { return }
                 let says = MenuReader.says(p), tint = p.env.ownTint.flatMap { p.env.dye($0).color }, red = p.role == .destructive
+                if buttons.isEmpty { hard = red }
                 buttons.append(RowSide.Button(title: says.title, symbol: says.image?.symbolName.map { Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0 }, ground: tint ?? Looks.ink(red ? .systemRed : .systemGray3, p.env.traits), press: { [weak p] in withAnimation(red ? .default : nil) { p?.fire() } }))
             }
         }
         if edge == .trailing, buttons.isEmpty, row.deeds.deletes {
+            hard = true
             buttons.append(RowSide.Button(title: "Delete", symbol: "trash", ground: Looks.ink(.systemRed, row.env.traits), press: { [weak row] in row?.delete() }))
         }
         guard !buttons.isEmpty else { nodes.forEach { $0.end() }; return nil }
-        return RowSide(row.key, right: (edge == .trailing) != row.turned, full: full, buttons) { nodes.forEach { $0.end() } }
+        let side = RowSide(row.key, right: (edge == .trailing) != row.turned, full: full, buttons) { nodes.forEach { $0.end() } }
+        side.isHard = hard
+        return side
     }
     /// Opens it by itself, as the sign of an edited row does.
     func open(_ row: RowBox) {
@@ -122,14 +126,15 @@ final class SidePan: UIPanGestureRecognizer {
         guard let s = all.first(where: { $0.held }), let row = row(s), let v = list?.scroll else { return }
         // A closed row leaves out the first points of the finger's way.
         let r = row.frame, way: CGFloat = s.right ? -1 : 1, d = max(0, s.from + g.whole.x * way - (s.from > 0 ? 0 : 25))
+        s.finger(at: g.location(in: nil).x, of: v.window?.bounds.width ?? r.width)
         switch g.state {
         case .began, .changed:
             s.attached = false
             s.aside.put(d)
         default:
-            let speed = g.velocity(in: v).x * way, all = s.total(r)
+            let speed = g.velocity(in: v).x * way, all = s.total(r), goes = s.presses(r)
             s.held = false
-            if g.state == .ended, s.full, d >= s.far(r) {
+            if g.state == .ended, goes {
                 s.aside.go(r.width + 10, speed: max(0, speed))
                 press(s, 0)
             } else { s.aside.go(g.state == .ended && d + speed * 0.1 > all / 2 ? all : 0, speed: speed) }

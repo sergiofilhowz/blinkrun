@@ -54,10 +54,12 @@ extension UIScrollViewDelegate {
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
     /// Without the room that a refresh control takes for as long as it turns.
+    /// The way that it is scrolled, however little is in it, where its content says so
+    var mainWay: NSLayoutConstraint.Axis? { nil }
     private var restingInset: UIEdgeInsets {
         // Only the ways it goes, but for a screen with bars, which are over it in any case.
-        let safe = contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets, across = contentInsetAdjustmentBehavior == .always || contentSize.width > bounds.width
-        let down = contentInsetAdjustmentBehavior == .always || contentSize.height > bounds.height || alwaysBounceVertical || contentInsetAdjustmentBehavior == .automatic && underBars
+        let safe = contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets, across = contentInsetAdjustmentBehavior == .always || contentSize.width > bounds.width || mainWay == .horizontal
+        let down = contentInsetAdjustmentBehavior == .always || contentSize.height > bounds.height || alwaysBounceVertical || mainWay == .vertical || contentInsetAdjustmentBehavior == .automatic && underBars
         return UIEdgeInsets(top: contentInset.top + (down ? safe.top : 0), left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + (down ? safe.bottom : 0), right: contentInset.right + (across ? safe.right : 0))
     }
     private var underBars: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController != nil } }; return false }

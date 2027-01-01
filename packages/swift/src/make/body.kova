@@ -1171,7 +1171,7 @@ fn (m: mut Maker)->call_own_init(
         let by_value: bool = m.is_class(r.self_type) || m.kind_of(r.self_type) == lang::Kd.Any
         if name.kind == lang::Nk.Member && name.a != 0 && by_value {
             let v: Val = m->loaded(m->link(name.a))
-            if v.n == 1 && m.c.number_of(v.v[0]) == null {
+            if m->is_other(v, r.self_type) {
                 self = v
             }
         }
