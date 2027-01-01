@@ -14,11 +14,13 @@ import CoreGraphics
         public var language: String?, hyphenates = false
         /// The language whose letters a line of a text style makes room for.
         public var typeset: String?
-        public init(count: Int, font: CTFont, kern: CGFloat = 0, lift: CGFloat = 0, room: CGRect? = nil, tall: CTFont? = nil, language: String? = nil, hyphenates: Bool = false, typeset: String? = nil) { (self.count, self.font, self.kern, self.lift, self.room, self.tall, self.language, self.hyphenates, self.typeset) = (count, font, kern, lift, room, tall, language, hyphenates, typeset) }
+        /// Whether its letters stand in pairs with those before it too, as those of a line that is drawn together do.
+        public var follows = false
+        public init(count: Int, font: CTFont, kern: CGFloat = 0, lift: CGFloat = 0, room: CGRect? = nil, tall: CTFont? = nil, language: String? = nil, hyphenates: Bool = false, typeset: String? = nil, follows: Bool = false) { (self.count, self.font, self.kern, self.lift, self.room, self.tall, self.language, self.hyphenates, self.typeset, self.follows) = (count, font, kern, lift, room, tall, language, hyphenates, typeset, follows) }
     }
-    /// `width` is without the spaces it was broken at, `full` with them. `hyphen` is where the one stands that a cut word ends in; `ending` how a paragraph ends
+    /// `width` is without the spaces it was broken at, `full` with them as far as there is room, `whole` with all. `hyphen` is where the one stands that a cut word ends in; `ending` how a paragraph ends
     /// that has one line because its style says so. `hang` is how far the blanks of a line that is read from the right go out past its left end.
-    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat; public var baseline: CGFloat { top + height - below } }
+    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat; public var baseline: CGFloat { top + height - below } }
     /// A part of a row that no shape is in, from one x to another.
     public struct Space { public var from: CGFloat, to: CGFloat; public init(from: CGFloat, to: CGFloat) { (self.from, self.to) = (from, to) } }
     /// How high a text says that its lines are, whatever its fonts do: so many points, or so many times the size of the letters and so much more.
@@ -179,7 +181,7 @@ import CoreGraphics
             if let more = said?.line { h += more; below += more }
             // What a paragraph says is between its lines takes the place of what the font does.
             let after = last ? said?.after ?? way.after : 0, gap = (said?.line != nil ? 0 : way.spacing > 0 ? max(lead, way.spacing) : lead) + after
-            lines.append(Line(page: page, range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, after: after, full: max(width, min(gone == nil ? more : width, room - 0.001)), space: row.first, hyphen: hyphen, ending: ending, gone: gone, indent: indent))
+            lines.append(Line(page: page, range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, after: after, full: max(width, min(gone == nil ? more : width, room - 0.001)), whole: gone == nil ? more : width, space: row.first, hyphen: hyphen, ending: ending, gone: gone, indent: indent))
             lying.append((way.alignment, (row.first?.from ?? 0) + indent + room - 0.001, last, (row.first?.from ?? 0) + indent, leftward, way.sides || way.isOlder && way.start == 2))
             if leftward, gone == nil { lines[lines.count - 1].hang = max(0, more - width) }
             widest = max(widest, lines.last!.x + width)
@@ -476,12 +478,12 @@ import CoreGraphics
         return l
     }
     static func advances(_ given: [UInt16], _ runs: [Run], _ ways: Ways? = nil) -> [CGFloat] {
-        var units = given, out = [CGFloat](repeating: 0, count: units.count), at = 0, after = false, flag = false, picture = false
+        var units = given, out = [CGFloat](repeating: 0, count: units.count), at = 0, after = false, flag = false, picture = false, last: Int?
         for run in runs {
             let end = min(units.count, at + run.count), kerned = run.room == nil
             if kerned { units = run.font.composed(units, at..<end) }
             let joined = run.room == nil ? run.font.joined(units[at..<end], spaced: run.kern != 0, ways) : [], arabic = ways == nil || run.room != nil ? [:] : run.font.arabic(units, at..<end)
-            var last: Int?
+            if !run.follows { last = nil }
             while at < end {
                 let c = units[at]
                 if let room = run.room { out[at] = room.width; at += 1; continue }
@@ -567,6 +569,11 @@ extension NSAttributedString {
             if i != end { m.addAttribute(a[.tracking] == nil ? .kern : .tracking, value: NSNumber(value: own - Double(gives[n] * part)), range: r) }
             m.addAttribute(.tightened, value: NSNumber(value: own), range: r)
         }
+        // If some are left out all the same, the one before the dots gives half as much again, whatever it was in its word.
+        if part == 1, let gone = m.lines(width: width, atMost: all.lines.count, font: usual, { $0.cutting = .byTruncatingTail }).lines.last?.gone, gone.upperBound == length, let n = letters.lastIndex(where: { from + $0 < gone.lowerBound }), gives[n] < 1.5 * sizes[n] {
+            let r = NSRange(location: from + letters[n], length: 1), key = attribute(.tracking, at: r.location, effectiveRange: nil) == nil ? NSAttributedString.Key.kern : .tracking
+            m.addAttribute(key, value: NSNumber(value: (number(attribute(key, at: r.location, effectiveRange: nil)) ?? 0) - Double(1.5 * sizes[n])), range: r)
+        }
         return m
     }
     /// The language whose hyphens words have that say none.
@@ -580,7 +587,7 @@ extension NSAttributedString {
             let a = attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
             let room = (a[.attachment] as? NSTextAttachment).map { $0.room(a, at, width.isFinite ? width : 1e7) }
             let font = NSAttributedString.Key.shaped(a[.font] as? CTFont ?? usual, a)
-            runs.append(.init(count: end - at, font: font, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: CGFloat(number(a[.baselineOffset]) ?? 0), room: room, tall: a[.tall] as? CTFont, language: a[.language] as? String ?? Self.spoken, hyphenates: font.isOfStyle, typeset: a[.typeset] as? String))
+            runs.append(.init(count: end - at, font: font, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: CGFloat(number(a[.baselineOffset]) ?? 0), room: room, tall: a[.tall] as? CTFont, language: a[.language] as? String ?? Self.spoken, hyphenates: font.isOfStyle, typeset: a[.typeset] as? String, follows: a[.tightened] != nil && at > 0 && runs.last?.font == font))
             let style = a[.paragraphStyle] as? NSParagraphStyle
             if let last = styles.last, last.style === style || last.style == style { styles[styles.count - 1].end = end } else { styles.append((end, style)) }
             at = end

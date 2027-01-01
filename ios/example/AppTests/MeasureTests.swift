@@ -35,6 +35,16 @@ import XCTest
         XCTAssertEqual(fitting(t.allowsTightening(true), 170).width, 165.33, accuracy: 0.01)
         XCTAssertEqual(fitting(t.allowsTightening(true), 180).width, 174.67, accuracy: 0.01)
     }
+    /// Letters come nearer to each other until the line fits, as they stand in pairs all the while. As a simulator says.
+    func testASqueezedLineIsAsWideAsItsRoom() {
+        let t = Text("A line that is squeezed a little").lineLimit(1).allowsTightening(true)
+        for (room, wide) in [(222, 221.33), (220, 220), (218, 218), (216, 216), (214, 209), (206, 203.67), (202, 200), (198, 192.33)] as [(CGFloat, CGFloat)] { XCTAssertEqual(fitting(t, room).width, wide, accuracy: 0.01, "\(room)") }
+        let b = UIButton(type: .system)
+        b.setTitle("Accessibility", for: .normal)
+        b.frame = CGRect(x: 0, y: 0, width: 200, height: 40)
+        b.layoutIfNeeded()
+        XCTAssertEqual(b.titleLabel?.frame.size, CGSize(width: 86, height: 18))
+    }
     func testItemsOfAListStandBehindTheirMarks() {
         let one = NSTextList(markerFormat: .disc, options: 0), in2 = NSTextList(markerFormat: .circle, options: 0)
         let t = text("Before\n")

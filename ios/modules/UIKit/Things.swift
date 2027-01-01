@@ -120,7 +120,8 @@ final class AskedPiece: UIAccessibilityElement {
         t.isEnabled = part?.isOn == true || enabled && !traits.contains(.notEnabled) && (o as? UIControl)?.isEnabled != false
         t.isSelected = traits.contains(.selected)
         if reads || part?.kind != nil || t.kind != .other {
-            t.label = o.accessibilityLabel ?? ""
+            // What only keeps two words together isn't told.
+            t.label = (o.accessibilityLabel ?? "").replacingOccurrences(of: "\u{2060}", with: "")
             t.value = o.accessibilityValue.flatMap { $0.isEmpty ? nil : $0 }
         }
         (t.placeholder, t.hasFocus) = (part?.placeholder, part?.hasFocus == true)
@@ -177,7 +178,7 @@ final class AskedPiece: UIAccessibilityElement {
     private func aboveTools(_ s: UIScrollView) -> Bool { for r in sequence(first: s as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController?.toolbar.isHidden == false } }; return false }
     /// The bars that say how far a view has scrolled: Xcode's tests see each of them twice, but for those of tables and of text.
     private func bars(_ s: UIScrollView) {
-        let i = s.adjustedContentInset, size = s.contentSize, r = frame, room = CGSize(width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)
+        let i = s.adjustedContentInset, size = s is UITextView && !s.isScrollEnabled ? s.bounds.size : s.contentSize, r = frame, room = CGSize(width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)
         guard room.width > 0, room.height > 0 else { return }
         func bar(_ name: String, _ full: CGFloat, _ long: CGFloat, _ room: CGFloat, _ at: CGFloat, _ place: CGRect, _ thumb: (CGFloat, CGFloat) -> CGRect = { _, _ in .zero }, short: CGFloat = 0) {
             let t = Thing(s), pages = max(1, Int(full.rounded(.up))), left = long - room
@@ -203,7 +204,7 @@ final class AskedPiece: UIAccessibilityElement {
             let right = whole.maxX - r.maxX, low = whole.maxY - r.maxY, top = max(i.top - (s.bar == nil ? 0 : s.loose.top), clear(r.minY - whole.minY, right)), bottom = max(aboveTools(s) ? 0 : i.bottom, clear(low, right)), over = i.bottom > corner && !aboveTools(s) ? i.bottom : 0, x = max(i.left, clear(r.minX - whole.minX, low)), y = max(i.right, clear(right, low))
             for _ in 0..<(s is UITableView || s is UITextView ? 1 : 2) {
                 if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView { bar("Vertical", size.height / room.height, size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: r.maxX - 33, y: r.minY + top, width: 30, height: r.height - top - bottom)) { CGRect(x: r.maxX - 6, y: r.minY + top + $0, width: 3, height: $1) } }
-                if s.showsHorizontalScrollIndicator, size.width > 0 { bar("Horizontal", size.width / room.width, size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: r.minX + x, y: r.maxY - over - 33, width: r.width - x - y, height: 30), { CGRect(x: r.minX + x + $0, y: r.maxY - over - 6, width: $1, height: 3) }, short: y == 0 && s.showsVerticalScrollIndicator ? 3 : 0) }
+                if s.showsHorizontalScrollIndicator, size.width > 0 { bar("Horizontal", size.width / room.width, size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: r.minX + x, y: r.maxY - over - 33, width: r.width - x - y, height: 30), { CGRect(x: r.minX + x + $0, y: r.maxY - over - 6, width: $1, height: 3) }, short: y == 0 && s.showsVerticalScrollIndicator && (size.height > room.height || !(s is UITextView)) ? 3 : 0) }
             }
             return
         }

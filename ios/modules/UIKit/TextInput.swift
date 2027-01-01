@@ -332,7 +332,7 @@ extension UITextViewDelegate {
             var end = 0, last = 0
             all.getParagraphStart(nil, end: &end, contentsEnd: &last, for: NSRange(location: at, length: 0))
             let own = NSRange(location: at, length: last - at), inset = textContainerInset
-            if own.length > 0 { pieces.append(AskedPiece(self, .textView, all.substring(with: own), laying.boundingRect(forGlyphRange: own, in: textContainer).offsetBy(dx: inset.left, dy: inset.top))) }
+            if own.length > 0 { pieces.append(AskedPiece(self, .textView, all.substring(with: own), laying.words(of: own).offsetBy(dx: inset.left, dy: inset.top))) }
             at = end
         }
         return AskedPart(nil, pieces)

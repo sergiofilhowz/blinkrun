@@ -14,7 +14,8 @@ final class HostedBox: Box {
     override func place(_ g: Ground) {
         surround(view, g)
         if let edge { surround(edge.view, g); g.canvas.add(edge.view, frame, g) }
-        let f = edge.map { frame.insetBy(dx: $0.by.width, dy: $0.by.height) } ?? frame
+        // It begins on a whole px.
+        let k = max(1, env.displayScale), all = edge.map { frame.insetBy(dx: $0.by.width, dy: $0.by.height) } ?? frame, f = CGRect(x: (all.minX * k + 1e-4).rounded() / k, y: (all.minY * k + 1e-4).rounded() / k, width: all.width, height: all.height)
         fits?(f.size)
         g.canvas.add(view, f, g)
     }

@@ -688,6 +688,12 @@ extension NSLayoutManagerDelegate {
         if let extra, NSMaxRange(r) >= l.count, some.contains(extra) { out = out.union(CGRect(x: 0, y: l.rects[extra].minY, width: l.rects[extra].maxX - c.lineFragmentPadding, height: l.rects[extra].height)) }
         return out
     }
+    /// A paragraph's words with the blanks at the ends of its lines, which may go over the edge.
+    func words(of r: NSRange) -> CGRect {
+        let l = lines
+        guard !l.rects.isEmpty, r.length > 0 else { return .zero }
+        return (line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l)).reduce(.null) { all, n in let one = l.text.lines[n]; return all.union(CGRect(x: l.rects[n].minX + pad(n, l) + one.x, y: l.rects[n].minY, width: one.whole, height: l.rects[n].height)) }
+    }
     open func enumerateEnclosingRects(forGlyphRange r: NSRange, withinSelectedGlyphRange: NSRange, in c: NSTextContainer, using f: @escaping (CGRect, UnsafeMutablePointer<ObjCBool>) -> Void) { var stop = ObjCBool(false); for one in pieces(r, toTheEdge: true, in: c) { f(one, &stop); if stop.boolValue { return } } }
     /// Whether no container had room for a letter; all those that have none are told of then.
     private func isLeftOut(_ i: Int, _ l: Laid, _ r: NSRangePointer?) -> Bool {

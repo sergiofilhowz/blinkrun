@@ -267,7 +267,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     lazy var picture: (advance: CGFloat, from: CGFloat) = {
         let all = Signs.pictures, other = !isSystem || isForeign, k = all.firstIndex { $0.size >= size } ?? all.count - 1, b = all[k], a = b.size == size || k == 0 || size > b.size ? b : all[k - 1]
         // In whole points at the sizes that were measured; those beyond them keep what the last has for its size.
-        guard a.size != b.size else { let s = size / b.size; return ((other ? b.other : b.system) * s, (other ? b.fromOther : b.from) * s) }
+        guard a.size != b.size else { let s = size / b.size, w = (other ? b.other : b.system) * s; return (size < b.size ? w.rounded(.down) : w, (other ? b.fromOther : b.from) * s) }
         let t = (size - a.size) / (b.size - a.size)
         return other ? ((a.other + (b.other - a.other) * t).rounded(.up), a.fromOther + (b.fromOther - a.fromOther) * t) : ((a.system + (b.system - a.system) * t).rounded(.up), a.from + (b.from - a.from) * t)
     }()

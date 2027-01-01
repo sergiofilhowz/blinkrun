@@ -134,7 +134,8 @@ import CoreGraphics
     open func contentRect(forBounds b: CGRect) -> CGRect { b.inset(by: contentEdgeInsets) }
     /// The picture comes before the title, each pushed by insets of its own.
     open func imageRect(forContentRect c: CGRect) -> CGRect { let (i, t) = parts(); return spot(i, in: c.inset(by: imageEdgeInsets), before: 0, after: t.width, gives: false) }
-    open func titleRect(forContentRect c: CGRect) -> CGRect { let (i, t) = parts(); return spot(t, in: c.inset(by: titleEdgeInsets), before: i.width, after: 0, gives: true) }
+    /// As wide as whole points.
+    open func titleRect(forContentRect c: CGRect) -> CGRect { let (i, t) = parts(); return spot(CGSize(width: t.width.rounded(.up), height: t.height), in: c.inset(by: titleEdgeInsets), before: i.width, after: 0, gives: true) }
     /// Where one of the two stands, with the room of the other one beside it. A title gives way to the picture.
     private func spot(_ size: CGSize, in r: CGRect, before: CGFloat, after: CGFloat, gives: Bool) -> CGRect {
         let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3, turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
