@@ -237,4 +237,10 @@ extension EnvironmentValues {
     /// A segment has words or a picture, which look as the system has them whatever they say of themselves.
     var segmentFont: UIFont? { let on: Bool? = told("inSegment"); return on.map { .systemFont(ofSize: 13, weight: $0 ? .medium : .regular) } }
 }
-extension LabeledContent: Made { func made(_ n: Node) -> some View { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") } }
+extension LabeledContent: Made {
+    func made(_ n: Node) -> some View {
+        if let s = n.env.told["labeledContentStyle"]?.first as? any LabeledContentStyle, !(s is AutomaticLabeledContentStyle) { AnyView(erased(s, LabeledContentStyleConfiguration(label: Given(label), content: Given(content)))) }
+        else { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") }
+    }
+    private func erased<S: LabeledContentStyle>(_ s: S, _ c: LabeledContentStyleConfiguration) -> any View { Styled(kind: "labeledContentStyle", style: s) { $0.makeBody(configuration: c) } }
+}

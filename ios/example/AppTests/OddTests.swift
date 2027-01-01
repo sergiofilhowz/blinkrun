@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import UserNotifications
 import XCTest
@@ -71,5 +72,46 @@ import XCTest
         let doer = Doer()
         doer.performSelector(inBackground: #selector(Doer.work(_:)), with: 3)
         await fulfillment(of: [doer.done], timeout: 5)
+    }
+}
+
+/// A style that an app writes itself: it has a state and an environment of its own, and what it makes stands where the control was.
+@MainActor final class StyleTests: XCTestCase {
+    private struct Tick: ToggleStyle { @Environment(\.isEnabled) private var on; func makeBody(configuration c: Configuration) -> some View { Button { c.isOn.toggle() } label: { HStack { c.label; Text(c.isOn ? "yes" : "no"); Text(on ? "may" : "may not"); Text(c.isMixed ? "mixed" : "sure") } } } }
+    private struct Around: ToggleStyle { func makeBody(configuration c: Configuration) -> some View { VStack { Text("around"); Toggle(c) } } }
+    private struct Bar: ProgressViewStyle { func makeBody(configuration c: Configuration) -> some View { HStack { c.label; c.currentValueLabel; Text(verbatim: c.fractionCompleted.map { "\($0)" } ?? "none") } } }
+    private struct Fold: DisclosureGroupStyle { func makeBody(configuration c: Configuration) -> some View { VStack { c.label; Text(c.isExpanded ? "less" : "more"); if c.isExpanded { c.content } } } }
+    private struct Pair: LabeledContentStyle { func makeBody(configuration c: Configuration) -> some View { VStack { c.content; c.label } } }
+    private struct Day: DatePickerStyle { func makeBody(configuration c: Configuration) -> some View { HStack { c.label; Text(verbatim: "\(c.minimumDate == nil) \(c.displayedComponents == .date)") } } }
+
+    private func words(_ v: some View) -> [String] {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        w.rootViewController = UIHostingController(rootView: v)
+        w.isHidden = false
+        w.layoutIfNeeded()
+        var out: [String] = []
+        func look(_ e: Any) {
+            guard let e = e as? NSObject else { return }
+            if e.isAccessibilityElement, let l = e.accessibilityLabel { out.append(l); return }
+            for k in e.accessibilityElements ?? [] { look(k) }
+            (e as? UIView)?.subviews.forEach(look)
+        }
+        look(w)
+        return out
+    }
+    func testASwitch() {
+        XCTAssertEqual(words(Toggle("Wifi", isOn: .constant(true)).toggleStyle(Tick())), ["Wifi, yes, may, sure"])
+        XCTAssertEqual(words(Toggle("Wifi", isOn: .constant(false)).toggleStyle(Tick()).disabled(true)), ["Wifi, no, may not, sure"])
+        // The next one outside draws what it gives on.
+        XCTAssertEqual(words(Toggle("Wifi", isOn: .constant(true)).toggleStyle(Around()).toggleStyle(Tick())).joined(separator: ", "), "around, Wifi, yes, may, sure")
+        XCTAssertEqual(words(Toggle("All", sources: [Binding.constant(true), .constant(false)], isOn: \.self).toggleStyle(Tick())), ["All, no, may, mixed"])
+    }
+    func testOthers() {
+        XCTAssertEqual(words(ProgressView("Words", value: 30, total: 120).progressViewStyle(Bar())), ["Words", "0.25"])
+        XCTAssertEqual(words(ProgressView().progressViewStyle(Bar())), ["none"])
+        XCTAssertEqual(words(DisclosureGroup("Group", isExpanded: .constant(true)) { Text("inside") }.disclosureGroupStyle(Fold())), ["Group", "less", "inside"])
+        XCTAssertEqual(words(DisclosureGroup("Group") { Text("inside") }.disclosureGroupStyle(Fold())), ["Group", "more"])
+        XCTAssertEqual(words(LabeledContent("Name", value: "Ann").labeledContentStyle(Pair())), ["Ann", "Name"])
+        XCTAssertEqual(words(DatePicker("Day", selection: .constant(Date()), displayedComponents: .date).datePickerStyle(Day())), ["Day", "true true"])
     }
 }

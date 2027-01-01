@@ -408,6 +408,11 @@ final class _Table<Key: Hashable, Value> {
     }
 }
 typealias DictionaryLiteral<Key, Value> = KeyValuePairs<Key, Value>
+// What these were called before they were of the type itself
+typealias DictionaryIndex<Key: Hashable, Value> = Dictionary<Key, Value>.Index
+typealias DictionaryIterator<Key: Hashable, Value> = Dictionary<Key, Value>.Iterator
+typealias SetIndex<Element: Hashable> = Set<Element>.Index
+typealias SetIterator<Element: Hashable> = Set<Element>.Iterator
 
 extension Dictionary: Equatable where Value: Equatable {
     static func == (a: [Key: Value], b: [Key: Value]) -> Bool {

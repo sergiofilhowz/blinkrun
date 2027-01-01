@@ -149,8 +149,10 @@ extension BoardCoder {
         if n.bool("translatesAutoresizingMaskIntoConstraints") == false { v.translatesAutoresizingMaskIntoConstraints = false }
         dress(v, n)
         for g in n.each("viewLayoutGuide") { known[g.id] = g.key == "safeArea" ? v.safeAreaLayoutGuide : g.key == "contentLayoutGuide" ? (v as? UIScrollView)?.contentLayoutGuide : g.key == "frameLayoutGuide" ? (v as? UIScrollView)?.frameLayoutGuide : g.key == "keyboard" ? v.keyboardLayoutGuide : nil }
-        for k in n.all("subviews") { if let s = object(k) as? UIView, !without.contains(k.id) { v.addSubview(s) } }
-        tie(n, v)
+        let own = raw
+        var parts: [(id: String, view: UIView)] = []
+        for k in n.all("subviews") { if let s = object(k) as? UIView { parts.append((k.id, s)); if !without.contains(k.id) { v.addSubview(s) } } }
+        BoardTurn.keep(v, own, parts, tie(n, v), traits)
     }
     /// What may be another on a screen of another size, as far as the file says it.
     func dress(_ v: UIView, _ n: BoardNode) {
@@ -203,8 +205,8 @@ extension BoardCoder {
         return p.count == 2 && p[1] != 0 ? p[0] / p[1] : p.first ?? 1
     }
     /// Those that a view keeps: each goes from itself, or from something in it, to another thing in it.
-    private func tie(_ n: BoardNode, _ v: UIView) {
-        var all: [NSLayoutConstraint] = []
+    private func tie(_ n: BoardNode, _ v: UIView) -> [(raw: BoardNode, tie: NSLayoutConstraint)] {
+        var all: [NSLayoutConstraint] = [], made: [(raw: BoardNode, tie: NSLayoutConstraint)] = []
         for raw in n.all("constraints") where raw.bool("placeholder") != true {
             let c = raw.settled(traits).node
             guard var side = Self.sides[c["firstAttribute"] ?? ""] else { unready("a constraint to \(c["firstAttribute"] ?? "nothing") in \(file.name)") }
@@ -220,6 +222,7 @@ extension BoardCoder {
             known[c.id] = k
             _ = c["symbolic"]
             tell(c)
+            made.append((raw, k))
             if !without.contains(c.id) { all.append(k) }
         }
         // One that has a place and no constraints gets those that keep it there.
@@ -230,6 +233,7 @@ extension BoardCoder {
             for (side, c) in [(NSLayoutConstraint.Attribute.width, f.width), (.height, f.height)] { all.append(NSIBPrototypingLayoutConstraint(item: s, attribute: side, relatedBy: .equal, toItem: nil, attribute: .notAnAttribute, multiplier: 1, constant: c)) }
         }
         NSLayoutConstraint.activate(all)
+        return made
     }
 }
 /// Made for a view that has a place in the file, and nothing that says why

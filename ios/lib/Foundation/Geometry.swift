@@ -83,7 +83,7 @@ public func logb(_ x: CGFloat) -> CGFloat { CGFloat(logb(x.native)) }
     public func encode(to encoder: any Encoder) throws { var all = encoder.unkeyedContainer(); try all.encode(dx); try all.encode(dy) }
 }
 
-public enum CGRectEdge: UInt32, Sendable { case minXEdge, minYEdge, maxXEdge, maxYEdge }
+@_foreign public enum CGRectEdge: UInt32, Sendable { case minXEdge, minYEdge, maxXEdge, maxYEdge }
 
 @_foreign public struct CGRect: Hashable, Codable, CustomDebugStringConvertible, Sendable {
     public var origin: CGPoint, size: CGSize

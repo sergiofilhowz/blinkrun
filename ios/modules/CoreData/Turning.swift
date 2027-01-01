@@ -12,7 +12,7 @@ enum _Turning {
     static func out(_ t: _Thing, _ a: NSAttributeDescription) -> _Kept {
         guard a.attributeType == .transformableAttributeType else { return .any(t) }
         if let b = t.bytes { return .blob(_Blob(b)) }
-        let made: Any? = if let by = transformer(a) { by._isUnarchiver ? by.reverseTransformedValue(t.value) : by.transformedValue(t.value) } else { try? NSKeyedArchiver.archivedData(withRootObject: t.value, requiringSecureCoding: false) }
+        let made: Any? = if let by = a._code { by.out(t.value) } else if let by = transformer(a) { by._isUnarchiver ? by.reverseTransformedValue(t.value) : by.transformedValue(t.value) } else { try? NSKeyedArchiver.archivedData(withRootObject: t.value, requiringSecureCoding: false) }
         guard let d = made as? Data else {
             if made != nil { fatalError("Unacceptable type of value for attribute: the transformer of \"\(a.name)\" gave \(type(of: made!)) instead of data") }
             return .none
@@ -21,7 +21,7 @@ enum _Turning {
         return .blob(_Blob(d))
     }
     static func back(_ d: Data, _ a: NSAttributeDescription) -> _Kept {
-        let v: Any? = if let by = transformer(a) { by._isUnarchiver ? by.transformedValue(d) : by.reverseTransformedValue(d) } else { try? NSKeyedUnarchiver.unarchiveTopLevelObjectWithData(d) }
+        let v: Any? = if let by = a._code { by.back(d) } else if let by = transformer(a) { by._isUnarchiver ? by.transformedValue(d) : by.reverseTransformedValue(d) } else { try? NSKeyedUnarchiver.unarchiveTopLevelObjectWithData(d) }
         return v.map { .any(_Thing($0, bytes: d)) } ?? .none
     }
 }

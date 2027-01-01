@@ -1,0 +1,11 @@
+[nil] Array<Optional<Any>>
+[nil, nil] Array<Optional<Any>>
+["a": nil] Dictionary<String, Optional<Any>>
+[[nil]] Array<Array<Optional<Any>>>
+[] Array<Any>
+[[]] Array<Array<Any>>
+[nil]
+Optional(["k": nil])
+[nil, Optional(1)] Array<Optional<Int>>
+["a": nil] Dictionary<String, Optional<Any>>
+exit 0

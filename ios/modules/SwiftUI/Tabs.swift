@@ -41,6 +41,7 @@ struct Begins<C: View>: Basic { let content: C }
 extension Begins: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { BeginsNode<C>(Self.self, up, host, env) } }
 @MainActor protocol Beginning: Node { func begin() }
 final class BeginsNode<C: View>: OneNode, Beginning {
+    override var begins: Bool { true }
     private var view: C?, hasBegun = false
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = ((v as? Begins<C>)?.content, env, false); again() }
     override func again() { if hasBegun, let view { kid = grow(kid, view, env, self) } }
@@ -80,6 +81,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     override var kids: [Node] { [kid, row].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { false }
     override var opens: Bool { true }
+    override var hosts: Bool { true }
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? TabView<S, C>, env, false); host?.watch(self); again() }
 
     private var tabs: [Box] { kid?.boxes ?? [] }
@@ -131,8 +133,9 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     }
     private func pick(_ i: Int) { if let s = view?.selection { if let t = tag(i) { s.wrappedValue = t } } else { at = i }; changed(); reshaped() }
     func covers(_ n: Node) -> Bool {
-        guard pages == nil else { return false }
         let ups = Array(n.ups())
+        // Of pages the one that shows, and they are there before it is known which that is.
+        if pages != nil { let all = turned, now = last?.page ?? 0; return all.enumerated().contains { i, b in i != now && ups.contains { $0 === b.node } } }
         return tabs.enumerated().contains { i, b in i != at && ups.contains { $0 === b.node } }
     }
     func screen(of n: Node) -> Node? { pages == nil ? n.ups().prefix { $0 !== self }.last { $0.boxes.count == 1 } : nil }

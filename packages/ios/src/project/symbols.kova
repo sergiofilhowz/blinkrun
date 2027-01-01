@@ -461,16 +461,21 @@ pub fn (m: Module).symbols(shows: bool, io: std::Io) ?String {
     if all.is_empty() {
         return null
     }
+    return m.symbols_of(all, shows)
+}
+
+// All of it is `nonisolated`: a module may belong to the main actor as a whole.
+fn (m: Module).symbols_of(all: Shelf, shows: bool) String {
     var out = "import Foundation\nimport UIKit\n"
     if shows {
         out->append("import SwiftUI\n")
     }
     if m.bundle != "" {
-        out->append("nonisolated private let resourceBundle = Foundation.Bundle.module\n")
+        out->append("private nonisolated let resourceBundle = Foundation.Bundle.module\n")
     } else {
         out->append("nonisolated private class ResourceBundleClass {}\n")
         out->append(
-            "nonisolated private let resourceBundle = Foundation.Bundle(for: ResourceBundleClass.self)\n",
+            "private nonisolated let resourceBundle = Foundation.Bundle(for: ResourceBundleClass.self)\n",
         )
     }
     out->append("nonisolated extension UIKit.ColorResource {\n")

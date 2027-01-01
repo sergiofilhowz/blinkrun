@@ -152,3 +152,18 @@ test "names of pictures and colours are Xcode's" {
     testing::expect(symbol_of("UP", true) == "UP")
     testing::expect(symbol_of("--", false) == "")
 }
+
+test "what a catalogue has can be named from everywhere" {
+    var all: Shelf = Shelf.new()
+    all.colours->put("brick", "Brick")
+    all.pictures->put("ring", "ring")
+    var m: Module = Module.of("App")
+    m.extends_assets = true
+    let text: String = m.symbols_of(all, true)
+    testing::expect(text.contains("static let brick = UIKit.ColorResource("))
+    for line in text.split("\n") {
+        if line.contains("extension ") || line.contains("let resourceBundle") {
+            testing::expect(line.contains("nonisolated "))
+        }
+    }
+}

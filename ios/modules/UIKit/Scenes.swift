@@ -4,8 +4,12 @@ import Foundation
 // How an app opens: what its Info.plist says of its scenes, who the delegates of those are, and in which order all of them hear of it.
 
 @MainActor @preconcurrency public final class UISceneConfiguration: NSObject {
-    public let name: String?, role: UISceneSession.Role
-    public var delegateClass: AnyClass?, sceneClass: AnyClass?
+    public private(set) var name: String?
+    public let role: UISceneSession.Role
+    /// One that was asked for without a name has none once it gets a delegate of the app's choice.
+    public var delegateClass: AnyClass? { didSet { if isFirst { name = nil } } }
+    public var sceneClass: AnyClass?
+    private var isFirst = false
     /// The storyboard that the scene begins in
     public var storyboard: UIStoryboard?
     /// What the Info.plist has under this name. Without a name it's the first of that role.
@@ -22,8 +26,11 @@ import Foundation
             NSLog("%@", "[SceneConfiguration] Info.plist configuration \(words) for \(sessionRole.rawValue) contained \(key) key, but could not load class with name \"\(n)\".")
             return nil
         }
-        (delegateClass, sceneClass, storyboard) = (type("UISceneDelegateClassName"), type("UISceneClassName"), (said?["UISceneStoryboardFile"] as? String).map { UIStoryboard(name: $0, bundle: nil) })
+        (delegateClass, sceneClass, storyboard) = (type("UISceneDelegateClassName"), type("UISceneClassName"), Self.board(said?["UISceneStoryboardFile"]))
+        isFirst = name == nil
     }
+    /// The storyboard of this name. An empty one is none: it stays behind where somebody took the storyboard out.
+    static func board(_ name: Any?) -> UIStoryboard? { (name as? String).flatMap { $0.isEmpty ? nil : UIStoryboard(name: $0, bundle: nil) } }
     static var manifest: [String: Any]? { Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any] }
 }
 @MainActor @preconcurrency public final class UISceneSession: NSObject {
@@ -51,7 +58,9 @@ extension UIApplication {
         startTypes()
         Board.start()
         UNUserNotificationCenter.isAway = { MainActor.assumeIsolated { UIApplication.shared.applicationState == .background } }
-        (app.applicationState, scene.activationState) = (.inactive, .unattached)
+        // One with scenes is behind until the first of them is in front, and has none while it is launched.
+        (app.applicationState, scene.activationState) = (scenes ? .background : .inactive, .unattached)
+        if scenes { (app.connectedScenes, app.opens) = ([], []) }
         var first = scenes ? nil : window(scene)
         _ = app.delegate?.application(app, willFinishLaunchingWithOptions: nil)
         _ = app.delegate?.application(app, didFinishLaunchingWithOptions: nil)
@@ -59,16 +68,24 @@ extension UIApplication {
         if scenes {
             let session = scene.session, how = app.delegate?.application(app, configurationForConnecting: session, options: options) ?? session.configuration
             session.configuration = how
-            if let own = how.sceneClass as? UIWindowScene.Type { scene = own.init(session: session, connectionOptions: options); app.connectedScenes = [scene]; scene.activationState = .unattached }
+            if let own = how.sceneClass as? UIWindowScene.Type { scene = own.init(session: session, connectionOptions: options); scene.activationState = .unattached }
+            app.connectedScenes = [scene]
             if let own = how.delegateClass as? NSObject.Type { scene.delegate = own.init() as? any UISceneDelegate }
             first = window(scene)
             scene.delegate?.scene(scene, willConnectTo: session, options: options)
             center.post(name: UIScene.willConnectNotification, object: scene)
         }
-        scene.activationState = .foregroundInactive
         app.opened_ = first
         first?.makeKeyAndVisible()
-        if scenes { scene.delegate?.sceneWillEnterForeground(scene); center.post(name: UIScene.willEnterForegroundNotification, object: scene) }
+        if scenes {
+            scene.delegate?.sceneWillEnterForeground(scene)
+            (app.applicationState, scene.activationState) = (.inactive, .foregroundInactive)
+            center.post(name: UIScene.willEnterForegroundNotification, object: scene)
+            center.post(name: willEnterForegroundNotification, object: app)
+            let all = app.opens ?? []
+            app.opens = nil
+            for one in all { one() }
+        } else { scene.activationState = .foregroundInactive }
         (app.applicationState, scene.activationState) = (.active, .foregroundActive)
         if scenes { scene.delegate?.sceneDidBecomeActive(scene); center.post(name: UIScene.didActivateNotification, object: scene) } else { app.delegate?.applicationDidBecomeActive(app) }
         center.post(name: didBecomeActiveNotification, object: app)
@@ -85,7 +102,7 @@ extension UIApplication {
         if UISceneConfiguration.manifest == nil { NSLog("%@", "blinkrun opens this app, and an iPhone won't: UIScene life cycle is required for apps built with the SDK of iOS 27") }
         open(scenes: UISceneConfiguration.manifest != nil) { scene in
             // An app's own, where its Info.plist says nothing of scenes.
-            let board = shared.hasScenes ? scene.session.configuration.storyboard : (Bundle.main.infoDictionary?["UIMainStoryboardFile"] as? String).map { UIStoryboard(name: $0, bundle: nil) }
+            let board = shared.hasScenes ? scene.session.configuration.storyboard : UISceneConfiguration.board(Bundle.main.infoDictionary?["UIMainStoryboardFile"])
             guard let board else { return nil }
             let window = UIWindow(windowScene: scene)
             if shared.hasScenes { scene.delegate?.keeps(window) } else { own.keeps(window) }

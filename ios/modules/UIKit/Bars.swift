@@ -494,7 +494,7 @@ extension UINavigationControllerDelegate {
     private var hidesBar = false { didSet { viewIfLoaded?.setNeedsLayout() } }
     open func setNavigationBarHidden(_ h: Bool, animated: Bool) { isNavigationBarHidden = h }
     /// A tap on what is under the bars hides them, and another one brings back those that it hid.
-    open var hidesBarsOnTap = false { didSet { barHideOnTapGestureRecognizer.isEnabled = hidesBarsOnTap } }
+    open var hidesBarsOnTap = false { didSet { if hidesBarsOnTap != oldValue, isViewLoaded { barHideOnTapGestureRecognizer.isEnabled = hidesBarsOnTap } } }
     open private(set) lazy var barHideOnTapGestureRecognizer: UITapGestureRecognizer = {
         let t = UITapGestureRecognizer()
         (t.cancelsTouchesInView, t.isEnabled, t.delegate) = (false, hidesBarsOnTap, rest)
@@ -543,7 +543,7 @@ extension UINavigationControllerDelegate {
     @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard all.count > 1 else { return nil }; var last: UIViewController?; turn(animated, back: true) { last = all.removeLast() }; return last }
     @discardableResult open func popToRootViewController(animated: Bool) -> [UIViewController]? { guard all.count > 1 else { return nil }; let gone = Array(all.dropFirst()); turn(animated, back: true) { all = [all[0]] }; return gone }
     @discardableResult open func popToViewController(_ c: UIViewController, animated: Bool) -> [UIViewController]? { guard let i = all.firstIndex(of: c) else { return nil }; let gone = Array(all.dropFirst(i + 1)); turn(animated, back: true) { all = Array(all.prefix(i + 1)) }; return gone }
-    open override func viewDidLoad() { super.viewDidLoad(); show() }
+    open override func viewDidLoad() { super.viewDidLoad(); if hidesBarsOnTap { _ = barHideOnTapGestureRecognizer }; show() }
     fileprivate func folds() { (viewIfLoaded as? Screens)?.folds() }
     func seat(of c: UIViewController) -> UIView? { (viewIfLoaded as? Screens)?.seat(of: c) }
     /// The upper one is under a finger from here on, which may let it come back.

@@ -11,8 +11,9 @@ pub struct Shape {
     pub single: bool,
     pub throws: bool,
     pub awaits: bool,
-    // It says `return`
+    // It says `return`; some of something else than a list as it is written
     pub returns: bool,
+    pub others: bool,
 }
 
 fn Program.plain(kind: Ck, a: u32, b: u32, c: u32, d: u32, node: u32) Con {
@@ -284,16 +285,46 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 w->convert(of, into, node)
                 return w->optional(into)
             }
-            return w->result_of(Ck.Wrap, of, 0, 0, node)
+            var name: u32 = 0
+            if w.asked_try[0] == node {
+                name = w.asked_try[1]
+            }
+            return w->result_of(Ck.Wrap, of, name, 0, node)
         }
         Nk.Await => return w->visit(n.a)
         Nk.Marked => {
+            if n.a == W_EACH {
+                w.each_of = n.b
+            }
             let of: u32 = w->visit(n.b)
+            w.each_of = 0
             if n.a == W_REPEAT {
+                if n.c == 1 {
+                    w->fail(node, "value pack expansion must contain at least one pack reference")
+                    return T_ERROR
+                }
+                if n.c == 2 {
+                    w->fail(
+                        node,
+                        "value pack expansion can only appear inside a function argument list, tuple element, or as the expression of a for-in loop",
+                    )
+                    return T_ERROR
+                }
                 return w.types->make(Kd.Each, of, [])
             }
             if n.a == W_EACH {
                 let head: u32 = w->head(of)
+                if n.c != 0 && head != T_ERROR {
+                    let whole: u32 = w->clear(head)
+                    let text: String = w->show_type(w.one_of(whole))
+                    w->fail(node, "pack reference 'each ${text}' can only appear in pack expansion")
+                    return T_ERROR
+                }
+                if w.types.kind(head) == Kd.Tuple && !w.names_pack(head) {
+                    let text: String = w->show_type(w->clear(head))
+                    w->fail(node, "'each' cannot be applied to non-pack type `${text}`")
+                    return T_ERROR
+                }
                 if w.types.kind(head) == Kd.Var {
                     return w->result_of(Ck.OneOf, of, 0, 0, node)
                 }
@@ -357,6 +388,12 @@ fn (w: mut Program)->run_literal(con: u32, c: Con) bool {
     if !w->takes_literal(type, c.b, c.node) {
         let text: String = w->told_type(w->clear(type))
         return w->fail(c.node, said_of_literal(c.b, text))
+    }
+    let now: u32 = w->clear(type)
+    if w.types.has(now, HAS_VAR) {
+        // `let a: Keyed = [1, 2]`: what it is written by may say the rest, as
+        // `where ID == Element.ID`.
+        w->check_conforms(type, w.literal_protocol(c.b), c.node)
     }
     match c.b {
         LIT_INT => {
@@ -515,7 +552,7 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
         w->note(Nt.Pick, node, self, 0, 0, HOW_OF_SELF)
     }
     if w.s.choices.len() == usize(first) {
-        w->fail(node, w->said_unfound(n, call))
+        w->fail_surely(node, w->said_unfound(n, call))
         return T_ERROR
     }
     if (
@@ -525,13 +562,23 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
         // What most names are: a variable of the body.
         let c: Choice = w.s.choices[usize(first)]
         let d: Decl = w.decl(c.decl)
+        if d.kind == Dk.Generic && (d.flags & D_PACK) != 0 && w.each_of != inner {
+            w->fail(node, "type pack `${w.name_of(d.name)}` must be referenced with 'each'")
+            return T_ERROR
+        }
         if d.kind == Dk.Associated {
             let type: u32 = w->named_as_type(node, c.decl, 0, 0)
             return w.types->make(Kd.Meta, type, [])
         }
         if d.kind == Dk.Var && (d.flags & (D_LOCAL | D_FORCED)) == D_LOCAL {
             w->note(Nt.Pick, node, c.decl, 0, 0, HOW_PLAIN)
-            return w->type_of(c.decl)
+            let type: u32 = w->type_of(c.decl)
+            if w.types.kind(type) == Kd.Each && w.each_of != inner {
+                let text: String = w->show_type(w.types.at(type).a)
+                w->fail(node, "value pack 'each ${text}' must be referenced with 'each'")
+                return T_ERROR
+            }
+            return type
         }
     }
     let out: u32 = w->new_var(node)
@@ -539,6 +586,25 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
         return T_ERROR
     }
     return out
+}
+
+// Whether a type has a parameter in it that stands for many.
+fn (w: Program).names_pack(type: u32) bool {
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Param {
+        return (w.decl(t.a).flags & D_PACK) != 0
+    }
+    if t.kind == Kd.Each {
+        return true
+    }
+    if t.kind == Kd.Tuple {
+        for i in 0..<(usize(t.count) / 2) {
+            if w.names_pack(w.types.part(type, 2 * i + 1)) {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Puts what a name may be into `choices`. Gives the `self` it is a member of, or 0.
@@ -619,6 +685,14 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                 let only: Decl = w.decl(w.s.choices[first].decl)
                 if only.kind == Dk.Generic && w.subject(only.parent) != w.subject(ctx) {
                     w.s.choices->keep_first(first)
+                }
+            }
+            if w.s.choices.len() == first + 1 {
+                let only: u32 = w.s.choices[first].decl
+                if w.decl(only).kind.is_type() && w.is_inside(w.s.ctx, only) {
+                    // `Iterator(…)` in the `Iterator<T>` that another type has: it is this one.
+                    w.s.choices[first].base = 0
+                    w.s.choices[first].how = HOW_PLAIN
                 }
             }
             if w.s.choices.len() > first && (call == 0 || w->any_takes(first, call)) {
@@ -740,6 +814,15 @@ fn (w: mut Program)->member_of(node: u32, inner: u32, call: u32) u32 {
         w.s.implicit = of
         return w->result_of(Ck.Implicit, of, n.b, call, node)
     }
+    if w.node(n.a).kind == Nk.Chain {
+        var of: u32 = w.node(n.a).a
+        for w.node(of).kind == Nk.Paren {
+            of = w.node(of).a
+        }
+        if w.node(of).kind == Nk.Try {
+            w.asked_try = [of, n.b]
+        }
+    }
     let base: u32 = w->base_of(n.a)
     return w->result_of(Ck.Member, base, n.b, call, node)
 }
@@ -807,6 +890,13 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
             let first: u8 = w.name_of(n.b)[0]
             if first < 'A' || first > 'Z' {
                 return 0
+            }
+            if n.b == W_BIG_TYPE {
+                let whole: u32 = w->as_written_type(n.a)
+                if whole == 0 {
+                    return 0
+                }
+                return w.types->make(Kd.Meta, whole, [])
             }
             let of: Node = w.node(n.a)
             let file: u32 = w.decl(w.s.ctx).file
@@ -1152,7 +1242,9 @@ fn (w: mut Program)->run_bridge(con: u32, c: Con) bool {
     if w.types.kind(from) == Kd.Var {
         let v: VarInfo = w.info(from)
         let whole: bool = v.kind == V_LITERAL && w->takes_literal(to, u32(v.lit), v.node)
-        if whole || v.kind == V_IMPLICIT || (v.kind == V_LITERAL && u32(v.lit) == LIT_NIL) {
+        if (
+            c.now || whole || v.kind == V_IMPLICIT || (v.kind == V_LITERAL && u32(v.lit) == LIT_NIL)
+        ) {
             w->convert(a, b, c.node)
             return true
         }
@@ -1330,6 +1422,12 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
             w.key_texts->put(node, own text)
             return w->literal(node, LIT_TEXT)
         }
+        W_BIG_PREDICATE, W_BIG_EXPRESSION => {
+            if !w->ask(node, n) {
+                return T_ERROR
+            }
+            return w->visit(node)
+        }
         _ => {}
     }
     // Others are functions of that name with a mark before it, or macros that somebody declares.
@@ -1337,20 +1435,17 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
     let call: u32 = w->arguments_of(node, n.b, n.c)
     let first: u32 = w->begin_choices()
     let file: u32 = w.decl(w.s.ctx).file
-    var name: u32 = n.a
-    match name {
-        W_EXPECT => name = W_X_MACRO_EXPECT
-        W_REQUIRE => name = W_X_MACRO_REQUIRE
-        _ => {}
-    }
+    let marked: u32 = w.p.atoms->intern("_macro_${w.name_of(n.a)}")
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
-        var one: u32 = w.globals.get(pair(m, name)) ?? 0
-        for one != 0 {
-            if w.decl(one).kind == Dk.Macro || name != n.a {
-                w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })
+        for name in [n.a, marked] {
+            var one: u32 = w.globals.get(pair(m, name)) ?? 0
+            for one != 0 {
+                if w.decl(one).kind == Dk.Macro || name == marked {
+                    w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })
+                }
+                one = w.decl(one).next
             }
-            one = w.decl(one).next
         }
     }
     if w.s.choices.len() == usize(first) {
@@ -1358,7 +1453,12 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         return T_ERROR
     }
     let f: u32 = w->new_var(node)
-    if !w->pick_from(f, first, call + 1, node) {
+    // A macro waits if what it's given does, not for where it stands.
+    let waits: bool = w.may_wait
+    w.may_wait = false
+    let picked: bool = w->pick_from(f, first, call + 1, node)
+    w.may_wait = waits
+    if !picked {
         return T_ERROR
     }
     return w->result_of(Ck.Apply, f, call, 0, node)
@@ -1585,6 +1685,16 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
         return false
     }
     w->close(source)
+    if (
+        w.is_core(into, W_BIG_WRITABLE_KEY_PATH)
+        || w.is_core(into, W_BIG_REFERENCE_WRITABLE_KEY_PATH)
+    ) {
+        // Whether it can be written through is seen once it's known what it goes by.
+        var later: Con = c
+        later.b = 1
+        later.queued = false
+        w.s.cons->push(later)
+    }
     if t.count == 2 {
         if !w->unify(v, into) {
             return false
@@ -1602,6 +1712,16 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
 // A key path of which nothing is asked
 fn (w: mut Program)->free_key_path(c: Con) bool {
     let kind: u32 = w.path_kind(c.node)
+    if c.b != 0 {
+        let asked: u32 = w->head(c.a)
+        if kind == W_BIG_KEY_PATH {
+            return w->fail(c.node, "this can't be changed by a key path")
+        }
+        if kind == W_BIG_WRITABLE_KEY_PATH && w.is_core(asked, W_BIG_REFERENCE_WRITABLE_KEY_PATH) {
+            return w->fail(c.node, "a key path changes only what an object has for another")
+        }
+        return true
+    }
     return w->unify(w->head(c.a), w->core_of(kind, [c.c, c.d]))
 }
 
@@ -1651,6 +1771,7 @@ pub fn (w: mut Program)->shape_of(node: u32) Shape {
         throws: false,
         awaits: false,
         returns: false,
+        others: false,
     }
     let block: u32 = w.field(record, CL_BLOCK)
     let list: u32 = w.node(block).a
@@ -1795,7 +1916,10 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
             }
         }
         Nk.Await => shape.awaits = true
-        Nk.Return => shape.returns = true
+        Nk.Return => {
+            shape.returns = true
+            shape.others = shape.others || w.node(n.a).kind != Nk.ArrayLiteral
+        }
         Nk.Do => {
             var all = false
             for x in w.p.tree.items(n.b) {
@@ -2251,7 +2375,14 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             }
         }
         if w.types.kind(head) == Kd.Var {
-            let goal: u32 = w->clear(w->whole_goal(head, 0))
+            var goal: u32 = w->clear(w->whole_goal(head, 0))
+            if goal == 0 && w.node(c.node).kind == Nk.Closure {
+                // `flatMap { if …  { return [] }; return [.small] }` where a `[Size]` is wanted
+                let shape: Shape = w->shape_of(c.node)
+                if shape.returns && !shape.others {
+                    goal = w->asked_list(head)
+                }
+            }
             let kind: Kd = w.types.kind(goal)
             let says: bool = kind != Kd.Any || w.node(c.node).kind != Nk.Closure
             if goal != 0 && !w.types.has(goal, HAS_VAR) && says && kind != Kd.Var {
@@ -2282,7 +2413,24 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     }
     var builder: u32 = w->clear(w.builder_for(c.node))
     if w.types.has(builder, HAS_VAR) {
-        builder = 0
+        builder = w->blanked(builder)
+        if result == 0 && c.d != BUILT_AGAIN {
+            // `init(_ state: R.State, @Builder<R.State, R.Action> _ r: () -> R)`: what it builds
+            // says what `R` is, and with that which builder it is.
+            let first: u32 = w->check_inside(c.node, c.c, type, 0, 0, builder)
+            let made: Checked = w.checked[usize(first)].clone()
+            if made.wrong.len() > 0 {
+                return w->fail(made.wrong_node, made.wrong)
+            }
+            w->add(Program.plain(Ck.Give, made.result, c.b, 0, 0, c.node))
+            var again: Con = c
+            again.done = false
+            again.queued = false
+            again.now = false
+            again.d = BUILT_AGAIN
+            w.s.cons->push(again)
+            return true
+        }
     }
     var partly: u32 = 0
     if result == 0 && w.node(c.node).kind == Nk.Closure {
@@ -2295,8 +2443,26 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     }
     let done: u32 = w->check_inside(c.node, c.c, type, result, partly, builder)
     let made: Checked = w.checked[usize(done)].clone()
+    if result == 0 && made.apart != 0 && made.wrong.len() == 0 {
+        if c.d == 5 {
+            return w->fail(
+                made.apart,
+                "this isn't the `${w->show_type(made.result)}` that it gives before",
+            )
+        }
+        // `return A()` and `return B()`: where that goes may say that it is an `any P`.
+        var later: Con = c
+        later.done = false
+        later.queued = false
+        later.d = 5
+        w.s.cons->push(later)
+        return true
+    }
     w->note(Nt.Body, c.node, done, 0, 0, 0)
     if made.wrong.len() > 0 {
+        if made.wrong_sure {
+            return w->fail_surely(made.wrong_node, made.wrong)
+        }
         return w->fail(made.wrong_node, made.wrong)
     }
     if result == 0 {
@@ -2305,11 +2471,32 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             if !w->shape_of(c.node).returns && !w.is_end_reached(w.node(c.node).a) {
                 ends = NEVER_ENDS
             }
+        } else if w.node(c.node).kind == Nk.Closure && !w->shape_of(c.node).single {
+            ends = RETURNED
         }
         let con: Con = Program.plain(Ck.Give, made.result, c.b, 0, ends, c.node)
         w->add(con)
     }
     return true
+}
+
+// What a closure's body waits for when what its builder makes of it is known, and the builder
+// isn't.
+const BUILT_AGAIN: u32 = 5
+
+// A builder with nothing in the place of what isn't known of it
+fn (w: mut Program)->blanked(builder: u32) u32 {
+    let t: Ty = w.types.at(builder)
+    if t.kind != Kd.Nominal {
+        return 0
+    }
+    var list: List<u32> = w.types.list_of(builder).clone()
+    for i in 0..<list.len() {
+        if w.types.has(list[i], HAS_VAR) {
+            list[i] = T_ERROR
+        }
+    }
+    return w.types->make(Kd.Nominal, t.a, list)
 }
 
 // Whether what follows the statements of a closure may be reached: not after a `throw`.

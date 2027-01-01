@@ -222,7 +222,7 @@ public final class CFRunLoopObserver: @unchecked Sendable {
     var isValid = true
     init(_ activities: CFRunLoopActivity, _ repeats: Bool, _ order: Int, _ told: @escaping (CFRunLoopObserver?, CFRunLoopActivity) -> Void) { (self.activities, self.repeats, self.order, self.told) = (activities, repeats, order, told) }
 }
-public enum CFRunLoopRunResult: Int32, Sendable { case finished = 1, stopped = 2, timedOut = 3, handledSource = 4 }
+@_foreign public enum CFRunLoopRunResult: Int32, Sendable { case finished = 1, stopped = 2, timedOut = 3, handledSource = 4 }
 public func CFRunLoopGetMain() -> CFRunLoop! { .of(.main) }
 public func CFRunLoopGetCurrent() -> CFRunLoop! { .of(.current) }
 public func CFRunLoopObserverCreateWithHandler(_ allocator: CFAllocator?, _ activities: CFOptionFlags, _ repeats: Bool, _ order: CFIndex, _ told: ((CFRunLoopObserver?, CFRunLoopActivity) -> Void)!) -> CFRunLoopObserver! {

@@ -94,7 +94,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let usingNewMetadataOnly = Self(rawValue: 1), withoutDeletingBackupItem = Self(rawValue: 2)
     }
-    public enum URLRelationship: Int, Sendable { case contains, same, other }
+    @_foreign("NSURLRelationship") public enum URLRelationship: Int, Sendable { case contains, same, other }
 
     private static let one = FileManager()
     open class var `default`: FileManager { one }

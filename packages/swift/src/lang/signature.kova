@@ -128,6 +128,14 @@ fn (w: mut Program)->read_params(decl: u32, list: u32, at: Where) u32 {
                 type = w->with_flags(type, more)
             }
         }
+        if (
+            label == 0
+            && !operator
+            && read.len() > 0
+            && (read[read.len() - 1].flags & (ARG_PACK | ARG_VARIADIC)) != 0
+        ) {
+            w->problem(node, "a parameter following a variadic parameter requires a label")
+        }
         read->push(
             ParamInfo{
                 label: label,
@@ -177,8 +185,9 @@ pub fn (w: mut Program)->builder_in(mods: u32, ctx: u32) u32 {
         ) {
             return w->type_at(a.c, ctx)
         }
-        if found != 0 && w.decl(found).kind == Dk.Alias {
-            // `typealias RowBuilder = ListBuilder<Row>`
+        if (found != 0 && w.decl(found).kind == Dk.Alias) || w.node(a.c).c != 0 {
+            // `typealias RowBuilder = ListBuilder<Row>`, or one in another type:
+            // `@Table.RowBuilder`
             let type: u32 = w->type_at(a.c, ctx)
             if (
                 w.types.kind(type) == Kd.Nominal
@@ -272,7 +281,7 @@ fn (w: mut Program)->check_named(decl: u32, type: u32) {
     }
     for i in usize(w.generics[g].count_around)..<w.generics[g].all.len() {
         let one: u32 = w.generics[g].all[i]
-        var found: bool = w.names_param(type, one)
+        var found: bool = w.is_said(type, one)
         for r in w.generics[g].requirements {
             // `where T == C.Element`
             found = (
@@ -287,6 +296,22 @@ fn (w: mut Program)->check_named(decl: u32, type: u32) {
             )
         }
     }
+}
+
+// Whether a parameter is in what a function takes or gives; what it throws says nothing.
+fn (w: Program).is_said(type: u32, one: u32) bool {
+    if w.types.kind(type) != Kd.Function {
+        return w.names_param(type, one)
+    }
+    if w.names_param(w.types.result(type), one) {
+        return true
+    }
+    for i in 0..<w.types.arity(type) {
+        if w.names_param(w.types.param(type, i), one) {
+            return true
+        }
+    }
+    return false
 }
 
 // Whether a type has this parameter in it, and not only an associated type of it.
@@ -352,7 +377,7 @@ fn (w: mut Program)->type_of_case(decl: u32) u32 {
     return w->params_type(0, own_id, 0, first, count)
 }
 
-// The place of `name` in a pattern gets what stands there in `type`.
+// What stands in `type` where `name` does in a pattern
 fn (w: mut Program)->pattern_part(pattern: u32, name: u32, type: u32) u32 {
     let n: Node = w.node(pattern)
     match n.kind {
@@ -363,12 +388,21 @@ fn (w: mut Program)->pattern_part(pattern: u32, name: u32, type: u32) u32 {
         }
         Nk.PatternTyped => return w->pattern_part(n.a, name, type)
         Nk.PatternTuple => {
-            for i in 0..<w.p.tree.count(n.a) {
-                if 2 * i + 1 >= usize(w.types.at(type).count) || w.types.kind(type) != Kd.Tuple {
-                    return 0
+            let count: usize = w.p.tree.count(n.a)
+            let fits: bool = w.has_parts(type, count)
+            let told: usize = w.problems.len()
+            // Another name of the same pattern may have said it.
+            if !fits && type != T_ERROR && (told == 0 || w.problems[told - 1].node != pattern) {
+                let text: String = w->show_type(type)
+                w->problem(pattern, "`${text}` hasn't ${count} parts")
+            }
+            for i in 0..<count {
+                var part: u32 = T_ERROR
+                if fits {
+                    part = w.types.part(type, 2 * i + 1)
                 }
                 let item: Node = w.node(w.p.tree.item(n.a, i))
-                let found: u32 = w->pattern_part(item.b, name, w.types.part(type, 2 * i + 1))
+                let found: u32 = w->pattern_part(item.b, name, part)
                 if found != 0 {
                     return found
                 }
@@ -399,13 +433,13 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
         if bind.b != 0 && w->leaves_open(pattern.b, here) {
             // `static let all: Set = […]`
             let whole: u32 = w->type_of_value(decl, bind.b, pattern.b)
-            return w->pattern_part(pattern.a, d.name, whole)
+            return w->part_of_var(d, pattern.a, whole)
         }
         let type: u32 = w->resolve(pattern.b, here)
         if w.node(pattern.b).kind == Nk.TypeForced {
             w.decls[usize(decl)].flags |= D_FORCED
         }
-        return w->pattern_part(pattern.a, d.name, type)
+        return w->part_of_var(d, pattern.a, type)
     }
     if (d.flags & D_WRAPPED) != 0 {
         return w->type_of_wrapped(decl)
@@ -415,7 +449,20 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
         return T_ERROR
     }
     let type: u32 = w->type_of_value(decl, bind.b, 0)
-    return w->pattern_part(bind.a, d.name, type)
+    let own_type: u32 = w->part_of_var(d, bind.a, type)
+    if (d.flags & D_WEAK) != 0 && own_type != T_ERROR && w.unwrapped(own_type) == 0 {
+        return w->optional(own_type)
+    }
+    return own_type
+}
+
+// What a variable has of its pattern's: all of it for one without a name.
+fn (w: mut Program)->part_of_var(d: Decl, pattern: u32, type: u32) u32 {
+    let part: u32 = w->pattern_part(pattern, d.name, type)
+    if d.name == W_WILD {
+        return type
+    }
+    return part
 }
 
 // ---- text ----

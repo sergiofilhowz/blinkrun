@@ -175,6 +175,8 @@ extension UIApplicationDelegate {
     private var leaves = false
     open internal(set) var connectedScenes: Set<UIScene> = []
     open var openSessions: Set<UISceneSession> { Set(connectedScenes.map(\.session)) }
+    /// What waits for an app with scenes to be in front, while it opens
+    var opens: [() -> Void]?
     open var applicationState = State.active, isIdleTimerDisabled = false, applicationIconBadgeNumber = 0
     open var windows: [UIWindow] { connectedScenes.flatMap { ($0 as? UIWindowScene)?.windows ?? [] } }
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
@@ -332,6 +334,8 @@ extension UIApplication {
     open private(set) var isKeyWindow = false
     open var canBecomeKey: Bool { true }
     public override init(frame: CGRect) { super.init(frame: frame); isHidden = true }
+    /// One of no size that was said is as large as the screen.
+    public convenience init() { self.init(frame: UIScreen.main.bounds) }
     public init(windowScene: UIWindowScene) { super.init(frame: UIScreen.main.bounds); isHidden = true; self.windowScene = windowScene; windowScene.has(self, true) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open override var next: UIResponder? { windowScene ?? UIApplication.shared }
@@ -346,14 +350,18 @@ extension UIApplication {
                 v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 addSubview(v)
             }
-            if let root = rootViewController, !isHidden { let there = root.coming(false, enters: swap); left?(); there() } else { swap(); left?() }
+            if let root = rootViewController, !isHidden { let there = root.coming(false, enters: swap); left?(); tells(there) } else { swap(); left?() }
         }
     }
+    /// That its controller is there, which is so once the app is in front.
+    private func tells(_ there: @escaping () -> Void) { if UIApplication.shared.opens == nil { there() } else { UIApplication.shared.opens!.append(there) } }
     open override var isHidden: Bool {
         didSet {
             guard oldValue != isHidden else { return }
+            // An app that knows nothing of scenes has one all the same, and its windows are in it.
+            if !isHidden, windowScene == nil, !UIApplication.shared.hasScenes { windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene }
             // A window that hides tells its controllers nothing, and neither does one that shows again.
-            if !isHidden { rootViewController?.appear() }
+            if !isHidden, let root = rootViewController { tells(root.coming(false)) }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
             Frame.pass = { for one in Self.shown { one.window?.layoutIfNeeded() } }
             setNeedsLayout()

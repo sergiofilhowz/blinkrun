@@ -414,7 +414,7 @@ fn begin_streams(at: u64) {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [56]String = [
+const ASKS: [59]String = [
     "trap",
     "unready",
     "try_failed",
@@ -444,6 +444,9 @@ const ASKS: [56]String = [
     "rt.scalar_name",
     "rt.message",
     "rt.message_holder",
+    "rt.symbol",
+    "rt.calls",
+    "rt.inside_any",
     "rt.class_named",
     "rt.opener",
     "rt.export_name",
@@ -541,6 +544,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.size", raw::at1(rt_size))
     r->name("rt.resize", raw::at2(rt_resize))
     r->name("rt.tell", raw::at1(rt_tell))
+    r->name("rt.at_ends", raw::at1(rt_at_ends))
     r->name("rt.now", raw::at1(clock_now))
     r->name("rt.reflect_kind", raw::at2(reflect_kind))
     r->name("rt.co_current", raw::at1(co_current))
@@ -584,6 +588,7 @@ fn (r: mut Runner)->name_c_functions(h: Heap) {
     r.m.w.c->give_native("__native_cryptor", raw::at8(cryptor_step))
     r.m.w.c->give_native("__native_alloc", h.alloc)
     r.m.w.c->give_native("__native_free", h.free)
+    r.m.w.c->give_native("__native_release", h.release)
     r.m.w.c->give_native("__native_room", raw::at1(rt_room))
     r.m.w.c->give_native("__native_size", raw::at1(rt_size))
     r.m.w.c->give_native("__native_resize", raw::at2(rt_resize))
@@ -910,6 +915,12 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             return r->message_holder(raw::get64(asked(0)), text_of(asked(1), asked(2)))
         }
         "rt.class_named" => return r->class_named(text_of(asked(0), asked(1)))
+        "rt.inside_any" => return r->inside_any(asked(0))
+        "rt.calls" => {
+            let calls: String = r->calls()
+            put_kova_text(asked(0), calls)
+        }
+        "rt.symbol" => return r->symbol(text_of(asked(0), asked(1)))
         "rt.where" => {
             let place: String = r.nearest_own()
             put_kova_text(asked(0), place)
@@ -1382,6 +1393,30 @@ fn (r: mut Runner)->trace() String {
     }
     for line in first {
         out->append(line)
+    }
+    return out
+}
+
+// The same for the program: a line of each, of module, function, address and how far into it.
+fn (r: mut Runner)->calls() String {
+    var out = ""
+    let me: usize = usize(kept(CURRENT)) - 1
+    let end: u64 = r.stacks[me].at + r.stacks[me].bytes
+    var at: u64 = (kept(TASK_STACK) + 7) & ~u64(7)
+    for at < end {
+        let x: u64 = raw::get64(at)
+        at += 8
+        let k: ?usize = r.made_at(x)
+        if k == null || x < r.made[0].at || x == r.made[k].at {
+            continue
+        }
+        let id: u32 = r.made[k].id
+        var module = "C"
+        if (id & IN_C) == 0 && r.m.insts[usize(id)].key.decl != 0 {
+            let of: u32 = r.m.w.module_of(r.m.insts[usize(id)].key.decl)
+            module = r.m.w.name_of(r.m.w.modules[usize(of)].name).clone()
+        }
+        out->append("${module}\t${r->name_of(id)}\t${x}\t${x - r.made[k].at}\n")
     }
     return out
 }

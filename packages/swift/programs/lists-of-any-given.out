@@ -1,0 +1,10 @@
+Attrs(n: 1)
+s("x 1")
+s("y 1")
+s("hello 1") s("hello 2")
+attrs 2
+int 3
+attrs 1
+a 1
+1 2
+exit 0

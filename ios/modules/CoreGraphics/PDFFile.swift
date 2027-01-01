@@ -4,11 +4,11 @@ import Native
 // A file of PDF: the things in it, each read when somebody asks for it. What draws one is in PDFDrawing.swift, what an app asks in C in PDFKeys.swift.
 
 /// What a thing in a file is. Dictionaries, lists and streams are shared, as somebody may change them (PDFKit does).
-public indirect enum PDFThing {
+@_spi(Modules) public indirect enum PDFThing {
     case null, yes(Bool), whole(Int), real(CGFloat), name(String), text([UInt8]), list(PDFList), dict(PDFDict), stream(PDFStream), ref(Int, Int)
 }
-public final class PDFList { public var items: [PDFThing]; public init(_ i: [PDFThing] = []) { items = i } }
-public final class PDFDict {
+@_spi(Modules) public final class PDFList { public var items: [PDFThing]; public init(_ i: [PDFThing] = []) { items = i } }
+@_spi(Modules) public final class PDFDict {
     public var all: [String: PDFThing], file: PDFFile?
     public init(_ a: [String: PDFThing] = [:], _ f: PDFFile? = nil) { (all, file) = (a, f) }
     /// What a key stands for, wherever in the file that is.
@@ -28,7 +28,7 @@ public final class PDFDict {
     public func box(_ k: String) -> CGRect? { numbers(k).flatMap { $0.count == 4 ? CGRect(x: min($0[0], $0[2]), y: min($0[1], $0[3]), width: abs($0[2] - $0[0]), height: abs($0[3] - $0[1])) : nil } }
     public func matrix(_ k: String) -> CGAffineTransform? { numbers(k).flatMap { $0.count == 6 ? CGAffineTransform(a: $0[0], b: $0[1], c: $0[2], d: $0[3], tx: $0[4], ty: $0[5]) : nil } }
 }
-public final class PDFStream {
+@_spi(Modules) public final class PDFStream {
     public let dict: PDFDict
     /// Where its bytes lie in the file, or the bytes themselves of one that was made here.
     let place: Range<Int>?, own: [UInt8]?, lock: (Int, Int)?
@@ -57,6 +57,8 @@ extension PDFThing {
     public var name: String? { if case .name(let n) = self { n } else { nil } }
     public var dict: PDFDict? { switch self { case .dict(let d): d; case .stream(let s): s.dict; default: nil } }
     public var list: PDFList? { if case .list(let l) = self { l } else { nil } }
+    /// The number of what it refers to.
+    public var id: Int? { if case .ref(let n, _) = self { n } else { nil } }
     public static func numbers(_ n: [CGFloat]) -> PDFThing { .list(PDFList(n.map { .real($0) })) }
     public static func box(_ r: CGRect) -> PDFThing { .numbers([r.minX, r.minY, r.maxX, r.maxY]) }
     public static func words(_ s: String) -> PDFThing { .text(s.utf8.allSatisfy { $0 < 128 } ? Array(s.utf8) : [0xFE, 0xFF] + s.utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 255)] }) }
@@ -214,7 +216,7 @@ struct PDFReader {
     }
 }
 
-public final class PDFFile: @unchecked Sendable {
+@_spi(Modules) public final class PDFFile: @unchecked Sendable {
     let bytes: PDFBytes
     private enum Place { case at(Int), within(Int, Int) }
     private var places: [Int: Place] = [:], known: [Int: PDFThing] = [:], busy: Set<Int> = [], packs: [Int: (PDFReader, [Int: Int])] = [:]
@@ -368,7 +370,7 @@ public final class PDFFile: @unchecked Sendable {
         return (PDFReader(all, file: self), ids)
     }
     private var offsets: [ObjectIdentifier: [Int]] = [:]
-    static func bare(_ t: PDFThing) -> PDFThing? { if case .ref = t { nil } else { t } }
+    public static func bare(_ t: PDFThing) -> PDFThing? { if case .ref = t { nil } else { t } }
     /// What a reference stands for; anything else is itself.
     public func real(_ t: PDFThing?) -> PDFThing? {
         guard case .ref(let id, _)? = t else { return t }
@@ -398,9 +400,10 @@ public final class PDFFile: @unchecked Sendable {
 
     // MARK: Pages
 
-    /// What a page inherits from those above it is in its own dictionary.
-    public private(set) lazy var pages: [PDFDict] = {
-        var out: [PDFDict] = [], seen: Set<ObjectIdentifier> = []
+    public var pages: [PDFDict] { leaves.map(\.0) }
+    /// Each with its number in the file. What a page inherits from those above it is in its own dictionary.
+    public private(set) lazy var leaves: [(PDFDict, Int)] = {
+        var out: [(PDFDict, Int)] = [], seen: Set<ObjectIdentifier> = []
         func go(_ t: PDFThing?, _ had: [String: PDFThing], _ deep: Int) {
             guard deep < 64, let d = real(t)?.dict, seen.insert(ObjectIdentifier(d)).inserted else { return }
             var has = had
@@ -408,7 +411,7 @@ public final class PDFFile: @unchecked Sendable {
             if let kids = d.list("Kids"), d.all["Kids"] != nil, d.name("Type") != "Page", case .list(let l)? = d["Kids"] { _ = kids; for k in l.items { go(k, has, deep + 1) }; return }
             guard d.name("Type") != "Pages" else { return }
             for (k, v) in has where d.all[k] == nil { d.all[k] = v }
-            out.append(d)
+            out.append((d, t?.id ?? 0))
         }
         go(root?.all["Pages"], [:], 0)
         return out

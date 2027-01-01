@@ -30,8 +30,8 @@ final class PlistWriting: Encoder {
         if let d = v as? PlistDict { return d.all.mapValues(plain) }
         return v
     }
-    func container<K: CodingKey>(keyedBy: K.Type) -> KeyedEncodingContainer<K> { let o = made as? PlistDict ?? PlistDict(); put(o); return KeyedEncodingContainer(PlistKeyedOut<K>(w: self, trail: trail, o: o)) }
-    func unkeyedContainer() -> any UnkeyedEncodingContainer { let l = made as? PlistList ?? PlistList(); put(l); return PlistUnkeyedOut(w: self, trail: trail, l: l) }
+    func container<K: CodingKey>(keyedBy: K.Type) -> KeyedEncodingContainer<K> { let o = made as? PlistDict ?? PlistDict(); put(o); return KeyedEncodingContainer(PlistKeyedOut<K>(w: self, trail: trail, own: trail, o: o)) }
+    func unkeyedContainer() -> any UnkeyedEncodingContainer { let l = made as? PlistList ?? PlistList(); put(l); return PlistUnkeyedOut(w: self, trail: trail, own: trail, l: l) }
     func singleValueContainer() -> any SingleValueEncodingContainer { PlistSingleOut(w: self, trail: trail) }
     func part<T: Encodable>(_ v: T, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> Any? {
         if v is Date || v is Data || v is String { return v }
@@ -50,23 +50,24 @@ struct PlistSingleOut: SingleValueEncodingContainer {
     mutating func encodeNil() throws { w.put("$null") }
     mutating func encode<T: Encodable>(_ v: T) throws { if let p = try w.part(v, trail, nil) { w.put(p) } }
 }
+/// `own` is where a container is. What it is given is where the encoder is: a container within another isn't in that, and so does Apple's.
 struct PlistUnkeyedOut: UnkeyedEncodingContainer {
-    let w: PlistWriting, trail: CodingTrail?, l: PlistList
-    var codingPath: [any CodingKey] { CodingTrail.path(trail) }
+    let w: PlistWriting, trail: CodingTrail?, own: CodingTrail?, l: PlistList
+    var codingPath: [any CodingKey] { CodingTrail.path(own) }
     var count: Int { l.all.count }
     mutating func encodeNil() throws { l.all.append("$null") }
     mutating func encode<T: Encodable>(_ v: T) throws { l.all.append(try w.part(v, trail, IndexKey(l.all.count)) ?? PlistDict()) }
-    mutating func nestedContainer<K: CodingKey>(keyedBy: K.Type) -> KeyedEncodingContainer<K> { let o = PlistDict(), t = CodingTrail(IndexKey(l.all.count), trail); l.all.append(o); return KeyedEncodingContainer(PlistKeyedOut<K>(w: w, trail: t, o: o)) }
-    mutating func nestedUnkeyedContainer() -> any UnkeyedEncodingContainer { let n = PlistList(), t = CodingTrail(IndexKey(l.all.count), trail); l.all.append(n); return PlistUnkeyedOut(w: w, trail: t, l: n) }
+    mutating func nestedContainer<K: CodingKey>(keyedBy: K.Type) -> KeyedEncodingContainer<K> { let o = PlistDict(), t = CodingTrail(IndexKey(l.all.count), own); l.all.append(o); return KeyedEncodingContainer(PlistKeyedOut<K>(w: w, trail: trail, own: t, o: o)) }
+    mutating func nestedUnkeyedContainer() -> any UnkeyedEncodingContainer { let n = PlistList(), t = CodingTrail(IndexKey(l.all.count), own); l.all.append(n); return PlistUnkeyedOut(w: w, trail: trail, own: t, l: n) }
     mutating func superEncoder() -> any Encoder { let i = l.all.count, l = l; l.all.append(PlistDict()); return PlistWriting(w.options, CodingTrail(IndexKey(i), trail)) { l.all[i] = $0 } }
 }
 struct PlistKeyedOut<Key: CodingKey>: KeyedEncodingContainerProtocol {
-    let w: PlistWriting, trail: CodingTrail?, o: PlistDict
-    var codingPath: [any CodingKey] { CodingTrail.path(trail) }
+    let w: PlistWriting, trail: CodingTrail?, own: CodingTrail?, o: PlistDict
+    var codingPath: [any CodingKey] { CodingTrail.path(own) }
     mutating func encodeNil(forKey k: Key) throws { o.all[k.stringValue] = "$null" }
     mutating func encode<T: Encodable>(_ v: T, forKey k: Key) throws { o.all[k.stringValue] = try w.part(v, trail, k) ?? PlistDict() }
-    mutating func nestedContainer<K: CodingKey>(keyedBy: K.Type, forKey k: Key) -> KeyedEncodingContainer<K> { let n = o.all[k.stringValue] as? PlistDict ?? PlistDict(); o.all[k.stringValue] = n; return KeyedEncodingContainer(PlistKeyedOut<K>(w: w, trail: CodingTrail(k, trail), o: n)) }
-    mutating func nestedUnkeyedContainer(forKey k: Key) -> any UnkeyedEncodingContainer { let n = o.all[k.stringValue] as? PlistList ?? PlistList(); o.all[k.stringValue] = n; return PlistUnkeyedOut(w: w, trail: CodingTrail(k, trail), l: n) }
+    mutating func nestedContainer<K: CodingKey>(keyedBy: K.Type, forKey k: Key) -> KeyedEncodingContainer<K> { let n = o.all[k.stringValue] as? PlistDict ?? PlistDict(); o.all[k.stringValue] = n; return KeyedEncodingContainer(PlistKeyedOut<K>(w: w, trail: trail, own: CodingTrail(k, own), o: n)) }
+    mutating func nestedUnkeyedContainer(forKey k: Key) -> any UnkeyedEncodingContainer { let n = o.all[k.stringValue] as? PlistList ?? PlistList(); o.all[k.stringValue] = n; return PlistUnkeyedOut(w: w, trail: trail, own: CodingTrail(k, own), l: n) }
     private func above(_ k: any CodingKey) -> any Encoder { let o = o, name = k.stringValue; o.all[name] = PlistDict(); return PlistWriting(w.options, CodingTrail(k, trail)) { o.all[name] = $0 } }
     mutating func superEncoder() -> any Encoder { above(IndexKey(name: "super")) }
     mutating func superEncoder(forKey k: Key) -> any Encoder { above(k) }

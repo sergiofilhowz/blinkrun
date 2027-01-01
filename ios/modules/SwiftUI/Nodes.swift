@@ -26,6 +26,8 @@ final class PassNode<V: View>: OneNode {
     private var view: V?
     override var comesAndGoes: Bool { V.self is any MayChange.Type }
     override var opens: Bool { comesAndGoes && isAlone }
+    override var isLoose: Bool { V.self == AnyView.self }
+    override var outer: Node? { guard let of = (V.self as? any Given_.Type)?.to else { return nil }; return ups().dropFirst().first { ($0 as? any Modifying)?.by == of } }
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env) = (v as? V, env); waiting = false; again() }
     override func ended() { view = nil }
     override func joins(_ kid: Node) -> Bool { true }
@@ -37,6 +39,10 @@ final class PassNode<V: View>: OneNode {
         if let inner { kid = growAny(kid, inner, env) } else if let old = kid { lose(old); kid = nil; reshaped() }
     }
 }
+/// What a modifier of this type is given.
+protocol Given_ { static var to: ObjectIdentifier { get } }
+extension _ViewModifier_Content: Given_ { static var to: ObjectIdentifier { ObjectIdentifier(M.self) } }
+@MainActor protocol Modifying: Node { var by: ObjectIdentifier { get } }
 /// What it has in it may be another view, or none.
 protocol MayChange {}
 extension AnyView: MayChange {}
@@ -91,6 +97,8 @@ final class TupleNode<T>: SomeNode {
     }
 }
 extension ForEach: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { (Data.self as? any FromViews.Type)?.node(up, host, env) ?? EachNode<Data, ID, Content>(Self.self, up, host, env) } }
+protocol Modified { associatedtype Content: View; var content: Content { get }; var name: String { get }; var values: [Any] { get } }
+extension Kept: Modified {}
 final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>: SomeNode, Sleeper {
     private struct Name: Hashable { let id: ID, nth: Int }
     private var view: ForEach<Data, ID, Content>?, known: [Name: Node] = [:], order: [Name] = [], elements: [Data.Element] = []
@@ -106,6 +114,16 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     var ids: [AnyHashable] { order.map { AnyHashable($0.id) } }
     func id(at i: Int) -> AnyHashable { AnyHashable(order[i].id) }
     func place(of id: AnyHashable) -> Int? { if let id = id.base as? ID { order.firstIndex { $0.id == id } } else { order.firstIndex { AnyHashable($0.id) == id } } }
+    /// One that has no view yet may have been given a name by `id(_:)`.
+    func sleeper(called id: AnyHashable) -> Int? {
+        guard let view, Content.self is any Modified.Type, known.count < order.count else { return nil }
+        return order.indices.first { i in
+            guard known[order[i]] == nil else { return false }
+            var v: any View = view.content(elements[i])
+            while let one = v as? any Modified { if one.name == "id", one.values.first as? AnyHashable == id { return true }; v = one.content }
+            return false
+        }
+    }
     /// The numbers of a range that never changes are no names.
     var isNamed: Bool { view?.unnamed != true }
     override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! ForEach<Data, ID, Content>); self.env = env; waiting = false; again() }
@@ -178,6 +196,7 @@ extension Named {
     var ids: [AnyHashable] { get }
     func id(at i: Int) -> AnyHashable
     func place(of id: AnyHashable) -> Int?
+    func sleeper(called id: AnyHashable) -> Int?
     var isNamed: Bool { get }
     /// Those that have one, and which they are.
     var all: [Node] { get }
@@ -207,7 +226,7 @@ class HoldingNode<V: Holding>: OneNode {
     }
     func inner(_ e: EnvironmentValues) -> EnvironmentValues { e }
     override var holds: Bool { true }
-    override var opens: Bool { changesInside }
+    override var opens: Bool { !isHeld || changesInside }
     override func passes(_ from: Node) -> Bool { false }
     override func makeBoxes() -> [Box] { [view.box(kid?.boxes ?? [], self)] }
 }
@@ -218,7 +237,16 @@ extension LazyVStack: Holding { var said: [Any] { [alignment, spacing as Any] };
 extension LazyHStack: Holding { var said: [Any] { [alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { LazyStack(.horizontal, alignment.id, spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
 extension LazyVGrid: Holding { var said: [Any] { [columns, alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment); return Cells(.vertical, columns, Alignment(horizontal: alignment, vertical: .center), spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
 extension LazyHGrid: Holding { var said: [Any] { [rows, alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { Cells(.horizontal, rows, Alignment(horizontal: .center, vertical: alignment), spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
-extension ViewThatFits: Holding { var said: [Any] { [axes] }; func box(_ all: [Box], _ n: Node) -> Box { Fitting(all, axes, n) } }
+extension ViewThatFits: Holding { var said: [Any] { [axes] }; func box(_ all: [Box], _ n: Node) -> Box { Fitting(all, axes, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FitsNode<Self>(Self.self, up, host, env) } }
+/// Only the one that fits is there for who asks whether it shows.
+final class FitsNode<V: Holding>: HoldingNode<V>, Covers {
+    func covers(_ n: Node) -> Bool {
+        guard let b = boxes.first as? Fitting, let shown = b.shown else { return false }
+        let ups = Array(n.ups())
+        return b.all.contains { one in one !== shown && ups.contains { $0 === one.node } }
+    }
+    func screen(of n: Node) -> Node? { nil }
+}
 extension LaidOut: Holding {
     var said: [Any] { [layout] }
     func box(_ all: [Box], _ n: Node) -> Box {
@@ -332,10 +360,15 @@ final class SectionNode<P: View, C: View, F: View>: Node {
 @MainActor protocol Listing: Node {}
 
 extension GeometryReader: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { GeometryNode<Content>(Self.self, up, host, env) } }
+/// Reads the room that it has.
+@MainActor protocol Sizing: Node {}
+/// When a screen came whose room isn't known yet.
+enum Early { case first, pushed }
 /// What is inside is asked for once the place is known, and again when that changes.
-final class GeometryNode<Content: View>: OneNode, Settling {
+final class GeometryNode<Content: View>: OneNode, Settling, Sizing {
     private var make: ((GeometryProxy) -> Content)?, was: (CGSize, EdgeInsets, CGRect)?, box: RoomBox!
     override var closed: Bool { true }
+    override var opens: Bool { true }
     override func passes(_ from: Node) -> Bool { false }
     override func take(_ v: Any, _ env: EnvironmentValues) { make = (v as! GeometryReader<Content>).content; self.env = env; waiting = false; was = nil; host?.watch(self); host?.unplaced() }
     override func again() { was = nil; host?.unplaced() }
