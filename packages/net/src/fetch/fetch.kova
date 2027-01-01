@@ -93,6 +93,8 @@ pub struct Fetch {
     pub top_site: String,
     // The page that asks sits in a frame of another site: its cookies are those of a third party.
     pub is_foreign: bool,
+    // Without cookies, whatever it is.
+    pub is_bare: bool,
     // How the console names it: `fetch`, `XMLHttpRequest`, `script`, `font`, `image`,
     // `CSS stylesheet`.
     pub initiator: String,
@@ -146,6 +148,7 @@ pub fn Fetch.new(
         wire: 0,
         top_site: top_site.clone(),
         is_foreign: false,
+        is_bare: false,
         initiator: initiator.clone(),
         addresses: List<String>.new(),
         status: 0,
@@ -272,6 +275,9 @@ fn (f: Fetch).access(now: f64) cookies::Access {
 }
 
 fn (f: Fetch).uses_credentials() bool {
+    if f.is_bare {
+        return false
+    }
     return f.ask.mode == chromium::Mode.Navigate || cors::uses_credentials(f.ask, f.tainting)
 }
 

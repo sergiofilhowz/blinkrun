@@ -1,0 +1,55 @@
+import net::inflate
+import std::math
+import std::testing
+
+// Bytes that repeat what came before, some of it far back
+fn sample(count: usize) List<u8> {
+    var seed: u32 = 5
+    var out = List<u8>.new()
+    for out.len() < count {
+        seed = seed *% 1_103_515_245 +% 12345
+        let n: usize = usize(seed >> 8)
+        if n % 3 == 0 || out.len() < 100 {
+            out->push(u8(n & 0x3F))
+            continue
+        }
+        let distance: usize = 1 + n % math::min(out.len(), 40_000)
+        for _ in 0..<(3 + (n >> 16) % 60) {
+            out->push(out[out.len() - distance])
+        }
+    }
+    return out
+}
+
+fn is_right(flat: []u8, data: []u8) bool {
+    let back: ?List<u8> = inflate::inflate(flat, inflate::Wrapper.Raw)
+    return back != null && back == data
+}
+
+test "what comes in pieces is packed as what comes at once" {
+    let data: List<u8> = sample(900_000)
+    for level in [_]u32([0, 1, 5, 9]) {
+        let whole: List<u8> = deflate(data, level)
+        testing::expect(is_right(whole, data))
+        for size in [_]usize([1000, 70_000, 400_000, 900_000]) {
+            var d = Deflater.new(level)
+            var out = List<u8>.new()
+            var at: usize = 0
+            for at < data.len() {
+                let end: usize = math::min(at + size, data.len())
+                d->push(data[at..<end], mut out)
+                at = end
+            }
+            d->finish(mut out)
+            testing::expect(is_right(out, data))
+            testing::expect(out.len() < whole.len() + whole.len() / 50)
+        }
+    }
+    for count in [_]usize([0, 1, 2, 300]) {
+        var d = Deflater.new(5)
+        var out = List<u8>.new()
+        d->push(data[..<count], mut out)
+        d->finish(mut out)
+        testing::expect(out == deflate(data[..<count], 5))
+    }
+}

@@ -68,3 +68,4 @@ let global = Gone() // refused
 func u30(x: Int = Holder.s) {} // refused
 extension Gone { func more() {} } // refused
 func u31<T: Q>(_ t: T) {} // refused
+func wide(_ x: Float80) {} // refused

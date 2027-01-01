@@ -28,11 +28,18 @@ import CoreGraphics
     static var tabsGlass: CGFloat { lies ? 44 : 62 }
 }
 @_spi(Modules) extension DisplayList {
-    /// What scrolled under a bar is seen as through milk, with a line where the bar ends. `over`: a dark bar is over a light page.
-    public func scrolled(under r: CGRect, _ share: CGFloat, dark: Bool, over: Bool = false, scale: CGFloat) {
+    /// What scrolled under a bar is seen as through milk, with a line where the bar ends. `over`: a dark bar is over a light page; `low`: it is at the bottom.
+    public func scrolled(under r: CGRect, _ share: CGFloat, dark: Bool, over: Bool = false, low: Bool = false, scale: CGFloat) {
         let base: CGFloat = dark ? over ? 0.11 : 0.0446 : 0.73, slope: CGFloat = dark ? over ? 0.32 : 0.28 : 0.27
         backdrop([.blur(4 * share), .tone(ListTone(1 - 0.3 * share, [base * share, 1 - (1 - slope) * share, 0, 0]))], in: .rect(r))
-        fill(.rect(CGRect(x: r.minX, y: r.maxY - 1 / scale, width: r.width, height: 1 / scale)), .color(CGColor(gray: dark ? 1 : 0, alpha: 0.1 * share)))
+        fill(.rect(CGRect(x: r.minX, y: low ? r.minY : r.maxY - 1 / scale, width: r.width, height: 1 / scale)), .color(CGColor(gray: dark ? 1 : 0, alpha: 0.1 * share)))
+    }
+    /// What goes under there fades and loses its edges little by little. `far`: how much lies beyond, which is the same as at the edge.
+    public func softened(under r: CGRect, far: CGFloat, dark: Bool, low: Bool = false) {
+        for y in [0.834, 0.726, 0.645, 0.581, 0.511, 0.435, 0.334, 0.172] {
+            let h = r.height * y + far
+            backdrop([.blur(1.2), .tone(dark ? ListTone(1, [0.0039, 0.877, 0, 0]) : ListTone(1, [0.0386, 0.9614, 0, 0]))], in: .rect(CGRect(x: r.minX - 8, y: low ? r.maxY + far - h : r.minY - far, width: r.width + 16, height: h)))
+        }
     }
 }
 
@@ -239,7 +246,11 @@ final class BarButton: UIControl {
     private var title: String? { topItem?.title ?? stack?.line.last?.title }
     /// How high a large title is, with the line under it
     private var tall: CGFloat { Self.tall + (topItem?.more.map { $0.largeSubtitle ?? $0.subtitle ?? $0.richLargeUnder.map { String($0.characters) } ?? "" }?.isEmpty == false ? 19.333 : 0) }
-    var isLarge: Bool { !inPlace && prefersLargeTitles && traitCollection.verticalSizeClass != .compact && (topItem?.largeTitleDisplayMode ?? .automatic) != .never && (topItem?.largeTitleDisplayMode == .always || (items?.count ?? 0) < 2 || stack == nil) }
+    var isLarge: Bool {
+        guard !inPlace, prefersLargeTitles, traitCollection.verticalSizeClass != .compact else { return false }
+        let way = topItem?.largeTitleDisplayMode ?? .automatic
+        return way != .never && (way == .always || stack == nil || (items?.count ?? 0) < 2)
+    }
     var full: CGFloat {
         let field = isStacked ? seeker?.searchBar.barHigh ?? 0 : 0
         return inPlace ? field : Self.high + (isLarge ? tall : 0) + field
@@ -665,7 +676,12 @@ extension UINavigationControllerDelegate {
         init(_ c: UINavigationController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.navigationBar); addSubview(c.toolbar); _ = finger }
         required init?(coder: NSCoder) { unready() }
         /// The bar at the bottom is there even if nobody sees it.
-        override var part: AskedPart? { AskedPart(.other, (own.isNavigationBarHidden || own.navigationBar.isAway || own.outer != nil ? [] : [own.navigationBar]) + [room] + (own.outer != nil && own.toolbar.isHidden ? [] : [own.toolbar.isHidden ? AskedPiece(self, .toolbar, "Toolbar", name: "Toolbar") : own.toolbar])) }
+        override var part: AskedPart? {
+            var all: [NSObject] = [room]
+            if !own.isNavigationBarHidden, !own.navigationBar.isAway, own.outer == nil { all.insert(own.navigationBar, at: 0) }
+            if !own.toolbar.isHidden { all.append(own.toolbar) } else if own.outer == nil { all.append(AskedPiece(self, .toolbar, "Toolbar", name: "Toolbar")) }
+            return AskedPart(.other, all)
+        }
         /// How it looked until now; and while one screen makes room for the other.
         var kept: PageTurn?
         private var turn: PageTurn?, turns = 0

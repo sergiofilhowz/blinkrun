@@ -67,6 +67,7 @@ fn (op: Op).name() String {
         Op.TrapIf => return "TrapIf"
         Op.Trap => return "Trap"
         Op.Turn => return "Turn"
+        Op.Whole => return "Whole"
         Op.JumpTo => return "JumpTo"
         Op.LabelAddress => return "LabelAddress"
         Op.Reserve => return "Reserve"

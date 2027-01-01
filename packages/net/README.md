@@ -49,7 +49,7 @@ referrer and policy. The headers that go out follow from it.
 
 ## Modules
 
-`url` (parser, setters, `URLSearchParams`, origins, sites), `idna`, `headers`, `http1`, `inflate`, `zstd`, `brotli`, `tls`, `ws`,
+`url` (parser, setters, `URLSearchParams`, origins, sites), `idna`, `headers`, `http1`, `inflate`, `deflate` (levels 0 to 9, whole or by pieces), `zstd`, `brotli`, `tls`, `ws`,
 `mime` (types and sniffing), `date`, `cookies` (`Jar`; `to_json` and `from_json` in Playwright's shape), `chromium` (headers,
 referrers, identity), `redirect`, `cors`, `orb` (which opaque answers are kept back), `cache`, `bodies`, `login` (Basic, Digest, the proxy's bypass list), `sri`, `data_url` (also ranges of
 blobs), `form` (multipart, urlencoded, `Content-Disposition`, names of downloads), `glob` (Playwright's URL patterns), `fetch`

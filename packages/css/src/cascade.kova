@@ -1280,7 +1280,7 @@ fn (c: mut Cascade)->font_values(
         inherited->push(RareValue{ property: P_FONT_SIZE, value: px(size) })
     }
     m.may_grow = !s.font_absolute
-    s.font_size = narrow(font_shown(size, m.may_grow)) * t.zoom
+    s.font_size = narrow(t.font_shown(size, m.may_grow)) * t.zoom
     // The font is made before anything counts in it.
     m.em = parent_size
     if c.is_set(P_FONT_WEIGHT) {

@@ -17,6 +17,8 @@ final class Presents: Doing {
     final class Over: UIHostingController<AnyView> {
         let id: AnyHashable
         var left: (() -> Void)?, off: () -> Void = {}
+        /// What it grows out of, if that was said
+        var zoom: ZoomMover?
         /// One for as long as it is there, whoever says what shows it.
         private(set) lazy var goes = DismissAction { [weak self] in self?.off() }
         init(_ id: AnyHashable, _ v: AnyView) { self.id = id; super.init(rootView: v) }
@@ -89,6 +91,7 @@ final class Presents: Doing {
             c.modalPresentationStyle = how?.own == 2 || how?.own == 1 ? .popover : how?.own == 4 ? .overFullScreen : .pageSheet
             if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
         }
+        if way != .popover { c.zoom = ZoomMover(h.root); c.transitioningDelegate = c.zoom }
         from.present(c, animated: true)
         c.dress()
     }

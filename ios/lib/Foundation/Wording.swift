@@ -16,6 +16,7 @@
         }
     }
     private static func wide<T: FixedWidthInteger>(_ n: T) -> Bool { T.bitWidth >= 64 }
+    public var isWords: Bool { if case .words = self { true } else { false } }
     public var count: Double? { switch self { case .words: nil; case .whole(let n): Double(n); case .natural(let n): Double(n); case .real(let d): d } }
     /// As a mark has it, `%.1f`, in the signs of a language.
     public func said(_ mark: String, _ l: Locale?) -> String {
@@ -29,11 +30,22 @@
     }
 }
 
+extension String {
+    /// Whether there are letters in it that go from right to left.
+    @_spi(Modules) public var goesLeft: Bool { unicodeScalars.contains { let v = $0.value; return v >= 0x590 && (v <= 0x8FF || v >= 0xFB1D && v <= 0xFDFF || v >= 0xFE70 && v <= 0xFEFC || v >= 0x10800 && v <= 0x10FFF || v >= 0x1E800 && v <= 0x1EFFF) } }
+    /// Kept apart from what is around it, so that neither turns the other.
+    @_spi(Modules) public var isolated: String { "\u{2068}\(self)\u{2069}" }
+}
+
 /// What a table has for a key: words with marks, and for each name in them (`%#@files@`) the forms that go with a number.
 @_spi(Modules) public struct Wording {
     public enum Part { case own(String), value(Int, String) }
     let format: String, forms: [String: Any]
 
+    /// Whether some of it goes from right to left: words that are put into it are kept apart then.
+    public static func turns(_ all: [Part], _ values: [Between]) -> Bool {
+        all.contains { switch $0 { case .own(let s): s.goesLeft; case .value(let i, _): if i < values.count, case .words(let s) = values[i] { s.goesLeft } else { false } } }
+    }
     /// Its words, and which value is between them with which mark.
     public func parts(_ values: [Between], _ l: Locale) -> [Part] { var next = 0; return cut(format, nil, &next, values, l) }
 
@@ -78,11 +90,11 @@ extension Bundle {
     /// The language that its words are in: the app's, or the one that a language's people would read.
     @_spi(Modules) public func tongue(_ l: Locale? = nil) -> String {
         guard let l, l.identifier != Locale.current.identifier else { return preferredLocalizations.first ?? developmentLocalization ?? "en" }
-        return Bundle.preferredLocalizations(from: localizations.filter { $0 != "Base" }, forPreferences: [l.identifier]).first ?? developmentLocalization ?? "en"
+        return language(for: l) ?? "en"
     }
     /// What the table of this name has for a key, in the app's language or in the one that a language's people would read; nil if nothing.
     @_spi(Modules) public func wording(_ key: String, _ table: String?, _ l: Locale? = nil) -> Wording? {
-        entry(key, table, l.flatMap { $0.identifier == Locale.current.identifier ? nil : Bundle.preferredLocalizations(from: localizations.filter { $0 != "Base" }, forPreferences: [$0.identifier]).first })
+        entry(key, table, l.flatMap { $0.identifier == Locale.current.identifier ? nil : language(for: $0) })
     }
 }
 
@@ -113,9 +125,13 @@ extension String {
         func said(_ bundle: Bundle?, _ table: String?, _ value: String?, key other: String? = nil, _ l: Locale = .current, spoken: Bool = false, marks: Bool = false) -> String {
             let found = (bundle ?? .main).wording(other ?? key, table, spoken ? l : nil)
             if found == nil, plain { return key }
-            return (found ?? Wording(format: key, forms: [:])).parts(values.map(\.held), l).map { switch $0 {
-            case .own(let s): s
-            case .value(let i, let mark): i < values.count ? marks ? values[i].held.said(mark, l).withoutMarks : values[i].held.said(mark, l) : ""
+            let all = (found ?? Wording(format: key, forms: [:])).parts(values.map(\.held), l), turns = Wording.turns(all, values.map(\.held))
+            return all.map { switch $0 {
+            case .own(let s): return s
+            case .value(let i, let mark):
+                guard i < values.count else { return "" }
+                let s = values[i].held.said(mark, l), t = marks ? s.withoutMarks : s
+                return turns && values[i].held.isWords ? t.isolated : t
             } }.joined()
         }
     }

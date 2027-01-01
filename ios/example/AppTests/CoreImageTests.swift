@@ -108,6 +108,27 @@ import Testing
         #expect(large.extent.size == CGSize(width: 230, height: 230) && px(large, 10, 219) == [0, 0, 0, 255] && px(large, 9, 219) == [255, 255, 255, 255])
     }
 
+    /// Half in both places of the cubes that were asked for at Apple's: 12, 6, 3 fifteenths of red, green and blue.
+    @Test func looksOfPhotos() throws {
+        let c = CIImage(color: CIColor(red: 0.8, green: 0.4, blue: 0.2)).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))
+        func look(_ n: String, _ v: [String: Any] = [:]) throws -> [Int] { px(try #require(CIFilter(name: n, parameters: v.merging([kCIInputImageKey: c]) { $1 })?.outputImage), 1, 1) }
+        #expect(near(try look("CIPhotoEffectChrome"), [248, 137, 6, 255], 4))
+        #expect(near(try look("CIPhotoEffectNoir"), [134, 134, 134, 255], 4))
+        #expect(near(try look("CIPhotoEffectMono"), [134, 134, 134, 255], 4))
+        #expect(near(try look("CIVibrance", ["inputAmount": -1]), [197, 108, 71, 255], 6))
+        #expect(near(try look("CIXRay"), [202, 205, 179, 255], 6))
+    }
+
+    @Test func cornersGetDark() throws {
+        let c = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 100, height: 60))
+        let f = CIFilter.vignette()
+        (f.inputImage, f.intensity, f.radius) = (c, 1, 1)
+        let o = try #require(f.outputImage)
+        // How much of the light is left: all of it in the middle, and 0.348 in the corner.
+        #expect(o.extent == c.extent && px(o, 50, 30)[0] >= 254 && near(px(o, 99, 59), [159, 159, 159, 255], 3))
+        #expect(px(o, 0, 0)[0] < px(o, 0, 30)[0])
+    }
+
     @Test func aPictureOfUIKitAndBack() throws {
         let u = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 6)).image { c in UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 10, height: 6)) }
         let i = try #require(CIImage(image: u))

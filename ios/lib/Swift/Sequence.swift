@@ -511,9 +511,14 @@ struct CollectionOfOne<Element>: RandomAccessCollection, MutableCollection {
 extension CollectionOfOne: Equatable where Element: Equatable {}
 extension CollectionOfOne: Hashable where Element: Hashable {}
 struct EmptyCollection<Element>: RandomAccessCollection, Hashable {
+    struct Iterator: IteratorProtocol, Sequence {
+        init() {}
+        mutating func next() -> Element? { return nil }
+    }
     typealias Index = Int
     typealias Indices = Range<Int>
     init() {}
+    func makeIterator() -> Iterator { return Iterator() }
     static func == (a: EmptyCollection, b: EmptyCollection) -> Bool { return true }
     func hash(into hasher: inout Hasher) {}
     var startIndex: Int { return 0 }

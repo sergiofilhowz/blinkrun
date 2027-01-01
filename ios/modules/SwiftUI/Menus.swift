@@ -37,7 +37,7 @@ extension Node {
         let k = h.view.traitCollection.displayScale, low = low
         func snap(_ v: CGFloat) -> CGFloat { k > 0 ? (v * k).rounded() / k : v }
         let (x, y) = (snap(at.minX), snap(at.minY)), at = CGRect(x: x, y: y, width: snap(at.maxX) - x, height: snap(at.maxY) - y)
-        Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed, margin: low ? 28 : 8, lift: lift, lifted: held.map { f in { f()?.spoken() ?? [] } }) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { own.end() } } }
+        Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed || env.menuOrder == .fixed, margin: low ? 28 : 8, lift: lift, lifted: held.map { f in { f()?.spoken() ?? [] } }) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { own.end() } } }
     }
 }
 extension Marked {
@@ -63,12 +63,13 @@ extension Marked {
         groups.removeAll(where: \.isEmpty)
         return groups.count < 2 ? groups.first ?? [] : groups.map { UIMenu(options: .displayInline, children: $0) }
     }
+    private static func stays(_ n: Node) -> UIMenuElement.Attributes { n.env.told("menuStays") == MenuActionDismissBehavior.disabled ? .keepsMenuPresented : [] }
     /// A test finds one by the name of its picture too, unless it is one of several to choose from.
     private static func named(_ e: UIMenuElement) -> UIMenuElement { e.accessibilityIdentifier = e.image?.symbolName; return e }
     private static func look(_ n: Node, _ all: inout [Found]) {
         if let t = n as? any Told, t.toldName == "menuPart", let part = t.toldValues.first as? MenuPart {
             func under(_ name: String) -> Node? { var found: Node?; func f(_ n: Node) { if found != nil { return }; if let t = n as? any Told, t.toldName == name { found = n } else { n.kids.forEach(f) } }; n.kids.forEach(f); return found }
-            let words = under("menuTitle").map(says) ?? (title: "", under: nil, image: nil), off: UIMenuElement.Attributes = n.env.isEnabled ? [] : .disabled
+            let words = under("menuTitle").map(says) ?? (title: "", under: nil, image: nil), off: UIMenuElement.Attributes = stays(n).union(n.env.isEnabled ? [] : .disabled)
             switch part {
             case .menu: all.append(.one(named(UIMenu(title: words.title, subtitle: words.under, image: words.image, children: under("menuInside").map(read) ?? []))))
             case .small: all.append(.one(UIMenu(options: .displayInline, preferredElementSize: .medium, children: under("menuInside").map(read)?.map { $0.accessibilityIdentifier = nil; return $0 } ?? [])))
@@ -82,7 +83,7 @@ extension Marked {
         }
         if let p = n as? any Pressed {
             let w = says(n), role = p.role
-            var a: UIMenuElement.Attributes = p.isOff ? .disabled : []
+            var a: UIMenuElement.Attributes = stays(n).union(p.isOff ? .disabled : [])
             if role == .destructive { a.insert(.destructive) }
             all.append(.one(named(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: a) { _ in p.fire() })))
             return

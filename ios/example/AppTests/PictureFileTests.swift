@@ -72,10 +72,6 @@ import UniformTypeIdentifiers
             #expect(i.utType as String? == t.identifier)
             #expect(px(i, 5, 5) == [255, 0, 0, 255] && px(i, 35, 5) == [0, 0, 255, 255])
         }
-        // Fewer than were announced are no file.
-        let to = try #require(CGImageDestinationCreateWithData(NSMutableData(), UTType.gif.identifier as CFString, 2, nil))
-        CGImageDestinationAddImage(to, picture(), nil)
-        #expect(!CGImageDestinationFinalize(to))
         #expect(CGImageDestinationCreateWithData(NSMutableData(), "no.such.kind" as CFString, 1, nil) == nil)
     }
 
@@ -118,6 +114,36 @@ import UniformTypeIdentifiers
         // A coarser file is a smaller one.
         let sizes = [0.1, 0.5, 0.9].map { i.jpegData(compressionQuality: $0)!.count }
         #expect(sizes == sizes.sorted())
+    }
+
+    /// 16 bits a part stay what they are, greys stay greys, and wide colours stay wide.
+    @Test func whatPxAreStaysInAFile() throws {
+        let rgb = CGColorSpace(name: CGColorSpace.sRGB)!, gray = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!, wide = CGColorSpace(name: CGColorSpace.displayP3)!
+        func there(_ b: [UInt8], _ bits: Int, _ parts: Int, _ s: CGColorSpace, _ a: CGImageAlphaInfo) -> CGImage { CGImage(width: 20, height: 10, bitsPerComponent: bits, bitsPerPixel: bits * parts, bytesPerRow: 20 * bits / 8 * parts, space: s, bitmapInfo: CGBitmapInfo(rawValue: a.rawValue), provider: CGDataProvider(data: Data(b) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)! }
+        func back(_ i: CGImage, _ t: UTType) throws -> CGImage { try #require(CGImageSourceCreateImageAtIndex(try #require(CGImageSourceCreateWithData(try #require(file(t, [(i, [:])])) as CFData, nil)), 0, nil)) }
+        for (parts, s) in [(1, gray), (3, rgb)] { for t in [UTType.png, .tiff] {
+            let all = (0..<200 * parts).flatMap { i in let v = i * 7919 % 65536; return [UInt8(v >> 8), UInt8(v & 255)] }, o = try back(there(all, 16, parts, s, .none), t)
+            #expect(o.bitsPerComponent == 16 && o.bitsPerPixel == 16 * parts && o.bitmapInfo == .byteOrder16Little && o.alphaInfo == .none)
+            let px = [UInt8](try #require(o.dataProvider?.data) as Data), row = 40 * parts
+            #expect((0..<10).allSatisfy { y in (0..<20 * parts).allSatisfy { x in px[y * o.bytesPerRow + 2 * x] == all[y * row + 2 * x + 1] && px[y * o.bytesPerRow + 2 * x + 1] == all[y * row + 2 * x] } })
+        } }
+        let g = there([UInt8](repeating: 77, count: 200), 8, 1, gray, .none)
+        for t in [UTType.png, .jpeg, .tiff] { let o = try back(g, t); #expect(o.bitsPerPixel == 8 && o.colorSpace?.model == .monochrome && abs(Int([UInt8](o.dataProvider!.data! as Data)[5]) - 77) < 2) }
+        let p = there((0..<200).flatMap { _ in [250, 20, 30, 255] as [UInt8] }, 8, 4, wide, .premultipliedLast)
+        for t in [UTType.png, .tiff] { let o = try back(p, t); #expect(o.colorSpace?.name == CGColorSpace.displayP3 && Array([UInt8](o.dataProvider!.data! as Data)[0..<4]) == [250, 20, 30, 255]) }
+    }
+
+    @Test func aFileMayHaveFewerThanPromised() {
+        func file(_ n: Int, _ k: Int) -> Bool { let d = NSMutableData(), to = CGImageDestinationCreateWithData(d, UTType.png.identifier as CFString, n, nil)!; for _ in 0..<k { CGImageDestinationAddImage(to, picture(), nil) }; return CGImageDestinationFinalize(to) }
+        #expect(file(1, 1) && file(2, 1) && !file(1, 2) && !file(0, 0))
+        let none = CGImageSourceCreateWithData(Data("hello".utf8) as CFData, nil)!
+        #expect(CGImageSourceGetStatus(none) == .statusInvalidData && CGImageSourceGetStatusAtIndex(none, 0) == .statusUnknownType && CGImageSourceGetCount(none) == 0)
+    }
+
+    /// A key with a name is the same as its text.
+    @Test func keysAreTheirText() {
+        let all: [AnyHashable: Any] = [NSAttributedString.Key.font: 1, Notification.Name("n"): 2]
+        #expect(all["NSFont"] as? Int == 1 && all["n"] as? Int == 2 && AnyHashable(FileAttributeKey.size) == AnyHashable("NSFileSize"))
     }
 
     @Test func aFileMayComeInParts() throws {
