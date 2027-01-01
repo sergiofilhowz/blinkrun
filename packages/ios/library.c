@@ -2264,6 +2264,9 @@ static const uint8_t modules_UIKit_Search_swift[] = {
 static const uint8_t modules_UIKit_Segments_swift[] = {
 #embed "../../ios/modules/UIKit/Segments.swift"
 };
+static const uint8_t modules_UIKit_ShareSheet_swift[] = {
+#embed "../../ios/modules/UIKit/ShareSheet.swift"
+};
 static const uint8_t modules_UIKit_Sheets_swift[] = {
 #embed "../../ios/modules/UIKit/Sheets.swift"
 };
@@ -3222,6 +3225,7 @@ static const struct {
     {"modules/UIKit/Scroll.swift", modules_UIKit_Scroll_swift, sizeof modules_UIKit_Scroll_swift},
     {"modules/UIKit/Search.swift", modules_UIKit_Search_swift, sizeof modules_UIKit_Search_swift},
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift},
+    {"modules/UIKit/ShareSheet.swift", modules_UIKit_ShareSheet_swift, sizeof modules_UIKit_ShareSheet_swift},
     {"modules/UIKit/Sheets.swift", modules_UIKit_Sheets_swift, sizeof modules_UIKit_Sheets_swift},
     {"modules/UIKit/Shortcuts.swift", modules_UIKit_Shortcuts_swift, sizeof modules_UIKit_Shortcuts_swift},
     {"modules/UIKit/SideIndex.swift", modules_UIKit_SideIndex_swift, sizeof modules_UIKit_SideIndex_swift},

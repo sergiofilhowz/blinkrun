@@ -119,7 +119,20 @@ private struct Switch: UIViewRepresentable {
     func sizeThatFits(_ p: ProposedViewSize, uiView: UISwitch, context: Context) -> CGSize? { CGSize(width: 61, height: 28) }
 }
 extension Link: Made { func made(_ n: Node) -> some View { let open = n.env.openURL; return Button(action: { open(url) }) { label }.kept("kind", Kind.link) } }
-extension ShareLink: Made { func made(_ n: Node) -> some View { Button(action: { unready("the sheet that shares") as Void }) { label } } }
+extension ShareLink: Made {
+    func made(_ n: Node) -> some View {
+        Button(action: { [weak n] in
+            let all: [Any] = items.map { i in
+                switch i {
+                case is String, is URL: return i
+                case let s as AttributedString: return NSAttributedString(s)
+                default: unready("sharing a value of the app's own")
+                }
+            }
+            UIActivityViewController(activityItems: all, applicationActivities: nil).opens(in: n?.host?.view.window)
+        }) { label }
+    }
+}
 /// The screen of a link whose being open the app keeps.
 private struct Led<D: View>: ViewModifier {
     let open: Binding<Bool>?, to: D?

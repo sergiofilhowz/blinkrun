@@ -55,12 +55,6 @@ struct Mix: Equatable {
     open var supportsAlpha = true { didSet { if isViewLoaded { view.setNeedsLayout() } } }
     open var supportsEyedropper = true { didSet { if isViewLoaded { bar() } } }
     open var maximumLinearExposure: CGFloat = 1
-    /// Over what is seen in a window.
-    @_spi(Modules) public func opens(in w: UIWindow?) {
-        var from = w?.rootViewController
-        while let next = from?.presentedViewController { from = next }
-        from?.present(self, animated: true)
-    }
     /// Whoever listens besides the delegate: the well that it came out of
     @_spi(Modules) public var chose: ((UIColor) -> Void)?
     public init() { super.init(nibName: nil, bundle: nil); stands() }
