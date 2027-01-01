@@ -1453,7 +1453,7 @@ pub fn (w: mut Program)->alias_type(decl: u32) u32 {
         return d.type
     }
     if d.state == S_BUSY {
-        w->problem(d.node, "`${w.name_of(d.name)}` stands for itself")
+        w->problem_at_name(decl, "type alias '${w.name_of(d.name)}' references itself")
         return T_ERROR
     }
     let open: u32 = w->open_alias(decl)
@@ -1774,10 +1774,19 @@ pub fn (w: mut Program)->refine(decl: u32) {
     for i in 0..<(found.len() / 2) {
         let one: u32 = found[2 * i]
         if one == decl || w.nominal(one).lineage == S_BUSY {
-            w->problem(d.node, "`${w.name_of(d.name)}` refines itself")
+            // Where it goes around, the one that the first of them refines is meant.
+            var named: u32 = decl
+            for k, two in w.refining {
+                if two == one && k + 1 < w.refining.len() {
+                    named = w.refining[k + 1]
+                }
+            }
+            w->problem_at_name(named, "protocol '${w.name_of(w.decl(named).name)}' refines itself")
             continue
         }
+        w.refining->push(decl)
         w->refine(one)
+        w.refining->pop()
         if !w.nominals[info].refines.contains(one) {
             w.nominals[info].refines->push(one)
         }
