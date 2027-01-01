@@ -47,6 +47,8 @@ pub struct Sources {
     pub system: String,
     // Modules in C
     pub c: cc::World,
+    // What the macros of packages wrote, by `lang::Wish.key`
+    pub expansions: Map<String, lang::Expansion>,
     targets: List<Target>,
     // The files of a module of the library, for when somebody imports it
     files_of: ?fn(String) List<File>,
@@ -84,6 +86,7 @@ pub fn Sources.new() Sources {
         modules: List<Module>.new(),
         system: "iOS",
         c: own c,
+        expansions: Map<String, lang::Expansion>.new(),
         targets: List<Target>.new(),
         files_of: null,
     }
@@ -466,6 +469,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     }
     s->show_library(order)
     var w: lang::Program = lang::Program.new(own config, own atoms)
+    w.expansions = s.expansions.clone()
     for i in order {
         let module: u32 = w->module_named(s.modules[i].name)
         w->begin_module(s.modules[i].ways.words, s.modules[i].ways.language)
@@ -494,8 +498,16 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         for one in s.modules[i].files {
             w->note_attributes(one.text)
         }
+        // Macros are known before they are used.
         for one in s.modules[i].files {
-            w->add_file(one.path, one.text, module, one.held)
+            if one.text.contains("#externalMacro") {
+                w->add_file(one.path, one.text, module, one.held)
+            }
+        }
+        for one in s.modules[i].files {
+            if !one.text.contains("#externalMacro") {
+                w->add_file(one.path, one.text, module, one.held)
+            }
         }
     }
     w.p->share_held()

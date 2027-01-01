@@ -200,7 +200,7 @@ extension View {
     public nonisolated func headerProminence(_ p: Prominence) -> some View { environment(\.headerProminence, p) }
     public nonisolated func listRowSpacing(_ n: CGFloat?) -> some View { kept("listRowSpacing", n as Any) }
     public nonisolated func swipeActions<V: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> V) -> some View { kept("swipeActions", edge, allowsFullSwipe, content()) }
-    public nonisolated func badge(_ n: Int) -> some View { Badged(own: kept("badge", n), badge: n == 0 ? nil : Text(verbatim: String(systemNumber: n)), told: "\(n)") }
+    public nonisolated func badge(_ n: Int) -> some View { Badged(own: kept("badge", n), badge: n == 0 ? nil : Text("\(n)"), told: "\(n)") }
     public nonisolated func badge(_ t: Text?) -> some View { Badged(own: kept("badge", t as Any), badge: t) }
     public nonisolated func badge(_ k: LocalizedStringKey) -> some View { Badged(own: kept("badge", k), badge: Text(k)) }
     public nonisolated func tag<V: Hashable>(_ v: V, includeOptional: Bool = true) -> some View { kept("tag", v) }
@@ -242,6 +242,7 @@ extension View {
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollGeometryChange<T: Equatable>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onScrollGeometryChange", ScrollWatch(of, action)) }
+    public nonisolated func onScrollTargetVisibilityChange<ID: Hashable>(idType: ID.Type, threshold: Double = 0.5, _ f: @escaping ([ID]) -> Void) -> some View { kept("onScrollTargetVisibilityChange", TargetsInSight<ID>(threshold, f)) }
     public nonisolated func onScrollVisibilityChange(threshold: Double = 0.5, _ f: @escaping (Bool) -> Void) -> some View { kept("onScrollVisibilityChange", InSight(threshold, f)) }
     public nonisolated func refreshable(@_inheritActorContext action: @escaping @Sendable () async -> Void) -> some View { kept("refreshable", action) }
 

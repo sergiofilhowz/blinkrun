@@ -27,6 +27,10 @@ fn (w: mut Program)->said_attribute(attribute: u32, ctx: u32, file: u32) String 
         var one: u32 = w.globals.get(pair(m, n.a)) ?? 0
         for one != 0 {
             if w.decl(one).kind == Dk.Macro {
+                // What it wrote is there.
+                if w.answered.get(attribute) ?? false {
+                    return ""
+                }
                 return w.said_plugin(one)
             }
             one = w.decl(one).next

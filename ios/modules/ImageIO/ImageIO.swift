@@ -128,13 +128,15 @@ public func CGImageSourceCreateThumbnailAtIndex(_ s: CGImageSource, _ at: Int, _
 /// Pictures on their way to a file.
 public final class CGImageDestination: @unchecked Sendable {
     fileprivate let put: (Data) -> Bool, type: String, count: Int
-    fileprivate var all: [Shown] = [], whole: [String: Any] = [:], isTooMuch = false
+    fileprivate var all: [Shown] = [], whole: [String: Any] = [:], isTooMuch = false, isDone = false
     fileprivate init?(_ type: String, _ count: Int, _ put: @escaping (Data) -> Bool) {
         guard kindsWritten.split(whereSeparator: \.isWhitespace).contains(Substring(type)), count >= 0 else { return nil }
+        // Kinds that hold one picture don't promise more.
+        if count > 1, ["public.jpeg", "com.microsoft.bmp"].contains(type) { return nil }
         (self.type, self.count, self.put) = (type, count, put)
     }
     fileprivate func add(_ i: CGImage, _ looks: [String: Any]) {
-        guard all.count < count else { isTooMuch = true; return }
+        guard all.count < max(1, count) else { isTooMuch = true; return }
         var i = i
         if let most = number(looks["kCGImageDestinationImageMaxPixelSize"]), most >= 1, most < Double(max(i.width, i.height)) { let k = most / Double(max(i.width, i.height)); i = i.redrawn(width: max(1, Int((Double(i.width) * k).rounded())), height: max(1, Int((Double(i.height) * k).rounded())), orientation: 1) }
         all.append(Shown(image: i, looks: looks))
@@ -162,7 +164,8 @@ public func CGImageDestinationAddAuxiliaryDataInfo(_ d: CGImageDestination, _ ki
 public func CGImageDestinationSetProperties(_ d: CGImageDestination, _ properties: CFDictionary?) { d.whole.merge(Notes.said(properties)) { $1 } }
 @discardableResult public func CGImageDestinationFinalize(_ d: CGImageDestination) -> Bool {
     // Fewer than were promised are a file too, more are none.
-    guard !d.all.isEmpty, !d.isTooMuch else { return false }
+    guard !d.all.isEmpty, !d.isTooMuch, !d.isDone else { return false }
+    d.isDone = true
     // What holds for the whole file holds for each that says nothing else.
     for i in d.all.indices { d.all[i].looks.merge(d.whole) { a, b in if let a = a as? NSDictionary, let b = b as? NSDictionary { return Notes.said(b).merging(Notes.said(a)) { $1 } }; return a } }
     func one() -> Shown { if d.all.count > 1 { unready("several pictures in one file of the kind \(d.type)") }; return d.all[0] }

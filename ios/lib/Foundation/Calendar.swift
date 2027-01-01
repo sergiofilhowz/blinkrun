@@ -5,7 +5,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     public enum Component: Hashable, Codable, Sendable, CaseIterable {
         case era, year, month, day, hour, minute, second, weekday, weekdayOrdinal, quarter, weekOfMonth, weekOfYear, yearForWeekOfYear, nanosecond, calendar, timeZone, isLeapMonth, isRepeatedDay, dayOfYear
         /// Those with a number, the largest first.
-        static let counted: [Component] = [.era, .year, .yearForWeekOfYear, .quarter, .month, .weekOfYear, .weekOfMonth, .weekday, .weekdayOrdinal, .day, .dayOfYear, .hour, .minute, .second, .nanosecond]
+        static let counted: [Component] = [.era, .year, .yearForWeekOfYear, .quarter, .month, .weekOfYear, .weekOfMonth, .day, .weekday, .weekdayOrdinal, .dayOfYear, .hour, .minute, .second, .nanosecond]
     }
     public enum Identifier: String, Hashable, Codable, Sendable, CustomDebugStringConvertible {
         case gregorian, buddhist, chinese, coptic, ethiopicAmeteMihret, ethiopicAmeteAlem, hebrew, iso8601, indian, islamic, islamicCivil, japanese, persian, republicOfChina, islamicTabular, islamicUmmAlQura
@@ -387,7 +387,6 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         var out = DateComponents(), at = a
         for c in Component.counted where all.contains(c) { let (n, next) = count(c, at, b); at = next; out.setValue(n, for: c) }
         if all.contains(.calendar) { out.calendar = self }
-        if all.contains(.timeZone) { out.timeZone = timeZone }
         return out
     }
     public func dateComponents(_ all: Set<Component>, from a: DateComponents, to b: DateComponents) -> DateComponents {
@@ -541,18 +540,26 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
             // The era starts at 0 h of Greenwich, on what was 3 January.
             let from = wall(Date(timeIntervalSinceReferenceDate: -63_113_904_000)), of = parts(from.day)
             return (p.year - 1) * 12 + p.month - ((p.day, w.second) < (of.day, from.second) ? 1 : 0)
-        case .quarter: return b == .era ? (p.year - 1) * 4 + (p.month - 1) / 3 + 1 : (p.month - 1) / 3 + 1
+        case .quarter:
+            if b == .yearForWeekOfYear { return nil }
+            return b == .era ? (p.year - 1) * 4 + (p.month - 1) / 3 + 1 : (p.month - 1) / 3 + 1
         case .dayOfYear: return b == .year || b == .quarter || b == .yearForWeekOfYear ? day()! + 1 : nil
         case .day: return day().map { $0 + 1 }
         case .weekday, .weekdayOrdinal:
-            if b == .era { unready("ordinality(of: .\(a), in: .era)") }
             if b == .weekOfYear || b == .weekOfMonth { return a == .weekday ? day()! + 1 : nil }
             return day().map { $0 / 7 + 1 }
         case .weekOfYear, .weekOfMonth:
-            if b == .era { unready("ordinality(of: .\(a), in: .era)") }
-            if a == .weekOfYear && b == .month || a == .weekOfMonth && b == .year { return nil }
+            if b == .era {
+                let first = wall(Date(timeIntervalSinceReferenceDate: -63_113_904_000)).day
+                return Civil.floor(w.day - (p.weekday - firstWeekday + 7) % 7 - first + (parts(first).weekday - firstWeekday + 7) % 7, 7) + 1
+            }
+            if a == .weekOfYear && b == .month || a == .weekOfMonth && (b == .year || b == .yearForWeekOfYear) { return nil }
             if b == .yearForWeekOfYear { return day()! / 7 + 1 }
             return week(b == .month ? p.day : b == .year ? p.ofYear : w.day - first(p.year, (p.month - 1) / 3 * 3 + 1) + 1, p.weekday)
+        // Of the year of a week Apple's counts the whole days only.
+        case .hour where b == .yearForWeekOfYear: return day()! * 24 + 1
+        case .minute where b == .yearForWeekOfYear: return day()! * 1440 + 1
+        case .second where b == .yearForWeekOfYear: return day()! * 86400 + 1
         case .hour: return day().map { $0 * 24 + w.second / 3600 + 1 }
         case .minute: return (b == .hour ? 1 : ordinality(of: .hour, in: b, for: d)).map { ($0 - 1) * 60 + w.second / 60 % 60 + 1 }
         case .second: return (b == .minute ? 1 : ordinality(of: .minute, in: b, for: d)).map { ($0 - 1) * 60 + w.second % 60 + 1 }

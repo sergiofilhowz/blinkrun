@@ -299,7 +299,8 @@ private struct Sliding: BasicGesture, Felt {
 extension Stepper: Made {
     func made(_ n: Node) -> some View {
         let hidden = n.hidesLabels, less = down != nil, more = up != nil
-        return HStack {
+        if n.inMenu { return AnyView(VStack { label.kept("menuTitle") }.kept("menuPart", MenuPart.step(less: down, more: up))) }
+        return AnyView(HStack {
             if !hidden { label; Spacer() }
             HStack(spacing: 0) {
                 Button(action: { down?() }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel(String(system: "Decrement")).disabled(!less)
@@ -309,7 +310,7 @@ extension Stepper: Made {
             .background { Sketch(mirrors: true) { r, e, pen in Looks.stepper(into: pen.list, at: pen.snap(r).origin, less: less, more: more, e.traits) } }
             .padding(.vertical, n.inList && !hidden ? -6 : 0)
         }
-        .kept("stepper", label, now as Any)
+        .kept("stepper", label, now as Any))
     }
 }
 extension Node {
@@ -322,7 +323,7 @@ extension Node {
 extension Picker: Made {
     func made(_ n: Node) -> some View {
         let style = n.env.told["pickerStyle"]?.first, tags: [Selection] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
-        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), set: { if let v = $0.base as? Selection { selection.wrappedValue = v } }, rows: { Options<Selection>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
+        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), apart: style is MenuPickerStyle, set: { if let v = $0.base as? Selection { selection.wrappedValue = v } }, rows: { Options<Selection>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
         else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
         else if style is WheelPickerStyle || style is InlinePickerStyle && !row { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }

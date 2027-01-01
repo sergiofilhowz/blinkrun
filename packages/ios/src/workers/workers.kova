@@ -20,6 +20,8 @@ pub enum Begun {
     // For the one who started it
     Here {
         worker: Worker,
+        // What a maker of macros says besides its answers, or -1
+        said: i32,
     },
     // For the worker: the file that it tells by
     There {
@@ -46,10 +48,53 @@ pub fn begin(folder: String) Begun {
     }
     var w = c::ios_worker.zero()
     match c::ios_begin(mut w, text) {
-        1 => return Begun.Here{ worker: Worker{ pid: w.pid, events: w.events, output: w.output } }
+        1 => {
+            return Begun.Here{
+                worker: Worker{ pid: w.pid, events: w.events, output: w.output },
+                said: -1,
+            }
+        }
         0 => return Begun.There{ tell: w.events }
         _ => return Begun.None
     }
+}
+
+// Starts one for somebody else's program that makes macros: see `ask` and `read_output`.
+#c(never_blocks)
+pub fn begin_maker() Begun {
+    var w = c::ios_worker.zero()
+    var said: i32 = -1
+    match c::ios_begin_maker(mut w, mut said) {
+        1 => {
+            return Begun.Here{
+                worker: Worker{ pid: w.pid, events: w.events, output: w.output },
+                said: said,
+            }
+        }
+        0 => return Begun.There{ tell: 1 }
+        _ => return Begun.None
+    }
+}
+
+// The last that it said, when it has ended, and lets that file go
+#c(never_blocks)
+pub fn last_said(file: i32) String {
+    var out = List<u8>.new()
+    read_from(file, mut out)
+    c::ios_close(file)
+    return String.from(own out)
+}
+
+// Shuts this process in before such a program runs in it. False when that can't be had.
+#c(never_blocks)
+pub fn shut_in(keep: i32, memory: u64, seconds: u32) bool {
+    return c::ios_shut_in(keep, memory, seconds) != 0
+}
+
+// Hands it a question. False when it takes none.
+#c(never_blocks)
+pub fn (w: Worker).ask(text: []u8, ms: i32) bool {
+    return c::ios_send(w.events, text, text.len(), ms) != 0
 }
 
 const MOST: usize = 1 << 16

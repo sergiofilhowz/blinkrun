@@ -12,7 +12,7 @@ extension CTFont: SizedFont {
     }
     public var listTitle: String { file?.postScript ?? "SFUI-Regular" }
     public func listPicture(_ text: String) -> CGRect? {
-        guard file == nil, let c = text.unicodeScalars.first?.value, c > 0x20, isPicture(c) || text.unicodeScalars.dropFirst().first?.value == 0xFE0F else { return nil }
+        guard file == nil, let c = text.unicodeScalars.first?.value, c > 0x20, isPicture(c) || text.unicodeScalars.dropFirst().first?.value == 0xFE0F && Self.mayBePicture(c) else { return nil }
         return pictureBox
     }
     public var listKind: UInt32 { file != nil ? 0 : face != nil ? System.serif.rawValue : system.rawValue }
@@ -39,7 +39,7 @@ extension CTFont: SizedFont {
     func isPicture(ofGlyph g: CGGlyph) -> Bool { file == nil && (Clusters.text(g) != nil || isPicture(UInt32(g))) }
     /// The font that has a letter: this one, the ones it names for what it lacks, or the system's.
     public func having(_ c: UInt32) -> CTFont {
-        guard !isSystem, !has(c) else { return self }
+        guard !isSystem, !has(c), !Self.isUnseen(c) else { return self }
         if let one = rest.first(where: { !$0.isSystem && $0.has(c) }) ?? instead(c) { return one }
         if fallback == nil { fallback = makeFallback() }
         return fallback!
@@ -55,7 +55,7 @@ extension CTFont: SizedFont {
             return one
         }
     }
-    func has(_ c: UInt32) -> Bool { file.map { $0.glyphs[c] != nil } ?? face.map { c < 0x20 || $0.advance(c) != nil } ?? true }
+    func has(_ c: UInt32) -> Bool { file.map { $0.glyphs[c] != nil } ?? face.map { f in c < 0x20 || f.advance(c) != nil || Self.plain(c).map { f.advance($0) != nil } == true } ?? true }
     private func makeFallback() -> CTFont {
         let f = CTFont(.system(weight, mono: isWide), size: size)
         (f.isForeign, f.hasSerifs) = (true, face?.hasSerifs == true)
@@ -71,7 +71,7 @@ extension CTFont: SizedFont {
     /// How wide a letter with all that belongs to it is.
     func advance(ofLetter text: String) -> CGFloat {
         if text.utf16.count == 1 { return advance(text.unicodeScalars.first!.value) }
-        if text.unicodeScalars.contains(where: { $0.value == 0xFE0F }) { return picture.advance }
+        if let c = text.unicodeScalars.first, Self.mayBePicture(c.value), text.unicodeScalars.contains(where: { $0.value == 0xFE0F }) { return picture.advance }
         return text.precomposedStringWithCanonicalMapping.unicodeScalars.reduce(0) { max($0, advance($1.value)) }
     }
     /// The line under words: how far its middle is below the one they stand on, as a number below zero, and how thick it is.
