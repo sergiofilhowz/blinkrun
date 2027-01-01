@@ -50,17 +50,6 @@ extension View {
 
 // MARK: Tabs of larger screens
 
-/// Tabs that belong together: a sidebar shows them under a header, a row of tabs one after the other.
-public struct TabSection<Header, Content, Footer>: TabContent, Basic { let content: Content }
-extension TabSection: Made where Content: View { func made(_ n: Node) -> some View { content } }
-extension TabSection where Header: View, Content: View, Footer == EmptyView {
-    public nonisolated init(@TabContentBuilder content: () -> Content, @ViewBuilder header: () -> Header) { self.content = content() }
-}
-extension TabSection where Header == EmptyView, Content: View, Footer == EmptyView { public nonisolated init(@TabContentBuilder content: () -> Content) { self.content = content() } }
-extension TabSection where Header == Text, Content: View, Footer == EmptyView {
-    public nonisolated init(_ k: LocalizedStringKey, @TabContentBuilder content: () -> Content) { self.content = content() }
-    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @TabContentBuilder content: () -> Content) { self.content = content() }
-}
 public struct SidebarAdaptableTabViewStyle: TabViewStyle { public nonisolated init() {} }
 public struct TabBarOnlyTabViewStyle: TabViewStyle { public nonisolated init() {} }
 extension TabViewStyle where Self == SidebarAdaptableTabViewStyle { public nonisolated static var sidebarAdaptable: Self { Self() } }
@@ -83,14 +72,6 @@ public struct TabViewCustomization: Codable, Equatable, Sendable {
     public mutating func resetTabOrder() {}
     public mutating func resetVisibility() { tabs = [:] }
 }
-extension TabContent {
-    public nonisolated func customizationID(_ s: String) -> some TabContent { self }
-    public nonisolated func customizationBehavior(_ b: TabCustomizationBehavior, for all: AdaptableTabBarPlacement...) -> some TabContent { self }
-    public nonisolated func defaultVisibility(_ v: Visibility, for all: AdaptableTabBarPlacement...) -> some TabContent { self }
-    public nonisolated func sectionActions<V: View>(@ViewBuilder content: () -> V) -> some TabContent { self }
-    public nonisolated func hidden(_ off: Bool = true) -> some TabContent { HiddenTab(own: off ? nil : self) }
-}
-struct HiddenTab<C: View>: TabContent { let own: C?; var body: some View { if let own { own } } }
 extension View {
     public nonisolated func tabViewCustomization(_ b: Binding<TabViewCustomization>?) -> some View { self }
     public nonisolated func tabViewSidebarHeader<V: View>(@ViewBuilder content: () -> V) -> some View { self }

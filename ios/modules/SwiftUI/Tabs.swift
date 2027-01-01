@@ -2,12 +2,9 @@
 
 // Several screens of which one shows: chosen from a row of glass at the bottom, or by turning pages.
 
-public protocol TabContent: View {}
-public typealias TabContentBuilder = ViewBuilder
-extension TupleView: TabContent {}
-extension Group: TabContent where Content: View {}
 public struct TabRole: Hashable, Sendable { let own: Int; public static let search = Self(own: 0) }
 public struct Tab<Value: Hashable, Content: View, Label: View>: TabContent, Basic {
+    public typealias TabValue = Value
     let value: Value?, content: Content, label: Label
     public nonisolated init(value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.value, self.content, self.label) = (value, content(), label()) }
 }
