@@ -49,7 +49,7 @@ pub fn (e: GitError).text() String {
         }
         GitError.Private => return "it is private, or there is no such repository"
         GitError.Status => return "the server answered ${e.status}"
-        GitError.Network => return "${e.failure.text()}"
+        GitError.Network => return "the network failed (${e.failure.text()})"
         GitError.NotGit => return "no git server with version 2 of the protocol answers there"
         GitError.Refused => return "the server refused: ${e.words}"
         GitError.NoRevision => return "the repository has no such revision"

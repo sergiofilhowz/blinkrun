@@ -7,6 +7,8 @@ sources = ["fonts/fonts.c", "library.c", "workers.c"]
 
 [deps]
 gfx    = { path = "../gfx" }
+git    = { path = "../git" }
+net    = { path = "../net" }
 swiftc = { path = "../swift" }
 
 [release]
