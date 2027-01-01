@@ -61,7 +61,7 @@ there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.
   A gradient goes on with a matrix (`a b c d tx ty`) from its own space to that of the shape, `u` flags (1 what lies before the start is painted too, 2 what lies after the end), `u` how many stops, for each `f` where and a colour. A
   picture goes on with the matrix alone.
 - **How px are found** in a picture: `u`, 0 the nearest, 1 mixed from the four around, however small it is drawn (as layers do it), 2 where it is drawn smaller every px weighs all that it covers (as contexts do it), 3 where it is drawn smaller the mean of
-  four places in each px, 4 where it is drawn smaller between the sizes of the picture halved over and over: an `f` follows, how many halves further down. Where it isn't drawn smaller 2 to 4 are 1. With 65536 times 1 or 2 added the picture is drawn larger by
+  four places in each px, 4 where it is drawn smaller between the sizes of the picture halved over and over: an `f` follows, how many halves further down, 5 mixed from the four around in the steps of Core Graphics (eight from px to px, smaller near one than half way between two), 6 the same, and where it is drawn smaller the mean of all that a px covers. Where it isn't drawn smaller 3 and 4 are 1, and 2 is 5. With 65536 times 1 or 2 added the picture is drawn larger by
   way 0 or 1, whatever it is for smaller.
 - A **blend**: `u`, the number of `CGBlendMode`, from 0 for `normal` to 27 for `plusLighter`.
 - An **opacity**: `f`, 0 to 1.

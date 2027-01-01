@@ -532,11 +532,11 @@ fn (t: mut StyleTables)->resolved_value(s: Style, property: u16, is_item: bool) 
         }
         P_LINE_HEIGHT => {
             match v {
-                Value.Number => return px(v.v * font_shown(t.font_asked(s), !s.font_absolute))
+                Value.Number => return px(v.v * t.font_shown(t.font_asked(s), !s.font_absolute))
                 _ => return v
             }
         }
-        P_FONT_SIZE => return px(font_shown(t.font_asked(s), !s.font_absolute))
+        P_FONT_SIZE => return px(t.font_shown(t.font_asked(s), !s.font_absolute))
         P_FONT_STYLE => {
             // The same slant, but only `oblique` moves to another.
             if v.is_keyword(KW_OBLIQUE) {

@@ -40,13 +40,15 @@ public enum ListSampling {
     case nearest
     /// Mixed from the four around, however small the picture gets: as layers do it.
     case linear
-    /// Each px weighs all that it covers when the picture gets smaller: as contexts do it.
+    /// Each px weighs all that it covers when the picture gets smaller, and goes by `steps` otherwise: as contexts do it.
     case weighed
     /// The mean of four places in each px when the picture gets smaller.
     case four
     /// Between the sizes of the picture halved over and over when it gets smaller, and from sizes so many halves further down.
     case halves(CGFloat)
-    var number: UInt32 { switch self { case .nearest: 0; case .linear: 1; case .weighed: 2; case .four: 3; case .halves: 4 } }
+    /// Mixed from the four around in the steps of Core Graphics: eight from px to px, smaller near one than half way between two. And the same with the mean of all that a px covers when the picture gets smaller.
+    case steps, mean
+    var number: UInt32 { switch self { case .nearest: 0; case .linear: 1; case .weighed: 2; case .four: 3; case .halves: 4; case .steps: 5; case .mean: 6 } }
 }
 public enum ListFilter {
     case blur(CGFloat), colors([CGFloat]), shadow(CGSize, CGFloat, CGColor), luminance, tone(ListTone)
@@ -183,7 +185,7 @@ public final class DisplayList: @unchecked Sendable {
         case .linear(let stops, let a, let b, let before, let after, let t): words.append(1); put(a.x, a.y, b.x, b.y); rest(stops, before, after, t)
         case .radial(let stops, let a, let r, let b, let s, let before, let after, let t): words.append(2); put(a.x, a.y, r); put(b.x, b.y, s); rest(stops, before, after, t)
         case .angular(let stops, let c, let from, let t): words.append(3); put(c.x, c.y, from); rest(stops, true, true, t)
-        case .tiles(let image, let t): words += [4, name(image), 1]; put(t)
+        case .tiles(let image, let t): words += [4, name(image), ListSampling.steps.number]; put(t)
         case .below(let filters, let room): words.append(5); put(filters); put(room)
         }
     }

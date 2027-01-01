@@ -6,7 +6,7 @@ import Foundation
 
 /// The kinds of `XCUIElement.ElementType` that something here is.
 @_spi(Modules) public enum Kind: UInt {
-    case other = 1, application = 2, window = 4, sheet = 5, alert = 7, button = 9, keyboard = 19, key = 20, navigationBar = 21, tabBar = 22, toolbar = 24, table = 26, collectionView = 32, slider = 33, pageIndicator = 34, progressIndicator = 35, activityIndicator = 36, segmentedControl = 37, picker = 38, pickerWheel = 39, `switch` = 40, link = 42, image = 43, searchField = 45, scrollView = 46, staticText = 48, textField = 49, secureTextField = 50, datePicker = 51, textView = 52, menuItem = 54, map = 57, popover = 18, colorWell = 67, cell = 75, stepper = 79
+    case other = 1, application = 2, window = 4, sheet = 5, alert = 7, button = 9, keyboard = 19, key = 20, navigationBar = 21, tabBar = 22, toolbar = 24, table = 26, collectionView = 32, slider = 33, pageIndicator = 34, progressIndicator = 35, activityIndicator = 36, segmentedControl = 37, picker = 38, pickerWheel = 39, `switch` = 40, link = 42, image = 43, searchField = 45, scrollView = 46, staticText = 48, textField = 49, secureTextField = 50, datePicker = 51, textView = 52, menuItem = 54, map = 57, webView = 58, popover = 18, colorWell = 67, cell = 75, stepper = 79
 }
 /// What an element says of itself only to a test.
 @_spi(Modules) public struct AskedPart {
@@ -21,6 +21,8 @@ import Foundation
     public var placeholder: String?
     /// Somebody writes in it.
     public var hasFocus = false
+    /// Something else of what has it is over its middle.
+    public var isCovered = false
     /// Where a finger goes for it, when that isn't its middle
     public var point: CGPoint?
     /// How far along it is, of a slider
@@ -147,7 +149,8 @@ final class AskedPiece: UIAccessibilityElement {
         t.isEnabled = part?.isOn == true || enabled && !traits.contains(.notEnabled) && (o as? UIControl)?.isEnabled != false
         t.isSelected = traits.contains(.selected)
         if reads || part?.kind != nil || t.kind != .other {
-            t.label = o.accessibilityLabel ?? ""
+            // What only keeps two words together isn't told.
+            t.label = (o.accessibilityLabel ?? "").replacingOccurrences(of: "\u{2060}", with: "")
             t.value = o.accessibilityValue.flatMap { $0.isEmpty ? nil : $0 }
         }
         (t.placeholder, t.hasFocus) = (part?.placeholder, part?.hasFocus == true)
@@ -162,7 +165,9 @@ final class AskedPiece: UIAccessibilityElement {
         default: break
         }
         var over: [NSObject]?
-        if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true }) { over = Array(w.subviews[i...]) }
+        if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true || $0 is MenuStage }) { over = Array(w.subviews[i...]) }
+        // What an app says takes all of one's attention hides those beside it.
+        else if part?.inside == nil, let v = view?.subviews.last(where: { $0.accessibilityViewIsModal && !isGone($0) }) { over = [v] }
         let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
         // The words of a button that is off aren't.
         t.kids = inside.flatMap { of($0, t.isEnabled || o is UIButton && enabled) }
@@ -204,7 +209,7 @@ final class AskedPiece: UIAccessibilityElement {
     private func aboveTools(_ s: UIScrollView) -> Bool { for r in sequence(first: s as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController?.toolbar.isHidden == false } }; return false }
     /// The bars that say how far a view has scrolled: Xcode's tests see each of them twice, but for those of tables and of text.
     private func bars(_ s: UIScrollView) {
-        let i = s.adjustedContentInset, size = s.contentSize, r = frame, room = CGSize(width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)
+        let i = s.adjustedContentInset, size = s is UITextView && !s.isScrollEnabled ? s.bounds.size : s.contentSize, r = frame, room = CGSize(width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)
         guard room.width > 0, room.height > 0 else { return }
         func bar(_ name: String, _ full: CGFloat, _ long: CGFloat, _ room: CGFloat, _ at: CGFloat, _ place: CGRect, _ thumb: (CGFloat, CGFloat) -> CGRect = { _, _ in .zero }, short: CGFloat = 0) {
             let t = Thing(s), pages = max(1, Int(full.rounded(.up))), left = long - room
@@ -230,7 +235,7 @@ final class AskedPiece: UIAccessibilityElement {
             let right = whole.maxX - r.maxX, low = whole.maxY - r.maxY, top = max(i.top - (s.bar == nil ? 0 : s.loose.top), clear(r.minY - whole.minY, right)), bottom = max(aboveTools(s) ? 0 : i.bottom, clear(low, right)), over = i.bottom > corner && !aboveTools(s) ? i.bottom : 0, x = max(i.left, clear(r.minX - whole.minX, low)), y = max(i.right, clear(right, low))
             for _ in 0..<(s is UITableView || s is UITextView ? 1 : 2) {
                 if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView { bar("Vertical", size.height / room.height, size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: r.maxX - 33, y: r.minY + top, width: 30, height: r.height - top - bottom)) { CGRect(x: r.maxX - 6, y: r.minY + top + $0, width: 3, height: $1) } }
-                if s.showsHorizontalScrollIndicator, size.width > 0 { bar("Horizontal", size.width / room.width, size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: r.minX + x, y: r.maxY - over - 33, width: r.width - x - y, height: 30), { CGRect(x: r.minX + x + $0, y: r.maxY - over - 6, width: $1, height: 3) }, short: y == 0 && s.showsVerticalScrollIndicator ? 3 : 0) }
+                if s.showsHorizontalScrollIndicator, size.width > 0 { bar("Horizontal", size.width / room.width, size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: r.minX + x, y: r.maxY - over - 33, width: r.width - x - y, height: 30), { CGRect(x: r.minX + x + $0, y: r.maxY - over - 6, width: $1, height: 3) }, short: y == 0 && s.showsVerticalScrollIndicator && (size.height > room.height || !(s is UITextView)) ? 3 : 0) }
             }
             return
         }
@@ -265,7 +270,7 @@ final class AskedPiece: UIAccessibilityElement {
     }
     /// Where a finger would be on it: its middle, or what shows of it.
     func hit() -> CGPoint? {
-        if who is FarRow { return nil }
+        if who is FarRow || part?.isCovered == true { return nil }
         if let p = part?.point { return CGPoint(x: p.x + corner.x, y: p.y + corner.y) }
         let whole = UIScreen.main.bounds
         var seen = frame.intersection(whole)

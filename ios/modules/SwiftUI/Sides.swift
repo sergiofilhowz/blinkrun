@@ -178,14 +178,14 @@ final class SidePan: UIPanGestureRecognizer {
 // MARK: Edited lists
 
 /// Makes what is around it be edited, and ends that.
-public struct EditButton: View {
+nonisolated public struct EditButton: View {
     public nonisolated init() {}
     public var body: some View { EditSwitch() }
 }
 private struct EditSwitch: Made {
     func made(_ n: Node) -> some View {
         let mode = n.env.editMode, on = mode?.wrappedValue.isEditing == true, sign = on && n.env.told["inBar"] != nil
-        Button(role: sign ? .confirm : nil, action: { withAnimation { mode?.wrappedValue = on ? .inactive : .active } }) { if sign { Image(systemName: "checkmark").accessibilityLabel("Done") } else { Text(on ? "Done" : "Edit") } }
+        Button(role: sign ? .confirm : nil, action: { withAnimation { mode?.wrappedValue = on ? .inactive : .active } }) { if sign { Image(systemName: "checkmark").accessibilityLabel("Done").accessibilityRemoveTraits(.isSelected) } else { Text(on ? "Done" : "Edit") } }
     }
 }
 // What `onDelete` and `onMove` are answered with.

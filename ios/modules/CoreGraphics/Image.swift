@@ -23,7 +23,7 @@ import Foundation
     }
 }
 @_foreign public enum CGInterpolationQuality: Int32, Sendable { case `default`, none, low, high, medium }
-extension CGInterpolationQuality { @_spi(Modules) public var way: ListSampling { self == .none ? .nearest : self == .low ? .linear : .weighed } }
+extension CGInterpolationQuality { @_spi(Modules) public var way: ListSampling { self == .none ? .nearest : self == .low ? .steps : self == .medium ? .mean : .weighed } }
 @_foreign public enum CGBlendMode: Int32, Sendable {
     case normal, multiply, screen, overlay, darken, lighten, colorDodge, colorBurn, softLight, hardLight, difference, exclusion, hue, saturation, color, luminosity
     case clear, copy, sourceIn, sourceOut, sourceAtop, destinationOver, destinationIn, destinationOut, destinationAtop, xor, plusDarker, plusLighter
@@ -109,7 +109,7 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public var dataProvider: CGDataProvider? {
         lock.withLock {
             if given == nil {
-                given = CGDataProvider(data: (kind.isPainted && bytesPerRow == width * 4 ? Data(pixels) : {
+                given = CGDataProvider(data: own() as CFData? ?? (kind.isPainted && bytesPerRow == width * 4 ? Data(pixels) : {
                     var d = Data(count: bytesPerRow * height)
                     d.withUnsafeMutableBytes { kind.write(pixels, to: $0.baseAddress!.assumingMemoryBound(to: UInt8.self), width, height, row: bytesPerRow) }
                     return d
@@ -119,6 +119,16 @@ public final class CGImage: Hashable, @unchecked Sendable {
             }
             return given
         }
+    }
+    /// What only the file has: 16 bits for each part, or colours that aren't those of the screen.
+    private func own() -> Data? {
+        guard let encoded, times == 1, kind.bits == 16 || kind.space?.model == .rgb && kind.space?.name != CGColorSpace.sRGB, let f = PictureFile(encoded) else { return nil }
+        if kind.bits == 16 { return f.deepPixels() }
+        guard let plain = f.unsaid(), let b = CGImage(file: plain)?.pixels, b.count == width * height * 4 else { return nil }
+        var k = kind, d = Data(count: bytesPerRow * height)
+        k.space = .rgb
+        d.withUnsafeMutableBytes { k.write(b, to: $0.baseAddress!.assumingMemoryBound(to: UInt8.self), width, height, row: bytesPerRow) }
+        return d
     }
     /// What was just painted is said to lie in memory like this, if somebody looks.
     func lies(_ k: PixelKind, row: Int) { (known, self.row) = (k, row) }

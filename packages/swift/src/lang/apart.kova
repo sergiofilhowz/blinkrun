@@ -221,7 +221,7 @@ fn reach_of(group: []u32, all: usize) Reach {
 }
 
 fn add_scores(a: u64, b: u64) u64 {
-    var out: u64 = 0
+    var out: u64 = ((a | b) >> u64(SC_OPEN)) << u64(SC_OPEN)
     for kind in SCORES {
         let one: u64 = ((a >> u64(kind)) & 15) + ((b >> u64(kind)) & 15)
         out |= math::min(one, 15) << u64(kind)
@@ -382,6 +382,7 @@ fn (w: mut Program)->search_apart(step: Step) ?bool {
         return w->search()
     }
     if w.s.best != null && w.s.score > w.s.best.score {
+        w.s.dearer = true
         return false
     }
     w->keep_solution()
@@ -417,7 +418,10 @@ fn (w: mut Program)->solve_group(now: Writing, cons: []u32, vars: []u32) Solved 
     w.s.cons_in = reach_of(cons, w.s.cons.len())
     w.s.vars_in = reach_of(vars, w.s.infos.len())
     w.s.entered = true
+    // What is too dear within the group says nothing of the ways outside it.
+    let dearer: bool = w.s.dearer
     let found: bool = w->search()
+    w.s.dearer = dearer
     w.s.entered = false
     let best: ?Solution = mem::replace(mut w.s.best, null)
     w->undo(m)
@@ -475,6 +479,24 @@ const WRITTEN_VAR: u32 = 0xFFFFFFFE
 
 const WRITTEN_OUTER: u32 = 0xFFFFFFFF
 
+// Where the condition `from` - 1 stands in a group, whose places are in order; else past its end
+fn place_of(cons: []u32, from: u32) usize {
+    var low: usize = 0
+    var high: usize = cons.len()
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if cons[middle] + 1 < from {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    if low < cons.len() && cons[low] + 1 == from {
+        return low
+    }
+    return cons.len()
+}
+
 fn (w: Program).group_state(cons: []u32) Writing {
     var all = Writing{
         out: List<u32>.new(),
@@ -495,10 +517,7 @@ fn (w: Program).group_state(cons: []u32) Writing {
                 all.out->push(from)
                 continue
             }
-            var at: usize = 0
-            for at < cons.len() && cons[at] + 1 != from {
-                at += 1
-            }
+            let at: usize = place_of(cons, from)
             all.out->push(u32(at))
             if at == cons.len() && from != 0 {
                 all.out->push(w.s.cons[usize(from) - 1].node)

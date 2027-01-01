@@ -13,13 +13,17 @@ public typealias CodableAttributedStringKey = EncodableAttributedStringKey & Dec
 extension EncodableAttributedStringKey where Value: Encodable { public static func encode(_ v: Value, to e: any Encoder) throws { try v.encode(to: e) } }
 extension DecodableAttributedStringKey where Value: Decodable { public static func decode(from d: any Decoder) throws -> Value { try Value(from: d) } }
 
-public protocol AttributeScope {}
+public protocol AttributeScope { static func _has(_ name: String) -> Bool }
+/// What an app puts in a scope of its own only its type says, of which there is never a value to look into.
+extension AttributeScope { public static func _has(_ name: String) -> Bool { unready("which attributes are in the scope \(Self.self)") } }
 /// Only its type is ever used: a path through it names a key.
 @dynamicMemberLookup public enum AttributeDynamicLookup { public subscript<T: AttributedStringKey>(_: T.Type) -> T { get { unready("a value of AttributeDynamicLookup") } } }
 public enum AttributeScopes {}
 extension AttributeScopes {
     public var foundation: FoundationAttributes.Type { FoundationAttributes.self }
     public struct FoundationAttributes: AttributeScope {
+        public static func _has(_ name: String) -> Bool { names.contains(name) }
+        private static let names: Set = [LinkAttribute.name, InlinePresentationIntentAttribute.name, PresentationIntentAttribute.name, LanguageIdentifierAttribute.name, AlternateDescriptionAttribute.name, ImageURLAttribute.name, ListItemDelimiterAttribute.name, ReplacementIndexAttribute.name, PersonNameComponentAttribute.name]
         public enum LinkAttribute: CodableAttributedStringKey { public typealias Value = URL; public static let name = "NSLink" }
         public enum InlinePresentationIntentAttribute: CodableAttributedStringKey { public typealias Value = InlinePresentationIntent; public static let name = "NSInlinePresentationIntent" }
         public enum PresentationIntentAttribute: CodableAttributedStringKey { public typealias Value = PresentationIntent; public static let name = "NSPresentationIntent" }
@@ -162,6 +166,8 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any { public 
     /// Each stretch from where it starts, in bytes, to the next one or the end. Two next to each other are never the same.
     var text: String, parts: [Part]
     struct Part: Hashable, Sendable { var start: Int, look: AttributeContainer }
+    /// Parts that somebody wants to find again, by who asked last. Another text that is put in its place knows nothing of them.
+    var followed: [[Range<Int>]] = []
 
     public init() { (text, parts) = ("", []) }
     public init(_ s: String, attributes a: AttributeContainer = .init()) { text = s; text.makeContiguousUTF8(); parts = s.isEmpty ? [] : [Part(start: 0, look: a)] }
@@ -169,6 +175,12 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any { public 
     public init<S: Sequence>(_ s: S, attributes a: AttributeContainer = .init()) where S.Element == Character { self.init(String(s), attributes: a) }
     public init(_ s: AttributedSubstring) { self = s.whole.cut(s.range) }
     public init(stringLiteral s: String) { self.init(s) }
+    /// With only what a scope has names for.
+    public init<S: AttributeScope>(_ t: NSAttributedString, including scope: KeyPath<AttributeScopes, S.Type>) throws { try self.init(t, including: S.self) }
+    public init<S: AttributeScope>(_ t: NSAttributedString, including scope: S.Type) throws {
+        self.init(t)
+        look(0..<text.utf8.count) { $0.all = $0.all.filter { S._has($0.key) } }
+    }
     public init(_ t: NSAttributedString) {
         self.init()
         let s = t.string
@@ -210,8 +222,19 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any { public 
         for (i, p) in parts.enumerated() where p.start < r.lowerBound { _ = i; add(p) }
         for p in s.parts { add(Part(start: p.start + r.lowerBound, look: p.look)) }
         let by = s.count - r.count
+        follow(r, s.count)
         for i in parts.indices where end(i) > r.upperBound { add(Part(start: max(parts[i].start, r.upperBound) + by, look: parts[i].look)) }
         text.replaceSubrange(place(r.lowerBound)..<place(r.upperBound), with: s.text)
+        parts = out
+    }
+    /// The looks that the same words have elsewhere
+    mutating func relook(_ r: Range<Int>, _ o: AttributedString) {
+        guard !r.isEmpty else { return }
+        var out: [Part] = []
+        func add(_ start: Int, _ l: AttributeContainer) { if out.last?.look != l { out.append(Part(start: start, look: l)) } }
+        for p in parts where p.start < r.lowerBound { add(p.start, p.look) }
+        for i in o.part(r.lowerBound)..<o.parts.count where o.parts[i].start < r.upperBound { add(max(o.parts[i].start, r.lowerBound), o.parts[i].look) }
+        for i in parts.indices where end(i) > r.upperBound { add(max(parts[i].start, r.upperBound), parts[i].look) }
         parts = out
     }
     /// Changes the looks from one place to another.
@@ -252,7 +275,13 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any { public 
     func bounds<R: RangeExpression>(_ r: R) -> Range<Int> where R.Bound == Index { let c = r.relative(to: Places(count: count)); return c.lowerBound.at..<c.upperBound.at }
     public subscript<R: RangeExpression>(_ r: R) -> AttributedSubstring where R.Bound == Index {
         get { AttributedSubstring(whole: self, range: bounds(r)) }
-        set { let b = bounds(r); if newValue.whole.text == text, newValue.range == b { parts = newValue.whole.parts } else { replace(b, AttributedString(newValue)) } }
+        set {
+            let b = bounds(r), n = newValue.whole
+            if newValue.range == b, n.text == text { return relook(b, n) }
+            // It was changed in itself: what is followed there went along.
+            let same = !followed.isEmpty && n.followed.count == followed.count && newValue.range.lowerBound == b.lowerBound && n.count - newValue.range.upperBound == count - b.upperBound
+            if same, n.words(0, b.lowerBound) == words(0, b.lowerBound), n.words(newValue.range.upperBound, n.count) == words(b.upperBound, count) { self = n } else { replace(b, AttributedString(newValue)) }
+        }
     }
     public mutating func append<S: AttributedStringProtocol>(_ s: S) { replace(count..<count, whole(s)) }
     public mutating func insert<S: AttributedStringProtocol>(_ s: S, at i: Index) { replace(i.at..<i.at, whole(s)) }

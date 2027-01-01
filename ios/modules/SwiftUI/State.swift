@@ -32,25 +32,30 @@ extension State: @unchecked Sendable where Value: Sendable {}
 class Source {
     let of: AnyObject?, steps: [AnyHashable]
     init(_ of: AnyObject?, _ steps: [AnyHashable]) { (self.of, self.steps) = (of, steps) }
-    final func same(_ o: AnyObject) -> Bool { self === o || of != nil && (o as? Source).map { $0.of === of && $0.steps == steps } ?? false }
+    final func same(_ o: AnyObject) -> Bool { self === o || of != nil && (o as? Source).map { $0.of === of && $0.steps == steps && says(as: $0) } ?? false }
+    func says(as o: Source) -> Bool { true }
 }
 final class Place<Value>: Source {
     let get: () -> Value, put: (Value, Transaction) -> Void
-    init(_ of: AnyObject?, _ steps: [AnyHashable], _ get: @escaping () -> Value, _ put: @escaping (Value, Transaction) -> Void) { (self.get, self.put) = (get, put); super.init(of, steps) }
+    /// What was there when it was made, where nobody notes who reads it: an ObservableObject only says that something in it changes. Who is given
+    /// another value is asked again.
+    let seen: Value?
+    init(_ of: AnyObject?, _ steps: [AnyHashable], _ get: @escaping () -> Value, _ put: @escaping (Value, Transaction) -> Void, seen: Value? = nil) { (self.get, self.put, self.seen) = (get, put, seen); super.init(of, steps) }
+    override func says(as o: Source) -> Bool { guard let seen else { return true }; return (o as? Place<Value>)?.seen.map { alike($0, seen) } ?? false }
 }
 @propertyWrapper @dynamicMemberLookup public struct Binding<Value>: DynamicProperty {
     let place: Place<Value>
     public var transaction = Transaction()
     public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) { place = Place(nil, [], get) { v, _ in set(v) } }
     public init(get: @escaping () -> Value, set: @escaping (Value, Transaction) -> Void) { place = Place(nil, [], get, set) }
-    init(of: AnyObject?, _ steps: [AnyHashable] = [], get: @escaping () -> Value, set: @escaping (Value) -> Void) { place = Place(of, steps, get) { v, _ in set(v) } }
+    init(of: AnyObject?, _ steps: [AnyHashable] = [], seen: Value? = nil, get: @escaping () -> Value, set: @escaping (Value) -> Void) { place = Place(of, steps, get, { v, _ in set(v) }, seen: seen) }
     public static func constant(_ v: Value) -> Binding { Binding(get: { v }, set: { _ in }) }
     public var wrappedValue: Value { get { place.get() } nonmutating set { if transaction.animation != nil { withTransaction(transaction) { place.put(newValue, transaction) } } else { place.put(newValue, transaction) } } }
     public var projectedValue: Binding<Value> { self }
     public init(projectedValue: Binding<Value>) { self = projectedValue }
     /// What a part of it is in. One that changes its value in a way of its own isn't the same as the one that doesn't.
     fileprivate var place_: AnyObject? { transaction.animation == nil ? place.of : nil }
-    public subscript<T>(dynamicMember path: WritableKeyPath<Value, T>) -> Binding<T> { Binding<T>(of: place_, place.steps + [path], get: { wrappedValue[keyPath: path] }, set: { wrappedValue[keyPath: path] = $0 }) }
+    public subscript<T>(dynamicMember path: WritableKeyPath<Value, T>) -> Binding<T> { Binding<T>(of: place_, place.steps + [path], seen: place.seen.map { $0[keyPath: path] }, get: { wrappedValue[keyPath: path] }, set: { wrappedValue[keyPath: path] = $0 }) }
     public func transaction(_ t: Transaction) -> Binding { var b = self; b.transaction = t; return b }
     public func animation(_ a: Animation? = .default) -> Binding { var b = self; b.transaction.animation = a; return b }
     public init<V>(_ b: Binding<V>) where Value == V? { self.init(get: { b.wrappedValue }, set: { if let v = $0 { b.wrappedValue = v } }) }
@@ -59,7 +64,12 @@ final class Place<Value>: Source {
 }
 extension Binding: @unchecked Sendable where Value: Sendable {}
 extension Binding: Identifiable where Value: Identifiable { public var id: Value.ID { wrappedValue.id } }
-extension Binding where Value: MutableCollection { public subscript(i: Value.Index) -> Binding<Value.Element> { let at = i as? AnyHashable; return Binding<Value.Element>(of: at == nil ? nil : place_, place.steps + (at.map { [$0] } ?? []), get: { wrappedValue[i] }, set: { wrappedValue[i] = $0 }) } }
+extension Binding where Value: MutableCollection {
+    public subscript(i: Value.Index) -> Binding<Value.Element> {
+        let at = i as? AnyHashable, seen = place.seen.flatMap { i >= $0.startIndex && i < $0.endIndex ? $0[i] : nil }
+        return Binding<Value.Element>(of: at == nil || seen == nil && place.seen != nil ? nil : place_, place.steps + (at.map { [$0] } ?? []), seen: seen, get: { wrappedValue[i] }, set: { wrappedValue[i] = $0 })
+    }
+}
 
 @propertyWrapper @dynamicMemberLookup public struct Bindable<Value> {
     public var wrappedValue: Value
@@ -76,7 +86,7 @@ extension Binding where Value: MutableCollection { public subscript(i: Value.Ind
     public var projectedValue: ObservedObject<T>.Wrapper { ObservedObject.Wrapper(on: wrappedValue) }
 }
 @propertyWrapper public struct ObservedObject<T: ObservableObject>: DynamicProperty {
-    @dynamicMemberLookup public struct Wrapper { let on: T; public subscript<V>(dynamicMember path: ReferenceWritableKeyPath<T, V>) -> Binding<V> { let on = on; return Binding(of: on, [path], get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) } }
+    @dynamicMemberLookup public struct Wrapper { let on: T; public subscript<V>(dynamicMember path: ReferenceWritableKeyPath<T, V>) -> Binding<V> { let on = on; return Binding(of: on, [path], seen: on[keyPath: path], get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) } }
     public var wrappedValue: T
     public init(wrappedValue: T) { self.wrappedValue = wrappedValue }
     public var projectedValue: Wrapper { Wrapper(on: wrappedValue) }
@@ -171,7 +181,7 @@ public enum ContentSizeCategory: Hashable, CaseIterable, Sendable {
 extension EnvironmentValues { public var sizeCategory: ContentSizeCategory { get { ContentSizeCategory.allCases[dynamicTypeSize.rawValue] } set { dynamicTypeSize = newValue.size } } }
 extension UIContentSizeCategory { public init(_ s: ContentSizeCategory?) { self.init(s?.size) } }
 extension UIContentSizeCategory { public init(_ s: DynamicTypeSize?) { self = s.map { Self.all[$0.rawValue] } ?? .unspecified } }
-public struct DismissAction {
+@MainActor @preconcurrency public struct DismissAction {
     final class Deed { let run: @MainActor () -> Void; init(_ f: @escaping @MainActor () -> Void) { run = f } }
     /// The one that was given on is the same as before, which two closures never are.
     private let deed: Deed?
@@ -187,8 +197,8 @@ public struct RefreshAction { let run: () async -> Void; public func callAsFunct
     public func callAsFunction(_ url: URL) { callAsFunction(url) { _ in } }
     public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion) } }
 }
-public struct OpenWindowAction { public func callAsFunction(id: String) { unready("a second window") as Void }; public func callAsFunction<D>(value: D) { unready("a second window") as Void }; public func callAsFunction<D>(id: String, value: D) { unready("a second window") as Void } }
-public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
+@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) { unready("a second window") as Void }; public func callAsFunction<D>(value: D) { unready("a second window") as Void }; public func callAsFunction<D>(id: String, value: D) { unready("a second window") as Void } }
+@MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
 public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
 public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
 public struct PresentationMode { public internal(set) var isPresented = false; var gone: DismissAction?; @MainActor public mutating func dismiss() { gone?() } }
@@ -244,7 +254,8 @@ extension EnvironmentValues {
     public var openWindow: OpenWindowAction { self[own: keys.window] }
     public var dismissWindow: DismissWindowAction { self[own: keys.close] }
     public var resetFocus: ResetFocusAction { self[own: keys.focus] }
-    public var undoManager: UndoManager? { self[own: keys.undo] }
+    /// The window's own, as UIKit has it
+    public var undoManager: UndoManager? { self[own: keys.undo] ?? (Thread.isMainThread ? MainActor.assumeIsolated { UIApplication.shared.keyWindow?.undoManager } : nil) }
     public var redactionReasons: RedactionReasons { get { self[own: keys.redacted] } set { self[own: keys.redacted] = newValue } }
     public var controlSize: ControlSize { get { self[own: keys.size] } set { self[own: keys.size] = newValue } }
     public var supportsMultipleWindows: Bool { self[own: keys.several] }

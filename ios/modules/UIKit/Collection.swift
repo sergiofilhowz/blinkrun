@@ -14,7 +14,8 @@ import CoreGraphics
     }
     @_foreign public nonisolated enum ReorderingCadence: Int, Sendable { case immediate, fast, slow }
     @_foreign public nonisolated enum SelfSizingInvalidation: Int, Sendable { case disabled, enabled, enabledIncludingConstraints }
-    public nonisolated static let elementKindSectionHeader = "UICollectionElementKindSectionHeader", elementKindSectionFooter = "UICollectionElementKindSectionFooter", automaticDimension: CGFloat = -1
+    public static let elementKindSectionHeader = "UICollectionElementKindSectionHeader"
+    public nonisolated static let elementKindSectionFooter = "UICollectionElementKindSectionFooter", automaticDimension: CGFloat = -1
 
     private var plan: UICollectionViewLayout
     public init(frame: CGRect, collectionViewLayout l: UICollectionViewLayout) {
@@ -764,8 +765,14 @@ import CoreGraphics
     }
     private func items(_ c: Changes) -> [UICollectionViewUpdateItem] {
         func whole(_ s: Int) -> IndexPath { IndexPath(item: NSNotFound, section: s) }
-        var all: [UICollectionViewUpdateItem] = c.goneParts.map { .init(.delete, whole($0.at), nil) } + c.newParts.map { .init(.insert, nil, whole($0.at)) } + c.freshParts.map { .init(.reload, whole($0.at), whole($0.at)) } + c.movedParts.map { .init(.move, whole($0.from), whole($0.to)) }
-        all += c.gone.map { .init(.delete, $0.at, nil) } + c.new.map { .init(.insert, nil, $0.at) } + c.fresh.map { .init(.reload, $0.at, $0.at) } + c.moved.map { .init(.move, $0.from, $0.to) }
+        var all: [UICollectionViewUpdateItem] = c.goneParts.map { .init(.delete, whole($0.at), nil) }
+        all += c.newParts.map { .init(.insert, nil, whole($0.at)) }
+        all += c.freshParts.map { .init(.reload, whole($0.at), whole($0.at)) }
+        all += c.movedParts.map { .init(.move, whole($0.from), whole($0.to)) }
+        all += c.gone.map { .init(.delete, $0.at, nil) }
+        all += c.new.map { .init(.insert, nil, $0.at) }
+        all += c.fresh.map { .init(.reload, $0.at, $0.at) }
+        all += c.moved.map { .init(.move, $0.from, $0.to) }
         return all
     }
 

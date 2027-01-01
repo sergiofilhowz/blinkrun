@@ -34,7 +34,8 @@ nonisolated final class Vector: @unchecked Sendable {
 /// What a file of SVG is made of
 nonisolated final class VectorTag {
     let name: String
-    var has: [String: String], kids: [VectorTag] = [], words = ""
+    enum Said { case words(String), tag(VectorTag) }
+    var has: [String: String], kids: [VectorTag] = [], words = "", said: [Said] = []
     unowned(unsafe) let up: VectorTag?
     init(_ n: String, _ h: [String: String], _ up: VectorTag?) { (name, has, self.up) = (n, h, up) }
 }
@@ -43,20 +44,20 @@ nonisolated final class VectorTagReader: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didStartElement n: String, namespaceURI: String?, qualifiedName: String?, attributes has: [String: String]) {
         let t = VectorTag(n.split(separator: ":").last.map(String.init) ?? n, has, now)
         all.append(t)
-        if let now { now.kids.append(t) } else { root = t }
+        if let now { now.kids.append(t); now.said.append(.tag(t)) } else { root = t }
         now = t
     }
     func parser(_ parser: XMLParser, didEndElement: String, namespaceURI: String?, qualifiedName: String?) { now = now?.up }
-    func parser(_ parser: XMLParser, foundCharacters s: String) { now?.words += s }
+    func parser(_ parser: XMLParser, foundCharacters s: String) { now?.words += s; now?.said.append(.words(s)) }
 }
 nonisolated final class SVGReader {
     private enum Fill { case none, color(CGColor), shade(String) }
     /// What goes from a tag to what is in it
     private struct Look {
-        var fill = Fill.color(CGColor(gray: 0, alpha: 1)), stroke = Fill.none, color = CGColor(gray: 0, alpha: 1), fillOpacity: CGFloat = 1, strokeOpacity: CGFloat = 1, rule = CGPathFillRule.winding, clipRule = CGPathFillRule.winding, line = ListLine(1, miter: 4), shown = true, size: CGFloat = 16
+        var fill = Fill.color(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)), stroke = Fill.none, color = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1), fillOpacity: CGFloat = 1, strokeOpacity: CGFloat = 1, rule = CGPathFillRule.winding, line = ListLine(1, miter: 4), shown = true, size: CGFloat = 16, font = "Times", spacing: CGFloat = 0, anchor = "start"
     }
     private(set) var ids: [String: VectorTag] = [:], root: VectorTag?
-    private var rules: [(name: String, says: [String: String])] = [], list = DisplayList(), room = CGSize.zero, depth = 0
+    private var rules: [(name: String, says: [String: String])] = [], own: [String: String] = [:], isMask = false, list = DisplayList(), room = CGSize.zero, depth = 0
     static func read(_ bytes: [UInt8]) -> Vector? { opened(bytes).flatMap { $0.draw($0.root!) } }
     static func opened(_ bytes: [UInt8]) -> SVGReader? {
         let p = XMLParser(data: Data(bytes)), r = VectorTagReader()
@@ -76,13 +77,16 @@ nonisolated final class SVGReader {
     func says(_ name: String) -> [String: String] { rules.filter { $0.name == name }.reduce(into: [:]) { $0.merge($1.says) { $1 } } }
     private func draw(_ root: VectorTag) -> Vector? {
         let box = (root.has["viewBox"].map(Self.numbers)).flatMap { $0.count == 4 && $0[2] > 0 && $0[3] > 0 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+        // A part of nothing is no size.
         func side(_ n: String, _ other: CGFloat?) -> CGFloat? { guard let s = root.has[n], !s.hasSuffix("%") else { return other }; return Self.length(s) }
         guard let w = side("width", box?.width), let h = side("height", box?.height), w > 0, h > 0 else { return nil }
         room = box?.size ?? CGSize(width: w, height: h)
         if let box { list.transform(Self.fit(box, CGRect(x: 0, y: 0, width: w, height: h), root.has["preserveAspectRatio"])) }
         var look = Look()
-        take(root, &look)
+        let opacity = take(root, &look)["opacity"].flatMap { Self.numbers($0).first } ?? 1
+        if opacity < 1 { list.layer(opacity: max(0, opacity)) }
         for k in root.kids { draw(k, look) }
+        if opacity < 1 { list.restore() }
         return Vector(CGSize(width: w, height: h), list)
     }
     private static func fit(_ box: CGRect, _ r: CGRect, _ how: String?) -> CGAffineTransform {
@@ -95,11 +99,21 @@ nonisolated final class SVGReader {
 
     // MARK: What is said of a tag
 
+    /// Names stand with blanks or commas between them, and each holds by itself: `g .a` is all groups and all that is `.a`. What is in `@media` isn't heard.
     private func take(_ css: String) {
         var rest = css[...]
-        while let a = rest.firstIndex(of: "{"), let b = rest[a...].firstIndex(of: "}") {
+        while let a = rest.firstIndex(of: "{") {
+            let names = rest[..<a].split { ", \n\t\r".contains($0) }
+            if names.first(where: { !$0.hasPrefix("/*") })?.hasPrefix("@") == true {
+                var i = rest.index(after: a), deep = 1
+                while i < rest.endIndex, deep > 0 { deep += rest[i] == "{" ? 1 : rest[i] == "}" ? -1 : 0; i = rest.index(after: i) }
+                rest = rest[i...]
+                continue
+            }
+            guard let b = rest[a...].firstIndex(of: "}") else { return }
             let says = Self.says(String(rest[rest.index(after: a)..<b]))
-            for n in rest[..<a].split(separator: ",") { rules.append((n.trimmingCharacters(in: .whitespacesAndNewlines), says)) }
+            for (k, v) in says where k.hasPrefix("--") { own[k] = v }
+            for n in names { rules.append((String(n), says)) }
             rest = rest[rest.index(after: b)...]
         }
     }
@@ -108,12 +122,16 @@ nonisolated final class SVGReader {
         for one in s.split(separator: ";") { let p = one.split(separator: ":", maxSplits: 1); if p.count == 2 { out[p[0].trimmingCharacters(in: .whitespacesAndNewlines)] = p[1].trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "!important", with: "") } }
         return out
     }
-    /// What holds for a tag: its attributes, the rules of the file, its own style.
+    /// What holds for a tag: its attributes, the rules of the file, its own style. Of the rules those for its class come first, then its name's own, then
+    /// those for its kind, and of each sort the later one holds.
     func said(_ t: VectorTag) -> [String: String] {
         var all = t.has
         let classes = Set((t.has["class"] ?? "").split(separator: " ").map { "." + String($0) })
-        for (n, says) in rules where n == t.name || classes.contains(n) || n == "*" || t.has["id"].map({ n == "#" + $0 }) == true || classes.contains(where: { n == t.name + $0 }) { all.merge(says) { $1 } }
+        for (n, says) in rules where classes.contains(n) { all.merge(says) { $1 } }
+        if let id = t.has["id"] { for (n, says) in rules where n == "#" + id { all.merge(says) { $1 } } }
+        for (n, says) in rules where n == t.name { all.merge(says) { $1 } }
         if let s = t.has["style"] { all.merge(Self.says(s)) { $1 } }
+        if !own.isEmpty { for (k, v) in all where v.hasPrefix("var(") { all[k] = own[v.dropFirst(4).prefix { $0 != ")" && $0 != "," }.trimmingCharacters(in: .whitespaces)] } }
         return all
     }
     @discardableResult private func take(_ t: VectorTag, _ l: inout Look) -> [String: String] {
@@ -124,8 +142,7 @@ nonisolated final class SVGReader {
             if v.hasPrefix("url(") {
                 let id = String(v.dropFirst(4).prefix { $0 != ")" }).trimmingCharacters(in: CharacterSet(charactersIn: "#'\" "))
                 if ids[id] != nil { return .shade(id) }
-                let more = v.split(separator: ")", maxSplits: 1).dropFirst().first?.trimmingCharacters(in: .whitespaces) ?? ""
-                return more.isEmpty || more == "none" ? .none : Self.color(more, l.color).map(Fill.color) ?? .none
+                return .none
             }
             return Self.color(v, l.color).map(Fill.color) ?? now
         }
@@ -136,20 +153,23 @@ nonisolated final class SVGReader {
         if let o = part("fill-opacity") { l.fillOpacity = o }
         if let o = part("stroke-opacity") { l.strokeOpacity = o }
         if let r = s["fill-rule"] { l.rule = r == "evenodd" ? .evenOdd : .winding }
-        if let r = s["clip-rule"] { l.clipRule = r == "evenodd" ? .evenOdd : .winding }
-        if let w = s["stroke-width"] { l.line.width = measured(w, (room.width * room.width + room.height * room.height).squareRoot() / 1.41421356) }
+        if let w = s["stroke-width"] { l.line.width = Self.length(w) }
         if let c = s["stroke-linecap"] { l.line.cap = c == "round" ? .round : c == "square" ? .square : .butt }
         if let j = s["stroke-linejoin"] { l.line.join = j == "round" ? .round : j == "bevel" ? .bevel : .miter }
         if let m = s["stroke-miterlimit"].flatMap({ Self.numbers($0).first }) { l.line.miter = m }
         if let d = s["stroke-dasharray"] { let n = d == "none" ? [] : Self.numbers(d); l.line.dash = n.reduce(0, +) > 0 ? n.count % 2 == 1 ? n + n : n : [] }
         if let p = s["stroke-dashoffset"].flatMap({ Self.numbers($0).first }) { l.line.phase = p }
-        if let v = s["visibility"] { l.shown = v == "visible" }
+        if let v = s["visibility"], t.name != "g" { l.shown = v == "visible" }
+        if let v = s["font-size"] { l.size = Self.length(v) }
+        if let v = s["font-family"] { l.font = v }
+        if let v = s["letter-spacing"] { l.spacing = Self.length(v) }
+        if let v = s["text-anchor"] { l.anchor = v }
         return s
     }
-    private func measured(_ s: String?, _ whole: CGFloat) -> CGFloat { guard let s else { return 0 }; return s.hasSuffix("%") ? (Self.numbers(s).first ?? 0) / 100 * whole : Self.length(s) }
+    /// An inch is 72 here, as on paper, and what isn't a length of paper (`px`, `em`, `pc`, `%`) is only its number.
     private static func length(_ s: String) -> CGFloat {
         guard let n = numbers(s).first else { return 0 }
-        for (u, k) in [("mm", 96 / 25.4), ("cm", 96 / 2.54), ("in", 96), ("pt", 4.0 / 3), ("pc", 16), ("em", 16)] as [(String, CGFloat)] where s.hasSuffix(u) { return n * k }
+        for (u, k) in [("mm", 72 / 25.4), ("cm", 72 / 2.54), ("in", 72)] as [(String, CGFloat)] where s.hasSuffix(u) { return n * k }
         return n
     }
     static func numbers(_ s: String) -> [CGFloat] { var r = Numbers(s), out: [CGFloat] = []; while let n = r.next() { out.append(n) }; return out }
@@ -161,106 +181,163 @@ nonisolated final class SVGReader {
         if s.hasPrefix("#") {
             let d = s.dropFirst().compactMap(\.hexDigitValue).map(CGFloat.init)
             switch d.count {
-            case 3, 4: return of(d[0] * 17, d[1] * 17, d[2] * 17, d.count == 4 ? d[3] * 17 / 255 : 1)
-            case 6, 8: return of(d[0] * 16 + d[1], d[2] * 16 + d[3], d[4] * 16 + d[5], d.count == 8 ? (d[6] * 16 + d[7]) / 255 : 1)
+            case 3: return of(d[0] * 17, d[1] * 17, d[2] * 17)
+            case 6: return of(d[0] * 16 + d[1], d[2] * 16 + d[3], d[4] * 16 + d[5])
             default: return nil
             }
         }
         if let i = s.firstIndex(of: "("), s.hasSuffix(")") {
-            let parts = s[s.index(after: i)...].dropLast().split { ", /".contains($0) }, n = parts.map { Self.numbers(String($0)).first ?? 0 }
+            guard s.hasPrefix("rgb") || s.hasPrefix("hsl") || s.hasPrefix("color(display-p3") || s.hasPrefix("color(srgb") else { return nil }
+            var parts = s[s.index(after: i)...].dropLast().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            if s.hasPrefix("color(") { parts = s.dropLast().split(separator: " ").dropFirst().map { String(Double($0).map { $0 * 255 } ?? 0) } }
+            let n = parts.map { Self.numbers($0).first ?? 0 }
             guard n.count >= 3 else { return nil }
             let a = n.count > 3 ? parts[3].hasSuffix("%") ? n[3] / 100 : n[3] : 1
             if s.hasPrefix("hsl") {
-                let h = n[0] / 60, sat = n[1] / 100, l = n[2] / 100
-                func part(_ k: CGFloat) -> CGFloat { let x = (k + h * 2).truncatingRemainder(dividingBy: 12); return 255 * (l - sat * min(l, 1 - l) * max(-1, min(x - 3, 9 - x, 1))) }
-                return of(part(0), part(8), part(4), a)
+                // The round has 255 parts for it, and not 360.
+                let h = n[0] * 360 / 255 / 60, sat = n[1] / 100, l = n[2] / 100
+                func tone(_ k: CGFloat) -> CGFloat { let x = (k + h * 2).truncatingRemainder(dividingBy: 12); return 255 * (l - sat * min(l, 1 - l) * max(-1, min(x - 3, 9 - x, 1))) }
+                return of(tone(0), tone(8), tone(4), a)
             }
             func part(_ i: Int) -> CGFloat { parts[i].hasSuffix("%") ? n[i] * 2.55 : n[i] }
-            return of(part(0), part(1), part(2), a)
+            return of(max(0, min(255, part(0))), max(0, min(255, part(1))), max(0, min(255, part(2))), a)
         }
         return names[s].map { of(CGFloat($0 >> 16), CGFloat($0 >> 8 & 255), CGFloat($0 & 255)) }
     }
-    private static let names: [String: UInt32] = [
-        "black": 0, "white": 0xFFFFFF, "red": 0xFF0000, "green": 0x008000, "blue": 0x0000FF, "yellow": 0xFFFF00, "orange": 0xFFA500, "purple": 0x800080, "gray": 0x808080, "grey": 0x808080, "silver": 0xC0C0C0, "maroon": 0x800000, "olive": 0x808000, "lime": 0x00FF00, "teal": 0x008080, "aqua": 0x00FFFF, "cyan": 0x00FFFF, "navy": 0x000080, "fuchsia": 0xFF00FF, "magenta": 0xFF00FF, "pink": 0xFFC0CB, "brown": 0xA52A2A, "gold": 0xFFD700, "indigo": 0x4B0082, "violet": 0xEE82EE, "coral": 0xFF7F50, "salmon": 0xFA8072, "tomato": 0xFF6347, "crimson": 0xDC143C, "khaki": 0xF0E68C, "beige": 0xF5F5DC, "ivory": 0xFFFFF0, "lavender": 0xE6E6FA, "turquoise": 0x40E0D0, "tan": 0xD2B48C, "plum": 0xDDA0DD, "orchid": 0xDA70D6, "chocolate": 0xD2691E, "sienna": 0xA0522D, "skyblue": 0x87CEEB, "steelblue": 0x4682B4, "royalblue": 0x4169E1, "dodgerblue": 0x1E90FF, "deepskyblue": 0x00BFFF, "lightblue": 0xADD8E6, "darkblue": 0x00008B, "mediumblue": 0x0000CD, "midnightblue": 0x191970, "slateblue": 0x6A5ACD, "slategray": 0x708090, "slategrey": 0x708090, "lightgray": 0xD3D3D3, "lightgrey": 0xD3D3D3, "darkgray": 0xA9A9A9, "darkgrey": 0xA9A9A9, "dimgray": 0x696969, "dimgrey": 0x696969, "gainsboro": 0xDCDCDC, "whitesmoke": 0xF5F5F5, "snow": 0xFFFAFA, "forestgreen": 0x228B22, "seagreen": 0x2E8B57, "limegreen": 0x32CD32, "lightgreen": 0x90EE90, "darkgreen": 0x006400, "springgreen": 0x00FF7F, "darkred": 0x8B0000, "firebrick": 0xB22222, "indianred": 0xCD5C5C, "orangered": 0xFF4500, "darkorange": 0xFF8C00, "hotpink": 0xFF69B4, "deeppink": 0xFF1493, "rebeccapurple": 0x663399,
-    ]
+    private static let names: [String: UInt32] = {
+        let all = "aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc bisque ffe4c4 black 000000 blanchedalmond ffebcd blue 0000ff blueviolet 8a2be2 brown a52a2a burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 chocolate d2691e coral ff7f50 cornflowerblue 6495ed cornsilk fff8dc crimson dc143c cyan 00ffff darkblue 00008b darkcyan 008b8b darkgoldenrod b8860b darkgray a9a9a9 darkgreen 006400 darkgrey a9a9a9 darkkhaki bdb76b darkmagenta 8b008b darkolivegreen 556b2f darkorange ff8c00 darkorchid 9932cc darkred 8b0000 darksalmon e9967a darkseagreen 8fbc8f darkslateblue 483d8b darkslategray 2f4f4f darkslategrey 2f4f4f darkturquoise 00ced1 darkviolet 9400d3 deeppink ff1493 deepskyblue 00bfff dimgray 696969 dimgrey 696969 dodgerblue 1e90ff firebrick b22222 floralwhite fffaf0 forestgreen 228b22 fuchsia ff00ff gainsboro dcdcdc ghostwhite f8f8ff gold ffd700 goldenrod daa520 gray 808080 green 008000 greenyellow adff2f grey 808080 honeydew f0fff0 hotpink ff69b4 indianred cd5c5c indigo 4b0082 ivory fffff0 khaki f0e68c lavender e6e6fa lavenderblush fff0f5 lawngreen 7cfc00 lemonchiffon fffacd lightblue add8e6 lightcoral f08080 lightcyan e0ffff lightgoldenrodyellow fafad2 lightgray d3d3d3 lightgreen 90ee90 lightgrey d3d3d3 lightpink ffb6c1 lightsalmon ffa07a lightseagreen 20b2aa lightskyblue 87cefa lightslategray 778899 lightslategrey 778899 lightsteelblue b0c4de lightyellow ffffe0 lime 00ff00 limegreen 32cd32 linen faf0e6 magenta ff00ff maroon 800000 mediumaquamarine 66cdaa mediumblue 0000cd mediumorchid ba55d3 mediumpurple 9370db mediumseagreen 3cb371 mediumslateblue 7b68ee mediumspringgreen 00fa9a mediumturquoise 48d1cc mediumvioletred c71585 midnightblue 191970 mintcream f5fffa mistyrose ffe4e1 moccasin ffe4b5 navajowhite ffdead navy 000080 oldlace fdf5e6 olive 808000 olivedrab 6b8e23 orange ffa500 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen 98fb98 paleturquoise afeeee palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9 peru cd853f pink ffc0cb plum dda0dd powderblue b0e0e6 purple 800080 rebeccapurple 663399 red ff0000 rosybrown bc8f8f royalblue 4169e1 saddlebrown 8b4513 salmon fa8072 sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d silver c0c0c0 skyblue 87ceeb slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa springgreen 00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347 turquoise 40e0d0 violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yellow ffff00 yellowgreen 9acd32".split(separator: " ")
+        return Dictionary(uniqueKeysWithValues: stride(from: 0, to: all.count, by: 2).map { (String(all[$0]), UInt32(all[$0 + 1], radix: 16)!) })
+    }()
 
     // MARK: Shapes
 
     private func draw(_ t: VectorTag, _ above: Look) {
-        guard !["defs", "clipPath", "mask", "symbol", "style", "title", "desc", "metadata", "linearGradient", "radialGradient", "pattern", "marker", "filter"].contains(t.name), depth < 64 else { return }
+        // What is in `switch` and in links isn't drawn; neither are markers and filters, `display` on a group, or the way two colours blend.
+        guard !["a", "switch", "defs", "clipPath", "mask", "symbol", "style", "title", "desc", "metadata", "linearGradient", "radialGradient", "pattern", "marker", "filter"].contains(t.name), depth < 64 else { return }
         depth += 1
         defer { depth -= 1 }
         var look = above
         let s = take(t, &look)
-        guard s["display"] != "none" else { return }
+        guard s["display"] != "none" || t.name == "g" else { return }
         let way = s["transform"].map(Self.transform) ?? .identity, opacity = s["opacity"].flatMap { Self.numbers($0).first.map { n in s["opacity"]!.hasSuffix("%") ? n / 100 : n } } ?? 1
         func target(_ n: String) -> VectorTag? { s[n].flatMap { v in v.hasPrefix("url(") ? ids[String(v.dropFirst(4).prefix { $0 != ")" }).trimmingCharacters(in: CharacterSet(charactersIn: "#'\" "))] : nil } }
-        if s["filter"] != nil, s["filter"] != "none" { unready("the filter of an SVG picture") as Void }
         list.save()
         defer { list.restore() }
         list.transform(way)
         let own = outline(t)
         if let c = target("clip-path") {
+            // Whatever rule it names, it is everything that its shapes go around.
             let p = CGMutablePath(), by = c.has["clipPathUnits"] == "objectBoundingBox", b = (own ?? box(t)).boundingBoxOfPath
-            var rule = CGPathFillRule.winding
-            gather(c, by ? CGAffineTransform(a: b.width, b: 0, c: 0, d: b.height, tx: b.minX, ty: b.minY) : .identity, p, &rule)
-            list.clip(.path(p), rule)
+            gather(c, by ? CGAffineTransform(a: b.width, b: 0, c: 0, d: b.height, tx: b.minX, ty: b.minY) : .identity, p)
+            list.clip(.path(p))
         }
         let mask = target("mask")
         if mask != nil { list.layer() }
         if opacity < 1 { list.layer(opacity: max(0, opacity)) }
         switch t.name {
-        case "g", "a", "switch": for k in t.kids { draw(k, look) }
+        case "g": for k in t.kids { draw(k, look) }
         case "svg":
-            let r = CGRect(x: measured(t.has["x"], room.width), y: measured(t.has["y"], room.height), width: t.has["width"].map { measured($0, room.width) } ?? room.width, height: t.has["height"].map { measured($0, room.height) } ?? room.height)
-            nested(t, r, look)
+            nested(t, Self.room(t, room), look)
         case "use":
             guard let id = t.has["href"] ?? t.has["xlink:href"], let o = ids[String(id.dropFirst())] else { break }
-            list.transform(CGAffineTransform(translationX: measured(t.has["x"], room.width), y: measured(t.has["y"], room.height)))
-            if o.name == "symbol" || o.name == "svg" { var l = look; take(o, &l); nested(o, CGRect(x: 0, y: 0, width: t.has["width"].map { measured($0, room.width) } ?? room.width, height: t.has["height"].map { measured($0, room.height) } ?? room.height), l) } else { draw(o, look) }
+            let r = Self.room(t, room)
+            list.transform(CGAffineTransform(translationX: r.minX, y: r.minY))
+            // A symbol fills its room whatever its own shape is, and may reach out of it.
+            if o.name == "symbol" || o.name == "svg" { var l = look; take(o, &l); nested(o, CGRect(origin: .zero, size: r.size), l, isSymbol: true) } else { draw(o, look) }
         case "image":
             guard let h = t.has["href"] ?? t.has["xlink:href"], h.hasPrefix("data:"), let comma = h.firstIndex(of: ","), let d = Data(base64Encoded: String(h[h.index(after: comma)...]), options: .ignoreUnknownCharacters), let i = UIImage(data: d)?.cgImage else { break }
-            let r = CGRect(x: measured(t.has["x"], room.width), y: measured(t.has["y"], room.height), width: t.has["width"].map { measured($0, room.width) } ?? CGFloat(i.width), height: t.has["height"].map { measured($0, room.height) } ?? CGFloat(i.height)), px = CGRect(x: 0, y: 0, width: CGFloat(i.width), height: CGFloat(i.height))
+            let r = Self.room(t, CGSize(width: i.width, height: i.height)), px = CGRect(x: 0, y: 0, width: CGFloat(i.width), height: CGFloat(i.height))
             list.clip(.rect(r))
-            list.image(i, to: px.applying(Self.fit(px, r, t.has["preserveAspectRatio"])))
-        case "text": unready("words in an SVG picture") as Void
+            list.image(i, to: px.applying(Self.fit(px, r, t.has["preserveAspectRatio"])), by: .mean)
+        case "text":
+            // All that is in it is one line, in the look of the whole and neither bold nor slanted, from the first of its places on.
+            func words(_ t: VectorTag) -> String { t.said.map { switch $0 { case .words(let s): s; case .tag(let k): words(k) } }.joined() }
+            let line = words(t).split { " \n\t\r".contains($0) }.joined(separator: " "), p = PlainWords.outline(line, font: look.font, size: look.size, spacing: look.spacing), w = p.boundingBoxOfPath.width
+            let x = Self.numbers(s["x"] ?? "").first ?? 0, y = Self.numbers(s["y"] ?? "").first ?? 0
+            guard let put = p.copy(using: [CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: x - (look.anchor == "middle" ? w / 2 : look.anchor == "end" ? w : 0), ty: y)]), look.shown else { break }
+            paint(put, look)
         default:
-            guard let own, look.shown else { break }
-            if let i = ink(look.fill, look.fillOpacity, own) { list.fill(.path(own), i, rule: look.rule) }
-            if look.line.width > 0, let i = ink(look.stroke, look.strokeOpacity, own) { list.stroke(.path(own), i, look.line) }
+            if let own, look.shown { paint(own, look) }
         }
         if opacity < 1 { list.restore() }
         if let mask {
-            // What a mask lets through is as much as it is light.
-            list.layer(blend: .destinationIn, filters: s["mask-type"] == "alpha" || mask.has["mask-type"] == "alpha" || mask.has["style"]?.contains("mask-type:alpha") == true || mask.has["style"]?.contains("mask-type: alpha") == true ? [] : [.luminance])
+            // What a mask lets through is as much as it is light, even where it says that its alpha counts.
+            list.layer(blend: .destinationIn, filters: [.luminance])
             var l = Look()
+            let was = isMask, outer = list, b = (own ?? box(t)).boundingBoxOfPath, m = CGAffineTransform(a: b.width, b: 0, c: 0, d: b.height, tx: b.minX, ty: b.minY)
+            isMask = true
             take(mask, &l)
+            var r = Self.room(mask, mask.has["maskUnits"] == "userSpaceOnUse" ? room : CGSize(width: 1.2, height: 1.2))
+            if mask.has["maskUnits"] != "userSpaceOnUse" { if mask.has["x"] == nil { r.origin.x = -0.1 }; if mask.has["y"] == nil { r.origin.y = -0.1 }; r = r.applying(m) }
+            // It is a picture with a px for each unit of the drawing, however large that is seen.
+            let whole = r.integral
+            list = DisplayList()
+            list.transform(CGAffineTransform(translationX: -whole.minX, y: -whole.minY))
+            list.clip(.rect(r))
+            if mask.has["maskContentUnits"] == "objectBoundingBox" { list.transform(m) }
             for k in mask.kids { draw(k, l) }
+            let drawn = list
+            (list, isMask) = (outer, was)
+            if whole.width >= 1, whole.height >= 1, whole.width * whole.height < 4e7 { list.image(CGImage(width: Int(whole.width), height: Int(whole.height), drawn: { drawn }), to: whole, by: .mean) }
             list.restore()
             list.restore()
         }
     }
-    private func nested(_ t: VectorTag, _ r: CGRect, _ l: Look) {
+    private func paint(_ p: CGPath, _ l: Look) {
+        fill(p, l.fill, l.fillOpacity, p, l.rule)
+        guard l.line.width > 0 else { return }
+        if case .shade(let id) = l.stroke, ids[id]?.name == "pattern" { fill(p.copy(strokingWithWidth: l.line.width, lineCap: l.line.cap, lineJoin: l.line.join, miterLimit: l.line.miter), l.stroke, l.strokeOpacity, p, .winding) }
+        else if let i = ink(l.stroke, l.strokeOpacity, { if case .shade = l.stroke { p.copy(strokingWithWidth: l.line.width, lineCap: l.line.cap, lineJoin: l.line.join, miterLimit: l.line.miter) } else { p } }()) { list.stroke(.path(p), i, l.line) }
+    }
+    private func fill(_ p: CGPath, _ f: Fill, _ opacity: CGFloat, _ of: CGPath, _ rule: CGPathFillRule) {
+        guard case .shade(let id) = f, let t = ids[id], t.name == "pattern" else { if let i = ink(f, opacity, of) { list.fill(.path(p), i, rule: rule) }; return }
+        guard depth < 16 else { return }
+        // One tile after the other, wherever the shape may reach. Their rows begin where the drawing does, and not where the shape does.
+        let b = of.boundingBoxOfPath, box = CGAffineTransform(a: b.width, b: 0, c: 0, d: b.height, tx: b.minX, ty: b.minY)
+        var r = Self.room(t, .zero)
+        if t.has["patternUnits"] != "userSpaceOnUse" { r = CGRect(x: r.minX * b.width, y: r.minY * b.height, width: r.width * b.width, height: r.height * b.height) }
+        guard r.width > 0, r.height > 0 else { return }
+        let way = t.has["patternTransform"].map(Self.transform) ?? .identity, all = p.boundingBoxOfPath.applying(way.inverted()), x0 = Int(((all.minX - r.minX) / r.width).rounded(.down)), y0 = Int(((all.minY - r.minY) / r.height).rounded(.down)), x1 = Int(((all.maxX - r.minX) / r.width).rounded(.up)), y1 = Int(((all.maxY - r.minY) / r.height).rounded(.up))
+        guard (x1 - x0) * (y1 - y0) < 100_000 else { unready("a pattern of an SVG picture with that many tiles") }
+        let tile = DisplayList(), outer = list, was = room
+        list = tile
+        list.clip(.rect(CGRect(origin: .zero, size: r.size)))
+        if let v = t.has["viewBox"].map(Self.numbers), v.count == 4, v[2] > 0, v[3] > 0 { let v = CGRect(x: v[0], y: v[1], width: v[2], height: v[3]); list.transform(Self.fit(v, CGRect(origin: .zero, size: r.size), t.has["preserveAspectRatio"])); room = v.size }
+        else if t.has["patternContentUnits"] == "objectBoundingBox" { list.transform(CGAffineTransform(scaleX: box.a, y: box.d)) }
+        var l = Look()
+        take(t, &l)
+        for k in t.kids { draw(k, l) }
+        (list, room) = (outer, was)
+        list.save()
+        list.clip(.path(p), rule)
+        if opacity < 1 { list.layer(opacity: opacity) }
+        list.transform(way)
+        for y in y0..<max(y0, y1) { for x in x0..<max(x0, x1) { list.save(); list.transform(CGAffineTransform(translationX: r.minX + CGFloat(x) * r.width, y: r.minY + CGFloat(y) * r.height)); list.append(tile); list.restore() } }
+        if opacity < 1 { list.restore() }
+        list.restore()
+    }
+    /// The room that something says it has.
+    private static func room(_ t: VectorTag, _ usual: CGSize) -> CGRect { CGRect(x: t.has["x"].map(length) ?? 0, y: t.has["y"].map(length) ?? 0, width: t.has["width"].map(length) ?? usual.width, height: t.has["height"].map(length) ?? usual.height) }
+    private func nested(_ t: VectorTag, _ r: CGRect, _ l: Look, isSymbol: Bool = false) {
         let was = room
         list.save()
-        list.clip(.rect(r))
-        if let b = t.has["viewBox"].map(Self.numbers), b.count == 4, b[2] > 0, b[3] > 0 { let b = CGRect(x: b[0], y: b[1], width: b[2], height: b[3]); list.transform(Self.fit(b, r, t.has["preserveAspectRatio"])); room = b.size } else { list.transform(CGAffineTransform(translationX: r.minX, y: r.minY)); room = r.size }
+        if !isSymbol { list.clip(.rect(r)) }
+        if let b = t.has["viewBox"].map(Self.numbers), b.count == 4, b[2] > 0, b[3] > 0 { let b = CGRect(x: b[0], y: b[1], width: b[2], height: b[3]); list.transform(Self.fit(b, r, isSymbol ? "none" : t.has["preserveAspectRatio"])); room = b.size } else { list.transform(CGAffineTransform(translationX: r.minX, y: r.minY)); room = r.size }
         for k in t.kids { draw(k, l) }
         list.restore()
         room = was
     }
     /// All the shapes under a tag as one
-    private func gather(_ t: VectorTag, _ m: CGAffineTransform, _ p: CGMutablePath, _ rule: inout CGPathFillRule) {
+    private func gather(_ t: VectorTag, _ m: CGAffineTransform, _ p: CGMutablePath) {
         for k in t.kids {
             let s = said(k), m = (s["transform"].map(Self.transform) ?? .identity).concatenating(m)
-            if (s["clip-rule"] ?? said(t)["clip-rule"]) == "evenodd" { rule = .evenOdd }
-            if let o = outline(k) { p.addPath(o, transform: m) } else if k.name == "use", let o = (k.has["href"] ?? k.has["xlink:href"]).flatMap({ ids[String($0.dropFirst())] }).flatMap(outline) { p.addPath(o, transform: CGAffineTransform(translationX: measured(k.has["x"], room.width), y: measured(k.has["y"], room.height)).concatenating(m)) } else { gather(k, m, p, &rule) }
+            if let o = outline(k) { p.addPath(o, transform: m) } else if k.name == "use", let o = (k.has["href"] ?? k.has["xlink:href"]).flatMap({ ids[String($0.dropFirst())] }).flatMap(outline) { p.addPath(o, transform: CGAffineTransform(translationX: k.has["x"].map(Self.length) ?? 0, y: k.has["y"].map(Self.length) ?? 0).concatenating(m)) } else { gather(k, m, p) }
         }
     }
-    private func box(_ t: VectorTag) -> CGPath { let p = CGMutablePath(); var r = CGPathFillRule.winding; gather(t, .identity, p, &r); return p }
+    private func box(_ t: VectorTag) -> CGPath { let p = CGMutablePath(); gather(t, .identity, p); return p }
     private func outline(_ t: VectorTag) -> CGPath? {
-        func x(_ n: String) -> CGFloat { measured(t.has[n], room.width) }
-        func y(_ n: String) -> CGFloat { measured(t.has[n], room.height) }
+        func x(_ n: String) -> CGFloat { t.has[n].map(Self.length) ?? 0 }
+        func y(_ n: String) -> CGFloat { x(n) }
         let p = CGMutablePath()
         switch t.name {
         case "path": Self.path(t.has["d"] ?? "", p)
@@ -278,13 +355,21 @@ nonisolated final class SVGReader {
         }
         return p
     }
+    /// The numbers of a colour of a gradient are those of sRGB, but they are taken for those of the generic space that came before it.
+    private static func generic(_ c: CGColor) -> CGColor {
+        guard let n = c.components, n.count == 4 else { return c }
+        let r = pow(n[0], 1.8), g = pow(n[1], 1.8), b = pow(n[2], 1.7)
+        func curve(_ v: CGFloat) -> CGFloat { v <= 0.0031308 ? max(0, v) * 12.92 : min(1, 1.055 * pow(v, 1 / 2.4) - 0.055) }
+        return CGColor(srgbRed: curve(r + 0.0018 * g + 0.0012 * b), green: curve(0.0194 * r + 0.9487 * g + 0.0319 * b), blue: curve(b), alpha: n[3])
+    }
+    /// In a mask only how light a colour is counts, as a picture in greys has it.
+    private func shade(_ c: CGColor) -> CGColor { isMask ? c.converted(to: CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!, intent: .defaultIntent, options: nil) ?? c : c }
     private func ink(_ f: Fill, _ opacity: CGFloat, _ p: CGPath) -> Ink? {
         switch f {
         case .none: return nil
-        case .color(let c): return .color(opacity == 1 ? c : c.copy(alpha: c.alpha * opacity)!)
+        case .color(let c): return .color(shade(opacity == 1 ? c : c.copy(alpha: c.alpha * opacity)!))
         case .shade(let id):
             guard let t = ids[id] else { return nil }
-            if t.name == "pattern" { unready("a pattern in an SVG picture") }
             // What one doesn't say, the one it names does.
             var chain = [t]
             while chain.count < 8, let h = chain.last!.has["href"] ?? chain.last!.has["xlink:href"], let o = ids[String(h.dropFirst())] { chain.append(o) }
@@ -293,13 +378,18 @@ nonisolated final class SVGReader {
             func at(_ n: String, _ usual: CGFloat, _ whole: CGFloat) -> CGFloat { guard let v = says(n) else { return own ? usual : usual * whole }; return v.hasSuffix("%") ? (Self.numbers(v).first ?? 0) / 100 * (own ? 1 : whole) : Self.numbers(v).first ?? 0 }
             var stops: [Ink.Stop] = [], last: CGFloat = 0
             for k in chain.first(where: { $0.kids.contains { $0.name == "stop" } })?.kids ?? [] where k.name == "stop" {
-                let s = said(k), c = Self.color(s["stop-color"] ?? "black", CGColor(gray: 0, alpha: 1)) ?? CGColor(gray: 0, alpha: 1), o = s["stop-opacity"].flatMap { Self.numbers($0).first } ?? 1
+                let s = said(k), c = Self.color(s["stop-color"] ?? "black", CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)) ?? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1), o = s["stop-opacity"].flatMap { Self.numbers($0).first } ?? 1
                 last = max(last, min(1, s["offset"].map { v in (Self.numbers(v).first ?? 0) / (v.hasSuffix("%") ? 100 : 1) } ?? 0))
                 stops.append((c.copy(alpha: c.alpha * o * opacity)!, last))
             }
             guard let first = stops.first else { return nil }
-            if stops.count == 1 { return .color(first.color) }
-            if let s = says("spreadMethod"), s != "pad" { unready("a gradient that repeats in an SVG picture") as Void }
+            if stops.count == 1 { return .color(shade(Self.generic(first.color))) }
+            // Between two colours it goes by their numbers in an older space, which this one is only told of in steps.
+            stops = stops.indices.flatMap { i -> [Ink.Stop] in
+                let a = stops[i]
+                guard i + 1 < stops.count, stops[i + 1].at > a.at, stops[i + 1].color != a.color, let p = a.color.components, let q = stops[i + 1].color.components else { return [(shade(Self.generic(a.color)), a.at)] }
+                return (0..<16).map { k in let t = CGFloat(k) / 16; return (shade(Self.generic(CGColor(srgbRed: p[0] + (q[0] - p[0]) * t, green: p[1] + (q[1] - p[1]) * t, blue: p[2] + (q[2] - p[2]) * t, alpha: p[3] + (q[3] - p[3]) * t))), a.at + (stops[i + 1].at - a.at) * t) }
+            }
             guard !own || b.width > 0 && b.height > 0 else { return .color(stops.last!.color) }
             let m = (says("gradientTransform").map(Self.transform) ?? .identity).concatenating(own ? CGAffineTransform(a: b.width, b: 0, c: 0, d: b.height, tx: b.minX, ty: b.minY) : .identity)
             if t.name == "linearGradient" { return .linear(stops, CGPoint(x: at("x1", 0, room.width), y: at("y1", 0, room.height)), CGPoint(x: at("x2", 1, room.width), y: at("y2", 0, room.height)), m) }
@@ -351,33 +441,39 @@ nonisolated final class SVGReader {
         return out
     }
     static func path(_ d: String, _ p: CGMutablePath) {
-        var r = Numbers(d), now = CGPoint.zero, start = CGPoint.zero, bend: CGPoint?, letter: UInt8 = 0, drawn = false
+        let whole = CGMutablePath()
+        if read(d, whole) { p.addPath(whole) }
+    }
+    /// A path that isn't said to its end isn't drawn at all.
+    private static func read(_ d: String, _ p: CGMutablePath) -> Bool {
+        var r = Numbers(d), now = CGPoint.zero, start = CGPoint.zero, bend: CGPoint?, square: CGPoint?, letter: UInt8 = 0, drawn = false
         while true {
             r.skip()
-            guard r.at < r.s.count else { return }
+            guard r.at < r.s.count else { return true }
             let c = r.s[r.at], isLetter = (c | 32) >= 97 && (c | 32) <= 122
-            if isLetter { letter = c; r.at += 1 } else if letter == 0 || letter | 32 == 122 { return }
+            if isLetter { letter = c; r.at += 1 } else if letter == 0 || letter | 32 == 122 { return false }
             let near = letter & 32 != 0, from = near ? now : .zero
             func point() -> CGPoint? { guard let x = r.next(), let y = r.next() else { return nil }; return CGPoint(x: from.x + x, y: from.y + y) }
             // After `Z` without `M` it goes on from where it began.
             if !drawn, letter | 32 != 109 { p.move(to: now); drawn = true }
-            let was = bend
-            bend = nil
+            // Each kind of curve goes on smoothly only from its own kind.
+            let was = bend, wasSquare = square
+            (bend, square) = (nil, nil)
             switch letter | 32 {
-            case 109: guard let q = point() else { return }; p.move(to: q); (now, start, drawn) = (q, q, true); letter = near ? 108 : 76
-            case 108: guard let q = point() else { return }; p.addLine(to: q); now = q
-            case 104: guard let x = r.next() else { return }; now.x = from.x + x; p.addLine(to: now)
-            case 118: guard let y = r.next() else { return }; now.y = from.y + y; p.addLine(to: now)
-            case 99: guard let a = point(), let b = point(), let q = point() else { return }; p.addCurve(to: q, control1: a, control2: b); (now, bend) = (q, b)
-            case 115: guard let b = point(), let q = point() else { return }; let a = was.map { CGPoint(x: 2 * now.x - $0.x, y: 2 * now.y - $0.y) } ?? now; p.addCurve(to: q, control1: a, control2: b); (now, bend) = (q, b)
-            case 113: guard let a = point(), let q = point() else { return }; p.addQuadCurve(to: q, control: a); (now, bend) = (q, a)
-            case 116: guard let q = point() else { return }; let a = was.map { CGPoint(x: 2 * now.x - $0.x, y: 2 * now.y - $0.y) } ?? now; p.addQuadCurve(to: q, control: a); (now, bend) = (q, a)
+            case 109: guard let q = point() else { return false }; p.move(to: q); (now, start, drawn) = (q, q, true); letter = near ? 108 : 76
+            case 108: guard let q = point() else { return false }; p.addLine(to: q); now = q
+            case 104: guard let x = r.next() else { return false }; now.x = from.x + x; p.addLine(to: now)
+            case 118: guard let y = r.next() else { return false }; now.y = from.y + y; p.addLine(to: now)
+            case 99: guard let a = point(), let b = point(), let q = point() else { return false }; p.addCurve(to: q, control1: a, control2: b); (now, bend) = (q, b)
+            case 115: guard let b = point(), let q = point() else { return false }; let a = was.map { CGPoint(x: 2 * now.x - $0.x, y: 2 * now.y - $0.y) } ?? now; p.addCurve(to: q, control1: a, control2: b); (now, bend) = (q, b)
+            case 113: guard let a = point(), let q = point() else { return false }; p.addQuadCurve(to: q, control: a); (now, square) = (q, a)
+            case 116: guard let q = point() else { return false }; let a = wasSquare.map { CGPoint(x: 2 * now.x - $0.x, y: 2 * now.y - $0.y) } ?? now; p.addQuadCurve(to: q, control: a); (now, square) = (q, a)
             case 97:
-                guard let a = r.next(), let b = r.next(), let turn = r.next(), let large = r.flag(), let sweep = r.flag(), let q = point() else { return }
+                guard let a = r.next(), let b = r.next(), let turn = r.next(), let large = r.flag(), let sweep = r.flag(), let q = point() else { return false }
                 arc(p, now, q, abs(a), abs(b), turn * .pi / 180, large == 1, sweep == 1)
                 now = q
             case 122: p.closeSubpath(); (now, drawn) = (start, false)
-            default: return
+            default: return false
             }
         }
     }

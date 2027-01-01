@@ -22,6 +22,7 @@ final class LaidLine: @unchecked Sendable {
         while at < stop {
             var r = NSRange()
             _ = text.attributes(at: at, effectiveRange: &r)
+            while NSMaxRange(r) < stop, text.attribute(.tightened, at: NSMaxRange(r) - 1, effectiveRange: nil) != nil, text.attribute(.tightened, at: NSMaxRange(r), effectiveRange: nil) != nil { r.length += 1 }
             let end = min(stop, max(at + 1, NSMaxRange(r)))
             runs.append((at..<end, (at..<end).filter { $0 == at || lines.advances[$0] != 0 && units[$0] & 0xFC00 != 0xDC00 }))
             at = end
@@ -136,9 +137,9 @@ extension TextBox {
         let e = env, (text, all) = drawn(proposal), width = spot.width
         let lines = all.aligned(width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0, room: proposal.width)
         return Text.Layout(lines: lines.lines.enumerated().map { n, line in
-            let k = max(1, e.displayScale), at = CGPoint(x: line.x, y: (line.baseline * k).rounded() / k)
+            let k = max(1, e.displayScale), at = CGPoint(x: line.x, y: (lines.lines[0].baseline * k).rounded() / k + line.baseline - lines.lines[0].baseline)
             if n == lines.lines.count - 1, lines.truncated {
-                let mode: NSLineBreakMode = e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, (cut, one) = text.ending(lines, line, mode, cutRoom(width), e.words, fills: true)
+                let (cut, one) = text.ending(lines, line, e.words)
                 if let own = one.lines.first { return Text.Layout.Line(of: LaidLine(cut, one, own, at: at, e.words, e, spot.size)) }
             }
             return Text.Layout.Line(of: LaidLine(text, lines, line, at: at, e.words, e, spot.size))

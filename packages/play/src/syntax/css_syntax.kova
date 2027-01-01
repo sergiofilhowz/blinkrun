@@ -3,6 +3,7 @@
 // `:not()`, `:is()`, `:where()`, `:has()`, whose arguments may hold its own.
 
 import std
+import text::plain
 
 pub enum PseudoClass implements std::Equality {
     Not,
@@ -293,7 +294,7 @@ fn (r: mut CssReader)->read_pseudo(css: mut String, calls: mut List<PseudoCall>)
     if kind != CssToken.Ident && kind != CssToken.Function {
         return r.unexpected_token()
     }
-    let name: String = lower_case(r.tokens[r.at].value)
+    let name: String = plain::lower_case(r.tokens[r.at].value)
     let class: ?PseudoClass = own_pseudo_class(name)
     if class == null {
         css->push(58)

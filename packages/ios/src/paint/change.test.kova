@@ -174,6 +174,57 @@ test "only what changes is painted again" (io: std::Io) {
     testing::expect(rows > 300 && rows < 500)
 }
 
+test "what a pane makes of its ground stays as long as the ground does" (io: std::Io) {
+    var easel: Easel!std::IoError = Easel.open([], "", io)
+    if easel.error != null {
+        panic("no easel")
+    }
+    var spare: ?gfx::Surface = null
+    var now: gfx::Surface = gfx::Surface.new(200, 800)
+    for turn in 0..<14 {
+        var look: Look = Look.plain()
+        // On the pane there is another box each time, below it twice, and once nothing for a while.
+        look.upon = 10.0 + f32(turn % 5) * 6.0
+        if turn >= 5 {
+            look.below = 24.0
+        }
+        if turn >= 9 {
+            look.below = 31.0
+        }
+        if turn == 7 {
+            easel->rest()
+        }
+        let parts: List<Part>!ListError = easel->paint_next(look.list(), mut spare, io)
+        if parts.error != null {
+            panic("not painted")
+        }
+        for p in parts {
+            let at: usize = usize(p.top) * usize(now.width)
+            let px: []u32 = p.pixels()
+            now.pixels[at..<(at + px.len())] = px
+        }
+        // By somebody who never saw it
+        var other: Easel!std::IoError = Easel.open([], "", io)
+        if other.error != null {
+            panic("no easel")
+        }
+        let wanted: gfx::Surface!ListError = other->paint(look.list(), io)
+        testing::expect(wanted.error == null && is_near(wanted.pixels, now.pixels))
+    }
+}
+
+// No channel is further away than an edge that is cut off somewhere else
+fn is_near(a: []u32, b: []u32) bool {
+    for i, p in a {
+        for shift in [_]u32([0, 8, 16]) {
+            if math::abs(i32((p >> shift) & 255) - i32((b[i] >> shift) & 255)) > 2 {
+                return false
+            }
+        }
+    }
+    return a.len() == b.len()
+}
+
 test "what shows the ground is painted again when that changes" (io: std::Io) {
     for turned in [_]bool([false, true]) {
         var before: Look = Look.plain()

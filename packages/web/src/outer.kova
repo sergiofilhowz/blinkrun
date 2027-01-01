@@ -108,6 +108,10 @@ pub struct TabOptions {
     // The page is in a web view of an app, where it meets WebKit's ways and no Chromium's. Who
     // shows it is asked before every navigation, see given.kova.
     pub in_app: bool = false,
+    // Scripts open windows only for a user who has just done something.
+    pub blocks_popups: bool = false,
+    // No letters are smaller than this.
+    pub least_font: f64 = 0,
     // What is in `window.webkit.messageHandlers`.
     pub app_handlers: List<AppHandler> = List<AppHandler>.new(),
     // The worlds that its scripts have run in so far.
@@ -182,6 +186,8 @@ pub struct FetchRequest {
     pub by_history: bool = false,
     // Of a navigation.
     pub cause: NavigationCause = NavigationCause.Other,
+    // For a window that isn't there yet.
+    pub new_window: bool = false,
 }
 
 // What a page wants done outside; `page.io` holds them until the loop takes them.
@@ -364,6 +370,12 @@ pub enum PageEvent {
         node: u32,
         multiple: bool,
     },
+    // In an app: something of the phone's own has to show what there is to choose, which ends with
+    // `tab->choose`, `tab->fill`, `tab->set_files` or `tab->close_choice`.
+    Choosing {
+        frame: u32,
+        node: u32,
+    },
     // A call of an exposed function, answered with `tab->answer(frame, call, …)`.
     Called {
         frame: u32,
@@ -391,6 +403,17 @@ pub enum PageEvent {
     },
     // `window.close()`.
     Closed,
+}
+
+// A window that a page is about to open.
+pub struct WindowWish {
+    pub frame: u32,
+    // The number of its tab.
+    pub tab: u32,
+    // "" for none.
+    pub url: String,
+    pub features: String,
+    pub cause: NavigationCause,
 }
 
 pub enum DialogKind implements std::Equality {

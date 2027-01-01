@@ -1,10 +1,12 @@
+import aria
 import dom
 import dom::names
-import play::aria
 import play::pattern
+import play::roles
 import play::syntax
 import std::math
 import std::mem
+import text::plain
 import web
 
 // A selector run against a document: Playwright's `querySelectorAll` of the injected script.
@@ -19,7 +21,7 @@ enum Plan {
         matcher: TextMatcher,
     },
     Role {
-        query: aria::RoleQuery,
+        query: roles::RoleQuery,
     },
     // `internal:attr=[placeholder="…"i]`, `id=…`
     Attribute {
@@ -148,7 +150,7 @@ fn plan_attribute(source: String, atoms: mut dom::Atoms) Plan!syntax::SelectorEr
             message: "Error: Error while parsing selector `${source}`: ${value.error.message}",
         }
     }
-    return Plan.Attribute{ name: atoms->intern(syntax::lower_case(it.name)), value: own value }
+    return Plan.Attribute{ name: atoms->intern(plain::lower_case(it.name)), value: own value }
 }
 
 fn plan_index(source: String) Plan {
@@ -185,7 +187,7 @@ fn plan_part(part: syntax::Part, atoms: mut dom::Atoms) Plan!syntax::SelectorErr
             return Plan.Text{ matcher: try TextMatcher.parse(part.source, true) }
         }
         syntax::Engine.Role, syntax::Engine.InternalRole => {
-            let query: aria::RoleQuery!syntax::SelectorError = aria::RoleQuery.parse(
+            let query: roles::RoleQuery!syntax::SelectorError = roles::RoleQuery.parse(
                 part.source,
                 part.engine == syntax::Engine.InternalRole,
             )
@@ -409,7 +411,7 @@ fn (e: mut Engine)->run_part(look: web::Look, part: syntax::Part, plan: Plan, ro
         Plan.Xpath => return plan.path.elements(d, root)
         Plan.Role => {
             for node in elements_below(d, root, true) {
-                if e.aria->fits(look, node, plan.query) {
+                if plan.query.fits(mut e.aria, look, node) {
                     out->push(node)
                 }
             }
@@ -541,7 +543,7 @@ fn (e: mut Engine)->label_fits(look: web::Look, node: u32, m: TextMatcher, finds
         return false
     }
     let written: ?String = d.attribute(node, names::ARIA_LABEL)
-    if written != null && syntax::trim_text(written) != "" {
+    if written != null && plain::trim_text(written) != "" {
         return m.fits_text(written)
     }
     for label in e.aria->labels_of(look, node) {

@@ -61,7 +61,9 @@ extension Box {
             guard let side = b.side, side.aside.to > 0 else {
                 let all = b.own.spoken()
                 for case let v as Voiced in all where v.more?.fillsRow == true { v.more!.frame = seen(whole(b.frame)) }
-                return cell(all, b.frame, chosen: b.isChosen)
+                let out = cell(all, b.frame, chosen: b.isChosen)
+                if let c = b.circle, let v = out.first as? Voiced { v.more!.inside?.append(piece(.image, b.isChosen ? "selected" : "Circle", name: b.isChosen ? "checkmark.circle.fill" : "circle", at: seen(CGRect(x: c.x - 12.833, y: c.y - 13, width: 25.667, height: 25.667)))) }
+                return out
             }
             // It is where it was moved to, and the buttons at its side are in it.
             let by = side.right ? -side.aside.to : side.aside.to, inside = b.own.spoken()
@@ -96,7 +98,7 @@ extension ScreenBox {
         all.append(piece(.other, in: content, byPlace: true))
         all.append(piece(.toolbar, "Toolbar", name: "Toolbar", at: whole, in: low))
         // An old `NavigationView` and a view with columns are another controller around this one, with a row of its own, and who is pushed is in a third.
-        let more = env.told("oldStack") == false || isColumn ? hasBack ? 2 : 1 : 0
+        let more = (isColumn ? 1 : env.told("oldStack") == false ? hasBack ? 2 : 1 : 0) + (env.told["inspected"] == nil ? 0 : 1)
         return (0..<more).reduce([piece(.other, in: all)]) { inner, _ in [piece(.other, in: inner + [piece(.toolbar, "Toolbar", name: "Toolbar", at: whole)])] }
     }
 }
@@ -104,8 +106,8 @@ extension PressBox {
     /// One with a round border is as large as the circle in its room.
     private var circle: CGRect? {
         guard let n = node, (n.env.told("buttonBorderShape") as ButtonBorderShape?)?.own == 3, n.env.told["buttonStyle"] != nil else { return nil }
-        let d = min(frame.width, frame.height)
-        return seen(CGRect(x: frame.midX - d / 2, y: frame.midY - d / 2, width: d, height: d))
+        let r = whole(frame), d = min(r.width, r.height)
+        return seen(CGRect(x: r.midX - d / 2, y: r.midY - d / 2, width: d, height: d))
     }
     /// What is in a button: nothing, where that is one thing with a name that the button has as well.
     func pressing(_ inside: [NSObject]) -> AskedPart {
@@ -230,11 +232,13 @@ extension Marked {
             return [voice { $0.accessibilityLabel = words(values[0]); $0.accessibilityValue = UIColor(values[1] as! Color).accessibilityName; $0.more = AskedPart(.button) }] + all
         case "sign":
             let n = values[0] as! String, inRow = node?.inList == true && env.told["inHead"] == nil
+            let k = ["chevron.forward", "collapsed", "expanded"].contains(n) ? frame.height / 14 : 1
+            func part(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: frame.minX + x * k, y: frame.minY + y * k, width: w * k, height: h * k) }
             let at = switch n {
-            case "chevron.forward": CGRect(x: frame.minX + 0.333, y: frame.minY + 1, width: 7, height: 12)
-            case "collapsed" where inRow, "expanded" where inRow: CGRect(x: frame.minX - 0.667, y: frame.minY, width: 10.333, height: 14)
-            case "collapsed": CGRect(x: frame.minX + 2, y: frame.minY + 1, width: 7, height: 12)
-            case "expanded": CGRect(x: frame.minX - 1.5, y: frame.minY + 4.667, width: 12, height: 7)
+            case "chevron.forward": part(0.333, 1, 7, 12)
+            case "collapsed" where inRow, "expanded" where inRow: CGRect(x: frame.minX - 0.667, y: frame.minY, width: frame.width + 0.667, height: frame.height)
+            case "collapsed": part(2, 1, 7, 12)
+            case "expanded": part(-1.5, 4.667, 12, 7)
             default: frame
             }
             let picture = piece(.image, name: n, at: at)

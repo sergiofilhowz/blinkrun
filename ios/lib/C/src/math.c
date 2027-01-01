@@ -43,7 +43,10 @@ ONE(asinh, ask(13, x, 0))
 ONE(acosh, ask(14, x, 0))
 ONE(atanh, ask(15, x, 0))
 ONE(exp2, ask(16, x, 0))
-ONE(__exp10, ask(0, 10, x))
+ONE(__exp10, ask(33, x, 0))
+ONE(__sinpi, ask(30, x, 0))
+ONE(__cospi, ask(31, x, 0))
+ONE(__tanpi, ask(32, x, 0))
 ONE(expm1, ask(17, x, 0))
 ONE(log2, ask(18, x, 0))
 ONE(log10, ask(19, x, 0))
@@ -61,6 +64,16 @@ ONE(lgamma, (signgam = sign_of_gamma(x), ask(29, x, 0)))
 double lgamma_r(double x, int *sign) { *sign = sign_of_gamma(x); return ask(29, x, 0); }
 float lgammaf_r(float x, int *sign) { return (float)lgamma_r(x, sign); }
 long double lgammal_r(long double x, int *sign) { return lgamma_r(x, sign); }
+struct __float2 __sincosf_stret(float x) { return (struct __float2){(float)sin(x), (float)cos(x)}; }
+struct __double2 __sincos_stret(double x) { return (struct __double2){sin(x), cos(x)}; }
+struct __float2 __sincospif_stret(float x) { return (struct __float2){(float)__sinpi(x), (float)__cospi(x)}; }
+struct __double2 __sincospi_stret(double x) { return (struct __double2){__sinpi(x), __cospi(x)}; }
+double jn(int n, double x) { return ask(34, n, x); }
+double yn(int n, double x) { return ask(35, n, x); }
+double j0(double x) { return jn(0, x); }
+double j1(double x) { return jn(1, x); }
+double y0(double x) { return yn(0, x); }
+double y1(double x) { return yn(1, x); }
 TWO(hypot, ask(22, x, y))
 TWO(fmod, ask(23, x, y))
 TWO(remainder, ask(24, x, y))

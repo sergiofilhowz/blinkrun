@@ -1,0 +1,183 @@
+import text::unicode
+import text::utf16
+
+// Strings as JavaScript's own functions treat them, over UTF-8: white space and case. Playwright's
+// selectors and the names of elements are defined by those functions.
+
+// The length in bytes of the white space character at `at`, as `\s` and `trim` know it, else 0.
+pub fn space_length(bytes: []u8, at: usize) usize {
+    let b: u8 = bytes[at]
+    if b < 0x80 {
+        if b == 32 || (b >= 9 && b <= 13) {
+            return 1
+        }
+        return 0
+    }
+    if b == 0xC2 {
+        if at + 1 < bytes.len() && bytes[at + 1] == 0xA0 {
+            return 2
+        }
+        return 0
+    }
+    if b < 0xE1 || b > 0xEF || at + 2 >= bytes.len() {
+        return 0
+    }
+    let code: u32 = (
+        ((u32(b) & 15) << 12) | ((u32(bytes[at + 1]) & 63) << 6) | (u32(bytes[at + 2]) & 63)
+    )
+    match code {
+        0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF => return 3
+        _ => {}
+    }
+    if code >= 0x2000 && code <= 0x200A {
+        return 3
+    }
+    return 0
+}
+
+// U+00AD and U+200B, which Playwright takes out of every text before it compares: their length,
+// else 0.
+pub fn invisible_length(bytes: []u8, at: usize) usize {
+    let b: u8 = bytes[at]
+    if b == 0xC2 && at + 1 < bytes.len() && bytes[at + 1] == 0xAD {
+        return 2
+    }
+    if b == 0xE2 && at + 2 < bytes.len() && bytes[at + 1] == 0x80 && bytes[at + 2] == 0x8B {
+        return 3
+    }
+    return 0
+}
+
+// Where the white space that ends at `end` begins.
+fn space_start(bytes: []u8, end: usize) usize {
+    var at: usize = end
+    for at > 0 {
+        var from: usize = at - 1
+        for from > 0 && at - from < 3 && (bytes[from] & 0xC0) == 0x80 {
+            from -= 1
+        }
+        if from + space_length(bytes, from) != at {
+            return at
+        }
+        at = from
+    }
+    return at
+}
+
+// `String.prototype.trim`.
+pub fn trim_text(s: String) String in s {
+    let bytes: []u8 = s.bytes()
+    var from: usize = 0
+    for from < bytes.len() {
+        let n: usize = space_length(bytes, from)
+        if n == 0 {
+            break
+        }
+        from += n
+    }
+    let end: usize = space_start(bytes, bytes.len())
+    if from >= end {
+        return s[0..<0]
+    }
+    return s[from..<end]
+}
+
+// Playwright's `normalizeWhiteSpace`: no invisible characters, trimmed, every run of white space
+// one space.
+pub fn fold_spaces(s: String) String {
+    var out: String = ""
+    append_folded(mut out, s)
+    return out
+}
+
+// Appends `s` folded. Nothing goes before the first character that isn't white space nor after the
+// last one.
+pub fn append_folded(out: mut String, s: String) {
+    let bytes: []u8 = s.bytes()
+    let begin: usize = out.len()
+    var pending: bool = false
+    var i: usize = 0
+    // From where on the text goes over as it is.
+    var kept: usize = 0
+    for i < bytes.len() {
+        let b: u8 = bytes[i]
+        if b > 32 && b < 0x80 {
+            if pending {
+                if out.len() > begin {
+                    out->push(32)
+                }
+                pending = false
+                kept = i
+            }
+            i += 1
+            continue
+        }
+        let space: usize = space_length(bytes, i)
+        let hidden: usize = invisible_length(bytes, i)
+        if space == 0 && hidden == 0 {
+            if pending {
+                if out.len() > begin {
+                    out->push(32)
+                }
+                pending = false
+                kept = i
+            }
+            i += 1
+            continue
+        }
+        if !pending && kept < i {
+            out->append(s[kept..<i])
+        }
+        kept = i + space + hidden
+        if space > 0 {
+            pending = true
+        }
+        i += space + hidden
+    }
+    if !pending && kept < bytes.len() {
+        out->append(s[kept..])
+    }
+}
+
+pub fn has_capital(s: String) bool {
+    for b in s.bytes() {
+        if (b >= 65 && b <= 90) || b >= 0x80 {
+            return true
+        }
+    }
+    return false
+}
+
+// `String.prototype.toLowerCase`.
+pub fn lower_case(s: String) String {
+    if utf16::is_ascii(s.bytes()) {
+        var out: String = ""
+        out->reserve(s.len())
+        for b in s.bytes() {
+            if b >= 65 && b <= 90 {
+                out->push(b + 32)
+            } else {
+                out->push(b)
+            }
+        }
+        return out
+    }
+    return unicode::lower_text(s, unicode::CaseRules.of(""))
+}
+
+// `String.prototype.toUpperCase`.
+pub fn upper_case(s: String) String {
+    if utf16::is_ascii(s.bytes()) {
+        var out: String = ""
+        out->reserve(s.len())
+        for b in s.bytes() {
+            if b >= 97 && b <= 122 {
+                out->push(b - 32)
+            } else {
+                out->push(b)
+            }
+        }
+        return out
+    }
+    return unicode::upper_text(s, unicode::CaseRules.of(""))
+}

@@ -36,6 +36,31 @@ fn distance(a: gfx::Surface, b: gfx::Surface) u32 {
     return most
 }
 
+// The box of the px that are further apart than this
+fn where(a: gfx::Surface, b: gfx::Surface, least: u32) String {
+    var left: u32 = a.width
+    var right: u32 = 0
+    var top: u32 = a.height
+    var bottom: u32 = 0
+    for y in 0..<a.height {
+        for x in 0..<a.width {
+            let p: u32 = a.pixel(x, y)
+            let q: u32 = b.pixel(x, y)
+            for shift in [_]u32([0, 8, 16]) {
+                let one: u32 = (p >> shift) & 255
+                let other: u32 = (q >> shift) & 255
+                if math::max(one, other) - math::min(one, other) > least {
+                    left = math::min(left, x)
+                    right = math::max(right, x + 1)
+                    top = math::min(top, y)
+                    bottom = math::max(bottom, y + 1)
+                }
+            }
+        }
+    }
+    return "x ${left} to ${right}, y ${top} to ${bottom}"
+}
+
 fn main(args: []String, io: std::Io) u8!std::IoError {
     if args.len() < 2 {
         stderr::print("usage: bench FOLDER [check]\n", io)
@@ -49,6 +74,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var rows: u64 = 0
     var all: u64 = 0
     var farthest: u32 = 0
+    var place = ""
     // Another as soon as one px of one picture is
     var sum: u64 = 1
     var spare: ?gfx::Surface = null
@@ -109,7 +135,14 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
                 stderr::print("${one.name}: ${whole.error}\n", io)
                 return 1
             }
-            farthest = math::max(farthest, distance(now, whole))
+            let far: u32 = distance(now, whole)
+            if far > farthest {
+                farthest = far
+                place = "${one.name}, ${where(now, whole, far / 2)}"
+                for p in parts {
+                    place->append(", painted ${p.top} to ${p.top + p.height}")
+                }
+            }
             for px in now.pixels {
                 sum = (sum ^ u64(px)) *% 0x9E3779B97F4A7C15
             }
@@ -130,6 +163,9 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     )
     if checks {
         try stdout::print("at most ${farthest} of 255 beside the whole picture, sum ${sum}\n", io)
+        if farthest > 0 {
+            try stdout::print("the farthest in ${place}\n", io)
+        }
     }
     return 0
 }

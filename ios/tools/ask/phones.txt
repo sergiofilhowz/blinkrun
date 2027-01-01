@@ -1,3 +1,4 @@
 # Our simulators on the Mac mini: a letter, its number, whether it works for all or only on trial (for questions that say `// phone: B`), its name.
 # round.py touches no other, and these only if number, name, model and runtime are as here.
 A D5BABC67-9F52-463A-A48A-803E9C8B8C1C works claude-blinkrun-ask iPhone 17
+B D4F0F897-7E1A-4731-B6B5-08E93F938861 works claude-blinkrun-ask iPhone 17 B

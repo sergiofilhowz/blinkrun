@@ -409,9 +409,8 @@ fn multiply_coverage(row: mut []u8, by: []u8) {
     }
 }
 
-// Starts a layer that covers `bounds` (all of the clip when null) and ends with the matching
-// `restore`.
-pub fn (p: mut Painter)->begin_layer(bounds: ?raster::Rect, options: own LayerOptions) {
+// The px that a layer has, which covers `bounds`.
+fn (p: Painter).layer_region(bounds: ?raster::Rect, options: LayerOptions) raster::Region {
     // What a filter draws from may lie outside of the clip.
     let reach: i32 = reach_of(options.filters, p.state.matrix)
     var region: raster::Region = p.state.region.outset(reach)
@@ -428,8 +427,26 @@ pub fn (p: mut Painter)->begin_layer(bounds: ?raster::Rect, options: own LayerOp
         region = room.outset(f32(reach), f32(reach)).region(region)
     }
     if region.is_empty() {
-        region = raster::Region{ left: 0, top: 0, right: 0, bottom: 0 }
+        return raster::Region{ left: 0, top: 0, right: 0, bottom: 0 }
     }
+    return region
+}
+
+// The px of `region` that are inside of the box where a layer is mirrored.
+fn (p: Painter).mirror_in(box: raster::Rect, region: raster::Region) raster::Region {
+    let b: raster::Rect = box.mapped(p.state.matrix)
+    return raster::Rect{
+        left: math::round(b.left),
+        top: math::round(b.top),
+        right: math::round(b.right),
+        bottom: math::round(b.bottom),
+    }.region(region)
+}
+
+// Starts a layer that covers `bounds` (all of the clip when null) and ends with the matching
+// `restore`.
+pub fn (p: mut Painter)->begin_layer(bounds: ?raster::Rect, options: own LayerOptions) {
+    let region: raster::Region = p.layer_region(bounds, options)
     let content: ?raster::Region
     if bounds != null {
         content = layer_with(options.filters, bounds, p.state.matrix)
@@ -467,13 +484,7 @@ pub fn (p: mut Painter)->begin_layer(bounds: ?raster::Rect, options: own LayerOp
     var mirror = raster::Region{ left: 0, top: 0, right: 0, bottom: 0 }
     let box: ?raster::Rect = options.mirror
     if box != null {
-        let b: raster::Rect = box.mapped(p.state.matrix)
-        mirror = raster::Rect{
-            left: math::round(b.left),
-            top: math::round(b.top),
-            right: math::round(b.right),
-            bottom: math::round(b.bottom),
-        }.region(region)
+        mirror = p.mirror_in(box, region)
         if options.keep_below || options.see_below {
             mirror = mirror.intersect(p.area)
         }

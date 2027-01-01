@@ -110,7 +110,13 @@ fn (s: mut Screen)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io
 
 fn (s: mut Screen)->tell_web(bytes: []u8, cpu: std::Cpu) List<u8> {
     if s.web == null {
-        s.web = webview::Door.open(List<String>.from(FONT_FOLDERS), s.font, s.is_offline)
+        let fonts = webview::Typefaces{
+            folders: List<String>.from(FONT_FOLDERS),
+            given: s.font.clone(),
+            sans: paint::own_font(paint::SANS),
+            mono: paint::own_font(paint::MONO),
+        }
+        s.web = webview::Door.open(own fonts, s.is_offline)
     }
     s.web.tell(bytes, cpu)
     return List<u8>.from(i32.to_little_endian(s.web.bell()))
@@ -184,6 +190,9 @@ fn (s: mut Screen)->take_spares(io: std::Io) {
 fn (s: mut Screen)->rest(io: std::Io) {
     s->take_spares(io)
     s.spare = null
+    if s.easel != null {
+        s.easel->rest()
+    }
 }
 
 fn address_at(bytes: []u8, at: usize) u64 {

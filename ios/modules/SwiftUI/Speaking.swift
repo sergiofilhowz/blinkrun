@@ -89,8 +89,10 @@ extension Box {
             let cover = Asked.isOn && env.isBlank ? t.blank(t.string).measured(width: t.frame.width, atMost: 0, font: env.words).wide : 0
             return words.isEmpty ? [] : [voice {
                 $0.accessibilityLabel = t.text.spoken ?? words
-                $0.accessibilityTraits = .staticText
-                if Asked.isOn { let links = t.links; if !links.isEmpty { $0.more = AskedPart(nil, links.map { l in t.piece(.link, l.words, name: l.to.absoluteString, at: t.seen(l.rects.reduce(.null) { $0.union($1) })) }) } }
+                $0.accessibilityTraits = Asked.isOn && !env.isEnabled ? [.staticText, .notEnabled] : .staticText
+                // Who draws the words itself may ask for room around them.
+                if Asked.isOn, let r = env.renderer { let m = r.displayPadding; $0.more = AskedPart(frame: t.seen(t.frame.inset(by: UIEdgeInsets(top: -m.top, left: -(t.turned ? m.trailing : m.leading), bottom: -m.bottom, right: -(t.turned ? m.leading : m.trailing))))) }
+                if Asked.isOn { let links = t.links; if !links.isEmpty { $0.more = AskedPart(nil, links.map { l in t.piece(.link, l.words, name: l.to.absoluteString, at: t.seen(l.rects.reduce(.null) { $0.union($1) })) }, frame: $0.more?.frame) } }
             }] + (cover > 0 ? [t.piece(.staticText, Self.blank(words), at: t.seen(t.frame.insetBy(dx: (t.frame.width - cover) / 2, dy: 0)))] : [])
         case let t as TitleBox: return [voice { $0.accessibilityLabel = t.words; $0.accessibilityTraits = .header }]
         case let p as PictureBox:
@@ -147,7 +149,7 @@ extension Marked {
             let all = own.spoken()
             func said(_ o: NSObject) -> Bool { o.isAccessibilityElement || !((o.accessibilityElements ?? (o as? UIView)?.subviews ?? []) as [Any]).isEmpty }
             // A plain view of UIKit says nothing: the words are of this box.
-            if all.isEmpty || all.count == 1 && !said(all[0]) { return [voice { f($0) }] }
+            if all.isEmpty || all.count == 1 && !said(all[0]) { return [voice { if own is TextBox { $0.accessibilityTraits.insert(.staticText) }; f($0) }] }
             for one in all { if let r = one as? UIResponder { f(r) } }
             return all
         }
@@ -165,7 +167,14 @@ extension Marked {
             }
             return [voice { v in if how == .combine { Self.merge(inside, into: v) } }]
         case "accessibilityRepresentation", "accessibilityChildren": let all = (node as? any Sided)?.beside.flatMap { $0.spoken() } ?? []; return all.isEmpty ? own.spoken() : all
-        case "gauge": return [voice { ($0.accessibilityLabel, $0.accessibilityValue) = (words(values[0]), words(values[1]) ?? values[2] as? String) }]
+        case "gauge":
+            let all = (values[1] as! [any View]).compactMap { words($0) }.filter { !$0.isEmpty }, inside = own.spoken()
+            return [voice { v in
+                // A picture has no words of its own, but it is called something.
+                if all.isEmpty { Self.merge(inside, into: v); v.accessibilityTraits.subtract([.image, .staticText]); v.more = (inside.first as? Voiced)?.more?.symbol.map { AskedPart(symbol: $0) } } else { v.accessibilityLabel = all.joined(separator: ", ") }
+                v.accessibilityValue = values[0] as? String
+                if Asked.isOn, all.count > 1 { v.more = AskedPart(nil, all.map { piece(.staticText, $0, at: .zero) }) }
+            }]
         case "kind", "one", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named": return Asked.isOn ? kinds() : own.spoken()
         case "glassed" where Asked.isOn:
             // One thing on glass is as large as the glass.

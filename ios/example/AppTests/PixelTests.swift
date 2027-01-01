@@ -48,6 +48,36 @@ import XCTest
         XCTAssertEqual(Pixels(again).at(6, 1), [0, 0, 0, 0])
     }
 
+    /// One white px among black ones, four times as wide and a quarter of it: the way between two px goes in steps.
+    func testAPictureIsDrawnLargerAndSmaller() throws {
+        func row(_ white: Range<Int>, of n: Int, to w: Int, _ q: CGInterpolationQuality = .medium) throws -> [Int] {
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), last = CGImageAlphaInfo.premultipliedLast.rawValue
+            func context(_ w: Int) throws -> CGContext { try XCTUnwrap(CGContext(data: nil, width: w, height: 3, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: last)) }
+            let from = try context(n), to = try context(w)
+            from.setFillColor(red: 0, green: 0, blue: 0, alpha: 1); from.fill(CGRect(x: 0, y: 0, width: n, height: 3))
+            from.setFillColor(red: 1, green: 1, blue: 1, alpha: 1); from.fill(CGRect(x: white.lowerBound, y: 0, width: white.count, height: 3))
+            to.interpolationQuality = q
+            to.draw(try XCTUnwrap(from.makeImage()), in: CGRect(x: 0, y: 0, width: w, height: 3))
+            let p = try XCTUnwrap(to.data).assumingMemoryBound(to: UInt8.self)
+            return (0..<w).map { Int(p[to.bytesPerRow + 4 * $0]) }
+        }
+        for (a, b) in zip(try row(3..<4, of: 8, to: 32)[9..<19], [0, 15, 63, 192, 240, 240, 192, 63, 15, 0]) { XCTAssertEqual(Double(a), Double(b), accuracy: 1) }
+        XCTAssertEqual(try row(26..<28, of: 100, to: 25)[5..<8].map { $0 }, [0, 128, 0])
+        // Unless it is asked to be quick, each px weighs more than it covers, as on Apple's.
+        for q in [CGInterpolationQuality.default, .high] { for (a, b) in zip(try row(16..<17, of: 64, to: 16, q)[2..<7], [0, 10, 56, 0, 0]) { XCTAssertEqual(Double(a), Double(b), accuracy: 1) } }
+    }
+
+    /// And as tiles.
+    func testTilesOfAPictureAreDrawnLarger() throws {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), last = CGImageAlphaInfo.premultipliedLast.rawValue
+        func context(_ w: Int, _ h: Int) throws -> CGContext { try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: last)) }
+        let from = try context(4, 4), to = try context(20, 8)
+        for i in 0..<16 { let (x, y) = (i % 4, i / 4), v: CGFloat = (x + y) % 2 == 0 ? 1 : 0; from.setFillColor(red: v, green: v, blue: v, alpha: 1); from.fill(CGRect(x: x, y: y, width: 1, height: 1)) }
+        to.draw(try XCTUnwrap(from.makeImage()), in: CGRect(x: 0, y: 0, width: 8, height: 8), byTiling: true)
+        let p = try XCTUnwrap(to.data).assumingMemoryBound(to: UInt8.self)
+        for x in [1, 2, 3, 4, 5, 6, 9, 10] { XCTAssertEqual(Double(p[to.bytesPerRow + 4 * x]), [56, 56, 199, 199][x % 4], accuracy: 1) }
+    }
+
     /// A picture of 40 × 20 whose left half is red, in a file with these looks.
     private func file(_ type: String, _ looks: [CFString: Any]) throws -> CGImageSource {
         let p = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: .init(for: UITraitCollection(displayScale: 1))).image { c in

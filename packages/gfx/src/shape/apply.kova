@@ -13,6 +13,8 @@ struct Engine {
     value: u32,
     skip_zwnj: bool,
     skip_zwj: bool,
+    // It changes letters of one syllable only.
+    within: bool,
     depth: u32,
     // 16.16 px of one font unit, itself scaled by 65536.
     x_mult: i64,
@@ -72,7 +74,7 @@ fn (l: FaceLayout).may_skip(b: []u8, e: Engine, info: Info, context: bool) u32 {
         && (info.props & PROP_SUBSTITUTED) == 0
     ) {
         let zwnj: bool = e.gpos || (context && e.skip_zwnj)
-        let zwj: bool = context || e.skip_zwj || e.gpos
+        let zwj: bool = context || e.skip_zwj
         if (zwnj || (info.flags & FLAG_ZWNJ) == 0) && (zwj || (info.flags & FLAG_ZWJ) == 0) {
             return SKIP_MAYBE
         }
@@ -94,7 +96,11 @@ fn (l: FaceLayout).next_of(
         let info: Info = buf.info[i]
         let skip: u32 = l.may_skip(b, e, info, context)
         if skip != SKIP_YES {
-            let held: bool = (context || (info.mask & e.mask) != 0) && sought.holds(b, info.glyph)
+            let held: bool = (
+                (context || (info.mask & e.mask) != 0)
+                && (!e.within || info.syllable() == buf.info[from].syllable())
+                && sought.holds(b, info.glyph)
+            )
             if held && (sought.kind != WANT_ANY || skip == SKIP_NO) {
                 return i
             }
@@ -121,7 +127,16 @@ fn (l: FaceLayout).previous_of(
         let info: Info = buf.info[i]
         let skip: u32 = l.may_skip(b, e, info, context)
         if skip != SKIP_YES {
-            let held: bool = (context || (info.mask & e.mask) != 0) && sought.holds(b, info.glyph)
+            // Once the lookup made glyphs more or fewer, HarfBuzz looks back into other syllables.
+            let held: bool = (
+                (context || (info.mask & e.mask) != 0)
+                && (
+                    !e.within
+                    || buf.info.len() != buf.was_long
+                    || info.syllable() == buf.info[from].syllable()
+                )
+                && sought.holds(b, info.glyph)
+            )
             if held && (sought.kind != WANT_ANY || skip == SKIP_NO) {
                 return i
             }
@@ -258,6 +273,13 @@ fn (l: FaceLayout).match_backtrack(
     return at
 }
 
+// What is behind more than one glyph may be in another syllable, as HarfBuzz has it.
+fn (e: Engine).past(at: usize, p: Places) Engine {
+    var after: Engine = e
+    after.within = e.within && p.end == at + 1
+    return after
+}
+
 fn (l: FaceLayout).match_lookahead(
     b: []u8,
     e: Engine,
@@ -353,7 +375,17 @@ fn (l: mut FaceLayout)->apply_context(
         if coverage(b, sub.at + usize(sfnt::be16(b, sub.at + 6)), glyph) < 0 {
             return NOT_APPLIED
         }
-        let p: Places = l.match_input(b, e, buf, at, count, sub.at + 8, WANT_COVERAGE, sub.at, true)
+        let p: Places = l.match_input(
+            b,
+            e,
+            buf,
+            at,
+            count,
+            sub.at + 8,
+            WANT_COVERAGE,
+            sub.at,
+            false,
+        )
         if !p.found {
             return NOT_APPLIED
         }
@@ -400,7 +432,7 @@ fn (l: mut FaceLayout)->apply_context(
         } else {
             let count: usize = usize(sfnt::be16(b, rule))
             let records: usize = usize(sfnt::be16(b, rule + 2))
-            let p: Places = l.match_input(b, e, buf, at, count, rule + 4, kind, base, true)
+            let p: Places = l.match_input(b, e, buf, at, count, rule + 4, kind, base, false)
             if p.found {
                 buf->mark_unsafe(at, p.end)
                 after = l->apply_records(b, e, mut buf, p, rule + 2 + count * 2, records)
@@ -435,11 +467,20 @@ fn (l: mut FaceLayout)->apply_chain_rule(
     let ahead: usize = input + count * 2
     let ahead_count: usize = usize(sfnt::be16(b, ahead))
     let records: usize = ahead + 2 + ahead_count * 2
-    let p: Places = l.match_input(b, e, buf, at, count, input + 2, kind, base, true)
+    let p: Places = l.match_input(b, e, buf, at, count, input + 2, kind, base, false)
     if !p.found {
         return NOT_APPLIED
     }
-    let end: usize = l.match_lookahead(b, e, buf, p.end, ahead_count, ahead + 2, kind, ahead_base)
+    let end: usize = l.match_lookahead(
+        b,
+        e.past(at, p),
+        buf,
+        p.end,
+        ahead_count,
+        ahead + 2,
+        kind,
+        ahead_base,
+    )
     if end == NOT_APPLIED {
         return NOT_APPLIED
     }
@@ -467,11 +508,20 @@ fn (l: mut FaceLayout)->apply_chain3(
     if count == 0 || coverage(b, sub + usize(sfnt::be16(b, input + 2)), buf.info[at].glyph) < 0 {
         return NOT_APPLIED
     }
-    let p: Places = l.match_input(b, e, buf, at, count, input + 4, WANT_COVERAGE, sub, true)
+    let p: Places = l.match_input(b, e, buf, at, count, input + 4, WANT_COVERAGE, sub, false)
     if !p.found {
         return NOT_APPLIED
     }
-    let end: usize = l.match_lookahead(b, e, buf, p.end, ahead_count, ahead + 2, WANT_COVERAGE, sub)
+    let end: usize = l.match_lookahead(
+        b,
+        e.past(at, p),
+        buf,
+        p.end,
+        ahead_count,
+        ahead + 2,
+        WANT_COVERAGE,
+        sub,
+    )
     if end == NOT_APPLIED {
         return NOT_APPLIED
     }

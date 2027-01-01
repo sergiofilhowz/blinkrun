@@ -15,6 +15,10 @@
     func look(_ host: Host) {}
     /// Whether it is an action of the app's: of several, what was said first of a view is done first, and what is inside before what is around it.
     var acts: Bool { false }
+    /// Whether it reads how large something is, and so hears of each room that a new screen has.
+    var measures: Bool { false }
+    /// Whether the app hears of it once all have heard that they came, the last of all first.
+    var isTold: Bool { false }
     var isShown: Bool { false }
     /// The screen that it is on goes.
     func leaves() {}
@@ -89,7 +93,7 @@ final class KeptNode<Content: View>: Node {
         if !same { reshaped() }
         if doing == nil, afterwards.contains(name) { host?.watch(self) }
     }
-    private static var sided: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "listRowBackground": 0, "safeAreaInset": 3, "toolbar": 0, "searchable": 0, "tabItem": 0, "accessibilityRepresentation": 0, "accessibilityChildren": 0, "accessibilityActions": 0] }
+    private static var sided: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "listRowBackground": 0, "safeAreaInset": 3, "safeAreaBar": 3, "toolbar": 0, "searchable": 0, "tabItem": 0, "accessibilityRepresentation": 0, "accessibilityChildren": 0, "accessibilityActions": 0] }
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
     /// It has none yet while that is being made, which asks for it already.
     override func passes(_ from: Node) -> Bool { kid == nil || from === kid }
@@ -136,6 +140,8 @@ final class KeptNode<Content: View>: Node {
     override func again() { waiting = false; if now == .willAppear { phase(.identity) } else { doing?.again() } }
     func settle(_ h: Host) { doing?.settle(h) }
     var acts: Bool { doing?.acts == true }
+    var measures: Bool { doing?.measures == true }
+    var isTold: Bool { doing?.isTold == true }
     var isShown: Bool { doing?.isShown == true }
     var tells: Bool { name == "onChange" }
     override func ended() { doing?.ended() }
@@ -147,8 +153,8 @@ final class KeptNode<Content: View>: Node {
     }
 }
 /// `tells` of a value that changed, not that a view came or went.
-@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
-extension Settling { var acts: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
+@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get }; var measures: Bool { get }; var isTold: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
+extension Settling { var acts: Bool { false }; var measures: Bool { false }; var isTold: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
 extension KeptNode: Settling {}
 extension KeptNode: Phased {
     func phase(_ p: TransitionPhase) {
@@ -182,7 +188,7 @@ extension EnvironmentValues {
 }
 private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
-    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "linkSign", "sectionIndexLabel", "indexVisibility", "indexViewStyle", "reorders", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
     "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchField", "searchScopes", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "privacySensitive",
 ]
@@ -227,6 +233,7 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
     case "redacted": e.redactionReasons.formUnion(v[0] as! RedactionReasons)
     case "unredacted": e.redactionReasons = []
     case "controlSize": e.controlSize = v[0] as! ControlSize
+    case "labelsVisibility": e.labelsVisibility = v[0] as! Visibility
     case "scrollDisabled": if v[0] as! Bool { e.isScrollEnabled = false }
     case "disabled": if v[0] as! Bool { e.isEnabled = false }
     case "toolbarItem": e[told: "inBar"] = [(v[0] as! ToolbarItemPlacement).own]
@@ -255,7 +262,7 @@ final class Marked: Around {
     }
 }
 private let marks: Set<String> = [
-    "tabRole", "labelled", "toggled", "badged", "glassed", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
+    "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
     "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "luminanceToAlpha", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace", "containerShape",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
@@ -268,7 +275,7 @@ private let marks: Set<String> = [
 /// Those that a row asleep goes by too, for how long it is.
 private let ofRows: Set<String> = ["listRowInsets", "listRowSeparator", "listRowSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "presentationSizing", "inspectorColumnWidth"]
+private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }
@@ -280,9 +287,9 @@ private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "
     case "frame": return v.count == 3 ? Fixed(number(0), number(1), v[2] as! Alignment, b, n) : Flexible(.init(least: number(0), ideal: number(1), most: number(2)), .init(least: number(3), ideal: number(4), most: number(5)), v[6] as! Alignment, b, n)
     case "padding": return Padded(insets(), b, n)
     case "safeAreaPadding": return SafePadded(insets(), b, n)
-    case "safeAreaInset":
-        if let e = v[0] as? VerticalEdge { return Inset(side, e == .top ? .top : .bottom, Alignment(horizontal: v[1] as! HorizontalAlignment, vertical: .center), number(2), b, n) }
-        return Inset(side, v[0] as! HorizontalEdge == .leading ? .leading : .trailing, Alignment(horizontal: .center, vertical: v[1] as! VerticalAlignment), number(2), b, n)
+    case "safeAreaInset", "safeAreaBar":
+        if let e = v[0] as? VerticalEdge { return Inset(side, e == .top ? .top : .bottom, Alignment(horizontal: v[1] as! HorizontalAlignment, vertical: .center), number(2), b, n, isBar: name == "safeAreaBar") }
+        return Inset(side, v[0] as! HorizontalEdge == .leading ? .leading : .trailing, Alignment(horizontal: .center, vertical: v[1] as! VerticalAlignment), number(2), b, n, isBar: name == "safeAreaBar")
     case "ignoresSafeArea": return Bleeding(v[1] as! Edge.Set, v[0] as! SafeAreaRegions, b, n)
     case "fixedSize": return FixedSize(v[0] as! Bool, v[1] as! Bool, b, n)
     case "aspectRatio": return Aspect(number(0), fill: v[1] as! ContentMode == .fill, b, n)
@@ -424,6 +431,7 @@ final class WithPreference<K: PreferenceKey, V: View>: Doing {
 final class Measures<T: Equatable>: Doing {
     let of: (GeometryProxy) -> T, tell_: (T, T) -> Void
     private var was: T?
+    override var measures: Bool { true }
     private weak var box: Box?
     nonisolated init(_ of: @escaping (GeometryProxy) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
     override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box) = (old.was, old.box) } }

@@ -61,9 +61,16 @@ pub struct View {
     // Where the page was scrolled to when both sides last agreed.
     at: web::Point,
     // The element with the focus that the app knows of, and whether a finger is at work.
-    focus: u32,
+    focus: [2]u32,
     is_by_finger: bool,
     is_closed: bool,
+    // What scrolls within the page, as the app was told of it, and when somebody looked last.
+    parts: List<Part>,
+    next_part: u32,
+    parts_version: u64,
+    // The lists of rules that it goes by, and what the next document of a frame has to hide.
+    rules: List<u32>,
+    hides: Map<u32, List<String>>,
 }
 
 fn (v: View).say(note: Note) {
@@ -104,6 +111,7 @@ const MOST_ROUNDS: u32 = 64
 // One turn: what came goes in, tasks run, a frame is drawn if one is due, and the app hears of it
 // all.
 fn (v: mut View)->turn(template: web::Tab) {
+    v.tab->know_template(template)
     for let event = v.inbound->pop_first() {
         v.tab->finish(own event)
     }
@@ -134,6 +142,7 @@ fn (v: mut View)->turn(template: web::Tab) {
     v->tell_state()
     v->tell_journey()
     v->tell_scroll()
+    v->tell_parts()
     v->tell_focus()
     v->paint()
 }
@@ -160,6 +169,7 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SIZES => v->take_size(mut r)
         APP_SCROLLS => v->take_scroll(mut r)
         APP_LOOKS => v->take_looks(mut r)
+        APP_WAYS => v.tab->behave(r->text(), r->real())
         APP_LOADS => v->load(mut r)
         APP_SHOWS => v->show(mut r)
         APP_GOES => {
@@ -176,13 +186,23 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_RUNS => v->run(mut r)
         APP_SCRIPTS => v->take_scripts(mut r)
         APP_LISTENS => v->take_listeners(mut r)
+        APP_USES_RULES => {
+            v.rules->clear()
+            for _ in 0..<r->word() {
+                v.rules->push(r->word())
+            }
+        }
         APP_REPLIES => v->reply(mut r)
         APP_TOUCHES => v->touch(mut r)
         APP_TYPES => v.tab->insert_text(r->text())
         APP_PRESSES => v->press(r->text())
         APP_FOCUSES => v->leave_focus()
+        APP_SCROLLS_PART => v->scroll_part(mut r)
+        APP_PANS => v->answer_pan(mut r)
+        APP_CHOOSES => v->take_choice(mut r)
         APP_SNAPS => v->snap(mut r)
         APP_FINDS => v->find(mut r)
+        APP_READS => v->read_aloud(r->word())
         _ => {}
     }
 }
@@ -378,9 +398,9 @@ fn (v: mut View)->press(text: String) {
 }
 
 fn (v: mut View)->leave_focus() {
-    let node: u32 = v.tab.page.focused()
-    if node != 0 {
-        v.tab->blur(web::MAIN_FRAME, node)
+    let at: [2]u32 = v.focused()
+    if at[1] != 0 {
+        v.tab->blur(at[0], at[1])
     }
 }
 
@@ -390,6 +410,10 @@ fn (v: mut View)->hear(event: own web::PageEvent) {
     match event {
         web::PageEvent.Committed => {
             if !event.same_document {
+                let hides: ?List<String> = v.hides->remove(event.frame)
+                if hides != null {
+                    v->hide(event.frame, own hides)
+                }
                 v->drop_calls(event.frame)
                 v->tell_state()
                 v->tell_journey()
@@ -399,6 +423,7 @@ fn (v: mut View)->hear(event: own web::PageEvent) {
             v->tell_state()
             v->tell_journey()
         }
+        web::PageEvent.Choosing => v->offer(event.frame, event.node)
         _ => {}
     }
     tell_event(v.pages, v.id, event)
@@ -444,13 +469,6 @@ fn tell_event(pages: u64, view: u32, event: web::PageEvent) {
             say_note(pages, note)
         }
         web::PageEvent.Closed => say_note(pages, Note.new(SAYS_CLOSED, view))
-        web::PageEvent.Popup => {
-            var note: Note = Note.new(SAYS_POPUP, view)
-            note->word(event.frame)
-            note->text(event.url)
-            note->text(event.features)
-            say_note(pages, note)
-        }
         _ => {}
     }
 }
@@ -547,31 +565,66 @@ fn (v: mut View)->tell_scroll() {
     v.say(note)
 }
 
-// Another element has the focus, and the app shows its keys for it, or hides them.
+// Another element has the focus, and the app shows its keys for it, or hides them. The element that
+// has the keys, and the frame that it is in.
+fn (v: View).focused() [2]u32 {
+    var frame: u32 = web::MAIN_FRAME
+    var node: u32 = v.tab.page.focused()
+    for node != 0 {
+        let at: u32 = frame
+        let around: u32 = node
+        let all: List<web::Frame> = v.tab.frames()
+        let i: ?usize = all.index_where(fn(it: web::Frame) bool {
+            return it.parent == at && it.owner == around && it.id != at
+        })
+        if i == null {
+            break
+        }
+        let page: ?web::Page = v.tab.frame(all[i].id)
+        if page == null {
+            break
+        }
+        let inner: u32 = page.focused()
+        if inner == 0 {
+            break
+        }
+        frame = all[i].id
+        node = inner
+    }
+    return [frame, node]
+}
+
 fn (v: mut View)->tell_focus() {
-    let node: u32 = v.tab.page.focused()
+    let now: [2]u32 = v.focused()
+    let node: u32 = now[1]
     let is_by_finger: bool = v.is_by_finger
     v.is_by_finger = false
-    if node == v.focus {
+    if now == v.focus {
         return
     }
-    v.focus = node
+    v.focus = now
+    let page: ?web::Page = v.tab.frame(now[0])
+    if page == null {
+        return
+    }
     var note: Note = Note.new(SAYS_FOCUS, v.id)
     note->flag(is_by_finger)
-    let takes: bool = node != 0 && v.tab.page.takes_text(node)
+    // A day is chosen, not written.
+    let takes: bool = (
+        node != 0
+        && page.takes_text(node)
+        && !(page.is_input(node) && page.input_kind(node).is_temporal())
+    )
     note->flag(takes)
     if takes {
-        let field: web::FieldAsks = v.tab.page.field_asks(node)
+        let field: web::FieldAsks = page.field_asks(node)
         note->text(field.kind)
         note->text(field.mode)
         note->text(field.enter)
         note->text(field.capitals)
         note->flag(field.corrects)
         note->flag(field.has_text)
-        note->real(field.box.x)
-        note->real(field.box.y)
-        note->real(field.box.width)
-        note->real(field.box.height)
+        note->rect(field.box, v.corner_of(now[0]))
     }
     v.say(note)
 }

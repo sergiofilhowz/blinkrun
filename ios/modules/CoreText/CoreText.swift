@@ -25,6 +25,13 @@ public func CTFontDescriptorCopyAttribute(_ d: CTFontDescriptor, _ key: CFString
 public func CTFontDescriptorCopyAttributes(_ d: CTFontDescriptor) -> CFDictionary { d.attributes as CFDictionary }
 
 public func CTFontCreateWithName(_ name: CFString, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?) -> CTFont { CTFont(CTFontDescriptor([kCTFontNameAttribute: name]), size: size, matrix: matrix?.pointee ?? .identity) }
+@_foreign public enum CTFontUIFontType: UInt32, Sendable {
+    case none = 0xFFFF_FFFF, user = 0, userFixedPitch, system, emphasizedSystem, smallSystem, smallEmphasizedSystem, miniSystem, miniEmphasizedSystem, views, application, label, menuTitle, menuItem, menuItemMark, menuItemCmdKey, windowTitle, pushButton, utilityWindowTitle, alertHeader, systemDetail, emphasizedSystemDetail, toolbar, smallToolbar, message, palette, toolTip, controlContent
+}
+public func CTFontCreateUIFontForLanguage(_ type: CTFontUIFontType, _ size: CGFloat, _ language: CFString?) -> CTFont? {
+    guard size > 0, type != .user, type != .userFixedPitch, type != .none else { unready("the font \(type) of \(size) points") }
+    return CTFontCreateWithName([.emphasizedSystem, .smallEmphasizedSystem, .miniEmphasizedSystem, .emphasizedSystemDetail].contains(type) ? ".SFUI-Semibold" as CFString : ".SFUI-Regular" as CFString, size, nil)
+}
 public func CTFontCreateWithFontDescriptor(_ d: CTFontDescriptor, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?) -> CTFont { CTFont(d, size: size, matrix: matrix?.pointee ?? .identity) }
 public func CTFontCreateCopyWithAttributes(_ f: CTFont, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?, _ d: CTFontDescriptor?) -> CTFont { CTFont(d.map { f.descriptor.adding($0.attributes) } ?? f.descriptor, size: size == 0 ? f.size : size, matrix: matrix?.pointee ?? f.matrix) }
 public func CTFontCopyFontDescriptor(_ f: CTFont) -> CTFontDescriptor { f.descriptor.adding([kCTFontSizeAttribute: f.size]) }
@@ -85,6 +92,10 @@ public final class CTLine: @unchecked Sendable {
     /// How wide it is, and where it begins in the text that it was taken from.
     public internal(set) var width: CGFloat = 0
     var from = 0
+    /// Whether its paragraph goes from the right to the left.
+    private(set) var isLeftward = false
+    /// Which way its letters go, if not all go to the right.
+    private(set) var ways: Ways?
     /// How much of that text it stands for, if it says less than all, and then how wide the blanks at its end are.
     var stands: Int?, blanks: CGFloat?
     /// Parts of lines one after the other, from the left. The numbers of their letters are those of `text`.
@@ -101,10 +112,17 @@ public final class CTLine: @unchecked Sendable {
     init(_ text: NSAttributedString) {
         self.text = text
         var units = Array(text.string.utf16)
-        let ways = Ways(units)
+        /// 1 and 2 where a paragraph says itself that it goes to the right or to the left.
+        func way(_ i: Int) -> UInt32 { (text.attribute(.init(kCTParagraphStyleAttributeName as String), at: i, effectiveRange: nil) as? any ParagraphSaying)?.way ?? 0 }
+        let first = units.isEmpty ? 0 : way(0), ways = Ways(units, ways: way, turned: first == 2)
+        isLeftward = ways.map { $0.level(ofParagraphAt: 0) & 1 == 1 } ?? false
+        self.ways = ways
         var at = 0, last: (CTRun, UInt32)?
         func turns(_ i: Int) -> Bool { ways != nil && i > 0 && ways!.levels[i] != ways!.levels[i - 1] }
-        defer { if let ways { arrange(ways, units) } }
+        defer {
+            if units.contains(where: { $0 >= 0x900 && $0 < 0x1800 }) { joinSyllables(units) }
+            if let ways { arrange(ways, units) }
+        }
         while at < units.count {
             var r = NSRange()
             let a = text.attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
@@ -140,7 +158,15 @@ public final class CTLine: @unchecked Sendable {
                 let isPicture = has.file == nil && (has.isPicture(c) || at + n < end && units[at + n] == 0xFE0F)
                 if isPicture { n = String(decoding: units[at..<min(end, at + 40)], as: UTF16.self).first!.utf16.count }
                 let text = ways?.turned[at].map { String(decoding: [$0], as: UTF16.self) } ?? String(decoding: units[at..<at + n], as: UTF16.self)
-                if let (_, before) = last, arabic[at] == nil { let k = has.kern(before, c); run.advances[run.advances.count - 1] += k; width += k }
+                if let (_, before) = last, arabic[at] == nil {
+                    var k = has.kern(before, c)
+                    if before >= 0x94D, c < 0x1800, run.texts.count > 1 {
+                        let sign = run.texts.lastIndex { $0.utf16.first.map { UInt32($0) == before } ?? false } ?? 0
+                        if sign > 0 { k += has.joint(run.texts[sign - 1].unicodeScalars.first?.value ?? 0, before, c, joiner: sign + 1 < run.texts.count ? run.texts[sign + 1].unicodeScalars.first?.value ?? 0 : 0) }
+                    }
+                    run.advances[run.advances.count - 1] += k
+                    width += k
+                }
                 run.glyphs.append(has.file == nil ? n > 1 || isPicture ? Clusters.number(text) : units[at] : has.glyph(c) ?? 0)
                 run.texts.append(text)
                 run.indices.append(at)
@@ -149,7 +175,7 @@ public final class CTLine: @unchecked Sendable {
                 let w = c == 9 ? ((a[.init(kCTParagraphStyleAttributeName as String)] as? any ParagraphSaying)?.look ?? ParagraphLook()).stop(after: width) - width : run.delegate.map { $0.calls.getWidth($0.ref) } ?? (isPicture ? has.picture.advance : arabic[at] ?? has.advance(c))
                 run.advances.append(w == 0 ? 0 : w + kern)
                 width += run.advances.last!
-                last = (run, c)
+                if !CTFont.isUnseen(c) { last = (run, c) }
                 at += n
             }
         }
@@ -207,6 +233,8 @@ public final class CTRun: @unchecked Sendable {
     var isLeftward = false, words: [Int: CGFloat] = [:]
     var glyphs: [CGGlyph] = [], texts: [String] = [], indices: [Int] = [], places: [CGFloat] = [], ups: [CGFloat] = [], advances: [CGFloat] = []
     init(_ font: CTFont, _ source: CTFont, _ looks: [NSAttributedString.Key: Any], _ start: Int) { (self.font, self.source, self.looks, self.start) = (font, source, looks, start) }
+    /// How many letters that aren't there it stands for, where a line was cut.
+    var covers: Int?
     /// Where the pen was before each glyph, in a part of a run that finds its place in another line.
     fileprivate var pens: [CGFloat] = []
     /// The glyphs of these letters, with other numbers.
@@ -224,9 +252,10 @@ public final class CTRun: @unchecked Sendable {
     }
     fileprivate func part(_ r: CFRange) -> Range<Int> { r.location..<(r.length == 0 ? glyphs.count : r.location + r.length) }
     /// How high it stands and how low it hangs, and what is left free under it.
-    var heights: (up: CGFloat, down: CGFloat, lead: CGFloat) { delegate.map { ($0.calls.getAscent($0.ref), $0.calls.getDescent($0.ref), 0) } ?? (font.ascentOfCore, font.descentOfFile, font.leadingOfFile) }
+    var heights: (up: CGFloat, down: CGFloat, lead: CGFloat) { delegate.map { ($0.calls.getAscent($0.ref), $0.calls.getDescent($0.ref), 0) } ?? { let h = font.heights(of: letters, up: font.ascentOfCore, for: source); return (h.up, h.down, h.lead) }() }
+    private var letters: [UInt32] { texts.flatMap { $0.unicodeScalars.map(\.value) } }
     /// How high it stands in a frame or a text layer.
-    var high: CGFloat { delegate == nil ? font.ascentOfFrames : heights.up }
+    var high: CGFloat { delegate == nil ? font.heights(of: letters, up: font.ascentOfFrames, for: source).up : heights.up }
     var delegate: CTRunDelegate? { looks[.init(kCTRunDelegateAttributeName as String)] as? CTRunDelegate }
     /// A colour of Core Text's own, or of UIKit under the name that it uses.
     private func ink(_ own: CFString, _ kits: String) -> CGColor? { (looks[.init(own as String)] ?? looks[.init(kits)]).map { ($0 as? any CoreColored)?.cgColor ?? ($0 as! CGColor) } }
@@ -355,7 +384,7 @@ extension CTTypesetter {
             }
             if i == most, most < u.count { continue }
             if i == u.count || byLetter || spot == start { spot = i }
-            while spot > start, spot < most, wide[spot - start] == 0, u[spot] != 0x20 { spot -= 1 }
+            while spot > start, spot < most, wide[spot - start] == 0 || Breaks.belongs(u[spot]), u[spot] != 0x20 { spot -= 1 }
             return max(1, spot - start)
         }
     }

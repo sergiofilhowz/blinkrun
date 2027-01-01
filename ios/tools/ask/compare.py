@@ -1,7 +1,7 @@
 """Ours against Apple's: lines, trees of elements, pictures."""
 import difflib, json, os
 
-ELEMENTS = {0: "any", 1: "other", 2: "application", 3: "group", 4: "window", 5: "sheet", 7: "alert", 9: "button", 19: "key", 20: "keyboard", 21: "navigationBar", 22: "tabBar",
+ELEMENTS = {0: "any", 1: "other", 2: "application", 3: "group", 4: "window", 5: "sheet", 7: "alert", 9: "button", 19: "keyboard", 20: "key", 21: "navigationBar", 22: "tabBar",
             24: "toolbar", 25: "statusBar", 26: "table", 27: "tableRow", 32: "collectionView", 33: "slider", 34: "pageIndicator", 35: "progress", 36: "activity", 37: "segmented",
             38: "picker", 39: "pickerWheel", 40: "switch", 41: "toggle", 42: "link", 43: "image", 44: "icon", 45: "searchField", 46: "scrollView", 47: "scrollBar", 48: "staticText",
             49: "textField", 50: "secureTextField", 51: "datePicker", 52: "textView", 53: "menu", 54: "menuItem", 58: "webView", 74: "cell"}
@@ -46,7 +46,7 @@ def pictures(a, b, to):
 def compare(folder, most=60):
     """Says what differs, and gives how many files do."""
     ours, theirs, wrong = os.path.join(folder, "ours"), os.path.join(folder, "answer"), 0
-    skip = ("log.txt", "tests.txt", "crash.txt", "failed.txt")
+    skip = ("log.txt", "tests.txt", "cases.txt", "crash.txt", "failed.txt")
     names = sorted({f for d in (ours, theirs) if os.path.isdir(d) for f in os.listdir(d) if f not in skip and not f.endswith((".log", ".tree"))})
     for f in names:
         a, b = os.path.join(ours, f), os.path.join(theirs, f)

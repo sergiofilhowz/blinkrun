@@ -78,8 +78,8 @@ public func CGImageSourceSetAllowableTypes(_ t: CFArray) -> OSStatus { 0 }
 public func CGImageSourceGetType(_ s: CGImageSource) -> CFString? { s.kind.map { $0 as CFString } }
 public func CGImageSourceGetCount(_ s: CGImageSource) -> Int { s.count }
 public func CGImageSourceGetPrimaryImageIndex(_ s: CGImageSource) -> Int { 0 }
-public func CGImageSourceGetStatus(_ s: CGImageSource) -> CGImageSourceStatus { s.data.isEmpty ? .statusInvalidData : s.kind == nil ? .statusUnknownType : !s.isWhole ? .statusIncomplete : s.count == 0 ? .statusInvalidData : .statusComplete }
-public func CGImageSourceGetStatusAtIndex(_ s: CGImageSource, _ at: Int) -> CGImageSourceStatus { s.data.isEmpty ? .statusReadingHeader : s.kind == nil || at >= s.count ? .statusUnknownType : s.isWhole ? .statusComplete : .statusIncomplete }
+public func CGImageSourceGetStatus(_ s: CGImageSource) -> CGImageSourceStatus { s.data.isEmpty || s.kind == nil ? .statusInvalidData : !s.isWhole ? .statusIncomplete : s.count == 0 ? .statusInvalidData : .statusComplete }
+public func CGImageSourceGetStatusAtIndex(_ s: CGImageSource, _ at: Int) -> CGImageSourceStatus { s.data.isEmpty ? .statusUnexpectedEOF : s.kind == nil || at >= s.count ? .statusUnknownType : s.isWhole ? .statusComplete : .statusIncomplete }
 public func CGImageSourceCopyProperties(_ s: CGImageSource, _ options: CFDictionary?) -> CFDictionary? { s.kind == nil ? nil : object(s.whole) as CFDictionary }
 public func CGImageSourceCopyPropertiesAtIndex(_ s: CGImageSource, _ at: Int, _ options: CFDictionary?) -> CFDictionary? { s.properties(at).map { object($0) as CFDictionary } }
 public func CGImageSourceCreateImageAtIndex(_ s: CGImageSource, _ at: Int, _ options: CFDictionary?) -> CGImage? { s.image(at, times: number(asked(options, kCGImageSourceSubsampleFactor)).map { Int($0) } ?? 1) }
@@ -101,13 +101,13 @@ public func CGImageSourceCreateThumbnailAtIndex(_ s: CGImageSource, _ at: Int, _
 /// Pictures on their way to a file.
 public final class CGImageDestination: @unchecked Sendable {
     fileprivate let put: (Data) -> Bool, type: String, count: Int
-    fileprivate var all: [Shown] = [], whole: [String: Any] = [:]
+    fileprivate var all: [Shown] = [], whole: [String: Any] = [:], isTooMuch = false
     fileprivate init?(_ type: String, _ count: Int, _ put: @escaping (Data) -> Bool) {
-        guard kindsWritten.split(whereSeparator: \.isWhitespace).contains(Substring(type)), count > 0 else { return nil }
+        guard kindsWritten.split(whereSeparator: \.isWhitespace).contains(Substring(type)), count >= 0 else { return nil }
         (self.type, self.count, self.put) = (type, count, put)
     }
     fileprivate func add(_ i: CGImage, _ looks: [String: Any]) {
-        guard all.count < count else { return }
+        guard all.count < count else { isTooMuch = true; return }
         var i = i
         if let most = number(looks["kCGImageDestinationImageMaxPixelSize"]), most >= 1, most < Double(max(i.width, i.height)) { let k = most / Double(max(i.width, i.height)); i = i.redrawn(width: max(1, Int((Double(i.width) * k).rounded())), height: max(1, Int((Double(i.height) * k).rounded())), orientation: 1) }
         all.append(Shown(image: i, looks: looks))
@@ -134,10 +134,11 @@ public func CGImageDestinationAddImageFromSource(_ d: CGImageDestination, _ s: C
 public func CGImageDestinationAddAuxiliaryDataInfo(_ d: CGImageDestination, _ kind: CFString, _ info: CFDictionary) { unready("what is beside a picture, such as how far things are, in a file") }
 public func CGImageDestinationSetProperties(_ d: CGImageDestination, _ properties: CFDictionary?) { d.whole.merge(Notes.said(properties)) { $1 } }
 @discardableResult public func CGImageDestinationFinalize(_ d: CGImageDestination) -> Bool {
-    guard d.all.count == d.count else { return false }
+    // Fewer than were promised are a file too, more are none.
+    guard !d.all.isEmpty, !d.isTooMuch else { return false }
     // What holds for the whole file holds for each that says nothing else.
     for i in d.all.indices { d.all[i].looks.merge(d.whole) { a, b in if let a = a as? NSDictionary, let b = b as? NSDictionary { return Notes.said(b).merging(Notes.said(a)) { $1 } }; return a } }
-    func one() -> Shown { if d.count > 1 { unready("several pictures in one file of the kind \(d.type)") }; return d.all[0] }
+    func one() -> Shown { if d.all.count > 1 { unready("several pictures in one file of the kind \(d.type)") }; return d.all[0] }
     switch d.type {
     case "public.jpeg": return d.put(Files.jpeg(one()))
     case "public.png": return d.put(Files.png(d.all, Notes.said(d.whole["{PNG}"])))

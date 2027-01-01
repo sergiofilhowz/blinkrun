@@ -22,6 +22,7 @@ class Moves {
         let w: Moves
         if let c = MovesInk.color(old, was) { w = MovesInk(c) }
         else if let g = MovesBlend.parts(old, was) { w = MovesBlend(g) }
+        else if let m = MovesNet.net(old) { w = MovesNet(m, was) }
         else if let v = old as? any Animatable { func open<T: Animatable>(_ v: T) -> Moves { MovesOf(v) }; w = open(v) }
         else { return nil }
         return w.go(to: new, e, a) && w.isMoving ? w : nil
@@ -46,7 +47,7 @@ final class MovesInk: Moves {
         case let c as Color: c.resolve(in: e)
         case let c as Color.Resolved: c
         case let s as AnyShapeStyle: color(s.own, e)
-        case is Gradient, is AnyGradient, is LinearGradient, is RadialGradient, is EllipticalGradient, is AngularGradient, is Material: nil
+        case is Gradient, is AnyGradient, is LinearGradient, is RadialGradient, is EllipticalGradient, is AngularGradient, is MeshGradient, is Material: nil
         case let s as any ShapeStyle: { let d = e.dye(s); return d.blend == .normal && d.shadows.isEmpty ? d.color.map { Color.Resolved($0) } : nil }()
         default: nil
         }
@@ -116,9 +117,7 @@ class MovesWords: MovesPart {
         var out: [(range: NSRange, at: CGPoint)] = []
         // The last of the letters that a cut text still shows.
         func end(_ l: TextLines, _ i: Int) -> Int {
-            let one = l.lines[i]
-            guard l.truncated, i == l.lines.count - 1 else { return one.range.upperBound }
-            return one.range.first { l.pens[$0 + 1] - l.pens[one.range.lowerBound] > one.width - 0.6 * one.height } ?? one.range.upperBound
+            l.lines[i].gone?.lowerBound ?? l.lines[i].range.upperBound
         }
         for (i, a) in lines.lines.enumerated() {
             for (j, b) in new.lines.enumerated() {

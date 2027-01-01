@@ -102,8 +102,16 @@ final class MenuStage: UIView {
         if let cells { return AskedPart(.other, cells.asked) }
         guard let p = panels.last else { return nil }
         let r = p.over
-        let list = AskedPiece(self, .collectionView, CGRect(x: r.minX.rounded(.down), y: r.minY, width: r.width, height: bounds.height), in: p.asked)
+        let list = AskedPiece(self, .collectionView, CGRect(x: r.minX.rounded(.down), y: r.minY, width: r.width, height: bounds.height), in: p.asked + bars(r))
         return AskedPart(.other, lift == nil ? [list] : [list, AskedPiece(self, .other, "Preview", raised.offsetBy(dx: 0, dy: moved), in: lifted?() ?? [])])
+    }
+    /// It scrolls, if there is more than it has room for, and has the bars of that, each of them twice. They stay out of its round corners.
+    private func bars(_ r: CGRect) -> [NSObject] {
+        let clear = min(30, ((r.height - 4) / 2).rounded()), x = r.minX.rounded(.down)
+        func bar(_ n: String, _ at: CGRect, _ thumb: CGRect) -> NSObject { AskedPiece(self, .other, "\(n) scroll bar, 1 page", value: "0%", at, in: [AskedPiece(self, .other, nil, thumb)]) }
+        let up = CGRect(x: x + r.width - 33, y: r.minY + clear, width: 30, height: r.height - 2 * clear), long = max(36, up.height - 6), along = CGRect(x: x, y: r.maxY - clear - 33, width: r.width, height: 30)
+        let both = { [bar("Vertical", up, CGRect(x: up.maxX - 3, y: up.maxY - 3 - long, width: 3, height: long)), bar("Horizontal", along, CGRect(x: along.minX + 3, y: along.maxY - 3, width: along.width - 6, height: 3))] }
+        return both() + both()
     }
     /// It grows out of what it comes from like a drop, and back into it. What it came out of isn't seen until then.
     fileprivate weak var source: CALayer?

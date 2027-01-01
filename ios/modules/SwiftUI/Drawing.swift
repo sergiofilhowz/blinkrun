@@ -86,14 +86,15 @@ extension EnvironmentValues {
             default: d.shadows.append(c.change.values[0] as! ShadowStyle)
             }
             return d
-        // What was said for the second level is for the second colour of a symbol: words of that level are a paler first.
+        // `.secondary` by itself is a paler first, whatever was said for the second level: that is for symbols and for `.foreground.secondary`.
         case is ForegroundStyle: return dye(Deeper(level: 0, of: foregrounds))
         case let h as HierarchicalShapeStyle: return dye(Deeper(level: h.level, of: Array(foregrounds.prefix(1))))
         case let d as Deeper:
             guard let first = d.of.first else { return plain([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, .quaternaryLabel][min(4, d.level)]) }
             if d.level < d.of.count { return dye(d.of[d.level]) }
             switch first {
-            case is ForegroundStyle: return dye(Deeper(level: d.level, of: Array(foregrounds.prefix(1))))
+            // `.foreground.secondary`: of several that were said it is the second, and the last one for all levels below.
+            case is ForegroundStyle: return foregrounds.count > 1 ? dye(foregrounds[min(d.level, foregrounds.count - 1)]) : dye(Deeper(level: d.level, of: foregrounds))
             case let h as HierarchicalShapeStyle: return dye(Deeper(level: d.level + h.level, of: Array(foregrounds.prefix(1))))
             case let b as Deeper: return dye(Deeper(level: d.level + b.level, of: b.of))
             case let a as AnyShapeStyle: return dye(Deeper(level: d.level, of: [a.own]))
@@ -122,6 +123,7 @@ extension EnvironmentValues {
         case let g as AngularGradient:
             let stops = around(g.gradient, g.from, g.to)
             return Dye(own: .room { r in stretched(r) { s, t in .angular(stops, s.at(g.center, self), g.from.radians, t) } }, apart: { r, isCut in .angular(isCut ? stops : around(g.gradient, g.from, g.to, apart: true), r.at(g.center, self), g.from.radians) })
+        case let g as MeshGradient: return Dye(own: .room { r in g.ink(r, self) })
         case let p as ImagePaint: return Dye(own: .room { r in tiles(p.image, at: r.origin, p.rect, p.scale) })
         default:
             let own = s.resolve(in: self) as any ShapeStyle
@@ -322,6 +324,10 @@ extension Box {
             for one in b.own.left { one.write(pen) }
             for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; one.write(pen) }
         case let b as Filling_: b.all.first?.write(pen)
+        case let b as Inset where b.isBar:
+            b.own.write(pen)
+            pen.live { [weak b] in b?.veil($0) }
+            for one in b.bar { one.write(pen) }
         case let b as HostedBox: b.lent(pen) { $0.live { [weak b] in b?.view.layer.write(into: $0.list, scale: $0.scale) } }
         case let b as ScrollNode.ScrollBox:
             // Its ground goes on under the edges of the screen, on its way too.
@@ -413,6 +419,7 @@ extension Marked {
         }
         switch name {
         case "hidden": break
+        case "matchedTransitionSource": pen.live { [weak self] in if let self, v[0] as? ZoomKey != ZoomSource.away || ZoomSource.away == nil { own.write($0) } }
         case "glassPool": let near = number(0); pen.live { [own] in $0.one { pen in GlassPool.draw(into: pen.list, spacing: near) { var p = pen; p.list = $0; own.write(p) } } }
         case "glassUnion":
             guard let pool = list.follower as? GlassPool, let id = v[0] as? [AnyHashable] else { return own.write(pen) }
@@ -617,8 +624,6 @@ extension TextBox {
         pen.list.restore()
         pen.list.restore()
     }
-    /// Dots that aren't at the end have as much on each side as there was room for, and the words are as wide as what came of it.
-    func cutRoom(_ now: CGFloat) -> CGFloat { env.truncationMode == .tail ? now : proposal.width.map { $0.isFinite ? max(now, $0) : now } ?? now }
     private func paint(_ text: NSAttributedString, _ lines: TextLines, _ room: CGRect, _ d: Dye, _ e: EnvironmentValues, _ pen: Pen) {
         guard text.length > 0 else { return }
         let r = CGRect(x: pen.snap(room.minX), y: pen.snap(room.minY), width: room.width, height: room.height)
@@ -639,7 +644,7 @@ extension TextBox {
         }
         for one in d.shadows { pen.list.layer(filters: [.shadow(CGSize(width: one.x, height: one.y), one.radius, one.color.resolve(in: e).cgColor)]) }
         if d.share < 1 || d.blend != .normal { pen.list.layer(opacity: d.share, blend: d.blend.core) }
-        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: cutRoom(r.width) + 0.01, apart: true, fills: true, scale: pen.scale, into: pen.list)
+        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, apart: true, scale: pen.scale, into: pen.list)
         if d.share < 1 || d.blend != .normal { pen.list.restore() }
         for _ in d.shadows { pen.list.restore() }
     }
@@ -796,7 +801,7 @@ extension GraphicsContext {
                 let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), measured = t.measure(in: size)
                 let from = r?.origin ?? CGPoint(x: at.x - measured.width * anchor.x, y: at.y - measured.height * anchor.y), d = dye(t.shading, t.env), room = CGRect(origin: from, size: measured)
                 let (text, lines) = t.drawn(in: size)
-                text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: d.ink(room), room: size.width, apart: true, scale: pen.scale, into: list)
+                text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: d.ink(room), apart: true, scale: pen.scale, into: list)
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
                 var e = i.env

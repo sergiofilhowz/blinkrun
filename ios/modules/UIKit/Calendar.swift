@@ -59,15 +59,19 @@ final class MonthView: UIView {
     }
     required init?(coder: NSCoder) { unready() }
     private var own: Calendar { picker.own }
+    /// A calendar, and not what picks a date: its name and arrows are at its edges, it has more room below, and its weeks share what is left over.
+    fileprivate var isView: Bool { picker is UICalendarView }
 
     /// How wide its columns, how high its rows and how large its circles are.
     private struct Grid { let left: CGFloat, wide: CGFloat, high: CGFloat, round: CGFloat, all: CGFloat }
-    private static func grid(_ width: CGFloat, _ floats: Bool) -> Grid {
+    private func grid(_ width: CGFloat) -> Grid {
+        // The days of a view of its own are no wider than so, in the middle of what it has.
+        if isView { let all = min(391, width), wide = (all / 7 * 3).rounded(.down) / 3, round = max(30, min(44, (wide - 4.6).rounded())); return Grid(left: (width - all) / 2, wide: wide, high: round + (round <= 38 ? 0 : (round - 38) * 7 / 18), round: round, all: all) }
         let all = floats ? width - 20 : width - 3, wide = (all / 7 * 3).rounded(.down) / 3, round = max(30, min(44, (wide - 4.6).rounded()))
         return Grid(left: floats ? 10 : 5 / 3, wide: wide, high: round + (round <= 38 ? 0 : (round - 38) * 7 / 18), round: round, all: all)
     }
     /// Always as high as six weeks need, whatever month it is: fewer have more room.
-    func high(_ width: CGFloat) -> CGFloat { ((259 / 3 + 6 * Self.grid(width, floats).high + (floats ? 52 / 3 : 31 / 3)) * 3).rounded() / 3 }
+    func high(_ width: CGFloat) -> CGFloat { ((259 / 3 + 6 * grid(width).high + (floats ? 52 / 3 : isView ? 55 / 3 : 31 / 3)) * 3).rounded() / 3 }
     private var weeks = 6
 
     /// The month of the day that is picked.
@@ -100,9 +104,10 @@ final class MonthView: UIView {
     var asked: [NSObject] {
         guard wheels == nil else { return subviews.filter { !$0.isHidden } }
         func piece(_ v: Part, _ label: String, _ name: String, _ value: String? = nil, in inside: [NSObject] = []) -> AskedPiece { AskedPiece(v, .button, label, value: value, name: "DatePicker." + name, in: inside, enabled: v.isEnabled) }
-        let parts = [piece(back, "Previous Month", "PreviousMonth"), piece(ahead, "Next Month", "NextMonth"), piece(title, "Show year picker", "Show", title.words, in: [AskedPiece(title, .staticText, title.words, CGRect(x: 4, y: 4, width: title.fit - 22, height: title.bounds.height - 8), in: [])])]
+        let parts = [piece(back, "Previous Month", "PreviousMonth"), piece(ahead, "Next Month", "NextMonth"), piece(title, "Show year picker", "Show", title.words, in: [AskedPiece(title, .staticText, title.words, CGRect(x: 4, y: 4, width: title.fit - 67 / 3, height: title.bounds.height - 8), in: [])])]
         let days = cells.map { c in AskedPiece(c, .button, c.accessibilityLabel, in: [AskedPiece(c, .staticText, c.words, c.wordsRoom)], enabled: c.isEnabled, selected: c.isSelected) }
-        return [AskedPiece(self, .button, "Month", value: title.words, CGRect(x: 5 / 3, y: 16, width: bounds.width - 3, height: 113 / 3), in: parts), AskedPiece(self, .collectionView, CGRect(x: 5 / 3, y: 256 / 3, width: bounds.width - 3, height: bounds.height - 280 / 3), in: days)]
+        let x = isView ? grid(bounds.width).left : 5 / 3, w = isView ? min(391, bounds.width) : bounds.width - 3
+        return [AskedPiece(self, .button, "Month", value: title.words, CGRect(x: x, y: 16, width: w, height: 113 / 3), in: parts), AskedPiece(self, .collectionView, CGRect(x: x, y: 256 / 3, width: w, height: bounds.height - (isView ? 304 : 280) / 3), in: days)]
     }
     private func has(_ d: Date) -> Bool {
         let c = own
@@ -136,11 +141,12 @@ final class MonthView: UIView {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        let g = Self.grid(bounds.width, floats), right = g.left + g.all, pitch: CGFloat = floats ? 137 / 3 : 137 / 3, end: CGFloat = floats ? 12.5 : 14.5
-        title.frame = CGRect(x: g.left + (floats ? 6 : 8), y: 16, width: title.fit, height: 113 / 3)
-        ahead.frame = CGRect(x: right - end - 65 / 3, y: 16, width: 130 / 3, height: 113 / 3)
+        let g = grid(bounds.width), right = g.left + g.all, pitch: CGFloat = isView ? 130 / 3 : 137 / 3, end: CGFloat = floats ? 12.5 : 14.5
+        title.frame = CGRect(x: isView ? 8 : g.left + (floats ? 6 : 8), y: 16, width: title.fit, height: 113 / 3)
+        ahead.frame = CGRect(x: isView ? bounds.width + 6 - 130 / 3 : right - end - 65 / 3, y: 16, width: 130 / 3, height: 113 / 3)
         back.frame = ahead.frame.offsetBy(dx: -pitch, dy: 0)
-        let high = (6 * g.high / CGFloat(max(1, weeks)) * 3).rounded(.down) / 3
+        // The weeks share what room there is, where it is more than six need.
+        let room = max(6 * g.high, isView ? bounds.height - 314 / 3 : 0), high = (room / CGFloat(max(1, weeks)) * 3).rounded(.down) / 3
         for v in cells {
             v.isHidden = wheels != nil
             v.round = g.round
@@ -151,7 +157,7 @@ final class MonthView: UIView {
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard wheels == nil else { return }
-        let g = Self.grid(bounds.width, floats), c = own, names = c.shortStandaloneWeekdaySymbols, f = picker.font(13, .semibold)
+        let g = grid(bounds.width), c = own, names = c.shortStandaloneWeekdaySymbols, f = picker.font(13, .semibold)
         for i in 0..<7 {
             let s = NSAttributedString(string: names[(c.firstWeekday - 1 + i) % 7].uppercased(with: c.locale), attributes: [.font: f]), l = s.lines(font: f), x = g.left + (CGFloat(i) + 0.5) * g.all / 7
             s.write(l, at: CGPoint(x: ((x - l.size.width / 2) * scale).rounded() / scale, y: 209 / 3), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list)
@@ -168,19 +174,21 @@ final class MonthView: UIView {
         override func layoutSubviews() { super.layoutSubviews(); if let own { let s = own.intrinsicContentSize.width > 0 ? own.intrinsicContentSize : own.bounds.size; own.frame = CGRect(x: (bounds.width - s.width) / 2, y: bounds.midY + 16, width: s.width, height: s.height) } }
         var day = Date(), at = 0, words = "", isNow = false, round: CGFloat = 44
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words, nil, UIAccessibilityTraits.button.union(isSelected ? .selected : []).union(isEnabled ? [] : .notEnabled)) }
-        override func sendActions(for e: Event) { super.sendActions(for: e); if e == .touchUpInside { page?.pick(day) } }
+        override func tell(_ e: Event, _ event: UIEvent?) { super.tell(e, event); if e == .touchUpInside { page?.pick(day) } }
         private var font: UIFont { page?.picker.font(20, isSelected ? .semibold : .regular) ?? .systemFont(ofSize: 20) }
         /// Where its number is, as large as the letters are.
         var wordsRoom: CGRect {
-            let f = font, w = NSAttributedString(string: words, attributes: [.font: f]).lines(font: f).size.width
-            return CGRect(x: bounds.midX - w / 2, y: bounds.midY - 12, width: w, height: 24)
+            let f = font, w = NSAttributedString(string: words, attributes: [.font: f]).lines(font: f).size.width, wide = (w * 3).rounded(.up) / 3
+            return CGRect(x: bounds.midX - wide / 2, y: bounds.midY - 12, width: wide, height: 24)
         }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
             let t = traitCollection, f = font, s = NSAttributedString(string: words, attributes: [.font: f]), l = s.lines(font: f)
             let mid = CGPoint(x: ((bounds.midX + 1 / 3) * scale).rounded() / scale, y: (bounds.midY * scale).rounded(.down) / scale)
+            // A day that is chosen and that there isn't only has the letters of one.
+            let isSelected = isSelected && isEnabled
             if isSelected { list.fill(.ellipse(CGRect(x: mid.x - round / 2, y: mid.y - round / 2, width: round, height: round)), .color(isNow ? Looks.ink(tintColor, t) : Looks.ink(.label, t))) }
-            else if isNow, isEnabled { let c = Looks.ink(tintColor, t); list.fill(.ellipse(CGRect(x: mid.x - round / 2, y: mid.y - round / 2, width: round, height: round)), .color(c.copy(alpha: c.alpha * 0.12) ?? c)) }
-            let ink = isSelected ? (isNow ? CGColor(gray: 1, alpha: 1) : Looks.ink(.systemBackground, t)) : Looks.ink(!isEnabled ? .tertiaryLabel : isNow ? tintColor : .label, t)
+            else if isNow, isEnabled, page?.isView != true { let c = Looks.ink(tintColor, t); list.fill(.ellipse(CGRect(x: mid.x - round / 2, y: mid.y - round / 2, width: round, height: round)), .color(c.copy(alpha: c.alpha * 0.12) ?? c)) }
+            let ink = isSelected ? (isNow ? CGColor(gray: 1, alpha: 1) : Looks.ink(.systemBackground, t)) : Looks.ink(!isEnabled ? page?.isView == true ? .quaternaryLabel : .tertiaryLabel : isNow ? tintColor : .label, t)
             s.write(l, at: CGPoint(x: ((mid.x - 1 / 3 - l.size.width / 2) * scale).rounded() / scale, y: mid.y - 12), font: f, color: ink, into: list)
             mark?.write(into: list, at: CGPoint(x: mid.x, y: mid.y + round / 2 + 3), tintColor, t, scale)
         }
@@ -195,10 +203,10 @@ final class MonthView: UIView {
         required init?(coder: NSCoder) { unready() }
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (kind == .title ? words : kind == .back ? "Previous Month" : "Next Month", nil, isEnabled ? .button : [.button, .notEnabled]) }
         override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { setNeedsDisplay() } } }
-        override func sendActions(for e: Event) { super.sendActions(for: e); if e == .touchUpInside { go?() } }
+        override func tell(_ e: Event, _ event: UIEvent?) { super.tell(e, event); if e == .touchUpInside { go?() } }
         private var font: UIFont { page?.picker.font(17, .semibold) ?? .systemFont(ofSize: 17, weight: .semibold) }
         private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: words, attributes: [.font: font]); return (s, s.lines(font: font)) }
-        var fit: CGFloat { text.1.size.width + 22 }
+        var fit: CGFloat { (text.1.size.width * 3).rounded(.up) / 3 + 67 / 3 }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
             let t = traitCollection, tint = Looks.ink(tintColor, t), black = Looks.ink(.label, t), share: CGFloat = isHighlighted ? 0.2 : 1
             func faint(_ c: CGColor) -> CGColor { c.copy(alpha: c.alpha * share) ?? c }
@@ -227,7 +235,7 @@ final class DatePlate: UIControl {
     /// While what it opened is there, its words are in the tint.
     var isOpen = false { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (picker.words(day: isDay), nil, picker.isEnabled ? .button : [.button, .notEnabled]) }
-    override func sendActions(for e: Event) { super.sendActions(for: e); if e == .touchUpInside { picker.open(self) } }
+    override func tell(_ e: Event, _ event: UIEvent?) { super.tell(e, event); if e == .touchUpInside { picker.open(self) } }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let (s, l) = text, t = traitCollection
         list.fill(Looks.capsule(bounds), .color(Looks.ink(.tertiarySystemFill, t)))

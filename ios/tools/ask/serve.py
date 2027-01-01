@@ -10,7 +10,7 @@ from project import join, read, write
 Q = os.environ.get("ASK_QUESTIONS") or os.path.dirname(HERE)
 THERE = "claude-builds/blinkrun-ask"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=20", "mini"]
-LEAVE = ["answer", "ours", "diff", "ready", "help.txt", "note.txt", ".sent", "DerivedData", "test-results", ".build"]
+LEAVE = ["answer", "ours", "diff", "help.txt", "note.txt", ".sent", "DerivedData", "test-results", ".build"]
 ROUND = """export NOME=blinkrun-ask PATH="$HOME/.local/share/claude-mini/bin:$PATH"
 cd "$HOME/claude-builds/blinkrun-ask" && timeout 1560 /usr/bin/python3 tools/round.py xcodebuild round </dev/null
 """

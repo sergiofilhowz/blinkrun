@@ -590,6 +590,11 @@ pub fn (e: mut StyleEngine)->add_sheet(
     return e.sheets->add_sheet(mut e.tables, mut atoms, text, Origin.Author, quirks, media, address)
 }
 
+// The same for one that isn't the page's, but whose browser it is.
+pub fn (e: mut StyleEngine)->add_user_sheet(atoms: mut dom::Atoms, text: String) u32 {
+    return e.sheets->add_sheet(mut e.tables, mut atoms, text, Origin.User, false, "", "")
+}
+
 // The element whose sheet it is.
 pub fn (e: mut StyleEngine)->set_owner(sheet: u32, owner: dom::NodeId) {
     if e.sheets.sheets[usize(sheet)].owner != owner {
@@ -844,6 +849,7 @@ pub fn (e: mut StyleEngine)->set_environment(environment: Environment) {
     if environment != e.environment {
         e.environment = environment
         e.tables->set_scale(environment.scale)
+        e.tables.least_font = f64(environment.least_font)
         e.styles[0] = e.tables.initial_style()
         e.stale = true
     }

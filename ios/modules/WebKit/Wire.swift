@@ -1,3 +1,4 @@
+@_spi(Modules) import CoreText
 import Foundation
 import Native
 
@@ -26,6 +27,22 @@ import Native
         all.resume()
         ears = all
     }
+    /// How wide the letters of the system's font are, before the first page needs them
+    static func tellLetters() {
+        guard !knowsLetters else { return }
+        knowsLetters = true
+        var n = Note(.letters, 0)
+        n.word(UInt32(SystemLetters.ranges.count))
+        for x in SystemLetters.ranges { n.word(x) }
+        n.data(SystemLetters.widths.withUnsafeBytes { Array($0) })
+        n.word(UInt32(SystemLetters.sizes.count))
+        for s in SystemLetters.sizes { n.real(s.size); n.real(s.large); n.real(s.more) }
+        let pairs = SystemLetters.pairs
+        n.word(UInt32(pairs.count))
+        for (k, by) in pairs { n.word(k); for x in by { n.word16(UInt16(bitPattern: x)) } }
+        tell(n)
+    }
+    private static var knowsLetters = false
     /// The answer to a page that stands still for it
     static func answer(_ bytes: [UInt8]) { _ = _native_host(42, bytes) }
     /// What was said is passed on in its order, also if whoever hears it turns the run loop meanwhile.
@@ -52,7 +69,7 @@ import Native
         case .answer: later.removeValue(forKey: r.word())?(&r)
         case .cookiesMoved: stores[r.word()]?.httpCookieStore.moved()
         case .kept: stores[r.word()]?.keeps(&r)
-        case let kind?: if let view { view.hears(kind, &r) } else if kind == .dialog { answer([]) }
+        case let kind?: if let view { view.hears(kind, &r) } else if kind == .dialog || kind == .popup { answer([]) }
         case nil: fatalError("what a web page says isn't understood: \(kind)")
         }
     }
@@ -76,8 +93,8 @@ import Native
     }
 }
 
-enum Says: UInt8 { case tiles = 1, size, scroll, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept }
-enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, loads = 10, shows, goes, reloads, stops, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, touches = 40, types, presses, focuses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears }
+enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses }
+enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, touches = 40, types, presses, focuses, pans, chooses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
 
 struct Note {
     private(set) var bytes: [UInt8]
@@ -85,6 +102,7 @@ struct Note {
     init() { bytes = [] }
     mutating func byte(_ x: UInt8) { bytes.append(x) }
     mutating func flag(_ x: Bool) { bytes.append(x ? 1 : 0) }
+    mutating func word16(_ x: UInt16) { bytes.append(UInt8(truncatingIfNeeded: x)); bytes.append(UInt8(x >> 8)) }
     mutating func word(_ x: UInt32) { withUnsafeBytes(of: x.littleEndian) { bytes.append(contentsOf: $0) } }
     mutating func real(_ x: Double) { withUnsafeBytes(of: x.bitPattern.littleEndian) { bytes.append(contentsOf: $0) } }
     mutating func data(_ x: [UInt8]) { word(UInt32(x.count)); bytes.append(contentsOf: x) }
