@@ -22,6 +22,8 @@ const APPROACHABLE: [5]String = [
 ]
 
 struct Xcode {
+    // The `.xcodeproj`
+    file: String,
     objects: Map<String, plist::Value>,
     // The group that each file and group is in
     parents: Map<String, String>,
@@ -84,6 +86,7 @@ fn Xcode.of(v: plist::Value, file: String, configuration: String) Xcode!ProjectE
         return wrong("${file} has no objects")
     }
     var x = Xcode{
+        file: file.clone(),
         objects: objects.members(),
         parents: Map<String, String>.new(),
         folder: path::dirname(file).clone(),
@@ -306,7 +309,7 @@ fn each_once(files: []String) List<String> {
 
 // The files of a folder that aren't of the target that has it, or that are of one that has it not.
 // What is of it but not on a phone is among them in the first case alone.
-fn (x: Xcode).exceptions(group: String, target: String, has: bool) Set<String> {
+fn (x: Xcode).exceptions(group: String, target: String, owns: bool) Set<String> {
     var out = Set<String>.new()
     for id in x.object(group).texts_at("exceptions") {
         let e: plist::Value = x.object(id)
@@ -325,7 +328,7 @@ fn (x: Xcode).exceptions(group: String, target: String, has: bool) Set<String> {
             if platforms.len() == 0 || platforms.contains("ios") {
                 continue
             }
-            if has {
+            if owns {
                 out->add(one.key.clone())
             } else {
                 out->remove(one.key)
@@ -562,24 +565,6 @@ fn (t: Target).is_for_iphone() bool {
     return sdk == "" || sdk == "auto" || sdk.starts_with("iphone")
 }
 
-// The targets that one depends on, in the same project, each once and after what it needs itself.
-// Not what it only brings along for another machine, as the app for a watch.
-fn (x: Xcode).needed(id: String, out: mut List<String>, io: std::Io) !ProjectError {
-    for one in x.object(id).texts_at("dependencies") {
-        let target: String = x.object(one).text_at("target")
-        if target != "" && !out.contains(target) && is_for_phones(x.object(one)) {
-            let t: Target = try x.target(target, io)
-            if !t.is_for_iphone() {
-                continue
-            }
-            try x.needed(target, mut out, io)
-            if !out.contains(target) {
-                out->push(target.clone())
-            }
-        }
-    }
-}
-
 // The apps for an iPhone that a project has.
 fn apps_in(file: String, configuration: String, io: std::Io) List<String>!ProjectError {
     let x: Xcode = try Xcode.open(file, configuration, io)
@@ -601,20 +586,21 @@ pub fn read_xcode(
     configuration: String,
     io: std::Io,
 ) Plan!ProjectError {
-    let none = List<String>.new()
-    return try read_xcode_with(file, wanted, configuration, none, "", io)
+    return try read_xcode_with(file, wanted, configuration, Workspace.none(), "", io)
 }
 
-// The same with the packages that lie beside it in a workspace, and its Package.resolved.
+// The same with the projects and packages that lie beside it in a workspace, and its
+// Package.resolved.
 fn read_xcode_with(
     file: String,
     wanted: String,
     configuration: String,
-    beside: []String,
+    beside: Workspace,
     pins: String,
     io: std::Io,
 ) Plan!ProjectError {
-    let x: Xcode = try Xcode.open(file, configuration, io)
+    let projects: Projects = try Projects.open(file, beside.projects, configuration, io)
+    let x: Xcode = projects.all[0]
     var apps = List<Target>.new()
     var tests = List<Target>.new()
     var left = List<String>.new()
@@ -646,7 +632,8 @@ fn read_xcode_with(
     }
     var plan: Plan = Plan.new()
     plan.left = own left
-    var ids = List<String>.new()
+    var all = List<Built>.new()
+    let nobody = List<Built>.new()
     for t in apps {
         plan.app = t.module_name()
         plan.product = t.settings.get("PRODUCT_NAME")
@@ -660,8 +647,9 @@ fn read_xcode_with(
             plan.launch = scheme.launch(t.settings)
             plan.testing = scheme.testing(t.settings, x.folder, io)
         }
-        try x.needed(t.id, mut ids, io)
-        ids->push(t.id.clone())
+        let app = Built{ project: 0, id: t.id.clone() }
+        try projects.needed(app, nobody, mut all, io)
+        all->push(own app)
     }
     for t in tests {
         if t.kind == UI_TESTS {
@@ -680,19 +668,22 @@ fn read_xcode_with(
         var info: Map<String, plist::Value> = try x.info(t, io)
         info->put("CFBundlePackageType", plist::Value.text("BNDL"))
         plan.bundles->put(t.module_name(), own info)
-        try x.needed(t.id, mut ids, io)
-        if !ids.contains(t.id) {
-            ids->push(t.id.clone())
+        let tested = Built{ project: 0, id: t.id.clone() }
+        try projects.needed(tested, nobody, mut all, io)
+        if !has(all, tested) {
+            all->push(own tested)
         }
     }
-    for id in ids {
-        let t: Target = try x.target(id, io)
+    var used = Set<usize>.from([0])
+    for one in all {
+        let home: Xcode = projects.all[one.project]
+        let t: Target = try home.target(one.id, io)
         match t.kind {
             EXTENSION, "" => continue
             _ => {}
         }
-        var m: Module = try x.module(t, io)
-        if t.module_name() == plan.app {
+        var m: Module = try home.module(t, io)
+        if one.project == 0 && t.module_name() == plan.app {
             let shop: ?Resource = shop_of(file, io)
             if shop != null {
                 m.resources->push(own shop)
@@ -704,10 +695,15 @@ fn read_xcode_with(
             }
         }
         plan.modules->push(own m)
-        x.take_products(id, mut plan)
+        home.take_products(one.id, mut plan)
+        used->add(one.project)
     }
-    x.take_packages(mut plan, io)
-    for one in beside {
+    for i, one in projects.all {
+        if used.contains(i) {
+            one.take_packages(mut plan, io)
+        }
+    }
+    for one in beside.packages {
         plan.packages->push(Package{ folder: one.clone(), address: "", need: Need.Any })
     }
     var resolved_file: String = pins.clone()
@@ -733,7 +729,7 @@ fn (x: Xcode).take_packages(plan: mut Plan, io: std::Io) {
         let o: plist::Value = x.object(id)
         var one = Package{ folder: "", address: "", need: Need.Any }
         if o.text_at("isa") == "XCLocalSwiftPackageReference" {
-            one.folder = path::resolve(o.text_at("relativePath"), x.folder)
+            one.folder = as_it_is(path::resolve(o.text_at("relativePath"), x.folder), io)
         } else {
             one.address = o.text_at("repositoryURL")
             one.need = need_in(o.get("requirement") ?? plist::Value.dict())
