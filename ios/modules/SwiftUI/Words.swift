@@ -48,7 +48,7 @@ extension Font {
             default: break
             }
         }
-        if case .style(let s, _, _) = own, f.isSystem { f = f.leaded(s.uiKit) }
+        if case .style(let s, _, _) = own, f.isSystem { f = f.leaded(s.uiKit, (traits ?? .current).preferredContentSizeCategory) }
         if wide != 0, f.isSystem { f = f.as(wide: wide) }
         // Two small styles have no loose lines.
         for c in changes { if case .leading(let l) = c, l != .standard { var by: CGFloat = l == .loose ? 2 : -2; if l == .loose, case .style(let s, _, _) = own, s == .subheadline || s == .footnote { by = 0 }; f = f.spread(by) } }
@@ -131,9 +131,7 @@ extension Text {
     /// The words with what each part looks like, where this environment holds.
     func attributed(_ e: EnvironmentValues) -> NSAttributedString {
         var a: [NSAttributedString.Key: Any] = [.font: e.words]
-        // The phone's language, where nothing else is said, makes room for its letters over and under each line of a text style.
-        a[.typeset] = e.locale.language.languageCode?.identifier
-        if let v = e.told["typesettingLanguage"], v.last as? Bool != false, let l = (v.first as? TypesettingLanguage)?.language { a[.language] = l.minimalIdentifier }
+        if let v = e.told["typesettingLanguage"], v.last as? Bool != false, let l = (v.first as? TypesettingLanguage)?.language { (a[.language], a[.typeset]) = (l.minimalIdentifier, l.languageCode?.identifier) }
         if let k: CGFloat = e.told("kerning"), k != 0 { a[.kern] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("tracking") { a[.tracking] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("baselineOffset") { a[.baselineOffset] = NSNumber(value: Double(k)) }
@@ -398,7 +396,7 @@ final class TextBox: Box {
         if id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id {
             let all = laid(p).lines, k = max(1, env.displayScale)
             guard let one = all.first, let last = all.last else { return nil }
-            return (one.baseline * k).rounded() / k + (id == VerticalAlignment.firstTextBaseline.id ? 0 : last.baseline - one.baseline)
+            return (one.baseline * k).rounded() / k + (id == VerticalAlignment.firstTextBaseline.id ? 0 : ((last.baseline - one.baseline) * k - 0.0002).rounded(.up) / k)
         }
         if id == FirstMiddle.self { return laid(p).lines.first.map { $0.top + $0.height / 2 } }
         return nil

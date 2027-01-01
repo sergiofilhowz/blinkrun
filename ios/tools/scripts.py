@@ -5,6 +5,9 @@ Answers of Apple's simulator say it: a line has a font (17, 17 bold, 34, serif 1
 first letter of a block in hexadecimal and the width of each of its letters in thousandths of a point; what has a plus is a mark. What our
 library says to the same questions while the table is empty lies beside each answer (answer/ and ours/), and what is the same isn't written.
 
+In digits.txt a line has a font, arabic or persian, the code of a digit and how much farther than its width the pen goes after it before each of the
+ten of its kind.
+
     python3 tools/scripts.py --empty                 # makes the table empty: then ask our library
     python3 tools/scripts.py QUESTION-FOLDER...
 """
@@ -32,6 +35,20 @@ def read(folder):
                     if x[0] != '+' or unicodedata.category(chr(c)) == 'Mc' and int(float(x)) not in (18702, 37403, 10098, 20196):
                         out.setdefault(c, {})[m[1]] = float(x) / 1000
     return out
+
+
+def digits(folder):
+    """How near digits stand to each other: usual ones, what comes to that in bold, and in large sizes."""
+    out, path = {}, os.path.join(folder, 'digits.txt')
+    for line in open(path) if os.path.exists(path) else []:
+        m = re.match(r'(17|17 bold|34) (arabic|persian) (6[6f][0-9]) ([-\d ]+)', line)
+        if m:
+            size = int(m[1].split()[0])
+            out.setdefault((m[2], m[1]), {})[m[3]] = [units(int(x) / 1000, size) for x in m[4].split()[:10]]
+    if not out:
+        return b''
+    look = {k: [x for d in sorted(v) for x in v[d]] for k, v in out.items()}
+    return b''.join(number(signed(v)) for s in ('arabic', 'persian') for f in ('17', '17 bold', '34') for v in (x - (0 if f == '17' else y) for x, y in zip(look[s, f], look[s, '17'])))
 
 
 def number(v):
@@ -97,8 +114,9 @@ def write(names):
 def main():
     if sys.argv[1:] == ['--empty']:
         return write({'text': b'', 'serifs': b'', 'foreigners': b''})
-    said, ours = {}, {}
+    said, ours, near = {}, {}, b''
     for folder in sys.argv[1:]:
+        near = digits(os.path.join(folder, 'answer')) or near
         for to, name in ((said, 'answer'), (ours, 'ours')):
             for c, w in read(os.path.join(folder, name)).items():
                 to.setdefault(c, {}).update(w)
@@ -114,7 +132,7 @@ def main():
         if 'Helvetica' in w and not 0x600 <= c < 0x700 and abs(w['Helvetica'] - (w['17'] if c in system else ours.get(c, {}).get('Helvetica', -99))) > 0.005:
             foreign[c] = one(w, 'Helvetica', '', '')
     data = {'text': pack(system), 'serifs': pack(serif), 'foreigners': pack(foreign)}
-    write(data)
+    write(data | ({'digits': near} if near else {}))
     print(len(said), 'letters known,', len(system), 'written in', len(data['text']), 'bytes,', len(serif), 'of the serif font in', len(data['serifs']), 'and', len(foreign), 'for an app\'s fonts in', len(data['foreigners']))
 
 

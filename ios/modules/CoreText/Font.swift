@@ -142,12 +142,14 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if let face { return face[keyPath: own] * size }
         return file.map { CGFloat(of($0)) * size / CGFloat($0.unitsPerEm) } ?? CGFloat(system) * size / 2048
     }
-    public var ascentOfFile: CGFloat { scaled(1950, \.up) { $0.ascent } }
+    /// As its file says it, and with what the app's language needs.
+    var bare: (up: CGFloat, down: CGFloat) { (scaled(1950, \.up) { $0.ascent }, scaled(494, \.down) { -$0.descent }) }
+    public lazy var ascentOfFile: CGFloat = bare.up + roomOfApp().up
     /// Of these Core Text says that they stand lower than UIKit does, and its frames and text layers put them lower still: 15 and 5 hundredths of their height.
     private var isOld: Bool { face.map { ["Helvetica", "Courier", "Times"].contains($0.family) } ?? false }
     public var ascentOfCore: CGFloat { isOld ? ascentOfFile - (ascentOfFile + descentOfFile) * 15 / 115 : ascentOfFile }
     public var ascentOfFrames: CGFloat { isOld ? ascentOfFile + (ascentOfFile + descentOfFile) * 5 / 115 : ascentOfFile }
-    public var descentOfFile: CGFloat { scaled(494, \.down) { -$0.descent } }
+    public lazy var descentOfFile: CGFloat = bare.down + roomOfApp().down
     /// The room between two lines. A font of the system has none, but for those of a text style and those that are told how much.
     public lazy var leadingOfFile: CGFloat = isSystem ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size } ?? ownLeading : scaled(0, \.lead) { $0.lineGap }
     /// How high and how low letters stand that the iPhone takes from another font, and the room under them, in parts of their size: the system's
@@ -225,9 +227,14 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         let w = Self.between(system == .serif ? max(0, weight) : weight, width != 0 ? [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.659), (0, 1), (0.23, 1.235), (0.3, 1.407), (0.4, 1.593), (0.56, 1.81), (0.62, 2)] : [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.659), (0, 1), (0.23, 1.183), (0.3, 1.317), (0.4, 1.5), (0.56, 1.767), (0.62, 2)])
         let sizes = system == .serif ? Letters.serifSizes : system == .rounded ? Letters.roundedSizes : Letters.systemSizes
         let i = w >= 1 ? 1 : 0
-        return (i, w - CGFloat(i), Self.between(size, sizes.map { ($0.size, $0.large) }), Self.between(size, sizes.map { ($0.size, $0.more) }))
+        // What comes to large letters is a whole number at each whole size.
+        func more(_ s: CGFloat) -> CGFloat { let v = Self.between(s, sizes.map { ($0.size, $0.more) }); return s < 28 || sizes.count < 20 ? v : v.rounded(.down) }
+        let low = size.rounded(.down), part = size - low
+        return (i, w - CGFloat(i), Self.between(size, sizes.map { ($0.size, $0.large) }), part == 0 || size < 28 ? more(size) : more(low) * (1 - part) + more(low + 1) * part)
     }
     lazy var cut: FontCut? = file.map { f in f.cut((descriptor.attributes[kCTFontVariationAttribute] as? NSDictionary).map { d in Dictionary(uniqueKeysWithValues: d.compactMap { k, v in (k as? AnyHashable).map { ($0, v) } }) } ?? descriptor.attributes[kCTFontVariationAttribute] as? [AnyHashable: Any], size: size) }
+    /// Whether all digits are as wide as each other.
+    private lazy var hasEvenDigits = features.contains("tnum")
     /// The features that somebody turned on, by their four letters.
     private lazy var features: [String] = said.filter { $0.value != 0 }.map(\.tag)
     /// The same with those turned off, as numbers.
@@ -282,6 +289,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     /// Letters that this font hasn't are the same in all that lack them.
     private func beside(_ a: UInt32, _ b: UInt32, _ sign: UInt32 = 0) -> CGFloat? {
         guard a < 0x1AB0, b < 0x1AB0, !isMono, file?.glyphs[a] == nil, face?.advance(a) == nil else { return nil }
+        if a >= 0x660, a < 0x700, let w = Scripts.pair(a, b, large: arabic.large, bold: arabicBolder) { return hasEvenDigits ? 0 : w * size / 2048 }
         return Beside.width(a, b, sign: sign, bold: bolder) * size / 2048
     }
     /// How much of the bold letters is in those that come from elsewhere.
@@ -334,11 +342,13 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         return (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] == Signs.emoji
     }
     /// How far the pen goes on for a letter that another follows: a sign may be said to be a picture.
-    public func advance(_ letter: UInt32, then next: UInt32) -> CGFloat { next == 0xFE0F && letter > 0x20 ? lock.withLock { picture.advance } : advance(letter) }
+    public func advance(_ letter: UInt32, then next: UInt32) -> CGFloat { next == 0xFE0F && Self.mayBePicture(letter) ? lock.withLock { picture.advance } : advance(letter) }
     /// How far the pen goes on for a letter.
     public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter); known[letter] = w; return w } }
+    /// Whether a letter is a picture where it is told to be one: digits and some signs are, others take no notice.
+    static func mayBePicture(_ c: UInt32) -> Bool { c > 0x20 && UnicodeScalar(c)?.properties.isEmoji == true }
     /// What only says something of the letters around it: joiners, soft hyphens, marks of direction. No font shows it.
-    @_spi(Modules) public static func isUnseen(_ c: UInt32) -> Bool { c == 0xAD || c == 0x34F || c == 0x61C || (0x180B...0x180D).contains(c) || c == 0x180F || c >= 0x200B && ((0x200B...0x200F).contains(c) || (0x202A...0x202E).contains(c) || (0x2060...0x206F).contains(c) || (0xFE00...0xFE0F).contains(c) || c == 0xFEFF || (0xFFF0...0xFFF8).contains(c) || (0x1BCA0...0x1BCA3).contains(c) || (0x1D173...0x1D17A).contains(c) || (0xE0000...0xE0FFF).contains(c)) }
+    @_spi(Modules) public static func isUnseen(_ c: UInt32) -> Bool { c == 0xAD || c == 0x34F || c == 0x61C || c == 0x115F || c == 0x1160 || c == 0x3164 || c == 0xFFA0 || (0x180B...0x180D).contains(c) || c == 0x180F || c >= 0x200B && ((0x200B...0x200F).contains(c) || (0x202A...0x202E).contains(c) || (0x2060...0x206F).contains(c) || (0xFE00...0xFE0F).contains(c) || c == 0xFEFF || (0xFFF0...0xFFFB).contains(c) || (0x1BCA0...0x1BCA3).contains(c) || (0x1D173...0x1D17A).contains(c) || (0xE0000...0xE0FFF).contains(c)) }
     /// What is written over, under or around the letter before it in the scripts of India, Southeast Asia and others.
     @_spi(Modules) public static func isMark(_ c: UInt32) -> Bool {
         guard c >= 0x700, c < 0x3400 || (0xA66F..<0xAC00).contains(c) || (0xFE20..<0xFE30).contains(c) || (0x10000..<0x20000).contains(c), let kind = UnicodeScalar(c)?.properties.generalCategory else { return false }
@@ -357,7 +367,8 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if let face, let w = face.advance(c) ?? Self.plain(c).flatMap({ face.advance($0) }) { return w * size }
         if file == nil, let w = blank(c) { return w * size }
         if let one = instead(c) { return one.advance(c) }
-        if file == nil, (0x30...0x39).contains(c), c != 0x30, features.contains("tnum") { return freshAdvance(0x30) }
+        if file == nil, (0x30...0x39).contains(c), c != 0x30, hasEvenDigits { return freshAdvance(0x30) }
+        if hasEvenDigits, !isMono, (0x660...0x669).contains(c) || (0x6F0...0x6F9).contains(c) { return size * 1211 / 2048 }
         // What joins the letter before it, or says how to show it, has no width of its own.
         if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x1F3FB...0x1F3FF).contains(c) || c < 0x20 || Self.isMark(c) { return 0 }
         // The serif font has the old ones from where other fonts have them.
@@ -370,8 +381,8 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         // Bold is here as the system calls it, a little lighter than a bold font; other fonts have nothing between it and the regular one.
         // Dashes, quotes and squares aren't among them, and most texts have no other letters than those.
         if c >= 0x180, !(0x2012..<0x2015).contains(c), !(0x2018..<0x201B).contains(c), !(0x201C..<0x201F).contains(c), c != 0x2022, c != 0x2026, !(0x3400..<0xA000).contains(c), !(0xAC00..<0xD7A4).contains(c) {
-            let bold = (place.light == 1 ? place.between : 0) / 0.317
-            if let one = (isForeign ? Scripts.width(c, large: 0, bold: bold, .foreign) : system == .serif ? Scripts.width(c, large: place.large, bold: bold, .serif) : nil) ?? Scripts.width(c, large: place.large, bold: bold), !isMono || !one.own || (0x530..<0x1D00).contains(c) || c >= 0x2E80 { return (one.width + (one.own ? place.more : 0)) / 2048 * size }
+            let isArabic = Self.isArabic(c), bold = isArabic ? arabicBolder : (place.light == 1 ? place.between : 0) / 0.317, large = isArabic ? arabic.large : place.large, more = isArabic ? -5 * large : place.more
+            if let one = (isForeign ? Scripts.width(c, large: 0, bold: bold, .foreign) : system == .serif ? Scripts.width(c, large: large, bold: bold, .serif) : nil) ?? Scripts.width(c, large: large, bold: bold), !isMono || !one.own || (0x530..<0x1D00).contains(c) || c >= 0x2E80 { return (one.width + (one.own ? more : 0)) / 2048 * size }
         }
         // The bold letters have no Greek ones with a breathing: those come from a font for code.
         if (0x1F00..<0x1F70).contains(c) || (0x1F74..<0x1FB0).contains(c), isSystem, system != .serif, place.light == 1, place.between > 0.3 { return 1233 / 2048 * size }
@@ -423,10 +434,14 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         return (of(0) * (1 - p.large) + of(3) * p.large) / 16_384
     }
     /// How wide an Arabic letter is, by its place in the table. They have small letters and large ones too, and no more space at small sizes.
-    func formed(_ i: Int) -> CGFloat {
-        let p = (light: place.light, between: place.between, large: max(0, min(1, (size - 17) / 11)), more: max(0, size - 28) * -0.425)
-        return (Self.width(UInt32(i), Forms.arabic, [0, UInt32(Forms.arabic.count / 6)], p) ?? 0) * size
-    }
+    func formed(_ i: Int) -> CGFloat { (Self.width(UInt32(i), Forms.arabic, [0, UInt32(Forms.arabic.count / 6)], arabic) ?? 0) * size }
+    /// Where Arabic letters are among their tables, which are a little heavier than others at the same weight.
+    private lazy var arabic: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat) = {
+        let w = Self.between(weight, [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.667), (0, 1), (0.23, 1.214), (0.3, 1.3705), (0.4, 1.5185), (0.56, 1.775), (0.62, 2)]), i = w >= 1 ? 1 : 0
+        return (i, w - CGFloat(i), max(0, min(1, (size - 17) / 11)), max(0, size - 28) * -0.425)
+    }()
+    private var arabicBolder: CGFloat { (arabic.light == 1 ? arabic.between : 0) / 0.3705 }
+    private static func isArabic(_ c: UInt32) -> Bool { (0x600..<0x700).contains(c) || (0x750..<0x780).contains(c) || (0x8A0..<0x900).contains(c) || (0xFB50..<0xFE00).contains(c) || (0xFE70..<0xFEFF).contains(c) }
     /// Out of the six tables, one after the other: small letters, then large ones, each ultra light, regular and black.
     static func width(_ c: UInt32, _ all: [UInt16], _ ranges: [UInt32], _ p: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat)) -> CGFloat? {
         let count = all.count / 6

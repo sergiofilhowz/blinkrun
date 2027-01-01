@@ -95,13 +95,51 @@ extension CTFont {
             return (family + "-" + one.name, family, family + "-" + one.name, one.style)
         }
     }
+    /// How large the letters of a style of text are in the usual size, and how far from each other its lines are.
+    private static let styles: [String: (size: CGFloat, line: CGFloat)] = ["Title0": (34, 41), "Title1": (28, 34), "Title2": (22, 28), "Title3": (20, 25), "Headline": (17, 22), "Body": (17, 22), "Callout": (16, 21), "Subhead": (15, 20), "Footnote": (13, 18), "Caption1": (12, 16), "Caption2": (11, 13), "ExtraLargeTitle": (36, 42), "ExtraLargeTitle2": (28, 34)]
     /// The room between two lines of a style of text, as a part of its size.
-    @_spi(Modules) public static func room(ofStyle s: String) -> CGFloat { rooms[String(s.dropFirst(17))] ?? 0 }
-    private static let rooms: [String: CGFloat] = ["Title0": 0.4257812499999978 / 34, "Title1": 0.5859374999999973 / 28, "Title2": 1.7460937499999996 / 22, "Title3": 1.1328125 / 20, "Headline": 1.712890625 / 17, "Body": 1.712890625 / 17, "Callout": 1.90625 / 16, "Subhead": 2.099609375 / 15, "Footnote": 2.486328125 / 13, "Caption1": 1.6796875 / 12, "Caption2": -0.126953125 / 11]
+    @_spi(Modules) public static func room(ofStyle s: String) -> CGFloat { styles[String(s.dropFirst(17))].map { $0.line / $0.size - 2444 / 2048 + (hair[String(s.dropFirst(17))] ?? 0) / $0.size } ?? 0 }
+    /// The style of a font whose descriptor says none, and how much farther from each other its lines are than usual, as a part of its size.
+    @_spi(Modules) public static let styleKey: NSString = "NSCTFontLineStyle", spreadKey: NSString = "NSCTFontLineSpread"
+    /// What the letters of a language need between the lines of a style besides the usual: points for the sizes of the styles.
+    private static let needs: [(of: Set<String>, most: [(CGFloat, CGFloat)], over: CGFloat)] = [
+        (["ar", "fa", "ps", "ckb", "ug", "sd", "or", "ta", "ml", "vi"], [(22, 2), (28, 4), (34, 2)], 0.75586),
+        (["hi", "mr", "ne", "sa", "bn", "as", "pa", "gu", "th", "lo"], [(15, 3), (16, 4), (20, 4), (22, 6), (28, 8), (34, 8)], 0.75586),
+        (["te", "kn", "bo", "dz", "my", "km"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.75586),
+        (["ur", "ks"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.746),
+        (["si", "hy"], [(0, 0), (100, 13.45)], 0.7512),
+    ]
+    /// The language of the app, and the same if its letters need such room.
+    private static let language = Bundle.main.preferredLocalizations.first.flatMap { Locale(identifier: $0).language.languageCode?.identifier } ?? "en", spoken = needs.contains { $0.of.contains(language) } ? language : nil
+    /// Sums that are a hair more than they should be in some languages, which a pixel more comes of where they are rounded up.
+    private static let hair: [String: CGFloat] = {
+        func all(_ styles: [String], _ v: CGFloat) -> [String: CGFloat] { Dictionary(uniqueKeysWithValues: styles.map { ($0, v) }) }
+        return ["ja", "zh", "ko"].contains(language) ? all(["Body"], 0.0005) : language == "ar" ? all(["Title2"], 0.0005) : needs[1].of.contains(language) ? all(["Title0", "Title2", "Body", "Subhead", "Caption2"], 0.0001) : [:]
+    }()
+    /// What the app's own language has a text style's lines higher by.
+    func roomOfApp() -> (up: CGFloat, down: CGFloat) { Self.spoken.map { room(for: $0) } ?? (0, 0) }
+    /// The same for another language than the app's.
+    @_spi(Modules) public func room(instead language: String) -> (up: CGFloat, down: CGFloat) { let (a, b) = (room(for: language), roomOfApp()); return (a.up - b.up, a.down - b.down) }
+    /// How much higher and lower than usual a text style's letters stand in a line in some language.
+    @_spi(Modules) public func room(for language: String) -> (up: CGFloat, down: CGFloat) {
+        guard isOfStyle, let k = Self.needs.firstIndex(where: { $0.of.contains(language) }) else { return (0, 0) }
+        let n = Self.needs[k], (up, down) = bare, style = descriptor.style ?? descriptor.attributes[Self.styleKey] as? String, by = spread, usual = up + down + leadingOfFile - by
+        var high = up + down
+        if let style, style.hasPrefix("ExtraLarge") { high = size * 2730 / 2048 } else {
+            let s = style.flatMap { Self.styles[$0] } ?? (size, usual)
+            // All of a line is said, so nearer lines are higher. Loose ones are told a number of their own for the first of these languages.
+            high += (Self.between(s.size, n.most) + (k == 0 && by > 0 ? 7 : 0)) * usual / s.line - by
+        }
+        guard high > up + down else { return (0, 0) }
+        // Bold letters stand a little lower.
+        let over = k == 0 && by > 0 ? 0.6963 : k < 3 ? Self.between(weight, [(0, n.over), (0.3, n.over - 0.00131), (0.4, n.over - 0.00261)]) : n.over
+        return (high * over - up, high * (1 - over) - down)
+    }
+    private var spread: CGFloat { number(descriptor.attributes[Self.spreadKey]).map { CGFloat($0) * size } ?? { let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0); return s & 1 << 15 != 0 ? -2 : s & 1 << 16 != 0 ? 2 : 0 }() }
     var ownLeading: CGFloat {
-        guard system == .usual, let style = descriptor.style, let k = Self.rooms[style] else { return 0 }
+        guard system == .usual, let style = descriptor.style, Self.styles[style] != nil else { return 0 }
         // Two points nearer to each other, or farther, which some small ones can't be.
-        let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0), usual = style == "Title1" && s & 64 != 0 ? -7.734375 : style == "Title2" && s & 64 != 0 ? -4.4140625 : style == "Title3" && s & 64 != 0 ? -2.59375 : k * size
+        let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0), usual = style == "Title1" && s & 64 != 0 ? -7.734375 : style == "Title2" && s & 64 != 0 ? -4.4140625 : style == "Title3" && s & 64 != 0 ? -2.59375 : Self.room(ofStyle: descriptor.use!) * size
         return usual + (s & 1 << 15 != 0 ? -2 : s & 1 << 16 != 0 && style != "Subhead" && style != "Footnote" ? 2 : 0)
     }
     /// Between which two widths this one is: compressed, condensed, expanded and, as none, the usual one; and how much of the second.

@@ -188,9 +188,9 @@ final class FieldNode: Node, UITextFieldDelegate_ {
     override func makeBoxes() -> [Box] {
         [HostedBox(field, self) { [weak self] p in
             guard let self else { return .zero }
-            let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.001).rounded(.up) / px, border = field.borderStyle == .roundedRect
+            let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.002).rounded(.up) / px, border = field.borderStyle == .roundedRect
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
-            return CGSize(width: p.width ?? max(words, 10), height: border ? max(34, h + 12) : words == 0 ? field.bare : h)
+            return CGSize(width: p.width ?? max(words, 10), height: border ? max(34, h + 8) : words == 0 ? field.bare : h)
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }

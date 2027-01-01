@@ -88,6 +88,22 @@ import XCTest
             XCTAssertEqual(wide(letter, font), width, accuracy: 0.02, letter + " " + font.fontName)
         }
     }
+    /// Arabic digits stand as near to each other as their font says, and not where all are to be as wide.
+    func testArabicDigitsStandInPairs() {
+        let small = UIFont.systemFont(ofSize: 11), heavy = UIFont.systemFont(ofSize: 17, weight: .semibold)
+        for (number, usual, little, bold) in [("١٬٢٣٤٬٥٦٧", 68.432, 44.279, 72.038), ("٢٠٠", 18.195, 11.773, 19.653), ("٢٥٪\u{61C}", 27.816, 17.999, 29.138), ("۱۲۳۴۵۶۷۸۹۰", 82.161, 53.163, 86.062)] {
+            XCTAssertEqual(wide(number), usual, accuracy: 0.03, number)
+            XCTAssertEqual(wide(number, small), little, accuracy: 0.03, number)
+            XCTAssertEqual(wide(number, heavy), bold, accuracy: 0.05, number)
+        }
+        XCTAssertEqual(wide("٢٠٠", .monospacedDigitSystemFont(ofSize: 17, weight: .regular)), 30.156, accuracy: 0.01)
+    }
+    /// A digit and a sign are pictures where they are told to be, a letter never is.
+    func testOnlySomeLettersCanBePictures() {
+        for s in ["1", "#", "©"] { XCTAssertEqual(wide(s + "\u{FE0F}", .systemFont(ofSize: 20)), 25, accuracy: 0.01, s) }
+        for s in ["x", "א", "ab"] { XCTAssertEqual(wide(s + "\u{FE0F}"), wide(s), accuracy: 0.01, s) }
+        for c in ["\u{115F}", "\u{1160}", "\u{3164}", "\u{FFF9}"] { XCTAssertEqual(wide("a\(c)b"), wide("ab"), accuracy: 0.01) }
+    }
     /// Consonants that a sign makes one, vowels that stand around their letter and words of Arabic are as wide as a simulator says, not as their letters are together.
     func testLettersThatAreJoinedAreAsWideAsWhatTheyBecome() {
         let large = UIFont.systemFont(ofSize: 34), bold = UIFont.boldSystemFont(ofSize: 17)
@@ -105,5 +121,20 @@ import XCTest
             XCTAssertEqual(high("Agx", l), one, accuracy: 0.01, l)
             XCTAssertEqual(high("Agx\nAgx", l), two, accuracy: 0.01, l)
         }
+    }
+    /// Lines of large letters are as far from each other as the style says for that size, and a last line stands on a whole pixel.
+    func testLinesOfLargeLettersAreAsFarApartAsTheirStyleSays() {
+        final class Held { var last: CGFloat = 0 }
+        let held = Held()
+        func high(_ s: String, _ f: Font, _ size: DynamicTypeSize) -> CGFloat {
+            let v = Text(s).font(f).alignmentGuide(VerticalAlignment.top) { held.last = $0[.lastTextBaseline]; return 0 }
+            return UIHostingController(rootView: HStack(alignment: .top) { v }.dynamicTypeSize(size).fixedSize()).sizeThatFits(in: CGSize(width: 1000, height: 1000)).height
+        }
+        XCTAssertEqual(high("Agx\nAgx", .body, .accessibility2) - high("Agx", .body, .accessibility2), 40, accuracy: 0.34)
+        _ = high("Agx\nAgx", .system(size: 11), .large)
+        XCTAssertEqual(held.last, 23.667, accuracy: 0.01)
+        _ = high("Agx\nAgx", .system(size: 17), .large)
+        XCTAssertEqual(held.last, 36.667, accuracy: 0.01)
+        XCTAssertEqual(UIFont.preferredFont(forTextStyle: .extraLargeTitle).leading, -0.961, accuracy: 0.001)
     }
 }
