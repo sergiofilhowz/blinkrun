@@ -1,6 +1,6 @@
 @_exported import Foundation
 import Observation
-@_spi(Modules) import SwiftUI
+@_spi(Modules) @_exported import SwiftUI
 
 // Hints that an app shows at the right time. When that is comes from rules, which look at what the app said and what happened in it; all
 // of it is kept with the app.

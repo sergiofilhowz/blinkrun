@@ -1085,6 +1085,9 @@ static const uint8_t lib_Foundation_URLSession_swift[] = {
 static const uint8_t lib_Foundation_UUID_swift[] = {
 #embed "../../ios/lib/Foundation/UUID.swift"
 };
+static const uint8_t lib_Foundation_Ubiquitous_swift[] = {
+#embed "../../ios/lib/Foundation/Ubiquitous.swift"
+};
 static const uint8_t lib_Foundation_UserDefaults_swift[] = {
 #embed "../../ios/lib/Foundation/UserDefaults.swift"
 };
@@ -1259,6 +1262,12 @@ static const uint8_t lib_zlib_Zlib_swift[] = {
 static const uint8_t modules_AVFAudio_AVFAudio_swift[] = {
 #embed "../../ios/modules/AVFAudio/AVFAudio.swift"
 };
+static const uint8_t modules_AVFAudio_Films_swift[] = {
+#embed "../../ios/modules/AVFAudio/Films.swift"
+};
+static const uint8_t modules_AVFAudio_Tapes_swift[] = {
+#embed "../../ios/modules/AVFAudio/Tapes.swift"
+};
 static const uint8_t modules_AVFoundation_AVFoundation_swift[] = {
 #embed "../../ios/modules/AVFoundation/AVFoundation.swift"
 };
@@ -1267,6 +1276,9 @@ static const uint8_t modules_AVFoundation_Films_swift[] = {
 };
 static const uint8_t modules_AVFoundation_Player_swift[] = {
 #embed "../../ios/modules/AVFoundation/Player.swift"
+};
+static const uint8_t modules_AVKit_AVKit_swift[] = {
+#embed "../../ios/modules/AVKit/AVKit.swift"
 };
 static const uint8_t modules_Accessibility_Accessibility_swift[] = {
 #embed "../../ios/modules/Accessibility/Accessibility.swift"
@@ -1696,6 +1708,9 @@ static const uint8_t modules_SwiftUI_Drawing_swift[] = {
 };
 static const uint8_t modules_SwiftUI_Focusing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Focusing.swift"
+};
+static const uint8_t modules_SwiftUI_Gauges_swift[] = {
+#embed "../../ios/modules/SwiftUI/Gauges.swift"
 };
 static const uint8_t modules_SwiftUI_Gestures_swift[] = {
 #embed "../../ios/modules/SwiftUI/Gestures.swift"
@@ -2535,6 +2550,7 @@ static const struct {
     {"lib/Foundation/URLResource.swift", lib_Foundation_URLResource_swift, sizeof lib_Foundation_URLResource_swift},
     {"lib/Foundation/URLSession.swift", lib_Foundation_URLSession_swift, sizeof lib_Foundation_URLSession_swift},
     {"lib/Foundation/UUID.swift", lib_Foundation_UUID_swift, sizeof lib_Foundation_UUID_swift},
+    {"lib/Foundation/Ubiquitous.swift", lib_Foundation_Ubiquitous_swift, sizeof lib_Foundation_Ubiquitous_swift},
     {"lib/Foundation/UserDefaults.swift", lib_Foundation_UserDefaults_swift, sizeof lib_Foundation_UserDefaults_swift},
     {"lib/Foundation/ValueTransformer.swift", lib_Foundation_ValueTransformer_swift, sizeof lib_Foundation_ValueTransformer_swift},
     {"lib/Foundation/Wording.swift", lib_Foundation_Wording_swift, sizeof lib_Foundation_Wording_swift},
@@ -2593,9 +2609,12 @@ static const struct {
     {"lib/os/os.swift", lib_os_os_swift, sizeof lib_os_os_swift},
     {"lib/zlib/Zlib.swift", lib_zlib_Zlib_swift, sizeof lib_zlib_Zlib_swift},
     {"modules/AVFAudio/AVFAudio.swift", modules_AVFAudio_AVFAudio_swift, sizeof modules_AVFAudio_AVFAudio_swift},
+    {"modules/AVFAudio/Films.swift", modules_AVFAudio_Films_swift, sizeof modules_AVFAudio_Films_swift},
+    {"modules/AVFAudio/Tapes.swift", modules_AVFAudio_Tapes_swift, sizeof modules_AVFAudio_Tapes_swift},
     {"modules/AVFoundation/AVFoundation.swift", modules_AVFoundation_AVFoundation_swift, sizeof modules_AVFoundation_AVFoundation_swift},
     {"modules/AVFoundation/Films.swift", modules_AVFoundation_Films_swift, sizeof modules_AVFoundation_Films_swift},
     {"modules/AVFoundation/Player.swift", modules_AVFoundation_Player_swift, sizeof modules_AVFoundation_Player_swift},
+    {"modules/AVKit/AVKit.swift", modules_AVKit_AVKit_swift, sizeof modules_AVKit_AVKit_swift},
     {"modules/Accessibility/Accessibility.swift", modules_Accessibility_Accessibility_swift, sizeof modules_Accessibility_Accessibility_swift},
     {"modules/Accessibility/Charts.swift", modules_Accessibility_Charts_swift, sizeof modules_Accessibility_Charts_swift},
     {"modules/ActivityKit/Activities.swift", modules_ActivityKit_Activities_swift, sizeof modules_ActivityKit_Activities_swift},
@@ -2739,6 +2758,7 @@ static const struct {
     {"modules/SwiftUI/Dragging.swift", modules_SwiftUI_Dragging_swift, sizeof modules_SwiftUI_Dragging_swift},
     {"modules/SwiftUI/Drawing.swift", modules_SwiftUI_Drawing_swift, sizeof modules_SwiftUI_Drawing_swift},
     {"modules/SwiftUI/Focusing.swift", modules_SwiftUI_Focusing_swift, sizeof modules_SwiftUI_Focusing_swift},
+    {"modules/SwiftUI/Gauges.swift", modules_SwiftUI_Gauges_swift, sizeof modules_SwiftUI_Gauges_swift},
     {"modules/SwiftUI/Gestures.swift", modules_SwiftUI_Gestures_swift, sizeof modules_SwiftUI_Gestures_swift},
     {"modules/SwiftUI/Glass.swift", modules_SwiftUI_Glass_swift, sizeof modules_SwiftUI_Glass_swift},
     {"modules/SwiftUI/Graphics.swift", modules_SwiftUI_Graphics_swift, sizeof modules_SwiftUI_Graphics_swift},

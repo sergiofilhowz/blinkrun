@@ -80,6 +80,7 @@ extension View {
     public nonisolated func overlay<S: ShapeStyle, T: Shape>(_ s: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View { kept("overlay", s, shape, fillStyle) }
     public nonisolated func foregroundStyle<S: ShapeStyle>(_ s: S) -> some View { kept("foregroundStyle", s) }
     public nonisolated func foregroundStyle<A: ShapeStyle, B: ShapeStyle>(_ a: A, _ b: B) -> some View { kept("foregroundStyle", a, b) }
+    public nonisolated func foregroundStyle<A: ShapeStyle, B: ShapeStyle, C: ShapeStyle>(_ a: A, _ b: B, _ c: C) -> some View { kept("foregroundStyle", a, b, c) }
     public nonisolated func foregroundColor(_ c: Color?) -> some View { kept("foregroundColor", c as Any) }
     public nonisolated func tint(_ c: Color?) -> some View { kept("tint", c as Any) }
     @_disfavoredOverload public nonisolated func tint<S: ShapeStyle>(_ s: S?) -> some View { kept("tint", s as Any) }

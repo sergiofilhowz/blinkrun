@@ -5,7 +5,7 @@ import CoreGraphics
 @MainActor protocol TwoFingers: UIGestureRecognizer { func together(_ step: UIGestureRecognizer.Step, _ these: [UITouch], _ t: TimeInterval) }
 
 /// A number that fingers make, and how fast it goes: by a quarter as in its last step, for the rest as in the one before.
-@_spi(Modules) public struct Gauge {
+@_spi(Modules) public struct PinchGauge {
     public init() {}
     public private(set) var now: CGFloat = 0, speed: CGFloat = 0
     private var step: CGFloat = 0, time: TimeInterval = 0, began: TimeInterval = 0
@@ -42,7 +42,7 @@ extension UIGestureRecognizer {
 
 @MainActor @preconcurrency open class UIPinchGestureRecognizer: UIGestureRecognizer, TwoFingers {
     /// How far apart they landed, and what of that is 1.
-    private var gauge = Gauge(), first: CGFloat = 0, one: CGFloat = 0
+    private var gauge = PinchGauge(), first: CGFloat = 0, one: CGFloat = 0
     private weak var gone: UITouch?
     /// It takes eight points to know.
     private static let least: CGFloat = 8
@@ -97,7 +97,7 @@ extension UIGestureRecognizer {
     }
 }
 @MainActor @preconcurrency open class UIRotationGestureRecognizer: UIGestureRecognizer, TwoFingers {
-    private var gauge = Gauge(), first: CGFloat = 0, last: CGFloat = 0, apart: CGFloat = 0
+    private var gauge = PinchGauge(), first: CGFloat = 0, last: CGFloat = 0, apart: CGFloat = 0
     private weak var gone: UITouch?
     open var rotation: CGFloat {
         get { gauge.now }
