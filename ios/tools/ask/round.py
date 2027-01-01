@@ -3,7 +3,8 @@ for a slot and keeps it for as long as this goes on, so that several builds and 
 
 What is in incoming/ when the slot is ours goes along, and what comes while there is time left, too. Each question's answer is put together
 in out/<name>/, and is whole when out/<name>.whole is there. What had no time left goes back to incoming/."""
-import glob, json, os, re, shutil, signal, subprocess, sys, time
+import glob, json, os, re, shutil, signal, subprocess, sys, threading, time
+from concurrent.futures import ThreadPoolExecutor
 
 BUILD = os.path.expanduser("~/claude-builds/blinkrun-ask")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -64,34 +65,50 @@ def over(*_):
 
 
 def simctl(*args, limit=120):
-    return run(["/usr/bin/xcrun", "simctl"] + list(args), limit=limit)
+    """Not by `run`: the simulator opens while something else is built."""
+    try:
+        r = subprocess.run(["/usr/bin/xcrun", "simctl"] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
+        return r.returncode, r.stdout.decode(errors="replace")
+    except subprocess.TimeoutExpired:
+        return 124, "simctl %s took longer than %d s" % (args[0], limit)
+
+
+def together(*calls):
+    """Several simctl at once: each one waits long for its service when the machine is busy (22 s on 2027-01-01), and it waits for all alike."""
+    with ThreadPoolExecutor(32) as all:
+        return list(all.map(lambda c: simctl(*c), calls))
 
 
 def device():
+    """The simulator, and whether it's new. Its number is kept: to ask for it costs as much as anything else."""
+    known = os.path.join(BUILD, "device.txt")
+    if os.path.exists(known) and os.path.isdir(os.path.expanduser("~/Library/Developer/CoreSimulator/Devices/" + read(known).strip())):
+        return read(known).strip(), False
     code, said = simctl("list", "devices", "-j")
-    for d in [d for all in json.loads(said)["devices"].values() for d in all]:
-        if d["name"] == DEVICE:
-            return d["udid"], False
-    code, said = simctl("create", DEVICE, "iPhone 17", RUNTIME)
-    if code:
-        raise SystemExit("no simulator: " + said)
-    return said.strip().split()[-1], True
+    udid = next((d["udid"] for all in json.loads(said)["devices"].values() for d in all if d["name"] == DEVICE), None)
+    fresh = udid is None
+    if fresh:
+        code, said = simctl("create", DEVICE, "iPhone 17", RUNTIME)
+        if code:
+            raise SystemExit("no simulator: " + said)
+        udid = said.strip().split()[-1]
+    write(known, udid + "\n")
+    return udid, fresh
 
 
-def boot():
-    u, fresh = device()
-    for turn in range(2 if fresh else 1):
-        simctl("boot", u)
-        simctl("bootstatus", u, "-b", limit=300)
-        if turn == 0 and fresh:
-            simctl("spawn", u, "defaults", "write", "-g", "AppleLocale", "en_US")
-            simctl("spawn", u, "defaults", "write", "-g", "AppleLanguages", "-array", "en-US")
-            simctl("spawn", u, "defaults", "write", "com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", "-bool", "true")
-            simctl("shutdown", u)
-    simctl("ui", u, "appearance", "light")
-    simctl("ui", u, "content_size", "large")
-    simctl("status_bar", u, "override", "--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3", "--cellularBars", "4")
-    return u
+def boot(u, fresh):
+    simctl("bootstatus", u, "-b", limit=400)
+    if fresh:
+        together(("spawn", u, "defaults", "write", "-g", "AppleLocale", "en_US"), ("spawn", u, "defaults", "write", "-g", "AppleLanguages", "-array", "en-US"),
+                 ("spawn", u, "defaults", "write", "com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", "-bool", "true"))
+        simctl("shutdown", u)
+        simctl("bootstatus", u, "-b", limit=400)
+    if simctl("getenv", u, "HOME")[0]:  # it was just about to close
+        simctl("bootstatus", u, "-b", limit=400)
+    there = together(("listapps", u), ("ui", u, "appearance", "light"), ("ui", u, "content_size", "large"),
+                     ("status_bar", u, "override", "--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3", "--cellularBars", "4"))[0][1]
+    together(*[("uninstall", u, b) for b in set(re.findall(r'"(dev\.blinkrun\.ask\.[\w.-]+)" *=', there))])  # of a round that was cut off
+    say("the simulator is open")
 
 
 def xcodebuild(*args):
@@ -210,7 +227,7 @@ def results(bundle):
                         why.append(c.get("name", ""))
                     reasons(c)
             reasons(n)
-            all.append((where, n.get("name"), n.get("result"), n.get("duration", ""), why))
+            all.append((where, n.get("name"), n.get("result"), n.get("durationInSeconds") or 0, why))
         else:
             for c in n.get("children", []):
                 go(c, where + [n.get("name", "")] if n.get("nodeType") not in ("Test Plan", "Device", "Test Plan Configuration") else where)
@@ -220,7 +237,7 @@ def results(bundle):
 
 
 def told(tests):
-    return "".join("%-8s %s %s%s\n" % (r, "/".join(w + [n]), d, "".join("\n         " + x.replace("\n", "\n         ") for x in y)) for w, n, r, d, y in tests)
+    return "".join("%-8s %s %.3f s%s\n" % (r, "/".join(w + [n]), d, "".join("\n         " + x.replace("\n", "\n         ") for x in y)) for w, n, r, d, y in tests)
 
 
 def crashes(since, name):
@@ -243,13 +260,8 @@ def whole(q):
 
 def chunk(questions):
     """Runs some of those that are built, in one go."""
-    began, only = time.time(), []
-    for q in questions:
-        simctl("uninstall", UDID, q.bundle)
-        code, said = simctl("install", UDID, os.path.join(PRODUCTS, q.module + ".app"))
-        if code:
-            fail(q, "it can't be installed: " + said)
-        only += ["-only-testing:Asks/" + q.module] + ["-only-testing:%s_%s" % (q.module, k) for k in ("Tests", "UITests") if q.has[k]]
+    began = time.time()
+    only = [x for q in questions for x in ["-only-testing:Asks/" + q.module] + ["-only-testing:%s_%s" % (q.module, k) for k in ("Tests", "UITests") if q.has[k]]]
     bundle, log = os.path.join(BUILD, "test.xcresult"), os.path.join(BUILD, "test.log")
     shutil.rmtree(bundle, ignore_errors=True)
     longest = max(float(s.get("limit", 60)) for q in questions for _, s in q.cases)
@@ -280,14 +292,14 @@ def chunk(questions):
         nothing = [c for c, _ in q.cases if not any(f.startswith((c + ".", c + "-")) for f in files)]
         if nothing and not os.path.exists(os.path.join(to, "failed.txt")):
             write(os.path.join(to, "failed.txt"), "nothing came of: %s\ntests.txt, log.txt and crash.txt may say why\n" % ", ".join(nothing))
-        simctl("uninstall", UDID, q.bundle)
         whole(q)
-        DURATIONS[q.name] = sum(float(re.sub(r"[^0-9.]", "", d) or 0) * (60 if "m" in d and "ms" not in d else 1) for _, _, _, d, _ in mine) or q.seconds()
+        DURATIONS[q.name] = sum(d for _, _, _, d, _ in mine) or q.seconds()
     say("%d questions in %d s, exit code %d: %s" % (len(questions), time.time() - began, code, ", ".join("%s %d/%d" % (q.name, sum(t[2] == "Passed" for t in all if t[0] and t[0][-1] == q.module), len(q.cases)) for q in questions)))
 
 
 def project(q):
     """A whole project, with its own tests."""
+    opening.join()
     began, to, bundle = time.time(), os.path.join(OUT, q.name), os.path.join(BUILD, "project.xcresult")
     os.makedirs(to, exist_ok=True)
     shutil.rmtree(bundle, ignore_errors=True)
@@ -389,15 +401,24 @@ def work(questions):
             if q not in good:
                 whole(q)
         good.sort(key=expected)
+        opening.join()
+        for q, (code, said) in zip(list(good), together(*[("install", UDID, os.path.join(PRODUCTS, q.module + ".app")) for q in good])):
+            if code:
+                fail(q, "it can't be installed: " + said)
+                whole(q)
+                good.remove(q)
+        say("installed")
+        installed = list(good)
         while good:
             some = [good.pop(0)]
-            while good and sum(map(expected, some)) + expected(good[0]) < 200:
+            while good and sum(map(expected, some)) + expected(good[0]) < 300:
                 some.append(good.pop(0))
             if not first and passed() + sum(map(expected, some)) > SOFT + 60:
                 rest += some + good
                 break
             chunk(some)
             first = False
+        together(*[("uninstall", UDID, q.bundle) for q in installed])
     for q in [q for q in questions if q.project and q not in late]:
         if not first and passed() + expected(q) > SOFT + 60:
             rest.append(q)
@@ -420,8 +441,9 @@ if __name__ == "__main__":
     memory = os.path.join(BUILD, "durations.json")
     DURATIONS = json.loads(read(memory)) if os.path.exists(memory) else {}
     say("the slot is ours")
-    UDID = boot()
-    say("the simulator is open")
+    UDID, fresh = device()
+    opening = threading.Thread(target=boot, args=(UDID, fresh), daemon=True)
+    opening.start()
     try:
         rest = []
         while True:
@@ -433,7 +455,19 @@ if __name__ == "__main__":
             if rest or passed() > 9 * 60:
                 break
         back(rest)
+        # What came meanwhile and doesn't compile is told so now, not after the next wait.
+        if passed() < SOFT + 3 * 60 and len(os.listdir(INCOMING)) > len(rest):
+            new = take()
+            for group in groups([q for q in new if not q.project and q.name not in [r.name for r in rest]]):
+                good = build(group)
+                say("looked ahead: %d of %d can be built" % (len(good), len(group)))
+                for q in group:
+                    if q not in good:
+                        whole(q)
+                        new.remove(q)
+            back(new)
     finally:
         write(memory, json.dumps(DURATIONS, indent=1, sort_keys=True))
-        simctl("shutdown", UDID)
+        if not os.listdir(INCOMING):
+            subprocess.Popen(["/usr/bin/xcrun", "simctl", "shutdown", UDID], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         say("the slot is free")

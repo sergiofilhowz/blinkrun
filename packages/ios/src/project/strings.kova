@@ -1,0 +1,496 @@
+import std
+import std::json
+import std::path
+import std::serde
+import ios::plist
+
+// A catalogue of texts (`.xcstrings`): what it becomes in the folder of an app, a table for each
+// language, and the Swift that Xcode writes for its keys, so that an app says `Text(.tabNearby)`.
+
+// A table as the app has it
+pub struct Table {
+    // Its path in the app's folder
+    pub path: String,
+    pub text: String,
+}
+
+struct Catalogue {
+    name: String,
+    source: String,
+    entries: Map<String, json::Value>,
+}
+
+fn Catalogue.read(at: String, io: std::Io) Catalogue!ProjectError {
+    let text: String = try read_text(at, io)
+    return try Catalogue.of(at, text)
+}
+
+fn Catalogue.of(at: String, text: String) Catalogue!ProjectError {
+    let all: json::Value!serde::DocumentError = json::deserialize<json::Value>(text.clone())
+    if all.error != null {
+        return wrong("${at}: ${all.error}")
+    }
+    return Catalogue{
+        name: path::basename(at).trim_suffix(".xcstrings").clone(),
+        source: text_at(all, "sourceLanguage"),
+        entries: members_of(all, "strings"),
+    }
+}
+
+fn members_of(v: json::Value, key: String) Map<String, json::Value> {
+    let inner: ?json::Value = v.get(key)
+    if inner != null {
+        match inner {
+            json::Value.Object => return inner.members.clone()
+            _ => {}
+        }
+    }
+    return Map<String, json::Value>.new()
+}
+
+// The tables of a catalogue: words in a `.strings`, and those that a number changes in a
+// `.stringsdict`.
+pub fn string_tables(at: String, io: std::Io) List<Table>!ProjectError {
+    let all: Catalogue = try Catalogue.read(at, io)
+    return all.tables_of()
+}
+
+fn (all: Catalogue).tables_of() List<Table> {
+    var words = Map<String, Map<String, plist::Value>>.new()
+    var rules = Map<String, Map<String, plist::Value>>.new()
+    for e in all.entries.entries() {
+        for l in members_of(e.value, "localizations").entries() {
+            let said: json::Value = on_a_phone(l.value)
+            let forms: Map<String, json::Value> = members_of(member(said, "variations"), "plural")
+            let parts: Map<String, json::Value> = members_of(said, "substitutions")
+            if forms.len() == 0 && parts.len() == 0 {
+                let text: ?String = unit_of(said)
+                if text != null {
+                    put_into(mut words, l.key, e.key, plist::Value.text(without_names(text)))
+                }
+                continue
+            }
+            put_into(mut rules, l.key, e.key, rule_of(e.key, said, forms, parts))
+        }
+    }
+    var out = List<Table>.new()
+    for e in words.entries() {
+        out->push(Table{ path: "${e.key}.lproj/${all.name}.strings", text: info_xml(e.value) })
+    }
+    for e in rules.entries() {
+        out->push(Table{ path: "${e.key}.lproj/${all.name}.stringsdict", text: info_xml(e.value) })
+    }
+    return out
+}
+
+fn put_into(
+    all: mut Map<String, Map<String, plist::Value>>,
+    language: String,
+    key: String,
+    value: own plist::Value,
+) {
+    var table = Map<String, plist::Value>.new()
+    let known: ?Map<String, plist::Value> = all.get(language)
+    if known != null {
+        table = known.clone()
+    }
+    table->put(key.clone(), own value)
+    all->put(language.clone(), own table)
+}
+
+fn member(v: json::Value, key: String) json::Value {
+    let found: ?json::Value = v.get(key)
+    if found == null {
+        return json::Value.Null
+    }
+    return found.clone()
+}
+
+fn pick(all: Map<String, json::Value>, key: String) json::Value {
+    let found: ?json::Value = all.get(key)
+    if found == null {
+        return json::Value.Null
+    }
+    return found.clone()
+}
+
+// Words that are others on each kind of device: those of a phone.
+fn on_a_phone(said: json::Value) json::Value {
+    let kinds: Map<String, json::Value> = members_of(member(said, "variations"), "device")
+    for kind in ["iphone", "other"] {
+        let found: ?json::Value = kinds.get(kind)
+        if found != null {
+            return on_a_phone(found)
+        }
+    }
+    return said.clone()
+}
+
+// The words themselves. Those that somebody is still to write aren't there.
+fn unit_of(said: json::Value) ?String {
+    let unit: ?json::Value = said.get("stringUnit")
+    if unit == null {
+        return null
+    }
+    let value: String = text_at(unit, "value")
+    if value == "" && text_at(unit, "state") == "new" {
+        return null
+    }
+    return value
+}
+
+fn rule_of(
+    key: String,
+    said: json::Value,
+    forms: Map<String, json::Value>,
+    parts: Map<String, json::Value>,
+) plist::Value {
+    var out = Map<String, plist::Value>.new()
+    if forms.len() > 0 {
+        var at: usize = number_in(unit_of(pick(forms, "other")) ?? "")
+        if at == 0 {
+            at = number_in(key)
+        }
+        if at == 0 {
+            at = 1
+        }
+        out->put("NSStringLocalizedFormatKey", plist::Value.text("%${at}$#@value@"))
+        out->put("value", forms_of(forms, "lld"))
+        return plist::Value.Dict{ members: own out }
+    }
+    let whole: String = without_names(placed(unit_of(said) ?? key.clone(), parts))
+    for e in parts.entries() {
+        let inner: Map<String, json::Value> = members_of(member(e.value, "variations"), "plural")
+        out->put(e.key.clone(), forms_of(inner, text_at(e.value, "formatSpecifier")))
+    }
+    out->put("NSStringLocalizedFormatKey", plist::Value.text(whole))
+    return plist::Value.Dict{ members: own out }
+}
+
+// Each part of its own with the place of its value, as the catalogue says it: `%2$#@files@`.
+fn placed(text: String, parts: Map<String, json::Value>) String {
+    var out: String = text.clone()
+    for e in parts.entries() {
+        let at: String = number_at(e.value, "argNum")
+        if at != "" {
+            out = out.replace_all("%#@${e.key}@", "%${at}$#@${e.key}@")
+        }
+    }
+    return out
+}
+
+fn number_at(v: json::Value, key: String) String {
+    let found: ?json::Value = v.get(key)
+    if found == null {
+        return ""
+    }
+    return (found.number() ?? "").clone()
+}
+
+fn forms_of(forms: Map<String, json::Value>, kind: String) plist::Value {
+    var out = Map<String, plist::Value>.new()
+    out->put("NSStringFormatSpecTypeKey", plist::Value.text("NSStringPluralRuleType"))
+    out->put("NSStringFormatValueTypeKey", plist::Value.text(kind))
+    for e in forms.entries() {
+        let text: ?String = unit_of(on_a_phone(e.value))
+        if text != null {
+            out->put(e.key.clone(), plist::Value.text(without_names(text)))
+        }
+    }
+    return plist::Value.Dict{ members: own out }
+}
+
+// ---- where values go
+
+// `%lld`, `%2$@`, `%(minutes)lld`, `%#@files@`, `%arg` in a text
+struct Gap {
+    from: usize,
+    to: usize,
+    // Which value it is, by its name or its place, from 1
+    at: usize,
+    name: String,
+    // What is behind `%` and its number and name: `lld`, `.2f`; `#@files@` for a part of its own.
+    kind: String,
+}
+
+fn is_digit(b: u8) bool {
+    return b >= '0' && b <= '9'
+}
+
+fn gaps_in(text: String) List<Gap> {
+    var out = List<Gap>.new()
+    let all: []u8 = text.bytes()
+    var next: usize = 1
+    var i: usize = 0
+    for i < all.len() {
+        if all[i] != '%' {
+            i += 1
+            continue
+        }
+        let from: usize = i
+        i += 1
+        if i < all.len() && all[i] == '%' {
+            i += 1
+            continue
+        }
+        if text[i..].starts_with("arg") {
+            i += 3
+            out->push(Gap{ from: from, to: i, at: 1, name: "", kind: "arg" })
+            continue
+        }
+        var at: usize = 0
+        var k: usize = i
+        var number: usize = 0
+        for k < all.len() && is_digit(all[k]) {
+            number = number * 10 + usize(all[k] - '0')
+            k += 1
+        }
+        if number > 0 && k < all.len() && all[k] == '$' {
+            at = number
+            i = k + 1
+        }
+        var name = ""
+        if i < all.len() && all[i] == '(' {
+            let end: ?usize = text[i..].index_of(")")
+            if end == null {
+                continue
+            }
+            name = text[(i + 1)..<(i + end)].clone()
+            i += end + 1
+        }
+        let behind: usize = i
+        if text[i..].starts_with("#@") {
+            let end: ?usize = text[(i + 2)..].index_of("@")
+            if end == null {
+                continue
+            }
+            i += 3 + end
+        } else {
+            for i < all.len() && " -+#0123456789.'*hlqLjzt".bytes().contains(all[i]) {
+                i += 1
+            }
+            if i >= all.len() || !"@diuxXofFeEgGaAcCsSp".bytes().contains(all[i]) {
+                // No value goes there: `100 % sure`
+                i = from + 1
+                continue
+            }
+            i += 1
+        }
+        if at == 0 && name != "" {
+            for one in out {
+                if one.name == name {
+                    at = one.at
+                }
+            }
+        }
+        if at == 0 {
+            at = next
+            next += 1
+        }
+        out->push(Gap{ from: from, to: i, at: at, name: own name, kind: text[behind..<i].clone() })
+    }
+    return out
+}
+
+// Names are for who writes the words. An app has the places alone: `%1$@` for `%(line)@`.
+fn without_names(text: String) String {
+    let gaps: List<Gap> = gaps_in(text)
+    var named = false
+    for g in gaps {
+        named = named || g.name != ""
+    }
+    if !named {
+        return text.clone()
+    }
+    var out = ""
+    var at: usize = 0
+    for g in gaps {
+        out->append(text[at..<g.from])
+        if g.kind == "arg" {
+            out->append("%arg")
+        } else {
+            out->append("%${g.at}$${g.kind}")
+        }
+        at = g.to
+    }
+    out->append(text[at..])
+    return out
+}
+
+// Which value of a text is its number, from 1; 0 if it has none.
+fn number_in(text: String) usize {
+    for g in gaps_in(text) {
+        if g.kind == "arg" || !g.kind.ends_with("@") {
+            return g.at
+        }
+    }
+    return 0
+}
+
+// ---- symbols
+
+// A value that a text asks for
+struct Value {
+    at: usize,
+    name: String,
+    kind: String,
+}
+
+// The values of a text, in their order, each once
+fn asked_by(gaps: List<Gap>, parts: Map<String, json::Value>) List<Value> {
+    var out = List<Value>.new()
+    var most: usize = 0
+    for g in gaps {
+        if g.at > most {
+            most = g.at
+        }
+    }
+    for at in 1..=most {
+        for g in gaps {
+            if g.at != at {
+                continue
+            }
+            if g.kind.starts_with("#@") {
+                let name: String = g.kind[2..<(g.kind.len() - 1)].clone()
+                let about: json::Value = pick(parts, name)
+                out->push(Value{ at: at, name: own name, kind: text_at(about, "formatSpecifier") })
+            } else {
+                out->push(Value{ at: at, name: g.name.clone(), kind: g.kind.clone() })
+            }
+            break
+        }
+    }
+    return out
+}
+
+// What a value of this kind is in Swift
+fn type_of_kind(kind: String) String {
+    match kind.get_last() ?? 64 {
+        '@', 's', 'S' => return "String"
+        'u', 'x', 'X', 'o' => return "UInt"
+        'f', 'F', 'e', 'E', 'g', 'G', 'a', 'A' => return "Double"
+        _ => return "Int"
+    }
+}
+
+fn swift_text(text: String) String {
+    return (
+        text
+        .replace_all("\\", "\\\\")
+        .replace_all("\"", "\\\"")
+        .replace_all("\n", "\\n")
+        .replace_all("\r", "\\r")
+    )
+}
+
+// One key's symbol, or nothing if it has none.
+fn symbol_for(key: String, entry: json::Value, source: String, table: String, pad: String) ?String {
+    let wanted: ?json::Value = entry.get("shouldGenerateSymbol")
+    var makes: bool = text_at(entry, "extractionState") == "manual"
+    if wanted != null {
+        makes = wanted.boolean() ?? makes
+    }
+    if !makes {
+        return null
+    }
+    let name: String = symbol_in(key, false)
+    if name == "" {
+        return null
+    }
+    let said: json::Value = on_a_phone(member(member(entry, "localizations"), source))
+    let parts: Map<String, json::Value> = members_of(said, "substitutions")
+    var words: String = (unit_of(said) ?? "").clone()
+    let forms: Map<String, json::Value> = members_of(member(said, "variations"), "plural")
+    if forms.len() > 0 {
+        words = (unit_of(on_a_phone(pick(forms, "other"))) ?? "").clone()
+    }
+    if words == "" {
+        words = key.clone()
+    }
+    words = placed(words, parts)
+    let gaps: List<Gap> = gaps_in(words)
+    let asked: List<Value> = asked_by(gaps, parts)
+    let made = "Foundation.LocalizedStringResource"
+    let rest = ", table: \"${swift_text(table)}\", bundle: stringBundle)"
+    if asked.len() == 0 {
+        let plain: String = swift_text(words.replace_all("%%", "%"))
+        return "${pad}static var ${name}: ${made} { ${made}(\"${swift_text(key)}\", defaultValue: \"${plain}\"${rest} }\n"
+    }
+    var takes = List<String>.new()
+    var names = Map<usize, String>.new()
+    for one in asked {
+        var inside = "arg${one.at}"
+        if one.name == "" {
+            takes->push("_ ${inside}: ${type_of_kind(one.kind)}")
+        } else {
+            inside = symbol_in(one.name, false)
+            takes->push("${inside}: ${type_of_kind(one.kind)}")
+        }
+        names->put(one.at, own inside)
+    }
+    var value = ""
+    var at: usize = 0
+    for g in gaps {
+        value->append(swift_text(words[at..<g.from].replace_all("%%", "%")))
+        value->append("\\(${names.get(g.at) ?? "arg1"})")
+        at = g.to
+    }
+    value->append(swift_text(words[at..].replace_all("%%", "%")))
+    return "${pad}static func ${name}(${takes.join(", ")}) -> ${made} { ${made}(\"${swift_text(key)}\", defaultValue: \"${value}\"${rest} }\n"
+}
+
+// The names of a catalogue's keys, as members of a type. Of two that are alike the first one has
+// it.
+fn (all: Catalogue).names_of(pad: String) String {
+    var out = ""
+    var taken = Set<String>.new()
+    for e in all.entries.entries() {
+        let made: ?String = symbol_for(e.key, e.value, all.source, all.name, pad)
+        let name: String = symbol_in(e.key, false)
+        if made != null && !taken.contains(name) {
+            taken->add(name.clone())
+            out->append(made)
+        }
+    }
+    return out
+}
+
+// The file with a name for each text of a module's catalogues that was written by hand, nothing
+// when there is none or none is wanted.
+pub fn (m: Module).string_symbols(io: std::Io) ?String!ProjectError {
+    if !m.names_strings {
+        return null
+    }
+    var out = ""
+    for one in m.resources {
+        if !one.from.ends_with(".xcstrings") {
+            continue
+        }
+        let all: Catalogue = try Catalogue.read(one.from, io)
+        if all.name == "InfoPlist" || all.name == "AppShortcuts" {
+            continue
+        }
+        let own_type: bool = all.name != "Localizable"
+        var pad = "    "
+        if own_type {
+            pad = "        "
+        }
+        let inner: String = all.names_of(pad)
+        if inner == "" {
+            continue
+        }
+        if own_type {
+            out->append("    enum ${symbol_in(all.name, true)} {\n${inner}    }\n")
+        } else {
+            out->append(inner)
+        }
+    }
+    if out == "" {
+        return null
+    }
+    var bundle = "Foundation.Bundle(for: StringBundleClass.self)"
+    if m.bundle != "" {
+        bundle = "Foundation.Bundle.module"
+    }
+    return "import Foundation\nprivate class StringBundleClass {}\nprivate nonisolated let stringBundle = Foundation.LocalizedStringResource.BundleDescription.atURL(${bundle}.bundleURL)\nnonisolated extension Foundation.LocalizedStringResource {\n${out}}\n"
+}

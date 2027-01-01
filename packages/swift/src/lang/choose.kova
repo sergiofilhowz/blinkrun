@@ -489,6 +489,11 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
     }
     if w.s.choices.len() == usize(first) {
         let text: String = w->show_type(w->clear(base))
+        if w.s.wrong_kind && w.node(c.node).kind == Nk.PathMember {
+            // `@Environment(\.nobodyHasThis)`: that a key path isn't a type, which `Environment`
+            // takes as well, says nothing.
+            w.s.wrong = ""
+        }
         return w->fail(c.node, "`${text}` has no member `${w.name_of(c.c)}`")
     }
     return w->pick_from(c.b, first, c.d, c.node)
@@ -741,6 +746,9 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     }
     if (d.flags & D_DISFAVORED) != 0 {
         w->cost(SC_DISFAVORED)
+    }
+    if d.mods != 0 && w.has_attribute(d.mods, W_UNAVAILABLE) {
+        w->cost(SC_BARRED)
     }
     if c.how == HOW_OPTIONAL {
         w->cost(SC_VIA_OPTIONAL)
@@ -2198,6 +2206,15 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             texts = 0
         }
         w->look_in(type, c.c, true, file)
+        if (
+            c.c == W_OP_EQUAL
+            && w.types.kind(type) == Kd.Nominal
+            && w.decl(w.types.at(type).a).kind.is_class()
+            && w->has_literal(call)
+        ) {
+            // `number == 1`: the `==` of `NSObject` takes no literal, `Equatable`'s two of one type.
+            w->look_in_protocol(w.core_type(W_BIG_EQUATABLE), type, c.c, true, file)
+        }
         var inner: u32 = w.unwrapped(type)
         if inner == 0 && beside_nil {
             w->look_in(w->optional(type), c.c, true, file)
@@ -2482,6 +2499,16 @@ fn (w: mut Program)->look_globals(name: u32, file: u32) {
 }
 
 // Only those that stand where this one does
+fn (w: mut Program)->has_literal(call: CallInfo) bool {
+    for i in 0..<usize(call.count) {
+        let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
+        if w.types.kind(type) == Kd.Var && w.info(type).kind == V_LITERAL {
+            return u32(w.info(type).lit) != LIT_NIL
+        }
+    }
+    return false
+}
+
 fn (w: mut Program)->keep_operators(first: usize, wanted: u32) {
     var i: usize = first
     for i < w.s.choices.len() {
@@ -2855,9 +2882,12 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.Body => {
-                if c.d == 1 && best.rank > 32 {
-                    // Several statements, and nothing says what they are to give.
-                    best = Step{ kind: Sk.Body, at: u32(i), rank: 32 }
+                // Several statements, and nothing says what they are to give. In
+                // `list.append(.one(of: all.compactMap { …; return .x }))` it is `append` that
+                // does.
+                let after: u32 = 32 + 68 * u32(w->has_implicit())
+                if c.d == 1 && best.rank > after {
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: after }
                 }
                 if c.d == 4 && best.rank > 285 {
                     best = Step{ kind: Sk.Body, at: u32(i), rank: 285 }
@@ -3120,6 +3150,20 @@ fn (w: mut Program)->next_step() Step {
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
     return best
+}
+
+// Whether there is a `.x` that waits for what it is a member of.
+fn (w: mut Program)->has_implicit() bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind == Ck.Implicit && !c.done {
+            let base: u32 = w->head(c.a)
+            if w.types.kind(base) == Kd.Var {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether it is a `[]` or a `[:]` of which nothing says what it has.
@@ -3656,7 +3700,9 @@ fn (w: mut Program)->search() bool {
             w->close(step.at)
             let base: u32 = w->head(c.a)
             let first: u32 = w->begin_choices()
-            w->look_by_protocols(base, c.c)
+            // `.blue.opacity(0.5)`: only the last one is what goes there, so the first has a type
+            // of its own
+            w->look_by_protocols(base, c.c, w->new_var(c.node))
             if w.s.choices.len() == usize(first) {
                 return w->fail(c.node, "nothing says which type `.${w.name_of(c.c)}` is of")
             }
@@ -3698,7 +3744,7 @@ fn (w: mut Program)->asked_of(v: u32, depth: usize) u32 {
     return 0
 }
 
-fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
+fn (w: mut Program)->look_by_protocols(base: u32, name: u32, me: u32) {
     let file: u32 = w.decl(w.s.ctx).file
     let v: u32 = w->asked_of(base, 0)
     if v == 0 {
@@ -3711,7 +3757,7 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
         let c: Con = w.s.cons[usize(one.con)]
         if c.kind == Ck.Conforms && !c.done && w->head(c.a) == v {
             let first: usize = usize(w->begin_choices())
-            w->look_in_protocol(c.b, v, name, true, file)
+            w->look_in_protocol(c.b, me, name, true, file)
             // Only what says which type `Self` is there
             var i: usize = first
             for i < w.s.choices.len() {
@@ -3729,7 +3775,7 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
 // Whether a protocol that `base` is to conform to has a `.name` for everyone.
 fn (w: mut Program)->protocols_have(base: u32, name: u32) bool {
     let first: u32 = w->begin_choices()
-    w->look_by_protocols(base, name)
+    w->look_by_protocols(base, name, base)
     let found: bool = w.s.choices.len() > usize(first)
     for w.s.choices.len() > usize(first) {
         w.s.choices->pop()
@@ -4403,8 +4449,6 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
     }
     fits = fits && w->search_plain()
     w.vars->keep_first(usize(w.s.base))
-    w.member_vars->clear()
-    w.new_members->clear()
     w.s = own saved
     w.env = env
     return fits

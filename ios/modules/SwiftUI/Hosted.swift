@@ -125,7 +125,7 @@ extension TextSelection {
 
 /// A field of one line. SwiftUI makes it of a `UITextField` too.
 final class FieldNode: Node, UITextFieldDelegate_ {
-    struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, label: any View, secret: Bool }
+    struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, label: any View, secret: Bool, told: FieldTold? }
     let field = UITextField(frame: .zero)
     private let of: (Any) -> Given
     private lazy var ear = FieldEar(self)
@@ -139,7 +139,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
     override func take(_ v: Any, _ env: EnvironmentValues) { given = of(v); self.env = env; waiting = false; again() }
     override func again() {
         var text = "", picked: TextSelection?
-        Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        Reading.by(self) { withObservationTracking { text = words; picked = given.selection?.wrappedValue } onChange: { [weak self] in self?.changedFromAnywhere() } }
         dress(field, env)
         field.isSecureTextEntry = given.secret
         field.isEnabled = env.isEnabled
@@ -147,7 +147,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         let f = env.words
         if !same(field.font, f) { field.font = f; resize() }
         field.placeholder = given.prompt?.words ?? (given.label as? Text)?.words
-        (field.isAccessibilityElement, field.accessibilityLabel, field.accessibilityValue) = (true, (given.label as? Text)?.words ?? given.prompt?.words, given.text.wrappedValue)
+        (field.isAccessibilityElement, field.accessibilityLabel, field.accessibilityValue) = (true, (given.label as? Text)?.words ?? given.prompt?.words, text)
         field.textAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
         telling = true
         if field.text != text { field.text = text }
@@ -155,10 +155,20 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         telling = false
     }
     private var telling = false
-    private func typed() { let now = field.text ?? ""; if !telling, given.text.wrappedValue != now { given.text.wrappedValue = now; if given.text.wrappedValue != now { changed() } } }
+    /// What was typed for a value, until the editing ends. Then the value says itself again what it is called.
+    private var draft: String?
+    private var words: String { let own = given.told?.worth?.words() ?? given.text.wrappedValue; return draft ?? own }
+    private func typed() {
+        let now = field.text ?? ""
+        guard !telling else { return }
+        if let w = given.told?.worth { if now != words { draft = now; if w.atOnce { w.take(now) } }; return }
+        if given.text.wrappedValue != now { given.text.wrappedValue = now; if given.text.wrappedValue != now { changed() } }
+    }
+    private func settled() { guard let w = given.told?.worth, let d = draft else { return }; if !w.atOnce { w.take(d) }; draft = nil; changed() }
     func picked() { guard !telling, let s = given.selection, let r = field.selectedTextRange else { return }; typed(); s.wrappedValue = TextSelection(NSRange(location: field.offset(from: field.beginningOfDocument, to: r.start), length: field.offset(from: r.start, to: r.end)), in: field.text ?? "") }
     func focus() { host?.view.setNeedsLayout() }
-    func entered() { submit(env) }
+    func edits(_ now: Bool) { if !now { settled() }; given.told?.editing(now) }
+    func entered() { settled(); given.told?.commit(); submit(env) }
     override func makeBoxes() -> [Box] {
         [HostedBox(field, self) { [weak self] p in
             guard let self else { return .zero }
@@ -169,12 +179,12 @@ final class FieldNode: Node, UITextFieldDelegate_ {
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
 }
-@MainActor protocol UITextFieldDelegate_: AnyObject { func picked(); func focus(); func entered() }
+@MainActor protocol UITextFieldDelegate_: AnyObject { func picked(); func focus(); func edits(_ now: Bool); func entered() }
 private final class FieldEar: NSObject, UITextFieldDelegate {
     weak var node: (any UITextFieldDelegate_)?
     init(_ n: any UITextFieldDelegate_) { node = n }
-    func textFieldDidBeginEditing(_ f: UITextField) { node?.focus() }
-    func textFieldDidEndEditing(_ f: UITextField) { node?.focus() }
+    func textFieldDidBeginEditing(_ f: UITextField) { node?.focus(); node?.edits(true) }
+    func textFieldDidEndEditing(_ f: UITextField) { node?.focus(); node?.edits(false) }
     func textFieldDidChangeSelection(_ f: UITextField) { node?.picked() }
     func textFieldShouldReturn(_ f: UITextField) -> Bool { node?.entered(); f.resignFirstResponder(); return true }
 }
@@ -190,14 +200,14 @@ final class FieldOrArea<L: View>: OneNode {
         if axis != t.axis {
             kid?.end()
             axis = t.axis
-            kid = t.axis == .horizontal ? FieldNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: t.prompt, label: t.label, secret: false) }
+            kid = t.axis == .horizontal ? FieldNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: t.prompt, label: t.label, secret: false, told: t.told) }
                 : AreaNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: (t.prompt ?? (t.label as? Text))?.words, grows: true) }
             reshaped()
         }
         kid!.take(v, env)
     }
 }
-extension SecureField: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FieldNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: nil, prompt: t.prompt, label: t.label, secret: true) } } }
+extension SecureField: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FieldNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: nil, prompt: t.prompt, label: t.label, secret: true, told: t.told) } } }
 extension TextEditor: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { AreaNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: t.selection, prompt: nil, grows: false) } } }
 
 /// Words over many lines: an editor, or a field that grows.

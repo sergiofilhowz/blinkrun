@@ -74,6 +74,8 @@ fn (w: mut Program)->infer_inside(c: Con) bool {
 // Solves one expression of the body, in which what isn't known is open; then keeps what came of it.
 fn (w: mut Program)->learn_from(node: u32, c: Con, body: u32, names: []u32, open: []u32) bool {
     let problems: usize = w.problems.len()
+    let learning: bool = w.learning
+    w.learning = true
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
@@ -102,6 +104,7 @@ fn (w: mut Program)->learn_from(node: u32, c: Con, body: u32, names: []u32, open
         found->push(w->solved(v))
     }
     w->leave(own saved)
+    w.learning = learning
     for v in open {
         w.vars[usize(v)] = 0
     }

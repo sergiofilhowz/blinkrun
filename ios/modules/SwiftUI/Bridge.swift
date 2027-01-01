@@ -68,6 +68,7 @@ extension Scene {
     public nonisolated func commands<C: Commands>(@CommandsBuilder content: () -> C) -> some Scene { KeptScene(own: self) { $0 } }
     public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping (V, V) -> Void) -> some Scene { KeptScene(own: self) { $0.onChange(of: v, initial: initial, f) } }
     public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping () -> Void) -> some Scene { KeptScene(own: self) { $0.onChange(of: v, initial: initial, f) } }
+    @_disfavoredOverload public nonisolated func onChange<V: Equatable>(of v: V, perform f: @escaping (V) -> Void) -> some Scene { KeptScene(own: self) { $0.onChange(of: v, perform: f) } }
     public nonisolated func environment<V>(_ p: WritableKeyPath<EnvironmentValues, V>, _ v: V) -> some Scene { KeptScene(own: self) { $0.environment(p, v) } }
 }
 @MainActor @preconcurrency public protocol App { associatedtype Body: Scene; @SceneBuilder @MainActor @preconcurrency var body: Body { get }; init() }
