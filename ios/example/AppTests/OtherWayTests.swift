@@ -85,4 +85,55 @@ import XCTest
         XCTAssertLessThan(try place("Last").maxX, 150)
         XCTAssertTrue(all.contains { ($0 as? UITextField)?.placeholder == "Search" })
     }
+    /// The first page is at the right, and so is what is scrolled to by its beginning.
+    func testPagesAndPlacesInARow() async throws {
+        final class Kept: ObservableObject { @Published var page = 0; var reader: ScrollViewProxy? }
+        struct Pages: View {
+            @ObservedObject var kept: Kept
+            var body: some View {
+                TabView(selection: $kept.page) { ForEach(0..<4) { Text("Page \($0)").tag($0) } }.tabViewStyle(.page).frame(height: 100)
+                ScrollViewReader { p in ScrollView(.horizontal) { HStack(spacing: 0) { ForEach(0..<20) { Text("\($0)").frame(width: 100, height: 40).id($0) } } }.onAppear { kept.reader = p } }
+            }
+        }
+        let kept = Kept()
+        shows(UIHostingController(rootView: Pages(kept: kept)))
+        await arrives()
+        window.layoutIfNeeded()
+        let all = under(window).compactMap { $0 as? UIScrollView }, wide = window.bounds.width
+        let pages = try XCTUnwrap(all.first { $0.contentSize.width == 4 * wide }), row = try XCTUnwrap(all.first { $0.contentSize.width == 2000 })
+        XCTAssertEqual(pages.contentOffset.x, 3 * wide)
+        XCTAssertEqual(row.contentOffset.x, 2000 - wide)
+        // Who moves it with a finger comes to the second.
+        pages.contentOffset.x = 2 * wide
+        await arrives()
+        XCTAssertEqual(kept.page, 1)
+        kept.reader?.scrollTo(3, anchor: .leading)
+        await arrives()
+        XCTAssertEqual(row.contentOffset.x, 2000 - 300 - wide)
+        kept.reader?.scrollTo(10, anchor: .trailing)
+        await arrives()
+        XCTAssertEqual(row.contentOffset.x, 2000 - 1100)
+    }
+    /// What a field asks for begins where the app's words do, whatever its letters are.
+    func testWhatAFieldAsksFor() throws {
+        let c = UIViewController(), f = UITextField(frame: CGRect(x: 0, y: 100, width: 200, height: 40))
+        f.placeholder = "Words"
+        c.view.addSubview(f)
+        shows(c)
+        func inked() -> ClosedRange<Int>? {
+            let i = UIGraphicsImageRenderer(bounds: f.bounds).image { f.layer.render(in: $0.cgContext) }.cgImage!
+            var px = [UInt8](repeating: 0, count: i.width * i.height * 4)
+            px.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height)) }
+            let x = (0..<i.width).filter { x in (0..<i.height).contains { px[($0 * i.width + x) * 4 + 3] > 40 } }.map { $0 * 200 / i.width }
+            return x.first.map { $0...x.last! }
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(inked()).lowerBound, 100)
+        f.text = "Words"
+        XCTAssertLessThan(try XCTUnwrap(inked()).upperBound, 100)
+    }
+    /// A number in a circle has a form with the digits of other languages.
+    func testDigitsOfSymbols() throws {
+        let all = try ["3.circle.fill", "3.circle.fill.ar", "3.circle.fill.hi"].map { try XCTUnwrap(UIImage(systemName: $0)).pngData() }
+        XCTAssertEqual(Set(all).count, 3)
+    }
 }

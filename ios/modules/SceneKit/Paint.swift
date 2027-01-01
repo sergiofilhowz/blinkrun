@@ -6,6 +6,8 @@ import UIKit
 /// A light of the scene, as a surface needs it.
 struct Lamp {
     enum Kind { case around, far, point, cone }
+    /// What 1000 of the light of a lamp is at a distance of 1, where a surface is as it is in the world: an iPhone counts it in candelas there.
+    static let candelas: Float = 1000 / .pi
     var kind: Kind, color: V3, at: V3, way: V3, start: Float, end: Float, falloff: Float, inner: Float, outer: Float, mask: Int, shadow: Shadow?
 
     init?(_ l: SCNLight, _ n: SCNNode) {
@@ -31,39 +33,45 @@ struct Lamp {
     }
     /// The colour of something that hot, against that of 6500 K.
     static func warmth(_ k: Float) -> V3 {
-        func black(_ k: Float) -> V3 {
-            let t = k / 100
-            let r = t <= 66 ? 1 : 1.292936 * pow(t - 60, -0.1332047), g = t <= 66 ? 0.39008157 * log(t) - 0.63184144 : 1.1298909 * pow(t - 60, -0.0755148), b = t >= 66 ? 1 : t <= 19 ? 0 : 0.54320678 * log(t - 10) - 1.19625408
-            return V3(Tone.linear(max(0, min(1, r))), Tone.linear(max(0, min(1, g))), Tone.linear(max(0, min(1, b))))
+        // Krystek's line through the chart of colours, and from there to red, green and blue.
+        func black(_ t: Float) -> V3 {
+            let u = (0.860117757 + t * (1.54118254e-4 + t * 1.28641212e-7)) / (1 + t * (8.42420235e-4 + t * 7.08145163e-7)), v = (0.317398726 + t * (4.22806245e-5 + t * 4.20481691e-8)) / (1 + t * (1.61456053e-7 * t - 2.89741816e-5))
+            let x = 1.5 * u / v, z = (4 - u - 10 * v) / (2 * v)
+            return V3(3.2404542 * x - 1.5371385 - 0.4985314 * z, 1.8760108 - 0.9692660 * x + 0.0415560 * z, 0.0556434 * x - 0.2040259 + 1.0572252 * z)
         }
-        return black(k) / black(6500)
+        let c = pointwiseMax(black(k) / black(6500), V3())
+        return c / max(c.x, c.y, c.z)
     }
     /// From where its light comes to a place, and how much of it gets there.
     @inline(__always) func reach(_ p: V3) -> (V3, Float) {
         if kind == .far { return (-way, 1) }
         let d = at - p, far = simd_length(d), l = far > 0 ? d / far : V3(0, 1, 0)
         var k: Float = 1
-        if end > 0 { let t = end > start ? max(0, min(1, (end - far) / (end - start))) : far < end ? 1 : 0; k = falloff == 1 ? t : falloff == 2 ? t * t : pow(t, falloff) }
+        if end > 0 { let t = end > start ? max(0, min(1, (end - far) / (end - start))) : far < end ? 1 : 0; k = falloff == 1 ? t : falloff == 2 ? t * t : t > 0 ? pow(t, falloff) : 0 }
         if kind == .cone { let c = -simd_dot(l, way); k *= inner > outer ? max(0, min(1, (c - outer) / (inner - outer))) : c >= outer ? 1 : 0 }
         return (l, k)
     }
 }
 
-/// How far a light gets before something is in its way.
+/// How far a light gets before something is in its way. One that shines to all sides has six of them (`sides`), around the place where it is.
 final class Shadow {
     let m: M4, size: Int, color: V4, bias: Float, radius: Float, count: Int
-    var depth: [Float]
+    var depth: [Float], sides: [Shadow] = [], middle = V3()
     init(_ m: M4, _ size: Int, _ l: SCNLight) {
         (self.m, self.size) = (m, size)
         color = Tone.linear(tint(l.shadowColor) ?? V4(0, 0, 0, 0.5))
-        (bias, radius, count) = (Float(l.shadowBias), Float(l.shadowRadius), max(1, l.shadowSampleCount == 0 ? 16 : l.shadowSampleCount))
+        (bias, radius, count) = (Float(l.shadowBias), Float(l.shadowRadius), max(1, l.shadowSampleCount))
         depth = [Float](repeating: 0, count: size * size)
     }
     /// How much of the light is kept from a place: 0 to 1.
     func at(_ p: V3) -> Float {
+        if !sides.isEmpty {
+            let d = p - middle, a = simd_abs(d)
+            return sides[a.x >= a.y && a.x >= a.z ? (d.x > 0 ? 0 : 1) : a.y >= a.z ? (d.y > 0 ? 2 : 3) : d.z > 0 ? 4 : 5].at(p)
+        }
         let c = Mat.of(m, V4(p, 1))
         guard c.w > 0 else { return 0 }
-        let v = c.xyz / c.w, x = (v.x + 1) / 2 * Float(size), y = (1 - v.y) / 2 * Float(size), z = v.z + bias * 0.0005
+        let v = c.xyz / c.w, x = (v.x + 1) / 2 * Float(size), y = (1 - v.y) / 2 * Float(size), z = v.z + bias * 0.0055
         guard v.z >= 0, x >= 0, y >= 0, x < Float(size), y < Float(size) else { return 0 }
         return depth.withUnsafeBufferPointer { d in
             @inline(__always) func one(_ x: Float, _ y: Float) -> Float {
@@ -87,9 +95,12 @@ final class Shadow {
 /// What a material says, ready to be asked for each px.
 struct Coat {
     enum Model { case constant, lambert, phong, blinn, physical, shadow }
-    let model: Model, diffuse: Source?, specular: Source?, emission: Source?, transparent: Source?, reflective: Source?, multiply: Source?, normal: Source?, occlusion: Source?, shines: Source?, metalness: Source?, roughness: Source?, ambient: Source?
-    let shininess: Float, opacity: Float, fresnel: Float, mode: SCNTransparencyMode, blend: SCNBlendMode, culls: SCNCullMode?, reads: Bool, writes: Bool, mask: SCNColorMask, fill: SCNFillMode, around: Around?, normalStrength: Float
-    let isClear: Bool
+    let model: Model, diffuse: Source?, specular: Source?, emission: Source?, transparent: Source?, reflective: Source?, multiply: Source?, normal: Source?, occlusion: Source?, shines: Source?, metalness: Source?, roughness: Source?, ambient: Source?, coat: Source?, coatRoughness: Source?, coatNormal: Source?
+    let shininess: Float, opacity: Float, fresnel: Float, layers: Layers, mode: SCNTransparencyMode, blend: SCNBlendMode, culls: SCNCullMode?, reads: Bool, writes: Bool, mask: SCNColorMask, fill: SCNFillMode, around: Around?, normalStrength: Float
+    /// Whether what lies below it is seen through it, and whether its colour is multiplied by how much there is of it once more.
+    let isClear: Bool, isThin: Bool, byCorners: Bool
+    /// What is there twice, as a ball that lets light through: all as it comes, only what is nearest, or the far side and then the near one.
+    enum Layers { case all, one, two }
     init(_ m: SCNMaterial, _ opacity: Float) {
         switch m.lightingModel {
         case .constant: model = .constant
@@ -102,12 +113,14 @@ struct Coat {
         if m.program != nil || m.shaderModifiers?.isEmpty == false { unready("shaders of a surface of SceneKit") }
         if m.displacement.contents != nil, tint(m.displacement.contents) == nil { unready("a surface of SceneKit that is moved by a picture (displacement)") }
         func black(_ p: SCNMaterialProperty, plain: Bool = false) -> Source? { let s = Source(p, plain: plain); return s.map { !$0.isPicture && $0.color.xyz == V3() } == true ? nil : s }
-        func white(_ p: SCNMaterialProperty, plain: Bool = false) -> Source? { let s = Source(p, plain: plain); return s.map { !$0.isPicture && $0.strength == 1 && $0.color == V4(1, 1, 1, 1) } == true ? nil : s }
-        diffuse = Source(m.diffuse); specular = black(m.specular); emission = black(m.emission); transparent = white(m.transparent); multiply = white(m.multiply)
+        func white(_ p: SCNMaterialProperty, raw: Bool = false) -> Source? { let s = Source(p, raw: raw); return s.map { !$0.isPicture && $0.strength == 1 && $0.color == V4(1, 1, 1, 1) } == true ? nil : s }
+        diffuse = Source(m.diffuse); specular = black(m.specular); emission = black(m.emission); transparent = white(m.transparent, raw: true); multiply = white(m.multiply)
         ambient = m.locksAmbientWithDiffuse ? nil : Source(m.ambient)
-        occlusion = white(m.ambientOcclusion); shines = m.selfIllumination.contents == nil ? nil : black(m.selfIllumination)
+        occlusion = white(m.ambientOcclusion); shines = black(m.selfIllumination)
         metalness = black(m.metalness, plain: true); roughness = Source(m.roughness, plain: true)
-        let n = Source(m.normal, plain: true)
+        coat = black(m.clearCoat, plain: true); coatRoughness = Source(m.clearCoatRoughness, plain: true)
+        let n = Source(m.normal, plain: true), o = Source(m.clearCoatNormal, plain: true)
+        coatNormal = o?.isPicture == true ? o : nil
         normal = n?.isPicture == true ? n : nil
         normalStrength = Float(m.normal.intensity)
         around = tint(m.reflective.contents) == nil ? Around(m.reflective.contents) : nil
@@ -115,7 +128,10 @@ struct Coat {
         (shininess, self.opacity, fresnel, mode, blend) = (Float(m.shininess) * 128, opacity * Float(m.transparency), Float(m.fresnelExponent), m.transparencyMode, m.blendMode)
         culls = m.isDoubleSided ? nil : m.cullMode
         (reads, writes, mask, fill) = (m.readsFromDepthBuffer, m.writesToDepthBuffer, m.colorBufferWriteMask, m.fillMode)
+        byCorners = !m.isLitPerPixel
+        isThin = diffuse?.isPicture == false && diffuse!.color.w < 1
         isClear = self.opacity < 1 || m.blendMode != .alpha && m.blendMode != .replace || diffuse?.isClear == true || transparent != nil || model == .shadow
+        layers = !isClear ? .all : m.transparencyMode == .singleLayer ? .one : m.transparencyMode == .dualLayer ? .two : .all
     }
 }
 
@@ -123,7 +139,7 @@ struct Coat {
 struct Spots {
     /// Across and down in px, how near it is (more is nearer), and one by the distance.
     var at: [V4] = [], world: [V3] = [], normals: [V3] = [], maps: [[SIMD2<Float>]] = [], colors: [V4] = [], tangents: [V4] = []
-    var corners: [SIMD3<Int32>] = [], low = 0, high = 0
+    var corners: [SIMD3<Int32>] = [], low = 0, high = 0, isThin = false
 
     /// `m` goes from the mesh to the world, `sight` from there to a square from -1 to 1, where 0 is the farthest and 1 the nearest.
     init?(_ mesh: Mesh, _ part: Mesh.Part, _ m: M4, _ sight: M4, _ wide: Int, _ tall: Int, all: Bool, lines: Bool, pixel: Float = 1) {
@@ -135,7 +151,7 @@ struct Spots {
             let turn = Mat.normals(m)
             normals = mesh.normals.map { turn * $0 }
             maps = mesh.maps
-            colors = mesh.colors.map { Tone.linear($0) }
+            colors = mesh.colors
         }
         // What lies on the far side of who looks can't be put on the screen, so it's cut away.
         func sides(_ c: V4) -> Int { (c.z > c.w ? 1 : 0) | (c.z < 0 ? 2 : 0) | (c.x > 40 * c.w ? 4 : 0) | (c.x < -40 * c.w ? 8 : 0) | (c.y > 40 * c.w ? 16 : 0) | (c.y < -40 * c.w ? 32 : 0) }
@@ -186,6 +202,7 @@ struct Spots {
         if part.type == .point || !strokes.isEmpty {
             // Lines and points are as thick as they are on the screen: each is two triangles there.
             var to = Spots()
+            to.isThin = true
             func put(_ i: Int32, _ p: V4) -> Int32 {
                 let i = Int(i)
                 to.at.append(p)
@@ -198,23 +215,23 @@ struct Spots {
                 }
                 return Int32(to.at.count - 1)
             }
-            func quad(_ a: Int32, _ p: V4, _ b: Int32, _ q: V4, _ r: SIMD2<Float>, _ e: SIMD2<Float>) {
-                func o(_ p: V4, _ x: Float, _ y: Float) -> V4 { V4(p.x + x, p.y + y, p.z, p.w) }
-                let i = put(a, o(p, r.x - e.x, r.y - e.y)), j = put(a, o(p, -r.x - e.x, -r.y - e.y)), k = put(b, o(q, -r.x + e.x, -r.y + e.y)), l = put(b, o(q, r.x + e.x, r.y + e.y))
-                to.corners += [SIMD3(i, j, k), SIMD3(i, k, l)]
-            }
+            func o(_ p: V4, _ r: SIMD2<Float>) -> V4 { V4(p.x + r.x, p.y + r.y, p.z, p.w) }
             for (a, b) in strokes {
                 let s = cut([a, b], open: true)
                 guard s.count == 2 else { continue }
-                let p = onScreen(clip[Int(s[0])]), q = onScreen(clip[Int(s[1])]), d = SIMD2(q.x - p.x, q.y - p.y), l = simd_length(d)
-                guard l > 0 else { continue }
-                quad(s[0], p, s[1], q, SIMD2(-d.y, d.x) / l * 0.5 * pixel, SIMD2())
+                let p = onScreen(clip[Int(s[0])]), q = onScreen(clip[Int(s[1])]), half = 0.5 * pixel
+                // One px across in each row, or one down in each column of a line that lies flat; what is exactly between two goes to the first.
+                let r = abs(q.y - p.y) > abs(q.x - p.x) ? SIMD2(half, 0) : SIMD2(0, half), least = SIMD2<Float>(-1, -1) / 128
+                let i = put(s[0], o(p, r + least)), j = put(s[0], o(p, least - r)), k = put(s[1], o(q, least - r)), l = put(s[1], o(q, r + least))
+                to.corners += [SIMD3(i, j, k), SIMD3(i, k, l)]
             }
             if part.type == .point {
-                let big = simd_length(SIMD3(sight.columns.0.y, sight.columns.1.y, sight.columns.2.y)) * h / 2
+                // A disc. Its size is counted over the whole height of the picture, and so are its least and its most.
+                let big = simd_length(SIMD3(sight.columns.0.y, sight.columns.1.y, sight.columns.2.y)) * h
                 for i in list where sides(clip[Int(i)]) & 3 == 0 {
-                    let p = onScreen(clip[Int(i)]), r = max(Float(part.least) * pixel, min(Float(part.most) * pixel, Float(part.size) / 2 * big * p.w))
-                    quad(i, p, i, p, SIMD2(0, max(0.5, r)), SIMD2(max(0.5, r), 0))
+                    let p = onScreen(clip[Int(i)]), r = max(0.5, max(Float(part.least) * pixel, min(Float(part.most) * pixel, Float(part.size) * big * p.w)) / 2), n = max(4, min(32, Int(r * 4)))
+                    let rim = (0..<n).map { k in let a = (Float(k) + 0.5) / Float(n) * 2 * .pi; return put(i, o(p, SIMD2(cos(a), sin(a)) * r)) }
+                    for k in 2..<n { to.corners.append(SIMD3(rim[0], rim[k - 1], rim[k])) }
                 }
             }
             self = to

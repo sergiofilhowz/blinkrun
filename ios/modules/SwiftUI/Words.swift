@@ -384,7 +384,9 @@ final class TextBox: Box {
         }
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
         if let least: Int = env.told("leastLines"), string(1).length > 0, l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
-        return CGSize(width: max(0, (s.width * scale - 0.00005).rounded(.up) / scale) + 0, height: (s.height * scale - 0.001).rounded(.up) / scale)
+        // In pixels of 1/3: 121 of them are 40.33333333333333, and not the …36 that a label of UIKit says.
+        let pixel = 1 / scale
+        return CGSize(width: max(0, (s.width * scale - 0.00005).rounded(.up) * pixel) + 0, height: (s.height * scale - 0.001).rounded(.up) * pixel)
     }
     /// A line that goes on in the next one.
     func isFull(_ i: Int, _ l: TextLines) -> Bool { i < l.lines.count - 1 ? (string.string as NSString).character(at: l.lines[i].range.upperBound - 1) != 10 : l.truncated }

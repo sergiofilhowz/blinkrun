@@ -677,7 +677,9 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     /// Of one of Core Image: its px are made when it is drawn, and who asks for them gets none.
     @_spi(Modules) public convenience init(recipe: AnyObject, px: CGImage, scale: CGFloat, orientation: Orientation) { self.init(cgImage: px, scale: scale, orientation: orientation); more = More(recipe: recipe) }
     @_spi(Modules) public var recipe: AnyObject? { more?.recipe }
-    public var cgImage: CGImage? { switch own { case .pixels(let c): recipe == nil ? c : nil; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol, .lines: MainActor.assumeIsolated { pixels() } } }
+    public var cgImage: CGImage? { switch own { case .pixels(let c): recipe == nil ? c : nil; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol(let name): MainActor.assumeIsolated { bare(Symbol(name)) }; case .lines: MainActor.assumeIsolated { pixels() } } }
+    /// Its px as it is seen: a symbol has its colours and its room there.
+    @_spi(Modules) public var seenImage: CGImage? { symbolName == nil ? cgImage : MainActor.assumeIsolated { pixels() } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
     func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, looks, named, more); return i }
     public func withConfiguration(_ c: Configuration) -> UIImage { guard let c = c as? SymbolConfiguration else { return self }; let i = with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i }
@@ -702,7 +704,12 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     private func file(_ kind: String, _ looks: [CFString: Any] = [:]) -> Data? {
         let d = NSMutableData()
         var (c, way): (CGImage?, Int) = (nil, 1)
-        if case .pixels(let i) = own, tint == nil, edges == nil { (c, way) = (i, exif) } else { c = anywhere { pixels() } }
+        if case .pixels(let i) = own, tint == nil, edges == nil { (c, way) = (i, exif) } else if case .marks(let m) = own, tint == nil, edges == nil, let i = m.makeImage(), i.bitsPerComponent == 16 { (c, way) = (i, exif) } else { c = anywhere { pixels() } }
+        // What has room for more colours than sRGB goes into a PNG in those of Display P3.
+        if kind == "public.png", let i = c, i.colorSpace?.name == CGColorSpace.extendedSRGB, let p3 = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 16, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: (i.alphaInfo == .noneSkipLast ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue) {
+            p3.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+            c = p3.makeImage()
+        }
         guard let c, let to = CGImageDestinationCreateWithData(d, kind as CFString, 1, nil) else { return nil }
         let inch: [CFString: Any] = [kCGImagePropertyTIFFXResolution: 72 * scale, kCGImagePropertyTIFFYResolution: 72 * scale, kCGImagePropertyTIFFResolutionUnit: 2, kCGImagePropertyTIFFOrientation: way]
         CGImageDestinationAddImage(to, c, looks.merging([kCGImagePropertyOrientation: way, kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale, kCGImagePropertyTIFFDictionary: inch]) { $1 } as CFDictionary)

@@ -1024,7 +1024,7 @@ fn (w: World).show_function(s: mut Shown, id: u32) {
             labels->push(one.clone())
         }
     }
-    // `getter:now()` is a variable of the module.
+    // `T.name`, or `getter:name` of a variable of all
     let member: bool = said[..<paren].contains(".") || said[..<paren].contains(":")
     var called: String = as_name(name)
     if member {
@@ -1155,12 +1155,14 @@ fn (w: World).show_properties(s: mut Shown) {
             }
         }
         let gives: String = w.outer_type(s, type.a)
-        if of.len() == 0 {
-            s.out->append("public var ${as_name(name)}: ${gives} { get { return ${get} }${set} }\n")
-            continue
+        if of.len() > 0 {
+            s.out->append("extension ${of} { ")
         }
-        s.out->append("extension ${of} { public ${who} ${as_name(name)}: ")
-        s.out->append("${gives} { get { return ${get} }${set} } }\n")
+        s.out->append("public ${who} ${as_name(name)}: ${gives} { get { return ${get} }${set} }")
+        if of.len() > 0 {
+            s.out->append(" }")
+        }
+        s.out->append("\n")
     }
 }
 

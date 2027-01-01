@@ -21,3 +21,13 @@ struct Box<T> { var one: T; var of: [T] }
 struct H8 { var b: Box<H8> } // refused: value type 'H8' cannot have a stored property that recursively contains it
 struct H9 { var b: Box<[H9]> }
 protocol P2: P2 {} // refused
+protocol P3: Q3 {}
+protocol Q3: P3 {} // refused: protocol 'Q3' refines itself
+class C1: D1 {} // refused: 'C1' inherits from itself
+class D1: E1 {}
+class E1: C1 {}
+typealias A1 = B1 // refused: type alias 'A1' references itself
+typealias B1 = A1
+extension A1 {}
+typealias A2 = A2.B // refused: type alias 'A2' references itself
+extension A2 {}

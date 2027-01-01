@@ -56,7 +56,7 @@ public final class CIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Send
     public var components: UnsafePointer<CGFloat> { let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: 4); p.initialize(from: [red, green, blue, alpha], count: 4); return UnsafePointer(p) }
     var cg: CGColor { CGColor(colorSpace: colorSpace, components: [red, green, blue, alpha])! }
     public var stringRepresentation: String { [red, green, blue, alpha].map(short).joined(separator: " ") }
-    public override var description: String { "<CIColor (\(stringRepresentation)) \((colorSpace.name as String?)?.replacingOccurrences(of: "kCGColorSpace", with: "").replacingOccurrences(of: "SRGB", with: "sRGB") ?? "")>" }
+    public override var description: String { "<CIColor 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) (\(stringRepresentation)) \((colorSpace.name as String?)?.replacingOccurrences(of: "kCGColorSpace", with: "").replacingOccurrences(of: "SRGB", with: "sRGB") ?? "")>" }
     public override func isEqual(_ o: Any?) -> Bool { (o as? CIColor).map { ($0.red, $0.green, $0.blue, $0.alpha) == (red, green, blue, alpha) } ?? false }
     public override var hash: Int { [red, green, blue, alpha].hashValue }
     public static let black = CIColor(red: 0, green: 0, blue: 0), white = CIColor(red: 1, green: 1, blue: 1), gray = CIColor(red: 0.5, green: 0.5, blue: 0.5)
@@ -75,14 +75,14 @@ public final class CIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Send
 @_foreign public struct CIImageOption: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
-    public static let colorSpace = CIImageOption(rawValue: "CIImageColorSpace"), properties = CIImageOption(rawValue: "kCIImageProperties"), applyOrientationProperty = CIImageOption(rawValue: "kCIImageApplyOrientationProperty"), nearestSampling = CIImageOption(rawValue: "kCIImageNearestSampling"), toneMapHDRtoSDR = CIImageOption(rawValue: "kCIImageToneMapHDRtoSDR"), expandToHDR = CIImageOption(rawValue: "kCIImageExpandToHDR")
+    public static let colorSpace = CIImageOption(rawValue: "CIImageColorSpace"), properties = CIImageOption(rawValue: "CIImageProperties"), applyOrientationProperty = CIImageOption(rawValue: "kCIImageApplyOrientationProperty"), nearestSampling = CIImageOption(rawValue: "CIImageNearestSampling"), toneMapHDRtoSDR = CIImageOption(rawValue: "kCIImageToneMapHDRtoSDR"), expandToHDR = CIImageOption(rawValue: "kCIImageExpandToHDR")
     public static let auxiliaryDepth = CIImageOption(rawValue: "kCIImageAuxiliaryDepth"), auxiliaryDisparity = CIImageOption(rawValue: "kCIImageAuxiliaryDisparity"), auxiliaryPortraitEffectsMatte = CIImageOption(rawValue: "kCIImageAuxiliaryPortraitEffectsMatte"), cacheHint = CIImageOption(rawValue: "kCIImageCacheHint")
 }
 @_foreign public struct CIContextOption: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let outputColorSpace = CIContextOption(rawValue: "output_color_space"), workingColorSpace = CIContextOption(rawValue: "working_color_space"), workingFormat = CIContextOption(rawValue: "working_format"), useSoftwareRenderer = CIContextOption(rawValue: "software_renderer"), highQualityDownsample = CIContextOption(rawValue: "high_quality_downsample")
-    public static let outputPremultiplied = CIContextOption(rawValue: "output_premultiplied"), cacheIntermediates = CIContextOption(rawValue: "cache_intermediates"), priorityRequestLow = CIContextOption(rawValue: "low_priority"), allowLowPower = CIContextOption(rawValue: "allow_low_power"), name = CIContextOption(rawValue: "name"), memoryLimit = CIContextOption(rawValue: "memory_limit")
+    public static let outputPremultiplied = CIContextOption(rawValue: "output_premultiplied"), cacheIntermediates = CIContextOption(rawValue: "kCIContextCacheIntermediates"), priorityRequestLow = CIContextOption(rawValue: "priority_request_low"), allowLowPower = CIContextOption(rawValue: "kCIContextAllowLowPower"), name = CIContextOption(rawValue: "kCIContextName"), memoryLimit = CIContextOption(rawValue: "memory_limit")
 }
 @_foreign public struct CIImageRepresentationOption: NamedText, Hashable, Sendable {
     public let rawValue: String

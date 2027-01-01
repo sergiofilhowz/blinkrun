@@ -113,4 +113,119 @@ import XCTest
         XCTAssertEqual(at(50, 62), [true, true, true])
         XCTAssertEqual(at(5, 5), [false, false, true])
     }
+
+    // MARK: How light falls, in numbers
+
+    private func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> UIColor { UIColor(red: r, green: g, blue: b, alpha: a) }
+    @discardableResult private func lamp(_ s: SCNScene, _ t: SCNLight.LightType, _ c: UIColor = .white, _ n: CGFloat = 1000, at p: SCNVector3 = SCNVector3(0, 0, 3)) -> SCNLight {
+        let l = SCNLight(), o = SCNNode()
+        (l.type, l.color, l.intensity, o.light, o.position) = (t, c, n, l, p)
+        if t == .directional || t == .spot { o.look(at: SCNVector3(0, 0, 0)) }
+        s.rootNode.addChildNode(o)
+        return l
+    }
+    @discardableResult private func put(_ s: SCNScene, _ g: SCNGeometry, at p: SCNVector3 = SCNVector3(0, 0, 0), _ m: (SCNMaterial) -> Void = { _ in }) -> SCNNode {
+        let n = SCNNode(geometry: g), w = SCNMaterial()
+        m(w)
+        (g.materials, n.position) = ([w], p)
+        s.rootNode.addChildNode(n)
+        return n
+    }
+    private func wall(_ w: CGFloat = 4) -> SCNPlane { SCNPlane(width: w, height: w) }
+    /// The px in the middle of a picture from (0, 0, 3), or those at some places.
+    private func seen(_ at: [(Int, Int)] = [(48, 48)], _ fill: (SCNScene, SCNNode) -> Void) throws -> [[Int]] {
+        let s = SCNScene(), eye = SCNNode(), r = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+        (eye.camera, eye.position, s.background.contents) = (SCNCamera(), SCNVector3(0, 0, 3), UIColor.black)
+        s.rootNode.addChildNode(eye)
+        fill(s, eye)
+        (r.scene, r.pointOfView) = (s, eye)
+        let i = try XCTUnwrap(r.snapshot(atTime: 0, with: CGSize(width: 96, height: 96), antialiasingMode: .none).cgImage)
+        var px = [UInt8](repeating: 0, count: i.width * i.height * 4)
+        CGContext(data: &px, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: 4 * i.width, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+        return at.map { x, y in px[(y * i.width + x) * 4..<(y * i.width + x) * 4 + 3].map(Int.init) }
+    }
+    private func check(_ a: [Int], _ b: [Int], _ n: String, _ most: Int = 2, line: UInt = #line) { XCTAssertLessThanOrEqual(zip(a, b).map { abs($0 - $1) }.max()!, most, "\(n): \(a) is not \(b)", line: line) }
+
+    func testHowLampsLightAWall() throws {
+        let brown = rgb(0.5, 0.25, 0.75), gray = rgb(0.5, 0.5, 0.5)
+        func one(_ n: String, _ said: [Int], _ m: SCNMaterial.LightingModel, _ c: UIColor, _ light: (SCNScene) -> Void) throws { check(try seen { s, _ in light(s); put(s, wall()) { $0.diffuse.contents = c; $0.lightingModel = m } }[0], said, n) }
+        for m in [SCNMaterial.LightingModel.constant, .lambert, .blinn, .phong] { try one(m.rawValue, [127, 127, 127], m, gray) { lamp($0, .directional) } }
+        try one("from the side", [92, 92, 92], .lambert, gray) { lamp($0, .directional, at: SCNVector3(3 * sin(Float.pi / 3), 0, 1.5)) }
+        try one("coloured", [127, 60, 27], .lambert, gray) { lamp($0, .directional, self.rgb(1, 0.5, 0.25)) }
+        try one("warm", [127, 69, 7], .lambert, gray) { lamp($0, .directional).temperature = 2000 }
+        // Light from everywhere alone shows no shape: the surface is as bright as it is, and that comes on top.
+        try one("around, lambert", [154, 78, 229], .lambert, brown) { lamp($0, .ambient, .white, 500) }
+        try one("around, constant", [127, 64, 191], .constant, brown) { lamp($0, .ambient, .white, 500) }
+        try one("around, physical", [92, 44, 140], .physicallyBased, brown) { lamp($0, .ambient, .white, 500) }
+        try one("none", [127, 127, 127], .blinn, gray) { _ in }
+    }
+
+    func testHowOneWallLiesOverAnother() throws {
+        func two(_ n: String, _ said: [Int], _ f: (SCNMaterial) -> Void) throws {
+            check(try seen { s, _ in
+                put(s, wall()) { $0.lightingModel = .constant; $0.diffuse.contents = rgb(0.2, 0.5, 0.8) }
+                put(s, wall(1.5), at: SCNVector3(0, 0, 0.5)) { $0.lightingModel = .constant; $0.diffuse.contents = rgb(0.8, 0.5, 0.2); f($0) }
+            }[0], said, n)
+        }
+        try two("half", [153, 127, 153]) { $0.transparency = 0.5 }
+        // All that isn't laid over does it with the whole colour.
+        for o in [1, 0.5] as [CGFloat] {
+            try two("add", [209, 175, 209]) { $0.blendMode = .add; $0.transparency = o }
+            try two("subtract", [0, 0, 199]) { $0.blendMode = .subtract; $0.transparency = o }
+            try two("multiply", [39, 60, 39]) { $0.blendMode = .multiply; $0.transparency = o }
+            try two("screen", [206, 166, 206]) { $0.blendMode = .screen; $0.transparency = o }
+            try two("max", [204, 127, 204]) { $0.blendMode = .max; $0.transparency = o }
+        }
+    }
+
+    func testABallWithTwoSides() throws {
+        for (n, m, said) in [("all", SCNTransparencyMode.dualLayer, 205), ("nearest", .singleLayer, 171)] {
+            let px = try seen { s, _ in lamp(s, .directional, at: SCNVector3(1, 1, 2)); let b = SCNSphere(radius: 1); b.segmentCount = 96; put(s, b) { $0.transparency = 0.5; $0.isDoubleSided = true; $0.transparencyMode = m } }[0]
+            check(px, [said, said, said], n)
+        }
+    }
+
+    /// The front of a cube's six pictures lies before who looks along -z, the right one at the right.
+    func testWhatLiesBehind() throws {
+        func side(_ c: UIColor) -> UIImage { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8), format: f).image { c.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) } }
+        let ways: [(SCNVector3, [Int])] = [(SCNVector3(0, 0, 0), [0, 255, 255]), (SCNVector3(0, Float.pi, 0), [255, 0, 255]), (SCNVector3(0, -Float.pi / 2, 0), [255, 0, 0]), (SCNVector3(0, Float.pi / 2, 0), [0, 255, 0]), (SCNVector3(Float.pi / 2, 0, 0), [0, 0, 255]), (SCNVector3(-Float.pi / 2, 0, 0), [255, 255, 0])]
+        for (a, said) in ways { check(try seen { s, e in s.background.contents = [UIColor.red, .green, .blue, .yellow, .cyan, .magenta].map(side); e.eulerAngles = a }[0], said, "\(a)", 0) }
+    }
+
+    func testAFloorShowsWhatStandsOnIt() throws {
+        func px(_ k: CGFloat) throws -> [[Int]] {
+            try seen([(48, 42), (48, 82)]) { s, e in
+                e.position = SCNVector3(0, 1, 4)
+                lamp(s, .directional)
+                let f = SCNFloor()
+                f.reflectivity = k
+                f.firstMaterial!.diffuse.contents = UIColor.black
+                s.rootNode.addChildNode(SCNNode(geometry: f))
+                put(s, SCNBox(width: 1, height: 2, length: 1, chamferRadius: 0), at: SCNVector3(0, 1, 0)) { $0.lightingModel = .constant; $0.diffuse.contents = UIColor.red }
+            }
+        }
+        let quarter = try px(0.25), none = try px(0)
+        check(quarter[0], [255, 0, 0], "the box")
+        check(quarter[1], [137, 0, 0], "its picture in the floor")
+        check(none[1], [0, 0, 0], "a floor that doesn't shine")
+    }
+
+    func testShadowsOfAllLamps() throws {
+        for t in [SCNLight.LightType.directional, .spot, .omni] {
+            func px(_ casts: Bool) throws -> [[Int]] {
+                try seen([(48, 60), (70, 60)]) { s, e in
+                    e.position = SCNVector3(0, 5, 0.01)
+                    e.look(at: SCNVector3(0, 0, 0))
+                    let l = lamp(s, t, at: SCNVector3(0, 4, -4))
+                    (l.castsShadow, l.spotOuterAngle) = (casts, 90)
+                    put(s, wall(10)) { $0.lightingModel = .lambert }.eulerAngles.x = -.pi / 2
+                    put(s, SCNBox(width: 1, height: 1, length: 1, chamferRadius: 0), at: SCNVector3(0, 0.5, 0)) { $0.lightingModel = .lambert }
+                }
+            }
+            let with = try px(true), without = try px(false)
+            check(with[0], [0, 0, 0], "behind the box, \(t.rawValue)")
+            XCTAssertGreaterThan(without[0][0], 100)
+            check(with[1], without[1], "beside it, \(t.rawValue)")
+        }
+    }
 }

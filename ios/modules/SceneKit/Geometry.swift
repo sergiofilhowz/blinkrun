@@ -176,7 +176,7 @@ open class SCNGeometry: _Shadable, SCNBoundingVolume, NSCopying, NSSecureCoding 
     func make() -> ([SCNGeometrySource], [SCNGeometryElement]) { ([], []) }
     private var now: ([SCNGeometrySource], [SCNGeometryElement]) { if let g = given ?? made { return g }; let g = make(); made = g; return g }
     /// Its measures are others now.
-    final func anew() { (made, drawn) = (nil, nil); if !Putting.on { Clock.ask() } }
+    final func anew() { (made, drawn, known) = (nil, nil, nil); if !Putting.on { Clock.ask() } }
     open var sources: [SCNGeometrySource] { now.0 }
     open var elements: [SCNGeometryElement] { now.1 }
     open func sources(for s: SCNGeometrySource.Semantic) -> [SCNGeometrySource] { sources.filter { $0.semantic == s } }
@@ -197,10 +197,12 @@ open class SCNGeometry: _Shadable, SCNBoundingVolume, NSCopying, NSSecureCoding 
         get { let b = bounds; return (SCNVector3(b.0), SCNVector3(b.1)) }
         set { box = (V3(newValue.min), V3(newValue.max)) }
     }
-    var bounds: (V3, V3) { box ?? span.map { ($0.0, $0.1) } ?? (mesh.low, mesh.high) }
+    var bounds: (V3, V3) { box ?? room.map { ($0.0, $0.1) } ?? (mesh.low, mesh.high) }
+    private var known: (V3, V3, Float?)??
+    private var room: (V3, V3, Float?)? { if let known { return known }; known = .some(span); return known! }
     /// The room that a shape takes by its measures, whatever corners it has, and the ball around it if it isn't that of its box.
     var span: (V3, V3, Float?)? { nil }
-    final var ball: (V3, Float) { let (a, b) = bounds; return ((a + b) / 2, box == nil ? span?.2 ?? simd_length(b - a) / 2 : simd_length(b - a) / 2) }
+    final var ball: (V3, Float) { let (a, b) = bounds; return ((a + b) / 2, box == nil ? room?.2 ?? simd_length(b - a) / 2 : simd_length(b - a) / 2) }
     open var boundingSphere: (center: SCNVector3, radius: Float) { (SCNVector3(ball.0), ball.1) }
 
     open func copy(with zone: NSZone? = nil) -> Any {
@@ -276,18 +278,20 @@ struct Aim {
         mask = (o[.categoryBitMask] as? NSNumber)?.intValue ?? o[.categoryBitMask] as? Int ?? -1
         root = o[.rootNode] as? SCNNode
     }
+    /// How little beside a face still hits it.
+    private static let edge: Float = 2e-7
     /// What lies on the way from one point of the world to another.
     func hits(_ n: SCNNode, _ a: V3, _ b: V3) -> [SCNHitTestResult] {
         var out: [SCNHitTestResult] = []
         func go(_ n: SCNNode, _ m: M4) {
             if n.isHidden && !hidden { return }
             if let g = n.geometry, n.categoryBitMask & mask != 0 { one(n, g, m, a, b, &out) }
-            if mode == .any, !out.isEmpty || alone { return }
-            if !alone { for k in n.childNodes { go(k, Mat.then(k.shownLocal, m)); if mode == .any, !out.isEmpty { return } } }
+            if !alone { for k in n.childNodes { go(k, Mat.then(k.shownLocal, m)) } }
         }
         go(n, n.shownWorld)
-        if sorts { out.sort { $0.far < $1.far } }
-        return mode == .all ? out : Array(out.prefix(1))
+        if sorts || mode == .closest { out.sort { $0.far < $1.far } }
+        // Where two faces meet both are hit.
+        return mode == .closest ? out.filter { $0.far <= out[0].far } : out
     }
     private func one(_ n: SCNNode, _ g: SCNGeometry, _ m: M4, _ a: V3, _ b: V3, _ out: inout [SCNHitTestResult]) {
         let back = Mat.back(m), p = Mat.point(back, a), d = Mat.point(back, b) - p, (low, high) = g.bounds
@@ -300,28 +304,33 @@ struct Aim {
             far = min(far, max(x, y))
         }
         guard near <= far + 1e-6 else { return }
-        if boxes { var v = V3(); v[side] = d[side] > 0 ? -1 : 1; out.append(SCNHitTestResult(n, m, part: 0, face: 0, at: p + d * near, out: v, (0, 0, 0), V3(), far: near)); return }
+        if boxes {
+            var v = V3(); v[side] = d[side] > 0 ? -1 : 1
+            // An iPhone says the way out of the world as the one of the node, and turns it once more for that of the world.
+            v = simd_normalize(Mat.normals(m) * v)
+            out.append(SCNHitTestResult(n, m, part: 0, face: 0, at: p + d * near, out: v, (0, 0, 0), V3(), far: near))
+            return
+        }
         let mesh = g.ready
         for (i, part) in mesh.parts.enumerated() where part.type != .line && part.type != .point {
             let w = g.materials.isEmpty ? nil : g.materials[i % g.materials.count], both = !culls || w?.isDoubleSided == true, turned = w?.cullMode == .front
-            var best: SCNHitTestResult?
             part.corners.withUnsafeBufferPointer { c in
                 for f in 0..<c.count / 3 {
                     let (i0, i1, i2) = (Int(c[3 * f]), Int(c[3 * f + 1]), Int(c[3 * f + 2])), v = mesh.points[i0], e = mesh.points[i1] - v, h = mesh.points[i2] - v
                     let q = simd_cross(d, h), det = simd_dot(e, q)
                     if det == 0 || !both && (det > 0) == turned { continue }
                     let s = p - v, u = simd_dot(s, q) / det
-                    if u < 0 || u > 1 { continue }
+                    if u < -Aim.edge || u > 1 + Aim.edge { continue }
                     let r = simd_cross(s, e), k = simd_dot(d, r) / det
-                    if k < 0 || u + k > 1 { continue }
+                    if k < -Aim.edge || u + k > 1 + Aim.edge { continue }
                     let t = simd_dot(h, r) / det
-                    if t < 0 || t > 1 || best != nil && mode != .all && best!.far <= t { continue }
-                    let away = mesh.normals.isEmpty ? simd_normalize(simd_cross(e, h)) : simd_normalize(mesh.normals[i0] * (1 - u - k) + mesh.normals[i1] * u + mesh.normals[i2] * k)
-                    let one = SCNHitTestResult(n, m, part: i, face: f, at: p + d * t, out: away, (i0, i1, i2), V3(1 - u - k, u, k), far: t)
-                    if mode == .all { out.append(one) } else { best = one }
+                    if t < 0 || t > 1 { continue }
+                    // The way out is that of the face, however round it is drawn.
+                    out.append(SCNHitTestResult(n, m, part: i, face: f, at: p + d * t, out: simd_normalize(simd_cross(e, h)), (i0, i1, i2), V3(1 - u - k, u, k), far: t))
+                    if mode == .any { return }
                 }
             }
-            if let best { out.append(best) }
+            if mode == .any, out.last?.node === n { return }
         }
     }
 }

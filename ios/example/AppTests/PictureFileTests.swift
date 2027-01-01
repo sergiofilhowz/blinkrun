@@ -1,5 +1,6 @@
 import ImageIO
 import Testing
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -172,5 +173,47 @@ import UniformTypeIdentifiers
         CGImageSourceUpdateData(s, d as CFData, true)
         #expect(CGImageSourceGetStatus(s) == .statusComplete)
         #expect(CGImageSourceCreateImageAtIndex(s, 0, nil)?.width == 40)
+    }
+
+    /// A picture of a view has 16 bits for each colour only where there is one that sRGB doesn't have.
+    @Test func whatKindOfPictureAViewMakes() throws {
+        let box = Rectangle().frame(width: 20, height: 10)
+        func kind(_ v: some View, _ mode: ColorRenderingMode = .nonLinear, opaque: Bool = false) throws -> String {
+            let r = ImageRenderer(content: v)
+            (r.scale, r.colorMode, r.isOpaque) = (2, mode, opaque)
+            let c = try #require(r.cgImage)
+            return "\(c.width)x\(c.height) \(c.bitsPerComponent)/\(c.bitsPerPixel) \(c.bitmapInfo.rawValue) \((c.colorSpace!.name! as String).dropFirst(13))"
+        }
+        #expect(try kind(box.foregroundStyle(.red)) == "40x20 8/32 1 SRGB")
+        #expect(try kind(box.foregroundStyle(.red), opaque: true) == "40x20 8/32 5 SRGB")
+        #expect(try kind(box.foregroundStyle(.red), .linear) == "40x20 8/32 1 LinearSRGB")
+        #expect(try kind(box.foregroundStyle(Color(.displayP3, red: 0.5, green: 0.5, blue: 0.5))) == "40x20 8/32 1 SRGB")
+        #expect(try kind(box.foregroundStyle(Color(.displayP3, red: 1, green: 0, blue: 0))) == "40x20 16/64 4353 ExtendedSRGB")
+        #expect(try kind(box.foregroundStyle(.red).brightness(0.2)) == "40x20 16/64 4353 ExtendedSRGB")
+        #expect(try kind(box.foregroundStyle(.red.gradient)) == "40x20 16/64 4353 ExtendedSRGB")
+        #expect(try kind(box.foregroundStyle(.red.gradient), .linear) == "40x20 16/64 4353 ExtendedLinearSRGB")
+        let file = try #require(ImageRenderer(content: box.foregroundStyle(.red.gradient)).uiImage?.pngData()), back = try #require(UIImage(data: file)?.cgImage)
+        #expect(back.bitsPerComponent == 16)
+        #expect(back.colorSpace?.name == CGColorSpace.displayP3)
+    }
+
+    @Test func aFileIsDoneOnce() throws {
+        let i = try #require(UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { _ in }.cgImage)
+        func done(_ t: String, _ promised: Int, _ added: Int) -> [Bool]? {
+            guard let d = CGImageDestinationCreateWithData(NSMutableData(), t as CFString, promised, nil) else { return nil }
+            for _ in 0..<added { CGImageDestinationAddImage(d, i, nil) }
+            return [CGImageDestinationFinalize(d), CGImageDestinationFinalize(d)]
+        }
+        // Fewer than were promised are a file too, more are none.
+        for t in ["public.png", "com.compuserve.gif", "public.tiff"] {
+            #expect(done(t, 1, 1) == [true, false])
+            #expect(done(t, 3, 2) == [true, false])
+            #expect(done(t, 1, 2) == [false, false])
+            #expect(done(t, 0, 0) == [false, false])
+        }
+        for t in ["public.jpeg", "com.microsoft.bmp"] {
+            #expect(done(t, 1, 1) == [true, false])
+            #expect(done(t, 2, 1) == nil)
+        }
     }
 }

@@ -161,7 +161,6 @@ public func vImageTableLookUp_ARGB8888(_ s: UnsafePointer<vImage_Buffer>, _ d: U
 public func vImageTableLookUp_Planar8(_ s: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImage_Buffer>, _ t: UnsafePointer<UInt8>, _ flags: vImage_Flags) -> vImage_Error { over(s, d) { p, q, w in for x in 0..<w { q[x] = t[Int(p[x])] } } }
 /// One picture over another; the numbers of both are multiplied by what they cover.
 public func vImagePremultipliedAlphaBlend_ARGB8888(_ top: UnsafePointer<vImage_Buffer>, _ under: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImage_Buffer>, _ flags: vImage_Flags) -> vImage_Error { over(top, under, d, 0) }
-public func vImagePremultipliedAlphaBlend_RGBA8888(_ top: UnsafePointer<vImage_Buffer>, _ under: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImage_Buffer>, _ flags: vImage_Flags) -> vImage_Error { over(top, under, d, 3) }
 public func vImagePremultipliedAlphaBlend_BGRA8888(_ top: UnsafePointer<vImage_Buffer>, _ under: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImage_Buffer>, _ flags: vImage_Flags) -> vImage_Error { over(top, under, d, 3) }
 private func over(_ top: UnsafePointer<vImage_Buffer>, _ under: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImage_Buffer>, _ alpha: Int) -> vImage_Error {
     let t = top.pointee, u = under.pointee, d = d.pointee
