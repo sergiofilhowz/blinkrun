@@ -63,15 +63,6 @@ fn (w: mut Program)->refuse(node: u32, text: String, how: How) {
     w->refuse_at(node, w.name_place(node), text, how)
 }
 
-fn (w: Program).module_at(at: u32) u32 {
-    for f in w.files {
-        if at >= f.from && at <= f.to {
-            return f.module
-        }
-    }
-    return 0
-}
-
 // Where the name of something begins: of `a.b` it is `b`.
 fn (w: Program).name_place(node: u32) u32 {
     let n: Node = w.node(node)

@@ -620,8 +620,12 @@ fn read_xcode_with(
             EXTENSION, "" => continue
             _ => {}
         }
-        let m: Module = try x.module(t, io)
+        var m: Module = try x.module(t, io)
         if t.module_name() == plan.app {
+            let shop: ?Resource = shop_of(file, io)
+            if shop != null {
+                m.resources->push(own shop)
+            }
             // The colour of what can be tapped, when there is one of that name
             let accent: String = t.settings.get("ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME")
             if accent != "" && m.has_colour(accent, io) {

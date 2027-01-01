@@ -135,6 +135,7 @@ extension UIScrollView {
     /// The finger is gone, at a speed in points a second.
     func released(_ speed: CGPoint) {
         hand = false
+        defer { if !isDecelerating { marks("ScrollDraggingAndDeceleration", false) } }
         if isZoomBouncing { delegate?.scrollViewWillEndDragging(self, withVelocity: .zero, targetContentOffset: &bounds.origin); delegate?.scrollViewDidEndDragging(self, willDecelerate: false); return }
         let e = ends, g = gives, way = goes, rate = -1000 * log(decelerationRate.rawValue)
         // What a refresh control let it go further isn't so any more.

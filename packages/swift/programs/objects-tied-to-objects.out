@@ -1,0 +1,30 @@
+nil nil
+another
+ends: first
+a second
+Optional(3) Optional([1, 2])
+nil true
+thing ends
+ends: own
+ends: second
+Optional(3) Optional([1, 2])
+plain ends
+ends: of a plain one
+true
+ends: lent
+plain ends
+ends: removed
+nil
+thing ends
+ends: own
+thing ends
+ends: own
+ends: 0
+thing ends
+ends: own
+ends: 1
+thing ends
+ends: own
+ends: 2
+nil 771
+exit 0

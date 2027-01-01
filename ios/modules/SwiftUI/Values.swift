@@ -76,6 +76,12 @@ extension ShapeStyle {
     public func blendMode(_ m: BlendMode) -> some ShapeStyle { ChangedStyle(own: self, name: "blendMode", values: [m]) }
     public func shadow(_ s: ShadowStyle) -> some ShapeStyle { ChangedStyle(own: self, name: "shadow", values: [s]) }
 }
+/// The ink that is there, changed.
+extension ShapeStyle where Self == AnyShapeStyle {
+    public static func opacity(_ o: Double) -> some ShapeStyle { ForegroundStyle().opacity(o) }
+    public static func blendMode(_ m: BlendMode) -> some ShapeStyle { ForegroundStyle().blendMode(m) }
+    public static func shadow(_ s: ShadowStyle) -> some ShapeStyle { ForegroundStyle().shadow(s) }
+}
 public struct ShadowStyle: Equatable, Sendable { let color: Color, radius: CGFloat, x: CGFloat, y: CGFloat, inner: Bool; public static func drop(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(color: color, radius: radius, x: x, y: y, inner: false) }; public static func inner(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.55), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(color: color, radius: radius, x: x, y: y, inner: true) } }
 public struct HierarchicalShapeStyle: ShapeStyle { let level: Int; public static let primary = Self(level: 0), secondary = Self(level: 1), tertiary = Self(level: 2), quaternary = Self(level: 3), quinary = Self(level: 4) }
 extension ShapeStyle where Self == HierarchicalShapeStyle { public static var primary: Self { .primary }; public static var secondary: Self { .secondary }; public static var tertiary: Self { .tertiary }; public static var quaternary: Self { .quaternary }; public static var quinary: Self { .quinary } }
@@ -261,12 +267,12 @@ public struct AngularGradient: Basic, ShapeStyle, Sendable {
     public init(stops: [Gradient.Stop], center: UnitPoint, angle: Angle = .zero) { self.init(gradient: Gradient(stops: stops), center: center, angle: angle) }
 }
 extension ShapeStyle where Self == AngularGradient {
-    public static func angularGradient(_ g: Gradient, center: UnitPoint, startAngle: Angle, endAngle: Angle) -> Self { Self(gradient: g, center: center, startAngle: startAngle, endAngle: endAngle) }
-    public static func angularGradient(_ g: AnyGradient, center: UnitPoint, startAngle: Angle, endAngle: Angle) -> Self { Self(any: g, center: center, startAngle: startAngle, endAngle: endAngle) }
+    public static func angularGradient(_ g: Gradient, center: UnitPoint = .center, startAngle: Angle, endAngle: Angle) -> Self { Self(gradient: g, center: center, startAngle: startAngle, endAngle: endAngle) }
+    public static func angularGradient(_ g: AnyGradient, center: UnitPoint = .center, startAngle: Angle, endAngle: Angle) -> Self { Self(any: g, center: center, startAngle: startAngle, endAngle: endAngle) }
     public static func angularGradient(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) -> Self { Self(colors: colors, center: center, startAngle: startAngle, endAngle: endAngle) }
     public static func angularGradient(stops: [Gradient.Stop], center: UnitPoint, startAngle: Angle, endAngle: Angle) -> Self { Self(stops: stops, center: center, startAngle: startAngle, endAngle: endAngle) }
-    public static func conicGradient(_ g: Gradient, center: UnitPoint, angle: Angle = .zero) -> Self { Self(any: AnyGradient(g), center: center, startAngle: angle, endAngle: angle + .degrees(360)) }
-    public static func conicGradient(_ g: AnyGradient, center: UnitPoint, angle: Angle = .zero) -> Self { Self(any: g, center: center, startAngle: angle, endAngle: angle + .degrees(360)) }
+    public static func conicGradient(_ g: Gradient, center: UnitPoint = .center, angle: Angle = .zero) -> Self { Self(any: AnyGradient(g), center: center, startAngle: angle, endAngle: angle + .degrees(360)) }
+    public static func conicGradient(_ g: AnyGradient, center: UnitPoint = .center, angle: Angle = .zero) -> Self { Self(any: g, center: center, startAngle: angle, endAngle: angle + .degrees(360)) }
     public static func conicGradient(colors: [Color], center: UnitPoint, angle: Angle = .zero) -> Self { Self(colors: colors, center: center, startAngle: angle, endAngle: angle + .degrees(360)) }
     public static func conicGradient(stops: [Gradient.Stop], center: UnitPoint, angle: Angle = .zero) -> Self { Self(stops: stops, center: center, startAngle: angle, endAngle: angle + .degrees(360)) }
 }

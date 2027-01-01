@@ -2,22 +2,15 @@
 
 public enum NSFetchedResultsChangeType: UInt, Sendable { case insert = 1, delete, move, update }
 public protocol NSFetchedResultsSectionInfo: AnyObject { var name: String { get }; var indexTitle: String? { get }; var numberOfObjects: Int { get }; var objects: [Any]? { get } }
-public protocol NSFetchedResultsControllerDelegate: AnyObject {
-    func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, didChangeContentWith diff: CollectionDifference<NSManagedObjectID>)
-    func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, didChange anObject: Any, at indexPath: IndexPath?, for type: NSFetchedResultsChangeType, newIndexPath: IndexPath?)
-    func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, didChange sectionInfo: any NSFetchedResultsSectionInfo, atSectionIndex sectionIndex: Int, for type: NSFetchedResultsChangeType)
-    func controllerWillChangeContent(_ controller: NSFetchedResultsController<any NSFetchRequestResult>)
-    func controllerDidChangeContent(_ controller: NSFetchedResultsController<any NSFetchRequestResult>)
-    func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, sectionIndexTitleForSectionName sectionName: String) -> String?
-}
-/// What a delegate needn't say
-extension NSFetchedResultsControllerDelegate {
-    public func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, didChangeContentWith diff: CollectionDifference<NSManagedObjectID>) {}
-    public func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, didChange anObject: Any, at indexPath: IndexPath?, for type: NSFetchedResultsChangeType, newIndexPath: IndexPath?) {}
-    public func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, didChange sectionInfo: any NSFetchedResultsSectionInfo, atSectionIndex sectionIndex: Int, for type: NSFetchedResultsChangeType) {}
-    public func controllerWillChangeContent(_ controller: NSFetchedResultsController<any NSFetchRequestResult>) {}
-    public func controllerDidChangeContent(_ controller: NSFetchedResultsController<any NSFetchRequestResult>) {}
-    public func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, sectionIndexTitleForSectionName sectionName: String) -> String? { sectionName.first.map { String($0).uppercased() } }
+/// Who hears of the whole, as a snapshot or as what is different, hears nothing of each object.
+@objc public protocol NSFetchedResultsControllerDelegate: NSObjectProtocol {
+    @objc optional func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, didChangeContentWith snapshot: NSDiffableDataSourceSnapshotReference)
+    @objc optional func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, didChangeContentWith diff: CollectionDifference<NSManagedObjectID>)
+    @objc optional func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, didChange anObject: Any, at indexPath: IndexPath?, for type: NSFetchedResultsChangeType, newIndexPath: IndexPath?)
+    @objc optional func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, didChange sectionInfo: any NSFetchedResultsSectionInfo, atSectionIndex sectionIndex: Int, for type: NSFetchedResultsChangeType)
+    @objc optional func controllerWillChangeContent(_ controller: NSFetchedResultsController<any NSFetchRequestResult>)
+    @objc optional func controllerDidChangeContent(_ controller: NSFetchedResultsController<any NSFetchRequestResult>)
+    @objc optional func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, sectionIndexTitleForSectionName sectionName: String) -> String?
 }
 
 open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObject, @unchecked Sendable {
@@ -33,21 +26,29 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
     open weak var delegate: (any NSFetchedResultsControllerDelegate)?
     private var parts: [Section]?, listener: (any NSObjectProtocol)?
 
-    public init(fetchRequest r: NSFetchRequest<ResultType>, managedObjectContext c: NSManagedObjectContext, sectionNameKeyPath s: String?, cacheName n: String?) {
+    public convenience init(fetchRequest r: NSFetchRequest<ResultType>, managedObjectContext c: NSManagedObjectContext, sectionNameKeyPath s: String?, cacheName n: String?) {
+        if r.sortDescriptors?.isEmpty ?? true { fatalError("An instance of NSFetchedResultsController requires a fetch request with sort descriptors") }
+        self.init(_any: r, c, s, n)
+    }
+    /// One that needn't say an order, as a view's request
+    public init(_any r: NSFetchRequest<ResultType>, _ c: NSManagedObjectContext, _ s: String?, _ n: String?) {
         (fetchRequest, managedObjectContext, sectionNameKeyPath, cacheName) = (r, c, s, n)
         super.init()
-        if r.sortDescriptors?.isEmpty ?? true { fatalError("An instance of NSFetchedResultsController requires a fetch request with sort descriptors") }
         listener = NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: c, queue: nil) { [weak self] n in self?.changed(n) }
     }
     deinit { listener.map { NotificationCenter.default.removeObserver($0) } }
     open class func deleteCache(withName n: String?) {}
 
-    open func performFetch() throws { parts = cut(try managedObjectContext.fetch(fetchRequest)) }
+    open func performFetch() throws {
+        let new = cut(try managedObjectContext.fetch(fetchRequest))
+        parts = new
+        if let d = delegate, hearsSnapshots(d) { tell(d, new, []) }
+    }
     open var fetchedObjects: [ResultType]? { parts.map { $0.flatMap { $0.all }.map { $0 as! ResultType } } }
     open var sections: [any NSFetchedResultsSectionInfo]? { parts }
     open var sectionIndexTitles: [String] { (parts ?? []).compactMap { sectionIndexTitle(forSectionName: $0.name) } }
     open func sectionIndexTitle(forSectionName n: String) -> String? {
-        if let d = delegate { return d.controller(_any, sectionIndexTitleForSectionName: n) }
+        if let t = delegate?.controller?(_any, sectionIndexTitleForSectionName: n) { return t }
         return n.first.map { String($0).uppercased() }
     }
     open func section(forSectionIndexTitle title: String, at i: Int) -> Int { parts?.firstIndex { sectionIndexTitle(forSectionName: $0.name) == title } ?? i }
@@ -103,21 +104,27 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         if gone.isEmpty, come.isEmpty, moved.isEmpty, updated.isEmpty { parts = new; return }
         guard let d = delegate else { parts = new; return }
         let me = _any
-        d.controllerWillChangeContent(me)
+        if hearsSnapshots(d) { parts = new; tell(d, new, updated); return }
+        d.controllerWillChangeContent?(me)
         parts = new
-        _tellSnapshot(d, me, new, updated)
-        d.controller(me, didChangeContentWith: CollectionDifference(ids(gone, was, old, come, now, new))!)
-        for (i, n) in names.enumerated().reversed() where !names2.contains(n) { d.controller(me, didChange: old[i], atSectionIndex: i, for: .delete) }
-        for (i, n) in names2.enumerated() where !names.contains(n) { d.controller(me, didChange: new[i], atSectionIndex: i, for: .insert) }
-        for o in gone { d.controller(me, didChange: o, at: was[ObjectIdentifier(o)], for: .delete, newIndexPath: nil) }
-        for o in come { d.controller(me, didChange: o, at: nil, for: .insert, newIndexPath: now[ObjectIdentifier(o)]) }
-        for o in keptNow where moved.contains(ObjectIdentifier(o)) { d.controller(me, didChange: o, at: was[ObjectIdentifier(o)], for: .move, newIndexPath: now[ObjectIdentifier(o)]) }
-        for o in updated { d.controller(me, didChange: o, at: was[ObjectIdentifier(o)], for: .update, newIndexPath: now[ObjectIdentifier(o)]) }
-        d.controllerDidChangeContent(me)
+        d.controller?(me, didChangeContentWith: CollectionDifference(ids(gone, was, old, come, now, new))!)
+        for (i, n) in names.enumerated().reversed() where !names2.contains(n) { d.controller?(me, didChange: old[i], atSectionIndex: i, for: .delete) }
+        for (i, n) in names2.enumerated() where !names.contains(n) { d.controller?(me, didChange: new[i], atSectionIndex: i, for: .insert) }
+        for o in gone { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .delete, newIndexPath: nil) }
+        for o in come { d.controller?(me, didChange: o, at: nil, for: .insert, newIndexPath: now[ObjectIdentifier(o)]) }
+        for o in keptNow where moved.contains(ObjectIdentifier(o)) { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .move, newIndexPath: now[ObjectIdentifier(o)]) }
+        for o in updated { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .update, newIndexPath: now[ObjectIdentifier(o)]) }
+        d.controllerDidChangeContent?(me)
     }
-    /// For delegates that want the whole as a snapshot: UIKit's part of it is set when UIKit is there.
-    private func _tellSnapshot(_ d: any NSFetchedResultsControllerDelegate, _ me: NSFetchedResultsController<any NSFetchRequestResult>, _ new: [Section], _ updated: [AnyObject]) {
-        _fetchedSnapshot?(d, me, new.map { ($0.name, $0.all.compactMap { ($0 as? NSManagedObject)?._id ?? $0 as? NSManagedObjectID }) }, updated.compactMap { ($0 as? NSManagedObject)?._id })
+    private func hearsSnapshots(_ d: any NSFetchedResultsControllerDelegate) -> Bool {
+        let hears: ((NSFetchedResultsController<any NSFetchRequestResult>, NSDiffableDataSourceSnapshotReference) -> Void)? = d.controller(_:didChangeContentWith:)
+        return hears != nil
+    }
+    private func tell(_ d: any NSFetchedResultsControllerDelegate, _ new: [Section], _ updated: [AnyObject]) {
+        let s = NSDiffableDataSourceSnapshotReference()
+        s._sections = new.map { ($0.name, $0.all.compactMap { ($0 as? NSManagedObject)?._id ?? $0 as? NSManagedObjectID }) }
+        s._reloaded = updated.compactMap { ($0 as? NSManagedObject)?._id }
+        d.controller?(_any, didChangeContentWith: s)
     }
     private func ids(_ gone: [AnyObject], _ was: [ObjectIdentifier: IndexPath], _ old: [Section], _ come: [AnyObject], _ now: [ObjectIdentifier: IndexPath], _ new: [Section]) -> [CollectionDifference<NSManagedObjectID>.Change] {
         func flat(_ p: IndexPath, _ all: [Section]) -> Int { all[..<p.section].reduce(0) { $0 + $1.all.count } + p.item }
@@ -137,4 +144,3 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         return out
     }
 }
-nonisolated(unsafe) public var _fetchedSnapshot: ((any NSFetchedResultsControllerDelegate, NSFetchedResultsController<any NSFetchRequestResult>, [(String, [NSManagedObjectID])], [NSManagedObjectID]) -> Void)?

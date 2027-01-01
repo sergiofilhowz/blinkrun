@@ -1,0 +1,79 @@
+list x.a
+in x.Index 0
+super x.Index 1
+in x.Index 2
+list in list x.a.Index 3
+in x.Index 0
+super x.Index 1
+keys in list x.a.Index 4
+in x.c
+super x.super x.b
+in x.b
+in x.super
+keys x.b
+in x.c
+super x.a
+in x.a
+x.b.b
+in x.Index 0
+in x.Index 1
+list y.Index 0.a
+in y.Index 0.Index 0
+super y.Index 0.Index 1
+in y.Index 0.Index 2
+list in list y.Index 0.a.Index 3
+in y.Index 0.Index 0
+super y.Index 0.Index 1
+keys in list y.Index 0.a.Index 4
+in y.Index 0.c
+super y.Index 0.super y.Index 0.b
+in y.Index 0.b
+in y.Index 0.super
+keys y.Index 0.b
+in y.Index 0.c
+super y.Index 0.a
+in y.Index 0.a
+y.Index 0.b.b
+in y.Index 0.Index 0
+in y.Index 0.Index 1
+163
+list x.a
+in x.Index 0
+super x.Index 1
+in x.Index 2
+list in list x.a.Index 3
+in x.Index 0
+super x.Index 1
+keys in list x.a.Index 4
+in x.c
+super x.super x.b
+in x.b
+in x.super
+keys x.b
+in x.c
+super x.a
+in x.a
+x.b.b
+in x.Index 0
+in x.Index 1
+list y.Index 0.a
+in y.Index 0.Index 0
+super y.Index 0.Index 1
+in y.Index 0.Index 2
+list in list y.Index 0.a.Index 3
+in y.Index 0.Index 0
+super y.Index 0.Index 1
+keys in list y.Index 0.a.Index 4
+in y.Index 0.c
+super y.Index 0.super y.Index 0.b
+in y.Index 0.b
+in y.Index 0.super
+keys y.Index 0.b
+in y.Index 0.c
+super y.Index 0.a
+in y.Index 0.a
+y.Index 0.b.b
+in y.Index 0.Index 0
+in y.Index 0.Index 1
+true
+exit 0

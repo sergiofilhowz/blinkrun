@@ -20,6 +20,11 @@ enum Reading {
     let depth: Int
     var env: EnvironmentValues
     private(set) var gone = false
+    /// It is far from what shows of its lazy container: it keeps what it keeps, and has no boxes before it is near again.
+    private(set) final var rests = false
+    private final var awaits = false
+    final func rest() { rests = true; each { n in (n.shown, n.last) = (nil, nil); if n.watched { (n.watched, n.awaits) = (false, true) } } }
+    final func comes() { rests = false; each { n in if n.awaits { n.awaits = false; n.host?.watch(n) } } }
     final var waiting = false
     /// The turn of its host that it was made in.
     let born: Int
@@ -64,16 +69,37 @@ enum Reading {
     /// Whether the boxes of this one under it go up as they are, or each with something around it.
     final var watched = false
     func passes(_ kid: Node) -> Bool { true }
-    /// Whether the boxes of this one under it are its own, and nothing is done to each: many asleep may go up as one.
-    func joins(_ kid: Node) -> Bool { false }
-    /// In how many trees it is that change by themselves: what is in one is made once all around it is there, so that it hears later that it came. 255 until somebody asks.
+    /// Whether those under this one may wait for their boxes until they show, in a lazy container.
+    func joins(_ kid: Node) -> Bool { passes(kid) }
+    /// In how many trees it is that are made once all around them is there, so that what is in them hears later that it came: one is in the outermost of what holds several, and one in
+    /// each place that changes by itself. 255 until somebody asks.
     private final var wave_: UInt8 = 255
     final var wave: UInt8 {
-        if wave_ == 255 { wave_ = up.map { min(254, $0.wave + ($0.opens ? 1 : 0)) } ?? 0 }
+        if wave_ == 255 { wave_ = outer.map(\.wave) ?? up.map { min(254, $0.wave + ($0.opens ? 1 : 0)) } ?? 0 }
         return wave_
     }
     /// What is under it is such a tree: what holds several, one of which may come and go, or a view that may be another by itself.
     var opens: Bool { false }
+    /// It is in what holds several, in a list, or in what comes and goes: another that holds several there is no tree of its own.
+    private final var held_: UInt8 = 255
+    final var isHeld: Bool {
+        if held_ == 255 { held_ = outer?.isHeld ?? up.map { $0.isHeld || $0.opens && !$0.isLoose } ?? false ? 1 : 0 }
+        return held_ == 1
+    }
+    /// Another view may come in its place, and it is as if nothing were around that.
+    var isLoose: Bool { false }
+    /// The same of who hears that a value changed: only what changes by itself counts.
+    private final var turns_: UInt8 = 255
+    final var turns: UInt8 {
+        if turns_ == 255 { turns_ = outer.map(\.turns) ?? up.map { min(254, $0.turns + ($0.comesAndGoes || $0.begins ? 1 : 0)) } ?? 0 }
+        return turns_
+    }
+    /// It changes by itself, whatever is around it.
+    var begins: Bool { false }
+    /// Where this was written, if that isn't where it is: what a modifier is given is as early as the modifier.
+    var outer: Node? { nil }
+    /// It has screens of their own in it, which go before what is around them.
+    var hosts: Bool { false }
     /// Something that is under it, and goes up as it is, comes and goes.
     final var changesInside: Bool {
         func look(_ n: Node) -> Bool { n.comesAndGoes || n.kids.contains { n.passes($0) && look($0) } }
@@ -97,7 +123,7 @@ enum Reading {
     /// Out of the tree, for good.
     func end() {
         guard !gone else { return }
-        if watched { ((self as? any Told)?.toldValues.first as? Doing)?.leaves() }
+        if watched || awaits { ((self as? any Told)?.toldValues.first as? Doing)?.leaves() }
         gone = true
         for kid in kids { kid.end() }
         ended()
@@ -284,7 +310,6 @@ final class BodyNode<V: View>: Node {
     private var start: V?
     private let kept = Kept_.of(V.self)
     override var kids: [Node] { kid.map { [$0] } ?? [] }
-    override func joins(_ kid: Node) -> Bool { true }
 
     override func take(_ new: Any, _ env: EnvironmentValues) {
         let new = new as! V, old = self.env
@@ -326,5 +351,4 @@ class OneNode: Node {
 class SomeNode: Node {
     var all: [Node] = []
     override var kids: [Node] { all }
-    override func joins(_ kid: Node) -> Bool { true }
 }

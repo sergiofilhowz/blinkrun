@@ -1,32 +1,24 @@
-// What was wrong once: each of these as a Mac answers it.
+// An enum of C is the number that it is there, also where no case has that number.
 import Foundation
-do {
-    print(String(reflecting: ComparisonResult.orderedAscending), ComparisonResult.orderedAscending, [ComparisonResult.orderedAscending], ComparisonResult.orderedSame as Any)
+import CoreGraphics
+
+typealias Style = ByteCountFormatter.CountStyle
+print(Style(rawValue: 99) as Any, MemoryLayout<Style>.size, MemoryLayout<CGLineCap>.size)
+func name(_ style: Style) -> String {
+    switch style {
+    case .file: return "file"
+    case .memory: return "memory"
+    case .decimal: return "decimal"
+    case .binary: return "binary"
+    @unknown default: return "\(style.rawValue)"
+    }
 }
-do {
-    debugPrint(ComparisonResult.orderedDescending); print("\([ComparisonResult.orderedSame])", String(describing: ComparisonResult.orderedSame as ComparisonResult?))
-}
-do {
-    struct S { var a = ComparisonResult.orderedSame; var b: ComparisonResult? = .orderedSame }; print(String(describing: S().a), S().b as Any)
-}
-do {
-    print(String(reflecting: [ComparisonResult.orderedSame]), String(reflecting: ComparisonResult.orderedSame as ComparisonResult?), String(reflecting: (ComparisonResult.orderedSame, 1)))
-}
-do {
-    dump(ComparisonResult.orderedSame); print(Mirror(reflecting: ComparisonResult.orderedSame).children.count)
-}
-do {
-    print(String(reflecting: Calendar.Component.day), Calendar.Component.day, [Calendar.Component.day], String(reflecting: FileManager.SearchPathDirectory.documentDirectory))
-}
-do {
-    let x = ComparisonResult.orderedSame; print("\(x)", "\(x as Any)", "\(x as ComparisonResult?)")
-}
-do {
-    func g<T>(_ x: T) -> String { String(describing: x) + " " + String(reflecting: x) + " \(x)" }; print(g(ComparisonResult.orderedSame), g(ComparisonResult.orderedSame as Any))
-}
-do {
-    var s = ""; print(ComparisonResult.orderedSame, to: &s); debugPrint(ComparisonResult.orderedSame, to: &s); print(s)
-}
-do {
-    dump(ComparisonResult.orderedSame, name: "x"); dump([ComparisonResult.orderedSame]); dump(ComparisonResult.orderedSame as ComparisonResult?)
-}
+print(name(.decimal), name(Style(rawValue: 3)!), name(Style(rawValue: 99)!))
+let style = Style.decimal, none: Style? = nil, some: Style? = .file
+print(style == .decimal, style != .file, [style: 1][.decimal] as Any, none as Any, some == .file, some?.rawValue as Any)
+print(unsafeBitCast(style, to: Int.self), withUnsafePointer(to: style) { $0.withMemoryRebound(to: Int.self, capacity: 1) { $0.pointee } })
+dump(style)
+print(Mirror(reflecting: style).children.count, Mirror(reflecting: style).displayStyle as Any)
+let any: Any = CGLineCap.round
+print((any as! CGLineCap).rawValue, any is Style, CGImageByteOrderInfo.order32Big.rawValue)
+print(Formatter.Context.beginningOfSentence, Formatter.Context.dynamic.rawValue, PropertyListSerialization.PropertyListFormat.binary.rawValue)

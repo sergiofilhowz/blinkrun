@@ -173,6 +173,7 @@ extension UIView {
     func tiesChanged() { let g = ground; g.needTied().isOld = true; g.setNeedsLayout(); g.grew() }
 
     fileprivate func cross(_ c: NSLayoutConstraint, _ n: Int) {
+        Ties.inUse = true
         for (one, isGuide) in [(NSLayoutConstraint.view(c.firstItem), c.firstItem is UILayoutGuide), (NSLayoutConstraint.view(c.secondItem), c.secondItem is UILayoutGuide)] {
             if let one, one !== self { one.needTied().ends += n }
             // A guide of a view's own is as good as its edges, but one that an app added lies in it.

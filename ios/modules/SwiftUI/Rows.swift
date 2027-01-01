@@ -25,6 +25,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     private(set) var edits = false
     override var opens: Bool { true }
     override var holds: Bool { true }
+    override var hosts: Bool { true }
     private var byNode: [ObjectIdentifier: RowBox]?
     /// The row that a view is in: as long as any of that shows, all in it is there.
     func row(of n: Node) -> RowBox? {
@@ -38,7 +39,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     var lazyBox: Box? { boxes.first?.inside.first }
     var sleepers: (at: Int, all: [any Sleeper])?
     var lazyAxis: Axis { .vertical }
-    var isRow: Bool { true }
+    var looked: Looked?
     /// What the screen keeps free at the sides of rows that go from edge to edge: it is in them, and not beside them.
     private(set) var keeps = EdgeInsets()
     override func keeps(_ left: CGFloat, _ right: CGFloat) -> Bool {
@@ -117,7 +118,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, said: part.said, self)
                 // Those asleep are rows like the first of them.
-                let late = b.core as? LateBox, all: Box = late.map { RowsBox(row, $0.count, gap ?? 0, self) } ?? row
+                let late = b.core as? LateBox, all: Box = late.map { RunBox(row, $0, .vertical, gap ?? 0, self) } ?? row
                 if late == nil { rows.append(row) }
                 many += late?.count ?? 1
                 before?.next = row
@@ -139,14 +140,6 @@ final class RowRoom: Padded {
         guard let e = (node as? ListNode)?.keeps, e.leading + e.trailing > 0 else { return given }
         return EdgeInsets(top: given.top, leading: given.leading + e.leading, bottom: given.bottom, trailing: given.trailing + e.trailing)
     }
-}
-/// The rows of those without a view: nobody sees them before they have one.
-final class RowsBox: Box {
-    let first: RowBox, count: Int, gap: CGFloat
-    init(_ first: RowBox, _ count: Int, _ gap: CGFloat, _ n: Node) { (self.first, self.count, self.gap) = (first, count, gap); super.init(n) }
-    override var inside: [Box] { [first] }
-    override func measure(_ p: ProposedViewSize) -> CGSize { var s = first.size(p); s.height += CGFloat(count - 1) * (s.height + gap); return s }
-    override func place(_ g: Ground) { first.put(frame.origin, proposal, g, by: self) }
 }
 /// A row: no shorter than a finger needs, with its ground and the line under it.
 final class RowBox: Around {

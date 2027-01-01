@@ -70,7 +70,7 @@ pub fn (m: mut Maker)->expr(node: u32) Val {
     }
     m.node = before
     v.sealed = m.w.unwrapped(type) != 0 && m.is_named_type(node)
-    return v
+    return m->noticed(node, v)
 }
 
 // Whether what an expression is was written as a `T`, or as what is of one.
@@ -97,7 +97,7 @@ fn (m: mut Maker)->link(node: u32) Val {
     m.node = node
     let v: Val = m->step(node, m.names_of(node), m->type_of_node(node))
     m.node = before
-    return v
+    return m->noticed(node, v)
 }
 
 // ---- chains ----
@@ -192,6 +192,9 @@ fn (m: mut Maker)->take_part(whole: Val, part: Val) Val {
 // ---- one node ----
 
 fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
+    if m->sinks() {
+        return m->room(type)
+    }
     let n: lang::Node = m.w.node(node)
     match n.kind {
         lang::Nk.IntLiteral, lang::Nk.FloatLiteral => return m->number_literal(node, false, type)
@@ -256,23 +259,7 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             if m.kind_of(type) == lang::Kd.Meta {
                 return m->meta(m.w.types.at(type).a)
             }
-            var parts = List<Val>.new()
-            let count: usize = m.w.p.tree.count(n.a)
-            for i in 0..<count {
-                let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
-                if m.is_repeated(item.b) {
-                    parts->append(m->repeated(item.b))
-                    continue
-                }
-                var to: u32 = lang::T_ERROR
-                if m.kind_of(type) == lang::Kd.Tuple {
-                    to = m.w.types.part(type, 2 * parts.len() + 1)
-                } else {
-                    to = type
-                }
-                parts->push(m->owed(m->take(m->expr_to(item.b, to))))
-            }
-            return m->join(type, parts)
+            return m->joined(n.a, type)
         }
         lang::Nk.Paren => {
             if m.kind_of(type) == lang::Kd.Meta && m.is_bare(n.a) {
@@ -346,9 +333,12 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
         lang::Nk.Try => return m->attempt(node, n, type)
         lang::Nk.Await => {
             let before: bool = m.awaiting
+            let above: usize = m.awaited
             m.awaiting = true
+            m.awaited = m.at + 1
             let v: Val = m->expr(n.a)
             m.awaiting = before
+            m.awaited = above
             return v
         }
         lang::Nk.Marked => {
@@ -379,7 +369,7 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
         lang::Nk.KeyPath => return m->key_path(node, n, x, type)
         lang::Nk.TypeValue => return m->meta(m.w.types.at(type).a)
         lang::Nk.Available => {
-            let known: u32 = m.c->number(i64(n.b == 0))
+            let known: u32 = m.c->number(i64(n.c))
             return m.yes_or_no(known)
         }
         lang::Nk.AddressOf => {
@@ -1622,6 +1612,10 @@ fn (m: mut Maker)->argument(node: u32, to: u32, flags: u32) Val {
     if n.kind == lang::Nk.AddressOf {
         return m->pointer_to(n.a, to)
     }
+    if m.expecting == node && node != 0 {
+        m.expecting = 0
+        return m->watched(node, to)
+    }
     return m->expr_to(node, to)
 }
 
@@ -1656,6 +1650,10 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
         if m.w.p.tree.count(n.b) == 0 {
             // `Void()`
             return Val.nothing(lang::T_VOID)
+        }
+        if m.w.p.tree.count(n.b) > 1 {
+            // `Pair(1, 2)` of a name for a tuple
+            return m->joined(n.b, m->type_of_node(node))
         }
         return m->expr(m.w.node(m.w.p.tree.item(n.b, 0)).b)
     }
@@ -1832,8 +1830,12 @@ fn (m: mut Maker)->call_function(f: Val, list: u32, node: u32, mark: u32) Val {
     let kept: Val = m->steady(f)
     let writes: usize = m.writes.len()
     var order = List<u32>.new()
-    for i in 0..<m.w.p.tree.count(list) {
-        order->push(u32(i))
+    if m.w.types.takes_many(type) {
+        order = m.w->fit_of(list, 0, 0, type)
+    } else {
+        for i in 0..<m.w.p.tree.count(list) {
+            order->push(u32(i))
+        }
     }
     let r: Request = Request.of(0, 0, 0, mark)
     let fits: u32 = m->keep_list(order)
@@ -1904,14 +1906,6 @@ fn (m: mut Maker)->operator(node: u32, x: Names, nodes: []u32, type: u32) Val {
     var self: Val = Val.nothing(lang::T_VOID)
     if m.is_class(base) {
         self = m->meta(base)
-    }
-    if m.expecting == node {
-        // What is compared is there until it is told.
-        let kept: List<Val> = args.clone()
-        let later: Request = Request.of(p.decl, pack, base, m.mark())
-        let v: Val = m->call(later, own args, self)
-        m.expecting = 0
-        return m->tell_sides(node, nodes, kept, v)
     }
     let v: Val = m->call(r, own args, self)
     m->write_back(writes)
@@ -2440,7 +2434,10 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
     if name == lang::W_ISOLATION {
         return m->nil(type)
     }
-    let at: u32 = m.w.node(m.node).at
+    var at: u32 = m.w.node(m.node).at
+    if m.caller != 0 {
+        at = m.called_at(m.caller)
+    }
     let place: String = m.w.place_of(at)
     var parts = List<String>.new()
     for one in place.split(":") {
@@ -2449,35 +2446,41 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
     let count: usize = parts.len()
     match name {
         lang::W_LINE, lang::W_COLUMN => {
+            if count < 3 {
+                // In what nobody wrote
+                return m->number_value(read_number("1", false, true), type)
+            }
             var which: usize = count - 2
             if name == lang::W_COLUMN {
                 which = count - 1
             }
             return m->number_value(read_number(parts[which], false, true), type)
         }
-        lang::W_FUNCTION => {
-            var decl: u32 = m.frames[m.at].decl
-            for decl != 0 && m.w.decl(decl).name == 0 {
-                decl = m.w.decl(decl).parent
-            }
-            return m->text_literal(m.shown_name(decl), type)
-        }
+        lang::W_FUNCTION => return m->text_literal(m.function_name(m.frames[m.at].decl, at), type)
         lang::W_DSOHANDLE => return Val.words(type, [m.c->number(0)])
+        lang::W_X_SOURCE_NOTES => return m->text_literal(m.w.p.notes_before(at).join("\u{1}"), type)
         lang::W_X_SOURCE_TEXT => {
             let n: lang::Node = m.w.node(m.node)
             if n.kind != lang::Nk.MacroUse || m.w.p.tree.count(n.b) == 0 {
-                return m->text_literal("", type)
+                // What a wrapper is told of the variable that it is for: where it is.
+                var decl: u32 = m.frames[m.at].decl
+                let d: lang::Decl = m.w.decl(decl)
+                if d.kind != lang::Dk.Var {
+                    return m->text_literal("", type)
+                }
+                if (d.flags & lang::D_SYNTHETIC) != 0 && d.info != 0 {
+                    decl = d.info
+                }
+                return m->text_literal(m.w.path_of(decl), type)
             }
-            let of: u32 = m.w.node(m.w.p.tree.item(n.b, 0)).b
-            return m->text_literal(m.w.text_of(of).clone(), type)
+            return m->text_literal(m.expected_text(m.w.p.tree.item(n.b, 0)), type)
         }
         _ => {
             let path: String = m.w.file_name(at).clone()
             if name != lang::W_FILE_ID {
                 return m->text_literal(path, type)
             }
-            let decl: u32 = m.frames[m.at].decl
-            let module: u32 = m.w.modules[usize(m.w.module_of(decl))].name
+            let module: u32 = m.w.modules[usize(m.w.module_at(at))].name
             var last: usize = 0
             for i, c in path.bytes() {
                 if c == '/' {
@@ -2490,11 +2493,77 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
     }
 }
 
+// Where a call is, for what is given for a parameter that the call leaves out: at its `(`, or at
+// the closure or the `[` that stands there.
+fn (m: Maker).called_at(node: u32) u32 {
+    let n: lang::Node = m.w.node(node)
+    let src: []u8 = m.w.p.src.bytes()
+    if src[usize(n.at)] == '@' {
+        // A wrapper: where its name is, or what it is given
+        var i: usize = usize(n.at) + 1
+        for i + 1 < src.len() && (lang::is_name_byte(src[i]) || src[i] == '.') {
+            i += 1
+        }
+        if src[i] == '(' && src[i + 1] != ')' {
+            return u32(i)
+        }
+        return n.at + 1
+    }
+    if n.kind != lang::Nk.Call && n.kind != lang::Nk.Index {
+        return n.at
+    }
+    var at: usize = usize(m.w.node(n.a).end)
+    for at < usize(n.end) {
+        let c: u8 = src[at]
+        if c == '(' || c == '{' || c == '[' {
+            return u32(at)
+        }
+        if c != ' ' && c != '\n' && c != '\t' && c != '\r' {
+            break
+        }
+        at += 1
+    }
+    return n.at
+}
+
+// `#function`: the function or the variable that `at` is in; of a first value, the type that has
+// the variable; else the module.
+fn (m: Maker).function_name(inside: u32, at: u32) String {
+    var decl: u32 = inside
+    for decl != 0 && m.w.decl(decl).name == 0 {
+        decl = m.w.decl(decl).parent
+    }
+    let d: lang::Decl = m.w.decl(decl)
+    if d.kind == lang::Dk.Var && (d.flags & lang::D_LAZY) == 0 {
+        var is_first: bool = (d.flags & (lang::D_SYNTHETIC | lang::D_WRAPPED)) != 0
+        let value: u32 = m.w.node(d.node).b
+        if !is_first && (d.flags & lang::D_COMPUTED) == 0 && value != 0 {
+            let n: lang::Node = m.w.node(value)
+            is_first = at >= n.at && at < n.end
+        }
+        if is_first {
+            decl = d.parent
+            if decl != 0 && m.w.decl(decl).kind == lang::Dk.Extension {
+                decl = m.w.decl(decl).info
+            }
+        }
+    }
+    let whole: lang::Decl = m.w.decl(decl)
+    if (
+        decl == 0
+        || whole.kind == lang::Dk.Module
+        || (whole.name == lang::W_MAIN && (whole.flags & lang::D_SYNTHETIC) != 0)
+    ) {
+        return m.w.name_of(m.w.modules[usize(m.w.module_at(at))].name).clone()
+    }
+    return m.shown_name(decl)
+}
+
 // `f(x:_:)`
 fn (m: Maker).shown_name(decl: u32) String {
     let d: lang::Decl = m.w.decl(decl)
     var out: String = m.w.name_of(d.name).clone()
-    if d.kind == lang::Dk.Function || d.kind == lang::Dk.Init {
+    if d.kind == lang::Dk.Function || d.kind == lang::Dk.Init || d.name == lang::W_SUBSCRIPT {
         out->append("(")
         for i in 0..<usize(d.count) {
             let label: u32 = m.w.params[usize(d.info) + i].label
@@ -2558,4 +2627,22 @@ fn read_real(text: String) f64 {
         }
     }
     return value
+}
+
+// The values of a list in parentheses, as a tuple
+fn (m: mut Maker)->joined(list: u32, type: u32) Val {
+    var parts = List<Val>.new()
+    for i in 0..<m.w.p.tree.count(list) {
+        let item: lang::Node = m.w.node(m.w.p.tree.item(list, i))
+        if m.is_repeated(item.b) {
+            parts->append(m->repeated(item.b))
+            continue
+        }
+        var to: u32 = type
+        if m.kind_of(type) == lang::Kd.Tuple {
+            to = m.w.types.part(type, 2 * parts.len() + 1)
+        }
+        parts->push(m->owed(m->take(m->expr_to(item.b, to))))
+    }
+    return m->join(type, parts)
 }

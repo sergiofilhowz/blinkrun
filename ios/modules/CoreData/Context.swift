@@ -30,6 +30,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     private final let queue: DispatchQueue
     private static let here = DispatchSpecificKey<ObjectIdentifier>()
     open var name: String?, transactionAuthor: String?
+    /// SwiftData's context, whose objects are in this one
+    public final weak var _owner: AnyObject?
     open var undoManager: UndoManager?
     open var mergePolicy: Any = NSMergePolicy.error
     open var userInfo = NSMutableDictionary()
@@ -52,7 +54,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     }
     public convenience init(_ t: ConcurrencyType) { self.init(concurrencyType: t == .mainQueue ? .mainQueueConcurrencyType : .privateQueueConcurrencyType) }
     public convenience override init() { self.init(concurrencyType: .confinementConcurrencyType) }
-    deinit { for o in known.values { let o = o.takeUnretainedValue(); o._context = nil; o._values = [] ; o._state = [.fault, .gone] }; listener.map { NotificationCenter.default.removeObserver($0) } }
+    deinit { for o in known.values { let o = o.takeUnretainedValue(); (o._context, o._held) = (nil, nil); o._values = []; o._state = [.fault, .gone] }; listener.map { NotificationCenter.default.removeObserver($0) } }
 
     // MARK: Its turn
 
@@ -94,6 +96,10 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     open var insertedObjects: Set<NSManagedObject> { Set(_inserted.list) }
     open var updatedObjects: Set<NSManagedObject> { Set(_updated.list.filter { $0.isUpdated }) }
     open var deletedObjects: Set<NSManagedObject> { Set(_deleted.list) }
+    /// The same in the order in which they came
+    public final var _newObjects: [NSManagedObject] { _inserted.list }
+    public final var _changedObjects: [NSManagedObject] { _updated.list.filter { $0.isUpdated } }
+    public final var _goneObjects: [NSManagedObject] { _deleted.list }
     open var hasChanges: Bool { _inserted.count + _deleted.count > 0 || _updated.count > 0 }
 
     final func _forget(_ o: NSManagedObject) { if known[o._id._key]?.toOpaque() == Unmanaged.passUnretained(o).toOpaque() { known[o._id._key] = nil } }
@@ -179,7 +185,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     // MARK: Changes
 
     final func _waits(_ o: NSManagedObject) { waiting.add(o); soon() }
-    final func _note(_ o: NSManagedObject) { _updated.add(o) }
+    final func _note(_ o: NSManagedObject) { _updated.add(o); o._held = o._model }
     private final func soon() {
         if planned || processing { return }
         planned = true
@@ -207,7 +213,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         o.prepareForDeletion()
         if o._before == nil { o._before = .init(values: o._values, state: o._state, marks: o._marks) }
         o._state.insert(.deleted)
-        o._told?.send()
+        o._willChange(-1)
         _deleted.add(o)
         unspread.append(o)
         removed.add(o)
@@ -237,7 +243,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         for o in _deleted.list where o._state.contains(.inserted) { _inserted.remove(o, ordered: true); _updated.remove(o, ordered: true); _deleted.remove(o, ordered: true); if fresh.place(o) != nil { fresh.remove(o, ordered: true); removed.remove(o, ordered: true) } else { removed.add(o) }; out(o) }
     }
     /// It isn't of this context any more.
-    private final func out(_ o: NSManagedObject) { _forget(o); o._context = nil; o._state.subtract([.inserted, .updated, .deleted]); o._state.insert(.gone) }
+    private final func out(_ o: NSManagedObject) { _forget(o); (o._context, o._held) = (nil, nil); o._state.subtract([.inserted, .updated, .deleted]); o._state.insert(.gone) }
 
     open func processPendingChanges() {
         if processing { return }
@@ -271,7 +277,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         var other: [(NSManagedObject, NSManagedObject.Before)] = []
         for (o, b) in list.reversed() {
             other.append((o, .init(values: o._values, state: o._context == nil ? .gone : o._state, marks: o._marks)))
-            o._told?.send()
+            o._willChange(-1)
             let wasOut = o._context == nil, isOut = b.state.contains(.gone)
             o._values = b.values
             o._marks = b.marks
@@ -306,14 +312,14 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         (_updated, _deleted) = (_Many(), _Many())
         for o in all {
             let was = o._state
-            o._told?.send()
+            o._willChange(-1)
             o._state.subtract([.updated, .deleted])
             o._marks = _Marks()
             if let r = o._row { o._values = r.values } else { o._values = []; o._state.insert(.fault) }
             if was.contains(.deleted) { fresh.add(o) } else { refreshed.add(o) }
             o.awake(fromSnapshotEvents: .rollback)
         }
-        for o in all + removed.list { o._before = nil }
+        for o in all + removed.list { (o._before, o._held) = (nil, nil) }
         waiting = _Many()
         processPendingChanges()
     }
@@ -322,7 +328,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         undoManager?.removeAllActions()
         (_inserted, _updated, _deleted, waiting, fresh, removed, refreshed, invalid, unspread) = (_Many(), _Many(), _Many(), _Many(), _Many(), _Many(), _Many(), _Many(), [])
         (known, moved, kept, _pins) = ([:], [:], [], [:])
-        for o in all { o._context = nil; (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks()); o._state = [.fault, .gone] }
+        for o in all { (o._context, o._held) = (nil, nil); (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks()); o._state = [.fault, .gone] }
         NotificationCenter.default.post(name: .NSManagedObjectContextObjectsDidChange, object: self, userInfo: [NSInvalidatedAllObjectsKey: all.map(\._id)])
     }
     /// With `mergeChanges`, what was set here stays as it was set and the rest becomes what the store has.
@@ -339,7 +345,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     /// Takes over a newer row, and keeps what was set here.
     final func renew(_ o: NSManagedObject, _ r: _Row) {
         if o._row === r { return }
-        o._told?.send()
+        o._willChange(-1)
         var all = r.values
         for i in o._marks.all {
             let mine = o._values[i]
@@ -355,7 +361,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     }
     private final func fault(_ o: NSManagedObject) {
         o.willTurnIntoFault()
-        o._told?.send()
+        o._willChange(-1)
         _updated.remove(o, ordered: true)
         if o._state.contains(.deleted) { _deleted.remove(o, ordered: true) }
         waiting.remove(o, ordered: true)
@@ -519,7 +525,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     private final func finish() {
         let new = _inserted.list.filter { !$0.isDeleted }, changed = _updated.list.filter { $0.isUpdated }, gone = _deleted.list
         (_inserted, _updated, _deleted) = (_Many(), _Many(), _Many())
-        for o in new + changed + gone { o._state.subtract([.inserted, .updated]); o._marks = _Marks(); o._before = nil }
+        for o in new + changed + gone { o._state.subtract([.inserted, .updated]); o._marks = _Marks(); (o._before, o._held) = (nil, nil) }
         for o in gone { _forget(o); o._context = nil; o._state.subtract(.deleted); o._state.insert(.gone) }
         waiting = _Many()
         for o in new + changed + gone { o.didSave() }

@@ -97,6 +97,7 @@ public struct DateInterval: Hashable, Comparable, Codable, CustomStringConvertib
 }
 open class NSDateInterval: NSObject, NSCopying, @unchecked Sendable {
     let held: DateInterval
+    init(_ d: DateInterval) { held = d }
     public init(start: Date, end: Date) { held = DateInterval(start: start, end: end) }
     public init(start: Date, duration: TimeInterval) { held = DateInterval(start: start, duration: duration) }
     public func copy(with zone: NSZone? = nil) -> Any { self }
@@ -104,7 +105,10 @@ open class NSDateInterval: NSObject, NSCopying, @unchecked Sendable {
     open var endDate: Date { held.end }
     open var duration: TimeInterval { held.duration }
     open func contains(_ d: Date) -> Bool { held.contains(d) }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSDateInterval)?.held == held }
+    open override var hash: Int { held.hashValue }
 }
+extension DateInterval: ObjectBridged { public func _bridgeToObjectiveC() -> NSDateInterval { NSDateInterval(self) }; public static func from(_ o: NSDateInterval) -> DateInterval? { o.held } }
 
 /// Days counted from the start of 2001 and what a calendar calls them.
 enum Civil {

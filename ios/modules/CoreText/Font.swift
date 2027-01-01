@@ -73,6 +73,19 @@ public enum FontShelf {
             return nil
         }
     }
+    /// One that an app opened by itself: it answers to its names like the others.
+    static func add(_ f: FontFile) -> CTFontManagerError? {
+        lock.withLock {
+            if files[f.postScript] != nil { return .alreadyRegistered }
+            for name in [f.postScript, f.full, f.family] where files[name] == nil { files[name] = f }
+            return nil
+        }
+    }
+    static func remove(_ f: FontFile) -> Bool { lock.withLock { let all = files.filter { $0.value === f || $0.key == f.postScript }; for k in all.keys { files[k] = nil }; return !all.isEmpty } }
+    /// Those that nobody registered: only who has the font itself finds them.
+    nonisolated(unsafe) private static var loose: [String: FontFile] = [:]
+    static func hold(_ f: FontFile) { lock.withLock { if files[f.postScript] !== f { loose[f.postScript] = f } } }
+    static func held(_ name: String) -> FontFile? { lock.withLock { files[name] ?? loose[name] } }
     static func remove(_ url: URL) { lock.withLock { _ = urls.remove(url.standardizedFileURL) } }
     public static func named(_ name: String) -> FontFile? { lock.withLock { files[name] } }
     public static var families: [String] { lock.withLock { Set(files.values.map(\.family)).sorted() } }
@@ -92,7 +105,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public static let bare = CTFont(CTFontDescriptor([kCTFontNameAttribute: "Helvetica"]), size: 12)
     public init(_ descriptor: CTFontDescriptor, size: CGFloat, matrix: CGAffineTransform = .identity) {
         (self.descriptor, self.size, self.matrix) = (descriptor, size == 0 ? descriptor.size ?? 12 : size, matrix.isIdentity ? descriptor.matrix ?? matrix : matrix)
-        file = descriptor.file
+        file = descriptor.name.flatMap(FontShelf.held) ?? descriptor.file
         face = file == nil ? descriptor.face : nil
     }
     public static var supportsSecureCoding: Bool { true }

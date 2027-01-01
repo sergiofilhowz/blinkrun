@@ -6,9 +6,10 @@
 // MARK: What an app says
 
 public struct ToolbarItemPlacement: Hashable, Sendable {
-    enum Own: Sendable { case automatic, principal, leading, trailing, bottom, keyboard, confirm, cancel, status }
+    enum Own: Sendable { case automatic, principal, leading, trailing, bottom, keyboard, confirm, cancel, status, subtitle, largeSubtitle }
     let own: Own
     public static let automatic = Self(own: .automatic), principal = Self(own: .principal), navigation = Self(own: .leading), status = Self(own: .status), keyboard = Self(own: .keyboard), bottomBar = Self(own: .bottom)
+    public static let subtitle = Self(own: .subtitle), largeSubtitle = Self(own: .largeSubtitle)
     public static let topBarLeading = Self(own: .leading), topBarTrailing = Self(own: .trailing), navigationBarLeading = Self(own: .leading), navigationBarTrailing = Self(own: .trailing)
     public static let primaryAction = Self(own: .trailing), secondaryAction = Self(own: .trailing), destructiveAction = Self(own: .trailing), confirmationAction = Self(own: .confirm), cancellationAction = Self(own: .cancel)
 }
@@ -57,10 +58,19 @@ final class Leads: Doing {
 
 /// What the views of a screen say for its bars, the outermost first.
 @MainActor struct Notes {
-    struct Item { let at: ToolbarItemPlacement.Own, node: Node; var isSeek: Bool { (node as? any Told)?.toldValues.last is ToolbarDefaultItemKind } }
+    struct Item { let at: ToolbarItemPlacement.Own, node: Node; var isBare = false; var isSeek: Bool { (node as? any Told)?.toldValues.last is ToolbarDefaultItemKind } }
     var seek: (ask: Seek, node: Node)?
     /// What the bar at the top lies on, whether that is there before anything scrolled under it, and whether the bar is light or dark.
     var ground: (any ShapeStyle)?, grounds: Visibility?, scheme: ColorScheme?
+    /// The title goes by another name, or has a menu: who said so.
+    var rename: (to: Binding<String>, turn: Int)?, menu: (view: AnyView, node: Node, turn: Int)?, noTitle = false
+    var hasUnder: Bool { under != nil || items.contains { $0.at == .subtitle } }
+    var named: Called? {
+        guard !noTitle, let title, !title.isEmpty, rename != nil || menu != nil else { return nil }
+        return Called(words: title, name: rename?.to, menu: menu?.view, turn: (rename?.turn ?? 0) + (menu?.turn ?? 0))
+    }
+    /// The line under it.
+    var under: String?
     var title: String?, mode: NavigationBarItem.TitleDisplayMode?, hidden = false, noBack = false, noBottom = false, items: [Item] = []
     init(under n: Node?) { if let n { look(n) } }
     /// Only those that go over the keys, of all that is on the screen.
@@ -81,7 +91,10 @@ final class Leads: Doing {
         guard let t = n as? any Told else { return n.kids.forEach { look($0) } }
         let v = t.toldValues
         switch t.toldName {
-        case "navigationTitle": if title == nil { title = (v[0] as? Text)?.words ?? "" }
+        case "navigationTitle": if title == nil { title = (v[0] as? Text)?.words ?? ""; if v.count > 1, let to = v[1] as? Binding<String> { rename = (to, t.toldTurn) } }
+        case "navigationSubtitle": if under == nil, let w = (v[0] as? Text)?.words, !w.isEmpty { under = w }
+        case "toolbarTitleMenu": if menu == nil, let view = v[0] as? AnyView { menu = (view, n, t.toldTurn) }
+        case "toolbarRemoving": if let k = v[0] as? ToolbarDefaultItemKind, k == .title { noTitle = true }
         case "navigationBarTitleDisplayMode": if mode == nil { mode = v[0] as? NavigationBarItem.TitleDisplayMode }
         case "navigationBarHidden": hidden = hidden || v[0] as? Bool == true
         case "navigationBarBackButtonHidden": noBack = noBack || v[0] as? Bool == true
@@ -107,14 +120,17 @@ final class Leads: Doing {
         }
         if let s = n as? any Sided { if let k = s.inner { look(k) } } else { n.kids.forEach { look($0) } }
     }
-    private static func gather(_ n: Node, _ all: inout [Item]) {
-        if let t = n as? any Told, t.toldName == "toolbarItem" { all.append(Item(at: (t.toldValues[0] as! ToolbarItemPlacement).own, node: n)); return }
+    private static func gather(_ n: Node, _ all: inout [Item], bare: Bool = false) {
+        if let t = n as? any Told, t.toldName == "toolbarItem" { all.append(Item(at: (t.toldValues[0] as! ToolbarItemPlacement).own, node: n, isBare: bare)); return }
+        let bare = (n as? any Told).flatMap { $0.toldName == "toolbarPart" ? $0.toldValues[0] as? Visibility : nil }.map { $0 == .hidden } ?? bare
         func has(_ n: Node) -> Bool { (n as? any Told)?.toldName == "toolbarItem" || n.kids.contains(where: has) }
-        if has(n) { n.kids.forEach { gather($0, &all) } } else if !n.boxes.isEmpty { all.append(Item(at: .automatic, node: n)) }
+        if has(n) { n.kids.forEach { gather($0, &all, bare: bare) } } else if !n.boxes.isEmpty { all.append(Item(at: .automatic, node: n, isBare: bare)) }
     }
 }
 
 extension Notes {
+    /// How much higher a large title is with a line under it.
+    var more: CGFloat { let all = items.filter { $0.at == .largeSubtitle }.flatMap { $0.node.boxes }; return all.first.map { $0.size(.unspecified).height + 6 } ?? (under == nil ? 0 : 19.333) }
     /// Where the field to search in is, of the screens of this stack. Who doesn't say has it at the bottom, if nothing else is there.
     func seeks(in n: Node) -> Seek.At? {
         guard let seek else { return nil }
@@ -144,6 +160,8 @@ extension Notes {
 /// Parts of a tree that aren't the one that shows.
 @MainActor protocol Covers: Node {
     func covers(_ n: Node) -> Bool
+    /// It is covered, and still to be seen on its way out.
+    func lingers(_ n: Node) -> Bool
     /// The screen of its own that a view is in.
     func screen(of n: Node) -> Node?
 }
@@ -157,6 +175,7 @@ public struct NavigationPath: Equatable {
     public mutating func append<V: Hashable>(_ v: V) { all.append(AnyHashable(v)) }
     public mutating func removeLast(_ n: Int = 1) { all.removeLast(n) }
 }
+extension Covers { func lingers(_ n: Node) -> Bool { false } }
 /// The values that lead to the screens, wherever the app keeps them.
 struct Way { let get: () -> [AnyHashable], set: ([AnyHashable]) -> Void }
 public struct NavigationStack<Content: View>: Basic {
@@ -200,6 +219,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
         turn = PageTurn(page: page, buttons: buttons, back: back)
+        turn?.marks()
     }
     /// The upper screen goes away under a finger, or comes back from there: the one below it is what there is until then.
     private var pull: PagePull?, finger: PageFinger?
@@ -235,25 +255,40 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     }
     private var view: NavigationStack<C>?, root: Node?
     /// The screens over the first: of the app's path, or of links.
-    private var own: [AnyHashable] = [], links: [Link_] = [], over: [(id: AnyHashable, node: Node, of: WeakNode?)] = [], back_: Node?
+    private var own: [AnyHashable] = [], links: [Link_] = [], over: [(id: AnyHashable, node: Node, of: WeakNode?)] = [], back_: Node?, called: Node?
+    /// All that changed is what a link leads to.
+    private var relinked = false
     private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
     /// What is over a screen: a large title, or something else that a list begins right after.
-    private struct Head: Equatable { let large: Bool, tight: Bool, drawer: Seek.At?, scheme: ColorScheme? }
+    private struct Head: Equatable { let large: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, scheme: ColorScheme?, named: Called.Same? }
     private var heads: [Head] = []
     private lazy var goesBack = DismissAction { [weak self] in self?.back() }
     private var top: Node? { deep > 0 ? over[deep - 1].node : root }
+    /// The screens that are still on their way out: they hear that they went once they are away.
+    private var leaving: [Node] = []
+    private func leaves(_ n: Node, after s: Double, _ done: @escaping () -> Void) {
+        leaving.append(n)
+        Frame.after(s) { [weak self] in
+            guard let self, let i = leaving.firstIndex(where: { $0 === n }) else { return }
+            leaving.remove(at: i)
+            done()
+        }
+    }
     private struct WeakField { weak var field: UIResponder? }
     private var focus: [(screen: WeakNode, field: WeakField)] = []
-    override var kids: [Node] { [root].compactMap { $0 } + over.map(\.node) + [back_].compactMap { $0 } }
+    override var kids: [Node] { [root].compactMap { $0 } + over.map(\.node) + [back_, called].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { false }
     override var opens: Bool { true }
+    override var begins: Bool { true }
+    override var hosts: Bool { true }
     func covers(_ n: Node) -> Bool {
         guard let at = n.ups().first(where: { $0.up === self }) else { return false }
-        return at !== top && at !== back_
+        return at !== top && at !== back_ && at !== called
     }
+    func lingers(_ n: Node) -> Bool { !leaving.isEmpty && n.ups().contains { up in leaving.contains { $0 === up } } }
     func screen(of n: Node) -> Node? { n.ups().first { $0.up === self } }
 
-    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (of(v), env, false); again() }
+    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting, relinked) = (of(v), env, false, false); again() }
 
     // MARK: Columns
     private var chosen = Chosen(), busy = false, told: [AnyHashable] = []
@@ -308,7 +343,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             var had = old
             for _ in 0..<2 {
                 var e = inner
-                e[told: "largeTitle"] = i < heads.count && heads[i].tight ? [heads[i].large] : nil
+                e[told: "largeTitle"] = i < heads.count && heads[i].tight ? [heads[i].large, heads[i].tall] : nil
                 e[told: "drawer"] = i < heads.count ? heads[i].drawer.map { [$0] } : nil
                 e[told: "barScheme"] = i < heads.count ? heads[i].scheme.map { [$0] } : nil
                 if i > 0 { e.dismiss = goesBack; e.isPresented = true }
@@ -320,14 +355,17 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             return had!
         }
         let begins = root == nil
-        root = grown(root, 0, view.content, inner)
-        if begins, let root { host?.begins(root) }
+        // A link that says its screen anew is under the first one: that one made again would say it again, without end.
+        if !(relinked && root != nil && heads.first == head(0, Notes(under: root))) { root = grown(root, 0, view.content, inner) }
+        relinked = false
+        if begins, let root { host?.begins(root, .first) }
         var i = 0
         func put(_ id: AnyHashable, _ v: any View, _ env: EnvironmentValues, _ by: Node? = nil) {
             let old = i < over.count && over[i].id == id ? over[i].node : nil
             if old == nil { turns(false); drop(to: i); heads.removeLast(max(0, heads.count - i - 1)) }
             let n = grown(old, i + 1, v, env)
             if i < over.count { over[i].node = n } else { over.append((id, n, by.map { WeakNode(node: $0) })) }
+            if old == nil { host?.begins(n, .pushed) }
             i += 1
         }
         func put(_ all: [Step], by: Node?) { for s in all { put(by.map { [AnyHashable(ObjectIdentifier($0)), s.id] as AnyHashable } ?? s.id, s.to ?? s.value.flatMap { destination($0) } ?? Text(""), s.env, by) } }
@@ -342,6 +380,10 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             put(steps, by: nil)
             if over.count > i { turns(true) }
         } else { put(mine, by: nil) }
+        let moves = turned && turn?.isMoving == true && was !== (i > 0 ? over[i - 1].node : root)
+        // The one that is drawn away is gone as the one below it is at rest.
+        if moves, over.count > i, over.last?.node === was, let gone = over.popLast()?.node { leaves(gone, after: 0.49) { gone.end() } }
+        else if moves, let was { leaves(was, after: 0.54) { [weak self] in self?.host?.view.setNeedsLayout() } }
         drop(to: i)
         heads.removeLast(max(0, heads.count - i - 1))
         bar()
@@ -357,6 +399,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     }
     /// The button that leads back.
     private func bar() {
+        title()
         guard deep > 0 else { back_?.end(); back_ = nil; return }
         var e = env
         e[told: "barScheme"] = heads[deep].scheme.map { [$0] }
@@ -365,13 +408,22 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         let to = Notes(under: deep > 1 ? over[deep - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? "Back"
         back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.left") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
     }
+    /// The title, if it can be touched.
+    private func title() {
+        let n = Notes(under: top)
+        guard let named = n.named else { called?.end(); called = nil; return }
+        var e = n.menu?.node.env ?? top?.env ?? env
+        e[told: "barScheme"] = n.scheme.map { [$0] }
+        e.dress(forBar: .principal)
+        called = grow(called, CalledTitle(named: named, font: UINavigationBar.words(large: false)[.font] as? UIFont ?? .systemFont(ofSize: n.hasUnder ? 15 : 17, weight: .semibold)), e, self)
+    }
     private func drop(to count: Int) {
         while over.count > count { over.removeLast().node.end() }
     }
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
         let large = !n.isSought && isLarge(i, n)
-        return Head(large: large, tight: large || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, scheme: n.scheme)
+        return Head(large: large, tall: large ? ScreenBox.tall + n.more : 0, tight: large || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, scheme: n.scheme, named: n.named?.same)
     }
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
         // A phone on its side has no room for it.
@@ -421,7 +473,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     }
     func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?) {
         let id = AnyHashable(ObjectIdentifier(by)), at = links.firstIndex { $0.id == id }
-        if let to { let l = Link_(id: id, to: to, off: off); if let at { links[at] = l } else { links.append(l) } } else if let at { links.removeSubrange(at...) } else { return }
+        if let to { let l = Link_(id: id, to: to, off: off); if let at { links[at] = l; if !waiting { relinked = true } } else { links.append(l) } } else if let at { links.removeSubrange(at...) } else { return }
         changed()
     }
     override func makeBoxes() -> [Box] {
@@ -429,7 +481,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         let notes = Notes(under: top), i = deep
         // Something was said since the screen was made.
         if i < heads.count, head(i, notes) != heads[i] { changed() }
-        let s = ScreenBox(top?.boxes ?? [], back: i > 0 && !notes.noBack ? back_?.boxes.first : nil, notes, large: i < heads.count && heads[i].large, self)
+        let s = ScreenBox(top?.boxes ?? [], back: i > 0 && !notes.noBack ? back_?.boxes.first : nil, notes, called: called?.boxes.first, large: i < heads.count && heads[i].large, self)
         if let was = screen, was.isSought != s.isSought, let host, host.stirs {
             let scale = host.view.traitCollection.displayScale
             host.view.seen { Box.drawn { rest = Rest(was.leftover(scale), far: s.isSought ? ScreenBox.tall : 0) } }
@@ -439,7 +491,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         screen = s
         return [s]
     }
-    override func ended() { finger?.leaves(); (view, turn, pull, finger, screen) = (nil, nil, nil, nil, nil); own = []; links = [] }
+    override func ended() { finger?.leaves(); let out = leaving; leaving = []; for n in out { n.end() }; (view, turn, pull, finger, screen) = (nil, nil, nil, nil, nil); own = []; links = [] }
 }
 
 extension EnvironmentValues {
@@ -468,12 +520,12 @@ extension Plate {
 
 /// Words in a bar, that no view has.
 final class TitleBox: Box, Drawn {
-    let words: String, font: UIFont, scheme: ColorScheme?, looks: [NSAttributedString.Key: Any]
+    let words: String, font: UIFont, scheme: ColorScheme?, looks: [NSAttributedString.Key: Any], ink: UIColor
     /// `said`: what the app said of all such words
-    init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any], _ n: Node) { (words, font, scheme, looks) = (w, said[.font] as? UIFont ?? f, s, said); super.init(n) }
+    init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any] = [:], ink: UIColor = .label, _ n: Node) { (words, font, scheme, looks, self.ink) = (w, said[.font] as? UIFont ?? f, s, said, ink); super.init(n) }
     private var string: NSAttributedString { NSAttributedString(string: words, attributes: looks.merging([.font: font]) { a, _ in a }) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = string.lines(width: p.width ?? .infinity, atMost: 1, font: font).size; return CGSize(width: (s.width * 3 - 0.001).rounded(.up) / 3, height: s.height) }
-    func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY)), font: font, color: Looks.ink(.label, env.lit(scheme).traits), into: pen.list) }
+    func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY)), font: font, color: Looks.ink(ink, env.lit(scheme).traits), into: pen.list) }
 }
 
 /// A screen and the bars around it.
@@ -488,41 +540,52 @@ final class ScreenBox: Box, Drawn {
     /// What goes back, if it is this screen's own
     private weak var back: Box?
     private let ground: (any ShapeStyle)?, stays: Bool, scheme: ColorScheme?
-    private let own: [Box], title: TitleBox?, big: TitleBox?, middle: [Box], shows: Bool, large: Bool
+    private let own: [Box], title: TitleBox?, big: TitleBox?, called: Box?, name: String?, middle: [Box], more: CGFloat,
+        /// What is under the title, and under the large one: words, or a view of the app's own
+        line: Box?, bigLine: Box?, shows: Bool, large: Bool
     private var lead: [Piece] = [], trail: [Piece] = [], low: [Piece?] = [], centre: Piece?
     /// The field to search in, and the button that ends the search while there is one.
-    private let seek: (at: Seek.At, on: Bool, field: Piece, end: Piece?)?
+    private let seek: (at: Seek.At, on: Bool, field: Piece, end: Piece?, scopes: Piece?)?
+    /// What is searched in has a row of its own under the field.
+    private var scoped: CGFloat { seek?.scopes == nil ? 0 : 36 }
     var isSought: Bool { seek?.on == true }
     /// It has its own button to go back, so a finger may do it too.
     var hasBack: Bool { back != nil }
     private var isPulled: Bool { seek.map { $0.at == .pulled && !$0.on } == true }
     /// Under the title, with all at its start, the field isn't glass yet.
     private var isFlat: Bool { isPulled || seek.map { $0.at == .under && !$0.on } == true && large && gone < 36 }
-    init(_ own: [Box], back: Box?, _ notes: Notes, large: Bool, keys: Bool = false, _ n: Node) {
+    init(_ own: [Box], back: Box?, _ notes: Notes, called: Box? = nil, large: Bool, keys: Bool = false, _ n: Node) {
         (self.own, isKeys, ground, stays, scheme) = (own, keys, notes.ground, notes.grounds == .visible, notes.scheme)
-        let items = notes.items.map { (at: $0.at, boxes: $0.isSeek ? [] : $0.node.boxes, parts: !$0.isSeek && ($0.node as? any Told)?.toldValues.count == 2) }
+        let items = notes.items.map { (bare: $0.isBare, at: $0.at, boxes: $0.isSeek ? [] : $0.node.boxes, parts: !$0.isSeek && ($0.node as? any Told)?.toldValues.count == 2) }
         if !keys, let at = notes.seeks(in: n), let b = notes.seek?.node.boxes, let first = b.first {
-            seek = (at, notes.isSought, Piece([first]), b.count > 1 ? Piece([b[1]]) : nil)
+            if b.count > 2, at == .bottom { unready("the scopes of a search at the bottom of the screen") }
+            seek = (at, notes.isSought, Piece([first]), b.count > 1 ? Piece([b[1]]) : nil, b.count > 2 ? Piece([b[2]]) : nil)
             seek?.field.isField = true
+            seek?.scopes?.glass = false
         } else { seek = nil }
         // While one searches there is nothing else.
         let sought = seek?.on == true
-        func at(_ all: ToolbarItemPlacement.Own...) -> [(at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)] { items.filter { all.contains($0.at) } }
+        func at(_ all: ToolbarItemPlacement.Own...) -> [(bare: Bool, at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)] { items.filter { all.contains($0.at) } }
         middle = at(.principal).flatMap(\.boxes)
         shows = !notes.hidden && !sought && (notes.title != nil || back != nil || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal).isEmpty)
         self.large = large && shows
-        title = shows && middle.isEmpty ? notes.title.map { TitleBox($0, .systemFont(ofSize: 17, weight: .semibold), notes.scheme, said: UINavigationBar.words(large: false), n) } : nil
+        (self.called, name) = (shows && middle.isEmpty ? called : nil, shows ? notes.title : nil)
+        title = shows && middle.isEmpty && called == nil && !notes.noTitle ? notes.title.map { TitleBox($0, .systemFont(ofSize: notes.hasUnder ? 15 : 17, weight: .semibold), notes.scheme, said: UINavigationBar.words(large: false), n) } : nil
         big = large && shows ? notes.title.map { TitleBox($0, .systemFont(ofSize: 34, weight: .bold), notes.scheme, said: UINavigationBar.words(large: true), n) } : nil
+        let wide = at(.largeSubtitle).flatMap(\.boxes).first, small = at(.subtitle).flatMap(\.boxes).first, text = notes.under
+        line = shows && middle.isEmpty && !notes.noTitle ? small ?? text.map { TitleBox($0, .systemFont(ofSize: 12), notes.scheme, ink: .secondaryLabel, n) } : nil
+        bigLine = large && shows ? wide ?? text.map { TitleBox($0, .systemFont(ofSize: 11, weight: .medium), notes.scheme, ink: .secondaryLabel, n) } : nil
+        more = bigLine == nil ? 0 : notes.more
         super.init(n)
-        func pieces(_ all: [(at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)]) -> [Piece] {
+        func pieces(_ all: [(bare: Bool, at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)]) -> [Piece] {
             var out: [Piece] = [], open = false
             for one in all {
                 if one.parts { open = false; continue }
                 for b in one.boxes {
                     if b.isSpacer { open = false; continue }
                     let loud = Self.isLoud(b, one.at)
-                    if open, !loud, let last = out.last { last.cells.append(b) } else { let p = Piece([b]); p.prominent = loud; out.append(p) }
-                    open = !loud
+                    if open, !loud, !one.bare, let last = out.last { last.cells.append(b) } else { let p = Piece([b]); (p.prominent, p.glass) = (loud, !one.bare); out.append(p) }
+                    open = !loud && !one.bare
                 }
             }
             return out
@@ -540,7 +603,7 @@ final class ScreenBox: Box, Drawn {
                 if one.parts { low.append(nil); continue }
                 for b in one.boxes {
                     let loud = Self.isLoud(b, one.at)
-                    if b.isSpacer { low.append(nil) } else if !loud, case let last?? = low.last, !last.prominent { last.cells.append(b) } else { let p = Piece([b]); p.prominent = loud; low.append(p) }
+                    if b.isSpacer { low.append(nil) } else if !loud, !one.bare, case let last?? = low.last, !last.prominent, last.glass { last.cells.append(b) } else { let p = Piece([b]); (p.prominent, p.glass) = (loud, !one.bare); low.append(p) }
                 }
             }
             let all = at(.status).flatMap(\.boxes)
@@ -556,8 +619,8 @@ final class ScreenBox: Box, Drawn {
     private static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
     /// The field and its button where they are beside nothing else.
     private var lone: [Piece] = []
-    private var pieces: [Piece] { lead + trail + low.compactMap { $0 } + lone }
-    override var inside: [Box] { own + [big, title].compactMap { $0 } + middle + pieces.flatMap(\.cells) }
+    private var pieces: [Piece] { lead + trail + low.compactMap { $0 } + lone + [seek?.scopes].compactMap { $0 } }
+    override var inside: [Box] { own + [big, bigLine, title, called, line].compactMap { $0 } + middle + pieces.flatMap(\.cells) }
     /// For a test: what is on the screen, the bar at the top with what it has, and what is in the one at the bottom.
     var asked: (content: [NSObject], bar: (name: String, frame: CGRect, inside: [NSObject])?, low: [NSObject]) {
         // A button is as large as its room on the glass.
@@ -577,12 +640,16 @@ final class ScreenBox: Box, Drawn {
                 return all
             } }
         }
-        let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { $0.frame.minY > frame.midY }, over = extra.filter { $0.frame.minY <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty, isBig = big != nil && gone < Self.tall - 10
-        let r = CGRect(x: span.minX, y: frame.minY + over_, width: span.width, height: Self.high + (isBig ? Self.tall : 0) + (over.isEmpty ? 0 : Self.high))
+        let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { $0.frame.minY > frame.midY }, over = extra.filter { $0.frame.minY <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty, isBig = big != nil && gone < tall - 10
+        let r = CGRect(x: span.minX, y: frame.minY + over_, width: span.width, height: Self.high + (isBig ? tall : 0) + (over.isEmpty ? 0 : Self.high) + scoped)
         // What stands in the middle is one thing among the buttons. A large title that says nothing is there all the same, and its bar has the name of its class.
-        let mid = middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(.other, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: mid)], bare = big == nil && title == nil && large && shows && gone < Self.tall - 10
+        let mid = middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(name?.isEmpty == false ? .staticText : .other, name?.isEmpty == false ? name : nil, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: mid)], bare = big == nil && title == nil && large && shows && gone < tall - 10
         let blank = bare ? [piece(.staticText, " ", at: seen(CGRect(x: frame.minX + 16, y: r.minY + 57.667, width: 7.333, height: 40.667)))] : []
-        return (own.flatMap { $0.spoken() }, has ? (big?.words ?? title?.words ?? (bare || lies && shows && title == nil ? "_TtGC7SwiftUI32NavigationStackHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + Self.tall) : r, said(lead) + ((isBig ? big : title)?.spoken() ?? []) + center + said(trail + over) + blank) : nil, said(low + under))
+        // Who begins farther to the left is first. A view of the app's own under a large title is in a piece as wide as the bar.
+        var named = (isBig ? big : title ?? called)?.spoken() ?? []
+        if isBig, let bigLine { let all = bigLine.spoken(); named += bigLine is TitleBox ? all : [piece(.staticText, name, at: seen(CGRect(x: frame.minX + 16, y: bigLine.frame.minY - rises, width: frame.width - 32, height: bigLine.frame.height)), in: all)] }
+        else if !isBig, let line, let t = title ?? called { named = line.frame.minX < t.frame.minX - 0.34 ? line.spoken() + named : named + line.spoken() }
+        return (own.flatMap { $0.spoken() }.dotsLast, has ? (big?.words ?? title?.words ?? name ?? (bare || lies && shows && title == nil ? "_TtGC7SwiftUI32NavigationStackHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, said(lead) + named + center + said(trail + over) + (seek?.scopes?.cells.flatMap { $0.spoken() } ?? []) + blank) : nil, said(low + under))
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
@@ -593,14 +660,16 @@ final class ScreenBox: Box, Drawn {
     private var span = CGRect.zero
     private var side: CGFloat { lies ? 38 : 16 }
     static let tall: CGFloat = 52
+    /// How high the large title is, with what is under it
+    private var tall: CGFloat { Self.tall + more }
     static let high: CGFloat = 54
 
     override func place(_ g: Ground) {
         span = lies ? CGRect(x: g.whole.minX, y: frame.minY, width: g.whole.width, height: frame.height) : frame
         let lower: (high: CGFloat, up: CGFloat, side: CGFloat, over: CGFloat) = lies ? (44, 68, 38, 52) : (48, 76, 28, 56)
         // Under the title the field has a bar of its own, and it takes the title's place while one searches.
-        let under = seek.map { $0.at != .bottom && $0.on } == true, field: CGFloat = under || seek?.at == .under ? Self.high : 0, seeksLow = seek.map { $0.at == .bottom && $0.on } == true
-        let top = shows || field > 0 || seeksLow ? over_ + (shows ? Self.high : 0) + field + (large ? Self.tall : 0) : 0, hasLow = !low.isEmpty || seeksLow
+        let under = seek.map { $0.at != .bottom && $0.on } == true, field: CGFloat = (under || seek?.at == .under ? Self.high : 0) + scoped, seeksLow = seek.map { $0.at == .bottom && $0.on } == true
+        let top = shows || field > 0 || seeksLow ? over_ + (shows ? Self.high : 0) + field + (large ? tall : 0) : 0, hasLow = !low.isEmpty || seeksLow
         // The room of the buttons at the bottom goes from the edge of the screen, not from where it is safe.
         let end = g.whole.maxY > frame.maxY && abs(g.safe.maxY - frame.maxY) < 0.5 ? g.whole.maxY : frame.maxY, keys = g.own != nil
         // Over the keys the field is at their edge.
@@ -609,7 +678,13 @@ final class ScreenBox: Box, Drawn {
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(0, frame.height - top - bottom))
         g2.safe = CGRect(x: g.safe.minX, y: top > 0 ? room.minY : g.safe.minY, width: g.safe.width, height: (hasLow ? room.maxY : g.safe.maxY) - (top > 0 ? room.minY : g.safe.minY))
         if hasLow, g.own != nil { g2.own = max(room.maxY, end - lower.up - 10) }
-        for one in own { let p = ProposedViewSize(room.size), s = one.size(p); one.put(CGPoint(x: room.midX - s.width / 2, y: room.midY - s.height / 2), p, g2, by: self) }
+        var place = room
+        if let n = own.first?.node, let screen = (node as? any Covers)?.screen(of: n), let (how, step) = screen.host?.step(of: screen, large || lies) {
+            // Counted on a large title, or on nothing yet
+            if step == 1 { place = CGRect(x: room.minX, y: frame.minY + over_ + Self.high + tall, width: room.width, height: max(0, room.maxY - frame.minY - over_ - Self.high - tall)); g2.safe = place }
+            else { place = how == .first ? .zero : g.whole; (g2.whole, g2.safe) = (place, place) }
+        }
+        for one in own { let p = ProposedViewSize(place.size), s = one.size(p); one.put(CGPoint(x: place.midX - s.width / 2, y: place.midY - s.height / 2), p, g2, by: self) }
 
         let y = frame.minY + over_
         func lay(_ p: Piece, _ x: CGFloat, _ y: CGFloat, _ high: CGFloat) {
@@ -628,13 +703,17 @@ final class ScreenBox: Box, Drawn {
         for p in lead { lay(p, x, y, 44); x = p.frame.maxX + 12 }
         for p in trail.reversed() { right -= width(p, 44); lay(p, right, y, 44); right -= 12 }
         // The title is in the middle if there is room for all of it, else right after the first buttons.
-        for one in (title.map { [$0] } ?? []) + middle {
-            let p = ProposedViewSize(width: max(0, right - x), height: nil), s = one.size(p)
-            var at = span.midX - s.width / 2
-            if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }
-            one.put(CGPoint(x: at, y: y + 22 - s.height / 2), p, g, by: self)
+        for one in [title, called].compactMap({ $0 }) + middle {
+            let p = ProposedViewSize(width: max(0, right - x), height: nil), s = one.size(p), below = line?.size(p), wide = max(s.width, below?.width ?? 0)
+            var at = span.midX - wide / 2
+            if at < x || at + wide > right { at = lead.isEmpty ? max(x, right - wide) : x }
+            let top = y + 22 - (below.map { $0.height + 18 } ?? s.height) / 2
+            one.put(CGPoint(x: at + (wide - s.width) / 2, y: top), p, g, by: self)
+            if let line, let below { line.put(CGPoint(x: at + (wide - below.width) / 2, y: top + 18), p, g, by: self) }
         }
-        if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + 3.67), p, g, by: self) }
+        if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + (bigLine == nil ? 3.67 : bigLine is TitleBox ? 6.67 : 11.5)), p, g, by: self)
+            if let bigLine { let s = bigLine.size(p); bigLine.put(CGPoint(x: bigLine is TitleBox ? frame.minX + 16 : frame.midX - s.width / 2, y: big.frame.minY + 38.333), p, g, by: self) }
+        }
         func lay(field f: Piece, _ r: CGRect) {
             f.frame = r
             f.cells[0].put(r.origin, ProposedViewSize(r.size), g, by: self)
@@ -642,8 +721,9 @@ final class ScreenBox: Box, Drawn {
         if let first = lone.first {
             // On its side the phone has more room than the field wants, and that is in the middle.
             let low = seeksLow, wide: CGFloat = lone.count > 1 ? 594 : 440, side: CGFloat = low ? lies ? max(38, frame.width / 2 - wide / 2) : keys ? 8 : 28 : 16, high: CGFloat = low ? lower.high : 44
-            let y = low ? keys ? frame.maxY - lower.over : end - lower.up : y + (shows ? Self.high : 0) + (large && !low ? Self.tall - (isPulled ? 0 : max(0, min(Self.tall, gone))) : 0), far = frame.maxX - side
+            let y = low ? keys ? frame.maxY - lower.over : end - lower.up : y + (shows ? Self.high : 0) + (large && !low ? tall - (isPulled ? 0 : max(0, min(tall, gone))) : 0), far = frame.maxX - side
             if lone.count > 1 { lay(lone[1], far - high, y, high) }
+            if let scopes = seek?.scopes { lay(field: scopes, CGRect(x: frame.minX + side, y: y + Self.high, width: frame.width - 2 * side, height: 36)) }
             lay(field: first, CGRect(x: frame.minX + side, y: y, width: max(0, far - (lone.count > 1 ? high + (low ? 12 : 11) : 0) - frame.minX - side), height: high))
         }
         if let first = low.firstIndex(where: { $0?.isField == true }), let field = low[first] {
@@ -690,7 +770,7 @@ final class ScreenBox: Box, Drawn {
         return v.contentOffset.y + v.contentInset.top - ((v as? HostingScrollView)?.drawer ?? 0)
     }
     /// A drawer that isn't all open has nothing to touch.
-    override func hides(_ b: Box) -> Bool { isPulled && b === seek?.field.cells[0] && -gone < Self.high - 0.5 }
+    override func hides(_ b: Box) -> Bool { (b === called || b === line) && big != nil && gone < tall - 10 || isPulled && b === seek?.field.cells[0] && -gone < Self.high - 0.5 }
     /// The screen without its buttons, and each piece of those.
     func picture(_ scale: CGFloat) -> (DisplayList, PageTurn.Buttons) { (drawn(scale) { page($0) }, parts(scale)) }
     private func parts(_ scale: CGFloat) -> PageTurn.Buttons { pieces.map { p in PageTurn.Button(at: p.frame, plate: drawn(scale) { buttons([p], $0, signs: false) }, sign: drawn(scale) { buttons([p], $0, plates: false) }) } }
@@ -704,7 +784,7 @@ final class ScreenBox: Box, Drawn {
     func leftover(_ scale: CGFloat) -> DisplayList {
         drawn(scale) { pen in
             if isSought { if let end = seek?.end { buttons([end], pen) }; return }
-            if let big, gone < Self.tall { pen.list.save(); pen.list.transform(CGAffineTransform(translationX: 0, y: -pen.snap(rises))); big.look(pen); pen.list.restore() } else { title?.look(pen) }
+            if let big, gone < tall { pen.list.save(); pen.list.transform(CGAffineTransform(translationX: 0, y: -pen.snap(rises))); big.look(pen); bigLine?.write(pen); pen.list.restore() } else { title?.look(pen); line?.write(pen) }
         }
     }
     /// How far the title goes with what is under it: it stays as the drawer opens.
@@ -717,24 +797,25 @@ final class ScreenBox: Box, Drawn {
     /// What lies over the page, and depends on how far that is scrolled.
     private func head(_ pen: Pen) {
         (node as? any Turns)?.rest?.look(into: pen.list)
-        let e = env, dark = e.colorScheme == .dark, gone = pen.snap(gone), list = pen.list, bar = frame.minY + over_ + Self.high, edge = bar + (seek?.at == .under ? Self.high : 0)
+        let e = env, dark = e.colorScheme == .dark, gone = pen.snap(gone), list = pen.list, bar = frame.minY + over_ + Self.high, edge = bar + (seek?.at == .under ? Self.high : 0) + scoped
         if shows {
-            let share = max(0, min(1, (gone - (large ? seek?.at == .under ? Self.tall : 36 : 0)) / 16))
+            let share = max(0, min(1, (gone - (large ? seek?.at == .under ? tall : tall - 16 : 0)) / 16))
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
             if ground == nil, let said = UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) {
                 let top = canvas?.view.bounds.minY ?? frame.minY
-                if let said { list.fill(.rect(CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, Self.tall - max(0, gone)) : 0) - top)), .color(said)) }
+                if let said { list.fill(.rect(CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)), .color(said)) }
             } else if share > 0, ground == nil { list.scrolled(under: CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000), share, dark: scheme.map { $0 == .dark } ?? dark, over: !dark, scale: pen.scale) }
-            if let big, gone < Self.tall {
+            if let big, gone < tall {
                 list.save()
-                if gone > 0 { list.clip(.rect(CGRect(x: frame.minX, y: bar, width: frame.width, height: Self.tall))) }
+                if gone > 0 { list.clip(.rect(CGRect(x: frame.minX, y: bar, width: frame.width, height: tall))) }
                 list.transform(CGAffineTransform(translationX: 0, y: -pen.snap(rises)))
                 big.look(pen)
+                bigLine?.write(pen)
                 list.restore()
             }
             // The app's own ground goes over the large title too.
             if let ground, stays || share > 0 {
-                let e = env.lit(scheme), top = canvas?.view.bounds.minY ?? frame.minY, all = CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, Self.tall - max(0, gone)) : 0) - top)
+                let e = env.lit(scheme), top = canvas?.view.bounds.minY ?? frame.minY, all = CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)
                 if !stays { list.layer(opacity: share) }
                 pen.fill(.rect(pen.snap(all)), in: all, pen.dye(ground, e), e)
                 if !stays { list.restore() }
@@ -742,7 +823,8 @@ final class ScreenBox: Box, Drawn {
         }
         for one in middle { one.write(pen) }
         // Over a large one the small one only comes once that is gone.
-        if let title { let share = big == nil ? 1 : max(0, min(1, (gone - 36) / 16)); if share > 0 { list.layer(opacity: share); title.look(pen); list.restore() } }
+        if let title { let share = big == nil ? 1 : max(0, min(1, (gone - tall + 16) / 16)); if share > 0 { list.layer(opacity: share); title.look(pen); line?.write(pen); list.restore() } }
+        if let called { let share = big == nil ? 1 : max(0, min(1, (gone - tall + 16) / 16)); if share > 0 { if share < 1 { list.layer(opacity: share) }; called.write(pen); line?.write(pen); if share < 1 { list.restore() } } }
     }
     /// On glass the prompt is made of what is under it.
     private func prompt(_ b: Box, _ v: CGFloat?) { if let f = (b as? HostedBox)?.view as? UITextField {

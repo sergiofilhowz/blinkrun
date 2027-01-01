@@ -316,6 +316,7 @@ pub fn (w: Program).waits(list: u32) bool {
         throws: false,
         awaits: false,
         returns: false,
+        others: false,
     }
     w.scan_list(mut shape, list, true)
     return shape.awaits

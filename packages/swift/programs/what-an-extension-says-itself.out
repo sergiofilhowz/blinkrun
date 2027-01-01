@@ -1,0 +1,11 @@
+false
+true
+1
+true
+[main.Word.init, main.Word.deinit, main.Word.subscript, main.Word.self, main.Word.other] init true Optional(main.Word.init)
+[1, 2, 3, 4, 5]
+3 ["init", "deinit", "subscript"] 1
+4
+{"key":"a"}
+true 3
+exit 0

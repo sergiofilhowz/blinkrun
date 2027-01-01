@@ -64,7 +64,7 @@ enum PDFPicture {
         return CGImage(width: (w + times - 1) / times, height: (h + times - 1) / times, space: .rgb) { Data(px(c.bytes, row, bits, w, h, space, decode, hole, each: n, step: n, times)) }
     }
     /// How many numbers a px of a JPEG has.
-    private static func jpegParts(_ b: [UInt8]) -> Int {
+    static func jpegParts(_ b: [UInt8]) -> Int {
         var i = 2
         while i + 9 < b.count { guard b[i] == 255 else { i += 1; continue }; let m = b[i + 1]; if m == 255 { i += 1; continue }; if (0xC0...0xCF).contains(m), m != 0xC4, m != 0xC8, m != 0xCC { return Int(b[i + 9]) }; if m == 0xD8 || (0xD0...0xD7).contains(m) { i += 2; continue }; i += 2 + Int(b[i + 2]) << 8 | Int(b[i + 3]) }
         return 3

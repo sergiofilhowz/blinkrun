@@ -10,7 +10,7 @@ open class CachedURLResponse: NSObject, NSCopying, @unchecked Sendable {
 }
 
 open class URLCache: NSObject, @unchecked Sendable {
-    public enum StoragePolicy: UInt, Sendable { case allowed, allowedInMemoryOnly, notAllowed }
+    @_foreign("NSURLCacheStoragePolicy") public enum StoragePolicy: UInt, Sendable { case allowed, allowedInMemoryOnly, notAllowed }
     /// An answer, when it came, and what of the request it depends on.
     struct Entry { var held: CachedURLResponse, came: Double, varies: [String: String], used = 0 }
 

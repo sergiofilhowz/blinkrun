@@ -82,6 +82,7 @@ fn gradient(shape: gfx::GradientShape, spread: gfx::Spread, alpha: f32, many: bo
         spread: spread,
         premultiplied: true,
         matrix: raster::Matrix{ .. },
+        ..
     }
 }
 

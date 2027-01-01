@@ -315,12 +315,15 @@ extension CAKeyframeAnimation {
     private var isPaced: Bool { calculationMode == .paced || calculationMode == .cubicPaced }
     private var isCubic: Bool { calculationMode == .cubic || calculationMode == .cubicPaced }
     /// In which piece it is, and how far.
-    private func piece(_ t: Double, _ n: Int, far: (Int) -> Double) -> (Int, Double) {
+    private func piece(_ t: Double, _ n: Int, far: (Int) -> Double) -> (Int, Double) { var none: [Double] = []; return piece(t, n, times: &none, far: far) }
+    /// `times` becomes how long each of them lasts.
+    private func piece(_ t: Double, _ n: Int, times all: inout [Double], far: (Int) -> Double) -> (Int, Double) {
         guard n > 0 else { return (0, 0) }
         var times: [Double]
         if isPaced { var sum = 0.0; times = [0]; for i in 0..<n { sum += far(i); times.append(sum) }; times = times.map { sum > 0 ? $0 / sum : 0 } }
         else if let k = keyTimes, k.count >= n { times = k.map(\.doubleValue); if times.count == n { times.append(1) } }
         else { times = (0...n).map { Double($0) / Double(n) } }
+        all = (0..<n).map { times[$0 + 1] - times[$0] }
         var i = 0
         while i < n - 1, t >= times[i + 1] { i += 1 }
         let long = times[i + 1] - times[i], u = long > 0 ? max(0, min(1, (t - times[i]) / long)) : 1
@@ -332,13 +335,15 @@ extension CAKeyframeAnimation {
         let n = values.count
         if calculationMode == .discrete { return values[piece(t, n) { _ in 1 }.0] }
         guard n > 1 else { return values[0] }
-        let (i, u) = piece(t, n - 1) { Parts.far(values[$0], values[$0 + 1]) }
+        var long: [Double] = []
+        let (i, u) = piece(t, n - 1, times: &long) { Parts.far(values[$0], values[$0 + 1]) }
         guard isCubic, let a = Parts(values[i]), let b = Parts(values[i + 1]), a.all.count == b.all.count else { return Parts.mix(values[i], values[i + 1], u) }
-        // A curve through all of them: at each it goes along the line from the one before to the one after.
-        let before = i > 0 ? Parts(values[i - 1])?.all ?? a.all : a.all, after = i + 2 < n ? Parts(values[i + 2])?.all ?? b.all : b.all
+        // A curve through all of them: at each it goes along the line from the one before to the one after, by how long the two pieces last, and at both ends straight.
+        let before = i > 0 ? Parts(values[i - 1])?.all : nil, after = i + 2 < n ? Parts(values[i + 2])?.all : nil
+        let coming = i > 0 && long[i - 1] + long[i] > 0 ? long[i] / (long[i - 1] + long[i]) : 0, going = i + 2 < n && long[i + 1] + long[i] > 0 ? long[i] / (long[i + 1] + long[i]) : 0
         let u2 = u * u, u3 = u2 * u
         return a.back((0..<a.all.count).map { k in
-            let p = a.all[k], q = b.all[k], v = (q - before[k]) / 2, w = (after[k] - p) / 2
+            let p = a.all[k], q = b.all[k], v = before.map { (q - $0[k]) * coming } ?? q - p, w = after.map { ($0[k] - p) * going } ?? q - p
             return (2 * u3 - 3 * u2 + 1) * p + (u3 - 2 * u2 + u) * v + (3 * u2 - 2 * u3) * q + (u3 - u2) * w
         })
     }

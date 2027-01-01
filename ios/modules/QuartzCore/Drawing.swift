@@ -100,6 +100,8 @@ extension CALayer {
     /// The px of a point in the last picture, for one that is to be made between two.
     nonisolated(unsafe) static var lastScale: CGFloat = 3
     private func show(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
+        // What is drawn is kept: it is drawn for the size that the layer has, and not for one on the way there.
+        if !animations.isEmpty { displayIfNeeded() }
         let undo = animations.isEmpty || Self.isStill ? nil : enact(Frame.time)
         defer { undo?() }
         guard !isHidden, !away, opacity > 0 else { return }

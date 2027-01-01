@@ -49,13 +49,6 @@ import CoreGraphics
     open func updatePropertiesIfNeeded() { viewIfLoaded?.updatePropertiesIfNeeded() }
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
-    /// What it was last told that its view has to keep clear of.
-    private var edges = UIEdgeInsets.zero
-    func hearsOfEdges() {
-        guard let v = viewIfLoaded, v.window != nil, v.safeAreaInsets != edges else { return }
-        edges = v.safeAreaInsets
-        viewSafeAreaInsetsDidChange()
-    }
     /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
     open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
     open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
@@ -75,30 +68,42 @@ import CoreGraphics
     /// Whether those in it hear from here that they come and go. An app that says no tells them itself.
     open var shouldAutomaticallyForwardAppearanceMethods: Bool { true }
     private var byHand: (() -> Void)?
-    open func beginAppearanceTransition(_ comes: Bool, animated: Bool) { byHand = comes ? coming(animated) : parts(animated) }
+    open func beginAppearanceTransition(_ comes: Bool, animated: Bool) { if comes, seen { seen = false }; byHand = comes ? coming(animated) : parts(animated) }
     open func endAppearanceTransition() { let end = byHand; byHand = nil; end?() }
     /// Its parent is taking it in, or letting it go, and says so once it is there, or away.
     var moving: Bool?
     /// `lasts`: how long it takes to get there.
-    func appear(_ moves: Bool = false, _ lasts: Double = 0) { let there = coming(moves); if lasts > 0 { Frame.after(lasts, there) } else { there() } }
+    func appear(_ moves: Bool = false, _ lasts: Double = 0) { let there = coming(moves); if lasts > 0 { Frame.after(lasts, there) } else { Frame.over(later: true, there) } }
+    /// Its view is where it is to be seen, and hasn't been laid out there: it is told so in the view's turn.
+    private var due: Bool?, comings = 0
+    /// Those in it that came after it was told that it comes, and before it is there itself
+    var arriving: [() -> Void]?
+    func appears() { if let m = due { due = nil; viewIsAppearing(m) } }
     /// Says that it comes, `enters` being what puts its view into the window; and what is to be called once it is there.
     func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void {
         guard !seen else { enters(); return {} }
-        let late = tellsFirst && (cameOnce || tellsFirstAtOnce)
-        (seen, cameOnce) = (true, true)
+        let again = cameOnce, late = tellsFirst && (again || tellsFirstAtOnce)
+        (seen, cameOnce, arriving) = (true, true, [])
+        comings += 1
+        let now = comings
         _ = view
         var rest: [() -> Void] = []
-        func others() { guard shouldAutomaticallyForwardAppearanceMethods else { return }; rest = children.filter { $0.viewIfLoaded?.window != nil }.map { $0.coming(moves) } }
-        func lies() { arrives = true; enters(); arrives = false }
-        if late { lies(); others() }
+        func others() { guard shouldAutomaticallyForwardAppearanceMethods else { return }; rest = children.filter { $0.viewIfLoaded?.isDescendant(of: view) == true }.map { $0.coming(moves) } }
+        if late { others() }
         viewWillAppear(moves)
-        if !late { lies() }
-        viewIsAppearing(moves)
-        if !late { others() }
+        // Those of one that was there before hear it before their views come into the window: measured.
+        if again, !late { others() }
+        due = moves
+        view.layer.isDue = true
+        arrives = true
+        enters()
+        arrives = false
+        if !again, !late { others() }
         // One that is gone again before that never says that it is there.
         return { [weak self] in
+            if let self, comings == now { rest += arriving ?? []; arriving = nil }
             if self?.tellsFirst == true { rest.forEach { $0() } }
-            if let self, seen { viewDidAppear(moves); moved() }
+            if let self, seen, comings == now { appears(); viewDidAppear(moves); moved() }
             if self?.tellsFirst != true { rest.forEach { $0() } }
         }
     }
@@ -108,20 +113,19 @@ import CoreGraphics
     func moved() {
         guard let way = moving else { return }
         moving = nil
-        if !way { removeFromParent() }
+        if !way { quits() }
         didMove(toParent: parent)
     }
     /// A child whose view comes into a window later than that of its parent is told at once that it comes, and a turn later that it is there; so is one that goes.
     func moved(in there: Bool) {
         guard let parent, parent.seen, !parent.arrives, parent.shouldAutomaticallyForwardAppearanceMethods else { return }
-        let done = there ? coming(false) : parts(false)
-        DispatchQueue.main.async(execute: done)
+        Frame.over(there ? coming(false) : parts(false))
     }
     func disappear() { parts(false)() }
     /// Says that it goes; and what is to be called once it is away, which one that isn't the last of many is told as if it hadn't moved.
     func parts(_ moves: Bool, last: Bool = true) -> () -> Void {
         guard seen else { return {} }
-        seen = false
+        (seen, due) = (false, nil)
         var rest: [() -> Void] = []
         let own = shouldAutomaticallyForwardAppearanceMethods ? children : []
         if tellsFirst { rest = own.map { $0.parts(moves, last: last) } }
@@ -138,9 +142,12 @@ import CoreGraphics
     open override var next: UIResponder? { made?.superview ?? parent }
     public private(set) weak var parent: UIViewController?
     open private(set) var children: [UIViewController] = []
-    open func addChild(_ c: UIViewController) { c.removeFromParent(); c.willMove(toParent: self); children.append(c); c.parent = self }
-    open func removeFromParent() { parent?.children.removeAll { $0 === self }; parent = nil }
-    open func willMove(toParent: UIViewController?) {}
+    /// Who takes one in while it is seen itself makes it come: that is said once more when it is there.
+    open func addChild(_ c: UIViewController) { takesIn(c); if seen { c.moving = true } }
+    final func takesIn(_ c: UIViewController) { if c.parent != nil { c.removeFromParent() }; c.willMove(toParent: self); children.append(c); c.parent = self }
+    open func removeFromParent() { guard parent != nil else { return }; quits(); didMove(toParent: nil) }
+    private func quits() { parent?.children.removeAll { $0 === self }; parent = nil }
+    open func willMove(toParent p: UIViewController?) { if p == nil, seen { moving = false } }
     open func didMove(toParent: UIViewController?) {}
 
     // MARK: One over another
@@ -193,8 +200,9 @@ import CoreGraphics
         guard c.from == nil else { fatalError("Application tried to present modally a view controller \(c) that is already being presented by \(c.from!)") }
         guard view.window != nil else { return NSLog("%@", "Attempt to present \(c) on \(self), whose view is not in the window hierarchy") }
         (over, c.from, c.passage) = (c, self, .comes)
-        // It is there from the next turn on.
-        Frame.after(0) { self.enters(c, by: source, animated, completion) }
+        // Its view is made at once, and it comes with the next layout.
+        c.loadViewIfNeeded()
+        Frame.first { self.enters(c, by: source, animated, completion) }
     }
     private func enters(_ c: UIViewController, by source: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
         let window = view.window, moves = animated && UIView.areAnimationsEnabled && window?.isHidden == false
@@ -219,7 +227,7 @@ import CoreGraphics
         let left = c.fills ? parts(moves) : {}
         let there = c.coming(moves) {
             guard let window else { return }
-            if let way = c.stageWay { _ = c.view; let s = Stage(c, way, in: window); window.addSubview(s); s.place(); if moves { s.comes(); swing = way == .question ? .question : .sheet } }
+            if let way = c.stageWay { _ = c.view; let s = Stage(c, way, in: window); s.place(); window.addSubview(s); if moves { s.comes(); swing = way == .question ? .question : .sheet } }
             else {
                 c.view.frame = window.bounds
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -228,8 +236,28 @@ import CoreGraphics
             }
         }
         // Who is let go by all on the way isn't kept for the rest of it.
-        let done = { [weak c] in there(); left(); c?.passage = .stands; completion?(); c?.passed() }
-        if let swing { swing.after(done) } else { done() }
+        let done = { [weak self, weak c] in
+            if let c, c.fills { self?.stepsOut() }
+            there(); left()
+            c?.passage = .stands
+            completion?()
+            c?.passed()
+        }
+        if let swing { swing.after(done) } else { Frame.over(later: true, done) }
+    }
+    /// What a whole screen hides is out of the window until that goes: measured.
+    private var ground: (view: UIView, size: CGSize)?
+    private func stepsOut() {
+        guard let v = viewIfLoaded, let s = v.superview else { return }
+        ground = (s, s.bounds.size)
+        v.removeFromSuperview()
+    }
+    private func stepsIn() {
+        guard let g = ground, let v = viewIfLoaded else { return }
+        ground = nil
+        // The phone may have been turned meanwhile.
+        if g.view.bounds.size != g.size { v.frame = CGRect(x: v.frame.minX, y: v.frame.minY, width: v.frame.width + g.view.bounds.width - g.size.width, height: v.frame.height + g.view.bounds.height - g.size.height) }
+        if v.superview == nil { g.view.insertSubview(v, at: 0) }
     }
     var fills: Bool { modalPresentationStyle == .fullScreen || modalPresentationStyle == .currentContext }
     private func passed() { let all = then; then = []; all.forEach { $0() } }
@@ -247,7 +275,7 @@ import CoreGraphics
         if let busy = all.first(where: { $0.passage != .stands }) { return busy.then.append { self.sends(c, animated, completion) } }
         all.forEach { $0.passage = .goes }
         c.givesFocusBack(from: all)
-        Frame.after(0) { self.leave(all, animated, completion) }
+        Frame.first { self.leave(all, animated, completion) }
     }
     private func leave(_ all: [UIViewController], _ animated: Bool, _ completion: (() -> Void)?) {
         let moves = animated && UIView.areAnimationsEnabled && all.last!.viewIfLoaded?.window?.isHidden == false
@@ -259,7 +287,7 @@ import CoreGraphics
                 c.passed()
             }
         }
-        let away = all.reversed().map { $0.parts(moves, last: $0 === all.last) }, back = all[0].fills && view.window != nil ? coming(moves) : {}
+        let away = all.reversed().map { $0.parts(moves, last: $0 === all.last) }, window = (ground?.view ?? view).window, back = all[0].fills && window != nil ? coming(moves) { stepsIn() } : {}
         var left = all.count
         func gone() {
             left -= 1
@@ -269,13 +297,13 @@ import CoreGraphics
             away.last!()
             over = nil
             for c in all { (c.passage, c.from, c.over) = (.stands, nil, nil) }
-            if all[0].fills, view.window?.windowScene != nil { Turning.settle() }
+            if all[0].fills, window?.windowScene != nil { Turning.settle() }
             completion?()
             all.forEach { $0.passed() }
         }
         for c in all.reversed() {
             let out = { c.isAway(); c.ownHow?.room?.removeFromSuperview(); c.ownHow = nil; c.viewIfLoaded?.removeFromSuperview(); gone() }
-            if let stage = c.stage { stage.leaves(now: !moves, out) } else if moves, c.isViewLoaded { let s = Swing.sheet; c.cover(s, goes: true); s.after(out) } else { out() }
+            if let stage = c.stage, moves { stage.leaves(now: false, out) } else if moves, c.isViewLoaded { let s = Swing.sheet; c.cover(s, goes: true); s.after(out) } else { Frame.over(later: true) { if let stage = c.stage { stage.leaves(now: true, out) } else { out() } } }
         }
     }
     /// Who had the focus before it was presented, or had it in its view when that went from a stack: it gets it again after this.
@@ -329,8 +357,9 @@ import CoreGraphics
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
     open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
     static var someWantMore = false
-    open var edgesForExtendedLayout = UIRectEdge.all { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
-    open var extendedLayoutIncludesOpaqueBars = false { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
+    /// How far its view goes where bars are, and whether that goes for bars that nobody sees through too
+    open var edgesForExtendedLayout = UIRectEdge.all { didSet { if edgesForExtendedLayout != oldValue { edgesChanged() } } }
+    open var extendedLayoutIncludesOpaqueBars = false { didSet { if extendedLayoutIncludesOpaqueBars != oldValue { edgesChanged() } } }
     open var additionalSafeAreaInsets = UIEdgeInsets.zero { didSet { if additionalSafeAreaInsets != oldValue { Self.someWantMore = true; viewIfLoaded?.clearChanged(); viewSafeAreaInsetsDidChange() } } }
 
     open var activePresentationController: UIPresentationController? { presentingViewController == nil ? nil : presentationController }
@@ -430,6 +459,7 @@ import CoreGraphics
     open var rightBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var hidesBackButton = false { didSet { changed() } }
     open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { changed() } }
+    var more: More?
     open var prompt: String?, backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
     open var leftBarButtonItem: UIBarButtonItem? { get { leftBarButtonItems?.first } set { leftBarButtonItems = newValue.map { [$0] } } }
     open var rightBarButtonItem: UIBarButtonItem? { get { rightBarButtonItems?.first } set { rightBarButtonItems = newValue.map { [$0] } } }
@@ -448,7 +478,10 @@ import CoreGraphics
     open var tintColor: UIColor? { didSet { changed() } }
     open var style = Style.plain { didSet { if style != oldValue { changed() } } }
     open var customView: UIView? { didSet { changed() } }
-    open var target: AnyObject?, action: Selector?, menu: UIMenu?, primaryAction: UIAction?, width: CGFloat = 0
+    open var target: AnyObject?, action: Selector?, menu: UIMenu?
+    open var primaryAction: UIAction? { didSet { if let a = primaryAction { if title == nil { title = a.title }; if image == nil { image = a.image } } } }
+    open var width: CGFloat = 0 { didSet { if width != oldValue { changed() } } }
+    var more: More?, stands: UIMenuElement?
     /// What the system calls it, and whether it is only a space.
     let kind: SystemItem?
     /// It only says where a search field goes.
@@ -483,7 +516,12 @@ extension UIAdaptivePresentationControllerDelegate {
 @MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController {
     /// Where what it comes from is now, if that is known better than the rectangle it was given
     @_spi(Modules) public var follows: (() -> CGRect)?
-    open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
+    open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?
+    open var sourceItem: (any UIPopoverPresentationControllerSourceItem)? { didSet { if let v = sourceItem as? UIView { sourceView = v } else if let b = sourceItem as? UIBarButtonItem { barButtonItem = b } } }
+}
+@MainActor @preconcurrency public protocol UIPopoverPresentationControllerSourceItem: NSObjectProtocol { func frame(in v: UIView) -> CGRect? }
+extension UIView: UIPopoverPresentationControllerSourceItem { public func frame(in v: UIView) -> CGRect? { window == nil ? nil : convert(bounds, to: v) } }
+extension UIBarButtonItem: UIPopoverPresentationControllerSourceItem { public func frame(in v: UIView) -> CGRect? { nil } }
 @MainActor @preconcurrency public protocol UISheetPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {
     func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ c: UISheetPresentationController)
 }
