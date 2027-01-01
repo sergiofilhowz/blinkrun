@@ -2,6 +2,7 @@
 @_exported import Combine
 @_exported import Observation
 @_exported import Accessibility
+@_spi(Modules) @_exported import CoreTransferable
 
 // The tree an app describes. Each view keeps what it was given, by name; nothing asks for a body yet.
 

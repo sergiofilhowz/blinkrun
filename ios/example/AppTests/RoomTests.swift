@@ -84,6 +84,35 @@ import XCTest
         let wide = place(Color.red.aspectRatio(0.5, contentMode: .fit).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { at = $0 }.ignoresSafeArea())
         XCTAssertEqual(wide, CGRect(x: 6.5, y: 0, width: 402, height: 804))
     }
+    /// A view that leaves its window stays as it was, and the app hears nothing of it. In another window it has the edges of that one.
+    func testAViewOutOfAWindowKeepsItsRoom() {
+        var said: [CGRect] = []
+        let c = UIHostingController(rootView: Color.red.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { said.append($0) })
+        window.rootViewController = c
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let whole = CGRect(x: 0, y: 62, width: 402, height: 778)
+        XCTAssertEqual(said, [whole])
+        window.rootViewController = UIViewController()
+        window.layoutIfNeeded()
+        c.view.setNeedsLayout()
+        c.view.layoutIfNeeded()
+        XCTAssertEqual(said, [whole])
+        // Back where it was there is nothing new.
+        window.rootViewController = c
+        window.layoutIfNeeded()
+        XCTAssertEqual(said, [whole])
+        // Another one that doesn't reach the bottom of the screen has only the edge at the top.
+        window.rootViewController = UIViewController()
+        let low = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 500))
+        low.windowScene = window.windowScene
+        low.rootViewController = c
+        low.isHidden = false
+        low.layoutIfNeeded()
+        XCTAssertEqual(said.last, CGRect(x: 0, y: 62, width: 402, height: 500 - low.safeAreaInsets.top - low.safeAreaInsets.bottom))
+        XCTAssertEqual(said.count, 2)
+        low.isHidden = true
+    }
     /// The row of tabs is as dark as the tab that shows says, and then its tab has no tint.
     func testATabSaysHowDarkItsRowIs() {
         func look(_ dark: Binding<Bool>) -> some View {

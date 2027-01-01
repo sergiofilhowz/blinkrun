@@ -191,14 +191,6 @@ extension View {
     public nonisolated func allowsHitTesting(_ on: Bool) -> some View { kept("allowsHitTesting", on) }
     public nonisolated func contextMenu<V: View>(@ViewBuilder menuItems: () -> V) -> some View { kept("contextMenu", menuItems()) }
     public nonisolated func contextMenu<V: View, P: View>(@ViewBuilder menuItems: () -> V, @ViewBuilder preview: () -> P) -> some View { kept("contextMenu", menuItems(), preview()) }
-    public nonisolated func draggable<T: Transferable>(_ v: @autoclosure @escaping () -> T) -> some View { kept("draggable", v) }
-    public nonisolated func draggable<T: Transferable, V: View>(_ v: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View { kept("draggable", v, preview()) }
-    public nonisolated func dropDestination<T: Transferable>(for: T.Type = T.self, action: @escaping ([T], CGPoint) -> Bool, isTargeted: @escaping (Bool) -> Void = { _ in }) -> some View { kept("dropDestination", action, isTargeted) }
-    public nonisolated func onDrag(_ f: @escaping () -> NSItemProvider) -> some View { kept("onDrag", f) }
-    public nonisolated func onDrag<V: View>(_ f: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> V) -> some View { kept("onDrag", f, preview()) }
-    public nonisolated func onDrop(of: [UTType], isTargeted: Binding<Bool>?, perform: @escaping ([NSItemProvider]) -> Bool) -> some View { kept("onDrop", of, isTargeted as Any, perform) }
-    public nonisolated func onDrop(of: [UTType], isTargeted: Binding<Bool>?, perform: @escaping ([NSItemProvider], CGPoint) -> Bool) -> some View { kept("onDrop", of, isTargeted as Any, perform) }
-    public nonisolated func onDrop(of: [UTType], delegate: any DropDelegate) -> some View { kept("onDrop", of, delegate) }
     public nonisolated func sensoryFeedback<T: Equatable>(_ f: SensoryFeedback, trigger: T) -> some View { kept("sensoryFeedback", f, trigger) }
     public nonisolated func sensoryFeedback<T: Equatable>(_ f: SensoryFeedback, trigger: T, condition: @escaping (T, T) -> Bool) -> some View { kept("sensoryFeedback", f, trigger, condition) }
     public nonisolated func sensoryFeedback<T: Equatable>(trigger: T, _ f: @escaping (T, T) -> SensoryFeedback?) -> some View { kept("sensoryFeedback", trigger, f) }
@@ -306,23 +298,10 @@ public struct PresentationDetent: Hashable, Sendable { let own: Int, value: CGFl
 public struct PresentationAdaptation: Sendable { let own: Int; public static let automatic = Self(own: 0), none = Self(own: 1), popover = Self(own: 2), sheet = Self(own: 3), fullScreenCover = Self(own: 4) }
 public struct SensoryFeedback: Equatable, Sendable { let name: String, strength: Double; init(_ n: String, _ s: Double = 1) { (name, strength) = (n, s) }; public enum Flexibility: Sendable { case rigid, solid, soft }; public enum Weight: Sendable { case light, medium, heavy }; public static let success = Self("success"), warning = Self("warning"), error = Self("error"), selection = Self("selection"), increase = Self("increase"), decrease = Self("decrease"), start = Self("start"), stop = Self("stop"), alignment = Self("alignment"), levelChange = Self("levelChange"), impact = Self("impact"); public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { Self("impact \(weight)", intensity) }; public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self { Self("impact \(flexibility)", intensity) } }
 
-// MARK: Files and drops
+// MARK: Files
 
-@MainActor @preconcurrency public protocol DropDelegate { func validateDrop(info: DropInfo) -> Bool; func performDrop(info: DropInfo) -> Bool; func dropEntered(info: DropInfo); func dropUpdated(info: DropInfo) -> DropProposal?; func dropExited(info: DropInfo) }
-extension DropDelegate { public func validateDrop(info: DropInfo) -> Bool { true }; public func dropEntered(info: DropInfo) {}; public func dropUpdated(info: DropInfo) -> DropProposal? { nil }; public func dropExited(info: DropInfo) {} }
-public struct DropInfo { public let location: CGPoint; let providers: [NSItemProvider]; public func hasItemsConforming(to types: [UTType]) -> Bool { !itemProviders(for: types).isEmpty }; public func itemProviders(for types: [UTType]) -> [NSItemProvider] { providers.filter { p in types.contains { p.hasItemConformingToTypeIdentifier($0.identifier) } } } }
-public enum DropOperation: Sendable { case cancel, forbidden, copy, move, delete }
-public struct DropProposal: Sendable { public let operation: DropOperation; public init(operation: DropOperation) { self.operation = operation } }
 public struct FileDocumentReadConfiguration { public let contentType: UTType, file: FileWrapper }
 public struct FileDocumentWriteConfiguration { public let contentType: UTType, existingFile: FileWrapper? }
 public protocol FileDocument { typealias ReadConfiguration = FileDocumentReadConfiguration; typealias WriteConfiguration = FileDocumentWriteConfiguration; static var readableContentTypes: [UTType] { get }; static var writableContentTypes: [UTType] { get }; init(configuration: ReadConfiguration) throws; func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper }
 extension FileDocument { public static var writableContentTypes: [UTType] { readableContentTypes } }
 public final class FileWrapper: NSObject, @unchecked Sendable { public var regularFileContents: Data?, preferredFilename: String?, filename: String?; public init(regularFileWithContents d: Data) { regularFileContents = d }; public init(url: URL) throws { regularFileContents = try Data(contentsOf: url); filename = url.lastPathComponent }; public var isRegularFile: Bool { regularFileContents != nil } }
-/// What can be carried between apps.
-public protocol Transferable: Sendable { associatedtype Representation; @TransferRepresentationBuilder static var transferRepresentation: Representation { get } }
-@resultBuilder public struct TransferRepresentationBuilder { public static func buildBlock<T>(_ t: T) -> T { t }; public static func buildBlock<each T>(_ t: repeat each T) -> (repeat each T) { (repeat each t) } }
-public struct TransferWay<Item>: Sendable { let type: UTType }
-extension String: Transferable { public static var transferRepresentation: TransferWay<String> { TransferWay<String>(type: .utf8PlainText) } }
-extension Data: Transferable { public static var transferRepresentation: TransferWay<Data> { TransferWay<Data>(type: .data) } }
-extension Image: Transferable { public static var transferRepresentation: TransferWay<Image> { TransferWay<Image>(type: .image) } }
-extension URL: Transferable { public static var transferRepresentation: TransferWay<URL> { TransferWay<URL>(type: .url) } }
