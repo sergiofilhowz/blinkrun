@@ -367,22 +367,17 @@ final class CellSign: UIView {
 
 @MainActor @preconcurrency open class UICollectionViewListCell: UICollectionViewCell {
     open func defaultContentConfiguration() -> UIListContentConfiguration {
-        guard let row else { return .cell() }
-        if row.role == .foot { return .footer() }
-        if row.role == .head || row.isHeadItem { return row.look.conf.appearance == .sidebar ? .sidebarHeader() : .header() }
-        return row.look.isSide ? .sidebarCell() : .cell()
+        // What kind of list it is in makes of it what it is there.
+        switch row { case let r? where r.role == .foot: .footer(); case let r? where r.role == .head || r.isHeadItem: .header(); default: .cell() }
     }
-    override var usualGround: UIBackgroundConfiguration? {
-        guard let row else { return .listCell() }
-        switch row.role {
-        case .cell where !row.isHeadItem: return row.look.isSide ? .listSidebarCell() : .listCell().inList(grouped: row.look.conf.appearance != .plain)
-        case .foot: return .listFooter()
-        default: return .listHeader()
-        }
+    override var usualMargins: NSDirectionalEdgeInsets { let e = row?.edge ?? 16; return NSDirectionalEdgeInsets(top: 0, leading: e, bottom: 0, trailing: e) }
+    override var usualGround: UIBackgroundConfiguration? { let c = defaultBackgroundConfiguration(); return row == nil ? c : c.inList(configurationState.traitCollection.listEnvironment) }
+    open override func defaultBackgroundConfiguration() -> UIBackgroundConfiguration {
+        switch row { case let r? where r.role == .foot: .listFooter(); case let r? where r.role == .head || r.isHeadItem: .listHeader(); default: .listCell() }
     }
     open var indentationLevel = 0 { didSet { if indentationLevel != oldValue { moved() } } }
     private var ownIndent: CGFloat?
-    open var indentationWidth: CGFloat { get { ownIndent ?? (row?.look.isSide == true ? 20 : 10) } set { ownIndent = newValue; moved() } }
+    open var indentationWidth: CGFloat { get { ownIndent ?? (row?.look.conf.appearance == .sidebar ? 20 : 10) } set { ownIndent = newValue; moved() } }
     open var indentsAccessories = true { didSet { moved() } }
     private func moved() { sizes(); setNeedsLayout() }
     private var indent: CGFloat { CGFloat(indentationLevel) * indentationWidth }
@@ -401,9 +396,9 @@ final class CellSign: UIView {
             let k = max(0, min(mine.count, at)), others = all.filter { $0.isLeading != a.isLeading }
             all = others + mine[..<k] + [a] + mine[k...]
         }
-        let many = edits && collection?.allowsMultipleSelectionDuringEditing == true
-        // One that is chosen with others has a ring, and none that is taken away.
-        all = all.filter { $0.accessoryType == .multiselect ? $0.displayed == .always || many : $0.accessoryType == .delete || $0.accessoryType == .insert ? !(many && $0.displayed == .whenEditing && accessories.contains { $0.accessoryType == .multiselect }) : true }
+        // The ring of those that are chosen comes first, then what takes a row away.
+        func rank(_ a: UICellAccessory) -> Int { switch a.accessoryType { case .multiselect: 0; case .delete, .insert: 1; default: 2 } }
+        all = all.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
         let old = signs
         signs = all.map { a in
             if let v = a.view { return (a, v) }
@@ -439,10 +434,10 @@ final class CellSign: UIView {
         for s in signs where s.a.isLeading {
             let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? CellSign.size(s.a), room = s.a.accessoryType == .customView && s.a.wide == nil ? max(24, own.width) : CellSign.room(s.a, own)
             put(s.view, CGRect(x: x + (room - own.width) / 2, y: snap((h - own.height) / 2), width: own.width, height: own.height))
-            x += room + 8
+            x += room + 16
             led = true
         }
-        if led { start = x - 8 }
+        if led { start = x - 16 }
         if !indentsAccessories { start += indent }
         var at = w - edge
         let back = signs.filter { !$0.a.isLeading }
@@ -459,7 +454,7 @@ final class CellSign: UIView {
         if let line { if rule == nil { rule = Hairline(); addSubview(rule!) }; put(rule!, line) } else if let r = rule { r.removeFromSuperview(); rule = nil }
         put(contentView, CGRect(x: start, y: 0, width: max(0, end - start), height: h))
         // The words begin where those of all rows do, as long as it isn't moved in farther than that.
-        let lead = led ? 16 : max(0, edge - start), m = UIEdgeInsets(top: 8, left: flip ? end < w ? 8 : edge : lead, bottom: 8, right: flip ? lead : end < w ? 8 : edge)
+        let lead = led ? 16 : max(0, edge - start), own = (shown as? UIListContentView)?.high ?? (8, 8), m = UIEdgeInsets(top: own.0, left: flip ? end < w ? 8 : edge : lead, bottom: own.1, right: flip ? lead : end < w ? 8 : edge)
         if contentView.layoutMargins != m { contentView.layoutMargins = m }
     }
     override func fit(_ a: UICollectionViewLayoutAttributes) -> CGSize? {
@@ -495,7 +490,8 @@ final class CellSign: UIView {
     private var usualEnds: (CGFloat, CGFloat) {
         let m = row?.edge ?? 16, off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
         let words = (shown as? UIListContentView).flatMap { c in c.layoutIfNeeded(); return c.textStart.map { $0 + off } } ?? off + (flips ? contentView.layoutMargins.right : contentView.layoutMargins.left)
-        return (words, m)
+        // Nothing is under the last row of a card, and its line would go to the card's end.
+        return (words, row?.look.conf.appearance == .insetGrouped && row?.isLast == true && row?.role == .cell ? 0 : m)
     }
     override var pieces: [NSObject] { signs.filter { !$0.a.isHidden }.map(\.view) }
     override open var part: AskedPart? {

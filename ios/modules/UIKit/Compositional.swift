@@ -20,7 +20,7 @@ public typealias UICollectionViewCompositionalLayoutSectionProvider = (Int, any 
 /// The cells of one group: where each is in it, and what hangs on them.
 struct Cluster {
     struct Piece { var r: CGRect, z: Int, n: Int, guesses: (wide: Bool, high: Bool) }
-    struct Badge { let item: NSCollectionLayoutSupplementaryItem; var r: CGRect, n: Int }
+    struct Badge { let item: NSCollectionLayoutSupplementaryItem; var r: CGRect, n: Int, ofGroup = false }
     var pieces: [Piece] = [], badges: [Badge] = [], size = CGSize.zero
     /// As far as its content goes, along it and across it
     var ends = CGSize.zero
@@ -40,6 +40,10 @@ struct Cluster {
     private(set) var guesses = false
     private var varies = false
     var sizes: [Int: CGSize] = [:], ends: [Int: CGSize] = [:]
+    /// As large as the largest that said so, where all groups are to be alike
+    private var most = CGSize.zero
+    private var wide: Bool { said.group.layoutSize.widthDimension.isUniformAcrossSiblings }
+    private var tall: Bool { said.group.layoutSize.heightDimension.isUniformAcrossSiblings }
     private var before: CGFloat = 0, after: CGFloat = 0, high: CGFloat = 0
     private(set) var long: CGFloat = 0
     /// Of a list: what is after its first row, which is its header, and after its last one
@@ -55,7 +59,7 @@ struct Cluster {
         pad = s.list?.pad ?? 0
         // The way that it is scrolled has all of the room; the other what the insets leave of it.
         room = u != aside ? CGSize(width: max(0, r.width - edge.left - edge.right), height: r.height) : CGSize(width: r.width, height: max(0, r.height - (u ? 0 : edge.top + edge.bottom)))
-        if let old { (sizes, ends) = old }
+        if let old { (sizes, ends) = old; if wide || tall { most = sizes.values.reduce(.zero) { CGSize(width: max($0.width, $1.width), height: max($0.height, $1.height)) } } }
         solve()
     }
 
@@ -99,7 +103,7 @@ struct Cluster {
             while at < 10000 {
                 let i = g.subitems[at % g.subitems.count], x = d(i, true), (s, l) = one(i, inner, first + k), part = isPart(x) ? x.dimension : 0
                 let own = (part > 0 ? 0 : m(s)) + fixed(sides(i, true)), gaps = gap * CGFloat(at)
-                if at > 0, loose ? at >= g.subitems.count : used + own + gaps + (parts + part) * (all - gaps) > all + 0.34 { break }
+                if at > 0, loose ? at >= g.subitems.count : used + own + gaps + (parts + part) * (all - gaps) > all + 0.01 { break }
                 picks.append(i)
                 (used, parts) = (used + own, parts + part)
                 k += l?.pieces.count ?? 1
@@ -111,7 +115,7 @@ struct Cluster {
         }
         // Those that are to be alike are as large as the largest.
         for along in [true, false] where items.contains(where: { d($0.i, along).isUniformAcrossSiblings }) {
-            let most = items.reduce(0) { d($1.i, along).isUniformAcrossSiblings ? max($0, along ? m($1.size) : c($1.size)) : $0 }
+            let all = along == main ? wide && g === said.group ? most.width : 0 : tall && g === said.group ? most.height : 0, most = items.reduce(all) { d($1.i, along).isUniformAcrossSiblings ? max($0, along ? m($1.size) : c($1.size)) : $0 }
             for k in items.indices where d(items[k].i, along).isUniformAcrossSiblings { if along == main { items[k].size.width = most } else { items[k].size.height = most } }
         }
         // What is left goes to what may be longer.
@@ -139,7 +143,7 @@ struct Cluster {
         }
         if g.layoutSize.widthDimension.isGuess { out.size.width = (main ? x : tall) + e.left + e.right }
         if g.layoutSize.heightDimension.isGuess { out.size.height = (main ? tall : x) + e.top + e.bottom }
-        for b in g.supplementaryItems { out.badges.append(.init(item: b, r: Self.hang(b, on: CGRect(origin: .zero, size: out.size)), n: 0)) }
+        for b in g.supplementaryItems { out.badges.append(.init(item: b, r: Self.hang(b, on: CGRect(origin: .zero, size: out.size)), n: 0, ofGroup: true)) }
         out.ends = main ? CGSize(width: x, height: tall) : CGSize(width: tall, height: x)
         return out
     }
@@ -149,16 +153,15 @@ struct Cluster {
         let f = CGRect(x: to.x - own.x + a.x + c.x, y: to.y - own.y + a.y + c.y, width: s.width, height: s.height)
         return CGRect(x: f.minX + i.leading, y: f.minY + i.top, width: max(0, f.width - i.leading - i.trailing), height: max(0, f.height - i.top - i.bottom))
     }
-    /// The first `n` cells of a group that isn't full: it is as much shorter as its content is.
+    /// The first `n` cells of a group that isn't full: it is as much shorter as its content is, and has no room around that.
     private func cut(_ c: Cluster, _ n: Int) -> Cluster {
         guard n < c.pieces.count else { return c }
         var out = c
         out.pieces = Array(c.pieces.prefix(n))
         out.badges = c.badges.filter { $0.n < n }
         func ends(_ p: [Cluster.Piece]) -> CGSize { p.reduce(.zero) { CGSize(width: max($0.width, $1.r.maxX), height: max($0.height, $1.r.maxY)) } }
-        let a = ends(c.pieces), b = ends(out.pieces)
-        out.size = CGSize(width: c.size.width, height: c.size.height - (a.height - b.height))
-        if !isAcross { out.size = CGSize(width: c.size.width - (a.width - b.width), height: c.size.height) }
+        let a = ends(c.pieces), b = ends(out.pieces), i = said.group.contentInsets
+        out.size = isAcross ? CGSize(width: c.size.width, height: c.size.height - (a.height - b.height) - i.top - i.bottom) : CGSize(width: c.size.width - (a.width - b.width) - i.leading - i.trailing, height: c.size.height)
         return out
     }
     /// Groups are under each other, and not beside each other.
@@ -209,6 +212,7 @@ struct Cluster {
     private func again(_ k: Int) { let c = cluster(k); groups.set(k, length(c, k)); high = max(high, isAcross ? c.size.width : c.size.height) }
     func set(_ all: [(Int, CGSize)]) {
         for (i, s) in all { sizes[i] = s }
+        if wide || tall { let m = sizes.values.reduce(.zero) { CGSize(width: max($0.width, $1.width), height: max($0.height, $1.height)) }; if m != most { most = m; return solve() } }
         if varies { return solve() }
         for k in Set(all.map { $0.0 / per }) { again(k) }
         measure()
@@ -222,9 +226,9 @@ struct Cluster {
     /// How long all groups are
     private var inner: CGFloat { groups.count == 0 ? 0 : groups.all - said.interGroupSpacing }
     /// Across the way that the collection is scrolled: how long it is there
-    private var tall: CGFloat { aside ? high + spaces.left : inner }
+    private var deep: CGFloat { aside ? high + spaces.left : inner }
     private func measure() {
-        let (a, b) = up ? (edge.top, edge.bottom) : (edge.left, edge.right), middle = count == 0 ? 0 : tall
+        let (a, b) = up ? (edge.top, edge.bottom) : (edge.left, edge.right), middle = count == 0 ? 0 : deep
         (before, after) = (0, 0)
         for (n, i) in said.boundarySupplementaryItems.enumerated() where i.extendsBoundary {
             guard let head = head(i) else { continue }
@@ -280,7 +284,7 @@ struct Cluster {
         for b in c.badges where which.contains(first + b.n) {
             let r = at(b.r)
             guard seen(r) else { continue }
-            let a = l.extra(b.item.elementKind, IndexPath(item: first + b.n, section: number), r)
+            let a = l.extra(b.item.elementKind, IndexPath(item: b.ofGroup ? g : first + b.n, section: number), r)
             (a.zIndex, a.aisle) = (b.item.zIndex, aside ? number : nil)
             all.append(a)
         }
@@ -296,6 +300,7 @@ struct Cluster {
     func badge(_ k: String, _ i: Int, _ l: UICollectionViewCompositionalLayout) -> UICollectionViewLayoutAttributes? {
         guard i >= 0, i < count else { return nil }
         var all: [UICollectionViewLayoutAttributes] = []
+        if said.group.supplementaryItems.contains(where: { $0.elementKind == k }) { guard i < groups.count else { return nil }; write(i, cells(i), l, &all) { _ in true }; return all.first { $0.representedElementKind == k } }
         write(varies ? max(0, (starts.firstIndex { $0 > i } ?? starts.count) - 1) : i / per, i..<i + 1, l, &all) { _ in true }
         return all.first { $0.representedElementKind == k }
     }
@@ -566,7 +571,7 @@ extension NSCollectionLayoutSection {
         switch c.appearance {
         case .grouped, .insetGrouped: s.contentInsets = NSDirectionalEdgeInsets(top: headed ? 0 : first ? 35 : 17.5, leading: edge, bottom: footed ? 0 : last ? 20 : 17.5, trailing: edge)
         case .sidebar: s.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: edge, bottom: footed ? 0 : 10, trailing: edge)
-        case .sidebarPlain: s.contentInsets = NSDirectionalEdgeInsets(top: c.headerMode == .supplementary ? 8 : 0, leading: edge, bottom: headed || footed ? 8 : 0, trailing: edge)
+        case .sidebarPlain: s.contentInsets = NSDirectionalEdgeInsets(top: c.headerMode == .supplementary || footed && !headed ? 8 : 0, leading: edge, bottom: headed || footed ? 8 : 0, trailing: edge)
         case .plain: break
         }
         let pins = c.appearance == .plain || c.appearance == .sidebarPlain

@@ -146,8 +146,9 @@ import CoreGraphics
     var shown: [Kept: UICollectionReusableView] = [:]
     var cells: [IndexPath: UICollectionViewCell] { var all: [IndexPath: UICollectionViewCell] = [:]; for (k, v) in shown where k.kind == nil { all[k.path] = v as? UICollectionViewCell }; return all }
     private func cell(_ i: IndexPath) -> UICollectionViewCell? { shown[.cell(i)] as? UICollectionViewCell }
-    /// What a cell said of its size, and the layout took
+    /// In which room a cell was asked for its size: it isn't again, whatever the layout makes of what it said.
     private var sure: [Kept: CGSize] = [:]
+    private func room(_ a: UICollectionViewLayoutAttributes) -> CGSize { CGSize(width: a.guesses.wide ? 0 : a.size.width, height: a.guesses.high ? 0 : a.size.height) }
     private(set) var isTiling = false
     private var isMaking = false
     /// Changes that are still on their way: what goes out of sight with them is kept until they are there.
@@ -224,15 +225,15 @@ import CoreGraphics
     /// Asks those whose size was only guessed; whether the layout is another by that.
     private func measure(_ all: [UICollectionViewLayoutAttributes]) -> Bool {
         var wishes: [UICollectionViewLayoutInvalidationContext] = []
-        for a in all where a.representedElementCategory != .decorationView && !a.isHidden && (a.guesses.wide || a.guesses.high || plan.asksCells) && sure[a.key] != a.size {
+        for a in all where a.representedElementCategory != .decorationView && !a.isHidden && (a.guesses.wide || a.guesses.high || plan.asksCells) && sure[a.key] != room(a) {
             let k = a.key, v = shown[k] ?? ready[k] ?? make(a)
             if shown[k] == nil { ready[k] = v }
             isMaking = true
             var p = a
             UIView.performWithoutAnimation { if v.look == nil || v.look!.size != a.size { put(v, a) }; p = v.preferredLayoutAttributesFitting(a) }
             isMaking = false
-            sure[k] = p.size
-            if plan.shouldInvalidateLayout(forPreferredLayoutAttributes: p, withOriginalAttributes: a) { wishes.append(plan.invalidationContext(forPreferredLayoutAttributes: p, withOriginalAttributes: a)) } else { sure[k] = a.size }
+            sure[k] = room(a)
+            if plan.shouldInvalidateLayout(forPreferredLayoutAttributes: p, withOriginalAttributes: a) { wishes.append(plan.invalidationContext(forPreferredLayoutAttributes: p, withOriginalAttributes: a)) }
         }
         guard let first = wishes.first else { return false }
         if plan.asksCells { for w in wishes { plan.invalidateLayout(with: w) } } else { for w in wishes.dropFirst() { first.wishes += w.wishes }; plan.invalidateLayout(with: first) }
@@ -246,7 +247,7 @@ import CoreGraphics
         defer { isTiling = false }
         // What is at the top stays where it is for the eye, whatever turns out of what is over it.
         let holds = entering == nil && carried == nil && plan.holdsPlace && contentOffset.y > -adjustedContentInset.top + 0.5
-        let anchor = holds ? shown.values.filter { $0.key?.kind == nil && $0.look?.aisle == nil && $0.look.map { $0.frame.maxY > bounds.minY && $0.frame.minY < bounds.maxY && sure[$0.key] == $0.size } == true }.min { $0.look!.frame.minY < $1.look!.frame.minY } : nil, was = anchor?.look
+        let anchor = holds ? shown.values.filter { $0.key?.kind == nil && $0.look?.aisle == nil && $0.look.map { $0.frame.maxY > bounds.minY && $0.frame.minY < bounds.maxY && sure[$0.key] != nil } == true }.min { $0.look!.frame.minY < $1.look!.frame.minY } : nil, was = anchor?.look
         var all: [UICollectionViewLayoutAttributes] = []
         for _ in 0..<12 {
             prepare()

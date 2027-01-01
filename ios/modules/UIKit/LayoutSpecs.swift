@@ -21,7 +21,7 @@ import CoreGraphics
     public func copy(with zone: NSZone? = nil) -> Any { self }
     var isGuess: Bool { way == .guess || way == .even }
     /// Whole px, and never more than there is
-    func length(in s: CGSize) -> CGFloat { switch way { case .wide: ((s.width * dimension * 3 + 0.01).rounded(.down)) / 3; case .high: ((s.height * dimension * 3 + 0.01).rounded(.down)) / 3; default: dimension } }
+    func length(in s: CGSize) -> CGFloat { switch way { case .wide: (s.width * dimension * 3).rounded(.down) / 3; case .high: (s.height * dimension * 3).rounded(.down) / 3; default: dimension } }
     public override func isEqual(_ o: Any?) -> Bool { (o as? NSCollectionLayoutDimension).map { $0.way == way && $0.dimension == dimension } ?? false }
 }
 @MainActor @preconcurrency public final class NSCollectionLayoutSize: NSObject, NSCopying {

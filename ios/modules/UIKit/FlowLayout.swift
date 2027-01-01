@@ -85,6 +85,8 @@ extension UICollectionViewDelegateFlowLayout {
             p.gap = apart ? told!.collectionView(v, layout: self, minimumInteritemSpacingForSectionAt: s) : minimumInteritemSpacing
             p.size = itemSize
             if sized { p.sizes = (0..<p.count).map { told!.collectionView(v, layout: self, sizeForItemAt: IndexPath(row: $0, section: s)) } }
+            // Where all are told to be alike they stand as if that were the size of all.
+            if let f = p.sizes.first, !guesses, p.sizes.allSatisfy({ $0 == f }) { (p.size, p.sizes) = (f, []) }
             lay(&p, s)
             return p
         }

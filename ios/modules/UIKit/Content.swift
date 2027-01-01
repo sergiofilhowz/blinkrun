@@ -190,6 +190,8 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         setNeedsLayout()
         invalidateIntrinsicContentSize()
     }
+    /// The room over its words and under them
+    var high: (CGFloat, CGFloat) { (own.directionalLayoutMargins.top, own.directionalLayoutMargins.bottom) }
     private func margins() -> UIEdgeInsets {
         let m = own.directionalLayoutMargins, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         var e = UIEdgeInsets(top: m.top, left: flip ? m.trailing : m.leading, bottom: m.bottom, right: flip ? m.leading : m.trailing)
@@ -279,14 +281,25 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     public static func listSidebarCell() -> Self { Self(.side, .clear, corner: 26) }
     public static func listSidebarHeader() -> Self { Self(.head, .clear, corner: 26) }
     public static func listAccompaniedSidebarCell() -> Self { Self(.side, .clear, corner: 26) }
-    func inList(grouped: Bool) -> Self { var c = self; if role == .cell, c.backgroundColor == .systemBackground { c.backgroundColor = grouped ? .secondarySystemGroupedBackground : .systemBackground; c.usual = c.backgroundColor }; return c }
+    /// What one that any list may have is in this one
+    func inList(_ k: UIListEnvironment) -> Self {
+        guard role == .cell, backgroundColor == usual else { return self }
+        var c = self
+        switch k {
+        case .grouped, .insetGrouped: c.backgroundColor = .secondarySystemGroupedBackground
+        case .sidebar, .sidebarPlain: c.backgroundColor = .clear; c.role = .side; if cornerRadius == 0 { c.cornerRadius = 26 }
+        default: c.backgroundColor = .systemBackground
+        }
+        c.usual = c.backgroundColor
+        return c
+    }
     public func resolvedBackgroundColor(for tint: UIColor) -> UIColor { let c = backgroundColor ?? tint; return backgroundColorTransformer?(c) ?? c }
     public func resolvedStrokeColor(for tint: UIColor) -> UIColor { let c = strokeColor ?? tint; return strokeColorTransformer?(c) ?? c }
     public func updated(for state: any UIConfigurationState) -> Self {
         let s = Being(state)
-        var c = self
-        let side = role == .side
-        guard [.cell, .plain, .grouped, .side].contains(role), c.backgroundColor == usual else { return c }
+        var c = inList(s.traits.listEnvironment)
+        let side = c.role == .side, usual = c.usual
+        guard [.cell, .plain, .grouped, .side].contains(c.role), c.backgroundColor == usual else { return c }
         if s.moves { c.backgroundColor = side ? .secondarySystemBackground.withAlphaComponent(0.8) : usual?.withAlphaComponent(0.8) }
         else if s.swiped { (c.backgroundColor, c.cornerRadius) = (.systemGray5, 26) }
         else if s.on || s.down && !side { c.backgroundColor = side ? .tertiarySystemFill : .systemGray4 }
