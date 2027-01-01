@@ -24,6 +24,12 @@ public func _zoneBytes(_ what: Int, _ name: String = "") -> [UInt8] {
     let room = what == 1 ? 16384 : 8192
     return [UInt8](unsafeUninitializedCapacity: room) { b, n in n = _zone(what, name, Int(bitPattern: b.baseAddress!), room) }
 }
+/// A part of what a language says, as lines of text; `LocaleText` of Foundation says which there are.
+@_native("rt.language") func _language(_ name: String, _ part: Int, _ to: Int, _ room: Int) -> Int
+public func _languageBytes(_ name: String, _ part: Int) -> [UInt8] {
+    let count = _language(name, part, 0, 0)
+    return count == 0 ? [] : [UInt8](unsafeUninitializedCapacity: count) { b, n in n = _language(name, part, Int(bitPattern: b.baseAddress!), count) }
+}
 @_native("rt.host") func _host(_ kind: Int, _ at: Int, _ count: Int) -> Int
 @_native("rt.host_take") func _hostTake(_ to: Int)
 @_native("rt.script") func _script(_ kind: Int, _ at: Int, _ count: Int) -> Int
