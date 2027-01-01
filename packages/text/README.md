@@ -15,6 +15,7 @@ twin ending in `_text`. Encodings other than UTF-8 and UTF-16 are in the package
 | `regexp` | the regular expressions of ES2025, with V8's errors |
 | `number` | `Number` to text and back |
 | `bigint` | `BigInt` |
+| `real` | `sin`, `exp`, `log`, `pow` and the rest of `math.h`, the same on every machine |
 | `date` | calendar arithmetic, `Date`'s texts and parser, time zones |
 | `collation` | the order of texts, CLDR's root and the tailorings of `es` and `de` |
 | `intl` | the `Intl` classes |
@@ -107,16 +108,22 @@ They are written by scripts from public data in `.suites` and are not edited by 
 
     python3 -I tools/unicode_tables.py ../../.suites/ucd16 src/unicode
     python3 -I tools/cldr_tables.py ../../.suites/cldr47 src
-    python3 -I tools/zone_table.py /usr/share/zoneinfo/tzdata.zi data/zones.bin
+    python3 -I tools/zone_table.py <IANA's tzdata2026f.tar.gz, unpacked> data/zones.bin
+    python3 tools/real_table.py > src/real/tables.kova
     kova run --release cmd/trees -- <ICU's dictionaries> <TeX's patterns> cmd/trees/measured.txt data/trees.bin
     python3 tools/locale_table.py <icu4c-78.3-data.zip, unpacked>/data <CLDR's common/supplemental/likelySubtags.xml> data/locales.bin
     python3 tools/measure.py <the same two> <what an iPhone answered: files>  # what Apple's says otherwise, into tools/measured.txt
     python3 tools/names_table.py <ICU's .../data> data/names.bin
     python3 tools/order_table.py <ICU's .../data> data/orders.bin
 
-`data/zones.bin` has every zone and link of the tz database 2026f, which is in the public domain, with all changes and the rule that goes on: 57 KB, where
+`data/zones.bin` has every zone and link of the tz database 2026f, which is in the public domain, with all changes and the rule that goes on: 55 KB, where
 the machine's files are 3 MB. A zone is found by halves and only that one is unpacked. `tools/against/zones.sh` compares every change of each with what
 `zdump` says of the machine's.
+
+`src/real/tables.kova` is worked out by `tools/exact.py`, in whole numbers of 420 bits: 8 KB. `tools/against/real.py` compares each function with the same:
+of 48,000 numbers each all answers were the nearest `f64`, but for those that are rounded on the way as Apple's are (`tan`, `acos`, `asinh`, `atanh`,
+`hypot`: one or two off in some of a hundred). Apple's own were compared with 250,000 answers of an iPhone's: `exp`, `log`, `pow`, `sinh` and the like are
+the same but for 1 in 1,000, `sin`, `cos` and `atan` for 3 in 100, `hypot` and `atanh` always; `sinpi`, `erf`, the gamma functions and Bessel's for 2 to 5 in 10, by their last digit.
 
 `data/trees.bin` has the 179,033 words of ICU's dictionaries of Thai, Lao, Khmer and Burmese, and the patterns by which TeX cuts
 words of 18 languages, as they were when Apple took them: 448 KB, where plain tables took 2 MB (`src/trees`). Of 20,100 usual words that an iPhone was asked
