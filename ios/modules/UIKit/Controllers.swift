@@ -56,8 +56,8 @@ import CoreGraphics
     open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
     open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
     open func updateViewConstraints() { view.updateConstraints() }
-    /// What its view keeps free at the sides at least, unless it says that it doesn't want that.
-    open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let w = viewIfLoaded?.bounds.width ?? 0, n: CGFloat = w >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
+    /// What its view keeps free at the sides at least, unless it says that it doesn't want that. A phone that lies keeps what it keeps when it stands.
+    open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let b = viewIfLoaded?.bounds.size ?? .zero, s = (viewIfLoaded?.window?.bounds ?? UIScreen.main.bounds).size, n: CGFloat = min(b.width, s.width, s.height) >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
     open var viewRespectsSystemMinimumLayoutMargins = true { didSet { viewIfLoaded?.layoutMarginsDidChange() } }
     open func didReceiveMemoryWarning() {}
     private(set) var seen = false
@@ -362,7 +362,10 @@ import CoreGraphics
     }
     /// A finger took its sheet away.
     func leftByHand() {}
-    open var modalPresentationStyle = UIModalPresentationStyle.automatic, modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
+    /// As it was told; `automatic` is said to be a form sheet.
+    var toldStyle = UIModalPresentationStyle.automatic
+    open var modalPresentationStyle: UIModalPresentationStyle { get { toldStyle == .automatic ? .formSheet : toldStyle } set { toldStyle = newValue } }
+    open var modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
         let h: UIPresentationController = modalPresentationStyle == .popover ? popoverPresentationController! : plainHow
@@ -404,7 +407,7 @@ import CoreGraphics
     open var restoresFocusAfterTransition = true, providesPresentationContextTransitionStyle = false, focusGroupIdentifier: String?, interactionActivityTrackingBaseName: String?
     /// The nearest one around it that does this, or itself
     open func targetViewController(forAction a: Selector, sender: Any?) -> UIViewController? { sequence(first: self as UIViewController) { $0.parent }.first { $0.canPerformAction(a, withSender: sender) } }
-    open var disablesAutomaticKeyboardDismissal: Bool { modalPresentationStyle == .formSheet }
+    open var disablesAutomaticKeyboardDismissal: Bool { toldStyle == .formSheet }
     private(set) var ownCommands: [UIKeyCommand] = []
     open func addKeyCommand(_ k: UIKeyCommand) { ownCommands.append(k) }
     open func removeKeyCommand(_ k: UIKeyCommand) { ownCommands.removeAll { $0 === k } }
