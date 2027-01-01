@@ -1649,7 +1649,7 @@ fn (w: mut Program)->make_and_call(c: Con, call: CallInfo, first: u32) bool {
 // The reference that a function came from
 fn (w: Program).picked_for(var_type: u32) u32 {
     var at: u32 = var_type
-    for w.types.kind(at) == Kd.Var {
+    for w.types.kind(at) == Kd.Var && w.types.at(at).a >= w.s.base {
         let i: usize = usize(w.types.at(at).a - w.s.base)
         if w.s.infos[i].picked != 0 {
             return w.s.infos[i].picked
