@@ -36,6 +36,21 @@ The drawings are ours (`packages/ios/symbols/drawings.txt`, 2,400 written ones i
 
 Symbols move (`SymbolMoves.swift`): bounce, wiggle, rotate, breathe, pulse, variableColor, scale, appear, disappear and replace, and where they come to rest is as on a phone. The symbols of an app's own catalogue are read and drawn as they are.
 
+## Going back under a finger
+
+`PagePull`, `PageEdge` and `PagePan` (`modules/UIKit/Pulling.swift`) serve the stacks of UIKit and of SwiftUI. Measured on an iPhone 17:
+
+- There are two recognizers. One takes a finger that comes down within 5 points of the side and begins after 15; the other takes it anywhere and begins after 30, unless a slider or something that scrolls to the side lies under the finger. Turning `interactivePopGestureRecognizer` off leaves the second one on, which then takes the edge too. Without a button that leads back neither begins.
+- The screen follows a little late: each step begins 21 ms after the finger's and takes 42. Let go, it goes on by a spring (response .3, damping .85) that begins at rest, unless the finger was quick and hardly anything had moved.
+- The screen below hears that it appears with the layout after the gesture began. A `NavigationStack` changes its path as the finger lets go, and the screen above disappears at the end. One that comes back says nothing at all of its path; in UIKit both screens hear the whole way back, with a coordinator that says it was cancelled.
+- Not settled yet: how far (.455 of the width) or how fast (500 points a second) a finger has to go for the screen to leave, and where between 2 and 5 points the side ends.
+
+A `NavigationStack` has a `UINavigationController` that apps find from a controller of their own in it (`modules/SwiftUI/Stacked.swift`): its recognizers, how many screens it has, going back and hiding the bar work; a controller of UIKit's that is pushed on it is `unready`.
+
+## Named styles
+
+The second of several styles that are given (`foregroundStyle(a, b)`) is what `.secondary` fills with, and the last one goes on for all below; of one alone they are paler steps. A view says its step once: a second `.secondary` inside isn't paler. `Color.primary` and `Color.secondary` are the label colours of UIKit, and words in the rows of a list have black or white at .5, .25 and .18 instead. `.placeholder` looks as `.secondary` does, and `.selection` is the accent colour whatever the tint is.
+
 ## What draws
 
 - **SwiftUI**: text, images, shapes, gradients (linear, radial, elliptical, angular), materials, glass, masks, blends, 3D turns, `Canvas` with its filters, layers and views, text renderers; stacks, grids, lists, forms, scroll views; buttons, toggles, sliders, steppers, pickers, date pickers, menus, fields, search; navigation and tab bars, toolbars, sheets, alerts, popovers; transitions, animations, keyframes, matched geometry; drag and drop.
@@ -50,13 +65,13 @@ The program ends with code 86 and the name of what it was asked for. It never sh
 
 - Layers: one whose y goes up, its `filters` and the compositing filters that aren't blend modes, a clip by a layer, transitions other than a fade, flips and curls, an animation of a key it doesn't know, particles with other contents than a `CGImage`.
 - Text: more than 2048 different emoji in lines of CoreText, columns of CoreText in a shape with a hole or around others, and tabs there that end or centre words.
-- SwiftUI: a path out of a string, the backdrop of a `Canvas` and marks of it that are turned in space, the preview of an app's own menu, more than five tabs, the wheels of a timer, keyframes of a type of the app's, default toolbar items other than the search field, tokens and suggestions of a search field.
+- SwiftUI: a path out of a string, the backdrop of a `Canvas` and marks of it that are turned in space, more than five tabs, the wheels of a timer, keyframes of a type of the app's, default toolbar items other than the search field, tokens and suggestions of a search field.
 - UIKit: anything out of a nib or a storyboard but what the app's own are, the drag and drop delegates of tables and collections, pictures of an app's own for steppers, progress bars, segmented controls and search bars, pages that curl.
 - The keyboard of emoji, writing by voice, some return keys, and in the menu over a selection what belongs to other apps: Look Up, Translate, Share….
 - Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
 - Web pages, a second scene, a `CGImage` with 16 bits a part, and of PDF and SVG what `unready` names.
 
-Not measured yet: how wide the neck between two pieces of glass in a container is, what becomes of two tints there, and how near is near where no spacing is said (8 points here); glass that comes and goes with a `glassEffectID` only fades; glass under a finger that isn't a button's stays as it is; what is vibrant has the plain colours of its use.
+Not measured yet: materials that are half gone or are what words are filled with; how previews of menus and lifted things look on a dark ground, and where a field with a picture in it pushes its words; how wide the neck between two pieces of glass in a container is, what becomes of two tints there, and how near is near where no spacing is said (8 points here); glass that comes and goes with a `glassEffectID` only fades; glass under a finger that isn't a button's stays as it is; what is vibrant has the plain colours of its use.
 
 Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; words that are dropped are drawn twice for most of a second on Apple's, in their text and on the plate that goes, and here the plate goes at once; the particles of a layer have a chance of their own, so each is elsewhere than on Apple's; `allowsEdgeAntialiasing` holds for all edges, whatever `edgeAntialiasingMask` says; `disablesGroup` and `opaque` do nothing to the filters of a canvas; the loupe has no coloured rim; the forms of emoji are the machine's; in a window without a scene a `NavigationStack`, a `UINavigationController` and a `TabView` lay out what they show, and Apple's never get to it.
 
