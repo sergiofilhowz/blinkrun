@@ -30,8 +30,7 @@ struct Surroundings {
     rooms: List<f32>,
 }
 
-// `scale` is how many px of the screen one of the list is wide, `lead` how far all of it is moved.
-fn (l: DisplayList).surroundings(scale: f64, lead: [2]f64) Surroundings {
+fn (l: DisplayList).surroundings() Surroundings {
     var out = Surroundings{
         transforms: List<raster::Matrix>.new(),
         clips: List<u64>.new(),
@@ -40,7 +39,7 @@ fn (l: DisplayList).surroundings(scale: f64, lead: [2]f64) Surroundings {
         rooms: List<f32>.new(),
     }
     for i in 0..<l.transforms.len() {
-        out.transforms->push(led(flattened(l.screen_matrix(u32(i), scale)), lead))
+        out.transforms->push(flattened(l.screen_matrix(u32(i), 1.0)))
     }
     for i, c in l.clips {
         if i == 0 {
@@ -118,33 +117,10 @@ fn carried(filters: []gfx::Filter) f32 {
     return room
 }
 
-// To the nearest 256th of a px: what moves one way as far as all goes the other way stays where it
-// was, whatever the sum loses.
-fn led(m: raster::Matrix, by: [2]f64) raster::Matrix {
-    if by[0] == 0.0 && by[1] == 0.0 {
-        return m
-    }
-    var out: raster::Matrix = m
-    out.e = f32(math::round((f64(m.e) + by[0]) * 256.0) / 256.0)
-    out.f = f32(math::round((f64(m.f) + by[1]) * 256.0) / 256.0)
-    return out
-}
-
 // `state` is what the list was recorded with. `on_ground` says whether it is drawn on something
 // opaque.
 pub fn (l: DisplayList).prints(state: State, on_ground: bool) Prints {
-    return l.prints_moved(state, on_ground, 1.0, [0.0, 0.0])
-}
-
-// The same where all of the list is moved by `lead`: with how far the page is scrolled, what scrolls
-// with it looks the same wherever it is. It is shown at `scale`.
-pub fn (l: DisplayList).prints_moved(
-    state: State,
-    on_ground: bool,
-    scale: f64,
-    lead: [2]f64,
-) Prints {
-    let around: Surroundings = l.surroundings(scale, lead)
+    let around: Surroundings = l.surroundings()
     let made: Compositor = l.layers(on_ground)
     let sharp: List<bool> = l.sharp_chunks(made, made.laid(l, raster::Matrix{ .. }))
     var out = Prints{
@@ -247,7 +223,9 @@ pub fn (l: DisplayList).prints_moved(
                     }
                 }
                 MarkKind.Picture => {
-                    d->number(state.look_of_picture(k.a, mut pictures))
+                    if k.b != A_SIGN {
+                        d->number(state.look_of_picture(k.a, mut pictures))
+                    }
                     d->rect(l.rects[usize(k.c)])
                     d->number(u64(k.b))
                 }
@@ -341,7 +319,12 @@ pub fn (now: Prints).of_part(part: raster::Rect) u64 {
         }
     }
     for i, box in now.boxes {
-        if box.left < wide.right && box.right > wide.left && box.top < wide.bottom && box.bottom > wide.top {
+        if (
+            box.left < wide.right
+            && box.right > wide.left
+            && box.top < wide.bottom
+            && box.bottom > wide.top
+        ) {
             d->number(now.marks[i])
         }
     }

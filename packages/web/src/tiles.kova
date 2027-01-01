@@ -144,8 +144,6 @@ fn (p: mut Page)->painted_tiles(
         }
         tiling.tiles->clear()
     }
-    // How far the page is scrolled, on whole px as it is painted.
-    let lead: [2]f64 = [math::round(scroll.x * scale), math::round(scroll.y * scale)]
     let area = Rect{
         x: near.x - scroll.x,
         y: near.y - scroll.y,
@@ -153,6 +151,11 @@ fn (p: mut Page)->painted_tiles(
         height: near.height,
     }
     var shown: Shown = p->shown_things(area, true)
+    // On whole px of the screen, as the app scrolls.
+    shown.state.lead = [
+        math::round(scroll.x * scale) / scale,
+        math::round(scroll.y * scale) / scale,
+    ]
     let list: paint::DisplayList = p->record_fitted(mut shown)
     let under: gfx::Color
     if opaque {
@@ -165,12 +168,7 @@ fn (p: mut Page)->painted_tiles(
             it.print = ~it.print
         }
     }
-    let prints: paint::Prints = list.prints_moved(
-        shown.state,
-        opaque,
-        scale,
-        [lead[0] / scale, lead[1] / scale],
-    )
+    let prints: paint::Prints = list.prints(shown.state, opaque)
     let wanted: TileRange = seen.tiles_at(scale, page)
     let around: TileRange = near.tiles_at(scale, page)
     var kept = List<Tile>.new()
@@ -222,10 +220,10 @@ fn (p: mut Page)->painted_tiles(
                     tiling.next += 1
                     id = tiling.next
                     let part = raster::Rect{
-                        left: f32((f64(left) - lead[0]) / scale),
-                        top: f32((f64(top) - lead[1]) / scale),
-                        right: f32((f64(right) - lead[0]) / scale),
-                        bottom: f32((f64(bottom) - lead[1]) / scale),
+                        left: f32(f64(left) / scale),
+                        top: f32(f64(top) / scale),
+                        right: f32(f64(right) / scale),
+                        bottom: f32(f64(bottom) / scale),
                     }
                     news.fresh->push(
                         FreshTile{
