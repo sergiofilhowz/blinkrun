@@ -865,16 +865,17 @@ fn (w: mut Program)->check_body_there(node: u32, asked: bool) {
     let n: Node = w.node(node)
     let body: u32 = w.field(n.c, FN_BODY)
     if asked && body != 0 {
-        w->problem(
-            node,
-            "a protocol says that it is there, and an extension of it may say what it does",
-        )
+        var what = "methods"
+        if n.kind == Nk.Init {
+            what = "initializers"
+        }
+        w->problem(node, "protocol ${what} must not have bodies")
     }
     if asked || body != 0 {
         return
     }
     if !w.is_elsewhere(n.b) {
-        w->problem(node, "this has no body, and it isn't in a protocol")
+        w->problem(node, "expected '{' in body of function declaration")
     }
 }
 

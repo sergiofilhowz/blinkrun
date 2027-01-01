@@ -110,9 +110,6 @@ fn (w: mut Program)->find_lost() {
         if (d.kind == Dk.Function || d.kind == Dk.Init) && (d.flags & D_SYNTHETIC) == 0 {
             w->find_lost_bounds(id, FN_GENERICS, FN_WHERE, d.node)
         }
-        if !d.kind.is_type() && d.kind != Dk.Extension {
-            continue
-        }
         var lost = false
         if d.mods != 0 {
             let list: u32 = w.node(d.mods).b
@@ -126,6 +123,13 @@ fn (w: mut Program)->find_lost() {
                     )
                 )
             }
+        }
+        if !d.kind.is_type() && d.kind != Dk.Extension {
+            if lost && d.kind == Dk.Function {
+                // A macro that isn't there may write its body.
+                w.rules.lost_at->push([w.node(d.node).at, w.node(d.node).end])
+            }
+            continue
         }
         let subject: u32 = w.subject(id)
         if subject == 0 || !w.decl(subject).kind.is_type() {

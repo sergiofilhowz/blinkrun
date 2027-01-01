@@ -180,7 +180,11 @@ fn (w: mut Program)->drop_followers() {
 
 // Whether it is about a type that lacks what its head says.
 fn (w: Program).is_of_lost(p: Problem) bool {
-    if p.text.contains("does not override any") || p.text.contains("does not override a ") {
+    if (
+        p.text.contains("does not override any")
+        || p.text.contains("does not override a ")
+        || p.text.starts_with("expected '{' in body")
+    ) {
         for x in w.rules.lost_at {
             if p.at >= x[0] && p.at < x[1] {
                 return true

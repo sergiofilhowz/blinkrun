@@ -681,6 +681,8 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             w->undo(all)
             w.s.wrong = ""
             w.s.wrong_after = 0
+            // What went wrong in a group is to be said again.
+            w.s.solved->clear()
             w.s.far = true
             w.s.steps = LOOSE_FROM
             w->search()

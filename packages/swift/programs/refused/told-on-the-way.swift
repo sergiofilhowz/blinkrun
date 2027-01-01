@@ -19,3 +19,11 @@ struct Card: View {
     let range: Nothing? // refused: cannot find type 'Nothing' in scope
     var body: some View { Text(title) }
 }
+struct Wall: View {
+    @State var count = 1
+    let scheme: ColorScheme = .dark
+    var body: some View {
+        // What is said is what the whole lacks, not what one of the ways to get there makes of it.
+        Text("a").onChange(of: scheme) { print(count) }.overlay { Text("b") }.hangs(id: 1) // refused: has no member 'hangs'
+    }
+}
