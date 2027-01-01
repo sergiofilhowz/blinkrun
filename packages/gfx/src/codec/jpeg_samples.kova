@@ -95,34 +95,19 @@ fn block_samples(block: []i16, scales: [64]u16, out: mut []u8, stride: usize) {
     }
 }
 
-// All samples of a part, in rows of `columns * 8`.
-fn (p: JpegPart).samples(scales: [64]u16) List<u8> {
-    let stride: usize = p.columns * 8
-    var out = List<u8>.filled(stride * p.rows * 8, 128)
-    if p.blocks.len() == 0 {
-        return out
-    }
-    for y in 0..<((p.height + 7) / 8) {
-        for x in 0..<((p.width + 7) / 8) {
-            let from: usize = (y * p.columns + x) * 64
-            let to: usize = y * 8 * stride + x * 8
-            block_samples(
-                p.blocks[from..<(from + 64)],
-                scales,
-                mut out[to..<(to + 7 * stride + 8)],
-                stride,
-            )
-        }
-    }
-    return out
-}
-
 // Row `y` of the picture from a part that has only every `across`th column and `down`th row. Halves
-// are mixed with their neighbours; other parts are repeated.
-fn (p: JpegPart).stretch(plane: []u8, y: usize, across: usize, down: usize, out: mut []u8) {
+// are mixed with their neighbours; other parts are repeated. `plane` has its rows from `first` on.
+fn (p: JpegPart).stretch(
+    plane: []u8,
+    first: usize,
+    y: usize,
+    across: usize,
+    down: usize,
+    out: mut []u8,
+) {
     let stride: usize = p.columns * 8
     let row: usize = math::min(y / math::max(down, 1), p.height - 1)
-    let near: []u8 = plane[(row * stride)..<(row * stride + stride)]
+    let near: []u8 = plane[((row - first) * stride)..<((row - first + 1) * stride)]
     if across == 1 && down == 1 {
         for x in 0..<p.width {
             out[x] = near[x]
@@ -151,7 +136,7 @@ fn (p: JpegPart).stretch(plane: []u8, y: usize, across: usize, down: usize, out:
     } else {
         other = math::min(row + 1, p.height - 1)
     }
-    let far: []u8 = plane[(other * stride)..<(other * stride + stride)]
+    let far: []u8 = plane[((other - first) * stride)..<((other - first + 1) * stride)]
     if across == 1 {
         let bias: u32 = u32(y % 2) + 1
         for x in 0..<p.width {
