@@ -17,6 +17,16 @@ struct LocalNavigation {
     held: ?LocalContent,
 }
 
+// A window that a link or a form wants, while the app thinks about it.
+struct WishedWindow {
+    id: u32,
+    address: url::Url,
+    target: String,
+    features: String,
+    how: NavigationAsk,
+    is_known: bool,
+}
+
 // Shows a document that needs no asking, as if it had come from the address; the number of the
 // navigation. `kind` is what `Content-Type` would say.
 pub fn (t: mut Tab)->show(
@@ -96,6 +106,74 @@ fn (p: mut Page)->ask_app(cause: NavigationCause, request: own ?FetchRequest, he
     p.navigation.unasked = LocalNavigation{ request: own request, held: held.clone() }
 }
 
+// Whether a script may open a window now.
+fn (p: Page).lets_open() bool {
+    return !p.options.blocks_popups || p.has_activation()
+}
+
+// The app hears of a link or a form that wants a window first, and then of the window.
+fn (p: mut Page)->ask_for_window(
+    address: url::Url,
+    target: String,
+    features: String,
+    how: own NavigationAsk,
+    is_known: bool,
+) {
+    if !p.lets_open() {
+        return
+    }
+    let id: u32 = p.shared->take_id()
+    var ask: chromium::Ask = p.ask_for(
+        address,
+        chromium::Destination.Document,
+        chromium::Mode.Navigate,
+    )
+    ask.method = how.method.clone()
+    if how.content_type != "" {
+        ask.headers->add("Content-Type", how.content_type)
+    }
+    p.io->push(
+        IoRequest.Fetch{
+            request: FetchRequest{
+                id: id,
+                frame: p.frame,
+                ask: own ask,
+                body: how.body.clone(),
+                resource_type: "document",
+                navigation: true,
+                cause: how.cause,
+                new_window: true,
+                ..
+            },
+        },
+    )
+    p.navigation.wished->push(
+        WishedWindow{
+            id: id,
+            address: address.clone(),
+            target: target.clone(),
+            features: features.clone(),
+            how: own how,
+            is_known: is_known,
+        },
+    )
+}
+
+fn (p: mut Page)->take_wish(id: u32) ?WishedWindow {
+    let at: ?usize = p.navigation.wished.index_where(fn(it: WishedWindow) bool {
+        return it.id == id
+    })
+    if at == null {
+        return null
+    }
+    return p.navigation.wished->remove_at(at)
+}
+
+// What the app's own scripts do is as if the user had done it.
+pub fn (t: mut Tab)->act_for_user() {
+    t.page->mark_used(t.page.clock.time())
+}
+
 // The app lets a navigation of a frame go on: a document that was there all the time is shown, for
 // others the request may go out. False when the page itself doesn't want to be left.
 pub fn (t: mut Tab)->go_on(frame: u32, id: u32) bool {
@@ -114,6 +192,11 @@ pub fn (t: mut Tab)->go_on(frame: u32, id: u32) bool {
 }
 
 fn (t: mut Tab)->goes_on(id: u32) bool {
+    let wish: ?WishedWindow = t.page->take_wish(id)
+    if wish != null {
+        t.page->open_tab(wish.address, wish.target, wish.features, wish.how.clone(), wish.is_known)
+        return false
+    }
     if !t.page.is_going(id) {
         return false
     }
@@ -172,7 +255,7 @@ pub fn (t: mut Tab)->turn_down(frame: u32, id: u32) {
         return
     }
     let tab: ?mut Tab = mut t->frame_tab_mut(frame)
-    if tab != null && tab.page.is_going(id) {
+    if tab != null && tab.page->take_wish(id) == null && tab.page.is_going(id) {
         tab.page->give_up_navigation("net::ERR_ABORTED")
     }
     t->leave(frame)

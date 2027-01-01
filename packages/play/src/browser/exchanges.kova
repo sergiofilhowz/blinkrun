@@ -1,8 +1,8 @@
 import net
 import net::headers
 import net::url
-import play::syntax
 import std
+import text::plain
 
 // The requests of a context as the test sees them: one record for each hop of a redirect.
 
@@ -128,7 +128,7 @@ fn header_list(list: headers::Headers) Data {
 // What the network process adds behind the page's back: `Request.headers()` doesn't show it,
 // `allHeaders()` does.
 fn is_added_late(name: String) bool {
-    match syntax::lower_case(name) {
+    match plain::lower_case(name) {
         "accept-encoding", "content-length" => return true
         "sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site", "sec-fetch-user" => return true
         "sec-fetch-storage-access" => return true
@@ -137,7 +137,7 @@ fn is_added_late(name: String) bool {
 }
 
 fn is_about_cache(name: String) bool {
-    let small: String = syntax::lower_case(name)
+    let small: String = plain::lower_case(name)
     return small == "pragma" || small == "cache-control"
 }
 
@@ -156,7 +156,7 @@ fn (r: Exchange).provisional_headers() headers::Headers {
             continue
         }
         if !r.is_routed {
-            match syntax::lower_case(name) {
+            match plain::lower_case(name) {
                 "cookie" => continue
                 // The page's own word is shown.
                 "accept" => {

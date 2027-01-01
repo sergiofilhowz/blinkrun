@@ -333,7 +333,7 @@ extension LaidOut: Holding {
             case let l as HStackLayout: return Stack(.horizontal, l.alignment.id, l.spacing, all, n)
             case let l as VStackLayout: usesAcross(l.alignment); return Stack(.vertical, l.alignment.id, l.spacing, all, n)
             case let l as ZStackLayout: usesAcross(l.alignment.horizontal); return Pile(l.alignment, all, n)
-            case let l as GridLayout: return Table(l, tableRows(n), n)
+            case let l as GridLayout: return GridBox(l, tableRows(n), n)
             case let l as AnyLayout: return open(l.own)
             default: return Custom(l, all, n)
             }
@@ -341,7 +341,7 @@ extension LaidOut: Holding {
         return open(layout)
     }
 }
-extension Grid: Holding { var said: [Any] { [layout.alignment, layout.horizontalSpacing as Any, layout.verticalSpacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(layout.alignment.horizontal); return Table(layout, tableRows(n), n) } }
+extension Grid: Holding { var said: [Any] { [layout.alignment, layout.horizontalSpacing as Any, layout.verticalSpacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(layout.alignment.horizontal); return GridBox(layout, tableRows(n), n) } }
 extension GridRow: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { RowNode<Content>(Self.self, up, host, env) } }
 @MainActor protocol Row: Node { var alignment: VerticalAlignment? { get } }
 final class RowNode<Content: View>: OneNode, Row {

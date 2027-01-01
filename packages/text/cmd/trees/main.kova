@@ -11,7 +11,11 @@ import text::utf16
 // their licence; THIRD_PARTY_NOTICES.md has them. An iPhone cuts words of Czech, Hungarian and
 // Romanian too, whose patterns aren't taken: they are under the GPL, or say nothing.
 //
-//     kova run --release cmd/trees -- <folder of ICU's files> <folder of TeX's files> cmd/trees/measured.txt data/trees.bin
+// What is a word is told by more on an iPhone than where a line may end: by the Thai words of
+// PyThaiNLP (`words_th.txt`), by the most frequent ones of jieba's `dict.txt.big`, and by what
+// TinySegmenter (`tiny-segmenter.js`) learnt of Japanese. They are in the third folder.
+//
+//     kova run --release cmd/trees -- <folder of ICU's files> <folder of TeX's files> cmd/trees/measured.txt <folder of words> data/trees.bin
 //
 // An iPhone has TeX's patterns as they were in May 2010 (commit 639d66bd64 of
 // hyphenation/tex-hyphen), so those of German and Spanish are of then, and Portuguese's are 1.3 of
@@ -54,6 +58,159 @@ fn words(text: String, first: u16) List<Row> {
             seen->add(word[0..<end].clone())
             out->push(Row{ letters: own letters, digits: List<u8>.new() })
         }
+    }
+    return out
+}
+
+// How often a word of Chinese comes, in steps: each is a quarter as often as the one before.
+struct Often {
+    word: List<u16>,
+    times: usize,
+}
+
+fn (a: Often).comes_before(b: Often) bool {
+    if a.times != b.times {
+        return a.times > b.times
+    }
+    for i in 0..<math::min(a.word.len(), b.word.len()) {
+        if a.word[i] != b.word[i] {
+            return a.word[i] < b.word[i]
+        }
+    }
+    return a.word.len() < b.word.len()
+}
+
+// One with a measure after it is two words: 一条.
+fn is_measured(word: []u16) bool {
+    let numbers: List<u16> = utf16::from_text("一二两兩三四五六七八九十几幾")
+    let measures: List<u16> = utf16::from_text(
+        "个個条條座张張只隻本件次位名家种種辆輛杯块塊把些",
+    )
+    return word.len() == 2 && numbers.contains(word[0]) && measures.contains(word[1])
+}
+
+// The most frequent words of up to four letters, and the letters that are often alone. Each letter
+// is three signs, and what comes last is how often the word does.
+fn chinese(text: String) List<Row> {
+    var all = List<Often>.new()
+    var sum: usize = 0
+    for line in text.lines() {
+        var parts = List<String>.new()
+        for part in line.words() {
+            parts->push(part.clone())
+        }
+        if parts.len() < 2 {
+            continue
+        }
+        let letters: List<u16> = utf16::from_text(parts[0])
+        let times: usize = usize.parse(parts[1]) ?? 0
+        var is_plain: bool = letters.len() > 0 && times > 0
+        for c in letters {
+            is_plain = is_plain && ((c >= 0x4E00 && c < 0xA000) || c == 0x3007 || c == 0x3005)
+        }
+        if is_plain {
+            sum += times
+            if letters.len() <= 4 && !is_measured(letters) {
+                all->push(Often{ word: own letters, times: times })
+            }
+        }
+    }
+    all->sort_by(Often.comes_before)
+    var out = List<Row>.new()
+    var left: [2]usize = [600, 25_000]
+    for one in all {
+        let kind: usize = usize(one.word.len() > 1)
+        if left[kind] == 0 {
+            continue
+        }
+        left[kind] -= 1
+        var letters = List<u16>.new()
+        for c in one.word {
+            for sign in trees::signs_of_han(c) {
+                letters->push(u16(sign) + 1)
+            }
+        }
+        var rare: u16 = 1
+        var times: usize = one.times * 2
+        for times < sum {
+            times *= 4
+            rare += 1
+        }
+        letters->push(u16(trees::HAN_SIGNS) + rare)
+        out->push(Row{ letters: own letters, digits: List<u8>.new() })
+    }
+    return out
+}
+
+struct Weighed {
+    number: u32,
+    weight: u32,
+}
+
+fn (a: Weighed).comes_before(b: Weighed) bool {
+    return a.number < b.number
+}
+
+// What TinySegmenter's tables say of each group of letters, in the order of the numbers by which
+// `trees::weight` finds them: four bytes of one and two of what it weighs.
+fn japanese(text: String) List<u8> {
+    var all = List<Weighed>.new()
+    for kind, name in trees::WEIGHED {
+        let rest: String = text[(text.index_of("this.${name}__ = {") ?? 0)..]
+        let parts: String = rest[(rest.index_of("{") ?? 0)..<(rest.index_of("};") ?? 0)]
+        var key: ?List<u16> = null
+        for i, part in parts.split("\"") {
+            if i % 2 == 1 {
+                key = utf16::from_text(part)
+                continue
+            }
+            let letters: ?List<u16> = key
+            if letters == null {
+                continue
+            }
+            var end: usize = 1
+            for end < part.len() && (part[end] == '-' || (part[end] >= '0' && part[end] <= '9')) {
+                end += 1
+            }
+            let weight: i32 = i32.parse(part[1..<end]) ?? 0
+            // Of a group of letters, what stands for none before and after the text is a letter
+            // too.
+            var plain = List<u16>.new()
+            var at: usize = 0
+            for at < letters.len() {
+                if (
+                    name[1] == 'W'
+                    && at + 1 < letters.len()
+                    && (letters[at] == u16('B') || letters[at] == u16('E'))
+                ) {
+                    plain->push(
+                        trees::NOTHING
+                        + u16(letters[at] == u16('E')) * 4
+                        + letters[at + 1]
+                        - u16('0'),
+                    )
+                    at += 1
+                } else {
+                    plain->push(letters[at])
+                }
+                at += 1
+            }
+            all->push(
+                Weighed{ number: trees::number_of(kind, plain), weight: u32(weight + 32_768) },
+            )
+        }
+    }
+    all->sort_by(Weighed.comes_before)
+    var out = List<u8>.new()
+    for i, one in all {
+        if i > 0 && all[i - 1].number == one.number {
+            panic("two groups of letters have one number")
+        }
+        for shift in [_]usize([0, 8, 16, 24]) {
+            out->push(u8((one.number >> u32(shift)) & 255))
+        }
+        out->push(u8(one.weight & 255))
+        out->push(u8(one.weight >> 8))
     }
     return out
 }
@@ -366,18 +523,42 @@ fn main(args: []String, io: std::Io) !std::IoError {
         )
         try stdout::print("${name}: ${count} patterns, ${all[all.len() - 1].len()} bytes\n", io)
     }
+    // The Thai words that ICU doesn't have
+    var known_ones = Set<String>.new()
+    for row in words(try read("${args[1]}/thaidict.txt", io), 0xE00) {
+        known_ones->add(utf16::to_text(row.letters))
+    }
+    var more = List<Row>.new()
+    for row in words(try read("${args[4]}/words_th.txt", io), 0xE00) {
+        if row.letters.len() <= 24 && !known_ones.contains(utf16::to_text(row.letters)) {
+            more->push(row.clone())
+        }
+    }
+    let thai_count: usize = more.len()
+    all->push(packed_tree(own more, 16))
+    try stdout::print("thai: ${thai_count} more words, ${all[all.len() - 1].len()} bytes\n", io)
+    let han: List<Row> = chinese(try read("${args[4]}/dict.txt.big", io))
+    let han_count: usize = han.len()
+    all->push(packed_tree(own han, 16))
+    try stdout::print("chinese: ${han_count} words, ${all[all.len() - 1].len()} bytes\n", io)
+    all->push(japanese(try read("${args[4]}/tiny-segmenter.js", io)))
+    try stdout::print("japanese: ${all[all.len() - 1].len()} bytes\n", io)
     var out = List<u8>.new()
-    var at: usize = 4 * all.len()
+    var at: usize = 4 * (all.len() + 1)
     for one in all {
         for shift in [_]usize([0, 8, 16, 24]) {
             out->push(u8((at >> shift) & 255))
         }
         at += one.len()
     }
+    // Where the last one ends
+    for shift in [_]usize([0, 8, 16, 24]) {
+        out->push(u8((at >> shift) & 255))
+    }
     for one in all {
         out->append(one)
     }
-    var file = try fs::FileWriter.open(args[4], fs::IfExists.Truncate, io)
+    var file = try fs::FileWriter.open(args[5], fs::IfExists.Truncate, io)
     try file->write(out, io)
     try stdout::print("${out.len()} bytes\n", io)
 }

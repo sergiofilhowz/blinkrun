@@ -3,19 +3,19 @@ import CoreGraphics
 // A world of rigid things on a plane, for UIDynamicAnimator: what falls, swings, slides and hits what else is there. Lengths are points, and the time goes in steps of 1/120 s.
 // The numbers are fitted to where Apple's simulator has the same things a tenth of a second after the other.
 
-struct Vec {
-    var x = 0.0, y = 0.0
-    init(_ x: Double, _ y: Double) { (self.x, self.y) = (x, y) }
-    init(_ p: CGPoint) { (x, y) = (Double(p.x), Double(p.y)) }
-    static func + (a: Vec, b: Vec) -> Vec { Vec(a.x + b.x, a.y + b.y) }
-    static func - (a: Vec, b: Vec) -> Vec { Vec(a.x - b.x, a.y - b.y) }
-    static func * (a: Vec, k: Double) -> Vec { Vec(a.x * k, a.y * k) }
-    func dot(_ b: Vec) -> Double { x * b.x + y * b.y }
-    func cross(_ b: Vec) -> Double { x * b.y - y * b.x }
-    var long: Double { (x * x + y * y).squareRoot() }
-    func turned(_ c: Double, _ s: Double) -> Vec { Vec(c * x - s * y, s * x + c * y) }
+@_spi(Modules) public struct Vec {
+    public var x = 0.0, y = 0.0
+    public init(_ x: Double, _ y: Double) { (self.x, self.y) = (x, y) }
+    public init(_ p: CGPoint) { (x, y) = (Double(p.x), Double(p.y)) }
+    public static func + (a: Vec, b: Vec) -> Vec { Vec(a.x + b.x, a.y + b.y) }
+    public static func - (a: Vec, b: Vec) -> Vec { Vec(a.x - b.x, a.y - b.y) }
+    public static func * (a: Vec, k: Double) -> Vec { Vec(a.x * k, a.y * k) }
+    public func dot(_ b: Vec) -> Double { x * b.x + y * b.y }
+    public func cross(_ b: Vec) -> Double { x * b.y - y * b.x }
+    public var long: Double { (x * x + y * y).squareRoot() }
+    public func turned(_ c: Double, _ s: Double) -> Vec { Vec(c * x - s * y, s * x + c * y) }
     /// What a turn about the middle does to it
-    func spun(_ w: Double) -> Vec { Vec(-w * y, w * x) }
+    public func spun(_ w: Double) -> Vec { Vec(-w * y, w * x) }
 }
 
 final class Body {
@@ -70,7 +70,7 @@ struct Tie {
 /// An edge that nothing goes through
 struct Edge { let a: Vec, b: Vec, owner: ObjectIdentifier, name: AnyHashable?, part: Int }
 
-final class World {
+@_spi(Modules) public final class World {
     static let step = 1.0 / 120
     /// How much room things have around them, and how far they may be in one another.
     private static let skin = 1.7, slop = 2.3
@@ -161,7 +161,7 @@ final class World {
 
     // MARK: Where two of them touch
     /// The way out of the first for the second, and up to two points with how far they are from each other. Nil for those that are apart.
-    private static func contact(_ a: [Vec], _ ra: Double, _ b: [Vec], _ rb: Double) -> (n: Vec, points: [(Vec, Double)])? {
+    public static func contact(_ a: [Vec], _ ra: Double, _ b: [Vec], _ rb: Double) -> (n: Vec, points: [(Vec, Double)])? {
         if b.count == 1 || a.count == 1 {
             if a.count == 1, b.count > 1 { return contact(b, rb, a, ra).map { ($0.n * -1, $0.points) } }
             let c = b[0], r = ra + rb

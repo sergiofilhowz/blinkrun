@@ -136,6 +136,13 @@ fn (p: mut Page)->run_step(vm: mut jsvm::Vm, task: Task) {
     }
 }
 
+// What windows and frames are made from that a script looks into at once.
+pub fn (t: mut Tab)->know_template(template: Tab) {
+    if t.page.shared.machine.realm.len() == 0 && !t.page.is_worker() {
+        t.page.shared.machine.realm->push(template.clone())
+    }
+}
+
 fn (t: mut Tab)->turn(template: Tab, now: f64) {
     t.page.clock->set(now)
     if t.page.options.tab == 0 {
@@ -144,9 +151,7 @@ fn (t: mut Tab)->turn(template: Tab, now: f64) {
     if t.page.options.tab > OWN_TABS {
         t.page->begin_window()
     }
-    if t.page.shared.machine.realm.len() == 0 && !t.page.is_worker() {
-        t.page.shared.machine.realm->push(template.clone())
-    }
+    t->know_template(template)
     t.page->hear_of_loans(mut t.vm)
     let begin: f64 = t.page.clock.time()
     for t->run_one(template) {

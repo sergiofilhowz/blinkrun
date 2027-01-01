@@ -14,7 +14,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public static var autoupdatingCurrent: Locale { var l = current; l.auto = true; return l }
     public static var preferredLanguages: [String] {
         if let all = UserDefaults.standard.object(forKey: "AppleLanguages") as? [String], !all.isEmpty { return all }
-        return [current.identifier(.bcp47).split(separator: "-").prefix { $0 != "u" }.joined(separator: "-")]
+        return [Locale(identifier: LocaleData.device).identifier(.bcp47).split(separator: "-").prefix { $0 != "u" }.joined(separator: "-")]
     }
     public static var preferredLocales: [Locale] { preferredLanguages.map { Locale(identifier: $0) } }
 
@@ -295,14 +295,23 @@ final class LocaleData: @unchecked Sendable {
         return one
     }
     nonisolated(unsafe) private static var chosen: String?
+    /// Where the device is, in the language that the app speaks: one that is only in English is in `en_DE` on a German phone.
     static var system: String {
         if let chosen { return chosen }
-        let s = (UserDefaults.standard.object(forKey: "AppleLocale") as? String) ?? { () -> String? in
+        let d = of(device), app = Bundle.main
+        var s = d.said
+        if !app.localizations.isEmpty, let own = app.preferredLocalizations.first.map({ of($0) }), let l = own.language, l != d.language {
+            s = l + (own.scriptSaid.map { "_" + $0 } ?? "") + (d.region.map { "_" + $0 } ?? "") + (d.said.firstIndex(of: "@").map { String(d.said[$0...]) } ?? "")
+        }
+        chosen = of(s).said
+        return chosen!
+    }
+    /// What it is set to itself
+    static var device: String {
+        (UserDefaults.standard.object(forKey: "AppleLocale") as? String) ?? { () -> String? in
             for k in ["LC_ALL", "LANG"] { if let v = ProcessInfo.processInfo.environment[k]?.split(separator: ".").first.map(String.init), v != "C", v != "POSIX", v.utf8.count > 1 { return v } }
             return nil
         }() ?? "en_US"
-        chosen = of(s).said
-        return chosen!
     }
     /// Forgets what the device is set to, so that it is read again.
     static func reset() { chosen = nil }

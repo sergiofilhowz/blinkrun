@@ -1,0 +1,8 @@
+name    = "aria"
+version = "0.1.0"
+
+[deps]
+css  = { path = "../css" }
+dom  = { path = "../dom" }
+text = { path = "../text" }
+web  = { path = "../web" }

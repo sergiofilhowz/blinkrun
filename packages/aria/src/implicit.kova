@@ -1,7 +1,7 @@
 import dom
 import dom::names
-import play::syntax
 import std
+import text::plain
 
 // The role an element has: explicit, or by its tag. Playwright's `getAriaRole`.
 
@@ -32,7 +32,7 @@ pub fn input_type(d: dom::Dom, node: dom::NodeId) InputType {
     if written == null {
         return InputType.Text
     }
-    match syntax::lower_case(written) {
+    match plain::lower_case(written) {
         "search" => return InputType.Search
         "tel" => return InputType.Telephone
         "url" => return InputType.Url
@@ -144,7 +144,7 @@ fn has_global_attribute(d: dom::Dom, node: dom::NodeId, role: ?Role) bool {
 
 // `Number(text)`, null for NaN; only what attributes hold.
 pub fn js_number(text: String) ?f64 {
-    let bare: String = syntax::trim_text(text)
+    let bare: String = plain::trim_text(text)
     if bare == "" {
         return 0
     }
@@ -193,7 +193,7 @@ pub fn explicit_role(d: dom::Dom, node: dom::NodeId) ?Role {
         return null
     }
     for word in written.split(" ") {
-        let role: ?Role = Role.parse(syntax::trim_text(word))
+        let role: ?Role = Role.parse(plain::trim_text(word))
         if role != null {
             return role
         }
@@ -209,7 +209,7 @@ fn is_filled_cell(d: dom::Dom, node: dom::NodeId) bool {
     if !is_cell(d, node, TAG_TD) {
         return false
     }
-    return d.first_element(node) != 0 || syntax::trim_text(d.text_content(node)) != ""
+    return d.first_element(node) != 0 || plain::trim_text(d.text_content(node)) != ""
 }
 
 fn header_cell_role(d: dom::Dom, node: dom::NodeId) ?Role {

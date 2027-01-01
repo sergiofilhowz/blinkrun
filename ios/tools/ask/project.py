@@ -186,7 +186,7 @@ class Question:
             m = re.match(r"([a-z]+)(?::\s*(.*))?$", line)
             if m and m.group(1) in KEYS:
                 v = re.split(r"\s{3,}", m.group(2) or "yes")[0].strip()
-                if v not in ("no", ""):
+                if v not in ("no", "") or v and m.group(1) == "quiet":  # which is found out if nobody says so
                     self.settings[m.group(1)] = v
             elif line and not self.about:
                 self.about = line.lstrip("# ")

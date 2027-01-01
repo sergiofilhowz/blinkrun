@@ -1,6 +1,6 @@
+import aria
 import dom
 import dom::names
-import play::aria
 import play::selector
 import play::syntax
 import std

@@ -1,9 +1,10 @@
+import aria
 import dom
 import dom::names
 import jsvm
-import play::aria
 import play::syntax
 import std::math
+import text::plain
 import web
 
 // `locator.click()` and the like: find the element, wait until the action can be done to it, do it.
@@ -627,15 +628,15 @@ fn (p: mut Page)->fill(w: mut Wait, value: String) Outcome {
         match kind {
             "email", "password", "search", "tel", "text", "url" => {}
             "number" => {
-                written = syntax::trim_text(value).clone()
+                written = plain::trim_text(value).clone()
                 if written != "" && aria::js_number(written) == null {
                     return refused("Cannot type text into input[type=number]")
                 }
             }
             "color", "date", "time", "datetime-local", "month", "range", "week" => {
-                written = syntax::trim_text(value).clone()
+                written = plain::trim_text(value).clone()
                 if kind == "color" {
-                    written = syntax::lower_case(written)
+                    written = plain::lower_case(written)
                 }
                 return p->fill_by_value(frame, element, written)
             }
@@ -680,7 +681,7 @@ fn label_of_option(d: dom::Dom, node: u32) String {
     if written != null {
         return written.clone()
     }
-    return syntax::fold_spaces(d.text_content(node))
+    return plain::fold_spaces(d.text_content(node))
 }
 
 fn (c: Choice).fits(look: web::Look, node: u32, index: usize) bool {

@@ -58,7 +58,7 @@ extension CTFont: SizedFont {
     func has(_ c: UInt32) -> Bool { file.map { $0.glyphs[c] != nil } ?? face.map { c < 0x20 || $0.advance(c) != nil } ?? true }
     private func makeFallback() -> CTFont {
         let f = CTFont(.system(weight, mono: isWide), size: size)
-        f.isForeign = true
+        (f.isForeign, f.hasSerifs) = (true, face?.hasSerifs == true)
         return f
     }
     /// Whether every letter of it is as wide as the others, which its stand-in should then be too.
@@ -115,6 +115,10 @@ extension CTFont: SizedFont {
                 let all = Array(units[i..<end])
                 letters.append(ListLetter(String(decoding: all, as: UTF16.self), x: x + (i..<end).reduce(CGFloat.infinity) { min($0, pens($1)) }, y: y, advance: has.arabic(all, 0..<all.count).values.reduce(0, +)))
                 done = end
+            } else if has.file == nil, case let to = has.syllable(units, i), to > i + 1 {
+                let all = units[i..<to]
+                letters.append(ListLetter(String(decoding: all, as: UTF16.self), x: x + pens(i), y: y, advance: has.advance(ofSyllable: all)))
+                done = to
             } else if has.file != nil, line == nil {
                 var at = i
                 for c in text.unicodeScalars { if let g = has.glyph(c.value) { glyphs.append((g, CGPoint(x: x + pens(at), y: y))) }; at += c.utf16.count }
