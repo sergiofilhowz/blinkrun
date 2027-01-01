@@ -50,6 +50,58 @@ import XCTest
         f.down(); f.up()
         XCTAssertEqual(seen.fired, 1)
     }
+    /// Whether the front of a cell of 100 × 56 has a finger that is that far from its middle. As measured on Apple's.
+    private func front<V: View>(_ x: CGFloat, _ y: CGFloat = 0, @ViewBuilder _ v: () -> V) -> Bool {
+        let seen = Seen()
+        show(Color.yellow.frame(width: 100, height: 56).overlay { v().onTapGesture { seen.fired += 1 } }.frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea())
+        let f = Finger(CGPoint(x: window.bounds.midX + x, y: window.bounds.midY + y), in: window)
+        f.down(); f.up()
+        return seen.fired == 1
+    }
+    func testAFingerIsOnWhatIsSeenThere() {
+        let wide = Rectangle().fill(.blue).frame(width: 80, height: 40), small = Rectangle().fill(.blue).frame(width: 40, height: 20)
+        XCTAssertTrue(front(30) { small.scaleEffect(2) }, "larger than its place")
+        XCTAssertFalse(front(30) { wide.scaleEffect(0.5) }, "smaller")
+        XCTAssertTrue(front(20, 20) { Rectangle().fill(.blue).frame(width: 80, height: 10).rotationEffect(.degrees(45)) }, "turned")
+        XCTAssertFalse(front(30) { Rectangle().fill(.blue).frame(width: 80, height: 10).rotationEffect(.degrees(45)) }, "turned away")
+        XCTAssertFalse(front(0) { wide.scaleEffect(0) }, "nothing of it is left")
+    }
+    func testWhatIsCutOffCanStillBeTouched() {
+        let wide = Rectangle().fill(.blue).frame(width: 80, height: 40).frame(width: 40, height: 40)
+        XCTAssertTrue(front(30) { wide.clipped() })
+        XCTAssertTrue(front(30) { wide.clipShape(.circle) })
+        XCTAssertTrue(front(30) { wide.cornerRadius(4) })
+        XCTAssertFalse(front(30) { wide.clipped().contentShape(.rect) }, "but not outside of the shape that the app says")
+    }
+    func testWhatIsAllClearTakesNoFinger() {
+        XCTAssertFalse(front(0) { Color.clear })
+        XCTAssertFalse(front(0) { Rectangle().fill(.clear) })
+        XCTAssertFalse(front(0) { LinearGradient(colors: [.clear, .clear], startPoint: .top, endPoint: .bottom) })
+        XCTAssertTrue(front(0) { Rectangle().fill(.blue.opacity(0.01)) })
+    }
+    func testAGestureInSomethingLargerCountsInItsOwnPoints() {
+        var at = CGPoint.zero
+        show(Color.blue.frame(width: 100, height: 100).onTapGesture(coordinateSpace: .local) { at = $0 }.scaleEffect(2).frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea())
+        let f = Finger(CGPoint(x: window.bounds.midX + 60, y: window.bounds.midY - 20), in: window)
+        f.down(); f.up()
+        XCTAssertEqual(at.x, 80, accuracy: 0.01)
+        XCTAssertEqual(at.y, 40, accuracy: 0.01)
+    }
+    /// How light the middle of the line at the bottom of the screen is.
+    private func line() -> Int {
+        let c = UIScreen.main.picture().cgImage!.cropping(to: CGRect(x: 603, y: 2590, width: 1, height: 1))!
+        var b = [UInt8](repeating: 0, count: 4)
+        CGContext(data: &b, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(c, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Int(b[0])
+    }
+    func testTheLineAtTheBottomIsDarkOnLightAndLightOnDarkAndGoneIfTheAppWants() {
+        show(Color.white.ignoresSafeArea())
+        XCTAssertEqual(line(), 102, accuracy: 3)
+        show(Color.black.ignoresSafeArea())
+        XCTAssertEqual(line(), 46, accuracy: 3)
+        show(Color.white.ignoresSafeArea().persistentSystemOverlays(.hidden))
+        XCTAssertEqual(line(), 255)
+    }
     func testThePhoneTurnsDarkUnderAnOpenApp() {
         defer { UIScreen.main.style = .light }
         let own = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))

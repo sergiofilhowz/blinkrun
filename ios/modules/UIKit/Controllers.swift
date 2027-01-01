@@ -140,6 +140,7 @@ import CoreGraphics
     open var modalPresentationCapturesStatusBarAppearance: Bool { get { captures } set { captures = newValue } }
     private var captures = false
     open var prefersHomeIndicatorAutoHidden: Bool { false }
+    open var childForHomeIndicatorAutoHidden: UIViewController? { nil }
     open func setNeedsUpdateOfHomeIndicatorAutoHidden() {}
     open var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [] }
     open func setNeedsUpdateOfScreenEdgesDeferringSystemGestures() {}
