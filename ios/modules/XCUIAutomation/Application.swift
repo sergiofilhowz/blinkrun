@@ -12,13 +12,17 @@ import UIKit
     public enum State: UInt, Sendable { case unknown, notRunning, runningBackgroundSuspended, runningBackground, runningForeground }
     public var launchArguments: [String] = [], launchEnvironment: [String: String] = [:]
     let bundle: String
-    private let isOwn: Bool
+    let isOwn: Bool
+    /// The phone's own, which has what it asks over an app
+    private var isBoard: Bool { bundle == "com.apple.springboard" }
     /// What the app calls itself
     var name: String { isOwn ? Bundle(path: ProcessInfo.processInfo.environment["BLINKRUN_BUNDLE"] ?? "")?.bundleIdentifier ?? bundle : bundle }
     /// What is open of each app: another object for the same app finds it here.
     private static var open: [String: Talk] = [:]
     private static let own = "the app under test"
     private var talk: Talk? { get { Self.open[bundle].flatMap { $0.isOver ? nil : $0 } } set { Self.open[bundle] = newValue } }
+    /// Who is asked about it, and has the fingers: for the phone's own that is the app that it lies over.
+    private var line: Talk? { isBoard ? Self.open[Self.own].flatMap { $0.isOver ? nil : $0 } : talk }
 
     public override init() { (bundle, isOwn) = (Self.own, true); super.init() }
     public init(bundleIdentifier b: String) {
@@ -26,19 +30,35 @@ import UIKit
         (bundle, isOwn) = (own ? Self.own : b, own)
         super.init()
     }
+    public convenience init(url: URL) { self.init(bundleIdentifier: Bundle(url: url)?.bundleIdentifier ?? url.lastPathComponent) }
 
     // MARK: Its life
 
     public func launch() {
+        _step("Open \(name)") { start() }
+    }
+    private func start() {
         guard isOwn else { unready("another app than the one under test: \(bundle)") }
         terminate()
-        do { talk = try Talk(launchArguments, launchEnvironment.merging(XCUIDevice.shared.told) { own, _ in own }) } catch { _fail("Failed to launch the app: \(error)") }
-        settle()
+        Self.listen()
+        _step("Launch \(name)") {
+            let from = DispatchTime.now().uptimeNanoseconds
+            do { talk = try Talk(launchArguments, launchEnvironment.merging(XCUIDevice.shared.told) { own, _ in own }) } catch { _fail("Failed to launch the app: \(error)") }
+            let seen = DispatchTime.now().uptimeNanoseconds
+            settle()
+            XCTApplicationLaunchMetric._launches.append((from, seen, DispatchTime.now().uptimeNanoseconds))
+        }
     }
-    public func terminate() { talk?.end(); talk = nil }
-    public func activate() { if talk == nil { launch() } else { _ = talk?.ask("back"); settle() } }
+    public func terminate() { if let talk { _step("Terminate \(name):\(talk.pid)") { talk.end() } }; talk = nil }
+    public func activate() {
+        _step("Activate \(name)") {
+            // The phone's own is always there.
+            if isBoard { return }
+            if talk == nil { start() } else { _ = talk?.ask("back"); settle() }
+        }
+    }
     public var state: State {
-        guard isOwn else { return .notRunning }
+        if isBoard { return .runningForeground }
         guard let talk else { return .notRunning }
         switch talk.ask("state").map({ String(decoding: $0, as: UTF8.self) }) {
         case "0", "1": return .runningForeground
@@ -52,7 +72,15 @@ import UIKit
         return true
     }
     public func open(_ url: URL) { if talk == nil { launch() }; _ = talk?.ask("open \(url.absoluteString)"); settle() }
-    public func performAccessibilityAudit(for: Any? = nil, _ handler: ((Any) throws -> Bool)? = nil) throws { unready("an accessibility audit") }
+    /// What this process has used, for a metric
+    fileprivate var used: _Used { talk.map { _Used.now(of: $0.pid) } ?? _Used() }
+    /// Notifications for all of the phone go from a test to the apps that are open and back, and what they say of how long things took.
+    private static func listen() {
+        guard _DarwinNotes.also == nil else { return }
+        _DarwinNotes.also = { name in DispatchQueue.main.async { MainActor.assumeIsolated { _askAll("note \(name)") } } }
+        _DarwinNotes.pull = { MainActor.assumeIsolated { for t in open.values { t.bring() } } }
+        XCTOSSignpostMetric._elsewhere = { a, b, c in MainActor.assumeIsolated { open.values.flatMap { $0.intervals(a, b, c) } } }
+    }
     public static func _askAll(_ s: String) { for t in open.values where !t.isOver { _ = t.ask(s) } }
 
     // MARK: What is asked of it
@@ -60,17 +88,22 @@ import UIKit
     private static var looks = 0
     /// All that it says of itself now.
     func look() -> Seen? {
-        guard isOwn else { return nil }
-        guard let told = talk?.ask("see") else { return nil }
+        guard let told = line?.ask(isBoard ? "see board" : "see") else {
+            guard isBoard else { return nil }
+            let alone = Seen(0, 0)
+            (alone.elementType, alone.label, alone.frame) = (.application, " ", UIScreen.main.bounds)
+            return alone
+        }
         Self.looks += 1
         var root: Seen?, above: [Seen] = [], at = 0
         for line in told.split(separator: 0x1E) {
             let w = line.split(separator: 0x1F, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
-            guard w.count == 12, let depth = Int(w[0]), let type = UInt(w[1]), let marks = Int(w[2]) else { continue }
+            guard w.count == 13, let depth = Int(w[0]), let type = UInt(w[1]), let marks = Int(w[2]) else { continue }
             let s = Seen(Self.looks, at)
             at += 1
             s.elementType = ElementType(rawValue: type) ?? .other
             (s.isEnabled, s.isSelected, s.hasFocus) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0)
+            if s.elementType != .application { let sizes = Int(w[12]) ?? 0; (s.horizontalSizeClass, s.verticalSizeClass) = (XCUIElement.SizeClass(rawValue: sizes / 10) ?? .unspecified, XCUIElement.SizeClass(rawValue: sizes % 10) ?? .unspecified) }
             func n(_ i: Int) -> CGFloat { CGFloat(Double(w[i]) ?? 0) }
             s.frame = CGRect(x: n(3), y: n(4), width: n(5), height: n(6))
             (s.identifier, s.label, s.title) = (w[7], w[8], w[9])
@@ -78,15 +111,20 @@ import UIKit
             s.placeholderValue = w[11].isEmpty ? nil : String(w[11].dropFirst())
             if s.value == nil, let hint = s.placeholderValue { (s.value, s.isHollow) = (hint, true) }
             above.removeLast(max(0, above.count - depth))
-            if let up = above.last { up.kids.append(s); s.up = up } else if root == nil { root = s; s.pid = talk!.pid }
+            if let up = above.last { up.kids.append(s); s.up = up } else if root == nil { root = s; s.pid = self.line?.pid ?? 0 }
             s.isMain = s.elementType == .window && root?.kids.count == 1
             above.append(s)
         }
         return root
     }
     /// Waits until nothing moves in it any more.
-    func settle() { _ = talk?.ask("rest") }
-    private func words(_ s: String) -> [Double]? { talk?.ask(s).map { String(decoding: $0, as: UTF8.self).split(separator: " ").compactMap { Double($0) } } }
+    func settle() { _step("Wait for \(name) to idle"); _ = line?.ask("rest") }
+    /// What lies over one of its elements and waits for an answer: whose it is, what it is called, and the answer that only makes it go.
+    func over(_ s: Seen) -> (XCUIApplication, String, String)? {
+        guard !isBoard, let w = talk?.ask("over \(s.at)").map({ String(decoding: $0, as: UTF8.self).components(separatedBy: "\u{1F}") }), w.count == 3 else { return nil }
+        return (w[0] == "board" ? XCUIApplication(bundleIdentifier: "com.apple.springboard") : self, w[1], w[2])
+    }
+    private func words(_ s: String) -> [Double]? { line?.ask(s).map { String(decoding: $0, as: UTF8.self).split(separator: " ").compactMap { Double($0) } } }
     /// Where a finger gets hold of it, or nil where something else is over it.
     func hit(_ s: Seen) -> CGPoint? { words("hit \(s.at)").flatMap { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil } }
     func reveal(_ s: Seen) -> Bool { words("show \(s.at)") == [1] }
@@ -99,7 +137,7 @@ import UIKit
         drag(CGPoint(x: x(from), y: r.midY), to: CGPoint(x: x(to), y: r.midY), after: 0.25, speed: 500, then: 0)
     }
     func turnWheel(_ s: Seen, to v: String) -> Bool { words("wheel \(s.at) \(v)") == [1] }
-    func picture() -> XCUIScreenshot { XCUIScreenshot(talk?.ask("picture").map { Data($0) } ?? Data()) }
+    func picture() -> XCUIScreenshot { XCUIScreenshot(line?.ask("picture").map { Data($0) } ?? Data()) }
 
     // MARK: Fingers and keys
 
@@ -112,7 +150,7 @@ import UIKit
         var all = all.map { ($0.0, CGPoint(x: ($0.1.x * k).rounded() / k, y: ($0.1.y * k).rounded() / k)) }
         if what == "move" { all.removeAll { Self.places[$0.0] == $0.1 } }
         for (id, p) in all { Self.places[id] = what == "up" ? nil : p }
-        if !all.isEmpty { _ = talk?.ask("\(what) \(t)" + all.map { " \($0.0) \(Double($0.1.x)) \(Double($0.1.y))" }.joined()) }
+        if !all.isEmpty { _ = line?.ask("\(what) \(t)" + all.map { " \($0.0) \(Double($0.1.x)) \(Double($0.1.y))" }.joined()) }
     }
     private static var places: [Int: CGPoint] = [:]
     private func number() -> Int { Self.fingers += 1; return Self.fingers }
@@ -233,7 +271,9 @@ import UIKit
         }
     }
     func type(_ text: String) -> Bool { words("type \(text)") == [1] }
-    func key(_ k: XCUIKeyboardKey, _ held: KeyModifierFlags) { _ = talk?.ask("key \(held.rawValue) \(k.rawValue)") }
+    func key(_ k: XCUIKeyboardKey, _ held: KeyModifierFlags) { _ = line?.ask("key \(held.union(Self.held).rawValue) \(k.rawValue)") }
+    /// The keys that are held down for as long as `perform(withKeyModifiers:)` takes
+    static var held: KeyModifierFlags = []
 }
 
 /// The line to an app that is open.
@@ -305,6 +345,22 @@ import UIKit
         let lines = all.split(separator: "\n").dropFirst(), told = lines.filter { $0.hasPrefix("not ready: ") || $0.hasPrefix("not understood: ") || $0.hasPrefix("Fatal error") || $0.contains("Fatal error: ") }
         return (code > 256 ? "by signal \(code - 256)" : "with \(code)") + ((told.isEmpty ? lines.suffix(6) : told.prefix(6)).map { "\n" + $0 }.joined())
     }
+    private var brought: [String: Int] = [:], last = 0.0
+    /// Notifications that it posted since the last time are posted here.
+    func bring() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !isOver, now - last >= 0.05, let all = ask("noted") else { return }
+        last = now
+        for line in String(decoding: all, as: UTF8.self).split(separator: "\n") {
+            let w = line.split(separator: " ", maxSplits: 1).map(String.init)
+            guard w.count == 2, let n = Int(w[0]) else { continue }
+            for _ in (brought[w[1]] ?? 0)..<max(n, brought[w[1]] ?? 0) { _DarwinNotes.post(w[1], here: true) }
+            brought[w[1]] = n
+        }
+    }
+    func intervals(_ a: String, _ b: String, _ c: String) -> [(UInt64, UInt64)] {
+        String(decoding: ask("signposts " + [a, b, c].joined(separator: "\u{1F}")) ?? [], as: UTF8.self).split(separator: "\n").compactMap { let w = $0.split(separator: " ").compactMap { UInt64($0) }; return w.count == 2 ? (w[0], w[1]) : nil }
+    }
     func end() { if !isOver { if pid > 0 { kill(pid, SIGKILL) }; var b: UInt8 = 0; while Foundation.read(file, &b, 1) > 0 {}; isOver = true; close(file) } }
 }
 
@@ -314,20 +370,62 @@ import UIKit
     public enum Button: Int, Sendable { case home = 1, volumeUp, volumeDown, action, camera }
     public enum Appearance: Int, Sendable { case unspecified, light, dark }
     public static let shared = XCUIDevice()
-    /// Something isn't as it was: an app that opens is told of it.
-    public var orientation = UIDeviceOrientation.portrait { didSet { if orientation != oldValue { XCUIApplication._askAll("turn \(orientation.rawValue)"); XCUIApplication._askAll("rest") } } }
-    public var appearance = Appearance.light { didSet { if appearance != oldValue { XCUIApplication._askAll(look); XCUIApplication._askAll("rest") } } }
-    private var look: String { "look \(appearance == .dark ? "dark" : "light")" }
+    private var held = UIDeviceOrientation.portrait, look = Appearance.light
+    /// A test that is run once for each way that its app can be shown finds the phone so; the next one finds it as it was.
+    private var borrowed: (by: XCTestCase, held: UIDeviceOrientation, look: Appearance)?
+    private func take() {
+        if let b = borrowed, b.by !== _testNow { borrowed = nil; turn(b.held); light(b.look) }
+        guard borrowed == nil, let test = _testNow, let way = _Configuration.now else { return }
+        borrowed = (test, held, look)
+        turn(UIDeviceOrientation(rawValue: way.held) ?? .portrait)
+        light(Appearance(rawValue: way.look) ?? .light)
+    }
+    /// Something isn't as it was: an app that is open is told of it.
+    private func turn(_ o: UIDeviceOrientation) { if o != held { held = o; XCUIApplication._askAll("turn \(o.rawValue)"); XCUIApplication._askAll("rest") } }
+    private func light(_ a: Appearance) { if a != look { look = a; XCUIApplication._askAll("look \(a == .dark ? "dark" : "light")"); XCUIApplication._askAll("rest") } }
+    public var orientation: UIDeviceOrientation { get { take(); return held } set { take(); _step("Set device orientation to \(newValue)") { turn(newValue) } } }
+    public var appearance: Appearance { get { take(); return look } set { take(); _step("Set device appearance to \(newValue)") { light(newValue) } } }
     /// What an app finds as it opens.
     var told: [String: String] {
+        take()
         var all: [String: String] = [:]
-        if appearance == .dark { all["BLINKRUN_LOOK"] = "dark" }
-        if orientation != .portrait { all["BLINKRUN_HELD"] = String(orientation.rawValue) }
+        if look == .dark { all["BLINKRUN_LOOK"] = "dark" }
+        if held != .portrait { all["BLINKRUN_HELD"] = String(held.rawValue) }
         return all
     }
-    public func press(_ b: Button) { if b == .home { XCUIApplication._askAll("home"); XCUIApplication._askAll("rest") } }
+    public func press(_ b: Button) {
+        guard b == .home else { unready("the \(b) button of the phone") }
+        _step("Press the Home button") { XCUIApplication._askAll("home"); XCUIApplication._askAll("rest") }
+    }
     public func hasHardwareButton(_ b: Button) -> Bool { b != .camera }
     public var supportsPointerInteraction: Bool { false }
+    public let system = XCUISystem(), siriService = XCUISiriService(), voiceOverService = XCUIVoiceOverService()
+    /// Of a phone that folds
+    public var hinge: XCUIHinge? { nil }
+}
+/// What is done by the phone and not by an app
+@MainActor @preconcurrency public final class XCUISystem: NSObject {
+    /// The app under test gets the links that are its own. There is no other app here to open one.
+    public func open(_ url: URL) {
+        let app = XCUIApplication(), types = Bundle(path: ProcessInfo.processInfo.environment["BLINKRUN_BUNDLE"] ?? "")?.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
+        guard let scheme = url.scheme, types.contains(where: { ($0["CFBundleURLSchemes"] as? [String] ?? []).contains { $0.lowercased() == scheme.lowercased() } }) else { unready("opening \(url) in another app than the one under test") }
+        app.open(url)
+    }
+}
+@MainActor @preconcurrency public final class XCUISiriService: NSObject { public func activate(voiceRecognitionText: String) { unready("Siri, which a test wants to ask “\(voiceRecognitionText)”") } }
+@MainActor @preconcurrency public final class XCUIHinge: NSObject { public var angle: CGFloat = 180 }
+@MainActor @preconcurrency public final class XCUIVoiceOverService: NSObject {
+    public struct Output: Sendable { public let utterance: String }
+    public enum Error: Int, Swift.Error, Sendable { case failedToStart = 1, notRunning, noSpeech, failedToStop }
+    public var isEnabled: Bool { false }
+    public func enable() throws { unready("VoiceOver in a test of the interface") }
+    public func disable() throws {}
+    private func speaks() throws -> Output { throw Error.notRunning }
+    public func currentSpeech() throws -> Output { try speaks() }
+    @discardableResult public func moveForward() throws -> Output { try speaks() }
+    @discardableResult public func moveBackward() throws -> Output { try speaks() }
+    @discardableResult public func moveIn() throws -> Output { try speaks() }
+    @discardableResult public func moveOut() throws -> Output { try speaks() }
 }
 @MainActor @preconcurrency public final class XCUIScreen: NSObject, XCUIScreenshotProviding {
     public static let main = XCUIScreen()
@@ -344,12 +442,12 @@ import UIKit
         return XCUIScreenshot(UIImage(cgImage: cut, scale: k, orientation: .up).pngData() ?? Data())
     }
 }
+extension XCTCPUMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_asking: { a.used }) } }
+extension XCTHitchMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init() } }
+extension XCTMemoryMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_asking: { a.used }) } }
+extension XCTStorageMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_asking: { a.used }) } }
 extension XCTAttachment {
     @MainActor public convenience init(screenshot s: XCUIScreenshot) { self.init(data: s.pngRepresentation, uniformTypeIdentifier: "public.png") }
     @MainActor public convenience init(screenshot s: XCUIScreenshot, quality: ImageQuality) { self.init(screenshot: s) }
 }
-extension XCTestCase {
-    /// Of a question that the system asks over an app. Nothing here asks any yet, so none is ever called.
-    public func addUIInterruptionMonitor(withDescription d: String, handler: @escaping (XCUIElement) -> Bool) -> any NSObjectProtocol { NSObject() }
-    public func removeUIInterruptionMonitor(_ m: any NSObjectProtocol) {}
-}
+

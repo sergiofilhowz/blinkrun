@@ -226,7 +226,7 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
     public nonisolated init(_ r: ImageResource, label: Text) { own = .named(r.name, r.bundle); self.label = label }
     public nonisolated init(decorative r: ImageResource) { own = .named(r.name, r.bundle); silent = true }
     /// The picture of an app's catalogue that it names
-    nonisolated var kept: UIImage? { if case .named(let n, let b) = own { Catalogue.of(b).picture(n) } else { nil } }
+    nonisolated var kept: UIImage? { if case .named(let n, let b) = own { Catalogue.of(b).picture(n, files: false) } else { nil } }
     public nonisolated init(systemName: String) { own = .symbol(systemName) }
     public nonisolated init(systemName: String, variableValue: Double?) { own = .symbol(systemName) }
     public nonisolated init(_ c: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) { own = Self.turned(c, scale, orientation); self.label = label }
@@ -240,13 +240,8 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
     private nonisolated func look(_ n: String, _ v: Any) -> Image { var i = self; i.looks.append((n, v)); return i }
     public nonisolated func resizable(capInsets: EdgeInsets = EdgeInsets(), resizingMode: ResizingMode = .stretch) -> Image { look("resizable", (capInsets, resizingMode)) }
     public nonisolated func renderingMode(_ m: TemplateRenderingMode?) -> Image { look("renderingMode", m as Any) }
-    /// As bars show one: its shape in their colour, unless it says to be as it is; and as large as it is.
-    nonisolated var barred: Image {
-        var i = self
-        i.looks.removeAll { $0.0 == "resizable" }
-        let u: UIImage? = if case .ui(let u) = own { u } else { kept }
-        return i.looks.contains { $0.0 == "renderingMode" } || u?.renderingMode == .alwaysOriginal ? i : i.renderingMode(.template)
-    }
+    /// As the row of tabs shows one: as large as it is.
+    nonisolated var barred: Image { var i = self; i.looks.removeAll { $0.0 == "resizable" }; return i }
     public nonisolated func interpolation(_ i: Interpolation) -> Image { look("interpolation", i) }
     public nonisolated func antialiased(_ on: Bool) -> Image { look("antialiased", on) }
     public nonisolated func symbolRenderingMode(_ m: SymbolRenderingMode?) -> Image { look("symbolRenderingMode", m as Any) }

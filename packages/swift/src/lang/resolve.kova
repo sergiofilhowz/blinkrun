@@ -438,15 +438,29 @@ fn (w: Program).count_at(node: u32) i64 {
     return i64.wrap(out)
 }
 
-fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
+pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
     let n: Node = w.node(node)
+    let may_be_value: bool = w.wants_value
+    w.wants_value = false
     match n.kind {
-        Nk.TypeName => return w->read_name(node, n, at)
+        Nk.TypeName => {
+            let type: u32 = w->read_name(node, n, at)
+            if !may_be_value && w.is_value(type) {
+                w->problem(
+                    node,
+                    "`${w.name_of(w.decl(w.types.at(type).a).name)}` is a value, and a type is wanted here",
+                )
+                return T_ERROR
+            }
+            return type
+        }
         Nk.IntLiteral => return w.types->count(w.count_at(node))
         Nk.TypeArray => {
             let of: u32 = w->read_type(n.a, at)
             if n.b != 0 {
+                w.wants_value = true
                 let count: u32 = w->read_type(n.b, at)
+                w.wants_value = false
                 return w->core_of(W_BIG_INLINE_ARRAY, [count, of])
             }
             return w->array(of)
@@ -676,6 +690,7 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
         return T_ANY
     }
     let found: u32 = w->type_named(n.a, at.ctx, at.file)
+    w->check_available(found, node, at.ctx)
     if found == 0 {
         var more = ""
         if n.a == W_BIG_ENTRY {
@@ -686,6 +701,32 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
         return T_ERROR
     }
     return w->apply_name(node, found, 0, n.b, at)
+}
+
+// Whether it is a number, or a parameter that stands for one.
+fn (w: Program).is_value(type: u32) bool {
+    let t: Ty = w.types.at(type)
+    return t.kind == Kd.Count || (t.kind == Kd.Param && (w.decl(t.a).flags & D_LET) != 0)
+}
+
+// Whether there is a value wherever `g` has one among its parameters, and a type at the others.
+fn (w: mut Program)->are_values(args: u32, g: u32, around: usize, list: List<u32>) bool {
+    for i in around..<list.len() {
+        let param: Decl = w.decl(w.generics[usize(g)].all[i])
+        let wanted: bool = (param.flags & D_LET) != 0
+        let kind: Kd = w.types.kind(list[i])
+        if kind == Kd.Error || kind == Kd.Var || wanted == w.is_value(list[i]) {
+            continue
+        }
+        let text: String = w->show_type(list[i])
+        var said = "`${w.name_of(param.name)}` is a type, and `${text}` a value"
+        if wanted {
+            said = "`${w.name_of(param.name)}` is a value, and `${text}` a type"
+        }
+        w->problem(w.p.tree.item(args, i - around), said)
+        return false
+    }
+    return true
 }
 
 // `decl<args>`, `base` being the type it was found in, or 0.
@@ -747,7 +788,12 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
     let given: usize = w.p.tree.count(args)
     if given > 0 {
         for i in 0..<given {
+            w.wants_value = true
             list->push(w->read_type(w.p.tree.item(args, i), at))
+            w.wants_value = false
+        }
+        if own_count == given && !w->are_values(args, g, total - own_count, list) {
+            return T_ERROR
         }
         if own_count > 0 {
             w->pack_args(mut list, g, total - own_count)
