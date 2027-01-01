@@ -23,6 +23,25 @@ struct Driven {
     printed: List<u8>,
 }
 
+// A test that has asked for an app, and how it is to be
+struct Asked {
+    pid: i32,
+    words: String,
+}
+
+// Opens the apps that tests have asked for.
+fn (o: Order).open_asked(b: App, r: mut run::Runner, round: mut Round, io: std::Io) !Failure {
+    for round.asked.len() > 0 && !round.waits_for_lead(true) {
+        let one: Asked = round.asked->remove_at(0)
+        for i in 0..<round.running.len() {
+            if round.running[i].worker.pid == one.pid {
+                try o.launch(one.words, b, mut r, mut round, i, io)
+                break
+            }
+        }
+    }
+}
+
 fn (o: Order).launch(
     words: String,
     b: App,
@@ -38,9 +57,11 @@ fn (o: Order).launch(
         }
     }
     let home: String = "${round.running[at].home}/app"
+    let lesson: ?run::Lesson = round->next_lesson(io)
     let begun: workers::Begun = workers::begin("/")
     match begun {
         workers::Begun.Here => {
+            round->follow(begun.worker.pid, lesson, true, io)
             round.running[at].apps->push(
                 Driven{
                     worker: begun.worker,
@@ -59,6 +80,9 @@ fn (o: Order).launch(
             r.environment->push("BLINKRUN_STAGE=asked")
             r.environment->push("BLINKRUN_ASKS=${read.socket}")
             r.environment->append(own read.environment)
+            if lesson != null {
+                r->teach(lesson)
+            }
             var screen = Screen.new(r.environment)
             let code: u8!std::IoError = r->run_in(mut screen, io)
             if code.error != null {
@@ -86,6 +110,7 @@ fn (round: mut Round)->tend(at: usize, io: std::Io) !Failure {
             continue
         }
         let gone: Driven = round.running[at].apps->remove_at(i)
+        round->end_lead(gone.worker.pid)
         let end: workers::End = gone.worker.end()
         round->count(end)
         // The test that waits for it waits no more.
@@ -108,6 +133,7 @@ fn (round: mut Round)->count(end: workers::End) {
 fn (round: mut Round)->close_apps(at: usize) {
     for let one = round.running[at].apps->pop() {
         one.worker.kill()
+        round->end_lead(one.worker.pid)
         round->count(one.worker.end())
     }
 }

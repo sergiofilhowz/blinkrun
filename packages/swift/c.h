@@ -5,10 +5,12 @@
 #define _GNU_SOURCE
 #endif
 #include <stdbool.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <math.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <sys/random.h>
 #include <sys/syscall.h>
@@ -270,6 +272,42 @@ static inline void sw_be_here(uint64_t at) { sw_state = at; }
 static inline void sw_forget(uint64_t at, uint64_t bytes) {
     madvise((void *)at, bytes, MADV_DONTNEED);
 }
+
+// ---- what one process tells another that began it ----
+
+// Pages that a process has together with those that it begins, until it gives them back or keeps them from the next ones.
+static inline uint64_t sw_common(uint64_t bytes) {
+    void *at = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return at == MAP_FAILED ? 0 : (uint64_t)at;
+}
+
+static inline void sw_keep_apart(uint64_t at, uint64_t bytes) { madvise((void *)at, bytes, MADV_DONTFORK); }
+
+// What was written before the one is seen by whoever sees it in the other.
+static inline uint64_t sw_see(uint64_t at) { return __atomic_load_n((uint64_t *)at, __ATOMIC_SEQ_CST); }
+
+static inline void sw_show(uint64_t at, uint64_t x) { __atomic_store_n((uint64_t *)at, x, __ATOMIC_SEQ_CST); }
+
+// A file that can be waited for until somebody rings. Its number is far above those that a program's own files have.
+static inline int32_t sw_bell(void) {
+    int low = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    int high = low < 0 ? low : fcntl(low, F_DUPFD_CLOEXEC, 700);
+    if (high < 0) return low;
+    close(low);
+    return high;
+}
+
+static inline void sw_ring(int32_t bell) {
+    uint64_t one = 1;
+    if (write(bell, &one, 8) < 0) return;
+}
+
+static inline void sw_hush(int32_t bell) {
+    uint64_t all;
+    if (read(bell, &all, 8) < 0) return;
+}
+
+static inline void sw_close(int32_t file) { close(file); }
 
 // The addresses of functions that generated code calls
 typedef uint64_t (*sw_go1)(uint64_t);

@@ -1,0 +1,367 @@
+import std
+import swiftc::make
+import swiftc::raw
+import swiftc::lang
+
+// What one process makes of a program, the one that began it makes too, and all that it begins
+// later have it from the start. Both had read the same, and what is made hangs on nothing but that
+// and on what was made before: so it is enough to be told what was asked for, and in which order.
+// Nothing of the program runs in the one that learns, and nothing of its memory is there: a list of
+// numbers is all that the two have together.
+//
+// Eight words, then the list. Of each thing that was made:
+//     how many words it has here, and above 32 bits what was asked
+//     how things stood before: see `Runner.standing`
+//     what was asked about; a text comes last, with its length before it
+
+// How many words there are; whether nobody listens any more; whether the one that learns waits
+const WORDS: u64 = 0
+
+const DEAF: u64 = 8
+
+const WAITS: u64 = 16
+
+const LIST: u64 = 64
+
+const LESSON_BYTES: u64 = 32 << 20
+
+// What was asked, where it is none of `ASKS`: an instance, a function in C, a question of a call
+const L_MAKE: u64 = 1000
+
+const L_MAKE_C: u64 = 1001
+
+const L_DISPATCH: u64 = 1002
+
+// Of types, each with what was needed of it: a number as `N_LAYOUT` above 32 bits
+const L_TYPES: u64 = 1003
+
+// Something else was made, which can't be told.
+const L_LOST: u64 = 1004
+
+pub struct Lesson {
+    at: u64,
+    // How much of it was learned
+    pub done: u64,
+    // What to wait for, for who has learned all there is
+    pub bell: i32,
+}
+
+pub enum Learned implements std::Equality {
+    // There is more already.
+    Some,
+    // All that there is so far
+    All,
+    // No more comes that could be learned.
+    Nothing,
+}
+
+// For a process that is begun next. Null if there is no room.
+pub fn Lesson.open() ?Lesson {
+    let at: u64 = raw::common(LESSON_BYTES)
+    if at == 0 {
+        return null
+    }
+    let file: i32 = raw::new_bell()
+    if file < 0 {
+        raw::give_pages(at, LESSON_BYTES)
+        return null
+    }
+    return Lesson{ at: at, done: 0, bell: file }
+}
+
+// That process is there: the ones that are begun after it have nothing to do with this.
+pub fn (l: Lesson).keep() {
+    raw::keep_apart(l.at, LESSON_BYTES)
+}
+
+pub fn (l: Lesson).close() {
+    raw::show(l.at + DEAF, 1)
+    raw::give_pages(l.at, LESSON_BYTES)
+    raw::close(l.bell)
+}
+
+// Has what this process makes told from now on.
+pub fn (r: mut Runner)->teach(l: Lesson) {
+    r.teaches = l.at
+    r.rings = l.bell
+    r.m.tells = true
+}
+
+// Makes what is needed in any case to run the program. What is wrong with it, or "".
+pub fn (r: mut Runner)->prepare() String {
+    if r.main != 0 {
+        return ""
+    }
+    let main: u32 = r.m.w->main_function()
+    if main == 0 {
+        panic("the program has no main file")
+    }
+    if r.m.w.problems.len() > 0 {
+        var wrong = ""
+        for p in r.m.w.problems {
+            wrong->append("${r.m.w.place_of(p.at)}: ${p.text}\n")
+        }
+        return wrong
+    }
+    let id: u32 = r.m->instance(make::Key.of(make::Ik.Main, main, 0))
+    r.main = r->make(id)
+    r.code_from = r.next
+    return ""
+}
+
+// A number that is another one once anything was made
+fn (r: Runner).standing() u64 {
+    return r.m.standing() ^ (r.next *% 0x9E3779B97F4A7C15) ^ (u64(r.messages.len()) << 40)
+}
+
+// Tells that something was asked, and made, when things stood so.
+fn (r: mut Runner)->tell_made(what: u64, before: u64, about: []u64, text: String) {
+    let at: u64 = r.teaches
+    let from: u64 = raw::see(at + WORDS)
+    var count: u64 = 2 + u64(about.len())
+    if text != "" {
+        count += 1 + (u64(text.len()) + 7) / 8
+    }
+    if raw::see(at + DEAF) != 0 || LIST + 8 * (from + count) > LESSON_BYTES {
+        raw::give_pages(at, LESSON_BYTES)
+        r.teaches = 0
+        r.m.tells = false
+        return
+    }
+    var to: u64 = at + LIST + 8 * from
+    raw::set64(to, count | (what << 32))
+    raw::set64(to + 8, before)
+    to += 16
+    for one in about {
+        raw::set64(to, one)
+        to += 8
+    }
+    if text != "" {
+        raw::set64(to, u64(text.len()))
+        raw::put(to + 8, text.bytes())
+    }
+    raw::show(at + WORDS, from + count)
+    if raw::see(at + WAITS) != 0 {
+        raw::show(at + WAITS, 0)
+        raw::ring(r.rings)
+    }
+}
+
+// Tells what the program has asked for, if anything was made for it.
+fn (r: mut Runner)->tell_answered(kind: u64, before: u64) {
+    if before == r.standing() && kind != u64(ASK_MAKE) && kind != u64(ASK_DISPATCH) {
+        return
+    }
+    if kind == u64(ASK_MAKE) {
+        let id: u64 = asked(0)
+        if (id & u64(IN_C)) != 0 {
+            r->tell_made(L_MAKE_C, before, [id & ~u64(IN_C)], "")
+        } else {
+            r->tell_made(L_MAKE, before, [id], "")
+        }
+    } else if kind == u64(ASK_DISPATCH) {
+        r->tell_made(L_DISPATCH, before, [asked(0), asked(1)], "")
+    } else {
+        r->tell_function(ASKS[usize(kind - u64(ASK_FIRST))], kind - u64(ASK_FIRST), before)
+    }
+}
+
+// An answer to a function that something was made for. What is asked of a value hangs on what the
+// value is, and that is not there where this is learned: it is told what was needed of types.
+fn (r: mut Runner)->tell_function(name: String, which: u64, before: u64) {
+    match name {
+        "meta_of", "type_name", "meta_cast" => {
+            r->tell_made(which, before, [asked(0), asked(1), asked(2)], "")
+            return
+        }
+        "rt.message" => {
+            let text: String = text_of(asked(2), asked(3))
+            r->tell_made(which, before, [raw::get64(asked(1)), asked(4)], text)
+            return
+        }
+        "rt.message_holder" => {
+            let text: String = text_of(asked(1), asked(2))
+            r->tell_made(which, before, [raw::get64(asked(0)), 0], text)
+            return
+        }
+        "rt.opener" => {
+            let text = "${text_of(asked(2), asked(3))} ${text_of(asked(4), asked(5))}"
+            r->tell_made(which, before, [asked(1), 0], text)
+            return
+        }
+        "rt.export_name", "rt.exported" => {
+            r->tell_made(which, before, [asked(1), asked(2)], "")
+            return
+        }
+        _ => {}
+    }
+    if r.stood == r.standing() {
+        r->tell_made(L_TYPES, before, r.needs.clone(), "")
+    } else {
+        r->tell_made(L_LOST, before, [], name)
+    }
+}
+
+// ---- what an answer needs of a type ----
+
+const N_LAYOUT: u64 = 0
+
+// Whether its values are objects, and where they lie in one
+const N_BOX: u64 = 1
+
+// What is known of it while the program runs
+const N_INFO: u64 = 2
+
+// The class above it
+const N_ABOVE: u64 = 3
+
+// What a mirror shows of it
+const N_PARTS: u64 = 4
+
+// A value of any type that is made of one of its
+const N_ANY: u64 = 5
+
+// Has the program of this process, and of the one that learns, know this of a type.
+fn (r: mut Runner)->need(what: u64, type: u32) {
+    if r.teaches == 0 {
+        return
+    }
+    let before: u64 = r.standing()
+    r->know(what, type)
+    let now: u64 = r.standing()
+    if now != before && before == r.stood {
+        r.needs->push((what << 32) | u64(type))
+        r.stood = now
+    }
+}
+
+fn (r: mut Runner)->know(what: u64, type: u32) {
+    match what {
+        N_LAYOUT => r.m->layout(type)
+        N_BOX => {
+            if !r.m->is_object_form(type) {
+                r.m->box_at(type)
+            }
+        }
+        N_INFO => r.m->info(type)
+        N_ABOVE => r.m->plain_above(type)
+        N_PARTS => {
+            r.m->layout(type)
+            if r.m.is_class(type) {
+                r.m->class_fields(type)
+                r->is_objc(type)
+            }
+        }
+        _ => r->know_any(type)
+    }
+}
+
+// What `put_any` is going to ask for
+fn (r: mut Runner)->know_any(type: u32) {
+    let l: make::Layout = r.m->layout(type)
+    if l.kind == make::Lk.Any {
+        return
+    }
+    if l.kind == make::Lk.Weak || l.kind == make::Lk.Unowned {
+        r.m->info(lang::T_VOID)
+        return
+    }
+    if r.m.is_class(type) || r.m.is_any_object(type) {
+        return
+    }
+    r.m->info(type)
+    if r.m->is_small(type) || r.m->is_object_form(type) {
+        return
+    }
+    r.m->box_at(type)
+    r.m->info(r.m.w.types->make(lang::Kd.Stored, type, []))
+    if !l.plain {
+        r->make(r.m->instance(make::Key.for_type(make::Ik.CopyAt, type, 0)))
+    }
+}
+
+// Makes what the other process has made since, for at most so many nanoseconds.
+pub fn (r: mut Runner)->learn(l: mut Lesson, most: u64) Learned {
+    let from: u64 = raw::clock(false)
+    raw::hush(l.bell)
+    for {
+        if l.done == raw::see(l.at + WORDS) {
+            // It rings from here on, unless it has gone on in between.
+            raw::show(l.at + WAITS, 1)
+            if l.done == raw::see(l.at + WORDS) {
+                return Learned.All
+            }
+            raw::show(l.at + WAITS, 0)
+        }
+        let at: u64 = l.at + LIST + 8 * l.done
+        let head: u64 = raw::get64(at)
+        if raw::get64(at + 8) != r.standing() || !r->learn_one(head >> 32, at + 16) {
+            return Learned.Nothing
+        }
+        r.learned_wrong = r.m.problems.len()
+        l.done += head & 0xFFFFFFFF
+        if raw::clock(false) - from > most {
+            return Learned.Some
+        }
+    }
+}
+
+fn (r: mut Runner)->learn_one(what: u64, about: u64) bool {
+    let first: u64 = raw::get64(about)
+    match what {
+        L_MAKE => r->make(u32(first))
+        L_MAKE_C => r->make_c(u32(first))
+        L_DISPATCH => {
+            let info: u64 = raw::get64(about + 8)
+            let question: u32 = u32(raw::get64(first + 16))
+            let id: ?u32 = r.m->answer(question, info)
+            if id == null {
+                return false
+            }
+            r->dispatch(first, info, question, id)
+        }
+        L_TYPES => {
+            let count: u64 = (raw::get64(about - 16) & 0xFFFFFFFF) - 2
+            for i in 0..<count {
+                let one: u64 = raw::get64(about + 8 * i)
+                r->know(one >> 32, u32(one & 0xFFFFFFFF))
+            }
+        }
+        L_LOST => return false
+        _ => r->learn_answer(ASKS[usize(what)], about)
+    }
+    r->after_making()
+    return true
+}
+
+// What was asked of types, whose names and answers nobody here waits for
+fn (r: mut Runner)->learn_answer(name: String, about: u64) {
+    let a: u64 = raw::get64(about)
+    let b: u64 = raw::get64(about + 8)
+    match name {
+        "meta_of" => r->meta_of(a)
+        "type_name" => r->type_name(r.known_type(b), raw::get64(about + 16) != 0)
+        "meta_cast" => r->meta_cast(a, b)
+        "rt.message" => r->message_of(a, text_of_lesson(about + 16), b)
+        "rt.message_holder" => r->message_holder(a, text_of_lesson(about + 16))
+        "rt.opener" => {
+            let text: String = text_of_lesson(about + 16)
+            let cut: ?std::Cut = text.cut(" ")
+            if cut != null {
+                r->opener_of(a, cut.before, cut.after)
+            }
+        }
+        "rt.export_name" => r->exports_of(a)
+        "rt.exported" => {
+            let type: u32 = r->exports_of(a)[usize(b)].type
+            r->know_any(type)
+        }
+        _ => {}
+    }
+}
+
+fn text_of_lesson(at: u64) String {
+    var bytes = List<u8>.new()
+    raw::take(at + 8, raw::get64(at), mut bytes)
+    return String.from(own bytes)
+}

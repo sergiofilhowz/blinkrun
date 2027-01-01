@@ -198,6 +198,50 @@ pub fn forget(at: u64, bytes: u64) {
     c::sw_forget(at, bytes)
 }
 
+// ---- what one process tells another that began it: see `c.h` ----
+
+// Pages that this process has together with those that it begins, or 0
+#c(never_blocks)
+pub fn common(bytes: u64) u64 {
+    return c::sw_common(bytes)
+}
+
+#c(never_blocks)
+pub fn keep_apart(at: u64, bytes: u64) {
+    c::sw_keep_apart(at, bytes)
+}
+
+#c(never_blocks)
+pub fn see(at: u64) u64 {
+    return c::sw_see(at)
+}
+
+#c(never_blocks)
+pub fn show(at: u64, x: u64) {
+    c::sw_show(at, x)
+}
+
+// A file to wait for, until somebody rings; below 0 if there is none.
+#c(never_blocks)
+pub fn new_bell() i32 {
+    return c::sw_bell()
+}
+
+#c(never_blocks)
+pub fn ring(file: i32) {
+    c::sw_ring(file)
+}
+
+#c(never_blocks)
+pub fn hush(file: i32) {
+    c::sw_hush(file)
+}
+
+#c(never_blocks)
+pub fn close(file: i32) {
+    c::sw_close(file)
+}
+
 // The address of a function that generated code calls with one word, or as many as the number says
 #c(never_blocks)
 pub fn at1(f: c fn(u64) u64) u64 {
