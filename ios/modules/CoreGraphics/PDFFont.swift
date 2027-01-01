@@ -144,7 +144,7 @@ final class PDFMap {
         name = full.utf8.count > 7 && Array(full.utf8)[6] == 43 ? String(full.dropFirst(7)) : full
         marks = looks?.whole("Flags") ?? 0
         let low = name.lowercased(), bold = low.contains("bold") || low.contains("black") || low.contains("heavy") || (looks?.number("StemV") ?? 0) > 140, italic = low.contains("italic") || low.contains("oblique") || marks & 64 != 0
-        let fixed = low.contains("courier") || low.contains("mono") || marks & 1 != 0, sans = ["helvetica", "arial", "sans", "verdana", "tahoma", "calibri", "myriad"].contains { low.contains($0) }, serif = !sans && (low.contains("times") || low.contains("serif") || low.contains("georgia") || low.contains("garamond") || low.contains("palatino") || low.contains("roman") || marks & 2 != 0)
+        let fixed = low.contains("courier") || low.contains("mono") || marks & 1 != 0, sans = ["helvetica", "arial", "sans", "verdana", "tahoma", "calibri", "myriad"].contains { low.contains($0) }, serif = !sans && (marks & 2 != 0 || ["times", "serif", "georgia", "garamond", "palatino", "roman"].contains { low.contains($0) })
         face = PDFFace(like: name, fixed: fixed, serif: serif, bold: bold, italic: italic)
         (ascent, descent) = (looks?.number("Ascent").flatMap { $0 == 0 ? nil : $0 } ?? (serif ? 683 : 718), looks?.number("Descent").flatMap { $0 == 0 ? nil : -abs($0) } ?? -207)
         if case .stream(let s)? = d["ToUnicode"] { letters = PDFMap(s) } else if d.name("ToUnicode")?.hasPrefix("Identity") == true { letters = PDFMap(); letters!.isLetters = true }

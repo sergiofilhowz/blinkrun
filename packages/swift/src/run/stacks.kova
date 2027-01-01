@@ -223,12 +223,33 @@ fn (r: mut Runner)->take_turn(said: u64, io: std::Io) !std::IoError {
     if !r->is_turn_over() {
         return
     }
-    if now {
+    let whole: u64 = r.end_of_whole(at)
+    if whole != 0 {
+        raw::stop_at(whole)
+    } else if now {
         r.ready->push(u32(kept(CURRENT)))
         try r->go_on(io)
     } else {
         r.stop_soon()
     }
+}
+
+// Where what isn't to be cut in two ends, if `at` is in the middle of that, or 0
+fn (r: Runner).end_of_whole(at: u64) u64 {
+    var low: usize = 0
+    var high: usize = r.wholes.len()
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if r.wholes[middle][0] < at {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    if low == 0 || at >= r.wholes[low - 1][1] {
+        return 0
+    }
+    return r.wholes[low - 1][1]
 }
 
 fn (r: mut Runner)->count_turns(n: u32) {

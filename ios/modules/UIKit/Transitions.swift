@@ -281,7 +281,7 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     open var shouldPresentInFullscreen: Bool { true }
     open var shouldRemovePresentersView: Bool { shown?.fills ?? false }
     open var adaptivePresentationStyle: UIModalPresentationStyle { .none }
-    open func adaptivePresentationStyle(for t: UITraitCollection) -> UIModalPresentationStyle { delegate?.adaptivePresentationStyle(for: self) ?? .none }
+    open func adaptivePresentationStyle(for t: UITraitCollection) -> UIModalPresentationStyle { delegate?.adaptivePresentationStyle(for: self, traitCollection: t) ?? .none }
     open func containerViewWillLayoutSubviews() {}
     open func containerViewDidLayoutSubviews() {}
     open func presentationTransitionWillBegin() {}

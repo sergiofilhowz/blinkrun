@@ -95,6 +95,7 @@ fn (e: mut Engine)->obey_about(kind: u8, r: mut Reader) {
                 })
             }
             APP_RECORDS => answer->records(store.records())
+            APP_SHUTS_COOKIES => store.session.jar.is_shut = r->flag()
             _ => {
                 let kinds: u32 = r->word()
                 let since: f64 = r->real()

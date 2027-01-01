@@ -1,4 +1,4 @@
-public struct OperatingSystemVersion: Hashable, Codable, Sendable {
+@_foreign("NSOperatingSystemVersion") public struct OperatingSystemVersion: Hashable, Codable, Sendable {
     public var majorVersion: Int, minorVersion: Int, patchVersion: Int
     public init() { self.init(majorVersion: 0, minorVersion: 0, patchVersion: 0) }
     public init(majorVersion: Int, minorVersion: Int, patchVersion: Int) { (self.majorVersion, self.minorVersion, self.patchVersion) = (majorVersion, minorVersion, patchVersion) }

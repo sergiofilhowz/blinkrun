@@ -31,6 +31,16 @@ private struct Room: View {
     }
 }
 
+private final class Rows: UITableViewController {
+    override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 3 }
+    override func tableView(_ t: UITableView, titleForHeaderInSection s: Int) -> String? { "Head" }
+    override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
+        let c = UITableViewCell(style: .default, reuseIdentifier: nil)
+        (c.textLabel!.text, c.imageView!.image, c.accessoryType) = ("Five", UIImage(systemName: "gear"), .disclosureIndicator)
+        return c
+    }
+}
+
 /// The phone on its side. The numbers are those of an iPhone 17.
 @MainActor final class TurnTests: XCTestCase {
     private var window: UIWindow!, scene: UIWindowScene!
@@ -57,6 +67,29 @@ private struct Room: View {
         _ = await stand(.portrait)
         XCTAssertEqual(c.all.first, "goes to 402x874 from 874x402 low")
         XCTAssertEqual(c.all.last, "there 402x874 high")
+    }
+    /// The rows of a plain list are as wide as the phone, and what is in them keeps clear of its corners and its camera.
+    func testTheContentOfRowsStaysClearOfTheSides() async throws {
+        let c = Rows()
+        open(c)
+        func places() throws -> [CGRect] {
+            let t = c.tableView!
+            t.layoutIfNeeded()
+            let cell = try XCTUnwrap(t.cellForRow(at: IndexPath(row: 0, section: 0)))
+            cell.layoutIfNeeded()
+            let head = try XCTUnwrap(t.headerView(forSection: 0))
+            head.layoutIfNeeded()
+            return [cell.frame, cell.contentView.frame, cell.textLabel!.convert(cell.textLabel!.bounds, to: cell), head.contentView.frame].map { CGRect(x: ($0.minX * 3).rounded() / 3, y: 0, width: ($0.width * 3).rounded() / 3, height: 0) }
+        }
+        func row(_ x: CGFloat, _ w: CGFloat) -> CGRect { CGRect(x: x, y: 0, width: w, height: 0) }
+        func close(_ a: [CGRect], _ b: [CGRect], line: UInt = #line) { for (a, b) in zip(a, b) { XCTAssertEqual(a.minX, b.minX, accuracy: 0.4, line: line); XCTAssertEqual(a.width, b.width, accuracy: 0.4, line: line) } }
+        close(try places(), [row(0, 402), row(0, 371.667), row(55, 308.667), row(0, 402)])
+        _ = await stand(.landscapeRight)
+        close(try places(), [row(0, 874), row(62, 723.667), row(117, 660.667), row(62, 750)])
+        c.tableView.insetsContentViewsToSafeArea = false
+        close(try places(), [row(0, 874), row(0, 843.667), row(55, 780.667), row(0, 874)])
+        _ = await stand(.portrait)
+        close(try places(), [row(0, 402), row(0, 371.667), row(55, 308.667), row(0, 402)])
     }
     func testAWayThatTheControllerDoesntStandIsAnError() async {
         let c = Told()

@@ -1,0 +1,323 @@
+import net::cookies
+import net::url
+import web
+
+// `WKContentRuleList`: what an app doesn't let its pages load. The app's side has read the rules
+// and made steps of their patterns, see `Rules.swift`.
+
+struct Pattern {
+    // It begins where the address does.
+    is_first: bool,
+    // Small letters aren't the same as large ones.
+    is_exact: bool,
+    // Letters that are in whatever it finds.
+    run: String,
+    steps: List<u8>,
+}
+
+struct Rule {
+    filter: Pattern,
+    // 0 each: of any kind, from anywhere, in any frame.
+    kinds: u32,
+    loads: u8,
+    places: u8,
+    method: String,
+    when: u8,
+    tops: List<Pattern>,
+    act: u8,
+    selector: String,
+}
+
+const ACT_BLOCK: u8 = 0
+const ACT_BLOCK_COOKIES: u8 = 1
+const ACT_HIDE: u8 = 2
+const ACT_FORGET: u8 = 3
+const ACT_MAKE_HTTPS: u8 = 4
+
+// 3 is a page by itself.
+const WHEN_FRAME: u8 = 5
+
+const KIND_TOP: u32 = 1
+const KIND_CHILD: u32 = 2
+const KIND_SOCKET: u32 = 128
+
+const IS_OWN: u8 = 1
+const IS_THIRD: u8 = 2
+
+const IN_TOP: u8 = 1
+const IN_CHILD: u8 = 2
+
+// Something that a page wants, as rules look at it.
+struct Wanted {
+    url: String,
+    low: String,
+    kind: u32,
+    load: u8,
+    place: u8,
+    method: String,
+    top: String,
+    frame: String,
+}
+
+struct Verdict {
+    is_blocked: bool = false,
+    drops_cookies: bool = false,
+    makes_https: bool = false,
+    hides: List<String> = List<String>.new(),
+}
+
+fn (r: mut Reader)->pattern() Pattern {
+    return Pattern{ is_first: r->flag(), is_exact: r->flag(), run: r->text(), steps: r->data() }
+}
+
+fn (e: mut Engine)->take_rules(r: mut Reader) {
+    let number: u32 = r->word()
+    var all: Reader = Reader.new(r->data())
+    var rules = List<Rule>.new()
+    for _ in 0..<all->word() {
+        let filter: Pattern = all->pattern()
+        let kinds: u32 = all->word()
+        let loads: u8 = all->byte()
+        let places: u8 = all->byte()
+        let method: String = all->text()
+        let when: u8 = all->byte()
+        var tops = List<Pattern>.new()
+        if when != 0 {
+            for _ in 0..<all->word() {
+                tops->push(all->pattern())
+            }
+        }
+        rules->push(
+            Rule{
+                filter: own filter,
+                kinds: kinds,
+                loads: loads,
+                places: places,
+                method: own method,
+                when: when,
+                tops: own tops,
+                act: all->byte(),
+                selector: all->text(),
+            },
+        )
+    }
+    e.rules->put(number, own rules)
+}
+
+// What the lists of a view say to something that it wants.
+fn (e: Engine).judge(view: View, wanted: Wanted) Verdict {
+    var out = Verdict{ .. }
+    var at = Machine.new()
+    for number in view.rules {
+        let list: ?List<Rule> = e.rules.get(number)
+        if list == null {
+            continue
+        }
+        // From the last: one that forgets the earlier ones ends it.
+        for i in (0..<list.len()).reversed() {
+            if !list[i].fits(wanted, mut at) {
+                continue
+            }
+            match list[i].act {
+                ACT_BLOCK => out.is_blocked = true
+                ACT_BLOCK_COOKIES => out.drops_cookies = true
+                ACT_HIDE => out.hides->push(list[i].selector.clone())
+                ACT_MAKE_HTTPS => out.makes_https = true
+                ACT_FORGET => break
+                _ => {}
+            }
+        }
+    }
+    return out
+}
+
+fn (r: Rule).fits(w: Wanted, at: mut Machine) bool {
+    if (
+        (r.kinds != 0 && (r.kinds & w.kind) == 0)
+        || (r.loads != 0 && (r.loads & w.load) == 0)
+        || (r.places != 0 && (r.places & w.place) == 0)
+        || (r.method != "" && r.method != w.method)
+        || !r.filter.finds(w.url, w.low, mut at)
+    ) {
+        return false
+    }
+    if r.when == 0 {
+        return true
+    }
+    let around: String
+    if r.when >= WHEN_FRAME {
+        around = w.frame
+    } else {
+        around = w.top
+    }
+    var is_there: bool = false
+    for top in r.tops {
+        if top.finds(around, lower(around), mut at) {
+            is_there = true
+            break
+        }
+    }
+    // Every other one is an `unless-`.
+    return is_there == ((r.when & 1) != 0)
+}
+
+// ---- patterns ----------------------------------------------------------------------------------
+
+// The steps that a pattern is at while an address goes by.
+struct Machine {
+    now: List<u32>,
+    next: List<u32>,
+    // When a step was last reached, so that it is there once.
+    marks: List<u32>,
+    time: u32,
+}
+
+fn Machine.new() Machine {
+    return Machine{ now: List<u32>.new(), next: List<u32>.new(), marks: List<u32>.new(), time: 0 }
+}
+
+const STEP_SET: u8 = 0
+const STEP_LETTER: u8 = 1
+const STEP_TWO_WAYS: u8 = 2
+const STEP_GO: u8 = 3
+const STEP_END: u8 = 4
+
+fn (p: Pattern).finds(exact: String, low: String, at: mut Machine) bool {
+    let text: String
+    if p.is_exact {
+        text = exact
+    } else {
+        text = low
+    }
+    if p.run != "" && !text.contains(p.run) {
+        return false
+    }
+    at.now->clear()
+    for at.marks.len() <= p.steps.len() {
+        at.marks->push(0)
+    }
+    let bytes: []u8 = text.bytes()
+    for i in 0..=bytes.len() {
+        at.time += 1
+        // Steps of the letter before are in `now` already; a pattern may begin at any.
+        let before: List<u32> = at.now.clone()
+        at.now->clear()
+        for step in before {
+            if at->reach(p, step, i == bytes.len()) {
+                return true
+            }
+        }
+        if (i == 0 || !p.is_first) && at->reach(p, 0, i == bytes.len()) {
+            return true
+        }
+        if i == bytes.len() {
+            return false
+        }
+        at.next->clear()
+        let c: u8 = bytes[i]
+        for step in at.now {
+            let s = usize(step)
+            if p.steps[s] == STEP_LETTER {
+                if p.steps[s + 1] == c {
+                    at.next->push(step + 2)
+                }
+            } else if c < 128 && ((p.steps[s + 1 + usize(c >> 3)] >> (c & 7)) & 1) != 0 {
+                at.next->push(step + 17)
+            }
+        }
+        at.now->clear()
+        for step in at.next {
+            at.now->push(step)
+        }
+        if at.now.len() == 0 && p.is_first {
+            return false
+        }
+    }
+    return false
+}
+
+// Goes on to the steps that wait for a letter; true when the pattern is through.
+fn (m: mut Machine)->reach(p: Pattern, step: u32, is_end: bool) bool {
+    let s = usize(step)
+    if m.marks[s] == m.time {
+        return false
+    }
+    m.marks[s] = m.time
+    match p.steps[s] {
+        STEP_SET, STEP_LETTER => {
+            m.now->push(step)
+            return false
+        }
+        STEP_TWO_WAYS => {
+            return m->reach(p, p.way(s + 1), is_end) || m->reach(p, p.way(s + 3), is_end)
+        }
+        STEP_GO => return m->reach(p, p.way(s + 1), is_end)
+        STEP_END => return is_end && m->reach(p, step + 1, is_end)
+        _ => return true
+    }
+}
+
+fn (p: Pattern).way(at: usize) u32 {
+    return u32(p.steps[at]) | (u32(p.steps[at + 1]) << 8)
+}
+
+// ---- what pages want ---------------------------------------------------------------------------
+
+fn kind_number(request: web::FetchRequest) u32 {
+    if request.navigation {
+        if request.frame == web::MAIN_FRAME {
+            return KIND_TOP
+        }
+        return KIND_CHILD
+    }
+    match request.resource_type {
+        "image" => return 4
+        "stylesheet" => return 8
+        "script" => return 16
+        "font" => return 32
+        "fetch", "xhr", "eventsource" => return 64
+        "media" => return 1024
+        "ping" => return 4096
+        _ => return 256
+    }
+}
+
+fn (v: View).wanted(address: url::Url, kind: u32, frame: u32, method: String) Wanted {
+    let url: String = address.href()
+    var top: url::Url = v.tab.page.address.clone()
+    if kind == KIND_TOP {
+        top = address.clone()
+    }
+    var load: u8 = IS_OWN
+    if cookies::site_of(top.origin()) != cookies::site_of(address.origin()) {
+        load = IS_THIRD
+    }
+    var place: u8 = IN_TOP
+    var around: String = top.href().clone()
+    if frame != web::MAIN_FRAME {
+        place = IN_CHILD
+        let page: ?web::Page = v.tab.frame(frame)
+        if page != null && kind != KIND_CHILD {
+            around = page.address.href().clone()
+        } else if kind == KIND_CHILD {
+            around = url.clone()
+        }
+    }
+    return Wanted{
+        url: url.clone(),
+        low: lower(url),
+        kind: kind,
+        load: load,
+        place: place,
+        method: method.clone(),
+        top: top.href().clone(),
+        frame: own around,
+    }
+}
+
+// What hides parts of a page does so in the document that the request is for, or that made it.
+fn (v: mut View)->hide(frame: u32, selectors: own List<String>) {
+    for it in selectors {
+        v.tab->hide(frame, it)
+    }
+}

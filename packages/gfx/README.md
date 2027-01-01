@@ -96,6 +96,7 @@ As found with `tools/oracle` in Playwright's image; the scripts in `oracle/` che
   `monospace` is WenQuanYi Zen Hei Mono, `system-ui` WenQuanYi Zen Hei. Unknown names are skipped; the standard font comes last.
 - **Fallback** goes by character: WenQuanYi Zen Hei, Loma, IPAGothic, FreeSans, FreeSerif, FreeMono, Liberation, Unifont. The language
   changes the order for Japanese, Chinese, Korean and Arabic. Emoji take Noto Color Emoji unless a listed font has them.
+  A letter that none of these has comes from any font of the machine that has it, one without serifs rather than another.
 - **Sizes** are cut to 1/100 px, then to 1/64.
 - **Advances.** Fonts of the system that a page names have fractional advances, without hinting. Fonts of the page and fallback fonts are hinted
   and have whole px; after kerning each is rounded again. `text-rendering: geometricPrecision` and dense screens turn hinting off for the former.
@@ -180,6 +181,7 @@ Against Chromium 145. Differences of px are of 255. Text, as measured by the scr
 | --- | --- |
 | Widths and heights of Latin, Greek and Cyrillic text in 14 families | 3,000 of 3,000 equal |
 | Mixed scripts and emoji, with fallback | 2,962 of 3,000 |
+| Devanagari, Bengali, Gujarati, Gurmukhi, Tamil, Telugu, Kannada, Malayalam, Oriya, Khmer and Burmese in Noto Sans and Serif | widths of 3,300 of 3,300 lines equal |
 | Geist (variable, WOFF2), with features and spacing | 1,492 of 1,500 |
 | Small capitals | 1,499 of 1,500 |
 | Shadows of text, blurred by 1 to 12 px | at most 4, mostly 1 |
@@ -270,9 +272,13 @@ python3 oracle/pictures.py photo.jpg      # files as `cmd/picture` and Chromium 
 python3 oracle/sentences.py               # writes the test data anew; also sheet.py and letters.py
 ```
 
+`cmd/glyphs` shapes lines with a font file, and `oracle/shapes.py FILE.ttf WORDS.txt` sets its glyphs, letters and places beside those of the
+HarfBuzz of the machine, which nothing else here loads.
+
 ## What is missing
 
-- Scripts that need shaping of their own: Devanagari and the other Indic ones, Khmer, Myanmar. Arabic in fonts without GSUB.
+- Sinhala, Tibetan, Javanese and the other scripts that HarfBuzz gives to its Universal Shaping Engine: their signs stay where they are
+  written. Arabic in fonts without GSUB.
 - `font-variant-caps: unicase`, optical sizes chosen by themselves, sbix and COLR glyphs.
 - A layer with filters is drawn once for all tiles. In Chromium each tile has its own, so the shadow of what lies behind its side is of that
   layer: near the sides of tiles a few px of curves differ.
