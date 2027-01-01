@@ -14,6 +14,8 @@ pub struct Stubs {
     // Where it is kept which stack runs, and which one has the main thread
     pub current_at: u64,
     pub main_at: u64,
+    // Which actor the stack is in, or 0
+    pub actor_at: u64,
 }
 
 struct Hop {
@@ -61,6 +63,8 @@ pub struct Emitter {
     hops: List<Hop>,
     // From this offset on, the code is of this node
     pub places: List<Mark>,
+    // Where another stack may have its turn: offsets
+    pub turns: List<u32>,
     // How far the return address is from the stack pointer
     pub frame: u32,
     // The register that finds the frame: the stack pointer, unless it moves
@@ -81,6 +85,7 @@ pub fn Emitter.new(stubs: Stubs) Emitter {
         colds: List<Cold>.new(),
         hops: List<Hop>.new(),
         places: List<Mark>.new(),
+        turns: List<u32>.new(),
         frame: 0,
         base: RSP,
         words_at: 0,
@@ -101,6 +106,7 @@ pub fn (e: mut Emitter)->emit(c: mut Code, base: u64, entries: []u64) {
     e.named->clear()
     e.colds->clear()
     e.places->clear()
+    e.turns->clear()
     e->open_frame(mut c)
     var mark: usize = 0
     e.node = 0
@@ -663,6 +669,7 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
     let one: Ins = c.ins[i]
     match one.op {
         Op.Nop => {}
+        Op.Turn => e.turns->push(u32(e.asm.bytes.len()))
         Op.Label => e.placed[usize(one.a)] = u32(e.asm.bytes.len()) + 1
         Op.Entry => e->take_over(c, one.c, false)
         Op.Jump => {
@@ -1378,7 +1385,16 @@ fn (e: mut Emitter)->hop(c: Code, one: Ins, entries: []u64) {
         e->leave(apart, away)
         e->land(done)
     } else if one.cc == OFF_MAIN {
-        e->leave(apart, away)
+        // Off the main thread, and out of any actor
+        e.asm->math_memory(X_COMPARE, R_10, Mem{ base: R_11, disp: apart })
+        let out: usize = e->short_when(EQUAL)
+        let actor: i64 = i64(e.stubs.actor_at) - i64(e.stubs.current_at)
+        e.asm->load(AS_64, R_10, Mem{ base: R_11, disp: actor })
+        e.asm->compare_number(R_10, 0)
+        let over: usize = e->short_when(EQUAL)
+        e->land(out)
+        e.asm->call(away)
+        e->land(over)
     }
     e->land(there)
 }

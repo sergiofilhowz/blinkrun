@@ -277,8 +277,8 @@ fn (m: mut Maker)->make_member(id: u32, key: Key) {
         list->push(context)
     }
     m->entry(list)
-    if (d.flags & lang::D_ASYNC) != 0 {
-        m->begin_async()
+    if key.kind == Ik.Body {
+        m->may_turn()
     }
     if context != 0 {
         m.frames[frame].context = context
@@ -287,6 +287,9 @@ fn (m: mut Maker)->make_member(id: u32, key: Key) {
     m->bind_params(key.decl, args)
     if self_type != 0 {
         m->bind_self(key.decl, self)
+    }
+    if (d.flags & lang::D_ASYNC) != 0 {
+        m->begin_async()
     }
     m.frames[frame].result = result
     m.frames[frame].out = out
@@ -1366,11 +1369,20 @@ fn (m: mut Maker)->make_closure(id: u32, key: Key) {
     let context: u32 = m.c->variable(code::AS_64)
     list->push(context)
     m->entry(list)
+    m->may_turn()
     m.frames[frame].home = m.homes.get(key.node) ?? lang::Home.Anywhere
+    m->open_context(key.node, context)
     if (m.w.types.at(key.b).a & lang::FUN_ASYNC) != 0 {
+        if m.w.node(key.node).kind == lang::Nk.Closure {
+            let mods: u32 = m.w.field(m.w.node(key.node).a, lang::CL_MODS)
+            let said: u32 = m.w->actor_among(mods, key.decl, m.w.decl(key.decl).file)
+            if said != 0 {
+                m.frames[frame].home = lang::Home.Actor
+                m.frames[frame].actor = m->shared_actor(said)
+            }
+        }
         m->begin_async()
     }
-    m->open_context(key.node, context)
     m.frames[frame].result = result
     m.frames[frame].out = out
     m.frames[frame].exit = m.c->label()
@@ -1756,6 +1768,22 @@ fn (m: mut Maker)->make_initial(id: u32, key: Key) {
         // `let (a, b) = …`: all of them now.
         all = m.w.declared_by(d.node)
     }
+    // The first who asks for it sets it, and whoever asks meanwhile waits.
+    let core: u32 = m.w.core_module()
+    let plain: u32 = m->empty_pack()
+    let state: u32 = m.c->number(i64(m->global_at(all[0])))
+    let begin: u32 = m.w.global_named(core, lang::W_X_ONCE_BEGIN)
+    let first: u32 = m->call_for_word(m->instance(Key.of(Ik.Body, begin, plain)), [state])
+    let mine: u32 = m.c->label()
+    let other: u32 = m.c->label()
+    m.c->branch_number(code::EQUAL, first, 0, other, mine)
+    m.c->put(other)
+    m.c->give([])
+    m.c->put(mine)
+    for k in 1..<all.len() {
+        // All of them are set by then.
+        m->global_at(all[k])
+    }
     for decl in all {
         let at: u64 = m->global_at(decl)
         let type: u32 = m->kept_type(decl, lang::NO_GENERICS, key.pack)
@@ -1767,9 +1795,16 @@ fn (m: mut Maker)->make_initial(id: u32, key: Key) {
         if l.size > 0 {
             m->put(v, m.c->number(i64(at)), 16)
         }
-        m.c->store(code::AS_64, m.c->number(i64(at)), 0, m.c->number(1))
+        if decl != all[0] {
+            m.c->store(code::AS_64, m.c->number(i64(at)), 0, m.c->number(1))
+        }
     }
     if !m.c.ended() {
+        let end: u32 = m.w.global_named(core, lang::W_X_ONCE_END)
+        m->call_plain(
+            m->instance(Key.of(Ik.Body, end, plain)),
+            [m.c->number(i64(m->global_at(all[0])))],
+        )
         m->close(0)
         m.c->give([])
     }

@@ -10,7 +10,7 @@ import Native
 /// Whose body is being asked for: what it reads is what it is asked again for.
 enum Reading {
     nonisolated(unsafe) static var now: Node?
-    static func by(_ node: Node?, _ f: () -> Void) { let was = now; now = node; defer { now = was }; f() }
+    static func by(_ node: Node?, _ f: () -> Void) { let was = now; _uncut(1); now = node; defer { now = was; _uncut(-1) }; f() }
 }
 
 @MainActor class Node {

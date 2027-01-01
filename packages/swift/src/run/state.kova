@@ -60,6 +60,28 @@ pub const FREE: u64 = 1024
 
 pub const FRESH: u64 = 4096
 
+// The same lists of free blocks, while somebody is told of each block: `FREE` is empty then, so
+// that what the program does by itself has to ask.
+pub const ASIDE: u64 = 8192
+
+// Who is told of blocks: 0, or where the address of a function is; whether it is being told; how
+// many blocks it is still to be told of, and those
+pub const TOLD_AT: u64 = 248
+
+pub const TELLING: u64 = 256
+
+pub const TO_TELL: u64 = 264
+
+// Above 0 while the stack does what isn't to be cut in two by another's turn
+pub const UNCUT: u64 = 272
+
+// The actor that the stack is in, or 0
+pub const ACTOR: u64 = 280
+
+pub const NEWS: u64 = 196608
+
+pub const MOST_NEWS: u64 = 8000
+
 // What was found for a type and a question: 32 bytes for each of `KNOWN_COUNT`
 pub const KNOWN: u64 = 65536
 
@@ -68,7 +90,10 @@ pub const KNOWN_COUNT: u64 = 4096
 // For each chunk of the heap, the class of the blocks in it
 pub const CLASS_OF: u64 = 1 << 18
 
-pub const STATE_BYTES: u64 = (1 << 18) + (1 << 20)
+// For the first chunk of a block that has chunks of its own, how many times 16 KiB it was asked for
+pub const PAGES_OF: u64 = (1 << 18) + (1 << 20)
+
+pub const STATE_BYTES: u64 = (1 << 18) + (1 << 20) + (4 << 20)
 
 pub const CHUNK: u64 = 65536
 

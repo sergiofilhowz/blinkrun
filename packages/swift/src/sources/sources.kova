@@ -24,6 +24,8 @@ pub struct Ways {
     // Conditions of `#if`, and features
     pub words: List<String> = List<String>.new(),
     pub language: [2]u32 = [5, 10],
+    // One of those that come with blinkrun
+    pub library: bool = false,
 }
 
 pub struct File {
@@ -93,7 +95,11 @@ pub fn (s: mut Sources)->add_folder(folder: String, io: std::Io) !std::IoError {
         var files = List<File>.new()
         try read_folder("${folder}/${one.name}", mut files, io)
         if files.len() > 0 {
-            s->add_module(one.name, own files)
+            s->add_module_with(
+                one.name,
+                own files,
+                Ways{ words: List<String>.from(PLAIN), library: true, .. },
+            )
         }
     }
 }
@@ -358,6 +364,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         if c != null {
             w.modules[usize(module)].c = c + 1
         }
+        w.modules[usize(module)].library = s.modules[i].ways.library
         w.modules[usize(module)].six = s.modules[i].ways.language[0] >= 6
         w.modules[usize(module)].stays = s.modules[i].ways.words.contains(STAYS)
         for one in s.modules[i].files {

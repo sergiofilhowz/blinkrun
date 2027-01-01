@@ -552,6 +552,26 @@ fn (m: mut Maker)->guard(n: lang::Node) {
 
 // ---- loops ----
 
+// Where a function or a turn of a loop begins, another stack of the program may go on in the middle
+// of this one, as another thread would: nothing of the library is half done there, and no object is
+// between two that keep it. Within the library that is so only where it says it is.
+pub fn (m: mut Maker)->may_turn() {
+    let decl: u32 = m.frames[m.at].decl
+    if decl == 0 || m.c.ended() {
+        return
+    }
+    if m.w.modules[usize(m.w.module_of(decl))].library {
+        var at: u32 = decl
+        for at != 0 && !m.w.has_attribute(m.w.decl(at).mods, lang::W_X_MAY_TURN) {
+            at = m.w.decl(at).parent
+        }
+        if at == 0 {
+            return
+        }
+    }
+    m.c->push(code::Op.Turn.blank())
+}
+
 fn (m: mut Maker)->push_loop(node: u32, name: u32, out: u32, again: u32, top: u32) {
     m.loops->push(
         Loop{ node: node, name: name, out: out, again: again, top: top, fall: 0, named: false },
@@ -566,6 +586,7 @@ fn (m: mut Maker)->while_loop(node: u32, n: lang::Node, name: u32) {
     m.c->jump(top)
     m.c.depth += 1
     m.c->put(top)
+    m->may_turn()
     m->push_loop(node, name, out, top, mark)
     m->conditions(n.a, out, mark)
     m->block(n.b)
@@ -586,6 +607,7 @@ fn (m: mut Maker)->repeat_loop(node: u32, n: lang::Node, name: u32) {
     m.c->jump(top)
     m.c.depth += 1
     m.c->put(top)
+    m->may_turn()
     m->push_loop(node, name, out, again, mark)
     m->block(n.a)
     m.c->jump(again)
@@ -645,6 +667,7 @@ fn (m: mut Maker)->for_loop(node: u32, n: lang::Node, name: u32) {
     m.c->jump(top)
     m.c.depth += 1
     m.c->put(top)
+    m->may_turn()
     let inside: u32 = m.mark()
     m->push_loop(node, name, out, top, inside)
     m.node = node
@@ -1576,6 +1599,7 @@ fn (m: mut Maker)->built_for(node: u32, n: lang::Node) Val {
     m.c->jump(top)
     m.c.depth += 1
     m.c->put(top)
+    m->may_turn()
     let inside: u32 = m.mark()
     let next: Val = m->steady(
         m->ask(lang::W_BIG_ITERATOR_PROTOCOL, lang::W_NEXT, stepper, List<Val>.new()),

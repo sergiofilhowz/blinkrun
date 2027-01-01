@@ -45,3 +45,6 @@ void __flush_all(void);
 void *__native_alloc(unsigned long size);
 void __native_free(void *at);
 unsigned long __native_room(void *at);
+// How much a block was asked for, or so; it is of `size` from now on.
+unsigned long __native_size(void *at);
+void __native_resize(void *at, unsigned long size);

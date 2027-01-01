@@ -337,8 +337,9 @@ public nonisolated final class UIBezierPath: NSObject, @unchecked Sendable {
 
 nonisolated(unsafe) private var contexts: [CGContext] = []
 public nonisolated func UIGraphicsGetCurrentContext() -> CGContext? { contexts.last }
-public nonisolated func UIGraphicsPushContext(_ c: CGContext) { contexts.append(c) }
-public nonisolated func UIGraphicsPopContext() { contexts.removeLast() }
+// There is one list for all threads: no other has its turn while one draws.
+public nonisolated func UIGraphicsPushContext(_ c: CGContext) { _uncut(1); contexts.append(c) }
+public nonisolated func UIGraphicsPopContext() { contexts.removeLast(); _uncut(-1) }
 /// The marks of a drawing begun here, and its scale: nil outside of one.
 nonisolated(unsafe) private var drawings: [(CGContext, CGSize, CGFloat)] = []
 public nonisolated func UIGraphicsBeginImageContextWithOptions(_ s: CGSize, _ opaque: Bool, _ scale: CGFloat) { let k = scale == 0 ? UIScreen.main.scale : scale, c = CGContext(marksIn: CGSize(width: s.width * k, height: s.height * k), opaque: opaque); c.scaleBy(x: k, y: k); c.base = c.ctm; drawings.append((c, s, k)); UIGraphicsPushContext(c) }
