@@ -427,7 +427,35 @@ final class LocaleData: @unchecked Sendable {
         return ["root", "en"]
     }()
     private func part(_ place: String, _ key: String) -> LocaleText { LocaleText.of(place == "root" ? "" : String(place.prefix { $0 != "_" }), LocaleText.part(key)) }
+    /// This one as it writes dates in another calendar: their names, patterns and stretches are what it has for that one.
+    func dated(_ c: Calendar.Identifier) -> LocaleData {
+        let name: String
+        switch c {
+        case .gregorian, .iso8601: return self
+        case .islamicCivil, .islamicTabular, .islamicUmmAlQura: name = "islamic"
+        default: name = c.cldr
+        }
+        if almanac == name { return self }
+        if let had = others[name] { return had }
+        let one = LocaleData(said)
+        one.almanac = name; others[name] = one
+        return one
+    }
+    private var almanac: String?, others: [String: LocaleData] = [:]
+    /// What another calendar doesn't say is as in all that aren't ours, and the days of the week and the quarters are as in our own.
     func find(_ key: String) -> [String]? {
+        guard let almanac else { return look(key) }
+        let b = Array(key.utf8)
+        if b.count > 1, b[0] == 105, b[1] == 58 || b[1] == 42 { return look("ig" + key.dropFirst()) }
+        if b.count == 2, "MLEcQqG".utf8.contains(b[0]), "wans".utf8.contains(b[1]) {
+            // Years that are ours by another number have our months.
+            let ours = (b[0] == 77 || b[0] == 76) && ["buddhist", "japanese", "roc"].contains(almanac)
+            return look("y\(almanac):\(key)") ?? (ours ? nil : look("ygeneric:\(key)")) ?? (b[0] == 71 ? nil : look(key))
+        }
+        if key == "Da" { return nil }
+        return ["D", "Dt", "S", "A", "leap"].contains(key) || key.hasPrefix("cycle") ? look("y\(almanac):\(key)") ?? look("ygeneric:\(key)") ?? (key == "A" ? look(key) : nil) : look(key)
+    }
+    private func look(_ key: String) -> [String]? {
         if let had = read[key] { return had.isEmpty ? nil : had }
         for p in places { if let all = part(p, key).line(key, p) { read[key] = all == [""] ? [] : all; return all == [""] ? nil : all } }
         read[key] = []
@@ -435,7 +463,11 @@ final class LocaleData: @unchecked Sendable {
     }
     func list(_ key: String) -> [String] { find(key) ?? [] }
     /// All keys that begin so and aren't said to be nothing.
-    func keys(_ start: String) -> [String] { var all: Set<String> = []; for p in places { all.formUnion(part(p, start).keys(start, p)) }; return all.sorted().filter { find($0) != nil } }
+    func keys(_ start: String) -> [String] {
+        if almanac != nil, start == "i:" { return like("ig:").map { "i" + $0.dropFirst(2) } }
+        return like(start)
+    }
+    private func like(_ start: String) -> [String] { var all: Set<String> = []; for p in places { all.formUnion(part(p, start).keys(start, p)) }; return all.sorted().filter { look($0) != nil } }
     func pairs(_ key: String) -> [(String, String)] { list(key).map { let kv = $0.split(separator: "~", maxSplits: 1, omittingEmptySubsequences: false); return kv.count == 2 ? (String(kv[0]), String(kv[1])) : ("", $0) } }
     func name(_ key: String, _ of: String) -> String? {
         for p in places { let one = part(p, key).name(key, of, p); if one.found { return one.1 } }
