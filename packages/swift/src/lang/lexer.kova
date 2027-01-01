@@ -653,6 +653,9 @@ fn (p: mut Parser)->intern_range(at: usize, end: usize) u32 {
 pub fn (p: mut Parser)->next() {
     let after_dot: bool = p.tok.kind == Tk.Dot
     p.last_end = p.tok.end
+    if p.tok.atom != W_TRY && p.tok.atom != W_AWAIT {
+        p.before = p.last_end
+    }
     var i: usize = p.at
     var fresh = false
     for i < p.src.len() {

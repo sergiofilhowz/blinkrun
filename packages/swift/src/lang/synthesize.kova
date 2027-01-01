@@ -160,8 +160,19 @@ fn (w: Program).wrapped_among(decl: u32) List<u32> {
             out->push(one)
         }
     }
-    // Those of the type itself aren't among its fields.
-    let list: u32 = w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)
+    // Those of the type itself aren't among its fields, and an extension may have them as well.
+    var parts = List<u32>.from([decl])
+    parts->append(w.nominals[info].extensions)
+    for part in parts {
+        out->append(w.wrapped_statics(decl, part))
+    }
+    return out
+}
+
+// The wrapped variables of a type itself that it or one of its extensions writes
+fn (w: Program).wrapped_statics(decl: u32, part: u32) List<u32> {
+    var out = List<u32>.new()
+    let list: u32 = w.field(w.node(w.decl(part).node).c, TY_MEMBERS)
     for i in 0..<w.p.tree.count(list) {
         let n: Node = w.node(w.p.tree.item(list, i))
         if (
@@ -179,7 +190,10 @@ fn (w: Program).wrapped_among(decl: u32) List<u32> {
             }
             var at: u32 = w.members.get(pair(decl, name.a)) ?? 0
             for at != 0 {
-                if (w.decl(at).flags & (D_WRAPPED | D_STATIC)) == (D_WRAPPED | D_STATIC) {
+                if (
+                    (w.decl(at).flags & (D_WRAPPED | D_STATIC)) == (D_WRAPPED | D_STATIC)
+                    && w.decl(at).parent == part
+                ) {
                     out->push(at)
                 }
                 at = w.decl(at).next

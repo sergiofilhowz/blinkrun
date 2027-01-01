@@ -2371,7 +2371,11 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
     if name == lang::W_ISOLATION {
         return m->nil(type)
     }
-    let at: u32 = m.w.node(m.node).at
+    var whose: u32 = m.node
+    if m.caller != 0 {
+        whose = m.caller
+    }
+    let at: u32 = m.w.node(whose).at
     let place: String = m.w.place_of(at)
     var parts = List<String>.new()
     for one in place.split(":") {
@@ -2380,6 +2384,10 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
     let count: usize = parts.len()
     match name {
         lang::W_LINE, lang::W_COLUMN => {
+            if count < 3 {
+                // In what nobody wrote
+                return m->number_value(read_number("1", false, true), type)
+            }
             var which: usize = count - 2
             if name == lang::W_COLUMN {
                 which = count - 1
@@ -2391,9 +2399,15 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
             for decl != 0 && m.w.decl(decl).name == 0 {
                 decl = m.w.decl(decl).parent
             }
+            let d: lang::Decl = m.w.decl(decl)
+            if d.kind == lang::Dk.Var && (d.flags & lang::D_SYNTHETIC) != 0 && d.info != 0 {
+                // What keeps a wrapped variable is called as that one.
+                decl = d.info
+            }
             return m->text_literal(m.shown_name(decl), type)
         }
         lang::W_DSOHANDLE => return Val.words(type, [m.c->number(0)])
+        lang::W_X_SOURCE_NOTES => return m->text_literal(m.w.p.notes_before(at).join("\u{1}"), type)
         lang::W_X_SOURCE_TEXT => {
             let n: lang::Node = m.w.node(m.node)
             if n.kind != lang::Nk.MacroUse || m.w.p.tree.count(n.b) == 0 {
@@ -2407,8 +2421,7 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
             if name != lang::W_FILE_ID {
                 return m->text_literal(path, type)
             }
-            let decl: u32 = m.frames[m.at].decl
-            let module: u32 = m.w.modules[usize(m.w.module_of(decl))].name
+            let module: u32 = m.w.modules[usize(m.w.module_at(at))].name
             var last: usize = 0
             for i, c in path.bytes() {
                 if c == '/' {

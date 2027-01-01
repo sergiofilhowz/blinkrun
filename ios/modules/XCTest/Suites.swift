@@ -21,6 +21,8 @@ import Foundation
     public let name: String
     public var tests: [(name: String, run: () -> Void)] = []
     var suite: XCTSuite?
+    /// What runs all those that were asked for, when each says only that it was
+    public static var together: (() -> Void)?
     public init(_ n: String) { name = n }
 }
 /// The classes with tests that there are.
@@ -192,7 +194,7 @@ final class Going: @unchecked Sendable {
     static func fail(_ said: String, _ file: String, _ line: UInt, _ type: XCTIssue.IssueType = .assertionFailure, error: (any Error)? = nil, detail: String? = nil, ends: Bool = false) {
         let place = file == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: file, lineNumber: Int(line))
         let issue = XCTIssue(type: type, compactDescription: said, detailedDescription: detail, sourceCodeContext: XCTSourceCodeContext(location: place), associatedError: error)
-        guard let me = now else { return aside(issue) }
+        guard let me = now else { return _hearsBeside?(said, file, Int(line)) == true ? () : aside(issue) }
         let had = MainActor.assumeIsolated { me.test.testRun }?.totalFailureCount ?? 0
         me.test.record(issue)
         let (more, stops) = MainActor.assumeIsolated { ((me.test.testRun?.totalFailureCount ?? 0) > had, !me.test.continueAfterFailure) }
@@ -277,6 +279,33 @@ public enum _TestReport {
         tell("mark", "\(marks)")
     }
 }
+extension _TestReport {
+    /// Puts a file by for a test. Another one of that name gets a number.
+    public static func keep(_ data: Data, _ name: String, of test: String) {
+        guard let to = ProcessInfo.processInfo.environment["BLINKRUN_ATTACHMENTS"] else { return }
+        let folder = URL(fileURLWithPath: to).appendingPathComponent(MainActor.assumeIsolated { (Tests.several ? Tests.module + "." : "") + test }.replacingOccurrences(of: "/", with: "."))
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = name.replacingOccurrences(of: "/", with: "-"), dot = name.firstIndex(of: ".") ?? name.endIndex
+        var file = folder.appendingPathComponent(name), n = 1
+        while FileManager.default.fileExists(atPath: file.path) { n += 1; file = folder.appendingPathComponent("\(name[..<dot])-\(n)\(name[dot...])") }
+        if (try? data.write(to: file)) != nil { tell("kept", file.path) }
+    }
+}
+
+// MARK: Beside Swift Testing's
+
+/// Who hears of what is wrong while none of these tests is on: a test of Swift Testing's may use `XCTAssert`. Whether it was its.
+nonisolated(unsafe) public var _hearsBeside: ((_ said: String, _ file: String, _ line: Int) -> Bool)?
+/// Whether one of these tests is on, which may use `#expect`
+public var _isBeside: Bool { Going.now != nil }
+public func _recordBeside(_ said: String, _ file: String?, _ line: Int, error: (any Error)?, isFailure: Bool) {
+    guard let me = Going.now else { return }
+    let place = file.map { XCTSourceCodeLocation(filePath: $0, lineNumber: line) }
+    if isFailure { return Going.fail(said, file ?? "<unknown>", UInt(line), error == nil ? .assertionFailure : .thrownError, error: error) }
+    me.test.record(XCTIssue(type: .assertionFailure, compactDescription: said, sourceCodeContext: XCTSourceCodeContext(location: place), severity: .warning))
+}
+/// What `#expect` and the others put by in one of these tests
+public func _keepBeside(_ data: Data, _ name: String) { let a = XCTAttachment(uniformTypeIdentifier: nil, name: name, payload: data); a.lifetime = .keepAlways; a.keep() }
 /// The bundle that the tests are in
 @MainActor private(set) var _testBundle = Bundle.main
 
@@ -332,6 +361,7 @@ public enum _TestReport {
         center.tell { $0.testBundleDidFinish(_testBundle) }
     }
     for g in groups where g.suite == nil { for t in g.tests where wanted[t.name] != nil { t.run() } }
+    _TestGroup.together?()
     _TestReport.tell("done")
     exit(0)
 }

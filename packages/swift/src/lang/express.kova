@@ -1280,7 +1280,7 @@ fn (w: mut Program)->fold_from(list: []u32, at: mut usize, least: u32) u32 {
 
 fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
     match n.a {
-        W_FILE, W_FILE_ID, W_FILE_PATH, W_FUNCTION, W_X_SOURCE_TEXT => {
+        W_FILE, W_FILE_ID, W_FILE_PATH, W_FUNCTION, W_X_SOURCE_TEXT, W_X_SOURCE_NOTES => {
             return w->literal(node, LIT_TEXT)
         }
         W_LINE, W_COLUMN => return w->literal(node, LIT_INT)

@@ -556,6 +556,11 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
     m->check(r.decl)
     let at: usize = m.at
     let node: u32 = m.node
+    let lent: u32 = m.caller
+    if n.kind == lang::Nk.Call && m.w.p.src[usize(n.at)] == '#' && lent == 0 {
+        // `#_sourceLocation` is where the call is, too.
+        m.caller = node
+    }
     let frame: usize = m->push_frame(r.decl, m.w->generics_of(r.decl), r.pack, r.self_type)
     m.frames[frame].inst = m.frames[at].inst
     if (d.flags & lang::D_LOCAL) != 0 && m.w.holder(r.decl) == 0 {
@@ -571,6 +576,7 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
     }
     m.at = at
     m.node = node
+    m.caller = lent
     return v
 }
 

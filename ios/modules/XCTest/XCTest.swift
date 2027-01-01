@@ -45,6 +45,7 @@ public final class XCTAttachment: NSObject, @unchecked Sendable {
     public convenience init(archivableObject o: any NSSecureCoding, uniformTypeIdentifier t: String = "public.data") { self.init(uniformTypeIdentifier: t, name: nil, payload: try? NSKeyedArchiver.archivedData(withRootObject: o, requiringSecureCoding: true)) }
 }
 /// A folder in one file
+public func _zipped(_ folder: URL) -> Data? { Zip.of(folder) }
 private enum Zip {
     private static let table: [UInt32] = (0..<256).map { var c = UInt32($0); for _ in 0..<8 { c = c & 1 == 1 ? 0xEDB8_8320 ^ c >> 1 : c >> 1 }; return c }
     private static func sum(_ d: Data) -> UInt32 { var c = UInt32.max; for b in d { c = table[Int((c ^ UInt32(b)) & 0xFF)] ^ c >> 8 }; return ~c }

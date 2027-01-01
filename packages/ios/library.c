@@ -1529,11 +1529,23 @@ static const uint8_t modules_SwiftUI_Words_swift[] = {
 static const uint8_t modules_SystemConfiguration_Reachability_swift[] = {
 #embed "../../ios/modules/SystemConfiguration/Reachability.swift"
 };
+static const uint8_t modules_Testing_Attachments_swift[] = {
+#embed "../../ios/modules/Testing/Attachments.swift"
+};
 static const uint8_t modules_Testing_Exits_swift[] = {
 #embed "../../ios/modules/Testing/Exits.swift"
 };
+static const uint8_t modules_Testing_Running_swift[] = {
+#embed "../../ios/modules/Testing/Running.swift"
+};
 static const uint8_t modules_Testing_Testing_swift[] = {
 #embed "../../ios/modules/Testing/Testing.swift"
+};
+static const uint8_t modules_Testing_Tests_swift[] = {
+#embed "../../ios/modules/Testing/Tests.swift"
+};
+static const uint8_t modules_Testing_Traits_swift[] = {
+#embed "../../ios/modules/Testing/Traits.swift"
 };
 static const uint8_t modules_UIKit_Accessibility_swift[] = {
 #embed "../../ios/modules/UIKit/Accessibility.swift"
@@ -2320,8 +2332,12 @@ static const struct {
     {"modules/SwiftUI/Wheels.swift", modules_SwiftUI_Wheels_swift, sizeof modules_SwiftUI_Wheels_swift},
     {"modules/SwiftUI/Words.swift", modules_SwiftUI_Words_swift, sizeof modules_SwiftUI_Words_swift},
     {"modules/SystemConfiguration/Reachability.swift", modules_SystemConfiguration_Reachability_swift, sizeof modules_SystemConfiguration_Reachability_swift},
+    {"modules/Testing/Attachments.swift", modules_Testing_Attachments_swift, sizeof modules_Testing_Attachments_swift},
     {"modules/Testing/Exits.swift", modules_Testing_Exits_swift, sizeof modules_Testing_Exits_swift},
+    {"modules/Testing/Running.swift", modules_Testing_Running_swift, sizeof modules_Testing_Running_swift},
     {"modules/Testing/Testing.swift", modules_Testing_Testing_swift, sizeof modules_Testing_Testing_swift},
+    {"modules/Testing/Tests.swift", modules_Testing_Tests_swift, sizeof modules_Testing_Tests_swift},
+    {"modules/Testing/Traits.swift", modules_Testing_Traits_swift, sizeof modules_Testing_Traits_swift},
     {"modules/UIKit/Accessibility.swift", modules_UIKit_Accessibility_swift, sizeof modules_UIKit_Accessibility_swift},
     {"modules/UIKit/Animating.swift", modules_UIKit_Animating_swift, sizeof modules_UIKit_Animating_swift},
     {"modules/UIKit/Application.swift", modules_UIKit_Application_swift, sizeof modules_UIKit_Application_swift},

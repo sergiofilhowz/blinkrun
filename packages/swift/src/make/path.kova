@@ -531,7 +531,8 @@ fn (m: mut Maker)->macro_use(node: u32, n: lang::Node, x: Names, type: u32) Val 
         lang::W_COLUMN,
         lang::W_DSOHANDLE,
         lang::W_ISOLATION,
-        lang::W_X_SOURCE_TEXT => return m->place_value(n.a, type)
+        lang::W_X_SOURCE_TEXT,
+        lang::W_X_SOURCE_NOTES => return m->place_value(n.a, type)
         lang::W_SELECTOR => {
             var at: u32 = m.w.node(m.w.p.tree.item(n.b, 0)).b
             for m.w.node(at).kind == lang::Nk.Cast || m.w.node(at).kind == lang::Nk.Paren {

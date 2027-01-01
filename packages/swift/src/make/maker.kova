@@ -170,6 +170,8 @@ pub struct Maker {
     error_word: u32,
     loops: List<Loop>,
     node: u32,
+    // Who calls, while a value that a parameter has by itself is made of several parts
+    caller: u32,
     serial: u32,
     pub problems: List<String>,
     chains: List<ChainEnd>,
@@ -323,6 +325,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         error_word: 0,
         loops: List<Loop>.new(),
         node: 0,
+        caller: 0,
         serial: 0,
         problems: List<String>.new(),
         chains: List<ChainEnd>.new(),

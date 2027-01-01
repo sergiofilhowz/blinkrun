@@ -60,7 +60,7 @@ public struct ExitTest: Sendable {
     /// Where a copy tells what goes wrong in it
     nonisolated(unsafe) static var tells: Int32?
     static func tell(_ one: Issue) {
-        let words = [one.sourceLocation.map { "\($0.fileID)\n\($0.filePath)\n\($0.line)\n\($0.column)" } ?? "\n\n0\n0", one.text] + one.comments.map(\.rawValue)
+        let words = [one.sourceLocation.map { "\($0.fileID)\n\($0.filePath)\n\($0.line)\n\($0.column)" } ?? "\n\n0\n0", "\(one.kind)"] + one.comments.map(\.rawValue)
         let all = Array((words.joined(separator: "\u{1}") + "\0").utf8)
         _ = all.withUnsafeBytes { _native_write(tells!, $0.baseAddress!, $0.count) }
     }
@@ -69,7 +69,8 @@ public struct ExitTest: Sendable {
             let words = String(decoding: one, as: UTF8.self).split(separator: "\u{1}", omittingEmptySubsequences: false).map(String.init)
             let place = words[0].split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             let at = place[1].isEmpty ? nil : SourceLocation(fileID: place[0], filePath: place[1], line: Int(place[2])!, column: Int(place[3])!)
-            Issue.said(.unconditional, words[1], words.count > 2 ? Comment(rawValue: words[2]) : nil, at)
+            // Only what was told of it is there, and what it was isn't.
+            Issue(kind: .unconditional, comments: (words[1] == "Issue recorded" ? [] : [Comment(rawValue: words[1])]) + words.dropFirst(2).map { Comment(rawValue: $0) }, sourceLocation: at).record()
         }
     }
     static func run(_ observing: [any PartialKeyPath<Result> & Sendable], _ body: () async throws -> Void) async -> Result {
@@ -93,14 +94,14 @@ public struct ExitTest: Sendable {
     }
     static func wrong(_ wanted: Condition, _ r: Result) -> String { "expected exit status \"\(wanted)\", but \"\(r.exitStatus)\" was reported instead" }
 }
-@discardableResult nonisolated(nonsending) public func _macro_expect(processExitsWith wanted: ExitTest.Condition, observing: [any PartialKeyPath<ExitTest.Result> & Sendable] = [], _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> Void) async -> ExitTest.Result? {
+@discardableResult nonisolated(nonsending) public func _macro_expect(processExitsWith wanted: ExitTest.Condition, observing: [any PartialKeyPath<ExitTest.Result> & Sendable] = [], _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> Void) async -> ExitTest.Result? {
     let r = await ExitTest.run(observing, f)
     if wanted.holds(r.exitStatus) { return r }
-    _ = failed(ExitTest.wrong(wanted, r), comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column))
+    failed("\(wanted)", nil, mismatch: ExitTest.wrong(wanted, r), notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column))
     return nil
 }
-@discardableResult nonisolated(nonsending) public func _macro_require(processExitsWith wanted: ExitTest.Condition, observing: [any PartialKeyPath<ExitTest.Result> & Sendable] = [], _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> Void) async throws -> ExitTest.Result {
+@discardableResult nonisolated(nonsending) public func _macro_require(processExitsWith wanted: ExitTest.Condition, observing: [any PartialKeyPath<ExitTest.Result> & Sendable] = [], _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> Void) async throws -> ExitTest.Result {
     let r = await ExitTest.run(observing, f)
     if wanted.holds(r.exitStatus) { return r }
-    throw failed(ExitTest.wrong(wanted, r), comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true)
+    throw failed("\(wanted)", nil, mismatch: ExitTest.wrong(wanted, r), notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true)
 }
