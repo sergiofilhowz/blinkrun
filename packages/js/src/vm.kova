@@ -64,6 +64,12 @@ pub struct Vm {
     // The accessor `stack` of errors, and the private name under which other objects have a trace.
     stack_access: u32,
     trace_name: u32,
+    // Errors are JavaScriptCore's; the natives that give what they have of their own, and the
+    // accessors of this realm: see webkit.kova.
+    webkit: bool,
+    webkit_natives: u32,
+    display_name: u32,
+    error_access: [4]u32,
     // How many `run_frame`s are on the native stack.
     depth: u32,
     // What an instruction that leaves the interpreter leaves with.
@@ -207,6 +213,10 @@ pub fn Vm.new(config: Config) Vm {
         module_failed_native: 0,
         stack_access: 0,
         trace_name: 0,
+        webkit: false,
+        webkit_natives: 0,
+        display_name: 0,
+        error_access: [4]u32.filled(0),
         depth: 0,
         result: UNDEFINED,
         plain_arrays: 0,

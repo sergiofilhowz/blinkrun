@@ -72,6 +72,19 @@ fn (vm: mut Vm)->take_trace(until: Value) u32 {
     let most: usize = usize(limit * TRACE_WORDS)
     var library: bool = false
     var last_frame: u32 = fp
+    if vm.webkit && fp != 0 && most > 0 {
+        // JavaScriptCore counts the function of the engine that it happens in, unless that makes
+        // errors or arrays.
+        let at: u32 = vm.called_at(fp, pc)
+        if at != 0 && vm.on_stack(at).is_object() && vm.shows_frame(vm.on_stack(at).cell()) {
+            let name: String = vm.plain_function_name(vm.on_stack(at).cell())
+            if !name.ends_with("Error") && name != "Array" && name != "captureStackTrace" {
+                frames->push(vm.on_stack(at))
+                frames->push(Value.int(TRACE_NATIVE))
+                frames->push(UNDEFINED)
+            }
+        }
+    }
     for fp != 0 && frames.len() < most {
         last_frame = fp
         let f: Value = vm.on_stack(fp)
@@ -98,7 +111,8 @@ fn (vm: mut Vm)->take_trace(until: Value) u32 {
         if caller != 0 && ((head & FR_ENTRY) != 0 || library) {
             // A native called it: the caller's instruction says which.
             let at: u32 = vm.called_at(caller, pc)
-            if at != 0 && at < fp && frames.len() < most {
+            let resumes: bool = vm.webkit && (head & FR_GENERATOR) != 0
+            if at != 0 && at < fp && frames.len() < most && !resumes {
                 let native: Value = vm.on_stack(at)
                 // `until` ends the list below, whether it would stand there or not.
                 if native.is_object() && (native == until || vm.shows_frame(native.cell())) {
@@ -131,8 +145,11 @@ fn (vm: mut Vm)->take_trace(until: Value) u32 {
 // Whether a called object stands in traces: a native does, but not those that only pass a call on,
 // nor those of the host, as in Chromium.
 fn (vm: Vm).shows_frame(c: u32) bool {
-    if kind_of(vm.w(c)) != T_NATIVE || low(vm.w(c + 2)) >= HOST_NATIVES {
+    if kind_of(vm.w(c)) != T_NATIVE {
         return false
+    }
+    if low(vm.w(c + 2)) >= HOST_NATIVES {
+        return vm.webkit
     }
     match vm.plain_function_name(c) {
         "call", "apply", "construct" => return false
@@ -309,6 +326,11 @@ fn (vm: Vm).end_of_element(f: Value, frames: mut List<Value>) Value {
 pub fn (vm: mut Vm)->capture_trace(o: Value, until: Value) {
     let c: u32 = o.cell()
     let trace: u32 = vm->take_trace(until)
+    if vm.webkit {
+        let text: Value = vm->string(vm.webkit_stack(trace))
+        vm->put_property(c, Key.atom(A_STACK), text.bits, HIDDEN)
+        return
+    }
     if kind_of(vm.w(c)) == T_ERROR {
         vm->put(c + 2, Value.cell_at(trace).bits)
     } else {

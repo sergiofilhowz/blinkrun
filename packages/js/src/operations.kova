@@ -869,6 +869,9 @@ fn (vm: mut Vm)->load_index(host: mut Host, o: Value, key: Value) Value!Thrown {
         if known != null {
             return vm->throw_no_property(o, known, "read")
         }
+        if vm.webkit {
+            return vm->webkit_no_object(o, false)
+        }
         if key.is_object() {
             return vm->throw_type("Cannot read properties of ${vm.show(o)}")
         }
@@ -911,6 +914,9 @@ fn (vm: mut Vm)->store_index(host: mut Host, o: Value, key: Value, v: Value, str
         return
     }
     if o.is_nullish() {
+        if vm.webkit {
+            return vm->webkit_no_object(o, true)
+        }
         return vm->throw_type("Cannot set properties of ${vm.show(o)}")
     }
     let k: Key = try vm->second_key(mut host, key)
@@ -953,6 +959,9 @@ fn (vm: mut Vm)->throw_no_function(f: Value, constructing: bool) Thrown {
         complaint = syntax::Complaint.Construct
     } else {
         complaint = syntax::Complaint.Call
+    }
+    if vm.webkit {
+        return vm->webkit_no_function(f, constructing)
     }
     let site: syntax::Site = vm->find_site(complaint)
     if site.manner == syntax::Manner.Unknown {

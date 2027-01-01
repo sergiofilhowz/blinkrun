@@ -36,7 +36,12 @@ pub fn (vm: mut Vm)->throw_reference(text: String) Thrown {
 
 // Throws a new error of `kind`.
 pub fn (vm: mut Vm)->throw_error(kind: ErrorKind, text: String) Thrown {
-    vm.exception = vm->error(kind, text)
+    if vm.webkit {
+        let words: String = vm.webkit_words(kind, text)
+        vm.exception = vm->error(kind, words)
+    } else {
+        vm.exception = vm->error(kind, text)
+    }
     vm->note_throw()
     return Thrown.Exception
 }
@@ -62,6 +67,7 @@ pub fn (vm: mut Vm)->error(kind: ErrorKind, text: String) Value {
     let e: Value = vm->error_object(vm.intrinsic(kind.own_prototype()))
     let message: u32 = vm->new_string(text)
     vm->add_slot(e.cell(), A_MESSAGE, Value.string_at(message).bits, HIDDEN)
+    vm->finish_error(e)
     return e
 }
 
@@ -70,13 +76,24 @@ pub fn (vm: Vm).is_error(v: Value) bool {
     return v.is_object() && kind_of(vm.w(v.cell())) == T_ERROR
 }
 
-// An error object for a constructor of `jslib`: its trace is taken here.
+// An error object for a constructor of `jslib`: its trace is taken here. `finish_error` comes after
+// what it gets of its own.
 pub fn (vm: mut Vm)->error_object(proto: Value) Value {
     let trace: u32 = vm->take_trace(UNDEFINED)
     let c: u32 = vm->new_special(T_ERROR, 0, proto.cell(), 1)
     vm->put(c + 2, Value.cell_at(trace).bits)
+    if vm.webkit {
+        return Value.object_at(c)
+    }
     vm->add_slot(c, A_STACK, Value.cell_at(vm.stack_access).bits, CONFIGURABLE | ACCESSOR)
     return Value.object_at(c)
+}
+
+// The last step of making an error, once it has its message and cause.
+pub fn (vm: mut Vm)->finish_error(e: Value) {
+    if vm.webkit && vm.value_at(e.cell() + 2).tag() == TAG_CELL {
+        vm->add_error_slots(e.cell(), vm.value_at(e.cell() + 2).cell())
+    }
 }
 
 // The text of a value for an error message, as V8 shows it.
@@ -257,6 +274,9 @@ fn (vm: mut Vm)->throw_no_property(o: Value, key: Key, what: String) Thrown {
     if what == "read" && key == Key.atom(SYM_ITERATOR) {
         return vm->throw_not_iterable(o)
     }
+    if vm.webkit {
+        return vm->webkit_no_object(o, what != "read")
+    }
     let name: String = vm.key_text(key)
     if what == "read" {
         return vm->throw_type("Cannot read properties of ${vm.show(o)} (reading '${name}')")
@@ -275,6 +295,9 @@ fn (vm: Vm).show_typed(v: Value) String {
 }
 
 fn (vm: mut Vm)->throw_not_callable(f: Value, constructing: bool) Thrown {
+    if vm.webkit {
+        return vm->webkit_no_function(f, constructing)
+    }
     if constructing {
         return vm->throw_type("${vm.show_typed(f)} is not a constructor")
     }

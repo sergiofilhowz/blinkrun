@@ -23,6 +23,7 @@ struct Realm {
     async_from_sync_prototype: Value,
     stack_access: u32,
     trace_name: u32,
+    error_access: [4]u32,
     roots: List<Value>,
     // The embedder has it. One that it has let go of stays for as long as something leads to one of
     // its functions.
@@ -49,6 +50,7 @@ fn Realm.nothing() Realm {
         async_from_sync_prototype: UNDEFINED,
         stack_access: 0,
         trace_name: 0,
+        error_access: [4]u32.filled(0),
         roots: List<Value>.new(),
         wanted: false,
     }
@@ -71,6 +73,7 @@ fn (vm: mut Vm)->swap_realm(r: mut Realm) {
     mem::swap(mut vm.async_from_sync_prototype, mut r.async_from_sync_prototype)
     mem::swap(mut vm.stack_access, mut r.stack_access)
     mem::swap(mut vm.trace_name, mut r.trace_name)
+    mem::swap(mut vm.error_access, mut r.error_access)
     mem::swap(mut vm.library.roots, mut r.roots)
 }
 
@@ -214,6 +217,9 @@ fn (r: Realm).mark(m: mut Marker) {
         r.stack_access,
         r.trace_name,
     ] {
+        m->reach(c)
+    }
+    for c in r.error_access {
         m->reach(c)
     }
     for s in r.function_shapes {

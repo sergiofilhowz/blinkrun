@@ -1,0 +1,41 @@
+import jsvm
+
+// Large scripts as they were compiled, the one that was used last at the end: a library is often
+// loaded by one context after the other.
+
+// A script with its name and its text, and what was made of it.
+struct Compiled {
+    source: String,
+    url: String,
+    line: u32,
+    code: jsvm::Code,
+}
+
+// What is shorter is compiled about as fast as it is looked for.
+const WORTH_KEEPING: usize = 4096
+
+const MOST_KEPT: usize = 8
+
+// The code of a script, compiled unless it is there from before.
+fn (d: mut Desk)->code_of(source: String, url: String, line: u32) jsvm::Code!jsvm::SyntaxError {
+    let options = jsvm::Options{ first_line: line, webkit: true, .. }
+    if source.len() < WORTH_KEEPING {
+        return try jsvm::compile(source, url, options)
+    }
+    for i in 0..<d.shelf.len() {
+        if d.shelf[i].line == line && d.shelf[i].url == url && d.shelf[i].source == source {
+            let found: Compiled = d.shelf->remove_at(i)
+            let code: jsvm::Code = found.code.clone()
+            d.shelf->push(own found)
+            return code
+        }
+    }
+    let code: jsvm::Code = try jsvm::compile(source, url, options)
+    if d.shelf.len() == MOST_KEPT {
+        d.shelf->remove_at(0)
+    }
+    d.shelf->push(
+        Compiled{ source: source.clone(), url: url.clone(), line: line, code: code.clone() },
+    )
+    return code
+}

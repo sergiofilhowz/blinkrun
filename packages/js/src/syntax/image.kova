@@ -92,7 +92,7 @@ fn (g: mut Generator)->image(url: String, options: Options) Code!SyntaxError {
     }
     // The text: the source as it is, the url, then the names that aren't in the source.
     let source: usize = usize(g.p.end)
-    let named: bool = g.p.url_end > g.p.url_at
+    let named: bool = g.p.url_end > g.p.url_at && !g.p.webkit
     let shift: usize
     if named {
         shift = usize(g.p.url_end - g.p.url_at)
