@@ -96,6 +96,7 @@ As found with `tools/oracle` in Playwright's image; the scripts in `oracle/` che
   `monospace` is WenQuanYi Zen Hei Mono, `system-ui` WenQuanYi Zen Hei. Unknown names are skipped; the standard font comes last.
 - **Fallback** goes by character: WenQuanYi Zen Hei, Loma, IPAGothic, FreeSans, FreeSerif, FreeMono, Liberation, Unifont. The language
   changes the order for Japanese, Chinese, Korean and Arabic. Emoji take Noto Color Emoji unless a listed font has them.
+  A letter that none of these has comes from any font of the machine that has it, one without serifs rather than another.
 - **Sizes** are cut to 1/100 px, then to 1/64.
 - **Advances.** Fonts of the system that a page names have fractional advances, without hinting. Fonts of the page and fallback fonts are hinted
   and have whole px; after kerning each is rounded again. `text-rendering: geometricPrecision` and dense screens turn hinting off for the former.
