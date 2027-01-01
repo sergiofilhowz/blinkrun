@@ -42,9 +42,9 @@ final class AskedPiece: UIAccessibilityElement {
     private let own: AskedPart
     override var part: AskedPart? { own }
     convenience init(_ of: UIView, _ k: Kind, _ frame: CGRect, in inside: [NSObject]) { self.init(of, k, nil, frame, in: inside) }
-    init(_ of: UIView, _ k: Kind, _ label: String?, value: String? = nil, name: String? = nil, _ frame: CGRect? = nil, in inside: [NSObject] = [], byPlace: Bool = false, enabled: Bool = true, selected: Bool = false, point: CGPoint? = nil) {
+    init(_ of: UIView, _ k: Kind, _ label: String?, value: String? = nil, name: String? = nil, _ frame: CGRect? = nil, in inside: [NSObject] = [], byPlace: Bool = false, enabled: Bool = true, selected: Bool = false, point: CGPoint? = nil, isOn: Bool = false) {
         var p = AskedPart(k, inside, byPlace: byPlace, frame: of.convert(frame ?? of.bounds, to: nil))
-        p.point = point
+        (p.point, p.isOn) = (point, isOn)
         own = p
         super.init(accessibilityContainer: of)
         (accessibilityLabel, accessibilityValue, accessibilityIdentifier) = (label, value, name)
@@ -75,7 +75,9 @@ final class AskedPiece: UIAccessibilityElement {
         let t = Thing(UIApplication.shared), info = Bundle.main
         (t.kind, t.frame) = (.application, UIScreen.main.bounds)
         t.label = info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? info.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
-        t.kids = UIWindow.seen.filter { !($0 is Board.Pane) }.flatMap { of($0, true) }
+        // What the app has over the keys is in a window of its own before theirs, which is there without it too.
+        func over() -> Thing { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); w.kids = Keyboard.over.map { of($0, true) } ?? []; return w }
+        t.kids = UIWindow.seen.filter { !($0 is Board.Pane) }.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + of($0, true) }
         // What points at something comes with a window of its own, which has nothing.
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
