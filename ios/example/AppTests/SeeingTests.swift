@@ -22,6 +22,12 @@ import XCTest
         let codes = VNDetectBarcodesRequest(); codes.symbologies = [.qr]
         XCTAssertEqual(codes.symbologies, [.qr])
     }
+    func testWhatARequestFoundIsOfItsOwnKind() {
+        final class Found: VNRequest, @unchecked Sendable { override var results: [VNObservation]? { [VNFaceObservation(boundingBox: CGRect(x: 0, y: 0, width: 1, height: 0.5))] } }
+        let r: VNRequest = Found()
+        XCTAssertEqual((r.results as? [VNFaceObservation])?.first?.boundingBox.height, 0.5)
+        XCTAssertNil(r.results as? [VNBarcodeObservation])
+    }
     func testWhatIsNoPicture() {
         XCTAssertThrowsError(try VNImageRequestHandler(data: Data([1, 2, 3])).perform([VNDetectFaceRectanglesRequest()]))
     }
