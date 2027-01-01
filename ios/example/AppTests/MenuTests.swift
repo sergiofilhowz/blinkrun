@@ -22,7 +22,7 @@ import XCTest
         tap(CGPoint(x: r.midX, y: r.midY))
         try? await Task.sleep(for: .milliseconds(600))
     }
-    private func find(_ k: Kind, _ label: String) -> CGRect? { Asked.tree(whole: true).last { $0.kind == k && $0.label == label }.map { CGRect(x: ($0.frame.minX * 100).rounded() / 100, y: ($0.frame.minY * 100).rounded() / 100, width: ($0.frame.width * 100).rounded() / 100, height: ($0.frame.height * 100).rounded() / 100) } }
+    private func find(_ k: Kind, _ label: String) -> CGRect? { Asked.tree().last { $0.kind == k && $0.label == label }.map { CGRect(x: ($0.frame.minX * 100).rounded() / 100, y: ($0.frame.minY * 100).rounded() / 100, width: ($0.frame.width * 100).rounded() / 100, height: ($0.frame.height * 100).rounded() / 100) } }
     /// A control may be made with what it does, and a button is called by that.
     func testControlsAreMadeWithWhatTheyDo() {
         var n = 0
@@ -47,6 +47,17 @@ import XCTest
         XCTAssertEqual(find(.button, "Inner")?.minY ?? 0, 428.3, accuracy: 0.05)
         XCTAssertEqual(find(.button, "Deep")?.minY ?? 0, 490.3, accuracy: 0.05)
         XCTAssertNil(find(.button, "Star"))
+    }
+    /// An item that shows a picture is called by its title, if it has one.
+    func testAnItemWithAPictureIsCalledByItsTitle() {
+        let bar = UINavigationBar(frame: CGRect(x: 0, y: 100, width: 402, height: 54)), one = UINavigationItem(title: "Bar"), dots = UIImage(systemName: "ellipsis")
+        one.rightBarButtonItems = [UIBarButtonItem(title: "Words", image: dots), UIBarButtonItem(image: dots, style: .plain, target: nil, action: nil)]
+        bar.items = [one]
+        window.rootViewController!.view.addSubview(bar)
+        defer { bar.removeFromSuperview() }
+        window.layoutIfNeeded()
+        XCTAssertNotNil(find(.button, "Words"))
+        XCTAssertNotNil(find(.button, "More"))
     }
     func testAnAppNamesItsParts() async throws {
         let a = act("One"), b = act("Two"), under = UIAction(title: "Three", subtitle: "lines") { _ in }, item = UIBarButtonItem(title: "Words", menu: nil), says = UIAlertAction(title: "OK", style: .default)
