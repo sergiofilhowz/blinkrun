@@ -25,9 +25,11 @@ import Foundation
             NSLog("%@", "[SceneConfiguration] Info.plist configuration \(words) for \(sessionRole.rawValue) contained \(key) key, but could not load class with name \"\(n)\".")
             return nil
         }
-        (delegateClass, sceneClass, storyboard) = (type("UISceneDelegateClassName"), type("UISceneClassName"), (said?["UISceneStoryboardFile"] as? String).map { UIStoryboard(name: $0, bundle: nil) })
+        (delegateClass, sceneClass, storyboard) = (type("UISceneDelegateClassName"), type("UISceneClassName"), Self.board(said?["UISceneStoryboardFile"]))
         isFirst = name == nil
     }
+    /// The storyboard of this name. An empty one is none: it stays behind where somebody took the storyboard out.
+    static func board(_ name: Any?) -> UIStoryboard? { (name as? String).flatMap { $0.isEmpty ? nil : UIStoryboard(name: $0, bundle: nil) } }
     static var manifest: [String: Any]? { Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any] }
 }
 @MainActor @preconcurrency public final class UISceneSession: NSObject {
@@ -98,7 +100,7 @@ extension UIApplication {
         if UISceneConfiguration.manifest == nil { NSLog("%@", "blinkrun opens this app, and an iPhone won't: UIScene life cycle is required for apps built with the SDK of iOS 27") }
         open(scenes: UISceneConfiguration.manifest != nil) { scene in
             // An app's own, where its Info.plist says nothing of scenes.
-            let board = shared.hasScenes ? scene.session.configuration.storyboard : (Bundle.main.infoDictionary?["UIMainStoryboardFile"] as? String).map { UIStoryboard(name: $0, bundle: nil) }
+            let board = shared.hasScenes ? scene.session.configuration.storyboard : UISceneConfiguration.board(Bundle.main.infoDictionary?["UIMainStoryboardFile"])
             guard let board else { return nil }
             let window = UIWindow(windowScene: scene)
             if shared.hasScenes { scene.delegate?.keeps(window) } else { own.keeps(window) }

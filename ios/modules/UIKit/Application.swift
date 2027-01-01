@@ -304,6 +304,8 @@ extension UIApplication {
     open private(set) var isKeyWindow = false
     open var canBecomeKey: Bool { true }
     public override init(frame: CGRect) { super.init(frame: frame); isHidden = true }
+    /// One of no size that was said is as large as the screen.
+    public convenience init() { self.init(frame: UIScreen.main.bounds) }
     public init(windowScene: UIWindowScene) { super.init(frame: UIScreen.main.bounds); isHidden = true; self.windowScene = windowScene; windowScene.has(self, true) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open override var next: UIResponder? { windowScene ?? UIApplication.shared }
@@ -326,6 +328,8 @@ extension UIApplication {
     open override var isHidden: Bool {
         didSet {
             guard oldValue != isHidden else { return }
+            // An app that knows nothing of scenes has one all the same, and its windows are in it.
+            if !isHidden, windowScene == nil, !UIApplication.shared.hasScenes { windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene }
             // A window that hides tells its controllers nothing, and neither does one that shows again.
             if !isHidden, let root = rootViewController { tells(root.coming(false)) }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
