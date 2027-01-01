@@ -565,7 +565,7 @@ fn (w: mut Program)->type_above(above: u32, at: u32, env: u32) u32 {
     let of: u32 = w->generics_of(above)
     var args: List<u32> = w.types.list_of(at).clone()
     for i in args.len()..<w.generics[usize(of)].all.len() {
-        args->push(w.types->make(Kd.Param, w.generics[usize(of)].all[i], []))
+        args->push(w->own_arg(w.generics[usize(of)].all[i]))
     }
     let pack: u32 = w.types->make(Kd.Pack, 0, args)
     let type: u32 = w->type_of(above)

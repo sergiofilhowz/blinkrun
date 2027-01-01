@@ -291,9 +291,10 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
             }
             if n.a == W_EACH {
                 let head: u32 = w->head(of)
-                if w.types.kind(head) == Kd.Each {
-                    return w.types.at(head).a
+                if w.types.kind(head) == Kd.Var {
+                    return w->result_of(Ck.OneOf, of, 0, 0, node)
                 }
+                return w.one_of(head)
             }
             return of
         }
@@ -1885,6 +1886,15 @@ fn (w: mut Program)->shape_closure(v: u32, b: u32) bool {
         return false
     }
     let at: u32 = info.node
+    let open: u32 = w.open_repeat(into)
+    if open != 0 {
+        // `memo { (a: Int, b: String) in … }`: its own names say how many a pack has.
+        let named: usize = usize(w->shape_of(at).count)
+        let sure: usize = w.types.arity(into) - 1
+        if named >= sure && w->fill_packs(open, named - sure) {
+            into = w->head(w->clear(into))
+        }
+    }
     if !w->closure_fits_type(at, into) {
         let text: String = w->show_type(w->clear(into))
         return w->fail(at, "this closure isn't a `${text}`")

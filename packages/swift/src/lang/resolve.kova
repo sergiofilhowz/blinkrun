@@ -404,6 +404,17 @@ pub fn (w: mut Program)->resolve(node: u32, at: Where) u32 {
     return w->reduce(type, w->generics_of(at.ctx))
 }
 
+// What a generic parameter is where it is given on as it is: a pack all that it has, as
+// `repeat each T`.
+fn (w: mut Program)->own_arg(param: u32) u32 {
+    let type: u32 = w.types->make(Kd.Param, param, [])
+    if (w.decl(param).flags & D_PACK) == 0 {
+        return type
+    }
+    let each: u32 = w.types->make(Kd.Each, type, [])
+    return w.types->make(Kd.Pack, 0, [each])
+}
+
 fn (w: mut Program)->fresh_var() u32 {
     w.vars->push(0)
     return w.types->make(Kd.Var, u32(w.vars.len()) - 1, [])
@@ -806,11 +817,14 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
         // (`Outer.Name(…)` in an expression says nothing of its arguments, even inside of `Name`.)
         if w.is_inside(at.ctx, decl) && !(w.open_holes && base != 0) {
             for i in (total - own_count)..<total {
-                list->push(w.types->make(Kd.Param, w.generics[usize(g)].all[i], []))
+                list->push(w->own_arg(w.generics[usize(g)].all[i]))
             }
         } else if w.open_holes {
-            for _ in (total - own_count)..<total {
+            for i in (total - own_count)..<total {
                 list->push(w->fresh_var())
+                if (w.decl(w.generics[usize(g)].all[i]).flags & D_PACK) != 0 {
+                    w.s.many->push(u32(w.vars.len()) - 1)
+                }
             }
         } else {
             w->problem(node, "`${w.name_of(d.name)}` wants types in `<…>`")
@@ -943,7 +957,17 @@ fn (w: mut Program)->ask_all(g: u32, of: u32, pack: u32) {
         if r.kind == Rk.Inherits {
             continue
         }
-        let a: u32 = w->reduce(w->substitute(r.a, of, pack, g), g)
+        let a: u32 = w->demanded(r.a, of, pack, g)
+        if w.types.kind(a) == Kd.Pack && r.kind == Rk.Conforms {
+            // `func put<each K>(_ one: Cache<repeat each K>)`
+            for k in 0..<usize(w.types.at(a).count) {
+                let one: u32 = w.one_of(w.types.part(a, k))
+                if w.is_open(one) && !w->satisfies(one, r.b, g) {
+                    w->ask_one(g, one, r.b)
+                }
+            }
+            continue
+        }
         if r.kind == Rk.Same {
             // `func chain<A, B>(_: A, _: B) -> Chain<A, B>`, which wants the same elements of both
             let b: u32 = w->reduce(w->substitute(r.b, of, pack, g), g)
@@ -1057,7 +1081,7 @@ fn (w: mut Program)->outer_args(
     let g: u32 = w->generics_of(w.decl(decl).parent)
     for i in 0..<count {
         // Named through a class below: what that one's superclass has.
-        list->push(w.types->make(Kd.Param, w.generics[usize(g)].all[i], []))
+        list->push(w->own_arg(w.generics[usize(g)].all[i]))
     }
     var from: u32 = w.type_around(at.ctx)
     if around != 0 && w.decl(around).kind == Dk.Protocol {
@@ -1293,7 +1317,7 @@ pub fn (w: mut Program)->own_type(decl: u32) u32 {
         let g: usize = usize(w->generics_of(decl))
         var list = List<u32>.new()
         for i in 0..<w.generics[g].all.len() {
-            list->push(w.types->make(Kd.Param, w.generics[g].all[i], []))
+            list->push(w->own_arg(w.generics[g].all[i]))
         }
         type = w.types->make(Kd.Nominal, decl, list)
     }
@@ -1443,7 +1467,7 @@ fn (w: mut Program)->read_some(node: u32, of: u32, at: Where) u32 {
             var list = List<u32>.new()
             list->push(node)
             for i in 0..<w.generics[usize(g)].all.len() {
-                list->push(w.types->make(Kd.Param, w.generics[usize(g)].all[i], []))
+                list->push(w->own_arg(w.generics[usize(g)].all[i]))
             }
             if d.kind == Dk.Missing {
                 return T_ERROR

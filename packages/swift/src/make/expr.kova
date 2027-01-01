@@ -1373,11 +1373,20 @@ fn (m: Maker).is_repeated(node: u32) bool {
     return n.kind == lang::Nk.Marked && n.a == lang::W_REPEAT
 }
 
-// How often what is repeated is there, and which of the types given are the packs it names.
-fn (m: mut Maker)->packs_of(inner: u32, found: mut List<usize>) usize {
+// How often what is repeated is there, and which of the types given are the packs it names. Those
+// types are in `whole`, with all of a pack where this is in what is done for each of it.
+fn (m: mut Maker)->packs_of(inner: u32, found: mut List<usize>, whole: mut u32) usize {
     let frame: Frame = m.frames[m.at]
-    let whole: u32 = frame.pack
+    let total: usize = m.w.generics[usize(frame.g)].all.len()
     found->append(m.w.packs_in(inner, frame.g))
+    var list: List<u32> = m.w.types.list_of(whole).clone()
+    if list.len() > total {
+        let all: u32 = list->pop() ?? 0
+        for i in found.clone() {
+            list[i] = m.w.types.part(all, i)
+        }
+        whole.* = m.w.types->make(lang::Kd.Pack, 0, list)
+    }
     if found.len() == 0 {
         for i in 0..<usize(m.w.types.at(whole).count) {
             if m.kind_of(m.w.types.part(whole, i)) == lang::Kd.Pack {
@@ -1388,10 +1397,6 @@ fn (m: mut Maker)->packs_of(inner: u32, found: mut List<usize>) usize {
     var count: usize = 0
     for i in found.clone() {
         let one: u32 = m.w.types.part(whole, i)
-        if m.kind_of(one) != lang::Kd.Pack {
-            m->say("a `repeat` of a pack inside of what is done for each of it")
-            return 0
-        }
         count = usize(m.w.types.at(one).count)
     }
     return count
@@ -1405,6 +1410,10 @@ fn (m: mut Maker)->at_pack(whole: u32, packs: []usize, k: usize) u32 {
             list[i] = m.w.types.part(list[i], k)
         }
     }
+    if list.len() == m.w.generics[usize(m.frames[m.at].g)].all.len() {
+        // All of them are kept after the last, for what is of the whole pack.
+        list->push(whole)
+    }
     return m.w.types->make(lang::Kd.Pack, 0, list)
 }
 
@@ -1412,16 +1421,17 @@ fn (m: mut Maker)->at_pack(whole: u32, packs: []usize, k: usize) u32 {
 fn (m: mut Maker)->repeated(node: u32) List<Val> {
     var out = List<Val>.new()
     let inner: u32 = m.w.node(node).b
-    let whole: u32 = m.frames[m.at].pack
+    let pack: u32 = m.frames[m.at].pack
+    var whole: u32 = pack
     var packs = List<usize>.new()
-    let count: usize = m->packs_of(inner, mut packs)
+    let count: usize = m->packs_of(inner, mut packs, mut whole)
     let before: Each = m.each
     for k in 0..<count {
         m.frames[m.at].pack = m->at_pack(whole, packs, k)
         m.each = Each{ whole: whole, at: k, count: count }
         out->push(m->owed(m->take(m->expr(inner))))
     }
-    m.frames[m.at].pack = whole
+    m.frames[m.at].pack = pack
     m.each = before
     return out
 }
@@ -1442,7 +1452,7 @@ fn (m: mut Maker)->one_of_each(node: u32) Val {
 }
 
 // A tuple of these; of one, it is that one.
-fn (m: mut Maker)->pack_up(type: u32, parts: []Val) Val {
+pub fn (m: mut Maker)->pack_up(type: u32, parts: []Val) Val {
     if parts.len() == 1 {
         return m->convert(parts[0], type)
     }
@@ -1466,6 +1476,29 @@ fn (m: mut Maker)->pack_given(nodes: []u32, to: u32) Val {
     return m->pack_up(to, parts)
 }
 
+// The arguments for a function that is a value, some of them `repeat`
+fn (m: mut Maker)->one_by_one(nodes: []u32, type: u32) List<Val> {
+    var out = List<Val>.new()
+    for node in nodes {
+        if m.is_repeated(node) {
+            for v in m->repeated(node) {
+                let to: u32 = m.w.types.param(type, out.len())
+                out->push(m->convert(v, to))
+            }
+            continue
+        }
+        let p: usize = out.len()
+        out->push(
+            m->owed(
+                m->take(
+                    m->argument(node, m.w.types.param(type, p), m.w.types.param_flags(type, p)),
+                ),
+            ),
+        )
+    }
+    return out
+}
+
 fn (m: mut Maker)->keep_list(list: []u32) u32 {
     let at: u32 = u32(m.lists.len())
     m.lists->push(u32(list.len()))
@@ -1481,6 +1514,18 @@ fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u
     let mask: u32 = lang::ARG_VARIADIC | lang::ARG_PACK
     var places = List<usize>.new()
     var i: usize = 0
+    if r.decl == 0 {
+        // `body(repeat each t)`, where a function is a value: it takes each by itself.
+        var nodes = List<u32>.new()
+        var some = false
+        for k in 0..<count {
+            nodes->push(m.w.node(m.w.p.tree.item(list, k)).b)
+            some = some || m.is_repeated(nodes[k])
+        }
+        if some {
+            return m->one_by_one(nodes, type)
+        }
+    }
     let native: bool = r.decl != 0 && m.native_of(m.w.decl(r.decl).mods).len() > 0
     for i < count {
         let p: usize = usize(m.lists[usize(fits) + 1 + i])

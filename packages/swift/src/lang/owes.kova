@@ -442,7 +442,7 @@ fn (w: mut Program)->asked_type(who: Debtor, ask: u32, g: u32) u32 {
     var args = List<u32>.new()
     args->push(who.type)
     for i in 1..<w.generics[usize(of)].all.len() {
-        args->push(w.types->make(Kd.Param, w.generics[usize(of)].all[i], []))
+        args->push(w->own_arg(w.generics[usize(of)].all[i]))
     }
     let pack: u32 = w.types->make(Kd.Pack, 0, args)
     return w->reduce(w->substitute_self(type, of, pack, g, who.type), g)

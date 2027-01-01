@@ -776,9 +776,10 @@ fn (m: mut Maker)->for_loop(node: u32, n: lang::Node, name: u32) {
 // other.
 fn (m: mut Maker)->for_pack(node: u32, n: lang::Node, name: u32) {
     let inner: u32 = m.w.node(m.w.field(n.a, lang::FOR_OVER)).b
-    let whole: u32 = m.frames[m.at].pack
+    let pack: u32 = m.frames[m.at].pack
+    var whole: u32 = pack
     var packs = List<usize>.new()
-    let count: usize = m->packs_of(inner, mut packs)
+    let count: usize = m->packs_of(inner, mut packs, mut whole)
     let before: Each = m.each
     let out: u32 = m.c->label()
     let mark: u32 = m.mark()
@@ -802,7 +803,7 @@ fn (m: mut Maker)->for_pack(node: u32, n: lang::Node, name: u32) {
         m->loop_ends()
         m.c->put(again)
     }
-    m.frames[m.at].pack = whole
+    m.frames[m.at].pack = pack
     m.each = before
     m.c->jump(out)
     m.c->put(out)

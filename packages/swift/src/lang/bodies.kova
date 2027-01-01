@@ -2626,7 +2626,7 @@ fn (w: mut Program)->solve_saying(decl: u32, p: ParamInfo) u32 {
         if i >= w.first_own(decl) && w.mentions_param(p.type, one) {
             args->push(w->new_var(p.value))
         } else {
-            args->push(w.types->make(Kd.Param, one, []))
+            args->push(w->own_arg(one))
         }
     }
     let pack: u32 = w.types->make(Kd.Pack, 0, args)

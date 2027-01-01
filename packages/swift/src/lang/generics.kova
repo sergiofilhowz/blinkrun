@@ -298,14 +298,16 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
             continue
         }
         w.wants_value = true
-        let left: u32 = w->read_type(r.a, at)
+        // `repeat (each S).Element: P` is kept as what is asked of one.
+        let subject: u32 = w->read_type(r.a, at)
+        let left: u32 = w.one_of(subject)
         if left == T_ERROR {
             continue
         }
         if r.c != 0 {
             w.wants_value = true
             let right: u32 = w->read_type(r.b, at)
-            w->require_same(g, left, right)
+            w->require_same(g, left, w.one_of(right))
             w->follow_same(g, left)
         } else {
             w->constrain(g, left, r.b, at)
@@ -633,6 +635,8 @@ enum Op implements std::Equality {
     Reduce,
     // Variables by what they stand for
     Solve,
+    // Each pack by the one of its types whose number is in `args`
+    Part,
 }
 
 struct Rewrite {
@@ -719,6 +723,11 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
                 return type
             }
         }
+        Op.Part => {
+            if (t.has & HAS_PACK) == 0 {
+                return type
+            }
+        }
     }
     match t.kind {
         Kd.Var => {
@@ -738,6 +747,9 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
                         return T_ERROR
                     }
                 }
+                return type
+            }
+            if how.op == Op.Part {
                 return type
             }
             return w->same_as(type, how.env)
@@ -779,6 +791,17 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
             return w.types->make(Kd.Any, above, list)
         }
         Kd.Nominal => {
+            if how.op == Op.Part {
+                // What it has for a pack of its own is a pack all the same.
+                let g: u32 = w->generics_of(t.a)
+                var own_list: List<u32> = w.types.list_of(type).clone()
+                for i in 0..<own_list.len() {
+                    if (w.decl(w.generics[usize(g)].all[i]).flags & D_PACK) == 0 {
+                        own_list[i] = w->rewrite(own_list[i], how)
+                    }
+                }
+                return w.types->make(Kd.Nominal, t.a, own_list)
+            }
             let list: List<u32> = w->rewrite_list(type, 0, how)
             return w.types->make(Kd.Nominal, t.a, list)
         }
@@ -787,6 +810,16 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
             return w.types->make(Kd.Opaque, t.a, list)
         }
         Kd.Pack => {
+            if how.op == Op.Part {
+                if usize(how.args) >= usize(t.count) {
+                    return T_ERROR
+                }
+                let one: u32 = w.types.part(type, usize(how.args))
+                if w.types.kind(one) == Kd.Each {
+                    return w.types.at(one).a
+                }
+                return one
+            }
             let list: List<u32> = w->rewrite_list(type, 0, how)
             return w.types->make(Kd.Pack, 0, list)
         }
@@ -829,11 +862,15 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
             return w.types->make(Kd.Opened, inner, [mark])
         }
         Kd.Each => {
-            if how.op == Op.Substitute {
+            if how.op == Op.Part {
+                return type
+            }
+            if how.op == Op.Substitute || how.op == Op.Solve {
                 // As a tuple
                 var list = List<u32>.new()
                 w->spread(mut list, type, how)
                 if list.len() == 1 {
+                    // (Or the same `repeat`, where nothing is known of its packs)
                     return list[0]
                 }
                 var pairs = List<u32>.new()
@@ -870,7 +907,7 @@ fn (w: mut Program)->rewrite_list(type: u32, from: usize, how: Rewrite) List<u32
         let one: u32 = w.types.part(type, i)
         if i < from {
             out->push(one)
-        } else if w.types.kind(one) == Kd.Each && how.op == Op.Substitute {
+        } else if w.types.kind(one) == Kd.Each && (how.op == Op.Substitute || how.op == Op.Solve) {
             var spread_types = List<u32>.new()
             w->spread(mut spread_types, one, how)
             out->append(own spread_types)
@@ -893,7 +930,11 @@ fn (w: mut Program)->rewrite_pairs(type: u32, from: usize, offset: usize, how: R
         let word: u32 = w.types.part(type, i + 1 - offset)
         var types = List<u32>.new()
         let whole: bool = offset == 0 && (word & ARG_PACK) != 0
-        if w.types.kind(one) == Kd.Each && how.op == Op.Substitute && !whole {
+        if (
+            w.types.kind(one) == Kd.Each
+            && (how.op == Op.Substitute || how.op == Op.Solve)
+            && !whole
+        ) {
             w->spread(mut types, one, how)
         } else {
             types->push(w->rewrite(one, how))
@@ -974,45 +1015,142 @@ fn (w: Program).find_packs(node: u32, g: u32, out: mut List<usize>) {
 // `repeat T` as one type for each that the packs in it have; itself while they aren't known.
 fn (w: mut Program)->spread(out: mut List<u32>, each: u32, how: Rewrite) {
     let pattern: u32 = w.types.at(each).a
-    var count: usize = 0
-    var known = false
-    for i in 0..<w.generics[usize(how.g)].all.len() {
-        if (
-            (w.decl(w.generics[usize(how.g)].all[i]).flags & D_PACK) != 0
-            && i < usize(w.types.at(how.args).count)
-            && w.mentions_param(pattern, w.generics[usize(how.g)].all[i])
-        ) {
-            let arg: u32 = w.types.part(how.args, i)
-            if w.types.kind(arg) == Kd.Pack {
-                known = true
-                count = usize(w.types.at(arg).count)
+    if how.op == Op.Solve {
+        // A variable may stand for a pack by now.
+        let inner: u32 = w->rewrite(pattern, how)
+        let pack: u32 = w->pack_in(inner)
+        if pack == 0 {
+            out->push(w.types->make(Kd.Each, inner, []))
+            return
+        }
+        for k in 0..<usize(w.types.at(pack).count) {
+            let part = Rewrite{ op: Op.Part, g: 0, args: u32(k), env: how.env, self: 0 }
+            let one: u32 = w->rewrite(inner, part)
+            out->push(w->repeated_as(w.types.part(pack, k), one))
+        }
+        return
+    }
+    // (In what is done for each of a pack, that is one type; all of them are after the last.)
+    var given: u32 = how.args
+    let total: usize = w.generics[usize(how.g)].all.len()
+    if usize(w.types.at(given).count) > total {
+        given = w.types.part(given, total)
+    }
+    var pack: u32 = 0
+    for i in 0..<math::min(total, usize(w.types.at(given).count)) {
+        let param: u32 = w.generics[usize(how.g)].all[i]
+        if (w.decl(param).flags & D_PACK) != 0 && w.mentions_param(pattern, param) {
+            if w.types.kind(w.types.part(given, i)) == Kd.Pack {
+                pack = w.types.part(given, i)
             }
         }
     }
-    if !known {
+    if pack == 0 {
         let inner: u32 = w->rewrite(pattern, how)
         out->push(w.types->make(Kd.Each, inner, []))
         return
     }
-    for k in 0..<count {
+    for k in 0..<usize(w.types.at(pack).count) {
         // The k-th of every pack
         var args = List<u32>.new()
-        for i in 0..<usize(w.types.at(how.args).count) {
-            let arg: u32 = w.types.part(how.args, i)
+        for i in 0..<total {
+            var arg: u32 = T_ERROR
+            if i < usize(w.types.at(given).count) {
+                arg = w.types.part(given, i)
+            }
             if w.types.kind(arg) == Kd.Pack && k < usize(w.types.at(arg).count) {
-                args->push(w.types.part(arg, k))
-            } else {
-                args->push(arg)
+                arg = w.types.part(arg, k)
+                if w.types.kind(arg) == Kd.Each {
+                    arg = w.types.at(arg).a
+                }
+            }
+            args->push(arg)
+        }
+        args->push(given)
+        let list: u32 = w.types->make(Kd.Pack, 0, args)
+        let one: u32 = w->rewrite(
+            pattern,
+            Rewrite{ op: Op.Substitute, g: how.g, args: list, env: how.env, self: how.self },
+        )
+        out->push(w->repeated_as(w.types.part(pack, k), one))
+    }
+}
+
+// What a requirement of `of` is said of, given these arguments: where it is of each of a pack, a
+// pack of them all.
+pub fn (w: mut Program)->demanded(type: u32, of: u32, pack: u32, env: u32) u32 {
+    var many = false
+    if w.types.kind(type) == Kd.Member {
+        for one in w.generics[usize(of)].all {
+            many = many || ((w.decl(one).flags & D_PACK) != 0 && w.mentions_param(type, one))
+        }
+    }
+    if !many {
+        return w->reduce(w->substitute(type, of, pack, env), env)
+    }
+    var list = List<u32>.new()
+    let how = Rewrite{ op: Op.Substitute, g: of, args: pack, env: env, self: 0 }
+    w->spread(mut list, w.types->make(Kd.Each, type, []), how)
+    for i in 0..<list.len() {
+        list[i] = w->reduce(list[i], env)
+    }
+    return w.types->make(Kd.Pack, 0, list)
+}
+
+// What is made of one part of a pack is a `repeat` where that part is: `Box<each T>`, `T` being the
+// `repeat each U` of somebody else.
+fn (w: mut Program)->repeated_as(part: u32, type: u32) u32 {
+    if w.types.kind(part) != Kd.Each {
+        return type
+    }
+    return w.types->make(Kd.Each, type, [])
+}
+
+// The pack that stands in what is repeated, or 0
+fn (w: mut Program)->pack_in(type: u32) u32 {
+    let t: Ty = w.types.at(type)
+    if (t.has & HAS_PACK) == 0 {
+        return 0
+    }
+    var parts = List<u32>.new()
+    match t.kind {
+        Kd.Pack => return type
+        Kd.Meta, Kd.Inout, Kd.Member, Kd.Dynamic, Kd.Opened => parts->push(t.a)
+        Kd.Nominal => {
+            let g: u32 = w->generics_of(t.a)
+            for i in 0..<usize(t.count) {
+                if (w.decl(w.generics[usize(g)].all[i]).flags & D_PACK) == 0 {
+                    parts->push(w.types.part(type, i))
+                }
             }
         }
-        let pack: u32 = w.types->make(Kd.Pack, 0, args)
-        out->push(
-            w->rewrite(
-                pattern,
-                Rewrite{ op: Op.Substitute, g: how.g, args: pack, env: how.env, self: how.self },
-            ),
-        )
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                parts->push(w.types.part(type, 2 * i + 1))
+            }
+        }
+        Kd.Function => {
+            parts->push(w.types.result(type))
+            for i in 0..<w.types.arity(type) {
+                parts->push(w.types.param(type, i))
+            }
+        }
+        Kd.Any => {
+            for i in 0..<(usize(t.count) / 2) {
+                if w.types.part(type, 2 * i + 1) != 0 {
+                    parts->push(w.types.part(type, 2 * i + 1))
+                }
+            }
+        }
+        _ => {}
     }
+    for one in parts {
+        let found: u32 = w->pack_in(one)
+        if found != 0 {
+            return found
+        }
+    }
+    return 0
 }
 
 // A type whose own type isn't known here: only what it conforms to.
@@ -1814,7 +1952,7 @@ pub fn (w: Program).mentions(type: u32, part: u32) bool {
     return false
 }
 
-fn (w: Program).mentions_param(type: u32, decl: u32) bool {
+pub fn (w: Program).mentions_param(type: u32, decl: u32) bool {
     let t: Ty = w.types.at(type)
     if (t.has & HAS_PARAM) == 0 {
         return false
