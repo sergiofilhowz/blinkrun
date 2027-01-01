@@ -76,10 +76,10 @@ public struct _Address: Hashable, Sendable {
         for p in all { guard p.utf8.count <= 3, p.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }), let n = UInt8(p) else { return nil }; out.append(n) }
         return out
     }
-    /// The number of an interface by its name, as /sys has it.
+    /// The number of an interface by its name
     static func zone(_ name: String) -> UInt32? {
-        guard !name.contains("/"), let b = _wholeFile("/sys/class/net/\(name)/ifindex") else { return nil }
-        return UInt32(String(decoding: b.prefix { $0 != 10 }, as: UTF8.self))
+        let n = _interfaceIndex(name)
+        return n == 0 ? nil : n
     }
 }
 /// A small file of the system's, or nil if there is none.

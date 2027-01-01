@@ -13,9 +13,6 @@ public typealias size_t = Int
 public typealias dev_t = Int32
 public typealias ino_t = UInt64
 
-public let O_RDONLY: Int32 = 0, O_WRONLY: Int32 = 1, O_RDWR: Int32 = 2, O_ACCMODE: Int32 = 3, O_CREAT: Int32 = 0o100, O_EXCL: Int32 = 0o200, O_NOCTTY: Int32 = 0o400, O_TRUNC: Int32 = 0o1000, O_APPEND: Int32 = 0o2000
-public let O_NONBLOCK: Int32 = 0o4000, O_SYNC: Int32 = 0o4010000, O_DIRECTORY: Int32 = 0o200000, O_NOFOLLOW: Int32 = 0o400000, O_CLOEXEC: Int32 = 0o2000000, O_EVTONLY: Int32 = 0
-public let F_DUPFD: Int32 = 0, F_GETFD: Int32 = 1, F_SETFD: Int32 = 2, F_GETFL: Int32 = 3, F_SETFL: Int32 = 4, F_DUPFD_CLOEXEC: Int32 = 1030, FD_CLOEXEC: Int32 = 1, F_FULLFSYNC: Int32 = 0xF051, F_SETNOSIGPIPE: Int32 = 0xF049, F_GETPATH: Int32 = 0xF050
 public let SEEK_SET: Int32 = 0, SEEK_CUR: Int32 = 1, SEEK_END: Int32 = 2
 public let R_OK: Int32 = 4, W_OK: Int32 = 2, X_OK: Int32 = 1, F_OK: Int32 = 0
 public let LOCK_SH: Int32 = 1, LOCK_EX: Int32 = 2, LOCK_NB: Int32 = 4, LOCK_UN: Int32 = 8
@@ -24,8 +21,6 @@ public let S_IRWXU: mode_t = 0o700, S_IRUSR: mode_t = 0o400, S_IWUSR: mode_t = 0
 public let STDIN_FILENO: Int32 = 0, STDOUT_FILENO: Int32 = 1, STDERR_FILENO: Int32 = 2, PATH_MAX: Int32 = 1024, NAME_MAX: Int32 = 255, MAXPATHLEN: Int32 = 1024
 public let RENAME_EXCL: Int32 = 4, RENAME_SWAP: Int32 = 2
 
-public func open(_ path: UnsafePointer<CChar>, _ flags: Int32) -> Int32 { return done(_native_open(String(cString: path), flags, 0)) }
-public func open(_ path: UnsafePointer<CChar>, _ flags: Int32, _ mode: mode_t) -> Int32 { return done(_native_open(String(cString: path), flags, Int32(mode))) }
 public func pread(_ file: Int32, _ to: UnsafeMutableRawPointer!, _ count: Int, _ at: off_t) -> Int { return done(_native_call(17, Int(file), Int(bitPattern: to), count, Int(at))) }
 public func pwrite(_ file: Int32, _ from: UnsafeRawPointer!, _ count: Int, _ at: off_t) -> Int { return done(_native_call(18, Int(file), Int(bitPattern: from), count, Int(at))) }
 @discardableResult public func lseek(_ file: Int32, _ to: off_t, _ from: Int32) -> off_t { return off_t(done(_native_seek(file, Int(to), from))) }
@@ -72,6 +67,10 @@ public func realpath(_ path: UnsafePointer<CChar>, _ to: UnsafeMutablePointer<CC
 }
 @discardableResult public func umask(_ mode: mode_t) -> mode_t { return mode_t(_native_call(95, Int(mode))) }
 
+private func fill(_ out: UnsafeMutablePointer<stat>!, _ s: [Int]) -> Int32 { if s.isEmpty { errno = _native_error(); return -1 }; out.pointee = stat(s); return 0 }
+public func stat(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), true)) }
+public func lstat(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), false)) }
+public func fstat(_ file: Int32, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(file)) }
 public struct stat: Sendable {
     public var st_dev: dev_t = 0, st_mode: mode_t = 0, st_nlink: UInt16 = 0, st_ino: ino_t = 0, st_uid: uid_t = 0, st_gid: gid_t = 0, st_rdev: dev_t = 0
     public var st_atimespec = timespec(), st_mtimespec = timespec(), st_ctimespec = timespec(), st_birthtimespec = timespec()
@@ -83,10 +82,6 @@ public struct stat: Sendable {
         (st_atimespec, st_mtimespec, st_ctimespec, st_birthtimespec) = (time(8), time(10), time(12), time(14))
     }
 }
-private func fill(_ out: UnsafeMutablePointer<stat>!, _ s: [Int]) -> Int32 { if s.isEmpty { errno = _native_error(); return -1 }; out.pointee = stat(s); return 0 }
-public func stat(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), true)) }
-public func lstat(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), false)) }
-public func fstat(_ file: Int32, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(file)) }
 
 // MARK: The process
 

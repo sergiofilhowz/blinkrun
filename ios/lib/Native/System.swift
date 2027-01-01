@@ -29,6 +29,8 @@ func apple(_ r: Int) -> Int { return r >= 0 || r < -4095 ? r : -(_codes[-r] ?? -
 private var failed: Int32 = 0
 /// Any call of the kernel's, by its number: what it gives, or -errno.
 public func _native_call(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int { return system(call, a, b, c, d, e) }
+/// Memory of a file's, or of nobody's: where it is, or -errno.
+public func _native_map(_ at: Int, _ count: Int, _ may: Int, _ how: Int, _ file: Int, _ from: Int) -> Int { return apple(_ask(9, at, count, may, how, file, from, 0)) }
 /// All of a file that says it has no size, as those of `/proc`
 public func _native_text(_ path: String) -> String? {
     let file = _native_open(path, 0, 0)
