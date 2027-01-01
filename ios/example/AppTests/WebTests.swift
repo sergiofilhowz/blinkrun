@@ -429,4 +429,29 @@ import WebKit
         // The page stays as it was.
         #expect(try await e.web.evaluateJavaScript("a.textContent") as? String == "a")
     }
+
+    @Test func aPageThatIsLaidOutLarger() async throws {
+        let e = Ears(), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        w.addSubview(e.web)
+        w.isHidden = false
+        e.web.pageZoom = 2
+        await e.show("<meta name=viewport content='width=device-width'><style>body { margin: 0 }</style><div style='height: 300px; width: 100px; background: red' id=box></div><div style='height: 500px'></div><script>onscroll = () => document.title = scrollY</script>")
+        let now = try await e.web.evaluateJavaScript("[innerWidth, innerHeight, devicePixelRatio == screenScale, box.getBoundingClientRect().height].join()".replacingOccurrences(of: "screenScale", with: "\(e.web.traitCollection.displayScale)")) as? String
+        #expect(now == "160,240,true,300")
+        #expect(e.web.scrollView.contentSize == CGSize(width: 320, height: 1600))
+        #expect(e.web.scrollView.zoomScale == 1)
+        let p = try await e.web.takeSnapshot(configuration: nil).cgImage!, k = p.width / 320
+        func red(_ x: Int, _ y: Int) -> Bool {
+            var b: [UInt8] = [0, 0, 0, 0]
+            let c = CGContext(data: &b, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.draw(p.cropping(to: CGRect(x: x * k, y: y * k, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return b[0] > 200 && b[1] < 50
+        }
+        #expect(red(190, 470) && !red(210, 470))
+        // It is as far down for the page as it is for the finger, in its own px.
+        e.web.scrollView.contentOffset.y = 100
+        #expect(try await e.web.callAsyncJavaScript("while (scrollY != 50) await new Promise(r => setTimeout(r, 5)); return scrollY", contentWorld: .page) as? Int == 50)
+        e.web.pageZoom = 1
+        #expect(try await e.web.callAsyncJavaScript("while (innerWidth != 320) await new Promise(r => setTimeout(r, 5)); return innerHeight", contentWorld: .page) as? Int == 480)
+    }
 }

@@ -29,14 +29,13 @@ final class WKPartView: UIScrollView {
         scrollsToTop = false
     }
     required init?(coder: NSCoder) { unready() }
-    override var contentOffset: CGPoint { didSet { if contentOffset != oldValue, !isTold { web.tells(.scrollsPart) { n in n.word(number); n.real(goes.x ? contentOffset.x + low.x : at.x); n.real(goes.y ? contentOffset.y + low.y : at.y) } } } }
+    override var contentOffset: CGPoint { didSet { if contentOffset != oldValue, !isTold { web.tells(.scrollsPart) { n in n.word(number); n.long(goes.x ? contentOffset.x + low.x : at.x); n.long(goes.y ? contentOffset.y + low.y : at.y) } } } }
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { super.gestureRecognizerShouldBegin(g) && web.content.fingers.lets(g, in: self, number) }
     /// Where it is in the page, and how far it has gone by then
     func takes(_ marks: UInt8, _ r: inout Reader) -> (CGRect, CGPoint) {
-        let box = CGRect(x: r.real(), y: r.real(), width: r.real(), height: r.real())
-        at = CGPoint(x: r.real(), y: r.real())
-        low = CGPoint(x: r.real(), y: r.real())
-        let high = CGPoint(x: r.real(), y: r.real())
+        let box = r.rect()
+        (at, low) = (r.point(), r.point())
+        let high = r.point()
         goes = (marks & 1 != 0, marks & 2 != 0)
         let size = CGSize(width: box.width + (goes.x ? high.x - low.x : 0), height: box.height + (goes.y ? high.y - low.y : 0)), offset = CGPoint(x: goes.x ? at.x - low.x : 0, y: goes.y ? at.y - low.y : 0)
         isTold = true
@@ -59,7 +58,7 @@ final class PageFingers: UIGestureRecognizer {
         web.tells(.touches) { n in
             n.byte(kind)
             n.word(UInt32(all.count))
-            for p in all.map({ $0.location(in: view) }) { n.real(p.x); n.real(p.y) }
+            for p in all.map({ $0.location(in: view) }) { n.long(p.x); n.long(p.y) }
         }
     }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -92,7 +91,8 @@ final class PageFingers: UIGestureRecognizer {
             tells(1)
             let by = (g as? UIPanGestureRecognizer)?.whole ?? .zero, n = Pages.number()
             var o = Note(.pans, web.id)
-            o.word(n); o.flag(isPair); o.real(-by.x); o.real(-by.y)
+            o.zoom = web.pageZoom
+            o.word(n); o.flag(isPair); o.long(-by.x); o.long(-by.y)
             // One that stands still keeps nobody from going on.
             if var r = Pages.ask(o, n, within: 0.5) { now = Said(may: r.flag(), isOpen: r.flag(), parts: Set((0 ..< r.word()).map { _ in r.word() })) } else { now = Said(parts: [number]) }
             said[isPair] = now
@@ -114,7 +114,7 @@ final class WKContentView: UIView, UIKeyInput {
 
     /// New pieces and those that are no more; what both sides call them is their number with the painter.
     func takes(_ r: inout Reader) -> UIColor {
-        let scale = r.real(), base = UIColor(red: r.real() / 255, green: r.real() / 255, blue: r.real() / 255, alpha: r.real() / 255)
+        let scale = r.real() / r.zoom, base = UIColor(red: r.real() / 255, green: r.real() / 255, blue: r.real() / 255, alpha: r.real() / 255)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for _ in 0 ..< r.word() { tiles.removeValue(forKey: r.word())?.removeFromSuperlayer() }
@@ -207,7 +207,7 @@ final class WKContentView: UIView, UIKeyInput {
         guard r.flag() else { field = nil; if isFirstResponder { _ = super.resignFirstResponder() }; return }
         var f = Field()
         (f.kind, f.mode, f.enter, f.capitals, f.corrects, f.hasText) = (r.text(), r.text(), r.text(), r.text(), r.flag(), r.flag())
-        f.rect = CGRect(x: r.real(), y: r.real(), width: r.real(), height: r.real())
+        f.rect = r.rect()
         let same = field?.kind == f.kind && field?.mode == f.mode
         field = f
         if isFirstResponder { if !same { reloadInputViews() } } else if byFinger || web.keyboardComesByItself { becomeFirstResponder() }

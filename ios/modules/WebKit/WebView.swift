@@ -23,7 +23,8 @@ struct Stand {
     private var swipe: PageSwipe?
     open var allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false, obscuredContentInsets = UIEdgeInsets.zero
     open var customUserAgent: String? { didSet { if customUserAgent != oldValue { behaves() } } }
-    open var pageZoom: CGFloat = 1 { didSet { if pageZoom != 1 { unready("`pageZoom`") as Void } } }
+    /// How much larger the page is laid out than it says itself, in the same room
+    open var pageZoom: CGFloat = 1 { didSet { if pageZoom != oldValue { measures() } } }
     /// For a delegate that is no delegate: a page of SwiftUI's
     var keyboardComesByItself = false
     private var under: UIColor?, base: UIColor?
@@ -88,7 +89,7 @@ struct Stand {
     private var ways: Note {
         var n = Note()
         let size = room, screen = UIScreen.main.bounds.size
-        for x in [size.width, size.height, screen.width, screen.height, pixels] { n.real(x) }
+        for x in [size.width / pageZoom, size.height / pageZoom, screen.width, screen.height, pixels] { n.real(x) }
         n.text(agent)
         n.text(Locale.preferredLanguages.first ?? "en-US")
         n.text(TimeZone.current.identifier)
@@ -101,6 +102,7 @@ struct Stand {
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
         var n = Note(kind, id)
+        n.zoom = pageZoom
         more(&n)
         Pages.tell(n)
     }
@@ -136,15 +138,16 @@ struct Stand {
     private var pixels: CGFloat { let s = traitCollection.displayScale; return s > 0 ? s : UIScreen.main.scale }
     /// What the page calls its window: without what bars and the phone's corners take, unless it wants to be under them too.
     private var room: CGSize { let i = scroll.contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return CGSize(width: max(0, bounds.width - i.left - i.right), height: max(0, bounds.height - i.top - i.bottom)) }
-    private var told: (CGSize, CGFloat, Bool)?
+    private var told: (CGSize, CGFloat, Bool, CGFloat)?
     open override func layoutSubviews() { super.layoutSubviews(); measures() }
     open override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); measures() }
     open override func didMoveToWindow() { super.didMoveToWindow(); measures(); looksElsewhere() }
     open override var isOpaque: Bool { didSet { measures(); wears() } }
     func measures() {
-        guard isOpen, told == nil || told! != (room, pixels, isOpaque) else { return }
-        told = (room, pixels, isOpaque)
-        tells(.sizes) { n in n.real(room.width); n.real(room.height); n.real(pixels); n.flag(isOpaque) }
+        guard isOpen, told == nil || told! != (room, pixels, isOpaque, pageZoom) else { return }
+        if let told, told.3 != pageZoom { seen = (.zero, 0) }
+        told = (room, pixels, isOpaque, pageZoom)
+        tells(.sizes) { n in n.long(room.width); n.long(room.height); n.real(pixels); n.flag(isOpaque) }
         looksElsewhere()
     }
     private func dresses() {
@@ -164,14 +167,14 @@ struct Stand {
         let at = CGRect(x: (b.minX + i.left) / zoom, y: (b.minY + i.top) / zoom, width: window == nil ? 0 : b.width / zoom, height: window == nil ? 0 : b.height / zoom)
         guard seen != (at, zoom) else { return }
         seen = (at, zoom)
-        tells(.scrolls) { n in n.real(at.minX); n.real(at.minY); n.real(at.width); n.real(at.height); n.real(zoom * pageZoom) }
+        tells(.scrolls) { n in n.long(at.minX); n.long(at.minY); n.long(at.width); n.long(at.height); n.real(zoom * pageZoom) }
     }
     /// The page is as large as it says, at the scale that it says, as long as nobody has made it larger.
     private var scale: CGFloat = 1
     /// What the scroll view does on the way to another size is nothing that the page hears of.
     private var isResizing = false
     private func takesSize(_ r: inout Reader) {
-        let size = CGSize(width: r.real(), height: r.real()), scale = r.real(), least = r.real(), most = r.real(), was = scroll.zoomScale
+        let size = CGSize(width: r.long(), height: r.long()), scale = r.real(), least = r.real(), most = r.real(), was = scroll.zoomScale
         let stays = was != self.scale, i = scroll.adjustedContentInset, corner = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
         // Where the page couldn't go yet when it was told, it can now perhaps.
         let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - room.height / was) || seen.0.minX > max(0, before.width - room.width / was)
@@ -228,12 +231,13 @@ struct Stand {
     }
 
     func hears(_ kind: Says, _ r: inout Reader) {
+        r.zoom = pageZoom
         switch kind {
         case .tiles: let c = content.takes(&r); if c != base { base = c; wears() }; swipe?.isDrawn()
         case .size: takesSize(&r)
         case .scroll:
             let i = scroll.adjustedContentInset, k = scroll.zoomScale
-            scroll.setContentOffset(CGPoint(x: r.real() * k - i.left, y: r.real() * k - i.top), animated: false)
+            scroll.setContentOffset(CGPoint(x: r.long() * k - i.left, y: r.long() * k - i.top), animated: false)
         case .parts: content.takesParts(&r)
         case .action: decides(&r)
         case .response: shows(&r)
@@ -480,13 +484,13 @@ struct Stand {
         guard part.width > 0, part.height > 0, width > 0 else { return DispatchQueue.main.async { MainActor.assumeIsolated { done(nil, WKError(.unknown, "An unknown error occurred")) } } }
         opens()
         measures()
-        let dots = pixels, zoom = k * width / part.width * dots
+        let dots = pixels, zoom = k * pageZoom * width / part.width * dots
         let n = Pages.later { r in
             let image = CGImage(painted: r.word(), width: Int(r.word()), height: Int(r.word()))
             done(UIImage(cgImage: image, scale: dots, orientation: .up), nil)
         }
         let at = CGPoint(x: (part.minX + scroll.bounds.minX) / k, y: (part.minY + scroll.bounds.minY) / k)
-        tells(.snaps) { o in o.word(n); o.real(at.x); o.real(at.y); o.real(part.width / k); o.real(part.height / k); o.real(zoom) }
+        tells(.snaps) { o in o.word(n); o.long(at.x); o.long(at.y); o.long(part.width / k); o.long(part.height / k); o.real(zoom) }
     }
     open func takeSnapshot(configuration c: WKSnapshotConfiguration?) async throws -> UIImage { try await withCheckedThrowingContinuation { k in takeSnapshot(with: c) { i, e in if let i { k.resume(returning: i) } else { k.resume(throwing: e!) } } } }
     open func find(_ s: String, configuration c: WKFindConfiguration = .init(), completionHandler done: @escaping @MainActor (WKFindResult) -> Void) {
@@ -503,6 +507,7 @@ struct Stand {
         var n = Note(.reads, id)
         n.word(number)
         guard var r = Pages.ask(n, number) else { return nil }
+        r.zoom = pageZoom
         return PagePiece.all(&r, in: content)
     }
 

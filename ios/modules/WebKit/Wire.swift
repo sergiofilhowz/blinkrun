@@ -98,6 +98,8 @@ enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letter
 
 struct Note {
     private(set) var bytes: [UInt8]
+    /// `pageZoom` of the view that it is from: what is so many points long there is as much shorter for the page.
+    var zoom: CGFloat = 1
     init(_ kind: Asks, _ view: UInt32) { bytes = [kind.rawValue]; word(view) }
     init() { bytes = [] }
     mutating func byte(_ x: UInt8) { bytes.append(x) }
@@ -105,6 +107,7 @@ struct Note {
     mutating func word16(_ x: UInt16) { bytes.append(UInt8(truncatingIfNeeded: x)); bytes.append(UInt8(x >> 8)) }
     mutating func word(_ x: UInt32) { withUnsafeBytes(of: x.littleEndian) { bytes.append(contentsOf: $0) } }
     mutating func real(_ x: Double) { withUnsafeBytes(of: x.bitPattern.littleEndian) { bytes.append(contentsOf: $0) } }
+    mutating func long(_ x: CGFloat) { real(x / zoom) }
     mutating func data(_ x: [UInt8]) { word(UInt32(x.count)); bytes.append(contentsOf: x) }
     mutating func adds(_ n: Note) { bytes.append(contentsOf: n.bytes) }
     mutating func text(_ x: String) { data(Array(x.utf8)) }
@@ -133,12 +136,17 @@ struct Note {
 struct Reader {
     private let bytes: [UInt8]
     private var at = 0
+    /// As a note's
+    var zoom: CGFloat = 1
     init(_ bytes: [UInt8]) { self.bytes = bytes }
     var isOver: Bool { at >= bytes.count }
     mutating func byte() -> UInt8 { at += 1; return bytes[at - 1] }
     mutating func flag() -> Bool { byte() != 0 }
     mutating func word() -> UInt32 { at += 4; return UInt32(bytes[at - 4]) | UInt32(bytes[at - 3]) << 8 | UInt32(bytes[at - 2]) << 16 | UInt32(bytes[at - 1]) << 24 }
     mutating func real() -> Double { let low = word(); return Double(bitPattern: UInt64(low) | UInt64(word()) << 32) }
+    mutating func long() -> CGFloat { real() * zoom }
+    mutating func point() -> CGPoint { CGPoint(x: long(), y: long()) }
+    mutating func rect() -> CGRect { CGRect(origin: point(), size: CGSize(width: long(), height: long())) }
     mutating func data() -> [UInt8] { let n = Int(word()); at += n; return Array(bytes[at - n ..< at]) }
     mutating func text() -> String { String(decoding: data(), as: UTF8.self) }
     mutating func fields() -> [(String, String)] { (0 ..< word()).map { _ in let k = text(); return (k, text()) } }
