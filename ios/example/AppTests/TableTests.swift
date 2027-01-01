@@ -232,18 +232,19 @@ private final class Edited: Rows {
         let c = Fields(style: .plain), t = c.tableView!
         window.rootViewController = c
         window.layoutIfNeeded()
+        let start = t.contentOffset.y
         c.fields[2].becomeFirstResponder()
         try await Task.sleep(for: .milliseconds(20))
         let keys = UIScreen.main.bounds.maxY - Keyboard.top(in: window)
         XCTAssertGreaterThan(keys, 200)
         XCTAssertEqual(t.adjustedContentInset.bottom, keys)
         XCTAssertEqual(t.contentInset.bottom, 0)
-        XCTAssertEqual(t.contentOffset.y, -window.safeAreaInsets.top, "it is seen already")
+        XCTAssertEqual(t.contentOffset.y, start, "it is seen already")
         c.fields[12].becomeFirstResponder()
         try await Task.sleep(for: .milliseconds(20))
         XCTAssertEqual(t.convert(t.rectForRow(at: path(12)), to: nil).maxY, Keyboard.top(in: window), accuracy: 0.01)
         c.fields[12].resignFirstResponder()
         try await Task.sleep(for: .milliseconds(20))
-        XCTAssertEqual(t.adjustedContentInset.bottom, window.safeAreaInsets.bottom)
+        XCTAssertEqual(t.adjustedContentInset.bottom, t.safeAreaInsets.bottom)
     }
 }

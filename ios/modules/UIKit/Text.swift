@@ -15,7 +15,7 @@ extension NSAttributedString.Key {
 }
 
 public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
-    fileprivate struct Own: Hashable { var alignment = NSTextAlignment.natural, wrap = NSLineBreakMode.byWordWrapping, direction = NSWritingDirection.natural, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, multiple: CGFloat = 0, hyphens: Float = 0, tabs: [NSTextTab]?, tab: CGFloat = 0 }
+    fileprivate struct Own: Hashable { var strategy = LineBreakStrategy(), alignment = NSTextAlignment.natural, wrap = NSLineBreakMode.byWordWrapping, direction = NSWritingDirection.natural, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, multiple: CGFloat = 0, hyphens: Float = 0, tabs: [NSTextTab]?, tab: CGFloat = 0 }
     fileprivate var own = Own()
     public override init() { super.init() }
     public class var `default`: NSParagraphStyle { NSParagraphStyle() }
@@ -36,6 +36,9 @@ public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying
     public var minimumLineHeight: CGFloat { get { own.least } set { own.least = newValue } }
     public var maximumLineHeight: CGFloat { get { own.most } set { own.most = newValue } }
     public var lineHeightMultiple: CGFloat { get { own.multiple } set { own.multiple = newValue } }
+    /// Where a line may end besides the usual places, and where it had better not
+    @_foreign("NSLineBreakStrategy") public struct LineBreakStrategy: OptionSet, Hashable, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let pushOut = Self(rawValue: 1), hangulWordPriority = Self(rawValue: 2), standard = Self(rawValue: 0xFFFF) }
+    public var lineBreakStrategy: LineBreakStrategy { get { own.strategy } set { own.strategy = newValue } }
     public var hyphenationFactor: Float { get { own.hyphens } set { own.hyphens = newValue } }
     public var tabStops: [NSTextTab]! { get { own.tabs ?? (1...12).map { NSTextTab(textAlignment: .left, location: CGFloat($0) * 28) } } set { own.tabs = newValue } }
     public var defaultTabInterval: CGFloat { get { own.tab } set { own.tab = newValue } }
