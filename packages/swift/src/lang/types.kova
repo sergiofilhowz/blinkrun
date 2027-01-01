@@ -8,10 +8,7 @@ pub fn (p: mut Parser)->type_whole() u32 {
     let mods: u32 = p->type_mods()
     var inner: u32 = 0
     if p.word(W_SOME) || p.word(W_ANY) {
-        let kind: Nk = p.some_or_any()
-        p->next()
-        let of: u32 = p->type_all()
-        inner = p->node(kind, at, of, 0, 0)
+        inner = p->type_some_or_any()
     } else if p.word(W_REPEAT) {
         p->next()
         let before: u32 = p.eaches
@@ -36,11 +33,25 @@ pub fn (p: mut Parser)->type_whole() u32 {
     return inner
 }
 
-fn (p: Parser).some_or_any() Nk {
+// `any P`, `some P & Q`. What is left open is the `P` of `any P?`, and the optional is around it.
+fn (p: mut Parser)->type_some_or_any() u32 {
+    let at: u32 = p.tok.at
+    var kind: Nk = Nk.TypeAny
     if p.tok.atom == W_SOME {
-        return Nk.TypeSome
+        kind = Nk.TypeSome
     }
-    return Nk.TypeAny
+    p->next()
+    let of: u32 = p->type_all()
+    return p->open_within(kind, at, of)
+}
+
+fn (p: mut Parser)->open_within(kind: Nk, at: u32, of: u32) u32 {
+    let n: Node = p.tree.at(of)
+    if of != 0 && (n.kind == Nk.TypeOptional || n.kind == Nk.TypeForced) {
+        let inner: u32 = p->open_within(kind, at, n.a)
+        return p->node(n.kind, at, inner, 0, 0)
+    }
+    return p->node(kind, at, of, 0, 0)
 }
 
 fn (p: mut Parser)->effect_ahead() bool {
@@ -123,10 +134,7 @@ fn (p: mut Parser)->type_postfix() u32 {
         return p->node(Nk.TypeNot, at, of, 0, 0)
     }
     if p.word(W_SOME) || p.word(W_ANY) {
-        let kind: Nk = p.some_or_any()
-        p->next()
-        let of: u32 = p->type_all()
-        return p->node(kind, at, of, 0, 0)
+        return p->type_some_or_any()
     }
     var inner: u32 = p->type_simple()
     for !p.tok.fresh {
