@@ -207,6 +207,9 @@ extension Load {
 open class URLSessionStreamTask: URLSessionTask, @unchecked Sendable {
     open override var kindName: String { "StreamTask" }
     var host = "", port = 0
+    /// For streams that stand on it: whose certificate is asked for, if not the host's; who is told that it is connected, and that it is as it is to be
+    var name: String?, begun: (((any Error)?, Bool) -> Void)?
+    var file: Int32? { load?.link?.file }
     fileprivate struct Reading { var least: Int, most: Int, until: UInt64, got: [UInt8] = [], done: (Data?, Bool, (any Error)?) -> Void }
     fileprivate struct Writing { var bytes: [UInt8], at = 0, until: UInt64, done: ((any Error)?) -> Void }
     fileprivate var reads: [Reading] = [], writes: [Writing] = [], gone: (any Error)?, closesWrite = false, closesRead = false, ended = false
@@ -249,6 +252,7 @@ extension Load {
         do { try both(t) } catch {
             let e = Load.unmarked(error as NSError), (r, w) = (t.reads, t.writes)
             t.gone = e
+            if let b = t.begun { t.begun = nil; session.call { b(e, true) } }
             (t.reads, t.writes) = ([], [])
             // The delegate hears of it first.
             after = { [session] in session.call { for x in r { x.done(nil, false, e) }; for x in w { x.done(e) } } }
@@ -259,9 +263,10 @@ extension Load {
         now = URLSessionTaskTransactionMetrics(request)
         _ = try connect(request.url!, fresh: false)
         let link = link!, session = session
+        if let b = t.begun { let all = t.before == nil; session.call { b(nil, all) } }
         var halved = false, deaf = false
         while true {
-            if let b = t.before, b == (0, 0), link.secure == nil { try secure(t.host) }
+            if let b = t.before, b == (0, 0), link.secure == nil { try secure(t.name ?? t.host); if let b = t.begun { session.call { b(nil, true) } } }
             let waits = t.before != nil && link.secure == nil
             while let w = t.writes.first, !waits || t.before!.writes > 0 {
                 if link.owes { let n = link.secure!.flush(); if n == -35 { break }; if n < 0 { throw failure(-1005) } }

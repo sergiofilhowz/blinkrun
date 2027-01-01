@@ -57,7 +57,7 @@ extension Box {
             guard let side = b.side, side.aside.to > 0 else {
                 let all = b.own.spoken()
                 for case let v as Voiced in all where v.more?.fillsRow == true { v.more!.frame = seen(whole(b.frame)) }
-                return cell(all, b.frame)
+                return cell(all, b.frame, chosen: b.isChosen)
             }
             // It is where it was moved to, and the buttons at its side are in it.
             let by = side.right ? -side.aside.to : side.aside.to, inside = b.own.spoken()
@@ -74,12 +74,14 @@ extension Box {
         }
     }
     /// A row of a list, unless it is out of sight. What is alone in it is as large as it is.
-    private func cell(_ inside: [NSObject], _ r: CGRect) -> [NSObject] {
+    private func cell(_ inside: [NSObject], _ r: CGRect, chosen: Bool = false) -> [NSObject] {
         let r = seen(whole(r))
         if let v = canvas?.view, v.window != nil, !v.convert(v.bounds, to: nil).intersects(r) { return [] }
         let units = inside.filter { ($0 as? Voiced)?.isMore != true }
         if units.count == 1, let v = units[0] as? Voiced, v.more?.kind != .slider, v.isAccessibilityElement { v.more = v.more ?? AskedPart(); v.more!.frame = r }
-        return [piece(.cell, at: r, in: inside, byPlace: true)]
+        let all = piece(.cell, at: r, in: inside, byPlace: true)
+        if chosen { for one in [all] + inside { one.accessibilityTraits.insert(.selected) } }
+        return [all]
     }
 }
 extension ScreenBox {
@@ -219,17 +221,17 @@ extension Marked {
             // The words come after what they are of.
             return [voice { $0.accessibilityLabel = words(values[0]); $0.accessibilityValue = UIColor(values[1] as! Color).accessibilityName; $0.more = AskedPart(.button) }] + all
         case "sign":
-            let n = values[0] as! String
+            let n = values[0] as! String, inRow = node?.inList == true && env.told["inHead"] == nil
             let at = switch n {
             case "chevron.forward": CGRect(x: frame.minX + 0.333, y: frame.minY + 1, width: 7, height: 12)
-            case "collapsed" where node?.inList == true, "expanded" where node?.inList == true: CGRect(x: frame.minX - 0.667, y: frame.minY, width: 10.333, height: 14)
+            case "collapsed" where inRow, "expanded" where inRow: CGRect(x: frame.minX - 0.667, y: frame.minY, width: 10.333, height: 14)
             case "collapsed": CGRect(x: frame.minX + 2, y: frame.minY + 1, width: 7, height: 12)
             case "expanded": CGRect(x: frame.minX - 1.5, y: frame.minY + 4.667, width: 12, height: 7)
             default: frame
             }
             let picture = piece(.image, name: n, at: at)
             picture.isMore = true
-            return [n == "chevron.forward" ? picture : n == "bar" ? { picture.more!.symbol = "bar"; return picture }() : node?.inList == true ? piece(.button, at: frame, in: [picture]) : picture]
+            return [n == "chevron.forward" ? picture : n == "bar" ? { picture.more!.symbol = "bar"; return picture }() : inRow ? piece(.button, at: frame, in: [picture]) : picture]
         case "named":
             // The button is as large as its words.
             guard let b = all.first as? Voiced, let name = values[0] as? String else { return all }
