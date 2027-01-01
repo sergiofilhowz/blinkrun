@@ -1061,6 +1061,9 @@ static const uint8_t lib_Foundation_SecTexts_swift[] = {
 static const uint8_t lib_Foundation_Sharing_swift[] = {
 #embed "../../ios/lib/Foundation/Sharing.swift"
 };
+static const uint8_t lib_Foundation_Snapshots_swift[] = {
+#embed "../../ios/lib/Foundation/Snapshots.swift"
+};
 static const uint8_t lib_Foundation_Sockets_swift[] = {
 #embed "../../ios/lib/Foundation/Sockets.swift"
 };
@@ -2701,6 +2704,7 @@ static const struct {
     {"lib/Foundation/SecKeys.swift", lib_Foundation_SecKeys_swift, sizeof lib_Foundation_SecKeys_swift},
     {"lib/Foundation/SecTexts.swift", lib_Foundation_SecTexts_swift, sizeof lib_Foundation_SecTexts_swift},
     {"lib/Foundation/Sharing.swift", lib_Foundation_Sharing_swift, sizeof lib_Foundation_Sharing_swift},
+    {"lib/Foundation/Snapshots.swift", lib_Foundation_Snapshots_swift, sizeof lib_Foundation_Snapshots_swift},
     {"lib/Foundation/Sockets.swift", lib_Foundation_Sockets_swift, sizeof lib_Foundation_Sockets_swift},
     {"lib/Foundation/Sorting.swift", lib_Foundation_Sorting_swift, sizeof lib_Foundation_Sorting_swift},
     {"lib/Foundation/Streams.swift", lib_Foundation_Streams_swift, sizeof lib_Foundation_Streams_swift},

@@ -116,6 +116,40 @@ import XCTest
         XCTAssertEqual(c.indexPath(forObject: d), IndexPath(row: 1, section: 0))
     }
 
+    /// A table that shows what a store has, as Apple's templates do it: the controller gives the whole as names.
+    private final class Shows: NSObject, NSFetchedResultsControllerDelegate {
+        let table = UITableView(frame: CGRect(x: 0, y: 0, width: 300, height: 400)), x: NSManagedObjectContext
+        var log: [String] = []
+        private lazy var source = UITableViewDiffableDataSource<String, NSManagedObjectID>(tableView: table) { [x] t, p, id in
+            let cell = t.dequeueReusableCell(withIdentifier: "c", for: p)
+            cell.textLabel?.text = ((try? x.existingObject(with: id)) as? Work)?.title
+            return cell
+        }
+        init(_ x: NSManagedObjectContext) { self.x = x; super.init(); table.register(UITableViewCell.self, forCellReuseIdentifier: "c") }
+        func controller(_ c: NSFetchedResultsController<any NSFetchRequestResult>, didChangeContentWith snapshot: NSDiffableDataSourceSnapshotReference) {
+            log.append("snapshot \(snapshot.sectionIdentifiers) \(snapshot.numberOfItems)")
+            source.apply(snapshot as NSDiffableDataSourceSnapshot<String, NSManagedObjectID>, animatingDifferences: false)
+        }
+        func controllerDidChangeContent(_ c: NSFetchedResultsController<any NSFetchRequestResult>) { log.append("did") }
+        var texts: [String] { table.layoutIfNeeded(); return (0..<table.numberOfSections).flatMap { s in (0..<table.numberOfRows(inSection: s)).map { table.cellForRow(at: IndexPath(row: $0, section: s))?.textLabel?.text ?? "-" } } }
+    }
+    func testATableShowsWhatAControllerGivesAsNames() throws {
+        let x = try container().viewContext, shows = Shows(x)
+        _ = (work("b", in: x), work("c", in: x))
+        try x.save()
+        let r = Work.fetchRequest()
+        r.sortDescriptors = [NSSortDescriptor(key: "title", ascending: true)]
+        let c = NSFetchedResultsController(fetchRequest: r, managedObjectContext: x, sectionNameKeyPath: "title", cacheName: nil)
+        c.delegate = shows
+        try c.performFetch()
+        XCTAssertEqual(shows.log, ["snapshot [\"b\", \"c\"] 2"])
+        XCTAssertEqual(shows.texts, ["b", "c"])
+        _ = work("a", in: x)
+        try x.save()
+        XCTAssertEqual(shows.texts, ["a", "b", "c"])
+        XCTAssertFalse(shows.log.contains("did"))
+    }
+
     private final class Seen { var titles: [String] = [], rows: [String] = [], sections: [String] = [], setLong: ((Bool) -> Void)? }
     private struct Shelf: View {
         let seen: Seen
