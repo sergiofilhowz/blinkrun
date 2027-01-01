@@ -1058,6 +1058,9 @@ static const uint8_t lib_Foundation_UUID_swift[] = {
 static const uint8_t lib_Foundation_UserDefaults_swift[] = {
 #embed "../../ios/lib/Foundation/UserDefaults.swift"
 };
+static const uint8_t lib_Foundation_ValueTransformer_swift[] = {
+#embed "../../ios/lib/Foundation/ValueTransformer.swift"
+};
 static const uint8_t lib_Foundation_Wording_swift[] = {
 #embed "../../ios/lib/Foundation/Wording.swift"
 };
@@ -1240,6 +1243,60 @@ static const uint8_t modules_Accessibility_Accessibility_swift[] = {
 };
 static const uint8_t modules_AudioToolbox_AudioToolbox_swift[] = {
 #embed "../../ios/modules/AudioToolbox/AudioToolbox.swift"
+};
+static const uint8_t modules_CoreData_Batch_swift[] = {
+#embed "../../ios/modules/CoreData/Batch.swift"
+};
+static const uint8_t modules_CoreData_Context_swift[] = {
+#embed "../../ios/modules/CoreData/Context.swift"
+};
+static const uint8_t modules_CoreData_Controller_swift[] = {
+#embed "../../ios/modules/CoreData/Controller.swift"
+};
+static const uint8_t modules_CoreData_Coordinator_swift[] = {
+#embed "../../ios/modules/CoreData/Coordinator.swift"
+};
+static const uint8_t modules_CoreData_Errors_swift[] = {
+#embed "../../ios/modules/CoreData/Errors.swift"
+};
+static const uint8_t modules_CoreData_Fetch_swift[] = {
+#embed "../../ios/modules/CoreData/Fetch.swift"
+};
+static const uint8_t modules_CoreData_File_swift[] = {
+#embed "../../ios/modules/CoreData/File.swift"
+};
+static const uint8_t modules_CoreData_Managed_swift[] = {
+#embed "../../ios/modules/CoreData/Managed.swift"
+};
+static const uint8_t modules_CoreData_Merge_swift[] = {
+#embed "../../ios/modules/CoreData/Merge.swift"
+};
+static const uint8_t modules_CoreData_Migration_swift[] = {
+#embed "../../ios/modules/CoreData/Migration.swift"
+};
+static const uint8_t modules_CoreData_Model_swift[] = {
+#embed "../../ios/modules/CoreData/Model.swift"
+};
+static const uint8_t modules_CoreData_ModelFile_swift[] = {
+#embed "../../ios/modules/CoreData/ModelFile.swift"
+};
+static const uint8_t modules_CoreData_Object_swift[] = {
+#embed "../../ios/modules/CoreData/Object.swift"
+};
+static const uint8_t modules_CoreData_Question_swift[] = {
+#embed "../../ios/modules/CoreData/Question.swift"
+};
+static const uint8_t modules_CoreData_Shelf_swift[] = {
+#embed "../../ios/modules/CoreData/Shelf.swift"
+};
+static const uint8_t modules_CoreData_Turning_swift[] = {
+#embed "../../ios/modules/CoreData/Turning.swift"
+};
+static const uint8_t modules_CoreData_Values_swift[] = {
+#embed "../../ios/modules/CoreData/Values.swift"
+};
+static const uint8_t modules_CoreData_Written_swift[] = {
+#embed "../../ios/modules/CoreData/Written.swift"
 };
 static const uint8_t modules_CoreGraphics_Color_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Color.swift"
@@ -2235,6 +2292,7 @@ static const struct {
     {"lib/Foundation/URLSession.swift", lib_Foundation_URLSession_swift, sizeof lib_Foundation_URLSession_swift},
     {"lib/Foundation/UUID.swift", lib_Foundation_UUID_swift, sizeof lib_Foundation_UUID_swift},
     {"lib/Foundation/UserDefaults.swift", lib_Foundation_UserDefaults_swift, sizeof lib_Foundation_UserDefaults_swift},
+    {"lib/Foundation/ValueTransformer.swift", lib_Foundation_ValueTransformer_swift, sizeof lib_Foundation_ValueTransformer_swift},
     {"lib/Foundation/Wording.swift", lib_Foundation_Wording_swift, sizeof lib_Foundation_Wording_swift},
     {"lib/Foundation/XMLParser.swift", lib_Foundation_XMLParser_swift, sizeof lib_Foundation_XMLParser_swift},
     {"lib/Native/Crypt.swift", lib_Native_Crypt_swift, sizeof lib_Native_Crypt_swift},
@@ -2296,6 +2354,24 @@ static const struct {
     {"modules/AVFoundation/Player.swift", modules_AVFoundation_Player_swift, sizeof modules_AVFoundation_Player_swift},
     {"modules/Accessibility/Accessibility.swift", modules_Accessibility_Accessibility_swift, sizeof modules_Accessibility_Accessibility_swift},
     {"modules/AudioToolbox/AudioToolbox.swift", modules_AudioToolbox_AudioToolbox_swift, sizeof modules_AudioToolbox_AudioToolbox_swift},
+    {"modules/CoreData/Batch.swift", modules_CoreData_Batch_swift, sizeof modules_CoreData_Batch_swift},
+    {"modules/CoreData/Context.swift", modules_CoreData_Context_swift, sizeof modules_CoreData_Context_swift},
+    {"modules/CoreData/Controller.swift", modules_CoreData_Controller_swift, sizeof modules_CoreData_Controller_swift},
+    {"modules/CoreData/Coordinator.swift", modules_CoreData_Coordinator_swift, sizeof modules_CoreData_Coordinator_swift},
+    {"modules/CoreData/Errors.swift", modules_CoreData_Errors_swift, sizeof modules_CoreData_Errors_swift},
+    {"modules/CoreData/Fetch.swift", modules_CoreData_Fetch_swift, sizeof modules_CoreData_Fetch_swift},
+    {"modules/CoreData/File.swift", modules_CoreData_File_swift, sizeof modules_CoreData_File_swift},
+    {"modules/CoreData/Managed.swift", modules_CoreData_Managed_swift, sizeof modules_CoreData_Managed_swift},
+    {"modules/CoreData/Merge.swift", modules_CoreData_Merge_swift, sizeof modules_CoreData_Merge_swift},
+    {"modules/CoreData/Migration.swift", modules_CoreData_Migration_swift, sizeof modules_CoreData_Migration_swift},
+    {"modules/CoreData/Model.swift", modules_CoreData_Model_swift, sizeof modules_CoreData_Model_swift},
+    {"modules/CoreData/ModelFile.swift", modules_CoreData_ModelFile_swift, sizeof modules_CoreData_ModelFile_swift},
+    {"modules/CoreData/Object.swift", modules_CoreData_Object_swift, sizeof modules_CoreData_Object_swift},
+    {"modules/CoreData/Question.swift", modules_CoreData_Question_swift, sizeof modules_CoreData_Question_swift},
+    {"modules/CoreData/Shelf.swift", modules_CoreData_Shelf_swift, sizeof modules_CoreData_Shelf_swift},
+    {"modules/CoreData/Turning.swift", modules_CoreData_Turning_swift, sizeof modules_CoreData_Turning_swift},
+    {"modules/CoreData/Values.swift", modules_CoreData_Values_swift, sizeof modules_CoreData_Values_swift},
+    {"modules/CoreData/Written.swift", modules_CoreData_Written_swift, sizeof modules_CoreData_Written_swift},
     {"modules/CoreGraphics/Color.swift", modules_CoreGraphics_Color_swift, sizeof modules_CoreGraphics_Color_swift},
     {"modules/CoreGraphics/Context.swift", modules_CoreGraphics_Context_swift, sizeof modules_CoreGraphics_Context_swift},
     {"modules/CoreGraphics/Corners.swift", modules_CoreGraphics_Corners_swift, sizeof modules_CoreGraphics_Corners_swift},
