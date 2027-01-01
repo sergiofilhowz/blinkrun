@@ -2,12 +2,13 @@
 @_spi(Modules) public nonisolated enum SymbolWords {
     /// SwiftUI has them with capitals,
     public static func of(_ n: String) -> String {
+        if n.hasPrefix("/") { return Symbol(n).title }
         if let w = said[n] { return w }
         if n.hasSuffix(".fill") { return of(String(n.dropLast(5))) }
         return n.split(separator: ".").filter { $0 != "fill" }.joined(separator: " ").capitalized
     }
     /// and UIKit has the short ones without.
-    public static func low(_ n: String) -> String { if n.hasPrefix("xmark") { return "Close" }; if let w = high[n] { return w }; let w = of(n).lowercased(); return w.contains(" ") ? w.prefix(1).uppercased() + w.dropFirst() : w }
+    public static func low(_ n: String) -> String { if n.hasPrefix("/") { return Symbol(n).title }; if n.hasPrefix("xmark") { return "Close" }; if let w = high[n] { return w }; let w = of(n).lowercased(); return w.contains(" ") ? w.prefix(1).uppercased() + w.dropFirst() : w }
     private static let high = ["person.fill": "Person silhouette, filled", "chevron.forward": "Forward", "chevron.right": "Forward", "magnifyingglass": "Search", "ellipsis": "More", "circle": "Circle", "list.bullet": "List", "map": "show map"]
     /// Those that aren't the words of the name
     private static let said: [String: String] = {

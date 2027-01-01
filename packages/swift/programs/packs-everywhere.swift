@@ -14,7 +14,7 @@ enum C3 {
     static func k() { f(1, "a", true, 2.5, 3); f("a"); f() }
 }
 enum C4 {
-    static func f<each T>(_ t: repeat each T) -> [() -> String] { var o: [() -> String] = []; for x in repeat each t { let y = [x, x]; o.append { "\(y) \(T.self)" } }; return o }
+    static func f<each T>(_ t: repeat each T) -> [() -> String] { var o: [() -> String] = []; for x in repeat each t { let y = [x, x]; o.append { "\(y)" } }; return o }
     static func k() { print(f(1, "a").map { $0() }) }
 }
 enum C5 {
@@ -151,7 +151,7 @@ enum C34 {
 }
 enum C35 {
     static func one<I: IteratorProtocol>(_ i: inout I) -> I.Element? { i.next() }
-    struct I<each S: Sequence> { var its: (repeat (each S).Iterator); init(_ s: repeat each S) { its = (repeat (each s).makeIterator()) } ; mutating func up() { repeat print(one(&each its) as Any) } }
+    struct I<each S: Sequence> { var its: (repeat (each S).Iterator); init(_ s: repeat each S) { its = (repeat (each s).makeIterator()) } ; mutating func up() { repeat print(one(&(each its)) as Any) } }
     static func k() { var i = I([1], "a"); i.up(); i.up() }
 }
 enum C36 {

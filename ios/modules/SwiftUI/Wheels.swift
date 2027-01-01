@@ -76,11 +76,13 @@ struct Turning<Selection: Hashable>: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPickerView, context: Context) -> CGSize? { CGSize(width: proposal.width ?? 320, height: min(216, max(0, proposal.height ?? 216))) }
 }
 
+/// Under it nothing waits until it is in sight, though a list is above it: all there is to pick is asked for at once.
+private final class WholeNode: Node { override func passes(_ from: Node) -> Bool { false } }
 /// What the views of a picker are for.
 enum Tags {
     @MainActor static func of<S: Hashable>(_ content: some View, _ n: Node) -> [S] {
-        let top = grow(nil, content, n.env, n)
+        let whole = WholeNode(Self.self, n, n.host, n.env), top = grow(nil, content, n.env, whole)
         defer { top.end() }
-        return Options<S>(under: top).all.map(\.tag)
+        return withExtendedLifetime(whole) { Options<S>(under: top).all.map(\.tag) }
     }
 }

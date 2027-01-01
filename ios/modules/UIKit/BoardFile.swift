@@ -55,6 +55,15 @@ nonisolated final class BoardNode {
         }
     }
     var varies: Bool { kids.contains { $0.tag == "variation" } }
+    /// Whether it is another in some size class
+    var turns: Bool { kids.contains { $0.tag == "variation" && $0.key != "default" } }
+    /// What this says and `o` doesn't, of one thing in two size classes. What neither says is as in `usual`.
+    func other(than o: BoardNode, _ usual: [String: String]) -> BoardNode {
+        let n = BoardNode(tag, attributes.filter { a in a.name == "id" || (o.attributes.first { $0.name == a.name }?.value ?? usual[a.name]) != a.value }, file)
+        for a in o.attributes { if let u = usual[a.name], a.value != u, !attributes.contains(where: { $0.name == a.name }) { n.attributes.append((a.name, u, false)) } }
+        n.kids = kids.filter { k in !o.kids.contains { $0 === k } }
+        return n
+    }
     /// As it is for a screen like this, and those in it that aren't there then.
     func settled(_ t: UITraitCollection) -> (node: BoardNode, without: Set<String>) {
         guard varies else { return (self, []) }

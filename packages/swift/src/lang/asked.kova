@@ -123,6 +123,7 @@ fn (w: Program).bind_closure(all: mut Question, closure: u32) String {
             throws: false,
             awaits: false,
             returns: false,
+            others: false,
         }
         w.scan(mut shape, w.field(record, CL_BLOCK), false)
         for i in 0..<shape.count {

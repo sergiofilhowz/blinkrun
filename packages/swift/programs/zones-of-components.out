@@ -1,0 +1,11 @@
+- Asia/Tokyo
+Europe/Paris Europe/Paris
+Europe/Paris -
+- Asia/Tokyo
+Europe/Paris Europe/Paris
+Europe/Paris Europe/Paris
+- Europe/Paris
+Europe/Paris -
+Europe/Paris Europe/Paris
+true
+exit 0

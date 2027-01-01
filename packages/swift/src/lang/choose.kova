@@ -933,7 +933,7 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         type = w->optional(type)
     }
     w->note(Nt.Pick, node, c.decl, opened[1], c.base, how)
-    if w.types.kind(into) == Kd.Var {
+    if w.types.kind(into) == Kd.Var && !w.is_outer(into) {
         let i: usize = usize(w.types.at(into).a - w.s.base)
         w.s.trail->push(Undo{ what: Uk.Picked, at: u32(i), old: w.s.infos[i].picked })
         w.s.infos[i].picked = u32(w.s.notes.len())
@@ -1037,6 +1037,16 @@ fn (w: Program).takes_closure(type: u32) bool {
     }
 }
 
+// Whether the parameter `p` may be given one after the brackets. An autoclosure is as what it
+// gives.
+fn (w: Program).closure_goes_to(type: u32, p: usize) bool {
+    let of: u32 = w.types.param(type, p)
+    if (w.types.param_flags(type, p) & ARG_AUTOCLOSURE) != 0 && w.types.kind(of) == Kd.Function {
+        return w.takes_closure(w.types.result(of))
+    }
+    return w.takes_closure(of)
+}
+
 // Finds which parameter each argument of a call goes to; the answer is in `fits`. `decl` has the
 // labels, or is 0.
 fn (w: mut Program)->fit(call: u32, decl: u32, type: u32) bool {
@@ -1111,7 +1121,7 @@ fn (w: mut Program)->fit(call: u32, decl: u32, type: u32) bool {
                 spare = w.params[first + p].value != 0
             }
             let many: bool = (w.types.param_flags(type, p) & (ARG_VARIADIC | ARG_PACK)) != 0
-            let takes: bool = w.takes_closure(w.types.param(type, p))
+            let takes: bool = w.closure_goes_to(type, p)
             if begun {
                 if wanted == label {
                     break
@@ -1160,8 +1170,7 @@ fn (w: mut Program)->last_for_closure(closure: u32, decl: u32, type: u32, from: 
     let count: usize = w.types.arity(type)
     var last: usize = 0
     for p in from..<count {
-        let wanted: u32 = w.types.param(type, p)
-        if w.takes_closure(wanted) {
+        if w.closure_goes_to(type, p) {
             last = p
         }
         let many: bool = (w.types.param_flags(type, p) & (ARG_VARIADIC | ARG_PACK)) != 0
@@ -1213,7 +1222,7 @@ fn (w: mut Program)->goes_further(closure: u32, type: u32, p: usize) bool {
         return false
     }
     for i in (p + 1)..<w.types.arity(type) {
-        if w.takes_closure(w.types.param(type, i)) {
+        if w.closure_goes_to(type, i) {
             return true
         }
     }
@@ -1236,7 +1245,7 @@ fn (w: Program).needs_later(decl: u32, type: u32, p: usize, c: CallInfo, next: u
             w.params[first + i].value == 0
             && (w.types.param_flags(type, i) & (ARG_VARIADIC | ARG_PACK)) == 0
         ) {
-            return w.takes_closure(w.types.param(type, i))
+            return w.closure_goes_to(type, i)
         }
     }
     return false
@@ -1295,7 +1304,8 @@ fn (w: mut Program)->plausible(c: Choice, call: u32) bool {
         if (flags & ARG_AUTOCLOSURE) != 0 && w.types.kind(wanted) == Kd.Function {
             wanted = w.types.result(wanted)
         }
-        let given: u32 = w->head(w.s.args[usize(info.first) + i].type)
+        let arg: ArgInfo = w.s.args[usize(info.first) + i]
+        let given: u32 = w->given_for(arg, flags)
         if ((flags & ARG_INOUT) != 0) != (w.types.kind(given) == Kd.Inout) {
             if (flags & ARG_INOUT) != 0 {
                 return false
@@ -1497,7 +1507,11 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
             if w.types.kind(p) != Kd.Nominal || w.types.kind(q) != Kd.Nominal {
                 return true
             }
-            return w.types.at(p).a == w.types.at(q).a || w->may_go(p, q, g)
+            if w.types.at(p).a == w.types.at(q).a {
+                return true
+            }
+            // `B.Type` goes to `A.Type` only where a `B` is an `A`: not to that of a `B?`.
+            return w.decl(w.types.at(q).a).kind == Dk.Class && w->may_go(p, q, g)
         }
         _ => return true
     }
@@ -1585,16 +1599,29 @@ fn (w: mut Program)->run_apply(con: u32, c: Con) bool {
     return true
 }
 
-// `T(…)`
+// `T(…)` Whether a call gives as many values as a tuple has, by its names if by any.
+fn (w: Program).is_written_as(tuple: u32, call: CallInfo) bool {
+    if u32(w.types.at(tuple).count) != 2 * u32(call.count) {
+        return false
+    }
+    for i in 0..<usize(call.count) {
+        let label: u32 = w.s.args[usize(call.first) + i].label
+        if label != 0 && label != w.types.part(tuple, 2 * i) {
+            return false
+        }
+    }
+    return true
+}
+
 fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
     let call: CallInfo = w.s.calls[usize(c.c)]
     if call.count == 1 {
-        // `UInt8(200)` is the literal, as that type.
+        // `UInt8(200)` is the literal, as that type; and so is `User?(nil)`.
         let arg: ArgInfo = w.s.args[usize(call.first)]
         let given: u32 = w->head(arg.type)
         if arg.label == 0 && w.types.kind(given) == Kd.Var && w.info(given).kind == V_LITERAL {
             let lit: u32 = u32(w.info(given).lit)
-            let plain: bool = lit != LIT_ARRAY && lit != LIT_DICTIONARY && lit != LIT_NIL
+            let plain: bool = lit != LIT_ARRAY && lit != LIT_DICTIONARY
             if (
                 plain
                 && w.types.kind(type) == Kd.Nominal
@@ -1613,6 +1640,15 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
     if w.s.choices.len() == usize(first) {
         if call.count == 0 && type == T_VOID {
             // `Void()`
+            w->note(Nt.Pick, c.node, 0, 0, type, HOW_SELF)
+            return w->relate(type, w->head(c.b), Ck.Equal, c.node)
+        }
+        if w.types.kind(type) == Kd.Tuple && w.is_written_as(type, call) {
+            // `Pair(1, 2)` of a name for a tuple
+            for i in 0..<usize(call.count) {
+                let arg: ArgInfo = w.s.args[usize(call.first) + i]
+                w->convert(arg.type, w.types.part(type, 2 * i + 1), arg.node)
+            }
             w->note(Nt.Pick, c.node, 0, 0, type, HOW_SELF)
             return w->relate(type, w->head(c.b), Ck.Equal, c.node)
         }
@@ -1718,7 +1754,7 @@ fn (w: mut Program)->make_and_call(c: Con, call: CallInfo, first: u32) bool {
 // The reference that a function came from
 fn (w: Program).picked_for(var_type: u32) u32 {
     var at: u32 = var_type
-    for w.types.kind(at) == Kd.Var {
+    for w.types.kind(at) == Kd.Var && !w.is_outer(at) {
         let i: usize = usize(w.types.at(at).a - w.s.base)
         if w.s.infos[i].picked != 0 {
             return w.s.infos[i].picked
@@ -1735,6 +1771,9 @@ fn (w: Program).picked_for(var_type: u32) u32 {
 fn (w: mut Program)->keep_picked(from: u32, to: u32) {
     let picked: u32 = w.picked_for(from)
     if picked == 0 || w.s.notes[usize(picked - 1)].how != HOW_ASKED || w.types.kind(to) != Kd.Var {
+        return
+    }
+    if w.is_outer(to) {
         return
     }
     let i: usize = usize(w.types.at(to).a - w.s.base)
@@ -1894,7 +1933,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
                 let builder: u32 = w->substitute(info.builder, g, pack, w.env)
                 w->note(Nt.Builder, arg.node, builder, 0, 0, 0)
             }
-            let given: u32 = w->head(arg.type)
+            let given: u32 = w->given_for(arg, flags)
             // An `any P`, or an `any P.Type`
             var held: u32 = given
             var place: u32 = info.type
@@ -1915,6 +1954,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
                 w.types.kind(held) == Kd.Any
                 && (
                     w->wants_opened(decl, place, held)
+                    || (by_type && w.opens_type(decl, place, arg.node))
                     || w->opens_freely(decl, p, place, arg.node, flags)
                 )
             ) {
@@ -1930,7 +1970,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
                 continue
             }
         }
-        let a: u32 = w->head(arg.type)
+        let a: u32 = w->given_for(arg, flags)
         let b: u32 = w->head(wanted)
         if w->must_wait(a, b, Ck.Argument) {
             w->add(
@@ -1968,6 +2008,19 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
     return w->relate(w->head(result), w->head(c.b), Ck.Equal, c.node)
 }
 
+// The type of an argument. What is left of `+=` is a place, unless that `+=` takes an object.
+fn (w: mut Program)->given_for(arg: ArgInfo, flags: u32) u32 {
+    let type: u32 = w->head(arg.type)
+    if w.types.kind(type) != Kd.Inout || (flags & ARG_INOUT) != 0 {
+        return type
+    }
+    let kind: Nk = w.node(arg.node).kind
+    if kind == Nk.Argument || kind == Nk.AddressOf {
+        return type
+    }
+    return w->head(w.types.at(type).a)
+}
+
 // `clock: C = ContinuousClock()`: where nothing is given, that says what `C` is.
 fn (w: mut Program)->fill_defaults(decl: u32, pack: u32, f: u32, fits: []u32, node: u32) bool {
     let first: usize = usize(w.decl(decl).info)
@@ -1992,20 +2045,21 @@ fn (w: mut Program)->fill_defaults(decl: u32, pack: u32, f: u32, fits: []u32, no
     return true
 }
 
-// Whether an argument that isn't known yet is of an element or of a call: `f(all[1])`, `f(g(1))`
+// Whether an argument that isn't known yet is of an element or of a call, or what one of them has:
+// `f(all[1])`, `f(g(1))`, `f(all[i].ink)`
 fn (w: mut Program)->gives_later(c: Con) bool {
     let call: CallInfo = w.s.calls[usize(c.c)]
     for i in 0..<usize(call.count) {
         let arg: ArgInfo = w.s.args[usize(call.first) + i]
         let given: u32 = w->given_at(call, i)
-        if w.types.kind(given) != Kd.Var {
+        if w.types.kind(given) != Kd.Var && !w->is_unsure(given) {
             continue
         }
         var n: Node = w.node(arg.node)
         for {
             match n.kind {
                 Nk.Argument, Nk.Try => n = w.node(n.b)
-                Nk.Force, Nk.Paren, Nk.Await, Nk.AddressOf => n = w.node(n.a)
+                Nk.Force, Nk.Paren, Nk.Await, Nk.AddressOf, Nk.Member => n = w.node(n.a)
                 Nk.Index, Nk.Call => return true
                 _ => break
             }
@@ -2038,7 +2092,7 @@ fn (w: mut Program)->may_be_opened(c: Con, f: u32) bool {
     var open = false
     for i in 0..<usize(call.count) {
         let given: u32 = w->given_at(call, i)
-        open = open || (w.types.kind(given) == Kd.Var && w.info(given).kind == V_PLAIN)
+        open = open || w->is_unsure(given)
     }
     if !open || !w->fit(c.c, decl, f) {
         return false
@@ -2046,13 +2100,16 @@ fn (w: mut Program)->may_be_opened(c: Con, f: u32) bool {
     let g: u32 = w->generics_of(decl)
     for i in 0..<usize(call.count) {
         let given: u32 = w->given_at(call, i)
-        if w.types.kind(given) != Kd.Var || w.info(given).kind != V_PLAIN {
+        if !w->is_unsure(given) {
             continue
         }
         let p: usize = usize(w.s.fits[i])
         var place: u32 = w.params[usize(w.decl(decl).info) + p].type
         if w.types.kind(place) == Kd.Meta {
             place = w.types.at(place).a
+            if w.opens_type(decl, place, w.s.args[usize(call.first) + i].node) {
+                return true
+            }
         } else if w.unwrapped(place) != 0 {
             place = w.unwrapped(place)
         }
@@ -2070,6 +2127,15 @@ fn (w: mut Program)->may_be_opened(c: Con, f: u32) bool {
     return false
 }
 
+// Whether nothing is known yet of what is given, or of the type that it is: `type(of: x)`.
+fn (w: mut Program)->is_unsure(given: u32) bool {
+    var of: u32 = given
+    if w.types.kind(given) == Kd.Meta {
+        of = w->head(w.types.at(given).a)
+    }
+    return w.types.kind(of) == Kd.Var && w.info(of).kind == V_PLAIN
+}
+
 // Whether a parameter is a bare `T: P`, `given` an `any P` that isn't a `P` itself.
 fn (w: mut Program)->wants_opened(decl: u32, param: u32, given: u32) bool {
     if w.types.kind(param) != Kd.Param || w.decl(w.types.at(param).a).kind == Dk.Protocol {
@@ -2083,6 +2149,19 @@ fn (w: mut Program)->wants_opened(decl: u32, param: u32, given: u32) bool {
         }
     }
     return false
+}
+
+// Whether a function that takes a `T.Type` is made for the type in an `any P.Type`, which is no
+// `T.Type` itself. `P.self` is one, of `any P`.
+fn (w: Program).opens_type(decl: u32, param: u32, node: u32) bool {
+    var given: Node = w.node(node)
+    if given.kind == Nk.Argument {
+        given = w.node(given.b)
+    }
+    if given.kind == Nk.Member && given.b == W_SELF {
+        return false
+    }
+    return w.types.kind(param) == Kd.Param && w.decl(w.types.at(param).a).parent == decl
 }
 
 // Whether a function is made for what is in an `any` although it would take the `any` itself. In
@@ -2215,13 +2294,15 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     // An operator is chosen when all that it stands between is known: `a == b` with a text for `b`
     // may still be one of an optional.
     var open: u32 = 0
-    // `number != nil` is asked of an optional also where it isn't one.
+    // `number != nil` is asked of an optional also where it isn't one, and so is `case nil` of an `Any`.
     var beside_nil = false
-    if c.c == W_OP_EQUAL || w.name_of(c.c) == "!=" {
+    let equals: bool = c.c == W_OP_EQUAL || w.name_of(c.c) == "!="
+    if equals || c.c == W_OP_MATCH {
         for i in 0..<usize(call.count) {
             let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
             beside_nil = (
                 beside_nil
+                || w.is_case_of_optional(w.s.args[usize(call.first) + i].node)
                 || (
                     w.types.kind(type) == Kd.Var
                     && w.info(type).kind == V_LITERAL
@@ -2319,6 +2400,17 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             }
         }
     }
+    if equals && known == 2 && call.count == 2 {
+        // `names == all.map(\.name)`, the first a `Set<String>?` and the other a `Set<String?>`
+        let one: u32 = w->head(w.s.args[usize(call.first)].type)
+        let other: u32 = w->head(w.s.args[usize(call.first) + 1].type)
+        if one != other && (w.unwrapped(one) != 0) != (w.unwrapped(other) != 0) {
+            let both: u32 = w->join(one, other)
+            if both != 0 && both != one && w.unwrapped(both) != 0 {
+                w->look_in(both, c.c, true, file)
+            }
+        }
+    }
     if (open != 0 || known == 0) && !now && !Program.is_global_operator(c.c) {
         w.s.choices->keep_first(usize(first))
         w.s.cons[usize(con)].done = false
@@ -2327,7 +2419,7 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         }
         return true
     }
-    if implicit && known == 1 && call.count == 2 && (c.c == W_OP_EQUAL || w.name_of(c.c) == "!=") {
+    if implicit && known == 1 && call.count == 2 && equals {
         w->name_of_class(
             w.s.args[usize(call.first)].type,
             w.s.args[usize(call.first) + 1].type,
@@ -2382,6 +2474,13 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         // `(0x41...0x5A).contains(x)`: the range is of what `x` is, if not of what it would be.
         w->look_in_protocol(w.core_type(W_BIG_COMPARABLE), literal, c.c, true, file)
     }
+    if now && c.c == W_OP_MATCH && call.count == 2 {
+        // `"0"..."9" ~= x`: the range is of what `x` is.
+        let pattern: u32 = w->head(w.s.args[usize(call.first)].type)
+        if w.types.kind(pattern) == Kd.Var && w.info(pattern).kind == V_PLAIN {
+            w->look_in_protocol(w.core_type(W_BIG_RANGE_EXPRESSION), pattern, c.c, true, file)
+        }
+    }
     w->look_globals(c.c, file)
     var wanted: u32 = w.operator_place(c.node)
     if c.c == W_OP_MATCH {
@@ -2407,6 +2506,16 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         return w->no_operator(c.c, c.node, otherwise)
     }
     return w->pick_from(c.a, first, c.d + 1, c.node)
+}
+
+// `.some(x)` and `.none`, which may be of an optional beside what isn't one
+fn (w: Program).is_case_of_optional(node: u32) bool {
+    var n: Node = w.node(node)
+    if n.kind == Nk.Call {
+        n = w.node(n.a)
+        return n.kind == Nk.Member && n.a == 0 && n.b == W_SOME
+    }
+    return n.kind == Nk.Member && n.a == 0 && n.b == W_NONE
 }
 
 // Whether it is texts, with nothing but this operator between them.
@@ -2827,12 +2936,17 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                             out.open = true
                             if out.lower == 0 {
                                 out.lower = low
+                            } else if w.are_alike_tuples(out.lower, low) {
+                                out.lower = w->join(out.lower, low)
                             }
                         } else if out.lower == 0 {
                             out.lower = low
                         } else {
                             let whole: u32 = w->join(out.lower, low)
-                            if whole == out.lower && !w->may_go(low, whole, NO_GENERICS) {
+                            if (
+                                (whole == out.lower && !w->may_go(low, whole, NO_GENERICS))
+                                || (whole == low && !w->may_go(out.lower, whole, NO_GENERICS))
+                            ) {
                                 // `[A.self, B.self]`: only where it goes says what both are.
                                 out.torn = true
                             }
@@ -2959,6 +3073,12 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
     if b == T_ERROR {
         return a
     }
+    if w.types.kind(a) == Kd.Var {
+        return w->join_open(a, b)
+    }
+    if w.types.kind(b) == Kd.Var {
+        return w->join_open(b, a)
+    }
     let p: u32 = w.unwrapped(a)
     let q: u32 = w.unwrapped(b)
     if p != 0 || q != 0 {
@@ -2988,6 +3108,35 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
             return w.types->make(Kd.Meta, whole, [])
         }
     }
+    if w.are_alike_tuples(a, b) {
+        // `counts[key] ?? (0, 0)`: what is written there has the names of the other one, which is a
+        // value. Of two values, or two that are written, names that not both have are of none.
+        let one_is: bool = w.types.has(a, HAS_VAR)
+        let other_is: bool = w.types.has(b, HAS_VAR)
+        var list = List<u32>.new()
+        for i in 0..<(usize(w.types.at(a).count) / 2) {
+            var name: u32 = w.types.part(a, 2 * i)
+            let its: u32 = w.types.part(b, 2 * i)
+            if name != its {
+                if one_is == other_is {
+                    name = 0
+                } else if one_is {
+                    name = its
+                }
+            }
+            list->push(name)
+            let one: u32 = w->head(w.types.part(a, 2 * i + 1))
+            let other: u32 = w->head(w.types.part(b, 2 * i + 1))
+            list->push(w->join(one, other))
+        }
+        return w.types->make(Kd.Tuple, 0, list)
+    }
+    if w.types.kind(a) == Kd.Function && w.types.kind(b) == Kd.Function {
+        let both: u32 = w->join_functions(a, b)
+        if both != 0 {
+            return both
+        }
+    }
     if w->may_go(a, b, NO_GENERICS) {
         return b
     }
@@ -3003,6 +3152,66 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
         at = w->superclass(at, w.env)
     }
     return a
+}
+
+// The same where nothing is known of `v` but that it is written so: the `nil` and the `1` of
+// `all[key] ?? (1, nil)`.
+fn (w: mut Program)->join_open(v: u32, other: u32) u32 {
+    let x: VarInfo = w.info(v)
+    if x.kind != V_LITERAL {
+        return other
+    }
+    if u32(x.lit) == LIT_NIL {
+        if w.unwrapped(other) != 0 {
+            return other
+        }
+        return w->optional(other)
+    }
+    if w.types.kind(other) == Kd.Var && w.info(other).kind == V_LITERAL {
+        let its: u32 = u32(w.info(other).lit)
+        if its == LIT_NIL {
+            return w->optional(v)
+        }
+        if its == LIT_INT && u32(x.lit) == LIT_FLOAT {
+            return v
+        }
+    }
+    return other
+}
+
+fn (w: Program).are_alike_tuples(a: u32, b: u32) bool {
+    return (
+        w.types.kind(a) == Kd.Tuple
+        && w.types.kind(b) == Kd.Tuple
+        && w.types.at(a).count == w.types.at(b).count
+    )
+}
+
+// Two functions of the same parameters: what one of them throws the function that is either may
+// throw.
+fn (w: mut Program)->join_functions(a: u32, b: u32) u32 {
+    if w.types.arity(a) != w.types.arity(b) {
+        return 0
+    }
+    var list: List<u32> = w.types.list_of(a).clone()
+    for i in 2..<list.len() {
+        if list[i] != w.types.part(b, i) {
+            return 0
+        }
+    }
+    let p: u32 = w.types.at(a).a
+    let q: u32 = w.types.at(b).a
+    let either: u32 = FUN_ASYNC | FUN_THROWS | FUN_ESCAPING
+    if ((p ^ q) & ~(either | FUN_SENDABLE)) != 0 {
+        return 0
+    }
+    list[0] = w->join(w->head(w.types.result(a)), w->head(w.types.result(b)))
+    if (p & FUN_THROWS) == 0 {
+        list[1] = w.types.part(b, 1)
+    } else if (q & FUN_THROWS) != 0 && list[1] != w.types.part(b, 1) {
+        list[1] = 0
+    }
+    return w->function(((p | q) & ~FUN_SENDABLE) | (p & q), own list)
 }
 
 // The type a literal has when nothing says otherwise, or 0.
@@ -3080,8 +3289,9 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.KeyPath => {
-                if best.rank > 400 {
-                    best = Step{ kind: Sk.KeyPath, at: u32(i), rank: 400 }
+                let rank: u32 = 400 + 580 * c.b
+                if best.rank > rank {
+                    best = Step{ kind: Sk.KeyPath, at: u32(i), rank: rank }
                 }
             }
             Ck.Body => {
@@ -3091,6 +3301,9 @@ fn (w: mut Program)->next_step() Step {
                 let after: u32 = 32 + 68 * u32(w->has_implicit())
                 if c.d == 1 && best.rank > after {
                     best = Step{ kind: Sk.Body, at: u32(i), rank: after }
+                }
+                if c.d == 5 && best.rank > 100 {
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: 100 }
                 }
                 if c.d == 4 && best.rank > 285 {
                     best = Step{ kind: Sk.Body, at: u32(i), rank: 285 }
@@ -3111,6 +3324,17 @@ fn (w: mut Program)->next_step() Step {
                     if w.types.kind(called) == Kd.Function {
                         best = Step{ kind: Sk.Body, at: u32(i), rank: 62 }
                     }
+                }
+            }
+            Ck.Convert, Ck.Argument => {
+                let given: u32 = w->head(c.a)
+                if (
+                    best.rank > 430
+                    && w.types.kind(given) == Kd.Function
+                    && w.types.arity(given) > 1
+                    && w->waits_for_pair(given, w->head(c.b))
+                ) {
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: 430 }
                 }
             }
             Ck.Named => {
@@ -3145,6 +3369,9 @@ fn (w: mut Program)->next_step() Step {
                     let plain: u32 = w->default_type(from)
                     if plain != 0 {
                         best = Step{ kind: Sk.Bind, at: from, rank: 455 }
+                    } else if best.rank > 940 {
+                        // `read() as NSDate`, where nothing else says what it reads
+                        best = Step{ kind: Sk.Body, at: u32(i), rank: 940 }
                     }
                 }
                 // `found(1) as Book?`, where nothing else says what it finds
@@ -3167,6 +3394,11 @@ fn (w: mut Program)->next_step() Step {
                     best = Step{ kind: Sk.Wrap, at: u32(i), rank: 440 }
                 }
             }
+            Ck.Address => {
+                if best.rank > 445 {
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: 445 }
+                }
+            }
             Ck.Give => {
                 if best.rank > 450 {
                     best = Step{ kind: Sk.Give, at: u32(i), rank: 450 }
@@ -3179,7 +3411,14 @@ fn (w: mut Program)->next_step() Step {
             }
             Ck.Implicit => {
                 let base: u32 = w->head(c.a)
-                if w.types.kind(base) == Kd.Var && best.rank > 30 {
+                if (
+                    w.types.kind(base) == Kd.Var
+                    && best.rank > 2
+                    && w->any_wanted(base) != 0
+                    && w->protocols_have(base, c.c)
+                ) {
+                    best = Step{ kind: Sk.Implicit, at: u32(i), rank: 2 }
+                } else if w.types.kind(base) == Kd.Var && best.rank > 30 {
                     let b: Bounds = w->bounds_of(base)
                     if b.lower == 0 && b.upper != 0 && w.types.kind(b.upper) == Kd.Nominal {
                         // `.list(all.map { … })` where one is wanted: what it takes says what the
@@ -3224,11 +3463,13 @@ fn (w: mut Program)->next_step() Step {
     if !open {
         return best
     }
-    if best.kind == Sk.Operator && best.rank == 200 {
+    if best.kind == Sk.Operator && (best.rank == 200 || best.rank == 190) {
         let c: Con = w.s.cons[usize(best.at)]
         let body: u32 = w->body_that_says(c)
         if body != 0 {
-            best = Step{ kind: Sk.Body, at: body - 1, rank: 199 }
+            best = Step{ kind: Sk.Body, at: body - 1, rank: best.rank - 1 }
+        } else if best.rank == 190 {
+            best.at = w->operator_before(best.at)
         }
     }
     for i in 0..<w.s.infos.len() {
@@ -3263,8 +3504,9 @@ fn (w: mut Program)->next_step() Step {
             if b.open_below && b.upper == 0 {
                 rank += 5
             }
-            if b.torn && rank < 110 {
-                rank = 110
+            if b.torn && rank < 300 {
+                // What is between this and where it goes comes first: `[A.self] + all.map { … }`.
+                rank = 300
             }
             if !b.torn && b.is_direct() && info.kind == V_PLAIN {
                 // `f([1, 2])` or `f(all.map { … })` where `f` takes any sequence: it is a list, and
@@ -3313,6 +3555,9 @@ fn (w: mut Program)->next_step() Step {
                 rank = 35
                 if b.open || w->is_given_away(v) {
                     rank = 290
+                } else if info.lit == u8(LIT_ARRAY) && b.upper == 0 && w->has_asked_element(v) {
+                    // `f([a, b])` where `f` takes any sequence of `any P`: before what those are.
+                    rank = 9
                 }
             }
         }
@@ -3324,6 +3569,10 @@ fn (w: mut Program)->next_step() Step {
         ) {
             // `let all: [any P] = [a, b]`: each goes to an `any P`, and not all of them after.
             rank = 8
+        }
+        if rank == 250 && info.kind == V_PLAIN && best.rank > 249 && w->has_only_nil(v, b) {
+            // Whatever else there is may say of what.
+            rank = 940
         }
         if rank == 250 && info.kind == V_PLAIN && best.rank > 189 && w->is_asked_member(v) {
             // `kind("a") * 2` of an `X.T`: what the operator is depends on what the text is.
@@ -3358,6 +3607,9 @@ fn (w: mut Program)->next_step() Step {
         if rank == 10 && info.kind == V_PLAIN && w->is_widened(v, b.lower) {
             // `["a": one].merging(more) { … }` with a `more` of `Any`s: that is what both are of.
             rank = 205
+        } else if rank == 10 && info.kind == V_PLAIN && w->is_in_asked(v) {
+            // `[One.self].names()`, where what has it may ask for an `any P.Type`
+            rank = 29
         }
         if rank < best.rank && (rank != 10 || !w->fed_by_choice(v)) {
             best = Step{ kind: Sk.Bind, at: v, rank: rank }
@@ -3411,6 +3663,24 @@ fn (w: mut Program)->is_empty_literal(c: Con) bool {
         return false
     }
     return w->is_unsaid(c.c) || (c.b == LIT_DICTIONARY && w->is_unsaid(c.d))
+}
+
+// Whether it is what a list or a dictionary has, and only `nil` is there: `[nil]`, `["a": nil]`
+fn (w: mut Program)->has_only_nil(v: u32, b: Bounds) bool {
+    if b.lower != 0 || b.upper != 0 || b.literals != (u32(1) << LIT_NIL) {
+        return false
+    }
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if (
+            c.kind == Ck.Literal
+            && (c.b == LIT_ARRAY || c.b == LIT_DICTIONARY)
+            && (w->head(c.c) == v || w->head(c.d) == v)
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 fn (w: mut Program)->is_unsaid(type: u32) bool {
@@ -3560,7 +3830,8 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
 }
 
 // `bytes.reduce(0) { $0 | $1 } == 0`: both sides may be a literal as far as is known, but the
-// closure says more of one. The place of its condition + 1, or 0.
+// closure says more of one. So it does in `all.reduce(.zero) { $0 + $1.place } / 2.0`. The place of
+// its condition + 1, or 0.
 fn (w: mut Program)->body_that_says(c: Con) u32 {
     let call: CallInfo = w.s.calls[usize(c.d)]
     for i in 0..<w.s.cons.len() {
@@ -3580,6 +3851,37 @@ fn (w: mut Program)->body_that_says(c: Con) u32 {
         }
     }
     return 0
+}
+
+// The operator that gives one of those that `con` stands between, if that can be chosen too: the
+// one in the closure of `all.reduce(.zero) { $0 + $1.place } / 2.0`. Else `con` itself.
+fn (w: mut Program)->operator_before(con: u32) u32 {
+    let call: CallInfo = w.s.calls[usize(w.s.cons[usize(con)].d)]
+    for k in 0..<usize(call.count) {
+        let given: u32 = w->head(w.s.args[usize(call.first) + k].type)
+        if w.types.kind(given) != Kd.Var {
+            continue
+        }
+        for i in 0..<w.s.cons.len() {
+            let c: Con = w.s.cons[i]
+            if c.done || (c.kind != Ck.Give && c.kind != Ck.Convert) || w->head(c.b) != given {
+                continue
+            }
+            let from: u32 = w->head(c.a)
+            if w.types.kind(from) != Kd.Var || from == given {
+                continue
+            }
+            for j in 0..<w.s.cons.len() {
+                let one: Con = w.s.cons[j]
+                if !one.done && one.kind == Ck.Operator && w->head(one.b) == from {
+                    if w->operator_rank(one) == 190 {
+                        return u32(j)
+                    }
+                }
+            }
+        }
+    }
+    return con
 }
 
 // `Any`, `any P`, and their optionals
@@ -3615,6 +3917,8 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
             Ck.Pick => call = c.b
             Ck.Operator => call = c.d + 1
             Ck.Member, Ck.Implicit => call = c.d
+            // `f([Int](), [.a])`, which waits for whether the first is an `any P`
+            Ck.Apply => call = c.c + 1
             _ => {}
         }
         if call == 0 {
@@ -3667,12 +3971,12 @@ fn (w: mut Program)->is_widened(v: u32, lower: u32) bool {
     return false
 }
 
-// Whether it is what a literal of a dictionary is of, and that is given away. A list goes to one of
-// wider types by itself, so it needn't wait.
+// Whether it is what a literal of a list or a dictionary is of, and that is given away: what takes
+// it may say that it is of wider types, or no list at all.
 fn (w: mut Program)->is_in_given(v: u32) bool {
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
-        if c.done || c.kind != Ck.Literal || c.b != LIT_DICTIONARY {
+        if c.done || c.kind != Ck.Literal || (c.b != LIT_DICTIONARY && c.b != LIT_ARRAY) {
             continue
         }
         if (w->head(c.c) == v || w->head(c.d) == v) && w->is_given_away(w->head(c.a)) {
@@ -3680,6 +3984,38 @@ fn (w: mut Program)->is_in_given(v: u32) bool {
         }
     }
     return false
+}
+
+// Whether it is known what the elements of a list are to be.
+fn (w: mut Program)->has_asked_element(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || c.kind != Ck.Assoc || w.types.part(c.a, 0) != W_BIG_ELEMENT {
+            continue
+        }
+        let of: u32 = w->head(w.types.at(c.a).a)
+        let asked: u32 = w->head(c.b)
+        if of == v && w.types.kind(asked) != Kd.Var {
+            return true
+        }
+    }
+    return false
+}
+
+// An array of what is asked of the elements of `v`, or 0
+fn (w: mut Program)->asked_list(v: u32) u32 {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || w.types.part(c.a, 0) != W_BIG_ELEMENT {
+            continue
+        }
+        let of: u32 = w->head(w.types.at(c.a).a)
+        let asked: u32 = w->clear(c.b)
+        if of == v && !w.types.has(asked, HAS_VAR) {
+            return w->array(asked)
+        }
+    }
+    return 0
 }
 
 // Whether nothing that isn't chosen yet may say what a part of a literal is: what is in
@@ -3773,6 +4109,21 @@ fn (w: mut Program)->is_asked_member(v: u32) bool {
     return false
 }
 
+// Whether it is what a literal of a list has, of which a member is used.
+fn (w: mut Program)->is_in_asked(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || c.kind != Ck.Literal || (w->head(c.c) != v && w->head(c.d) != v) {
+            continue
+        }
+        let list: u32 = w->head(c.a)
+        if w.types.kind(list) == Kd.Var {
+            return w->is_member_base(usize(w.types.at(list).a - w.s.base))
+        }
+    }
+    return false
+}
+
 // Whether something is asked of this variable: a member, or what is in it.
 fn (w: mut Program)->is_member_base(variable: usize) bool {
     var at: u32 = w.s.infos[variable].wait
@@ -3781,7 +4132,10 @@ fn (w: mut Program)->is_member_base(variable: usize) bool {
         let c: Con = w.s.cons[usize(one.con)]
         if (c.kind == Ck.Member || c.kind == Ck.Unwrap) && !c.done {
             let base: u32 = w->head(c.a)
-            if w.types.kind(base) == Kd.Var && usize(w.types.at(base).a - w.s.base) == variable {
+            if (
+                w.types.kind(base) == Kd.Var
+                && usize(w.types.at(base).a) == usize(w.s.base) + variable
+            ) {
                 return true
             }
         }
@@ -3855,7 +4209,7 @@ const LOOSE_TYPES: [6]u32 = [
 
 // Tries all that is open. Whether a way was found; the best is in `best`.
 fn (w: mut Program)->search() bool {
-    if !w->settle() {
+    if w->sinks(w.decl(w.s.ctx).node) || !w->settle() {
         return false
     }
     let best: ?Solution = w.s.best
@@ -4051,8 +4405,29 @@ fn (w: mut Program)->asked_of(v: u32, depth: usize) u32 {
     return 0
 }
 
+// The `any P` that a variable is to go to, or an optional one; or 0.
+fn (w: mut Program)->any_wanted(v: u32) u32 {
+    var upper: u32 = w->bounds_of(v).upper
+    if upper != 0 && w.unwrapped(upper) != 0 {
+        upper = w->head(w.unwrapped(upper))
+    }
+    if w.types.kind(upper) != Kd.Any || w.types.at(upper).count == 0 {
+        return 0
+    }
+    return upper
+}
+
 fn (w: mut Program)->look_by_protocols(base: u32, name: u32, apart: u32) {
     let file: u32 = w.decl(w.s.ctx).file
+    let any: u32 = w->any_wanted(base)
+    if any != 0 {
+        for k in 0..<(usize(w.types.at(any).count) / 2) {
+            let from: usize = usize(w->begin_choices())
+            w->look_in_protocol(w.types.part(any, 2 * k), base, name, true, file)
+            w->keep_those_of_self(from)
+        }
+        return
+    }
     let v: u32 = w->asked_of(base, 0)
     if v == 0 {
         return
@@ -4069,16 +4444,20 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32, apart: u32) {
         if c.kind == Ck.Conforms && !c.done && w->head(c.a) == v {
             let first: usize = usize(w->begin_choices())
             w->look_in_protocol(c.b, me, name, true, file)
-            // Only what says which type `Self` is there
-            var i: usize = first
-            for i < w.s.choices.len() {
-                let g: u32 = w->generics_of(w.s.choices[i].decl)
-                if w.says_self(g) {
-                    i += 1
-                } else {
-                    w.s.choices->remove_at(i)
-                }
-            }
+            w->keep_those_of_self(first)
+        }
+    }
+}
+
+// Of the choices from `first` on, only those that say which type `Self` is
+fn (w: mut Program)->keep_those_of_self(first: usize) {
+    var i: usize = first
+    for i < w.s.choices.len() {
+        let g: u32 = w->generics_of(w.s.choices[i].decl)
+        if w.says_self(g) {
+            i += 1
+        } else {
+            w.s.choices->remove_at(i)
         }
     }
 }
@@ -4202,6 +4581,8 @@ fn (w: mut Program)->try_types(v: u32) bool {
                 type = w->optional(type)
             }
             ways->push(type)
+        } else if w->has_only_nil(v, b) {
+            ways->push(w->optional(T_ANY))
         }
         if b.upper != 0 {
             ways->push(b.upper)
@@ -4211,9 +4592,9 @@ fn (w: mut Program)->try_types(v: u32) bool {
         }
     }
     if ways.len() > 0 && w.is_core(ways[0], W_BIG_ARRAY) {
-        let named: u32 = w->of_names(v, ways[0])
-        if named != 0 {
-            ways->insert_at(0, named)
+        let asked: u32 = w->as_asked(v, ways[0])
+        if asked != 0 {
+            ways->insert_at(0, asked)
         }
     }
     if info.kind == V_LITERAL {
@@ -4286,9 +4667,10 @@ fn (w: mut Program)->try_types(v: u32) bool {
         }
         w->undo(m)
     }
-    if !found && info.kind == V_PLAIN && b.lower != 0 && w.is_of_class(b.lower) {
+    if !found && info.kind == V_PLAIN && b.lower != 0 && (b.torn || w.is_of_class(b.lower)) {
         // `views.map { … }.withUnsafeBufferPointer { f($0.baseAddress) }`, where `f` takes those of
-        // an `AnyObject`: the closure that is given them says what they are.
+        // an `AnyObject`: the closure that is given them says what they are. So it does in
+        // `[A.self, B.self].compactMap { $0 }` where a list of `any P.Type` is wanted.
         for i in 0..<w.s.cons.len() {
             var c: Con = w.s.cons[i]
             if c.kind != Ck.Body || c.done || c.now || w.node(c.node).kind != Nk.Closure {
@@ -4310,24 +4692,33 @@ fn (w: Program).is_of_class(type: u32) bool {
     return w.types.kind(type) == Kd.Nominal && w.decl(w.types.at(type).a).kind.is_class()
 }
 
-// An array of tuples as what is asked of the elements of `v` has them, with names or without:
-// `[(String, Int)]` goes where the elements are to be `(key: K, value: V)`. 0: they are as asked.
-fn (w: mut Program)->of_names(v: u32, list: u32) u32 {
-    let given: u32 = w->head(w.types.part(list, 0))
-    if w.types.kind(given) != Kd.Tuple {
-        return 0
-    }
+// An array of what is asked of the elements of `v`, where those of `list` are something else that
+// goes there: `[(String, Int)]` where they are to be `(key: K, value: V)`, and `[Dog]` where they
+// are to be `any Animal`. 0: they are as asked, or can't be.
+fn (w: mut Program)->as_asked(v: u32, list: u32) u32 {
+    let given: u32 = w->clear(w.types.part(list, 0))
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
         if c.kind != Ck.Assoc || w.types.part(c.a, 0) != W_BIG_ELEMENT {
             continue
         }
         let of: u32 = w->head(w.types.at(c.a).a)
-        let asked: u32 = w->head(c.b)
-        if of != v || w.types.kind(asked) != Kd.Tuple || !w.names_differ(given, asked) {
+        if of != v {
             continue
         }
-        return w->array(asked)
+        let asked: u32 = w->clear(c.b)
+        if w.types.kind(given) == Kd.Tuple && w.types.kind(asked) == Kd.Tuple {
+            if w.names_differ(given, asked) {
+                return w->array(asked)
+            }
+            continue
+        }
+        if given == asked || w.types.has(given, HAS_VAR) || w.types.has(asked, HAS_VAR) {
+            continue
+        }
+        if w->may_go(given, asked, NO_GENERICS) {
+            return w->array(asked)
+        }
     }
     return 0
 }
@@ -4772,7 +5163,13 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
         if fits && (how == As.Whole || how == As.Taken) {
             let from: u32 = w.types.param(p, i)
             let to: u32 = w.types.param(open_type, i)
-            fits = w->relate_heads(from, to, Ck.Convert, 0)
+            let inner: u32 = w->head(w.unwrapped(to))
+            if w.types.kind(from) == Kd.Param && w.types.kind(inner) == Kd.Var {
+                // Of `f(_ x: T)` and `f(_ x: T?)` the second is the more particular.
+                fits = false
+            } else {
+                fits = w->relate_heads(from, to, Ck.Convert, 0)
+            }
         }
     }
     fits = fits && w->search_plain()

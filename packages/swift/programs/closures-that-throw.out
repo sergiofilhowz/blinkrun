@@ -1,0 +1,12 @@
+R Bad()
+x
+R Bad()
+async R Bad()
+Optional(3)
+R? Bad()
+f
+f
+f
+f
+f
+exit 0

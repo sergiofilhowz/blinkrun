@@ -1,4 +1,5 @@
 import std
+import std::stack
 import swiftc::code
 import swiftc::lang
 import swiftc::raw
@@ -110,6 +111,8 @@ pub struct Maker {
     // Of a declaration and its arguments: which one is an `any` to be opened, + 1
     to_open: Map<u64, u32>,
     witnesses: Map<Key, Found>,
+    // Which `init`s of classes may put another object in the place of theirs
+    replacing: Map<u32, bool>,
     // For each call or macro, the parameter each argument goes to: a list in `lists`
     fits: Map<u32, u32>,
     // The value of the `let (a, b) = …` whose names are being given theirs, and which that is; or 0
@@ -172,6 +175,8 @@ pub struct Maker {
     node: u32,
     serial: u32,
     pub problems: List<String>,
+    // The stack was running out in the body that is made.
+    sunk: bool,
     chains: List<ChainEnd>,
     // `self.init(…)!`: one that gives nothing ends the program.
     must: bool,
@@ -306,6 +311,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         revealed: Map<u32, u32>.new(),
         to_open: Map<u64, u32>.new(),
         witnesses: Map<Key, Found>.new(),
+        replacing: Map<u32, bool>.new(),
         fits: Map<u32, u32>.new(),
         whole: Val.nothing(lang::T_VOID),
         whole_of: 0,
@@ -350,6 +356,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         node: 0,
         serial: 0,
         problems: List<String>.new(),
+        sunk: false,
         chains: List<ChainEnd>.new(),
         must: false,
         writes: List<u32>.new(),
@@ -435,6 +442,23 @@ pub fn (m: mut Maker)->say(text: String) {
     if m.problems.len() < 1000 {
         m.problems->push("${at}: ${text}")
     }
+}
+
+// Whether the stack is running out: then the body isn't made, as is said once.
+fn (m: mut Maker)->sinks() bool {
+    if m.sunk {
+        return true
+    }
+    if !stack::is_low() {
+        return false
+    }
+    m.sunk = true
+    if m.node == 0 && m.frames.len() > 0 {
+        let whole: u32 = m.insts[usize(m.frames[0].inst)].key.decl
+        m.node = m.w.decl(whole).node
+    }
+    m->say(lang::TOO_DEEP)
+    return true
 }
 
 // ---- types ----

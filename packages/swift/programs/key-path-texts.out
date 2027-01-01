@@ -1,0 +1,4 @@
+\W<String>.subscript(dynamicMember: <unknown>) \Array<Int>.subscript(_: Int) \W<String>.subscript(_: Intwith: String) \W<String>.subscript(named: String) \W<String>.subscript()
+\P.a \P.list.subscript(_: Int) \P.d.subscript(_: <unknown>) \P.opt?.k? \P.opt!.k \P.self \O.n \O.p.a \O.late \P.list.count \P.list.first
+\Int.self
+exit 0

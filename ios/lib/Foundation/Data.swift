@@ -52,6 +52,10 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     }
     public var isEmpty: Bool { startIndex == endIndex }
     public var indices: Range<Int> { startIndex..<endIndex }
+    public var span: Span<UInt8> { held.span.extracting(startIndex - base..<endIndex - base) }
+    public var bytes: RawSpan { span.bytes }
+    public var mutableSpan: MutableSpan<UInt8> { mutating get { own(); return held.mutableSpan } }
+    public var mutableBytes: MutableRawSpan { mutating get { own(); var all = held.mutableSpan; return all.mutableBytes } }
     public func index(after i: Int) -> Int { i + 1 }
     public func index(before i: Int) -> Int { i - 1 }
     public func index(_ i: Int, offsetBy n: Int) -> Int { i + n }
