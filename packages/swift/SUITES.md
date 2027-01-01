@@ -5,15 +5,28 @@ at these versions, runs their tests and compares how many pass with what is writ
 
 | Package | Version | Tests | Pass | Fail | Why |
 |---|---|---:|---:|---:|---|
+| [BigInt](https://github.com/attaswift/BigInt) | v6.0.1 | 211 | 211 | 0 | |
 | [Codextended](https://github.com/JohnSundell/Codextended) | 0.3.0 | 10 | 10 | 0 | |
+| [combine-schedulers](https://github.com/pointfreeco/combine-schedulers) | 1.2.2 | 24 | 24 | 0 | |
+| [CombineExt](https://github.com/CombineCommunity/CombineExt) | 1.9.0 | 196 | 196 | 0 | |
+| [CryptoSwift](https://github.com/krzyzanowskim/CryptoSwift) | 1.10.0 | 212 | 212 | 0 | |
 | [DeepDiff](https://github.com/onmyway133/DeepDiff) | 2.3.3 | 52 | 52 | 0 | |
 | [Difference](https://github.com/krzysztofzablocki/Difference) | 1.1.0 | 26 | 26 | 0 | |
 | [DifferenceKit](https://github.com/ra1028/DifferenceKit) | 1.3.0 | 40 | 40 | 0 | |
+| [Expression](https://github.com/nicklockwood/Expression) | 1.13.11 | 664 | 664 | 0 | |
+| [Files](https://github.com/JohnSundell/Files) | 4.3.0 | 65 | 64 | 1 | It writes in the folder that the program runs in, which is `/` for an app, in Apple's simulator too |
+| [Ink](https://github.com/JohnSundell/Ink) | 0.6.0 | 116 | 116 | 0 | |
+| [PathKit](https://github.com/kylef/PathKit) | 1.0.1 | 1 | 1 | 0 | |
 | [Plot](https://github.com/JohnSundell/Plot) | 0.14.0 | 198 | 198 | 0 | |
+| [PromiseKit](https://github.com/mxcl/PromiseKit) | 8.2.0 | 169 | 168 | 1 | It calls `resolve(nil, nil)`, which may be either of two functions, and counts on the one that we don't take |
+| [ReSwift](https://github.com/ReSwift/ReSwift) | 6.1.1 | 59 | 59 | 0 | |
+| [Splash](https://github.com/JohnSundell/Splash) | 0.16.0 | 169 | 169 | 0 | |
+| [Stencil](https://github.com/stencilproject/Stencil) | 0.15.1 | 124 | 124 | 0 | |
 | [swift-algorithms](https://github.com/apple/swift-algorithms) | 1.2.1 | 212 | 212 | 0 | |
 | [swift-argument-parser](https://github.com/apple/swift-argument-parser) | 1.8.2 | 558 | 513 | 45 | They run the examples as processes of a Mac: for iOS the helper that does it isn't whole, with Apple's compiler either |
 | [swift-asn1](https://github.com/apple/swift-asn1) | 1.8.1 | 121 | 121 | 0 | |
 | [swift-atomics](https://github.com/apple/swift-atomics) | 1.3.1 | 1972 | 1972 | 0 | |
+| [swift-clocks](https://github.com/pointfreeco/swift-clocks) | 1.1.2 | 19 | 19 | 0 | |
 | [swift-collections](https://github.com/apple/swift-collections) | 1.7.8 | 949 | 937 | 12 | They are exit tests, which Apple's compiler refuses for an iPhone: there none of `DequeTests` and `HashTreeCollectionsTests` is compiled, as the package keeps them from Android only |
 | [swift-concurrency-extras](https://github.com/pointfreeco/swift-concurrency-extras) | 1.4.3 | 27 | 27 | 0 | |
 | [swift-custom-dump](https://github.com/pointfreeco/swift-custom-dump) | 1.7.3 | 113 | 111 | 2 | One dumps what Apple's `Color` has inside; the other makes an `NSNumber()`, which at Apple's is no object where the type says that there is one |
@@ -21,8 +34,15 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [swift-identified-collections](https://github.com/pointfreeco/swift-identified-collections) | 1.1.1 | 40 | 40 | 0 | |
 | [swift-log](https://github.com/apple/swift-log) | 1.18.0 | 187 | 187 | 0 | |
 | [swift-markdown](https://github.com/apple/swift-markdown) | 0.9.0 | 300 | 300 | 0 | |
+| [swift-nonempty](https://github.com/pointfreeco/swift-nonempty) | 0.5.0 | 15 | 15 | 0 | |
 | [swift-numerics](https://github.com/apple/swift-numerics) | 1.1.1 | 19 | 19 | 0 | `testPolar` takes numbers at random and fails in one run of 150: the smallest lengths leave too few digits for the angle it asks back, whoever computes it |
+| [swift-overture](https://github.com/pointfreeco/swift-overture) | 0.5.0 | 84 | 84 | 0 | |
+| [swift-protobuf](https://github.com/apple/swift-protobuf) | 1.44.0 | 1116 | 1115 | 0 | One isn't run: it looks for a language of C's with a comma in its numbers, and finds none |
 | [swift-system](https://github.com/apple/swift-system) | 1.9.1 | 98 | 98 | 0 | |
+| [swift-tagged](https://github.com/pointfreeco/swift-tagged) | 0.10.0 | 36 | 36 | 0 | |
+| [SwiftFormat](https://github.com/nicklockwood/SwiftFormat) | 0.64.8 | 7129 | 7127 | 2 | They ask `git` who wrote a file, which the package does only on a Mac, Linux and Windows |
 | [SwiftyJSON](https://github.com/SwiftyJSON/SwiftyJSON) | 5.0.2 | 146 | 146 | 0 | |
+| [Swinject](https://github.com/Swinject/Swinject) | v2.10.0 | 172 | 172 | 0 | |
 | [SWXMLHash](https://github.com/drmohundro/SWXMLHash) | 8.1.1 | 109 | 109 | 0 | |
+| [XMLCoder](https://github.com/CoreOffice/XMLCoder) | 0.18.2 | 321 | 319 | 2 | One looks at the place that the parser names in a document that is wrong; the other wants no `URL` of a text of two lines |
 | [Yams](https://github.com/jpsim/Yams) | 6.4.1 | 218 | 218 | 0 | |

@@ -3,7 +3,8 @@
 #
 #   tools/suites.sh [name...]        IOS=<binary>, by default the one that packages/ios builds for release;
 #                                    SUITES=<folder>, where the packages are fetched to; OUT=<folder>;
-#                                    JOBS=<how many at once>, by default 4; LIMIT=<seconds for a package>;
+#                                    JOBS=<how many at once>, by default 4; LIMIT=<seconds for a package>, in which
+#                                    a test may take five minutes: Xcode knows no limit;
 #                                    FETCH=1 only fetches them, and prints where each is
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -30,10 +31,10 @@ while IFS='|' read -r _ package version tests pass fail _; do
         echo "$folder"
         continue
     fi
-    timeout -k 5 "${LIMIT:-900}" "$ios" test "$what" -j "${JOBS:-4}" --output "$out/$name" >"$out/$name.log" 2>&1 </dev/null
+    timeout -k 5 "${LIMIT:-900}" "$ios" test "$what" -j "${JOBS:-4}" --timeout 300 --output "$out/$name" >"$out/$name.log" 2>&1 </dev/null
     passed=$(sed -n 's/^  \([0-9]*\) passed (.*/\1/p' "$out/$name.log" | tail -1)
     failed=$(sed -n 's/^  \([0-9]*\) failed, by reason:/\1/p' "$out/$name.log" | tail -1)
-    all=$(sed -n 's/^Running \([0-9]*\) tests.*/\1/p' "$out/$name.log" | head -1)
+    all=$(sed -n 's/^Running \([0-9]*\) tests\{0,1\} .*/\1/p' "$out/$name.log" | head -1)
     now="${all:-0} tests, ${passed:-0} pass, ${failed:-0} fail"
     kept="${tests// /} tests, ${pass// /} pass, ${fail// /} fail"
     if [ "$now" = "$kept" ]; then
