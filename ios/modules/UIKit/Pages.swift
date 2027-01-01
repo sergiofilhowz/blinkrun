@@ -223,8 +223,8 @@ extension UIPageViewControllerDelegate {
         var wants = false
         if turned {
             let forward = c === after
-            // Where it began there was nothing on the other side.
-            wants = (forward ? before : after) == nil
+            // Where it began there was nothing on the other side, as somebody had said.
+            wants = forward ? before == nil && asked.before : after == nil && asked.after
             leaves((forward ? before : after) ?? UIViewController())
             (before, after, asked) = forward ? (was, nil, (true, false)) : (nil, was, (false, true))
             // One that the app put there is the only one, as long as nobody is asked for more.

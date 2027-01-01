@@ -291,7 +291,7 @@ final class BarButton: UIControl {
             let wide = (r.width * px).rounded(.up) / px, x = big ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
             all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
         }
-        if isStacked, let b = seeker?.searchBar { all += b.subviews }
+        if isStacked, let b = seeker?.searchBar, !b.isHidden { all += b.subviews }
         return AskedPart(.navigationBar, all, byPlace: true, symbol: title ?? "")
     }
     private func goBack() { if let stack { stack.goBack() } else { popItem(animated: true) } }

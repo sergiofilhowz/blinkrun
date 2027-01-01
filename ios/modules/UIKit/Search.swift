@@ -67,7 +67,7 @@ extension UISearchBarDelegate {
     private var moved: (left: UIOffset, clear: UIOffset, words: UIOffset) { bar.map { ($0.shift(.search), $0.shift(.clear), $0.searchTextPositionAdjustment) } ?? (.zero, .zero, .zero) }
     open override func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero, m = moved.left; return CGRect(x: r.minX + 12 + m.horizontal, y: r.minY + down(s.height) + m.vertical, width: s.width, height: s.height) }
     open override func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return CGRect(x: r.maxX - (bar?.rightEnd ?? 8) - s.width, y: r.minY + (r.height - s.height) / 2, width: s.width, height: s.height) }
-    open override func clearButtonRect(forBounds r: CGRect) -> CGRect { let m = moved.clear; return CGRect(x: r.maxX - 103 / 3.0 + m.horizontal, y: r.minY + down(20) + m.vertical, width: 20, height: 20) }
+    open override func clearButtonRect(forBounds r: CGRect) -> CGRect { let m = moved.clear; return CGRect(x: r.maxX - (bar?.place == .low ? 100 : 103) / 3.0 + m.horizontal, y: r.minY + down(20) + m.vertical, width: 20, height: 20) }
     override func inner(_ r: CGRect) -> CGRect {
         let left = (leftView == nil || leftViewMode == .never ? r.minX + 12 : leftViewRect(forBounds: r).maxX + 7) + moved.words.horizontal
         let right = rightView != nil && shows(rightViewMode) ? rightViewRect(forBounds: r).minX : clears ? clearButtonRect(forBounds: r).minX - 29 / 3.0 : r.maxX - 7
@@ -119,6 +119,8 @@ extension UISearchBarDelegate {
     }
     override func may(_ s: String, in r: NSRange) -> Bool { bar?.may(s, in: r) != false && super.may(s, in: r) }
     override func changedByHand() { super.changedByHand(); bar?.changed() }
+    // So often does Apple's say it: that there is nothing in it, that it changed, and that somebody writes again.
+    override func empties() { super.empties(); if bar?.seeker?.isActive == true { bar?.seeker?.updates() } }
     open override func insertText(_ s: String) { if s == "\n", bar?.may(s, in: chosen) == false { return }; super.insertText(s); if s == "\n" { bar?.searched() } }
 }
 @MainActor @preconcurrency public protocol UISearchSuggestion: NSObjectProtocol {}
@@ -317,7 +319,8 @@ final class EndButton: UIControl {
     func ended() { if place == .own { end.isEnabled = false }; delegate?.searchBarTextDidEndEditing(self) }
     func may(_ s: String, in r: NSRange) -> Bool { delegate?.searchBar(self, shouldChangeTextIn: r, replacementText: s) != false }
     func changed() { delegate?.searchBar(self, textDidChange: text ?? ""); seeker?.typed() }
-    func searched() { delegate?.searchBarSearchButtonClicked(self) }
+    /// The keys go with it in a search of a screen, and stay with a bar that is by itself.
+    func searched() { delegate?.searchBarSearchButtonClicked(self); if seeker?.isActive == true { searchTextField.resignFirstResponder() } }
     func cancelled() { delegate?.searchBarCancelButtonClicked(self); seeker?.ends() }
     private var isLow: Bool { place == .low }
     open override var canBecomeFirstResponder: Bool { searchTextField.canBecomeFirstResponder }
@@ -431,6 +434,7 @@ extension UISearchControllerDelegate {
         UIView.animate(springDuration: 0.344, bounce: 0, animations: { change(); all.layoutIfNeeded() }) { _ in after() }
     }
     func begins(byHand: Bool) {
+        if on, byHand { return updates() }
         guard !on else { return }
         delegate?.presentSearchController(self)
         delegate?.willPresentSearchController(self)

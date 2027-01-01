@@ -334,6 +334,8 @@ extension UITextViewDelegate {
     // MARK: Typing
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
         if asking, told?.textView(self, shouldChangeTextIn: r, replacementText: s) == false { return }
+        // A menu that is open goes as soon as somebody writes.
+        choosing.close()
         let old = textStorage.attributedSubstring(from: r)
         inputDelegate?.textWillChange(self)
         textStorage.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: typingAttributes))
@@ -514,6 +516,8 @@ extension UITextFieldDelegate {
     func changedByHand() { sendActions(for: .editingChanged); NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self) }
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
         if asking, !may(s, in: r) { return }
+        // A menu that is open goes as soon as somebody writes.
+        choosing.close()
         inputDelegate?.textWillChange(self)
         words = (words as NSString).replacingCharacters(in: r, with: s)
         move(to: NSRange(location: r.location + s.utf16.count, length: 0))
@@ -657,10 +661,12 @@ extension UITextFieldDelegate {
     private func wiped() {
         guard delegate?.textFieldShouldClear(self) != false else { return }
         inputDelegate?.textWillChange(self)
-        text = ""
+        empties()
         inputDelegate?.textDidChange(self)
         changedByHand()
+        if !isFirstResponder { becomeFirstResponder() }
     }
+    func empties() { text = "" }
     /// What is under its words
     func bed(into list: DisplayList) {
         let t = traitCollection, r = borderRect(forBounds: bounds)
