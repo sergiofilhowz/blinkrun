@@ -99,9 +99,35 @@ fn (w: mut Program)->check_places() {
             why = w->why_stays(p.node, p.how == PUT)
         }
         if why.len() > 0 && p.node != last {
-            w->problem(p.node, why)
+            w->problem(p.node, "${w.told_change(p)}: ${why}")
             last = p.node
         }
+    }
+}
+
+// What is done to a place that doesn't change
+fn (w: Program).told_change(p: Spot) String {
+    if p.how == CALLED {
+        return "cannot use mutating member on immutable value"
+    }
+    if p.how == GIVEN {
+        if w.node(w.holding(p.node)).kind == Nk.Infix {
+            return "left side of mutating operator isn't mutable"
+        }
+        return "cannot pass immutable value as inout argument"
+    }
+    match w.node(p.node).kind {
+        Nk.Member => return "cannot assign to property"
+        Nk.Index => return "cannot assign through subscript"
+        Nk.Force => return "cannot assign through '!'"
+        Nk.Name => {
+            let d: Decl = w.decl(w.picked_at(p.node).decl)
+            if d.parent != 0 && (d.flags & (D_LOCAL | D_ARGUMENT)) == 0 {
+                return "cannot assign to property"
+            }
+            return "cannot assign to value"
+        }
+        _ => return "expression is not assignable"
     }
 }
 
@@ -123,6 +149,10 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
             return ""
         }
         Nk.Name, Nk.Dollar, Nk.Member, Nk.Index => {}
+        Nk.Call => return "function call returns immutable value"
+        Nk.TextLiteral, Nk.IntLiteral, Nk.FloatLiteral, Nk.BoolLiteral => {
+            return "literals are not mutable"
+        }
         _ => return "only a variable can change, and this is a value"
     }
     let main: Pick = w.picked_at(node)
@@ -145,7 +175,7 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
     let d: Decl = w.decl(main.decl)
     let name: String = w.name_of(d.name).clone()
     if d.kind != Dk.Var && d.kind != Dk.Subscript {
-        return "`${name}` is no variable"
+        return "'${name}' is ${d.kind.as_immutable()}"
     }
     if (d.flags & D_LOCAL) != 0 {
         return w.why_local_stays(main.decl, first)
@@ -154,16 +184,16 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
         if first && w.waits_for_value(main.decl, n) {
             return ""
         }
-        return "`${name}` is a `let`"
+        return "'${name}' is a 'let' constant"
     }
     if (d.flags & D_SETTABLE) == 0 {
         if d.kind == Dk.Subscript {
-            return "this `subscript` can only be read"
+            return "subscript is get-only"
         }
-        return "`${name}` can only be read"
+        return "'${name}' is a get-only property"
     }
     if !w.can_set(main.decl) {
-        return "`${name}` can't be set from here"
+        return "'${name}' setter is inaccessible"
     }
     if (d.flags & D_WRAPPED) != 0 || (d.flags & D_SYNTHETIC) != 0 {
         let under: u32 = w->wrapped_by(main.decl)
@@ -173,7 +203,7 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
         if under != 0 {
             let inner: Decl = w.decl(under)
             if (inner.flags & D_SETTABLE) == 0 || (inner.flags & D_LET) != 0 {
-                return "`${name}` can only be read"
+                return "'${name}' is a get-only property"
             }
             if !w->lies_in_base(under) {
                 return ""
@@ -184,6 +214,14 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
         return ""
     }
     return w->why_base_stays(node)
+}
+
+fn (kind: Dk).as_immutable() String {
+    match kind {
+        Dk.Function => return "a method"
+        Dk.Case => return "an enum case"
+        _ => return "not a variable"
+    }
 }
 
 // The same of what a member is taken of
@@ -225,13 +263,10 @@ fn (w: Program).why_local_stays(decl: u32, first: bool) String {
         if first && (d.flags & D_LATER) != 0 && d.parent == w.s.ctx {
             return ""
         }
-        if (d.flags & D_ARGUMENT) != 0 {
-            return "`${name}` is given to this function, and doesn't change in it"
-        }
-        return "`${name}` is a `let`"
+        return "'${name}' is a 'let' constant"
     }
     if (d.flags & (D_COMPUTED | D_SETTABLE)) == D_COMPUTED {
-        return "`${name}` can only be read"
+        return "'${name}' is a get-only property"
     }
     return ""
 }
@@ -242,7 +277,7 @@ fn (w: Program).why_self_stays(self: u32) String {
         return ""
     }
     if w.types.kind(d.type) == Kd.Nominal && w.decl(w.types.at(d.type).a).kind.is_class() {
-        return "`self` is an object, and stays the one that it is"
+        return "'self' is immutable"
     }
     let whose: u32 = w.decl(d.parent).mods
     if whose != 0 && (w.node(whose).a & MOD_CONSUMING) != 0 {
@@ -256,7 +291,7 @@ fn (w: Program).why_self_stays(self: u32) String {
             return ""
         }
     }
-    return "`self` doesn't change here: that is for what is `mutating`"
+    return "'self' is immutable"
 }
 
 // `a[keyPath: k]`: the path says it.
@@ -265,7 +300,7 @@ fn (w: mut Program)->why_path_stays(n: Node) String {
     if w.node(given).kind == Nk.KeyPath {
         // Written here: what it goes by says what can be done with it.
         match w.path_written(given) {
-            W_BIG_KEY_PATH => return "what this key path leads to can only be read"
+            W_BIG_KEY_PATH => return "key path is read-only"
             W_BIG_WRITABLE_KEY_PATH => return w->why_stays(n.a, false)
             _ => return ""
         }
@@ -273,7 +308,7 @@ fn (w: mut Program)->why_path_stays(n: Node) String {
     let path: u32 = w.facts[usize(given)].type
     for name in [W_BIG_KEY_PATH, W_BIG_PARTIAL_KEY_PATH, W_BIG_ANY_KEY_PATH] {
         if w.is_core(path, name) {
-            return "what this key path leads to can only be read"
+            return "key path is read-only"
         }
     }
     if w.is_core(path, W_BIG_WRITABLE_KEY_PATH) {

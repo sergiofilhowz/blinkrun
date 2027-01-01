@@ -33,6 +33,8 @@ extension UIScrollViewDelegate {
 }
 
 @MainActor @preconcurrency open class UIScrollView: UIView, UIGestureRecognizerDelegate {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     @_foreign public nonisolated enum KeyboardDismissMode: Int, Sendable { case none, onDrag, interactive, onDragWithAccessory, interactiveWithAccessory }
     @_foreign public nonisolated enum ContentInsetAdjustmentBehavior: Int, Sendable { case automatic, scrollableAxes, never, always }
     @_foreign public nonisolated enum IndicatorStyle: Int, Sendable { case `default`, black, white }
@@ -246,6 +248,8 @@ extension UIScrollViewDelegate {
 // MARK: Controls
 
 @MainActor @preconcurrency open class UIControl: UIView {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     /// What a finger does to a control is the control's, and nothing of who is behind it, as long as that is what the control is for.
     open override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard isEnabled, g.view !== self else { return true }
@@ -303,7 +307,7 @@ extension UIScrollViewDelegate {
         for (a, e) in actions { look(a, nil, e, &stop); if stop { return } }
     }
     open func sendAction(_ a: UIAction) { a.from = self; a.handler(a) }
-    open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event as Any) } }
+    open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
     open func sendActions(for events: Event) { tell(events, nil) }
     func tell(_ events: Event, _ event: UIEvent?) {
         for one in told where !one.events.isDisjoint(with: events) { sendAction(one.action, to: one.target, for: event) }

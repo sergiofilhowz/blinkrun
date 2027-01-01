@@ -42,11 +42,13 @@ enum Satellites {
         }
     }
     static var mayKnow: Bool { let s = status; return s == .authorizedAlways || s == .authorizedWhenInUse }
-    static var location: CLLocation? {
-        _Place.now.map { p in
-            CLLocation(coordinate: CLLocationCoordinate2D(latitude: p[0], longitude: p[1]), altitude: p[2], horizontalAccuracy: p[3], verticalAccuracy: p[4], course: p[5], courseAccuracy: p[6], speed: p[7], speedAccuracy: p[8], timestamp: Date(), sourceInfo: CLLocationSourceInformation(softwareSimulationState: true, andExternalAccessoryState: false))
-        }
+    private static func place(_ p: [Double], _ t: Date) -> CLLocation {
+        CLLocation(coordinate: CLLocationCoordinate2D(latitude: p[0], longitude: p[1]), altitude: p[2], horizontalAccuracy: p[3], verticalAccuracy: p[4], course: p[5], courseAccuracy: p[6], speed: p[7], speedAccuracy: p[8], timestamp: t, sourceInfo: CLLocationSourceInformation(softwareSimulationState: true, andExternalAccessoryState: false))
     }
+    /// Where it is, looked up now
+    static var location: CLLocation? { _Place.now.map { place($0, Date()) } }
+    /// Where it was when it last knew
+    static var last: CLLocation? { _Place.last.map { place($0.place, $0.at) } }
     private static func said(_ key: String) -> String? { (Bundle.main.object(forInfoDictionaryKey: key) as? String).flatMap { $0.isEmpty ? nil : $0 } }
     /// The phone asks once. Without the app's own words for what it wants it an app is told on the console and nobody is asked.
     static func ask(always: Bool) {
@@ -63,9 +65,10 @@ enum Satellites {
             // Where nobody can answer, in a test inside of the app, it is as if nobody had: the test says what it wants by `BLINKRUN_…`.
             guard let show = _Permissions.show else { return }
             asks = true
-            show("Allow “\(name)” to use your location?", always ? both : use, ["Allow Once", "Allow While Using App", "Don’t Allow"]) { n in
+            show("Allow “\(name)” to use your location?", use, ["Allow Once", "Allow While Using App", "Don’t Allow"]) { n in
                 asks = false
-                if n == 0 { once = true; told() } else { changed(n == 1 ? .granted : .denied, always: false) }
+                // Who was asked for always and says "while using" is asked again by the phone much later; until then the app has always.
+                if n == 0 { once = true; told() } else { changed(n == 1 ? .granted : .denied, always: n == 1 && always) }
             }
         } else if always, now == .authorizedWhenInUse, !once, _Permissions.status("location asked") == .undetermined, let show = _Permissions.show {
             asks = true
@@ -81,18 +84,19 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     open weak var delegate: (any CLLocationManagerDelegate)? { didSet { if delegate != nil { later { $1.tells($0) } } } }
     open var authorizationStatus: CLAuthorizationStatus { Satellites.status }
     open class func authorizationStatus() -> CLAuthorizationStatus { Satellites.status }
-    open var accuracyAuthorization: CLAccuracyAuthorization { .fullAccuracy }
+    open var accuracyAuthorization: CLAccuracyAuthorization { Satellites.status == .denied ? .reducedAccuracy : .fullAccuracy }
     open var isAuthorizedForWidgetUpdates: Bool { false }
     open class func locationServicesEnabled() -> Bool { true }
     open class func headingAvailable() -> Bool { false }
     open class func significantLocationChangeMonitoringAvailable() -> Bool { true }
-    open class func isMonitoringAvailable(for c: AnyClass) -> Bool { c == CLCircularRegion.self || c == CLBeaconRegion.self }
+    /// A simulator watches no region.
+    open class func isMonitoringAvailable(for c: AnyClass) -> Bool { false }
     open class func isRangingAvailable() -> Bool { false }
-    open var activityType = CLActivityType.other, distanceFilter = kCLDistanceFilterNone, desiredAccuracy = kCLLocationAccuracyBest, pausesLocationUpdatesAutomatically = true, allowsBackgroundLocationUpdates = false, showsBackgroundLocationIndicator = false
+    open var activityType = CLActivityType.other, distanceFilter = kCLDistanceFilterNone, desiredAccuracy = kCLLocationAccuracyBest, pausesLocationUpdatesAutomatically = false, allowsBackgroundLocationUpdates = false, showsBackgroundLocationIndicator = false
     open var headingFilter: CLLocationDegrees = 1, headingOrientation = CLDeviceOrientation.portrait
     open var heading: CLHeading? { nil }
-    open var location: CLLocation? { Satellites.mayKnow ? Satellites.location : nil }
-    open var maximumRegionMonitoringDistance: CLLocationDistance { 400_000 }
+    open var location: CLLocation? { Satellites.mayKnow && _Place.now != nil ? Satellites.last : nil }
+    open var maximumRegionMonitoringDistance: CLLocationDistance { 2_128_000 }
 
     /// What is told comes later, after what the app is doing now.
     private func later(_ f: @escaping (any CLLocationManagerDelegate, CLLocationManager) -> Void) { DispatchQueue.main.async { [weak self] in if let self, let d = delegate { f(d, self) } } }
@@ -108,7 +112,6 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
         guard let d = delegate else { return }
         tells(d)
         if updates || changes { begin() }
-        regions.values.forEach { state(of: $0.region, tells: false) }
     }
 
     private var updates = false, changes = false, once = false, last: CLLocation?
@@ -116,15 +119,22 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     open func stopUpdatingLocation() { updates = false; last = nil }
     open func startMonitoringSignificantLocationChanges() { changes = true; begin() }
     open func stopMonitoringSignificantLocationChanges() { changes = false }
-    open func requestLocation() { once = true; begin() }
+    /// Who is told of every place has this one with the next.
+    open func requestLocation() { once = true; if !updates || Satellites.status == .notDetermined { begin() } }
     private func begin() {
         switch Satellites.status {
         // Nobody has been asked yet: it begins once somebody allows it.
-        case .notDetermined: if once { once = false; fail(.denied) }; return
+        case .notDetermined:
+            if once { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in if let self, Satellites.status == .notDetermined { once = false; fail(.denied) } } }
+            return
         case .restricted, .denied: once = false; return fail(.denied)
         default: break
         }
-        guard Satellites.location != nil else { once = false; return fail(.locationUnknown) }
+        guard Satellites.location != nil else {
+            once = false
+            if let l = Satellites.last { later { $0.locationManager?($1, didUpdateLocations: [l]) } }
+            return fail(.locationUnknown)
+        }
         later { _, m in m.tell() }
     }
     private func tell() {
@@ -137,31 +147,16 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     fileprivate func moved() {
         later { _, m in
             if Satellites.location == nil { if m.updates { m.fail(.locationUnknown) } } else { m.tell() }
-            m.regions.values.forEach { m.state(of: $0.region, tells: false) }
         }
     }
 
     // MARK: Regions
 
-    private var regions: [String: (region: CLRegion, inside: CLRegionState)] = [:]
-    open var monitoredRegions: Set<CLRegion> { Set(regions.values.map(\.region)) }
+    open var monitoredRegions: Set<CLRegion> { [] }
     open var rangedBeaconConstraints: Set<CLBeaconIdentityConstraint> { [] }
-    open func startMonitoring(for r: CLRegion) {
-        guard Satellites.mayKnow else { return later { $0.locationManager?($1, monitoringDidFailFor: r, withError: CLError(.regionMonitoringDenied)) } }
-        regions[r.identifier] = (r, .unknown)
-        later { d, m in d.locationManager?(m, didStartMonitoringFor: r); m.state(of: r, tells: false) }
-    }
-    open func stopMonitoring(for r: CLRegion) { regions[r.identifier] = nil }
-    open func requestState(for r: CLRegion) { later { _, m in m.state(of: r, tells: true) } }
-    private func state(of r: CLRegion, tells: Bool) {
-        var now = CLRegionState.unknown
-        if let c = r as? CLCircularRegion, let l = location { now = c.contains(l.coordinate) ? .inside : .outside }
-        let was = regions[r.identifier]?.inside
-        if regions[r.identifier] != nil { regions[r.identifier]!.inside = now }
-        if tells || was != nil && was != now { delegate?.locationManager?(self, didDetermineState: now, for: r) }
-        if was == .outside, now == .inside, r.notifyOnEntry { delegate?.locationManager?(self, didEnterRegion: r) }
-        if was == .inside, now == .outside, r.notifyOnExit { delegate?.locationManager?(self, didExitRegion: r) }
-    }
+    open func startMonitoring(for r: CLRegion) { later { $0.locationManager?($1, monitoringDidFailFor: r, withError: CLError(Satellites.mayKnow ? .regionMonitoringFailure : .regionMonitoringDenied)) } }
+    open func stopMonitoring(for r: CLRegion) {}
+    open func requestState(for r: CLRegion) {}
     open func startRangingBeacons(satisfying c: CLBeaconIdentityConstraint) { later { $0.locationManager?($1, didFailRangingFor: c, error: CLError(.rangingUnavailable)) } }
     open func stopRangingBeacons(satisfying c: CLBeaconIdentityConstraint) {}
 

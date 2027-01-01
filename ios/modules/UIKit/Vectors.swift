@@ -32,16 +32,16 @@ nonisolated final class Vector: @unchecked Sendable {
 // MARK: SVG
 
 /// What a file of SVG is made of
-private nonisolated final class Tag {
+nonisolated final class VectorTag {
     let name: String
-    var has: [String: String], kids: [Tag] = [], words = ""
-    unowned(unsafe) let up: Tag?
-    init(_ n: String, _ h: [String: String], _ up: Tag?) { (name, has, self.up) = (n, h, up) }
+    var has: [String: String], kids: [VectorTag] = [], words = ""
+    unowned(unsafe) let up: VectorTag?
+    init(_ n: String, _ h: [String: String], _ up: VectorTag?) { (name, has, self.up) = (n, h, up) }
 }
-private nonisolated final class TagReader: NSObject, XMLParserDelegate {
-    var root: Tag?, now: Tag?, all: [Tag] = []
+nonisolated final class VectorTagReader: NSObject, XMLParserDelegate {
+    var root: VectorTag?, now: VectorTag?, all: [VectorTag] = []
     func parser(_ parser: XMLParser, didStartElement n: String, namespaceURI: String?, qualifiedName: String?, attributes has: [String: String]) {
-        let t = Tag(n.split(separator: ":").last.map(String.init) ?? n, has, now)
+        let t = VectorTag(n.split(separator: ":").last.map(String.init) ?? n, has, now)
         all.append(t)
         if let now { now.kids.append(t) } else { root = t }
         now = t
@@ -49,22 +49,32 @@ private nonisolated final class TagReader: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didEndElement: String, namespaceURI: String?, qualifiedName: String?) { now = now?.up }
     func parser(_ parser: XMLParser, foundCharacters s: String) { now?.words += s }
 }
-private nonisolated final class SVGReader {
+nonisolated final class SVGReader {
     private enum Fill { case none, color(CGColor), shade(String) }
     /// What goes from a tag to what is in it
     private struct Look {
         var fill = Fill.color(CGColor(gray: 0, alpha: 1)), stroke = Fill.none, color = CGColor(gray: 0, alpha: 1), fillOpacity: CGFloat = 1, strokeOpacity: CGFloat = 1, rule = CGPathFillRule.winding, clipRule = CGPathFillRule.winding, line = ListLine(1, miter: 4), shown = true, size: CGFloat = 16
     }
-    private var ids: [String: Tag] = [:], rules: [(name: String, says: [String: String])] = [], list = DisplayList(), room = CGSize.zero, depth = 0
-    static func read(_ bytes: [UInt8]) -> Vector? {
-        let p = XMLParser(data: Data(bytes)), r = TagReader()
+    private(set) var ids: [String: VectorTag] = [:], root: VectorTag?
+    private var rules: [(name: String, says: [String: String])] = [], list = DisplayList(), room = CGSize.zero, depth = 0
+    static func read(_ bytes: [UInt8]) -> Vector? { opened(bytes).flatMap { $0.draw($0.root!) } }
+    static func opened(_ bytes: [UInt8]) -> SVGReader? {
+        let p = XMLParser(data: Data(bytes)), r = VectorTagReader()
         p.delegate = r
         guard p.parse(), let root = r.root, root.name == "svg" else { return nil }
         let me = SVGReader()
+        me.root = root
         for t in r.all { if let id = t.has["id"], me.ids[id] == nil { me.ids[id] = t }; if t.name == "style" { me.take(t.words) } }
-        return me.draw(root)
+        return me
     }
-    private func draw(_ root: Tag) -> Vector? {
+    /// All shapes under a tag, and where they are
+    func each(_ t: VectorTag, _ m: CGAffineTransform, _ body: (VectorTag, CGPath) -> Void) {
+        let m = (t.has["transform"].map(Self.transform) ?? .identity).concatenating(m)
+        if let o = outline(t) { let p = CGMutablePath(); p.addPath(o, transform: m); body(t, p) } else { for k in t.kids { each(k, m, body) } }
+    }
+    /// What the file's style says of a class
+    func says(_ name: String) -> [String: String] { rules.filter { $0.name == name }.reduce(into: [:]) { $0.merge($1.says) { $1 } } }
+    private func draw(_ root: VectorTag) -> Vector? {
         let box = (root.has["viewBox"].map(Self.numbers)).flatMap { $0.count == 4 && $0[2] > 0 && $0[3] > 0 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
         func side(_ n: String, _ other: CGFloat?) -> CGFloat? { guard let s = root.has[n], !s.hasSuffix("%") else { return other }; return Self.length(s) }
         guard let w = side("width", box?.width), let h = side("height", box?.height), w > 0, h > 0 else { return nil }
@@ -99,14 +109,14 @@ private nonisolated final class SVGReader {
         return out
     }
     /// What holds for a tag: its attributes, the rules of the file, its own style.
-    private func said(_ t: Tag) -> [String: String] {
+    func said(_ t: VectorTag) -> [String: String] {
         var all = t.has
         let classes = Set((t.has["class"] ?? "").split(separator: " ").map { "." + String($0) })
         for (n, says) in rules where n == t.name || classes.contains(n) || n == "*" || t.has["id"].map({ n == "#" + $0 }) == true || classes.contains(where: { n == t.name + $0 }) { all.merge(says) { $1 } }
         if let s = t.has["style"] { all.merge(Self.says(s)) { $1 } }
         return all
     }
-    @discardableResult private func take(_ t: Tag, _ l: inout Look) -> [String: String] {
+    @discardableResult private func take(_ t: VectorTag, _ l: inout Look) -> [String: String] {
         let s = said(t)
         func ink(_ n: String, _ now: Fill) -> Fill {
             guard let v = s[n]?.trimmingCharacters(in: .whitespaces), v != "inherit" else { return now }
@@ -176,7 +186,7 @@ private nonisolated final class SVGReader {
 
     // MARK: Shapes
 
-    private func draw(_ t: Tag, _ above: Look) {
+    private func draw(_ t: VectorTag, _ above: Look) {
         guard !["defs", "clipPath", "mask", "symbol", "style", "title", "desc", "metadata", "linearGradient", "radialGradient", "pattern", "marker", "filter"].contains(t.name), depth < 64 else { return }
         depth += 1
         defer { depth -= 1 }
@@ -184,7 +194,7 @@ private nonisolated final class SVGReader {
         let s = take(t, &look)
         guard s["display"] != "none" else { return }
         let way = s["transform"].map(Self.transform) ?? .identity, opacity = s["opacity"].flatMap { Self.numbers($0).first.map { n in s["opacity"]!.hasSuffix("%") ? n / 100 : n } } ?? 1
-        func target(_ n: String) -> Tag? { s[n].flatMap { v in v.hasPrefix("url(") ? ids[String(v.dropFirst(4).prefix { $0 != ")" }).trimmingCharacters(in: CharacterSet(charactersIn: "#'\" "))] : nil } }
+        func target(_ n: String) -> VectorTag? { s[n].flatMap { v in v.hasPrefix("url(") ? ids[String(v.dropFirst(4).prefix { $0 != ")" }).trimmingCharacters(in: CharacterSet(charactersIn: "#'\" "))] : nil } }
         if s["filter"] != nil, s["filter"] != "none" { unready("the filter of an SVG picture") as Void }
         list.save()
         defer { list.restore() }
@@ -230,7 +240,7 @@ private nonisolated final class SVGReader {
             list.restore()
         }
     }
-    private func nested(_ t: Tag, _ r: CGRect, _ l: Look) {
+    private func nested(_ t: VectorTag, _ r: CGRect, _ l: Look) {
         let was = room
         list.save()
         list.clip(.rect(r))
@@ -240,15 +250,15 @@ private nonisolated final class SVGReader {
         room = was
     }
     /// All the shapes under a tag as one
-    private func gather(_ t: Tag, _ m: CGAffineTransform, _ p: CGMutablePath, _ rule: inout CGPathFillRule) {
+    private func gather(_ t: VectorTag, _ m: CGAffineTransform, _ p: CGMutablePath, _ rule: inout CGPathFillRule) {
         for k in t.kids {
             let s = said(k), m = (s["transform"].map(Self.transform) ?? .identity).concatenating(m)
             if (s["clip-rule"] ?? said(t)["clip-rule"]) == "evenodd" { rule = .evenOdd }
             if let o = outline(k) { p.addPath(o, transform: m) } else if k.name == "use", let o = (k.has["href"] ?? k.has["xlink:href"]).flatMap({ ids[String($0.dropFirst())] }).flatMap(outline) { p.addPath(o, transform: CGAffineTransform(translationX: measured(k.has["x"], room.width), y: measured(k.has["y"], room.height)).concatenating(m)) } else { gather(k, m, p, &rule) }
         }
     }
-    private func box(_ t: Tag) -> CGPath { let p = CGMutablePath(); var r = CGPathFillRule.winding; gather(t, .identity, p, &r); return p }
-    private func outline(_ t: Tag) -> CGPath? {
+    private func box(_ t: VectorTag) -> CGPath { let p = CGMutablePath(); var r = CGPathFillRule.winding; gather(t, .identity, p, &r); return p }
+    private func outline(_ t: VectorTag) -> CGPath? {
         func x(_ n: String) -> CGFloat { measured(t.has[n], room.width) }
         func y(_ n: String) -> CGFloat { measured(t.has[n], room.height) }
         let p = CGMutablePath()

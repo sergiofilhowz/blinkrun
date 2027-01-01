@@ -46,6 +46,14 @@ import CoreGraphics
         defer { _ = (copies, eye) }
         while true { RunLoop.main.run(until: .distantFuture) }
     }
+    /// What there is to look at until the app has a picture of its own
+    static func launch() {
+        guard isLive, let w = BoardLaunch.window() else { return }
+        w.isHidden = false
+        let list = UIScreen.main.list(scale: UIScreen.main.scale), size = Phone.current.screen
+        list.show(width: Int((size.width * UIScreen.main.scale).rounded()), height: Int((size.height * UIScreen.main.scale).rounded()))
+        w.isHidden = true
+    }
     private static var due = 0.0, isWoken = false, looks = false
     private static func look() {
         guard free, !looks else { return }

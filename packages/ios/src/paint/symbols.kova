@@ -1,0 +1,309 @@
+import c
+import gfx::inflate
+import std::math
+import std::ptr
+
+// The system's symbols: which names there are, how much room each takes, and how we draw it. The
+// table lies in the program, packed by tools/symbols.py, which says how; a question unpacks the two
+// or three blocks that it needs, and keeps none.
+
+pub const ASKS_SYMBOL: u32 = 18
+
+// How many names, measures and drawings a block has
+const NAMES: usize = 1024
+
+const MEASURES: usize = 512
+
+const DRAWINGS: usize = 256
+
+// Of a measure: five numbers in three weights
+const NUMBERS: usize = 15
+
+// What the words of a drawing are that have a byte of their own, from 210 on
+const WORDS: String = "MLHVQCZOERAstwfgxyzijkh#%~$"
+
+#c(never_blocks)
+fn table(at: usize, bytes: usize) usize {
+    return usize(c::ios_symbols_get(at, bytes))
+}
+
+#c(never_blocks)
+fn part_of_table(at: usize, bytes: usize) List<u8> {
+    let from: ?Ptr<u8> = c::ios_symbols_part(at, bytes)
+    if from == null {
+        return List<u8>.new()
+    }
+    return ptr::read_bytes(from, bytes)
+}
+
+fn unpacked(at: usize, bytes: usize) List<u8> {
+    return inflate::inflate(part_of_table(at, bytes), inflate::Wrapper.Raw) ?? List<u8>.new()
+}
+
+// The block of an index of places, which is as long as the next one is further
+fn block(index: usize, which: usize) List<u8> {
+    let at: usize = table(index + 4 * which, 4)
+    return unpacked(at, table(index + 4 * which + 4, 4) - at)
+}
+
+// -1, 0 or 1: whether the bytes come before a name, are it, or come after it
+fn order(one: []u8, other: []u8) i32 {
+    for i in 0..<math::min(one.len(), other.len()) {
+        if one[i] != other[i] {
+            if one[i] < other[i] {
+                return -1
+            }
+            return 1
+        }
+    }
+    if one.len() == other.len() {
+        return 0
+    }
+    if one.len() < other.len() {
+        return -1
+    }
+    return 1
+}
+
+// Names of one block, and the numbers that belong to them
+struct Names {
+    bytes: List<u8>,
+    // How many names, and where the numbers begin
+    count: usize,
+    numbers: usize,
+    // How many measures and drawings come before it
+    measures: usize,
+    drawings: usize,
+    // The one that was found
+    name: List<u8>,
+}
+
+// What is known of one name
+struct Known {
+    // 0: no symbol, but something to draw one with. 1: a symbol. 2: an old name of `now`.
+    kind: u8,
+    measure: usize,
+    now: usize,
+    about: u8,
+    drawing: ?usize,
+}
+
+fn Names.at(which: usize) Names {
+    let entry: usize = table(table(4 * 3, 4) + 4 * which, 4)
+    let all: usize = table(0, 4)
+    return Names{
+        bytes: unpacked(table(entry, 4), table(entry + 4, 2)),
+        count: math::min(NAMES, all - which * NAMES),
+        numbers: 0,
+        measures: table(entry + 6, 2),
+        drawings: table(entry + 8, 2),
+        name: List<u8>.new(),
+    }
+}
+
+// Goes through the names for one, or for the `which`-th if there is no `name`: its place in the
+// block
+fn (n: mut Names)->look(name: ?[]u8, which: usize) ?usize {
+    var at: usize = 0
+    var found: ?usize = null
+    for i in 0..<n.count {
+        if at + 2 > n.bytes.len() {
+            return null
+        }
+        let end: usize = at + 2 + usize(n.bytes[at + 1])
+        if found == null {
+            n.name->keep_first(usize(n.bytes[at]))
+            n.name->append(n.bytes[(at + 2)..<end])
+            if name == null {
+                if i == which {
+                    found = i
+                }
+            } else if order(n.name, name) == 0 {
+                found = i
+            }
+        }
+        at = end
+    }
+    n.numbers = at
+    return found
+}
+
+fn (n: Names).number(i: usize) usize {
+    return usize(n.bytes[n.numbers + i]) | (usize(n.bytes[n.numbers + n.count + i]) << 8)
+}
+
+fn (n: Names).known(i: usize) Known {
+    var k = Known{
+        kind: 1,
+        measure: 0,
+        now: 0,
+        about: n.bytes[n.numbers + 2 * n.count + i],
+        drawing: null,
+    }
+    let number: usize = n.number(i)
+    let measures: usize = table(4, 4)
+    if number == 1 {
+        k.kind = 0
+    } else if number == 0 {
+        k.measure = n.measures
+        for j in 0..<i {
+            k.measure += usize(n.number(j) == 0)
+        }
+    } else if number < 2 + measures {
+        k.measure = number - 2
+    } else {
+        k.kind = 2
+        k.now = number - 2 - measures
+    }
+    let bits: usize = n.numbers + 3 * n.count
+    if ((n.bytes[bits + i / 8] >> u8(i % 8)) & 1) == 1 {
+        var before: usize = n.drawings
+        for j in 0..<i {
+            before += usize((n.bytes[bits + j / 8] >> u8(j % 8)) & 1)
+        }
+        k.drawing = before
+    }
+    return k
+}
+
+fn find(name: []u8) ?Known {
+    let index: usize = table(4 * 3, 4)
+    var low: usize = 0
+    var high: usize = (table(0, 4) + NAMES - 1) / NAMES
+    // The last block whose first name isn't after it
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let entry: usize = table(index + 4 * middle, 4)
+        if order(part_of_table(entry + 11, table(entry + 10, 1)), name) > 0 {
+            high = middle
+        } else {
+            low = middle + 1
+        }
+    }
+    if low == 0 {
+        return null
+    }
+    var names: Names = Names.at(low - 1)
+    let i: ?usize = names->look(name, 0)
+    if i == null {
+        return null
+    }
+    return names.known(i)
+}
+
+// The number of two halves, which may be below 0
+fn halves(bytes: []u8, at: usize, gap: usize) i32 {
+    return i32(i16.wrap(u16(bytes[at]) | (u16(bytes[at + gap]) << 8)))
+}
+
+// The fifteen numbers of a measure: five for the thinnest, the usual and the boldest weight each
+fn measure(which: usize) List<u8> {
+    let bytes: List<u8> = block(table(4 * 4, 4), which / MEASURES)
+    let count: usize = math::min(MEASURES, table(4, 4) - which / MEASURES * MEASURES)
+    let i: usize = which % MEASURES
+    var out = List<u8>.new()
+    for weight in [_]usize([1, 0, 2]) {
+        for c in 0..<(NUMBERS / 3) {
+            let column: usize = c * 6 * count
+            var x: i32 = halves(bytes, column + i, count)
+            if c < 2 {
+                // A width and a height are never below 0, and may be large.
+                x = x & 0xFFFF
+            }
+            if weight > 0 {
+                x += halves(bytes, column + 2 * weight * count + i, count)
+            }
+            out->append(i32.to_little_endian(x))
+        }
+    }
+    return out
+}
+
+// A drawing in words, as it was written
+fn drawing(which: usize) List<u8> {
+    let bytes: List<u8> = block(table(4 * 5, 4), which / DRAWINGS)
+    var at: usize = 0
+    var before: usize = which % DRAWINGS
+    var out: String = ""
+    for at < bytes.len() {
+        let code: u8 = bytes[at]
+        at += 1
+        if code == 0 {
+            if before == 0 {
+                break
+            }
+            before -= 1
+            continue
+        }
+        var tenths: i32 = 0
+        if code == 203 {
+            let length: usize = usize(bytes[at])
+            at += 1 + length
+            if before == 0 {
+                out->append(String.from(List<u8>.from(bytes[(at - length)..<at])))
+                out->append(" ")
+            }
+            continue
+        } else if code >= 210 {
+            if before == 0 {
+                let word: usize = usize(code) - 210
+                out->append(WORDS[word..<(word + 1)])
+                out->append(" ")
+            }
+            continue
+        } else if code == 201 {
+            tenths = i32(bytes[at]) * 5
+            at += 1
+        } else if code == 202 {
+            tenths = (i32(bytes[at]) | (i32(bytes[at + 1]) << 8)) - 10_000
+            at += 2
+        } else {
+            tenths = (i32(code) - 21) * 10
+        }
+        if before == 0 {
+            if tenths < 0 {
+                out->append("-")
+                tenths = -tenths
+            }
+            out->append("${tenths / 10}")
+            if tenths % 10 != 0 {
+                out->append(".${tenths % 10}")
+            }
+            out->append(" ")
+        }
+    }
+    return List<u8>.from(out.bytes())
+}
+
+// What is asked, and a name:
+//   0 whether it is a symbol, and how large: nothing if it is none; 1, since which year as a number,
+//     how it turns from right to left, and the numbers of `measure` with four bytes each. For an old
+//     name 2 and the one it has now
+//   1 how it is drawn, in words; nothing if it has no drawing of its own
+pub fn symbol(asked: []u8) List<u8> {
+    var out = List<u8>.new()
+    if asked.len() == 0 {
+        return out
+    }
+    let k: ?Known = find(asked[1..])
+    if k == null {
+        return out
+    }
+    if asked[0] == 1 {
+        if k.drawing != null {
+            return drawing(k.drawing)
+        }
+        return out
+    }
+    if k.kind == 1 {
+        out->append([1, k.about % 32, k.about / 32])
+        out->append(measure(k.measure))
+    } else if k.kind == 2 {
+        out->push(2)
+        var names: Names = Names.at(k.now / NAMES)
+        if names->look(null, k.now % NAMES) != null {
+            out->append(own names.name)
+        }
+    }
+    return out
+}

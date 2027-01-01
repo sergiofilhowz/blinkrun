@@ -1,0 +1,622 @@
+import std
+
+// What isn't there yet on the oldest system that a program is made for: each name that is used has
+// to have been there by then, or stand where it was asked for (`if #available`), or in something
+// that says it is for newer systems itself (`@available`). Only where a whole program is checked.
+
+// A version of a system, or none
+pub struct Since implements std::Equality {
+    // major * 65536 + minor * 256 + patch
+    pub version: u32,
+    // How many of these are written
+    pub parts: u8,
+}
+
+const ALWAYS_THERE: Since = Since{ version: 0, parts: 0 }
+
+// Of where nobody gets to
+const NEVER_RUN: u32 = 0xFFFFFFFF
+
+// Something that is used where it may not be there
+pub struct Use {
+    decl: u32,
+    node: u32,
+    ctx: u32,
+}
+
+// Where in the text at least a version is there
+struct Region {
+    from: u32,
+    to: u32,
+    version: u32,
+    // What is there says that it is deprecated itself.
+    deprecated: bool = false,
+}
+
+// What `@available(…)` says for one system
+struct Stated {
+    introduced: Since,
+    // 1 where it doesn't say since when
+    deprecated: Since,
+    is_deprecated: bool,
+    unavailable: bool,
+    // It is of every system, `*`.
+    general: bool,
+    renamed: String,
+    message: String,
+}
+
+// `17`, `17.0`, `17.0.1`
+pub fn read_version(text: String) Since {
+    var out: Since = ALWAYS_THERE
+    for part in text.split(".") {
+        let n: ?u32 = u32.parse(part)
+        if n == null || out.parts == 3 {
+            break
+        }
+        out.version |= n << (16 - 8 * u32(out.parts))
+        out.parts += 1
+    }
+    return out
+}
+
+fn (s: Since).told() String {
+    var out = "${s.version >> 16}"
+    if s.parts > 1 {
+        out->append(".${(s.version >> 8) & 255}")
+    }
+    if s.parts > 2 {
+        out->append(".${s.version & 255}")
+    }
+    return out
+}
+
+fn is_system(name: String, system: String) bool {
+    return name == system || name == "anyAppleOS" || (name == "OSX" && system == "macOS")
+}
+
+fn unquoted(text: String) String {
+    if text.len() < 2 || !text.starts_with("\"") {
+        return ""
+    }
+    return text[1..<(text.len() - 1)].clone()
+}
+
+// The parts of a text between commas, those in quotes left whole
+fn parts_of(text: String) List<String> {
+    var out = List<String>.new()
+    var from: usize = 0
+    var quoted = false
+    for i, c in text.bytes() {
+        if c == '"' {
+            quoted = !quoted
+        }
+        if c == ',' && !quoted {
+            out->push(text[from..<i].trim().clone())
+            from = i + 1
+        }
+    }
+    out->push(text[from..].trim().clone())
+    return out
+}
+
+// Reads what is between the brackets of an `@available`, for one system.
+fn read_stated(text: String, system: String) Stated {
+    var out = Stated{
+        introduced: ALWAYS_THERE,
+        deprecated: ALWAYS_THERE,
+        is_deprecated: false,
+        unavailable: false,
+        general: false,
+        renamed: "",
+        message: "",
+    }
+    let parts: List<String> = parts_of(text)
+    let first: String = parts[0].clone()
+    if first.index_of(" ") != null {
+        for one in parts {
+            let space: ?usize = one.index_of(" ")
+            if space != null && is_system(one[..<space], system) {
+                out.introduced = read_version(one[(space + 1)..].trim())
+            }
+        }
+        return out
+    }
+    if first != "*" && !is_system(first, system) {
+        return out
+    }
+    out.general = first == "*"
+    for one in parts[1..] {
+        let colon: ?usize = one.index_of(":")
+        if colon == null {
+            out.is_deprecated = out.is_deprecated || one == "deprecated"
+            out.unavailable = out.unavailable || one == "unavailable"
+            continue
+        }
+        let value: String = one[(colon + 1)..].trim().clone()
+        match one[..<colon].trim() {
+            "introduced" => out.introduced = read_version(value)
+            "deprecated" => {
+                out.deprecated = read_version(value)
+                out.is_deprecated = true
+            }
+            "renamed" => out.renamed = unquoted(value)
+            "message" => out.message = unquoted(value)
+            _ => {}
+        }
+    }
+    return out
+}
+
+// ---- declarations ----
+
+// Since when something is there by what is written at it
+fn (w: Program).said_since(mods: u32) Since {
+    var out: Since = ALWAYS_THERE
+    if mods == 0 {
+        return out
+    }
+    for one in w.p.tree.items(w.node(mods).b) {
+        if w.node(one).a == W_AVAILABLE {
+            let said: Since = w.stated(one).introduced
+            if said.version > out.version {
+                out = said
+            }
+        }
+    }
+    return out
+}
+
+fn (w: Program).stated(attribute: u32) Stated {
+    let of: Node = w.node(attribute)
+    let said: String = w.p.src[usize(of.at)..<usize(of.end)]
+    let from: usize = (said.index_of("(") ?? 0) + 1
+    return read_stated(said[from..<(said.len() - 1)], w.system)
+}
+
+// Since when something is there, as it says itself or the extension that it is in does. That what
+// is around it is there is asked where that is named.
+fn (w: mut Program)->since(decl: u32) Since {
+    let known: ?Since = w.rules.since.get(decl)
+    if known != null {
+        return known
+    }
+    w.rules.since->put(decl, ALWAYS_THERE)
+    let d: Decl = w.decl(decl)
+    var out: Since = w.said_since(d.mods)
+    if out.parts == 0 && d.node != 0 && w.modules[usize(w.module_of(decl))].library {
+        out = w->known_since(decl)
+    }
+    if out.parts == 0 && w.decl(d.parent).kind == Dk.Extension {
+        out = w.said_since(w.decl(d.parent).mods)
+    }
+    w.rules.since->put(decl, out)
+    return out
+}
+
+// What is known of Apple's: `SwiftUI.View.glassEffect(_:in:)`
+fn (w: mut Program)->known_since(decl: u32) Since {
+    if w.rules.table.len() == 0 {
+        return ALWAYS_THERE
+    }
+    let module: String = w.name_of(w.modules[usize(w.module_of(decl))].name).clone()
+    let name: String = w->whole_name(decl)
+    return w.rules.table.get("${module}.${name}") ?? ALWAYS_THERE
+}
+
+// `View.glassEffect(_:in:)`
+fn (w: mut Program)->whole_name(decl: u32) String {
+    let d: Decl = w.decl(decl)
+    var out: String = w.name_of(d.name).clone()
+    if d.kind == Dk.Function || d.kind == Dk.Init || d.kind == Dk.Subscript {
+        w->type_of(decl)
+        let now: Decl = w.decl(decl)
+        out->append("(")
+        for i in 0..<now.count {
+            let label: u32 = w.params[usize(now.info + i)].label
+            if label == 0 {
+                out->append("_:")
+            } else {
+                out->append("${w.name_of(label)}:")
+            }
+        }
+        out->append(")")
+    }
+    var at: u32 = d.parent
+    for at != 0 && w.decl(at).kind != Dk.Module {
+        let over: u32 = w.subject(at)
+        out = "${w.name_of(w.decl(over).name)}.${out}"
+        at = w.decl(over).parent
+    }
+    return out
+}
+
+// ---- uses ----
+
+// What a declaration says for the system of the program: the first `@available` that is for it
+fn (w: Program).stated_at(mods: u32) ?Stated {
+    if mods == 0 {
+        return null
+    }
+    for one in w.p.tree.items(w.node(mods).b) {
+        if w.node(one).a == W_AVAILABLE {
+            let said: Stated = w.stated(one)
+            if said.is_deprecated || said.unavailable {
+                return said
+            }
+        }
+    }
+    return null
+}
+
+// Keeps that something is used, if it may not be there.
+fn (w: mut Program)->note_use(decl: u32, node: u32, ctx: u32) {
+    if decl == 0 || ctx == 0 {
+        return
+    }
+    let here: usize = usize(w.module_of(ctx))
+    let oldest: u32 = w.modules[here].oldest
+    if oldest == 0 || w.modules[here].library {
+        return
+    }
+    if w->since(decl).version > oldest {
+        w.rules.uses->push(Use{ decl: decl, node: node, ctx: ctx })
+    }
+    if w.warns {
+        let said: ?Stated = w.stated_at(w.decl(decl).mods)
+        if said != null && said.is_deprecated && said.deprecated.version <= oldest {
+            w.rules.old->push(Use{ decl: decl, node: node, ctx: ctx })
+        }
+    }
+}
+
+fn (w: mut Program)->check_since(modules: []u32) {
+    for id in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        if (
+            d.kind == Dk.Extension
+            && d.info != 0
+            && d.node != 0
+            && modules.contains(w.files[usize(d.file)].module)
+        ) {
+            w->note_use(d.info, w.field(w.node(d.node).c, TY_SUBJECT), id)
+        }
+    }
+    for id in u32(1)..<u32(w.decls.len()) {
+        if modules.contains(w.files[usize(w.decl(id).file)].module) {
+            w->check_marked(id)
+        }
+    }
+    if w.rules.uses.len() == 0 && w.rules.old.len() == 0 {
+        return
+    }
+    var patterns = List<Region>.new()
+    let regions: List<Region> = w.regions(mut patterns)
+    let uses: List<Use> = w.rules.uses.clone()
+    for u in uses {
+        let need: Since = w->since(u.decl)
+        let at: u32 = w.node(u.node).at
+        let name: u32 = w.decl(u.decl).name
+        // What a wrapper has is used without a word, and where there is no place.
+        var there: bool = at == 0 || name == W_WRAPPED_VALUE || name == W_PROJECTED_VALUE
+        there = there || w.is_adopted(u)
+        if w.decl(u.decl).kind == Dk.Case {
+            // `case .new:` asks for no value of it to be there.
+            for r in patterns {
+                there = there || (r.from <= at && at < r.to)
+            }
+        }
+        for r in regions {
+            there = there || (r.from <= at && at < r.to && r.version >= need.version)
+        }
+        var ctx: u32 = u.ctx
+        for ctx != 0 && !there {
+            there = w.is_unavailable(ctx) || w->since(ctx).version >= need.version
+            if w.decl(ctx).kind == Dk.Extension && w.decl(ctx).info != u.decl {
+                // An extension is there when what it extends is, if it is another program's.
+                there = there || w->since(w.subject(ctx)).version >= need.version
+            }
+            ctx = w.decl(ctx).parent
+        }
+        if there || w->has_older(u.decl, need.version) {
+            continue
+        }
+        let text = "'${w->told_name(u.decl)}' is only available in ${w.system} ${need.told()} or newer"
+        w->refuse(u.node, text, How.Hard)
+    }
+    w->check_old(regions)
+}
+
+// Warns of what is deprecated, where what uses it isn't.
+fn (w: mut Program)->check_old(regions: List<Region>) {
+    let uses: List<Use> = w.rules.old.clone()
+    for u in uses {
+        let at: u32 = w.node(u.node).at
+        let said: ?Stated = w.stated_at(w.decl(u.decl).mods)
+        if at == 0 || said == null {
+            continue
+        }
+        let gone: bool = w.decl(u.decl).kind.names_type()
+        var quiet = false
+        for r in regions {
+            if r.from <= at && at < r.to {
+                quiet = quiet || r.deprecated || (r.version == NEVER_RUN && gone)
+            }
+        }
+        if quiet {
+            continue
+        }
+        var text = "'${w->told_name(u.decl)}' ${said.told_old(w.system)}"
+        if said.message != "" {
+            text->append(": ${said.message}")
+        } else if said.renamed != "" {
+            text->append(": renamed to '${said.renamed}'")
+        }
+        w->refuse(u.node, text, How.Mild)
+    }
+}
+
+// `was deprecated in iOS 17.0`, `is deprecated`
+fn (s: Stated).told_old(system: String) String {
+    if s.deprecated.parts == 0 {
+        if s.general {
+            return "is deprecated"
+        }
+        return "is deprecated in ${system}"
+    }
+    return "was deprecated in ${system} ${s.deprecated.told()}"
+}
+
+// What can't say that it is for newer systems than what is around it: what is kept in a value, and
+// what stands for something older.
+fn (w: mut Program)->check_marked(decl: u32) {
+    let d: Decl = w.decl(decl)
+    if d.mods == 0 || d.node == 0 || (d.flags & (D_SYNTHETIC | D_LOCAL)) != 0 {
+        return
+    }
+    let here: Since = w.said_since(d.mods)
+    let oldest: u32 = w.modules[usize(w.module_of(decl))].oldest
+    if here.parts == 0 || oldest == 0 || here.version <= oldest {
+        return
+    }
+    var at: u32 = d.parent
+    for at != 0 {
+        if w.is_unavailable(at) || w.said_since(w.decl(at).mods).version >= here.version {
+            return
+        }
+        if w.decl(at).kind == Dk.Extension && w->since(w.subject(at)).version >= here.version {
+            return
+        }
+        at = w.decl(at).parent
+    }
+    let mark: u32 = w.node(w.attribute_of(d.mods, W_AVAILABLE)).at
+    if d.kind == Dk.Case && w.node(d.node).b != 0 {
+        let text = "enum cases with associated values cannot be marked potentially unavailable with '@available'"
+        w->refuse_at(d.node, mark, text, How.Hard)
+    }
+    if w.holder(decl) == 0 {
+        return
+    }
+    if d.is_stored() && (d.flags & D_STATIC) == 0 {
+        let text = "stored properties cannot be marked potentially unavailable with '@available'"
+        w->refuse_at(d.node, mark, text, How.Hard)
+        return
+    }
+    let above: u32 = w->overridden_by(decl)
+    if above == 0 {
+        return
+    }
+    let there: Since = w->since(above)
+    if there.parts == 0 && w.modules[usize(w.module_of(above))].library {
+        // Since when Apple has it isn't known.
+        return
+    }
+    if there.version < here.version {
+        let text = "overriding '${w.name_of(d.name)}' must be as available as declaration it overrides"
+        w->refuse_at(d.node, w.place_of_decl(decl), text, How.Hard)
+    }
+}
+
+// Whether there is another one with the same name and labels that is older: that may be the one
+// that Swift takes here.
+fn (w: mut Program)->has_older(decl: u32, version: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Function && d.kind != Dk.Init && d.kind != Dk.Subscript {
+        return false
+    }
+    for id in u32(1)..<u32(w.decls.len()) {
+        let o: Decl = w.decl(id)
+        if (
+            id != decl
+            && o.name == d.name
+            && o.kind == d.kind
+            && w.subject(o.parent) == w.subject(d.parent)
+            && w->since(id).version < version
+            && w.labels_of(id) == w.labels_of(decl)
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+// Types may say that they conform to what isn't there yet.
+fn (w: Program).is_adopted(u: Use) bool {
+    let d: Decl = w.decl(u.ctx)
+    if w.decl(u.decl).kind != Dk.Protocol || (!d.kind.is_type() && d.kind != Dk.Extension) {
+        return false
+    }
+    if d.kind == Dk.Protocol || d.node == 0 {
+        return false
+    }
+    for one in w.p.tree.items(w.field(w.node(d.node).c, TY_INHERITS)) {
+        if w.adopts(one, u.node) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).adopts(at: u32, node: u32) bool {
+    let n: Node = w.node(at)
+    match n.kind {
+        Nk.TypeMarked => return w.adopts(n.a, node)
+        Nk.TypeAll => {
+            for one in w.p.tree.items(n.a) {
+                if w.adopts(one, node) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return at == node
+    }
+}
+
+// Where the program says that it is on a newer system
+fn (w: Program).regions(patterns: mut List<Region>) List<Region> {
+    var out = List<Region>.new()
+    for one in w.files {
+        if one.main {
+            // Its statements are in no block that ends.
+            w.add_guards(one.block, 0xFFFFFFFF, mut out)
+        }
+    }
+    for i in 0..<w.p.tree.nodes.len() {
+        let n: Node = w.p.tree.nodes[i]
+        match n.kind {
+            Nk.If => w.add_regions(n.a, n.b, n.c, mut out)
+            Nk.While => w.add_regions(n.a, n.b, 0, mut out)
+            Nk.Block => w.add_guards(u32(i), n.end, mut out)
+            Nk.Function, Nk.Init, Nk.Deinit, Nk.Subscript, Nk.Var, Nk.Struct, Nk.Class, Nk.Enum => {
+                w.add_region_of(n, mut out)
+            }
+            Nk.Actor, Nk.Protocol, Nk.Extension, Nk.TypeAlias, Nk.EnumCase, Nk.Associated => {
+                w.add_region_of(n, mut out)
+            }
+            Nk.Accessor => w.add_region_of(n, mut out)
+            Nk.CaseItem, Nk.ConditionCase => {
+                let p: Node = w.node(n.a)
+                patterns->push(Region{ from: p.at, to: p.end, version: 0, .. })
+            }
+            _ => {}
+        }
+    }
+    return out
+}
+
+// What the `guard`s of a block say of what comes after them
+fn (w: Program).add_guards(block: u32, to: u32, out: mut List<Region>) {
+    for one in w.p.tree.items(w.node(block).a) {
+        let s: Node = w.node(one)
+        if s.kind == Nk.Guard {
+            w.add_guarded(s, to, mut out)
+        }
+    }
+}
+
+// Whether something that nobody may use is around a place.
+fn (w: Program).is_in_unavailable(at: u32) bool {
+    for n in w.p.tree.nodes {
+        if (
+            n.kind == Nk.Var
+            && n.at <= at
+            && at < n.end
+            && n.b != 0
+            && w.node(n.b).kind == Nk.Mods
+            && w.has_attribute(n.b, W_UNAVAILABLE)
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).add_region_of(n: Node, out: mut List<Region>) {
+    if n.b != 0 && w.node(n.b).kind == Nk.Mods {
+        for one in w.p.tree.items(w.node(n.b).b) {
+            let name: u32 = w.node(one).a
+            if name == W_UNAVAILABLE {
+                out->push(Region{ from: n.at, to: n.end, version: NEVER_RUN, .. })
+            } else if name == W_AVAILABLE {
+                let said: Stated = w.stated(one)
+                let old: bool = said.is_deprecated
+                if said.unavailable {
+                    out->push(Region{ from: n.at, to: n.end, version: NEVER_RUN, .. })
+                } else if said.introduced.parts > 0 || old {
+                    let version: u32 = said.introduced.version
+                    out->push(Region{ from: n.at, to: n.end, version: version, deprecated: old })
+                }
+            }
+        }
+    }
+}
+
+// The version that `#available` asks for here. 0 where it names no such system: then it always
+// holds.
+fn (w: Program).asked_version(n: Node) u32 {
+    for i in 0..<(w.p.tree.count(n.a) / 2) {
+        if is_system(w.name_of(w.p.tree.item(n.a, 2 * i)), w.system) {
+            // The last part isn't kept.
+            return (w.p.tree.item(n.a, 2 * i + 1) << 8) | 255
+        }
+    }
+    return 0
+}
+
+// Whether all the systems that the program around a place is made for have a version.
+fn (w: Program).always_has(at: u32, version: u32) bool {
+    return (version & 0xFFFFFF00) <= w.modules[usize(w.module_at(at))].oldest
+}
+
+// What the conditions of an `if` say of what comes after them, and of the other way
+fn (w: Program).add_regions(list: u32, block: u32, other: u32, out: mut List<Region>) {
+    for one in w.p.tree.items(list) {
+        let n: Node = w.node(one)
+        if n.kind != Nk.Available {
+            continue
+        }
+        let version: u32 = w.asked_version(n)
+        let b: Node = w.node(block)
+        let e: Node = w.node(other)
+        let always: bool = w.always_has(n.at, version)
+        if n.b == 0 {
+            out->push(Region{ from: n.end, to: b.end, version: version, .. })
+            if other != 0 && always {
+                out->push(Region{ from: e.at, to: e.end, version: NEVER_RUN, .. })
+            }
+        } else {
+            if other != 0 {
+                out->push(Region{ from: e.at, to: e.end, version: version, .. })
+            }
+            if always {
+                out->push(Region{ from: n.end, to: b.end, version: NEVER_RUN, .. })
+            }
+        }
+    }
+}
+
+// The same of a `guard`, whose block is the other way, and what is after it until `to`
+fn (w: Program).add_guarded(s: Node, to: u32, out: mut List<Region>) {
+    for one in w.p.tree.items(s.a) {
+        let n: Node = w.node(one)
+        if n.kind != Nk.Available {
+            continue
+        }
+        let version: u32 = w.asked_version(n)
+        let b: Node = w.node(s.b)
+        let always: bool = w.always_has(n.at, version)
+        if n.b == 0 {
+            out->push(Region{ from: n.end, to: b.at, version: version, .. })
+            out->push(Region{ from: b.end, to: to, version: version, .. })
+            if always {
+                out->push(Region{ from: b.at, to: b.end, version: NEVER_RUN, .. })
+            }
+        } else {
+            out->push(Region{ from: b.at, to: b.end, version: version, .. })
+            if always {
+                out->push(Region{ from: b.end, to: to, version: NEVER_RUN, .. })
+            }
+        }
+    }
+}

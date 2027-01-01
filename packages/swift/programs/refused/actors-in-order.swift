@@ -82,3 +82,26 @@ func other(_ shows: any Shows) async { await shows.show(); _ = await shows.title
 enum Ways { @TaskLocal static var deep = 0; static func run() async { await $deep.withValue(1) { await Task.yield() } } }
 func run(on actor: isolated (any Actor)? = #isolation, _ f: () async -> Void) async { await f() }
 extension Screen { func twice() async { await run { self.show() }; await run { title = "f" } } }
+
+// Promises that are kept
+let fine = 3
+let words = ["a"]
+let first = Value()
+@MainActor var shownNow = 0
+nonisolated(unsafe) var byHand = 0
+let run: @Sendable () -> Void = {}
+let same = fine.description
+final class Fixed: Sendable { let n = 1; let value: Value? = nil; @MainActor var now = 0; static let all = [1]; static var count: Int { all.count } }
+class Lock: @unchecked Sendable { var n = 0 }
+class SubLock: Lock, @unchecked Sendable { var m = 0 }
+struct Wrapper<T> { var value: T }
+extension Wrapper: Sendable where T: Sendable {}
+struct Both<T: Sendable>: Sendable { let wrapped: Wrapper<T>; let maybe: T? }
+enum Failing: Error { case text(String), other(any Error), value(Value), both(Int, [String]) }
+struct Named: LocalizedError { var errorDescription: String? { "no" } let code: Int }
+protocol Quiet: Sendable { var n: Int { get } }
+struct Silent: Quiet { var n = 1; var made: @Sendable () -> Void = {} }
+class Older { func wait() async {}; nonisolated func stay() {}; func plain() {} }
+class Newer: Older { @MainActor override func wait() async {}; override func stay() {}; override func plain() {} }
+@MainActor class Panel { func draw() {}; nonisolated func id() -> Int { 1 } }
+final class Glass: Panel { override func draw() {}; override func id() -> Int { 2 }; weak var other: Glass?; var changes = 0 }

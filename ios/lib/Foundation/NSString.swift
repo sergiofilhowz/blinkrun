@@ -84,7 +84,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public override init() { held = "" }
     init(holding s: String) { held = s }
     public required init(string: String) { held = string }
-    public required convenience init(stringLiteral value: String) { self.init(string: value) }
+    public required convenience init(stringLiteral value: StaticString) { self.init(string: value.description) }
     public convenience init(characters: UnsafePointer<unichar>, length: Int) { self.init(string: String(utf16CodeUnits: characters, count: length)) }
     public convenience init(format: String, _ args: any CVarArg...) { self.init(string: String(format: format, arguments: args)) }
     public convenience init(format: String, arguments: CVaListPointer) { self.init(string: Formatted.text(format, [], nil, arguments)) }
@@ -273,7 +273,7 @@ open class NSMutableString: NSString, @unchecked Sendable {
     public override init() { super.init() }
     public required init(capacity: Int) { super.init() }
     public required convenience init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; self.init(string: s) }
-    public required convenience init(stringLiteral s: String) { self.init(string: s) }
+    public required convenience init(stringLiteral s: StaticString) { self.init(string: s.description) }
     open override func copy(with zone: NSZone? = nil) -> Any { NSString(holding: held) }
     open func append(_ s: String) { held += s }
     open func appendFormat(_ f: String, _ args: any CVarArg...) { held += String(format: f, arguments: args) }

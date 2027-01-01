@@ -11,7 +11,7 @@ public typealias CLHeadingComponentValue = Double
 public typealias CLBeaconMajorValue = UInt16
 public typealias CLBeaconMinorValue = UInt16
 public let kCLDistanceFilterNone: CLLocationDistance = -1, kCLHeadingFilterNone: CLLocationDegrees = -1, CLLocationDistanceMax: CLLocationDistance = .greatestFiniteMagnitude, CLTimeIntervalMax: TimeInterval = .greatestFiniteMagnitude
-public let kCLLocationAccuracyBestForNavigation: CLLocationAccuracy = -2, kCLLocationAccuracyBest: CLLocationAccuracy = -1, kCLLocationAccuracyNearestTenMeters: CLLocationAccuracy = 10, kCLLocationAccuracyHundredMeters: CLLocationAccuracy = 100, kCLLocationAccuracyKilometer: CLLocationAccuracy = 1000, kCLLocationAccuracyThreeKilometers: CLLocationAccuracy = 3000, kCLLocationAccuracyReduced: CLLocationAccuracy = .greatestFiniteMagnitude
+public let kCLLocationAccuracyBestForNavigation: CLLocationAccuracy = -2, kCLLocationAccuracyBest: CLLocationAccuracy = -1, kCLLocationAccuracyNearestTenMeters: CLLocationAccuracy = 10, kCLLocationAccuracyHundredMeters: CLLocationAccuracy = 100, kCLLocationAccuracyKilometer: CLLocationAccuracy = 1000, kCLLocationAccuracyThreeKilometers: CLLocationAccuracy = 3000, kCLLocationAccuracyReduced: CLLocationAccuracy = 6_380_000
 
 @_foreign public struct CLLocationCoordinate2D: Sendable {
     public var latitude: CLLocationDegrees, longitude: CLLocationDegrees
@@ -30,15 +30,14 @@ public func CLLocationCoordinate2DIsValid(_ c: CLLocationCoordinate2D) -> Bool {
 @_foreign public enum CLDeviceOrientation: Int32, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown }
 
 public let kCLErrorDomain = "kCLErrorDomain", kCLErrorUserInfoAlternateRegionKey = "kCLErrorUserInfoAlternateRegionKey"
-public struct CLError: Error, CustomNSError, Hashable, Sendable {
-    @_foreign("CLError") public enum Code: Int, Sendable {
+public struct CLError: _BridgedStoredNSError, @unchecked Sendable {
+    public let _nsError: NSError
+    public init(_nsError e: NSError) { _nsError = e }
+    @_foreign("CLError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = CLError;
         case locationUnknown, denied, network, headingFailure, regionMonitoringDenied, regionMonitoringFailure, regionMonitoringSetupDelayed, regionMonitoringResponseDelayed, geocodeFoundNoResult, geocodeFoundPartialResult, geocodeCanceled, deferredFailed
         case deferredNotUpdatingLocation, deferredAccuracyTooLow, deferredDistanceFiltered, deferredCanceled, rangingUnavailable, rangingFailure, promptDeclined, historicalLocationError
     }
-    public let code: Code
-    public init(_ c: Code, userInfo: [String: Any] = [:]) { code = c }
     public static var errorDomain: String { kCLErrorDomain }
-    public var errorCode: Int { code.rawValue }
     public static let locationUnknown = Code.locationUnknown, denied = Code.denied, network = Code.network, headingFailure = Code.headingFailure, regionMonitoringDenied = Code.regionMonitoringDenied, regionMonitoringFailure = Code.regionMonitoringFailure, regionMonitoringSetupDelayed = Code.regionMonitoringSetupDelayed, regionMonitoringResponseDelayed = Code.regionMonitoringResponseDelayed
     public static let geocodeFoundNoResult = Code.geocodeFoundNoResult, geocodeFoundPartialResult = Code.geocodeFoundPartialResult, geocodeCanceled = Code.geocodeCanceled, rangingUnavailable = Code.rangingUnavailable, rangingFailure = Code.rangingFailure, promptDeclined = Code.promptDeclined, historicalLocationError = Code.historicalLocationError
 }
@@ -83,7 +82,7 @@ open class CLLocation: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable 
     public func distance(from o: CLLocation) -> CLLocationDistance { Self.geodesic(coordinate, o.coordinate) }
     static func geodesic(_ p: CLLocationCoordinate2D, _ q: CLLocationCoordinate2D) -> Double {
         let a = 6_378_137.0, f = 1 / 298.257223563, b = a * (1 - f), r = Double.pi / 180
-        let u1 = atan((1 - f) * tan(p.latitude * r)), u2 = atan((1 - f) * tan(q.latitude * r)), l = (q.longitude - p.longitude) * r
+        let u1 = atan((1 - f) * tan(p.latitude * r)), u2 = atan((1 - f) * tan(q.latitude * r)), l = remainder(q.longitude - p.longitude, 360) * r
         let (s1, c1, s2, c2) = (sin(u1), cos(u1), sin(u2), cos(u2))
         var x = l, turn = 0, sinS = 0.0, cosS = 0.0, arc = 0.0, cos2A = 0.0, mid = 0.0
         while turn < 200 {
