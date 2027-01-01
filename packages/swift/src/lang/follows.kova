@@ -168,6 +168,9 @@ fn (w: mut Program)->drop_followers() {
         }
         let follows: bool = p.follows || (p.is_open() && w.has_problem_in(whole))
         let key: String = "${p.at} ${p.text}"
+        if p.inside != 0 && w.is_wrong_in(p.inside) {
+            continue
+        }
         if (follows && w.rules.wrong) || said.contains(key) {
             continue
         }
@@ -223,6 +226,18 @@ fn (w: Program).has_problem_in(whole: u32) bool {
     let n: Node = w.node(whole)
     for p in w.problems {
         if p.at >= n.at && p.at < n.end && !p.mild && !p.is_open() {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether something other than what a macro refuses is wrong in its closure, which was copied.
+fn (w: Program).is_wrong_in(closure: u32) bool {
+    let n: Node = w.node(closure)
+    for p in w.problems {
+        let at: u32 = w.copied_from(p.at)
+        if p.inside == 0 && !p.mild && !p.follows && at >= n.at && at < n.end {
             return true
         }
     }

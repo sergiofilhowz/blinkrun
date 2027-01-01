@@ -417,6 +417,9 @@ pub struct Problem {
     pub follows: bool = false,
     // It is wrong whatever the types around it are, as a name that isn't there.
     pub sure: bool = false,
+    // The closure of a macro that it was found in, by the macro: it is told if all else there is
+    // right.
+    pub inside: u32 = 0,
 }
 
 pub struct Program {
