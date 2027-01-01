@@ -6,7 +6,7 @@
 
 writes ios/lib/C/include/sqlite3.h and ios/lib/C/src/sqlite3.c.z, and into ios/lib/C/SQLITE.md what they were made of. The
 sources lose their comments, which are more than half of them; the notice, the options below, one message of ours and two
-extensions that the library of iOS has are put before and into sqlite3.c.
+extensions that the library of iOS has are put before and into sqlite3.c, and a `-wal` stays as it does there.
 
 `DELETE … LIMIT` is no option of sqlite3.c, but of the program that writes the parser in it. That is SQLite's own too, in the
 second file, and our C compiler runs it (packages/swift/kova-out/release/cc): what it writes without the option has to be what
@@ -64,6 +64,9 @@ static void storeOfCoreData(const void *page, const char *at) {
 '''
 REFUSED = 'if( memcmp(page1, zMagicHeader, 16)!=0 ){\n'
 TELLS = REFUSED + 'storeOfCoreData(page1, sqlite3PagerFilename(pBt->pPager, 0));\n'
+# On iOS who closes a database last leaves its -wal and -shm there, as `SQLITE_FCNTL_PERSIST_WAL` has it, without being asked.
+OPENED = 'pNew->ctrlFlags = (u8)ctrlFlags;\n'
+STAYS = 'pNew->ctrlFlags = (u8)ctrlFlags | UNIXFILE_PERSIST_WAL;\n'
 
 COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
 
@@ -138,9 +141,11 @@ def main():
     c, h = bare(c), bare(h)
     if c.count(REFUSED) != 1:
         sys.exit('the place where a file is refused has changed')
+    if c.count(OPENED) != 1:
+        sys.exit('the place where a file is opened has changed')
     notice = NOTICE.format(version=VERSION)
     says = [f'#define SQLITE_ENABLE_{o} 1' for o in OPTIONS] + [f'#define SQLITE_{o} {v}' for o, v in VALUES.items()] + [f'#define {o} 1' for o in HAVE]
-    c = notice + '\n'.join(says) + '\n#include <string.h>\n' + MESSAGE + c.replace(REFUSED, TELLS)
+    c = notice + '\n'.join(says) + '\n#include <string.h>\n' + MESSAGE + c.replace(REFUSED, TELLS).replace(OPENED, STAYS)
     packed = zlib.compress(c.encode('utf-8'), 9)
     with open(os.path.join(C, 'src', 'sqlite3.c.z'), 'wb') as f:
         f.write(packed)
@@ -161,7 +166,7 @@ def main():
 | SHA-256 of its `sqlite3.h` | `{hashlib.sha256(found['sqlite3.h']).hexdigest()}` |
 | SHA-256 of what is packed in `src/sqlite3.c.z` | `{hashlib.sha256(c.encode('utf-8')).hexdigest()}` |
 | Left out | The comments |
-| Put in | A notice, the options that iOS's library says it has, the parser with `LIMIT` for `DELETE` and `UPDATE`, which these options ask for, two extensions that iOS has, and a message for who opens a store of Core Data, which is none of SQLite's here |
+| Put in | A notice, the options that iOS's library says it has, the parser with `LIMIT` for `DELETE` and `UPDATE`, which these options ask for, two extensions that iOS has, what keeps a `-wal` when its database is closed, as on iOS, and a message for who opens a store of Core Data, which is none of SQLite's here |
 | Not as on iOS | The encryption that Apple put in and keeps to itself (`CODEC`, `CCCRYPT256`), `sqlite3_stmt_scanstatus`, and `sqlite3_sourceid`: Apple's is of a day before the release |
 
 `import SQLite3` in Swift and `#include <sqlite3.h>` in C bring it. It is unpacked and compiled, function by function as they are called, only for a

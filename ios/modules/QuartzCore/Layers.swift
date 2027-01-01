@@ -31,6 +31,11 @@ public func CATransform3DIsIdentity(_ t: CATransform3D) -> Bool { t == CATransfo
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let layerMinXMinYCorner = Self(rawValue: 1), layerMaxXMinYCorner = Self(rawValue: 2), layerMinXMaxYCorner = Self(rawValue: 4), layerMaxXMaxYCorner = Self(rawValue: 8)
 }
+@_foreign public struct CAEdgeAntialiasingMask: OptionSet, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let layerLeftEdge = Self(rawValue: 1), layerRightEdge = Self(rawValue: 2), layerBottomEdge = Self(rawValue: 4), layerTopEdge = Self(rawValue: 8)
+}
 
 public protocol CAAction {
     func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?)
@@ -185,7 +190,7 @@ extension CALayerDelegate {
     // MARK: Look
     open var opacity: Float = 1 { didSet { if opacity != oldValue { turned("opacity", oldValue) } } }
     open var isHidden = false { didSet { if isHidden != oldValue { turned("hidden", oldValue) } } }
-    open var masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false
+    open var masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false, edgeAntialiasingMask: CAEdgeAntialiasingMask = [.layerLeftEdge, .layerRightEdge, .layerBottomEdge, .layerTopEdge]
     /// A radius of its own for each corner, from the top left clockwise, for the system's own plates.
     @_spi(Modules) public var corners: [CGFloat]?
     open var backgroundColor: CGColor? { didSet { if backgroundColor != oldValue { turned("backgroundColor", oldValue) } } }
@@ -202,7 +207,7 @@ extension CALayerDelegate {
     open var mask: CALayer?, compositingFilter: Any?, filters: [Any]?, name: String?, style: [AnyHashable: Any]?
     open var contents: Any? { didSet { if (contents as AnyObject?) !== (oldValue as AnyObject?) { turned("contents", oldValue) } } }
     open var contentsScale: CGFloat = 1, contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1), contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1), contentsGravity = CALayerContentsGravity.resize
-    open var contentsFormat = CALayerContentsFormat.automatic, magnificationFilter = CALayerContentsFilter.linear, minificationFilter = CALayerContentsFilter.linear
+    open var contentsFormat = CALayerContentsFormat.automatic, magnificationFilter = CALayerContentsFilter.linear, minificationFilter = CALayerContentsFilter.linear, minificationFilterBias: Float = 0
     open var shouldRasterize = false, rasterizationScale: CGFloat = 1, drawsAsynchronously = false, needsDisplayOnBoundsChange = false, wantsExtendedDynamicRangeContent = false
     open weak var delegate: (any CALayerDelegate)?
 
@@ -447,6 +452,8 @@ extension CALayerDelegate {
         (opacity, isHidden, masksToBounds, backgroundColor, cornerRadius, cornerCurve, maskedCorners) = (o.opacity, o.isHidden, o.masksToBounds, o.backgroundColor, o.cornerRadius, o.cornerCurve, o.maskedCorners)
         (borderWidth, borderColor, shadowColor, shadowOpacity, shadowOffset, shadowRadius, shadowPath) = (o.borderWidth, o.borderColor, o.shadowColor, o.shadowOpacity, o.shadowOffset, o.shadowRadius, o.shadowPath)
         (contents, contentsScale, contentsRect, contentsCenter, contentsGravity) = (o.contents, o.contentsScale, o.contentsRect, o.contentsCenter, o.contentsGravity)
+        (magnificationFilter, minificationFilter, minificationFilterBias, compositingFilter) = (o.magnificationFilter, o.minificationFilter, o.minificationFilterBias, o.compositingFilter)
+        (allowsEdgeAntialiasing, edgeAntialiasingMask, shouldRasterize, rasterizationScale, isDoubleSided) = (o.allowsEdgeAntialiasing, o.edgeAntialiasingMask, o.shouldRasterize, o.rasterizationScale, o.isDoubleSided)
     }
     open func model() -> Self { self }
     open func convertTime(_ t: CFTimeInterval, from other: CALayer?) -> CFTimeInterval { clock(other?.unclock(t) ?? t) }

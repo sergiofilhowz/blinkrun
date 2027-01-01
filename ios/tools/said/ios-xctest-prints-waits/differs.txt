@@ -1,0 +1,2 @@
+HPred/testOne: whether a predicate is asked once more at the very end of the time is a matter of milliseconds
+HRaise/testAsync: an exception in an async test ends Apple's process, and the lines of the test have no end

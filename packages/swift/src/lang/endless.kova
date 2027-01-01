@@ -1,0 +1,168 @@
+// What a module says that can't be, before anything in it is used: a value that holds itself, a
+// protocol that refines itself, and statements in a file that isn't the program.
+
+pub fn (w: mut Program)->check_endless(modules: []u32) {
+    for i in 0..<w.files.len() {
+        if !w.files[i].main && modules.contains(w.files[i].module) {
+            w->check_loose(w.node(w.files[i].block).a)
+        }
+    }
+    let last: u32 = u32(w.decls.len())
+    for one in u32(1)..<last {
+        let d: Decl = w.decl(one)
+        if d.node == 0 || (d.flags & D_SYNTHETIC) != 0 {
+            continue
+        }
+        if !modules.contains(w.files[usize(d.file)].module) {
+            continue
+        }
+        match d.kind {
+            Dk.Protocol => w->trace(one)
+            Dk.Struct => {
+                w->open(one)
+                for k in 0..<w.nominal(one).fields.len() {
+                    let field: u32 = w.nominal(one).fields[k]
+                    var seen = Set<u32>.new()
+                    if w->holds_itself(w->written_type(field), one, modules, mut seen) {
+                        let text = "value type '${w.name_of(d.name)}' cannot have a stored property that recursively contains it"
+                        w->refuse_at(w.decl(field).node, w.place_of_decl(field), text, How.Hard)
+                    }
+                }
+            }
+            Dk.Enum => {
+                w->open(one)
+                var seen = Set<u32>.new()
+                if w->holds_itself_among(one, 0, 0, one, modules, mut seen) {
+                    let text = "recursive enum '${w.name_of(d.name)}' is not marked 'indirect'"
+                    w->refuse_at(d.node, w.place_of_decl(one), text, How.Hard)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// The statements at the top of a file that declares only.
+fn (w: mut Program)->check_loose(list: u32) {
+    for i in 0..<w.p.tree.count(list) {
+        let item: u32 = w.p.tree.item(list, i)
+        let said: String = w.said_loose(item)
+        if said != "" {
+            w->problem(item, "${said} are not allowed at the top level")
+        }
+    }
+}
+
+// Whether a file has statements besides what it declares.
+pub fn (w: Program).has_statements(file: usize) bool {
+    for item in w.p.tree.items(w.node(w.files[file].block).a) {
+        if w.said_loose(item) != "" {
+            return true
+        }
+    }
+    return false
+}
+
+// What something at the top of a file is where it declares nothing, or "".
+fn (w: Program).said_loose(item: u32) String {
+    match w.node(item).kind {
+        Nk.Import, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.Extension => return ""
+        Nk.TypeAlias, Nk.Function, Nk.Macro, Nk.Var, Nk.Operator, Nk.PrecedenceGroup => return ""
+        Nk.Missing, Nk.MacroUse => return ""
+        Nk.If, Nk.Guard, Nk.While, Nk.Repeat, Nk.For, Nk.Switch, Nk.Do, Nk.Defer => {
+            return "statements"
+        }
+        Nk.Return, Nk.Throw, Nk.Break, Nk.Continue, Nk.Labeled, Nk.Fallthrough, Nk.Yield => {
+            return "statements"
+        }
+        _ => return "expressions"
+    }
+}
+
+// The type of a stored property where it is written, or 0: what is found by a value can't hold
+// itself, and isn't looked for here.
+fn (w: mut Program)->written_type(field: u32) u32 {
+    let d: Decl = w.decl(field)
+    if (d.flags & (D_WEAK | D_UNOWNED)) != 0 {
+        return 0
+    }
+    let n: Node = w.node(d.node)
+    if n.kind != Nk.Bind || w.node(n.a).kind != Nk.PatternTyped {
+        return 0
+    }
+    if (d.flags & D_WRAPPED) != 0 && d.info != 0 {
+        return w->type_of(d.info)
+    }
+    return w->type_of(field)
+}
+
+// Whether a value of this type has one of type `of` in its own room.
+fn (w: mut Program)->holds_itself(type: u32, of: u32, modules: []u32, seen: mut Set<u32>) bool {
+    if type == 0 || seen.contains(type) || seen.len() > 200 {
+        return false
+    }
+    seen->add(type)
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Tuple {
+        for i in 0..<(usize(t.count) / 2) {
+            if w->holds_itself(w.types.part(type, 2 * i + 1), of, modules, mut seen) {
+                return true
+            }
+        }
+        return false
+    }
+    if t.kind != Kd.Nominal || w.decl(t.a).kind.is_class() {
+        return false
+    }
+    if t.a == of {
+        return true
+    }
+    if t.count == 0 && !modules.contains(w.module_of(t.a)) {
+        // It knows nothing of what is declared here.
+        return false
+    }
+    return w->holds_itself_among(t.a, type, w->generics_of(of), of, modules, mut seen)
+}
+
+// The same of what is in a type: `type` with its arguments, or 0 for the declaration's own.
+fn (w: mut Program)->holds_itself_among(
+    decl: u32,
+    type: u32,
+    g: u32,
+    of: u32,
+    modules: []u32,
+    seen: mut Set<u32>,
+) bool {
+    w->open(decl)
+    let inside: u32 = w->generics_of(decl)
+    for i in 0..<w.nominal(decl).fields.len() {
+        var has: u32 = w->written_type(w.nominal(decl).fields[i])
+        if has != 0 && type != 0 {
+            has = w->substitute(has, inside, type, g)
+        }
+        if w->holds_itself(has, of, modules, mut seen) {
+            return true
+        }
+    }
+    if (w.decl(decl).flags & D_INDIRECT) != 0 {
+        return false
+    }
+    for i in 0..<w.nominal(decl).cases.len() {
+        let one: u32 = w.nominal(decl).cases[i]
+        if (w.decl(one).flags & D_INDIRECT) != 0 {
+            continue
+        }
+        w->type_of(one)
+        let c: Decl = w.decl(one)
+        for k in 0..<c.count {
+            var has: u32 = w.params[usize(c.info + k)].type
+            if type != 0 {
+                has = w->substitute(has, inside, type, g)
+            }
+            if w->holds_itself(has, of, modules, mut seen) {
+                return true
+            }
+        }
+    }
+    return false
+}

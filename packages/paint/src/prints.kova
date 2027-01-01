@@ -223,7 +223,9 @@ pub fn (l: DisplayList).prints(state: State, on_ground: bool) Prints {
                     }
                 }
                 MarkKind.Picture => {
-                    d->number(state.look_of_picture(k.a, mut pictures))
+                    if k.b != A_SIGN {
+                        d->number(state.look_of_picture(k.a, mut pictures))
+                    }
                     d->rect(l.rects[usize(k.c)])
                     d->number(u64(k.b))
                 }
@@ -298,4 +300,33 @@ fn (s: State).look_of_drawing(at: u32, on_ground: bool, known: mut List<u64>) u6
         known[usize(at)] = d.h
     }
     return known[usize(at)]
+}
+
+// What is seen in a part of the page, as one number, 0 for nothing but the ground. Two lists that
+// have the same number for a part have the same px there.
+pub fn (now: Prints).of_part(part: raster::Rect) u64 {
+    var d: Digest = Digest.new(0)
+    var wide: raster::Rect = part
+    for g in now.glasses {
+        if !g.rect.intersect(part).is_empty() {
+            let reach: raster::Rect = g.rect.outset(g.room, g.room)
+            wide = raster::Rect{
+                left: math::min(wide.left, reach.left),
+                top: math::min(wide.top, reach.top),
+                right: math::max(wide.right, reach.right),
+                bottom: math::max(wide.bottom, reach.bottom),
+            }
+        }
+    }
+    for i, box in now.boxes {
+        if (
+            box.left < wide.right
+            && box.right > wide.left
+            && box.top < wide.bottom
+            && box.bottom > wide.top
+        ) {
+            d->number(now.marks[i])
+        }
+    }
+    return d.h
 }

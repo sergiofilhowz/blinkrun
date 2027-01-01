@@ -3,11 +3,15 @@
 public typealias CFString = NSString
 public typealias CFMutableString = NSMutableString
 public typealias CFData = NSData
+public typealias CFAttributedString = NSAttributedString
+public typealias CFMutableAttributedString = NSMutableAttributedString
 public typealias CFMutableData = NSMutableData
 public typealias CFDictionary = NSDictionary
 public typealias CFMutableDictionary = NSMutableDictionary
 public typealias CFArray = NSArray
 public typealias CFMutableArray = NSMutableArray
+public typealias CFSet = NSSet
+public typealias CFMutableSet = NSMutableSet
 public typealias CFURL = NSURL
 public typealias CFDate = NSDate
 public typealias CFNumber = NSNumber
@@ -45,6 +49,22 @@ public func CFErrorCopyRecoverySuggestion(_ error: CFError) -> CFString! { error
 public func CFErrorCopyDescription(_ error: CFError) -> CFString { error.localizedDescription as CFString }
 public func CFStringGetLength(_ s: CFString) -> CFIndex { s.length }
 public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
+
+public func CFDataGetLength(_ d: CFData!) -> CFIndex { d.length }
+/// Good for as long as the data is there.
+public func CFDataGetBytePtr(_ d: CFData!) -> UnsafePointer<UInt8>! { d.length == 0 ? nil : d.bytes.assumingMemoryBound(to: UInt8.self) }
+public func CFDataGetBytes(_ d: CFData!, _ range: CFRange, _ into: UnsafeMutablePointer<UInt8>!) { d.getBytes(into, range: NSRange(location: range.location, length: range.length)) }
+public func CFDataCreate(_ allocator: CFAllocator!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) -> CFData! { NSData(bytes: bytes, length: length) }
+/// One that isn't bridged to `UUID`
+public final class CFUUID: Hashable, @unchecked Sendable {
+    fileprivate let id: UUID
+    fileprivate init(_ i: UUID) { id = i }
+    public static func == (a: CFUUID, b: CFUUID) -> Bool { a.id == b.id }
+    public func hash(into h: inout Hasher) { h.combine(id) }
+}
+public func CFUUIDCreate(_: CFAllocator?) -> CFUUID! { CFUUID(UUID()) }
+public func CFUUIDCreateString(_: CFAllocator?, _ u: CFUUID!) -> CFString! { u.id.uuidString as CFString }
+public func CFUUIDCreateFromString(_: CFAllocator?, _ s: CFString!) -> CFUUID! { UUID(uuidString: s as String).map(CFUUID.init) }
 
 public func CFStringGetTypeID() -> CFTypeID { 7 }
 private func named(_ t: StringTransform) -> CFString? { t.rawValue as CFString }
@@ -89,7 +109,8 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     case is SecAccessControl: SecAccessControlGetTypeID()
     case is SecKey: SecKeyGetTypeID()
     case let k as any _CFKind: k._cfType
-    default: unready("CFGetTypeID of a \(type(of: of))")
+    // Any other object is no more than that to Core Foundation.
+    default: 1
     }
 }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
@@ -238,6 +259,25 @@ public func CFURLGetByteRangeForComponent(_ url: CFURL, _ component: CFURLCompon
 }
 // MARK: Notifications
 
+
+// MARK: Arrays, dictionaries and texts by function
+
+public func CFArrayGetCount(_ a: CFArray) -> CFIndex { a.count }
+public func CFArrayGetValueAtIndex(_ a: CFArray, _ i: CFIndex) -> UnsafeRawPointer! { UnsafeRawPointer(Unmanaged.passUnretained(a.object(at: i) as AnyObject).toOpaque()) }
+public func CFDictionaryGetCount(_ d: CFDictionary) -> CFIndex { d.count }
+public func CFDictionaryGetValue(_ d: CFDictionary, _ key: UnsafeRawPointer!) -> UnsafeRawPointer! { d.object(forKey: Unmanaged<AnyObject>.fromOpaque(key).takeUnretainedValue()).map { UnsafeRawPointer(Unmanaged.passUnretained($0 as AnyObject).toOpaque()) } }
+private func _looks(_ d: CFDictionary?) -> [NSAttributedString.Key: Any] { var out: [NSAttributedString.Key: Any] = [:]; for (k, v) in d ?? NSDictionary() { out[NSAttributedString.Key(rawValue: (k as? NSString).map { $0 as String } ?? k as! String)] = v }; return out }
+public func CFAttributedStringCreate(_ a: CFAllocator?, _ s: CFString!, _ looks: CFDictionary!) -> CFAttributedString! { NSAttributedString(string: s as String, attributes: _looks(looks)) }
+public func CFAttributedStringCreateMutable(_ a: CFAllocator?, _ most: CFIndex) -> CFMutableAttributedString! { NSMutableAttributedString() }
+public func CFAttributedStringCreateMutableCopy(_ a: CFAllocator?, _ most: CFIndex, _ s: CFAttributedString!) -> CFMutableAttributedString! { NSMutableAttributedString(attributedString: s) }
+public func CFAttributedStringGetLength(_ s: CFAttributedString!) -> CFIndex { s.length }
+public func CFAttributedStringGetString(_ s: CFAttributedString!) -> CFString! { s.string as CFString }
+public func CFAttributedStringReplaceString(_ s: CFMutableAttributedString!, _ r: CFRange, _ with: CFString!) { s.replaceCharacters(in: NSRange(location: r.location, length: r.length), with: with as String) }
+public func CFAttributedStringSetAttribute(_ s: CFMutableAttributedString!, _ r: CFRange, _ key: CFString!, _ v: CFTypeRef!) { s.addAttribute(NSAttributedString.Key(rawValue: key as String), value: v!, range: NSRange(location: r.location, length: r.length)) }
+public func CFAttributedStringSetAttributes(_ s: CFMutableAttributedString!, _ r: CFRange, _ looks: CFDictionary!, _ clears: Bool) { let range = NSRange(location: r.location, length: r.length); if clears { s.setAttributes(_looks(looks), range: range) } else { s.addAttributes(_looks(looks), range: range) } }
+public func CFAttributedStringRemoveAttribute(_ s: CFMutableAttributedString!, _ r: CFRange, _ key: CFString!) { s.removeAttribute(NSAttributedString.Key(rawValue: key as String), range: NSRange(location: r.location, length: r.length)) }
+public func CFAttributedStringBeginEditing(_ s: CFMutableAttributedString!) { s.beginEditing() }
+public func CFAttributedStringEndEditing(_ s: CFMutableAttributedString!) { s.endEditing() }
 public struct CFNotificationName: Hashable, RawRepresentable, @unchecked Sendable { public let rawValue: CFString; public init(_ s: CFString) { rawValue = s }; public init(rawValue s: CFString) { rawValue = s } }
 public enum CFNotificationSuspensionBehavior: Int, Sendable { case drop = 1, coalesce, hold, deliverImmediately }
 public typealias CFNotificationCallback = @convention(c) (CFNotificationCenter?, UnsafeMutableRawPointer?, CFNotificationName?, UnsafeRawPointer?, CFDictionary?) -> Void

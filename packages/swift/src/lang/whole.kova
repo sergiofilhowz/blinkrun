@@ -54,6 +54,7 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
             break
         }
     }
+    w->check_endless(modules)
     w->check_crossings()
     w->check_vows(modules)
     w->check_since(modules)
@@ -117,6 +118,7 @@ pub fn (w: mut Program)->check_repeats(modules: []u32) {
         }
     }
     w->check_owed(modules)
+    w->check_endless(modules)
 }
 
 // Says of a declaration that there is one like it before.

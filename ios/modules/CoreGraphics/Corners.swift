@@ -1,4 +1,4 @@
-// The system's continuous corners, as packages/ios/src/paint/corner.kova draws them too: a circle whose ends run out into the
+// The system's continuous corners, as a path has them (packages/ios/src/paint/corner.kova has those of layers too): a circle whose ends run out into the
 // sides. A corner of radius 1 is three curves, from 1.528665 along one side to the same place on the other; where a side is too
 // short for that, the bend begins later, at the least where a circle's would.
 

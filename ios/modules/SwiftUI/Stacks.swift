@@ -10,8 +10,8 @@ public struct DoubleColumnNavigationViewStyle: NavigationViewStyle { public noni
 extension NavigationViewStyle where Self == DefaultNavigationViewStyle { public nonisolated static var automatic: Self { Self() } }
 extension NavigationViewStyle where Self == StackNavigationViewStyle { public nonisolated static var stack: Self { Self() } }
 extension NavigationViewStyle where Self == ColumnNavigationViewStyle { public nonisolated static var columns: Self { Self() } }
-extension View { public nonisolated func navigationViewStyle<S: NavigationViewStyle>(_ s: S) -> some View { self } }
-extension NavigationView: Made { func made(_ n: Node) -> some View { NavigationStack { AnyView(firstOf(content)) } } }
+extension View { public nonisolated func navigationViewStyle<S: NavigationViewStyle>(_ s: S) -> some View { kept("navigationViewStyle", s is StackNavigationViewStyle) } }
+extension NavigationView: Made { func made(_ n: Node) -> some View { NavigationStack { AnyView(firstOf(content)) }.kept("oldStack", n.env.told("navigationViewStyle") == true) } }
 
 /// The first of some views that are written one after the other.
 @MainActor private func firstOf(_ v: any View) -> any View {

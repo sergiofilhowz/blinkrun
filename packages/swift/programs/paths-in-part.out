@@ -1,0 +1,13 @@
+Optional(3) [1, 2]
+3 3 Int
+[1, 2] [1, 2] Array<Int>
+[3, [1, 2]] 3|[1, 2]
+3
+nil
+Optional(1) 5 5 KeyPath<R, Optional<String>> WritableKeyPath<R, Int>
+true nil true true
+6
+6
+z
+true false false false true true false
+exit 0

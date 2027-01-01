@@ -1,0 +1,237 @@
+### HPred/testShort
+§ 2 at N
+Test Case '-[M.HPred testShort]' passed
+### HPred/testOne
+§ asked at N
+§ 2 at N
+Test Case '-[M.HPred testOne]' passed
+### HPred/testOneAndABit
+§ asked at N
+§ 1 at N
+Test Case '-[M.HPred testOneAndABit]' passed
+### HPred/testLater
+§ asked at N
+§ asked at N
+§ 1 at N
+Test Case '-[M.HPred testLater]' passed
+### HPred/testMadeBefore
+§ waits at N
+§ asked at N
+§ 1 at N
+Test Case '-[M.HPred testMadeBefore]' passed
+### HPred/testMadeBeforeSlept
+§ waits at N
+§ asked at N
+§ 1 at N
+Test Case '-[M.HPred testMadeBeforeSlept]' passed
+### HPred/testTwo
+§ asked at N
+§ asked at N
+§ asked at N
+§ 1 at N
+Test Case '-[M.HPred testTwo]' passed
+### HPred/testHandler
+§ asked at N
+§ handler 1 at N
+§ asked at N
+§ handler 2 at N
+§ 1 at N
+Test Case '-[M.HPred testHandler]' passed
+### HPred/testOfTheCase
+§ asked at N
+§ true at N
+Test Case '-[M.HPred testOfTheCase]' passed
+### HPred/testAsync
+§ asked at N
+§ 1 at N
+Test Case '-[M.HPred testAsync]' passed
+### HPred/testOffMain
+§ asked at N
+§ 1 at N
+Test Case '-[M.HPred testOffMain]' passed
+### HPred/testNever
+§ asked at N
+§ asked at N
+§ 2 at N
+Test Case '-[M.HPred testNever]' passed
+### HPred/testKVOAndRest
+§ 1 at N
+Test Case '-[M.HPred testKVOAndRest]' passed
+### HOrder/testOrders
+§ abc abc: 1 ["a", "b", "c"]
+§ order c needs a
+§ abc cab: 3 ["c", "a", "b"]
+§ order c needs b
+§ abc acb: 3 ["a", "c", "b"]
+§ order b needs a
+§ abc bac: 3 ["b", "a", "c"]
+§ late ["c"]
+§ abc ab: 2 ["a", "b"]
+§ order c needs b
+§ abc ac: 3 ["a", "c"]
+§ order b needs a
+§ abc b: 3 ["b"]
+§ inverted b
+§ abc ba: 4 ["b", "a"]
+§ abc ac: 1 ["a", "c"]
+Test Case '-[M.HOrder testOrders]' passed
+### HOrder/testWords
+Tests.swift:38: error: -[M.HOrder testWords] : Failed due to expectation fulfilled in incorrect order: requires 'a', actually fulfilled 'c'.
+Test Case '-[M.HOrder testWords]' failed
+### HOrder/testAsyncWords
+Tests.swift:39: error: -[M.HOrder testAsyncWords] : Failed due to expectation fulfilled in incorrect order: requires 'a', actually fulfilled 'b'.
+Test Case '-[M.HOrder testAsyncWords]' failed
+### HOrder/testNestedWait
+Tests.swift:42: error: -[M.HOrder testNestedWait] : Asynchronous waiter <XCTWaiter: 0x…> failed: interrupted by timeout of containing waiter <XCTWaiter: 0x…>
+§ inner over
+Tests.swift:43: error: -[M.HOrder testNestedWait] : Asynchronous wait failed: Exceeded timeout of 0.2 seconds, with unfulfilled expectations: "outer".
+Test Case '-[M.HOrder testNestedWait]' failed
+### HOrder/testNestedWaiter
+§ interrupted
+§ inner 5
+§ late ["outer"]
+§ outer 2
+Test Case '-[M.HOrder testNestedWaiter]' passed
+### HOrder/testUnwaitedThree
+Tests.swift:50: error: -[M.HOrder testUnwaitedThree] : Failed due to unwaited expectations 'a', 'b', ''.
+Test Case '-[M.HOrder testUnwaitedThree]' failed
+### HOrder/testUnwaitedButMet
+Tests.swift:51: error: -[M.HOrder testUnwaitedButMet] : Failed due to unwaited expectation 'a'.
+Test Case '-[M.HOrder testUnwaitedButMet]' failed
+### HOrder/testUnwaitedInverted
+Tests.swift:52: error: -[M.HOrder testUnwaitedInverted] : Failed due to unwaited expectation 'a'.
+Test Case '-[M.HOrder testUnwaitedInverted]' failed
+### HOrder/testEmptyList
+§ went on
+§ 1
+Test Case '-[M.HOrder testEmptyList]' passed
+### HOrder/testTimeoutZero
+Tests.swift:54: error: -[M.HOrder testTimeoutZero] : Asynchronous wait failed: Exceeded timeout of 0 seconds, with unfulfilled expectations: "a".
+Test Case '-[M.HOrder testTimeoutZero]' failed
+### HOrder/testTimeoutNegative
+Tests.swift:55: error: -[M.HOrder testTimeoutNegative] : Asynchronous wait failed: Exceeded timeout of -1 seconds, with unfulfilled expectations: "a".
+Test Case '-[M.HOrder testTimeoutNegative]' failed
+### HOrder/testSameTwiceOfAWaiter
+Tests.swift:56: error: -[M.HOrder testSameTwiceOfAWaiter] : API violation - each expectation can appear only once in the 'expectations' parameter. (NSInternalInconsistencyException)
+Test Case '-[M.HOrder testSameTwiceOfAWaiter]' failed
+### HOrder/testTwiceOfAWaiter
+Tests.swift:57: error: -[M.HOrder testTwiceOfAWaiter] : API violation - expectations can only be waited on once, `a` has already been waited on (NSInternalInconsistencyException)
+Test Case '-[M.HOrder testTwiceOfAWaiter]' failed
+### HOrder/testWaiterTwice
+§ 1 2
+Test Case '-[M.HOrder testWaiterTwice]' passed
+### HOrder/testOverInAWait
+Test Case '-[M.HOrder testOverInAWait]' passed
+### HMeasure/testStartInAuto
+Tests.swift:62: error: -[M.HMeasure testStartInAuto] : Already called -startMeasuring once this iteration. (NSInternalInconsistencyException)
+Test Case '-[M.HMeasure testStartInAuto]' failed
+### HMeasure/testStopInAuto
+Tests.swift:63: Test Case '-[M.HMeasure testStopInAuto]' measured [Time, seconds] average, performanceMetricID:com.apple.XCTPerformanceMetric_WallClockTime, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.100, maxStandardDeviation: 0.100
+Test Case '-[M.HMeasure testStopInAuto]' passed
+### HMeasure/testStopFirst
+§ in
+Tests.swift:64: error: -[M.HMeasure testStopFirst] : -startMeasuring wasn't called this iteration in manualStart mode (NSInternalInconsistencyException)
+Test Case '-[M.HMeasure testStopFirst]' failed
+### HMeasure/testStopTwice
+§ in
+§ once
+§ twice
+§ in
+§ once
+§ twice
+Tests.swift:65: Test Case '-[M.HMeasure testStopTwice]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+Test Case '-[M.HMeasure testStopTwice]' passed
+### HMeasure/testStartTwice
+§ in
+§ twice
+§ in
+§ twice
+Tests.swift:66: Test Case '-[M.HMeasure testStartTwice]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+Test Case '-[M.HMeasure testStartTwice]' passed
+### HMeasure/testZero
+§ in
+§ after
+Test Case '-[M.HMeasure testZero]' passed
+### HMeasure/testNegative
+Tests.swift:68: error: -[M.HMeasure testNegative] : Invalid parameter not satisfying: iterationCount > 0 (NSInternalInconsistencyException)
+Test Case '-[M.HMeasure testNegative]' failed
+### HMeasure/testMeasureInMeasure
+§ in
+Tests.swift:69: error: -[M.HMeasure testMeasureInMeasure] : Cannot measure, already measuring. (NSInternalInconsistencyException)
+Test Case '-[M.HMeasure testMeasureInMeasure]' failed
+### HMeasure/testOldTwice
+Tests.swift:70: Test Case '-[M.HMeasure testOldTwice]' measured [Time, seconds] average, performanceMetricID:com.apple.XCTPerformanceMetric_WallClockTime, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.100, maxStandardDeviation: 0.100
+§ once
+Tests.swift:70: error: -[M.HMeasure testOldTwice] : Can only record one set of metrics per test method. (NSInternalInconsistencyException)
+Test Case '-[M.HMeasure testOldTwice]' failed
+### HMeasure/testOldNeverBegun
+§ 1
+Tests.swift:71: error: -[M.HMeasure testOldNeverBegun] : -startMeasuring must be called during the block. (NSInternalInconsistencyException)
+Test Case '-[M.HMeasure testOldNeverBegun]' failed
+### HMeasure/testOldNone
+Tests.swift:72: error: -[M.HMeasure testOldNone] : Invalid parameter not satisfying: [metrics count] > 0 (NSInternalInconsistencyException)
+Test Case '-[M.HMeasure testOldNone]' failed
+### HMeasure/testNoMetrics
+Tests.swift:73: error: -[M.HMeasure testNoMetrics] : Invalid parameter not satisfying: metrics.count != 0 (NSInternalInconsistencyException)
+Test Case '-[M.HMeasure testNoMetrics]' failed
+### HMeasure/testSameMetricTwice
+§ in
+§ in
+Tests.swift:74: Test Case '-[M.HMeasure testSameMetricTwice]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+§ after
+Test Case '-[M.HMeasure testSameMetricTwice]' passed
+### HMeasure/testFails
+§ in
+Tests.swift:75: error: -[M.HMeasure testFails] : failed - x
+Test Case '-[M.HMeasure testFails]' failed
+### HMeasure/testStopOutside
+Tests.swift:76: error: -[M.HMeasure testStopOutside] : Cannot stop measuring. -stopMeasuring is only supported from a block passed to -measure...Block: (NSInternalInconsistencyException)
+Test Case '-[M.HMeasure testStopOutside]' failed
+### HMeasure/testUnbegunCounts
+§ 1
+§ 2
+§ 3
+§ 4
+Tests.swift:77: error: -[M.HMeasure testUnbegunCounts] : -startMeasuring wasn't called this iteration in manualStart mode (NSInternalInconsistencyException)
+Test Case '-[M.HMeasure testUnbegunCounts]' failed
+### HRaise/testRaise
+Tests.swift:80: error: -[M.HRaise testRaise] : own (NSGenericException)
+§ tearDown
+Test Case '-[M.HRaise testRaise]' failed
+### HRaise/testNoReason
+Tests.swift:81: error: -[M.HRaise testNoReason] : (null) (Mine)
+§ tearDown
+Test Case '-[M.HRaise testNoReason]' failed
+### HRaise/testArray
+Tests.swift:82: error: -[M.HRaise testArray] : *** __boundsFail: index 5 beyond bounds [0 .. 1] (NSRangeException)
+§ tearDown
+Test Case '-[M.HRaise testArray]' failed
+### HRaise/testKey
+Tests.swift:83: error: -[M.HRaise testKey] : [<NSObject 0x…> valueForUndefinedKey:]: this class is not key value coding-compliant for the key nothing. (NSUnknownKeyException)
+§ tearDown
+Test Case '-[M.HRaise testKey]' failed
+### HRaise/testInSetUp
+Tests.swift:85: error: -[M.HRaise testInSetUp] : up (NSGenericException)
+§ tearDown
+Test Case '-[M.HRaise testInSetUp]' failed
+### HRaise/testAsync
+Tests.swift:87: error: -[M.HRaise testAsync] : async (NSGenericException)
+*** Terminating app due to uncaught exception 'NSGenericException', reason: 'async'
+Test Suite 'Selected tests' started
+Test Suite 'One.xctest' started
+Test Suite 'HRaise' started
+Test Case '-[M.HRaise testMutating]' started.
+Could not cast value of type '__NSSingleObjectArrayI' (0x…) to 'NSMutableArray' (0x…).
+Test Suite 'Selected tests' started
+Test Suite 'One.xctest' started
+Test Suite 'HRaise' started
+Test Case '-[M.HRaise testInvalidArgument]' started.
+Tests.swift:89: error: -[M.HRaise testInvalidArgument] : -[__NSDictionaryM nothing]: unrecognized selector sent to instance 0x… (NSInvalidArgumentException)
+§ tearDown
+Test Case '-[M.HRaise testInvalidArgument]' failed
+Test Suite 'HRaise' failed
+	 Executed 1 test, with 1 failure (1 unexpected) in
+Test Suite 'One.xctest' failed
+	 Executed 1 test, with 1 failure (1 unexpected) in
+Test Suite 'Selected tests' failed
+	 Executed 1 test, with 1 failure (1 unexpected) in

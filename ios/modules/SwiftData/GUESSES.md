@@ -24,6 +24,7 @@ came of it. The questions are `ios-store-swiftdata` (its first 14 cases) and `io
 - The texts and codes of errors; that `save()` and a container throw errors of Core Data where `SwiftDataError` has none [errors]
 - `Schema` and its parts: the classes of attributes, options, defaults, descriptions [schema]
 - `ModelConfiguration`: the file `default.store` in Application Support, and what it says of itself [files]
+- An actor with `@ModelActor` runs on the main thread when it was made there, and else on a queue of its own [actor]
 - History: what a transaction lists, and that `deleteHistory` takes exactly those that fit [history]
 - A migration plan runs the stages from the version that the file is of; a file of no version of the plan is taken as it is [migrate]
 

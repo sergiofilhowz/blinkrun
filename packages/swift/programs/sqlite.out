@@ -42,7 +42,7 @@ error 8: attempt to write a readonly database | i2
 close 0
 close 0
 close 0
-["a.db"]
+["a.db", "a.db-shm", "a.db-wal"]
 open 0
 tRunning, tthe <cafés> were open / tWalks, t<run> to the <café> | tRunning
 i1
