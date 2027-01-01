@@ -1495,7 +1495,11 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
             if w.types.kind(p) != Kd.Nominal || w.types.kind(q) != Kd.Nominal {
                 return true
             }
-            return w.types.at(p).a == w.types.at(q).a || w->may_go(p, q, g)
+            if w.types.at(p).a == w.types.at(q).a {
+                return true
+            }
+            // `B.Type` goes to `A.Type` only where a `B` is an `A`: not to that of a `B?`.
+            return w.decl(w.types.at(q).a).kind == Dk.Class && w->may_go(p, q, g)
         }
         _ => return true
     }
@@ -1935,6 +1939,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
                 w.types.kind(held) == Kd.Any
                 && (
                     w->wants_opened(decl, place, held)
+                    || (by_type && w.opens_type(decl, place, arg.node))
                     || w->opens_freely(decl, p, place, arg.node, flags)
                 )
             ) {
@@ -2031,7 +2036,7 @@ fn (w: mut Program)->gives_later(c: Con) bool {
     for i in 0..<usize(call.count) {
         let arg: ArgInfo = w.s.args[usize(call.first) + i]
         let given: u32 = w->given_at(call, i)
-        if w.types.kind(given) != Kd.Var {
+        if w.types.kind(given) != Kd.Var && !w->is_unsure(given) {
             continue
         }
         var n: Node = w.node(arg.node)
@@ -2071,7 +2076,7 @@ fn (w: mut Program)->may_be_opened(c: Con, f: u32) bool {
     var open = false
     for i in 0..<usize(call.count) {
         let given: u32 = w->given_at(call, i)
-        open = open || (w.types.kind(given) == Kd.Var && w.info(given).kind == V_PLAIN)
+        open = open || w->is_unsure(given)
     }
     if !open || !w->fit(c.c, decl, f) {
         return false
@@ -2079,13 +2084,16 @@ fn (w: mut Program)->may_be_opened(c: Con, f: u32) bool {
     let g: u32 = w->generics_of(decl)
     for i in 0..<usize(call.count) {
         let given: u32 = w->given_at(call, i)
-        if w.types.kind(given) != Kd.Var || w.info(given).kind != V_PLAIN {
+        if !w->is_unsure(given) {
             continue
         }
         let p: usize = usize(w.s.fits[i])
         var place: u32 = w.params[usize(w.decl(decl).info) + p].type
         if w.types.kind(place) == Kd.Meta {
             place = w.types.at(place).a
+            if w.opens_type(decl, place, w.s.args[usize(call.first) + i].node) {
+                return true
+            }
         } else if w.unwrapped(place) != 0 {
             place = w.unwrapped(place)
         }
@@ -2103,6 +2111,15 @@ fn (w: mut Program)->may_be_opened(c: Con, f: u32) bool {
     return false
 }
 
+// Whether nothing is known yet of what is given, or of the type that it is: `type(of: x)`.
+fn (w: mut Program)->is_unsure(given: u32) bool {
+    var of: u32 = given
+    if w.types.kind(given) == Kd.Meta {
+        of = w->head(w.types.at(given).a)
+    }
+    return w.types.kind(of) == Kd.Var && w.info(of).kind == V_PLAIN
+}
+
 // Whether a parameter is a bare `T: P`, `given` an `any P` that isn't a `P` itself.
 fn (w: mut Program)->wants_opened(decl: u32, param: u32, given: u32) bool {
     if w.types.kind(param) != Kd.Param || w.decl(w.types.at(param).a).kind == Dk.Protocol {
@@ -2116,6 +2133,19 @@ fn (w: mut Program)->wants_opened(decl: u32, param: u32, given: u32) bool {
         }
     }
     return false
+}
+
+// Whether a function that takes a `T.Type` is made for the type in an `any P.Type`, which is no
+// `T.Type` itself. `P.self` is one, of `any P`.
+fn (w: Program).opens_type(decl: u32, param: u32, node: u32) bool {
+    var given: Node = w.node(node)
+    if given.kind == Nk.Argument {
+        given = w.node(given.b)
+    }
+    if given.kind == Nk.Member && given.b == W_SELF {
+        return false
+    }
+    return w.types.kind(param) == Kd.Param && w.decl(w.types.at(param).a).parent == decl
 }
 
 // Whether a function is made for what is in an `any` although it would take the `any` itself. In
@@ -2893,7 +2923,10 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                             out.lower = low
                         } else {
                             let whole: u32 = w->join(out.lower, low)
-                            if whole == out.lower && !w->may_go(low, whole, NO_GENERICS) {
+                            if (
+                                (whole == out.lower && !w->may_go(low, whole, NO_GENERICS))
+                                || (whole == low && !w->may_go(out.lower, whole, NO_GENERICS))
+                            ) {
                                 // `[A.self, B.self]`: only where it goes says what both are.
                                 out.torn = true
                             }
@@ -3422,8 +3455,9 @@ fn (w: mut Program)->next_step() Step {
             if b.open_below && b.upper == 0 {
                 rank += 5
             }
-            if b.torn && rank < 110 {
-                rank = 110
+            if b.torn && rank < 300 {
+                // What is between this and where it goes comes first: `[A.self] + all.map { … }`.
+                rank = 300
             }
             if !b.torn && b.is_direct() && info.kind == V_PLAIN {
                 // `f([1, 2])` or `f(all.map { … })` where `f` takes any sequence: it is a list, and

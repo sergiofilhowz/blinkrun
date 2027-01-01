@@ -185,13 +185,26 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
                 if hidden && r.m.w.modules[usize(r.m.w.module_of(f.decl))].library {
                     continue
                 }
-                let name: u32 = r.m.w.decl(f.decl).name
+                let name: u32 = r->stored_name(f.decl)
                 out->push(Part{ name: name, type: f.type, at: at + u64(f.at), decl: f.decl })
             }
         }
         _ => {}
     }
     return out
+}
+
+// What is kept for a variable has a name of its own where the variable itself is computed.
+fn (r: mut Runner)->stored_name(decl: u32) u32 {
+    let d: lang::Decl = r.m.w.decl(decl)
+    let name: String = r.m.w.name_of(d.name).clone()
+    if (d.flags & lang::D_LAZY) != 0 {
+        return r.m.w.p.atoms->intern("$__lazy_storage_$_${name}".bytes())
+    }
+    if (d.flags & (lang::D_WRAPPED | lang::D_TRACKED)) != 0 {
+        return r.m.w.p.atoms->intern("_${name}".bytes())
+    }
+    return d.name
 }
 
 // Whether a class comes from `NSObject`. What the library's own of those keep, which are written in

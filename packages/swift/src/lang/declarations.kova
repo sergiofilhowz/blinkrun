@@ -553,7 +553,6 @@ fn (p: mut Parser)->accessors() u32 {
         }
         let record: u32 = p.tree->list([name, e.bits, e.throws, body])
         out->push(p->node(Nk.Accessor, at, word, mods, record))
-        for p->take(Tk.Semi) {}
     }
     p->want(Tk.RightBrace, "`}`")
     return p.tree->list(out)
