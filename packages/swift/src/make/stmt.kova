@@ -536,6 +536,8 @@ fn (m: mut Maker)->guard(n: lang::Node) {
     let mark: u32 = m.mark()
     m->nest()
     m->conditions(n.a, other, mark)
+    // What is asked may never come back: then nothing after it is made.
+    let over: bool = m.c.ended()
     let top: u32 = m.top
     m.c->jump(on)
     m->cut(mark)
@@ -543,7 +545,9 @@ fn (m: mut Maker)->guard(n: lang::Node) {
     m->block(n.b)
     m.c->trap(code::TRAP_ENDED)
     m.top = top
-    m.c->put(on)
+    if !over {
+        m.c->put(on)
+    }
 }
 
 // ---- loops ----

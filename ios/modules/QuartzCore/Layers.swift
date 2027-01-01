@@ -61,13 +61,18 @@ extension CALayerDelegate {
     public static func ask() {
         guard pass != nil, Thread.isMainThread, !asked else { return }
         asked = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, last + 1 / 120 - CACurrentMediaTime())) { now() }
+        Frame.after(max(0, last + 1 / 120 - CACurrentMediaTime())) { now() }
     }
     static func now() {
         guard let pass, Thread.isMainThread else { return }
         (asked, last, isPassing) = (false, CACurrentMediaTime(), true)
         MainActor.assumeIsolated { pass() }
         isPassing = false
+    }
+    /// Once some time is over. The run loop says so, and not the main queue: who turns the loop from within that queue, as a test does
+    /// that waits, still sees things move.
+    public static func after(_ seconds: Double, _ body: @escaping () -> Void) {
+        RunLoop.main.add(Timer(timeInterval: max(0, seconds), repeats: false) { _ in body() }, forMode: .common)
     }
 }
 
@@ -274,7 +279,7 @@ extension CALayerDelegate {
     private func watch(_ a: CAAnimation) {
         guard !told.contains(ObjectIdentifier(a)), let wait = left(a) else { return }
         nonisolated(unsafe) let a = a
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.end(a) }
+        Frame.after(wait) { [weak self] in self?.end(a) }
     }
     private func watchAll() { for (_, a) in animations { watch(a) } }
     private func end(_ a: CAAnimation) {

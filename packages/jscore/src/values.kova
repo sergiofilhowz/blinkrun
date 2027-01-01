@@ -1,0 +1,427 @@
+import jslib::builtins
+import jsvm
+import std
+
+// Values on their way. What the program keeps of a string, a symbol, a BigInt or an object is the
+// number of a place in `Desk.held`, which the collector sees; the rest it has whole.
+
+const V_UNDEFINED: u8 = 0
+
+const V_NULL: u8 = 1
+
+const V_FALSE: u8 = 2
+
+const V_TRUE: u8 = 3
+
+const V_NUMBER: u8 = 4
+
+// From here to `V_OBJECT`: the number of a place. From the program it is always `V_HELD`.
+const V_STRING: u8 = 5
+
+const V_SYMBOL: u8 = 6
+
+const V_BIGINT: u8 = 7
+
+const V_OBJECT: u8 = 8
+
+const V_HELD: u8 = 5
+
+// What only the program sends: a text, a time in milliseconds, a list, names with their values …
+const V_TEXT: u8 = 9
+
+const V_DATE: u8 = 10
+
+const V_LIST: u8 = 11
+
+const V_RECORD: u8 = 12
+
+// … an object of its own with its class, which comes with it when this realm doesn't know it yet, …
+const V_THING: u8 = 13
+
+// … and a function with the kinds of its parameters.
+const V_FUNCTION: u8 = 14
+
+// A TypeError with a message
+const V_ERROR: u8 = 15
+
+// The global object of the context
+const V_GLOBAL: u8 = 16
+
+// What an object of the program is to the engine: a host's object of the class "realm + 1", whose
+// data is its number.
+
+fn (d: mut Desk)->keep(v: Value) u32 {
+    let free: ?u32 = d.spaces->pop()
+    if free != null {
+        d.held[usize(free)] = v
+        return free
+    }
+    d.held->push(v)
+    return u32(d.held.len() - 1)
+}
+
+fn (d: mut Desk)->let_go(place: u32) {
+    d.held[usize(place)] = jsvm::UNDEFINED
+    d.spaces->push(place)
+}
+
+// Writes a value for the program to keep.
+fn (d: mut Desk)->put(out: mut List<u8>, v: Value) {
+    if v.is_number() {
+        out->push(V_NUMBER)
+        put_real(mut out, v.as_number())
+        return
+    }
+    if v.is_boolean() {
+        if v.as_boolean() {
+            out->push(V_TRUE)
+        } else {
+            out->push(V_FALSE)
+        }
+        return
+    }
+    if v.is_null() {
+        out->push(V_NULL)
+        return
+    }
+    if v.is_string() {
+        out->push(V_STRING)
+    } else if v.is_symbol() {
+        out->push(V_SYMBOL)
+    } else if v.is_bigint() {
+        out->push(V_BIGINT)
+    } else if v.is_object() {
+        out->push(V_OBJECT)
+    } else {
+        out->push(V_UNDEFINED)
+        return
+    }
+    put_word(mut out, d->keep(v))
+}
+
+// Writes the text of a string. Half a pair of surrogates is no character to the program.
+fn put_string(out: mut List<u8>, vm: Vm, v: Value) {
+    let text: String = vm.text(v)
+    let from: usize = out.len() + 4
+    put_text(mut out, text)
+    var i: usize = from
+    for i + 2 < out.len() {
+        if out[i] == 0xED && out[i + 1] >= 0xA0 {
+            out[i] = 0xEF
+            out[i + 1] = 0xBF
+            out[i + 2] = 0xBD
+            i += 2
+        }
+        i += 1
+    }
+}
+
+// Reads a value that the program sends, and makes it.
+fn (d: mut Desk)->take(vm: mut Vm, r: mut Reader) Value {
+    match r->byte() {
+        V_NULL => return jsvm::NULL
+        V_FALSE => return Value.boolean(false)
+        V_TRUE => return Value.boolean(true)
+        V_NUMBER => return Value.number(r->real())
+        V_HELD => return d.held[usize(r->word())]
+        V_TEXT => return vm->string(r->text())
+        V_DATE => {
+            let proto: Value = vm.intrinsic(jsvm::Intrinsic.DatePrototype)
+            return builtins::date_object(mut vm, proto, r->real())
+        }
+        V_LIST => {
+            let count: u32 = r->word()
+            var items = List<Value>.new()
+            for _ in 0..<count {
+                items->push(d->take(mut vm, mut r))
+            }
+            return vm->array(items)
+        }
+        V_RECORD => {
+            let count: u32 = r->word()
+            let o: Value = vm->object()
+            for _ in 0..<count {
+                let key: Key = vm->key(r->text())
+                let v: Value = d->take(mut vm, mut r)
+                vm->define(o, key, v, jsvm::PLAIN)
+            }
+            return o
+        }
+        V_THING => return d->take_thing(mut vm, mut r)
+        V_FUNCTION => return d->take_function(mut vm, mut r)
+        V_GLOBAL => return vm.global()
+        V_ERROR => return vm->error(jsvm::ErrorKind.Type, r->text())
+        _ => return jsvm::UNDEFINED
+    }
+}
+
+// What the realm that runs knows a number of the program's by.
+fn here(vm: Vm, id: u32) u64 {
+    return (u64(vm.running_realm()) << 32) | u64(id)
+}
+
+// A function of the program: the kinds of its parameters are kept until it dies.
+fn (d: mut Desk)->take_function(vm: mut Vm, r: mut Reader) Value {
+    let id: u32 = r->word()
+    let count: usize = usize(r->byte())
+    var kinds = List<u8>.new()
+    for _ in 0..<count {
+        kinds->push(r->byte())
+    }
+    let known: ?Value = d.things.get(here(vm, id))
+    if known != null {
+        return known
+    }
+    d.kinds->put(id, own kinds)
+    let data: Value = vm->host_object(jsvm::NULL, vm.running_realm() + 1, u64(id))
+    let f: Value = vm->native_closure(N_CALL, "", 0, data)
+    d->know(vm, id, f)
+    return f
+}
+
+fn (d: mut Desk)->know(vm: Vm, id: u32, v: Value) {
+    d.things->put(here(vm, id), v)
+    d.faces->put(id, (d.faces.get(id) ?? 0) + 1)
+}
+
+// An object of the program: everybody who gives it gets the same one, as long as a script has it.
+fn (d: mut Desk)->take_thing(vm: mut Vm, r: mut Reader) Value {
+    let id: u32 = r->word()
+    let class: Value = d->take_class(mut vm, mut r)
+    let known: ?Value = d.things.get(here(vm, id))
+    if known != null {
+        return known
+    }
+    let o: Value = vm->host_object(class, vm.running_realm() + 1, u64(id))
+    d->know(vm, id, o)
+    return o
+}
+
+// The prototype of a class: its number, and where this realm doesn't know it yet, its name, the one
+// above it and what it shows to scripts.
+fn (d: mut Desk)->take_class(vm: mut Vm, r: mut Reader) Value {
+    let id: u32 = r->word()
+    if id == 0 {
+        return vm.intrinsic(jsvm::Intrinsic.ObjectPrototype)
+    }
+    if r->byte() == 0 {
+        return d.classes.get(here(vm, id)) ?? jsvm::NULL
+    }
+    let name: String = r->text()
+    let above: Value = d->take_class(mut vm, mut r)
+    let proto: Value = vm->object_with(above)
+    let tag: Value = vm->string(name)
+    vm->define(proto, Key.atom(jsvm::SYM_TO_STRING_TAG), tag, jsvm::CONFIGURABLE)
+    let maker: Value = vm->object_with(vm.intrinsic(jsvm::Intrinsic.ObjectPrototype))
+    let called: Value = vm->string("${name}Constructor")
+    vm->define(maker, Key.atom(jsvm::SYM_TO_STRING_TAG), called, jsvm::CONFIGURABLE)
+    vm->define(maker, vm->key("prototype"), proto, jsvm::FROZEN)
+    vm->define(proto, vm->key("constructor"), maker, jsvm::HIDDEN)
+    d.classes->put(here(vm, id), proto)
+    return proto
+}
+
+// ---- what a value is to the program ----
+
+const T_NOTHING: u8 = 0
+
+const T_NULL: u8 = 1
+
+// `true` is the one after it.
+const T_FALSE: u8 = 2
+
+const T_NUMBER: u8 = 4
+
+const T_TEXT: u8 = 5
+
+const T_DATE: u8 = 6
+
+const T_LIST: u8 = 7
+
+const T_RECORD: u8 = 8
+
+const T_THING: u8 = 9
+
+// A list or a record inside of itself: which one, in the order in which they began
+const T_AGAIN: u8 = 10
+
+// Whether a value has the form of the list or the record that is asked for; else what is thrown.
+enum Form implements std::Equality {
+    Any,
+    List,
+    Record,
+}
+
+struct Tree {
+    out: List<u8>,
+    seen: List<Value>,
+}
+
+// Writes what `toObject` makes of a value, whole. A property that throws isn't there.
+fn (d: mut Desk)->put_tree(vm: mut Vm, t: mut Tree, v: Value) {
+    if v.is_undefined() || v.is_symbol() || v.is_bigint() {
+        t.out->push(T_NOTHING)
+    } else if v.is_null() {
+        t.out->push(T_NULL)
+    } else if v.is_boolean() {
+        t.out->push(T_FALSE + u8(v.as_boolean()))
+    } else if v.is_number() {
+        t.out->push(T_NUMBER)
+        put_real(mut t.out, v.as_number())
+    } else if v.is_string() {
+        t.out->push(T_TEXT)
+        put_string(mut t.out, vm, v)
+    } else if d.number_of(vm, v) != 0 {
+        t.out->push(T_THING)
+        put_word(mut t.out, d.number_of(vm, v))
+    } else if builtins::is_date(vm, v) {
+        t.out->push(T_DATE)
+        put_real(mut t.out, builtins::date_value(vm, v))
+    } else if vm.is_array(v) {
+        d->put_list(mut vm, mut t, v)
+    } else {
+        d->put_record(mut vm, mut t, v)
+    }
+}
+
+// The number of the program's object or function that a value is, 0 for none.
+fn (_: Desk).number_of(vm: Vm, v: Value) u32 {
+    if vm.host_class(v) != 0 {
+        return u32.wrap(vm.host_data(v))
+    }
+    return 0
+}
+
+fn (t: mut Tree)->again(v: Value) bool {
+    for i, one in t.seen {
+        if one.bits == v.bits {
+            t.out->push(T_AGAIN)
+            put_word(mut t.out, u32(i))
+            return true
+        }
+    }
+    t.seen->push(v)
+    return false
+}
+
+fn (d: mut Desk)->put_list(vm: mut Vm, t: mut Tree, v: Value) {
+    if vm.is_stack_low() {
+        t.out->push(T_NOTHING)
+        return
+    }
+    if t->again(v) {
+        return
+    }
+    let length: f64!Thrown = builtins::length_of(mut vm, mut d, v)
+    var count: u32 = 0
+    if length.error != null {
+        vm->take_exception()
+    } else if length < 4_294_967_295 {
+        count = u32(length)
+    }
+    t.out->push(T_LIST)
+    put_word(mut t.out, count)
+    for i in 0..<count {
+        let one: Value!Thrown = vm->get(mut d, v, Key.index(i))
+        if one.error != null {
+            vm->take_exception()
+            t.out->push(T_NULL)
+        } else if one.is_undefined() {
+            t.out->push(T_NULL)
+        } else {
+            d->put_tree(mut vm, mut t, one)
+        }
+    }
+}
+
+fn (d: mut Desk)->put_record(vm: mut Vm, t: mut Tree, v: Value) {
+    if vm.is_stack_low() {
+        t.out->push(T_NOTHING)
+        return
+    }
+    if t->again(v) {
+        return
+    }
+    t.out->push(T_RECORD)
+    let at: usize = t.out.len()
+    put_word(mut t.out, 0)
+    var count: u32 = 0
+    for key in d->names_of(mut vm, v) {
+        let one: Value!Thrown = vm->get(mut d, v, key)
+        if one.error != null {
+            vm->take_exception()
+            continue
+        }
+        if one.is_undefined() {
+            continue
+        }
+        let name: Value = vm->key_value(key)
+        put_string(mut t.out, vm, name)
+        d->put_tree(mut vm, mut t, one)
+        count += 1
+    }
+    for i in 0..<4 {
+        t.out[at + i] = u8.wrap(count >> (u32(i) * 8))
+    }
+}
+
+// The names that `for (… in …)` gives.
+fn (d: mut Desk)->names_of(vm: mut Vm, v: Value) List<Key> {
+    var out = List<Key>.new()
+    var o: Value = v
+    for o.is_object() && o != vm.intrinsic(jsvm::Intrinsic.ObjectPrototype) {
+        let keys: List<Key>!Thrown = vm->own_keys(mut d, o)
+        if keys.error != null {
+            vm->take_exception()
+            break
+        }
+        for key in keys {
+            if builtins::is_symbol_key(mut vm, key) {
+                continue
+            }
+            let there: ?jsvm::Property!Thrown = vm->own_property(mut d, o, key)
+            if there.error != null {
+                vm->take_exception()
+                continue
+            }
+            if there == null || (there.attributes & jsvm::ENUMERABLE) == 0 {
+                continue
+            }
+            if o != v && out.contains(key) {
+                continue
+            }
+            out->push(key)
+        }
+        let above: Value!Thrown = vm->prototype_of(mut d, o)
+        if above.error != null {
+            vm->take_exception()
+            break
+        }
+        o = above
+    }
+    return out
+}
+
+// `toArray` and `toDictionary`: nothing of `undefined` and `null`, and an error of what else is no
+// object.
+fn (d: mut Desk)->put_form(vm: mut Vm, t: mut Tree, v: Value, form: Form) !Thrown {
+    if v.is_nullish() {
+        t.out->push(T_NOTHING)
+        return
+    }
+    if form == Form.Any || (v.is_object() && d.number_of(vm, v) != 0) {
+        d->put_tree(mut vm, mut t, v)
+        return
+    }
+    if !v.is_object() {
+        if form == Form.List {
+            return vm->throw_type("Cannot convert primitive to NSArray")
+        }
+        return vm->throw_type("Cannot convert primitive to NSDictionary")
+    }
+    if form == Form.List {
+        d->put_list(mut vm, mut t, v)
+    } else {
+        d->put_record(mut vm, mut t, v)
+    }
+}

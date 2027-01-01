@@ -2,7 +2,7 @@
 // with the same reasons in the same order.
 
 import std
-import std::stack
+import text::room
 import text::unicode
 import text::utf16
 
@@ -214,7 +214,7 @@ fn (p: mut Parser)->sequence(items: own List<u32>) u32 {
 // ---- disjunctions and terms ----------------------------------------------------
 
 fn (p: mut Parser)->disjunction() u32!Problem {
-    if stack::is_low() {
+    if room::is_low() {
         return problem("Regular expression too large")
     }
     let choice: u32 = p.choices
@@ -1182,7 +1182,7 @@ struct Operand {
 
 // After `[` or `[^`, up to and with the `]`.
 fn (p: mut Parser)->class_set(negated: bool) Members!Problem {
-    if stack::is_low() {
+    if room::is_low() {
         return problem("Regular expression too large")
     }
     if p->takes(0x5D) {

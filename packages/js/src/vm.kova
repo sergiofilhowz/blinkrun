@@ -47,6 +47,15 @@ pub struct Vm {
     pc: u32,
     code: WordArena,
     files: List<Unit>,
+    // Numbers of files that are gone, and the room that their instructions had: see realms.kova.
+    free_files: List<u32>,
+    gaps: List<Gap>,
+    // Which realm runs, and the others: none while there is only one.
+    realm: u32,
+    realms: List<Realm>,
+    // While built-ins are installed in one more realm: the number that the next native has, which
+    // is in the table already. 0 for the first realm.
+    installing: u32,
     modules: List<Module>,
     // Counts the modules that waited.
     module_order: u32,
@@ -187,6 +196,11 @@ pub fn Vm.new(config: Config) Vm {
         pc: 0,
         code: WordArena.new(CODE_ROOM),
         files: List<Unit>.new(),
+        free_files: List<u32>.new(),
+        gaps: List<Gap>.new(),
+        realm: 0,
+        realms: List<Realm>.new(),
+        installing: 0,
         modules: List<Module>.new(),
         module_order: 0,
         module_done_native: 0,

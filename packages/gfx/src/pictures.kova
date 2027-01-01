@@ -15,6 +15,15 @@ pub fn decode(bytes: []u8) ?Surface {
     return Surface{ width: picture.width, height: picture.height, pixels: own picture.pixels }
 }
 
+// The same with each side so many times shorter, each px the middle of those it stands for.
+pub fn decode_smaller(bytes: []u8, by: u32) ?Surface {
+    let picture: ?codec::Picture = codec::decode_smaller(bytes, by)
+    if picture == null {
+        return null
+    }
+    return Surface{ width: picture.width, height: picture.height, pixels: own picture.pixels }
+}
+
 pub struct Frame {
     pub surface: Surface,
     // How long it shows, in ms.
@@ -46,6 +55,11 @@ pub fn decode_frames(bytes: []u8) ?List<Frame> {
 // Fast rather than small. Without transparent px there is no channel for alpha.
 pub fn (s: Surface).encode_png() List<u8> {
     return codec::encode_png(s.width, s.height, s.pixels)
+}
+
+// The same in seven passes, from a coarse picture to the whole one.
+pub fn (s: Surface).encode_interlaced_png() List<u8> {
+    return codec::encode_interlaced_png(s.width, s.height, s.pixels)
 }
 
 // `quality` goes from 0 to 100; canvases use 92 when nobody says. Transparent px become black.

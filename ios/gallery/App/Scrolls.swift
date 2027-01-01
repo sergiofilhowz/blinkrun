@@ -52,11 +52,11 @@ struct ScrollsScreen: UIViewControllerRepresentable {
     func updateUIViewController(_ c: Own, context: Context) {}
 }
 
-#if true
 /// Rows that a swipe takes away, in cards, from edge to edge, and while they are edited.
 struct SwipeAwayScreen: View {
     let kind: Int
-    @State private var rows = Array(0..<8)
+    @State private var rows: [Int]
+    init(kind: Int) { self.kind = kind; rows = Array(0..<(kind == 2 ? 30 : 8)) }
     var body: some View {
         NavigationStack {
             Group {
@@ -74,9 +74,6 @@ struct SwipeAwayScreen: View {
         .onMove { rows.move(fromOffsets: $0, toOffset: $1) }
     }
 }
-#else
-struct SwipeAwayScreen: View { let kind: Int; var body: some View { Text("Not yet") } }
-#endif
 /// Pages and cards that a finger moves along, and what the scroll view says about it.
 struct SlidesScreen: View {
     let kind: Int

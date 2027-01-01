@@ -12,7 +12,15 @@ pub fn (w: mut Program)->module(name: u32) u32 {
     let id: u32 = u32(w.modules.len())
     w.decls->push(Decl{ kind: Dk.Module, name: name, info: id, .. })
     w.modules->push(
-        Module{ name: name, decl: decl, exports: List<u32>.new(), c: 0, main: false, stays: false },
+        Module{
+            name: name,
+            decl: decl,
+            exports: List<u32>.new(),
+            c: 0,
+            main: false,
+            stays: false,
+            six: false,
+        },
     )
     return id
 }
@@ -558,8 +566,39 @@ fn (w: Program).wraps(attribute: u32) bool {
         W_BIG_MAIN_ACTOR, W_BIG_SENDABLE, W_BIG_OBSERVATION_IGNORED, W_BIG_OBSERVATION_TRACKED => {
             return false
         }
-        _ => return !w.name_of(name).ends_with("Builder")
+        _ => return !w.builders.contains(name)
     }
+}
+
+// Notes the names of the result builders in a file, before any of the module's is read:
+// `@Make let x` says nothing of whether `Make` is one, or wraps `x`.
+pub fn (w: mut Program)->note_builders(text: String) {
+    if !text.contains("@resultBuilder") {
+        return
+    }
+    var first = true
+    for part in text.split("@resultBuilder") {
+        if first {
+            first = false
+            continue
+        }
+        // The first word with a capital, past `public` and `struct` and other attributes
+        var i: usize = 1
+        for i < part.len() && !(part[i] >= 'A' && part[i] <= 'Z' && is_space(part[i - 1])) {
+            i += 1
+        }
+        var end: usize = i
+        for end < part.len() && is_name_byte(part[end]) {
+            end += 1
+        }
+        if end > i {
+            w.builders->add(w.p.atoms->intern(part.bytes()[i..<end]))
+        }
+    }
+}
+
+fn is_space(b: u8) bool {
+    return b == ' ' || b == '\n' || b == '\t' || b == '\r'
 }
 
 fn (w: mut Program)->declare_pattern(

@@ -27,6 +27,16 @@ long __call(long n, long a, long b, long c, long d, long e, long f);
 #define CALL6(n, a, b, c, d, e, f) \
     __call(SYS_##n, (long)(a), (long)(b), (long)(c), (long)(d), (long)(e), (long)(f))
 
+// Which stack this is, by a number that is used again (0) and by one that isn't (1)
+long __native_current(long which);
+// What is done with stacks: one parks itself until it is woken; a time is one of `__native_time`, and
+// 0 stands for none. A new one calls its first word with the second; its number that isn't used again
+// comes back.
+enum { NATIVE_PARK, NATIVE_WAKE, NATIVE_WAKE_AT, NATIVE_NEW, NATIVE_END };
+long __native_stack(long what, long stack, unsigned long value);
+// `CLOCK_MONOTONIC`, in nanoseconds
+unsigned long __native_time(void);
+
 // The text of a number of `errno`, or 0
 const char *__error_text(int code);
 // Writes everything that waits to be written.

@@ -108,7 +108,6 @@ public struct GeometryProxy: Sendable {
     }
     /// The parts of a screen that folds.
     public struct ReservedRegion: Sendable { public enum Kind: Sendable { case division, occlusion }; public struct Options: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let includeInactive = Self(rawValue: 1) }; public let frame: CGRect, kind: Kind }
-    public enum LayoutDirectionBehavior: Sendable { case fixed, mirrors }
     public func reservedRegions(kind: ReservedRegion.Kind, options: ReservedRegion.Options = [], layoutDirectionBehavior: LayoutDirectionBehavior = .mirrors) -> [ReservedRegion] { [] }
 }
 public struct GeometryReader<Content: View>: Basic { public var content: (GeometryProxy) -> Content; public nonisolated init(@ViewBuilder content: @escaping (GeometryProxy) -> Content) { self.content = content } }

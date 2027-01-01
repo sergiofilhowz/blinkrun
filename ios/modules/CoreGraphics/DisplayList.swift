@@ -219,11 +219,26 @@ public final class DisplayList: @unchecked Sendable {
         words[second - 1] = UInt32(words.count - second)
     }
 
+    /// A glyph of a shaped text: the byte where its cluster starts, how far the pen goes on after it, and how far from the pen it is, y up.
+    public struct Shaped { public var glyph: CGGlyph, byte: Int, advance: CGFloat, x: CGFloat, y: CGFloat }
+    /// The glyphs that a text gets in a font that has a file, left to right, with these features besides the usual ones.
+    public static func shape(_ font: any ListFont, size: CGFloat, _ features: [(tag: UInt32, value: UInt32)], _ text: String) -> [Shaped] {
+        let id = introduced(font)
+        var problem = "", ask = Painter.four(id) + Painter.four(Float(size).bitPattern) + Painter.four(UInt32(features.count))
+        for f in features { ask += Painter.four(f.tag) + Painter.four(f.value) }
+        guard let a = Painter.ask(.shape, ask + Array(text.utf8), problem: &problem) else { unready("the glyphs of a text: \(problem)") }
+        func number(_ at: Int) -> CGFloat { CGFloat(Float(bitPattern: Painter.number(a, at))) }
+        return stride(from: 0, to: a.count, by: 20).map { Shaped(glyph: CGGlyph(truncatingIfNeeded: Painter.number(a, $0)), byte: Int(Painter.number(a, $0 + 4)), advance: number($0 + 8), x: number($0 + 12), y: number($0 + 16)) }
+    }
+    /// The number of a font that the painter knows: it gets to know them with lists.
+    private static func introduced(_ font: any ListFont) -> UInt32 {
+        let list = DisplayList(), id = list.number(font)
+        if !Painter.knows(id) { _ = list.image(width: 1, height: 1, scale: 1) }
+        return id
+    }
     /// The shapes of glyphs of a font that has a file, y up.
     public static func outlines(_ font: any ListFont, size: CGFloat, _ glyphs: [CGGlyph]) -> [CGPath] {
-        let list = DisplayList(), id = list.number(font)
-        // The painter gets to know fonts with lists.
-        _ = list.image(width: 1, height: 1, scale: 1)
+        let id = introduced(font)
         var problem = ""
         let ask = Painter.four(id) + Painter.four(Float(size).bitPattern) + glyphs.flatMap { Painter.four(UInt32($0)) }
         guard let a = Painter.ask(.outlines, ask, problem: &problem) else { unready("the shapes of glyphs: \(problem)") }

@@ -1,0 +1,49 @@
+import c
+import jsvm
+import std::ptr
+
+// The engine runs on stacks of its own. A script may call a function of the program, and that one
+// the engine again, for the same realm, and so on: who runs the program waits for an answer to each
+// request and can't be called from inside of one. So a script that calls a function of the program
+// leaves its stack as it is, and the request is answered with "call this"; when the program comes
+// back with what the function gave, it goes on there. There is one thread, and whoever runs is the
+// only one that runs.
+
+// Pages take no memory before they are written.
+const STACK_BYTES: u64 = 8 << 20
+
+const GUARD: u64 = 4096
+
+struct Fiber {
+    at: u64,
+    // Where it stands while another runs
+    pointer: u64,
+}
+
+#c(never_blocks)
+fn (all: mut All)->new_fiber() ?Fiber {
+    let at: u64 = c::jc_stack(STACK_BYTES)
+    if at == 0 {
+        return null
+    }
+    return Fiber{ at: at, pointer: c::jc_lay_out(at + STACK_BYTES, run_engine, mut all) }
+}
+
+// Goes from where this runs to where `to` stands, and is back when somebody goes to `from`. What is
+// behind `vm` and `desk` may have changed by then.
+#c(never_blocks)
+fn go(from: mut u64, to: u64, vm: mut jsvm::Vm) {
+    c::jc_go(ptr::of(from), to, touch, mut vm)
+}
+
+#c(never_blocks)
+fn now() f64 {
+    return c::jc_now()
+}
+
+#c(never_blocks)
+fn random() u64 {
+    return c::jc_random()
+}
+
+c fn touch(_: mut jsvm::Vm) {}

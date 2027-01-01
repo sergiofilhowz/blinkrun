@@ -8,9 +8,11 @@ import CoreGraphics
         public var count: Int, font: CTFont, kern: CGFloat = 0, lift: CGFloat = 0, room: CGRect?
         public init(count: Int, font: CTFont, kern: CGFloat = 0, lift: CGFloat = 0, room: CGRect? = nil) { (self.count, self.font, self.kern, self.lift, self.room) = (count, font, kern, lift, room) }
     }
-    public struct Line { public var range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat; public var baseline: CGFloat { top + height - descent } }
+    public struct Line { public var range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat; public var baseline: CGFloat { top + height - below } }
+    /// How high a text says that its lines are, whatever its fonts do: so many points, or so many times the size of the letters and so much more.
+    public enum Pitch { case exact(CGFloat), sizes(CGFloat, more: CGFloat) }
     public struct Way {
-        public var width = CGFloat.infinity, lines = 0, spacing: CGFloat = 0, multiple: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, before: CGFloat = 0, after: CGFloat = 0, byLetter = false, alignment = NSTextAlignment.natural
+        public var width = CGFloat.infinity, lines = 0, spacing: CGFloat = 0, multiple: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, before: CGFloat = 0, after: CGFloat = 0, byLetter = false, alignment = NSTextAlignment.natural, pitch: Pitch?
         public init() {}
         public init(_ p: NSParagraphStyle?) {
             guard let p else { return }
@@ -29,22 +31,27 @@ import CoreGraphics
         advances = Self.advances(units, runs)
         if let hidden { for i in units.indices where hidden[i] { advances[i] = 0 } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
-        var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat)] = [], end = 0
-        for r in runs { end += r.count; fonts.append((end, max(r.font.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(r.font.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), r.font.leadingOfFile)) }
+        var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, size: CGFloat)] = [], end = 0
+        for r in runs { end += r.count; fonts.append((end, max(r.font.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(r.font.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), r.font.leadingOfFile, r.font.size)) }
         var at = 0, top: CGFloat = 0, gap: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true
         func close(_ from: Int, _ to: Int, _ width: CGFloat, _ indent: CGFloat, last: Bool) {
             var blank = to, more = width
             if !last { while blank > from, units[blank - 1] == 0x20 { blank -= 1; more += advances[blank] } }
             wide = max(wide, min(way.width, indent + more))
             while run < fonts.count - 1, fonts[run].end <= from { run += 1 }
-            var (up, down, lead): (CGFloat, CGFloat, CGFloat) = (0, 0, 0), i = run
-            while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); if fonts[i].end >= to { break }; i += 1 }
-            var h = up + down
+            var (up, down, lead, size): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0), i = run
+            while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); size = max(size, fonts[i].size); if fonts[i].end >= to { break }; i += 1 }
+            var h = up + down, below = down
             if way.multiple > 0 { h *= way.multiple }
             if way.least > 0 { h = max(h, way.least) }
             if way.most > 0 { h = min(h, way.most) }
+            // The letters stand as far from the top as they would, and what is under them gets smaller or larger.
+            if let pitch = way.pitch {
+                switch pitch { case .exact(let p): h = p; case .sizes(let k, let more): h = k * size + more }
+                (below, lead) = (h - up, 0)
+            }
             if fresh, from > 0 { top += way.before }
-            lines.append(Line(range: from..<to, x: indent, top: top, height: h, ascent: up, descent: down, width: width))
+            lines.append(Line(range: from..<to, x: indent, top: top, height: h, ascent: up, descent: down, width: width, below: below))
             // What a paragraph says is between its lines takes the place of what the font does.
             gap = max(lead, way.spacing) + (last ? way.after : 0)
             top += h + gap
@@ -115,30 +122,38 @@ import CoreGraphics
     }
     private static func isLetter(_ c: UInt16) -> Bool { (0x41...0x5A).contains(c) || (0x61...0x7A).contains(c) || c > 0xBF }
 
-    static func advances(_ units: [UInt16], _ runs: [Run]) -> [CGFloat] {
-        var out = [CGFloat](repeating: 0, count: units.count), at = 0, joined = false, flag = false
+    static func advances(_ given: [UInt16], _ runs: [Run]) -> [CGFloat] {
+        var units = given, out = [CGFloat](repeating: 0, count: units.count), at = 0, after = false, flag = false
         for run in runs {
             let end = min(units.count, at + run.count), kerned = run.room == nil
+            if kerned { units = run.font.composed(units, at..<end) }
+            let joined = run.room == nil ? run.font.joined(units[at..<end], spaced: run.kern != 0) : []
             var last: Int?
             while at < end {
                 let c = units[at]
                 if let room = run.room { out[at] = room.width; at += 1; continue }
+                if c == CTFont.taken { at += 1; continue }
                 if c & 0xFC00 == 0xD800, at + 1 < units.count, units[at + 1] & 0xFC00 == 0xDC00 {
                     let letter = 0x10000 + (UInt32(c & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)), pair = (0x1F1E6...0x1F1FF).contains(letter)
-                    out[at] = joined || pair && flag ? 0 : run.font.advance(letter) + run.kern
-                    flag = pair && !flag; joined = false; at += 2; last = nil
+                    out[at] = after || pair && flag ? 0 : run.font.advance(letter) + run.kern
+                    flag = pair && !flag; after = false; at += 2; last = nil
                     continue
                 }
                 let w = run.font.advance(UInt32(c))
-                out[at] = joined ? 0 : w == 0 ? 0 : w + run.kern
+                out[at] = after ? 0 : w == 0 ? 0 : w + run.kern
                 if kerned, let last { out[last] += run.font.kern(UInt32(units[last]), UInt32(c)) }
                 last = at
-                joined = c == 0x200D; flag = false; at += 1
+                after = c == 0x200D; flag = false; at += 1
             }
+            for j in joined { for (i, w) in zip(j.range, j.advances) { out[i] = w == 0 ? 0 : w + run.kern } }
         }
         return out
     }
 }
+
+/// How high SwiftUI says that lines are, among what letters say of themselves.
+@_spi(Modules) public final class HeldPitch: @unchecked Sendable { let pitch: TextLines.Pitch; public init(_ p: TextLines.Pitch) { pitch = p } }
+extension NSAttributedString.Key { @_spi(Modules) public static let pitch = NSAttributedString.Key("BlinkrunPitch") }
 
 extension NSAttributedString {
     /// Its lines, for who only wants to know how large they are: where each letter is isn't kept, and of a long text no more is measured than
@@ -160,11 +175,12 @@ extension NSAttributedString {
             var r = NSRange()
             let a = attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
             let room = (a[.attachment] as? NSTextAttachment).map { $0.attachmentBounds(for: nil, proposedLineFragment: CGRect(x: 0, y: 0, width: width.isFinite ? width : 1e7, height: 0), glyphPosition: .zero, characterIndex: at) }
-            runs.append(.init(count: end - at, font: a[.font] as? CTFont ?? usual, kern: CGFloat(number(a[.kern]) ?? 0), lift: CGFloat(number(a[.baselineOffset]) ?? 0), room: room))
+            runs.append(.init(count: end - at, font: a[.font] as? CTFont ?? usual, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: CGFloat(number(a[.baselineOffset]) ?? 0), room: room))
             at = end
         }
         if runs.isEmpty { runs = [.init(count: 0, font: usual)] }
         (way.width, way.lines) = (width, atMost)
+        way.pitch = units.isEmpty ? nil : (attribute(.pitch, at: 0, effectiveRange: nil) as? HeldPitch)?.pitch
         return TextLines(units, runs, way, hidden: hidden)
     }
 }

@@ -211,6 +211,13 @@ pub fn system(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) u64 {
 
 // ---- a program that goes wrong ----
 
+// Has the code between two addresses ask whose turn it is, every two milliseconds that it works:
+// see `c.h`.
+#c(never_blocks)
+pub fn take_turns(from: u64, to: u64, ask: u64) {
+    c::sw_take_turns(from, to, ask)
+}
+
 // Has what stops a program noted in the eight words at an address: see `c.h`.
 #c(never_blocks)
 pub fn watch(words: u64) {

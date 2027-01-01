@@ -184,7 +184,7 @@ extension _ShapeView: Painted {
     func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
         let r = pen.snap(r)
         (under?.own as? any Painted)?.paint(r, e, pen)
-        let s = Outline.path((pen.node?.now(1, shape) ?? shape).path(in: r).cgPath), d = pen.dye(style, e)
+        let s = Outline.path((pen.node?.now(1, shape) ?? shape).lies(in: r, e.layoutDirection).cgPath), d = pen.dye(style, e)
         if let line = line.map({ pen.node?.now(2, $0) ?? $0 }) { pen.stroke(s, in: r, d, line, smooth: fill.isAntialiased) } else { pen.fill(s, in: r, d, e, rule: fill.isEOFilled ? .evenOdd : .winding, smooth: fill.isAntialiased) }
     }
 }
@@ -223,6 +223,8 @@ extension Box {
         case let b as Filling_: b.all.first?.write(pen)
         case let b as HostedBox: b.lent(pen) { b.view.layer.write(into: $0.list, scale: $0.scale) }
         case let b as ScrollNode.ScrollBox:
+            // Its ground goes on under the edges of the screen, on its way too.
+            if b.going != nil, !b.spot.contains(b.view.frame), let c = b.view.backgroundColor { pen.one { $0.list.fill(.rect(b.view.frame), .color(c.resolvedColor(with: env.traits).cgColor)) } }
             b.lent(pen) { b.view.layer.write(into: $0.list, scale: $0.scale) }
             b.fades(pen)
         case let b as TextBox: pen.one { b.paint($0) }
@@ -287,7 +289,7 @@ extension Marked {
             if name == "overlay" { own.write(pen) }
             let r = pen.snap(v[1] is Edge.Set ? reachWide : frame), d = e.dye(s)
             pen.one { pen in
-                if let shape = v[1] as? any Shape { let f = v[2] as? FillStyle ?? FillStyle(); pen.fill(.path(shape.path(in: r).cgPath), in: r, d, e, rule: f.isEOFilled ? .evenOdd : .winding, smooth: f.isAntialiased) } else { pen.fill(.rect(r), in: r, d, e) }
+                if let shape = v[1] as? any Shape { let f = v[2] as? FillStyle ?? FillStyle(); pen.fill(.path(shape.lies(in: r, e.layoutDirection).cgPath), in: r, d, e, rule: f.isEOFilled ? .evenOdd : .winding, smooth: f.isAntialiased) } else { pen.fill(.rect(r), in: r, d, e) }
             }
             if name == "background" { own.write(pen) }
         case "border":
@@ -297,7 +299,7 @@ extension Marked {
         case "cornerRadius", "clipShape", "clipped":
             let r = pen.snap(frame), f = name == "clipShape" ? v[1] as? FillStyle ?? FillStyle() : FillStyle()
             list.save()
-            list.clip(name == "clipped" ? .rect(r) : name == "cornerRadius" ? .rounded(r, number(0)) : .path((v[0] as! any Shape).path(in: r).cgPath), f.isEOFilled ? .evenOdd : .winding)
+            list.clip(name == "clipped" ? .rect(r) : name == "cornerRadius" ? .rounded(r, number(0)) : .path((v[0] as! any Shape).lies(in: r, e.layoutDirection).cgPath), f.isEOFilled ? .evenOdd : .winding)
             own.write(pen)
             list.restore()
         case "shadow": change(.shadow(CGSize(width: number(2), height: number(3)), number(1), (v[0] as! Color).resolve(in: e).cgColor))

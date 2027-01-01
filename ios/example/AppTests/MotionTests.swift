@@ -29,6 +29,18 @@ import XCTest
         return Asks.all.isEmpty ? [] : [2, 4, 8, 12, 18].map { Asks.all[$0] }
     }
     private func alike(_ a: [Double], _ b: [Double], _ line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 1e-5, line: line) } }
+    func testALayerGetsACopyOfAnAnimation() throws {
+        let one = CAKeyframeAnimation(keyPath: "opacity"), l = CALayer()
+        (one.values, one.keyTimes, one.duration) = ([0, 1, 0], [0, 0.25, 1], 2)
+        let two = try XCTUnwrap(one.copy() as? CAKeyframeAnimation)
+        l.add(one, forKey: "fade")
+        (one.duration, one.values) = (5, [1])
+        for a in [two, try XCTUnwrap(l.animation(forKey: "fade") as? CAKeyframeAnimation)] {
+            XCTAssertEqual(a.duration, 2)
+            XCTAssertEqual(a.keyTimes, [0, 0.25, 1])
+            XCTAssertEqual(a.values?.count, 3)
+        }
+    }
     func testSpringsGoInTheStepsOfApples() {
         alike(along(.default), [0.12770, 0.37076, 0.72128, 0.89004, 0.97423])
         alike(along(.bouncy), [0.14048, 0.43869, 0.88047, 1.03138, 1.02431])

@@ -25,12 +25,12 @@ open class Thread: NSObject, @unchecked Sendable {
     open func start() {
         precondition(!begun, "*** -[NSThread start]: attempt to start the thread again")
         begun = true
-        _ = _spawn { [self] in
+        _ = _spawn({ [self] in
             serial = _stackSerial()
             Thread.running[serial] = self
             if !isCancelled { main() }
             Thread.end(self)
-        }
+        }, room: stackSize)
     }
     private static func end(_ t: Thread) {
         t.ended = true

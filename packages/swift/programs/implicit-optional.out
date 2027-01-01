@@ -1,3 +1,3 @@
 Optional(main.Light.green) Optional(main.Light.red) Optional(main.Light.green) nil Optional(Optional(main.Light.red)) nil Optional(main.Light.green) nil nil [Optional(main.Light.green), nil, nil, Optional(main.Light.red), Optional(main.Light.red)] Optional(Optional(main.Light.green)) [Optional(main.Light.red), Optional(main.Light.green), nil, Optional(main.Light.red)] green red nil other
 true true green
-saida=0
+exit 0

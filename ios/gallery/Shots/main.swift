@@ -7,7 +7,7 @@ import SwiftUI
 // The gallery's screens as pictures: `Shots FOLDER [dark] [NAME ...]` writes FOLDER/NAME.png for each, and says how long it took.
 // `NAME:step,step` does something first: a step is the label of what a finger taps, `hold=label` a long press, `press=label` a finger that
 // is still down in the picture, `twice=label` two taps, `left=label` and `right=label` a swipe, and `XxY` instead of a label is a place, and `wait` nothing
-// for a moment; `flick=AxBxCxDxSPEED` and `pull=AxBxCxDxSPEED` go from A, B to C, D, `carry=` after a long press, and `drop` lets go. `film=SECONDS` as the last makes many, one after the other. With `NAME~more:…` the picture is called NAMEmore. A space in a label is written as `_`.
+// for a moment; `flick=AxBxCxDxSPEED` and `pull=AxBxCxDxSPEED` go from A, B to C, D, `carry=` after a long press, and `drop` lets go; `type=` taps keys, the last RETURN say. `film=SECONDS` as the last makes many, one after the other. With `NAME~more:…` the picture is called NAMEmore. A space in a label is written as `_`.
 
 @MainActor func wait(_ s: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
 /// All that lie on the screen, the keyboard over the others.
@@ -46,6 +46,20 @@ import SwiftUI
         f.up()
         return nil
     }
+    // On the keys, one after the other; RETURN is the one that ends a line.
+    if kind == "type" {
+        func key(_ names: [String]) -> Bool {
+            guard let keys = Keyboard.window, let name = names.first(where: { place(of: $0, in: keys) != nil }), let at = place(of: name, in: keys) else { return false }
+            let f = Finger(at, in: keys)
+            f.down(); f.up(); wait(0.05)
+            return true
+        }
+        for c in what.replacingOccurrences(of: "RETURN", with: "\n") {
+            let names = c == " " ? ["space"] : c == "\n" ? ["return", "Search", "Go", "Done", "Send", "Next"] : [String(c), c.uppercased(), c.lowercased()]
+            if !key(names), !(key(["numbers", "letters"]) && key(names)) { print("no key is called \(c)") }
+        }
+        return nil
+    }
     guard let at else { print("nothing is called \(what)"); return nil }
     let on = windows(window).last { !$0.isHidden && $0.hitTest($0.convert(at, from: nil), with: nil) != nil } ?? window
     let f = Finger(at, in: on)
@@ -71,7 +85,7 @@ import SwiftUI
 
     for one in wanted.isEmpty ? Screens.all.map(\.name) : Array(wanted) {
         let parts = one.split(separator: ":", maxSplits: 1).map(String.init), name = parts[0].split(separator: "~").map(String.init)
-        guard Screens.all.contains(where: { $0.name == name[0] }) || name[0] == "motions" || name[0].hasPrefix("top") else { continue }
+        guard Screens.all.contains(where: { $0.name == name[0] }) || name[0] == "motions" || name[0].hasPrefix("top") || name[0].hasPrefix("searches") else { continue }
         let began = Date(), window = UIWindow(frame: UIScreen.main.bounds)
         window.backgroundColor = .systemBackground
         window.rootViewController = UIHostingController(rootView: Gallery(name: name[0]))

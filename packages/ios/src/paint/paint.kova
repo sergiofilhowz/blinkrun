@@ -68,7 +68,7 @@ pub fn (e: mut Easel)->paint_on(
     let height: u32 = r->word()
     let scale: f32 = r->number()
     let flags: u32 = r->word()
-    if width > LARGEST_SIDE || height > LARGEST_SIDE {
+    if width > LARGEST_SIDE || height > LARGEST_SIDE || u64(width) * u64(height) > MOST_PX {
         return ListError.TooLarge{ width: width, height: height }
     }
     let fresh: bool = ground == null
@@ -267,11 +267,10 @@ fn (h: mut Hand)->begin_turned(r: mut Reader) {
     if r.bad {
         return
     }
-    let largest: f32 = f32(LARGEST_SIDE) / 4.0
     var scale: f32 = math::max(gfx::mean_scale(h.painter.matrix()), 0.01)
     let side: f32 = math::max(bounds.right - bounds.left, bounds.bottom - bounds.top)
-    if side * scale > largest {
-        scale = largest / side
+    if side * scale > LARGEST_TURNED {
+        scale = LARGEST_TURNED / side
     }
     let width: u32 = math::max(u32(math::ceil((bounds.right - bounds.left) * scale)), 1)
     let height: u32 = math::max(u32(math::ceil((bounds.bottom - bounds.top) * scale)), 1)

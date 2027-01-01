@@ -1,0 +1,55 @@
+// What goes between a program and the engine is bytes: numbers from the lowest one on, and texts
+// with how long they are before them. Both sides are ours, so what is read is what was written.
+
+struct Reader {
+    bytes: List<u8>,
+    at: usize,
+}
+
+fn (r: mut Reader)->byte() u8 {
+    r.at += 1
+    return r.bytes[r.at - 1]
+}
+
+fn (r: mut Reader)->word() u32 {
+    let b: []u8 = r.bytes[r.at..<(r.at + 4)]
+    let out: u32 = u32(b[0]) | (u32(b[1]) << 8) | (u32(b[2]) << 16) | (u32(b[3]) << 24)
+    r.at += 4
+    return out
+}
+
+fn (r: mut Reader)->long() u64 {
+    let low: u32 = r->word()
+    return u64(low) | (u64(r->word()) << 32)
+}
+
+fn (r: mut Reader)->real() f64 {
+    return f64.from_bits(r->long())
+}
+
+fn (r: mut Reader)->text() String {
+    let n: usize = usize(r->word())
+    r.at += n
+    return String.from(r.bytes[(r.at - n)..<r.at].clone())
+}
+
+fn put_word(out: mut List<u8>, x: u32) {
+    out->push(u8.wrap(x))
+    out->push(u8.wrap(x >> 8))
+    out->push(u8.wrap(x >> 16))
+    out->push(u8.wrap(x >> 24))
+}
+
+fn put_long(out: mut List<u8>, x: u64) {
+    put_word(mut out, u32.wrap(x))
+    put_word(mut out, u32(x >> 32))
+}
+
+fn put_real(out: mut List<u8>, x: f64) {
+    put_long(mut out, f64.to_bits(x))
+}
+
+fn put_text(out: mut List<u8>, text: String) {
+    put_word(mut out, u32(text.len()))
+    out->append(text.bytes())
+}
