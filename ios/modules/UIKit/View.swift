@@ -490,7 +490,7 @@ import CoreGraphics
     open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { if oldValue != overrideUserInterfaceStyle { traitsMayHaveChanged() } } }
     open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.traitsMayHaveChanged() }
     open var traitCollection: UITraitCollection {
-        let from = controller?.givenTraits ?? superview?.traitCollection ?? (self as? UIWindow)?.windowScene?.traitCollection ?? UIScreen.main.traitCollection
+        let from = controller?.givenTraits ?? (superview ?? madeFor)?.traitCollection ?? (self as? UIWindow)?.windowScene?.traitCollection ?? UIScreen.main.traitCollection
         let own = traitOverrides as! TraitChanges, limits = rare?.least != nil || rare?.most != nil
         guard overrideUserInterfaceStyle != .unspecified || !own.all.isEmpty || surroundings != nil || limits else { return from }
         return from.modifyingTraits { t in
@@ -500,6 +500,10 @@ import CoreGraphics
             if limits { let s = t.preferredContentSizeCategory; if let least = rare?.least, s < least { t.preferredContentSizeCategory = least } else if let most = rare?.most, most < s { t.preferredContentSizeCategory = most } }
         }
     }
+    /// What a row is made for, and is as, before it is in it
+    var madeFor: UIView? { nil }
+    /// A row of something takes what that is like as it is made, and so its size for that.
+    final func settle() { if superview == nil, let madeFor, lastTraits !== madeFor.traitCollection { traitsMayHaveChanged() } }
     /// What few views have: ViewMore.swift
     final var rare: Rare?
     /// Where it is in SwiftUI's tree other colours may hold, or words may go the other way, than in the view it is in.
@@ -651,6 +655,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
+    /// All of what it shows, with what of a symbol is over and under the letters
+    var whole: CGSize { shown?.size ?? .zero }
     /// It is lined up by what its picture is lined up by: a symbol's badge and what of it is over or under the capitals of its line stay out of that.
     open override var alignmentRectInsets: UIEdgeInsets { shown?.alignmentRectInsets ?? .zero }
     open override var intrinsicContentSize: CGSize { (shown ?? animationImages?.first).map { i in let s = i.size, e = i.alignmentRectInsets; return CGSize(width: s.width - e.left - e.right, height: s.height - e.top - e.bottom) } ?? super.intrinsicContentSize }
@@ -697,8 +703,10 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var preferredVibrancy = UILabelVibrancy.none
     open var isEnabled = true { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (text, nil, .staticText) }
+    /// What is free before the first line, where a picture stands in it
+    var lead: CGFloat = 0 { didSet { if lead != oldValue { resized() } } }
     /// How words lie that an app gave no look of their own.
-    private var style: NSParagraphStyle { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode, p.lineBreakStrategy) = (textAlignment, lineBreakMode == .byCharWrapping && numberOfLines != 1 ? .byCharWrapping : .byWordWrapping, lineBreakStrategy); return p }
+    private var style: NSParagraphStyle { let p = NSMutableParagraphStyle(); p.firstLineHeadIndent = lead; (p.alignment, p.lineBreakMode, p.lineBreakStrategy) = (textAlignment, lineBreakMode == .byCharWrapping && numberOfLines != 1 ? .byCharWrapping : .byWordWrapping, lineBreakStrategy); return p }
     private func words(_ width: CGFloat, most: Int? = nil) -> CGSize {
         let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])

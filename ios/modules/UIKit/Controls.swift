@@ -39,6 +39,13 @@ import CoreGraphics
     open var configurationUpdateHandler: ConfigurationUpdateHandler? { didSet { setNeedsUpdateConfiguration() } }
     open var role = Role.normal { didSet { if look != nil { setNeedsUpdateConfiguration() } } }
     open var changesSelectionAsPrimaryAction = false { didSet { if look != nil { changed() } } }
+    private var textSize: UIContentSizeCategory?
+    override func traitsMayHaveChanged() {
+        super.traitsMayHaveChanged()
+        guard look != nil else { return }
+        let now = traitCollection.preferredContentSizeCategory
+        if now != textSize { let first = textSize == nil && now == .large; textSize = now; if !first { setNeedsUpdateConfiguration(); invalidateIntrinsicContentSize() } }
+    }
     open func setNeedsUpdateConfiguration() { isStale = true; look?.changed(); setNeedsLayout(); setNeedsDisplay() }
     open func updateConfiguration() {}
     private func update() {

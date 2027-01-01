@@ -37,7 +37,7 @@
     public static let didChangeNotification = Notification.Name("UIContentSizeCategoryDidChangeNotification"), newValueUserInfoKey = "UIContentSizeCategoryNewValueKey"
     /// By the end of its name, or as AX1 to AX5
     init?(short s: String) { let n = s.uppercased(), i = ["AX1", "AX2", "AX3", "AX4", "AX5"].firstIndex(of: n).map { $0 + 7 } ?? ["XS", "S", "M", "L", "XL", "XXL", "XXXL"].firstIndex(of: n); guard let i else { return nil }; self = Self.all[i] }
-    fileprivate var place: Int { Self.all.firstIndex(of: self) ?? 3 }
+    var place: Int { Self.all.firstIndex(of: self) ?? 3 }
 }
 
 // MARK: Traits
@@ -360,8 +360,15 @@ extension CTFont {
         let usual = c == .large ? CTFont.room(ofStyle: s.rawValue) : 0
         return CTFont(descriptor.adding([CTFont.leadingKey: usual != 0 ? usual : (s.line(c) * size / s.points(c) - ascentOfFile - descentOfFile) / size]), size: size)
     }
+    /// The one of a style in another weight, or with its lines nearer to each other: it goes with the size of the text as the style does.
+    nonisolated class func of(_ s: TextStyle, _ w: Weight? = nil, near: Bool = false) -> CTFont {
+        let c = UITraitCollection.current.preferredContentSizeCategory, f = preferredFont(forTextStyle: s)
+        if w == nil && !near { return f }
+        let d = w.map { CTFontDescriptor.system($0.rawValue) } ?? f.descriptor
+        return CTFont(near ? d.withSymbolicTraits(.traitTightLeading) ?? d : d, size: f.size).leaded(s, c).grown(s.rawValue, s.points())
+    }
     /// With lines so much further from each other.
-    @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile + by) / size]), size: size) }
+    @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile - nearer + by) / size]), size: size) }
     public nonisolated convenience init?(name: String, size: CGFloat) { guard name.hasPrefix(".") || FontShelf.named(name) != nil || Faces.named(name) != nil else { return nil }; self.init(CTFontDescriptor([kCTFontNameAttribute: name]), size: size) }
     public nonisolated convenience init(descriptor: CTFontDescriptor, size: CGFloat) { self.init(descriptor, size: size) }
     public nonisolated var fontDescriptor: CTFontDescriptor { CTFontCopyFontDescriptor(self) }
