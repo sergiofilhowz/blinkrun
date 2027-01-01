@@ -628,8 +628,8 @@ pub const OF_A_BOUND: u32 = 2
 // The path of `x[keyPath: p]`, which may also be one of which not all is known.
 pub const OF_A_PATH: u32 = 3
 
-// The same of what a closure gives, which may never come back.
-const OF_A_BODY: u32 = 3
+// What a closure gives, which may never come back.
+const OF_A_BODY: u32 = 4
 
 pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
     w->add(
