@@ -43,4 +43,3 @@ extension UIApplication {
         }
     }
 }
-extension UIScene.ConnectionOptions { @MainActor public var shortcutItem: UIApplicationShortcutItem? { nil } }

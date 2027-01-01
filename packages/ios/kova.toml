@@ -3,7 +3,7 @@ version = "0.1.0"
 public  = ["paint"]
 
 [c]
-sources = ["fonts/fonts.c", "library.c", "src/live/page.c", "workers.c"]
+sources = ["fonts/fonts.c", "library.c", "src/live/page.c", "symbols/symbols.c", "workers.c"]
 
 [deps]
 gfx    = { path = "../gfx" }

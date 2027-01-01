@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.XIB" version="3.0" toolsVersion="24506" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES">
+    <device id="retina6_12" orientation="portrait" appearance="light"/>
+    <dependencies>
+        <deployment identifier="iOS"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="24504"/>
+        <capability name="Image references" minToolsVersion="12.0"/>
+        <capability name="Safe area layout guides" minToolsVersion="9.0"/>
+        <capability name="System colors in document resources" minToolsVersion="11.0"/>
+        <capability name="collection view cell content view" minToolsVersion="11.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <objects>
+        <placeholder placeholderIdentifier="IBFilesOwner" id="-1" userLabel="File's Owner" customClass="BoardOwner" customModule="AppTests" customModuleProvider="target">
+            <connections>
+                <outlet property="card" destination="sZk-Rh-oEC" id="xhk-eU-ZEi"/>
+            </connections>
+        </placeholder>
+        <placeholder placeholderIdentifier="IBFirstResponder" id="-2" customClass="UIResponder"/>
+        <view contentMode="scaleToFill" id="sZk-Rh-oEC" customClass="BoardBox" customModule="AppTests" customModuleProvider="target">
+            <rect key="frame" x="0.0" y="0.0" width="300" height="200"/>
+            <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+            <subviews>
+                <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="Card" textAlignment="natural" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="egz-VN-8sM">
+                    <rect key="frame" x="20" y="20" width="260" height="21"/>
+                    <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                    <nil key="textColor"/>
+                    <nil key="highlightedColor"/>
+                </label>
+            </subviews>
+            <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+            <constraints>
+                <constraint firstItem="egz-VN-8sM" firstAttribute="leading" secondItem="sZk-Rh-oEC" secondAttribute="leading" constant="20" id="EUO-vB-i5b"/>
+                <constraint firstItem="egz-VN-8sM" firstAttribute="trailing" secondItem="sZk-Rh-oEC" secondAttribute="trailing" constant="-20" id="kDj-iv-OK6"/>
+                <constraint firstItem="egz-VN-8sM" firstAttribute="top" secondItem="sZk-Rh-oEC" secondAttribute="top" constant="20" id="AIl-DU-HCK"/>
+            </constraints>
+            <connections>
+                <outletCollection property="gestureRecognizers" destination="MPy-25-4rC" appends="YES" id="l1X-0Y-PmK"/>
+            </connections>
+        </view>
+        <tapGestureRecognizer id="MPy-25-4rC">
+            <connections>
+                <action selector="tapped:" destination="-1" id="KRa-dY-uaZ"/>
+            </connections>
+        </tapGestureRecognizer>
+    </objects>
+    <resources>
+        <systemColor name="systemBackgroundColor">
+            <color red="1" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </systemColor>
+    </resources>
+</document>
