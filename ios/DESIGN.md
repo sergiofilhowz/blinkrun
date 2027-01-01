@@ -143,6 +143,10 @@ blinkrun ios check [PROJECT]      every error of its sources
 
 `PROJECT` is a folder with an `.xcodeproj` or a `Package.swift`; the targets, their settings, the asset catalogues and the packages come from there.
 
+Where the time of tests goes, `--profile` says: each process leaves a text in `profile` of the output's folder, `-j 1` has fewer of them. `swift --profile=FILE` of `packages/swift` does it for one
+program. A clock that only counts this thread's work has the instruction looked at each millisecond, and the calls on the program's stack; the text has the functions by their own time with who called
+them, by the time of all that they call, and those that took long to be made. Without it there is no clock, and nothing is counted.
+
 ## In what order
 
 1. The compiler reads all of the app and its tests.

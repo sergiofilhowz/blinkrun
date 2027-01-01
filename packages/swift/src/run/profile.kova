@@ -1,0 +1,164 @@
+import std
+import std::fs
+import std::unicode
+import swiftc::raw
+
+// Where a program's time goes, for who wants it faster. What it does is looked at every millisecond
+// that it works; without a file to write to, none of this is there.
+
+// A function that took long to be made
+struct Slow {
+    id: u32,
+    ns: u64,
+}
+
+const LONG_TO_MAKE: u64 = 5_000_000
+
+// How many functions are told of, and how many that called one
+const TOLD: usize = 60
+
+const CALLERS: usize = 4
+
+// Of a name, which may have all the types in it that a function is for
+const NAME: usize = 240
+
+// Instead of a function of the program: what it has asked for, from here on
+const OUTSIDE: u32 = 1 << 31
+
+const ASKED_MOST: u64 = 4096
+
+fn (r: Runner).begin_profile() bool {
+    // The main function is there already.
+    return raw::take_samples(r.made[0].at, r.end, raw::here() + TASK_STACK, raw::here() + ASKED)
+}
+
+fn (r: mut Runner)->make_timed(id: u32) u64 {
+    let from: u64 = raw::clock(false)
+    let at: u64 = r->make(id)
+    let ns: u64 = raw::clock(false) - from
+    if ns >= LONG_TO_MAKE {
+        r.slow->push(Slow{ id: id, ns: ns })
+    }
+    return at
+}
+
+struct Share {
+    // A place in `made`, or from OUTSIDE on
+    of: u32,
+    ms: u64,
+}
+
+fn largest(all: Map<u32, u64>, most: usize) List<Share> {
+    var out = List<Share>.new()
+    for e in all.entries() {
+        out->push(Share{ of: e.key, ms: e.value })
+    }
+    out->sort_by(fn(a: Share, b: Share) bool {
+        return a.ms > b.ms
+    })
+    if out.len() > most {
+        out->keep_first(most)
+    }
+    return out
+}
+
+fn add_one(all: mut Map<u32, u64>, of: u32) {
+    all->put(of, (all.get(of) ?? 0) + 1)
+}
+
+fn padded(ms: u64) String {
+    let text: String = "${ms}"
+    var out = ""
+    for _ in text.len()..<7 {
+        out->push(' ')
+    }
+    out->append(text)
+    return out
+}
+
+fn (r: mut Runner)->name_made(of: u32) String {
+    if of >= OUTSIDE {
+        let what: u32 = of - OUTSIDE
+        if what >= u32(ASK_FIRST) {
+            return "(blinkrun, asked for ${ASKS[usize(what - u32(ASK_FIRST))]})"
+        }
+        if what == u32(ASK_DISPATCH) {
+            return "(blinkrun, which finds and makes the methods of protocols and classes)"
+        }
+        return "(blinkrun, which makes its functions)"
+    }
+    let name: String = r->name_of(r.made[usize(of)].id)
+    if name.len() <= NAME {
+        return name
+    }
+    return "${unicode::truncate(name, NAME)}…"
+}
+
+fn (r: mut Runner)->end_profile(io: std::Io) !std::IoError {
+    let all: raw::Samples = raw::end_samples()
+    var alone = Map<u32, u64>.new()
+    var whole = Map<u32, u64>.new()
+    var callers = Map<u32, Map<u32, u64>>.new()
+    var count: u64 = 0
+    var outside: u64 = 0
+    var i: u64 = 0
+    for i < all.words {
+        let n: u64 = raw::get64(all.at + i * 8)
+        var chain = List<u32>.new()
+        for k in 1..=n {
+            let at: u64 = raw::get64(all.at + (i + k) * 8)
+            if k == 1 && at < ASKED_MOST {
+                outside += 1
+                chain->push(OUTSIDE + u32(at))
+                continue
+            }
+            // What is no function of it, as what lets an object go, is its caller's.
+            let made: ?usize = r.made_at(at)
+            if made != null {
+                chain->push(u32(made))
+            }
+        }
+        i += n + 1
+        count += 1
+        if chain.len() == 0 {
+            continue
+        }
+        add_one(mut alone, chain[0])
+        if !callers.contains(chain[0]) {
+            callers->put(chain[0], Map<u32, u64>.new())
+        }
+        if chain.len() > 1 {
+            add_one(mut callers->at(chain[0]), chain[1])
+        }
+        // One that calls itself counts once.
+        chain->sort_by(fn(a: u32, b: u32) bool {
+            return a < b
+        })
+        for k, one in chain {
+            if k == 0 || chain[k - 1] != one {
+                add_one(mut whole, one)
+            }
+        }
+    }
+    var text = "${count} ms of work, ${outside} of them by blinkrun for the program\n"
+    text->append("\nms by itself, and below that by who called it\n")
+    for one in largest(alone, TOLD) {
+        text->append("${padded(one.ms)}  ${r->name_made(one.of)}\n")
+        for from in largest(callers.at(one.of), CALLERS) {
+            text->append("        ${padded(from.ms)}  ${r->name_made(from.of)}\n")
+        }
+    }
+    text->append("\nms with all that it calls; some of the functions may have been over already\n")
+    for one in largest(whole, 2 * TOLD) {
+        text->append("${padded(one.ms)}  ${r->name_made(one.of)}\n")
+    }
+    text->append("\nms to make a function, of those that took longest\n")
+    r.slow->sort_by(fn(a: Slow, b: Slow) bool {
+        return a.ns > b.ns
+    })
+    for one in r.slow.clone() {
+        text->append("${padded(one.ns / 1_000_000)}  ${r->name_of(one.id)}\n")
+    }
+    var file: fs::FileWriter = try fs::FileWriter.open(r.profile, fs::IfExists.Truncate, io)
+    try file->write(text.bytes(), io)
+}
