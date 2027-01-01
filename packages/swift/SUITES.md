@@ -13,6 +13,7 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [swift-http-types](https://github.com/apple/swift-http-types) | 1.9.0 | 51 | 51 | 0 | |
 | [swift-identified-collections](https://github.com/pointfreeco/swift-identified-collections) | 1.1.1 | 40 | 40 | 0 | |
 | [swift-log](https://github.com/apple/swift-log) | 1.18.0 | 187 | 187 | 0 | |
+| [swift-markdown](https://github.com/apple/swift-markdown) | 0.9.0 | 300 | 300 | 0 | |
 | [swift-numerics](https://github.com/apple/swift-numerics) | 1.1.1 | 19 | 19 | 0 | |
 | [swift-system](https://github.com/apple/swift-system) | 1.9.1 | 98 | 98 | 0 | |
 | [SwiftyJSON](https://github.com/SwiftyJSON/SwiftyJSON) | 5.0.2 | 146 | 146 | 0 | |

@@ -1,5 +1,5 @@
 /// A number written with digits: up to 38 of them, that is 128 bits, and a power of ten.
-public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable, CustomStringConvertible, ExpressibleByFloatLiteral, Sendable {
+@_foreign("NSDecimal") public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable, CustomStringConvertible, ExpressibleByFloatLiteral, Sendable {
     var mantissa: UInt128 = 0
     var power: Int32 = 0
     var minus = false

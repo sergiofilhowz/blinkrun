@@ -18,8 +18,7 @@ open class JSONDecoder: @unchecked Sendable {
         return try T(from: r, configuration: configuration)
     }
     private func text(_ data: Data) throws -> JSONText {
-        if allowsJSON5 || assumesTopLevelDictionary { unready("JSON5") }
-        do { return try JSONText(data, old: false) } catch { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "The given data was not valid JSON.", underlyingError: error)) }
+        do { return try JSONText(data, old: false, five: allowsJSON5, top: assumesTopLevelDictionary) } catch { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "The given data was not valid JSON.", underlyingError: error)) }
     }
     private func decode<T: Decodable>(_ type: T.Type, _ data: Data, _ nothing: Void?) throws -> T {
         let t = try text(data)
@@ -79,7 +78,10 @@ final class JSONReading: Decoder {
         if text.kind(i) == JSONText.null, type != Bool.self { return .valueNotFound(type, .init(codingPath: path, debugDescription: "Cannot get value of type \(type) -- found null value instead")) }
         return .typeMismatch(type, .init(codingPath: path, debugDescription: "Expected to decode \(type) but found \(found(i)) instead."))
     }
-    private func bad(_ i: Int) -> any Error { JSONFault(text: "Number \(text.digits(i)) is not representable in Swift.", at: nil).error(UnsafeBufferPointer(start: nil, count: 0)) }
+    private func bad(_ i: Int) -> any Error {
+        let said = text.written[i].map { String(decoding: text.bytes[$0], as: UTF8.self) } ?? text.digits(i)
+        return text.bytes.withUnsafeBufferPointer { (text.wrong[i] ?? JSONFault(text: "Number \(said) is not representable in Swift.", at: nil)).error($0) }
+    }
 
     func int<T: FixedWidthInteger>(_ type: T.Type, _ i: Int, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> T {
         let kind = text.kind(i)
@@ -87,6 +89,7 @@ final class JSONReading: Decoder {
         if let v = text.int(i) { guard let r = T(exactly: v) else { throw bad(i) }; return r }
         let said = text.digits(i)
         if let v = T(said) { return v }
+        if text.odd(i) != nil { throw bad(i) }
         // `1.0` and `1e2` are whole numbers too.
         if kind == JSONText.real, let v = text.double(i) ?? Double(said), abs(v) < 9007199254740992, let r = T(exactly: v) { return r }
         if kind == JSONText.real, let d = Decimal(string: said, locale: nil), let r = T(d.description) { return r }
@@ -102,7 +105,7 @@ final class JSONReading: Decoder {
     }
     func float(_ i: Int, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> Float {
         switch text.kind(i) {
-        case JSONText.whole, JSONText.real: guard let v = Float(text.digits(i)), v.isFinite, v != 0 || text.double(i) == 0 else { throw bad(i) }; return v
+        case JSONText.whole, JSONText.real: if let v = text.odd(i) { return Float(v) }; guard let v = Float(text.digits(i)), v.isFinite, v != 0 || text.double(i) == 0 else { throw bad(i) }; return v
         case JSONText.text, JSONText.escaped: if case .convertFromString = options.nonConformingFloatDecodingStrategy, let v = try? double(i, trail, key) { return Float(v) }
         default: break
         }
@@ -120,6 +123,7 @@ final class JSONReading: Decoder {
         }
         if type == Decimal.self {
             guard text.kind(i) == JSONText.whole || text.kind(i) == JSONText.real else { throw mismatch(Decimal.self, i, trail, key) }
+            if text.odd(i) != nil { return Decimal.nan as! T }
             guard let d = Decimal(string: text.digits(i), locale: nil), !d.isNaN, d != 0 || text.double(i) == 0 else { throw bad(i) }
             return d as! T
         }

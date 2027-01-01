@@ -2987,6 +2987,9 @@ fn (w: mut Program)->next_step() Step {
                 rank = 35
                 if b.open || w->is_given_away(v) {
                     rank = 290
+                } else if info.lit == u8(LIT_ARRAY) && b.upper == 0 && w->has_asked_element(v) {
+                    // `f([a, b])` where `f` takes any sequence of `any P`: before what those are.
+                    rank = 9
                 }
             }
         }
@@ -3299,6 +3302,22 @@ fn (w: mut Program)->is_in_given(v: u32) bool {
             continue
         }
         if (w->head(c.c) == v || w->head(c.d) == v) && w->is_given_away(w->head(c.a)) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether it is known what the elements of a list are to be.
+fn (w: mut Program)->has_asked_element(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || c.kind != Ck.Assoc || w.types.part(c.a, 0) != W_BIG_ELEMENT {
+            continue
+        }
+        let of: u32 = w->head(w.types.at(c.a).a)
+        let asked: u32 = w->head(c.b)
+        if of == v && w.types.kind(asked) != Kd.Var {
             return true
         }
     }
@@ -3839,9 +3858,9 @@ fn (w: mut Program)->try_types(v: u32) bool {
         }
     }
     if ways.len() > 0 && w.is_core(ways[0], W_BIG_ARRAY) {
-        let named: u32 = w->of_names(v, ways[0])
-        if named != 0 {
-            ways->insert_at(0, named)
+        let asked: u32 = w->as_asked(v, ways[0])
+        if asked != 0 {
+            ways->insert_at(0, asked)
         }
     }
     if info.kind == V_LITERAL {
@@ -3939,24 +3958,33 @@ fn (w: Program).is_of_class(type: u32) bool {
     return w.types.kind(type) == Kd.Nominal && w.decl(w.types.at(type).a).kind.is_class()
 }
 
-// An array of tuples as what is asked of the elements of `v` has them, with names or without:
-// `[(String, Int)]` goes where the elements are to be `(key: K, value: V)`. 0: they are as asked.
-fn (w: mut Program)->of_names(v: u32, list: u32) u32 {
-    let given: u32 = w->head(w.types.part(list, 0))
-    if w.types.kind(given) != Kd.Tuple {
-        return 0
-    }
+// An array of what is asked of the elements of `v`, where those of `list` are something else that
+// goes there: `[(String, Int)]` where they are to be `(key: K, value: V)`, and `[Dog]` where they
+// are to be `any Animal`. 0: they are as asked, or can't be.
+fn (w: mut Program)->as_asked(v: u32, list: u32) u32 {
+    let given: u32 = w->clear(w.types.part(list, 0))
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
         if c.kind != Ck.Assoc || w.types.part(c.a, 0) != W_BIG_ELEMENT {
             continue
         }
         let of: u32 = w->head(w.types.at(c.a).a)
-        let asked: u32 = w->head(c.b)
-        if of != v || w.types.kind(asked) != Kd.Tuple || !w.names_differ(given, asked) {
+        if of != v {
             continue
         }
-        return w->array(asked)
+        let asked: u32 = w->clear(c.b)
+        if w.types.kind(given) == Kd.Tuple && w.types.kind(asked) == Kd.Tuple {
+            if w.names_differ(given, asked) {
+                return w->array(asked)
+            }
+            continue
+        }
+        if given == asked || w.types.has(given, HAS_VAR) || w.types.has(asked, HAS_VAR) {
+            continue
+        }
+        if w->may_go(given, asked, NO_GENERICS) {
+            return w->array(asked)
+        }
     }
     return 0
 }
