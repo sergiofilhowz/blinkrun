@@ -10,3 +10,4 @@ the program of the line above, both over the same tests at the same moment. Seco
 | 2027-01-01 14:32 | stage-1, apps, ask, net, uikit, xctest, symbols, graphics, text | 300 | 48.1s | 129 MB | 32.2 MB | +2.2 % processor, +5.1 % memory, +10.7 % size GROWN |
 | 2027-01-01 15:07 | pixels, actors, store, uikit, apps, speed, text, stage-1 | 354 | 41.8s | 137 MB | 34.4 MB | -56.1 % processor, +4.3 % memory, +6.8 % size GROWN |
 | 2027-01-01 15:27 | symbols, text, net, boards, speed, actors, ask, graphics | 371 | 41.3s | 125 MB | 34.3 MB | +8.9 % processor, -2.6 % memory, -0.2 % size GROWN |
+| 2027-01-01 16:24 | suites, apps, boards, charts, store, graphics, net, xctest, uikit, data, symbols, speed, ask, stage-1 | 486 | 24.5s | 141 MB | 37.1 MB | +12.8 % processor, -2.0 % memory, +8.1 % size GROWN |
