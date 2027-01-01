@@ -63,12 +63,13 @@ extension UIImage {
     @MainActor public func drawAsPattern(in r: CGRect) { guard size.width > 0, size.height > 0 else { return }; for y in stride(from: r.minY, to: r.maxY, by: size.height) { for x in stride(from: r.minX, to: r.maxX, by: size.width) { draw(at: CGPoint(x: x, y: y)) } } }
 
     // MARK: Those of the system
-    private static func own(_ name: String, _ c: UIColor) -> UIImage { UIImage(systemName: name)!.withTintColor(c, renderingMode: .alwaysOriginal) }
+    /// White on a colour, whatever is behind it
+    private static func own(_ name: String, _ c: UIColor) -> UIImage { UIImage(systemName: name, withConfiguration: SymbolConfiguration(paletteColors: [.white, c]))! }
     public class var add: UIImage { own("plus.circle.fill", .systemGreen) }
     public class var remove: UIImage { own("minus.circle.fill", .systemRed) }
-    public class var actions: UIImage { own("ellipsis.circle", .tintColor) }
+    public class var actions: UIImage { own("ellipsis.circle.fill", .tintColor) }
     public class var checkmark: UIImage { own("checkmark.circle.fill", .tintColor) }
-    public class var strokedCheckmark: UIImage { own("checkmark.circle", .tintColor) }
+    public class var strokedCheckmark: UIImage { own("checkmark.circle.fill", .tintColor) }
 }
 /// The pictures that are one by their name, for other looks of the phone
 public nonisolated final class UIImageAsset: NSObject, @unchecked Sendable {
