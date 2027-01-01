@@ -113,7 +113,7 @@ public final class CTLine: @unchecked Sendable {
         while at < units.count {
             var r = NSRange()
             let a = text.attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
-            var font = (a[.init(kCTFontAttributeName as String)] as? CTFont) ?? CTFont(CTFontDescriptor([kCTFontNameAttribute: "Helvetica"]), size: 12), lift: CGFloat = 0
+            var font = (a[.init(kCTFontAttributeName as String)] as? CTFont) ?? .bare, lift: CGFloat = 0
             // Small letters over the line or under it.
             if let n = number(a[.init(kCTSuperscriptAttributeName as String)]), n != 0 { lift = font.size * (n > 0 ? 0.376 : -0.14); font = CTFont(font.descriptor, size: font.size * 0.65, matrix: font.matrix) }
             let kern = (number(a[NSAttributedString.Key(rawValue: "CTTracking")]) ?? number(a[.init(kCTKernAttributeName as String)])).map { CGFloat($0) } ?? 0

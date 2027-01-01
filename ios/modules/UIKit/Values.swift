@@ -288,8 +288,6 @@ extension CTFont {
     }
     private nonisolated static func system(_ size: CGFloat, _ weight: Weight, _ name: String = ".SFUI-Regular") -> CTFont { CTFont(CTFontDescriptor([kCTFontNameAttribute: name, kCTFontTraitsAttribute: [kCTFontWeightTrait: weight.rawValue]]), size: size) }
     public nonisolated class func systemFont(ofSize size: CGFloat, weight: Weight = .regular) -> CTFont { system(size, weight) }
-    /// What words have that no font was said for.
-    @_spi(Modules) public nonisolated static let unsaid = CTFont(CTFontDescriptor([kCTFontNameAttribute: "Helvetica"]), size: 12)
     public nonisolated class func boldSystemFont(ofSize size: CGFloat) -> CTFont { system(size, .semibold) }
     public nonisolated class func italicSystemFont(ofSize size: CGFloat) -> CTFont { CTFont(system(size, .regular).descriptor.withSymbolicTraits(.traitItalic)!, size: size) }
     public nonisolated class func monospacedSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight, ".AppleSystemUIFontMonospaced-Regular") }
@@ -335,7 +333,7 @@ extension CTFont {
     public nonisolated var capHeight: CGFloat { capHeightOfFile }
     public nonisolated var lineHeight: CGFloat { ascentOfFile + descentOfFile }
     public nonisolated func withSize(_ size: CGFloat) -> CTFont { let f = CTFont(descriptor, size: size); f.grows = grows; return f }
-    public nonisolated class var familyNames: [String] { Set(FontShelf.families + Faces.families).sorted() }
+    public nonisolated class var familyNames: [String] { Set(FontShelf.families + Faces.families).sorted { $0.lowercased() < $1.lowercased() } }
     public nonisolated class func fontNames(forFamilyName family: String) -> [String] { let own = FontShelf.members(of: family); return own.isEmpty ? Faces.members(of: family).map(\.postScript) : own }
     public nonisolated class var systemFontSize: CGFloat { 14 }
     public nonisolated class var labelFontSize: CGFloat { 17 }
@@ -368,7 +366,12 @@ extension CTFontDescriptor {
         return out
     }
     public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Self.plain(a)) }
-    @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024) }
+    public nonisolated convenience init(name: String, size: CGFloat) { self.init([kCTFontNameAttribute: name, kCTFontSizeAttribute: size]) }
+    @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024)
+        public static let traitVertical = Self(rawValue: 1 << 11), traitUIOptimized = Self(rawValue: 1 << 12), traitTightLeading = Self(rawValue: 1 << 15), traitLooseLeading = Self(rawValue: 1 << 16)
+        public static let classMask = Self(rawValue: 0xF000_0000), classOldStyleSerifs = Self(rawValue: 1 << 28), classTransitionalSerifs = Self(rawValue: 2 << 28), classModernSerifs = Self(rawValue: 3 << 28), classClarendonSerifs = Self(rawValue: 4 << 28), classSlabSerifs = Self(rawValue: 5 << 28)
+        public static let classFreeformSerifs = Self(rawValue: 7 << 28), classSansSerif = Self(rawValue: 8 << 28), classOrnamentals = Self(rawValue: 9 << 28), classScripts = Self(rawValue: 10 << 28), classSymbolic = Self(rawValue: 12 << 28)
+    }
     public nonisolated var symbolicTraits: SymbolicTraits { SymbolicTraits(rawValue: signs) }
     @_foreign("UIFontDescriptorSystemDesign") public nonisolated struct SystemDesign: Hashable, Sendable {
         public let rawValue: String

@@ -47,7 +47,7 @@ import CoreGraphics
         public var asLettersAre = false
         /// What becomes of a last line that there is no more room for: it ends after a word or a letter, or has dots somewhere.
         public var cutting = NSLineBreakMode.byTruncatingTail
-        /// The room that a font wants under its letters: between two lines, under the last one too, or nowhere.
+        /// The room that a font wants under its letters: between two lines, which that of a font by name isn't, or under every line whatever its font is, or nowhere.
         public enum Leading { case between, all, none }
         public var leading = Leading.between
         private static let usual = (1...12).map { (CGFloat($0) * 28, NSTextAlignment.left, CharacterSet?.none) }
@@ -107,7 +107,7 @@ import CoreGraphics
         if let hidden { for i in units.indices where hidden[i] { advances[i] = 0 } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, size: CGFloat)] = [], end = 0
-        for r in runs { end += r.count; let f = r.tall ?? r.font; fonts.append((end, max(f.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(f.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), f.leadingOfFile, f.size)) }
+        for r in runs { end += r.count; let f = r.tall ?? r.font; fonts.append((end, max(f.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(f.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), f.isSystem || way.leading == .all ? f.leadingOfFile : 0, f.size)) }
         var at = 0, start = 0, top: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true, room = CGFloat.infinity, row: [Space] = [], rowTop: CGFloat = 0, bottom: CGFloat = 0
         /// How each line lies in its room, whose right end is at `edge`.
         var lying: [(alignment: NSTextAlignment, edge: CGFloat, last: Bool)] = [], under: CGFloat = 0, free = CGFloat.infinity
@@ -146,7 +146,7 @@ import CoreGraphics
             // The letters stand as far from the top as they are large, and what is under them gets smaller or larger.
             if let pitch = way.pitch {
                 switch pitch { case .exact(let p): h = p; case .sizes(let k, let more): h = k * size + more }
-                (below, lead) = (h - size, 0)
+                (below, lead, under) = (h - size, 0, 0)
             }
             let said = way.gaps?(from..<to, CGRect(x: way.pad, y: top, width: way.width, height: h))
             if fresh, from > 0 { top += said?.before ?? way.before }
@@ -505,7 +505,7 @@ extension NSAttributedString {
     /// The language whose hyphens words have that say none.
     @MainActor private static let spoken = Locale.preferredLanguages.first ?? "en"
     /// The lines of this text in a width, by what its letters say of themselves.
-    @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .unsaid, hidden: [Bool]? = nil, _ more: (inout TextLines.Way) -> Void = { _ in }) -> TextLines {
+    @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .bare, hidden: [Bool]? = nil, _ more: (inout TextLines.Way) -> Void = { _ in }) -> TextLines {
         let units = Array(string.utf16)
         var runs: [TextLines.Run] = [], styles: [(end: Int, style: NSParagraphStyle?)] = [], at = 0, way = TextLines.Way(units.isEmpty ? nil : attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         while at < units.count {

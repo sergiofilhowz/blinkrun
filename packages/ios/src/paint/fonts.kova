@@ -17,16 +17,13 @@ import text::utf16
 
 const SANS: usize = 0
 const MONO: usize = 1
-const SERIF: usize = 2
 // Outlines are kept at this size, which is large enough for `gfx` to leave them as they are.
 const KEPT_SIZE: f32 = 1024.0
 // San Francisco's capitals are 1443/2048 of the size high and Inter's 1490/2048, its small letters
 // 1078 and 1118: with this Inter's are as high.
 const SANS_SHRINK: f32 = 0.9685
 const MONO_SHRINK: f32 = 0.9925
-const FAMILIES: [3]String = ["sans", "mono", "serif"]
-// There is none of ours with serifs: what the machine has, and the letters without them last.
-const SERIFS: [5]String = ["Liberation Serif", "Noto Serif", "DejaVu Serif", "serif", "sans"]
+const FAMILIES: [2]String = ["sans", "mono"]
 // Where the shapes for small and for large letters are on Inter's axis.
 const SMALL: f32 = 14.0
 const LARGE: f32 = 32.0
@@ -352,9 +349,6 @@ fn (f: mut Fonts)->select(
     pictures: bool,
 ) gfx::FontSet {
     var families = List<String>.from([family.clone()])
-    if family == FAMILIES[SERIF] {
-        families = List<String>.from(SERIFS)
-    }
     if pictures {
         families->push(EMOJI)
     }

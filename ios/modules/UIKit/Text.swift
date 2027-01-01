@@ -149,10 +149,10 @@ extension NSAttributedString {
 }
 
 extension NSString {
-    @MainActor public func size(withAttributes a: [NSAttributedString.Key: Any]? = nil) -> CGSize { NSAttributedString(string: self as String, attributes: a).lines(font: a?[.font] as? UIFont ?? .unsaid).whole }
+    @MainActor public func size(withAttributes a: [NSAttributedString.Key: Any]? = nil) -> CGSize { NSAttributedString(string: self as String, attributes: a).lines(font: a?[.font] as? UIFont ?? .bare).whole }
     @MainActor public func draw(at p: CGPoint, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(at: p) }
     @MainActor public func draw(in r: CGRect, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(in: r) }
-    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { NSAttributedString(string: self as String, attributes: a).rect(s, options, a?[.font] as? UIFont ?? .unsaid, context) }
+    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { NSAttributedString(string: self as String, attributes: a).rect(s, options, a?[.font] as? UIFont ?? .bare, context) }
 }
 /// A `String` has what Objective-C gives its `NSString`.
 extension String {
@@ -189,8 +189,8 @@ extension NSAttributedString {
     }
     @MainActor public func draw(with r: CGRect, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) {
         if let context, context.minimumScaleFactor > 0 {
-            let own = fitted(r.size, .unsaid, context)
-            context.totalBounds = own.rect(r.size, options, .unsaid, nil)
+            let own = fitted(r.size, .bare, context)
+            context.totalBounds = own.rect(r.size, options, .bare, nil)
             return own.draw(with: r, options: options, context: nil)
         }
         guard options.contains(.usesLineFragmentOrigin) else {
@@ -202,7 +202,7 @@ extension NSAttributedString {
         let all = lines(width: r.width), fit = max(1, all.lines.prefix { $0.top + $0.height <= r.height + 0.5 }.count)
         drawLines(fit < all.lines.count ? lines(width: r.width, atMost: fit) : all, at: r.origin)
     }
-    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect { rect(s, options, .unsaid, context) }
+    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect { rect(s, options, .bare, context) }
     @MainActor fileprivate func rect(_ s: CGSize, _ options: NSStringDrawingOptions, _ font: UIFont, _ context: NSStringDrawingContext?) -> CGRect {
         if let context { let own = fitted(s, font, context).rect(s, options, font, nil); context.totalBounds = own; return own }
         if options.contains(.usesDeviceMetrics) { unready("a text measured by the ink of its letters") }
@@ -336,7 +336,8 @@ extension NSLayoutManagerDelegate {
     open weak var textStorage: NSTextStorage?
     open weak var delegate: (any NSLayoutManagerDelegate)?
     open private(set) var textContainers: [NSTextContainer] = []
-    open var allowsNonContiguousLayout = false, usesFontLeading = true, showsInvisibleCharacters = false, showsControlCharacters = false, usesDefaultHyphenation = false, limitsLayoutForSuspiciousContents = false
+    open var usesFontLeading = true { didSet { laid = nil } }
+    open var allowsNonContiguousLayout = false, showsInvisibleCharacters = false, showsControlCharacters = false, usesDefaultHyphenation = false, limitsLayoutForSuspiciousContents = false
     open var hasNonContiguousLayout: Bool { false }
     @MainActor public override init() { super.init() }
     /// Words go on into the next container where one is full; that isn't here, and a second one that is asked for anything says so.
@@ -380,7 +381,7 @@ extension NSLayoutManagerDelegate {
         if let laid, laid.size == size { return laid }
         guard let c = textContainers.first else { return Laid(text: NSAttributedString().lines(), size: .zero, count: 0) }
         let storage = textStorage ?? NSTextStorage(), pad = c.lineFragmentPadding, endless = size.width <= 0 || size.width > 1e6, count = storage.length
-        let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .unsaid, hidden: hidden(storage)) { way in
+        let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .bare, hidden: hidden(storage)) { way in
             (way.sides, way.isNewer, way.usualHyphens) = (writes && startsParagraphsApart, startsParagraphsApart, usesDefaultHyphenation ? 1 : 0)
             (way.isOlder, way.asLettersAre, way.leading) = (!startsParagraphsApart, !writes, usesFontLeading ? .all : .none)
             way.cutting = startsParagraphsApart && c.lineBreakMode == .byClipping ? .byWordWrapping : c.lineBreakMode
@@ -427,7 +428,7 @@ extension NSLayoutManagerDelegate {
         var glyphs = [CGGlyph](repeating: 1, count: count), usual = [GlyphProperty](repeating: [], count: count)
         let units = Array(storage.string.utf16), chars = Array(0..<count)
         for (i, u) in units.enumerated() { if u == 0x20 { usual[i] = .elastic } else if u < 0x20 { usual[i] = .controlCharacter }; glyphs[i] = u }
-        guard delegate.layoutManager(self, shouldGenerateGlyphs: glyphs, properties: usual, characterIndexes: chars, font: storage.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? .unsaid, forGlyphRange: NSRange(location: 0, length: count)) > 0, let said = properties else { return nil }
+        guard delegate.layoutManager(self, shouldGenerateGlyphs: glyphs, properties: usual, characterIndexes: chars, font: storage.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? .bare, forGlyphRange: NSRange(location: 0, length: count)) > 0, let said = properties else { return nil }
         return said.enumerated().map { i, p in p.contains(.null) || p.contains(.controlCharacter) && units[i] >= 0x20 && delegate.layoutManager(self, shouldUse: .whitespace, forControlCharacterAt: i).contains(.zeroAdvancement) }
     }
     open func setGlyphs(_ g: UnsafePointer<CGGlyph>, properties p: UnsafePointer<GlyphProperty>, characterIndexes: UnsafePointer<Int>, font: UIFont, forGlyphRange r: NSRange) {
@@ -714,7 +715,7 @@ extension NSLayoutManagerDelegate {
     private func unit(_ i: Int) -> UInt16 { let s = (textStorage?.string ?? "") as NSString; return i >= 0 && i < s.length ? s.character(at: i) : 0 }
     open func cgGlyph(at i: Int, isValidIndex v: UnsafeMutablePointer<ObjCBool>?) -> CGGlyph {
         v?.pointee = ObjCBool(isValidGlyphIndex(i))
-        guard isValidGlyphIndex(i), let f = textStorage?.attribute(.font, at: i, effectiveRange: nil) as? UIFont ?? Optional(.unsaid) else { return 0 }
+        guard isValidGlyphIndex(i), let f = textStorage?.attribute(.font, at: i, effectiveRange: nil) as? UIFont ?? Optional(.bare) else { return 0 }
         var g: [CGGlyph] = [0]
         CTFontGetGlyphsForCharacters(f, [unit(i)], &g, 1)
         return g[0]

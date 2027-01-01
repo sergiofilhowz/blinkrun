@@ -10,6 +10,7 @@ lines of text:
     font family|name|full name|style|upm … up … down … lead … line … cap … x … slant … under … … weight … width … lean … traits …
     wide 277.83 …                   at 1000 points, by the letters above; - where the font lacks one
     near 65,86,-74 …                pairs, and by how much they stand nearer together
+    families …, …                   those that it lists: one that isn't among them is found by its name, and never named
 
     python3 tools/faces.py answer.txt …
 """
@@ -39,7 +40,7 @@ def ranges(numbers):
 
 
 def main():
-    letters, close, faces = [], [], []
+    letters, close, faces, listed = [], [], [], None
     for line in [line for name in sys.argv[1:] for line in open(name, encoding='utf-8')]:
         kind, _, rest = line.rstrip('\n').partition(' ')
         if kind == 'letters':
@@ -61,6 +62,8 @@ def main():
             faces[-1]['wide'] = [None if x == '-' else float(x) for x in rest.split()]
         elif kind == 'near':
             faces[-1]['near'] = rest
+        elif kind == 'families':
+            listed = set(rest.split(', '))
     place = {c: i for i, c in enumerate(letters)}
     bases = [place.get(base(c), i) if base(c) else i for i, c in enumerate(letters)]
     lines, wide, near, had = [], [], [], {}
@@ -84,7 +87,7 @@ def main():
         text = base64.b64encode(pairs).decode()
         if text not in near:
             near.append(text)
-        lines.append('|'.join(f['names']) + '|' + ' '.join(f'{x:.10g}' for x in one) + f'|{had[data]}|{near.index(text)}')
+        lines.append('|'.join(f['names']) + '|' + ' '.join(f'{x:.10g}' for x in one) + f'|{had[data]}|{near.index(text)}' + ('|hidden' if listed is not None and f['names'][0] not in listed else ''))
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'modules', 'CoreText', 'FaceTables.swift')
     with open(out, 'w', encoding='utf-8') as f:
         w = f.write
@@ -94,7 +97,7 @@ def main():
         w(f"    static let bases: [UInt16] = [{', '.join(map(str, bases))}]\n")
         w('    /// The letters whose pairs were measured.\n')
         w(f"    static let close: [UInt16] = [{', '.join(map(str, close))}]\n")
-        w('    /// Family, name, full name, style; units, up, down, between lines, capitals, small letters, angle, the line under words and how thick it is, weight, width, lean, traits, all at 1000 points; which widths, which pairs.\n')
+        w('    /// Family, name, full name, style; units, up, down, between lines, capitals, small letters, angle, the line under words and how thick it is, weight, width, lean, traits, all at 1000 points; which widths, which pairs; and whether it is found by its name alone.\n')
         w('    static let faces = """\n' + ''.join(f'        {x}\n' for x in lines) + '        """\n')
         w('    /// Which letters have a width of their own, a bit for each, and then those, in 16384ths of the size.\n')
         w('    static let wide: [String] = [\n' + ''.join(f'        "{x}",\n' for x in wide) + '    ]\n')

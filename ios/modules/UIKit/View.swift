@@ -93,12 +93,13 @@ import CoreGraphics
     open func convert(_ p: CGPoint, from view: UIView?) -> CGPoint { layer.convert(p, from: (view ?? window)?.layer) }
     open func convert(_ r: CGRect, to view: UIView?) -> CGRect { layer.convert(r, to: (view ?? window)?.layer) }
     open func convert(_ r: CGRect, from view: UIView?) -> CGRect { layer.convert(r, from: (view ?? window)?.layer) }
-    /// A window fills its screen, so the screen's space is the window's own.
+    /// What is no view is the screen or the scene that fills it: the window's space, but for where the window begins.
     private func layer(of space: any UICoordinateSpace) -> CALayer? { (space as? UIView)?.layer ?? window?.layer }
-    open func convert(_ p: CGPoint, to space: any UICoordinateSpace) -> CGPoint { layer.convert(p, to: layer(of: space)) }
-    open func convert(_ p: CGPoint, from space: any UICoordinateSpace) -> CGPoint { layer.convert(p, from: layer(of: space)) }
-    open func convert(_ r: CGRect, to space: any UICoordinateSpace) -> CGRect { layer.convert(r, to: layer(of: space)) }
-    open func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect { layer.convert(r, from: layer(of: space)) }
+    private func rest(_ space: any UICoordinateSpace) -> CGPoint { space is UIView ? .zero : window?.frame.origin ?? .zero }
+    open func convert(_ p: CGPoint, to space: any UICoordinateSpace) -> CGPoint { let q = layer.convert(p, to: layer(of: space)), o = rest(space); return CGPoint(x: q.x + o.x, y: q.y + o.y) }
+    open func convert(_ p: CGPoint, from space: any UICoordinateSpace) -> CGPoint { let o = rest(space); return layer.convert(CGPoint(x: p.x - o.x, y: p.y - o.y), from: layer(of: space)) }
+    open func convert(_ r: CGRect, to space: any UICoordinateSpace) -> CGRect { let o = rest(space); return layer.convert(r, to: layer(of: space)).offsetBy(dx: o.x, dy: o.y) }
+    open func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect { let o = rest(space); return layer.convert(r.offsetBy(dx: -o.x, dy: -o.y), from: layer(of: space)) }
 
     // MARK: The tree
     public private(set) weak var superview: UIView?
@@ -460,7 +461,7 @@ import CoreGraphics
     public private(set) static var areAnimationsEnabled = true
     public class func setAnimationsEnabled(_ on: Bool) { areAnimationsEnabled = on }
 
-    open override var accessibilityFrame: CGRect { get { givenFrame ?? window.map { convert(bounds, to: $0) } ?? frame } set { givenFrame = newValue } }
+    open override var accessibilityFrame: CGRect { get { givenFrame ?? window.map { convert(bounds, to: $0).offsetBy(dx: $0.frame.minX, dy: $0.frame.minY) } ?? frame } set { givenFrame = newValue } }
     private var givenFrame: CGRect?
 }
 @_foreign public nonisolated enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }

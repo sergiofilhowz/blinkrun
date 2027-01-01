@@ -430,7 +430,7 @@ extension NSTextLayoutManagerDelegate {
         guard let c = corner(all) else { return .zero }
         var out = CGRect(origin: .zero, size: layoutFragmentFrame.size)
         for one in all where one.width > 0 {
-            let f = one.font ?? .unsaid, base = one.rect.minY - c.y + one.base
+            let f = one.font ?? .bare, base = one.rect.minY - c.y + one.base
             out = out.union(CGRect(x: one.x - c.x - 0.6 * f.pointSize, y: base - 0.96 * f.pointSize, width: one.width + 3.07 * f.pointSize, height: 1.23 * f.pointSize).integral)
         }
         return out

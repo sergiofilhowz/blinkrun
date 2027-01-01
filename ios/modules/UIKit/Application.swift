@@ -335,6 +335,9 @@ extension UIApplication {
     private static var shown: [Shown] = []
     /// Those that can be seen, the lowest first.
     static var seen: [UIWindow] { shown.compactMap(\.window).enumerated().sorted { ($0.element.windowLevel.rawValue, $0.offset) < ($1.element.windowLevel.rawValue, $1.offset) }.map(\.element) }
+    /// The highest one that takes a finger at a place of the screen, and where that is in a window: it may begin anywhere.
+    @_spi(Fingers) public static func under(_ p: CGPoint) -> UIWindow? { seen.last { $0.hitTest($0.inside(p), with: nil) != nil } }
+    func inside(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - frame.minX, y: p.y - frame.minY) }
     /// Without a scene it never is the one that has the keys.
     open func makeKey() {
         guard canBecomeKey, !isKeyWindow, windowScene != nil else { return }

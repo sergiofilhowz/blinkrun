@@ -229,7 +229,7 @@ final class TextBox: Box {
     override func forget() { super.forget(); (words, laid, fits) = ([], [], []) }
     var string: NSAttributedString { string(1) }
     /// Without any letter there is nothing that says a font, and then it's the one of all texts that say none.
-    private var usual: UIFont { string(1).length == 0 ? .unsaid : env.words }
+    private var usual: UIFont { string(1).length == 0 ? .bare : env.words }
     private func string(_ k: CGFloat) -> NSAttributedString {
         if let w = words.first(where: { $0.k == k }) { return w.of }
         var t = k == 1 ? text.attributed(env) : string(1)
@@ -334,7 +334,7 @@ final class TextBox: Box {
     func plain(_ p: ProposedViewSize) -> CGSize {
         let l = laid(p), scale = env.displayScale
         var s = CGSize(width: l.wide, height: l.size.height)
-        // Lines that don't begin at the edge are as wide as from the first letter to the last, blanks that there is room for included.
+        // Lines that don't begin at the edge are as wide as from the first letter to the last, blanks that there is room for included. Letters that are wider than the room don't count beyond it.
         if env.multilineTextAlignment != .leading, l.lines.count > 1, let w = p.width, w.isFinite {
             let part: CGFloat = env.multilineTextAlignment == .center ? 0.5 : 1, all = l.lines.indices.map { i in let one = l.lines[i], x = max(0, (w - one.width) * part); return (x, min(w, x + (isFull(i, l) ? one.full : one.width))) }
             s.width = max(s.width, all.map(\.1).max()! - all.map(\.0).min()!)
