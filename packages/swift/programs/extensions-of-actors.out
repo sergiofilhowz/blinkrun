@@ -1,0 +1,19 @@
+own false
+given false
+ext false
+any false
+anyAsync false
+still false
+here false
+add 1 false
+par false
+gen false
+some false
+main
+any true
+anyAsync true
+still true
+here true
+gen true
+some true
+exit 0

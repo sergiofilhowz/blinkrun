@@ -98,7 +98,7 @@ fn (w: Program).last_name(n: Node) u32 {
     return n.at
 }
 
-// Where a declaration has its name.
+// Where a declaration has its name, or what stands for it: the word `extension`
 fn (w: Program).place_of_decl(decl: u32) u32 {
     let d: Decl = w.decl(decl)
     var node: u32 = d.node
@@ -129,7 +129,12 @@ fn (w: Program).place_of_decl(decl: u32) u32 {
     let end: usize = usize(n.end)
     for i + word.len() <= end {
         if w.p.src[i..<(i + word.len())] == word {
-            if n.kind == Nk.Init || n.kind == Nk.Subscript || n.kind == Nk.Deinit {
+            if (
+                n.kind == Nk.Init
+                || n.kind == Nk.Subscript
+                || n.kind == Nk.Deinit
+                || n.kind == Nk.Extension
+            ) {
                 return u32(i)
             }
             i += word.len()

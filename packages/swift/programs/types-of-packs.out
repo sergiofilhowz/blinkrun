@@ -1,0 +1,6 @@
+["Int", "String"] [] ["Int"] 9 0 6
+["Int", "String"] [] [1, 8]
+Int
+Bool
+(Swift.Int, Swift.Bool) (Swift.Int, Swift.Bool) 2
+exit 0
