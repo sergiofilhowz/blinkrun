@@ -1,0 +1,21 @@
+true Set<Optional<Leaf>>
+true Array<Optional<Leaf>>
+false Array<Optional<Leaf>>
+true Set<Leaf>
+false Array<Optional<Leaf>>
+false Array<Leaf>
+false Array<Optional<Leaf>>
+Array<Above>
+Array<Above>
+Array<Optional<Int>>
+Array<Any>
+Array<Optional<String>>
+Set<Optional<Int>>
+true Given
+true Given
+false Given
+false Given
+true Given
+true Given
+a2 a2 1 1 a5 bc
+exit 0

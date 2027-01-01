@@ -104,6 +104,9 @@ pub const FUN_INHERITS: u32 = 256
 
 // `@convention(block)`: a closure like any other, but for its name
 pub const FUN_BLOCK: u32 = 512
+// What a `subscript(dynamicMember:)` is called as for `x[i]`: the arguments go to the subscript
+// that the key path leads through, and it gives this.
+pub const FUN_THROUGH: u32 = 1024
 
 // A parameter
 pub const ARG_INOUT: u32 = 1

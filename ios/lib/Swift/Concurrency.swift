@@ -609,6 +609,9 @@ struct CheckedContinuation<T, E: Error>: Sendable {
         }
     }
 }
+extension CheckedContinuation where E == any Error {
+    func resume<Er: Error>(with result: sending Result<T, Er>) { _resumer.resume(result.mapError { $0 }) }
+}
 extension CheckedContinuation where T == Void {
     func resume() { _resumer.resume(.success(())) }
 }
@@ -755,7 +758,7 @@ protocol GlobalActor {
         defer { job.locals[key] = old; if mine { _setJob(nil) } }
         return try operation()
     }
-    var description: String { return "TaskLocal" }
+    var description: String { return "\(Self.self)(defaultValue: \(_default))" }
 }
 
 // ---- sequences over time ----

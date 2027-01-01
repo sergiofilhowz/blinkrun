@@ -126,6 +126,11 @@ pub struct Maker {
     staying: Map<u32, bool>,
     // What stands for the `@autoclosure` around a closure
     around: Map<u32, u32>,
+    // The names that keep what stands in the brackets of a key path, and the one being worked out
+    indexes: Map<u32, u32>,
+    index_now: u32,
+    // The key paths that stand for an `x[i]`
+    paths_to: Map<u32, u32>,
     boxed: Map<u32, bool>,
     // The variables that some `consume x` takes the value of
     consumed: Map<u32, bool>,
@@ -293,6 +298,9 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         named: Map<u32, u32>.new(),
         staying: Map<u32, bool>.new(),
         around: Map<u32, u32>.new(),
+        indexes: Map<u32, u32>.new(),
+        index_now: 0,
+        paths_to: Map<u32, u32>.new(),
         boxed: Map<u32, bool>.new(),
         consumed: Map<u32, bool>.new(),
         scanned: List<bool>.new(),

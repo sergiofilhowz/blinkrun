@@ -282,6 +282,10 @@ pub struct Solver {
     steps: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
+    // The nodes of what is written to
+    places: List<u32>,
+    // What lists are of that take whatever goes there from others
+    wide: List<u32>,
     // The parts of two tuples must have the same names: a member against what a protocol asks for
     exact: bool,
     // Whether it has a number written with digits
@@ -330,6 +334,8 @@ pub fn Solver.new(base: u32) Solver {
         wrong_kind: false,
         steps: 0,
         loose: false,
+        places: List<u32>.new(),
+        wide: List<u32>.new(),
         exact: false,
         numbers: false,
         backward: false,
@@ -532,6 +538,9 @@ pub fn (w: mut Program)->add_for(result: u32, con: Con) {
 // What `c` of a conversion says when it is that of an `as`: an object may go to the value it stands
 // for.
 pub const OF_A_CAST: u32 = 1
+
+// The same of what a closure gives, which may never come back.
+const OF_A_BODY: u32 = 2
 
 pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
     w->add(
@@ -779,6 +788,9 @@ fn (w: mut Program)->run(con: u32) bool {
             if c.kind == Ck.Convert && c.c == OF_A_CAST && w->stands_for_held(a, b) {
                 return true
             }
+            if c.kind == Ck.Convert && c.c == OF_A_BODY && w->is_empty(a) {
+                return true
+            }
             return w->fail_between(c.node, c.a, c.b)
         }
         Ck.Conforms => {
@@ -906,7 +918,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 b = w->head(w.unwrapped(b))
             }
             if w->must_wait(a, b, Ck.Convert) {
-                w->convert(a, b, c.node)
+                w->add(Program.plain(Ck.Convert, a, b, OF_A_BODY, 0, c.node))
                 return true
             }
             if w->relate(a, b, Ck.Convert, c.node) {
@@ -1511,7 +1523,10 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
                 if p == q {
                     continue
                 }
-                if w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR) && w.is_wide(q) {
+                if w.types.kind(q) == Kd.Var && w.s.wide.contains(q) {
+                    w->cost(SC_UPCAST)
+                    w->add(Program.plain(Ck.Convert, p, q, 0, 0, node))
+                } else if w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR) && w.is_wide(q) {
                     // `let all: [Any] = Array(numbers)`: of `Any`, or of what goes there
                     w->add(Program.plain(Ck.Element, p, q, 0, 0, node))
                 } else if w.types.has(p, HAS_VAR) || w.types.has(q, HAS_VAR) {

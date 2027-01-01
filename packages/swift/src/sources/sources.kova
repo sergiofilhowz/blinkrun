@@ -386,6 +386,10 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     for i in 0..<s.c.module_count() {
         config.modules->add(atoms->intern(s.c.module_name(i).bytes()))
     }
+    // What they have is in `Swift` here.
+    for word in ["_Concurrency", "_StringProcessing"] {
+        config.modules->add(atoms->intern(word.bytes()))
+    }
     var order = List<usize>.new()
     s->want("Swift", mut order)
     s->want("Regex", mut order)

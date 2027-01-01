@@ -298,6 +298,9 @@ const FACT_LATER_THROWS: u32 = 128
 
 const FACT_LATER_WAITS: u32 = 256
 
+// The variable that is named here can't be set from here: `private(set) var`.
+pub const FACT_SEALED: u32 = 512
+
 // What a node names.
 pub struct Pick {
     pub decl: u32,
@@ -379,6 +382,10 @@ pub struct Program {
     // `$n.T` of such a name: which protocol asks
     askers: Map<u32, u32>,
     operators: Map<u32, u32>,
+    // Whether a type has a `??` of its own
+    own_coalesce: bool,
+    // Whether an operator of that name may give a function
+    gives_functions: Map<u32, bool>,
     groups: List<Precedence>,
     extensions: List<u32>,
     // Types of the standard library by the number of their name
@@ -455,6 +462,8 @@ pub struct Program {
     homes: Map<u32, Home>,
     // The names of the types with `@globalActor`
     actors: Set<u32>,
+    // What the functions of an operator change, by its name and how many it takes: `see_operator`
+    changers: Map<u64, u32>,
     // Of each closure where it begins and ends, and those that the main queue is given
     closures: List<[2]u32>,
     pub on_main: Set<u32>,
@@ -531,6 +540,8 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         answered_in: Map<Asked, u32>.new(),
         askers: Map<u32, u32>.new(),
         operators: Map<u32, u32>.new(),
+        own_coalesce: false,
+        gives_functions: Map<u32, bool>.new(),
         groups: List<Precedence>.new(),
         extensions: List<u32>.new(),
         known: List<u32>.filled(WORD_COUNT + 1, 0),
@@ -574,6 +585,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         outside: Map<u32, u32>.new(),
         homes: Map<u32, Home>.new(),
         actors: Set<u32>.new(),
+        changers: Map<u64, u32>.new(),
         closures: List<[2]u32>.new(),
         on_main: Set<u32>.new(),
         no_wrappers: Set<u32>.new(),

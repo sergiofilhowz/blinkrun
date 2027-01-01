@@ -2193,6 +2193,10 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
     }
     for decl in all {
         m->check(decl)
+        if (m.w.decl(decl).flags & lang::D_WRAPPED) != 0 {
+            // What makes it is put together then.
+            m->check(m.w.decl(decl).info)
+        }
     }
     m->check(key.decl)
     m->look(block)

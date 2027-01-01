@@ -34,7 +34,7 @@ fn (w: mut Program)->synthesize(decl: u32) {
         var text = ""
         match w.decl(c.protocol).name {
             W_BIG_EQUATABLE => {
-                text = w.equal_text(decl)
+                text = w->equal_text(decl, c.place)
                 if w->equals_by_raw(decl, c.place) {
                     var type = "Self"
                     if w.decl(decl).kind.is_class() {
@@ -44,7 +44,7 @@ fn (w: mut Program)->synthesize(decl: u32) {
                 }
             }
             W_BIG_HASHABLE => text = w.hash_text(decl)
-            W_BIG_COMPARABLE => text = w.less_text(decl)
+            W_BIG_COMPARABLE => text = w->less_text(decl, c.place)
             W_BIG_RAW_REPRESENTABLE => text = w.raw_text(decl)
             W_BIG_CASE_ITERABLE => text = w.cases_text(decl)
             W_BIG_CODING_KEY => text = w.key_text(decl)
@@ -73,7 +73,7 @@ fn (w: mut Program)->synthesize(decl: u32) {
 // Whether two of a type are equal when their raw values are, which goes before all that it keeps.
 // `place` is where it is said to be `Equatable`.
 fn (w: mut Program)->equals_by_raw(decl: u32, place: u32) bool {
-    if w.nominal(decl).raw != 0 || w.has_for_two(decl, W_OP_EQUAL) {
+    if w.nominal(decl).raw != 0 || w->has_for_two(decl, place, W_OP_EQUAL) {
         return false
     }
     let raw: u32 = w.core_type(W_BIG_RAW_REPRESENTABLE)
@@ -119,6 +119,8 @@ fn (w: mut Program)->all_have(decl: u32, place: u32, name: u32, first: u32) bool
                 && w.field(w.node(d.node).c, FN_GENERICS) == 0
                 && w.field(w.node(d.node).c, FN_BODY) != 0
                 && (first == 0 || w.label_first(d) == first)
+                && ((first != W_TO && first != W_FROM) || w->takes_coder(d))
+                && ((name != W_OP_EQUAL && name != W_OP_LESS) || w.takes_two(at, decl))
                 && w->has_all_of(decl, place, d.parent)
                 && w->has_there(decl, place, c.place)
             ) {
@@ -245,7 +247,8 @@ fn (w: Program).wrapped_among(decl: u32) List<u32> {
     return out
 }
 
-fn (w: mut Program)->declare_storage(decl: u32, of: u32) {
+// The `_x` and the `$x` of a wrapped variable
+fn (w: mut Program)->declare_beside(of: u32) [2]u32 {
     let d: Decl = w.decl(of)
     let plain: String = w.name_of(d.name).clone()
     let under: u32 = w.p.atoms->intern("_${plain}".bytes())
@@ -273,13 +276,17 @@ fn (w: mut Program)->declare_storage(decl: u32, of: u32) {
     )
     w.decls[usize(projected)].info = storage
     w.decls[usize(projected)].access = d.access
+    w.decls[usize(of)].info = storage
+    return [storage, projected]
+}
+
+fn (w: mut Program)->declare_storage(decl: u32, of: u32) {
     // Beside the fields, not among them: it is where the variable itself is.
-    for id in [_]u32([storage, projected]) {
+    for id in w->declare_beside(of) {
         let key: u64 = pair(decl, w.decl(id).name)
         w.decls[usize(id)].next = w.members.get(key) ?? 0
         w.members->put(key, id)
     }
-    w.decls[usize(of)].info = storage
 }
 
 // The attribute that is a wrapper
@@ -812,6 +819,43 @@ fn (w: Program).member_is(decl: u32, name: u32, first: u32) bool {
     return false
 }
 
+// The same of `encode(to:)` and `init(from:)`: of a coder, and not of a `Box` of its own.
+fn (w: mut Program)->codes_itself(decl: u32, name: u32, first: u32) bool {
+    var at: u32 = w.members.get(pair(decl, name)) ?? 0
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        if (
+            (d.kind == Dk.Function || d.kind == Dk.Init)
+            && (d.flags & D_SYNTHETIC) == 0
+            && w.label_first(d) == first
+            && w->takes_coder(d)
+        ) {
+            return true
+        }
+        at = d.next
+    }
+    return false
+}
+
+// Whether all that a function takes may be a coder: no `inout`, and no type that isn't a protocol.
+fn (w: mut Program)->takes_coder(d: Decl) bool {
+    let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
+    if w.p.tree.count(list) != 1 {
+        return false
+    }
+    let type: u32 = w.field(w.node(w.p.tree.item(list, 0)).c, PA_TYPE)
+    if (w.marks_of(type) & ARG_INOUT) != 0 {
+        return false
+    }
+    let n: Node = w.node(type)
+    if n.kind != Nk.TypeName || n.c != 0 {
+        return true
+    }
+    let named: u32 = w->type_named(n.a, d.parent, d.file)
+    let kind: Dk = w.decl(named).kind
+    return named == 0 || (kind != Dk.Struct && kind != Dk.Enum && !kind.is_class())
+}
+
 fn (w: Program).label_first(d: Decl) u32 {
     let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
     if w.p.tree.count(list) == 0 {
@@ -831,11 +875,12 @@ fn (w: mut Program)->has_all_of(decl: u32, place: u32, extension: u32) bool {
     return w->requirements_hold(w->generics_of(extension), self, w->generics_of(place))
 }
 
-// Whether a type has an operator for two of its own, in it or beside it. `X == Int` is another one.
-fn (w: Program).has_for_two(decl: u32, name: u32) bool {
+// Whether a type has an operator for two of its own, in it or beside it. `X == Int` is another one,
+// and what it has under other conditions than those of `place`, which says that it can be compared.
+fn (w: mut Program)->has_for_two(decl: u32, place: u32, name: u32) bool {
     var at: u32 = w.members.get(pair(decl, name)) ?? 0
     for at != 0 {
-        if w.takes_two(at, decl) {
+        if w.takes_two(at, decl) && w->has_there(decl, place, w.decl(at).parent) {
             return true
         }
         at = w.decl(at).next
@@ -871,8 +916,8 @@ fn (w: Program).is_name_of(type: Node, decl: u32) bool {
     return type.kind == Nk.TypeName && (type.a == W_BIG_SELF || type.a == w.decl(decl).name)
 }
 
-fn (w: Program).equal_text(decl: u32) String {
-    if w.has_for_two(decl, W_OP_EQUAL) || w.decl(decl).kind.is_class() {
+fn (w: mut Program)->equal_text(decl: u32, place: u32) String {
+    if w->has_for_two(decl, place, W_OP_EQUAL) || w.decl(decl).kind.is_class() {
         return ""
     }
     var out = "static func == (a: Self, b: Self) -> Swift.Bool {\n"
@@ -930,8 +975,12 @@ fn (w: Program).kept_name(field: u32) String {
 
 // The cases of an enum without raw values are in the order that they are written in, and two of the
 // same case in that of what they hold.
-fn (w: Program).less_text(decl: u32) String {
-    if w.decl(decl).kind != Dk.Enum || w.nominal(decl).raw != 0 || w.has_for_two(decl, W_OP_LESS) {
+fn (w: mut Program)->less_text(decl: u32, place: u32) String {
+    if (
+        w.decl(decl).kind != Dk.Enum
+        || w.nominal(decl).raw != 0
+        || w->has_for_two(decl, place, W_OP_LESS)
+    ) {
         return ""
     }
     if !w.has_payload(decl) {
@@ -1228,7 +1277,7 @@ fn (w: Program).field_named(decl: u32, name: u32) u32 {
 }
 
 fn (w: mut Program)->encode_text(decl: u32) String {
-    if w.member_is(decl, W_ENCODE, W_TO) || w.nominal(decl).raw != 0 {
+    if w->codes_itself(decl, W_ENCODE, W_TO) || w.nominal(decl).raw != 0 {
         return ""
     }
     var out = ""
@@ -1321,7 +1370,7 @@ fn (w: Program).part_name(list: u32, i: usize) String {
 }
 
 fn (w: mut Program)->decode_text(decl: u32) String {
-    if w.member_is(decl, W_INIT, W_FROM) || w.nominal(decl).raw != 0 {
+    if w->codes_itself(decl, W_INIT, W_FROM) || w.nominal(decl).raw != 0 {
         return ""
     }
     var out = ""
