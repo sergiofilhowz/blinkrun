@@ -102,18 +102,17 @@ struct Picks: ViewModifier {
         else if !said.x.picks.isEmpty || !said.y.picks.isEmpty || !said.turns.isEmpty { content.contentShape(Rectangle()).gesture(pick) }
         else { content }
     }
+    /// A finger that goes a bit, or stays for a while and then goes: a tap chooses nothing, and once it is up nothing is chosen any more. How long it has to stay isn't measured.
     private var pick: some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { d in
-                for (all, a, b) in [(said.x.picks, d.startLocation.x, d.location.x), (said.y.picks, d.startLocation.y, d.location.y)] where !all.isEmpty {
-                    let isX = all.count == said.x.picks.count && a == d.startLocation.x
-                    if all.contains(where: { $0.one != nil }) { if isX { proxy.selectXValue(at: b) } else { proxy.selectYValue(at: b) } }
-                    if all.contains(where: { $0.range != nil }) { if isX { proxy.selectXRange(from: a, to: b) } else { proxy.selectYRange(from: a, to: b) } }
-                }
-                if !said.turns.isEmpty { proxy.selectAngleValue(at: proxy.angle(at: d.location)) }
-            }
-            .onEnded { _ in for p in said.x.picks + said.y.picks + said.turns { p.one?(nil) } }
+        DragGesture().onChanged { take($0.location) }.onEnded { _ in drop() }
+            .exclusively(before: LongPressGesture(minimumDuration: 0.5).sequenced(before: DragGesture(minimumDistance: 0)).onChanged { if case .second(_, let d?) = $0 { take(d.location) } }.onEnded { _ in drop() })
     }
+    private func take(_ p: CGPoint) {
+        if said.x.picks.contains(where: { $0.one != nil }) { proxy.selectXValue(at: p.x) }
+        if said.y.picks.contains(where: { $0.one != nil }) { proxy.selectYValue(at: p.y) }
+        if !said.turns.isEmpty { proxy.selectAngleValue(at: proxy.angle(at: p)) }
+    }
+    private func drop() { for p in said.x.picks + said.y.picks + said.turns { p.one?(nil) } }
 }
 
 // MARK: Where a scrolled chart stops
@@ -125,7 +124,12 @@ public protocol ChartScrollTargetBehavior { func updateTarget(_ target: inout Sc
 }
 public struct PagingChartScrollTargetBehavior: ChartScrollTargetBehavior {
     public init() {}
-    public func updateTarget(_ t: inout ScrollTarget, context c: ChartScrollTargetBehaviorContext) { PagingScrollTargetBehavior().updateTarget(&t, context: c.own) }
+    /// The page that is nearest to where it would go by itself, which may be several away.
+    public func updateTarget(_ t: inout ScrollTarget, context c: ChartScrollTargetBehaviorContext) {
+        let room = c.own.containerSize
+        if c.own.axes.contains(.horizontal), room.width > 0 { t.rect.origin.x = (t.rect.minX / room.width).rounded() * room.width }
+        if c.own.axes.contains(.vertical), room.height > 0 { t.rect.origin.y = (t.rect.minY / room.height).rounded() * room.height }
+    }
 }
 public struct ValueAlignedLimitBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), never = Self(own: 2) }
 public struct MajorValueAlignment<V> { let own: (any Sendable)?, page: Bool; let of: V? ; let part: DateComponents? }

@@ -92,9 +92,11 @@ extension Toggle: Made {
         if n.inMenu { return AnyView(VStack { label.kept("menuTitle") }.kept("menuPart", MenuPart.toggle(isOn))) }
         let c = ToggleStyleConfiguration(label: Given(label), isOn: isOn, isMixed: isMixed), hidden = n.env[told: "labelsHidden"] != nil
         let s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
+        // In a group of controls it is some parts, and none of them is one to turn on.
+        if let s = s as? PartToggleStyle { return AnyView(erased(s, c)) }
         let own: any View = switch s {
         // A switch has no words: it hangs from the line that they stand on.
-        case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).alignmentGuide(.firstTextBaseline) { _ in 0 })
+        case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Hanging().callAsFunction { Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint) }.alignmentGuide(.firstTextBaseline) { _ in 0 })
         case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
