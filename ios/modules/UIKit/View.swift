@@ -493,7 +493,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, preferredMaxLayoutWidth: CGFloat = 0
     open var isEnabled = true { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (text, nil, .staticText) }
-    private func words(_ width: CGFloat) -> CGSize {
+    private func words(_ width: CGFloat, most: Int? = nil) -> CGSize {
+        let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
         if all.length == 0 { return .zero }
         let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font), s = CGSize(width: numberOfLines == 1 ? t.size.width : max(t.size.width, min(room, t.wide)), height: t.size.height), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
@@ -502,7 +503,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
     open var highlightedTextColor: UIColor?, shadowColor: UIColor?, shadowOffset = CGSize(width: 0, height: -1)
     open var isHighlighted = false { didSet { if isHighlighted != oldValue { setNeedsDisplay() } } }
-    open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(n == 1 ? 0 : b.width); return CGRect(x: b.minX, y: b.minY, width: min(b.width, s.width), height: min(b.height, s.height)) }
+    open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(b.width, most: n); return CGRect(x: b.minX, y: b.minY, width: min(b.width, s.width), height: min(b.height, s.height)) }
     open func drawText(in r: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let list = DisplayList()
