@@ -14,6 +14,7 @@
 #              (default: origin/ios-stage-1)
 #   suites     the packages of SUITES.md: only when it is named, or with --suites
 #   nio        programs that use swift-nio, of the packages that suites has: with it
+#   apps       other people's apps (ios/tools/apps.sh): only when it is named, and only with LONGE, where they are shut in
 #
 # What each part wrote is in kova-out/whole/<part>.log. With --note, when all is well, the last line says how the tests of the
 # example do beside those of the last time it was given, in processor time, memory and the program's size: both programs run
@@ -145,6 +146,10 @@ part() {
         mkdir -p "$from"
         for one in swift-nio swift-atomics swift-collections; do ln -s "$(ls -d "$have/$one"-[0-9]* | sort -V | tail -1)" "$from/$one"; done
         BLINKRUN_IOS_PACKAGES=$from SWIFT=$swift/swift packages/swift/tools/nio.sh ;;
+    apps) BLINKRUN_NETWORK=off IOS=$ios OUT=$out/apps JOBS=${JOBS:-4} ios/tools/apps.sh
+        local code=$?
+        rm -rf "$out"/apps/*.out
+        return $code ;;
     speed) speed ;;
     *) echo "there is no part $1"; return 2 ;;
     esac
@@ -192,6 +197,8 @@ words() {
     # The first count is of all of them, those after it of what was run again.
     programs) { grep -m1 ' differ$' "$log"; sed -n 's/^0 differ, but/but/p' "$log"; } | paste -sd ' ' ;;
     speed) tail -1 "$log" ;;
+    apps) awk -F ' *[|] *' '/^[|] \[/{n++; if ($4 ~ /^[0-9]+$/) p += $4; else q++; if ($5 == "yes") s++; if (split($6, t, " of ") == 2) {x += t[1]; y += t[2]}}
+        END{printf "%d apps, %d not read, %d problems, %d first screens, %d of %d tests\n", n, q, p, s, x, y}' "$log" ;;
     *) grep ' differ$' "$log" ;;
     esac
 }
@@ -223,7 +230,7 @@ wrong() {
 local_parts() {
     local one bad=0 pids=()
     if wants 'types|programs|c|refused|offline|cases|nio'; then build swift swift cc check & pids+=($!); fi
-    if wants 'example|said|macros|suites|speed'; then build ios ios & pids+=($!); fi
+    if wants 'example|said|macros|suites|apps|speed'; then build ios ios & pids+=($!); fi
     for one in "${pids[@]+"${pids[@]}"}"; do wait "$one" || { echo "BAD build     see kova-out/whole/build-*.log"; grep -h -m5 'error' "$out"/build-*.log; return 1; }; done
     pids=()
     for one in "${parts[@]}"; do run "$one" & pids+=($!); done
@@ -251,6 +258,11 @@ else
             while read -r one; do with+=(--with "$one"); done <"$out/fetch.log"
             [ -d ~/.cache/blinkrun/ios/packages ] && with+=(--with ~/.cache/blinkrun/ios/packages)
         fi
+        if [[ " $* " == *" apps "* ]]; then
+            build ios ios || { echo "BAD build     see kova-out/whole/build-ios.log"; return 1; }
+            FETCH=1 OUT=$TMPDIR/apps ios/tools/apps.sh >"$out/fetch-apps.log" 2>&1 || { echo "BAD fetch     see kova-out/whole/fetch-apps.log"; return 1; }
+            with+=(--with "${APPS:-$HOME/.cache/blinkrun/ios/apps}" --with ~/.cache/blinkrun/ios/packages)
+        fi
         for _ in 1 2; do
             LC_ALL=C "$LONGE" --on "$on" --limit 900 "${with[@]+"${with[@]}"}" --get kova-out/whole -- bash -c "rm -rf kova-out/whole; exec env PACKAGES='$PACKAGES' ios/tools/whole.sh --there $*" 2>"$out/$on.err" | tee "$out/$on.lines"
             [ "${PIPESTATUS[0]}" -eq 0 ] && return 0
@@ -263,7 +275,7 @@ else
     pids=()
     # Tests of the packages read fonts/ (docs/SUITES.md), which git doesn't know and so isn't there: many pass without having looked.
     # shellcheck disable=SC2046
-    { away vps $(of 'example said macros suites nio') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
+    { away vps $(of 'example said macros suites nio apps') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
     # shellcheck disable=SC2207
     parts=($(of 'embedded programs offline tests'))
     # The tests want some of this machine, too.
