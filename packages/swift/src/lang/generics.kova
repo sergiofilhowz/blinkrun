@@ -1052,6 +1052,16 @@ pub fn (w: mut Program)->member_asked(base: u32, name: u32, env: u32, asker: u32
     match b.kind {
         Kd.Nominal => {
             let by: u32 = w->torn_by(b.a, name, asker)
+            if by != 0 || !w.shared.contains(name) {
+                var file: u32 = NO_FILE
+                if by != 0 {
+                    file = w.file_for(b.a, by)
+                }
+                let apart: u32 = w->alias_for(base, name, env, file)
+                if apart != 0 {
+                    return apart
+                }
+            }
             let found: u32 = w->witness_type(b.a, name, by)
             if found == 0 {
                 return T_ERROR
@@ -1095,6 +1105,37 @@ pub fn (w: mut Program)->member_asked(base: u32, name: u32, env: u32, asker: u32
         }
         _ => return T_ERROR
     }
+}
+
+const NO_FILE: u32 = 0xFFFFFFFF
+
+// What `name` is for this type where several extensions say it, each for some types only; 0 where
+// that isn't so. Only what can be seen from `file` is looked at, if that is one.
+fn (w: mut Program)->alias_for(base: u32, name: u32, env: u32, file: u32) u32 {
+    var type: u32 = base
+    for type != 0 && w.types.kind(type) == Kd.Nominal {
+        var at: u32 = w.nested.get(pair(w.types.at(type).a, name)) ?? 0
+        if at != 0 && w.decl(at).next == 0 {
+            return 0
+        }
+        for at != 0 {
+            let d: Decl = w.decl(at)
+            if (
+                d.kind == Dk.Alias
+                && w.is_conditional(d.parent)
+                && (file == NO_FILE || w.visible(at, file))
+                && w->place_holds(type, d.parent, env)
+            ) {
+                let list: List<u32> = w.types.list_of(type).clone()
+                let pack: u32 = w.types->make(Kd.Pack, 0, list)
+                let under: u32 = w->alias_type(at)
+                return w->substitute(under, w->generics_of(d.parent), pack, env)
+            }
+            at = d.next
+        }
+        type = w->superclass(type, env)
+    }
+    return 0
 }
 
 // What the associated type `name` of a type of ours is, in its own parameters; 0 if it has none.
@@ -1145,7 +1186,13 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32, asker: u32) u32 {
     }
     for head != 0 {
         match w.decl(head).kind {
-            Dk.Generic => return w->named_as_asked(decl, name, head, asker)
+            Dk.Generic => {
+                // What a sequence over time fails with is what its iterator throws, whatever a
+                // parameter of that name is.
+                if name != W_BIG_FAILURE || !w->goes_over_time(decl) {
+                    return w->named_as_asked(decl, name, head, asker)
+                }
+            }
             Dk.Alias => {
                 if w.is_conditional(w.decl(head).parent) {
                     let key = Asked{ type: decl, name: name, protocol: asker }
@@ -1216,6 +1263,13 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32, asker: u32) u32 {
         }
     }
     return 0
+}
+
+fn (w: mut Program)->goes_over_time(decl: u32) bool {
+    return (
+        w->conformance_of(decl, w.core_type(W_BIG_ASYNC_SEQUENCE)) != 0
+        || w->conformance_of(decl, w.core_type(W_BIG_ASYNC_ITERATOR_PROTOCOL)) != 0
+    )
 }
 
 // `struct Shown<Item, Body: View>: ViewModifier`, with a parameter of the name that a protocol asks
@@ -1438,7 +1492,27 @@ fn (w: mut Program)->infer_witness(decl: u32, protocol: u32, name: u32) u32 {
             }
         }
     }
+    if name == W_BIG_FAILURE && protocol == w.core_type(W_BIG_ASYNC_ITERATOR_PROTOCOL) {
+        // `next()` says what it throws without being asked.
+        for one in w->members_of(decl, W_NEXT) {
+            let type: u32 = w->type_of(one)
+            if w.decl(one).kind == Dk.Function && w.types.arity(type) == 0 {
+                return w->thrown_by_type(type)
+            }
+        }
+    }
     return 0
+}
+
+// What a function of this type may throw: `Never`, where it doesn't.
+fn (w: mut Program)->thrown_by_type(type: u32) u32 {
+    if (w.types.at(type).a & FUN_THROWS) == 0 {
+        return w->core_of(W_BIG_NEVER, [])
+    }
+    if w.types.thrown(type) != 0 {
+        return w.types.thrown(type)
+    }
+    return w->any_error()
 }
 
 // Whether an extension of a protocol is for a type: what its `where` says of `Self` alone. The rest
@@ -1477,6 +1551,14 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
         ) {
             let type: u32 = w->type_of(at)
             var found: u32 = w.part_at(pattern, type, wanted)
+            if (
+                found == 0
+                && d.kind == Dk.Function
+                && w.types.thrown(pattern) == wanted
+                && w.types.arity(type) == w.types.arity(pattern)
+            ) {
+                found = w->thrown_by_type(type)
+            }
             if found != 0 && !w.takes_alike(pattern, type, at) {
                 found = 0
             }
@@ -1499,8 +1581,7 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
     return 0
 }
 
-// `Range<Index>` isn't what takes an `Int` or a `Base.Index`, and a `RangeSet<Index>` isn't a
-// `Range<Index>`.
+// `Range<Index>` isn't what takes an `Int`, and a `RangeSet<Index>` isn't a `Range<Index>`.
 fn (w: Program).takes_alike(pattern: u32, type: u32, decl: u32) bool {
     if w.types.kind(pattern) != Kd.Function {
         return true
@@ -1511,6 +1592,7 @@ fn (w: Program).takes_alike(pattern: u32, type: u32, decl: u32) bool {
         if asked.kind == Kd.Nominal && given.kind == Kd.Nominal && given.a != asked.a {
             return false
         }
+        // Nor is the `Base.Index` of what it is made of, whatever that may be.
         if (
             asked.kind == Kd.Nominal
             && (given.kind == Kd.Param || given.kind == Kd.Member)
@@ -1638,7 +1720,7 @@ pub fn (w: Program).mentions(type: u32, part: u32) bool {
             }
         }
         Kd.Function => {
-            if w.mentions(w.types.result(type), part) {
+            if w.mentions(w.types.result(type), part) || w.types.thrown(type) == part {
                 return true
             }
             for i in 0..<w.types.arity(type) {

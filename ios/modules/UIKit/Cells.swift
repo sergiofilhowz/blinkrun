@@ -98,10 +98,10 @@ final class Hairline: UIView {
     open func defaultContentConfiguration() -> UIListContentConfiguration { switch style { case .default: .cell(); case .subtitle: .subtitleCell(); default: .valueCell() } }
     open func defaultBackgroundConfiguration() -> UIBackgroundConfiguration { .listCell().inList(grouped: isGrouped) }
     /// Nil where an app wants none of the system's.
-    private var ground: UIBackgroundConfiguration?, ownGround = false
+    private var given: UIBackgroundConfiguration?, ownGround = false
     open var backgroundConfiguration: UIBackgroundConfiguration? {
-        get { ownGround ? ground : usesSystemGround ? defaultBackgroundConfiguration() : nil }
-        set { (ground, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); dress() }
+        get { ownGround ? given : usesSystemGround ? defaultBackgroundConfiguration() : nil }
+        set { (given, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); dress() }
     }
     private var usesSystemGround: Bool { backgroundColor == nil && backgroundView == nil }
     open var configurationState: UICellConfigurationState {
@@ -325,7 +325,7 @@ final class Hairline: UIView {
     var isLast = false
     /// The margins that the table has for its rows.
     private var side: CGFloat { table?.style == .insetGrouped ? 20 : 16 }
-    open override var usualMargins: UIEdgeInsets { UIEdgeInsets(top: 15, left: side, bottom: 15, right: side) }
+    override var usualMargins: NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: 15, leading: side, bottom: 15, trailing: side) }
     open override func layoutSubviews() {
         super.layoutSubviews()
         measures = true

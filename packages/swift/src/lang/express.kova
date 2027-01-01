@@ -248,6 +248,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 return T_ERROR
             }
             let to: u32 = w->visit_place(n.a)
+            w->note(Nt.Place, n.a, 0, 0, 0, PUT)
             let from: u32 = w->visit(n.b)
             w->convert(from, to, n.b)
             return T_VOID
@@ -298,6 +299,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         }
         Nk.AddressOf => {
             let of: u32 = w->visit_place(n.a)
+            w->note(Nt.Place, n.a, 0, 0, 0, GIVEN)
             return w.types->make(Kd.Inout, of, [])
         }
         Nk.KeyPath => return w->key_path(node, n)
@@ -814,6 +816,10 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
             }
             if w.types.kind(base) != Kd.Nominal {
                 return w->type_of_param(base, n.b)
+            }
+            let apart: u32 = w->alias_for(base, n.b, w.env, file)
+            if apart != 0 {
+                return apart
             }
             let found: u32 = w->nested_type(w.types.at(base).a, n.b, file)
             if found == 0 {

@@ -82,7 +82,7 @@ final class Seen: NSObject, XCUIElementSnapshot {
     }
     var dictionaryRepresentation: [XCUIElement.AttributeName: Any] {
         var d: [XCUIElement.AttributeName: Any] = [.identifier: identifier, .label: label, .title: title, .elementType: Int(elementType.rawValue), .enabled: isEnabled, .selected: isSelected, .hasFocus: hasFocus, .horizontalSizeClass: horizontalSizeClass.rawValue, .verticalSizeClass: verticalSizeClass.rawValue, .frame: ["X": Double(frame.minX), "Y": Double(frame.minY), "Width": Double(frame.width), "Height": Double(frame.height)]]
-        if let value { d[.value] = value }
+        if let value, !isHollow { d[.value] = value }
         if let placeholderValue { d[.placeholderValue] = placeholderValue }
         if !kids.isEmpty { d[.children] = kids.map(\.dictionaryRepresentation) }
         return d

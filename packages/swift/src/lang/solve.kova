@@ -215,6 +215,8 @@ pub enum Nt implements std::Equality {
     Quiet,
     // The node may name another as well as what was chosen.
     Tied,
+    // Something is done to what the node names, which has to be a place: `how` says what.
+    Place,
 }
 
 pub struct Note {
@@ -959,7 +961,7 @@ fn (w: mut Program)->must_wait(a: u32, b: u32, how: Ck) bool {
 
 // A function of two where one of a pair is asked for, and it isn't known yet what the pair is
 fn (w: mut Program)->waits_for_pair(a: u32, b: u32) bool {
-    if w.types.kind(b) != Kd.Function || w.types.arity(b) != 1 || w.types.arity(a) < 2 {
+    if w.types.kind(b) != Kd.Function || w.types.arity(b) != 1 || w.types.arity(a) == 1 {
         return false
     }
     let whole: u32 = w->head(w.types.param(b, 0))
@@ -1028,7 +1030,22 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
         Kd.Any => return w->relate_any(a, b, node)
         Kd.Nominal => return w->relate_nominal(a, b, how, node)
         Kd.Tuple => return w->relate_tuples(a, b, how, node)
-        Kd.Function => return w->relate_functions(a, b, node)
+        Kd.Function => {
+            if how == Ck.Argument && x.kind == Kd.Function && w.types.arity(a) == 0 {
+                // `just.sink(receiveValue: reload)`: nothing is given where a `Void` is, and a
+                // function that takes nothing goes there too.
+                if w->waits_for_pair(a, b) {
+                    w->add(Program.plain(how, a, b, 0, 0, node))
+                    return true
+                }
+                if w.types.arity(b) == 1 && w->head(w.types.param(b, 0)) == T_VOID {
+                    w->cost(SC_FUNCTION)
+                    let list: List<u32> = List<u32>.from([w.types.part(b, 0), w.types.part(b, 1)])
+                    return w->relate_functions(a, w.types->make(Kd.Function, y.a, list), node)
+                }
+            }
+            return w->relate_functions(a, b, node)
+        }
         Kd.Meta => {
             if x.kind != Kd.Meta {
                 return false

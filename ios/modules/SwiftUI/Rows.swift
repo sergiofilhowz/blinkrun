@@ -32,6 +32,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         if now != look || under != tight { (look, tight) = (now, under); reshaped() }
         var inner = env
         inner[told: "inList"] = [look.side]
+        inner[told: "inForm"] = v is any Filled ? [true] : nil
         super.take(v, inner)
         let hidden = (env.told("scrollContentBackground") as Visibility?) == .hidden
         ground = hidden || env.told["onGlass"] != nil ? nil : look.ground

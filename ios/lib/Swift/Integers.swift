@@ -1,6 +1,6 @@
 // Written by numbers.py
 
-@frozen @_native("i64") struct Int: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
+@frozen @_native("i64") struct Int: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {
     typealias IntegerLiteralType = Int
     typealias Magnitude = UInt
     typealias Stride = Int
@@ -75,7 +75,7 @@
     }
     var magnitude: UInt { return UInt(truncatingIfNeeded: self < 0 ? 0 &- self : self) }
     func hash(into hasher: inout Hasher) { hasher._feed(UInt64(truncatingIfNeeded: self)) }
-    func advanced(by n: Int) -> Int { return self + Int(n) }
+    func advanced(by n: Int) -> Int { return self + n }
     func distance(to other: Int) -> Int { return Int(other) - Int(self) }
     var words: [UInt] { return [UInt(truncatingIfNeeded: self)] }
     var description: String { return _textOf(Int64(self)) }
@@ -94,7 +94,7 @@
     init<P: _Pointer>(bitPattern pointer: P?) { self = Int(bitPattern: _bits(pointer, UInt.self)) }
 }
 
-@frozen @_native("u64") struct UInt: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
+@frozen @_native("u64") struct UInt: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {
     typealias IntegerLiteralType = UInt
     typealias Magnitude = UInt
     typealias Stride = Int
@@ -186,7 +186,7 @@
     init<P: _Pointer>(bitPattern pointer: P?) { self = UInt(bitPattern: _bits(pointer, Int.self)) }
 }
 
-@frozen @_native("i8") struct Int8: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
+@frozen @_native("i8") struct Int8: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {
     typealias IntegerLiteralType = Int8
     typealias Magnitude = UInt8
     typealias Stride = Int
@@ -261,7 +261,7 @@
     }
     var magnitude: UInt8 { return UInt8(truncatingIfNeeded: self < 0 ? 0 &- self : self) }
     func hash(into hasher: inout Hasher) { hasher._feed(UInt64(truncatingIfNeeded: self)) }
-    func advanced(by n: Int) -> Int8 { return self + Int8(n) }
+    func advanced(by n: Int) -> Int8 { return Int8(Int(self) + n) }
     func distance(to other: Int8) -> Int { return Int(other) - Int(self) }
     var words: [UInt] { return [UInt(truncatingIfNeeded: self)] }
     var description: String { return _textOf(Int64(self)) }
@@ -278,7 +278,7 @@
     @_native("same_bits") init(bitPattern x: UInt8)
 }
 
-@frozen @_native("u8") struct UInt8: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
+@frozen @_native("u8") struct UInt8: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {
     typealias IntegerLiteralType = UInt8
     typealias Magnitude = UInt8
     typealias Stride = Int
@@ -368,7 +368,7 @@
     @_native("same_bits") init(bitPattern x: Int8)
 }
 
-@frozen @_native("i16") struct Int16: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
+@frozen @_native("i16") struct Int16: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {
     typealias IntegerLiteralType = Int16
     typealias Magnitude = UInt16
     typealias Stride = Int
@@ -443,7 +443,7 @@
     }
     var magnitude: UInt16 { return UInt16(truncatingIfNeeded: self < 0 ? 0 &- self : self) }
     func hash(into hasher: inout Hasher) { hasher._feed(UInt64(truncatingIfNeeded: self)) }
-    func advanced(by n: Int) -> Int16 { return self + Int16(n) }
+    func advanced(by n: Int) -> Int16 { return Int16(Int(self) + n) }
     func distance(to other: Int16) -> Int { return Int(other) - Int(self) }
     var words: [UInt] { return [UInt(truncatingIfNeeded: self)] }
     var description: String { return _textOf(Int64(self)) }
@@ -460,7 +460,7 @@
     @_native("same_bits") init(bitPattern x: UInt16)
 }
 
-@frozen @_native("u16") struct UInt16: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
+@frozen @_native("u16") struct UInt16: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {
     typealias IntegerLiteralType = UInt16
     typealias Magnitude = UInt16
     typealias Stride = Int
@@ -550,7 +550,7 @@
     @_native("same_bits") init(bitPattern x: Int16)
 }
 
-@frozen @_native("i32") struct Int32: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
+@frozen @_native("i32") struct Int32: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {
     typealias IntegerLiteralType = Int32
     typealias Magnitude = UInt32
     typealias Stride = Int
@@ -625,7 +625,7 @@
     }
     var magnitude: UInt32 { return UInt32(truncatingIfNeeded: self < 0 ? 0 &- self : self) }
     func hash(into hasher: inout Hasher) { hasher._feed(UInt64(truncatingIfNeeded: self)) }
-    func advanced(by n: Int) -> Int32 { return self + Int32(n) }
+    func advanced(by n: Int) -> Int32 { return Int32(Int(self) + n) }
     func distance(to other: Int32) -> Int { return Int(other) - Int(self) }
     var words: [UInt] { return [UInt(truncatingIfNeeded: self)] }
     var description: String { return _textOf(Int64(self)) }
@@ -642,7 +642,7 @@
     @_native("same_bits") init(bitPattern x: UInt32)
 }
 
-@frozen @_native("u32") struct UInt32: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
+@frozen @_native("u32") struct UInt32: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {
     typealias IntegerLiteralType = UInt32
     typealias Magnitude = UInt32
     typealias Stride = Int
@@ -732,7 +732,7 @@
     @_native("same_bits") init(bitPattern x: Int32)
 }
 
-@frozen @_native("i64") struct Int64: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
+@frozen @_native("i64") struct Int64: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {
     typealias IntegerLiteralType = Int64
     typealias Magnitude = UInt64
     typealias Stride = Int
@@ -824,7 +824,7 @@
     @_native("same_bits") init(bitPattern x: UInt64)
 }
 
-@frozen @_native("u64") struct UInt64: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
+@frozen @_native("u64") struct UInt64: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {
     typealias IntegerLiteralType = UInt64
     typealias Magnitude = UInt64
     typealias Stride = Int

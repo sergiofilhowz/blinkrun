@@ -167,7 +167,19 @@ fn (w: mut Program)->look_at(
         at = d.next
     }
     if by_type {
-        let inner: u32 = w.visible_type(w.nested.get(pair(decl, name)) ?? 0, file)
+        var inner: u32 = w.visible_type(w.nested.get(pair(decl, name)) ?? 0, file)
+        if inner != 0 && w.decl(inner).next != 0 && w.is_conditional(w.decl(inner).parent) {
+            // Of those that several extensions have, the one for this type
+            at = w.nested.get(pair(decl, name)) ?? 0
+            for at != 0 {
+                let d: Decl = w.decl(at)
+                if d.kind.names_type() && w.visible(at, file) && w->place_fits(type, d.parent) {
+                    inner = at
+                    break
+                }
+                at = d.next
+            }
+        }
         if inner != 0 && w.decl(inner).kind != Dk.Associated && !w.has_choice(inner, type) {
             w.s.choices->push(Choice{ decl: inner, base: type, how: HOW_STATIC })
         }

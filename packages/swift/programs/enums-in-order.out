@@ -1,0 +1,5 @@
+true false [main.L1.a, main.L1.b] b true
+true true false true false false [main.L2.a, main.L2.b(1), main.L2.b(5), main.L2.c("z", x: 1)]
+[main.L3<Swift.Int>.z(1), main.L3<Swift.Int>.z(3), main.L3<Swift.Int>.y]
+true true [main.S(n: 0), main.S(n: 2), main.S(n: 4)] [1, 2, 3]
+exit 0

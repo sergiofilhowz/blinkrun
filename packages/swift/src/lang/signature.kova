@@ -139,7 +139,7 @@ fn (w: mut Program)->read_params(decl: u32, list: u32, at: Where) u32 {
     return first
 }
 
-fn (w: Program).is_operator(name: u32) bool {
+pub fn (w: Program).is_operator(name: u32) bool {
     let text: String = w.name_of(name)
     if text.len() == 0 {
         return false

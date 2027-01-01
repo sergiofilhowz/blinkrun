@@ -1,6 +1,6 @@
 // Written by numbers.py
 
-@frozen @_native("f64") struct Double: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, CVarArg, Codable {
+@frozen @_native("f64") struct Double: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, CVarArg, Codable, _ExpressibleByBuiltinIntegerLiteral {
     typealias FloatLiteralType = Double
     typealias IntegerLiteralType = Double
     typealias RawExponent = UInt
@@ -148,7 +148,7 @@
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(self) }
 }
 
-@frozen @_native("f32") struct Float: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, CVarArg, Codable {
+@frozen @_native("f32") struct Float: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, CVarArg, Codable, _ExpressibleByBuiltinIntegerLiteral {
     typealias FloatLiteralType = Float
     typealias IntegerLiteralType = Float
     typealias RawExponent = UInt
@@ -296,7 +296,7 @@
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(self) }
 }
 
-@frozen @_native("f16") struct Float16: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, Codable {
+@frozen @_native("f16") struct Float16: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, Codable, _ExpressibleByBuiltinIntegerLiteral {
     typealias FloatLiteralType = Float16
     typealias IntegerLiteralType = Float16
     typealias RawExponent = UInt
@@ -444,7 +444,7 @@
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(Float(self)) }
 }
 
-@frozen @_native("f64") struct CGFloat: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, CVarArg, Codable {
+@frozen @_native("f64") struct CGFloat: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, CVarArg, Codable, _ExpressibleByBuiltinIntegerLiteral {
     typealias FloatLiteralType = CGFloat
     typealias IntegerLiteralType = CGFloat
     typealias RawExponent = UInt

@@ -25,6 +25,8 @@ import Foundation
     public var point: CGPoint?
     /// How far along it is, of a slider
     public var along: CGFloat?
+    /// In a row of a list it is as large as the row.
+    public var fillsRow = false
     /// It lies beside what it is a part of, which has the identifier that was given to both.
     public var isBeside = false
     /// How far what is in it is moved aside, and what comes after its scroll bars
@@ -88,7 +90,9 @@ final class AskedPiece: UIAccessibilityElement {
         case let a as UITextView: t.hasFocus = a.isFirstResponder; if a.isField { if a.text.isEmpty { t.placeholder = t.label }; t.label = "" } else if t.label == a.text { t.label = "" }; if t.value == nil, !a.text.isEmpty { t.value = a.text }
         default: break
         }
-        let inside = part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && $0 is UIImageView && (view as! UIButton).currentTitle == nil) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
+        var over: [NSObject]?
+        if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true }) { over = Array(w.subviews[i...]) }
+        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && $0 is UIImageView && (view as! UIButton).currentTitle == nil) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
         t.kids = inside.flatMap { of($0, t.isEnabled) }
         if part?.byPlace == true { sort(&t.kids) }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
