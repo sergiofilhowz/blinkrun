@@ -85,10 +85,12 @@ extension EnvironmentValues {
         case is SeparatorShapeStyle: return plain(.separator)
         case let m as Material: return Dye(own: .material(m.level))
         case let g as Gradient: return dye(LinearGradient(gradient: g, startPoint: .top, endPoint: .bottom))
-        case let g as AnyGradient: return dye(LinearGradient(gradient: g.shown(self), startPoint: .top, endPoint: .bottom))
+        case let g as AnyGradient: return dye(LinearGradient(gradient: g.own, startPoint: .top, endPoint: .bottom))
         case let g as LinearGradient: let stops = stops(g.gradient); return Dye(own: .room { r in .linear(stops, r.at(g.from, self), r.at(g.to, self)) })
         case let g as RadialGradient: let stops = stops(g.gradient); return Dye(own: .room { r in .radial(stops, r.at(g.center, self), g.from, r.at(g.center, self), g.to) })
         case let g as AngularGradient: let stops = around(g.gradient, g.from, g.to); return Dye(own: .room { r in .angular(stops, r.at(g.center, self), g.from.radians) })
+        case let g as EllipticalGradient: return Dye(own: .room { r in g.ink(r, self) })
+        case let g as MeshGradient: return Dye(own: .room { r in g.ink(r, self) })
         case let p as ImagePaint: return Dye(own: .room { r in tiles(p.image, at: r.origin, p.rect, p.scale) })
         default:
             let own = s.resolve(in: self) as any ShapeStyle
@@ -96,7 +98,9 @@ extension EnvironmentValues {
         }
     }
     /// Between two colours SwiftUI goes the way that the eye takes to be even, in Oklab. A list goes straight, so it is given steps on that way.
-    func stops(_ g: Gradient) -> [Ink.Stop] {
+    func stops(_ given: Gradient) -> [Ink.Stop] {
+        let g = given.shown(self)
+        if g.space == .device { return straight(g) }
         let all = g.stops.map { (c: $0.color.resolve(in: self), at: $0.location) }
         var out: [Ink.Stop] = []
         for (i, one) in all.enumerated() {

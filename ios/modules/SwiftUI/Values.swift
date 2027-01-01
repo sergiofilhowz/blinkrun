@@ -165,7 +165,7 @@ public nonisolated struct Color: Hashable, Basic, ShapeStyle, CustomStringConver
     }
     public var cgColor: CGColor? { if case .fixed(let r) = own { r.cgColor } else { nil } }
     public var description: String { if case .named(let n) = own { "\(n)" } else { "\(own)" } }
-    public var gradient: AnyGradient { AnyGradient(own: Gradient(colors: [self]), soft: true) }
+    public var gradient: AnyGradient { var g = Gradient(colors: [self]); g.soft = true; return AnyGradient(g) }
     public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1), primary = Color(UIColor.label), secondary = Color(UIColor.secondaryLabel), accentColor = Color(.accent)
     public static let red = Color(UIColor.systemRed), orange = Color(UIColor.systemOrange), yellow = Color(UIColor.systemYellow), green = Color(UIColor.systemGreen), mint = Color(UIColor.systemMint), teal = Color(UIColor.systemTeal), cyan = Color(UIColor.systemCyan), blue = Color(UIColor.systemBlue), indigo = Color(UIColor.systemIndigo), purple = Color(UIColor.systemPurple), pink = Color(UIColor.systemPink), brown = Color(UIColor.systemBrown), gray = Color(UIColor.systemGray)
 }
@@ -187,19 +187,24 @@ public struct Gradient: Hashable, ShapeStyle, Sendable {
     public struct Stop: Hashable, Sendable { public var color: Color, location: CGFloat; public init(color: Color, location: CGFloat) { (self.color, self.location) = (color, location) } }
     public struct ColorSpace: Hashable, Sendable { let own: Int; public static let device = Self(own: 0), perceptual = Self(own: 1) }
     public var stops: [Stop]
+    /// Whether it is a colour's own, and how it goes from one to the next if that was said
+    var soft = false, space: ColorSpace?
     public init(stops: [Stop]) { self.stops = stops }
     public init(colors: [Color]) { stops = colors.enumerated().map { Stop(color: $1, location: colors.count < 2 ? 0 : CGFloat($0) / CGFloat(colors.count - 1)) } }
 }
-public struct AnyGradient: Hashable, ShapeStyle, Sendable {
-    let own: Gradient, soft: Bool
-    init(own: Gradient, soft: Bool) { (self.own, self.soft) = (own, soft) }
-    public init(_ g: Gradient) { (own, soft) = (g, false) }
+extension Gradient {
     /// A colour's own gradient begins lighter and has come to the colour at 0.7 of the way. How much lighter was read off Apple's pictures of four colours, and holds for each of them within 2 of 255.
     func shown(_ e: EnvironmentValues) -> Gradient {
-        guard soft, let c = own.stops.first?.color.resolve(in: e) else { return own }
+        guard soft, let c = stops.first?.color.resolve(in: e) else { return self }
         func up(_ v: Float) -> Double { Double(1 - 0.82 * pow(max(0, 1 - v), 1.19)) }
-        return Gradient(stops: [Gradient.Stop(color: Color(red: up(c.red), green: up(c.green), blue: up(c.blue), opacity: Double(c.opacity)), location: 0), Gradient.Stop(color: Color(c), location: 0.7), Gradient.Stop(color: Color(c), location: 1)])
+        var g = Gradient(stops: [Gradient.Stop(color: Color(red: up(c.red), green: up(c.green), blue: up(c.blue), opacity: Double(c.opacity)), location: 0), Gradient.Stop(color: Color(c), location: 0.7), Gradient.Stop(color: Color(c), location: 1)])
+        g.space = space
+        return g
     }
+}
+public struct AnyGradient: Hashable, ShapeStyle, Sendable {
+    let own: Gradient
+    public init(_ g: Gradient) { own = g }
 }
 public nonisolated struct LinearGradient: Basic, ShapeStyle, Sendable {
     let gradient: Gradient, from: UnitPoint, to: UnitPoint
@@ -222,16 +227,20 @@ public nonisolated struct AngularGradient: Basic, ShapeStyle, Sendable {
     public init(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) { self.init(gradient: Gradient(colors: colors), center: center, startAngle: startAngle, endAngle: endAngle) }
 }
 extension ShapeStyle where Self == LinearGradient {
+    public static func linearGradient(_ g: AnyGradient, startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(gradient: g.own, startPoint: startPoint, endPoint: endPoint) }
     public static func linearGradient(_ g: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(gradient: g, startPoint: startPoint, endPoint: endPoint) }
     public static func linearGradient(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(colors: colors, startPoint: startPoint, endPoint: endPoint) }
     public static func linearGradient(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(stops: stops, startPoint: startPoint, endPoint: endPoint) }
 }
 extension ShapeStyle where Self == RadialGradient {
+    public static func radialGradient(_ g: AnyGradient, center: UnitPoint = .center, startRadius: CGFloat = 0, endRadius: CGFloat) -> Self { Self(gradient: g.own, center: center, startRadius: startRadius, endRadius: endRadius) }
     public static func radialGradient(_ g: Gradient, center: UnitPoint = .center, startRadius: CGFloat = 0, endRadius: CGFloat) -> Self { Self(gradient: g, center: center, startRadius: startRadius, endRadius: endRadius) }
     public static func radialGradient(colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) -> Self { Self(colors: colors, center: center, startRadius: startRadius, endRadius: endRadius) }
     public static func radialGradient(stops: [Gradient.Stop], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) -> Self { Self(stops: stops, center: center, startRadius: startRadius, endRadius: endRadius) }
 }
 extension ShapeStyle where Self == AngularGradient {
+    public static func angularGradient(_ g: AnyGradient, center: UnitPoint = .center, startAngle: Angle, endAngle: Angle) -> Self { Self(gradient: g.own, center: center, startAngle: startAngle, endAngle: endAngle) }
+    public static func conicGradient(_ g: AnyGradient, center: UnitPoint = .center, angle: Angle = .zero) -> Self { Self(gradient: g.own, center: center, angle: angle) }
     public static func angularGradient(_ g: Gradient, center: UnitPoint = .center, startAngle: Angle, endAngle: Angle) -> Self { Self(gradient: g, center: center, startAngle: startAngle, endAngle: endAngle) }
     public static func angularGradient(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) -> Self { Self(colors: colors, center: center, startAngle: startAngle, endAngle: endAngle) }
     public static func angularGradient(stops: [Gradient.Stop], center: UnitPoint, startAngle: Angle, endAngle: Angle) -> Self { Self(gradient: Gradient(stops: stops), center: center, startAngle: startAngle, endAngle: endAngle) }
