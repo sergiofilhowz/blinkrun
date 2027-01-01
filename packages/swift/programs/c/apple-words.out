@@ -1,0 +1,208 @@
+E-1 Unknown error: -1|22
+E0 Undefined error: 0|0
+E1 Operation not permitted|0
+E2 No such file or directory|0
+E3 No such process|0
+E4 Interrupted system call|0
+E5 Input/output error|0
+E6 Device not configured|0
+E7 Argument list too long|0
+E8 Exec format error|0
+E9 Bad file descriptor|0
+E10 No child processes|0
+E11 Resource deadlock avoided|0
+E12 Cannot allocate memory|0
+E13 Permission denied|0
+E14 Bad address|0
+E15 Block device required|0
+E16 Resource busy|0
+E17 File exists|0
+E18 Cross-device link|0
+E19 Operation not supported by device|0
+E20 Not a directory|0
+E21 Is a directory|0
+E22 Invalid argument|0
+E23 Too many open files in system|0
+E24 Too many open files|0
+E25 Inappropriate ioctl for device|0
+E26 Text file busy|0
+E27 File too large|0
+E28 No space left on device|0
+E29 Illegal seek|0
+E30 Read-only file system|0
+E31 Too many links|0
+E32 Broken pipe|0
+E33 Numerical argument out of domain|0
+E34 Result too large|0
+E35 Resource temporarily unavailable|0
+E36 Operation now in progress|0
+E37 Operation already in progress|0
+E38 Socket operation on non-socket|0
+E39 Destination address required|0
+E40 Message too long|0
+E41 Protocol wrong type for socket|0
+E42 Protocol not available|0
+E43 Protocol not supported|0
+E44 Socket type not supported|0
+E45 Operation not supported|0
+E46 Protocol family not supported|0
+E47 Address family not supported by protocol family|0
+E48 Address already in use|0
+E49 Can't assign requested address|0
+E50 Network is down|0
+E51 Network is unreachable|0
+E52 Network dropped connection on reset|0
+E53 Software caused connection abort|0
+E54 Connection reset by peer|0
+E55 No buffer space available|0
+E56 Socket is already connected|0
+E57 Socket is not connected|0
+E58 Can't send after socket shutdown|0
+E59 Too many references: can't splice|0
+E60 Operation timed out|0
+E61 Connection refused|0
+E62 Too many levels of symbolic links|0
+E63 File name too long|0
+E64 Host is down|0
+E65 No route to host|0
+E66 Directory not empty|0
+E67 Too many processes|0
+E68 Too many users|0
+E69 Disc quota exceeded|0
+E70 Stale NFS file handle|0
+E71 Too many levels of remote in path|0
+E72 RPC struct is bad|0
+E73 RPC version wrong|0
+E74 RPC prog. not avail|0
+E75 Program version wrong|0
+E76 Bad procedure for program|0
+E77 No locks available|0
+E78 Function not implemented|0
+E79 Inappropriate file type or format|0
+E80 Authentication error|0
+E81 Need authenticator|0
+E82 Device power is off|0
+E83 Device error|0
+E84 Value too large to be stored in data type|0
+E85 Bad executable (or shared library)|0
+E86 Bad CPU type in executable|0
+E87 Shared library version mismatch|0
+E88 Malformed Mach-o file|0
+E89 Operation canceled|0
+E90 Identifier removed|0
+E91 No message of desired type|0
+E92 Illegal byte sequence|0
+E93 Attribute not found|0
+E94 Bad message|0
+E95 EMULTIHOP (Reserved)|0
+E96 No message available on STREAM|0
+E97 ENOLINK (Reserved)|0
+E98 No STREAM resources|0
+E99 Not a STREAM|0
+E100 Protocol error|0
+E101 STREAM ioctl timeout|0
+E102 Operation not supported on socket|0
+E103 Policy not found|0
+E104 State not recoverable|0
+E105 Previous owner died|0
+E106 Interface output queue is full|0
+E107 Capabilities insufficient|0
+E108 Unknown error: 108|22
+r 34 No such
+r 22 Unknown
+r 22 Unknown error: 500
+S-1 Unknown signal: -1||
+S0 Unknown signal: 0|Signal 0|Signal 0
+S1 Hangup: 1|hup|Hangup
+S2 Interrupt: 2|int|Interrupt
+S3 Quit: 3|quit|Quit
+S4 Illegal instruction: 4|ill|Illegal instruction
+S5 Trace/BPT trap: 5|trap|Trace/BPT trap
+S6 Abort trap: 6|abrt|Abort trap
+S7 EMT trap: 7|emt|EMT trap
+S8 Floating point exception: 8|fpe|Floating point exception
+S9 Killed: 9|kill|Killed
+S10 Bus error: 10|bus|Bus error
+S11 Segmentation fault: 11|segv|Segmentation fault
+S12 Bad system call: 12|sys|Bad system call
+S13 Broken pipe: 13|pipe|Broken pipe
+S14 Alarm clock: 14|alrm|Alarm clock
+S15 Terminated: 15|term|Terminated
+S16 Urgent I/O condition: 16|urg|Urgent I/O condition
+S17 Suspended (signal): 17|stop|Suspended (signal)
+S18 Suspended: 18|tstp|Suspended
+S19 Continued: 19|cont|Continued
+S20 Child exited: 20|chld|Child exited
+S21 Stopped (tty input): 21|ttin|Stopped (tty input)
+S22 Stopped (tty output): 22|ttou|Stopped (tty output)
+S23 I/O possible: 23|io|I/O possible
+S24 Cputime limit exceeded: 24|xcpu|Cputime limit exceeded
+S25 Filesize limit exceeded: 25|xfsz|Filesize limit exceeded
+S26 Virtual timer expired: 26|vtalrm|Virtual timer expired
+S27 Profiling timer expired: 27|prof|Profiling timer expired
+S28 Window size changes: 28|winch|Window size changes
+S29 Information request: 29|info|Information request
+S30 User defined signal 1: 30|usr1|User defined signal 1
+S31 User defined signal 2: 31|usr2|User defined signal 2
+S32 Unknown signal: 32||
+S33 Unknown signal: 33||
+G-1 Unknown error
+G0 Unknown error
+G1 Address family for nodename not supported
+G2 Temporary failure in name resolution
+G3 Invalid value for ai_flags
+G4 Non-recoverable failure in name resolution
+G5 ai_family not supported
+G6 Memory allocation failure
+G7 No address associated with nodename
+G8 nodename nor servname provided, or not known
+G9 servname not supported for ai_socktype
+G10 ai_socktype not supported
+G11 System error
+G12 Bad hints
+G13 ai_protocol not supported
+G14 argument buffer overflow
+G15 Unknown error
+G16 Unknown error
+H-2 Resolver internal error
+H-1 Resolver internal error
+H0 Resolver Error 0 (no error)
+H1 Unknown host
+H2 Host name lookup failure
+H3 Unknown server error
+H4 No address associated with name
+H5 Unknown resolver error
+16807 282475249 1622650073
+705894 1126542223
+1804289383 846930886
+71876166 708592740
+117649 1977326743 1977326743
+1127084414 0.272854
+C|no
+.  127 127
+0x0 0x10 (null)
+  0x0|0x1     |0x000002
+1
+1
+1
+0 12
+0 12
+0 22
+0 22
+0 22
+-2
+-2
+-2
+23
+2 inf 1e-05 0.000000e+00 0x1p+0
+1.500000 0x1.8p+0
+wide x
+44 5 6 7
+5|5|+5| 5|00005|5    |ff|0xff|010|FF
+
+5 6 7
+1234567
+named
+100 4096 1024
+-1 22
+exit 0

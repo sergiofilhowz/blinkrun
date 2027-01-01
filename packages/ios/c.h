@@ -20,6 +20,9 @@
 // The font files that come with the program: 0 the one with proportions, 1 the one without. NULL past the last.
 const uint8_t *ios_font(uint32_t which, size_t *length);
 
+// The page that `run` shows the screen on
+const uint8_t *ios_page(size_t *length);
+
 // The files of the library in Swift that is built in, by number: where each lies in ios/, and its text. See tools/embed.py.
 size_t ios_library_count(void);
 const uint8_t *ios_library_name(size_t which, size_t *length);
@@ -124,6 +127,33 @@ static inline int32_t ios_hold(const char *path, int32_t wait) {
   int busy = errno == EWOULDBLOCK;
   close(file);
   return busy ? 0 : -1;
+}
+
+// Two ends of a pipe: where an app hears of fingers and keys, and where it is told of them.
+static inline int32_t ios_ears(int32_t *tell) {
+  int ends[2];
+  if (pipe2(ends, O_CLOEXEC) < 0) return -1;
+  fcntl(ends[1], F_SETPIPE_SZ, 1 << 20);
+  fcntl(ends[1], F_SETFL, O_NONBLOCK);
+  *tell = ends[1];
+  return ends[0];
+}
+
+// Tells an app something, all of it or nothing: one that has listened to nobody for long misses it.
+static inline void ios_tell(int32_t file, const uint8_t *from, size_t count) {
+  size_t told = 0;
+  for (int turns = 0; told < count && turns < 100;) {
+    ssize_t n = write(file, from + told, count - told);
+    if (n > 0) {
+      told += (size_t)n;
+    } else if (errno == EAGAIN) {
+      if (told == 0) return;
+      struct pollfd room = {.fd = file, .events = POLLOUT};
+      poll(&room, 1, 20), turns++;
+    } else if (errno != EINTR) {
+      return;
+    }
+  }
 }
 
 static inline int32_t ios_own_id(void) { return getpid(); }

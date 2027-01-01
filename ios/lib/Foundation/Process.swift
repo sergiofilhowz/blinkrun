@@ -31,7 +31,8 @@ open class ProcessInfo: NSObject, @unchecked Sendable {
     private var called: String?
     open var processName: String { get { called ?? Paths.last(arguments.first ?? _native_program()) } set { called = newValue } }
     open var hostName: String { Files.read("/etc/hostname").map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) } ?? "localhost" }
-    open var userName: String { Files.owner(Int(_native_user()), "/etc/passwd") ?? value("USER") ?? "mobile" }
+    /// Nobody in the simulator: see `getpwuid`.
+    open var userName: String { value("SIMULATOR_UDID") != nil ? "" : Files.owner(Int(_native_user()), "/etc/passwd") ?? value("USER") ?? "mobile" }
     open var fullUserName: String { userName }
     open var globallyUniqueString: String { "\(UUID().uuidString)-\(processIdentifier)-\(String(_native_uptime(), radix: 16, uppercase: true))" }
     open var systemUptime: TimeInterval { Double(_native_uptime()) / 1e9 }

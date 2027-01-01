@@ -20,18 +20,21 @@
 @_native("rt.size") func _size(_ at: Int) -> Int
 @_native("rt.resize") func _resize(_ at: Int, _ bytes: Int)
 @_native("rt.tell") func _tell(_ place: Int)
+@_native("rt.is_offline") func _flies(_ x: Int) -> Int
 
 func system(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int {
     return apple(_ask(call, a, b, c, d, e, 0, 0))
 }
 /// Linux's number for an error, as Apple's systems have it: the numbers up to 34 are the same but for 11.
 private let _codes: [Int: Int] = [
-    11: 35, 35: 11, 36: 63, 38: 78, 39: 66, 40: 62, 42: 91, 43: 90, 61: 96, 62: 101, 63: 98, 67: 97, 71: 100, 74: 94, 75: 84, 84: 92, 87: 68, 88: 38, 89: 39, 90: 40, 91: 41, 92: 42,
-    93: 43, 94: 44, 95: 102, 96: 46, 97: 47, 98: 48, 99: 49, 100: 50, 101: 51, 102: 52, 103: 53, 104: 54, 105: 55, 106: 56, 107: 57, 108: 58, 110: 60, 111: 61, 112: 64, 113: 65,
+    11: 35, 35: 11, 36: 63, 37: 77, 38: 78, 39: 66, 40: 62, 42: 91, 43: 90, 60: 99, 61: 96, 62: 101, 63: 98, 66: 71, 67: 97, 71: 100, 72: 95, 74: 94, 75: 84, 84: 92, 87: 68, 88: 38, 89: 39, 90: 40, 91: 41, 92: 42,
+    93: 43, 94: 44, 95: 102, 96: 46, 97: 47, 98: 48, 99: 49, 100: 50, 101: 51, 102: 52, 103: 53, 104: 54, 105: 55, 106: 56, 107: 57, 108: 58, 109: 59, 110: 60, 111: 61, 112: 64, 113: 65,
     114: 37, 115: 36, 116: 70, 122: 69, 125: 89, 130: 105, 131: 104,
 ]
 func apple(_ r: Int) -> Int { return r >= 0 || r < -4095 ? r : -(_codes[-r] ?? -r) }
 private var failed: Int32 = 0
+/// Whether the program was begun without a network (`BLINKRUN_NETWORK=off`): then the runtime lets no socket reach anybody but the program itself.
+public var _isOffline: Bool { return _flies(0) != 0 }
 /// Any call of the kernel's, by its number: what it gives, or -errno.
 public func _native_call(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int { return system(call, a, b, c, d, e) }
 /// Memory of a file's, or of nobody's: where it is, or -errno.

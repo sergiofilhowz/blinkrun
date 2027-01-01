@@ -458,6 +458,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.str_normal", raw::at6(str_normal))
     r->name("rt.scalar_info", raw::at2(scalar_info))
     r->name("rt.system", raw::at8(system_call))
+    r->name("rt.is_offline", raw::at1(is_offline))
     r->name("rt.class_above", raw::at1(class_above))
     r->name("rt.math", raw::at3(math_of))
     r->name("rt.fold", raw::at4(fold_text))
@@ -662,6 +663,7 @@ pub fn (r: mut Runner)->run_in(host: mut Host, io: std::Io) u8!std::IoError {
 fn (r: mut Runner)->run(host: mut Host, io: std::Io) u8!std::IoError {
     // Here and not before: a program may be forked from one that has only read its text.
     set_kept(SEED, raw::chance())
+    raw::close_network(r.environment)
     let main: u32 = r.m.w->main_function()
     if main == 0 {
         panic("the program has no main file")
@@ -928,6 +930,8 @@ fn (r: mut Runner)->ask_stack(what: u64, stack: u64, value: u64, io: std::Io) u6
         }
         5 => return r.give_to_c(stack, value)
         6 => r->set_variable(text_to_zero(stack))
+        7 => r->watch_file(i32.wrap(i64.wrap(stack)), u16.wrap(value))
+        8 => return r->watched()
         _ => try r->stack_ended(io)
     }
     return 0
@@ -1212,7 +1216,12 @@ fn (r: mut Runner)->trace() String {
             place = r.text_of_place(node)
         }
         let id: u32 = r.made[k].id
-        let line = "    in ${shortened(r->name_of(id))}  ${place}\n"
+        let name: String = shortened(r->name_of(id))
+        if name.starts_with("main()") && !place.contains(":") {
+            // What starts a program is nobody's line.
+            continue
+        }
+        let line = "    in ${name}  ${place}\n"
         count += 1
         if count <= SHOWN_NEAR {
             out->append(line)

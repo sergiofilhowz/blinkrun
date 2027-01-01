@@ -167,6 +167,7 @@ pub fn (r: mut Runner)->run_main(
         try r->fail("the C library isn't there", 0, io)
         return 86
     }
+    raw::close_network(environment)
     r->hang_doors()
     let top: u64 = r.stack + STACK_BYTES
     let at: u64 = Runner.put_arguments(args, environment)

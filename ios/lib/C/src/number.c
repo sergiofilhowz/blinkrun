@@ -8,13 +8,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/random.h>
+#include <float.h>
 
 // The digits of a whole number: `*over` says whether it didn't fit into 64 bits.
 static unsigned long digits(const char *s, char **end, int base, int *minus, int *over) {
     const char *begin = s;
+    *minus = *over = 0;
+    if (base < 0 || base == 1 || base > 36) {
+        if (end) *end = (char *)s;
+        errno = EINVAL;
+        return 0;
+    }
     while (isspace((unsigned char)*s)) s++;
     *minus = *s == '-';
-    *over = 0;
     if (*s == '-' || *s == '+') s++;
     if ((!base || base == 16) && *s == '0' && (s[1] | 32) == 'x' && isxdigit((unsigned char)s[2])) {
         s += 2;
@@ -33,6 +39,7 @@ static unsigned long digits(const char *s, char **end, int base, int *minus, int
         if (__builtin_add_overflow(out, (unsigned long)d, &out)) *over = 1;
     }
     if (end) *end = (char *)(some ? s : begin);
+    if (!some) errno = EINVAL;
     return out;
 }
 
@@ -89,13 +96,18 @@ static const char *hex_float(const char *s, double *out) {
     if (!some) return 0;
     if ((*s | 32) == 'p') {
         char *end;
+        int had = errno;
         long e = strtol(s + 1, &end, 10);
+        errno = had;
         if (end != s + 1 && !isspace((unsigned char)s[1])) {
             by += e > 100000 ? 100000 : e < -100000 ? -100000 : (int)e;
             s = end;
         }
     }
-    *out = ldexp((double)(bits | (rest != 0)), by);
+    double all = (double)(bits | (rest != 0));
+    *out = ldexp(all, by);
+    // Only where something was lost: a small number that fits is no error.
+    if (*out == HUGE_VAL || (*out < DBL_MIN && ldexp(*out, -by) != all)) errno = ERANGE;
     return s;
 }
 
@@ -146,7 +158,7 @@ static double real(const char *s, char **end, int single) {
             union { unsigned long bits; double x; float f; } u;
             u.bits = __native_parse(from, s - from, single);
             x = single ? u.f : u.x;
-            if (x == HUGE_VAL || x == 0) {
+            if (x == HUGE_VAL || x < (single ? FLT_MIN : DBL_MIN)) {
                 // Whether it was a zero: no digit of it is another one
                 int zero = 1;
                 for (const char *at = from; at < s && (*at | 32) != 'e'; at++) {

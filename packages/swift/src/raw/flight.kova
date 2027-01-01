@@ -1,0 +1,511 @@
+import std::math
+
+// A phone in flight mode. With `BLINKRUN_NETWORK=off` in the environment that a program begins
+// with, nothing it does reaches anybody over a network: no other machine, and no other program of
+// this one either, whatever it listens on. Only the program's own sockets find each other.
+//
+// Every call of the system that a program makes, in Swift or in C, comes through
+// `system_of_program`. There is no other door: what is compiled has no instructions of its own for
+// it (`asm` is refused), and nothing else of the runtime opens a socket for a program.
+
+// Whether it is so; then the last of the program's own sockets that somebody spoke to
+const AT_OFFLINE: u64 = 16384
+
+const AT_LAST: u64 = 16392
+
+// Room for an address, for how long one is, and for the value of an option
+const AT_PLACE: u64 = 16416
+
+const AT_LONG: u64 = 16544
+
+const AT_VALUE: u64 = 16552
+
+const ROOM: u64 = 1 << 16
+
+// The kernel's calls, by their numbers
+const READ: u64 = 0
+
+const CLOSE: u64 = 3
+
+const FSTAT: u64 = 5
+
+const MAP: u64 = 9
+
+const PROTECT: u64 = 10
+
+const ACCESS: u64 = 21
+
+const SOCKET: u64 = 41
+
+const CONNECT: u64 = 42
+
+const SEND_TO: u64 = 44
+
+const SEND_MESSAGE: u64 = 46
+
+const BIND: u64 = 49
+
+const OWN_NAME: u64 = 51
+
+const SET_OPTION: u64 = 54
+
+const OPTION: u64 = 55
+
+const EXECUTE: u64 = 59
+
+const CONTROL: u64 = 72
+
+const TRACE: u64 = 101
+
+const PROCESS_CONTROL: u64 = 157
+
+const LIST: u64 = 217
+
+const OPEN: u64 = 257
+
+const SEND_MESSAGES: u64 = 307
+
+const WRITE_TO_ANOTHER: u64 = 311
+
+const EXECUTE_AT: u64 = 322
+
+const PROTECT_KEY: u64 = 329
+
+const RING_SETUP: u64 = 425
+
+const RING_REGISTER: u64 = 427
+
+const FILE_OF_ANOTHER: u64 = 438
+
+// From here on, the same calls by other numbers
+const OTHER_NUMBERS: u64 = 1 << 30
+
+// Why not
+const NOT_PERMITTED: i64 = -1
+
+const NO_SUCH_CALL: i64 = -38
+
+const NO_SUCH_FAMILY: i64 = -97
+
+const NO_SUCH_PLACE: i64 = -99
+
+const NET_DOWN: i64 = -100
+
+const NET_UNREACHABLE: i64 = -101
+
+const HOST_UNREACHABLE: i64 = -113
+
+const UNIX: u64 = 1
+
+const IP_4: u64 = 2
+
+const IP_6: u64 = 10
+
+const NETLINK: u64 = 16
+
+const TCP: u64 = 6
+
+const UDP: u64 = 17
+
+// Where somebody is: an address of IPv6, or one of IPv4 as IPv6 writes it
+struct Place {
+    high: u64,
+    low: u64,
+    port: u16,
+}
+
+const IN_6: u64 = 0xFFFF0000
+
+fn (p: Place).is_4() bool {
+    return p.high == 0 && (p.low & 0xFFFFFFFF) == IN_6
+}
+
+// No address: `0.0.0.0` and `::`
+fn (p: Place).is_any() bool {
+    return p.high == 0 && (p.low == IN_6 || p.low == 0)
+}
+
+// `127.0.0.0/8` and `::1`
+fn (p: Place).is_near() bool {
+    if p.is_4() {
+        return ((p.low >> 32) & 0xFF) == 127
+    }
+    return p.high == 0 && p.low == (1 << 56)
+}
+
+const LOOPBACK_4: u64 = 0x0100007FFFFF0000
+
+// To be told before the program begins. What it does to its environment later changes nothing.
+#c(never_blocks)
+pub fn close_network(environment: []String) {
+    var off: u64 = 0
+    for given in environment {
+        if given == "BLINKRUN_NETWORK=off" {
+            off = 1
+        }
+    }
+    set64(here() + AT_OFFLINE, off)
+    set64(here() + AT_LAST, 0)
+}
+
+#c(never_blocks)
+pub fn is_offline() bool {
+    return get64(here() + AT_OFFLINE) != 0
+}
+
+// A call of the kernel's that the program makes
+#c(never_blocks)
+pub fn system_of_program(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) u64 {
+    if get64(here() + AT_OFFLINE) == 0 {
+        return system(n, a, b, c, d, e, f)
+    }
+    var why: i64 = 0
+    match n {
+        SOCKET => return new_socket(a, b, c)
+        CONNECT => {
+            // One of no family ends what there was.
+            if c >= 2 && get16(b) != 0 {
+                why = refused(a, b, c)
+            }
+        }
+        SEND_TO => why = refused(a, e, f)
+        SEND_MESSAGE => why = refused(a, get64(b), u64(get32(b + 8)))
+        SEND_MESSAGES => {
+            for i in 0..<math::min(c & 0xFFFFFFFF, 1024) {
+                if why == 0 {
+                    why = refused(a, get64(b + i * 64), u64(get32(b + i * 64 + 8)))
+                }
+            }
+        }
+        BIND => {
+            let to: ?Place = place_at(a, b, c)
+            // As it is without an interface that has an address
+            if to != null && !to.is_near() && !to.is_any() && !to.is_to_many() {
+                why = NO_SUCH_PLACE
+            }
+        }
+        // The interface that a socket is kept to: it stays the one that leads nowhere else.
+        SET_OPTION => {
+            let option: u32 = u32.wrap(c)
+            if u32.wrap(b) == 1 && (option == 25 || option == 62) {
+                return 0
+            }
+        }
+        // Another program has the same way out as this one, and it keeps to it.
+        EXECUTE => why = close_for_another(a)
+        // Code that nobody here compiled could call the kernel by itself.
+        MAP, PROTECT, PROTECT_KEY => {
+            if (c & 4) != 0 {
+                why = NOT_PERMITTED
+            }
+        }
+        // What does calls by other ways, or has another program do them
+        EXECUTE_AT, TRACE, WRITE_TO_ANOTHER, FILE_OF_ANOTHER => why = NO_SUCH_CALL
+        RING_SETUP..=RING_REGISTER => why = NO_SUCH_CALL
+        _ => {
+            if n >= OTHER_NUMBERS {
+                why = NO_SUCH_CALL
+            }
+        }
+    }
+    if why != 0 {
+        return u64.wrap(why)
+    }
+    return system(n, a, b, c, d, e, f)
+}
+
+// A socket for a network is kept to the interface of this machine to itself from its birth: the
+// kernel gives it nothing from elsewhere, and takes nothing to there.
+fn new_socket(family: u64, kind: u64, protocol: u64) u64 {
+    if family != UNIX && family != NETLINK && family != IP_4 && family != IP_6 {
+        return u64.wrap(NO_SUCH_FAMILY)
+    }
+    let s: u64 = system(SOCKET, family, kind, protocol, 0, 0, 0)
+    if i64.wrap(s) < 0 || family == UNIX || family == NETLINK {
+        return s
+    }
+    set64(here() + AT_VALUE, 0x6F6C)
+    let wrong: u64 = system(SET_OPTION, s, 1, 25, here() + AT_VALUE, 3, 0)
+    if wrong != 0 {
+        system(CLOSE, s, 0, 0, 0, 0, 0)
+        return u64.wrap(NET_DOWN)
+    }
+    return s
+}
+
+// An option of a socket, or none if it isn't one
+fn option_of(s: u64, level: u64, name: u64) ?u64 {
+    set64(here() + AT_VALUE, 0)
+    set64(here() + AT_LONG, 4)
+    if system(OPTION, s, level, name, here() + AT_VALUE, here() + AT_LONG, 0) != 0 {
+        return null
+    }
+    return u64(get32(here() + AT_VALUE))
+}
+
+// The address at `at` as the kernel takes it for this socket; none if it isn't one that it takes
+fn place_at(s: u64, at: u64, long: u64) ?Place {
+    let domain: u64 = option_of(s, 1, 39) ?? 0
+    if (domain != IP_4 && domain != IP_6) || at == 0 || long < 2 {
+        return null
+    }
+    let family: u64 = u64(get16(at))
+    // One without a family is of IPv4, when something is sent there.
+    if (family == IP_4 || family == 0) && long >= 16 {
+        return Place{ high: 0, low: (u64(get32(at + 4)) << 32) | IN_6, port: get16(at + 2) }
+    }
+    if family == IP_6 && long >= 24 {
+        return Place{ high: get64(at + 8), low: get64(at + 16), port: get16(at + 2) }
+    }
+    return null
+}
+
+// `224.0.0.0/4`, `ff00::/8`, and everybody
+fn (p: Place).is_to_many() bool {
+    if p.is_4() {
+        return ((p.low >> 32) & 0xFF) >= 224
+    }
+    return (p.high & 0xFF) == 0xFF
+}
+
+fn own_place(s: u64) ?Place {
+    set64(here() + AT_LONG, 128)
+    if system(OWN_NAME, s, here() + AT_PLACE, here() + AT_LONG, 0, 0, 0) != 0 {
+        return null
+    }
+    return place_at(s, here() + AT_PLACE, 128)
+}
+
+// Why the socket can't send to this address, as Apple's systems say it when no way leads there; 0
+// if it can: to a socket of this very program.
+fn refused(s: u64, at: u64, long: u64) i64 {
+    var to: ?Place = place_at(s, at, long)
+    if to == null {
+        return 0
+    }
+    let why: i64
+    if to.is_4() {
+        why = NET_UNREACHABLE
+    } else {
+        why = HOST_UNREACHABLE
+    }
+    if to.is_any() {
+        // Then the kernel takes the address that the socket itself has.
+        let bound: ?Place = own_place(s)
+        if bound != null && !bound.is_any() && bound.is_4() {
+            to.low = bound.low
+        } else if to.is_4() {
+            to.low = LOOPBACK_4
+        } else {
+            to.low = 1 << 56
+        }
+    }
+    let protocol: u64 = option_of(s, 1, 38) ?? 0
+    if !to.is_near() || (protocol != TCP && protocol != UDP) {
+        return why
+    }
+    let last: u64 = get64(here() + AT_LAST)
+    if last != 0 && waits_at(last - 1, to, protocol) {
+        return 0
+    }
+    for file in own_files() {
+        if waits_at(file, to, protocol) {
+            set64(here() + AT_LAST, file + 1)
+            return 0
+        }
+    }
+    return why
+}
+
+// Whether this socket is where what is sent to a place comes, and no other program's
+fn waits_at(s: u64, to: Place, protocol: u64) bool {
+    if (option_of(s, 1, 38) ?? 0) != protocol {
+        return false
+    }
+    if protocol == TCP && option_of(s, 1, 30) != 1 {
+        return false
+    }
+    let bound: ?Place = own_place(s)
+    if bound == null || bound.port != to.port || bound.port == 0 {
+        return false
+    }
+    if bound.is_any() {
+        if bound.is_4() != to.is_4() && (bound.is_4() || option_of(s, 41, 26) != 0) {
+            return false
+        }
+    } else if bound.high != to.high || bound.low != to.low {
+        return false
+    }
+    // Two programs can have one place only if both say that they share it.
+    let shares: bool = option_of(s, 1, 15) != 0 || (protocol == UDP && option_of(s, 1, 2) != 0)
+    return !shares || !is_shared(to.port, protocol)
+}
+
+fn put_path(at: u64, path: String) {
+    put(at, path)
+    set8(at + u64(path.len()), 0)
+}
+
+fn open_to_read(room: u64, path: String) u64 {
+    put_path(room, path)
+    return system(OPEN, u64.wrap(-100), room, 0o2000000, 0, 0, 0)
+}
+
+// The files that the program has open
+fn own_files() List<u64> {
+    var all = List<u64>.new()
+    let room: u64 = pages(ROOM, false)
+    let list: u64 = open_to_read(room, "/proc/self/fd")
+    for i64.wrap(list) >= 0 {
+        let size: u64 = system(LIST, list, room, ROOM, 0, 0, 0)
+        if i64.wrap(size) <= 0 {
+            break
+        }
+        var at: u64 = room
+        for at < room + size {
+            var n: u64 = 0
+            var i: u64 = at + 19
+            for get8(i) >= '0' && get8(i) <= '9' {
+                n = n * 10 + u64(get8(i) - '0')
+                i += 1
+            }
+            if i > at + 19 && n != list {
+                all->push(n)
+            }
+            at += u64(get16(at + 16))
+        }
+    }
+    if i64.wrap(list) >= 0 {
+        system(CLOSE, list, 0, 0, 0, 0, 0)
+    }
+    give_pages(room, ROOM)
+    return all
+}
+
+// Whether a socket that isn't the program's has this port too, by the kernel's own list; also if
+// there is no list to be read.
+fn is_shared(port: u16, protocol: u64) bool {
+    var mine = List<u64>.new()
+    let room: u64 = pages(ROOM, false)
+    for file in own_files() {
+        if system(FSTAT, file, room, 0, 0, 0, 0) == 0 {
+            mine->push(get64(room + 8))
+        }
+    }
+    let names: [2]String
+    if protocol == TCP {
+        names = ["/proc/net/tcp", "/proc/net/tcp6"]
+    } else {
+        names = ["/proc/net/udp", "/proc/net/udp6"]
+    }
+    var shared = false
+    for i, name in names {
+        let list: u64 = open_to_read(room, name)
+        if i64.wrap(list) < 0 {
+            shared = shared || i == 0
+            continue
+        }
+        var text = List<u8>.new()
+        var n: u64 = system(READ, list, room, ROOM, 0, 0, 0)
+        for i64.wrap(n) > 0 {
+            take(room, n, mut text)
+            n = system(READ, list, room, ROOM, 0, 0, 0)
+        }
+        system(CLOSE, list, 0, 0, 0, 0, 0)
+        for line in String.over(text).lines() {
+            shared = shared || is_of_another(line, hex_of(port), protocol, mine)
+        }
+    }
+    give_pages(room, ROOM)
+    return shared
+}
+
+// The port as the kernel writes it; it is kept with its first byte first.
+fn hex_of(port: u16) String {
+    let digits = "0123456789ABCDEF"
+    var out = ":"
+    for shift in [_]u16([4, 0, 12, 8]) {
+        out->push(digits.bytes()[usize((port >> shift) & 15)])
+    }
+    return out
+}
+
+// The words of a line: a number, the own address and port, the other end's, the state (0A: it
+// listens), and as the tenth the number of the socket
+fn is_of_another(line: String, port: String, protocol: u64, mine: []u64) bool {
+    var i: u32 = 0
+    for word in line.words() {
+        if i == 1 && !word.ends_with(port) {
+            return false
+        }
+        if i == 3 && protocol == TCP && word != "0A" {
+            return false
+        }
+        if i == 9 {
+            let number: u64 = u64.parse(word) ?? 0
+            for other in mine {
+                if other == number {
+                    return false
+                }
+            }
+            return number != 0
+        }
+        i += 1
+    }
+    return false
+}
+
+// ---- another program ----
+
+// What the kernel is to ask before each call of a program that this one becomes, and of those that
+// it begins: a socket is one of this machine's files, or there is none.
+const QUESTIONS: [16]u64 = [
+    // The kind of machine, or nothing at all
+    0x0000000400000020,
+    0xC000003E00010015,
+    0x0005000100000006,
+    // The call
+    0x0000000000000020,
+    0x40000000000A0035,
+    0x0000002900050015,
+    0x000001A900080015,
+    0x000001B600070015,
+    0x0000006500060015,
+    0x0000013700050015,
+    0x7FFF000000000006,
+    // The family of a socket
+    0x0000001000000020,
+    0x0000000101000015,
+    0x7FFF000000000006,
+    0x0005006100000006,
+    0x0005002600000006,
+]
+
+// Another program would call the kernel itself: 0 if it can't reach anybody either. What this one
+// has of sockets for networks it isn't given.
+fn close_for_another(path: u64) i64 {
+    let there: i64 = i64.wrap(system(ACCESS, path, 1, 0, 0, 0, 0))
+    if there < 0 {
+        return there
+    }
+    for file in own_files() {
+        let domain: u64 = option_of(file, 1, 39) ?? 0
+        if domain == IP_4 || domain == IP_6 {
+            system(CONTROL, file, 2, 1, 0, 0, 0)
+        }
+    }
+    let room: u64 = pages(4096, false)
+    set16(room, 16)
+    set64(room + 8, room + 16)
+    for i, question in QUESTIONS {
+        set64(room + 16 + u64(i) * 8, question)
+    }
+    var wrong: u64 = system(PROCESS_CONTROL, 38, 1, 0, 0, 0, 0)
+    if wrong == 0 {
+        wrong = system(PROCESS_CONTROL, 22, 2, room, 0, 0, 0)
+    }
+    if wrong != 0 {
+        return NOT_PERMITTED
+    }
+    return 0
+}

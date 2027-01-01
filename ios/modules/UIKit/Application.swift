@@ -11,7 +11,8 @@ import CoreGraphics
 
 /// The iPhone of the test. One is made by the runner before the app starts.
 public nonisolated struct Phone: Sendable {
-    public var name = "iPhone", model = "iPhone", machine = "iPhone18,3", idiom = UIUserInterfaceIdiom.phone, system = "27.2", size = CGSize(width: 402, height: 874), scale: CGFloat = 3, frames = 120
+    /// Apple's simulator gives the name it has itself.
+    public var name = getenv("SIMULATOR_DEVICE_NAME").map { String(cString: $0) } ?? "iPhone", model = "iPhone", machine = "iPhone18,3", idiom = UIUserInterfaceIdiom.phone, system = "27.2", size = CGSize(width: 402, height: 874), scale: CGFloat = 3, frames = 120
     /// What the island and the home bar take.
     public var safeArea = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
     public init() {}
@@ -83,6 +84,9 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func applicationDidReceiveMemoryWarning(_ a: UIApplication)
     func applicationWillTerminate(_ a: UIApplication)
     func applicationDidBecomeActive(_ a: UIApplication)
+    func applicationWillResignActive(_ a: UIApplication)
+    func applicationDidEnterBackground(_ a: UIApplication)
+    func applicationWillEnterForeground(_ a: UIApplication)
     func application(_ a: UIApplication, configurationForConnecting: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration
 }
 extension UIApplicationDelegate {
@@ -91,6 +95,9 @@ extension UIApplicationDelegate {
     public func applicationDidReceiveMemoryWarning(_ a: UIApplication) {}
     public func applicationWillTerminate(_ a: UIApplication) {}
     public func applicationDidBecomeActive(_ a: UIApplication) {}
+    public func applicationWillResignActive(_ a: UIApplication) {}
+    public func applicationDidEnterBackground(_ a: UIApplication) {}
+    public func applicationWillEnterForeground(_ a: UIApplication) {}
     public func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration { s.configuration }
 }
 
@@ -108,6 +115,9 @@ extension UIApplicationDelegate {
     /// Its own delegate, which nobody else holds.
     @_spi(Modules) public var own: (any UIApplicationDelegate)? { didSet { delegate = own } }
     fileprivate var opened_: UIWindow?
+    /// SwiftUI's scene hears of it here.
+    @_spi(Modules) public var stateChanged: (() -> Void)?
+    private var leaves = false
     open internal(set) var connectedScenes: Set<UIScene> = []
     open var openSessions: Set<UISceneSession> { Set(connectedScenes.map(\.session)) }
     open var applicationState = State.active, isIdleTimerDisabled = false, applicationIconBadgeNumber = 0
@@ -124,8 +134,8 @@ extension UIApplicationDelegate {
         let own = (Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]] ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
         return (["http", "https", "app-settings"] + own).contains(url.scheme?.lowercased() ?? "")
     }
-    open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:], completionHandler: ((Bool) -> Void)? = nil) { let can = canOpenURL(url); if can { opened.append(url) }; completionHandler?(can) }
-    @discardableResult open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:]) async -> Bool { let can = canOpenURL(url); if can { opened.append(url) }; return can }
+    open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:], completionHandler: ((Bool) -> Void)? = nil) { let can = canOpenURL(url); if can { opened.append(url); OpenApp.tell("open", url.absoluteString) }; completionHandler?(can) }
+    @discardableResult open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:]) async -> Bool { let can = canOpenURL(url); if can { opened.append(url); OpenApp.tell("open", url.absoluteString) }; return can }
     private var tasks = 0
     open func beginBackgroundTask(withName: String? = nil, expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { tasks += 1; return UIBackgroundTaskIdentifier(rawValue: tasks) }
     open func beginBackgroundTask(expirationHandler: (() -> Void)?) -> UIBackgroundTaskIdentifier { beginBackgroundTask(withName: nil, expirationHandler: expirationHandler) }
@@ -176,6 +186,37 @@ extension UIWindowSceneDelegate { public var window: UIWindow? { get { nil } set
 // MARK: Opening an app
 
 extension UIApplication {
+    /// Leaves the app for the home screen, or comes back to it, by way of a state in between: that lasts as long as the app takes to
+    /// shrink or to grow.
+    func go(away: Bool) {
+        guard leaves != away, let scene = connectedScenes.first as? UIWindowScene else { return }
+        leaves = away
+        // An app with scenes hears of it by its scenes.
+        let alone = opened_ == nil ? delegate : nil
+        func step(_ state: State, _ stage: UIScene.ActivationState, _ n: Notification.Name, _ m: Notification.Name) {
+            (applicationState, scene.activationState) = (state, stage)
+            NotificationCenter.default.post(name: m, object: scene)
+            NotificationCenter.default.post(name: n, object: self)
+            stateChanged?()
+        }
+        if away, applicationState == .active {
+            scene.delegate?.sceneWillResignActive(scene); alone?.applicationWillResignActive(self)
+            step(.inactive, .foregroundInactive, Self.willResignActiveNotification, UIScene.willDeactivateNotification)
+        } else if !away, applicationState == .background {
+            scene.delegate?.sceneWillEnterForeground(scene); alone?.applicationWillEnterForeground(self)
+            step(.inactive, .foregroundInactive, Self.willEnterForegroundNotification, UIScene.willEnterForegroundNotification)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
+            guard leaves == away, applicationState == .inactive else { return }
+            if away {
+                scene.delegate?.sceneDidEnterBackground(scene); alone?.applicationDidEnterBackground(self)
+                step(.background, .background, Self.didEnterBackgroundNotification, UIScene.didEnterBackgroundNotification)
+            } else {
+                scene.delegate?.sceneDidBecomeActive(scene); alone?.applicationDidBecomeActive(self)
+                step(.active, .foregroundActive, Self.didBecomeActiveNotification, UIScene.didActivateNotification)
+            }
+        }
+    }
     /// Opens the app: its delegate hears of it, its scene gets the window that `window` makes, and it goes on for as long as the
     /// process does. Under tests it goes back to them.
     @_spi(Modules) public static func open(_ window: (UIWindowScene) -> UIWindow?) {

@@ -85,6 +85,14 @@ pub const ERRNO: u64 = 288
 // it.
 pub const AT_LOCKS: u64 = 296
 
+// Where it is written what the program thinks of its files, in `Darwin/Sockets.swift` and
+// `C/src/kernel.c`: only they use it.
+pub const AT_FILES: u64 = 304
+
+// From 512 to 672 are the texts that are shown, `SHOWN` in `text.kova`.
+
+// From 16384 to 16640: whether the program has a network, in `raw/flight.kova`: only it uses it.
+
 pub const NEWS: u64 = 196608
 
 pub const MOST_NEWS: u64 = 8000

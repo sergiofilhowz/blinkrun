@@ -62,7 +62,14 @@ struct own_lock { short type, whence; long start, size; int who; };
 static int lock(int file, int how, struct flock *l) {
     struct own_lock own = {l->l_type == F_RDLCK ? 0 : l->l_type == F_WRLCK ? 1 : 2, l->l_whence,
                            l->l_start, l->l_len, 0};
-    if (CALL3(fcntl, file, how == F_GETLK ? 5 : how == F_SETLK ? 6 : 7, &own)) return -1;
+    int waits = how == F_SETLKW;
+#ifdef __IN_SWIFT
+    if (waits) how = F_SETLK;
+#endif
+    long got;
+    do got = CALL3(fcntl, file, how == F_GETLK ? 5 : how == F_SETLK ? 6 : 7, &own);
+    while (ask_again(got, waits));
+    if (got) return -1;
     if (how != F_GETLK) return 0;
     if (own.type == 2) l->l_type = F_UNLCK;
     else *l = (struct flock){own.start, own.size, own.who, own.type ? F_WRLCK : F_RDLCK, own.whence};
@@ -82,20 +89,46 @@ static int allocate(int file, fstore_t *s) {
     return 0;
 }
 
+// A second number of a file, of which the program thinks the same
+static int twin(int file, int new) {
+    if (new >= 0 && new != file) __file_way_is(new, __file_way(file));
+    return new;
+}
+
+// Who has the lock may be another stack: then this one asks again a little later.
+static int ask_again(long got, int may_wait) {
+#ifdef __IN_SWIFT
+    if (got >= 0 || !may_wait || errno != EAGAIN) return 0;
+    struct timespec t = {0, 2000000};
+    nanosleep(&t, 0);
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 int fcntl(int file, int what, ...) {
     va_list more;
     va_start(more, what);
     long x = va_arg(more, long);
     switch (what) {
-    case F_DUPFD:
+    case F_DUPFD: return twin(file, (int)CALL3(fcntl, file, 0, (int)x));
+    case F_DUPFD_CLOEXEC: return twin(file, (int)CALL3(fcntl, file, 1030, (int)x));
     case F_GETFD:
     case F_SETFD: return (int)CALL3(fcntl, file, what, (int)x);
-    case F_DUPFD_CLOEXEC: return (int)CALL3(fcntl, file, 1030, (int)x);
     case F_GETFL: {
         int own = (int)CALL3(fcntl, file, 3, 0);
+        if (own >= 0 && __file_way(file) == 1) own &= ~OWN_NONBLOCK;
         return own < 0 ? own : __flags_of(own);
     }
-    case F_SETFL: return (int)CALL3(fcntl, file, 4, __open_flags((int)x));
+    case F_SETFL: {
+        int own = __open_flags((int)x);
+        if (__file_way(file)) {
+            __file_way_is(file, own & OWN_NONBLOCK ? 2 : 1);
+            own |= OWN_NONBLOCK;
+        }
+        return (int)CALL3(fcntl, file, 4, own);
+    }
     case F_GETOWN: return (int)CALL3(fcntl, file, 9, 0);
     case F_SETOWN: return (int)CALL3(fcntl, file, 8, (int)x);
     case F_GETLK:
@@ -131,6 +164,10 @@ int ioctl(int file, unsigned long what, ...) {
     va_list more;
     va_start(more, what);
     long x = va_arg(more, long);
+    if (what == FIONBIO && __file_way(file)) {
+        __file_way_is(file, *(int *)x ? 2 : 1);
+        return 0;
+    }
     for (size_t i = 0; i < sizeof controls / sizeof *controls; i++) {
         if (controls[i].ours == what) return (int)CALL3(ioctl, file, controls[i].own, x);
     }
@@ -138,15 +175,52 @@ int ioctl(int file, unsigned long what, ...) {
 }
 
 int creat(const char *path, mode_t mode) { return open(path, O_WRONLY | O_CREAT | O_TRUNC, mode); }
-int close(int file) { return (int)CALL1(close, file); }
-ssize_t read(int file, void *to, size_t n) { return CALL3(read, file, to, n); }
-ssize_t write(int file, const void *from, size_t n) { return CALL3(write, file, from, n); }
+int close(int file) {
+    __file_way_is(file, 0);
+    return (int)CALL1(close, file);
+}
+ssize_t read(int file, void *to, size_t n) {
+    if (!__wait_turn(file, POLLIN)) return -1;
+    return CALL3(read, file, to, n);
+}
+ssize_t readv(int file, const struct iovec *to, int n) {
+    if (!__wait_turn(file, POLLIN)) return -1;
+    return CALL3(readv, file, to, n);
+}
+
+// Who waits writes all of it, and the kernel would hold up everybody until somebody has read it.
+#define OWN_NOWAIT 8
+ssize_t writev(int file, const struct iovec *from, int n) {
+#ifdef __IN_SWIFT
+    size_t all = 0, gone = 0;
+    for (int i = 0; i < n; i++) all += from[i].iov_len;
+    if (!__wait_turn(file, POLLOUT)) return -1;
+    // There is always room for so much in what has any.
+    struct stat s;
+    if (all <= 4096 || fstat(file, &s) || S_ISREG(s.st_mode)) return CALL3(writev, file, from, n);
+    long got = CALL6(pwritev2, file, from, n, -1, -1, OWN_NOWAIT);
+    if (got < 0 && errno == EOPNOTSUPP) return CALL3(writev, file, from, n);
+    while (got >= 0 ? (gone += got) < all && __file_blocks(file) : errno == EAGAIN) {
+        if (!__wait_again(file, POLLOUT)) break;
+        size_t skip = gone;
+        int i = 0;
+        while (skip >= from[i].iov_len) skip -= from[i++].iov_len;
+        struct iovec rest = {(char *)from[i].iov_base + skip, from[i].iov_len - skip};
+        got = CALL6(pwritev2, file, &rest, 1, -1, -1, OWN_NOWAIT);
+    }
+    return gone ? (ssize_t)gone : got;
+#else
+    return CALL3(writev, file, from, n);
+#endif
+}
+ssize_t write(int file, const void *from, size_t n) {
+    struct iovec one = {(void *)from, n};
+    return writev(file, &one, 1);
+}
 ssize_t pread(int file, void *to, size_t n, off_t at) { return CALL4(pread64, file, to, n, at); }
 ssize_t pwrite(int file, const void *from, size_t n, off_t at) {
     return CALL4(pwrite64, file, from, n, at);
 }
-ssize_t readv(int file, const struct iovec *to, int n) { return CALL3(readv, file, to, n); }
-ssize_t writev(int file, const struct iovec *from, int n) { return CALL3(writev, file, from, n); }
 ssize_t preadv(int file, const struct iovec *to, int n, off_t at) {
     return CALL5(preadv, file, to, n, at, 0);
 }
@@ -156,9 +230,9 @@ ssize_t pwritev(int file, const struct iovec *from, int n, off_t at) {
 off_t lseek(int file, off_t to, int from) {
     return CALL3(lseek, file, to, from == SEEK_HOLE ? 4 : from == SEEK_DATA ? 3 : from);
 }
-int dup(int file) { return (int)CALL1(dup, file); }
-int dup2(int from, int to) { return (int)CALL2(dup2, from, to); }
-int dup3(int from, int to, int flags) { return (int)CALL3(dup3, from, to, __open_flags(flags)); }
+int dup(int file) { return twin(file, (int)CALL1(dup, file)); }
+int dup2(int from, int to) { return twin(from, (int)CALL2(dup2, from, to)); }
+int dup3(int from, int to, int flags) { return twin(from, (int)CALL3(dup3, from, to, __open_flags(flags))); }
 int pipe(int ends[2]) { return (int)CALL1(pipe, ends); }
 int pipe2(int ends[2], int flags) { return (int)CALL2(pipe2, ends, __open_flags(flags)); }
 int fsync(int file) { return (int)CALL1(fsync, file); }
@@ -166,7 +240,16 @@ int fdatasync(int file) { return (int)CALL1(fdatasync, file); }
 void sync(void) { CALL0(sync); }
 int ftruncate(int file, off_t size) { return (int)CALL2(ftruncate, file, size); }
 int truncate(const char *path, off_t size) { return (int)CALL2(truncate, path, size); }
-int flock(int file, int how) { return (int)CALL2(flock, file, how); }
+int flock(int file, int how) {
+    long got;
+#ifdef __IN_SWIFT
+    do got = CALL2(flock, file, how | LOCK_NB);
+    while (ask_again(got, !(how & LOCK_NB)));
+#else
+    got = CALL2(flock, file, how);
+#endif
+    return (int)got;
+}
 int access(const char *path, int how) { return (int)CALL2(access, path, how); }
 int faccessat(int folder, const char *path, int how, int flags) {
     int own = (flags & AT_EACCESS ? 0x200 : 0) | (flags & AT_SYMLINK_NOFOLLOW ? OWN_NOFOLLOW : 0);
@@ -492,21 +575,121 @@ int isatty(int file) {
 
 // ---- waiting ----
 
-// A band of its own, for writing, is another bit there.
+struct own_poll { int file; short events, came; };
+enum { OWN_IN = 1, OWN_OUT = 4, OWN_ERROR = 8, OWN_OVER = 16, OWN_NO_FILE = 32, OWN_NO_MORE = 0x2000 };
+
+static unsigned long now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_UPTIME_RAW, &t);
+    return t.tv_sec * 1000000000UL + t.tv_nsec;
+}
+// Until something comes from one of the files, or until the time
+static void wait_watched(const struct own_poll *files, nfds_t n, unsigned long until) {
+#ifdef __IN_SWIFT
+    long me = __native_current(0);
+    for (nfds_t i = 0; i < n; i++) {
+        if (files[i].file >= 0 && (files[i].came & (OWN_OUT | OWN_OVER)) != (OWN_OUT | OWN_OVER)) {
+            __native_stack(NATIVE_WATCH, files[i].file, (unsigned short)files[i].events);
+        }
+    }
+    if (until) __native_stack(NATIVE_WAKE_AT, me, until);
+    __native_stack(NATIVE_PARK, 0, 0);
+    if (until) __native_stack(NATIVE_WAKE_AT, me, 0);
+    __native_stack(NATIVE_WATCHED, 0, 0);
+#else
+    unsigned long left = until ? until - now() : 0;
+    struct timespec time = {left / 1000000000, left % 1000000000};
+    CALL5(ppoll, files, n, until ? &time : 0, 0, 8);
+#endif
+}
+
+#ifdef __IN_SWIFT
+// `select`, whose sets the kernel writes over
+static int chosen(int n, fd_set *sets[3], unsigned long until, int waits) {
+    fd_set own[3];
+    struct { long seconds, micros; } none = {0, 0};
+    size_t size = (size_t)(n + 63) / 64 * 8;
+    for (;;) {
+        for (int k = 0; k < 3; k++) {
+            if (sets[k]) memcpy(&own[k], sets[k], size);
+        }
+        long out = CALL5(select, n, sets[0] ? &own[0] : 0, sets[1] ? &own[1] : 0, sets[2] ? &own[2] : 0, &none);
+        if (out < 0) return -1;
+        if (out || !waits || (until && __native_time() >= until)) {
+            for (int k = 0; k < 3; k++) {
+                if (sets[k]) memcpy(sets[k], &own[k], size);
+            }
+            return (int)out;
+        }
+        struct own_poll files[FD_SETSIZE];
+        int count = 0;
+        for (int i = 0; i < n; i++) {
+            int events = (sets[0] && FD_ISSET(i, sets[0]) ? POLLIN : 0) | (sets[1] && FD_ISSET(i, sets[1]) ? POLLOUT : 0) |
+                         (sets[2] && FD_ISSET(i, sets[2]) ? POLLPRI : 0);
+            if (events) files[count++] = (struct own_poll){i, (short)events, 0};
+        }
+        wait_watched(files, count, until);
+    }
+}
+#endif
+
+#define TO_READ (POLLIN | POLLRDNORM | POLLPRI | POLLRDBAND)
+#define TO_WRITE (POLLOUT | POLLWRBAND)
+
+// What the kernel says, as Apple's does: the end is only told to who asks for what has ended, and who is told that isn't told
+// that it may write. -1 is a socket that hasn't called anybody, which has nothing to say yet.
+static int as_told(int events, int came) {
+    if (came & OWN_NO_FILE) return POLLNVAL;
+    if (came & OWN_OUT && came & OWN_OVER && !(came & (OWN_NO_MORE | OWN_ERROR))) return -1;
+    int no_more = came & (OWN_NO_MORE | OWN_OVER | OWN_ERROR), over = came & (OWN_OVER | OWN_ERROR);
+    int out = no_more ? events & TO_READ : came & OWN_IN ? events & (POLLIN | POLLRDNORM) : 0;
+    out |= came & events & POLLPRI;
+    if ((no_more && events & (TO_READ | POLLHUP)) || (over && events & (TO_WRITE | POLLHUP))) return out | POLLHUP;
+    return came & OWN_OUT ? out | (events & TO_WRITE) : out;
+}
+
 int poll(struct pollfd *files, nfds_t n, int time) {
+    struct own_poll few[16], *own = few;
+    if (n > 16 && !(own = malloc(n * sizeof *own))) return -1;
     for (nfds_t i = 0; i < n; i++) {
-        if (files[i].events & POLLWRBAND) files[i].events = (short)((files[i].events & ~POLLWRBAND) | 0x200);
+        own[i].file = files[i].events ? files[i].fd : -1;
+        own[i].events = OWN_IN | OWN_OUT | POLLPRI | OWN_NO_MORE;
     }
-    int out = (int)CALL3(poll, files, n, time);
-    for (nfds_t i = 0; i < n; i++) {
-        if (files[i].events & 0x200) files[i].events = (short)((files[i].events & ~0x200) | POLLWRBAND);
-        if (files[i].revents & 0x200) files[i].revents = (short)((files[i].revents & ~0x200) | POLLWRBAND);
+    unsigned long until = time > 0 ? now() + time * 1000000UL : 0;
+    int out = 0;
+    for (;;) {
+        if (CALL3(poll, own, n, 0) < 0) out = -1;
+        unsigned long next = until;
+        for (nfds_t i = 0; i < n && out >= 0; i++) {
+            int told = own[i].file < 0 ? 0 : as_told(files[i].events, own[i].came);
+            // It is asked again and again, since the kernel would say all the time that it is over.
+            if (told < 0) next = now() + 10000000, told = 0;
+            files[i].revents = (short)told;
+            out += !!told;
+        }
+        if (out || !time || (until && now() >= until)) break;
+        // All was asked of each file; only what this one wants is waited for.
+        for (nfds_t i = 0; i < n; i++) {
+            int events = files[i].events;
+            own[i].events = (short)((events & TO_READ ? OWN_IN : 0) | (events & TO_WRITE ? OWN_OUT : 0) | (events & POLLPRI) |
+                                    (events & (TO_READ | POLLHUP) ? OWN_NO_MORE : 0));
+        }
+        wait_watched(own, n, until && until < next ? until : next);
+        for (nfds_t i = 0; i < n; i++) own[i].events = OWN_IN | OWN_OUT | POLLPRI | OWN_NO_MORE;
     }
+    if (own != few) free(own);
     return out;
 }
 int select(int n, fd_set *in, fd_set *out, fd_set *wrong, struct timeval *time) {
     struct { long seconds, micros; } own = {0, 0};
     if (time) own.seconds = time->tv_sec, own.micros = time->tv_usec;
+#ifdef __IN_SWIFT
+    fd_set *sets[3] = {in, out, wrong};
+    if (n >= 0 && n <= FD_SETSIZE && own.seconds >= 0 && own.micros >= 0) {
+        long left = own.seconds * 1000000000 + own.micros * 1000;
+        return chosen(n, sets, time ? __native_time() + left : 0, !time || left);
+    }
+#endif
     return (int)CALL5(select, n, in, out, wrong, time ? &own : 0);
 }
 int pselect(int n, fd_set *in, fd_set *out, fd_set *wrong, const struct timespec *time, const sigset_t *signals) {
@@ -514,6 +697,12 @@ int pselect(int n, fd_set *in, fd_set *out, fd_set *wrong, const struct timespec
     unsigned long set = signals ? __own_signals(*signals) : 0;
     struct { unsigned long *set; size_t size; } with = {signals ? &set : 0, 8};
     if (time) own = *time;
+#ifdef __IN_SWIFT
+    if (!signals && (!time || own.tv_nsec >= 0)) {
+        struct timeval t = {time ? own.tv_sec : 0, time ? (suseconds_t)((own.tv_nsec + 999) / 1000) : 0};
+        return select(n, in, out, wrong, time ? &t : 0);
+    }
+#endif
     return (int)CALL6(pselect6, n, in, out, wrong, time ? &own : 0, &with);
 }
 
@@ -628,7 +817,7 @@ long sysconf(int what) {
     case _SC_CLK_TCK: return 100;
     case _SC_NGROUPS_MAX: return NGROUPS_MAX;
     case _SC_OPEN_MAX: return 256;
-    case _SC_JOB_CONTROL:
+    case _SC_JOB_CONTROL: return _POSIX_JOB_CONTROL;
     case _SC_SAVED_IDS: return 1;
     case _SC_VERSION:
     case _SC_THREADS:
@@ -686,30 +875,32 @@ long fpathconf(int file, int what) {
 // ---- who ----
 
 static struct passwd someone;
-static char someone_is[1024];
+static char someone_is[256];
 
+// Whoever runs this is `mobile`, as on an iPhone; in Apple's simulator nobody has the number that an app runs under, nor that
+// name. `Darwin/Folders.swift` says the same.
 static int entry(uid_t id, const char *name, struct passwd *to, char *room, size_t n, struct passwd **out) {
+    static const struct { uid_t id; const char *text[6]; } all[] = {
+        {0, {"root", "*", "", "System Administrator", "/var/root", "/bin/sh"}},
+        {(uid_t)-2, {"nobody", "*", "", "Unprivileged User", "/var/empty", "/usr/bin/false"}},
+        {0, {"mobile", "*", "", "Mobile User", "/var/mobile", "/bin/sh"}},
+    };
     *out = 0;
-    int file = open("/etc/passwd", O_RDONLY | O_CLOEXEC);
-    if (file < 0) return 0;
-    FILE *f = fdopen(file, "r");
-    int wrong = 0;
-    while (!*out && !wrong && fgets(room, n > 1 << 20 ? 1 << 20 : (int)n, f)) {
-        char *part[7] = {room}, *at = room;
-        int k = 1;
-        for (; *at && *at != '\n'; at++) {
-            if (*at == ':' && k < 7) *at = 0, part[k++] = at + 1;
-        }
-        if (k < 7) continue;
-        if (!*at && at == room + n - 1) wrong = ERANGE;
-        *at = 0;
-        if (name ? strcmp(name, part[0]) : (uid_t)atol(part[2]) != id) continue;
-        *to = (struct passwd){part[0], part[1], (uid_t)atol(part[2]), (gid_t)atol(part[3]), 0,
-                              at, part[4], part[5], part[6], 0};
-        *out = to;
+    uid_t me = getuid();
+    int k = 0;
+    while (k < 3 && (name ? strcmp(name, all[k].text[0]) : id != (k == 2 ? me : all[k].id))) k++;
+    if (k == 3 || (k == 2 && getenv("SIMULATOR_UDID"))) return 0;
+    char *part[6];
+    for (int i = 0; i < 6; i++) {
+        size_t size = strlen(all[k].text[i]) + 1;
+        if (size > n) return ERANGE;
+        part[i] = memcpy(room, all[k].text[i], size);
+        room += size;
+        n -= size;
     }
-    fclose(f);
-    return *out ? 0 : wrong;
+    *to = (struct passwd){part[0], part[1], k == 2 ? me : all[k].id, k == 2 ? getgid() : (gid_t)all[k].id, 0, part[2], part[3], part[4], part[5], 0};
+    *out = to;
+    return 0;
 }
 
 int getpwuid_r(uid_t id, struct passwd *to, char *room, size_t n, struct passwd **out) {

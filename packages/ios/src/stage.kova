@@ -1,7 +1,14 @@
+import gfx
+import ios::live
+import ios::plist
 import ios::project
 import ios::workers
 import std
 import std::env
+import std::fs
+import std::json
+import std::net
+import std::serde
 import swiftc::lang
 import swiftc::run
 import swiftc::sources
@@ -55,18 +62,30 @@ fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     return Built{ program: own w, app: own app }
 }
 
-// Reads the app's project and lays down its folder.
-fn (o: Order).ready_app(io: std::Io) Built!Failure {
+fn (o: Order).read_app(io: std::Io) project::Plan!Failure {
     let plan: project::Plan = without_tests(try o.read_plan(io))
     if plan.app == "" {
         return Failure{ message: "${o.project} has no app for an iPhone" }
     }
-    try make_folder(o.output, io)
-    if !workers::keep_file("${o.output}/lock", false) {
-        try say("waiting for the `blinkrun ios` that writes ${o.output}\n", io)
-        if !workers::keep_file("${o.output}/lock", true) {}
+    return plan
+}
+
+// Waits for whoever else writes the folder, and says where its app is, if it has one open.
+fn take_folder(folder: String, io: std::Io) !Failure {
+    try make_folder(folder, io)
+    if !workers::keep_file("${folder}/lock", false) {
+        let at: String!Failure = read_whole("${folder}/address", io)
+        if at.error == null && at != "" {
+            try say(
+                "the app is already open at ${at}: waiting for that `blinkrun ios run` to end\n",
+                io,
+            )
+        } else {
+            try say("waiting for the `blinkrun ios` that writes ${folder}\n", io)
+        }
+        if !workers::keep_file("${folder}/lock", true) {}
     }
-    return try build_app(plan, o.output, io)
+    try write_whole("${folder}/address", "".bytes(), io)
 }
 
 fn make_home(home: String, io: std::Io) !Failure {
@@ -75,18 +94,45 @@ fn make_home(home: String, io: std::Io) !Failure {
     }
 }
 
+// The name of this machine's time zone, as Europe/Paris
+fn zone_here(io: std::Io) String {
+    let place: ?String!std::IoError = fs::readlink("/etc/localtime", io)
+    if place.error != null || place == null {
+        return ""
+    }
+    let cut: ?std::Cut = place.cut("/zoneinfo/")
+    if cut == null {
+        return ""
+    }
+    return cut.after.clone()
+}
+
 // Runs the app in this very process until it ends; its exit code.
-fn (built: own Built).open(home: String, around: []String, io: std::Io) u8!Failure {
+fn (built: own Built).open(
+    home: String,
+    around: []String,
+    shown: own ?Page,
+    io: std::Io,
+) u8!Failure {
+    // A screen that somebody looks at has this machine's hour; a picture is the same anywhere.
+    let is_live: bool = shown != null
+    var zone: String = (env::get("TZ", io) ?? "").clone()
+    if zone == "" && is_live {
+        zone = zone_here(io)
+    }
+    if zone == "" {
+        zone = "UTC"
+    }
     var given = List<String>.from([
         "HOME=${home}",
         "CFFIXED_USER_HOME=${home}",
         "TMPDIR=${home}/tmp/",
         "BLINKRUN_BUNDLE=${built.app.folder}",
         "SIMULATOR_DEVICE_NAME=iPhone 17",
-        "TZ=${env::get("TZ", io) ?? "UTC"}",
+        "TZ=${zone}",
     ])
     for e in env::all(io).entries() {
-        if e.key.starts_with("BLINKRUN_IOS_") {
+        if e.key.starts_with("BLINKRUN_IOS_") || e.key == "BLINKRUN_NETWORK" {
             given->push("${e.key}=${e.value}")
         }
     }
@@ -99,7 +145,8 @@ fn (built: own Built).open(home: String, around: []String, io: std::Io) u8!Failu
     r.arguments->clear()
     r.arguments->push(own executable)
     r.environment = own given
-    var screen = Screen{ easel: null }
+    var screen: Screen = Screen.new()
+    screen.page = own shown
     let code: u8!std::IoError = r->run_in(mut screen, io)
     if code.error != null {
         return Failure{ message: "${code.error}" }
@@ -109,7 +156,9 @@ fn (built: own Built).open(home: String, around: []String, io: std::Io) u8!Failu
 
 // A picture of the app, after steps that fingers and keys do in it
 pub fn (o: Order).run_shot(io: std::Io) u8!Failure {
-    let built: Built = try o.ready_app(io)
+    let plan: project::Plan = try o.read_app(io)
+    try take_folder(o.output, io)
+    let built: Built = try build_app(plan, o.output, io)
     let file: String = try absolute(o.file, io)
     var home: String = o.home.clone()
     let own_home: bool = home != ""
@@ -130,9 +179,130 @@ pub fn (o: Order).run_shot(io: std::Io) u8!Failure {
         steps->append("${one}\n")
     }
     around->push("BLINKRUN_STEPS=${steps}")
-    let code: u8!Failure = (own built).open(home, around, io)
+    let code: u8!Failure = (own built).open(home, around, null, io)
     if !own_home {
         try remove_folder(home, io)
+    }
+    if code.error != null {
+        return code.error
+    }
+    return code
+}
+
+const USUAL_PORT: u16 = 4270
+
+fn (o: Order).open_door(io: std::Io) net::Listener!Failure {
+    if o.listen == "" {
+        let usual: net::Listener!std::IoError = net::Listener.open("127.0.0.1:${USUAL_PORT}", io)
+        if usual.error == null {
+            return usual
+        }
+        // Another app is there.
+        let other: net::Listener!std::IoError = net::Listener.open("127.0.0.1:0", io)
+        if other.error != null {
+            return Failure{ message: "no port for the page: ${other.error}" }
+        }
+        return other
+    }
+    var place: String = o.listen.clone()
+    if !place.contains(":") {
+        place = "127.0.0.1:${place}"
+    }
+    let door: net::Listener!std::IoError = net::Listener.open(place, io)
+    if door.error != null {
+        return Failure{ message: "--listen ${o.listen}: ${door.error}" }
+    }
+    return door
+}
+
+// What a page is told of the app at first
+fn greeting_of(plan: project::Plan, dark: bool) String {
+    var said: Map<String, json::Value> = Map<String, json::Value>.new()
+    var name: String = plan.product.clone()
+    for key in ["CFBundleName", "CFBundleDisplayName"] {
+        let given: ?plist::Value = plan.info.get(key)
+        if given != null && given.string() != "" {
+            name = given.string().clone()
+        }
+    }
+    said->put("app", json::Value.Text{ value: own name })
+    said->put("width", json::Value.Number{ text: "402" })
+    said->put("height", json::Value.Number{ text: "874" })
+    said->put("dark", json::Value.Bool{ value: dark })
+    said->put("keys", json::Value.Bool{ value: true })
+    let text: String!serde::SerializeError = json::serialize(
+        json::Value.Object{ members: own said },
+    )
+    if text.error != null {
+        return "{}"
+    }
+    return text
+}
+
+fn (built: own Built).open_beside(
+    home: String,
+    around: []String,
+    shown: own Page,
+    done: std::Stop,
+    io: std::Io,
+) u8!Failure {
+    let code: u8!Failure = (own built).open(home, around, own shown, io)
+    done.request()
+    if code.error != null {
+        return code.error
+    }
+    return code
+}
+
+// Opens the app and shows its screen on a page until either ends.
+pub fn (o: Order).run_live(io: std::Io) u8!Failure {
+    let plan: project::Plan = try o.read_app(io)
+    // A place of its own, as it goes on for long and tests want to run meanwhile
+    let folder: String = "${o.output}/run"
+    try take_folder(folder, io)
+    let built: Built = try build_app(plan, folder, io)
+    var home: String = o.home.clone()
+    if home == "" {
+        let usual: String = "${env::get("HOME", io) ?? "/tmp"}/.local/share"
+        var name: String = plan.app.clone()
+        let given: ?plist::Value = plan.info.get("CFBundleIdentifier")
+        if given != null && given.string() != "" && !given.string().contains("/") {
+            name = given.string().clone()
+        }
+        home = "${env::get("XDG_DATA_HOME", io) ?? own usual}/blinkrun/ios/${name}"
+    }
+    home = try absolute(home, io)
+    try make_home(home, io)
+    let opened: ?live::Opened = live::open(greeting_of(plan, o.dark))
+    if opened == null {
+        return Failure{ message: "no pipe to the app" }
+    }
+    var around: List<String> = o.variables.clone()
+    around->push("BLINKRUN_STAGE=live")
+    around->push("BLINKRUN_HEAR=${opened.ears}")
+    if o.dark {
+        around->push("BLINKRUN_LOOK=dark")
+    }
+    let door: net::Listener = try o.open_door(io)
+    var host = "127.0.0.1"
+    let end: ?usize = o.listen.last_index_of(":")
+    if end != null {
+        host = o.listen[..<end].clone()
+    }
+    let address: String = "http://${host}:${door.port()}"
+    try write_whole("${folder}/address", address.bytes(), io)
+    try say("${plan.product} is open at ${address}\n", io)
+    let shown = std::Channel<live::Shown>.new(4)
+    let spares = std::Channel<gfx::Surface>.new(4)
+    let page = Page{ shown: own shown.sender, spares: own spares.receiver, owed: false }
+    let done = std::Stop.new()
+    let cpu: std::Cpu = io.cpu()
+    let code: u8!Failure
+    // The app has a thread for itself: it never waits for the page's loop, nor that one for it.
+    // This thread is no good for it, as some of the page's tasks would be here too.
+    taskgroup (cpu) {
+        code = spawn (own built).open_beside(home, around, own page, done, io)
+        opened.live.serve(own door, own shown.receiver, own spares.sender, done, io)
     }
     if code.error != null {
         return code.error

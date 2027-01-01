@@ -62,7 +62,7 @@ pub fn add_to(all: mut sources::Sources, io: std::Io) !std::IoError {
         }
         if module != name {
             if files.len() > 0 {
-                all->add_module(name, own files)
+                all->add_library(name, own files)
             }
             files = List<sources::File>.new()
             name = own module
@@ -70,6 +70,6 @@ pub fn add_to(all: mut sources::Sources, io: std::Io) !std::IoError {
         files->push(own one)
     }
     if files.len() > 0 {
-        all->add_module(name, own files)
+        all->add_library(name, own files)
     }
 }

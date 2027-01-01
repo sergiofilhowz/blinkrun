@@ -1,0 +1,110 @@
+// How long a screen takes to paint, by the requests that an app once made of the painter.
+//
+//   bench FOLDER          paints each list of a folder after the one before it, as `run` does
+//   bench FOLDER check    and compares each picture with the same one painted from nothing
+//
+// A file is the kind of a request, one byte, and its bytes: see src/paint/answer.kova and
+// src/screen.kova.
+
+import gfx
+import ios::paint
+import std
+import std::fs
+import std::math
+import std::stderr
+import std::stdout
+import std::time
+
+const LARGEST: usize = 1 << 28
+
+// How far the picture that came about in parts is from the one that was painted at once.
+fn distance(a: gfx::Surface, b: gfx::Surface) u32 {
+    var most: u32 = 0
+    for i, p in a.pixels {
+        let q: u32 = b.pixels[i]
+        if p != q {
+            for shift in [_]u32([0, 8, 16]) {
+                let x: u32 = (p >> shift) & 255
+                let y: u32 = (q >> shift) & 255
+                most = math::max(most, math::max(x, y) - math::min(x, y))
+            }
+        }
+    }
+    return most
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 2 {
+        stderr::print("usage: bench FOLDER [check]\n", io)
+        return 2
+    }
+    let checks: bool = args.len() > 2
+    var easel: paint::Easel = try paint::Easel.open(["/usr/share/fonts"], io)
+    var total: std::Duration = 0s
+    var longest: std::Duration = 0s
+    var count: i64 = 0
+    var rows: u64 = 0
+    var all: u64 = 0
+    var farthest: u32 = 0
+    var spare: ?gfx::Surface = null
+    var now = gfx::Surface.new(0, 0)
+    for one in (try fs::readdir(args[1], io)) ?? List<fs::DirEntry>.new() {
+        if !one.name.ends_with(".bin") {
+            continue
+        }
+        var reader = try fs::FileReader.open("${args[1]}/${one.name}", io)
+        let asked: String = try reader->read_all(LARGEST, io)
+        let kind: u32 = u32(asked.bytes()[0])
+        let bytes: []u8 = asked.bytes()[1..]
+        if kind != 20 {
+            var problem = ""
+            easel->answer(kind, bytes, mut problem, io)
+            continue
+        }
+        let from: std::Instant = time::monotonic(io)
+        let painted: List<paint::Part>!paint::ListError = easel->paint_next(bytes, mut spare, io)
+        let took: std::Duration = time::monotonic(io) - from
+        if painted.error != null {
+            stderr::print("${one.name}: ${painted.error}\n", io)
+            return 1
+        }
+        total += took
+        longest = math::max(longest, took)
+        count += 1
+        var parts: List<paint::Part> = own painted
+        if checks {
+            let whole: gfx::Surface!paint::ListError = easel->paint(bytes, io)
+            if whole.error != null {
+                stderr::print("${one.name}: ${whole.error}\n", io)
+                return 1
+            }
+            if now.width != whole.width || now.height != whole.height {
+                now = gfx::Surface.new(whole.width, whole.height)
+            }
+            for p in parts {
+                let at: usize = usize(p.top) * usize(now.width)
+                let px: []u32 = p.pixels()
+                now.pixels[at..<(at + px.len())] = px
+                rows += u64(p.height)
+            }
+            all += u64(now.height)
+            farthest = math::max(farthest, distance(now, whole))
+        }
+        let last: ?paint::Part = parts->pop()
+        if last != null {
+            spare = own last.picture
+        }
+    }
+    if count == 0 {
+        stderr::print("no list in ${args[1]}\n", io)
+        return 1
+    }
+    try stdout::print("${count} pictures, ${total / count} each, ${longest} at most\n", io)
+    if checks {
+        try stdout::print(
+            "${rows * 100 / all}% of the rows, at most ${farthest} of 255 beside the whole picture\n",
+            io,
+        )
+    }
+    return 0
+}

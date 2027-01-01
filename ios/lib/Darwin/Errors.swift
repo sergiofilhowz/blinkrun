@@ -25,8 +25,8 @@ public let ENOSYS: Int32 = 78, EFTYPE: Int32 = 79, EAUTH: Int32 = 80, ENEEDAUTH:
 public let EBADEXEC: Int32 = 85, EBADARCH: Int32 = 86, ESHLIBVERS: Int32 = 87, EBADMACHO: Int32 = 88, ECANCELED: Int32 = 89, EIDRM: Int32 = 90, ENOMSG: Int32 = 91
 public let EILSEQ: Int32 = 92, ENOATTR: Int32 = 93, EBADMSG: Int32 = 94, EMULTIHOP: Int32 = 95, ENODATA: Int32 = 96, ENOLINK: Int32 = 97, ENOSR: Int32 = 98
 public let ENOSTR: Int32 = 99, EPROTO: Int32 = 100, ETIME: Int32 = 101, EOPNOTSUPP: Int32 = 102, ENOPOLICY: Int32 = 103, ENOTRECOVERABLE: Int32 = 104
-public let EOWNERDEAD: Int32 = 105, EQFULL: Int32 = 106
-public let EWOULDBLOCK: Int32 = 35, ELAST: Int32 = 106
+public let EOWNERDEAD: Int32 = 105, EQFULL: Int32 = 106, ENOTCAPABLE: Int32 = 107
+public let EWOULDBLOCK: Int32 = 35, ELAST: Int32 = 107
 
 /// What a call of Native's gives, as C has it: -1, and why in `errno`.
 func done(_ r: Int) -> Int { if r < 0 { errno = Int32(-r); return -1 }; return r }
@@ -153,6 +153,7 @@ private let posixTexts = """
     State not recoverable
     Previous owner died
     Interface output queue is full
+    Capabilities insufficient
     """
 
 /// C's `Boolean`, of a byte

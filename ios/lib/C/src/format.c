@@ -194,12 +194,17 @@ static void put_hex_real(struct out *o, struct spec *s, double x, const char *si
     int e = (int)(u.bits >> 52 & 0x7ff);
     uint64_t m = u.bits & 0xfffffffffffffUL;
     if (e) m |= 1UL << 52, e -= 1023;
-    else if (m) e = -1022;
+    else if (m) {
+        // The first digit is always 1.
+        int by = __builtin_clzl(m) - 11;
+        m <<= by;
+        e = -1022 - by;
+    }
     if (s->digits >= 0 && s->digits < 13) {
-        int gone = 52 - (int)s->digits * 4;
-        uint64_t half = 1UL << (gone - 1), rest = m & ((1UL << gone) - 1);
+        // Apple's looks at two digits of those that go: more than 8 goes up, and so does 8 before an odd one.
+        int gone = 52 - (int)s->digits * 4, first = (int)(m >> (gone - 4) & 15), second = gone > 4 ? (int)(m >> (gone - 8) & 15) : 0;
         m >>= gone;
-        if (rest > half || (rest == half && (m & 1))) m++;
+        if (first > 8 || (first == 8 && (second & 1))) m++;
         m <<= gone;
     }
     const char *letters = upper ? "0123456789ABCDEF" : "0123456789abcdef";
@@ -515,8 +520,8 @@ static int format(struct out *o, const char *f, va_list more) {
             break;
         }
         default:
-            errno = EINVAL;
-            return -1;
+            // A letter that stands for nothing is itself.
+            put_number(o, &s, "", &c, 1, 0);
         }
     }
     if (o->count > INT_MAX) {

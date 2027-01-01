@@ -1,0 +1,197 @@
+import gfx
+import std::testing
+
+// Reads what `turn` writes, as the page does.
+struct Reader {
+    bytes: List<u8>,
+    at: usize,
+}
+
+fn (r: mut Reader)->byte() usize {
+    r.at += 1
+    return usize(r.bytes[r.at - 1])
+}
+
+fn (r: mut Reader)->number() usize {
+    var n: usize = 0
+    var shift: u32 = 0
+    for {
+        let b: usize = r->byte()
+        n = n | ((b & 127) << usize(shift))
+        if b < 128 {
+            return n
+        }
+        shift += 7
+    }
+}
+
+fn moved(px: u32, red: i64, green: i64, blue: i64) u32 {
+    let r: u32 = u32((i64(px & 0xFF) + red) & 0xFF)
+    let g: u32 = u32((i64((px >> 8) & 0xFF) + green) & 0xFF)
+    let b: u32 = u32((i64((px >> 16) & 0xFF) + blue) & 0xFF)
+    return r | (g << 8) | (b << 16) | BLACK
+}
+
+fn read_film(was: gfx::Surface, bytes: []u8) gfx::Surface {
+    var r = Reader{ bytes: bytes.clone(), at: 0 }
+    let width: usize = r->byte() | (r->byte() << 8)
+    let height: usize = r->byte() | (r->byte() << 8)
+    let more: usize = r->byte()
+    var px: List<u32> = was.pixels.clone()
+    if (more & 1) != 0 {
+        px = List<u32>.filled(width * height, 0)
+    }
+    var y: usize = 0
+    var last: u32 = BLACK
+    var seen = [64]u32.filled(0)
+    for y < height {
+        let kind: usize = r->byte()
+        if kind != 3 {
+            let count: usize = r->number()
+            if kind == 1 {
+                testing::expect((more & 2) != 0)
+                let from: usize = r->number()
+                for i in 0..<(count * width) {
+                    px[y * width + i] = was.pixels[from * width + i]
+                }
+            } else if kind == 2 {
+                for i in 0..<(count * width) {
+                    px[y * width + i] = px[(y - 1) * width + i % width]
+                }
+            }
+            y += count
+            continue
+        }
+        var x: usize = y * width
+        y += 1
+        for x < y * width {
+            let b: usize = r->byte()
+            if b == 0xFF {
+                x += r->number()
+                last = px[x - 1]
+                continue
+            }
+            var count: usize = 1
+            if b == 0xFE {
+                last = u32(r->byte()) | u32(r->byte() << 8) | u32(r->byte() << 16) | BLACK
+                seen[place_of(last)] = last
+            } else if b < 0x40 {
+                last = seen[b]
+            } else if b < 0x80 {
+                last = moved(last, i64((b >> 4) & 3) - 2, i64((b >> 2) & 3) - 2, i64(b & 3) - 2)
+                seen[place_of(last)] = last
+            } else if b < 0xC0 {
+                let green: i64 = i64(b & 63) - 32
+                let two: usize = r->byte()
+                last = moved(last, green + i64(two >> 4) - 8, green, green + i64(two & 15) - 8)
+                seen[place_of(last)] = last
+            } else {
+                count = (b & 63) + 1
+            }
+            for _ in 0..<count {
+                px[x] = last
+                x += 1
+            }
+        }
+    }
+    testing::expect(r.at == bytes.len())
+    return gfx::Surface{ width: u32(width), height: u32(height), pixels: own px }
+}
+
+// Of one colour
+fn screen(width: u32, height: u32) gfx::Surface {
+    return gfx::Surface{
+        width: width,
+        height: height,
+        pixels: List<u32>.filled(usize(width) * usize(height), BLACK),
+    }
+}
+
+fn next(chance: mut u64) u32 {
+    chance.* = chance *% 6364136223846793005 +% 1442695040888963407
+    return u32((chance >> 40) & 0xFFFFFF)
+}
+
+test "a film shows each picture as it is" {
+    var film: Film = Film.new()
+    var shown: gfx::Surface = gfx::Surface.new(0, 0)
+    var now: gfx::Surface = screen(40, 60)
+    var chance: u64 = 7
+    for turn in 0..<300 {
+        // Another size now and then
+        if turn % 90 == 89 {
+            now = screen(now.width + 7, now.height - 9)
+        }
+        let width: usize = usize(now.width)
+        let count: usize = now.pixels.len()
+        match turn % 6 {
+            0 => {
+                // A band in one colour, or in colours that are near each other
+                let top: usize = usize(next(mut chance)) % 30
+                let px: u32 = next(mut chance) | BLACK
+                let near: bool = turn % 4 == 0
+                for i in (top * width)..<((top + 9) * width) {
+                    now.pixels[i] = px
+                    if near {
+                        now.pixels[i] = moved(px, i64(i % 23), i64(i % 31) - 9, i64(i % 7) - 3)
+                    }
+                }
+            }
+            1 => {
+                for _ in 0..<50 {
+                    let i: usize = usize(next(mut chance)) % count
+                    now.pixels[i] = next(mut chance) | BLACK
+                }
+            }
+            2 => {
+                // All of it goes up.
+                for i in 0..<(count - 5 * width) {
+                    now.pixels[i] = now.pixels[i + 5 * width]
+                }
+            }
+            3 => {
+                let px: u32 = next(mut chance) | BLACK
+                for i in (count / 2)..<count {
+                    now.pixels[i] = px
+                }
+            }
+            4 => {
+                var i: usize = count
+                for i > 11 * width {
+                    i -= 1
+                    now.pixels[i] = now.pixels[i - 3 * width]
+                }
+            }
+            _ => {
+                for i in 0..<width {
+                    now.pixels[20 * width + i] = now.pixels[19 * width + i] ^ 0x030201
+                }
+            }
+        }
+        var bytes = List<u8>.new()
+        if film->turn(now, 0, 1000, mut bytes) {
+            shown = read_film(shown, bytes)
+        } else {
+            testing::expect(bytes.len() == 0)
+        }
+        testing::expect(shown.width == now.width && shown.pixels == now.pixels)
+    }
+}
+
+test "what scrolls is told in a few bytes" {
+    var now: gfx::Surface = screen(100, 200)
+    var chance: u64 = 3
+    for i in 0..<now.pixels.len() {
+        now.pixels[i] = next(mut chance) | BLACK
+    }
+    var film: Film = Film.new()
+    var bytes = List<u8>.new()
+    testing::expect(film->turn(now, 0, 1000, mut bytes))
+    bytes->clear()
+    testing::expect(!film->turn(now, 0, 1000, mut bytes))
+    for i in 0..<(now.pixels.len() - 1000) {
+        now.pixels[i] = now.pixels[i + 1000]
+    }
+    testing::expect(film->turn(now, 0, 1000, mut bytes))
+    testing::expect(bytes.len() < 20)
+}

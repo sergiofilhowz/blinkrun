@@ -231,6 +231,7 @@ int unsetenv(const char *name) {
 
 void __assert_fail(const char *what, const char *file, unsigned line, const char *in) {
     __flush_all();
-    fprintf(stderr, "%s:%u: %s: Assertion `%s' failed.\n", file, line, in, what);
+    const char *name = strrchr(file, '/');
+    fprintf(stderr, "Assertion failed: (%s), function %s, file %s, line %u.\n", what, in, name ? name + 1 : file, line);
     __native_fail("an assertion failed", 134);
 }

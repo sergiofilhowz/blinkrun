@@ -96,9 +96,10 @@ public struct passwd {
     public var pw_class: UnsafeMutablePointer<CChar>!, pw_gecos: UnsafeMutablePointer<CChar>!, pw_dir: UnsafeMutablePointer<CChar>!, pw_shell: UnsafeMutablePointer<CChar>!, pw_expire = 0
     public init() {}
 }
-/// Who there is on an iPhone: an app is always `mobile`, whoever that is to the kernel here.
+/// Who there is on an iPhone: an app is always `mobile`, whoever that is to the kernel here. In Apple's simulator nobody has the
+/// number that an app runs under, nor that name.
 private func words(_ id: uid_t?, _ name: String?) -> (uid_t, gid_t, [String])? {
-    if id == getuid() || name == "mobile" { return (getuid(), getgid(), ["mobile", "*", "", "Mobile User", "/var/mobile", "/bin/sh"]) }
+    if id == getuid() || name == "mobile" { return getenv("SIMULATOR_UDID") != nil ? nil : (getuid(), getgid(), ["mobile", "*", "", "Mobile User", "/var/mobile", "/bin/sh"]) }
     if id == 0 || name == "root" { return (0, 0, ["root", "*", "", "System Administrator", "/var/root", "/bin/sh"]) }
     if id == uid_t(bitPattern: -2) || name == "nobody" { return (uid_t(bitPattern: -2), gid_t(bitPattern: -2), ["nobody", "*", "", "Unprivileged User", "/var/empty", "/usr/bin/false"]) }
     return nil

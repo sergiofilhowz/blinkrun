@@ -33,7 +33,7 @@ public func _interfaces() -> [_Interface] {
         if index == 0 { continue }
         func number(_ what: String) -> UInt64 { return _wholeFile("/sys/class/net/\(own(name))/\(what)").flatMap { UInt64(String(decoding: $0.prefix { $0 != 10 }, as: UTF8.self)) } ?? 0 }
         let state = _wholeFile("/sys/class/net/\(own(name))/operstate").map { String(decoding: $0, as: UTF8.self) } ?? ""
-        all.append(_Interface(name: name, index: index, most: Int(number("mtu")), isUp: !state.hasPrefix("down"), counts: ["rx_bytes", "tx_bytes", "rx_packets", "tx_packets"].map { number("statistics/\($0)") }))
+        all.append(_Interface(name: name, index: index, most: Int(number("mtu")), isUp: !state.hasPrefix("down") && (name == "lo0" || !_isOffline), counts: ["rx_bytes", "tx_bytes", "rx_packets", "tx_packets"].map { number("statistics/\($0)") }))
     }
     // RTM_GETADDR, for all there are: a head of 16 bytes, then one of 8 that says the family.
     let s = Int32(system(41, 16, 3 | 0o2000000, 0))
@@ -58,7 +58,7 @@ public func _interfaces() -> [_Interface] {
                 if what == 2 || (what == 1 && found == nil) { found = Array(room[(part + 4)..<(part + length)]) }
                 part += (length + 3) & ~3
             }
-            if let found, let i = all.firstIndex(where: { $0.index == index }) {
+            if let found, let i = all.firstIndex(where: { $0.index == index }), all[i].name == "lo0" || !_isOffline {
                 if family == 2, found.count == 4 { all[i].addresses.append((_Address(v4: found), bits)) }
                 if family == 10, found.count == 16 { all[i].addresses.append((_Address(v6: found, scope: found[0] == 0xFE && found[1] & 0xC0 == 0x80 ? index : 0), bits)) }
             }

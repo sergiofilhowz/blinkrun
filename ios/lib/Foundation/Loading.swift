@@ -673,7 +673,7 @@ final class Load {
             m.domainResolutionProtocol = .udp
             var wrong: any Error
             switch names {
-            case .failure(let e): wrong = e == .tryAgain && Kinds.isOffline ? failure(-1009, stream: (50, 1)) : failure(-1003, stream: (Int(e == .unknown ? 8 : e.rawValue), 12))
+            case .failure(let e): wrong = (e == .tryAgain || _isOffline) && Kinds.isOffline ? failure(-1009, stream: (50, 1)) : failure(-1003, stream: (Int(e == .unknown ? 8 : e.rawValue), 12))
             case .success(let found):
                 m.connectStartDate = Date()
                 let r = _dial(found.map { var a = $0; a.port = UInt16(n); return a }, until: until, stopped: { self.why != nil })
@@ -697,7 +697,7 @@ final class Load {
                 case .failure(.stopped): try check(); throw failure(-999)
                 case .failure(.late): try check(); throw late
                 case .failure(.name(_)): wrong = failure(-1003, stream: (8, 12))
-                case .failure(.system(let e)): wrong = [50, 51].contains(e) ? failure(-1009, stream: (Int(e), 1)) : failure(-1004, stream: (Int(e), 1))
+                case .failure(.system(let e)): wrong = [50, 51].contains(e) || e == 65 && Kinds.isOffline ? failure(-1009, stream: (_isOffline ? 50 : Int(e), 1)) : failure(-1004, stream: (Int(e), 1))
                 }
             }
             guard session.settings.waitsForConnectivity, (wrong as? URLError)?.code == .notConnectedToInternet else { throw wrong }
