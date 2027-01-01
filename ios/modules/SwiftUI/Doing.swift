@@ -59,11 +59,12 @@ final class KeptNode<Content: View>: Node {
     private var content: Content?, now: TransitionPhase?
     private var doing: Doing? { values.first as? Doing }
     override var comesAndGoes: Bool { name == "id" }
+    override var holds: Bool? { name == "holding" ? values[1] as? Bool : nil }
     override var opens: Bool { name == "popover" || name == "id" && isAlone }
     override var begins: Bool { name == "popover" }
     override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (shared.map { Array($0.more.values) } ?? []) + (doing?.others ?? []) }
 
-    private(set) var toldTurn = 0
+    private(set) var toldTurn = 0, toldIn = -1
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! Kept<Content>, old = doing
         let first = name.isEmpty, same = name == v.name && alikeAll(values, v.values)
@@ -73,7 +74,7 @@ final class KeptNode<Content: View>: Node {
         if name == "transaction", !first, let f = v.values.last as? (inout Transaction) -> Void, v.values.count == 1 || !equals(values[0], v.values[0]) { host?.change(under: self, f) }
         let other = !first && name != v.name
         (name, values, self.env) = (v.name, v.values, env)
-        if !same { toldTurn += 1 }
+        if !same { toldTurn += 1; toldIn = first ? -1 : host?.turn ?? -1 }
         if other { kid?.each { if $0 is any Sleeper { $0.reshaped() } } }
         if let doing { doing.node = self; doing.began(after: old); host?.watch(self) }
         var inner = env
@@ -239,7 +240,7 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
     case "toolbarItem": e[told: "inBar"] = [(v[0] as! ToolbarItemPlacement).own]
     case "onSubmit": e[told: name] = (e[told: name] ?? []) + v
     case "submitScope": if v[0] as! Bool { e[told: "onSubmit"] = nil }
-    case "animation": if v.last is any View { e[told: "placeholder"] = [content] }
+    case "holding": e[told: "placeholder"] = [v[0]] + (e[told: "placeholder"] ?? [])
     default: break
     }
 }
@@ -275,7 +276,7 @@ private let marks: Set<String> = [
 /// Those that a row asleep goes by too, for how long it is.
 private let ofRows: Set<String> = ["listRowInsets", "listRowSeparator", "listRowSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
+private let quiet: Set<String> = ["animation", "transaction", "holding", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }

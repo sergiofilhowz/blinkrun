@@ -54,13 +54,13 @@ struct Ground {
     final var asPast: Past? { canvas == nil ? past : Past(spot, canvas, coming, going) }
     /// The view that it is around, if it is around one.
     final var core: Box { var at = self; while let a = at as? Around { at = a.own }; return at }
-    /// It is in another place than before the turn: it goes there, if anything is to move it.
-    final func moved(_ host: Host) {
+    /// It is in another place than before the turn: it goes there, if anything is to move it. `by` is the offset around it that is another one now, which goes as is said for it and not for what it moves.
+    final func moved(_ host: Host, by: Node? = nil) {
         guard turn == host.turn, let was = before else { return }
         let now = spot
         before = now
         guard was != now, let node else { return }
-        let a = host.motion(for: node)
+        let a = host.motion(for: by ?? node)
         if going == nil { guard a != nil else { return }; going = Going(was) }
         going!.flow.go(to: now.animatableData, a)
         if !going!.flow.isMoving { going = nil }

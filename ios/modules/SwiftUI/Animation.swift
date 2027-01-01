@@ -177,7 +177,7 @@ extension Transition {
     public static func asymmetric<A: Transition, B: Transition>(insertion: A, removal: B) -> Self where Self == AsymmetricTransition<A, B> { Self(insertion: insertion, removal: removal) }
     public func combined<T: Transition>(with other: T) -> some Transition { BothTransition(a: self, b: other) }
     public func animation(_ a: Animation?) -> some Transition { TimedTransition(own: self, by: a) }
-    @ViewBuilder public func apply<V: View>(content: V, phase: TransitionPhase) -> some View { body(content: PlaceholderContentView<Self>(), phase: phase).environment(\.[told: "placeholder"], [content]) }
+    @ViewBuilder public func apply<V: View>(content: V, phase: TransitionPhase) -> some View { body(content: PlaceholderContentView<Self>(), phase: phase).holding(content) }
 }
 public struct AnyTransition: @unchecked Sendable {
     indirect enum Own { case opacity, scale(CGFloat, UnitPoint), slide, identity, move(Edge), push(Edge), offset(CGSize), both(AnyTransition, AnyTransition), sides(AnyTransition, AnyTransition), timed(AnyTransition, Animation?), modifiers(Any, Any), custom(any Transition), blurReplace }
@@ -216,9 +216,12 @@ extension TimelineView: View where Content: View { public typealias Body = Never
 extension View {
     public nonisolated func animation(_ a: Animation?) -> some View { kept("animation", a as Any) }
     public nonisolated func animation<V: Equatable>(_ a: Animation?, value: V) -> some View { kept("animation", a as Any, value) }
-    public nonisolated func animation<V: View>(_ a: Animation?, @ViewBuilder body: (PlaceholderContentView<Self>) -> V) -> some View { kept("animation", a as Any, body(PlaceholderContentView())) }
+    public nonisolated func animation<V: View>(_ a: Animation?, @ViewBuilder body: (PlaceholderContentView<Self>) -> V) -> some View { body(PlaceholderContentView()).holding(self, apart: true).kept("animation", a as Any) }
     public nonisolated func transaction(_ change: @escaping (inout Transaction) -> Void) -> some View { kept("transaction", change) }
     public nonisolated func transaction<V: Equatable>(value: V, _ change: @escaping (inout Transaction) -> Void) -> some View { kept("transaction", value, change) }
+    public nonisolated func transaction<V: View>(_ change: @escaping (inout Transaction) -> Void, @ViewBuilder body: (PlaceholderContentView<Self>) -> V) -> some View { body(PlaceholderContentView()).holding(self, apart: true).kept("transaction", change) }
+    /// What stands in the place that a closure was given for it. `apart` is what changes as all around does, and not as is said for what the closure makes of it.
+    nonisolated func holding(_ content: Any, apart: Bool = false) -> some View { kept("holding", content, apart) }
     public nonisolated func transition(_ t: AnyTransition) -> some View { kept("transition", t) }
     @_disfavoredOverload public nonisolated func transition<T: Transition>(_ t: T) -> some View { kept("transition", t) }
     public nonisolated func contentTransition(_ t: ContentTransition) -> some View { kept("contentTransition", t) }

@@ -184,6 +184,20 @@ enum Reading {
     /// All the nodes from here down.
     final func each(_ f: (Node) -> Void) { f(self); for kid in kids { kid.each(f) } }
     final func ups() -> some Sequence<Node> { sequence(first: self) { $0.up } }
+    /// Whether it stands where a closure puts what it was given, and whether it is the one that has that, which may change apart from what the closure makes of it.
+    var isPlace: Bool { false }
+    var holds: Bool? { nil }
+    /// What the nearest one around it says of how it changes, without those that speak only of what a closure makes of it.
+    final func told<T>(_ of: (Node) -> T?) -> T? {
+        var found: T?, before: [T?] = [], passes = false
+        for one in ups() {
+            if passes { passes = false; continue }
+            if one.isPlace { before.append(found) } else if let apart = one.holds, let was = before.popLast(), apart { (found, passes) = (was, true) }
+            if found == nil, !passes { found = of(one) }
+            if found != nil, before.isEmpty, !passes { return found }
+        }
+        return found
+    }
 }
 
 /// The view in a place: the node that was there, when it is for this kind of view, or a new one.
