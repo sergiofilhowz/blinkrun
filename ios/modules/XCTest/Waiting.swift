@@ -148,7 +148,7 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
     /// Where a test waits, when it says so, and for how long
     var place: (String, UInt)?, timeout: TimeInterval = 0
     public init(delegate: (any XCTWaiterDelegate)?) { self.delegate = delegate }
-    public override init() {}
+    public convenience override init() { self.init(delegate: nil) }
 
     /// What is known by now: how it ended, or nil while it goes on.
     enum State { case met, inverted(XCTestExpectation), order(XCTestExpectation, needed: XCTestExpectation), missing([XCTestExpectation]), cut(by: XCTWaiter) }
