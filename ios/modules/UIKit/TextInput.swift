@@ -1002,8 +1002,8 @@ extension UITextFieldDelegate {
         let f = font ?? .systemFont(ofSize: 17), held = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, shown = held.isEmpty ? " " : held.contains("\n") ? held.replacingOccurrences(of: "\n", with: " ") : held
         let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         // A font of a style brings its own room between lines, another one gets a little, also one by name that wants room.
-        let high = font?.lineHeight ?? 0, more = font.map { $0.isSystem ? $0.leading : 0 } ?? 0, up = { (v: CGFloat) in (v * px - 0.001).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
-        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, (tall * 3 - 0.01).rounded(.up) / 3 + 29 / 3)) : CGSize(width: w.rounded(.up), height: shown.isEmpty ? bare : tall)
+        let high = font?.lineHeight ?? 0, more = font.map { $0.isSystem ? $0.leading : 0 } ?? 0, up = { (v: CGFloat) in (v * px - 0.002).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
+        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, (tall * 3 - 0.01).rounded(.up) / 3 + 29 / 3)) : CGSize(width: w.rounded(.up), height: held.isEmpty ? bare : tall)
     }
     /// How high it is with nothing in it.
     @_spi(Modules) public var bare: CGFloat { max(22, (font?.lineHeight ?? 0).rounded(.up)) }

@@ -55,9 +55,12 @@ extension NSAttributedString {
         m.append(NSAttributedString(string: "\u{2026}", attributes: looks))
         if back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
         m.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: m.length))
-        let dots = front < back ? t.ways?.dots(for: gone, of: all) : nil
-        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) } }
-        one.take(t.advances[all.lowerBound..<front] + [one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
+        // At the start they go as the first letter did that they stand for.
+        let dots = front < back ? t.ways.map { front == all.lowerBound ? $0.levels[front] : $0.dots(for: gone, of: all) } : nil
+        // What is left of a paragraph goes as all of it did, whichever way its first word goes now.
+        let start: UInt32? = t.ways.map { $0.level(ofParagraphAt: all.lowerBound) & 1 == 1 ? 2 : 1 }
+        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) }; if let start { way.start = start } }
+        one.take(t.advances[all.lowerBound..<front] + [front < back && TextLines.isChinese(whole[front]) ? t.advances[front] : one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
         return (m, one)
     }
     /// Some letters of a line, as they are: `p` is where the line starts on its baseline.
