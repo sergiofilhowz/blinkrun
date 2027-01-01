@@ -1,0 +1,98 @@
+import std::math
+
+// Takes the rows of a picture in from the top down and keeps them, or so many px times so many as
+// one that is the middle of them all: what is wanted small is never in memory whole.
+struct Gathering {
+    out: Picture,
+    by: usize,
+    width: usize,
+    height: usize,
+    // Of the row that is being made: red, green, blue and alpha of each px, summed up.
+    sums: List<u32>,
+    // How many rows came in.
+    rows: usize,
+}
+
+// As large as `by` leaves a side; what is left over at its end counts as one more.
+fn smaller(side: u32, by: u32) u32 {
+    return (side + by - 1) / by
+}
+
+fn Gathering.new(width: u32, height: u32, by: u32) Gathering {
+    let w: u32 = smaller(width, by)
+    let h: u32 = smaller(height, by)
+    var sums = List<u32>.new()
+    if by > 1 {
+        sums = List<u32>.filled(usize(w) * 4, 0)
+    }
+    return Gathering{
+        out: Picture{ width: w, height: h, pixels: List<u32>.filled(usize(w) * usize(h), 0) },
+        by: usize(by),
+        width: usize(width),
+        height: usize(height),
+        sums: own sums,
+        rows: 0,
+    }
+}
+
+// `line`: premultiplied px.
+fn (g: mut Gathering)->push(line: []u32) {
+    if g.rows >= g.height {
+        return
+    }
+    let columns: usize = usize(g.out.width)
+    if g.by == 1 {
+        let at: usize = g.rows * columns
+        let to: mut []u32 = mut g.out.pixels[at..<(at + columns)]
+        for x in 0..<columns {
+            to[x] = line[x]
+        }
+        g.rows += 1
+        return
+    }
+    for x in 0..<columns {
+        let end: usize = math::min((x + 1) * g.by, g.width)
+        // Two channels at a time: with up to 64 px there is room for their sums.
+        var low: u32 = 0
+        var high: u32 = 0
+        for k in (x * g.by)..<end {
+            low += line[k] & 0xFF00FF
+            high += (line[k] >> 8) & 0xFF00FF
+        }
+        g.sums[x * 4] += low & 0xFFFF
+        g.sums[x * 4 + 1] += high & 0xFFFF
+        g.sums[x * 4 + 2] += low >> 16
+        g.sums[x * 4 + 3] += high >> 16
+    }
+    g.rows += 1
+    if g.rows % g.by == 0 || g.rows == g.height {
+        g->close()
+    }
+}
+
+// Makes a row of the picture from the sums.
+fn (g: mut Gathering)->close() {
+    let columns: usize = usize(g.out.width)
+    let row: usize = (g.rows - 1) / g.by
+    let high: usize = g.rows - row * g.by
+    for x in 0..<columns {
+        let wide: usize = math::min(g.by, g.width - x * g.by)
+        let count: u32 = u32(wide * high)
+        var px: u32 = 0
+        for k in 0..<4 {
+            px |= ((g.sums[x * 4 + k] + count / 2) / count) << (u32(k) * 8)
+            g.sums[x * 4 + k] = 0
+        }
+        g.out.pixels[row * columns + x] = px
+    }
+}
+
+// The same for a picture that is there already.
+fn (p: Picture).gathered(by: u32) Picture {
+    var g = Gathering.new(p.width, p.height, by)
+    let width: usize = usize(p.width)
+    for y in 0..<usize(p.height) {
+        g->push(p.pixels[(y * width)..<((y + 1) * width)])
+    }
+    return g.out
+}

@@ -49,8 +49,9 @@ extension CTFont: SizedFont {
     public var strike: CGFloat { file == nil ? size * 0.264 + 0.3 : xHeightOfFile / 2 }
 
     /// Writes letters into a list. `pens`: where each UTF-16 unit starts, from `x` on; `y` is the line that they stand on, and goes down.
-    public func write(_ units: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, into list: DisplayList) {
-        var i = units.startIndex, glyphs: [(CGGlyph, CGPoint)] = [], letters: [ListLetter] = [], font = self
+    public func write(_ units: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, spaced: Bool = false, into list: DisplayList) {
+        let joined = line == nil ? joined(units, spaced: spaced) : []
+        var next = 0, i = units.startIndex, glyphs: [(CGGlyph, CGPoint)] = [], letters: [ListLetter] = [], font = self
         func flush() {
             if !glyphs.isEmpty { list.glyphs(font, size: font.size, glyphs, ink, opacity: opacity) }
             if !letters.isEmpty { list.letters(font, size: font.size, letters, ink, line: line, opacity: opacity) }
@@ -59,6 +60,14 @@ extension CTFont: SizedFont {
         for one in String(decoding: units, as: UTF16.self) {
             let text = String(one), count = text.utf16.count
             defer { i += count }
+            if next < joined.count, i >= joined[next].range.lowerBound {
+                if i == joined[next].range.lowerBound {
+                    if font !== self { flush(); font = self }
+                    for g in joined[next].glyphs { glyphs.append((g.glyph, CGPoint(x: x + pens(g.unit) + g.x, y: y - g.y))) }
+                }
+                if i + count >= joined[next].range.upperBound { next += 1 }
+                continue
+            }
             guard let first = text.unicodeScalars.first?.value, first > 0x20, first != 0xA0, first != 0xFFFC, first != 0x2028, first != 0x2029 else { continue }
             let has = having(first)
             if has !== font { flush(); font = has }

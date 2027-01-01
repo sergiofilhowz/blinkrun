@@ -1,5 +1,6 @@
 import gfx
 import gfx::raster
+import gfx::shape
 import std
 import std::math
 import std::utf8
@@ -195,6 +196,35 @@ pub fn (e: mut Easel)->outline(font: u32, size: f32, glyph: u32) ?List<u32> {
             at += 1
             out->push(f32.to_bits((p.x - slant * p.y) * grow))
             out->push(f32.to_bits(-p.y * grow))
+        }
+    }
+    return out
+}
+
+// The glyphs of text in a font that came as a file, left to right. Of each: its number, the byte
+// where its cluster starts, how far the pen goes on after it, and how far from the pen it is, y up.
+pub fn (e: mut Easel)->shape(
+    font: u32,
+    size: f32,
+    wishes: []shape::Feature,
+    text: String,
+) ?List<u32> {
+    let known: ?ListFont = e.fonts.known.get(font)
+    if known == null || known.kind != FontKind.File {
+        return null
+    }
+    let options = gfx::TextOptions{ features: e.fonts.system->features(wishes), .. }
+    var runs = List<gfx::GlyphRun>.new()
+    e.fonts.system->shape(known.set, KEPT_SIZE, text, options, mut runs)
+    let grow: f32 = size / KEPT_SIZE
+    var out = List<u32>.new()
+    for run in runs {
+        for g in run.glyphs {
+            out->push(g.id)
+            out->push(g.cluster)
+            out->push(f32.to_bits(g.advance * grow))
+            out->push(f32.to_bits(g.x * grow))
+            out->push(f32.to_bits(-g.y * grow))
         }
     }
     return out

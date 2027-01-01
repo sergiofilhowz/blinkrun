@@ -423,7 +423,7 @@ fn decode_ico(b: []u8) ?Picture {
     }
     let inner: []u8 = b[entry.from..<entry.to]
     if is_png(inner) {
-        return decode_png(inner)
+        return decode_png(inner, 1)
     }
     let read: ?Bitmap = read_bitmap(inner, 0, null)
     if read == null || read.height < 2 {
