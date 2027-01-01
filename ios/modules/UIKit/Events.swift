@@ -99,7 +99,7 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
     open var canBecomeFirstResponder: Bool { false }
     open var canResignFirstResponder: Bool { true }
     /// Who has the keyboard, in each window.
-    var windowOfResponder: UIWindow? { sequence(first: self) { $0.next }.lazy.compactMap { $0 as? UIWindow }.first }
+    var windowOfResponder: UIWindow? { sequence(first: self) { $0.next }.lazy.compactMap { $0 as? UIWindow }.first(where: { _ in true }) }
     open var isFirstResponder: Bool { windowOfResponder?.first === self }
     @discardableResult open func becomeFirstResponder() -> Bool {
         guard !isFirstResponder else { return true }

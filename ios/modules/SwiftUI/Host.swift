@@ -282,7 +282,7 @@ extension Box {
     }
     /// What the scroll view it is in shows, from where this box is.
     var scrolledRoom: CGRect? {
-        guard let here = canvas?.view, let v = sequence(first: self, next: \.over).lazy.compactMap({ ($0 as? ScrollNode.ScrollBox)?.view }).first else { return nil }
+        guard let here = canvas?.view, let v = sequence(first: self, next: \.over).lazy.compactMap({ ($0 as? ScrollNode.ScrollBox)?.view }).first(where: { _ in true }) else { return nil }
         let r = v.bounds.inset(by: v.contentInset)
         return (here === v ? r : v.convert(r, to: here)).offsetBy(dx: -frame.minX, dy: -frame.minY)
     }

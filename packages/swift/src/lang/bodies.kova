@@ -180,7 +180,15 @@ fn (w: mut Program)->solve_name(node: u32, name: u32, scope: u32) u32 {
     let made: u32 = w.p.tree->push(
         Node{ kind: Nk.Name, at: w.node(node).at, end: w.node(node).end, a: name, b: 0, c: 0 },
     )
-    return w->solve(made, 0, scope)
+    let logged: usize = w.log.len()
+    let type: u32 = w->solve(made, 0, scope)
+    for i in logged..<w.log.len() {
+        // `[x] in` and `if let x` have no name of their own: what it is is asked of them.
+        if w.log[i].node == made {
+            w.log[i].node = node
+        }
+    }
+    return type
 }
 
 // Goes through all that was asked for, and notes what comes of it. The type that `type` stands for.

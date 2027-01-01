@@ -584,7 +584,10 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
         return m->aim_property(of, lang::W_WRAPPED_VALUE)
     }
     let own_self: ?usize = m.making(name)
-    let plain: bool = (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) == 0
+    // What only watches the variable of a class above has no place of its own.
+    let plain: bool = (
+        (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) == 0 && m->overridden(r.decl) == 0
+    )
     if plain && own_self != null {
         var at: Aim = Aim.at(m->field_of(self, r.decl, r.self_type))
         m->mind_fresh(mut at, r.decl, name)
