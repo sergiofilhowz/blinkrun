@@ -174,10 +174,14 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public func cropping(to rect: CGRect) -> CGImage? {
         let r = rect.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
         guard !r.isEmpty, bitsPerPixel % 8 == 0 else { return nil }
-        if lock.withLock({ given == nil }) {
+        let k = kind
+        // The painter has the colours of a screen: what has more, or other ones, is cut as the numbers that it has.
+        if k.bits == 8, k.each == 32, k.space == nil || k.space?.name == CGColorSpace.sRGB, lock.withLock({ given == nil }) {
             let list = DisplayList()
             list.image(self, from: r, to: CGRect(x: 0, y: 0, width: r.width, height: r.height), quality: .none)
-            return list.image(width: Int(r.width), height: Int(r.height), scale: 1)
+            let i = list.image(width: Int(r.width), height: Int(r.height), scale: 1)
+            if !k.isPainted { i.lies(k, row: 4 * Int(r.width)) }
+            return i
         }
         let own = dataProvider!.data! as Data, each = bitsPerPixel / 8, row = Int(r.width) * each
         var out = Data(capacity: row * Int(r.height))

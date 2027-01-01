@@ -1367,6 +1367,18 @@ static const uint8_t modules_AVFoundation_Player_swift[] = {
 static const uint8_t modules_AVKit_AVKit_swift[] = {
 #embed "../../ios/modules/AVKit/AVKit.swift"
 };
+static const uint8_t modules_Accelerate_Lines_swift[] = {
+#embed "../../ios/modules/Accelerate/Lines.swift"
+};
+static const uint8_t modules_Accelerate_Numbers_swift[] = {
+#embed "../../ios/modules/Accelerate/Numbers.swift"
+};
+static const uint8_t modules_Accelerate_Pictures_swift[] = {
+#embed "../../ios/modules/Accelerate/Pictures.swift"
+};
+static const uint8_t modules_Accelerate_Waves_swift[] = {
+#embed "../../ios/modules/Accelerate/Waves.swift"
+};
 static const uint8_t modules_Accessibility_Accessibility_swift[] = {
 #embed "../../ios/modules/Accessibility/Accessibility.swift"
 };
@@ -1534,6 +1546,9 @@ static const uint8_t modules_CoreGraphics_Fax_swift[] = {
 };
 static const uint8_t modules_CoreGraphics_Image_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Image.swift"
+};
+static const uint8_t modules_CoreGraphics_Inks_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Inks.swift"
 };
 static const uint8_t modules_CoreGraphics_Kinds_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Kinds.swift"
@@ -1819,6 +1834,9 @@ static const uint8_t modules_Metal_Metal_swift[] = {
 };
 static const uint8_t modules_MetalKit_MetalKit_swift[] = {
 #embed "../../ios/modules/MetalKit/MetalKit.swift"
+};
+static const uint8_t modules_MetalPerformanceShaders_MetalPerformanceShaders_swift[] = {
+#embed "../../ios/modules/MetalPerformanceShaders/MetalPerformanceShaders.swift"
 };
 static const uint8_t modules_NaturalLanguage_NaturalLanguage_swift[] = {
 #embed "../../ios/modules/NaturalLanguage/NaturalLanguage.swift"
@@ -3049,6 +3067,10 @@ static const struct {
     {"modules/AVFoundation/Films.swift", modules_AVFoundation_Films_swift, sizeof modules_AVFoundation_Films_swift},
     {"modules/AVFoundation/Player.swift", modules_AVFoundation_Player_swift, sizeof modules_AVFoundation_Player_swift},
     {"modules/AVKit/AVKit.swift", modules_AVKit_AVKit_swift, sizeof modules_AVKit_AVKit_swift},
+    {"modules/Accelerate/Lines.swift", modules_Accelerate_Lines_swift, sizeof modules_Accelerate_Lines_swift},
+    {"modules/Accelerate/Numbers.swift", modules_Accelerate_Numbers_swift, sizeof modules_Accelerate_Numbers_swift},
+    {"modules/Accelerate/Pictures.swift", modules_Accelerate_Pictures_swift, sizeof modules_Accelerate_Pictures_swift},
+    {"modules/Accelerate/Waves.swift", modules_Accelerate_Waves_swift, sizeof modules_Accelerate_Waves_swift},
     {"modules/Accessibility/Accessibility.swift", modules_Accessibility_Accessibility_swift, sizeof modules_Accessibility_Accessibility_swift},
     {"modules/Accessibility/Charts.swift", modules_Accessibility_Charts_swift, sizeof modules_Accessibility_Charts_swift},
     {"modules/ActivityKit/Activities.swift", modules_ActivityKit_Activities_swift, sizeof modules_ActivityKit_Activities_swift},
@@ -3105,6 +3127,7 @@ static const struct {
     {"modules/CoreGraphics/DisplayList.swift", modules_CoreGraphics_DisplayList_swift, sizeof modules_CoreGraphics_DisplayList_swift},
     {"modules/CoreGraphics/Fax.swift", modules_CoreGraphics_Fax_swift, sizeof modules_CoreGraphics_Fax_swift},
     {"modules/CoreGraphics/Image.swift", modules_CoreGraphics_Image_swift, sizeof modules_CoreGraphics_Image_swift},
+    {"modules/CoreGraphics/Inks.swift", modules_CoreGraphics_Inks_swift, sizeof modules_CoreGraphics_Inks_swift},
     {"modules/CoreGraphics/Kinds.swift", modules_CoreGraphics_Kinds_swift, sizeof modules_CoreGraphics_Kinds_swift},
     {"modules/CoreGraphics/Layer.swift", modules_CoreGraphics_Layer_swift, sizeof modules_CoreGraphics_Layer_swift},
     {"modules/CoreGraphics/OldFont.swift", modules_CoreGraphics_OldFont_swift, sizeof modules_CoreGraphics_OldFont_swift},
@@ -3200,6 +3223,7 @@ static const struct {
     {"modules/MessageUI/MessageUI.swift", modules_MessageUI_MessageUI_swift, sizeof modules_MessageUI_MessageUI_swift},
     {"modules/Metal/Metal.swift", modules_Metal_Metal_swift, sizeof modules_Metal_Metal_swift},
     {"modules/MetalKit/MetalKit.swift", modules_MetalKit_MetalKit_swift, sizeof modules_MetalKit_MetalKit_swift},
+    {"modules/MetalPerformanceShaders/MetalPerformanceShaders.swift", modules_MetalPerformanceShaders_MetalPerformanceShaders_swift, sizeof modules_MetalPerformanceShaders_MetalPerformanceShaders_swift},
     {"modules/NaturalLanguage/NaturalLanguage.swift", modules_NaturalLanguage_NaturalLanguage_swift, sizeof modules_NaturalLanguage_NaturalLanguage_swift},
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift},

@@ -50,7 +50,7 @@ extension UIImage {
 
     // MARK: Made ready
     public func byPreparingForDisplay() async -> UIImage? { self }
-    public func prepareForDisplay(completionHandler done: @escaping @Sendable (UIImage?) -> Void) { DispatchQueue.global().async { done(self) } }
+    public func prepareForDisplay(completionHandler done: @escaping @Sendable (UIImage?) -> Void) { DispatchQueue.global().async { done(self.preparingForDisplay()) } }
     public func prepareThumbnail(of s: CGSize, completionHandler done: @escaping @Sendable (UIImage?) -> Void) { DispatchQueue.main.async { let i = self.preparingThumbnail(of: s); DispatchQueue.global().async { done(i) } } }
     public var isHighDynamicRange: Bool { false }
     public func imageRestrictedToStandardDynamicRange() -> UIImage { self }

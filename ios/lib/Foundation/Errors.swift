@@ -333,7 +333,7 @@ public struct URLError: _BridgedStoredNSError, @unchecked Sendable {
     public enum BackgroundTaskCancelledReason: Int, Sendable { case userForceQuitApplication, backgroundUpdatesDisabled, insufficientSystemResources }
     public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained }
     public var backgroundTaskCancelledReason: BackgroundTaskCancelledReason? { (userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] as? Int).flatMap(BackgroundTaskCancelledReason.init) }
-    public var networkUnavailableReason: NetworkUnavailableReason? { (userInfo["NSURLErrorNetworkUnavailableReasonKey"] as? Int).flatMap(NetworkUnavailableReason.init) }
+    public var networkUnavailableReason: NetworkUnavailableReason? { (userInfo[NSURLErrorNetworkUnavailableReasonKey] as? Int).flatMap(NetworkUnavailableReason.init) }
 }
 public struct POSIXError: _BridgedStoredNSError, @unchecked Sendable {
     public typealias Code = POSIXErrorCode

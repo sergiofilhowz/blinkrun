@@ -133,6 +133,24 @@ import UniformTypeIdentifiers
         for t in [UTType.png, .tiff] { let o = try back(p, t); #expect(o.colorSpace?.name == CGColorSpace.displayP3 && Array([UInt8](o.dataProvider!.data! as Data)[0..<4]) == [250, 20, 30, 255]) }
     }
 
+    @Test func severalPicturesInOneFile() throws {
+        for (t, sizes) in [(UTType.tiff, [20, 33]), (.ico, [32, 16]), (.icns, [128, 32])] as [(UTType, [Int])] {
+            let d = try #require(file(t, sizes.map { (picture($0, $0), [:]) })), s = try #require(CGImageSourceCreateWithData(d as CFData, nil))
+            #expect(CGImageSourceGetCount(s) == 2)
+            let all = (0..<2).compactMap { CGImageSourceCreateImageAtIndex(s, $0, nil) }
+            #expect(all.map(\.width).sorted() == sizes.sorted())
+            for i in all { #expect(px(i, 1, 1) == [255, 0, 0, 255] && px(i, i.width - 2, 1) == [0, 0, 255, 255]) }
+        }
+        // An icon is as wide as it is high.
+        #expect(file(.ico, [(picture(20, 10), [:])]) == nil)
+    }
+    @Test func aPartOfAPictureHasItsColours() throws {
+        let p3 = try #require(CGColorSpace(name: CGColorSpace.displayP3)), px = Data((0..<600).flatMap { _ in [255, 0, 0, 255] as [UInt8] })
+        let red = try #require(CGImage(width: 30, height: 20, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 120, space: p3, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: #require(CGDataProvider(data: px as CFData)), decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let d = try #require(file(.png, [(red, [:])])), whole = try #require(UIImage(data: d)?.cgImage), part = try #require(whole.cropping(to: CGRect(x: 4, y: 3, width: 10, height: 5)))
+        #expect(part.width == 10 && part.height == 5 && part.colorSpace?.name == CGColorSpace.displayP3)
+        #expect(Array((part.dataProvider!.data! as Data).prefix(3)) == [255, 0, 0])
+    }
     @Test func aFileMayHaveFewerThanPromised() {
         func file(_ n: Int, _ k: Int) -> Bool { let d = NSMutableData(), to = CGImageDestinationCreateWithData(d, UTType.png.identifier as CFString, n, nil)!; for _ in 0..<k { CGImageDestinationAddImage(to, picture(), nil) }; return CGImageDestinationFinalize(to) }
         #expect(file(1, 1) && file(2, 1) && !file(1, 2) && !file(0, 0))

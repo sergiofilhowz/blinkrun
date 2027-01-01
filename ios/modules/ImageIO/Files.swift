@@ -116,7 +116,7 @@ enum Files {
         var color = [Double](repeating: 230, count: 64)
         for (at, v) in [(0, 34.0), (1, 36), (2, 56), (3, 96), (8, 36), (9, 52), (10, 52), (11, 156), (16, 56), (17, 52), (18, 128), (24, 96), (25, 156)] { color[at] = v }
         let file = [UInt8](Painter.jpeg(s.flat, light: table(light), color: table(color), halved: q < 1, gray: s.isGray)), n = s.notes(own: false), d = s.dense.map { (Int($0.x), Int($0.y)) } ?? (72, 72), agency = Notes.agency(s.agency(times: true))
-        let block = Array("Exif\0\0".utf8) + Notes.block(n.tiff, n.exif, n.gps)
+        let block = Array("Exif\0\0".utf8) + Notes.block([Notes.Page(tiff: n.tiff, exif: n.exif, gps: n.gps)])
         var out: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE0, 0, 16] + Array("JFIF\0".utf8) + [1, 1, 0]
         out += big(d.0, 2) + big(d.1, 2) + [0, 0]
         if block.count < 65_534 { out += [0xFF, 0xE1] + big(block.count + 2, 2) + block }
@@ -160,7 +160,7 @@ enum Files {
             out += chunk("iCCP", Array("ICC Profile".utf8) + [0, 0] + Painter.zlib(s.isGray ? space.packed! : Samples.profile(space)!))
             if space.name == CGColorSpace.displayP3 { out += chunk("cICP", [12, 13, 0, 1]) }
         } else { out += chunk("sRGB", [0]) }
-        out += chunk("eXIf", Notes.block(n.tiff, n.exif, n.gps))
+        out += chunk("eXIf", Notes.block([Notes.Page(tiff: n.tiff, exif: n.exif, gps: n.gps)]))
         if let d = s.dense { out += chunk("pHYs", big(Int((d.x / 0.0254).rounded())) + big(Int((d.y / 0.0254).rounded())) + [1]) }
         for k in ["Title", "Author", "Description", "Copyright", "CreationTime", "Software", "Disclaimer", "Warning", "Source", "Comment"] { if let w = words[k] as? String { out += chunk("iTXt", Array((k == "CreationTime" ? "Creation Time" : k).utf8) + [0, 0, 0, 0, 0] + Array(w.utf8)) } }
         if !a.isEmpty { out += chunk("iTXt", Array("XML:com.adobe.xmp".utf8) + [0, 0, 0, 0, 0] + Notes.packet(a)) }
@@ -259,7 +259,8 @@ enum Files {
 
     // MARK: Without packing
 
-    static func tiff(_ s: Shown) -> Data {
+    static func tiff(_ all: [Shown]) -> Data { Data(Notes.block(all.map(page))) }
+    private static func page(_ s: Shown) -> Notes.Page {
         let own = s.image.bitsPerComponent > 8 || s.image.colorSpace?.model == .monochrome ? Samples(s.image) : nil, s = s.kept
         let w = s.image.width, h = s.image.height, each = own?.parts ?? (s.isClear ? 4 : 3), clear = own?.isClear ?? (each == 4), deep = min(16, own?.deep ?? 8), all = own == nil ? s.image.pixels : []
         var n = s.notes(own: true)
@@ -277,7 +278,7 @@ enum Files {
         let profile = (s.space ?? CGColorSpace(name: CGColorSpace.sRGB)!).packed!, agency = Notes.agency(s.agency(times: true))
         more.append((34675, 7, profile.count, profile))
         if !agency.isEmpty { more.append((33723, 7, agency.count, agency)) }
-        return Data(Notes.block(t, n.exif, n.gps, more: more, after: px))
+        return Notes.Page(tiff: t, exif: n.exif, gps: n.gps, more: more, px: px)
     }
     static func bmp(_ s: Shown) -> Data {
         let w = s.image.width, h = s.image.height, clear = s.isClear, each = clear ? 4 : 3, row = (w * each + 3) / 4 * 4, head = clear ? 124 : 40, b = clear ? s.apart() : s.image.pixels
@@ -289,6 +290,30 @@ enum Files {
             for _ in 0..<row - w * each { out.append(0) }
         }
         return Data(out)
+    }
+    /// Icons, the small ones px by px from below with a mask that nobody needs, and a large one as a PNG.
+    static func ico(_ all: [Shown]) -> Data {
+        let files = all.map { s -> [UInt8] in
+            let w = s.image.width, h = s.image.height
+            if w >= 256 { return [UInt8](png([s], [:])) }
+            let b = s.kept.apart(), mask = (w + 31) / 32 * 4 * h
+            var out = little(40) + little(w) + little(2 * h) + little(1, 2) + little(32, 2) + little(0) + little(4 * w * h + mask) + [UInt8](repeating: 0, count: 16)
+            for y in (0..<h).reversed() { for x in 0..<w { let o = 4 * (y * w + x); out += [b[o + 2], b[o + 1], b[o], b[o + 3]] } }
+            return out + [UInt8](repeating: 0, count: mask)
+        }
+        var out = little(0, 2) + little(1, 2) + little(all.count, 2), at = 6 + 16 * all.count
+        for (s, f) in zip(all, files) { out += [UInt8(s.image.width & 255), UInt8(s.image.height & 255), 0, 0] + little(1, 2) + little(32, 2) + little(f.count) + little(at); at += f.count }
+        return Data(out + files.joined())
+    }
+    /// Icons of a Mac, each a PNG by the name that its size has there.
+    static func icns(_ all: [Shown]) -> Data? {
+        var out: [UInt8] = []
+        for s in all {
+            guard s.image.width == s.image.height, let name = [16: "icp4", 32: "icp5", 64: "icp6", 128: "ic07", 256: "ic08", 512: "ic09", 1024: "ic10"][s.image.width] else { continue }
+            let f = [UInt8](png([s], [:]))
+            out += Array(name.utf8) + big(f.count + 8) + f
+        }
+        return out.isEmpty ? nil : Data(Array("icns".utf8) + big(out.count + 8) + out)
     }
     static func pdf(_ all: [Shown]) -> Data {
         let d = NSMutableData(), c = CGContext(consumer: CGDataConsumer(data: d)!, mediaBox: nil, nil)!

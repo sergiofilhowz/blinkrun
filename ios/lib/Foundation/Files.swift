@@ -129,7 +129,7 @@ extension Data {
         public static let completeFileProtectionUntilFirstUserAuthentication = Self(rawValue: 0x40000000), completeFileProtectionWhenUserInactive = Self(rawValue: 0x50000000), fileProtectionMask = Self(rawValue: 0xf0000000)
     }
     public init(contentsOf url: URL, options: ReadingOptions = []) throws {
-        if url.scheme == "data" { self = try Data.inside(url); return }
+        if url.scheme?.lowercased() == "data" { self = try Data.inside(url); return }
         guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme, userInfo: [NSURLErrorKey: url]) }
         self.init(try Files.load(url.path))
     }
