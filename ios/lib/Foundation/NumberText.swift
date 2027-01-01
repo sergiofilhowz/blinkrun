@@ -213,8 +213,8 @@ extension LocaleData {
                 switch c {
                 case "¤":
                     let touches = touching && tight == nil && (before ? s.last == "¤" : s.first == "¤")
-                    // A sign such as $ or € needs none; a letter does.
-                    let edge = (before ? money.unicodeScalars.last : money.unicodeScalars.first).map { CharacterSet.symbols.contains($0) || CharacterSet.whitespaces.contains($0) } ?? true
+                    // A sign such as $ or € needs none; a letter does, but in Indonesia only a capital one: Rp7 and RM 7.
+                    let edge = language == "id" && !(money.unicodeScalars.last?.properties.isUppercase ?? true) || (before ? money.unicodeScalars.last : money.unicodeScalars.first).map { CharacterSet.symbols.contains($0) || CharacterSet.whitespaces.contains($0) || $0 == "\u{20C1}" } ?? true
                     out += !before && touches && !edge ? "\u{a0}" + money : before && touches && !edge ? money + "\u{a0}" : money
                 case "%": out += percent ?? symbols[2]
                 case "-": out += minus ?? symbols[4]

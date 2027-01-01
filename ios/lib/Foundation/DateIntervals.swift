@@ -172,10 +172,18 @@ open class DateIntervalFormatter: Formatter, @unchecked Sendable {
     open var calendar: Calendar! = .autoupdatingCurrent
     open var timeZone: TimeZone! = .autoupdatingCurrent
     private var template: String?
-    /// Which fields there are; else they are those of the styles.
-    open var dateTemplate: String! { get { template ?? "" } set { template = newValue } }
-    open var dateStyle = Style.none { didSet { template = nil } }
-    open var timeStyle = Style.none { didSet { template = nil } }
+    /// Which fields there are; else they are those of the styles, whose pattern it then is.
+    open var dateTemplate: String! {
+        get {
+            if let template { return template }
+            let f = DateFormatter()
+            f.locale = locale; f.dateStyle = .init(rawValue: dateStyle.rawValue)!; f.timeStyle = .init(rawValue: timeStyle.rawValue)!
+            return f.dateFormat
+        }
+        set { template = newValue }
+    }
+    open var dateStyle = Style.short { didSet { template = nil } }
+    open var timeStyle = Style.short { didSet { template = nil } }
     public override init() { super.init() }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open func string(from: Date, to: Date) -> String {
