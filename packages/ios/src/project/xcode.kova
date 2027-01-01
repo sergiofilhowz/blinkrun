@@ -594,6 +594,15 @@ fn read_xcode_with(
         plan.app = t.module_name()
         plan.product = t.settings.get("PRODUCT_NAME")
         plan.info = try x.info(t, io)
+        var folders = List<String>.from(["${file}/xcshareddata/xcschemes"])
+        if pins != "" {
+            folders->push("${path::dirname(path::dirname(pins))}/xcschemes")
+        }
+        let scheme: ?Scheme = scheme_of(folders, t.id, t.name, io)
+        if scheme != null {
+            plan.launch = scheme.launch(t.settings)
+            plan.testing = scheme.testing(t.settings, x.folder, io)
+        }
         try x.needed(t.id, mut ids, io)
         ids->push(t.id.clone())
     }

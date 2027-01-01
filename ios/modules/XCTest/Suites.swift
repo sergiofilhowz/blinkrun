@@ -501,7 +501,7 @@ public func _takesBeside(_ name: String) -> Bool { here { Turns.takes(name) } }
 /// The bundle that the tests are in
 @MainActor private(set) var _testBundle = Bundle.main
 
-/// Runs the tests that the arguments name, in their order, inside of the app that `app` opens. Those of the interface open it
+/// Runs the tests that `BLINKRUN_CASES` names, in their order, inside of the app that `app` opens. Those of the interface open it
 /// themselves, as another process: that one is `asked`, and the one that `asks` has no app in it.
 @MainActor public func _runTests(_ modules: [(name: String, groups: @MainActor () -> [_TestGroup])], app: () -> Void) -> Never {
     let around = ProcessInfo.processInfo.environment, stage = around["BLINKRUN_STAGE"]
@@ -521,8 +521,9 @@ public func _takesBeside(_ name: String) -> Bool { here { Turns.takes(name) } }
     let principal = (_testBundle.principalClass as? NSObject.Type)?.init()
     defer { _ = principal }
     var wanted: [String: Int] = [:]
-    for one in CommandLine.arguments.dropFirst() { wanted[one, default: 0] += 1 }
-    Turns.open(CommandLine.arguments.dropFirst(), at: around["BLINKRUN_TURNS"].flatMap { Int($0) } ?? 0)
+    let names = (around["BLINKRUN_CASES"] ?? "").split(separator: "\n").map { String($0) }
+    for one in names { wanted[one, default: 0] += 1 }
+    Turns.open(names, at: around["BLINKRUN_TURNS"].flatMap { Int($0) } ?? 0)
     // After a test that took the process along, those that are left
     let again = around["BLINKRUN_AGAIN"] != nil
     let all = XCTestSuite(name: around["BLINKRUN_SOME"] == nil ? "All tests" : "Selected tests"), bundle = XCTestSuite(name: _testBundle.bundleURL.lastPathComponent)

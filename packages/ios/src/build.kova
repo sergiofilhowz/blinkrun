@@ -25,6 +25,8 @@ struct App {
     // The folder that is the app on an iPhone, and the program in it, which isn't there
     folder: String,
     executable: String,
+    // What its scheme gives it
+    given: project::Given,
 }
 
 // Reads what the plan names, and the modules that it imports.
@@ -161,6 +163,7 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
         starts: own starts,
         folder: folder.clone(),
         executable: "${folder}/${executable}",
+        given: plan.testing.clone(),
     }
     return Built{ program: own w, app: own app }
 }
