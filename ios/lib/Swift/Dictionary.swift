@@ -432,22 +432,35 @@ extension Dictionary: Hashable where Value: Hashable {
         hasher.combine(all)
     }
 }
-extension Dictionary: CustomStringConvertible, CustomDebugStringConvertible {
-    var description: String {
-        if isEmpty { return "[:]" }
-        var out = "["
-        var begun = false
-        for (key, value) in self {
-            if begun { out.append(", ") }
-            begun = true
-            _debugPrintAny(key, &out)
-            out.append(": ")
-            _debugPrintAny(value, &out)
-        }
-        out.append("]")
-        return out
+func _textOfPairs<S: Sequence, Key, Value>(_ all: S) -> String where S.Element == (key: Key, value: Value) {
+    var out = "["
+    var begun = false
+    for (key, value) in all {
+        if begun { out.append(", ") }
+        begun = true
+        _debugPrintAny(key, &out)
+        out.append(": ")
+        _debugPrintAny(value, &out)
     }
+    out.append(begun ? "]" : ":]")
+    return out
+}
+extension Dictionary: CustomStringConvertible, CustomDebugStringConvertible {
+    var description: String { return _textOfPairs(self) }
     var debugDescription: String { return description }
+}
+extension KeyValuePairs: CustomStringConvertible, CustomDebugStringConvertible {
+    var description: String { return _textOfPairs(self) }
+    var debugDescription: String { return description }
+}
+extension Dictionary.Keys: Hashable, CustomStringConvertible, CustomDebugStringConvertible {
+    func hash(into hasher: inout Hasher) { Set(self).hash(into: &hasher) }
+    var description: String { return Array(self).description }
+    var debugDescription: String { return "Dictionary.Keys(" + description + ")" }
+}
+extension Dictionary.Values: CustomStringConvertible, CustomDebugStringConvertible {
+    var description: String { return Array(self).description }
+    var debugDescription: String { return "Dictionary.Values(" + description + ")" }
 }
 struct _DictionaryKey: CodingKey {
     let stringValue: String
@@ -518,11 +531,11 @@ struct KeyValuePairs<Key, Value>: ExpressibleByDictionaryLiteral, RandomAccessCo
     typealias Element = (key: Key, value: Value)
     typealias Index = Int
     typealias Indices = Range<Int>
-    let _items: [(Key, Value)]
-    init(dictionaryLiteral elements: (Key, Value)...) { _items = elements }
+    let _elements: [(Key, Value)]
+    init(dictionaryLiteral elements: (Key, Value)...) { _elements = elements }
     var startIndex: Int { return 0 }
-    var endIndex: Int { return _items.count }
-    subscript(position: Int) -> (key: Key, value: Value) { return (key: _items[position].0, value: _items[position].1) }
+    var endIndex: Int { return _elements.count }
+    subscript(position: Int) -> (key: Key, value: Value) { return (key: _elements[position].0, value: _elements[position].1) }
 }
 
 // ---- sets ----

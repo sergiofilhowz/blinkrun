@@ -57,6 +57,9 @@ pub enum Op implements std::Equality {
     // Cut off; what isn't there as a whole number is the lowest one
     FloatToInt,
     FloatToFloat,
+    // From the 16 bits of a half, in a whole number, to an `f32`, and back
+    HalfToFloat,
+    FloatToHalf,
     BitsToFloat,
     FloatToBits,
     CountOnes,

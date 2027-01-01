@@ -45,8 +45,9 @@ func _strIsBetween(_ s: String, _ low: Int, _ high: Int, _ i: String.Index) -> B
 
 extension String {
     // Four units of it to a byte of UTF-8, so that the second half of a pair of UTF-16 has a place of its own.
-    @frozen struct Index: Comparable, Hashable {
+    @frozen struct Index: Comparable, Hashable, CustomDebugStringConvertible {
         let _raw: Int
+        var debugDescription: String { return String(_at) + (_raw == 0 ? "[any]" : "[utf8]") + (_raw & 3 != 0 ? "+1" : "") }
         @inline(__always) init(_raw: Int) { self._raw = _raw }
         @inline(__always) init(_at: Int) { _raw = _at &<< 2 }
         init(utf16Offset offset: Int, in text: some StringProtocol) { _raw = _strUTF16At(text._base, text._from &<< 2, offset) }
@@ -763,7 +764,7 @@ protocol UnicodeCodec: _UnicodeEncoding {
         }
         static func _validate<C: Collection>(_ units: C) -> String? where C.Element == UInt32 { return units.contains(where: { Unicode.Scalar($0) == nil }) ? nil : _decode(units) }
     }
-    @frozen struct Scalar: Hashable, Comparable, Codable, ExpressibleByUnicodeScalarLiteral, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable {
+    @frozen struct Scalar: Hashable, Comparable, ExpressibleByUnicodeScalarLiteral, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable {
         typealias UnicodeScalarLiteralType = Unicode.Scalar
         let value: UInt32
         @inline(__always) init(_value: UInt32) { value = _value }

@@ -1,0 +1,422 @@
+main.A [main.A] Optional(main.A) main.A
+▿ main.A
+  - x: 1
+  - y: "a"
+▿ 1 element
+  ▿ main.A
+    - x: 1
+    - y: "a"
+B(x: 1, y: "a") [main.B(x: 1, y: "a")] Optional(main.B(x: 1, y: "a")) main.B(x: 1, y: "a")
+▿ main.B
+  - x: 1
+  - y: "a"
+▿ 1 element
+  ▿ main.B
+    - x: 1
+    - y: "a"
+main.C [main.C] Optional(main.C) main.C
+▿ 2 elements
+  - 1
+  - 2
+▿ 1 element
+  ▿ 2 elements
+    - 1
+    - 2
+(x: 1, y: "a") [(x: 1, y: "a")] Optional((x: 1, y: "a")) (x: 1, y: "a")
+▿ (2 elements)
+  - x: 1
+  - y: "a"
+▿ 1 element
+  ▿ (2 elements)
+    - x: 1
+    - y: "a"
+E(1) [main.E(1)] Optional(main.E(1)) main.E(1)
+▿ main.E
+  - x: 1
+  - y: "a"
+▿ 1 element
+  ▿ main.E
+    - x: 1
+    - y: "a"
+main.F [main.F] Optional(main.F) main.F
+▿ main.F
+  - x: 1
+  - y: "a"
+▿ 1 element
+  ▿ main.F
+    - x: 1
+    - y: "a"
+main.G [main.G] Optional(main.G) main.G
+▿ 2 key/value pairs
+  - x: 1
+  - y: "a"
+▿ 1 element
+  ▿ 2 key/value pairs
+    - x: 1
+    - y: "a"
+1 [1] Optional(1) 1
+▿ 1
+  - some: 1
+▿ 1 element
+  ▿ 1
+    - some: 1
+I(x: 1) [main.I(x: 1)] Optional(main.I(x: 1)) main.I(x: 1)
+▿ main.I
+  - x: 1
+▿ 1 element
+  ▿ main.I
+    - x: 1
+I(x: 1) [main.I(x: 1)] Optional(main.I(x: 1)) main.I(x: 1)
+▿ main.I
+  - x: 1
+▿ 1 element
+  ▿ main.I
+    - x: 1
+a(1) [main.J.a(1)] Optional(main.J.a(1)) main.J.a(1)
+▿ main.J.a
+  - x: 1
+▿ 1 element
+  ▿ main.J.a
+    - x: 1
+b(1) [main.J.b(1)] Optional(main.J.b(1)) main.J.b(1)
+▿ main.J.b
+  - x: 1
+▿ 1 element
+  ▿ main.J.b
+    - x: 1
+K(x: 1) [main.K(x: 1)] Optional(main.K(x: 1)) main.K(x: 1)
+▿ main.K #0
+  - x: 1
+▿ 1 element
+  ▿ main.K #0
+    - x: 1
+main.L [main.L] Optional(main.L) main.L
+▿ main.L #0
+  - x: 1
+▿ 1 element
+  ▿ main.L #0
+    - x: 1
+main.M [main.M] Optional(main.M) main.M
+▿ main.M #0
+  - x: 1
+▿ 1 element
+  ▿ main.M #0
+    - x: 1
+Int mirror say lossless arg codable hash compare send
+UInt8 mirror say lossless arg codable hash compare send
+Int128 mirror say lossless codable hash compare send
+Double text mirror say debug lossless arg codable hash compare send
+Bool mirror say lossless arg codable hash send
+String text mirror say debug lossless codable hash compare send
+Character text mirror say debug lossless hash compare send
+Substring text mirror say debug lossless hash compare send
+Scalar text mirror say debug lossless hash compare send
+Array<Int> mirror say debug codable hash send
+Dictionary<Int, Int> mirror say debug codable hash send
+Set<Int> mirror say debug codable hash send
+Range<Int> mirror say debug codable hash send
+ClosedRange<Int> mirror say debug codable hash send
+Optional<Int> mirror debug codable hash send
+UnsafeRawPointer mirror debug hash compare send
+ObjectIdentifier debug hash compare send
+ArraySlice<Int> mirror say debug hash send
+StaticString mirror say debug send
+AnyHashable mirror say debug hash send
+Mirror mirror say send
+SIMD4<Float> say debug codable hash send
+Duration say codable hash compare send
+Instant codable hash compare send
+Never codable hash compare send
+Result<Int, Never> hash send
+CollectionOfOne<Int> mirror debug hash send
+EmptyCollection<Int> hash send
+UnsafePointer<Int> mirror debug arg hash compare send
+UnsafeBufferPointer<Int> debug send
+KeyValuePairs<Int, Int> say debug send
+AnyKeyPath debug hash send
+StrideTo<Int> mirror send
+Repeated<Int> send
+Zip2Sequence<Array<Int>, Array<Int>> send
+AnySequence<Int> send
+Index debug hash compare send
+UTF8View mirror say debug send
+UnicodeScalarView mirror say debug send
+UTF16View mirror say debug send
+UTF8 send
+PartialRangeFrom<Int> codable send
+Hasher send
+CVaListPointer debug send
+SystemRandomNumberGenerator send
+DefaultIndices<Array<Int>> send
+FloatingPointSign hash send
+Float16 text say debug lossless codable hash compare send
+Int none 0 [] true
+- 5
+  own Int none 0 []
+UInt8 none 0 [] true
+- 5
+  own UInt8 none 0 []
+Int128 none 0 [] true
+- 5
+  own Int128 none 0 []
+Double none 0 [] true
+- 1.5
+  own Double none 0 []
+Float none 0 [] true
+- 1.5
+  own Float none 0 []
+Bool none 0 [] true
+- true
+  own Bool none 0 []
+String none 0 [] true
+- "text"
+  own String none 0 []
+Character none 0 [] true
+- "c"
+  own Character none 0 []
+String none 0 [] true
+- "ext"
+  own String none 0 []
+Scalar none 0 [] true
+- "x"
+  own Scalar none 0 []
+Array<Int> collection 2 ["-: 1", "-: 2"] true
+▿ 2 elements
+  - 1
+  - 2
+  own Array<Int> collection 2 ["-", "-"]
+Dictionary<Int, Int> dictionary 1 ["-: (key: 1, value: 2)"] true
+▿ 1 key/value pair
+  ▿ (2 elements)
+    - key: 1
+    - value: 2
+  own Dictionary<Int, Int> dictionary 1 ["-"]
+Set<Int> set 1 ["-: 1"] true
+▿ 1 member
+  - 1
+  own Set<Int> set 1 ["-"]
+Range<Int> none 2 ["lowerBound: 1", "upperBound: 5"] true
+▿ Range(1..<5)
+  - lowerBound: 1
+  - upperBound: 5
+  own Range<Int> none 2 ["lowerBound", "upperBound"]
+ClosedRange<Int> none 2 ["lowerBound: 1", "upperBound: 5"] true
+▿ ClosedRange(1...5)
+  - lowerBound: 1
+  - upperBound: 5
+  own ClosedRange<Int> none 2 ["lowerBound", "upperBound"]
+Optional<Int> optional 1 ["some: 5"] true
+▿ Optional(5)
+  - some: 5
+  own Optional<Int> optional 1 ["some"]
+Optional<Int> optional 0 [] true
+- nil
+  own Optional<Int> optional 0 []
+ArraySlice<Int> collection 2 ["-: 2", "-: 3"] true
+▿ 2 elements
+  - 2
+  - 3
+  own ArraySlice<Int> collection 2 ["-", "-"]
+String none 0 [] true
+- "static"
+  own String none 0 []
+AnyHashable none 1 ["value: 5"] true
+▿ AnyHashable(5)
+  - value: 5
+  own AnyHashable none 1 ["value"]
+AnyHashable none 1 ["value: [1, 2]"] true
+▿ AnyHashable([1, 2])
+  ▿ value: 2 elements
+    - 1
+    - 2
+  own AnyHashable none 1 ["value"]
+Result<Int, Never> enum 1 ["success: 5"] true
+▿ Swift.Result<Swift.Int, Swift.Never>.success
+  - success: 5
+CollectionOfOne<Int> none 1 ["element: 5"] true
+▿ CollectionOfOne(5)
+  - element: 5
+  own CollectionOfOne<Int> none 1 ["element"]
+EmptyCollection<Int> struct 0 [] true
+- Swift.EmptyCollection<Swift.Int>
+KeyValuePairs<Int, Int> struct 1 ["_elements: [(1, 2), (3, 4)]"] true
+▿ [1: 2, 3: 4]
+  ▿ _elements: 2 elements
+    ▿ (2 elements)
+      - .0: 1
+      - .1: 2
+    ▿ (2 elements)
+      - .0: 3
+      - .1: 4
+StrideTo<Int> none 3 ["from: 0", "to: 5", "by: 2"] true
+▿ Swift.StrideTo<Swift.Int>
+  - from: 0
+  - to: 5
+  - by: 2
+  own StrideTo<Int> none 3 ["from", "to", "by"]
+StrideThrough<Int> none 3 ["from: 0", "through: 5", "by: 2"] true
+▿ Swift.StrideThrough<Swift.Int>
+  - from: 0
+  - through: 5
+  - by: 2
+  own StrideThrough<Int> none 3 ["from", "through", "by"]
+Repeated<Int> struct 2 ["count: 2", "repeatedValue: 5"] true
+▿ Swift.Repeated<Swift.Int>
+  - count: 2
+  - repeatedValue: 5
+Zip2Sequence<Array<Int>, Array<Int>> struct 2 ["_sequence1: [1]", "_sequence2: [2]"] true
+▿ Swift.Zip2Sequence<Swift.Array<Swift.Int>, Swift.Array<Swift.Int>>
+  ▿ _sequence1: 1 element
+    - 1
+  ▿ _sequence2: 1 element
+    - 2
+UTF8View none 2 ["-: 97", "-: 98"] true
+▿ UTF8View("ab")
+  - 97
+  - 98
+  own UTF8View none 2 ["-", "-"]
+UTF16View none 2 ["-: 97", "-: 98"] true
+▿ StringUTF16("ab")
+  - 97
+  - 98
+  own UTF16View none 2 ["-", "-"]
+UnicodeScalarView none 2 ["-: a", "-: b"] true
+▿ StringUnicodeScalarView("ab")
+  - "a"
+  - "b"
+  own UnicodeScalarView none 2 ["-", "-"]
+PartialRangeFrom<Int> struct 1 ["lowerBound: 1"] true
+▿ Swift.PartialRangeFrom<Swift.Int>
+  - lowerBound: 1
+PartialRangeUpTo<Int> struct 1 ["upperBound: 5"] true
+▿ Swift.PartialRangeUpTo<Swift.Int>
+  - upperBound: 5
+PartialRangeThrough<Int> struct 1 ["upperBound: 5"] true
+▿ Swift.PartialRangeThrough<Swift.Int>
+  - upperBound: 5
+FloatingPointSign enum 0 [] true
+- Swift.FloatingPointSign.minus
+UnsafeRawPointer none 1 ["pointerValue: 16"] true
+▿ 0x0000000000000010
+  - pointerValue: 16
+  own UnsafeRawPointer none 1 ["pointerValue"]
+UnsafePointer<Int> none 1 ["pointerValue: 16"] true
+▿ 0x0000000000000010
+  - pointerValue: 16
+  own UnsafePointer<Int> none 1 ["pointerValue"]
+UnsafeMutablePointer<Int> none 1 ["pointerValue: 16"] true
+▿ 0x0000000000000010
+  - pointerValue: 16
+  own UnsafeMutablePointer<Int> none 1 ["pointerValue"]
+Range<Int> none 2 ["lowerBound: 0", "upperBound: 0"] true
+▿ Range(0..<0)
+  - lowerBound: 0
+  - upperBound: 0
+  own Range<Int> none 2 ["lowerBound", "upperBound"]
+(Int, String) tuple 2 [".0: 1", ".1: a"] true
+▿ (2 elements)
+  - .0: 1
+  - .1: "a"
+(a: Int, Int) tuple 2 ["a: 1", ".1: 2"] true
+▿ (2 elements)
+  - a: 1
+  - .1: 2
+ReversedCollection<Array<Int>> struct 1 ["_base: [1, 2, 3]"] true
+▿ Swift.ReversedCollection<Swift.Array<Swift.Int>>
+  ▿ _base: 3 elements
+    - 1
+    - 2
+    - 3
+CollectionDifference<Int> struct 2 ["insertions: []", "removals: []"] true
+▿ Swift.CollectionDifference<Swift.Int>
+  - insertions: 0 elements
+  - removals: 0 elements
+CollectionDifference<Int> struct 2 ["insertions: [Swift.CollectionDifference<Swift.Int>.Change.insert(offset: 0, element: 3, associatedWith: nil)]", "removals: []"] true
+▿ Swift.CollectionDifference<Swift.Int>
+  ▿ insertions: 1 element
+    ▿ Swift.CollectionDifference<Swift.Int>.Change.insert
+      ▿ insert: (3 elements)
+        - offset: 0
+        - element: 3
+        - associatedWith: nil
+  - removals: 0 elements
+Mirror none 0 [] true
+- Mirror for Int
+  own Mirror none 0 []
+Int.Type none 0 [] true
+- Swift.Int #0
+Dictionary<String, Array<Int>> dictionary 1 ["-: (key: \"a\", value: [1, 2])"] true
+▿ 1 key/value pair
+  ▿ (2 elements)
+    - key: "a"
+    ▿ value: 2 elements
+      - 1
+      - 2
+  own Dictionary<String, Array<Int>> dictionary 1 ["-"]
+Range<Int> none 2 ["lowerBound: 0", "upperBound: 3"] true
+▿ Range(0..<3)
+  - lowerBound: 0
+  - upperBound: 3
+  own Range<Int> none 2 ["lowerBound", "upperBound"]
+String none 0 [] true
+- "ab"
+  own String none 0 []
+Optional<Optional<Int>> optional 1 ["some: Optional(5)"] true
+▿ Optional(Optional(5))
+  ▿ some: Optional(5)
+    - some: 5
+  own Optional<Optional<Int>> optional 1 ["some"]
+true 0[any] [1: 2, 3: 4] CollectionOfOne(5) EmptyCollection<Int>() true UnsafeBufferPointer(start: nil, count: 0) SIMD4<Float>(1.0, 2.0, 3.0, 4.0) ab ab ab UTF8View("ab") StringUTF16("ab") StringUnicodeScalarView("ab")
+0[any] [1: 2] CollectionOfOne("a") LazySequence<Array<Int>>(_base: [1, 2]) Repeated<Int>(count: 2, repeatedValue: 5) Zip2Sequence<Array<Int>, Array<Int>>(_sequence1: [1], _sequence2: [2]) PartialRangeFrom<Int>(lowerBound: 1) PartialRangeUpTo<Int>(upperBound: 5) PartialRangeThrough<Int>(upperBound: 5) Swift.StrideTo<Swift.Int> ReversedCollection<Array<Int>>(_base: [1, 2, 3]) [1] [2]
+PartialRangeFrom<Int> false false true true false false false false
+PartialRangeUpTo<Int> false false true true false false false false
+PartialRangeThrough<Int> false false true true false false false false
+CollectionOfOne<Int> true true false false false true false true
+EmptyCollection<Int> true true false false false false false false
+KeyValuePairs<Int, Int> false false false false false false true true
+Repeated<Int> false false false false false false false false
+Slice<Array<Int>> false false false false false false false false
+ReversedCollection<Array<Int>> false false false false false false false false
+Zip2Sequence<Array<Int>, Array<Int>> false false false false false false false false
+EnumeratedSequence<Array<Int>> false false false false false false false false
+Keys true true false false false false true true
+Values false false false false false false true true
+Index true true false false true false false false
+ObjectIdentifier true true false false true false false true
+AnyIterator<Int> false false false false false false false false
+AnyCollection<Int> false false false false false false false false
+StaticString false false false false false true true true
+CollectionDifference<Int> true true true true false false false false
+Result<Int, CancellationError> false false false false false false false false
+Result<Int, Never> true true false false false false false false
+LazyMapSequence<Array<Int>, Int> false false false false false false false false
+CanonicalCombiningClass true true false false true false false false
+GeneralCategory true true false false false false false false
+SystemRandomNumberGenerator false false false false false false false false
+UnsafeRawBufferPointer false false false false false false false true
+UnsafeMutableRawBufferPointer false false false false false false false true
+UnsafeMutableBufferPointer<Int> false false false false false false false true
+UnsafeMutableRawPointer true true false false true true false true
+Slice<UnsafeBufferPointer<Int>> false false false false false false false false
+SIMD3<Double> true true true true false false true true
+DefaultIndices<String> false false false false false false false false
+CancellationError false false false false false false false false
+ContinuousClock false false false false false false false false
+AnyObject false false false false false false false false
+() false false false false false false false false
+(Int, Int) false false false false false false false false
+Character true true false false true true true true
+Properties false false false false false false false false
+FloatingPointRoundingRule true true false false false false false false
+FloatingPointClassification true true false false false false false false
+DisplayStyle true true false false false false false false
+Bool true true true true false true true false
+UInt128 true true true true true true true false
+DecodingError false false false false false false false true
+KeyPath<String, Int> true true false false false false false true
+Hasher false false false false false false false false
+0[any] 3[utf8] 1[utf8] ["0[any]", "1[utf8]", "1[utf8]+1"]
+W<Int>(v: 1) W<String>(v: "a") ["v"]
+UnsafeBufferPointer(start: 0x0000000000000010, count: 2) UnsafeRawBufferPointer(start: 0x0000000000000010, count: 2) UInt64
+["a": 1.5] [:] UTF8View("a\"b") CollectionOfOne("a\"") true 1
+exit 0

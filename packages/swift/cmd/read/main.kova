@@ -14,7 +14,7 @@ import swiftc::lang
 
 const FLAGS: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
 
-const TARGET: [7]String = ["iOS", "x86_64", "simulator", "_ObjC", "_multithreaded", "little", "_64"]
+const TARGET: [7]String = ["iOS", "arm64", "simulator", "_ObjC", "_multithreaded", "little", "_64"]
 
 const MODULES: [8]String = [
     "Foundation",

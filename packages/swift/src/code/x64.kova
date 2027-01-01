@@ -356,6 +356,36 @@ pub fn (a: mut Asm)->from_bits(w: u8, to: u8, from: u8) {
     a->rr(0x66, w == AS_F64, 0x6E0F, to, from, false)
 }
 
+// vcvtph2ps and vcvtps2ph, F16C, which a machine with BMI has too. To the nearest, whatever the
+// machine is told to do otherwise.
+pub fn (a: mut Asm)->half_to_real(to: u8, from: u8) {
+    a->vex(2, to, from)
+    a->byte(0x13)
+    a->byte(0xC0 | ((to & 7) << 3) | (from & 7))
+}
+
+pub fn (a: mut Asm)->real_to_half(to: u8, from: u8) {
+    a->vex(3, from, to)
+    a->byte(0x1D)
+    a->byte(0xC0 | ((from & 7) << 3) | (to & 7))
+    a->byte(0)
+}
+
+// What leads an instruction of AVX on 128 bits with 0x66, of two registers. `map`: 2 for 0F38, 3
+// for 0F3A
+fn (a: mut Asm)->vex(map: u8, reg: u8, rm: u8) {
+    var second: u8 = 0x40 | map
+    if reg < 8 {
+        second |= 0x80
+    }
+    if rm < 8 {
+        second |= 0x20
+    }
+    a->byte(0xC4)
+    a->byte(second)
+    a->byte(0x79)
+}
+
 pub fn (a: mut Asm)->clear_real(to: u8) {
     a->rr(0, false, 0x570F, to, to, false)
 }

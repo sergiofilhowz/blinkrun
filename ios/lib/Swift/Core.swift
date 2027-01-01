@@ -97,6 +97,8 @@ typealias CUnsignedLong = UInt
 typealias CLongLong = Int64
 typealias CUnsignedLongLong = UInt64
 typealias CFloat = Float
+/// Of eight bytes, as on every machine of Apple that is an arm64.
+typealias CLongDouble = Double
 typealias CDouble = Double
 typealias CBool = Bool
 typealias CodeUnit = UInt8
@@ -482,6 +484,9 @@ extension Result: Hashable where Success: Hashable, Failure: Hashable {}
     init(_ object: AnyObject) { _value = _bits(object, Int.self) }
     init(_ type: Any.Type) { _value = _identity(type) }
     static func < (a: ObjectIdentifier, b: ObjectIdentifier) -> Bool { return a._value < b._value }
+}
+extension ObjectIdentifier: CustomDebugStringConvertible {
+    var debugDescription: String { return "ObjectIdentifier(0x" + _paddedHex(UInt64(UInt(bitPattern: _value)), 16) + ")" }
 }
 extension Int {
     init(bitPattern id: ObjectIdentifier) { self = id._value }

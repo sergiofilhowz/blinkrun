@@ -17,13 +17,13 @@ protocol SIMDScalar: BitwiseCopyable {
     associatedtype SIMDMaskScalar: SIMDScalar, FixedWidthInteger, SignedInteger where SIMDMaskScalar.SIMDMaskScalar == SIMDMaskScalar
     static var _zero: Self { get }
 }
-protocol SIMD<Scalar>: SIMDStorage, Codable, Hashable, CustomStringConvertible, ExpressibleByArrayLiteral {
+protocol SIMD<Scalar>: SIMDStorage, Codable, Hashable, CustomStringConvertible, CustomDebugStringConvertible, ExpressibleByArrayLiteral {
     associatedtype MaskStorage: SIMD where MaskStorage.Scalar: FixedWidthInteger, MaskStorage.Scalar: SignedInteger
 }
 ''']
 
 MASKS = [('Int8', 'Int8'), ('UInt8', 'Int8'), ('Int16', 'Int16'), ('UInt16', 'Int16'), ('Int32', 'Int32'), ('UInt32', 'Int32'), ('Int64', 'Int64'),
-         ('UInt64', 'Int64'), ('Int', 'Int'), ('UInt', 'Int'), ('Float', 'Int32'), ('Double', 'Int64')]
+         ('UInt64', 'Int64'), ('Int', 'Int'), ('UInt', 'Int'), ('Float16', 'Int16'), ('Float', 'Int32'), ('Double', 'Int64')]
 for name, mask in MASKS:
     out.append(f'extension {name}: SIMDScalar {{ typealias SIMDMaskScalar = {mask}; static var _zero: {name} {{ return 0 }} }}')
 
@@ -97,6 +97,7 @@ extension SIMD {{
         for i in 0..<scalarCount {{ text += (i == 0 ? "" : ", ") + "\\(self[i])" }}
         return text + ")"
     }}
+    var debugDescription: String {{ return description }}
 {compare('.==', '==')}
 {compare('.!=', '!=')}
     mutating func replace(with other: Self, where mask: SIMDMask<MaskStorage>) {{ for i in 0..<scalarCount {{ if mask[i] {{ self[i] = other[i] }} }} }}

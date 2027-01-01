@@ -171,7 +171,8 @@ fn native_width(name: String) u8 {
         "i32" => return code::AS_S32
         "i64" => return code::AS_S64
         "u8", "bool" => return code::AS_U8
-        "u16" => return code::AS_U16
+        // A half is held as its bits.
+        "u16", "f16" => return code::AS_U16
         "u32" => return code::AS_U32
         "f64" => return code::AS_F64
         "f32" => return code::AS_F32

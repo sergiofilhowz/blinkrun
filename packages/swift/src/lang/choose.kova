@@ -2693,6 +2693,11 @@ fn (w: mut Program)->next_step() Step {
             // `"a,b".split(…)`: nothing else says what it is.
             rank = 28
         }
+        if rank == 10 && info.kind == V_PLAIN && w->is_in_given(v) {
+            // `f(["a": one])` with more than one `f`: the one that is chosen may take it as an
+            // `Any`.
+            rank = 90
+        }
         if rank < best.rank && (rank != 10 || !w->fed_by_choice(v)) {
             best = Step{ kind: Sk.Bind, at: v, rank: rank }
         }
@@ -2895,6 +2900,21 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
             if given == v || (w.types.kind(given) == Kd.Tuple && w.occurs(v, given)) {
                 return true
             }
+        }
+    }
+    return false
+}
+
+// Whether it is what a literal of a dictionary is of, and that is given away. A list goes to one of
+// wider types by itself, so it needn't wait.
+fn (w: mut Program)->is_in_given(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || c.kind != Ck.Literal || c.b != LIT_DICTIONARY {
+            continue
+        }
+        if (w->head(c.c) == v || w->head(c.d) == v) && w->is_given_away(w->head(c.a)) {
+            return true
         }
     }
     return false

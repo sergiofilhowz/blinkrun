@@ -836,6 +836,18 @@ extension Range: Codable where Bound: Codable {
         try c.encode(upperBound)
     }
 }
+extension PartialRangeUpTo: Codable where Bound: Codable {
+    init(from decoder: any Decoder) throws { var c = try decoder.unkeyedContainer(); self.init(try c.decode(Bound.self)) }
+    func encode(to encoder: any Encoder) throws { var c = encoder.unkeyedContainer(); try c.encode(upperBound) }
+}
+extension PartialRangeThrough: Codable where Bound: Codable {
+    init(from decoder: any Decoder) throws { var c = try decoder.unkeyedContainer(); self.init(try c.decode(Bound.self)) }
+    func encode(to encoder: any Encoder) throws { var c = encoder.unkeyedContainer(); try c.encode(upperBound) }
+}
+extension PartialRangeFrom: Codable where Bound: Codable {
+    init(from decoder: any Decoder) throws { var c = try decoder.unkeyedContainer(); self.init(try c.decode(Bound.self)) }
+    func encode(to encoder: any Encoder) throws { var c = encoder.unkeyedContainer(); try c.encode(lowerBound) }
+}
 extension ClosedRange: Codable where Bound: Codable {
     init(from decoder: any Decoder) throws {
         var c = try decoder.unkeyedContainer()

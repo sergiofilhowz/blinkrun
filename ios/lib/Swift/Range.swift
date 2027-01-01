@@ -185,9 +185,6 @@ extension ClosedRange: Sequence, Collection, BidirectionalCollection, RandomAcce
     func relative<C: Collection>(to collection: C) -> Range<Bound> where C.Index == Bound { return lowerBound..<collection.endIndex }
     func contains(_ element: Bound) -> Bool { return element >= lowerBound }
 }
-extension PartialRangeUpTo: Equatable, Hashable where Bound: Hashable {}
-extension PartialRangeThrough: Equatable, Hashable where Bound: Hashable {}
-extension PartialRangeFrom: Equatable, Hashable where Bound: Hashable {}
 extension PartialRangeFrom: Sequence where Bound: Strideable, Bound.Stride: SignedInteger {
     typealias Element = Bound
     struct Iterator: IteratorProtocol {

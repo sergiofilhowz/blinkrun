@@ -708,6 +708,12 @@ struct AnyRandomAccessCollection<Element>: RandomAccessCollection {
 
 // ---- what is different ----
 
+extension CollectionDifference: Equatable where ChangeElement: Equatable {}
+extension CollectionDifference: Hashable where ChangeElement: Hashable {}
+extension CollectionDifference: Codable where ChangeElement: Codable {}
+extension CollectionDifference.Change: Equatable where ChangeElement: Equatable {}
+extension CollectionDifference.Change: Hashable where ChangeElement: Hashable {}
+extension CollectionDifference.Change: Codable where ChangeElement: Codable {}
 struct CollectionDifference<ChangeElement>: Collection {
     enum Change {
         case insert(offset: Int, element: ChangeElement, associatedWith: Int?)

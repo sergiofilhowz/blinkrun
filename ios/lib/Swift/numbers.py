@@ -4,7 +4,7 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 INTS = [('Int', 64, True), ('UInt', 64, False), ('Int8', 8, True), ('UInt8', 8, False), ('Int16', 16, True), ('UInt16', 16, False),
         ('Int32', 32, True), ('UInt32', 32, False), ('Int64', 64, True), ('UInt64', 64, False)]
-FLOATS = [('Double', 64, 'UInt64', 11, 52), ('Float', 32, 'UInt32', 8, 23), ('CGFloat', 64, 'UInt64', 11, 52)]
+FLOATS = [('Double', 64, 'UInt64', 11, 52), ('Float', 32, 'UInt32', 8, 23), ('Float16', 16, 'UInt16', 5, 10), ('CGFloat', 64, 'UInt64', 11, 52)]
 
 out = ['// Written by numbers.py', '']
 for name, bits, signed in INTS:
@@ -117,17 +117,19 @@ for name, bits, signed in INTS:
     init<P>(bitPattern pointer: UnsafePointer<P>?) { self = %s(bitPattern: _bits(pointer, %s.self)) }
     init<P>(bitPattern pointer: UnsafeMutablePointer<P>?) { self = %s(bitPattern: _bits(pointer, %s.self)) }''' % ((name, other) * 5))
     out.append('}\n')
+out.append('\nfunc numericCast<T: BinaryInteger, U: BinaryInteger>(_ x: T) -> U { return U(x) }\n')
 open(os.path.join(HERE, 'Integers.swift'), 'w').write('\n'.join(out))
 
 out = ['// Written by numbers.py', '']
 for name, bits, pattern, exponent, fraction in FLOATS:
     layout = 'f' + str(bits)
+    coded = {'CGFloat': 'Double', 'Float16': 'Float'}.get(name, name)
     bias = (1 << (exponent - 1)) - 1
-    greatest = '1.7976931348623157e308' if bits == 64 else '3.4028234663852886e38'
-    normal = '2.2250738585072014e-308' if bits == 64 else '1.1754943508222875e-38'
+    greatest = {64: '1.7976931348623157e308', 32: '3.4028234663852886e38', 16: '65504.0'}[bits]
+    normal = {64: '2.2250738585072014e-308', 32: '1.1754943508222875e-38', 16: '6.103515625e-05'}[bits]
     least = '4.9406564584124654e-324' if bits == 64 else '1.401298464324817e-45'
-    ulp = '2.220446049250313e-16' if bits == 64 else '1.1920928955078125e-07'
-    out.append(f'''@frozen @_native("{layout}") struct {name}: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, CVarArg, Codable {{
+    ulp = {64: '2.220446049250313e-16', 32: '1.1920928955078125e-07', 16: '0.0009765625'}[bits]
+    out.append(f'''@frozen @_native("{layout}") struct {name}: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, {'TextOutputStreamable, ' if name != 'CGFloat' else ''}{'CVarArg, ' if bits > 16 else ''}Codable {{
     typealias FloatLiteralType = {name}
     typealias IntegerLiteralType = {name}
     typealias RawExponent = UInt
@@ -142,8 +144,8 @@ for name, bits, pattern, exponent, fraction in FLOATS:
     @_native("zero") init()
     @_native("from_int") init<T: BinaryInteger>(_ source: T)
     @_native("convert_float") init<T: BinaryFloatingPoint>(_ source: T)
-    @_native("from_bits") init(bitPattern: {pattern})
-    @_native("to_bits") var bitPattern: {pattern} {{ get }}
+    @_native("{'from_bits' if bits > 16 else 'same'}") init(bitPattern: {pattern})
+    @_native("{'to_bits' if bits > 16 else 'same'}") var bitPattern: {pattern} {{ get }}
     init?<T: BinaryInteger>(exactly source: T) {{
         let made = {name}(source)
         if !_fitsInteger(Double(made), -9223372036854775808.0, 18446744073709551616.0) || T(made) != source {{ return nil }}
@@ -162,7 +164,10 @@ for name, bits, pattern, exponent, fraction in FLOATS:
         if sign == .minus {{ self = -self }}
     }}
     init(signOf: {name}, magnitudeOf: {name}) {{ self = signOf.sign == magnitudeOf.sign ? magnitudeOf : -magnitudeOf }}
-    init(nan payload: {pattern}, signaling: Bool) {{ self = {name}.nan }}
+    init(nan payload: {pattern}, signaling: Bool) {{
+        precondition(payload < {1 << (fraction - 2)}, "NaN payload is not encodable.")
+        self.init(bitPattern: {name}.infinity.bitPattern | (signaling ? {1 << (fraction - 2)} : {1 << (fraction - 1)}) | payload)
+    }}
     static var radix: Int {{ return 2 }}
     static var nan: {name} {{ return {name}(bitPattern: {hex(((1 << exponent) - 1) << fraction | 1 << (fraction - 1))}) }}
     static var signalingNaN: {name} {{ return {name}(bitPattern: {hex(((1 << exponent) - 1) << fraction | 1 << (fraction - 2))}) }}
@@ -171,7 +176,7 @@ for name, bits, pattern, exponent, fraction in FLOATS:
     static var leastNormalMagnitude: {name} {{ return {normal} }}
     static var leastNonzeroMagnitude: {name} {{ return {name}(bitPattern: 1) }}
     static var ulpOfOne: {name} {{ return {ulp} }}
-    static var pi: {name} {{ return {'3.141592653589793' if bits == 64 else '3.1415925'} }}
+    static var pi: {name} {{ return { {64: '3.141592653589793', 32: '3.1415925', 16: '3.140625'}[bits]} }}
     static var exponentBitCount: Int {{ return {exponent} }}
     static var significandBitCount: Int {{ return {fraction} }}
     @_native("fadd") static func + (lhs: {name}, rhs: {name}) -> {name}
@@ -219,10 +224,14 @@ for name, bits, pattern, exponent, fraction in FLOATS:
     var ulp: {name} {{
         if !isFinite {{ return .nan }}
         if exponentBitPattern == 0 {{ return .leastNonzeroMagnitude }}
-        return {name}(bitPattern: magnitude.bitPattern + 1) - magnitude
+        return ({name}(bitPattern: magnitude.bitPattern ^ 1) - magnitude).magnitude
     }}
-    var binade: {name} {{ return {name}(sign: sign, exponent: exponent, significand: 1) }}
-    var significandWidth: Int {{ return significandBitPattern == 0 ? 0 : {fraction} - significandBitPattern.trailingZeroBitCount }}
+    var binade: {name} {{ return isFinite ? {name}(sign: sign, exponent: exponent, significand: 1) : {name}.nan }}
+    var significandWidth: Int {{
+        if isNormal {{ return significandBitPattern == 0 ? 0 : {fraction} - significandBitPattern.trailingZeroBitCount }}
+        if !isSubnormal {{ return -1 }}
+        return {bits - 1} - significandBitPattern.trailingZeroBitCount - significandBitPattern.leadingZeroBitCount
+    }}
     var nextUp: {name} {{
         if isNaN || self == .infinity {{ return self }}
         if self == 0 {{ return .leastNonzeroMagnitude }}
@@ -239,10 +248,10 @@ for name, bits, pattern, exponent, fraction in FLOATS:
     var isSubnormal: Bool {{ return exponentBitPattern == 0 && significandBitPattern != 0 }}
     var isInfinite: Bool {{ return magnitude == .infinity }}
     var isNaN: Bool {{ return self != self }}
-    var isSignalingNaN: Bool {{ return false }}
+    var isSignalingNaN: Bool {{ return isNaN && bitPattern & {1 << (fraction - 1)} == 0 }}
     var isCanonical: Bool {{ return true }}
     var floatingPointClass: FloatingPointClassification {{
-        if isNaN {{ return .quietNaN }}
+        if isNaN {{ return isSignalingNaN ? .signalingNaN : .quietNaN }}
         if isInfinite {{ return sign == .minus ? .negativeInfinity : .positiveInfinity }}
         if isZero {{ return sign == .minus ? .negativeZero : .positiveZero }}
         if isSubnormal {{ return sign == .minus ? .negativeSubnormal : .positiveSubnormal }}
@@ -251,16 +260,19 @@ for name, bits, pattern, exponent, fraction in FLOATS:
     func hash(into hasher: inout Hasher) {{ hasher._feed(UInt64((self == 0 ? 0 : self).bitPattern)) }}
     func advanced(by n: {name}) -> {name} {{ return self + n }}
     func distance(to other: {name}) -> {name} {{ return other - self }}
+    func write<Target: TextOutputStream>(to target: inout Target) {{ target.write(description) }}
     var description: String {{ return {'_textOf(Double(self))' if bits == 64 else '_textOf(self)'} }}
-    var debugDescription: String {{ return description }}
+    var debugDescription: String {{ return isNaN ? _textOfNaN(sign == .minus, isSignalingNaN, UInt64(significandBitPattern & {(1 << (fraction - 2)) - 1})) : description }}
     init?(_ text: String) {{
-        guard let value = _parseDouble(text) else {{ return nil }}
-        self = {name}(value)
+        var bits: UInt64 = 0
+        guard _readReal(text, {bits // 8}, &bits) else {{ return nil }}
+        self.init(bitPattern: {pattern}(truncatingIfNeeded: bits))
     }}
     init?<S: StringProtocol>(_ text: S) {{ self.init(String(text)) }}
-    var _varArg: (Int, UInt64) {{ return (1, Double(self).bitPattern) }}
-    init(from decoder: any Decoder) throws {{ self = {name}(try decoder.singleValueContainer().decode({name if name != 'CGFloat' else 'Double'}.self)) }}
-    func encode(to encoder: any Encoder) throws {{ var c = encoder.singleValueContainer(); try c.encode({'self' if name != 'CGFloat' else 'Double(self)'}) }}''')
+{'    var _varArg: (Int, UInt64) { return (1, Double(self).bitPattern) }' if bits > 16 else ''}
+    init(from decoder: any Decoder) throws {{ self = {name}(try decoder.singleValueContainer().decode({coded}.self)) }}
+    func encode(to encoder: any Encoder) throws {{ var c = encoder.singleValueContainer(); try c.encode({'self' if name == coded else coded + '(self)'}) }}''')
+
     if name == 'CGFloat':
         out.append('''    var native: Double { return Double(self) }''')
     out.append('}\n')

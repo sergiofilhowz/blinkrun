@@ -12,7 +12,7 @@ struct Settings {
 // What the settings are for, as their conditions ask
 const SDK: String = "iphonesimulator27.0"
 
-const ARCH: String = "x86_64"
+const ARCH: String = "arm64"
 
 const MOST_TURNS: usize = 40
 

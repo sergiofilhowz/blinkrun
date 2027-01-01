@@ -134,7 +134,7 @@ fn jobs_of(cases: []lang::TestCase, chosen: []usize, past: Map<String, f64>) Lis
 // one that `Phone` in UIKit describes, and the system that of `ProcessInfo`. What names a file of
 // Apple's runtime, or a program beside it, isn't there, because nothing here is such a file.
 const SIMULATOR: [13]String = [
-    "SIMULATOR_ARCHS=x86_64",
+    "SIMULATOR_ARCHS=arm64",
     "SIMULATOR_DEVICE_NAME=iPhone 17",
     "SIMULATOR_LEGACY_ASSET_SUFFIX=iphone",
     "SIMULATOR_MAINSCREEN_HEIGHT=2622",

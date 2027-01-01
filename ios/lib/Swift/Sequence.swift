@@ -249,21 +249,21 @@ extension EnumeratedSequence: Collection, BidirectionalCollection, RandomAccessC
 
 struct Zip2Sequence<Sequence1: Sequence, Sequence2: Sequence>: Sequence {
     typealias Element = (Sequence1.Element, Sequence2.Element)
-    let _one: Sequence1
-    let _two: Sequence2
+    let _sequence1: Sequence1
+    let _sequence2: Sequence2
     struct Iterator: IteratorProtocol {
         typealias Element = (Sequence1.Element, Sequence2.Element)
-        var _one: Sequence1.Iterator
-        var _two: Sequence2.Iterator
+        var _sequence1: Sequence1.Iterator
+        var _sequence2: Sequence2.Iterator
         mutating func next() -> (Sequence1.Element, Sequence2.Element)? {
-            guard let a = _one.next(), let b = _two.next() else { return nil }
+            guard let a = _sequence1.next(), let b = _sequence2.next() else { return nil }
             return (a, b)
         }
     }
-    func makeIterator() -> Iterator { return Iterator(_one: _one.makeIterator(), _two: _two.makeIterator()) }
-    var underestimatedCount: Int { return Swift.min(_one.underestimatedCount, _two.underestimatedCount) }
+    func makeIterator() -> Iterator { return Iterator(_sequence1: _sequence1.makeIterator(), _sequence2: _sequence2.makeIterator()) }
+    var underestimatedCount: Int { return Swift.min(_sequence1.underestimatedCount, _sequence2.underestimatedCount) }
 }
-func zip<A: Sequence, B: Sequence>(_ a: A, _ b: B) -> Zip2Sequence<A, B> { return Zip2Sequence(_one: a, _two: b) }
+func zip<A: Sequence, B: Sequence>(_ a: A, _ b: B) -> Zip2Sequence<A, B> { return Zip2Sequence(_sequence1: a, _sequence2: b) }
 
 struct DropFirstSequence<Base: Sequence>: Sequence {
     typealias Element = Base.Element
@@ -412,10 +412,14 @@ struct CollectionOfOne<Element>: RandomAccessCollection, MutableCollection {
     func index(before i: Int) -> Int { return i - 1 }
     subscript(position: Int) -> Element { get { return _element } set { _element = newValue } }
 }
-struct EmptyCollection<Element>: RandomAccessCollection {
+extension CollectionOfOne: Equatable where Element: Equatable {}
+extension CollectionOfOne: Hashable where Element: Hashable {}
+struct EmptyCollection<Element>: RandomAccessCollection, Hashable {
     typealias Index = Int
     typealias Indices = Range<Int>
     init() {}
+    static func == (a: EmptyCollection, b: EmptyCollection) -> Bool { return true }
+    func hash(into hasher: inout Hasher) {}
     var startIndex: Int { return 0 }
     var endIndex: Int { return 0 }
     func index(after i: Int) -> Int { fatalError("Index out of range") }

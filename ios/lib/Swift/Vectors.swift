@@ -13,7 +13,7 @@ protocol SIMDScalar: BitwiseCopyable {
     associatedtype SIMDMaskScalar: SIMDScalar, FixedWidthInteger, SignedInteger where SIMDMaskScalar.SIMDMaskScalar == SIMDMaskScalar
     static var _zero: Self { get }
 }
-protocol SIMD<Scalar>: SIMDStorage, Codable, Hashable, CustomStringConvertible, ExpressibleByArrayLiteral {
+protocol SIMD<Scalar>: SIMDStorage, Codable, Hashable, CustomStringConvertible, CustomDebugStringConvertible, ExpressibleByArrayLiteral {
     associatedtype MaskStorage: SIMD where MaskStorage.Scalar: FixedWidthInteger, MaskStorage.Scalar: SignedInteger
 }
 
@@ -27,6 +27,7 @@ extension Int64: SIMDScalar { typealias SIMDMaskScalar = Int64; static var _zero
 extension UInt64: SIMDScalar { typealias SIMDMaskScalar = Int64; static var _zero: UInt64 { return 0 } }
 extension Int: SIMDScalar { typealias SIMDMaskScalar = Int; static var _zero: Int { return 0 } }
 extension UInt: SIMDScalar { typealias SIMDMaskScalar = Int; static var _zero: UInt { return 0 } }
+extension Float16: SIMDScalar { typealias SIMDMaskScalar = Int16; static var _zero: Float16 { return 0 } }
 extension Float: SIMDScalar { typealias SIMDMaskScalar = Int32; static var _zero: Float { return 0 } }
 extension Double: SIMDScalar { typealias SIMDMaskScalar = Int64; static var _zero: Double { return 0 } }
 
@@ -69,6 +70,7 @@ extension SIMD {
         for i in 0..<scalarCount { text += (i == 0 ? "" : ", ") + "\(self[i])" }
         return text + ")"
     }
+    var debugDescription: String { return description }
     static func .== (a: Self, b: Self) -> SIMDMask<MaskStorage> {
         var made = SIMDMask<MaskStorage>()
         for i in 0..<made.scalarCount { made[i] = a[i] == b[i] }

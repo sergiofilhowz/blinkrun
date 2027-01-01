@@ -1,0 +1,17 @@
+[false, true, true, true, true, false, true] [true, true, true, true, true, true, true]
+b273c18f6993008e 8d776afde6cea325 c556b98f173cf19a 501d4cd8bc246725
+a5025e2d3f33167b
+b5830fd172672147
+1.0 1.001 1.001 1.002 65504.0 inf 0.0 6e-08 -0.0
+65504.0 6.104e-05 6e-08 0.000977 3.14 inf nan 10 5 2
+0.1 3.0 65504.0 -2.5 3.1 -0.1 2.5 inf 10.0 2.6
+2 2 3 3 8
+-2 Optional(3) nil 65504 0.0999755859375 0.099975586 nil Optional(0.5) nil 0.0999755859375
+Optional(1.5) nil Optional(inf) Optional(nan) 0.1 [0.1] true 2
+0.2 0.0999755859375 0.3 0.1 3.1 6.0
+false false Optional(3.0) nil
+SIMD4<Float16>(0.5, 1.0, 1.5, 2.0) 14.0 [3.0, 3.5, 4.0, 4.5] true 1.1 0.9
+[3,0.5] [1.5, 2.0]
+-3.0 3.0 minus -6.0 -4.0 -2.0
+true 3.0 0.1 true 255.9 -3.0 16896 [1.0, 2.0, 3.0]
+exit 0

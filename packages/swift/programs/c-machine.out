@@ -1,0 +1,8 @@
+arm64
+64 bits, the least first
+arm64 1280
+true 1 1 1234 0
+arm64 6
+8 Double 8 8 -128 192
+false true 16384 16384
+exit 0

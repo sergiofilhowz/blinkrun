@@ -1,4 +1,6 @@
 import std::math
+import swiftc::code
+import swiftc::make
 import swiftc::raw
 import text::number
 
@@ -68,8 +70,39 @@ fn Shown.of(text: String) Shown {
     return Shown{ digits: own digits, point: power + 1 }
 }
 
-// As Swift says a number: the fewest digits that are read as the same one.
-fn show_real(x: f64, single: bool) String {
+fn is_same(a: f64, b: f64, digits: u32) bool {
+    if digits == 5 {
+        return make::half_bits(a) == make::half_bits(b)
+    }
+    return raw::f32_bits(a) == raw::f32_bits(b)
+}
+
+// A number that is as near to the one below as to the one above, of those with one digit and
+// `places` more: the one that ends in an even digit, where that is the one below and is read as the
+// same
+fn between_two(size: f64, places: u32, digits: u32) ?Shown {
+    var long = Shown.of(number::to_exponential(size, places + 1))
+    if !long.digits.ends_with("5") {
+        return null
+    }
+    let power: i64 = i64(long.point) - i64(long.digits.len())
+    if against(long.digits, power, make::Parts.of(size)) != 0 {
+        return null
+    }
+    long.digits->pop()
+    if (long.digits[long.digits.len() - 1] & 1) != 0 {
+        return null
+    }
+    let back: f64 = f64.parse("${long.digits}e${power + 1}") ?? 0.0
+    if !is_same(back, size, digits) {
+        return null
+    }
+    return long
+}
+
+// As Swift says a number: the fewest digits that are read as the same one. `digits`: how many it
+// takes to tell one from the next, 0 for a `Double`
+fn show_real(x: f64, digits: u32) String {
     if math::is_nan(x) {
         return "nan"
     }
@@ -88,15 +121,21 @@ fn show_real(x: f64, single: bool) String {
     }
     var most: f64 = 9007199254740992.0
     var shown = Shown{ digits: "", point: 0 }
-    if single {
+    if digits > 0 {
         most = 16777216.0
-        for places in 0..<9 {
-            let text: String = number::to_exponential(size, u32(places))
+        for places in 0..<digits {
+            let text: String = number::to_exponential(size, places)
             let back: f64 = f64.parse(text) ?? 0.0
-            if places == 8 || raw::f32_bits(back) == raw::f32_bits(size) {
-                shown = Shown.of(text)
+            if is_same(back, size, digits) || places == digits - 1 {
+                shown = between_two(size, places, digits) ?? Shown.of(text)
                 break
             }
+        }
+        if digits == 5 && size >= 2048.0 {
+            // A half of this size is a whole number, and said as it is.
+            let whole = "${u64(size)}"
+            let point: i32 = i32(whole.len())
+            shown = Shown{ digits: own whole, point: point }
         }
     } else {
         shown = Shown.of(number::to_exponential(size, null))
@@ -151,53 +190,64 @@ fn show_real(x: f64, single: bool) String {
 }
 
 c fn text_of_double(out: u64, x: u64) u64 {
-    put_kova_text(out, show_real(f64.from_bits(x), false))
+    put_kova_text(out, show_real(f64.from_bits(x), 0))
     return 0
 }
 
 c fn text_of_float(out: u64, x: u64) u64 {
-    put_kova_text(out, show_real(raw::f64_of(u32(x)), true))
+    put_kova_text(out, show_real(raw::f64_of(u32(x)), 9))
     return 0
 }
 
-// Whether a text is a number, which goes to `out`
-c fn parse_double(low: u64, high: u64, out: u64) u64 {
-    let text: String = text_of(low, high)
-    let x: ?f64 = read_real(text)
-    if x == null {
-        return 0
-    }
-    raw::set64(out, f64.to_bits(x))
-    return 1
+c fn text_of_half(out: u64, x: u64) u64 {
+    put_kova_text(out, show_real(make::half_real(u16.wrap(x)), 5))
+    return 0
 }
 
-fn read_real(text: String) ?f64 {
+c fn half_of(x: u64) u64 {
+    return u64(make::half_bits(f64.from_bits(x)))
+}
+
+// Whether a text is a number, whose bits go to `out`. `bytes`: how many a number of that type has
+c fn parse_real(low: u64, high: u64, bytes: u64, out: u64) u64 {
+    var w: u8 = code::AS_F64
+    if bytes == 4 {
+        w = code::AS_F32
+    } else if bytes == 2 {
+        w = code::AS_U16
+    }
+    let text: String = text_of(low, high)
     var from: usize = 0
     if text.starts_with("-") || text.starts_with("+") {
         from = 1
     }
-    let size: ?f64 = read_size(text[from..])
+    let size: ?u64 = read_size(text[from..], w)
     if size == null {
-        return null
+        return 0
     }
-    if from == 1 && text[0] == '-' {
-        return -size
+    var bits: u64 = size
+    if text.starts_with("-") {
+        bits |= u64(1) << (bytes * 8 - 1)
     }
-    return size
+    raw::set64(out, bits)
+    return 1
 }
 
-fn read_size(text: String) ?f64 {
-    if text.starts_with("0x") || text.starts_with("0X") {
-        return read_hex(text[2..])
+fn read_size(text: String, w: u8) ?u64 {
+    if text.starts_with("0x") {
+        return read_hex(text[2..], w)
     }
     let name: String = small(text)
     if name == "inf" || name == "infinity" {
-        return f64.from_bits(0x7FF0000000000000)
+        return make::infinite_bits(w)
     }
-    if name == "nan" {
-        return f64.from_bits(0x7FF8000000000000)
+    if name.starts_with("nan") {
+        return read_nan(text[3..], w, 2)
     }
-    return read_decimal(text)
+    if name.starts_with("snan") {
+        return read_nan(text[4..], w, 1)
+    }
+    return read_decimal(text, w)
 }
 
 fn small(text: String) String {
@@ -212,97 +262,262 @@ fn small(text: String) String {
     return out
 }
 
+// `nan(0x1f)`: what stands in the parentheses is written as in C. `kind`: 2 for one that is quiet,
+// 1 for one that isn't
+fn read_nan(text: String, w: u8, kind: u64) ?u64 {
+    var room: u64 = 50
+    if w == code::AS_F32 {
+        room = 21
+    } else if w == code::AS_U16 {
+        room = 8
+    }
+    let base: u64 = make::infinite_bits(w) | (kind << room)
+    if text.len() == 0 {
+        return base
+    }
+    if text.len() < 2 || text[0] != '(' || !text.ends_with(")") {
+        return null
+    }
+    var by: u64 = 10
+    var from: usize = 1
+    if text.starts_with("(0x") {
+        by = 16
+        from = 3
+    } else if text.starts_with("(0") {
+        by = 8
+    }
+    var said: u64 = 0
+    for c in text[from..<(text.len() - 1)].bytes() {
+        let digit: u64 = u64(digit_of(c))
+        if digit >= by {
+            return null
+        }
+        said = said *% by +% digit
+    }
+    return base | (said & ((u64(1) << room) - 1))
+}
+
+// 255 for what is none
+fn digit_of(c: u8) u8 {
+    if c >= '0' && c <= '9' {
+        return c - '0'
+    }
+    let low: u8 = c | 32
+    if low >= 'a' && low <= 'f' {
+        return low - 'a' + 10
+    }
+    return 255
+}
+
+// A power of more than a million says no more than that it is large.
+fn read_power(text: String) ?i64 {
+    var from: usize = 0
+    if text.starts_with("-") || text.starts_with("+") {
+        from = 1
+    }
+    if from == text.len() {
+        return null
+    }
+    var out: i64 = 0
+    for c in text[from..].bytes() {
+        if c < '0' || c > '9' {
+            return null
+        }
+        if out < 1000000 {
+            out = out * 10 + i64(c - '0')
+        }
+    }
+    if text.starts_with("-") {
+        return -out
+    }
+    return out
+}
+
 // Digits with a point before, among or after them, and a power.
-fn read_decimal(text: String) ?f64 {
+fn read_decimal(text: String, w: u8) ?u64 {
     var i: usize = 0
-    var digits: usize = 0
-    var whole = ""
+    var point = false
+    var some = false
+    // The digits without the noughts they begin with
+    var digits = ""
+    var power: i64 = 0
     for i < text.len() && (text[i] | 32) != 'e' {
         let c: u8 = text[i]
         if c == '.' {
-            if whole.contains(".") {
+            if point {
                 return null
             }
-            if digits == 0 {
-                whole->append("0")
-            }
-            whole->append(".")
+            point = true
         } else if c >= '0' && c <= '9' {
-            digits += 1
-            whole->append(text[i..<(i + 1)])
+            some = true
+            if digits.len() > 0 || c != '0' {
+                digits->push(c)
+            }
+            if point {
+                power -= 1
+            }
         } else {
             return null
         }
         i += 1
     }
-    if digits == 0 {
+    if !some {
         return null
     }
-    if whole.ends_with(".") {
-        whole->append("0")
-    }
     if i < text.len() {
-        let power: String = text[(i + 1)..]
-        var from: usize = 0
-        if power.starts_with("-") || power.starts_with("+") {
-            from = 1
-        }
-        if from == power.len() {
+        let said: ?i64 = read_power(text[(i + 1)..])
+        if said == null {
             return null
         }
-        for c in power[from..].bytes() {
-            if c < '0' || c > '9' {
-                return null
-            }
-        }
-        whole->append("e")
-        whole->append(power)
+        power += said
+    }
+    if digits.len() == 0 {
+        return 0
+    }
+    let top: i64 = power + i64(digits.len())
+    if top > 400 {
+        return make::infinite_bits(w)
+    }
+    if top < -400 {
+        return 0
     }
     // It has the form of a number: one that isn't read is too large.
-    return f64.parse(whole) ?? f64.from_bits(0x7FF0000000000000)
+    let near: f64 = f64.parse("${digits}e${power}") ?? f64.from_bits(0x7FF0000000000000)
+    if w == code::AS_F64 {
+        return f64.to_bits(near)
+    }
+    if math::is_inf(near) {
+        return make::infinite_bits(w)
+    }
+    // Rounded to a `Double` already: where that is just between two of the narrower ones, the
+    // digits say which side they were on.
+    let parts = make::Parts.of(near)
+    let here: u64 = make::rounded_bits(parts.size, parts.power, false, w)
+    let above: u64 = make::rounded_bits(parts.size, parts.power, true, w)
+    if near == 0.0 {
+        return here
+    }
+    let below: u64 = make::rounded_bits(parts.size * 2 - 1, parts.power - 1, true, w)
+    if above == below {
+        return here
+    }
+    let side: i32 = against(digits, power, parts)
+    if side > 0 {
+        return above
+    }
+    if side < 0 {
+        return below
+    }
+    return here
 }
 
-fn read_hex(text: String) ?f64 {
-    var x: f64 = 0.0
+// Whether decimal digits say more (1), less (-1) or the same as a number
+fn against(digits: String, power: i64, than: make::Parts) i32 {
+    var mine = List<u32>.new()
+    var other = List<u32>.from([u32(than.size & 0xFFFFFFFF), u32(than.size >> 32)])
+    // No number in between two others has as many digits: what is left says only that there is
+    // more.
+    let held: usize = math::min(digits.len(), 900)
+    for c in digits[..<held].bytes() {
+        multiply(mut mine, 10, u32(c - '0'))
+    }
+    let tens: i64 = power + i64(digits.len() - held)
+    for _ in 0..<math::max(tens, 0) {
+        multiply(mut mine, 10, 0)
+    }
+    for _ in 0..<math::max(-tens, 0) {
+        multiply(mut other, 10, 0)
+    }
+    for _ in 0..<math::max(-than.power, 0) {
+        multiply(mut mine, 2, 0)
+    }
+    for _ in 0..<math::max(than.power, 0) {
+        multiply(mut other, 2, 0)
+    }
+    var i: usize = math::max(mine.len(), other.len())
+    for i > 0 {
+        i -= 1
+        var x: u32 = 0
+        var y: u32 = 0
+        if i < mine.len() {
+            x = mine[i]
+        }
+        if i < other.len() {
+            y = other[i]
+        }
+        if x != y {
+            if x > y {
+                return 1
+            }
+            return -1
+        }
+    }
+    for c in digits[held..].bytes() {
+        if c != '0' {
+            return 1
+        }
+    }
+    return 0
+}
+
+// A number of any length, the lowest 32 bits first, times `by` and `more`
+fn multiply(x: mut List<u32>, by: u32, more: u32) {
+    var carry: u64 = u64(more)
+    for i in 0..<x.len() {
+        let made: u64 = u64(x[i]) * u64(by) + carry
+        x[i] = u32(made & 0xFFFFFFFF)
+        carry = made >> 32
+    }
+    if carry != 0 {
+        x->push(u32(carry))
+    }
+}
+
+fn read_hex(text: String, w: u8) ?u64 {
+    var size: u64 = 0
+    var more = false
     var power: i64 = 0
     var after = false
     var digits = false
     var i: usize = 0
     for i < text.len() && (text[i] | 32) != 'p' {
-        let c: u8 = text[i] | 32
+        let c: u8 = text[i]
         i += 1
-        if text[i - 1] == '.' {
+        if c == '.' {
             if after {
                 return null
             }
             after = true
             continue
         }
-        var digit: u8 = 0
-        if c >= '0' && c <= '9' {
-            digit = c - '0'
-        } else if c >= 'a' && c <= 'f' {
-            digit = c - 'a' + 10
-        } else {
+        let digit: u8 = digit_of(c)
+        if digit == 255 {
             return null
         }
         digits = true
-        x = x * 16.0 + f64(digit)
-        if after {
-            power -= 4
+        if (size >> 60) == 0 {
+            size = size * 16 + u64(digit)
+            if after {
+                power -= 4
+            }
+        } else {
+            more = more || digit != 0
+            if !after {
+                power += 4
+            }
         }
     }
     if !digits {
         return null
     }
     if i < text.len() {
-        let said: ?i64 = i64.parse(text[(i + 1)..])
+        let said: ?i64 = read_power(text[(i + 1)..])
         if said == null {
             return null
         }
         power += said
     }
-    return raw::scale(x, power)
+    return make::rounded_bits(size, power, more, w)
 }
 
 c fn round_real(x: u64, how: u64) u64 {
