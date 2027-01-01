@@ -198,6 +198,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
         turn = PageTurn(page: page, buttons: buttons, back: back)
+        turn?.marks()
     }
     /// The upper screen goes away under a finger, or comes back from there: the one below it is what there is until then.
     private var pull: PagePull?, finger: PageFinger?

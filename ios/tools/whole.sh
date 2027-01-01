@@ -6,6 +6,7 @@
 #   embedded   packages/ios/library.c has every file of ios/lib and ios/modules
 #   types      the types of every line of our modules
 #   example    the types of ios/example, and its tests, each that is announced being in what is reported
+#   said       what tests that fail are told with, beside Apple's words (ios/tools/said)
 #   programs, c, refused, offline     the scripts of these names in packages/swift/tools
 #   cases      what Foundation and Regex answer beside Apple's: the test.sh of both in ios/lib
 #   tests      `kova check --release` and `kova test` of ios, swift and what else changed since COMMIT
@@ -35,7 +36,7 @@ while [ $# -gt 0 ]; do case $1 in
     -h|--help) sed -n '2,/^set /s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) parts+=("$1"); shift ;;
 esac; done
-if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example programs c refused offline cases tests ${suites:+suites}); fi
+if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example said programs c refused offline cases tests ${suites:+suites}); fi
 [ -n "$there" ] || rm -rf "$out"
 mkdir -p "$out"
 
@@ -105,6 +106,7 @@ part() {
         BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-8}" --output "$out/example"
         local code=$?
         counted "$out/example.log" "$out/example" && return $code ;;
+    said) python3 ios/tools/said/said.py --ios "$ios" ;;
     programs)
         SWIFT=$swift/swift JOBS=${JOBS:-4} packages/swift/tools/programs.sh && return 0
         # Some measure time, which a busy machine has less of: what differs is run again by itself, and it is told.
@@ -199,7 +201,7 @@ wrong() {
     case $1 in
     types) grep -m8 '^[^ ]*:[0-9]*:[0-9]*: ' "$out/$1.log" ;;
     example) sed -n '/ failed, by reason:/,$p; / not ready/p; /LOST/p' "$out/$1.log" ;;
-    programs|c|refused) grep '^===' "$out/$1.log" ;;
+    said|programs|c|refused) grep '^===' "$out/$1.log" ;;
     suites) grep -E 'is written down|LOST' "$out/$1.log" ;;
     cases) grep -E -A1 '[1-9][0-9]* of them not|ended with' "$out/$1.log" | grep -v '^--' ;;
     tests) grep -A1 -E '^FAIL|error\[' "$out/$1.log" ;;
@@ -210,7 +212,7 @@ wrong() {
 local_parts() {
     local one bad=0 pids=()
     if wants 'types|programs|c|refused|offline|cases'; then build swift swift cc check & pids+=($!); fi
-    if wants 'example|suites|speed'; then build ios ios & pids+=($!); fi
+    if wants 'example|said|suites|speed'; then build ios ios & pids+=($!); fi
     for one in "${pids[@]+"${pids[@]}"}"; do wait "$one" || { echo "BAD build     see kova-out/whole/build-*.log"; grep -h -m5 'error' "$out"/build-*.log; return 1; }; done
     pids=()
     for one in "${parts[@]}"; do run "$one" & pids+=($!); done
@@ -250,7 +252,7 @@ else
     pids=()
     # Tests of the packages read fonts/ (docs/SUITES.md), which git doesn't know and so isn't there: many pass without having looked.
     # shellcheck disable=SC2046
-    { away vps $(of 'example suites') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
+    { away vps $(of 'example said suites') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
     # shellcheck disable=SC2207
     parts=($(of 'embedded programs offline tests'))
     # The tests want some of this machine, too.

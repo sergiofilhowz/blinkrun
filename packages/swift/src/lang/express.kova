@@ -1383,7 +1383,7 @@ fn (w: mut Program)->fold_from(list: []u32, at: mut usize, least: u32) u32 {
 
 fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
     match n.a {
-        W_FILE, W_FILE_ID, W_FILE_PATH, W_FUNCTION, W_X_SOURCE_TEXT => {
+        W_FILE, W_FILE_ID, W_FILE_PATH, W_FUNCTION, W_X_SOURCE_TEXT, W_X_SOURCE_NOTES => {
             return w->literal(node, LIT_TEXT)
         }
         W_LINE, W_COLUMN => return w->literal(node, LIT_INT)
@@ -2029,6 +2029,11 @@ fn (w: mut Program)->shape_closure(v: u32, b: u32) bool {
     if !w->closure_fits_type(at, into) {
         let text: String = w->show_type(w->clear(into))
         return w->fail(at, "this closure isn't a `${text}`")
+    }
+    if (w.types.at(into).a & FUN_ASYNC) != 0 && !w->shape_of(at).awaits {
+        // As much as a function that doesn't wait where another of its name does: `f { }` is the
+        // one of the two that takes what doesn't wait.
+        w->cost(SC_WAITS)
     }
     if w.types.arity(into) == 1 && w->shape_of(at).count == 0 {
         let only: u32 = w->head(w.types.param(into, 0))

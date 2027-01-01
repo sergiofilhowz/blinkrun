@@ -77,6 +77,7 @@ struct Running {
     // Of the test that is on: what is wrong with it, and the files that it put by
     wrong: List<String>,
     files: List<String>,
+    known: usize,
     opened: bool,
     late: bool,
     // That it has open
@@ -298,6 +299,7 @@ fn (o: Order).start(
                     between: "",
                     wrong: List<String>.new(),
                     files: List<String>.new(),
+                    known: 0,
                     opened: false,
                     late: false,
                     apps: List<Driven>.new(),
@@ -481,9 +483,11 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                 round.running[at].since = time::monotonic(io)
                 round.running[at].wrong->clear()
                 round.running[at].files->clear()
+                round.running[at].known = 0
             }
             "wrong", "why" => round.running[at].wrong->push(own words)
             "kept" => round.running[at].files->push(own words)
+            "known" => round.running[at].known += 1
             // Something around the tests of a class
             "aside" => {
                 let whose: ?std::Cut = words.cut(" ")
@@ -499,6 +503,7 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                         said: "${whose.after}\n",
                         printed: "",
                         files: List<String>.new(),
+                        known: 0,
                         took: 0s,
                     },
                 )
@@ -514,11 +519,10 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                 } else if parts.before == "skipped" {
                     verdict = Verdict.Skipped
                 }
+                // One that passed has its warnings there.
                 var said = ""
-                if verdict != Verdict.Passed {
-                    for one in round.running[at].wrong {
-                        said->append("${one}\n")
-                    }
+                for one in round.running[at].wrong {
+                    said->append("${one}\n")
                 }
                 let case: lang::TestCase = round.cases[on].clone()
                 let result = TestResult{
@@ -529,6 +533,7 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                     said: own said,
                     printed: round.running[at].between.clone(),
                     files: round.running[at].files.clone(),
+                    known: round.running[at].known,
                     took: time::monotonic(io) - round.running[at].since,
                 }
                 round.running[at].on = null
@@ -654,6 +659,7 @@ fn (round: mut Round)->bury(at: usize, io: std::Io) !Failure {
             said: own all,
             printed: "",
             files: gone.files.clone(),
+            known: gone.known,
             took: time::monotonic(io) - gone.since,
         }
         try round->note(case, result, io)

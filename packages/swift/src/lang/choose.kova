@@ -469,6 +469,7 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
         let of: u32 = w.unwrapped(base)
         let meta: u32 = w.types->make(Kd.Meta, base, [])
         w->look_up(meta, c.c, HOW_STATIC)
+        w->look_by_any(base, c.c)
         if of != 0 {
             // `.x` where an optional is wanted: also what the type inside of it has
             let inner: u32 = w->head(of)
@@ -480,6 +481,7 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
             let from: usize = w.s.choices.len()
             let inner_meta: u32 = w.types->make(Kd.Meta, inner, [])
             w->look_up(inner_meta, c.c, HOW_STATIC)
+            w->look_by_any(inner, c.c)
             for i in from..<w.s.choices.len() {
                 w.s.choices[i].how = HOW_OPTIONAL
             }
@@ -3914,8 +3916,8 @@ fn (w: Program).is_pointer(type: u32) bool {
     return w.is_core(type, W_BIG_UNSAFE_POINTER) || w.is_core(type, W_BIG_UNSAFE_RAW_POINTER)
 }
 
-// Whether this is given to something that isn't chosen yet: `options == []`, `f([.a])` with more
-// than one `f`
+// Whether this is given to something that isn't chosen yet, or not called: `options == []`,
+// `f([.a])` with more than one `f`
 fn (w: mut Program)->is_given_away(v: u32) bool {
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
@@ -3934,8 +3936,8 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
             Ck.Pick => call = c.b
             Ck.Operator => call = c.d + 1
             Ck.Member, Ck.Implicit => call = c.d
-            // `f([Int](), [.a])`, which waits for whether the first is an `any P`
-            Ck.Apply => call = c.c + 1
+            // `f([Int](), [.a])`, which waits to hear whether what it is given is an `any P`
+            Ck.Apply => call = (c.c + 1) * u32(c.d == 2 && !c.now)
             _ => {}
         }
         if call == 0 {
@@ -4479,6 +4481,41 @@ fn (w: mut Program)->keep_those_of_self(first: usize) {
     }
 }
 
+// `.x` where an `any P` is wanted: what the extensions of `P` have for one type that is a `P`.
+fn (w: mut Program)->look_by_any(type: u32, name: u32) {
+    if w.types.kind(type) != Kd.Any {
+        return
+    }
+    let file: u32 = w.decl(w.s.ctx).file
+    let all: u32 = w->bound(type, w.env)
+    for i in 0..<(usize(w.types.at(all).count) / 2) {
+        let protocol: u32 = w.types.part(all, 2 * i)
+        w->refine(protocol)
+        var from: List<u32> = w.nominal(protocol).refines.clone()
+        from->push(protocol)
+        for one in from {
+            w->open(one)
+            var at: u32 = w.members.get(pair(one, name)) ?? 0
+            for at != 0 {
+                let d: Decl = w.decl(at)
+                let g: u32 = w->generics_of(at)
+                let self: u32 = w.said_self(g)
+                if (
+                    (d.flags & D_STATIC) != 0
+                    && self != 0
+                    && w.visible(at, file)
+                    && !w.has_choice(at, self)
+                    && w->place_fits(self, d.parent)
+                    && w->may_go(self, type, w.env)
+                ) {
+                    w.s.choices->push(Choice{ decl: at, base: self, how: HOW_STATIC })
+                }
+                at = d.next
+            }
+        }
+    }
+}
+
 // Whether a protocol that `base` is to conform to has a `.name` for everyone.
 fn (w: mut Program)->protocols_have(base: u32, name: u32) bool {
     let first: u32 = w->begin_choices()
@@ -4491,6 +4528,11 @@ fn (w: mut Program)->protocols_have(base: u32, name: u32) bool {
 }
 
 fn (w: Program).says_self(g: u32) bool {
+    return w.said_self(g) != 0
+}
+
+// The `X` of `extension P where Self == X`, or 0
+fn (w: Program).said_self(g: u32) u32 {
     var at: u32 = g
     for at > NO_GENERICS {
         for r in w.generics[usize(at)].requirements {
@@ -4499,12 +4541,12 @@ fn (w: Program).says_self(g: u32) bool {
                 && w.types.kind(r.a) == Kd.Param
                 && w.decl(w.types.at(r.a).a).kind == Dk.Protocol
             ) {
-                return true
+                return r.b
             }
         }
         at = w.generics[usize(at)].parent
     }
-    return false
+    return 0
 }
 
 // What literals of these kinds are together, if nothing else says it; or 0.
