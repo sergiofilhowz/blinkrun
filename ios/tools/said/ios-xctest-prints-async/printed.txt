@@ -1,0 +1,56 @@
+### PhasesE/testA
+Tests.swift:10: error: -[M.PhasesE testA] : failed: caught error: "Bad()"
+Test Case '-[M.PhasesE testA]' failed
+### PhasesE/testB
+Tests.swift:11: error: -[M.PhasesE testB] : failed: caught error: "a(1)"
+Test Case '-[M.PhasesE testB]' failed
+### PhasesE/testC
+Tests.swift:12: error: -[M.PhasesE testC] : failed: caught error: "said"
+Test Case '-[M.PhasesE testC]' failed
+### PhasesE/testD
+Tests.swift:13: error: -[M.PhasesE testD] : failed: caught error: "Error Domain=d Code=3 "why" UserInfo={NSLocalizedDescription=why}"
+Test Case '-[M.PhasesE testD]' failed
+### PhasesE/testE
+Tests.swift:14: error: -[M.PhasesE testE] : failed: caught error: "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""
+Test Case '-[M.PhasesE testE]' failed
+### PhasesE/testF
+Tests.swift:15: error: -[M.PhasesE testF] : failed: caught error: "Bad()"
+Test Case '-[M.PhasesE testF]' failed
+### PhasesE/testG
+Tests.swift:16: error: -[M.PhasesE testG] : failed: caught error: "a(1)"
+Test Case '-[M.PhasesE testG]' failed
+### PhasesE/testS1
+Tests.swift:8: error: -[M.PhasesE testS1] : failed: caught error: "Bad()"
+<unknown>:0: -[M.PhasesE testS1] : Test skipped: threw error "The operation couldn’t be completed. (M.Bad error 1.)"
+Test Case '-[M.PhasesE testS1]' failed
+### PhasesE/testS2
+Tests.swift:8: error: -[M.PhasesE testS2] : failed: caught error: "a(1)"
+<unknown>:0: -[M.PhasesE testS2] : Test skipped: threw error "words of it"
+Test Case '-[M.PhasesE testS2]' failed
+### PhasesE/testT1
+Tests.swift:9: error: -[M.PhasesE testT1] : failed: caught error: "Bad()"
+Test Case '-[M.PhasesE testT1]' failed
+### PhasesE/testU
+Tests.swift:20: error: -[M.PhasesE testU] : failed: caught error: "Bad()"
+Test Case '-[M.PhasesE testU]' failed
+### PhasesE/testV
+Tests.swift:21: error: -[M.PhasesE testV] : failed: caught error: "a(2)"
+Test Case '-[M.PhasesE testV]' failed
+### PhasesE/testW
+Tests.swift:22: error: -[M.PhasesE testW] : XCTAssertEqual failed: threw error "Bad()"
+Test Case '-[M.PhasesE testW]' failed
+### PhasesE/testX
+Tests.swift:23: error: -[M.PhasesE testX] : XCTAssertNoThrow failed: threw error "a(1)"
+Test Case '-[M.PhasesE testX]' failed
+### PhasesE/testY
+SAID testY end
+Tests.swift:24: error: -[M.PhasesE testY] : Failed due to unwaited expectation 'left'.
+Test Case '-[M.PhasesE testY]' failed
+### PhasesE/testZ
+SAID testZ end
+Tests.swift:25: error: -[M.PhasesE testZ] : failed: caught error: "Bad()"
+Tests.swift:25: error: -[M.PhasesE testZ] : Failed due to unwaited expectation 'left'.
+Test Case '-[M.PhasesE testZ]' failed
+### PhasesE/testZ1
+Tests.swift:0: error: -[M.PhasesE testZ1] : mine
+Test Case '-[M.PhasesE testZ1]' failed

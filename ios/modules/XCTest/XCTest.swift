@@ -45,7 +45,7 @@ public final class XCTAttachment: NSObject, @unchecked Sendable {
     public convenience init(compressedContentsOfDirectory u: URL) { self.init(uniformTypeIdentifier: "public.zip-archive", name: u.lastPathComponent + ".zip", payload: Zip.of(u)) }
     public convenience init(image: UIImage) { self.init(image: image, quality: .original) }
     /// Apple's makes an HEIC of one that may lose something, and says so. Here it is a JPEG, which its file says.
-    public convenience init(image: UIImage, quality: ImageQuality) { self.init(uniformTypeIdentifier: quality == .original ? "public.png" : "public.heic", name: nil, payload: quality == .original ? image.pngData() : image.jpegData(compressionQuality: quality == .medium ? 0.7 : 0.3)) }
+    public convenience init(image: UIImage, quality: ImageQuality) { self.init(uniformTypeIdentifier: quality == .original ? "public.png" : "public.jpeg", name: nil, payload: quality == .original ? image.pngData() : image.jpegData(compressionQuality: quality == .medium ? 0.7 : 0.3)) }
     public convenience init(plistObject o: Any) { self.init(uniformTypeIdentifier: "com.apple.xml-property-list", name: nil, payload: try? PropertyListSerialization.data(fromPropertyList: o, format: .xml, options: 0)) }
     public convenience init(archivableObject o: any NSSecureCoding) { self.init(archivableObject: o, uniformTypeIdentifier: "public.data") }
     public convenience init(archivableObject o: any NSSecureCoding, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: nil, payload: try? NSKeyedArchiver.archivedData(withRootObject: o, requiringSecureCoding: true)) }
@@ -82,24 +82,31 @@ public protocol XCTActivity: NSObjectProtocol { var name: String { get }; func a
 private final class XCActivityRecord: NSObject, XCTActivity {
     let name: String, begun = Date()
     init(_ n: String) { name = n }
-    func add(_ a: XCTAttachment) { a.keep() }
+    func add(_ a: XCTAttachment) { a.tell(); a.keep() }
     override var description: String { "<XCActivityRecord: \(_address(self))> \(begun): \(name)" }
 }
 public final class XCTContext: NSObject {
     /// How deep in others the activity is that goes on
     @MainActor static var depth = 0
+    /// How deep it is then
+    @discardableResult @MainActor public static func _deeper(_ by: Int) -> Int { depth += by; return depth }
     @MainActor public class func runActivity<T>(named n: String, block: (any XCTActivity) throws -> T) rethrows -> T { let r = try _step(n) { try block(XCActivityRecord(n)) }; Going.now?.hear(); return r }
 }
-/// Something that a test does, in a line with the seconds since the test began, as in Xcode's log; what belongs to it is indented.
+/// Something that a test does, in a line with the seconds since the test began, as in Xcode's log; what belongs to it is indented. Of a test that drives
+/// no app, Apple's prints nothing of it: there it is only in the report.
 @MainActor public func _step<T>(_ words: String, _ f: () throws -> T) rethrows -> T {
     _step(words)
     XCTContext.depth += 1
     defer { XCTContext.depth -= 1 }
     return try f()
 }
-@MainActor public func _step(_ words: String) {
-    print(String(format: "    t = %8.2fs ", ProcessInfo.processInfo.systemUptime - (Going.now?.began ?? 0)) + String(repeating: "    ", count: XCTContext.depth) + words)
+/// `flat`: it stands out, however deep in something else it is said.
+@MainActor public func _step(_ words: String, flat: Bool = false) {
+    if !_isDriving { return _TestReport.tell("step", String(repeating: "    ", count: XCTContext.depth) + words) }
+    print(String(format: "    t = %8.2fs ", Going.now.map { ProcessInfo.processInfo.systemUptime - $0.began } ?? 0) + String(repeating: "    ", count: flat ? 0 : XCTContext.depth) + words)
 }
+/// The app is another process, which the test drives: what it does is told step by step.
+let _isDriving = ProcessInfo.processInfo.environment["BLINKRUN_STAGE"] == "asks"
 /// The test that is on
 @MainActor public var _testNow: XCTestCase? { Going.now?.test }
 /// How the phone is lit and held for a test that is run once for each way that its app can be shown: the numbers of
@@ -111,16 +118,23 @@ public struct _Configuration: Sendable {
         let around = ProcessInfo.processInfo.environment
         guard around["BLINKRUN_STAGE"] == "asks", let app = Bundle(path: around["BLINKRUN_BUNDLE"] ?? "") else { return [] }
         let ways = app.object(forInfoDictionaryKey: "UISupportedInterfaceOrientations") as? [String] ?? [], lies = ways.contains { $0.contains("Landscape") }
-        let held = (ways.isEmpty || ways.contains("UIInterfaceOrientationPortrait") ? [1] : []) + (lies ? [3] : [])
-        return held.flatMap { h in [1, 2].map { _Configuration(look: $0, held: h) } }
+        let held = (ways.isEmpty || ways.contains("UIInterfaceOrientationPortrait") ? [1] : []) + (lies ? [4] : [])
+        return [1, 2].flatMap { l in held.map { _Configuration(look: l, held: $0) } }
     }()
     @MainActor public static var now: _Configuration? { Going.now?.test.configuration }
+    public static let ways = [1: "Portrait", 2: "Portrait Upside Down", 3: "Landscape Left", 4: "Landscape Right", 5: "Face Up", 6: "Face Down"]
+    /// The phone is held and lit so before the test begins.
+    @MainActor func tell() {
+        let app = ProcessInfo.processInfo.environment["BLINKRUN_BUNDLE"].flatMap { Bundle(path: $0)?.bundleIdentifier } ?? ""
+        for s in ["Setting device orientation to \(Self.ways[held] ?? "")", "Setting appearance mode to \(look == 2 ? "Dark" : "Light")"] { _step(s) { _step("Wait for \(app) to idle") } }
+    }
 }
 extension XCTAttachment {
+    func tell() { if _isDriving { _step("Added attachment named '\(name ?? "")'", flat: true) } }
     /// Written at once, into the folder of the test in the one that BLINKRUN_ATTACHMENTS names.
     func keep() {
         guard let to = ProcessInfo.processInfo.environment["BLINKRUN_ATTACHMENTS"], let me = Going.now, let payload else { return }
-        let end = uniformTypeIdentifier == "public.heic" && payload.starts(with: [0xFF, 0xD8]) ? "jpg" : UTType(uniformTypeIdentifier)?.preferredFilenameExtension ?? "data"
+        let end = UTType(uniformTypeIdentifier)?.preferredFilenameExtension ?? "data"
         let folder = URL(fileURLWithPath: to).appendingPathComponent(here { (Tests.several ? Tests.module + "." : "") + Tests.name(me.test) }.replacingOccurrences(of: "/", with: "."))
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var called = (name ?? "Attachment").replacingOccurrences(of: "/", with: "-")
@@ -205,7 +219,7 @@ open class XCTestCase: XCTest, XCTActivity, XCTWaiterDelegate {
     var after: [After] = [], open: [XCTestExpectation] = []
     open func addTeardownBlock(_ f: @escaping () async throws -> Void) { after.append(.later(f)) }
     open func addTeardownBlock(_ f: @escaping () throws -> Void) { after.append(.now(f)) }
-    open func add(_ a: XCTAttachment) { a.keep() }
+    open func add(_ a: XCTAttachment) { a.tell(); a.keep() }
 
     // MARK: Waiting
 

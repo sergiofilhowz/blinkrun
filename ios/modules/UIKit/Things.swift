@@ -52,6 +52,8 @@ final class AskedPiece: UIAccessibilityElement {
         if selected { accessibilityTraits.insert(.selected) }
     }
 }
+/// A view that SwiftUI's things are in
+@_spi(Modules) public protocol AskedHost: UIView {}
 @_spi(Modules) public enum Asked {
     /// A test asks, not somebody who hears the screen: what things are in is told too.
     @MainActor public static var isOn = false
@@ -82,6 +84,17 @@ final class AskedPiece: UIAccessibilityElement {
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
     }
+    /// As another process finds it: between a window and what fills it UIKit has two views, and SwiftUI one more.
+    func deepened() -> Thing {
+        for w in kids where w.kind == .window {
+            guard let fills = (w.who as? UIWindow)?.rootViewController?.viewIfLoaded else { continue }
+            w.kids = w.kids.map { k in
+                guard k.who === fills, k.kind == .other else { return k }
+                return (0..<(fills is any AskedHost ? 3 : 2)).reduce(k) { t, _ in let o = Thing(fills); (o.frame, o.kids) = (w.frame, [t]); return o }
+            }
+        }
+        return self
+    }
     /// A row by itself, in its own room
     static func told(of c: UITableViewCell) -> Thing {
         ground = c
@@ -96,8 +109,22 @@ final class AskedPiece: UIAccessibilityElement {
         let t = Thing(UIApplication.shared)
         (t.kind, t.frame, t.label) = (.application, UIScreen.main.bounds, " ")
         t.kids = Board.pane.map { of($0, true) } ?? []
+        // What keeps the camera and the like has its own names for what it asks, and each of its buttons has another one in it.
+        if let name = Board.service {
+            func go(_ t: Thing) {
+                if t.kind == .alert { t.identifier = name + "-alert" }
+                guard t.kind == .button else { return t.kids.forEach(go) }
+                t.identifier = answer(t.label)
+                let inner = Thing(t.who)
+                (inner.kind, inner.identifier, inner.label, inner.frame) = (t.kind, t.identifier, t.label, t.frame)
+                t.kids = [inner]
+            }
+            go(t)
+        }
         return t
     }
+    /// What one of its buttons is found by
+    private static func answer(_ title: String) -> String { Board.service.map { $0 + (title == "Don’t Allow" ? "-deny-button" : "-allow-button") } ?? title }
     private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 || Menus.took($0) } == true }
     /// It, or what is in it where it is nothing by itself.
     private static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
@@ -207,18 +234,19 @@ final class AskedPiece: UIAccessibilityElement {
 
     private var own: UIView? { who as? UIView ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView }
     private var sizes: UITraitCollection { own?.traitCollection ?? UIScreen.main.traitCollection }
-    /// What lies over it and waits for an answer: whose it is, its name, and the answer that only makes it go.
+    /// What lies over it and waits for an answer: whose it is, its name, and the answer that only makes it go, by its identifier where it has one.
     var over: String {
-        if let q = Board.question { return ["board", q.title ?? "", q.leaves?.title ?? ""].joined(separator: "\u{1F}") }
+        func words(_ whose: String, _ q: UIAlertController, _ id: String) -> String { let a = q.leaves, t = a?.title ?? ""; return [whose, id, q.title ?? "", whose == "board" ? Self.answer(t) : t, a?.style == .cancel ? "no" : ""].joined(separator: "\u{1F}") }
+        if let q = Board.question { return words("board", q, Board.service.map { $0 + "-alert" } ?? "") }
         for w in UIWindow.seen.reversed() {
             guard let s = w.subviews.last(where: { ($0 as? Stage)?.way == .question }) as? Stage, let q = s.shown as? UIAlertController, q.preferredStyle == .alert else { continue }
-            return own?.isDescendant(of: s) == true ? "" : ["alert", q.title ?? "", q.leaves?.title ?? ""].joined(separator: "\u{1F}")
+            return own?.isDescendant(of: s) == true ? "" : words("alert", q, q.view.accessibilityIdentifier ?? "")
         }
         return ""
     }
     func write(_ depth: Int, _ out: inout [UInt8], _ all: inout [Thing]) {
         all.append(self)
-        func n(_ v: CGFloat) -> String { "\(Double((v * 1000).rounded() / 1000))" }
+        func n(_ v: CGFloat) -> String { "\(Double(v))" }
         let marks = (isEnabled ? 1 : 0) | (isSelected ? 2 : 0) | (hasFocus ? 4 : 0)
         let words = ["\(depth)", "\(kind.rawValue)", "\(marks)", n(frame.minX), n(frame.minY), n(frame.width), n(frame.height), identifier, label, title, value.map { "s" + $0 } ?? "", placeholder.map { "s" + $0 } ?? "", "\(sizes.horizontalSizeClass.rawValue * 10 + sizes.verticalSizeClass.rawValue)"]
         out += Array(words.joined(separator: "\u{1F}").utf8)

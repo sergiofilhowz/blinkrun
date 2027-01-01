@@ -112,7 +112,7 @@ open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
 @_foreign public enum AVAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized }
 /// A phone without a camera: an app may ask whether it may use it.
 public final class AVCaptureDevice: NSObject, @unchecked Sendable {
-    private static func name(_ t: AVMediaType) -> (String, String, String) { t == .audio ? ("microphone", "Would Like to Access the Microphone", "NSMicrophoneUsageDescription") : ("camera", "Would Like to Access the Camera", "NSCameraUsageDescription") }
+    private static func name(_ t: AVMediaType) -> (String, String, String) { t == .audio ? ("microphone", "Allow “%@” to access your microphone?", "NSMicrophoneUsageDescription") : ("camera", "Allow “%@” to access your camera?", "NSCameraUsageDescription") }
     public class func authorizationStatus(for t: AVMediaType) -> AVAuthorizationStatus { switch _Permissions.status(name(t).0) { case .undetermined: .notDetermined; case .denied: .denied; case .granted: .authorized } }
     public class func requestAccess(for t: AVMediaType, completionHandler f: @escaping @Sendable (Bool) -> Void) { let n = name(t); _Permissions.ask(n.0, n.1, reason: n.2, otherwise: false) { yes in DispatchQueue.global().async { f(yes) } } }
     public class func requestAccess(for t: AVMediaType) async -> Bool { await withCheckedContinuation { c in requestAccess(for: t) { c.resume(returning: $0) } } }
