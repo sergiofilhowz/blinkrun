@@ -43,7 +43,8 @@ test "a catalogue is a table for each language" {
     testing::expect(en.contains("<key>Tab.Nearby</key>"))
     testing::expect(en.contains("Near"))
     testing::expect(en.contains("Line %1$@ to %2$@, %1$@: 100%%"))
-    testing::expect(en.contains("<string>Tap</string>"))
+    testing::expect(en.contains("<string>Press</string>"))
+    testing::expect(!en.contains("<string>Tap</string>"))
     testing::expect(!en.contains("Files"))
     let fr: String = table_at("fr.lproj/Words.strings")
     testing::expect(fr.contains("<string>Simple</string>"))
@@ -72,8 +73,16 @@ test "what a number changes is in a table of rules" {
     testing::expect(en.contains("<string>%2$#@value@</string>"))
     testing::expect(en.contains("<string>%1$@ has %2$lld files</string>"))
     testing::expect(en.contains("<string>%2$#@files@ in %1$#@folders@</string>"))
-    testing::expect(en.contains("<string>%arg folders</string>"))
+    testing::expect(en.contains("<string>%1$lf folders</string>"))
     testing::expect(en.contains("NSStringPluralRuleType"))
+}
+
+test "what each kind of device says is in the rules" {
+    let en: String = table_at("en.lproj/Words.stringsdict")
+    testing::expect(en.contains("<key>NSStringDeviceSpecificRuleType</key>"))
+    testing::expect(en.contains("<string>Tap</string>"))
+    testing::expect(en.contains("<string>Click</string>"))
+    testing::expect(!en.contains("<string>Press</string>"))
 }
 
 test "a key that was written by hand has a name in Swift" {

@@ -43,7 +43,7 @@ extension View {
     public nonisolated func presentationContentInteraction(_ i: PresentationContentInteraction) -> some View { kept("presentationContentInteraction", i) }
     public nonisolated func presentationBackgroundInteraction(_ i: PresentationBackgroundInteraction) -> some View { kept("presentationBackgroundInteraction", i) }
     /// Beside the screen where there is room for it, which a phone hasn't: there it is a sheet.
-    public nonisolated func inspector<V: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> V) -> some View { sheet(isPresented: isPresented, content: content) }
+    public nonisolated func inspector<V: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> V) -> some View { kept("inspected", true).sheet(isPresented: isPresented, content: content) }
     public nonisolated func inspectorColumnWidth(_ w: CGFloat) -> some View { kept("inspectorColumnWidth") }
     public nonisolated func inspectorColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View { kept("inspectorColumnWidth") }
 }
