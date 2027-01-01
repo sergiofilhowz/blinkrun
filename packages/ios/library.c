@@ -1436,6 +1436,12 @@ static const uint8_t modules_SwiftUI_Bridge_swift[] = {
 static const uint8_t modules_SwiftUI_Carrying_swift[] = {
 #embed "../../ios/modules/SwiftUI/Carrying.swift"
 };
+static const uint8_t modules_SwiftUI_Choosing_swift[] = {
+#embed "../../ios/modules/SwiftUI/Choosing.swift"
+};
+static const uint8_t modules_SwiftUI_Columns_swift[] = {
+#embed "../../ios/modules/SwiftUI/Columns.swift"
+};
 static const uint8_t modules_SwiftUI_Controls_swift[] = {
 #embed "../../ios/modules/SwiftUI/Controls.swift"
 };
@@ -2313,6 +2319,8 @@ static const struct {
     {"modules/SwiftUI/Boxes.swift", modules_SwiftUI_Boxes_swift, sizeof modules_SwiftUI_Boxes_swift},
     {"modules/SwiftUI/Bridge.swift", modules_SwiftUI_Bridge_swift, sizeof modules_SwiftUI_Bridge_swift},
     {"modules/SwiftUI/Carrying.swift", modules_SwiftUI_Carrying_swift, sizeof modules_SwiftUI_Carrying_swift},
+    {"modules/SwiftUI/Choosing.swift", modules_SwiftUI_Choosing_swift, sizeof modules_SwiftUI_Choosing_swift},
+    {"modules/SwiftUI/Columns.swift", modules_SwiftUI_Columns_swift, sizeof modules_SwiftUI_Columns_swift},
     {"modules/SwiftUI/Controls.swift", modules_SwiftUI_Controls_swift, sizeof modules_SwiftUI_Controls_swift},
     {"modules/SwiftUI/Doing.swift", modules_SwiftUI_Doing_swift, sizeof modules_SwiftUI_Doing_swift},
     {"modules/SwiftUI/Dragging.swift", modules_SwiftUI_Dragging_swift, sizeof modules_SwiftUI_Dragging_swift},
