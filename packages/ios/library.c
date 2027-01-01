@@ -1508,6 +1508,9 @@ static const uint8_t modules_CoreGraphics_Fax_swift[] = {
 static const uint8_t modules_CoreGraphics_Image_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Image.swift"
 };
+static const uint8_t modules_CoreGraphics_Kinds_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Kinds.swift"
+};
 static const uint8_t modules_CoreGraphics_Layer_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Layer.swift"
 };
@@ -1555,6 +1558,9 @@ static const uint8_t modules_CoreGraphics_PictureFile_swift[] = {
 };
 static const uint8_t modules_CoreGraphics_Pixels_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Pixels.swift"
+};
+static const uint8_t modules_CoreGraphics_PlainWords_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PlainWords.swift"
 };
 static const uint8_t modules_CoreGraphics_Regions_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Regions.swift"
@@ -1837,6 +1843,48 @@ static const uint8_t modules_QuickLook_QuickLook_swift[] = {
 };
 static const uint8_t modules_SafariServices_SafariServices_swift[] = {
 #embed "../../ios/modules/SafariServices/SafariServices.swift"
+};
+static const uint8_t modules_SceneKit_Actions_swift[] = {
+#embed "../../ios/modules/SceneKit/Actions.swift"
+};
+static const uint8_t modules_SceneKit_Brush_swift[] = {
+#embed "../../ios/modules/SceneKit/Brush.swift"
+};
+static const uint8_t modules_SceneKit_Files_swift[] = {
+#embed "../../ios/modules/SceneKit/Files.swift"
+};
+static const uint8_t modules_SceneKit_Geometry_swift[] = {
+#embed "../../ios/modules/SceneKit/Geometry.swift"
+};
+static const uint8_t modules_SceneKit_Materials_swift[] = {
+#embed "../../ios/modules/SceneKit/Materials.swift"
+};
+static const uint8_t modules_SceneKit_Moves_swift[] = {
+#embed "../../ios/modules/SceneKit/Moves.swift"
+};
+static const uint8_t modules_SceneKit_Node_swift[] = {
+#embed "../../ios/modules/SceneKit/Node.swift"
+};
+static const uint8_t modules_SceneKit_Paint_swift[] = {
+#embed "../../ios/modules/SceneKit/Paint.swift"
+};
+static const uint8_t modules_SceneKit_Room_swift[] = {
+#embed "../../ios/modules/SceneKit/Room.swift"
+};
+static const uint8_t modules_SceneKit_Scene_swift[] = {
+#embed "../../ios/modules/SceneKit/Scene.swift"
+};
+static const uint8_t modules_SceneKit_Shapes_swift[] = {
+#embed "../../ios/modules/SceneKit/Shapes.swift"
+};
+static const uint8_t modules_SceneKit_Texture_swift[] = {
+#embed "../../ios/modules/SceneKit/Texture.swift"
+};
+static const uint8_t modules_SceneKit_Vectors_swift[] = {
+#embed "../../ios/modules/SceneKit/Vectors.swift"
+};
+static const uint8_t modules_SceneKit_View_swift[] = {
+#embed "../../ios/modules/SceneKit/View.swift"
 };
 static const uint8_t modules_Security_Keychain_swift[] = {
 #embed "../../ios/modules/Security/Keychain.swift"
@@ -2489,6 +2537,9 @@ static const uint8_t modules_XCUIAutomation_Location_swift[] = {
 static const uint8_t modules__CoreData_SwiftUI_Fetching_swift[] = {
 #embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift"
 };
+static const uint8_t modules__SceneKit_SwiftUI_SceneView_swift[] = {
+#embed "../../ios/modules/_SceneKit_SwiftUI/SceneView.swift"
+};
 static const uint8_t modules__SwiftData_SwiftUI_Query_swift[] = {
 #embed "../../ios/modules/_SwiftData_SwiftUI/Query.swift"
 };
@@ -3003,6 +3054,7 @@ static const struct {
     {"modules/CoreGraphics/DisplayList.swift", modules_CoreGraphics_DisplayList_swift, sizeof modules_CoreGraphics_DisplayList_swift},
     {"modules/CoreGraphics/Fax.swift", modules_CoreGraphics_Fax_swift, sizeof modules_CoreGraphics_Fax_swift},
     {"modules/CoreGraphics/Image.swift", modules_CoreGraphics_Image_swift, sizeof modules_CoreGraphics_Image_swift},
+    {"modules/CoreGraphics/Kinds.swift", modules_CoreGraphics_Kinds_swift, sizeof modules_CoreGraphics_Kinds_swift},
     {"modules/CoreGraphics/Layer.swift", modules_CoreGraphics_Layer_swift, sizeof modules_CoreGraphics_Layer_swift},
     {"modules/CoreGraphics/OldFont.swift", modules_CoreGraphics_OldFont_swift, sizeof modules_CoreGraphics_OldFont_swift},
     {"modules/CoreGraphics/PDFColor.swift", modules_CoreGraphics_PDFColor_swift, sizeof modules_CoreGraphics_PDFColor_swift},
@@ -3019,6 +3071,7 @@ static const struct {
     {"modules/CoreGraphics/Path.swift", modules_CoreGraphics_Path_swift, sizeof modules_CoreGraphics_Path_swift},
     {"modules/CoreGraphics/PictureFile.swift", modules_CoreGraphics_PictureFile_swift, sizeof modules_CoreGraphics_PictureFile_swift},
     {"modules/CoreGraphics/Pixels.swift", modules_CoreGraphics_Pixels_swift, sizeof modules_CoreGraphics_Pixels_swift},
+    {"modules/CoreGraphics/PlainWords.swift", modules_CoreGraphics_PlainWords_swift, sizeof modules_CoreGraphics_PlainWords_swift},
     {"modules/CoreGraphics/Regions.swift", modules_CoreGraphics_Regions_swift, sizeof modules_CoreGraphics_Regions_swift},
     {"modules/CoreGraphics/Shading.swift", modules_CoreGraphics_Shading_swift, sizeof modules_CoreGraphics_Shading_swift},
     {"modules/CoreHaptics/CoreHaptics.swift", modules_CoreHaptics_CoreHaptics_swift, sizeof modules_CoreHaptics_CoreHaptics_swift},
@@ -3113,6 +3166,20 @@ static const struct {
     {"modules/QuartzCore/Movement.swift", modules_QuartzCore_Movement_swift, sizeof modules_QuartzCore_Movement_swift},
     {"modules/QuickLook/QuickLook.swift", modules_QuickLook_QuickLook_swift, sizeof modules_QuickLook_QuickLook_swift},
     {"modules/SafariServices/SafariServices.swift", modules_SafariServices_SafariServices_swift, sizeof modules_SafariServices_SafariServices_swift},
+    {"modules/SceneKit/Actions.swift", modules_SceneKit_Actions_swift, sizeof modules_SceneKit_Actions_swift},
+    {"modules/SceneKit/Brush.swift", modules_SceneKit_Brush_swift, sizeof modules_SceneKit_Brush_swift},
+    {"modules/SceneKit/Files.swift", modules_SceneKit_Files_swift, sizeof modules_SceneKit_Files_swift},
+    {"modules/SceneKit/Geometry.swift", modules_SceneKit_Geometry_swift, sizeof modules_SceneKit_Geometry_swift},
+    {"modules/SceneKit/Materials.swift", modules_SceneKit_Materials_swift, sizeof modules_SceneKit_Materials_swift},
+    {"modules/SceneKit/Moves.swift", modules_SceneKit_Moves_swift, sizeof modules_SceneKit_Moves_swift},
+    {"modules/SceneKit/Node.swift", modules_SceneKit_Node_swift, sizeof modules_SceneKit_Node_swift},
+    {"modules/SceneKit/Paint.swift", modules_SceneKit_Paint_swift, sizeof modules_SceneKit_Paint_swift},
+    {"modules/SceneKit/Room.swift", modules_SceneKit_Room_swift, sizeof modules_SceneKit_Room_swift},
+    {"modules/SceneKit/Scene.swift", modules_SceneKit_Scene_swift, sizeof modules_SceneKit_Scene_swift},
+    {"modules/SceneKit/Shapes.swift", modules_SceneKit_Shapes_swift, sizeof modules_SceneKit_Shapes_swift},
+    {"modules/SceneKit/Texture.swift", modules_SceneKit_Texture_swift, sizeof modules_SceneKit_Texture_swift},
+    {"modules/SceneKit/Vectors.swift", modules_SceneKit_Vectors_swift, sizeof modules_SceneKit_Vectors_swift},
+    {"modules/SceneKit/View.swift", modules_SceneKit_View_swift, sizeof modules_SceneKit_View_swift},
     {"modules/Security/Keychain.swift", modules_Security_Keychain_swift, sizeof modules_Security_Keychain_swift},
     {"modules/Security/Names.swift", modules_Security_Names_swift, sizeof modules_Security_Names_swift},
     {"modules/Security/Security.swift", modules_Security_Security_swift, sizeof modules_Security_Security_swift},
@@ -3330,6 +3397,7 @@ static const struct {
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift},
     {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift},
+    {"modules/_SceneKit_SwiftUI/SceneView.swift", modules__SceneKit_SwiftUI_SceneView_swift, sizeof modules__SceneKit_SwiftUI_SceneView_swift},
     {"modules/_SwiftData_SwiftUI/Query.swift", modules__SwiftData_SwiftUI_Query_swift, sizeof modules__SwiftData_SwiftUI_Query_swift},
     {"modules/simd/Simd.swift", modules_simd_Simd_swift, sizeof modules_simd_Simd_swift},
 };
