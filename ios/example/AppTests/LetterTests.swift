@@ -81,6 +81,13 @@ import XCTest
         // Two Hebrew letters stand nearer than they are wide.
         XCTAssertEqual(wide("דב") - wide("ד") - wide("ב"), -1.328, accuracy: 0.01)
     }
+    /// Fonts for code, those of an app and those with feet have other scripts' letters from fonts of their own, and letters with accents are as wide as without.
+    func testLettersOfOtherScriptsAreAsWideInOtherFonts() {
+        let code = UIFont.monospacedSystemFont(ofSize: 17, weight: .regular), helvetica = UIFont(name: "Helvetica", size: 17)!, georgia = UIFont(name: "Georgia", size: 17)!
+        for (letter, font, width) in [("Ա", code, 12.103), ("ב", code, 10.202), ("ا", code, 10.202), ("ก", code, 10.299), ("Ꭰ", code, 12.335), ("Ա", helvetica, 14.127), ("א", helvetica, 9.571), ("ệ", helvetica, 9.455), ("Ạ", helvetica, 11.339), ("ऄ", helvetica, 12.325), ("Ա", georgia, 14.127), ("ế", georgia, 8.218), ("🄰", UIFont.systemFont(ofSize: 17), 14.983), ("ǅ", UIFont.systemFont(ofSize: 17), 20.652)] as [(String, UIFont, CGFloat)] {
+            XCTAssertEqual(wide(letter, font), width, accuracy: 0.02, letter + " " + font.fontName)
+        }
+    }
     /// Consonants that a sign makes one, vowels that stand around their letter and words of Arabic are as wide as a simulator says, not as their letters are together.
     func testLettersThatAreJoinedAreAsWideAsWhatTheyBecome() {
         let large = UIFont.systemFont(ofSize: 34), bold = UIFont.boldSystemFont(ofSize: 17)

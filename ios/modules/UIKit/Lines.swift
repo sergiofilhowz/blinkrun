@@ -83,11 +83,12 @@ import CoreGraphics
         /// As a paragraph says that isn't the first, in the same room.
         private(set) var listed: CGFloat = 0
         /// The items of lists stand 36 points further in for each list that they are in, whatever their style says, where the newer layout puts
-        /// them, but not the empty line under the last one; the old one knows no lists, nor do labels and words that are drawn.
+        /// them, but not the empty line under the last one; the old one knows no lists, nor do labels.
+        /// Words that are drawn have what their style says too, and no more is told of their width.
         mutating func indent(_ p: NSParagraphStyle?) {
-            guard isNewer, let n = p?.textLists.count, n > 0 else { return }
+            guard !isOlder, !isLabel, let n = p?.textLists.count, n > 0 else { return }
             listed = 36 * CGFloat(n)
-            (first, head) = (listed, listed)
+            (first, head) = (listed + (isNewer ? 0 : first), listed + (isNewer ? 0 : head))
         }
         func of(_ p: NSParagraphStyle?) -> Way {
             var w = Way(p)
@@ -105,7 +106,7 @@ import CoreGraphics
     /// How wide it is with the spaces that lines were broken at.
     public private(set) var wide: CGFloat = 0
     public var whole: CGSize { CGSize(width: max(wide, size.width), height: size.height) }
-    /// How wide it is without what all lines keep free where they begin.
+    /// How wide it is without what all lines keep free where they begin, and without that of lists.
     public private(set) var bare: CGFloat = 0
     /// What stands before the items of lists, by where they begin: 25 points before their words.
     public fileprivate(set) var marks: [Int: String] = [:]
@@ -180,7 +181,7 @@ import CoreGraphics
             let said = way.gaps?(from..<to, CGRect(x: 0, y: top, width: way.width + 2 * way.pad, height: h))
             let over = fresh && (from > 0 || said?.before != nil) ? said?.before ?? way.before : 0
             if !way.pages.isEmpty, lines.count > turned, case let p = way.pages[page], top + over + h > p.height + 0.001 || p.lines > 0 && page + 1 < way.pages.count && lines.count - turned >= p.lines { refused = (from, fresh); return }
-            (wide, free, bare) = (max(wide, min(way.width, indent + own)), min(free, indent), max(bare, min(way.width, indent + own)))
+            (wide, free, bare) = (max(wide, min(way.width, indent + own)), min(free, max(0, indent - way.listed)), max(bare, min(way.width, indent + own) - way.listed))
             top += over
             // What somebody puts under a line is a part of it, under the last one too.
             if let more = said?.line { h += more; below += more }
@@ -639,7 +640,7 @@ extension NSAttributedString {
         if way.isLabel || way.usualHyphens > 0 { way = way.of(styles.first?.style) } else { way.indent(styles.first?.style) }
         if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) { return tabled(width, atMost, usual, hidden, way, Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft }), more) }
         var all = TextLines(units, runs, way, hidden: hidden, styles: styles.count < 2 ? [] : styles.map { ($0.end, way.of($0.style)) })
-        if way.isNewer, styles.contains(where: { $0.style?.textLists.isEmpty == false }) { all.marks = Self.marks(units, styles) }
+        if !way.isOlder, !way.isLabel, styles.contains(where: { $0.style?.textLists.isEmpty == false }) { all.marks = Self.marks(units, styles) }
         return all
     }
     /// Tables are laid out cell by cell, each one as a text of its own.

@@ -414,6 +414,21 @@ import XCTest
         // "Tw" is as wide as both letters are, where somebody says that nothing moves them.
         XCTAssertEqual(x(5), 47.333, accuracy: 0.01)
         XCTAssertEqual(x(8), 4, accuracy: 0.01)
+        // Words that are drawn stand further in too, but are no wider for it: they break where less room is left.
+        XCTAssertEqual(t.boundingRect(with: CGSize(width: 190, height: 1000), options: .usesLineFragmentOrigin, context: nil).width, 21.996, accuracy: 0.01)
+        let long = NSAttributedString(string: "First of the items in this list", attributes: [.font: UIFont.systemFont(ofSize: 17), .paragraphStyle: p])
+        XCTAssertEqual(long.boundingRect(with: CGSize(width: 200, height: 1000), options: .usesLineFragmentOrigin, context: nil).width, 149.5, accuracy: 0.01)
+        XCTAssertEqual(long.size().width, 203.16, accuracy: 0.01)
+    }
+    @MainActor func testAFieldWithNothingInItHasRoomForALine() {
+        let f = UITextField()
+        for (size, empty, one) in [(8, 22, 11.333), (12, 22, 16), (40, 48, 49.667)] as [(CGFloat, CGFloat, CGFloat)] {
+            f.font = .systemFont(ofSize: size)
+            f.text = ""
+            XCTAssertEqual(f.intrinsicContentSize.height, empty, accuracy: 0.01)
+            f.text = " "
+            XCTAssertEqual(f.intrinsicContentSize.height, one, accuracy: 0.01)
+        }
     }
     /// Marks of direction and the like take no room, and nothing is drawn for them, whatever a font has there.
     func testMarksWithoutWidthAreNotSeen() {

@@ -55,7 +55,7 @@ extension CTFont: SizedFont {
             return one
         }
     }
-    func has(_ c: UInt32) -> Bool { file.map { $0.glyphs[c] != nil } ?? face.map { c < 0x20 || $0.advance(c) != nil } ?? true }
+    func has(_ c: UInt32) -> Bool { file.map { $0.glyphs[c] != nil } ?? face.map { f in c < 0x20 || f.advance(c) != nil || Self.plain(c).map { f.advance($0) != nil } == true } ?? true }
     private func makeFallback() -> CTFont {
         let f = CTFont(.system(weight, mono: isWide), size: size)
         (f.isForeign, f.hasSerifs) = (true, face?.hasSerifs == true)
