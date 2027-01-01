@@ -75,7 +75,7 @@ struct Plate {
     /// A switch that is a button: with a ground while it is on.
     static func held(_ e: EnvironmentValues, on: Bool, down: Bool) -> Plate {
         var p = bordered(e, nil, prominent: false, down: down)
-        p.ground = !on ? nil : e.isEnabled || e.colorScheme == .light ? AnyShapeStyle(e.tinted.opacity(0.18)) : EnvironmentValues.system(.secondarySystemFill)
+        p.ground = on ? AnyShapeStyle(e.tinted.opacity(0.18)) : nil
         p.ink = e.isEnabled ? e.tinted : EnvironmentValues.system(.tertiaryLabel)
         return p
     }
@@ -98,7 +98,7 @@ struct Wording<V: View>: Made { let own: V; func made(_ n: Node) -> some View { 
 /// Of a screen with nothing on it: the picture stands over the name.
 struct EmptyLabelStyle: LabelStyle {
     func makeBody(configuration c: Configuration) -> some View {
-        VStack(spacing: 19) { c.icon.font(.system(size: 40)).foregroundStyle(EnvironmentValues.system(.secondaryLabel)); c.title.font(.title3.bold()) }
+        VStack(spacing: 19) { c.icon.font(.system(size: 40)).foregroundStyle(EnvironmentValues.system(.secondaryLabel)); c.title.font(.title3.weight(.bold)) }
     }
 }
 /// The look of a switch that is a button.
@@ -174,7 +174,8 @@ final class OnlyNode<S: Hashable, C: View>: OneNode {
 }
 /// Parts as wide as each other, from whole points to whole points.
 struct EvenRow: Layout {
-    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * ((subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0).rounded(.up) + 11), height: 31) }
+    var high: CGFloat = 31
+    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * ((subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0).rounded(.up) + 11), height: high) }
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
     }
@@ -183,21 +184,21 @@ struct EvenRow: Layout {
 struct Segments<S: Hashable, C: View>: View {
     let selection: Binding<S>, tags: [S], content: C
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
     var body: some View {
-        let now = tags.firstIndex(of: selection.wrappedValue)
-        EvenRow().callAsFunction {
+        let now = tags.firstIndex(of: selection.wrappedValue), high: CGFloat = size == .large || size == .extraLarge ? 48 : 31
+        EvenRow(high: high).callAsFunction {
             ForEach(tags.indices, id: \.self) { i in
                 Button { selection.wrappedValue = tags[i] } label: { Only(tag: tags[i], content: content).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
                     .buttonStyle(QuietButtonStyle())
-                    .font(.system(size: 13, weight: i == now ? .medium : .regular))
-                    .foregroundStyle(Color.primary)
+                    .transformEnvironment(\.self) { $0[told: "inSegment"] = [i == now] }
                     .accessibilityAddTraits(i == now ? .isSelected : [])
                     .kept("segment")
             }
         }
         .background {
             Sketch(mirrors: true) { r, e, pen in
-                let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: 32))
+                let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: high + 1))
                 Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count) }, e.traits)
             }
         }
@@ -228,5 +229,9 @@ extension LabeledContent where Label == Text {
 extension LabeledContent where Label == Text, Content == Text {
     public nonisolated init<S: StringProtocol>(_ k: LocalizedStringKey, value: S) { self.init(content: { Text(value) }) { Text(k) } }
     @_disfavoredOverload public nonisolated init<A: StringProtocol, B: StringProtocol>(_ s: A, value: B) { self.init(content: { Text(value) }) { Text(s) } }
+}
+extension EnvironmentValues {
+    /// A segment has words or a picture, which look as the system has them whatever they say of themselves.
+    var segmentFont: UIFont? { let on: Bool? = told("inSegment"); return on.map { .systemFont(ofSize: 13, weight: $0 ? .medium : .regular) } }
 }
 extension LabeledContent: Made { func made(_ n: Node) -> some View { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") } }

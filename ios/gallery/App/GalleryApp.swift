@@ -97,6 +97,7 @@ struct GalleryApp: App {
         ("dragslist", { AnyView(DragsScreen(kind: 2)) }),
         ("dragsnested", { AnyView(DragsScreen(kind: 3)) }),
         ("dragsfields", { AnyView(DragsScreen(kind: 4)) }),
+        ("dragswords", { AnyView(DragsScreen(kind: 5)) }),
         ("swipeplain", { AnyView(SwipeAwayScreen(kind: 1)) }),
         ("slides", { AnyView(SlidesScreen(kind: 0)) }),
         ("cards", { AnyView(SlidesScreen(kind: 1)) }),

@@ -100,6 +100,35 @@ import XCTest
         XCTAssertEqual(size(hollow + some, 2), size(some, 2))
     }
 
+    /// As Apple's simulator does it: nobody has to tell a text again how it looks.
+    func testWhatIsWrittenLooksAsWhatItComesAfter() {
+        let t = UITextView()
+        func inks() -> [String] {
+            var out: [String] = []
+            t.textStorage.enumerateAttributes(in: NSRange(location: 0, length: t.textStorage.length)) { a, r, _ in
+                out.append("\(r.length) \((a[.font] as? UIFont)?.pointSize ?? 0) " + (a[.foregroundColor] as? UIColor == .label ? "label" : a[.foregroundColor] as? UIColor == .blue ? "blue" : "-"))
+            }
+            return out
+        }
+        t.insertText("ab")
+        XCTAssertEqual(inks(), ["2 0.0 label"])
+        t.font = .systemFont(ofSize: 17)
+        t.text = "one two"
+        t.selectedRange = NSRange(location: 3, length: 0)
+        t.insertText(" x")
+        XCTAssertEqual(inks(), ["9 17.0 label"])
+        let a = NSMutableAttributedString(string: "one two", attributes: [.font: UIFont.systemFont(ofSize: 20)])
+        a.addAttribute(.foregroundColor, value: UIColor.blue, range: NSRange(location: 4, length: 3))
+        t.attributedText = a
+        t.insertText("!")
+        t.selectedRange = NSRange(location: 2, length: 0)
+        t.insertText("z")
+        XCTAssertEqual(inks(), ["5 20.0 -", "4 20.0 blue"])
+        t.typingAttributes = [.font: UIFont.systemFont(ofSize: 30)]
+        t.insertText("q")
+        XCTAssertEqual(inks(), ["3 20.0 -", "1 30.0 -", "2 20.0 -", "4 20.0 blue"])
+    }
+
     /// As Apple's simulator lays them out: a space at the end of a row takes a letter at least, a row with none goes on under the shape.
     func testTextGoesAroundShapes() {
         func rows(_ shape: UIBezierPath) -> [String] {

@@ -40,13 +40,16 @@ import CoreGraphics
     open func viewWillLayoutSubviews() {}
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
-    open func viewWillTransition(to: CGSize, with: any UIViewControllerTransitionCoordinator) {}
+    /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
+    open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
+    open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
     open func updateViewConstraints() { view.updateConstraints() }
     /// What its view keeps free at the sides at least, unless it says that it doesn't want that.
     open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let w = viewIfLoaded?.bounds.width ?? 0, n: CGFloat = w >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
     open var viewRespectsSystemMinimumLayoutMargins = true { didSet { viewIfLoaded?.layoutMarginsDidChange() } }
     open func didReceiveMemoryWarning() {}
     private(set) var seen = false
+    var watches: [TraitWatch] = []
     /// Tells its children before it is told itself, but for the first time that it comes, unless it does so then too.
     var tellsFirst: Bool { false }
     var tellsFirstAtOnce: Bool { false }
@@ -121,7 +124,7 @@ import CoreGraphics
     private var passage = Passage.stands
     /// What was asked for while it came or went, which has to wait until it has.
     private var then: [() -> Void] = []
-    private var over: UIViewController?
+    private(set) var over: UIViewController?
     private weak var from: UIViewController?
     /// The one that is over this one, or over one that this is in.
     private var scrolled: [(edge: NSDirectionalRectEdge, view: () -> UIScrollView?)] = []
@@ -167,6 +170,10 @@ import CoreGraphics
         let window = view.window, moves = animated && UIView.areAnimationsEnabled && window?.isHidden == false
         c.loadViewIfNeeded()
         var swing: Swing?
+        // It may ask for the phone to be held another way.
+        if c.hides, window?.windowScene != nil { Turning.settle() }
+        // What a whole screen hides has the focus no more, and doesn't get it back.
+        if c.hides { _ = window?.first?.resignFirstResponder() } else { c.hadFocus = window?.first }
         // What fills the screen leaves nothing to be seen of this one.
         let left = c.hides ? parts(moves) : {}
         let there = c.coming(moves) {
@@ -197,6 +204,7 @@ import CoreGraphics
         let all = Array(sequence(first: c) { $0.over })
         if let busy = all.first(where: { $0.passage != .stands }) { return busy.then.append { self.sends(c, animated, completion) } }
         all.forEach { $0.passage = .goes }
+        c.givesFocusBack(from: all)
         Frame.after(0) { self.leave(all, animated, completion) }
     }
     private func leave(_ all: [UIViewController], _ animated: Bool, _ completion: (() -> Void)?) {
@@ -211,6 +219,7 @@ import CoreGraphics
             away.last!()
             over = nil
             for c in all { (c.passage, c.from, c.over) = (.stands, nil, nil) }
+            if all[0].hides, view.window?.windowScene != nil { Turning.settle() }
             completion?()
             all.forEach { $0.passed() }
         }
@@ -218,6 +227,17 @@ import CoreGraphics
             let out = { c.isAway(); c.viewIfLoaded?.removeFromSuperview(); gone() }
             if let stage = c.stage { stage.leaves(now: !moves, out) } else if moves, c.isViewLoaded { let s = Swing.sheet; c.cover(s, goes: true); s.after(out) } else { out() }
         }
+    }
+    /// Who had the focus before it was presented, or had it in its view when that went from a stack: it gets it again after this.
+    private weak var hadFocus: UIResponder?
+    func givesFocusBack(from all: [UIViewController] = []) {
+        if let one = hadFocus { hadFocus = nil; _ = one.becomeFirstResponder() }
+        else if let f = viewIfLoaded?.window?.first as? UIView, all.contains(where: { $0.viewIfLoaded.map(f.isDescendant(of:)) == true }) { _ = f.resignFirstResponder() }
+    }
+    func leavesItsPlace() {
+        guard let v = viewIfLoaded else { return }
+        if let f = v.window?.first as? UIView, f.isDescendant(of: v) { hadFocus = f }
+        v.removeFromSuperview()
     }
     /// One that fills the screen comes from below, or as it says it does.
     private func cover(_ s: Swing, goes: Bool) {
@@ -253,7 +273,8 @@ import CoreGraphics
     open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
     open var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
     open var shouldAutorotate: Bool { true }
-    open func setNeedsUpdateOfSupportedInterfaceOrientations() {}
+    open func setNeedsUpdateOfSupportedInterfaceOrientations() { if seen { Turning.settle() } }
+    public class func attemptRotationToDeviceOrientation() { Turning.settle() }
     open var prefersStatusBarHidden: Bool { false }
     open var preferredStatusBarStyle: UIStatusBarStyle { .default }
     open func setNeedsStatusBarAppearanceUpdate() {}
@@ -277,7 +298,6 @@ import CoreGraphics
     open var traitCollection: UITraitCollection { givenTraits ?? made?.superview?.traitCollection ?? parent?.traitCollection ?? UIScreen.main.traitCollection }
     open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
 }
-@MainActor @preconcurrency public protocol UIViewControllerTransitionCoordinator: NSObjectProtocol {}
 @MainActor @preconcurrency public protocol UIViewControllerTransitioningDelegate: NSObjectProtocol {}
 @MainActor @preconcurrency open class UINavigationItem: NSObject {
     @_foreign public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }
@@ -372,7 +392,10 @@ extension UIAdaptivePresentationControllerDelegate {
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {}
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
-@MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController { open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
+@MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController {
+    /// Where what it comes from is now, if that is known better than the rectangle it was given
+    @_spi(Modules) public var follows: (() -> CGRect)?
+    open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
 @MainActor @preconcurrency public protocol UISheetPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {
     func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ c: UISheetPresentationController)
 }

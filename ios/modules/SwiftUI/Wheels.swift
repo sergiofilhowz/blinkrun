@@ -65,7 +65,7 @@ struct Turning<Selection: Hashable>: UIViewRepresentable {
         func pickerView(_ v: UIPickerView, didSelectRow r: Int, inComponent: Int) { if tags.indices.contains(r) { picked?(tags[r]) } }
     }
     func makeCoordinator() -> Link { Link() }
-    func makeUIView(context: Context) -> UIPickerView { let v = UIPickerView(); v.band = 32; (v.dataSource, v.delegate) = (context.coordinator, context.coordinator); v.draws = { [rows] list, r, _, room, _, scale in if let b = rows.boxes[r]?() { let f = b.frame; list.save(); list.transform(CGAffineTransform(translationX: room.midX - f.midX, y: room.midY - f.midY)); b.write(Pen(list: list, scale: scale)); list.restore() } }; return v }
+    func makeUIView(context: Context) -> UIPickerView { let v = UIPickerView(); (v.band, v.isOne) = (32, true); (v.dataSource, v.delegate) = (context.coordinator, context.coordinator); v.draws = { [rows] list, r, _, room, _, scale in if let b = rows.boxes[r]?() { let f = b.frame; list.save(); list.transform(CGAffineTransform(translationX: room.midX - f.midX, y: room.midY - f.midY)); b.write(Pen(list: list, scale: scale)); list.restore() } }; return v }
     func updateUIView(_ v: UIPickerView, context: Context) {
         let link = context.coordinator
         link.picked = { [selection] in selection.wrappedValue = $0 }
@@ -73,7 +73,7 @@ struct Turning<Selection: Hashable>: UIViewRepresentable {
         if link.tags != tags { link.tags = tags; v.reloadAllComponents() }
         if let r = tags.firstIndex(of: selection.wrappedValue), r != v.selectedRow(inComponent: 0) { v.selectRow(r, inComponent: 0, animated: v.window != nil) }
     }
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPickerView, context: Context) -> CGSize? { CGSize(width: proposal.width ?? 320, height: 216) }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPickerView, context: Context) -> CGSize? { CGSize(width: proposal.width ?? 320, height: min(216, max(0, proposal.height ?? 216))) }
 }
 
 /// What the views of a picker are for.

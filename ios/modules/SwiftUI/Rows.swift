@@ -19,12 +19,37 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     private(set) lazy var carry = Carry(self)
     /// The row that a finger carries to somewhere else.
     var given: ObjectIdentifier?
-    private(set) var rows: [RowBox] = [], edits = false
+    private(set) var rows: [RowBox] = [] { didSet { (byNode, byBox) = (nil, nil) } }
+    private(set) var edits = false
+    private var byNode: [ObjectIdentifier: RowBox]?, byBox: [ObjectIdentifier: RowBox]?
+    /// The row of a view that isn't made yet
+    func row(late b: LateBox) -> RowBox? {
+        if byBox == nil {
+            var all: [ObjectIdentifier: RowBox] = [:]
+            for r in rows { if let l = sequence(first: r.of, next: { ($0 as? Around)?.own }).first(where: { $0 is LateBox }) { all[ObjectIdentifier(l)] = r } }
+            byBox = all
+        }
+        return byBox![ObjectIdentifier(b)]
+    }
+    /// The row that a view is in: as long as any of that shows, all in it is there.
+    func row(of n: Node) -> RowBox? {
+        if byNode == nil { byNode = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }) }
+        if let r = byNode![ObjectIdentifier(n)] { return r }
+        for up in n.ups() { if up === self { return nil }; if let r = byNode![ObjectIdentifier(up)] { return r } }
+        return nil
+    }
     /// How much of the signs of an edited list shows.
     var signs = Chase(0)
     var lazyBox: Box? { boxes.first?.inside.first }
     var sleepers: (at: Int, all: [any Sleeper])?
     var lazyAxis: Axis { .vertical }
+    /// What the screen keeps free at the sides of rows that go from edge to edge: it is in them, and not beside them.
+    private(set) var keeps = EdgeInsets()
+    override func keeps(_ left: CGFloat, _ right: CGFloat) -> Bool {
+        let turned = env.layoutDirection == .rightToLeft
+        keeps = look == .cards ? EdgeInsets() : EdgeInsets(top: 0, leading: turned ? right : left, bottom: 0, trailing: turned ? left : right)
+        return look != .cards
+    }
     /// Right after a title its first section needs no room over it.
     private var look = ListKind.cards, tight = false
     /// What the rows lie on. Without rows the list is as white as the screen.
@@ -45,7 +70,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     }
     override func again() {
         var now = false
-        Reading.by(self) { now = env.editMode?.wrappedValue.isEditing == true }
+        reading { now = env.editMode?.wrappedValue.isEditing == true }
         guard now != edits else { return }
         edits = now
         signs.go(now ? 1 : 0)
@@ -63,9 +88,10 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         }
         let kind = look, gap: CGFloat? = env.told("listRowSpacing"), x = kind.side + kind.inset
         var out: [Box] = [], before: RowBox?
-        rows = []
+        var rows: [RowBox] = []
+        defer { self.rows = rows }
         for (n, part) in parts.enumerated() {
-            for h in part.header { out.append(HeadBox(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, gap: kind == .plain ? 22 : 0, self)) }
+            for h in part.header { out.append(HeadBox(RowRoom(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, gap: kind == .plain ? 22 : 0, self)) }
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, self)
                 rows.append(row)
@@ -75,18 +101,29 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? 17.5 : 0
                 out.append(over + under + kind.side > 0 ? Padded(EdgeInsets(top: over, leading: kind.side, bottom: under, trailing: kind.side), row, self) : row)
             }
-            for f in part.footer { out.append(HeadBox(Padded(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: kind.side, self)) }
+            for f in part.footer { out.append(HeadBox(RowRoom(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: kind.side, self)) }
         }
         lay(out.isEmpty)
         return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, self)
     }
 }
 
+/// Room around what is in a list, and more of it where rows that go from edge to edge lie beside what the screen keeps free.
+final class RowRoom: Padded {
+    override var by: EdgeInsets {
+        guard let e = (node as? ListNode)?.keeps, e.leading + e.trailing > 0 else { return given }
+        return EdgeInsets(top: given.top, leading: given.leading + e.leading, bottom: given.bottom, trailing: given.trailing + e.trailing)
+    }
+}
 /// A row: no shorter than a finger needs, with its ground and the line under it.
 final class RowBox: Around {
     let kind: ListKind, first: Bool, last: Bool, foot: Bool
     weak var next: RowBox?
-    private let insets: EdgeInsets
+    private let own_: EdgeInsets
+    private var insets: EdgeInsets {
+        guard let e = list?.keeps, e.leading + e.trailing > 0 else { return own_ }
+        return EdgeInsets(top: own_.top, leading: own_.leading + e.leading, bottom: own_.bottom, trailing: own_.trailing + e.trailing)
+    }
     /// What `listRowBackground` gave.
     private var under: [Box]?
     /// The edges without a line.
@@ -94,7 +131,7 @@ final class RowBox: Around {
     /// What a finger can do to it, and which of the rows it is, however often its box is made.
     private(set) var deeds = Deeds()
     let key: ObjectIdentifier
-    private let of: Box
+    fileprivate let of: Box
     private var list: ListNode? { node as? ListNode }
     /// The sign that takes it away, and the handle.
     private let deletes: Bool, moves: Bool
@@ -109,7 +146,7 @@ final class RowBox: Around {
             }
             if under == nil, let l = one as? Layered, (l.node as? any Told)?.toldName == "listRowBackground" { under = l.other }
         }
-        insets = own
+        own_ = own
         of = b
         // What a `ForEach` made for it, or the view itself: as far up as there is nothing but this row.
         var from = sequence(first: b, next: { ($0 as? Around)?.own }).reversed().first?.node
@@ -119,7 +156,7 @@ final class RowBox: Around {
         (deletes, moves) = (edits && deeds.deletes, edits && deeds.moves)
         if deletes { own.leading += 40 }
         if moves { own.trailing += 37 }
-        super.init(Flexible(.init(most: .infinity), .init(least: n.env.defaultMinListRowHeight), .leading, Padded(own, b, n), n), n)
+        super.init(Flexible(.init(most: .infinity), .init(least: n.env.defaultMinListRowHeight), .leading, RowRoom(own, b, n), n), n)
     }
     /// It stands on whole px, and so does what is in it.
     override func place(_ g: Ground) {
@@ -204,7 +241,7 @@ final class RowBox: Around {
         // The line goes with what is next to it too.
         let open = next.map { n in n.isDown || self.list?.sides.side(of: n) != nil } ?? false
         if lined, !isDown, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
-            if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16), r.maxY - 1) }
+            if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16 + (self.list?.keeps.trailing ?? 0)), r.maxY - 1) }
             else if kind == .whole { line(foot ? text : r.minX, r.maxX, r.maxY - 1) }
         }
         if round { list.restore() }

@@ -58,7 +58,8 @@ pub fn (m: mut Maker)->expr(node: u32) Val {
     let x: Names = m.names_of(node)
     let type: u32 = m->type_of_node(node)
     var v: Val = Val.nothing(type)
-    if x.chain != 0 {
+    // A key path goes along its chain when it is read.
+    if x.chain != 0 && m.w.node(node).kind != lang::Nk.KeyPath {
         v = m->chained(node, x, type)
     } else {
         v = m->step(node, x, type)

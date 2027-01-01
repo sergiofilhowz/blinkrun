@@ -416,6 +416,14 @@ fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
     if w.has_attribute(n.b, W_GLOBAL_ACTOR) && n.a != W_BIG_MAIN_ACTOR {
         w.actors->add(n.a)
     }
+    if (
+        n.b != 0
+        && n.kind != Nk.Class
+        && n.kind != Nk.Enum
+        && w.has_attribute(n.b, W_BIG_OBSERVABLE)
+    ) {
+        w->problem(node, "`@Observable` is for a class")
+    }
     w.decls[usize(id)].info = u32(w.nominals.len())
     w.nominals->push(empty_nominal(id))
     if n.kind != Nk.Protocol {
@@ -520,6 +528,7 @@ fn (w: Program).accessor_flags(list: u32) u32 {
 
 // A declaration for each name of `var a = 1, (b, c) = d`.
 fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) {
+    w->check_vars(node, w.is_observable(w.subject(parent)))
     let n: Node = w.node(node)
     for i in 0..<w.p.tree.count(n.a) {
         let bind: u32 = w.p.tree.item(n.a, i)
@@ -533,8 +542,18 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
         if w.decl(parent).kind == Dk.Protocol {
             flags |= D_REQUIREMENT
         }
-        if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
+        if n.b != 0 && w.is_entry(n.b, parent) {
+            if w->can_be_entry(n, bind, w.subject(parent)) {
+                w.entries->push(u32(w.decls.len()))
+            }
+            // Its key has the value, and who watches it isn't told: Apple's doesn't either.
+            flags = (flags & ~(D_LET | D_OBSERVED)) | D_COMPUTED | D_SETTABLE
+        } else if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
             flags |= D_WRAPPED
+            if parent == 0 {
+                let why = "a property wrapper is for a variable of a type or of a function"
+                w->problem(w.wrapper_of(n.b), "${why}, not for one of a file")
+            }
             if i == 1 {
                 w->problem(bind, "a property wrapper is for one variable, not for several")
             }
@@ -552,6 +571,102 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
         }
         w->declare_pattern(b.a, bind, n.b, parent, file, flags)
     }
+}
+
+// What can't be said of several variables at once.
+pub fn (w: mut Program)->check_vars(node: u32, observable: bool) {
+    let n: Node = w.node(node)
+    let count: usize = w.p.tree.count(n.a)
+    let first: Node = w.node(w.p.tree.item(n.a, 0))
+    var pattern: Node = w.node(first.a)
+    if pattern.kind == Nk.PatternTyped {
+        pattern = w.node(pattern.a)
+    }
+    let named: bool = pattern.kind == Nk.PatternName
+    if count == 1 && named && !observable {
+        return
+    }
+    let mods: u32 = n.b
+    let lazy: bool = mods != 0 && (w.node(mods).a & MOD_LAZY) != 0
+    let fixed: bool = mods != 0 && (w.node(mods).a & (MOD_STATIC | MOD_CLASS)) != 0
+    let ignored: bool = mods != 0 && w.has_attribute(mods, W_BIG_OBSERVATION_IGNORED)
+    var kept = true
+    for i in 0..<count {
+        if w.node(w.p.tree.item(n.a, i)).c != 0 {
+            kept = false
+        }
+    }
+    var wrong = ""
+    if !kept && (count > 1 || !named) {
+        wrong = "a variable with a getter, a setter or an observer is declared by itself"
+    } else if lazy && (count > 1 || !named) {
+        wrong = "a `lazy` variable is declared by itself"
+    } else if observable && n.c == 0 && !fixed && (count > 1 || (!named && ignored)) {
+        wrong = "each variable of an `@Observable` class is declared by itself"
+    } else if observable && lazy && !ignored {
+        wrong = "a `lazy` variable of an `@Observable` class is `@ObservationIgnored`"
+    }
+    if wrong != "" {
+        w->problem(node, wrong)
+    }
+}
+
+// Whether `@Entry` stands at a variable in an extension of a type of SwiftUI's that has keys.
+fn (w: Program).is_entry(mods: u32, parent: u32) bool {
+    return (
+        w.decl(parent).kind == Dk.Extension
+        && w.has_attribute(mods, W_BIG_ENTRY)
+        && w.has_entries(w.subject(parent))
+    )
+}
+
+fn (w: Program).has_entries(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    match d.name {
+        W_BIG_ENVIRONMENT_VALUES,
+        W_BIG_TRANSACTION,
+        W_BIG_CONTAINER_VALUES,
+        W_BIG_FOCUSED_VALUES => {
+            return d.parent == 0 && w.modules[usize(w.module_of(decl))].name == W_BIG_SWIFT_UI
+        }
+        _ => return false
+    }
+}
+
+// Says what is wrong with an `@Entry`, if anything is.
+fn (w: mut Program)->can_be_entry(n: Node, bind: u32, subject: u32) bool {
+    let b: Node = w.node(bind)
+    var pattern: Node = w.node(b.a)
+    var type = Nk.Missing
+    if pattern.kind == Nk.PatternTyped {
+        type = w.node(pattern.b).kind
+        pattern = w.node(pattern.a)
+    }
+    let may_be_nil: bool = type == Nk.TypeOptional || type == Nk.TypeForced
+    let focused: bool = w.decl(subject).name == W_BIG_FOCUSED_VALUES
+    var wrong = ""
+    if n.c != 0 {
+        wrong = "`@Entry` is for a `var`"
+    } else if w.p.tree.count(n.a) != 1 || pattern.kind != Nk.PatternName {
+        wrong = "`@Entry` is for one variable that has a name"
+    } else if (w.node(n.b).a & (MOD_STATIC | MOD_CLASS)) != 0 {
+        wrong = "`@Entry` isn't for what is `static`"
+    } else if (w.accessor_flags(b.c) & D_COMPUTED) != 0 {
+        wrong = "`@Entry` is for a variable that is kept, not for one that is worked out"
+    } else if focused && type == Nk.Missing {
+        wrong = "an `@Entry` of `FocusedValues` says its type"
+    } else if focused && !may_be_nil {
+        wrong = "the type of an `@Entry` of `FocusedValues` ends in `?`"
+    } else if focused && b.b != 0 && w.node(b.b).kind != Nk.NilLiteral {
+        wrong = "what an `@Entry` of `FocusedValues` has at first is `nil`"
+    } else if b.b == 0 && !may_be_nil {
+        wrong = "an `@Entry` says what it has at first"
+    }
+    if wrong != "" {
+        w->problem(bind, wrong)
+        return false
+    }
+    return true
 }
 
 // `@Observable class`
@@ -591,33 +706,35 @@ fn (w: Program).wraps(attribute: u32) bool {
         W_BIG_MAIN_ACTOR, W_BIG_SENDABLE, W_BIG_OBSERVATION_IGNORED, W_BIG_OBSERVATION_TRACKED => {
             return false
         }
-        _ => return !w.builders.contains(name)
+        _ => return !w.no_wrappers.contains(name)
     }
 }
 
-// Notes the names of the result builders in a file, before any of the module's is read:
-// `@Make let x` says nothing of whether `Make` is one, or wraps `x`.
-pub fn (w: mut Program)->note_builders(text: String) {
-    if !text.contains("@resultBuilder") {
-        return
-    }
-    var first = true
-    for part in text.split("@resultBuilder") {
-        if first {
-            first = false
+// Notes the names of the result builders and the global actors in a file, before any of the
+// module's is read: `@Make let x` says nothing of whether `Make` is one of these, or wraps `x`.
+pub fn (w: mut Program)->note_attributes(text: String) {
+    for mark in ["@resultBuilder", "@globalActor"] {
+        if !text.contains(mark) {
             continue
         }
-        // The first word with a capital, past `public` and `struct` and other attributes
-        var i: usize = 1
-        for i < part.len() && !(part[i] >= 'A' && part[i] <= 'Z' && is_space(part[i - 1])) {
-            i += 1
-        }
-        var end: usize = i
-        for end < part.len() && is_name_byte(part[end]) {
-            end += 1
-        }
-        if end > i {
-            w.builders->add(w.p.atoms->intern(part.bytes()[i..<end]))
+        var first = true
+        for part in text.split(mark) {
+            if first {
+                first = false
+                continue
+            }
+            // The first word with a capital, past `public` and `struct` and other attributes
+            var i: usize = 1
+            for i < part.len() && !(part[i] >= 'A' && part[i] <= 'Z' && is_space(part[i - 1])) {
+                i += 1
+            }
+            var end: usize = i
+            for end < part.len() && is_name_byte(part[end]) {
+                end += 1
+            }
+            if end > i {
+                w.no_wrappers->add(w.p.atoms->intern(part.bytes()[i..<end]))
+            }
         }
     }
 }

@@ -20,6 +20,7 @@ IntegerLiteralType FloatLiteralType BooleanLiteralType StringLiteralType Extende
 nonsending concurrent _serveMain _enterMain _leaveMain asyncAfter DispatchQueue _AsyncLet end Test Suite XCTestCase XCTest Testing UIApplicationMain arguments _sourceText expect require _macro_expect _macro_require _sides _regexLiteral testable Builtin _vector InlineArray _Slots Iterable makeBorrowingIterator BorrowingIteratorProtocol nextSpan
 objcMembers IBOutlet IBInspectable NSManaged Entry projected wrapped
 assert assertionFailure precondition
+SwiftUI EnvironmentValues ContainerValues Transaction FocusedValues defaultValue
 """.split()
 MARKS = [('ASSIGN', '='), ('ARROW', '->'), ('LESS', '<'), ('GREATER', '>'), ('AMP', '&'), ('QUESTION', '?'), ('BANG', '!'), ('DOT', '.'), ('STAR', '*'), ('MINUS', '-'),
          ('PLUS', '+'), ('TILDE', '~'), ('ELLIPSIS', '...'), ('HALF_OPEN', '..<'), ('AND', '&&'), ('OR', '||'), ('COALESCE', '??'), ('EQUAL', '=='), ('MATCH', '~='), ('SLASH', '/'),

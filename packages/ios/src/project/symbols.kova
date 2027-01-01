@@ -1,0 +1,482 @@
+import std
+import std::json
+import std::serde
+import std::unicode
+import std::utf8
+
+// The Swift that Xcode writes for what is in a target's catalogues (`.xcassets`): a name for each
+// colour and each picture, so that an app says `Image(.trio)` and `Color.accent`. The names are
+// those of Apple's `actool`.
+
+// What a folder of a catalogue has, in names of Swift with the ones they have there
+struct Shelf {
+    colours: Map<String, String>,
+    pictures: Map<String, String>,
+    // Folders that lend their name to what is in them, as enums
+    below: Map<String, Shelf>,
+}
+
+fn Shelf.new() Shelf {
+    return Shelf{
+        colours: Map<String, String>.new(),
+        pictures: Map<String, String>.new(),
+        below: Map<String, Shelf>.new(),
+    }
+}
+
+fn (s: Shelf).is_empty() bool {
+    return s.colours.len() == 0 && s.pictures.len() == 0 && s.below.len() == 0
+}
+
+// Of two with one name the first one has it.
+fn (s: mut Shelf)->take(folder: String, before: String, io: std::Io) {
+    for one in entries(folder, io) {
+        let at: String = "${folder}/${one.name}"
+        if one.name.ends_with(".colorset") {
+            let name: String = one.name.trim_suffix(".colorset").clone()
+            let said: String = symbol_of(name, false)
+            if said != "" && !s.colours.contains(said) {
+                s.colours->put(own said, "${before}${name}")
+            }
+        } else if one.name.ends_with(".imageset") {
+            let name: String = one.name.trim_suffix(".imageset").clone()
+            let said: String = symbol_of(name, false)
+            if said != "" && !s.pictures.contains(said) {
+                s.pictures->put(own said, "${before}${name}")
+            }
+        } else if is_folder(at, io) && !one.name.contains(".") {
+            if !lends_its_name(at, io) {
+                s->take(at, before, io)
+                continue
+            }
+            let said: String = symbol_of(one.name, true)
+            var inner: Shelf = Shelf.new()
+            let known: ?Shelf = s.below.get(said)
+            if known != null {
+                inner = known.clone()
+            }
+            inner->take(at, "${before}${one.name}/", io)
+            if said != "" && !inner.is_empty() {
+                s.below->put(own said, own inner)
+            }
+        }
+    }
+}
+
+fn lends_its_name(folder: String, io: std::Io) bool {
+    let text: String!ProjectError = read_text("${folder}/Contents.json", io)
+    if text.error != null {
+        return false
+    }
+    let all: json::Value!serde::DocumentError = json::deserialize<json::Value>(text.clone())
+    if all.error != null {
+        return false
+    }
+    let about: ?json::Value = all.get("properties")
+    if about == null {
+        return false
+    }
+    let says: ?json::Value = about.get("provides-namespace")
+    if says == null {
+        return false
+    }
+    return says.boolean() ?? false
+}
+
+// Words that stand between back quotes as a name
+const TAKEN: [53]String = [
+    "associatedtype",
+    "class",
+    "deinit",
+    "enum",
+    "extension",
+    "fileprivate",
+    "func",
+    "import",
+    "init",
+    "inout",
+    "internal",
+    "let",
+    "operator",
+    "precedencegroup",
+    "private",
+    "protocol",
+    "public",
+    "rethrows",
+    "static",
+    "struct",
+    "subscript",
+    "typealias",
+    "var",
+    "break",
+    "case",
+    "catch",
+    "continue",
+    "default",
+    "defer",
+    "do",
+    "else",
+    "fallthrough",
+    "for",
+    "guard",
+    "if",
+    "in",
+    "repeat",
+    "return",
+    "switch",
+    "throw",
+    "where",
+    "while",
+    "as",
+    "false",
+    "is",
+    "nil",
+    "self",
+    "super",
+    "throws",
+    "true",
+    "try",
+    "Self",
+    "Protocol",
+]
+
+enum Sort implements std::Equality {
+    Upper,
+    Lower,
+    Digit,
+    Other,
+}
+
+fn sort_of(c: u32) Sort {
+    if unicode::is_digit(c) {
+        return Sort.Digit
+    }
+    if unicode::is_upper(c) {
+        return Sort.Upper
+    }
+    if unicode::is_letter(c) {
+        return Sort.Lower
+    }
+    return Sort.Other
+}
+
+// A name of Swift for what is called so in a catalogue: its words as one, without a last `Color` or
+// `Image`. Without small letters they stay as they are.
+fn symbol_of(name: String, names_type: bool) String {
+    var units = List<u32>.new()
+    for c in utf8::code_points(name.bytes()) {
+        units->push(c)
+    }
+    var words = List<String>.new()
+    var word = ""
+    for i, c in units {
+        let kind: Sort = sort_of(c)
+        var before = Sort.Other
+        var after = Sort.Other
+        if i > 0 {
+            before = sort_of(units[i - 1])
+        }
+        if i + 1 < units.len() {
+            after = sort_of(units[i + 1])
+        }
+        var starts: bool = kind != before && !(kind == Sort.Lower && before == Sort.Upper)
+        if kind == Sort.Upper && before == Sort.Upper && after == Sort.Lower {
+            starts = true
+        }
+        if (starts || kind == Sort.Other) && word != "" {
+            words->push(word.clone())
+            word = ""
+        }
+        if kind != Sort.Other {
+            utf8::push(mut word, c)
+        }
+    }
+    if word != "" {
+        words->push(own word)
+    }
+    for words.len() > 1 {
+        let last: String = unicode::lower(words[words.len() - 1])
+        if last != "color" && last != "image" {
+            break
+        }
+        words->pop()
+    }
+    var has_upper = false
+    var has_lower = false
+    for one in words {
+        for c in utf8::code_points(one.bytes()) {
+            has_upper = has_upper || sort_of(c) == Sort.Upper
+            has_lower = has_lower || sort_of(c) == Sort.Lower
+        }
+    }
+    var out = ""
+    if has_upper && !has_lower {
+        out = words.join("_")
+    } else {
+        for i, one in words {
+            if i == 0 && !names_type {
+                out->append(unicode::lower(one))
+            } else {
+                out->append(upper_first(one))
+            }
+        }
+    }
+    if out == "" {
+        return out
+    }
+    if out.bytes()[0] >= 48 && out.bytes()[0] <= 57 {
+        return "_${out}"
+    }
+    for one in TAKEN {
+        if out == one {
+            return "`${out}`"
+        }
+    }
+    return out
+}
+
+fn upper_first(word: String) String {
+    var out = ""
+    for i, c in utf8::code_points(word.bytes()) {
+        if i == 0 {
+            var one = ""
+            utf8::push(mut one, c)
+            out->append(unicode::upper(one))
+        } else {
+            utf8::push(mut out, c)
+        }
+    }
+    return out
+}
+
+// Names that UIKit's and SwiftUI's own colours and pictures have already
+const OF_UICOLOR: [84]String = [
+    "black",
+    "darkGray",
+    "lightGray",
+    "white",
+    "gray",
+    "red",
+    "green",
+    "blue",
+    "cyan",
+    "yellow",
+    "magenta",
+    "orange",
+    "purple",
+    "brown",
+    "clear",
+    "lightText",
+    "darkText",
+    "label",
+    "secondaryLabel",
+    "tertiaryLabel",
+    "quaternaryLabel",
+    "placeholderText",
+    "separator",
+    "opaqueSeparator",
+    "link",
+    "tintColor",
+    "systemRed",
+    "systemGreen",
+    "systemBlue",
+    "systemOrange",
+    "systemYellow",
+    "systemPink",
+    "systemPurple",
+    "systemTeal",
+    "systemIndigo",
+    "systemBrown",
+    "systemMint",
+    "systemCyan",
+    "systemGray",
+    "systemGray2",
+    "systemGray3",
+    "systemGray4",
+    "systemGray5",
+    "systemGray6",
+    "systemFill",
+    "secondarySystemFill",
+    "tertiarySystemFill",
+    "quaternarySystemFill",
+    "systemBackground",
+    "secondarySystemBackground",
+    "tertiarySystemBackground",
+    "systemGroupedBackground",
+    "secondarySystemGroupedBackground",
+    "tertiarySystemGroupedBackground",
+    "blackColor",
+    "darkGrayColor",
+    "lightGrayColor",
+    "whiteColor",
+    "grayColor",
+    "redColor",
+    "greenColor",
+    "blueColor",
+    "cyanColor",
+    "yellowColor",
+    "magentaColor",
+    "orangeColor",
+    "purpleColor",
+    "brownColor",
+    "clearColor",
+    "labelColor",
+    "linkColor",
+    "separatorColor",
+    "systemRedColor",
+    "systemGreenColor",
+    "systemBlueColor",
+    "systemOrangeColor",
+    "systemYellowColor",
+    "systemPinkColor",
+    "systemPurpleColor",
+    "systemTealColor",
+    "systemIndigoColor",
+    "systemBrownColor",
+    "systemMintColor",
+    "systemCyanColor",
+]
+const OF_COLOR: [18]String = [
+    "red",
+    "orange",
+    "yellow",
+    "green",
+    "mint",
+    "teal",
+    "cyan",
+    "indigo",
+    "blue",
+    "purple",
+    "pink",
+    "brown",
+    "white",
+    "gray",
+    "black",
+    "clear",
+    "primary",
+    "secondary",
+]
+const OF_UIIMAGE: [5]String = ["actions", "add", "checkmark", "remove", "strokedCheckmark"]
+
+fn is_among(list: []String, name: String) bool {
+    for one in list {
+        if one == name {
+            return true
+        }
+    }
+    return false
+}
+
+fn (s: Shelf).names(colours: bool) Map<String, String> {
+    if colours {
+        return s.colours.clone()
+    }
+    return s.pictures.clone()
+}
+
+fn (s: Shelf).resources(out: mut String, kind: String, colours: bool) {
+    for e in s.names(colours).entries() {
+        out->append(
+            "    static let ${e.key} = ${kind}(name: ${in_quotes(e.value)}, bundle: resourceBundle)\n",
+        )
+    }
+    for e in s.below.entries() {
+        out->append("    enum ${e.key} {\n")
+        e.value.resources(mut out, kind, colours)
+        out->append("    }\n")
+    }
+}
+
+// The same names on a type that is made of such a resource
+fn (s: Shelf).values(
+    out: mut String,
+    kind: String,
+    label: String,
+    way: String,
+    colours: bool,
+    not: []String,
+) {
+    for e in s.names(colours).entries() {
+        if way == "" && is_among(not, e.key) {
+            continue
+        }
+        out->append("    static var ${e.key}: ${kind} { .init(${label}${way}.${e.key}) }\n")
+    }
+    for e in s.below.entries() {
+        out->append("    enum ${e.key} {\n")
+        e.value.values(mut out, kind, label, "${way}.${e.key}", colours, not)
+        out->append("    }\n")
+    }
+}
+
+fn in_quotes(text: String) String {
+    return "\"${text.replace_all("\\", "\\\\").replace_all("\"", "\\\"")}\""
+}
+
+// Whether one of a module's catalogues has a colour of this name.
+fn (m: Module).has_colour(name: String, io: std::Io) bool {
+    var all: Shelf = Shelf.new()
+    for one in m.resources {
+        if one.from.ends_with(".xcassets") {
+            all->take(one.from, "", io)
+        }
+    }
+    for e in all.colours.entries() {
+        if e.value == name {
+            return true
+        }
+    }
+    return false
+}
+
+// The file with the names for a module's catalogues, nothing when it has none or none is wanted.
+pub fn (m: Module).symbols(shows: bool, io: std::Io) ?String {
+    if !m.names_assets {
+        return null
+    }
+    var all: Shelf = Shelf.new()
+    for one in m.resources {
+        if one.from.ends_with(".xcassets") {
+            all->take(one.from, "", io)
+        }
+    }
+    if all.is_empty() {
+        return null
+    }
+    var out = "import Foundation\nimport UIKit\n"
+    if shows {
+        out->append("import SwiftUI\n")
+    }
+    if m.bundle != "" {
+        out->append("private let resourceBundle = Foundation.Bundle.module\n")
+    } else {
+        out->append("private class ResourceBundleClass {}\n")
+        out->append(
+            "private let resourceBundle = Foundation.Bundle(for: ResourceBundleClass.self)\n",
+        )
+    }
+    out->append("nonisolated extension UIKit.ColorResource {\n")
+    all.resources(mut out, "UIKit.ColorResource", true)
+    out->append("}\nnonisolated extension UIKit.ImageResource {\n")
+    all.resources(mut out, "UIKit.ImageResource", false)
+    out->append("}\n")
+    if !m.extends_assets {
+        return out
+    }
+    out->append("nonisolated extension UIKit.UIColor {\n")
+    all.values(mut out, "UIKit.UIColor", "resource: ", "", true, OF_UICOLOR)
+    out->append("}\nnonisolated extension UIKit.UIImage {\n")
+    all.values(mut out, "UIKit.UIImage", "resource: ", "", false, OF_UIIMAGE)
+    out->append("}\n")
+    if shows {
+        for head in [
+            "extension SwiftUI.Color",
+            "extension SwiftUI.ShapeStyle where Self == SwiftUI.Color",
+        ] {
+            out->append("nonisolated ${head} {\n")
+            all.values(mut out, "SwiftUI.Color", "", "", true, OF_COLOR)
+            out->append("}\n")
+        }
+    }
+    return out
+}

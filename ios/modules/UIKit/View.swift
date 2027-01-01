@@ -161,7 +161,8 @@ import CoreGraphics
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
-    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0, semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { tiesChanged(); setNeedsDisplay() } } }
+    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0
+    open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { tiesChanged(); setNeedsDisplay() } } }
     open var mask: UIView? { didSet { layer.mask = mask?.layer } }
     open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.userInterfaceLayoutDirection(for: semanticContentAttribute, relativeTo: traitCollection.layoutDirection) }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIScreen.main.traitCollection.layoutDirection) }
@@ -386,6 +387,8 @@ import CoreGraphics
     }
     @_spi(Modules) public final var surroundings: Surroundings? { didSet { if oldValue != surroundings { traitsMayHaveChanged(); setNeedsDisplay() } } }
     private var lastTraits: UITraitCollection?, watches: [TraitWatch] = []
+    func watch(_ w: TraitWatch) { watches.append(w) }
+    func unwatch(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
     func traitsMayHaveChanged() {
         let was = lastTraits, now = traitCollection
         lastTraits = now
@@ -393,18 +396,17 @@ import CoreGraphics
         if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
         if let was, was !== now {
             now.performAsCurrent {
+                controller?.traitCollectionDidChange(was)
                 traitCollectionDidChange(was)
-                for one in watches where one.traits.contains(where: { differs($0, was, now) }) { one.told(self, was) }
+                let changed = { (w: TraitWatch) in w.traits.contains { self.differs($0, was, now) } }
+                for one in watches where changed(one) { one.told(self, was) }
+                if let controller { for one in controller.watches where changed(one) { one.told(controller, was) } }
             }
         }
         for one in subviews { one.traitsMayHaveChanged() }
     }
     private func differs<T: UITraitDefinition>(_ t: T.Type, _ a: UITraitCollection, _ b: UITraitCollection) -> Bool { (a[t] as? AnyHashable) != (b[t] as? AnyHashable) }
     open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
-    @discardableResult public func registerForTraitChanges<T: AnyObject>(_ traits: [any UITraitDefinition.Type], handler: @escaping (T, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watches.append(w); return w }
-    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping (UIView, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! UIView, $1) }; watches.append(w); return w }
-    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { on, was in action.send(to: on, on, was) }; watches.append(w); return w }
-    public func unregisterForTraitChanges(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
 
     /// What moves only when its layer is told so by `Motion`.
     open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
@@ -548,8 +550,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let shade = rich == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
         if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }
         defer { if shade != nil { list.restore() } }
-        if let vibrance { list.layer(blend: traitCollection.userInterfaceStyle == .dark ? .plusLighter : .difference); m.addAttribute(.foregroundColor, value: UIColor(white: vibrance, alpha: 1), range: all) }
-        defer { if vibrance != nil { list.restore() } }
+        if let vibrance {
+            return Looks.lit(vibrance, dark: traitCollection.userInterfaceStyle == .dark, into: list) { c in
+                m.addAttribute(.foregroundColor, value: UIColor(cgColor: c), range: all)
+                m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: c, mode: lineBreakMode, room: r.width, into: list)
+            }
+        }
         seen { m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, mode: lineBreakMode, room: r.width, into: list) }
     }
     /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.

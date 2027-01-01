@@ -136,7 +136,7 @@ final class EndButton: UIControl {
         }
     }
     /// In a bar of buttons it is said as they are.
-    override var part: AskedPart? { AskedPart(.button, [], frame: bounds.height == 48 ? convert(bounds.insetBy(dx: 5, dy: 5), to: nil) : nil) }
+    override var part: AskedPart? { AskedPart(.button, [], frame: bounds.height == 48 ? convert(bounds.insetBy(dx: 5, dy: 5), to: nil) : Phone.current.isLying && superview is LowSeat ? convert(bounds.insetBy(dx: 4, dy: 4), to: nil) : nil) }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (name, nil, isEnabled ? .button : [.button, .notEnabled]) }
 }
 
@@ -343,7 +343,7 @@ final class LowSeat: UIView {
         if f.superview !== self { addSubview(f) }
         f.bed = .none
         f.clear = 1
-        f.frame = CGRect(x: 0, y: 10, width: bounds.width - (sought ? 60 : 0), height: 28)
+        f.frame = CGRect(x: 0, y: (h - 28) / 2, width: bounds.width - (sought ? h + 12 : 0), height: 28)
         if sought {
             if bar.end.superview !== self { bar.end.frame = CGRect(x: bounds.width - h, y: 0, width: h, height: h); addSubview(bar.end) }
             (bar.end.name, bar.end.isEnabled, bar.end.alpha) = ("close", true, 1)
@@ -399,7 +399,8 @@ extension UISearchControllerDelegate {
     open weak var searchResultsUpdater: (any UISearchResultsUpdating)?
     open weak var delegate: (any UISearchControllerDelegate)?
     open var obscuresBackgroundDuringPresentation = true, hidesNavigationBarDuringPresentation = true, automaticallyShowsCancelButton = true
-    open var automaticallyShowsSearchResultsController = true, automaticallyShowsScopeBar = true { didSet { scopeBarActivation = automaticallyShowsScopeBar ? .automatic : .manual } }
+    open var automaticallyShowsSearchResultsController = true
+    open var automaticallyShowsScopeBar = true { didSet { scopeBarActivation = automaticallyShowsScopeBar ? .automatic : .manual } }
     open var showsSearchResultsController = false { didSet { automaticallyShowsSearchResultsController = false; shows() } }
     open var scopeBarActivation = ScopeBarActivation.automatic
     open var ignoresSearchSuggestionsForSearchBarPlacementStacked = false

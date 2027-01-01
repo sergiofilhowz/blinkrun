@@ -13,7 +13,7 @@
   #phone { position: relative; flex: none; background: #000; padding: var(--edge); border-radius: calc(var(--corner) + var(--edge)); box-shadow: 0 0 0 1.5px #55555a, 0 18px 50px #00000040; }
   #glass { position: relative; overflow: hidden; border-radius: var(--corner); background: #000; touch-action: none; }
   #screen { display: block; width: 100%; height: 100%; outline: none; }
-  #island { position: absolute; left: 50%; transform: translateX(-50%); background: #000; border-radius: 99px; pointer-events: none; }
+  #island { position: absolute; transform: translate(-50%, -50%); background: #000; border-radius: 99px; pointer-events: none; }
   .dot { position: absolute; width: 28px; height: 28px; margin: -14px; border-radius: 50%; background: #8e8e9366; border: 1px solid #ffffff80; pointer-events: none; }
   #away { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 4px; color: #fff; background: #000a; }
   #bar { display: flex; gap: 4px; align-items: center; flex: none; max-width: 100%; }
@@ -33,6 +33,7 @@
 <div id="bar">
   <span id="name"></span>
   <button id="home" title="Home (Ctrl+Shift+H)">Home</button>
+  <button id="turn" aria-pressed="false" title="Lay the phone on its left side, or with Shift on its right one, and stand it up again">Turn</button>
   <button id="dark" aria-pressed="false">Dark</button>
   <button id="keys" aria-pressed="true" title="The keyboard on the glass">Keys</button>
   <button id="save" title="Save a picture of the screen">Picture</button>
@@ -45,7 +46,8 @@
 const $ = id => document.getElementById(id)
 const screen_ = $('screen'), glass = $('glass'), phone = $('phone'), away = $('away'), ear = $('ear'), pen = screen_.getContext('2d', { alpha: false })
 const touches = matchMedia('(pointer: coarse)').matches
-let socket = null, size = { width: 402, height: 874 }, scale = 0, name = 'app', closed = true
+// `way`: how the phone is held, with the numbers of UIDeviceOrientation: 1 stands, 3 and 4 lie on the left and the right side.
+let socket = null, size = { width: 402, height: 874 }, scale = 0, name = 'app', closed = true, way = 1
 
 // ---- Pictures: the other half of packages/ios/src/live/film.kova
 
@@ -63,6 +65,8 @@ function show(bytes) {
     image = new ImageData(width, height)
     px = new Uint32Array(image.data.buffer)
     was = null
+    // The app stands or lies as it may, which needn't be how the phone is held.
+    if (width > height !== size.width > size.height) { size = { width: size.height, height: size.width }; fit() }
   }
   if (more & 2) { was ??= new Uint32Array(px.length); was.set(px) }
   seen.fill(0)
@@ -110,6 +114,7 @@ function connect() {
       document.title = $('name').textContent = name
       press('dark', word.dark); press('keys', word.keys)
       fit()
+      if (way !== 1) say('turn', way)
       say('free')
     }
     if (word.keys !== undefined) press('keys', word.keys)
@@ -122,23 +127,32 @@ function connect() {
 // ---- Size
 
 function fit() {
-  const whole = touches && innerWidth < 600, ratio = devicePixelRatio || 1
+  const whole = touches && Math.min(innerWidth, innerHeight) < 600, ratio = devicePixelRatio || 1
   document.body.classList.toggle('whole', whole)
   const room = { width: innerWidth - (whole ? 0 : 32), height: innerHeight - $('bar').offsetHeight - (whole ? 0 : 44) }
   const edge = whole ? 0 : 10
   let k = Math.min((room.width - 2 * edge) / size.width, (room.height - 2 * edge) / size.height)
   if (!whole) k = Math.min(k, 1)
   // A px of the picture is one of the machine's: nothing is made larger or smaller on the way.
-  const px = Math.max(0.5, Math.min(3, Math.floor(size.width * k * ratio) / size.width))
+  const long = Math.max(size.width, size.height), px = Math.max(0.5, Math.min(3, Math.floor(long * k * ratio) / long))
   const width = Math.round(size.width * px) / ratio, height = Math.round(size.height * px) / ratio
   glass.style.width = width + 'px'; glass.style.height = height + 'px'
   const one = width / size.width
   phone.style.setProperty('--edge', edge + 'px')
   phone.style.setProperty('--corner', (whole ? 0 : 55 * one) + 'px')
-  Object.assign($('island').style, { top: 14 * one + 'px', width: 122 * one + 'px', height: 36.5 * one + 'px' })
+  // It stays at the end of the phone that was the upper one.
+  const lies = size.width > size.height, far = 32.25 * one, across = [122 * one + 'px', 36.5 * one + 'px']
+  Object.assign($('island').style, lies
+    ? { left: way === 4 ? width - far + 'px' : far + 'px', top: '50%', width: across[1], height: across[0] }
+    : { left: '50%', top: far + 'px', width: across[0], height: across[1] })
   if (px !== scale) { scale = px; say('scale', px) }
 }
-addEventListener('resize', fit)
+function turn(to) { way = to; press('turn', way !== 1); say('turn', way); fit() }
+addEventListener('resize', () => {
+  fit()
+  // A phone that is held another way holds the app's one so too.
+  if (document.body.classList.contains('whole') && ear !== document.activeElement) { const to = innerWidth > innerHeight ? 3 : 1; if (to !== way) turn(to) }
+})
 
 // ---- Fingers
 
@@ -224,6 +238,7 @@ const isOn = id => $(id).getAttribute('aria-pressed') === 'true'
 let gone = false
 function leave() { gone = !gone; say(gone ? 'home' : 'back'); press('home', gone); away.hidden = !gone; away.innerHTML = '<button>Open the app again</button>'; away.firstChild.onclick = leave }
 $('home').onclick = leave
+$('turn').onclick = e => turn(way === 1 ? e.shiftKey ? 4 : 3 : 1)
 $('dark').onclick = () => { press('dark', !isOn('dark')); say('look', isOn('dark') ? 'dark' : 'light') }
 $('keys').onclick = () => { press('keys', !isOn('keys')); say('keys', isOn('keys') ? 'on' : 'off') }
 $('save').onclick = () => screen_.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${name}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) })

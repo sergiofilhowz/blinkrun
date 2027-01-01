@@ -96,16 +96,37 @@ public nonisolated final class UITraitCollection: NSObject, @unchecked Sendable 
 @MainActor @preconcurrency public protocol UITraitEnvironment: AnyObject { var traitCollection: UITraitCollection { get } }
 @MainActor @preconcurrency public protocol UITraitChangeRegistration {}
 @MainActor @preconcurrency public final class TraitWatch: UITraitChangeRegistration { let traits: [any UITraitDefinition.Type], told: (AnyObject, UITraitCollection) -> Void; init(_ t: [any UITraitDefinition.Type], _ told: @escaping (AnyObject, UITraitCollection) -> Void) { (traits, self.told) = (t, told) } }
+/// A view, or a controller, that says when something around it is another.
+@MainActor @preconcurrency public protocol UITraitChangeObservable: AnyObject {
+    @_spi(Modules) func watch(_ w: TraitWatch)
+    @_spi(Modules) func unwatch(_ r: any UITraitChangeRegistration)
+}
+extension UITraitChangeObservable {
+    @discardableResult public func registerForTraitChanges<T: UITraitChangeObservable>(_ traits: [any UITraitDefinition.Type], handler: @escaping (T, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watch(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping (Self, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! Self, $1) }; watch(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { on, was in action.send(to: on, on, was) }; watch(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], target: Any, action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { [weak to = target as AnyObject] on, was in if let to { action.send(to: to, on, was) } }; watch(w); return w }
+    public func unregisterForTraitChanges(_ r: any UITraitChangeRegistration) { unwatch(r) }
+}
+extension UIView: UITraitChangeObservable {}
+extension UIViewController: UITraitChangeObservable {
+    func watch(_ w: TraitWatch) { watches.append(w) }
+    func unwatch(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
+}
 
 // MARK: Colours
 
 public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?, kind: Kind
     /// What it was made of, which is what it says of itself.
-    private enum Kind { case core, rgb, gray, p3, asked, tint, named(String), paler(UIColor, CGFloat) }
+    private enum Kind { case core, rgb, gray, p3, asked, tint, named(String), paler(UIColor, CGFloat), kept(String) }
     private init(_ c: CGColor, _ k: Kind) { (own, asked, kind) = (c, nil, k) }
     private init(_ k: Kind, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, k) }
     public init(cgColor: CGColor) { (own, asked, kind) = (cgColor, nil, .core) }
+    init(_ c: UIColor) { (own, asked, kind) = (c.own, c.asked, c.kind) }
+    /// A catalogue's, for light, for dark, and for both with more contrast
+    init?(_ looks: [UIColor?], _ name: String) { guard let first = looks[0] ?? looks[1] else { return nil }; (own, kind) = (nil, .kept(name)); asked = { t in looks[Catalogue.look(t)] ?? first } }
+    public convenience init?(named n: String, in b: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { guard let c = Catalogue.of(b).colour(n) else { return nil }; self.init(c) }
     public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, dynamicProvider, .asked) }
     public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha), .rgb) }
     public convenience init(white: CGFloat, alpha: CGFloat) { self.init(CGColor(gray: white, alpha: alpha), .gray) }
@@ -156,6 +177,7 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
         case .asked: return thing("UIDynamicProviderColor")
         case .tint: return thing("UITintColor")
         case .named(let n): return thing(Self.plain.contains(n) ? "UIDynamicSystemColor" : "UIDynamicCatalogSystemColor", "; name = \(n)Color")
+        case .kept(let n): return thing("UIDynamicCatalogColor", "; name = \(n)")
         case .paler(let from, let a): return thing("UIDynamicModifiedColor", "; alpha = \(String(format: "%g", Double(a))), baseColor = \(from)")
         }
     }
@@ -183,9 +205,53 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     public static let systemFill = system("systemFill", 0x78788033, 0x7878805C, 0x78788047, 0x78788070), secondarySystemFill = system("secondarySystemFill", 0x78788029, 0x78788052, 0x7878803D, 0x78788066), tertiarySystemFill = system("tertiarySystemFill", 0x7676801F, 0x7676803D, 0x76768033, 0x76768052), quaternarySystemFill = system("quaternarySystemFill", 0x74748014, 0x7676802E, 0x74748029, 0x76768042)
     public static let systemRed = system("systemRed", 0xFF383CFF, 0xFF4245FF, 0xE9152DFF, 0xFF6165FF), systemOrange = system("systemOrange", 0xFF8D28FF, 0xFF9230FF, 0xC55300FF, 0xFFA056FF), systemYellow = system("systemYellow", 0xFFCC00FF, 0xFFD600FF, 0xA16A00FF, 0xFEDF43FF), systemGreen = system("systemGreen", 0x34C759FF, 0x30D158FF, 0x008932FF, 0x4AD968FF)
     public static let systemMint = system("systemMint", 0x00C8B3FF, 0x00DAC3FF, 0x008575FF, 0x54DFCBFF), systemTeal = system("systemTeal", 0x00C3D0FF, 0x00D2E0FF, 0x008198FF, 0x3BDDECFF), systemCyan = system("systemCyan", 0x00C0E8FF, 0x3CD3FEFF, 0x007EAEFF, 0x6DD9FFFF), systemBlue = system("systemBlue", 0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
-    public static let systemIndigo = system("systemIndigo", 0x6155F5FF, 0x6D7CFFFF, 0x564ADEFF, 0xA7AAFFFF), systemPurple = system("systemPurple", 0xCB30E0FF, 0xDB34F2FF, 0xB02FC2FF, 0xEA8DFFFF), systemPink = system("systemPink", 0xFF2D55FF, 0xFF375FFF, 0xE7124DFF, 0xFF8AC4FF), systemBrown = system("systemBrown", 0xAC7F5EFF, 0xB78A66FF, 0x956D51FF, 0xDBA679FF), tintColor = system("tint", 0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
+    public static let systemIndigo = system("systemIndigo", 0x6155F5FF, 0x6D7CFFFF, 0x564ADEFF, 0xA7AAFFFF), systemPurple = system("systemPurple", 0xCB30E0FF, 0xDB34F2FF, 0xB02FC2FF, 0xEA8DFFFF), systemPink = system("systemPink", 0xFF2D55FF, 0xFF375FFF, 0xE7124DFF, 0xFF8AC4FF), systemBrown = system("systemBrown", 0xAC7F5EFF, 0xB78A66FF, 0x956D51FF, 0xDBA679FF), tintColor = Catalogue.accent ?? system("tint", 0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
     public static let systemGray = system("systemGray", 0x8E8E93FF, 0x8E8E93FF, 0x6C6C70FF, 0xAEAEB2FF), systemGray2 = system("systemGray2", 0xAEAEB2FF, 0x636366FF, 0x8E8E93FF, 0x7C7C80FF), systemGray3 = system("systemGray3", 0xC7C7CCFF, 0x48484AFF, 0xAEAEB2FF, 0x545456FF)
     public static let systemGray4 = system("systemGray4", 0xD1D1D6FF, 0x3A3A3CFF, 0xBCBCC0FF, 0x444446FF), systemGray5 = system("systemGray5", 0xE5E5EAFF, 0x2C2C2EFF, 0xD8D8DCFF, 0x363638FF), systemGray6 = system("systemGray6", 0xF2F2F7FF, 0x1C1C1EFF, 0xEBEBF0FF, 0x242426FF)
+    /// One of these by the name that a catalogue has for it
+    static func ofSystem(_ n: String) -> UIColor? {
+        switch n {
+        case "labelColor": label
+        case "linkColor": link
+        case "opaqueSeparatorColor": opaqueSeparator
+        case "placeholderTextColor": placeholderText
+        case "quaternaryLabelColor": quaternaryLabel
+        case "quaternarySystemFillColor": quaternarySystemFill
+        case "secondaryLabelColor": secondaryLabel
+        case "secondarySystemBackgroundColor": secondarySystemBackground
+        case "secondarySystemFillColor": secondarySystemFill
+        case "secondarySystemGroupedBackgroundColor": secondarySystemGroupedBackground
+        case "separatorColor": separator
+        case "systemBackgroundColor": systemBackground
+        case "systemBlueColor": systemBlue
+        case "systemBrownColor": systemBrown
+        case "systemCyanColor": systemCyan
+        case "systemFillColor": systemFill
+        case "systemGrayColor": systemGray
+        case "systemGray2Color": systemGray2
+        case "systemGray3Color": systemGray3
+        case "systemGray4Color": systemGray4
+        case "systemGray5Color": systemGray5
+        case "systemGray6Color": systemGray6
+        case "systemGreenColor": systemGreen
+        case "systemGroupedBackgroundColor": systemGroupedBackground
+        case "systemIndigoColor": systemIndigo
+        case "systemMintColor": systemMint
+        case "systemOrangeColor": systemOrange
+        case "systemPinkColor": systemPink
+        case "systemPurpleColor": systemPurple
+        case "systemRedColor": systemRed
+        case "systemTealColor": systemTeal
+        case "systemYellowColor": systemYellow
+        case "tertiaryLabelColor": tertiaryLabel
+        case "tertiarySystemBackgroundColor": tertiarySystemBackground
+        case "tertiarySystemFillColor": tertiarySystemFill
+        case "tertiarySystemGroupedBackgroundColor": tertiarySystemGroupedBackground
+        case "systemWhiteColor", "whiteColor": white
+        case "systemBlackColor", "blackColor": black
+        default: nil
+        }
+    }
     public static let lightText = UIColor(white: 1, alpha: 0.6), darkText = UIColor(white: 0, alpha: 1)
 }
 
@@ -438,7 +504,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         /// What it says, and for the rest what was said before.
         func over(_ l: Symbol.Look) -> Symbol.Look { .init(size: pointSize > 0 ? pointSize : l.size, weight: weight == .unspecified ? l.weight : weight.value, scale: scale == .small ? .small : scale == .large ? .large : scale == .medium ? .medium : l.scale) }
     }
-    enum Own { case pixels(CGImage), marks(CGContext), symbol(String), none }
+    enum Own { case pixels(CGImage), marks(CGContext), symbol(String), lines(Vector), none }
     let own: Own
     private let points: CGSize?
     public let scale: CGFloat, imageOrientation: Orientation, renderingMode: RenderingMode
@@ -456,18 +522,32 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         self.init(cgImage: c, scale: scale, orientation: [.up, .upMirrored, .down, .downMirrored, .leftMirrored, .right, .rightMirrored, .left][max(1, min(8, turned)) - 1])
     }
     public convenience init?(contentsOfFile path: String) { guard let data = FileManager.default.contents(atPath: path) else { return nil }; self.init(data: data) }
-    public convenience init?(named: String, in bundle: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { unready("UIImage(named: \"\(named)\")") as Void; return nil }
+    public convenience init?(named: String, in bundle: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { guard let i = Catalogue.of(bundle).picture(named) else { return nil }; self.init(as: i) }
+    /// Another one that is the same
+    convenience init(as i: UIImage) { self.init(i.own, points: i.points, scale: i.scale, orientation: i.imageOrientation, mode: i.renderingMode); (symbolLook, tint, edges, looks) = (i.symbolLook, i.tint, i.edges, i.looks) }
+    /// What a catalogue has for light, for dark, and for both with more contrast, when they aren't the same
+    var looks: [UIImage]?
+    /// The same as it is where these hold
+    @_spi(Modules) public func seen(_ t: UITraitCollection) -> UIImage {
+        guard let looks else { return self }
+        let v = looks[Catalogue.look(t)], i = UIImage(v.own, points: v.points, scale: v.scale, orientation: v.imageOrientation, mode: renderingMode)
+        (i.symbolLook, i.tint, i.edges) = (symbolLook, tint, edges ?? v.edges)
+        return i
+    }
     /// Apple's symbols are its own and aren't here: Symbols.swift has drawings of ours for some of the names, and says how large each is.
     public convenience init?(systemName: String, withConfiguration c: Configuration? = nil) { self.init(.symbol(systemName), points: nil, scale: 3); if let c = c as? SymbolConfiguration { symbolLook = c.look } }
     public private(set) var symbolLook = Symbol.Look()
     public var size: CGSize { points ?? symbolName.map { Symbol($0).size(symbolLook) } ?? .zero }
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
-    public var cgImage: CGImage? { switch own { case .pixels(let c): c; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol: MainActor.assumeIsolated { pixels() } } }
+    public var cgImage: CGImage? { switch own { case .pixels(let c): c; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol, .lines: MainActor.assumeIsolated { pixels() } } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
-    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges) = (look ?? symbolLook, tint, edges); return i }
+    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks) = (look ?? symbolLook, tint, edges, looks); return i }
     public func withConfiguration(_ c: Configuration) -> UIImage { (c as? SymbolConfiguration).map { with(look: $0.look) } ?? self }
     public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { with(look: c.over(symbolLook)) }
     private(set) var edges: Edges?
+    public var capInsets: UIEdgeInsets { edges?.caps ?? .zero }
+    public var resizingMode: ResizingMode { edges.map { $0.tiles ? .tile : .stretch } ?? .tile }
+    public var isSymbolImage: Bool { symbolName != nil }
     /// The colour it is drawn in, which `withTintColor` gave it.
     @_spi(Modules) public private(set) var tint: UIColor?
     public func withTintColor(_ c: UIColor, renderingMode m: RenderingMode = .automatic) -> UIImage { let i = with(m); i.tint = c; return i }

@@ -140,10 +140,12 @@ extension UIImage {
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape.
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, quality: CGInterpolationQuality = .default) {
         guard !r.isEmpty else { return }
+        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, quality: quality) }
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
         case .symbol(let name): Symbol(name).write(into: list, in: r, look: symbolLook, .color((ink ?? .black).copy(alpha: (ink ?? .black).alpha * opacity)!), blend: blend)
+        case .lines(let v): v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
         case .pixels, .marks:
             guard let image = cgImage else { return }
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal
@@ -226,7 +228,7 @@ extension UIView {
 extension UIScreen {
     /// All that is on the screen, as somebody who looks at the phone sees it.
     @_spi(Modules) public func picture() -> UIImage {
-        UIImage(cgImage: list(scale: scale).image(width: Int(nativeBounds.width), height: Int(nativeBounds.height), scale: 1, opaque: true), scale: scale, orientation: .up)
+        UIImage(cgImage: list(scale: scale).image(width: Int(bounds.width * scale), height: Int(bounds.height * scale), scale: 1, opaque: true), scale: scale, orientation: .up)
     }
     /// The same as a list, with so many px to a point.
     @_spi(Modules) public func list(scale: CGFloat) -> DisplayList {
@@ -236,7 +238,7 @@ extension UIScreen {
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: 1)))
         for w in all { w.layer.write(into: list, scale: scale) }
         let front = all.last { $0.windowLevel == .normal }
-        Looks.status(into: list, front, width: bounds.width)
+        if Phone.current.statusBar > 0 { Looks.status(into: list, front, width: bounds.width) }
         Looks.line(into: list, front, bounds)
         DragFigure.write(into: list, scale: scale)
         return list

@@ -31,7 +31,7 @@ The program ends with code 86 and the name of what it was asked for. It never sh
 - Text: letters of a material, `Font.width`, a path out of a string, `dynamicTypeSize`, more than 2048 different emoji in lines of CoreText.
 - SwiftUI: a view in a `Canvas`, the preview of an app's own menu, more than five tabs, a picture that is no symbol in a tab, the wheels of a timer, keyframes of a type of the app's, default toolbar items other than the search field.
 - Words that are dropped into a field are there at once; Apple's shows a second copy of them for a moment as the picture of them goes. The drag and drop delegates of a table stop the app.
-- Chosen words can't be dragged yet: a finger that holds on to them in their middle takes the nearer end, as it does near one, and Apple's takes the words up.
+- Chosen words that are dropped are drawn twice for most of a second on Apple's, there and on the plate that goes; here the plate goes at once. While the menu of chosen words is open as a list, Apple's keyboard has no row of words; here it keeps it.
 - The keyboard of emoji, writing by voice, some return keys, and in the menu over a selection what belongs to other apps: Look Up, Translate, Share….
 - Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
 - PDF and web pages, a second scene, a phone on its side, a `CGImage` with 16 bits a part.

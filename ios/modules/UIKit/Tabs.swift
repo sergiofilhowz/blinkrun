@@ -41,7 +41,7 @@ import CoreGraphics
     /// The picture, a symbol as large as those of tabs are.
     func picture(_ on: Bool) -> UIImage? {
         let own = (on ? selectedImage : nil) ?? image ?? kind.map { UIImage(systemName: ["ellipsis", "star", "star", "star", "clock", "person.crop.circle", "clock", "book", "magnifyingglass", "arrow.down.circle", "clock", "list.number"][$0.rawValue])! }
-        return own.map { $0.symbolName != nil && $0.symbolLook == Symbol.Look() ? $0.with(look: Looks.tabPicture) : $0 }
+        return own.map { $0.symbolName != nil && $0.symbolLook == Symbol.Look() ? $0.with(look: Phone.current.isLying ? Looks.tabPictureLying : Looks.tabPicture) : $0 }
     }
 }
 
@@ -72,7 +72,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { bar.paint(self, into: list, scale: scale) }
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (item.words, item.badgeValue.map { n in Int(n).map { "\($0) item" + ($0 == 1 ? "" : "s") } ?? n }, bar.selectedItem === item ? [.button, .selected] : .button) }
         override var part: AskedPart? {
-            let p = item.picture(false).map { i -> NSObject in let s = i.size, px = max(1, traitCollection.displayScale); return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, CGRect(x: ((bounds.midX - s.width / 2) * px).rounded() / px, y: (((item.words.isEmpty ? bounds.midY : Looks.tabMiddle) - s.height / 2) * px).rounded() / px, width: s.width, height: s.height)) }
+            let p = item.picture(false).map { i -> NSObject in let s = i.size, px = max(1, traitCollection.displayScale); return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, CGRect(x: ((bounds.height < 50 ? 6 : bounds.midX - s.width / 2) * px).rounded() / px, y: (((bounds.height < 50 || item.words.isEmpty ? bounds.midY : Looks.tabMiddle) - s.height / 2) * px).rounded() / px, width: s.width, height: s.height)) }
             return AskedPart(.button, p.map { [$0] } ?? [])
         }
     }
@@ -113,11 +113,13 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     private var plate = CGRect.zero
     open override func layoutSubviews() {
         super.layoutSubviews()
-        let (each, over) = Looks.tabs(ones.map(\.item.words), in: bounds.width - 50), px = max(1, traitCollection.displayScale), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        // On its side each has a width of its own.
+        let lies = Phone.current.isLying, own = lies ? (wide: ones.map { Looks.tab(lying: $0.item.words, $0.item.picture(false)?.size.width) }, over: -4) : Looks.tabs(ones.map(\.item.words), in: bounds.width - 50)
+        let (each, over) = own, px = max(1, traitCollection.displayScale), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let wide = each.isEmpty ? 0 : each.reduce(8 + over) { $0 + $1 - over }
         plate = CGRect(x: ((bounds.width - wide) / 2 * px).rounded() / px, y: 0, width: wide, height: BarSize.tabsGlass)
         var x = plate.minX + 4
-        for (o, w) in flip ? Array(zip(ones, each).reversed()) : Array(zip(ones, each)) { o.frame = CGRect(x: x, y: 4, width: w, height: 54); x += w - over }
+        for (o, w) in flip ? Array(zip(ones, each).reversed()) : Array(zip(ones, each)) { o.frame = CGRect(x: x, y: 4, width: w, height: lies ? 36 : 54); x += w - over }
         if !moves { chase.put(at(selectedItem)) }
     }
     /// The plate under the tab that shows, on its way.
@@ -131,7 +133,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         if look.ground == .solid || look.backgroundColor != nil || barTintColor != nil { list.fill(.rect(bounds), .color(Looks.ink(look.backgroundColor ?? barTintColor ?? .systemBackground, t))) }
         Looks.glass(into: list, Looks.capsule(plate), dark: dark)
         guard let on = ones.first(where: { $0.item === selectedItem }) else { return }
-        Looks.tabOn(into: list, CGRect(x: chase.now(), y: 4, width: on.bounds.width, height: 54), dark: dark)
+        Looks.tabOn(into: list, CGRect(x: chase.now(), y: 4, width: on.bounds.width, height: on.bounds.height), dark: dark)
         if moves { Frame.moves = true }
     }
     private func paint(_ o: One, into list: DisplayList, scale: CGFloat) {

@@ -135,7 +135,8 @@ import CoreGraphics
     private var oldHides = false
     open var pageIndicatorTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var currentPageIndicatorTintColor: UIColor? { didSet { setNeedsDisplay() } }
-    open var allowsContinuousInteraction = true, backgroundStyle = BackgroundStyle.automatic { didSet { setNeedsDisplay() } }
+    open var allowsContinuousInteraction = true
+    open var backgroundStyle = BackgroundStyle.automatic { didSet { setNeedsDisplay() } }
     open private(set) var interactionState = InteractionState.none { didSet { if oldValue != interactionState { setNeedsDisplay() } } }
     open var direction = Direction.natural { didSet { invalidateIntrinsicContentSize(); setNeedsDisplay() } }
     open var preferredIndicatorImage: UIImage? { didSet { setNeedsDisplay() } }

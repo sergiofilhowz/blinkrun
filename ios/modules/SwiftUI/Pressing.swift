@@ -36,7 +36,14 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         inner[told: "buttonStyle"] = nil
         let label = Given(view.label)
         byStyle = false
+        // Its lines are centred, whatever was said outside; not where a row of a list is the button.
+        func centred() { inner.multilineTextAlignment = .center }
         func plate(_ p: Plate) { kid = growAny(kid, p.around(Inked(label: label, plate: p)), inner) }
+        switch env[told: "buttonStyle"]?.first {
+        case is HeldButtonStyle, is BorderlessButtonStyle, is BorderedButtonStyle, is BorderedProminentButtonStyle, is GlassButtonStyle, is GlassProminentButtonStyle: centred()
+        case nil, is DefaultButtonStyle: if env.told["inList"] == nil || view.isApart { centred() }
+        default: break
+        }
         switch env[told: "buttonStyle"]?.first {
         case let s as any ButtonStyle: kid = growAny(kid, styled(s, ButtonStyleConfiguration(role: view.role, label: label, isPressed: down)), inner)
         case is BorderedButtonStyle: plate(.bordered(env, view.role, prominent: false, down: down))
@@ -67,9 +74,10 @@ extension Label: Made {
     func made(_ n: Node) -> some View {
         let c = LabelStyleConfiguration(title: Given(title), icon: Given(icon))
         let s: any LabelStyle = n.env[told: "labelStyle"]?.first as? any LabelStyle ?? DefaultLabelStyle()
+        if n.env[told: "inSegment"] != nil { return s is IconOnlyLabelStyle ? AnyView(icon) : AnyView(title.accessibilityIdentifier((icon as? Image)?.symbolName ?? "")) }
         // In a list the pictures stand in a column of their own, in the tint.
         let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: 16) { Tinted(own: icon).imageScale(.large).frame(width: 24, height: 20); Wording(own: title) } : erased(s, c)
-        return AnyView(own).kept("labelled", title)
+        return AnyView(AnyView(own).kept("labelled", title))
     }
     private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }
@@ -114,12 +122,20 @@ extension NavigationLink: Made {
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
 extension GroupBox: Made { func made(_ n: Node) -> some View { VStack(alignment: .leading) { label.font(.headline); content.frame(maxWidth: .infinity) }.padding(16).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
+        // Where there is no room for it, it scrolls, and goes without its picture.
+        ViewThatFits(in: .vertical) {
+            what(label.labelStyle(EmptyLabelStyle()))
+            ScrollView { what(label.labelStyle(.titleOnly).font(.title3.weight(.bold))).padding(.vertical, 16).frame(maxWidth: .infinity) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    private func what(_ label: some View) -> some View {
         VStack(spacing: 0) {
-            label.labelStyle(EmptyLabelStyle()).padding(.bottom, 3)
+            label.padding(.bottom, 3)
             about.font(.title3).foregroundStyle(EnvironmentValues.system(.secondaryLabel)).padding(.bottom, 30)
             VStack(spacing: 15.333) { actions.font(.subheadline) }.controlSize(.small)
         }
-        .multilineTextAlignment(.center).padding(.horizontal, 32).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .multilineTextAlignment(.center).padding(.horizontal, 32)
     }
 }
 extension DisclosureGroup: Made {

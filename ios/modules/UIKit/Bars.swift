@@ -4,13 +4,28 @@ import CoreGraphics
 // The bars of UIKit: buttons on pieces of glass over the screen, a title between them, and a large one under them.
 
 /// How high the bars are, and how much of the screen they keep for themselves. All of UIKit's ask here.
-enum BarSize {
+@MainActor enum BarSize {
+    /// The phone lies on its side: bars are as wide as it, and lower.
+    private static var lies: Bool { Phone.current.isLying }
     /// At the top: the row of buttons, a large title under it, the field of a search and its scopes
     static let top: CGFloat = 54, large: CGFloat = 52, field: CGFloat = 54, scopes: CGFloat = 36
+    /// How far its buttons are from the sides, and how far the bar is from the upper end of the phone, if nothing is free there
+    static var side: CGFloat { lies ? 38 : 16 }
+    static var drop: CGFloat { lies ? 24 : 0 }
     /// Tools at the bottom: how high, how far over the end of the screen and over the keys they begin, and what stays free for them
-    static let tools: CGFloat = 48, toolsUp: CGFloat = 76, toolsOverKeys: CGFloat = 56, toolsRoom: CGFloat = 86
+    static var tools: CGFloat { lies ? 44 : 48 }
+    static var toolsUp: CGFloat { lies ? 68 : 76 }
+    static var toolsOverKeys: CGFloat { tools + 8 }
+    static var toolsRoom: CGFloat { toolsUp + 10 }
+    static var toolsSide: CGFloat { lies ? 38 : 28 }
+    /// Their buttons are as in a bar at the top.
+    static var toolsAreDeep: Bool { lies }
+    /// The widest that a field alone among them gets, and one with a button that closes it
+    static var fieldAlone: CGFloat { lies ? 440 : .infinity }
+    static var fieldOpen: CGFloat { lies ? 594 : .infinity }
     /// Tabs at the bottom: how far they go over the safe area, and how high their glass is
-    static let tabs: CGFloat = 49, tabsGlass: CGFloat = 62
+    static var tabs: CGFloat { lies ? 44 : 49 }
+    static var tabsGlass: CGFloat { lies ? 44 : 62 }
 }
 @_spi(Modules) extension DisplayList {
     /// What scrolled under a bar is seen as through milk, with a line where the bar ends. `over`: a dark bar is over a light page.
@@ -180,7 +195,7 @@ final class BarButton: UIControl {
     static var tall: CGFloat { BarSize.large }
     /// The top controller's own title, when its item has none.
     private var title: String? { topItem?.title ?? stack?.line.last?.title }
-    var isLarge: Bool { !inPlace && prefersLargeTitles && (topItem?.largeTitleDisplayMode ?? .automatic) != .never && (topItem?.largeTitleDisplayMode == .always || (items?.count ?? 0) < 2 || stack == nil) }
+    var isLarge: Bool { !inPlace && prefersLargeTitles && traitCollection.verticalSizeClass != .compact && (topItem?.largeTitleDisplayMode ?? .automatic) != .never && (topItem?.largeTitleDisplayMode == .always || (items?.count ?? 0) < 2 || stack == nil) }
     var full: CGFloat {
         let field = isStacked ? seeker?.searchBar.barHigh ?? 0 : 0
         return inPlace ? field : Self.high + (isLarge ? Self.tall : 0) + field
@@ -283,7 +298,7 @@ final class BarButton: UIControl {
     open override func layoutSubviews() {
         super.layoutSubviews()
         if !dressed { dress() }
-        var x: CGFloat = 16, right = bounds.width - 16
+        var x = BarSize.side, right = bounds.width - BarSize.side
         for i in lead.indices { lead[i].lay(x, 0, deep: true); x = lead[i].frame.maxX + 12 }
         for i in trail.indices.reversed() { right -= trail[i].width(true); trail[i].lay(right, 0, deep: true); right -= 12 }
         func middle(_ s: CGSize) -> CGPoint { var at = bounds.midX - s.width / 2; if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }; return CGPoint(x: at, y: 22 - s.height / 2) }
@@ -367,20 +382,21 @@ final class BarButton: UIControl {
     open override func layoutSubviews() {
         super.layoutSubviews()
         if !dressed { dress() }
+        let deep = BarSize.toolsAreDeep
         if let seat {
             // The field has all the room that the others leave.
-            let side: CGFloat = seeks && bounds.height == BarSize.tools && isOverKeys ? 8 : 28, wide = pieces.compactMap { $0?.width(false) }, rest = bounds.width - 2 * side - wide.reduce(0, +) - 12 * CGFloat(wide.count)
+            let all = pieces.count < 2 ? BarSize.fieldAlone : seeks ? BarSize.fieldOpen : .infinity, near: CGFloat = seeks && bounds.height == BarSize.tools && isOverKeys && !deep ? 8 : BarSize.toolsSide, side = max(near, (bounds.width - all) / 2), wide = pieces.compactMap { $0?.width(deep) }, rest = bounds.width - 2 * side - wide.reduce(0, +) - 12 * CGFloat(wide.count)
             var x = side
             if pieces.isEmpty { seat.frame = CGRect(x: x, y: 0, width: bounds.width - 2 * side, height: BarSize.tools) }
             for i in pieces.indices {
-                if i == seatAt { seat.frame = CGRect(x: x, y: 0, width: max(0, rest), height: BarSize.tools); x = seat.frame.maxX + 12 } else if let w = pieces[i]?.width(false) { pieces[i]!.lay(x, 0, deep: false); x += w + 12 }
+                if i == seatAt { seat.frame = CGRect(x: x, y: 0, width: max(0, rest), height: BarSize.tools); x = seat.frame.maxX + 12 } else if let w = pieces[i]?.width(deep) { pieces[i]!.lay(x, 0, deep: deep); x += w + 12 }
             }
             seat.setNeedsLayout()
             return
         }
-        let taken = pieces.reduce(0) { $0 + ($1?.width(false) ?? 0) }, gaps = pieces.filter { $0 == nil }.count, side: CGFloat = 28, one = gaps > 0 ? max(0, bounds.width - 2 * side - taken) / CGFloat(gaps) : 0
+        let taken = pieces.reduce(0) { $0 + ($1?.width(deep) ?? 0) }, gaps = pieces.filter { $0 == nil }.count, side = BarSize.toolsSide, one = gaps > 0 ? max(0, bounds.width - 2 * side - taken) / CGFloat(gaps) : 0
         var x = gaps > 0 ? side : bounds.midX - (taken + 12 * CGFloat(max(0, pieces.count - 1))) / 2
-        for i in pieces.indices { if let w = pieces[i]?.width(false) { pieces[i]!.lay(x, 0, deep: false); x += w + (gaps > 0 ? 0 : 12) } else { x += one } }
+        for i in pieces.indices { if let w = pieces[i]?.width(deep) { pieces[i]!.lay(x, 0, deep: deep); x += w + (gaps > 0 ? 0 : 12) } else { x += one } }
     }
     /// It went up with the keys.
     var isOverKeys = false
@@ -517,7 +533,7 @@ extension UINavigationControllerDelegate {
             // It is made before the other one is told.
             c?.loadViewIfNeeded()
             let was = shown, left = was?.parts(moves)
-            was?.viewIfLoaded?.removeFromSuperview()
+            was?.leavesItsPlace()
             was?.navigationItem.searchController?.viewIfLoaded?.removeFromSuperview()
             was?.navigationItem.places(false)
             shown = c
@@ -526,7 +542,7 @@ extension UINavigationControllerDelegate {
             if let c {
                 c.view.frame = room.bounds
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
+                if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; c.givesFocusBack(); own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
                 c.navigationItem.searchController?.shows()
             }
             let told = own.seen
@@ -583,7 +599,7 @@ extension UINavigationControllerDelegate {
             low.isHidden = own.isToolbarHidden && low.seat == nil
             low.items = own.isToolbarHidden ? nil : own.topViewController?.toolbarItems
             bar.follows(own.outer == nil ? own.line.last.flatMap { c in c.contentScrollView(for: .top) ?? c.viewIfLoaded.flatMap(first) } : nil)
-            bar.frame = CGRect(x: 0, y: safe.top + roomOverBar, width: bounds.width, height: away ? 0 : bar.stands + bar.over)
+            bar.frame = CGRect(x: 0, y: max(safe.top + roomOverBar, BarSize.drop), width: bounds.width, height: away ? 0 : bar.stands + bar.over)
             if (bar.alpha == 0) != away {
                 bar.alpha = away ? 0 : 1
                 // It goes up as it fades.

@@ -5,17 +5,20 @@ import CoreGraphics
 @MainActor final class TextDrop: NSObject, DropPlace, UITextDropRequest {
     private let own: any Choosable
     let dropSession: any UIDropSession
+    /// Where the words are in this text, if they were taken up in it.
+    private let home: NSRange?
     private var droppable: (UIView & UITextDroppable)? { own as? UIView & UITextDroppable }
     init?(_ v: any Choosable, _ d: Dragging) {
         guard v.takesCaret, (v as? UIControl)?.isEnabled != false else { return nil }
-        (own, dropSession) = (v, d)
+        (own, dropSession, home) = (v, d, d.words.flatMap { $0.own === v ? $0.range : nil })
         super.init()
     }
     var placeID: ObjectIdentifier { ObjectIdentifier(own) }
-    private func index(_ d: any UIDropSession) -> Int { (own.closestPosition(to: d.location(in: own)) as? Place)?.at ?? own.whole.length }
+    /// The words go to a place over the finger, that it doesn't cover.
+    private func index(_ d: any UIDropSession) -> Int { let p = d.location(in: own); return (own.closestPosition(to: CGPoint(x: p.x, y: p.y - 20)) as? Place)?.at ?? own.whole.length }
     var dropPosition: UITextPosition { Place(index(dropSession)) }
-    var suggestedProposal: UITextDropProposal { UITextDropProposal(operation: .copy) }
-    var isSameView: Bool { false }
+    var suggestedProposal: UITextDropProposal { UITextDropProposal(operation: home == nil ? .copy : .move) }
+    var isSameView: Bool { home != nil }
     private var proposal: UITextDropProposal { droppable.flatMap { v in v.textDropDelegate?.textDroppableView(v, proposalForDrop: self) } ?? suggestedProposal }
 
     func takes(_ d: Dragging) -> Bool { d.canLoadObjects(ofClass: NSString.self) }
@@ -34,9 +37,16 @@ import CoreGraphics
         if let v = droppable { v.textDropDelegate?.textDroppableView(v, willPerformDrop: self) }
         guard how.dropPerformer == .view else { return }
         d.figure?.sinks(at: caret(i))
-        d.loadObjects(ofClass: NSString.self) { [own] all in
-            let to: NSRange
+        d.loadObjects(ofClass: NSString.self) { [own, home] all in
+            var to: NSRange
             switch how.dropAction { case .insert: to = NSRange(location: min(i, own.whole.length), length: 0); case .replaceSelection: to = own.chosen; case .replaceAll: to = NSRange(location: 0, length: own.whole.length) }
+            if how.operation == .move, let home {
+                // They leave their place first. Who lets them go over it leaves them there.
+                if i >= home.location, i <= NSMaxRange(home) { return }
+                own.chosen = home
+                own.insertText("")
+                if to.location > home.location { to.location -= home.length }
+            }
             own.chosen = to
             let words = all.map { $0 as String }.joined(separator: " "), set = Self.apart(words, to, in: own.whole, own.smartInsertDeleteType != .no)
             own.insertText(set)
