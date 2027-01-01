@@ -52,6 +52,8 @@ fn (w: mut Program)->check_inner(id: u32) usize {
     }
     let first: u32 = u32(w.decls.len())
     w->open(id)
+    w->check_owed_by(id)
+    w->check_override(id)
     var count: usize = 0
     for one in first..<u32(w.decls.len()) {
         if w.decl(one).kind.is_type() {
