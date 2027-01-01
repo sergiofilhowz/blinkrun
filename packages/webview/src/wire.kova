@@ -1,0 +1,139 @@
+// What goes between an app and its web pages is bytes, `ios/modules/WebKit/Wire.swift` is the other
+// side: numbers from the lowest one on, texts with how long they are before them. Both sides are
+// ours, so what is read is what was written.
+
+// From the app: the kind, the number of the web view (0 for none), and what the kind has.
+const APP_OPENS: u8 = 1
+const APP_CLOSES: u8 = 2
+const APP_SIZES: u8 = 3
+const APP_SCROLLS: u8 = 4
+const APP_LOOKS: u8 = 5
+const APP_STORES: u8 = 6
+const APP_LOADS: u8 = 10
+const APP_SHOWS: u8 = 11
+const APP_GOES: u8 = 12
+const APP_RELOADS: u8 = 13
+const APP_STOPS: u8 = 14
+const APP_DECIDES: u8 = 20
+const APP_HEADS: u8 = 21
+const APP_FEEDS: u8 = 22
+const APP_ENDS: u8 = 23
+const APP_RUNS: u8 = 30
+const APP_SCRIPTS: u8 = 31
+const APP_LISTENS: u8 = 32
+const APP_REPLIES: u8 = 33
+const APP_TOUCHES: u8 = 40
+const APP_TYPES: u8 = 41
+const APP_PRESSES: u8 = 42
+const APP_FOCUSES: u8 = 43
+const APP_SNAPS: u8 = 50
+const APP_FINDS: u8 = 51
+const APP_READS: u8 = 52
+const APP_COOKIES: u8 = 60
+const APP_SETS_COOKIE: u8 = 61
+const APP_DROPS_COOKIE: u8 = 62
+const APP_RECORDS: u8 = 63
+const APP_CLEARS: u8 = 64
+
+// To the app
+const SAYS_TILES: u8 = 1
+const SAYS_SIZE: u8 = 2
+const SAYS_SCROLL: u8 = 3
+const SAYS_STARTS: u8 = 9
+const SAYS_ACTION: u8 = 10
+const SAYS_RESPONSE: u8 = 11
+const SAYS_BEGUN: u8 = 12
+const SAYS_MOVED: u8 = 13
+const SAYS_COMMITTED: u8 = 14
+const SAYS_READ: u8 = 15
+const SAYS_FINISHED: u8 = 16
+const SAYS_FAILED: u8 = 17
+const SAYS_STATE: u8 = 18
+const SAYS_HISTORY: u8 = 19
+const SAYS_RESULT: u8 = 20
+const SAYS_MESSAGE: u8 = 21
+const SAYS_DIALOG: u8 = 22
+const SAYS_POPUP: u8 = 23
+const SAYS_TASK: u8 = 24
+const SAYS_TASK_ENDS: u8 = 25
+const SAYS_FOCUS: u8 = 26
+const SAYS_CLOSED: u8 = 27
+const SAYS_ANSWER: u8 = 28
+const SAYS_COOKIES_MOVED: u8 = 29
+const SAYS_MISSING: u8 = 30
+const SAYS_KEPT: u8 = 31
+
+struct Reader {
+    bytes: List<u8>,
+    at: usize,
+}
+
+fn Reader.new(bytes: own List<u8>) Reader {
+    return Reader{ bytes: own bytes, at: 0 }
+}
+
+fn (r: mut Reader)->byte() u8 {
+    r.at += 1
+    return r.bytes[r.at - 1]
+}
+
+fn (r: mut Reader)->flag() bool {
+    return r->byte() != 0
+}
+
+fn (r: mut Reader)->word() u32 {
+    r.at += 4
+    return u32.from_little_endian(r.bytes[(r.at - 4)..<r.at])
+}
+
+fn (r: mut Reader)->real() f64 {
+    r.at += 8
+    return f64.from_bits(u64.from_little_endian(r.bytes[(r.at - 8)..<r.at]))
+}
+
+fn (r: mut Reader)->data() List<u8> {
+    let n: usize = usize(r->word())
+    r.at += n
+    return List<u8>.from(r.bytes[(r.at - n)..<r.at])
+}
+
+fn (r: mut Reader)->text() String {
+    return String.from(r->data())
+}
+
+// Something for the app. Its length goes before it when it is said.
+struct Note {
+    bytes: List<u8>,
+}
+
+fn Note.new(kind: u8, view: u32) Note {
+    var note = Note{ bytes: List<u8>.new() }
+    note->byte(kind)
+    note->word(view)
+    return note
+}
+
+fn (n: mut Note)->byte(x: u8) {
+    n.bytes->push(x)
+}
+
+fn (n: mut Note)->flag(x: bool) {
+    n.bytes->push(u8(x))
+}
+
+fn (n: mut Note)->word(x: u32) {
+    n.bytes->append(u32.to_little_endian(x))
+}
+
+fn (n: mut Note)->real(x: f64) {
+    n.bytes->append(u64.to_little_endian(f64.to_bits(x)))
+}
+
+fn (n: mut Note)->data(x: []u8) {
+    n->word(u32(x.len()))
+    n.bytes->append(x)
+}
+
+fn (n: mut Note)->text(x: String) {
+    n->data(x.bytes())
+}

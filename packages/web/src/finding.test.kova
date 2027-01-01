@@ -1,0 +1,25 @@
+import std::testing
+
+fn (s: mut Stage)->found(words: String, ask: FindAsk) String {
+    if !s.tab->find_words(words, ask) {
+        return "none"
+    }
+    return s->said(
+        "var s = getSelection(); s + ' ' + s.anchorNode.data.trim() + ' ' + s.anchorOffset",
+    )
+}
+
+test "words in a page" {
+    var s = Stage.of(
+        "<p>One caf\u{e9} here</p><p>a C<b>afe</b> there</p><script>cafe</script><p style='display:none'>cafe</p><p>two\n words</p>",
+    )
+    testing::expect(s->found("cafe", FindAsk{ .. }) == "caf\u{e9} One caf\u{e9} here 4")
+    testing::expect(s->found("cafe", FindAsk{ .. }) == "Cafe a C 2")
+    testing::expect(s->found("cafe", FindAsk{ .. }) == "caf\u{e9} One caf\u{e9} here 4")
+    testing::expect(s->found("cafe", FindAsk{ backwards: true, wraps: false, .. }) == "none")
+    testing::expect(s->found("CAFE", FindAsk{ minds_case: true, .. }) == "none")
+    testing::expect(s->found("two words", FindAsk{ .. }) == "two words two\n words 0")
+    // Not from one paragraph to the next.
+    testing::expect(s->found("here a", FindAsk{ .. }) == "none")
+    testing::expect(s->found("", FindAsk{ .. }) == "none")
+}

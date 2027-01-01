@@ -217,6 +217,8 @@ extension UIScrollViewDelegate {
     open var minimumZoomScale: CGFloat = 1 { didSet { unpinches() } }
     open var maximumZoomScale: CGFloat = 1 { didSet { unpinches() } }
     var zoom: Zoom?
+    /// What of it two fingers make larger
+    @_spi(Modules) open var zoomed: UIView? { delegate?.viewForZooming(in: self) }
     private var pan: UIPanGestureRecognizer?
     public var panGestureRecognizer: UIPanGestureRecognizer {
         if let pan { return pan }
