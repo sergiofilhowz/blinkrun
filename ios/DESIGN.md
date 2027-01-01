@@ -153,6 +153,19 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
 - **Loading.** Each request passes through the thread's loop: the navigation delegate is asked there before it goes out and when its answer's head has come, a scheme of the app's own is answered by its handler, and with
   `BLINKRUN_NETWORK=off` only this process's own servers are reached. Cookies, caches and `localStorage` belong to a `WKWebsiteDataStore`.
 - **Where WebKit isn't Chromium**, a page in an app sees WebKit: `packages/web` has one option for it, which no Playwright test sets.
+- **Order.** What an app hears of a navigation comes in the order that Apple's answers show (`ios-web-order`): the action, the start, the response, the commit, the end, and between them the observers. A script's result comes before what the
+  script led to. The title comes by itself, mostly after the end.
+- **Safari and signing in.** `SFSafariViewController` and `ASWebAuthenticationSession` are a `WKWebView` of the library with Safari's bars around it. A PDF is drawn by the library's own reader, page under page.
+- **What it costs.** With nothing else running, on a screen of 3x: the first page of an app takes about 0.15 s and 120 MB, half of it the realm and the fonts. Each page after it is there in about 10 ms and takes 10 to 30 MB.
+
+What differs from an iPhone's, and is known:
+
+- All content worlds share the built-in prototypes, what a script puts on a node and the `detail` of a `CustomEvent`. A world that is first used after the page's scripts sees the built-ins as those left them.
+- A page that the app gives as text is no place of the history, as in WebKit, but what lay ahead is gone.
+- A navigation that waits for the app's answer takes the place of the one before it at once; WebKit keeps that one until the answer is there.
+- A custom scheme's handler gets no preflight, a download that broke off isn't taken up again, and how far an inner part is pulled over its end isn't seen.
+- A PDF has no text to find and no links.
+- Text can't be selected by a finger, no menu comes over a page, and Safari has no reader. A desktop page, the camera and proxies are missing by name.
 
 ## Without a network
 
