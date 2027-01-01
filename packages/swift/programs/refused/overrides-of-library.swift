@@ -38,7 +38,7 @@ class E0 { @objc func ob() {}; func plain() {} }
 extension E0 { @objc func ex() {}; func ey() {} }
 class E1: E0 { override func ex() {} }
 class E2: E0 {}
-extension E2 { override func ob() {} }
+extension E2 { override func ob() {} } // refused
 extension E2 { func plain() {} } // refused
 extension E2 { func ob(_ x: Int) {} }
 class F0 { required init() {}; }
