@@ -419,3 +419,37 @@ struct TopScreen: View {
         .ignoresSafeArea()
     }
 }
+
+/// Buttons of bars that can't be pressed, in SwiftUI's bar and, over it in a sheet, in UIKit's.
+struct BarsOffScreen: View {
+    /// 0: SwiftUI's. 1: in a sheet. 2: UIKit's in a sheet.
+    let kind: Int
+    @State private var shown = false
+    private var own: some View {
+        List(0..<4) { Text("Row \($0)") }.navigationTitle("Off").navigationBarTitleDisplayMode(.inline).toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") {}.disabled(true) }
+            ToolbarItem(placement: .confirmationAction) { Button("Add", systemImage: "checkmark") {}.disabled(true) }
+            ToolbarItem(placement: .primaryAction) { Button("Save") {}.disabled(true) }
+            ToolbarItem(placement: .bottomBar) { Button("Done", role: .confirm) {}.disabled(true) }
+        }
+    }
+    var body: some View {
+        switch kind {
+        case 0: NavigationStack { own }
+        case 1: Color.gray.ignoresSafeArea().onAppear { shown = true }.sheet(isPresented: $shown) { NavigationStack { own } }
+        default: Color.gray.ignoresSafeArea().onAppear { shown = true }.sheet(isPresented: $shown) { Bar().ignoresSafeArea() }
+        }
+    }
+    private struct Bar: UIViewControllerRepresentable {
+        func makeUIViewController(context: Context) -> UINavigationController {
+            let c = UIViewController(), off = UIBarButtonItem(image: UIImage(systemName: "checkmark"), style: .prominent, target: nil, action: nil)
+            c.view.backgroundColor = .systemBackground
+            c.title = "Off"
+            off.isEnabled = false
+            c.navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: nil, action: nil)
+            c.navigationItem.rightBarButtonItem = off
+            return UINavigationController(rootViewController: c)
+        }
+        func updateUIViewController(_ v: UINavigationController, context: Context) {}
+    }
+}

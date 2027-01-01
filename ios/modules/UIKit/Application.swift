@@ -181,6 +181,7 @@ extension UIApplication {
     @_spi(Modules) public static func open(_ window: (UIWindowScene) -> UIWindow?) {
         let app = shared, scene = app.connectedScenes.first as! UIWindowScene
         UITraitCollection.current = UIScreen.main.traitCollection
+        startTypes()
         _ = app.delegate?.application(app, didFinishLaunchingWithOptions: nil)
         NotificationCenter.default.post(name: didFinishLaunchingNotification, object: app)
         let how = app.delegate?.application(app, configurationForConnecting: scene.session, options: UIScene.ConnectionOptions())
