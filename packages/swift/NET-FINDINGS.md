@@ -98,3 +98,39 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    (a?.n, k) = (1, 2)
    print(a!.n, k)                             // 1 2
    ```
+
+13. A type and a function of one name, which Swift itself refuses but C's headers have (`kevent`, `stat`, `flock`). In `find_name` (`lang/express.kova`), when the last of the globals found is a type, the functions are dropped; Darwin declares the functions first because of this, which is enough for a call. The name by itself is still taken for the type, where Apple's compiler takes the function. **This is what stops swift-nio's event loop** (`private let sysKevent = kevent` and `sysStat = stat` in `System.swift`; the errors are told at `:936` and `:1137`):
+
+   ```swift
+   import Darwin
+   let call = kevent
+   let q = kqueue()
+   print(call(q, nil, 0, nil, 0, nil), kevent().flags)   // `0 0`; here "no `init` takes these arguments"
+   ```
+
+14. A place behind `?` of something that is only read, when a pointer is on the way:
+
+   ```swift
+   struct S { var n = 0 }
+   var all: [UnsafeMutablePointer<S>] = [.allocate(capacity: 1)]
+   all[0].initialize(to: S())
+   all.last?.pointee.n = 5                    // "`last` has no place in `Array<UnsafeMutablePointer<S>>`"
+   print(all[0].pointee.n)                    // 5
+   ```
+
+15. Modules in C: a variable of each thread isn't ready (`cc/made.kova`, "not ready: the variable"). Each stack of ours is a thread, so each has to have its own. swift-nio keeps its event loop in two of them (`CNIOPosix`); `ios/lib/CNIOPosix` stands for that module meanwhile and can go when this works:
+
+   ```c
+   extern _Thread_local unsigned long mine;   /* and in the .c: _Thread_local unsigned long mine; */
+   static inline unsigned long get_mine(void) { return mine; }
+   ```
+
+16. Modules in C: `int_least8_t` … `uint_least64_t`, `int_fast8_t` and `uint_fast8_t` aren't known to the importer, which writes their names into a module that has no such types (132 problems in NIOConcurrencyHelpers, by `CNIOAtomics.h`). They belong in `swift_type_of` of `cc/importer.kova`, beside `int8_t` and the others; tried in a build that wasn't kept, that leaves 0 problems.
+
+17. Something Swift refuses is taken, and the program falls when it runs: a function with parameters that may be nil, given to a `@convention(c)` whose parameters may not ("C function pointer signature … is not compatible with expected type" on a Mac; here the call ends with "the program has read or written at 18", in `(convert)`):
+
+   ```swift
+   func take(_ a: UnsafePointer<CChar>!, _ n: Int32) -> Int32 { return Int32(a[0]) + n }
+   let c: @convention(c) (UnsafePointer<CChar>, Int32) -> Int32 = take
+   print(c("B", 1))
+   ```

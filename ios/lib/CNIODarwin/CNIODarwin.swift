@@ -1,7 +1,7 @@
 // What swift-nio has in C for Apple's systems: its own sources are empty for our compiler of C, which compiles for the machine that runs the
 // program. Names and shapes are those of that module, and what they do is what our Darwin does.
 
-import Darwin
+@_exported import Darwin
 
 public struct CNIODarwin_mmsghdr {
     public var msg_hdr: msghdr, msg_len: UInt32
