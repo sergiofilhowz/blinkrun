@@ -34,12 +34,20 @@ fn (e: mut Engine)->open_socket(
         e->deliver(view, web::IoEvent.Failed{ id: id, text: "net::ERR_INTERNET_DISCONNECTED" })
         return
     }
+    if it.rules.len() > 0 {
+        let wanted: Wanted = it.wanted(target, KIND_SOCKET, web::MAIN_FRAME, "GET")
+        if e.judge(it, wanted).is_blocked {
+            e->deliver(view, web::IoEvent.SocketFailed{ id: id })
+            return
+        }
+    }
     let origin: url::Origin = it.tab.page.address.origin()
     let top_site: String = cookies::site_of(origin)
     let home: ?mut Store = mut e.stores->get(store)
     if home == null {
         return
     }
+    home.session.who.user_agent = it.tab.page.user_agent().clone()
     var request: net::Request = home.session->socket_request(
         target,
         origin,

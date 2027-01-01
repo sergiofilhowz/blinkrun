@@ -1,0 +1,90 @@
+import std
+import std::fs
+import std::stdout
+import text::real
+
+// What the functions of `real` give, for `tools/against/real.py`. Each line of the file has the
+// name of one and the bits of its numbers, in pairs where it takes two; what comes out has the same
+// lines with the bits of the answers.
+
+fn of_two(name: String, x: f64, y: f64) ?f64 {
+    match name {
+        "pow" => return real::pow(x, y)
+        "atan2" => return real::atan2(x, y)
+        "hypot" => return real::hypot(x, y)
+        "fmod" => return real::fmod(x, y)
+        "remainder" => return real::remainder(x, y)
+        "jn" => return real::jn(i32(x), y)
+        "yn" => return real::yn(i32(x), y)
+        _ => return null
+    }
+}
+
+fn of_one(name: String, x: f64) f64 {
+    match name {
+        "sin" => return real::sin(x)
+        "cos" => return real::cos(x)
+        "tan" => return real::tan(x)
+        "asin" => return real::asin(x)
+        "acos" => return real::acos(x)
+        "atan" => return real::atan(x)
+        "sinh" => return real::sinh(x)
+        "cosh" => return real::cosh(x)
+        "tanh" => return real::tanh(x)
+        "asinh" => return real::asinh(x)
+        "acosh" => return real::acosh(x)
+        "atanh" => return real::atanh(x)
+        "exp" => return real::exp(x)
+        "exp2" => return real::exp2(x)
+        "exp10" => return real::exp10(x)
+        "expm1" => return real::expm1(x)
+        "log" => return real::log(x)
+        "log2" => return real::log2(x)
+        "log10" => return real::log10(x)
+        "log1p" => return real::log1p(x)
+        "cbrt" => return real::cbrt(x)
+        "erf" => return real::erf(x)
+        "erfc" => return real::erfc(x)
+        "lgamma" => return real::lgamma(x)
+        "tgamma" => return real::tgamma(x)
+        "sinpi" => return real::sinpi(x)
+        "cospi" => return real::cospi(x)
+        "tanpi" => return real::tanpi(x)
+        "j0" => return real::j0(x)
+        "j1" => return real::j1(x)
+        "y0" => return real::y0(x)
+        "y1" => return real::y1(x)
+        _ => panic("no such function: ${name}")
+    }
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    var file = try fs::FileReader.open(args[1], io)
+    let text: String = try file->read_all(1 << 30, io)
+    for line in text.lines() {
+        var name = ""
+        var before: ?f64 = null
+        var out = ""
+        for word in line.split(" ") {
+            if name == "" {
+                name = word.clone()
+                out->append(word)
+                continue
+            }
+            let x: f64 = f64.from_bits(u64.parse(word) ?? 0)
+            var answer: f64 = 0.0
+            if of_two(name, 1.0, 1.0) == null {
+                answer = of_one(name, x)
+            } else if before == null {
+                before = x
+                continue
+            } else {
+                answer = of_two(name, before, x) ?? 0.0
+                before = null
+            }
+            out->append(" ${f64.to_bits(answer)}")
+        }
+        out->append("\n")
+        try stdout::print(out, io)
+    }
+}

@@ -9,7 +9,7 @@ import CoreGraphics
 @_foreign public nonisolated enum UIAccessibilityContainerType: Int, Sendable { case none, dataTable, list, landmark, semanticGroup }
 @_foreign public nonisolated enum UIAccessibilityScrollDirection: Int, Sendable { case right = 1, left, up, down, next, previous }
 @_foreign public nonisolated enum UIAccessibilityNavigationStyle: Int, Sendable { case automatic, separate, combined }
-@MainActor @preconcurrency public protocol UIAccessibilityIdentification: NSObjectProtocol { var accessibilityIdentifier: String? { get set } }
+public protocol UIAccessibilityIdentification: NSObjectProtocol { @MainActor @preconcurrency var accessibilityIdentifier: String? { get set } }
 
 /// What every object of an app answers to VoiceOver. Views and elements have these as their own, which a class may change;
 /// any other object says nothing.
@@ -72,18 +72,18 @@ extension NSObjectProtocol {
     public nonisolated struct Settings: Sendable { public var voiceOver = false, reduceMotion = false, boldText = false, reduceTransparency = false, switchControl = false, differentiate = false, invert = false }
     public static var settings = Settings()
     public private(set) static var posted: [(notification: Notification, argument: Any?)] = []
-    public static func post(notification: Notification, argument: Any?) { posted.append((notification, argument)) }
-    public static var isVoiceOverRunning: Bool { settings.voiceOver }
-    public static var isReduceMotionEnabled: Bool { settings.reduceMotion }
-    public static var isBoldTextEnabled: Bool { settings.boldText }
-    public static var isReduceTransparencyEnabled: Bool { settings.reduceTransparency }
-    public static var isSwitchControlRunning: Bool { settings.switchControl }
-    public static var isInvertColorsEnabled: Bool { settings.invert }
-    public static var shouldDifferentiateWithoutColor: Bool { settings.differentiate }
-    public static var prefersCrossFadeTransitions: Bool { false }
-    public static var isSpeakScreenEnabled: Bool { false }
-    public static func focusedElement(using: AssistiveTechnologyIdentifier?) -> Any? { nil }
-    public static func convertToScreenCoordinates(_ r: CGRect, in view: UIView) -> CGRect { view.convert(r, to: UIScreen.main.coordinateSpace) }
+    @MainActor @preconcurrency public static func post(notification: Notification, argument: Any?) { posted.append((notification, argument)) }
+    @MainActor @preconcurrency public static var isVoiceOverRunning: Bool { settings.voiceOver }
+    @MainActor @preconcurrency public static var isReduceMotionEnabled: Bool { settings.reduceMotion }
+    @MainActor @preconcurrency public static var isBoldTextEnabled: Bool { settings.boldText }
+    @MainActor @preconcurrency public static var isReduceTransparencyEnabled: Bool { settings.reduceTransparency }
+    @MainActor @preconcurrency public static var isSwitchControlRunning: Bool { settings.switchControl }
+    @MainActor @preconcurrency public static var isInvertColorsEnabled: Bool { settings.invert }
+    @MainActor @preconcurrency public static var shouldDifferentiateWithoutColor: Bool { settings.differentiate }
+    @MainActor @preconcurrency public static var prefersCrossFadeTransitions: Bool { false }
+    @MainActor @preconcurrency public static var isSpeakScreenEnabled: Bool { false }
+    @MainActor @preconcurrency public static func focusedElement(using: AssistiveTechnologyIdentifier?) -> Any? { nil }
+    @MainActor @preconcurrency public static func convertToScreenCoordinates(_ r: CGRect, in view: UIView) -> CGRect { view.convert(r, to: UIScreen.main.coordinateSpace) }
     @_foreign public nonisolated struct AssistiveTechnologyIdentifier: Hashable, Sendable { public let rawValue: String; public static let notificationVoiceOver = Self(rawValue: "UIAccessibilityNotificationVoiceOverIdentifier") }
     public nonisolated static let voiceOverStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityVoiceOverStatusDidChangeNotification"), reduceMotionStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityReduceMotionStatusDidChangeNotification")
     public nonisolated static let elementFocusedNotification = Foundation.Notification.Name("UIAccessibilityElementFocusedNotification"), announcementDidFinishNotification = Foundation.Notification.Name("UIAccessibilityAnnouncementDidFinishNotification"), boldTextStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityBoldTextStatusDidChangeNotification")
@@ -95,7 +95,7 @@ extension NSAttributedString.Key {
 
 @_foreign public nonisolated struct UIAccessibilityTextualContext: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let wordProcessing = Self(rawValue: "wordProcessing"), narrative = Self(rawValue: "narrative"), messaging = Self(rawValue: "messaging"), spreadsheet = Self(rawValue: "spreadsheet"), fileSystem = Self(rawValue: "fileSystem"), sourceCode = Self(rawValue: "sourceCode"), console = Self(rawValue: "console") }
 /// Read line by line, as a page of a book.
-@MainActor @preconcurrency public protocol UIAccessibilityReadingContent { func accessibilityLineNumber(for p: CGPoint) -> Int; func accessibilityContent(forLineNumber: Int) -> String?; func accessibilityFrame(forLineNumber: Int) -> CGRect; func accessibilityPageContent() -> String?; func accessibilityAttributedContent(forLineNumber: Int) -> NSAttributedString?; func accessibilityAttributedPageContent() -> NSAttributedString? }
+public protocol UIAccessibilityReadingContent { func accessibilityLineNumber(for p: CGPoint) -> Int; func accessibilityContent(forLineNumber: Int) -> String?; func accessibilityFrame(forLineNumber: Int) -> CGRect; func accessibilityPageContent() -> String?; func accessibilityAttributedContent(forLineNumber: Int) -> NSAttributedString?; func accessibilityAttributedPageContent() -> NSAttributedString? }
 extension UIAccessibilityReadingContent { public func accessibilityAttributedContent(forLineNumber n: Int) -> NSAttributedString? { accessibilityContent(forLineNumber: n).map { NSAttributedString(string: $0) } }; public func accessibilityAttributedPageContent() -> NSAttributedString? { accessibilityPageContent().map { NSAttributedString(string: $0) } } }
 extension UIColor {
     /// What somebody who hears the screen is told of it, by its hue and how light and how grey it is.

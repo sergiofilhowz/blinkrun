@@ -198,9 +198,10 @@ pub fn (w: World).standing() u64 {
     return n ^ (n >> 29)
 }
 
-// Whether a function is one of the C library's
+// Whether a function is one of the C library's. Who calls it may have said what it is like before
+// the library's own file was read: it is where its body is that counts.
 pub fn (w: World).is_of_library(number: u32) bool {
-    let id: u32 = w.m.functions[usize(number)]
+    let id: u32 = w.meant(w.m.functions[usize(number)])
     return w.r.place_of(w.decls[usize(id)].at).starts_with("${w.r.library}/")
 }
 
@@ -424,6 +425,11 @@ fn (w: World).asks_for_others() bool {
 
 pub fn (w: World).code_made() []u8 in w {
     return w.m.e.asm.bytes
+}
+
+// What in it isn't to be cut in two: from where, to where
+pub fn (w: World).wholes_made() [][2]u32 in w {
+    return w.m.e.wholes
 }
 
 pub fn (w: World).frame_made() code::Frame {

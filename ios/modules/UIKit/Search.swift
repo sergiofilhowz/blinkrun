@@ -7,6 +7,7 @@ import CoreGraphics
 @MainActor @preconcurrency public protocol UIBarPositioning: NSObjectProtocol { var barPosition: UIBarPosition { get } }
 @MainActor @preconcurrency public protocol UIBarPositioningDelegate: NSObjectProtocol { func position(for bar: any UIBarPositioning) -> UIBarPosition }
 extension UIBarPositioningDelegate { public func position(for bar: any UIBarPositioning) -> UIBarPosition { .any } }
+@MainActor @preconcurrency public protocol UIToolbarDelegate: UIBarPositioningDelegate {}
 @MainActor @preconcurrency public protocol UISearchBarDelegate: UIBarPositioningDelegate {
     func searchBarShouldBeginEditing(_ b: UISearchBar) -> Bool
     func searchBarTextDidBeginEditing(_ b: UISearchBar)

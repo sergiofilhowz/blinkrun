@@ -1,0 +1,19 @@
+["a", "b", "c", "d"]
+done
+not 3
+true
+done 1
+false
+said 0 ()
+said 3 ()
+said 4 ()
+said 1 ()
+said 2 ()
+true
+caught 1
+true
+true
+4
+5
+true true
+exit 0

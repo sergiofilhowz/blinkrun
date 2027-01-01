@@ -1,0 +1,416 @@
+import std::math
+
+// What is so near to 0 that it is hardly changed
+pub fn less(x: f64, by: f64) f64 {
+    if x == 0.0 {
+        return x
+    }
+    return x - by
+}
+
+// m × 2^k
+pub struct Power {
+    m: Two,
+    k: i32,
+}
+
+// e^r - 1 of a small r
+fn (r: Two).grown() Two {
+    let x: f64 = r.hi
+    let high: f64 = 1.0 / 120.0 + x * (1.0 / 720.0 + x * (1.0 / 5040.0))
+    let rest: f64 = x * x * x * (1.0 / 6.0 + x * (1.0 / 24.0 + x * high))
+    return r + (r * r).scaled(0.5).plus(rest)
+}
+
+// e^x of no more than some thousands
+fn (x: Two).power() Power {
+    let n: f64 = math::round_even(x.hi * (64.0 * 1.4426950408889634))
+    let count = i32(n)
+    let r: Two = Two{ hi: x.hi - n * STEP, lo: x.lo } - STEP_REST * (n)
+    let at = usize((count % 64 + 64) % 64) * 2
+    let t: Two = Two{ hi: POWERS[at], lo: POWERS[at + 1] }
+    return Power{ m: t + t * r.grown(), k: (count - i32(at / 2)) / 64 }
+}
+
+// e^x - 1, of an x that isn't far from 0
+fn (x: Two).power_less_one() Two {
+    if math::abs(x.hi) < 0.005 {
+        return x.grown()
+    }
+    let p: Power = x.power()
+    return p.m.scaled(power_of_two(p.k)).plus(-1.0)
+}
+
+fn (x: Two).lifted_power() f64 {
+    if x.hi > 710.0 {
+        if x.hi > 711.0 {
+            return f64.INF
+        }
+    } else if x.hi < -760.0 {
+        return 0.0
+    }
+    let p: Power = x.power()
+    return p.m.lifted(p.k)
+}
+
+// e^(x + more) by numbers of 53 bits, where what comes out is certain; `off` is how far off the sum
+// may be.
+fn quick_power(x: f64, more: f64, off: f64) ?f64 {
+    if !(math::abs(x) < 700.0) {
+        return null
+    }
+    let n: f64 = math::round_even(x * (64.0 * 1.4426950408889634))
+    let count = i32(n)
+    let r: f64 = x - n * STEP
+    let lo: f64 = more - n * STEP_REST.hi
+    let z: f64 = r + lo
+    let high: f64 = 1.0 / 24.0 + z * (1.0 / 120.0 + z * (1.0 / 720.0))
+    let rest: f64 = z * z * (0.5 + z * (1.0 / 6.0 + z * high))
+    let at = usize(count & 63) * 2
+    let t: f64 = POWERS[at]
+    let sure: ?f64 = certain(t, POWERS[at + 1] + t * (r + (lo + rest)), t * (off + 2e-18))
+    if sure == null {
+        return null
+    }
+    return sure * power_of_two(count >> 6)
+}
+
+pub fn exp(x: f64) f64 {
+    let quick: ?f64 = quick_power(x, 0.0, 0.0)
+    if quick != null {
+        return quick
+    }
+    if math::is_nan(x) {
+        return x
+    }
+    return Two.of(x).lifted_power()
+}
+
+pub fn exp2(x: f64) f64 {
+    if math::is_nan(x) || math::is_inf(x) {
+        return exp(x)
+    }
+    return (LN2 * math::clamp(x, -1100.0, 1100.0)).lifted_power()
+}
+
+pub fn exp10(x: f64) f64 {
+    if math::is_nan(x) || math::is_inf(x) {
+        return exp(x)
+    }
+    return (LN10 * math::clamp(x, -400.0, 400.0)).lifted_power()
+}
+
+pub fn expm1(x: f64) f64 {
+    if math::is_nan(x) || math::abs(x) < 1e-17 {
+        return x
+    }
+    if x > 100.0 {
+        return exp(x)
+    }
+    if x < -50.0 {
+        return -1.0
+    }
+    return Two.of(x).power_less_one().one()
+}
+
+// How far off a quick logarithm is at most: very near to 1 nothing is added to what is small
+// itself.
+fn off_by(l: f64) f64 {
+    if math::abs(l) < 0.007 {
+        return math::abs(l) * 1e-18
+    }
+    return 3e-20 + math::abs(l) * 1e-19
+}
+
+// The logarithm by numbers of 53 bits, as the sum of two
+fn quick_logarithm(x: f64) Two {
+    let bits: u64 = f64.to_bits(x)
+    let from: u64 = bits -% 0x3FE6_A09E_0000_0000
+    let up = i64.wrap(from) >> 52
+    let at = usize((from >> 45) & 127) * 3
+    let down: u64 = bits -% (u64.wrap(up) << 52)
+    let m: f64 = f64.from_bits(down)
+    let c: f64 = LOGS[at]
+    // `c` has ten bits, so each of these is exact.
+    let m1: f64 = f64.from_bits(down & 0xFFFF_FFFF_F000_0000)
+    let z: Two = joined(m1 * c - 1.0, (m - m1) * c)
+    let k = f64(up)
+    let a: Two = sum(k * (64.0 * STEP), LOGS[at + 1])
+    let b: Two = sum(a.hi, z.hi)
+    let y: f64 = z.hi
+    let high: f64 = 0.2 - y * (1.0 / 6.0 - y * (1.0 / 7.0 - y * (0.125 - y * (1.0 / 9.0))))
+    let rest: f64 = y * y * (-0.5 + y * (0.3333333333333333 - y * (0.25 - y * high)))
+    let little: f64 = k * (64.0 * STEP_REST.hi) + LOGS[at + 2] + a.lo + z.lo * (1.0 - y)
+    return joined(b.hi, b.lo + (little + rest))
+}
+
+// ln(1 + z) of a small z
+fn (z: Two).near_one() Two {
+    let x: f64 = z.hi
+    let high: f64 = 1.0 / 7.0 - x * (0.125 - x * (1.0 / 9.0 - x * 0.1))
+    let rest: f64 = x * (0.25 - x * (0.2 - x * (1.0 / 6.0 - x * high)))
+    let third: Two = Two{ hi: 0.3333333333333333, lo: 1.850371707708594e-17 }.plus(-rest)
+    return z - z * z * (z * -third).plus(0.5)
+}
+
+// The logarithm of what is above 0
+fn (a: Two).logarithm() Two {
+    var hi: f64 = a.hi
+    var lo: f64 = a.lo
+    var k: i32 = 0
+    if hi < 1e-290 {
+        hi *= 18014398509481984.0
+        lo *= 18014398509481984.0
+        k = -54
+    }
+    let bits: u64 = f64.to_bits(hi)
+    let from: u64 = bits -% 0x3FE6_A09E_0000_0000
+    let up = i32(i64.wrap(from) >> 52)
+    k += up
+    let at = usize((from >> 45) & 127) * 3
+    let down: u64 = bits -% (u64.wrap(i64(up)) << 52)
+    let m: f64 = f64.from_bits(down)
+    let c: f64 = LOGS[at]
+    let p: Two = product(m, c)
+    // In two steps, as 2^-up needn't be a number that isn't small
+    let little: f64 = lo * power_of_two(-(up / 2)) * power_of_two(-(up - up / 2))
+    let z: Two = joined(p.hi - 1.0, p.lo + little * c)
+    return LN2 * (f64(k)) + Two{ hi: LOGS[at + 1], lo: LOGS[at + 2] } + z.near_one()
+}
+
+// What a logarithm is of a number that has none or an endless one
+fn no_logarithm(x: f64) f64 {
+    if x == 0.0 {
+        return -f64.INF
+    }
+    if x < 0.0 {
+        return f64.NAN
+    }
+    return x
+}
+
+pub fn log(x: f64) f64 {
+    if !(x > 0.0) || math::is_inf(x) {
+        return no_logarithm(x)
+    }
+    if x > 1e-290 {
+        let l: Two = quick_logarithm(x)
+        let quick: ?f64 = certain(l.hi, l.lo, off_by(l.hi))
+        if quick != null {
+            return quick
+        }
+    }
+    return Two.of(x).logarithm().one()
+}
+
+pub fn log2(x: f64) f64 {
+    if !(x > 0.0) || math::is_inf(x) {
+        return no_logarithm(x)
+    }
+    return (Two.of(x).logarithm() * PER_LN2).one()
+}
+
+pub fn log10(x: f64) f64 {
+    if !(x > 0.0) || math::is_inf(x) {
+        return no_logarithm(x)
+    }
+    return (Two.of(x).logarithm() * PER_LN10).one()
+}
+
+// ln(1 + z)
+fn (z: Two).logarithm_more() Two {
+    if math::abs(z.hi) < 0.0075 {
+        return z.near_one()
+    }
+    return z.plus(1.0).logarithm()
+}
+
+pub fn log1p(x: f64) f64 {
+    if !(x > -1.0) || math::is_inf(x) {
+        return no_logarithm(1.0 + x)
+    }
+    if math::abs(x) < 1e-17 {
+        return x
+    }
+    return Two.of(x).logarithm_more().one()
+}
+
+pub fn pow(x: f64, y: f64) f64 {
+    if y == 0.0 || x == 1.0 {
+        return 1.0
+    }
+    if math::is_nan(x) || math::is_nan(y) {
+        return x + y
+    }
+    let whole: bool = math::abs(y) >= 9007199254740992.0 || math::trunc(y) == y
+    let odd: bool = whole && math::abs(y) < 9007199254740992.0 && y % 2.0 != 0.0
+    let size: f64 = math::abs(x)
+    var out: f64 = 0.0
+    if x == 0.0 || math::is_inf(x) {
+        if (x == 0.0) != (y > 0.0) {
+            out = f64.INF
+        }
+    } else if math::is_inf(y) {
+        if size == 1.0 {
+            out = 1.0
+        } else if (size > 1.0) == (y > 0.0) {
+            out = f64.INF
+        }
+    } else if x < 0.0 && !whole {
+        return f64.NAN
+    } else {
+        if size > 1e-290 && math::abs(y) < 1e100 {
+            let about: Two = quick_logarithm(size)
+            let p: Two = product(about.hi, y)
+            let off: f64 = off_by(about.hi) * math::abs(y)
+            let quick: ?f64 = quick_power(p.hi, p.lo + about.lo * y, off)
+            if quick != null {
+                return quick * f64(1 - 2 * i32(odd && x < 0.0))
+            }
+        }
+        let l: Two = Two.of(size).logarithm()
+        if l.hi * y > 800.0 {
+            out = f64.INF
+        } else if l.hi * y > -800.0 {
+            out = (l * y).lifted_power()
+        }
+    }
+    if odd {
+        return math::copysign(out, x)
+    }
+    return out
+}
+
+pub fn sinh(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if !(size >= 1e-9) {
+        return less(x, -x * x * x / 6.0)
+    }
+    if size > 40.0 {
+        if size > 711.0 {
+            return math::copysign(f64.INF, x)
+        }
+        let p: Power = Two.of(size).power()
+        return math::copysign(p.m.lifted(p.k - 1), x)
+    }
+    let m: Two = Two.of(size).power_less_one()
+    return math::copysign((m + m / m.plus(1.0)).one() * 0.5, x)
+}
+
+pub fn cosh(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if math::is_nan(x) {
+        return x
+    }
+    if size > 40.0 {
+        if size > 711.0 {
+            return f64.INF
+        }
+        let p: Power = Two.of(size).power()
+        return p.m.lifted(p.k - 1)
+    }
+    let m: Two = Two.of(size).power_less_one().plus(1.0)
+    return (m + Two.of(1.0) / m).one() * 0.5
+}
+
+pub fn tanh(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if !(size >= 1e-9) {
+        return less(x, x * x * x / 3.0)
+    }
+    if size > 25.0 {
+        return math::copysign(1.0, x)
+    }
+    let m: Two = Two.of(2.0 * size).power_less_one()
+    return math::copysign((m / m.plus(2.0)).one(), x)
+}
+
+// As Apple's: each step of these sums is rounded, and then the logarithm.
+pub fn asinh(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if !(size >= 1e-9) {
+        return less(x, x * x * x / 6.0)
+    }
+    if math::is_inf(x) {
+        return x
+    }
+    if size > 268435456.0 {
+        return math::copysign((Two.of(size).logarithm() + LN2).one(), x)
+    }
+    let far: f64 = math::sqrt(math::fma(x, x, 1.0))
+    if size > 2.0 {
+        return math::copysign(log(2.0 * size + 1.0 / (far + size)), x)
+    }
+    return math::copysign(log1p(size + x * x / (1.0 + far)), x)
+}
+
+pub fn acosh(x: f64) f64 {
+    if !(x >= 1.0) {
+        return f64.NAN
+    }
+    if x > 1e9 {
+        if math::is_inf(x) {
+            return x
+        }
+        return (Two.of(x).logarithm() + LN2).one()
+    }
+    let t: f64 = x - 1.0
+    return (sum(x, 1.0) * t).root().plus(t).logarithm_more().one()
+}
+
+pub fn atanh(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if !(size < 1.0) {
+        if size == 1.0 {
+            return x * f64.INF
+        }
+        return f64.NAN
+    }
+    return math::copysign(0.5 * log1p(2.0 * size / (1.0 - size)), x)
+}
+
+pub fn cbrt(x: f64) f64 {
+    if x == 0.0 || !math::is_finite(x) {
+        return x
+    }
+    var size: f64 = math::abs(x)
+    var k: i32 = 0
+    if size < 1e-290 {
+        size *= 18014398509481984.0
+        k = -18
+    }
+    let e: i32 = i32(f64.to_bits(size) >> 52) - 1023
+    let third: i32 = (e + 1200) / 3 - 400
+    let m: f64 = size * power_of_two(-3 * third)
+    // From 1 to 8, near enough for what is off by then to be a third of what its cube is off
+    var y: f64 = 0.72 + m * (0.335 - m * 0.0215)
+    for _ in 0..<4 {
+        y -= (y * y * y - m) / (3.0 * y * y)
+    }
+    let off: Two = product(y, y) * Two.of(y) - Two.of(m)
+    let better: f64 = joined(y, -off.one() / (3.0 * y * y)).one()
+    return math::copysign(better * power_of_two(third + k), x)
+}
+
+pub fn hypot(x: f64, y: f64) f64 {
+    if math::is_inf(x) || math::is_inf(y) {
+        return f64.INF
+    }
+    if math::is_nan(x) || math::is_nan(y) {
+        return f64.NAN
+    }
+    let a: f64 = math::max(math::abs(x), math::abs(y))
+    let b: f64 = math::min(math::abs(x), math::abs(y))
+    if b == 0.0 {
+        return a
+    }
+    var up: f64 = 1.0
+    if a > 1e150 {
+        up = 1.3407807929942597e154
+    } else if a < 1e-140 {
+        up = 7.458340731200207e-155
+    }
+    let p: f64 = a / up
+    let q: f64 = b / up
+    return math::sqrt(math::fma(q, q, p * p)) * up
+}

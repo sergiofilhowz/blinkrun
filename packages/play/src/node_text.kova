@@ -1,4 +1,5 @@
 import jsvm
+import net::deflate
 import net::idna
 import net::url
 import play::coding
@@ -94,7 +95,7 @@ fn (_: mut Host)->n_zlib_run(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsv
     match mode {
         "gzip" => out = zip::gzip(data, u32(level))
         "deflate" => out = zip::zlib(data, u32(level))
-        "deflateRaw" => out = zip::deflate(data, u32(level))
+        "deflateRaw" => out = deflate::deflate(data, u32(level))
         "gunzip" => out = zip::gunzip(data, whole)
         "inflate" => out = zip::inflate_zlib(data, whole)
         "inflateRaw" => out = zip::inflate_raw(data, whole)

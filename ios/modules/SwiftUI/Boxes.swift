@@ -647,7 +647,9 @@ final class Bleeding: Around {
 /// Another view along an edge, that what is inside goes under.
 final class Inset: Around {
     let bar: [Box], edge: Edge, alignment: Alignment, gap: CGFloat
-    init(_ bar: [Box], _ e: Edge, _ a: Alignment, _ gap: CGFloat?, _ own: Box, _ n: Node) { (self.bar, edge, alignment, self.gap) = (bar, e, a, gap ?? 8); super.init(own, n) }
+    /// What scrolls under it is seen as under a bar.
+    let isBar: Bool
+    init(_ bar: [Box], _ e: Edge, _ a: Alignment, _ gap: CGFloat?, _ own: Box, _ n: Node, isBar: Bool = false) { (self.bar, edge, alignment, self.gap, self.isBar) = (bar, e, a, gap ?? 8, isBar && !bar.isEmpty); super.init(own, n) }
     override var inside: [Box] { [own] + bar }
     private var axis: Axis { edge == .top || edge == .bottom ? .vertical : .horizontal }
     /// It is as wide as the wider of the two.

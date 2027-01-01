@@ -70,7 +70,7 @@ open class HKWorkoutBuilder: NSObject, @unchecked Sendable {
         w.workoutActivities = workoutActivities.isEmpty ? [HKWorkoutActivity(workoutConfiguration: workoutConfiguration, start: a, end: b, metadata: nil)] : workoutActivities
         guard store.authorizationStatus(for: .workoutType()) == .sharingAuthorized else { throw HKError.said(.errorAuthorizationDenied, "Not authorized") }
         Shelf.shared.add([w])
-        if !samples.isEmpty { Shelf.shared.add(samples, of: w) }
+        if !samples.isEmpty { Shelf.shared.add(samples, of: w.uuid) }
         isOver = true
         return w
     }
@@ -117,7 +117,7 @@ open class HKWorkoutRouteBuilder: HKSeriesBuilder, @unchecked Sendable {
     public init(healthStore: HKHealthStore, device: HKDevice?) { store = healthStore }
     open func insertRouteData(_ p: [CLLocation], completion f: @escaping @Sendable (Bool, (any Error)?) -> Void) { places += p; Shelf.shared.queue.async { f(true, nil) } }
     open func insertRouteData(_ p: [CLLocation]) async throws { places += p }
-    private func finish(_ w: HKWorkout, _ m: [String: Any]?) throws -> HKWorkoutRoute { guard !places.isEmpty else { throw HKError.said(.errorNoData, "No route data was inserted") }; let r = HKWorkoutRoute(places, metadata: m); Shelf.shared.add([r], of: w); return r }
+    private func finish(_ w: HKWorkout, _ m: [String: Any]?) throws -> HKWorkoutRoute { guard !places.isEmpty else { throw HKError.said(.errorNoData, "No route data was inserted") }; let r = HKWorkoutRoute(places, metadata: m); Shelf.shared.add([r], of: w.uuid); return r }
     open func finishRoute(with w: HKWorkout, metadata m: [String: Any]?, completion f: @escaping @Sendable (HKWorkoutRoute?, (any Error)?) -> Void) { Shelf.shared.queue.async { do { f(try self.finish(w, m), nil) } catch { f(nil, error) } } }
     open func finishRoute(with w: HKWorkout, metadata m: [String: Any]?) async throws -> HKWorkoutRoute { try finish(w, m) }
 }

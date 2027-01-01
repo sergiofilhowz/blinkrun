@@ -51,6 +51,7 @@ import os
     }
     func after(_ f: @escaping () -> Void) { Frame.after(lasts) { f() } }
     /// The same for what an app changes
+    public func moves(_ f: @escaping () -> Void, _ done: @escaping () -> Void) { motion.run(f) { _ in done() } }
     var motion: Motion { Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
 }
 
@@ -59,7 +60,9 @@ import os
     /// A piece of a bar: its glass, and what lies on that.
     public struct Button { let at: CGRect, plate: DisplayList, sign: DisplayList; public init(at: CGRect, plate: DisplayList, sign: DisplayList) { (self.at, self.plate, self.sign) = (at, plate, sign) } }
     public typealias Buttons = [Button]
-    public let page: DisplayList, buttons: Buttons, back: Bool
+    /// What the upper screen grows out of: where that is, how round, and its picture from a corner of its own
+    public struct Zoom { let room: CGRect, radius: CGFloat, source: DisplayList; public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
+    public var page: DisplayList, buttons: Buttons, back: Bool, zoom: Zoom?
     private let swing = Swing.page
     /// Where a finger does it
     public let pull: PagePull?
@@ -81,6 +84,7 @@ import os
     /// a third of the way, and into the dark.
     public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, turned: Bool, buttons now: Buttons, _ page: () -> Void) {
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        if let zoom, pull == nil { grows(into: list, whole, ground: ground, zoom, page); return changes(into: list, now) }
         let part = pull?.part ?? swing.part, far = back ? part : 1 - part, wide = whole.width, way: CGFloat = turned ? -1 : 1, x = snap(whole.minX + way * wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
         list.save()
         list.transform(CGAffineTransform(translationX: snap(-0.3 * way * wide * (1 - far)), y: 0))
@@ -96,6 +100,32 @@ import os
         list.transform(CGAffineTransform(translationX: x - whole.minX, y: 0))
         if back { list.append(self.page) } else { page() }
         list.restore()
+        changes(into: list, now)
+    }
+    private func grows(into list: DisplayList, _ whole: CGRect, ground: CGColor, _ z: Zoom, _ page: () -> Void) {
+        let on = back ? 1 - swing.part : swing.part
+        func way(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * on }
+        let r = CGRect(x: way(z.room.minX, whole.minX), y: way(z.room.minY, whole.minY), width: max(1, way(z.room.width, whole.width)), height: max(1, way(z.room.height, whole.height))), k = r.width / max(whole.width, 1), edge = Outline.rounded(r, way(z.radius, 62))
+        if back { page() } else { list.append(self.page) }
+        list.fill(.rect(whole), .color(CGColor(gray: 0, alpha: 0.1 * on)))
+        list.save()
+        list.clip(edge)
+        list.fill(.rect(r), .color(ground))
+        list.save()
+        list.transform(CGAffineTransform(translationX: r.minX - whole.minX * k, y: r.minY - whole.minY * k).scaledBy(x: k, y: k))
+        if back { list.append(self.page) } else { page() }
+        list.restore()
+        // What it grows out of goes as it gets large.
+        if on < 0.5, z.room.width > 0 {
+            let s = r.width / z.room.width
+            list.layer(opacity: 1 - 2 * max(0, on), filters: [])
+            list.transform(CGAffineTransform(translationX: r.minX, y: r.minY).scaledBy(x: s, y: s))
+            list.append(z.source)
+            list.restore()
+        }
+        list.restore()
+    }
+    private func changes(into list: DisplayList, _ now: Buttons) {
         // Their buttons stay where they are, and become those of the other: glass that comes or goes is a little larger, and what lies on it is blurred.
         func faint(_ share: CGFloat, _ b: Button) {
             guard share > 0 else { return }

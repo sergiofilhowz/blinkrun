@@ -351,10 +351,6 @@ static inline double sw_scale(double x, int64_t by) {
     return scalbn(x, n);
 }
 
-static inline double sw_fmod(double x, double y) { return fmod(x, y); }
-
-static inline double sw_remainder(double x, double y) { return remainder(x, y); }
-
 static inline double sw_fma(double x, double y, double z) { return fma(x, y, z); }
 
 // Nanoseconds since the machine began, or since 1970
@@ -457,6 +453,11 @@ static inline void sw_stop_at(uint64_t at) {
     sw_stops[sw_stop_count].was = *to;
     sw_stop_count++;
     *to = 0xCC;
+}
+
+static inline void sw_stop_only(uint64_t at) {
+    sw_clear_stops();
+    sw_stop_at(at);
 }
 
 // The functions that have such places, by their address, and the places of each. Those in C can be

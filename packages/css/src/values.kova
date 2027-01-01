@@ -125,6 +125,7 @@ pub fn StyleTables.new() StyleTables {
         known_files: Set<u32>.new(),
         named_by: Map<u32, u32>.new(),
         hides: false,
+        least_font: 0.0,
         backgrounds: List<Backgrounds>.new(),
         border_images: List<BorderImage>.new(),
         shadows: List<Shadows>.new(),

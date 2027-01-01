@@ -43,15 +43,15 @@ extension View {
     public nonisolated func presentationContentInteraction(_ i: PresentationContentInteraction) -> some View { kept("presentationContentInteraction", i) }
     public nonisolated func presentationBackgroundInteraction(_ i: PresentationBackgroundInteraction) -> some View { kept("presentationBackgroundInteraction", i) }
     /// Beside the screen where there is room for it, which a phone hasn't: there it is a sheet.
-    public nonisolated func inspector<V: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> V) -> some View { sheet(isPresented: isPresented, content: content) }
+    public nonisolated func inspector<V: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> V) -> some View { kept("inspected", true).sheet(isPresented: isPresented, content: content) }
     public nonisolated func inspectorColumnWidth(_ w: CGFloat) -> some View { kept("inspectorColumnWidth") }
     public nonisolated func inspectorColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View { kept("inspectorColumnWidth") }
 }
 
 // MARK: Tabs of larger screens
 
-public struct SidebarAdaptableTabViewStyle: TabViewStyle { public nonisolated init() {} }
-public struct TabBarOnlyTabViewStyle: TabViewStyle { public nonisolated init() {} }
+nonisolated public struct SidebarAdaptableTabViewStyle: TabViewStyle { public nonisolated init() {} }
+nonisolated public struct TabBarOnlyTabViewStyle: TabViewStyle { public nonisolated init() {} }
 extension TabViewStyle where Self == SidebarAdaptableTabViewStyle { public nonisolated static var sidebarAdaptable: Self { Self() } }
 extension TabViewStyle where Self == TabBarOnlyTabViewStyle { public nonisolated static var tabBarOnly: Self { Self() } }
 public struct TabCustomizationBehavior: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), reorderable = Self(own: 1), disabled = Self(own: 2) }

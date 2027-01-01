@@ -188,7 +188,10 @@ final class Stage: UIView {
             MainActor.assumeIsolated {
                 guard let self, self.moving === t else { return t.invalidate() }
                 let age = Frame.time - began
-                if age >= 0.506 { t.invalidate(); (self.reach, self.goal, self.moving) = (nil, nil, nil) } else { self.reach = to + CGFloat((a + (v + w * a) * age) * exp(-w * age)) }
+                if age >= 0.506 { t.invalidate(); (self.reach, self.goal, self.moving) = (nil, nil, nil) } else {
+                    let away: Double = a + (v + w * a) * age
+                    self.reach = to + CGFloat(away * exp(-w * age))
+                }
                 self.place()
             }
         }
@@ -200,6 +203,7 @@ final class Stage: UIView {
     private func sendAway(_ c: UIViewController, _ how: UIPresentationController, push: Double = 0) {
         self.push = push
         how.delegate?.presentationControllerWillDismiss(how)
+        c.leftByHand()
         c.presentingViewController?.dismiss(animated: true) { how.delegate?.presentationControllerDidDismiss(how) }
     }
     private var push = 0.0
@@ -432,7 +436,7 @@ extension UIViewController {
         if self is UIAlertController { return .question }
         switch modalPresentationStyle {
         case .automatic, .pageSheet, .formSheet: return .sheet
-        case .popover: let p = popoverPresentationController!; return (p.delegate?.adaptivePresentationStyle(for: p) ?? .automatic) == .none ? .popover : .sheet
+        case .popover: let p = popoverPresentationController!; return (p.delegate?.adaptivePresentationStyle(for: p, traitCollection: traitCollection) ?? .automatic) == .none ? .popover : .sheet
         default: return nil
         }
     }
