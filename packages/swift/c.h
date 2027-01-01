@@ -455,6 +455,11 @@ static inline void sw_stop_at(uint64_t at) {
     *to = 0xCC;
 }
 
+static inline void sw_stop_only(uint64_t at) {
+    sw_clear_stops();
+    sw_stop_at(at);
+}
+
 // The functions that have such places, by their address, and the places of each. Those in C can be
 // left anywhere: they are stopped where what they have called comes back to.
 enum { SW_TURNING = 1 << 20, SW_TURN_PLACES = 1 << 22, SW_LOOKED_AT = 128 << 10 };
