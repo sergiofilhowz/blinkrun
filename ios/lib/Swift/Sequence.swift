@@ -508,6 +508,12 @@ struct AnyIterator<Element>: IteratorProtocol, Sequence {
     }
     func next() -> Element? { return _next() }
 }
+// What is left in an iterator
+struct IteratorSequence<Base: IteratorProtocol>: IteratorProtocol, Sequence {
+    var _base: Base
+    init(_ base: Base) { _base = base }
+    mutating func next() -> Base.Element? { return _base.next() }
+}
 struct AnySequence<Element>: Sequence {
     let _make: () -> AnyIterator<Element>
     init<S: Sequence>(_ base: S) where S.Element == Element { _make = { AnyIterator(base.makeIterator()) } }

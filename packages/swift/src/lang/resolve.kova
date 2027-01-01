@@ -684,7 +684,7 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             if base != 0 {
                 return w->member_type(base, d.name, w->generics_of(at.ctx))
             }
-            let self: u32 = w->self_type(at.ctx)
+            let self: u32 = w->self_asked(at.ctx, d.parent)
             return w->member_type(self, d.name, w->generics_of(at.ctx))
         }
         Dk.Protocol => {
@@ -1058,11 +1058,31 @@ pub fn (w: mut Program)->alias_type(decl: u32) u32 {
     w.decls[usize(decl)].state = S_BUSY
     let holes: bool = w.open_holes
     w.open_holes = false
+    let unsure: bool = w.unsure
+    w.unsure = false
     let type: u32 = w->type_at(w.field(w.node(d.node).c, AL_TYPE), decl)
     w.open_holes = holes
     w.decls[usize(decl)].type = type
-    w.decls[usize(decl)].state = S_KNOWN
+    w.decls[usize(decl)].state = w.state_read()
+    w.unsure = w.unsure || unsure
     return type
+}
+
+// The type around `ctx` of which a protocol asks something: `Element` in the `Index` of a
+// collection is the collection's.
+fn (w: mut Program)->self_asked(ctx: u32, protocol: u32) u32 {
+    var at: u32 = ctx
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        if d.kind.is_type() || d.kind == Dk.Extension {
+            let one: u32 = w.subject(at)
+            if w.decl(one).kind == Dk.Protocol || w->conformance_of(one, protocol) != 0 {
+                return w->own_type(one)
+            }
+        }
+        at = d.parent
+    }
+    return w->self_type(ctx)
 }
 
 // `Self` where `ctx` is.

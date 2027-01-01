@@ -1078,10 +1078,14 @@ fn (w: mut Program)->witness_type(decl: u32, name: u32, by: u32) u32 {
         let key = Asked{ type: decl, name: name, protocol: by }
         let known: ?u32 = w.shared_answers.get(key)
         if known != null {
+            w.unsure = w.unsure || known == 0
             return known
         }
         w.shared_answers->put(key, 0)
+        w.finding += 1
         let found: u32 = w->find_witness_type(decl, name, by)
+        w.finding -= 1
+        w.unsure = w.unsure && w.finding > 0
         if found == 0 {
             w.shared_answers->remove(key)
         } else {
@@ -1092,10 +1096,14 @@ fn (w: mut Program)->witness_type(decl: u32, name: u32, by: u32) u32 {
     let key: u64 = pair(decl, name)
     let known: ?u32 = w.witnesses.get(key)
     if known != null {
+        w.unsure = w.unsure || known == 0
         return known
     }
     w.witnesses->put(key, 0)
+    w.finding += 1
     let found: u32 = w->find_witness_type(decl, name, 0)
+    w.finding -= 1
+    w.unsure = w.unsure && w.finding > 0
     if found == 0 {
         w.witnesses->remove(key)
     } else {

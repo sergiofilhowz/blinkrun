@@ -2380,6 +2380,7 @@ enum Sk implements std::Equality {
     Element,
     Agreed,
     Infer,
+    Empty,
 }
 
 struct Step {
@@ -2968,10 +2969,32 @@ fn (w: mut Program)->next_step() Step {
                 return Step{ kind: Sk.Infer, at: u32(i), rank: 900 }
             }
         }
+        for i in 0..<w.s.cons.len() {
+            let c: Con = w.s.cons[i]
+            if w->is_empty_literal(c) {
+                return Step{ kind: Sk.Empty, at: u32(i), rank: 950 }
+            }
+        }
         w->say_stuck()
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
     return best
+}
+
+// Whether it is a `[]` or a `[:]` of which nothing says what it has.
+fn (w: mut Program)->is_empty_literal(c: Con) bool {
+    if c.kind != Ck.Literal || (c.b != LIT_ARRAY && c.b != LIT_DICTIONARY) {
+        return false
+    }
+    if w.p.tree.count(w.node(c.node).a) > 0 {
+        return false
+    }
+    return w->is_unsaid(c.c) || (c.b == LIT_DICTIONARY && w->is_unsaid(c.d))
+}
+
+fn (w: mut Program)->is_unsaid(type: u32) bool {
+    let now: u32 = w->head(type)
+    return w.types.kind(now) == Kd.Var
 }
 
 // `x.map { y }.flatMapError { … }` with more than one `flatMapError`, all of which give a `Future`
@@ -3433,6 +3456,21 @@ fn (w: mut Program)->search() bool {
             w->infer_inside(c)
             c.d = 3
             w->add(c)
+            return w->search()
+        }
+        Sk.Empty => {
+            // `[].map { _ in 1 }`: whatever it would have
+            let c: Con = w.s.cons[usize(step.at)]
+            var first: u32 = T_ANY
+            if c.b == LIT_DICTIONARY {
+                first = w->core_of(W_BIG_ANY_HASHABLE, [])
+                if w->is_unsaid(c.d) && !w->unify(c.d, T_ANY) {
+                    return false
+                }
+            }
+            if w->is_unsaid(c.c) && !w->unify(c.c, first) {
+                return false
+            }
             return w->search()
         }
         Sk.Body => {

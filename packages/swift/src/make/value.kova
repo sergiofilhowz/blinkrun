@@ -796,7 +796,8 @@ fn (m: mut Maker)->case_in_words(type: u32, l: Layout, i: usize, held: Val) Val 
         for k in 0..<usize(inner.n) {
             list->push(inner.v[k])
         }
-        if l.how == Ek.Single {
+        // A part of it that never comes, `.base(fatalError(), 1)`, has no words.
+        for list.len() < usize(l.count) {
             list->push(0)
         }
     }
