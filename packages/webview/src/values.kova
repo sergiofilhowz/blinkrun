@@ -75,6 +75,7 @@ fn (v: mut View)->run(r: mut Reader) {
     let is_body: bool = r->flag()
     var names = List<String>.new()
     var around: String = source.clone()
+    v.tab->act_for_user()
     let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(frame)
     if tab == null {
         v.answer_run(id, RESULT_GONE, [])

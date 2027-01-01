@@ -5,12 +5,15 @@ version = "0.1.0"
 sources = ["thread.c"]
 
 [deps]
+aria   = { path = "../aria" }
+css    = { path = "../css" }
 dom    = { path = "../dom" }
 gfx    = { path = "../gfx" }
 jsvm   = { path = "../js" }
 jslib  = { path = "../jslib" }
 layout = { path = "../layout" }
 net    = { path = "../net" }
+text   = { path = "../text" }
 web    = { path = "../web" }
 
 [release]

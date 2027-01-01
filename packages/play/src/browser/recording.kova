@@ -1,7 +1,7 @@
 import gfx
-import std
 import play::os
 import play::video
+import std
 import std::math
 import std::mem
 import web

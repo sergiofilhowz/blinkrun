@@ -1,5 +1,6 @@
 // Origins and sites.
 
+import c
 import std
 import std::ascii
 
@@ -73,7 +74,9 @@ pub fn (o: Origin).is_trustworthy() bool {
         Origin.Tuple => {
             match o.scheme {
                 "https", "wss", "file" => return true
-                _ => return is_loopback(o.host)
+                "http", "ws", "ftp" => return is_loopback(o.host)
+                // An app's own.
+                _ => return true
             }
         }
     }
@@ -91,13 +94,38 @@ pub fn (u: Url).origin() Origin {
         }
         "blob" => {
             let inner: ?Url = Url.parse(u.pathname(), null)
-            if inner != null && (inner.is_http() || inner.scheme() == "file") {
+            if (
+                inner != null
+                && (inner.is_http() || inner.scheme() == "file" || have_schemes_origins())
+            ) {
                 return inner.origin()
             }
             return Origin.Opaque{ id: 0 }
         }
-        _ => return Origin.Opaque{ id: 0 }
+        "about", "data", "javascript", "file" => return Origin.Opaque{ id: 0 }
+        _ => {
+            if !have_schemes_origins() {
+                return Origin.Opaque{ id: 0 }
+            }
+            return Origin.Tuple{
+                scheme: u.scheme().clone(),
+                host: u.hostname().clone(),
+                port: u.port(),
+            }
+        }
     }
+}
+
+// From now on `app://there/…` belongs to `app://there`, in all of the process: so it is in WebKit,
+// whose apps have schemes of their own.
+#c(never_blocks)
+pub fn give_schemes_origins() {
+    c::kv_net_schemes_have_origins()
+}
+
+#c(never_blocks)
+fn have_schemes_origins() bool {
+    return c::kv_net_has_scheme_origins()
 }
 
 // `localhost`, its subdomains and the loopback addresses.

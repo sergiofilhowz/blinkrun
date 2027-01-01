@@ -203,6 +203,8 @@ import CoreGraphics
     private func side(_ x: CGFloat) -> CGFloat { effectiveUserInterfaceLayoutDirection == .rightToLeft ? -x : x }
     open override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { thumb.move(side(touch.location(in: self).x), touch.timestamp); return true }
     open override func endTracking(_ touch: UITouch?, with event: UIEvent?) { if let touch { thumb.up(touch.timestamp) } }
+    /// One that loses its finger to somebody else says its value all the same.
+    open override func cancelTracking(with event: UIEvent?) { thumb.stops(); tell(.valueChanged, event) }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "\(Int((share * 100).rounded()))%", .adjustable) }
     open override func accessibilityIncrement() { by(0.1) }
     open override func accessibilityDecrement() { by(-0.1) }

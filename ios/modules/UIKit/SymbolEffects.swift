@@ -3,14 +3,14 @@
 
 // Moves of symbols on a picture's view and on a bar's button: SymbolMoves.swift says what is seen of them.
 
-public struct UISymbolEffectCompletionContext { public let sender: Any?, effect: any SymbolEffect, contentTransition: (any ContentTransitionSymbolEffect & SymbolEffect)?, isFinished: Bool }
+public struct UISymbolEffectCompletionContext { public let sender: Any?, effect: any SymbolEffect, isFinished: Bool }
 public typealias UISymbolEffectCompletion = @MainActor (UISymbolEffectCompletionContext) -> Void
 
 extension SymbolMoving {
     /// Who asked is told when it is over: never of one that goes on for ever, until that is ended.
-    static func done(_ sender: AnyObject, after s: Double, _ then: UISymbolEffectCompletion?, _ e: any SymbolEffect, _ t: (any ContentTransitionSymbolEffect & SymbolEffect)? = nil) {
+    static func done(_ sender: AnyObject, after s: Double, _ then: UISymbolEffectCompletion?, _ e: any SymbolEffect) {
         guard let then, s < .infinity else { return }
-        Frame.after(s) { [weak sender] in then(UISymbolEffectCompletionContext(sender: sender, effect: e, contentTransition: t, isFinished: true)) }
+        Frame.after(s) { [weak sender] in then(UISymbolEffectCompletionContext(sender: sender, effect: e, isFinished: true)) }
     }
 }
 extension UIImageView {
@@ -31,10 +31,10 @@ extension UIImageView {
     public func setSymbolImage<T: ContentTransitionSymbolEffect & SymbolEffect>(_ i: UIImage, contentTransition t: T, options: SymbolEffectOptions = .default, completion: UISymbolEffectCompletion? = nil) {
         let was = image
         image = i
-        guard let was, was != i, was.isSymbolImage, i.isSymbolImage, UIView.areAnimationsEnabled else { return SymbolMoving.done(self, after: 0, completion, t, t) }
+        guard let was, was != i, was.isSymbolImage, i.isSymbolImage, UIView.areAnimationsEnabled else { return SymbolMoving.done(self, after: 0, completion, t) }
         let way = SymbolSwap(t.configuration, options)
         swap = (was, way)
-        SymbolMoving.done(self, after: way.length, completion, t, t)
+        SymbolMoving.done(self, after: way.length, completion, t)
     }
 }
 extension UIBarButtonItem {

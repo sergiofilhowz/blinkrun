@@ -174,8 +174,8 @@ final class RowBox: Around {
     /// What is chosen with it, and whether a finger can do that now. While the list is edited a circle shows it.
     private(set) lazy var value: AnyHashable? = (list?.choice).flatMap { value($0) }
     private let asks: Bool
-    var isOpen: Bool { guard let list, list.choice != nil, !isFixed, buttons.isEmpty || leads || list.edits else { return false }; return value != nil }
-    /// A button in it is pressed and nothing is chosen, where a link chooses what it stands for.
+    var isOpen: Bool { guard let list, list.choice != nil, !isFixed, leads || list.edits || buttons.allSatisfy({ $0.env.told["buttonStyle"]?.first is RowButtonStyle }) else { return false }; return value != nil }
+    /// A button of the app's in it is pressed and nothing is chosen, where a link chooses what it stands for.
     private var leads: Bool { sequence(first: of, next: { ($0 as? Around)?.own }).contains { ($0 as? Marked)?.name == "leads" } }
     private lazy var isFixed = says("selectionDisabled", true)
     var isChosen: Bool { guard let list, !list.chosen.isEmpty, let value else { return false }; return list.chosen.contains(value) }
@@ -236,6 +236,8 @@ final class RowBox: Around {
         return look(own)
     }
     /// The finger is on it, or where it leads to lies over it.
+    /// One with a ground of the app's own keeps that.
+    private var isLit: Bool { under == nil && (isMarked || isChosen) }
     private var isMarked: Bool {
         func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.showsRow && p.pressed?.isMarked == true }; return b.inside.contains(where: look) }
         return list?.down == key || look(own)
@@ -277,7 +279,7 @@ final class RowBox: Around {
     func wears(_ m: Marked) -> Bool { sequence(first: of, next: { ($0 as? Around)?.own }).contains { $0 === m } }
     /// Itself, as the first or the last of its section, and with the line under it.
     func face(_ pen: Pen, first: Bool, last: Bool, lined: Bool) {
-        let side = list?.sides.side(of: self), e = env, isMarked = side == nil && isMarked, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
+        let side = list?.sides.side(of: self), e = env, isLit = side == nil && isLit, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
         if round { list.save(); list.clip(.rounded(r, [first ? 26 : 0, first ? 26 : 0, last ? 26 : 0, last ? 26 : 0], smooth: true)) }
         if let side {
             let card = Looks.ink(kind == .plain ? .systemBackground : .secondarySystemGroupedBackground, e.traits)
@@ -289,7 +291,7 @@ final class RowBox: Around {
             return
         }
         if let under { for one in under { one.write(pen) } } else if kind != .plain { pen.one { $0.list.fill(.rect(r), .color(e.told["onGlass"] != nil ? CGColor(gray: e.colorScheme == .dark ? 1 : 0, alpha: 0.066) : Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
-        if isMarked || isChosen { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
+        if isLit { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
         own.write(pen)
         signs(pen)
         let ink = Ink.color(Looks.ink(.separator, e.traits))
@@ -298,8 +300,8 @@ final class RowBox: Around {
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), y == r.minY ? ink : under_) } }
         if lined, kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
         // The line goes with what is next to it too.
-        let open = next.map { n in n.isMarked || n.isChosen || self.list?.sides.side(of: n) != nil } ?? false
-        if lined, !isMarked, !isChosen, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
+        let open = next.map { n in n.isLit || self.list?.sides.side(of: n) != nil } ?? false
+        if lined, !isLit, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
             if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16 + (self.list?.keeps.trailing ?? 0)), r.maxY - 1) }
             else if kind == .whole { line(foot ? text : r.minX, r.maxX, r.maxY - 1) }
         }

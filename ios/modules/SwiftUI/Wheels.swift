@@ -32,6 +32,71 @@ struct DateWheels: UIViewRepresentable {
     }
 }
 
+/// A month to choose any number of days from.
+public struct MultiDatePicker<Label: View>: View {
+    let selection: Binding<Set<DateComponents>>, from: Date, to: Date, label: Label
+    nonisolated init(_ s: Binding<Set<DateComponents>>, _ from: Date, _ to: Date, _ label: Label) { (selection, self.from, self.to, self.label) = (s, from, to, label) }
+    public nonisolated init(selection: Binding<Set<DateComponents>>, @ViewBuilder label: () -> Label) { self.init(selection, .distantPast, .distantFuture, label()) }
+    public nonisolated init(selection: Binding<Set<DateComponents>>, in r: Range<Date>, @ViewBuilder label: () -> Label) { self.init(selection, r.lowerBound, r.upperBound, label()) }
+    public nonisolated init(selection: Binding<Set<DateComponents>>, in r: PartialRangeFrom<Date>, @ViewBuilder label: () -> Label) { self.init(selection, r.lowerBound, .distantFuture, label()) }
+    public nonisolated init(selection: Binding<Set<DateComponents>>, in r: PartialRangeUpTo<Date>, @ViewBuilder label: () -> Label) { self.init(selection, .distantPast, r.upperBound, label()) }
+    /// As a date's month does, it says nothing of what it is for.
+    public var body: some View { DaysOfMonth(selection: selection, range: DateInterval(start: from, end: to)) }
+}
+extension MultiDatePicker where Label == Text {
+    public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Set<DateComponents>>) { self.init(selection, .distantPast, .distantFuture, Text(k)) }
+    public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Set<DateComponents>>, in r: Range<Date>) { self.init(selection, r.lowerBound, r.upperBound, Text(k)) }
+    public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Set<DateComponents>>, in r: PartialRangeFrom<Date>) { self.init(selection, r.lowerBound, .distantFuture, Text(k)) }
+    public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Set<DateComponents>>, in r: PartialRangeUpTo<Date>) { self.init(selection, .distantPast, r.upperBound, Text(k)) }
+    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, selection: Binding<Set<DateComponents>>) { self.init(selection, .distantPast, .distantFuture, Text(k)) }
+    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, selection: Binding<Set<DateComponents>>, in r: Range<Date>) { self.init(selection, r.lowerBound, r.upperBound, Text(k)) }
+    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, selection: Binding<Set<DateComponents>>, in r: PartialRangeFrom<Date>) { self.init(selection, r.lowerBound, .distantFuture, Text(k)) }
+    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, selection: Binding<Set<DateComponents>>, in r: PartialRangeUpTo<Date>) { self.init(selection, .distantPast, r.upperBound, Text(k)) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Set<DateComponents>>) { self.init(selection, .distantPast, .distantFuture, Text(s)) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Set<DateComponents>>, in r: Range<Date>) { self.init(selection, r.lowerBound, r.upperBound, Text(s)) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Set<DateComponents>>, in r: PartialRangeFrom<Date>) { self.init(selection, r.lowerBound, .distantFuture, Text(s)) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Set<DateComponents>>, in r: PartialRangeUpTo<Date>) { self.init(selection, .distantPast, r.upperBound, Text(s)) }
+}
+/// UIKit's calendar with the days that are chosen in it.
+struct DaysOfMonth: UIViewRepresentable {
+    let selection: Binding<Set<DateComponents>>, range: DateInterval
+    final class Link: NSObject, UICalendarSelectionMultiDateDelegate {
+        var all: Binding<Set<DateComponents>>, off = false
+        init(_ b: Binding<Set<DateComponents>>) { all = b }
+        /// What a set holds for a day: no time zone
+        private func plain(_ d: DateComponents) -> DateComponents { DateComponents(calendar: d.calendar, era: d.era, year: d.year, month: d.month, day: d.day) }
+        func multiDateSelection(_ s: UICalendarSelectionMultiDate, didSelectDate d: DateComponents) { all.wrappedValue.insert(plain(d)) }
+        func multiDateSelection(_ s: UICalendarSelectionMultiDate, didDeselectDate d: DateComponents) {
+            guard let c = d.calendar, let day = c.date(from: d) else { return }
+            all.wrappedValue = all.wrappedValue.filter { o in !((o.calendar ?? c).date(from: o).map { c.isDate($0, inSameDayAs: day) } ?? false) }
+        }
+        func multiDateSelection(_ s: UICalendarSelectionMultiDate, canSelectDate: DateComponents) -> Bool { !off }
+    }
+    func makeCoordinator() -> Link { Link(selection) }
+    func makeUIView(context: Context) -> UICalendarView {
+        let v = UICalendarView()
+        v.wantsDateDecorations = false
+        v.selectionBehavior = UICalendarSelectionMultiDate(delegate: context.coordinator)
+        return v
+    }
+    func updateUIView(_ v: UICalendarView, context: Context) {
+        let e = context.environment, link = context.coordinator
+        (link.all, link.off) = (selection, !e.isEnabled)
+        if v.calendar != e.calendar { v.calendar = e.calendar }
+        if v.locale != e.locale { v.locale = e.locale }
+        if v.timeZone != e.timeZone { v.timeZone = e.timeZone }
+        if v.availableDateRange != range { v.availableDateRange = range }
+        v.tintColor = UIColor(cgColor: e.tintInk)
+        guard let s = v.selectionBehavior as? UICalendarSelectionMultiDate, Set(s.selectedDates.map { DateComponents(calendar: $0.calendar, era: $0.era, year: $0.year, month: $0.month, day: $0.day) }) != selection.wrappedValue else { return }
+        s.setSelectedDates(Array(selection.wrappedValue), animated: v.window != nil)
+    }
+    /// Never lower than six weeks are high, and as high as it may be.
+    func sizeThatFits(_ p: ProposedViewSize, uiView: UICalendarView, context: Context) -> CGSize? {
+        let w = p.width ?? 391, h = uiView.sizeThatFits(CGSize(width: w, height: 0)).height
+        return CGSize(width: w, height: max(h, p.height ?? h))
+    }
+}
+
 /// One wheel, with a row for each thing to pick.
 struct RowWheel<Selection: Hashable, C: View>: View {
     let selection: Binding<Selection>, tags: [Selection], content: C

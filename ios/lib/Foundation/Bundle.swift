@@ -48,7 +48,7 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var appStoreReceiptURL: URL? { bundleURL.appendingPathComponent("StoreKit/sandboxReceipt") }
     open var isLoaded: Bool { true }
     open func load() -> Bool { true }
-    open func classNamed(_ n: String) -> AnyClass? { NSKeyedUnarchiver.finder?(n) ?? _classNamed(n) }
+    open func classNamed(_ n: String) -> AnyClass? { _classNamed(n) }
 
     // MARK: What it says of itself
 

@@ -1,0 +1,251 @@
+import jsvm
+import layout
+import std
+import std::math
+
+// A page in a web view of an app is scrolled by the app's own views, whose fingers, bounces and
+// bars are those of the phone: one around the page, and one for each part that scrolls by itself.
+// The page says where these are, and which of them a finger may move.
+
+// What scrolls within a page.
+pub struct Scroller implements std::Equality {
+    // The document of a frame, or an element there.
+    pub frame: u32,
+    pub node: u32,
+    // The nearest one around it, which may be in a frame around: 0 for the page itself.
+    pub outer_frame: u32,
+    pub outer: u32,
+    // In the page.
+    pub box: Rect,
+    pub at: Point,
+    pub low: Point,
+    pub high: Point,
+    pub across: bool,
+    pub along: bool,
+}
+
+pub fn (t: mut Tab)->scrollers() List<Scroller> {
+    t->ensure_layout()
+    var out = List<Scroller>.new()
+    t.page.list_scrollers(t.page.scroll_offset(t.page.document), 0, 0, mut out)
+    return out
+}
+
+// `corner`: what is added to a place in this window for one in the page.
+fn (p: Page).list_scrollers(corner: Point, outer_frame: u32, outer: u32, out: mut List<Scroller>) {
+    if p.view.version == 0 {
+        return
+    }
+    if p.has_parent {
+        p.add_scroller(p.document, corner, outer_frame, outer, mut out)
+    }
+    let t: layout::Tree = p.view.boxes.tree
+    for b in 1..<t.boxes.len() {
+        let node: u32 = t.boxes[b].node
+        if (
+            node == 0
+            || layout::BoxId(b) == t.root
+            || !p.view.boxes.work.is_laid_out(layout::BoxId(b))
+            || t.parent(layout::BoxId(b)) == 0
+        ) {
+            continue
+        }
+        let b_scrolls: bool = (
+            t.style(layout::BoxId(b)).scroll_container
+            || t.has(layout::BoxId(b), layout::TEXT_FIELD)
+        )
+        if b_scrolls && p.own_box(node) == layout::BoxId(b) {
+            let around: u32 = p.scroller_over(node)
+            if around == 0 {
+                p.add_scroller(node, corner, outer_frame, outer, mut out)
+            } else {
+                p.add_scroller(node, corner, p.frame, around, mut out)
+            }
+        }
+    }
+    for child in p.children {
+        let place: Rect = p.rect(child.owner)
+        if place.width == 0.0 || place.height == 0.0 {
+            continue
+        }
+        let inset: Point = p.point_in_frame(child.owner, Point{ x: place.x, y: place.y })
+        let at = Point{ x: corner.x + place.x - inset.x, y: corner.y + place.y - inset.y }
+        let around: u32 = p.scroller_over(child.owner)
+        if around == 0 {
+            child.tab.page.list_scrollers(at, outer_frame, outer, mut out)
+        } else {
+            child.tab.page.list_scrollers(at, p.frame, around, mut out)
+        }
+    }
+}
+
+// The nearest one around a node that the user can move, 0 for that of the page.
+pub fn (p: Page).scroller_over(node: u32) u32 {
+    var at: u32 = p.event_parent(node)
+    for at != 0 && at != p.document {
+        if p.scroller_box(at) != 0 && p.ways_to_move(at) != 0 {
+            return at
+        }
+        at = p.event_parent(at)
+    }
+    if p.has_parent {
+        return p.document
+    }
+    return 0
+}
+
+// 1: across, 2: along.
+fn (p: Page).ways_to_move(node: u32) u32 {
+    var ways: u32 = 0
+    for by in [-1.0, 1.0] {
+        if p.way_open(node, Point{ x: by, y: 0.0 }).x != 0.0 {
+            ways |= 1
+        }
+        if p.way_open(node, Point{ x: 0.0, y: by }).y != 0.0 {
+            ways |= 2
+        }
+    }
+    return ways
+}
+
+fn (p: Page).add_scroller(
+    node: u32,
+    corner: Point,
+    outer_frame: u32,
+    outer: u32,
+    out: mut List<Scroller>,
+) {
+    let ways: u32 = p.ways_to_move(node)
+    let b: layout::BoxId = p.scroller_box(node)
+    if b == 0 || (ways == 0 && node != p.document) {
+        return
+    }
+    var box: Rect = p.port_of(b)
+    box.x += corner.x
+    box.y += corner.y
+    let range: ScrollRange = p.scroll_range(b)
+    out->push(
+        Scroller{
+            frame: p.frame,
+            node: node,
+            outer_frame: outer_frame,
+            outer: outer,
+            box: box,
+            at: p.scroll_offset(node),
+            low: range.low,
+            high: range.high,
+            across: (ways & 1) != 0,
+            along: (ways & 2) != 0,
+        },
+    )
+}
+
+// The app has moved one of them, maybe to between two px.
+pub fn (t: mut Tab)->moved_scroller(frame: u32, node: u32, to: Point) {
+    if !t->enter(frame) {
+        return
+    }
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        tab.page->put_scroller(node, to)
+    }
+    t->leave(frame)
+}
+
+fn (p: mut Page)->put_scroller(node: u32, to: Point) {
+    if node != p.document && !p.is_in_page(node) {
+        return
+    }
+    p->ensure_layout()
+    let b: layout::BoxId = p.scroller_box(node)
+    if b == 0 {
+        return
+    }
+    p->drop_glide(node)
+    let range: ScrollRange = p.scroll_range(b)
+    let next = layout::Offset{
+        x: i32(math::round(math::min(math::max(to.x, range.low.x), range.high.x) * UNIT)),
+        y: i32(math::round(math::min(math::max(to.y, range.low.y), range.high.y) * UNIT)),
+    }
+    if next == p.scrolled(b) {
+        return
+    }
+    p.view.boxes->scroll_to(node, next.x, next.y)
+    p.view.moves += 1
+    p.scrolling.anchors->remove(node)
+    p->ask_scroll_event(node, false)
+}
+
+// What the page says to a finger that is about to scroll, or to two that pinch.
+pub struct AppPan {
+    pub may: bool,
+    // Of those that `Tab.scrollers` lists the ones that may go with it, as frame and node; the page
+    // itself is none of them, and may if `is_open`.
+    pub chain: List<[2]u32>,
+    pub is_open: bool,
+}
+
+// The app's own views take over from here, if they may: the page hears of no click any more.
+pub fn (t: mut Tab)->app_pans(by: Point, is_pair: bool) AppPan {
+    var out = AppPan{ may: true, chain: List<[2]u32>.new(), is_open: true }
+    t.page->lets_app_pan(mut t.vm, by, is_pair, mut out)
+    t.page->after_task(mut t.vm)
+    return out
+}
+
+fn (p: mut Page)->lets_app_pan(vm: mut jsvm::Vm, by: Point, is_pair: bool, out: mut AppPan) {
+    let i: ?usize = p.child_at(p.input.touched.holder)
+    if i != null {
+        let owner: u32 = p.children[i].owner
+        p->dive(mut vm, i)
+        p->lets_app_pan(mut vm, by, is_pair, mut out)
+        p->rise_after_turn(mut vm)
+        if out.may && out.is_open {
+            p.follow_chain(owner, by, mut out)
+        }
+        return
+    }
+    if p.input.touched.fingers.len() == 0 {
+        return
+    }
+    let pan: Pan = p.input.touched.pan
+    let way: u32
+    if is_pair {
+        way = WAY_PINCH
+    } else {
+        way = by.way()
+    }
+    if pan.is_kept || p.input.touched.slides || (pan.ways & way) == 0 {
+        out.may = false
+        return
+    }
+    p.follow_chain(p.input.touched.fingers[0].node, by, mut out)
+    p.input.touched.pan.is_begun = true
+    p.input.touched.is_taken = true
+    if p.input.touched.scrolls {
+        return
+    }
+    p.input.touched.scrolls = true
+    p->end_pointers_of_pan(mut vm, 0)
+}
+
+// Up from a node to the top of its frame, as far as `overscroll-behavior` lets it.
+fn (p: Page).follow_chain(from: u32, by: Point, out: mut AppPan) {
+    var at: u32 = from
+    for at != 0 {
+        if at == p.document {
+            if p.has_parent {
+                out.chain->push([p.frame, at])
+            }
+            return
+        }
+        if p.scroller_box(at) != 0 && p.ways_to_move(at) != 0 {
+            out.chain->push([p.frame, at])
+            if p.keeps_scroll(at, by) {
+                out.is_open = false
+                return
+            }
+        }
+        at = p.event_parent(at)
+    }
+}

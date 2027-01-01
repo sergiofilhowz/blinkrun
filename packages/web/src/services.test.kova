@@ -29,7 +29,7 @@ struct Street {
     away: Map<u32, usize> = Map<u32, usize>.new(),
 }
 
-fn open_plain(_: u64) ?TabOptions {
+fn open_plain(_: u64, _: WindowWish, _: []PageEvent) ?TabOptions {
     return TabOptions{ .. }
 }
 

@@ -1,8 +1,8 @@
 import css
 import dom
 import dom::names
-import play::syntax
 import std
+import text::plain
 import web
 
 // Accessible names and descriptions, as Playwright's `roleUtils` computes them: the accname steps,
@@ -329,7 +329,7 @@ fn (a: mut Aria)->is_out(look: web::Look, node: dom::NodeId) bool {
         let written: ?String = d.attribute(node, names::ARIA_HIDDEN)
         out = (
             look.style(node).display == css::Display.None
-            || (written != null && syntax::lower_case(written) == "true")
+            || (written != null && plain::lower_case(written) == "true")
         )
     }
     if !out {
@@ -349,12 +349,12 @@ fn flat_text(text: String) String {
     var in_space: bool = false
     var i: usize = 0
     for i < bytes.len() {
-        let hidden: usize = syntax::invisible_length(bytes, i)
+        let hidden: usize = plain::invisible_length(bytes, i)
         if hidden > 0 {
             i += hidden
             continue
         }
-        let space: usize = syntax::space_length(bytes, i)
+        let space: usize = plain::space_length(bytes, i)
         if space > 0 && bytes[i] != 0xC2 {
             if !in_space {
                 out->push(32)
@@ -367,7 +367,7 @@ fn flat_text(text: String) String {
         out->push(bytes[i])
         i += 1
     }
-    return syntax::trim_text(out).clone()
+    return plain::trim_text(out).clone()
 }
 
 fn (a: mut Aria)->start_visit() {
@@ -437,9 +437,7 @@ pub fn (a: mut Aria)->error_message_of(look: web::Look, node: dom::NodeId) Strin
     let d: dom::Dom = look.tree()
     let written: ?String = d.attribute(node, names::ARIA_INVALID)
     let invalid: bool = (
-        written != null
-        && syntax::trim_text(written) != ""
-        && syntax::lower_case(written) != "false"
+        written != null && plain::trim_text(written) != "" && plain::lower_case(written) != "false"
     )
     if !invalid && look.valid(node) {
         return ""
@@ -452,11 +450,11 @@ pub fn (a: mut Aria)->error_message_of(look: web::Look, node: dom::NodeId) Strin
         }
         out->append(flat_text(a->described(look, refs[i], false)))
     }
-    return syntax::trim_text(out).clone()
+    return plain::trim_text(out).clone()
 }
 
 fn is_blank(text: String) bool {
-    return syntax::trim_text(text) == ""
+    return plain::trim_text(text) == ""
 }
 
 // An attribute with text in it.

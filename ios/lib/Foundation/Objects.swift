@@ -149,15 +149,24 @@ open class NSValue: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public required init(bytes: UnsafeRawPointer, objCType type: UnsafePointer<Int8>) { unready("NSValue(bytes:objCType:)") }
     public required init?(coder: NSCoder) {
         switch coder.decodeInteger(forKey: "NS.special") {
+        case 1: held = coder.decodeCGPoint(forKey: "NS.pointval")
+        case 2: held = coder.decodeCGSize(forKey: "NS.sizeval")
+        case 3: held = coder.decodeCGRect(forKey: "NS.rectval")
         case 4: held = NSRange(location: coder.decodeInteger(forKey: "NS.rangeval.location"), length: coder.decodeInteger(forKey: "NS.rangeval.length"))
         default: unready("an NSValue of this kind from an archive")
         }
     }
     public func encode(with coder: NSCoder) {
-        guard let range = held as? NSRange else { unready("an NSValue of this kind in an archive") }
-        coder.encode(4, forKey: "NS.special")
-        coder.encode(range.location, forKey: "NS.rangeval.location")
-        coder.encode(range.length, forKey: "NS.rangeval.length")
+        switch held {
+        case let p as CGPoint: coder.encode(1, forKey: "NS.special"); coder.encode(p, forKey: "NS.pointval")
+        case let s as CGSize: coder.encode(2, forKey: "NS.special"); coder.encode(s, forKey: "NS.sizeval")
+        case let r as CGRect: coder.encode(3, forKey: "NS.special"); coder.encode(r, forKey: "NS.rectval")
+        case let range as NSRange:
+            coder.encode(4, forKey: "NS.special")
+            coder.encode(range.location, forKey: "NS.rangeval.location")
+            coder.encode(range.length, forKey: "NS.rangeval.length")
+        default: unready("an NSValue of this kind in an archive")
+        }
     }
     public static var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { self }
