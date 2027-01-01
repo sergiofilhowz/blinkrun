@@ -42,7 +42,20 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
             count += w->check_inner(inner)
         }
     }
+    // The statements of the file that is the program
+    for i in 0..<w.files.len() {
+        if w.files[i].main && modules.contains(w.files[i].module) {
+            w->main_function()
+            count += 1
+            for w.inner.len() > 0 {
+                let inner: u32 = w.inner->pop() ?? 0
+                count += w->check_inner(inner)
+            }
+            break
+        }
+    }
     w->check_crossings()
+    w->check_vows(modules)
     return count
 }
 
