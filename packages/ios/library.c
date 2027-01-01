@@ -857,6 +857,9 @@ static const uint8_t lib_Foundation_Associated_swift[] = {
 static const uint8_t lib_Foundation_AsyncText_swift[] = {
 #embed "../../ios/lib/Foundation/AsyncText.swift"
 };
+static const uint8_t lib_Foundation_AttributedRanges_swift[] = {
+#embed "../../ios/lib/Foundation/AttributedRanges.swift"
+};
 static const uint8_t lib_Foundation_AttributedString_swift[] = {
 #embed "../../ios/lib/Foundation/AttributedString.swift"
 };
@@ -2165,6 +2168,9 @@ static const uint8_t modules_SwiftUI_Parts_swift[] = {
 static const uint8_t modules_SwiftUI_Phases_swift[] = {
 #embed "../../ios/modules/SwiftUI/Phases.swift"
 };
+static const uint8_t modules_SwiftUI_Picked_swift[] = {
+#embed "../../ios/modules/SwiftUI/Picked.swift"
+};
 static const uint8_t modules_SwiftUI_Presenting_swift[] = {
 #embed "../../ios/modules/SwiftUI/Presenting.swift"
 };
@@ -2996,6 +3002,7 @@ static const struct {
     {"lib/Foundation/AccessControl.swift", lib_Foundation_AccessControl_swift, sizeof lib_Foundation_AccessControl_swift},
     {"lib/Foundation/Associated.swift", lib_Foundation_Associated_swift, sizeof lib_Foundation_Associated_swift},
     {"lib/Foundation/AsyncText.swift", lib_Foundation_AsyncText_swift, sizeof lib_Foundation_AsyncText_swift},
+    {"lib/Foundation/AttributedRanges.swift", lib_Foundation_AttributedRanges_swift, sizeof lib_Foundation_AttributedRanges_swift},
     {"lib/Foundation/AttributedString.swift", lib_Foundation_AttributedString_swift, sizeof lib_Foundation_AttributedString_swift},
     {"lib/Foundation/Bridge.swift", lib_Foundation_Bridge_swift, sizeof lib_Foundation_Bridge_swift},
     {"lib/Foundation/Bundle.swift", lib_Foundation_Bundle_swift, sizeof lib_Foundation_Bundle_swift},
@@ -3432,6 +3439,7 @@ static const struct {
     {"modules/SwiftUI/Outlines.swift", modules_SwiftUI_Outlines_swift, sizeof modules_SwiftUI_Outlines_swift},
     {"modules/SwiftUI/Parts.swift", modules_SwiftUI_Parts_swift, sizeof modules_SwiftUI_Parts_swift},
     {"modules/SwiftUI/Phases.swift", modules_SwiftUI_Phases_swift, sizeof modules_SwiftUI_Phases_swift},
+    {"modules/SwiftUI/Picked.swift", modules_SwiftUI_Picked_swift, sizeof modules_SwiftUI_Picked_swift},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift},
     {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift},

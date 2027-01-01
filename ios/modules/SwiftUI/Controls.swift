@@ -158,7 +158,12 @@ extension TextField where Label == Text {
 }
 public struct SecureField<Label: View>: Basic { let text: Binding<String>, prompt: Text?, label: Label; var told: FieldTold?; public nonisolated init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: () -> Label) { (self.text, self.prompt, self.label) = (text, prompt, label()) } }
 extension SecureField where Label == Text { public nonisolated init(_ k: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.init(text: text, prompt: prompt) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, text: Binding<String>, prompt: Text? = nil) { self.init(text: text, prompt: prompt) { Text(s) } } }
-public struct TextEditor: Basic { let text: Binding<String>, selection: Binding<TextSelection?>?; public nonisolated init(text: Binding<String>) { (self.text, selection) = (text, nil) }; public nonisolated init(text: Binding<String>, selection: Binding<TextSelection?>) { (self.text, self.selection) = (text, selection) } }
+public struct TextEditor: Basic {
+    let text: Binding<String>, selection: Binding<TextSelection?>?, rich: RichWords?
+    public nonisolated init(text: Binding<String>) { (self.text, selection, rich) = (text, nil, nil) }
+    public nonisolated init(text: Binding<String>, selection: Binding<TextSelection?>) { (self.text, self.selection, rich) = (text, selection, nil) }
+    nonisolated init(rich r: RichWords) { let t = r.text; (text, selection, rich) = (Binding(get: { String(t.wrappedValue.characters) }, set: { _ in }), nil, r) }
+}
 @MainActor @preconcurrency public protocol TextFieldStyle {}
 public struct DefaultTextFieldStyle: TextFieldStyle { public nonisolated init() {} }; public struct PlainTextFieldStyle: TextFieldStyle { public nonisolated init() {} }; public struct RoundedBorderTextFieldStyle: TextFieldStyle { public nonisolated init() {} }
 extension TextFieldStyle where Self == DefaultTextFieldStyle { public nonisolated static var automatic: Self { Self() } }
