@@ -328,7 +328,7 @@ public func CTRunGetStringIndices(_ r: CTRun, _ range: CFRange, _ out: UnsafeMut
 public func CTRunGetPositions(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { for (i, k) in r.part(range).enumerated() { out[i] = CGPoint(x: r.places[k], y: r.ups[k]) } }
 public func CTRunGetAdvances(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGSize>) { for (i, k) in r.part(range).enumerated() { out[i] = CGSize(width: r.advances[k], height: 0) } }
 public func CTRunDraw(_ r: CTRun, _ ctx: CGContext, _ range: CFRange) { r.draw(ctx, r.part(range)) }
-public final class CTTypesetter: @unchecked Sendable { let text: NSAttributedString; lazy var units = Array(text.string.utf16); init(_ t: NSAttributedString) { text = t } }
+public final class CTTypesetter: @unchecked Sendable { let text: NSAttributedString; lazy var units = Array(text.string.utf16); lazy var breaks = Breaks.all(units); init(_ t: NSAttributedString) { text = t } }
 public func CTTypesetterCreateWithAttributedString(_ s: NSAttributedString) -> CTTypesetter { CTTypesetter(s) }
 public func CTTypesetterCreateLine(_ t: CTTypesetter, _ r: CFRange) -> CTLine { t.line(r.location, r.length == 0 ? t.text.length - r.location : r.length) }
 extension CTTypesetter {
@@ -337,6 +337,7 @@ extension CTTypesetter {
     func letters(_ start: Int, _ width: Double, byLetter: Bool) -> Int {
         let u = units
         guard start < u.count else { return 0 }
+        let may = byLetter ? [] : breaks
         // Not much more of the text is laid out than could be needed.
         var most = start
         while true {
@@ -350,7 +351,7 @@ extension CTTypesetter {
                 pen += wide[i - start]
                 if c != 0x20 || byLetter, pen > CGFloat(width) + 0.001 { break }
                 i += 1
-                if i < u.count, !byLetter, Breaks.may(u, i) { spot = i }
+                if i < u.count, !byLetter, may[i] { spot = i }
             }
             if i == most, most < u.count { continue }
             if i == u.count || byLetter || spot == start { spot = i }

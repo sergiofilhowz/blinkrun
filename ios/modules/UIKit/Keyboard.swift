@@ -28,7 +28,9 @@ import CoreGraphics
         guard moves == 0 else { return }
         let first = (at?.isHidden == false ? at?.first : nil) ?? UIWindow.seen.reversed().lazy.compactMap(\.first).first
         guard again || first !== holder || first != nil else { return }
+        let goesOn = first != nil && first !== holder
         holder = first
+        defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() } }
         let own = first?.inputView ?? first?.inputViewController?.view, over = first.flatMap { r in sequence(first: r, next: \.next).lazy.compactMap(\.inputAccessoryView).first(where: { _ in true }) }
         // Text that is only read can be chosen, and asks for no keys.
         let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
@@ -438,7 +440,7 @@ final class KeysView: UIView {
     override var part: AskedPart? {
         guard Asked.isOn else { return nil }
         layoutIfNeeded()
-        func piece(_ k: Key, _ kind: Kind, _ label: String, _ name: String? = nil, selected: Bool = false) -> AskedPiece { AskedPiece(self, kind, label, name: name, cell(k.r), selected: selected) }
+        func piece(_ k: Key, _ kind: Kind, _ label: String, _ name: String? = nil, selected: Bool = false, enabled: Bool = true) -> AskedPiece { AskedPiece(self, kind, label, name: name, cell(k.r), enabled: enabled, selected: selected) }
         // Between keys there is nothing for a finger: each goes on until the next begins.
         let left: CGFloat = isPad ? lies ? 0 : 0.333 : 2, right: CGFloat = isPad ? lies ? 6 : 6.333 : 4, up: CGFloat = isPad ? 0 : 1
         func cell(_ r: CGRect) -> CGRect {
@@ -457,7 +459,7 @@ final class KeysView: UIView {
             case .plane(let p): one = p == .letters || plane == .letters ? piece(k, .key, p == .letters ? "letters" : "numbers", "more") : piece(k, .button, p == .more ? "symbols" : "numbers", "shift")
             case .enter:
                 let name = Self.names[input?.returnKeyType ?? .default] ?? "Return"
-                one = piece(k, .button, name.lowercased(), name == "Next" ? "Next:" : name)
+                one = piece(k, .button, name.lowercased(), name == "Next" ? "Next:" : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
             case .space: one = piece(k, .key, "space", "space")
             case .emoji: one = piece(k, .button, "Emoji", "emoji")
             case .talk: beside.append(piece(k, .button, "Dictate", "dictation")); continue

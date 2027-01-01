@@ -1,0 +1,7 @@
+import swiftc::cc
+
+// What a program reads of the tables that are in this one.
+
+c fn zone_of(what: u64, low: u64, high: u64, to: u64, room: u64) u64 {
+    return cc::zone_part(what, text_of(low, high), to, room)
+}

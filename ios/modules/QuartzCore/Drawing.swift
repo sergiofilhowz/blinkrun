@@ -163,7 +163,7 @@ extension CALayer {
         let c = contentsCenter, left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
         let xs = [to.minX, to.minX + left, to.maxX - right, to.maxX], ys = [to.minY, to.minY + top, to.maxY - bottom, to.maxY]
         let us = [from.minX, from.minX + c.minX * from.width, from.minX + c.maxX * from.width, from.maxX], vs = [from.minY, from.minY + c.minY * from.height, from.minY + c.maxY * from.height, from.maxY]
-        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { list.image(image, from: CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), to: CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]), quality: quality, smooth: isSmooth) } }
+        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { let r = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]); list.image(image, from: DisplayList.stretched(CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), of: from, to: CGSize(width: r.width * contentsScale, height: r.height * contentsScale)), to: r, quality: quality) } }
     }
     /// Where something of a size goes in a room.
     public static func place(_ s: CGSize, in r: CGRect, _ g: CALayerContentsGravity) -> CGRect {

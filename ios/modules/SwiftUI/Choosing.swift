@@ -1,0 +1,60 @@
+@_spi(Modules) import UIKit
+
+// The rows of a list that are chosen: one of them, or several while the list is edited.
+
+/// Where the app keeps what is chosen.
+struct Choice {
+    let many: Bool
+    /// What a row stands for, if that is of the app's kind.
+    let fits: (Any) -> AnyHashable?
+    let now: () -> Set<AnyHashable>, set: (Set<AnyHashable>) -> Void
+    init<V: Hashable>(_ b: Binding<Set<V>>) {
+        (many, fits) = (true, Self.fits(V.self))
+        (now, set) = ({ Set(b.wrappedValue.map { AnyHashable($0) }) }, { b.wrappedValue = Set($0.compactMap { $0.base as? V }) })
+    }
+    init<V: Hashable>(_ b: Binding<V?>) {
+        (many, fits) = (false, Self.fits(V.self))
+        (now, set) = ({ b.wrappedValue.map { [AnyHashable($0)] } ?? [] }, { b.wrappedValue = $0.first?.base as? V })
+    }
+    private static func fits<V: Hashable>(_: V.Type) -> (Any) -> AnyHashable? { { v in (((v as? AnyHashable)?.base ?? v) as? V).map { AnyHashable($0) } } }
+}
+protocol Choosing { var choice: Choice? { get } }
+extension List where Selection: Hashable {
+    public nonisolated init(selection: Binding<Set<Selection>>?, @ViewBuilder content: () -> Content) { (choice, self.content) = (selection.map { Choice($0) }, content()) }
+    public nonisolated init(selection: Binding<Selection?>?, @ViewBuilder content: () -> Content) { (choice, self.content) = (selection.map { Choice($0) }, content()) }
+    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, selection: Binding<Set<Selection>>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, content: rowContent)) }
+    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, selection: Binding<Selection?>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, content: rowContent)) }
+    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, selection: Binding<Set<Selection>>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, id: id, content: rowContent)) }
+    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, selection: Binding<Selection?>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, id: id, content: rowContent)) }
+    public nonisolated init<R: View>(_ r: Range<Int>, selection: Binding<Set<Selection>>?, @ViewBuilder rowContent: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(r, content: rowContent)) }
+    public nonisolated init<R: View>(_ r: Range<Int>, selection: Binding<Selection?>?, @ViewBuilder rowContent: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(r, content: rowContent)) }
+}
+extension View { public nonisolated func selectionDisabled(_ off: Bool = true) -> some View { kept("selectionDisabled", off) } }
+
+/// The list hears a finger on a row that can be chosen, as a button would.
+final class Chooser: Node, Pressed {
+    private weak var list: ListNode?
+    /// The row that the finger is on.
+    private(set) var down: ObjectIdentifier?
+    private let key: ObjectIdentifier
+    init(_ l: ListNode, _ row: RowBox) { (list, key) = (l, row.key); super.init(Chooser.self, l, l.host, l.env) }
+    var isOff: Bool { false }
+    var isApart: Bool { false }
+    var role: ButtonRole? { nil }
+    var isMarked: Bool { down != nil }
+    let lift = Looks.Lift()
+    func press(_ d: Bool) { list?.press(d ? key : nil) }
+    func fire() { list?.choose(key) }
+}
+extension RowBox {
+    /// What it stands for: its tag, or what the `ForEach` knows it by.
+    func value(_ c: Choice) -> AnyHashable? {
+        for one in sequence(first: of as Box, next: { ($0 as? Around)?.own }) {
+            guard let m = one as? Marked else { continue }
+            if m.name == "tag", let v = c.fits(m.values[0]) { return v }
+            // In a column a link chooses what it stands for. Elsewhere it leads there itself, as does one to a view of its own.
+            if m.name == "leads" { return node?.split == nil ? nil : c.fits(m.values[0]) }
+        }
+        return place.flatMap { ($0.of as? any Named)?.ids[$0.at] }.flatMap { c.fits($0) }
+    }
+}

@@ -112,6 +112,10 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     /// The room between two lines. A font of the system has none, but for those of a text style, which say it in parts of their size.
     public lazy var leadingOfFile: CGFloat = isSystem ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size } ?? 0 : scaled(0, \.lead) { $0.lineGap }
     public static let leadingKey: NSString = "NSCTFontLeadingAttribute"
+    /// Whether it is that of a text style, as `.body` is.
+    public var isOfStyle: Bool { descriptor.attributes[Self.leadingKey] != nil }
+    /// The style of text whose sizes it follows, how large it is in the usual one, and how large it gets at most
+    @_spi(Modules) public var grows: (style: String, from: CGFloat, most: CGFloat)?
     public var xHeightOfFile: CGFloat {
         if let file { return CGFloat(file.xHeight) * size / CGFloat(file.unitsPerEm) }
         if let face { return face.small * size }

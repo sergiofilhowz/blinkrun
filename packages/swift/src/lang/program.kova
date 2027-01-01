@@ -241,6 +241,10 @@ pub struct Module {
     pub library: bool,
     // Its language is Swift 6, not 5
     pub six: bool,
+    // `SWIFT_STRICT_CONCURRENCY`: `MINIMAL`, `TARGETED` or `COMPLETE`, which Swift 6 always is
+    pub strict: u8 = 0,
+    // The features that are asked for by name, as atoms
+    pub features: Set<u32> = Set<u32>.new(),
 }
 
 // The arguments that a type was given in the program, and where
@@ -319,6 +323,10 @@ pub struct Problem {
     pub node: u32,
     pub at: u32,
     pub text: String,
+    // Apple's compiler goes on with a warning.
+    pub mild: bool = false,
+    // Apple's finds it in what a body does, once the types of the whole module are right.
+    pub late: bool = false,
 }
 
 pub struct Program {
@@ -338,6 +346,8 @@ pub struct Program {
     // For each module and each other one, whether it has anything of it, through others too
     reach: List<bool>,
     pub problems: List<Problem>,
+    // What Apple's compiler only warns of is looked for too.
+    pub warns: bool,
     // module and name: the last declaration of that name
     globals: Map<u64, u32>,
     // declaration and name: the types inside of it
@@ -376,9 +386,8 @@ pub struct Program {
     pub env: u32,
     // The expression being solved
     pub s: Solver,
-    // `$n.Element` and the variable that stands for it
-    member_vars: Map<u32, u32>,
-    new_members: List<u32>,
+    // Whether it is solved only for what it says of something else
+    learning: bool,
     // The declarations with an `@objc(name)`, once somebody has asked What the `#keyPath` of a node
     // says
     pub key_texts: Map<u32, String>,
@@ -457,6 +466,8 @@ pub struct Program {
     forwards: Set<u32>,
     // `Array` without arguments and `_` are variables, not mistakes
     open_holes: bool,
+    // The type that is read next may be a value: one of `<…>`
+    wants_value: bool,
     core: u32,
     // The types that are being reduced, and the first of them that what is being worked out asked
     // for again: what rests on one that isn't done yet isn't kept.
@@ -501,6 +512,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         notes_throws: false,
         reach: List<bool>.new(),
         problems: List<Problem>.new(),
+        warns: false,
         globals: Map<u64, u32>.new(),
         nested: Map<u64, u32>.new(),
         members: Map<u64, u32>.new(),
@@ -522,8 +534,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         vars: List<u32>.new(),
         env: NO_GENERICS,
         s: Solver.new(0),
-        member_vars: Map<u32, u32>.new(),
-        new_members: List<u32>.new(),
+        learning: false,
         key_texts: Map<u32, String>.new(),
         objc_read: false,
         objc_named: List<u32>.new(),
@@ -568,6 +579,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         beside: Map<u32, u64>.new(),
         forwards: Set<u32>.new(),
         open_holes: false,
+        wants_value: false,
         core: 0,
         reducing: List<u64>.new(),
         cut: NO_CUT,
@@ -655,7 +667,16 @@ pub fn (w: Program).nominal(decl: u32) Nominal in w {
 pub fn (w: mut Program)->problem(node: u32, text: String) {
     let at: u32 = w.p.tree.nodes[usize(node)].at
     if w.problems.len() < 10000 {
-        w.problems->push(Problem{ node: node, at: at, text: text.clone() })
+        w.problems->push(Problem{ node: node, at: at, text: text.clone(), .. })
+    }
+}
+
+// What Apple's compiler finds once all types are right
+fn (w: mut Program)->late_problem(node: u32, text: String) {
+    let before: usize = w.problems.len()
+    w->problem(node, text)
+    if w.problems.len() > before {
+        w.problems[before].late = true
     }
 }
 

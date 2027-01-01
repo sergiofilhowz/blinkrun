@@ -247,7 +247,10 @@ extension UITextViewDelegate {
         (a[.attachment], a[.link]) = (nil, nil)
         typingAttributes = a
     }
-    open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, isFindInteractionEnabled = false, borderStyle = 0, usesStandardTextScaling = false, adjustsFontForContentSizeCategory = false
+    open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, isFindInteractionEnabled = false, borderStyle = 0, usesStandardTextScaling = false
+    open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
+    private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
+    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }
     open var isEditable = true, isSelectable = true
     private var ownInput: UIView?, ownBar: UIView?
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
@@ -336,6 +339,8 @@ extension UITextViewDelegate {
     // MARK: Typing
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
         if asking, told?.textView(self, shouldChangeTextIn: r, replacementText: s) == false { return }
+        // A menu that is open goes as soon as somebody writes.
+        choosing.close()
         let old = textStorage.attributedSubstring(from: r)
         inputDelegate?.textWillChange(self)
         textStorage.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: typingAttributes))
@@ -492,7 +497,10 @@ extension UITextFieldDelegate {
     private var words = "", marked: NSRange?, picked = NSRange(location: 0, length: 0)
     open var text: String? { get { words } set { words = newValue ?? ""; marked = nil; setNeedsLayout(); move(to: NSRange(location: words.utf16.count, length: 0)) } }
     open var attributedText: NSAttributedString? { get { NSAttributedString(string: words, attributes: defaultTextAttributes) } set { text = newValue?.string } }
-    open var placeholder: String?, attributedPlaceholder: NSAttributedString?, font: UIFont? = .systemFont(ofSize: 17), textColor: UIColor? = .label, textAlignment = NSTextAlignment.natural, borderStyle = BorderStyle.none, defaultTextAttributes: [NSAttributedString.Key: Any] = [:], typingAttributes: [NSAttributedString.Key: Any]?, clearsOnBeginEditing = false, adjustsFontSizeToFitWidth = false, minimumFontSize: CGFloat = 0, adjustsFontForContentSizeCategory = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    open var placeholder: String?, attributedPlaceholder: NSAttributedString?, font: UIFont? = .systemFont(ofSize: 17), textColor: UIColor? = .label, textAlignment = NSTextAlignment.natural, borderStyle = BorderStyle.none, defaultTextAttributes: [NSAttributedString.Key: Any] = [:], typingAttributes: [NSAttributedString.Key: Any]?, clearsOnBeginEditing = false, adjustsFontSizeToFitWidth = false, minimumFontSize: CGFloat = 0, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
+    private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
+    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (font ?? .systemFont(ofSize: 17)).middle(traitCollection.displayScale) }
     open var clearButtonMode = ViewMode.never, leftView: UIView?, leftViewMode = ViewMode.never, rightView: UIView?, rightViewMode = ViewMode.never
@@ -531,6 +539,8 @@ extension UITextFieldDelegate {
     func changedByHand() { sendActions(for: .editingChanged); NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self) }
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
         if asking, !may(s, in: r) { return }
+        // A menu that is open goes as soon as somebody writes.
+        choosing.close()
         inputDelegate?.textWillChange(self)
         words = (words as NSString).replacingCharacters(in: r, with: s)
         move(to: NSRange(location: r.location + s.utf16.count, length: 0))
@@ -682,11 +692,14 @@ extension UITextFieldDelegate {
     private func wiped() {
         guard delegate?.textFieldShouldClear(self) != false else { return }
         inputDelegate?.textWillChange(self)
-        text = ""
+        empties()
         inputDelegate?.textDidChange(self)
         changedByHand()
+        if !isFirstResponder { becomeFirstResponder() }
     }
-    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+    func empties() { text = "" }
+    /// What is under its words
+    func bed(into list: DisplayList) {
         let t = traitCollection, r = borderRect(forBounds: bounds)
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
         switch borderStyle {
@@ -700,6 +713,11 @@ extension UITextFieldDelegate {
             list.stroke(.path(p), .color(CGColor(gray: t.userInterfaceStyle == .dark ? 1 : 0, alpha: 1.0 / 3)), ListLine(1))
             list.stroke(.rect(r.insetBy(dx: 0.5, dy: 0.5)), .color(CGColor(gray: 0.5, alpha: 1)), ListLine(1))
         }
+    }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let t = traitCollection
+        func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
+        bed(into: list)
         if clears { UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))?.write(into: list, in: { let c = clearButtonRect(forBounds: bounds); return c.insetBy(dx: (c.width - 17) / 2, dy: (c.height - 17) / 2) }(), tint: ink(.tertiaryLabel)) }
         let font = font ?? .systemFont(ofSize: 17), box = words.isEmpty ? placeholderRect(forBounds: bounds) : self.box, empty = words.isEmpty
         list.save()

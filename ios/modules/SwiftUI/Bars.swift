@@ -77,7 +77,7 @@ final class Leads: Doing {
     }
     private mutating func look(_ n: Node) {
         // It has bars of its own.
-        if n is any Navigates || n is any Tabbed { return }
+        if n is any Tabbed || n is any Navigates && n.split == nil { return }
         guard let t = n as? any Told else { return n.kids.forEach { look($0) } }
         let v = t.toldValues
         switch t.toldName {
@@ -135,8 +135,8 @@ extension Notes {
 /// Has screens one over the other, and shows the last.
 @MainActor protocol Navigates: Node {
     func go(from n: Node, _ v: Any?, _ to: (() -> any View)?)
-    /// How strongly the row of a link is marked: fully while what it leads to lies over it, and less and less as that goes.
-    func mark(_ n: Node, _ v: Any?) -> CGFloat
+    /// Whether what a link leads to lies over it: its row is marked for so long, until a finger lets that go away.
+    func leads(_ n: Node, _ v: Any?) -> Bool
     func back()
     /// While something says so, a screen of its own over the others.
     func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?)
@@ -160,14 +160,15 @@ public struct NavigationPath: Equatable {
 /// The values that lead to the screens, wherever the app keeps them.
 struct Way { let get: () -> [AnyHashable], set: ([AnyHashable]) -> Void }
 public struct NavigationStack<Content: View>: Basic {
-    let content: Content, way: Way?
-    public nonisolated init(@ViewBuilder root: () -> Content) { (content, way) = (root(), nil) }
-    public nonisolated init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Content) { (content, way) = (root(), Way(get: { path.wrappedValue.all }, set: { path.wrappedValue.all = $0 })) }
+    let content: Content, way: Way?, columns: Columns?
+    nonisolated init(content: Content, way: Way?, columns: Columns?) { (self.content, self.way, self.columns) = (content, way, columns) }
+    public nonisolated init(@ViewBuilder root: () -> Content) { self.init(content: root(), way: nil, columns: nil) }
+    public nonisolated init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Content) { self.init(content: root(), way: Way(get: { path.wrappedValue.all }, set: { path.wrappedValue.all = $0 }), columns: nil) }
     public nonisolated init<D>(path: Binding<D>, @ViewBuilder root: () -> Content) where D: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, D.Element: Hashable {
-        (content, way) = (root(), Way(get: { path.wrappedValue.map { AnyHashable($0) } }, set: { path.wrappedValue = D($0.compactMap { $0.base as? D.Element }) }))
+        self.init(content: root(), way: Way(get: { path.wrappedValue.map { AnyHashable($0) } }, set: { path.wrappedValue = D($0.compactMap { $0.base as? D.Element }) }), columns: nil)
     }
 }
-extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { StackNode<Content>(Self.self, up, host, env) } }
+extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { StackNode<Content>(Self.self, up, host, env) { $0 as! Self } } }
 
 @MainActor protocol Turns: Node { var turn: PageTurn? { get }; var rest: Rest? { get } }
 /// What a search takes from the screen as it begins or ends, as it looked: a title goes up as it fades.
@@ -185,20 +186,20 @@ extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host
     }
 }
 
-final class StackNode<C: View>: Node, Navigates, Covers, Turns {
+final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
+    private let of: (Any) -> NavigationStack<C>
+    init(_ t: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> NavigationStack<C>) { self.of = of; super.init(t, up, host, env) }
     private(set) var turn: PageTurn?, rest: Rest?
     private var screen: ScreenBox?
     /// Keeps how the screen looks, before another one comes.
-    private func turns(to ids: [AnyHashable]) {
-        guard ids != over.map(\.id) else { return }
+    private func turns(back: Bool) {
         // A finger has drawn it away already; or it did so far, and the app goes somewhere else.
         if let pull { let was = pull.isOver; pull.stops(); (self.pull, turn) = (nil, nil); if was { return } }
         guard let host, let screen, screen.canvas != nil, host.view.window != nil, !host.isStill, UIView.areAnimationsEnabled else { return }
-        var page = DisplayList(), buttons: [(at: CGRect, list: DisplayList)] = []
+        var page = DisplayList(), buttons = PageTurn.Buttons()
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
-        turn = PageTurn(page: page, buttons: buttons, back: ids.count < over.count)
-        goes = ids.count < over.count ? over[ids.count].id : nil
+        turn = PageTurn(page: page, buttons: buttons, back: back)
     }
     /// The upper screen goes away under a finger, or comes back from there: the one below it is what there is until then.
     private var pull: PagePull?, finger: PageFinger?
@@ -206,8 +207,13 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
     private var deep: Int { over.count - (pull == nil ? 0 : 1) }
     private func draws() -> PagePull? {
         guard let host, let screen else { return nil }
-        let p = PagePull { [weak self] in self?.screen?.canvas?.view.setNeedsDisplay() } over: { [weak self] in self?.drawn($0) }
-        var page = DisplayList(), buttons: [(at: CGRect, list: DisplayList)] = []
+        let p = PagePull { [weak self] in
+            guard let self else { return }
+            // From here on the row that led there goes back to how it was.
+            if pull?.goes != nil { self.host?.redrawn() }
+            self.screen?.canvas?.view.setNeedsDisplay()
+        } over: { [weak self] in self?.drawn($0) }
+        var page = DisplayList(), buttons = PageTurn.Buttons()
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
         (turn, pull) = (PageTurn(page: page, buttons: buttons, back: true, pull: p), p)
@@ -229,10 +235,8 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
     }
     private var view: NavigationStack<C>?, root: Node?
     /// The screens over the first: of the app's path, or of links.
-    private var own: [AnyHashable] = [], links: [Link_] = [], over: [(id: AnyHashable, node: Node)] = [], back_: Node?
+    private var own: [AnyHashable] = [], links: [Link_] = [], over: [(id: AnyHashable, node: Node, of: WeakNode?)] = [], back_: Node?
     private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
-    /// The screen that goes, by what led to it.
-    private var goes: AnyHashable?
     /// What is over a screen: a large title, or something else that a list begins right after.
     private struct Head: Equatable { let large: Bool, tight: Bool, drawer: Seek.At?, scheme: ColorScheme? }
     private var heads: [Head] = []
@@ -248,16 +252,57 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
     }
     func screen(of n: Node) -> Node? { n.ups().first { $0.up === self } }
 
-    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? NavigationStack<C>, env, false); again() }
+    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (of(v), env, false); again() }
+
+    // MARK: Columns
+    private var chosen = Chosen(), busy = false, told: [AnyHashable] = []
+    /// A screen that isn't the first of a column: it isn't in the column any more.
+    private var inner: EnvironmentValues { var e = env; e[told: "inStack"] = [true]; e[told: "column"] = nil; return e }
+    private var merges: (any Splits)? { view?.columns == nil ? split : nil }
+    var steps: [Step] {
+        guard let view else { return [] }
+        var path = own, e = inner
+        if let way = view.way { reading { path = way.get() } }
+        (e.dismiss, e.isPresented) = (goesBack, true)
+        return path.enumerated().map { Step(id: [AnyHashable($0.offset), $0.element], env: e, to: nil, value: $0.element) } + links.map { Step(id: $0.id, env: e, to: $0.to(), value: nil) }
+    }
+    func stepped() { if !busy { changed() } }
+    func chose(in l: ListNode) { if let k = column(of: l), l.chosen.isEmpty == false { chosen.deep = k + 1; changed() } }
+    private func node(_ k: Int) -> Node? { k == 0 ? root : over.first { $0.id == AnyHashable(Column(k: k)) }?.node }
+    private func column(of l: ListNode) -> Int? { (0..<(view?.columns?.rest.count ?? 0)).first { node($0)?.chooser === l } }
+    private struct Column: Hashable { let k: Int }
+    /// What was chosen in a column since it was looked at shows the next one, or takes it away.
+    private func looks(at k: Int, _ n: Node?) {
+        let now = n?.chooser?.chosen ?? [], was = chosen.last[k] ?? []
+        chosen.last[k] = now
+        if now != was { chosen.deep = now.isEmpty ? min(chosen.deep, k) : k + 1 }
+    }
+
     override func again() {
         guard let view else { return }
-        let was = top
-        var path = own
-        if let way = view.way { reading { path = way.get() } }
-        turns(to: path.enumerated().map { [AnyHashable($0.offset), $0.element] as AnyHashable } + links.map(\.id))
+        busy = true
+        defer { busy = false }
+        if let out = merges {
+            root = grow(root, view.content, { var e = env; e[told: "inStack"] = [true]; return e }(), self)
+            let now = steps.map(\.id)
+            if now != told { told = now; out.stepped() }
+            return
+        }
+        let was = top, columns = view.columns
+        if let c = columns, let p = c.prefers {
+            var now = NavigationSplitViewColumn.sidebar
+            reading { now = p.wrappedValue }
+            if now != chosen.prefers { (chosen.prefers, chosen.deep) = (now, c.at(now)) }
+        }
+        var turned = false
+        /// What shows now is kept once, as something else comes.
+        func turns(_ back: Bool) { if !turned { turned = true; self.turns(back: back) } }
+        let mine = columns == nil ? steps : []
+        if columns == nil, mine.map(\.id) != over.map(\.id) { turns(mine.count < over.count) }
         var inner = env
         inner[told: "inStack"] = [true]
-        func grown(_ old: Node?, _ i: Int, _ v: any View) -> Node {
+        if columns != nil { inner[told: "column"] = [WeakNode(node: self)] }
+        func grown(_ old: Node?, _ i: Int, _ v: any View, _ inner: EnvironmentValues) -> Node {
             // The list under a large title begins right after it, and only what the screen says tells which title it has.
             var had = old
             for _ in 0..<2 {
@@ -273,17 +318,29 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
             }
             return had!
         }
-        root = grown(root, 0, view.content)
+        let begins = root == nil
+        root = grown(root, 0, view.content, inner)
+        if begins, let root { host?.begins(root) }
         var i = 0
-        func put(_ id: AnyHashable, _ v: any View) {
+        func put(_ id: AnyHashable, _ v: any View, _ env: EnvironmentValues, _ by: Node? = nil) {
             let old = i < over.count && over[i].id == id ? over[i].node : nil
-            if old == nil { drop(to: i); heads.removeLast(max(0, heads.count - i - 1)) }
-            let n = grown(old, i + 1, v)
-            if i < over.count { over[i].node = n } else { over.append((id, n)) }
+            if old == nil { turns(false); drop(to: i); heads.removeLast(max(0, heads.count - i - 1)) }
+            let n = grown(old, i + 1, v, env)
+            if i < over.count { over[i].node = n } else { over.append((id, n, by.map { WeakNode(node: $0) })) }
             i += 1
         }
-        for v in path { if let to = destination(v) { put([AnyHashable(i), v], to) } else { put([AnyHashable(i), v], Text("")) } }
-        for one in links { put(one.id, one.to()) }
+        func put(_ all: [Step], by: Node?) { for s in all { put(by.map { [AnyHashable(ObjectIdentifier($0)), s.id] as AnyHashable } ?? s.id, s.to ?? s.value.flatMap { destination($0) } ?? Text(""), s.env, by) } }
+        if let c = columns {
+            for k in 0...c.rest.count {
+                if k > 0 { put(Column(k: k), c.rest[k - 1], inner) }
+                let n = k == 0 ? root : over[i - 1].node
+                if let f = n?.flow { put(f.steps, by: f) }
+                if k < c.rest.count { looks(at: k, n) }
+                if chosen.deep <= k { break }
+            }
+            put(steps, by: nil)
+            if over.count > i { turns(true) }
+        } else { put(mine, by: nil) }
         drop(to: i)
         heads.removeLast(max(0, heads.count - i - 1))
         bar()
@@ -308,7 +365,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
         back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.left") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
     }
     private func drop(to count: Int) {
-        while over.count > count { let n = over.removeLast().node; n.each { (($0 as? any Told)?.toldValues.first as? Doing)?.leaves() }; n.end() }
+        while over.count > count { over.removeLast().node.end() }
     }
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
@@ -330,21 +387,34 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
     }
     private struct Led: Hashable { let by: ObjectIdentifier, no: Int }
     private var ledCount = 0
-    func mark(_ n: Node, _ v: Any?) -> CGFloat {
-        guard let from = screen(of: n) else { return 0 }
-        let at = from === root ? 0 : (over.firstIndex { $0.node === from } ?? over.count) + 1, by = ObjectIdentifier(n)
-        func led(_ id: AnyHashable) -> Bool { if let l = id.base as? Led { return l.by == by }; return (v as? AnyHashable).map { id == [AnyHashable(at), $0] as AnyHashable } ?? false }
-        if at < over.count, led(over[at].id) { return 1 - (pull == nil ? 0 : turn?.within(0, 0.35) ?? 0) }
-        guard at == over.count, let goes, led(goes), let turn, turn.isMoving else { return 0 }
-        return 1 - turn.within(0, 0.35)
+    func leads(_ n: Node, _ v: Any?) -> Bool {
+        guard pull?.goes != true, let from = screen(of: n) else { return false }
+        let at = from === root ? 0 : (over.firstIndex { $0.node === from } ?? over.count) + 1
+        guard at < over.count else { return false }
+        if let l = over[at].id.base as? Led { return l.by == ObjectIdentifier(n) }
+        return (v as? AnyHashable).map { over[at].id == [AnyHashable(at), $0] as AnyHashable } ?? false
     }
+    /// The stack that put the last screen here, if that is one in a column.
+    private var flowing: (any Navigates)? { over.last?.of?.node as? any Navigates }
     func go(from n: Node, _ v: Any?, _ to: (() -> any View)?) {
+        if let flowing { return flowing.go(from: n, v, to) }
         if let to { ledCount += 1; links.append(Link_(id: Led(by: ObjectIdentifier(n), no: ledCount), to: to, off: nil)); return changed() }
         guard let v = v as? AnyHashable else { return }
         if let way = view?.way { way.set(way.get() + [v]) } else { own.append(v) }
         changed()
     }
     func back() {
+        if let flowing { return flowing.back() }
+        // Nothing is chosen in the column that it goes back to.
+        if links.isEmpty, own.isEmpty, let c = view?.columns, let k = (over.last?.id.base as? Column)?.k {
+            let l = node(k - 1)?.chooser
+            chosen.deep = k - 1
+            chosen.last[k - 1] = []
+            l?.choice?.set([])
+            chosen.prefers = c.name(k - 1)
+            c.prefers?.wrappedValue = c.name(k - 1)
+            return changed()
+        }
         if let l = links.popLast() { l.off?() } else if let way = view?.way { way.set(Array(way.get().dropLast())) } else if !own.isEmpty { own.removeLast() }
         changed()
     }
@@ -354,6 +424,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
         changed()
     }
     override func makeBoxes() -> [Box] {
+        if merges != nil { return root?.boxes ?? [] }
         let notes = Notes(under: top), i = deep
         // Something was said since the screen was made.
         if i < heads.count, head(i, notes) != heads[i] { changed() }
@@ -599,8 +670,10 @@ final class ScreenBox: Box, Drawn {
         let w = b.size(.unspecified).width, deep = high == 44
         guard b.isButton else { return max(deep ? 36 : 38, w) }
         if alone { return Self.says(b) ? w + (deep ? 24 : 22) : max(deep ? 36 : 38, w) }
-        return w + (deep ? 14.33 : 16.33)
+        // The third of a point is of symbols.
+        return w + (deep ? 14 : 16) + (Self.hasOwn(b) ? 0 : 0.33)
     }
+    private static func hasOwn(_ b: Box) -> Bool { (b as? PictureBox).map { $0.image.symbolName == nil } ?? b.inside.contains(where: hasOwn) }
     private func width(_ p: Piece, _ high: CGFloat) -> CGFloat {
         let deep = high == 44
         return p.cells.reduce(p.glass ? deep ? 8 : 10 : 0) { $0 + wide($1, alone: p.cells.count == 1, high) } + CGFloat(p.cells.count - 1) * (deep ? 16 : 14)
@@ -617,15 +690,13 @@ final class ScreenBox: Box, Drawn {
     /// A drawer that isn't all open has nothing to touch.
     override func hides(_ b: Box) -> Bool { isPulled && b === seek?.field.cells[0] && -gone < Self.high - 0.5 }
     /// The screen without its buttons, and each piece of those.
-    func picture(_ scale: CGFloat) -> (DisplayList, [(at: CGRect, list: DisplayList)]) {
-        (drawn(scale) { page($0) }, pieces.map { p in (p.frame, drawn(scale) { buttons([p], $0) }) })
-    }
+    func picture(_ scale: CGFloat) -> (DisplayList, PageTurn.Buttons) { (drawn(scale) { page($0) }, parts(scale)) }
+    private func parts(_ scale: CGFloat) -> PageTurn.Buttons { pieces.map { p in PageTurn.Button(at: p.frame, plate: drawn(scale) { buttons([p], $0, signs: false) }, sign: drawn(scale) { buttons([p], $0, plates: false) }) } }
     func look(_ pen: Pen) {
         guard let t = (node as? any Turns)?.turn, t.isMoving, let whole = canvas?.view.bounds else { page(pen); return pen.live { [weak self] in if let self { buttons(pieces, $0) } } }
-        let now = pieces.map { p in (at: p.frame, list: drawn(pen.scale) { buttons([p], $0) }) }
         // It goes on under what isn't safe, if it reaches that.
         let safe = canvas?.view.safeAreaInsets ?? .zero, top = frame.minY <= whole.minY + safe.top + 0.5 ? whole.minY : frame.minY, end = frame.maxY >= whole.maxY - safe.bottom - 0.5 ? whole.maxY : frame.maxY
-        t.look(into: pen.list, CGRect(x: frame.minX, y: top, width: frame.width, height: end - top), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, buttons: now) { page(pen) }
+        t.look(into: pen.list, CGRect(x: frame.minX, y: top, width: frame.width, height: end - top), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, buttons: parts(pen.scale)) { page(pen) }
     }
     /// What there is of it only as long as one doesn't search, or as one does.
     func leftover(_ scale: CGFloat) -> DisplayList {
@@ -685,21 +756,23 @@ final class ScreenBox: Box, Drawn {
         b.write(pen)
         list.restore()
     }
-    private func buttons(_ pieces: [Piece], _ pen: Pen) {
+    /// With or without their glass, and what lies on it. One that a finger lifts is all in one.
+    private func buttons(_ pieces: [Piece], _ pen: Pen, plates: Bool = true, signs: Bool = true) {
         let e = env.lit(scheme), dark = e.colorScheme == .dark, list = pen.list
         if let b = seek?.field.cells[0] { prompt(b, isFlat ? nil : dark ? 0.35 : 0.44) }
         for p in pieces {
-            if p.isField, isFlat { drawer(p.cells[0], pen); continue }
-            guard p.glass else { p.cells.forEach { $0.write(pen) }; continue }
+            if p.isField, isFlat { if signs { drawer(p.cells[0], pen) }; continue }
+            guard p.glass else { if signs { p.cells.forEach { $0.write(pen) } }; continue }
             // The glass goes where what lies on it is on its way to.
             let first = p.cells[0], at = first.frame, to = first.spot
             let r = pen.snap(p.isField ? at : p.frame.offsetBy(dx: at.midX - to.midX, dy: at.midY - to.midY)), all = p.isField ? [] : p.cells.compactMap { (Self.button($0) as? PressBox)?.pressed }
+            let up = all.first { $0.lift.isUp }
             func own() {
-                if !(p.cells.count == 1 && all.first?.isAway == true) { Looks.glass(into: list, Looks.capsule(r), tint: p.prominent ? e.tintInk : nil, off: p.prominent && !Self.isOn(p.cells[0]), dark: dark) }
-                for c in p.cells { c.write(pen) }
+                if plates || up != nil, !(p.cells.count == 1 && all.first?.isAway == true) { Looks.glass(into: list, Looks.capsule(r), tint: p.prominent ? e.tintInk : nil, off: p.prominent && !Self.isOn(p.cells[0]), dark: dark) }
+                if signs { for c in p.cells { c.write(pen) } }
             }
             // The one that the finger is on, or was until now.
-            if let n = all.first(where: { $0.lift.isUp }) { n.lift.paint(r, dark: dark, tinted: p.prominent, bar: true, into: list, own) } else { own() }
+            if let up { if signs { up.lift.paint(r, dark: dark, tinted: p.prominent, bar: true, into: list, own) } } else { own() }
         }
     }
 }

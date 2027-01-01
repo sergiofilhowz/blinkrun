@@ -3,11 +3,11 @@ public struct Button<Label: View>: Basic {
     let role: ButtonRole?, action: @MainActor () -> Void, label: Label
     /// In a row of a list only its label hears a finger, whatever its style.
     var isApart = false
-    /// How strongly its row is marked while no finger is on it: where it led to is there.
-    var open: (@MainActor () -> CGFloat)?
+    /// Whether its row is marked while no finger is on it: where it led to is there.
+    var open: (@MainActor () -> Bool)?
     public nonisolated init(role: ButtonRole? = nil, action: @escaping @MainActor () -> Void, @ViewBuilder label: () -> Label) { (self.role, self.action, self.label) = (role, action, label()) }
 }
-extension Button { func opened(_ f: @escaping @MainActor () -> CGFloat) -> Self { var b = self; b.open = f; return b } }
+extension Button { func opened(_ f: @escaping @MainActor () -> Bool) -> Self { var b = self; b.open = f; return b } }
 extension Button where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { Text(s) } }
@@ -59,10 +59,10 @@ extension Label where Title == Text, Icon == Image {
 }
 public struct LabelStyleConfiguration { public typealias Title = Given; public typealias Icon = Given; public let title: Title, icon: Icon }
 @MainActor @preconcurrency public protocol LabelStyle { associatedtype Body: View; typealias Configuration = LabelStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
-public struct DefaultLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack { c.icon; c.title } } }
+public struct DefaultLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack(alignment: VerticalAlignment(FirstMiddle.self)) { c.icon; c.title } } }
 public struct IconOnlyLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.icon } }
 public struct TitleOnlyLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.title } }
-public struct TitleAndIconLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack { c.icon; c.title } } }
+public struct TitleAndIconLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack(alignment: VerticalAlignment(FirstMiddle.self)) { c.icon; c.title } } }
 extension LabelStyle where Self == DefaultLabelStyle { public nonisolated static var automatic: Self { Self() } }
 extension LabelStyle where Self == IconOnlyLabelStyle { public nonisolated static var iconOnly: Self { Self() } }
 extension LabelStyle where Self == TitleOnlyLabelStyle { public nonisolated static var titleOnly: Self { Self() } }
@@ -99,9 +99,14 @@ public struct DatePicker<Label: View>: Basic {
     public nonisolated init(selection: Binding<Date>, in r: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date], @ViewBuilder label: () -> Label) { (self.selection, from, to, shown, self.label) = (selection, nil, r.upperBound, displayedComponents, label()) }
 }
 extension DatePicker where Label == Text {
+    public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, displayedComponents: displayedComponents) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, displayedComponents: displayedComponents) { Text(s) } }
+    public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Date>, in r: ClosedRange<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Date>, in r: ClosedRange<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(s) } }
+    public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Date>, in r: PartialRangeFrom<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Date>, in r: PartialRangeFrom<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(s) } }
+    public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Date>, in r: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Date>, in r: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(s) } }
 }
 public protocol DatePickerStyle {}
 public struct DefaultDatePickerStyle: DatePickerStyle {}; public struct WheelDatePickerStyle: DatePickerStyle {}; public struct CompactDatePickerStyle: DatePickerStyle {}; public struct GraphicalDatePickerStyle: DatePickerStyle {}
@@ -144,7 +149,11 @@ extension Stepper where Label == Text {
     @_disfavoredOverload public nonisolated init<S: StringProtocol, V: Strideable>(_ s: S, value: Binding<V>, in r: ClosedRange<V>, step: V.Stride = 1) { self.init(value: value, in: r, step: step) { Text(s) } }
 }
 
-public struct TextField<Label: View>: Basic { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, axis: Axis, label: Label; public nonisolated init(text: Binding<String>, prompt: Text? = nil, axis: Axis = .horizontal, @ViewBuilder label: () -> Label) { (self.text, selection, self.prompt, self.axis, self.label) = (text, nil, prompt, axis, label()) } }
+/// What a field told once: that somebody began or ended, and that return was pressed.
+struct FieldTold { var editing: (Bool) -> Void = { _ in }, commit: () -> Void = {}, worth: FieldWorth? }
+/// What a field writes of a value that is no text: the value in words, and what the words that were typed make of it.
+struct FieldWorth { let words: () -> String, take: (String) -> Void; var atOnce = true }
+public struct TextField<Label: View>: Basic { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, axis: Axis, label: Label; var told: FieldTold?; public nonisolated init(text: Binding<String>, prompt: Text? = nil, axis: Axis = .horizontal, @ViewBuilder label: () -> Label) { (self.text, selection, self.prompt, self.axis, self.label) = (text, nil, prompt, axis, label()) } }
 extension TextField { public nonisolated init(text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil, @ViewBuilder label: () -> Label) { (self.text, self.selection, self.prompt, self.axis, self.label) = (text, selection, prompt, axis ?? .horizontal, label()) } }
 extension TextField where Label == Text {
     private nonisolated init(_ label: Text, _ text: Binding<String>, _ selection: Binding<TextSelection?>?, _ prompt: Text?, _ axis: Axis) { (self.text, self.selection, self.prompt, self.axis, self.label) = (text, selection, prompt, axis, label) }
@@ -153,7 +162,7 @@ extension TextField where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil) { self.init(Text(k), text, selection, prompt, axis ?? .horizontal) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil) { self.init(Text(s), text, selection, prompt, axis ?? .horizontal) }
 }
-public struct SecureField<Label: View>: Basic { let text: Binding<String>, prompt: Text?, label: Label; public nonisolated init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: () -> Label) { (self.text, self.prompt, self.label) = (text, prompt, label()) } }
+public struct SecureField<Label: View>: Basic { let text: Binding<String>, prompt: Text?, label: Label; var told: FieldTold?; public nonisolated init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: () -> Label) { (self.text, self.prompt, self.label) = (text, prompt, label()) } }
 extension SecureField where Label == Text { public nonisolated init(_ k: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.init(text: text, prompt: prompt) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, text: Binding<String>, prompt: Text? = nil) { self.init(text: text, prompt: prompt) { Text(s) } } }
 public struct TextEditor: Basic { let text: Binding<String>, selection: Binding<TextSelection?>?; public nonisolated init(text: Binding<String>) { (self.text, selection) = (text, nil) }; public nonisolated init(text: Binding<String>, selection: Binding<TextSelection?>) { (self.text, self.selection) = (text, selection) } }
 @MainActor @preconcurrency public protocol TextFieldStyle {}
@@ -183,7 +192,25 @@ extension Menu {
 }
 public struct Link<Label: View>: Basic { let url: URL, label: Label; public nonisolated init(destination: URL, @ViewBuilder label: () -> Label) { (url, self.label) = (destination, label()) } }
 extension Link where Label == Text { public nonisolated init(_ k: LocalizedStringKey, destination: URL) { self.init(destination: destination) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, destination: URL) { self.init(destination: destination) { Text(s) } } }
-public struct ShareLink<Label: View>: Basic { let items: [Any], label: Label; public nonisolated init(item: URL, @ViewBuilder label: () -> Label) { (items, self.label) = ([item], label()) }; public nonisolated init(item: String, @ViewBuilder label: () -> Label) { (items, self.label) = ([item], label()) } }
+public struct ShareLink<Label: View>: Basic { let items: [Any], label: Label }
+extension ShareLink {
+    public nonisolated init<T: Transferable>(item: T, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) { (items, self.label) = ([item], label()) }
+    public nonisolated init<T: Transferable, I, J>(item: T, subject: Text? = nil, message: Text? = nil, preview: SharePreview<I, J>, @ViewBuilder label: () -> Label) { (items, self.label) = ([item], label()) }
+    public nonisolated init<D: RandomAccessCollection>(items: D, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) where D.Element: Transferable { (self.items, self.label) = (items.map { $0 }, label()) }
+}
+extension ShareLink where Label == DefaultShareLinkLabel {
+    public nonisolated init<T: Transferable>(item: T, subject: Text? = nil, message: Text? = nil) { self.init(item: item) { DefaultShareLinkLabel() } }
+    public nonisolated init<T: Transferable, I, J>(item: T, subject: Text? = nil, message: Text? = nil, preview: SharePreview<I, J>) { self.init(item: item) { DefaultShareLinkLabel() } }
+    public nonisolated init<T: Transferable>(_ k: LocalizedStringKey, item: T, subject: Text? = nil, message: Text? = nil) { self.init(item: item) { DefaultShareLinkLabel(title: Text(k)) } }
+    public nonisolated init<T: Transferable, I, J>(_ k: LocalizedStringKey, item: T, subject: Text? = nil, message: Text? = nil, preview: SharePreview<I, J>) { self.init(item: item) { DefaultShareLinkLabel(title: Text(k)) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol, T: Transferable>(_ s: S, item: T, subject: Text? = nil, message: Text? = nil) { self.init(item: item) { DefaultShareLinkLabel(title: Text(s)) } }
+}
+public struct DefaultShareLinkLabel: View { var title = Text("Share…"); public var body: some View { SwiftUI.Label { title } icon: { Image(systemName: "square.and.arrow.up") } } }
+/// What the sheet that shares shows of an item.
+public struct SharePreview<Image, Icon> { let title: Text }
+extension SharePreview where Image == Never, Icon == Never { public init(_ k: LocalizedStringKey) { title = Text(k) }; @_disfavoredOverload public init<S: StringProtocol>(_ s: S) { title = Text(s) } }
+extension SharePreview where Image: Transferable, Icon == Never { public init(_ k: LocalizedStringKey, image: Image) { title = Text(k) }; @_disfavoredOverload public init<S: StringProtocol>(_ s: S, image: Image) { title = Text(s) } }
+extension SharePreview where Image == Never, Icon: Transferable { public init(_ k: LocalizedStringKey, icon: Icon) { title = Text(k) }; @_disfavoredOverload public init<S: StringProtocol>(_ s: S, icon: Icon) { title = Text(s) } }
 public struct ProgressView<Label: View, Now: View>: Basic { let value: Double?, total: Double, label: Label?, now: Now? }
 extension ProgressView {
     public nonisolated init<V: BinaryFloatingPoint>(value: V?, total: V = 1, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> Now) { (self.value, self.total, self.label, now) = (value.map { Double($0) }, Double(total), label(), currentValueLabel()) }
@@ -199,7 +226,7 @@ extension ProgressView where Now == EmptyView {
     @_disfavoredOverload public nonisolated init<S: StringProtocol, V: BinaryFloatingPoint>(_ s: S, value: V?, total: V = 1) where Label == Text { (self.value, self.total, label, now) = (value.map { Double($0) }, Double(total), Text(s), nil) }
 }
 public protocol ProgressViewStyle {}
-public struct DefaultProgressViewStyle: ProgressViewStyle { public nonisolated init() {} }; public struct LinearProgressViewStyle: ProgressViewStyle { public nonisolated init() {} }; public struct CircularProgressViewStyle: ProgressViewStyle { public nonisolated init() {} }
+public struct DefaultProgressViewStyle: ProgressViewStyle { public nonisolated init() {} }; public struct LinearProgressViewStyle: ProgressViewStyle { var tint: Color?; public nonisolated init() {}; public nonisolated init(tint: Color) { self.tint = tint } }; public struct CircularProgressViewStyle: ProgressViewStyle { var tint: Color?; public nonisolated init() {}; public nonisolated init(tint: Color) { self.tint = tint } }
 extension ProgressViewStyle where Self == DefaultProgressViewStyle { public nonisolated static var automatic: Self { Self() } }
 extension ProgressViewStyle where Self == LinearProgressViewStyle { public nonisolated static var linear: Self { Self() } }
 extension ProgressViewStyle where Self == CircularProgressViewStyle { public nonisolated static var circular: Self { Self() } }
@@ -224,12 +251,15 @@ extension Section where Parent == EmptyView, Footer == EmptyView, Content: View 
 extension Section where Footer == EmptyView, Parent: View, Content: View { public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) { self.init(header: header(), content: content(), footer: EmptyView()) } }
 extension Section where Parent == EmptyView, Footer: View, Content: View { public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) { self.init(header: EmptyView(), content: content(), footer: footer()) } }
 extension Section where Parent == Text, Footer == EmptyView, Content: View { public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(header: Text(k), content: content(), footer: EmptyView()) }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder content: () -> Content) { self.init(header: Text(s), content: content(), footer: EmptyView()) } }
-public struct List<Selection, Content: View>: Basic { let selection: Any?, content: Content }
+public struct List<Selection, Content: View>: Basic { let choice: Choice?, content: Content }
+extension List: Choosing {}
 extension List where Selection == Never {
-    public nonisolated init(@ViewBuilder content: () -> Content) { (selection, self.content) = (nil, content()) }
-    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, @ViewBuilder row: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (selection, content) = (nil, ForEach(d, content: row)) }
-    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, @ViewBuilder row: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (selection, content) = (nil, ForEach(d, id: id, content: row)) }
-    public nonisolated init<R: View>(_ r: Range<Int>, @ViewBuilder row: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (selection, content) = (nil, ForEach(r, content: row)) }
+    public nonisolated init(@ViewBuilder content: () -> Content) { (choice, self.content) = (nil, content()) }
+    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, @ViewBuilder rowContent: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (nil, ForEach(d, content: rowContent)) }
+    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, @ViewBuilder rowContent: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (nil, ForEach(d, id: id, content: rowContent)) }
+    public nonisolated init<R: View>(_ r: Range<Int>, @ViewBuilder rowContent: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (choice, content) = (nil, ForEach(r, content: rowContent)) }
+    public nonisolated init<D: MutableCollection & RandomAccessCollection, R: View>(_ d: Binding<D>, @ViewBuilder rowContent: @escaping (Binding<D.Element>) -> R) where D.Element: Identifiable, D.Index: Hashable, Content == ForEach<LazyMapSequence<D.Indices, (D.Index, D.Element.ID)>, D.Element.ID, R> { (choice, content) = (nil, ForEach(d, content: rowContent)) }
+    public nonisolated init<D: MutableCollection & RandomAccessCollection, ID: Hashable, R: View>(_ d: Binding<D>, id: KeyPath<D.Element, ID>, @ViewBuilder rowContent: @escaping (Binding<D.Element>) -> R) where D.Index: Hashable, Content == ForEach<LazyMapSequence<D.Indices, (D.Index, ID)>, ID, R> { (choice, content) = (nil, ForEach(d, id: id, content: rowContent)) }
 }
 @MainActor @preconcurrency public protocol ListStyle {}
 public struct PlainListStyle: ListStyle { public nonisolated init() {} }; public struct InsetGroupedListStyle: ListStyle { public nonisolated init() {} }; public struct GroupedListStyle: ListStyle { public nonisolated init() {} }; public struct SidebarListStyle: ListStyle { public nonisolated init() {} }; public struct InsetListStyle: ListStyle { public nonisolated init() {} }
@@ -245,7 +275,23 @@ extension Form: Filled {}
 /// To a view of its own, or to the one that the stack has for a value.
 public struct NavigationLink<Label: View, Destination: View>: Basic {
     let to: Destination?, value: AnyHashable?, label: Label
+    /// Whether it is open, where the app keeps that.
+    var open: Binding<Bool>?
     public nonisolated init(@ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { (to, value, self.label) = (destination(), nil, label()) }
+    public nonisolated init(isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { (to, value, self.label, open) = (destination(), nil, label(), isActive) }
+    public nonisolated init(destination: Destination, isActive: Binding<Bool>, @ViewBuilder label: () -> Label) { self.init(isActive: isActive, destination: { destination }, label: label) }
+    public nonisolated init<V: Hashable>(tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { self.init(isActive: Binding(get: { selection.wrappedValue == tag }, set: { if $0 { selection.wrappedValue = tag } else if selection.wrappedValue == tag { selection.wrappedValue = nil } }), destination: destination, label: label) }
+    public nonisolated init<V: Hashable>(destination: Destination, tag: V, selection: Binding<V?>, @ViewBuilder label: () -> Label) { self.init(tag: tag, selection: selection, destination: { destination }, label: label) }
+}
+extension NavigationLink where Label == Text {
+    public nonisolated init(_ k: LocalizedStringKey, isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination) { self.init(isActive: isActive, destination: destination) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination) { self.init(isActive: isActive, destination: destination) { Text(s) } }
+    public nonisolated init(_ k: LocalizedStringKey, destination: Destination, isActive: Binding<Bool>) { self.init(destination: destination, isActive: isActive) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, destination: Destination, isActive: Binding<Bool>) { self.init(destination: destination, isActive: isActive) { Text(s) } }
+    public nonisolated init<V: Hashable>(_ k: LocalizedStringKey, tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination) { self.init(tag: tag, selection: selection, destination: destination) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol, V: Hashable>(_ s: S, tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination) { self.init(tag: tag, selection: selection, destination: destination) { Text(s) } }
+    public nonisolated init<V: Hashable>(_ k: LocalizedStringKey, destination: Destination, tag: V, selection: Binding<V?>) { self.init(destination: destination, tag: tag, selection: selection) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol, V: Hashable>(_ s: S, destination: Destination, tag: V, selection: Binding<V?>) { self.init(destination: destination, tag: tag, selection: selection) { Text(s) } }
 }
 extension NavigationLink where Destination == Never {
     public nonisolated init<P: Hashable>(value: P?, @ViewBuilder label: () -> Label) { (to, self.value, self.label) = (nil, value.map { AnyHashable($0) }, label()) }

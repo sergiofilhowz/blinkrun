@@ -17,8 +17,9 @@ import CoreGraphics
     /// `moves`: it is somewhere else, and has to be drawn again. `over`: it is away, or back.
     public init(moves: @escaping () -> Void, over: @escaping (_ away: Bool) -> Void) { (self.moves, self.over) = (moves, over) }
     public var part: CGFloat { guard let swing, let goes else { return share }; return share + ((goes ? 1 : 0) - share) * swing.part }
-    /// How much of what changes with the other screen has changed: nothing for as long as the finger holds it, or if it comes back.
-    func part(from a: Double, to b: Double) -> CGFloat { goes == true ? swing?.part(from: a, to: b) ?? 1 : 0 }
+    /// The spring by which buttons come and go
+    static let buttons = 25.0
+    func part(after d: Double) -> CGFloat { goes == true ? swing?.part(after: d, Self.buttons) ?? 1 : 0 }
     public var isMoving: Bool { !isOver && swing?.isMoving != false }
     public func follows(_ s: CGFloat) { guard goes == nil, !isOver else { return }; share = max(0, min(1, s)); moves() }
     /// `speed`: how many times the width of the screen the finger goes to the side in a second.

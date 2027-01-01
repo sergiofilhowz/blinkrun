@@ -15,6 +15,15 @@
 @_native("rt.fold") func _fold(_ text: String, _ what: Int) -> String
 @_native("rt.collate") func _collate(_ a: String, _ b: String, _ language: String, _ ignore: Int) -> Int
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
+@_native("rt.line_breaks") func _lineBreaks(_ at: Int, _ count: Int, _ into: Int) -> Int
+@_native("rt.hyphen_cuts") func _hyphenCuts(_ at: Int, _ count: Int, _ language: Int, _ size: Int, _ into: Int) -> Int
+/// Of the time zones that come with blinkrun: 0 one by its name, as a file of the tz database, 1 all names, a line each, 2 the version.
+/// How long it is, and it is written if there is room for it.
+@_native("rt.zone") func _zone(_ what: Int, _ name: String, _ to: Int, _ room: Int) -> Int
+public func _zoneBytes(_ what: Int, _ name: String = "") -> [UInt8] {
+    let room = what == 1 ? 16384 : 8192
+    return [UInt8](unsafeUninitializedCapacity: room) { b, n in n = _zone(what, name, Int(bitPattern: b.baseAddress!), room) }
+}
 @_native("rt.host") func _host(_ kind: Int, _ at: Int, _ count: Int) -> Int
 @_native("rt.host_take") func _hostTake(_ to: Int)
 @_native("rt.script") func _script(_ kind: Int, _ at: Int, _ count: Int) -> Int
@@ -224,40 +233,16 @@ public func _native_breaks(_ text: String, _ kind: Int32) -> [Int] {
     let n = ends.withUnsafeMutableBytes { _breaks(text, Int(kind), Int(bitPattern: $0.baseAddress!), room) }
     return Array(ends[..<n])
 }
-
-
-// MARK: Another process
-
-/// Runs something in a copy of this process, from where it is on: what goes on here isn't touched by it. What it writes to its
-/// standard output, to its standard error and to `tell`, which it is given; and how it ended, as `waitpid` has it with Linux's numbers.
-/// The copy never comes back from `body`.
-public func _native_apart(_ body: (Int32) async -> Never) async -> (said: [[UInt8]], status: Int)? {
-    _flush()
-    var files: [Int32] = []
-    defer { for one in files { _ = _native_close(one) } }
-    for _ in 0..<3 {
-        // `memfd_create`
-        let file = with("apart") { system(319, $0, 0) }
-        guard file >= 0 else { failed = Int32(-file); return nil }
-        files.append(Int32(file))
-    }
-    let child = system(57)
-    guard child >= 0 else { failed = Int32(-child); return nil }
-    if child == 0 {
-        // `dup2`
-        _ = system(33, Int(files[0]), 1)
-        _ = system(33, Int(files[1]), 2)
-        await body(files[2])
-    }
-    var status: Int32 = 0
-    while withUnsafeMutablePointer(to: &status, { system(61, child, Int(bitPattern: $0)) }) == -4 {}
-    return (files.map { file in
-        _ = _native_seek(file, 0, 0)
-        var all: [UInt8] = [], room = [UInt8](repeating: 0, count: 4096)
-        while true {
-            let n = _native_read(file, &room, 4096)
-            if n <= 0 { return all }
-            all += room[..<n]
-        }
-    }, Int(status))
+/// For each UTF-16 unit of a text, whether a line of it may end before it.
+public func _native_line_breaks(_ u: [UInt16]) -> [Bool] {
+    var may = [Bool](repeating: false, count: u.count)
+    if u.count > 1 { u.withUnsafeBytes { a in may.withUnsafeMutableBytes { _ = _lineBreaks(Int(bitPattern: a.baseAddress!), u.count, Int(bitPattern: $0.baseAddress!)) } } }
+    return may
+}
+/// For each unit of a word, whether a line may end before it with a hyphen; nothing for a language whose words we can't cut.
+public func _native_hyphen_cuts(_ word: [UInt16], _ language: String) -> [Bool]? {
+    var may = [Bool](repeating: false, count: word.count + 1), name = Array(language.utf8)
+    name.append(0)
+    let known = word.withUnsafeBytes { w in name.withUnsafeBytes { n in may.withUnsafeMutableBytes { _hyphenCuts(Int(bitPattern: w.baseAddress!), word.count, Int(bitPattern: n.baseAddress!), name.count - 1, Int(bitPattern: $0.baseAddress!)) } } }
+    return known == 1 ? may : nil
 }

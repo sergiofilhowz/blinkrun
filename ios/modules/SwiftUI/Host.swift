@@ -75,7 +75,7 @@
         while !late[0].nodes.isEmpty, turns < 10_000 {
             turns += 1
             all = late[0].nodes
-            late[0].nodes.remove(at: all.indices.min { all[$0].depth < all[$1].depth }!).renew()
+            late[0].nodes.remove(at: all.indices.min { all[$0].isBefore(all[$1]) }!).renew()
         }
         late.removeFirst()
         for i in late.indices { late[i].nodes.removeAll { $0.gone } }
@@ -195,6 +195,10 @@
         func visit(_ b: Box) { guard b.canvas != nil else { return }; b.moved(self); for one in b.inside { visit(one) } }
         visit(shown)
     }
+    /// The first screens of stacks that have just come. As Apple's hear that they came they have no size yet, so that a `scrollTo` said there leads nowhere. A list goes there all the same.
+    private var fresh: [WeakNode] = []
+    func begins(_ screen: Node) { fresh.append(WeakNode(node: screen)) }
+    func isFresh(_ n: Node) -> Bool { !fresh.isEmpty && !(n.ups().first { $0 is ScrollNode } is ListNode) && n.ups().contains { up in fresh.contains { $0.node === up } } }
     /// All that has to be done before a frame shows, again while something it does changes something else.
     func pass() { view.seen { go() } }
     private func go() {
@@ -214,7 +218,12 @@
             for one in all where !one.acts && !one.node.gone { one.node.settle(self) }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
+            let heard = !fresh.isEmpty && fresh.contains { $0.node.map(appears) ?? true }
             for one in all.reversed() where one.acts && !one.node.gone { one.node.settle(self) }
+            if heard { fresh.removeAll { $0.node.map(appears) ?? true } }
+            // Who came is told before who went.
+            let left = went; went = []
+            for f in left { f() }
             focusing?.settle(self)
             if once { once = false; continue }
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
@@ -301,6 +310,9 @@
     func end() { for l in leaving { l.node.end() }; leaving = []; root.end(); placed = nil }
     /// Something scrolled: those that ask where they are, or whether they are seen, look again.
     func scrolled() { guard !busy else { return }; view.setNeedsLayout() }
+    private var went: [() -> Void] = []
+    /// What one that goes says of it.
+    func parts(_ f: @escaping () -> Void) { if busy { went.append(f) } else { f() } }
     private var after: [() -> Void] = []
     /// Once all that has changed is in its place.
     func settled(_ f: @escaping () -> Void) { if busy { after.append(f) } else { pass(); f() } }
@@ -336,6 +348,7 @@ extension EnvironmentValues {
 // MARK: In UIKit
 
 final class HostView: UIView {
+    override var looksAtModels: Bool { false }
     private(set) lazy var host = Host(self)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
     override func setNeedsDisplay() { super.setNeedsDisplay(); host.kept.drop() }

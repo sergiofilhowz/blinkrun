@@ -67,6 +67,8 @@ import Foundation
     func goes() { close(); shows() }
     private func tapped() {
         guard own.takesChoice, let f = tap.fingers.first else { return }
+        // The button that clears it, or one of the app's beside the words, has the finger for itself.
+        if let v = own.hitTest(f.location(in: own), with: nil), v !== own, v is UIControl { return }
         let p = f.location(in: own), had = own.isFirstResponder && CACurrentMediaTime() - came > 0.05
         switch f.tapCount {
         case 1:
