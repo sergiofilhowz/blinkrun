@@ -1,0 +1,94 @@
+import ios::workers
+import std
+import std::testing
+import std::time
+import swiftc::lang
+
+// A round in which one worker has all tests and is at the first, 0. 5 stands for what it was given
+// twice.
+fn a_round(drives: bool, past: Map<String, f64>, now: std::Instant) Round {
+    var cases = List<lang::TestCase>.new()
+    var whose = List<Whose>.new()
+    for i in 0..<6 {
+        cases->push(lang::TestCase{ name: "A/${i}", group: "A", new: false, path: "", line: 0 })
+        whose->push(Whose{ module: "T", drives: drives })
+    }
+    var turns: workers::Turns = workers::Turns.new()
+    let given = List<usize>.from([0, 1, 2, 3, 4, 5, 5])
+    let one = Running{
+        worker: workers::Worker.nobody(),
+        whose: whose[0].clone(),
+        home: "",
+        tests: given.clone(),
+        turns: turns->of(given.len()),
+        spent: 0,
+        done: 0,
+        begun: true,
+        // Those that were made say so, which turns them round.
+        left: List<usize>.from([5, 4, 3, 2, 1, 5]),
+        on: 0,
+        since: now - 1s,
+        told: List<u8>.new(),
+        printed: List<u8>.new(),
+        between: "",
+        wrong: List<String>.new(),
+        files: List<String>.new(),
+        opened: true,
+        late: false,
+        apps: List<Driven>.new(),
+    }
+    return Round{
+        past: past.clone(),
+        turns: turns,
+        cases: own cases,
+        whose: own whose,
+        jobs: List<Job>.new(),
+        running: List<Running>.from([own one]),
+        results: List<TestResult>.new(),
+        asides: List<TestResult>.new(),
+        open: Map<String, usize>.new(),
+        groups: 0,
+        prints: false,
+        homes: "",
+        homes_made: 0,
+        attachments: "",
+        booted: 0,
+        shut: "",
+        cpu: 0s,
+        memory: 0,
+        learns: false,
+        lead: null,
+        knows_tests: true,
+        knows_app: true,
+        asked: List<Asked>.new(),
+    }
+}
+
+test "the last tests go to who has nothing to do, each to one alone" (io: std::Io) {
+    let now: std::Instant = time::monotonic(io)
+    var round: Round = a_round(false, Map<String, f64>.new(), now)
+    // The worker has come to 4 out of its order.
+    testing::expect(workers::begins(round.running[0].turns + 4 * 4))
+    let job: ?Job = round->share(now)
+    testing::expect(job != null)
+    if job != null {
+        // Not 4, which is on, nor 5, which it has twice.
+        testing::expect(job.tests == List<usize>.from([1, 2, 3]))
+        testing::expect(job.again)
+    }
+    testing::expect(round.running[0].left == List<usize>.from([5, 4, 5]))
+    testing::expect(!workers::begins(round.running[0].turns + 3 * 4))
+    testing::expect(round->share(now) == null)
+}
+
+test "what is short stays, and what drives an app" (io: std::Io) {
+    let now: std::Instant = time::monotonic(io)
+    var past = Map<String, f64>.new()
+    for i in 0..<6 {
+        past->put("A/${i}", 0.01)
+    }
+    var short: Round = a_round(false, past, now)
+    testing::expect(short->share(now) == null)
+    var outer: Round = a_round(true, Map<String, f64>.new(), now)
+    testing::expect(outer->share(now) == null)
+}

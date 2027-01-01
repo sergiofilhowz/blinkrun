@@ -336,6 +336,10 @@ c fn fill_bytes(at: u64, byte: u64, count: u64) u64 {
     return 0
 }
 
+c fn change_word(at: u64, was: u64, now: u64) u64 {
+    return u64(raw::change(at, u32(was), u32(now)))
+}
+
 c fn compare_bytes(a: u64, b: u64, count: u64) u64 {
     return u64.wrap(i64(raw::compare(a, b, count)))
 }
@@ -496,6 +500,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.str_find", raw::at6(str_find))
     r->name("rt.mem_find", raw::at5(mem_find))
     r->name("rt.mem_compare", raw::at3(compare_bytes))
+    r->name("rt.word_change", raw::at3(change_word))
     r->name("rt.str_place", raw::at2(str_place))
     r->name("rt.str_forward", raw::at5(str_forward))
     r->name("rt.str_scalar_count", raw::at4(str_scalar_count))
