@@ -280,10 +280,14 @@ fn drawing(which: usize) List<u8> {
 //     how it turns from right to left, and the numbers of `measure` with four bytes each. For an old
 //     name 2 and the one it has now
 //   1 how it is drawn, in words; nothing if it has no drawing of its own
+//   2 without a name: what symbols are called, as tools/symbols.py got it
 pub fn symbol(asked: []u8) List<u8> {
     var out = List<u8>.new()
     if asked.len() == 0 {
         return out
+    }
+    if asked[0] == 2 {
+        return block(table(4 * 5, 4), (table(4 * 2, 4) + DRAWINGS - 1) / DRAWINGS)
     }
     let k: ?Known = find(asked[1..])
     if k == null {

@@ -5,11 +5,11 @@
 
 sizes.txt has facts, measured by asking Apple's simulator (tools/symbol_sizes.py writes it): the names, how much room each takes, since
 when it is there. drawings.txt has our own drawings, in the language that ios/modules/UIKit/SymbolParts.swift explains. Nothing of Apple's
-drawings is in either.
+drawings is in either. words.txt has what symbols are called by who reads the screen, as far as the parts of a name don't say it.
 
 The table, all numbers little-endian. It begins with six of four bytes: how many names, measures and drawings there are, and where the
-indexes of their blocks begin; the last two lie together, and after them is where the last block ends. Everything else is compressed in small blocks (deflate), so that a question
-unpacks two or three of them and nothing is unpacked before.
+indexes of their blocks begin; the last two lie together, and after them are where the block of the words begins and ends. Everything else
+is compressed in small blocks (deflate), so that a question unpacks two or three of them and nothing is unpacked before.
   names      1024 a block, in the order of their bytes. Its index has for each block where its entry is (4 bytes each), an entry is where
              the block begins (4), how many bytes it has (2), how many measures (2) and drawings (2) come before it, and its first name
              (a byte for the length). In a block: for each name how many bytes it has in common with the one before, how many follow, and
@@ -21,6 +21,7 @@ unpacks two or three of them and nothing is unpacked before.
              of the block, low bytes and then high bytes, then all second ones, and so on.
   drawings   256 a block, in the order of the names, each ended by 0: 1 to 200 is a number from -20 to 179, 201 and a byte half that byte,
              202 and two bytes that number less 10000 in tenths, 203 a length and a word, from 210 on a word of `WORDS`.
+  words      one block: words.txt without its first lines.
 """
 import bisect
 import os
@@ -142,11 +143,15 @@ def pack():
     for start in range(0, len(drawings), DRAWINGS):
         drawing_at.append(len(data))
         data += squeezed(b''.join(drawings[start:start + DRAWINGS]))
+    end = len(data)
+    with open(os.path.join(PLACE, 'words.txt'), encoding='utf-8') as f:
+        words = f.read().partition('\n\n')[2].encode()
+    data += squeezed(words)
     # Where everything is: first the indexes, then the blocks
     length = 4 * len(entries) + sum(4 + len(e) for e in entries)
     at_rows = head + length
     at_drawings = at_rows + 4 * len(row_at)
-    base = at_drawings + 4 * len(drawing_at) + 4
+    base = at_drawings + 4 * len(drawing_at) + 8
     at, where, entry_at = 0, bytearray(), head + 4 * len(entries)
     for e in entries:
         index += struct.pack('<I', entry_at)
@@ -154,10 +159,10 @@ def pack():
         entry_at += 4 + len(e)
         at += struct.unpack('<H', e[:2])[0]
     table = struct.pack('<6I', len(names), len(rows), len(drawings), head, at_rows, at_drawings) + index + where
-    table += b''.join(struct.pack('<I', base + x) for x in row_at + drawing_at + [len(data)]) + data
+    table += b''.join(struct.pack('<I', base + x) for x in row_at + drawing_at + [end, len(data)]) + data
     with open(os.path.join(PLACE, 'table.bin'), 'wb') as f:
         f.write(table)
-    print(f'{len(names)} names, {len(old)} of them old, {len(rows)} measures, {len(drawings)} drawings: {len(table)} bytes, {row_at[0]} of them for names, {drawing_at[0] - row_at[0]} for measures, {len(data) - drawing_at[0]} for drawings')
+    print(f'{len(names)} names, {len(old)} of them old, {len(rows)} measures, {len(drawings)} drawings: {len(table)} bytes, {row_at[0]} of them for names, {drawing_at[0] - row_at[0]} for measures, {end - drawing_at[0]} for drawings, {len(data) - end} for words')
 
 
 if __name__ == '__main__':
