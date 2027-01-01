@@ -27,7 +27,7 @@ import CoreGraphics
 
 /// The buttons at one end of a row that is moved aside.
 @_spi(Modules) @MainActor public final class RowSide {
-    public struct Button { let title: String, symbol: String?, ground: CGColor; public let press: () -> Void; public init(title: String, symbol: String?, ground: CGColor, press: @escaping () -> Void) { (self.title, self.symbol, self.ground, self.press) = (title, symbol, ground, press) } }
+    public struct Button { public let title: String, symbol: String?; let ground: CGColor; public let press: () -> Void; public init(title: String, symbol: String?, ground: CGColor, press: @escaping () -> Void) { (self.title, self.symbol, self.ground, self.press) = (title, symbol, ground, press) } }
     public static let font = UIFont.systemFont(ofSize: 13)
     /// Whose it is; which end is open; whether a long swipe presses the first.
     public let key: ObjectIdentifier, right: Bool, full: Bool, buttons: [Button]

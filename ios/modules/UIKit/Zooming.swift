@@ -6,7 +6,7 @@ import QuartzCore
 /// What a scroll view knows while it is made larger.
 @MainActor final class Zoom {
     var scale: CGFloat = 1
-    /// What of the content is between the fingers, as large as it is at 1.
+    /// What of the view is between the fingers, from its corner, as large as it is at 1.
     var point = CGPoint.zero
     /// Where that was last, from the corner of what is seen.
     var last = CGPoint.zero
@@ -30,13 +30,16 @@ extension UIScrollView {
 
     /// What is in the middle stays there.
     open func setZoomScale(_ k: CGFloat, animated: Bool) {
-        let to = allowed(k), by = to / zoomScale
-        rescale(to, CGPoint(x: (contentOffset.x + middle.x) * by - middle.x, y: (contentOffset.y + middle.y) * by - middle.y), animated ? 0.3 : 0)
+        let to = allowed(k)
+        guard let o = delegate?.viewForZooming(in: self)?.frame.origin else { return known().scale = to }
+        let by = to / zoomScale, c = CGPoint(x: middle.x - o.x, y: middle.y - o.y)
+        rescale(to, CGPoint(x: (contentOffset.x + c.x) * by - c.x, y: (contentOffset.y + c.y) * by - c.y), animated ? 0.3 : 0)
     }
     /// What is in `r` comes to the middle, as large as it can be.
     open func zoom(to r: CGRect, animated: Bool) {
         let to = allowed(min(bounds.width / r.width, bounds.height / r.height))
-        rescale(to, CGPoint(x: r.midX * to - middle.x, y: r.midY * to - middle.y), animated ? 0.3 : 0)
+        let o = delegate?.viewForZooming(in: self)?.frame.origin ?? .zero
+        rescale(to, CGPoint(x: r.midX * to + o.x - middle.x, y: r.midY * to + o.y - middle.y), animated ? 0.3 : 0)
     }
     private func rescale(_ to: CGFloat, _ p: CGPoint, _ seconds: Double) {
         guard let v = delegate?.viewForZooming(in: self), to != zoomScale else { return }
@@ -55,12 +58,13 @@ extension UIScrollView {
         put(inside(snap(contentOffset)))
         delegate?.scrollViewDidZoom(self)
     }
+    /// The view's corner stays where it is, and the content is as large as the view.
     private func resize(_ to: CGFloat, _ v: UIView) {
-        let by = to / zoomScale, at = v.frame.origin
+        let at = v.frame.origin
         known().scale = to
         v.transform = CGAffineTransform(scaleX: to, y: to)
-        v.frame.origin = CGPoint(x: at.x * by, y: at.y * by)
-        contentSize = CGSize(width: contentSize.width * by, height: contentSize.height * by)
+        v.frame.origin = at
+        contentSize = v.frame.size
     }
 
     // MARK: By fingers
@@ -77,10 +81,10 @@ extension UIScrollView {
         switch step {
         case .began:
             guard let v = delegate?.viewForZooming(in: self) else { return }
-            let z = known(), c = between(g)
+            let z = known(), c = between(g), o = v.frame.origin
             (z.held, z.goes, z.waited, z.ready, z.back) = (true, false, 0, g.isFar, false)
             z.last = c
-            z.point = CGPoint(x: (contentOffset.x + c.x) / z.scale, y: (contentOffset.y + c.y) / z.scale)
+            z.point = CGPoint(x: (contentOffset.x + c.x - o.x) / z.scale, y: (contentOffset.y + c.y - o.y) / z.scale)
             g.scale = z.scale
             stops()
             delegate?.scrollViewWillBeginZooming(self, with: v)
@@ -93,10 +97,10 @@ extension UIScrollView {
                 // It begins with where the fingers are now.
                 if z.waited > 0 { g.scale = z.scale }
             }
-            let k = given(g.scale), c = between(g)
+            let k = given(g.scale), c = between(g), o = v.frame.origin
             z.last = c
             resize(k, v)
-            contentOffset = within(CGPoint(x: z.point.x * k - c.x, y: z.point.y * k - c.y), gives: (true, true), snaps: false)
+            contentOffset = within(CGPoint(x: z.point.x * k + o.x - c.x, y: z.point.y * k + o.y - c.y), gives: (true, true), snaps: false)
             delegate?.scrollViewDidZoom(self)
         default: freed()
         }
@@ -110,9 +114,9 @@ extension UIScrollView {
         func ends() { delegate?.scrollViewDidEndZooming(self, with: v, atScale: zoomScale) }
         if to != scale {
             // As far as it is past its end, it takes longer to come back.
-            let c = z.last
+            let c = z.last, o = v.frame.origin
             z.back = true
-            let back = CGPoint(x: z.point.x * to - c.x, y: z.point.y * to - c.y), long = 0.119 + 0.291 * abs(log(scale / to))
+            let back = CGPoint(x: z.point.x * to + o.x - c.x, y: z.point.y * to + o.y - c.y), long = 0.119 + 0.291 * abs(log(scale / to))
             UIView.animate(withDuration: long, delay: 0, options: [.curveEaseInOut, .allowUserInteraction], animations: { self.settle(to, back, v) }) { _ in z.back = false; ends() }
         } else {
             ends()

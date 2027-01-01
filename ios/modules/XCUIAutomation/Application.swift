@@ -226,9 +226,10 @@ import UIKit
                 if !now.isEmpty { fingers(what, now, at: began + t) }
             }
             // What lifts makes room for what lands.
+            tell("move", new: false) { k, n in k > 0 && k < n - 1 }
             tell("up", new: false) { k, n in k == n - 1 }
             tell("down") { k, _ in k == 0 }
-            tell("move") { k, n in k > 0 && k < n - 1 }
+            tell("move", new: true) { k, n in k > 0 && k < n - 1 }
             tell("up", new: true) { k, n in k == n - 1 }
         }
     }

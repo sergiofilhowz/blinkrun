@@ -174,7 +174,8 @@ extension UIScrollViewDelegate {
     open var isDragging: Bool { hand }
     open var isDecelerating: Bool { coasting != nil }
     open var isScrollAnimating: Bool { gliding != nil }
-    open var minimumZoomScale: CGFloat = 1, maximumZoomScale: CGFloat = 1
+    open var minimumZoomScale: CGFloat = 1 { didSet { unpinches() } }
+    open var maximumZoomScale: CGFloat = 1 { didSet { unpinches() } }
     var zoom: Zoom?
     private var pan: UIPanGestureRecognizer?
     public var panGestureRecognizer: UIPanGestureRecognizer {
@@ -188,6 +189,12 @@ extension UIScrollViewDelegate {
     }
     func isOwn(_ g: UIGestureRecognizer) -> Bool { g === pan || g === pinch }
     private var pinch: UIPinchGestureRecognizer?
+    /// There is none where there is but one scale.
+    private func unpinches() {
+        guard let g = pinch, minimumZoomScale >= maximumZoomScale else { return }
+        pinch = nil
+        removeGestureRecognizer(g)
+    }
     /// Before the one that moves it: what is larger has other ends.
     public var pinchGestureRecognizer: UIPinchGestureRecognizer? {
         if let pinch { return pinch }

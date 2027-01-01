@@ -36,8 +36,9 @@ extension UIGestureRecognizerDelegate {
     open var state = State.possible {
         didSet {
             changed(\UIGestureRecognizer.state, from: oldValue, to: state)
-            if state == .failed { wish = nil }
             if state != oldValue, !patient.isEmpty { for g in patient.compactMap(\.one) { g.hears(of: self) } }
+            if state != .possible { wish = nil }
+            if state == .failed { forgets() }
             guard state != .possible, state != .failed, oldValue != state || state == .changed else { return }
             if Self.waiting == nil { tells() } else if Self.waiting?.contains(where: { $0 === self }) == false { Self.waiting?.append(self) }
         }
@@ -54,22 +55,38 @@ extension UIGestureRecognizerDelegate {
     var isPending: Bool { waits }
     /// It is `s`, as soon as all that must fail have.
     func begin(_ s: State) {
-        if mustFail.contains(where: \.mayBe) { wish = s; return }
-        wish = nil
-        state = may() ? s : .failed
+        guard may() else { state = .failed; return }
+        goes(s)
     }
+    /// It may be it; it is, if it hasn't to wait.
+    func goes(_ s: State) {
+        if mustFail.contains(where: \.mayBe) { wish = s } else { state = s }
+    }
+    /// It failed, by itself or for another.
+    func forgets() {}
+    /// It is what it was to be, now that nothing stands in its way.
+    func beginsLate() {}
+    /// It began with this event, and nobody was told yet.
+    var isNew: Bool { state == .began && Self.waiting?.contains { $0 === self } == true }
     private func hears(of other: UIGestureRecognizer) {
         guard let s = wish else { return }
         switch other.state {
         // One after the other: its own reset comes later.
-        case .failed: begin(s); if state != .possible { took(); if fingers.isEmpty { over() } }
+        case .failed:
+            if mustFail.contains(where: { $0 !== other && $0.mayBe }) { return }
+            wish = nil
+            state = s
+            beginsLate()
+            // While fingers are shown to all, the views lose them after that.
+            if Self.waiting == nil { took() }
+            if fingers.isEmpty { over() }
         case .possible: break
         default: drops()
         }
     }
     /// Another is it.
     func drops() { wish = nil; state = .failed; if fingers.isEmpty { over() } }
-    private func tells() {
+    func tells() {
         for one in told { if let target = one.target { one.action.send(to: target, self) } }
         ear?()
     }
@@ -139,9 +156,11 @@ extension UIGestureRecognizerDelegate {
     /// Without the next step for so long, it isn't it.
     private func within(_ seconds: TimeInterval) {
         later?.invalidate()
-        later = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.state == .possible, !self.waits { self.fails(); if self.fingers.isEmpty { self.over() } } } }
+        later = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.state == .possible, !self.waits { self.fails(); self.view?.window?.frees(); if self.fingers.isEmpty { self.over() } } } }
     }
-    private func fails() { later?.invalidate(); taps = 0; state = .failed }
+    private func fails() { state = .failed }
+    override func forgets() { later?.invalidate(); taps = 0 }
+    open override var numberOfTouches: Int { state == .ended ? numberOfTouchesRequired : super.numberOfTouches }
     func together(_ step: Step, _ these: [UITouch], _ t: TimeInterval) {
         guard state == .possible, !waits else { return }
         let p = middle(fingers)
@@ -218,12 +237,26 @@ extension UIGestureRecognizerDelegate {
         if far == nil, away >= 10 { far = t }
         return far.map { t - $0 < 0.03 } ?? true
     }
+    /// One in what SwiftUI shows, with one finger that goes soon after it lands, is it a picture later and counts from there.
+    @_spi(Modules) open var holdsBack: Bool { scroll == nil && type(of: self) != UIScreenEdgePanGestureRecognizer.self }
+    private var isHeld = false
+    private func holds() {
+        isHeld = true
+        later = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.isHeld, self.state == .possible, !self.fingers.isEmpty { self.starts(); if self.state == .began { self.took() } } } }
+    }
+    private func starts() {
+        later?.invalidate()
+        (isHeld, moved) = (false, .zero)
+        goes(.began)
+    }
+    override func beginsLate() { if let scroll { scroll.taken() } }
+    open override var numberOfTouches: Int { state == .ended || state == .cancelled ? fingers.count { ![.ended, .cancelled].contains($0.phase) } : isNew ? fingers.count { $0.phase != .ended } : super.numberOfTouches }
     /// How far its fingers went, with what it takes to know that they do.
     @_spi(Modules) public var whole: CGPoint { gone }
     /// The middle of its fingers, how far that went, and since when.
     private var at = CGPoint.zero, gone = CGPoint.zero, began: TimeInterval = 0
     private var scroll: UIScrollView? { (view as? UIScrollView).flatMap { $0.panGestureRecognizer === self ? $0 : nil } }
-    func lands(_ all: [UITouch], _ p: CGPoint) { guard let t = all.first?.timestamp else { return }; if let scroll { scroll.touched = scroll.goes.x || scroll.goes.y }; starts(p, t); (at, gone, last, moved, began) = (p, .zero, p, .zero, t) }
+    func lands(_ all: [UITouch], _ p: CGPoint) { guard let t = all.first?.timestamp else { return }; if let scroll { scroll.touched = scroll.goes.x || scroll.goes.y }; starts(p, t); (at, gone, last, moved, began, isHeld) = (p, .zero, p, .zero, t, false) }
     /// Another finger came, or one left: that moves nothing.
     private func settles(_ p: CGPoint) {
         let d = CGPoint(x: p.x - at.x, y: p.y - at.y)
@@ -240,35 +273,41 @@ extension UIGestureRecognizerDelegate {
             state = .changed
             if let scroll { scroll.dragged(by: scroll.own(d)) }
         }
-        /// Whether it has gone far enough to be one.
-        func tries(_ p: CGPoint) {
-            let far = hypot(gone.x, gone.y)
+        /// Whether it has gone far enough to be one: ten points to a side, or up or down.
+        func tries(_ p: CGPoint, _ was: CGPoint) {
+            if waits { last = p; return }
+            if isHeld { last = p; return starts() }
+            let far = max(abs(gone.x), abs(gone.y))
             if scroll?.isInSheet == true, isLate(far, t) { last = p; return }
             guard far >= 10, fingers.count >= minimumNumberOfTouches else { return }
             if let scroll, !scroll.follows(gone) { state = .failed; return }
-            // It leaves out the ten points that it takes to know.
-            let part = 1 - 10 / far
-            moved = scroll?.isInSheet == true ? CGPoint(x: p.x - last.x, y: p.y - last.y) : CGPoint(x: gone.x * part, y: gone.y * part)
+            // It leaves out the ten points that it takes to know, both ways.
+            func less(_ v: CGFloat) -> CGFloat { v < 0 ? min(0, v + 10) : max(0, v - 10) }
+            moved = scroll?.isInSheet == true ? CGPoint(x: p.x - last.x, y: p.y - last.y) : CGPoint(x: less(gone.x), y: less(gone.y))
             last = p
+            if holdsBack, fingers.count == 1, t - began < 0.083, hypot(was.x, was.y) < 10 { may() ? holds() : (state = .failed); return }
             begin(.began)
+            if waits { moved = .zero }
             if state == .began, let scroll { scroll.taken(); scroll.dragged(by: scroll.own(moved)) }
         }
         switch step {
         case .began:
             if fingers.count == these.count { lands(these, middle(these)) } else { settles(middle(fingers)) }
             guard state == .possible else { return }
-            if fingers.count > maximumNumberOfTouches { state = .failed } else if fingers.count > these.count { tries(at) }
+            if fingers.count > maximumNumberOfTouches { state = .failed } else if fingers.count > these.count { tries(at, gone) }
         case .moved:
-            let p = middle(fingers)
+            let p = middle(fingers), was = gone
             sees(p, t)
             gone = CGPoint(x: gone.x + p.x - at.x, y: gone.y + p.y - at.y)
             at = p
-            if going { goes(to: p) } else if state == .possible { tries(p) }
+            if isNew { last = p } else if going { goes(to: p) } else if state == .possible { tries(p, was) }
         case .ended, .cancelled:
             // One that leaves takes the middle with it.
             let rest = fingers.filter { f in !these.contains { $0 === f } }
             if !rest.isEmpty {
                 let p = middle(rest)
+                // Where the first one stays, that moves nothing.
+                if rest.first === fingers.first { return settles(p) }
                 gone = CGPoint(x: gone.x + p.x - at.x, y: gone.y + p.y - at.y)
                 seen = CGPoint(x: seen.x + p.x - at.x, y: seen.y + p.y - at.y)
                 at = p
@@ -277,6 +316,7 @@ extension UIGestureRecognizerDelegate {
             }
             scroll?.touched = false
             guard going else { state = .failed; return }
+            if isNew { tells(); took() }
             state = step == .ended ? .ended : .cancelled
             scroll?.released(t - began > 0.03 ? scroll!.own(left()) : .zero)
         }
@@ -284,8 +324,8 @@ extension UIGestureRecognizerDelegate {
     func starts(_ p: CGPoint, _ t: TimeInterval) { (speed, before, step, seen, time, far) = (.zero, .zero, .zero, p, t, nil) }
     /// As fast as its last step, by a fifth, and for the rest as the one before.
     func sees(_ p: CGPoint, _ t: TimeInterval) {
-        // What comes at the same moment is the same step.
-        guard t - time > 0.004 else { return }
+        // What comes at the same moment is the same step; what comes with the landing is where it landed.
+        guard t - time > 0.004 else { if speed == .zero, step == .zero { seen = p }; return }
         let now = CGPoint(x: (p.x - seen.x) / (t - time), y: (p.y - seen.y) / (t - time)), was = step == .zero ? now : step
         before = speed == .zero ? now : speed
         speed = CGPoint(x: 0.2 * now.x + 0.8 * was.x, y: 0.2 * now.y + 0.8 * was.y)
@@ -299,10 +339,10 @@ extension UIGestureRecognizerDelegate {
     @_foreign public nonisolated struct Direction: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let right = Self(rawValue: 1), left = Self(rawValue: 2), up = Self(rawValue: 4), down = Self(rawValue: 8) }
     open var direction = Direction.right, numberOfTouchesRequired = 1
     private var start = CGPoint.zero, began: TimeInterval = 0
-    /// How far it goes, and how soon: what takes longer may be shorter.
+    /// How far it goes, and how soon: what takes longer may be shorter, a tenth with every tenth of a second.
     private static let far: CGFloat = 50, long = 0.5
-    /// It says where it began.
-    open override func location(in view: UIView?) -> CGPoint { state == .ended ? view?.convert(start, from: nil) ?? start : super.location(in: view) }
+    /// It says where it began, and nothing to who doesn't say in which view.
+    open override func location(in view: UIView?) -> CGPoint { state == .ended ? view?.convert(start, from: nil) ?? .zero : super.location(in: view) }
     func together(_ step: Step, _ these: [UITouch], _ t: TimeInterval) {
         guard state == .possible else { return }
         let p = middle(fingers)
@@ -310,15 +350,12 @@ extension UIGestureRecognizerDelegate {
         case .began:
             if fingers.count > numberOfTouchesRequired { state = .failed; return }
             (start, began) = (p, t)
-            // Who waits for it to fail shouldn't wait for longer than it could take.
-            if !these.isEmpty { later?.invalidate(); later = Timer.scheduledTimer(withTimeInterval: Self.long, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.state == .possible, !self.waits { self.state = .failed } } } }
         case .moved:
-            let d = CGPoint(x: p.x - start.x, y: p.y - start.y)
-            guard max(abs(d.x), abs(d.y)) >= Self.far * (1 - CGFloat(t - began)) else { return }
-            later?.invalidate()
-            let way: Direction = abs(d.x) > abs(d.y) ? (d.x > 0 ? .right : .left) : (d.y > 0 ? .down : .up)
-            direction.contains(way) && fingers.count == numberOfTouchesRequired && t - began <= Self.long ? begin(.ended) : (state = .failed)
-        default: later?.invalidate(); state = .failed
+            let d = CGPoint(x: p.x - start.x, y: p.y - start.y), least = Self.far * pow(0.9, CGFloat(t - began) * 10)
+            // Each way that it may go: how far along, and how far off. It may go no further to a side, and not back.
+            let ways: [(Direction, CGFloat, CGFloat)] = [(.right, d.x, d.y), (.left, -d.x, d.y), (.up, -d.y, d.x), (.down, d.y, d.x)].filter { direction.contains($0.0) && abs($0.2) <= least && $0.1 > -10 }
+            if ways.isEmpty || t - began > Self.long { state = .failed } else if fingers.count == numberOfTouchesRequired, ways.contains(where: { $0.1 >= least }) { begin(.ended) }
+        default: state = .failed
         }
     }
 }

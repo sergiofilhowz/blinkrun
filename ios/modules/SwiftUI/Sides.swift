@@ -39,6 +39,7 @@ extension View {
 /// The finger that moves rows aside.
 final class SidePan: UIPanGestureRecognizer {
     var told: ((SidePan) -> Void)?
+    override var holdsBack: Bool { false }
     override var state: State { didSet { if state != .possible, state != .failed { told?(self) } } }
 }
 /// The sides of a list's rows: one row at a time is open.

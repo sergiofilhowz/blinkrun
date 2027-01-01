@@ -6,7 +6,7 @@ import CoreGraphics
 /// One finger from the moment it lands until it lifts.
 @MainActor private final class Hold {
     let touch: UITouch, view: UIView, start: CGPoint, began: TimeInterval
-    var recognizers: [UIGestureRecognizer], taken = false, last: CGPoint, lastTime: TimeInterval
+    var recognizers: [UIGestureRecognizer], taken = false, landed = false, last: CGPoint, lastTime: TimeInterval
     init(_ t: UITouch, _ v: UIView, _ g: [UIGestureRecognizer], _ p: CGPoint) { (touch, view, recognizers, start, last, began, lastTime) = (t, v, g, p, p, t.timestamp, t.timestamp) }
 }
 extension UIWindow {
@@ -139,6 +139,7 @@ extension UIWindow {
             g.together(.began, h.map(\.touch))
         }
         views(new) { $0.touchesBegan($1, with: event) }
+        for h in new { h.landed = true }
     }
     private func move(_ moved: [Hold], _ event: UIEvent) {
         for h in moved { (h.last, h.lastTime) = (h.touch.location(in: self), h.touch.timestamp) }
@@ -150,15 +151,32 @@ extension UIWindow {
         views(moved) { $0.touchesMoved($1, with: event) }
     }
     private func lift(_ up: [Hold], _ event: UIEvent, cancelled: Bool) {
+        // What lasts is no tap.
+        for h in up where h.touch.timestamp - h.began > 0.75 { h.touch.taps = 0 }
         show(up, event) { g, h in
             guard g.state != .failed else { return }
             let all = Set(h.map(\.touch))
             cancelled ? g.touchesCancelled(all, with: event) : g.touchesEnded(all, with: event)
             g.together(cancelled ? .cancelled : .ended, h.map(\.touch))
         }
-        views(up) { cancelled ? $0.touchesCancelled($1, with: event) : $0.touchesEnded($1, with: event) }
+        // While a recognizer waits for more, the view isn't told that its finger has lifted.
+        let (late, now) = (up.filter { h in !cancelled && !h.taken && isLate(h) }, up.filter { h in cancelled || h.taken || !isLate(h) })
+        ownLate += late
+        views(now) { cancelled ? $0.touchesCancelled($1, with: event) : $0.touchesEnded($1, with: event) }
         holds.removeAll { h in up.contains { $0 === h } }
         each(up) { g, h in g.fingers.removeAll { t in h.contains { $0.touch === t } }; if g.fingers.isEmpty { g.over() } }
+    }
+    private func isLate(_ h: Hold) -> Bool { h.recognizers.contains { $0.delaysTouchesEnded && $0.isPending && $0.state == .possible } }
+    /// What they waited for came, and it is a recognizer's finger, or it won't come.
+    func frees() {
+        guard !ownLate.isEmpty else { return }
+        for h in ownLate as! [Hold] {
+            let isTaken = h.recognizers.contains { [.began, .changed, .ended].contains($0.state) && $0.cancelsTouchesInView }
+            guard isTaken || !isLate(h) else { continue }
+            ownLate.removeAll { ($0 as! Hold) === h }
+            h.touch.step = isTaken ? .cancelled : .ended
+            isTaken ? h.view.touchesCancelled([h.touch], with: UIEvent()) : h.view.touchesEnded([h.touch], with: UIEvent())
+        }
     }
     /// One that knows, or that failed, hears no more of its fingers. The next one that lands may be another for it.
     private func rests() {
@@ -173,6 +191,7 @@ extension UIWindow {
         var lost: [Hold] = []
         UIGestureRecognizer.together { each(all, f); lost = all.filter { decide($0) } }
         lose(lost, event)
+        frees()
         rests()
     }
     private func lose(_ lost: [Hold], _ event: UIEvent) {
@@ -194,7 +213,7 @@ extension UIWindow {
         }
         guard first.cancelsTouchesInView, !h.taken else { return false }
         h.taken = true
-        return h.touch.phase != .began
+        return h.landed
     }
 }
 
@@ -222,7 +241,7 @@ extension UIGestureRecognizer {
 }
 extension UIWindow {
     /// A recognizer knew by the time alone, with no finger moving.
-    func took(_ g: UIGestureRecognizer) { lose(holds.filter { $0.recognizers.contains { $0 === g } && decide($0) }, UIEvent()); rests() }
+    func took(_ g: UIGestureRecognizer) { lose(holds.filter { $0.recognizers.contains { $0 === g } && decide($0) }, UIEvent()); frees(); rests() }
 }
 /// Fingers for a test: an event with one of them, or with several that do the same at once.
 @_spi(Fingers) public final class Finger: UITouch {

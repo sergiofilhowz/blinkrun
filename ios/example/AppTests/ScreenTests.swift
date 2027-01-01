@@ -208,7 +208,7 @@ import XCTest
     }
     func testAPressThatLasts() async throws {
         var log: [String] = []
-        show(Color.blue.onTapGesture { log.append("tap") }.onLongPressGesture(minimumDuration: 0.05) { log.append("long") })
+        show(Color.blue.onLongPressGesture(minimumDuration: 0.05) { log.append("long") }.onTapGesture { log.append("tap") })
         let f = Finger(CGPoint(x: 200, y: 400), in: window!)
         f.down()
         try await Task.sleep(for: .milliseconds(120))
@@ -216,6 +216,16 @@ import XCTest
         XCTAssertEqual(log, ["long"])
         tap(CGPoint(x: 200, y: 400))
         XCTAssertEqual(log, ["long", "tap"])
+    }
+    /// A tap inside has the finger until it can't be one, however soon the press around it would be happy.
+    func testATapInsideGoesBeforeAPress() async throws {
+        var log: [String] = []
+        show(Color.blue.onTapGesture { log.append("tap") }.onLongPressGesture(minimumDuration: 0.05) { log.append("long") })
+        let f = Finger(CGPoint(x: 200, y: 400), in: window!)
+        f.down()
+        try await Task.sleep(for: .milliseconds(120))
+        f.up()
+        XCTAssertEqual(log, ["tap"])
     }
     func testVoiceOverFindsAndPresses() throws {
         var bought = 0

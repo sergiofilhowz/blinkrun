@@ -346,7 +346,7 @@ extension UIApplication {
     open func makeKeyAndVisible() { isHidden = false; makeKey(); layoutIfNeeded() }
     open func becomeKey() {}
     open func resignKey() { isKeyWindow = false; NotificationCenter.default.post(name: UIWindow.didResignKeyNotification, object: self) }
-    var ownHolds: [Any] = []
+    var ownHolds: [Any] = [], ownLate: [Any] = []
     open func sendEvent(_ event: UIEvent) { deliver(event) }
     /// As much of what the screen keeps clear at its edges as the window goes under. Without a scene it knows of none.
     open override var safeAreaInsets: UIEdgeInsets {
