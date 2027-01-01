@@ -39,11 +39,12 @@ import CoreGraphics
     public func part(from a: Double, to b: Double, even: Bool = false) -> CGFloat { let x = max(0, min(1, (age - a) / (b - a))); if isMoving { Frame.moves = true }; return even ? x : x * x * (3 - 2 * x) }
     /// A spring of another speed that begins so long after it.
     func part(after d: Double, _ speed: Double) -> CGFloat { if isMoving { Frame.moves = true }; let x = speed * max(0, age - d); return isMoving ? 1 - exp(-x) * (1 + x) : 1 }
-    /// The same for a layer.
+    /// The same for a layer. What goes away stays there until it is taken out; what ends where the layer is has nothing to hold on to after its time.
     func move(_ l: CALayer, _ key: String, _ a: Any, _ b: Any, adds: Bool = false) {
         let s = CASpringAnimation(keyPath: key)
         (s.stiffness, s.damping, s.initialVelocity, s.duration) = (speed * speed, 2 * speed * damping, push, lasts)
-        (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, .both)
+        let rests = adds ? (b as? CGPoint) == .zero : (b as? CATransform3D).map { $0 == l.transform } ?? ((b as? Int) == 1)
+        (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, rests ? .backwards : .both)
         l.add(s, forKey: "swing " + key)
     }
     func after(_ f: @escaping () -> Void) { Frame.after(lasts) { f() } }

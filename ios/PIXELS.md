@@ -10,6 +10,15 @@ How a screen of an app becomes a picture, what is drawn as on Apple's simulator 
 
 What a view of SwiftUI wrote is kept until its tree changes (`modules/SwiftUI/Keeping.swift`), so a picture costs what has changed. A view that is given the same again is neither asked for its body nor measured.
 
+## Edges, corners and gradients
+
+Measured on Apple's simulator px by px; on these the gallery's shapes, layers and gradients are the same to a level or two.
+
+- **Edges**: what says what it is (a rectangle, a round one, an ellipse, a layer with round corners) fades by the distance of its edge, evenly, over as much as a px reaches across it: 1 px upright, 1.41 at 45 degrees. In a corner both edges count, as their product. A path covers as much of a px as it does: `packages/gfx/src/raster/exact.kova` does both. So a `Path` of SwiftUI keeps what it is until something is added to it. The browser goes on as Skia does.
+- **Layers** that are turned have hard edges unless `allowsEdgeAntialiasing` or `shouldRasterize` say otherwise; round ones at a fraction of a px touch only px whose middle lies in them.
+- **Round corners** of layers have one curve, whatever `cornerCurve` says. Shapes of SwiftUI and the key caps of the keyboard have that of a path where their corners differ. A line along such a shape lies between a larger and a smaller one of it, each with the curve of its own radius (`packages/ios/src/paint/corner.kova`).
+- **Gradients** of SwiftUI have one step between two colours, half of the way in Oklab; the way there and on goes by the roots of 2.2 of what the eye's three kinds of cells get. Angular and elliptical ones are made in a square and stretched to their room.
+
 ## Letters and symbols
 
 San Francisco can't be shipped. **Inter** stands for it, with Apple's widths, line heights and weights as the simulator gives them; letters that Inter lacks come from this machine's fonts. Words of the same length break in the same places, and the forms of the letters differ.
@@ -20,7 +29,7 @@ The room of every system symbol follows Apple's own law (`SymbolLaw.swift`): thr
 
 ## What draws
 
-- **SwiftUI**: text, images, shapes, gradients, materials, glass, masks, blends, 3D turns, `Canvas` with its filters, layers and views, text renderers; stacks, grids, lists, forms, scroll views; buttons, toggles, sliders, steppers, pickers, date pickers, menus, fields, search; navigation and tab bars, toolbars, sheets, alerts, popovers; transitions, animations, keyframes, matched geometry; drag and drop.
+- **SwiftUI**: text, images, shapes, gradients (linear, radial, elliptical, angular), materials, glass, masks, blends, 3D turns, `Canvas` with its filters, layers and views, text renderers; stacks, grids, lists, forms, scroll views; buttons, toggles, sliders, steppers, pickers, date pickers, menus, fields, search; navigation and tab bars, toolbars, sheets, alerts, popovers; transitions, animations, keyframes, matched geometry; drag and drop.
 - **UIKit**: views, labels, text views with selection, loupe and handles, controls, bars, sheets, alerts, menus, scroll views, date pickers, drag and drop.
 - **Layers**: shapes, gradients, words, replicators, particles, rooms of three dimensions, parts of something larger; lines and columns of CoreText.
 - **Around it**: status bar, home indicator, keyboard, light and dark, right to left.
@@ -38,7 +47,7 @@ The program ends with code 86 and the name of what it was asked for. It never sh
 - Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
 - Web pages, a second scene, a `CGImage` with 16 bits a part, and of PDF and SVG what `unready` names.
 
-Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; words that are dropped are drawn twice for most of a second on Apple's, in their text and on the plate that goes, and here the plate goes at once; the particles of a layer have a chance of their own, so each is elsewhere than on Apple's; `disablesGroup` and `opaque` do nothing to the filters of a canvas; the loupe has no coloured rim; the forms of emoji are the machine's; in a window without a scene a `NavigationStack`, a `UINavigationController` and a `TabView` lay out what they show, and Apple's never get to it.
+Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; words that are dropped are drawn twice for most of a second on Apple's, in their text and on the plate that goes, and here the plate goes at once; the particles of a layer have a chance of their own, so each is elsewhere than on Apple's; dashes along a curve are up to a third of a px off; `allowsEdgeAntialiasing` holds for all edges, whatever `edgeAntialiasingMask` says; `minificationFilterBias` does nothing; `disablesGroup` and `opaque` do nothing to the filters of a canvas; the loupe has no coloured rim; the forms of emoji are the machine's; in a window without a scene a `NavigationStack`, a `UINavigationController` and a `TabView` lay out what they show, and Apple's never get to it.
 
 ## The gallery
 

@@ -174,6 +174,15 @@ import XCTest
         check(p, 15, 50, [255, 255, 255])
         check(p, 20, 50, [255, 51, 51], "one that fades")
         check(p, 35, 46, [255, 153, 153], "one that grows")
+        // One that begins later gives off the first at once. With the end of one all are gone, unless it is to be filled.
+        p = shot { _, c in c.beginTime = 0.5 }
+        for x in [CGFloat(30), 50, 70] { check(p, x, 50, [255, 0, 0], "a later one") }
+        check(p, 40, 50, [255, 255, 255])
+        p = shot { _, c in c.duration = 2.5 }
+        for x in [CGFloat(20), 40, 60] { check(p, x, 50, [255, 255, 255], "after the end") }
+        p = shot { _, c in (c.duration, c.fillMode) = (2.5, .forwards) }
+        for x in [CGFloat(40), 60] { check(p, x, 50, [255, 0, 0], "one that stays") }
+        check(p, 20, 50, [255, 255, 255], "one that isn't born any more")
         // By the name of its cell.
         let l = CAEmitterLayer(), c = CAEmitterCell()
         c.name = "snow"

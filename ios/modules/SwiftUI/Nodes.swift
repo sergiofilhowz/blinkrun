@@ -423,6 +423,7 @@ extension Leaf where Self: ShapeStyle { func begins(_ n: Node, _ was: Environmen
 extension Color: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension LinearGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension RadialGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
+extension EllipticalGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension AngularGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension Canvas: Leaf {
     private var named: (any View)? { Symbols.self == EmptyView.self ? nil : symbols }

@@ -129,7 +129,7 @@ fn paint(scene: usize, width: f32, height: f32) gfx::Surface {
         let sampling: gfx::Sampling
         var to: raster::Rect = all
         if scene < 7 {
-            sampling = gfx::Sampling{ quality: gfx::Quality.High, apart: false, live: true }
+            sampling = gfx::Sampling{ quality: gfx::Quality.High, apart: false, live: true, .. }
         } else {
             sampling = gfx::Sampling{ .. }
         }

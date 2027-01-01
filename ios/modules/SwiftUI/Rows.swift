@@ -208,7 +208,7 @@ final class RowBox: Around {
     /// It stands on whole px, and so does what is in it.
     override func place(_ g: Ground) {
         let k = max(1, env.displayScale)
-        own.put(CGPoint(x: frame.minX, y: (frame.minY * k).rounded() / k), proposal, g, by: self)
+        own.put(CGPoint(x: frame.minX, y: (frame.minY * k + 1e-4).rounded() / k), proposal, g, by: self)
         for one in under ?? [] { one.put(frame.origin, ProposedViewSize(frame.size), g, by: self) }
     }
     /// Where its line starts: under the first words.
@@ -271,7 +271,7 @@ final class RowBox: Around {
     /// Itself, as the first or the last of its section, and with the line under it.
     func face(_ pen: Pen, first: Bool, last: Bool, lined: Bool) {
         let side = list?.sides.side(of: self), e = env, isMarked = side == nil && isMarked, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
-        if round { list.save(); list.clip(.rounded(r, [first ? 26 : 0, first ? 26 : 0, last ? 26 : 0, last ? 26 : 0], smooth: false)) }
+        if round { list.save(); list.clip(.rounded(r, [first ? 26 : 0, first ? 26 : 0, last ? 26 : 0, last ? 26 : 0], smooth: true)) }
         if let side {
             let card = Looks.ink(kind == .plain ? .systemBackground : .secondarySystemGroupedBackground, e.traits)
             pen.list.save()

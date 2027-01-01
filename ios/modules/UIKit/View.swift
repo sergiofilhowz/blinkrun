@@ -572,7 +572,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let r = place(i.size)
         let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft && (i.flipsForRightToLeftLayoutDirection || i.symbolName.map { Symbol($0).turns } == true)
         if turned { list.save(); list.mirror(in: r) }
-        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor) }
+        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor, smooth: layer.isSmooth) }
         if turned { list.restore() }
     }
 }

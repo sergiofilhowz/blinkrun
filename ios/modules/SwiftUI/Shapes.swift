@@ -1,28 +1,38 @@
 @_spi(Modules) import CoreGraphics
 public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Sendable {
     private var own: CGMutablePath
+    /// What it is as long as nothing is added: the edge of a round thing looks different from that of a line around it.
+    private var whole: Outline?
     public init() { own = CGMutablePath() }
     public init(_ p: CGPath) { own = p.mutableCopy()! }
-    public init(_ r: CGRect) { self.init(); own.addRect(r) }
+    public init(_ r: CGRect) { self.init(); own.addRect(r); whole = .rect(r) }
     public init(roundedRect r: CGRect, cornerSize c: CGSize, style: RoundedCornerStyle = .continuous) {
         self.init()
-        if style == .continuous, c.width == c.height { let n = max(0, min(c.width, min(r.width, r.height) / 2)); own.addSmoothRect(r, radii: [n, n, n, n]) }
-        else { own.addRoundedRect(in: r, cornerWidth: min(c.width, r.width / 2), cornerHeight: min(c.height, r.height / 2)) }
+        if style == .continuous, c.width == c.height { let n = max(0, min(c.width, min(r.width, r.height) / 2)); own.addSmoothRect(r, radii: [n, n, n, n]); whole = .rounded(r, n) }
+        else {
+            let (x, y) = (min(c.width, r.width / 2), min(c.height, r.height / 2))
+            own.addRoundedRect(in: r, cornerWidth: x, cornerHeight: y)
+            if x == y { whole = .rounded(r, x, smooth: false) }
+        }
     }
     public init(roundedRect r: CGRect, cornerRadius c: CGFloat, style: RoundedCornerStyle = .continuous) { self.init(roundedRect: r, cornerSize: CGSize(width: c, height: c), style: style) }
     public init(roundedRect r: CGRect, cornerRadii c: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) {
         self.init()
         let most = min(r.width, r.height) / 2, of = { (v: CGFloat) in min(max(0, v), most) }
-        if style == .continuous { own.addSmoothRect(r, radii: [of(c.topLeading), of(c.topTrailing), of(c.bottomTrailing), of(c.bottomLeading)]); return }
+        let all = [of(c.topLeading), of(c.topTrailing), of(c.bottomTrailing), of(c.bottomLeading)]
+        whole = .rounded(r, all, smooth: style == .continuous)
+        if style == .continuous { own.addSmoothRect(r, radii: all); return }
         own.move(to: CGPoint(x: r.minX + of(c.topLeading), y: r.minY))
         for (corner, next, k) in [(CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), c.topTrailing), (CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), c.bottomTrailing), (CGPoint(x: r.minX, y: r.maxY), r.origin, c.bottomLeading), (r.origin, CGPoint(x: r.maxX, y: r.minY), c.topLeading)] { if k > 0 { own.addArc(tangent1End: corner, tangent2End: next, radius: of(k)) } else { own.addLine(to: corner) } }
         own.closeSubpath()
     }
-    public init(ellipseIn r: CGRect) { self.init(); own.addEllipse(in: r) }
+    public init(ellipseIn r: CGRect) { self.init(); own.addEllipse(in: r); whole = .ellipse(r) }
     public init(_ make: (inout Path) -> Void) { self.init(); make(&self) }
     public init?(_ s: String) { unready("a path out of a string") }
     public var description: String { "\(own)" }
     public var cgPath: CGPath { own.copy()! }
+    /// As it goes to the list
+    var outline: Outline { whole ?? .path(own.copy()!) }
     public var isEmpty: Bool { own.isEmpty }
     public var boundingRect: CGRect { own.boundingBoxOfPath }
     public var currentPoint: CGPoint? { own.isEmpty ? nil : own.currentPoint }
@@ -30,7 +40,7 @@ public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Senda
     public static func == (a: Path, b: Path) -> Bool { a.own == b.own }
     public func hash(into h: inout Hasher) { h.combine(own) }
     /// A path is a value: the first change of a copy makes it its own.
-    private mutating func change(_ f: (CGMutablePath) -> Void) { if !isKnownUniquelyReferenced(&own) { own = own.mutableCopy()! }; f(own) }
+    private mutating func change(_ f: (CGMutablePath) -> Void) { if !isKnownUniquelyReferenced(&own) { own = own.mutableCopy()! }; whole = nil; f(own) }
     public mutating func move(to p: CGPoint) { change { $0.move(to: p) } }
     public mutating func addLine(to p: CGPoint) { change { $0.addLine(to: p) } }
     public mutating func addQuadCurve(to p: CGPoint, control c: CGPoint) { change { $0.addQuadCurve(to: p, control: c) } }
@@ -46,7 +56,18 @@ public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Senda
     public mutating func addRelativeArc(center: CGPoint, radius: CGFloat, startAngle a: Angle, delta: Angle, transform t: CGAffineTransform = .identity) { addArc(center: center, radius: radius, startAngle: a, endAngle: a + delta, clockwise: delta.radians < 0, transform: t) }
     public mutating func addArc(tangent1End a: CGPoint, tangent2End b: CGPoint, radius: CGFloat, transform t: CGAffineTransform = .identity) { change { $0.addArc(tangent1End: a, tangent2End: b, radius: radius, transform: t) } }
     public mutating func addPath(_ p: Path, transform t: CGAffineTransform = .identity) { change { $0.addPath(p.own, transform: t) } }
-    public func applying(_ t: CGAffineTransform) -> Path { Path(own.mutableCopy(using: [t])!) }
+    public func applying(_ t: CGAffineTransform) -> Path {
+        var p = Path(own.mutableCopy(using: [t])!)
+        // Moved or seen in a mirror it is still what it was.
+        guard t.b == 0, t.c == 0, abs(t.a) == 1, t.d == 1 else { return p }
+        p.whole = switch whole {
+        case .rect(let r): .rect(r.applying(t))
+        case .ellipse(let r): .ellipse(r.applying(t))
+        case .rounded(let r, let c, let smooth): .rounded(r.applying(t), t.a < 0 ? [c[1], c[0], c[3], c[2]] : c, smooth: smooth)
+        default: nil
+        }
+        return p
+    }
     public func offsetBy(dx: CGFloat, dy: CGFloat) -> Path { applying(CGAffineTransform(translationX: dx, y: dy)) }
     public func strokedPath(_ s: StrokeStyle) -> Path { Path((s.dash.isEmpty ? own : own.copy(dashingWithPhase: s.dashPhase, lengths: s.dash)).copy(strokingWithWidth: s.lineWidth, lineCap: s.lineCap, lineJoin: s.lineJoin, miterLimit: s.miterLimit)) }
     public func trimmedPath(from a: CGFloat, to b: CGFloat) -> Path { Path(own.part(from: a, to: b)) }

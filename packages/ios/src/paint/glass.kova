@@ -385,6 +385,7 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
         let last: usize = math::min(first + BAND, height)
         let from: usize = math::max(first, far) - far
         var cut = gfx::Painter.new(u32(width), u32(math::min(last + far, height) - from))
+        cut->set_exact()
         cut->translate(-left, -top - f32(from))
         cut->transform(m)
         cut->fill_path(path, raster::FillRule.NonZero, gfx::Paint.solid(gfx::BLACK))

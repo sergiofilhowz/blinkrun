@@ -47,7 +47,7 @@ there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.
 - A **rule**: `u`, 0 what the outline winds around, 1 even-odd.
 - A **shape**: `u` kind, then
   - 0 a rectangle: `x y width height`;
-  - 1 a rounded one: `x y width height`, the radii of the corners from the top left clockwise, `u` 0 for circles, 1 for the system's continuous corners;
+  - 1 a rounded one: `x y width height`, the radii of the corners from the top left clockwise, `u` 0 for circles, 1 for the system's continuous corners (which are a little other ones where round corners differ);
   - 2 an ellipse: `x y width height`;
   - 3 a path: `u` steps, `u` points, the steps a byte each and filled up to a word (0 move, 1 line, 2 a curve with one control point, 3 with two, 4 close), then `x y` of the points in the order of drawing: control points first.
 - A **paint**: `u` kind, with 256 added where edges aren't smoothed, then

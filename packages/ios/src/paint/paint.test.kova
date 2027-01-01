@@ -197,26 +197,24 @@ test "what isn't a list, or not all of one, is refused" (sim: testing::World) {
     testing::expect(Maker{ bytes: List<u8>.new(), mark: 0 }.problem(sim.io()) == ListError.Foreign)
 }
 
-// Its places are those the system gives for the same rectangles.
-test "continuous corners bend where the system's do" {
+test "a corner runs out into a side that has room, and is a circle's where it has none" {
     let wide = raster::RoundRect.even(
         raster::Rect{ left: 0.0, top: 0.0, right: 100.0, bottom: 100.0 },
         10.0,
     )
     let p: raster::Path = smooth_corners(wide)
     testing::expect(close_to(p.points[0], 0.0, 15.2866))
-    testing::expect(close_to(p.points[1], 0.0, 10.8849))
-    testing::expect(close_to(p.points[2], 0.0, 8.68407))
-    testing::expect(close_to(p.points[3], 0.749114, 6.31494))
-    testing::expect(close_to(p.points[9], 15.2866, 0.0))
-    let tight = raster::RoundRect.even(
-        raster::Rect{ left: 0.0, top: 0.0, right: 100.0, bottom: 100.0 },
-        40.0,
+    testing::expect(close_to(p.points[3], 0.7825, 6.3133))
+    testing::expect(close_to(p.points[6], 2.92893, 2.92893))
+    testing::expect(close_to(p.points[12], 15.2866, 0.0))
+    let pill = raster::RoundRect.even(
+        raster::Rect{ left: 0.0, top: 0.0, right: 100.0, bottom: 40.0 },
+        20.0,
     )
-    let q: raster::Path = smooth_corners(tight)
-    testing::expect(close_to(q.points[0], 0.0, 50.0))
-    testing::expect(close_to(q.points[1], 0.0, 40.8305))
-    testing::expect(close_to(q.points[2], 0.0, 33.7156))
+    let q: raster::Path = smooth_corners(pill)
+    testing::expect(close_to(q.points[0], 0.0, 20.0))
+    testing::expect(close_to(q.points[3], 1.5224, 12.34634))
+    testing::expect(close_to(q.points[12], 30.5733, 0.0))
 }
 
 fn close_to(p: raster::Point, x: f32, y: f32) bool {
