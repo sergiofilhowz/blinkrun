@@ -34,6 +34,8 @@ long __native_current(long which);
 // comes back.
 enum { NATIVE_PARK, NATIVE_WAKE, NATIVE_WAKE_AT, NATIVE_NEW, NATIVE_END };
 long __native_stack(long what, long stack, unsigned long value);
+// Where `errno` is, for C and for Swift
+int *__native_errno(void);
 // `CLOCK_MONOTONIC`, in nanoseconds
 unsigned long __native_time(void);
 

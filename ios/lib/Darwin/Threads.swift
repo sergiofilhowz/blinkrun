@@ -57,7 +57,8 @@ private final class Running {
     static var all: [Int: Running] = [:]
     /// What the main thread, and those of Foundation, are called
     static var names: [Int: String] = [:]
-    var name = "", over = false, detached = false, result: UnsafeMutableRawPointer?
+    static var qos: [Int: (UInt32, Int32)] = [:]
+    var name = "", over = false, qos: UInt32 = 0, less: Int32 = 0, detached = false, result: UnsafeMutableRawPointer?
     let line = _Line()
 }
 private func me() -> Int { return _onMain() ? 1 : _stackSerial() }
@@ -74,6 +75,7 @@ public func pthread_get_stacksize_np(_ thread: pthread_t!) -> Int { return _stac
     if let how, how.pointee.__sig != attrSig { return EINVAL }
     let one = Running(), given = given ?? UnsafeMutableRawPointer(bitPattern: 8)!
     one.detached = how?.pointee.detached == PTHREAD_CREATE_DETACHED
+    if let how { (one.qos, one.less) = (how.pointee.qos, how.pointee.less) }
     var serial = 0
     _ = _spawn({
         serial = _stackSerial()
@@ -166,7 +168,8 @@ private let attrSig = 0x54484441
 public struct _opaque_pthread_attr_t: Sendable {
     public var __sig = 0
     var stack = 0, guardSize = 0, detached: Int32 = 0, inherit: Int32 = 0, policy: Int32 = 0, priority: Int32 = 0
-    private var rest: (Int, Int, Int) = (0, 0, 0)
+    var qos: UInt32 = 0, less: Int32 = 0
+    private var rest: (Int, Int) = (0, 0)
     public init() {}
 }
 public typealias pthread_attr_t = _opaque_pthread_attr_t
@@ -196,10 +199,24 @@ private func with(_ a: UnsafePointer<pthread_attr_t>, _ x: () -> Int32) -> Int32
 @discardableResult public func pthread_attr_getscope(_ a: UnsafePointer<pthread_attr_t>!, _ out: UnsafeMutablePointer<Int32>!) -> Int32 { return with(a) { out.pointee = PTHREAD_SCOPE_SYSTEM; return 0 } }
 public struct qos_class_t: RawRepresentable, Hashable, Sendable { public var rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public init(_ rawValue: UInt32) { self.rawValue = rawValue } }
 public let QOS_CLASS_USER_INTERACTIVE = qos_class_t(0x21), QOS_CLASS_USER_INITIATED = qos_class_t(0x19), QOS_CLASS_DEFAULT = qos_class_t(0x15), QOS_CLASS_UTILITY = qos_class_t(0x11), QOS_CLASS_BACKGROUND = qos_class_t(9), QOS_CLASS_UNSPECIFIED = qos_class_t(0)
-@discardableResult public func pthread_attr_set_qos_class_np(_ a: UnsafeMutablePointer<pthread_attr_t>, _ c: qos_class_t, _ less: Int32) -> Int32 { return 0 }
-@discardableResult public func pthread_set_qos_class_self_np(_ c: qos_class_t, _ less: Int32) -> Int32 { return 0 }
+public var QOS_MIN_RELATIVE_PRIORITY: Int32 { return -15 }
+private func isQos(_ c: qos_class_t, _ less: Int32) -> Bool { return [0, 9, 0x11, 0x15, 0x19, 0x21].contains(c.rawValue) && less <= 0 && less >= QOS_MIN_RELATIVE_PRIORITY }
+/// What isn't one counts as if nothing had been said.
+@discardableResult public func pthread_attr_set_qos_class_np(_ a: UnsafeMutablePointer<pthread_attr_t>, _ c: qos_class_t, _ less: Int32) -> Int32 { return with(a) { (a.pointee.qos, a.pointee.less) = isQos(c, less) ? (c.rawValue, less) : (0, 0); return 0 } }
+@discardableResult public func pthread_attr_get_qos_class_np(_ a: UnsafeMutablePointer<pthread_attr_t>, _ c: UnsafeMutablePointer<qos_class_t>?, _ less: UnsafeMutablePointer<Int32>?) -> Int32 { return with(a) { c?.pointee = qos_class_t(a.pointee.qos); less?.pointee = a.pointee.less; return 0 } }
+@discardableResult public func pthread_set_qos_class_self_np(_ c: qos_class_t, _ less: Int32) -> Int32 {
+    if !isQos(c, less) { return EINVAL }
+    if let one = Running.all[me()] { (one.qos, one.less) = (c.rawValue, less) } else { Running.qos[me()] = (c.rawValue, less) }
+    return 0
+}
+@discardableResult public func pthread_get_qos_class_np(_ thread: pthread_t, _ c: UnsafeMutablePointer<qos_class_t>?, _ less: UnsafeMutablePointer<Int32>?) -> Int32 {
+    let at = number(thread), one = Running.all[at], said = one.map { ($0.qos, $0.less) } ?? Running.qos[at] ?? (0, 0)
+    c?.pointee = said.0 != 0 ? qos_class_t(said.0) : at == 1 ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_DEFAULT
+    less?.pointee = said.1
+    return 0
+}
 public func qos_class_main() -> qos_class_t { return QOS_CLASS_USER_INTERACTIVE }
-public func qos_class_self() -> qos_class_t { return _onMain() ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_DEFAULT }
+public func qos_class_self() -> qos_class_t { var c = QOS_CLASS_DEFAULT; pthread_get_qos_class_np(pthread_self(), &c, nil); return c }
 
 // MARK: What each thread keeps
 

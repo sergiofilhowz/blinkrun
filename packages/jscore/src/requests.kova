@@ -65,7 +65,8 @@ const ASK_BIGINT: u8 = 23
 // Which relation, and two values
 const ASK_COMPARE: u8 = 24
 
-// What a value is, as bits: an array, a date, true, something that can be called
+// What a value is, as bits: an array, a date, true, something that can be called, an object or a
+// function of the program
 const ASK_WHAT: u8 = 25
 
 // What the function that runs was called with: `this`, itself, how many arguments, the arguments
@@ -177,13 +178,39 @@ fn (d: mut Desk)->take_list_of(vm: mut Vm, r: mut Reader) List<Value> {
 // An object, or what JavaScriptCore throws where there is none.
 fn (d: mut Desk)->take_object(vm: mut Vm, r: mut Reader) Value!Thrown {
     let v: Value = d->take(mut vm, mut r)
+    try no_object(mut vm, v)
+    return v
+}
+
+fn no_object(vm: mut Vm, v: Value) !Thrown {
     if v.is_undefined() {
         return vm->throw_type("undefined is not an object")
     }
     if v.is_null() {
         return vm->throw_type("null is not an object")
     }
-    return v
+}
+
+fn (d: mut Desk)->read(vm: mut Vm, o: Value, name: Value) Value!Thrown {
+    let key: Key = try vm->to_key(mut d, name)
+    return try vm->get(mut d, o, key)
+}
+
+fn (d: mut Desk)->write(vm: mut Vm, o: Value, name: Value, v: Value) bool!Thrown {
+    let key: Key = try vm->to_key(mut d, name)
+    let to: Value = try vm->to_object(mut d, o)
+    return try vm->try_set(mut d, to, key, v, to)
+}
+
+// JavaScriptCore keeps to itself what is thrown while the program reads, writes or looks for a
+// property by its name. By its number it doesn't.
+fn unheard(vm: mut Vm, name: Value, out: mut List<u8>) bool!Thrown {
+    let thrown: Value = vm->take_exception()
+    if name.is_number() {
+        return vm->throw_value(thrown)
+    }
+    out->push(R_NOTHING)
+    return true
 }
 
 fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>) bool!Thrown {
@@ -215,6 +242,9 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
             d.classes->keep_where(fn(e: std::MapEntry<u64, Value>) bool {
                 return (e.key >> 32) != u64(n)
             })
+            d.inits->keep_where(fn(e: std::MapEntry<u64, Value>) bool {
+                return (e.key >> 32) != u64(n)
+            })
             d.contexts -= 1
             if d.contexts > 0 && d.calls.len() == 0 {
                 // It can't go while it is the one that runs.
@@ -238,18 +268,21 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
         ASK_GET => {
             let o: Value = try d->take_object(mut vm, mut r)
             let name: Value = d->take(mut vm, mut r)
-            let key: Key = try vm->to_key(mut d, name)
-            let v: Value = try vm->get(mut d, o, key)
+            let v: Value!Thrown = d->read(mut vm, o, name)
+            if v.error != null {
+                return try unheard(mut vm, name, mut out)
+            }
             out->push(R_VALUE)
             d->put(mut out, v)
         }
         ASK_SET => {
             let o: Value = try d->take_object(mut vm, mut r)
             let name: Value = d->take(mut vm, mut r)
-            let key: Key = try vm->to_key(mut d, name)
             let v: Value = d->take(mut vm, mut r)
-            let to: Value = try vm->to_object(mut d, o)
-            try vm->try_set(mut d, to, key, v, to)
+            let went: bool!Thrown = d->write(mut vm, o, name, v)
+            if went.error != null {
+                return try unheard(mut vm, name, mut out)
+            }
             out->push(R_NOTHING)
         }
         ASK_DELETE, ASK_HAS => {
@@ -259,7 +292,11 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
             let of: Value = try vm->to_object(mut d, o)
             let yes: bool
             if what == ASK_HAS {
-                yes = try vm->has(mut d, of, key)
+                let has: bool!Thrown = vm->has(mut d, of, key)
+                if has.error != null {
+                    return try unheard(mut vm, name, mut out)
+                }
+                yes = has
             } else {
                 yes = try vm->delete(mut d, of, key)
             }
@@ -267,7 +304,7 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
             out->push(u8(yes))
         }
         ASK_CALL, ASK_NEW => {
-            let f: Value = d->take(mut vm, mut r)
+            let f: Value = try d->take_object(mut vm, mut r)
             var this: Value = d->take(mut vm, mut r)
             let args: List<Value> = d->take_list_of(mut vm, mut r)
             if (
@@ -309,9 +346,13 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
         }
         ASK_NUMBER => {
             let v: Value = d->take(mut vm, mut r)
-            let n: f64 = try vm->to_number(mut d, v)
+            let n: Value = try vm->to_numeric(mut d, v)
             out->push(R_DATA)
-            put_real(mut out, n)
+            if n.is_bigint() {
+                put_real(mut out, vm.bigint_to_number(n))
+            } else {
+                put_real(mut out, n.as_number())
+            }
         }
         ASK_WHOLE => {
             let v: Value = d->take(mut vm, mut r)
@@ -406,7 +447,10 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
             match how {
                 0 => yes = vm.strict_equals(a, b)
                 1 => yes = try vm->loose_equals(mut d, a, b)
-                _ => yes = try vm->instance_of(mut d, a, b)
+                _ => {
+                    try no_object(mut vm, b)
+                    yes = b.is_object() && try vm->instance_of(mut d, a, b)
+                }
             }
             out->push(R_DATA)
             out->push(u8(yes))
@@ -414,7 +458,7 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
         ASK_WHAT => {
             let v: Value = d->take(mut vm, mut r)
             var bits: u8 = 0
-            if try vm->is_array_or_proxy(v) {
+            if vm.is_array(v) {
                 bits |= 1
             }
             if v.is_object() && builtins::is_date(vm, v) {
@@ -425,6 +469,9 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
             }
             if vm.is_callable(v) {
                 bits |= 8
+            }
+            if d.number_of(vm, v) != 0 {
+                bits |= 16
             }
             out->push(R_DATA)
             out->push(bits)

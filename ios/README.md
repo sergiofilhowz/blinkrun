@@ -95,7 +95,7 @@ What to know of these numbers:
 ## What it doesn't do
 
 - **Pixels.** `ImageRenderer`, `UIGraphicsImageRenderer`, a layer's `render(in:)` and a picture's `pngData` say that they aren't ready. What is drawn in a `CGContext` or a `Canvas` is noted and can be counted, not seen.
-- **Pages and scripts.** `WKWebView` and `JSContext` take what they are given and run none of it. Neither does a video, a sound file or a WebRTC call play.
+- **Pages and scripts.** `WKWebView` takes what it is given and runs none of it, and with the build of `tools/` neither does `JSContext`; the command of [DESIGN.md](DESIGN.md#scripts) runs scripts. Neither does a video, a sound file or a WebRTC call play.
 - **The system's font.** An iPhone's own font isn't free to use: its text has Inter's widths and the iPhone's heights, so a line may be a few points longer or shorter than there. A font that
   the app brings is measured from its file, axes, kerning and features too, and is as wide as Core Text says to a thousandth of a point; ligatures are the exception.
 - **Symbols** are as large as their font says, not as each one's own drawing is.

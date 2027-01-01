@@ -1,7 +1,7 @@
 // Threads and what they wait for each other with. The runtime has one thread of the system's: a `Thread` is a stack of its own, and
 // goes on when the others wait. Between two waits nothing else runs, so none of this is guarded.
 
-public enum QualityOfService: Int, Sendable { case userInteractive = 33, userInitiated = 25, utility = 17, background = 9, `default` = -1 }
+@_foreign("NSQualityOfService") public enum QualityOfService: Int, Sendable { case userInteractive = 33, userInitiated = 25, utility = 17, background = 9, `default` = -1 }
 
 open class Thread: NSObject, @unchecked Sendable {
     /// Those that run, by their stack

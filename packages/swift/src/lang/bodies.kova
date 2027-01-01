@@ -26,8 +26,120 @@ struct Frame {
 
 // ---- one expression ----
 
+// A long list or dictionary whose elements are solved each by itself, which takes as long as they
+// are many: all at once, each thing that is tried would go through all of them.
+struct Split {
+    node: u32,
+    // What its elements are, or its keys and its values, where that is known before; then the
+    // variables that stand for them, and what those came to be
+    known: [2]u32,
+    vars: [2]u32,
+    types: [2]u32,
+}
+
+const NO_SPLIT: Split = Split{ node: 0, known: [0, 0], vars: [0, 0], types: [0, 0] }
+
+const LONG: usize = 8
+
+// The list or dictionary that an expression is, if it is long; or 0.
+fn (w: Program).long_literal(node: u32) u32 {
+    var at: u32 = node
+    for w.node(at).kind == Nk.Paren {
+        at = w.node(at).a
+    }
+    let n: Node = w.node(at)
+    if n.kind != Nk.ArrayLiteral && n.kind != Nk.DictionaryLiteral {
+        return 0
+    }
+    let count: usize = w.p.tree.count(n.a)
+    if count < LONG || (n.kind == Nk.DictionaryLiteral && count < 2 * LONG) {
+        return 0
+    }
+    for i in 0..<count {
+        if w.node(w.p.tree.item(n.a, i)).kind == Nk.Marked {
+            return 0
+        }
+    }
+    return at
+}
+
+fn (w: mut Program)->visit_split(node: u32, a: u32, b: u32) u32 {
+    w.split.node = 0
+    w.split.vars = [a, b]
+    var kind: u32 = LIT_ARRAY
+    if b != 0 {
+        kind = LIT_DICTIONARY
+    }
+    for i in 0..<usize(2) {
+        if w.split.known[i] != 0 {
+            w->add(Program.plain(Ck.Equal, w.split.vars[i], w.split.known[i], 0, 0, node))
+        }
+    }
+    return w->collection_of(node, kind, a, b)
+}
+
+// Solves a long literal. Null if its elements have to be looked at together.
+fn (w: mut Program)->solve_split(node: u32, literal: u32, to: u32, scope: u32) ?u32 {
+    let logged: usize = w.log.len()
+    let told: usize = w.problems.len()
+    let out: ?u32 = w->solve_parts(node, literal, to, scope)
+    w.split = NO_SPLIT
+    if out == null {
+        w.log->keep_first(logged)
+        w.problems->keep_first(told)
+    }
+    return out
+}
+
+fn (w: mut Program)->solve_parts(node: u32, literal: u32, to: u32, scope: u32) ?u32 {
+    let told: usize = w.problems.len()
+    let n: Node = w.node(literal)
+    let step: usize = 1 + usize(n.kind == Nk.DictionaryLiteral)
+    var types: [2]u32 = [0, 0]
+    var first: usize = 0
+    var backward = false
+    var out: u32 = 0
+    if to != 0 && !w.types.has(to, HAS_VAR | HAS_OPAQUE) {
+        w.split = Split{ node: literal, known: [0, 0], vars: [0, 0], types: [0, 0] }
+        out = w->solve_once(node, to, scope, mut backward)
+        types = w.split.types
+    } else if to == 0 {
+        // What the first are, all the others have to be just as well.
+        for i in 0..<step {
+            types[i] = w->solve(w.p.tree.item(n.a, i), 0, scope)
+        }
+        first = step
+        w.split = Split{ node: literal, known: types, vars: [0, 0], types: [0, 0] }
+        out = w->solve_once(node, 0, scope, mut backward)
+    }
+    w.split = NO_SPLIT
+    if out == 0 || out == T_ERROR || w.problems.len() != told {
+        return null
+    }
+    for i in 0..<step {
+        if types[i] == 0 || types[i] == T_ERROR || w.types.has(types[i], HAS_VAR | HAS_OPAQUE) {
+            return null
+        }
+    }
+    for i in first..<w.p.tree.count(n.a) {
+        let wanted: u32 = types[i % step]
+        let type: u32 = w->solve(w.p.tree.item(n.a, i), wanted, scope)
+        if to == 0 && type != wanted {
+            return null
+        }
+    }
+    return out
+}
+
 // Solves an expression; `to` is the type it goes to, or 0. Its own type.
 pub fn (w: mut Program)->solve(node: u32, to: u32, scope: u32) u32 {
+    let literal: u32 = w.long_literal(node)
+    if literal != 0 && !w.forward {
+        let out: ?u32 = w->solve_split(node, literal, to, scope)
+        if out != null {
+            return out
+        }
+    }
     let logged: usize = w.log.len()
     let told: usize = w.problems.len()
     var backward = false
@@ -54,6 +166,11 @@ fn (w: mut Program)->solve_once(node: u32, to: u32, scope: u32, backward: mut bo
     }
     let out: u32 = w->finish(node, type)
     backward.* = w.s.backward && !w.forward
+    for i in 0..<usize(2) {
+        if w.split.vars[i] != 0 && out != T_ERROR {
+            w.split.types[i] = w->solved(w.split.vars[i])
+        }
+    }
     w->leave(own saved)
     return out
 }
@@ -140,6 +257,10 @@ pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
 fn (w: mut Program)->solve_given(node: u32, to: u32, scope: u32) {
     let logged: usize = w.log.len()
     let told: usize = w.problems.len()
+    let literal: u32 = w.long_literal(node)
+    if literal != 0 && to != 0 && to != T_VOID && w->solve_split(node, literal, to, scope) != null {
+        return
+    }
     if w->solve_given_once(node, to, scope) {
         return
     }

@@ -84,7 +84,11 @@ fn (r: mut Runner)->type_what(info: u64, which: u64) u64 {
             if l.kind == make::Lk.Any {
                 return 7
             }
-            return reflect_kind(0, info)
+            match u32(reflect_kind(0, info)) {
+                make::SORT_C_ENUM => return ENUM
+                make::SORT_C_TEXT => return 1
+                _ => return reflect_kind(0, info)
+            }
         }
         1 => return u64(l.size)
         _ => return u64(l.plain)

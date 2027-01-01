@@ -149,3 +149,16 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    ```
 
 26. A variable of C that is called as its structure (`struct shared { int turn; }; extern struct shared shared;`) is only the type in Swift: `shared.turn` says "`shared.Type` has no member `turn`".
+
+27. A property of a class with `get` and `_modify` can't be set or changed where Foundation is imported: "`value` has no place in `Box`". Without Foundation (or with only Darwin or Dispatch), and in a structure, it is right. swift-nio ends an event loop group that way, in any app that imports SwiftUI or Testing:
+
+   ```swift
+   import Foundation
+   final class Box {
+       var inner = 3
+       var value: Int { get { return inner } _modify { yield &inner } }
+   }
+   let b = Box()
+   b.value -= 1
+   print(b.value)   // 2
+   ```

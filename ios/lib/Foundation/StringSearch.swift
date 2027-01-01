@@ -1,11 +1,11 @@
 // Looking for one text in another and comparing two, as Foundation does it: by whole characters, so that `e` isn't found in `é`.
 // Most of it goes over the UTF-8 bytes; characters are only taken apart when something in them isn't ASCII.
 
-public enum ComparisonResult: Int, Sendable { case orderedAscending = -1, orderedSame, orderedDescending }
+@_foreign("NSComparisonResult") public enum ComparisonResult: Int, Sendable { case orderedAscending = -1, orderedSame, orderedDescending }
 public typealias Comparator = (Any, Any) -> ComparisonResult
 
 extension String {
-    public struct CompareOptions: OptionSet, Hashable, Sendable {
+    @_foreign("NSStringCompareOptions") public struct CompareOptions: OptionSet, Hashable, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let caseInsensitive = Self(rawValue: 1), literal = Self(rawValue: 2), backwards = Self(rawValue: 4), anchored = Self(rawValue: 8), numeric = Self(rawValue: 64)

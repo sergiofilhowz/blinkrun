@@ -94,6 +94,9 @@ struct Wire {
     }
     private mutating func function(_ f: Function, _ context: JSContext) {
         byte(Tag.function)
+        called(f, context)
+    }
+    private mutating func called(_ f: Function, _ context: JSContext) {
         word(context.virtualMachine.number(of: f.identity, f))
         byte(UInt8(f.kinds.count))
         bytes.append(contentsOf: f.kinds)
@@ -113,6 +116,13 @@ struct Wire {
         text(NSStringFromClass(type))
         word(context.virtualMachine.number(ofObject: type))
         self.class(type == NSObject.self ? nil : _native_superclass(type), context)
+        let exports = context.virtualMachine.exports(of: type)
+        word(UInt32(exports.count))
+        for one in exports {
+            byte(one.kind.rawValue)
+            text(one.name)
+            for f in one.functions { called(f, context) }
+        }
     }
 }
 

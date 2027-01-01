@@ -178,9 +178,13 @@ pub struct Maker {
     expanding: u32,
     // What the setter that is being made gets
     setting: Val,
-    // Names of members that some class overrides
+    // By the name of a member, the classes that override one; and names that classes in functions
+    // do, which nothing else is known of until then
+    overriders: Map<u32, List<u32>>,
     overrides: Set<u32>,
     know_overrides: bool,
+    // Whether a member is among those, once it was asked
+    overridable: Map<u32, bool>,
     empties: Map<u32, u64>,
     // Where calls go to code that isn't made yet: a few bytes for each, which say which it is
     pub doors: Store,
@@ -313,8 +317,10 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         opened: Set<u64>.new(),
         expanding: 0,
         setting: Val.nothing(lang::T_VOID),
+        overriders: Map<u32, List<u32>>.new(),
         overrides: Set<u32>.new(),
         know_overrides: false,
+        overridable: Map<u32, bool>.new(),
         empties: Map<u32, u64>.new(),
         doors: doors,
         make_stub: 0,

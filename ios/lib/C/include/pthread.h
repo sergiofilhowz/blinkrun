@@ -1,5 +1,6 @@
 #pragma once
 #include <sys/_threads.h>
+#include <pthread/qos.h>
 #include <sched.h>
 #include <time.h>
 #define PTHREAD_CREATE_JOINABLE 1

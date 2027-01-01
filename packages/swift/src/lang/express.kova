@@ -142,6 +142,9 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         }
         Nk.ArrayLiteral => {
             let element: u32 = w->new_var(node)
+            if w.split.node == node {
+                return w->visit_split(node, element, 0)
+            }
             for i in 0..<w.p.tree.count(n.a) {
                 let item: u32 = w.p.tree.item(n.a, i)
                 let type: u32 = w->visit(item)
@@ -152,6 +155,9 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         Nk.DictionaryLiteral => {
             let key: u32 = w->new_var(node)
             let value: u32 = w->new_var(node)
+            if w.split.node == node {
+                return w->visit_split(node, key, value)
+            }
             for i in 0..<w.p.tree.count(n.a) {
                 let item: u32 = w.p.tree.item(n.a, i)
                 let type: u32 = w->visit(item)

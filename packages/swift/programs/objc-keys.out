@@ -1,0 +1,11 @@
+Optional(2) Optional(2)
+Optional(2) nil
+nil nil
+nil
+Optional(__C.NSAttributedStringKey(_rawValue: NSColor)) true
+Optional([__C.NSAttributedStringKey(_rawValue: a), __C.NSAttributedStringKey(_rawValue: b)]) Optional([__C.NSNotificationName(_rawValue: a), __C.NSNotificationName(_rawValue: b)])
+[q] Optional(1)
+Optional(Set([__C.NSAttributedStringKey(_rawValue: a)]))
+true Optional("zz")
+nil Optional(zz)
+exit 0

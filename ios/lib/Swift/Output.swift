@@ -140,6 +140,9 @@ func _structure(_ value: Any, _ out: inout String, _ whole: Bool = false) {
         }
         out.append(")")
     case 5: out.append(_typeName(value as! Any.Type, whole))
+    // Of C: an enum whose cases have no names, and a name that is a text
+    case 8: out.append(_typeName(_typeOf(value), whole))
+    case 9: out.append("\(_typeName(_typeOf(value), whole))(_rawValue: \(_reflectChild(value, 0)))")
     case 6:
         if _reflectCount(value) == 0 { out.append("nil"); return }
         out.append("Optional(")
@@ -175,7 +178,8 @@ struct Mirror: CustomStringConvertible, CustomReflectable {
             i = i + 1
         }
         switch _reflectKind(subject) {
-        case 1: displayStyle = .struct
+        case 1, 9: displayStyle = .struct
+        case 8: displayStyle = .enum
         case 3:
             displayStyle = .enum
             if n > 0 {

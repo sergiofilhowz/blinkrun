@@ -1,0 +1,132 @@
+import swiftc::lang
+import swiftc::make
+import swiftc::raw
+
+// What a class shows to scripts: the members that its own protocols under `JSExport` ask for.
+
+struct Export {
+    // What it is and its name in Objective-C: `method`, `static`, `init`, `get` or `variable` for
+    // one that can be written too; `unready` for what nobody can call.
+    text: String,
+    // What a program gets of it, and its type: a method takes its object and gives the function; of
+    // a variable there is only a type, `(Its) -> Void`.
+    code: u64,
+    type: u32,
+}
+
+fn (r: mut Runner)->exports_of(info: u64) List<Export> {
+    let known: ?List<Export> = r.exports.get(info)
+    if known != null {
+        return known.clone()
+    }
+    let all: List<Export> = r->find_exports(r.m.info_types.get(info) ?? 0)
+    r.exports->put(info, all.clone())
+    return all
+}
+
+fn (r: mut Runner)->find_exports(type: u32) List<Export> {
+    var all = List<Export>.new()
+    let module: u32 = r.m.w->module_named("JavaScriptCore")
+    let atom: u32 = r.m.w.p.atoms->intern("JSExport".bytes())
+    let root: u32 = r.m.w.global_named(module, atom)
+    if type == 0 || root == 0 || !r.m.is_class(type) {
+        return all
+    }
+    var above = List<u32>.new()
+    let super: u32 = r.m->plain_above(type)
+    if super != 0 {
+        above = r.m.w->protocols_of(super)
+    }
+    for protocol in r.m.w->protocols_of(type) {
+        if protocol == root || !r.m.w->implies(protocol, root) {
+            continue
+        }
+        let inherited: bool = above.contains(protocol)
+        // Its members are known once somebody has asked for one.
+        r.m.w->members_of(protocol, atom)
+        for i in 1..<r.m.w.decls.len() {
+            let d: lang::Decl = r.m.w.decl(u32(i))
+            if (d.flags & lang::D_REQUIREMENT) == 0 || r.m.w.holder(u32(i)) != protocol {
+                continue
+            }
+            if inherited && d.kind != lang::Dk.Init {
+                // The class above has it. An 'init' is one of each class.
+                continue
+            }
+            let one: ?Export = r->find_export(type, u32(i))
+            if one != null {
+                all->push(own one)
+            }
+        }
+    }
+    return all
+}
+
+// What a class has for a member that a protocol asks for. Scripts see nothing of an optional one.
+fn (r: mut Runner)->find_export(type: u32, wanted: u32) ?Export {
+    let d: lang::Decl = r.m.w.decl(wanted)
+    if d.mods != 0 && (r.m.w.node(d.mods).a & lang::MOD_OPTIONAL) != 0 {
+        return null
+    }
+    let pack: u32 = r.m.w.types->make(lang::Kd.Pack, 0, [type])
+    let found: make::Found = r.m->witness(wanted, pack, type)
+    if found.decl == 0 {
+        return null
+    }
+    let name: String = r.m.w.objc_name(wanted)
+    return r->made_export(type, found, name, (d.flags & lang::D_SETTABLE) != 0)
+}
+
+fn (r: mut Runner)->made_export(
+    class: u32,
+    found: make::Found,
+    name: String,
+    settable: bool,
+) ?Export {
+    let decl: u32 = found.decl
+    let at: u32 = found.type
+    let pack: u32 = found.pack
+    let d: lang::Decl = r.m.w.decl(decl)
+    let fixed: bool = (d.flags & lang::D_STATIC) != 0
+    if d.kind == lang::Dk.Var {
+        if fixed {
+            return Export{ text: "unready static var ${name}", code: 0, type: lang::T_VOID }
+        }
+        let its: u32 = r.m->type_of_decl(decl, pack, at)
+        let type: u32 = r.m.w->function(0, List<u32>.from([lang::T_VOID, 0, its, 0]))
+        var what: String = "get"
+        if settable {
+            what = "variable"
+        }
+        return Export{ text: "${what} ${name}", code: 0, type: type }
+    }
+    var key: make::Key = make::Key.of(make::Ik.Plain, decl, pack)
+    key.type = at
+    var what: String = "static"
+    if d.kind == lang::Dk.Init {
+        // Of the class that is asked, which may have it from one above.
+        key.type = class
+        what = "init"
+    } else if d.kind != lang::Dk.Function {
+        return Export{ text: "unready ${name}", code: 0, type: lang::T_VOID }
+    }
+    let type: u32 = r.m->type_of_decl(decl, pack, key.type)
+    if (r.m.w.types.at(type).a & (lang::FUN_ASYNC | lang::FUN_THROWS)) != 0 {
+        return Export{ text: "unready async or throws ${name}", code: 0, type: lang::T_VOID }
+    }
+    key.b = type
+    if what == "static" && !fixed {
+        what = "method"
+        key.kind = make::Ik.Curried
+        key.b = r.m.w->function(0, List<u32>.from([type, 0, at, 0]))
+    }
+    return Export{ text: "${what} ${name}", code: r->make(r.m->instance(key)), type: key.b }
+}
+
+// Puts the function of a class's export at `out`, as a value of any type.
+fn (r: mut Runner)->put_export(out: u64, info: u64, i: usize) {
+    let one: Export = r->exports_of(info)[i].clone()
+    let slot: u64 = raw::here() + SHOWN + 128
+    set_words(slot, one.code, 0)
+    r->put_any(out, one.type, slot)
+}

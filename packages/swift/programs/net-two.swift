@@ -82,7 +82,7 @@ go("/half0"); go("/half1"); go("/half5"); go("/half7"); go("/half8"); go("/half1
 go("/headbody") { $0.httpMethod = "HEAD" }; go("/401")
 print("cancel")
 let c = session.dataTask(with: s.url("/slow")) { _, _, e in print("  ", (e! as NSError).code) }; c.resume(); nap(0.05); c.cancel(); nap(0.05); print("  ", two.notes.filter { !$0.hasPrefix("settings") && !$0.hasPrefix("window") }); two.forget()
-func all(_ n: URLSession, _ k: Int, _ path: String = "/slow") { let g = DispatchGroup(), before = two.server.connections, t = Date(); for _ in 0..<k { g.enter(); n.dataTask(with: s.url(path)) { b, _, e in if let e { show(e) }; g.leave() }.resume() }; g.wait(); print("  ", two.server.connections - before, Int(Date().timeIntervalSince(t) / 0.15)) }
+func all(_ n: URLSession, _ k: Int, _ path: String = "/slow") { let g = DispatchGroup(), before = two.server.connections, t = Date(); for _ in 0..<k { g.enter(); n.dataTask(with: s.url(path)) { b, _, e in if let e { show(e) }; g.leave() }.resume() }; g.wait(); print("   \(two.server.connections - before)" + (path == "/slow" ? " \(Int(Date().timeIntervalSince(t) / 0.15))" : "")) }
 print("one at a time")
 two.settings = [(3, 1)]
 let n = URLSession(configuration: .ephemeral, delegate: d, delegateQueue: nil); all(n, 1); all(n, 4)

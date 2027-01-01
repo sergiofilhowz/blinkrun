@@ -1,7 +1,7 @@
 // Operations and the queues that run them: what an operation waits for is counted when one of those ends.
 
 open class Operation: NSObject, @unchecked Sendable {
-    public enum QueuePriority: Int, Sendable { case veryLow = -8, low = -4, normal = 0, high = 4, veryHigh = 8 }
+    @_foreign("NSOperationQueuePriority") public enum QueuePriority: Int, Sendable { case veryLow = -8, low = -4, normal = 0, high = 4, veryHigh = 8 }
     private var running = false, done = false
     /// What was last told of `isReady` and `isFinished`, which a class of the app's may say itself
     fileprivate var wasFinished = false

@@ -66,13 +66,13 @@ extension NotificationCenter {
 
 // MARK: Watching a key
 
-public struct NSKeyValueObservingOptions: OptionSet, Sendable {
+@_foreign public struct NSKeyValueObservingOptions: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let new = Self(rawValue: 1), old = Self(rawValue: 2), initial = Self(rawValue: 4), prior = Self(rawValue: 8)
 }
-public enum NSKeyValueChange: UInt, Sendable { case setting = 1, insertion, removal, replacement }
-public struct NSKeyValueChangeKey: Hashable, RawRepresentable, Sendable {
+@_foreign public enum NSKeyValueChange: UInt, Sendable { case setting = 1, insertion, removal, replacement }
+@_foreign public struct NSKeyValueChangeKey: Hashable, RawRepresentable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let kindKey = Self(rawValue: "kind"), newKey = Self(rawValue: "new"), oldKey = Self(rawValue: "old"), indexesKey = Self(rawValue: "indexes"), notificationIsPriorKey = Self(rawValue: "notificationIsPrior")

@@ -2,7 +2,13 @@
 
 import Native
 
-public var errno: Int32 = 0
+@_native("rt.errno_at") private func errorAt() -> Int
+/// C has the same.
+public func __error() -> UnsafeMutablePointer<Int32>! { return UnsafeMutablePointer(bitPattern: errorAt()) }
+public var errno: Int32 {
+    get { return __error().pointee }
+    set { __error().pointee = newValue }
+}
 
 public let EPERM: Int32 = 1, ENOENT: Int32 = 2, ESRCH: Int32 = 3, EINTR: Int32 = 4, EIO: Int32 = 5, ENXIO: Int32 = 6, E2BIG: Int32 = 7, ENOEXEC: Int32 = 8
 public let EBADF: Int32 = 9, ECHILD: Int32 = 10, EDEADLK: Int32 = 11, ENOMEM: Int32 = 12, EACCES: Int32 = 13, EFAULT: Int32 = 14, ENOTBLK: Int32 = 15, EBUSY: Int32 = 16

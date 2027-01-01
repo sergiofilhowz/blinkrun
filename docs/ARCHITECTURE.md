@@ -45,6 +45,7 @@ worker process
 | `text` | Unicode tables, UTF-16/WTF-8, RegExp engine, BigInt, number⇄text, dates and time zones, Intl data | |
 | `js` | Parser (JS + TypeScript), bytecode compiler, interpreter, garbage collector, object model, modules, promises' jobs | `text` |
 | `jslib` | The ECMAScript built-ins and Intl over `js`; `jslib::template()` is the booted realm that all others are cloned from | `js`, `text` |
+| `jscore` | The engine as Apple's JavaScriptCore: virtual machines with contexts in them, asked and answered in bytes, for `import JavaScriptCore` of an iPhone's app ([ios/DESIGN.md](../ios/DESIGN.md#scripts)) | `jslib`, `js` |
 | `gfx` | Fonts (TrueType, CFF, WOFF/WOFF2, colour bitmaps), shaping, path rasteriser, painter, image codecs | `text` |
 | `net` | URL, HTTP/1.1 client over `std::net`/`std::tls`, WebSocket client, cookies, multipart, inflate/brotli/zstd | `text` |
 | `dom` | Node tree, atoms, HTML/XML parser and serialiser, mutation records | `text` |

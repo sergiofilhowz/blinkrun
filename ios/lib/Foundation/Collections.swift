@@ -28,12 +28,12 @@ final class Listing: NSEnumerator {
     init(_ all: [Any]) { left = all[...] }
     override func nextObject() -> Any? { left.popFirst() }
 }
-public struct NSBinarySearchingOptions: OptionSet, Sendable {
+@_foreign public struct NSBinarySearchingOptions: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let firstEqual = Self(rawValue: 1 << 8), lastEqual = Self(rawValue: 1 << 9), insertionIndex = Self(rawValue: 1 << 10)
 }
-public struct NSSortOptions: OptionSet, Sendable {
+@_foreign public struct NSSortOptions: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let concurrent = Self(rawValue: 1), stable = Self(rawValue: 16)
@@ -121,6 +121,11 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
     open override func isEqual(_ o: Any?) -> Bool { o as AnyObject? === self || (o as? NSArray).map { isEqual(to: $0.held) } ?? (o as? [Any]).map { isEqual(to: $0) } ?? false }
     open override var hash: Int { count }
     open override var description: String { OldStyle.text(held, 0) }
+    open override var debugDescription: String {
+        let kind = self is NSMutableArray ? "__NSArrayM" : count == 0 ? "__NSArray0" : count == 1 ? "__NSSingleObjectArrayI" : "__NSArrayI"
+        let at = "0x" + String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)
+        return "<\(kind) \(at)>(\n" + held.map { (($0 as AnyObject) as? NSObject)?.debugDescription ?? "\($0)" }.joined(separator: ",\n") + "\n)\n"
+    }
     open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
 }
 
@@ -155,14 +160,26 @@ open class NSMutableArray: NSArray, @unchecked Sendable {
 // MARK: Tables
 
 open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByDictionaryLiteral, @unchecked Sendable {
-    fileprivate(set) var held: [AnyHashable: Any]
-    public override init() { held = [:] }
-    init(held: [AnyHashable: Any]) { self.held = held }
+    /// All of it, or nothing while it is in `plain`: that is what is wanted of most that comes from a text of JSON.
+    private var table: [AnyHashable: Any]
+    private(set) var plain: [String: Any]?
+    fileprivate(set) var held: [AnyHashable: Any] {
+        get { settle(); return table }
+        _modify { settle(); yield &table }
+    }
+    private func settle() {
+        guard let p = plain else { return }
+        table = Dictionary(uniqueKeysWithValues: p.lazy.map { (AnyHashable($0.key), $0.value) })
+        plain = nil
+    }
+    public override init() { table = [:] }
+    init(held: [AnyHashable: Any]) { table = held }
+    init(plain: [String: Any]) { table = [:]; self.plain = plain }
     public init(dictionary: [AnyHashable: Any]) {
         // Keys that are Swift's already, as nearly all are, stay in the table that they come in.
-        held = dictionary.keys.contains { $0.base is NSObject } ? Dictionary(dictionary.map { (plainKey($0.key.base), $0.value) }) { $1 } : dictionary
+        table = dictionary.keys.contains { $0.base is NSObject } ? Dictionary(dictionary.map { (plainKey($0.key.base), $0.value) }) { $1 } : dictionary
     }
-    convenience init(_ plain: [String: Any]) { self.init(held: Dictionary(uniqueKeysWithValues: plain.lazy.map { (AnyHashable($0.key), $0.value) })) }
+    convenience init(_ plain: [String: Any]) { self.init(plain: plain) }
     public convenience init(dictionary: [AnyHashable: Any], copyItems: Bool) { self.init(dictionary: copyItems ? dictionary.mapValues { ($0 as? NSCopying)?.copy(with: nil) ?? $0 } : dictionary) }
     public convenience init(dictionary: NSDictionary) { self.init(held: dictionary.held) }
     public convenience init(object: Any, forKey key: any NSCopying) { self.init(held: [plainKey(key): object]) }
@@ -181,8 +198,8 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableDictionary(held: held) }
 
     open var count: Int { held.count }
-    open var allKeys: [Any] { held.keys.map { $0.base } }
-    open var allValues: [Any] { Array(held.values) }
+    open var allKeys: [Any] { held.keys.map { $0.base as AnyObject } }
+    open var allValues: [Any] { held.values.map { $0 as AnyObject } }
     open func object(forKey key: Any) -> Any? { held[plainKey(key)] }
     open func value(forKey key: String) -> Any? { held[key] }
     open subscript(key: Any) -> Any? { held[plainKey(key)] }
@@ -218,6 +235,7 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
 open class NSMutableDictionary: NSDictionary, @unchecked Sendable {
     public override init() { super.init() }
     override init(held: [AnyHashable: Any]) { super.init(held: held) }
+    override init(plain: [String: Any]) { super.init(plain: plain) }
     public override init(dictionary: [AnyHashable: Any]) { super.init(dictionary: dictionary) }
     public convenience init(capacity: Int) { self.init() }
     public override func copy(with zone: NSZone? = nil) -> Any { NSDictionary(held: held) }
@@ -391,9 +409,11 @@ enum OldStyle {
     }
     private static func pairs(_ v: [AnyHashable: Any], _ pad: String, _ indent: Int) -> String {
         // Apple sorts the keys when all of them are text.
-        let keys = v.keys.allSatisfy { $0.base is String } ? v.keys.sorted { ($0.base as! String) < ($1.base as! String) } : Array(v.keys)
+        let keys = v.keys.allSatisfy { $0.base is String } ? v.keys.map { (parted($0.base as! String), $0) }.sorted { $0.0.lexicographicallyPrecedes($1.0) }.map { $0.1 } : Array(v.keys)
         return "{\n" + keys.map { "\(pad)    \(text($0.base, indent + 1)) = \(whole(v[$0]!, indent + 1));\n" }.joined() + pad + "}"
     }
+    /// A letter and its accent are two to who sorts.
+    private static func parted(_ s: String) -> String.UTF16View { (s.utf8.allSatisfy { $0 < 128 } ? s : s.decomposedStringWithCanonicalMapping).utf16 }
     private static func list(_ all: [Any], _ pad: String, _ indent: Int, _ open: String, _ close: String) -> String {
         "\(open)\n" + all.map { "\(pad)    \(whole($0, indent + 1))" }.joined(separator: ",\n") + (all.isEmpty ? "" : "\n") + pad + close
     }

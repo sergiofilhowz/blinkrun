@@ -714,34 +714,86 @@ fn (m: mut Maker)->may_be_overridden(decl: u32) bool {
         return false
     }
     let subject: u32 = m.w.subject(holder)
-    if !m.w.decl(subject).kind.is_class() || m.w.decl(subject).kind == lang::Dk.Actor {
+    let of: lang::Decl = m.w.decl(subject)
+    if !of.kind.is_class() || of.kind == lang::Dk.Actor || (of.flags & lang::D_FINAL) != 0 {
         return false
     }
-    return m->overridden_names().contains(d.name)
-}
-
-fn (m: mut Maker)->overridden_names() Set<u32> in m {
-    if !m.know_overrides {
-        m.know_overrides = true
-        var i: u32 = 1
-        for i < u32(m.w.decls.len()) {
-            let d: lang::Decl = m.w.decl(i)
-            if d.kind == lang::Dk.Class && d.node != 0 {
-                let list: u32 = m.w.field(m.w.node(d.node).c, lang::TY_INHERITS)
-                if m.w.p.tree.count(list) > 0 {
-                    m.w->open(i)
-                }
-            }
-            i += 1
-        }
-        for one in 0..<m.w.decls.len() {
-            let d: lang::Decl = m.w.decls[one]
-            if (d.flags & lang::D_OVERRIDE) != 0 {
-                m.overrides->add(d.name)
-            }
+    m->learn_overrides()
+    if m.overrides.contains(d.name) {
+        return true
+    }
+    let who: ?List<u32> = m.overriders.get(d.name)
+    if who == null {
+        return false
+    }
+    let known: ?bool = m.overridable.get(decl)
+    if known != null {
+        return known
+    }
+    let all: List<u32> = who.clone()
+    var found = false
+    for one in all {
+        if m->is_below(one, subject) {
+            found = true
+            break
         }
     }
-    return m.overrides
+    m.overridable->put(decl, found)
+    return found
+}
+
+// Whether a class is under another.
+fn (m: mut Maker)->is_below(one: u32, above: u32) bool {
+    var at: u32 = one
+    for _ in 0..<100 {
+        m.w->trace(at)
+        let next: u32 = m.w.nominal(at).superclass
+        if next == 0 || m.w.types.kind(next) != lang::Kd.Nominal {
+            return false
+        }
+        at = m.w.types.at(next).a
+        if at == above {
+            return true
+        }
+    }
+    return false
+}
+
+fn (m: mut Maker)->learn_overrides() {
+    if m.know_overrides {
+        return
+    }
+    m.know_overrides = true
+    var i: u32 = 1
+    for i < u32(m.w.decls.len()) {
+        let d: lang::Decl = m.w.decl(i)
+        if d.kind == lang::Dk.Class && d.node != 0 {
+            let list: u32 = m.w.field(m.w.node(d.node).c, lang::TY_INHERITS)
+            if m.w.p.tree.count(list) > 0 {
+                m.w->open(i)
+            }
+        }
+        i += 1
+    }
+    for one in 0..<m.w.decls.len() {
+        let d: lang::Decl = m.w.decls[one]
+        if (d.flags & lang::D_OVERRIDE) != 0 {
+            let holder: u32 = m.w.holder(u32(one))
+            if holder == 0 {
+                continue
+            }
+            var list: List<u32> = m.overriders->remove(d.name) ?? List<u32>.new()
+            list->push(m.w.subject(holder))
+            m.overriders->put(d.name, own list)
+        }
+    }
+    // Those of a class that is declared in a function: it is read when the function is made.
+    for at in m.w.p.overrides.clone() {
+        let name: u32 = m.w.p->name_declared(usize(at))
+        if name != 0 {
+            m.overrides->add(name)
+        }
+    }
 }
 
 // ---- put in place of the call ----

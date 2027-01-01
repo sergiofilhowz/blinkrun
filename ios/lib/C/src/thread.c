@@ -63,6 +63,8 @@ struct thread {
     void *given, *result;
     size_t stack;
     int over, detached, no_cancel;
+    // How much it matters to who uses the program, which has no effect here
+    int qos, less;
     // One for each key, once it keeps something
     const void **values;
     struct waiting *line;
@@ -145,6 +147,7 @@ struct attributes {
     long sig;
     size_t stack, guard;
     int detached, inherit, policy, priority;
+    int qos, less;
 };
 _Static_assert(sizeof(struct attributes) <= sizeof(pthread_attr_t), "attributes");
 #define ATTR_SIG 0x54484441
@@ -162,6 +165,8 @@ int pthread_create(pthread_t *to, const pthread_attr_t *how, void *(*body)(void 
     t->given = given;
     t->stack = a ? a->stack : OTHERS_STACK;
     t->detached = a && a->detached == PTHREAD_CREATE_DETACHED;
+    t->qos = a ? a->qos : 0;
+    t->less = a ? a->less : 0;
     t->next = threads;
     threads = t;
     *to = t->serial = (pthread_t)__native_stack(NATIVE_NEW, (long)begin_thread, (long)t);
@@ -239,6 +244,55 @@ int pthread_getschedparam(pthread_t thread, int *policy, struct sched_param *to)
     to->sched_priority = PRIORITY;
     return 0;
 }
+
+static int is_qos(qos_class_t x, int less) {
+    switch (x) {
+    case QOS_CLASS_USER_INTERACTIVE: case QOS_CLASS_USER_INITIATED: case QOS_CLASS_DEFAULT:
+    case QOS_CLASS_UTILITY: case QOS_CLASS_BACKGROUND: case QOS_CLASS_UNSPECIFIED:
+        return less <= 0 && less >= QOS_MIN_RELATIVE_PRIORITY;
+    }
+    return 0;
+}
+static int qos_of(pthread_t thread, int *less) {
+    int is_main = (long)thread == 1;
+    struct thread *t = is_main ? &others : thread_of(thread);
+    *less = t ? t->less : 0;
+    return t && t->qos ? t->qos : is_main ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_DEFAULT;
+}
+// What isn't one counts as if nothing had been said.
+int pthread_attr_set_qos_class_np(pthread_attr_t *how, qos_class_t x, int less) {
+    ATTRIBUTES(how);
+    int good = is_qos(x, less);
+    a->qos = good ? x : 0;
+    a->less = good ? less : 0;
+    return 0;
+}
+int pthread_attr_get_qos_class_np(pthread_attr_t *how, qos_class_t *to, int *less) {
+    ATTRIBUTES(how);
+    if (to) *to = a->qos;
+    if (less) *less = a->less;
+    return 0;
+}
+int pthread_set_qos_class_self_np(qos_class_t x, int less) {
+    if (!is_qos(x, less)) return EINVAL;
+    struct thread *t = this_thread();
+    if (t != &others || pthread_main_np()) {
+        t->qos = x;
+        t->less = less;
+    }
+    return 0;
+}
+int pthread_get_qos_class_np(pthread_t thread, qos_class_t *to, int *less) {
+    int l, x = qos_of(thread, &l);
+    if (to) *to = x;
+    if (less) *less = l;
+    return 0;
+}
+qos_class_t qos_class_self(void) {
+    int less;
+    return qos_of(pthread_self(), &less);
+}
+qos_class_t qos_class_main(void) { return QOS_CLASS_USER_INTERACTIVE; }
 
 // ---- locks ----
 

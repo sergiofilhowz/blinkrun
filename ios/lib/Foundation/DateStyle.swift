@@ -320,8 +320,8 @@ struct RelativeText {
     }
 }
 open class RelativeDateTimeFormatter: Formatter, @unchecked Sendable {
-    public enum DateTimeStyle: Int, Sendable { case numeric, named }
-    public enum UnitsStyle: Int, Sendable { case full, spellOut, short, abbreviated }
+    @_foreign("NSRelativeDateTimeFormatterStyle") public enum DateTimeStyle: Int, Sendable { case numeric, named }
+    @_foreign("NSRelativeDateTimeFormatterUnitsStyle") public enum UnitsStyle: Int, Sendable { case full, spellOut, short, abbreviated }
     open var dateTimeStyle = DateTimeStyle.numeric
     open var unitsStyle = UnitsStyle.full
     open var formattingContext = Context.unknown

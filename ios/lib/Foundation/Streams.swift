@@ -1,13 +1,13 @@
 // Streams of bytes: from data, files and pairs of ends, read and written by hand or as a run loop tells.
 
 open class Stream: NSObject, @unchecked Sendable {
-    public enum Status: UInt, Sendable { case notOpen, opening, open, reading, writing, atEnd, closed, error }
-    public struct Event: OptionSet, Sendable {
+    @_foreign("NSStreamStatus") public enum Status: UInt, Sendable { case notOpen, opening, open, reading, writing, atEnd, closed, error }
+    @_foreign("NSStreamEvent") public struct Event: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let openCompleted = Self(rawValue: 1), hasBytesAvailable = Self(rawValue: 2), hasSpaceAvailable = Self(rawValue: 4), errorOccurred = Self(rawValue: 8), endEncountered = Self(rawValue: 16)
     }
-    public struct PropertyKey: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSStreamPropertyKey") public struct PropertyKey: RawRepresentable, Hashable, Sendable {
         public let rawValue: String
         public init(_ s: String) { rawValue = s }
         public init(rawValue s: String) { rawValue = s }

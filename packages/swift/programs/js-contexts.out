@@ -1,0 +1,73 @@
+true false
+var x = 1; var o = {n: 5, arr:[1,2], get me(){ return x }, f(y){ return x + y }}; function F(){}; var made = new F -> undefined 
+typeof x -> undefined 
+o.n -> 5 
+o.me -> 1 
+o.f(10) -> 11 
+o.arr instanceof Array -> false 
+Array.isArray(o.arr) -> true 
+o.n = 6; JSON.stringify(o) -> {"n":6,"arr":[1,2],"me":1} 
+o.n -> 6 
+var fn = o.f; fn(1) -> 2 
+try { o.f.call(null, missing) } catch (e) { e instanceof ReferenceError } -> true 
+bad() -> undefined EXC ReferenceError: Can't find variable: nope
+mk() instanceof Array -> false 
+try { mkE() } catch (e) { e instanceof TypeError } -> false 
+glob() -> true 
+Object.getPrototypeOf(mk()).tag = 1; typeof [].tag -> undefined 
+typeof [].tag -> number 
+call across [object Object] 2
+same true true true
+eq false true true false true true
+inst true true false
+true 1.5 -3 4000000000 undefined null [object Object] true /a+/gi Error: m [object Object] 2 2 3 2
+true nilstr TypeError: Cannot convert a symbol to a string
+3 true false undefined true false 9 undefined v
+7 nil
+1
+undefined props undefined TypeError: undefined is not an object
+TypeError: undefined is not an object
+function toFixed() {
+    [native code]
+} false TypeError: null is not an object
+function values() {
+    [native code]
+} five five
+1
+micro 1
+  log sync
+  log then 1
+micro 2
+  in
+  log inner sync
+  out
+  log after run
+  log inner then
+micro 3
+before
+  log done
+after
+[object Promise]
+  log 5
+x
+  log why
+y
+  log a1
+  log a2
+z nil
+  log then called
+  log 3
+handler true 5 nil
+undefined nil
+  in
+handler true 6 nil
+  out
+  log not stopped
+nil
+handler true 7 nil
+handler true 8 nil
+handler true 8 nil
+nil 0 nan
+Optional({
+}) Optional([:])
+exit 0

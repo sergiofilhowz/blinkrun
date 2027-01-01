@@ -35,7 +35,9 @@ fn (p: mut Parser)->later_body() u32 {
         p->fail(at, "`{`")
         return 0
     }
-    let past: usize = p.past_group(usize(at))
+    var overrides = List<u32>.new()
+    let past: usize = p.past_group_noting(usize(at), mut overrides)
+    p.overrides->append(own overrides)
     if p.byte(past - 1) != '}' {
         p->fail(at, "the end of what this opens")
         return 0

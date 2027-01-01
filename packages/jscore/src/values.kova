@@ -207,8 +207,18 @@ fn (d: mut Desk)->take_thing(vm: mut Vm, r: mut Reader) Value {
     return o
 }
 
+// What a class shows of itself: a method, one of the class, what makes an object, a variable that
+// can be read, one that can be written too
+const X_METHOD: u8 = 0
+
+const X_FIXED: u8 = 1
+
+const X_MAKER: u8 = 2
+
+const X_GET: u8 = 3
+
 // The prototype of a class: its number, and where this realm doesn't know it yet, its name, what it
-// is as an object of the program, and the one above it.
+// is as an object of the program, the one above it, and what it shows.
 fn (d: mut Desk)->take_class(vm: mut Vm, r: mut Reader) Value {
     let id: u32 = r->word()
     if id == 0 {
@@ -223,13 +233,45 @@ fn (d: mut Desk)->take_class(vm: mut Vm, r: mut Reader) Value {
     let proto: Value = vm->object_with(above)
     let tag: Value = vm->string(name)
     vm->define(proto, Key.atom(jsvm::SYM_TO_STRING_TAG), tag, jsvm::CONFIGURABLE)
+    // What the class shows of itself: see ios/modules/JavaScriptCore/JSExport.swift.
+    var fixed = List<Value>.new()
+    var names = List<Key>.new()
+    var init: Value = jsvm::UNDEFINED
+    for _ in 0..<r->word() {
+        let kind: u8 = r->byte()
+        let member: String = r->text()
+        let f: Value = d->take_function(mut vm, mut r)
+        match kind {
+            X_METHOD => vm->define(proto, vm->key(member), f, jsvm::HIDDEN)
+            X_FIXED => {
+                names->push(vm->key(member))
+                fixed->push(f)
+            }
+            X_MAKER => init = f
+            X_GET => vm->accessor_of(proto, member, f, jsvm::UNDEFINED)
+            _ => {
+                let setter: Value = d->take_function(mut vm, mut r)
+                vm->accessor_of(proto, member, f, setter)
+            }
+        }
+    }
     let root: Value = vm.intrinsic(jsvm::Intrinsic.ObjectPrototype)
-    let maker: Value = vm->host_object(root, vm.running_realm() + 1, u64(itself))
+    let data: Value = vm->host_object(root, vm.running_realm() + 1, u64(itself))
+    var maker: Value = data
+    if init.is_undefined() {
+        let called: Value = vm->string("${name}Constructor")
+        vm->define(maker, Key.atom(jsvm::SYM_TO_STRING_TAG), called, jsvm::CONFIGURABLE)
+        vm->define(maker, vm->key("prototype"), proto, jsvm::FROZEN)
+        vm->define(proto, vm->key("constructor"), maker, jsvm::HIDDEN)
+    } else {
+        maker = vm->native_constructor(N_NEW, name, 0, proto)
+        vm->set_function_data(maker, data)
+        d.inits->put(here(vm, itself), init)
+    }
     d->know(vm, itself, maker)
-    let called: Value = vm->string("${name}Constructor")
-    vm->define(maker, Key.atom(jsvm::SYM_TO_STRING_TAG), called, jsvm::CONFIGURABLE)
-    vm->define(maker, vm->key("prototype"), proto, jsvm::FROZEN)
-    vm->define(proto, vm->key("constructor"), maker, jsvm::HIDDEN)
+    for i, f in fixed {
+        vm->define(maker, names[i], f, jsvm::HIDDEN)
+    }
     d.classes->put(here(vm, id), proto)
     return proto
 }
@@ -297,10 +339,21 @@ fn (d: mut Desk)->put_tree(vm: mut Vm, t: mut Tree, v: Value) {
     }
 }
 
-// The number of the program's object or function that a value is, 0 for none.
-fn (_: Desk).number_of(vm: Vm, v: Value) u32 {
+// The number of the program's object or class that a value is, 0 for none: a function of it is one
+// like any other.
+fn (d: Desk).number_of(vm: Vm, v: Value) u32 {
     if vm.host_class(v) != 0 {
         return u32.wrap(vm.host_data(v))
+    }
+    if d.inits.len() > 0 && vm.is_native(v) {
+        let data: Value = vm.function_data(v)
+        let class: u32 = vm.host_class(data)
+        if class != 0 {
+            let id: u64 = vm.host_data(data)
+            if d.inits.get((u64(class - 1) << 32) | id) != null {
+                return u32.wrap(id)
+            }
+        }
     }
     return 0
 }
@@ -418,7 +471,7 @@ fn (d: mut Desk)->names_of(vm: mut Vm, v: Value) List<Key> {
 // `toArray` and `toDictionary`: nothing of `undefined` and `null`, and an error of what else is no
 // object.
 fn (d: mut Desk)->put_form(vm: mut Vm, t: mut Tree, v: Value, form: Form) !Thrown {
-    if v.is_nullish() {
+    if v.is_nullish() && form != Form.Any {
         t.out->push(T_NOTHING)
         return
     }
