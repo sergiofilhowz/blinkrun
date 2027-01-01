@@ -311,6 +311,7 @@ extension UITabBarControllerDelegate {
         shows()
     }
     private var seat: Seat? { viewIfLoaded as? Seat }
+    var hasBar: Bool { seat?.hasBar ?? false }
     private func shows() {
         tabBar.selectedItem = inMore ? moreItem : now < most ? item(now) : nil
         let told = said
@@ -410,11 +411,12 @@ extension UITabBarControllerDelegate {
         private var away: Bool { own.hides || (shown as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
         /// What its bar leaves of the screen
         private var clear: UIEdgeInsets { var i = safeAreaInsets; if hasBar, own.tabBar.isTranslucent || shown?.goesUnder(.bottom, clear: false) != true { i.bottom += BarSize.tabs }; return i }
-        private var hasBar: Bool { !away && !own.tabBar.isHidden }
+        var hasBar: Bool { !away && !own.tabBar.isHidden }
         /// Where the view of a screen goes: up to the bar, if it doesn't go on under it
         private func place(_ c: UIViewController) -> CGRect {
             var r = room.bounds
-            if hasBar, !c.goesUnder(.bottom, clear: own.tabBar.isTranslucent) { r.size.height -= clear.bottom }
+            // A stack goes on under it, and ends its own screens there.
+            if hasBar, !(c is UINavigationController), !c.goesUnder(.bottom, clear: own.tabBar.isTranslucent) { r.size.height -= clear.bottom }
             return r
         }
         override func layoutSubviews() { super.layoutSubviews(); lay() }
