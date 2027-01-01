@@ -1,8 +1,0 @@
-{
-  "out": "build",
-  "open": "open",
-  "targets": [
-    {"name": "App", "path": "App", "isolation": "MainActor"},
-    {"name": "AppTests", "path": "AppTests", "isolation": "MainActor", "needs": ["App"], "runs": true}
-  ]
-}

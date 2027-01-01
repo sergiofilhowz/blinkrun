@@ -111,7 +111,7 @@ extension NavigationLink: Made {
         if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).disabled(still) } else { Button(action: go) { label }.disabled(still) }
     }
 }
-extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given; return Button(action: { f([]) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
+extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
 extension GroupBox: Made { func made(_ n: Node) -> some View { VStack(alignment: .leading) { label.font(.headline); content.frame(maxWidth: .infinity) }.padding(16).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
         VStack(spacing: 0) {
@@ -175,13 +175,55 @@ extension Slider: Made {
         }
         return HStack {
             if let least { least }
-            Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: e.tintInk, e.traits) }
-                .overlay { GeometryReader { g in Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { v in editing(true); let at = (v.location.x - 18.5) / max(1, g.size.width - 37); go(to: n.env.isTurned ? 1 - at : at) }.onEnded { _ in editing(false) }) } }
+            SliderTrack(part: part, go: go, editing: editing)
                 .accessibilityValue(range == 0...1 ? "\(Int((part * 100).rounded()))%" : value.wrappedValue.formatted(.number.precision(.fractionLength(0...3))))
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
                 .kept("kind", Kind.slider, label)
                 .kept("along", CGFloat(part))
+                // In a row it takes less room than it is high.
+                .padding(.vertical, n.inList ? -4.5 : 0)
             if let most { most }
+        }
+    }
+}
+private struct SliderTrack: View {
+    let part: Double, go: (Double) -> Void, editing: (Bool) -> Void
+    @State private var thumb = Thumb()
+    @Environment(\.layoutDirection) private var way
+    var body: some View {
+        thumb.told = { go(Double($0)) }
+        thumb.begins = { editing(true) }
+        thumb.rests = { editing(false) }
+        return Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: e.tintInk, e.traits) }
+            .contentShape(Rectangle())
+            .gesture(Sliding(thumb: thumb, part: CGFloat(part), turned: way == .rightToLeft))
+    }
+}
+/// A finger on the thumb of a slider, which tells by itself what comes of that.
+private struct Sliding: BasicGesture, Felt {
+    typealias Value = Void
+    let thumb: Thumb, part: CGFloat, turned: Bool
+    func feel() -> Feel<Void> {
+        var long = false
+        // Who scrolls has the finger only as long as nobody rests on the thumb.
+        return Following(drags: { _ in thumb.goes || long }) { p in
+            let w = p.box.frame.width, at = p.place(p.at, .local), x = turned ? w - at.x : at.x, t = p.time.timeIntervalSinceReferenceDate
+            switch p.phase {
+            case .down:
+                guard Thumb.isOn(CGPoint(x: x, y: at.y), part, CGRect(origin: .zero, size: p.box.frame.size)) else { return .failed }
+                thumb.down(x, t, part: part, width: w)
+                return .waiting
+            case .moved:
+                long = long || p.time.timeIntervalSince(p.began) >= 0.15
+                thumb.move(x, t)
+                return thumb.goes ? .changed(()) : .waiting
+            case .up:
+                guard thumb.goes else { return .failed }
+                thumb.up(t)
+                return .ended(())
+            case .waited: return .waiting
+            case .cancelled: if thumb.goes { thumb.rests() }; return .failed
+            }
         }
     }
 }
@@ -196,7 +238,7 @@ extension Stepper: Made {
             }
             .buttonStyle(QuietButtonStyle())
             .background { Sketch(mirrors: true) { r, e, pen in Looks.stepper(into: pen.list, at: pen.snap(r).origin, less: less, more: more, e.traits) } }
-            .padding(.vertical, n.inList ? -6 : 0)
+            .padding(.vertical, n.inList && !hidden ? -6 : 0)
         }
         .kept("stepper", label, now as Any)
     }
@@ -213,7 +255,7 @@ extension Picker: Made {
         let style = n.env.told["pickerStyle"]?.first, tags: [Selection] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
         let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), set: { if let v = $0.base as? Selection { selection.wrappedValue = v } }, rows: { Options<Selection>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
-        else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl).padding(.vertical, row ? -5 : 0) }
+        else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
         else if style is WheelPickerStyle { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }
         else if style is InlinePickerStyle {
             ForEach(tags, id: \.self) { t in

@@ -8,7 +8,7 @@ import XCTest
 @MainActor final class PhotoTests: XCTestCase {
     private var window: UIWindow!
     private let folder = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Photos", isDirectory: true)
-    override func setUp() async throws { window = UIWindow(frame: UIScreen.main.bounds); try? FileManager.default.removeItem(at: folder) }
+    override func setUp() async throws { window = .ofThePhone(); try? FileManager.default.removeItem(at: folder) }
     override func tearDown() async throws { window.isHidden = true; try? FileManager.default.removeItem(at: folder) }
     private func wait(_ s: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
     private func tap(_ x: CGFloat, _ y: CGFloat) { let f = Finger(CGPoint(x: x, y: y), in: window); f.down(); f.up(); wait(0.7) }

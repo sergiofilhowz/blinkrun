@@ -3,6 +3,7 @@ import gfx::raster
 import gfx::shape
 import std
 import std::math
+import std::stderr
 import std::utf8
 
 struct Cluster {
@@ -154,20 +155,29 @@ fn (f: mut Fonts)->set_of(
     io: std::Io,
 ) gfx::FontSet!ListError {
     let picture: bool = gfx::starts_with_emoji(word)
-    if f.folders.len() > 0 && (picture || f->letter(set, word).missing) {
+    let opens: bool = f.folders.len() > 0 && (picture || f->letter(set, word).missing)
+    if opens {
         try f->open_folders(io)
         let font: ?ListFont = f.known.get(id)
         if font != null {
             set.* = f->set_for(font, size, false)
         }
     }
+    var found: gfx::FontSet = set
     if picture {
         let font: ?ListFont = f.known.get(id)
         if font != null {
-            return f->set_for(font, size, true)
+            found = f->set_for(font, size, true)
         }
     }
-    return set
+    // Said once: without such a font the letter is an empty box.
+    if opens && f->letter(found, word).missing {
+        stderr::print(
+            "blinkrun: no font of this machine has \"${word}\": it is drawn as an empty box. Ours have Latin, Greek and Cyrillic; emoji and other scripts need a font in /usr/share/fonts, such as Noto's\n",
+            io,
+        )
+    }
+    return found
 }
 
 // Where a letter goes at a place, and how wide: as wide as `advance`, unless that is 0.

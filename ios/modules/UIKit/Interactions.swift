@@ -26,47 +26,6 @@ extension UIPointerInteractionDelegate {
 }
 @MainActor @preconcurrency public final class UIPointerInteraction: Interaction { public weak var delegate: (any UIPointerInteractionDelegate)?; public var isEnabled = true; public init(delegate: (any UIPointerInteractionDelegate)?) { self.delegate = delegate; super.init() }; public func invalidate() {} }
 
-// MARK: Dragging and dropping
-@_foreign public nonisolated enum UIDropOperation: UInt, Sendable { case cancel, forbidden, copy, move }
-@MainActor @preconcurrency public final class UIDragItem: NSObject { public let itemProvider: NSItemProvider; public var localObject: Any?, previewProvider: (() -> UIDragPreview?)?; public init(itemProvider: NSItemProvider) { self.itemProvider = itemProvider } }
-@MainActor @preconcurrency public final class UIDragPreview: NSObject { public let view: UIView; public init(view: UIView) { self.view = view }; public convenience init(view: UIView, parameters: UIPreviewParameters) { self.init(view: view) } }
-@MainActor @preconcurrency public final class UIPreviewParameters: NSObject { public var visiblePath: UIBezierPath?, backgroundColor: UIColor?, shadowPath: UIBezierPath?; public override init() { super.init() } }
-@MainActor @preconcurrency public class UITargetedPreview: NSObject { public let view: UIView, parameters: UIPreviewParameters; public init(view: UIView, parameters: UIPreviewParameters = UIPreviewParameters()) { (self.view, self.parameters) = (view, parameters) } }
-@MainActor @preconcurrency public final class UITargetedDragPreview: UITargetedPreview {}
-@MainActor @preconcurrency public protocol UIDragDropSession: NSObjectProtocol { var items: [UIDragItem] { get }; func location(in view: UIView) -> CGPoint; func hasItemsConforming(toTypeIdentifiers: [String]) -> Bool; var allowsMoveOperation: Bool { get } }
-@MainActor @preconcurrency public protocol UIDragSession: UIDragDropSession { var localContext: Any? { get set } }
-@MainActor @preconcurrency public protocol UIDropSession: UIDragDropSession { var localDragSession: (any UIDragSession)? { get }; @discardableResult func loadObjects<T>(ofClass: T.Type, completion: @escaping ([T]) -> Void) -> Progress }
-@MainActor @preconcurrency public class UIDropProposal: NSObject { public let operation: UIDropOperation; public var isPrecise = false, prefersFullSizePreview = false; public init(operation: UIDropOperation) { self.operation = operation } }
-@MainActor @preconcurrency public protocol UIDragInteractionDelegate: NSObjectProtocol {
-    func dragInteraction(_ i: UIDragInteraction, itemsForBeginning: any UIDragSession) -> [UIDragItem]
-    func dragInteraction(_ i: UIDragInteraction, previewForLifting: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview?
-    func dragInteraction(_ i: UIDragInteraction, sessionWillBegin: any UIDragSession)
-    func dragInteraction(_ i: UIDragInteraction, session: any UIDragSession, didEndWith: UIDropOperation)
-}
-extension UIDragInteractionDelegate {
-    public func dragInteraction(_ i: UIDragInteraction, previewForLifting: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview? { nil }
-    public func dragInteraction(_ i: UIDragInteraction, sessionWillBegin: any UIDragSession) {}
-    public func dragInteraction(_ i: UIDragInteraction, session: any UIDragSession, didEndWith: UIDropOperation) {}
-}
-@MainActor @preconcurrency public final class UIDragInteraction: Interaction { public weak var delegate: (any UIDragInteractionDelegate)?; public var isEnabled = true, allowsSimultaneousRecognitionDuringLift = false; public init(delegate: any UIDragInteractionDelegate) { self.delegate = delegate; super.init() } }
-@MainActor @preconcurrency public protocol UIDropInteractionDelegate: NSObjectProtocol {
-    func dropInteraction(_ i: UIDropInteraction, canHandle: any UIDropSession) -> Bool
-    func dropInteraction(_ i: UIDropInteraction, sessionDidEnter: any UIDropSession)
-    func dropInteraction(_ i: UIDropInteraction, sessionDidUpdate: any UIDropSession) -> UIDropProposal
-    func dropInteraction(_ i: UIDropInteraction, sessionDidExit: any UIDropSession)
-    func dropInteraction(_ i: UIDropInteraction, performDrop: any UIDropSession)
-    func dropInteraction(_ i: UIDropInteraction, sessionDidEnd: any UIDropSession)
-}
-extension UIDropInteractionDelegate {
-    public func dropInteraction(_ i: UIDropInteraction, canHandle: any UIDropSession) -> Bool { true }
-    public func dropInteraction(_ i: UIDropInteraction, sessionDidEnter: any UIDropSession) {}
-    public func dropInteraction(_ i: UIDropInteraction, sessionDidUpdate: any UIDropSession) -> UIDropProposal { UIDropProposal(operation: .cancel) }
-    public func dropInteraction(_ i: UIDropInteraction, sessionDidExit: any UIDropSession) {}
-    public func dropInteraction(_ i: UIDropInteraction, performDrop: any UIDropSession) {}
-    public func dropInteraction(_ i: UIDropInteraction, sessionDidEnd: any UIDropSession) {}
-}
-@MainActor @preconcurrency public final class UIDropInteraction: Interaction { public weak var delegate: (any UIDropInteractionDelegate)?; public init(delegate: any UIDropInteractionDelegate) { self.delegate = delegate; super.init() } }
-
 // MARK: The same in a text
 @MainActor @preconcurrency public protocol UITextDraggable: UITextInput { var textDragDelegate: (any UITextDragDelegate)? { get set }; var textDragInteraction: UIDragInteraction? { get } }
 @MainActor @preconcurrency public protocol UITextDroppable: UITextInput { var textDropDelegate: (any UITextDropDelegate)? { get set }; var textDropInteraction: UIDropInteraction? { get } }
@@ -165,7 +124,4 @@ extension UIEditMenuInteractionDelegate {
     public func dismissMenu() { Menus.close() }
 }
 
-@MainActor @preconcurrency public protocol UIContentConfiguration { func makeContentView() -> UIView & UIContentView; func updated(for state: any UIConfigurationState) -> Self }
-@MainActor @preconcurrency public protocol UIContentView: NSObjectProtocol { var configuration: any UIContentConfiguration { get set } }
-@MainActor @preconcurrency public protocol UIConfigurationState {}
 extension UIFocusSystem { public nonisolated static let didUpdateNotification = Notification.Name("UIFocusDidUpdateNotification"), movementDidFailNotification = Notification.Name("UIFocusMovementDidFailNotification") }

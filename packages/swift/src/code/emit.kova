@@ -669,7 +669,12 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
     let one: Ins = c.ins[i]
     match one.op {
         Op.Nop => {}
-        Op.Turn => e.turns->push(u32(e.asm.bytes.len()))
+        Op.Turn => {
+            let at: u32 = u32(e.asm.bytes.len())
+            if e.turns.len() == 0 || e.turns[e.turns.len() - 1] != at {
+                e.turns->push(at)
+            }
+        }
         Op.Label => e.placed[usize(one.a)] = u32(e.asm.bytes.len()) + 1
         Op.Entry => e->take_over(c, one.c, false)
         Op.Jump => {

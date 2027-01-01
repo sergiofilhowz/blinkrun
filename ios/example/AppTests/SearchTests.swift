@@ -31,7 +31,7 @@ import XCTest
         }
     }
     private var window: UIWindow!
-    override func setUp() async throws { window = UIWindow(frame: UIScreen.main.bounds) }
+    override func setUp() async throws { window = .ofThePhone() }
     override func tearDown() async throws { window.isHidden = true; Frame.stands = nil }
     private func show(_ place: SearchFieldPlacement = .automatic) -> Said {
         let said = Said()

@@ -36,17 +36,18 @@ final class HostingScrollView: UIScrollView {
     override func went(from: Going, to: Going) { (node as? ScrollNode)?.went(from, to) }
     override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { (node as? ScrollNode)?.lands(to, from, speed) ?? to }
     private func isSide(_ f: UITouch) -> Bool { (node as? ListNode)?.sides.takes(f, self) == true }
-    private var top: Box? { last ?? (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
+    var top: Box? { last ?? (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
     override var accessibilityElements: [Any]? { get { top?.spoken() } set {} }
     override var part: AskedPart? { AskedPart(node is ListNode ? .collectionView : .scrollView, byPlace: !(node is ListNode)) }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
         return top?.under(p, self, event) ?? self
     }
-    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t where !isSide(one) { if let top { node?.host?.finger(one, self, top) } } }
-    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t where !isSide(one) { if let top { node?.host?.finger(one, self, top) } } }
-    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t where !isSide(one) { if let top { node?.host?.finger(one, self, top) } } }
-    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t where !isSide(one) { if let top { node?.host?.finger(one, self, top) } } }
+    override var isMultipleTouchEnabled: Bool { get { true } set {} }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { let t = t.filter { !isSide($0) }; if let top, !t.isEmpty { node?.host?.finger(t, self, top) } }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { let t = t.filter { !isSide($0) }; if let top, !t.isEmpty { node?.host?.finger(t, self, top) } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { let t = t.filter { !isSide($0) }; if let top, !t.isEmpty { node?.host?.finger(t, self, top) } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { let t = t.filter { !isSide($0) }; if let top, !t.isEmpty { node?.host?.finger(t, self, top) } }
 }
 extension ScrollView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ScrollNode(Self.self, up, host, env, { ($0 as! Self).content }) { v in let v = v as! Self; return (v.axes, v.showsIndicators) } } }
 extension List: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ListNode(Self.self, up, host, env, { ($0 as! Self).content }) { _ in (.vertical, true) } } }

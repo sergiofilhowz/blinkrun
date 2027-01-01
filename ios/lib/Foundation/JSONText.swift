@@ -20,8 +20,9 @@ final class JSONText {
 
     init(_ data: Data, old: Bool, fragments: Bool = true) throws {
         bytes = try JSONText.utf8(data)
-        table.reserveCapacity(bytes.count / 4 + 4)
-        var made = table
+        var made: [Int] = []
+        // As much as most need; what is mostly one long text needs next to nothing.
+        made.reserveCapacity(min(bytes.count / 4, 1 << 16) + 4)
         try bytes.withUnsafeBufferPointer { b in
             var r = JSONScan(b: b, n: b.count, old: old)
             if b.count >= 3, b[0] == 0xef, b[1] == 0xbb, b[2] == 0xbf { r.i = 3 }
@@ -207,6 +208,7 @@ final class JSONText {
         let from = i
         var plain = true, ascii = true
         while true {
+            i = said(from: i, &ascii)
             guard i < n else { throw fault("Unterminated string", quote, "Unexpected end of file", nil) }
             let c = b[i]
             if c == 34 { break }
@@ -219,6 +221,27 @@ final class JSONText {
         if old, !plain { _ = try opened(from, i) }
         t.append((plain ? JSONText.text : JSONText.escaped) | (i - from) << 4); t.append(from)
         i += 1
+    }
+    /// Goes on eight at a time, up to a byte that says something: a quote, a backslash or one under 32.
+    private func said(from: Int, _ ascii: inout Bool) -> Int {
+        guard n - from >= 8 else { return from }
+        let p = UnsafeRawPointer(b.baseAddress!), last = n - 8
+        let one: UInt64 = 0x0101_0101_0101_0101, high: UInt64 = 0x8080_8080_8080_8080, low: UInt64 = 0x2020_2020_2020_2020, quote: UInt64 = 0x2222_2222_2222_2222, slash: UInt64 = 0x5c5c_5c5c_5c5c_5c5c
+        var i = from, all: UInt64 = 0
+        while i <= last {
+            let x = p.loadUnaligned(fromByteOffset: i, as: UInt64.self), q = x ^ quote, s = x ^ slash
+            let found = ((x &- low) & ~x | (q &- one) & ~q | (s &- one) & ~s) & high
+            if found != 0 {
+                let k = found.trailingZeroBitCount
+                // Of these eight only what comes before it counts.
+                if (all | x & ((1 << UInt64(k - 7)) &- 1)) & high != 0 { ascii = false }
+                return i + k >> 3
+            }
+            all |= x
+            i &+= 8
+        }
+        if all & high != 0 { ascii = false }
+        return i
     }
     private mutating func number(_ t: inout [Int]) throws {
         let from = i

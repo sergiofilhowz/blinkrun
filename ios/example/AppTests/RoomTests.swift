@@ -7,7 +7,7 @@ import XCTest
 /// Who has a finger, and until when.
 @MainActor final class RoomTests: XCTestCase {
     private var window: UIWindow!
-    override func setUp() async throws { window = UIWindow(frame: UIScreen.main.bounds) }
+    override func setUp() async throws { window = .ofThePhone() }
     override func tearDown() async throws { window.isHidden = true }
     private func show(_ v: some View) { window.rootViewController = UIHostingController(rootView: v); window.makeKeyAndVisible(); window.layoutIfNeeded() }
     private func wait(_ s: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
@@ -60,6 +60,58 @@ import XCTest
         window.layoutIfNeeded()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
         XCTAssertTrue(seen.at.isEmpty)
+    }
+    /// What ignores the safe area goes under the edges that it touches, and begins there. All as measured on Apple's.
+    func testOnlyATouchedEdgeIsIgnored() {
+        var at = CGRect.zero
+        func place(_ v: some View) -> CGRect {
+            window.rootViewController = UIHostingController(rootView: v)
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            return at
+        }
+        func high(_ h: CGFloat, _ e: Edge.Set = .all) -> some View { Color.red.frame(width: 402, height: h).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { at = $0 }.ignoresSafeArea(edges: e) }
+        // The safe part goes from 62 to 840, and one that touches neither end of it stays in its middle.
+        XCTAssertEqual(place(high(100)).minY, 401)
+        XCTAssertEqual(place(high(800)).minY, 0)
+        XCTAssertEqual(place(high(900)).minY, 0)
+        XCTAssertEqual(place(high(1000)).minY, -49)
+        XCTAssertEqual(place(high(778, .top)).minY, 0)
+        XCTAssertEqual(place(high(778, .bottom)).minY, 96)
+        XCTAssertEqual(place(high(874, .bottom)).minY, 14)
+        XCTAssertEqual(place(VStack(spacing: 0) { high(100); Spacer(minLength: 0) }).minY, 0)
+        XCTAssertEqual(place(VStack(spacing: 0) { Spacer(minLength: 0); high(100) }).minY, 740)
+        let wide = place(Color.red.aspectRatio(0.5, contentMode: .fit).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { at = $0 }.ignoresSafeArea())
+        XCTAssertEqual(wide, CGRect(x: 6.5, y: 0, width: 402, height: 804))
+    }
+    /// A view that leaves its window stays as it was, and the app hears nothing of it. In another window it has the edges of that one.
+    func testAViewOutOfAWindowKeepsItsRoom() {
+        var said: [CGRect] = []
+        let c = UIHostingController(rootView: Color.red.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { said.append($0) })
+        window.rootViewController = c
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let whole = CGRect(x: 0, y: 62, width: 402, height: 778)
+        XCTAssertEqual(said, [whole])
+        window.rootViewController = UIViewController()
+        window.layoutIfNeeded()
+        c.view.setNeedsLayout()
+        c.view.layoutIfNeeded()
+        XCTAssertEqual(said, [whole])
+        // Back where it was there is nothing new.
+        window.rootViewController = c
+        window.layoutIfNeeded()
+        XCTAssertEqual(said, [whole])
+        // Another one that doesn't reach the bottom of the screen has only the edge at the top.
+        window.rootViewController = UIViewController()
+        let low = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 500))
+        low.windowScene = window.windowScene
+        low.rootViewController = c
+        low.isHidden = false
+        low.layoutIfNeeded()
+        XCTAssertEqual(said.last, CGRect(x: 0, y: 62, width: 402, height: 500 - low.safeAreaInsets.top - low.safeAreaInsets.bottom))
+        XCTAssertEqual(said.count, 2)
+        low.isHidden = true
     }
     /// The row of tabs is as dark as the tab that shows says, and then its tab has no tint.
     func testATabSaysHowDarkItsRowIs() {

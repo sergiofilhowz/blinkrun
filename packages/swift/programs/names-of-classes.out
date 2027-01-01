@@ -1,0 +1,7 @@
+true false true false
+true true false false
+2
+true false
+["red", "blue"]
+false true
+exit 0

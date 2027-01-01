@@ -1,67 +1,123 @@
 import CoreGraphics
 
-// Constraints between the edges of views. What is solved is what one pass can: an edge that follows one already known (of the
-// view above, of a guide, of a view beside it), a length, a middle. A view that this doesn't place says so.
+// Constraints between the edges of views, and who keeps them. `Ties` works out what they come to.
 
 @_foreign public nonisolated enum NSLayoutAttribute: Int, Sendable {
     case notAnAttribute, left, right, top, bottom, leading, trailing, width, height, centerX, centerY, lastBaseline, firstBaseline, leftMargin, rightMargin, topMargin, bottomMargin, leadingMargin, trailingMargin, centerXWithinMargins, centerYWithinMargins
 }
 @MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject {
-    let item: NSObject, what: NSLayoutAttribute
+    let what: NSLayoutAttribute
+    public private(set) weak var item: AnyObject?
     init(_ i: NSObject, _ w: NSLayoutAttribute) { (item, what) = (i, w) }
-    private func bind(_ r: NSLayoutConstraint.Relation, _ o: NSLayoutAnchor?, _ c: CGFloat, _ m: CGFloat = 1) -> NSLayoutConstraint { NSLayoutConstraint(self.item, what, r, o?.item, o?.what ?? .notAnAttribute, m, c) }
+    fileprivate func bind(_ r: NSLayoutConstraint.Relation, _ o: NSLayoutAnchor?, _ c: CGFloat, _ m: CGFloat = 1) -> NSLayoutConstraint { NSLayoutConstraint(item, what, r, o?.item, o?.what ?? .notAnAttribute, o == nil ? 0 : m, c) }
     public func constraint(equalTo a: NSLayoutAnchor<AnchorType>, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.equal, a, c) }
     public func constraint(greaterThanOrEqualTo a: NSLayoutAnchor<AnchorType>, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, c) }
     public func constraint(lessThanOrEqualTo a: NSLayoutAnchor<AnchorType>, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, c) }
-    fileprivate func of(_ r: NSLayoutConstraint.Relation, _ o: NSLayoutAnchor?, _ c: CGFloat, _ m: CGFloat) -> NSLayoutConstraint { bind(r, o, c, m) }
+    /// What the system leaves between two views.
+    fileprivate static var space: CGFloat { 8 }
 }
-@MainActor @preconcurrency public final class NSLayoutXAxisAnchor: NSLayoutAnchor<NSLayoutXAxisAnchor> {}
-@MainActor @preconcurrency public final class NSLayoutYAxisAnchor: NSLayoutAnchor<NSLayoutYAxisAnchor> {}
+@MainActor @preconcurrency public final class NSLayoutXAxisAnchor: NSLayoutAnchor<NSLayoutXAxisAnchor> {
+    public func constraint(equalToSystemSpacingAfter a: NSLayoutXAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.equal, a, Self.space * m) }
+    public func constraint(greaterThanOrEqualToSystemSpacingAfter a: NSLayoutXAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, Self.space * m) }
+    public func constraint(lessThanOrEqualToSystemSpacingAfter a: NSLayoutXAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, Self.space * m) }
+}
+@MainActor @preconcurrency public final class NSLayoutYAxisAnchor: NSLayoutAnchor<NSLayoutYAxisAnchor> {
+    public func constraint(equalToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.equal, a, Self.space * m) }
+    public func constraint(greaterThanOrEqualToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, Self.space * m) }
+    public func constraint(lessThanOrEqualToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, Self.space * m) }
+}
 @MainActor @preconcurrency public final class NSLayoutDimension: NSLayoutAnchor<NSLayoutDimension> {
-    public func constraint(equalToConstant c: CGFloat) -> NSLayoutConstraint { of(.equal, nil, c, 0) }
-    public func constraint(greaterThanOrEqualToConstant c: CGFloat) -> NSLayoutConstraint { of(.greaterThanOrEqual, nil, c, 0) }
-    public func constraint(lessThanOrEqualToConstant c: CGFloat) -> NSLayoutConstraint { of(.lessThanOrEqual, nil, c, 0) }
-    public func constraint(equalTo a: NSLayoutDimension, multiplier m: CGFloat, constant c: CGFloat = 0) -> NSLayoutConstraint { of(.equal, a, c, m) }
-    public func constraint(lessThanOrEqualTo a: NSLayoutDimension, multiplier m: CGFloat, constant c: CGFloat = 0) -> NSLayoutConstraint { of(.lessThanOrEqual, a, c, m) }
+    public func constraint(equalToConstant c: CGFloat) -> NSLayoutConstraint { bind(.equal, nil, c) }
+    public func constraint(greaterThanOrEqualToConstant c: CGFloat) -> NSLayoutConstraint { bind(.greaterThanOrEqual, nil, c) }
+    public func constraint(lessThanOrEqualToConstant c: CGFloat) -> NSLayoutConstraint { bind(.lessThanOrEqual, nil, c) }
+    public func constraint(equalTo a: NSLayoutDimension, multiplier m: CGFloat, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.equal, a, c, m) }
+    public func constraint(greaterThanOrEqualTo a: NSLayoutDimension, multiplier m: CGFloat, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, c, m) }
+    public func constraint(lessThanOrEqualTo a: NSLayoutDimension, multiplier m: CGFloat, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, c, m) }
 }
 @MainActor @preconcurrency open class NSLayoutConstraint: NSObject {
     public typealias Axis = NSLayoutAxis
     public typealias Attribute = NSLayoutAttribute
     @_foreign("NSLayoutRelation") public nonisolated enum Relation: Int, Sendable { case lessThanOrEqual = -1, equal, greaterThanOrEqual }
     public let firstAttribute: Attribute, secondAttribute: Attribute, relation: Relation, multiplier: CGFloat
-    public private(set) weak var firstItem: AnyObject?, secondItem: AnyObject?
-    open var constant: CGFloat { didSet { if constant != oldValue { owner?.superview?.setNeedsLayout() } } }
-    open var priority = UILayoutPriority.required, identifier: String?
-    init(_ a: NSObject, _ of: Attribute, _ r: Relation, _ b: NSObject?, _ to: Attribute, _ m: CGFloat, _ c: CGFloat) { (firstItem, firstAttribute, relation, secondItem, secondAttribute, multiplier, constant) = (a, of, r, b, to, m, c) }
-    public convenience init(item a: Any, attribute: Attribute, relatedBy: Relation, toItem b: Any?, attribute to: Attribute, multiplier: CGFloat, constant: CGFloat) { self.init(a as! NSObject, attribute, relatedBy, b as? NSObject, to, multiplier, constant) }
-    var owner: UIView? { firstItem as? UIView ?? (firstItem as? UILayoutGuide)?.owningView }
+    public private(set) weak var firstItem: AnyObject?
+    public private(set) weak var secondItem: AnyObject?
+    open var constant: CGFloat { didSet { if constant != oldValue { holder?.tiesChanged() } } }
+    open var priority = UILayoutPriority.required { didSet { if priority != oldValue { holder?.tiesChanged() } } }
+    open var identifier: String?
+    /// The view that keeps it: the nearest that both ends are in, or are.
+    private weak var holder: UIView?
+    init(_ a: AnyObject?, _ of: Attribute, _ r: Relation, _ b: AnyObject?, _ to: Attribute, _ m: CGFloat, _ c: CGFloat) { (firstItem, firstAttribute, relation, secondItem, secondAttribute, multiplier, constant) = (a, of, r, b, to, m, c) }
+    public convenience init(item a: Any, attribute: Attribute, relatedBy: Relation, toItem b: Any?, attribute to: Attribute, multiplier: CGFloat, constant: CGFloat) { self.init(a as AnyObject, attribute, relatedBy, b as AnyObject?, b == nil ? .notAnAttribute : to, b == nil ? 0 : multiplier, constant) }
+    static func view(_ i: AnyObject?) -> UIView? { i as? UIView ?? (i as? UILayoutGuide)?.owningView }
     open var isActive = false {
         didSet {
-            guard isActive != oldValue, let owner else { return }
-            if isActive { owner.held.append(self) } else { owner.held.removeAll { $0 === self } }
-            owner.superview?.setNeedsLayout()
+            guard isActive != oldValue else { return }
+            guard isActive else { holder?.drop(self); holder = nil; return }
+            guard let a = Self.view(firstItem) else { isActive = false; return }
+            let b = Self.view(secondItem)
+            guard let both = b == nil || b === a ? a : sequence(first: a, next: \.superview).first(where: { b!.isDescendant(of: $0) }) else {
+                fatalError("Unable to activate constraint with anchors \(a) and \(b!) because they have no common ancestor.  Does the constraint or its anchors reference items in different view hierarchies?  That's illegal.")
+            }
+            holder = both
+            both.keep(self)
         }
     }
     public class func activate(_ c: [NSLayoutConstraint]) { for one in c { one.isActive = true } }
     public class func deactivate(_ c: [NSLayoutConstraint]) { for one in c { one.isActive = false } }
+    public class func constraints(withVisualFormat: String, options: FormatOptions = [], metrics: [String: Any]?, views: [String: Any]) -> [NSLayoutConstraint] { unready("constraints in the visual format") }
+    @_foreign public nonisolated struct FormatOptions: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let alignAllLeft = Self(rawValue: 2), alignAllRight = Self(rawValue: 4), alignAllTop = Self(rawValue: 8), alignAllBottom = Self(rawValue: 16), alignAllLeading = Self(rawValue: 32), alignAllTrailing = Self(rawValue: 64), alignAllCenterX = Self(rawValue: 512), alignAllCenterY = Self(rawValue: 1024), alignAllLastBaseline = Self(rawValue: 2048), alignAllFirstBaseline = Self(rawValue: 4096)
+        public static let directionLeadingToTrailing = Self([]), directionLeftToRight = Self(rawValue: 1 << 16), directionRightToLeft = Self(rawValue: 2 << 16)
+    }
 }
-@MainActor @preconcurrency public final class UILayoutGuide: NSObject {
+@MainActor @preconcurrency open class UILayoutGuide: NSObject {
     public internal(set) weak var owningView: UIView?
-    var frame: (UIView) -> CGRect = { $0.bounds }
-    public var identifier = ""
-    public override init() { super.init() }
-    init(_ v: UIView, _ f: @escaping (UIView) -> CGRect) { (owningView, frame) = (v, f) }
-    public var layoutFrame: CGRect { owningView.map(frame) ?? .zero }
-    public var leadingAnchor: NSLayoutXAxisAnchor { .init(self, .leading) }
-    public var trailingAnchor: NSLayoutXAxisAnchor { .init(self, .trailing) }
-    public var leftAnchor: NSLayoutXAxisAnchor { .init(self, .left) }
-    public var rightAnchor: NSLayoutXAxisAnchor { .init(self, .right) }
-    public var topAnchor: NSLayoutYAxisAnchor { .init(self, .top) }
-    public var bottomAnchor: NSLayoutYAxisAnchor { .init(self, .bottom) }
-    public var centerXAnchor: NSLayoutXAxisAnchor { .init(self, .centerX) }
-    public var centerYAnchor: NSLayoutYAxisAnchor { .init(self, .centerY) }
-    public var widthAnchor: NSLayoutDimension { .init(self, .width) }
-    public var heightAnchor: NSLayoutDimension { .init(self, .height) }
+    /// What the system says of its own; where the constraints put one of an app.
+    let edges: ((UIView) -> UIEdgeInsets)?, scrolls: Scrolls?
+    var place = CGRect.zero
+    /// The two of a scroll view: what it shows in, and all that it shows.
+    enum Scrolls { case frame, content }
+    open var identifier = ""
+    public override init() { (edges, scrolls) = (nil, nil); super.init() }
+    init(_ v: UIView, _ s: Scrolls? = nil, _ f: @escaping (UIView) -> UIEdgeInsets) { (owningView, edges, scrolls) = (v, f, s) }
+    open var layoutFrame: CGRect {
+        guard let v = owningView else { return .zero }
+        if scrolls == .content { return CGRect(origin: .zero, size: (v as! UIScrollView).contentSize) }
+        return edges.map { v.bounds.inset(by: $0(v)) } ?? place
+    }
+    open var leadingAnchor: NSLayoutXAxisAnchor { .init(self, .leading) }
+    open var trailingAnchor: NSLayoutXAxisAnchor { .init(self, .trailing) }
+    open var leftAnchor: NSLayoutXAxisAnchor { .init(self, .left) }
+    open var rightAnchor: NSLayoutXAxisAnchor { .init(self, .right) }
+    open var topAnchor: NSLayoutYAxisAnchor { .init(self, .top) }
+    open var bottomAnchor: NSLayoutYAxisAnchor { .init(self, .bottom) }
+    open var centerXAnchor: NSLayoutXAxisAnchor { .init(self, .centerX) }
+    open var centerYAnchor: NSLayoutYAxisAnchor { .init(self, .centerY) }
+    open var widthAnchor: NSLayoutDimension { .init(self, .width) }
+    open var heightAnchor: NSLayoutDimension { .init(self, .height) }
+}
+
+/// What a view has to do with constraints. One that has nothing to do with them has none of it.
+@MainActor final class Tied {
+    var held: [NSLayoutConstraint] = [], guides: [UILayoutGuide] = []
+    /// The system's guides, by what they are
+    var own: [(name: String, guide: UILayoutGuide)] = []
+    /// How many constraints have one end in it and the other outside of it
+    var crossed = 0
+    /// How many that are kept further up end at it
+    var ends = 0
+    /// What is free at its edges, where somebody said so: by sides, or by the way it reads.
+    var margins: UIEdgeInsets?, ways: NSDirectionalEdgeInsets?
+    var hugs: [UILayoutPriority?] = [nil, nil], resists: [UILayoutPriority?] = [nil, nil]
+    /// For the views in it: what was worked out, whether that is so no longer, and those that are to go to another place.
+    var ties: Ties?, isOld = false, waiting: [UIView] = []
+    /// Where constraints want it, until the view it is in is laid out.
+    var place: CGRect?
+    /// Who counted it last, and as which.
+    weak var counted: Ties?
+    var number = 0
 }
 extension UIView {
     public var leadingAnchor: NSLayoutXAxisAnchor { .init(self, .leading) }
@@ -74,89 +130,65 @@ extension UIView {
     public var centerYAnchor: NSLayoutYAxisAnchor { .init(self, .centerY) }
     public var widthAnchor: NSLayoutDimension { .init(self, .width) }
     public var heightAnchor: NSLayoutDimension { .init(self, .height) }
+    public var firstBaselineAnchor: NSLayoutYAxisAnchor { .init(self, .firstBaseline) }
+    public var lastBaselineAnchor: NSLayoutYAxisAnchor { .init(self, .lastBaseline) }
+
+    func guide(_ name: String, _ s: UILayoutGuide.Scrolls? = nil, _ f: @escaping (UIView) -> UIEdgeInsets = { _ in .zero }) -> UILayoutGuide {
+        let t = needTied()
+        if let g = t.own.first(where: { $0.name == name })?.guide { return g }
+        let g = UILayoutGuide(self, s, f)
+        g.identifier = name
+        t.own.append((name, g))
+        return g
+    }
     /// What the keyboard covers, or the end of what is safe when there is none.
     public var keyboardLayoutGuide: UILayoutGuide {
-        UILayoutGuide(self) { v in
+        guide("UIViewKeyboardLayoutGuide") { v in
             var y = v.bounds.maxY - v.safeAreaInsets.bottom
             if let w = v.window { y = min(y, v.convert(CGPoint(x: 0, y: Keyboard.top(in: w)), from: w).y) }
-            return CGRect(x: v.bounds.minX, y: y, width: v.bounds.width, height: max(0, v.bounds.maxY - y))
+            return UIEdgeInsets(top: y - v.bounds.minY, left: 0, bottom: min(0, v.bounds.maxY - y), right: 0)
         }
     }
-    public var safeAreaLayoutGuide: UILayoutGuide { UILayoutGuide(self) { $0.bounds.inset(by: $0.safeAreaInsets) } }
-    public var layoutMarginsGuide: UILayoutGuide { UILayoutGuide(self) { $0.bounds.inset(by: $0.layoutMargins) } }
-    public var readableContentGuide: UILayoutGuide { layoutMarginsGuide }
-    public var constraints: [NSLayoutConstraint] { held }
+    public var safeAreaLayoutGuide: UILayoutGuide { guide("UIViewSafeAreaLayoutGuide") { $0.safeAreaInsets } }
+    public var layoutMarginsGuide: UILayoutGuide { guide("UIViewLayoutMarginsGuide") { $0.layoutMargins } }
+    public var readableContentGuide: UILayoutGuide { guide("UIViewReadableContentGuide") { $0.layoutMargins } }
+    public var layoutGuides: [UILayoutGuide] { tied?.guides ?? [] }
+    public func addLayoutGuide(_ g: UILayoutGuide) { g.owningView?.removeLayoutGuide(g); needTied().guides.append(g); g.owningView = self; tiesChanged() }
+    public func removeLayoutGuide(_ g: UILayoutGuide) { tied?.guides.removeAll { $0 === g }; letGo { $0 === g }; if g.owningView === self { g.owningView = nil }; tiesChanged() }
+
+    public var constraints: [NSLayoutConstraint] { tied?.held ?? [] }
     public func addConstraint(_ c: NSLayoutConstraint) { c.isActive = true }
     public func addConstraints(_ c: [NSLayoutConstraint]) { NSLayoutConstraint.activate(c) }
+    public func removeConstraint(_ c: NSLayoutConstraint) { c.isActive = false }
+    public func removeConstraints(_ c: [NSLayoutConstraint]) { NSLayoutConstraint.deactivate(c) }
+    /// More than one place would do for it. Nobody is told here which.
+    public var hasAmbiguousLayout: Bool { translatesAutoresizingMaskIntoConstraints ? false : ground.solved()?.isOpen(self) ?? false }
+    public func exerciseAmbiguityInLayout() {}
+    public func constraintsAffectingLayout(for axis: NSLayoutConstraint.Axis) -> [NSLayoutConstraint] { sequence(first: self, next: \.superview).flatMap(\.constraints).filter { c in (c.firstItem === self || c.secondItem === self) && Side(c.firstAttribute).axis == axis.rawValue } }
 
-    /// Places the views in this one that go by constraints. Those that wait for another go after it.
-    func placeByConstraints(loose: Set<NSLayoutAttribute> = []) {
-        var waiting = subviews.filter { !$0.translatesAutoresizingMaskIntoConstraints }
-        guard !waiting.isEmpty else { return }
-        while !waiting.isEmpty {
-            // One that is tied to another that waits, too, goes by what it says of its own size when nobody can go before it.
-            var left = waiting.filter { one in !one.place(in: self, waiting: waiting, loose: loose, sure: true) }
-            if left.count == waiting.count, let i = left.firstIndex(where: { $0.place(in: self, waiting: waiting, loose: loose, sure: false) }) { left.remove(at: i) }
-            if left.count == waiting.count { unready("placing \(type(of: left[0])) by its constraints") as Void }
-            waiting = left
+    func needTied() -> Tied { if let tied { return tied }; let t = Tied(); tied = t; return t }
+    /// The view from which the places of those in this one are worked out: the nearest that has its own frame by itself and nothing in it tied to what is outside.
+    var ground: UIView { var v = self; while let up = v.superview, !v.translatesAutoresizingMaskIntoConstraints || v.tied?.crossed ?? 0 > 0 { v = up }; return v }
+    /// Something that the places of the views in this one come from is another.
+    func tiesChanged() { let g = ground; g.needTied().isOld = true; g.setNeedsLayout(); g.grew() }
+
+    fileprivate func cross(_ c: NSLayoutConstraint, _ n: Int) {
+        for (one, isGuide) in [(NSLayoutConstraint.view(c.firstItem), c.firstItem is UILayoutGuide), (NSLayoutConstraint.view(c.secondItem), c.secondItem is UILayoutGuide)] {
+            if let one, one !== self { one.needTied().ends += n }
+            // A guide of a view's own is as good as its edges, but one that an app added lies in it.
+            var v = isGuide && one?.tied?.guides.contains { $0 === c.firstItem || $0 === c.secondItem } == true ? one : one === self ? self : one?.superview
+            while let up = v, up !== self { up.needTied().crossed += n; v = up.superview }
         }
     }
-    /// The smallest it can be around the views in it that go by constraints: each tells how far the edges it is tied to are from
-    /// where it ends when it begins at the other one.
-    func tightened(_ size: CGSize, _ wide: Bool, _ tall: Bool) -> CGSize {
-        let was = bounds.size
-        defer { bounds.size = was; setNeedsLayout() }
-        var out = CGSize(width: wide ? size.width : 0, height: tall ? size.height : 0)
-        // Twice: how tall a text is depends on how wide it may be.
-        for across in [true, false] where !(across ? wide : tall) {
-            bounds.size = CGSize(width: across ? 10_000 : out.width, height: 10_000)
-            placeByConstraints(loose: across ? [.trailing, .right] : [.bottom])
-            var most: CGFloat = 0
-            for v in subviews where !v.translatesAutoresizingMaskIntoConstraints {
-                for c in v.held + held where c.relation != .lessThanOrEqual || c.secondItem === self {
-                    let (mine, its, k) = c.firstItem === v ? (c.firstAttribute, c.secondAttribute, -c.constant) : (c.secondAttribute, c.firstAttribute, c.constant)
-                    let guide = (c.firstItem === v ? c.secondItem : c.firstItem) as? UILayoutGuide
-                    guard c.firstItem === v && c.secondItem === self || c.secondItem === v && c.firstItem === self || guide?.owningView === self, mine == its else { continue }
-                    let end: Set<NSLayoutAttribute> = across ? [.trailing, .right] : [.bottom]
-                    let more = guide.map { g in across ? bounds.maxX - g.layoutFrame.maxX : bounds.maxY - g.layoutFrame.maxY } ?? 0
-                    if end.contains(mine) { most = max(most, (across ? v.frame.maxX : v.frame.maxY) + k + more) }
-                }
-            }
-            if across { out.width = most.rounded(.up) } else { out.height = most }
-        }
-        return out
-    }
-    private func place(in above: UIView, waiting: [UIView], loose: Set<NSLayoutAttribute>, sure: Bool) -> Bool {
-        var known: [NSLayoutAttribute: CGFloat] = [:], blocked = false
-        let rtl = above.effectiveUserInterfaceLayoutDirection == .rightToLeft
-        func side(_ a: NSLayoutAttribute) -> NSLayoutAttribute { a == .leading ? rtl ? .right : .left : a == .trailing ? rtl ? .left : .right : a }
-        func value(_ a: NSLayoutAttribute, _ r: CGRect) -> CGFloat { switch side(a) { case .left: r.minX; case .right: r.maxX; case .top: r.minY; case .bottom: r.maxY; case .width: r.width; case .height: r.height; case .centerX: r.midX; default: r.midY } }
-        // Written on this view, or on the one beside or above and about this one.
-        let own = held.map { ($0, false) } + ([above] + above.subviews).flatMap(\.held).filter { $0.secondItem === self && $0.firstItem !== self }.map { ($0, true) }
-        for (c, turned) in own.sorted(by: { $0.0.priority.rawValue > $1.0.priority.rawValue }) where c.relation == .equal {
-            let (mine, its, to) = turned ? (c.secondAttribute, c.firstAttribute, c.firstItem) : (c.firstAttribute, c.secondAttribute, c.secondItem)
-            guard known[side(mine)] == nil else { continue }
-            if loose.contains(mine), to === above || (to as? UILayoutGuide)?.owningView === above { continue }
-            var at: CGFloat = 0
-            if let to {
-                if to === self { continue }
-                let sizes = its == .width || its == .height
-                if to === above { at = value(its, above.bounds) } else if let g = to as? UILayoutGuide, let v = g.owningView { if waiting.contains(v) { blocked = true; continue }; at = value(its, sizes ? g.layoutFrame : above.convert(g.layoutFrame, from: v)) }
-                else if let v = to as? UIView { if waiting.contains(v) { blocked = true; continue }; at = value(its, sizes ? v.bounds : above.convert(v.bounds, from: v)) }
-            }
-            known[side(mine)] = turned ? (at - c.constant) / (c.multiplier == 0 ? 1 : c.multiplier) : at * c.multiplier + c.constant
-        }
-        let natural = intrinsicContentSize
-        func line(_ a: NSLayoutAttribute, _ b: NSLayoutAttribute, _ mid: NSLayoutAttribute, _ size: NSLayoutAttribute, _ own: CGFloat) -> (CGFloat, CGFloat)? {
-            if let x = known[a], let y = known[b] { return (x, max(0, y - x)) }
-            guard let n = known[size] ?? (own >= 0 && !(sure && blocked) ? own : nil) else { return nil }
-            if let x = known[a] { return (x, n) }
-            if let y = known[b] { return (y - n, n) }
-            return known[mid].map { ($0 - n / 2, n) }
-        }
-        guard let x = line(.left, .right, .centerX, .width, natural.width), let y = line(.top, .bottom, .centerY, .height, natural.height) else { return false }
-        frame = CGRect(x: x.0, y: y.0, width: x.1, height: y.1)
-        return true
+    fileprivate func keep(_ c: NSLayoutConstraint) { needTied().held.append(c); cross(c, 1); tiesChanged() }
+    fileprivate func drop(_ c: NSLayoutConstraint) { tied?.held.removeAll { $0 === c }; tiesChanged(); cross(c, -1) }
+    /// Ends the constraints with something that isn't here any more.
+    fileprivate func letGo(_ gone: (AnyObject) -> Bool) { for c in sequence(first: self, next: \.superview).flatMap(\.constraints) where c.firstItem.map(gone) == true || c.secondItem.map(gone) == true { c.isActive = false } }
+    /// It goes out of the view it is in: what ties it, or something in it, to what stays is over.
+    func untie() {
+        guard let up = superview, tied != nil || !translatesAutoresizingMaskIntoConstraints else { return }
+        up.letGo { one in NSLayoutConstraint.view(one)?.isDescendant(of: self) == true }
+        if !translatesAutoresizingMaskIntoConstraints { up.tiesChanged() }
     }
 }
 

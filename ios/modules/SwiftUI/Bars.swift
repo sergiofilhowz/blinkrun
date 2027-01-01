@@ -633,10 +633,11 @@ final class KeysRow: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { seen { row?.write(Pen(list: list, scale: scale)) } }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = row?.under(p, self, event); return v === self && row?.cell(at: p) == nil ? nil : v }
     override var accessibilityElements: [Any]? { get { row?.spoken() } set {} }
-    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
-    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
-    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
-    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
+    override var isMultipleTouchEnabled: Bool { get { true } set {} }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { if let row { host?.finger(t, self, row) } }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { if let row { host?.finger(t, self, row) } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { if let row { host?.finger(t, self, row) } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { if let row { host?.finger(t, self, row) } }
 }
 extension Box {
     /// A button, or one with something around it.

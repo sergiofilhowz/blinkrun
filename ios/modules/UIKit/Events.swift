@@ -57,8 +57,10 @@ import CoreGraphics
 @MainActor @preconcurrency open class UITouch: NSObject {
     @_foreign public enum Phase: Int, Sendable { case began, moved, stationary, ended, cancelled, regionEntered, regionMoved, regionExited }
     @_foreign("UITouchType") public enum TouchType: Int, Sendable { case direct, indirect, pencil, indirectPointer }
-    var now = CGPoint.zero, before = CGPoint.zero, step = Phase.began, kind = TouchType.direct, taps = 1, time = ProcessInfo.processInfo.systemUptime
+    var now = CGPoint.zero, before = CGPoint.zero, step = Phase.began, kind = TouchType.direct, taps = 1, time = ProcessInfo.processInfo.systemUptime, order = 0
     public internal(set) weak var on: UIView?
+    /// The one that landed first is first.
+    @_spi(Modules) public var _order: Int { order }
     var hears: [UIGestureRecognizer] = []
     @MainActor public override init() { super.init() }
     open var phase: Phase { step }

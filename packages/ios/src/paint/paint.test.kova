@@ -53,7 +53,7 @@ fn (m: mut Maker)->red_box(x: f32, y: f32, width: f32, height: f32) {
 }
 
 fn (m: Maker).problem(io: std::Io) ListError {
-    var easel: Easel!std::IoError = Easel.open([], io)
+    var easel: Easel!std::IoError = Easel.open([], "", io)
     if easel.error != null {
         panic("no easel")
     }
@@ -65,7 +65,7 @@ fn (m: Maker).problem(io: std::Io) ListError {
 }
 
 fn (m: Maker).painted(io: std::Io) gfx::Surface {
-    var easel: Easel!std::IoError = Easel.open([], io)
+    var easel: Easel!std::IoError = Easel.open([], "", io)
     if easel.error != null {
         panic("no easel")
     }
@@ -271,7 +271,7 @@ test "a flat list can be painted a few rows at a time" (sim: testing::World) {
     m->op(2, [])
     testing::expect(is_flat(m.bytes))
     let all: gfx::Surface = m.painted(sim.io())
-    var easel: Easel!std::IoError = Easel.open([], sim.io())
+    var easel: Easel!std::IoError = Easel.open([], "", sim.io())
     if easel.error != null {
         panic("no easel")
     }
@@ -313,7 +313,7 @@ test "glass is made in bands that nobody sees" (sim: testing::World) {
 }
 
 test "a picture stays under its number until it is forgotten" (sim: testing::World) {
-    var easel: Easel!std::IoError = Easel.open([], sim.io())
+    var easel: Easel!std::IoError = Easel.open([], "", sim.io())
     if easel.error != null {
         panic("no easel")
     }
@@ -343,7 +343,7 @@ test "a picture stays under its number until it is forgotten" (sim: testing::Wor
 }
 
 test "words that go to the left say so, and what stands in their brackets" (sim: testing::World) {
-    var easel: Easel!std::IoError = Easel.open([], sim.io())
+    var easel: Easel!std::IoError = Easel.open([], "", sim.io())
     if easel.error != null {
         panic("no easel")
     }

@@ -45,7 +45,7 @@ import CoreGraphics
     private func dress() {
         guard let titleLabel, let imageView else { return }
         let system = buttonType != .custom, own = colors[state] ?? (isEnabled || !system ? colors[.normal] : nil)
-        if let a = attributedTitle(for: state) { titleLabel.attributedText = a } else if titleLabel.text != currentTitle || titleLabel.attributedText != nil { titleLabel.attributedText = nil; titleLabel.text = currentTitle }
+        if let a = attributedTitle(for: state) { titleLabel.attributedText = a } else { titleLabel.text = currentTitle }
         let usual: UIColor = system ? (isEnabled ? tintColor : .tertiaryLabel) : .white
         titleLabel.textColor = own ?? usual
         titleLabel.alpha = isHighlighted && system ? 0.2 : 1
@@ -56,7 +56,7 @@ import CoreGraphics
         imageView.alpha = isHighlighted && system ? 0.2 : 1
         imageView.contentMode = .center
         func put(_ v: UIView, _ shown: Bool) { if shown, v.superview == nil { v.isUserInteractionEnabled = false; addSubview(v) } else if !shown, v.superview != nil { v.removeFromSuperview() } }
-        put(titleLabel, !(titleLabel.text ?? titleLabel.attributedText?.string ?? "").isEmpty)
+        put(titleLabel, !(titleLabel.text ?? "").isEmpty)
         put(imageView, imageView.image != nil)
     }
     private func parts() -> (image: CGSize, title: CGSize) { dress(); return (imageView?.superview == nil ? .zero : imageView!.image!.size, titleLabel?.superview == nil ? .zero : titleLabel!.intrinsicContentSize) }
@@ -74,6 +74,7 @@ import CoreGraphics
         return CGSize(width: max(t.width > 0 ? 30 : 0, i.width + t.width) + e.left + e.right, height: high + e.top + e.bottom)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
+    override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { titleLabel!.font.middle(traitCollection.displayScale) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { if let i = grounds[state] ?? grounds[.normal] { seen { i.write(into: list, in: bounds) } } }
 }
 @MainActor @preconcurrency open class UIRefreshControl: UIControl {
@@ -127,6 +128,8 @@ import CoreGraphics
     func place(in v: UIScrollView, top: CGFloat) { let r = CGRect(x: v.bounds.minX, y: v.bounds.minY + top, width: v.bounds.width, height: Self.room); if frame != r { frame = r } }
 }
 @MainActor @preconcurrency open class UISwitch: UIControl {
+    public override init(frame: CGRect) { super.init(frame: CGRect(origin: frame.origin, size: Looks.switchSize)) }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
     open var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }
     private var swing: Swing?
     open var onTintColor: UIColor? { didSet { setNeedsDisplay() } }
@@ -135,6 +138,8 @@ import CoreGraphics
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, isOn ? "1" : "0", [.button, .toggleButton]) }
     /// It is always as large as it is.
     open override var intrinsicContentSize: CGSize { CGSize(width: 61, height: 28) }
+    open override var alignmentRectInsets: UIEdgeInsets { UIEdgeInsets(top: 0, left: 0, bottom: 0, right: Looks.switchSize.width - 61) }
+    override var usualHug: UILayoutPriority { .defaultHigh }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { Looks.switchSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft

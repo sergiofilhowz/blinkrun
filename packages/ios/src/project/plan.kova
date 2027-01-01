@@ -21,6 +21,8 @@ pub struct Plan {
     pub packages: List<Package>,
     // The products of packages that are used
     pub products: List<String>,
+    // The project is a package itself, the first of `packages`: all of its targets are taken.
+    is_package: bool,
 }
 
 fn Plan.new() Plan {
@@ -34,6 +36,7 @@ fn Plan.new() Plan {
         left: List<String>.new(),
         packages: List<Package>.new(),
         products: List<String>.new(),
+        is_package: false,
     }
 }
 
@@ -212,7 +215,7 @@ pub fn info_xml(info: Map<String, plist::Value>) String {
     return plist::Value.Dict{ members: info.clone() }.xml()
 }
 
-// The project in a folder, or the one that is named: a `.xcodeproj`.
+// The project in a folder, or the one that is named: a `.xcodeproj`. Without one, a package.
 pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan!ProjectError {
     let here: String!std::IoError = fs::cwd(io)
     if here.error != null {
@@ -234,5 +237,11 @@ pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan
     if found.len() > 1 {
         return wrong("${whole} has several projects: name one of them")
     }
-    return wrong("${whole} has no .xcodeproj")
+    if manifest_in(whole, io) != null {
+        if wanted != "" {
+            return wrong("${whole} is a package: it has no app that --target could name")
+        }
+        return try read_package(whole, io)
+    }
+    return wrong("${whole} has no .xcodeproj and no Package.swift")
 }

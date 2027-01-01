@@ -20,6 +20,18 @@ import CoreGraphics
     open func loadView() { made = UIView(frame: UIScreen.main.bounds) }
     open func loadViewIfNeeded() { _ = view }
     open func viewDidLoad() {}
+    /// Whether what it shows is edited
+    open var isEditing = false
+    open func setEditing(_ e: Bool, animated: Bool) { isEditing = e; if let b = edits { (b.title, b.style) = (e ? "Done" : "Edit", e ? .done : .plain) } }
+    private var edits: UIBarButtonItem?
+    /// The button that says "Edit", and "Done" while it is
+    open var editButtonItem: UIBarButtonItem {
+        if let edits { return edits }
+        let b = UIBarButtonItem(title: isEditing ? "Done" : "Edit", style: isEditing ? .done : .plain, target: nil, action: nil)
+        b.primaryAction = UIAction(title: b.title ?? "") { [weak self] _ in self.map { $0.setEditing(!$0.isEditing, animated: true) } }
+        edits = b
+        return b
+    }
     open func viewWillAppear(_ animated: Bool) {}
     open func viewIsAppearing(_ animated: Bool) {}
     open func viewDidAppear(_ animated: Bool) {}
@@ -29,7 +41,10 @@ import CoreGraphics
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
     open func viewWillTransition(to: CGSize, with: any UIViewControllerTransitionCoordinator) {}
-    open func updateViewConstraints() {}
+    open func updateViewConstraints() { view.updateConstraints() }
+    /// What its view keeps free at the sides at least, unless it says that it doesn't want that.
+    open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let w = viewIfLoaded?.bounds.width ?? 0, n: CGFloat = w >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
+    open var viewRespectsSystemMinimumLayoutMargins = true { didSet { viewIfLoaded?.layoutMarginsDidChange() } }
     open func didReceiveMemoryWarning() {}
     private var seen = false
     /// `lasts`: how long it takes to get there.

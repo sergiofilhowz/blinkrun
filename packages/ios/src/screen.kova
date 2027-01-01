@@ -18,6 +18,8 @@ import swiftc::run
 // are in a px (a byte each), what alpha is to the colours (0 they are multiplied by it, 1 it says
 // nothing, 2 they aren't multiplied), an address. An address has eight bytes.
 struct Screen implements run::Host {
+    // The file of the system's own font, for who has it
+    font: String,
     // Made when something is first painted
     easel: ?paint::Easel,
     // Where somebody looks at the screen, if anybody can
@@ -25,6 +27,9 @@ struct Screen implements run::Host {
     // A picture of the whole screen that nobody needs, for the next one
     spare: ?gfx::Surface,
 }
+
+// Before its file, where an app is told of everything else around it
+const SYSTEM_FONT: String = "BLINKRUN_IOS_FONT="
 
 // The page that shows the screen
 struct Page {
@@ -35,14 +40,22 @@ struct Page {
     owed: bool,
 }
 
-fn Screen.new() Screen {
-    return Screen{ easel: null, page: null, spare: null }
+// For an app with these variables.
+fn Screen.new(environment: []String) Screen {
+    var font = ""
+    for one in environment {
+        if one.starts_with(SYSTEM_FONT) {
+            font = one.trim_prefix(SYSTEM_FONT).clone()
+        }
+    }
+    return Screen{ font: own font, easel: null, page: null, spare: null }
 }
 
 fn (s: mut Screen)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io) List<u8> {
     if s.easel == null {
         let easel: paint::Easel!std::IoError = paint::Easel.open(
             ["/usr/share/fonts", "/usr/local/share/fonts"],
+            s.font,
             io,
         )
         if easel.error != null {

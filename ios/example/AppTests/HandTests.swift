@@ -7,7 +7,7 @@ import XCTest
 @MainActor final class HandTests: XCTestCase {
     private var window: UIWindow!
     override func setUp() async throws {
-        window = UIWindow(frame: UIScreen.main.bounds)
+        window = .ofThePhone()
         window.rootViewController = UIViewController()
         window.makeKeyAndVisible()
     }

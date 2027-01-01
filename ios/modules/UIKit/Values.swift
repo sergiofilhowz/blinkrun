@@ -425,6 +425,10 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
         public let pointSize: CGFloat, weight: SymbolWeight, scale: SymbolScale
         public init(pointSize: CGFloat, weight: SymbolWeight = .regular, scale: SymbolScale = .default) { (self.pointSize, self.weight, self.scale) = (pointSize, weight, scale) }
+        public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(pointSize: UIFont.preferredFont(forTextStyle: s).pointSize, scale: scale) }
+        public convenience init(font f: UIFont, scale: SymbolScale = .default) { self.init(pointSize: f.pointSize, scale: scale) }
+        public convenience init(scale: SymbolScale) { self.init(pointSize: 0, scale: scale) }
+        public convenience init(weight: SymbolWeight) { self.init(pointSize: 0, weight: weight) }
         var look: Symbol.Look { .init(size: pointSize > 0 ? pointSize : 17, weight: weight.value, scale: scale == .small ? .small : scale == .large ? .large : .medium) }
     }
     enum Own { case pixels(CGImage), marks(CGContext), symbol(String), none }

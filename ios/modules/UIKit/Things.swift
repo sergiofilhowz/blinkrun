@@ -103,6 +103,7 @@ final class AskedPiece: UIAccessibilityElement {
         case let f as UITextField: return f.isSecureTextEntry ? .secureTextField : .textField
         case let a as UITextView: return a.isField ? .textField : .textView
         case is UISwitch: return .switch
+        case is UISlider: return .slider
         case is UIActivityIndicatorView: return .activityIndicator
         case is UIDatePicker: return .datePicker
         case is UIPickerView: return .picker
@@ -153,6 +154,8 @@ final class AskedPiece: UIAccessibilityElement {
         var up = (who as? UIView)?.superview ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView
         while let v = up { if let s = v as? UIScrollView, s !== who { let i = s.adjustedContentInset, r = s.convert(s.bounds, to: nil); seen = seen.intersection(CGRect(x: r.minX + i.left, y: r.minY + i.top, width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)) }; up = v.superview }
         guard !seen.isNull, seen.width >= 1, seen.height >= 1 else { return nil }
+        // A slider is touched on its thumb.
+        if let k = part?.along ?? (who as? UISlider)?.along { let p = CGPoint(x: frame.minX + Thumb.middle(k, frame.width), y: seen.midY); return seen.contains(p) && isUnder(p) ? p : nil }
         let p = (who as? UIResponder)?.isAccessibilityElement == true && seen.contains(who.accessibilityActivationPoint) && part?.frame == nil ? who.accessibilityActivationPoint : CGPoint(x: seen.midX, y: seen.midY)
         return isUnder(p) ? p : nil
     }

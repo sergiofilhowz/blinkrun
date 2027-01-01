@@ -21,7 +21,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
 }
 
 @MainActor enum AskedApp {
-    private static var file: Int32 = -1, heard: [UInt8] = [], fingers: [Int: Finger] = [:], lastTap = (time: 0.0, at: CGPoint.zero, taps: 0)
+    private static var file: Int32 = -1, heard: [UInt8] = [], fingers: [Int: Finger] = [:], taps: [(time: Double, at: CGPoint, count: Int)] = []
     /// What the last look at the app found, by number
     private static var seen: [Thing] = []
     /// Who waits for the app to be at rest: since when, and the last time that something moved
@@ -97,16 +97,21 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         case "part": if let p = one()?.part_ { return answer("\(Double(p))") }
         case "wheel": return answer(one()?.turnWheel(to: rest.split(separator: " ", maxSplits: 1).last.map(String.init) ?? "") == true ? "1" : "0")
         case "picture": return answer(UIScreen.main.picture().pngData().map { [UInt8]($0) } ?? [])
-        case "down":
-            let p = CGPoint(x: n[1], y: n[2]), near = hypot(p.x - lastTap.at.x, p.y - lastTap.at.y) < 30
-            lastTap = (n[3], p, n[3] - lastTap.time < 0.35 && near ? lastTap.taps + 1 : 1)
-            if let w = UIWindow.seen.last(where: { $0.hitTest($0.convert(p, from: nil), with: nil) != nil }) ?? UIApplication.shared.keyWindow {
-                let f = Finger(p, in: w, taps: lastTap.taps)
-                fingers[Int(n[0])] = f
-                f.down(at: n[3])
-            }
-        case "move": fingers[Int(n[0])]?.move(to: CGPoint(x: n[1], y: n[2]), at: n[3])
-        case "up": fingers.removeValue(forKey: Int(n[0]))?.up(at: n[3])
+        // When, and for each finger its number and where it is
+        case "down", "move", "up":
+            let t = n[0], all = stride(from: 1, to: n.count - 2, by: 3).map { (id: Int(n[$0]), at: CGPoint(x: n[$0 + 1], y: n[$0 + 2])) }
+            if word == "move" { Finger.move(all.compactMap { one in fingers[one.id].map { ($0, one.at) } }, at: t); break }
+            if word == "up" { Finger.up(all.compactMap { fingers.removeValue(forKey: $0.id) }, at: t); break }
+            taps.removeAll { t - $0.time >= 0.35 }
+            let before = taps
+            Finger.down(all.compactMap { one in
+                let p = one.at, count = (before.last { hypot(p.x - $0.at.x, p.y - $0.at.y) < 30 }?.count ?? 0) + 1
+                taps.append((t, p, count))
+                guard let w = UIWindow.seen.last(where: { $0.hitTest($0.convert(p, from: nil), with: nil) != nil }) ?? UIApplication.shared.keyWindow else { return nil }
+                let f = Finger(p, in: w, taps: count)
+                fingers[one.id] = f
+                return f
+            }, at: t)
         case "type":
             guard UIWindow.seen.contains(where: { $0.holder is any UIKeyInput }) else { return answer("0") }
             for c in rest { write(c) }
