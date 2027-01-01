@@ -2244,6 +2244,74 @@ fn (w: Program).range_type(node: u32) u32 {
     }
 }
 
+// What a `.x` or a text stands for where the value's own type has no such thing, but a `~=` of the
+// program takes one beside it: `case .keyword(.if):` of a token. Or 0.
+fn (w: mut Program)->matched_as(v: u32, type: u32, node: u32) u32 {
+    let info: VarInfo = w.info(v)
+    var name: u32 = 0
+    if info.kind == V_IMPLICIT {
+        var n: Node = w.node(node)
+        for n.kind == Nk.Call || (n.kind == Nk.Member && n.a != 0) {
+            n = w.node(n.a)
+        }
+        if n.kind != Nk.Member {
+            return 0
+        }
+        name = n.b
+    }
+    var at: u32 = type
+    for at != 0 {
+        if w->may_stand_as(at, name, u32(info.lit), node) {
+            return 0
+        }
+        at = w.unwrapped(at)
+    }
+    let file: u32 = w.decl(w.s.ctx).file
+    for one in w->all_matchers() {
+        let f: u32 = w->type_of(one)
+        if (
+            w.types.kind(f) != Kd.Function
+            || w.types.arity(f) != 2
+            || !w.visible(one, file)
+            || !w->may_stand_as(w.types.param(f, 0), name, u32(info.lit), node)
+        ) {
+            continue
+        }
+        at = type
+        for at != 0 {
+            if w.types.param(f, 1) == at {
+                return w.types.param(f, 0)
+            }
+            at = w.unwrapped(at)
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->may_stand_as(type: u32, name: u32, lit: u32, node: u32) bool {
+    if name != 0 {
+        return w->has_named(w.types->make(Kd.Meta, type, []), name)
+    }
+    return w.types.kind(type) != Kd.Nominal || w->takes_literal(type, lit, node)
+}
+
+fn (w: mut Program)->all_matchers() List<u32> {
+    if w.matchers != null {
+        return w.matchers.clone()
+    }
+    var out = List<u32>.new()
+    for i in 1..<w.decls.len() {
+        let d: Decl = w.decls[i]
+        if d.name == W_OP_MATCH && d.kind == Dk.Function && w.holder(u32(i)) != 0 {
+            if !w.modules[usize(w.module_of(u32(i)))].library {
+                out->push(u32(i))
+            }
+        }
+    }
+    w.matchers = out.clone()
+    return out
+}
+
 fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
@@ -2264,7 +2332,12 @@ fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
                 to = w.unwrapped(to)
             }
         }
-        w->convert(given, to, node)
+        let beside: u32 = w->matched_as(head, type, node)
+        if beside != 0 {
+            w->equal(given, beside, node)
+        } else {
+            w->convert(given, to, node)
+        }
     }
     let range: u32 = w.range_type(node)
     if range != 0 {
