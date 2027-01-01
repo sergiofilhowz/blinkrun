@@ -35,7 +35,7 @@ const HIDDEN: String = """
     Availability.h AvailabilityInternal.h AvailabilityMacros.h AvailabilityVersions.h
     TargetConditionals.h assert.h crt_externs.h fenv.h gethostuuid.h libkern/OSCacheControl.h
     libkern/OSReturn.h mach/boolean.h mach/mach_vm.h os/os_sync_wait_on_address.h pthread/introspection.h
-    pthread/stack_np.h sqlite3.h stdalign.h stdarg.h stdatomic.h stdbool.h sys/cdefs.h sys/endian.h
+    pthread/stack_np.h sqlite3.h zconf.h zlib.h stdalign.h stdarg.h stdatomic.h stdbool.h sys/cdefs.h sys/endian.h
     sys/uio.h
     """
 

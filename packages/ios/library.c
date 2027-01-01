@@ -227,6 +227,12 @@ static const uint8_t lib_C_include_wctype_h[] = {
 static const uint8_t lib_C_include_xlocale_h[] = {
 #embed "../../ios/lib/C/include/xlocale.h"
 };
+static const uint8_t lib_C_include_zconf_h[] = {
+#embed "../../ios/lib/C/include/zconf.h"
+};
+static const uint8_t lib_C_include_zlib_h[] = {
+#embed "../../ios/lib/C/include/zlib.h"
+};
 static const uint8_t lib_C_include_CommonCrypto_CommonCrypto_h[] = {
 #embed "../../ios/lib/C/include/CommonCrypto/CommonCrypto.h"
 };
@@ -739,6 +745,9 @@ static const uint8_t lib_C_src_wchar_c[] = {
 };
 static const uint8_t lib_C_src_wide_c[] = {
 #embed "../../ios/lib/C/src/wide.c"
+};
+static const uint8_t lib_C_src_zlib_c_z[] = {
+#embed "../../ios/lib/C/src/zlib.c.z"
 };
 static const uint8_t lib_C_src_sys_random_h[] = {
 #embed "../../ios/lib/C/src/sys/random.h"
@@ -1348,9 +1357,6 @@ static const uint8_t lib_simd_Names_swift[] = {
 };
 static const uint8_t lib_simd_Quaternions_swift[] = {
 #embed "../../ios/lib/simd/Quaternions.swift"
-};
-static const uint8_t lib_zlib_Zlib_swift[] = {
-#embed "../../ios/lib/zlib/Zlib.swift"
 };
 static const uint8_t modules_AVFAudio_AVFAudio_swift[] = {
 #embed "../../ios/modules/AVFAudio/AVFAudio.swift"
@@ -2621,6 +2627,8 @@ static const struct {
     {"lib/C/include/wchar.h", lib_C_include_wchar_h, sizeof lib_C_include_wchar_h},
     {"lib/C/include/wctype.h", lib_C_include_wctype_h, sizeof lib_C_include_wctype_h},
     {"lib/C/include/xlocale.h", lib_C_include_xlocale_h, sizeof lib_C_include_xlocale_h},
+    {"lib/C/include/zconf.h", lib_C_include_zconf_h, sizeof lib_C_include_zconf_h},
+    {"lib/C/include/zlib.h", lib_C_include_zlib_h, sizeof lib_C_include_zlib_h},
     {"lib/C/include/CommonCrypto/CommonCrypto.h", lib_C_include_CommonCrypto_CommonCrypto_h, sizeof lib_C_include_CommonCrypto_CommonCrypto_h},
     {"lib/C/include/CommonCrypto/CommonCryptoError.h", lib_C_include_CommonCrypto_CommonCryptoError_h, sizeof lib_C_include_CommonCrypto_CommonCryptoError_h},
     {"lib/C/include/CommonCrypto/CommonCryptor.h", lib_C_include_CommonCrypto_CommonCryptor_h, sizeof lib_C_include_CommonCrypto_CommonCryptor_h},
@@ -2792,6 +2800,7 @@ static const struct {
     {"lib/C/src/waiting.h", lib_C_src_waiting_h, sizeof lib_C_src_waiting_h},
     {"lib/C/src/wchar.c", lib_C_src_wchar_c, sizeof lib_C_src_wchar_c},
     {"lib/C/src/wide.c", lib_C_src_wide_c, sizeof lib_C_src_wide_c},
+    {"lib/C/src/zlib.c.z", lib_C_src_zlib_c_z, sizeof lib_C_src_zlib_c_z},
     {"lib/C/src/sys/random.h", lib_C_src_sys_random_h, sizeof lib_C_src_sys_random_h},
     {"lib/C/src/sys/syscall.h", lib_C_src_sys_syscall_h, sizeof lib_C_src_sys_syscall_h},
     {"lib/Combine/Combine.swift", lib_Combine_Combine_swift, sizeof lib_Combine_Combine_swift},
@@ -2995,7 +3004,6 @@ static const struct {
     {"lib/simd/Matrices.swift", lib_simd_Matrices_swift, sizeof lib_simd_Matrices_swift},
     {"lib/simd/Names.swift", lib_simd_Names_swift, sizeof lib_simd_Names_swift},
     {"lib/simd/Quaternions.swift", lib_simd_Quaternions_swift, sizeof lib_simd_Quaternions_swift},
-    {"lib/zlib/Zlib.swift", lib_zlib_Zlib_swift, sizeof lib_zlib_Zlib_swift},
     {"modules/AVFAudio/AVFAudio.swift", modules_AVFAudio_AVFAudio_swift, sizeof modules_AVFAudio_AVFAudio_swift},
     {"modules/AVFAudio/Films.swift", modules_AVFAudio_Films_swift, sizeof modules_AVFAudio_Films_swift},
     {"modules/AVFAudio/Tapes.swift", modules_AVFAudio_Tapes_swift, sizeof modules_AVFAudio_Tapes_swift},
