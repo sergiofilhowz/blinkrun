@@ -86,7 +86,7 @@ extension Box {
             return [voice { $0.accessibilityLabel = env.isTakenOut ? Self.blank(name) : name; $0.accessibilityTraits = p.image.symbol?.hasPrefix("checkmark") == true ? [.image, .selected] : .image; $0.more = AskedPart(frame: p.drawn, symbol: p.image.symbol) }]
         case let p as PressBox:
             let inside = p.own.spoken()
-            return [voice { v in Self.merge(inside, into: v, under: true); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove(inside.count == 1 ? [.staticText, .image] : [.staticText, .image, .selected]); let n = p.pressed; v.act = { [weak n] in n?.fire() }; v.more = p.pressing(inside) }]
+            return [voice { v in Self.merge(inside, into: v, under: true); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove(inside.count == 1 && (inside[0] as? Voiced)?.isOfLabel != true ? [.staticText, .image] : [.staticText, .image, .selected]); let n = p.pressed; v.act = { [weak n] in n?.fire() }; v.more = p.pressing(inside) }]
         case _ where Asked.isOn && told != nil: return told!
         case let h as HostedBox: return [h.view]
         case let m as Marked: return m.marked()
@@ -169,7 +169,7 @@ extension Marked {
             let all = own.spoken()
             if all.count == 2, let v = all.first as? Voiced { v.accessibilityValue = values[0] as? String; v.more = v.more ?? AskedPart(); v.more!.fillsRow = true }
             return all
-        case "scaleEffect" where Asked.isOn, "rotationEffect" where Asked.isOn, "transformEffect" where Asked.isOn: return turnedToo(own.spoken())
+        case "scaleEffect" where Asked.isOn, "rotationEffect" where Asked.isOn, "transformEffect" where Asked.isOn, "rotation3DEffect" where Asked.isOn, "projectionEffect" where Asked.isOn, "visualEffect" where Asked.isOn, "scrollTransition" where Asked.isOn: return turnedToo(own.spoken())
         case "labelled":
             if Asked.isOn { return labelled(words(values[0])) }
             let inside = own.spoken().filter { !$0.accessibilityTraits.contains(.image) }

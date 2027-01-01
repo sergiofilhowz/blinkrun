@@ -131,7 +131,7 @@ final class Secured: @unchecked Sendable {
             if let a = more[16] { var i = 2; while i < a.count { offers.append(String(decoding: a[(i + 1)..<(i + 1 + Int(a[i]))], as: UTF8.self)); i += 1 + Int(a[i]) } }
             let speaks = stride(from: 1, to: more[43]?.count ?? 1, by: 2).map { Int(more[43]![$0]) << 8 | Int(more[43]![$0 + 1]) }
             own.seen.append("hello to \(name ?? "nobody") offers \(offers) speaks \(speaks.filter { $0 & 0x0F0F != 0x0A0A }.sorted())")
-            let chosen = own.protocols.first { offers.contains($0) }, answer = chosen.map { [0, 16] + sized(sized(sized(Array($0.utf8), 1))) } ?? []
+            let chosen = own.protocols.first { offers.contains($0) }, answer: [UInt8] = chosen.map { [0, 16] + sized(sized(sized(Array($0.utf8), 1))) } ?? []
             let ours = (0..<32).map { _ in UInt8.random(in: 0...255) }, secret = Curve25519.KeyAgreement.PrivateKey()
             func share(_ other: [UInt8]) -> [UInt8] { try! secret.sharedSecretFromKeyAgreement(with: .init(rawRepresentation: other)).withUnsafeBytes { Array($0) } }
             func sign(_ b: [UInt8]) -> [UInt8] { [4, 3] + sized(Array(try! leafKey.signature(for: b).derRepresentation)) }

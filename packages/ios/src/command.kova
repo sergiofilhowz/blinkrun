@@ -63,7 +63,7 @@ const HELP: String = """
       --ui                             only those that open the app and drive it from outside
       --list                           only say which tests there are
       --printed                        show what every test prints, not only those that fail
-      --timeout <seconds>              limit of a test (default: 60)
+      --timeout <seconds>              limit of a test (default: 60, and 600 for one that drives an app)
       --output <folder>                results.json and junit.xml go there too, and what tests attach: to
                                        attachments/<Class.test>, where a test that passed leaves only what it
                                        keeps always, and one that fails as it drives the app also the screen
@@ -111,6 +111,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
             output: "test-results/ios",
             workers: cpu.parallelism(),
             limit: 60s,
+            limit_outside: 600s,
             variables: List<String>.new(),
             lists: false,
             prints: false,
@@ -150,9 +151,9 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     "--all" => w.order.all = true
                     "--profile" => w.order.profiles = true
                     "--timeout" => {
-                        w.order.limit = (
-                            1s * i64(try number_of(given.name, try value_of(mut parser)))
-                        )
+                        let most: i64 = i64(try number_of(given.name, try value_of(mut parser)))
+                        w.order.limit = 1s * most
+                        w.order.limit_outside = 1s * most
                     }
                     "--output" => w.order.output = try value_of(mut parser)
                     "-o", "--file" => w.order.file = try value_of(mut parser)

@@ -281,6 +281,7 @@ extension _BridgedStoredNSError {
     public var localizedDescription: String { _nsError.localizedDescription }
     public static func == (a: Self, b: Self) -> Bool { a._nsError.isEqual(b._nsError) }
     public func hash(into h: inout Hasher) { h.combine(_nsError.hash) }
+    public var hashValue: Int { _nsError.hash }
 }
 
 public struct CocoaError: _BridgedStoredNSError, @unchecked Sendable {
