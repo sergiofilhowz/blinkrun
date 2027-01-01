@@ -15,11 +15,13 @@ struct JSONFault: Error {
 /// For an array or an object the length is how many are in it, the second is where what follows it is, and what is in it comes next.
 final class JSONText {
     static let null = 0, no = 1, yes = 2, text = 3, escaped = 4, whole = 5, real = 6, list = 7, object = 8
-    let bytes: [UInt8]
+    private(set) var bytes: [UInt8]
     private(set) var table: [Int] = []
 
-    init(_ data: Data, old: Bool, fragments: Bool = true) throws {
+    /// `five`: it is JSON5; `top`: it may be an object without its brackets.
+    init(_ data: Data, old: Bool, fragments: Bool = true, five: Bool = false, top: Bool = false) throws {
         bytes = try JSONText.utf8(data)
+        if five || top { try read5(old, fragments, top, five); return }
         var made: [Int] = []
         // As much as most need; what is mostly one long text needs next to nothing.
         made.reserveCapacity(min(bytes.count / 4, 1 << 16) + 4)
@@ -27,6 +29,16 @@ final class JSONText {
             var r = JSONScan(b: b, n: b.count, old: old)
             if b.count >= 3, b[0] == 0xef, b[1] == 0xbb, b[2] == 0xbf { r.i = 3 }
             do { try r.all(&made, fragments) } catch let fault as JSONFault { throw fault.error(b) }
+        }
+        table = made
+    }
+    private func read5(_ old: Bool, _ fragments: Bool, _ top: Bool, _ five: Bool) throws {
+        var made: [Int] = []
+        bytes += try bytes.withUnsafeBufferPointer { b in
+            var r = JSON5Scan(b: b, n: b.count, old: old)
+            if b.count >= 3, b[0] == 0xef, b[1] == 0xbb, b[2] == 0xbf { r.i = 3 }
+            do { try r.all(&made, fragments: fragments, top: top) } catch let fault as JSONFault { throw fault.error(b) }
+            return r.more
         }
         table = made
     }
@@ -80,6 +92,8 @@ final class JSONText {
     }
     func double(_ i: Int) -> Double? {
         let r = range(i)
+        // JSON5's `Infinity` and `NaN`
+        if bytes[r.upperBound - 1] > 57 { let minus = bytes[r.lowerBound] == 45; return bytes[r.upperBound - 1] == 78 ? .nan : minus ? -.infinity : .infinity }
         // Up to 15 digits and a power of ten up to 22 are both exact in a Double, and so one operation on them rounds right.
         let quick: Double? = bytes.withUnsafeBufferPointer { b in
             var at = r.lowerBound, v = 0, digits = 0, power = 0, point = false
@@ -394,8 +408,7 @@ struct JSONOutput {
     }
 
     open class func jsonObject(with data: Data, options: ReadingOptions = []) throws -> Any {
-        if !options.isDisjoint(with: [.json5Allowed, .topLevelDictionaryAssumed]) { unready("JSON5") }
-        let text = try JSONText(data, old: true, fragments: options.contains(.fragmentsAllowed))
+        let text = try JSONText(data, old: true, fragments: options.contains(.fragmentsAllowed), five: options.contains(.json5Allowed), top: options.contains(.topLevelDictionaryAssumed))
         return try value(text, 0, options.contains(.mutableContainers))
     }
     private static func value(_ t: JSONText, _ i: Int, _ open: Bool) throws -> Any {
@@ -426,6 +439,7 @@ struct JSONOutput {
     private static func number(_ t: JSONText, _ i: Int) throws -> NSNumber {
         if let v = t.int(i) { return NSNumber(value: v) }
         let said = t.digits(i)
+        if said.utf8.last! > 57 { return NSNumber(value: t.double(i)!) }
         if t.kind(i) == JSONText.whole, let v = UInt64(said) { return NSNumber(value: v) }
         // More digits than a Double keeps stay, as a decimal.
         if said.utf8.count > 18, let d = Decimal(string: said, locale: nil), !d.isNaN, d.digits.0.count > 17 { return NSDecimalNumber(decimal: d) }

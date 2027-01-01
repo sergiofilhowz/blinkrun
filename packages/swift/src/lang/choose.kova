@@ -2966,6 +2966,10 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
     }
     let p: u32 = w.unwrapped(a)
     let q: u32 = w.unwrapped(b)
+    if (a == T_ANY && q != T_ANY) || (b == T_ANY && p != T_ANY) {
+        // An `Int?` beside an `Any` makes no `Any?`.
+        return T_ANY
+    }
     if p != 0 || q != 0 {
         var x: u32 = a
         var y: u32 = b

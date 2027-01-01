@@ -1,13 +1,14 @@
 // What of Foundation's can be a part of a regex: the numbers, dates and URLs that are read from where the regex is. Each says how far it went.
 import Regex
 
-/// Reads from `i` on, no more of it than it takes: a text may be long, and a number seldom is.
-func reading<T>(_ s: String, _ i: String.Index, _ b: Range<String.Index>, _ read: (String) -> (end: Int, value: T)?) -> (upperBound: String.Index, output: T)? {
+/// Reads from `i` on, no more of it than it takes: a text may be long, and a number seldom is. Blanks before it aren't its own.
+func reading<T>(_ s: String, _ i: String.Index, _ b: Range<String.Index>, _ read: (String) throws -> (end: Int, value: T)?) rethrows -> (upperBound: String.Index, output: T)? {
     var most = 128
+    if i < b.upperBound, s.unicodeScalars[i].properties.isWhitespace { return nil }
     while i < b.upperBound {
         let all = s.unicodeScalars, cut = all.index(i, offsetBy: most, limitedBy: b.upperBound) ?? b.upperBound
         let piece = String(s[i..<cut])
-        guard let (end, value) = read(piece) else { return nil }
+        guard let (end, value) = try read(piece) else { return nil }
         // It might have gone on.
         if end == piece.utf8.count, cut < b.upperBound { most *= 4; continue }
         return end == 0 ? nil : (s.utf8.index(i, offsetBy: end), value)
@@ -25,21 +26,22 @@ extension NumberStyling {
     }
 }
 extension NumberStyled {
-    fileprivate func number<T>(_ s: String, _ i: String.Index, _ b: Range<String.Index>, _ make: (NumberReader.Value, Bool) -> T?) -> (upperBound: String.Index, output: T)? {
-        reading(s, i, b) { piece in how.start(piece).flatMap { r in make(r.value, r.minus).map { (r.end, $0) } } }
+    fileprivate func number<T>(_ s: String, _ i: String.Index, _ b: Range<String.Index>, _ make: (NumberReader.Value, Bool) throws -> T?) rethrows -> (upperBound: String.Index, output: T)? {
+        try reading(s, i, b) { piece in try how.start(piece).flatMap { r in try make(r.value, r.minus).map { (r.end, $0) } } }
     }
 }
+// (A whole number that doesn't fit is wrong, and ends the search.)
 extension IntegerFormatStyle: CustomConsumingRegexComponent {
     public typealias RegexOutput = Value
-    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Value)? { number(input, index, bounds) { try? parseStrategy.value($0, $1) } }
+    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Value)? { try number(input, index, bounds) { try parseStrategy.value($0, $1) } }
 }
 extension IntegerFormatStyle.Percent: CustomConsumingRegexComponent {
     public typealias RegexOutput = Value
-    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Value)? { number(input, index, bounds) { try? parseStrategy.value($0, $1) } }
+    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Value)? { try number(input, index, bounds) { try parseStrategy.value($0, $1) } }
 }
 extension IntegerFormatStyle.Currency: CustomConsumingRegexComponent {
     public typealias RegexOutput = Value
-    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Value)? { number(input, index, bounds) { try? parseStrategy.value($0, $1) } }
+    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Value)? { try number(input, index, bounds) { try parseStrategy.value($0, $1) } }
 }
 extension FloatingPointFormatStyle: CustomConsumingRegexComponent {
     public typealias RegexOutput = Value
@@ -77,11 +79,11 @@ extension RegexComponent where Self == Decimal.FormatStyle.Currency { public sta
 
 extension Date.FormatStyle: CustomConsumingRegexComponent {
     public typealias RegexOutput = Date
-    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Date)? { reading(input, index, bounds, start) }
+    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Date)? { reading(input, index, bounds) { start($0, lenient: false) } }
 }
 extension Date.ParseStrategy: CustomConsumingRegexComponent {
     public typealias RegexOutput = Date
-    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Date)? { reading(input, index, bounds, start) }
+    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Date)? { reading(input, index, bounds) { start($0, lenient: false, exact: true) } }
 }
 extension Date.ISO8601FormatStyle: CustomConsumingRegexComponent {
     public typealias RegexOutput = Date

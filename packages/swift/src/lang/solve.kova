@@ -857,6 +857,29 @@ fn (w: mut Program)->run(con: u32) bool {
                 }
                 b = T_VOID
             }
+            // `let x: Int?? = n.map { $0 }`: where it goes says that the closure gives an `Int?`.
+            var open: u32 = b
+            if w.unwrapped(b) != 0 {
+                open = w->head(w.unwrapped(b))
+            }
+            if w.types.kind(open) == Kd.Var {
+                let bounds: Bounds = w->bounds_of(open)
+                let above: u32 = bounds.upper
+                if above == 0 && !c.now && w.types.kind(a) != Kd.Var {
+                    // Where that goes may still have to be asked.
+                    w.s.cons[usize(con)].now = true
+                    w.s.cons[usize(con)].done = false
+                    w.s.cons[usize(con)].queued = true
+                    w.s.work->insert_at(0, con)
+                    return true
+                }
+                if above != 0 && w.unwrapped(above) != 0 && !w.types.has(above, HAS_VAR) {
+                    if !w->unify(open, above) {
+                        return false
+                    }
+                    b = w->head(b)
+                }
+            }
             if (b == T_VOID && a == T_VOID) || w->is_empty(a) {
                 return true
             }

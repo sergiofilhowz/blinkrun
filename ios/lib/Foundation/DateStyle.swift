@@ -58,9 +58,9 @@ extension Date {
         }
         public func format(_ d: Date) -> String { let s = pattern.text(d, used, locale); return capitalizationContext == .beginningOfSentence ? capitalizationContext.apply(s) : s }
         public var parseStrategy: Self { self }
-        public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s) else { throw unformatted(s, format(.now)) }; return d }
+        public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s, lenient: true) else { throw unformatted(s, format(.now)) }; return d }
         /// The date that a text starts with, and how many bytes it is.
-        func start(_ s: String) -> (end: Int, value: Date)? { var end = 0; return pattern.read(s, used, locale, lenient: true, year: 1970, end: &end).map { (end, $0) } }
+        func start(_ s: String, lenient: Bool) -> (end: Int, value: Date)? { var end = 0; return pattern.read(s, used, locale, lenient: lenient, exact: !lenient, year: 1970, end: &end).map { (end, $0) } }
     }
 }
 extension Date.FormatStyle {
@@ -226,17 +226,17 @@ extension Date {
         public var locale: Locale?, timeZone: TimeZone, calendar: Calendar, isLenient: Bool, twoDigitStartDate: Date
         public init(format: FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar = Calendar(identifier: .gregorian), isLenient: Bool = true, twoDigitStartDate: Date = Date(timeIntervalSince1970: 0)) { (self.format, self.locale, self.timeZone, self.calendar, self.isLenient, self.twoDigitStartDate) = (format.said, locale, timeZone, calendar, isLenient, twoDigitStartDate) }
         public func parse(_ s: String) throws -> Date {
-            guard let (end, d) = start(s), end == s.utf8.count else {
+            guard let (end, d) = start(s, lenient: isLenient), end == s.utf8.count else {
                 var c = calendar
                 c.timeZone = timeZone
                 throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). String should adhere to the preferred format of the locale, such as \(DatePattern.held(format).text(.now, c, locale ?? Locale(identifier: "")))."])
             }
             return d
         }
-        func start(_ s: String) -> (end: Int, value: Date)? {
+        func start(_ s: String, lenient: Bool, exact: Bool = false) -> (end: Int, value: Date)? {
             var c = calendar, end = 0
             c.timeZone = timeZone
-            return DatePattern.held(format).read(s, c, locale ?? Locale(identifier: ""), lenient: isLenient, century: twoDigitStartDate, end: &end).map { (end, $0) }
+            return DatePattern.held(format).read(s, c, locale ?? Locale(identifier: ""), lenient: lenient, exact: exact, century: twoDigitStartDate, year: 1970, end: &end).map { (end, $0) }
         }
     }
 }
@@ -293,12 +293,19 @@ extension Date {
     /// `Tue, 15 Nov 1994 08:12:31 GMT`
     public struct HTTPFormatStyle: ParseableFormatStyle, Foundation.ParseStrategy, Sendable {
         public init() {}
-        private static let pattern = DatePattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'")
+        private static let pattern = DatePattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'"), short = DatePattern("dd MMM yyyy HH:mm:ss 'GMT'")
         private var calendar: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = .gmt; return c }
         public func format(_ d: Date) -> String { HTTPFormatStyle.pattern.text(d, calendar, Locale(identifier: "en_US_POSIX")) }
         public var parseStrategy: Self { self }
         public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s) else { throw unformatted(s, format(.now)) }; return d }
-        func start(_ s: String) -> (end: Int, value: Date)? { var end = 0; return HTTPFormatStyle.pattern.read(s, calendar, Locale(identifier: "en_US_POSIX"), end: &end).map { (end, $0) } }
+        /// The name of the day may be missing, and nothing else.
+        func start(_ s: String) -> (end: Int, value: Date)? {
+            let u = Array(s.utf8.prefix(29)), from = u.count > 3 && u[3] == 44 ? 5 : 0
+            guard u.count >= from + 24, zip(from..., "00 MMM 0000 00:00:00 GMT".utf8).allSatisfy({ i, want in want == 48 ? u[i] >= 48 && u[i] <= 57 : want == 77 || u[i] == want }) else { return nil }
+            var end = 0
+            guard let d = (from > 0 ? HTTPFormatStyle.pattern : HTTPFormatStyle.short).read(s, calendar, Locale(identifier: "en_US_POSIX"), end: &end), end == from + 24 else { return nil }
+            return (end, d)
+        }
     }
 }
 extension FormatStyle where Self == Date.ISO8601FormatStyle {

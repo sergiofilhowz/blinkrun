@@ -139,8 +139,8 @@ struct KeyedEncodingContainer<K: CodingKey>: KeyedEncodingContainerProtocol {
     mutating func superEncoder() -> any Encoder { return _box.superEncoder() }
     mutating func superEncoder(forKey key: K) -> any Encoder { return _box.superEncoder(key) }
     // For what the compiler writes
-    mutating func _encode<T: Encodable>(_ value: T, _ name: String) throws { try encode(value, forKey: K(stringValue: name)!) }
-    mutating func _encode<T: Encodable>(_ value: T?, _ name: String) throws { try encodeIfPresent(value, forKey: K(stringValue: name)!) }
+    mutating func _encode<T: Encodable>(_ value: T, _ key: K) throws { try encode(value, forKey: key) }
+    mutating func _encode<T: Encodable>(_ value: T?, _ key: K) throws { try encodeIfPresent(value, forKey: key) }
 }
 class _KeyedEncodingBase<K: CodingKey> {
     var codingPath: [any CodingKey] { fatalError() }
@@ -377,8 +377,6 @@ struct KeyedDecodingContainer<K: CodingKey>: KeyedDecodingContainerProtocol {
     // For what the compiler writes
     func _decode<T: Decodable>(_ key: K) throws -> T { return try decode(T.self, forKey: key) }
     func _decodeIfPresent<T: Decodable>(_ key: K) throws -> T? { return try decodeIfPresent(T.self, forKey: key) }
-    func _decode<T: Decodable>(_ name: String) throws -> T { return try decode(T.self, forKey: K(stringValue: name)!) }
-    func _decodeIfPresent<T: Decodable>(_ name: String) throws -> T? { return try decodeIfPresent(T.self, forKey: K(stringValue: name)!) }
 }
 class _KeyedDecodingBase<K: CodingKey> {
     var codingPath: [any CodingKey] { fatalError() }
@@ -785,11 +783,12 @@ extension DecodingError: CustomDebugStringConvertible {
     }
 }
 
-// A key by its name alone, for what the compiler writes for enums with values
+// A key by its name alone, for what the compiler writes for enums with values: it says that it is one of `of`.
 struct _NamedKey: CodingKey {
-    let stringValue: String
-    init(_ name: String) { stringValue = name }
-    init?(stringValue: String) { self.stringValue = stringValue }
+    let stringValue: String, of: StaticString
+    init(_ name: String, _ of: StaticString) { stringValue = name; self.of = of }
+    init?(stringValue: String) { self.init(stringValue, "CodingKeys") }
+    var description: String { return "\(of)(stringValue: \"\(stringValue)\", intValue: nil)" }
     var intValue: Int? { return nil }
     init?(intValue: Int) { return nil }
 }

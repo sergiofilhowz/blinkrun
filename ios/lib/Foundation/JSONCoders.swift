@@ -18,8 +18,7 @@ open class JSONDecoder: @unchecked Sendable {
         return try T(from: r, configuration: configuration)
     }
     private func text(_ data: Data) throws -> JSONText {
-        if allowsJSON5 || assumesTopLevelDictionary { unready("JSON5") }
-        do { return try JSONText(data, old: false) } catch { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "The given data was not valid JSON.", underlyingError: error)) }
+        do { return try JSONText(data, old: false, five: allowsJSON5, top: assumesTopLevelDictionary) } catch { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "The given data was not valid JSON.", underlyingError: error)) }
     }
     private func decode<T: Decodable>(_ type: T.Type, _ data: Data, _ nothing: Void?) throws -> T {
         let t = try text(data)
@@ -87,6 +86,8 @@ final class JSONReading: Decoder {
         if let v = text.int(i) { guard let r = T(exactly: v) else { throw bad(i) }; return r }
         let said = text.digits(i)
         if let v = T(said) { return v }
+        // JSON5's `Infinity`
+        if said.utf8.last! > 57 { throw bad(i) }
         // `1.0` and `1e2` are whole numbers too.
         if kind == JSONText.real, let v = text.double(i) ?? Double(said), abs(v) < 9007199254740992, let r = T(exactly: v) { return r }
         if kind == JSONText.real, let d = Decimal(string: said, locale: nil), let r = T(d.description) { return r }
@@ -102,7 +103,7 @@ final class JSONReading: Decoder {
     }
     func float(_ i: Int, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> Float {
         switch text.kind(i) {
-        case JSONText.whole, JSONText.real: guard let v = Float(text.digits(i)), v.isFinite, v != 0 || text.double(i) == 0 else { throw bad(i) }; return v
+        case JSONText.whole, JSONText.real: if let v = text.double(i), !v.isFinite { return Float(v) }; guard let v = Float(text.digits(i)), v.isFinite, v != 0 || text.double(i) == 0 else { throw bad(i) }; return v
         case JSONText.text, JSONText.escaped: if case .convertFromString = options.nonConformingFloatDecodingStrategy, let v = try? double(i, trail, key) { return Float(v) }
         default: break
         }

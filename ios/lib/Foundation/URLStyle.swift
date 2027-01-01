@@ -15,7 +15,7 @@ extension URL {
                 switch self {
                 case .always: return true
                 case .never: return false
-                case .notForHTTP: return !["http", "https"].contains(u.scheme?.lowercased() ?? "")
+                case .notForHTTP: return u.scheme != "http" && u.scheme != "https"
                 case .when(let c, let s): return u.said(c).map(s.contains) ?? false
                 case .unless(let c, let s): return !(u.said(c).map(s.contains) ?? false)
                 }
@@ -41,7 +41,7 @@ extension URL {
             public static func omitSpecificSubdomains(_ names: Set<String> = [], includeMultiLevelSubdomains: Bool = false) -> Self { Self(when: .always, left: names, several: includeMultiLevelSubdomains, leaves: .always) }
             public static func omitSpecificSubdomains(_ names: Set<String> = [], includeMultiLevelSubdomains: Bool = false, when c: Component, matches: Set<String>) -> Self { Self(when: .always, left: names, several: includeMultiLevelSubdomains, leaves: .when(c, matches)) }
             func said(_ u: URL) -> String? {
-                guard when.holds(u), let h = u.host(percentEncoded: false) else { return nil }
+                guard when.holds(u), let h = u.said(.host) else { return nil }
                 guard leaves.holds(u) else { return h }
                 let names = h.split(separator: ".", omittingEmptySubsequences: false)
                 if names.count > 2, left.contains(String(names[0])) { return names.dropFirst().joined(separator: ".") }
@@ -54,13 +54,13 @@ extension URL {
         }
         private func with(_ f: (inout Self) -> Void) -> Self { var s = self; f(&s); return s }
         public func scheme(_ o: ComponentDisplayOption = .always) -> Self { with { $0.scheme = o } }
-        public func user(_ o: ComponentDisplayOption = .always) -> Self { with { $0.user = o } }
-        public func password(_ o: ComponentDisplayOption = .always) -> Self { with { $0.password = o } }
+        public func user(_ o: ComponentDisplayOption = .never) -> Self { with { $0.user = o } }
+        public func password(_ o: ComponentDisplayOption = .never) -> Self { with { $0.password = o } }
         public func host(_ o: HostDisplayOption = .always) -> Self { with { $0.host = o } }
-        public func port(_ o: ComponentDisplayOption = .always) -> Self { with { $0.port = o } }
+        public func port(_ o: ComponentDisplayOption = .omitIfHTTPFamily) -> Self { with { $0.port = o } }
         public func path(_ o: ComponentDisplayOption = .always) -> Self { with { $0.path = o } }
-        public func query(_ o: ComponentDisplayOption = .always) -> Self { with { $0.query = o } }
-        public func fragment(_ o: ComponentDisplayOption = .always) -> Self { with { $0.fragment = o } }
+        public func query(_ o: ComponentDisplayOption = .never) -> Self { with { $0.query = o } }
+        public func fragment(_ o: ComponentDisplayOption = .never) -> Self { with { $0.fragment = o } }
         public func format(_ u: URL) -> String {
             func part(_ c: Component, _ o: ComponentDisplayOption) -> String? { o.when.holds(u) ? u.said(c) : nil }
             var out = "", name = host.said(u) ?? ""
@@ -69,7 +69,7 @@ extension URL {
                 let who = part(.user, user), word = part(.password, password)
                 if who != nil || word != nil { name = (who ?? "") + (word.map { ":" + $0 } ?? "") + "@" + name }
             }
-            if let s = part(.scheme, scheme) { out = s + (u.host(percentEncoded: false) == nil && !u.isFileURL ? ":" : "://") }
+            if let s = part(.scheme, scheme) { out = s + (u.said(.host) == nil ? ":" : "://") }
             out += name + (part(.path, path) ?? "")
             if let q = part(.query, query) { out += "?" + q }
             if let f = part(.fragment, fragment) { out += "#" + f }
@@ -82,9 +82,10 @@ extension URL {
         case .scheme: return scheme
         case .user: return user(percentEncoded: false)
         case .password: return password(percentEncoded: false)
-        case .host: return host(percentEncoded: false)
+        case .host: return host(percentEncoded: false).flatMap { $0.isEmpty ? nil : $0.contains(":") ? "[\($0)]" : $0 }
         case .port: return port.map(String.init)
-        case .path: return path(percentEncoded: false)
+        // (`/` at the end is never shown.)
+        case .path: let p = path(percentEncoded: false); return p.hasSuffix("/") ? String(p.dropLast()) : p
         case .query: return query(percentEncoded: false)
         case .fragment: return fragment(percentEncoded: false)
         }
@@ -109,23 +110,21 @@ extension URL {
         public func path(_ s: ComponentParseStrategy<String> = .required) -> Self { with { $0.path = s } }
         public func query(_ s: ComponentParseStrategy<String> = .required) -> Self { with { $0.query = s } }
         public func fragment(_ s: ComponentParseStrategy<String> = .required) -> Self { with { $0.fragment = s } }
+        /// The URL that a text starts with; what comes after a blank isn't looked at.
         public func parse(_ s: String) throws -> URL {
-            guard let u = url(s) else { throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). String should adhere to the specified format, such as \"http://www.example.com/path\""]) }
+            guard let (_, u) = start(s) else { throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). String should adhere to the preferred format of the locale, such as https://user:password@www.example.com/path?color=red#name."]) }
             return u
         }
-        private func url(_ s: String) -> URL? {
-            guard let c = URLComponents(string: s, encodingInvalidCharacters: false) else { return nil }
+        /// That one, and how many bytes it is
+        fileprivate func start(_ s: String) -> (end: Int, value: URL)? {
+            let said = s.prefix { !$0.isWhitespace }
+            guard let c = URLComponents(string: String(said), encodingInvalidCharacters: true) else { return nil }
             func some(_ s: String?) -> String? { s?.isEmpty ?? true ? nil : s }
             var made = URLComponents()
-            guard let a = scheme.settle(some(c.scheme)), let b = user.settle(c.user), let d = password.settle(c.password), let e = host.settle(some(c.host)), let f = port.settle(c.port), let g = path.settle(some(c.path)), let h = query.settle(c.query), let k = fragment.settle(c.fragment) else { return nil }
-            (made.scheme, made.user, made.password, made.host, made.port, made.path, made.query, made.fragment) = (a, b, d, e, f, g ?? "", h, k)
-            return made.url
-        }
-        /// The URL that a text starts with, and how many bytes it is: what can be in one, up to the first that can't.
-        fileprivate func start(_ s: String) -> (end: Int, value: URL)? {
-            let end = s.utf8.prefix { c in c > 32 && c < 127 && !"\"<>\\^`{|}".utf8.contains(c) }.count
-            guard end > 0, let u = url(String(decoding: s.utf8.prefix(end), as: UTF8.self)) else { return nil }
-            return (end, u)
+            // (A host that is there and empty will do.)
+            guard let a = scheme.settle(some(c.scheme)), let b = user.settle(c.user), let d = password.settle(c.password), let e = host.settle(c.host), let f = port.settle(c.port), let g = path.settle(some(c.path)), let h = query.settle(c.query), let k = fragment.settle(c.fragment) else { return nil }
+            (made.scheme, made.user, made.password, made.host, made.port, made.path, made.query, made.fragment) = (a, b, d, some(e), f, g ?? "", h, k)
+            return made.url.map { (said.utf8.count, $0) }
         }
     }
 }

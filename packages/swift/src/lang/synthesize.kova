@@ -1187,13 +1187,21 @@ fn (w: mut Program)->encode_text(decl: u32) String {
     out->append("var c = encoder.container(keyedBy: CodingKeys.self)\n")
     if w.decl(decl).kind == Dk.Enum {
         out->append("switch self {\n")
-        for one in w.nominal(decl).cases {
-            let name: String = w.name_of(w.decl(one).name)
+        for one in w.nominal(decl).cases.clone() {
+            let name: String = w.name_of(w.decl(one).name).clone()
             let list: u32 = w.node(w.decl(one).node).b
             let count: usize = w.p.tree.count(list)
+            if !keys.contains(w.decl(one).name) {
+                out->append(
+                    "case .`${name}`: throw Swift.EncodingError.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: \"Case '${name}' cannot be encoded because it is not defined in CodingKeys.\"))\n",
+                )
+                continue
+            }
+            let said: u32 = w->keys_of_case(decl, name)
+            let by: String = w.key_type(said)
             if count == 0 {
                 out->append(
-                    "case .`${name}`: _ = c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
+                    "case .`${name}`: _ = c.nestedContainer(keyedBy: ${by}.self, forKey: .`${name}`)\n",
                 )
                 continue
             }
@@ -1202,13 +1210,18 @@ fn (w: mut Program)->encode_text(decl: u32) String {
                 if i > 0 {
                     out->append(", ")
                 }
-                out->append("let p${i}")
+                if w.key_of_part(said, name, w.part_name(list, i)).len() > 0 {
+                    out->append("let p${i}")
+                } else {
+                    out->append("_")
+                }
             }
-            out->append(
-                "):\nvar n = c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
-            )
+            out->append("):\nvar n = c.nestedContainer(keyedBy: ${by}.self, forKey: .`${name}`)\n")
             for i in 0..<count {
-                out->append("try n._encode(p${i}, \"${w.part_name(list, i)}\")\n")
+                let key: String = w.key_of_part(said, name, w.part_name(list, i))
+                if key.len() > 0 {
+                    out->append("try n._encode(p${i}, ${key})\n")
+                }
             }
         }
         out->append("}\n}")
@@ -1230,6 +1243,41 @@ fn (w: mut Program)->encode_text(decl: u32) String {
     }
     out->append("}")
     return out
+}
+
+// `enum CircleCodingKeys` of a program, which says under which names the values of `circle` are
+// kept and which of them; or 0
+fn (w: mut Program)->keys_of_case(decl: u32, name: String) u32 {
+    let atom: u32 = w.p.atoms->intern("${with_capital(name)}CodingKeys".bytes())
+    let keys: u32 = w.visible_type(w.nested.get(pair(decl, atom)) ?? 0, w.decl(decl).file)
+    if keys != 0 && w.decl(keys).kind == Dk.Enum {
+        return keys
+    }
+    return 0
+}
+
+fn (w: Program).key_type(said: u32) String {
+    if said == 0 {
+        return "Swift._NamedKey"
+    }
+    return "`${w.name_of(w.decl(said).name)}`"
+}
+
+// The key of a value of the case `name`, or nothing if the program's keys don't name it.
+fn (w: Program).key_of_part(said: u32, name: String, part: String) String {
+    if said == 0 {
+        return ".init(\"${part}\", \"${with_capital(name)}CodingKeys\")"
+    }
+    for x in w.p.tree.items(w.field(w.node(w.decl(said).node).c, TY_MEMBERS)) {
+        if w.node(x).kind == Nk.EnumCase {
+            for item in w.p.tree.items(w.node(x).a) {
+                if w.name_of(w.node(item).a) == part {
+                    return ".`${part}`"
+                }
+            }
+        }
+    }
+    return ""
 }
 
 // The key of a value that a case has: its label, or `_0`
@@ -1255,28 +1303,46 @@ fn (w: mut Program)->decode_text(decl: u32) String {
     out->append("let c = try decoder.container(keyedBy: CodingKeys.self)\n")
     if w.decl(decl).kind == Dk.Enum {
         out->append("switch try Swift._onlyKey(c, decoder, Self.self) {\n")
-        for one in w.nominal(decl).cases {
-            let name: String = w.name_of(w.decl(one).name)
+        for one in w.nominal(decl).cases.clone() {
+            let name: String = w.name_of(w.decl(one).name).clone()
             let list: u32 = w.node(w.decl(one).node).b
             let count: usize = w.p.tree.count(list)
+            if !keys.contains(w.decl(one).name) {
+                continue
+            }
             out->append("case .`${name}`:\n")
             if count == 0 {
                 out->append("self = .`${name}`\n")
                 continue
             }
+            let said: u32 = w->keys_of_case(decl, name)
             out->append(
-                "let n = try c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
+                "let n = try c.nestedContainer(keyedBy: ${w.key_type(said)}.self, forKey: .`${name}`)\n",
             )
             out->append("self = .`${name}`(")
+            var some = false
             for i in 0..<count {
-                if i > 0 {
+                let key: String = w.key_of_part(said, name, w.part_name(list, i))
+                if key.len() == 0 {
+                    // It has a value of its own.
+                    continue
+                }
+                if some {
                     out->append(", ")
                 }
+                some = true
                 let label: u32 = w.node(w.p.tree.item(list, i)).a
                 if label != 0 && label != W_WILD {
                     out->append("${w.name_of(label)}: ")
                 }
-                out->append("try n._decode(\"${w.part_name(list, i)}\")")
+                var how = "_decode"
+                if (
+                    w.node(w.field(w.node(w.p.tree.item(list, i)).c, PA_TYPE)).kind
+                    == Nk.TypeOptional
+                ) {
+                    how = "_decodeIfPresent"
+                }
+                out->append("try n.${how}(${key})")
             }
             out->append(")\n")
         }
