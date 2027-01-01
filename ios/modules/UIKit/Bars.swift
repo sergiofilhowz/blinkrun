@@ -85,7 +85,7 @@ final class BarButton: UIControl {
     }
     private var state_: UIControl.State { !isEnabled ? .disabled : isHighlighted ? .highlighted : .normal }
     override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: min(0, (bounds.width - bounds.height) / 2), dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : item.accessibilityIdentifier) : nil }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (name, item.badge?.stringValue, isEnabled ? .button : [.button, .notEnabled]) : nil }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (name, item.accessibilityValue ?? item.badge?.stringValue, isEnabled ? .button : [.button, .notEnabled]) : nil }
     override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay(); superview?.setNeedsDisplay() } } }
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { lift.at = one.location(in: superview) }; super.touchesBegan(t, with: event) }
     /// What the system shows for its own.
@@ -572,6 +572,8 @@ final class BarButton: UIControl {
 @MainActor @preconcurrency public protocol UINavigationControllerDelegate: NSObjectProtocol {
     func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool)
     func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool)
+    func navigationControllerSupportedInterfaceOrientations(_ n: UINavigationController) -> UIInterfaceOrientationMask
+    func navigationControllerPreferredInterfaceOrientationForPresentation(_ n: UINavigationController) -> UIInterfaceOrientation
     func navigationController(_ n: UINavigationController, animationControllerFor o: UINavigationController.Operation, from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)?
     func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)?
 }
@@ -580,9 +582,12 @@ extension UINavigationControllerDelegate {
     public func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)? { nil }
     public func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool) {}
     public func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) {}
+    public func navigationControllerSupportedInterfaceOrientations(_ n: UINavigationController) -> UIInterfaceOrientationMask { .allButUpsideDown }
+    public func navigationControllerPreferredInterfaceOrientationForPresentation(_ n: UINavigationController) -> UIInterfaceOrientation { .portrait }
 }
 @MainActor @preconcurrency open class UINavigationController: UIViewController {
     @_foreign public nonisolated enum Operation: Int, Sendable { case none, push, pop }
+    open override var preferredStatusBarStyle: UIStatusBarStyle { navigationBar.barStyle == .black ? .lightContent : super.preferredStatusBarStyle }
     private var all: [UIViewController] = [] {
         didSet {
             let v = viewIfLoaded as? Screens
@@ -610,6 +615,7 @@ extension UINavigationControllerDelegate {
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
     open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
+    open override var supportedInterfaceOrientations: UIInterfaceOrientationMask { delegate?.navigationControllerSupportedInterfaceOrientations(self) ?? super.supportedInterfaceOrientations }
     open var topViewController: UIViewController? { all.last }
     open var visibleViewController: UIViewController? { presentedViewController ?? (topViewController as? UINavigationController)?.visibleViewController ?? topViewController }
     public internal(set) var navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()

@@ -27,7 +27,19 @@ pub fn regex_body(whole: String) String in whole {
     return whole[(hashes + 1)..<(whole.len() - hashes - 1)]
 }
 
+// Whether a literal goes over several lines: then blanks and what follows a `#` are only for
+// people.
+pub fn regex_is_long(body: String) bool {
+    for b in body.bytes() {
+        if b != ' ' && b != '\t' {
+            return b == '\n' || b == '\r'
+        }
+    }
+    return false
+}
+
 fn groups_of(text: String) List<Group> {
+    let long: bool = regex_is_long(text)
     var all = List<Group>.new()
     var open = List<Opening>.new()
     open->push(Opening{ first: 0, choice: false })
@@ -59,6 +71,10 @@ fn groups_of(text: String) List<Group> {
                 set -= 1
             }
             i += 1
+            continue
+        }
+        if long && b == '#' {
+            i = if_found(text[i..].index_of("\n"), i, text.len())
             continue
         }
         if b == '|' {

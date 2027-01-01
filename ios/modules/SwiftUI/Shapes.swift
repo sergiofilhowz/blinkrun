@@ -136,7 +136,7 @@ public struct RoundedRectangle: InsettableShape {
 /// The corners get smaller as the rectangle does.
 public struct RoundedRectangle_Inset: InsettableShape {
     let base: RoundedRectangle, by: CGFloat
-    public nonisolated func path(in r: CGRect) -> Path { let c = base.cornerSize; return Path(roundedRect: r.insetBy(dx: by, dy: by), cornerSize: CGSize(width: max(0, c.width - by), height: max(0, c.height - by)), style: base.style) }
+    public nonisolated func path(in r: CGRect) -> Path { let c = base.cornerSize, r = r.insetBy(dx: by, dy: by); return r.isNull ? Path() : Path(roundedRect: r, cornerSize: CGSize(width: max(0, c.width - by), height: max(0, c.height - by)), style: base.style) }
     public nonisolated func inset(by n: CGFloat) -> Self { Self(base: base, by: by + n) }
 }
 public struct UnevenRoundedRectangle: InsettableShape {
@@ -155,7 +155,7 @@ public struct Circle: InsettableShape {
     public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { let s = p.replacingUnspecifiedDimensions(), d = min(s.width, s.height); return CGSize(width: d, height: d) }
 }
 public struct Ellipse: InsettableShape { public nonisolated init() {}; public nonisolated func path(in r: CGRect) -> Path { Path(ellipseIn: r) }; public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) } }
-public struct InsetOf<S: Shape>: InsettableShape { var base: S, by: CGFloat; public nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { base.layoutDirectionBehavior }; public nonisolated var animatableData: AnimatablePair<S.AnimatableData, CGFloat> { get { AnimatablePair(base.animatableData, by) } set { base.animatableData = newValue.first; by = newValue.second } }; nonisolated init(_ s: S, _ n: CGFloat) { (base, by) = (s, n) }; public nonisolated func path(in r: CGRect) -> Path { base.path(in: r.insetBy(dx: by, dy: by)) }; public nonisolated func inset(by n: CGFloat) -> Self { Self(base, by + n) } }
+public struct InsetOf<S: Shape>: InsettableShape { var base: S, by: CGFloat; public nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { base.layoutDirectionBehavior }; public nonisolated var animatableData: AnimatablePair<S.AnimatableData, CGFloat> { get { AnimatablePair(base.animatableData, by) } set { base.animatableData = newValue.first; by = newValue.second } }; nonisolated init(_ s: S, _ n: CGFloat) { (base, by) = (s, n) }; public nonisolated func path(in r: CGRect) -> Path { let r = r.insetBy(dx: by, dy: by); return r.isNull ? Path() : base.path(in: r) }; public nonisolated func inset(by n: CGFloat) -> Self { Self(base, by + n) } }
 public struct AnyShape: Shape { let own: any Shape; public nonisolated init<S: Shape>(_ s: S) { own = s }; public nonisolated func path(in r: CGRect) -> Path { own.path(in: r) }; public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { own.sizeThatFits(p) } }
 extension Shape where Self == Rectangle { public nonisolated static var rect: Rectangle { Rectangle() } }
 extension Shape where Self == Circle { public nonisolated static var circle: Circle { Circle() } }

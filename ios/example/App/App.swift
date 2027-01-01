@@ -60,6 +60,7 @@ struct ExampleApp: App {
             case "over": OverView()
             case "audited": AuditedView().ignoresSafeArea()
             case "page": PageView().ignoresSafeArea()
+            case "browsing": BrowsingView()
             default: NavigationStack { BasketView(basket: basket) }
             }
         }

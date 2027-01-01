@@ -1,0 +1,126 @@
+[-] | mismatch Int Expected to decode Int but found an array instead. | mismatch Double Expected to decode Double but found an array instead. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '-' at end of number around line 1, column 2. | 3840 Number with minus sign but no digits around line 1, column 2.
+[- 1] | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '1' in array around line 1, column 4. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '1' in array around line 1, column 4. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '1' in array around line 1, column 4. | 3840 Number with minus sign but no digits around line 1, column 2.
+[.] | mismatch Int Expected to decode Int but found an array instead. | mismatch Double Expected to decode Double but found an array instead. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '.' around line 1, column 3. | 3840 Decimal point with no digits around line 1, column 1.
+[0x] | mismatch Int Expected to decode Int but found an array instead. | mismatch Double Expected to decode Double but found an array instead. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'x' in number around line 1, column 3. | 3840 Hex number without next digit around line 1, column 3.
+[+,1] | mismatch Int Expected to decode Int but found an array instead. | mismatch Double Expected to decode Double but found an array instead. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '+' at end of number around line 1, column 2. | 3840 Malformed number around line 1, column 2.
+-a | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'a' after '-' in number around line 1, column 2. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'a' after '-' in number around line 1, column 2. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Number with minus sign but no digits around line 1, column 1.
+.a | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'a' after '.' in number around line 1, column 2. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'a' after '.' in number around line 1, column 2. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Decimal point with no digits around line 1, column 0.
+0xfg | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'f' in number around line 1, column 3. | corrupt [] The given data was not valid JSON. | 3840 Number 0xfg is not representable in Swift. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Garbage at end around line 1, column 3.
+1.e | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'e' at end of number around line 1, column 3. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'e' at end of number around line 1, column 3. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Number with exponent followed by EoF around line 1, column 2.
+1e | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'e' at end of number around line 1, column 2. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'e' at end of number around line 1, column 2. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Number with exponent followed by EoF around line 1, column 1.
+1ex | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'x' in number around line 1, column 3. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'x' in number around line 1, column 3. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Number with 'e' but no additional digits around line 1, column 2.
+[1e] | mismatch Int Expected to decode Int but found an array instead. | mismatch Double Expected to decode Double but found an array instead. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'e' at end of number around line 1, column 3. | 3840 Number with 'e' but no additional digits around line 1, column 3.
+0x1_ | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '_' after top-level value around line 1, column 4. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '_' after top-level value around line 1, column 4. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '_' after top-level value around line 1, column 4. | 3840 Garbage at end around line 1, column 3.
+-0x | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'x' in number around line 1, column 3. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'x' in number around line 1, column 3. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Hex number without next digit (EoF) around line 1, column 2.
+--1 | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '-' after '-' in number around line 1, column 2. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '-' after '-' in number around line 1, column 2. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Number with minus sign but no digits around line 1, column 1.
++-1 | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '-' after '+' in number around line 1, column 2. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '-' after '+' in number around line 1, column 2. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | true -1
+-. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '.' around line 1, column 3. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '.' around line 1, column 3. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Decimal point before EoF around line 1, column 1.
+[1.5.2] | mismatch Int Expected to decode Int but found an array instead. | mismatch Double Expected to decode Double but found an array instead. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '.' in number around line 1, column 5. | 3840 Badly formed array around line 1, column 4.
+1 2 | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '2' after top-level value around line 1, column 3. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '2' after top-level value around line 1, column 3. | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '2' after top-level value around line 1, column 3. | 3840 Garbage at end around line 1, column 2.
+[nu | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | 3840 Unexpected end of file during JSON parse. around line 1, column 1.
+tru | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | 3840 Unexpected end of file during JSON parse. around line 1, column 0.
+fals | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | 3840 Unexpected end of file during JSON parse. around line 1, column 0.
+[Inf] | mismatch Int Expected to decode Int but found an array instead. | mismatch Double Expected to decode Double but found an array instead. | corrupt [] The given data was not valid JSON. | 3840 Invalid Infinity value around line 1, column 2. | 3840 Partial infinity around character %lu (EoF). around line 1, column 1.
+-Inf | corrupt [] The given data was not valid JSON. | 3840 Invalid Infinity value around line 1, column 2. | corrupt [] The given data was not valid JSON. | 3840 Invalid Infinity value around line 1, column 2. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Partial infinity around character %lu (EoF). around line 1, column 1.
+N | corrupt [] The given data was not valid JSON. | 3840 Invalid NaN value around line 1, column 1. | corrupt [] The given data was not valid JSON. | 3840 Invalid NaN value around line 1, column 1. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Partial NaN around character %lu (EoF). around line 1, column 0.
+0x7FFFFFFFFFFFFFFF | 9223372036854775807 | corrupt [] The given data was not valid JSON. | 3840 Number 0x7FFFFFFFFFFFFFFF is not representable in Swift. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | true 9223372036854775807
+0x8000000000000000 | corrupt [] The given data was not valid JSON. | 3840 Number 0x8000000000000000 is not representable in Swift. | 9.223372036854776e+18 | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | true 9223372036854775808
+-0x8000000000000000 | -9223372036854775808 | -9.223372036854776e+18 | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | true -9223372036854775808
+1E5 | 100000 | 100000.0 | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | true 100000
+0e0 | 0 | 0.0 | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | true 0
+-0x0 | 0 | 0.0 | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | true 0
+00 | corrupt [] The given data was not valid JSON. | 3840 Number with leading zero around line 1, column 2. | corrupt [] The given data was not valid JSON. | 3840 Number with leading zero around line 1, column 2. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Number with leading zero around line 1, column 1.
+-01 | corrupt [] The given data was not valid JSON. | 3840 Number with leading zero around line 1, column 3. | corrupt [] The given data was not valid JSON. | 3840 Number with leading zero around line 1, column 3. | mismatch Array<Any> Expected to decode Array<Any> but found number instead. | 3840 Number with leading zero around line 1, column 2.
+"\'\\0\'" | "corrupt [] The given data was not valid JSON. | 3840 Invalid escape sequence \'0\' around line 1, column 3." | "3840 Unsupported escaped null around line 1, column 1."
+"\'\\0a\'" | "corrupt [] The given data was not valid JSON. | 3840 Invalid escape sequence \'0\' around line 1, column 3." | "3840 Unsupported escaped null around line 1, column 1."
+"\'\\v\'" | "corrupt [] The given data was not valid JSON. | 3840 Invalid escape sequence \'v\' around line 1, column 3." | "3840 Invalid escape sequence around line 1, column 1."
+"\'\\/\'" | "/" | "true /"
+"\'\\a\'" | "corrupt [] The given data was not valid JSON. | 3840 Invalid escape sequence \'a\' around line 1, column 3." | "3840 Invalid escape sequence around line 1, column 1."
+"\'\\u12\'" | "corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file" | "3840 Unterminated string around line 1, column 0."
+"\'\\u12zz\'" | "corrupt [] The given data was not valid JSON. | 3840 Invalid hex digit in unicode escape sequence \'12zz\' around line 1, column 4." | "3840 Invalid hex digit in unicode escape sequence around line 1, column 5."
+"\'\\ud800\'" | "corrupt [] The given data was not valid JSON. | 3840 Missing low code point in surrogate pair around line 1, column 8." | "3840 Unexpected end of file during string parse (expected low-surrogate code point but did not find one). around line 1, column 1."
+"\'\\udc00\'" | "corrupt [] The given data was not valid JSON. | 3840 Invalid unicode scalar value \'0xdc00\' around line 1, column 4." | "3840 Unable to convert hex escape sequence (no high character) to UTF8-encoded character. around line 1, column 1."
+"\'\\ \'" | "corrupt [] The given data was not valid JSON. | 3840 Invalid escape sequence \'â\' around line 1, column 3." | "3840 Invalid escape sequence around line 1, column 1."
+"\'\\\ra\'" | "\ra" | "true a"
+"\'\\é\'" | "corrupt [] The given data was not valid JSON. | 3840 Invalid escape sequence \'Ã\' around line 1, column 3." | "3840 Invalid escape sequence around line 1, column 1."
+"\'\ra\'" | "corrupt [] The given data was not valid JSON. | 3840 Unescaped control character \'0xd\' around line 2, column 0." | "3840 Unescaped control character around line 1, column 1."
+"\'\r\na\'" | "corrupt [] The given data was not valid JSON. | 3840 Unescaped control character \'0xd\' around line 2, column 0." | "3840 Unescaped control character around line 1, column 1."
+"\'\u{7F}\'" | "\u{7F}" | "true \u{7F}"
+"\'\\x" | "corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file" | "3840 Unterminated string around line 1, column 0."
+"\'\\xe9\'" | "é" | "3840 Unable to convert data to string around line 1, column 0."
+"\'\\" | "corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file" | "3840 Unterminated string around line 1, column 0."
+"\'a\\" | "corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file" | "3840 Unterminated string around line 1, column 0."
+"{a.b:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '.' in object around line 1, column 3. | true {    "a.b" = 1;}
+"{a+b:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '+' in object around line 1, column 3. | true {    "a+b" = 1;}
+"{a/b:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '/' in object around line 1, column 3. | true {    "a/b" = 1;}
+"{a//b\n:1}" | ["a": 1] | true {    a = 1;}
+"{a\'b:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character ''' in object around line 1, column 3. | true {    "a'b" = 1;}
+"{a\"b:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '"' in object around line 1, column 3. | true {    "a\"b" = 1;}
+"{a,b:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character ',' in object around line 1, column 3. | true {    "a,b" = 1;}
+"{a}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '}' in object around line 1, column 3. | 3840 Unterminated string around line 1, column 1.
+"{a]:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character ']' in object around line 1, column 3. | true {    "a]" = 1;}
+"{-a:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '-' at beginning of JSON5 unquoted key around line 1, column 2. | 3840 Disallowed first character in JSON5 object key around line 1, column 1.
+"{a\\:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character ':' around line 1, column 4. | 3840 Unterminated string around line 1, column 1.
+"{\\x41:1}" | ["\\x41": 1] | true {    A = 1;}
+"{a :1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'Â' in object around line 1, column 3. | 3840 Unable to convert data to string around line 1, column 1.
+"{a\tb:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'b' in object around line 1, column 4. | 3840 Unescaped control character around line 1, column 2.
+"{a\n:1}" | ["a": 1] | true {    a = 1;}
+"{Ⅰ:1}" | ["Ⅰ": 1] | 3840 Unable to convert data to string around line 1, column 1.
+"{à:1}" | ["à": 1] | true {    "a\U0300" = 1;}
+"{̀:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'Ì' at beginning of JSON5 unquoted key around line 1, column 2. | 3840 Disallowed first character in JSON5 object key around line 1, column 1.
+"{😀:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'ð' at beginning of JSON5 unquoted key around line 1, column 2. | 3840 Disallowed first character in JSON5 object key around line 1, column 1.
+"{a😀:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'ð' in object around line 1, column 3. | true {    "a\Ud83d\Ude00" = 1;}
+"{a:1,b}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '}' in object around line 1, column 7. | 3840 Unterminated string around line 1, column 5.
+"{\'a" | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | 3840 Unterminated string around line 1, column 1.
+"{\'a\'" | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | 3840 Unexpected end of file around line 1, column 4.
+"{a:1," | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | 3840 Unexpected end of file during JSON parse. around line 1, column 4.
+"[1," | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | 3840 Unexpected end of file during JSON parse. around line 1, column 2.
+"[" | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | 3840 Unexpected end of file during JSON parse. around line 1, column 0.
+"{" | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | 3840 Unexpected end of file during JSON parse. around line 1, column 0.
+"{a:/" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '/' around line 1, column 4. | 3840 Invalid value around line 1, column 3.
+"/*" | corrupt [] The given data was not valid JSON. | 3840 Unterminated block comment | 3840 JSON text did not have any content around line 1, column 2.
+"[1]/" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '/' after top-level value around line 1, column 4. | 3840 Garbage at end around line 1, column 3.
+"[1]//" | mismatch Dictionary<String, Any> Expected to decode Dictionary<String, Any> but found an array instead. | true (    1)
+"{/" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '/' at beginning of JSON5 unquoted key around line 1, column 2. | 3840 Disallowed first character in JSON5 object key around line 1, column 1.
+"{ a:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'Â' at beginning of JSON5 unquoted key around line 1, column 2. | 3840 Disallowed first character in JSON5 object key around line 1, column 1.
+"\"a\tb\"" mismatch Array<Any> Expected to decode Array<Any> but found a string instead.
+   3840 Unescaped control character around line 1, column 2.
+"\"a\nb\"" mismatch Array<Any> Expected to decode Array<Any> but found a string instead.
+   3840 Unescaped control character around line 1, column 2.
+"\"a\r\nb\"" mismatch Array<Any> Expected to decode Array<Any> but found a string instead.
+   3840 Unescaped control character around line 1, column 2.
+"\"\u{01}\"" mismatch Array<Any> Expected to decode Array<Any> but found a string instead.
+   3840 Unescaped control character around line 1, column 1.
+"[1,\n2\n,x]" corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'x' around line 3, column 2.
+   3840 Invalid value around line 3, column 1.
+"[1,\r\n2,x]" corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'x' around line 2, column 3.
+   3840 Invalid value around line 2, column 2.
+"[\"a\n\",1]" corrupt [] The given data was not valid JSON. | 3840 Unescaped control character '0xa' around line 2, column 0.
+   3840 Unescaped control character around line 1, column 3.
+"a:1" | ["a": 1] | true {    a = 1;}
+"{a:1}" | ["a": 1] | true {    a = 1;}
+"\"a\":1," | ["a": 1] | true {    a = 1;}
+"a:1,b:2" | ["a": 1, "b": 2] | true {    a = 1;    b = 2;}
+"" | [:] | true {}
+"a:1}" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '}' around line 1, column 4. | 3840 Badly formed object around line 1, column 3.
+"[1]" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '[' at beginning of JSON5 unquoted key around line 1, column 1. | 3840 Disallowed first character in JSON5 object key around line 1, column 0.
+"1" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '1' at beginning of JSON5 unquoted key around line 1, column 1. | 3840 Disallowed first character in JSON5 object key around line 1, column 0.
+"// x\na:1" | ["a": 1] | true {    a = 1;}
+" a : 1 " | ["a": 1] | true {    a = 1;}
+"a" | corrupt [] The given data was not valid JSON. | 3840 Unexpected end of file | 3840 Unterminated string around line 1, column 0.
+"a 1" | corrupt [] The given data was not valid JSON. | 3840 Unexpected character '1' in object around line 1, column 3. | 3840 No value for key in object around line 1, column 2.
+"a":1 ["a": 1]
+  {    a = 1;}
+{"a":1} ["a": 1]
+  {    a = 1;}
+a:1 corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'a' around line 1, column 2.
+  3840 No string key for value in object around line 1, column 0.
+"a":1, ["a": 1]
+  {    a = 1;}
+[1] corrupt [] The given data was not valid JSON. | 3840 Unexpected character '[' around line 1, column 2.
+  3840 No string key for value in object around line 1, column 0.
+ [:]
+  {}
+A(unquoted: "and you can quote me on that", singleQuotes: "I can use \"double quotes\" here", lineBreaks: "Look, Mom! \nNo \\n\'s!", hexadecimal: 912559, leadingDecimalPoint: 0.8675309, andTrailing: 8675309.0, positiveSign: 1, trailingComma: "in objects", andIn: ["arrays"], backwardsCompatible: "with JSON")
+corrupt [] The given data was not valid JSON. | 3840 Unexpected character 'y' around line 1, column 12. mismatch Double Expected to decode Double but found a string instead. corrupt [] The given data was not valid JSON. | 3840 Number 0x80 is not representable in Swift. [18446744073709551615, 3] [true, false] [nil, Optional(1)] [2001-01-01 00:00:05 +0000] [http://a.b] [-inf, 0.25]
+exit 0

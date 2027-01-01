@@ -41,7 +41,9 @@ final class RuleSet {
             return try list.reduce(0) { guard let s = $1 as? String, let n = all[s] else { throw bad("Invalid string in the trigger flags array.") }; return $0 | n }
         }
         try pattern(filter, t["url-filter-is-case-sensitive"] as? Bool ?? false)
-        out.word(try marks("resource-type", kinds))
+        let of = try marks("resource-type", kinds)
+        if of & 2048 != 0 { unready("rules for the windows that pages open (`popup`)") as Void }
+        out.word(of)
         out.byte(UInt8(try marks("load-type", ["first-party": 1, "third-party": 2])))
         out.byte(UInt8(try marks("load-context", ["top-frame": 1, "child-frame": 2])))
         out.text((t["request-method"] as? String ?? "").uppercased())

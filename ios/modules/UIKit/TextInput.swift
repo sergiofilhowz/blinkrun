@@ -714,6 +714,7 @@ extension UITextViewDelegate {
     func textFieldDidBeginEditing(_ f: UITextField)
     func textFieldShouldEndEditing(_ f: UITextField) -> Bool
     func textFieldDidEndEditing(_ f: UITextField)
+    func textFieldDidEndEditing(_ f: UITextField, reason: UITextField.DidEndEditingReason)
     func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool
     func textFieldDidChangeSelection(_ f: UITextField)
     func textFieldShouldClear(_ f: UITextField) -> Bool
@@ -725,6 +726,8 @@ extension UITextFieldDelegate {
     public func textFieldDidBeginEditing(_ f: UITextField) {}
     public func textFieldShouldEndEditing(_ f: UITextField) -> Bool { true }
     public func textFieldDidEndEditing(_ f: UITextField) {}
+    /// Who has this one isn't asked the other.
+    public func textFieldDidEndEditing(_ f: UITextField, reason: UITextField.DidEndEditingReason) { textFieldDidEndEditing(f) }
     public func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool { true }
     public func textFieldDidChangeSelection(_ f: UITextField) {}
     public func textFieldShouldClear(_ f: UITextField) -> Bool { true }
@@ -736,6 +739,7 @@ extension UITextFieldDelegate {
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     @_foreign("UITextBorderStyle") public nonisolated enum BorderStyle: Int, Sendable { case none, line, bezel, roundedRect }
     @_foreign public nonisolated enum ViewMode: Int, Sendable { case never, whileEditing, unlessEditing, always }
+    @_foreign("UITextFieldDidEndEditingReason") public nonisolated enum DidEndEditingReason: Int, Sendable { case committed }
     open weak var delegate: (any UITextFieldDelegate)?
     private var words = "", marked: NSRange?, picked = NSRange(location: 0, length: 0)
     open var text: String? { get { words } set { looks = nil; holds(newValue ?? "") } }
@@ -840,7 +844,7 @@ extension UITextFieldDelegate {
         follows()
         choosing.goes()
         setNeedsLayout()
-        delegate?.textFieldDidEndEditing(self)
+        delegate?.textFieldDidEndEditing(self, reason: .committed)
         sendActions(for: .editingDidEnd)
         return true
     }
