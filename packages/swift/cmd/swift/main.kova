@@ -22,7 +22,7 @@ fn add_c(all: mut sources::Sources, folder: String, io: std::Io) !std::IoError {
             files->push("${folder}/${one.name}")
         }
     }
-    all->add_c(path::basename(folder), "${folder}/include", ["-I${folder}/include"], files)
+    all->add_c(path::basename(folder), "${folder}/include", ["-I${folder}/include"], own files, List<String>.new())
 }
 
 fn main(args: []String, io: std::Io) u8!std::IoError {

@@ -31,11 +31,11 @@ pub struct Module {
     // `-default-isolation MainActor`
     pub main: bool,
     pub language: [2]u32,
-    // What is in C, how it is compiled, and where it is that Swift finds its headers
+    // What is in C, how it is compiled, where Swift finds its headers, and which others it calls
     pub c_files: List<String>,
     pub c_flags: List<String>,
-    pub folder: String,
     pub headers: String,
+    pub needs: List<String>,
     // The folder of its own, in the app's, that its resources lie in
     pub bundle: String,
     // It is a package's.
@@ -52,8 +52,8 @@ fn Module.of(name: String) Module {
         language: [5, 0],
         c_files: List<String>.new(),
         c_flags: List<String>.new(),
-        folder: "",
         headers: "",
+        needs: List<String>.new(),
         bundle: "",
         outside: false,
     }

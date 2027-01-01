@@ -15,9 +15,30 @@ struct Graph {
     store: String,
     // What is asked for and not read yet: where it is, by identity
     missing: Map<String, Package>,
-    // The targets that are in, as `package/target`
+    // The targets that are in, as `package/target`, and where each one's headers and those of what
+    // it needs are
     taken: Set<String>,
+    headers: Map<String, Reach>,
     modules: List<Module>,
+}
+
+// The targets in C that somebody sees: where their headers are, and their names
+struct Reach {
+    folders: List<String>,
+    names: List<String>,
+}
+
+fn Reach.new() Reach {
+    return Reach{ folders: List<String>.new(), names: List<String>.new() }
+}
+
+fn (r: mut Reach)->add(other: Reach) {
+    for i, one in other.folders {
+        if !r.folders.contains(one) {
+            r.folders->push(one.clone())
+            r.names->push(other.names[i].clone())
+        }
+    }
 }
 
 // Which state of a package a Package.resolved chose
@@ -243,6 +264,7 @@ fn (g: mut Graph)->take_target(at: usize, name: String, io: std::Io) bool!Projec
     }
     let traits: Set<String> = g.all[at].traits()
     var ready = true
+    var sees: Reach = Reach.new()
     for one in items_at(found, "dependencies") {
         if !is_for_us(one, traits) {
             continue
@@ -252,12 +274,15 @@ fn (g: mut Graph)->take_target(at: usize, name: String, io: std::Io) bool!Projec
         let plain: String = text_at(one, "name")
         if target != "" {
             ready = (try g->take_target(at, target, io)) && ready
+            g.see(mut sees, at, target)
         } else if plain != "" && g.all[at].target(plain) != null {
             ready = (try g->take_target(at, plain, io)) && ready
+            g.see(mut sees, at, plain)
         } else if (
             product != "" && text_at(one, "package") == "" && g.all[at].product(product) != null
         ) {
             ready = (try g->take_product(at, product, io)) && ready
+            g.see_product(mut sees, at, product)
         } else {
             var wanted: String = product.clone()
             if wanted == "" {
@@ -283,14 +308,29 @@ fn (g: mut Graph)->take_target(at: usize, name: String, io: std::Io) bool!Projec
                 ready = false
             } else {
                 ready = (try g->take_product(of, wanted, io)) && ready
+                g.see_product(mut sees, of, wanted)
             }
         }
     }
     if ready && !g.taken.contains(key) {
-        g.taken->add(own key)
-        try g->add_target(at, found, traits, io)
+        g.taken->add(key.clone())
+        try g->add_target(at, found, traits, mut sees, io)
+        g.headers->put(own key, own sees)
     }
     return ready
+}
+
+fn (g: Graph).see(sees: mut Reach, at: usize, target: String) {
+    let of: ?Reach = g.headers.get("${at}/${target}")
+    if of != null {
+        sees->add(of)
+    }
+}
+
+fn (g: Graph).see_product(sees: mut Reach, at: usize, product: String) {
+    for one in g.all[at].product(product) ?? List<String>.new() {
+        g.see(mut sees, at, one)
+    }
 }
 
 fn (g: mut Graph)->take_product(at: usize, name: String, io: std::Io) bool!ProjectError {
@@ -307,7 +347,8 @@ fn (g: mut Graph)->take_product(at: usize, name: String, io: std::Io) bool!Proje
 
 // ---- a target's files
 
-const C_FILES: [7]String = [".c", ".m", ".cc", ".cpp", ".cxx", ".mm", ".S"]
+// What else may be there (C++, Objective-C, assembly) isn't read: who calls it is told so.
+const C_FILES: [1]String = [".c"]
 
 // What Xcode takes for a resource without being told
 const KNOWN_KINDS: [6]String = [
@@ -406,6 +447,7 @@ fn (g: mut Graph)->add_target(
     at: usize,
     target: json::Value,
     traits: Set<String>,
+    sees: mut Reach,
     io: std::Io,
 ) !ProjectError {
     let kind: String = text_at(target, "type")
@@ -425,9 +467,7 @@ fn (g: mut Graph)->add_target(
         m.words->push(one.clone())
     }
     m.language = g.all[at].language()
-    m.folder = folder.clone()
     m.outside = true
-    m.headers = text_at(target, "headers")
     for one in items_at(target, "swift") {
         if !is_for_us(one, traits) {
             continue
@@ -477,6 +517,20 @@ fn (g: mut Graph)->add_target(
         }
     }
     m->walk(folder, by, io)
+    if m.files.len() == 0 && m.c_files.len() > 0 {
+        var headers: String = text_at(target, "headers")
+        if headers == "" {
+            headers = "include"
+        }
+        m.headers = path::resolve(headers, folder)
+        m.c_flags->push("-I${m.headers}")
+        for one in sees.folders {
+            m.c_flags->push("-I${one}")
+        }
+        m.needs = sees.names.clone()
+        sees.folders->push(m.headers.clone())
+        sees.names->push(m.name.clone())
+    }
     if m.resources.len() > 0 {
         m.bundle = "${g.all[at].name()}_${name}.bundle"
     }
@@ -517,6 +571,7 @@ fn (plan: mut Plan)->add_packages(pins: own Map<String, Pin>, io: std::Io) !Proj
         store: store_folder(io),
         missing: Map<String, Package>.new(),
         taken: Set<String>.new(),
+        headers: Map<String, Reach>.new(),
         modules: List<Module>.new(),
     }
     for one in plan.packages {

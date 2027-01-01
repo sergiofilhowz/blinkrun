@@ -37,6 +37,19 @@ pub struct Sources {
     pub system: String,
     // Modules in C
     pub c: cc::World,
+    targets: List<Target>,
+}
+
+// A target in C. It may have several modules, those in its module map.
+struct Target {
+    name: String,
+    config: u32,
+    // Its modules
+    first: u32,
+    end: u32,
+    files: List<String>,
+    needs: List<String>,
+    taken: bool,
 }
 
 // What `#if` asks for, everywhere, and in modules that don't say how they are compiled
@@ -55,7 +68,7 @@ pub fn Sources.new() Sources {
     var c: cc::World = cc::World.new()
     c.in_swift = true
     c.library_module = "Darwin"
-    return Sources{ modules: List<Module>.new(), system: "iOS", c: own c }
+    return Sources{ modules: List<Module>.new(), system: "iOS", c: own c, targets: List<Target>.new() }
 }
 
 // Adds all modules of a folder. One that is there already stays as it is.
@@ -100,8 +113,26 @@ pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, wa
     )
 }
 
-// Adds a target in C: where its public headers are, how it is compiled (`-I…`, `-D…`), its files.
-pub fn (s: mut Sources)->add_c(name: String, headers: String, flags: []String, files: []String) {
+// Whether anything of this is in C
+pub fn (s: Sources).has_c() bool {
+    return s.targets.len() > 0
+}
+
+// The library of C that isn't in a folder: a file of it, `include/stdio.h`
+pub fn (s: mut Sources)->give_c_file(path: String, text: String) {
+    s.c->use_library("<C>")
+    s.c.r->give_file("<C>/${path}", text.bytes())
+}
+
+// Adds a target in C: where its public headers are, how it is compiled (`-I…`, `-D…`), its files,
+// and the other targets whose functions it calls.
+pub fn (s: mut Sources)->add_c(
+    name: String,
+    headers: String,
+    flags: []String,
+    files: own List<String>,
+    needs: own List<String>,
+) {
     var paths = List<String>.new()
     var defines = List<String>.new()
     for one in flags {
@@ -112,9 +143,36 @@ pub fn (s: mut Sources)->add_c(name: String, headers: String, flags: []String, f
         }
     }
     let config: u32 = s.c->add_config(paths, defines)
+    let first: u32 = u32(s.c.module_count())
     s.c->add_modules(name, headers, config)
-    for one in files {
-        s.c->add_source(one, config)
+    s.targets->push(
+        Target{
+            name: name.clone(),
+            config: config,
+            first: first,
+            end: u32(s.c.module_count()),
+            files: own files,
+            needs: own needs,
+            taken: false,
+        },
+    )
+}
+
+// The files of a target are the program's, as somebody has imported it.
+fn (s: mut Sources)->take_target(i: usize) {
+    if s.targets[i].taken {
+        return
+    }
+    s.targets[i].taken = true
+    for one in s.targets[i].files {
+        s.c->add_source(one, s.targets[i].config)
+    }
+    for name in s.targets[i].needs.clone() {
+        for k in 0..<s.targets.len() {
+            if s.targets[k].name == name {
+                s->take_target(k)
+            }
+        }
     }
 }
 
@@ -123,6 +181,11 @@ fn (s: mut Sources)->show_c(name: String) ?usize {
     let id: ?u32 = s.c.module_named(name)
     if id == null {
         return null
+    }
+    for i in 0..<s.targets.len() {
+        if s.targets[i].first <= id && id < s.targets[i].end {
+            s->take_target(i)
+        }
     }
     let text: String = s.c->swift_of(id)
     s->add_module_with(

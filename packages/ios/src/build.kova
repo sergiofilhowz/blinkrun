@@ -25,6 +25,10 @@ struct App {
 fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
     var all: sources::Sources = sources::Sources.new()
     for m in plan.modules {
+        if m.files.len() == 0 && m.c_files.len() > 0 {
+            all->add_c(m.name, m.headers, m.c_flags, m.c_files.clone(), m.needs.clone())
+            continue
+        }
         var files = List<sources::File>.new()
         for at in m.files {
             let one: sources::File!std::IoError = sources::File.read(at, io)
