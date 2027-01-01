@@ -83,6 +83,7 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
 @_foreign public nonisolated struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let invalid = Self(rawValue: 0) }
 
 @MainActor @preconcurrency public protocol UIApplicationDelegate: NSObjectProtocol {
+    @objc optional var window: UIWindow? { get set }
     func application(_ a: UIApplication, willFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool
     func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool
     func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask
@@ -189,7 +190,7 @@ extension UISceneDelegate {
     public func sceneDidDisconnect(_ s: UIScene) {}
     public func scene(_ s: UIScene, openURLContexts: Set<UIOpenURLContext>) {}
 }
-@MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate {}
+@MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate { @objc optional var window: UIWindow? { get set } }
 
 // MARK: An app that is open
 

@@ -32,11 +32,7 @@ import Foundation
     public weak var scene: UIScene?
     public var userInfo: [String: Any]?, stateRestorationActivity: NSUserActivity?
 }
-/// Apple's protocols have it as an optional member: a delegate has a window or not, which may be nil or not.
-extension UIApplicationDelegate { public var window: UIWindow?? { Self.window(of: self) } }
-extension UIWindowSceneDelegate { public var window: UIWindow?? { Self.window(of: self) } }
 extension NSObjectProtocol {
-    fileprivate static func window(of d: AnyObject) -> UIWindow?? { _message(d, "window", 1).map { $0(d, nil, nil) as? UIWindow } }
     /// Hands the window that UIKit made to a delegate that has a place for it.
     func keeps(_ w: UIWindow) { if let set = _message(self, "window", 2) { _ = set(self, w, nil) } }
 }
