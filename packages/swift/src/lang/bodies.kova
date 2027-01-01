@@ -2128,6 +2128,7 @@ fn (w: mut Program)->write(notes: []Note) {
         match n.what {
             Nt.Type => w.facts[at].type = n.a
             Nt.Pick, Nt.Operator => {
+                w->check_available(n.a, n.node, w.s.ctx)
                 let id: u32 = u32(w.picks.len())
                 w.picks->push(Pick{ decl: n.a, pack: n.b, base: n.c, next: 0, how: n.how })
                 if w.facts[at].pick == 0 {
