@@ -15,7 +15,7 @@ nonisolated final class PDFWriter {
     func number(_ a: PDFAnnotation) -> Int? { numbers[ObjectIdentifier(a)] }
 
     func data() -> Data {
-        for k in ["kCGPDFContextUserPassword", "kCGPDFContextOwnerPassword"] { if options[k] != nil { unready("a PDF with a password") } }
+        out.lock(options)
         let flat = (options["PDFDocumentWriteBurnInAnnotations"] as? NSNumber)?.boolValue == true, root = out.number(), tree = out.number()
         let all = doc.leaves.map { (page: $0.page, dict: $0.dict, file: $0.page == nil ? doc.file : $0.page!.file, id: out.number()) }
         var ids: [ObjectIdentifier: Int] = [:]
@@ -24,6 +24,12 @@ nonisolated final class PDFWriter {
             if let f = p.file, let d = p.page == nil ? p.dict : p.page!.first, let n = f.leaves.first(where: { $0.0 === d })?.1 { out.keep(n, of: f, as: p.id) }
             guard let page = p.page else { continue }
             numbers[ObjectIdentifier(page)] = p.id
+            // A note opens as a room beside it.
+            for a in page.notes ?? [] where a.type == "Text" && a.popup == nil && a.id == nil {
+                let b = a.bounds, p = PDFAnnotation(bounds: CGRect(x: b.maxX + 4, y: b.maxY + 4, width: 72, height: 36), forType: .popup, withProperties: nil)
+                (p.color, p.modificationDate, p.note, a.popup) = (a.color, a.modificationDate, a, p)
+                page.notes!.insert(p, at: page.notes!.firstIndex { $0 === a }! + 1)
+            }
             for a in page.notes ?? [] { let n = out.number(); numbers[ObjectIdentifier(a)] = n; if let i = a.id, let f = p.file { out.keep(i, of: f, as: n) } }
         }
         for p in all {
@@ -70,10 +76,10 @@ nonisolated final class PDFWriter {
     private func about() -> [String: PDFThing] {
         var d: [String: PDFThing] = [:]
         for (k, v) in doc.documentAttributes ?? [:] {
-            let k = (k.base as? PDFDocumentAttribute)?.rawValue ?? "\(k)"
+            let k = "\(k)"
             switch v { case let t as Date: d[k] = PDFFile.date(t); case let l as [String]: d[k] = .words(l.joined(separator: ", ")); case let s as String: d[k] = .words(s); default: d[k] = .words("\(v)") }
         }
-        d["Producer"] = .words("iOS Version 27.0 Quartz PDFContext")
+        d["Producer"] = .words(PDFOutput.maker)
         let now = PDFFile.date(Date())
         d["ModDate"] = now
         if d["CreationDate"] == nil { d["CreationDate"] = now }

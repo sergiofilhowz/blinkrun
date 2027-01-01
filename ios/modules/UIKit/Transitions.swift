@@ -76,11 +76,14 @@ extension UIViewControllerTransitioningDelegate {
         override var isMoving: Bool { MainActor.assumeIsolated { passing?.leaves != nil } }
     }
     let containerView: UIView, presentationStyle: UIModalPresentationStyle, isAnimated: Bool
-    private let from: UIViewController?, to: UIViewController?, views: (from: UIView?, to: UIView?)
+    private let from: UIViewController?, to: UIViewController?
     private let mover: (any UIViewControllerAnimatedTransitioning)?, hand: (any UIViewControllerInteractiveTransitioning)?
     /// Where somebody's view is at first, and where it is to be at last
-    private let stands: (UIViewController, Bool) -> CGRect
-    private let over: (Bool) -> Void
+    var stands: (UIViewController, Bool) -> CGRect = { _, _ in .zero }
+    /// What is done with them once it is over, or came to nothing
+    var over: (Bool) -> Void = { _ in }
+    /// Those that an app may move
+    var views: (from: UIView?, to: UIView?) = (nil, nil)
     private(set) var isInteractive = false, transitionWasCancelled = false
     let initiallyInteractive: Bool
     private var isOver = false, began = Frame.time, percent: CGFloat = 0
@@ -89,14 +92,21 @@ extension UIViewControllerTransitioningDelegate {
     fileprivate var leaves: (from: CGFloat, since: Double, lasts: Double)?
     private var along: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = [], after: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = [], changes: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = []
 
-    init(in v: UIView, from: UIViewController?, _ fromView: UIView?, to: UIViewController?, _ toView: UIView?, style: UIModalPresentationStyle = .none, mover: (any UIViewControllerAnimatedTransitioning)?, hand: (any UIViewControllerInteractiveTransitioning)?, stands: @escaping (UIViewController, Bool) -> CGRect, over: @escaping (Bool) -> Void) {
-        (containerView, self.from, self.to, views, presentationStyle, isAnimated) = (v, from, to, (fromView, toView), style, mover != nil)
-        (self.mover, self.hand, self.stands, self.over, initiallyInteractive) = (mover, hand, stands, over, hand?.wantsInteractiveStart == true)
+    /// `known`: how long it takes is known before it begins, as in a stack and among tabs.
+    init(in v: UIView, from: UIViewController?, to: UIViewController?, style: UIModalPresentationStyle = .none, mover: (any UIViewControllerAnimatedTransitioning)?, hand: (any UIViewControllerInteractiveTransitioning)? = nil, known: Bool = false) {
+        (containerView, self.from, self.to, presentationStyle, isAnimated, self.known) = (v, from, to, style == .automatic ? .formSheet : style, mover != nil, known)
+        (self.mover, self.hand, initiallyInteractive) = (mover, hand, hand?.wantsInteractiveStart == true)
         super.init()
+        if known { asks() }
     }
+    /// Asks who moves them how long that takes.
+    func asks() { lasts = mover?.transitionDuration(using: self) ?? 0 }
     /// Sets it going.
     func begins() {
-        guard let mover else { goesAlong(); return completeTransition(true) }
+        asks()
+        hasBegun = true
+        // Without a motion it is over once it is laid out.
+        guard let mover else { goesAlong(); return Frame.over(later: true) { self.completeTransition(true) } }
         began = Frame.time
         if let hand {
             isInteractive = initiallyInteractive
@@ -105,6 +115,9 @@ extension UIViewControllerTransitioningDelegate {
         } else { mover.animateTransition(using: self) }
         goesAlong()
     }
+    private(set) var hasBegun = false
+    private let known: Bool
+    private var lasts = 0.0
     /// Says it to who moves them: of a hand that goes by parts of the whole.
     fileprivate func moves() { mover?.animateTransition(using: self) }
     fileprivate var interrupts: UIViewPropertyAnimator? { (mover as? NSObject)?.responds(to: Selector("interruptibleAnimatorForTransition:")) == true ? mover!.interruptibleAnimator(using: self) as? UIViewPropertyAnimator : nil }
@@ -133,17 +146,24 @@ extension UIViewControllerTransitioningDelegate {
         (hand as? UIPercentDrivenInteractiveTransition)?.ends()
         if !done { transitionWasCancelled = true; meter.ends(at: 0) } else { meter.ends(at: 1) }
         over(done)
-        mover?.animationEnded(done)
         let all = after
         after = []
         for f in all { f(self) }
+        mover?.animationEnded(done)
     }
 
     // MARK: To who goes along
-    lazy var transitionDuration: TimeInterval = mover?.transitionDuration(using: self) ?? 0
+    var transitionDuration: TimeInterval { known || hasBegun ? lasts : 0 }
     let isInterruptible = false
     var isCancelled: Bool { transitionWasCancelled }
-    fileprivate var share: CGFloat { guard let l = leaves else { return percent }; let p = l.lasts > 0 ? CGFloat(max(0, min(1, (Frame.time - l.since) / l.lasts))) : 1; return l.from + ((transitionWasCancelled ? 0 : 1) - l.from) * p }
+    fileprivate var share: CGFloat { guard let l = leaves else { return percent }; let p = l.lasts > 0 ? CGFloat(Self.along(completionCurve, max(0, min(1, (Frame.time - l.since) / l.lasts)))) : 1; return l.from + ((transitionWasCancelled ? 0 : 1) - l.from) * p }
+    /// How far it is, for what the system itself lets go along
+    var part: CGFloat { isOver ? transitionWasCancelled ? 0 : 1 : hand != nil ? share : lasts > 0 ? CGFloat(max(0, min(1, (Frame.time - began) / lasts))) : 0 }
+    /// How far what goes by a curve is at a part of its time
+    private static func along(_ c: UIView.AnimationCurve, _ t: Double) -> Double {
+        if c.rawValue == 7 { let x = 9.2335 * t; return t >= 1 ? 1 : 1 - (1 + x) * exp(-x) }
+        return Motion.curve(UIView.AnimationOptions(rawValue: UInt(c.rawValue) << 16)).value(at: t)
+    }
     var percentComplete: CGFloat { isOver ? 1 : hand != nil ? share : 0 }
     var completionVelocity: CGFloat { hand?.completionSpeed ?? 1 }
     var completionCurve: UIView.AnimationCurve { hand?.completionCurve ?? .easeInOut }
@@ -169,8 +189,7 @@ extension UIViewControllerTransitioningDelegate {
 private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     let way: UIModalTransitionStyle, goes: Bool
     init(_ w: UIModalTransitionStyle, goes: Bool) { (way, self.goes) = (w, goes) }
-    /// As Swing.sheet
-    var motion: Motion { Motion(0.506, 0, [], (333.32, 36.514, 0)) }
+    var motion: Motion { Swing.sheet.motion }
     func transitionDuration(using c: (any UIViewControllerContextTransitioning)?) -> TimeInterval { 0.506 }
     func animateTransition(using c: any UIViewControllerContextTransitioning) {
         guard let who = c.viewController(forKey: goes ? .from : .to), let v = c.view(forKey: goes ? .from : .to) ?? who.viewIfLoaded else { return c.completeTransition(true) }
@@ -190,7 +209,7 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
 /// A hand that says how far it is. All that is said to move meanwhile stands on that part of its time, and goes on from there when it lets go.
 @MainActor @preconcurrency open class UIPercentDrivenInteractiveTransition: NSObject, UIViewControllerInteractiveTransitioning {
     open private(set) var duration: CGFloat = 0, percentComplete: CGFloat = 0
-    open var completionSpeed: CGFloat = 1, completionCurve = UIView.AnimationCurve.easeInOut, timingCurve: (any UITimingCurveProvider)?, wantsInteractiveStart = true
+    open var completionSpeed: CGFloat = 1, completionCurve = UIView.AnimationCurve(rawValue: 7)!, timingCurve: (any UITimingCurveProvider)?, wantsInteractiveStart = true
     private weak var passing: Passing?
     private var animator: UIViewPropertyAnimator?
     private var layer: CALayer? { passing?.containerView.layer }
@@ -212,6 +231,8 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     }
     open func pause() {
         guard let passing, !passing.isInteractive else { return }
+        timer?.invalidate()
+        timer = nil
         passing.pauseInteractiveTransition()
         percentComplete = passing.percentComplete
         if let animator { animator.pauseAnimation() } else if let layer { let at = layer.convertTime(Frame.time, from: nil); (layer.speed, layer.beginTime, layer.timeOffset) = (0, 0, at) }
@@ -222,14 +243,25 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
         if on { passing.finishInteractiveTransition() } else { passing.cancelInteractiveTransition() }
         if let animator { animator.isReversed = !on; return animator.continueAnimation(withTimingParameters: timingCurve, durationFactor: 0) }
         guard let layer else { return }
-        let now = layer.superlayer?.convertTime(Frame.time, from: nil) ?? Frame.time
-        layer.beginTime = now
-        layer.timeOffset = Double(percentComplete * duration)
-        layer.speed = Float(on ? completionSpeed : -completionSpeed)
+        // The clock of all that moves in there goes by the curve, and by itself once it is at the end.
+        func ends() {
+            let now = layer.superlayer?.convertTime(Frame.time, from: nil) ?? Frame.time
+            (layer.beginTime, layer.timeOffset, layer.speed) = (now, Double(on ? duration : 0), on ? 1 : -1)
+            (timer, percentComplete) = (nil, on ? 1 : 0)
+        }
+        guard passing.leaves?.lasts ?? 0 > 0 else { return ends() }
+        let t = Timer(timeInterval: 1 / 120, repeats: true) { [weak self, weak passing] t in MainActor.assumeIsolated {
+            guard let self, let passing, self.timer === t, let l = passing.leaves else { return t.invalidate() }
+            guard Frame.time - l.since < l.lasts else { t.invalidate(); return ends() }
+            layer.timeOffset = Double(passing.part * duration)
+        } }
+        timer = t
+        RunLoop.main.add(t, forMode: .common)
     }
+    private var timer: Timer?
     open func finish() { lets(true) }
     open func cancel() { lets(false) }
-    fileprivate func ends() { if animator == nil, let layer { (layer.speed, layer.timeOffset, layer.beginTime) = (1, 0, 0) }; (passing, animator, percentComplete) = (nil, nil, 0) }
+    fileprivate func ends() { timer?.invalidate(); timer = nil; if animator == nil, let layer { (layer.speed, layer.timeOffset, layer.beginTime) = (1, 0, 0) }; (passing, animator, percentComplete) = (nil, nil, 0) }
 }
 
 // MARK: Who says where what is presented stands
@@ -266,7 +298,7 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) {}
 }
 /// What is over the window while somebody is presented in a way of the app's own
-final class Room: UIView {
+final class UITransitionView: UIView {
     private let how: UIPresentationController
     init(_ h: UIPresentationController, in w: UIWindow) {
         how = h
@@ -277,76 +309,101 @@ final class Room: UIView {
     override func layoutSubviews() { how.containerViewWillLayoutSubviews(); super.layoutSubviews(); how.containerViewDidLayoutSubviews() }
 }
 extension UIViewController: UIContentContainer {
-    /// How it is presented by what the app says itself, if that is so
-    func ownWay(_ over: UIViewController, _ source: UIViewController, _ animated: Bool) -> (how: UIPresentationController, mover: (any UIViewControllerAnimatedTransitioning)?)? {
+    /// Asks at once what the app says itself of how this one comes: who says where it stands, who moves it, and whose hand that is in.
+    func ownWay(over under: UIViewController, _ source: UIViewController, _ animated: Bool, in window: UIWindow) -> Passing? {
         let d = transitioningDelegate, own = modalPresentationStyle == .custom
-        let how = own ? d?.presentationController(forPresented: self, presenting: over, source: source) : nil
-        let mover = animated ? d?.animationController(forPresented: self, presenting: over, source: source) : nil
+        let said = own ? d?.presentationController(forPresented: self, presenting: nil, source: source) : nil
+        let mover = animated ? d?.animationController(forPresented: self, presenting: under, source: source) : nil
         guard own || mover != nil else { return nil }
-        return (how ?? UIPresentationController(presentedViewController: self, presenting: over), mover)
+        let hand = mover.flatMap { d?.interactionControllerForPresentation(using: $0) }
+        // A sheet that somebody else moves is a sheet all the same.
+        if !own, let way = stageWay { return Passing(in: Stage(self, way, in: window), from: under, to: self, style: modalPresentationStyle, mover: mover, hand: hand) }
+        let how = said ?? UIPresentationController(presentedViewController: self, presenting: under)
+        ownHow = how
+        return Passing(in: UITransitionView(how, in: window), from: under, to: self, style: modalPresentationStyle, mover: animated ? mover ?? Cover(modalTransitionStyle, goes: false) : nil, hand: hand)
     }
+    /// The same for how it goes.
+    func ownWay(back under: UIViewController, _ animated: Bool, in window: UIWindow) -> Passing? {
+        let d = transitioningDelegate, mover = animated ? d?.animationController(forDismissed: self) : nil
+        guard ownHow != nil || mover != nil else { return nil }
+        let hand = mover.flatMap { d?.interactionControllerForDismissal(using: $0) }
+        let room: UIView = ownHow?.room ?? stage ?? { let how = UIPresentationController(presentedViewController: self, presenting: under), r = UITransitionView(how, in: window); (ownHow, how.room) = (how, r); return r }()
+        return Passing(in: room, from: self, to: under, style: modalPresentationStyle, mover: animated ? mover ?? Cover(modalTransitionStyle, goes: true) : nil, hand: hand)
+    }
+    private func how(of p: Passing) -> UIPresentationController { ownHow ?? presentationController! }
     /// It comes in a room of its own, over `under`.
-    func enters(_ how: UIPresentationController, _ mover: (any UIViewControllerAnimatedTransitioning)?, _ moves: Bool, in window: UIWindow, over under: UIViewController, _ done: @escaping (Bool) -> Void) {
-        let room = Room(how, in: window), removes = how.shouldRemovePresentersView
+    func enters(_ p: Passing, in window: UIWindow, over under: UIViewController, _ done: @escaping (Bool) -> Void) {
+        let how = how(of: p), room = p.containerView, stage = room as? Stage, removes = stage == nil && how.shouldRemovePresentersView
         how.room = room
+        how.preferredContentSizeDidChange(forChildContentContainer: self)
+        stage?.mover = { [weak p] in p?.part ?? 1 }
+        stage?.place()
         window.addSubview(room)
-        let mover = moves ? mover ?? Cover(modalTransitionStyle, goes: false) : nil
+        how.presentationTransitionWillBegin()
+        p.asks()
         var left: (() -> Void)?, there: (() -> Void)?
-        let hand = mover.flatMap { m in m is Cover ? nil : transitioningDelegate?.interactionControllerForPresentation(using: m) }
-        let p = Passing(in: room, from: under, removes ? under.view : nil, to: self, how.presentedView, style: modalPresentationStyle, mover: mover, hand: hand, stands: { [weak self] c, first in
-            c === self ? (first ? .zero : how.frameOfPresentedViewInContainerView) : first || !removes ? room.bounds : .zero
-        }) { [weak self] ok in
+        func frame() -> CGRect { stage?.plate.frame ?? how.frameOfPresentedViewInContainerView }
+        p.stands = { [weak self] c, first in c === self ? first ? .zero : frame() : first ? frame() : removes ? .zero : room.bounds }
+        p.over = { [weak self] ok in
             guard let self else { return }
-            (self.passing, under.passing) = (nil, nil)
+            how.presentationTransitionDidEnd(ok)
             if ok {
-                if let v = how.presentedView, v.superview == nil { v.frame = how.frameOfPresentedViewInContainerView; room.addSubview(v) }
-                left?(); there?()
+                if let v = p.views.to, v.superview == nil { v.frame = frame(); room.addSubview(v) }
+                if removes { under.stepsOut() }
+                there?(); left?()
+                stage?.mover = nil
             } else {
-                let back = removes ? under.coming(true) : {}, out = self.parts(true)
-                how.presentedView?.removeFromSuperview(); self.viewIfLoaded?.removeFromSuperview()
-                back(); out(); there?(); left?()
+                let out = parts(true)
+                p.views.to?.removeFromSuperview(); viewIfLoaded?.removeFromSuperview()
+                out()
+                under.passing = nil
+                if removes { under.coming(true) { under.stepsIn() }() }
                 room.removeFromSuperview()
                 how.room = nil
             }
-            how.presentationTransitionDidEnd(ok)
+            (passing, under.passing) = (nil, nil)
             done(ok)
         }
-        (passing, under.passing) = (p, p)
-        how.presentationTransitionWillBegin()
-        if removes { left = under.parts(moves) }
-        there = coming(moves) {
+        if removes { left = under.parts(p.isAnimated); under.stepsOut(into: room) }
+        there = coming(p.isAnimated) {
+            p.views = (removes ? under.view : nil, stage?.plate ?? how.presentedView)
+            if !p.isAnimated, let v = p.views.to, v !== stage?.plate { v.frame = frame(); room.addSubview(v) }
             p.begins()
             room.layoutIfNeeded()
         }
     }
     /// It goes out of its room, or not after all.
-    func leaves(_ how: UIPresentationController, _ moves: Bool, over under: UIViewController, _ done: @escaping (Bool) -> Void) {
-        guard let room = how.room else { return done(true) }
-        let removes = how.shouldRemovePresentersView, mover: (any UIViewControllerAnimatedTransitioning)? = moves ? transitioningDelegate?.animationController(forDismissed: self) ?? Cover(modalTransitionStyle, goes: true) : nil
+    func leaves(_ p: Passing, over under: UIViewController, _ done: @escaping (Bool) -> Void) {
+        let how = how(of: p), room = p.containerView, stage = room as? Stage, removes = stage == nil && how.shouldRemovePresentersView
+        // One that came the system's way has had no room of its own.
+        if room.superview == nil, let v = viewIfLoaded, let w = v.superview { isCarried = true; w.addSubview(room); room.addSubview(v); isCarried = false }
+        stage?.mover = { [weak p] in 1 - (p?.part ?? 1) }
+        how.dismissalTransitionWillBegin()
+        p.asks()
         var left: (() -> Void)?, there: (() -> Void)?
-        let hand = mover.flatMap { m in m is Cover ? nil : transitioningDelegate?.interactionControllerForDismissal(using: m) }
-        let p = Passing(in: room, from: self, how.presentedView, to: under, removes ? under.view : nil, style: modalPresentationStyle, mover: mover, hand: hand, stands: { [weak self] c, first in
-            c === self ? (first ? how.frameOfPresentedViewInContainerView : .zero) : first && removes ? .zero : room.bounds
-        }) { [weak self] ok in
+        func frame() -> CGRect { stage?.plate.frame ?? how.frameOfPresentedViewInContainerView }
+        let at = stage == nil ? nil : frame()
+        p.stands = { [weak self] c, first in c === self ? at ?? frame() : first ? .zero : room.bounds }
+        p.over = { [weak self] ok in
             guard let self else { return }
-            (self.passing, under.passing) = (nil, nil)
-            if ok {
-                how.presentedView?.removeFromSuperview(); self.viewIfLoaded?.removeFromSuperview()
-                there?(); left?()
-                room.removeFromSuperview()
-                how.room = nil
-            } else {
-                let back = self.coming(true), out = removes ? under.parts(true) : {}
-                back(); out(); left?(); there?()
-            }
             how.dismissalTransitionDidEnd(ok)
+            if ok {
+                if stage == nil { p.views.from?.removeFromSuperview(); viewIfLoaded?.removeFromSuperview() }
+                if removes { under.stepsIn() }
+                if let stage { stage.leaves(now: true) {}; viewIfLoaded?.removeFromSuperview() } else { room.removeFromSuperview() }
+                how.room = nil
+                there?(); left?()
+            } else {
+                if removes { let out = under.parts(true); under.stepsOut(); out() }
+                stage?.mover = nil
+                coming(true)()
+            }
+            (passing, under.passing) = (nil, nil)
             done(ok)
         }
-        (passing, under.passing) = (p, p)
-        how.dismissalTransitionWillBegin()
-        left = parts(moves)
-        if removes { there = under.coming(moves) }
-        p.begins()
+        left = parts(p.isAnimated)
+        func goes() { p.views = (stage?.plate ?? how.presentedView, removes ? under.view : nil); p.begins() }
+        if removes { there = under.coming(p.isAnimated, enters: goes) } else { goes() }
     }
     open func preferredContentSizeDidChange(forChildContentContainer c: any UIContentContainer) {}
     open func systemLayoutFittingSizeDidChange(forChildContentContainer c: any UIContentContainer) {}

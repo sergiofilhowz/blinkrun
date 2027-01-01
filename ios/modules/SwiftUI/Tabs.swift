@@ -87,7 +87,17 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     private var tabs: [Box] { kid?.boxes ?? [] }
     /// What is said of a tab, by the modifiers right around it.
     private static func said(_ b: Box, _ name: String) -> Marked? { sequence(first: b) { ($0 as? Around)?.own }.lazy.compactMap { $0 as? Marked }.first { $0.name == name } }
-    private func tag(_ i: Int) -> S? { let b = tabs[i]; return Self.said(b, "tag")?.values.first as? S ?? (S.self == Int.self ? i as? S : nil) }
+    /// What its tag says, or what the `ForEach` that made it calls it, or its place.
+    private func tag(_ b: Box, _ i: Int) -> S? {
+        if let t = Self.said(b, "tag")?.values.first as? S { return t }
+        var from = b.node
+        while let n = from, n !== self, let up = n.up {
+            if let e = up as? any Named, let k = e.all.firstIndex(where: { $0 === n }) { if let t = e.picked(at: e.awake[k]).base as? S { return t }; break }
+            from = up
+        }
+        return S.self == Int.self ? i as? S : nil
+    }
+    private func tag(_ i: Int) -> S? { tag(tabs[i], i) }
     /// A tab that nobody gave a value goes by its picture, among others that do.
     func isNamed(_ i: Int) -> Bool { i < tabs.count && tabs.count > 1 && !faces.contains { $0.own != nil } && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
     private static func face(_ b: Box) -> TabFace {
@@ -135,7 +145,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     func settle(_ h: Host) {
         guard pages != nil, let v = kid?.firstScroll?.scroll, v.bounds.width > 0 else { return }
         let all = turned, asked = view?.selection?.wrappedValue
-        func tag(_ i: Int) -> S? { Self.said(all[i], "tag")?.values.first as? S ?? (S.self == Int.self ? i as? S : nil) }
+        func tag(_ i: Int) -> S? { self.tag(all[i], i) }
         if let asked, last == nil || last!.asked != asked, let to = all.indices.first(where: { tag($0) == asked }) {
             if to != page { v.setContentOffset(CGPoint(x: CGFloat(to) * v.bounds.width, y: v.contentOffset.y), animated: last != nil) }
             last = (to, asked)
@@ -243,10 +253,12 @@ struct LyingTabFaceView: View {
 }
 struct TabFaceView: View {
     let face: TabFace, on: Bool, tint: Color
+    /// It is the line of letters in a symbol that is in the middle, and not all of its room.
+    private static func up(_ p: String) -> CGFloat { let i = Symbol(SymbolVariants.none.fill.name(p)).insets(Looks.tabPicture); return (i.bottom - i.top) / 2 }
     var body: some View {
         VStack(spacing: 0) {
             Color.clear.frame(width: 1, height: 34.5)
-                .overlay { if let p = face.picture { Image(systemName: p).symbolVariant(.fill).font(.system(size: 18, weight: .medium)).padding(.top, 5.5) } else { face.own?.padding(.top, 5.5) } }
+                .overlay { if let p = face.picture { Image(systemName: p).symbolVariant(.fill).font(.system(size: 18, weight: .medium)).padding(.top, 5.5).offset(y: Self.up(p)) } else { face.own?.padding(.top, 5.5) } }
                 .overlay(alignment: .topLeading) { if let b = face.badge { TabBadge(words: b).fixedSize().offset(x: 12.33, y: 2) } }
             Text(verbatim: face.words).font(.system(size: 10, weight: on ? .semibold : .medium)).frame(height: 12)
         }

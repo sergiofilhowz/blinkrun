@@ -147,20 +147,23 @@ fn (w: Program).apart_groups() Groups {
     for i in 0..<count {
         j.all->push(u32(i))
     }
+    let cons: Reach = w.s.cons_in
+    let vars: Reach = w.s.vars_in
     var of = List<u32>.new()
-    for c in w.s.cons {
+    for n in 0..<cons.count(w.s.cons.len()) {
+        let c: Con = w.s.cons[cons.at(n)]
         j.first = 0
         if !c.done {
             w.join_con(mut j, c)
         }
         of->push(j.first)
     }
-    var out = Groups{ cons: own of, vars: List<u32>.filled(count, 0), count: 0 }
+    var out = Groups{ cons: own of, vars: List<u32>.new(), count: 0 }
     // The number of each group, by the variable that stands for it
     var numbers = List<u32>.filled(count, 0)
     for i in 0..<out.cons.len() {
         if out.cons[i] == 0 {
-            if !w.s.cons[i].done {
+            if !w.s.cons[cons.at(i)].done {
                 // One without a variable goes with the first.
                 out.cons[i] = 1
                 out.count = math::max(out.count, 1)
@@ -174,10 +177,44 @@ fn (w: Program).apart_groups() Groups {
         }
         out.cons[i] = numbers[r]
     }
-    for i in 0..<count {
-        out.vars[i] = numbers[usize(root_of(mut j.all, u32(i)))]
+    for n in 0..<vars.count(count) {
+        out.vars->push(numbers[usize(root_of(mut j.all, u32(vars.at(n))))])
     }
     return out
+}
+
+// The part of a list that is looked at: from `first` up to `last`, and what was put to its end
+// since. What a group has lies close together, so that a hundred of them don't ask each other.
+pub struct Reach {
+    first: usize,
+    last: usize,
+    tail: usize,
+}
+
+pub const EVERYWHERE: Reach = Reach{ first: 0, last: 0, tail: 0 }
+
+fn (r: Reach).count(all: usize) usize {
+    return r.last - r.first + all - r.tail
+}
+
+fn (r: Reach).at(n: usize) usize {
+    if n < r.last - r.first {
+        return r.first + n
+    }
+    return n - (r.last - r.first) + r.tail
+}
+
+// From the first to the last of group `k`, among those that `r` has
+fn (r: Reach).of_group(k: u32, groups: List<u32>, all: usize) Reach {
+    var first: usize = all
+    var last: usize = 0
+    for n, of in groups {
+        if of == k {
+            first = math::min(first, r.at(n))
+            last = r.at(n) + 1
+        }
+    }
+    return Reach{ first: math::min(first, last), last: last, tail: all }
 }
 
 fn add_scores(a: u64, b: u64) u64 {
@@ -189,10 +226,41 @@ fn add_scores(a: u64, b: u64) u64 {
     return out
 }
 
-// Solves each group by itself. Null if there is only one, or if one leaves something open.
-fn (w: mut Program)->search_apart() ?bool {
+// So many open conditions make it worth while to look for groups before a variable is given a type.
+const MANY_OPEN: usize = 60
+
+// `[.a("x"), .b("y"), …] + more()`, once it is known what is in the list: a hundred elements have
+// nothing to do with each other, and a way more for one of them isn't tried with all the ways of
+// the others. What is of one piece is asked again after one variable more, then after two, four…
+fn (w: mut Program)->search_parts(step: Step) ?bool {
+    if w.s.rest > 0 {
+        w.s.rest -= 1
+        return null
+    }
     var open: usize = 0
-    for c in w.s.cons {
+    for n in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        open += usize(u32(!w.s.cons[w.s.cons_in.at(n)].done))
+    }
+    if open < MANY_OPEN {
+        return null
+    }
+    let g: Groups = w.apart_groups()
+    if g.count >= 2 {
+        let each: ?bool = w->search_groups(g, step)
+        if each != null {
+            return each
+        }
+    }
+    w.s.rest = w.s.rest_next
+    w.s.rest_next *= 2
+    return null
+}
+
+// Each group by itself. Null if there is only one, or if one leaves something open.
+fn (w: mut Program)->search_apart(step: Step) ?bool {
+    var open: usize = 0
+    for n in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let c: Con = w.s.cons[w.s.cons_in.at(n)]
         if !c.done && (c.kind == Ck.Pick || c.kind == Ck.Operator) {
             open += 1
         }
@@ -204,25 +272,65 @@ fn (w: mut Program)->search_apart() ?bool {
     if g.count < 2 {
         return null
     }
+    return w->search_groups(g, step)
+}
+
+// `step` is what would be done next if there were no groups.
+fn (w: mut Program)->search_groups(g: Groups, step: Step) ?bool {
+    let cons: Reach = w.s.cons_in
+    let vars: Reach = w.s.vars_in
+    // Its group is the first: where that step can't be right, that is known before all the others
+    // are solved for nothing.
+    var first: usize = 1
+    if step.kind == Sk.Bind {
+        let sought: usize = usize(w.types.at(step.at).a - w.s.base)
+        for n, of in g.vars {
+            if of != 0 && vars.at(n) == sought {
+                first = usize(of)
+            }
+        }
+    } else {
+        for n, of in g.cons {
+            if of != 0 && cons.at(n) == usize(step.at) {
+                first = usize(of)
+            }
+        }
+    }
+    let found: ?bool = w->search_each(g, first, cons, vars)
+    w.s.cons_in = cons
+    w.s.vars_in = vars
+    return found
+}
+
+fn (w: mut Program)->search_each(g: Groups, first: usize, cons: Reach, vars: Reach) ?bool {
     let kept: ?Solution = mem::replace(mut w.s.best, null)
     var score: u64 = w.s.score
     var binds = List<[2]u32>.new()
     var notes = List<Note>.new()
-    for k in 1..=g.count {
+    for turn in 1..=g.count {
+        var k: usize = turn
+        if turn == 1 {
+            k = first
+        } else if turn <= first {
+            k = turn - 1
+        }
         let m: Mark = w.mark()
-        for i, of in g.cons {
+        for n, of in g.cons {
             if of != 0 && usize(of) != k {
-                w->close(u32(i))
+                w->close(u32(cons.at(n)))
             }
         }
         var waiting = List<usize>.new()
-        for i, of in g.vars {
+        for n, of in g.vars {
+            let i: usize = vars.at(n)
             if usize(of) != k && !w.s.infos[i].apart {
                 w.s.infos[i].apart = true
                 waiting->push(i)
             }
         }
         w.s.score = 0
+        w.s.cons_in = cons.of_group(u32(k), g.cons, w.s.cons.len())
+        w.s.vars_in = vars.of_group(u32(k), g.vars, w.s.infos.len())
         let found: bool = w->search()
         let best: ?Solution = mem::replace(mut w.s.best, null)
         w->undo(m)
@@ -233,7 +341,8 @@ fn (w: mut Program)->search_apart() ?bool {
             w.s.best = own kept
             return false
         }
-        for i, of in g.vars {
+        for n, of in g.vars {
+            let i: usize = vars.at(n)
             if usize(of) != k || w.vars[usize(w.s.base) + i] != 0 {
                 continue
             }
@@ -253,9 +362,9 @@ fn (w: mut Program)->search_apart() ?bool {
         return false
     }
     w.s.score = score
-    for i, of in g.cons {
+    for n, of in g.cons {
         if of != 0 {
-            w->close(u32(i))
+            w->close(u32(cons.at(n)))
         }
     }
     for one in binds {
