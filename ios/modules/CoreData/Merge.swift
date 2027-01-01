@@ -75,7 +75,7 @@ open class NSMergePolicy: NSObject, @unchecked Sendable {
             if let there = c.databaseObject {
                 if there._state.contains(.fault) { there._fire() }
                 switch mergeType {
-                case .mergeByPropertyObjectTrumpMergePolicyType, .overwriteMergePolicyType: context._becomes(there, last, all: mergeType == .overwriteMergePolicyType)
+                case .mergeByPropertyObjectTrumpMergePolicyType, .overwriteMergePolicyType: context._becomes(there, last, all: mergeType == .overwriteMergePolicyType && last._state.contains(.inserted))
                 default: break
                 }
                 for o in alive where o !== there { context._drop(o, for: there) }

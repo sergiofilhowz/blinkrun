@@ -12,6 +12,8 @@ public struct FetchDescriptor<T: PersistentModel> {
         if let p = predicate { r.predicate = NSPredicate(_says: p._says) { try p.evaluate(($0 as! _Object).of(T.self)) } }
         r.sortDescriptors = sortBy.map { NSSortDescriptor(_named: $0) }
         (r.fetchLimit, r.fetchOffset, r.includesPendingChanges) = (fetchLimit ?? 0, fetchOffset ?? 0, includePendingChanges)
+        // What others have saved comes with what is fetched, and not by itself.
+        r.shouldRefreshRefetchedObjects = true
         return r
     }
     /// Whether another asks for the same
@@ -31,7 +33,7 @@ public struct FetchResultsCollection<Element: PersistentModel>: RandomAccessColl
 
 /// Where an app works with its models. Nothing that is done here is seen elsewhere until it is saved.
 public class ModelContext: Equatable, CustomDebugStringConvertible {
-    public static let willSave = Notification.Name("SwiftData.ModelContextWillSave"), didSave = Notification.Name("SwiftData.ModelContextDidSave")
+    public static let willSave = Notification.Name("ModelContextWillSave"), didSave = Notification.Name("ModelContextDidSave")
     public enum NotificationKey: String, Sendable { case queryGeneration, invalidatedAllIdentifiers, insertedIdentifiers = "inserted", updatedIdentifiers = "updated", deletedIdentifiers = "deleted", refreshedIdentifiers = "refreshed", invalidatedIdentifiers = "invalidated" }
     /// The container has its main context and that has the container: as long as an app runs, they stay.
     public let container: ModelContainer
@@ -46,10 +48,10 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
         container = c
         _core = NSManagedObjectContext(concurrencyType: main ? .mainQueueConcurrencyType : .confinementConcurrencyType)
         _core.persistentStoreCoordinator = c.coordinator
-        _core.mergePolicy = NSMergePolicy.mergeByPropertyObjectTrump
+        _core.mergePolicy = NSMergePolicy.overwrite
         autosaveEnabled = main
         _core._owner = self
-        if main { _core.automaticallyMergesChangesFromParent = true; listen() }
+        if main { listen() }
     }
     deinit { listener.map { NotificationCenter.default.removeObserver($0) } }
 
@@ -84,8 +86,8 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     public func rollback() { core.rollback() }
     public func transaction(block: () throws -> Void) throws { try block(); try save() }
     public func save() throws {
-        guard hasChanges else { return }
         NotificationCenter.default.post(name: Self.willSave, object: self)
+        guard hasChanges else { return }
         var about: [AnyHashable: Any] = [:]
         func ids(_ all: [NSManagedObject]) -> [PersistentIdentifier] { all.map { PersistentIdentifier($0.objectID) } }
         core.processPendingChanges()
