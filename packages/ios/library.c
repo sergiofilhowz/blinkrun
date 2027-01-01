@@ -977,8 +977,11 @@ static const uint8_t lib_Foundation_Markdown_swift[] = {
 static const uint8_t lib_Foundation_Measurement_swift[] = {
 #embed "../../ios/lib/Foundation/Measurement.swift"
 };
-static const uint8_t lib_Foundation_MeasurementText_swift[] = {
-#embed "../../ios/lib/Foundation/MeasurementText.swift"
+static const uint8_t lib_Foundation_MeasurementFormatter_swift[] = {
+#embed "../../ios/lib/Foundation/MeasurementFormatter.swift"
+};
+static const uint8_t lib_Foundation_MeasurementStyle_swift[] = {
+#embed "../../ios/lib/Foundation/MeasurementStyle.swift"
 };
 static const uint8_t lib_Foundation_Messages_swift[] = {
 #embed "../../ios/lib/Foundation/Messages.swift"
@@ -1315,6 +1318,21 @@ static const uint8_t lib___C_Streams_swift[] = {
 };
 static const uint8_t lib_os_os_swift[] = {
 #embed "../../ios/lib/os/os.swift"
+};
+static const uint8_t lib_simd_Functions_swift[] = {
+#embed "../../ios/lib/simd/Functions.swift"
+};
+static const uint8_t lib_simd_Lengths_swift[] = {
+#embed "../../ios/lib/simd/Lengths.swift"
+};
+static const uint8_t lib_simd_Matrices_swift[] = {
+#embed "../../ios/lib/simd/Matrices.swift"
+};
+static const uint8_t lib_simd_Names_swift[] = {
+#embed "../../ios/lib/simd/Names.swift"
+};
+static const uint8_t lib_simd_Quaternions_swift[] = {
+#embed "../../ios/lib/simd/Quaternions.swift"
 };
 static const uint8_t lib_zlib_Zlib_swift[] = {
 #embed "../../ios/lib/zlib/Zlib.swift"
@@ -2826,7 +2844,8 @@ static const struct {
     {"lib/Foundation/LocaleText.swift", lib_Foundation_LocaleText_swift, sizeof lib_Foundation_LocaleText_swift},
     {"lib/Foundation/Markdown.swift", lib_Foundation_Markdown_swift, sizeof lib_Foundation_Markdown_swift},
     {"lib/Foundation/Measurement.swift", lib_Foundation_Measurement_swift, sizeof lib_Foundation_Measurement_swift},
-    {"lib/Foundation/MeasurementText.swift", lib_Foundation_MeasurementText_swift, sizeof lib_Foundation_MeasurementText_swift},
+    {"lib/Foundation/MeasurementFormatter.swift", lib_Foundation_MeasurementFormatter_swift, sizeof lib_Foundation_MeasurementFormatter_swift},
+    {"lib/Foundation/MeasurementStyle.swift", lib_Foundation_MeasurementStyle_swift, sizeof lib_Foundation_MeasurementStyle_swift},
     {"lib/Foundation/Messages.swift", lib_Foundation_Messages_swift, sizeof lib_Foundation_Messages_swift},
     {"lib/Foundation/Mirrors.swift", lib_Foundation_Mirrors_swift, sizeof lib_Foundation_Mirrors_swift},
     {"lib/Foundation/NSAttributedString.swift", lib_Foundation_NSAttributedString_swift, sizeof lib_Foundation_NSAttributedString_swift},
@@ -2939,6 +2958,11 @@ static const struct {
     {"lib/Synchronization/Values.swift", lib_Synchronization_Values_swift, sizeof lib_Synchronization_Values_swift},
     {"lib/__C/Streams.swift", lib___C_Streams_swift, sizeof lib___C_Streams_swift},
     {"lib/os/os.swift", lib_os_os_swift, sizeof lib_os_os_swift},
+    {"lib/simd/Functions.swift", lib_simd_Functions_swift, sizeof lib_simd_Functions_swift},
+    {"lib/simd/Lengths.swift", lib_simd_Lengths_swift, sizeof lib_simd_Lengths_swift},
+    {"lib/simd/Matrices.swift", lib_simd_Matrices_swift, sizeof lib_simd_Matrices_swift},
+    {"lib/simd/Names.swift", lib_simd_Names_swift, sizeof lib_simd_Names_swift},
+    {"lib/simd/Quaternions.swift", lib_simd_Quaternions_swift, sizeof lib_simd_Quaternions_swift},
     {"lib/zlib/Zlib.swift", lib_zlib_Zlib_swift, sizeof lib_zlib_Zlib_swift},
     {"modules/AVFAudio/AVFAudio.swift", modules_AVFAudio_AVFAudio_swift, sizeof modules_AVFAudio_AVFAudio_swift},
     {"modules/AVFAudio/Films.swift", modules_AVFAudio_Films_swift, sizeof modules_AVFAudio_Films_swift},
