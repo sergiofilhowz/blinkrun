@@ -209,11 +209,11 @@ final class KeysView: UIView {
     /// The finger is on another key, or on none.
     private func hold(_ k: Key?) {
         wait?.invalidate()
-        guard !isPad, let k, !k.plain, case .write(let s) = k.does, s.count == 1 else { stays = nil; if k?.does == .space, let i = input as? any UITextInput { wait = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.glide(i) } } }; return }
+        guard !isPad, let k, !k.plain, case .write(let s) = k.does, s.count == 1 else { stays = nil; if k?.does == .space, let i = input as? any UITextInput { wait = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.glide(i) } } }; return }
         var rows = Self.kin[s] ?? []
         if rows.isEmpty, let like = Self.kin[s.lowercased()] { rows = like.map { $0.map { $0.uppercased() } } }
         stays = Held(key: k, rows: rows)
-        if !rows.isEmpty { wait = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.open() } } }
+        if !rows.isEmpty { wait = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.open() } } }
     }
     private func open() {
         guard var h = stays, case .write(let s) = h.key.does else { return }
@@ -382,8 +382,8 @@ final class KeysView: UIView {
         setNeedsDisplay()
         if k.does == .delete {
             input?.deleteBackward()
-            again = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
-                self?.again = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.input?.deleteBackward() } }
+            again = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
+                self?.again = Timer.inAnyMode(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.input?.deleteBackward() } }
             } }
         }
     }

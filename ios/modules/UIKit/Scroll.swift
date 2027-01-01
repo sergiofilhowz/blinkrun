@@ -79,6 +79,8 @@ extension UIScrollViewDelegate {
     @_spi(Modules) public var loose = UIEdgeInsets.zero
     open func adjustedContentInsetDidChange() {}
     private var wasInset = UIEdgeInsets.zero, wasBars: CGFloat = 0
+    /// While a tap takes a bar away or brings it back: what is at the top goes up with it, and doesn't come down again. Measured
+    static var isByHand = false
     /// What is at the top stays there when a bar comes or goes.
     open override func layoutSubviews() {
         super.layoutSubviews()
@@ -88,6 +90,7 @@ extension UIScrollViewDelegate {
         // Nothing that fits stays pushed up as its room changes.
         defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
         guard contentInsetAdjustmentBehavior != .never else { return wasInset = i }
+        if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return adjustedContentInsetDidChange() }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)
         // More room that the app itself asks for is there to be scrolled to.
@@ -114,6 +117,7 @@ extension UIScrollViewDelegate {
     @_spi(Modules) public internal(set) var going = Going.stands {
         didSet {
             guard going != oldValue else { return }
+            MainLoop.scrolls(self, going == .held || going == .coasts)
             if going == .held || going == .coasts { wentByHand = true }
             if going == .held || going == .coasts { if bars == nil { bars = ScrollBars(self) }; bars?.show() } else { bars?.rest() }
             went(from: oldValue, to: going)

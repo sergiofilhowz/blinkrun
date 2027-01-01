@@ -2201,6 +2201,9 @@ static const uint8_t modules_UIKit_Lines_swift[] = {
 static const uint8_t modules_UIKit_Looks_swift[] = {
 #embed "../../ios/modules/UIKit/Looks.swift"
 };
+static const uint8_t modules_UIKit_MainLoop_swift[] = {
+#embed "../../ios/modules/UIKit/MainLoop.swift"
+};
 static const uint8_t modules_UIKit_MenuMore_swift[] = {
 #embed "../../ios/modules/UIKit/MenuMore.swift"
 };
@@ -2254,6 +2257,9 @@ static const uint8_t modules_UIKit_Sheets_swift[] = {
 };
 static const uint8_t modules_UIKit_Shortcuts_swift[] = {
 #embed "../../ios/modules/UIKit/Shortcuts.swift"
+};
+static const uint8_t modules_UIKit_SideIndex_swift[] = {
+#embed "../../ios/modules/UIKit/SideIndex.swift"
 };
 static const uint8_t modules_UIKit_Slider_swift[] = {
 #embed "../../ios/modules/UIKit/Slider.swift"
@@ -3180,6 +3186,7 @@ static const struct {
     {"modules/UIKit/LayoutSpecs.swift", modules_UIKit_LayoutSpecs_swift, sizeof modules_UIKit_LayoutSpecs_swift},
     {"modules/UIKit/Lines.swift", modules_UIKit_Lines_swift, sizeof modules_UIKit_Lines_swift},
     {"modules/UIKit/Looks.swift", modules_UIKit_Looks_swift, sizeof modules_UIKit_Looks_swift},
+    {"modules/UIKit/MainLoop.swift", modules_UIKit_MainLoop_swift, sizeof modules_UIKit_MainLoop_swift},
     {"modules/UIKit/MenuMore.swift", modules_UIKit_MenuMore_swift, sizeof modules_UIKit_MenuMore_swift},
     {"modules/UIKit/Menus.swift", modules_UIKit_Menus_swift, sizeof modules_UIKit_Menus_swift},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift},
@@ -3198,6 +3205,7 @@ static const struct {
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift},
     {"modules/UIKit/Sheets.swift", modules_UIKit_Sheets_swift, sizeof modules_UIKit_Sheets_swift},
     {"modules/UIKit/Shortcuts.swift", modules_UIKit_Shortcuts_swift, sizeof modules_UIKit_Shortcuts_swift},
+    {"modules/UIKit/SideIndex.swift", modules_UIKit_SideIndex_swift, sizeof modules_UIKit_SideIndex_swift},
     {"modules/UIKit/Slider.swift", modules_UIKit_Slider_swift, sizeof modules_UIKit_Slider_swift},
     {"modules/UIKit/SmallControls.swift", modules_UIKit_SmallControls_swift, sizeof modules_UIKit_SmallControls_swift},
     {"modules/UIKit/Solver.swift", modules_UIKit_Solver_swift, sizeof modules_UIKit_Solver_swift},
