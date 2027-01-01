@@ -2,7 +2,7 @@ import Darwin
 
 // Where the phone is, as far as anybody said: the command, a test of the interface, or nobody. Maps and Core Location ask here.
 
-public enum _Place {
+public enum _WhereItIs {
     /// Latitude, longitude, height, how sure of it across and up, the way it goes, how sure of that, how fast, how sure of that
     nonisolated(unsafe) public private(set) static var now: [Double]? = ProcessInfo.processInfo.environment["BLINKRUN_PLACE"].flatMap(read)
     /// Whoever wants to know that it is elsewhere

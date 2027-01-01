@@ -29,7 +29,7 @@ enum Satellites {
     nonisolated(unsafe) private static var hears = false, asks = false, next = 0
     /// Lasts only as long as the app is open
     nonisolated(unsafe) static var once = false
-    static func listen() { if !hears { hears = true; _Place.heard.append { each { $0.moved() }; ears.values.forEach { $0() } } } }
+    static func listen() { if !hears { hears = true; _WhereItIs.heard.append { each { $0.moved() }; ears.values.forEach { $0() } } } }
     static func each(_ f: (CLLocationManager) -> Void) { managers.removeAll { $0() == nil }; managers.forEach { $0().map(f) } }
     static func hear(_ f: @escaping () -> Void) -> Int { listen(); next += 1; ears[next] = f; return next }
 
@@ -43,7 +43,7 @@ enum Satellites {
     }
     static var mayKnow: Bool { let s = status; return s == .authorizedAlways || s == .authorizedWhenInUse }
     static var location: CLLocation? {
-        _Place.now.map { p in
+        _WhereItIs.now.map { p in
             CLLocation(coordinate: CLLocationCoordinate2D(latitude: p[0], longitude: p[1]), altitude: p[2], horizontalAccuracy: p[3], verticalAccuracy: p[4], course: p[5], courseAccuracy: p[6], speed: p[7], speedAccuracy: p[8], timestamp: Date(), sourceInfo: CLLocationSourceInformation(softwareSimulationState: true, andExternalAccessoryState: false))
         }
     }
