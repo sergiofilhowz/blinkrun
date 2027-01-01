@@ -218,7 +218,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     // MARK: What is sent
 
     private struct Out { var bytes: [UInt8], at = 0, framed = false; let context: ContentContext, whole: Bool, done: SendCompletion }
-    private var outs: [Out] = [], open: ContentContext?, shut = false, parts: [UInt8] = []
+    private var outs: [Out] = [], begun: ContentContext?, shut = false, parts: [UInt8] = []
     /// Something was sent after the last of it, which whoever reads the end is told too.
     private var broken: NWError?
     private func tell(_ c: SendCompletion, _ e: NWError?) { if case .contentProcessed(let f) = c { (queue ?? .global()).async { f(e) } } }
@@ -236,7 +236,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private func push() -> NWError? {
         let w = wire!
         if w.owes { let n = w.secure!.flush(); if n < 0, n != -35 { return posix(-n) } }
-        while !w.owes, let i = open == nil ? (outs.isEmpty ? nil : 0) : outs.firstIndex(where: { $0.context === open }) {
+        while !w.owes, let i = begun == nil ? (outs.isEmpty ? nil : 0) : outs.firstIndex(where: { $0.context === begun }) {
             let o = outs[i]
             if shut { outs.remove(at: i); broken = posix(32); tell(o.done, broken); continue }
             if frames != nil || w.datagrams, !o.framed {
@@ -256,7 +256,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 if w.datagrams, o.whole {
                     let b = outs.remove(at: i).bytes, n = refused != 0 ? -refused : b.withUnsafeBytes { w.give($0.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!, b.count) }
                     refused = 0
-                    (open, parts) = (nil, [])
+                    (begun, parts) = (nil, [])
                     tell(o.done, n < 0 ? posix(-n) : nil)
                     continue
                 }
@@ -269,7 +269,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             }
             outs.remove(at: i)
             tell(o.done, nil)
-            open = o.whole ? nil : o.context
+            begun = o.whole ? nil : o.context
             if o.whole, o.context.isFinal, frames == nil, !w.datagrams { shut = true; w.finish() }
         }
         return nil
@@ -395,7 +395,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         while !cancels {
             if let e = push() ?? pull() { return fail(e) }
             if cancels { break }
-            let waits = !outs.isEmpty && (open == nil || outs.contains { $0.context === open }), reads = !ended && (frames != nil ? closing == nil && held <= 1 << 20 : !asked.isEmpty)
+            let waits = !outs.isEmpty && (begun == nil || outs.contains { $0.context === begun }), reads = !ended && (frames != nil ? closing == nil && held <= 1 << 20 : !asked.isEmpty)
             if w.hub != nil { if waits { _ = _waitFiles([(w.file, 4)]) } else { _park() }; continue }
             let events: UInt16 = (reads ? 1 : 0) | (waits || w.owes ? 4 : 0)
             if events == 0, deaf { _park(); continue }

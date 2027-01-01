@@ -15,11 +15,12 @@ public final class XCTSourceCodeSymbolInfo: NSObject, @unchecked Sendable {
     public init(imageName: String, symbolName: String, location: XCTSourceCodeLocation?) { (self.imageName, self.symbolName, self.location) = (imageName, symbolName, location) }
 }
 public final class XCTSourceCodeFrame: NSObject, @unchecked Sendable {
-    public let address: UInt64, symbolInfo: XCTSourceCodeSymbolInfo?
+    public let address: UInt64
+    private let known: XCTSourceCodeSymbolInfo?
     public var symbolicationError: (any Error)? { nil }
-    public init(address: UInt64, symbolInfo: XCTSourceCodeSymbolInfo?) { (self.address, self.symbolInfo) = (address, symbolInfo) }
+    public init(address: UInt64, symbolInfo: XCTSourceCodeSymbolInfo?) { (self.address, known) = (address, symbolInfo) }
     public convenience init(address: UInt64) { self.init(address: address, symbolInfo: nil) }
-    public func symbolInfo() throws -> XCTSourceCodeSymbolInfo { guard let symbolInfo else { throw CocoaError(.featureUnsupported) }; return symbolInfo }
+    public func symbolInfo() throws -> XCTSourceCodeSymbolInfo { guard let known else { throw CocoaError(.featureUnsupported) }; return known }
 }
 public final class XCTSourceCodeContext: NSObject, @unchecked Sendable {
     public let callStack: [XCTSourceCodeFrame], location: XCTSourceCodeLocation?

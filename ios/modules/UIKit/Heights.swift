@@ -67,21 +67,18 @@ nonisolated struct Heights {
 /// Where what was there is after some of it was taken out, some put in, and some moved.
 nonisolated struct Shift {
     /// The places that are empty then, and those that are new, in order
-    private let gone: [Int], new: [Int], moved: [Int: Int]
-    init(gone g: [Int], new n: [Int], moved m: [Int: Int] = [:]) { (gone, new, moved) = ((g + m.keys).sorted(), (n + m.values).sorted(), m) }
-    func to(_ i: Int) -> Int? {
-        if let m = moved[i] { return m }
-        var at = i
-        for g in gone { if g == i { return nil }; if g > i { break }; at -= 1 }
-        for n in new { if n > at { break }; at += 1 }
-        return at
+    private let gone: [Int], new: [Int], moved: [Int: Int], back: [Int: Int]
+    init(gone g: [Int], new n: [Int], moved m: [Int: Int] = [:]) { (gone, new, moved, back) = ((g + m.keys).sorted(), (n + m.values).sorted(), m, Dictionary(m.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })) }
+    /// How many of them come before `i`
+    private static func before(_ i: Int, _ all: [Int]) -> Int { var (a, b) = (0, all.count); while a < b { let m = (a + b) / 2; if all[m] < i { a = m + 1 } else { b = m } }; return a }
+    /// How many of them come in before the one that would be at `i` without them
+    private static func into(_ i: Int, _ all: [Int]) -> Int { var (a, b) = (0, all.count); while a < b { let m = (a + b) / 2; if all[m] - m <= i { a = m + 1 } else { b = m } }; return a }
+    private static func go(_ i: Int, out: [Int], into all: [Int]) -> Int? {
+        let n = before(i, out)
+        if n < out.count, out[n] == i { return nil }
+        return i - n + into(i - n, all)
     }
+    func to(_ i: Int) -> Int? { moved[i] ?? Self.go(i, out: gone, into: new) }
     /// Where it was
-    func from(_ i: Int) -> Int? {
-        if let m = moved.first(where: { $0.value == i }) { return m.key }
-        var at = i
-        for n in new { if n == i { return nil }; if n > i { break }; at -= 1 }
-        for g in gone { if g > at { break }; at += 1 }
-        return at
-    }
+    func from(_ i: Int) -> Int? { back[i] ?? Self.go(i, out: new, into: gone) }
 }

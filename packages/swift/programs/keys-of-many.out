@@ -1,0 +1,36 @@
+(
+    1,
+    2,
+    2
+) 3 true
+@count false 3 []
+@sum.n false 5 []
+@avg.n false 1.66666666666666666666666666666666666666 []
+@min.n false 1 []
+@max.n false 2 []
+@sum.d false 4.5 []
+@distinctUnionOfObjects.n false 2 [1, 2]
+@unionOfObjects.n false 3 [1, 2, 2]
+kids.@count false 3 []
+kids.n false 3 []
+@unionOfArrays.kids.n false 3 [2, 2, 2]
+@distinctUnionOfArrays.kids.n false 1 [2]
+@max.kids.@count false 2 []
+Optional(4) Optional(2)
+true nil true Optional(2) Optional(1)
+2 Optional(3) Optional(5)
+{(
+    1,
+    2
+)} Optional(2)
+Optional(6) Optional(3) Optional(a) (
+    2,
+    1
+) Optional(3)
+Optional(0) nil nil
+7 7 7
+{
+    r = 5;
+}
+Optional(3) Optional(ABC) Optional(5)
+exit 0

@@ -245,7 +245,8 @@ pub fn (w: mut Program)->as_type(type: u32, decl: u32, g: u32) u32 {
     return 0
 }
 
-// Whether a type without variables conforms, and what the conformance itself asks for holds.
+// Whether a type conforms, and what the conformance itself asks for holds, as far as is known by
+// now.
 pub fn (w: mut Program)->satisfies(type: u32, protocol: u32, g: u32) bool {
     let found: u32 = w->conformance(type, protocol, g)
     if found < 2 {
@@ -270,35 +271,52 @@ pub fn (w: mut Program)->place_holds(type: u32, place: u32, g: u32) bool {
     return w->requirements_hold(of, pack, g)
 }
 
-// Whether what `of` asks for, itself and not what is around it, holds for the arguments `pack`.
+// Whether what `of` asks for, itself and not what is around it, holds for the arguments `pack`. Of
+// what has variables only that is asked which doesn't depend on them:
+// `LazyMapSequence<UnfoldSequence<…>, $0>` is no `Collection` whatever `$0` is.
 pub fn (w: mut Program)->requirements_hold(of: u32, pack: u32, g: u32) bool {
+    return w->unmet(of, pack, g) == 0
+}
+
+// The first thing asked for that doesn't hold, counted from 1, or 0
+fn (w: mut Program)->unmet(of: u32, pack: u32, g: u32) usize {
     for i in 0..<w.generics[usize(of)].requirements.len() {
         let r: Requirement = w.generics[usize(of)].requirements[i]
         let seen: u32 = w->substitute(r.a, of, pack, g)
         let a: u32 = w->reduce(seen, g)
         if a == T_ERROR {
-            return false
+            return i + 1
         }
+        let open: bool = w.types.has(a, HAS_VAR)
         match r.kind {
             Rk.Conforms => {
+                if open && w.types.kind(a) != Kd.Nominal {
+                    continue
+                }
                 if !w->satisfies(a, r.b, g) {
-                    return false
+                    return i + 1
                 }
             }
             Rk.Same => {
                 let other: u32 = w->substitute(r.b, of, pack, g)
                 let b: u32 = w->reduce(other, g)
+                if open || w.types.has(b, HAS_VAR) {
+                    continue
+                }
                 if a != b {
-                    return false
+                    return i + 1
                 }
             }
             Rk.Inherits => {
                 let b: u32 = w->substitute(r.b, of, pack, g)
+                if open && w.types.kind(a) != Kd.Nominal {
+                    continue
+                }
                 if w->as_type(a, w.types.at(b).a, g) == 0 {
-                    return false
+                    return i + 1
                 }
             }
         }
     }
-    return true
+    return 0
 }

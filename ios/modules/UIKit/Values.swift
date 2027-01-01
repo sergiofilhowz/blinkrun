@@ -13,6 +13,8 @@
 @_foreign public nonisolated enum UIUserInterfaceIdiom: Int, Sendable { case unspecified = -1, phone, pad, tv, carPlay, mac = 5, vision }
 @_foreign public nonisolated enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, rightToLeft }
 @_foreign public nonisolated enum UIAccessibilityContrast: Int, Sendable { case unspecified = -1, normal, high }
+/// What kind of list something is in
+@_foreign public nonisolated enum UIListEnvironment: Int, Sendable { case unspecified = -1, none, plain, grouped, insetGrouped, sidebar, sidebarPlain }
 @_foreign public nonisolated enum UIUserInterfaceLevel: Int, Sendable { case unspecified = -1, base, elevated }
 @_foreign public nonisolated enum UILegibilityWeight: Int, Sendable { case unspecified = -1, regular, bold }
 @_foreign public nonisolated enum UIDisplayGamut: Int, Sendable { case unspecified = -1, SRGB, P3 }
@@ -43,12 +45,14 @@ public nonisolated enum UITraitUserInterfaceIdiom: UITraitDefinition { public st
 public nonisolated enum UITraitLayoutDirection: UITraitDefinition { public static let defaultValue = UIUserInterfaceLayoutDirection.leftToRight }
 public nonisolated enum UITraitAccessibilityContrast: UITraitDefinition { public static let defaultValue = UIAccessibilityContrast.normal }
 public nonisolated enum UITraitUserInterfaceLevel: UITraitDefinition { public static let defaultValue = UIUserInterfaceLevel.base }
+public nonisolated enum UITraitListEnvironment: UITraitDefinition { public static let defaultValue = UIListEnvironment.none }
 public nonisolated enum UITraitLegibilityWeight: UITraitDefinition { public static let defaultValue = UILegibilityWeight.regular }
 
 public nonisolated protocol UIMutableTraits {
     subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { get set }
 }
 extension UIMutableTraits {
+    public var listEnvironment: UIListEnvironment { get { self[UITraitListEnvironment.self] } set { self[UITraitListEnvironment.self] = newValue } }
     public var userInterfaceLevel: UIUserInterfaceLevel { get { self[UITraitUserInterfaceLevel.self] } set { self[UITraitUserInterfaceLevel.self] = newValue } }
     public var userInterfaceStyle: UIUserInterfaceStyle { get { self[UITraitUserInterfaceStyle.self] } set { self[UITraitUserInterfaceStyle.self] = newValue } }
     public var displayScale: CGFloat { get { self[UITraitDisplayScale.self] } set { self[UITraitDisplayScale.self] = newValue } }
@@ -83,6 +87,7 @@ public nonisolated final class UITraitCollection: NSObject, @unchecked Sendable 
     public var accessibilityContrast: UIAccessibilityContrast { values[UITraitAccessibilityContrast.self] }
     public var userInterfaceLevel: UIUserInterfaceLevel { values[UITraitUserInterfaceLevel.self] }
     public var legibilityWeight: UILegibilityWeight { values[UITraitLegibilityWeight.self] }
+    public var listEnvironment: UIListEnvironment { values[UITraitListEnvironment.self] }
     public func hasDifferentColorAppearance(comparedTo other: UITraitCollection?) -> Bool { userInterfaceStyle != other?.userInterfaceStyle || accessibilityContrast != other?.accessibilityContrast || userInterfaceLevel != other?.userInterfaceLevel }
     nonisolated(unsafe) public static var current = UITraitCollection()
     public func performAsCurrent(_ body: () -> Void) { let was = Self.current; Self.current = self; defer { Self.current = was }; body() }

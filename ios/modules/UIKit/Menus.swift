@@ -66,7 +66,7 @@ final class MenuStage: UIView {
         guard cells == nil, let p = panels.last else { return nil }
         let r = p.over
         let list = AskedPiece(self, .collectionView, CGRect(x: r.minX.rounded(.down), y: r.minY, width: r.width, height: bounds.height), in: p.asked)
-        return AskedPart(.other, lift == nil ? [list] : [list, AskedPiece(self, .other, "Preview", from, in: lifted?() ?? [])])
+        return AskedPart(.other, lift == nil ? [list] : [list, AskedPiece(self, .other, "Preview", raised.offsetBy(dx: 0, dy: moved), in: lifted?() ?? [])])
     }
     /// It grows out of what it comes from like a drop, and back into it. What it came out of isn't seen until then.
     private weak var source: CALayer?
@@ -101,11 +101,13 @@ final class MenuStage: UIView {
 
     /// What was held is a little larger than it was: ten points, or a part of its size if that is less.
     private var raised: CGRect {
-        let k = 1 + min(0.15, 10 / max(1, from.width)), w = (from.width * k * 3).rounded(.up) / 3, h = (from.height * k * 3).rounded(.up) / 3
-        return CGRect(x: ((from.midX - w / 2) * 3).rounded() / 3, y: ((from.midY - h / 2) * 3).rounded() / 3, width: w, height: h)
+        // It stays off the edges of the screen, which a row as wide as that is made smaller for.
+        let k = min(1 + min(0.15, 10 / max(1, from.width)), max(0.1, (bounds.width - 32) / max(1, from.width))), w = (from.width * k * 3).rounded(.up) / 3, h = (from.height * k * 3).rounded(.up) / 3, a = room
+        return CGRect(x: max(16, min(bounds.width - 16 - w, ((from.midX - w / 2) * 3).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((from.midY - h / 2) * 3).rounded() / 3)), width: w, height: h)
     }
+    private var room: CGRect { let safe = window?.safeAreaInsets ?? .zero; return CGRect(x: 0, y: safe.top, width: bounds.width, height: min(bounds.maxY - safe.bottom, Keyboard.top(in: window)) - safe.top) }
     private func place() {
-        let safe = window?.safeAreaInsets ?? .zero, all = CGRect(x: 0, y: safe.top, width: bounds.width, height: min(bounds.maxY - safe.bottom, Keyboard.top(in: window)) - safe.top)
+        let safe = window?.safeAreaInsets ?? .zero, all = room
         if let cells { return cells.place(from, in: all) }
         guard let first = panels.first else { return }
         // In the middle of what it comes from; where there is no room for that, along its edge.
@@ -117,14 +119,15 @@ final class MenuStage: UIView {
         var up = false
         var y = from.minY
         if lift != nil {
+            // On the side with more room; what reaches the edge of the screen has it at its own edge.
+            if from.minX < 16 { x = 16 }
             y = raised.maxY + 16
-            if y + high > all.maxY {
-                if raised.minY - 16 - high >= all.minY { y = raised.minY - 16 - high; up = true } else { moved = all.maxY - high - y; y += moved }
-            }
+            if raised.minY - all.minY > all.maxY - raised.maxY, raised.minY - 16 - high >= all.minY { y = raised.minY - 16 - high; up = true }
+            else if y + high > all.maxY { moved = all.maxY - high - y; y += moved }
         } else if let corner {
             (x, y) = (corner.x, max(all.minY, min(corner.y, all.maxY - high)))
         } else if y + high > all.maxY { up = true; y = max(all.minY, min(from.maxY, all.maxY) - high) }
-        first.turned = up && !fixed
+        first.turned = up && !fixed && lift == nil
         let last = panels.last!
         first.put(CGRect(x: x, y: y, width: MenuPanel.wide, height: high), under: panels.count > 1)
         // One inside another opens over the row that leads to it, and those below get smaller.

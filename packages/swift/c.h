@@ -17,6 +17,7 @@
 #include <time.h>
 #include <ucontext.h>
 #if defined(__x86_64__)
+#include <tmmintrin.h>
 #include <wmmintrin.h>
 #endif
 
@@ -115,6 +116,56 @@ static inline uint64_t sw_ascii(uint64_t at, uint64_t bytes) {
     while (i < bytes && t[i] < 0x80) i++;
     return i;
 }
+
+// How many bytes from `at` on are surely UTF-8, up to where a character begins: all but the last few, or what is before
+// something wrong, from which on each is looked at by itself. Each byte with the one before it says by three tables what
+// can't be there, a bit for each kind of it; where a third or a fourth byte has to be is known by the two before those.
+#if defined(__x86_64__)
+__attribute__((target("ssse3"))) static inline uint64_t sw_utf8_ahead(uint64_t at, uint64_t bytes) {
+    enum { SHORT = 1, LONG = 2, OVER_3 = 4, LARGE = 8, PAIR = 16, OVER_2 = 32, OVER_4 = 64, TWO = 128, ANY = SHORT | LONG | TWO };
+    const __m128i high = _mm_setr_epi8(LONG, LONG, LONG, LONG, LONG, LONG, LONG, LONG, (char)TWO, (char)TWO, (char)TWO, (char)TWO,
+        SHORT | OVER_2, SHORT, SHORT | OVER_3 | PAIR, SHORT | LARGE | OVER_4);
+    const char beyond = (char)(ANY | LARGE | OVER_4);
+    const __m128i low = _mm_setr_epi8((char)(ANY | OVER_3 | OVER_2 | OVER_4), (char)(ANY | OVER_2), (char)ANY, (char)ANY, (char)(ANY | LARGE),
+        beyond, beyond, beyond, beyond, beyond, beyond, beyond, beyond, (char)(beyond | PAIR), beyond, beyond);
+    const char more = (char)(LONG | OVER_2 | TWO);
+    const __m128i next = _mm_setr_epi8(SHORT, SHORT, SHORT, SHORT, SHORT, SHORT, SHORT, SHORT, (char)(more | OVER_3 | OVER_4),
+        (char)(more | OVER_3 | LARGE), (char)(more | PAIR | LARGE), (char)(more | PAIR | LARGE), SHORT, SHORT, SHORT, SHORT);
+    const __m128i nibble = _mm_set1_epi8(15);
+    const uint8_t *t = (const uint8_t *)at;
+    __m128i before = _mm_setzero_si128();
+    uint64_t i = 0;
+    for (; i + 16 <= bytes; i += 16) {
+        __m128i x = _mm_loadu_si128((const __m128i *)(t + i));
+        // Nothing but ASCII, and nothing left open before it
+        if (!_mm_movemask_epi8(_mm_or_si128(x, before))) {
+            before = x;
+            continue;
+        }
+        __m128i one = _mm_alignr_epi8(x, before, 15);
+        __m128i wrong = _mm_and_si128(_mm_and_si128(_mm_shuffle_epi8(high, _mm_and_si128(_mm_srli_epi16(one, 4), nibble)),
+            _mm_shuffle_epi8(low, _mm_and_si128(one, nibble))), _mm_shuffle_epi8(next, _mm_and_si128(_mm_srli_epi16(x, 4), nibble)));
+        __m128i third = _mm_subs_epu8(_mm_alignr_epi8(x, before, 14), _mm_set1_epi8((char)(0xE0 - 0x80)));
+        __m128i fourth = _mm_subs_epu8(_mm_alignr_epi8(x, before, 13), _mm_set1_epi8((char)(0xF0 - 0x80)));
+        __m128i due = _mm_and_si128(_mm_or_si128(third, fourth), _mm_set1_epi8((char)0x80));
+        if (_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_xor_si128(due, wrong), _mm_setzero_si128())) != 0xFFFF) break;
+        before = x;
+    }
+    // Back to where the last character begins, which may not be whole yet
+    for (int back = 0; i > 0 && back < 4; back++) {
+        uint8_t b = t[i - 1];
+        if (b < 0x80) break;
+        i--;
+        if (b >= 0xC0) break;
+    }
+    return i;
+}
+static inline uint64_t sw_utf8(uint64_t at, uint64_t bytes) {
+    return bytes >= 32 && __builtin_cpu_supports("ssse3") ? sw_utf8_ahead(at, bytes) : 0;
+}
+#else
+static inline uint64_t sw_utf8(uint64_t at, uint64_t bytes) { return 0; }
+#endif
 
 static inline void sw_change_case(uint64_t at, uint64_t bytes, bool small) {
     uint8_t *t = (uint8_t *)at, first = small ? 'A' : 'a';
@@ -314,15 +365,8 @@ static void sw_crash(int signal, siginfo_t *info, void *context) {
 // a clock that counts only what this thread works for rings every two milliseconds, and where the
 // instruction is in code that was made for the program, its stack asks whose turn it is.
 static uint64_t sw_turn_from, sw_turn_to, sw_turn_ask;
-
-static void sw_turn(int signal, siginfo_t *info, void *context) {
-    ucontext_t *u = context;
-    uint64_t at = (uint64_t)u->uc_mcontext.gregs[REG_RIP];
-    if (at < sw_turn_from || at >= sw_turn_to) return;
-    int why = errno;
-    ((sw_go1)sw_turn_ask)(at);
-    errno = why;
-}
+// How many times it rang while the library worked, which can't be left.
+static volatile int sw_turn_missed;
 
 // Code in Swift can't be left anywhere: an object may be between two that keep it. It is stopped
 // where it comes to one of some places, by an instruction that stops it, for one turn.
@@ -345,6 +389,60 @@ static inline void sw_stop_at(uint64_t at) {
     *to = 0xCC;
 }
 
+// The functions that have such places, by their address, and the places of each.
+enum { SW_TURNING = 1 << 20, SW_TURN_PLACES = 1 << 22, SW_LOOKED_AT = 128 << 10 };
+static struct { uint64_t from, to; uint32_t first, count; } sw_turning[SW_TURNING];
+static uint64_t sw_turn_places[SW_TURN_PLACES];
+static uint32_t sw_turning_count, sw_turn_place_count;
+
+static inline void sw_may_turn(uint64_t from, uint64_t to) {
+    if (sw_turning_count == SW_TURNING) return;
+    sw_turning[sw_turning_count].from = from;
+    sw_turning[sw_turning_count].to = to;
+    sw_turning[sw_turning_count].first = sw_turn_place_count;
+    sw_turning[sw_turning_count++].count = 0;
+}
+
+static inline void sw_may_turn_at(uint64_t at) {
+    if (sw_turning_count == 0 || sw_turn_place_count == SW_TURN_PLACES) return;
+    sw_turn_places[sw_turn_place_count++] = at;
+    sw_turning[sw_turning_count - 1].count++;
+}
+
+// The functions that are being called, as the stack from `sp` on says, are stopped at the next of
+// their places. Some that were called before have left their addresses there too, which does no harm.
+static inline void sw_stop_soon(uint64_t sp, uint64_t end) {
+    sw_clear_stops();
+    if (sw_turning_count == 0) return;
+    uint64_t least = sw_turning[0].from, most = sw_turning[sw_turning_count - 1].to;
+    if (end - sp > SW_LOOKED_AT) end = sp + SW_LOOKED_AT;
+    for (uint64_t *at = (uint64_t *)((sp + 7) & ~(uint64_t)7); (uint64_t)at < end; at++) {
+        uint64_t x = *at;
+        if (x < least || x > most) continue;
+        uint32_t low = 0, high = sw_turning_count;
+        while (low < high) {
+            uint32_t middle = (low + high) / 2;
+            if (sw_turning[middle].from <= x) low = middle + 1; else high = middle;
+        }
+        if (low == 0 || x > sw_turning[low - 1].to) continue;
+        for (uint32_t i = 0; i < sw_turning[low - 1].count; i++) sw_stop_at(sw_turn_places[sw_turning[low - 1].first + i]);
+    }
+}
+
+static void sw_turn(int signal, siginfo_t *info, void *context) {
+    ucontext_t *u = context;
+    uint64_t at = (uint64_t)u->uc_mcontext.gregs[REG_RIP], sp = (uint64_t)u->uc_mcontext.gregs[REG_RSP];
+    if (at >= sw_turn_from && at < sw_turn_to) {
+        int why = errno;
+        ((sw_go1)sw_turn_ask)(at);
+        errno = why;
+        return;
+    }
+    sw_turn_missed++;
+    // On the program's own stack it is a function that the program has called, and not who answers it.
+    if (sw_watched && sp >= sw_watched[0] && sp < sw_watched[1]) sw_stop_soon(sp, sw_watched[1]);
+}
+
 static void sw_stopped(int signal, siginfo_t *info, void *context) {
     ucontext_t *u = context;
     uint64_t at = (uint64_t)u->uc_mcontext.gregs[REG_RIP] - 1;
@@ -359,6 +457,12 @@ static void sw_stopped(int signal, siginfo_t *info, void *context) {
     int why = errno;
     ((sw_go1)sw_turn_ask)(at | (uint64_t)1 << 63);
     errno = why;
+}
+
+static inline int sw_turns_missed(void) {
+    int n = sw_turn_missed;
+    if (n) sw_turn_missed = 0;
+    return n;
 }
 
 // Begins with it, in this process.

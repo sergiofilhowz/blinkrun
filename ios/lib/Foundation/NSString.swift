@@ -168,9 +168,9 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open func localizedStandardRange(of s: String) -> NSRange { said(held.localizedStandardRange(of: s)) }
     open func commonPrefix(with s: String, options: CompareOptions = []) -> String { held.commonPrefix(with: s, options: options) }
 
-    open var uppercased: String { held.uppercased() }
-    open var lowercased: String { held.lowercased() }
-    open var capitalized: String { held.capitalized }
+    @objc(uppercaseString) open var uppercased: String { held.uppercased() }
+    @objc(lowercaseString) open var lowercased: String { held.lowercased() }
+    @objc(capitalizedString) open var capitalized: String { held.capitalized }
     open var localizedUppercase: String { held.localizedUppercase }
     open var localizedLowercase: String { held.localizedLowercase }
     open var localizedCapitalized: String { held.localizedCapitalized }
@@ -252,17 +252,17 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
 
     open var lastPathComponent: String { Paths.last(held) }
     open var pathExtension: String { Paths.ext(held) }
-    open var deletingLastPathComponent: String { Paths.parent(Paths.squeezed(held)) }
-    open var deletingPathExtension: String { Paths.withoutExt(held) }
+    @objc(stringByDeletingLastPathComponent) open var deletingLastPathComponent: String { Paths.parent(Paths.squeezed(held)) }
+    @objc(stringByDeletingPathExtension) open var deletingPathExtension: String { Paths.withoutExt(held) }
     open func appendingPathComponent(_ s: String) -> String { Paths.join(held, s) }
     open func appendingPathExtension(_ s: String) -> String? { Paths.last(held).isEmpty || held == "/" ? nil : Paths.trimmed(Paths.squeezed(held)) + "." + s }
     open func strings(byAppendingPaths all: [String]) -> [String] { all.map(appendingPathComponent) }
     open func stringsByAppendingPaths(_ all: [String]) -> [String] { all.map(appendingPathComponent) }
     open var pathComponents: [String] { Paths.parts(held) }
     open var isAbsolutePath: Bool { held.utf8.first == 47 || held.utf8.first == 126 }
-    open var expandingTildeInPath: String { Paths.expanded(held) }
+    @objc(stringByExpandingTildeInPath) open var expandingTildeInPath: String { Paths.expanded(held) }
     public func appendingFormat(_ f: NSString, _ args: any CVarArg...) -> NSString { NSString(holding: held + String(format: f.held, arguments: args)) }
-    open var abbreviatingWithTildeInPath: String { let home = NSHomeDirectory(); return held == home ? "~" : held.hasPrefix(home + "/") ? "~" + held.dropFirst(home.count) : held }
+    @objc(stringByAbbreviatingWithTildeInPath) open var abbreviatingWithTildeInPath: String { let home = NSHomeDirectory(); return held == home ? "~" : held.hasPrefix(home + "/") ? "~" + held.dropFirst(home.count) : held }
     open var standardizingPath: String { Paths.standard(held) }
     open var resolvingSymlinksInPath: String { Paths.followed(held) }
     open class func path(withComponents all: [String]) -> String { all.reduce("") { $1 == "/" && $0.isEmpty ? "/" : Paths.join($0, $1) } }

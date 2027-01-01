@@ -1,0 +1,586 @@
+import std::math
+import std::mem
+
+// What a type owes: an answer to all that its protocols ask for.
+
+// Why a member isn't the answer, what is nearest to one last.
+const MISS_NAME: u32 = 0
+
+const MISS_TYPE: u32 = 1
+
+const MISS_STATIC: u32 = 2
+
+const MISS_MUTATING: u32 = 3
+
+const MISS_EFFECTS: u32 = 4
+
+const MISS_SET: u32 = 5
+
+const MISS_FORCED: u32 = 6
+
+// These are said where the member is.
+const MISS_LABELS: u32 = 7
+
+const MISS_FAILABLE: u32 = 8
+
+const MISS_REQUIRED: u32 = 9
+
+const MISS_SELF: u32 = 10
+
+const MISS_ACCESS: u32 = 11
+
+const ANSWERS: u32 = 12
+
+// Who is asked: the type with its own parameters, where it is said to conform and what is known
+// there.
+struct Debtor {
+    decl: u32,
+    type: u32,
+    place: u32,
+    env: u32,
+}
+
+// Says what the types of these modules owe their protocols.
+pub fn (w: mut Program)->check_owed(modules: []u32) {
+    for one in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(one)
+        if d.kind != Dk.Module && modules.contains(w.files[usize(d.file)].module) {
+            w->check_owed_by(one)
+            w->check_override(one)
+        }
+    }
+}
+
+// What a type, or an extension of one, says that it conforms to
+fn (w: mut Program)->check_owed_by(place: u32) {
+    let kind: Dk = w.decl(place).kind
+    if (!kind.is_type() && kind != Dk.Extension) || kind == Dk.Protocol {
+        return
+    }
+    let decl: u32 = w.subject(place)
+    if decl == 0 || w.decl(decl).kind == Dk.Protocol || !w.decl(decl).kind.is_type() {
+        return
+    }
+    w->open(decl)
+    let who = Debtor{
+        decl: decl,
+        type: w->own_type(decl),
+        place: place,
+        env: w->generics_of(place),
+    }
+    let info: usize = usize(w.decl(decl).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        if c.place == place && !w.is_marker(c.protocol) {
+            w->check_debt(who, c.protocol)
+        }
+    }
+}
+
+fn (w: mut Program)->check_debt(who: Debtor, protocol: u32) {
+    w->open(protocol)
+    let is_class: bool = w.decl(who.decl).kind.is_class()
+    let info: usize = usize(w.decl(protocol).info)
+    if is_class {
+        let above: u32 = w->superclass(who.type, who.env)
+        if above != 0 && w->conformance(above, protocol, who.env) != 0 {
+            return
+        }
+    } else if w->implies(protocol, w.core_type(W_BIG_ANY_OBJECT)) {
+        let name: String = w.name_of(w.decl(protocol).name).clone()
+        w->owes(who, protocol, "`${name}` is for classes only")
+        return
+    }
+    let above: u32 = w.nominals[info].superclass
+    if above != 0 && w->as_type(who.type, w.types.at(above).a, who.env) == 0 {
+        w->owes(who, protocol, "it isn't a `${w->show_type(above)}`")
+        return
+    }
+    let g: u32 = w->generics_of(protocol)
+    let pack: u32 = w.types->make(Kd.Pack, 0, [who.type])
+    let self: u32 = w.types->make(Kd.Param, protocol, [])
+    for i in 0..<w.nominals[info].associated.len() {
+        let name: u32 = w.decl(w.nominals[info].associated[i]).name
+        let asked: u32 = w.types->make(Kd.Member, self, [name])
+        let found: u32 = w->substitute(asked, g, pack, who.env)
+        if found == T_ERROR || found == 0 {
+            w->owes(who, protocol, "nothing says what its `${w.name_of(name)}` is")
+            return
+        }
+    }
+    let bad: usize = w->unmet(g, pack, who.env)
+    if bad > 0 {
+        let r: Requirement = w.generics[usize(g)].requirements[bad - 1]
+        let a: u32 = w->reduce(w->substitute(r.a, g, pack, who.env), who.env)
+        let name: String = w->show_type(r.a)
+        let type: String = w->show_type(a)
+        if r.kind == Rk.Conforms {
+            let other: String = w.name_of(w.decl(r.b).name).clone()
+            w->owes(who, protocol, "its `${name}`, `${type}`, doesn't conform to `${other}`")
+        } else {
+            let other: String = w->show_type(w->substitute(r.b, g, pack, who.env))
+            w->owes(who, protocol, "its `${name}` is `${type}`, not `${other}`")
+        }
+        return
+    }
+    var missing: String = ""
+    for i in 0..<w.nominals[info].asks.len() {
+        let ask: u32 = w.nominals[info].asks[i]
+        let mods: u32 = w.decl(ask).mods
+        if mods != 0 && (w.node(mods).a & MOD_OPTIONAL) != 0 {
+            continue
+        }
+        let text: String = w->check_ask(who, ask)
+        if text.len() > 0 {
+            if missing.len() > 0 {
+                missing->append("; ")
+            }
+            missing->append(text)
+        }
+    }
+    if missing.len() > 0 {
+        w->owes(who, protocol, missing)
+    } else if w.derived.contains(pair(who.decl, protocol)) {
+        w->check_parts(who, protocol)
+    }
+}
+
+// What is made of the parts of a type needs all of them to have it.
+fn (w: mut Program)->check_parts(who: Debtor, protocol: u32) {
+    let name: String = w.name_of(w.decl(protocol).name).clone()
+    if (
+        w.decl(who.place).file != w.decl(who.decl).file
+        && !w.modules[usize(w.module_of(who.place))].library
+    ) {
+        w->owes(who, protocol, "nothing is made for it in another file than that of the type")
+        return
+    }
+    let kind: u32 = w.decl(protocol).name
+    let codes: bool = kind == W_BIG_ENCODABLE || kind == W_BIG_DECODABLE
+    if !codes && kind != W_BIG_EQUATABLE && kind != W_BIG_HASHABLE && kind != W_BIG_COMPARABLE {
+        return
+    }
+    let info: usize = usize(w.decl(who.decl).info)
+    if w.decl(who.decl).kind == Dk.Enum {
+        for i in 0..<w.nominals[info].cases.len() {
+            let one: u32 = w.nominals[info].cases[i]
+            let type: u32 = w->type_of(one)
+            if w.types.kind(type) != Kd.Function {
+                continue
+            }
+            for k in 0..<w.types.arity(type) {
+                let part: u32 = w.types.param(type, k)
+                if !w->satisfies(part, protocol, who.env) {
+                    let text: String = w->show_type(part)
+                    let whose: String = w.name_of(w.decl(one).name).clone()
+                    w->owes(who, protocol, "`${text}`, of its `${whose}`, isn't `${name}`")
+                    return
+                }
+            }
+        }
+        return
+    }
+    var keys = List<u32>.new()
+    if codes {
+        var made = ""
+        keys = w.keys_of(who.decl, mut made)
+        for key in keys {
+            if w.field_named(who.decl, key) == 0 && !w->keeps_above(who, key) {
+                w->owes(who, protocol, "it keeps no `${w.name_of(key)}`, which is among its keys")
+                return
+            }
+        }
+    }
+    for i in 0..<w.nominals[info].fields.len() {
+        let one: u32 = w.nominals[info].fields[i]
+        let f: Decl = w.decl(one)
+        let text: String = w.name_of(f.name).clone()
+        if codes && !keys.contains(f.name) {
+            if kind == W_BIG_DECODABLE && !w.has_value(one) && (f.flags & D_LAZY) == 0 {
+                w->owes(who, protocol, "its `${text}` has neither a key nor a value")
+                return
+            }
+            continue
+        }
+        var type: u32 = w->type_of(one)
+        if (f.flags & D_WRAPPED) != 0 {
+            type = w->type_of(f.info)
+        }
+        if !w->satisfies(type, protocol, who.env) {
+            w->owes(who, protocol, "its `${text}`, `${w->show_type(type)}`, isn't `${name}`")
+            return
+        }
+    }
+}
+
+// Whether a class above keeps a variable of this name.
+fn (w: mut Program)->keeps_above(who: Debtor, name: u32) bool {
+    var at: u32 = w->superclass(who.type, who.env)
+    for at != 0 {
+        if w.field_named(w.types.at(at).a, name) != 0 {
+            return true
+        }
+        at = w->superclass(at, who.env)
+    }
+    return false
+}
+
+fn (w: mut Program)->owes(who: Debtor, protocol: u32, why: String) {
+    let name: String = w.name_of(w.decl(protocol).name).clone()
+    let type: String = w->show_type(who.type)
+    w->problem(w.decl(who.place).node, "`${type}` doesn't conform to `${name}`: ${why}")
+}
+
+// What is wrong with the answer to one requirement, if that isn't said where the answer is.
+fn (w: mut Program)->check_ask(who: Debtor, ask: u32) String {
+    var best: u32 = MISS_NAME
+    var nearest: u32 = 0
+    let a: Decl = w.decl(ask)
+    var at: u32 = who.type
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        for one in w->members_of(w.types.at(at).a, a.name) {
+            let miss: u32 = w->answers(who, one, ask, at)
+            if miss == ANSWERS {
+                return ""
+            }
+            if nearest == 0 || miss > best {
+                best = miss
+                nearest = one
+            }
+        }
+        at = w->superclass(at, who.env)
+    }
+    // What protocols have for all that conform to them
+    for protocol in w->protocols_of(who.type) {
+        for one in w->members_of(protocol, a.name) {
+            if (w.decl(one).flags & D_REQUIREMENT) != 0 {
+                continue
+            }
+            if (
+                w->answers(who, one, ask, who.type) == ANSWERS
+                && w->satisfies(who.type, protocol, who.env)
+            ) {
+                return ""
+            }
+        }
+    }
+    if w.is_operator(a.name) {
+        // `func == (a: X, b: X)` beside the type
+        for one in w.globals_beside(who.place, a.name) {
+            if w->answers(who, one, ask, who.type) == ANSWERS {
+                return ""
+            }
+        }
+    }
+    let name: String = w.name_of(a.name).clone()
+    if best >= MISS_LABELS && w.module_of(nearest) == w.module_of(who.place) {
+        let asker: String = w.name_of(w.decl(w.holder(ask)).name).clone()
+        var text = "`${asker}` asks for other labels than those of this `${name}`"
+        if best == MISS_FAILABLE {
+            text = "`${asker}` asks for an `init` that always makes something"
+        } else if best == MISS_REQUIRED {
+            text = "the `init` that `${asker}` asks for must be `required`: the class isn't `final`"
+        } else if best == MISS_SELF {
+            text = "`${asker}` asks for a `${name}` that gives `Self`: the class isn't `final`"
+        } else if best == MISS_ACCESS {
+            text = "`${asker}` asks for a `${name}` that others can set too"
+        }
+        w->problem(w.decl(nearest).node, text)
+        return ""
+    }
+    match best {
+        MISS_MUTATING => return "its `${name}` changes it, which isn't asked for"
+        MISS_EFFECTS => {
+            return "its `${name}` has to be waited for or may throw, which isn't asked for"
+        }
+        MISS_SET => return "its `${name}` can't be set"
+        MISS_FORCED => return "only one `${name}` of the two has a `!` where the other has a `?`"
+        MISS_REQUIRED => return "the `init` that it has from above isn't `required`"
+        MISS_STATIC => {
+            if (a.flags & D_STATIC) != 0 {
+                return "its `${name}` isn't `static`"
+            }
+            return "its `${name}` is `static`"
+        }
+        _ => {}
+    }
+    let type: String = w->show_type(w->asked_type(who, ask, w->env_of_ask(who, ask)))
+    if best == MISS_TYPE && nearest != 0 && a.kind != Dk.Init {
+        return "its `${name}` isn't `${type}`"
+    }
+    return "it has no `${name}`, `${type}`"
+}
+
+// Whether `one`, a member of `holder` or of a protocol, is what `ask` asks for; if not, why.
+fn (w: mut Program)->answers(who: Debtor, one: u32, ask: u32, holder: u32) u32 {
+    let a: Decl = w.decl(ask)
+    let d: Decl = w.decl(one)
+    let is_class: bool = w.decl(who.decl).kind.is_class()
+    let beside: bool = w.holder(one) == 0
+    let has_value: bool = d.kind == Dk.Var || d.kind == Dk.Subscript
+    if d.kind != a.kind && (d.kind != Dk.Case || (a.flags & D_STATIC) == 0) {
+        return MISS_NAME
+    }
+    if !w->has_type_of(who, one, ask, holder) {
+        return MISS_TYPE
+    }
+    if !beside && d.kind != Dk.Case && ((a.flags ^ d.flags) & D_STATIC) != 0 {
+        return MISS_STATIC
+    }
+    if d.kind != Dk.Var && d.kind != Dk.Case && !w.same_labels(one, ask) {
+        return MISS_LABELS
+    }
+    // A `lazy var` is made when it is read. A `lazy var` is made when it is read.
+    if !is_class && (d.flags & (D_MUTATING | D_LAZY)) != 0 && (a.flags & D_MUTATING) == 0 {
+        return MISS_MUTATING
+    }
+    if has_value && (d.flags & ~a.flags & (D_ASYNC | D_THROWS)) != 0 {
+        return MISS_EFFECTS
+    }
+    if has_value && (a.flags & D_SETTABLE) != 0 {
+        if (d.flags & D_SETTABLE) == 0 || (d.flags & D_LET) != 0 {
+            return MISS_SET
+        }
+        let least: u32 = w.node(d.mods).c / 16
+        let level: u32 = u32(w.decl(w.subject(w.holder(ask))).access)
+        if least != 0 && least < ACCESS_INTERNAL && (level == 0 || level >= ACCESS_INTERNAL) {
+            return MISS_ACCESS
+        }
+    }
+    // What comes from Apple's own says neither.
+    if !w.modules[usize(w.module_of(ask))].library && !w.alike_forced(one, ask) {
+        return MISS_FORCED
+    }
+    if w.decl(who.decl).kind == Dk.Class && (w.decl(who.decl).flags & D_FINAL) == 0 {
+        let p: u32 = w->type_of(one)
+        let q: u32 = w->type_of(ask)
+        let self: u32 = w.types->make(Kd.Param, w.subject(w.holder(ask)), [])
+        if (
+            d.kind == Dk.Function
+            && w.types.kind(p) == Kd.Function
+            && w.gives_self(w.types.result(q), self)
+            && !w.types.has(w.types.result(p), HAS_DYNAMIC | HAS_PARAM | HAS_MEMBER)
+        ) {
+            return MISS_SELF
+        }
+    }
+    if d.kind == Dk.Init {
+        if (d.flags & (D_FAILABLE | D_FORCED)) == D_FAILABLE && (a.flags & D_FAILABLE) == 0 {
+            return MISS_FAILABLE
+        }
+        if (
+            w.decl(who.decl).kind == Dk.Class
+            && (w.decl(who.decl).flags & D_FINAL) == 0
+            && (d.flags & D_REQUIRED) == 0
+            && w.decl(w.subject(w.holder(one))).kind != Dk.Protocol
+        ) {
+            return MISS_REQUIRED
+        }
+    }
+    return ANSWERS
+}
+
+// Whether `Self` is in a type, other than for what belongs to it: `Self.Element`.
+fn (w: Program).gives_self(type: u32, self: u32) bool {
+    if type == self {
+        return true
+    }
+    match w.types.kind(type) {
+        Kd.Nominal => {
+            for x in w.types.list_of(type) {
+                if w.gives_self(x, self) {
+                    return true
+                }
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(usize(w.types.at(type).count) / 2) {
+                if w.gives_self(w.types.part(type, 2 * i + 1), self) {
+                    return true
+                }
+            }
+        }
+        _ => {}
+    }
+    return false
+}
+
+// Whether both say `!` or neither does, in what they give and in what they take.
+fn (w: Program).alike_forced(a: u32, b: u32) bool {
+    let x: Decl = w.decl(a)
+    let y: Decl = w.decl(b)
+    if x.kind != y.kind || x.kind == Dk.Init {
+        return true
+    }
+    if ((x.flags ^ y.flags) & D_FORCED) != 0 {
+        return false
+    }
+    if x.kind == Dk.Var {
+        return true
+    }
+    for i in 0..<math::min(x.count, y.count) {
+        if w.is_forced(x.info + i) != w.is_forced(y.info + i) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (w: Program).is_forced(param: u32) bool {
+    let n: Node = w.node(w.params[usize(param)].node)
+    return (
+        n.kind == Nk.Parameter
+        && w.field(n.c, PA_TYPE) != 0
+        && w.node(w.field(n.c, PA_TYPE)).kind == Nk.TypeForced
+    )
+}
+
+// What a requirement is for this type
+fn (w: mut Program)->asked_type(who: Debtor, ask: u32, g: u32) u32 {
+    let type: u32 = w->type_of(ask)
+    let of: u32 = w->generics_of(ask)
+    var args = List<u32>.new()
+    args->push(who.type)
+    for i in 1..<w.generics[usize(of)].all.len() {
+        args->push(w.types->make(Kd.Param, w.generics[usize(of)].all[i], []))
+    }
+    let pack: u32 = w.types->make(Kd.Pack, 0, args)
+    return w->reduce(w->substitute_self(type, of, pack, g, who.type), g)
+}
+
+// What is known where a requirement with types of its own is asked for
+fn (w: mut Program)->env_of_ask(who: Debtor, ask: u32) u32 {
+    return w->env_with([who.type], who.env, ask)
+}
+
+// The same with the arguments of what is around the one that is asked for
+fn (w: mut Program)->env_with(around_it: []u32, env: u32, ask: u32) u32 {
+    let g: u32 = w->generics_of(ask)
+    if g <= NO_GENERICS || w.generics[usize(g)].owner != ask {
+        return env
+    }
+    let around: usize = usize(w.generics[usize(g)].count_around)
+    var all: List<u32> = w.generics[usize(env)].all.clone()
+    let count: u32 = u32(all.len())
+    var args: List<u32> = List<u32>.from(around_it)
+    for i in around..<w.generics[usize(g)].all.len() {
+        let one: u32 = w.generics[usize(g)].all[i]
+        all->push(one)
+        args->push(w.types->make(Kd.Param, one, []))
+    }
+    let pack: u32 = w.types->make(Kd.Pack, 0, args)
+    let made: u32 = u32(w.generics.len())
+    w.generics->push(
+        Generics{
+            parent: env,
+            owner: ask,
+            all: own all,
+            count_around: count,
+            ready: false,
+            requirements: List<Requirement>.new(),
+        },
+    )
+    for i in 0..<w.generics[usize(g)].requirements.len() {
+        var r: Requirement = w.generics[usize(g)].requirements[i]
+        r.a = w->substitute(r.a, g, pack, made)
+        if r.kind != Rk.Conforms {
+            r.b = w->substitute(r.b, g, pack, made)
+        }
+        if r.kind == Rk.Same && !w.is_open(r.a) {
+            // What is found out is the one that isn't known.
+            r = Requirement{ kind: Rk.Same, a: r.b, b: r.a }
+        }
+        w.generics[usize(made)].requirements->push(r)
+    }
+    w.generics[usize(made)].ready = true
+    return made
+}
+
+// Whether a member has the type that is asked for, its own type parameters being whatever they are.
+fn (w: mut Program)->has_type_of(who: Debtor, one: u32, ask: u32, holder: u32) bool {
+    let p: u32 = w->type_of(one)
+    let g: u32 = w->env_of_ask(who, ask)
+    let asked: u32 = w->asked_type(who, ask, g)
+    var args = List<u32>.new()
+    let at: u32 = w.holder(one)
+    if at != 0 {
+        if w.decl(w.subject(at)).kind == Dk.Protocol {
+            args->push(who.type)
+        } else {
+            args->append(w.types.list_of(holder))
+        }
+        let of_place: u32 = w->generics_of(at)
+        if w.decl(at).kind == Dk.Extension && w.generics[usize(of_place)].owner == at {
+            let around: u32 = w.types->make(Kd.Pack, 0, args)
+            if !w->requirements_hold(of_place, around, who.env) {
+                return false
+            }
+        }
+    }
+    let of: u32 = w->generics_of(one)
+    let saved: Solver = mem::replace(mut w.s, Solver.new(u32(w.vars.len())))
+    w.s.ctx = who.place
+    w.s.place = saved.place
+    let env: u32 = w.env
+    w.env = g
+    for _ in args.len()..<w.generics[usize(of)].all.len() {
+        args->push(w->new_var(0))
+    }
+    let pack: u32 = w.types->make(Kd.Pack, 0, args)
+    let given: u32 = w->clear(w->substitute_self(p, of, pack, g, who.type))
+    if of > NO_GENERICS && w.generics[usize(of)].owner == one {
+        w->ask_requirements(of, pack, 0)
+    }
+    let init: bool = w.decl(one).kind == Dk.Init
+    let fits: bool = w->goes_for(given, asked, w->type_of(ask), init) && w->search_plain()
+    w.vars->keep_first(usize(w.s.base))
+    w.member_vars->clear()
+    w.new_members->clear()
+    w.s = own saved
+    w.env = env
+    return fits
+}
+
+// Whether the type of a member is the one that is asked for; `said` is that as the protocol says
+// it.
+fn (w: mut Program)->goes_for(given: u32, asked: u32, said: u32, init: bool) bool {
+    let x: Ty = w.types.at(given)
+    let y: Ty = w.types.at(asked)
+    if x.kind != Kd.Function || y.kind != Kd.Function {
+        return w->relate_heads(given, asked, Ck.Equal, 0)
+    }
+    if x.count != y.count || (x.a & ~y.a & (FUN_ASYNC | FUN_THROWS)) != 0 {
+        return false
+    }
+    for i in 0..<w.types.arity(given) {
+        let differ: u32 = w.types.param_flags(given, i) ^ w.types.param_flags(asked, i)
+        if (differ & (ARG_INOUT | ARG_VARIADIC)) != 0 {
+            return false
+        }
+        let from: u32 = w->head(w.types.param(given, i))
+        let to: u32 = w->head(w.types.param(asked, i))
+        if (
+            w.types.kind(from) == Kd.Function && w.types.kind(w.types.param(said, i)) == Kd.Function
+        ) {
+            // One that keeps a closure isn't for who gives one that may not be kept.
+            let more: u32 = w.types.at(from).a & ~w.types.at(to).a & FUN_ESCAPING
+            if more != 0 || ((w.types.at(from).a ^ w.types.at(to).a) & FUN_MAIN) != 0 {
+                return false
+            }
+        }
+        if !w->relate_heads(from, to, Ck.Equal, 0) {
+            return false
+        }
+    }
+    if (x.a & FUN_THROWS) != 0 && w.types.thrown(asked) != 0 {
+        // `throws(E)`: it may throw nothing else.
+        var from: u32 = w.types.thrown(given)
+        if from == 0 {
+            from = w->any_error()
+        }
+        if !w->relate_heads(from, w.types.thrown(asked), Ck.Convert, 0) {
+            return false
+        }
+    }
+    return init || w->relate_heads(w.types.result(given), w.types.result(asked), Ck.Equal, 0)
+}

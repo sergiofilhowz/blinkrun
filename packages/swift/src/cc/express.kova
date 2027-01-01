@@ -1150,7 +1150,8 @@ fn (w: mut World)->named_value() u32 {
     }
 }
 
-// `__builtin_memcpy` and the like are the functions of the library, once somebody declared them.
+// `__builtin_memcpy` and the like are the functions of the library, whether somebody declared them
+// or not.
 fn (w: mut World)->library_name(name: u32) ?u32 {
     let said: String = w.r.names.name(name)
     if !said.starts_with("__builtin_") {
@@ -1162,7 +1163,12 @@ fn (w: mut World)->library_name(name: u32) ?u32 {
         d = w.symbols.get(plain) ?? 0
     }
     if w.decls[usize(d)].kind != Dk.Function {
-        return null
+        let type: u32 = w->library_type(said[10..])
+        if type == T_NONE {
+            return null
+        }
+        d = u32(w.decls.len())
+        w.decls->push(Decl.blank(Dk.Function, plain, type, w.r.place))
     }
     return w->node(Nk.Function, w.t.plain(w.decls[usize(d)].type), d, 0)
 }

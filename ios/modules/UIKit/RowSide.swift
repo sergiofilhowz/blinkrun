@@ -49,6 +49,8 @@ import CoreGraphics
     public var held = false, from: CGFloat = 0
     /// The buttons come out from under the row, and not by themselves.
     public var attached = false
+    /// In a table the line over the row isn't theirs.
+    var isOfTable = false
     /// `done`: once nobody can press one any more.
     public init(_ key: ObjectIdentifier, right: Bool, full: Bool, _ b: [Button], done: @escaping () -> Void = {}) {
         (self.key, self.right, self.full, buttons, self.done) = (key, right, full, b, done)
@@ -66,22 +68,34 @@ import CoreGraphics
     private var broad: CGFloat { buttons.reduce(60) { max($0, words($1).1.size.width) } }
     private func words(_ b: Button) -> (NSAttributedString, TextLines) { let s = NSAttributedString(string: b.title, attributes: [.font: Self.font]); return (s, s.lines(font: Self.font)) }
     private static let look = Symbol.Look(size: 13), large = Symbol.Look(size: 17.5, weight: 0.23)
-    private func width(_ b: Button, _ r: CGRect) -> CGFloat {
+    /// All are as wide as the widest, unless that one is long.
+    private func width(_ b: Button, _ r: CGRect) -> CGFloat { let most = buttons.reduce(0) { max($0, own($1, r)) }; return most <= 100 ? most : own(b, r) }
+    private func own(_ b: Button, _ r: CGRect) -> CGFloat {
         if isTall(r) { return broad }
         if b.title.isEmpty { return 60 }
-        let w = words(b).1.size.width, p = b.size(Self.look).width
-        return max(44, (isFull ? 28.333 : 24) + w + p + (p > 0 ? 5 : 0))
+        let w = (words(b).1.size.width * 3 - 0.01).rounded(.up) / 3, p = b.size(Self.look).width
+        return p > 0 ? 28.667 + w + p + 5 : 24 + w
     }
     /// How far aside the row is when it stays open.
-    public func total(_ r: CGRect) -> CGFloat { buttons.reduce(10.333) { $0 + width($1, r) + 10 } }
-    /// From here on, letting go presses the first.
-    public func far(_ r: CGRect) -> CGFloat { max(total(r) + 50, r.width * 0.9) }
+    public func total(_ r: CGRect) -> CGFloat { buttons.reduce(10) { $0 + width($1, r) + 10 } }
+    /// The first takes something away: a finger has to go farther for that.
+    public var isHard = false
+    /// How far the finger is from the edge that it goes to
+    public var left: CGFloat = .infinity
+    /// A finger is at `x` of a screen this wide.
+    public func finger(at x: CGFloat, of wide: CGFloat) { left = right ? x : wide - x }
+    /// Letting go presses the first: once the finger went over half of the row, or nearly to its other end.
+    public func presses(_ r: CGRect) -> Bool {
+        let d = aside.to
+        guard full, held else { return false }
+        return isHard ? d >= 246.5 * min(1, r.width / 402) && left <= 50 || left <= 4.5 && d > total(r) : d >= r.width / 2 + 10.5
+    }
 
     var closes: Bool { !held && aside.to == 0 }
     /// Says where all of it goes, once the row does.
     public func aim(_ r: CGRect) {
         let d = aside.to, all = total(r)
-        var near: CGFloat = 10.333
+        var near: CGFloat = 10
         for (i, b) in buttons.enumerated() {
             let w = width(b, r), room = (d - near - 30) / (w - 20)
             near += w + 10
@@ -90,19 +104,26 @@ import CoreGraphics
             // While the first stretches, the others are paler.
             shares[i].go(i > 0 && d > all + 0.5 ? 0.67 - 0.41 * min(1, (d - all) / (r.width - all)) : 1)
         }
-        loud.go(full && d >= far(r) ? 1 : 0)
+        loud.go(presses(r) || d > r.width ? 1 : 0)
     }
 
     /// Where the buttons are, the first at the edge.
     public func places(_ r: CGRect) -> [CGRect] {
         let all = total(r), d = aside.at, more = max(0, d - all)
-        var x: CGFloat = 10.333, out: [CGRect] = []
+        var x: CGFloat = 10, out: [CGRect] = []
         for (i, b) in buttons.enumerated() {
             let w = width(b, r) + (i == 0 ? more : 0), at = x + (attached ? min(0, d - all) : 0)
-            out.append(CGRect(x: right ? r.maxX - at - w : r.minX + at, y: r.minY + 4, width: w, height: r.height - 8))
+            out.append(CGRect(x: right ? r.maxX - at - w : r.minX + at, y: r.minY + (isOfTable ? 14 / 3.0 : 4), width: w, height: r.height - (isOfTable ? 9 : 8)))
             x += w + 10
         }
         return out
+    }
+    /// Where their titles are
+    func titles(_ r: CGRect) -> [CGRect] {
+        zip(buttons, places(r)).map { b, place in
+            let s = words(b).1.size, p = b.size(Self.look).width, x = place.midX - s.width / 2 + (b.hasPicture ? (p + 5) / 2 : 0)
+            return CGRect(x: x, y: place.midY - s.height / 2, width: s.width, height: s.height)
+        }
     }
     public func button(at p: CGPoint, _ r: CGRect) -> Int? { places(r).firstIndex { $0.insetBy(dx: -5, dy: -4).contains(p) } }
 
@@ -155,7 +176,7 @@ extension Looks {
         list.fill(capsule(CGRect(x: p.x - 5.5, y: p.y - 0.833, width: 11, height: 1.667)), .color(CGColor(gray: 1, alpha: 1)))
     }
     /// Three lines, to hold a row by.
-    @_spi(Modules) public static func handle(into list: DisplayList, at p: CGPoint, _ t: UITraitCollection) {
-        for i in -1...1 { list.fill(.rect(CGRect(x: p.x - 10.667, y: p.y + CGFloat(i) * 4.667 - 0.667, width: 21.333, height: 1.333)), .color(ink(.tertiaryLabel, t))) }
+    @_spi(Modules) public static func handle(into list: DisplayList, at p: CGPoint, wide: CGFloat = 21.333, thick: CGFloat = 1.333, apart: CGFloat = 4.667, _ t: UITraitCollection) {
+        for i in -1...1 { list.fill(.rect(CGRect(x: p.x - wide / 2, y: p.y + CGFloat(i) * apart - thick / 2, width: wide, height: thick)), .color(ink(.tertiaryLabel, t))) }
     }
 }

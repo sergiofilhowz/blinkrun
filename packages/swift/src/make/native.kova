@@ -827,6 +827,10 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
         "stride" => return m->int(i64(l.stride())).as_type(result)
         "align" => return m->int(i64(l.align)).as_type(result)
         "plain" => return Val.words(result, [m.c->number(i64(l.plain))])
+        "bitwise" => {
+            let whole: bool = l.kind == Lk.Number && !is_real(l.leaves[0].w)
+            return Val.words(result, [m.c->number(i64(whole))])
+        }
         "load" => {
             var one: Val = Val.memory(t, a, 0)
             if l.size == 0 {

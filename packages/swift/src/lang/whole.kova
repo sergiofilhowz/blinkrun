@@ -7,6 +7,7 @@ pub fn (w: Program).module_of(decl: u32) u32 {
 // Checks all that these modules declare. How many bodies there were.
 pub fn (w: mut Program)->check_modules(modules: []u32) usize {
     var count: usize = 0
+    w.whole = true
     // Types first: opening them declares their members, which come after them.
     var id: u32 = 1
     for id < u32(w.decls.len()) {
@@ -32,6 +33,8 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
         }
         w->check(one)
         w->check_repeat(one)
+        w->check_owed_by(one)
+        w->check_override(one)
         count += 1
         // What is local to it, and local to that
         for w.inner.len() > 0 {
@@ -50,20 +53,36 @@ fn (w: mut Program)->check_inner(id: u32) usize {
     }
     let first: u32 = u32(w.decls.len())
     w->open(id)
+    w->check_owed_by(id)
+    w->check_override(id)
     var count: usize = 0
     for one in first..<u32(w.decls.len()) {
         if w.decl(one).kind.is_type() {
             w->open(one)
         }
+        w->check_owed_by(one)
+        w->check_override(one)
         w->check(one)
         count += 1
     }
     return count
 }
 
+// What a type that is declared in a function owes, where the function is made to run.
+pub fn (w: mut Program)->check_local_type(id: u32) {
+    w->open(id)
+    for one in id..<u32(w.decls.len()) {
+        if one == id || w.decl(one).parent == id {
+            w->check_owed_by(one)
+            w->check_override(one)
+        }
+    }
+}
+
 // ---- what is declared twice ----
 
-// What is declared twice in a module, next to its types.
+// What is wrong with the declarations of a module before any of them is used: what is declared
+// twice, and what a type doesn't have though it says so.
 pub fn (w: mut Program)->check_repeats(modules: []u32) {
     for one in u32(1)..<u32(w.decls.len()) {
         let d: Decl = w.decl(one)
@@ -71,6 +90,18 @@ pub fn (w: mut Program)->check_repeats(modules: []u32) {
             w->check_repeat(one)
         }
     }
+    for i in 0..<w.files.len() {
+        if modules.contains(w.files[i].module) {
+            // The block of a file is the last of its nodes. What it declares itself was looked at
+            // above.
+            var from: usize = 1
+            if i > 0 {
+                from = usize(w.files[i - 1].block) + 1
+            }
+            w->check_blocks(from, usize(w.files[i].block))
+        }
+    }
+    w->check_owed(modules)
 }
 
 // Says of a declaration that there is one like it before.
@@ -83,6 +114,26 @@ fn (w: mut Program)->check_repeat(id: u32) {
     for at != 0 {
         if w->repeats(at, id) {
             w->problem(d.node, "invalid redeclaration of `${w.name_of(d.name)}`")
+            return
+        }
+        at = w.decl(at).next
+    }
+    if d.kind.is_type() || d.kind == Dk.Alias || d.parent == 0 {
+        return
+    }
+    // The types of a type are in a list of their own.
+    var subject: u32 = d.parent
+    if w.decl(subject).kind == Dk.Extension {
+        subject = w.decl(subject).info
+    }
+    at = w.nested.get(pair(subject, d.name)) ?? 0
+    for at != 0 {
+        if w->repeats(at, id) {
+            var later: u32 = d.node
+            if w.node(w.decl(at).node).at > w.node(later).at {
+                later = w.decl(at).node
+            }
+            w->problem(later, "invalid redeclaration of `${w.name_of(d.name)}`")
             return
         }
         at = w.decl(at).next
@@ -106,8 +157,18 @@ fn (w: Program).holds_for(decl: u32) String {
 fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     let x: Decl = w.decl(a)
     let y: Decl = w.decl(b)
+    if (x.flags & D_SYNTHETIC) != 0 {
+        return false
+    }
     let apart: u32 = D_STATIC | D_PREFIX | D_POSTFIX | D_ASYNC | D_REQUIREMENT
-    if (x.flags & apart) != (y.flags & apart) || (x.flags & D_SYNTHETIC) != 0 {
+    let type_of_x: bool = x.kind.is_type() || x.kind == Dk.Alias
+    let type_of_y: bool = y.kind.is_type() || y.kind == Dk.Alias
+    if (
+        x.kind == y.kind
+        && x.kind != Dk.Case
+        && !type_of_x
+        && (x.flags & apart) != (y.flags & apart)
+    ) {
         return false
     }
     // Nor is what another module has: this one's own goes before it.
@@ -127,12 +188,30 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
             }
         }
     }
-    if x.kind.is_type() || y.kind.is_type() || x.kind == Dk.Alias || y.kind == Dk.Alias {
-        // A type and a function of one name are left alone.
-        let both: bool = (
-            (x.kind.is_type() || x.kind == Dk.Alias) && (y.kind.is_type() || y.kind == Dk.Alias)
-        )
-        return both && w.holds_for(a) == w.holds_for(b)
+    if type_of_x && type_of_y {
+        return w.holds_for(a) == w.holds_for(b)
+    }
+    if type_of_x != type_of_y && w.modules[usize(w.module_of(a))].library {
+        // C has both a `struct stat` and a function of that name.
+        return false
+    }
+    if type_of_x {
+        return y.beside_type()
+    }
+    if type_of_y {
+        return x.beside_type()
+    }
+    if x.kind == Dk.Case {
+        return w->beside_case(a, b)
+    }
+    if y.kind == Dk.Case {
+        return w->beside_case(b, a)
+    }
+    if x.kind == Dk.Var && y.kind == Dk.Function {
+        return w.beside_var(x, y)
+    }
+    if x.kind == Dk.Function && y.kind == Dk.Var {
+        return w.beside_var(y, x)
     }
     if x.kind != y.kind {
         return false
@@ -180,6 +259,231 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     }
     // Of generic ones each has parameters of its own, of the same names here.
     return w.part_of(x.node, FN_GENERICS) != "" && w->show_type(one) == w->show_type(other)
+}
+
+// Whether this can't have the name of a type that is where it is: what a value has can.
+fn (d: Decl).beside_type() bool {
+    match d.kind {
+        Dk.Var, Dk.Function => return d.parent == 0 || (d.flags & D_STATIC) != 0
+        Dk.Case => return true
+        _ => return false
+    }
+}
+
+// `var x` and `func x()`
+fn (w: Program).beside_var(d: Decl, f: Decl) bool {
+    return (
+        (d.flags & D_STATIC) == (f.flags & D_STATIC)
+        && (f.flags & (D_ASYNC | D_PREFIX | D_POSTFIX)) == 0
+        && w.p.tree.count(w.field(w.node(f.node).c, FN_PARAMETERS)) == 0
+    )
+}
+
+// A case of an enum, and something else of its name
+fn (w: mut Program)->beside_case(a: u32, b: u32) bool {
+    let other: Decl = w.decl(b)
+    let holds: u32 = w.node(w.decl(a).node).b
+    let count: usize = w.p.tree.count(holds)
+    if other.kind == Dk.Var {
+        return count == 0 && (other.flags & D_STATIC) != 0
+    }
+    var there: u32 = 0
+    if other.kind == Dk.Case {
+        there = w.node(other.node).b
+        if count == 0 || w.p.tree.count(there) == 0 {
+            return true
+        }
+    } else if (
+        other.kind == Dk.Function
+        && (other.flags & (D_STATIC | D_ASYNC | D_PREFIX | D_POSTFIX)) == D_STATIC
+        && count > 0
+    ) {
+        there = w.field(w.node(other.node).c, FN_PARAMETERS)
+    } else {
+        return false
+    }
+    if w.p.tree.count(there) != count {
+        return false
+    }
+    for i in 0..<count {
+        let one: u32 = w.p.tree.item(holds, i)
+        if w.label_of(w.decl(a), one) != w.label_of(other, w.p.tree.item(there, i)) {
+            return false
+        }
+    }
+    return other.kind == Dk.Case || w->type_of(a) == w->type_of(b)
+}
+
+// Says what one of the blocks, patterns and lists of parameters among these nodes declares twice.
+// Of what is written in a `guard` nothing is said, as Apple's doesn't either.
+pub fn (w: mut Program)->check_blocks(from: usize, to: usize) {
+    var names = List<u32>.new()
+    for i in from..<to {
+        let n: Node = w.p.tree.nodes[i]
+        match n.kind {
+            Nk.Block => w->check_block(n.a)
+            Nk.For => {
+                w.names_of(w.field(n.a, FOR_PATTERN), false, mut names)
+                w->check_names(mut names)
+            }
+            Nk.CaseItem, Nk.ConditionCase => {
+                w.names_of(n.a, false, mut names)
+                w->check_names(mut names)
+            }
+            Nk.Function, Nk.Init, Nk.Subscript => {
+                names->append(w.p.tree.items(w.field(n.c, FN_PARAMETERS)))
+                w->check_names(mut names)
+            }
+            Nk.Closure => {
+                names->append(w.p.tree.items(w.field(n.a, CL_PARAMETERS)))
+                w->check_names(mut names)
+            }
+            _ => {}
+        }
+    }
+}
+
+// The name that a node gives to something in the block it is in
+fn (w: Program).named_by(node: u32) u32 {
+    let n: Node = w.node(node)
+    if n.kind == Nk.Parameter && n.b != 0 {
+        return n.b
+    }
+    return n.a
+}
+
+// Says which of these has the name of one before it, and forgets them.
+fn (w: mut Program)->check_names(names: mut List<u32>) {
+    for i in 1..<names.len() {
+        let name: u32 = w.named_by(names[i])
+        for j in 0..<i {
+            if name != 0 && name != W_WILD && w.named_by(names[j]) == name {
+                w->problem(names[i], "invalid redeclaration of `${w.name_of(name)}`")
+                break
+            }
+        }
+    }
+    names->clear()
+}
+
+// The nodes of a pattern that name something; `bound` is within a `let`, where a name is a new one.
+fn (w: Program).names_of(node: u32, bound: bool, out: mut List<u32>) {
+    if node == 0 {
+        return
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.PatternName => out->push(node)
+        Nk.Name => {
+            if bound {
+                out->push(node)
+            }
+        }
+        Nk.PatternTyped, Nk.Paren, Nk.Chain => w.names_of(n.a, bound, mut out)
+        Nk.Binding => w.names_of(n.a, true, mut out)
+        // `let x as T`: what is bound stands first.
+        Nk.Sequence => w.names_of(w.p.tree.item(n.a, 0), bound, mut out)
+        Nk.Cast => w.names_of(n.a, bound, mut out)
+        Nk.PatternTuple, Nk.Tuple => {
+            for one in w.p.tree.items(n.a) {
+                w.names_of(w.node(one).b, bound, mut out)
+            }
+        }
+        Nk.Call => {
+            for one in w.p.tree.items(n.b) {
+                w.names_of(w.node(one).b, bound, mut out)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (w: mut Program)->check_block(list: u32) {
+    // What its statements declare: names of variables, functions and types
+    var names = List<u32>.new()
+    for i in 0..<w.p.tree.count(list) {
+        let one: u32 = w.p.tree.item(list, i)
+        let n: Node = w.node(one)
+        let before: usize = names.len()
+        match n.kind {
+            Nk.Var => {
+                for bind in w.p.tree.items(n.a) {
+                    w.names_of(w.node(bind).a, false, mut names)
+                }
+            }
+            Nk.Guard => {
+                for c in w.p.tree.items(n.a) {
+                    let kind: Nk = w.node(c).kind
+                    if kind == Nk.ConditionLet || kind == Nk.ConditionCase {
+                        w.names_of(w.node(c).a, false, mut names)
+                    }
+                }
+            }
+            Nk.Function, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias => {
+                names->push(one)
+            }
+            _ => {}
+        }
+        if n.kind == Nk.Guard {
+            continue
+        }
+        for k in before..<names.len() {
+            let name: u32 = w.node(names[k]).a
+            for j in 0..<k {
+                if name != W_WILD && w.node(names[j]).a == name && w.same_here(names[j], names[k]) {
+                    w->problem(names[k], "invalid redeclaration of `${w.name_of(name)}`")
+                    break
+                }
+            }
+        }
+    }
+}
+
+// Two declarations of one name in a block: functions are told apart by what is written of them, and
+// a function has nothing to do with the rest.
+fn (w: Program).same_here(a: u32, b: u32) bool {
+    let x: Node = w.node(a)
+    let y: Node = w.node(b)
+    if x.kind != Nk.Function || y.kind != Nk.Function {
+        return x.kind != Nk.Function && y.kind != Nk.Function
+    }
+    let waits: u32 = w.field(x.c, FN_EFFECTS) ^ w.field(y.c, FN_EFFECTS)
+    if (waits & EFFECT_ASYNC) != 0 {
+        return false
+    }
+    for part in [FN_GENERICS, FN_WHERE] {
+        if w.part_of(a, part) != w.part_of(b, part) {
+            return false
+        }
+    }
+    if w.said_of(w.field(x.c, FN_RESULT)) != w.said_of(w.field(y.c, FN_RESULT)) {
+        return false
+    }
+    let here: u32 = w.field(x.c, FN_PARAMETERS)
+    let there: u32 = w.field(y.c, FN_PARAMETERS)
+    if w.p.tree.count(here) != w.p.tree.count(there) {
+        return false
+    }
+    for i in 0..<w.p.tree.count(here) {
+        let one: Node = w.node(w.p.tree.item(here, i))
+        let other: Node = w.node(w.p.tree.item(there, i))
+        if (
+            one.a != other.a
+            || w.field(one.c, PA_VARIADIC) != w.field(other.c, PA_VARIADIC)
+            || w.said_of(w.field(one.c, PA_TYPE)) != w.said_of(w.field(other.c, PA_TYPE))
+        ) {
+            return false
+        }
+    }
+    return true
+}
+
+// What is written of a type, or nothing
+fn (w: Program).said_of(type: u32) String {
+    if type == 0 {
+        return ""
+    }
+    return w.text_of(type).clone()
 }
 
 // What is written of a part of a function that is a list

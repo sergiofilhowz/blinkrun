@@ -1,0 +1,2123 @@
+import std::mem
+
+// The ways through a body: whether its end is reached where something is to be given back, whether
+// what is read has a value by then, and whether an `init` leaves with all that it is to give. It is
+// gone through once, in the order in which it runs, when all that its names stand for is known.
+//
+// `while true` is taken for what it is, and nothing else that is always the same: whether something
+// has a value isn't made to hang on what only happens to be known. Whether the end is reached is:
+// Apple's works out `if 2 > 1 { return 1 }`. That isn't done here; where the end is reached only if
+// such a thing is so, nothing is said of it.
+
+// What is asked of a body
+pub const ENDS: u8 = 0
+
+// It may be left at its end whatever it is to give: one expression, or what a builder takes.
+pub const FALLS: u8 = 1
+
+// An expression by itself
+pub const VALUE: u8 = 2
+
+// What is known at one place of a body.
+struct Flow {
+    // Nothing comes here.
+    dead: bool,
+    // It comes here only if something is so that may always be otherwise. That is for the end of a
+    // body, not for what has a value.
+    doubt: bool,
+    // A bit for each of `leaves`: it may be without a value, and it may have one.
+    missing: List<u64>,
+    given: List<u64>,
+}
+
+// A body that was checked, to be gone through
+struct Way {
+    how: u8,
+    // A `Block`, or the expression
+    node: u32,
+    // What it gives
+    result: u32,
+    self: u32,
+}
+
+// Something that has to get a value: a variable, or a part of one that is a tuple
+struct Leaf {
+    decl: u32,
+    // `let`, which gets it once
+    once: bool,
+}
+
+// Some of `leaves`; none of them is what isn't looked at.
+struct Run {
+    from: usize,
+    count: usize,
+    found: bool,
+}
+
+const NO_RUN: Run = Run{ from: 0, count: 0, found: false }
+
+// What `break` and `continue` go to
+struct Jump {
+    label: u32,
+    loops: bool,
+    // A `break` that doesn't say where goes here.
+    breaks: bool,
+    defers: usize,
+    out: Flow,
+    // The next turn, or the next `case`
+    next: Flow,
+}
+
+// A `do` with a `catch`
+struct Net {
+    defers: usize,
+    caught: Flow,
+}
+
+// A `defer`, and what it takes from around it
+struct Late {
+    node: u32,
+    uses: List<u32>,
+    uses_self: bool,
+    said: bool,
+}
+
+// What the `init` that is gone through has to do.
+const NO_INIT: u8 = 0
+
+// Gives all that there is of a value, or of an object that has no class above.
+const MAKES: u8 = 1
+
+// Gives what the class adds, then calls `super.init`.
+const ADDS: u8 = 2
+
+// Leaves it to another: `self.init`, or `self = …`.
+const LEAVES: u8 = 3
+
+struct Walk {
+    block: u32,
+    now: Flow,
+    // The first of the leaves of a declaration, + 1
+    slots: Map<u32, u32>,
+    leaves: List<Leaf>,
+    // Whether any of them is a `let`
+    once: bool,
+    // The leaves before it are of what is around the closure that is gone through.
+    base: usize,
+    uses: List<u32>,
+    uses_self: bool,
+    depth: u32,
+    jumps: List<Jump>,
+    nets: List<Net>,
+    defers: List<Late>,
+    // The name of the statement that comes next
+    label: u32,
+    // Above 0 where a loop is gone through only for what it gives
+    quiet: u32,
+    functions: List<u32>,
+    // What each variable of the body was given first, or last if that is always the same
+    values: Map<u32, u32>,
+    // Of an `init`: what it does, its `self`, its fields among the leaves, and the one that stands
+    // for the `init` that it calls
+    how: u8,
+    self: u32,
+    fields: usize,
+    made: usize,
+    // `super.init()` is called at its end, without being written.
+    silent: bool,
+    left: bool,
+}
+
+// ---- what is known at a place ----
+
+fn nowhere() Flow {
+    return Flow{ dead: true, doubt: false, missing: List<u64>.new(), given: List<u64>.new() }
+}
+
+fn somewhere() Flow {
+    var out: Flow = nowhere()
+    out.dead = false
+    return out
+}
+
+fn has_bit(list: []u64, i: usize) bool {
+    return i / 64 < list.len() && ((list[i / 64] >> u64(i % 64)) & 1) != 0
+}
+
+fn put_bit(list: mut List<u64>, i: usize, on: bool) {
+    for list.len() <= i / 64 {
+        list->push(0)
+    }
+    let bit: u64 = u64(1) << u64(i % 64)
+    if on {
+        list[i / 64] |= bit
+    } else {
+        list[i / 64] &= ~bit
+    }
+}
+
+fn add_bits(list: mut List<u64>, other: []u64) {
+    for i, x in other {
+        if i < list.len() {
+            list[i] |= x
+        } else {
+            list->push(x)
+        }
+    }
+}
+
+// Two ways come together.
+fn (into: mut Flow)->meet(other: Flow) {
+    if other.dead {
+        return
+    }
+    if into.dead {
+        into.* = other.clone()
+        return
+    }
+    into.doubt = into.doubt && other.doubt
+    add_bits(mut into.missing, other.missing)
+    add_bits(mut into.given, other.given)
+}
+
+fn (a: Flow).are_alike(b: Flow) bool {
+    return a.dead == b.dead && a.missing == b.missing && a.given == b.given
+}
+
+// ---- whole bodies ----
+
+fn (w: mut Program)->keep_way(how: u8, node: u32, result: u32) {
+    w.ways->push(Way{ how: how, node: node, result: result, self: w.entry_self })
+}
+
+// Goes through what was checked of a declaration.
+fn (w: mut Program)->check_ways() {
+    let all: List<Way> = mem::replace(mut w.ways, List<Way>.new())
+    w.entry_self = 0
+    if w.problems.len() != w.told || (!w.whole && w.modules[usize(w.module_of(w.s.ctx))].library) {
+        return
+    }
+    for way in all {
+        var f = Walk{
+            block: way.node,
+            now: somewhere(),
+            slots: Map<u32, u32>.new(),
+            leaves: List<Leaf>.new(),
+            once: false,
+            base: 0,
+            uses: List<u32>.new(),
+            uses_self: false,
+            depth: 0,
+            jumps: List<Jump>.new(),
+            nets: List<Net>.new(),
+            defers: List<Late>.new(),
+            label: 0,
+            quiet: 0,
+            functions: List<u32>.new(),
+            values: Map<u32, u32>.new(),
+            how: NO_INIT,
+            self: way.self,
+            fields: 0,
+            made: 0,
+            silent: false,
+            left: false,
+        }
+        if way.how == VALUE {
+            w->pass(way.node, mut f)
+            continue
+        }
+        let d: Decl = w.decl(w.s.ctx)
+        if d.kind == Dk.Init {
+            w->begin_init(way.node, mut f)
+        } else if d.name == W_MAIN && d.kind == Dk.Function && d.node == way.node {
+            w->begin_main(way.node, mut f)
+        }
+        for i in 0..<usize(d.count) {
+            if w->holds_empty(w.params[usize(d.info) + i].type) {
+                // Nobody can call it.
+                f.now.dead = true
+            }
+        }
+        w->walk_block(way.node, mut f)
+        if f.now.dead {
+            continue
+        }
+        if d.kind == Dk.Init {
+            w->leave_init(way.node, w.node(way.node).end - 1, mut f)
+        } else if way.how == ENDS && !f.now.doubt {
+            w->end_reached(way.node, way.result)
+        }
+    }
+}
+
+// The end of a body can be reached: that is wrong where it is to give something.
+fn (w: mut Program)->end_reached(block: u32, result: u32) {
+    if result == 0 || result == T_VOID || result == T_ERROR {
+        return
+    }
+    let type: String = w->show_type(result)
+    var text = "a way through this ends here, and gives no `${type}`"
+    if w->is_empty(result) {
+        text = "this gives `${type}`, so it never comes back; but a way through it ends here"
+    }
+    w->problem_at_end(block, text)
+}
+
+fn (w: mut Program)->problem_at_end(block: u32, text: String) {
+    w.problems->push(Problem{ node: block, at: w.node(block).end - 1, text: text.clone() })
+}
+
+// Whether there is no value of a type: `Never`
+fn (w: mut Program)->is_empty(type: u32) bool {
+    if w.types.kind(type) != Kd.Nominal {
+        return false
+    }
+    let decl: u32 = w.types.at(type).a
+    if w.decl(decl).kind != Dk.Enum {
+        return false
+    }
+    w->open(decl)
+    return w.nominals[usize(w.decl(decl).info)].cases.len() == 0
+}
+
+// The same with a tuple that has such a part
+fn (w: mut Program)->holds_empty(type: u32) bool {
+    if w.types.kind(type) == Kd.Inout {
+        return w->holds_empty(w.types.at(type).a)
+    }
+    if w.types.kind(type) != Kd.Tuple {
+        return w->is_empty(type)
+    }
+    for i in 0..<(usize(w.types.at(type).count) / 2) {
+        if w->holds_empty(w.types.part(type, 2 * i + 1)) {
+            return true
+        }
+    }
+    return false
+}
+
+// The variables of a program's first file are everyone's, and get their values like others.
+fn (w: mut Program)->begin_main(block: u32, f: mut Walk) {
+    let list: u32 = w.node(block).a
+    var late = Map<u32, bool>.new()
+    for i in 0..<w.p.tree.count(list) {
+        let n: Node = w.node(w.p.tree.item(list, i))
+        if n.kind != Nk.Var {
+            continue
+        }
+        for bind in w.p.tree.items(n.a) {
+            let b: Node = w.node(bind)
+            if b.b == 0 && b.c == 0 && (n.b == 0 || !w.has_wrapper(n.b)) {
+                late->put(bind, true)
+            }
+        }
+    }
+    if late.len() == 0 {
+        return
+    }
+    let module: u32 = w.decl(w.s.ctx).parent
+    for id in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        if d.kind == Dk.Var && d.parent == module && late.contains(d.node) {
+            w->wait_for(id, mut f)
+        }
+    }
+}
+
+// ---- what has to get a value ----
+
+// How many parts of a type get their values by themselves: those of a tuple do.
+fn (w: Program).leaves_in(type: u32) usize {
+    if w.types.kind(type) != Kd.Tuple {
+        return 1
+    }
+    var out: usize = 0
+    for i in 0..<(usize(w.types.at(type).count) / 2) {
+        out += w.leaves_in(w.types.part(type, 2 * i + 1))
+    }
+    return out
+}
+
+// A variable without a value is there from here on. One that says `T?` has `nil`.
+fn (w: mut Program)->wait_for(decl: u32, f: mut Walk) {
+    let d: Decl = w.decl(decl)
+    if (d.flags & (D_COMPUTED | D_LAZY | D_WEAK)) != 0 || d.type == T_ERROR {
+        return
+    }
+    if (d.flags & D_LET) == 0 && w.starts_empty(w.node(d.node)) {
+        return
+    }
+    let at: usize = w->leaves_of(decl, mut f)
+    let type: u32 = w->type_of(decl)
+    for i in 0..<w.leaves_in(type) {
+        put_bit(mut f.now.missing, at + i, true)
+        put_bit(mut f.now.given, at + i, false)
+    }
+}
+
+// Where the leaves of a variable are; they are made if there are none yet.
+fn (w: mut Program)->leaves_of(decl: u32, f: mut Walk) usize {
+    let known: ?u32 = f.slots.get(decl)
+    if known != null {
+        return usize(known) - 1
+    }
+    let d: Decl = w.decl(decl)
+    let at: usize = f.leaves.len()
+    var count: usize = 1
+    if (d.flags & D_WRAPPED) == 0 {
+        let type: u32 = w->type_of(decl)
+        count = w.leaves_in(type)
+    }
+    let once: bool = (d.flags & (D_LET | D_SETTABLE)) == D_LET
+    for _ in 0..<count {
+        f.leaves->push(Leaf{ decl: decl, once: once })
+    }
+    f.once = f.once || once
+    f.slots->put(decl, u32(at) + 1)
+    return at
+}
+
+// Whether a variable whose type is written like this starts with `nil`: `T?`, and a tuple of those
+fn (w: Program).starts_empty(bind: Node) bool {
+    var pattern: Node = bind
+    if bind.kind == Nk.Bind {
+        pattern = w.node(bind.a)
+    }
+    return pattern.kind == Nk.PatternTyped && w.is_maybe(pattern.b)
+}
+
+fn (w: Program).is_maybe(type: u32) bool {
+    let n: Node = w.node(type)
+    match n.kind {
+        Nk.TypeOptional, Nk.TypeForced => return true
+        Nk.TypeTuple => {
+            for x in w.p.tree.items(n.a) {
+                if w.node(x).kind != Nk.TypeItem || !w.is_maybe(w.node(x).b) {
+                    return false
+                }
+            }
+            return true
+        }
+        _ => return false
+    }
+}
+
+// What a place is of what gets its values here
+fn (w: mut Program)->run_of(node: u32, f: Walk) Run {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Paren => return w->run_of(n.a, f)
+        Nk.Name, Nk.Dollar, Nk.Capture, Nk.ConditionLet => {
+            let main: Pick = w.picked_at(node)
+            if main.decl == 0 || main.how == HOW_ITEM {
+                return NO_RUN
+            }
+            let self: u32 = w.self_at(node)
+            if self != 0 && self != f.self {
+                return NO_RUN
+            }
+            return w->run_at(main.decl, f)
+        }
+        Nk.Member => {
+            if n.a == 0 {
+                return NO_RUN
+            }
+            let main: Pick = w.picked_at(node)
+            if main.how == HOW_ITEM {
+                let whole: Run = w->run_of(n.a, f)
+                let type: u32 = w->type_of_place(n.a)
+                let place: usize = usize(main.decl)
+                if (
+                    !whole.found
+                    || w.types.kind(type) != Kd.Tuple
+                    || 2 * place + 1 >= usize(w.types.at(type).count)
+                ) {
+                    return NO_RUN
+                }
+                var from: usize = whole.from
+                for i in 0..<place {
+                    from += w.leaves_in(w.types.part(type, 2 * i + 1))
+                }
+                return Run{
+                    from: from,
+                    count: w.leaves_in(w.types.part(type, 2 * place + 1)),
+                    found: true,
+                }
+            }
+            if main.decl != 0 && w.is_own_self(n.a, f) {
+                return w->run_at(main.decl, f)
+            }
+            return NO_RUN
+        }
+        _ => return NO_RUN
+    }
+}
+
+fn (w: mut Program)->run_at(decl: u32, f: Walk) Run {
+    var of: u32 = decl
+    let d: Decl = w.decl(decl)
+    if (d.flags & (D_SYNTHETIC | D_COMPUTED)) == D_SYNTHETIC && d.info != 0 && d.kind == Dk.Var {
+        // `_x` is where `@Wrapper var x` is.
+        of = d.info
+    }
+    let at: ?u32 = f.slots.get(of)
+    if at == null {
+        return NO_RUN
+    }
+    var count: usize = 1
+    if (w.decl(of).flags & D_WRAPPED) == 0 {
+        let type: u32 = w->type_of(of)
+        count = w.leaves_in(type)
+    }
+    return Run{ from: usize(at) - 1, count: count, found: true }
+}
+
+// The type of a variable, or of a part of it
+fn (w: mut Program)->type_of_place(node: u32) u32 {
+    let n: Node = w.node(node)
+    if n.kind == Nk.Paren {
+        return w->type_of_place(n.a)
+    }
+    let main: Pick = w.picked_at(node)
+    if main.how == HOW_ITEM {
+        let type: u32 = w->type_of_place(n.a)
+        if w.types.kind(type) != Kd.Tuple {
+            return T_ERROR
+        }
+        return w.types.part(type, 2 * usize(main.decl) + 1)
+    }
+    if main.decl == 0 {
+        return T_ERROR
+    }
+    return w->type_of(main.decl)
+}
+
+// Whether a node is the `self` of the body that is gone through, and not one of a closure's own
+fn (w: Program).is_own_self(node: u32, f: Walk) bool {
+    let n: Node = w.node(node)
+    if n.kind != Nk.Name || (n.a != W_SELF && n.a != W_SUPER) || f.self == 0 {
+        return false
+    }
+    return n.a == W_SUPER || w.picked_at(node).decl == f.self
+}
+
+// ---- reading and giving ----
+
+fn (f: Walk).is_quiet() bool {
+    return f.now.dead || f.quiet > 0
+}
+
+// Something is read, all of it.
+fn (w: mut Program)->use_run(run: Run, node: u32, f: mut Walk) {
+    for i in run.from..<(run.from + run.count) {
+        if i < f.base {
+            if !f.uses.contains(u32(i)) {
+                f.uses->push(u32(i))
+            }
+        } else if has_bit(f.now.missing, i) && !f.is_quiet() {
+            let decl: u32 = f.leaves[i].decl
+            w->problem(node, "`${w.name_of(w.decl(decl).name)}` may have no value yet here")
+            return
+        }
+    }
+}
+
+// `self` as a whole
+fn (w: mut Program)->use_self(node: u32, f: mut Walk) {
+    if f.how == NO_INIT {
+        return
+    }
+    if f.depth > 0 {
+        f.uses_self = true
+        return
+    }
+    if f.is_quiet() {
+        return
+    }
+    if f.how != LEAVES {
+        let first: u32 = f.first_missing()
+        if first != 0 {
+            let name: String = w.name_of(w.decl(first).name).clone()
+            w->problem(node, "`self` is used here, and its `${name}` may have no value yet")
+            return
+        }
+        if f.how == MAKES {
+            return
+        }
+    }
+    if has_bit(f.now.missing, f.made) {
+        var text = "`self` is used here, before `super.init`"
+        if f.how == LEAVES {
+            text = "`self` is used here, before `self.init` or `self = …`"
+        }
+        w->problem(node, text)
+    }
+}
+
+// The first field that may have no value, or 0
+fn (f: Walk).first_missing() u32 {
+    for i in 0..<f.fields {
+        if has_bit(f.now.missing, i) {
+            return f.leaves[i].decl
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->give_run(run: Run, node: u32, f: mut Walk) {
+    var said = false
+    for i in run.from..<(run.from + run.count) {
+        if i < f.base {
+            if f.leaves[i].once && !said && !f.is_quiet() {
+                let name: String = w.name_of(w.decl(f.leaves[i].decl).name).clone()
+                w->problem(node, "`${name}` is a `let`: it gets its value where it is, not in here")
+                said = true
+            }
+            w->use_run(Run{ from: i, count: 1, found: true }, node, mut f)
+            continue
+        }
+        if f.leaves[i].once && has_bit(f.now.given, i) && !said && !f.is_quiet() {
+            let name: String = w.name_of(w.decl(f.leaves[i].decl).name).clone()
+            w->problem(node, "`${name}` is a `let`, and may have its value already")
+            said = true
+        }
+        put_bit(mut f.now.missing, i, false)
+        put_bit(mut f.now.given, i, true)
+    }
+}
+
+// Something is put where this is.
+fn (w: mut Program)->give(node: u32, f: mut Walk) {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Discard => return
+        Nk.Paren => {
+            w->give(n.a, mut f)
+            return
+        }
+        Nk.Tuple => {
+            for i in 0..<w.p.tree.count(n.a) {
+                w->give(w.node(w.p.tree.item(n.a, i)).b, mut f)
+            }
+            return
+        }
+        Nk.Name => {
+            if f.how != NO_INIT && n.a == W_SELF && w.is_own_self(node, f) {
+                w->give_self(node, mut f)
+                return
+            }
+        }
+        _ => {}
+    }
+    let run: Run = w->run_of(node, f)
+    if run.found && !(f.depth > 0 && f.is_field(run)) {
+        w->give_run(run, node, mut f)
+        return
+    }
+    w->pass(node, mut f)
+}
+
+fn (f: Walk).is_field(run: Run) bool {
+    return f.how != NO_INIT && run.from < f.fields
+}
+
+// `self = …`
+fn (w: mut Program)->give_self(node: u32, f: mut Walk) {
+    if f.depth > 0 {
+        f.uses_self = true
+        return
+    }
+    if f.how == MAKES {
+        for i in 0..<f.fields {
+            let d: Decl = w.decl(f.leaves[i].decl)
+            if f.leaves[i].once && has_bit(f.now.given, i) && !f.is_quiet() {
+                let name: String = w.name_of(d.name).clone()
+                w->problem(node, "`${name}` is a `let`, and may have its value already")
+                break
+            }
+        }
+    }
+    f->made_whole()
+}
+
+// All that there is of `self` has its values.
+fn (f: mut Walk)->made_whole() {
+    for i in 0..=f.made {
+        put_bit(mut f.now.missing, i, false)
+        put_bit(mut f.now.given, i, true)
+    }
+}
+
+// ---- an `init` ----
+
+fn (w: mut Program)->begin_init(block: u32, f: mut Walk) {
+    let d: Decl = w.decl(w.s.ctx)
+    let holder: u32 = w.holder(w.s.ctx)
+    if holder == 0 || f.self == 0 {
+        return
+    }
+    let subject: u32 = w.subject(holder)
+    let kind: Dk = w.decl(subject).kind
+    let calls: bool = w.calls_init(block, W_SELF)
+    f.how = MAKES
+    if kind == Dk.Protocol || kind == Dk.Enum || calls || (d.flags & D_CONVENIENCE) != 0 {
+        f.how = LEAVES
+    } else if kind == Dk.Struct {
+        // Only its own module knows all that a struct has.
+        if w.module_of(holder) != w.module_of(subject) {
+            f.how = LEAVES
+        }
+    } else if w->superclass(w->own_type(subject), w.env) != 0 {
+        f.how = ADDS
+        f.silent = !w.calls_init(block, W_SUPER) && w->is_made_alone(subject)
+    }
+    if f.how != LEAVES {
+        w->open(subject)
+        for one in w.nominals[usize(w.decl(subject).info)].fields.clone() {
+            let field: Decl = w.decl(one)
+            if (field.flags & D_LAZY) != 0 {
+                continue
+            }
+            if w.has_init_accessor(field) {
+                // What gives its value to what isn't looked at.
+                f.how = NO_INIT
+                return
+            }
+            w->type_of(one)
+            let from: usize = w->leaves_of(one, mut f)
+            let empty: bool = (field.flags & D_LET) == 0 && w.starts_empty(w.node(field.node))
+            let starts: bool = empty || w->starts_alone(one)
+            for i in from..<f.leaves.len() {
+                put_bit(mut f.now.missing, i, !starts)
+                put_bit(mut f.now.given, i, starts)
+            }
+        }
+    }
+    f.fields = f.leaves.len()
+    f.made = f.leaves.len()
+    f.leaves->push(Leaf{ decl: 0, once: false })
+    put_bit(mut f.now.missing, f.made, f.how != MAKES)
+}
+
+// `@storageRestrictions(…) init(new) { … }` among the accessors
+fn (w: Program).has_init_accessor(field: Decl) bool {
+    let bind: Node = w.node(field.node)
+    if bind.kind != Nk.Bind {
+        return false
+    }
+    for x in w.p.tree.items(bind.c) {
+        if w.node(x).kind == Nk.Accessor && w.node(x).a == W_INIT {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether `self.init` or `super.init` is called somewhere in it
+fn (w: Program).calls_init(node: u32, of: u32) bool {
+    if node == 0 {
+        return false
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Closure, Nk.Function, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor => return false
+        Nk.Member => {
+            if n.a != 0 && n.b == W_INIT && w.node(n.a).kind == Nk.Name && w.node(n.a).a == of {
+                return true
+            }
+        }
+        _ => {}
+    }
+    let parts: String = n.kind.parts_of()
+    return (
+        w.part_calls(n.kind, parts[0], n.a, of)
+        || w.part_calls(n.kind, parts[1], n.b, of)
+        || w.part_calls(n.kind, parts[2], n.c, of)
+    )
+}
+
+fn (w: Program).part_calls(kind: Nk, what: u8, value: u32, of: u32) bool {
+    match what {
+        'n' => return w.calls_init(value, of)
+        'l' => {
+            for i in 0..<w.p.tree.count(value) {
+                if w.calls_init(w.p.tree.item(value, i), of) {
+                    return true
+                }
+            }
+        }
+        'r' => {
+            let fields: String = kind.record_of()
+            for i in 0..<w.p.tree.count(value) {
+                if w.part_calls(kind, fields[i], w.p.tree.item(value, i), of) {
+                    return true
+                }
+            }
+        }
+        _ => {}
+    }
+    return false
+}
+
+// Whether `super.init()` needs no writing: the class above has one way to be made, which asks for
+// nothing. One of ours may have more of them than Apple's.
+fn (w: mut Program)->is_made_alone(class: u32) bool {
+    var at: u32 = w->superclass(w->own_type(class), w.env)
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        let decl: u32 = w.types.at(at).a
+        var count: usize = 0
+        var alone = false
+        for one in w->members_of(decl, W_INIT) {
+            w->type_of(one)
+            let d: Decl = w.decl(one)
+            if (d.flags & D_CONVENIENCE) != 0 {
+                continue
+            }
+            count += 1
+            var asks = false
+            for i in 0..<usize(d.count) {
+                let p: ParamInfo = w.params[usize(d.info) + i]
+                asks = asks || (p.value == 0 && (p.flags & ARG_VARIADIC) == 0)
+            }
+            alone = alone || !asks
+        }
+        if count > 0 {
+            return alone && (count == 1 || w.modules[usize(w.module_of(decl))].library)
+        }
+        at = w->superclass(at, w.env)
+    }
+    return true
+}
+
+// An `init` is left: all has to be there.
+fn (w: mut Program)->leave_init(node: u32, at: u32, f: mut Walk) {
+    if f.how == NO_INIT || f.left || f.is_quiet() {
+        return
+    }
+    var text = ""
+    var where: u32 = at
+    if f.how == LEAVES {
+        if has_bit(f.now.missing, f.made) {
+            text = "a way through this `init` ends here without `self.init` or `self = …`"
+        }
+    } else if f.how == ADDS && !f.silent {
+        if has_bit(f.now.missing, f.made) {
+            text = "a way through this `init` ends here without `super.init`"
+        }
+    } else {
+        let first: u32 = f.first_missing()
+        if first != 0 {
+            let name: String = w.name_of(w.decl(first).name).clone()
+            text = "a way through this `init` ends here, and its `${name}` may have no value"
+            if f.how == ADDS {
+                where = w.node(w.decl(w.s.ctx).node).at
+                text = "`${name}` may have no value at the end, where `super.init()` is called"
+            }
+        }
+    }
+    if text.len() > 0 {
+        w.problems->push(Problem{ node: node, at: where, text: own text })
+        f.left = true
+    }
+}
+
+// `self.init(…)` or `super.init(…)`, once what is given is known
+fn (w: mut Program)->other_init(node: u32, above: bool, f: mut Walk) {
+    if f.how == NO_INIT || f.depth > 0 {
+        return
+    }
+    if above && f.how == ADDS && !f.is_quiet() {
+        let first: u32 = f.first_missing()
+        if has_bit(f.now.given, f.made) {
+            w->problem(node, "`super.init` may have been called already")
+        } else if first != 0 {
+            let name: String = w.name_of(w.decl(first).name).clone()
+            w->problem(node, "`super.init` is called here, and `${name}` may have no value yet")
+        }
+    }
+    f->made_whole()
+}
+
+// ---- expressions ----
+
+fn (w: mut Program)->pass_all(list: u32, f: mut Walk) {
+    for i in 0..<w.p.tree.count(list) {
+        w->pass(w.p.tree.item(list, i), mut f)
+    }
+}
+
+// Goes through an expression as it is worked out.
+fn (w: mut Program)->pass(node: u32, f: mut Walk) {
+    if node == 0 || f.now.dead {
+        return
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Name, Nk.Dollar => w->pass_name(node, node, mut f)
+        Nk.Specialized, Nk.Labelled => {
+            var inner: u32 = n.a
+            for w.node(inner).kind == Nk.Specialized || w.node(inner).kind == Nk.Labelled {
+                inner = w.node(inner).a
+            }
+            if w.node(inner).kind == Nk.Member {
+                w->pass_member(node, inner, mut f)
+            } else {
+                w->pass_name(node, inner, mut f)
+            }
+        }
+        Nk.Member => w->pass_member(node, node, mut f)
+        Nk.Call => w->pass_call(node, n, mut f)
+        Nk.Index => {
+            w->pass(n.a, mut f)
+            w->pass_all(n.b, mut f)
+            w->stop_at(node, mut f)
+        }
+        Nk.Argument, Nk.Prefix, Nk.Postfix, Nk.Marked => {
+            w->pass(n.b, mut f)
+            if n.kind == Nk.Prefix || n.kind == Nk.Postfix {
+                w->stop_at(node, mut f)
+            }
+        }
+        Nk.Paren, Nk.Await, Nk.AddressOf, Nk.Chain, Nk.Force, Nk.Cast, Nk.TypeOf => {
+            w->pass(n.a, mut f)
+        }
+        Nk.Try => {
+            if n.a == 0 && (f.nets.len() > 0 || f.defers.len() > 0) && w->may_throw(n.b) {
+                w->throw_here(mut f)
+            }
+            w->pass(n.b, mut f)
+        }
+        Nk.Tuple, Nk.ArrayLiteral, Nk.DictionaryLiteral, Nk.Interpolation, Nk.TextValue => {
+            w->pass_all(n.a, mut f)
+        }
+        Nk.PathIndex => w->pass_all(n.a, mut f)
+        Nk.KeyPath, Nk.MacroUse => w->pass_all(n.b, mut f)
+        Nk.Infix => {
+            w->pass(n.a, mut f)
+            if !f.now.dead {
+                w->pass(n.b, mut f)
+                if w.is_worked_out_later(node, n) {
+                    f.now.dead = false
+                }
+            }
+            w->stop_at(node, mut f)
+        }
+        Nk.Assign => {
+            w->pass(n.b, mut f)
+            if !f.now.dead {
+                w->give(n.a, mut f)
+                let of: u32 = w.picked_at(n.a).decl
+                if w.node(n.a).kind == Nk.Name && (w.decl(of).flags & D_LOCAL) != 0 {
+                    f.values->put(of, n.b)
+                }
+            }
+        }
+        Nk.Ternary => {
+            w->pass(n.a, mut f)
+            if f.now.dead {
+                return
+            }
+            w->pass(n.b, mut f)
+            let first: bool = f.now.dead
+            f.now.dead = false
+            w->pass(n.c, mut f)
+            f.now.dead = first && f.now.dead
+        }
+        Nk.Closure => w->pass_closure(node, n, mut f)
+        Nk.If, Nk.Switch, Nk.Do => w->walk(node, mut f)
+        _ => {}
+    }
+}
+
+// Whether something under a `try` can throw; what isn't known does.
+fn (w: mut Program)->may_throw(node: u32) bool {
+    if node == 0 {
+        return false
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.IntLiteral,
+        Nk.FloatLiteral,
+        Nk.TextLiteral,
+        Nk.BoolLiteral,
+        Nk.NilLiteral,
+        Nk.Closure,
+        Nk.KeyPath,
+        Nk.TypeValue,
+        Nk.Dollar => return false
+        Nk.Argument, Nk.Marked => return w->may_throw(n.b)
+        Nk.Try => return n.a == 0 && w->may_throw(n.b)
+        Nk.Paren, Nk.Await, Nk.AddressOf, Nk.Chain, Nk.Force, Nk.Cast, Nk.Specialized => {
+            return w->may_throw(n.a) || w.is_throwing(node)
+        }
+        Nk.Name => return w.is_throwing(node)
+        Nk.Member => return w.is_throwing(node) || w->may_throw(n.a)
+        Nk.Index => return w.is_throwing(node) || w->may_throw(n.a) || w->any_may_throw(n.b)
+        Nk.Tuple, Nk.ArrayLiteral, Nk.DictionaryLiteral => return w->any_may_throw(n.a)
+        Nk.Assign => return w->may_throw(n.a) || w->may_throw(n.b)
+        Nk.Call => {
+            let type: u32 = w.facts[usize(n.a)].type
+            match w.types.kind(type) {
+                Kd.Function => {
+                    if (w.types.at(type).a & FUN_THROWS) != 0 {
+                        let error: u32 = w.types.thrown(type)
+                        if error == 0 || !w->is_empty(error) {
+                            return true
+                        }
+                    }
+                }
+                Kd.Meta => {
+                    var made: Decl = w.decl(w.picked_at(node).decl)
+                    if made.kind != Dk.Init {
+                        made = w.decl(w.picked_at(n.a).decl)
+                    }
+                    if made.kind != Dk.Init || (made.flags & (D_THROWS | D_RETHROWS)) != 0 {
+                        return true
+                    }
+                }
+                _ => return true
+            }
+            return w->may_throw(n.a) || w->any_may_throw(n.b)
+        }
+        _ => return true
+    }
+}
+
+fn (w: mut Program)->any_may_throw(list: u32) bool {
+    for i in 0..<w.p.tree.count(list) {
+        if w->may_throw(w.p.tree.item(list, i)) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a name stands for a variable that is read by something that throws
+fn (w: Program).is_throwing(node: u32) bool {
+    let d: Decl = w.decl(w.picked_at(node).decl)
+    return d.kind != Dk.Function && (d.flags & D_THROWS) != 0
+}
+
+// Whether the right side of an operator is a closure that isn't seen: `a && b`
+fn (w: Program).is_worked_out_later(node: u32, n: Node) bool {
+    if n.c == W_OP_AND || n.c == W_OP_OR || n.c == W_OP_COALESCE {
+        return true
+    }
+    let main: Pick = w.picked_at(node)
+    if main.decl == 0 || main.how == HOW_ITEM || w.decl(main.decl).kind != Dk.Function {
+        return false
+    }
+    let d: Decl = w.decl(main.decl)
+    return d.count == 2 && (w.params[usize(d.info) + 1].flags & ARG_AUTOCLOSURE) != 0
+}
+
+// What gives a `Never` is the last that runs.
+fn (w: mut Program)->stop_at(node: u32, f: mut Walk) {
+    if f.now.dead || !w->is_empty(w.facts[usize(node)].type) {
+        return
+    }
+    // `a?.stop()` may not be called.
+    f.now.dead = !w.has_question(node)
+}
+
+fn (w: Program).has_question(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Chain => return true
+        Nk.Member, Nk.Call, Nk.Index, Nk.Force, Nk.Specialized, Nk.Labelled => {
+            return n.a != 0 && w.has_question(n.a)
+        }
+        _ => return false
+    }
+}
+
+// `inner` is the name itself, where it is said more of than that.
+fn (w: mut Program)->pass_name(node: u32, inner: u32, f: mut Walk) {
+    if f.leaves.len() == 0 && f.how == NO_INIT {
+        return
+    }
+    if f.self != 0 && w.node(inner).a == W_SELF && w.is_own_self(inner, f) {
+        w->use_self(node, mut f)
+        return
+    }
+    let main: Pick = w.picked_at(node)
+    if main.decl == 0 || main.how == HOW_ITEM {
+        return
+    }
+    let self: u32 = w.self_at(node)
+    if self != 0 {
+        if self == f.self {
+            w->pass_field(node, main, mut f)
+        }
+        return
+    }
+    let run: Run = w->run_at(main.decl, f)
+    if run.found {
+        w->use_run(run, node, mut f)
+    } else if w.decl(main.decl).kind == Dk.Function && f.functions.contains(main.decl) {
+        w->pass_function(main.decl, node, mut f)
+    }
+}
+
+// A member of `self`
+fn (w: mut Program)->pass_field(node: u32, main: Pick, f: mut Walk) {
+    if f.how == NO_INIT || main.how == HOW_STATIC {
+        return
+    }
+    let run: Run = w->run_at(main.decl, f)
+    // `@Wrapper var x`, and a variable of an `@Observable` class, are read by a function of `self`.
+    let stored: bool = (w.decl(main.decl).flags & (D_WRAPPED | D_TRACKED)) == 0
+    if run.found && stored && f.depth == 0 {
+        w->use_run(run, node, mut f)
+        return
+    }
+    w->use_self(node, mut f)
+}
+
+fn (w: mut Program)->pass_member(node: u32, inner: u32, f: mut Walk) {
+    let n: Node = w.node(inner)
+    if n.a == 0 {
+        w->stop_at(node, mut f)
+        return
+    }
+    if w.is_own_self(n.a, f) {
+        let main: Pick = w.picked_at(node)
+        if main.decl != 0 && main.how != HOW_ITEM {
+            w->pass_field(node, main, mut f)
+        } else if main.how == HOW_SELF {
+            w->use_self(node, mut f)
+        }
+    } else {
+        let run: Run = w->run_of(inner, f)
+        if run.found {
+            w->use_run(run, node, mut f)
+        } else {
+            w->pass(n.a, mut f)
+        }
+    }
+    w->stop_at(node, mut f)
+}
+
+fn (w: mut Program)->pass_call(node: u32, n: Node, f: mut Walk) {
+    var called: u32 = n.a
+    for w.node(called).kind == Nk.Specialized || w.node(called).kind == Nk.Labelled {
+        called = w.node(called).a
+    }
+    let c: Node = w.node(called)
+    let of_self: bool = c.kind == Nk.Member && c.a != 0 && w.is_own_self(c.a, f)
+    if of_self && c.b == W_INIT {
+        w->pass_all(n.b, mut f)
+        if !f.now.dead {
+            w->other_init(node, w.node(c.a).a == W_SUPER, mut f)
+        }
+        return
+    }
+    let main: Pick = w.picked_at(n.a)
+    if c.kind == Nk.Name && c.a == W_TYPE && w.p.tree.count(n.b) == 1 {
+        let first: Node = w.node(w.p.tree.item(n.b, 0))
+        if first.a == W_OF {
+            // `type(of: x)` asks nothing of `x`.
+            return
+        }
+    }
+    w->pass(n.a, mut f)
+    if f.now.dead {
+        return
+    }
+    for i in 0..<w.p.tree.count(n.b) {
+        w->pass(w.p.tree.item(n.b, i), mut f)
+        if f.now.dead && w.takes_later(main, i) {
+            f.now.dead = false
+        }
+    }
+    if (
+        c.kind == Nk.Name
+        && (c.a == W_ASSERTION_FAILURE || c.a == W_ASSERT || c.a == W_PRECONDITION)
+    ) {
+        // `assert(false)`: nothing follows where such things are looked at.
+        let count: usize = w.p.tree.count(n.b)
+        if c.a == W_ASSERTION_FAILURE || (count > 0 && w->is_fixed(w.p.tree.item(n.b, 0), 0, f)) {
+            f.now.doubt = true
+        }
+    }
+    w->stop_at(node, mut f)
+}
+
+// Whether what is given for a parameter is worked out only when the function asks for it
+fn (w: Program).takes_later(main: Pick, i: usize) bool {
+    if main.decl == 0 || main.how == HOW_ITEM {
+        return false
+    }
+    let d: Decl = w.decl(main.decl)
+    return i < usize(d.count) && (w.params[usize(d.info) + i].flags & ARG_AUTOCLOSURE) != 0
+}
+
+// What a closure or a `defer` takes from around it is read where it is made.
+fn (w: mut Program)->pass_inside(
+    block: u32,
+    result: u32,
+    falls: bool,
+    dead: bool,
+    f: mut Walk,
+) Late {
+    let now: Flow = mem::replace(mut f.now, somewhere())
+    let jumps: List<Jump> = mem::replace(mut f.jumps, List<Jump>.new())
+    let nets: List<Net> = mem::replace(mut f.nets, List<Net>.new())
+    let defers: List<Late> = mem::replace(mut f.defers, List<Late>.new())
+    let uses: List<u32> = mem::replace(mut f.uses, List<u32>.new())
+    let uses_self: bool = f.uses_self
+    let base: usize = f.base
+    f.uses_self = false
+    f.base = f.leaves.len()
+    f.depth += 1
+    f.now.dead = dead
+    w->walk_block(block, mut f)
+    if !falls && !f.is_quiet() && !f.now.doubt {
+        w->end_reached(block, result)
+    }
+    f.depth -= 1
+    f.base = base
+    f.now = own now
+    f.jumps = own jumps
+    f.nets = own nets
+    f.defers = own defers
+    let used: List<u32> = mem::replace(mut f.uses, own uses)
+    let used_self: bool = f.uses_self
+    f.uses_self = uses_self
+    return Late{ node: block, uses: own used, uses_self: used_self, said: false }
+}
+
+fn (w: mut Program)->use_late(late: Late, node: u32, f: mut Walk) bool {
+    let told: usize = w.problems.len()
+    for i in late.uses {
+        if f.leaves[usize(i)].decl != 0 && (w.decl(f.leaves[usize(i)].decl).flags & D_LOCAL) != 0 {
+            w->use_run(Run{ from: usize(i), count: 1, found: true }, node, mut f)
+        }
+        if w.problems.len() != told {
+            return true
+        }
+    }
+    if late.uses_self {
+        w->use_self(node, mut f)
+    }
+    return w.problems.len() != told
+}
+
+fn (w: mut Program)->pass_closure(node: u32, n: Node, f: mut Walk) {
+    let captures: u32 = w.field(n.a, CL_CAPTURES)
+    for i in 0..<w.p.tree.count(captures) {
+        let one: u32 = w.p.tree.item(captures, i)
+        let c: Node = w.node(one)
+        if c.b != 0 {
+            w->pass(c.b, mut f)
+        } else {
+            w->pass_capture(one, c.a, mut f)
+        }
+    }
+    let block: u32 = w.field(n.a, CL_BLOCK)
+    let fact: Fact = w.facts[usize(node)]
+    var result: u32 = 0
+    var dead = false
+    if w.types.kind(fact.type) == Kd.Function {
+        result = w.types.result(fact.type)
+        for i in 0..<w.types.arity(fact.type) {
+            dead = dead || w->holds_empty(w.types.param(fact.type, i))
+        }
+    }
+    let falls: bool = result == 0 || (fact.flags & FACT_BUILT) != 0 || w.is_one_value(block)
+    let late: Late = w->pass_inside(block, result, falls, dead, mut f)
+    w->use_late(late, node, mut f)
+}
+
+// `[x]` and `if let x`, where the name is that of what is taken
+fn (w: mut Program)->pass_capture(node: u32, name: u32, f: mut Walk) {
+    let main: Pick = w.picked_at(node)
+    if name == W_SELF {
+        if main.decl == f.self && f.self != 0 {
+            w->use_self(node, mut f)
+        }
+        return
+    }
+    let self: u32 = w.self_at(node)
+    if self != 0 {
+        if self == f.self {
+            w->pass_field(node, main, mut f)
+        }
+        return
+    }
+    if main.decl != 0 && main.how != HOW_ITEM {
+        let run: Run = w->run_at(main.decl, f)
+        if run.found {
+            w->use_run(run, node, mut f)
+        }
+    }
+}
+
+// Whether a block is one expression, which is what it gives
+fn (w: Program).is_one_value(block: u32) bool {
+    let list: u32 = w.node(block).a
+    if w.p.tree.count(list) != 1 {
+        return false
+    }
+    let only: u32 = w.p.tree.item(list, 0)
+    let kind: Nk = w.node(only).kind
+    return kind.is_value() || ((kind == Nk.If || kind == Nk.Switch) && w.gives_value(only))
+}
+
+// ---- functions of a body ----
+
+// A function of this body is named: what it takes from around it has to be there. Its own body is
+// looked at later, so that only the names in it are known.
+fn (w: mut Program)->pass_function(decl: u32, node: u32, f: mut Walk) {
+    if f.is_quiet() || f.depth > 0 {
+        return
+    }
+    let told: usize = w.problems.len()
+    // What an `init` has names for isn't a field of its `self`.
+    var around = List<u32>.new()
+    if f.how != NO_INIT {
+        let here: u32 = w.node(w.decl(w.s.ctx).node).c
+        for x in w.p.tree.items(w.field(here, FN_PARAMETERS)) {
+            around->push(w.named_by(x))
+        }
+        var used = List<u32>.new()
+        w.names_used(f.block, mut used, mut around)
+    }
+    var seen = List<u32>.from([decl])
+    var i: usize = 0
+    for i < seen.len() {
+        let of: Node = w.node(w.decl(seen[i]).node)
+        i += 1
+        let body: u32 = w.field(of.c, FN_BODY)
+        if body == 0 || w.node(body).kind != Nk.Body {
+            continue
+        }
+        let from: usize = w.p.tree.nodes.len()
+        let block: u32 = w.p->body(body)
+        if w.p.failure != null {
+            w->say_failure()
+            return
+        }
+        w->check_blocks(from, w.p.tree.nodes.len())
+        var used = List<u32>.new()
+        var own_names = List<u32>.new()
+        w.names_used(block, mut used, mut own_names)
+        for x in w.p.tree.items(w.field(of.c, FN_PARAMETERS)) {
+            own_names->push(w.named_by(x))
+        }
+        for name in used {
+            if own_names.contains(name) {
+                continue
+            }
+            if name == W_SELF {
+                w->use_self(node, mut f)
+                return
+            }
+            for j in f.base..<f.leaves.len() {
+                let d: Decl = w.decl(f.leaves[j].decl)
+                if f.leaves[j].decl == 0 || d.name != name {
+                    continue
+                }
+                if (d.flags & D_LOCAL) != 0 {
+                    w->use_run(Run{ from: j, count: 1, found: true }, node, mut f)
+                } else if !around.contains(name) {
+                    w->use_self(node, mut f)
+                }
+            }
+            if w.problems.len() != told {
+                return
+            }
+            for other in f.functions {
+                if w.decl(other).name == name && !seen.contains(other) {
+                    seen->push(other)
+                }
+            }
+        }
+    }
+}
+
+// The names that stand in a block, and those that it gives to something
+fn (w: Program).names_used(node: u32, used: mut List<u32>, named: mut List<u32>) {
+    if node == 0 {
+        return
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Name => {
+            used->push(n.a)
+            return
+        }
+        Nk.PatternName, Nk.Function => named->push(n.a)
+        Nk.Parameter => named->push(w.named_by(node))
+        Nk.Capture => {
+            named->push(n.a)
+            if n.b == 0 {
+                used->push(n.a)
+            }
+        }
+        // `case .a(let x)`: its names look like any others.
+        Nk.Binding => {
+            var more = List<u32>.new()
+            w.names_used(n.a, mut more, mut named)
+            named->append(own more)
+            return
+        }
+        _ => {}
+    }
+    let parts: String = n.kind.parts_of()
+    w.names_in_part(n.kind, parts[0], n.a, mut used, mut named)
+    w.names_in_part(n.kind, parts[1], n.b, mut used, mut named)
+    w.names_in_part(n.kind, parts[2], n.c, mut used, mut named)
+}
+
+fn (w: Program).names_in_part(
+    kind: Nk,
+    what: u8,
+    value: u32,
+    used: mut List<u32>,
+    named: mut List<u32>,
+) {
+    match what {
+        'n' => w.names_used(value, mut used, mut named)
+        'l' => {
+            for i in 0..<w.p.tree.count(value) {
+                w.names_used(w.p.tree.item(value, i), mut used, mut named)
+            }
+        }
+        'r' => {
+            let fields: String = kind.record_of()
+            for i in 0..<w.p.tree.count(value) {
+                w.names_in_part(kind, fields[i], w.p.tree.item(value, i), mut used, mut named)
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---- statements ----
+
+fn (w: mut Program)->walk_block(node: u32, f: mut Walk) {
+    let list: u32 = w.node(node).a
+    let depth: usize = f.defers.len()
+    for i in 0..<w.p.tree.count(list) {
+        let one: u32 = w.p.tree.item(list, i)
+        if w.node(one).kind == Nk.Function {
+            let decl: ?u32 = w.declared.get(one)
+            if decl != null && !f.functions.contains(decl) {
+                f.functions->push(decl)
+            }
+        }
+    }
+    for i in 0..<w.p.tree.count(list) {
+        if f.now.dead {
+            break
+        }
+        let one: u32 = w.p.tree.item(list, i)
+        if w.node(one).kind == Nk.Name && w.p.tree.count(list) > 1 && w->run_of(one, f).found {
+            // A variable that is only named isn't read.
+            continue
+        }
+        w->walk(one, mut f)
+    }
+    w->run_defers(depth, mut f)
+    f.defers->keep_first(depth)
+}
+
+// What was put off runs on the way out of a block, down to the one at `depth`.
+fn (w: mut Program)->run_defers(depth: usize, f: mut Walk) {
+    if f.defers.len() == depth || f.is_quiet() {
+        return
+    }
+    for i in depth..<f.defers.len() {
+        if f.defers[i].said {
+            continue
+        }
+        let late: Late = f.defers[i].clone()
+        if w->use_late(late, late.node, mut f) {
+            f.defers[i].said = true
+        }
+    }
+}
+
+// Something may be thrown here.
+fn (w: mut Program)->throw_here(f: mut Walk) {
+    if f.now.dead {
+        return
+    }
+    if f.nets.len() == 0 {
+        w->run_defers(0, mut f)
+        return
+    }
+    let last: usize = f.nets.len() - 1
+    w->run_defers(f.nets[last].defers, mut f)
+    let now: Flow = f.now.clone()
+    f.nets[last].caught->meet(now)
+}
+
+fn (w: mut Program)->walk(node: u32, f: mut Walk) {
+    if f.now.dead {
+        return
+    }
+    let label: u32 = f.label
+    f.label = 0
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Block => w->walk_block(node, mut f)
+        Nk.Return => {
+            w->pass(n.a, mut f)
+            if f.now.dead {
+                return
+            }
+            w->run_defers(0, mut f)
+            if f.how != NO_INIT && f.depth == 0 && (n.a == 0 || !w.is_nil(n.a)) {
+                w->leave_init(node, n.at, mut f)
+            }
+            f.now.dead = true
+        }
+        Nk.NilLiteral => {
+            if w.decl(w.s.ctx).kind == Dk.Init && f.depth == 0 {
+                f.now.dead = true
+            }
+        }
+        Nk.Throw => {
+            w->pass(n.a, mut f)
+            w->throw_here(mut f)
+            f.now.dead = true
+        }
+        Nk.Break, Nk.Continue, Nk.Fallthrough => w->walk_jump(n, mut f)
+        Nk.Labeled => {
+            f.label = n.a
+            w->walk(n.b, mut f)
+            f.label = 0
+        }
+        Nk.If => w->walk_if(n, label, mut f)
+        Nk.Guard => {
+            var other: Flow = w->walk_conditions(n.a, mut f)
+            let after: Flow = mem::replace(mut f.now, mem::replace(mut other, nowhere()))
+            w->walk_block(n.b, mut f)
+            if !f.is_quiet() && !f.now.doubt {
+                w->problem_at_end(n.b, "a `guard` has to leave, and a way through this ends here")
+            }
+            f.now = own after
+        }
+        Nk.While, Nk.Repeat, Nk.For => w->walk_loop(n, label, mut f)
+        Nk.Switch => w->walk_switch(n, label, mut f)
+        Nk.Do => w->walk_do(n, label, mut f)
+        Nk.Defer => {
+            var late: Late = w->pass_inside(n.a, T_VOID, true, false, mut f)
+            late.node = node
+            f.defers->push(own late)
+        }
+        Nk.Yield => w->pass(n.a, mut f)
+        Nk.Var => w->walk_var(n, mut f)
+        Nk.Function, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias => {}
+        _ => w->pass(node, mut f)
+    }
+}
+
+fn (w: Program).is_nil(node: u32) bool {
+    let n: Node = w.node(node)
+    return n.kind == Nk.NilLiteral || (n.kind == Nk.Paren && w.is_nil(n.a))
+}
+
+fn (w: mut Program)->walk_var(n: Node, f: mut Walk) {
+    for i in 0..<w.p.tree.count(n.a) {
+        let b: Node = w.node(w.p.tree.item(n.a, i))
+        if b.b != 0 {
+            w->pass(b.b, mut f)
+        } else if b.c == 0 && !f.now.dead && w.decl(w.s.ctx).name != W_MAIN {
+            w->wait_for_names(b.a, n.c != 0, mut f)
+        }
+        let decl: u32 = w.bound_at(w.name_in(b.a))
+        if b.b != 0 && decl != 0 {
+            f.values->put(decl, b.b)
+        }
+    }
+}
+
+fn (w: Program).name_in(pattern: u32) u32 {
+    if w.node(pattern).kind == Nk.PatternTyped {
+        return w.node(pattern).a
+    }
+    return pattern
+}
+
+fn (w: mut Program)->wait_for_names(pattern: u32, once: bool, f: mut Walk) {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.PatternTyped => {
+            if once || !w.is_maybe(n.b) {
+                w->wait_for_names(n.a, once, mut f)
+            }
+        }
+        Nk.PatternTuple => {
+            for i in 0..<w.p.tree.count(n.a) {
+                w->wait_for_names(w.node(w.p.tree.item(n.a, i)).b, once, mut f)
+            }
+        }
+        Nk.PatternName => {
+            let decl: u32 = w.bound_at(pattern)
+            if decl != 0 {
+                w->wait_for(decl, mut f)
+            }
+        }
+        _ => {}
+    }
+}
+
+// The variable that a name of a pattern is
+fn (w: Program).bound_at(node: u32) u32 {
+    var at: u32 = w.facts[usize(node)].pick
+    for at != 0 {
+        if w.picks[usize(at)].how == HOW_LOCAL {
+            return w.picks[usize(at)].decl
+        }
+        at = w.picks[usize(at)].next
+    }
+    return 0
+}
+
+fn (w: mut Program)->walk_jump(n: Node, f: mut Walk) {
+    var i: usize = f.jumps.len()
+    for i > 0 {
+        i -= 1
+        let j: Jump = f.jumps[i].clone()
+        var here = false
+        if n.kind == Nk.Fallthrough {
+            here = j.breaks && !j.loops
+        } else if n.a != 0 {
+            here = j.label == n.a
+        } else if n.kind == Nk.Break {
+            here = j.breaks
+        } else {
+            here = j.loops
+        }
+        if here {
+            w->run_defers(j.defers, mut f)
+            let now: Flow = f.now.clone()
+            if n.kind == Nk.Break {
+                f.jumps[i].out->meet(now)
+            } else {
+                f.jumps[i].next->meet(now)
+            }
+            break
+        }
+    }
+    f.now.dead = true
+}
+
+fn (f: mut Walk)->begin_jump(label: u32, loops: bool, breaks: bool) {
+    f.jumps->push(
+        Jump{
+            label: label,
+            loops: loops,
+            breaks: breaks,
+            defers: f.defers.len(),
+            out: nowhere(),
+            next: nowhere(),
+        },
+    )
+}
+
+// What goes on behind the statement that was jumped out of
+fn (f: mut Walk)->end_jump() {
+    let last: ?Jump = f.jumps->pop()
+    if last != null {
+        f.now->meet(last.out)
+    }
+}
+
+fn (w: mut Program)->walk_if(n: Node, label: u32, f: mut Walk) {
+    let doubt: bool = f.now.doubt
+    if label != 0 {
+        f->begin_jump(label, false, false)
+    }
+    let other: Flow = w->walk_conditions(n.a, mut f)
+    w->walk(n.b, mut f)
+    let first: Flow = mem::replace(mut f.now, own other)
+    if n.c != 0 {
+        w->walk(n.c, mut f)
+    }
+    let alike: bool = first.are_alike(f.now)
+    f.now->meet(first)
+    if alike {
+        // Whichever it was
+        f.now.doubt = doubt
+    }
+    if label != 0 {
+        f->end_jump()
+    }
+}
+
+// ---- conditions ----
+
+// What is known of a condition
+const OPEN: u8 = 0
+
+const TRUE: u8 = 1
+
+const FALSE: u8 = 2
+
+// It is always the same, and isn't worked out here.
+const FIXED: u8 = 3
+
+// `#available`: what it asks for may be there always; and `#unavailable`
+const LIKELY: u8 = 4
+
+const UNLIKELY: u8 = 5
+
+// Goes through the conditions of an `if`; what is known where they don't hold. What is known where
+// they do is in `f.now`.
+fn (w: mut Program)->walk_conditions(list: u32, f: mut Walk) Flow {
+    var never = false
+    var always = true
+    // Whether it may be otherwise for all that is known
+    var open = false
+    var fixed = false
+    for i in 0..<w.p.tree.count(list) {
+        let node: u32 = w.p.tree.item(list, i)
+        match w->walk_condition(node, mut f) {
+            TRUE => {}
+            FALSE => never = true
+            OPEN => open = true
+            LIKELY => always = false
+            UNLIKELY => {
+                open = true
+                fixed = true
+            }
+            _ => {
+                always = false
+                fixed = true
+            }
+        }
+    }
+    var other: Flow = f.now.clone()
+    f.now.dead = f.now.dead || never
+    f.now.doubt = f.now.doubt || fixed
+    if !open && !never {
+        other.dead = other.dead || always
+        other.doubt = true
+    }
+    return other
+}
+
+fn (w: mut Program)->walk_condition(node: u32, f: mut Walk) u8 {
+    let n: Node = w.node(node)
+    var value: u32 = n.b
+    match n.kind {
+        Nk.ConditionLet => {
+            if n.b == 0 {
+                var name: Node = w.node(n.a)
+                if name.kind == Nk.PatternTyped {
+                    name = w.node(name.a)
+                }
+                w->pass_capture(node, name.a, mut f)
+                value = node
+            } else {
+                w->pass(n.b, mut f)
+            }
+        }
+        Nk.ConditionCase => {
+            w->pass(n.b, mut f)
+            w->pass(n.a, mut f)
+        }
+        Nk.Available => {
+            if n.b != 0 {
+                return UNLIKELY
+            }
+            return LIKELY
+        }
+        _ => {
+            w->pass(node, mut f)
+            return w->known_of(node, f)
+        }
+    }
+    if w->is_fixed(value, 0, f) {
+        return FIXED
+    }
+    return OPEN
+}
+
+fn (w: mut Program)->known_of(node: u32, f: Walk) u8 {
+    let n: Node = w.node(node)
+    if n.kind == Nk.Paren {
+        return w->known_of(n.a, f)
+    }
+    if n.kind == Nk.BoolLiteral {
+        if n.a != 0 {
+            return TRUE
+        }
+        return FALSE
+    }
+    match w->truth_of(node, 0, f) {
+        TRUE => return LIKELY
+        FALSE => return UNLIKELY
+        _ => {}
+    }
+    if w->is_fixed(node, 0, f) {
+        return FIXED
+    }
+    return OPEN
+}
+
+// What a condition is, if that is simple: `2 > 1`, `!done` after `let done = false`
+fn (w: mut Program)->truth_of(node: u32, depth: u32, f: Walk) u8 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.BoolLiteral => {
+            if n.a != 0 {
+                return TRUE
+            }
+            return FALSE
+        }
+        Nk.Paren => return w->truth_of(n.a, depth, f)
+        Nk.Prefix => {
+            let of: u8 = w->truth_of(n.b, depth, f)
+            if n.a == W_OP_BANG && of == TRUE {
+                return FALSE
+            }
+            if n.a == W_OP_BANG && of == FALSE {
+                return TRUE
+            }
+        }
+        Nk.Name => {
+            let decl: u32 = w.picked_at(node).decl
+            let value: ?u32 = f.values.get(decl)
+            if value != null && depth < 8 && (w.decl(decl).flags & D_LET) != 0 {
+                return w->truth_of(value, depth + 1, f)
+            }
+        }
+        Nk.Infix => {
+            let a: u64 = w.small_number(n.a, 0, f) ?? NO_NUMBER
+            let b: u64 = w.small_number(n.b, 0, f) ?? NO_NUMBER
+            let known: bool = a != NO_NUMBER && b != NO_NUMBER
+            var holds: bool = a == b
+            if n.c == W_OP_LESS {
+                holds = a < b
+            } else if n.c == W_OP_GREATER {
+                holds = a > b
+            } else if n.c != W_OP_EQUAL {
+                return OPEN
+            }
+            if !known {
+                return OPEN
+            }
+            if holds {
+                return TRUE
+            }
+            return FALSE
+        }
+        _ => {}
+    }
+    return OPEN
+}
+
+const NO_NUMBER: u64 = 0xFFFF_FFFF_FFFF
+
+// A number that is written out, or that a `let` of this body stands for
+fn (w: Program).small_number(node: u32, depth: u32, f: Walk) ?u64 {
+    let n: Node = w.node(node)
+    if n.kind == Nk.Paren {
+        return w.small_number(n.a, depth, f)
+    }
+    if n.kind == Nk.Name && depth < 8 {
+        let decl: u32 = w.picked_at(node).decl
+        let value: ?u32 = f.values.get(decl)
+        if value == null || (w.decl(decl).flags & D_LET) == 0 {
+            return null
+        }
+        return w.small_number(value, depth + 1, f)
+    }
+    if n.kind != Nk.IntLiteral || n.end - n.at > 9 {
+        return null
+    }
+    var out: u64 = 0
+    for c in w.p.src.bytes()[usize(n.at)..<usize(n.end)] {
+        if c < '0' || c > '9' {
+            return null
+        }
+        out = out * 10 + u64(c - '0')
+    }
+    return out
+}
+
+// Whether an expression may be one that is always the same, as far as Apple's works that out:
+// numbers, what is made of them, cases, and variables of this body that start with them
+fn (w: mut Program)->is_fixed(node: u32, depth: u32, f: Walk) bool {
+    if node == 0 || depth > 8 {
+        return false
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.BoolLiteral, Nk.IntLiteral, Nk.FloatLiteral => return true
+        Nk.Paren, Nk.Argument, Nk.Prefix, Nk.Postfix => {
+            var of: u32 = n.a
+            if n.kind != Nk.Paren {
+                of = n.b
+            }
+            return w->is_fixed(of, depth + 1, f)
+        }
+        Nk.Infix => {
+            // `false && x`
+            if n.c == W_OP_AND || n.c == W_OP_OR {
+                return w->is_fixed(n.a, depth + 1, f) || w->is_fixed(n.b, depth + 1, f)
+            }
+            if !w.is_plain_number(w.facts[usize(n.a)].type) {
+                return false
+            }
+            return w->is_fixed(n.a, depth + 1, f) && w->is_fixed(n.b, depth + 1, f)
+        }
+        Nk.Ternary => return w->is_fixed(n.a, depth + 1, f)
+        Nk.Tuple => {
+            for i in 0..<w.p.tree.count(n.a) {
+                if !w->is_fixed(w.p.tree.item(n.a, i), depth + 1, f) {
+                    return false
+                }
+            }
+            return true
+        }
+        Nk.Cast => {
+            // `x is Int` of an `Int`, and `x is View` of a `Label`
+            let from: u32 = w.facts[usize(n.a)].type
+            if from == w.facts[usize(n.b)].type {
+                return true
+            }
+            match w.types.kind(from) {
+                Kd.Any, Kd.Param, Kd.Member, Kd.Opened => return false
+                Kd.Nominal => {
+                    if !w.decl(w.types.at(from).a).kind.is_class() {
+                        return true
+                    }
+                    var at: u32 = from
+                    for at != 0 {
+                        if at == w.facts[usize(n.b)].type {
+                            return true
+                        }
+                        at = w->superclass(at, w.env)
+                    }
+                    return false
+                }
+                _ => return true
+            }
+        }
+        // `if let x`
+        Nk.Name, Nk.ConditionLet => return w->is_picked_fixed(node, depth, f)
+        Nk.Member => {
+            let main: Pick = w.picked_at(node)
+            if main.how == HOW_ITEM {
+                return w->is_fixed(n.a, depth + 1, f)
+            }
+            if main.decl == 0 {
+                return false
+            }
+            if w.decl(main.decl).kind == Dk.Case {
+                return true
+            }
+            // `Int.max`, but not `MemoryLayout<Int>.size`
+            let type: u32 = w.facts[usize(node)].type
+            let holder: u32 = w.holder(main.decl)
+            return (
+                main.how == HOW_STATIC
+                && holder != 0
+                && w.is_plain_number(type)
+                && w.subject(holder) == w.types.at(type).a
+            )
+        }
+        Nk.Call => {
+            // `Int8(3)`, `.a(1)`
+            if w.decl(w.picked_at(n.a).decl).kind == Dk.Case {
+                return true
+            }
+            let type: u32 = w.facts[usize(node)].type
+            if w.facts[usize(n.a)].type != w.types->make(Kd.Meta, type, []) {
+                return false
+            }
+            if !w.is_plain_number(type) {
+                return false
+            }
+            for i in 0..<w.p.tree.count(n.b) {
+                if !w->is_fixed(w.p.tree.item(n.b, i), depth + 1, f) {
+                    return false
+                }
+            }
+            return true
+        }
+        _ => return false
+    }
+}
+
+// The same for what a name stands for
+fn (w: mut Program)->is_picked_fixed(node: u32, depth: u32, f: Walk) bool {
+    let decl: u32 = w.picked_at(node).decl
+    let value: ?u32 = f.values.get(decl)
+    if value == null {
+        return false
+    }
+    let to: u32 = w.decl(decl).type
+    if w.unwrapped(to) != 0 && w.node(value).kind != Nk.NilLiteral {
+        // `let x: Int? = f()`: there is one, if `f` gives an `Int`.
+        if w.facts[usize(value)].type != to {
+            return true
+        }
+    }
+    return w->is_fixed(value, depth + 1, f)
+}
+
+// `Int`, `Double`, `Bool`, and others that are as simple
+fn (w: Program).is_plain_number(type: u32) bool {
+    if w.types.kind(type) != Kd.Nominal || w.types.list_of(type).len() > 0 {
+        return false
+    }
+    let d: Decl = w.decl(w.types.at(type).a)
+    return (
+        d.kind == Dk.Struct
+        && !w.is_core(type, W_BIG_STRING)
+        && w.modules[usize(w.files[usize(d.file)].module)].library
+    )
+}
+
+// ---- loops, `switch` and `do` ----
+
+fn (w: mut Program)->walk_loop(n: Node, label: u32, f: mut Walk) {
+    if n.kind == Nk.For {
+        w->pass(w.field(n.a, FOR_OVER), mut f)
+        if f.now.dead {
+            return
+        }
+    }
+    if f.once {
+        // What a turn gives may be there in the next one.
+        let before: Flow = f.now.clone()
+        f.quiet += 1
+        let back: Flow = w->walk_turn(n, label, mut f)
+        f.quiet -= 1
+        f.now = own before
+        if !back.dead {
+            add_bits(mut f.now.given, back.given)
+        }
+    }
+    w->walk_turn(n, label, mut f)
+}
+
+// One turn of a loop. What is known where the next one begins; in `f.now`, what is behind the loop.
+fn (w: mut Program)->walk_turn(n: Node, label: u32, f: mut Walk) Flow {
+    f->begin_jump(label, true, true)
+    let last: usize = f.jumps.len() - 1
+    var out: Flow = nowhere()
+    match n.kind {
+        Nk.While => {
+            out = w->walk_conditions(n.a, mut f)
+            w->walk(n.b, mut f)
+        }
+        Nk.For => {
+            if (w.field(n.a, FOR_FLAGS) & 4) != 0 {
+                w->throw_here(mut f)
+            }
+            out = f.now.clone()
+            w->pass(w.field(n.a, FOR_WHERE), mut f)
+            w->walk(w.field(n.a, FOR_BLOCK), mut f)
+        }
+        _ => {
+            w->walk(n.a, mut f)
+            let next: Flow = mem::replace(mut f.jumps[last].next, nowhere())
+            f.now->meet(next)
+            w->pass(n.b, mut f)
+            out = f.now.clone()
+            match w->known_of(n.b, f) {
+                TRUE => out.dead = true
+                FALSE => f.now.dead = true
+                FIXED, LIKELY => out.doubt = true
+                _ => {}
+            }
+        }
+    }
+    let next: Flow = mem::replace(mut f.jumps[last].next, nowhere())
+    f.now->meet(next)
+    let back: Flow = mem::replace(mut f.now, own out)
+    f->end_jump()
+    return back
+}
+
+fn (w: mut Program)->walk_switch(n: Node, label: u32, f: mut Walk) {
+    w->pass(n.a, mut f)
+    if f.now.dead {
+        return
+    }
+    let before: Flow = f.now.clone()
+    let fixed: bool = w->is_fixed(n.a, 0, f)
+    f->begin_jump(label, false, true)
+    let last: usize = f.jumps.len() - 1
+    var out: Flow = nowhere()
+    for i in 0..<w.p.tree.count(n.b) {
+        let c: Node = w.node(w.p.tree.item(n.b, i))
+        f.now = before.clone()
+        f.now.doubt = f.now.doubt || fixed
+        w->pass_items(c.a, mut f)
+        // The one before may fall into it.
+        let fallen: Flow = mem::replace(mut f.jumps[last].next, nowhere())
+        f.now->meet(fallen)
+        w->walk(c.b, mut f)
+        out->meet(f.now)
+    }
+    f.now = own out
+    f->end_jump()
+}
+
+// `case a, b where c`
+fn (w: mut Program)->pass_items(list: u32, f: mut Walk) {
+    for i in 0..<w.p.tree.count(list) {
+        let item: Node = w.node(w.p.tree.item(list, i))
+        w->pass(item.a, mut f)
+        w->pass(item.b, mut f)
+    }
+}
+
+fn (w: mut Program)->walk_do(n: Node, label: u32, f: mut Walk) {
+    if label != 0 {
+        f->begin_jump(label, false, false)
+    }
+    if n.b == 0 {
+        w->walk(n.a, mut f)
+    } else {
+        f.nets->push(Net{ defers: f.defers.len(), caught: nowhere() })
+        w->walk(n.a, mut f)
+        var caught: Flow = nowhere()
+        let net: ?Net = f.nets->pop()
+        if net != null {
+            caught = net.caught.clone()
+        }
+        var out: Flow = mem::replace(mut f.now, nowhere())
+        var all = false
+        for i in 0..<w.p.tree.count(n.b) {
+            let c: Node = w.node(w.p.tree.item(n.b, i))
+            f.now = caught.clone()
+            w->pass_items(c.a, mut f)
+            w->walk(c.b, mut f)
+            out->meet(f.now)
+            all = all || w.catches_all(c.a)
+        }
+        if !all && !caught.dead {
+            // What none of them takes goes on; whether there is such a thing isn't known here.
+            f.now = own caught
+            f.now.doubt = true
+            w->throw_here(mut f)
+        }
+        f.now = own out
+    }
+    if label != 0 {
+        f->end_jump()
+    }
+}
+
+fn (w: Program).catches_all(items: u32) bool {
+    if items == 0 {
+        return true
+    }
+    for x in w.p.tree.items(items) {
+        let i: Node = w.node(x)
+        if i.b == 0 && (i.a == 0 || w.node(i.a).kind == Nk.Binding) {
+            return true
+        }
+    }
+    return false
+}

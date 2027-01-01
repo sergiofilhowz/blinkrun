@@ -1,31 +1,35 @@
-protocol Told: AnyObject { func told(_ s: String) }
-@propertyWrapper struct Said<Value> {
-    private var own: Value
-    init(wrappedValue: Value) { own = wrappedValue }
-    var projectedValue: String { "projected \(own)" }
-    @available(*, unavailable) var wrappedValue: Value { get { fatalError() } set { fatalError() } }
-    static subscript<T: Told>(_enclosingInstance on: T, wrapped wrapped: ReferenceWritableKeyPath<T, Value>, storage storage: ReferenceWritableKeyPath<T, Self>) -> Value {
-        get { on[keyPath: storage].own }
-        set { on.told("will \(newValue) was \(on[keyPath: storage].own)"); on[keyPath: storage].own = newValue }
+// What a wrapper has for the object that it is in, for the variable and for its `$x`
+@propertyWrapper struct Both<V> {
+    var held: V; var log = 0
+    @available(*, unavailable) var wrappedValue: V { get { fatalError() } set { fatalError() } }
+    @available(*, unavailable) var projectedValue: [V] { get { fatalError() } set { fatalError() } }
+    init(wrappedValue: V) { held = wrappedValue }
+    static subscript<T: Own>(_enclosingInstance me: T, wrapped w: ReferenceWritableKeyPath<T, V>, storage s: ReferenceWritableKeyPath<T, Self>) -> V {
+        get { me.told.append("get"); return me[keyPath: s].held }
+        set { me.told.append("set"); me[keyPath: s].held = newValue }
+    }
+    static subscript<T: Own>(_enclosingInstance me: T, projected w: ReferenceWritableKeyPath<T, [V]>, storage s: ReferenceWritableKeyPath<T, Self>) -> [V] {
+        get { me.told.append("$get"); return [me[keyPath: s].held] }
+        set { me.told.append("$set"); me[keyPath: s].held = newValue[0] }
     }
 }
-struct Table { static subscript(i: Int) -> Int { i * 2 }; static var kept = [1, 2, 3]
-    static subscript(name n: String) -> Int { get { kept[n.count] } set { kept[n.count] = newValue } } }
-print(Table[4], Table.self[5], type(of: Table())[6]); Table[name: "a"] += 10; print(Table.kept)
-class Shop: Told {
-    @Said var open = true
-    @Said var names = ["a"]
-    @Said var count: Int
-    @Said var maybe: String?
-    @Said var seen = 0 { didSet { print("didSet", oldValue, seen) } }
-    var log: [String] = []
-    init(_ n: Int) { count = n; maybe = nil; names.append("init"); count += 1 }
-    func told(_ s: String) { log.append(s); print(s) }
+@propertyWrapper struct OnlyProjected {
+    var wrappedValue = 1
+    var projectedValue: String { "own" }
+    static subscript<T: Own>(_enclosingInstance me: T, projected w: KeyPath<T, String>, storage s: KeyPath<T, Self>) -> String { "\(type(of: me)) \(me[keyPath: s].wrappedValue)" }
 }
-final class Two<V>: Shop { @Said var v: V; init(v: V) { self.v = v; super.init(3); self.v = v } }
-let s = Shop(5)
-print(s.open, s.names, s.count, s.maybe ?? "nil")
-s.open = false; s.names.append("b"); s.names[0] = "z"; s.count += 2; s.maybe = "x"; s.seen = 4
-print(s.open, s.names, s.count, s.maybe ?? "nil", s.$names, s.log.count)
-let t = Two(v: 1.5); t.v = 2; t.open.toggle(); print(t.v, t.open, t.$v)
-s[keyPath: \.names] = []; print(s.names)
+@propertyWrapper struct OnlyWrapped {
+    var held = 1
+    @available(*, unavailable) var wrappedValue: Int { get { 0 } set {} }
+    var projectedValue: String { "own \(held)" }
+    static subscript<T: Own>(_enclosingInstance me: T, wrapped w: KeyPath<T, Int>, storage s: ReferenceWritableKeyPath<T, Self>) -> Int { get { me[keyPath: s].held } set { me[keyPath: s].held = newValue * 2 } }
+}
+class Own { var told: [String] = [] }
+class M: Own { @Both var n = 1; @OnlyProjected var p; @OnlyWrapped var w: Int; func within() { $n = [n + 1]; w = 5; p = 9; print($n, n, $p, p, $w, w) } }
+final class N: M { @Both var mine = "a" }
+let m = N(); m.within(); print(m.told); m.told = []
+m.$n = [7, 8]; m.$n[0] += 1; print(m.n, m.$n, m.told); m.told = []
+m.mine += "b"; m.$mine.append("c"); print(m.mine, m.$mine, m.$p, m.told)
+let k: ReferenceWritableKeyPath<N, [Int]> = \.$n; m[keyPath: k] = [3]; print(m[keyPath: \.$n], m[keyPath: \N.n])
+struct S { @OnlyProjected var p }
+print(S().$p, S().p)

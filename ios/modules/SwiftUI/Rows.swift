@@ -13,8 +13,6 @@ enum ListKind {
 }
 
 /// What is a list too, with more room for some controls.
-private protocol Formed {}
-extension Form: Formed {}
 final class ListNode: ScrollNode, Listing, Lazy, Settling {
     /// What the rows have at their sides, and the rows.
     private(set) lazy var sides = Sides(self)
@@ -37,7 +35,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         if now != look || under != tight { (look, tight) = (now, under); reshaped() }
         var inner = env
         inner[told: "inList"] = [look.side]
-        inner[told: "inForm"] = v is any Formed ? [true] : nil
+        inner[told: "inForm"] = v is any Filled ? [true] : nil
         super.take(v, inner)
         let hidden = (env.told("scrollContentBackground") as Visibility?) == .hidden
         ground = hidden || env.told["onGlass"] != nil ? nil : look.ground
@@ -67,7 +65,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         var out: [Box] = [], before: RowBox?
         rows = []
         for (n, part) in parts.enumerated() {
-            for h in part.header { out.append(HeadBox(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, self)) }
+            for h in part.header { out.append(HeadBox(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, gap: kind == .plain ? 22 : 0, self)) }
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, self)
                 rows.append(row)

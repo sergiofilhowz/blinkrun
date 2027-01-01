@@ -193,6 +193,11 @@ fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
     w->convert(type, into, node)
     let out: u32 = w->finish(node, into)
     w->leave(own saved)
+    if w.types.kind(out) == Kd.Nominal {
+        let list: List<u32> = w.types.list_of(out).clone()
+        let at = Where{ ctx: w.s.ctx, file: w.decl(w.s.ctx).file, some: Some.No, whose: 0 }
+        w->note_written(written, w->generics_of(w.types.at(out).a), list, at)
+    }
     return out
 }
 
@@ -451,6 +456,9 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         w->problem(node, "`${w->show_type(out)}`: not enough is said to know the type")
         out = T_ERROR
     }
+    if w.s.keyed {
+        w->check_keys()
+    }
     for i in 0..<w.s.hidden.len() {
         let one: [2]u32 = w.s.hidden[i]
         w.hidden->put(pair(w.s.ctx, one[1]), w->solved(one[0]))
@@ -465,6 +473,9 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
                 w->problem(w.decl(n.a).node, "nothing says what `${name}` is")
                 w.decls[usize(n.a)].type = T_ERROR
             }
+        } else if n.what == Nt.Tied {
+            w->problem(n.node, "ambiguous use of `init`")
+            out = T_ERROR
         }
     }
     let from: usize = w.log.len()
@@ -480,6 +491,25 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         }
     }
     return out
+}
+
+// Whether what the dictionaries of this expression have for keys can be one.
+fn (w: mut Program)->check_keys() {
+    let hashable: u32 = w.core_type(W_BIG_HASHABLE)
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Literal || c.b != LIT_DICTIONARY {
+            continue
+        }
+        let type: u32 = w->solved(c.a)
+        if !w.is_core(type, W_BIG_DICTIONARY) || w.types.has(type, HAS_VAR | HAS_ERROR) {
+            continue
+        }
+        let key: u32 = w->reduce(w.types.part(type, 0), w.env)
+        if !w->satisfies(key, hashable, w.env) {
+            w->problem(c.node, "`${w->show_type(key)}` doesn't conform to `Hashable`")
+        }
+    }
 }
 
 // `print([], [:])`: nothing says of what they are, and where they go takes anything. Whether there
@@ -1374,6 +1404,9 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
         }
         if n.c != 0 {
             flags |= D_LET
+            if b.b == 0 {
+                flags |= D_LATER
+            }
         } else {
             flags |= D_SETTABLE
         }
@@ -1592,7 +1625,13 @@ fn (w: mut Program)->pattern(node: u32, type: u32, scope: u32, names: bool, shar
     w->type_note(node, type)
     match n.kind {
         Nk.Discard => return scope
-        Nk.Binding => return w->pattern(n.a, type, scope, true, shared)
+        Nk.Binding => {
+            let before: bool = w.names_change
+            w.names_change = n.b != 0
+            let at: u32 = w->pattern(n.a, type, scope, true, shared)
+            w.names_change = before
+            return at
+        }
         Nk.Name => {
             if names {
                 if shared != 0 {
@@ -1602,7 +1641,11 @@ fn (w: mut Program)->pattern(node: u32, type: u32, scope: u32, names: bool, shar
                         return scope
                     }
                 }
-                return w->bind_name(node, n.a, type, scope, D_LET | D_SETTABLE)
+                var flags: u32 = D_LET
+                if w.names_change {
+                    flags |= D_SETTABLE
+                }
+                return w->bind_name(node, n.a, type, scope, flags)
             }
         }
         Nk.Paren => return w->pattern(n.a, type, scope, names, shared)
@@ -1859,6 +1902,17 @@ pub fn (w: mut Program)->check(decl: u32) {
             w->end_body()
         }
         Dk.Subscript, Dk.Var => w->check_accessors(decl)
+        Dk.Alias => {
+            if d.node != 0 && (d.flags & D_SYNTHETIC) == 0 {
+                w->generics_of(decl)
+                let type: u32 = w.field(w.node(d.node).c, AL_TYPE)
+                let here = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
+                // `typealias List = Array` says it where it is used.
+                if type != 0 && !w->leaves_open(type, here) {
+                    w->alias_type(decl)
+                }
+            }
+        }
         Dk.Case => {
             // `case line(width: Double = 1)`
             if d.node != 0 && (d.flags & D_SYNTHETIC) == 0 && w.node(d.node).b != 0 {
@@ -1870,12 +1924,15 @@ pub fn (w: mut Program)->check(decl: u32) {
         }
         _ => {}
     }
+    w->check_written()
 }
 
 fn (w: mut Program)->begin_body(decl: u32) {
     w.s.ctx = decl
     w.s.place = 0
     w.env = w->generics_of(decl)
+    w.entry_self = 0
+    w.told = w.problems.len()
 }
 
 // Writes what was found where the nodes are.
@@ -1886,12 +1943,15 @@ fn (w: mut Program)->end_body() {
     }
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     w->write(log)
+    w->check_places()
+    w->check_ways()
 }
 
 fn (w: mut Program)->write(notes: []Note) {
     for i in 0..<notes.len() {
         let n: Note = notes[i]
         let at: usize = usize(n.node)
+        w->keep_place(n)
         match n.what {
             Nt.Type => w.facts[at].type = n.a
             Nt.Pick, Nt.Operator => {
@@ -1908,6 +1968,9 @@ fn (w: mut Program)->write(notes: []Note) {
                 }
             }
             Nt.Body => {
+                if w.checked[usize(n.a)].builder != 0 {
+                    w.facts[at].flags |= FACT_BUILT
+                }
                 let inner: List<Note> = w.checked[usize(n.a)].notes.clone()
                 w->write(inner)
             }
@@ -1926,7 +1989,7 @@ fn (w: mut Program)->write(notes: []Note) {
             }
             Nt.Forced => w.facts[at].flags |= FACT_FORCED
             Nt.Splat => w.facts[at].flags |= FACT_SPLAT
-            Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet => {}
+            Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet, Nt.Tied, Nt.Place => {}
         }
     }
 }
@@ -1937,6 +2000,7 @@ fn (w: mut Program)->check_defaults(decl: u32) {
         let p: ParamInfo = w.params[usize(d.info) + i]
         if p.value != 0 && p.value < VALUE_OWN {
             w->solve_default(decl, p)
+            w->keep_way(VALUE, p.value, 0)
         }
     }
 }
@@ -1999,6 +2063,8 @@ fn (w: mut Program)->entry_scope(decl: u32) u32 {
         var flags: u32 = D_ARGUMENT | D_LET
         if (p.flags & ARG_INOUT) != 0 {
             flags = D_ARGUMENT | D_SETTABLE
+        } else if (p.flags & ARG_CONSUMED) != 0 {
+            flags |= D_SETTABLE
         }
         if p.name == W_WILD {
             continue
@@ -2028,16 +2094,21 @@ pub fn (w: mut Program)->self_scope(decl: u32) u32 {
         flags = D_SETTABLE
     }
     let made: u32 = w->local(d.node, W_SELF, type, flags | D_ARGUMENT, 15)
+    w.entry_self = made
     return w->enter(0, made)
 }
 
 fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32) {
     var block: u32 = body
     if w.node(body).kind == Nk.Body {
+        let from: usize = w.p.tree.nodes.len()
         block = w.p->body(body)
         if w.p.failure != null {
             w->say_failure()
             return
+        }
+        if !w.modules[usize(w.module_of(w.s.ctx))].library {
+            w->check_blocks(from, w.p.tree.nodes.len())
         }
     }
     var f = Frame{
@@ -2051,24 +2122,29 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {
         w->built_body(block, scope, mut f)
+        w->keep_way(FALLS, block, 0)
         return
     }
     if w.p.tree.count(list) == 1 {
         // One expression is what the function gives.
         let only: u32 = w.p.tree.item(list, 0)
+        w->fold(only)
         let kind: Nk = w.node(only).kind
-        if result != T_VOID {
+        if result != T_VOID && kind != Nk.Assign {
             if kind.is_value() {
                 w->solve_given(only, result, scope)
+                w->keep_way(FALLS, block, 0)
                 return
             }
             if (kind == Nk.If || kind == Nk.Switch) && w.gives_value(only) {
                 w->branches(only, scope, result)
+                w->keep_way(FALLS, block, 0)
                 return
             }
         }
     }
     w->block(block, scope, mut f)
+    w->keep_way(ENDS, block, result)
 }
 
 fn (w: Program).has_return(list: u32) bool {
@@ -2127,6 +2203,7 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                 }
             }
             w->solve(n.b, to, inside)
+            w->keep_way(VALUE, n.b, 0)
         }
         if (d.flags & D_SYNTHETIC) != 0 {
             if w.name_of(d.name)[0] == '_' {
@@ -2176,8 +2253,13 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         }
         let waits: bool = w.may_wait
         w.may_wait = (w.decl(decl).flags & D_ASYNC) != 0
+        w->say_self(a)
         w->check_body(inner, inside, result, builder)
         w.may_wait = waits
+        if (a.a == W_X_MODIFY || a.a == W_X_READ) && w.ways.len() > 0 {
+            // It yields, and gives nothing back.
+            w.ways[w.ways.len() - 1].how = FALLS
+        }
     }
     w->end_body()
 }

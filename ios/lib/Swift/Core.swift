@@ -120,6 +120,8 @@ typealias ConcurrentValue = Sendable
 @_native("align") func _align<T>(_ type: T.Type) -> Int
 // Whether a copy of it is its bytes, and its end asks for nothing
 @_native("plain") func _isPlain<T>(_ type: T.Type) -> Bool
+// Whether two are equal where their bytes are: integers, `Bool`
+@_native("bitwise") func _isBits<T>(_ type: T.Type) -> Bool
 @_native("sole") func _isSole<T>(_ type: T.Type) -> Bool
 @_native("address") func _place<T>(_ value: T) -> Int
 // A copy of what is at an address
@@ -495,6 +497,7 @@ extension UInt {
     init(bitPattern id: ObjectIdentifier) { self = UInt(bitPattern: id._value) }
 }
 
+func _isPOD<T>(_ type: T.Type) -> Bool { return _isPlain(type) }
 enum MemoryLayout<T> {
     static var size: Int { return _size(T.self) }
     static var stride: Int { return _stride(T.self) }
@@ -552,6 +555,7 @@ struct Unmanaged<Instance: AnyObject> {
     func takeUnretainedValue() -> Instance { return _value }
     func retain() -> Unmanaged<Instance> { _retain(_value); return self }
     func release() { _release(_value) }
+    func _withUnsafeGuaranteedRef<R: ~Copyable, E: Error>(_ body: (Instance) throws(E) -> R) throws(E) -> R { return try body(_value) }
 }
 
 // ---- objects that stand for values ----

@@ -131,7 +131,7 @@ c fn str_make(out: u64, at: u64, count: u64) u64 {
 
 // How many bytes from `at` on are UTF-8
 fn valid_count(at: u64, count: u64) u64 {
-    var i: u64 = 0
+    var i: u64 = raw::utf8(at, count)
     for i < count {
         // Most of any text is ASCII: eight at a time.
         if count - i >= 8 && (raw::get64(at + i) & HIGH_BITS) == 0 {
@@ -194,9 +194,40 @@ c fn str_valid(at: u64, count: u64) u64 {
     return u64(valid_count(at, count) == count)
 }
 
+// Makes a text of bytes if they are UTF-8. They are looked at and copied a part at a time, which
+// stays near the processor meanwhile.
+c fn str_check(out: u64, at: u64, count: u64) u64 {
+    if count <= 15 {
+        if valid_count(at, count) != count {
+            return 0
+        }
+        put_text(out, at, count, true)
+        return 1
+    }
+    let made: u64 = new_text(count)
+    var ascii: u64 = ASCII
+    var done: u64 = 0
+    for done < count {
+        let part: u64 = math::min(count - done, 32768)
+        // A character may go on in the next part.
+        let good: u64 = valid_count(at + done, part)
+        if good == 0 || (good < part && done + part == count) {
+            give_block(made)
+            return 0
+        }
+        if ascii != 0 && !is_ascii(at + done, good) {
+            ascii = 0
+        }
+        raw::move_bytes(made + BYTES + done, at + done, good)
+        done += good
+    }
+    raw::set8(made + BYTES + count, 0)
+    set_words(out, count | ascii, made)
+    return 1
+}
+
 c fn str_repair(out: u64, at: u64, count: u64) u64 {
-    if valid_count(at, count) == count {
-        put_text(out, at, count, is_ascii(at, count))
+    if str_check(out, at, count) != 0 {
         return 0
     }
     let whole: String = kova_text(at, count)
@@ -563,6 +594,34 @@ fn scalar_before(from: u64, at: u64, low: u64) u64 {
     return i
 }
 
+// Half a flag, two of which are a character: a letter that stands for a region
+fn is_half_flag(at: u64) bool {
+    return (
+        raw::get8(at) == 0xF0
+        && raw::get8(at + 1) == 0x9F
+        && raw::get8(at + 2) == 0x87
+        && raw::get8(at + 3) >= 0xA6
+    )
+}
+
+// Where the last character before `end` begins, which without the flags before it seems to be `at`
+fn of_whole_flags(from: u64, at: u64, end: u64, low: u64) u64 {
+    if !is_half_flag(from + at) {
+        return at
+    }
+    var first: u64 = at
+    for first >= low + 4 && is_half_flag(from + first - 4) {
+        first -= 4
+    }
+    if (at - first) % 8 == 0 {
+        return at
+    }
+    if at + 4 < end && is_half_flag(from + at + 4) {
+        return at + 4
+    }
+    return at - 4
+}
+
 fn previous_character(from: u64, at: u64, low: u64) u64 {
     if at <= low + 1 {
         return low
@@ -589,8 +648,12 @@ fn previous_character(from: u64, at: u64, low: u64) u64 {
         }
         let part: String = kova_text(from + begin, at - begin)
         let n: u64 = u64(segment::grapheme_start_text(part, part.len()))
-        if n > 0 || begin == low {
+        if begin == low {
             return begin + n
+        }
+        // The first place that seems to be between two may be within one that begins before.
+        if n > u64(segment::grapheme_end_text(part, 0)) {
+            return of_whole_flags(from, begin + n, at, low)
         }
         size *= 4
     }

@@ -222,7 +222,7 @@ struct Mirror: CustomStringConvertible, CustomReflectable {
     var superclassMirror: Mirror? { return _above.first }
     init(reflecting subject: Any) {
         if let own = subject as? any CustomReflectable { self = own.customMirror; return }
-        if _reflectKind(subject) == 2 { self.init(_object: subject, 0); return }
+        if _reflectKind(subject) == 2 { self = Mirror(_object: subject, 0); return }
         _above = []
         subjectType = _typeOf(subject)
         var all: [Child] = []

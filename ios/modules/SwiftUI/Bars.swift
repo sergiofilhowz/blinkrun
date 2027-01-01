@@ -306,7 +306,7 @@ extension EnvironmentValues {
     func lit(_ s: ColorScheme?) -> EnvironmentValues { guard let s, s != colorScheme else { return self }; var e = self; e.colorScheme = s; return e }
     /// What a button in a bar starts from, whatever the screen beside it said.
     mutating func dress(forBar at: ToolbarItemPlacement.Own) {
-        for name in ["foregroundStyle", "inList", "tint", "buttonStyle", "labelStyle", "fontWeight", "italic", "textCase", "controlSize", "toggleStyle", "pickerStyle"] { self[told: name] = nil }
+        for name in ["foregroundStyle", "inList", "inForm", "tint", "buttonStyle", "labelStyle", "fontWeight", "italic", "textCase", "controlSize", "toggleStyle", "pickerStyle"] { self[told: name] = nil }
         self[told: "barTint"] = told["tint"]
         if let s: ColorScheme = told("barScheme") { colorScheme = s }
         self[told: "inBar"] = [at]
@@ -344,6 +344,8 @@ final class ScreenBox: Box, Drawn {
     }
     /// Over the keys there is nothing else.
     private let isKeys: Bool
+    /// What goes back, if it is this screen's own
+    private weak var back: Box?
     private let ground: (any ShapeStyle)?, stays: Bool, scheme: ColorScheme?
     private let own: [Box], title: TitleBox?, big: TitleBox?, middle: [Box], shows: Bool, large: Bool
     private var lead: [Piece] = [], trail: [Piece] = [], low: [Piece?] = [], centre: Piece?
@@ -384,7 +386,7 @@ final class ScreenBox: Box, Drawn {
         }
         if shows {
             lead = pieces(at(.leading, .cancel))
-            if let back { lead.insert(Piece([back]), at: 0) }
+            if let back { lead.insert(Piece([back]), at: 0); self.back = back }
             trail = pieces(at(.trailing, .automatic)) + pieces(at(.confirm))
         }
         if let seek, sought || seek.at != .bottom { lone = [seek.field] + (seek.end.map { [$0] } ?? []) }
@@ -406,6 +408,7 @@ final class ScreenBox: Box, Drawn {
     private static func isLoud(_ b: Box, _ at: ToolbarItemPlacement.Own) -> Bool { (button(b) as? PressBox)?.pressed?.role == .confirm || at == .confirm && !says(b) }
     private static func isOn(_ b: Box) -> Bool { button(b)?.env.isEnabled != false }
     private static func button(_ b: Box) -> Box? { b is PressBox ? b : b.inside.lazy.compactMap(button).first }
+    private static func isPicture(_ b: Box) -> Bool { b is PictureBox || (b as? Marked)?.name != "labelled" && b.inside.count == 1 && isPicture(b.inside[0]) }
     /// Whether there are words in it.
     private static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
     /// The field and its button where they are beside nothing else.
@@ -417,13 +420,20 @@ final class ScreenBox: Box, Drawn {
         // A button is as large as its room on the glass.
         func said(_ p: [Piece]) -> [NSObject] {
             p.flatMap { p in zip(p.cells, p.rooms.count == p.cells.count ? p.rooms.map { $0 } : p.cells.map { _ in .null }).flatMap { c, r in
-                let all = c.spoken()
-                if all.count == 1, !r.isNull, let v = all[0] as? Voiced, v.more?.kind == .button { v.more!.frame = canvas.flatMap { b in b.view.window.map { b.view.convert(r.insetBy(dx: 0, dy: (r.height - 36) / 2), to: $0) } } }
+                let all = c.spoken(), isBack = c === back
+                guard all.count == 1, !r.isNull, let v = all[0] as? Voiced, v.more?.kind == .button else { return all }
+                var at = isBack ? p.frame : r.insetBy(dx: 0, dy: (r.height - 36) / 2)
+                // A picture alone on its glass, and no label, is hardly larger than it is.
+                if p.cells.count == 1, !isBack, Self.isPicture(c) { let w = c.size(.unspecified).width + (r.height == 44 ? 5.667 : 2); at = CGRect(x: at.midX - w / 2, y: at.minY, width: w, height: at.height) }
+                let seen = canvas.flatMap { b in b.view.window.map { b.view.convert(at, to: $0) } }
+                v.more!.frame = seen
+                // What opens a menu has a button in it.
+                for case let one as Voiced in v.more!.inside ?? [] where one.more?.kind == .button { one.more!.frame = seen }
                 return all
             } }
         }
         let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { ($0.rooms.first?.minY ?? 0) > frame.midY }, over = extra.filter { ($0.rooms.first?.minY ?? 0) <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty, isBig = big != nil && gone < Self.tall - 10
-        let r = CGRect(x: frame.minX, y: frame.minY + over_, width: frame.width, height: Self.high + (isBig ? Self.tall : 0))
+        let r = CGRect(x: frame.minX, y: frame.minY + over_, width: frame.width, height: Self.high + (isBig ? Self.tall : 0) + (over.isEmpty ? 0 : Self.high))
         return (own.flatMap { $0.spoken() }, has ? (big?.words ?? title?.words ?? "", r, said(lead) + ((isBig ? big : title)?.spoken() ?? []) + middle.flatMap { $0.spoken() } + said(trail + over)) : nil, said(low + under))
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }

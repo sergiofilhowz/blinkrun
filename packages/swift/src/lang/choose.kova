@@ -167,7 +167,19 @@ fn (w: mut Program)->look_at(
         at = d.next
     }
     if by_type {
-        let inner: u32 = w.visible_type(w.nested.get(pair(decl, name)) ?? 0, file)
+        var inner: u32 = w.visible_type(w.nested.get(pair(decl, name)) ?? 0, file)
+        if inner != 0 && w.decl(inner).next != 0 && w.is_conditional(w.decl(inner).parent) {
+            // Of those that several extensions have, the one for this type
+            at = w.nested.get(pair(decl, name)) ?? 0
+            for at != 0 {
+                let d: Decl = w.decl(at)
+                if d.kind.names_type() && w.visible(at, file) && w->place_fits(type, d.parent) {
+                    inner = at
+                    break
+                }
+                at = d.next
+            }
+        }
         if inner != 0 && w.decl(inner).kind != Dk.Associated && !w.has_choice(inner, type) {
             w.s.choices->push(Choice{ decl: inner, base: type, how: HOW_STATIC })
         }
@@ -204,9 +216,6 @@ fn (w: mut Program)->place_fits(type: u32, place: u32) bool {
         return true
     }
     let whole: u32 = w->clear(type)
-    if w.types.has(whole, HAS_VAR) {
-        return true
-    }
     if w.decl(w.decl(place).info).kind == Dk.Protocol {
         let pack: u32 = w.types->make(Kd.Pack, 0, [whole])
         return w->requirements_hold(g, pack, w.env)
@@ -352,6 +361,7 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
             if (
                 (w.decl(own_one).flags & D_OVERRIDE) != 0
                 && w.decl(own_one).kind == w.decl(above).kind
+                && ((w.decl(own_one).flags ^ w.decl(above).flags) & D_STATIC) == 0
             ) {
                 if (
                     w.same_labels(own_one, above)
@@ -581,11 +591,13 @@ fn (w: mut Program)->open_decl(c: Choice, node: u32, call: u32) [2]u32 {
     var args = List<u32>.new()
     var self: u32 = 0
     var level: u32 = 0
+    var by_type = false
     if holder != 0 {
         let subject: u32 = w.subject(holder)
         level = w->generics_of(subject)
         self = c.base
         if w.types.kind(self) == Kd.Meta {
+            by_type = true
             self = w->head(w.types.at(self).a)
         }
         if w.decl(subject).kind == Dk.Protocol {
@@ -636,6 +648,21 @@ fn (w: mut Program)->open_decl(c: Choice, node: u32, call: u32) [2]u32 {
     ) {
         for at > NO_GENERICS {
             w->ask_requirements(at, pack, node)
+            at = w.generics[usize(at)].parent
+        }
+    } else if (
+        holder != 0
+        && (by_type || d.kind == Dk.Init)
+        && w.types.kind(self) == Kd.Nominal
+        && w.types.has(self, HAS_VAR)
+        && w.decl(w.subject(holder)).kind == Dk.Protocol
+    ) {
+        // `Set([x])`, whose `init` is that of a protocol: what is made is a `Set` all the same.
+        let list: List<u32> = w.types.list_of(self).clone()
+        let all: u32 = w.types->make(Kd.Pack, 0, list)
+        at = w->generics_of(w.types.at(self).a)
+        for at > NO_GENERICS {
+            w->ask_requirements(at, all, node)
             at = w.generics[usize(at)].parent
         }
     }
@@ -783,8 +810,13 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     if (w.decl(c.decl).flags & D_FORCED) != 0 {
         type = w->maybe_forced(type, is_function, node)
     }
-    if c.how == HOW_CURRIED {
+    if c.how == HOW_CURRIED || (call == 0 && d.kind == Dk.Function) {
+        // Nor is a function that nobody calls what is meant where there is something else: with
+        // `s.lazy.map { … }.first` the `map` is the one that gives a list, which has a `first`, and
+        // not the lazy one, whose `first(where:)` isn't called.
         w->cost(SC_CURRIED)
+    }
+    if c.how == HOW_CURRIED {
         var self: u32 = c.base
         if w.types.kind(self) == Kd.Meta {
             self = w->head(w.types.at(self).a)
@@ -2361,6 +2393,7 @@ enum Sk implements std::Equality {
     Element,
     Agreed,
     Infer,
+    Empty,
 }
 
 struct Step {
@@ -2949,10 +2982,32 @@ fn (w: mut Program)->next_step() Step {
                 return Step{ kind: Sk.Infer, at: u32(i), rank: 900 }
             }
         }
+        for i in 0..<w.s.cons.len() {
+            let c: Con = w.s.cons[i]
+            if w->is_empty_literal(c) {
+                return Step{ kind: Sk.Empty, at: u32(i), rank: 950 }
+            }
+        }
         w->say_stuck()
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
     return best
+}
+
+// Whether it is a `[]` or a `[:]` of which nothing says what it has.
+fn (w: mut Program)->is_empty_literal(c: Con) bool {
+    if c.kind != Ck.Literal || (c.b != LIT_ARRAY && c.b != LIT_DICTIONARY) {
+        return false
+    }
+    if w.p.tree.count(w.node(c.node).a) > 0 {
+        return false
+    }
+    return w->is_unsaid(c.c) || (c.b == LIT_DICTIONARY && w->is_unsaid(c.d))
+}
+
+fn (w: mut Program)->is_unsaid(type: u32) bool {
+    let now: u32 = w->head(type)
+    return w.types.kind(now) == Kd.Var
 }
 
 // `x.map { y }.flatMapError { … }` with more than one `flatMapError`, all of which give a `Future`
@@ -3180,7 +3235,7 @@ fn (w: mut Program)->is_in_given(v: u32) bool {
 // Whether nothing that isn't chosen yet may say what a part of a literal is: what is in
 // `f(["a": ["b": 1]])` may be a type of `f`'s that is written so.
 fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
-    if depth > 8 || w->is_given_away(v) {
+    if depth > 8 || w->is_given_away(v) || w->is_told_member(v) {
         return false
     }
     for i in 0..<w.s.cons.len() {
@@ -3220,7 +3275,44 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
     return true
 }
 
-// Whether a member of this variable is waited for Whether an associated type of it is waited for.
+// Whether something else says what an associated type of this variable is, or what this one is as
+// one: `same(slices, [[1], [2]])` of two sequences with the same `Element`.
+fn (w: mut Program)->is_told_member(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done {
+            continue
+        }
+        let member: u32 = w->head(c.b)
+        if member != v && w->head(w.types.at(c.a).a) != v {
+            continue
+        }
+        if w.types.kind(member) != Kd.Var || w->is_member_of_known(member) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether what a variable is an associated type of comes from something that isn't a literal
+fn (w: mut Program)->is_member_of_known(member: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done || w->head(c.b) != member {
+            continue
+        }
+        let base: u32 = w->head(w.types.at(c.a).a)
+        if w.types.kind(base) == Kd.Var {
+            let b: Bounds = w->bounds_of(base)
+            if b.below > b.lists + b.tables {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether an associated type of this variable is waited for.
 fn (w: mut Program)->is_asked_member(v: u32) bool {
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
@@ -3377,6 +3469,21 @@ fn (w: mut Program)->search() bool {
             w->infer_inside(c)
             c.d = 3
             w->add(c)
+            return w->search()
+        }
+        Sk.Empty => {
+            // `[].map { _ in 1 }`: whatever it would have
+            let c: Con = w.s.cons[usize(step.at)]
+            var first: u32 = T_ANY
+            if c.b == LIT_DICTIONARY {
+                first = w->core_of(W_BIG_ANY_HASHABLE, [])
+                if w->is_unsaid(c.d) && !w->unify(c.d, T_ANY) {
+                    return false
+                }
+            }
+            if w->is_unsaid(c.c) && !w->unify(c.c, first) {
+                return false
+            }
             return w->search()
         }
         Sk.Body => {
@@ -3699,7 +3806,12 @@ fn (w: mut Program)->try_choices(con: u32) bool {
             w.s.numbers = true
             continue
         }
-        if c.b == 0 || w->plausible(one, c.b - 1) {
+        if c.b == 0 {
+            // `init(_text:)` is the library's own: `[s].map(Character.init)` doesn't mean it.
+            if !w.is_inner_init(one.decl) {
+                ways->push(k)
+            }
+        } else if w->plausible(one, c.b - 1) {
             ways->push(k)
         }
     }
@@ -3771,6 +3883,20 @@ fn (w: mut Program)->try_choices(con: u32) bool {
     return found
 }
 
+// An `init` of the standard library whose first label begins with `_`
+fn (w: Program).is_inner_init(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Init || w.module_of(decl) != w.core || d.node == 0 {
+        return false
+    }
+    let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
+    if (d.flags & D_SYNTHETIC) != 0 || w.p.tree.count(list) == 0 {
+        return false
+    }
+    let label: u32 = w.node(w.p.tree.item(list, 0)).a
+    return label != W_WILD && w.name_of(label).starts_with("_")
+}
+
 // Whether two functions of extensions take the same, none of it being of a type they choose.
 fn (w: mut Program)->takes_the_same(a: u32, b: u32) bool {
     if a == 0 || b == 0 || w.decl(a).kind != Dk.Function || w.decl(b).kind != Dk.Function {
@@ -3827,9 +3953,55 @@ fn (w: mut Program)->keep_solution() {
     w->solve_notes(mut notes)
     let made = Solution{ score: w.s.score, binds: own binds, notes: own notes }
     if w.s.best != null && w.s.best.score == made.score && !w->is_better(made) {
+        let node: u32 = w->tied_at(made)
+        if node != 0 && w.s.best != null {
+            w.s.best.notes->push(Note{ what: Nt.Tied, how: 0, node: node, a: 0, b: 0, c: 0 })
+        }
         return
     }
     w.s.best = own made
+}
+
+// Where two ways that are as good differ by nothing but a label that nobody has written: with
+// `String.init` as a value, `init(_:)` and `init(stringLiteral:)` of a `String`. The node, or 0. Of
+// those for any type Apple's takes one, as we do.
+fn (w: mut Program)->tied_at(made: Solution) u32 {
+    let best: ?Solution = w.s.best.clone()
+    if best == null {
+        return 0
+    }
+    for n in made.notes {
+        if n.what != Nt.Pick || n.a == 0 || w.decl(n.a).kind != Dk.Init || w.is_called(n.node) {
+            continue
+        }
+        for o in best.notes {
+            if o.what == Nt.Pick && o.node == n.node && o.a != 0 && o.a != n.a {
+                let x = Choice{ decl: n.a, base: n.c, how: n.how }
+                let y = Choice{ decl: o.a, base: o.c, how: o.how }
+                if (
+                    w.decl(o.a).kind == Dk.Init
+                    && !w.same_labels(o.a, n.a)
+                    && !w->has_own_types(n.a)
+                    && !w->has_own_types(o.a)
+                    && w->outranks(x, y) == w->outranks(y, x)
+                ) {
+                    return n.node
+                }
+                break
+            }
+        }
+    }
+    return 0
+}
+
+// Whether what was chosen for a node is called there.
+fn (w: Program).is_called(node: u32) bool {
+    for c in w.s.cons {
+        if c.kind == Ck.Pick && c.node == node {
+            return c.b != 0
+        }
+    }
+    return true
 }
 
 // Puts what is known by now for the variables in the types of notes.

@@ -122,8 +122,8 @@ open class UserDefaults: NSObject, @unchecked Sendable {
         guard let u else { change(k, nil); return }
         if u.isFileURL { let p = u.path, home = NSHomeDirectory(); change(k, home != "/" && p.hasPrefix(home + "/") ? "~" + p.dropFirst(home.count) : p) } else { change(k, try? NSKeyedArchiver.archivedData(withRootObject: NSURL(u), requiringSecureCoding: true)) }
     }
-    open func setValue(_ v: Any?, forKey k: String) { set(v, forKey: k) }
-    open func value(forKey k: String) -> Any? { object(forKey: k) }
+    open override func setValue(_ v: Any?, forKey k: String) { set(v, forKey: k) }
+    open override func value(forKey k: String) -> Any? { object(forKey: k) }
     open func removeObject(forKey k: String) { change(k, nil) }
     open func register(defaults: [String: Any]) { let d = UserDefaults.domain(UserDefaults.registrationDomain); for (k, v) in defaults { d.values[k] = (v as? URL).map { $0.path as Any } ?? plain(v) } }
     @discardableResult open func synchronize() -> Bool { UserDefaults.domain(name).save(); return true }

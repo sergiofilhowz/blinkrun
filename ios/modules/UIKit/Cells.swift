@@ -4,7 +4,8 @@ import CoreGraphics
 
 /// The thin lines of lists.
 final class Hairline: UIView {
-    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { list.fill(.rect(bounds), .color(Looks.ink(.separator, traitCollection))) }
+    var color = UIColor.separator
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { list.fill(.rect(bounds), .color(Looks.ink(color, traitCollection))) }
     override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false; isOpaque = false }
     required init?(coder: NSCoder) { super.init(coder: coder) }
     override var part: AskedPart? { AskedPart(.other, []) }
@@ -96,12 +97,12 @@ final class Hairline: UIView {
         setNeedsLayout()
     }
     open func defaultContentConfiguration() -> UIListContentConfiguration { switch style { case .default: .cell(); case .subtitle: .subtitleCell(); default: .valueCell() } }
-    open func defaultBackgroundConfiguration() -> UIBackgroundConfiguration { .listCell().inList(grouped: isGrouped) }
+    open func defaultBackgroundConfiguration() -> UIBackgroundConfiguration { .listCell().inList(isGrouped ? .grouped : .plain) }
     /// Nil where an app wants none of the system's.
-    private var ground: UIBackgroundConfiguration?, ownGround = false
+    private var given: UIBackgroundConfiguration?, ownGround = false
     open var backgroundConfiguration: UIBackgroundConfiguration? {
-        get { ownGround ? ground : usesSystemGround ? defaultBackgroundConfiguration() : nil }
-        set { (ground, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); dress() }
+        get { ownGround ? given : usesSystemGround ? defaultBackgroundConfiguration() : nil }
+        set { (given, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); dress() }
     }
     private var usesSystemGround: Bool { backgroundColor == nil && backgroundView == nil }
     open var configurationState: UICellConfigurationState {
@@ -227,8 +228,8 @@ final class Hairline: UIView {
         override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { if let p = t.first?.location(in: self) { isDown = bounds.insetBy(dx: -40, dy: -40).contains(p) } }
         override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { isDown = false }
         override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { if isDown, let cell { cell.table?.asked(cell) }; isDown = false }
-        override var part: AskedPart? { switch kind { case .info: AskedPart(.button, []); case .check: AskedPart(.button, [], symbol: "checkmark"); case .chevron: AskedPart(.button, [], symbol: "chevron.forward") } }
-        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { switch kind { case .info: ("More Info", nil, .button); case .check: ("Selected", nil, .button); case .chevron: ("chevron", nil, .button) } }
+        override var part: AskedPart? { switch kind { case .info: AskedPart(.button, []); case .check, .chevron: AskedPart(.button, []) } }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { switch kind { case .info: ("More Info", nil, .button); case .check: ("checkmark", nil, [.button, .notEnabled]); case .chevron: ("chevron", nil, [.button, .notEnabled]) } }
     }
 
     // MARK: Editing
@@ -281,9 +282,9 @@ final class Hairline: UIView {
             if chooses { Looks.choice(into: list, at: at, on: isSelected, tint: Looks.ink(tintColor, t), t) } else if sign == .insert { Looks.plus(into: list, at: at, t) } else { Looks.minus(into: list, at: at, t) }
         }
         if hasHandle {
-            let x = (flips ? 32.667 : bounds.width - 32.667) + side * 44 * (1 - k)
-            Looks.handle(into: list, at: CGPoint(x: snap(x), y: mid), t)
-            if !ends.isEmpty || (edits ? editingAccessoryView : accessoryView) != nil { list.fill(.rect(CGRect(x: snap(flips ? 55 : bounds.width - 55.667), y: 0, width: 1, height: bounds.height)), .color(Looks.ink(.separator, t))) }
+            let x = (flips ? 33.573 : bounds.width - 33.573) + side * 44 * (1 - k)
+            Looks.handle(into: list, at: CGPoint(x: x, y: mid + 0.519), wide: 21.49, thick: 1.404, apart: 4.776, t)
+            if !ends.isEmpty || (edits ? editingAccessoryView : accessoryView) != nil { list.fill(.rect(CGRect(x: flips ? 55 : bounds.width - 56, y: 0, width: 1, height: bounds.height)), .color(Looks.ink(.separator, t))) }
         }
         list.restore()
     }
@@ -303,11 +304,13 @@ final class Hairline: UIView {
     }
     /// Where the words begin that come after a picture
     private var pictureEnd: CGFloat? {
-        if let p = picture, p.image != nil, let w = words { return w.frame.minX }
-        if let c = shown as? UIListContentView, (content as? UIListContentConfiguration)?.image != nil { return c.textStart }
+        let off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
+        if let p = picture, p.image != nil, let w = words { return off + (flips ? contentView.bounds.width - w.frame.maxX : w.frame.minX) }
+        if let c = shown as? UIListContentView, (content as? UIListContentConfiguration)?.image != nil, let x = c.textStart { return off + x }
         return nil
     }
-    private var over: Hairline?, under: Hairline?
+    private(set) var over: Hairline?, under: Hairline?
+    var rowLine: UIView? { under }
     /// The lines that it has: one over the first of a section, and one under each.
     func lines(top: Bool, bottom: Bool, whole: Bool) {
         func put(_ l: inout Hairline?, _ on: Bool, _ r: @autoclosure () -> CGRect) {
@@ -315,13 +318,15 @@ final class Hairline: UIView {
             if l == nil { l = Hairline(); addSubview(l!) }
             l!.frame = r()
         }
-        let w = bounds.width, i = separatorInset, x = flips ? i.right : i.left, long = max(0, w - i.left - i.right)
-        put(&over, top, CGRect(x: 0, y: 0, width: w, height: 1))
-        put(&under, bottom, whole ? CGRect(x: 0, y: bounds.height - 1, width: w, height: 1) : CGRect(x: x, y: bounds.height - 1, width: long, height: 1))
+        put(&over, top, CGRect(x: 0, y: 0, width: bounds.width, height: 1))
+        put(&under, bottom, whole ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line)
     }
+    private var line: CGRect { let i = separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
+    /// Of its section
+    var isLast = false
     /// The margins that the table has for its rows.
     private var side: CGFloat { table?.style == .insetGrouped ? 20 : 16 }
-    open override var usualMargins: UIEdgeInsets { UIEdgeInsets(top: 15, left: side, bottom: 15, right: side) }
+    override var usualMargins: NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: 15, leading: side, bottom: 15, trailing: side) }
     open override func layoutSubviews() {
         super.layoutSubviews()
         measures = true
@@ -410,6 +415,7 @@ final class Hairline: UIView {
         arrange(CGSize(width: target.width, height: bounds.height))
         let wide = contentView.bounds.width
         if let shown {
+            if shown.frame != contentView.bounds { shown.frame = contentView.bounds }
             let s = shown.systemLayoutSizeFitting(CGSize(width: wide, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
             return CGSize(width: target.width, height: (shown is UIListContentView ? max(52, s.height) : s.height) + 1)
         }
@@ -429,22 +435,38 @@ final class Hairline: UIView {
 
     // MARK: Who asks
     override open var part: AskedPart? {
-        var inside: [NSObject] = []
-        if edits { inside += pieces() }
-        inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews as [NSObject] : [contentView]
+        let by = table?.sides.aside(of: self).map { $0.side.right ? -$0.side.aside.to : $0.side.aside.to } ?? 0
+        func ground(_ inside: [NSObject] = [], _ by: CGFloat = 0) -> NSObject { AskedPiece(self, .other, bounds.offsetBy(dx: by, dy: 0), in: inside) }
+        var inside: [NSObject] = by == 0 ? [ground([ground()])] : [ground([], -by), ground([ground()])]
+        if let s = signPlace {
+            let picture = AskedPiece(self, .image, chooses ? "Circle" : sign == .insert ? "add" : "remove", name: chooses ? isSelected ? "selected" : "circle" : sign == .insert ? "plus.circle.fill" : "minus.circle.fill", s)
+            inside.append(AskedPiece(self, .button, chooses ? nil : (sign == .insert ? "Insert " : "Remove ") + name, s.offsetBy(dx: 0, dy: -1), in: [picture], selected: chooses && isSelected))
+        }
+        // A label or a picture with nothing in it isn't there.
+        if let picture, picture.image != nil, picture.superview === contentView { inside.append(picture) }
+        inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews.filter { !(($0 as? UILabel).map { $0 === words || $0 === more } == true && ($0 as! UILabel).text?.isEmpty != false || $0 === picture) } as [NSObject] : [contentView]
+        if let over { inside.append(over) }
+        // Those without a line have one too, which nobody sees.
+        if let under { inside.append(under) } else { inside.append(AskedPiece(self, .other, isLast ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line, in: [])) }
+        if handlePlace != nil {
+            let r = CGRect(x: flips ? 20 : bounds.width - 47, y: 0, width: 27, height: bounds.height)
+            inside.append(AskedPiece(self, .button, "Reorder " + name, r, in: [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: r.minX, y: ((r.midY - 7) * 3).rounded() / 3, width: 27, height: 15))]))
+        }
         if let v = edits ? editingAccessoryView : accessoryView { inside.append(v) }
         inside += ends.reversed() as [NSObject]
-        return AskedPart(.cell, inside)
+        var p = AskedPart(.cell, inside)
+        p.aside = by
+        // A finger that is sent to a row goes to its sign.
+        if edits, !chooses, sign != .none, let s = signPlace { p.point = convert(CGPoint(x: s.midX, y: s.midY), to: nil) }
+        return p
     }
-    private func pieces() -> [NSObject] {
-        var all: [NSObject] = []
-        let name = accessibilityLabel ?? words?.text ?? (content as? UIListContentConfiguration)?.text ?? ""
-        if let s = signPlace { all.append(AskedPiece(self, chooses ? .other : .button, chooses ? nil : (sign == .insert ? "Insert " : "Remove ") + name, name: nil, s, selected: chooses && isSelected)) }
-        if let h = handlePlace { all.append(AskedPiece(self, .button, "Reorder " + name, h)) }
-        return all
+    /// What is read of it: all its words.
+    private var name: String {
+        func look(_ v: UIView) -> [String] { v.isHidden ? [] : v.isAccessibilityElement ? [v.accessibilityLabel].compactMap { $0 } : v.subviews.flatMap(look) }
+        return accessibilityLabel ?? look(contentView).filter { !$0.isEmpty }.joined(separator: ", ")
     }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { nil }
-    open override var accessibilityTraits: UIAccessibilityTraits { get { var t = super.accessibilityTraits; if isSelected { t.insert(.selected) }; return t } set { super.accessibilityTraits = newValue } }
+    open override var accessibilityTraits: UIAccessibilityTraits { get { var t = super.accessibilityTraits; if isSelected || accessoryType == .checkmark { t.insert(.selected) }; return t } set { super.accessibilityTraits = newValue } }
 }
 
 extension Looks {
@@ -456,6 +478,8 @@ extension Looks {
     /// A ring, and a filled one with a check where the row is chosen.
     static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, _ t: UITraitCollection) {
         let name = on ? "checkmark.circle.fill" : "circle", look = Symbol.Look(size: 17, scale: .large), s = Symbol(name), size = s.size(look)
+        // The check is white, and no hole in the disc.
+        if on { list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 9, y: p.y - 9, width: 18, height: 18), transform: nil)), .color(CGColor(gray: 1, alpha: 1))) }
         s.write(into: list, in: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height), look: look, .color(on ? tint : ink(.tertiaryLabel, t)))
     }
 }
@@ -479,12 +503,14 @@ extension Looks {
     public var textLabel: UILabel? {
         if words == nil, content == nil {
             let l = UILabel()
-            (l.font, l.textColor, l.numberOfLines) = (isFoot ? .preferredFont(forTextStyle: .footnote) : .preferredFont(forTextStyle: .headline), .secondaryLabel, table?.style == .plain ? 1 : 0)
+            (l.font, l.textColor, l.numberOfLines) = (isFoot ? Self.small : .preferredFont(forTextStyle: .headline), .secondaryLabel, table?.style == .plain ? 1 : 0)
             contentView.addSubview(l)
             words = l
         }
         return words
     }
+    /// Small, in lines that are 16 points high
+    private static var small: UIFont { let f = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize); return f.spread((f.lineHeight + 0.4).rounded(.up) - f.lineHeight) }
     public var detailTextLabel: UILabel? { if more == nil, content == nil { let l = UILabel(); (l.font, l.textColor) = (.preferredFont(forTextStyle: .footnote), .secondaryLabel); contentView.addSubview(l); more = l }; return more }
     open var backgroundView: UIView? { didSet { oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
     private var content: (any UIContentConfiguration)?, shown: (UIView & UIContentView)?
@@ -527,11 +553,12 @@ extension Looks {
         let w = contentView.bounds.width
         guard let l = words, !(l.text ?? "").isEmpty else { return }
         // The words stand over the rows, and under them.
-        var s = l.sizeThatFits(CGSize(width: w - 2 * side, height: 0))
-        let plain = table?.style == .plain, high = plain ? s.height.rounded(.up) : s.height
+        let room = w - side - 20
+        var s = l.textRect(forBounds: CGRect(x: 0, y: 0, width: room, height: 1e4), limitedToNumberOfLines: l.numberOfLines).size
+        let plain = table?.style == .plain, high = plain ? s.height.rounded(.up) : s.height, many = high > 1.8 * (l.font?.lineHeight ?? 0)
         if plain { s.width.round(.up) }
-        let y: CGFloat = plain ? isFoot ? 6 : 4 : isFoot ? 23 / 3.0 : h - 19 / 3.0 - high
-        l.frame = CGRect(x: flip ? w - side - min(s.width, w - 2 * side) : side, y: y, width: min(s.width, w - 2 * side), height: high)
+        let y: CGFloat = plain ? isFoot ? 6 : 4 : isFoot ? many ? 22 / 3.0 : 23 / 3.0 : h - (many ? 6 : 19 / 3.0) - high
+        l.frame = CGRect(x: flip ? w - side - min(s.width, room) : side, y: y, width: min(s.width, room), height: high)
         if let more { let b = more.sizeThatFits(CGSize(width: w, height: 0)); more.frame = CGRect(x: w - side - b.width, y: l.frame.maxY - b.height, width: b.width, height: b.height) }
     }
     /// As high as its content, where that says how high it is.
@@ -544,6 +571,9 @@ extension Looks {
         return CGSize(width: t.width, height: 0)
     }
     /// How high the words of one that the table makes are, in this width.
-    func words(_ w: CGFloat) -> CGFloat { textLabel?.sizeThatFits(CGSize(width: w - 2 * side - (table?.style == .insetGrouped ? 32 : 0), height: 0)).height ?? 0 }
-    override open var part: AskedPart? { AskedPart(.other, contentView.subviews as [NSObject]) }
+    func words(_ w: CGFloat) -> CGFloat { textLabel?.sizeThatFits(CGSize(width: w - side - 20 - (table?.style == .insetGrouped ? 32 : 0), height: 0)).height ?? 0 }
+    /// Its words take all of it.
+    override open var part: AskedPart? { AskedPart(.other, words.flatMap { l in (l.text ?? "").isEmpty ? nil : [AskedPiece(self, .staticText, l.text, name: l.accessibilityIdentifier, bounds)] } ?? contentView.subviews as [NSObject]) }
+    /// It is there a second time, by itself.
+    var again: NSObject? { words.flatMap { $0.text }.map { AskedPiece(self, .other, $0, contentView.frame) } }
 }

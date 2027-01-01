@@ -16,6 +16,15 @@ const ASIDE_CLASSES: u64 = 191
 
 const PAGE: u64 = 16384
 
+// From here on a block's pages are for the system to have back once nobody has it. (They are not
+// asked for two megabytes at a time, `MADV_HUGEPAGE`: where memory is in pieces the system stops to
+// put it together, 15 to 90 ms for 24 MB that take 7 in small pages.)
+const LARGE: u64 = 1 << 20
+
+// The pages of one that is larger, a whole photo, aren't kept for the next: they'd count for who
+// draws it in another place meanwhile.
+const MOST_SPARE: u64 = 64 << 20
+
 // The class of blocks that hold so many bytes
 fn class_for(bytes: u64) u64 {
     if bytes <= SMALL {
@@ -46,6 +55,15 @@ fn one_more(class: u64) u64 {
     let lists: u64 = free_lists() + class * 8
     let fresh: u64 = FRESH + class * 16
     let first: u64 = kept(lists)
+    if size >= LARGE {
+        // No more is had at once than if the spare one had been given back.
+        if first == kept(SPARE) {
+            set_kept(SPARE, 0)
+        } else {
+            forget_spare()
+        }
+        set_kept(LAST_LARGE, size)
+    }
     if first != 0 {
         set_kept(lists, raw::get64(first))
         return first
@@ -166,11 +184,31 @@ fn tell(at: u64, back: u64) {
     }
 }
 
+// Gives the system the pages of the large block that was given back last.
+pub fn forget_spare() {
+    let at: u64 = kept(SPARE)
+    if at == 0 {
+        return
+    }
+    set_kept(SPARE, 0)
+    let next: u64 = raw::get64(at)
+    raw::forget(at, class_bytes(class_at(at)))
+    raw::set64(at, next)
+}
+
 pub fn give_block(at: u64) {
     let class: u64 = class_at(at)
     let size: u64 = class_bytes(class)
-    if size >= (1 << 20) {
-        raw::forget(at, size)
+    if size >= LARGE {
+        // The next one who asks for as much has its pages. Who waits for something gives them back.
+        // What grows has asked for more before: this one is of no use to it, and the new one fills
+        // up.
+        forget_spare()
+        if size >= kept(LAST_LARGE) && size <= MOST_SPARE {
+            set_kept(SPARE, at)
+        } else {
+            raw::forget(at, size)
+        }
     }
     let list: u64 = free_lists() + class * 8
     raw::set64(at, kept(list))

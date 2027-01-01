@@ -18,7 +18,7 @@ import CoreGraphics
 }
 
 /// A row as fingers see it.
-@MainActor protocol Face: UIView { var isSwiped: Bool { get set }; var isCarried: Bool { get set }; var swipeGround: CGColor? { get } }
+@MainActor protocol Face: UIView { var isSwiped: Bool { get set }; var isCarried: Bool { get set }; var swipeGround: CGColor? { get }; var rowLine: UIView? { get } }
 extension UITableViewCell: Face {}
 /// Who has rows that fingers can do something with.
 @MainActor protocol Rowed: UIScrollView {
@@ -40,11 +40,13 @@ extension UITableViewCell: Face {}
 
 /// Lies over a row that is moved aside, and shows it so, with its buttons.
 final class Aside: UIView {
-    let side: RowSide, cell: any Face
+    let side: RowSide, cell: any Face, path: IndexPath
     weak var all: Asides?
+    /// Somebody was told that it is open.
+    var isTold = false
     private var on: Int?
-    init(_ s: RowSide, _ c: any Face) {
-        (side, cell) = (s, c)
+    init(_ s: RowSide, _ c: any Face, _ i: IndexPath) {
+        (side, cell, path) = (s, c, i)
         super.init(frame: c.frame)
         (isOpaque, clipsToBounds) = (false, true)
         (layer.cornerRadius, layer.maskedCorners, layer.cornerCurve) = (c.layer.cornerRadius, c.layer.maskedCorners, c.layer.cornerCurve)
@@ -52,15 +54,20 @@ final class Aside: UIView {
     required init?(coder: NSCoder) { nil }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         side.paint(bounds, ground: cell.swipeGround, into: list, scale: scale, traitCollection) { cell.layer.layoutIfNeeded(); cell.layer.writeOwn(into: list, scale: scale) }
+        // Its line goes with it, and isn't round at the end.
+        if let l = cell.rowLine { l.layer.away = true; list.fill(.rect(CGRect(x: l.frame.minX + (side.right ? -1 : 1) * side.aside.at, y: bounds.maxY - 1 / max(1, scale), width: l.frame.width, height: 1 / max(1, scale))), .color(Looks.ink(.separator, traitCollection))) }
         if !side.held, side.aside.to == 0, side.aside.rests { DispatchQueue.main.async { MainActor.assumeIsolated { self.all?.settle() } } }
     }
-    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { on = t.first.flatMap { side.button(at: $0.location(in: self), bounds) }; if on == nil { all?.close() } }
-    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { if let on, let p = t.first?.location(in: self), side.button(at: p, bounds) == on { all?.press(self, on) }; on = nil }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { on = t.first.flatMap { side.button(at: $0.location(in: self), bounds) } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { if let on { if let p = t.first?.location(in: self), side.button(at: p, bounds) == on { all?.press(self, on) } } else { all?.close() }; on = nil }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { on = nil }
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) {}
-    override var part: AskedPart? { AskedPart(.other, pieces) }
     /// The buttons, for who asks what is on the screen
-    private var pieces: [NSObject] { side.aside.to > 0 ? zip(side.buttons, side.places(bounds)).map { AskedPiece(self, .button, $0.title, $1) } : [] }
+    var pieces: [NSObject] {
+        guard side.aside.to > 0 else { return [] }
+        let places = side.places(bounds), words = side.titles(bounds)
+        return places.indices.map { i in let b = side.buttons[i]; return AskedPiece(self, .button, b.title, places[i], in: b.title.isEmpty ? [] : [AskedPiece(self, .staticText, b.title, words[i])]) }
+    }
 }
 final class RowPan: UIPanGestureRecognizer {
     var told: ((RowPan) -> Void)?
@@ -87,18 +94,21 @@ final class RowPan: UIPanGestureRecognizer {
         var mine: Aside?
         let buttons = c.actions.map { a in
             RowSide.Button(title: a.title ?? "", symbol: a.image?.symbolName.map { Symbol.isKnown($0 + ".fill") && a.style == .destructive ? $0 : $0 }, picture: a.image?.symbolName == nil ? a.image : nil, ground: Looks.ink(a.backgroundColor ?? .systemGray3, t), press: { [weak self] in
-                a.handler(a, cell) { _ in DispatchQueue.main.async { MainActor.assumeIsolated { if let one = mine { self?.shut(one) } } } }
+                a.handler(a, mine ?? cell) { _ in DispatchQueue.main.async { MainActor.assumeIsolated { if let one = mine { self?.shut(one) } } } }
             })
         }
         let side = RowSide(ObjectIdentifier(cell), right: leading == flip, full: c.performsFirstActionWithFullSwipe, buttons) { mine = nil }
-        let one = Aside(side, cell)
+        side.isOfTable = true
+        side.isHard = c.actions.first?.style == .destructive
+        let one = Aside(side, cell, i)
         one.all = self
         mine = one
         table.insertSubview(one, aboveSubview: cell)
         cell.isSwiped = true
         cell.layer.away = true
         all.append(one)
-        table.rowSwipes(i, began: true)
+        close(but: one)
+        tell(one, true)
         return one
     }
     /// Opens the one at the end by itself, as the sign of an edited row does.
@@ -112,7 +122,8 @@ final class RowPan: UIPanGestureRecognizer {
         one.side.aim(one.bounds)
         one.setNeedsDisplay()
     }
-    private func shut(_ one: Aside) { one.side.held = false; one.side.aside.go(0); one.side.aim(one.bounds); one.setNeedsDisplay() }
+    private func tell(_ one: Aside, _ began: Bool) { if one.isTold != began { one.isTold = began; table.rowSwipes(table.rowPath(of: one.cell) ?? one.path, began: began) } }
+    func shut(_ one: Aside) { tell(one, false); one.side.held = false; one.side.aside.go(0); one.side.aim(one.bounds); one.setNeedsDisplay() }
     func close(but keep: Aside? = nil) { for one in all where one !== keep { shut(one) } }
     /// Those that are closed are gone.
     func settle() { for one in all where !one.side.held && one.side.aside.to == 0 && one.side.aside.rests { end(one) } }
@@ -120,8 +131,9 @@ final class RowPan: UIPanGestureRecognizer {
         all.removeAll { $0 === one }
         one.removeFromSuperview()
         one.cell.layer.away = false
+        one.cell.rowLine?.layer.away = false
         one.cell.isSwiped = false
-        if let i = table.rowPath(of: one.cell) { table.rowSwipes(i, began: false) }
+        tell(one, false)
         one.side.end()
     }
     /// The row is used for something else.
@@ -133,10 +145,9 @@ final class RowPan: UIPanGestureRecognizer {
         guard abs(d.x) > abs(d.y), let i = table.rowPath(at: p), let cell = table.rowFace(i) else { return false }
         for one in all { _ = one.side.aside.now() }
         settle()
-        if let one = aside(of: cell) { one.side.from = one.side.aside.now(); one.side.held = true; return true }
+        if let one = aside(of: cell) { one.side.from = one.side.aside.now(); one.side.held = true; tell(one, true); return true }
         let flip = table.effectiveUserInterfaceLayoutDirection == .rightToLeft
         guard !table.rowsAreEdited, let one = make(i, cell, leading: (d.x > 0) != flip) else { return false }
-        close(but: one)
         one.side.held = true
         return true
     }
@@ -144,15 +155,16 @@ final class RowPan: UIPanGestureRecognizer {
         guard let one = all.first(where: { $0.side.held }) else { return }
         // A closed row leaves out the first points of the finger's way.
         let s = one.side, r = one.bounds, way: CGFloat = s.right ? -1 : 1, d = max(0, s.from + g.whole.x * way - (s.from > 0 ? 0 : 25))
+        s.finger(at: g.location(in: nil).x, of: table.window?.bounds.width ?? r.width)
         switch g.state {
         case .began, .changed:
             s.attached = false
             s.aside.put(d)
         default:
-            let speed = g.velocity(in: table).x * way, all = s.total(r)
+            let speed = g.velocity(in: table).x * way, all = s.total(r), goes = s.presses(r)
             s.held = false
-            if g.state == .ended, s.full, d >= s.far(r) { s.aside.go(r.width + 10, speed: max(0, speed)); press(one, 0) }
-            else { s.aside.go(g.state == .ended && d + speed * 0.1 > all / 2 ? all : 0, speed: speed) }
+            if g.state == .ended, goes { s.aside.go(r.width + 10, speed: max(0, speed)); press(one, 0) }
+            else { let stays = g.state == .ended && d + speed * 0.1 > all / 2; s.aside.go(stays ? all : 0, speed: speed); if !stays { tell(one, false) } }
         }
         s.aim(r)
         one.setNeedsDisplay()

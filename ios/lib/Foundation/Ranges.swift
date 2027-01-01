@@ -370,8 +370,9 @@ extension IndexPath {
     public init(row: Int, section: Int) { self.init(section, row) }
     public init(item: Int, section: Int) { self.init(section, item) }
     public var section: Int { get { self[0] } set { self[0] = newValue } }
-    public var row: Int { get { self[1] } set { self[1] = newValue } }
-    public var item: Int { get { self[1] } set { self[1] = newValue } }
+    public var row: Int { get { item } set { self[1] = newValue } }
+    /// That of a whole section, or of a whole collection, has none.
+    public var item: Int { get { count > 1 ? self[1] : NSNotFound } set { self[1] = newValue } }
 }
 open class NSIndexPath: NSObject, NSCopying, @unchecked Sendable {
     let held: IndexPath

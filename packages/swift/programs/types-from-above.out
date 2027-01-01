@@ -1,0 +1,4 @@
+Array<Int> In (Int, Bool) In(t: Optional(1)) [1] (1, "a")
+[2] In(t: nil)
+Array<Array<Bool>> [[true]]
+exit 0
