@@ -544,7 +544,6 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         public class func preferringMonochrome() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.way = .plain; return c }
         public class func preferringHierarchical() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.way = .tiers(nil); return c }
         public func configurationWithoutPointSizeAndWeight() -> Self { Self.init(0, .unspecified, scale, way, isMany) }
-        public func configurationWithoutPointSize() -> Self { Self.init(0, weight, scale, way, isMany) }
         public func configurationWithoutWeight() -> Self { Self.init(pointSize, .unspecified, scale, way, isMany) }
         public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany) }
         required init(_ p: CGFloat, _ w: SymbolWeight, _ s: SymbolScale, _ i: Way?, _ m: Bool) { (pointSize, weight, scale) = (p, w, s); super.init(); (way, isMany) = (i, m) }
