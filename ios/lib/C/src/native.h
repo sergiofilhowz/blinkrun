@@ -57,6 +57,8 @@ void __flush_all(void);
 void __ends_with_c(void);
 // Memory of who runs this, where that isn't C by itself
 void *__native_alloc(unsigned long size);
+// Ends an object of Swift's that nobody has any more.
+void __native_release(void *object);
 void __native_free(void *at);
 unsigned long __native_room(void *at);
 // How much a block was asked for, or so; it is of `size` from now on.

@@ -560,6 +560,7 @@ fn (r: mut Runner)->name_c_functions(h: Heap) {
     r.m.w.c->give_native("__native_cryptor", raw::at8(cryptor_step))
     r.m.w.c->give_native("__native_alloc", h.alloc)
     r.m.w.c->give_native("__native_free", h.free)
+    r.m.w.c->give_native("__native_release", h.release)
     r.m.w.c->give_native("__native_room", raw::at1(rt_room))
     r.m.w.c->give_native("__native_size", raw::at1(rt_size))
     r.m.w.c->give_native("__native_resize", raw::at2(rt_resize))

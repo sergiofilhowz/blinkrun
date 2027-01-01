@@ -369,6 +369,7 @@ extension String: StringProtocol, RangeReplaceableCollection {
     }
     init?(validatingCString cString: UnsafePointer<CChar>) { self.init(validatingUTF8: cString) }
     init<C: Collection, E: _UnicodeEncoding>(decoding units: C, as encoding: E.Type) where C.Element == E.CodeUnit { self = E._decode(units) }
+    init?<S: Sequence, E: _UnicodeEncoding>(validating units: S, as encoding: E.Type) where S.Element == E.CodeUnit { self.init(validating: Array(units), as: encoding) }
     init?<C: Collection, E: _UnicodeEncoding>(validating units: C, as encoding: E.Type) where C.Element == E.CodeUnit {
         guard let made = E._validate(units) else { return nil }
         self = made

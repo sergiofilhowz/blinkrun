@@ -163,6 +163,11 @@ typealias ConcurrentValue = Sendable
 // The conformance of what is in it, looked for when it runs
 @_native("as_hashable") func _asHashable(_ value: Any) -> AnyHashable?
 
+// The same value under the other name of its type, which a generic function can't know to be the same
+func _identityCast<T, U>(_ value: T, to type: U.Type) -> U {
+    precondition(T.self == type, "_identityCast to wrong type")
+    return _bits(value, U.self)
+}
 @inline(__always) func unsafeBitCast<T, U>(_ value: T, to type: U.Type) -> U {
     if MemoryLayout<T>.size == MemoryLayout<U>.size { return _bits(value, U.self) }
     return _blockCast(value, U.self)

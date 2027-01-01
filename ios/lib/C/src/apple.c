@@ -278,6 +278,22 @@ int sys_cache_control(int what, void *at, size_t n) { return 0; }
 void sys_icache_invalidate(void *at, size_t n) {}
 void sys_dcache_flush(void *at, size_t n) {}
 
+// Who has an object of Swift's is counted in it, after what it is.
+#ifdef __IN_SWIFT
+void *swift_retain_n(void *object, unsigned n) {
+    if (object) ((unsigned *)object)[2] += n;
+    return object;
+}
+void swift_release_n(void *object, unsigned n) {
+    if (!object) return;
+    unsigned *count = (unsigned *)object + 2;
+    if (*count > n) *count -= n;
+    else __native_release(object);
+}
+void *swift_retain(void *object) { return swift_retain_n(object, 1); }
+void swift_release(void *object) { swift_release_n(object, 1); }
+#endif
+
 // The one heap, under any name
 void *malloc_zone_malloc(malloc_zone_t *z, size_t n) { return malloc(n); }
 void *malloc_zone_calloc(malloc_zone_t *z, size_t count, size_t n) { return calloc(count, n); }
