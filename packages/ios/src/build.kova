@@ -31,8 +31,24 @@ struct App {
 
 // Reads what the plan names, and the modules that it imports.
 fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
+    let written: Map<String, lang::Expansion> = try expansions_of(plan, io)
+    var all: sources::Sources = try modules_of(plan.modules, io)
+    all.expansions = own written
+    try add_library(mut all, io)
+    return all
+}
+
+fn add_library(all: mut sources::Sources, io: std::Io) !Failure {
+    let read: !std::IoError = library::add_to(mut all, io)
+    if read.error != null {
+        return failed("the modules of an iPhone", read.error)
+    }
+}
+
+// Reads some modules and nothing that they import.
+fn modules_of(modules: List<project::Module>, io: std::Io) sources::Sources!Failure {
     var all: sources::Sources = sources::Sources.new()
-    for m in plan.modules {
+    for m in modules {
         if m.files.len() == 0 && m.headers != "" {
             all->add_c(m.name, m.headers, m.c_flags, m.c_files.clone(), m.needs.clone())
             continue
@@ -71,10 +87,6 @@ fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
             ..
         }
         all->add_module_with(m.name, own files, own ways)
-    }
-    let read: !std::IoError = library::add_to(mut all, io)
-    if read.error != null {
-        return failed("the modules of an iPhone", read.error)
     }
     return all
 }

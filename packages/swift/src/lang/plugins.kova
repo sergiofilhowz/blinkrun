@@ -1,0 +1,622 @@
+// Macros that somebody's package brings along. What makes one is a program in Swift: it is given
+// the text that the macro stands at, and gives text back. To run that program is for who compiles,
+// who gives a way to ask it, `expands`. Here is what is asked, and where the answer goes: into the
+// tree, before anybody looks at what a file declares, as if it had been written there.
+
+// What a macro can be for, as `@attached(member)` and `@freestanding(expression)` say it
+pub struct Role {
+    pub kind: String,
+    // The protocols that it may make a type conform to
+    pub conformances: List<String>,
+}
+
+pub struct Plugin {
+    pub name: String,
+    // The module and the type that make it
+    pub module: String,
+    pub type: String,
+    roles: List<Role>,
+}
+
+pub struct Wish {
+    pub module: String,
+    pub type: String,
+    pub name: String,
+    pub role: String,
+    // `#name(…)`, or the attribute
+    pub use: String,
+    // What the attribute stands at, and the type that this is a member of
+    pub decl: String,
+    pub around: String,
+    // For an extension: of which type, and the protocols that it doesn't have yet
+    pub extended: String,
+    pub conformances: List<String>,
+    // The heads of the types around it, the nearest first
+    pub context: List<String>,
+    // Where it is
+    pub file: String,
+    pub module_of_use: String,
+    pub line: usize,
+    pub column: usize,
+    pub offset: usize,
+}
+
+pub struct Expansion {
+    // Null when nothing came of it: then `wrong` says why.
+    pub text: ?String,
+    pub wrong: List<String>,
+}
+
+// How deep a macro may be in what another one wrote
+const MOST_DEEP: usize = 32
+
+// Where declarations are looked at
+struct Around {
+    // The type or the extension, 0 in a file
+    node: u32,
+    // Its name with those around it
+    name: String,
+    heads: List<String>,
+    deep: usize,
+}
+
+// Notes the macros among the declarations of a file that a plugin makes.
+fn (w: mut Program)->note_plugins(list: u32) {
+    for i in 0..<w.p.tree.count(list) {
+        let item: u32 = w.p.tree.item(list, i)
+        let n: Node = w.node(item)
+        if n.kind != Nk.Macro {
+            continue
+        }
+        let body: u32 = w.field(n.c, FN_BODY)
+        if body == 0 {
+            continue
+        }
+        let said: String = w.p.src[usize(w.node(body).at)..<usize(w.node(body).end)]
+        if !said.starts_with("#externalMacro") {
+            continue
+        }
+        let module: String = quoted_at(said, "module")
+        let type: String = quoted_at(said, "type")
+        var roles = List<Role>.new()
+        if n.b != 0 {
+            for x in w.p.tree.items(w.node(n.b).b) {
+                let a: Node = w.node(x)
+                let text: String = w.p.src[usize(a.at)..<usize(a.end)]
+                if text.starts_with("@attached") || text.starts_with("@freestanding") {
+                    roles->push(role_of(text))
+                }
+            }
+        }
+        w.plugins->put(
+            n.a,
+            Plugin{
+                name: w.name_of(n.a).clone(),
+                module: own module,
+                type: own type,
+                roles: own roles,
+            },
+        )
+    }
+}
+
+// `module: "Name"`: what stands between the quotes
+fn quoted_at(text: String, label: String) String {
+    let at: ?usize = text.index_of("${label}:")
+    if at == null {
+        return ""
+    }
+    var i: usize = 0
+    for part in text[at..].split("\"") {
+        if i == 1 {
+            return part.clone()
+        }
+        i += 1
+    }
+    return ""
+}
+
+// `@attached(extension, conformances: A, B, names: named(x))`
+fn role_of(text: String) Role {
+    let open: ?usize = text.index_of("(")
+    if open == null {
+        return Role{ kind: "", conformances: List<String>.new() }
+    }
+    var kind = ""
+    var conformances = List<String>.new()
+    var label = ""
+    var deep: usize = 0
+    var from: usize = open + 1
+    let src: []u8 = text.bytes()
+    for i in (open + 1)..<src.len() {
+        let b: u8 = src[i]
+        if b == '(' || b == '<' || b == '[' {
+            deep += 1
+        }
+        if b == ':' && deep == 0 {
+            label = text[from..<i].trim().clone()
+            from = i + 1
+        }
+        if deep == 0 && (b == ',' || b == ')') {
+            let part: String = text[from..<i].trim()
+            if kind == "" {
+                kind = part.clone()
+            } else if label == "conformances" && part != "" {
+                conformances->push(part.clone())
+            }
+            from = i + 1
+        }
+        if b == ')' || b == '>' || b == ']' {
+            if deep == 0 {
+                break
+            }
+            deep -= 1
+        }
+    }
+    return Role{ kind: own kind, conformances: own conformances }
+}
+
+// Puts what the macros at the declarations of a file write where it belongs: `block` is the file's.
+fn (w: mut Program)->expand_file(block: u32, module: u32, path: String, from: u32, to: u32) {
+    if w.plugins.len() == 0 || w.modules[usize(module)].library {
+        return
+    }
+    w->ask_ahead(from, to, module, path, 0)
+    let top = Around{ node: 0, name: "", heads: List<String>.new(), deep: 0 }
+    var late = List<u32>.new()
+    var all: List<u32> = w->expand_list(w.node(block).a, top, mut late, module, path)
+    // Extensions go to the file, wherever the type stands that they are of.
+    all->append(own late)
+    if all.len() != w.p.tree.count(w.node(block).a) {
+        w.p.tree.nodes[usize(block)].a = w.p.tree->list(all)
+    }
+}
+
+// The declarations of a list with what was written for them
+fn (w: mut Program)->expand_list(
+    list: u32,
+    around: Around,
+    late: mut List<u32>,
+    module: u32,
+    path: String,
+) List<u32> {
+    var out = List<u32>.new()
+    for item in List<u32>.from(w.p.tree.items(list)) {
+        let n: Node = w.node(item)
+        if n.kind == Nk.MacroUse {
+            let plugin: ?Plugin = w.plugins.get(n.a).clone()
+            if plugin == null || plugin.role("declaration") == null || around.deep > MOST_DEEP {
+                out->push(item)
+                continue
+            }
+            let wish: Wish = w.wish(plugin, "declaration", item, item, around, module, path)
+            let made: List<u32> = w->declared_by_macro(wish, item, around)
+            let inner = Around{
+                node: around.node,
+                name: around.name.clone(),
+                heads: around.heads.clone(),
+                deep: around.deep + 1,
+            }
+            out->append(w->expand_list(w.p.tree->list(made), inner, mut late, module, path))
+            continue
+        }
+        out->push(item)
+        out->append(w->expand_at(item, around, mut late, module, path))
+    }
+    return out
+}
+
+fn (p: Plugin).role(kind: String) ?Role {
+    for one in p.roles {
+        if one.kind == kind {
+            return one.clone()
+        }
+    }
+    return null
+}
+
+// What is asked of a macro that is said at `use` for the declaration `decl`
+fn (w: Program).wish(
+    plugin: Plugin,
+    role: String,
+    use: u32,
+    decl: u32,
+    around: Around,
+    module: u32,
+    path: String,
+) Wish {
+    let at: usize = usize(w.node(use).at)
+    var line: usize = 1
+    var start: usize = at
+    for start > 0 && w.p.src[start - 1] != '\n' {
+        start -= 1
+    }
+    let place: String = w.place_of(u32(at))
+    for i, part in place.split(":") {
+        if i == 1 {
+            line = usize.parse(part) ?? 1
+        }
+    }
+    return Wish{
+        module: plugin.module.clone(),
+        type: plugin.type.clone(),
+        name: plugin.name.clone(),
+        role: role.clone(),
+        use: w.source_of(use),
+        decl: w.source_of(decl),
+        around: w.source_of(around.node),
+        extended: "",
+        conformances: List<String>.new(),
+        context: around.heads.clone(),
+        file: path.clone(),
+        module_of_use: w.name_of(w.modules[usize(module)].name).clone(),
+        line: line,
+        column: at - start + 1,
+        offset: at,
+    }
+}
+
+fn (w: Program).source_of(node: u32) String {
+    if node == 0 {
+        return ""
+    }
+    return w.p.src[usize(w.node(node).at)..<usize(w.node(node).end)].clone()
+}
+
+// What is asked, in one text: another question has another one.
+pub fn (q: Wish).key() String {
+    var out = ""
+    for part in [
+        q.module,
+        q.type,
+        q.name,
+        q.role,
+        q.use,
+        q.decl,
+        q.around,
+        q.extended,
+        q.file,
+        "${q.line}:${q.column}",
+    ] {
+        out->append("${part.len()} ${part}\n")
+    }
+    for one in q.conformances {
+        out->append("${one},")
+    }
+    for one in q.context {
+        out->append("\n${one}")
+    }
+    return out
+}
+
+// What a macro wrote, and says what was wrong where the macro is. Null when nothing came of it, or
+// when it has to be asked first.
+fn (w: mut Program)->expanded(wish: Wish, use: u32) ?String {
+    let key: String = wish.key()
+    let got: ?Expansion = w.expansions.get(key).clone()
+    if got == null {
+        w->ask_once(wish, key)
+        return null
+    }
+    for one in got.wrong {
+        w->problem(use, one.clone())
+    }
+    if got.text == null && got.wrong.len() == 0 {
+        w->problem(use, "the macro '${wish.name}' wrote nothing, and not why")
+    }
+    return got.text.clone()
+}
+
+fn (w: mut Program)->ask_once(wish: Wish, key: String) {
+    for one in w.unasked {
+        if one.key() == key {
+            return
+        }
+    }
+    w.unasked->push(wish.clone())
+}
+
+// Asks for the macros in expressions that stand in a text. The body of a function is read when
+// somebody needs it, which may be while the program runs: too late to ask then. One in a comment or
+// in a text is asked too, and nobody hears of it.
+fn (w: mut Program)->ask_ahead(from: u32, to: u32, module: u32, path: String, deep: usize) {
+    let top = Around{ node: 0, name: "", heads: List<String>.new(), deep: 0 }
+    var at: usize = usize(from)
+    for at < usize(to) {
+        if w.p.src[at] != '#' || !is_name_byte(w.p.byte(at + 1)) {
+            at += 1
+            continue
+        }
+        var end: usize = at + 1
+        for end < usize(to) && is_name_byte(w.p.byte(end)) {
+            end += 1
+        }
+        let name: u32 = w.p->intern_range(at + 1, end)
+        let plugin: ?Plugin = w.plugins.get(name).clone()
+        if plugin != null && plugin.role("expression") != null {
+            let node: u32 = w.p->macro_at(u32(at), to)
+            if w.p.failure == null {
+                let wish: Wish = w.wish(plugin, "expression", node, node, top, module, path)
+                let key: String = wish.key()
+                let got: ?Expansion = w.expansions.get(key).clone()
+                if got == null {
+                    w->ask_once(wish, key)
+                } else if got.text != null && deep < MOST_DEEP {
+                    // What it wrote may have more of them.
+                    let inner: [2]u32 = w.p->graft(got.text, node)
+                    w->ask_ahead(inner[0], inner[1], module, path, deep + 1)
+                }
+            }
+            w.p.failure = null
+        }
+        at = end
+    }
+}
+
+// Declarations that a macro writes: members of a type, or those of a file
+fn (w: mut Program)->declared_by_macro(wish: Wish, use: u32, around: Around) List<u32> {
+    let text: ?String = w->expanded(wish, use)
+    if text == null {
+        return List<u32>.new()
+    }
+    let range: [2]u32 = w.p->graft(text, use)
+    w->ask_ahead(
+        range[0],
+        range[1],
+        w->module_named(wish.module_of_use),
+        wish.file,
+        around.deep + 1,
+    )
+    var list: u32 = 0
+    if around.node == 0 {
+        let block: u32 = w.p->file_at(range[0], range[1])
+        list = w.node(block).a
+    } else {
+        list = w.p->members_at(range[0], range[1])
+    }
+    w->say_failure()
+    return List<u32>.from(w.p.tree.items(list))
+}
+
+// What stands at one declaration, and what is in it. Gives what goes beside it.
+fn (w: mut Program)->expand_at(
+    item: u32,
+    around: Around,
+    late: mut List<u32>,
+    module: u32,
+    path: String,
+) List<u32> {
+    var beside = List<u32>.new()
+    let kind: Nk = w.node(item).kind
+    let holds: bool = (
+        kind == Nk.Struct
+        || kind == Nk.Class
+        || kind == Nk.Enum
+        || kind == Nk.Actor
+        || kind == Nk.Protocol
+        || kind == Nk.Extension
+    )
+    var name: String = around.name.clone()
+    if holds {
+        if kind == Nk.Extension {
+            name = w.source_of(w.field(w.node(item).c, TY_SUBJECT))
+        } else {
+            if name != "" {
+                name->append(".")
+            }
+            name->append(w.name_of(w.node(item).a))
+        }
+    }
+    let written: List<u32> = w.plugged(item)
+    for use in written {
+        let plugin: ?Plugin = w.plugins.get(w.node(use).a).clone()
+        if plugin == null {
+            continue
+        }
+        for role in plugin.roles {
+            var wish: Wish = w.wish(plugin, role.kind, use, item, around, module, path)
+            match role.kind {
+                "peer" => beside->append(w->declared_by_macro(wish, use, around))
+                "accessor" => w->add_accessors(wish, use, item)
+                "body" => w->add_body(wish, use, item)
+                "member" => {
+                    let within = Around{
+                        node: item,
+                        name: name.clone(),
+                        heads: List<String>.new(),
+                        deep: 0,
+                    }
+                    w->add_members(item, w->declared_by_macro(wish, use, within))
+                }
+                "extension" => {
+                    wish.extended = name.clone()
+                    for one in role.conformances {
+                        if !w.inherits_by_name(item, one) {
+                            wish.conformances->push(one.clone())
+                        }
+                    }
+                    let file = Around{ node: 0, name: "", heads: List<String>.new(), deep: 0 }
+                    late->append(w->declared_by_macro(wish, use, file))
+                }
+                "memberAttribute" => w->add_attributes(wish, use, item)
+                _ => w->problem(use, "not ready: a macro for '${role.kind}'")
+            }
+        }
+    }
+    if holds {
+        var heads = List<String>.from([w.head_of(item)])
+        heads->append(around.heads.clone())
+        let within = Around{ node: item, name: own name, heads: own heads, deep: around.deep }
+        let record: u32 = w.node(item).c
+        let members: u32 = w.field(record, TY_MEMBERS)
+        let all: List<u32> = w->expand_list(members, within, mut late, module, path)
+        if all.len() != w.p.tree.count(members) {
+            let list: u32 = w.p.tree->list(all)
+            w.p.tree.lists[usize(record) + 1 + TY_MEMBERS] = list
+        }
+    }
+    return beside
+}
+
+// The attributes of a declaration that a plugin is for
+fn (w: Program).plugged(item: u32) List<u32> {
+    var out = List<u32>.new()
+    let n: Node = w.node(item)
+    match n.kind {
+        Nk.Struct,
+        Nk.Class,
+        Nk.Enum,
+        Nk.Actor,
+        Nk.Protocol,
+        Nk.Extension,
+        Nk.Var,
+        Nk.Function,
+        Nk.Init,
+        Nk.Subscript,
+        Nk.TypeAlias,
+        Nk.EnumCase => {}
+        _ => return out
+    }
+    if n.b == 0 {
+        return out
+    }
+    for x in w.p.tree.items(w.node(n.b).b) {
+        if w.node(x).kind == Nk.Attribute && w.plugins.get(w.node(x).a) != null {
+            out->push(x)
+        }
+    }
+    return out
+}
+
+fn (w: Program).inherits_by_name(item: u32, name: String) bool {
+    for x in w.p.tree.items(w.field(w.node(item).c, TY_INHERITS)) {
+        if w.source_of(x) == name {
+            return true
+        }
+    }
+    return false
+}
+
+// `struct Name<T>: Some {}`, without what is in it
+fn (w: Program).head_of(item: u32) String {
+    let text: String = w.source_of(item)
+    let open: ?usize = text.index_of("{")
+    if open == null {
+        return text
+    }
+    return "${text[..<open]}{}"
+}
+
+fn (w: mut Program)->add_members(item: u32, more: List<u32>) {
+    if more.len() == 0 {
+        return
+    }
+    let record: u32 = w.node(item).c
+    var all: List<u32> = List<u32>.from(w.p.tree.items(w.field(record, TY_MEMBERS)))
+    all->append(more)
+    let list: u32 = w.p.tree->list(all)
+    w.p.tree.lists[usize(record) + 1 + TY_MEMBERS] = list
+}
+
+// What it has at first is the macro's to keep, once it has a getter.
+fn (w: mut Program)->add_accessors(wish: Wish, use: u32, item: u32) {
+    if w.node(item).kind != Nk.Var || w.p.tree.count(w.node(item).a) != 1 {
+        w->problem(use, "accessor macro can only be applied to a single variable")
+        return
+    }
+    let text: ?String = w->expanded(wish, use)
+    if text == null || text.trim() == "" {
+        return
+    }
+    let bind: u32 = w.p.tree.item(w.node(item).a, 0)
+    let range: [2]u32 = w.p->graft("{ ${text} }", use)
+    let list: u32 = w.p->accessors_at(range[0], range[1])
+    w->say_failure()
+    var all: List<u32> = List<u32>.from(w.p.tree.items(w.node(bind).c))
+    var computed = false
+    for x in w.p.tree.items(list) {
+        computed = computed || (w.node(x).a != W_WILL_SET && w.node(x).a != W_DID_SET)
+        all->push(x)
+    }
+    w.p.tree.nodes[usize(bind)].c = w.p.tree->list(all)
+    if computed {
+        w.p.tree.nodes[usize(bind)].b = 0
+    }
+}
+
+fn (w: mut Program)->add_body(wish: Wish, use: u32, item: u32) {
+    let kind: Nk = w.node(item).kind
+    if kind != Nk.Function && kind != Nk.Init {
+        w->problem(use, "body macro can only be applied to a function")
+        return
+    }
+    let text: ?String = w->expanded(wish, use)
+    if text == null {
+        return
+    }
+    var block: String = text.trim().clone()
+    if !block.starts_with("{") {
+        block = "{\n${text}\n}"
+    }
+    let range: [2]u32 = w.p->graft(block, use)
+    let body: u32 = w.p->body_at(range[0], range[1])
+    w->say_failure()
+    w.p.tree.lists[usize(w.node(item).c) + 1 + FN_BODY] = body
+}
+
+// The attributes that a macro gives each member
+fn (w: mut Program)->add_attributes(wish: Wish, use: u32, item: u32) {
+    for member in List<u32>.from(w.p.tree.items(w.field(w.node(item).c, TY_MEMBERS))) {
+        if w.node(member).kind == Nk.MacroUse {
+            continue
+        }
+        var one: Wish = wish.clone()
+        one.around = wish.decl.clone()
+        one.decl = w.source_of(member)
+        one.context = List<String>.from([w.head_of(item)])
+        one.context->append(wish.context.clone())
+        let text: ?String = w->expanded(one, use)
+        if text == null || text.trim() == "" {
+            continue
+        }
+        let range: [2]u32 = w.p->graft(text, use)
+        let mods: u32 = w.p->modifiers_at(range[0], range[1])
+        w->say_failure()
+        let old: u32 = w.node(member).b
+        if old == 0 {
+            w.p.tree.nodes[usize(member)].b = mods
+            continue
+        }
+        var all: List<u32> = List<u32>.from(w.p.tree.items(w.node(mods).b))
+        all->append(List<u32>.from(w.p.tree.items(w.node(old).b)))
+        w.p.tree.nodes[usize(old)].b = w.p.tree->list(all)
+    }
+}
+
+// `#name(…)` in an expression, which becomes what the macro writes. False when no plugin is for it,
+// or nothing came of it: then it was said why.
+fn (w: mut Program)->expand_use(node: u32, n: Node) bool {
+    let plugin: ?Plugin = w.plugins.get(n.a).clone()
+    if plugin == null || plugin.role("expression") == null {
+        return false
+    }
+    let file: u32 = w.decl(w.s.ctx).file
+    let path: String = w.files[usize(file)].path.clone()
+    let module: u32 = w.files[usize(file)].module
+    let top = Around{ node: 0, name: "", heads: List<String>.new(), deep: 0 }
+    let text: ?String = w->expanded(
+        w.wish(plugin, "expression", node, node, top, module, path),
+        node,
+    )
+    if text == null {
+        return false
+    }
+    let range: [2]u32 = w.p->graft(text, node)
+    let made: u32 = w.p->expression_at(range[0], range[1])
+    if w.p.failure != null {
+        w->say_failure()
+        return false
+    }
+    w.p.tree.nodes[usize(node)] = Node{ kind: Nk.Paren, at: n.at, end: n.end, a: made, b: 0, c: 0 }
+    return true
+}

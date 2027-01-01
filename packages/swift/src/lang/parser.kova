@@ -191,6 +191,34 @@ pub fn (p: mut Parser)->expression_at(from: u32, to: u32) u32 {
     return p->expression()
 }
 
+// `{ get { … } set { … } }` that nobody wrote: a list of `Accessor`.
+pub fn (p: mut Parser)->accessors_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->accessors()
+}
+
+// `{ … }` that nobody wrote, for later
+pub fn (p: mut Parser)->body_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->later_body()
+}
+
+// `#name(…)` that is written there, looked at ahead of its time
+pub fn (p: mut Parser)->macro_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->macro_use()
+}
+
+// Attributes that nobody wrote: a `Mods`.
+pub fn (p: mut Parser)->modifiers_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->modifiers()
+}
+
 // Reads a body that was left for later, and gives its `Block`.
 pub fn (p: mut Parser)->body(node: u32) u32 {
     let body: Node = p.tree.at(node)

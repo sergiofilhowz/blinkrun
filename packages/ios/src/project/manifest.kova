@@ -25,7 +25,7 @@ fn (m: Manifest).name() String {
     return text_at(m.says, "name")
 }
 
-fn text_at(v: json::Value, name: String) String {
+pub fn text_at(v: json::Value, name: String) String {
     let found: ?json::Value = v.get(name)
     if found == null {
         return ""
@@ -33,7 +33,7 @@ fn text_at(v: json::Value, name: String) String {
     return (found.text() ?? "").clone()
 }
 
-fn items_at(v: json::Value, name: String) List<json::Value> {
+pub fn items_at(v: json::Value, name: String) List<json::Value> {
     var out = List<json::Value>.new()
     let found: ?json::Value = v.get(name)
     if found == null {

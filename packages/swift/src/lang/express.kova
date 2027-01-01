@@ -1540,6 +1540,9 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         }
         _ => {}
     }
+    if w->expand_use(node, n) {
+        return w->visit(node)
+    }
     // Others are functions of that name with a mark before it, or macros that somebody declares.
     // What is given to it may have choices of its own, which go first.
     let call: u32 = w->arguments_of(node, n.b, n.c)
