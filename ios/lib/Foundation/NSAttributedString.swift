@@ -211,7 +211,7 @@ final class WordsOfText: NSMutableString, @unchecked Sendable {
     private let text: NSMutableAttributedString
     init(_ t: NSMutableAttributedString) { text = t; super.init(string: t.string) }
     required init?(coder: NSCoder) { nil }
-    required init(string: String) { text = NSMutableAttributedString(string: string); super.init(string: string) }
+    override init(string: String) { text = NSMutableAttributedString(string: string); super.init(string: string) }
     required init(capacity: Int) { text = NSMutableAttributedString(); super.init(capacity: capacity) }
     required convenience init(stringLiteral s: StaticString) { self.init(string: s.description) }
     override func replaceCharacters(in r: NSRange, with s: String) { text.replaceCharacters(in: r, with: s); super.replaceCharacters(in: r, with: s) }

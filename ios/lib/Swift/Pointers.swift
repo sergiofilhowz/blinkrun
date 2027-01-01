@@ -16,6 +16,15 @@ extension _Pointer {
     var hashValue: Int { return _rawHashValue(seed: 0) }
     var _varArg: (Int, UInt64) { return (0, UInt64(bitPattern: Int64(_address))) }
 }
+// Where two of different types point to (SE-0334)
+extension _Pointer {
+    @_disfavoredOverload static func == <Other: _Pointer>(a: Self, b: Other) -> Bool { return a._address == b._address }
+    @_disfavoredOverload static func != <Other: _Pointer>(a: Self, b: Other) -> Bool { return a._address != b._address }
+    @_disfavoredOverload static func < <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) < UInt(bitPattern: b._address) }
+    @_disfavoredOverload static func <= <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) <= UInt(bitPattern: b._address) }
+    @_disfavoredOverload static func > <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) > UInt(bitPattern: b._address) }
+    @_disfavoredOverload static func >= <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) >= UInt(bitPattern: b._address) }
+}
 @_native("rt.inside_any") func _insideAny(_ at: Int) -> Int
 /// Apple's `Any` begins with the value where it has the room, three words: there it is for who reads it as what it holds.
 @inline(__always) func _rebound<A, B>(_ at: Int, _ from: A.Type, _ to: B.Type) -> Int {
@@ -36,6 +45,8 @@ func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     init?<T>(_ from: UnsafeMutablePointer<T>?) { guard let one = from else { return nil }; self.init(_address: one._address) }
     init(_ from: UnsafeRawPointer) { self.init(_address: from._address) }
     init(_ from: UnsafeMutableRawPointer) { self.init(_address: from._address) }
+    init?(_ from: UnsafeRawPointer?) { guard let one = from else { return nil }; self.init(_address: one._address) }
+    init?(_ from: UnsafeMutableRawPointer?) { guard let one = from else { return nil }; self.init(_address: one._address) }
     func distance(to other: OpaquePointer) -> Int { return other._address - _address }
     func advanced(by n: Int) -> OpaquePointer { return OpaquePointer(_address: _address + n) }
 }

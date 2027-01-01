@@ -83,7 +83,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
 
     public override init() { held = "" }
     init(holding s: String) { held = s }
-    public required init(string: String) { held = string }
+    public init(string: String) { held = string }
     public required convenience init(stringLiteral value: StaticString) { self.init(string: value.description) }
     public convenience init(characters: UnsafePointer<unichar>, length: Int) { self.init(string: String(utf16CodeUnits: characters, count: length)) }
     public convenience init(format: String, _ args: any CVarArg...) { self.init(string: String(format: format, arguments: args)) }
@@ -269,7 +269,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
 }
 
 open class NSMutableString: NSString, @unchecked Sendable {
-    public required init(string: String) { super.init(string: string) }
+    public override init(string: String) { super.init(string: string) }
     public override init() { super.init() }
     public required init(capacity: Int) { super.init() }
     public required convenience init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; self.init(string: s) }

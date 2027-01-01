@@ -743,6 +743,10 @@ extension SerialExecutor {
     func isSameExclusiveExecutionContext(other: Self) -> Bool { return self === other }
     func isIsolatingCurrentContext() -> Bool? { return nil }
     func checkIsolated() { fatalError("Unexpected isolation context, expected to be executing on \(Self.self)") }
+    func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { preconditionIsolated() }
+    func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {
+        if _Actors.hosts[_serial()]?.executor !== self, isIsolatingCurrentContext() != true { checkIsolated() }
+    }
 }
 protocol TaskExecutor: Executor {
     func asUnownedTaskExecutor() -> UnownedTaskExecutor
@@ -781,6 +785,10 @@ typealias AnyActor = Actor
 protocol GlobalActor {
     associatedtype ActorType: Actor
     static var shared: ActorType { get }
+}
+extension GlobalActor {
+    nonisolated static func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { shared._isHere() }
+    nonisolated static func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { shared._isHere() }
 }
 @globalActor final actor MainActor: GlobalActor {
     static let shared = MainActor()

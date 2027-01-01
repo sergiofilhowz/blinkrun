@@ -58,7 +58,7 @@ open class NSDate: NSObject, NSCopying, NSSecureCoding, Comparable, @unchecked S
     public let timeIntervalSinceReferenceDate: TimeInterval
     var held: Date { Date(timeIntervalSinceReferenceDate: timeIntervalSinceReferenceDate) }
     public override init() { timeIntervalSinceReferenceDate = Date.timeIntervalSinceReferenceDate }
-    public required init(timeIntervalSinceReferenceDate t: TimeInterval) { timeIntervalSinceReferenceDate = t }
+    public init(timeIntervalSinceReferenceDate t: TimeInterval) { timeIntervalSinceReferenceDate = t }
     public convenience init(timeIntervalSince1970 t: TimeInterval) { self.init(timeIntervalSinceReferenceDate: Date(timeIntervalSince1970: t).timeIntervalSinceReferenceDate) }
     public convenience init(timeIntervalSinceNow t: TimeInterval) { self.init(timeIntervalSinceReferenceDate: Date(timeIntervalSinceNow: t).timeIntervalSinceReferenceDate) }
     public required init?(coder: NSCoder) { timeIntervalSinceReferenceDate = coder.decodeDouble(forKey: "NS.time") }
