@@ -146,6 +146,12 @@ def errors(log, q):
             if any(re.search(r"error|Undefined|duplicate", p) for p in part) and part not in got:
                 got.append(part[:40])
         i += 1
+    if not got:  # a compiler that fell, for one: all that it said
+        for m in re.finditer(r"(?m)^\w+ .*\(in target '%s(?:_\w+)?' .*\n((?:.+\n)+)" % q.module, log):
+            part = [l for l in m.group(1).splitlines() if not l.startswith("    ")]
+            if any(re.search(r"error|Stack dump|[Ff]atal|signal", l) for l in part):
+                got.append(part[:80])
+        shutil.copyfile(os.path.join(BUILD, "build.log"), os.path.join(BUILD, "build-unknown.log"))
     return plain("\n\n".join("\n".join(p) for p in got), q)
 
 
