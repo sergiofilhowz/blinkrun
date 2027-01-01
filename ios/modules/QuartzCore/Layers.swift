@@ -58,6 +58,8 @@ extension CALayerDelegate {
 /// The turn in which what is on the screen is laid out: after what asked for it, and 120 times a second at most. UIKit says what
 /// `pass` is once a window shows. It lays out; pixels are only made for who asks for them.
 @_spi(Modules) public enum Frame {
+    /// Something goes on by itself for as long as it is there, as a game does, and nobody waits for that to end.
+    nonisolated(unsafe) public static var plays = false
     nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
     nonisolated(unsafe) private static var asked = false, last = 0.0
     nonisolated(unsafe) static var isPassing = false

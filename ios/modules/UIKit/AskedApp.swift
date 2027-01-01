@@ -50,10 +50,10 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         guard now >= due else { return wake(due - now) }
         looks = true
         defer { looks = false }
-        Frame.moves = false
+        (Frame.moves, Frame.plays) = (false, false)
         let list = UIScreen.main.list(scale: 1), same = shown.map { list.isSame(as: $0) } ?? false
         (shown, due) = (list, CACurrentMediaTime() + 1 / 60)
-        if Frame.moves || !same { moved = now }
+        if Frame.moves || !same && !Frame.plays { moved = now }
         // Something may go round for ever.
         if let w = waits, now - moved >= 0.05 || now - w >= 3 { waits = nil; answer("1") }
         // What goes on and on isn't worth a look each time.

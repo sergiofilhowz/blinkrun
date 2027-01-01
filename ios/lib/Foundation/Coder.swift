@@ -138,8 +138,8 @@ open class NSKeyedUnarchiver: NSCoder {
     private let objects: [Any], top: [String: Any]
     private var made: [Int: Any] = [:], open: [[String: Any]] = [], secure = true, allowed: [[AnyClass]] = [], named: [String: AnyClass] = [:], failed: (any Error)?
     nonisolated(unsafe) private static var named: [String: AnyClass] = [:]
-    /// The runtime says here how a class is found by its name.
-    nonisolated(unsafe) public static var finder: ((String) -> AnyClass?)?
+    /// Who knows better of which class an object is to be, from what is in it: Xcode's editor for scenes keeps the names of an app's own classes there.
+    public var _chooses: ((AnyClass, NSCoder) -> AnyClass?)?
     open weak var delegate: (any NSKeyedUnarchiverDelegate)?
     open override var allowsKeyedCoding: Bool { true }
     open override var requiresSecureCoding: Bool { get { secure } set { secure = newValue } }
@@ -191,9 +191,9 @@ open class NSKeyedUnarchiver: NSCoder {
         if secure, let allowed = allowed.last, !allowed.contains(where: { NSKeyedUnarchiver.isKind(type, of: $0) }), !NSKeyedUnarchiver.plain.contains(where: { $0 == type }) {
             fail("value for key 'root' was of unexpected class '\(name)'. Allowed classes are '{(\n\(allowed.map { "    '\(className($0))'" }.joined(separator: ",\n"))\n)}'."); return nil
         }
-        guard let coding = type as? any NSCoding.Type else { fail("class '\(name)' does not adopt NSCoding"); return nil }
         open.append(d)
         defer { open.removeLast() }
+        guard let coding = (_chooses?(type, self) ?? type) as? any NSCoding.Type else { fail("class '\(name)' does not adopt NSCoding"); return nil }
         let o = coding.init(coder: self)
         let plain = (o as? NSObject).map(unboxed)
         made[n] = plain
@@ -205,7 +205,7 @@ open class NSKeyedUnarchiver: NSCoder {
         if let c = named[name] ?? NSKeyedUnarchiver.named[name] { return c }
         if let c = NSKeyedUnarchiver.own.first(where: { className($0) == name }) { return c }
         if let c = allowed.last?.first(where: { NSStringFromClass($0) == name }) { return c }
-        return NSKeyedUnarchiver.finder?(name)
+        return _classNamed(name)
     }
     private static let own: [AnyClass] = [NSString.self, NSMutableString.self, NSArray.self, NSMutableArray.self, NSDictionary.self, NSMutableDictionary.self, NSSet.self, NSMutableSet.self, NSData.self, NSMutableData.self, NSDate.self, NSNumber.self, NSDecimalNumber.self, NSURL.self, NSUUID.self, NSNull.self, NSValue.self, NSError.self]
     private func fail(_ s: String) { if failed == nil { failed = NSKeyedUnarchiver.bad(s) } }
