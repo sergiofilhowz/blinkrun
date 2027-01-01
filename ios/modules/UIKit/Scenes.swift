@@ -3,8 +3,12 @@ import Foundation
 // How an app opens: what its Info.plist says of its scenes, who the delegates of those are, and in which order all of them hear of it.
 
 @MainActor @preconcurrency public final class UISceneConfiguration: NSObject {
-    public let name: String?, role: UISceneSession.Role
-    public var delegateClass: AnyClass?, sceneClass: AnyClass?
+    public private(set) var name: String?
+    public let role: UISceneSession.Role
+    /// One that was asked for without a name has none once it gets a delegate of the app's choice.
+    public var delegateClass: AnyClass? { didSet { if isFirst { name = nil } } }
+    public var sceneClass: AnyClass?
+    private var isFirst = false
     /// The storyboard that the scene begins in
     public var storyboard: UIStoryboard?
     /// What the Info.plist has under this name. Without a name it's the first of that role.
@@ -22,6 +26,7 @@ import Foundation
             return nil
         }
         (delegateClass, sceneClass, storyboard) = (type("UISceneDelegateClassName"), type("UISceneClassName"), (said?["UISceneStoryboardFile"] as? String).map { UIStoryboard(name: $0, bundle: nil) })
+        isFirst = name == nil
     }
     static var manifest: [String: Any]? { Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any] }
 }
@@ -49,7 +54,9 @@ extension UIApplication {
         OpenApp.launch()
         startTypes()
         Board.start()
-        (app.applicationState, scene.activationState) = (.inactive, .unattached)
+        // One with scenes is behind until the first of them is in front, and has none while it is launched.
+        (app.applicationState, scene.activationState) = (scenes ? .background : .inactive, .unattached)
+        if scenes { (app.connectedScenes, app.opens) = ([], []) }
         var first = scenes ? nil : window(scene)
         _ = app.delegate?.application(app, willFinishLaunchingWithOptions: nil)
         _ = app.delegate?.application(app, didFinishLaunchingWithOptions: nil)
@@ -57,16 +64,24 @@ extension UIApplication {
         if scenes {
             let session = scene.session, how = app.delegate?.application(app, configurationForConnecting: session, options: options) ?? session.configuration
             session.configuration = how
-            if let own = how.sceneClass as? UIWindowScene.Type { scene = own.init(session: session, connectionOptions: options); app.connectedScenes = [scene]; scene.activationState = .unattached }
+            if let own = how.sceneClass as? UIWindowScene.Type { scene = own.init(session: session, connectionOptions: options); scene.activationState = .unattached }
+            app.connectedScenes = [scene]
             if let own = how.delegateClass as? NSObject.Type { scene.delegate = own.init() as? any UISceneDelegate }
             first = window(scene)
             scene.delegate?.scene(scene, willConnectTo: session, options: options)
             center.post(name: UIScene.willConnectNotification, object: scene)
         }
-        scene.activationState = .foregroundInactive
         app.opened_ = first
         first?.makeKeyAndVisible()
-        if scenes { scene.delegate?.sceneWillEnterForeground(scene); center.post(name: UIScene.willEnterForegroundNotification, object: scene) }
+        if scenes {
+            scene.delegate?.sceneWillEnterForeground(scene)
+            (app.applicationState, scene.activationState) = (.inactive, .foregroundInactive)
+            center.post(name: UIScene.willEnterForegroundNotification, object: scene)
+            center.post(name: willEnterForegroundNotification, object: app)
+            let all = app.opens ?? []
+            app.opens = nil
+            for one in all { one() }
+        } else { scene.activationState = .foregroundInactive }
         (app.applicationState, scene.activationState) = (.active, .foregroundActive)
         if scenes { scene.delegate?.sceneDidBecomeActive(scene); center.post(name: UIScene.didActivateNotification, object: scene) } else { app.delegate?.applicationDidBecomeActive(app) }
         center.post(name: didBecomeActiveNotification, object: app)
