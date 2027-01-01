@@ -243,6 +243,7 @@ final class AreaNode: Node {
         area.isEditable = env.isEnabled
         (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, given.prompt, text, given.grows)
         if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
+        area.showsHorizontalScrollIndicator = given.grows
         let f = env.words
         if !same(area.font, f) { area.font = f; resize() }
         telling = true
