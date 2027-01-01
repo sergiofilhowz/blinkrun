@@ -145,11 +145,11 @@ extension UIImage {
         switch own {
         case .none: return
         case .symbol(let name): Symbol(name).write(into: list, in: r, look: symbolLook, .color((ink ?? .black).copy(alpha: (ink ?? .black).alpha * opacity)!), blend: blend)
-        case .lines(let v): v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
-        case .pixels, .marks:
-            guard let image = cgImage else { return }
+        case .lines(let v) where v.pixels == nil || abs(r.width - v.size.width) + abs(r.height - v.size.height) < 0.01: v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
+        case .pixels, .marks, .lines:
+            guard let image = if case .lines(let v) = own { v.pixels } else { cgImage } else { return }
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal
-            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }; return }
+            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }; return }
             if imageOrientation == .up { return list.image(image, to: r, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }
             list.save()
             list.transform(CGImage.upright(exif).concatenating(CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY)))

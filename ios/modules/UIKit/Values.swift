@@ -2,6 +2,7 @@
 @_exported import CoreVideo
 @_exported import QuartzCore
 @_exported import CoreText
+@_exported @_spi(Modules) import DeveloperToolsSupport
 @_exported import UniformTypeIdentifiers
 @_exported import ImageIO
 @_exported import Security
@@ -119,13 +120,13 @@ extension UIViewController: UITraitChangeObservable {
 public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?, kind: Kind
     /// What it was made of, which is what it says of itself.
-    private enum Kind { case core, rgb, gray, p3, asked, tint, named(String), paler(UIColor, CGFloat), kept(String) }
+    private enum Kind { case core, rgb, gray, p3, asked, tint, named(String), paler(UIColor, CGFloat), kept(String, String) }
     private init(_ c: CGColor, _ k: Kind) { (own, asked, kind) = (c, nil, k) }
     private init(_ k: Kind, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, k) }
     public init(cgColor: CGColor) { (own, asked, kind) = (cgColor, nil, .core) }
     init(_ c: UIColor) { (own, asked, kind) = (c.own, c.asked, c.kind) }
-    /// A catalogue's, for light, for dark, and for both with more contrast
-    init?(_ looks: [UIColor?], _ name: String) { guard let first = looks[0] ?? looks[1] else { return nil }; (own, kind) = (nil, .kept(name)); asked = { t in looks[Catalogue.look(t)] ?? first } }
+    /// A catalogue's, for light, for dark, and for both with more contrast, by its name and the folder that it is in
+    init?(_ looks: [UIColor?], _ name: String, _ of: String) { guard let first = looks[0] ?? looks[1] else { return nil }; (own, kind) = (nil, .kept(name, of)); asked = { t in looks[Catalogue.look(t)] ?? first } }
     public convenience init?(named n: String, in b: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { guard let c = Catalogue.of(b).colour(n) else { return nil }; self.init(c) }
     public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, dynamicProvider, .asked) }
     public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha), .rgb) }
@@ -163,8 +164,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     @MainActor public func setFill() { UIGraphicsGetCurrentContext()?.setFillColor(cgColor) }
     @MainActor public func setStroke() { UIGraphicsGetCurrentContext()?.setStrokeColor(cgColor) }
     @MainActor public func set() { setFill(); setStroke() }
-    public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; return self === other || own != nil && own == other.own }
-    public override var hash: Int { own.hashValue }
+    public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; if case .kept(let a, let b) = kind, case .kept(let c, let d) = other.kind { return a == c && b == d }; return self === other || own != nil && own == other.own }
+    public override var hash: Int { if case .kept(let n, _) = kind { n.hashValue } else { own.hashValue } }
     public override var description: String {
         func all(_ space: String, _ v: [CGFloat]) -> String { ([space] + v.map { String(format: "%g", Double($0)) }).joined(separator: " ") }
         func thing(_ name: String, _ more: String = "") -> String { "<\(name): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))\(more)>" }
@@ -177,7 +178,7 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
         case .asked: return thing("UIDynamicProviderColor")
         case .tint: return thing("UITintColor")
         case .named(let n): return thing(Self.plain.contains(n) ? "UIDynamicSystemColor" : "UIDynamicCatalogSystemColor", "; name = \(n)Color")
-        case .kept(let n): return thing("UIDynamicCatalogColor", "; name = \(n)")
+        case .kept(let n, _): return thing("UIDynamicCatalogColor", "; name = \(n)")
         case .paler(let from, let a): return thing("UIDynamicModifiedColor", "; alpha = \(String(format: "%g", Double(a))), baseColor = \(from)")
         }
     }
@@ -522,16 +523,20 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         self.init(cgImage: c, scale: scale, orientation: [.up, .upMirrored, .down, .downMirrored, .leftMirrored, .right, .rightMirrored, .left][max(1, min(8, turned)) - 1])
     }
     public convenience init?(contentsOfFile path: String) { guard let data = FileManager.default.contents(atPath: path) else { return nil }; self.init(data: data) }
-    public convenience init?(named: String, in bundle: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { guard let i = Catalogue.of(bundle).picture(named) else { return nil }; self.init(as: i) }
-    /// Another one that is the same
-    convenience init(as i: UIImage) { self.init(i.own, points: i.points, scale: i.scale, orientation: i.imageOrientation, mode: i.renderingMode); (symbolLook, tint, edges, looks) = (i.symbolLook, i.tint, i.edges, i.looks) }
+    /// What a catalogue calls it, and the bundle that is of
+    @_spi(Modules) public internal(set) var named: (name: String, bundle: String)?
+    public override var description: String {
+        let mode = switch renderingMode { case .automatic: isSymbolImage ? "automatic(template)" : "automatic(original)"; case .alwaysOriginal: "alwaysOriginal"; case .alwaysTemplate: "alwaysTemplate" }
+        func n(_ v: CGFloat) -> String { String(format: "%g", Double(v)) }
+        return "<UIImage:0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) \(symbolName.map { "symbol(system: \($0))" } ?? named.map { "named(\($0.bundle): \($0.name))" } ?? "anonymous") {\(n(size.width)), \(n(size.height))} renderingMode=\(mode)>"
+    }
     /// What a catalogue has for light, for dark, and for both with more contrast, when they aren't the same
     var looks: [UIImage]?
     /// The same as it is where these hold
     @_spi(Modules) public func seen(_ t: UITraitCollection) -> UIImage {
         guard let looks else { return self }
         let v = looks[Catalogue.look(t)], i = UIImage(v.own, points: v.points, scale: v.scale, orientation: v.imageOrientation, mode: renderingMode)
-        (i.symbolLook, i.tint, i.edges) = (symbolLook, tint, edges ?? v.edges)
+        (i.symbolLook, i.tint, i.edges, i.named) = (symbolLook, tint, edges ?? v.edges, named)
         return i
     }
     /// Apple's symbols are its own and aren't here: Symbols.swift has drawings of ours for some of the names, and says how large each is.
@@ -541,7 +546,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
     public var cgImage: CGImage? { switch own { case .pixels(let c): c; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol, .lines: MainActor.assumeIsolated { pixels() } } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
-    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks) = (look ?? symbolLook, tint, edges, looks); return i }
+    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named) = (look ?? symbolLook, tint, edges, looks, named); return i }
     public func withConfiguration(_ c: Configuration) -> UIImage { (c as? SymbolConfiguration).map { with(look: $0.look) } ?? self }
     public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { with(look: c.over(symbolLook)) }
     private(set) var edges: Edges?

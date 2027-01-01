@@ -22,7 +22,8 @@
     }
     /// One thing alone.
     func one(_ body: (Pen) -> Void) { if fade < 1 { layer(body) } else { body(self) } }
-    func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+    /// Half a px goes up, whatever the last digits of its sum are.
+    func snap(_ v: CGFloat) -> CGFloat { (v * scale + 1e-4).rounded() / scale }
     /// To whole px, as the system puts everything that has edges.
     func snap(_ r: CGRect) -> CGRect { guard r.width.isFinite, r.height.isFinite else { return r }; let x = snap(r.minX), y = snap(r.minY); return CGRect(x: x, y: y, width: snap(r.maxX) - x, height: snap(r.maxY) - y) }
 }
@@ -585,7 +586,8 @@ extension Image {
             if let name = u.symbolName, u.renderingMode != .alwaysOriginal { return symbol(name) }
             catalogued(u.seen(e.traits))
         case .pixels(let c, let s): picture(UIImage(cgImage: c, scale: s, orientation: .up), r, mode == .template ? ink : nil, quality, pen)
-        case .named: if let u = kept?.seen(e.traits) { catalogued(u) }
+        // What lies between the edges is stretched, also where the catalogue says to lay it again and again.
+        case .named: if let u = kept?.seen(e.traits) { catalogued(u.resizingMode == .tile && u.isStretched ? u.resizableImage(withCapInsets: u.capInsets, resizingMode: .stretch) : u) }
         }
     }
     /// With an ink only where the picture is opaque counts.

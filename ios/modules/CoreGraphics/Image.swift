@@ -35,7 +35,7 @@ public final class CGDataProvider: @unchecked Sendable {
 /// and so does what was drawn once: this has its number there.
 public final class CGImage: Hashable, @unchecked Sendable {
     public let width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, colorSpace: CGColorSpace?, bitmapInfo: CGBitmapInfo
-    private var given: CGDataProvider?, number: UInt32?, isThere = false
+    private var given: CGDataProvider?, number: UInt32?, isThere = false, drawn: (() -> DisplayList)?
     public let encoded: Data?
     /// So many times shorter is each side than in the file.
     private var times = 1
@@ -57,6 +57,8 @@ public final class CGImage: Hashable, @unchecked Sendable {
         (self.width, self.height, bitsPerComponent, bitsPerPixel, bytesPerRow, colorSpace, bitmapInfo, encoded) = (width, height, 8, 32, width * 4, .rgb, CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), nil)
         (isMask, shouldInterpolate, renderingIntent, self.number, isThere) = (false, true, .defaultIntent, number, true)
     }
+    /// What a list shows, painted when somebody asks for its px.
+    @_spi(Modules) public convenience init(width: Int, height: Int, drawn: @escaping () -> DisplayList) { self.init(painted: Painter.nextImage(), width: width, height: height); (self.drawn, isThere) = (drawn, false) }
     /// The picture in a file, with each side so many times shorter if that is asked for: the whole of it is never in memory then. Nil when it has none.
     public init?(file: Data, times: Int = 1) {
         guard let h = Painter.header(file) else { return nil }
@@ -83,7 +85,8 @@ public final class CGImage: Hashable, @unchecked Sendable {
         lock.withLock {
             guard !isThere else { return }
             let id = listNumber
-            if given == nil, let encoded { if !Painter.keep(id, file: encoded, times: times) { Painter.keep(id, width, height, [UInt8](repeating: 0, count: width * height * 4)) } }
+            if let drawn { _ = Painter.paint(drawn(), width, height, 1, false, as: id); self.drawn = nil }
+            else if given == nil, let encoded { if !Painter.keep(id, file: encoded, times: times) { Painter.keep(id, width, height, [UInt8](repeating: 0, count: width * height * 4)) } }
             else if Painter.isHere, let k = packed { (given!.data! as Data).withUnsafeBytes { Painter.keep(id, width, height, $0.baseAddress!, row: bytesPerRow, k) } }
             else { Painter.keep(id, width, height, converted()) }
             isThere = true

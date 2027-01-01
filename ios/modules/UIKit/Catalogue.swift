@@ -1,4 +1,4 @@
-import CoreGraphics
+@_spi(Modules) import CoreGraphics
 import Foundation
 
 /// What an app has by name: the pictures, colours and data of its catalogues (`.xcassets`), which lie in its folder as they do in the project,
@@ -10,16 +10,18 @@ import Foundation
         let path = (b ?? .main).bundlePath
         return lock.withLock {
             if let c = all[path] { return c }
-            let c = Catalogue(path)
+            let c = Catalogue(path, b == nil || path == Bundle.main.bundlePath ? "main" : b!.bundleIdentifier ?? path)
             all[path] = c
             return c
         }
     }
     private let folder: String
+    /// What a picture of it is described with: `main`, or what the bundle calls itself
+    private let title: String
     /// The folder of each thing, by its kind and its name
     private var places: [String: String] = [:], pictures: [String: UIImage?] = [:], colours: [String: UIColor?] = [:]
-    private init(_ f: String) {
-        folder = f
+    private init(_ f: String, _ t: String) {
+        (folder, title) = (f, t)
         for n in ((try? FileManager.default.contentsOfDirectory(atPath: f)) ?? []).sorted() where n.hasSuffix(".xcassets") { take(f + "/" + n, "") }
     }
     private func take(_ f: String, _ before: String) {
@@ -51,10 +53,14 @@ import Foundation
 
     // MARK: Pictures
 
-    public func picture(_ name: String) -> UIImage? {
+    /// The same one each time. SwiftUI finds no files that lie beside the catalogues.
+    public func picture(_ name: String, files: Bool = true) -> UIImage? {
         Self.lock.withLock {
+            let own = places["imageset:" + name], sign = own == nil ? places["symbolset:" + name] : nil
+            guard files || own != nil || sign != nil else { return nil }
             if let p = pictures[name] { return p }
-            let p = places["imageset:" + name].map(set) ?? places["symbolset:" + name].map { _ in unready("the symbol \"\(name)\" of an app's catalogue") } ?? file(name)
+            let p = own.map(set) ?? sign.map { _ in unready("the symbol \"\(name)\" of an app's catalogue") } ?? file(name)
+            p?.named = (name, title)
             pictures[name] = .some(p)
             return p
         }
@@ -65,16 +71,37 @@ import Foundation
             // The one that is as sharp as the screen, or the sharpest below that
             func sharp(_ e: [String: Any]) -> Int { (e["scale"] as? String).flatMap { Int($0.prefix(1)) } ?? 1 }
             guard let best = some.enumerated().max(by: { (sharp($0.element), -$0.offset) < (sharp($1.element), -$1.offset) })?.element, let n = best["filename"] as? String, let data = FileManager.default.contents(atPath: f + "/" + n) else { return nil }
-            let i: UIImage?
-            if [".svg", ".pdf"].contains(where: n.lowercased().hasSuffix) { i = Vector.read([UInt8](data), name: n).map { UIImage(.lines($0), points: $0.size, scale: 3) } } else { i = UIImage(data: data, scale: CGFloat(sharp(best))) }
-            guard let i, let r = best["resizing"] as? [String: Any], let c = r["cap-insets"] as? [String: Any] else { return i }
-            func cap(_ n: String) -> CGFloat { CGFloat(number(c[n]) ?? 0) / i.scale }
-            return i.resizableImage(withCapInsets: UIEdgeInsets(top: cap("top"), left: cap("left"), bottom: cap("bottom"), right: cap("right")), resizingMode: (r["center"] as? [String: Any])?["mode"] as? String == "tile" ? .tile : .stretch)
+            var i: UIImage?
+            if [".svg", ".pdf"].contains(where: n.lowercased().hasSuffix) {
+                let v = Vector.read([UInt8](data), name: n)
+                if says["preserves-vector-representation"] as? Bool != true { v?.flatten() }
+                i = v.map { UIImage(.lines($0), points: $0.size, scale: 3) }
+            } else { i = UIImage(data: data, scale: CGFloat(sharp(best))) }
+            guard let r = best["resizing"] as? [String: Any], let c = r["cap-insets"] as? [String: Any] else { return i }
+            let center = r["center"] as? [String: Any] ?? [:]
+            func cap(_ n: String) -> Int { Int(number(c[n]) ?? 0) }
+            let caps = (top: cap("top"), left: cap("left"), bottom: cap("bottom"), right: cap("right"))
+            i = i.flatMap { Self.cut($0, (caps.left, number(center["width"]), caps.right), (caps.top, number(center["height"]), caps.bottom)) }
+            return i.map { i in let k = 1 / i.scale; return i.resizableImage(withCapInsets: UIEdgeInsets(top: CGFloat(caps.top) * k, left: CGFloat(caps.left) * k, bottom: CGFloat(caps.bottom) * k, right: CGFloat(caps.right) * k), resizingMode: center["mode"] as? String == "tile" ? .tile : .stretch) }
         }
         guard let first = looks[0] ?? looks[1] else { return nil }
         let i = way == "template" ? first.withRenderingMode(.alwaysTemplate) : way == "original" ? first.withRenderingMode(.alwaysOriginal) : first.with()
         if looks.contains(where: { $0 !== looks[0] }) { i.looks = looks.map { $0 ?? first } }
         return i
+    }
+    /// Of what lies between the edges that stay, as much as the catalogue keeps: the rest isn't in the picture that the app gets.
+    private static func cut(_ i: UIImage, _ x: (Int, Double?, Int), _ y: (Int, Double?, Int)) -> UIImage? {
+        let c: CGImage
+        switch i.own { case .pixels(let p): c = p; case .lines(let v): if v.pixels == nil { v.flatten() }; c = v.pixels!; default: return i }
+        func parts(_ s: (Int, Double?, Int), _ long: Int) -> [Range<Int>] { let a = s.0 + max(1, Int(s.1 ?? 0)), b = long - s.2; return s.1 != nil && a < b ? [0..<a, b..<long] : [0..<long] }
+        let xs = parts(x, c.width), ys = parts(y, c.height), w = xs.reduce(0) { $0 + $1.count }, h = ys.reduce(0) { $0 + $1.count }
+        guard w < c.width || h < c.height else { return i }
+        return UIImage(cgImage: CGImage(width: w, height: h) {
+            let l = DisplayList()
+            var t = 0
+            for y in ys { var s = 0; for x in xs { l.image(c, from: CGRect(x: x.lowerBound, y: y.lowerBound, width: x.count, height: y.count), to: CGRect(x: s, y: t, width: x.count, height: y.count), quality: .none); s += x.count }; t += y.count }
+            return l
+        }, scale: i.scale, orientation: .up)
     }
     /// A file of the app's, whose name may say how sharp it is
     private func file(_ name: String) -> UIImage? {
@@ -91,7 +118,7 @@ import Foundation
     public func colour(_ name: String) -> UIColor? {
         Self.lock.withLock {
             if let c = colours[name] { return c }
-            let c = places["colorset:" + name].flatMap { f in UIColor(Self.looks(Self.ours(Self.read(f)["colors"] as? [[String: Any]] ?? [])) { $0.first.flatMap(Self.colour) }, name) }
+            let c = places["colorset:" + name].flatMap { f in UIColor(Self.looks(Self.ours(Self.read(f)["colors"] as? [[String: Any]] ?? [])) { $0.first.flatMap(Self.colour) }, name, folder) }
             colours[name] = .some(c)
             return c
         }
@@ -132,14 +159,11 @@ public nonisolated final class NSDataAsset: NSObject, @unchecked Sendable {
     public init?(name: String, bundle: Bundle) { guard let d = Catalogue.of(bundle).data(name) else { return nil }; (self.name, data, typeIdentifier) = (name, d.0, d.1) }
 }
 
-/// A colour and a picture of a catalogue by a name that the compiler knows
-public nonisolated struct ColorResource: Hashable, Sendable {
-    @_spi(Modules) public let name: String, bundle: Bundle
-    public init(name: String, bundle: Bundle) { (self.name, self.bundle) = (name, bundle) }
-}
-public nonisolated struct ImageResource: Hashable, Sendable {
-    @_spi(Modules) public let name: String, bundle: Bundle
-    public init(name: String, bundle: Bundle) { (self.name, self.bundle) = (name, bundle) }
-}
 extension UIColor { public nonisolated convenience init(resource r: ColorResource) { self.init(Catalogue.of(r.bundle).colour(r.name) ?? .clear) } }
-extension UIImage { public nonisolated convenience init(resource r: ImageResource) { if let i = Catalogue.of(r.bundle).picture(r.name) { self.init(as: i) } else { self.init() } } }
+/// Who asks for a picture by its name gets the same object each time.
+public protocol NamedPicture: AnyObject {}
+extension UIImage: NamedPicture {}
+extension NamedPicture where Self == UIImage {
+    public nonisolated init?(named: String, in bundle: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { guard let i = Catalogue.of(bundle).picture(named) else { return nil }; self = i }
+    public nonisolated init(resource r: ImageResource) { self = Catalogue.of(r.bundle).picture(r.name) ?? UIImage() }
+}
