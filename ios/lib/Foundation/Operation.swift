@@ -26,17 +26,22 @@ open class Operation: NSObject, @unchecked Sendable {
 
     open func start() {
         if !stops {
-            running = true
+            turns("isExecuting") { running = true }
             main()
+            turns("isExecuting") { running = false }
         }
-        running = false
-        done = true
+        turns("isFinished") { done = true }
         ended()
     }
     open func main() {}
     open func cancel() {
-        stops = true
+        turns("isCancelled") { stops = true }
         queue?.look()
+    }
+    private func turns(_ key: String, _ f: () -> Void) {
+        KeyWatchers.will(self, key, bySetter: true)
+        f()
+        KeyWatchers.did(self, key, bySetter: true)
     }
     open func addDependency(_ op: Operation) {
         dependencies.append(op)
@@ -88,8 +93,8 @@ open class OperationQueue: NSObject, @unchecked Sendable {
     private let line = _Line(), target: DispatchQueue?
     open var name: String?
     open var qualityOfService = QualityOfService.default
-    open var maxConcurrentOperationCount = -1 { didSet { look() } }
-    open var isSuspended = false { didSet { look() } }
+    open dynamic var maxConcurrentOperationCount = -1 { didSet { look() } }
+    open dynamic var isSuspended = false { didSet { look() } }
     open var underlyingQueue: DispatchQueue?
     public private(set) lazy var progress = Progress(totalUnitCount: 0)
     private init(_ target: DispatchQueue) { self.target = target; super.init(); name = "NSOperationQueue Main Queue"; maxConcurrentOperationCount = 1 }
@@ -100,7 +105,9 @@ open class OperationQueue: NSObject, @unchecked Sendable {
     open func addOperation(_ op: Operation) {
         precondition(op.queue == nil && !op.isFinished, "*** -[NSOperationQueue addOperation:]: operation is finished or in a queue already")
         op.queue = self
+        count(true)
         waits.append(op)
+        count(false)
         look()
     }
     public func addOperation(_ block: @escaping @Sendable () -> Void) { addOperation(BlockOperation(block: block)) }
@@ -120,6 +127,11 @@ open class OperationQueue: NSObject, @unchecked Sendable {
     open func cancelAllOperations() { for one in operations { one.cancel() } }
     open func waitUntilAllOperationsAreFinished() { while operationCount > 0 { line.wait() } }
 
+    /// Who watches how many there are hears before and after.
+    private func count(_ before: Bool) {
+        if KeyWatchers.all.isEmpty { return }
+        for k in before ? ["operations", "operationCount"] : ["operationCount", "operations"] { if before { willChangeValue(forKey: k) } else { didChangeValue(forKey: k) } }
+    }
     /// Begins all that may.
     fileprivate func look() {
         while !isSuspended, maxConcurrentOperationCount < 0 || runs.count < maxConcurrentOperationCount {
@@ -140,8 +152,10 @@ open class OperationQueue: NSObject, @unchecked Sendable {
         }
     }
     fileprivate func finished(_ op: Operation) {
+        count(true)
         runs.removeAll { $0 === op }
         waits.removeAll { $0 === op }
+        count(false)
         op.queue = nil
         if operationCount == 0 { line.callAll() }
         look()
