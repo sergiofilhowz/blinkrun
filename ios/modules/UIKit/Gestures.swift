@@ -37,9 +37,23 @@ extension UIGestureRecognizerDelegate {
         didSet {
             changed(\UIGestureRecognizer.state, from: oldValue, to: state)
             guard state != .possible, state != .failed, oldValue != state || state == .changed else { return }
-            for one in told { if let target = one.target { one.action.send(to: target, self) } }
-            ear?()
+            if Self.waiting == nil { tells() } else if Self.waiting?.contains(where: { $0 === self }) == false { Self.waiting?.append(self) }
         }
+    }
+    private func tells() {
+        for one in told { if let target = one.target { one.action.send(to: target, self) } }
+        ear?()
+    }
+    /// Those that know something new, while fingers are still being shown to the others: nobody is told before all have seen them.
+    private static var waiting: [UIGestureRecognizer]?
+    static func together(_ f: () -> Void) {
+        guard waiting == nil else { return f() }
+        waiting = []
+        f()
+        let all = waiting ?? []
+        waiting = nil
+        // One that another has stopped since has nothing to say.
+        for g in all where g.state != .failed && g.state != .possible { g.tells() }
     }
     open weak var delegate: (any UIGestureRecognizerDelegate)?
     open var isEnabled = true { didSet { if !isEnabled, [.began, .changed].contains(state) { state = .cancelled; reset() } } }
@@ -97,6 +111,54 @@ extension UIGestureRecognizerDelegate {
         if far == nil, away >= 10 { far = t }
         return far.map { t - $0 < 0.03 } ?? true
     }
+    /// The middle of its fingers, how far that went, and since when.
+    private var at = CGPoint.zero, gone = CGPoint.zero, began: TimeInterval = 0
+    private var scroll: UIScrollView? { (view as? UIScrollView).flatMap { $0.panGestureRecognizer === self ? $0 : nil } }
+    func lands(_ all: [UITouch], _ p: CGPoint) { guard let t = all.first?.timestamp else { return }; starts(p, t); (at, gone, last, moved, began) = (p, .zero, p, .zero, t) }
+    /// Another finger came, or one left: that moves nothing.
+    private func settles(_ p: CGPoint) {
+        let d = CGPoint(x: p.x - at.x, y: p.y - at.y)
+        at = p
+        last = CGPoint(x: last.x + d.x, y: last.y + d.y)
+        seen = CGPoint(x: seen.x + d.x, y: seen.y + d.y)
+    }
+    func together(_ step: Step, _ these: [UITouch], _ t: TimeInterval) {
+        func middle(_ all: [UITouch]) -> CGPoint { let n = CGFloat(max(1, all.count)); return CGPoint(x: all.reduce(0) { $0 + $1.location(in: nil).x } / n, y: all.reduce(0) { $0 + $1.location(in: nil).y } / n) }
+        switch step {
+        case .began:
+            if fingers.count == these.count { lands(these, middle(these)) } else { settles(middle(fingers)) }
+            if state == .possible, fingers.count > maximumNumberOfTouches { state = .failed }
+        case .moved:
+            let p = middle(fingers)
+            sees(p, t)
+            gone = CGPoint(x: gone.x + p.x - at.x, y: gone.y + p.y - at.y)
+            at = p
+            let far = hypot(gone.x, gone.y), d = CGPoint(x: p.x - last.x, y: p.y - last.y)
+            if state == .possible {
+                if fingers.count < minimumNumberOfTouches { (last, gone) = (p, .zero); return }
+                if scroll?.isInSheet == true, isLate(far, t) { last = p; return }
+                guard far >= 10 else { return }
+                if let scroll, !scroll.follows(gone) { state = .failed; return }
+                // What scrolls leaves out the ten points that it takes to know.
+                let part = scroll == nil ? 1 : 1 - 10 / far
+                moved = scroll?.isInSheet == true ? d : CGPoint(x: gone.x * part, y: gone.y * part)
+                last = p
+                begin(.began)
+                if state == .began, let scroll { scroll.taken(); scroll.dragged(by: scroll.own(moved)) }
+            } else if [.began, .changed].contains(state) {
+                last = p
+                moved = CGPoint(x: moved.x + d.x, y: moved.y + d.y)
+                state = .changed
+                if let scroll { scroll.dragged(by: scroll.own(d)) }
+            }
+        case .ended, .cancelled:
+            let rest = fingers.filter { f in !these.contains { $0 === f } }
+            if !rest.isEmpty, state == .possible || rest.count >= minimumNumberOfTouches { return settles(middle(rest)) }
+            guard [.began, .changed].contains(state) else { state = .failed; return }
+            state = step == .ended ? .ended : .cancelled
+            scroll?.released(t - began > 0.03 ? scroll!.own(left()) : .zero)
+        }
+    }
     func starts(_ p: CGPoint, _ t: TimeInterval) { (speed, before, step, seen, time, far) = (.zero, .zero, .zero, p, t, nil) }
     /// As fast as its last step, by a fifth, and for the rest as the one before.
     func sees(_ p: CGPoint, _ t: TimeInterval) {
@@ -111,12 +173,6 @@ extension UIGestureRecognizerDelegate {
     func left() -> CGPoint { CGPoint(x: 0.25 * speed.x + 0.75 * before.x, y: 0.25 * speed.y + 0.75 * before.y) }
 }
 @MainActor @preconcurrency open class UIScreenEdgePanGestureRecognizer: UIPanGestureRecognizer { open var edges: UIRectEdge = [] }
-@MainActor @preconcurrency open class UIPinchGestureRecognizer: UIGestureRecognizer {
-    open var scale: CGFloat = 1
-    open var velocity: CGFloat { 0 }
-    public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
-}
-@MainActor @preconcurrency open class UIRotationGestureRecognizer: UIGestureRecognizer { open var rotation: CGFloat = 0; open var velocity: CGFloat { 0 } }
 @MainActor @preconcurrency open class UISwipeGestureRecognizer: UIGestureRecognizer {
     @_foreign public nonisolated struct Direction: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let right = Self(rawValue: 1), left = Self(rawValue: 2), up = Self(rawValue: 4), down = Self(rawValue: 8) }
     open var direction = Direction.right, numberOfTouchesRequired = 1

@@ -6,6 +6,8 @@
 @MainActor struct Point {
     enum Phase { case down, moved, up, cancelled, waited }
     let phase: Phase, at: CGPoint, start: CGPoint, time: Date, began: Date, speed: CGSize, box: Box
+    /// The second finger, while there is one.
+    var two: (at: CGPoint, start: CGPoint)?
     /// A place on the box's canvas, as one of these spaces has it.
     func place(_ p: CGPoint, _ s: CoordinateSpace) -> CGPoint {
         let own = box.frame, there = box.frame(in: s), p = s == .global ? p : box.brought(p)
@@ -22,6 +24,8 @@ enum Feeling<V> { case waiting, changed(V), ended(V), failed }
     var sure: Bool { true }
     /// Whether it is a drag that has a finger which moved so far: what is under it doesn't scroll then.
     func drags(_ far: CGFloat) -> Bool { false }
+    /// Whether something in it is made by two fingers.
+    var pairs: Bool { false }
     func follow(_ p: Point) -> Feeling<V> { .failed }
     func stop() {}
 }
@@ -36,9 +40,10 @@ extension Gesture {
     }
 }
 @MainActor private final class Following<V>: Feel<V> {
-    let f: (Point) -> Feeling<V>, time: () -> TimeInterval?, end: () -> Void, certain: () -> Bool, pulls: (CGFloat) -> Bool
-    init(wants: @escaping () -> TimeInterval? = { nil }, sure: @escaping () -> Bool = { true }, drags: @escaping (CGFloat) -> Bool = { _ in false }, end: @escaping () -> Void = {}, _ f: @escaping (Point) -> Feeling<V>) { (self.f, time, self.end, pulls, certain) = (f, wants, end, drags, sure) }
+    let f: (Point) -> Feeling<V>, time: () -> TimeInterval?, end: () -> Void, certain: () -> Bool, pulls: (CGFloat) -> Bool, both: Bool
+    init(wants: @escaping () -> TimeInterval? = { nil }, sure: @escaping () -> Bool = { true }, drags: @escaping (CGFloat) -> Bool = { _ in false }, pairs: Bool = false, end: @escaping () -> Void = {}, _ f: @escaping (Point) -> Feeling<V>) { (self.f, time, self.end, certain, pulls, both) = (f, wants, end, sure, drags, pairs) }
     override var sure: Bool { certain() }
+    override var pairs: Bool { both }
     override func drags(_ far: CGFloat) -> Bool { pulls(far) }
     override var wants: TimeInterval? { time() }
     override func follow(_ p: Point) -> Feeling<V> { f(p) }
@@ -87,14 +92,43 @@ extension DragGesture: Felt {
         }
     }
 }
-/// Two fingers: a test has one so far, and with one they never begin.
-extension MagnifyGesture: Felt { func feel() -> Feel<Value> { Following { $0.phase == .up || $0.phase == .cancelled ? .failed : .waiting } } }
-extension MagnificationGesture: Felt { func feel() -> Feel<CGFloat> { Following { $0.phase == .up || $0.phase == .cancelled ? .failed : .waiting } } }
-extension RotateGesture: Felt { func feel() -> Feel<Value> { Following { $0.phase == .up || $0.phase == .cancelled ? .failed : .waiting } } }
+/// What two fingers make of a number, from where they landed: 1, or no angle.
+@MainActor private func pair<V>(_ number: @escaping (_ a: CGPoint, _ b: CGPoint, _ was: CGFloat) -> CGFloat, _ known: @escaping (_ now: CGFloat, _ first: CGFloat) -> Bool, _ value: @escaping (Point, _ now: CGFloat, _ first: CGFloat, _ speed: CGFloat, _ start: CGPoint) -> V) -> Feel<V> {
+    var gauge = Gauge(), first: CGFloat?, on = false, last: V?
+    return Following(drags: { _ in on }, pairs: true) { p in
+        guard let two = p.two else {
+            if on, let v = last { return p.phase == .cancelled ? .failed : .ended(v) }
+            return p.phase == .up || p.phase == .cancelled ? .failed : .waiting
+        }
+        let t = p.time.timeIntervalSinceReferenceDate
+        if first == nil { let n = number(p.start, two.start, 0); first = n; gauge.starts(n, t) }
+        if p.phase == .moved { gauge.sees(number(p.at, two.at, gauge.now), t) }
+        if p.phase == .cancelled { return .failed }
+        if !on, !known(gauge.now, first!) { return p.phase == .up ? .failed : .waiting }
+        on = true
+        let v = value(p, gauge.now, first!, gauge.speed, CGPoint(x: (p.start.x + two.start.x) / 2, y: (p.start.y + two.start.y) / 2))
+        last = v
+        return p.phase == .up ? .ended(v) : .changed(v)
+    }
+}
+extension Point {
+    fileprivate func anchor(_ c: CGPoint) -> UnitPoint { let r = box.frame, q = box.brought(c); return UnitPoint(x: r.width > 0 ? (q.x - r.minX) / r.width : 0, y: r.height > 0 ? (q.y - r.minY) / r.height : 0) }
+}
+@MainActor private func apart(_ a: CGPoint, _ b: CGPoint, _ was: CGFloat) -> CGFloat { max(0.001, hypot(a.x - b.x, a.y - b.y)) }
+/// The angle of the line between them, with as many whole turns as it had.
+@MainActor private func angle(_ a: CGPoint, _ b: CGPoint, _ was: CGFloat) -> CGFloat { let n = atan2(b.y - a.y, b.x - a.x); return n + ((was - n) / (2 * .pi)).rounded() * 2 * .pi }
+extension MagnifyGesture: Felt {
+    func feel() -> Feel<Value> { let least = minimumScaleDelta; return pair(apart, { abs($0 / $1 - 1) >= least }) { p, now, first, speed, c in Value(time: p.time, magnification: now / first, velocity: speed / first, startAnchor: p.anchor(c), startLocation: p.place(c, .local)) } }
+}
+extension MagnificationGesture: Felt { func feel() -> Feel<CGFloat> { let least = minimumScaleDelta; return pair(apart, { abs($0 / $1 - 1) >= least }) { _, now, first, _, _ in now / first } } }
+extension RotateGesture: Felt {
+    func feel() -> Feel<Value> { let least = CGFloat(minimumAngleDelta.radians); return pair(angle, { abs($0 - $1) >= least }) { p, now, first, speed, c in Value(time: p.time, rotation: .radians(now - first), velocity: .radians(speed), startAnchor: p.anchor(c), startLocation: p.place(c, .local)) } }
+}
+extension RotationGesture: Felt { func feel() -> Feel<Angle> { let least = CGFloat(minimumAngleDelta.radians); return pair(angle, { abs($0 - $1) >= least }) { _, now, first, _, _ in .radians(now - first) } } }
 extension Heard: Felt {
     func feel() -> Feel<Value> {
         let inner = own.felt(), name = name, call = call
-        return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, end: { inner.stop() }) { p in
+        return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, pairs: inner.pairs, end: { inner.stop() }) { p in
             let f = inner.follow(p)
             if name == "onChanged", case .changed(let v) = f { (call as! (G.Value) -> Void)(v) }
             if name == "onChanged", case .ended(let v) = f, v is Bool == false, G.Value.self != Void.self, p.phase == .down { (call as! (G.Value) -> Void)(v) }
@@ -104,13 +138,13 @@ extension Heard: Felt {
     }
 }
 extension MappedGesture: Felt {
-    func feel() -> Feel<Value> { let inner = own.felt(), map = map; return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, end: { inner.stop() }) { p in switch inner.follow(p) { case .waiting: .waiting; case .failed: .failed; case .changed(let v): .changed(map(v)); case .ended(let v): .ended(map(v)) } } }
+    func feel() -> Feel<Value> { let inner = own.felt(), map = map; return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, pairs: inner.pairs, end: { inner.stop() }) { p in switch inner.follow(p) { case .waiting: .waiting; case .failed: .failed; case .changed(let v): .changed(map(v)); case .ended(let v): .ended(map(v)) } } }
 }
 extension GestureStateGesture: Felt {
     func feel() -> Feel<Value> {
         let inner = own.felt(), cell = state.own, usual = state.first, change = change
         func back() { cell.value = usual }
-        return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, end: { inner.stop(); back() }) { p in
+        return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, pairs: inner.pairs, end: { inner.stop(); back() }) { p in
             let f = inner.follow(p)
             switch f {
             case .changed(let v): var now = cell.quiet, t = Transaction(); change(v, &now, &t); cell.value = now
@@ -125,7 +159,7 @@ extension SimultaneousGesture: Felt {
     func feel() -> Feel<Value> {
         let a = first.felt(), b = second.felt()
         var x: A.Value?, y: B.Value?, doneA = false, doneB = false, any = false, sure = false
-        return Following(wants: { [a.wants, b.wants].compactMap { $0 }.min() }, sure: { sure || any }, drags: { a.drags($0) || b.drags($0) }, end: { a.stop(); b.stop() }) { p in
+        return Following(wants: { [a.wants, b.wants].compactMap { $0 }.min() }, sure: { sure || any }, drags: { a.drags($0) || b.drags($0) }, pairs: a.pairs || b.pairs, end: { a.stop(); b.stop() }) { p in
             var told = false
             if !doneA { switch a.follow(p) { case .waiting: break; case .failed: doneA = true; case .changed(let v): x = v; told = true; sure = sure || a.sure; case .ended(let v): x = v; told = true; doneA = true; any = true } }
             if !doneB { switch b.follow(p) { case .waiting: break; case .failed: doneB = true; case .changed(let v): y = v; told = true; sure = sure || b.sure; case .ended(let v): y = v; told = true; doneB = true; any = true } }
@@ -138,7 +172,7 @@ extension SequenceGesture: Felt {
     func feel() -> Feel<Value> {
         let a = first.felt(), b = second.felt()
         var x: A.Value?
-        return Following(wants: { x == nil ? a.wants : b.wants }, sure: { x != nil || a.sure }, drags: { x == nil ? a.drags($0) : b.drags($0) }, end: { a.stop(); b.stop() }) { p in
+        return Following(wants: { x == nil ? a.wants : b.wants }, sure: { x != nil || a.sure }, drags: { x == nil ? a.drags($0) : b.drags($0) }, pairs: a.pairs || b.pairs, end: { a.stop(); b.stop() }) { p in
             guard let x else {
                 switch a.follow(p) {
                 case .waiting: return .waiting
@@ -155,7 +189,7 @@ extension ExclusiveGesture: Felt {
     func feel() -> Feel<Value> {
         let a = first.felt(), b = second.felt()
         var gone = false, chosen = false, kept: Feeling<B.Value>?
-        return Following(wants: { gone ? b.wants : a.wants ?? b.wants }, sure: { gone ? b.sure : a.sure }, drags: { a.drags($0) || b.drags($0) }, end: { a.stop(); b.stop() }) { p in
+        return Following(wants: { gone ? b.wants : a.wants ?? b.wants }, sure: { gone ? b.sure : a.sure }, drags: { a.drags($0) || b.drags($0) }, pairs: a.pairs || b.pairs, end: { a.stop(); b.stop() }) { p in
             if !gone {
                 switch a.follow(p) { case .changed(let v): chosen = true; return .changed(.first(v)); case .ended(let v): return .ended(.first(v)); case .failed: gone = true; if chosen { return .failed }; case .waiting: break }
             }
@@ -245,7 +279,7 @@ extension Box {
 @MainActor private final class Rival {
     let box: Box, alone: Bool, press: (any Pressed)?
     /// One of the buttons that a row of a list is: those of one row hear a finger together.
-    var row = false
+    var row = false, pairs = false
     var feel: ((Point) -> State), stop: () -> Void, wants: () -> TimeInterval?, drags: (CGFloat) -> Bool = { _ in false }
     enum State { case waiting, on, done, failed }
     var state = State.waiting
@@ -253,7 +287,7 @@ extension Box {
         let f = g.felt()
         (box, self.alone, press) = (b, alone, nil)
         feel = { switch f.follow($0) { case .waiting: .waiting; case .changed: f.sure ? .on : .waiting; case .ended: .done; case .failed: .failed } }
-        (stop, wants, drags) = ({ f.stop() }, { f.wants }, { f.drags($0) })
+        (stop, wants, drags, pairs) = ({ f.stop() }, { f.wants }, { f.drags($0) }, f.pairs)
     }
     init(press p: any Pressed, _ b: Box, row: Bool = false) {
         (box, alone, press, self.row) = (b, true, p, row)
@@ -276,11 +310,23 @@ extension Box {
 @MainActor final class Touching {
     private var rivals: [Rival], start: CGPoint, began = Date(), last: CGPoint, lastTime = Date(), speed = CGSize.zero, timer: Timer?, lifted = false
     private weak var host: Host?
+    /// The second finger on a gesture that is made by two.
+    private var two: (at: CGPoint, start: CGPoint)?
     var over: Bool { rivals.isEmpty }
+    /// Another finger landed in what waits for a second one.
+    func joins(_ p: CGPoint, _ box: Box) -> Bool {
+        guard two == nil, rivals.contains(where: { r in r.pairs && sequence(first: box, next: \.over).contains { $0 === r.box } }) else { return false }
+        two = (p, p)
+        return true
+    }
+    /// What the second finger of another is has no gesture for two of its own.
+    func isSecond() { for r in rivals where r.pairs { r.stop(); r.state = .failed }; rivals.removeAll { $0.state == .failed } }
+    /// The second finger moved, or left.
+    func second(_ p: CGPoint?) { two = p.flatMap { at in two.map { (at, $0.start) } } }
     /// Somebody here drags with it, and wants it for himself.
     func drags(_ far: CGFloat) -> Bool { rivals.contains { $0.alone && ($0.state == .waiting || $0.state == .on) && $0.drags(far) } }
     /// `row`: of a list, that the finger is on.
-    init(_ box: Box, _ p: CGPoint, _ h: Host, row: RowBox? = nil) {
+    init(_ box: Box, _ p: CGPoint, _ h: Host, row: RowBox? = nil, _ now: Date = Date()) {
         (start, last, host) = (p, p, h)
         var high: [Rival] = [], usual: [Rival] = []
         // One button has a finger: the innermost. One that is off has it too, and does nothing: the button that holds it isn't pressed.
@@ -331,21 +377,22 @@ extension Box {
             }
         }
         rivals = high + usual
-        go(.down, p)
+        go(.down, p, now)
     }
     func shares(_ other: Touching) {
         for a in rivals where a.press != nil { for b in other.rivals where b.press != nil && b.box.node === a.box.node { for r in [a, b] { r.stop(); r.state = .failed } } }
         rivals.removeAll { $0.state == .failed }; other.rivals.removeAll { $0.state == .failed }
     }
-    func go(_ phase: Point.Phase, _ p: CGPoint) {
+    var at: CGPoint { last }
+    func go(_ phase: Point.Phase, _ p: CGPoint, _ now: Date = Date()) {
         timer?.invalidate(); timer = nil
-        let now = Date(), dt = now.timeIntervalSince(lastTime)
+        let dt = now.timeIntervalSince(lastTime)
         if phase == .moved, dt > 0.0005 { speed = CGSize(width: (p.x - last.x) / dt, height: (p.y - last.y) / dt) }
         if phase == .down { start = p; began = now; lifted = false }
         if phase == .up { lifted = true }
         (last, lastTime) = (p, now)
         for r in rivals where r.state == .waiting || r.state == .on {
-            r.state = r.feel(Point(phase: phase, at: p, start: start, time: now, began: began, speed: speed, box: r.box))
+            r.state = r.feel(Point(phase: phase, at: p, start: start, time: now, began: began, speed: speed, box: r.box, two: two))
             if r.state == .failed { r.stop(); continue }
             // Who comes first has it, once it is sure; the ones that go along with any stay.
             if r.alone, r.state == .on || r.state == .done { for other in rivals where other !== r && other.alone && !(r.row && other.row) && (other.state == .waiting || other.state == .on) { other.stop(); other.state = .failed } }
@@ -387,23 +434,42 @@ extension Host {
         return true
     }
     func drags(_ far: CGFloat) -> Bool { fingers.values.contains { $0.drags(far) } }
-    func finger(_ f: UITouch, _ v: UIView, _ top: Box) {
-        let p = f.location(in: v)
+    /// When this computer started, which a finger's time counts from.
+    private static let birth = Date(timeIntervalSinceNow: -ProcessInfo.processInfo.systemUptime)
+    /// Fingers that do the same at the same moment.
+    func finger(_ all: Set<UITouch>, _ v: UIView, _ top: Box) {
+        let all = all.sorted { $0._order < $1._order }
+        func when(_ f: UITouch) -> Date { Self.birth.addingTimeInterval(f.timestamp) }
+        var gone: [Touching] = []
+        // What two of them make is told once, when both are where they are now.
+        if all.first?.phase == .moved {
+            for f in all { seconds[ObjectIdentifier(f)]?.second(f.location(in: v)) }
+            for f in all { if let t = fingers[ObjectIdentifier(f)] { gone.append(t); t.go(.moved, f.location(in: v), when(f)) } }
+            for f in all { if let t = seconds[ObjectIdentifier(f)], !gone.contains(where: { $0 === t }) { t.go(.moved, t.at, when(f)) } }
+            return
+        }
+        for f in all { finger(f, v, top, when(f)) }
+    }
+    private func finger(_ f: UITouch, _ v: UIView, _ top: Box, _ now: Date) {
+        let p = f.location(in: v), id = ObjectIdentifier(f)
         switch f.phase {
         case .began:
             held.removeAll { $0.over }
             // The second tap of two goes on with those that wait for it.
-            if let waiting = held.last, f.tapCount > 1 { waiting.go(.down, p); fingers[ObjectIdentifier(f)] = waiting; return }
+            if let waiting = held.last, f.tapCount > 1 { waiting.go(.down, p, now); fingers[id] = waiting; return }
             let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && (!$0.buttons.isEmpty || $0.menu != nil) }
             guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? row else { return }
-            let t = Touching(b, p, self, row: row)
+            let with = fingers.values.first { $0.joins(p, b) }
+            let t = Touching(b, p, self, row: row, now)
+            if let with { seconds[id] = with; t.isSecond() }
             // Two fingers on one button press nobody.
             for other in fingers.values { t.shares(other) }
-            fingers[ObjectIdentifier(f)] = t
-        case .moved, .stationary: fingers[ObjectIdentifier(f)]?.go(.moved, p)
+            fingers[id] = t
         case .ended, .cancelled:
-            guard let t = fingers.removeValue(forKey: ObjectIdentifier(f)) else { return }
-            t.go(f.phase == .ended ? .up : .cancelled, p)
+            if let first = seconds.removeValue(forKey: id) { first.second(nil); if !first.over { first.go(.moved, first.at, now) } }
+            guard let t = fingers.removeValue(forKey: id) else { return }
+            t.go(f.phase == .ended ? .up : .cancelled, p, now)
+            for (k, other) in seconds where other === t { seconds[k] = nil }
             if !t.over { held.append(t) }
         default: break
         }

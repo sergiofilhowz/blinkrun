@@ -212,15 +212,18 @@ extension UIScrollViewDelegate {
     private var told: [Told] = [], actions: [(UIAction, Event)] = []
     open var isEnabled = true, isSelected = false, isHighlighted = false, contentVerticalAlignment = ContentVerticalAlignment.center, contentHorizontalAlignment = ContentHorizontalAlignment.center
     open var state: State { var s: State = []; if !isEnabled { s.insert(.disabled) }; if isSelected { s.insert(.selected) }; if isHighlighted { s.insert(.highlighted) }; return s }
-    open var isTracking: Bool { false }
-    open var isTouchInside: Bool { false }
+    /// The finger that it follows, and whether that is on it: seventy points around count too.
+    private weak var finger: UITouch?
+    open var isTracking: Bool { finger != nil }
+    public private(set) var isTouchInside = false
     open func addTarget(_ target: Any?, action: Selector, for events: Event) { told.append(Told(target as AnyObject?, action, events)) }
     open func removeTarget(_ target: Any?, action: Selector?, for events: Event) { told.removeAll { (target == nil || $0.target === target as AnyObject?) && (action == nil || $0.action == action) && !$0.events.isDisjoint(with: events) } }
     open func addAction(_ a: UIAction, for events: Event) { actions.append((a, events)) }
     open func removeAction(_ a: UIAction, for events: Event) { actions.removeAll { $0.0 === a } }
     open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event as Any) } }
-    open func sendActions(for events: Event) {
-        for one in told where !one.events.isDisjoint(with: events) { sendAction(one.action, to: one.target, for: nil) }
+    open func sendActions(for events: Event) { tell(events, nil) }
+    func tell(_ events: Event, _ event: UIEvent?) {
+        for one in told where !one.events.isDisjoint(with: events) { sendAction(one.action, to: one.target, for: event) }
         for (action, on) in actions where !on.isDisjoint(with: events) { action.from = self; action.handler(action) }
     }
     open var allTargets: Set<AnyHashable> { Set(told.compactMap { $0.target as? AnyHashable }) }
@@ -230,21 +233,42 @@ extension UIScrollViewDelegate {
     open func cancelTracking(with event: UIEvent?) {}
 
     // MARK: A finger on it
-    open override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { guard isEnabled, let t = touches.first else { return }; isHighlighted = true; if beginTracking(t, with: event) { sendActions(for: .touchDown) } }
-    open override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { guard isEnabled, let t = touches.first else { return }; let inside = near(t); isHighlighted = inside; if continueTracking(t, with: event) { sendActions(for: inside ? .touchDragInside : .touchDragOutside) } }
-    open override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard isEnabled, let t = touches.first else { return }
-        isHighlighted = false
-        endTracking(t, with: event)
-        if near(t) { tapped() } else { sendActions(for: .touchUpOutside) }
+    open override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard isEnabled, finger == nil, let t = touches.first else { return }
+        (finger, isTouchInside) = (t, true)
+        guard beginTracking(t, with: event) else { (finger, isTouchInside) = (nil, false); return }
+        isHighlighted = true
+        tell(t.tapCount > 1 ? [.touchDown, .touchDownRepeat] : .touchDown, event)
     }
-    open override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { isHighlighted = false; cancelTracking(with: event); sendActions(for: .touchCancel) }
+    open override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard isEnabled, let t = finger, touches.contains(t) else { return }
+        let was = isTouchInside, inside = near(t)
+        (isTouchInside, isHighlighted) = (inside, inside)
+        guard continueTracking(t, with: event) else { (finger, isTouchInside, isHighlighted) = (nil, false, false); return }
+        if was != inside { tell(inside ? .touchDragEnter : .touchDragExit, event) }
+        tell(inside ? .touchDragInside : .touchDragOutside, event)
+    }
+    open override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard isEnabled, let t = finger, touches.contains(t) else { return }
+        isTouchInside = near(t)
+        endTracking(t, with: event)
+        let inside = isTouchInside
+        (finger, isTouchInside, isHighlighted) = (nil, false, false)
+        if inside { tapped(event) } else { tell(.touchUpOutside, event) }
+    }
+    open override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let t = finger, touches.contains(t) else { return }
+        (finger, isTouchInside, isHighlighted) = (nil, false, false)
+        cancelTracking(with: event)
+        tell(.touchCancel, event)
+    }
     private func near(_ t: UITouch) -> Bool { bounds.insetBy(dx: -70, dy: -70).contains(t.location(in: self)) }
-    private func tapped() {
-        if let s = self as? UISwitch { s.setOn(!s.isOn, animated: true); sendActions(for: .valueChanged) }
+    private func tapped(_ event: UIEvent? = nil) {
+        if let s = self as? UISwitch { s.setOn(!s.isOn, animated: true); tell(.valueChanged, event) }
         if let f = self as? UITextField { _ = f.becomeFirstResponder() }
         if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b) }
-        sendActions(for: .touchUpInside); sendActions(for: .primaryActionTriggered)
+        tell(.touchUpInside, event)
+        if !(self is UISlider) { tell(.primaryActionTriggered, event) }
     }
     open override func accessibilityActivate() -> Bool { guard isEnabled else { return false }; tapped(); return true }
     public func performPrimaryAction() { tapped() }

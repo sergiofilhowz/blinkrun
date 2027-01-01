@@ -12,14 +12,28 @@ import CoreGraphics
 extension UIWindow {
     func deliver(_ event: UIEvent) {
         if let keys = event as? UIPressesEvent { return press(keys) }
-        for touch in event.allTouches ?? [] {
-            switch touch.phase {
-            case .began: land(touch, event)
-            case .moved, .stationary: holds.first { $0.touch === touch }.map { move($0, event) }
-            case .ended, .cancelled: holds.first { $0.touch === touch }.map { lift($0, event, cancelled: touch.phase == .cancelled) }
-            default: break
-            }
+        // Fingers that do the same at the same moment are told of together.
+        let all = (event.allTouches ?? []).sorted { $0.order < $1.order }
+        func those(_ p: UITouch.Phase) -> [Hold] { holds.filter { h in h.touch.phase == p && all.contains { $0 === h.touch } } }
+        let new = all.filter { $0.phase == .began }.compactMap { land($0, event) }
+        if !new.isEmpty { down(new, event) }
+        let moved = those(.moved), up = those(.ended), off = those(.cancelled)
+        if !moved.isEmpty { move(moved, event) }
+        if !up.isEmpty { lift(up, event, cancelled: false) }
+        if !off.isEmpty { lift(off, event, cancelled: true) }
+    }
+    /// The recognizers of these fingers, each with those that are its own.
+    private func each(_ h: [Hold], _ f: (UIGestureRecognizer, [Hold]) -> Void) {
+        var done: [UIGestureRecognizer] = []
+        for g in h.flatMap(\.recognizers) where !done.contains(where: { $0 === g }) {
+            done.append(g)
+            f(g, h.filter { $0.recognizers.contains { $0 === g } })
         }
+    }
+    /// The views of those that nobody took, each with its fingers. One that isn't for several has the first only.
+    private func views(_ h: [Hold], _ f: (UIView, Set<UITouch>) -> Void) {
+        var done: [UIView] = []
+        for v in h.filter({ !$0.taken }).map(\.view) where !done.contains(where: { $0 === v }) { done.append(v); f(v, Set(h.filter { !$0.taken && $0.view === v }.map(\.touch))) }
     }
     private var holds: [Hold] { get { ownHolds as! [Hold] } set { ownHolds = newValue } }
     /// A key goes to a command that has it, then to who has the keyboard and to those around; what nobody takes is written.
@@ -80,9 +94,10 @@ extension UIWindow {
         default: if !k.characters.isEmpty, !held.contains(.control) { input.insertText(k.characters) }
         }
     }
-    private func land(_ touch: UITouch, _ event: UIEvent) {
+    /// Who has a finger that lands. What moves by itself and stops for it has it already.
+    private func land(_ touch: UITouch, _ event: UIEvent) -> Hold? {
         let p = touch.location(in: self)
-        guard let view = hitTest(p, with: event) else { return }
+        guard let view = hitTest(p, with: event) else { return nil }
         touch.on = view
         var all: [UIGestureRecognizer] = []
         for v in sequence(first: view, next: \.superview) {
@@ -99,51 +114,73 @@ extension UIWindow {
             holds.append(hold)
             if g.fingers.isEmpty { g.begin() }
             g.fingers.append(touch)
-            g.follow(.began, touch, from: p, at: p, speed: .zero, held: 0)
+            g.lands([touch], p)
             g.last = p
             g.state = .began
             moving.taken()
-            return
+            return nil
         }
         let hold = Hold(touch, view, all, p)
+        hold.taken = !view.isMultipleTouchEnabled && holds.contains { $0.view === view }
         holds.append(hold)
-        for g in all { if g.fingers.isEmpty { g.begin() }; g.fingers.append(touch); g.touchesBegan([touch], with: event); g.follow(.began, touch, from: p, at: p, speed: .zero, held: 0) }
-        decide(hold, event)
-        if !hold.taken { view.touchesBegan([touch], with: event) }
+        return hold
     }
-    private func move(_ h: Hold, _ event: UIEvent) {
-        let p = h.touch.location(in: self), t = h.touch.timestamp, dt = max(0.001, t - h.lastTime), speed = CGPoint(x: (p.x - h.last.x) / dt, y: (p.y - h.last.y) / dt)
-        (h.last, h.lastTime) = (p, t)
-        for g in h.recognizers where g.state != .failed { g.touchesMoved([h.touch], with: event); g.follow(.moved, h.touch, from: h.start, at: p, speed: speed, held: t - h.began) }
-        decide(h, event)
-        if !h.taken { h.view.touchesMoved([h.touch], with: event) }
-    }
-    private func lift(_ h: Hold, _ event: UIEvent, cancelled: Bool) {
-        let p = h.touch.location(in: self), t = h.touch.timestamp
-        for g in h.recognizers where g.state != .failed {
-            cancelled ? g.touchesCancelled([h.touch], with: event) : g.touchesEnded([h.touch], with: event)
-            g.follow(cancelled ? .cancelled : .ended, h.touch, from: h.start, at: p, speed: .zero, held: t - h.began)
+    private func down(_ new: [Hold], _ event: UIEvent) {
+        show(new, event) { g, h in
+            if g.fingers.isEmpty { g.begin() }
+            g.fingers += h.map(\.touch)
+            g.touchesBegan(Set(h.map(\.touch)), with: event)
+            g.together(.began, h.map(\.touch))
+            for one in h { g.follow(.began, one.touch, from: one.start, at: one.last, held: 0) }
         }
-        decide(h, event)
-        if !h.taken { cancelled ? h.view.touchesCancelled([h.touch], with: event) : h.view.touchesEnded([h.touch], with: event) }
-        holds.removeAll { $0 === h }
-        for g in h.recognizers { g.fingers.removeAll { $0 === h.touch }; if g.fingers.isEmpty { g.over() } }
+        views(new) { $0.touchesBegan($1, with: event) }
     }
-    /// One that knows what this is stops the others, unless a delegate lets them go on together.
-    private func decide(_ h: Hold, _ event: UIEvent) {
-        guard let first = h.recognizers.first(where: { [.began, .changed, .ended].contains($0.state) }) else { return }
+    private func move(_ moved: [Hold], _ event: UIEvent) {
+        for h in moved { (h.last, h.lastTime) = (h.touch.location(in: self), h.touch.timestamp) }
+        show(moved, event) { g, h in
+            guard g.state != .failed else { return }
+            g.touchesMoved(Set(h.map(\.touch)), with: event)
+            g.together(.moved, h.map(\.touch))
+            for one in h { g.follow(.moved, one.touch, from: one.start, at: one.last, held: one.lastTime - one.began) }
+        }
+        views(moved) { $0.touchesMoved($1, with: event) }
+    }
+    private func lift(_ up: [Hold], _ event: UIEvent, cancelled: Bool) {
+        show(up, event) { g, h in
+            guard g.state != .failed else { return }
+            let all = Set(h.map(\.touch))
+            cancelled ? g.touchesCancelled(all, with: event) : g.touchesEnded(all, with: event)
+            g.together(cancelled ? .cancelled : .ended, h.map(\.touch))
+            for one in h { g.follow(cancelled ? .cancelled : .ended, one.touch, from: one.start, at: one.touch.location(in: self), held: one.touch.timestamp - one.began) }
+        }
+        views(up) { cancelled ? $0.touchesCancelled($1, with: event) : $0.touchesEnded($1, with: event) }
+        holds.removeAll { h in up.contains { $0 === h } }
+        each(up) { g, h in g.fingers.removeAll { t in h.contains { $0.touch === t } }; if g.fingers.isEmpty { g.over() } }
+    }
+    /// All recognizers see the fingers, then those that know tell it, and then the views lose what these have taken.
+    private func show(_ all: [Hold], _ event: UIEvent, _ f: (UIGestureRecognizer, [Hold]) -> Void) {
+        var lost: [Hold] = []
+        UIGestureRecognizer.together { each(all, f); lost = all.filter { decide($0) } }
+        lose(lost, event)
+    }
+    private func lose(_ lost: [Hold], _ event: UIEvent) {
+        let steps = lost.map(\.touch.step)
+        // The fingers go on for the recognizer, and are over for the view.
+        var done: [UIView] = []
+        for h in lost { h.touch.step = .cancelled }
+        for v in lost.map(\.view) where !done.contains(where: { $0 === v }) { done.append(v); v.touchesCancelled(Set(lost.filter { $0.view === v }.map(\.touch)), with: event) }
+        for (h, step) in zip(lost, steps) { h.touch.step = step }
+    }
+    /// One that knows what this is stops the others, unless a delegate lets them go on together. Whether the view loses its finger.
+    private func decide(_ h: Hold) -> Bool {
+        guard let first = h.recognizers.first(where: { [.began, .changed, .ended].contains($0.state) }) else { return false }
         for other in h.recognizers where other !== first && other.state != .failed {
             let both = first.delegate?.gestureRecognizer(first, shouldRecognizeSimultaneouslyWith: other) == true || other.delegate?.gestureRecognizer(other, shouldRecognizeSimultaneouslyWith: first) == true
             if !both, first.canPrevent(other), other.canBePrevented(by: first), !(other.state == .ended) { other.state = other.state == .possible ? .failed : .cancelled }
         }
-        guard first.cancelsTouchesInView, !h.taken else { return }
+        guard first.cancelsTouchesInView, !h.taken else { return false }
         h.taken = true
-        guard h.touch.phase != .began else { return }
-        // The finger goes on for the recognizer, and is over for the view.
-        let step = h.touch.step
-        h.touch.step = .cancelled
-        h.view.touchesCancelled([h.touch], with: event)
-        h.touch.step = step
+        return h.touch.phase != .began
     }
 }
 
@@ -152,15 +189,24 @@ extension UIGestureRecognizer {
     /// Whether it may be this, by its delegate and by those that must fail before it.
     func may() -> Bool { view?.gestureRecognizerShouldBegin(self) != false && delegate?.gestureRecognizerShouldBegin(self) != false && mustFail.allSatisfy { $0.state == .failed || !$0.isEnabled || $0.fingers.isEmpty } }
     func begin() { if state != .possible { state = .possible } }
+    func begin(_ s: State) { state = may() ? s : .failed }
     func over() { reset(); if state != .possible { state = .possible } }
+    /// What those of the system make of all their fingers, which they follow as one.
+    func together(_ step: Step, _ these: [UITouch]) {
+        guard let t = these.first?.timestamp else { return }
+        switch self {
+        case let pan as UIPanGestureRecognizer: pan.together(step, these, t)
+        case let two as TwoFingers: two.together(step, these, t)
+        default: break
+        }
+    }
     /// What the recognizers of the system make of a finger. One of an app's own has its `touchesBegan` and the like.
-    func follow(_ step: Step, _ touch: UITouch, from start: CGPoint, at p: CGPoint, speed: CGPoint, held: TimeInterval) {
+    func follow(_ step: Step, _ touch: UITouch, from start: CGPoint, at p: CGPoint, held: TimeInterval) {
         let far = hypot(p.x - start.x, p.y - start.y)
-        func begin(_ s: State) { state = may() ? s : .failed }
         switch self {
         case let tap as UITapGestureRecognizer:
-            if step == .moved, far > 10 || step == .cancelled { state = .failed }
-            if step == .ended, state == .possible { if fingers.count >= tap.numberOfTouchesRequired, touch.tapCount >= tap.numberOfTapsRequired { begin(.ended) } else { state = .failed } }
+            if step == .moved, far > 10 || step == .cancelled || step == .began, fingers.count > tap.numberOfTouchesRequired { state = .failed }
+            if step == .ended, state == .possible { if fingers.count == tap.numberOfTouchesRequired, touch.tapCount >= tap.numberOfTapsRequired { begin(.ended) } else { state = .failed } }
         case let long as UILongPressGestureRecognizer:
             switch step {
             case .began where long.minimumPressDuration <= 0: begin(.began)
@@ -168,31 +214,6 @@ extension UIGestureRecognizer {
             case .moved: if state == .possible, far > long.allowableMovement { state = .failed } else if state == .possible, held >= long.minimumPressDuration { begin(.began) } else if [.began, .changed].contains(state) { state = .changed }
             case .ended: later?.invalidate(); if state == .possible, held >= long.minimumPressDuration { begin(.began) }; state = [.began, .changed].contains(state) ? .ended : .failed
             case .cancelled: later?.invalidate(); state = [.began, .changed].contains(state) ? .cancelled : .failed
-            }
-        case let pan as UIPanGestureRecognizer:
-            if step == .moved { pan.sees(p, touch.timestamp) } else if step == .began { pan.starts(p, touch.timestamp) }
-            let scroll = (view as? UIScrollView).flatMap { $0.panGestureRecognizer === pan ? $0 : nil }
-            switch step {
-            case .began: pan.moved = .zero; pan.last = p
-            case .moved:
-                if state == .possible, scroll?.isInSheet == true, pan.isLate(far, touch.timestamp) { pan.last = p; return }
-                if state == .possible, far >= 10 {
-                    let d = CGPoint(x: p.x - start.x, y: p.y - start.y)
-                    if let scroll, !scroll.follows(d) { state = .failed; return }
-                    // What scrolls leaves out the ten points that it takes to know.
-                    let part = scroll == nil ? 1 : 1 - 10 / far
-                    pan.moved = scroll?.isInSheet == true ? CGPoint(x: p.x - pan.last.x, y: p.y - pan.last.y) : CGPoint(x: d.x * part, y: d.y * part)
-                    pan.last = p
-                    begin(.began)
-                    if state == .began, let scroll { scroll.taken(); scroll.dragged(by: scroll.own(pan.moved)) }
-                } else if [.began, .changed].contains(state) {
-                    let d = CGPoint(x: p.x - pan.last.x, y: p.y - pan.last.y)
-                    pan.last = p; pan.moved = CGPoint(x: pan.moved.x + d.x, y: pan.moved.y + d.y)
-                    state = .changed
-                    if let scroll { scroll.dragged(by: scroll.own(d)) }
-                }
-            case .ended, .cancelled:
-                if [.began, .changed].contains(state) { state = step == .ended ? .ended : .cancelled; if let scroll { scroll.released(held > 0.03 ? scroll.own(pan.left()) : .zero) } } else { state = .failed }
             }
         case let swipe as UISwipeGestureRecognizer:
             if step == .moved, state == .possible, far > 50 {
@@ -206,13 +227,29 @@ extension UIGestureRecognizer {
 }
 extension UIWindow {
     /// A recognizer knew by the time alone, with no finger moving.
-    func took(_ g: UIGestureRecognizer) { for h in holds where h.recognizers.contains(where: { $0 === g }) { let e = UIEvent(); decide(h, e) } }
+    func took(_ g: UIGestureRecognizer) { lose(holds.filter { $0.recognizers.contains { $0 === g } && decide($0) }, UIEvent()) }
 }
-/// Fingers for a test: an event with one of them.
+/// Fingers for a test: an event with one of them, or with several that do the same at once.
 @_spi(Fingers) public final class Finger: UITouch {
+    private static var count = 0, all: [Finger] = []
     private weak var glass: UIWindow?
-    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { glass = window; super.init(); (now, before, self.taps) = (p, p, taps) }
-    private func send(_ p: Phase, _ at: TimeInterval?) { step = p; time = at ?? ProcessInfo.processInfo.systemUptime; let e = UIEvent(); e.touches = [self]; glass?.sendEvent(e) }
+    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { glass = window; super.init(); Self.count += 1; (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    private func send(_ p: Phase, _ at: TimeInterval?) { Self.send([self], p, at) }
+    private static func send(_ these: [Finger], _ p: Phase, _ at: TimeInterval?) {
+        if p == .began { all += these }
+        for f in these { f.step = p; f.time = at ?? ProcessInfo.processInfo.systemUptime }
+        for w in these.reduce(into: [UIWindow]()) { l, f in if let g = f.glass, !l.contains(where: { $0 === g }) { l.append(g) } } {
+            let e = UIEvent(), here = all.filter { $0.glass === w }
+            // The others that are on the glass are in it too, and rest.
+            for f in here where !these.contains(where: { $0 === f }) { f.step = .stationary }
+            e.touches = Set(here)
+            w.sendEvent(e)
+        }
+        if p == .ended || p == .cancelled { all.removeAll { f in these.contains { $0 === f } } }
+    }
+    public static func down(_ f: [Finger], at t: TimeInterval? = nil) { send(f, .began, t) }
+    public static func move(_ f: [(Finger, CGPoint)], at t: TimeInterval? = nil) { for (one, p) in f { one.before = one.now; one.now = p }; send(f.map(\.0), .moved, t) }
+    public static func up(_ f: [Finger], at t: TimeInterval? = nil) { send(f, .ended, t) }
     /// When it was, if that isn't now.
     public func down(at t: TimeInterval? = nil) { send(.began, t) }
     public func move(to p: CGPoint, at t: TimeInterval? = nil) { before = now; now = p; send(.moved, t) }

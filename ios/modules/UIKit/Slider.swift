@@ -1,0 +1,170 @@
+@_spi(Modules) import QuartzCore
+import CoreGraphics
+
+// The thumb of a slider: a finger has to be on it, it starts after ten points, and goes on a little when the finger leaves it.
+// The numbers are of Apple's simulator (iOS 27.2), from what a slider said in each picture.
+
+/// What a finger makes of a thumb on a track that is `width` long. `part` is where the thumb is, of 1.
+@_spi(Modules) @MainActor public final class Thumb {
+    public private(set) var part: CGFloat = 0
+    /// Somewhere else, and still going: somebody has it, or it goes by itself.
+    public var told: (CGFloat) -> Void = { _ in }, rests: () -> Void = {}
+    private var width: CGFloat = 1, start: CGFloat = 0, from: CGFloat = 0, at: CGFloat = 0, time: TimeInterval = 0, last: CGFloat = 0, before: CGFloat = 0, slides: Timer?
+    public private(set) var goes = false
+    public init() {}
+    /// How far from its middle a finger has it.
+    public static let reach = CGSize(width: 22, height: 22)
+    /// Where the middle of it is on the track.
+    public static func middle(_ part: CGFloat, _ width: CGFloat) -> CGFloat { 18.5 + (width - 37) * max(0, min(1, part)) }
+    public static func isOn(_ p: CGPoint, _ part: CGFloat, _ r: CGRect) -> Bool { abs(p.x - r.minX - middle(part, r.width)) <= reach.width && abs(p.y - r.midY) <= reach.height }
+
+    public func down(_ x: CGFloat, _ t: TimeInterval, part: CGFloat, width: CGFloat) {
+        stops()
+        (self.part, self.width, start, from, at, time, last, before, goes) = (part, max(1, width), part, x, x, t, 0, 0, false)
+    }
+    public func move(_ x: CGFloat, _ t: TimeInterval) {
+        guard t - time > 0.004 else { at = x; return }
+        (before, last, at, time) = (last, (x - at) / (t - time), x, t)
+        let far = x - from
+        if !goes, abs(far) < 10 { return }
+        if !goes { from += far < 0 ? -10 : 10; goes = true }
+        go(start + (x - from) / width)
+    }
+    private func go(_ p: CGFloat) {
+        let p = max(0, min(1, p))
+        if p != part { part = p; told(p) }
+    }
+    /// It goes on by what its last steps were worth; the very last counts only where the finger has rested since.
+    public func up(_ t: TimeInterval) {
+        guard goes else { return rests() }
+        let rested = t - time > 0.004, left = rested ? 0.08 * before + 0.024 * last : 0.08 * before
+        guard abs(left) > 0.25 else { return rests() }
+        let began = CACurrentMediaTime(), from = part, width = width
+        let one = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] one in
+            MainActor.assumeIsolated {
+                guard let self, self.slides === one else { return one.invalidate() }
+                let rest = left * CGFloat(exp(-10.8 * (CACurrentMediaTime() - began))), ends = abs(rest) < 0.25
+                self.go(from + (left - (ends ? 0 : rest)) / width)
+                if ends || self.part == 0 && left < 0 || self.part == 1 && left > 0 { self.stops(); self.rests() }
+            }
+        }
+        slides = one
+        RunLoop.main.add(one, forMode: .common)
+    }
+    public func stops() { slides?.invalidate(); slides = nil }
+    public var isSliding: Bool { slides != nil }
+}
+
+@MainActor @preconcurrency open class UISlider: UIControl {
+    @_foreign public nonisolated enum Style: Int, Sendable { case `default`, thumbless }
+    private let thumb = Thumb()
+    /// Where it is on its way to a value that it goes to slowly.
+    private var shown: CGFloat?, moves: Timer?
+    public override init(frame: CGRect) { super.init(frame: frame); starts() }
+    public required init?(coder: NSCoder) { super.init(coder: coder); starts() }
+    private func starts() {
+        thumb.told = { [weak self] p in
+            guard let self else { return }
+            self.now = self.minimumValue + Float(p) * self.long
+            self.changes()
+            if self.isContinuous { self.tell(.valueChanged, nil) }
+        }
+        thumb.rests = { [weak self] in if let self, !self.isContinuous { self.tell(.valueChanged, nil) } }
+    }
+    /// Pictures of an app's own are views, which go with it.
+    private func changes() { setNeedsDisplay(); if !thumbs.isEmpty || !lows.isEmpty || !highs.isEmpty { setNeedsLayout() } }
+    private var now: Float = 0, long: Float { maximumValue - minimumValue }
+    private var part: CGFloat { long > 0 ? CGFloat((now - minimumValue) / long) : 0 }
+    open var value: Float { get { now } set { setValue(newValue, animated: false) } }
+    open var minimumValue: Float = 0 { didSet { if maximumValue < minimumValue { maximumValue = minimumValue }; held() } }
+    open var maximumValue: Float = 1 { didSet { if minimumValue > maximumValue { minimumValue = maximumValue }; held() } }
+    private func held() { now = max(minimumValue, min(maximumValue, now)); changes() }
+    open var isContinuous = true, sliderStyle = Style.default { didSet { changes() } }
+    open var minimumTrackTintColor: UIColor? { didSet { changes() } }
+    open var maximumTrackTintColor: UIColor? { didSet { changes() } }
+    open var thumbTintColor: UIColor? { didSet { changes() } }
+    open func setValue(_ v: Float, animated: Bool) {
+        let v = max(minimumValue, min(maximumValue, v)), from = shown ?? part
+        thumb.stops(); moves?.invalidate(); (moves, shown) = (nil, nil)
+        guard v != now else { return }
+        now = v
+        changes()
+        guard animated, window != nil, UIView.areAnimationsEnabled else { return }
+        let began = CACurrentMediaTime(), one = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] one in
+            MainActor.assumeIsolated {
+                guard let self, self.moves === one else { return one.invalidate() }
+                let past = (CACurrentMediaTime() - began) / 0.25
+                self.shown = past >= 1 ? nil : from + (self.part - from) * bow(0.42, 0, 0.58, 1, at: past)
+                if past >= 1 { one.invalidate(); self.moves = nil }
+                self.changes()
+            }
+        }
+        (shown, moves) = (from, one)
+        RunLoop.main.add(one, forMode: .common)
+    }
+
+    // MARK: Where its parts are
+
+    private let least = UIImageView(), most = UIImageView()
+    open var minimumValueImage: UIImage? { didSet { beside(least, minimumValueImage) } }
+    open var maximumValueImage: UIImage? { didSet { beside(most, maximumValueImage) } }
+    private func beside(_ v: UIImageView, _ i: UIImage?) { v.image = i; i == nil ? v.removeFromSuperview() : addSubview(v); setNeedsLayout(); changes() }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 31) }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: 31) }
+    open func minimumValueImageRect(forBounds b: CGRect) -> CGRect { minimumValueImage.map { CGRect(x: b.minX, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height) } ?? .zero }
+    open func maximumValueImageRect(forBounds b: CGRect) -> CGRect { maximumValueImage.map { CGRect(x: b.maxX - $0.size.width, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height) } ?? .zero }
+    open func trackRect(forBounds b: CGRect) -> CGRect {
+        let left = minimumValueImage == nil ? b.minX : minimumValueImageRect(forBounds: b).maxX + 10, right = maximumValueImage == nil ? b.maxX : maximumValueImageRect(forBounds: b).minX - 10
+        return CGRect(x: left, y: b.midY - 3, width: max(0, right - left), height: 6)
+    }
+    open func thumbRect(forBounds b: CGRect, trackRect r: CGRect, value v: Float) -> CGRect {
+        let size = currentThumbImage?.size ?? CGSize(width: 37, height: 24), p = long > 0 ? CGFloat((v - minimumValue) / long) : 0
+        return CGRect(x: r.minX + (r.width - size.width) * p, y: r.midY - size.height / 2, width: size.width, height: size.height)
+    }
+    open override func layoutSubviews() { super.layoutSubviews(); least.frame = minimumValueImageRect(forBounds: bounds); most.frame = maximumValueImageRect(forBounds: bounds); place(trackRect(forBounds: bounds)) }
+
+    // MARK: Pictures of an app's own
+
+    private var thumbs: [UInt: UIImage] = [:], lows: [UInt: UIImage] = [:], highs: [UInt: UIImage] = [:]
+    open func setThumbImage(_ i: UIImage?, for s: State) { thumbs[s.rawValue] = i; setNeedsLayout(); setNeedsDisplay() }
+    open func setMinimumTrackImage(_ i: UIImage?, for s: State) { lows[s.rawValue] = i; setNeedsLayout(); setNeedsDisplay() }
+    open func setMaximumTrackImage(_ i: UIImage?, for s: State) { highs[s.rawValue] = i; setNeedsLayout(); setNeedsDisplay() }
+    open func thumbImage(for s: State) -> UIImage? { thumbs[s.rawValue] ?? thumbs[0] }
+    open func minimumTrackImage(for s: State) -> UIImage? { lows[s.rawValue] ?? lows[0] }
+    open func maximumTrackImage(for s: State) -> UIImage? { highs[s.rawValue] ?? highs[0] }
+    open var currentThumbImage: UIImage? { thumbImage(for: state) }
+    open var currentMinimumTrackImage: UIImage? { minimumTrackImage(for: state) }
+    open var currentMaximumTrackImage: UIImage? { maximumTrackImage(for: state) }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let track = trackRect(forBounds: bounds), turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func ink(_ c: UIColor?) -> CGColor? { c?.resolvedColor(with: traitCollection).cgColor }
+        if turned { list.save(); list.mirror(in: track) }
+        Looks.slider(into: list, in: CGRect(x: track.minX, y: track.midY - 15.5, width: track.width, height: 31), part: shown ?? part, enabled: isEnabled, tint: ink(minimumTrackTintColor) ?? ink(tintColor)!, rest: ink(maximumTrackTintColor), thumb: currentThumbImage != nil || sliderStyle == .thumbless ? nil : ink(thumbTintColor) ?? .white, traitCollection)
+        if turned { list.restore() }
+    }
+    /// An app's own pictures of the track are as high as they are, and that of the left ends under the thumb's middle.
+    private let low = UIImageView(), high = UIImageView(), knob = UIImageView()
+    private func place(_ track: CGRect) {
+        let at = thumbRect(forBounds: bounds, trackRect: track, value: minimumValue + Float(shown ?? part) * long)
+        func put(_ v: UIImageView, _ i: UIImage?, _ r: (UIImage) -> CGRect) { v.image = i; guard let i else { return v.removeFromSuperview() }; v.frame = r(i); if v.superview == nil { addSubview(v) } }
+        put(high, currentMaximumTrackImage) { CGRect(x: at.midX, y: track.midY - $0.size.height / 2, width: track.maxX - at.midX, height: $0.size.height) }
+        put(low, currentMinimumTrackImage) { CGRect(x: track.minX, y: track.midY - $0.size.height / 2, width: at.midX - track.minX, height: $0.size.height) }
+        put(knob, currentThumbImage) { _ in at }
+    }
+
+    // MARK: A finger
+
+    open override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        let r = thumbRect(forBounds: bounds, trackRect: trackRect(forBounds: bounds), value: now), p = touch.location(in: self), more = CGSize(width: Thumb.reach.width - 18.5, height: Thumb.reach.height - 12)
+        guard r.insetBy(dx: -more.width, dy: -more.height).contains(p) else { return false }
+        thumb.down(side(p.x), touch.timestamp, part: part, width: trackRect(forBounds: bounds).width)
+        return true
+    }
+    private func side(_ x: CGFloat) -> CGFloat { effectiveUserInterfaceLayoutDirection == .rightToLeft ? -x : x }
+    open override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { thumb.move(side(touch.location(in: self).x), touch.timestamp); return true }
+    open override func endTracking(_ touch: UITouch?, with event: UIEvent?) { if let touch { thumb.up(touch.timestamp) } }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "\(Int((part * 100).rounded()))%", .adjustable) }
+    open override func accessibilityIncrement() { by(0.1) }
+    open override func accessibilityDecrement() { by(-0.1) }
+    private func by(_ p: Float) { setValue(now + p * long, animated: true); tell(.valueChanged, nil) }
+}

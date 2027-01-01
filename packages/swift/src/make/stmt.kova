@@ -27,6 +27,7 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
     let n: lang::Node = m.w.node(node)
     m.node = node
     m.c->place(node)
+    m->may_turn()
     match n.kind {
         lang::Nk.Var => m->local_vars(node, n)
         lang::Nk.Return => m->return_from(n)
@@ -589,9 +590,10 @@ fn (m: mut Maker)->guard(n: lang::Node) {
 
 // ---- loops ----
 
-// Where a function or a turn of a loop begins, another stack of the program may go on in the middle
-// of this one, as another thread would: nothing of the library is half done there, and no object is
-// between two that keep it. Within the library that is so only where it says it is.
+// Where a function, a statement or a turn of a loop begins, another stack of the program may go on
+// in the middle of this one, as another thread would: nothing of the library is half done there,
+// and no object is between two that keep it. Within the library that is so only where it says it
+// is.
 pub fn (m: mut Maker)->may_turn() {
     let decl: u32 = m.frames[m.at].decl
     if decl == 0 || m.c.ended() {

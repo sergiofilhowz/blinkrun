@@ -135,18 +135,19 @@ import CoreGraphics
         }
     }
     /// 31 points high; the part of the track up to the thumb has the tint.
-    public static func slider(into list: DisplayList, in r: CGRect, part: CGFloat, enabled: Bool, tint: CGColor, _ t: UITraitCollection) {
+    public static func slider(into list: DisplayList, in r: CGRect, part: CGFloat, enabled: Bool, tint: CGColor, rest: CGColor? = nil, thumb ink: CGColor? = .white, _ t: UITraitCollection) {
         dimmed(list, enabled) {
             let part = max(0, min(1, part)), track = CGRect(x: r.minX, y: r.midY - 3, width: r.width, height: 6), x = (r.width - 37) * part
             list.save()
             list.clip(capsule(track))
-            list.fill(.rect(track), .color(CGColor(gray: t.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.1)))
+            list.fill(.rect(track), .color(rest ?? CGColor(gray: t.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.1)))
             // It ends under the middle of the thumb, but at both ends it is all or nothing.
             if part > 0 { list.fill(capsule(CGRect(x: track.minX, y: track.minY, width: part == 1 ? r.width : x + 18.5, height: 6)), .color(tint)) }
             list.restore()
+            guard let ink else { return }
             let thumb = capsule(CGRect(x: r.minX + x.rounded(), y: r.minY + 4, width: 37, height: 24))
             list.shadow(thumb, CGSize(width: 0, height: 1), sigma: 5, CGColor(gray: 0, alpha: 0.14))
-            list.fill(thumb, .color(.white))
+            list.fill(thumb, .color(ink))
         }
     }
     /// The ground of a field with a rounded border.

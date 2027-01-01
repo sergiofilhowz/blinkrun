@@ -103,6 +103,7 @@ final class AskedPiece: UIAccessibilityElement {
         case let f as UITextField: return f.isSecureTextEntry ? .secureTextField : .textField
         case let a as UITextView: return a.isField ? .textField : .textView
         case is UISwitch: return .switch
+        case is UISlider: return .slider
         case is UIActivityIndicatorView: return .activityIndicator
         case is UIDatePicker: return .datePicker
         case is UIPickerView: return .picker
