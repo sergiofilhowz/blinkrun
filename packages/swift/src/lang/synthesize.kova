@@ -273,6 +273,7 @@ fn (w: Program).wrapped_statics(decl: u32, part: u32) List<u32> {
             }
         }
     }
+    return out
 }
 
 // `_x` of a variable that `@Observable` watches: where its value is, read and set without telling.
