@@ -92,7 +92,6 @@ open class URLResponse: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable
     /// A name that a file can have.
     fileprivate static func safe(_ s: String, _ slash: String) -> String { String(s.replacingOccurrences(of: "/", with: slash).replacingOccurrences(of: ":", with: slash).replacingOccurrences(of: "\0", with: "").replacingOccurrences(of: "\\", with: "").drop { $0 == "." }) }
     fileprivate static func name(_ url: URL?, _ type: String?) -> String {
-        if type == nil { return "Unknown" }
         // What has no path, as `data:`, has no name.
         let flat = url.map { $0.host() == nil && !$0.absoluteString.contains(":/") && $0.scheme != nil } ?? true, last = flat ? "" : url!.lastPathComponent, n = safe(last == "/" ? (url?.absoluteString.hasSuffix("//") ?? true ? "" : url?.host() ?? "") : last, "-")
         let known = ends((type ?? "").lowercased()), name = n.isEmpty ? "Unknown" : n
@@ -104,11 +103,13 @@ open class URLResponse: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable
 open class HTTPURLResponse: URLResponse, @unchecked Sendable {
     public let statusCode: Int
     let fields: [(String, String)], version: String?
+    /// It is a server's, not one that an app made
+    private let isHeard: Bool
     /// As it came: a name that comes again has its values one after the other.
     init(_ url: URL, _ code: Int, _ version: String, _ came: [(String, String)]) {
         var all: [(String, String)] = []
         for (k, v) in came { let k = HeaderName.plain(k), l = k.lowercased(); if let i = all.firstIndex(where: { $0.0.lowercased() == l }) { all[i].1 += ", " + v } else { all.append((k, v)) } }
-        (statusCode, self.version, fields) = (code, version, all)
+        (statusCode, self.version, fields, isHeard) = (code, version, all, true)
         super.init(url: url, mimeType: nil, expectedContentLength: -1, textEncodingName: nil)
         let type = value(forHTTPHeaderField: "Content-Type")
         mimeType = type.map { $0.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -121,7 +122,7 @@ open class HTTPURLResponse: URLResponse, @unchecked Sendable {
         return nil
     }
     public init?(url: URL, statusCode: Int, httpVersion: String?, headerFields: [String: String]?) {
-        self.statusCode = statusCode; version = httpVersion
+        self.statusCode = statusCode; version = httpVersion; isHeard = false
         var fields: [(String, String)] = []
         for (k, v) in (headerFields ?? [:]).sorted(by: { $0.key < $1.key }) { let k = HeaderName.plain(k); fields.removeAll { $0.0.lowercased() == k.lowercased() }; fields.append((k, v)) }
         self.fields = fields
@@ -130,12 +131,14 @@ open class HTTPURLResponse: URLResponse, @unchecked Sendable {
         super.init(url: url, mimeType: type.map { $0.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased() }, expectedContentLength: has("content-length").map { NSString(holding: $0).integerValue }.map { $0 < 0 ? -1 : $0 } ?? -1, textEncodingName: type.flatMap(HTTPURLResponse.charset))
         if type == nil { mimeType = nil }
     }
-    public required init?(coder c: NSCoder) { statusCode = c.decodeInteger(forKey: "NS.statusCode"); version = nil; fields = ((c.decodeObject(forKey: "NS.allHeaderFields") as? [String: String]) ?? [:]).map { ($0.key, $0.value) }; super.init(coder: c) }
+    public required init?(coder c: NSCoder) { statusCode = c.decodeInteger(forKey: "NS.statusCode"); version = nil; isHeard = false; fields = ((c.decodeObject(forKey: "NS.allHeaderFields") as? [String: String]) ?? [:]).map { ($0.key, $0.value) }; super.init(coder: c) }
     open override func encode(with c: NSCoder) { super.encode(with: c); c.encode(statusCode, forKey: "NS.statusCode"); c.encode(Dictionary(fields, uniquingKeysWith: { $1 }), forKey: "NS.allHeaderFields") }
     open var allHeaderFields: [AnyHashable: Any] { Dictionary(fields.map { (AnyHashable($0.0), $0.1 as Any) }) { $1 } }
     open func value(forHTTPHeaderField f: String) -> String? { let l = f.lowercased(); return fields.first { $0.0.lowercased() == l }?.1 }
     open override func isEqual(_ o: Any?) -> Bool { (o as AnyObject?) === self }
     open override var suggestedFilename: String? {
+        // Nobody may guess at what a server says not to.
+        if isHeard, mimeType == nil { return "Unknown" }
         if let all = value(forHTTPHeaderField: "Content-Disposition") {
             // `filename*=UTF-8''name` says how it is written.
             if let s = HTTPURLResponse.part(all, "filename*") { let p = s.split(separator: "'", maxSplits: 2, omittingEmptySubsequences: false); if p.count == 3, let n = String(p[2]).removingPercentEncoding, !n.isEmpty { return URLResponse.safe(n, "_") } }
