@@ -279,8 +279,9 @@ final class Ground: UIView {
     /// Where a view stands now: its middle is over its place, moved by what it says.
     func places(_ v: MKAnnotationView) {
         guard isPlaced, v.superview != nil, v.dragState != .dragging, let a = v.annotation else { return }
-        let p = sight.point(MKMapPoint(a.coordinate)), k = window?.screen.scale ?? 3, x = ((p.x + v.centerOffset.x) * k).rounded() / k, y = ((p.y + v.centerOffset.y) * k).rounded() / k
-        v.center = CGPoint(x: x, y: y)
+        let p = sight.point(MKMapPoint(a.coordinate)), k = window?.screen.scale ?? 3, half = CGSize(width: v.bounds.width / 2, height: v.bounds.height / 2)
+        // Its corner is where a pixel is.
+        v.center = CGPoint(x: ((p.x + v.centerOffset.x - half.width) * k).rounded() / k + half.width, y: ((p.y + v.centerOffset.y - half.height) * k).rounded() / k + half.height)
         // What is nearer to who looks is in front of what is farther away.
         v.layer.zPosition = CGFloat((v.isSelected ? v.selectedZPriority : v.zPriority).rawValue) + max(0, min(1, p.y / max(1, bounds.height))) * 0.9
     }
@@ -393,7 +394,7 @@ final class Ground: UIView {
         frees(); shown = nil
         go(animated) { s in
             // One place alone is seen from as near as it may be; several have room around them for what stands there.
-            if r.width == 0, r.height == 0 { s.center = r.origin; s.distance = 1000 } else { s.show(r, edges: UIEdgeInsets(top: 60, left: 40, bottom: 40, right: 40)) }
+            if r.width == 0, r.height == 0 { s.center = r.origin; s.distance = 1000 } else { s.show(r, edges: UIEdgeInsets(top: 80, left: 30, bottom: 30, right: 30)) }
         }
     }
 
@@ -594,14 +595,33 @@ final class Ground: UIView {
 
     // MARK: What is told of it
 
+    /// What is seen, as a test reads it. No value of Apple's is longer than 512 letters, and what comes after them isn't known.
+    private var said: String {
+        func six(_ d: Double) -> String { let n = (d * 1e6).rounded() / 1e6; return n == n.rounded() && abs(n) < 1e15 ? "\(Int(n))" : "\(n)" }
+        func place(_ c: CLLocationCoordinate2D) -> String { "{\"lat\":\(six(c.latitude)),\"lon\":\(six(c.longitude))}" }
+        func at(_ x: CGFloat, _ y: CGFloat) -> String { place(sight.mapPoint(CGPoint(x: x, y: y)).coordinate) }
+        let far = Int(camera.centerCoordinateDistance), wide = 268_435_456 * sight.scale * Double(window?.screen.scale ?? 3), m = visibleMapRect, a = MKMapPoint(x: m.minX, y: m.maxY).coordinate, b = MKMapPoint(x: m.maxX, y: m.minY).coordinate, r = region.span
+        let box = "{\"east\":\(six(a.longitude + r.longitudeDelta)),\"latSpan\":\(six(r.latitudeDelta)),\"lonSpan\":\(six(r.longitudeDelta)),\"north\":\(six(b.latitude)),\"south\":\(six(a.latitude)),\"west\":\(six(a.longitude))}"
+        return String(("{\"camera\":{\"altitude\":\(Int(camera.altitude)),\"distance\":\(far),\"pitch\":\(Int(sight.pitch)),\"yaw\":\(Int(sight.heading)),\"zoom\":\(Int(log2(wide / 256)))},\"center\":\(place(centerCoordinate)),"
+            + "\"corners\":[\(at(0, bounds.height)),\(at(bounds.width, bounds.height)),\(at(bounds.width, 0)),\(at(0, 0))],\"emphasis\":\"Explore\",\"fullRegion\":\(box),\"labels\":true,\"overlay\":\"None\",\"region\":\(box)}").prefix(512))
+    }
     @_spi(Modules) override open var part: AskedPart? {
-        var p = AskedPart(Kind.map, views.values.filter { !$0.crowded }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) } + [callout, compass, ruler, legal].compactMap { $0 })
-        p.byPlace = true
-        return p
+        let here = convert(bounds, to: nil), marks = views.values.filter { !$0.crowded }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        // Who stands on it is there twice: of itself, and in what holds them all.
+        let whole = MapPiece(self, AskedPart(.map, [], frame: here)), all = MapPiece(self, AskedPart(.other, marks, byPlace: true, frame: here))
+        (whole.accessibilityValue, all.accessibilityIdentifier) = (said, "AnnotationContainer")
+        return AskedPart(.other, marks + [MapPiece(self, AskedPart(.other, [whole, all], frame: here))] + [callout, compass, ruler, legal].compactMap { $0 })
     }
 }
 @_foreign public struct MKMapFeatureOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let pointsOfInterest = Self(rawValue: 1), territories = Self(rawValue: 2), physicalFeatures = Self(rawValue: 4) }
 @MainActor protocol MapFollower: AnyObject { func mapMoved() }
+
+/// A part of a map that only a test finds.
+final class MapPiece: UIAccessibilityElement {
+    private let own: AskedPart
+    @_spi(Modules) override var part: AskedPart? { own }
+    init(_ of: UIView, _ p: AskedPart) { own = p; super.init(accessibilityContainer: of) }
+}
 
 /// From one sight to another, or on as a finger threw it.
 @MainActor final class Flight {

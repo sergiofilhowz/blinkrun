@@ -19,8 +19,9 @@ public let MKMapViewDefaultAnnotationViewReuseIdentifier = "MKMapViewDefaultAnno
 @MainActor @preconcurrency open class MKAnnotationView: UIView {
     @_foreign public enum DragState: UInt, Sendable { case none, starting, dragging, canceling, ending }
     @_foreign public enum CollisionMode: Int, Sendable { case rectangle, circle, none }
-    public init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) { (self.annotation, self.reuseIdentifier) = (annotation, reuseIdentifier); super.init(frame: .zero); isOpaque = false }
+    public init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) { (self.annotation, self.reuseIdentifier) = (annotation, reuseIdentifier); super.init(frame: .zero); isOpaque = false; isAccessibilityElement = true }
     public required init?(coder: NSCoder) { reuseIdentifier = nil; super.init(coder: coder) }
+    override open var accessibilityLabel: String? { get { super.accessibilityLabel ?? [annotation?.title ?? nil, annotation?.subtitle ?? nil].compactMap { $0 }.joined(separator: ", ") } set { super.accessibilityLabel = newValue } }
     public let reuseIdentifier: String?
     open var annotation: (any MKAnnotation)?
     private let picture = UIImageView()
@@ -119,7 +120,6 @@ public let MKMapViewDefaultAnnotationViewReuseIdentifier = "MKMapViewDefaultAnno
     /// As SwiftUI says it: any style, with what is around the map
     var ink: (any ShapeStyle)?, env = EnvironmentValues()
     override var crown: CGPoint { isSelected ? CGPoint(x: frame.midX + calloutOffset.x, y: frame.maxY - Balloon.lift - Balloon.grown.height + calloutOffset.y) : super.crown }
-    override open var accessibilityLabel: String? { get { super.accessibilityLabel ?? [annotation?.title ?? nil, annotation?.subtitle ?? nil].compactMap { $0 }.joined(separator: ", ") } set { super.accessibilityLabel = newValue } }
 }
 /// Where the place is that a large marker stands above.
 private final class Spot: UIView {

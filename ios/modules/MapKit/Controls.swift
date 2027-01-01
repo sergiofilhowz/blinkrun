@@ -10,6 +10,7 @@ final class LegalLabel: UILabel {
         attributedText = NSAttributedString(string: "Legal", attributes: [.font: UIFont.systemFont(ofSize: 9, weight: .medium), .foregroundColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.5) : UIColor(white: 0, alpha: 0.5) }, .underlineStyle: NSUnderlineStyle.single.rawValue])
         (isAccessibilityElement, accessibilityTraits) = (true, .link)
     }
+    @_spi(Modules) override var part: AskedPart? { AskedPart(.link) }
     required init?(coder: NSCoder) { super.init(coder: coder) }
 }
 @MainActor @preconcurrency open class MKCompassButton: UIView, MapFollower {

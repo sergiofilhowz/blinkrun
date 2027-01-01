@@ -143,7 +143,7 @@ public final class MKDistanceFormatter: Formatter, @unchecked Sendable {
             let f = NumberFormatter()
             (f.locale, f.numberStyle, f.maximumFractionDigits) = (locale, .decimal, digits)
             let n = f.string(from: v as NSNumber) ?? "\(v)", full = [UnitLength.meters: "meter", .kilometers: "kilometer", .miles: "mile", .yards: "yard", .feet: "foot"][u]!
-            return n + " " + (unitStyle == .full ? n == "1" ? full : full == "foot" ? "feet" : full + "s" : u.symbol)
+            return n + " " + (unitStyle != .abbreviated ? n == "1" ? full : full == "foot" ? "feet" : full + "s" : u.symbol)
         }
         func step(_ v: Double) -> Double { let s: Double = v < 50 ? 5 : v < 200 ? 10 : 50; return max(s, (v / s).rounded() * s) }
         if isMetric { return d < 950 ? said(step(d), .meters, 0) : said(d / 1000, .kilometers, d < 9950 ? 1 : 0) }
