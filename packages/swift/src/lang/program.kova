@@ -280,6 +280,18 @@ pub const FACT_BUILT: u32 = 8
 // A key path that is used as a function
 pub const FACT_FUNCTION: u32 = 4
 
+// What is called here may throw, and it has to be waited for.
+const FACT_THROWS: u32 = 16
+
+const FACT_WAITS: u32 = 32
+
+// It is worked out only when who it is given to asks for it, and may throw and wait then.
+const FACT_LATER: u32 = 64
+
+const FACT_LATER_THROWS: u32 = 128
+
+const FACT_LATER_WAITS: u32 = 256
+
 // What a node names.
 pub struct Pick {
     pub decl: u32,
@@ -416,6 +428,10 @@ pub struct Program {
     // The `self` of what is checked, and how many problems there were before
     entry_self: u32,
     told: usize,
+    // The `get` or the like whose body is looked at, or 0
+    entry_accessor: u32,
+    // What the calls throw that don't throw an `any Error`
+    errors: Map<u32, u32>,
     // Whether all is checked that there is, and not only what runs
     whole: bool,
     self_changes: bool,
@@ -536,6 +552,8 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         switches: List<u32>.new(),
         entry_self: 0,
         told: 0,
+        entry_accessor: 0,
+        errors: Map<u32, u32>.new(),
         whole: false,
         self_changes: false,
         names_change: false,
