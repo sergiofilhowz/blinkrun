@@ -992,7 +992,7 @@ pub fn (w: mut Program)->check_vars(node: u32, asked: bool, observable: bool) {
             "Query",
             "TaskLocal" => w->refuse_several(said, names)
             // These only look at what they stand beside.
-            "Attribute", "Guide", "Previewable", "Relationship", "Transient" => {}
+            "Attribute", "Guide", "NSManaged", "Previewable", "Relationship", "Transient" => {}
             _ => {
                 if w.wraps(x) {
                     for _ in names {

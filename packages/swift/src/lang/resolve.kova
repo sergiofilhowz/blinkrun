@@ -1365,6 +1365,9 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
     if decl == 0 || w.decl(decl).kind == Dk.Associated || w.decl(decl).kind == Dk.Generic {
         return T_VOID
     }
+    if w.whole {
+        w->check_access(decl, node, at.ctx)
+    }
     return w->apply_name(node, decl, base, n.b, at)
 }
 

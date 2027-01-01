@@ -6804,11 +6804,14 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
             ways->push(one)
         }
     }
-    let of: Nk = w.node(info.node).kind
-    let in_list: bool = of == Nk.ArrayLiteral || of == Nk.DictionaryLiteral
-    if info.kind == V_PLAIN && b.upper == 0 && b.below > 1 && in_list && !w->is_of_set(v) {
-        // `[1, "a"]`: what has nothing in common is in an `any`.
+    if info.kind == V_PLAIN && b.upper == 0 && b.below > 1 && w.has_list() && !w->is_of_set(v) {
+        // `[1, "a"]`, `Array([1, "a"])`, `["a": 1, "b": text ?? 2]`: what has nothing in common is
+        // in an `any`.
         ways->push(T_ANY)
+    }
+    if info.kind == V_PLAIN && b.below > 1 && b.lower != T_VOID && w->beside_nothing(v) {
+        // `both({ count() }, { log() })` of a `T` each: what the other one gives is let go of.
+        ways->push(T_VOID)
     }
     let is_any: bool = b.lower == T_ANY || b.upper == T_ANY
     var found = false
@@ -6872,6 +6875,22 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
         }
     }
     return found
+}
+
+// Whether one of the closures that say what a type is gives nothing.
+fn (w: mut Program)->beside_nothing(v: u32) bool {
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if !c.done && c.kind == Ck.Convert && c.c == OF_A_BODY && w->head(c.a) == T_VOID {
+            if w->head(c.b) == v {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether a number is among literals of these kinds.

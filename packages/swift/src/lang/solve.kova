@@ -970,7 +970,11 @@ fn (w: mut Program)->run(con: u32) bool {
             if c.kind == Ck.Convert && c.c == OF_A_CAST && w->stands_for_held(a, b) {
                 return true
             }
-            if c.kind == Ck.Convert && c.c == OF_A_BODY && w->is_empty(a) {
+            if c.kind == Ck.Convert && c.c == OF_A_BODY && (b == T_VOID || w->is_empty(a)) {
+                if b == T_VOID {
+                    // It turned out to be for nothing: what it gives is let go of.
+                    w->cost(SC_FUNCTION)
+                }
                 return true
             }
             return w->fail_between(c.node, c.a, c.b)
@@ -1168,7 +1172,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 w->cost(SC_FUNCTION)
                 return w->unify(b, T_VOID)
             }
-            if w->must_wait(a, b, Ck.Convert) {
+            if w.types.kind(b) == Kd.Var || w->must_wait(a, b, Ck.Convert) {
                 w->add(Program.plain(Ck.Convert, a, b, OF_A_BODY, 0, c.node))
                 return true
             }
