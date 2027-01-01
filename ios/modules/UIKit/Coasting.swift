@@ -214,7 +214,7 @@ extension UIScrollView {
     }
     func place() {
         guard isSeen else { return }
-        let v = view, b = v.bounds, (beside, under) = v.barRoom, e = v.ends, k = max(1, v.traitCollection.displayScale), dark = v.indicatorStyle == .white || v.indicatorStyle == .default && v.traitCollection.userInterfaceStyle == .dark
+        let v = view, b = v.bounds, (beside, under) = v.barRoom(), e = v.ends, k = max(1, v.traitCollection.displayScale), dark = v.indicatorStyle == .white || v.indicatorStyle == .default && v.traitCollection.userInterfaceStyle == .dark
         func bar(_ from: CGFloat, _ to: CGFloat, _ at: CGFloat, _ ends: ClosedRange<CGFloat>, _ room: CGFloat) -> (CGFloat, CGFloat) {
             let track = to - from, all = ends.upperBound - ends.lowerBound + room, free = ends.upperBound - ends.lowerBound
             var long = min(track, max(36, track * room / max(1, all)))
@@ -245,20 +245,25 @@ extension UIScrollView {
     ///
     /// What the phone keeps free by itself is no room for them, but they stay out of the round corners of the screen, or of the sheet that
     /// they are in, and from under the camera. A large title goes with what scrolls, and tools at the bottom float over it: nor is that room.
-    var barRoom: (beside: UIEdgeInsets, under: UIEdgeInsets) {
+    /// But what begins or ends outside of the screen keeps clear of all that the phone keeps free, and so does the bar beside rows on a phone
+    /// that lies, until they have been scrolled.
+    /// `part` is the part of the screen that counts, where that isn't all of it.
+    @_spi(Modules) public final func barRoom(_ part: CGRect? = nil) -> (beside: UIEdgeInsets, under: UIEdgeInsets) {
         let i = roomOfBars, own = verticalScrollIndicatorInsets, across = horizontalScrollIndicatorInsets
         let sheet = sequence(first: self as UIView, next: \.superview).lazy.compactMap { $0 as? Panel }.first { $0.corners[0] > 0 }
         guard let box = sheet ?? window else { return (i, i) }
-        let r = convert(bounds, to: box), whole = box.bounds, high: CGFloat = sheet?.corners[0] ?? 62, low: CGFloat = (sheet?.corners[2]).flatMap { $0 > 0 ? min(54, $0) : nil } ?? 62, safe = sheet?.safe ?? box.safeAreaInsets
+        let r = part.map { box.convert($0, from: nil) } ?? convert(bounds, to: box), whole = box.bounds, high: CGFloat = sheet?.corners[0] ?? 62, low: CGFloat = (sheet?.corners[2]).flatMap { $0 > 0 ? min(54, $0) : nil } ?? 62, safe = sheet?.safe ?? box.safeAreaInsets
         /// How far a round corner reaches into an edge, by how far its ends are from those of the screen.
         func clear(_ corner: CGFloat, _ gap: CGFloat, _ side: CGFloat) -> CGFloat { max(0, corner - max(0, gap, side)) }
-        func past(_ n: CGFloat, _ free: CGFloat) -> CGFloat { n > free + 0.5 ? n : 0 }
-        let over = r.minY - whole.minY, left = r.minX - whole.minX, right = whole.maxX - r.maxX, under = whole.maxY - r.maxY, bottom = isUnderTools ? 0 : past(i.bottom, safe.bottom), side = past(i.right, safe.right) + own.right
+        func past(_ n: CGFloat, _ free: CGFloat) -> CGFloat { n > free + 0.5 || isOut ? n : 0 }
+        let over = r.minY - whole.minY, left = r.minX - whole.minX, right = whole.maxX - r.maxX, under = whole.maxY - r.maxY, isOut = sheet == nil && min(over, left, right, under) < -0.5, lies = isRows || self is UITableView || self is UICollectionView
+        let bottom = isUnderTools ? 0 : max(past(i.bottom, safe.bottom), under < -0.5 && isOut ? safe.bottom : 0), side = part != nil ? 0 : max(past(i.right, safe.right), lies && !hasShownBars && !hasTools && abs(right) < 0.5 ? safe.right : 0) + own.right
         // The camera is in the middle of the upper edge, 126 points wide.
         let bar = r.maxX - side - 18, camera: CGFloat = sheet == nil && whole.height > whole.width && abs(bar - whole.midX) < 78 ? max(0, 50.667 - max(0, over)) : 0
         return (UIEdgeInsets(top: max(past(i.top, safe.top), clear(high, over, right), camera) + own.top, left: 0, bottom: max(bottom, clear(low, under, right)) + own.bottom, right: side),
                 UIEdgeInsets(top: 0, left: max(past(i.left, safe.left), clear(low, left, under)) + across.left, bottom: bottom + across.bottom, right: max(past(i.right, safe.right), clear(low, right, under)) + across.right))
     }
     /// Tools at the bottom float over what scrolls.
+    @_spi(Modules) open var hasTools: Bool { isUnderTools }
     private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController?.toolbar.isHidden == false } }; return false }
 }

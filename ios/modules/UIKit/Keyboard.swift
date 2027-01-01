@@ -482,14 +482,14 @@ final class KeysView: UIView {
         }
         guard !whole.isNull else { return nil }
         if isSecret || isPad || kind == .URL && plane == .letters { beside.append(voice(low, false)) }
-        let top = CGRect(x: 0, y: whole.minY - 7, width: 0, height: 0)
+        let top = lies ? CGRect(x: bounds.midX - 362, y: bounds.height - 180, width: 0, height: 0) : CGRect(x: 0, y: whole.minY - 7, width: 0, height: 0)
         func at(_ k: NSObject) -> CGRect { (k as! AskedPiece).part!.frame! }
         keys.sort { let a = at($0), b = at($1); return abs(a.minY - b.minY) < 8 ? a.minX < b.minX : a.minY < b.minY }
-        if isPad, !lies, kind != .phonePad, kind != .decimalPad, let zero = keys.firstIndex(where: { ($0 as! AskedPiece).accessibilityLabel == "0" }) {
+        if isPad, kind != .phonePad, kind != .decimalPad, let zero = keys.firstIndex(where: { ($0 as! AskedPiece).accessibilityLabel == "0" }) {
             // Nothing is beside the zero, and is a key all the same.
-            let r = convert(at(keys[zero]), from: nil)
-            keys.insert(AskedPiece(self, .key, "", CGRect(x: 4.667, y: r.minY, width: r.minX - 4.667, height: r.height)), at: zero)
-        } else if !isPad, !lies {
+            let r = convert(at(keys[zero]), from: nil), x = lies ? bounds.midX - 212 : 4.667
+            keys.insert(AskedPiece(self, .key, "", CGRect(x: x, y: r.minY, width: r.minX - x, height: r.height)), at: zero)
+        } else if !isPad {
             // The letters of each of the three rows have something without a size at both their ends.
             var out: [NSObject] = []
             for (i, one) in keys.enumerated() {
@@ -512,7 +512,9 @@ final class KeysView: UIView {
             let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: [AskedPiece(self, .scrollView, nil, row), AskedPiece(self, .other, "Typing Predictions", row, in: all)])
             guesses = [AskedPiece(self, .other, nil, name: "SystemInputAssistantView", row, in: [page])]
         }
-        return AskedPart(.other, guesses + [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])] + beside)
+        let board = [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])]
+        // What is in the corners is beside the keys on a phone that lies, and under them on one that stands.
+        return AskedPart(.other, guesses + (lies ? beside + board : board + beside))
     }
     /// Each key is heard and found by its name.
     override var accessibilityElements: [Any]? {
