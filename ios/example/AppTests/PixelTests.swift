@@ -331,7 +331,10 @@ import XCTest
 struct Pixels {
     let bytes: [UInt8], width: Int, height: Int, scale: CGFloat
     @MainActor init(_ i: UIImage) {
-        let g = i.cgImage!
+        // A symbol by itself has only its shape.
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = i.scale
+        let g = (i.isSymbolImage ? UIGraphicsImageRenderer(size: i.size, format: f).image { _ in i.draw(at: .zero) } : i).cgImage!
         (width, height, scale) = (g.width, g.height, i.scale)
         var room = [UInt8](repeating: 0, count: width * height * 4)
         room.withUnsafeMutableBytes { p in

@@ -15,11 +15,7 @@ final class Room {
     }
     private init?(_ p: SCNMaterialProperty) {
         strength = Float(p.intensity)
-        if let c = tint(p.contents) {
-            let r = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 1)).image { g in UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1).setFill(); g.fill(CGRect(x: 0, y: 0, width: 2, height: 1)) }
-            guard let a = Around(r.cgImage) else { return nil }
-            around = a
-        } else { guard let a = Around(p.contents) else { return nil }; around = a }
+        if let c = tint(p.contents) { around = Around(Tone.linear(c)) } else { guard let a = Around(p.contents) else { return nil }; around = a }
         let w = Self.wide, h = Self.tall, n = w * h
         var ways = [V3](repeating: V3(), count: n), light = ways, parts = [Float](repeating: 0, count: n)
         for y in 0..<h { for x in 0..<w {

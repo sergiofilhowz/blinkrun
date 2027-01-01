@@ -59,6 +59,7 @@ extension AttributedString {
         typealias All = AttributeScopes.FoundationAttributes
         guard parts.contains(where: { $0.look[All.InflectionRuleAttribute.self] != nil }) else { return self }
         var out = self, i = parts.count
+        out.given = []
         // From the end, so that what is before keeps its place.
         while i > 0 {
             i -= 1
@@ -67,12 +68,16 @@ extension AttributedString {
             while i > 0, parts[i - 1].look[All.InflectionRuleAttribute.self] == rule { i -= 1 }
             var look = parts[i].look
             if look[All.AgreementConceptAttribute.self] != nil || look[All.ReferentConceptAttribute.self] != nil { unready("words that go with a concept (agreeWithConcept) in an AttributedString") as Void }
-            var isMany = false
-            if case .explicit(let m) = rule { isMany = m.number != nil && m.number != .singular } else if let n = (i...last).lazy.compactMap({ parts[$0].look[All.LocalizedNumericArgumentAttribute.self] }).first {
+            // Without any number nothing changes.
+            var isMany: Bool?
+            if case .explicit(let m) = rule { isMany = m.number.map { $0 != .singular } } else if let n = (i...last).lazy.compactMap({ parts[$0].look[All.LocalizedNumericArgumentAttribute.self] }).first {
                 isMany = switch n { case .int(let n): abs(n) != 1; case .uint(let n): n != 1; case .double(let d): abs(d) != 1 }
             }
+            guard let isMany else { continue }
             let s = words(parts[i].start, z)
-            guard isMany, Grammar.knows(look[All.LanguageIdentifierAttribute.self] ?? language), let new = Grammar.many(s) else { continue }
+            guard Grammar.knows(look[All.LanguageIdentifierAttribute.self] ?? language) else { continue }
+            let from = parts[i].start
+            guard let new = Grammar.bent(s, many: isMany, isGiven: { r in given.contains { $0.overlaps(from + r.lowerBound..<from + r.upperBound) } }) else { continue }
             // All of it looks as its beginning then, and a bold word in it isn't bold any more.
             look[All.InflectionRuleAttribute.self] = nil
             out.replace(parts[i].start..<z, AttributedString(new, attributes: look))
@@ -106,6 +111,7 @@ extension AttributedString {
                 var its = look
                 its[All.LocalizedNumericArgumentAttribute.self] = number(one.held)
                 if numbered { its[All.ReplacementIndexAttribute.self] = one.index + 1 }
+                if case .words = one.held { out.given.append(out.text.utf8.count..<out.text.utf8.count + one.words.utf8.count) }
                 out += AttributedString(one.words, attributes: its)
             }
             out += AttributedString(s, attributes: look)
@@ -170,9 +176,9 @@ enum Grammar {
         if let n = d["agreeWithConcept"] as? Int { c[All.AgreementConceptAttribute.self] = n }
         if let n = d["referentConcept"] as? Int { c[All.ReferentConceptAttribute.self] = n }
     }
-    /// The same for many, or nil if no word of it changes. It is the last word that does, or the last one before "of", "in" and the like:
-    /// "new messages in this folder", but "cup and saucers".
-    static func many(_ s: String) -> String? {
+    /// The same for many or for one, or nil if no word of it changes. It is the last word that does, or the last one before "of", "in" and
+    /// the like: "new messages in this folder", but "cup and saucers". A word that was put into the text stays as it is beside one.
+    static func bent(_ s: String, many: Bool, isGiven: (Range<Int>) -> Bool) -> String? {
         let c = Array(s)
         /// The words, and nil for each number
         var all: [Range<Int>?] = [], i = 0
@@ -189,20 +195,28 @@ enum Grammar {
         }
         func says(_ k: Int, _ set: Set<String>) -> Bool { all[k].map { set.contains(word($0).lowercased()) } ?? false }
         if let cut = all.indices.first(where: { $0 > 0 && all[$0 - 1] != nil && says($0, relations) }) { all.removeSubrange(cut...) }
-        guard let last = all.last, let r = last, !follows(word(r)) else { return nil }
-        let number = all.firstIndex { $0 == nil } ?? 0, new = English.many(word(r))
+        guard let last = all.last, let r = last else { return nil }
+        func with(_ new: String) -> String? { new == word(r) ? nil : String(c[..<r.lowerBound]) + new + String(c[r.upperBound...]) }
+        let low = word(r).lowercased(), number = all.firstIndex { $0 == nil } ?? 0
+        // Words that are bent as verbs, whether that suits or not: "2 item remained", "1 error founds", "2 guest who pay"
+        if low == "remaining" { return with(English.cased("remained", like: word(r))) }
+        if low == "found", !many { return with(word(r) + "s") }
+        if all.indices.dropLast().contains(where: { $0 > 0 && says($0, ["that", "which", "who"]) }) { return many && low.hasSuffix("s") && !low.hasSuffix("ss") ? with(String(word(r).dropLast())) : nil }
+        guard !follows(word(r)) else { return nil }
+        if !many { return isGiven(String(c[..<r.lowerBound]).utf8.count..<String(c[..<r.upperBound]).utf8.count) ? nil : with(English.one(word(r))) }
+        let new = English.many(word(r))
         // "3 person is happy": what is said of them
         if (number..<all.count).contains(where: { says($0, verbs) }), !["this", "that"].contains(word(r).lowercased()) { return nil }
-        return new == word(r) ? nil : String(c[..<r.lowerBound]) + new + String(c[r.upperBound...])
+        return with(new)
     }
     private static let verbs: Set<String> = ["is", "are", "was", "were", "has", "have", "does", "do", "will", "can", "could", "may", "must", "should", "would"]
-    private static let relations: Set<String> = ["of", "in", "on", "at", "to", "for", "from", "by", "with", "without", "per", "about", "under", "over", "than", "like", "that", "which", "who", "until", "since", "before", "after", "between", "into", "near", "as"]
+    private static let relations: Set<String> = ["of", "in", "on", "at", "to", "for", "from", "by", "with", "without", "per", "about", "under", "over", "than", "like", "until", "since", "before", "after", "between", "into", "near", "as"]
     /// What comes after the noun: "3 days ago", "2 items selected".
     private static func follows(_ w: String) -> Bool {
         let w = w.lowercased()
         return after.contains(w) || w.count > 4 && w.hasSuffix("ed") && !w.hasSuffix("eed") && !nouns.contains(w)
     }
-    private static let after: Set<String> = ["ago", "left", "remaining", "away", "later", "earlier", "old", "each", "available", "total", "online", "offline", "pending", "missing", "waiting", "running", "long", "high", "wide", "deep", "tall", "here", "there", "now", "today", "yesterday", "tomorrow", "behind", "ahead", "overdue", "due", "new", "active", "done", "complete", "only", "sent", "found", "free", "ready", "unread"]
+    private static let after: Set<String> = ["ago", "away", "later", "earlier", "old", "each", "available", "total", "online", "offline", "pending", "missing", "waiting", "running", "long", "high", "wide", "deep", "tall", "here", "there", "now", "today", "yesterday", "tomorrow", "behind", "ahead", "overdue", "due", "new", "active", "done", "complete", "only", "sent", "found", "free", "ready", "unread"]
     private static let nouns: Set<String> = ["biped", "moped", "hotbed", "seabed", "flowerbed", "watershed", "bobsled", "hundred"]
 }
 
@@ -212,15 +226,15 @@ enum English {
     private static let odd: [(String, String)] = [
         ("person", "people"), ("child", "children"), ("woman", "women"), ("man", "men"), ("mouse", "mice"), ("louse", "lice"), ("goose", "geese"), ("foot", "feet"), ("tooth", "teeth"), ("ox", "oxen"),
         ("leaf", "leaves"), ("loaf", "loaves"), ("half", "halves"), ("calf", "calves"), ("elf", "elves"), ("shelf", "shelves"), ("self", "selves"), ("thief", "thieves"), ("wolf", "wolves"), ("knife", "knives"), ("wife", "wives"), ("life", "lives"), ("scarf", "scarves"),
-        ("quiz", "quizzes"), ("criterion", "criteria"), ("phenomenon", "phenomena"), ("datum", "data"), ("bacterium", "bacteria"), ("vertex", "vertices"), ("gâteau", "gâteaux"), ("this", "these"), ("that", "those"),
-        ("fungus", "fungi"), ("nucleus", "nuclei"), ("stimulus", "stimuli"), ("alumnus", "alumni"), ("axis", "axes"), ("passerby", "passersby"),
+        ("quiz", "quizzes"), ("criterion", "criteria"), ("phenomenon", "phenomena"), ("datum", "data"), ("bacterium", "bacteria"), ("gâteau", "gâteaux"), ("this", "these"), ("that", "those"),
+        ("hoof", "hooves"), ("dwarf", "dwarves"), ("die", "dice"), ("stimulus", "stimuli"), ("alumnus", "alumni"), ("axis", "axes"), ("passerby", "passersby"),
     ]
     /// Those of `odd` that are so only as a word of their own, as others end alike.
-    private static let alone: Set<String> = ["ox", "elf", "life", "man", "half", "louse", "this", "that"]
+    private static let alone: Set<String> = ["ox", "elf", "life", "man", "half", "louse", "this", "that", "die"]
     private static let usualMen: Set<String> = ["human", "german", "roman", "shaman", "talisman", "ottoman", "caiman", "norman"]
-    private static let still: Set<String> = ["sheep", "fish", "deer", "series", "species", "aircraft", "spacecraft", "hovercraft", "moose", "salmon", "trout", "shrimp", "bison", "swine", "offspring", "jellyfish", "shellfish", "goldfish", "starfish", "swordfish", "news", "yen", "min", "sec", "hr", "kg", "lb", "equipment", "software", "hardware", "furniture", "luggage", "homework", "metadata", "headquarters", "crossroads", "means", "pants", "jeans", "shorts", "scissors", "glasses", "trousers"]
+    private static let still: Set<String> = ["sheep", "fish", "deer", "series", "species", "aircraft", "spacecraft", "hovercraft", "moose", "salmon", "trout", "shrimp", "bison", "swine", "offspring", "jellyfish", "shellfish", "goldfish", "starfish", "swordfish", "news", "yen", "min", "sec", "hr", "kg", "lb", "software", "furniture", "luggage", "homework", "metadata", "headquarters", "crossroads", "means", "pants", "jeans", "shorts", "scissors", "glasses", "trousers", "access", "cash", "buffalo", "subtask", "cal", "kcal", "mph", "bpm"]
     /// An `o` that takes `es`.
-    private static let os: Set<String> = ["hero", "superhero", "potato", "tomato", "echo", "torpedo", "veto", "mosquito", "tornado", "volcano", "embargo", "buffalo", "domino", "cargo"]
+    private static let os: Set<String> = ["hero", "superhero", "potato", "tomato", "echo", "torpedo", "veto", "mosquito", "tornado", "volcano", "embargo", "domino", "cargo"]
     /// A `ch` that is a `k`.
     private static let hard: Set<String> = ["stomach", "monarch", "patriarch", "matriarch", "epoch", "tech", "eunuch", "loch"]
     /// Ends in `s` and is one.
@@ -239,18 +253,42 @@ enum English {
         if ["menus", "gurus", "skis", "taxis", "emus", "bikinis", "kiwis", "emojis"].contains(l) { return true }
         return l.count > 2 && l.hasSuffix("s") && !l.hasSuffix("ss") && !l.hasSuffix("us") && !l.hasSuffix("is") && !ones.contains(l)
     }
-    /// A name that is letters, "TV" or "MB", and one written like "iPhone" stay; "CUP" is a word.
-    private static func isName(_ w: String) -> Bool {
-        let c = Array(w)
-        guard w == w.uppercased() else { return c.dropFirst().contains { $0.isUppercase } }
-        return c.count < 3 || !c.indices.contains { $0 > 0 && isVowel(c[$0].lowercased().first) && !isVowel(c[$0 - 1].lowercased().first) }
-    }
+    /// A name that is letters, "TV" or "JPEG", and one written like "iPhone" stay; "CUP" is a word. Which are words Apple's knows from a
+    /// dictionary, and here it is these.
+    private static func isName(_ w: String) -> Bool { w == w.uppercased() ? w.count < 2 || !loud.contains(w.lowercased()) : w.dropFirst().contains { $0.isUppercase } }
+    private static let loud = Set("""
+        album answer app article badge book box calorie card category chapter child city class client clip color comment country course cup customer date day device dish document dollar door entry error event exercise
+        file folder follower friend game goal group guest habit hour house id idea image ingredient invoice item job key lap leaf lesson level life like line link list location match member message meter mile minute month
+        movie name night note notification number order owner page participant party patient person photo picture piece place player playlist plate point post price product project question rating recipe reminder rep reply
+        request result review room round row score season second seat section serving session set share song star step stop story subscription tab tag task team test ticket time track trip unit update user video view visit
+        visitor vote week win word workout year
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
     static func many(_ word: String) -> String {
         // "sister-in-law" has its noun first, and stays.
+        if word.lowercased() == "to-do" { return word + "s" }
         if ["-in-", "-of-", "-at-", "-to-", "-by-"].contains(where: { word.contains($0) }) { return word }
         let cut = word.lastIndex(of: "-").map { word.index(after: $0) } ?? word.startIndex, w = String(word[cut...]), l = w.lowercased()
         if still.contains(l) || isMany(l) || isName(w) || w.count < 3 && w == l && l != "ox" { return word }
         return word[..<cut] + cased(new(l), like: w)
+    }
+    /// The one of many; any other word stays.
+    static func one(_ word: String) -> String {
+        let cut = word.lastIndex(of: "-").map { word.index(after: $0) } ?? word.startIndex, w = String(word[cut...]), l = w.lowercased()
+        if still.contains(l) || !isMany(l) || w != w.uppercased() && isName(w) { return word }
+        return word[..<cut] + cased(old(l), like: w)
+    }
+    private static func old(_ l: String) -> String {
+        for one in odd where l == one.1 || l.hasSuffix(one.1) && !alone.contains(one.0) && one.1.count > 3 { return l.dropLast(one.1.count) + one.0 }
+        if l.hasSuffix("men") { return l.dropLast(3) + "man" }
+        let less = String(l.dropLast())
+        if l.hasSuffix("ies") { return l.count < 5 || ["movie", "cookie", "calorie", "zombie", "selfie", "rookie", "brownie", "hoodie", "genie", "smoothie", "kiddie", "pixie", "prairie", "lingerie"].contains(less) ? less : l.dropLast(3) + "y" }
+        guard l.hasSuffix("es") else { return less }
+        let stem = String(less.dropLast())
+        // "theses", "analyses"; "buses"; "classes", "boxes", "dishes", "watches", "heroes"
+        if ["lyses", "theses", "crises", "oases", "phases", "gnoses", "thases"].contains(where: { l.hasSuffix($0) }), l != "phases" { return stem + "is" }
+        if ones.contains(stem) || ["ss", "x", "sh", "zz"].contains(where: { stem.hasSuffix($0) }) && !["axe", "cache"].contains(less) || os.contains(stem) { return stem }
+        if stem.hasSuffix("ch") { return ["cache", "ache", "headache", "toothache", "niche", "avalanche", "moustache", "mustache", "creche", "quiche"].contains(less) ? less : stem }
+        return less
     }
     private static func new(_ l: String) -> String {
         if !usualMen.contains(l) {

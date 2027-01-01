@@ -371,11 +371,15 @@ struct TransformReader {
         guard let r = RegexSet.named(n) else { throw Transform.Fault.wrong }
         return not != no ? .not(r) : r
     }
-    /// The characters of a set that is only a list of them
-    static func characters(_ said: String) -> CharacterSet? {
+    /// The letters of a set that only lists them, and the capitals of them.
+    static func letters(_ said: String) -> CharacterSet? {
         var t = TransformReader(Transform.scalars(said), backwards: false), out = CharacterSet()
-        guard case .runs(let at)? = try? t.set().rule else { return nil }
+        guard let (rule, texts) = try? t.set(), case .runs(let one) = rule else { return nil }
+        let at = RegexSet.joined(one.indices.map { one[$0] - UInt32($0 % 2) } + texts.joined().flatMap { [$0, $0] })
         for i in stride(from: 0, to: at.count, by: 2) { if let a = Unicode.Scalar(at[i]), let b = Unicode.Scalar(at[i + 1] - 1) { out.insert(charactersIn: a...b) } }
+        for i in stride(from: 0, to: at.count, by: 2) {
+            for v in at[i]..<at[i + 1] { if let up = Unicode.Scalar(v)?.properties.uppercaseMapping.unicodeScalars, up.count == 1, up.first!.value != v { out.insert(up.first!) } }
+        }
         return out
     }
     mutating func set() throws -> (rule: RegexSet.Rule, texts: [[UInt32]]) {

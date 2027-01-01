@@ -277,7 +277,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     private var relinked = false
     private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
     /// What is over a screen: a large title, or something else that a list begins right after.
-    private struct Head: Equatable { let large: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, closes: Bool, scheme: ColorScheme?, named: Called.Same? }
+    private struct Head: Equatable { let large: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, closes: Bool, scheme: ColorScheme?, isSolid: Bool, named: Called.Same? }
     private var heads: [Head] = []
     private lazy var goesBack = DismissAction { [weak self] in self?.back() }
     private var top: Node? { deep > 0 ? over[deep - 1].node : root }
@@ -360,7 +360,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             var had = old
             for _ in 0..<2 {
                 var e = inner
-                e[told: "largeTitle"] = i < heads.count && heads[i].tight ? [heads[i].large, heads[i].tall] : nil
+                e[told: "largeTitle"] = i < heads.count && heads[i].tight ? [heads[i].large, heads[i].tall, heads[i].isSolid] : nil
                 e[told: "drawer"] = i < heads.count ? heads[i].drawer.map { [$0, heads[i].closes] } : nil
                 e[told: "barScheme"] = i < heads.count ? heads[i].scheme.map { [$0] } : nil
                 if i > 0 { e.dismiss = goesBack; e.isPresented = true }
@@ -481,7 +481,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
         let large = !n.isSought && isLarge(i, n)
-        return Head(large: large, tall: large ? ScreenBox.tall + n.more : 0, tight: large || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true, scheme: n.scheme, named: n.named?.same)
+        return Head(large: large, tall: large ? ScreenBox.tall + n.more : 0, tight: large || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true, scheme: n.scheme, isSolid: n.grounds == .visible, named: n.named?.same)
     }
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
         // A phone on its side has no room for it.

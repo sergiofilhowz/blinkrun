@@ -95,6 +95,8 @@ extension CALayerDelegate {
         CFRunLoopAddObserver(CFRunLoopGetMain(), ends, .commonModes)
     }
     nonisolated(unsafe) private static var soon = false, turns = 0, ends: CFRunLoopObserver?, firsts: [() -> Void] = []
+    /// Who wants to hear of each layout, by what they are
+    nonisolated(unsafe) public static var each: [ObjectIdentifier: () -> Void] = [:]
     /// At the beginning of the next layout
     public static func first(_ f: @escaping () -> Void) { guard pass != nil else { return after(0, f) }; firsts.append(f); ask() }
     static func now() {
@@ -104,6 +106,7 @@ extension CALayerDelegate {
         let begins = firsts
         firsts = []
         for f in begins { f() }
+        for f in each.values { f() }
         MainActor.assumeIsolated { pass() }
         // What was set going since the last picture goes from this one on, all at once.
         let t = Frame.time
@@ -121,6 +124,8 @@ extension CALayerDelegate {
         rest.append(later ? { nonisolated(unsafe) let f = f; DispatchQueue.main.async { f() } } : f)
         ask()
     }
+    /// At the end of the layout that is going on, or of the next one: it asks for none.
+    public static func end(_ f: @escaping () -> Void) { rest.append(f) }
     /// Once some time is over. The run loop says so, and not the main queue: who turns the loop from within that queue, as a test does
     /// that waits, still sees things move.
     public static func after(_ seconds: Double, _ body: @escaping () -> Void) {

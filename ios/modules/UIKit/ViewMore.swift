@@ -8,7 +8,7 @@ import CoreGraphics
     var largeTitle: String?, largeImage: UIImage?, showsLarge = false, scalesLarge = false, largeInsets = UIEdgeInsets.zero
     /// What it took over from what is said of all of its kind
     var stamped: [Int: Any] = [:], named: [String: Any?] = [:]
-    var keepsColours = false, touchOptions: UIAccessibilityDirectTouchOptions = []
+    var touchOptions: UIAccessibilityDirectTouchOptions = []
     var restores: String?, group: String?, groupPriority = UIFocusGroupPriority.ignored
 }
 @_foreign public nonisolated struct UIFocusGroupPriority: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let ignored = Self(rawValue: 0), previouslyFocused = Self(rawValue: 1000), prioritized = Self(rawValue: 2000), currentlyFocused = Self(rawValue: Int.max) }
@@ -48,7 +48,6 @@ extension UIView {
 
     // MARK: For somebody who hears the screen, or sees it in other colours
     /// What stays as it is where the phone turns all colours round, as a photo does
-    public var accessibilityIgnoresInvertColors: Bool { get { rare?.keepsColours ?? false } set { rarely(\.keepsColours, newValue) } }
     public var accessibilityDirectTouchOptions: UIAccessibilityDirectTouchOptions { get { rare?.touchOptions ?? [] } set { rarely(\.touchOptions, newValue) } }
 
     // MARK: The rooms that the system leaves in it

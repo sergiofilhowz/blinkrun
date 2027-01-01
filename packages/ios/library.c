@@ -153,6 +153,9 @@ IN_A_ROW modules_UIKit_Values_swift[] = {
 IN_A_ROW modules_UIKit_Updates_swift[] = {
 #embed "../../ios/modules/UIKit/Updates.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_UpdateLink_swift[] = {
+#embed "../../ios/modules/UIKit/UpdateLink.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Unavailable_swift[] = {
 #embed "../../ios/modules/UIKit/Unavailable.swift" suffix(,)
 10};
@@ -2151,6 +2154,12 @@ IN_A_ROW lib_Foundation_AsyncText_swift[] = {
 IN_A_ROW lib_Foundation_Associated_swift[] = {
 #embed "../../ios/lib/Foundation/Associated.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_Almanacs_swift[] = {
+#embed "../../ios/lib/Foundation/Almanacs.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_AlmanacTables_swift[] = {
+#embed "../../ios/lib/Foundation/AlmanacTables.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_AccessControl_swift[] = {
 #embed "../../ios/lib/Foundation/AccessControl.swift" suffix(,)
 10};
@@ -3305,6 +3314,8 @@ static const struct {
     {"lib/Dispatch/Queue.swift", lib_Dispatch_Queue_swift, sizeof lib_Dispatch_Queue_swift - 1},
     {"lib/Dispatch/Time.swift", lib_Dispatch_Time_swift, sizeof lib_Dispatch_Time_swift - 1},
     {"lib/Foundation/AccessControl.swift", lib_Foundation_AccessControl_swift, sizeof lib_Foundation_AccessControl_swift - 1},
+    {"lib/Foundation/AlmanacTables.swift", lib_Foundation_AlmanacTables_swift, sizeof lib_Foundation_AlmanacTables_swift - 1},
+    {"lib/Foundation/Almanacs.swift", lib_Foundation_Almanacs_swift, sizeof lib_Foundation_Almanacs_swift - 1},
     {"lib/Foundation/Associated.swift", lib_Foundation_Associated_swift, sizeof lib_Foundation_Associated_swift - 1},
     {"lib/Foundation/AsyncText.swift", lib_Foundation_AsyncText_swift, sizeof lib_Foundation_AsyncText_swift - 1},
     {"lib/Foundation/AttributedRanges.swift", lib_Foundation_AttributedRanges_swift, sizeof lib_Foundation_AttributedRanges_swift - 1},
@@ -3971,6 +3982,7 @@ static const struct {
     {"modules/UIKit/Transitions.swift", modules_UIKit_Transitions_swift, sizeof modules_UIKit_Transitions_swift - 1},
     {"modules/UIKit/Turning.swift", modules_UIKit_Turning_swift, sizeof modules_UIKit_Turning_swift - 1},
     {"modules/UIKit/Unavailable.swift", modules_UIKit_Unavailable_swift, sizeof modules_UIKit_Unavailable_swift - 1},
+    {"modules/UIKit/UpdateLink.swift", modules_UIKit_UpdateLink_swift, sizeof modules_UIKit_UpdateLink_swift - 1},
     {"modules/UIKit/Updates.swift", modules_UIKit_Updates_swift, sizeof modules_UIKit_Updates_swift - 1},
     {"modules/UIKit/Values.swift", modules_UIKit_Values_swift, sizeof modules_UIKit_Values_swift - 1},
     {"modules/UIKit/Vectors.swift", modules_UIKit_Vectors_swift, sizeof modules_UIKit_Vectors_swift - 1},

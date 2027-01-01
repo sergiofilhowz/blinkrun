@@ -273,4 +273,17 @@ import XCTest
         XCTAssertEqual(colours(one).count, 1)
         XCTAssertEqual(colours(its), [[255, 56, 60], [0, 136, 255]])
     }
+    /// Its px are black and only as many as it covers; who wants its colours has them from a file or a drawing of it.
+    func testThePixelsOfASymbol() throws {
+        let c = UIImage.SymbolConfiguration(pointSize: 60), i = try XCTUnwrap(UIImage(systemName: "checkmark.circle.fill", withConfiguration: c.applying(UIImage.SymbolConfiguration(hierarchicalColor: .red))))
+        let bare = try XCTUnwrap(i.cgImage), file = try XCTUnwrap(i.pngData().flatMap { UIImage(data: $0)?.cgImage })
+        XCTAssertEqual([bare.width, bare.height, file.width, file.height], [180, 180, 212, 212])
+        func seen(_ c: CGImage) -> [UInt8] {
+            var px = [UInt8](repeating: 0, count: 4)
+            px.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(c, in: CGRect(x: -c.width / 2, y: -c.height / 5, width: c.width, height: c.height)) }
+            return px
+        }
+        XCTAssertEqual(seen(bare), [0, 0, 0, 255])
+        XCTAssertGreaterThan(seen(file)[0], 20)
+    }
 }
