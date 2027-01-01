@@ -153,9 +153,15 @@ import XCTest
         let heard = Heard()
         func says(_ s: String) -> Says { Says(s: s, heard: heard) }
         func text(_ s: String) -> some View { Text(s).modifier(says(s)) }
-        // Of what was made together the last is first, and what is around it is the last.
+        // Of what was made together the last is first. What the outermost of several holds is made after all around it, and further inside what is around others is the last.
         show(VStack { text("A"); text("B") }.modifier(says("P")))
-        XCTAssertEqual(heard.take(), "aB aA aP")
+        XCTAssertEqual(heard.take(), "aP aB aA")
+        show(VStack { HStack { text("A"); text("B") }.modifier(says("Q")); HStack { text("C"); text("D") }.modifier(says("R")) }.modifier(says("P")))
+        XCTAssertEqual(heard.take().replacing(/d. ?/, with: ""), "aP aD aC aR aB aA aQ")
+        show(ScrollView { VStack { text("A"); text("B") }.modifier(says("Q")) }.modifier(says("P")))
+        XCTAssertEqual(heard.take().replacing(/d. ?/, with: ""), "aQ aP aB aA")
+        show(VStack { text("A") }.modifier(says("Q")).overlay { text("C") }.background { HStack { text("D"); text("E") } }.modifier(says("P")))
+        XCTAssertEqual(heard.take().replacing(/d. ?/, with: ""), "aC aQ aP aE aD aA")
         // One of them may come and go: all in it are made after what is around it.
         let some = true, none = false
         show(VStack { text("A"); if some { text("B") }; if none { text("C") } }.modifier(says("P")))

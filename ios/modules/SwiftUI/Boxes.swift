@@ -666,7 +666,7 @@ final class Fitting: Box {
     private func pick(_ p: ProposedViewSize) -> Box? {
         all.first { b in let s = b.size(.unspecified); return (!axes.contains(.horizontal) || s.width <= (p.width ?? .infinity) + 0.01) && (!axes.contains(.vertical) || s.height <= (p.height ?? .infinity) + 0.01) } ?? all.last
     }
-    private weak var shown: Box?
+    private(set) weak var shown: Box?
     override var inside: [Box] { shown.map { [$0] } ?? [] }
     override func measure(_ p: ProposedViewSize) -> CGSize { pick(p)?.size(p) ?? .zero }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { pick(p)?.line(id, p) }
