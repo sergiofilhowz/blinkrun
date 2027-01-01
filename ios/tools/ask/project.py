@@ -47,6 +47,28 @@ def finish(q, out, more=False):
     return [c for c, _ in q.cases if ": answered" not in went.get(c, "")]
 
 
+def join(old, new, again):
+    """The answers to the cases that were asked again, in `new`, get the rest from the `old` answer."""
+    notes = lambda d: dict((l.split(":")[0], l) for l in read(os.path.join(d, "cases.txt")).splitlines()) if os.path.exists(os.path.join(d, "cases.txt")) else {}
+    had, got = notes(old), notes(new)
+    all = list(had) + [c for c in got if c not in had]
+    for f in sorted(os.listdir(old)):
+        to, at = os.path.join(new, f), os.path.join(old, f)
+        whose = max((c for c in all + again if re.match(re.escape(c) + r"[.-]", f)), key=len, default=None)
+        if f in ("tests.txt", "log.txt", "crash.txt") and os.path.exists(to):
+            write(to, read(at) + "\n--- asked again: %s\n\n" % ", ".join(again) + read(to))
+        elif whose not in again and f not in ("cases.txt", "failed.txt") and not os.path.exists(to):
+            shutil.move(at, to)
+    if all and not (os.path.exists(os.path.join(new, "failed.txt")) and not got):  # it didn't even compile
+        now = dict(had, **got)
+        write(os.path.join(new, "cases.txt"), "\n".join(now[c] for c in all) + "\n")
+        missing = [c for c in all if ": answered" not in now[c]]
+        if missing:
+            write(os.path.join(new, "failed.txt"), "no answer, or not all of it, came of: %s\ncases.txt, tests.txt, log.txt and crash.txt may say why\n" % ", ".join(missing))
+        elif os.path.exists(os.path.join(new, "failed.txt")):
+            os.unlink(os.path.join(new, "failed.txt"))
+
+
 def allowed(cases):
     """Seconds for a launch, if all goes as badly as it may."""
     return sum(limit(s) for _, s in cases) + 30 * len(cases) + 30
@@ -72,7 +94,7 @@ STATE = re.compile(r"""\b(?:static|class)\s+(?:private\(set\)\s+)?var\s+\w+(?:\s
 
 
 class Question:
-    def __init__(self, folder):
+    def __init__(self, folder, asked=False):
         self.folder, self.name = folder, os.path.basename(os.path.normpath(folder))
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", self.name):
             raise Wrong("a question's name has letters, digits and hyphens only, and begins with a letter: " + self.name)
@@ -129,6 +151,15 @@ class Question:
             self.cases.append((m.group(1), own))
         if len({n.lower() for n, _ in self.cases}) < len(self.cases):
             raise Wrong("two cases have the same name")
+        # With only.txt some cases are asked again, and the answer that is there gets theirs.
+        at = os.path.join(folder, "only.txt")
+        self.only = re.findall(r"[\w-]+", read(at)) if os.path.exists(at) else []
+        strange = [c for c in self.only if c not in [n for n, _ in self.cases]]
+        if strange:
+            raise Wrong("only.txt names what is no case: " + ", ".join(strange))
+        if asked and self.only:
+            self.cases = [(n, s) for n, s in self.cases if n in self.only]
+            self.has["Tests"] = self.has["UITests"] = False
         for _, s in self.cases:
             self.arguments(s), float(s.get("settle", 1.5)), float(s.get("limit", 60))
         # Cases share a launch if nothing of one can be left over for the next, or if their author says that nothing is.
@@ -404,6 +435,7 @@ def generate(questions, root, alone=False):
     libraries, one = [], questions[0]
     for q in questions:
         put("Asks/Asking.swift", there)
+        put("Asks/asked_try.m", read(os.path.join(HERE, "swift/try.m")))
         m = q.module
         named = "nonisolated let askedQuestion = %s\n" % swift(q.name)
         for f in q.sources:
@@ -446,6 +478,7 @@ def generate(questions, root, alone=False):
         if q.has["UITests"]:
             copy(os.path.join(q.folder, "UITests.swift"), m + "/UITests/UITests.swift")
             put(m + "/UITests/Asking.swift", there)
+            put(m + "/UITests/asked_try.m", read(os.path.join(HERE, "swift/try.m")))
             p.target(m + "_UITests", "ui", m + "/UITests", dict(language, PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".uitests", TEST_TARGET_NAME=m), needs=[app])
         entry = ""
         if q.has["Ask"]:
@@ -454,6 +487,7 @@ def generate(questions, root, alone=False):
             else:
                 copy(os.path.join(q.folder, "Ask.swift"), m + "/Ask/Ask.swift")
                 put(m + "/Ask/Asking.swift", there)
+                put(m + "/Ask/asked_try.m", read(os.path.join(HERE, "swift/try.m")))
                 body = "".join("        case %s: try %s.run(test, ask)\n" % (swift(t), asking(q, cs)) for t, cs, _ in q.launches())
                 put(m + "/Ask/Entry.swift", "import XCTest\n\n@MainActor public func entry_%s(_ test: XCTestCase, _ name: String) throws {\n    switch name {\n%s        default: break\n    }\n}\n" % (m, body.replace("        case", "    case")))
                 libraries.append(p.target(m + "_Ask", "library", m + "/Ask", dict(language, ENABLE_TESTING_SEARCH_PATHS="YES", PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".ask", SKIP_INSTALL="YES")))
