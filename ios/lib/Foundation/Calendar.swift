@@ -9,9 +9,12 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     }
     public enum Identifier: String, Hashable, Codable, Sendable, CustomDebugStringConvertible {
         case gregorian, buddhist, chinese, coptic, ethiopicAmeteMihret, ethiopicAmeteAlem, hebrew, iso8601, indian, islamic, islamicCivil, japanese, persian, republicOfChina, islamicTabular, islamicUmmAlQura
-        public var debugDescription: String { rawValue }
-        var cldr: String { self == .gregorian ? "gregorian" : self == .republicOfChina ? "roc" : self == .islamicCivil ? "islamic-civil" : self == .islamicTabular ? "islamic-tbla" : self == .islamicUmmAlQura ? "islamic-umalqura" : rawValue }
-        init?(cldr s: String) { self = s == "gregory" ? .gregorian : s == "roc" ? .republicOfChina : Identifier(rawValue: s) ?? .gregorian }
+        public var debugDescription: String { cldr }
+        var cldr: String { self == .gregorian ? "gregorian" : self == .republicOfChina ? "roc" : self == .islamicCivil ? "islamic-civil" : self == .islamicTabular ? "islamic-tbla" : self == .islamicUmmAlQura ? "islamic-umalqura" : self == .ethiopicAmeteMihret ? "ethiopic" : self == .ethiopicAmeteAlem ? "ethiopic-amete-alem" : rawValue }
+        init?(cldr s: String) {
+            let all: [Identifier] = [.gregorian, .buddhist, .chinese, .coptic, .ethiopicAmeteMihret, .ethiopicAmeteAlem, .hebrew, .iso8601, .indian, .islamic, .islamicCivil, .japanese, .persian, .republicOfChina, .islamicTabular, .islamicUmmAlQura]
+            self = s == "ethioaa" ? .ethiopicAmeteAlem : s == "islamicc" ? .islamicCivil : all.first { $0.cldr == s } ?? .gregorian
+        }
     }
     public enum MatchingPolicy: Hashable, Codable, Sendable { case nextTime, nextTimePreservingSmallerComponents, previousTimePreservingSmallerComponents, strict }
     public enum RepeatedTimePolicy: Hashable, Codable, Sendable { case first, last }

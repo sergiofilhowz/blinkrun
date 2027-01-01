@@ -58,7 +58,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public var collationIdentifier: String? { held.keywords["collation"] }
     public var collatorIdentifier: String? { identifier }
     public var numberingSystem: NumberingSystem { NumberingSystem(held.keywords["numbers"] ?? held.numbering) }
-    public var availableNumberingSystems: [NumberingSystem] { [numberingSystem] }
+    public var availableNumberingSystems: [NumberingSystem] { Set([held.numbering, "latn"] + held.list("nu")).sorted().map { NumberingSystem($0) } }
     public var timeZone: TimeZone? { held.keywords["timezone"].flatMap { TimeZone(identifier: $0) } }
     public var calendar: Calendar { var c = Calendar(identifier: held.calendar); c.locale = self; return c }
     public var firstDayOfWeek: Weekday { Weekday(number: held.week.first) }
@@ -71,7 +71,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public var measurementSystem: MeasurementSystem {
         if let said = held.keywords["measure"] { return MeasurementSystem(said) }
         let r = held.place
-        return r == "US" || r == "LR" || r == "MM" ? .us : r == "GB" ? .uk : .metric
+        return r == "US" || r == "LR" ? .us : r == "GB" || r == "MM" ? .uk : .metric
     }
     public var usesMetricSystem: Bool { measurementSystem != .us }
     private var quotes: [String] { held.list("q") }
@@ -82,21 +82,26 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
 
     // MARK: What things are called in it
 
-    public func localizedString(forLanguageCode c: String) -> String? { let l = LocaleData.of(c); return held.name("Nl", l.language ?? c) }
-    public func localizedString(forRegionCode c: String) -> String? { held.name("Nr", c.uppercased()) }
-    public func localizedString(forScriptCode c: String) -> String? { held.name("Nsa", c) ?? held.name("Ns", c) }
-    public func localizedString(forVariantCode c: String) -> String? { held.name("Nv", c) ?? c }
+    /// What its language has no name for is called as in the first of the user's languages that has one.
+    fileprivate func called(_ keys: String..., of: String) -> String? {
+        for l in [held] + Locale.preferredLanguages.map({ LocaleData.of($0) }) { for k in keys { if let one = l.name(k, of) { return one } } }
+        return nil
+    }
+    public func localizedString(forLanguageCode c: String) -> String? { held.name("Nl", c.lowercased()) ?? called("Nl", of: LocaleData.of(c).language ?? c) }
+    public func localizedString(forRegionCode c: String) -> String? { called("Nr", of: c.uppercased()) }
+    public func localizedString(forScriptCode c: String) -> String? { called("Nsa", "Ns", of: c) }
+    public func localizedString(forVariantCode c: String) -> String? { called("Nv", of: c) ?? c }
     public func localizedString(forCurrencyCode c: String) -> String? {
         let c = c.uppercased()
         func said(_ l: LocaleData) -> String? { l.find("c" + c).flatMap { $0.count > 2 && $0[2] != c ? $0[2] : nil } ?? l.name("Nc", c) }
         return said(held) ?? said(.of("en"))
     }
-    public func localizedString(for c: Calendar.Identifier) -> String? { held.name("Ntcalendar", c.cldr) }
-    public func localizedString(forCollationIdentifier c: String) -> String? { held.name("Ntcollation", c) }
-    public var exemplarCharacterSet: CharacterSet? { held.list("X").first.flatMap(TransformReader.characters) }
+    public func localizedString(for c: Calendar.Identifier) -> String? { called("Ntcalendar", of: c.cldr) }
+    public func localizedString(forCollationIdentifier c: String) -> String? { called("Ntcollation", of: c) }
+    public var exemplarCharacterSet: CharacterSet? { held.list("X").first.flatMap(TransformReader.letters) }
     public func localizedString(forIdentifier s: String) -> String? {
         let l = LocaleData.of(s)
-        guard let code = l.language, var name = held.name("Nl", code) else { return nil }
+        guard let code = l.language, var name = called("Nl", of: code) else { return nil }
         var rest: [String] = []
         if let script = l.scriptSaid {
             // `traditional Chinese` is a name of its own, that may have its brackets already.
@@ -104,10 +109,14 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
                 name = one
                 let marks = held.list("Np")[0].components(separatedBy: "{1}")
                 if name.hasSuffix(marks[1]), let at = name.range(of: marks[0].replacingOccurrences(of: "{0}", with: "")) { rest = [String(name[at.upperBound...].dropLast(marks[1].count))]; name = String(name[..<at.lowerBound]) }
-            } else { rest.append(held.name("Ns", script) ?? script) }
+            } else { rest.append(called("Ns", of: script) ?? script) }
         }
-        if let r = l.region { rest.append(held.name("Nr", r) ?? r) }
+        if let r = l.region { rest.append(called("Nr", of: r) ?? r) }
         if let v = l.variant { rest.append(localizedString(forVariantCode: v)!) }
+        for (k, v) in l.keywords.sorted(by: { $0.key < $1.key }) {
+            if k == "numbers" { unready("the name of the digits \(v)") }
+            rest.append((called("Nk", of: k) ?? k) + "=" + ((k == "currency" ? localizedString(forCurrencyCode: v) : called("Nt" + k, of: v)) ?? v))
+        }
         let p = held.list("Np")
         return rest.isEmpty ? name : p[0].replacingOccurrences(of: "{0}", with: name).replacingOccurrences(of: "{1}", with: rest.dropFirst().reduce(rest[0]) { p[1].replacingOccurrences(of: "{0}", with: $0).replacingOccurrences(of: "{1}", with: $1) })
     }
@@ -137,7 +146,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     // MARK: Its parts as values
 
     public enum IdentifierType: Codable, Sendable { case icu, bcp47, cldr }
-    public enum LanguageDirection: UInt, Codable, Sendable { case unknown, leftToRight, rightToLeft, topToBottom, bottomToTop }
+    @_foreign("NSLocaleLanguageDirection") public enum LanguageDirection: UInt, Codable, Sendable { case unknown, leftToRight, rightToLeft, topToBottom, bottomToTop }
     public enum HourCycle: String, Codable, Sendable { case zeroToEleven = "h11", oneToTwelve = "h12", zeroToTwentyThree = "h23", oneToTwentyFour = "h24" }
     public enum Weekday: String, Codable, CaseIterable, Sendable {
         case sunday = "sun", monday = "mon", tuesday = "tue", wednesday = "wed", thursday = "thu", friday = "fri", saturday = "sat"
@@ -220,9 +229,21 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
             if LocaleData.likely(f[0], f[1], nil) == f { return "\(f[0])-\(f[1])" }
             return maximalIdentifier
         }
-        public var characterDirection: LanguageDirection { ["Arab", "Hebr", "Thaa", "Syrc", "Nkoo", "Adlm"].contains(script?.identifier ?? "") ? .rightToLeft : .leftToRight }
+        public var characterDirection: LanguageDirection { ["Arab", "Aran", "Hebr", "Thaa", "Syrc", "Nkoo", "Adlm", "Rohg", "Mand"].contains(script?.identifier ?? "") ? .rightToLeft : .leftToRight }
         public var lineLayoutDirection: LanguageDirection { .topToBottom }
-        public var parent: Language? { components.region != nil ? Language(languageCode: components.languageCode, script: components.script) : components.script != nil ? Language(languageCode: components.languageCode) : nil }
+        /// Whose words it takes where it has none of its own: British English of the one of the world, Mexico's Spanish of Latin America's.
+        public var parent: Language? {
+            guard let l = components.languageCode, l != "root" else { return nil }
+            let root = Language(languageCode: "root"), usual = LocaleData.likely(l.identifier, nil, nil)
+            if let s = script, s.identifier != usual[1], LocaleData.likely(l.identifier, nil, components.region?.identifier)[1] != s.identifier || l == "sr" || l == "zh" && components.region == nil { return root }
+            guard let r = components.region else { return components.script == nil ? root : Language(languageCode: l) }
+            if l == "nb" || l == "nn" || l == "no" { return Language(languageCode: "no") }
+            for one in LocaleText.world("kin") where one.hasPrefix(l.identifier + "_") {
+                let kv = one.split(separator: "~")
+                if kv[1].split(separator: ",").contains(where: { $0 == r.identifier }) { return Language(languageCode: l, region: Region(String(kv[0].dropFirst(l.identifier.utf8.count + 1)))) }
+            }
+            return Language(languageCode: l, script: components.script)
+        }
         public func hasCommonParent(with o: Language) -> Bool { languageCode == o.languageCode && script == o.script }
         public func isEquivalent(to o: Language) -> Bool { maximalIdentifier == o.maximalIdentifier }
         public static var systemLanguages: [Language] { Locale.preferredLanguages.map { Language(identifier: $0) } }
@@ -335,9 +356,9 @@ final class LocaleData: @unchecked Sendable {
         if let p = parts.first, p.utf8.count == 2 || p.utf8.count == 3 && p.utf8.allSatisfy({ $0 < 58 }) { region = p.uppercased(); parts = parts.dropFirst() }
         if !parts.isEmpty { variant = parts.joined(separator: "_").uppercased() }
         let tag = (halves.first ?? "").contains("-"), sep = tag ? "-" : "_"
-        // `zh_Hant_TW` is what `zh_TW` says already.
+        // `zh_Hant_TW` is what `zh_TW` says already, and `az_Latn` is `az`.
         scriptSaid = script
-        if !tag, script != nil, region != nil, LocaleData.likely(language ?? "", nil, region)[1] == script { script = nil }
+        if !tag, let s = script, LocaleData.isUsual(s, of: language ?? "", region) { script = nil }
         var name = language ?? ""
         if let script { name += "_" + script }
         if let region { name += "_" + region }
@@ -351,6 +372,16 @@ final class LocaleData: @unchecked Sendable {
         // What came after the place is as it was.
         if halves.count > 1 { own += "@" + halves[1] } else if tag, let u = s.range(of: "-u-") { own += s[u.lowerBound...] }
         said = own
+    }
+    /// Whether a name leaves its script out: the one that its language is mostly written in, wherever it is spoken. A few always say theirs, and with Chinese it is the place that counts.
+    private static func isUsual(_ script: String, of l: String, _ region: String?) -> Bool {
+        switch l {
+        case "zh": return region.map { (script == "Hant" ? ["TW", "HK", "MO"] : script == "Hans" ? ["CN", "SG"] : []).contains($0) } ?? false
+        case "yue": return script == "Hant" && region == "HK" || script == "Hans" && region == "CN"
+        case "shi": return script == "Latn"
+        case "ku", "kxv", "mni", "rhg", "sat", "sd", "su": return false
+        default: return likely(l, nil, nil)[1] == script
+        }
     }
     private func written(_ sep: String, _ long: Bool) -> String {
         var out = language ?? "und"
@@ -387,7 +418,8 @@ final class LocaleData: @unchecked Sendable {
         if language == "en", let region, !["US", "PH", "PR", "GU", "AS", "VI", "UM", "MP", "MH"].contains(region) { names.append("en_001") }
         if language == "es", let region, !["ES", "GQ", "PH", "IC", "EA"].contains(region) { names.append("es_419") }
         if language == "pt", let region, region != "BR" { names.append("pt_PT") }
-        names.append(language)
+        // What is written in another script than most of it takes nothing from it.
+        if [LocaleData.likely(language, nil, nil)[1], LocaleData.likely(language, nil, region)[1]].contains(where: { $0 == full[1] || $0 == "Aran" && full[1] == "Arab" }) { names.append(language) }
         for n in names { if let one = LocaleText.world("aliases", n) ?? (LocaleText.names.contains(n) ? n : nil) { return LocaleText.chain(one) } }
         return ["root", "en"]
     }()
@@ -423,13 +455,19 @@ final class LocaleData: @unchecked Sendable {
     /// Decimal, thousands, percent, plus, minus, exponent, infinity, not a number, how few digits are still grouped, and the patterns: plain, percent, money, money in books.
     lazy var symbols: [String] = {
         if variant == "POSIX" { return [".", ",", "%", "+", "-", "E", "INF", "NaN", "1", "0.######", "0%", "¤\u{a0}0.00", "¤#,##0.00;(¤#,##0.00)"] }
-        return (numbering == "latn" ? nil : find("n:" + numbering)) ?? list("n")
+        var all = (numbering == "latn" ? nil : find("n:" + numbering)) ?? list("n")
+        // English has no form of its own for every country: where it has none, its numbers are parted as those of the country's own language are.
+        if language == "en", let region, !LocaleText.names.contains("en_" + region), let there = LocaleText.world("likely", "und_" + region) {
+            let parts = there.split(separator: "_"), own = LocaleData.of("\(parts[0])_\(region)@numbers=latn")
+            if LocaleText.names.contains(String(parts[0])) { all.replaceSubrange(0..<2, with: own.symbols[0..<2]) }
+        }
+        return all
     }()
     /// The digits that it writes, by their name: those that are asked for, or its language's. What isn't digits but letters of old writes the language's own here.
     lazy var numbering: String = {
         let own = list("nu")
         guard let asked = keywords["numbers"] else { return own.first ?? "latn" }
-        if asked == "native" { return own.last ?? "latn" }
+        if asked == "native" { return own.count > 1 ? own[1] : "latn" }
         return asked == "latn" || LocaleText.world("digits", asked) != nil ? asked : own.first ?? "latn"
     }()
     /// How it writes 0 to 9, when that is otherwise.
@@ -529,9 +567,9 @@ open class NSLocale: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         case .variantCode: held.variantCode
         case .exemplarCharacterSet: held.exemplarCharacterSet
         case .calendar: held.calendar
-        case .collationIdentifier: held.collationIdentifier
+        case .collationIdentifier: held.collationIdentifier ?? "standard"
         case .collatorIdentifier: held.collatorIdentifier
-        case .usesMetricSystem: held.usesMetricSystem
+        case .usesMetricSystem: NSNumber(value: held.usesMetricSystem)
         case .measurementSystem: held.measurementSystem == .us ? "U.S." : held.measurementSystem == .uk ? "U.K." : "Metric"
         case .decimalSeparator: held.decimalSeparator
         case .groupingSeparator: held.groupingSeparator
@@ -552,7 +590,7 @@ open class NSLocale: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         case .countryCode: return held.localizedString(forRegionCode: s)
         case .scriptCode: return held.localizedString(forScriptCode: s)
         case .variantCode: return held.localizedString(forVariantCode: s)
-        case .calendar: return held.held.name("Ntcalendar", s)
+        case .calendar: return held.called("Ntcalendar", of: s)
         case .collationIdentifier: return held.localizedString(forCollationIdentifier: s)
         case .currencyCode: return held.localizedString(forCurrencyCode: s)
         case .currencySymbol: return held.held.currency(s.uppercased()).symbol
@@ -585,7 +623,7 @@ open class NSLocale: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open class func lineDirection(forLanguage l: String) -> LanguageDirection { Locale.lineDirection(forLanguage: l) }
     open var localeIdentifier: String { held.identifier }
     open var languageCode: String { held.languageCode ?? "" }
-    open var languageIdentifier: String { held.language.maximalIdentifier.isEmpty ? "" : held.identifier(.bcp47) }
+    open var languageIdentifier: String { held.language.maximalIdentifier.isEmpty ? "" : held.variantCode == "POSIX" ? held.identifier(.bcp47).replacingOccurrences(of: "-u-va-posix", with: "") : held.identifier(.bcp47) }
     open var countryCode: String? { held.regionCode }
     open var regionCode: String? { held.regionCode }
     open var scriptCode: String? { held.scriptCode }
