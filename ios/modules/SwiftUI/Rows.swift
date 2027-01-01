@@ -19,18 +19,11 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     private(set) lazy var carry = Carry(self)
     /// The row that a finger carries to somewhere else.
     var given: ObjectIdentifier?
-    private(set) var rows: [RowBox] = [] { didSet { (byNode, byBox) = (nil, nil) } }
+    /// Those that have a view, and how many there are with the others.
+    private(set) var rows: [RowBox] = [] { didSet { byNode = nil } }
+    private(set) var many = 0
     private(set) var edits = false
-    private var byNode: [ObjectIdentifier: RowBox]?, byBox: [ObjectIdentifier: RowBox]?
-    /// The row of a view that isn't made yet
-    func row(late b: LateBox) -> RowBox? {
-        if byBox == nil {
-            var all: [ObjectIdentifier: RowBox] = [:]
-            for r in rows { if let l = sequence(first: r.of, next: { ($0 as? Around)?.own }).first(where: { $0 is LateBox }) { all[ObjectIdentifier(l)] = r } }
-            byBox = all
-        }
-        return byBox![ObjectIdentifier(b)]
-    }
+    private var byNode: [ObjectIdentifier: RowBox]?
     /// The row that a view is in: as long as any of that shows, all in it is there.
     func row(of n: Node) -> RowBox? {
         if byNode == nil { byNode = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }) }
@@ -43,6 +36,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     var lazyBox: Box? { boxes.first?.inside.first }
     var sleepers: (at: Int, all: [any Sleeper])?
     var lazyAxis: Axis { .vertical }
+    var isRow: Bool { true }
     /// What the screen keeps free at the sides of rows that go from edge to edge: it is in them, and not beside them.
     private(set) var keeps = EdgeInsets()
     override func keeps(_ left: CGFloat, _ right: CGFloat) -> Bool {
@@ -111,7 +105,8 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         let kind = look, gap: CGFloat? = env.told("listRowSpacing")
         var out: [Box] = [], before: RowBox?
         var rows: [RowBox] = []
-        defer { self.rows = rows }
+        var many = 0
+        defer { (self.rows, self.many) = (rows, many) }
         for (n, part) in parts.enumerated() {
             let room = rooms[n], start = room.leading, end = room.trailing, l = start + kind.inset, t = end + kind.inset
             /// Half of the room to the section before and to the one after.
@@ -119,12 +114,15 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
             for h in part.header { out.append(HeadBox(RowRoom(EdgeInsets(top: kind == .plain ? 32 : n == 0 || room.top != nil ? 10 : max(0, above - 7.5), leading: l, bottom: 10, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: start, gap: kind == .plain ? 22 : 0, self)) }
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, said: part.said, self)
-                rows.append(row)
+                // Those asleep are rows like the first of them.
+                let late = b.core as? LateBox, all: Box = late.map { RowsBox(row, $0.count, gap ?? 0, self) } ?? row
+                if late == nil { rows.append(row) }
+                many += late?.count ?? 1
                 before?.next = row
                 before = row
                 let over: CGFloat = i > 0 ? gap ?? 0 : kind == .plain || !part.header.isEmpty ? 0 : above
                 let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? below : 0
-                out.append(over + under + start + end > 0 ? Padded(EdgeInsets(top: over, leading: start, bottom: under, trailing: end), row, self) : row)
+                out.append(over + under + start + end > 0 ? Padded(EdgeInsets(top: over, leading: start, bottom: under, trailing: end), all, self) : all)
             }
             for f in part.footer { out.append(HeadBox(RowRoom(EdgeInsets(top: 8, leading: l, bottom: 6, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: start, self)) }
         }
@@ -139,6 +137,14 @@ final class RowRoom: Padded {
         guard let e = (node as? ListNode)?.keeps, e.leading + e.trailing > 0 else { return given }
         return EdgeInsets(top: given.top, leading: given.leading + e.leading, bottom: given.bottom, trailing: given.trailing + e.trailing)
     }
+}
+/// The rows of those without a view: nobody sees them before they have one.
+final class RowsBox: Box {
+    let first: RowBox, count: Int, gap: CGFloat
+    init(_ first: RowBox, _ count: Int, _ gap: CGFloat, _ n: Node) { (self.first, self.count, self.gap) = (first, count, gap); super.init(n) }
+    override var inside: [Box] { [first] }
+    override func measure(_ p: ProposedViewSize) -> CGSize { var s = first.size(p); s.height += CGFloat(count - 1) * (s.height + gap); return s }
+    override func place(_ g: Ground) { first.put(frame.origin, proposal, g, by: self) }
 }
 /// A row: no shorter than a finger needs, with its ground and the line under it.
 final class RowBox: Around {
@@ -235,7 +241,7 @@ final class RowBox: Around {
     /// Its `ForEach`, and which of that it is.
     var place: (of: Node, at: Int)? {
         var from = sequence(first: of, next: { ($0 as? Around)?.own }).reversed().first?.node
-        while let n = from, let up = n.up { if let e = up as? any Named { return e.ids.indices.first { e.node(at: $0) === n }.map { (up, $0) } }; from = up }
+        while let n = from, let up = n.up { if let e = up as? any Named { return e.all.firstIndex { $0 === n }.map { (up, e.awake[$0]) } }; from = up }
         return nil
     }
     func says(_ name: String, _ v: Bool? = nil) -> Bool {
