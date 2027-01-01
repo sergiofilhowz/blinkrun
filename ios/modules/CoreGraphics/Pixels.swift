@@ -4,7 +4,8 @@ import Foundation
 // colours. What is painted is R G B A in 8 bits, in sRGB and multiplied by the opacity; here it is brought there and back.
 
 struct PixelKind {
-    let bits: Int, each: Int, info: CGBitmapInfo, space: CGColorSpace?
+    let bits: Int, each: Int, info: CGBitmapInfo
+    var space: CGColorSpace?
     var isMask = false, decode: [CGFloat]?
     init(bits: Int, each: Int, info: CGBitmapInfo, space: CGColorSpace?, isMask: Bool = false, decode: [CGFloat]? = nil) { (self.bits, self.each, self.info, self.space, self.isMask, self.decode) = (bits, each, info, space, isMask, decode) }
 

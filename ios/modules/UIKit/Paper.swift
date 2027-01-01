@@ -80,6 +80,8 @@ private nonisolated final class Pages {
         ctx.beginPDFPage(about.merging([kCGPDFContextMediaBox as String: CGRect(origin: .zero, size: now.size)]) { a, _ in a } as CFDictionary)
         ctx.translateBy(x: 0, y: now.height)
         ctx.scaleBy(x: 1, y: -1)
+        // Shadows go down as everything does.
+        ctx.base = ctx.pen.transform
         ctx.translateBy(x: -now.minX, y: -now.minY)
     }
 }
@@ -89,9 +91,9 @@ public nonisolated final class UIGraphicsPDFRendererContext: UIGraphicsRendererC
     public var pdfContextBounds: CGRect { pages.now }
     public func beginPage() { pages.begin(nil, [:]) }
     public func beginPage(withBounds b: CGRect, pageInfo: [String: Any]) { pages.begin(b, pageInfo) }
-    public func setURL(_ u: URL, for r: CGRect) { cgContext.setURL(u as CFURL, for: cgContext.convertToDeviceSpace(r)) }
-    public func addDestination(withName n: String, at p: CGPoint) { cgContext.addDestination(n as CFString, at: cgContext.convertToDeviceSpace(p)) }
-    public func setDestinationWithName(_ n: String, for r: CGRect) { cgContext.setDestination(n as CFString, for: cgContext.convertToDeviceSpace(r)) }
+    public func setURL(_ u: URL, for r: CGRect) { cgContext.setURL(u as CFURL, for: r) }
+    public func addDestination(withName n: String, at p: CGPoint) { cgContext.addDestination(n as CFString, at: p) }
+    public func setDestinationWithName(_ n: String, for r: CGRect) { cgContext.setDestination(n as CFString, for: r) }
 }
 public nonisolated final class UIGraphicsPDFRenderer: UIGraphicsRenderer, @unchecked Sendable {
     public convenience init(bounds: CGRect) { self.init(bounds: bounds, format: .default()) }
@@ -122,6 +124,6 @@ public nonisolated func UIGraphicsBeginPDFPage() { papers.last?.begin(nil, [:]) 
 public nonisolated func UIGraphicsBeginPDFPageWithInfo(_ bounds: CGRect, _ about: [AnyHashable: Any]?) { papers.last?.begin(bounds, Dictionary(uniqueKeysWithValues: (about ?? [:]).map { ("\($0.key)", $0.value) })) }
 public nonisolated func UIGraphicsEndPDFContext() { if let p = papers.popLast() { UIGraphicsPopContext(); p.ctx.closePDF() } }
 public nonisolated func UIGraphicsGetPDFContextBounds() -> CGRect { papers.last?.now ?? .zero }
-public nonisolated func UIGraphicsSetPDFContextURLForRect(_ u: URL, _ r: CGRect) { if let c = papers.last?.ctx { c.setURL(u as CFURL, for: c.convertToDeviceSpace(r)) } }
-public nonisolated func UIGraphicsAddPDFContextDestinationAtPoint(_ n: String, _ p: CGPoint) { if let c = papers.last?.ctx { c.addDestination(n as CFString, at: c.convertToDeviceSpace(p)) } }
-public nonisolated func UIGraphicsSetPDFContextDestinationForRect(_ n: String, _ r: CGRect) { if let c = papers.last?.ctx { c.setDestination(n as CFString, for: c.convertToDeviceSpace(r)) } }
+public nonisolated func UIGraphicsSetPDFContextURLForRect(_ u: URL, _ r: CGRect) { if let c = papers.last?.ctx { c.setURL(u as CFURL, for: r) } }
+public nonisolated func UIGraphicsAddPDFContextDestinationAtPoint(_ n: String, _ p: CGPoint) { if let c = papers.last?.ctx { c.addDestination(n as CFString, at: p) } }
+public nonisolated func UIGraphicsSetPDFContextDestinationForRect(_ n: String, _ r: CGRect) { if let c = papers.last?.ctx { c.setDestination(n as CFString, for: r) } }

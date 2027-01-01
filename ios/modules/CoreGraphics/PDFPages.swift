@@ -42,10 +42,10 @@ final class PDFPages {
     init(_ c: CGDataConsumer?, _ b: CGRect, _ said: [String: Any], into o: PDFOutput = PDFOutput()) {
         (out, to, usual, teller) = (o, c, b.standardized, PDFTeller.Kept())
         guard c != nil else { info = [:]; return }
-        for k in ["kCGPDFContextUserPassword", "kCGPDFContextOwnerPassword"] { if said[k] != nil { unready("a PDF with a password") } }
+        out.lock(said)
         var all: [String: PDFThing] = [:]
         let now = PDFFile.date(Date())
-        (all["Producer"], all["CreationDate"], all["ModDate"]) = (.words("iOS Version 27.0 Quartz PDFContext"), now, now)
+        (all["Producer"], all["CreationDate"], all["ModDate"]) = (.words(PDFOutput.maker), now, now)
         for k in ["Title", "Author", "Subject", "Creator"] { if let s = said[k] as? String { all[k] = .words(s) } }
         if let k = said["Keywords"] { all["Keywords"] = .words((k as? [String])?.joined(separator: ", ") ?? "\(k)") }
         info = all

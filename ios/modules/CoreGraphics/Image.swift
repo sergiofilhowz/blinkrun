@@ -50,6 +50,9 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public var decode: UnsafePointer<CGFloat>? { kind.decode.map { d in let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: d.count); p.initialize(from: d, count: d.count); return UnsafePointer(p) } }
     private var given: CGDataProvider?, number: UInt32?, isThere = false, drawn: (() -> DisplayList)?
     public let encoded: Data?
+    /// What kind of file it was read from.
+    @_spi(Modules) public var from: String?
+    public var utType: CFString? { from.map { $0 as CFString } }
     /// So many times shorter is each side than in the file.
     private var times = 1
     private let lock = NSRecursiveLock()
@@ -70,8 +73,8 @@ public final class CGImage: Hashable, @unchecked Sendable {
     /// Px that are made when it is drawn: red, green, blue and the opacity that they are multiplied by.
     convenience init(width: Int, height: Int, space: CGColorSpace, made: @escaping () -> Data) { self.init(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(made), decode: nil, shouldInterpolate: true, intent: .defaultIntent)! }
     /// What the painter has under a number, for this picture alone.
-    init(painted number: UInt32, width: Int, height: Int) {
-        (self.width, self.height, bytesPerRow, kind, encoded) = (width, height, PixelKind.painted.row(width), .painted, nil)
+    init(painted number: UInt32, width: Int, height: Int, _ k: PixelKind = .painted) {
+        (self.width, self.height, bytesPerRow, kind, encoded) = (width, height, k.row(width), k, nil)
         (isMask, shouldInterpolate, renderingIntent, self.number, isThere) = (false, true, .defaultIntent, number, true)
     }
     /// What a list shows, painted when somebody asks for its px.
