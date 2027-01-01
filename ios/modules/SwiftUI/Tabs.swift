@@ -246,7 +246,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         return out
     }
     override func makeBoxes() -> [Box] {
-        if let style = pages { return tabs.map { PagesBox($0, dots: { [weak self] in guard style.dots.own != 2, let n = self?.turned.count, n > 1 else { return 0 }; return n }, self) } }
+        if let style = pages { return tabs.map { PagesBox($0, dots: { [weak self] in guard style.dots.own != 2, let n = self?.turned.count, n > 1 else { return 0 }; return n }, count: { [weak self] in self?.turned.count ?? 0 }, self) } }
         // One that has another name or badge since the row was made.
         let said = said
         if tabs.map(Self.face) != faces || said.scheme != scheme { changed() }
@@ -407,8 +407,8 @@ struct TabBadge: View {
 /// The pages with a dot for each under them, the one that shows whiter than the others.
 final class PagesBox: Around, Drawn {
     /// How many; only known once the pages have their places.
-    let dots: () -> Int
-    init(_ own: Box, dots: @escaping () -> Int, _ n: Node) { self.dots = dots; super.init(own, n) }
+    let dots: () -> Int, count: () -> Int
+    init(_ own: Box, dots: @escaping () -> Int, count: @escaping () -> Int, _ n: Node) { (self.dots, self.count) = (dots, count); super.init(own, n) }
     /// The page that shows
     var at: Int { node?.firstScroll?.scroll.map { v in v.bounds.width > 0 ? max(0, min(dots() - 1, Int((v.contentOffset.x / v.bounds.width).rounded()))) : 0 } ?? 0 }
     func look(_ pen: Pen) {

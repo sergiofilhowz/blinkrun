@@ -744,7 +744,7 @@ final class MenuCells: UIView {
         let n = (1...max(1, all.count)).last { $0 <= all.count && wide($0) <= most } ?? min(1, all.count), w = wide(n)
         shown = Array(all[0..<n])
         // Under what is in the upper half of the screen, and over the rest.
-        let over = from.minY - 16 - high, under = from.maxY + 15, up = under + high > room.maxY || from.midY > (superview?.bounds.midY ?? 0) && over >= room.minY
+        let over = min(from.minY - 16, room.maxY) - high, under = from.maxY + 15, up = under + high > room.maxY || from.midY > (superview?.bounds.midY ?? 0) && over >= room.minY
         let x = max(room.minX + 47 / 3, min(room.maxX - 16 - w, from.midX - w / 2 + 4))
         frame = CGRect(x: (x * 3).rounded() / 3, y: ((up ? over : under) * 3).rounded() / 3, width: w, height: high)
         var at: CGFloat = 4

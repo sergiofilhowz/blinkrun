@@ -36,8 +36,11 @@ final class HostingScrollView: UIScrollView {
     var margins = EdgeInsets()
     /// What the app asked for around its bars, and how high the buttons are that it goes on under.
     var ofBars = EdgeInsets(), tools: CGFloat = 0
+    override var hasTools: Bool { tools > 0 }
     override var roomOfBars: UIEdgeInsets {
-        UIEdgeInsets(top: contentInset.top - margins.top - tall - drawer + ofBars.top, left: contentInset.left - margins.leading + ofBars.leading, bottom: contentInset.bottom - margins.bottom - tools + ofBars.bottom, right: contentInset.right - margins.trailing + ofBars.trailing)
+        // A bar with a ground that always shows is as high as the title makes it.
+        let title = tall > 0 && node?.env.told("largeTitle", 2) == true ? max(0, min(tall, contentOffset.y + contentInset.top - drawer)) : tall
+        return UIEdgeInsets(top: contentInset.top - margins.top - title - drawer + ofBars.top, left: contentInset.left - margins.leading + ofBars.leading, bottom: contentInset.bottom - margins.bottom - tools + ofBars.bottom, right: contentInset.right - margins.trailing + ofBars.trailing)
     }
     /// The part of them at the sides that it doesn't scroll to. An app never hears of it.
     var aside = UIEdgeInsets.zero
