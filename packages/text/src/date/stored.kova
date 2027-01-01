@@ -8,6 +8,8 @@ const YEAR: i64 = 364 * 86_400
 
 const HEAD: usize = 18
 
+const UNLISTED: usize = 0x8000
+
 // The parts of the table, by where they begin
 struct Stored {
     names: usize,
@@ -63,11 +65,15 @@ pub fn zones_version() String {
     return stored_text(0)
 }
 
-// Every name that the database has, old ones too, by the order of their bytes
-pub fn zone_names() List<String> {
+// Every name that the table has, old ones too, or only those that an iPhone lists, by the order of
+// their bytes
+pub fn zone_names(only_listed: bool) List<String> {
     let s: Stored = Stored.here()
     var out = List<String>.new()
     for i in 0..<s.count {
+        if only_listed && stored_u16(s.names + 4 * i + 2) >= UNLISTED {
+            continue
+        }
         out->push(stored_text(s.texts + stored_u16(s.names + 4 * i)))
     }
     return out
@@ -96,7 +102,7 @@ fn (s: Stored).find(name: String) ?usize {
         let at: usize = s.names + 4 * middle
         let way: i32 = compared(s.texts + stored_u16(at), name)
         if way == 0 {
-            return s.data + stored_u16(s.zones + 2 * stored_u16(at + 2))
+            return s.data + stored_u16(s.zones + 2 * (stored_u16(at + 2) % UNLISTED))
         }
         if way < 0 {
             low = middle + 1

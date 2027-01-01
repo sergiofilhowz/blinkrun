@@ -6,6 +6,7 @@ import CoreGraphics
 
 @_spi(Modules) @MainActor public enum Keyboard {
     /// Whether keys show on the glass. Whoever has a keyboard of plastic switches them off; what an app puts over them stays.
+    static var isPassedBy = false
     public static var isOn = ProcessInfo.processInfo.environment["BLINKRUN_IOS_KEYS"] != "off" { didSet { if oldValue != isOn { update() } } }
     /// Over all other windows, while there is something in it.
     public private(set) static var window: UIWindow?
@@ -170,7 +171,7 @@ final class KeysView: UIView {
     /// The next letter is large at the start of the text, of a sentence or of a word, as the field wants.
     func look() {
         defer { setNeedsLayout(); setNeedsDisplay() }
-        guard shift != .locked, let input else { return }
+        guard shift != .locked, !Keyboard.isPassedBy, let input else { return }
         let s = before, end = s.last { $0 != " " }
         switch isLogin ? .none : input.autocapitalizationType {
         case .none: shift = .off
@@ -209,11 +210,11 @@ final class KeysView: UIView {
     /// The finger is on another key, or on none.
     private func hold(_ k: Key?) {
         wait?.invalidate()
-        guard !isPad, let k, !k.plain, case .write(let s) = k.does, s.count == 1 else { stays = nil; if k?.does == .space, let i = input as? any UITextInput { wait = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.glide(i) } } }; return }
+        guard !isPad, let k, !k.plain, case .write(let s) = k.does, s.count == 1 else { stays = nil; if k?.does == .space, let i = input as? any UITextInput { wait = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.glide(i) } } }; return }
         var rows = Self.kin[s] ?? []
         if rows.isEmpty, let like = Self.kin[s.lowercased()] { rows = like.map { $0.map { $0.uppercased() } } }
         stays = Held(key: k, rows: rows)
-        if !rows.isEmpty { wait = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.open() } } }
+        if !rows.isEmpty { wait = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.open() } } }
     }
     private func open() {
         guard var h = stays, case .write(let s) = h.key.does else { return }
@@ -382,8 +383,8 @@ final class KeysView: UIView {
         setNeedsDisplay()
         if k.does == .delete {
             input?.deleteBackward()
-            again = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
-                self?.again = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.input?.deleteBackward() } }
+            again = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
+                self?.again = Timer.inAnyMode(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.input?.deleteBackward() } }
             } }
         }
     }

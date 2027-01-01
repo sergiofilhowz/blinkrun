@@ -1,0 +1,129 @@
+### JMeasure/testStartInAutoNew
+§ in
+§ in
+Tests.swift:5: Test Case '-[M.JMeasure testStartInAutoNew]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+Test Case '-[M.JMeasure testStartInAutoNew]' passed
+### JMeasure/testStopInAutoNew
+§ in
+§ in
+Tests.swift:6: error: -[M.JMeasure testStopInAutoNew] : -stopMeasuring shouldn't be called in autoStop mode (NSInternalInconsistencyException)
+Test Case '-[M.JMeasure testStopInAutoNew]' failed
+### JMeasure/testStartTwice
+Tests.swift:7: Test Case '-[M.JMeasure testStartTwice]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+Test Case '-[M.JMeasure testStartTwice]' passed
+### JMeasure/testStopTwice
+Tests.swift:8: Test Case '-[M.JMeasure testStopTwice]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+Test Case '-[M.JMeasure testStopTwice]' passed
+### JMeasure/testStartStopStart
+Tests.swift:9: Test Case '-[M.JMeasure testStartStopStart]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+Test Case '-[M.JMeasure testStartStopStart]' passed
+### JMeasure/testOldStopTwice
+Tests.swift:10: error: -[M.JMeasure testOldStopTwice] : Already called -stopMeasuring once this iteration. (NSInternalInconsistencyException)
+Test Case '-[M.JMeasure testOldStopTwice]' failed
+### JMeasure/testOldStopStart
+Tests.swift:11: error: -[M.JMeasure testOldStopStart] : Already called -startMeasuring once this iteration. (NSInternalInconsistencyException)
+Test Case '-[M.JMeasure testOldStopStart]' failed
+### JMeasure/testOldManualStopFirst
+Tests.swift:12: error: -[M.JMeasure testOldManualStopFirst] : Cannot stop measuring before starting measuring (NSInternalInconsistencyException)
+Test Case '-[M.JMeasure testOldManualStopFirst]' failed
+### JMeasure/testOldStartTwice
+Tests.swift:13: error: -[M.JMeasure testOldStartTwice] : Already called -startMeasuring once this iteration. (NSInternalInconsistencyException)
+Test Case '-[M.JMeasure testOldStartTwice]' failed
+### JMeasure/testOldUnknownMetric
+Tests.swift:14: error: -[M.JMeasure testOldUnknownMetric] : Unknown metric: own (NSInternalInconsistencyException)
+Test Case '-[M.JMeasure testOldUnknownMetric]' failed
+### JMeasure/testOldInOld
+§ in
+Tests.swift:15: error: -[M.JMeasure testOldInOld] : Cannot measure metrics while already measuring metrics. (NSInternalInconsistencyException)
+Test Case '-[M.JMeasure testOldInOld]' failed
+### JMeasure/testNewThenOld
+Tests.swift:16: Test Case '-[M.JMeasure testNewThenOld]' measured [Clock Monotonic Time, s] average, performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+§ once
+Tests.swift:16: error: -[M.JMeasure testNewThenOld] : Can only record one set of metrics per test method. (NSInternalInconsistencyException)
+Test Case '-[M.JMeasure testNewThenOld]' failed
+### JMeasure/testZeroThenMore
+§ once
+Tests.swift:17: error: -[M.JMeasure testZeroThenMore] : Can only record one set of metrics per test method. (NSInternalInconsistencyException)
+Test Case '-[M.JMeasure testZeroThenMore]' failed
+### JMeasure/testThrowsIn
+Tests.swift:18: -[M.JMeasure testThrowsIn] : Test skipped - x
+Test Case '-[M.JMeasure testThrowsIn]' skipped
+### JMeasure/testMissingInOneTurn
+§ 1
+§ 2
+§ 3
+§ 4
+Tests.swift:19: error: -[M.JMeasure testMissingInOneTurn] : Non-zero exit code from iteration [1] code=5 (Failed to run Block)
+Test Case '-[M.JMeasure testMissingInOneTurn]' failed
+### JWords/testRuns
+§ <XCTestCaseRun: 0x…, Started: DATE +0000, Stopped: (null), Test: -[JWords testRuns]> | <XCTestCaseRun: 0x…, Started: DATE +0000, Stopped: (null), Test: -[JWords testRuns]>
+§ <XCTestSuiteRun: 0x…, Started: (null), Stopped: (null), Test: <XCTestSuite:0x…, 0, Mine>> | <XCTestSuite:0x…, 0, Mine> | <XCTestSuite:0x…, 0, Mine>
+§ <XCTestSuite:0x…, 1, Mine>
+Test Suite 'Mine' started
+WARNING: Starting test suite <XCTestSuite:0x…, 1, Mine> while test case -[JWords testRuns] is still running
+Test Case '-[M.JWords testNothing]' started.
+WARNING: Starting test case -[JWords testNothing] while test case -[JWords testRuns] is still running
+Test Case '-[M.JWords testNothing]' passed
+Test Suite 'Mine' passed
+	 Executed 1 test, with 0 failures (0 unexpected) in
+§ <XCTestSuiteRun: 0x…, Started: DATE +0000, Stopped: DATE +0000, Test: <XCTestSuite:0x…, 1, Mine>>
+Tests.swift:25: error: -[M.JWords testRuns] : Invalid attempt to start a test run that has already been started: <XCTestSuiteRun: 0x…, Started: DATE +0000, Stopped: DATE +0000, Test: <XCTestSuite:0x…, 1, Mine>> (NSInternalInconsistencyException)
+WARNING: Reporting failure for test case -[JWords testRuns] which isn't running
+WARNING: Test case -[JWords testRuns] finished which isn't running
+Test Case '-[M.JWords testRuns]' failed
+### JWords/testNothing
+Test Case '-[M.JWords testNothing]' passed
+### JWords/testContext
+§ A <XCActivityRecord: 0x…> DATE +0000: A
+§ -[JWords testContext] | -[JWords testContext]
+Test Case '-[M.JWords testContext]' passed
+### JWords/testErrors
+§ related decl 'e' for XCTestErrorCode(_nsError: Error Domain=com.apple.XCTestErrorDomain Code=1 "(null)")
+§ __C_Synthesized.related decl 'e' for XCTestErrorCode(_nsError: Error Domain=com.apple.XCTestErrorDomain Code=1 "(null)")
+§ Error Domain=com.apple.XCTestErrorDomain Code=1 "(null)"
+§ XCTestErrorCode(rawValue: 1) [:] 1 true
+§ Error Domain=com.apple.XCTestErrorDomain Code=1 "(null)" true
+§ related decl 'e' for XCTestErrorCode(_nsError: Error Domain=com.apple.XCTestErrorDomain Code=1 "(null)")
+Test Case '-[M.JWords testErrors]' passed
+### JWords/testIssueWords
+§ Assertion Failure at b.swift:3: c
+§ Assertion Failure at b.swift:3: c
+§ <XCTSourceCodeContext: 0x…>
+§ XCTSourceCodeLocation file:///a/b.swift:3
+§ XCTSourceCodeSymbolInfo i.s @ (null)
+§ XCTSourceCodeFrame: 0x…
+§ false false true
+§ false nil
+§ true true true
+Test Case '-[M.JWords testIssueWords]' passed
+### JWords/testAttachments
+§ public.plain-text 0 nil
+§ a.swift: public.swift-source a.swift
+§ a.png: public.png a.png
+§ a.JPG: public.jpeg a.JPG
+§ a.pdf: com.adobe.pdf a.pdf
+§ a.mov: com.apple.quicktime-movie a.mov
+§ a.html: public.html a.html
+§ a.nothing: dyn.age80655yrby0632 a.nothing
+§ a: public.data a
+§ a.log: com.apple.log a.log
+§ a.csv: public.comma-separated-values-text a.csv
+§ a.xcresult: com.apple.xcode.resultbundle a.xcresult
+§ a.plist: com.apple.property-list a.plist
+§ a.json: public.json a.json
+§ a.zip: public.zip-archive a.zip
+§ a.heic: public.heic a.heic
+§ a.md: net.daringfireball.markdown a.md
+§ public.plain-text
+Test Case '-[M.JWords testAttachments]' passed
+### JWords/testAllowance
+§ 10.0
+§ 90.0
+Tests.swift:44: error: -[M.JWords testAllowance] : Invalid parameter not satisfying: executionTimeAllowance > 0 (NSInternalInconsistencyException)
+Test Case '-[M.JWords testAllowance]' failed
+### JWords/testSkipWords
+§ XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x…>, errorCode: 106) | The operation couldn’t be completed. (com.apple.XCTestErrorDomain error 106.) | XCTest.XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x…>, errorC
+§ XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x…>, errorCode: 106) | nil
+Test Case '-[M.JWords testSkipWords]' passed
+### JWords/testMemory
+Test Case '-[M.JWords testMemory]' passed

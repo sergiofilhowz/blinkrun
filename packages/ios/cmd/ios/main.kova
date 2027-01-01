@@ -1,8 +1,15 @@
 import ios
 import std
+import webview
 
 // `blinkrun ios …` by itself, which is quicker to build than all of Blinkrun.
 
 fn main(args: []String, io: std::Io) u8 {
     return ios::run_ios(args[1..], io)
+}
+
+// The thread of an app's web pages: C calls this where nobody has a `std::Io`, see
+// packages/webview/thread.c.
+export c fn blinkrun_web_pages(seat: mut webview::Seat, io: std::Io) {
+    seat->run_pages(io)
 }

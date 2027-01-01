@@ -10,6 +10,8 @@
     var seen: CGRect?
     /// What the view that is being written says and hasn't come to yet.
     var node: Node?
+    /// The moves of the symbol that is being written
+    var moving: SymbolMoving?
     /// How opaque each thing is put down. What fades a group fades each part of it by itself, unless something makes them one.
     var fade: CGFloat = 1
     /// The parts as one: faded together.
@@ -72,14 +74,15 @@ extension EnvironmentValues {
             default: d.shadows.append(c.change.values[0] as! ShadowStyle)
             }
             return d
+        // What was said for the second level is for the second colour of a symbol: words of that level are a paler first.
         case is ForegroundStyle: return dye(Deeper(level: 0, of: foregrounds))
-        case let h as HierarchicalShapeStyle: return dye(Deeper(level: h.level, of: foregrounds))
+        case let h as HierarchicalShapeStyle: return dye(Deeper(level: h.level, of: Array(foregrounds.prefix(1))))
         case let d as Deeper:
             guard let first = d.of.first else { return plain([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, .quaternaryLabel][min(4, d.level)]) }
             if d.level < d.of.count { return dye(d.of[d.level]) }
             switch first {
-            case is ForegroundStyle: return dye(Deeper(level: d.level, of: foregrounds))
-            case let h as HierarchicalShapeStyle: return dye(Deeper(level: d.level + h.level, of: foregrounds))
+            case is ForegroundStyle: return dye(Deeper(level: d.level, of: Array(foregrounds.prefix(1))))
+            case let h as HierarchicalShapeStyle: return dye(Deeper(level: d.level + h.level, of: Array(foregrounds.prefix(1))))
             case let b as Deeper: return dye(Deeper(level: d.level + b.level, of: b.of))
             case let a as AnyShapeStyle: return dye(Deeper(level: d.level, of: [a.own]))
             // The system's own, each with its name
@@ -213,7 +216,7 @@ extension _ShapeView: Painted {
     func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
         let r = pen.snap(r)
         (under?.own as? any Painted)?.paint(r, e, pen)
-        let s = (pen.node?.now(1, shape) ?? shape).lies(in: r, e.layoutDirection).outline, d = pen.dye(style, e)
+        let s = (pen.node?.now(1, shape) ?? shape).lies(in: r, e.layoutDirection, by: pen.node?.boxes.first).outline, d = pen.dye(style, e)
         if let line = line.map({ pen.node?.now(2, $0) ?? $0 }) { pen.stroke(s, in: r, d, line, smooth: fill.isAntialiased) } else { pen.fill(s, in: r, d, e, rule: fill.isEOFilled ? .evenOdd : .winding, smooth: fill.isAntialiased) }
     }
 }
@@ -355,7 +358,7 @@ extension Marked {
             if name == "overlay" { own.write(pen) }
             let r = pen.snap(v[1] is Edge.Set ? reachWide : frame), d = e.dye(s)
             pen.one { pen in
-                if let shape = v[1] as? any Shape { let f = v[2] as? FillStyle ?? FillStyle(); pen.fill(shape.lies(in: r, e.layoutDirection).outline, in: r, d, e, rule: f.isEOFilled ? .evenOdd : .winding, smooth: f.isAntialiased) } else { pen.fill(.rect(r), in: r, d, e) }
+                if let shape = v[1] as? any Shape { let f = v[2] as? FillStyle ?? FillStyle(); pen.fill(shape.lies(in: r, e.layoutDirection, by: self).outline, in: r, d, e, rule: f.isEOFilled ? .evenOdd : .winding, smooth: f.isAntialiased) } else { pen.fill(.rect(r), in: r, d, e) }
             }
             if name == "background" { own.write(pen) }
         case "border":
@@ -365,7 +368,7 @@ extension Marked {
         case "cornerRadius", "clipShape", "clipped":
             let r = pen.snap(frame), f = name == "clipShape" ? v[1] as? FillStyle ?? FillStyle() : FillStyle()
             list.save()
-            list.clip(name == "clipped" ? .rect(r) : name == "cornerRadius" ? .rounded(r, number(0)) : (v[0] as! any Shape).lies(in: r, e.layoutDirection).outline, f.isEOFilled ? .evenOdd : .winding)
+            list.clip(name == "clipped" ? .rect(r) : name == "cornerRadius" ? .rounded(r, number(0)) : (v[0] as! any Shape).lies(in: r, e.layoutDirection, by: self).outline, f.isEOFilled ? .evenOdd : .winding)
             own.write(pen)
             list.restore()
         case "shadow": change(.shadow(CGSize(width: number(2), height: number(3)), number(1), (v[0] as! Color).resolve(in: e).cgColor))
@@ -568,13 +571,20 @@ extension PictureBox {
         var pen = pen
         pen.node = node
         let r = pen.snap(frame)
+        pen.moving = (node as? LeafNode<Image>)?.moving
         func put(_ i: Image, _ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { let (l, t) = i.sides(e); i.paint(CGRect(x: r.minX - l, y: r.minY, width: r.width + l + t, height: r.height), e, pen) }
         guard let w = node?.ways?[3] as? MovesPicture else { return put(image, r, env, pen) }
         let k = w.part
         if !w.isMoving { node!.ways![3] = nil }
-        if k >= 1 { return put(image, r, env, pen) }
+        if k >= 1, !(w is SwapsSymbol) { return put(image, r, env, pen) }
         // Each as large as it is itself, both in the same middle.
         func room(_ s: CGSize) -> CGRect { pen.snap(CGRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)) }
+        if let s = w as? SwapsSymbol {
+            pen.moving = s.swap.goes
+            put(w.image, room(w.size), w.env, pen)
+            pen.moving = s.swap.comes
+            return put(image, room(spot.size), env, pen)
+        }
         pen.list.layer()
         pen.list.layer(opacity: 1 - k, blend: .plusLighter)
         put(w.image, room(w.size), w.env, pen)

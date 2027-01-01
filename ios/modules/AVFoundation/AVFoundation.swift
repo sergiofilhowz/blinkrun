@@ -45,6 +45,11 @@ open class AVAssetTrack: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sen
     let track: Film.Track
     public var mediaType: AVMediaType { track.type }
     public var trackID: Int32 { track.id }
+    open var naturalSize: CGSize { track.size }
+    open var preferredTransform: CGAffineTransform { track.turn }
+    open var nominalFrameRate: Float { track.rate }
+    open var estimatedDataRate: Float { track.bits }
+    open var timeRange: CMTimeRange { CMTimeRange(start: .zero, duration: track.duration) }
     init(_ t: Film.Track) { track = t }
 }
 open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sendable {
@@ -64,6 +69,20 @@ open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sendable
     func allTracks() async throws -> [AVAssetTrack] { try await film().tracks.map { AVAssetTrack($0) } }
     open func loadTracks(withMediaType t: AVMediaType) async throws -> [AVAssetTrack] { try await allTracks().filter { $0.mediaType == t } }
     open func cancelLoading() { lock.withLock { reading?.cancel() } }
+
+    // As it was asked before there was `load`: who asks waits until the file is read.
+    private func now<T>(_ other: T, _ f: @escaping (Film) -> T) -> T {
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var out = other, f = f
+        Task.detached { if let film = try? await self.film() { out = f(film) }; done.signal() }
+        done.wait()
+        return out
+    }
+    open var duration: CMTime { now(.zero, \.duration) }
+    open var tracks: [AVAssetTrack] { now([]) { $0.tracks.map { AVAssetTrack($0) } } }
+    open var isPlayable: Bool { now(false, \.isPlayable) }
+    open var preferredTransform: CGAffineTransform { tracks.first { $0.mediaType == .video }?.preferredTransform ?? .identity }
+    open func tracks(withMediaType t: AVMediaType) -> [AVAssetTrack] { tracks.filter { $0.mediaType == t } }
 }
 open class AVURLAsset: AVAsset, @unchecked Sendable {
     public let url: URL, resourceLoader = AVAssetResourceLoader()
@@ -112,7 +131,7 @@ open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
 @_foreign public enum AVAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized }
 /// A phone without a camera: an app may ask whether it may use it.
 public final class AVCaptureDevice: NSObject, @unchecked Sendable {
-    private static func name(_ t: AVMediaType) -> (String, String, String) { t == .audio ? ("microphone", "Would Like to Access the Microphone", "NSMicrophoneUsageDescription") : ("camera", "Would Like to Access the Camera", "NSCameraUsageDescription") }
+    private static func name(_ t: AVMediaType) -> (String, String, String) { t == .audio ? ("microphone", "Allow “%@” to access your microphone?", "NSMicrophoneUsageDescription") : ("camera", "Allow “%@” to access your camera?", "NSCameraUsageDescription") }
     public class func authorizationStatus(for t: AVMediaType) -> AVAuthorizationStatus { switch _Permissions.status(name(t).0) { case .undetermined: .notDetermined; case .denied: .denied; case .granted: .authorized } }
     public class func requestAccess(for t: AVMediaType, completionHandler f: @escaping @Sendable (Bool) -> Void) { let n = name(t); _Permissions.ask(n.0, n.1, reason: n.2, otherwise: false) { yes in DispatchQueue.global().async { f(yes) } } }
     public class func requestAccess(for t: AVMediaType) async -> Bool { await withCheckedContinuation { c in requestAccess(for: t) { c.resume(returning: $0) } } }

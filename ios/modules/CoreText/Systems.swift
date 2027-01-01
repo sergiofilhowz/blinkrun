@@ -36,7 +36,7 @@ extension CTFontDescriptor {
         if let name { return of(all, name) }
         if let family { return all.first { $0.0 == family }.map { ($0.1, 0) } }
         guard let use else { return nil }
-        let w = Self.weights.first { $0.usage == use }?.weight ?? (use == "CTFontEmphasizedUsage" || use == "UICTFontTextStyleHeadline" ? Self.weights[5].weight : 0)
+        let w = Self.weights.first { $0.usage == use }?.weight ?? (use == "CTFontEmphasizedUsage" || use == "UICTFontTextStyleHeadline" ? Self.weights[5].weight : use.hasPrefix("UICTFontTextStyleExtraLargeTitle") ? Self.weights[6].weight : 0)
         if let m = of([("CTFontSystemUIMonospaced", .mono)], use.replacingOccurrences(of: "Monospaced", with: "Monospaced-")) { return m }
         return ((traits[Self.design] as? String).flatMap { d in designs.first { !$0.0.isEmpty && d.hasSuffix($0.0) }?.1 } ?? .usual, w)
     }

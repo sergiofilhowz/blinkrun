@@ -1,0 +1,278 @@
+import gfx
+import gfx::raster
+import layout
+import paint
+import std::math
+
+// The page in pieces, for a window that somebody else scrolls: each lies at its place in the page,
+// so that what is only scrolled is never painted again. What is fixed in the window is painted into
+// the pieces that it lies over, which are others after a scroll.
+
+// How large a piece is, in px of the screen. A phone is not as wide as one.
+const TILE_WIDTH: u32 = 1536
+
+const TILE_HEIGHT: u32 = 640
+
+struct Tile {
+    column: u32,
+    row: u32,
+    // What it looks like: `paint::Prints.of_part`.
+    print: u64,
+    // 0 for one that shows the ground alone and has no picture.
+    id: u32,
+}
+
+// What somebody has of a page.
+pub struct Tiling {
+    // How many px of the screen one of the page is wide.
+    scale: f64,
+    tiles: List<Tile>,
+    // The number of the last piece.
+    pub next: u32,
+    version: u64,
+    scroll: Point,
+    base: gfx::Color,
+    opaque: bool,
+    // A piece that was wanted isn't painted yet.
+    pub owes: bool,
+}
+
+pub struct FreshTile {
+    pub id: u32,
+    // In px of the screen, from the page's corner.
+    pub left: u32,
+    pub top: u32,
+    pub picture: gfx::Surface,
+}
+
+pub struct TileNews {
+    pub fresh: List<FreshTile>,
+    // The numbers of those that nobody has to keep any more.
+    pub gone: List<u32>,
+    // The colour of the ground, where there is no piece either.
+    pub base: gfx::Color,
+}
+
+// `first` is the number before that of the first piece.
+pub fn Tiling.new(first: u32) Tiling {
+    return Tiling{
+        scale: 0.0,
+        tiles: List<Tile>.new(),
+        next: first,
+        version: 0,
+        scroll: Point{ x: 0.0, y: 0.0 },
+        base: gfx::WHITE,
+        opaque: true,
+        owes: false,
+    }
+}
+
+// A part of the page as it looks now, in px of the page; `scale` px of the picture are one of them.
+pub fn (t: mut Tab)->picture_of(part: Rect, scale: f64, opaque: bool) gfx::Surface {
+    let what = Paint{ rect: part, full_page: true, scale: scale, background: opaque, .. }
+    let held: List<HeldMotions> = t->stand_for_picture(what)
+    let made: gfx::Surface = t.page->picture(what)
+    if held.len() > 0 {
+        t->resume_motions(held)
+    }
+    return made
+}
+
+// Whether the page looks as it did.
+pub fn (k: Tiling).is_of(t: Tab, scale: f64, opaque: bool) bool {
+    return (
+        !k.owes
+        && k.scale == scale
+        && k.opaque == opaque
+        && k.version == t.page.version()
+        && k.scroll == t.page.scroll_offset(t.page.document)
+    )
+}
+
+// Columns and rows, without the last ones.
+struct TileRange {
+    left: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
+}
+
+fn (area: Rect).tiles_at(scale: f64, page: [2]u32) TileRange {
+    let left: f64 = math::max(math::floor(area.x * scale), 0.0)
+    let top: f64 = math::max(math::floor(area.y * scale), 0.0)
+    let right: f64 = math::min(math::ceil((area.x + area.width) * scale), f64(page[0]))
+    let bottom: f64 = math::min(math::ceil((area.y + area.height) * scale), f64(page[1]))
+    if right <= left || bottom <= top {
+        return TileRange{ left: 0, top: 0, right: 0, bottom: 0 }
+    }
+    return TileRange{
+        left: u32(left) / TILE_WIDTH,
+        top: u32(top) / TILE_HEIGHT,
+        right: (u32(right) + TILE_WIDTH - 1) / TILE_WIDTH,
+        bottom: (u32(bottom) + TILE_HEIGHT - 1) / TILE_HEIGHT,
+    }
+}
+
+fn (r: TileRange).has(column: u32, row: u32) bool {
+    return column >= r.left && column < r.right && row >= r.top && row < r.bottom
+}
+
+// Brings up to date what is seen of the page, `seen`, and then one piece of `near`, which is around
+// it: if there are more, `tiling.owes` says so. Both are in the page. What lies outside of `near`
+// goes. Without `opaque` nothing stands behind the page.
+pub fn (t: mut Tab)->paint_tiles(
+    tiling: mut Tiling,
+    seen: Rect,
+    near: Rect,
+    scale: f64,
+    opaque: bool,
+) TileNews {
+    let held: List<HeldMotions> = t->stand_for_picture(Paint{ .. })
+    if held.len() > 0 {
+        t->resume_motions(held)
+    }
+    return t.page->painted_tiles(mut tiling, seen, near, scale, opaque)
+}
+
+fn (p: mut Page)->painted_tiles(
+    tiling: mut Tiling,
+    seen: Rect,
+    near: Rect,
+    scale: f64,
+    opaque: bool,
+) TileNews {
+    var news = TileNews{ fresh: List<FreshTile>.new(), gone: List<u32>.new(), base: gfx::WHITE }
+    let scroll: Point = p.scroll_offset(p.document)
+    let size: Size = p.page_extent()
+    let page: [2]u32 = [
+        u32(math::max(math::round(size.width * scale), 1.0)),
+        u32(math::max(math::round(size.height * scale), 1.0)),
+    ]
+    if tiling.scale != scale || tiling.opaque != opaque {
+        for it in tiling.tiles {
+            if it.id != 0 {
+                news.gone->push(it.id)
+            }
+        }
+        tiling.tiles->clear()
+    }
+    let area = Rect{
+        x: near.x - scroll.x,
+        y: near.y - scroll.y,
+        width: near.width,
+        height: near.height,
+    }
+    var shown: Shown = p->shown_things(area, true)
+    // On whole px of the screen, as the app scrolls.
+    shown.state.lead = [
+        math::round(scroll.x * scale) / scale,
+        math::round(scroll.y * scale) / scale,
+    ]
+    let list: paint::DisplayList = p->record_fitted(mut shown)
+    let under: gfx::Color
+    if opaque {
+        under = list.base
+    } else {
+        under = paint::CLEAR
+    }
+    if under != tiling.base {
+        for it in mut tiling.tiles {
+            it.print = ~it.print
+        }
+    }
+    let prints: paint::Prints = list.prints(shown.state, opaque)
+    let wanted: TileRange = seen.tiles_at(scale, page)
+    let around: TileRange = near.tiles_at(scale, page)
+    var kept = List<Tile>.new()
+    for it in tiling.tiles {
+        if around.has(it.column, it.row) {
+            kept->push(it)
+        } else if it.id != 0 {
+            news.gone->push(it.id)
+        }
+    }
+    var fonts: layout::Fonts = p->take_measures()
+    var owes: bool = false
+    var more: u32 = 1
+    for turn in 0..<2 {
+        for row in around.top..<around.bottom {
+            for column in around.left..<around.right {
+                if wanted.has(column, row) != (turn == 0) {
+                    continue
+                }
+                let left: u32 = column * TILE_WIDTH
+                let top: u32 = row * TILE_HEIGHT
+                let right: u32 = math::min(left + TILE_WIDTH, page[0])
+                let bottom: u32 = math::min(top + TILE_HEIGHT, page[1])
+                let print: u64 = prints.of_part(
+                    raster::Rect{
+                        left: f32((f64(left) - 2.0) / scale),
+                        top: f32((f64(top) - 2.0) / scale),
+                        right: f32((f64(right) + 2.0) / scale),
+                        bottom: f32((f64(bottom) + 2.0) / scale),
+                    },
+                )
+                // The last one of a page that has grown is larger now.
+                let look: u64 = (print ^ (u64(right - left) << 32)) ^ u64(bottom - top)
+                let at: ?usize = kept.index_where(fn(it: Tile) bool {
+                    return it.column == column && it.row == row
+                })
+                if at != null && kept[at].print == look {
+                    continue
+                }
+                if turn == 1 {
+                    if more == 0 {
+                        owes = true
+                        continue
+                    }
+                    more -= 1
+                }
+                var id: u32 = 0
+                if print != 0 {
+                    tiling.next += 1
+                    id = tiling.next
+                    let part = raster::Rect{
+                        left: f32(f64(left) / scale),
+                        top: f32(f64(top) / scale),
+                        right: f32(f64(right) / scale),
+                        bottom: f32(f64(bottom) / scale),
+                    }
+                    news.fresh->push(
+                        FreshTile{
+                            id: id,
+                            left: left,
+                            top: top,
+                            picture: list.draw_with(
+                                part,
+                                f32(scale),
+                                under,
+                                shown.state,
+                                mut fonts,
+                            ),
+                        },
+                    )
+                }
+                let made = Tile{ column: column, row: row, print: look, id: id }
+                if at == null {
+                    kept->push(made)
+                } else {
+                    if kept[at].id != 0 {
+                        news.gone->push(kept[at].id)
+                    }
+                    kept[at] = made
+                }
+            }
+        }
+    }
+    p->give_measures(own fonts)
+    p->take_back(mut shown.state, shown.loans)
+    tiling.tiles = own kept
+    tiling.scale = scale
+    tiling.opaque = opaque
+    tiling.base = under
+    tiling.owes = owes
+    tiling.version = p.version()
+    tiling.scroll = scroll
+    news.base = under
+    return news
+}

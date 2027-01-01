@@ -18,7 +18,7 @@
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
 @_native("rt.line_breaks") func _lineBreaks(_ at: Int, _ count: Int, _ into: Int) -> Int
 @_native("rt.hyphen_cuts") func _hyphenCuts(_ at: Int, _ count: Int, _ language: Int, _ size: Int, _ into: Int) -> Int
-/// Of the time zones that come with blinkrun: 0 one by its name, as a file of the tz database, 1 all names, a line each, 2 the version.
+/// Of the time zones that come with blinkrun: 0 one by its name, as a file of the tz database, 1 the names that an iPhone lists, a line each, 2 the version.
 /// How long it is, and it is written if there is room for it.
 @_native("rt.zone") func _zone(_ what: Int, _ name: String, _ to: Int, _ room: Int) -> Int
 public func _zoneBytes(_ what: Int, _ name: String = "") -> [UInt8] {
@@ -30,6 +30,12 @@ public func _zoneBytes(_ what: Int, _ name: String = "") -> [UInt8] {
 public func _languageBytes(_ name: String, _ part: Int) -> [UInt8] {
     let count = _language(name, part, 0, 0)
     return count == 0 ? [] : [UInt8](unsafeUninitializedCapacity: count) { b, n in n = _language(name, part, Int(bitPattern: b.baseAddress!), count) }
+}
+@_native("rt.packed_part") func _packedPart(_ which: Int, _ part: Int, _ to: Int, _ room: Int) -> Int
+/// A part of what `packages/text/tools` packed, as lines: `which` 0 is the kinds of characters, 1 the rules of transforms. Nothing when there is no such part.
+public func _nativePart(_ which: Int, _ part: Int) -> String {
+    let count = _packedPart(which, part, 0, 0)
+    return count == 0 ? "" : String(unsafeUninitializedCapacity: count) { _packedPart(which, part, Int(bitPattern: $0.baseAddress!), count) }
 }
 /// The words of English, a line each and sorted by their bytes; `!` ends one that isn't to be offered.
 @_native("rt.words") func _words(_ to: Int, _ room: Int) -> Int

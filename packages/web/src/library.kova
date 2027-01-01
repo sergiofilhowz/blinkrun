@@ -141,7 +141,13 @@ pub fn (p: mut Page)->load_library(vm: mut jsvm::Vm, file: usize) jsvm::Value!js
     if code.error != null {
         return vm->throw_syntax("${LIBRARY_NAMES[file]}:${code.error.line}: ${code.error.message}")
     }
-    let body: jsvm::Value = try vm->run_script(mut p, code)
+    let before: u32 = vm->enter_realm(0)
+    let ran: jsvm::Value!jsvm::Thrown = vm->run_script(mut p, code)
+    vm->enter_realm(before)
+    if ran.error != null {
+        return ran.error
+    }
+    let body: jsvm::Value = ran
     let internals: jsvm::Value = p.realm.prototypes[usize(CLASS_INTERNALS)]
     let other: jsvm::Value = vm->native_function(internal_id(INTERNAL_LIBRARY), "library", 1)
     let given: [3]jsvm::Value = [p.realm.global, internals, other]
