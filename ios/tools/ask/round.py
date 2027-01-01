@@ -338,6 +338,17 @@ def expected(q):
     return DURATIONS.get(q.name) or q.seconds()
 
 
+def late(q):
+    """How many rounds it has waited for its turn."""
+    at = os.path.join(q.folder, ".late")
+    return int(read(at) or 1) if os.path.exists(at) else 0
+
+
+def turn(q):
+    """Who has waited longest comes first, and of those the shortest."""
+    return -late(q), expected(q)
+
+
 def take():
     """What is complete and waits. From here on it's ours: what comes under the same name is another question."""
     got = []
@@ -366,7 +377,7 @@ def back(questions):
         if os.path.exists(to):  # a newer one is there already
             shutil.rmtree(os.path.join(WORK, q.name), ignore_errors=True)
         else:
-            write(os.path.join(WORK, q.name, ".late"), "")
+            write(os.path.join(WORK, q.name, ".late"), str(late(q) + 1))
             os.rename(os.path.join(WORK, q.name), to)
             os.utime(to, (0, 0))
     if questions:
@@ -390,8 +401,8 @@ def groups(questions):
 def work(questions):
     """Answers what there's time for, and gives the rest."""
     rest, first = [], True
-    late = [q for q in questions if q.project and os.path.exists(os.path.join(q.folder, ".late"))][:1]
-    for q in late:
+    urgent = sorted([q for q in questions if q.project and late(q) > 1], key=turn)[:1]
+    for q in urgent:
         project(q)
         first = False
     for group in groups([q for q in questions if not q.project]):
@@ -404,26 +415,34 @@ def work(questions):
         for q in group:
             if q not in good:
                 whole(q)
-        good.sort(key=expected)
+        good.sort(key=turn)
         opening.join()
-        for q, (code, said) in zip(list(good), together(*[("install", UDID, os.path.join(PRODUCTS, q.module + ".app")) for q in good])):
-            if code:
-                fail(q, "it can't be installed: " + said)
-                whole(q)
-                good.remove(q)
-        say("installed")
-        installed = list(good)
-        while good:
-            some = [good.pop(0)]
-            while good and sum(map(expected, some)) + expected(good[0]) < 300:
-                some.append(good.pop(0))
-            if not first and passed() + sum(map(expected, some)) > SOFT + 60:
-                rest += some + good
-                break
-            chunk(some)
-            first = False
-        together(*[("uninstall", UDID, q.bundle) for q in installed])
-    for q in [q for q in questions if q.project and q not in late]:
+        while good and (first or passed() + 30 + expected(good[0]) < SOFT + 60):
+            some, until = [], passed() + 30
+            for q in good:
+                if not some or until + expected(q) < SOFT + 60:
+                    some.append(q)
+                    until += expected(q)
+            good = [q for q in good if q not in some]
+            for q, (code, said) in zip(list(some), together(*[("install", UDID, os.path.join(PRODUCTS, q.module + ".app")) for q in some])):
+                if code:
+                    fail(q, "it can't be installed: " + said)
+                    whole(q)
+                    some.remove(q)
+            say("installed %d, %d have to wait" % (len(some), len(good)))
+            installed = list(some)
+            while some:
+                part = [some.pop(0)]
+                while some and sum(map(expected, part)) + expected(some[0]) < 300:
+                    part.append(some.pop(0))
+                if not first and passed() + sum(map(expected, part)) > SOFT + 90:
+                    good = part + some + good
+                    break
+                chunk(part)
+                first = False
+            together(*[("uninstall", UDID, q.bundle) for q in installed])
+        rest += good
+    for q in [q for q in questions if q.project and q not in urgent]:
         if not first and passed() + expected(q) > SOFT + 60:
             rest.append(q)
         else:
