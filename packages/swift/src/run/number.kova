@@ -2,6 +2,7 @@ import std::math
 import swiftc::code
 import swiftc::raw
 import text::number
+import text::real
 
 // Numbers of a running program as text, and back. A real number comes and goes as its bits.
 
@@ -581,11 +582,11 @@ fn half_quotient(high: u64, next: u64, d1: u64, d0: u64) u64 {
 }
 
 c fn fmod(x: u64, y: u64) u64 {
-    return f64.to_bits(raw::fmod(f64.from_bits(x), f64.from_bits(y)))
+    return f64.to_bits(real::fmod(f64.from_bits(x), f64.from_bits(y)))
 }
 
 c fn remainder(x: u64, y: u64) u64 {
-    return f64.to_bits(raw::remainder(f64.from_bits(x), f64.from_bits(y)))
+    return f64.to_bits(real::remainder(f64.from_bits(x), f64.from_bits(y)))
 }
 
 c fn fma(x: u64, y: u64, z: u64) u64 {

@@ -30,3 +30,8 @@ test "patterns" {
     testing::expect(fits("iphonesimulator27.0", "*simulator*"))
     testing::expect(!fits("iphonesimulator27.0", "macosx*"))
 }
+
+test "a file that a target has twice" {
+    let files: List<String> = each_once(["/a/Lock.swift", "/a/Map.swift", "/a/Lock.swift"])
+    testing::expect(files.join(" ") == "/a/Lock.swift /a/Map.swift")
+}

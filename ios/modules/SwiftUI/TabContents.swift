@@ -45,7 +45,7 @@ extension TabView {
 }
 
 /// Tabs that belong together: a sidebar shows them under a header, a row of tabs one after the other.
-public struct TabSection<Header, Content, Footer, TabValue: Hashable>: TabContent, Basic { let content: Content }
+nonisolated public struct TabSection<Header, Content, Footer, TabValue: Hashable>: TabContent, Basic { let content: Content }
 extension TabSection: Made where Content: View { func made(_ n: Node) -> some View { content } }
 extension TabSection where Header: View, Content: TabContent, Footer == EmptyView, TabValue == Content.TabValue {
     public nonisolated init(@TabContentBuilder<TabValue> content: () -> Content, @ViewBuilder header: () -> Header) { self.content = content() }

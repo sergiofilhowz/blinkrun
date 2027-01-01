@@ -123,7 +123,20 @@ private struct Switch: UIViewRepresentable {
     func sizeThatFits(_ p: ProposedViewSize, uiView: UISwitch, context: Context) -> CGSize? { CGSize(width: 61, height: 28) }
 }
 extension Link: Made { func made(_ n: Node) -> some View { let open = n.env.openURL; return Button(action: { open(url) }) { label }.kept("kind", Kind.link) } }
-extension ShareLink: Made { func made(_ n: Node) -> some View { Button(action: { unready("the sheet that shares") as Void }) { label } } }
+extension ShareLink: Made {
+    func made(_ n: Node) -> some View {
+        Button(action: { [weak n] in
+            let all: [Any] = items.map { i in
+                switch i {
+                case is String, is URL: return i
+                case let s as AttributedString: return NSAttributedString(s)
+                default: unready("sharing a value of the app's own")
+                }
+            }
+            UIActivityViewController(activityItems: all, applicationActivities: nil).opens(in: n?.host?.view.window)
+        }) { label }
+    }
+}
 /// The screen of a link whose being open the app keeps.
 private struct Led<D: View>: ViewModifier {
     let open: Binding<Bool>?, to: D?
@@ -359,7 +372,13 @@ extension ColorPicker: Made {
         let hidden = n.hidesLabels, chosen = selection.wrappedValue
         return HStack {
             if !hidden { label; Spacer() }
-            Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.resolve(in: e).cgColor, e.traits) }.padding(.vertical, n.inList ? -4 : 0)
+            Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.resolve(in: e).cgColor, e.traits) }.padding(.vertical, n.inList ? -4 : 0).contentShape(Rectangle()).onTapGesture { [weak n] in
+                guard let n, n.env.isEnabled else { return }
+                let c = UIColorPickerViewController()
+                (c.supportsAlpha, c.selectedColor) = (supportsOpacity, UIColor(selection.wrappedValue))
+                c.chose = { selection.wrappedValue = Color($0) }
+                c.opens(in: n.host?.view.window)
+            }
         }
         .kept("well", label, chosen)
     }

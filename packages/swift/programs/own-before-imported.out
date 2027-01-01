@@ -1,0 +1,4 @@
+Timer<Int>(base: 3)
+2
+[2] true
+exit 0

@@ -292,7 +292,7 @@ public struct TextSelection: Equatable, Hashable, Sendable {
     public init(ranges: RangeSet<String.Index>) { indices = .multiSelection(ranges) }
     public var isInsertion: Bool { if case .selection(let r) = indices { r.isEmpty } else { false } }
 }
-@MainActor @preconcurrency public protocol TextSelectability { static var allowsSelection: Bool { get } }
+public protocol TextSelectability { static var allowsSelection: Bool { get } }
 public struct EnabledTextSelectability: TextSelectability { public static let allowsSelection = true }
 public struct DisabledTextSelectability: TextSelectability { public static let allowsSelection = false }
 extension TextSelectability where Self == EnabledTextSelectability { public static var enabled: Self { Self() } }

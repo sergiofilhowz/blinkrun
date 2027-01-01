@@ -16,6 +16,7 @@ fn (p: Page).has_form_activation(node: u32) bool {
                 || kind.is_button()
                 || kind == InputKind.File
                 || kind == InputKind.Color
+                || (p.options.in_app && kind.is_temporal())
             )
         }
         _ => return false
@@ -86,6 +87,17 @@ fn (p: mut Page)->activate_control(vm: mut jsvm::Vm, node: u32, event: u32) bool
                 return true
             }
             InputKind.Button => {}
+            InputKind.Color,
+            InputKind.Date,
+            InputKind.Month,
+            InputKind.Week,
+            InputKind.Time,
+            InputKind.DateTimeLocal => {
+                if p.options.in_app && !p.is_fixed_input(node) {
+                    p->let_choose(node)
+                }
+                return false
+            }
             _ => return false
         }
         p->invoke_popover(mut vm, node, event)

@@ -255,10 +255,24 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
     for i in 0..<m.files.len() {
         m.files[i] = as_it_is(m.files[i], io)
     }
+    m.files = each_once(m.files)
     for i in 0..<m.resources.len() {
         m.resources[i].from = as_it_is(m.resources[i].from, io)
     }
     return m
+}
+
+// Xcode skips a file that a target has twice, and says so.
+fn each_once(files: []String) List<String> {
+    var seen = Set<String>.new()
+    var out = List<String>.new()
+    for file in files {
+        if !seen.contains(file) {
+            seen->add(file.clone())
+            out->push(file.clone())
+        }
+    }
+    return out
 }
 
 // The files of a folder that aren't of the target that has it, or that are of one that has it not.

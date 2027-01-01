@@ -236,7 +236,8 @@ enum English {
     /// Whether it says many already.
     private static func isMany(_ l: String) -> Bool {
         if odd.contains(where: { l == $0.1 || l.hasSuffix($0.1) && !alone.contains($0.0) }) || l.hasSuffix("men") && !notMen.contains(l) { return true }
-        return l.count > 2 && l.hasSuffix("s") && !l.hasSuffix("ss") && !l.hasSuffix("us") && !l.hasSuffix("is") && !ones.contains(l) || ["menus", "gurus", "skis", "taxis", "emus", "bikinis", "kiwis", "emojis"].contains(l)
+        if ["menus", "gurus", "skis", "taxis", "emus", "bikinis", "kiwis", "emojis"].contains(l) { return true }
+        return l.count > 2 && l.hasSuffix("s") && !l.hasSuffix("ss") && !l.hasSuffix("us") && !l.hasSuffix("is") && !ones.contains(l)
     }
     /// A name that is letters, "TV" or "MB", and one written like "iPhone" stay; "CUP" is a word.
     private static func isName(_ w: String) -> Bool {

@@ -700,6 +700,8 @@ fn (r: mut Reader)->quality() gfx::Quality {
         0 => return gfx::Quality.Nearest
         1 => return gfx::Quality.Low
         2 => return gfx::Quality.Medium
+        3 => return gfx::Quality.Mean
+        4 => return gfx::Quality.Steps
         _ => {
             r.bad = true
             return gfx::Quality.Low

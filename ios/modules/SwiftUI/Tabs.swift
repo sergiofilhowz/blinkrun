@@ -3,7 +3,7 @@
 // Several screens of which one shows: chosen from a row of glass at the bottom, or by turning pages.
 
 public struct TabRole: Hashable, Sendable { let own: Int; public static let search = Self(own: 0) }
-public struct Tab<Value: Hashable, Content: View, Label: View>: TabContent, Basic {
+nonisolated public struct Tab<Value: Hashable, Content: View, Label: View>: TabContent, Basic {
     public typealias TabValue = Value
     let value: Value?, role: TabRole?, content: Content, label: Label
     public nonisolated init(value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.value, self.role, self.content, self.label) = (value, role, content(), label()) }
@@ -28,7 +28,7 @@ extension Tab where Value == Never, Label == SwiftUI.Label<Text, Image> {
 /// The tab to search in has its name and picture from the system.
 extension Tab where Label == DefaultTabLabel { public nonisolated init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(role: role) } } }
 extension Tab where Value == Never, Label == DefaultTabLabel { public nonisolated init(role: TabRole?, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(role: role) } } }
-public struct DefaultTabLabel: View {
+nonisolated public struct DefaultTabLabel: View {
     let role: TabRole?
     public var body: some View { if role == .search { SwiftUI.Label("Search", systemImage: "magnifyingglass") } }
 }
@@ -54,9 +54,9 @@ public struct TabView<Selection: Hashable, Content: View>: Basic {
     public nonisolated init(selection: Binding<Selection>, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
 }
 extension TabView where Selection == Int { public nonisolated init(@ViewBuilder content: () -> Content) { (selection, self.content) = (nil, content()) } }
-public protocol TabViewStyle {}
-public struct DefaultTabViewStyle: TabViewStyle { public nonisolated init() {} }
-public struct PageTabViewStyle: TabViewStyle {
+@MainActor @preconcurrency public protocol TabViewStyle {}
+nonisolated public struct DefaultTabViewStyle: TabViewStyle { public nonisolated init() {} }
+nonisolated public struct PageTabViewStyle: TabViewStyle {
     public struct IndexDisplayMode: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), never = Self(own: 2) }
     let dots: IndexDisplayMode
     public nonisolated init(indexDisplayMode: IndexDisplayMode = .automatic) { dots = indexDisplayMode }

@@ -6,7 +6,7 @@ public struct RedactionReasons: OptionSet, Sendable { public let rawValue: Int; 
 public struct TaskPriorityOrNone {}
 /// A turn in space, around an axis through a place of the frame.
 struct Turn3: Sendable { let angle: Angle, x: CGFloat, y: CGFloat, z: CGFloat, anchor: UnitPoint, deep: CGFloat, perspective: CGFloat }
-@MainActor @preconcurrency public protocol VisualEffect: Sendable, Animatable {}
+public protocol VisualEffect: Sendable, Animatable {}
 public struct EmptyVisualEffect: VisualEffect { public nonisolated init() {} }
 public struct ChangedEffect<E: VisualEffect>: VisualEffect { let own: E, name: String, values: [any Sendable] }
 extension VisualEffect {

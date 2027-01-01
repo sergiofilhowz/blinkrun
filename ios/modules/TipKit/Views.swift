@@ -17,7 +17,7 @@ public struct MiniTipViewStyle: TipViewStyle {
     public func makeBody(configuration c: Configuration) -> some View { Usual(c: c) }
 }
 extension TipViewStyle where Self == MiniTipViewStyle { public nonisolated static var miniTip: MiniTipViewStyle { MiniTipViewStyle() } }
-private struct StyleKey: EnvironmentKey { static let defaultValue: any TipViewStyle = MiniTipViewStyle() }
+private struct StyleKey: EnvironmentKey { nonisolated(unsafe) static let defaultValue: any TipViewStyle = MiniTipViewStyle() }
 private struct BackKey: EnvironmentKey { static let defaultValue: AnyShapeStyle? = nil }
 private struct CornerKey: EnvironmentKey { static let defaultValue: CGFloat = 13 }
 private struct ImageKey: EnvironmentKey { static let defaultValue: CGSize? = nil }

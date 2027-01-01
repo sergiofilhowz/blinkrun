@@ -845,7 +845,6 @@ fn (f: mut FontSystem)->shape_gap(
         f.buffer->add(c, u32(i))
         i += d.encoded_length
     }
-    f.buffer->map_glyphs(mut entry.face)
     let layout: mut shape::FaceLayout = mut f.layouts[layout_id]
     let bytes: []u8 = entry.face.bytes()
     var asked: List<shape::Feature> = f.feature_sets[usize(options.features)].clone()
@@ -884,7 +883,8 @@ fn (f: mut FontSystem)->shape_gap(
         feature_set,
         asked,
     )
-    layout->substitute_all(bytes, mut f.buffer, plan)
+    f.buffer->map_glyphs(mut entry.face, layout.joining_sign(plan))
+    layout->substitute_all(entry.face.bytes(), mut f.buffer, plan)
     if options.upright {
         f->place_upright(font_id, css_size, plan)
         return

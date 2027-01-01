@@ -1,0 +1,4 @@
+module Atoms {
+    header "atoms.h"
+    export *
+}

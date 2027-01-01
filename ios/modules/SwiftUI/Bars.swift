@@ -710,7 +710,17 @@ final class ScreenBox: Box, Drawn {
         var named = (isBig ? big : title ?? called)?.spoken() ?? []
         if isBig, let bigLine { let all = bigLine.spoken(); named += bigLine is TitleBox ? all : [piece(.staticText, name, at: seen(CGRect(x: frame.minX + 16, y: bigLine.frame.minY - rises, width: frame.width - 32, height: bigLine.frame.height)), in: all)] }
         else if !isBig, let line, let t = title ?? called { named = line.frame.minX < t.frame.minX - 0.34 ? line.spoken() + named : named + line.spoken() }
-        return (own.flatMap { $0.spoken() }.dotsLast, has ? (big?.words ?? title?.words ?? name ?? env.told("stackName") ?? (bare || shows && title == nil && (lies || isNext || seek.map { $0.at != .bottom } == true) ? "_TtGC7SwiftUI32NavigationStackHosting" : shows && title == nil && env.told["oldStack"] != nil ? "_TtGC7SwiftUI19UIHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, said(lead) + named + center + said(trail + over) + (seek?.scopes?.cells.flatMap { $0.spoken() } ?? []) + blank) : nil, said(low + under))
+        let all = own.flatMap { $0.spoken() }.dotsLast
+        guard has else { return (all, nil, said(low + under)) }
+        let isUntold = shows && title == nil, isOwn = bare || isUntold && (lies || isNext || seek.map { $0.at != .bottom } == true)
+        let unnamed = isOwn ? "_TtGC7SwiftUI32NavigationStackHosting" : isUntold && env.told["oldStack"] != nil ? "_TtGC7SwiftUI19UIHosting" : ""
+        let says: String = big?.words ?? title?.words ?? name ?? env.told("stackName") ?? unnamed
+        var inBar = said(lead) + named
+        inBar += center
+        inBar += said(trail + over)
+        if let scopes = seek?.scopes { inBar += scopes.cells.flatMap { $0.spoken() } }
+        inBar += blank
+        return (all, (says, bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, inBar), said(low + under))
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.

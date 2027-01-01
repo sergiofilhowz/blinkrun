@@ -43,7 +43,9 @@ public final class CIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Send
     public init?(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat, colorSpace s: CGColorSpace) { guard s.model == .rgb else { return nil }; (self.red, self.green, self.blue, self.alpha, colorSpace) = (red, green, blue, alpha, s) }
     public init(cgColor c: CGColor) {
         let s = CGColorSpace(name: CGColorSpace.sRGB)!, c = c.colorSpace?.model == .rgb ? c : c.converted(to: s, intent: .defaultIntent, options: nil) ?? c, p = c.components ?? [0, 0, 0, 1]
-        (red, green, blue, alpha, colorSpace) = p.count > 3 ? (p[0], p[1], p[2], p[3], c.colorSpace ?? s) : (p[0], p[0], p[0], p.last!, s)
+        let isWhole = p.count > 3
+        (red, green, blue) = (p[0], p[isWhole ? 1 : 0], p[isWhole ? 2 : 0])
+        (alpha, colorSpace) = (isWhole ? p[3] : p.last!, isWhole ? c.colorSpace ?? s : s)
     }
     public convenience init(string s: String) { let p = s.split(separator: " ").map { CGFloat(Double($0) ?? 0) } + [0, 0, 0]; self.init(red: p[0], green: p[1], blue: p[2], alpha: p.count > 6 ? p[3] : 1) }
     public required convenience init?(coder: NSCoder) { self.init(string: coder.decodeObject(forKey: "CI_COLOR") as? String ?? "") }
@@ -70,19 +72,19 @@ public final class CIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Send
     public static let L8 = CIFormat(rawValue: 262), R8 = CIFormat(rawValue: 257), A8 = CIFormat(rawValue: 259), LA8 = CIFormat(rawValue: 261), RG8 = CIFormat(rawValue: 260), L16 = CIFormat(rawValue: 518), R16 = CIFormat(rawValue: 513), A16 = CIFormat(rawValue: 515), LA16 = CIFormat(rawValue: 517), RG16 = CIFormat(rawValue: 516)
     public static let Lh = CIFormat(rawValue: 2054), Rh = CIFormat(rawValue: 2049), Ah = CIFormat(rawValue: 2051), LAh = CIFormat(rawValue: 2053), RGh = CIFormat(rawValue: 2052), Lf = CIFormat(rawValue: 2310), Rf = CIFormat(rawValue: 2305), Af = CIFormat(rawValue: 2307), LAf = CIFormat(rawValue: 2309), RGf = CIFormat(rawValue: 2308)
 }
-@_foreign public struct CIImageOption: RawRepresentable, Hashable, Sendable {
+@_foreign public struct CIImageOption: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
-    public static let colorSpace = CIImageOption(rawValue: "kCIImageColorSpace"), properties = CIImageOption(rawValue: "kCIImageProperties"), applyOrientationProperty = CIImageOption(rawValue: "kCIImageApplyOrientationProperty"), nearestSampling = CIImageOption(rawValue: "kCIImageNearestSampling"), toneMapHDRtoSDR = CIImageOption(rawValue: "kCIImageToneMapHDRtoSDR"), expandToHDR = CIImageOption(rawValue: "kCIImageExpandToHDR")
+    public static let colorSpace = CIImageOption(rawValue: "CIImageColorSpace"), properties = CIImageOption(rawValue: "kCIImageProperties"), applyOrientationProperty = CIImageOption(rawValue: "kCIImageApplyOrientationProperty"), nearestSampling = CIImageOption(rawValue: "kCIImageNearestSampling"), toneMapHDRtoSDR = CIImageOption(rawValue: "kCIImageToneMapHDRtoSDR"), expandToHDR = CIImageOption(rawValue: "kCIImageExpandToHDR")
     public static let auxiliaryDepth = CIImageOption(rawValue: "kCIImageAuxiliaryDepth"), auxiliaryDisparity = CIImageOption(rawValue: "kCIImageAuxiliaryDisparity"), auxiliaryPortraitEffectsMatte = CIImageOption(rawValue: "kCIImageAuxiliaryPortraitEffectsMatte"), cacheHint = CIImageOption(rawValue: "kCIImageCacheHint")
 }
-@_foreign public struct CIContextOption: RawRepresentable, Hashable, Sendable {
+@_foreign public struct CIContextOption: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let outputColorSpace = CIContextOption(rawValue: "output_color_space"), workingColorSpace = CIContextOption(rawValue: "working_color_space"), workingFormat = CIContextOption(rawValue: "working_format"), useSoftwareRenderer = CIContextOption(rawValue: "software_renderer"), highQualityDownsample = CIContextOption(rawValue: "high_quality_downsample")
     public static let outputPremultiplied = CIContextOption(rawValue: "output_premultiplied"), cacheIntermediates = CIContextOption(rawValue: "cache_intermediates"), priorityRequestLow = CIContextOption(rawValue: "low_priority"), allowLowPower = CIContextOption(rawValue: "allow_low_power"), name = CIContextOption(rawValue: "name"), memoryLimit = CIContextOption(rawValue: "memory_limit")
 }
-@_foreign public struct CIImageRepresentationOption: RawRepresentable, Hashable, Sendable {
+@_foreign public struct CIImageRepresentationOption: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
 }

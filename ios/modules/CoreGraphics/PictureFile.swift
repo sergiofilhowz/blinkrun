@@ -40,7 +40,7 @@ import Foundation
         func says(_ s: String, _ i: Int = 0) -> Bool { let u = Array(s.utf8); return b.count >= i + u.count && Array(b[i..<i + u.count]) == u }
         if b.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "public.png" }
         if b.starts(with: [0xFF, 0xD8, 0xFF]) { return "public.jpeg" }
-        if says("GIF8") { return "com.compuserve.gif" }
+        if says("GIF8"), b.count > 12 { return "com.compuserve.gif" }
         if says("RIFF"), says("WEBP", 8) { return "org.webmproject.webp" }
         if says("ftyp", 4) {
             if says("avi", 8) { return "public.avif" }
@@ -93,6 +93,7 @@ import Foundation
         return switch f.parts {
         case 1: f.isClear ? kind(deep ? 16 : 8, deep ? 32 : 16, .last, gray, deep ? 0x1000 : 0) : kind(deep ? 16 : 8, deep ? 16 : 8, .none, gray, deep ? 0x1000 : 0)
         case 4: kind(deep ? 16 : 8, deep ? 64 : 32, .none, cmyk, deep ? 0x1000 : 0)
+        case 3 where deep && !f.isClear: kind(16, 48, .none, rgb, 0x1000)
         default: kind(deep ? 16 : 8, deep ? 64 : 32, a, rgb, deep ? 0x1000 : type == "com.microsoft.bmp" ? 0x4000 : 0)
         }
     }
@@ -326,7 +327,8 @@ import Foundation
             guard f.width > 0, f.height > 0, one(254, 0) & 1 == 0 || frames.isEmpty else { next = n; continue }
             f.kind = usual(f)
             // Already multiplied, as it says.
-            if f.isClear, numbers(l[338]).first == 1, f.parts == 3, f.bits == 8 { f.kind = PixelKind(bits: 8, each: 32, info: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), space: f.kind!.space) }
+            let times = f.isClear && numbers(l[338]).first == 1, halves = one(339, 1) == 3 && f.bits == 16 && f.parts == 3
+            if times || halves, f.parts == 3, let k = f.kind { f.kind = PixelKind(bits: f.bits, each: k.each, info: CGBitmapInfo(rawValue: (!f.isClear ? .none : times ? CGImageAlphaInfo.premultipliedLast : .last).rawValue | (f.bits == 16 ? halves ? 0x1100 : 0x1000 : 0)), space: halves && k.space?.name == CGColorSpace.sRGB ? CGColorSpace(name: CGColorSpace.extendedSRGB) : k.space) }
             frames.append(f)
             next = n
         }
@@ -337,7 +339,7 @@ import Foundation
         func one(_ t: Int, _ usual: Int) -> Int { numbers(l[t]).first ?? usual }
         let bits = one(258, 1), samples = one(277, 1), look = one(262, 1), pack = one(259, 1), tiled = l[322] != nil, backwards = one(266, 1) == 2
         guard one(284, 1) == 1 || samples == 1 else { unready("a TIFF whose parts lie apart") }
-        guard [1, 2, 4, 8, 16].contains(bits), one(339, 1) == 1 else { unready("a TIFF with \(bits) bits a part") }
+        guard [1, 2, 4, 8, 16].contains(bits), one(339, 1) == 1 || bits == 16 && f.parts == 3 else { unready("a TIFF with \(bits) bits a part") }
         let w = tiled ? one(322, 1) : f.width, h = tiled ? one(323, 1) : min(f.height, one(278, f.height)), from = numbers(l[tiled ? 324 : 273]), sizes = numbers(l[tiled ? 325 : 279])
         let across = tiled ? (f.width + w - 1) / w : 1, row = (w * samples * bits + 7) / 8, each = bits == 16 ? 2 : 1, out = f.kind!.each / 8
         var all = Data(count: f.width * f.height * out)
@@ -410,6 +412,55 @@ import Foundation
         case "com.microsoft.ico", "com.apple.icns": f.extra["type"] == nil ? CGDataProvider { [self] in iconPixels(f) } : CGDataProvider { [self] in image(i)!.dataProvider!.data! as Data }
         default: nil
         }
+    }
+    /// The file without what it says of its colours, for the numbers as they are: the painter makes them into sRGB.
+    func unsaid() -> Data? {
+        guard ["public.png", "public.jpeg"].contains(type), let k = frames.first?.kind, k.bits == 8, k.space?.model == .rgb, k.space?.name != CGColorSpace.sRGB else { return nil }
+        var out = Data(), i = type == "public.png" ? 8 : 2
+        func part(_ r: Range<Int>) -> Data { data[(data.startIndex + r.lowerBound)..<(data.startIndex + min(data.count, r.upperBound))] }
+        out += part(0..<i)
+        if type == "public.png" { while i + 12 <= data.count { let n = big(i, 4) + 12; if !["iCCP", "cICP", "gAMA", "cHRM"].contains(where: { says($0, i + 4) }) { out += part(i..<i + n) }; i += n } }
+        else {
+            while i + 4 <= data.count, at(i) == 0xFF, at(i + 1) != 0xDA { let n = at(i + 1) == 0xFF ? 1 : big(i + 2, 2) + 2; if at(i + 1) != 0xE2 || !says("ICC_PROFILE\0", i + 4) { out += part(i..<i + n) }; i += n }
+            out += part(i..<data.count)
+        }
+        return out
+    }
+    /// The px of a PNG with 16 bits for each part, as it has them: the painter knows 8.
+    func deepPixels() -> Data? {
+        guard type == "public.png", at(24) == 16, let f = frames.first, let k = f.kind, k.bits == 16 else { return nil }
+        var i = 8, b: [UInt8] = []
+        while i + 12 <= data.count { let n = big(i, 4); if says("IDAT", i + 4) { b += bytes(i + 8..<i + 8 + n) }; i += 12 + n }
+        b = PDFFilters.flate(b)
+        let parts = [0: 1, 2: 3, 4: 2, 6: 4][at(25)]!, each = parts * 2, out = k.each / 8
+        var all = Data(count: f.width * f.height * out), from = 0
+        let ways = at(28) == 1 ? [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)] : [(0, 0, 1, 1)]
+        all.withUnsafeMutableBytes { (to: UnsafeMutableRawBufferPointer) in
+            for (x0, y0, dx, dy) in ways where x0 < f.width && y0 < f.height {
+                let n = (f.width - x0 + dx - 1) / dx, row = n * each
+                var was = [UInt8](repeating: 0, count: row)
+                for y in stride(from: y0, to: f.height, by: dy) {
+                    guard from + row < b.count else { return }
+                    let way = b[from]
+                    for x in 0..<row {
+                        let left = x < each ? 0 : Int(b[from + 1 + x - each]), up = Int(was[x]), far = x < each ? 0 : Int(was[x - each])
+                        let guess: Int
+                        switch way {
+                        case 1: guess = left
+                        case 2: guess = up
+                        case 3: guess = (left + up) / 2
+                        case 4: let (a, c, d) = (abs(up - far), abs(left - far), abs(left + up - 2 * far)); guess = a <= c && a <= d ? left : c <= d ? up : far
+                        default: guess = 0
+                        }
+                        b[from + 1 + x] = b[from + 1 + x] &+ UInt8(guess)
+                    }
+                    was = Array(b[from + 1..<from + 1 + row])
+                    for x in 0..<n { let o = (y * f.width + x0 + x * dx) * out; for c in 0..<min(parts, out / 2) { (to[o + 2 * c], to[o + 2 * c + 1]) = (was[x * each + 2 * c + 1], was[x * each + 2 * c]) } }
+                    from += 1 + row
+                }
+            }
+        }
+        return all
     }
     private func pbmPixels(_ f: Frame) -> Data {
         let kind = at(1) - 0x30, w = words(), most = max(1, kind == 1 || kind == 4 ? 1 : w.all[2]), n = f.parts

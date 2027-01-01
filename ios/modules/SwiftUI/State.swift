@@ -181,7 +181,7 @@ public enum ContentSizeCategory: Hashable, CaseIterable, Sendable {
 extension EnvironmentValues { public var sizeCategory: ContentSizeCategory { get { ContentSizeCategory.allCases[dynamicTypeSize.rawValue] } set { dynamicTypeSize = newValue.size } } }
 extension UIContentSizeCategory { public init(_ s: ContentSizeCategory?) { self.init(s?.size) } }
 extension UIContentSizeCategory { public init(_ s: DynamicTypeSize?) { self = s.map { Self.all[$0.rawValue] } ?? .unspecified } }
-public struct DismissAction {
+@MainActor @preconcurrency public struct DismissAction {
     final class Deed { let run: @MainActor () -> Void; init(_ f: @escaping @MainActor () -> Void) { run = f } }
     /// The one that was given on is the same as before, which two closures never are.
     private let deed: Deed?
@@ -197,8 +197,8 @@ public struct RefreshAction { let run: () async -> Void; public func callAsFunct
     public func callAsFunction(_ url: URL) { callAsFunction(url) { _ in } }
     public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion) } }
 }
-public struct OpenWindowAction { public func callAsFunction(id: String) { unready("a second window") as Void }; public func callAsFunction<D>(value: D) { unready("a second window") as Void }; public func callAsFunction<D>(id: String, value: D) { unready("a second window") as Void } }
-public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
+@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) { unready("a second window") as Void }; public func callAsFunction<D>(value: D) { unready("a second window") as Void }; public func callAsFunction<D>(id: String, value: D) { unready("a second window") as Void } }
+@MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
 public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
 public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
 public struct PresentationMode { public internal(set) var isPresented = false; var gone: DismissAction?; @MainActor public mutating func dismiss() { gone?() } }
@@ -254,7 +254,8 @@ extension EnvironmentValues {
     public var openWindow: OpenWindowAction { self[own: keys.window] }
     public var dismissWindow: DismissWindowAction { self[own: keys.close] }
     public var resetFocus: ResetFocusAction { self[own: keys.focus] }
-    public var undoManager: UndoManager? { self[own: keys.undo] }
+    /// The window's own, as UIKit has it
+    public var undoManager: UndoManager? { self[own: keys.undo] ?? (Thread.isMainThread ? MainActor.assumeIsolated { UIApplication.shared.keyWindow?.undoManager } : nil) }
     public var redactionReasons: RedactionReasons { get { self[own: keys.redacted] } set { self[own: keys.redacted] = newValue } }
     public var controlSize: ControlSize { get { self[own: keys.size] } set { self[own: keys.size] = newValue } }
     public var supportsMultipleWindows: Bool { self[own: keys.several] }

@@ -98,7 +98,7 @@ extension ScreenBox {
         all.append(piece(.other, in: content, byPlace: true))
         all.append(piece(.toolbar, "Toolbar", name: "Toolbar", at: whole, in: low))
         // An old `NavigationView` and a view with columns are another controller around this one, with a row of its own, and who is pushed is in a third.
-        let more = isColumn ? 1 : env.told("oldStack") == false ? hasBack ? 2 : 1 : 0
+        let more = (isColumn ? 1 : env.told("oldStack") == false ? hasBack ? 2 : 1 : 0) + (env.told["inspected"] == nil ? 0 : 1)
         return (0..<more).reduce([piece(.other, in: all)]) { inner, _ in [piece(.other, in: inner + [piece(.toolbar, "Toolbar", name: "Toolbar", at: whole)])] }
     }
 }
@@ -240,11 +240,13 @@ extension Marked {
             return [voice { $0.accessibilityLabel = words(values[0]); $0.accessibilityValue = UIColor(values[1] as! Color).accessibilityName; $0.more = AskedPart(.button) }] + all
         case "sign":
             let n = values[0] as! String, inRow = node?.inList == true && env.told["inHead"] == nil
+            let k = ["chevron.forward", "collapsed", "expanded"].contains(n) ? frame.height / 14 : 1
+            func part(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: frame.minX + x * k, y: frame.minY + y * k, width: w * k, height: h * k) }
             let at = switch n {
-            case "chevron.forward": CGRect(x: frame.minX + 0.333, y: frame.minY + 1, width: 7, height: 12)
-            case "collapsed" where inRow, "expanded" where inRow: CGRect(x: frame.minX - 0.667, y: frame.minY, width: 10.333, height: 14)
-            case "collapsed": CGRect(x: frame.minX + 2, y: frame.minY + 1, width: 7, height: 12)
-            case "expanded": CGRect(x: frame.minX - 1.5, y: frame.minY + 4.667, width: 12, height: 7)
+            case "chevron.forward": part(0.333, 1, 7, 12)
+            case "collapsed" where inRow, "expanded" where inRow: CGRect(x: frame.minX - 0.667, y: frame.minY, width: frame.width + 0.667, height: frame.height)
+            case "collapsed": part(2, 1, 7, 12)
+            case "expanded": part(-1.5, 4.667, 12, 7)
             default: frame
             }
             let picture = piece(.image, name: n, at: at)
