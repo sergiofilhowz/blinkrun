@@ -125,7 +125,7 @@ extension UISplitViewControllerDelegate {
     private func takes(_ c: UIViewController) {
         for one in children where one !== c { one.leaves() }
         guard c.parent !== self else { return }
-        addChild(c)
+        takesIn(c)
         c.view.frame = view.bounds
         c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(c.view)

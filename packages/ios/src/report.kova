@@ -45,6 +45,8 @@ pub struct TestResult {
     // All that it and its app printed, and the files that it attached
     pub printed: String,
     pub files: List<String>,
+    // How many failures of it were expected (`withKnownIssue`, `XCTExpectFailure`)
+    pub known: usize,
     pub took: std::Duration,
 }
 
@@ -56,6 +58,7 @@ pub fn (t: mut TestResult)->add(other: TestResult) {
     t.said->append(other.said)
     t.printed->append(other.printed)
     t.files->append(other.files.clone())
+    t.known += other.known
     t.took += other.took
 }
 
@@ -157,6 +160,9 @@ pub fn results_json(all: []TestResult) String {
         row->put("seconds", number(seconds(one.took)))
         if one.said != "" {
             row->put("said", json::Value.Text{ value: one.said.clone() })
+        }
+        if one.known > 0 {
+            row->put("expected failures", json::Value.Number{ text: "${one.known}" })
         }
         if one.printed != "" {
             row->put("printed", json::Value.Text{ value: most_of(one.printed) })

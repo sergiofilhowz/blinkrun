@@ -24,7 +24,8 @@ import CoreText
 
 /// One thing that is painted, or taken out of what is there, where it is on the screen.
 nonisolated struct SymbolPiece {
-    enum Cut { case no, always, alone }
+    /// Whether it is taken out of what is there: never, always, where there is one colour, or where it has no colours of its own.
+    enum Cut { case no, always, alone, sign }
     var path: CGPath
     /// How thick its line is; 0 where it is only filled.
     var line: CGFloat, filled: Bool, cut = Cut.no, rank = 0, colour: UInt8 = 0, counts = true

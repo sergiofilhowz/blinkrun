@@ -1,0 +1,168 @@
+["_x", "$__lazy_storage_$_l", "y", "w", "u", "f", "t", "e", "o", "any", "p", "c", "s", "r", "d", "u8", "k", "ty"]
+_x W<Int>(wrappedValue: 1) W<Int>
+$__lazy_storage_$_l Optional(2) Optional<Int>
+y 3 Int
+t (a: 1, "z") (a: Int, String)
+e two(x: 1, "q") E1
+o Optional(nil) Optional<Optional<Int>>
+any [1: "a"] Dictionary<Int, String>
+p one E1
+c c Character
+s sub Substring
+r 1..<3 Range<Int>
+d 2 bytes Data
+u8 7 UInt8
+k \A1.y WritableKeyPath<A1, Int>
+ty Int Int.Type
+▿ main.E1.two
+  ▿ two: (2 elements)
+    - x: 1
+    - .1: "q"
+▿ n: main.E1.three
+  - three: 4
+▿ main.E1.four
+  ▿ four: (1 element)
+    - named: 5
+- main.E1.one
+- 1
+▿ 1 key/value pair
+  ▿ (2 elements)
+    - key: "k"
+    ▿ value: 2 elements
+      - 1
+      - 2
+▿ Optional([1])
+  ▿ some: 1 element
+    - 1
+▿ (2 elements)
+  - .0: 1
+  - b: "x"
+▿ 2 elements
+  ▿ 2 elements
+    - 1
+      (1 more child)
+    (1 more child)
+▿ 2 elements
+  - 1
+  ▹ 2 elements
+▿ 1 member
+  - 5
+
+["z", "me"] ["_p", "q", "$__lazy_storage_$_l", "_w"] true class Mirror for O2
+["_a", "b", "c", "_$observationRegistrar"] [".0", "b"] [("two", (x: 1, "q"))] [("four", (named: 2))]
+{
+  "id" : 1,
+  "kind" : "b",
+  "sub" : {
+    "m" : {
+      "a" : 2,
+      "z" : 1
+    },
+    "x" : 1
+  },
+  "tags" : [
+    "a\/b",
+    "é\n\"q\""
+  ],
+  "when" : -978307198.5
+}
+true
+{"id":1,"kind":"b","sub":{"m":{"a":2,"z":1},"x":1},"tags":["a/b","é\n\"q\""],"when":"1970-01-01T00:00:01Z"}
+{"circle":{"radius":2.5}} circle(radius: 2.5)
+{"rect":{"_0":1,"h":2}} rect(1, h: 2)
+{"none":{}} none
+type Int ["Index 2"] Expected to decode Int but found a string instead.
+data [] The given data was not valid JSON. Optional(3840)
+data [] The given data was not valid JSON. Optional(3840)
+data [] The given data was not valid JSON. Optional(3840)
+data [] The given data was not valid JSON. Optional(3840)
+data [] The given data was not valid JSON. Optional(3840)
+data [] The given data was not valid JSON. Optional(3840)
+ok 1000
+type Int [] Expected to decode Int but found a dictionary instead.
+type Bool [] Expected to decode Bool but found number instead.
+value String [] Cannot get value of type String -- found null value instead
+ok nil
+value Int ["b"] Cannot get value of type Int -- found null value instead
+key tags nil [] No value associated with key CodingKeys(stringValue: "tags", intValue: nil) ("tags").
+data ["kind"] Cannot initialize Kind from invalid String value z nil
+type Double ["sub", "x"] Expected to decode Double but found a string instead.
+type Dictionary<String, Any> [] Expected to decode Dictionary<String, Any> but found an array instead.
+type S2 [] Invalid number of keys found, expected one.
+key radius nil ["circle"] No value associated with key CircleCodingKeys(stringValue: "radius", intValue: nil) ("radius").
+type S2 [] Invalid number of keys found, expected one.
+type S2 [] Invalid number of keys found, expected one.
+data [] Invalid URL string. nil
+data [] Expected date string to be ISO8601-formatted. nil
+data [] Encountered Data is not valid Base64. nil
+ok 2 bytes
+ok inf
+ok ["😀A"]
+data [] The given data was not valid JSON. Optional(3840)
+data [] The given data was not valid JSON. Optional(3840)
+ok [1]
+data [] The given data was not valid JSON. Optional(3840)
+data [] The given data was not valid JSON. Optional(3840)
+data [] Attempted to decode UUID from invalid UUID string. nil
+ok 1.1
+data [] The given data was not valid JSON. Optional(3840)
+ok (1.0, 2.0)
+data [] Cannot initialize Range<Int> with a lowerBound (2) greater than upperBound (1) nil
+ok 1..<2
+type Array<Any> [] Expected to decode Array<Any> but found a dictionary instead.
+ok [1: 1]
+type Int ["x"] Expected Int key but found String key instead.
+nan [] Unable to encode Double.nan directly in JSON.
+EncodingError.invalidValue: 1 (Int). Debug description: no
+[1,0.1,1e+20,1e-07,123456789.125,-0,5e-324] [0.1,3.4e+38] {"a":null}
+{"extra":[1,null,{"extra":"deep"}],"kids":[{"extra":[1,null,{"extra":"deep"}],"v":2}],"v":1}
+extra 2 Optional(2) ["kids", "Index 0"]
+Tree(v: 1, kids: [main.Tree(v: 5, kids: [])])
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>a</key>
+	<array>
+		<integer>1</integer>
+		<integer>2</integer>
+	</array>
+</dict>
+</plist>
+
+1
+["1", "2.5", "1", "<null>", "s"]
+NSCocoaErrorDomain 3840
+2024 03 09 ana 2024-03-09 ana@
+2023 12 31 bob 2023-12-31 bob@
+4-2-2 ana@x.io, 4-2-2 bob@y.org; x=2 y=-1
+-3 true 3 false true ab
+[("X", 10), ("Y", -3)]
+3 Optional("a") nil
+bad regex
+a#b# HeLlo true ["one", "two"] 2
+starts
+-b- pad
+["10", "1a", "1b", "2b", "40", "3b", "finished"] b
+["[6, 3, 2, -1]", "(1, \"x\")", "(2, \"y\")", "r1", "8", "9", "10", "4"]
+1 ["p5 was 1"]
+fut: receive subscription: (Future)
+fut: request unlimited
+fut: receive value: (3)
+fut: receive finished
+m 3
+m 2
+sub
+ev 1
+s 1
+ev 2
+s 2
+c 1 c 2 c 3 
+1,234,567.891 25.6% $9.50 1.2K 3.14 a, b, and c 1.5 MB -5
+00042|ab    |0.667|ff|obj|1.2e+04|%|A|7
+January 1, 2000 at 12:00 PM 2000-01-01T12:00:00Z 2000-01-01 12:00:00 +0000
+Saturday, 1 Jan 2000 12:00:00.000 +0000 nil
+1:02:06 1.5 seconds 1 minute, 5 seconds
+3.1068559611866697 5.0 1e+16 1000000000000000.0 0.30000000000000004 0.1 1e-05 inf nan 9223372036854775807 255 1e+20
+["a", "b", "c"] ["a", "b", "", "c"] x STRASSE àé true true 1 8 Hello World x-- abab ["c", "b", "a"] pdpp
+exit 0

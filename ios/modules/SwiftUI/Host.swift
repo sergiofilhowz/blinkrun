@@ -500,7 +500,14 @@ extension State: Installed { mutating func install(_ node: Node, _ slot: inout A
 extension LateState: Kept__ {}
 extension LateState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = own.fresh; slot = own } } }
 extension SceneStorage: Kept__ {}
-extension SceneStorage: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
+extension SceneStorage: Installed {
+    mutating func install(_ node: Node, _ slot: inout AnyObject?) {
+        if let c = slot as? Cell<Value> { own = c; return }
+        let name = "\(Value.self) \(key)"
+        own = sceneKept[name] as? Cell<Value> ?? Cell(own.quiet)
+        (slot, sceneKept[name]) = (own, own)
+    }
+}
 extension FocusState: Kept__ {}
 extension FocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? FocusCell<Value> { own = c } else { own = FocusCell(own.now.quiet); slot = own } } }
 extension AccessibilityFocusState: Kept__ {}

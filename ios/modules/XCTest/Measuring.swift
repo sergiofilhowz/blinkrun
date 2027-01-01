@@ -12,10 +12,12 @@ public final class XCTPerformanceMeasurementTimestamp: NSObject, @unchecked Send
 public final class XCTPerformanceMeasurement: NSObject, @unchecked Sendable {
     public enum Polarity: Int, Sendable { case prefersSmaller = -1, unspecified, prefersLarger }
     public let identifier: String, displayName: String, doubleValue: Double, unitSymbol: String, polarity: Polarity
-    public init(identifier: String, displayName: String, doubleValue: Double, unitSymbol: String, polarity: Polarity = .prefersSmaller) {
+    public init(identifier: String, displayName: String, doubleValue: Double, unitSymbol: String, polarity: Polarity) {
         (self.identifier, self.displayName, self.doubleValue, self.unitSymbol, self.polarity) = (identifier, displayName, doubleValue, unitSymbol, polarity)
     }
-    public convenience init(identifier: String, displayName: String, value: Measurement<Unit>, polarity: Polarity = .prefersSmaller) {
+    public convenience init(identifier: String, displayName: String, doubleValue: Double, unitSymbol: String) { self.init(identifier: identifier, displayName: displayName, doubleValue: doubleValue, unitSymbol: unitSymbol, polarity: .prefersSmaller) }
+    public convenience init(identifier: String, displayName: String, value: Measurement<Unit>) { self.init(identifier: identifier, displayName: displayName, value: value, polarity: .prefersSmaller) }
+    public convenience init(identifier: String, displayName: String, value: Measurement<Unit>, polarity: Polarity) {
         self.init(identifier: identifier, displayName: displayName, doubleValue: value.value, unitSymbol: value.unit.symbol, polarity: polarity)
     }
     public var value: Measurement<Unit> { Measurement(value: doubleValue, unit: Unit(symbol: unitSymbol)) }
@@ -118,10 +120,15 @@ public final class XCTOSSignpostMetric: NSObject, XCTMetric {
     public class var scrollingAndDecelerationMetric: any XCTMetric { XCTOSSignpostMetric(own: "ScrollDraggingAndDeceleration") }
     public class var scrollDecelerationMetric: any XCTMetric { XCTOSSignpostMetric(own: "ScrollDeceleration") }
     public class var scrollDraggingMetric: any XCTMetric { XCTOSSignpostMetric(own: "ScrollDragging") }
-    public class var applicationLaunch: any XCTMetric { XCTApplicationLaunchMetric() }
+    /// Older than the metric that it stands for
+    private var launch: XCTApplicationLaunchMetric?
+    public class var applicationLaunch: XCTOSSignpostMetric { let m = XCTOSSignpostMetric(own: "ApplicationLaunch"); m.launch = XCTApplicationLaunchMetric(); return m }
     public init(subsystem: String, category: String, name: String) { (self.subsystem, self.category, self.name) = (subsystem, category, name) }
-    public func copy(with zone: NSZone? = nil) -> Any { XCTOSSignpostMetric(subsystem: subsystem, category: category, name: name) }
+    public func copy(with zone: NSZone? = nil) -> Any { let m = XCTOSSignpostMetric(subsystem: subsystem, category: category, name: name); m.launch = launch?.copy(with: nil) as? XCTApplicationLaunchMetric; return m }
+    public func willBeginMeasuring() { launch?.willBeginMeasuring() }
+    public func didStopMeasuring() { launch?.didStopMeasuring() }
     public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] {
+        if let launch { return try launch.reportMeasurements(from: a, to: b) }
         let all = (_Signposts.intervals(subsystem, category, name) + (Self._elsewhere?(subsystem, category, name) ?? [])).filter { $0.0 >= a.absoluteTime && $0.1 <= b.absoluteTime }
         if all.isEmpty { return [] }
         return [XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_OSSignpost-\(name).duration", displayName: "Duration (\(name))", doubleValue: all.reduce(0) { $0 + Double($1.1 - $1.0) / 1e9 }, unitSymbol: "s")]

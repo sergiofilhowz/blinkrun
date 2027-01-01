@@ -63,6 +63,8 @@ pub struct Parser {
     last_end: u32,
     // How many brackets are open
     depth: u32,
+    // Where the token ends that is before the `try` and the `await` that this one follows
+    before: u32,
     // In the head of an `if`, a brace opens its block and no closure
     plain: bool,
     // In a pattern, `let x` is an operand
@@ -75,6 +77,9 @@ pub struct Parser {
     pub overrides: List<u32>,
     // What macros were replaced with: where that text begins and ends, and the macro
     grafts: List<[3]u32>,
+    // Where a macro or the attributes of a declaration begin, if a comment may be before it: where
+    // that is
+    pub notes: Map<u32, u32>,
 }
 
 const NO_TOKEN: Token = Token{ kind: Tk.End, at: 0, end: 0, atom: 0, fresh: true, quoted: false }
@@ -91,6 +96,7 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         limit: size,
         last_end: 0,
         depth: 0,
+        before: 0,
         plain: false,
         matching: false,
         repeats: 0,
@@ -98,6 +104,7 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         failure: null,
         overrides: List<u32>.new(),
         grafts: List<[3]u32>.new(),
+        notes: Map<u32, u32>.new(),
     }
 }
 
@@ -163,6 +170,7 @@ fn (p: mut Parser)->begin(from: u32, to: u32) {
     p.tok = NO_TOKEN
     p.last_end = from
     p.depth = 0
+    p.before = from
     p.plain = false
     p.matching = false
 }
@@ -230,6 +238,7 @@ struct Place {
     last_end: u32,
     repeats: u32,
     depth: u32,
+    before: u32,
     nodes: usize,
     lists: usize,
 }
@@ -242,6 +251,7 @@ fn (p: Parser).place() Place {
         last_end: p.last_end,
         repeats: p.repeats,
         depth: p.depth,
+        before: p.before,
         nodes: p.tree.nodes.len(),
         lists: p.tree.lists.len(),
     }
@@ -254,6 +264,7 @@ fn (p: mut Parser)->back(to: Place) {
     p.last_end = to.last_end
     p.repeats = to.repeats
     p.depth = to.depth
+    p.before = to.before
     p.tree.nodes->keep_first(to.nodes)
     p.tree.lists->keep_first(to.lists)
 }
@@ -387,4 +398,79 @@ fn (p: mut Parser)->labels() u32 {
     }
     p->next()
     return p.tree->list(out)
+}
+
+// Remembers that there may be comments before `at`, which are after `from`.
+fn (p: mut Parser)->keep_notes(at: u32, from: u32) {
+    if p.src.bytes()[usize(from)..<usize(at)].contains('/') {
+        p.notes->put(at, from)
+    }
+}
+
+// The comments right before a macro or a declaration, as they are written: those after the last
+// line that is empty.
+pub fn (p: Parser).notes_before(at: u32) List<String> {
+    var out = List<String>.new()
+    let from: ?u32 = p.notes.get(at)
+    if from == null {
+        return out
+    }
+    var i: usize = usize(from)
+    var lines: usize = 0
+    var line: usize = i
+    for i < usize(at) {
+        var past: usize = i
+        if p.src[i] == '/' {
+            past = p.past_comment(i)
+        }
+        if past == i {
+            if p.src[i] == '\n' {
+                lines += 1
+                line = i + 1
+                if lines > 1 {
+                    out = List<String>.new()
+                }
+            }
+            i += 1
+            continue
+        }
+        lines = 0
+        var end: usize = past
+        for end > i && (p.src[end - 1] == '\n' || p.src[end - 1] == '\r') {
+            end -= 1
+        }
+        if p.src[i + 1] == '*' && p.src[line..<i].trim() == "" {
+            out->push(closer(p.src[line..<end]))
+        } else {
+            out->push(p.src[i..<end].clone())
+        }
+        i = end
+    }
+    return out
+}
+
+// The lines of a comment without the spaces that all begin with, and without those that are empty
+fn closer(text: String) String {
+    var lines = List<String>.new()
+    for one in text.split("\n") {
+        if one != "" {
+            lines->push(one.clone())
+        }
+    }
+    let first: String = lines[0].clone()
+    for c in first.bytes() {
+        if c != ' ' && c != '\t' {
+            break
+        }
+        var all = true
+        for one in lines {
+            all = all && one.len() > 0 && one[0] == c
+        }
+        if all {
+            for i in 0..<lines.len() {
+                lines[i] = lines[i][1..].clone()
+            }
+        }
+    }
+    return lines.join("\n")
 }

@@ -633,13 +633,26 @@ open class NSDateComponents: NSObject, NSCopying, @unchecked Sendable {
     public func copy(with zone: NSZone? = nil) -> Any { NSDateComponents(held) }
     open var calendar: Calendar? { get { held.calendar } set { held.calendar = newValue } }
     open var timeZone: TimeZone? { get { held.timeZone } set { held.timeZone = newValue } }
-    open var year: Int { get { held.year ?? NSDateComponentUndefined } set { held.year = newValue } }
-    open var month: Int { get { held.month ?? NSDateComponentUndefined } set { held.month = newValue } }
-    open var day: Int { get { held.day ?? NSDateComponentUndefined } set { held.day = newValue } }
-    open var hour: Int { get { held.hour ?? NSDateComponentUndefined } set { held.hour = newValue } }
-    open var minute: Int { get { held.minute ?? NSDateComponentUndefined } set { held.minute = newValue } }
-    open var second: Int { get { held.second ?? NSDateComponentUndefined } set { held.second = newValue } }
-    open var weekday: Int { get { held.weekday ?? NSDateComponentUndefined } set { held.weekday = newValue } }
+    private func read(_ p: KeyPath<DateComponents, Int?>) -> Int { held[keyPath: p] ?? NSDateComponentUndefined }
+    private func put(_ p: WritableKeyPath<DateComponents, Int?>, _ n: Int) { held[keyPath: p] = n == NSDateComponentUndefined ? nil : n }
+    open var era: Int { get { read(\.era) } set { put(\.era, newValue) } }
+    open var year: Int { get { read(\.year) } set { put(\.year, newValue) } }
+    open var yearForWeekOfYear: Int { get { read(\.yearForWeekOfYear) } set { put(\.yearForWeekOfYear, newValue) } }
+    open var quarter: Int { get { read(\.quarter) } set { put(\.quarter, newValue) } }
+    open var month: Int { get { read(\.month) } set { put(\.month, newValue) } }
+    open var weekOfYear: Int { get { read(\.weekOfYear) } set { put(\.weekOfYear, newValue) } }
+    open var weekOfMonth: Int { get { read(\.weekOfMonth) } set { put(\.weekOfMonth, newValue) } }
+    open var weekday: Int { get { read(\.weekday) } set { put(\.weekday, newValue) } }
+    open var weekdayOrdinal: Int { get { read(\.weekdayOrdinal) } set { put(\.weekdayOrdinal, newValue) } }
+    open var day: Int { get { read(\.day) } set { put(\.day, newValue) } }
+    open var dayOfYear: Int { get { read(\.dayOfYear) } set { put(\.dayOfYear, newValue) } }
+    open var hour: Int { get { read(\.hour) } set { put(\.hour, newValue) } }
+    open var minute: Int { get { read(\.minute) } set { put(\.minute, newValue) } }
+    open var second: Int { get { read(\.second) } set { put(\.second, newValue) } }
+    open var nanosecond: Int { get { read(\.nanosecond) } set { put(\.nanosecond, newValue) } }
+    open var isLeapMonth: Bool { get { held.isLeapMonth ?? false } set { held.isLeapMonth = newValue } }
+    open var isValidDate: Bool { held.isValidDate }
+    open func isValidDate(in calendar: Calendar) -> Bool { held.isValidDate(in: calendar) }
     open var date: Date? { held.date }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSDateComponents)?.held == held }
     open override var hash: Int { held.hashValue }

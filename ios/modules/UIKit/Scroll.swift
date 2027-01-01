@@ -1,5 +1,6 @@
 @_spi(Modules) import QuartzCore
 import CoreGraphics
+import os
 
 @MainActor @preconcurrency public protocol UIScrollViewDelegate: NSObjectProtocol {
     func scrollViewDidScroll(_ v: UIScrollView)
@@ -83,7 +84,10 @@ extension UIScrollViewDelegate {
         super.layoutSubviews()
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)
-        guard contentInsetAdjustmentBehavior != .never, i != was else { return }
+        guard i != was else { return }
+        // Nothing that fits stays pushed up as its room changes.
+        defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
+        guard contentInsetAdjustmentBehavior != .never else { return wasInset = i }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)
         // More room that the app itself asks for is there to be scrolled to.
@@ -99,7 +103,9 @@ extension UIScrollViewDelegate {
         glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }) { p }
     }
     private var gliding: Timer? { didSet { if gliding != nil { going = .glides } else if going == .glides { going = .stands } } }
-    private var coasting: Timer?
+    private var coasting: Timer? { didSet { if (coasting == nil) != (oldValue == nil) { marks("ScrollDeceleration", coasting != nil); if coasting == nil, !hand { marks("ScrollDraggingAndDeceleration", false) } } } }
+    /// For a test that measures how long it moved
+    func marks(_ what: String, _ goes: Bool) { _Signposts.own(goes ? .begin : .end, what, self) }
     private var bars: ScrollBars?
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
@@ -193,7 +199,12 @@ extension UIScrollViewDelegate {
             if let refreshControl { insertSubview(refreshControl, at: 0); setNeedsLayout() }
         }
     }
-    var hand = false { didSet { if hand { stops(); going = .held } } }
+    var hand = false {
+        didSet {
+            if hand { stops(); going = .held }
+            if hand != oldValue { marks("ScrollDragging", hand); if hand { marks("ScrollDraggingAndDeceleration", true) } }
+        }
+    }
     /// Fingers are on it, and it could go with them.
     var touched = false
     open var isTracking: Bool { hand || touched }
@@ -250,6 +261,16 @@ extension UIScrollViewDelegate {
 @MainActor @preconcurrency open class UIControl: UIView {
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    /// What a finger does to a control is the control's, and nothing of who is behind it, as long as that is what the control is for.
+    open override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard isEnabled, g.view !== self else { return true }
+        switch g {
+        case let t as UITapGestureRecognizer: return t.numberOfTapsRequired > 1 || t.numberOfTouchesRequired > 1 || !(self is UIButton || self is UISwitch || self is UIStepper || self is UISegmentedControl || self is UIPageControl)
+        case is UIPanGestureRecognizer: return !(self is UISwitch)
+        case let w as UISwipeGestureRecognizer: if let s = self as? UISlider, !w.direction.isDisjoint(with: [.left, .right]) { return !s.thumbRect(forBounds: s.bounds, trackRect: s.trackRect(forBounds: s.bounds), value: s.value).contains(w.location(in: s)) }; return true
+        default: return true
+        }
+    }
     @_foreign("UIControlEvents") public nonisolated struct Event: OptionSet, Sendable, Hashable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }

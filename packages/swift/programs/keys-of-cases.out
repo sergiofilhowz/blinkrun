@@ -1,0 +1,22 @@
+{"C":{"r":2}}
+{"none":{}}
+{"pair":{"_0":1}}
+{"pair":{"_0":1,"_1":2}}
+{"hidden":{}}
+[main.Shape.circle(radius: 3.0, name: "c"), main.Shape.none, main.Shape.pair(1, nil), main.Shape.hidden(4)]
+DecodingError.keyNotFound: Key 'r' not found in keyed decoding container. Path: C. Debug description: No value associated with key CircleCodingKeys(stringValue: "r", intValue: nil) ("r").
+DecodingError.keyNotFound: Key '_0' not found in keyed decoding container. Path: pair. Debug description: No value associated with key PairCodingKeys(stringValue: "_0", intValue: nil) ("_0").
+DecodingError.typeMismatch: Expected value of type Shape. Debug description: Invalid number of keys found, expected one.
+DecodingError.typeMismatch: Expected value of type Shape. Debug description: Invalid number of keys found, expected one.
+DecodingError.typeMismatch: Expected value of type Dictionary<String, Any>. Path: pair. Debug description: Expected to decode Dictionary<String, Any> but found number instead.
+kept(1)
+DecodingError.typeMismatch: Expected value of type Partly. Debug description: Invalid number of keys found, expected one.
+{"kept":{"_0":3}}
+not encoded: dropped(3) Case 'dropped' cannot be encoded because it is not defined in CodingKeys.
+DecodingError.keyNotFound: Key '_0' not found in keyed decoding container. Path: url_path. Debug description: No value associated with key Url_pathCodingKeys(stringValue: "_0", intValue: nil) ("_0").
+DecodingError.keyNotFound: Key 'x' not found in keyed decoding container. Path: URLString. Debug description: No value associated with key URLStringCodingKeys(stringValue: "x", intValue: nil) ("x").
+DecodingError.keyNotFound: Key '_0' not found in keyed decoding container. Path: x1. Debug description: No value associated with key X1CodingKeys(stringValue: "_0", intValue: nil) ("_0").
+DecodingError.keyNotFound: Key '_0' not found in keyed decoding container. Path: default. Debug description: No value associated with key DefaultCodingKeys(stringValue: "_0", intValue: nil) ("_0").
+DecodingError.keyNotFound: Key 'n' not found in keyed decoding container. Path: éa. Debug description: No value associated with key éaCodingKeys(stringValue: "n", intValue: nil) ("n").
+[{"url_path":{"_0":1}},{"URLString":{"x":2}},{"x1":{"_0":3,"_1":4}},{"default":{"_0":5}},{"éa":{"n":6}}]
+exit 0

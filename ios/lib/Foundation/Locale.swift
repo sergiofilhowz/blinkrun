@@ -382,6 +382,20 @@ final class LocaleData: @unchecked Sendable {
         for p in places { let one = part(p, key).name(key, of, p); if one.found { return one.1 } }
         return nil
     }
+    /// How it puts texts in order, as `_native_collate` takes it.
+    lazy var order: Int = {
+        guard let language else { return 0 }
+        let full = LocaleData.likely(language, script, region)
+        var names = [region.map { "\(language)_\(full[1])_\($0)" }, region.map { "\(language)_\($0)" }, "\(language)_\(full[1])", full[1] == LocaleData.likely(language, nil, nil)[1] ? language : nil].compactMap { $0 }
+        if variant == "POSIX" { names.insert("en_US_POSIX", at: 0) }
+        func first(_ kind: String) -> Int { for n in names { let one = _nativeOrder(n + kind); if one > 0 { return one } }; return 0 }
+        if let kind = keywords["collation"], kind != "standard", kind != "search" {
+            let one = first("+" + kind)
+            if one > 0 { return one }
+            if ["zhuyin", "unihan", "big5han", "gb2312han", "emoji", "eor", "compat"].contains(kind) { unready("putting texts in order by \(kind)") }
+        }
+        return first("")
+    }()
     /// Decimal, thousands, percent, plus, minus, exponent, infinity, not a number, how few digits are still grouped, and the patterns: plain, percent, money, money in books.
     lazy var symbols: [String] = {
         if variant == "POSIX" { return [".", ",", "%", "+", "-", "E", "INF", "NaN", "1", "0.######", "0%", "¤\u{a0}0.00", "¤#,##0.00;(¤#,##0.00)"] }

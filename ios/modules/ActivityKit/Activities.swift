@@ -1,5 +1,5 @@
-@_exported import Foundation
-@_exported import WidgetKit
+import Foundation
+import WidgetKit
 @_spi(Modules) import SwiftUI
 
 // What an app shows while something goes on: on the Lock Screen and around the camera. An app can begin, change and end it and hears of

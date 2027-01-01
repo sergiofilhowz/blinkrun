@@ -24,3 +24,14 @@ struct AskingView: View {
         }
     }
 }
+
+/// Something to scroll, and somewhere to go from it.
+struct RowsView: View {
+    var body: some View {
+        NavigationStack {
+            List(0..<200) { n in NavigationLink("Row \(n)", value: n) }
+                .navigationTitle("Rows")
+                .navigationDestination(for: Int.self) { Text("This is \($0)").navigationTitle("One row") }
+        }
+    }
+}
