@@ -302,6 +302,8 @@ import CoreGraphics
     func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (last ? 1 : 0, 0) }
     /// How high it is depends on how wide.
     var wrapsWords: Bool { false }
+    /// How wide it is to be while constraints are worked out; 0 as wide as its words.
+    var roomGiven: CGFloat? { get { nil } set {} }
     open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
     /// Its first corner stays where it is, or its middle if it is turned or larger than it is.
     open func sizeToFit() { guard transform == .identity else { bounds.size = sizeThatFits(bounds.size); return }; let at = frame.origin; bounds.size = sizeThatFits(bounds.size); let now = frame.origin; if now != at { center = CGPoint(x: center.x + at.x - now.x, y: center.y + at.y - now.y) } }
@@ -637,7 +639,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         if adjustsFontSizeToFitWidth, t.truncated || t.breaksWords, rich == nil {
             // By a quarter of a point each time.
             let size = self.font.pointSize * 4
-            var low = max(4, Int((minimumScaleFactor * size + 0.001).rounded(.down))), high = Int(size.rounded(.up))
+            var low = max(4, Int((minimumScaleFactor * size).rounded())), high = Int(size.rounded(.up))
             func fits(_ n: Int) -> Bool {
                 font = self.font.withSize(CGFloat(n) / 4)
                 m.addAttribute(.font, value: font, range: all)
@@ -666,9 +668,9 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     }
     /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.
     open override func draw(_ rect: CGRect) { drawText(in: rect) }
-    /// How wide it is to be while constraints are worked out; 0 as wide as its words.
-    var given: CGFloat?
-    open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : given ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
+    private var room: CGFloat?
+    override var roomGiven: CGFloat? { get { room } set { room = newValue } }
+    open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : room ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
     override var wrapsWords: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {

@@ -106,6 +106,12 @@ struct Voice {
         return evenDigits ? f.monospacedDigit() : f
     }
 }
+/// Whose rules words are written by: those of the phone's language or of another.
+public struct TypesettingLanguage: Sendable, Equatable {
+    let language: Locale.Language?
+    public static let automatic = Self(language: nil)
+    public static func explicit(_ l: Locale.Language) -> Self { Self(language: l) }
+}
 extension EnvironmentValues {
     var voice: Voice {
         var s = Voice()
@@ -121,6 +127,7 @@ extension Text {
     /// The words with what each part looks like, where this environment holds.
     func attributed(_ e: EnvironmentValues) -> NSAttributedString {
         var a: [NSAttributedString.Key: Any] = [.font: e.words]
+        if let v = e.told["typesettingLanguage"], v.last as? Bool != false, let l = (v.first as? TypesettingLanguage)?.language { a[.language] = l.minimalIdentifier }
         if let k: CGFloat = e.told("kerning") { a[.kern] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("tracking") { a[.tracking] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("baselineOffset") { a[.baselineOffset] = NSNumber(value: Double(k)) }
@@ -167,6 +174,7 @@ extension Text {
         switch own {
         case .key(let k):
             let parts = k.inlines(e.locale)
+            if let l = k.language(e.locale) { a[.language] = l }
             if parts.count == 1, parts[0].text == nil, parts[0].look == 0 { return written(parts[0].said) }
             let m = NSMutableAttributedString()
             for one in parts {
@@ -188,6 +196,7 @@ extension Text {
                 if own != nil || !i.isEmpty { b[.font] = Voice(font: own, weight: i.contains(.stronglyEmphasized) ? .bold : nil, italic: i.contains(.emphasized) ? true : nil, mono: i.contains(.code) ? true : nil).around(voice).all.uiKit(e) }
                 else if let f = run[AttributeScopes.UIKitAttributes.FontAttribute.self] { b[.font] = f }
                 if let l = run.languageIdentifier { b[.language] = l }
+                if let k = run[AttributeScopes.UIKitAttributes.KernAttribute.self] { b[.kern] = NSNumber(value: Double(k)) }
                 if let k = run[AttributeScopes.SwiftUIAttributes.KerningAttribute.self] { b[.kern] = NSNumber(value: Double(k)) }
                 if let k = run[AttributeScopes.SwiftUIAttributes.TrackingAttribute.self] { b[.tracking] = NSNumber(value: Double(k)) }
                 if let k = run[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] { b[.baselineOffset] = NSNumber(value: Double(k)) }
@@ -334,10 +343,10 @@ final class TextBox: Box {
     func plain(_ p: ProposedViewSize) -> CGSize {
         let l = laid(p), scale = env.displayScale
         var s = CGSize(width: l.wide, height: l.size.height)
-        // Lines that don't begin at the edge are as wide as from the first letter to the last, blanks that there is room for included. Letters that are wider than the room don't count beyond it.
+        // Lines that don't begin at the edge are as wide as from the first letter to the last, the blanks that hang out at their ends included, and no wider than the room.
         if env.multilineTextAlignment != .leading, l.lines.count > 1, let w = p.width, w.isFinite {
-            let part: CGFloat = env.multilineTextAlignment == .center ? 0.5 : 1, all = l.lines.indices.map { i in let one = l.lines[i], x = max(0, (w - one.width) * part); return (x, min(w, x + (isFull(i, l) ? one.full : one.width))) }
-            s.width = max(s.width, all.map(\.1).max()! - all.map(\.0).min()!)
+            let part: CGFloat = env.multilineTextAlignment == .center ? 0.5 : 1, all = l.lines.indices.map { i in let one = l.lines[i], x = max(0, (w - one.width) * part); return (x, x + (isFull(i, l) ? one.full : one.width)) }
+            s.width = max(s.width, min(w, all.map(\.1).max()! - all.map(\.0).min()!))
         }
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
         if let least: Int = env.told("leastLines"), string(1).length > 0, l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
@@ -347,8 +356,12 @@ final class TextBox: Box {
     func isFull(_ i: Int, _ l: TextLines) -> Bool { i < l.lines.count - 1 ? (string.string as NSString).character(at: l.lines[i].range.upperBound - 1) != 10 : l.truncated }
     override var rims: ViewSpacing { let f = string.length > 0 ? string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? env.words : usual; return ViewSpacing(all: [.words(size: f.pointSize, leading: f.leading)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
-        if id == VerticalAlignment.firstTextBaseline.id { return laid(p).lines.first?.baseline }
-        if id == VerticalAlignment.lastTextBaseline.id { return laid(p).lines.last?.baseline }
+        // The first line stands on a whole px, and the others as far from it as they are.
+        if id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id {
+            let all = laid(p).lines, k = max(1, env.displayScale)
+            guard let one = all.first, let last = all.last else { return nil }
+            return (one.baseline * k).rounded() / k + (id == VerticalAlignment.firstTextBaseline.id ? 0 : last.baseline - one.baseline)
+        }
         if id == FirstMiddle.self { return laid(p).lines.first.map { $0.top + $0.height / 2 } }
         return nil
     }

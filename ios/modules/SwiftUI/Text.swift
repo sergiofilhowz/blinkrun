@@ -84,6 +84,12 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
             }
         }
     }
+    /// The language that the app says it in, which is that of its hyphens too, whatever its own letters are.
+    func language(_ l: Locale) -> String? {
+        let b = bundle ?? .main
+        guard l.languageCode != Locale.current.languageCode, b.localizations.count > 1 else { return b.preferredLocalizations.first }
+        return Bundle.preferredLocalizations(from: b.localizations.filter { $0 != "Base" } + [b.developmentLocalization].compactMap { $0 }, forPreferences: [l.identifier] + Locale.preferredLanguages).first
+    }
     func words(_ l: Locale) -> String { inlines(l).map { $0.text?.words ?? $0.said }.joined() }
 
     /// Words that look alike: 1 bold, 2 italic, 4 code, 8 struck out, added up. Or another text, as it is.
@@ -243,6 +249,7 @@ extension TextSelectability where Self == DisabledTextSelectability { public sta
 
 extension AttributeScopes {
     public struct SwiftUIAttributes: AttributeScope {
+        public static func _has(_ name: String) -> Bool { name.hasPrefix("SwiftUI.") || name.hasPrefix("UIAccessibility") || FoundationAttributes._has(name) }
         public enum FontAttribute: AttributedStringKey { public typealias Value = Font; public static let name = "SwiftUI.Font" }
         public enum ForegroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.ForegroundColor" }
         public enum BackgroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.BackgroundColor" }

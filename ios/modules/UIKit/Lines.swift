@@ -50,6 +50,8 @@ import CoreGraphics
         /// The room that a font wants under its letters: between two lines, which that of a font by name isn't, or under every line whatever its font is, or nowhere.
         public enum Leading { case between, all, none }
         public var leading = Leading.between
+        /// Where the dots are that stand for the rest of a text, and which way they go.
+        var dots: (at: Int, level: UInt8)?
         private static let usual = (1...12).map { (CGFloat($0) * 28, NSTextAlignment.left, CharacterSet?.none) }
         public init() {}
         public init(_ p: NSParagraphStyle?) {
@@ -103,6 +105,7 @@ import CoreGraphics
         /// The place among the styles of the one that holds where a paragraph starts.
         func styled(_ i: Int) -> Int { var (low, high) = (0, styles.count - 1); while low < high { let mid = (low + high) / 2; if styles[mid].end > i { high = mid } else { low = mid + 1 } }; return low }
         ways = styles.isEmpty ? Ways(units, way: way.start) : Ways(units, ways: { styles[styled($0)].way.start }, turned: styles.contains { $0.way.start == 2 })
+        if let d = way.dots, ways != nil { ways!.put(d.level, at: d.at) }
         advances = Self.advances(units, runs, ways)
         if let hidden { for i in units.indices where hidden[i] { advances[i] = 0 } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
@@ -130,14 +133,14 @@ import CoreGraphics
             var end = to, width = from < to && units[from] == 0xFFFC ? min(width, room - 0.001) : width
             while last, end > from, units[end - 1] == 10 || units[end - 1] == 13 { end -= 1 }
             let more = cut || end == from ? width : max(width, pens[end])
-            // Of several lines, the blanks at the end of a paragraph count for nothing; those of the only line count as its letters do.
-            let own = last && !(from == 0 && end == units.count) ? width : more
+            // The blanks at the end of a text of several lines count for nothing; others count as its letters do.
+            let own = last && from > 0 && end == units.count ? width : more
             (wide, free, bare) = (max(wide, min(way.width, indent + own)), min(free, indent - way.listed), max(bare, min(way.width, indent + own) - way.listed))
             while run < fonts.count - 1, fonts[run].end <= from { run += 1 }
             var (up, down, lead, size): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, fonts.isEmpty ? 0 : -.infinity, 0), i = run
             while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); size = max(size, fonts[i].size); if fonts[i].end >= to { break }; i += 1 }
-            if foreign, units[from..<to].contains(where: { $0 >= 0x590 }) { (up, down, lead) = heights(from..<to) }
             if way.leading == .none { lead = 0 }
+            if foreign, units[from..<to].contains(where: { $0 >= 0x590 }) { (up, down, lead) = heights(from..<to) }
             under = max(0, lead)
             var h = up + down, below = down
             if way.multiple > 0 { h *= way.multiple }
@@ -148,10 +151,12 @@ import CoreGraphics
                 switch pitch { case .exact(let p): h = p; case .sizes(let k, let more): h = k * size + more }
                 (below, lead, under) = (h - size, 0, 0)
             }
-            let said = way.gaps?(from..<to, CGRect(x: way.pad, y: top, width: way.width, height: h))
-            if fresh, from > 0 { top += said?.before ?? way.before }
+            let said = way.gaps?(from..<to, CGRect(x: 0, y: top, width: way.width + 2 * way.pad, height: h))
+            if fresh, from > 0 || said?.before != nil { top += said?.before ?? way.before }
+            // What somebody puts under a line is a part of it, under the last one too.
+            if let more = said?.line { h += more; below += more }
             // What a paragraph says is between its lines takes the place of what the font does.
-            let after = last ? said?.after ?? way.after : 0, gap = said?.line ?? (way.spacing > 0 ? max(lead, way.spacing) : lead) + after
+            let after = last ? said?.after ?? way.after : 0, gap = (said?.line != nil ? 0 : way.spacing > 0 ? max(lead, way.spacing) : lead) + after
             lines.append(Line(range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, after: after, full: max(width, min(gone == nil ? more : width, room)), space: row.first, hyphen: hyphen, ending: ending, gone: gone, indent: indent))
             lying.append((way.alignment, (row.first?.from ?? 0) + indent + room - 0.001, last))
             widest = max(widest, lines.last!.x + width)
@@ -165,19 +170,25 @@ import CoreGraphics
         func begin() { if let around = way.around, row.isEmpty { (top, row) = around(top, height(at)) } }
         let n = units.count, may = (styles.isEmpty ? way.byLetter : styles.allSatisfy { $0.way.byLetter }) || way.width == .infinity && way.around == nil ? [] : Breaks.all(units)
         /// The last place before `i` where the word at `from` may be cut with a hyphen that there is still room for, and how wide the hyphen is.
-        func cut(_ from: Int, _ i: Int, asked: Bool) -> (at: Int, width: CGFloat)? {
+        func cut(_ from: Int, _ i: Int, asked: Bool) -> (at: Int, sign: CGFloat, end: CGFloat)? {
             guard ways == nil, !may.isEmpty, from < n, let run = one(at: from), asked || run.hyphenates || one(at: start)?.hyphenates == true else { return nil }
             var end = from + 1
             while end < n, !may[end] || units[end - 1] == 0xAD, ![9, 10, 13, 0x20, 0x2028, 0x2029].contains(units[end]) { end += 1 }
             let cuts = run.language.flatMap { Breaks.hyphens(Array(units[from..<end]), $0) } ?? []
             for k in stride(from: min(i, end - 1), to: from, by: -1) where units[k - 1] == 0xAD || !cuts.isEmpty && cuts[k - from] && way.mayEnd?(k, true) != false {
                 let w = sign(k)
-                if pens[k] + w <= room { return (k, w) }
+                if pens[k] + w.from + w.width <= room { return (k, pens[k] + w.from, pens[k] + w.from + w.width) }
             }
             return nil
         }
-        /// How wide the hyphen is that would stand before the unit at `k`.
-        func sign(_ k: Int) -> CGFloat { one(at: k - 1).map { $0.font.advance(0x2D) + $0.font.kern(UInt32(units[k - 1]), 0x2D) + $0.kern } ?? 0 }
+        /// How wide the hyphen is that would stand before the unit at `k`, and how far from there: its last letter stands to it as to any other, and no more to the one
+        /// that went to the next line. The old layout leaves the letters as they were.
+        func sign(_ k: Int) -> (from: CGFloat, width: CGFloat) {
+            var p = k - 1
+            while p > 0, units[p] == 0xAD { p -= 1 }
+            guard let r = one(at: p) else { return (0, 0) }
+            return (way.isOlder ? 0 : r.font.kern(UInt32(units[p]), 0x2D) - advances[p] + r.font.advance(UInt32(units[p])) + r.kern, r.font.advance(0x2D) + r.kern)
+        }
         func one(at i: Int) -> Run? { var end = 0; return runs.first { end += $0.count; return i < end } }
         /// Where the letters begin after the tab at `i`, for a pen at so much from the edge that tabs are counted from.
         func tab(_ i: Int, _ pen: CGFloat) -> CGFloat {
@@ -254,7 +265,7 @@ import CoreGraphics
                 }
                 i += 1
                 // A soft hyphen ends a line where there is room for the hyphen that is seen then.
-                if c == 0xAD, i < may.count, !way.byLetter { if pen + sign(i) <= room { soft = i }; continue }
+                if c == 0xAD, i < may.count, !way.byLetter { if case let w = sign(i), pen + w.from + w.width <= room { soft = i }; continue }
                 if i < may.count, !way.byLetter, may[i], breaks(i) { spot = i; spotWidth = seen; if i == least { wrapped = true; pens[i] = pen; break } }
             }
             if wrapped, let mode = way.ending {
@@ -295,7 +306,7 @@ import CoreGraphics
                 let asked = way.hyphens > 0 || soft > max(spot, at), sparse = asked && spot > at && spot != least && (soft > spot || pens[spot] < way.hyphens * room)
                 if fresh { before = spot > at && !sparse ? (at, spot, top, widest, wide, rowTop, bottom, run) : nil }
                 least = -1
-                if let c = spot <= at || sparse ? cut(spot > at ? spot : at, i, asked: asked) : nil { close(at, c.at, pens[c.at] + c.width, indent, last: false, hyphen: pens[c.at]); at = c.at }
+                if let c = spot <= at || sparse ? cut(spot > at ? spot : at, i, asked: asked) : nil { close(at, c.at, c.end, indent, last: false, hyphen: c.sign); at = c.at }
                 else if spot > at { close(at, spot, spotWidth, indent, last: false); at = spot }
                 else { breaksWords = breaksWords || !way.byLetter; while i < n, i > at, advances[i] == 0 { i -= 1 }; i = max(i, at + 1); close(at, i, seen, indent, last: false); at = i }
                 fresh = false

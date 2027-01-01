@@ -72,6 +72,52 @@ import XCTest
         XCTAssertEqual([at(5), at(6), at(7)], [at(5), at(6), at(7)].sorted(by: >))
         XCTAssertEqual(CTLineGetStringIndexForPosition(l, CGPoint(x: right - 1, y: 0)), 4)
     }
+    func testLettersOfEveryAlphabetStandByPairs() {
+        // In the units of the font, which has 2048 of them.
+        func nearer(_ a: String, _ b: String) -> Int { Int(((wide(a + b) - wide(a) - wide(b)) * 2048 / 17).rounded()) }
+        XCTAssertEqual([nearer("Г", "А"), nearer("Г", "Д"), nearer("А", "Т"), nearer("Γ", "Α"), nearer("Α", "Τ")], [-200, -100, -150, -180, -150])
+        XCTAssertEqual(nearer("Á", "V"), nearer("A", "V"))
+        XCTAssertEqual(nearer("H", "H"), 0)
+    }
+    func testWordsAreCutByTheLanguageTheyAreIn() {
+        let words = "Accessibility Verantwortung responsabilidad"
+        func high(_ v: some View, _ w: CGFloat) -> CGFloat { UIHostingController(rootView: v).sizeThatFits(in: CGSize(width: w, height: 1e4)).height }
+        let plain = Text(verbatim: words), german = plain.typesettingLanguage(Locale.Language(identifier: "de"))
+        XCTAssertEqual(high(german, 80), 130.33, accuracy: 0.01)
+        var a = AttributedString(words)
+        a.languageIdentifier = "de"
+        XCTAssertEqual(high(Text(a), 80), 130.33, accuracy: 0.01)
+    }
+    func testTheTitleOfAButtonIsCutInWordsAndCloseSet() {
+        let b = UIButton(configuration: .plain())
+        b.configuration?.contentInsets = .zero
+        b.configuration?.title = "Accessibility internationalization responsibility"
+        b.titleLabel?.numberOfLines = 0
+        XCTAssertEqual(b.sizeThatFits(CGSize(width: 100, height: 1e4)).height, 100.33, accuracy: 0.01)
+    }
+    func testATextViewThatDoesntScrollIsAsHighAsItsLines() {
+        let v = UITextView()
+        v.font = font
+        v.text = long
+        v.isScrollEnabled = false
+        func high(_ w: CGFloat) -> CGFloat { v.systemLayoutSizeFitting(CGSize(width: w, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height }
+        XCTAssertEqual(high(200), v.sizeThatFits(CGSize(width: 200, height: 1e4)).height)
+        XCTAssertGreaterThan(high(100), high(200))
+    }
+    func testOnlyLinesThatFitInTheHeightCount() {
+        let s = "Words that are too long for it" as NSString
+        func box(_ w: CGFloat, _ o: NSStringDrawingOptions) -> CGRect { s.boundingRect(with: CGSize(width: w, height: 22), options: o, attributes: [.font: font], context: nil) }
+        XCTAssertEqual([box(60, .usesLineFragmentOrigin).width, box(60, [.usesLineFragmentOrigin, .truncatesLastVisibleLine]).width, box(60, []).width, box(240, []).width], [49.07, 53.86, 60, 217.46], accuracy: 0.01)
+        XCTAssertEqual(box(60, []).minY, -4.1, accuracy: 0.01)
+    }
+    func testTheDotsOfALineOfBothWaysStandWhereItsLettersWere() {
+        let t = NSAttributedString(string: "abc שלום עולם def", attributes: [.font: font]), dots = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: [.font: font]))
+        let cut = CTLineCreateTruncatedLine(CTLineCreateWithAttributedString(t), 70, .end, dots)!, runs = CTLineGetGlyphRuns(cut) as! [CTRun]
+        // What is cut off is Hebrew, so the dots are on the left of what stays of it.
+        XCTAssertEqual(CTRunGetStringRange(runs[0]).location, 0)
+        XCTAssertGreaterThan(runs.count, 2)
+        XCTAssertFalse(CTRunGetStatus(runs.last!).isEmpty)
+    }
     func testMarksOfMarkdownDontCountInValues() {
         let star = "*not*", to = "https://a.b/c?d=e&f"
         let marked = Text("a & b \\* **\(star)** ~~out~~ [it](\(to)) &amp;"), plain = Text(verbatim: "a & b * ") + Text(verbatim: "*not*").bold() + Text(verbatim: " ") + Text(verbatim: "out").strikethrough() + Text(verbatim: " it &")

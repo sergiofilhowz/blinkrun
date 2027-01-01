@@ -226,11 +226,10 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if let face { return face.kern(a, b) * size }
         if file == nil {
             guard system != .mono, a < 0x1_0000, b < 0x1_0000 else { return 0 }
-            if system == .serif, a < 0x7F, b < 0x7F { return CGFloat(Letters.serifPairs[a << 16 | b] ?? 0) * size / 2048 }
-            guard let k = Letters.pairs[a << 16 | b] else { return 0 }
-            let p = place, w = max(0, min(1, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = system == .serif ? 0 : p.large
-            func at(_ i: Int) -> CGFloat { CGFloat(k[i]) * (1 - l) + CGFloat(k[i + 1]) * l }
-            return (at(0) * (1 - w) + at(2) * w) * size / 2048
+            // How much of it is large and how much bold; the looks of a table are regular and bold, and of each the small one comes first.
+            let p = place, w = max(0, min(1, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = p.large
+            if system == .rounded { return Pairs.rounded(a, b) { $0 == 0 ? 1 - w : w } * size / 2048 }
+            return (system == .serif ? Pairs.serif : Pairs.system)(a, b) { ($0 & 1 == 0 ? 1 - l : l) * ($0 < 2 ? 1 - w : w) } * size / 2048
         }
         guard let file, let (g, h, cut) = lock.withLock({ () -> (UInt16, UInt16, FontCut)? in guard let g = glyph(a), let h = glyph(b), let cut else { return nil }; return (g, h, cut) }) else { return 0 }
         return CGFloat(cut.kern(g, h)) * size / CGFloat(file.unitsPerEm)

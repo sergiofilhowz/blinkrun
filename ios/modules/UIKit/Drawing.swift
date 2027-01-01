@@ -55,7 +55,8 @@ extension NSAttributedString {
         m.append(NSAttributedString(string: "\u{2026}", attributes: looks))
         if back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
         m.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: m.length))
-        var one = m.lines(font: usual)
+        let dots = front < back ? t.ways?.dots(for: gone, of: all) : nil
+        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) } }
         one.take(t.advances[all.lowerBound..<front] + [one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
         return (m, one)
     }

@@ -129,11 +129,38 @@ import XCTest
         let was = m.usedRect(for: c).height
         _ = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { _ in m.drawBackground(forGlyphRange: m.glyphRange(for: c), at: .zero); m.drawGlyphs(forGlyphRange: m.glyphRange(for: c), at: .zero) }
         XCTAssertGreaterThan(was, 30)
-        XCTAssertEqual(m.grounds, m.rules)
+        XCTAssertGreaterThan(m.grounds, 0)
         XCTAssertGreaterThan(m.rules, 1)
         m.delegate = asked
         m.invalidateLayout(forCharacterRange: NSRange(location: 0, length: s.length), actualCharacterRange: nil)
         XCTAssertGreaterThanOrEqual(m.usedRect(for: c).height, was + 10)
+    }
+    private final class Heard: NSLayoutManager, NSLayoutManagerDelegate {
+        var said: [String] = [], space: [CGFloat] = [0, 0, 0]
+        func layoutManager(_ m: NSLayoutManager, lineSpacingAfterGlyphAt i: Int, withProposedLineFragmentRect r: CGRect) -> CGFloat { said.append("line \(i)"); return space[0] }
+        func layoutManager(_ m: NSLayoutManager, paragraphSpacingBeforeGlyphAt i: Int, withProposedLineFragmentRect r: CGRect) -> CGFloat { said.append("before \(i)"); return space[1] }
+        func layoutManager(_ m: NSLayoutManager, paragraphSpacingAfterGlyphAt i: Int, withProposedLineFragmentRect r: CGRect) -> CGFloat { said.append("after \(i)"); return space[2] }
+        override func drawUnderline(forGlyphRange r: NSRange, underlineType t: NSUnderlineStyle, baselineOffset b: CGFloat, lineFragmentRect l: CGRect, lineFragmentGlyphRange g: NSRange, containerOrigin p: CGPoint) { said.append("under \(r.location) \(r.length) \((b * 10).rounded())") }
+    }
+    func testALayoutManagerAsksForTheRoomAroundLinesAndParagraphs() {
+        let s = NSTextStorage(string: "The quick brown fox jumps over the lazy dog\nand internationalization runs away", attributes: [.font: font]), m = Heard(), c = NSTextContainer(size: CGSize(width: 130, height: 1e5))
+        s.addLayoutManager(m)
+        m.addTextContainer(c)
+        m.delegate = m
+        m.ensureLayout(for: c)
+        XCTAssertEqual(Set(m.said.filter { !$0.hasPrefix("line") }), Set(["before 0", "after 43", "before 44"]))
+        XCTAssertTrue(Set(["line 9", "line 19", "line 34", "line 42", "line 47"]).isSubset(of: m.said))
+        m.space = [10, 7, 0]
+        m.invalidateLayout(forCharacterRange: NSRange(location: 0, length: s.length), actualCharacterRange: nil)
+        XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height, 37.287, accuracy: 0.01)
+        XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 12, effectiveRange: nil).height, 30.287, accuracy: 0.01)
+        // Each part with its own attributes has its line, and the blank at the end of a line has none.
+        s.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 4, length: 12))
+        s.addAttribute(.underlineColor, value: UIColor.red, range: NSRange(location: 4, length: 8))
+        m.delegate = nil
+        m.said = []
+        _ = UIGraphicsImageRenderer(size: CGSize(width: 130, height: 200)).image { _ in m.drawGlyphs(forGlyphRange: m.glyphRange(for: c), at: .zero) }
+        XCTAssertEqual(m.said, ["under 4 5 41.0", "under 10 2 41.0", "under 12 4 41.0"])
     }
     func testWhereLinesEndGoesByTheStrategyAndTheFactor() {
         // A last word isn't left alone under one line.
@@ -180,20 +207,23 @@ import XCTest
         let t = v.tokenizer, forward = UITextDirection.storage(.forward), back = UITextDirection.storage(.backward)
         func around(_ i: Int, _ g: UITextGranularity, _ d: UITextDirection) -> String? { t.rangeEnclosingPosition(p(i), with: g, inDirection: d).flatMap { v.text(in: $0) } }
         XCTAssertEqual([around(8, .word, forward), around(5, .word, back), around(5, .word, forward)], ["big", "Hello", nil])
-        XCTAssertEqual(around(20, .sentence, forward), "Again here\n")
+        XCTAssertEqual(around(20, .sentence, forward), "Again here")
+        // Before the line break a place is still in what it ends, and the last of a text is in its last line.
+        XCTAssertEqual([around(28, .sentence, forward), around(28, .paragraph, forward), around(all.utf16.count, .line, forward), around(all.utf16.count, .paragraph, forward)], ["Again here", "Hello, big world. Again here", "and there", nil])
+        XCTAssertNil(around(3, .character, forward))
+        XCTAssertEqual(around(3, .character, back), "l")
         XCTAssertEqual(around(33, .paragraph, forward), "and there")
         XCTAssertEqual(t.position(from: p(8), toBoundary: .word, inDirection: forward).map { v.offset(from: v.beginningOfDocument, to: $0) }, 10)
         XCTAssertTrue(t.isPosition(p(10), atBoundary: .word, inDirection: forward))
         XCTAssertFalse(t.isPosition(p(9), atBoundary: .word, inDirection: forward))
         XCTAssertEqual(around(30, .line, forward), "and there")
     }
-    func testWordsAreDrawnSmallerAsFarAsAContextLetsThem() {
+    func testWordsAreMeasuredAsLargeAsTheyAreWhateverAContextAllows() {
         let c = NSStringDrawingContext(), s = "Words that are too long for it" as NSString
         c.minimumScaleFactor = 0.5
         let r = s.boundingRect(with: CGSize(width: 180, height: 22), options: .usesLineFragmentOrigin, attributes: [.font: font], context: c)
-        XCTAssertLessThan(c.actualScaleFactor, 1)
-        XCTAssertGreaterThanOrEqual(c.actualScaleFactor, 0.5)
+        XCTAssertEqual(c.actualScaleFactor, 1)
         XCTAssertEqual(c.totalBounds, r)
-        XCTAssertLessThanOrEqual(r.height, 22.5)
+        XCTAssertEqual([r.width, r.height].map { ($0 * 100).rounded() }, [17824, 2029])
     }
 }

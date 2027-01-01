@@ -87,6 +87,8 @@ public final class CTLine: @unchecked Sendable {
     var from = 0
     /// Whether its paragraph goes from the right to the left.
     private(set) var isLeftward = false
+    /// Which way its letters go, if not all go to the right.
+    private(set) var ways: Ways?
     /// How much of that text it stands for, if it says less than all, and then how wide the blanks at its end are.
     var stands: Int?, blanks: CGFloat?
     /// Parts of lines one after the other, from the left. The numbers of their letters are those of `text`.
@@ -107,6 +109,7 @@ public final class CTLine: @unchecked Sendable {
         func way(_ i: Int) -> UInt32 { (text.attribute(.init(kCTParagraphStyleAttributeName as String), at: i, effectiveRange: nil) as? any ParagraphSaying)?.way ?? 0 }
         let first = units.isEmpty ? 0 : way(0), ways = Ways(units, ways: way, turned: first == 2)
         isLeftward = ways.map { $0.level(ofParagraphAt: 0) & 1 == 1 } ?? false
+        self.ways = ways
         var at = 0, last: (CTRun, UInt32)?
         func turns(_ i: Int) -> Bool { ways != nil && i > 0 && ways!.levels[i] != ways!.levels[i - 1] }
         defer { if let ways { arrange(ways, units) } }

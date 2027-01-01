@@ -171,8 +171,18 @@ public func CTLineCreateTruncatedLine(_ l: CTLine, _ width: Double, _ kind: CTLi
         while end < n, LineEnds.isBlank(u[end]) { end += 1 }
     }
     // The letters stay where they stood beside each other; the token is a part of its own, whose letters are counted on from where it stands.
-    let parts = [l.runs.map { $0.part { $0 < head } }, (token?.runs ?? []).map { let one = $0.part({ _ in true }, by: head); one.covers = end - head; return one }, l.runs.map { $0.part { $0 >= end } }]
-    let out = CTLine(l.text, l.runs.allSatisfy(\.isLeftward) ? parts.reversed() : parts)
+    let dots = (token?.runs ?? []).map { let one = $0.part({ _ in true }, by: head); one.covers = end - head; return one }
+    var parts = [l.runs.map { $0.part { $0 < head } }, dots, l.runs.map { $0.part { $0 >= end } }]
+    if let ways = l.ways, head < end, end <= n {
+        var kept: [(runs: [CTRun], level: UInt8)] = []
+        let runs = l.runs.sorted { $0.start < $1.start }
+        for run in runs { kept.append(([run.part { $0 < head }], ways.levels[run.start])) }
+        kept.append((dots, ways.dots(for: head..<end, of: 0..<n)))
+        for run in runs { kept.append(([run.part { $0 >= end }], ways.levels[run.start])) }
+        kept.removeAll { $0.runs.allSatisfy(\.glyphs.isEmpty) }
+        parts = Ways.order(kept.map(\.level)).map { kept[$0].runs }
+    }
+    let out = CTLine(l.text, parts)
     (out.from, out.stands, out.blanks) = (l.from, (l.stands ?? n) - (token == nil && kind != .start ? 1 : 0), kind == .end ? token?.tail ?? 0 : l.tail)
     return out
 }

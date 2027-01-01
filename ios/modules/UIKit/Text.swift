@@ -172,27 +172,8 @@ extension NSAttributedString {
         if r.height > 0, let fit = Optional(t.lines.prefix { $0.top + $0.height <= r.height + 0.5 }.count), fit < t.lines.count, fit > 0 { t = lines(width: r.width, atMost: fit) { $0.cutting = .byWordWrapping }; return drawLines(t, at: r.origin) }
         drawLines(t, at: r.origin)
     }
-    /// As it is, or so much smaller that it fits, as far as a context lets it.
-    @MainActor private func fitted(_ s: CGSize, _ font: UIFont, _ c: NSStringDrawingContext?) -> NSAttributedString {
-        c?.actualScaleFactor = 1
-        guard let c, c.minimumScaleFactor > 0, c.minimumScaleFactor < 1, s.width > 0, s.height > 0, length > 0 else { return self }
-        func fits(_ t: NSAttributedString) -> Bool { let w = t.lines(width: s.width, font: font); return w.size.height <= s.height + 0.5 && w.size.width <= s.width + 0.5 }
-        var k: CGFloat = 1, out: NSAttributedString = self
-        while k > c.minimumScaleFactor, !fits(out) { k = max(c.minimumScaleFactor, k - 0.02); out = smaller(k, font) }
-        c.actualScaleFactor = k
-        return out
-    }
-    @MainActor private func smaller(_ k: CGFloat, _ usual: UIFont) -> NSAttributedString {
-        let m = NSMutableAttributedString(attributedString: self)
-        enumerateAttribute(.font, in: NSRange(location: 0, length: length)) { f, r, _ in let f = f as? UIFont ?? usual; m.addAttribute(.font, value: f.withSize(f.pointSize * k), range: r) }
-        return m
-    }
     @MainActor public func draw(with r: CGRect, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) {
-        if let context, context.minimumScaleFactor > 0 {
-            let own = fitted(r.size, .bare, context)
-            context.totalBounds = own.rect(r.size, options, .bare, nil)
-            return own.draw(with: r, options: options, context: nil)
-        }
+        if let context { context.totalBounds = rect(r.size, options, .bare, context) }
         guard options.contains(.usesLineFragmentOrigin) else {
             // One line, that stands on the point.
             let one = lines(atMost: 1) { $0.cutting = .byClipping }
@@ -204,19 +185,28 @@ extension NSAttributedString {
     }
     @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect { rect(s, options, .bare, context) }
     @MainActor fileprivate func rect(_ s: CGSize, _ options: NSStringDrawingOptions, _ font: UIFont, _ context: NSStringDrawingContext?) -> CGRect {
-        if let context { let own = fitted(s, font, context).rect(s, options, font, nil); context.totalBounds = own; return own }
-        if options.contains(.usesDeviceMetrics) { unready("a text measured by the ink of its letters") }
+        // No text is made smaller for it, whatever its `minimumScaleFactor` is.
+        if let context { let own = rect(s, options, font, nil); (context.actualScaleFactor, context.totalBounds) = (1, own); return own }
+        let first = string.utf16.firstIndex { [10, 13, 0x2028, 0x2029].contains($0) }.map { string.utf16.distance(from: string.utf16.startIndex, to: $0) }, isLines = options.contains(.usesLineFragmentOrigin)
+        // As large as the ink of its letters is, when it is one line.
+        if options.contains(.usesDeviceMetrics), !isLines || first == nil {
+            let ink = CTLineGetImageBounds(CTLineCreateWithAttributedString(first.map { attributedSubstring(from: NSRange(location: 0, length: $0)) } ?? self), nil)
+            if !isLines || s.width <= 0 || ink.width <= s.width { return isLines ? CGRect(x: ink.minX, y: 0, width: ink.width, height: ink.height) : ink }
+        }
         // Without the lines' own origin it is one line, above and below its baseline: that of the first paragraph.
-        guard options.contains(.usesLineFragmentOrigin) else {
-            let first = string.utf16.firstIndex { [10, 13, 0x2028, 0x2029].contains($0) }.map { string.utf16.distance(from: string.utf16.startIndex, to: $0) }
+        guard isLines else {
             let one = (first.map { attributedSubstring(from: NSRange(location: 0, length: $0)) } ?? self).lines(font: font)
-            return CGRect(origin: CGPoint(x: 0, y: -(one.lines.first?.descent ?? 0)), size: one.whole)
+            return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: s.width > 0 ? min(s.width, one.whole.width) : one.whole.width, height: one.whole.height)
         }
         return CGRect(origin: .zero, size: {
-            func laid(_ most: Int) -> TextLines { lines(width: s.width > 0 ? s.width : .infinity, atMost: most, font: font) { $0.leading = options.contains(.usesFontLeading) ? .all : .none } }
-            var t = laid(0)
-            if options.contains(.truncatesLastVisibleLine), s.height > 0, case let fit = t.lines.prefix(while: { $0.top + $0.height <= s.height + 0.5 }).count, fit < t.lines.count { t = laid(max(1, fit)) }
-            return CGSize(width: t.bare, height: t.whole.height)
+            func laid(_ most: Int) -> TextLines { lines(width: s.width > 0 ? s.width : .infinity, atMost: most, font: font) { $0.leading = options.contains(.usesFontLeading) ? .all : .between } }
+            let t = laid(0), fit = max(1, s.height > 0 ? t.lines.prefix { $0.top + $0.height <= s.height + 0.5 }.count : .max)
+            guard fit < t.lines.count else { return CGSize(width: t.bare, height: t.whole.height) }
+            // Only the lines count that there is room for.
+            if options.contains(.truncatesLastVisibleLine) { let t = laid(fit); return CGSize(width: t.bare, height: t.whole.height) }
+            let units = Array(string.utf16), end = units[..<t.lines[fit - 1].range.upperBound].lastIndex { ![10, 13, 0x20, 0x2028, 0x2029].contains($0) }.map { $0 + 1 } ?? 0
+            let some = attributedSubstring(from: NSRange(location: 0, length: end)).lines(width: s.width > 0 ? s.width : .infinity, font: font)
+            return CGSize(width: some.bare, height: t.lines[fit - 1].top + t.lines[fit - 1].height)
         }())
     }
 }
@@ -387,9 +377,14 @@ extension NSLayoutManagerDelegate {
             way.cutting = startsParagraphsApart && c.lineBreakMode == .byClipping ? .byWordWrapping : c.lineBreakMode
             if let delegate {
                 way.mayEnd = { $1 ? delegate.layoutManager(self, shouldBreakLineByHyphenatingBeforeCharacterAt: $0) : delegate.layoutManager(self, shouldBreakLineByWordBeforeCharacterAt: $0) }
+                let units = Array(storage.string.utf16)
+                way.pad = pad
+                // It is asked over the first line of a paragraph and under the one that its end is in.
                 way.gaps = { r, rect in
-                    let end = max(r.lowerBound, r.upperBound - 1), line = delegate.layoutManager(self, lineSpacingAfterGlyphAt: end, withProposedLineFragmentRect: rect), before = delegate.layoutManager(self, paragraphSpacingBeforeGlyphAt: r.lowerBound, withProposedLineFragmentRect: rect), after = delegate.layoutManager(self, paragraphSpacingAfterGlyphAt: end, withProposedLineFragmentRect: rect)
-                    return (line.isNaN ? nil : line, before.isNaN ? nil : before, after.isNaN ? nil : after)
+                    func told(_ v: CGFloat) -> CGFloat? { v.isNaN ? nil : v }
+                    let starts = r.lowerBound == 0 || Self.isEnd(units[r.lowerBound - 1]), ends = !r.isEmpty && Self.isEnd(units[r.upperBound - 1]), last = max(r.lowerBound, r.upperBound - 1)
+                    let line = told(delegate.layoutManager(self, lineSpacingAfterGlyphAt: max(r.lowerBound, last - (ends ? 1 : 0)), withProposedLineFragmentRect: rect))
+                    return (line, starts ? told(delegate.layoutManager(self, paragraphSpacingBeforeGlyphAt: r.lowerBound, withProposedLineFragmentRect: rect)) : nil, ends ? told(delegate.layoutManager(self, paragraphSpacingAfterGlyphAt: last, withProposedLineFragmentRect: rect)) : nil)
                 }
             }
             if let mayEnd { way.mayEnd = mayEnd }
@@ -643,7 +638,11 @@ extension NSLayoutManagerDelegate {
             guard let c = v as? UIColor else { return }
             ctx.saveGState()
             ctx.setFillColor(c.cgColor)
-            let all = self.pieces(part, toTheEdge: false).map { $0.offsetBy(dx: p.x, dy: p.y) }
+            // The whole lines between the first and the last are one piece.
+            var all: [CGRect] = []
+            for one in self.pieces(part, toTheEdge: true).map({ $0.offsetBy(dx: p.x, dy: p.y) }) {
+                if let last = all.last, last.minX == one.minX, last.width == one.width, abs(last.maxY - one.minY) < 0.01 { all[all.count - 1] = last.union(one) } else { all.append(one) }
+            }
             self.fillBackgroundRectArray(all, count: all.count, forCharacterRange: part, color: c)
             ctx.restoreGState()
         }
@@ -651,7 +650,8 @@ extension NSLayoutManagerDelegate {
     open func fillBackgroundRectArray(_ all: UnsafePointer<CGRect>, count: Int, forCharacterRange: NSRange, color: UIColor) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; for i in 0..<count { ctx.fill(all[i]) } }
     /// An app's own manager may draw the lines under words, and those through them, in its own way.
     private func rules(_ r: NSRange, _ storage: NSTextStorage, at p: CGPoint, under: Bool) {
-        storage.enumerateAttribute(under ? .underlineStyle : .strikethroughStyle, in: r) { v, part, _ in
+        storage.enumerateAttributes(in: r) { a, part, _ in
+            let v = a[under ? .underlineStyle : .strikethroughStyle]
             guard let style = CoreGraphics.number(v).map({ Int($0) }) ?? (v as? NSUnderlineStyle)?.rawValue, style & 0xF != 0 else { return }
             for one in self.segments(part, toTheEdge: false) {
                 let rect = self.lineFragmentRect(forGlyphAt: one.line.location, effectiveRange: nil)
@@ -670,9 +670,18 @@ extension NSLayoutManagerDelegate {
         }
         write(r, own, at: p)
     }
-    private func base(_ r: NSRange) -> CGFloat { let l = lines; return l.rects.isEmpty ? 0 : l.bases[line(of: r.location, l)] }
-    open func underlineGlyphRange(_ r: NSRange, underlineType t: NSUnderlineStyle, lineFragmentRect: CGRect, lineFragmentGlyphRange: NSRange, containerOrigin p: CGPoint) { drawUnderline(forGlyphRange: r, underlineType: t, baselineOffset: base(r), lineFragmentRect: lineFragmentRect, lineFragmentGlyphRange: lineFragmentGlyphRange, containerOrigin: p) }
-    open func strikethroughGlyphRange(_ r: NSRange, strikethroughType t: NSUnderlineStyle, lineFragmentRect: CGRect, lineFragmentGlyphRange: NSRange, containerOrigin p: CGPoint) { drawStrikethrough(forGlyphRange: r, strikethroughType: t, baselineOffset: base(r), lineFragmentRect: lineFragmentRect, lineFragmentGlyphRange: lineFragmentGlyphRange, containerOrigin: p) }
+    /// How high its baseline is over the bottom of its line.
+    private func base(_ r: NSRange) -> CGFloat { let l = lines; guard !l.rects.isEmpty else { return 0 }; let n = line(of: r.location, l); return l.rects[n].height - l.bases[n] }
+    /// The blanks at the end of a line have no line under them or through them.
+    private func bare(_ r: NSRange, _ line: NSRange) -> NSRange {
+        var r = r
+        guard NSMaxRange(r) == NSMaxRange(line), let units = textStorage.map({ Array($0.string.utf16) }) else { return r }
+        while r.length > 0, case let c = units[NSMaxRange(r) - 1], c == 0x20 || c == 9 || Self.isEnd(c) { r.length -= 1 }
+        return r
+    }
+    private static func isEnd(_ c: UInt16) -> Bool { c == 10 || c == 13 || c == 0x2029 }
+    open func underlineGlyphRange(_ r: NSRange, underlineType t: NSUnderlineStyle, lineFragmentRect: CGRect, lineFragmentGlyphRange: NSRange, containerOrigin p: CGPoint) { let r = bare(r, lineFragmentGlyphRange); if r.length > 0 { drawUnderline(forGlyphRange: r, underlineType: t, baselineOffset: base(r), lineFragmentRect: lineFragmentRect, lineFragmentGlyphRange: lineFragmentGlyphRange, containerOrigin: p) } }
+    open func strikethroughGlyphRange(_ r: NSRange, strikethroughType t: NSUnderlineStyle, lineFragmentRect: CGRect, lineFragmentGlyphRange: NSRange, containerOrigin p: CGPoint) { let r = bare(r, lineFragmentGlyphRange); if r.length > 0 { drawStrikethrough(forGlyphRange: r, strikethroughType: t, baselineOffset: base(r), lineFragmentRect: lineFragmentRect, lineFragmentGlyphRange: lineFragmentGlyphRange, containerOrigin: p) } }
     open func drawUnderline(forGlyphRange r: NSRange, underlineType t: NSUnderlineStyle, baselineOffset: CGFloat, lineFragmentRect: CGRect, lineFragmentGlyphRange: NSRange, containerOrigin p: CGPoint) { rule(r, .underlineStyle, t, at: p) }
     open func drawStrikethrough(forGlyphRange r: NSRange, strikethroughType t: NSUnderlineStyle, baselineOffset: CGFloat, lineFragmentRect: CGRect, lineFragmentGlyphRange: NSRange, containerOrigin p: CGPoint) { rule(r, .strikethroughStyle, t, at: p) }
     open func drawGlyphs(forGlyphRange r: NSRange, at p: CGPoint) {
@@ -736,7 +745,10 @@ extension NSLayoutManagerDelegate {
         let r = l.text.lines[line(of: i, l)].range, s = (textStorage?.string ?? "") as NSString
         var all: [(CGFloat, Int)] = [], at = r.lowerBound
         while at < r.upperBound { all.append((pen(at), at)); at = max(at + 1, NSMaxRange(s.rangeOfComposedCharacterSequence(at: at))) }
-        if r.upperBound == l.count, r.isEmpty || !ends(r.upperBound - 1) { all.append((pen(r.upperBound), r.upperBound)) }
+        if r.isEmpty || !ends(r.upperBound - 1) {
+            let line = l.text.lines[line(of: i, l)]
+            all.append((r.isEmpty ? pen(r.upperBound) : l.text.ways == nil ? pen(r.upperBound - 1) + l.text.advances[r.upperBound - 1] : pad + line.x + l.text.caret(r.upperBound, in: line), r.upperBound))
+        }
         if inDisplayOrder { all.sort { $0.0 < $1.0 } }
         for (k, one) in all.enumerated() { positions?[k] = one.0; characterIndexes?[k] = one.1 }
         return all.count

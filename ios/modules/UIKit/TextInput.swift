@@ -64,10 +64,10 @@ extension UITextInputTraits {
 }
 /// The letters, words, sentences, lines and paragraphs of whatever somebody writes in.
 @MainActor @preconcurrency open class UITextInputStringTokenizer: NSObject, UITextInputTokenizer {
-    private weak var input: (UIResponder & UITextInput)?
+    fileprivate weak var input: (UIResponder & UITextInput)?
     public init(textInput: UIResponder & UITextInput) { input = textInput; super.init() }
-    private func forward(_ d: UITextDirection) -> Bool { d.rawValue == UITextStorageDirection.forward.rawValue || d.rawValue == UITextLayoutDirection.right.rawValue || d.rawValue == UITextLayoutDirection.down.rawValue }
-    private func text(_ i: UIResponder & UITextInput) -> NSString { (i.textRange(from: i.beginningOfDocument, to: i.endOfDocument).flatMap { i.text(in: $0) } ?? "") as NSString }
+    fileprivate func forward(_ d: UITextDirection) -> Bool { d.rawValue == UITextStorageDirection.forward.rawValue || d.rawValue == UITextLayoutDirection.right.rawValue || d.rawValue == UITextLayoutDirection.down.rawValue }
+    fileprivate func text(_ i: UIResponder & UITextInput) -> NSString { (i.textRange(from: i.beginningOfDocument, to: i.endOfDocument).flatMap { i.text(in: $0) } ?? "") as NSString }
     /// What of that kind the letter after a place is in, or the one before it. Between words there is none.
     private func around(_ p: UITextPosition, _ g: UITextGranularity, _ d: UITextDirection) -> (range: NSRange, at: Int)? {
         guard let input else { return nil }
@@ -110,6 +110,90 @@ extension UITextInputTraits {
         while onward ? at < whole : at > 0 { at += onward ? 1 : -1; if let q = place(at), let one = around(q, g, d) { return place(onward ? one.range.location : NSMaxRange(one.range)) } }
         return at == input.offset(from: input.beginningOfDocument, to: p) ? nil : place(at)
     }
+}
+/// That of the system's own fields and text views. No part of a text has the line break that it ends in, and a place before that is in what it ends;
+/// a word ends at a low line, and emoji are words.
+final class _UITextInputControllerTokenizer: UITextInputStringTokenizer {
+    /// What a place is in, or nothing, where the next end of one is, or start, and whether one ends there, or starts.
+    private typealias Found = (range: NSRange?, next: Int?, isEdge: Bool)
+    private func found(_ p: UITextPosition, _ g: UITextGranularity, _ d: UITextDirection) -> Found {
+        guard let input else { return (nil, nil, false) }
+        let s = text(input), i = input.offset(from: input.beginningOfDocument, to: p), n = s.length, onward = forward(d)
+        func whole(_ r: NSRange, _ onward: Bool) -> Found { (r, onward ? NSMaxRange(r) : r.location, i == (onward ? NSMaxRange(r) : r.location)) }
+        switch g {
+        case .document: return whole(NSRange(location: 0, length: n), onward)
+        case .character:
+            // Going on, only a letter of several units has places in it.
+            let some = onward && i < n ? s.rangeOfComposedCharacterSequence(at: i) : !onward && i > 0 ? s.rangeOfComposedCharacterSequence(at: i - 1) : nil, starts = i < n ? s.rangeOfComposedCharacterSequence(at: i) : nil
+            if onward { return (some.flatMap { i + 1 < NSMaxRange($0) ? $0 : nil }, some.map { NSMaxRange($0) }, i > 0 && starts.map { $0.location == i } ?? true) }
+            return (some, some?.location, starts.map { $0.location == i && $0.length > 1 } ?? false)
+        default: break
+        }
+        // The paragraph without its line break.
+        func around(_ i: Int) -> (range: NSRange, isEnded: Bool) {
+            guard n > 0, i < n || TextBits.ending(s, NSRange(location: 0, length: n)) == 0 else { return (NSRange(location: n, length: 0), false) }
+            let r = s.paragraphRange(for: NSRange(location: min(i, n - 1), length: 0)), end = TextBits.ending(s, r)
+            return (NSRange(location: r.location, length: r.length - end), end > 0)
+        }
+        let (own, isEnded) = around(i), end = NSMaxRange(own)
+        switch g {
+        case .paragraph: return onward && i == end && !isEnded ? (nil, nil, true) : whole(own, onward)
+        case .line:
+            func high(_ i: Int) -> CGFloat { input.position(from: input.beginningOfDocument, offset: i).map { input.caretRect(for: $0).midY } ?? 0 }
+            /// The first place of some that stands lower than that.
+            func first(_ a: Int, _ b: Int, below y: CGFloat) -> Int { var (a, b) = (a, b); while a < b { let mid = (a + b) / 2; if high(mid) > y { b = mid } else { a = mid + 1 } }; return a }
+            let y = high(i), from = first(own.location, i, below: y - 1)
+            return whole(NSRange(location: from, length: first(i, end, below: y + 1) - from), onward)
+        case .sentence:
+            var all = TextBits.all(s, s.paragraphRange(for: NSRange(location: own.location, length: 0)), .sentence).map { NSRange(location: $0.location, length: min(end, NSMaxRange($0)) - $0.location) }.filter { $0.length > 0 }
+            if all.isEmpty { all = [own] }
+            if onward {
+                let one = all.first { NSLocationInRange(i, $0) } ?? (isEnded && i == end ? all.last : nil)
+                return (one, one.map { NSMaxRange($0) }, all.contains { $0.length > 0 && NSMaxRange($0) == i })
+            }
+            let one = all.first { $0.location < i && i <= NSMaxRange($0) }
+            return (one, one?.location ?? (i > 0 ? NSMaxRange(around(i - 1).range) : nil), all.contains { $0.location == i })
+        default:
+            let all = words(s, own), edge = all.contains { (onward ? NSMaxRange($0) : $0.location) == i }
+            if let one = all.first(where: { onward ? NSLocationInRange(i, $0) : $0.location < i && i <= NSMaxRange($0) }) { return (one, onward ? NSMaxRange(one) : one.location, edge) }
+            if let one = onward ? all.first(where: { $0.location > i }) : all.last(where: { NSMaxRange($0) < i }) { return (nil, onward ? one.location : NSMaxRange(one), edge) }
+            // In one of the next paragraphs, or of those before.
+            var at = onward ? end + 1 : own.location - 1
+            while onward ? at < n : at >= 0 {
+                let r = around(at).range
+                if let one = onward ? words(s, r).first : words(s, r).last { return (nil, onward ? one.location : NSMaxRange(one), edge) }
+                at = onward ? NSMaxRange(r) + 1 : r.location - 1
+            }
+            return (nil, nil, edge)
+        }
+    }
+    private func words(_ s: NSString, _ r: NSRange) -> [NSRange] {
+        guard r.length > 0 else { return [] }
+        var all: [NSRange] = [], at = r.location
+        func signs(to end: Int) {
+            while at < end {
+                let one = s.rangeOfComposedCharacterSequence(at: at)
+                if let c = s.substring(with: one).unicodeScalars.first, c.properties.isEmojiPresentation || one.length > 1 && c.properties.isEmoji && c.value > 0xFF { all.append(one) }
+                at = NSMaxRange(one)
+            }
+        }
+        for one in TextBits.all(s, r, .word) {
+            signs(to: one.location)
+            var from = one.location
+            for i in one.location..<NSMaxRange(one) where s.character(at: i) == 0x5F { if i > from { all.append(NSRange(location: from, length: i - from)) }; from = i + 1 }
+            if NSMaxRange(one) > from { all.append(NSRange(location: from, length: NSMaxRange(one) - from)) }
+            at = NSMaxRange(one)
+        }
+        signs(to: NSMaxRange(r))
+        return all
+    }
+    override func rangeEnclosingPosition(_ p: UITextPosition, with g: UITextGranularity, inDirection d: UITextDirection) -> UITextRange? {
+        guard let input, let r = found(p, g, d).range, let a = input.position(from: input.beginningOfDocument, offset: r.location), let b = input.position(from: input.beginningOfDocument, offset: NSMaxRange(r)) else { return nil }
+        return input.textRange(from: a, to: b)
+    }
+    override func isPosition(_ p: UITextPosition, atBoundary g: UITextGranularity, inDirection d: UITextDirection) -> Bool { found(p, g, d).isEdge }
+    override func isPosition(_ p: UITextPosition, withinTextUnit g: UITextGranularity, inDirection d: UITextDirection) -> Bool { found(p, g, d).range != nil }
+    override func position(from p: UITextPosition, toBoundary g: UITextGranularity, inDirection d: UITextDirection) -> UITextPosition? { input.flatMap { i in found(p, g, d).next.flatMap { i.position(from: i.beginningOfDocument, offset: $0) } } }
 }
 @MainActor @preconcurrency public protocol UITextInput: UIKeyInput {
     func text(in range: UITextRange) -> String?
@@ -510,7 +594,7 @@ extension UITextViewDelegate {
 
     // MARK: As the keyboard sees it
     open weak var inputDelegate: (any UITextInputDelegate)?
-    open lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
     open func text(in r: UITextRange) -> String? { (text as NSString).substring(with: range(r)) }
@@ -609,7 +693,10 @@ extension UITextViewDelegate {
         let high = textStorage.length == 0 ? font?.lineHeight ?? used.height : laying.startsParagraphsApart ? used.maxY : used.height
         return CGSize(width: textStorage.length == 0 ? 0 : ((min(used.width, textContainer.size.width) + i.left + i.right) * px - 0.001).rounded(.up) / px + 0, height: ((high + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
     }
-    open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : sizeThatFits(CGSize(width: bounds.width, height: 0)) }
+    open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : sizeThatFits(CGSize(width: room ?? bounds.width, height: 0)) }
+    private var room: CGFloat?
+    override var roomGiven: CGFloat? { get { room } set { room = newValue } }
+    override var wrapsWords: Bool { !isScrollEnabled }
 
     open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default
     open var autocapitalizationType = UITextAutocapitalizationType.sentences, autocorrectionType = UITextAutocorrectionType.default, spellCheckingType = UITextSpellCheckingType.default, smartQuotesType = UITextSmartQuotesType.default, smartDashesType = UITextSmartDashesType.default, smartInsertDeleteType = UITextSmartInsertDeleteType.default, inlinePredictionType = UITextInlinePredictionType.default
@@ -742,7 +829,7 @@ extension UITextFieldDelegate {
     open override func select(_ sender: Any?) { move(to: choosing.word(picked.location)); if sender is UICommand { choosing.open() } }
 
     open weak var inputDelegate: (any UITextInputDelegate)?
-    open lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
     open func text(in r: UITextRange) -> String? { (words as NSString).substring(with: range(r)) }

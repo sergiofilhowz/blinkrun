@@ -1412,6 +1412,9 @@ static const uint8_t modules_CoreText_Joined_swift[] = {
 static const uint8_t modules_CoreText_Letters_swift[] = {
 #embed "../../ios/modules/CoreText/Letters.swift"
 };
+static const uint8_t modules_CoreText_Pairs_swift[] = {
+#embed "../../ios/modules/CoreText/Pairs.swift"
+};
 static const uint8_t modules_CoreText_Signs_swift[] = {
 #embed "../../ios/modules/CoreText/Signs.swift"
 };
@@ -2518,6 +2521,7 @@ static const struct {
     {"modules/CoreText/Frames.swift", modules_CoreText_Frames_swift, sizeof modules_CoreText_Frames_swift},
     {"modules/CoreText/Joined.swift", modules_CoreText_Joined_swift, sizeof modules_CoreText_Joined_swift},
     {"modules/CoreText/Letters.swift", modules_CoreText_Letters_swift, sizeof modules_CoreText_Letters_swift},
+    {"modules/CoreText/Pairs.swift", modules_CoreText_Pairs_swift, sizeof modules_CoreText_Pairs_swift},
     {"modules/CoreText/Signs.swift", modules_CoreText_Signs_swift, sizeof modules_CoreText_Signs_swift},
     {"modules/CoreText/Ways.swift", modules_CoreText_Ways_swift, sizeof modules_CoreText_Ways_swift},
     {"modules/CoreTransferable/CoreTransferable.swift", modules_CoreTransferable_CoreTransferable_swift, sizeof modules_CoreTransferable_CoreTransferable_swift},

@@ -146,6 +146,8 @@ extension UIButton.Configuration {
     private func say(_ l: UILabel, _ t: AttributedString?, _ font: UIFont, _ c: UIColor, _ turn: UIConfigurationTextAttributesTransformer?, _ how: NSLineBreakMode) {
         var t = t
         if t?.characters.isEmpty == true { t = nil }
+        // In several lines they stand closer than those of a label.
+        let size = font.pointSize, font = font.leaded(size == 17 ? .body : size == 15 ? .subheadline : size == 13 ? .footnote : .caption1).spread(-2)
         l.font = font
         l.textColor = c
         if let t {
