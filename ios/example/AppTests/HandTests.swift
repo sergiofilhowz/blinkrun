@@ -66,6 +66,28 @@ import XCTest
         XCTAssertEqual(chosen(t), t.text)
         XCTAssertNotNil(find("Copy", in: window), "the menu comes back")
     }
+    /// It goes half a second after it came somewhere, in steps, and comes back once a second; in a picture it is always there.
+    func testTheCaretComesAndGoes() {
+        let t = area()
+        Frame.stands = 990
+        t.becomeFirstResponder()
+        defer { (Blink.isOn, Frame.stands) = (false, nil) }
+        func seen(_ at: Double) -> DisplayList { Frame.stands = 1000 + at; return UIScreen.main.list(scale: 3) }
+        // The keyboard comes first.
+        for i in 0..<8 { _ = seen(Double(i) - 8); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        let whole = seen(0)
+        XCTAssertTrue(seen(0.7).isSame(as: whole), "nobody looks")
+        Blink.isOn = true
+        XCTAssertTrue(seen(1).isSame(as: whole))
+        XCTAssertTrue(seen(1.53).isSame(as: whole))
+        let less = seen(1.55), gone = seen(1.7)
+        XCTAssertFalse(less.isSame(as: whole)); XCTAssertFalse(gone.isSame(as: whole)); XCTAssertFalse(gone.isSame(as: less))
+        XCTAssertTrue(seen(2).isSame(as: whole))
+        XCTAssertTrue(seen(2.7).isSame(as: gone))
+        t.insertText("x")
+        XCTAssertFalse(seen(2.71).isSame(as: gone))
+        XCTAssertTrue(seen(3.2).isSame(as: seen(2.72)), "half a second from the letter on")
+    }
     func testAHandleIsDragged() {
         let t = area()
         touch(75, 98); touch(75, 98, taps: 2)

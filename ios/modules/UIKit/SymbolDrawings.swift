@@ -90,13 +90,25 @@ extension Symbol {
         for (end, filled) in [(".circle.fill", true), (".circle", false)] where name.hasSuffix(end) { let inner = String(name.dropLast(end.count)); if smallOnes[inner] != nil { return (inner, filled) } }
         return nil
     }
-    /// How thick lines are, in hundredths of the letter's size.
-    private static func thick(_ weight: CGFloat) -> CGFloat { let all: [(CGFloat, CGFloat)] = [(-0.8, 3), (-0.6, 4.4), (-0.4, 6.4), (0, 8.9), (0.23, 10.4), (0.3, 12), (0.4, 13.6), (0.56, 15.4), (0.62, 17.4)]; for i in 1..<all.count where weight <= all[i].0 { let (a, b) = (all[i - 1], all[i]); return a.1 + (b.1 - a.1) * max(0, (weight - a.0) / (b.0 - a.0)) }; return 17.4 }
+    /// How thick lines are, in hundredths of the letter's size, by weight: a larger scale has larger pictures, and lines that are thicker by less.
+    private func thick(_ look: Look) -> CGFloat {
+        let all: [CGFloat]
+        if ring != nil || name == "circle" {
+            all = switch look.scale { case .small: [2.2, 3.4, 5.7, 7.5, 8.7, 9.6, 10.8, 12.6, 14.2]; case .medium: [2.3, 3.7, 6.3, 8.3, 9.9, 11.2, 12.8, 15.2, 17.4]; case .large: [2.4, 3.9, 6.9, 9.1, 11.1, 12.7, 14.8, 17.8, 20.2] }
+        } else if name == "plus" || name == "minus" || name == "xmark" || name == "checkmark" || name.hasPrefix("arrow.") || name.hasPrefix("chevron.") {
+            // A sign that stands alone.
+            all = switch look.scale { case .small: [2.2, 3.5, 6, 7.9, 9.6, 10.8, 12.5, 14.9, 17.1]; case .medium: [2.4, 3.8, 6.6, 8.8, 11, 12.6, 14.8, 18, 20.9]; case .large: [2.4, 4, 7.2, 9.6, 12.2, 14.2, 16.9, 20.7, 23.9] }
+        } else {
+            all = switch look.scale { case .small: [2.2, 3.3, 5.4, 7, 8.3, 9.3, 10.6, 12.5, 14.2]; case .medium: [2.4, 3.6, 6, 7.8, 9.6, 10.9, 12.6, 15.1, 17.3]; case .large: [2.5, 3.9, 6.6, 8.6, 10.7, 12.3, 14.4, 17.5, 20] }
+        }
+        let weights: [CGFloat] = [-0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62]
+        guard let i = weights.firstIndex(where: { look.weight <= $0 }) else { return all[8] }
+        return i == 0 ? all[0] : all[i - 1] + (all[i] - all[i - 1]) * (look.weight - weights[i - 1]) / (weights[i] - weights[i - 1])
+    }
 
     /// Writes the drawing over the ink that Apple's has. False when there is none.
     func writeDrawing(into list: DisplayList, ink box: CGRect, per hundred: CGFloat, look: Look, _ ink: Ink, opacity: CGFloat, blend: CGBlendMode) -> Bool {
-        // A larger scale has larger pictures, and lines no thicker than the letters'.
-        let line = Self.thick(look.weight) * hundred / look.zoom
+        let line = thick(look) * hundred / look.zoom
         // Lines cross, and an ink that lets something through would show it.
         if case .color(let c) = ink, c.alpha < 1 {
             list.layer(opacity: opacity * c.alpha, blend: blend)
@@ -116,12 +128,12 @@ extension Symbol {
             list.layer(opacity: opacity, blend: blend)
             list.fill(.ellipse(box), ink)
             list.layer(blend: .destinationOut)
-            write(small, nil, in: room, line * 0.95, .color(.black), 1, .normal, into: list)
+            write(small, nil, in: room, line, .color(.black), 1, .normal, into: list)
             list.restore()
             list.restore()
         } else {
             list.stroke(.ellipse(box.insetBy(dx: line / 2, dy: line / 2)), ink, ListLine(line), blend: blend, opacity: opacity)
-            write(small, nil, in: room, line * 0.95, ink, opacity, blend, into: list)
+            write(small, nil, in: room, line, ink, opacity, blend, into: list)
         }
         return true
     }

@@ -238,7 +238,7 @@ extension Node {
         return at
     }
 }
-/// Across, it takes all the room there is.
+/// Across, it takes all the room there is. Along, it is whole points long, whatever is in it.
 final class LazyStack: Box {
     let own: Stack
     init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ n: Node) {
@@ -249,7 +249,7 @@ final class LazyStack: Box {
     override var inside: [Box] { [own] }
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(own.axis, nil, p[own.axis.other]) }
     override func forget() { super.forget(); own.forget() }
-    override func measure(_ p: ProposedViewSize) -> CGSize { var s = own.size(inner(p)); s[own.axis.other] = max(s[own.axis.other], (p[own.axis.other] ?? 0).plain); return s }
+    override func measure(_ p: ProposedViewSize) -> CGSize { var s = own.size(inner(p)); s[own.axis] = s[own.axis].rounded(.up); s[own.axis.other] = max(s[own.axis.other], (p[own.axis.other] ?? 0).plain); return s }
     override func place(_ g: Ground) {
         let q = inner(proposal), across = own.axis.other, d = own.dimensions(q)
         var at = frame.origin

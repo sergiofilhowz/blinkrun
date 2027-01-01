@@ -85,8 +85,11 @@ public final class DisplayList: @unchecked Sendable {
     private var open = 0
     public init() {}
     public var isEmpty: Bool { words.isEmpty }
+    /// How long it is, in words of four bytes.
+    public var count: Int { words.count }
 
-    private func one(_ x: CGFloat) { let f = Float(x); words.append((f.isFinite ? min(max(f, -4e6), 4e6) : 0).bitPattern) }
+    /// What is next to nothing is nothing: the same picture is then the same list, however its places were reckoned.
+    private func one(_ x: CGFloat) { let f = Float(x); words.append((f.isFinite && abs(f) > 1e-9 ? min(max(f, -4e6), 4e6) : 0).bitPattern) }
     private func put(_ all: CGFloat...) { for x in all { one(x) } }
     private func put(_ r: CGRect) { put(r.origin.x, r.origin.y, r.size.width, r.size.height) }
     private func put(_ t: CGAffineTransform) { put(t.a, t.b, t.c, t.d, t.tx, t.ty) }
@@ -227,6 +230,16 @@ public final class DisplayList: @unchecked Sendable {
         restore()
     }
 
+    /// A part of another, as it is there: who takes it in parts takes all of it in the end.
+    public func append(_ other: DisplayList, from: Int, to: Int) {
+        if from == 0 {
+            if other.open != 0 { unready("a part of a drawing that doesn't end") }
+            if !other.fonts.isEmpty { fonts.merge(other.fonts) { a, _ in a } }
+            if !other.images.isEmpty { images.merge(other.images) { a, _ in a } }
+        }
+        if from < to { words += other.words[from..<to] }
+    }
+
     /// One of two lists, by how bright it is there before either is painted: the painter alone knows.
     public func byLight(in r: CGRect, over limit: CGFloat, _ bright: DisplayList, else dark: DisplayList) {
         op(15) { put(r); put(limit); words.append(0) }
@@ -305,6 +318,8 @@ public final class DisplayList: @unchecked Sendable {
     }
     /// Whether a picture of it would be the same as that of another one.
     public func isSame(as other: DisplayList) -> Bool { words == other.words }
+    /// Where another list begins to be another, for who looks for a fault.
+    public func difference(_ other: DisplayList) -> String { let i = zip(words, other.words).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? min(words.count, other.words.count); return "\(i) of \(words.count) and \(other.words.count)" }
     /// Shows it to whoever looks at the screen of `blinkrun ios run`.
     public func show(width: Int, height: Int) { Painter.show(self, width, height) }
     public func image(width: Int, height: Int, scale: CGFloat, opaque: Bool = false) -> CGImage {

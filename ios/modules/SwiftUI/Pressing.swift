@@ -3,11 +3,12 @@
 // Buttons, switches and the other controls: what they are made of, by the style that the environment has.
 
 /// What a finger does something to. The box says where, the node says what.
-@MainActor protocol Pressed: Node { var isOff: Bool { get }; var role: ButtonRole? { get }; var isDown: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
+@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var role: ButtonRole? { get }; var isDown: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
 final class PressBox: Around, Drawn {
     var pressed: (any Pressed)? { node as? any Pressed }
-    /// It is the row of the list that it is in: that shows the finger.
-    var isRow: Bool { env.told["inList"] != nil && (env.told["buttonStyle"].map { $0.first is RowButtonStyle || $0.first is DefaultButtonStyle } ?? true) }
+    /// It is the row of the list that it is in: that hears the finger, and shows it.
+    var isRow: Bool { env.told["inList"] != nil && pressed?.isApart != true && (env.told["buttonStyle"].map { $0.first is RowButtonStyle || $0.first is DefaultButtonStyle || $0.first is PickButtonStyle } ?? true) }
+    var showsRow: Bool { isRow && !(env.told["buttonStyle"]?.first is PickButtonStyle) }
     func look(_ pen: Pen) {
         guard let s = env.told["buttonStyle"]?.first, s is GlassButtonStyle || s is GlassProminentButtonStyle, let n = pressed else { return own.write(pen) }
         n.lift.paint(frame, dark: env.colorScheme == .dark, tinted: s is GlassProminentButtonStyle, into: pen.list) { own.write(pen) }
@@ -15,6 +16,8 @@ final class PressBox: Around, Drawn {
 }
 /// Of the links in a list.
 struct RowButtonStyle: PrimitiveButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label } }
+/// Of what opens the values to pick from.
+struct PickButtonStyle: ButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label } }
 
 extension Button: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ButtonNode<Label>(Self.self, up, host, env) } }
 final class ButtonNode<L: View>: OneNode, Pressed {
@@ -23,6 +26,7 @@ final class ButtonNode<L: View>: OneNode, Pressed {
     var isDown: Bool { down }
     let lift = Looks.Lift()
     var isOff: Bool { !env.isEnabled || byStyle }
+    var isApart: Bool { view?.isApart == true }
     var role: ButtonRole? { view?.role }
     override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! Button<L>); self.env = env; waiting = false; again() }
     override func again() {
@@ -39,18 +43,19 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         case is BorderedProminentButtonStyle: plate(.bordered(env, view.role, prominent: true, down: down))
         case let s as GlassButtonStyle: plate(.glassy(env, view.role, s.glass, prominent: false, down: down))
         case is GlassProminentButtonStyle: plate(.glassy(env, view.role, .regular, prominent: true, down: down))
-        case is PlainButtonStyle, is RowButtonStyle: kid = growAny(kid, label.opacity(env.isEnabled ? 1 : 0.5), inner)
+        case is PlainButtonStyle: kid = growAny(kid, label.opacity(env.isEnabled ? down ? 0.75 : 1 : 0.5), inner)
+        case is RowButtonStyle: kid = growAny(kid, label.opacity(env.isEnabled ? 1 : 0.5), inner)
         case let s as any PrimitiveButtonStyle where !(s is DefaultButtonStyle || s is BorderlessButtonStyle):
             byStyle = true
             kid = growAny(kid, styled(s, PrimitiveButtonStyleConfiguration(role: view.role, label: label, run: view.action)), inner)
-        default: plate(env.told["inBar"] != nil ? .inBar(env, view.role, words: view.label is Text, down: down) : .bare(env, view.role, down: down))
+        default: plate(env.told["inBar"] != nil ? .inBar(env, view.role, words: view.label is Text, down: down) : .bare(env, view.role, down: down && (env.told["inList"] == nil || view.isApart || env.told["buttonStyle"]?.first is BorderlessButtonStyle)))
         }
         if was != byStyle { reshaped() }
     }
     private func styled<S: ButtonStyle>(_ s: S, _ c: ButtonStyleConfiguration) -> any View { var s = s; return ask(&s, &slots) { $0.makeBody(configuration: c) } }
     private func styled<S: PrimitiveButtonStyle>(_ s: S, _ c: PrimitiveButtonStyleConfiguration) -> any View { var s = s; return ask(&s, &slots) { $0.makeBody(configuration: c) } }
     override func makeBoxes() -> [Box] { let all = kid?.boxes ?? []; return byStyle ? all : all.map { PressBox($0, self) } }
-    func press(_ d: Bool) { if d != down { down = d; lift.press(d); if !(env[told: "buttonStyle"]?.first is PlainButtonStyle) { changed() } } }
+    func press(_ d: Bool) { if d != down { down = d; lift.press(d); changed() } }
     func fire() { view?.action() }
     override func ended() { view = nil; slots = [] }
 }
@@ -74,7 +79,7 @@ extension Toggle: Made {
         let c = ToggleStyleConfiguration(label: Given(label), own: isOn), hidden = n.env[told: "labelsHidden"] != nil
         let s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
         let own: any View = switch s {
-        case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList ? -4 : 0) }
+        case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
         }
@@ -195,6 +200,13 @@ extension Stepper: Made {
         .kept("stepper", label, now as Any)
     }
 }
+extension Node {
+    /// The button in it, that a menu comes out of: the name beside that isn't part of it.
+    fileprivate var button: Node {
+        func look(_ b: Box) -> Node? { b is PressBox ? b.node : b.inside.lazy.compactMap(look).first }
+        return boxes.lazy.compactMap(look).first ?? self
+    }
+}
 extension Picker: Made {
     func made(_ n: Node) -> some View {
         let style = n.env.told["pickerStyle"]?.first, tags: [Selection] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
@@ -209,12 +221,12 @@ extension Picker: Made {
         } else {
             HStack {
                 if shown { label; Spacer() }
-                Button(action: { [weak n] in n?.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
+                Button(action: { [weak n] in n?.button.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
                     HStack(spacing: 4) { Only(tag: selection.wrappedValue, content: content); UpDown() }
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
                         .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: row ? 0 : 12))
                 }
-                .buttonStyle(QuietButtonStyle())
+                .buttonStyle(PickButtonStyle())
                 .kept("choice", label)
                 .padding(.vertical, row ? -7 : 0)
             }

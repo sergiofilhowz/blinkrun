@@ -172,10 +172,14 @@ extension Box {
     /// The box in front at a point, if anything there can be touched. A view of UIKit's that won't have it leaves it to what is under.
     func hit(_ p: CGPoint, _ e: UIEvent? = nil) -> Box? {
         guard env.isEnabled || !(self is PressBox) else { return nil }
+        var p = p
+        if let a = self as? Around { guard let q = a.inner(p) else { return nil }; p = q }
         if let m = self as? Marked {
             if m.name == "allowsHitTesting", m.values[0] as? Bool == false { return nil }
             if m.name == "hidden" || m.name == "opacity" && (m.values[0] as? Double ?? 1) < 0.01 { return nil }
-            if let t = m.turning { return t.a * t.d == t.b * t.c ? nil : m.own.hit(p.applying(t.inverted()), e) }
+            // A colour, a material or a line that is laid over or under a view is touched like the view itself.
+            if m.name == "overlay" || m.name == "border", m.paints(p) { return m }
+            if m.name == "background" { return m.own.hit(p, e) ?? (m.paints(p) ? m : nil) }
             // What is touched is the shape, whatever is drawn; a shape for another end, as the menu's preview, changes nothing here.
             if m.name == "contentShape", (m.values[0] as? ContentShapeKinds)?.contains(.interaction) != false {
                 guard let s = m.values.lazy.compactMap({ $0 as? any Shape }).first, s.lies(in: frame, env.layoutDirection).contains(p, eoFill: m.values.last as? Bool == true) else { return nil }
@@ -188,7 +192,7 @@ extension Box {
         switch self {
         // A mask is only looked through. Neither it nor what cuts a view takes away from where that can be touched.
         case let m as Layered where (m.node as? any Told)?.toldName == "mask": return m.own.hit(p, e)
-        case is TextBox, is PictureBox: return frame.contains(p) ? self : nil
+        case is TextBox, is PictureBox, is InkBox: return frame.contains(p) ? self : nil
         case let h as HostedBox: return h.view.hitTest(canvas.map { h.view.convert(p, from: $0.view) } ?? p, with: e) != nil ? self : nil
         case let f as Filling: return f.covers(p) && !f.clear ? self : nil
         default: break
@@ -205,15 +209,26 @@ extension Box {
     }
     /// A point of the canvas as this box has it, which may be in something that is turned or made larger.
     func brought(_ p: CGPoint) -> CGPoint {
-        var all: [CGAffineTransform] = []
-        for b in sequence(first: self, next: \.over) { if b.canvas !== canvas { break }; if b !== self, let t = (b as? Marked)?.turning { all.append(t) } }
-        return all.reversed().reduce(p) { q, t in t.a * t.d == t.b * t.c ? q : q.applying(t.inverted()) }
+        var all: [Around] = []
+        for b in sequence(first: self, next: \.over) { if b.canvas !== canvas { break }; if b !== self, let m = b as? Around { all.append(m) } }
+        return all.reversed().reduce(p) { $1.inner($0) ?? $0 }
     }
 }
 extension Filling {
+    fileprivate var clear: Bool { ((node as? any Leafy)?.leaf as? any Painted)?.wash.map(isClear) ?? false }
+}
+extension Marked {
+    /// Whether the colour or the line that it lays over or under a view is there.
+    fileprivate func paints(_ p: CGPoint) -> Bool {
+        guard let wash = values[0] as? any ShapeStyle, !isClear(wash) else { return false }
+        if name == "border" { let w = values[1] as! CGFloat; return frame.contains(p) && !frame.insetBy(dx: w, dy: w).contains(p) }
+        if values.count > 1, let s = values[1] as? any Shape { return s.lies(in: frame, env.layoutDirection).contains(p, eoFill: (values[2] as? FillStyle)?.isEOFilled == true) }
+        return (values.count > 1 && values[1] is Edge.Set ? reachWide : frame).contains(p)
+    }
+}
+extension Box {
     /// What is all clear isn't there for a finger.
-    fileprivate var clear: Bool {
-        guard let wash = ((node as? any Leafy)?.leaf as? any Painted)?.wash else { return false }
+    fileprivate func isClear(_ wash: any ShapeStyle) -> Bool {
         switch env.dye(wash).own {
         case .material: return false
         case .color(let c): return c.alpha == 0
@@ -226,6 +241,8 @@ extension Filling {
 /// One of those that would have a finger.
 @MainActor private final class Rival {
     let box: Box, alone: Bool, press: (any Pressed)?
+    /// One of the buttons that a row of a list is: those of one row hear a finger together.
+    var row = false
     var feel: ((Point) -> State), stop: () -> Void, wants: () -> TimeInterval?
     enum State { case waiting, on, done, failed }
     var state = State.waiting
@@ -235,11 +252,12 @@ extension Filling {
         feel = { switch f.follow($0) { case .waiting: .waiting; case .changed: f.sure ? .on : .waiting; case .ended: .done; case .failed: .failed } }
         (stop, wants) = ({ f.stop() }, { f.wants })
     }
-    init(press p: any Pressed, _ b: Box) {
-        (box, alone, press) = (b, true, p)
+    init(press p: any Pressed, _ b: Box, row: Bool = false) {
+        (box, alone, press, self.row) = (b, true, p, row)
         feel = { at in
             // Where the button is now: it may have moved from under the finger, or be gone.
-            let near = p.host?.shows(p) != false && (p.boxes.first ?? b).frame.insetBy(dx: -40, dy: -40).contains(at.at)
+            let own = p.boxes.first ?? b, room = row ? sequence(first: own, next: \.over).first { $0 is RowBox } ?? own : own
+            let near = p.host?.shows(p) != false && room.frame.insetBy(dx: -40, dy: -40).contains(at.at)
             switch at.phase {
             case .down: p.lift.at = at.at; p.press(near); return .waiting
             case .moved: p.press(near); return .waiting
@@ -256,14 +274,20 @@ extension Filling {
     private var rivals: [Rival], start: CGPoint, began = Date(), last: CGPoint, lastTime = Date(), speed = CGSize.zero, timer: Timer?, lifted = false
     private weak var host: Host?
     var over: Bool { rivals.isEmpty }
-    init(_ box: Box, _ p: CGPoint, _ h: Host) {
+    /// `row`: of a list, that the finger is on.
+    init(_ box: Box, _ p: CGPoint, _ h: Host, row: RowBox? = nil) {
         (start, last, host) = (p, p, h)
         var high: [Rival] = [], usual: [Rival] = []
         // One button has a finger: the innermost. One that is off has it too, and does nothing: the button that holds it isn't pressed.
-        var kept = false
+        var kept = false, inRow = row != nil
         for b in sequence(first: box, next: \.over) {
             guard b.canvas === box.canvas else { continue }
-            if !kept, let q = b as? PressBox, let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
+            if b === row {
+                // Nobody in the row took it: it is for all the buttons that have no style of their own, wherever they are in it.
+                if !kept { for q in row!.buttons { usual.append(Rival(press: q.pressed!, q, row: true)) }; kept = true }
+                inRow = false
+            }
+            if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
             guard let m = b as? Marked, m.env.isEnabled else { continue }
             func rival(_ g: some Gesture, _ kind: String) -> Rival { Rival(g, m, alone: kind != "simultaneousGesture") }
             switch m.name {
@@ -313,7 +337,7 @@ extension Filling {
             r.state = r.feel(Point(phase: phase, at: p, start: start, time: now, began: began, speed: speed, box: r.box))
             if r.state == .failed { r.stop(); continue }
             // Who comes first has it, once it is sure; the ones that go along with any stay.
-            if r.alone, r.state == .on || r.state == .done { for other in rivals where other !== r && other.alone && (other.state == .waiting || other.state == .on) { other.stop(); other.state = .failed } }
+            if r.alone, r.state == .on || r.state == .done { for other in rivals where other !== r && other.alone && !(r.row && other.row) && (other.state == .waiting || other.state == .on) { other.stop(); other.state = .failed } }
         }
         rivals.removeAll { $0.state == .done || $0.state == .failed }
         if phase == .cancelled { for r in rivals { r.stop() }; rivals = [] }
@@ -358,8 +382,9 @@ extension Host {
             held.removeAll { $0.over }
             // The second tap of two goes on with those that wait for it.
             if let waiting = held.last, f.tapCount > 1 { waiting.go(.down, p); fingers[ObjectIdentifier(f)] = waiting; return }
-            guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) else { return }
-            let t = Touching(b, p, self)
+            let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && !$0.buttons.isEmpty }
+            guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? row else { return }
+            let t = Touching(b, p, self, row: row)
             // Two fingers on one button press nobody.
             for other in fingers.values { t.shares(other) }
             fingers[ObjectIdentifier(f)] = t

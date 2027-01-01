@@ -100,7 +100,7 @@ final class BarButton: UIControl {
     override func layoutSubviews() { super.layoutSubviews(); if let v = item.customView { let s = own; v.frame = CGRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2, width: s.width, height: s.height) } }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard item.customView == nil else { return }
-        let ink = !isEnabled ? Looks.ink(.tertiaryLabel, traitCollection) : isLoud ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection), s = self.own, faint: CGFloat = !isHighlighted || isLoud ? 1 : traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2
+        let ink = !isEnabled ? Looks.offItemInk(loud: isLoud, dark: traitCollection.userInterfaceStyle == .dark) : isLoud ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection), s = self.own, faint: CGFloat = !isHighlighted || isLoud ? 1 : traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2
         let r = CGRect(x: ((bounds.width - s.width) / 2 * scale).rounded() / scale, y: ((bounds.height - s.height) / 2 * scale).rounded() / scale, width: s.width, height: s.height)
         list.save()
         list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
@@ -143,7 +143,7 @@ final class BarButton: UIControl {
     }
     func paint(_ v: UIView, into list: DisplayList) {
         let dark = v.traitCollection.userInterfaceStyle == .dark
-        lift.paint(frame, dark: dark, tinted: isLoud, bar: true, held: false, into: list) { Looks.glass(into: list, Looks.capsule(frame), tint: isLoud && cells[0].isEnabled ? Looks.ink(cells[0].item.tintColor ?? v.tintColor, v.traitCollection) : nil, dark: dark) }
+        lift.paint(frame, dark: dark, tinted: isLoud, bar: true, held: false, into: list) { Looks.glass(into: list, Looks.capsule(frame), tint: isLoud && cells[0].isEnabled ? Looks.ink(cells[0].item.tintColor ?? v.tintColor, v.traitCollection) : nil, off: isLoud && !cells[0].isEnabled, dark: dark) }
     }
 }
 
@@ -388,7 +388,7 @@ extension UINavigationControllerDelegate {
             bar.isHidden = own.isNavigationBarHidden
             low.isHidden = own.isToolbarHidden
             low.items = own.isToolbarHidden ? nil : own.topViewController?.toolbarItems
-            bar.frame = CGRect(x: 0, y: safe.top, width: bounds.width, height: bar.full)
+            bar.frame = CGRect(x: 0, y: safe.top + roomOverBar, width: bounds.width, height: bar.full)
             low.frame = CGRect(x: 0, y: bounds.height - 76, width: bounds.width, height: 48)
             room.frame = bounds
             room.safe = UIEdgeInsets(top: bar.isHidden ? safe.top : bar.frame.maxY, left: safe.left, bottom: low.isHidden ? safe.bottom : 86, right: safe.right)

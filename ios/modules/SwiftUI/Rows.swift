@@ -128,9 +128,14 @@ final class RowBox: Around {
         func look(_ b: Box) -> CGFloat? { if b is TextBox || b is HostedBox { return b.frame.minX }; for one in b.inside { if let x = look(one) { return x } }; return nil }
         return look(own) ?? frame.minX + insets.leading
     }
+    /// The buttons that it is: those with no style of their own, also where they can't be seen. They all hear a finger on any part of it.
+    var buttons: [PressBox] {
+        func look(_ b: Box) -> [PressBox] { if let p = b as? PressBox { return p.isRow && p.env.isEnabled && p.pressed?.isOff == false ? [p] : [] }; return b.inside.flatMap(look) }
+        return look(own)
+    }
     /// The finger is on it.
     private var isDown: Bool {
-        func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.isRow && p.pressed?.isDown == true }; return b.inside.contains(where: look) }
+        func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.showsRow && p.pressed?.isDown == true }; return b.inside.contains(where: look) }
         return look(own)
     }
     /// Where the sign is that takes it away.
@@ -177,7 +182,8 @@ final class RowBox: Around {
         let ink = Ink.color(Looks.ink(.separator, e.traits))
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), ink) } }
         if lined, kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
-        let open = next.map { n in self.list?.sides.side(of: n) != nil } ?? false
+        // The line goes with what is next to it too.
+        let open = next.map { n in n.isDown || self.list?.sides.side(of: n) != nil } ?? false
         if lined, !isDown, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
             if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16), r.maxY - 1) }
             else if kind == .whole { line(foot ? text : r.minX, r.maxX, r.maxY - 1) }

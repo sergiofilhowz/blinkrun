@@ -420,6 +420,48 @@ struct TopScreen: View {
     }
 }
 
+/// Who is loud in a bar: by its place, by its role, with words or with a picture.
+struct BarsLoudScreen: View {
+    /// 0: words. 1: pictures, and the buttons that have only a role. 2: a place and a role at once.
+    let kind: Int
+    var body: some View {
+        NavigationStack {
+            List(0..<4) { Text("Row \($0)") }.navigationBarTitleDisplayMode(.inline).toolbar {
+                switch kind {
+                case 0:
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") {} }
+                    ToolbarItem(placement: .confirmationAction) { Button("Add") {} }
+                    ToolbarItem(placement: .primaryAction) { Button("Save", role: .confirm) {} }
+                    ToolbarItem(placement: .bottomBar) { Button("Done", role: .confirm) {} }
+                case 1:
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) {} }
+                    ToolbarItem(placement: .primaryAction) { Button(role: .confirm) {} }
+                    ToolbarItem(placement: .bottomBar) { Button("Done", systemImage: "checkmark", role: .confirm) {} }
+                default:
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) {} }
+                    ToolbarItem(placement: .confirmationAction) { Button("Save", role: .confirm) {} }
+                    ToolbarItem(placement: .bottomBar) { Button("Delete", role: .destructive) {} }
+                }
+            }
+        }
+    }
+}
+
+/// The system's own words or sign for a role, in bars and out of them.
+struct RoleButtonsScreen: View {
+    var body: some View {
+        VStack(spacing: 20) {
+            Button(role: .cancel) {}
+            Button(role: .close) {}
+            Button(role: .confirm) {}
+            Button(role: .destructive) {}
+            HStack { Button(role: .cancel) {}; Button(role: .close) {}; Button(role: .confirm) {}; Button(role: .destructive) {} }.buttonStyle(.bordered)
+            HStack { Button(role: .cancel) {}; Button(role: .close) {}; Button(role: .confirm) {}; Button(role: .destructive) {} }.buttonStyle(.borderedProminent)
+            HStack { Button(role: .close) {}; Button(role: .confirm) {} }.buttonStyle(.glass)
+        }
+    }
+}
+
 /// Buttons of bars that can't be pressed, in SwiftUI's bar and, over it in a sheet, in UIKit's.
 struct BarsOffScreen: View {
     /// 0: SwiftUI's. 1: in a sheet. 2: UIKit's in a sheet.
