@@ -1,0 +1,6 @@
+b IS NULL
+NULL IS b
+b IS NOT NULL
+b = true
+true false false
+exit 0

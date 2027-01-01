@@ -281,7 +281,11 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 w->convert(of, into, node)
                 return w->optional(into)
             }
-            return w->result_of(Ck.Wrap, of, 0, 0, node)
+            var name: u32 = 0
+            if w.asked_try[0] == node {
+                name = w.asked_try[1]
+            }
+            return w->result_of(Ck.Wrap, of, name, 0, node)
         }
         Nk.Await => return w->visit(n.a)
         Nk.Marked => {
@@ -736,6 +740,15 @@ fn (w: mut Program)->member_of(node: u32, inner: u32, call: u32) u32 {
         w->set_kind(of, V_IMPLICIT, 0)
         w.s.implicit = of
         return w->result_of(Ck.Implicit, of, n.b, call, node)
+    }
+    if w.node(n.a).kind == Nk.Chain {
+        var of: u32 = w.node(n.a).a
+        for w.node(of).kind == Nk.Paren {
+            of = w.node(of).a
+        }
+        if w.node(of).kind == Nk.Try {
+            w.asked_try = [of, n.b]
+        }
     }
     let base: u32 = w->base_of(n.a)
     return w->result_of(Ck.Member, base, n.b, call, node)

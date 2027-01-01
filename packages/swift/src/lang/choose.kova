@@ -205,6 +205,18 @@ fn (w: mut Program)->begin_choices() u32 {
     return u32(w.s.searched)
 }
 
+// Whether a value of that type has anything of that name, or may turn out to.
+fn (w: mut Program)->has_named(type: u32, name: u32) bool {
+    if w.types.kind(type) == Kd.Var {
+        return true
+    }
+    let first: u32 = w->begin_choices()
+    w->look_up(type, name, HOW_PLAIN)
+    let found: bool = w.s.choices.len() > usize(first)
+    w.s.choices->keep_first(usize(first))
+    return found
+}
+
 // Whether what an extension asks for can hold; what depends on variables is asked for when it is
 // taken.
 fn (w: mut Program)->place_fits(type: u32, place: u32) bool {
@@ -4415,7 +4427,11 @@ fn (w: mut Program)->try_choices(con: u32) bool {
                 won->push(k)
             }
             if best != null && best.score >= before && best.score - before < SCORE_OF_LITERALS {
-                plain = plain || w->is_plain_operator(choice)
+                // `expression == nil`, where the expression would have to become an optional first, is
+                // what its own `==` says, for whatever types that is.
+                let more: u64 = (best.score - before) >> u64(SC_OPTIONAL)
+                let wraps: bool = more % (1 << u64(SC_UPCAST - SC_OPTIONAL)) != 0
+                plain = plain || (!wraps && w->is_plain_operator(choice))
                 near->push(k)
             }
         }

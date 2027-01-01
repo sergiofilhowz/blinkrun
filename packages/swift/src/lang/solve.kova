@@ -847,7 +847,14 @@ fn (w: mut Program)->run(con: u32) bool {
                 return w->later(con)
             }
             var into: u32 = a
-            if w.unwrapped(a) == 0 && a != T_ERROR {
+            let inner: u32 = w.unwrapped(a)
+            if inner == 0 && a != T_ERROR {
+                into = w->optional(a)
+            }
+            if (
+                inner != 0 && c.c != 0 && !w->has_named(w->head(inner), c.c) && w->has_named(a, c.c)
+            ) {
+                // `(try? f() as? Int)?.map { … }`: no number has `map`, an optional has.
                 into = w->optional(a)
             }
             return w->relate(into, w->head(c.b), Ck.Equal, c.node)

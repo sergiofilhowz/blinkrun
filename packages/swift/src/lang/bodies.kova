@@ -257,6 +257,30 @@ fn (w: mut Program)->solve_once(node: u32, to: u32, scope: u32, backward: mut bo
     return out
 }
 
+// Whether all that is said of a value's type is what it is a member of: `.some(f())`
+fn (w: Program).is_implied(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Call, Nk.Labelled, Nk.Paren => return w.is_implied(n.a)
+        Nk.Member => return n.a == 0 || w.is_implied(n.a)
+        _ => return false
+    }
+}
+
+// Solves a value that is tested for nil: an optional of something, whatever it is.
+fn (w: mut Program)->solve_tested(node: u32, scope: u32) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    w.s.place = saved.place
+    let type: u32 = w->visit(node)
+    w->relate(w->head(type), w->optional(w->new_var(node)), Ck.Equal, node)
+    let out: u32 = w->finish(node, type)
+    w->leave(own saved)
+    return out
+}
+
 // Solves a value for `let x: Set = […]`, whose type says only a part; the whole of it.
 fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
@@ -1426,6 +1450,8 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                     // `if let x`
                     type = w->solve_name(node, pattern.a, at)
                     w->keep_name(node)
+                } else if wanted == 0 && w.is_implied(n.b) {
+                    type = w->solve_tested(n.b, at)
                 } else {
                     type = w->solve(n.b, wanted, at)
                 }
