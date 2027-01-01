@@ -105,9 +105,6 @@ pub fn (d: mut Desk)->native(vm: mut Vm, _: u32, args: Args) Value!Thrown {
     let callee: Value = vm.callee(args)
     let data: Value = vm.function_data(callee)
     let id: u32 = u32.wrap(vm.host_data(data))
-    if !args.new_target.is_undefined() {
-        return vm->throw_type("Objective-C blocks called as constructors must return an object.")
-    }
     let kinds: List<u8> = d.kinds.at(id).clone()
     var t = Tree{ out: List<u8>.new(), seen: List<Value>.new() }
     put_word(mut t.out, 0)
@@ -128,6 +125,9 @@ pub fn (d: mut Desk)->native(vm: mut Vm, _: u32, args: Args) Value!Thrown {
     let v: Value = d->take(mut vm, mut r)
     if threw {
         return vm->throw_value(v)
+    }
+    if !args.new_target.is_undefined() && !v.is_object() {
+        return vm->throw_type("Objective-C blocks called as constructors must return an object.")
     }
     return v
 }

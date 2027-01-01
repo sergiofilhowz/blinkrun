@@ -32,7 +32,7 @@ struct Wire {
 
     /// A value of the program as JavaScript sees it.
     mutating func value(_ value: Any?, _ context: JSContext) {
-        guard let value, let value = flat(value) else { return byte(Tag.undefined) }
+        guard let value = value.flat else { return byte(Tag.undefined) }
         switch value {
         case let v as JSValue: self.held(v, context)
         // Before all that a number of Apple's can be cast to
@@ -49,7 +49,11 @@ struct Wire {
         case let v as Date: byte(Tag.date); real(v.timeIntervalSince1970 * 1000)
         default:
             if let function = Function.of(value) { return self.function(function, context) }
-            if type(of: value) is AnyClass || value is any Error { return thing(value as AnyObject, context) }
+            if let type = value as? AnyClass {
+                byte(Tag.type)
+                self.class(type, context)
+                return word(context.virtualMachine.number(ofObject: type))
+            }
             let object = value as AnyObject
             // What Apple has a class for goes as that; the rest is an object that says nothing of itself.
             if let object = object as? NSObject, String(describing: type(of: object)) != "SwiftValue" { return self.object(object, context) }
@@ -107,6 +111,7 @@ struct Wire {
         byte(known ? 0 : 1)
         if known { return }
         text(NSStringFromClass(type))
+        word(context.virtualMachine.number(ofObject: type))
         self.class(type == NSObject.self ? nil : _native_superclass(type), context)
     }
 }
@@ -116,7 +121,7 @@ enum Tag {
     static let undefined: UInt8 = 0, null: UInt8 = 1, no: UInt8 = 2, yes: UInt8 = 3, number: UInt8 = 4
     // What the engine keeps for us, by a number: a string, a symbol, a BigInt, an object. Back to it all go as `held`.
     static let string: UInt8 = 5, symbol: UInt8 = 6, bigint: UInt8 = 7, object: UInt8 = 8, held: UInt8 = 5
-    static let text: UInt8 = 9, date: UInt8 = 10, list: UInt8 = 11, record: UInt8 = 12, thing: UInt8 = 13, function: UInt8 = 14, error: UInt8 = 15, global: UInt8 = 16
+    static let text: UInt8 = 9, date: UInt8 = 10, list: UInt8 = 11, record: UInt8 = 12, thing: UInt8 = 13, function: UInt8 = 14, error: UInt8 = 15, global: UInt8 = 16, type: UInt8 = 17
 }
 
 /// A value that Apple has no class for: scripts can hold it and give it back.
@@ -124,9 +129,6 @@ final class Opaque {
     let value: Any
     init(_ value: Any) { self.value = value }
 }
-
-/// What is in an optional that is in an `Any`.
-private func flat(_ value: Any) -> Any? { value as Any? }
 
 struct Reply {
     enum Kind: UInt8 { case value, threw, call, nothing, data }

@@ -47,6 +47,9 @@ const V_ERROR: u8 = 15
 // The global object of the context
 const V_GLOBAL: u8 = 16
 
+// A class of the program
+const V_CLASS: u8 = 17
+
 // What an object of the program is to the engine: a host's object of the class "realm + 1", whose
 // data is its number.
 
@@ -150,6 +153,10 @@ fn (d: mut Desk)->take(vm: mut Vm, r: mut Reader) Value {
         V_THING => return d->take_thing(mut vm, mut r)
         V_FUNCTION => return d->take_function(mut vm, mut r)
         V_GLOBAL => return vm.global()
+        V_CLASS => {
+            d->take_class(mut vm, mut r)
+            return d.things.get(here(vm, r->word())) ?? jsvm::UNDEFINED
+        }
         V_ERROR => return vm->error(jsvm::ErrorKind.Type, r->text())
         _ => return jsvm::UNDEFINED
     }
@@ -174,7 +181,9 @@ fn (d: mut Desk)->take_function(vm: mut Vm, r: mut Reader) Value {
     }
     d.kinds->put(id, own kinds)
     let data: Value = vm->host_object(jsvm::NULL, vm.running_realm() + 1, u64(id))
-    let f: Value = vm->native_closure(N_CALL, "", 0, data)
+    // A block can be called with `new`, and has to give an object then.
+    let f: Value = vm->native_constructor(N_CALL, "", 0, vm->object())
+    vm->set_function_data(f, data)
     d->know(vm, id, f)
     return f
 }
@@ -197,8 +206,8 @@ fn (d: mut Desk)->take_thing(vm: mut Vm, r: mut Reader) Value {
     return o
 }
 
-// The prototype of a class: its number, and where this realm doesn't know it yet, its name, the one
-// above it and what it shows to scripts.
+// The prototype of a class: its number, and where this realm doesn't know it yet, its name, what it
+// is as an object of the program, and the one above it.
 fn (d: mut Desk)->take_class(vm: mut Vm, r: mut Reader) Value {
     let id: u32 = r->word()
     if id == 0 {
@@ -208,11 +217,14 @@ fn (d: mut Desk)->take_class(vm: mut Vm, r: mut Reader) Value {
         return d.classes.get(here(vm, id)) ?? jsvm::NULL
     }
     let name: String = r->text()
+    let itself: u32 = r->word()
     let above: Value = d->take_class(mut vm, mut r)
     let proto: Value = vm->object_with(above)
     let tag: Value = vm->string(name)
     vm->define(proto, Key.atom(jsvm::SYM_TO_STRING_TAG), tag, jsvm::CONFIGURABLE)
-    let maker: Value = vm->object_with(vm.intrinsic(jsvm::Intrinsic.ObjectPrototype))
+    let root: Value = vm.intrinsic(jsvm::Intrinsic.ObjectPrototype)
+    let maker: Value = vm->host_object(root, vm.running_realm() + 1, u64(itself))
+    d->know(vm, itself, maker)
     let called: Value = vm->string("${name}Constructor")
     vm->define(maker, Key.atom(jsvm::SYM_TO_STRING_TAG), called, jsvm::CONFIGURABLE)
     vm->define(maker, vm->key("prototype"), proto, jsvm::FROZEN)
