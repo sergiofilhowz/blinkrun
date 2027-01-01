@@ -1,0 +1,30 @@
+import std
+import std::testing
+
+fn one_of(verdict: Verdict, said: String) TestResult {
+    return TestResult{
+        group: "ATests",
+        name: "ATests/testOne",
+        verdict: verdict,
+        said: said.clone(),
+        took: 20ms,
+    }
+}
+
+test "what is wrong, in a line" {
+    let asked: TestResult = one_of(
+        Verdict.Unready,
+        "a line before\nnot ready: /x/App.swift:23:24: there is no `SHA256` here\n    in f()\n",
+    )
+    testing::expect(asked.message() == "not ready: there is no `SHA256` here")
+    let wrong: TestResult = one_of(Verdict.Failed, "/x/A.swift:3: 1234 isn't 5678")
+    testing::expect(wrong.message() == "1234 isn't 5678")
+    testing::expect(wrong.reason() == "# isn't #")
+    testing::expect(one_of(Verdict.Crashed, "").message() == "no reason given")
+}
+
+test "for the next round and for CI" {
+    let all = List<TestResult>.from([one_of(Verdict.Failed, "a < b")])
+    testing::expect((past_times(results_json(all)).get("ATests/testOne") ?? 0) == 0.02)
+    testing::expect(junit_xml(all).contains("name=\"testOne\" time=\"0.020\"><failure message=\"a &lt; b\""))
+}

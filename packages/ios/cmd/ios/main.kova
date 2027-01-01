@@ -1,0 +1,8 @@
+import ios
+import std
+
+// `blinkrun ios …` by itself, which is quicker to build than all of Blinkrun.
+
+fn main(args: []String, io: std::Io) u8 {
+    return ios::run_ios(args[1..], io)
+}

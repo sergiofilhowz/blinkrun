@@ -182,9 +182,23 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
     order->push(i)
 }
 
-// The statements that run a module's tests inside of an app.
-pub fn program_of_tests(app: String, of: String) String {
-    return "import XCTest\nimport Testing\nimport ${app}\nimport ${of}\n_runTests(_tests_${of}()) { _open_${app}() }\n"
+// The statements that run the tests of some modules, inside of an app when there is one.
+pub fn program_of_tests(app: String, of: []String) String {
+    var out = "import XCTest\nimport Testing\n"
+    var all = ""
+    for one in of {
+        out->append("import ${one}\n")
+        if all != "" {
+            all->append(" + ")
+        }
+        all->append("_tests_${one}()")
+    }
+    if app == "" {
+        out->append("_runTests(${all}) {}\n")
+    } else {
+        out->append("import ${app}\n_runTests(${all}) { _open_${app}() }\n")
+    }
+    return out
 }
 
 // The program of these modules and all that they import.

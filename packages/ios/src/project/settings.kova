@@ -1,0 +1,277 @@
+import ios::plist
+import std
+import std::path
+
+// Build settings: each layer says what it adds to the one below, and a setting names others.
+
+struct Settings {
+    // The lowest first
+    layers: List<Map<String, String>>,
+}
+
+// What the settings are for, as their conditions ask
+const SDK: String = "iphonesimulator27.0"
+
+const ARCH: String = "x86_64"
+
+const MOST_TURNS: usize = 40
+
+// A dictionary of settings as Xcode keeps them.
+fn layer_of(v: plist::Value) Map<String, String> {
+    var out = Map<String, String>.new()
+    for e in v.members().entries() {
+        var text = ""
+        for i, one in e.value.texts() {
+            if i > 0 {
+                text->append(" ")
+            }
+            text->append(one)
+        }
+        out->put(e.key.clone(), own text)
+    }
+    return out
+}
+
+// The settings of a `.xcconfig`, and of those that it includes.
+fn read_config(file: String, depth: usize, io: std::Io) Map<String, String>!ProjectError {
+    var out = Map<String, String>.new()
+    if depth > 20 {
+        return wrong("${file}: includes itself")
+    }
+    let text: String = try read_text(file, io)
+    for whole in text.lines() {
+        var line: String = whole.clone()
+        let note: ?std::Cut = whole.cut("//")
+        if note != null {
+            line = note.before.clone()
+        }
+        line = line.trim().clone()
+        if line.starts_with("#include") {
+            let named: ?std::Cut = line.cut("\"")
+            if named == null {
+                continue
+            }
+            let other: String = path::resolve(named.after.trim_suffix("\""), path::dirname(file))
+            if line.starts_with("#include?") && !is_file(other, io) {
+                continue
+            }
+            for e in (try read_config(other, depth + 1, io)).entries() {
+                out->put(e.key.clone(), e.value.clone())
+            }
+            continue
+        }
+        // The `=` of `NAME[sdk=iphone*] = value` is the one behind the bracket.
+        var from: usize = 0
+        let bracket: ?usize = line.last_index_of("]")
+        let first: ?usize = line.index_of("=")
+        if bracket != null && first != null && first < bracket {
+            from = bracket
+        }
+        let at: ?usize = line[from..].index_of("=")
+        if at == null {
+            continue
+        }
+        out->put(line[..<(from + at)].trim().clone(), line[(from + at + 1)..].trim().clone())
+    }
+    return out
+}
+
+// Whether a word fits a pattern, whose `*` is anything.
+fn fits(word: String, pattern: String) bool {
+    let star: ?std::Cut = pattern.cut("*")
+    if star == null {
+        return word == pattern
+    }
+    if star.before != "" && !word.starts_with(star.before) {
+        return false
+    }
+    let rest: String = word[star.before.len()..].clone()
+    if star.after == "" {
+        return true
+    }
+    for i in 0..<(rest.len() + 1) {
+        if fits(rest[i..].clone(), star.after) {
+            return true
+        }
+    }
+    return false
+}
+
+// What one layer says of a setting; with a condition that holds before without one.
+fn in_layer(layer: Map<String, String>, name: String, configuration: String) ?String {
+    var out: ?String = null
+    let plain: ?String = layer.get(name)
+    if plain != null {
+        out = plain.clone()
+    }
+    let begun: String = "${name}["
+    for e in layer.entries() {
+        if !e.key.starts_with(begun) {
+            continue
+        }
+        var holds = true
+        for part in e.key[begun.len()..].trim_suffix("]").split("[") {
+            for one in part.trim_suffix("]").split(",") {
+                let pair: ?std::Cut = one.cut("=")
+                if pair == null {
+                    continue
+                }
+                match pair.before.trim() {
+                    "sdk" => holds = holds && fits(SDK, pair.after)
+                    "arch" => holds = holds && fits(ARCH, pair.after)
+                    "config" => holds = holds && fits(configuration, pair.after)
+                    _ => {}
+                }
+            }
+        }
+        if holds {
+            out = e.value.clone()
+        }
+    }
+    return out
+}
+
+// A setting, with all that it names in its place; empty when nobody says anything.
+fn (s: Settings).get(name: String) String {
+    return s.below(name, s.layers.len(), 0)
+}
+
+fn (s: Settings).is_on(name: String) bool {
+    return s.get(name) == "YES"
+}
+
+// What the layers under `top` say.
+fn (s: Settings).below(name: String, top: usize, turns: usize) String {
+    if turns > MOST_TURNS {
+        return ""
+    }
+    var i: usize = top
+    for i > 0 {
+        i -= 1
+        let said: ?String = in_layer(
+            s.layers[i],
+            name,
+            in_layer(s.layers[0], "CONFIGURATION", "") ?? "",
+        )
+        if said != null {
+            return s.filled(said, name, i, turns)
+        }
+    }
+    return ""
+}
+
+// The same text with `$(NAME)` and `${NAME}` in place.
+fn (s: Settings).filled(text: String, of: String, layer: usize, turns: usize) String {
+    if !text.contains("$") {
+        return text.clone()
+    }
+    var out = ""
+    var at: usize = 0
+    for at < text.len() {
+        let b: u8 = text.bytes()[at]
+        var close = ""
+        if b == '$' && at + 1 < text.len() {
+            if text.bytes()[at + 1] == '(' {
+                close = ")"
+            } else if text.bytes()[at + 1] == '{' {
+                close = "}"
+            }
+        }
+        if close == "" {
+            out->push(b)
+            at += 1
+            continue
+        }
+        let end: ?usize = matching(text, at + 2)
+        if end == null {
+            out->append(text[at..])
+            break
+        }
+        // The name may have others in it.
+        let inner: String = s.filled(text[(at + 2)..<end].clone(), of, layer, turns + 1)
+        at = end + 1
+        var parts = List<String>.new()
+        for part in inner.split(":") {
+            parts->push(part.clone())
+        }
+        var value = ""
+        if parts[0] == "inherited" || parts[0] == of {
+            value = s.below(of, layer, turns + 1)
+        } else {
+            value = s.below(parts[0], s.layers.len(), turns + 1)
+        }
+        for part in parts[1..] {
+            value = changed(value, part)
+        }
+        out->append(value)
+    }
+    return out
+}
+
+// Where the bracket that is open at `from` closes.
+fn matching(text: String, from: usize) ?usize {
+    var depth: usize = 1
+    for i, b in text.bytes() {
+        if i < from {
+            continue
+        }
+        if b == '(' || b == '{' {
+            depth += 1
+        } else if b == ')' || b == '}' {
+            depth -= 1
+            if depth == 0 {
+                return i
+            }
+        }
+    }
+    return null
+}
+
+fn changed(value: String, how: String) String {
+    match how {
+        "lower" => return in_case(value, 'A', 'Z')
+        "upper" => return in_case(value, 'a', 'z')
+        "rfc1034identifier" => return replaced(value, '-', "-.")
+        "identifier", "c99extidentifier" => return replaced(value, '_', "")
+        "dir" => return "${path::dirname(value)}/"
+        "file" => return path::basename(value).clone()
+        _ => {
+            if value == "" && how.starts_with("default=") {
+                return how[8..].clone()
+            }
+            return value.clone()
+        }
+    }
+}
+
+// What is no letter and no digit becomes `by`, but for the bytes in `kept`.
+fn replaced(value: String, by: u8, kept: String) String {
+    var out = ""
+    for i, b in value.bytes() {
+        let digit: bool = b >= '0' && b <= '9'
+        let letter: bool = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b >= 128
+        var stays: bool = letter || digit
+        for one in kept.bytes() {
+            stays = stays || one == b
+        }
+        if stays && !(i == 0 && digit && by == '_') {
+            out->push(b)
+        } else {
+            out->push(by)
+        }
+    }
+    return out
+}
+
+// The letters from `a` to `z` in the other case.
+fn in_case(value: String, a: u8, z: u8) String {
+    var out = ""
+    for b in value.bytes() {
+        if b >= a && b <= z {
+            out->push(b ^ 32)
+        } else {
+            out->push(b)
+        }
+    }
+    return out
+}

@@ -1,0 +1,545 @@
+import std
+
+// Property lists: the text of a project.pbxproj, and the XML of an Info.plist.
+
+pub enum Value {
+    Text {
+        value: String,
+    },
+    // A number, a date, data or a yes or no: what XML calls it, and what is between
+    Other {
+        tag: String,
+        value: String,
+    },
+    Array {
+        items: List<Value>,
+    },
+    Dict {
+        members: Map<String, Value>,
+    },
+}
+
+pub struct PlistError implements std::Error, std::Format {
+    pub line: usize,
+    pub message: String,
+}
+
+pub fn (e: PlistError).format(out: mut String) {
+    out->append("line ${e.line}: ${e.message}")
+}
+
+pub fn Value.dict() Value {
+    return Value.Dict{ members: Map<String, Value>.new() }
+}
+
+pub fn Value.text(value: String) Value {
+    return Value.Text{ value: value.clone() }
+}
+
+pub fn Value.yes(value: bool) Value {
+    if value {
+        return Value.Other{ tag: "true", value: "" }
+    }
+    return Value.Other{ tag: "false", value: "" }
+}
+
+// What a member of a dictionary is.
+pub fn (v: Value).get(name: String) ?Value {
+    match v {
+        Value.Dict => {
+            let found: ?Value = v.members.get(name)
+            if found == null {
+                return null
+            }
+            return found.clone()
+        }
+        _ => return null
+    }
+}
+
+pub fn (v: Value).string() String {
+    match v {
+        Value.Text => return v.value.clone()
+        Value.Other => return v.value.clone()
+        _ => return ""
+    }
+}
+
+// The text of a member, empty when there is none.
+pub fn (v: Value).text_at(name: String) String {
+    match v {
+        Value.Dict => {
+            let found: ?Value = v.members.get(name)
+            if found == null {
+                return ""
+            }
+            return found.string()
+        }
+        _ => return ""
+    }
+}
+
+// The texts of a member that is a list.
+pub fn (v: Value).texts_at(name: String) List<String> {
+    var out = List<String>.new()
+    match v {
+        Value.Dict => {
+            let found: ?Value = v.members.get(name)
+            if found != null {
+                out = found.texts()
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+// The texts of a list; a text is a list of one.
+pub fn (v: Value).texts() List<String> {
+    var out = List<String>.new()
+    match v {
+        Value.Array => {
+            for one in v.items {
+                out->push(one.string())
+            }
+        }
+        Value.Text => out->push(v.value.clone())
+        _ => {}
+    }
+    return out
+}
+
+// The members of a dictionary, none of anything else.
+pub fn (v: Value).members() Map<String, Value> {
+    match v {
+        Value.Dict => return v.members.clone()
+        _ => return Map<String, Value>.new()
+    }
+}
+
+// Reads either.
+pub fn parse(text: String) Value!PlistError {
+    let start: String = text.trim_start()
+    if start.starts_with("<?xml") || start.starts_with("<!DOCTYPE") || start.starts_with("<plist") {
+        var x = Xml{ text: text.clone(), at: 0 }
+        return try x->document()
+    }
+    var p = Plain{ text: text.clone(), at: 0 }
+    let out: Value = try p->value(0)
+    p->skip()
+    if p.at < text.len() {
+        return p.wrong("there is more after the end")
+    }
+    return out
+}
+
+fn line_at(text: String, at: usize) usize {
+    var line: usize = 1
+    for i, b in text.bytes() {
+        if i >= at {
+            break
+        }
+        if b == '\n' {
+            line += 1
+        }
+    }
+    return line
+}
+
+const DEEPEST: usize = 200
+
+// `{ name = value; }`, `( value, )`, words and "text"
+struct Plain {
+    text: String,
+    at: usize,
+}
+
+fn (p: Plain).wrong(message: String) PlistError {
+    return PlistError{ line: line_at(p.text, p.at), message: message.clone() }
+}
+
+fn (p: Plain).byte() u8 {
+    if p.at < p.text.len() {
+        return p.text.bytes()[p.at]
+    }
+    return 0
+}
+
+fn is_word(b: u8) bool {
+    return (
+        (b >= 'a' && b <= 'z')
+        || (b >= 'A' && b <= 'Z')
+        || (b >= '0' && b <= '9')
+        || b == '_'
+        || b == '.'
+        || b == '/'
+        || b == '$'
+        || b == ':'
+        || b == '-'
+        || b == '@'
+        || b == '+'
+        || b == '*'
+        || b >= 128
+    )
+}
+
+fn (p: mut Plain)->skip() {
+    for p.at < p.text.len() {
+        let b: u8 = p.byte()
+        if b == ' ' || b == '\n' || b == '\t' || b == '\r' {
+            p.at += 1
+        } else if p.text[p.at..].starts_with("//") {
+            for p.at < p.text.len() && p.byte() != '\n' {
+                p.at += 1
+            }
+        } else if p.text[p.at..].starts_with("/*") {
+            let end: ?usize = p.text[(p.at + 2)..].index_of("*/")
+            if end == null {
+                p.at = p.text.len()
+            } else {
+                p.at += end + 4
+            }
+        } else {
+            return
+        }
+    }
+}
+
+fn (p: mut Plain)->expect(b: u8) !PlistError {
+    p->skip()
+    if p.byte() != b {
+        var want = ""
+        want->push(b)
+        return p.wrong("there should be a `${want}`")
+    }
+    p.at += 1
+}
+
+fn (p: mut Plain)->value(depth: usize) Value!PlistError {
+    p->skip()
+    if depth > DEEPEST {
+        return p.wrong("too deep")
+    }
+    match p.byte() {
+        '{' => {
+            p.at += 1
+            var members = Map<String, Value>.new()
+            p->skip()
+            for p.byte() != '}' {
+                let name: String = try p->word()
+                try p->expect('=')
+                let value: Value = try p->value(depth + 1)
+                try p->expect(';')
+                members->put(own name, own value)
+                p->skip()
+            }
+            p.at += 1
+            return Value.Dict{ members: own members }
+        }
+        '(' => {
+            p.at += 1
+            var items = List<Value>.new()
+            p->skip()
+            for p.byte() != ')' {
+                items->push(try p->value(depth + 1))
+                p->skip()
+                if p.byte() == ',' {
+                    p.at += 1
+                    p->skip()
+                } else if p.byte() != ')' {
+                    return p.wrong("there should be a `,` or a `)`")
+                }
+            }
+            p.at += 1
+            return Value.Array{ items: own items }
+        }
+        '<' => {
+            let end: ?usize = p.text[p.at..].index_of(">")
+            if end == null {
+                return p.wrong("data without an end")
+            }
+            let value: String = p.text[(p.at + 1)..<(p.at + end)].clone()
+            p.at += end + 1
+            return Value.Other{ tag: "data", value: own value }
+        }
+        _ => return Value.Text{ value: try p->word() }
+    }
+}
+
+// A word, or a text between quotes.
+fn (p: mut Plain)->word() String!PlistError {
+    p->skip()
+    let quote: u8 = p.byte()
+    var out = ""
+    if quote != '"' && quote != '\'' {
+        let from: usize = p.at
+        for is_word(p.byte()) {
+            p.at += 1
+        }
+        if p.at == from {
+            return p.wrong("there should be a word")
+        }
+        return p.text[from..<p.at].clone()
+    }
+    p.at += 1
+    for p.byte() != quote {
+        if p.at >= p.text.len() {
+            return p.wrong("a text without an end")
+        }
+        if p.byte() != '\\' {
+            out->push(p.byte())
+            p.at += 1
+            continue
+        }
+        p.at += 1
+        let b: u8 = p.byte()
+        p.at += 1
+        match b {
+            'n' => out->push('\n')
+            't' => out->push('\t')
+            'r' => out->push('\r')
+            'U' => {
+                var code: u32 = 0
+                for _ in 0..<4 {
+                    code = code * 16 + digit_of(p.byte())
+                    p.at += 1
+                }
+                push_code(mut out, code)
+            }
+            '0'..='7' => {
+                var code: u32 = u32(b - '0')
+                for p.byte() >= '0' && p.byte() <= '7' && code < 32 {
+                    code = code * 8 + u32(p.byte() - '0')
+                    p.at += 1
+                }
+                push_code(mut out, code)
+            }
+            _ => out->push(b)
+        }
+    }
+    p.at += 1
+    return out
+}
+
+fn digit_of(b: u8) u32 {
+    if b >= '0' && b <= '9' {
+        return u32(b - '0')
+    }
+    if b >= 'a' && b <= 'f' {
+        return u32(b - 'a') + 10
+    }
+    if b >= 'A' && b <= 'F' {
+        return u32(b - 'A') + 10
+    }
+    return 0
+}
+
+fn push_code(out: mut String, code: u32) {
+    if code < 0x80 {
+        out->push(u8(code))
+    } else if code < 0x800 {
+        out->push(u8(0xC0 | (code >> 6)))
+        out->push(u8(0x80 | (code & 63)))
+    } else if code < 0x10000 {
+        out->push(u8(0xE0 | (code >> 12)))
+        out->push(u8(0x80 | ((code >> 6) & 63)))
+        out->push(u8(0x80 | (code & 63)))
+    } else {
+        out->push(u8(0xF0 | ((code >> 18) & 7)))
+        out->push(u8(0x80 | ((code >> 12) & 63)))
+        out->push(u8(0x80 | ((code >> 6) & 63)))
+        out->push(u8(0x80 | (code & 63)))
+    }
+}
+
+// ---- XML
+
+struct Xml {
+    text: String,
+    at: usize,
+}
+
+fn (x: Xml).wrong(message: String) PlistError {
+    return PlistError{ line: line_at(x.text, x.at), message: message.clone() }
+}
+
+// The next tag without its `<` and `>`; what is before it is left out.
+fn (x: mut Xml)->tag() String!PlistError {
+    for {
+        let open: ?usize = x.text[x.at..].index_of("<")
+        if open == null {
+            return x.wrong("a list without an end")
+        }
+        x.at += open
+        var ending = ">"
+        if x.text[x.at..].starts_with("<!--") {
+            ending = "-->"
+        }
+        let end: ?usize = x.text[x.at..].index_of(ending)
+        if end == null {
+            return x.wrong("a tag without an end")
+        }
+        let name: String = x.text[(x.at + 1)..<(x.at + end)].clone()
+        x.at += end + ending.len()
+        if name.starts_with("!") || name.starts_with("?") {
+            continue
+        }
+        let plain: ?std::Cut = name.cut(" ")
+        if plain != null && !name.ends_with("/") {
+            return plain.before.clone()
+        }
+        return name
+    }
+}
+
+fn (x: mut Xml)->document() Value!PlistError {
+    let first: String = try x->tag()
+    if first != "plist" {
+        return x.wrong("this is no property list")
+    }
+    let tag: String = try x->tag()
+    return try x->value(tag, 0)
+}
+
+// What is between a tag and its end, as it is read.
+fn (x: mut Xml)->inside(tag: String) String!PlistError {
+    let end: ?usize = x.text[x.at..].index_of("</${tag}>")
+    if end == null {
+        return x.wrong("`<${tag}>` without an end")
+    }
+    let raw: String = x.text[x.at..<(x.at + end)].clone()
+    x.at += end + tag.len() + 3
+    if !raw.contains("&") {
+        return raw
+    }
+    var out = ""
+    var i: usize = 0
+    for i < raw.len() {
+        let b: u8 = raw.bytes()[i]
+        let stop: ?usize = raw[i..].index_of(";")
+        if b != '&' || stop == null {
+            out->push(b)
+            i += 1
+            continue
+        }
+        let name: String = raw[(i + 1)..<(i + stop)].clone()
+        match name {
+            "amp" => out->push('&')
+            "lt" => out->push('<')
+            "gt" => out->push('>')
+            "quot" => out->push('"')
+            "apos" => out->push('\'')
+            _ => {
+                var code: u32 = 0
+                if name.starts_with("#x") {
+                    for d in name[2..].bytes() {
+                        code = (code * 16 + digit_of(d)) & 0x1FFFFF
+                    }
+                } else if name.starts_with("#") {
+                    for d in name[1..].bytes() {
+                        code = (code * 10 + digit_of(d)) & 0x1FFFFF
+                    }
+                }
+                push_code(mut out, code)
+            }
+        }
+        i += stop + 1
+    }
+    return out
+}
+
+fn (x: mut Xml)->value(tag: String, depth: usize) Value!PlistError {
+    if depth > DEEPEST {
+        return x.wrong("too deep")
+    }
+    match tag {
+        "dict" => {
+            var members = Map<String, Value>.new()
+            for {
+                let next: String = try x->tag()
+                if next == "/dict" {
+                    return Value.Dict{ members: own members }
+                }
+                if next != "key" {
+                    return x.wrong("there should be a `<key>`")
+                }
+                let name: String = try x->inside("key")
+                let of: String = try x->tag()
+                members->put(own name, try x->value(of, depth + 1))
+            }
+        }
+        "array" => {
+            var items = List<Value>.new()
+            for {
+                let next: String = try x->tag()
+                if next == "/array" {
+                    return Value.Array{ items: own items }
+                }
+                items->push(try x->value(next, depth + 1))
+            }
+        }
+        "dict/" => return Value.dict()
+        "array/" => return Value.Array{ items: List<Value>.new() }
+        "string/" => return Value.text("")
+        "true/" => return Value.yes(true)
+        "false/" => return Value.yes(false)
+        "string" => return Value.Text{ value: try x->inside("string") }
+        "integer", "real", "date", "data" => {
+            return Value.Other{ tag: tag.clone(), value: try x->inside(tag) }
+        }
+        _ => return x.wrong("nothing is known of `<${tag}>`")
+    }
+}
+
+fn escape(text: String, out: mut String) {
+    for b in text.bytes() {
+        match b {
+            '&' => out->append("&amp;")
+            '<' => out->append("&lt;")
+            '>' => out->append("&gt;")
+            _ => out->push(b)
+        }
+    }
+}
+
+fn (v: Value).write(out: mut String) {
+    match v {
+        Value.Text => {
+            out->append("<string>")
+            escape(v.value, mut out)
+            out->append("</string>\n")
+        }
+        Value.Other => {
+            if v.value == "" {
+                out->append("<${v.tag}/>\n")
+            } else {
+                out->append("<${v.tag}>${v.value}</${v.tag}>\n")
+            }
+        }
+        Value.Array => {
+            out->append("<array>\n")
+            for one in v.items {
+                one.write(mut out)
+            }
+            out->append("</array>\n")
+        }
+        Value.Dict => {
+            out->append("<dict>\n")
+            for e in v.members.entries() {
+                out->append("<key>")
+                escape(e.key, mut out)
+                out->append("</key>\n")
+                e.value.write(mut out)
+            }
+            out->append("</dict>\n")
+        }
+    }
+}
+
+// As an Info.plist has it.
+pub fn (v: Value).xml() String {
+    var out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n"
+    v.write(mut out)
+    out->append("</plist>\n")
+    return out
+}

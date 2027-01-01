@@ -75,7 +75,6 @@ pub fn Runner.new(w: own lang::Program) Runner {
     }
     raw::be_here(shared)
     take_heap()
-    set_kept(SEED, raw::chance())
     let room: u64 = raw::pages(CODE_BYTES + DATA_BYTES + DOOR_BYTES, true)
     if room == 0 {
         panic("there is no memory for the program's code")
@@ -401,6 +400,8 @@ fn asked(i: u64) u64 {
 
 // Runs the program's main file until it ends, and gives what the process is to end with.
 pub fn (r: mut Runner)->run_main(io: std::Io) u8!std::IoError {
+    // Here and not before: a program may be forked from one that has only read its text.
+    set_kept(SEED, raw::chance())
     let main: u32 = r.m.w->main_function()
     if main == 0 {
         panic("the program has no main file")

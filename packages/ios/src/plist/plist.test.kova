@@ -1,0 +1,28 @@
+import std
+import std::testing
+
+test "what Xcode writes" {
+    let v: Value = try parse(
+        "// !$*UTF8*$!\n{\n\tobjects = {\n\t\tA1 /* App */ = {isa = PBXGroup; children = (A2 /* x */, A3, ); \"INFOPLIST_KEY_X[sdk=iphone*]\" = \"a \\\"b\\\" \\U00e9\\n\"; };\n\t};\n\trootObject = A1;\n}\n",
+    )
+    let objects: Value = v.get("objects") ?? Value.dict()
+    let one: Value = objects.get("A1") ?? Value.dict()
+    testing::expect(one.text_at("isa") == "PBXGroup")
+    testing::expect(one.texts_at("children").len() == 2)
+    testing::expect(one.text_at("INFOPLIST_KEY_X[sdk=iphone*]") == "a \"b\" é\n")
+    testing::expect(v.text_at("rootObject") == "A1")
+}
+
+test "an Info.plist, there and back" {
+    let text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- a <dict> --><plist version=\"1.0\"><dict><key>A</key><string>a &amp; b &#233;</string><key>B</key><array><true/><integer>3</integer><string/></array><key>C</key><dict/></dict></plist>"
+    let v: Value = try parse(text)
+    testing::expect(v.text_at("A") == "a & b é")
+    let again: Value = try parse(v.xml())
+    testing::expect(again.xml() == v.xml())
+    testing::expect(v.xml().contains("<true/>\n<integer>3</integer>"))
+}
+
+test "what is wrong, and where" {
+    let v: Value!PlistError = parse("{\n a = 1\n}")
+    testing::expect("${v.error}" == "line 3: there should be a `;`")
+}

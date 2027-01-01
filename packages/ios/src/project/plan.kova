@@ -1,0 +1,197 @@
+import ios::plist
+import std
+import std::fs
+import std::path
+
+// What there is to compile, whoever wrote it down: an Xcode project or a Package.swift.
+
+pub struct Plan {
+    // The module with the app, empty when there is none
+    pub app: String,
+    // What the app is called, which `TEST_HOST` and a bundle's folder go by
+    pub product: String,
+    pub tests: List<String>,
+    pub modules: List<Module>,
+    // What the app's Info.plist says
+    pub info: Map<String, plist::Value>,
+    // What is there and isn't run, in words
+    pub left: List<String>,
+    pub packages: List<Package>,
+    // The products of packages that are used
+    pub products: List<String>,
+}
+
+pub struct Module {
+    pub name: String,
+    // `.swift` files
+    pub files: List<String>,
+    pub resources: List<Resource>,
+    // Conditions of `#if`, and features of the compiler
+    pub words: List<String>,
+    // `-default-isolation MainActor`
+    pub main: bool,
+    pub language: [2]u32,
+}
+
+// A file or a folder, and where it is in the app's folder
+pub struct Resource {
+    pub from: String,
+    pub to: String,
+}
+
+// A package that is used: a folder, or where to get it
+pub struct Package {
+    pub folder: String,
+    pub address: String,
+    pub revision: String,
+    pub version: String,
+}
+
+// Why a project can't be read, in words for who asked.
+pub struct ProjectError implements std::Error, std::Format {
+    pub message: String,
+}
+
+pub fn (e: ProjectError).format(out: mut String) {
+    out->append(e.message)
+}
+
+fn wrong(message: String) ProjectError {
+    return ProjectError{ message: message.clone() }
+}
+
+const LONGEST: usize = 1 << 30
+
+fn read_text(file: String, io: std::Io) String!ProjectError {
+    var input: fs::FileReader!std::IoError = fs::FileReader.open(file, io)
+    if input.error != null {
+        return wrong("${file}: ${input.error}")
+    }
+    let text: String!std::IoError = input->read_all(LONGEST, io)
+    if text.error != null {
+        return wrong("${file}: ${text.error}")
+    }
+    return text
+}
+
+// What is in a folder by name, nothing when it isn't there.
+fn entries(folder: String, io: std::Io) List<fs::DirEntry> {
+    let found: ?List<fs::DirEntry>!std::IoError = fs::readdir(folder, io)
+    if found.error != null || found == null {
+        return List<fs::DirEntry>.new()
+    }
+    var out: List<fs::DirEntry> = found.clone()
+    out->sort_by(fn(a: fs::DirEntry, b: fs::DirEntry) bool {
+        return a.name < b.name
+    })
+    return out
+}
+
+fn is_folder(at: String, io: std::Io) bool {
+    let found: ?fs::Stat!std::IoError = fs::stat(at, io)
+    if found.error != null || found == null {
+        return false
+    }
+    return found.kind == fs::Kind.Dir
+}
+
+fn is_file(at: String, io: std::Io) bool {
+    let found: ?fs::Stat!std::IoError = fs::stat(at, io)
+    if found.error != null || found == null {
+        return false
+    }
+    return found.kind == fs::Kind.File
+}
+
+// Folders that are one thing, with a name of their own
+const WHOLE: [9]String = [
+    ".lproj",
+    ".bundle",
+    ".xcassets",
+    ".icon",
+    ".docc",
+    ".xcdatamodeld",
+    ".xcmappingmodel",
+    ".framework",
+    ".xcframework",
+]
+
+// What isn't for the app's folder
+const NOT_KEPT: [8]String = [
+    ".swift",
+    ".entitlements",
+    ".h",
+    ".c",
+    ".m",
+    ".modulemap",
+    ".xcconfig",
+    ".docc",
+]
+
+fn ends_as(name: String, list: []String) bool {
+    for one in list {
+        if name.ends_with(one) {
+            return true
+        }
+    }
+    return false
+}
+
+// Takes in a folder as Xcode takes in one that it keeps in step with the disk: each file goes where
+// its kind says, and those that aren't code lie in the app's folder side by side.
+fn (m: mut Module)->take_folder(folder: String, below: String, left_out: Set<String>, io: std::Io) {
+    for one in entries(folder, io) {
+        let at: String = "${folder}/${one.name}"
+        var name: String = one.name.clone()
+        if below != "" {
+            name = "${below}/${one.name}"
+        }
+        if one.name.starts_with(".") || left_out.contains(name) {
+            continue
+        }
+        if one.kind == fs::Kind.Dir && !ends_as(one.name, WHOLE) {
+            m->take_folder(at, name, left_out, io)
+        } else {
+            m->take(at, one.name)
+        }
+    }
+}
+
+// Takes in a file, or a folder that is one thing.
+fn (m: mut Module)->take(at: String, name: String) {
+    if name.ends_with(".swift") {
+        m.files->push(at.clone())
+    } else if !ends_as(name, NOT_KEPT) {
+        m.resources->push(Resource{ from: at.clone(), to: name.clone() })
+    }
+}
+
+// An app's Info.plist as a file.
+pub fn info_xml(info: Map<String, plist::Value>) String {
+    return plist::Value.Dict{ members: info.clone() }.xml()
+}
+
+// The project in a folder, or the one that is named: a `.xcodeproj`.
+pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan!ProjectError {
+    let here: String!std::IoError = fs::cwd(io)
+    if here.error != null {
+        return wrong("this folder: ${here.error}")
+    }
+    let whole: String = path::resolve(at, here)
+    if whole.ends_with(".xcodeproj") {
+        return try read_xcode(whole, wanted, configuration, io)
+    }
+    var found = List<String>.new()
+    for one in entries(whole, io) {
+        if one.name.ends_with(".xcodeproj") {
+            found->push("${whole}/${one.name}")
+        }
+    }
+    if found.len() == 1 {
+        return try read_xcode(found[0], wanted, configuration, io)
+    }
+    if found.len() > 1 {
+        return wrong("${whole} has several projects: name one of them")
+    }
+    return wrong("${whole} has no .xcodeproj")
+}
