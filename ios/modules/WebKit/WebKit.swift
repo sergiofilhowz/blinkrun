@@ -98,8 +98,9 @@ public let WKErrorDomain = "WKErrorDomain"
 @_foreign public enum WKNavigationResponsePolicy: Int, Sendable { case cancel, allow, download }
 @_foreign public enum WKPermissionDecision: Int, Sendable { case prompt, grant, deny }
 @_foreign public enum WKMediaCaptureType: Int, Sendable { case camera, microphone, cameraAndMicrophone }
-@MainActor @preconcurrency public final class WKSecurityOrigin: NSObject { public let `protocol`: String, host: String, port: Int; init(_ u: URL?) { (`protocol`, host, port) = (u?.scheme ?? "", u?.host ?? "", u?.port ?? 0) } }
-@MainActor @preconcurrency public final class WKFrameInfo: NSObject { public let isMainFrame: Bool, request: URLRequest, securityOrigin: WKSecurityOrigin; public private(set) weak var webView: WKWebView?; let number: UInt32; init(_ n: UInt32, _ r: URLRequest, _ w: WKWebView?) { (number, isMainFrame, request, securityOrigin, webView) = (n, n == 1, r, WKSecurityOrigin(r.url), w) } }
+@MainActor @preconcurrency public final class WKSecurityOrigin: NSObject { public let `protocol`: String, host: String, port: Int; /// "null" is one that nobody shares.
+    init(_ origin: String) { let u = origin == "null" ? nil : URL(string: origin); (`protocol`, host, port) = (u?.scheme ?? "", u?.host ?? "", u?.port ?? 0) } }
+@MainActor @preconcurrency public final class WKFrameInfo: NSObject { public let isMainFrame: Bool, request: URLRequest, securityOrigin: WKSecurityOrigin; public private(set) weak var webView: WKWebView?; let number: UInt32; init(_ n: UInt32, _ r: URLRequest, _ o: WKSecurityOrigin, _ w: WKWebView?) { (number, isMainFrame, request, securityOrigin, webView) = (n, n == 1, r, o, w) } }
 @MainActor @preconcurrency public final class WKNavigationAction: NSObject { public let sourceFrame: WKFrameInfo!, targetFrame: WKFrameInfo?, navigationType: WKNavigationType, request: URLRequest, shouldPerformDownload: Bool; public var modifierFlags: UIKeyModifierFlags = [], buttonNumber = 0; init(_ s: WKFrameInfo, _ t: WKFrameInfo?, _ n: WKNavigationType, _ r: URLRequest, _ d: Bool) { (sourceFrame, targetFrame, navigationType, request, shouldPerformDownload) = (s, t, n, r, d) } }
 @MainActor @preconcurrency public final class WKNavigationResponse: NSObject { public let isForMainFrame: Bool, response: URLResponse, canShowMIMEType: Bool; init(_ m: Bool, _ r: URLResponse, _ c: Bool) { (isForMainFrame, response, canShowMIMEType) = (m, r, c) } }
 @MainActor @preconcurrency public protocol WKNavigationDelegate: NSObjectProtocol {
@@ -179,7 +180,7 @@ extension WKUIDelegate {
     public func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo) async -> [URL]? { Choice.goesOn(); return nil }
     public func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) { completionHandler(nil) }
 }
-@MainActor @preconcurrency public final class WKBackForwardListItem: NSObject { fileprivate(set) var id: UInt32; var picture: UIImage?; public let url: URL, initialURL: URL; public internal(set) var title: String?; init(_ i: UInt32, _ u: URL) { (id, url, initialURL) = (i, u, u) } }
+@MainActor @preconcurrency public final class WKBackForwardListItem: NSObject { fileprivate(set) var id: UInt32; var picture: UIImage?; public let url: URL, initialURL: URL; public internal(set) var title: String?; init(_ i: UInt32, _ u: URL, _ from: URL) { (id, url, initialURL) = (i, u, from) } }
 @MainActor @preconcurrency public final class WKBackForwardList: NSObject {
     private var all: [WKBackForwardListItem] = [], at = -1
     public var currentItem: WKBackForwardListItem? { item(at: 0) }
@@ -196,9 +197,9 @@ extension WKUIDelegate {
         at = Int(Int32(bitPattern: r.word()))
         let was = all
         all = (0 ..< r.word()).map { at in
-            let id = r.word(), url = URL(string: r.text()) ?? URL(string: "about:blank")!, title = r.text()
-            let i = was.first { $0.id == id && $0.url == url } ?? was.dropFirst(Int(at)).prefix(1).first { $0.id == 0 && $0.url == url } ?? WKBackForwardListItem(id, url)
-            (i.id, i.title) = (id, title)
+            let id = r.word(), url = URL(string: r.text()) ?? URL(string: "about:blank")!, from = URL(string: r.text()) ?? url, title = r.text()
+            let i = was.first { $0.id == id && $0.url == url } ?? was.dropFirst(Int(at)).prefix(1).first { $0.id == 0 && $0.url == url } ?? WKBackForwardListItem(id, url, from)
+            (i.id, i.title) = (id, title.isEmpty ? nil : title)
             return i
         }
     }
@@ -206,8 +207,8 @@ extension WKUIDelegate {
     func recalls(_ r: inout Reader) {
         at = Int(r.word())
         all = (0 ..< r.word()).map { _ in
-            let i = WKBackForwardListItem(0, URL(string: r.text()) ?? URL(string: "about:blank")!)
-            i.title = r.text()
+            let url = URL(string: r.text()) ?? URL(string: "about:blank")!, i = WKBackForwardListItem(0, url, url), title = r.text()
+            i.title = title.isEmpty ? nil : title
             _ = (r.word(), r.point(), r.flag(), r.data())
             return i
         }

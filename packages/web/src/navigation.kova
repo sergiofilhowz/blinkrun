@@ -35,6 +35,8 @@ pub struct PendingNavigation {
     failure: String,
     // Whose origin and base `about:blank` in a tab takes over; null: nobody's, the outside asked.
     maker: ?Sender = null,
+    // In an app: the page that is there reads on until the app has let it go.
+    cuts: bool = false,
     // The app wants no scripts in the document that comes.
     is_silenced: bool = false,
     // What a service worker calls the document that will come, "" when it was not asked.
@@ -163,6 +165,9 @@ pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own Naviga
         && is_same_page(address, p.address)
     )
     if is_fragment {
+        if !p->may_move(address, how.cause) {
+            return 0
+        }
         p->go_to_fragment(mut vm, address, how.kind, id)
         return id
     }
@@ -171,9 +176,12 @@ pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own Naviga
         return 0
     }
     p.navigation_scripts->clear()
-    if !how.from_outside && how.stride == null && how.entry == null && !is_to_save {
+    let ends_this: bool = (
+        !how.from_outside && how.stride == null && how.entry == null && !is_to_save
+    )
+    if ends_this && !p.options.in_app {
         p->cut_short(mut vm)
-        if how.text == null && !is_browsed(address.scheme()) && !p.options.in_app {
+        if how.text == null && !is_browsed(address.scheme()) {
             // For another program: the page stays. There is none here.
             p->drop_navigation()
             return 0
@@ -204,6 +212,7 @@ pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own Naviga
         referrer: "",
         ready: false,
         failure: "",
+        cuts: ends_this,
         is_first: how.is_first,
         started: p.clock.time(),
         ..
@@ -221,8 +230,8 @@ pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own Naviga
             }
         }
         p.navigation.pending = own pending
-        if p.options.in_app && !p.has_parent {
-            p->ask_app(how.cause, null, null)
+        if p.options.in_app {
+            p->ask_app(how.cause, how.sender_frame(), null, null)
         }
         return id
     }
@@ -282,7 +291,7 @@ pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own Naviga
             ..
         }
         if p.options.in_app {
-            p->ask_app(how.cause, own request, how.held)
+            p->ask_app(how.cause, how.sender_frame(), own request, how.held)
             return id
         }
         p->answer_navigation_here(own request, how.held)
@@ -299,11 +308,20 @@ pub fn (p: mut Page)->go_to(vm: mut jsvm::Vm, address: url::Url, how: own Naviga
             navigation: true,
             by_history: how.entry != null && how.kind != NavigationKind.Reload,
             cause: how.cause,
+            sender: how.sender_frame(),
             saves: how.saves.clone(),
             ..
         },
     )
     return id
+}
+
+fn (n: NavigationAsk).sender_frame() u32 {
+    let sender: ?Sender = n.sender
+    if sender == null {
+        return 0
+    }
+    return sender.frame
 }
 
 fn (p: mut Page)->answer_navigation_here(request: own FetchRequest, held: ?LocalContent) {
@@ -712,6 +730,7 @@ fn (p: mut Page)->inherit(old: mut Page) {
     p.ask_token = old.ask_token
     p.fetch_now = old.fetch_now
     p.open_now = old.open_now
+    p.goes_now = old.goes_now
     p.was_visited = old.was_visited
     p.intercept_files = old.intercept_files
     p.clock = old.clock
@@ -818,7 +837,7 @@ fn (p: mut Page)->arrive(vm: mut jsvm::Vm, pending: PendingNavigation, is_renewe
         p.loading.by_owner = pending.by_owner
         p.loading.wanted = pending.address.clone()
     }
-    p->enter_history(address, pending.kind, pending.item)
+    p->enter_history(address, pending.address, pending.kind, pending.item)
     if p.options.in_app && (pending.item != null || pending.kind == NavigationKind.Reload) {
         let entry: HistoryEntry = p.history.entries[p.history.index]
         if !entry.manual {
@@ -1142,7 +1161,9 @@ fn (p: mut Page)->send_form(vm: mut jsvm::Vm, sending: own FormSending) {
     // own.
     if p.is_own_name(target) {
         sending.replaces = !p.loading.is_over() && !p.input.was_touched()
-        p->cut_short(mut vm)
+        if !p.options.in_app {
+            p->cut_short(mut vm)
+        }
     }
     p->post(STEP_SEND_FORM, 0, 0, jsvm::UNDEFINED)
     p.navigation.sending->keep_where(fn(it: FormSending) bool {

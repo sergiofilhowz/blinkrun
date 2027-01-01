@@ -37,6 +37,7 @@ pub struct Page implements jsvm::Host, Look {
     // How the tab of a window is that a script opens, for a loop that lends tabs to each other: see
     // tab_visits.kova.
     pub open_now: OpenNowFn,
+    pub goes_now: GoesNowFn,
     // A script of another tab was here since the last turn.
     was_visited: bool,
     // A script of another frame or tab was ever here.
@@ -245,6 +246,7 @@ pub fn Page.new(frame: u32, options: own TabOptions) Page {
         ask_token: 0,
         fetch_now: fetch_never,
         open_now: open_later,
+        goes_now: go_freely,
         was_visited: false,
         is_touched: false,
         intercept_files: false,

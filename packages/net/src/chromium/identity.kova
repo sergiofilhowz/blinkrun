@@ -11,6 +11,8 @@ pub struct Identity {
     pub platform: String,
     // `Accept-Language`: `en-US`, or what `locale` says.
     pub languages: String,
+    // A web view of an app: what goes out is WebKit's.
+    pub is_webkit: bool = false,
 }
 
 // Chromium 145 as Playwright 1.58 starts it on Linux.
@@ -21,6 +23,29 @@ pub fn Identity.headless() Identity {
         is_mobile: false,
         platform: "Linux",
         languages: "en-US",
+        ..
+    }
+}
+
+// WebKit in an app on a phone.
+pub fn Identity.webkit(user_agent: String) Identity {
+    return Identity{
+        user_agent: user_agent.clone(),
+        brands: "",
+        is_mobile: true,
+        platform: "iOS",
+        languages: "en-US,en;q=0.9",
+        is_webkit: true,
+    }
+}
+
+// WebKit asks for a language also without its region.
+pub fn (i: mut Identity)->speak(locale: String) {
+    let at: ?usize = locale.index_of("-")
+    if at == null {
+        i.languages = locale.clone()
+    } else {
+        i.languages = "${locale},${locale[..<at]};q=0.9"
     }
 }
 
