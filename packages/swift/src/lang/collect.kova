@@ -22,6 +22,7 @@ pub fn (w: mut Program)->module(name: u32) u32 {
             stays: false,
             library: false,
             six: false,
+            four: false,
             ..
         },
     )
@@ -38,7 +39,9 @@ pub fn (w: mut Program)->begin_module(words: []String, language: [2]u32) {
     for word in words {
         set->add(w.p.atoms->intern(word.bytes()))
     }
-    w.p.config.more->push(More{ at: u32(w.p.src.len()), words: own set, language: language })
+    w.p.config.more->push(
+        More{ at: u32(w.p.src.len()), words: own set, language: told_as(language) },
+    )
 }
 
 // Adds a file of a module. Whether it reads is in `problems`.
@@ -622,6 +625,9 @@ fn (w: mut Program)->nest(subject: u32, id: u32) {
     let key: u64 = pair(subject, w.decl(id).name)
     w.decls[usize(id)].next = w.nested.get(key) ?? 0
     w.nested->put(key, id)
+    if is_small(w.name_of(w.decl(id).name)[0]) {
+        w.small_types->add(w.decl(id).name)
+    }
 }
 
 fn (w: mut Program)->declare_extension(node: u32, file: u32) {

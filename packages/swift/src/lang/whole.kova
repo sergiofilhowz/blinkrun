@@ -252,6 +252,15 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
                     return false
                 }
             }
+            // To Apple `ContiguousArray` is a type of its own, and here another name of `Array`:
+            // what says the same of both is said once.
+            if (
+                left.ends_with("Array")
+                && right.ends_with("Array")
+                && w.text_of(x.node) == w.text_of(y.node)
+            ) {
+                return false
+            }
         }
     }
     match x.kind {

@@ -1861,6 +1861,14 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
     }
     let v: Val = m->call(r, args.clone(), self)
     m->write_back(writes)
+    if (
+        m.w.types.has(whole, lang::HAS_DYNAMIC)
+        && m.kind_of(self.type) == lang::Kd.Any
+        && m.is_class(r.self_type)
+    ) {
+        // The `Self` that `Shape` gives is an `any P` where it is asked of an `any P & Shape`.
+        return m->convert(v, m->type_of_node(node))
+    }
     return v
 }
 

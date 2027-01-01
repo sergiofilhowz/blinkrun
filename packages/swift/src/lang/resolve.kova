@@ -1270,7 +1270,7 @@ fn (w: mut Program)->outer_args(
     if around != 0 && w.decl(around).kind == Dk.Protocol {
         // `Context` of a protocol that this type conforms to
         if from != 0 && from != around && count == 1 {
-            list[list.len() - 1] = w->self_type(from)
+            list[list.len() - 1] = w->self_asked(at.ctx, around)
         }
         return
     }

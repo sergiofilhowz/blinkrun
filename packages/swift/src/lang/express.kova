@@ -288,6 +288,9 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
             if n.a != 1 {
                 return of
             }
+            if w.in_four() {
+                return w->optional(of)
+            }
             if w.deep_try[0] == node && w.deep_try[1] > 1 {
                 // `if case .some(.none) = try? f()`: what is thrown is the outer one that is empty.
                 var into: u32 = w->new_var(node)
@@ -928,7 +931,7 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
                 return 0
             }
             let first: u8 = w.name_of(n.b)[0]
-            if first < 'A' || first > 'Z' {
+            if (first < 'A' || first > 'Z') && !w.small_types.contains(n.b) {
                 return 0
             }
             if n.b == W_BIG_TYPE {
@@ -1116,12 +1119,46 @@ fn (w: mut Program)->named_as_type(node: u32, decl: u32, base: u32, args: u32) u
 
 // ---- calls ----
 
+fn (w: Program).in_four() bool {
+    return w.modules[usize(w.module_of(w.s.ctx))].four
+}
+
+// Whether that is the name of an `@autoclosure` parameter, by itself.
+fn (w: Program).names_autoclosure(node: u32) bool {
+    let n: Node = w.node(node)
+    if n.kind != Nk.Name {
+        return false
+    }
+    let at: u32 = w.find_local(n.a, w.s.scope)
+    if at == 0 {
+        return false
+    }
+    let d: Decl = w.decl(w.scopes[usize(at)].decl)
+    if d.node == 0 || w.node(d.node).kind != Nk.Parameter {
+        return false
+    }
+    let type: u32 = w.field(w.node(d.node).c, PA_TYPE)
+    return type != 0 && (w.marks_of(type) & ARG_AUTOCLOSURE) != 0
+}
+
 // Visits the arguments and gives the number of the call.
 fn (w: mut Program)->arguments_of(node: u32, list: u32, flags: u32) u32 {
     let count: usize = w.p.tree.count(list)
     var types = List<u32>.new()
     for i in 0..<count {
-        types->push(w->visit(w.node(w.p.tree.item(list, i)).b))
+        let item: u32 = w.p.tree.item(list, i)
+        if w.in_four() && w.names_autoclosure(w.node(item).b) {
+            // `check(expression)`: the value that it gives.
+            let name: u32 = w.node(item).b
+            let n: Node = w.node(name)
+            let called = Node{ kind: Nk.Call, at: n.at, end: n.end, a: name, b: 0, c: 0 }
+            let inner: u32 = w.p.tree->push(called)
+            let tried = Node{ kind: Nk.Try, at: n.at, end: n.end, a: 0, b: inner, c: 0 }
+            let made: u32 = w.p.tree->push(tried)
+            w.facts->reach(usize(made) + 1)
+            w.p.tree.nodes[usize(item)].b = made
+        }
+        types->push(w->visit(w.node(item).b))
     }
     let first: u32 = u32(w.s.args.len())
     let trailing: usize = usize(flags & 255)
@@ -1477,7 +1514,12 @@ fn (w: mut Program)->stands_for_held(a: u32, b: u32) bool {
 // Whether one is a class whose objects stand for the values of the other.
 fn (w: mut Program)->stands_for(from: u32, to: u32) bool {
     if w.types.kind(to) == Kd.Any {
-        return to == T_ANY || w.is_object_type(to)
+        if to == T_ANY || w.is_object_type(to) {
+            return true
+        }
+        // `text as NSCopying`
+        let of: u32 = w->object_of(from, w.env)
+        return of != 0 && w->may_go(of, to, w.env)
     }
     if w.is_collection(from) && w.is_collection(to) && w.types.at(from).a == w.types.at(to).a {
         // `numbers as [AnyObject]`: each of what is in it
@@ -1495,7 +1537,40 @@ fn (w: mut Program)->stands_for(from: u32, to: u32) bool {
         return true
     }
     let here: u32 = w->object_of(to, w.env)
-    return here != 0 && w->as_type(from, w.types.at(here).a, w.env) != 0
+    if here == 0 || w->as_type(from, w.types.at(here).a, w.env) == 0 {
+        return false
+    }
+    match w.name_of(w.decl(w.types.at(here).a).name) {
+        // More than one value becomes such an object: only `as!` says which.
+        "NSNumber", "NSValue" => return false
+        _ => {}
+    }
+    if w.is_collection(to) {
+        // Of a list of objects only that is known: `list as [AnyObject]`, or `list as Array`.
+        for i in 0..<usize(w.types.at(to).count) {
+            let part: u32 = w->head(w.types.part(to, i))
+            var held: u32 = w->any_of(w.core_type(W_BIG_ANY_OBJECT))
+            if i == 0 && !w.is_core(to, W_BIG_ARRAY) {
+                held = w->object_class()
+            }
+            if (
+                held == 0
+                || (part != held && !(w.types.kind(part) == Kd.Var && w->unify(part, held)))
+            ) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// `NSObject`, or 0 where there is none.
+fn (w: mut Program)->object_class() u32 {
+    let error: u32 = w->error_class()
+    if error == 0 {
+        return 0
+    }
+    return w->superclass(error, w.env)
 }
 
 // Puts a row of operands and operators into the order that their precedence gives.
@@ -2359,7 +2434,11 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
     let splat: bool = w.types.arity(into) == 1 && shape.count > 1
     if splat {
         w->note(Nt.Splat, node, 0, 0, 0, 0)
-        // Each name is a part of the one tuple: `open_tuple`.
+        // Each name is a part of the one tuple: `open_tuple`. With all of them written nothing else
+        // has to say what it is of.
+        if w.says_all_names(node) && !w->open_tuple(node, into) {
+            return false
+        }
     } else {
         for i in 0..<w.p.tree.count(params) {
             let p: Node = w.node(w.p.tree.item(params, i))
@@ -2408,7 +2487,8 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
     return true
 }
 
-// `{ a, b in … }` for what takes one thing of which nothing is known: a tuple, then.
+// `{ a, b in … }` for what takes one thing of which nothing is known: a tuple, then, of what is
+// written for its names.
 fn (w: mut Program)->open_tuple(node: u32, type: u32) bool {
     let shape: Shape = w->shape_of(node)
     if w.types.arity(type) != 1 || shape.count < 2 {
@@ -2418,16 +2498,55 @@ fn (w: mut Program)->open_tuple(node: u32, type: u32) bool {
     if w.types.kind(whole) != Kd.Var {
         let count: usize = usize(w.types.at(whole).count) / 2
         if w.types.kind(whole) == Kd.Tuple && count == usize(shape.count) {
+            for i in 0..<count {
+                let part: u32 = w->clear(w.types.part(whole, 2 * i + 1))
+                if !w.types.has(part, HAS_VAR) {
+                    continue
+                }
+                let said: u32 = w->said_of_name(node, i)
+                if said != 0 && !w->unify(part, said) {
+                    return false
+                }
+            }
             return true
         }
         let text: String = w->show_type(w->clear(type))
         return w->fail(node, "this closure isn't a `${text}`")
     }
     var parts = List<u32>.new()
-    for _ in 0..<usize(shape.count) {
-        parts->push(w->new_var(node))
+    for i in 0..<usize(shape.count) {
+        let said: u32 = w->said_of_name(node, i)
+        if said != 0 {
+            parts->push(said)
+        } else {
+            parts->push(w->new_var(node))
+        }
     }
     return w->unify(whole, w.types->tuple(parts))
+}
+
+fn (w: Program).says_all_names(closure: u32) bool {
+    let params: u32 = w.field(w.node(closure).a, CL_PARAMETERS)
+    for i in 0..<w.p.tree.count(params) {
+        let p: Node = w.node(w.p.tree.item(params, i))
+        if p.c == 0 || w.field(p.c, PA_TYPE) == 0 {
+            return false
+        }
+    }
+    return w.p.tree.count(params) > 0
+}
+
+// The type that is written for a parameter of a closure, or 0.
+fn (w: mut Program)->said_of_name(closure: u32, i: usize) u32 {
+    let params: u32 = w.field(w.node(closure).a, CL_PARAMETERS)
+    if i >= w.p.tree.count(params) {
+        return 0
+    }
+    let p: Node = w.node(w.p.tree.item(params, i))
+    if p.c == 0 || w.field(p.c, PA_TYPE) == 0 {
+        return 0
+    }
+    return w->written(w.field(p.c, PA_TYPE))
 }
 
 // The builder that a closure is to be read with
