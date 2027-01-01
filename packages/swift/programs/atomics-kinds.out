@@ -1,0 +1,6 @@
+Int128 UInt128 Duration Float Double WordPair Bool UnsafeBufferPointer<Int> UnsafeMutableBufferPointer<Int> UnsafeRawBufferPointer UnsafeMutableRawBufferPointer Never OpaquePointer? ObjectIdentifier? Unmanaged<C>? UnsafePointer<Int>? UnsafeMutableRawPointer? 
+(oldValue: 1267650600228229401496703205376, newValue: 1267650600228229401496703205377) 1 (oldValue: 1, newValue: 7)
+_Atomic64BitStorage _Atomic8BitStorage _Atomic128BitStorage _Atomic64BitStorage Optional<Int>
+true true
+2
+exit 0

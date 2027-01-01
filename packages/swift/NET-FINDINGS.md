@@ -130,3 +130,36 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    func find(_ fits: (String, Int) -> Bool) -> Int? { return [("a", 1), ("b", 2)].first(where: fits)?.1 }
    print(find { name, _ in name == "b" } as Any)   // Optional(2)
    ```
+
+30. The `deinit` of a structure that isn't `Copyable` is never called. What is counted in it is let go as it should be, so that `Atomic` and `Mutex` (`ios/lib/Synchronization`) hold an object each; on Apple's they are the value itself (`MemoryLayout<Atomic<UInt8>>.size` is 1 there and 8 here), which would ask for `@_rawLayout`, that is for a structure whose place doesn't move.
+
+   ```swift
+   struct One: ~Copyable { let n: Int; deinit { print("gone", n) } }
+   func go() { let a = One(n: 1); print(a.n) }
+   go()   // 1, then gone 1
+   ```
+
+31. An associated type that is only known from what a function gives isn't a member of the type in an expression: "`S.Type` has no member `A`". With a `typealias` it is right.
+
+   ```swift
+   protocol P { associatedtype A; static func f() -> A }
+   struct S: P { static func f() -> Int { 1 } }
+   print(S.A.self)   // Int
+   ```
+
+32. What a type answers for an associated type is kept by its name, without the protocol. Two modules that each give `Int` a `T`, for a protocol of their own, get each other's. swift-atomics and Synchronization do that with `AtomicRepresentation`; ours has another name inside because of it.
+
+   ```swift
+   // module A
+   public protocol P { associatedtype T; static func p() -> T }
+   extension Int: P { public struct T {}; public static func p() -> T { T() } }
+   // module B
+   public protocol Q { associatedtype T; static func q() -> T }
+   extension Int: Q { public typealias T = Bool; public static func q() -> Bool { true } }
+   // the program
+   import A
+   import B
+   func first<X: P>(_ x: X) -> X.T { return X.p() }
+   func second<X: Q>(_ x: X) -> X.T { return X.q() }
+   print(first(1), second(1))   // T() true; here "`Int` has no `p`"
+   ```
