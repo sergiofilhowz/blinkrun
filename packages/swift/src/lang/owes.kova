@@ -534,8 +534,6 @@ fn (w: mut Program)->has_type_of(who: Debtor, one: u32, ask: u32, holder: u32) b
     let init: bool = w.decl(one).kind == Dk.Init
     let fits: bool = w->goes_for(given, asked, w->type_of(ask), init) && w->search_plain()
     w.vars->keep_first(usize(w.s.base))
-    w.member_vars->clear()
-    w.new_members->clear()
     w.s = own saved
     w.env = env
     return fits
