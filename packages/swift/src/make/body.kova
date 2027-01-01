@@ -37,6 +37,8 @@ fn (m: mut Maker)->begin() {
     m.writes->clear()
     m.all_writes->clear()
     m.forks->clear()
+    m.openings->clear()
+    m.levels->clear()
     m.active->clear()
     m.opened->clear()
     m.node = 0
