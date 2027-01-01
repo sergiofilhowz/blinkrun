@@ -1494,6 +1494,14 @@ fn (w: mut Program)->read_any(node: u32, list: bool, at: Where) u32 {
     } else {
         w->join_any(mut found, mut above, node, at)
     }
+    return w->both_or_class(above, own found)
+}
+
+// `KeyPath<A, B> & Sendable` is that class, with all that it conforms to.
+fn (w: mut Program)->both_or_class(above: u32, found: own List<u32>) u32 {
+    if found.len() == 0 && w.types.kind(above) == Kd.Nominal {
+        return above
+    }
     return w->make_any(above, own found)
 }
 

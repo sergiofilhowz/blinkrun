@@ -2094,10 +2094,15 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
             var held: u32 = given
             var place: u32 = info.type
             var into: u32 = wanted
-            let by_type: bool = w.types.kind(given) == Kd.Meta && w.types.kind(place) == Kd.Meta
+            let always: bool = i == 0 && w.opens_always(decl, c.node)
+            let by_type: bool = (
+                w.types.kind(given) == Kd.Meta && (always || w.types.kind(place) == Kd.Meta)
+            )
             if by_type {
                 held = w->head(w.types.at(given).a)
-                place = w.types.at(place).a
+                if w.types.kind(place) == Kd.Meta {
+                    place = w.types.at(place).a
+                }
             } else if (flags & ARG_INOUT) != 0 && w.types.kind(given) == Kd.Inout {
                 held = w->head(w.types.at(given).a)
                 into = w.types.param(f, p)
@@ -2106,7 +2111,12 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
                 let whole: u32 = w->head(wanted)
                 into = w.unwrapped(whole)
             }
-            if by_type && w.is_any_type(held, arg.node) && w.opens_type(decl, place, arg.node) {
+            if (
+                by_type
+                && !always
+                && w.is_any_type(held, arg.node)
+                && w.opens_type(decl, place, arg.node)
+            ) {
                 // Nobody opens an `Any.Type` in Swift 5.
                 let text: String = w->show_type(w->clear(arg.type))
                 let to: String = w->show_type(info.type)
@@ -2115,7 +2125,8 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
             if (
                 w.types.kind(held) == Kd.Any
                 && (
-                    w->wants_opened(decl, place, held)
+                    always
+                    || w->wants_opened(decl, place, held)
                     || (by_type && w.opens_type(decl, place, arg.node))
                     || w->opens_freely(decl, p, place, arg.node, flags)
                 )
@@ -2265,6 +2276,9 @@ fn (w: mut Program)->may_be_opened(c: Con, f: u32) bool {
         if !w->is_unsure(given) {
             continue
         }
+        if i == 0 && w.opens_always(decl, c.node) {
+            return true
+        }
         let p: usize = usize(w.s.fits[i])
         var place: u32 = w.params[usize(w.decl(decl).info) + p].type
         if w.types.kind(place) == Kd.Meta {
@@ -2296,6 +2310,14 @@ fn (w: mut Program)->is_unsure(given: u32) bool {
         of = w->head(w.types.at(given).a)
     }
     return w.types.kind(of) == Kd.Var && w.info(of).kind == V_PLAIN
+}
+
+// `_openExistential(x, do: f)` is there to open what is in an `any`, whatever `f` asks of it.
+fn (w: Program).opens_always(decl: u32, node: u32) bool {
+    return (
+        w.opening.contains(node)
+        || (w.decl(decl).name == W_X_OPEN_EXISTENTIAL && w.module_of(decl) == w.core)
+    )
 }
 
 // Whether a parameter is a bare `T: P`, `given` an `any P` that isn't a `P` itself.
@@ -3199,7 +3221,10 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                             }
                         }
                         if out.upper == 0 || w.types.kind(out.upper) == Kd.Any {
-                            out.upper = up
+                            // `any P` and `Any`: what goes to both is an `any P`.
+                            if up != T_ANY || out.upper == 0 {
+                                out.upper = up
+                            }
                         } else if !w.types.has(up, HAS_VAR) && !w.types.has(out.upper, HAS_VAR) {
                             out.upper = w->meet(out.upper, up)
                         }
@@ -3554,7 +3579,11 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.KeyPath => {
-                let rank: u32 = 400 + 580 * c.b
+                var rank: u32 = 400 + 580 * c.b
+                if c.b == 0 && w->is_used_itself(w->head(c.a)) {
+                    // `(\Shape.size)(3)`: nothing else says what it is.
+                    rank = 30
+                }
                 if best.rank > rank {
                     best = Step{ kind: Sk.KeyPath, at: u32(i), rank: rank }
                 }
@@ -3980,6 +4009,17 @@ fn (w: mut Program)->agreed_pick(v: u32) u32 {
         }
     }
     return 0xFFFFFFFF
+}
+
+// Whether a variable is called, or a member is asked of it.
+fn (w: mut Program)->is_used_itself(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if !c.done && (c.kind == Ck.Apply || c.kind == Ck.Member) && w->head(c.a) == v {
+            return true
+        }
+    }
+    return false
 }
 
 // Whether an `init` is given what an operator makes that isn't chosen yet, and takes what that is

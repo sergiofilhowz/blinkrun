@@ -1012,8 +1012,59 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
             return w.types->make(Kd.Tuple, 0, list)
         }
         Nk.TypeValue => return w->written(n.a)
+        Nk.Sequence => {
+            // `[Error & Sendable]()`, `(A & B).self`
+            for i in 0..<(w.p.tree.count(n.a) / 2) {
+                if w.node(w.p.tree.item(n.a, 2 * i + 1)).a != W_OP_AMP {
+                    return 0
+                }
+            }
+            var all: u32 = w->as_written_type(w.p.tree.item(n.a, 0))
+            for i in 0..<(w.p.tree.count(n.a) / 2) {
+                let other: u32 = w->as_written_type(w.p.tree.item(n.a, 2 * i + 2))
+                if all == 0 || other == 0 {
+                    return 0
+                }
+                all = w->both_of(all, other)
+            }
+            return all
+        }
+        Nk.Infix => {
+            if n.c != W_OP_AMP || n.a == 0 || n.b == 0 {
+                return 0
+            }
+            let one: u32 = w->as_written_type(n.a)
+            if one == 0 {
+                return 0
+            }
+            let other: u32 = w->as_written_type(n.b)
+            if other == 0 {
+                return 0
+            }
+            return w->both_of(one, other)
+        }
         _ => return 0
     }
+}
+
+// `A & B` of two types that are known, either of which may be a class
+fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
+    var above: u32 = 0
+    var found = List<u32>.new()
+    for one in [a, b] {
+        if w.types.kind(one) == Kd.Nominal {
+            above = one
+            continue
+        }
+        if w.types.kind(one) != Kd.Any {
+            return 0
+        }
+        if w.types.at(one).a != 0 {
+            above = w.types.at(one).a
+        }
+        found->append(w.types.list_of(one).clone())
+    }
+    return w->both_or_class(above, own found)
 }
 
 // `T.Element` in an expression, or 0.
@@ -1094,6 +1145,18 @@ fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
         let of: u32 = w->new_var(node)
         w->convert(type, of, given)
         return w.types->make(Kd.Meta, of, [])
+    }
+    if called.kind == Nk.Name && called.a == W_X_OPEN_EXISTENTIAL && w.p.tree.count(n.b) == 2 {
+        // `_openExistential(x, do: f)`: `f(x)`, of what is in `x`
+        let what: u32 = w.p.tree.item(n.b, 0)
+        let does: Node = w.node(w.p.tree.item(n.b, 1))
+        if does.a == W_DO && w.node(does.b).kind != Nk.Closure {
+            w.opening->add(node)
+            let list: u32 = w.p.tree->list([what])
+            let made = Node{ kind: n.kind, at: n.at, end: n.end, a: does.b, b: list, c: 0 }
+            w.p.tree.nodes[usize(node)] = made
+            return w->call_of(node, made)
+        }
     }
     let call: u32 = w->arguments_of(node, n.b, n.c)
     if w.is_main_queue(called) {

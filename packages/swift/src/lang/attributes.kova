@@ -18,7 +18,9 @@ fn (w: mut Program)->said_attribute(attribute: u32, ctx: u32, file: u32) String 
     if name.starts_with("_") || OTHER_ATTRIBUTES.contains(" ${name} ") {
         return ""
     }
-    if w->type_named(n.a, ctx, file) != 0 {
+    let type: u32 = w->type_named(n.a, ctx, file)
+    // A macro may be called as the protocol is that it makes a type conform to.
+    if type != 0 && w.decl(type).kind != Dk.Protocol {
         return ""
     }
     for m in w.files[usize(file)].sees {

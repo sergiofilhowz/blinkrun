@@ -514,6 +514,8 @@ pub struct Program {
     deep_try: [2]u32,
     // The `try?` in `(try? f())?.map { … }`, and the name that is asked of what it gives
     asked_try: [2]u32,
+    // The calls that were written `_openExistential(x, do: f)`
+    opening: Set<u32>,
     pub catching: bool,
     pub thrown: u32,
     // What `throw` is to be given, where a function says it: `throws(E)`; or 0
@@ -658,6 +660,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         may_wait: false,
         deep_try: [0, 0],
         asked_try: [0, 0],
+        opening: Set<u32>.new(),
         catching: false,
         thrown: 0,
         throwing: 0,

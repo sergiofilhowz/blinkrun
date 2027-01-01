@@ -1,0 +1,10 @@
+Size Int 3
+Size String b
+true true
+Size Int 3
+false
+1 2 2
+1
+true
+true
+exit 0
