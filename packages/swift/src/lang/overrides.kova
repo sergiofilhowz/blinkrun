@@ -133,6 +133,10 @@ fn (w: mut Program)->check_over(one: u32, above: u32, at: u32, env: u32) {
         w->problem(d.node, "${whose} has this `${name}` too: say `override`")
         return
     }
+    if w.is_unavailable(above) && !w.is_unavailable(one) {
+        w->problem(d.node, "cannot override `${name}` which has been marked unavailable")
+        return
+    }
     if !library {
         if w.decl(a.parent).kind == Dk.Extension && !w->is_objc(above) {
             w->problem(d.node, "the `${name}` of ${whose} is in an extension: none stands for it")
@@ -679,14 +683,20 @@ fn (w: mut Program)->check_available(decl: u32, node: u32, ctx: u32) {
             return
         }
     }
-    var at: u32 = ctx
-    for at != 0 {
-        if w.is_unavailable(at) {
-            return
-        }
-        at = w.decl(at).parent
-    }
     let d: Decl = w.decl(decl)
+    let of: Node = w.node(w.attribute_of(w.decl(says).mods, W_UNAVAILABLE))
+    let said: String = w.p.src[usize(of.at)..<usize(of.end)]
+    let whose: String = said[((said.index_of("(") ?? 0) + 1)..].trim_start()
+    // What is there for nobody isn't for who is `unavailable` either, but for a type.
+    if says != decl || !whose.starts_with("*") || d.kind.is_type() {
+        var at: u32 = ctx
+        for at != 0 {
+            if w.is_unavailable(at) {
+                return
+            }
+            at = w.decl(at).parent
+        }
+    }
     let whole: Node = w.node(node)
     if (
         (d.name == W_WRAPPED_VALUE || d.name == W_PROJECTED_VALUE)
@@ -700,7 +710,8 @@ fn (w: mut Program)->check_available(decl: u32, node: u32, ctx: u32) {
     if name.starts_with("_macro_") {
         name = name["_macro_".len()..].clone()
     }
-    if d.kind == Dk.Function || d.kind == Dk.Init || d.kind == Dk.Subscript {
+    let calls: bool = d.kind == Dk.Function && !w.is_operator(d.name)
+    if calls || d.kind == Dk.Init || d.kind == Dk.Subscript {
         let labels: String = w.labels_of(decl).trim_end().clone()
         if labels.len() > 0 {
             name->append(labels)
@@ -708,9 +719,6 @@ fn (w: mut Program)->check_available(decl: u32, node: u32, ctx: u32) {
             name->append("()")
         }
     }
-    let of: Node = w.node(w.attribute_of(w.decl(says).mods, W_UNAVAILABLE))
-    let said: String = w.p.src[usize(of.at)..<usize(of.end)]
-    let whose: String = said[((said.index_of("(") ?? 0) + 1)..].trim_start()
     let other: String = quoted_after(said, "renamed:")
     let why: String = quoted_after(said, "message:")
     var text = "`${name}` is unavailable"

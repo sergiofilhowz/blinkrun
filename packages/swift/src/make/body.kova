@@ -1977,7 +1977,7 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
         }
         let node: u32 = m.w.p.tree.item(list, i)
         let n: lang::Node = m.w.node(node)
-        if n.kind != lang::Nk.Var {
+        if n.kind != lang::Nk.Var || m.w.names_nothing(node) {
             m->statement(node)
             continue
         }
@@ -1985,6 +1985,9 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
             let bind: u32 = m.w.p.tree.item(n.a, k)
             let before: u32 = m.mark()
             m.whole_of = 0
+            if m.w.declared_by(bind).len() == 0 {
+                m->say("a `_` beside other names in the program's first file")
+            }
             for decl in m.w.declared_by(bind) {
                 let d: lang::Decl = m.w.decl(decl)
                 if (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) != 0 || !m.has_first(decl) {

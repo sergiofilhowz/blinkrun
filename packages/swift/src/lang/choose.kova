@@ -2371,7 +2371,7 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         w->keep_operators(usize(first), wanted)
     }
     if w.s.choices.len() == usize(first) {
-        return w->fail(c.node, "no `${w.name_of(c.c)}` for these types")
+        return w->no_operator(c.c, c.node)
     }
     return w->pick_from(c.a, first, c.d + 1, c.node)
 }
@@ -2541,9 +2541,23 @@ fn (w: mut Program)->run_named(c: Con) bool {
     }
     w->keep_operators(usize(first), wanted)
     if w.s.choices.len() == usize(first) {
-        return w->fail(c.node, "no `${w.name_of(c.c)}` for these types")
+        return w->no_operator(c.c, c.node)
     }
     return w->pick_from(c.b, first, 0, c.node)
+}
+
+// `a<-b` has an operator `<-`, which is two that nothing stands between.
+fn (w: mut Program)->no_operator(name: u32, node: u32) bool {
+    let text: String = w.name_of(name).clone()
+    if w.operators.get(name) == null && text.len() > 1 {
+        let last: String = text[(text.len() - 1)..]
+        let before: String = text[..<(text.len() - 1)]
+        let known: bool = w.operators.get(w.p.atoms->intern(before)) != null
+        if known && (last == "-" || last == "+" || last == "!" || last == "~") {
+            return w->fail(node, "missing whitespace between `${before}` and `${last}` operators")
+        }
+    }
+    return w->fail(node, "no `${text}` for these types")
 }
 
 fn (w: mut Program)->look_globals(name: u32, file: u32) {

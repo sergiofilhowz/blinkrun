@@ -381,7 +381,10 @@ fn (w: mut Program)->run_literal(con: u32, c: Con) bool {
                 let wanted: u32 = w->head(w.types.part(type, 0))
                 if w.types.kind(wanted) == Kd.Count && wanted != count {
                     let text: String = w->show_type(wanted)
-                    return w->fail(c.node, "${text} elements are wanted here, not ${given}")
+                    return w->fail(
+                        c.node,
+                        "expected `${text}` elements in inline array literal, but got `${given}`",
+                    )
                 }
                 return (
                     w->relate_heads(wanted, count, Ck.Equal, c.node)

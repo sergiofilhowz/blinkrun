@@ -83,11 +83,20 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
     }
     for i in 0..<w.p.tree.count(params) {
         let one: Node = w.node(w.p.tree.item(params, i))
-        if one.c == 2 {
+        if one.c == 2 && one.b == 0 {
+            let name: String = w.name_of(one.a).clone()
+            w->problem(
+                w.p.tree.item(params, i),
+                "value generic `${name}` must have an explicit value type declared",
+            )
+        } else if one.c == 2 {
             let type: u32 = w->read_type(one.b, at)
             if type != T_ERROR && !w.is_core(type, W_BIG_INT) {
                 let text: String = w->show_type(type)
-                w->problem(one.b, "`${text}` can't be the type of a value among the parameters")
+                w->problem(
+                    one.b,
+                    "`${text}` is not a supported value type for `${w.name_of(one.a)}`",
+                )
             }
         } else if one.b != 0 {
             let type: u32 = w.types->make(Kd.Param, w.param_named(decl, one.a), [])
@@ -125,6 +134,7 @@ fn (w: mut Program)->open_extension(decl: u32) u32 {
     let around: u32 = w->generics_of(d.info)
     let record: u32 = w.node(d.node).c
     let subject: u32 = w.field(record, TY_SUBJECT)
+    w->check_available(d.info, subject, decl)
     let requirements: u32 = w.field(record, TY_WHERE)
     if requirements == 0 && (around == NO_GENERICS || !w->says_which(subject, d.file)) {
         w.decls[usize(decl)].generics = around
@@ -287,6 +297,11 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
         if w.is_plain_bound(r) {
             w.wants_value = true
             let bare: u32 = w->read_type(r.a, at)
+            if w.is_value(bare) {
+                let name: String = w->show_type(bare)
+                w->problem(r.a, "cannot use type constraint with generic value parameter `${name}`")
+                continue
+            }
             if bare != T_ERROR {
                 w->constrain(g, bare, r.b, at)
             }
@@ -307,6 +322,12 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
         if r.c != 0 {
             w.wants_value = true
             let right: u32 = w->read_type(r.b, at)
+            if w.types.kind(left) == Kd.Param && w.is_value(left) && !w.is_value(right) {
+                let name: String = w->show_type(left)
+                let text: String = w->show_type(right)
+                w->problem(r.a, "cannot constrain value parameter `${name}` to be type `${text}`")
+                continue
+            }
             w->require_same(g, left, w.one_of(right))
             w->follow_same(g, left)
         } else {

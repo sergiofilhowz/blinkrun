@@ -459,7 +459,7 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
             if !may_be_value && w.is_value(type) {
                 w->problem(
                     node,
-                    "`${w.name_of(w.decl(w.types.at(type).a).name)}` is a value, and a type is wanted here",
+                    "using value generic `${w.name_of(w.decl(w.types.at(type).a).name)}` here is not allowed",
                 )
                 return T_ERROR
             }
@@ -472,6 +472,14 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                 w.wants_value = true
                 let count: u32 = w->read_type(n.b, at)
                 w.wants_value = false
+                if w.types.kind(count) != Kd.Var && count != T_ERROR && !w.is_value(count) {
+                    let text: String = w->show_type(count)
+                    w->problem(
+                        n.b,
+                        "cannot pass type `${text}` as a value for generic value `count`",
+                    )
+                    return T_ERROR
+                }
                 return w->core_of(W_BIG_INLINE_ARRAY, [count, of])
             }
             return w->array(of)
@@ -730,9 +738,9 @@ fn (w: mut Program)->are_values(args: u32, g: u32, around: usize, list: List<u32
             continue
         }
         let text: String = w->show_type(list[i])
-        var said = "`${w.name_of(param.name)}` is a type, and `${text}` a value"
+        var said = "cannot use value type `${text}` for generic argument `${w.name_of(param.name)}`"
         if wanted {
-            said = "`${w.name_of(param.name)}` is a value, and `${text}` a type"
+            said = "cannot pass type `${text}` as a value for generic value `${w.name_of(param.name)}`"
         }
         w->problem(w.p.tree.item(args, i - around), said)
         return false
