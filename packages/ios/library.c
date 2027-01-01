@@ -2345,6 +2345,9 @@ static const uint8_t modules_TipKit_Tips_swift[] = {
 static const uint8_t modules_TipKit_Views_swift[] = {
 #embed "../../ios/modules/TipKit/Views.swift"
 };
+static const uint8_t modules_Translation_Translation_swift[] = {
+#embed "../../ios/modules/Translation/Translation.swift"
+};
 static const uint8_t modules_UIKit_Accessibility_swift[] = {
 #embed "../../ios/modules/UIKit/Accessibility.swift"
 };
@@ -2720,6 +2723,15 @@ static const uint8_t modules_UserNotifications_UserNotifications_swift[] = {
 static const uint8_t modules_VideoToolbox_VideoToolbox_swift[] = {
 #embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
 };
+static const uint8_t modules_Vision_Requests_swift[] = {
+#embed "../../ios/modules/Vision/Requests.swift"
+};
+static const uint8_t modules_Vision_Vision_swift[] = {
+#embed "../../ios/modules/Vision/Vision.swift"
+};
+static const uint8_t modules_VisionKit_VisionKit_swift[] = {
+#embed "../../ios/modules/VisionKit/VisionKit.swift"
+};
 static const uint8_t modules_WatchConnectivity_WatchConnectivity_swift[] = {
 #embed "../../ios/modules/WatchConnectivity/WatchConnectivity.swift"
 };
@@ -2803,6 +2815,9 @@ static const uint8_t modules__SpriteKit_SwiftUI_SpriteView_swift[] = {
 };
 static const uint8_t modules__SwiftData_SwiftUI_Query_swift[] = {
 #embed "../../ios/modules/_SwiftData_SwiftUI/Query.swift"
+};
+static const uint8_t modules__Translation_SwiftUI_Asking_swift[] = {
+#embed "../../ios/modules/_Translation_SwiftUI/Asking.swift"
 };
 
 static const struct {
@@ -3591,6 +3606,7 @@ static const struct {
     {"modules/Testing/Traits.swift", modules_Testing_Traits_swift, sizeof modules_Testing_Traits_swift},
     {"modules/TipKit/Tips.swift", modules_TipKit_Tips_swift, sizeof modules_TipKit_Tips_swift},
     {"modules/TipKit/Views.swift", modules_TipKit_Views_swift, sizeof modules_TipKit_Views_swift},
+    {"modules/Translation/Translation.swift", modules_Translation_Translation_swift, sizeof modules_Translation_Translation_swift},
     {"modules/UIKit/Accessibility.swift", modules_UIKit_Accessibility_swift, sizeof modules_UIKit_Accessibility_swift},
     {"modules/UIKit/Animating.swift", modules_UIKit_Animating_swift, sizeof modules_UIKit_Animating_swift},
     {"modules/UIKit/Animators.swift", modules_UIKit_Animators_swift, sizeof modules_UIKit_Animators_swift},
@@ -3716,6 +3732,9 @@ static const struct {
     {"modules/UniformTypeIdentifiers/UTType.swift", modules_UniformTypeIdentifiers_UTType_swift, sizeof modules_UniformTypeIdentifiers_UTType_swift},
     {"modules/UserNotifications/UserNotifications.swift", modules_UserNotifications_UserNotifications_swift, sizeof modules_UserNotifications_UserNotifications_swift},
     {"modules/VideoToolbox/VideoToolbox.swift", modules_VideoToolbox_VideoToolbox_swift, sizeof modules_VideoToolbox_VideoToolbox_swift},
+    {"modules/Vision/Requests.swift", modules_Vision_Requests_swift, sizeof modules_Vision_Requests_swift},
+    {"modules/Vision/Vision.swift", modules_Vision_Vision_swift, sizeof modules_Vision_Vision_swift},
+    {"modules/VisionKit/VisionKit.swift", modules_VisionKit_VisionKit_swift, sizeof modules_VisionKit_VisionKit_swift},
     {"modules/WatchConnectivity/WatchConnectivity.swift", modules_WatchConnectivity_WatchConnectivity_swift, sizeof modules_WatchConnectivity_WatchConnectivity_swift},
     {"modules/WeatherKit/WeatherKit.swift", modules_WeatherKit_WeatherKit_swift, sizeof modules_WeatherKit_WeatherKit_swift},
     {"modules/WebKit/Heard.swift", modules_WebKit_Heard_swift, sizeof modules_WebKit_Heard_swift},
@@ -3744,6 +3763,7 @@ static const struct {
     {"modules/_SceneKit_SwiftUI/SceneView.swift", modules__SceneKit_SwiftUI_SceneView_swift, sizeof modules__SceneKit_SwiftUI_SceneView_swift},
     {"modules/_SpriteKit_SwiftUI/SpriteView.swift", modules__SpriteKit_SwiftUI_SpriteView_swift, sizeof modules__SpriteKit_SwiftUI_SpriteView_swift},
     {"modules/_SwiftData_SwiftUI/Query.swift", modules__SwiftData_SwiftUI_Query_swift, sizeof modules__SwiftData_SwiftUI_Query_swift},
+    {"modules/_Translation_SwiftUI/Asking.swift", modules__Translation_SwiftUI_Asking_swift, sizeof modules__Translation_SwiftUI_Asking_swift},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }
