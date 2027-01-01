@@ -114,7 +114,9 @@ public struct MaterialActiveAppearance: Equatable, Sendable { let kind: Int; pub
 public struct Material: ShapeStyle { let level: Int; public static let ultraThin = Self(level: 0), thin = Self(level: 1), regular = Self(level: 2), thick = Self(level: 3), ultraThick = Self(level: 4), bar = Self(level: 5) }
 extension ShapeStyle where Self == Material { public static var ultraThinMaterial: Self { .ultraThin }; public static var thinMaterial: Self { .thin }; public static var regularMaterial: Self { .regular }; public static var thickMaterial: Self { .thick }; public static var ultraThickMaterial: Self { .ultraThick }; public static var bar: Self { .bar } }
 
-public nonisolated struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Sendable {
+// (Said apart, as Apple does: in an app of the main actor, what a type's own list has decides whether `extension Color` is on it.)
+nonisolated extension Color: ShapeStyle {}
+public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Sendable {
     public enum RGBColorSpace: Hashable, Sendable { case sRGB, sRGBLinear, displayP3 }
     /// The four numbers, each in the straight scale of light that SwiftUI gives and in sRGB.
     public struct Resolved: Hashable, ShapeStyle, Sendable, Codable, Animatable, CustomStringConvertible {
