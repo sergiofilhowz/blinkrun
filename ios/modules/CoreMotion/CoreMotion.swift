@@ -21,6 +21,8 @@ open class CMGyroData: CMLogItem, @unchecked Sendable { public let rotationRate 
 open class CMMagnetometerData: CMLogItem, @unchecked Sendable { public let magneticField = CMMagneticField() }
 open class CMAttitude: NSObject, @unchecked Sendable { public let roll = 0.0, pitch = 0.0, yaw = 0.0, quaternion = CMQuaternion(), rotationMatrix = CMRotationMatrix(); override init() {}; open func multiply(byInverseOf: CMAttitude) {} }
 open class CMDeviceMotion: CMLogItem, @unchecked Sendable { @_foreign public enum SensorLocation: Int, Sendable { case `default`, headphoneLeft, headphoneRight }; public let attitude = CMAttitude(), rotationRate = CMRotationRate(), gravity = CMAcceleration(), userAcceleration = CMAcceleration(), magneticField = CMCalibratedMagneticField(), heading = -1.0, sensorLocation = SensorLocation.default }
+/// Only a watch has it, but its name is there.
+@available(iOS, unavailable) open class CMFallDetectionEvent: NSObject, @unchecked Sendable { @_foreign public enum UserResolution: Int, Sendable { case confirmed, dismissed, rejected, unresponsive } }
 public typealias CMAccelerometerHandler = (CMAccelerometerData?, (any Error)?) -> Void
 public typealias CMGyroHandler = (CMGyroData?, (any Error)?) -> Void
 public typealias CMMagnetometerHandler = (CMMagnetometerData?, (any Error)?) -> Void
