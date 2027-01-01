@@ -47,11 +47,11 @@ nonisolated struct SymbolSketch {
     var inside: CGRect?
 
     /// A line that starts with = is another one, turned by a quarter for each >, seen in a mirror with |.
-    static func read(_ name: some StringProtocol, weight: CGFloat, depth: Int = 0) -> SymbolSketch? {
+    static func read(_ name: some StringProtocol, weight: CGFloat, zero: UInt32 = 0, depth: Int = 0) -> SymbolSketch? {
         guard let l = SymbolFacts.drawing(String(name)) else { return nil }
-        guard l.first == UInt8(ascii: "="), depth < 4 else { return SymbolSketch(l, weight: weight) }
+        guard l.first == UInt8(ascii: "="), depth < 4 else { return SymbolSketch(l, weight: weight, zero: zero) }
         let words = l.dropFirst().split(separator: 32)
-        guard var s = read(String(decoding: words[0], as: UTF8.self), weight: weight, depth: depth + 1) else { return nil }
+        guard var s = read(String(decoding: words[0], as: UTF8.self), weight: weight, zero: zero, depth: depth + 1) else { return nil }
         for c in words.dropFirst().joined() { s.turn(c == UInt8(ascii: "|") ? CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0) : CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)) }
         return s
     }
@@ -59,7 +59,8 @@ nonisolated struct SymbolSketch {
         for i in marks.indices { let p = CGMutablePath(); p.addPath(marks[i].path, transform: t); marks[i].path = p; if let o = marks[i].other { marks[i].other = (o.name, o.box.applying(t)) } }
         inside = inside?.applying(t)
     }
-    init(_ text: [UInt8], weight: CGFloat) {
+    /// Where its digits start, if it writes them as another language does.
+    init(_ text: [UInt8], weight: CGFloat, zero: UInt32 = 0) {
         var i = 0, path = CGMutablePath(), now = CGPoint.zero, rank = 0, colour: UInt8 = 0, step: (at: Int, of: Int)?, counts = true
         func blanks() { while i < text.count, text[i] == 32 || text[i] == 44 { i += 1 } }
         func isNumber() -> Bool { blanks(); return i < text.count && (text[i] >= 48 && text[i] <= 57 || text[i] == 45 || text[i] == 46) }
@@ -100,7 +101,11 @@ nonisolated struct SymbolSketch {
                 let c = at(), r = n(), a = n() * .pi / 180, b = n() * .pi / 180
                 path.move(to: CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a)))
                 path.addArc(center: c, radius: r, startAngle: a, endAngle: b, clockwise: b < a)
-            case UInt8(ascii: "T"): let w = word(), m = at(); Self.letters(w, m, n(), weight, into: path)
+            case UInt8(ascii: "T"):
+                var w = word()
+                let m = at()
+                if zero > 0 { w = String(String.UnicodeScalarView(w.unicodeScalars.map { $0.value >= 48 && $0.value <= 57 ? Unicode.Scalar($0.value - 48 + zero)! : $0 })) }
+                Self.letters(w, m, n(), weight, into: path)
             case UInt8(ascii: "s"): end(1)
             case UInt8(ascii: "t"): end(0.8)
             case UInt8(ascii: "w"): end(n())
@@ -125,12 +130,12 @@ nonisolated struct SymbolSketch {
             marks.append(Mark(path: CGMutablePath(), cut: c == UInt8(ascii: "x") ? .always : c == UInt8(ascii: "i") ? .alone : .no, rim: c == UInt8(ascii: "h"), rank: rank, colour: colour, step: step, counts: counts && c != UInt8(ascii: "x"), other: (name, CGRect(x: o.x, y: o.y, width: s.x, height: s.y))))
         }
     }
-    /// Letters of the system's font, in the middle of a point, `high` from the foot of a capital to its top. `weight` is how thick their lines are to be, in parts of that.
+    /// Letters of the system's font, or of the one that has those it hasn't, in the middle of a point, `high` from the foot of a capital to its top. `weight` is how thick their lines are to be, in parts of that.
     private static func letters(_ text: String, _ middle: CGPoint, _ high: CGFloat, _ weight: CGFloat, into path: CGMutablePath) {
-        let size: CGFloat = 100, font = UIFont.systemFont(ofSize: size, weight: UIFont.Weight(rawValue: weight))
+        let size: CGFloat = 100, main = UIFont.systemFont(ofSize: size, weight: UIFont.Weight(rawValue: weight)), font = CTFontCreateForString(main, text as CFString, CFRange(location: 0, length: text.utf16.count))
         var units = Array(text.utf16), glyphs = [CGGlyph](repeating: 0, count: units.count), wide = [CGSize](repeating: .zero, count: units.count)
         guard CTFontGetGlyphsForCharacters(font, &units, &glyphs, units.count) else { return }
-        let k = high / CTFontGetCapHeight(font), all = CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, &wide, units.count)
+        let k = high / CTFontGetCapHeight(main), all = CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, &wide, units.count)
         var x = middle.x - CGFloat(all) * k / 2
         for (g, w) in zip(glyphs, wide) {
             if let p = CTFontCreatePathForGlyph(font, g, nil) { path.addPath(p, transform: CGAffineTransform(a: k, b: 0, c: 0, d: -k, tx: x, ty: middle.y + high / 2)) }

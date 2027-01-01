@@ -168,6 +168,8 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any { public 
     struct Part: Hashable, Sendable { var start: Int, look: AttributeContainer }
     /// Parts that somebody wants to find again, by who asked last. Another text that is put in its place knows nothing of them.
     var followed: [[Range<Int>]] = []
+    /// Words that were just put into a text, until those that go with a number are bent: one doesn't change them.
+    var given: [Range<Int>] = []
 
     public init() { (text, parts) = ("", []) }
     public init(_ s: String, attributes a: AttributeContainer = .init()) { text = s; text.makeContiguousUTF8(); parts = s.isEmpty ? [] : [Part(start: 0, look: a)] }

@@ -6,8 +6,8 @@
 final class LaidLine: @unchecked Sendable {
     let text: NSAttributedString, lines: TextLines, line: TextLines.Line, font: UIFont, env: EnvironmentValues, size: CGSize
     let origin: CGPoint
-    /// The runs, by their units, and of each the units that a letter begins at.
-    let runs: [(range: Range<Int>, letters: [Int])]
+    /// The runs as they come from the left, by their units, and of each the units that a letter begins at and whether it goes to the left.
+    let runs: [(range: Range<Int>, letters: [Int], isLeftward: Bool)]
     init(_ text: NSAttributedString, _ lines: TextLines, _ line: TextLines.Line, at p: CGPoint, _ font: UIFont, _ env: EnvironmentValues, _ size: CGSize) {
         // Letters that only a matrix makes lean stand upright once an app draws them itself.
         let upright = NSMutableAttributedString(attributedString: text)
@@ -16,7 +16,7 @@ final class LaidLine: @unchecked Sendable {
         }
         (self.text, self.lines, self.line, self.font, self.env, self.size, origin) = (upright, lines, line, font, env, size, p)
         let units = Array(text.string.utf16)
-        var at = line.range.lowerBound, stop = line.range.upperBound, runs: [(range: Range<Int>, letters: [Int])] = []
+        var at = line.range.lowerBound, stop = line.range.upperBound, runs: [(range: Range<Int>, letters: [Int], isLeftward: Bool)] = []
         // What ends a line is none of its letters.
         while stop > at, [10, 13, 0x2028, 0x2029].contains(units[stop - 1]) { stop -= 1 }
         while at < stop {
@@ -24,11 +24,26 @@ final class LaidLine: @unchecked Sendable {
             _ = text.attributes(at: at, effectiveRange: &r)
             while NSMaxRange(r) < stop, text.attribute(.tightened, at: NSMaxRange(r) - 1, effectiveRange: nil) != nil, text.attribute(.tightened, at: NSMaxRange(r), effectiveRange: nil) != nil { r.length += 1 }
             let end = min(stop, max(at + 1, NSMaxRange(r)))
-            runs.append((at..<end, (at..<end).filter { $0 == at || lines.advances[$0] != 0 && units[$0] & 0xFC00 != 0xDC00 }))
+            runs.append((at..<end, (at..<end).filter { $0 == at || lines.advances[$0] != 0 && units[$0] & 0xFC00 != 0xDC00 }, false))
             at = end
         }
+        if let ways = lines.ways, !line.range.isEmpty {
+            // The blanks at the end of a line go as its paragraph does, past the last word.
+            var end = stop
+            while end > line.range.lowerBound, units[end - 1] == 0x20 { end -= 1 }
+            let isBack = ways.level(ofParagraphAt: line.range.lowerBound) & 1 == 1, rest = end..<stop
+            var all = ways.seen(line.range.lowerBound..<end).map { ($0, ways.isLeftward($0.lowerBound)) }
+            if !rest.isEmpty {
+                if all.count == 1, all[0].1 == isBack { all[0].0 = line.range.lowerBound..<stop } else { all.insert((rest, isBack), at: isBack ? 0 : all.count) }
+            }
+            let plain = runs
+            runs = all.flatMap { r, back in
+                let own = plain.map { ($0.range.clamped(to: r), $0.letters.filter(r.contains), back) }.filter { !$0.0.isEmpty }
+                return back ? own.reversed() : own
+            }
+        }
         // The hyphen of a word that was cut is a letter too, after the units of its line.
-        if line.hyphen != nil, let last = runs.popLast() { runs.append((last.range.lowerBound..<line.range.upperBound + 1, last.letters + [line.range.upperBound])) }
+        if line.hyphen != nil, let last = runs.popLast() { runs.append((last.range.lowerBound..<line.range.upperBound + 1, last.letters + [line.range.upperBound], last.isLeftward)) }
         self.runs = runs
     }
     var all: Range<Int> { line.range.lowerBound..<line.range.upperBound + (line.hyphen == nil ? 0 : 1) }
@@ -84,7 +99,7 @@ extension Text {
             public subscript(r: Range<Int>) -> RunSlice { RunSlice(run: self, indices: r) }
             public subscript<T: TextAttribute>(key: T.Type) -> T? { line.of.note(ObjectIdentifier(key), at: units.lowerBound) as? T }
             public var typographicBounds: TypographicBounds { self[0..<letters.count].typographicBounds }
-            public var layoutDirection: LayoutDirection { .leftToRight }
+            public var layoutDirection: LayoutDirection { line.of.runs[at].isLeftward ? .rightToLeft : .leftToRight }
             public var characterIndices: [CharacterIndex] { self[0..<letters.count].characterIndices }
         }
         /// Some letters of a run.

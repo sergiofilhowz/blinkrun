@@ -101,7 +101,7 @@ extension CTFont {
         while i < r.upperBound {
             let c = units[i]
             defer { i += 1 }
-            guard (0x60C..<0x6D6).contains(c), Arabic.join(c) != .through else { if !Arabic.isOne(c) { last = 0 }; continue }
+            guard (0x60C..<0x6D6).contains(c), !(0x660..<0x66E).contains(c), Arabic.join(c) != .through else { if !Arabic.isOne(c) { last = 0 }; continue }
             defer { last = c }
             let form = Arabic.form(units, i), many = 0x6D6 - 0x60C
             if c == 0x644, i + 1 < r.upperBound, Arabic.isAlef(units[i + 1]) { out[i] = formed(4 * many + (form >= 2 ? 1 : 0)); out[i + 1] = 0; i += 1; continue }

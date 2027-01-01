@@ -101,7 +101,7 @@ private struct GaugeBar: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(EnvironmentValues.system(.tertiarySystemFill))
-                if part > 0 { Rectangle().fill(whole).mask(alignment: .leading) { Capsule().offset(x: g.size.width * (part - 1)) }.clipShape(Capsule()) }
+                if part > 0 { Rectangle().fill(whole).mask(alignment: .leading) { Capsule().fill(.black).offset(x: g.size.width * (part - 1)) }.clipShape(Capsule()) }
             }
         }.frame(height: 16)
     }

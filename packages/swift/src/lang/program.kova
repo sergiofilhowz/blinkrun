@@ -428,6 +428,15 @@ pub struct Program {
     pub p: Parser,
     // What its modules in C have
     pub c: cc::World,
+    // The macros that packages bring, by their names; what those wrote that were asked, by
+    // `Wish.key`; and what is still to be asked before the program is whole
+    plugins: Map<u32, Plugin>,
+    pub expansions: Map<String, Expansion>,
+    pub unasked: List<Wish>,
+    // The attributes of macros that were looked at, and whether all was answered
+    answered: Map<u32, bool>,
+    // The protocols whose own ones are being looked at, one in the other
+    refining: List<u32>,
     pub types: Types,
     pub decls: List<Decl>,
     pub params: List<ParamInfo>,
@@ -658,6 +667,11 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
     var w = Program{
         p: Parser.new("", own atoms, own config),
         c: cc::World.new(),
+        plugins: Map<u32, Plugin>.new(),
+        expansions: Map<String, Expansion>.new(),
+        unasked: List<Wish>.new(),
+        answered: Map<u32, bool>.new(),
+        refining: List<u32>.new(),
         types: Types.new(),
         decls: List<Decl>.new(),
         params: List<ParamInfo>.new(),
@@ -883,6 +897,15 @@ pub fn (w: mut Program)->problem(node: u32, text: String) {
     let at: u32 = w.p.tree.at(node).at
     if w.problems.len() < 10000 {
         w.problems->push(Problem{ node: node, at: at, text: text.clone(), .. })
+    }
+}
+
+// The same where a declaration has its name
+fn (w: mut Program)->problem_at_name(decl: u32, text: String) {
+    let before: usize = w.problems.len()
+    w->problem(w.decl(decl).node, text)
+    if w.problems.len() > before {
+        w.problems[before].at = w.place_of_decl(decl)
     }
 }
 

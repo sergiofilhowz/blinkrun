@@ -95,7 +95,16 @@ fn (w: mut Program)->trace_part(decl: u32, place: u32) {
             if w.decl(decl).kind == Dk.Enum {
                 w.nominals[info].raw = above
             } else if w.goes_up_to(above, decl) {
-                w->problem(d.node, "`${w.name_of(w.decl(decl).name)}` inherits from itself")
+                // The one that is written first is meant.
+                var first: u32 = decl
+                var next: u32 = w.types.at(above).a
+                for next != decl {
+                    if next < first {
+                        first = next
+                    }
+                    next = w.types.at(w.nominal(next).superclass).a
+                }
+                w->problem_at_name(first, "'${w.name_of(w.decl(first).name)}' inherits from itself")
             } else {
                 w.nominals[info].superclass = above
             }

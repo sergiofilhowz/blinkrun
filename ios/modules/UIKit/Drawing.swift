@@ -55,9 +55,12 @@ extension NSAttributedString {
         m.append(NSAttributedString(string: "\u{2026}", attributes: looks))
         if back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
         m.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: m.length))
-        let dots = front < back ? t.ways?.dots(for: gone, of: all) : nil
-        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) } }
-        one.take(t.advances[all.lowerBound..<front] + [one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
+        // At the start they go as the first letter did that they stand for.
+        let dots = front < back ? t.ways.map { front == all.lowerBound ? $0.levels[front] : $0.dots(for: gone, of: all) } : nil
+        // What is left of a paragraph goes as all of it did, whichever way its first word goes now.
+        let start: UInt32? = t.ways.map { $0.level(ofParagraphAt: all.lowerBound) & 1 == 1 ? 2 : 1 }
+        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) }; if let start { way.start = start } }
+        one.take(t.advances[all.lowerBound..<front] + [front < back && TextLines.isChinese(whole[front]) ? t.advances[front] : one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
         return (m, one)
     }
     /// Some letters of a line, as they are: `p` is where the line starts on its baseline.
@@ -154,7 +157,8 @@ extension UIImage {
         case .none: return
         case .symbol(let name):
             // By itself one is black; one that wants to have several colours has that of buttons for what it is given.
-            let s = Symbol(name), i = Ink.color(ink ?? (s.wish == .hierarchical || s.wish == .multicolor ? UIColor.systemBlue.cgColor : .black)), said = more?.said
+            let s = Symbol(name), said = more?.said, many = s.wish == .hierarchical || s.wish == .multicolor || self.tint == nil && (said?.isMany == true || said?.way == nil && renderingMode == .alwaysOriginal)
+            let i = Ink.color(ink ?? (many ? UIColor.systemBlue.cgColor : .black))
             var dye = SymbolDye.one(i)
             if self.tint == nil {
                 switch said?.way {
@@ -177,6 +181,13 @@ extension UIImage {
             list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond)
             list.restore()
         }
+    }
+    /// The shape of a symbol alone, black whatever colours it was given, and without what is free around it.
+    @MainActor func bare(_ s: Symbol) -> CGImage? {
+        let f = s.free(symbolLook), list = DisplayList()
+        list.transform(CGAffineTransform(scaleX: scale, y: scale))
+        s.write(into: list, in: CGRect(x: -f.left, y: -f.top, width: size.width, height: size.height), look: symbolLook, .one(.color(.black)), value: more?.value.map { CGFloat($0) })
+        return list.image(width: max(1, Int(((size.width - f.left - f.right) * scale).rounded())), height: max(1, Int(((size.height - f.top - f.bottom) * scale).rounded())), scale: 1)
     }
     /// Its pixels the right way up, as many as it has or as a size asks for.
     @MainActor func pixels(_ size: CGSize? = nil, scale k: CGFloat? = nil, opaque: Bool = false) -> CGImage? {
@@ -250,6 +261,12 @@ extension UIScreen {
     /// All that is on the screen, as somebody who looks at the phone sees it.
     @_spi(Modules) public func picture() -> UIImage {
         UIImage(cgImage: list(scale: scale).image(width: Int(bounds.width * scale), height: Int(bounds.height * scale), scale: 1, opaque: true), scale: scale, orientation: .up)
+    }
+    /// As the phone itself has it: its px lie as the phone is held upright, and how the app stands on it is said beside them.
+    @_spi(Modules) public func shot() -> UIImage {
+        let p = picture(), (way, back): (UIImage.Orientation, Int) = switch Phone.way { case .landscapeRight: (.left, 6); case .landscapeLeft: (.right, 8); case .portraitUpsideDown: (.down, 3); default: (.up, 1) }
+        guard way != .up, let c = p.cgImage else { return p }
+        return UIImage(cgImage: c.redrawn(width: c.width, height: c.height, orientation: back), scale: p.scale, orientation: way)
     }
     /// The same as a list, with so many px to a point.
     @_spi(Modules) public func list(scale: CGFloat) -> DisplayList {
