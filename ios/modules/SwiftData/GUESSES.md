@@ -28,4 +28,4 @@ came of it. The questions are `ios-store-swiftdata` (its first 14 cases) and `io
 - A migration plan runs the stages from the version that the file is of; a file of no version of the plan is taken as it is [migrate]
 
 Not there, and said so by the compiler or at run time: `Predicate` as `Codable` and its `expression`, composite attributes as columns of
-their own, `DataStore`s of an app's own, iCloud (`cloudKitDatabase: .private` says in the log that all stays on the phone).
+their own, `DataStore`s of an app's own, a store file that Apple's SwiftData or Core Data made, iCloud (`cloudKitDatabase: .private` says in the log that all stays on the phone).
