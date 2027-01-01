@@ -1,0 +1,426 @@
+import std::mem
+
+// What is written to, given with `&` or changed by a `mutating` function has to be something that
+// can change. It is looked at once a body is known: what a name stands for says it.
+
+// What is done to a place: it gets a value, it is given with `&`, or something of it is called that
+// changes it.
+pub const PUT: u8 = 0
+
+pub const GIVEN: u8 = 1
+
+pub const CALLED: u8 = 2
+
+// From here on `self` can change, as in a setter; or it can't.
+const SELF_CHANGES: u8 = 3
+
+const SELF_STAYS: u8 = 4
+
+struct Spot {
+    node: u32,
+    how: u8,
+}
+
+// Keeps what has to be looked at, of a note that is written down.
+fn (w: mut Program)->keep_place(n: Note) {
+    match n.what {
+        Nt.Place => w.places->push(Spot{ node: n.node, how: n.how })
+        Nt.Pick, Nt.Operator => {
+            if n.a == 0 || n.how == HOW_CURRIED || n.how == HOW_LOCAL || n.how == HOW_OF_SELF {
+                return
+            }
+            let d: Decl = w.decl(n.a)
+            if (
+                n.how != HOW_ITEM
+                && (d.flags & (D_MUTATING | D_LAZY)) != 0
+                && (d.kind == Dk.Function || d.kind == Dk.Var || d.kind == Dk.Subscript)
+            ) {
+                w.places->push(Spot{ node: n.node, how: CALLED })
+            } else if d.kind == Dk.Function && w.is_operator(d.name) {
+                w->keep_operands(n.node, d)
+            }
+        }
+        _ => {}
+    }
+}
+
+// `infix operator <~` whose left side is `inout`, and isn't said to assign
+fn (w: mut Program)->keep_operands(node: u32, d: Decl) {
+    let n: Node = w.node(node)
+    var sides: [2]u32 = [n.b, 0]
+    if n.kind == Nk.Infix {
+        sides = [n.a, n.b]
+    } else if n.kind != Nk.Prefix && n.kind != Nk.Postfix {
+        return
+    }
+    for i in 0..<usize(d.count) {
+        if i < 2 && (w.params[usize(d.info) + i].flags & ARG_INOUT) != 0 {
+            w.places->push(Spot{ node: sides[i], how: GIVEN })
+        }
+    }
+}
+
+// Says of an accessor whether `self` can change in it.
+fn (w: mut Program)->say_self(accessor: Node) {
+    let mods: u32 = accessor.b
+    var how: u8 = SELF_STAYS
+    match accessor.a {
+        W_GET, W_X_READ, W_UNSAFE_ADDRESS, W_BORROW => {
+            if mods != 0 && (w.node(mods).a & MOD_MUTATING) != 0 {
+                how = SELF_CHANGES
+            }
+        }
+        _ => {
+            if mods == 0 || (w.node(mods).a & MOD_NONMUTATING) == 0 {
+                how = SELF_CHANGES
+            }
+        }
+    }
+    w.log->push(Note{ what: Nt.Place, how: how, node: 0, a: 0, b: 0, c: 0 })
+}
+
+// Looks at the places that the notes of a body told of.
+fn (w: mut Program)->check_places() {
+    if w.places.len() == 0 {
+        return
+    }
+    let all: List<Spot> = mem::replace(mut w.places, List<Spot>.new())
+    w.self_changes = false
+    var last: u32 = 0
+    for p in all {
+        if p.node == 0 {
+            w.self_changes = p.how == SELF_CHANGES
+            continue
+        }
+        var why = ""
+        if p.how == CALLED {
+            why = w->why_base_stays(p.node)
+        } else {
+            why = w->why_stays(p.node, p.how == PUT)
+        }
+        if why.len() > 0 && p.node != last {
+            w->problem(p.node, why)
+            last = p.node
+        }
+    }
+}
+
+// Why a place can't be changed, or nothing if it can. `first` is said of one that gets its value: a
+// `let` may wait for its first.
+fn (w: mut Program)->why_stays(node: u32, first: bool) String {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Discard => return ""
+        Nk.Paren, Nk.Force, Nk.Chain, Nk.Await, Nk.AddressOf => return w->why_stays(n.a, false)
+        Nk.Try, Nk.Marked => return w->why_stays(n.b, false)
+        Nk.Tuple => {
+            for i in 0..<w.p.tree.count(n.a) {
+                let why: String = w->why_stays(w.node(w.p.tree.item(n.a, i)).b, first)
+                if why.len() > 0 {
+                    return why
+                }
+            }
+            return ""
+        }
+        Nk.Name, Nk.Dollar, Nk.Member, Nk.Index => {}
+        _ => return "only a variable can change, and this is a value"
+    }
+    let main: Pick = w.picked_at(node)
+    if n.kind == Nk.Name && n.a == W_SUPER {
+        return ""
+    }
+    if main.how == HOW_ITEM {
+        return w->why_stays(n.a, false)
+    }
+    if main.decl == 0 {
+        if n.kind == Nk.Index {
+            return w->why_path_stays(n)
+        }
+        if main.how == HOW_SELF && n.a != 0 {
+            return w->why_stays(n.a, false)
+        }
+        return ""
+    }
+    let d: Decl = w.decl(main.decl)
+    let name: String = w.name_of(d.name).clone()
+    if d.kind != Dk.Var && d.kind != Dk.Subscript {
+        return "`${name}` is no variable"
+    }
+    if (d.flags & D_LOCAL) != 0 {
+        return w.why_local_stays(main.decl, first)
+    }
+    if (d.flags & D_LET) != 0 {
+        if first && w.waits_for_value(main.decl, n) {
+            return ""
+        }
+        return "`${name}` is a `let`"
+    }
+    if (d.flags & D_SETTABLE) == 0 {
+        if d.kind == Dk.Subscript {
+            return "this `subscript` can only be read"
+        }
+        return "`${name}` can only be read"
+    }
+    if !w.can_set(main.decl) {
+        return "`${name}` can't be set from here"
+    }
+    if (d.flags & D_WRAPPED) != 0 || (d.flags & D_SYNTHETIC) != 0 {
+        let under: u32 = w->wrapped_by(main.decl)
+        if under != 0 && first && w.decl(w.s.ctx).kind == Dk.Init && (d.flags & D_WRAPPED) != 0 {
+            return ""
+        }
+        if under != 0 {
+            let inner: Decl = w.decl(under)
+            if (inner.flags & D_SETTABLE) == 0 || (inner.flags & D_LET) != 0 {
+                return "`${name}` can only be read"
+            }
+            if !w->lies_in_base(under) {
+                return ""
+            }
+        }
+    }
+    if !w->lies_in_base(main.decl) {
+        return ""
+    }
+    return w->why_base_stays(node)
+}
+
+// The same of what a member is taken of
+fn (w: mut Program)->why_base_stays(node: u32) String {
+    var at: u32 = node
+    for w.node(at).kind == Nk.Specialized || w.node(at).kind == Nk.Labelled {
+        at = w.node(at).a
+    }
+    let main: Pick = w.picked_at(node)
+    if main.decl != 0 && main.how != HOW_ITEM && !w->lies_in_base(main.decl) {
+        return ""
+    }
+    let n: Node = w.node(at)
+    match n.kind {
+        Nk.Name => {
+            let self: u32 = w.self_at(node)
+            if self == 0 {
+                return ""
+            }
+            return w.why_self_stays(self)
+        }
+        Nk.Member, Nk.Index => {
+            if n.a == 0 || main.how == HOW_STATIC {
+                return ""
+            }
+            return w->why_stays(n.a, false)
+        }
+        _ => return ""
+    }
+}
+
+fn (w: Program).why_local_stays(decl: u32, first: bool) String {
+    let d: Decl = w.decl(decl)
+    if d.name == W_SELF {
+        return w.why_self_stays(decl)
+    }
+    let name: String = w.name_of(d.name).clone()
+    if (d.flags & (D_LET | D_SETTABLE)) == D_LET {
+        if first && (d.flags & D_LATER) != 0 {
+            return ""
+        }
+        if (d.flags & D_ARGUMENT) != 0 {
+            return "`${name}` is given to this function, and doesn't change in it"
+        }
+        return "`${name}` is a `let`"
+    }
+    if (d.flags & (D_COMPUTED | D_SETTABLE)) == D_COMPUTED {
+        return "`${name}` can only be read"
+    }
+    return ""
+}
+
+fn (w: Program).why_self_stays(self: u32) String {
+    let d: Decl = w.decl(self)
+    if (d.flags & D_SETTABLE) != 0 || w.self_changes {
+        return ""
+    }
+    if w.types.kind(d.type) == Kd.Nominal && w.decl(w.types.at(d.type).a).kind.is_class() {
+        return "`self` is an object, and stays the one that it is"
+    }
+    let whose: u32 = w.decl(d.parent).mods
+    if whose != 0 && (w.node(whose).a & MOD_CONSUMING) != 0 {
+        // `consuming func`: it is this one's own.
+        return ""
+    }
+    if d.parent != w.s.ctx {
+        // In a function that is inside of an accessor, which one isn't known.
+        let around: Dk = w.decl(d.parent).kind
+        if around == Dk.Var || around == Dk.Subscript {
+            return ""
+        }
+    }
+    return "`self` doesn't change here: that is for what is `mutating`"
+}
+
+// `a[keyPath: k]`: the path says it.
+fn (w: mut Program)->why_path_stays(n: Node) String {
+    let given: u32 = w.node(w.p.tree.item(n.b, 0)).b
+    if w.node(given).kind == Nk.KeyPath {
+        // Written here: what it goes by says what can be done with it.
+        match w.path_written(given) {
+            W_BIG_KEY_PATH => return "what this key path leads to can only be read"
+            W_BIG_WRITABLE_KEY_PATH => return w->why_stays(n.a, false)
+            _ => return ""
+        }
+    }
+    let path: u32 = w.facts[usize(given)].type
+    for name in [W_BIG_KEY_PATH, W_BIG_PARTIAL_KEY_PATH, W_BIG_ANY_KEY_PATH] {
+        if w.is_core(path, name) {
+            return "what this key path leads to can only be read"
+        }
+    }
+    if w.is_core(path, W_BIG_WRITABLE_KEY_PATH) {
+        return w->why_stays(n.a, false)
+    }
+    return ""
+}
+
+fn (w: Program).path_written(node: u32) u32 {
+    var out: u32 = W_BIG_WRITABLE_KEY_PATH
+    let list: u32 = w.node(node).b
+    for i in 0..<w.p.tree.count(list) {
+        let part: u32 = w.p.tree.item(list, i)
+        let main: Pick = w.picked_at(part)
+        if main.decl != 0 && main.how != HOW_ITEM {
+            out = w.path_step(main.decl, out)
+        }
+        if w.node(part).kind == Nk.PathChain {
+            out = W_BIG_KEY_PATH
+        }
+    }
+    return out
+}
+
+// ---- declarations ----
+
+// What the checker found a node to name; nothing of it if `decl` and `how` are 0.
+fn (w: Program).picked_at(node: u32) Pick {
+    var at: u32 = w.facts[usize(node)].pick
+    for at != 0 {
+        let p: Pick = w.picks[usize(at)]
+        match p.how {
+            HOW_CHAIN, HOW_RESULT, HOW_OF_SELF, HOW_LOCAL, HOW_BUILT, HOW_MATCH => {}
+            _ => return p
+        }
+        at = p.next
+    }
+    return Pick{ decl: 0, pack: 0, base: 0, next: 0, how: 0 }
+}
+
+// The `self` that a name is a member of, or 0
+fn (w: Program).self_at(node: u32) u32 {
+    var at: u32 = w.facts[usize(node)].pick
+    for at != 0 {
+        if w.picks[usize(at)].how == HOW_OF_SELF {
+            return w.picks[usize(at)].decl
+        }
+        at = w.picks[usize(at)].next
+    }
+    return 0
+}
+
+// Whether a member is a part of the value that it is taken of, so that this one changes with it: an
+// object stays the same whatever becomes of its variables.
+fn (w: mut Program)->lies_in_base(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    let holder: u32 = w.holder(decl)
+    if holder == 0 || (d.flags & (D_STATIC | D_NONMUTATING)) != 0 {
+        return false
+    }
+    let subject: u32 = w.subject(holder)
+    if w.decl(subject).kind.is_class() {
+        return false
+    }
+    if w.decl(subject).kind != Dk.Protocol {
+        return true
+    }
+    if w->implies(subject, w.core_type(W_BIG_ANY_OBJECT)) {
+        return false
+    }
+    // `extension P where Self: SomeClass`
+    let self: u32 = w.types->make(Kd.Param, subject, [])
+    return !w->is_object_for(self, w->generics_of(holder))
+}
+
+// Whether all that a parameter can be are objects.
+fn (w: mut Program)->is_object_for(param: u32, g: u32) bool {
+    if w->superclass(param, g) != 0 {
+        return true
+    }
+    return w->conformance(param, w.core_type(W_BIG_ANY_OBJECT), g) != 0
+}
+
+// The `wrappedValue` of the wrapper of a variable, or the `projectedValue` for its `$x`; or 0.
+fn (w: mut Program)->wrapped_by(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    let storage: u32 = d.info
+    var name: u32 = W_WRAPPED_VALUE
+    if (d.flags & D_WRAPPED) == 0 {
+        name = W_PROJECTED_VALUE
+        if storage == 0 || w.name_of(d.name)[0] != '$' {
+            return 0
+        }
+    }
+    if storage == 0 {
+        return 0
+    }
+    let type: u32 = w->type_of(storage)
+    if w.types.kind(type) != Kd.Nominal {
+        return 0
+    }
+    return w->member_named(w.types.at(type).a, name)
+}
+
+// Whether a `let` is one that an `init` is to give its value.
+fn (w: Program).waits_for_value(decl: u32, n: Node) bool {
+    let d: Decl = w.decl(decl)
+    if d.node == 0 || w.node(d.node).b != 0 {
+        return false
+    }
+    let holder: u32 = w.holder(decl)
+    if holder == 0 {
+        return true
+    }
+    let here: Decl = w.decl(w.s.ctx)
+    if (d.flags & D_STATIC) != 0 || here.kind != Dk.Init || here.parent == 0 {
+        return false
+    }
+    if w.subject(here.parent) != w.subject(holder) {
+        return false
+    }
+    return n.kind == Nk.Name || (n.kind == Nk.Member && n.a != 0 && w.is_named_self(n.a))
+}
+
+fn (w: Program).is_named_self(node: u32) bool {
+    return w.node(node).kind == Nk.Name && w.node(node).a == W_SELF
+}
+
+// Whether what is being looked at may set a variable: `private(set) var`
+fn (w: Program).can_set(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.mods == 0 {
+        return true
+    }
+    let file: u32 = w.decl(w.s.ctx).file
+    match w.node(d.mods).c / 16 {
+        ACCESS_PRIVATE => {
+            let holder: u32 = w.holder(decl)
+            return d.file == file && (holder == 0 || w.is_inside(w.s.ctx, w.subject(holder)))
+        }
+        ACCESS_FILE => return d.file == file
+        ACCESS_INTERNAL => {
+            let module: u32 = w.files[usize(d.file)].module
+            return (
+                w.files[usize(file)].module == module
+                || w.files[usize(file)].opened.contains(module)
+            )
+        }
+        _ => return true
+    }
+}

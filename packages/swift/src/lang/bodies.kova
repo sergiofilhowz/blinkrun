@@ -1404,6 +1404,9 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
         }
         if n.c != 0 {
             flags |= D_LET
+            if b.b == 0 {
+                flags |= D_LATER
+            }
         } else {
             flags |= D_SETTABLE
         }
@@ -1622,7 +1625,13 @@ fn (w: mut Program)->pattern(node: u32, type: u32, scope: u32, names: bool, shar
     w->type_note(node, type)
     match n.kind {
         Nk.Discard => return scope
-        Nk.Binding => return w->pattern(n.a, type, scope, true, shared)
+        Nk.Binding => {
+            let before: bool = w.names_change
+            w.names_change = n.b != 0
+            let at: u32 = w->pattern(n.a, type, scope, true, shared)
+            w.names_change = before
+            return at
+        }
         Nk.Name => {
             if names {
                 if shared != 0 {
@@ -1632,7 +1641,11 @@ fn (w: mut Program)->pattern(node: u32, type: u32, scope: u32, names: bool, shar
                         return scope
                     }
                 }
-                return w->bind_name(node, n.a, type, scope, D_LET | D_SETTABLE)
+                var flags: u32 = D_LET
+                if w.names_change {
+                    flags |= D_SETTABLE
+                }
+                return w->bind_name(node, n.a, type, scope, flags)
             }
         }
         Nk.Paren => return w->pattern(n.a, type, scope, names, shared)
@@ -1928,12 +1941,14 @@ fn (w: mut Program)->end_body() {
     }
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     w->write(log)
+    w->check_places()
 }
 
 fn (w: mut Program)->write(notes: []Note) {
     for i in 0..<notes.len() {
         let n: Note = notes[i]
         let at: usize = usize(n.node)
+        w->keep_place(n)
         match n.what {
             Nt.Type => w.facts[at].type = n.a
             Nt.Pick, Nt.Operator => {
@@ -1968,7 +1983,7 @@ fn (w: mut Program)->write(notes: []Note) {
             }
             Nt.Forced => w.facts[at].flags |= FACT_FORCED
             Nt.Splat => w.facts[at].flags |= FACT_SPLAT
-            Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet, Nt.Tied => {}
+            Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet, Nt.Tied, Nt.Place => {}
         }
     }
 }
@@ -2041,6 +2056,8 @@ fn (w: mut Program)->entry_scope(decl: u32) u32 {
         var flags: u32 = D_ARGUMENT | D_LET
         if (p.flags & ARG_INOUT) != 0 {
             flags = D_ARGUMENT | D_SETTABLE
+        } else if (p.flags & ARG_CONSUMED) != 0 {
+            flags |= D_SETTABLE
         }
         if p.name == W_WILD {
             continue
@@ -2222,6 +2239,7 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         }
         let waits: bool = w.may_wait
         w.may_wait = (w.decl(decl).flags & D_ASYNC) != 0
+        w->say_self(a)
         w->check_body(inner, inside, result, builder)
         w.may_wait = waits
     }

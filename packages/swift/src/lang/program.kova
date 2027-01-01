@@ -75,6 +75,9 @@ pub const D_PACK: u32 = 262144
 
 pub const D_CONVENIENCE: u32 = 524288
 
+// Of a local `let`: its value comes after it.
+pub const D_LATER: u32 = 524288
+
 pub const D_REQUIRED: u32 = 1048576
 
 // A protocol asks for it
@@ -395,6 +398,11 @@ pub struct Program {
     applied_at: Set<u32>,
     // A type and a protocol that it conforms to by what is made of its parts
     derived: Set<u64>,
+    // What is written to in the body that is looked at, and whether `self` can change there
+    places: List<Spot>,
+    self_changes: bool,
+    // Whether the names of the pattern that is read are under `var`
+    names_change: bool,
     // The scope that a local function is in
     pub outside: Map<u32, u32>,
     // Where what a declaration does is done, as far as it was asked
@@ -502,6 +510,9 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         applied: List<Written>.new(),
         applied_at: Set<u32>.new(),
         derived: Set<u64>.new(),
+        places: List<Spot>.new(),
+        self_changes: false,
+        names_change: false,
         outside: Map<u32, u32>.new(),
         homes: Map<u32, Home>.new(),
         actors: Set<u32>.new(),

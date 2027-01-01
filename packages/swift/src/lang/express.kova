@@ -248,6 +248,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 return T_ERROR
             }
             let to: u32 = w->visit_place(n.a)
+            w->note(Nt.Place, n.a, 0, 0, 0, PUT)
             let from: u32 = w->visit(n.b)
             w->convert(from, to, n.b)
             return T_VOID
@@ -298,6 +299,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         }
         Nk.AddressOf => {
             let of: u32 = w->visit_place(n.a)
+            w->note(Nt.Place, n.a, 0, 0, 0, GIVEN)
             return w.types->make(Kd.Inout, of, [])
         }
         Nk.KeyPath => return w->key_path(node, n)
