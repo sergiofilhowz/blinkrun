@@ -108,6 +108,8 @@ class Phone:
         return ("ui", self.udid, "appearance", "light"), ("ui", self.udid, "content_size", "large"), self.bar()
 
     def open(self):
+        while os.path.exists(os.path.join(BUILD, "cloning")) and passed() < 400:  # it has to be shut while the second one is made from it
+            time.sleep(2)
         simctl("bootstatus", self.udid, "-b", limit=400)
         if simctl("getenv", self.udid, "HOME")[0]:  # it was just about to close
             simctl("bootstatus", self.udid, "-b", limit=400)
