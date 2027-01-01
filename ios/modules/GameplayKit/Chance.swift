@@ -2,7 +2,7 @@
 @_exported import simd
 
 // Chance, where a seed gives the same numbers each time, and the same as on a phone: the twister is that of 64 bits, of which each number
-// has the upper half, and the congruence that of `drand48`. RC4's stream wasn't compared yet.
+// has the upper half, and the congruence that of `drand48`. RC4's stream is as on a phone but for one seed, whose 16th number isn't; why isn't known yet.
 
 @objc public protocol GKRandom { func nextInt() -> Int; func nextInt(upperBound: Int) -> Int; func nextUniform() -> Float; func nextBool() -> Bool }
 
@@ -49,7 +49,12 @@ open class GKARC4RandomSource: GKRandomSource, @unchecked Sendable {
     }
     private func byte() -> UInt8 { i = i &+ 1; j = j &+ s[Int(i)]; s.swapAt(Int(i), Int(j)); return s[Int(s[Int(i)] &+ s[Int(j)])] }
     override func bits() -> UInt32 { var r: UInt32 = 0; for _ in 0..<4 { r = r << 8 | UInt32(byte()) }; return r }
-    open func dropValues(_ n: Int) { for _ in 0..<n { _ = bits() } }
+    // It takes no more bytes than it needs: none to choose from one, one for yes or no, three for a part of one.
+    open override func nextInt(upperBound n: Int) -> Int { n < 2 ? 0 : super.nextInt(upperBound: n) }
+    open override func nextUniform() -> Float { var r: UInt32 = 0; for _ in 0..<3 { r = r << 8 | UInt32(byte()) }; return Float(r) * (1 / Float(0xFFFFFF)) }
+    open override func nextBool() -> Bool { byte() & 1 == 1 }
+    /// A value is a byte here.
+    open func dropValues(_ n: Int) { for _ in 0..<n { _ = byte() } }
 }
 open class GKLinearCongruentialRandomSource: GKRandomSource, @unchecked Sendable {
     open var seed: UInt64

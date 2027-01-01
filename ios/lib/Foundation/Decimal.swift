@@ -101,7 +101,7 @@
     public var sign: FloatingPointSign { minus ? .minus : .plus }
     public var exponent: Int { Int(power) }
     public var significand: Decimal { Decimal(mantissa, 0, false) }
-    public var magnitude: Decimal { Decimal(mantissa, Int(power), false) }
+    public var magnitude: Decimal { nan ? self : Decimal(mantissa, Int(power), false) }
     /// What the last of the digits that fit is worth.
     public var ulp: Decimal {
         if nan || mantissa == 0 { return nan ? .nan : .leastNonzeroMagnitude }
@@ -295,4 +295,25 @@ open class NSDecimalNumberHandler: NSObject, NSDecimalNumberBehaviors, @unchecke
     open class var `default`: NSDecimalNumberHandler { NSDecimalNumberHandler(roundingMode: .plain, scale: .max, raiseOnExactness: false, raiseOnOverflow: true, raiseOnUnderflow: true, raiseOnDivideByZero: true) }
     open func roundingMode() -> Decimal.RoundingMode { mode }
     open func scale() -> Int16 { places }
+}
+
+// What the number is made of, as C has it
+extension Decimal {
+    public typealias _Parts = (UInt16, UInt16, UInt16, UInt16, UInt16, UInt16, UInt16, UInt16)
+    public var _mantissa: _Parts {
+        get { let m = mantissa; func p(_ i: Int) -> UInt16 { UInt16(truncatingIfNeeded: m >> (i * 16)) }; return (p(0), p(1), p(2), p(3), p(4), p(5), p(6), p(7)) }
+        set { mantissa = Self.whole(newValue) }
+    }
+    public var _exponent: Int32 { get { power } set { power = newValue } }
+    /// How many of the parts are more than nothing. Not a number is one of none with a minus.
+    public var _length: UInt32 { UInt32((128 - mantissa.leadingZeroBitCount + 15) / 16) }
+    public var _isNegative: UInt32 { get { minus || isNaN ? 1 : 0 } set { minus = newValue != 0 && mantissa != 0 } }
+    public var _isCompact: UInt32 { mantissa == 0 || mantissa % 10 != 0 ? 1 : 0 }
+    public init(_exponent: Int32, _length: UInt32, _isNegative: UInt32, _isCompact: UInt32, _reserved: UInt32, _mantissa: _Parts) {
+        if _length == 0 && _isNegative != 0 { self = .nan; return }
+        let whole = Self.whole(_mantissa)
+        self.init(_length >= 8 ? whole : whole & ((UInt128(1) << (Int(_length) * 16)) - 1), Int(_exponent), _isNegative != 0)
+    }
+    private static func whole(_ p: _Parts) -> UInt128 { [p.0, p.1, p.2, p.3, p.4, p.5, p.6, p.7].reversed().reduce(0) { $0 << 16 | UInt128($1) } }
+    public var floatingPointClass: FloatingPointClassification { isNaN ? .quietNaN : mantissa == 0 ? .positiveZero : minus ? .negativeNormal : .positiveNormal }
 }

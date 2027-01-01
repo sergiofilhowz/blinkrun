@@ -1,0 +1,10 @@
+counted Counted
+text String
+animal Animal
+one Error
+maybe Array<Optional<String>>
+== Array<String>
+values Dictionary<String, String>
+== Dictionary<String, String>
+begins Array<Int>
+exit 0

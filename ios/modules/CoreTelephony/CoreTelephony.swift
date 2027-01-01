@@ -11,14 +11,15 @@ open class CTTelephonyNetworkInfo: NSObject, @unchecked Sendable {
     open weak var delegate: (any CTTelephonyNetworkInfoDelegate)?
     open var subscriberCellularProvider: CTCarrier? { nil }
     open var subscriberCellularProviderDidUpdateNotifier: ((CTCarrier) -> Void)?
-    open var serviceSubscriberCellularProviders: [String: CTCarrier]? { nil }
+    open var serviceSubscriberCellularProviders: [String: CTCarrier]? { [:] }
     open var serviceSubscriberCellularProvidersDidUpdateNotifier: ((String) -> Void)?
     open var currentRadioAccessTechnology: String? { nil }
-    open var serviceCurrentRadioAccessTechnology: [String: String]? { nil }
+    open var serviceCurrentRadioAccessTechnology: [String: String]? { [:] }
     open var dataServiceIdentifier: String? { nil }
 }
 @_foreign("CTCellularDataRestrictedState") public enum CTCellularDataRestrictedState: UInt, Sendable { case restrictedStateUnknown, restricted, notRestricted }
-open class CTCellularData: NSObject, @unchecked Sendable { public override init() {}; open var cellularDataRestrictionDidUpdateNotifier: ((CTCellularDataRestrictedState) -> Void)? { didSet { nonisolated(unsafe) let f = cellularDataRestrictionDidUpdateNotifier; DispatchQueue.global().async { f?(.notRestricted) } } }; open var restrictedState: CTCellularDataRestrictedState { .notRestricted } }
+/// It never comes to know.
+open class CTCellularData: NSObject, @unchecked Sendable { public override init() {}; open var cellularDataRestrictionDidUpdateNotifier: ((CTCellularDataRestrictedState) -> Void)?; open var restrictedState: CTCellularDataRestrictedState { .restrictedStateUnknown } }
 open class CTSubscriber: NSObject, @unchecked Sendable { open var identifier: String { "" }; open var carrierToken: Data? { nil }; open var isSIMInserted: Bool { false } }
 open class CTSubscriberInfo: NSObject, @unchecked Sendable { open class func subscribers() -> [CTSubscriber] { [] } }
 @_foreign("CTCellularPlanProvisioningAddPlanResult") public enum CTCellularPlanProvisioningAddPlanResult: Int, Sendable { case unknown, fail, success, cancel }

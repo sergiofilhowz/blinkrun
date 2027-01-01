@@ -11,6 +11,12 @@ extension _Pointer {
     init?(_ other: OpaquePointer?) { guard let one = other else { return nil }; self.init(_address: one._address) }
     static func == (a: Self, b: Self) -> Bool { return a._address == b._address }
     static func < (a: Self, b: Self) -> Bool { return UInt(bitPattern: a._address) < UInt(bitPattern: b._address) }
+    @_disfavoredOverload static func == <Other: _Pointer>(a: Self, b: Other) -> Bool { return a._address == b._address }
+    @_disfavoredOverload static func != <Other: _Pointer>(a: Self, b: Other) -> Bool { return a._address != b._address }
+    @_disfavoredOverload static func < <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) < UInt(bitPattern: b._address) }
+    @_disfavoredOverload static func <= <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) <= UInt(bitPattern: b._address) }
+    @_disfavoredOverload static func > <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) > UInt(bitPattern: b._address) }
+    @_disfavoredOverload static func >= <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) >= UInt(bitPattern: b._address) }
     func hash(into hasher: inout Hasher) { hasher.combine(_address) }
     var debugDescription: String { return "0x" + _paddedHex(UInt64(UInt(bitPattern: _address)), 16) }
     var hashValue: Int { return _rawHashValue(seed: 0) }
