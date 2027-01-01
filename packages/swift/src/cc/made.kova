@@ -49,7 +49,24 @@ struct Made {
     is: u32,
     // How many declarations stay when the function is made
     told: usize,
+    // Variables that each thread has for itself, and how many bytes they are
+    each: List<Each>,
+    each_bytes: u64,
 }
+
+// A variable of each thread: a stack is one. Where what it begins as is kept, and how far into the
+// room of a stack it is, which ends where the memory of the stack begins: that address is at
+// `AT_STACK` from `raw::here()` while the stack runs.
+pub struct Each {
+    decl: u32,
+    pub first: u64,
+    pub size: u64,
+    pub at: u64,
+}
+
+pub const EACH_ROOM: u64 = 64 << 10
+
+pub const AT_STACK: u64 = 168
 
 // Where a local is
 struct Home {
@@ -92,6 +109,8 @@ fn Made.new() Made {
         targets: List<u32>.new(),
         is: 0,
         told: 0,
+        each: List<Each>.new(),
+        each_bytes: 0,
     }
 }
 
@@ -198,6 +217,38 @@ pub const AT_STREAMS: u64 = 16640
 // Where C's `exit` is, from there, once C has something to do before a program in Swift ends: see
 // `__ends_with_c`.
 pub const AT_END: u64 = 16928
+
+// How far from `AT_STACK` a variable of each thread is, or null if it is one of all. A program in C
+// alone has one thread.
+fn (w: mut World)->place_in_each(id: u32) ?i64 {
+    let d: u32 = w.meant(id)
+    if !w.in_swift || ((w.decls[usize(id)].flags | w.decls[usize(d)].flags) & D_THREAD) == 0 {
+        return null
+    }
+    for one in w.m.each {
+        if one.decl == d {
+            return i64(one.at) - i64(EACH_ROOM)
+        }
+    }
+    let first: u64 = w->address_of_global(d)
+    if first == 0 {
+        return 0
+    }
+    let type: u32 = w.decls[usize(d)].type
+    let at: u64 = align_up(w.m.each_bytes, math::max(u64(w.t.align(type)), 8))
+    let size: u64 = w.t.size(type)
+    if at + size > EACH_ROOM {
+        w->not_ready("more than ${EACH_ROOM} bytes of variables of each thread")
+        return 0
+    }
+    w.m.each_bytes = at + size
+    w.m.each->push(Each{ decl: d, first: first, size: size, at: at })
+    return i64(at) - i64(EACH_ROOM)
+}
+
+pub fn (w: World).each() []Each in w {
+    return w.m.each
+}
 
 fn (w: mut World)->address_of_global(id: u32) u64 {
     let d: usize = usize(w.meant(id))
@@ -306,7 +357,18 @@ pub fn (w: mut World)->make(number: u32, at: u64) ?String {
     w->reset_tree()
     w.given->clear()
     let statics: usize = w.inside.len()
-    let body: u32 = w->read_body(id)
+    var body: u32 = w->read_body(id)
+    if w.r.failure == null && w.asks_for_others() {
+        // A header's function may be the first to ask for a variable of a file that wasn't read.
+        w->open_sources()
+        if w.asks_for_others() {
+            w->open_more()
+        }
+        w.m.told = w.decls.len()
+        w->reset_tree()
+        w.given->clear()
+        body = w->read_body(id)
+    }
     if w.r.failure == null {
         w->lower_function(id, body)
     }
@@ -325,6 +387,19 @@ pub fn (w: mut World)->make(number: u32, at: u64) ?String {
         w.decls->keep_first(w.m.told)
     }
     return null
+}
+
+// Whether the function that was read names a variable that nobody has, and there is more to read.
+fn (w: World).asks_for_others() bool {
+    if w.sources.len() == 0 && !w.more {
+        return false
+    }
+    for one in w.nodes {
+        if one.op == Nk.Global && (w.decls[usize(w.meant(one.a))].flags & D_DEFINED) == 0 {
+            return true
+        }
+    }
+    return false
 }
 
 pub fn (w: World).code_made() []u8 in w {

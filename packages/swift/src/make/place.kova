@@ -1,3 +1,4 @@
+import swiftc::cc
 import swiftc::code
 import swiftc::lang
 import swiftc::raw
@@ -989,6 +990,14 @@ fn (m: mut Maker)->c_place(decl: u32, name: String) Val {
     let module: u32 = m.w.modules[usize(m.w.module_of(decl))].c
     var at: ?u64 = null
     if module != 0 {
+        let each: ?i64 = m.w.c->each_in(module - 1, name)
+        if each != null {
+            let from: u32 = m.c->number(i64.wrap(raw::here() + cc::AT_STACK))
+            let base: u32 = m.c->add_number(m.c->load(code::AS_64, from, 0), each)
+            var mine: Val = Val.memory(type, base, 0)
+            mine.shaky = true
+            return mine
+        }
         at = m.w.c->variable_in(module - 1, name)
     }
     if at == null {

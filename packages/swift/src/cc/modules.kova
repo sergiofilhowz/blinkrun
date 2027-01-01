@@ -286,6 +286,16 @@ pub fn (w: mut World)->variable_in(id: u32, name: String) ?u64 {
     return w->address_of_global(d)
 }
 
+// How far from `AT_STACK` a variable of each thread is, or null if it isn't one
+pub fn (w: mut World)->each_in(id: u32, name: String) ?i64 {
+    w->open_sources()
+    let d: u32 = w->named_in(id, name)
+    if w.decls[usize(d)].kind != Dk.Var {
+        return null
+    }
+    return w->place_in_each(d)
+}
+
 pub fn (w: World).module_count() usize {
     return w.modules.len()
 }

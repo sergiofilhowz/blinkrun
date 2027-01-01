@@ -75,12 +75,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 14. ~~A place behind `?` of something that is only read, when a pointer is on the way.~~ Done in 24332ca.
 
-15. Modules in C: a variable of each thread isn't ready (`cc/made.kova`, "not ready: the variable"). Each stack of ours is a thread, so each has to have its own. swift-nio keeps its event loop in two of them (`CNIOPosix`); `ios/lib/CNIOPosix` stands for that module meanwhile and can go when this works:
-
-   ```c
-   extern _Thread_local unsigned long mine;   /* and in the .c: _Thread_local unsigned long mine; */
-   static inline unsigned long get_mine(void) { return mine; }
-   ```
+15. ~~Modules in C: a variable of each thread isn't ready.~~ Done on ios-net (`programs/c-each`): each stack has its own, as each is a thread. swift-nio's `CNIOPosix` and `CNIODarwin` are its own C now.
 
 16. ~~Modules in C: `int_least8_t` and the others like it aren't known to the importer.~~ Done in 3c1a16f.
 
@@ -113,7 +108,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 25. ~~A member type of a concrete type as a value (`[Int].Element.self`) has no layout; as a generic argument (`MemoryLayout<[Int].Element>`) it is right.~~ Done in 24332ca.
 
-26. A variable of C that is called as its structure (`struct shared { int turn; }; extern struct shared shared;`) is only the type in Swift: `shared.turn` says "`shared.Type` has no member `turn`".
+26. ~~A variable of C that is called as its structure (`extern struct shared shared;`) is only the type in Swift.~~ Done on ios-net (`programs/c-each`).
 
 27. ~~A property of a class with `get` and `_modify` can't be set or changed where Foundation is imported: "`value` has no place in `Box`". Without Foundation (or with only Darwin or Dispatch), and in a structure, it is right. swift-nio ends an event loop group that way, in any app that imports SwiftUI or Testing.~~ Done in bcfec0d.
 

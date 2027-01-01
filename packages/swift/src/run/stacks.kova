@@ -58,10 +58,12 @@ fn (r: mut Runner)->new_stack(bytes: u64, said: u64, at: u64, held: u64) u32 {
         }
     }
     if id == 0 {
-        let room: u64 = raw::pages(bytes, false)
-        if room == 0 {
+        // What C has for each thread is before it.
+        let all: u64 = raw::pages(cc::EACH_ROOM + bytes, false)
+        if all == 0 {
             panic("there is no memory for another task")
         }
+        let room: u64 = all + cc::EACH_ROOM
         raw::guard(room, GUARD)
         r.stacks->push(
             Stack{
@@ -94,7 +96,21 @@ fn (r: mut Runner)->new_stack(bytes: u64, said: u64, at: u64, held: u64) u32 {
     r.stacks[i].ended = false
     r.serials += 1
     r.stacks[i].serial = r.serials
+    for one in r.m.w.c.each() {
+        raw::move_bytes(r.stacks[i].at - cc::EACH_ROOM + one.at, one.first, one.size)
+    }
     return id
+}
+
+// Variables of each thread that C has asked for since get their first value in all stacks.
+fn (r: mut Runner)->spread_each() {
+    for r.each_known < r.m.w.c.each().len() {
+        let one: cc::Each = r.m.w.c.each()[r.each_known]
+        for s in r.stacks {
+            raw::move_bytes(s.at - cc::EACH_ROOM + one.at, one.first, one.size)
+        }
+        r.each_known += 1
+    }
 }
 
 fn (r: mut Runner)->go_to(id: u32) {

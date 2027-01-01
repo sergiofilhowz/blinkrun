@@ -1,5 +1,6 @@
 import std::math
 import swiftc::code
+import swiftc::raw
 
 // Where things are while a function runs, and how they are read and written.
 
@@ -39,6 +40,13 @@ fn (w: mut World)->place(n: u32) Spot {
     match one.op {
         Nk.Local => return w->local_spot(one.a, one.type)
         Nk.Global => {
+            let each: ?i64 = w->place_in_each(one.a)
+            if each != null {
+                let from: u32 = w.m.c->number(i64.wrap(raw::here() + AT_STACK))
+                s.base = w.m.c->load(code::AS_64, from, 0)
+                s.at = each
+                return s
+            }
             s.at = i64.wrap(w->address_of_global(one.a))
             return s
         }

@@ -122,6 +122,8 @@ pub struct Runner {
     turn_ticks: u32,
     c_doors: u64,
     c_hung: u32,
+    // How many variables of each thread all stacks have
+    each_known: usize,
     unpackers: List<Unpacker>,
     secures: List<?tls::Engine>,
 }
@@ -220,6 +222,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         turn_ticks: 0,
         c_doors: 0,
         c_hung: 0,
+        each_known: 0,
         unpackers: List<Unpacker>.new(),
         secures: List<?tls::Engine>.new(),
     }
@@ -573,6 +576,7 @@ fn (r: mut Runner)->make_c(number: u32, io: std::Io) u64!std::IoError {
     }
     raw::put(at, r.m.w.c.code_made())
     r->hang_doors()
+    r->spread_each()
     let door: u64 = r.c_doors + 16 * u64(number)
     raw::set8(door, 0xE9)
     raw::set32(door + 1, u32.wrap(at -% (door + 5)))
@@ -731,6 +735,7 @@ fn (r: mut Runner)->answer(host: mut Host, io: std::Io) !std::IoError {
             }
             let wrong: ?String = r.m.w.c->set_waiting()
             r->hang_doors()
+            r->spread_each()
             if wrong != null {
                 try r->fail(wrong, r.node_of_caller(), io)
                 r.code = 86
