@@ -179,7 +179,7 @@ extension WKUIDelegate {
     public func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo) async -> [URL]? { Choice.goesOn(); return nil }
     public func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) { completionHandler(nil) }
 }
-@MainActor @preconcurrency public final class WKBackForwardListItem: NSObject { let id: UInt32; public let url: URL, initialURL: URL; public internal(set) var title: String?; init(_ i: UInt32, _ u: URL) { (id, url, initialURL) = (i, u, u) } }
+@MainActor @preconcurrency public final class WKBackForwardListItem: NSObject { let id: UInt32; var picture: UIImage?; public let url: URL, initialURL: URL; public internal(set) var title: String?; init(_ i: UInt32, _ u: URL) { (id, url, initialURL) = (i, u, u) } }
 @MainActor @preconcurrency public final class WKBackForwardList: NSObject {
     private var all: [WKBackForwardListItem] = [], at = -1
     public var currentItem: WKBackForwardListItem? { item(at: 0) }
@@ -188,6 +188,8 @@ extension WKUIDelegate {
     public var backList: [WKBackForwardListItem] { at > 0 ? Array(all[..<at]) : [] }
     public var forwardList: [WKBackForwardListItem] { at + 1 < all.count ? Array(all[(at + 1)...]) : [] }
     public func item(at i: Int) -> WKBackForwardListItem? { all.indices.contains(at + i) ? all[at + i] : nil }
+    /// Pictures of pages that are far away by now are not kept.
+    func thins() { for (i, x) in all.enumerated() where abs(i - at) > 2 { x.picture = nil } }
     func way(to i: WKBackForwardListItem) -> Int? { all.firstIndex { $0 === i }.map { $0 - at } }
     /// What the page says of it. One that was there before stays the same object.
     func takes(_ r: inout Reader) {

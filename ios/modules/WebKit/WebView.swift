@@ -19,7 +19,9 @@ struct Stand {
     public let backForwardList = WKBackForwardList()
     open weak var navigationDelegate: (any WKNavigationDelegate)?
     open weak var uiDelegate: (any WKUIDelegate)?
-    open var allowsBackForwardNavigationGestures = false, allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false, obscuredContentInsets = UIEdgeInsets.zero
+    open var allowsBackForwardNavigationGestures = false { didSet { if allowsBackForwardNavigationGestures != oldValue { swipe?.ends(); swipe = allowsBackForwardNavigationGestures ? PageSwipe(self) : nil } } }
+    private var swipe: PageSwipe?
+    open var allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false, obscuredContentInsets = UIEdgeInsets.zero
     open var customUserAgent: String? { didSet { if customUserAgent != oldValue { behaves() } } }
     open var pageZoom: CGFloat = 1 { didSet { if pageZoom != 1 { unready("`pageZoom`") as Void } } }
     /// For a delegate that is no delegate: a page of SwiftUI's
@@ -227,7 +229,7 @@ struct Stand {
 
     func hears(_ kind: Says, _ r: inout Reader) {
         switch kind {
-        case .tiles: let c = content.takes(&r); if c != base { base = c; wears() }
+        case .tiles: let c = content.takes(&r); if c != base { base = c; wears() }; swipe?.isDrawn()
         case .size: takesSize(&r)
         case .scroll:
             let i = scroll.adjustedContentInset, k = scroll.zoomScale
@@ -259,6 +261,7 @@ struct Stand {
             turns { s in if s.step == .committed { s.step = .finished; s.progress = 1 } }
             navigationDelegate?.webView(self, didFinish: t)
         case .failed:
+            swipe?.leaves()
             let id = r.word(), url = r.text(), e = Trouble.of(r.text(), url)
             guard let t = trips.removeValue(forKey: id) else {
                 // What is there was stopped before it was whole.
@@ -279,7 +282,11 @@ struct Stand {
         case .dialog: asks(&r)
         case .popup: opensAnother(&r)
         case .focus: content.focuses(&r)
-        case .history: backForwardList.takes(&r)
+        case .history:
+            let was = backForwardList.currentItem
+            backForwardList.takes(&r)
+            // The page that is left is still what is drawn.
+            if let swipe, backForwardList.currentItem !== was { was?.picture = swipe.picture(); backForwardList.thins(); swipe.came() }
         case .closed: uiDelegate?.webViewDidClose(self)
         case .chooses: Choice.begins(&r, in: self)
         case .missing: unready("a page's \(r.text())") as Void

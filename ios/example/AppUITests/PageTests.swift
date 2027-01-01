@@ -77,6 +77,21 @@ final class PageTests: XCTestCase {
         XCTAssertTrue(page.staticTexts["page true"].waitForExistence(timeout: 2))
     }
 
+    func testPagesArePulledInFromTheEdges() {
+        open("form", "Who are you?")
+        page.links["about it"].tap()
+        XCTAssertTrue(page.staticTexts["Another page"].waitForExistence(timeout: 2))
+        page.links["On"].tap()
+        XCTAssertTrue(page.staticTexts["The last page"].waitForExistence(timeout: 2))
+        func pulls(_ from: CGFloat, _ to: CGFloat) { app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5))) }
+        // Not far enough
+        pulls(0.005, 0.15)
+        XCTAssertTrue(page.staticTexts["The last page"].exists)
+        pulls(0.005, 0.9)
+        XCTAssertTrue(page.staticTexts["Another page"].waitForExistence(timeout: 2))
+        pulls(0.995, 0.1)
+        XCTAssertTrue(page.staticTexts["The last page"].waitForExistence(timeout: 2))
+    }
     func testThePhoneShowsWhatThereIsToChoose() {
         open("choices", "Choices")
         page.buttons["Fruit"].tap()

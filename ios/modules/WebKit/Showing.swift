@@ -71,6 +71,8 @@ final class PageFingers: UIGestureRecognizer {
     /// The finger that stops a page on its way means nothing in it.
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { leave(touches, isQuiet ? 3 : 2) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { leave(touches, 3) }
+    /// Something of the app's has them from here on.
+    func drops() { if !all.isEmpty { tells(3); all = [] } }
     private func leave(_ touches: Set<UITouch>, _ kind: UInt8) {
         guard !all.isEmpty else { return }
         tells(kind)

@@ -42,7 +42,8 @@ struct PageView: UIViewRepresentable {
     final class Pages: NSObject, WKURLSchemeHandler {
         func webView(_ web: WKWebView, start task: any WKURLSchemeTask) {
             task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
-            task.didReceive(Data("<title>Other</title><p>Another page</p>".utf8))
+            let isLast = task.request.url!.path == "/last"
+            task.didReceive(Data((isLast ? "<title>Last</title><p>The last page</p>" : "<title>Other</title><p>Another page</p><p><a href=last>On</a></p>").utf8))
             task.didFinish()
         }
         func webView(_ web: WKWebView, stop task: any WKURLSchemeTask) {}
@@ -52,6 +53,7 @@ struct PageView: UIViewRepresentable {
         let c = WKWebViewConfiguration()
         c.setURLSchemeHandler(context.coordinator, forURLScheme: "pages")
         let web = WKWebView(frame: .zero, configuration: c)
+        web.allowsBackForwardNavigationGestures = true
         web.loadHTMLString(["parts": Self.parts, "choices": Self.choices][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: nil)
         return web
     }
