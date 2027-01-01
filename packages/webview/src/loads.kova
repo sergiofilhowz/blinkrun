@@ -18,6 +18,12 @@ struct Store {
     session: fetch::Session,
     shared: web::Shared,
     next_tab: u32,
+    // The jar's number when somebody looked last, and whether something else has changed since.
+    revision: u64,
+    has_moved: bool,
+    // The app keeps it for the next time, and when it is told of it: see stores.kova.
+    is_kept: bool,
+    keep_at: f64,
 }
 
 const CACHE_BYTES: usize = 32 << 20
@@ -29,6 +35,10 @@ fn Store.new(agent: String) Store {
         session: fetch::Session.new(own who, CACHE_BYTES),
         shared: web::Shared.new(),
         next_tab: 1,
+        revision: 1,
+        has_moved: false,
+        is_kept: false,
+        keep_at: f64.INF,
     }
 }
 

@@ -105,6 +105,7 @@ pub fn (d: Door).bell() i32 {
 }
 
 pub fn (d: Door).tell(message: []u8, cpu: std::Cpu) {
+    sends(d.pages)
     if d.tells.send(Heard.App{ bytes: List<u8>.from(message) }, cpu).error != null {}
 }
 
@@ -138,6 +139,7 @@ pub fn (d: Door).answer(bytes: []u8) {
 // The end of the app. Waits a moment for the thread, whose files and connections close; one that
 // stands in a script for longer ends with the process.
 pub fn (d: Door).close(cpu: std::Cpu) {
+    sends(d.pages)
     if d.tells.send(Heard.End, cpu).error != null {}
     d.end_pages()
 }
@@ -175,6 +177,23 @@ fn ask(pages: u64, note: Note) List<u8> {
     var answer = List<u8>.filled(c::kv_pages_answered(pages), 0)
     c::kv_pages_take_answer(pages, mut answer, answer.len())
     return answer
+}
+
+// Something goes to the pages.
+#c(never_blocks)
+fn sends(pages: u64) {
+    c::kv_pages_sends(pages)
+}
+
+#c(never_blocks)
+fn took(pages: u64) {
+    c::kv_pages_took(pages)
+}
+
+// Whether something that was said to them hasn't been taken.
+#c(never_blocks)
+fn awaits(pages: u64) bool {
+    return c::kv_pages_awaits(pages)
 }
 
 // Whose turn it is among the pages.

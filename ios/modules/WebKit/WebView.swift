@@ -65,6 +65,7 @@ struct Stand {
         isOpen = true
         Pages.views[id] = Pages.Held(view: self)
         let c = configuration, size = room, screen = UIScreen.main.bounds.size
+        c.websiteDataStore.opens(agent)
         var n = Note(.opens, id)
         n.word(c.websiteDataStore.id)
         for x in [size.width, size.height, screen.width, screen.height, pixels] { n.real(x) }
@@ -146,7 +147,7 @@ struct Stand {
     private var scale: CGFloat = 1
     private func takesSize(_ r: inout Reader) {
         let size = CGSize(width: r.real(), height: r.real()), scale = r.real(), least = r.real(), most = r.real(), was = scroll.zoomScale
-        let stays = was != self.scale
+        let stays = was != self.scale, i = scroll.adjustedContentInset, corner = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
         self.scale = scale
         let k = stays ? max(least, min(was, most)) : scale
         content.transform = .identity
@@ -157,6 +158,8 @@ struct Stand {
         content.transform = CGAffineTransform(scaleX: k, y: k)
         content.center = .zero
         scroll.contentSize = CGSize(width: size.width * k, height: size.height * k)
+        // At another scale of its own the page shows the same corner as before, not the same middle.
+        if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - room.width)) - i.left, y: max(0, min(corner.y * k, scroll.contentSize.height - room.height)) - i.top) }
         looksElsewhere()
     }
 
@@ -250,8 +253,7 @@ struct Stand {
         case .history: backForwardList.takes(&r)
         case .closed: uiDelegate?.webViewDidClose(self)
         case .missing: unready("a page's \(r.text())") as Void
-        case .cookiesMoved: configuration.websiteDataStore.httpCookieStore.moved()
-        case .answer, .task, .taskEnds: break
+        case .answer, .task, .taskEnds, .cookiesMoved, .kept: break
         }
     }
 
@@ -417,15 +419,34 @@ struct Stand {
         h.userContentController(c, didReceive: m) { owed.say(($0, $1)) }
     }
 
+    // MARK: Pictures and words
+
+    /// What is seen of the view, or a part of it, as wide as it is asked for
+    open func takeSnapshot(with c: WKSnapshotConfiguration?, completionHandler done: @escaping @MainActor (UIImage?, (any Error)?) -> Void) {
+        let part = c.map { $0.rect.isNull ? bounds : $0.rect } ?? bounds, width = c?.snapshotWidth.map { CGFloat($0.doubleValue) } ?? part.width, k = scroll.zoomScale
+        guard part.width > 0, part.height > 0, width > 0 else { return DispatchQueue.main.async { MainActor.assumeIsolated { done(nil, WKError(.unknown, "An unknown error occurred")) } } }
+        opens()
+        measures()
+        let dots = pixels, zoom = k * width / part.width * dots
+        let n = Pages.later { r in
+            let image = CGImage(painted: r.word(), width: Int(r.word()), height: Int(r.word()))
+            done(UIImage(cgImage: image, scale: dots, orientation: .up), nil)
+        }
+        let at = CGPoint(x: (part.minX + scroll.bounds.minX) / k, y: (part.minY + scroll.bounds.minY) / k)
+        tells(.snaps) { o in o.word(n); o.real(at.x); o.real(at.y); o.real(part.width / k); o.real(part.height / k); o.real(zoom) }
+    }
+    open func takeSnapshot(configuration c: WKSnapshotConfiguration?) async throws -> UIImage { try await withCheckedThrowingContinuation { k in takeSnapshot(with: c) { i, e in if let i { k.resume(returning: i) } else { k.resume(throwing: e!) } } } }
+    open func find(_ s: String, configuration c: WKFindConfiguration = .init(), completionHandler done: @escaping @MainActor (WKFindResult) -> Void) {
+        let n = Pages.later { r in done(WKFindResult(r.flag())) }
+        tells(.finds) { o in o.word(n); o.text(s); o.flag(c.backwards); o.flag(c.caseSensitive); o.flag(c.wraps) }
+    }
+    open func find(_ s: String, configuration c: WKFindConfiguration = .init()) async throws -> WKFindResult { await withCheckedContinuation { k in find(s, configuration: c) { k.resume(returning: $0) } } }
+
     // MARK: What isn't there yet
 
     open var interactionState: Any? { get { unready("what a page was at") } set { unready("what a page was at") as Void } }
-    open func takeSnapshot(configuration: WKSnapshotConfiguration?) async throws -> UIImage { unready("a picture of a web page") }
-    open func takeSnapshot(with: WKSnapshotConfiguration?, completionHandler: @escaping @MainActor (UIImage?, (any Error)?) -> Void) { unready("a picture of a web page") as Void }
     open func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data { unready("the PDF of a web page") }
     open func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor (Result<Data, any Error>) -> Void) { unready("the PDF of a web page") as Void }
-    open func find(_ s: String, configuration: WKFindConfiguration = .init()) async throws -> WKFindResult { unready("finding words in a web page") }
-    open func find(_ s: String, configuration: WKFindConfiguration = .init(), completionHandler: @escaping @MainActor (WKFindResult) -> Void) { unready("finding words in a web page") as Void }
     open func closeAllMediaPresentations(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
     open func setAllMediaPlaybackSuspended(_ on: Bool, completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
     open func pauseAllMediaPlayback(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }

@@ -87,4 +87,57 @@ import WebKit
         #expect(e.heard == ["may app://here/three -1", "starts app://here/three true", "fails Mine 7", "may app://here/two -1"])
         #expect(e.web.url?.absoluteString == "app://here/one" && !e.web.isLoading)
     }
+
+    @Test func framesOfAPage() async throws {
+        let e = Ears()
+        e.pages = ["/outer": "<title>Outer</title><iframe name=inner src='app://other/inner'></iframe><iframe srcdoc='<p>hi'></iframe><iframe></iframe><a target=inner href='app://other/second'>in</a>",
+                   "/inner": "<script>webkit.messageHandlers.told.postMessage('from ' + location.href)</script>", "/second": "second"]
+        await e.open("app://here/outer")
+        #expect(e.heard.filter { $0.hasPrefix("may") || $0.hasPrefix("told") } == ["may app://here/outer -1", "may app://other/inner -1", "told from app://other/inner"])
+        #expect(e.heard.last == "finishes Outer false")
+        e.heard = []
+        #expect(try await e.web.evaluateJavaScript("document.links[0].click(); frames.length") as? Int == 3)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(e.heard == ["may app://other/second 0"])
+    }
+
+    @Test func whatPagesLeaveBehind() async throws {
+        let e = Ears(), store = e.web.configuration.websiteDataStore
+        let given = HTTPCookie(properties: [.name: "given", .value: "1", .domain: "www.example.com", .path: "/"])!
+        // Before there is a page, and with one.
+        await store.httpCookieStore.setCookie(given)
+        #expect(await store.httpCookieStore.allCookies().map(\.name) == ["given"])
+        await e.show("<script>document.cookie = 'mine=2; path=/; max-age=1000'; localStorage.a = 'b'; webkit.messageHandlers.told.postMessage(document.cookie)</script>", base: "https://www.example.com/")
+        #expect(e.heard.last { $0.hasPrefix("told") } == "told given=1; mine=2")
+        let all = await store.httpCookieStore.allCookies().sorted { $0.name < $1.name }
+        #expect(all.map(\.name) == ["given", "mine"] && all.map(\.isSessionOnly) == [true, false] && all[1].domain == "www.example.com")
+        let kinds = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await store.dataRecords(ofTypes: kinds)
+        #expect(records.map(\.displayName) == ["example.com"] && records.first?.dataTypes == [WKWebsiteDataTypeCookies, WKWebsiteDataTypeLocalStorage])
+        await store.httpCookieStore.deleteCookie(all[0])
+        #expect(try await e.web.evaluateJavaScript("document.cookie") as? String == "mine=2")
+        await store.removeData(ofTypes: kinds, modifiedSince: .distantPast)
+        #expect(await store.dataRecords(ofTypes: kinds).isEmpty)
+        #expect(try await e.web.evaluateJavaScript("document.cookie + localStorage.length") as? String == "0")
+    }
+
+    @Test func picturesAndWords() async throws {
+        let e = Ears()
+        await e.show("<meta name=viewport content='width=device-width'><body style='margin:0;background:#00f'><div style='background:#f00;height:100px'></div><p style='margin-top:2000px'>far away</p>")
+        let c = WKSnapshotConfiguration()
+        c.rect = CGRect(x: 0, y: 90, width: 20, height: 20)
+        let i = try await e.web.takeSnapshot(configuration: c)
+        #expect(i.size == CGSize(width: 20, height: 20))
+        func colour(_ x: Int, _ y: Int) -> [UInt8] {
+            var dot: [UInt8] = [0, 0, 0, 0]
+            let d = CGContext(data: &dot, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            d.draw(i.cgImage!.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return dot
+        }
+        #expect(colour(2, 2) == [255, 0, 0, 255] && colour(2, i.cgImage!.height - 2) == [0, 0, 255, 255])
+        #expect(try await e.web.find("FAR away").matchFound)
+        #expect(try await e.web.evaluateJavaScript("getSelection() + ''") as? String == "far away")
+        #expect(e.web.scrollView.contentOffset.y > 1000)
+        #expect(!(try await e.web.find("nowhere").matchFound))
+    }
 }

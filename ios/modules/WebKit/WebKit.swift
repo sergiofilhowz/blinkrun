@@ -98,32 +98,6 @@ public let WKErrorDomain = "WKErrorDomain"
     public func contentRuleList(forIdentifier i: String!) async throws -> WKContentRuleList? { guard let l = lists[i] else { throw WKError(.contentRuleListStoreLookUpFailed) }; return l }
     public func removeContentRuleList(forIdentifier i: String!) async throws { lists[i] = nil }
 }
-@MainActor @preconcurrency public final class WKWebsiteDataStore: NSObject {
-    private static let one = WKWebsiteDataStore(true)
-    public class func `default`() -> WKWebsiteDataStore { one }
-    public class func nonPersistent() -> WKWebsiteDataStore { WKWebsiteDataStore(false) }
-    private init(_ p: Bool) { isPersistent = p }
-    let id = Pages.number()
-    public let isPersistent: Bool
-    public var proxyConfigurations: [ProxyConfiguration] = []
-    public let httpCookieStore = WKHTTPCookieStore()
-    public class func allWebsiteDataTypes() -> Set<String> { ["WKWebsiteDataTypeCookies", "WKWebsiteDataTypeDiskCache", "WKWebsiteDataTypeMemoryCache", "WKWebsiteDataTypeLocalStorage"] }
-    public func removeData(ofTypes: Set<String>, modifiedSince: Date) async {}
-    public func removeData(ofTypes: Set<String>, modifiedSince: Date, completionHandler done: @escaping @MainActor () -> Void) { DispatchQueue.main.async { MainActor.assumeIsolated { done() } } }
-}
-@MainActor @preconcurrency public protocol WKHTTPCookieStoreObserver: NSObjectProtocol { func cookiesDidChange(in s: WKHTTPCookieStore) }
-extension WKHTTPCookieStoreObserver { public func cookiesDidChange(in s: WKHTTPCookieStore) {} }
-@MainActor @preconcurrency public final class WKHTTPCookieStore: NSObject {
-    private var kept: [HTTPCookie] = [], watchers: [Watcher] = []
-    private struct Watcher { weak var who: (any WKHTTPCookieStoreObserver)? }
-    public func allCookies() async -> [HTTPCookie] { kept }
-    public func setCookie(_ c: HTTPCookie) async { kept.removeAll { $0.name == c.name && $0.domain == c.domain && $0.path == c.path }; kept.append(c); moved() }
-    public func deleteCookie(_ c: HTTPCookie) async { kept.removeAll { $0 == c }; moved() }
-    public func add(_ o: any WKHTTPCookieStoreObserver) { watchers.append(Watcher(who: o)) }
-    public func remove(_ o: any WKHTTPCookieStoreObserver) { watchers.removeAll { $0.who == nil || $0.who === o } }
-    func moved() { for w in watchers { w.who?.cookiesDidChange(in: self) } }
-}
-
 @MainActor @preconcurrency public final class WKNavigation: NSObject {
     /// The app's own number for what it has begun, 0 for what a page did
     var number: UInt32 = 0

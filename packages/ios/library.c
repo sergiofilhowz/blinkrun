@@ -2318,6 +2318,9 @@ static const uint8_t modules_WebKit_Pages_swift[] = {
 static const uint8_t modules_WebKit_Showing_swift[] = {
 #embed "../../ios/modules/WebKit/Showing.swift"
 };
+static const uint8_t modules_WebKit_Stores_swift[] = {
+#embed "../../ios/modules/WebKit/Stores.swift"
+};
 static const uint8_t modules_WebKit_WebKit_swift[] = {
 #embed "../../ios/modules/WebKit/WebKit.swift"
 };
@@ -3153,6 +3156,7 @@ static const struct {
     {"modules/VideoToolbox/VideoToolbox.swift", modules_VideoToolbox_VideoToolbox_swift, sizeof modules_VideoToolbox_VideoToolbox_swift},
     {"modules/WebKit/Pages.swift", modules_WebKit_Pages_swift, sizeof modules_WebKit_Pages_swift},
     {"modules/WebKit/Showing.swift", modules_WebKit_Showing_swift, sizeof modules_WebKit_Showing_swift},
+    {"modules/WebKit/Stores.swift", modules_WebKit_Stores_swift, sizeof modules_WebKit_Stores_swift},
     {"modules/WebKit/WebKit.swift", modules_WebKit_WebKit_swift, sizeof modules_WebKit_WebKit_swift},
     {"modules/WebKit/WebView.swift", modules_WebKit_WebView_swift, sizeof modules_WebKit_WebView_swift},
     {"modules/WebKit/Wire.swift", modules_WebKit_Wire_swift, sizeof modules_WebKit_Wire_swift},

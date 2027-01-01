@@ -1,0 +1,73 @@
+import jslib
+import net::headers
+import net::url
+import std::testing
+
+// A tab in an app, which is asked before anything is loaded and says yes, and has the pages itself.
+struct InApp {
+    template: Tab,
+    tab: Tab,
+    now: f64,
+    // What the app was asked.
+    asked: List<String>,
+}
+
+fn InApp.of(markup: String) InApp {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ in_app: true, .. })
+    let address: ?url::Url = url::Url.parse("http://a.test/", null)
+    if address == null {
+        panic("an address")
+    }
+    tab->show(address, "text/html", List<u8>.from(markup.bytes()), NavigationKind.Push)
+    let now: f64 = tab.page.clock.origin
+    return InApp{ template: own template, tab: own tab, now: now, asked: List<String>.new() }
+}
+
+// Lets the page run until it has nothing more to do, which it must come to.
+fn (s: mut InApp)->rest() {
+    for _ in 0..<60 {
+        s.tab->run_tasks(s.template, s.now)
+        for it in s.tab->take_io() {
+            match it {
+                IoRequest.Fetch => s->answer(it.request)
+                _ => {}
+            }
+        }
+        s.tab->render(s.now)
+        s.tab.page.events->clear()
+        if (s.tab.next_deadline() ?? f64.INF) > s.now + 1000.0 {
+            return
+        }
+        s.now += 16.0
+    }
+    panic("the page never rests")
+}
+
+fn (s: mut InApp)->answer(it: FetchRequest) {
+    if it.navigation {
+        s.asked->push(it.ask.url.href().clone())
+        if !s.tab->go_on(it.frame, it.id) || it.ask.url.scheme() != "http" {
+            return
+        }
+    }
+    var list = headers::Headers.new()
+    list->add("content-type", "text/html")
+    s.tab->finish(IoEvent.Head{ id: it.id, answer: local_answer(it.ask.url, own list) })
+    s.tab->finish(IoEvent.Body{ id: it.id, bytes: List<u8>.from("<p>in a frame".bytes()) })
+    s.tab->finish(IoEvent.End{ id: it.id })
+}
+
+test "frames of a page in an app" {
+    for frame in [
+        "src=/inner",
+        "src='data:text/html,hi'",
+        "srcdoc='<p>hi'",
+        "",
+        "src=about:blank",
+    ] {
+        var s = InApp.of("<iframe ${frame}></iframe>")
+        s->rest()
+        testing::expect(s.tab.page.document_state(s.tab.page.document).ready == "complete")
+    }
+}

@@ -11,6 +11,12 @@ import Native
     /// Every view, store, script and navigation has one of its own.
     static func number() -> UInt32 { numbers += 1; return numbers }
 
+    /// Stores that the pages have, by their numbers
+    static var stores: [UInt32: WKWebsiteDataStore] = [:]
+    /// Who waits for an answer that comes when it comes
+    private static var later: [UInt32: (inout Reader) -> Void] = [:]
+    static func later(_ take: @escaping (inout Reader) -> Void) -> UInt32 { let n = number(); later[n] = take; return n }
+
     static func tell(_ n: Note) {
         guard let (good, bell) = _native_host(40, n.bytes) else { unready("web pages outside of `blinkrun ios`") }
         guard good, ears == nil, !isGone else { return }
@@ -43,6 +49,9 @@ import Native
         switch Says(rawValue: kind) {
         case .task: Tasks.begin(&r, view)
         case .taskEnds: Tasks.end(&r)
+        case .answer: later.removeValue(forKey: r.word())?(&r)
+        case .cookiesMoved: stores[r.word()]?.httpCookieStore.moved()
+        case .kept: stores[r.word()]?.keeps(&r)
         case let kind?: if let view { view.hears(kind, &r) } else if kind == .dialog { answer([]) }
         case nil: fatalError("what a web page says isn't understood: \(kind)")
         }
@@ -67,8 +76,8 @@ import Native
     }
 }
 
-enum Says: UInt8 { case tiles = 1, size, scroll, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing }
-enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, loads = 10, shows, goes, reloads, stops, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, touches = 40, types, presses, focuses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears }
+enum Says: UInt8 { case tiles = 1, size, scroll, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept }
+enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, loads = 10, shows, goes, reloads, stops, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, touches = 40, types, presses, focuses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears }
 
 struct Note {
     private(set) var bytes: [UInt8]

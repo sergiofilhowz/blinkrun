@@ -57,8 +57,8 @@ pub struct Resized {
 }
 
 pub struct State {
-    // For a page that somebody else scrolls: all of it is painted where it lies in the page, and how
-    // far the window is down it moves only what stands in the window.
+    // For a page that somebody else scrolls: all of it is painted where it lies in the page, and
+    // how far the window is down it moves only what stands in the window.
     pub lead: ?[2]f64 = null,
     // Decoded pictures; `by_address` and `by_node` give places in this list.
     pub pictures: List<gfx::Surface>,

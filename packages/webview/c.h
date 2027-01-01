@@ -11,6 +11,7 @@
 #include <netinet/in.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -32,6 +33,11 @@ void kv_pages_free(uint64_t pages);
 // Whose turn it is among the pages; only their own thread asks.
 void kv_pages_turns(uint64_t pages, uint32_t view);
 uint32_t kv_pages_turn(uint64_t pages);
+
+// Counts what is under way to the pages and not taken yet: nobody can look into the channel without waiting.
+void kv_pages_sends(uint64_t pages);
+void kv_pages_took(uint64_t pages);
+bool kv_pages_awaits(uint64_t pages);
 
 // A descriptor that can be read from while something waits for the app.
 int32_t kv_pages_bell(uint64_t pages);

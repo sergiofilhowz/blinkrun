@@ -27,7 +27,8 @@ pub struct Tiling {
     // How many px of the screen one of the page is wide.
     scale: f64,
     tiles: List<Tile>,
-    next: u32,
+    // The number of the last piece.
+    pub next: u32,
     version: u64,
     scroll: Point,
     base: gfx::Color,
@@ -64,6 +65,17 @@ pub fn Tiling.new(first: u32) Tiling {
         opaque: true,
         owes: false,
     }
+}
+
+// A part of the page as it looks now, in px of the page; `scale` px of the picture are one of them.
+pub fn (t: mut Tab)->picture_of(part: Rect, scale: f64, opaque: bool) gfx::Surface {
+    let what = Paint{ rect: part, full_page: true, scale: scale, background: opaque, .. }
+    let held: List<HeldMotions> = t->stand_for_picture(what)
+    let made: gfx::Surface = t.page->picture(what)
+    if held.len() > 0 {
+        t->resume_motions(held)
+    }
+    return made
 }
 
 // Whether the page looks as it did.

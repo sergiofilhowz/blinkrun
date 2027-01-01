@@ -8,6 +8,7 @@ const APP_CLOSES: u8 = 2
 const APP_SIZES: u8 = 3
 const APP_SCROLLS: u8 = 4
 const APP_LOOKS: u8 = 5
+const APP_STORES: u8 = 6
 const APP_LOADS: u8 = 10
 const APP_SHOWS: u8 = 11
 const APP_GOES: u8 = 12
@@ -60,6 +61,7 @@ const SAYS_CLOSED: u8 = 27
 const SAYS_ANSWER: u8 = 28
 const SAYS_COOKIES_MOVED: u8 = 29
 const SAYS_MISSING: u8 = 30
+const SAYS_KEPT: u8 = 31
 
 struct Reader {
     bytes: List<u8>,

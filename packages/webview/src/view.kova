@@ -1,3 +1,4 @@
+import gfx
 import jsvm
 import net::url
 import std
@@ -20,6 +21,12 @@ struct Said implements std::Equality {
     most: f64 = 0,
 }
 
+// A note that speaks of pictures, which go along with it.
+struct Shown {
+    note: Note,
+    pictures: List<Moved>,
+}
+
 pub struct View {
     id: u32,
     store: u32,
@@ -30,9 +37,8 @@ pub struct View {
     letters: List<web::Letter>,
     // The line to the app.
     pages: u64,
-    // Pieces of the picture, and the note that speaks of them.
-    moved: List<Moved>,
-    tiles: ?Note,
+    // Pictures, and what is said of them.
+    shown: List<Shown>,
     // What the page wants of the network.
     asked: List<web::IoRequest>,
     // Requests that the app answers, by their scheme.
@@ -171,6 +177,8 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_TYPES => v.tab->insert_text(r->text())
         APP_PRESSES => v->press(r->text())
         APP_FOCUSES => v->leave_focus()
+        APP_SNAPS => v->snap(mut r)
+        APP_FINDS => v->find(mut r)
         _ => {}
     }
 }
@@ -593,13 +601,38 @@ fn (v: mut View)->paint() {
         note->word(id)
     }
     note->word(u32(news.fresh.len()))
+    var pictures = List<Moved>.new()
     for let one = news.fresh->pop_first() {
         note->word(one.id)
         note->word(one.left)
         note->word(one.top)
         note->word(one.picture.width)
         note->word(one.picture.height)
-        v.moved->push(Moved{ number: one.id, picture: own one.picture })
+        pictures->push(Moved{ number: one.id, picture: own one.picture })
     }
-    v.tiles = own note
+    v.shown->push(Shown{ note: own note, pictures: own pictures })
+}
+
+// A picture of a part of the page, in px of the page, for an app that asks for one.
+fn (v: mut View)->snap(r: mut Reader) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(r->word())
+    let part = web::Rect{ x: r->real(), y: r->real(), width: r->real(), height: r->real() }
+    let picture: gfx::Surface = v.tab->picture_of(part, r->real(), v.is_opaque)
+    v.tiling.next += 1
+    note->word(v.tiling.next)
+    note->word(picture.width)
+    note->word(picture.height)
+    var pictures = List<Moved>.new()
+    pictures->push(Moved{ number: v.tiling.next, picture: own picture })
+    v.shown->push(Shown{ note: own note, pictures: own pictures })
+}
+
+fn (v: mut View)->find(r: mut Reader) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(r->word())
+    let words: String = r->text()
+    let how = web::FindAsk{ backwards: r->flag(), minds_case: r->flag(), wraps: r->flag() }
+    note->flag(v.tab->find_words(words, how))
+    v.say(note)
 }

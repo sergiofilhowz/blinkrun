@@ -1,0 +1,208 @@
+import css
+import layout
+import text::unicode
+import text::utf16
+
+// Words that somebody looks for in a page, as a browser's "Find" does: in what a reader sees,
+// across the elements of a line.
+
+// A letter that is seen, and where it stands.
+struct SeenLetter {
+    letter: u32,
+    // 0 between two lines of their own, over which nothing is found.
+    node: u32,
+    // In UTF-16 units.
+    from: u32,
+    to: u32,
+}
+
+pub struct FindAsk {
+    pub backwards: bool = false,
+    // Else `cafe` finds `Café`.
+    pub minds_case: bool = false,
+    // From the other end when there is none any more.
+    pub wraps: bool = true,
+}
+
+// Selects the next place where the page says so, counted from what is selected, and brings it into
+// view. False when there is none: the selection stays.
+pub fn (t: mut Tab)->find_words(words: String, ask: FindAsk) bool {
+    t->ensure_layout()
+    var wanted = List<u32>.new()
+    var byte: usize = 0
+    for byte < words.len() {
+        let c: utf16::Decoded = utf16::decode_at(words.bytes(), byte)
+        byte += usize(c.length)
+        push_folded(mut wanted, c.code_point, ask.minds_case)
+    }
+    if wanted.len() == 0 {
+        return false
+    }
+    let seen: List<SeenLetter> = t.page.seen_letters(ask.minds_case)
+    if seen.len() < wanted.len() {
+        return false
+    }
+    let last: usize = seen.len() - wanted.len()
+    let here: ?PlaceRange = t.page.chosen_range()
+    var places = List<usize>.new()
+    for at in 0..=last {
+        if stands_at(seen, at, wanted) {
+            places->push(at)
+        }
+    }
+    if places.len() == 0 {
+        return false
+    }
+    var found: ?usize = null
+    if ask.backwards {
+        for i in (0..<places.len()).reversed() {
+            if (
+                found == null && (here == null || t.page.stands_before(seen[places[i]], here.start))
+            ) {
+                found = places[i]
+            }
+        }
+        if found == null && ask.wraps {
+            found = places[places.len() - 1]
+        }
+    } else {
+        for at in places {
+            if found == null && (here == null || !t.page.stands_before(seen[at], here.end)) {
+                found = at
+            }
+        }
+        if found == null && ask.wraps {
+            found = places[0]
+        }
+    }
+    if found == null {
+        return false
+    }
+    let first: SeenLetter = seen[found]
+    let end: SeenLetter = seen[found + wanted.len() - 1]
+    t.page->select(
+        Position{ node: first.node, offset: first.from },
+        Position{ node: end.node, offset: end.to },
+    )
+    t.page->show_found(first)
+    t.page->after_task(mut t.vm)
+    return true
+}
+
+fn stands_at(seen: []SeenLetter, at: usize, wanted: []u32) bool {
+    for i, letter in wanted {
+        if seen[at + i].letter != letter {
+            return false
+        }
+    }
+    return true
+}
+
+fn (p: Page).stands_before(it: SeenLetter, place: Position) bool {
+    return p.compare_places(Position{ node: it.node, offset: it.from }, place) < 0
+}
+
+fn (p: mut Page)->show_found(first: SeenLetter) {
+    var rects = List<RectState>.new()
+    p.append_text_rects(first.node, first.from, first.to, mut rects)
+    if rects.len() == 0 {
+        return
+    }
+    let all: Rect = p.rect(first.node)
+    let it: RectState = rects[0]
+    let rect = Rect{ x: it.x - all.x, y: it.y - all.y, width: it.width, height: it.height }
+    p->bring_into_view(
+        first.node,
+        rect,
+        ScrollPlace.CenterIfNeeded,
+        ScrollPlace.CenterIfNeeded,
+        false,
+    )
+}
+
+// What is left of a letter for who minds neither case nor accents.
+fn push_folded(out: mut List<u32>, letter: u32, minds_case: bool) {
+    if unicode::is_white_space(letter) {
+        if out.len() == 0 || out[out.len() - 1] != u32(' ') {
+            out->push(u32(' '))
+        }
+        return
+    }
+    if minds_case {
+        out->push(letter)
+        return
+    }
+    if letter < 128 {
+        out->push(unicode::simple_fold(letter))
+        return
+    }
+    match letter {
+        0x2018, 0x2019 => {
+            out->push(u32('\''))
+            return
+        }
+        0x201C, 0x201D => {
+            out->push(u32('"'))
+            return
+        }
+        _ => {}
+    }
+    for part in unicode::decomposition(letter, true) {
+        if !unicode::is_mark(part) {
+            out->push(unicode::simple_fold(part))
+        }
+    }
+}
+
+fn (p: Page).seen_letters(minds_case: bool) List<SeenLetter> {
+    var out = List<SeenLetter>.new()
+    var folded = List<u32>.new()
+    var line: layout::BoxId = 0
+    var is_after_space: bool = true
+    var at: u32 = p.dom.next_in_tree(p.document, p.document)
+    for at != 0 {
+        let node: u32 = at
+        at = p.dom.next_in_tree(node, p.document)
+        if !p.dom.is_text(node) {
+            continue
+        }
+        let box: layout::BoxId = p.box(node)
+        let holder: u32 = p.dom.node(node).parent
+        if (
+            box == 0
+            || holder == 0
+            || p.styled.engine.style(holder).visibility != css::Visibility.Visible
+        ) {
+            continue
+        }
+        let root: layout::BoxId = p.view.boxes.tree.line_root(p.view.boxes.tree.parent(box))
+        if root != line {
+            line = root
+            out->push(SeenLetter{ letter: 0, node: 0, from: 0, to: 0 })
+            is_after_space = true
+        }
+        var offset: u32 = 0
+        var byte: usize = 0
+        for byte < p.dom.node(node).data.len() {
+            let c: utf16::Decoded = utf16::decode_at(p.dom.node(node).data.bytes(), byte)
+            byte += usize(c.length)
+            let letter: u32 = c.code_point
+            let from: u32 = offset
+            offset += 1
+            if letter > 0xFFFF {
+                offset += 1
+            }
+            let skips: bool = unicode::is_white_space(letter)
+            if skips && is_after_space {
+                continue
+            }
+            is_after_space = skips
+            folded->clear()
+            push_folded(mut folded, letter, minds_case)
+            for part in folded {
+                out->push(SeenLetter{ letter: part, node: node, from: from, to: offset })
+            }
+        }
+    }
+    return out
+}
