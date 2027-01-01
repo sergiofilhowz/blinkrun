@@ -70,9 +70,10 @@ def ours(args):
             root = os.path.join(temp, "project")
             generate([q], root, alone=True)
         result = os.path.join(temp, "result")
-        limit = 60 if q.project else int(max(most(s) for _, s in q.cases) + 30 + 5 * len(q.cases))
+        # Of a test: a project has our own, which is ten times as long when an app is driven from outside.
+        limits = [] if q.project else ["--timeout", str(int(max(most(s) for _, s in q.cases) + 30 + 5 * len(q.cases)))]
         try:
-            r = subprocess.run([os.path.abspath(binary), "test", root] + filters + ["--offline", "-j", "4", "--timeout", str(limit), "--output", result], env=env, cwd=temp,
+            r = subprocess.run([os.path.abspath(binary), "test", root] + filters + ["--offline", "-j", "4"] + limits + ["--output", result], env=env, cwd=temp,
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
             said, code = r.stdout.decode(errors="replace"), r.returncode
         except subprocess.TimeoutExpired as e:

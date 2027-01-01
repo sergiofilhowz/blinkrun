@@ -238,6 +238,20 @@ fn (s: mut Sources)->show_c(name: String) ?usize {
     return s.modules.len() - 1
 }
 
+// Whether a word is anywhere in the text of a module.
+pub fn (s: Sources).mentions(name: String, word: String) bool {
+    let i: ?usize = s.index_of(name)
+    if i == null {
+        return false
+    }
+    for file in s.modules[i].files {
+        if file.text.contains(word) {
+            return true
+        }
+    }
+    return false
+}
+
 fn (s: Sources).index_of(name: String) ?usize {
     for i, one in s.modules {
         if one.name == name {

@@ -2,7 +2,7 @@ import Foundation
 
 // What is hard to use in an app for who can't see or touch well.
 
-public struct XCUIAccessibilityAuditType: OptionSet, Hashable, Sendable {
+@_foreign public struct XCUIAccessibilityAuditType: OptionSet, Hashable, Sendable {
     public let rawValue: UInt64
     public init(rawValue: UInt64) { self.rawValue = rawValue }
     public static let contrast = Self(rawValue: 1), elementDetection = Self(rawValue: 1 << 1), hitRegion = Self(rawValue: 1 << 2), sufficientElementDescription = Self(rawValue: 1 << 3)

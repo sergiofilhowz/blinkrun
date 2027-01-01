@@ -261,7 +261,7 @@ fn (w: mut Program)->search_apart() ?bool {
     var open: usize = 0
     for n in 0..<w.s.cons_in.count(w.s.cons.len()) {
         let c: Con = w.s.cons[w.s.cons_in.at(n)]
-        if !c.done && c.kind == Ck.Pick {
+        if !c.done && (c.kind == Ck.Pick || c.kind == Ck.Operator) {
             open += 1
         }
     }

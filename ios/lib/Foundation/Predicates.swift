@@ -172,7 +172,7 @@ open class NSExpression: NSObject, @unchecked Sendable {
         case let d as NSDictionary: return d.object(forKey: key).flatMap { $0 is NSNull ? nil : $0 }
         case let o as NSObject: return o.value(forKey: key)
         case let s as String where key == "length": return s.utf16.count
-        default: fatalError("[\(type(of: of!)) valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).")
+        default: _raise(NSExceptionName("NSUnknownKeyException"), "[\(type(of: of!)) valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).")
         }
     }
     open override var description: String {
