@@ -965,6 +965,38 @@ fn (w: mut Program)->texts(n: Note) {
     }
 }
 
+// `Stack<T_ERROR>.Type`, a builder of which not all is known yet: what it is given says the rest.
+fn (w: mut Program)->opened_blanks(meta: u32, node: u32) u32 {
+    let of: u32 = w.types.at(meta).a
+    if w.types.kind(meta) != Kd.Meta || w.types.kind(of) != Kd.Nominal {
+        return meta
+    }
+    var list: List<u32> = w.types.list_of(of).clone()
+    var blanks = false
+    for i in 0..<list.len() {
+        if list[i] == T_ERROR {
+            list[i] = w->new_var(node)
+            blanks = true
+        } else if w.types.kind(list[i]) == Kd.Pack {
+            var parts: List<u32> = w.types.list_of(list[i]).clone()
+            if parts.contains(T_ERROR) {
+                for j in 0..<parts.len() {
+                    if parts[j] == T_ERROR {
+                        parts[j] = w->new_var(node)
+                    }
+                }
+                list[i] = w.types->make(Kd.Pack, w.types.at(list[i]).a, parts)
+                blanks = true
+            }
+        }
+    }
+    if !blanks {
+        return meta
+    }
+    let whole: u32 = w.types->make(Kd.Nominal, w.types.at(of).a, list)
+    return w.types->make(Kd.Meta, whole, [])
+}
+
 // A call of what is known by name, with arguments whose types are known; what it gives, or 0 if
 // there is none.
 fn (w: mut Program)->call_known(
@@ -988,7 +1020,8 @@ fn (w: mut Program)->call_known(
     let call: u32 = w->made_call(node, labels, types, nodes)
     var f: u32 = 0
     if base != 0 {
-        f = w->result_of(Ck.Member, base, name, call + 1, node)
+        let of: u32 = w->opened_blanks(base, node)
+        f = w->result_of(Ck.Member, of, name, call + 1, node)
     } else {
         f = w->new_var(node)
         let con: Con = Program.plain(Ck.Operator, f, 0, name, call, node)

@@ -2673,9 +2673,22 @@ fn (w: mut Program)->blanked(builder: u32) u32 {
     }
     var list: List<u32> = w.types.list_of(builder).clone()
     for i in 0..<list.len() {
-        if w.types.has(list[i], HAS_VAR) {
-            list[i] = T_ERROR
+        if !w.types.has(list[i], HAS_VAR) {
+            continue
         }
+        let one: Ty = w.types.at(list[i])
+        if one.kind != Kd.Pack {
+            list[i] = T_ERROR
+            continue
+        }
+        // How many there are is known.
+        var parts: List<u32> = w.types.list_of(list[i]).clone()
+        for j in 0..<parts.len() {
+            if w.types.has(parts[j], HAS_VAR) {
+                parts[j] = T_ERROR
+            }
+        }
+        list[i] = w.types->make(Kd.Pack, one.a, parts)
     }
     return w.types->make(Kd.Nominal, t.a, list)
 }

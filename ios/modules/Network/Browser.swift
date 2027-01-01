@@ -8,9 +8,11 @@ import Native
 // that was said (RFC 6762, and so MultipeerConnectivity does it there).
 
 /// What is said of a service: keys, each with a text, with bytes, with nothing after its `=`, or without one.
-public struct NWTXTRecord: Collection, Hashable, Sendable, CustomDebugStringConvertible {
+public struct NWTXTRecord: Collection, Equatable, Sendable, CustomDebugStringConvertible {
     public enum Entry: Hashable, Sendable, CustomDebugStringConvertible {
         case none, empty, string(String), data(Data)
+        /// What comes after the `=`, if there is one
+        public init(_ d: Data?) { self = d.map { $0.isEmpty ? .empty : String(validating: $0, as: UTF8.self).map { .string($0) } ?? .data($0) } ?? .none }
         public var data: Data? { switch self { case .none: nil; case .empty: Data(); case .string(let s): Data(s.utf8); case .data(let d): d } }
         public var debugDescription: String { switch self { case .none: "<none>"; case .empty: "<empty>"; case .string(let s): s; case .data(let d): "\(d)" } }
         public static func == (a: Entry, b: Entry) -> Bool { if case .none = a { if case .none = b { return true }; return false }; if case .none = b { return false }; return a.data == b.data }
@@ -21,12 +23,13 @@ public struct NWTXTRecord: Collection, Hashable, Sendable, CustomDebugStringConv
     private var all: [(key: String, value: Entry)] = []
     public init() {}
     public init(_ d: [String: String]) { for (k, v) in d { _ = setEntry(v.isEmpty ? .empty : .string(v), for: k) } }
+    @available(iOS 26.4, *) public init(_ d: [String: Data]) { for (k, v) in d { _ = setEntry(Entry(v), for: k) } }
+    @available(iOS 26.4, *) public init(_ d: [String: Entry]) { for (k, v) in d { _ = setEntry(v, for: k) } }
     public init(_ d: Data) {
         for p in _textParts([UInt8](d)) {
             let i = p.firstIndex(of: 61)
             guard i != 0, let k = String(validating: p[..<(i ?? p.count)], as: UTF8.self), place(k) == nil else { continue }
-            let v = i.map { p[($0 + 1)...] }
-            all.append((k, v == nil ? .none : v!.isEmpty ? .empty : String(validating: v!, as: UTF8.self).map { .string($0) } ?? .data(Data(v!))))
+            all.append((k, Entry(i.map { Data(p[($0 + 1)...]) })))
         }
     }
     public var data: Data {
@@ -36,6 +39,8 @@ public struct NWTXTRecord: Collection, Hashable, Sendable, CustomDebugStringConv
     }
     /// Those that are text
     public var dictionary: [String: String] { var d: [String: String] = [:]; for (k, v) in all { if let s = text(v) { d[k] = s } }; return d }
+    @available(iOS 26.4, *) public var dataDictionary: [String: Data] { var d: [String: Data] = [:]; for (k, v) in all { if let b = v.data { d[k] = b } }; return d }
+    @available(iOS 26.4, *) public var entries: [String: Entry] { Dictionary(uniqueKeysWithValues: all.map { ($0.key, $0.value) }) }
     private func text(_ v: Entry) -> String? { switch v { case .none: nil; case .empty: ""; case .string(let s): s; case .data(let d): String(validating: d, as: UTF8.self) } }
     private func place(_ k: String) -> Int? { let k = k.lowercased(); return all.firstIndex { $0.key.lowercased() == k } }
     public func getEntry(for k: String) -> Entry? { place(k).map { all[$0].value } }
@@ -51,15 +56,14 @@ public struct NWTXTRecord: Collection, Hashable, Sendable, CustomDebugStringConv
     public func index(after i: Index) -> Index { Index(at: i.at + 1) }
     public subscript(i: Index) -> Element { all[i.at] }
     public static func == (a: NWTXTRecord, b: NWTXTRecord) -> Bool { a.data == b.data }
-    public func hash(into h: inout Hasher) { h.combine(data) }
     public var debugDescription: String { "\(dictionary)" }
 }
 
 public final class NWBrowser: CustomDebugStringConvertible, @unchecked Sendable {
     public enum State: Equatable, Sendable { case setup, ready, failed(NWError), cancelled, waiting(NWError) }
-    public enum Descriptor: Hashable, Sendable { case bonjour(type: String, domain: String?), bonjourWithTXTRecord(type: String, domain: String?), applicationService(name: String) }
+    public enum Descriptor: Sendable { case bonjour(type: String, domain: String?), bonjourWithTXTRecord(type: String, domain: String?), applicationService(name: String) }
     public struct Result: Hashable, Sendable {
-        public enum Metadata: Hashable, Sendable, CustomDebugStringConvertible {
+        public enum Metadata: Equatable, Sendable, CustomDebugStringConvertible {
             case none, bonjour(NWTXTRecord)
             public var debugDescription: String { switch self { case .none: "<none>"; case .bonjour(let r): "\(r)" } }
         }
@@ -70,8 +74,24 @@ public final class NWBrowser: CustomDebugStringConvertible, @unchecked Sendable 
                 public static let identical = Self(rawValue: 1), interfaceAdded = Self(rawValue: 2), interfaceRemoved = Self(rawValue: 4), metadataChanged = Self(rawValue: 8)
             }
             case identical, added(Result), removed(Result), changed(old: Result, new: Result, flags: Flags)
+            public init(between a: Result?, _ b: Result?) {
+                switch (a, b) {
+                case (nil, nil): self = .identical
+                case (nil, let b?): self = .added(b)
+                case (let a?, nil): self = .removed(a)
+                case (let a?, let b?):
+                    if a.endpoint != b.endpoint { self = .added(b); return }
+                    let was = Set(a.interfaces), now = Set(b.interfaces)
+                    var f: Flags = []
+                    if !now.isSubset(of: was) { f.insert(.interfaceAdded) }
+                    if !was.isSubset(of: now) { f.insert(.interfaceRemoved) }
+                    if a.metadata != b.metadata { f.insert(.metadataChanged) }
+                    self = f.isEmpty ? .identical : .changed(old: a, new: b, flags: f)
+                }
+            }
         }
         public let endpoint: NWEndpoint, interfaces: [NWInterface], metadata: Metadata
+        public func hash(into h: inout Hasher) { h.combine(endpoint); h.combine(interfaces) }
     }
     public let descriptor: Descriptor, parameters: NWParameters
     public var stateUpdateHandler: (@Sendable (State) -> Void)?, browseResultsChangedHandler: (@Sendable (Set<Result>, Set<Result.Change>) -> Void)?

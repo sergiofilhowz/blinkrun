@@ -20,7 +20,7 @@ open class Stream: NSObject, @unchecked Sendable {
     /// One of two ends within this program. They tell each other whatever they do, and what nobody hears then isn't told later.
     fileprivate var isBound: Bool { false }
     /// Who hears on a queue doesn't on a run loop.
-    var queue: DispatchQueue? { didSet { if queue != nil, state != .notOpen { tell([]) } } }
+    var queue: DispatchQueue? { didSet { if queue != nil, state != .notOpen, !isBound { tell([]) } } }
     fileprivate var isHeard: Bool { queue != nil || !loops.isEmpty }
     open weak var delegate: (any StreamDelegate)?
     public override init() {}
@@ -53,19 +53,20 @@ open class Stream: NSObject, @unchecked Sendable {
     /// What there is to do for who holds the stream, now; nil while it would have to wait.
     fileprivate var next: Event? { nil }
     func tell(_ new: Event) {
-        if isBound, !isHeard { return }
+        // That it is open, or that it couldn't be, is news only for who hears it then.
+        if !isHeard { return }
         due.formUnion(new)
-        guard isHeard, !telling else { return }
+        guard !telling else { return }
         telling = true
         let hear = { @Sendable [weak self] in
             guard let self else { return }
             telling = false
             guard isHeard else { return }
-            let first = due
+            // One after the other, in the order of their numbers
+            let first = Event(rawValue: due.rawValue & (0 &- due.rawValue)), rest = due.subtracting(first)
             due = []
-            if first.contains(.openCompleted), first != .openCompleted { delegate?.stream(self, handle: .openCompleted); return tell(first.subtracting(.openCompleted)) }
             if first != [] { delegate?.stream(self, handle: first) }
-            if state == .error && first != .errorOccurred { delegate?.stream(self, handle: .errorOccurred); return }
+            if rest != [] { return tell(rest) }
             guard first == [] || first == .openCompleted, state == .open || state == .atEnd, !ended else { return }
             if first != [] { return look() }
             guard let now = next, !said || now == .endEncountered else { return look() }
@@ -76,9 +77,11 @@ open class Stream: NSObject, @unchecked Sendable {
         if let queue { queue.async(execute: hear) } else { loops[0].0.perform(inModes: [loops[0].1], block: hear) }
     }
     /// Somebody has read, or written.
-    fileprivate func acted() { if said { said = false; tell([]) } }
+    fileprivate func acted() { if said || isBound && self is OutputStream { said = false; tell([]) } }
     /// The other end did something.
     fileprivate func stirred() { if isBound { said = false }; tell([]) }
+    /// The other end was closed: who hears of it is at the end, after what there was still to say.
+    fileprivate func left() { if state == .open, isHeard { if telling, !said, next != nil { due.formUnion(next!) }; state = .atEnd; tell(.endEncountered) } }
     /// Looks again when there may be something: at once, or when a file has more. The other end of a pair tells of itself what it did.
     private func look() {
         guard state == .open || state == .atEnd, !ended, isHeard else { return }
@@ -118,7 +121,7 @@ final class Pair {
 }
 
 open class InputStream: Stream, @unchecked Sendable {
-    private var bytes: [UInt8] = [], at = 0, path: String?, pair: Pair?, wire: Wire?, hasEnded = false
+    private var bytes: [UInt8] = [], at = 0, path: String?, pair: Pair?, wire: Wire?, hasEnded = false, emptied = false
     fileprivate override var isBound: Bool { pair != nil && wire == nil }
     public init(data: Data) { bytes = data.array; super.init() }
     public init?(fileAtPath p: String) { path = p; super.init() }
@@ -143,6 +146,7 @@ open class InputStream: Stream, @unchecked Sendable {
             got = min(n, pair.held.count)
             pair.held.withUnsafeBytes { if got > 0 { UnsafeMutableRawPointer(to).copyMemory(from: $0.baseAddress!, byteCount: got) } }
             pair.held.removeFirst(got)
+            emptied = pair.held.isEmpty
             pair.writes.callAll()
             pair.output?.stirred()
             pair.taken?()
@@ -157,13 +161,13 @@ open class InputStream: Stream, @unchecked Sendable {
             if at == bytes.count { state = .atEnd }
         }
         // (Of two ends in one program the one that has read all stays open, if somebody hears of it.)
-        if got == 0, n > 0 { if isBound, isHeard { hasEnded = true } else { state = .atEnd } }
+        if got == 0, n > 0 { if isBound, isHeard { hasEnded = true; tell(.endEncountered) } else { state = .atEnd } }
         return got
     }
     open func getBuffer(_ b: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>, length: UnsafeMutablePointer<Int>) -> Bool { false }
     open var hasBytesAvailable: Bool {
         guard state == .open else { return false }
-        if let pair { return !pair.held.isEmpty || pair.over && !hasEnded }
+        if let pair { return !pair.held.isEmpty || pair.over && (isBound || !emptied) }
         return path != nil ? !waits || _look([(file, 1)])[0] != 0 : at < bytes.count
     }
     fileprivate override var next: Event? {
@@ -176,7 +180,7 @@ open class InputStream: Stream, @unchecked Sendable {
         pair?.reads.callAll()
         pair?.over = true
         // Who writes to it is at the end too, and no error.
-        if isBound, let o = pair!.output, o.state == .open { o.state = .atEnd; o.tell(.endEncountered) }
+        if isBound { pair!.output?.left() }
         pair?.writes.callAll()
         wire?.close(self)
     }
@@ -219,8 +223,8 @@ open class OutputStream: Stream, @unchecked Sendable {
         case .pair(let pair):
             while pair.held.count >= pair.room || wire?.isReady == false, !pair.over, state == .open { pair.writes.wait() }
             if state != .open { return -1 }
-            if let wire, wire.isLost { wire.broke(); return -1 }
-            if pair.over { fail(32); return -1 }
+            if let wire, wire.isLost || wire.isCut { wire.broke(); return -1 }
+            if pair.over { if !isBound { fail(32) }; return -1 }
             let now = min(n, pair.room - pair.held.count)
             pair.held.append(contentsOf: UnsafeBufferPointer(start: from, count: now))
             pair.reads.callAll()
@@ -233,7 +237,7 @@ open class OutputStream: Stream, @unchecked Sendable {
         guard state == .open else { return false }
         switch goal {
         case .buffer(_, let room): return count < room
-        case .pair(let p): return p.held.count < p.room && !p.over && wire?.isReady != false
+        case .pair(let p): return p.held.count < p.room && (isBound || !p.over && wire!.isReady)
         default: return true
         }
     }

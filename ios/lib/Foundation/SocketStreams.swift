@@ -10,6 +10,8 @@ final class Wire: @unchecked Sendable {
     private(set) var isReady = false
     /// That the other side threw the connection away: who reads sees an end, and who writes hears of it.
     private(set) var isLost = false
+    /// The same, seen before anything more is written
+    var isCut: Bool { !secure && state == .open && task?.file.map { _look([($0, 0)])[0] & 8 != 0 } ?? false }
     private var isLeft = (read: false, write: false)
     private var state = Stream.Status.notOpen, wrong: NSError?, session: URLSession?, task: URLSessionStreamTask?, reading = false, writing = false
 

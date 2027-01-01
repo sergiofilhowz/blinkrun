@@ -1,0 +1,28 @@
+unread ["open", "bytes"] ["open", "space"] 2 true
+2 true 2 1 false 2
+["open", "bytes"] 2 0 5 false
+["open", "bytes", "end"] ["open", "space"]
+after the end 2 2 nil true
+-1 7 NSPOSIXErrorDomain 32 7 NSPOSIXErrorDomain 32
+["open", "bytes", "end", "error"] ["open", "space", "error"]
+7 7
+left one 2 3
+ 5 2 nil
+true ended
+4
+4 false
+true ended 6
+thrown 1
+2 true 0 5 nil
+-1 7 NSPOSIXErrorDomain 32 7 NSPOSIXErrorDomain 32
+alone ["out": ["open", "space"]] 0 2
+2
+["open"]
+1
+["open", "bytes", "read 0", "end"]
+late 2 2
+[] ["space"]
+5
+[:]
+["bytes", "read 0", "end"] ["space"] x bye
+exit 0
