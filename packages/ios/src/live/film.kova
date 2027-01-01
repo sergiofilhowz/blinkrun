@@ -1,0 +1,247 @@
+import gfx
+
+// Screens for somebody who has the one before: only what is another is told, in a few bytes. A
+// picture as it comes out of here, after its width and height (two bytes each, the low one first)
+// and a byte that says more (1: there was none before, 2: rows come from elsewhere in the last
+// one):
+//
+//     0 n      n rows are as they were
+//     1 n k    n rows are the last picture's from row k on, as when something scrolls
+//     2 n      n rows are as the one above them
+//     3 …      a row of px:
+//              00iiiiii           the px that was last seen at i, by `place_of`
+//              01rrggbb           the one before with -2…1 added to each colour
+//              10gggggg rrrrbbbb  green with -32…31 added, red and blue with that and -8…7
+//              11nnnnnn           n + 1 of the one before, up to 62
+//              FE r g b           a px
+//              FF n               n px are as they were
+//
+// Numbers have seven bits in a byte, the low ones first. It is the format QOI, which takes next to
+// no time, with words for what stays. The other half is in page.html.
+pub struct Film {
+    width: u32,
+    height: u32,
+    pixels: List<u32>,
+    // A sum of each row
+    sums: List<u64>,
+}
+
+const FRESH: u8 = 1
+const MOVES: u8 = 2
+const SAME: u8 = 0
+const FROM: u8 = 1
+const ABOVE: u8 = 2
+const ROW: u8 = 3
+const BLACK: u32 = 0xFF000000
+// So many px have to stay for it to be worth a word.
+const STAYS: usize = 3
+
+pub fn Film.new() Film {
+    return Film{ width: 0, height: 0, pixels: List<u32>.new(), sums: List<u64>.new() }
+}
+
+fn write_number(out: mut List<u8>, n: usize) {
+    var left: usize = n
+    for left >= 128 {
+        out->push(u8(left & 127) | 128)
+        left = left >> 7
+    }
+    out->push(u8(left))
+}
+
+// Rows of the same kind, until there is one of another
+struct Run {
+    kind: u8,
+    count: usize,
+    from: usize,
+}
+
+fn (r: mut Run)->end(out: mut List<u8>) {
+    if r.count == 0 {
+        return
+    }
+    out->push(r.kind)
+    write_number(mut out, r.count)
+    if r.kind == FROM {
+        write_number(mut out, r.from)
+    }
+    r.count = 0
+}
+
+fn (r: mut Run)->add(kind: u8, from: usize, out: mut List<u8>) {
+    if r.count > 0 && (r.kind != kind || (kind == FROM && from != r.from + r.count)) {
+        r->end(mut out)
+    }
+    if r.count == 0 {
+        r.kind = kind
+        r.from = from
+    }
+    r.count += 1
+}
+
+fn sum_of(line: []u32) u64 {
+    var sum: u64 = 0xCBF29CE484222325
+    for px in line {
+        sum = (sum ^ u64(px)) *% 0x9E3779B97F4A7C15
+        sum = sum ^ (sum >> 29)
+    }
+    return sum
+}
+
+fn place_of(px: u32) usize {
+    return usize(((px & 0xFF) * 3 + ((px >> 8) & 0xFF) * 5 + ((px >> 16) & 0xFF) * 7) & 63)
+}
+
+// What the px before leave behind
+struct Pen {
+    last: u32,
+    seen: [64]u32,
+}
+
+// By how much a colour differs, around the corner too: 255 to 0 is 1.
+fn step(now: u32, was: u32, shift: u32) i32 {
+    let d: u32 = ((now >> shift) -% (was >> shift)) & 0xFF
+    if d > 127 {
+        return i32(d) - 256
+    }
+    return i32(d)
+}
+
+fn (pen: mut Pen)->row(line: []u32, was: []u32, out: mut List<u8>) {
+    let width: usize = line.len()
+    var x: usize = 0
+    for x < width {
+        let px: u32 = line[x]
+        if was.len() > 0 && px == was[x] {
+            var end: usize = x + 1
+            for end < width && line[end] == was[end] {
+                end += 1
+            }
+            if end - x >= STAYS {
+                out->push(0xFF)
+                write_number(mut out, end - x)
+                x = end
+                pen.last = line[end - 1]
+                continue
+            }
+        }
+        if px == pen.last {
+            var end: usize = x + 1
+            for end < width && end - x < 62 && line[end] == px {
+                end += 1
+            }
+            out->push(0xC0 | u8(end - x - 1))
+            x = end
+            continue
+        }
+        x += 1
+        let place: usize = place_of(px)
+        if pen.seen[place] == px {
+            out->push(u8(place))
+            pen.last = px
+            continue
+        }
+        pen.seen[place] = px
+        let red: i32 = step(px, pen.last, 0)
+        let green: i32 = step(px, pen.last, 8)
+        let blue: i32 = step(px, pen.last, 16)
+        pen.last = px
+        if red >= -2 && red < 2 && green >= -2 && green < 2 && blue >= -2 && blue < 2 {
+            out->push(0x40 | (u8(red + 2) << 4) | (u8(green + 2) << 2) | u8(blue + 2))
+            continue
+        }
+        let red_more: i32 = red - green
+        let blue_more: i32 = blue - green
+        let near: bool = red_more >= -8 && red_more < 8 && blue_more >= -8 && blue_more < 8
+        if near && green >= -32 && green < 32 {
+            out->push(0x80 | u8(green + 32))
+            out->push((u8(red_more + 8) << 4) | u8(blue_more + 8))
+            continue
+        }
+        out->push(0xFE)
+        out->push(u8(px & 0xFF))
+        out->push(u8((px >> 8) & 0xFF))
+        out->push(u8((px >> 16) & 0xFF))
+    }
+}
+
+// Adds what makes the last picture into this one, whose px are opaque; false when they are the
+// same.
+pub fn (f: mut Film)->turn(now: gfx::Surface, out: mut List<u8>) bool {
+    let width: usize = usize(now.width)
+    let height: usize = usize(now.height)
+    var more: u8 = 0
+    if f.width != now.width || f.height != now.height {
+        more = FRESH
+        f.width = now.width
+        f.height = now.height
+        f.pixels = List<u32>.filled(width * height, 0)
+        f.sums = List<u64>.filled(height, 0)
+    }
+    let first: usize = out.len()
+    for n in [_]u32([now.width, now.height]) {
+        out->push(u8(n & 0xFF))
+        out->push(u8(n >> 8))
+    }
+    out->push(more)
+    var run = Run{ kind: SAME, count: 0, from: 0 }
+    var pen = Pen{ last: BLACK, seen: [64]u32.filled(0) }
+    var others = List<usize>.new()
+    var sums = List<u64>.new()
+    var rows: Map<u64, usize> = Map<u64, usize>.new()
+    var moved: i64 = 0
+    for y in 0..<height {
+        let line: []u32 = now.pixels[(y * width)..<((y + 1) * width)]
+        if more != FRESH && line == f.pixels[(y * width)..<((y + 1) * width)] {
+            run->add(SAME, 0, mut out)
+            continue
+        }
+        others->push(y)
+        let sum: u64 = sum_of(line)
+        sums->push(sum)
+        if y > 0 && line == now.pixels[((y - 1) * width)..<(y * width)] {
+            run->add(ABOVE, 0, mut out)
+            continue
+        }
+        if more != FRESH {
+            // Most likely from as far as the row before
+            let near: i64 = i64(y) + moved
+            var from: ?usize = null
+            if moved != 0 && near >= 0 && near < i64(height) && f.sums[usize(near)] == sum {
+                from = usize(near)
+            } else {
+                if rows.len() == 0 {
+                    for at, one in f.sums {
+                        rows->put(one, at)
+                    }
+                }
+                from = rows.get(sum)
+            }
+            if from != null && line == f.pixels[(from * width)..<((from + 1) * width)] {
+                moved = i64(from) - i64(y)
+                run->add(FROM, from, mut out)
+                continue
+            }
+        }
+        run->end(mut out)
+        out->push(ROW)
+        if more == FRESH {
+            pen->row(line, [], mut out)
+        } else {
+            pen->row(line, f.pixels[(y * width)..<((y + 1) * width)], mut out)
+        }
+    }
+    run->end(mut out)
+    if others.len() == 0 {
+        out->keep_first(first)
+        return false
+    }
+    if moved != 0 {
+        out[first + 4] = more | MOVES
+    }
+    for i, y in others {
+        f.pixels[(y * width)..<((y + 1) * width)] = now.pixels[(y * width)..<((y + 1) * width)]
+        f.sums[y] = sums[i]
+    }
+    return true
+}

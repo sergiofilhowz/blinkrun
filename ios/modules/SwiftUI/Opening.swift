@@ -20,9 +20,13 @@ struct Opened<A: App>: Basic, Grown {
 }
 final class OpenedNode<A: App>: OneNode {
     private var app: A?, slots: [AnyObject?] = []
-    override func take(_ v: Any, _ env: EnvironmentValues) { app = app ?? (v as! Opened<A>).app; self.env = env; waiting = false; again() }
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        if app == nil { UIApplication.shared.stateChanged = { [weak self] in self?.again(); self?.host?.view.setNeedsLayout() } }
+        app = app ?? (v as! Opened<A>).app; self.env = env; waiting = false; again()
+    }
     override func again() {
         guard var one = app else { return }
+        env.scenePhase = switch UIApplication.shared.applicationState { case .active: .active; case .inactive: .inactive; case .background: .background }
         let scene = ask(&one, &slots) { $0.body }
         app = one
         kid = grow(kid, Staged(scene: scene), env, self)

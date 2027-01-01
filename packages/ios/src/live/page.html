@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>blinkrun ios</title>
+<style>
+  :root { color-scheme: light dark; --ground: #e9e9ec; --ink: #1c1c1e; --soft: #0000000f; --softer: #6b6b70; }
+  @media (prefers-color-scheme: dark) { :root { --ground: #161618; --ink: #f2f2f7; --soft: #ffffff17; --softer: #98989f; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--ground); color: var(--ink); font: 13px/1.4 system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+  #phone { position: relative; flex: none; background: #000; padding: var(--edge); border-radius: calc(var(--corner) + var(--edge)); box-shadow: 0 0 0 1.5px #55555a, 0 18px 50px #00000040; }
+  #glass { position: relative; overflow: hidden; border-radius: var(--corner); background: #000; touch-action: none; }
+  #screen { display: block; width: 100%; height: 100%; outline: none; }
+  #island { position: absolute; left: 50%; transform: translateX(-50%); background: #000; border-radius: 99px; pointer-events: none; }
+  .dot { position: absolute; width: 28px; height: 28px; margin: -14px; border-radius: 50%; background: #8e8e9366; border: 1px solid #ffffff80; pointer-events: none; }
+  #away { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 4px; color: #fff; background: #000a; }
+  #bar { display: flex; gap: 4px; align-items: center; flex: none; max-width: 100%; }
+  #name { font-weight: 600; margin-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button { font: inherit; color: inherit; background: var(--soft); border: 0; border-radius: 8px; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+  button:focus-visible { outline: 2px solid #0a84ff; }
+  button[aria-pressed=true] { background: var(--ink); color: var(--ground); }
+  #link { color: inherit; margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #ear { position: fixed; left: 50%; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; }
+  [hidden] { display: none !important; }
+  /* On a phone the page is the phone. */
+  body.whole { gap: 0; background: #000; color: #f2f2f7; --soft: #ffffff1f; --ink: #f2f2f7; --ground: #000; }
+  body.whole #phone { box-shadow: none; }
+  body.whole #bar { padding: 6px; }
+  body.whole #name { display: none; }
+</style>
+<div id="bar">
+  <span id="name"></span>
+  <button id="home" title="Home (Ctrl+Shift+H)">Home</button>
+  <button id="dark" aria-pressed="false">Dark</button>
+  <button id="keys" aria-pressed="true" title="The keyboard on the glass">Keys</button>
+  <button id="save" title="Save a picture of the screen">Picture</button>
+  <a id="link" target="_blank" rel="noopener" hidden></a>
+</div>
+<div id="phone"><div id="glass"><canvas id="screen" width="1" height="1" tabindex="-1" aria-label="The app's screen"></canvas><div id="island"></div><div id="away">Opening…</div></div></div>
+<textarea id="ear" autocapitalize="off" autocomplete="off" spellcheck="false" aria-hidden="true" tabindex="-1"></textarea>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const screen_ = $('screen'), glass = $('glass'), phone = $('phone'), away = $('away'), ear = $('ear'), pen = screen_.getContext('2d', { alpha: false })
+const touches = matchMedia('(pointer: coarse)').matches
+let socket = null, size = { width: 402, height: 874 }, scale = 0, name = 'app', closed = true
+
+// ---- Pictures: the other half of packages/ios/src/live/film.kova
+
+let image = null, px = null, was = null
+const seen = new Uint32Array(64), BLACK = 0xff000000
+const placeOf = c => ((c & 255) * 3 + (c >>> 8 & 255) * 5 + (c >>> 16 & 255) * 7) & 63
+const moved = (c, r, g, b) => (BLACK | (c & 255) + r & 255 | ((c >>> 8 & 255) + g & 255) << 8 | ((c >>> 16 & 255) + b & 255) << 16) >>> 0
+
+function show(bytes) {
+  const width = bytes[0] | bytes[1] << 8, height = bytes[2] | bytes[3] << 8, more = bytes[4]
+  let at = 5
+  const number = () => { let n = 0, shift = 0, b; do { b = bytes[at++]; n |= (b & 127) << shift; shift += 7 } while (b > 127); return n }
+  if (more & 1) {
+    screen_.width = width; screen_.height = height
+    image = new ImageData(width, height)
+    px = new Uint32Array(image.data.buffer)
+    was = null
+  }
+  if (more & 2) { was ??= new Uint32Array(px.length); was.set(px) }
+  seen.fill(0)
+  let y = 0, last = BLACK, top = height, bottom = 0
+  while (y < height) {
+    const kind = bytes[at++]
+    if (kind === 0) { y += number(); continue }
+    top = Math.min(top, y)
+    if (kind === 3) {
+      let x = y * width
+      const end = x + width
+      while (x < end) {
+        const b = bytes[at++]
+        if (b === 0xff) { x += number(); last = px[x - 1]; continue }
+        if (b >= 0xc0 && b < 0xfe) { const n = (b & 63) + 1; px.fill(last, x, x + n); x += n; continue }
+        if (b === 0xfe) { last = (BLACK | bytes[at] | bytes[at + 1] << 8 | bytes[at + 2] << 16) >>> 0; at += 3; seen[placeOf(last)] = last }
+        else if (b < 0x40) last = seen[b]
+        else if (b < 0x80) { last = moved(last, (b >> 4 & 3) - 2, (b >> 2 & 3) - 2, (b & 3) - 2); seen[placeOf(last)] = last }
+        else { const g = (b & 63) - 32, two = bytes[at++]; last = moved(last, g + (two >> 4) - 8, g, g + (two & 15) - 8); seen[placeOf(last)] = last }
+        px[x++] = last
+      }
+      y++
+    } else {
+      const n = number()
+      if (kind === 1) { const from = number(); px.set(was.subarray(from * width, (from + n) * width), y * width) }
+      else for (let i = 0; i < n; i++) px.copyWithin((y + i) * width, (y - 1) * width, y * width)
+      y += n
+    }
+    bottom = y
+  }
+  if (bottom > top) pen.putImageData(image, 0, 0, 0, top, width, bottom - top)
+}
+
+// ---- The line to the app
+
+const say = (...words) => { if (socket?.readyState === 1) socket.send(words.join(' ')) }
+function connect() {
+  socket = new WebSocket(`ws://${location.host}/screen`)
+  socket.binaryType = 'arraybuffer'
+  socket.onmessage = e => {
+    if (typeof e.data !== 'string') { say('free'); show(new Uint8Array(e.data)); if (closed) { closed = false; away.hidden = true } return }
+    const word = JSON.parse(e.data)
+    if (word.app) {
+      name = word.app; size = { width: word.width, height: word.height }; scale = 0
+      document.title = $('name').textContent = name
+      press('dark', word.dark); press('keys', word.keys)
+      fit()
+      say('free')
+    }
+    if (word.keys !== undefined) press('keys', word.keys)
+    if (word.open) { const a = $('link'); a.href = a.textContent = word.open; a.hidden = !/^(https?|mailto|tel):/i.test(word.open) }
+    if (word.copied !== undefined) navigator.clipboard?.writeText(word.copied).catch(() => {})
+  }
+  socket.onclose = () => { closed = true; gone = false; press('home', false); away.hidden = false; away.textContent = 'The app isn’t running.'; setTimeout(connect, 700) }
+}
+
+// ---- Size
+
+function fit() {
+  const whole = touches && innerWidth < 600, ratio = devicePixelRatio || 1
+  document.body.classList.toggle('whole', whole)
+  const room = { width: innerWidth - (whole ? 0 : 32), height: innerHeight - $('bar').offsetHeight - (whole ? 0 : 44) }
+  const edge = whole ? 0 : 10
+  let k = Math.min((room.width - 2 * edge) / size.width, (room.height - 2 * edge) / size.height)
+  if (!whole) k = Math.min(k, 1)
+  // A px of the picture is one of the machine's: nothing is made larger or smaller on the way.
+  const px = Math.max(0.5, Math.min(3, Math.floor(size.width * k * ratio) / size.width))
+  const width = Math.round(size.width * px) / ratio, height = Math.round(size.height * px) / ratio
+  glass.style.width = width + 'px'; glass.style.height = height + 'px'
+  const one = width / size.width
+  phone.style.setProperty('--edge', edge + 'px')
+  phone.style.setProperty('--corner', (whole ? 0 : 55 * one) + 'px')
+  Object.assign($('island').style, { top: 14 * one + 'px', width: 122 * one + 'px', height: 36.5 * one + 'px' })
+  if (px !== scale) { scale = px; say('scale', px) }
+}
+addEventListener('resize', fit)
+
+// ---- Fingers
+
+const place = e => { const r = glass.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * size.width, (e.clientY - r.top) / r.height * size.height] }
+const put = (word, id, [x, y]) => say(word, id, x.toFixed(2), y.toFixed(2))
+const opposite = ([x, y]) => [size.width - x, size.height - y]
+const pairs = new Map()
+function dots(points) {
+  document.querySelectorAll('.dot').forEach(d => d.remove())
+  for (const [x, y] of points) { const d = glass.appendChild(document.createElement('div')); d.className = 'dot'; d.style.left = x / size.width * 100 + '%'; d.style.top = y / size.height * 100 + '%' }
+}
+glass.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !away.hidden) return
+  e.preventDefault()
+  glass.setPointerCapture(e.pointerId)
+  if (e.pointerType === 'mouse') ear.focus({ preventScroll: true })
+  const p = place(e)
+  // With Alt the mouse is two fingers, each across from the other, as in Apple's simulator.
+  pairs.set(e.pointerId, e.altKey)
+  put('down', e.pointerId, p)
+  if (e.altKey) { put('down', e.pointerId + 1000000, opposite(p)); dots([p, opposite(p)]) }
+})
+glass.addEventListener('pointermove', e => {
+  if (!pairs.has(e.pointerId)) return
+  const p = place(e)
+  put('move', e.pointerId, p)
+  if (pairs.get(e.pointerId)) { put('move', e.pointerId + 1000000, opposite(p)); dots([p, opposite(p)]) }
+})
+for (const [kind, word] of [['pointerup', 'up'], ['pointercancel', 'cancel']]) glass.addEventListener(kind, e => {
+  if (!pairs.has(e.pointerId)) return
+  put(word, e.pointerId, place(e))
+  if (pairs.get(e.pointerId)) { put(word, e.pointerId + 1000000, opposite(place(e))); dots([]) }
+  pairs.delete(e.pointerId)
+})
+glass.addEventListener('contextmenu', e => e.preventDefault())
+
+// A wheel is a finger that pulls and lets go once the wheel rests.
+let wheel = null
+glass.addEventListener('wheel', e => {
+  e.preventDefault()
+  if (e.ctrlKey) return
+  const k = (e.deltaMode === 1 ? 20 : e.deltaMode === 2 ? size.height * 0.8 : 1) * size.width / glass.clientWidth, far = size.height * 3
+  if (!wheel) { const p = place(e); wheel = { p, still: 0 }; put('down', 2000000, p) }
+  const [x, y] = wheel.p, to = [x - e.deltaX * k, y - e.deltaY * k]
+  clearTimeout(wheel.still)
+  const end = () => { put('up', 2000000, wheel.p); wheel = null }
+  wheel.p = to
+  put('move', 2000000, to)
+  if (Math.abs(to[1]) > far || Math.abs(to[0]) > far) end(); else wheel.still = setTimeout(end, 90)
+}, { passive: false })
+
+// ---- Keys
+
+const codes = { Enter: 40, Escape: 41, Backspace: 42, Tab: 43, Space: 44, Minus: 45, Equal: 46, BracketLeft: 47, BracketRight: 48, Backslash: 49, Semicolon: 51, Quote: 52, Backquote: 53, Comma: 54, Period: 55, Slash: 56, Home: 74, PageUp: 75, Delete: 76, End: 77, PageDown: 78, ArrowRight: 79, ArrowLeft: 80, ArrowDown: 81, ArrowUp: 82, NumpadEnter: 88 }
+for (let i = 0; i < 26; i++) codes['Key' + String.fromCharCode(65 + i)] = 4 + i
+for (let i = 0; i < 10; i++) codes['Digit' + (i + 1) % 10] = 30 + i
+for (let i = 1; i < 13; i++) codes['F' + i] = 57 + i
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
+// As UIKeyModifierFlags has them, from the seventeenth bit on
+const held = e => (e.getModifierState('CapsLock') ? 1 : 0) | (e.shiftKey ? 2 : 0) | (isMac && e.ctrlKey ? 4 : 0) | (e.altKey ? 8 : 0) | (e.metaKey || !isMac && e.ctrlKey ? 16 : 0)
+const key = (code, flags, letters = '') => say('key', code, flags, encodeURIComponent(letters))
+addEventListener('keydown', e => {
+  // An accent waits for its letter, and both come as one text.
+  if (e.isComposing || e.key === 'Dead' || e.key === 'Process' || e.key === 'Unidentified') return
+  if (e.target.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ' || e.key === 'Tab')) return
+  const flags = held(e), command = flags & 16, letters = [...e.key].length === 1 ? e.key : ''
+  if (/^(F5|F11|F12|Shift|Control|Alt|Meta|CapsLock|AltGraph|NumLock)$/.test(e.key)) return
+  if (command && e.shiftKey && e.code === 'KeyH') { e.preventDefault(); leave(); return }
+  // These are the browser's, and what is pasted comes by an event of its own.
+  if (command && (e.shiftKey ? /^Key[IJCTNR]$/ : /^(Key[RTWNLPV]|Digit\d|Minus|Equal)$/).test(e.code)) return
+  e.preventDefault()
+  if ($('keys').getAttribute('aria-pressed') === 'true' && !command) { press('keys', false); say('keys off') }
+  key(codes[e.code] ?? 0, flags & ~(e.getModifierState('AltGraph') ? 24 : 0), letters)
+})
+ear.addEventListener('input', e => { if (!e.isComposing && ear.value) { say('text', encodeURIComponent(ear.value)); ear.value = '' } })
+ear.addEventListener('compositionend', () => { if (ear.value) say('text', encodeURIComponent(ear.value)); ear.value = '' })
+addEventListener('paste', e => { e.preventDefault(); say('paste', encodeURIComponent(e.clipboardData.getData('text/plain'))) })
+
+// ---- Buttons
+
+const press = (id, on) => $(id).setAttribute('aria-pressed', !!on)
+const isOn = id => $(id).getAttribute('aria-pressed') === 'true'
+let gone = false
+function leave() { gone = !gone; say(gone ? 'home' : 'back'); press('home', gone); away.hidden = !gone; away.innerHTML = '<button>Open the app again</button>'; away.firstChild.onclick = leave }
+$('home').onclick = leave
+$('dark').onclick = () => { press('dark', !isOn('dark')); say('look', isOn('dark') ? 'dark' : 'light') }
+$('keys').onclick = () => { press('keys', !isOn('keys')); say('keys', isOn('keys') ? 'on' : 'off') }
+$('save').onclick = () => screen_.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${name}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) })
+
+fit()
+connect()
+</script>
+</html>

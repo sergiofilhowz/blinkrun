@@ -95,13 +95,14 @@ pub fn (s: mut Sources)->add_folder(folder: String, io: std::Io) !std::IoError {
         var files = List<File>.new()
         try read_folder("${folder}/${one.name}", mut files, io)
         if files.len() > 0 {
-            s->add_module_with(
-                one.name,
-                own files,
-                Ways{ words: List<String>.from(PLAIN), library: true, .. },
-            )
+            s->add_library(one.name, own files)
         }
     }
+}
+
+// A module that comes with blinkrun
+pub fn (s: mut Sources)->add_library(name: String, files: own List<File>) {
+    s->add_module_with(name, own files, Ways{ words: List<String>.from(PLAIN), library: true, .. })
 }
 
 pub fn (s: mut Sources)->add_module(name: String, files: own List<File>) {

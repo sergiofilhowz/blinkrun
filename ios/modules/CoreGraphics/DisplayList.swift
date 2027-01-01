@@ -305,6 +305,8 @@ public final class DisplayList: @unchecked Sendable {
     }
     /// Whether a picture of it would be the same as that of another one.
     public func isSame(as other: DisplayList) -> Bool { words == other.words }
+    /// Shows it to whoever looks at the screen of `blinkrun ios run`.
+    public func show(width: Int, height: Int) { Painter.show(self, width, height) }
     public func image(width: Int, height: Int, scale: CGFloat, opaque: Bool = false) -> CGImage {
         CGImage(painted: Painter.paint(self, width, height, scale, opaque), width: width, height: height)
     }

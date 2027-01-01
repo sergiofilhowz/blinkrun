@@ -1,0 +1,361 @@
+import c
+import gfx
+import net::headers
+import net::http1
+import net::serve
+import net::ws
+import std
+import std::net
+import std::ptr
+
+// The screen of an app on a page of this machine's, for whoever looks at it: pictures go there, and
+// fingers and keys come from there. Nobody there, nothing is painted; and the app is asked for the
+// next picture only once there is use for it.
+//
+// What the page says is a line of words each, which the app hears as it is: see `obey` in
+// ios/modules/UIKit/OpenApp.swift. Only `free` is for here: a picture has come.
+
+// What an app has for those who look
+pub enum Shown {
+    Picture {
+        picture: gfx::Surface,
+    },
+    // Something in words, as JSON
+    Word {
+        text: String,
+    },
+}
+
+enum Bell {
+    // There is another picture.
+    Picture,
+    Bytes {
+        bytes: List<u8>,
+    },
+}
+
+struct Viewer {
+    id: u64,
+    // How many pictures are on their way to it
+    under_way: u32,
+    // Whether it has use for the next one as soon as there is one
+    waits: bool,
+    // The number of the last one it got
+    seen: u64,
+    bell: std::Sender<Bell>,
+}
+
+struct Now {
+    picture: gfx::Surface,
+    number: u64,
+    viewers: List<Viewer>,
+    ids: u64,
+}
+
+pub struct Live {
+    // What the page says at first, as JSON
+    greeting: String,
+    now: std::Mutex<Now>,
+    // Where the app is told of what the page says
+    tell: i32,
+}
+
+// So many at once, as one may be drawn while the next one comes
+const UNDER_WAY: u32 = 2
+
+// Of what a page says at once, a text that was pasted for example
+const LONGEST: usize = 1 << 20
+
+// Makes it, and where the app hears.
+pub struct Opened {
+    pub live: Live,
+    pub ears: i32,
+}
+
+#c(never_blocks)
+pub fn open(greeting: String) ?Opened {
+    var tell: i32 = -1
+    let ears: i32 = c::ios_ears(mut tell)
+    if ears < 0 {
+        return null
+    }
+    let now = Now{ picture: gfx::Surface.new(0, 0), number: 0, viewers: List<Viewer>.new(), ids: 0 }
+    let live = Live{ greeting: greeting.clone(), now: std::Mutex<Now>.new(own now), tell: tell }
+    return Opened{ live: own live, ears: ears }
+}
+
+#c(never_blocks)
+fn (l: Live).tell_app(bytes: []u8) {
+    c::ios_tell(l.tell, bytes, bytes.len())
+}
+
+#c(never_blocks)
+fn page() List<u8> {
+    var length: usize = 0
+    let text: ?Ptr<u8> = c::ios_page(mut length)
+    if text == null {
+        return List<u8>.new()
+    }
+    return ptr::read_bytes(text, length)
+}
+
+// Answers whoever looks, until `done`.
+pub fn (l: Live).serve(
+    listener: own net::Listener,
+    shown: own std::Receiver<Shown>,
+    done: std::Stop,
+    io: std::Io,
+) {
+    var door: net::Listener = own listener
+    let io_open: std::Io = io.until(done)
+    let cpu: std::Cpu = io_open.cpu()
+    taskgroup (io_open) {
+        spawn l.pass_on(own shown, cpu)
+        for !io_open.cancelled() {
+            let conn: net::Connection!std::IoError = door->accept(io_open)
+            if conn.error == null {
+                spawn l.answer(own conn, io_open)
+            }
+        }
+    }
+}
+
+fn (l: Live).pass_on(shown: own std::Receiver<Shown>, cpu: std::Cpu) {
+    for let one = shown.receive(cpu) {
+        match one {
+            Shown.Picture => {
+                lock mut l.now {
+                    l.now.picture = own one.picture
+                    l.now.number += 1
+                    for v in mut l.now.viewers {
+                        if v.waits {
+                            v.waits = false
+                            if v.bell.send(Bell.Picture, cpu).error != null {}
+                        }
+                    }
+                }
+            }
+            Shown.Word => {
+                var bytes = List<u8>.new()
+                ws::write_frame(mut bytes, ws::TEXT, one.text.bytes(), null)
+                lock l.now {
+                    for v in l.now.viewers {
+                        if v.bell.send(Bell.Bytes{ bytes: bytes.clone() }, cpu).error != null {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn (l: Live).answer(conn: own net::Connection, io: std::Io) {
+    // A browser drops connections as it likes: nothing to report.
+    if l.answer_until_gone(own conn, io).error != null {}
+}
+
+// The name that was asked for, without its port
+fn host_of(h: headers::Headers) String {
+    let all: String = h.first("host") ?? ""
+    if all.starts_with("[") {
+        return all[..<(all.index_of("]") ?? 0)].trim_prefix("[").clone()
+    }
+    return all[..<(all.index_of(":") ?? all.len())].clone()
+}
+
+// A page of somebody else's may have a name that leads here, to drive the app from there: whoever
+// means this machine has its address or a name without a dot. Its sockets have no business here
+// either.
+fn is_welcome(head: http1::RequestHead) bool {
+    let host: String = host_of(head.headers)
+    if host == "" {
+        return false
+    }
+    let last: ?std::Cut = host.cut_last(".")
+    // An address has colons or ends in a number.
+    if last != null && !host.contains(":") && u8.parse(last.after) == null {
+        if !host.ends_with(".ts.net") && !host.ends_with(".local") {
+            return false
+        }
+    }
+    let origin: ?String = head.headers.first("origin")
+    return origin == null || origin == "http://${head.headers.first("host") ?? ""}"
+}
+
+fn (l: Live).answer_until_gone(conn: own net::Connection, io: std::Io) !std::IoError {
+    var c: serve::Conn = serve::Conn.over(own conn)
+    for {
+        let head: ?http1::RequestHead = try c->next(io)
+        if head == null {
+            return
+        }
+        var h: headers::Headers = headers::Headers.new()
+        if !is_welcome(head) {
+            try c->respond(403, h, "Not from there.", io)
+        } else if head.target == "/screen" && head.headers.has_token("connection", "upgrade") {
+            try l.watch(head, own c, io)
+            return
+        } else if head.target == "/" {
+            h->add("Content-Type", "text/html; charset=utf-8")
+            h->add("Cache-Control", "no-store")
+            try c->respond(200, h, page(), io)
+        } else {
+            try c->respond(404, h, "", io)
+        }
+    }
+}
+
+// Somebody looks, for as long as the page is there.
+fn (l: Live).watch(head: http1::RequestHead, c: own serve::Conn, io: std::Io) !std::IoError {
+    var h: headers::Headers = headers::Headers.new()
+    h->add("Upgrade", "websocket")
+    h->add("Connection", "Upgrade")
+    h->add("Sec-WebSocket-Accept", ws::accept_of(head.headers.first("sec-websocket-key") ?? ""))
+    var answer: List<u8> = List<u8>.from("HTTP/1.1 101 Switching Protocols\r\n")
+    h.write(mut answer)
+    answer->append("\r\n")
+    ws::write_frame(mut answer, ws::TEXT, l.greeting.bytes(), null)
+    var raw: serve::Raw = (own c).into_raw()
+    try raw.writer->write(answer, io)
+    let bells = std::Channel<Bell>.new(16)
+    var id: u64 = 0
+    lock mut l.now {
+        id = l.now.ids
+        l.now.ids += 1
+        l.now.viewers->push(
+            Viewer{ id: id, under_way: 0, waits: false, seen: 0, bell: bells.sender.clone() },
+        )
+    }
+    let gone = std::Stop.new()
+    let io_here: std::Io = io.until(gone)
+    taskgroup (io) {
+        spawn l.send(id, own raw.writer, own bells.receiver, gone, io_here)
+        l.hear(id, mut raw.reader, raw.ahead, own bells.sender, io_here)
+        gone.request()
+    }
+    lock mut l.now {
+        l.now.viewers->keep_where(fn(v: Viewer) bool {
+            return v.id != id
+        })
+    }
+}
+
+// Has use for another picture: the one that is there, when it is newer, or else the app's next one.
+fn (l: Live).wish(id: u64, cpu: std::Cpu) {
+    var asks: bool = false
+    lock mut l.now {
+        for v in mut l.now.viewers {
+            if v.id == id && !v.waits && v.under_way < UNDER_WAY {
+                if v.seen == l.now.number {
+                    v.waits = true
+                    asks = true
+                } else if v.bell.send(Bell.Picture, cpu).error != null {}
+            }
+        }
+    }
+    if asks {
+        l.tell_app("free\n")
+    }
+}
+
+fn (l: Live).send(
+    id: u64,
+    writer: own net::WriteHalf,
+    bells: own std::Receiver<Bell>,
+    gone: std::Stop,
+    io: std::Io,
+) {
+    let cpu: std::Cpu = io.cpu()
+    var out: net::WriteHalf = own writer
+    var film: Film = Film.new()
+    var bytes = List<u8>.new()
+    var framed = List<u8>.new()
+    for let bell = bells.receive(io) {
+        framed->clear()
+        match bell {
+            Bell.Bytes => framed->append(own bell.bytes)
+            Bell.Picture => {
+                bytes->clear()
+                var is_new: bool = false
+                lock mut l.now {
+                    is_new = film->turn(l.now.picture, mut bytes)
+                    for v in mut l.now.viewers {
+                        if v.id == id {
+                            v.seen = l.now.number
+                            if is_new {
+                                v.under_way += 1
+                            }
+                        }
+                    }
+                }
+                if is_new {
+                    ws::write_frame(mut framed, ws::BINARY, bytes, null)
+                }
+            }
+        }
+        if framed.len() > 0 && out->write(framed, io).error != null {
+            gone.request()
+            return
+        }
+        l.wish(id, cpu)
+    }
+}
+
+fn (l: Live).hear(
+    id: u64,
+    reader: mut net::ReadHalf,
+    ahead: []u8,
+    bell: own std::Sender<Bell>,
+    io: std::Io,
+) {
+    let cpu: std::Cpu = io.cpu()
+    var incoming: ws::Incoming = ws::Incoming.new(true)
+    var buffer = List<u8>.filled(16384, 0)
+    var items = List<ws::Item>.new()
+    var pushed: !ws::WsError = incoming->push(ahead, mut items)
+    for {
+        for item in items {
+            match item {
+                ws::Item.Message => l.take(id, item.message, cpu)
+                ws::Item.Ping => {
+                    var out = List<u8>.new()
+                    ws::write_frame(mut out, ws::PONG, item.bytes, null)
+                    if bell.send(Bell.Bytes{ bytes: own out }, io).error != null {}
+                }
+                ws::Item.Pong => {}
+                ws::Item.Close => return
+            }
+        }
+        items->clear()
+        if pushed.error != null {
+            return
+        }
+        let got: ?[]u8!std::IoError = reader->read(mut buffer, io)
+        if got.error != null || got == null {
+            return
+        }
+        pushed = incoming->push(got, mut items)
+    }
+}
+
+fn (l: Live).take(id: u64, message: ws::Message, cpu: std::Cpu) {
+    match message {
+        ws::Message.Text => {
+            if message.text.len() > LONGEST || message.text.contains("\n") {
+                return
+            }
+            if message.text == "free" {
+                lock mut l.now {
+                    for v in mut l.now.viewers {
+                        if v.id == id && v.under_way > 0 {
+                            v.under_way -= 1
+                        }
+                    }
+                }
+                l.wish(id, cpu)
+                return
+            }
+            l.tell_app("${message.text}\n".bytes())
+        }
+        _ => {}
+    }
+}
