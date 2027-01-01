@@ -31,6 +31,7 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | [libjpeg-turbo](https://libjpeg-turbo.org) | Arithmetic and tables of JPEG: `packages/gfx/src/codec/jpeg*.kova` | [IJG](#libjpeg-turbo) |
 | [Brotli](https://github.com/google/brotli) | The static dictionary and its transforms: `brotli/tables.kova` in `packages/net/src` and `packages/gfx/src` | [MIT](#brotli) |
 | Unicode's Character Database 16, CLDR 47, UTS #46, emoji data and [ICU](https://icu.unicode.org) | Tables and rules in `packages/text`, `packages/gfx/src/ucd`, `packages/net/src/idna` | [Unicode v3](#unicode) |
+| Unicode's CLDR 48, as [ICU](https://github.com/unicode-org/icu/releases) 78.3 has it in text | What is said in every language: `packages/text/data/locales.bin` | [Unicode v3](#unicode) |
 | [ICU](https://icu.unicode.org)'s dictionaries | The words of Thai, Lao, Khmer and Burmese, and how a text is cut by them: `packages/text/src/segment/*_words.kova`, `dictionary.kova` | [Unicode v3](#unicode), and [BSD-2-Clause for Lao, BSD-3-Clause for Burmese](#words-of-lao-and-burmese) |
 | [hyph-utf8](https://github.com/hyphenation/tex-hyphen), TeX's hyphenation patterns | Where words of English, German, French, Spanish, Italian, Portuguese and Dutch may be cut: `packages/text/src/hyphens/*_table.kova` | [MIT, BSD-3-Clause and their own](#hyphenation-patterns) |
 | The [tz database](https://www.iana.org/time-zones) 2026f, as Debian packs it | Every time zone: `packages/text/data/zones.bin` | Public domain |
