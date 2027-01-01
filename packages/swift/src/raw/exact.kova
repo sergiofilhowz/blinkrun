@@ -1,0 +1,227 @@
+import std::math
+
+// Functions whose answer is the nearest `double` there is, in all but about one case in a million:
+// Apple's give that for these, the library's are one off now and then. They are worked out in twice
+// the digits, a number and what it lacks.
+
+struct Two {
+    hi: f64,
+    lo: f64,
+}
+
+fn sum(a: f64, b: f64) Two {
+    let s: f64 = a + b
+    let t: f64 = s - a
+    return Two{ hi: s, lo: (a - (s - t)) + (b - t) }
+}
+
+fn product(a: f64, b: f64) Two {
+    let p: f64 = a * b
+    return Two{ hi: p, lo: fma(a, b, -p) }
+}
+
+fn (a: Two) + (b: Two) Two {
+    let s: Two = sum(a.hi, b.hi)
+    let t: Two = sum(a.lo, b.lo)
+    let u: Two = sum(s.hi, s.lo + t.hi)
+    return sum(u.hi, u.lo + t.lo)
+}
+
+fn (a: Two) * (b: Two) Two {
+    let p: Two = product(a.hi, b.hi)
+    return sum(p.hi, p.lo + (a.hi * b.lo + a.lo * b.hi))
+}
+
+fn -(a: Two) Two {
+    return Two{ hi: -a.hi, lo: -a.lo }
+}
+
+fn (a: Two) / (b: Two) Two {
+    let q: f64 = a.hi / b.hi
+    let r: Two = a + -(b * Two{ hi: q, lo: 0.0 })
+    let q_2: f64 = r.hi / b.hi
+    let r_2: Two = r + -(b * Two{ hi: q_2, lo: 0.0 })
+    let s: Two = sum(q, q_2)
+    return sum(s.hi, s.lo + r_2.hi / b.hi)
+}
+
+fn one(x: f64) Two {
+    return Two{ hi: x, lo: 0.0 }
+}
+
+const LN_2_HI: f64 = 0.6931471805599453
+const LN_2_LO: f64 = 0.00000000000000002319046813846299558
+const PI_HI: f64 = 3.141592653589793
+const PI_LO: f64 = 0.00000000000000012246467991473531772
+
+// `e^x - 1`, for what is near to 0
+fn (x: Two).powered() Two {
+    var out: Two = one(0.0)
+    var i: i64 = 22
+    for i > 0 {
+        // ((… x/3 + 1) x/2 + 1) x
+        out = ((out + one(1.0)) * x) / one(f64(i))
+        i -= 1
+    }
+    return out
+}
+
+// `e^x - 1` as `2^k * (1 + y) - 1`: gives `1 + y`, and `k`.
+struct Power {
+    part: Two,
+    k: i64,
+}
+
+fn power(x: f64) Power {
+    let k: f64 = math::round(x / LN_2_HI)
+    let whole: Two = product(k, LN_2_HI) + product(k, LN_2_LO)
+    let rest: Two = one(x) + -(whole)
+    return Power{ part: rest.powered() + one(1.0), k: i64(k) }
+}
+
+fn scaled(x: f64, k: i64) f64 {
+    // In two steps, for what is as large as there is
+    let half: i64 = k / 2
+    let a: f64 = f64.from_bits(u64(1023 + half) << 52)
+    let b: f64 = f64.from_bits(u64(1023 + (k - half)) << 52)
+    return x * a * b
+}
+
+fn (x: Two).plain() f64 {
+    return x.hi + x.lo
+}
+
+// (e^x + sign * e^-x) / 2
+fn half_sum(x: f64, sign: f64) Two {
+    let p: Power = power(x)
+    let down: Two = one(sign) / p.part
+    // What is under 2^-120 of the whole changes nothing.
+    if p.k > 60 {
+        return p.part
+    }
+    let less: f64 = f64.from_bits(u64(1023 - 2 * p.k) << 52)
+    return p.part + Two{ hi: down.hi * less, lo: down.lo * less }
+}
+
+fn sinh(x: f64) f64 {
+    let a: f64 = math::abs(x)
+    if !(a < 710.5) || a < 0.0000000001 {
+        return math::sinh(x)
+    }
+    var out: f64 = 0.0
+    if a < 0.35 {
+        let y: Two = one(a).powered()
+        // (y + y / (1 + y)) / 2
+        out = (y + (y / (y + one(1.0)))).plain() / 2.0
+    } else {
+        out = scaled((half_sum(a, -1.0)).plain(), power(a).k - 1)
+    }
+    if x < 0.0 {
+        return -out
+    }
+    return out
+}
+
+fn cosh(x: f64) f64 {
+    let a: f64 = math::abs(x)
+    if !(a < 710.5) {
+        return math::cosh(x)
+    }
+    return scaled((half_sum(a, 1.0)).plain(), power(a).k - 1)
+}
+
+fn tanh(x: f64) f64 {
+    let a: f64 = math::abs(x)
+    if !(a < 22.0) || a < 0.0000000001 {
+        return math::tanh(x)
+    }
+    // y / (y + 2), of e^2a - 1
+    var y: Two = one(2.0 * a).powered()
+    if a >= 0.17 {
+        let p: Power = power(2.0 * a)
+        let by: f64 = f64.from_bits(u64(1023 + p.k) << 52)
+        y = Two{ hi: p.part.hi * by, lo: p.part.lo * by } + one(-1.0)
+    }
+    let out: f64 = (y / (y + one(2.0))).plain()
+    if x < 0.0 {
+        return -out
+    }
+    return out
+}
+
+// `e^x - 1`
+fn two_expm1(x: f64) Two {
+    if math::abs(x) < 0.35 {
+        return one(x).powered()
+    }
+    let p: Power = power(x)
+    let by: f64 = f64.from_bits(u64(1023 + p.k) << 52)
+    return Two{ hi: p.part.hi * by, lo: p.part.lo * by } + one(-1.0)
+}
+
+fn expm1(x: f64) f64 {
+    let a: f64 = math::abs(x)
+    if !(a < 40.0) || a < 0.0000000001 {
+        return math::expm1(x)
+    }
+    return two_expm1(x).plain()
+}
+
+fn log1p(x: f64) f64 {
+    let y: f64 = math::log1p(x)
+    if !(y > -30.0 && y < 30.0) || math::abs(x) < 0.0000000001 {
+        return y
+    }
+    // Once more of Newton's: y + (x - (e^y - 1)) / e^y
+    let e: Two = two_expm1(y)
+    return (one(y) + (one(x) + -e) / (e + one(1.0))).plain()
+}
+
+// The angle whose tangent is `t`, not above 1: what is known of it to 53 digits made better by once
+// more of the same, `atan(t) = a + atan((t - tan a) / (1 + t tan a))`, `tan a` being
+// `sin a / cos a`.
+fn (t: Two).angle() Two {
+    let a: f64 = math::atan(t.hi)
+    // The sine and the cosine of `a` in twice the digits
+    let x: Two = one(a)
+    let square: Two = x * x
+    var s: Two = one(1.0)
+    var c: Two = one(1.0)
+    var i: i64 = 13
+    for i > 0 {
+        s = one(1.0) + -((s * square) / one(f64(2 * i * (2 * i + 1))))
+        c = one(1.0) + -((c * square) / one(f64(2 * i * (2 * i - 1))))
+        i -= 1
+    }
+    s = s * x
+    let over: Two = (t * c) + -(s)
+    let under: Two = c + (t * s)
+    return x + (over / under)
+}
+
+fn atan2(y: f64, x: f64) f64 {
+    let a: f64 = math::abs(y)
+    let b: f64 = math::abs(x)
+    let low: f64 = 0.00000000000000000000000000000000000000000000000001
+    let high: f64 = 100000000000000000000000000000000000000000000000000.0
+    if !(a > low && a < high && b > low && b < high) {
+        return math::atan2(y, x)
+    }
+    var out: Two = one(0.0)
+    if a <= b {
+        if a / b < 0.0000000000000000000000000000001 && x > 0.0 {
+            return math::atan2(y, x)
+        }
+        out = (one(a) / one(b)).angle()
+    } else {
+        out = (one(b) / one(a)).angle()
+        out = Two{ hi: PI_HI / 2.0, lo: PI_LO / 2.0 } + -(out)
+    }
+    if x < 0.0 {
+        out = Two{ hi: PI_HI, lo: PI_LO } + -(out)
+    }
+    if y < 0.0 {
+        return -out.plain()
+    }
+    return out.plain()
+}

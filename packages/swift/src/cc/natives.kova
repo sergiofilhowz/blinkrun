@@ -1,4 +1,3 @@
-import std::math
 import swiftc::code
 import swiftc::raw
 
@@ -52,39 +51,7 @@ c fn native_parse(at: u64, count: u64, single: u64) u64 {
 }
 
 c fn native_math(what: u64, a: u64, b: u64, d: u64) u64 {
-    let x: f64 = f64.from_bits(a)
-    let y: f64 = f64.from_bits(b)
-    var out: f64 = 0.0
-    match what {
-        0 => out = math::pow(x, y)
-        1 => out = math::exp(x)
-        2 => out = math::log(x)
-        3 => out = math::sin(x)
-        4 => out = math::cos(x)
-        5 => out = math::atan2(x, y)
-        6 => out = math::tan(x)
-        7 => out = math::asin(x)
-        8 => out = math::acos(x)
-        9 => out = math::atan(x)
-        10 => out = math::sinh(x)
-        11 => out = math::cosh(x)
-        12 => out = math::tanh(x)
-        13 => out = math::asinh(x)
-        14 => out = math::acosh(x)
-        15 => out = math::atanh(x)
-        16 => out = math::exp2(x)
-        17 => out = math::expm1(x)
-        18 => out = math::log2(x)
-        19 => out = math::log10(x)
-        20 => out = math::log1p(x)
-        21 => out = math::cbrt(x)
-        22 => out = math::hypot(x, y)
-        23 => out = raw::fmod(x, y)
-        24 => out = raw::remainder(x, y)
-        25 => out = raw::fma(x, y, f64.from_bits(d))
-        _ => {}
-    }
-    return f64.to_bits(out)
+    return raw::math_of(what, a, b, d)
 }
 
 pub fn natives() List<Native> {

@@ -740,7 +740,14 @@ fn (w: mut Program)->run(con: u32) bool {
         }
         Ck.Give => {
             let a: u32 = w->head(c.a)
-            let b: u32 = w->head(c.b)
+            var b: u32 = w->head(c.b)
+            if w.types.kind(b) == Kd.Var && w->bounds_of(b).upper == T_VOID {
+                // `return with(x) { f($0) }` where nothing is given back: nor does the closure.
+                if !w->unify(b, T_VOID) {
+                    return false
+                }
+                b = T_VOID
+            }
             if w.is_core(a, W_BIG_NEVER) || (b == T_VOID && a == T_VOID) {
                 return true
             }

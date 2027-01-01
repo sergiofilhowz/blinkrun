@@ -5,6 +5,8 @@ struct _PathPart: Hashable {
     let what: Int
     let name: String
     let argument: AnyHashable?
+    // How far into the value it is, or -1 where it isn't kept in it
+    let place: Int
 }
 
 class AnyKeyPath: Hashable, CustomDebugStringConvertible {
@@ -19,6 +21,14 @@ class AnyKeyPath: Hashable, CustomDebugStringConvertible {
         var out = "\\" + _typeName(type(of: self).rootType, false)
         for one in _parts where one.what != -3 { out.append(one.what == -1 ? "!" : (one.what == -2 ? "?" : "." + one.name)) }
         return out
+    }
+    var _place: Int? {
+        var at = 0
+        for one in _parts {
+            if one.place < 0 { return nil }
+            at += one.place
+        }
+        return at
     }
     // The name of the last property, for those who look things up by it
     var _name: String { return _parts.last?.name ?? "self" }

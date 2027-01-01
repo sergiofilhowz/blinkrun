@@ -469,7 +469,7 @@ enum MemoryLayout<T> {
     static func size(ofValue value: T) -> Int { return _size(T.self) }
     static func stride(ofValue value: T) -> Int { return _stride(T.self) }
     static func alignment(ofValue value: T) -> Int { return _align(T.self) }
-    static func offset(of key: PartialKeyPath<T>) -> Int? { return nil }
+    static func offset(of key: PartialKeyPath<T>) -> Int? { return key._place }
 }
 
 func withExtendedLifetime<T, R, E: Error>(_ x: T, _ body: () throws(E) -> R) throws(E) -> R {

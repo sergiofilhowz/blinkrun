@@ -179,14 +179,44 @@ fn (m: mut Maker)->said_parts(parts: []Part) Val {
                 if i == 0 {
                     argument = kept
                 } else {
-                    out->push(m->join(part_type, [m->int(-3), m->text_value(""), kept]))
+                    out->push(m->join(part_type, [m->int(-3), m->text_value(""), kept, m->int(-1)]))
                 }
             }
         }
         let shown: Val = m->text_value(name)
-        out->push(m->owed(m->take(m->join(part_type, [m->int(what), shown, argument]))))
+        let at: i64 = m->place_of_part(p)
+        out->push(m->owed(m->take(m->join(part_type, [m->int(what), shown, argument, m->int(at)]))))
     }
     return m->array_with(out, part_type)
+}
+
+// How far into the value a part is, where it is kept in it as it is; or -1.
+fn (m: mut Maker)->place_of_part(p: Part) i64 {
+    if p.kind != lang::Nk.PathMember || m.is_class(p.base) {
+        return -1
+    }
+    if !p.found || p.pick.how == lang::HOW_SELF {
+        return 0
+    }
+    if p.pick.how == lang::HOW_ITEM {
+        let l: Layout = m->layout(p.base)
+        return i64(m.field_at(l, usize(p.pick.decl)).at)
+    }
+    let d: lang::Decl = m.w.decl(p.pick.decl)
+    let other: u32 = (
+        lang::D_COMPUTED | lang::D_LAZY | lang::D_WRAPPED | lang::D_OBSERVED | lang::D_STATIC
+    )
+    if d.kind != lang::Dk.Var || (d.flags & other) != 0 {
+        return -1
+    }
+    let l: Layout = m->layout(p.base)
+    for i in 0..<usize(l.fields) {
+        let f: FieldAt = m.field_at(l, i)
+        if f.decl == p.pick.decl {
+            return i64(f.at)
+        }
+    }
+    return -1
 }
 
 // The code of a path, with what it holds.

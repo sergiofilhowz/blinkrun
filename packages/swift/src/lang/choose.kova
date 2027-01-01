@@ -1119,6 +1119,13 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
         }
         if v.kind == V_CLOSURE {
             if y.kind == Kd.Function {
+                if w.types.arity(b) == 1 && w->shape_of(v.node).count == 0 {
+                    // `{ … }` for a `(Value) -> T`: the `Value` may be nothing at all.
+                    let only: Kd = w.types.kind(w.types.param(b, 0))
+                    if only == Kd.Param || only == Kd.Member {
+                        return true
+                    }
+                }
                 return w->closure_fits_type(v.node, b)
             }
             return y.kind == Kd.Param || y.kind == Kd.Any
@@ -1312,6 +1319,11 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
     let first: u32 = w->begin_choices()
     w->look_up(meta, W_INIT, HOW_STATIC)
     if w.s.choices.len() == usize(first) {
+        if call.count == 0 && type == T_VOID {
+            // `Void()`
+            w->note(Nt.Pick, c.node, 0, 0, type, HOW_SELF)
+            return w->relate(type, w->head(c.b), Ck.Equal, c.node)
+        }
         let text: String = w->show_type(w->clear(type))
         return w->fail(c.node, "`${text}` has no `init`")
     }
@@ -1611,9 +1623,27 @@ fn (w: mut Program)->wants_opened(decl: u32, param: u32, given: u32) bool {
 // ---- operators ----
 
 // An operator is looked for in the types of what it stands between: that is where `swiftc` finds
-// it, among all others.
+// it, among all others. `1 << n`, of which the `n` says nothing
+fn (w: mut Program)->shifts_literal(c: Con) bool {
+    match c.c {
+        W_OP_SHIFT_LEFT, W_OP_SHIFT_RIGHT, W_OP_MASK_LEFT, W_OP_MASK_RIGHT => {
+            let call: CallInfo = w.s.calls[usize(c.d)]
+            let type: u32 = w->head(w.s.args[usize(call.first)].type)
+            return w.types.kind(type) == Kd.Var && w->result_goal(c.b, 0) == 0
+        }
+        _ => return false
+    }
+}
+
 fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     let call: CallInfo = w.s.calls[usize(c.d)]
+    if !now && w->shifts_literal(c) {
+        // `(1 << n) - 1` where a `UInt` is wanted: that comes to it through the other operator.
+        w.s.cons[usize(con)].done = false
+        w->wait_on(con, w.s.args[usize(call.first)].type)
+        w->wait_on(con, c.b)
+        return true
+    }
     let first: u32 = w->begin_choices()
     let file: u32 = w.decl(w.s.ctx).file
     var known: usize = 0
@@ -1698,7 +1728,7 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         if (
             result != 0
             && w.types.kind(result) != Kd.Var
-            && w.s.choices.len() > usize(first)
+            && (implicit || w.s.choices.len() > usize(first))
             && !w.has_base(usize(first), result)
         ) {
             w->look_in(result, c.c, true, file)
@@ -2380,7 +2410,7 @@ fn (w: mut Program)->next_step() Step {
             // `"a,b".split(…)`: nothing else says what it is.
             rank = 28
         }
-        if rank < best.rank {
+        if rank < best.rank && (rank != 10 || !w->fed_by_choice(v)) {
             best = Step{ kind: Sk.Bind, at: v, rank: rank }
         }
     }
@@ -2397,6 +2427,35 @@ fn (w: mut Program)->next_step() Step {
     return best
 }
 
+// Whether one of several things of a name goes to what has `v` in it: `x.it ?? y`, `it` being both
+// a variable and a method. Which one it is says more of `v`.
+fn (w: mut Program)->fed_by_choice(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || c.kind != Ck.Pick || c.b != 0 {
+            continue
+        }
+        let chosen: u32 = w->head(c.a)
+        if w.types.kind(chosen) != Kd.Var {
+            continue
+        }
+        var one: u32 = w.info(chosen).wait
+        for one != 0 {
+            let wait: Wait = w.s.waits[usize(one)]
+            one = wait.next
+            let to: Con = w.s.cons[usize(wait.con)]
+            if to.done || (to.kind != Ck.Convert && to.kind != Ck.Argument) {
+                continue
+            }
+            let goal: u32 = w->clear(to.b)
+            if w->head(to.a) == chosen && w.types.kind(goal) != Kd.Var && w.mentions(goal, v) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
 fn (w: mut Program)->has_known_param(function: u32) bool {
     for i in 0..<w.types.arity(function) {
         let type: u32 = w->head(w.types.param(function, i))
@@ -2410,6 +2469,9 @@ fn (w: mut Program)->has_known_param(function: u32) bool {
 // Of the operators that wait, the one of which the most is known goes first: in `a + 1 << 16` the
 // `+` says what the 1 is.
 fn (w: mut Program)->operator_rank(c: Con) u32 {
+    if w->shifts_literal(c) {
+        return 200
+    }
     let call: CallInfo = w.s.calls[usize(c.d)]
     for i in 0..<usize(call.count) {
         let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
