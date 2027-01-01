@@ -1,0 +1,21 @@
+1.2.12 4800 1438416925 851975 1013 112
+0 0 37791 b2d33861 0 37780 true
+1 0 2611 8b4ea763 0 37780 true
+2 0 2646 ff025f2c 0 37780 true
+3 0 2678 6b4778c4 0 37780 true
+4 0 2568 c31e4c99 0 37780 true
+5 0 2597 f8cff8c1 0 37780 true
+6 0 2608 1661939b 0 37780 true
+7 0 2657 9c95f490 0 37780 true
+8 0 2480 ba6916bd 0 37780 true
+9 0 2480 ba6916bd 0 37780 true
+0 2620 b28df842 19 1 true -
+1 2621 1ef25a2 19 1 true -
+2 18705 d3da5bc7 19 1 true -
+3 18705 d3da5bc7 19 1 true -
+4 4059 5dbf8ac0 19 1 true -
+-3 37779 incorrect data check incorrect header check
+0 2d1f5327
+5000 line 603 of a file
+ 1 10 10 0 true buffer error
+exit 0

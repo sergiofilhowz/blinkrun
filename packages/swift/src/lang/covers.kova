@@ -65,7 +65,7 @@ fn (w: mut Program)->check_covers() {
 
 fn (w: mut Program)->check_cover(node: u32) {
     let n: Node = w.node(node)
-    let type: u32 = w.facts[usize(n.a)].type
+    let type: u32 = w.facts.at(n.a).type
     if type == 0 || type == T_ERROR {
         return
     }
@@ -196,7 +196,7 @@ fn (w: mut Program)->shape(node: u32, type: u32, names: bool, c: mut Cover) u32 
             }
         }
         Nk.IsPattern => {
-            match w->holds(type, w.facts[usize(n.a)].type) {
+            match w->holds(type, w.facts.at(n.a).type) {
                 ALWAYS => return ALL_OF_IT
                 WHO_KNOWS => c.unsure = true
                 _ => {}
@@ -204,7 +204,7 @@ fn (w: mut Program)->shape(node: u32, type: u32, names: bool, c: mut Cover) u32 
         }
         Nk.Cast => {
             if n.c == 0 {
-                let to: u32 = w.facts[usize(n.b)].type
+                let to: u32 = w.facts.at(n.b).type
                 let how: u8 = w->holds(type, to)
                 if how == ALWAYS {
                     let one: u32 = w->shape(n.a, to, names, mut c)
@@ -230,7 +230,7 @@ fn (w: mut Program)->shape(node: u32, type: u32, names: bool, c: mut Cover) u32 
 fn (w: Program).case_picked(node: u32) Pick {
     let none = Pick{ decl: 0, pack: 0, base: 0, next: 0, how: 0 }
     var out: Pick = none
-    var at: u32 = w.facts[usize(node)].pick
+    var at: u32 = w.facts.at(node).pick
     for at != 0 {
         let p: Pick = w.picks[usize(at)]
         if p.how == HOW_MATCH {

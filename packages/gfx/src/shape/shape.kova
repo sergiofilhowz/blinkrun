@@ -62,6 +62,12 @@ pub struct Buffer {
     pub down: bool,
     lig_serial: u32,
     has_ignorable: bool,
+    // The glyphs of the sign that joins the letters of its script and of the dotted circle, 0 if
+    // the font has none.
+    halant: u32,
+    circle: u32,
+    // How many glyphs there were when the lookup that runs began.
+    was_long: usize,
 }
 
 pub fn Buffer.new() Buffer {
@@ -72,6 +78,9 @@ pub fn Buffer.new() Buffer {
         down: false,
         lig_serial: 0,
         has_ignorable: false,
+        halant: 0,
+        circle: 0,
+        was_long: 0,
     }
 }
 
@@ -82,6 +91,8 @@ pub fn (b: mut Buffer)->clear(rtl: bool, down: bool) {
     b.down = down
     b.lig_serial = 0
     b.has_ignorable = false
+    b.halant = 0
+    b.circle = 0
 }
 
 // Adds a character at byte `cluster` of the text.
@@ -117,10 +128,10 @@ fn (b: mut Buffer)->merge_clusters(from: usize, to: usize) {
     if to <= from + 1 || to > b.info.len() {
         return
     }
-    var first: u32 = b.info[from].cluster
-    for i in (from + 1)..<to {
-        if b.info[i].cluster < first {
-            first = b.info[i].cluster
+    var first: u32 = u32.MAX
+    for i in b.info[from..<to] {
+        if i.cluster < first {
+            first = i.cluster
         }
     }
     var start: usize = from
@@ -131,8 +142,8 @@ fn (b: mut Buffer)->merge_clusters(from: usize, to: usize) {
     for start > 0 && b.info[start - 1].cluster == b.info[start].cluster {
         start -= 1
     }
-    for i in start..<end {
-        b.info[i].cluster = first
+    for i in mut b.info[start..<end] {
+        i.cluster = first
     }
 }
 

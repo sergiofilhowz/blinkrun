@@ -65,6 +65,10 @@ pub fn (p: mut Page)->window_print(vm: mut jsvm::Vm) {
 // Shows the file chooser of a file input. When nobody waits for it, it is dismissed at once, as
 // without a screen.
 fn (p: mut Page)->ask_for_files(node: u32) {
+    if p.options.in_app {
+        p->let_choose(node)
+        return
+    }
     if p.intercept_files {
         p.events->push(
             PageEvent.FileChooser{

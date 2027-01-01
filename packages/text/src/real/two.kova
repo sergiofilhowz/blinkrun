@@ -1,0 +1,135 @@
+import std::math
+
+// A number as the sum of two, the second of which is what the first lacks: about 106 bits.
+pub struct Two {
+    pub hi: f64,
+    pub lo: f64,
+}
+
+pub fn Two.of(x: f64) Two {
+    return Two{ hi: x, lo: 0.0 }
+}
+
+// a + b, whole
+pub fn sum(a: f64, b: f64) Two {
+    let s: f64 = a + b
+    let c: f64 = s - a
+    return Two{ hi: s, lo: (a - (s - c)) + (b - c) }
+}
+
+// The same where `a` is the bigger one
+pub fn joined(a: f64, b: f64) Two {
+    let s: f64 = a + b
+    return Two{ hi: s, lo: b - (s - a) }
+}
+
+// a × b, whole
+pub fn product(a: f64, b: f64) Two {
+    // Each in two halves, whose products are exact: quicker than `fma` where that is a call.
+    let p: f64 = a * b
+    let x: f64 = 134217729.0 * a
+    let y: f64 = 134217729.0 * b
+    let a1: f64 = x - (x - a)
+    let b1: f64 = y - (y - b)
+    let a2: f64 = a - a1
+    let b2: f64 = b - b1
+    return Two{ hi: p, lo: ((a1 * b1 - p) + a1 * b2 + a2 * b1) + a2 * b2 }
+}
+
+// The number nearest to a + b where that is certain though b is off by as much as `off`
+pub fn certain(a: f64, b: f64, off: f64) ?f64 {
+    let low: f64 = a + (b - off)
+    if low == a + (b + off) {
+        return low
+    }
+    return null
+}
+
+pub fn (a: Two) + (b: Two) Two {
+    let s: Two = sum(a.hi, b.hi)
+    let t: Two = sum(a.lo, b.lo)
+    let u: Two = joined(s.hi, s.lo + t.hi)
+    return joined(u.hi, u.lo + t.lo)
+}
+
+pub fn -(a: Two) Two {
+    return Two{ hi: -a.hi, lo: -a.lo }
+}
+
+pub fn (a: Two) - (b: Two) Two {
+    return a + -b
+}
+
+pub fn (a: Two) * (b: Two) Two {
+    let p: Two = product(a.hi, b.hi)
+    return joined(p.hi, p.lo + (a.hi * b.lo + a.lo * b.hi))
+}
+
+pub fn (a: Two) / (b: Two) Two {
+    let q: f64 = a.hi / b.hi
+    let rest: Two = a - b * Two.of(q)
+    return joined(q, (rest.hi + rest.lo) / b.hi)
+}
+
+pub fn (a: Two).plus(x: f64) Two {
+    let s: Two = sum(a.hi, x)
+    return joined(s.hi, s.lo + a.lo)
+}
+
+pub fn (a: Two) * (x: f64) Two {
+    let p: Two = product(a.hi, x)
+    return joined(p.hi, p.lo + a.lo * x)
+}
+
+// By a power of two
+pub fn (a: Two).scaled(x: f64) Two {
+    return Two{ hi: a.hi * x, lo: a.lo * x }
+}
+
+pub fn (a: Two).one() f64 {
+    return a.hi + a.lo
+}
+
+pub fn (a: Two).root() Two {
+    if a.hi <= 0.0 {
+        return Two.of(0.0)
+    }
+    let s: f64 = math::sqrt(a.hi)
+    let rest: Two = a - product(s, s)
+    return joined(s, rest.hi / (2.0 * s))
+}
+
+// 2^n of any n that a normal number has
+pub fn power_of_two(n: i32) f64 {
+    return f64.from_bits(u64(n + 1023) << 52)
+}
+
+// a × 2^n with one rounding only, also where what comes out has fewer bits than others
+pub fn (a: Two).lifted(n: i32) f64 {
+    let whole: f64 = a.one()
+    if whole == 0.0 || !math::is_finite(whole) {
+        return whole
+    }
+    let e: i32 = i32((f64.to_bits(whole) >> 52) & 0x7FF) - 1023 + n
+    if e > 1100 {
+        return whole * f64.INF
+    }
+    if e >= -1022 {
+        return whole * power_of_two(n / 2) * power_of_two(n - n / 2)
+    }
+    if e < -1080 {
+        return math::copysign(0.0, whole)
+    }
+    // As a whole count of the smallest number
+    let up: i32 = n + 1074
+    let x: f64 = a.hi * power_of_two(up / 2) * power_of_two(up - up / 2)
+    let y: f64 = a.lo * power_of_two(up / 2) * power_of_two(up - up / 2)
+    var count: f64 = math::round_even(x)
+    let rest: f64 = (x - count) + y
+    if rest > 0.5 || (rest == 0.5 && count % 2.0 != 0.0) {
+        count += 1.0
+    } else if rest < -0.5 || (rest == -0.5 && count % 2.0 != 0.0) {
+        count -= 1.0
+    }
+    return math::copysign(f64.from_bits(u64(math::abs(count))), whole)
+}

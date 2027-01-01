@@ -50,8 +50,8 @@ extension View {
 
 // MARK: Tabs of larger screens
 
-public struct SidebarAdaptableTabViewStyle: TabViewStyle { public nonisolated init() {} }
-public struct TabBarOnlyTabViewStyle: TabViewStyle { public nonisolated init() {} }
+nonisolated public struct SidebarAdaptableTabViewStyle: TabViewStyle { public nonisolated init() {} }
+nonisolated public struct TabBarOnlyTabViewStyle: TabViewStyle { public nonisolated init() {} }
 extension TabViewStyle where Self == SidebarAdaptableTabViewStyle { public nonisolated static var sidebarAdaptable: Self { Self() } }
 extension TabViewStyle where Self == TabBarOnlyTabViewStyle { public nonisolated static var tabBarOnly: Self { Self() } }
 public struct TabCustomizationBehavior: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), reorderable = Self(own: 1), disabled = Self(own: 2) }

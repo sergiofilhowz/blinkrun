@@ -1,0 +1,18 @@
+x++ 6000003
+x += 1 6000003
+x = x + 1 by exchange 6000003
+atomic_fetch_add 6000003
+compare_exchange_weak 6000003
+__atomic_add_fetch 6000003
+__sync_fetch_and_add 6000003
+__sync_bool_compare_and_swap 6000003
+__atomic_compare_exchange_n 6000003
+a lock by exchange 6000003
+atomic_flag 6000003
+__atomic_test_and_set 6000003
+double += 1 6000003
+unsigned char++ 131
+bits by xor 1
+two words 6000003
+a large struct 7070
+exit 0

@@ -67,6 +67,80 @@ test "texts are as wide and high as in Chromium" (io: std::Io) {
     testing::expect(fonts->span("Arial", 16.0, "AVATAR", no_kerning) == "64.015625 17.0 18.0")
 }
 
+// Each has a letter that stands elsewhere than it is written, or one that others make together.
+test "syllables of India's scripts are as wide as in Chromium" (io: std::Io) {
+    if try fs::stat(FONTS, io) == null {
+        return
+    }
+    var fonts = try FontSystem.open([FONTS], io)
+    fonts->expect_widths(
+        "FreeSans",
+        [
+            "हिन्दी",
+            "35.125",
+            "क्षत्रिय",
+            "39.828125",
+            "प्रार्थना",
+            "42.375",
+            "र्कि",
+            "19.5",
+            "अँग्रेज़ी",
+            "43.375",
+            "विद्युत्",
+            "40.6875",
+            "ि",
+            "20.53125",
+            "क्\u{200D}ष",
+            "19.25",
+        ],
+    )
+    fonts->expect_widths(
+        "FreeSerif",
+        [
+            "दृष्टि",
+            "38.3125",
+            "যন্ত্র",
+            "23.46875",
+            "কৌশল",
+            "42.171875",
+            "র্কে",
+            "16.8125",
+            "ગુજરાતી",
+            "67.75",
+            "ઇજિપ્ટિયન",
+            "92.09375",
+            "ਪ੍ਰੇਮ",
+            "26.0",
+            "கொடு",
+            "52.703125",
+            "ஸ்ரீ",
+            "26.640625",
+            "ಕರ್ನಾಟಕ",
+            "59.609375",
+            "ಕ್ರಿಯೆ",
+            "32.421875",
+            "മലയാളം",
+            "67.375",
+            "ക്രൈസ്തവ",
+            "73.671875",
+            "ଓଡ଼ିଆ",
+            "47.96875",
+            "କ୍ଷେତ୍ର",
+            "55.609375",
+        ],
+    )
+}
+
+// Words of 20 px, each before its width.
+fn (fonts: mut FontSystem)->expect_widths(font: String, words: []String) {
+    for i in 0..<(words.len() / 2) {
+        let plain = TextOptions{ .. }
+        testing::expect(
+            fonts->span(font, 20.0, words[i * 2], plain) == "${words[i * 2 + 1]} 20.0 22.0",
+        )
+    }
+}
+
 test "faces that are still loading" (io: std::Io) {
     if try fs::stat(FONTS, io) == null {
         return

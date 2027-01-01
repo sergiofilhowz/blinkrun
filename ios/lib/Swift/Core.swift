@@ -538,6 +538,8 @@ enum MemoryLayout<T> {
 
 // The value as what it is of, where the two are one type: asked by code that is written once for any
 func _specialize<T, U>(_ x: T, for: U.Type) -> U? { return T.self == U.self ? unsafeBitCast(x, to: U.self) : nil }
+// What is in an `any`, which the compiler opens for this one whatever `body` asks of it
+func _openExistential<ContainedType, ResultType>(_ existential: ContainedType, do body: (_ escapingClosure: ContainedType) throws -> ResultType) rethrows -> ResultType { return try body(existential) }
 func withExtendedLifetime<T, R, E: Error>(_ x: T, _ body: () throws(E) -> R) throws(E) -> R {
     defer { _keep(x) }
     return try body()

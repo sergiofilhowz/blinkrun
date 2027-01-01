@@ -1,3 +1,4 @@
+import std
 import std::math
 
 // Writes JPEG files byte for byte as Skia does through libjpeg-turbo: colours at half their size
@@ -422,17 +423,54 @@ fn best_codes(often: [256]u32) JpegCodes {
             }
         }
     }
+    out->number()
+    return out
+}
+
+// How many codes there are of each length, and their symbols, as files have them: the tables K.3 to
+// K.6 of the standard.
+const LIGHT_DC: [1]String = ["00010501010101010100000000000000000102030405060708090a0b"]
+const COLOR_DC: [1]String = ["00030101010101010101010000000000000102030405060708090a0b"]
+const LIGHT_AC: [4]String = [
+    "0002010303020403050504040000017d01020300041105122131410613516107227114328191a1082342b1c11552d1f0",
+    "2433627282090a161718191a25262728292a3435363738393a434445464748494a535455565758595a63646566676869",
+    "6a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5",
+    "c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9fa",
+]
+const COLOR_AC: [4]String = [
+    "00020102040403040705040400010277000102031104052131061241510761711322328108144291a1b1c109233352f0",
+    "156272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a636465666768",
+    "696a737475767778797a82838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3",
+    "c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9fa",
+]
+
+fn usual_codes(table: []String) JpegCodes {
+    let bytes: List<u8> = from_hex(table)
+    var out = JpegCodes{
+        counts: [16]u8.filled(0),
+        symbols: List<u8>.new(),
+        codes: [256]u32.filled(0),
+    }
+    for i in 0..<16 {
+        out.counts[i] = bytes[i]
+    }
+    out.symbols->append(bytes[16..<bytes.len()])
+    out->number()
+    return out
+}
+
+// Gives each symbol its code: from short to long, each one more than the one before.
+fn (c: mut JpegCodes)->number() {
     var code: u32 = 0
     var at: usize = 0
-    for l in 1..=16 {
-        for _ in 0..<many[l] {
-            out.codes[usize(out.symbols[at])] = (u32(l) << 16) | code
+    for l in 0..<16 {
+        for _ in 0..<c.counts[l] {
+            c.codes[usize(c.symbols[at])] = (u32(l + 1) << 16) | code
             code += 1
             at += 1
         }
         code <<= 1
     }
-    return out
 }
 
 struct JpegCodes {
@@ -560,27 +598,41 @@ fn (p: Plane).blocks(scales: [64]u32, columns: usize, rows: usize, step: usize) 
 
 // Px must be premultiplied: what is transparent becomes black.
 pub fn encode_jpeg(width: u32, height: u32, pixels: []u32, quality: u32) List<u8> {
+    var how: ColorSize = ColorSize.Whole
+    if quality < 100 {
+        how = ColorSize.Halved
+    }
     return write_jpeg(
         width,
         height,
         pixels,
         scales_at(quality, LIGHT_SCALES),
         scales_at(quality, COLOR_SCALES),
-        quality < 100,
+        how,
         from_hex(PROFILE),
+        false,
     )
 }
 
+// Colours as fine as the light, at half its size, or none.
+pub enum ColorSize implements std::Equality {
+    Whole,
+    Halved,
+    Gray,
+}
+
 // The same with scales of one's own, each from 1 to 255, row by row: how coarse light and colour
-// are. `extra` is what goes after the head.
+// are. `extra` is what goes after the head. `usual` codes are those that the standard gives as
+// examples, with each row of units beginning anew.
 pub fn write_jpeg(
     width: u32,
     height: u32,
     pixels: []u32,
     light: [64]u32,
     color: [64]u32,
-    halved: bool,
+    how: ColorSize,
     extra: []u8,
+    usual: bool,
 ) List<u8> {
     let w: usize = usize(width)
     let h: usize = usize(height)
@@ -588,7 +640,11 @@ pub fn write_jpeg(
     if w == 0 || h == 0 || w > 65500 || h > 65500 {
         return writer.out
     }
-    let planes: [3]Plane = planes_of(w, h, pixels, halved)
+    var parts: usize = 3
+    if how == ColorSize.Gray {
+        parts = 1
+    }
+    let planes: [3]Plane = planes_of(w, h, pixels, how == ColorSize.Halved)
     let step: usize = planes[0].columns / planes[1].columns
     let small_w: usize = (w + step - 1) / step
     let small_h: usize = (h + step - 1) / step
@@ -604,7 +660,7 @@ pub fn write_jpeg(
     var before: [3]i32 = [0, 0, 0]
     for y in 0..<planes[1].rows {
         for x in 0..<planes[1].columns {
-            for part in 0..<3 {
+            for part in 0..<parts {
                 for at in planes[part].unit_of(part, x, y, step) {
                     let block: [64]i16 = blocks[part][at]
                     often[math::min(part, 1)]->count(block, before[part])
@@ -613,8 +669,15 @@ pub fn write_jpeg(
             }
         }
     }
-    let dc: [2]JpegCodes = [best_codes(often[0].dc_often), best_codes(often[1].dc_often)]
-    let ac: [2]JpegCodes = [best_codes(often[0].ac_often), best_codes(often[1].ac_often)]
+    let dc: [2]JpegCodes
+    let ac: [2]JpegCodes
+    if usual {
+        dc = [usual_codes(LIGHT_DC), usual_codes(COLOR_DC)]
+        ac = [usual_codes(LIGHT_AC), usual_codes(COLOR_AC)]
+    } else {
+        dc = [best_codes(often[0].dc_often), best_codes(often[1].dc_often)]
+        ac = [best_codes(often[0].ac_often), best_codes(often[1].ac_often)]
+    }
     writer.out->append([
         0xFF,
         0xD8,
@@ -638,29 +701,38 @@ pub fn write_jpeg(
         0,
     ])
     writer.out->append(extra)
-    for i in 0..<2 {
-        writer.out->append([0xFF, 0xDB, 0, 67, u8(i)])
-        for k in ZIGZAG {
-            if i == 0 {
-                writer.out->push(u8(light[usize(k)]))
-            } else {
-                writer.out->push(u8(color[usize(k)]))
-            }
-        }
+    if !usual {
+        writer->scales(0, light)
+        writer->scales(1, color)
     }
-    writer.out->append([0xFF, 0xC0, 0, 17, 8])
+    writer.out->append([0xFF, 0xC0, 0, u8(8 + 3 * parts), 8])
     writer->put16(height)
     writer->put16(width)
-    writer.out->append([3, 1, u8((step << 4) | step), 0, 2, 0x11, 1, 3, 0x11, 1])
-    for i in 0..<2 {
+    writer.out->append([u8(parts), 1, u8((step << 4) | step), 0])
+    if parts > 1 {
+        writer.out->append([2, 0x11, 1, 3, 0x11, 1])
+    }
+    for i in 0..<math::min(parts, 2) {
         writer->table(u8(i), dc[i])
         writer->table(u8(0x10 + i), ac[i])
     }
-    writer.out->append([0xFF, 0xDA, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0])
+    if usual {
+        writer->scales(0, light)
+        if parts > 1 {
+            writer->scales(1, color)
+        }
+        writer.out->append([0xFF, 0xDD, 0, 4])
+        writer->put16(u32(planes[1].columns))
+    }
+    writer.out->append([0xFF, 0xDA, 0, u8(6 + 2 * parts), u8(parts), 1, 0])
+    if parts > 1 {
+        writer.out->append([2, 0x11, 3, 0x11])
+    }
+    writer.out->append([0, 63, 0])
     before = [0, 0, 0]
     for y in 0..<planes[1].rows {
         for x in 0..<planes[1].columns {
-            for part in 0..<3 {
+            for part in 0..<parts {
                 let which: usize = math::min(part, 1)
                 for at in planes[part].unit_of(part, x, y, step) {
                     let block: [64]i16 = blocks[part][at]
@@ -669,13 +741,30 @@ pub fn write_jpeg(
                 }
             }
         }
+        if usual && y + 1 < planes[1].rows {
+            writer->fill_up()
+            writer.out->append([0xFF, 0xD0 + u8(y % 8)])
+            before = [0, 0, 0]
+        }
     }
-    if writer.count > 0 {
-        let left: u32 = 8 - writer.count
-        writer->put((u32(1) << left) - 1, left)
-    }
+    writer->fill_up()
     writer.out->append([0xFF, 0xD9])
     return writer.out
+}
+
+fn (w: mut JpegWriter)->scales(id: u8, scales: [64]u32) {
+    w.out->append([0xFF, 0xDB, 0, 67, id])
+    for k in ZIGZAG {
+        w.out->push(u8(scales[usize(k)]))
+    }
+}
+
+// Ones up to the end of a byte.
+fn (w: mut JpegWriter)->fill_up() {
+    if w.count > 0 {
+        let left: u32 = 8 - w.count
+        w->put((u32(1) << left) - 1, left)
+    }
 }
 
 // Where the blocks of a unit lie in a part's list.

@@ -110,6 +110,8 @@ pub struct TabOptions {
     pub in_app: bool = false,
     // Scripts open windows only for a user who has just done something.
     pub blocks_popups: bool = false,
+    // No letters are smaller than this.
+    pub least_font: f64 = 0,
     // What is in `window.webkit.messageHandlers`.
     pub app_handlers: List<AppHandler> = List<AppHandler>.new(),
     // The worlds that its scripts have run in so far.
@@ -367,6 +369,12 @@ pub enum PageEvent {
         frame: u32,
         node: u32,
         multiple: bool,
+    },
+    // In an app: something of the phone's own has to show what there is to choose, which ends with
+    // `tab->choose`, `tab->fill`, `tab->set_files` or `tab->close_choice`.
+    Choosing {
+        frame: u32,
+        node: u32,
     },
     // A call of an exposed function, answered with `tab->answer(frame, call, …)`.
     Called {

@@ -228,7 +228,7 @@ extension UICollectionViewCell: Face {}
 
 // MARK: What is at the ends of a cell in a list
 
-@MainActor @preconcurrency public struct UICellAccessory {
+public struct UICellAccessory {
     @_foreign("UICellAccessoryDisplayedState") public nonisolated enum DisplayedState: Int, Sendable { case always, whenEditing, whenNotEditing }
     @_foreign("UICellAccessoryType") public nonisolated enum AccessoryType: Int, Sendable { case disclosureIndicator, outlineDisclosure, checkmark, delete, insert, reorder, multiselect, label, detail, popUpMenu, customView }
     public nonisolated enum LayoutDimension: Hashable, Sendable { case actual, standard, custom(CGFloat) }
