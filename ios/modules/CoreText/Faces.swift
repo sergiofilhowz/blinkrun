@@ -104,7 +104,10 @@ extension CTFont {
     public var names: (postScript: String, family: String, full: String, style: String) {
         if let file { return (file.postScript, file.family, file.full, file.subfamily) }
         if let face { return (face.postScript, face.family, face.full, face.style) }
-        return (descriptor.name ?? "", ".AppleSystemUIFont", "System Font", "Regular")
+        // The usual letters say their weight and that they lean.
+        let all = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"], leans = descriptor.signs & 1 != 0
+        let name = system == .usual ? ".SFUI-" + all[max(0, min(8, Int((cssWeight / 100).rounded()) - 1))] + (leans ? "Italic" : "") : descriptor.name ?? ""
+        return (name, ".AppleSystemUIFont", "System Font", "Regular")
     }
 }
 extension CTFontDescriptor {

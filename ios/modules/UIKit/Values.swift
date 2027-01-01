@@ -366,7 +366,12 @@ extension CTFontDescriptor {
         return out
     }
     public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Self.plain(a)) }
-    @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024) }
+    public nonisolated convenience init(name: String, size: CGFloat) { self.init([kCTFontNameAttribute: name, kCTFontSizeAttribute: size]) }
+    @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024)
+        public static let traitVertical = Self(rawValue: 1 << 11), traitUIOptimized = Self(rawValue: 1 << 12), traitTightLeading = Self(rawValue: 1 << 15), traitLooseLeading = Self(rawValue: 1 << 16)
+        public static let classMask = Self(rawValue: 0xF000_0000), classOldStyleSerifs = Self(rawValue: 1 << 28), classTransitionalSerifs = Self(rawValue: 2 << 28), classModernSerifs = Self(rawValue: 3 << 28), classClarendonSerifs = Self(rawValue: 4 << 28), classSlabSerifs = Self(rawValue: 5 << 28)
+        public static let classFreeformSerifs = Self(rawValue: 7 << 28), classSansSerif = Self(rawValue: 8 << 28), classOrnamentals = Self(rawValue: 9 << 28), classScripts = Self(rawValue: 10 << 28), classSymbolic = Self(rawValue: 12 << 28)
+    }
     public nonisolated var symbolicTraits: SymbolicTraits { SymbolicTraits(rawValue: signs) }
     @_foreign("UIFontDescriptorSystemDesign") public nonisolated struct SystemDesign: Hashable, Sendable {
         public let rawValue: String

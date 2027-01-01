@@ -40,6 +40,13 @@ final class FontTests: XCTestCase {
         XCTAssertEqual(UIFont.fontNames(forFamilyName: "Georgia").sorted(), ["Georgia", "Georgia-Bold", "Georgia-BoldItalic", "Georgia-Italic"])
         XCTAssertEqual(UIFont.fontNames(forFamilyName: "No such font"), [])
     }
+    func testWhatTheSystemsFontIsCalled() {
+        XCTAssertEqual(UIFont.systemFont(ofSize: 17).fontName, ".SFUI-Regular")
+        XCTAssertEqual(UIFont.systemFont(ofSize: 17, weight: .semibold).fontName, ".SFUI-Semibold")
+        XCTAssertEqual(UIFont.boldSystemFont(ofSize: 17).fontName, ".SFUI-Semibold")
+        XCTAssertEqual(UIFont.italicSystemFont(ofSize: 17).fontName, ".SFUI-RegularItalic")
+        XCTAssertTrue(UIFont.systemFont(ofSize: 17).description.hasSuffix("> font-family: \".SFUI-Regular\"; font-weight: normal; font-style: normal; font-size: 17.00pt"))
+    }
     func testAFontByNameHasItsOwnMeasures() throws {
         let f = try XCTUnwrap(UIFont(name: "Helvetica", size: 17))
         XCTAssertEqual(f.ascender, 15.640, accuracy: 0.001)

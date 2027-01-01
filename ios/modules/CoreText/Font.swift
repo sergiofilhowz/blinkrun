@@ -100,6 +100,10 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public init?(coder: NSCoder) { unready("decoding a font") }
     public override func isEqual(_ other: Any?) -> Bool { (other as? CTFont).map { $0.descriptor == descriptor && $0.size == size && $0.matrix == matrix } ?? false }
     public override var hash: Int { var h = Hasher(); h.combine(descriptor); h.combine(size); return h.finalize() }
+    public override var description: String {
+        let s = descriptor.signs, c = Int((size * 100).rounded())
+        return "<UICTFont: 0x\(String(UInt(bitPattern: ObjectIdentifier(self).hashValue), radix: 16))> font-family: \"\(names.postScript)\"; font-weight: \(s & 2 != 0 ? "bold" : "normal"); font-style: \(s & 1 != 0 ? "italic" : "normal"); font-size: \(c / 100).\(c % 100 < 10 ? "0" : "")\(c % 100)pt"
+    }
     /// The heights of the iPhone's own fonts, which are numbers that anybody may measure: in 2048ths of the size.
     private func scaled(_ system: Int, _ own: KeyPath<Face, CGFloat>, _ of: (FontFile) -> Int) -> CGFloat {
         if let face { return face[keyPath: own] * size }
