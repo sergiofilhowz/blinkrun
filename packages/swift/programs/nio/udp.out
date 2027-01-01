@@ -1,0 +1,20 @@
+false false
+   A 1 true transportNotCapable -
+   TO BE HEARD 11 true transportNotCapable -
+    0 true transportNotCapable -
+   XXXXXXXXXXXX 1400 true transportNotCapable -
+   Write message too large
+true false
+   A 1 true transportNotCapable 127.0.0.1
+   TO BE HEARD 11 true transportNotCapable 127.0.0.1
+    0 true transportNotCapable 127.0.0.1
+   XXXXXXXXXXXX 1400 true transportNotCapable 127.0.0.1
+   Write message too large
+false true
+   A 1 true transportNotCapable -
+   TO BE HEARD 11 true transportNotCapable -
+    0 true transportNotCapable -
+   XXXXXXXXXXXX 1400 true transportNotCapable -
+   Write message too large
+over
+exit 0

@@ -1,0 +1,12 @@
+serves 127.0.0.1 true true false
+5 hello ["registered", "active", "inactive", "unregistered"]
+13 one two three ["registered", "active", "inactive", "unregistered"]
+1000000 0123456789012345678901234567890123456789 ["registered", "active", "inactive", "unregistered"]
+2000 0123456789012345678901234567890123456789 ["registered", "active", "inactive", "unregistered"]
+50 8 client 0 ["registered", "active", "inactive", "unregistered"] 9 client 49 ["registered", "active", "inactive", "unregistered"]
+refused 61
+taken 48
+false
+Already closed
+over
+exit 0
