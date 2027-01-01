@@ -42,7 +42,12 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
         lang::Nk.Yield => m->return_from(n)
         lang::Nk.Throw => {
             let mark: u32 = m.mark()
-            m->throw_value(m->expr(n.a))
+            let thrown: Val = m->expr(n.a)
+            if m.w.notes_throws {
+                let none: List<Val> = List<Val>.new()
+                m->ask_runtime("rt.thrown", none, lang::T_VOID)
+            }
+            m->throw_value(thrown)
             m->close(mark)
         }
         lang::Nk.Break, lang::Nk.Continue => m->leave_loop(n)

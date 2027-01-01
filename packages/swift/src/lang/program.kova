@@ -299,6 +299,8 @@ pub struct Program {
     pub generics: List<Generics>,
     pub files: List<SourceFile>,
     pub modules: List<Module>,
+    // Tests are in it, which say where an error was thrown.
+    pub notes_throws: bool,
     // For each module and each other one, whether it has anything of it, through others too
     reach: List<bool>,
     pub problems: List<Problem>,
@@ -420,6 +422,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         generics: List<Generics>.new(),
         files: List<SourceFile>.new(),
         modules: List<Module>.new(),
+        notes_throws: false,
         reach: List<bool>.new(),
         problems: List<Problem>.new(),
         globals: Map<u64, u32>.new(),

@@ -45,7 +45,7 @@ final class MonthView: UIView {
             v.at = skip + i
             (v.words, v.isNow, v.isSelected) = ("\(i + 1)", c.isDateInToday(d), c.isDate(d, inSameDayAs: picker.date))
             v.isEnabled = picker.isEnabled && has(d)
-            v.accessibilityLabel = picker.say(d, "EEEEMMMMd")
+            v.accessibilityLabel = (v.isNow ? "Today, " : "") + picker.say(d, "EEEEMMMMd")
             v.setNeedsDisplay()
         }
         weeks = (skip + count + 6) / 7
@@ -54,6 +54,14 @@ final class MonthView: UIView {
         ahead.isEnabled = picker.maximumDate.map { m in c.date(byAdding: .month, value: 1, to: start).map { $0 <= m } ?? true } ?? true
         [title, back, ahead].forEach { $0.setNeedsDisplay() }
         setNeedsLayout(); setNeedsDisplay()
+    }
+    /// The month with its arrows, and the days.
+    var asked: [NSObject] {
+        guard wheels == nil else { return subviews.filter { !$0.isHidden } }
+        func piece(_ v: Part, _ label: String, _ name: String, _ value: String? = nil, in inside: [NSObject] = []) -> AskedPiece { AskedPiece(v, .button, label, value: value, name: "DatePicker." + name, in: inside, enabled: v.isEnabled) }
+        let parts = [piece(back, "Previous Month", "PreviousMonth"), piece(ahead, "Next Month", "NextMonth"), piece(title, "Show year picker", "Show", title.words, in: [AskedPiece(title, .staticText, title.words, title.bounds.insetBy(dx: 4, dy: 4), in: [])])]
+        let days = cells.map { c in AskedPiece(c, .button, c.accessibilityLabel, in: [AskedPiece(c, .staticText, c.words)], enabled: c.isEnabled, selected: c.isSelected) }
+        return [AskedPiece(self, .button, "Month", value: title.words, CGRect(x: 0, y: 16, width: bounds.width, height: 113 / 3), in: parts), AskedPiece(self, .collectionView, CGRect(x: 0, y: 256 / 3, width: bounds.width, height: bounds.height - 256 / 3), in: days)]
     }
     private func has(_ d: Date) -> Bool {
         let c = own

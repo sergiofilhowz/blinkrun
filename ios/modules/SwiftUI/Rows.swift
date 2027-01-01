@@ -61,7 +61,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         var out: [Box] = [], before: RowBox?
         rows = []
         for (n, part) in parts.enumerated() {
-            for h in part.header { out.append(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self)) }
+            for h in part.header { out.append(HeadBox(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, self)) }
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, self)
                 rows.append(row)
@@ -71,7 +71,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? 17.5 : 0
                 out.append(over + under + kind.side > 0 ? Padded(EdgeInsets(top: over, leading: kind.side, bottom: under, trailing: kind.side), row, self) : row)
             }
-            for f in part.footer { out.append(Padded(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self)) }
+            for f in part.footer { out.append(HeadBox(Padded(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: kind.side, self)) }
         }
         lay(out.isEmpty)
         return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, self)

@@ -399,6 +399,7 @@ fn (p: mut Parser)->suffixes(first: u32, at: u32) u32 {
 fn (p: Parser).can_trail(id: u32) bool {
     match p.tree.at(id).kind {
         Nk.Name,
+        Nk.Dollar,
         Nk.Member,
         Nk.Specialized,
         Nk.Call,

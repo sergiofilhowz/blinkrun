@@ -16,6 +16,8 @@ struct Built {
 
 struct App {
     cases: List<lang::TestCase>,
+    // How many of them, the first ones, run inside of the app. The others open it themselves.
+    inside: usize,
     // The folder that is the app on an iPhone, and the program in it, which isn't there
     folder: String,
     executable: String,
@@ -61,7 +63,7 @@ fn accessor_of(bundle: String) sources::File {
 // The program that runs the tests of a plan, as it was read: nothing was looked for in it yet.
 fn read_tests(plan: project::Plan, io: std::Io) lang::Program!Failure {
     var all: sources::Sources = try sources_of(plan, io)
-    let text: String = sources::program_of_tests(plan.app, plan.tests)
+    let text: String = sources::program_of_tests(plan.app, plan.tests, plan.driving)
     all->add_module(
         "main",
         List<sources::File>.from([sources::File{ path: "main.swift", text: own text }]),
@@ -84,6 +86,13 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     for name in plan.tests {
         cases->append(w->add_tests(w->module_named(name)))
     }
+    let inside: usize = cases.len()
+    for name in plan.driving {
+        let at: u32 = w->module_named(name)
+        // What Xcode's XCTest brings along
+        w->open_beside(at, "XCTest", "XCUIAutomation")
+        cases->append(w->add_tests(at))
+    }
     if w.problems.len() > 0 {
         return Failure{ message: problems_of(w, 50) }
     }
@@ -92,7 +101,12 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     if executable == "" {
         executable = "Tests"
     }
-    let app = App{ cases: own cases, folder: folder.clone(), executable: "${folder}/${executable}" }
+    let app = App{
+        cases: own cases,
+        inside: inside,
+        folder: folder.clone(),
+        executable: "${folder}/${executable}",
+    }
     return Built{ program: own w, app: own app }
 }
 

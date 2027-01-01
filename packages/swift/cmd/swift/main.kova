@@ -69,7 +69,9 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     }
     let count: usize = given.len()
     if of.len() > 0 {
-        given->push(sources::File{ path: "main.swift", text: sources::program_of_tests(app, [of]) })
+        given->push(
+            sources::File{ path: "main.swift", text: sources::program_of_tests(app, [of], []) },
+        )
     }
     all->add_module("main", own given)
     var w: lang::Program = all->program(["main"])

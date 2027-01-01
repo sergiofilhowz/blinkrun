@@ -11,6 +11,7 @@ import CoreGraphics
         switch around["BLINKRUN_STAGE"] {
         case "shot": shoot()
         case "live": live()
+        case "asked": AskedApp.go(around["BLINKRUN_ASKS"] ?? "")
         default: break
         }
         while true { RunLoop.main.run(until: .distantFuture) }

@@ -183,7 +183,7 @@ final class Marked: Around {
     }
 }
 private let marks: Set<String> = [
-    "labelled", "toggled", "menuPart", "menuTitle", "menuInside",
+    "labelled", "toggled", "kind", "one", "stepper", "choice", "menu", "sign", "worth", "well", "sought", "menuPart", "menuTitle", "menuInside",
     "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "draggable", "dropDestination", "onDrag", "onDrop", "tag", "id", "coordinateSpace",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",

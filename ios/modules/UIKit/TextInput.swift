@@ -192,6 +192,8 @@ extension UITextViewDelegate {
 
 /// The words, the lines, the caret and the calls to its delegate are real.
 @MainActor @preconcurrency open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
+    /// SwiftUI's field that grows is one of these.
+    @_spi(Modules) public var isField = false
     public let textStorage: NSTextStorage, layoutManager: NSLayoutManager, textContainer: NSTextContainer
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
     public init(frame: CGRect, textContainer given: NSTextContainer?) {

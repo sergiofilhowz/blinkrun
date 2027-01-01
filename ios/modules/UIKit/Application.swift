@@ -87,6 +87,7 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func applicationWillResignActive(_ a: UIApplication)
     func applicationDidEnterBackground(_ a: UIApplication)
     func applicationWillEnterForeground(_ a: UIApplication)
+    func application(_ a: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool
     func application(_ a: UIApplication, configurationForConnecting: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration
 }
 extension UIApplicationDelegate {
@@ -98,6 +99,7 @@ extension UIApplicationDelegate {
     public func applicationWillResignActive(_ a: UIApplication) {}
     public func applicationDidEnterBackground(_ a: UIApplication) {}
     public func applicationWillEnterForeground(_ a: UIApplication) {}
+    public func application(_ a: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool { false }
     public func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration { s.configuration }
 }
 
@@ -109,6 +111,7 @@ extension UIApplicationDelegate {
         private init(own: String) { rawValue = "UIApplicationLaunchOptions\(own)Key" }
         public static let url = Self(own: "URL"), sourceApplication = Self(own: "SourceApplication"), remoteNotification = Self(own: "RemoteNotification"), annotation = Self(own: "Annotation"), location = Self(own: "Location"), userActivityDictionary = Self(own: "UserActivityDictionary"), userActivityType = Self(own: "UserActivityType"), shortcutItem = Self(own: "ShortcutItem"), bluetoothCentrals = Self(own: "BluetoothCentrals"), bluetoothPeripherals = Self(own: "BluetoothPeripherals"), cloudKitShareMetadata = Self(own: "CloudKitShareMetadata")
     }
+    @_foreign public nonisolated struct OpenURLOptionsKey: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
     @_foreign public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
     public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene()]; return a }()
     open weak var delegate: (any UIApplicationDelegate)?
@@ -171,7 +174,10 @@ extension UIApplicationDelegate {
     func sceneWillResignActive(_ s: UIScene)
     func sceneDidEnterBackground(_ s: UIScene)
     func sceneDidDisconnect(_ s: UIScene)
+    func scene(_ s: UIScene, openURLContexts: Set<UIOpenURLContext>)
 }
+/// A link that somebody else has the app open.
+@MainActor @preconcurrency public final class UIOpenURLContext: NSObject { public let url: URL; init(_ u: URL) { url = u } }
 extension UISceneDelegate {
     public func scene(_ s: UIScene, willConnectTo: UISceneSession, options: UIScene.ConnectionOptions) {}
     public func sceneWillEnterForeground(_ s: UIScene) {}
@@ -179,6 +185,7 @@ extension UISceneDelegate {
     public func sceneWillResignActive(_ s: UIScene) {}
     public func sceneDidEnterBackground(_ s: UIScene) {}
     public func sceneDidDisconnect(_ s: UIScene) {}
+    public func scene(_ s: UIScene, openURLContexts: Set<UIOpenURLContext>) {}
 }
 @MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate { var window: UIWindow? { get set } }
 extension UIWindowSceneDelegate { public var window: UIWindow? { get { nil } set {} } }
@@ -186,6 +193,13 @@ extension UIWindowSceneDelegate { public var window: UIWindow? { get { nil } set
 // MARK: Opening an app
 
 extension UIApplication {
+    /// The app is asked to open a link: the views that wait for one get it, and who it belongs to.
+    func take(_ url: URL) {
+        go(away: false)
+        func tell(_ v: UIView) -> Bool { v.takes(url) || v.subviews.contains(where: tell) }
+        if UIWindow.seen.reversed().contains(where: tell) { return }
+        if let scene = connectedScenes.first, let d = scene.delegate { d.scene(scene, openURLContexts: [UIOpenURLContext(url)]) } else { _ = delegate?.application(self, open: url, options: [:]) }
+    }
     /// Leaves the app for the home screen, or comes back to it, by way of a state in between: that lasts as long as the app takes to
     /// shrink or to grow.
     func go(away: Bool) {

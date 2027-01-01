@@ -78,7 +78,7 @@ extension Toggle: Made {
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
         }
-        return AnyView(AnyView(own).kept("toggled", isOn))
+        return AnyView(AnyView(own).kept("toggled", isOn, label))
     }
     private func erased<S: ToggleStyle>(_ s: S, _ c: ToggleStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }
@@ -93,7 +93,7 @@ private struct Switch: UIViewRepresentable {
     /// It takes two points less than it shows.
     func sizeThatFits(_ p: ProposedViewSize, uiView: UISwitch, context: Context) -> CGSize? { CGSize(width: 61, height: 28) }
 }
-extension Link: Made { func made(_ n: Node) -> some View { let open = n.env.openURL; return Button(action: { open(url) }) { label } } }
+extension Link: Made { func made(_ n: Node) -> some View { let open = n.env.openURL; return Button(action: { open(url) }) { label }.kept("kind", Kind.link) } }
 extension ShareLink: Made { func made(_ n: Node) -> some View { Button(action: { unready("the sheet that shares") as Void }) { label } } }
 extension NavigationLink: Made {
     /// Outside of a stack there is nowhere to go.
@@ -148,14 +148,15 @@ extension ProgressView: Made {
         let size = n.env.controlSize, circle = value == nil || n.env.told["progressViewStyle"]?.first is CircularProgressViewStyle
         if circle {
             let d: CGFloat = size == .mini || size == .small ? 14 : size == .large || size == .extraLarge ? 37 : 20
-            VStack { Sketch(width: d, height: d) { r, e, pen in Looks.spinner(into: pen.list, in: pen.snap(r), e.ownTint.flatMap { e.dye($0).color } ?? Looks.ink(.secondaryLabel, e.traits)) }; if let label { label.foregroundStyle(Color(uiColor: .secondaryLabel)) } }
+            VStack { Sketch(width: d, height: d) { r, e, pen in Looks.spinner(into: pen.list, in: pen.snap(r), e.ownTint.flatMap { e.dye($0).color } ?? Looks.ink(.secondaryLabel, e.traits)) }.kept("sign", "bar"); if let label { label.foregroundStyle(Color(uiColor: .secondaryLabel)) } }.kept("one", Kind.activityIndicator, label as Any, "1", value != nil)
         } else {
             let part = (value ?? 0) / max(total, .leastNonzeroMagnitude)
             VStack(alignment: .leading, spacing: 4) {
                 if let label { label }
-                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: e.tintInk, e.traits) }.accessibilityValue("\(Int(part * 100))%")
+                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: e.tintInk, e.traits) }.accessibilityValue("\(Int(part * 100))%").kept("sign", "bar")
                 if let now { now.font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel)) }
             }
+            .kept("one", Kind.progressIndicator, label as Any, "\(Int(part * 100))%")
         }
     }
 }
@@ -173,6 +174,7 @@ extension Slider: Made {
                 .overlay { GeometryReader { g in Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { v in editing(true); let at = (v.location.x - 18.5) / max(1, g.size.width - 37); go(to: n.env.isTurned ? 1 - at : at) }.onEnded { _ in editing(false) }) } }
                 .accessibilityValue("\(Int((part * 100).rounded()))%")
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
+                .kept("kind", Kind.slider, label)
             if let most { most }
         }
     }
@@ -190,15 +192,16 @@ extension Stepper: Made {
             .background { Sketch(mirrors: true) { r, e, pen in Looks.stepper(into: pen.list, at: pen.snap(r).origin, less: less, more: more, e.traits) } }
             .padding(.vertical, n.inList ? -6 : 0)
         }
+        .kept("stepper", label, now as Any)
     }
 }
 extension Picker: Made {
     func made(_ n: Node) -> some View {
         let style = n.env.told["pickerStyle"]?.first, tags: [Selection] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
-        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue)) { if let v = $0.base as? Selection { selection.wrappedValue = v } }
+        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), set: { if let v = $0.base as? Selection { selection.wrappedValue = v } }, rows: { Options<Selection>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
-        else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).padding(.vertical, row ? -5 : 0) }
-        else if style is WheelPickerStyle { RowWheel(selection: selection, tags: tags, content: content) }
+        else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl).padding(.vertical, row ? -5 : 0) }
+        else if style is WheelPickerStyle { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }
         else if style is InlinePickerStyle {
             ForEach(tags, id: \.self) { t in
                 Button { selection.wrappedValue = t } label: { HStack { Only(tag: t, content: content); Spacer(minLength: 0); if t == selection.wrappedValue { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) } }.contentShape(Rectangle()) }.buttonStyle(.plain)
@@ -212,6 +215,7 @@ extension Picker: Made {
                         .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: row ? 0 : 12))
                 }
                 .buttonStyle(QuietButtonStyle())
+                .kept("choice", label)
                 .padding(.vertical, row ? -7 : 0)
             }
         }
@@ -224,6 +228,7 @@ extension ColorPicker: Made {
             if !hidden { label; Spacer() }
             Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.resolve(in: e).cgColor, e.traits) }.padding(.vertical, n.inList ? -4 : 0)
         }
+        .kept("well", label, chosen)
     }
 }
 extension DatePicker: Made {
@@ -232,8 +237,8 @@ extension DatePicker: Made {
         return HStack {
             // A month says nothing of what it is for.
             if !hidden, !month { label; Spacer() }
-            if style is WheelDatePickerStyle { DateWheels(selection: selection, from: from, to: to, shown: shown) }
-            else if month { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .inline).padding(.leading, hidden ? 0 : 8) }
+            if style is WheelDatePickerStyle { DateWheels(selection: selection, from: from, to: to, shown: shown).kept("kind", Kind.datePicker, label) }
+            else if month { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .inline).kept("kind", Kind.datePicker, label).padding(.leading, hidden ? 0 : 8) }
             else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? 36 : 34.333).padding(.vertical, n.inList ? -7 : 0) }
         }
     }

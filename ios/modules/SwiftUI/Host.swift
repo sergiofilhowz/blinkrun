@@ -320,7 +320,14 @@ final class HostView: UIView {
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
     override var accessibilityElements: [Any]? { get { host.read() } set {} }
+    override var part: AskedPart? { AskedPart(byPlace: true) }
     override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
+    override func takes(_ url: URL) -> Bool {
+        var found = false
+        func look(_ n: Node) { if let t = n as? any Told, t.toldName == "onOpenURL", let f = t.toldValues.first as? (URL) -> Void { found = true; f(url) }; n.kids.forEach(look) }
+        look(host.root)
+        return found
+    }
     override var intrinsicContentSize: CGSize { host.size(.unspecified) }
     override func traitCollectionDidChange(_ old: UITraitCollection?) { super.traitCollectionDidChange(old); host.traitsChanged() }
     override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
@@ -385,6 +392,7 @@ final class HostContent: UIView, UIContentView {
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
     override var accessibilityElements: [Any]? { get { host.read() } set {} }
+    override var part: AskedPart? { AskedPart(byPlace: true) }
     private func show() { host.show((configuration as! any Showing).shown) }
     override func layoutSubviews() { super.layoutSubviews(); host.pass() }
     override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }

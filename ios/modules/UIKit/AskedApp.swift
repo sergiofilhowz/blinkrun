@@ -1,0 +1,137 @@
+import CoreGraphics
+import Foundation
+@_spi(Modules) import QuartzCore
+
+// An app that a test of the interface has opened: another process, which asks what is on the screen and has fingers and keys do
+// things. Each request is a line, answered in its turn. Who asks is XCUIAutomation/Application.swift.
+
+/// A socket of this machine that has a path: its address, for `bind` and `connect`.
+public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, socklen_t) -> Int32) -> Int32 {
+    var a = sockaddr_un(), bytes = Array(path.utf8), folder: Int32 = -1
+    defer { if folder >= 0 { close(folder) } }
+    // There is room for about a hundred letters: a longer one goes by its folder.
+    if bytes.count >= 100, let cut = path.lastIndex(of: "/") {
+        folder = open(String(path[..<cut]), O_RDONLY | O_DIRECTORY)
+        bytes = Array("/proc/self/fd/\(folder)\(path[cut...])".utf8)
+    }
+    guard bytes.count < MemoryLayout.size(ofValue: a.sun_path) else { errno = ENAMETOOLONG; return -1 }
+    (a.sun_family, a.sun_len) = (sa_family_t(AF_UNIX), UInt8(MemoryLayout<sockaddr_un>.size))
+    withUnsafeMutableBytes(of: &a.sun_path) { to in for (i, b) in bytes.enumerated() { to[i] = b } }
+    return withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { f($0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+}
+
+@MainActor enum AskedApp {
+    private static var file: Int32 = -1, heard: [UInt8] = [], fingers: [Int: Finger] = [:], lastTap = (time: 0.0, at: CGPoint.zero, taps: 0)
+    /// What the last look at the app found, by number
+    private static var seen: [Thing] = []
+    /// Who waits for the app to be at rest: since when, and the last time that something moved
+    private static var waits: (since: Double, moved: Double)?
+    private static var shown: DisplayList?
+
+    static func go(_ path: String) -> Never {
+        file = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard file >= 0, _socketAddress(path, { connect(file, $0, $1) }) == 0 else { exit(1) }
+        send(Array("\(getpid())\n".utf8))
+        let ears = DispatchSource.makeReadSource(fileDescriptor: file, queue: .main)
+        ears.setEventHandler { MainActor.assumeIsolated { hear() } }
+        ears.resume()
+        var due = 0.0
+        while true {
+            let now = CACurrentMediaTime()
+            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: max(0, due - now)))
+            guard CACurrentMediaTime() >= due else { continue }
+            due = CACurrentMediaTime() + 1 / 60
+            turn()
+        }
+    }
+    /// A picture of the screen is asked of it as if it were to be seen: that is when things are laid out, and go on.
+    private static func turn() {
+        Frame.moves = false
+        let list = UIScreen.main.list(scale: 1), now = CACurrentMediaTime(), same = shown.map { list.isSame(as: $0) } ?? false
+        shown = list
+        guard let w = waits else { return }
+        if Frame.moves || !same { waits!.moved = now }
+        // Something may go round for ever.
+        if now - waits!.moved >= 0.05 || now - w.since >= 3 { waits = nil; answer("1") }
+    }
+    private static func send(_ bytes: [UInt8]) {
+        var at = 0
+        while at < bytes.count {
+            let n = bytes.withUnsafeBytes { write(file, $0.baseAddress! + at, bytes.count - at) }
+            if n < 0, errno == EINTR { continue }
+            if n <= 0 { exit(0) }
+            at += n
+        }
+    }
+    private static func answer(_ b: [UInt8]) { send((0..<4).map { UInt8(truncatingIfNeeded: b.count >> ($0 * 8)) } + b) }
+    private static func answer(_ s: String) { answer(Array(s.utf8)) }
+    private static func hear() {
+        var some = [UInt8](repeating: 0, count: 65536)
+        let n = read(file, &some, some.count)
+        if n == 0 { exit(0) }
+        guard n > 0 else { return }
+        heard += some[..<n]
+        while let end = heard.firstIndex(of: 10) {
+            let line = String(decoding: heard[..<end], as: UTF8.self)
+            heard.removeSubrange(...end)
+            var text = "", after = false
+            for c in line { if after { text.append(c == "n" ? "\n" : c); after = false } else if c == "\\" { after = true } else { text.append(c) } }
+            obey(text)
+        }
+    }
+    private static func obey(_ line: String) {
+        let cut = line.firstIndex(of: " ") ?? line.endIndex, word = line[..<cut], rest = String(line[cut...].dropFirst())
+        let n = rest.split(separator: " ").map { Double($0) ?? 0 }
+        func one() -> Thing? { n.first.flatMap { Int($0) < seen.count ? seen[Int($0)] : nil } }
+        switch word {
+        case "see":
+            let root = Thing.app()
+            seen = []
+            var out: [UInt8] = []
+            root.write(0, &out, &seen)
+            return answer(out)
+        case "rest": waits = (CACurrentMediaTime(), CACurrentMediaTime()); return
+        case "state": return answer("\(UIApplication.shared.applicationState.rawValue)")
+        case "hit": if let p = one()?.hit() { return answer("\(Double(p.x)) \(Double(p.y))") }
+        case "show": return answer(one()?.reveal() == true ? "1" : "0")
+        case "part": if let p = one()?.part_ { return answer("\(Double(p))") }
+        case "wheel": return answer(one()?.turnWheel(to: rest.split(separator: " ", maxSplits: 1).last.map(String.init) ?? "") == true ? "1" : "0")
+        case "picture": return answer(UIScreen.main.picture().pngData().map { [UInt8]($0) } ?? [])
+        case "down":
+            let p = CGPoint(x: n[1], y: n[2]), near = hypot(p.x - lastTap.at.x, p.y - lastTap.at.y) < 30
+            lastTap = (n[3], p, n[3] - lastTap.time < 0.35 && near ? lastTap.taps + 1 : 1)
+            if let w = UIWindow.seen.last(where: { $0.hitTest($0.convert(p, from: nil), with: nil) != nil }) ?? UIApplication.shared.keyWindow {
+                let f = Finger(p, in: w, taps: lastTap.taps)
+                fingers[Int(n[0])] = f
+                f.down(at: n[3])
+            }
+        case "move": fingers[Int(n[0])]?.move(to: CGPoint(x: n[1], y: n[2]), at: n[3])
+        case "up": fingers.removeValue(forKey: Int(n[0]))?.up(at: n[3])
+        case "type":
+            guard UIWindow.seen.contains(where: { $0.holder is any UIKeyInput }) else { return answer("0") }
+            for c in rest { write(c) }
+            return answer("1")
+        case "key":
+            let held = Int(n.first ?? 0), letters = String(rest.drop { $0 != " " }.dropFirst())
+            var flags: UIKeyModifierFlags = []
+            for (bit, flag) in [(1, UIKeyModifierFlags.alphaShift), (2, .shift), (4, .control), (8, .alternate), (16, .command)] where held & bit != 0 { flags.insert(flag) }
+            press(letters, flags)
+        case "home": UIApplication.shared.go(away: true)
+        case "back": UIApplication.shared.go(away: false)
+        case "look": UIScreen.main.style = rest == "dark" ? .dark : .light
+        case "turn": if Int(n.first ?? 1) != 1 { unready("a phone that is turned on its side") }
+        case "open": if let u = URL(string: rest) { UIApplication.shared.take(u) }
+        default: break
+        }
+        answer([])
+    }
+    private static let named: [String: UIKeyboardHIDUsage] = ["\u{8}": .keyboardDeleteOrBackspace, "\u{7F}": .keyboardDeleteOrBackspace, "\r": .keyboardReturnOrEnter, "\n": .keyboardReturnOrEnter, "\u{3}": .keyboardReturnOrEnter, "\t": .keyboardTab, "\u{1B}": .keyboardEscape, "\u{F700}": .keyboardUpArrow, "\u{F701}": .keyboardDownArrow, "\u{F702}": .keyboardLeftArrow, "\u{F703}": .keyboardRightArrow]
+    private static func press(_ letters: String, _ held: UIKeyModifierFlags) {
+        guard let w = UIWindow.seen.last(where: { $0.holder != nil }) ?? UIApplication.shared.keyWindow else { return }
+        let code = named[letters] ?? letters.lowercased().unicodeScalars.first.flatMap { (97...122).contains($0.value) ? UIKeyboardHIDUsage(rawValue: Int($0.value) - 97 + 4) : nil } ?? UIKeyboardHIDUsage(rawValue: 0)
+        w.type(code, named[letters] == nil ? letters : "", holding: held)
+    }
+    private static func write(_ c: Character) {
+        if named[String(c)] != nil { press(String(c), []) } else { (UIWindow.seen.reversed().lazy.compactMap(\.holder).first as? any UIKeyInput)?.insertText(String(c)) }
+    }
+}

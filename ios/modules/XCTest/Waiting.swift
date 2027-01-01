@@ -1,0 +1,199 @@
+import Foundation
+
+// What a test waits for.
+
+open class XCTestExpectation: NSObject, @unchecked Sendable {
+    open var expectationDescription: String
+    private let lock = NSLock()
+    private var said = 0, place = 0
+    open var expectedFulfillmentCount = 1 { didSet { if expectedFulfillmentCount < 1 { Going.breaks("API violation - expected fulfillment count must be greater than 0") } } }
+    open var isInverted = false, assertForOverFulfill = false
+    /// Somebody waits for it, or has.
+    fileprivate(set) var isAwaited = false
+    /// Where it was made
+    let made: String
+    nonisolated(unsafe) private static var order = 0
+    public init(description d: String = "") { (expectationDescription, made) = (d, _callerLine()) }
+    /// Asked for while somebody waits.
+    func look() {}
+    /// Nobody waits any longer.
+    func end() {}
+    open func fulfill() {
+        let over = lock.withLock { said += 1; if said == expectedFulfillmentCount { Self.order += 1; place = Self.order }; return said > expectedFulfillmentCount && assertForOverFulfill }
+        if over { Going.breaks("API violation - multiple calls made to -[XCTestExpectation fulfill] for \(expectationDescription).") }
+    }
+    /// `fulfill()` without an end to the test where it is one too many
+    func meet() { if !met { fulfill() } }
+    var met: Bool { lock.withLock { said >= expectedFulfillmentCount } }
+    /// Which one of all that were met it was
+    var turn: Int { lock.withLock { place } }
+}
+/// How an object is written in what an expectation says.
+private func words(_ o: Any) -> String { o is NSObject && !(o is NSString) && !(o is NSNumber) ? "\(o)" : "\"\(o)\"" }
+
+/// It is met once the predicate holds.
+open class XCTNSPredicateExpectation: XCTestExpectation, @unchecked Sendable {
+    public typealias Handler = @Sendable () -> Bool
+    public let predicate: NSPredicate, object: Any?
+    open var handler: (() -> Bool)?
+    private var last = 0.0
+    public init(predicate: NSPredicate, object: Any?) { (self.predicate, self.object) = (predicate, object); super.init(description: "Expect predicate `\(predicate.predicateFormat)` for object \(object.map { "\($0)" } ?? "(null)")") }
+    override func look() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !met, now - last >= 0.1 || last == 0 else { return }
+        last = now
+        if predicate.evaluate(with: object), handler?() ?? true { meet() }
+    }
+}
+/// It is met by a notification.
+open class XCTNSNotificationExpectation: XCTestExpectation, @unchecked Sendable {
+    public typealias Handler = @Sendable (Notification) -> Bool
+    public let notificationName: Notification.Name, observedObject: Any?, notificationCenter: NotificationCenter
+    open var handler: ((Notification) -> Bool)?
+    private var token: (any NSObjectProtocol)?
+    public init(name: Notification.Name, object: Any? = nil, notificationCenter: NotificationCenter = .default) {
+        (notificationName, observedObject, self.notificationCenter) = (name, object, notificationCenter)
+        super.init(description: "Expect notification '\(name.rawValue)' from \(object.map { "\($0)" } ?? "any object")")
+        token = notificationCenter.addObserver(forName: name, object: object, queue: nil) { [weak self] n in if let self, handler?(n) ?? true { meet() } }
+    }
+    override func end() { if let token { notificationCenter.removeObserver(token) }; token = nil }
+    deinit { if let token { notificationCenter.removeObserver(token) } }
+}
+/// It is met by a change of a key.
+open class XCTKVOExpectation: XCTestExpectation, @unchecked Sendable {
+    public typealias Handler = @Sendable (Any, [AnyHashable: Any]) -> Bool
+    private final class Eye: NSObject {
+        weak var of: XCTKVOExpectation?
+        override func observeValue(forKeyPath k: String?, of o: Any?, change c: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) { of?.seen(c ?? [:]) }
+    }
+    public let keyPath: String, observedObject: Any, expectedValue: Any?, options: NSKeyValueObservingOptions
+    private let eye = Eye(), isPlain: Bool
+    open var handler: ((Any, [AnyHashable: Any]) -> Bool)?
+    public init(keyPath: String, object: Any, expectedValue: Any?, options: NSKeyValueObservingOptions = []) {
+        (self.keyPath, observedObject, self.expectedValue, self.options, isPlain) = (keyPath, object, expectedValue, options, expectedValue == nil)
+        super.init(description: "Expect \(expectedValue == nil ? "change to" : "value of") '\(keyPath)' of \(object)\(expectedValue.map { " to be '\($0)'" } ?? "")")
+        eye.of = self
+        (object as? NSObject)?.addObserver(eye, forKeyPath: keyPath, options: options, context: nil)
+        if !isPlain { seen([:]) }
+    }
+    public convenience init(keyPath: String, object: Any) { self.init(keyPath: keyPath, object: object, expectedValue: nil) }
+    private func seen(_ c: [NSKeyValueChangeKey: Any]) {
+        if let handler { if handler(observedObject, Dictionary(uniqueKeysWithValues: c.map { (AnyHashable($0.key.rawValue), $0.value) })) { meet() }; return }
+        if isPlain { return meet() }
+        guard let now = (observedObject as? NSObject)?.value(forKeyPath: keyPath) as? NSObject, let wanted = expectedValue as? NSObject else { return }
+        if now.isEqual(wanted) { meet() }
+    }
+    private var isOver = false
+    override func end() { if !isOver { isOver = true; (observedObject as? NSObject)?.removeObserver(eye, forKeyPath: keyPath) } }
+    deinit { end() }
+}
+/// The same, by a key path of Swift.
+public final class XCTKeyPathExpectation<T: NSObject, V>: XCTestExpectation, @unchecked Sendable {
+    public typealias SynchronousFilter = @Sendable (T, NSKeyValueObservedChange<V>) -> Bool
+    public typealias AsynchronousFilter = @Sendable (T, NSKeyValueObservedChange<V>) async -> Bool
+    public typealias Predicate = @Sendable (T, NSKeyValueObservedChange<V>) async -> Bool
+    public let keyPath: KeyPath<T, V>, observedObject: T, options: NSKeyValueObservingOptions
+    public private(set) var expectedValue: V?
+    private var eye: NSKeyValueObservation?
+    private init(_ k: KeyPath<T, V>, _ o: T, _ w: NSKeyValueObservingOptions, _ value: V?, _ f: @escaping (XCTKeyPathExpectation, T, NSKeyValueObservedChange<V>) -> Void) {
+        (keyPath, observedObject, options, expectedValue) = (k, o, w, value)
+        super.init(description: "Expect \(value == nil ? "change to" : "value of") '\(k)' of \(o)\(value.map { " to be '\($0)'" } ?? "")")
+        eye = o.observe(k, options: w) { [weak self] o, c in if let self { f(self, o, c) } }
+    }
+    public convenience init(keyPath: KeyPath<T, V>, observedObject: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], expectedValue: V) where V: Equatable {
+        self.init(keyPath, observedObject, options, expectedValue) { me, o, _ in if o[keyPath: keyPath] == expectedValue { me.meet() } }
+    }
+    public convenience init(keyPath: KeyPath<T, V>, observedObject: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], filter: SynchronousFilter? = nil) {
+        self.init(keyPath, observedObject, options, nil) { me, o, c in if filter?(o, c) ?? true { me.meet() } }
+    }
+    @_disfavoredOverload public convenience init(keyPath: KeyPath<T, V>, observedObject: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], filter: AsynchronousFilter?) {
+        self.init(keyPath, observedObject, options, nil) { me, o, c in Task { @MainActor in if await filter?(o, c) ?? true { me.meet() } } }
+    }
+    @_disfavoredOverload public convenience init(keyPath: KeyPath<T, V>, observedObject: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], predicate: Predicate?) {
+        self.init(keyPath: keyPath, observedObject: observedObject, options: options, filter: predicate)
+    }
+    override func end() { eye?.invalidate(); eye = nil }
+}
+
+@preconcurrency public protocol XCTWaiterDelegate: NSObjectProtocol {
+    func waiter(_ w: XCTWaiter, didTimeoutWithUnfulfilledExpectations all: [XCTestExpectation])
+    func waiter(_ w: XCTWaiter, fulfillmentDidViolateOrderingConstraintsFor e: XCTestExpectation, requiredExpectation r: XCTestExpectation)
+    func waiter(_ w: XCTWaiter, didFulfillInvertedExpectation e: XCTestExpectation)
+    func nestedWaiter(_ w: XCTWaiter, wasInterruptedByTimedOutWaiter outer: XCTWaiter)
+}
+extension XCTWaiterDelegate {
+    public func waiter(_ w: XCTWaiter, didTimeoutWithUnfulfilledExpectations all: [XCTestExpectation]) {}
+    public func waiter(_ w: XCTWaiter, fulfillmentDidViolateOrderingConstraintsFor e: XCTestExpectation, requiredExpectation r: XCTestExpectation) {}
+    public func waiter(_ w: XCTWaiter, didFulfillInvertedExpectation e: XCTestExpectation) {}
+    public func nestedWaiter(_ w: XCTWaiter, wasInterruptedByTimedOutWaiter outer: XCTWaiter) {}
+}
+/// Waits, without a test that it would fail.
+open class XCTWaiter: NSObject, @unchecked Sendable {
+    public enum Result: Int, Sendable { case completed = 1, timedOut, incorrectOrder, invertedFulfillment, interrupted }
+    open private(set) var fulfilledExpectations: [XCTestExpectation] = []
+    open weak var delegate: (any XCTWaiterDelegate)?
+    public init(delegate: (any XCTWaiterDelegate)?) { self.delegate = delegate }
+    public override init() {}
+
+    /// What is known by now: how it ended, or nil while it goes on.
+    enum State { case met, inverted(XCTestExpectation), order(XCTestExpectation, needed: XCTestExpectation), missing([XCTestExpectation]) }
+    static func state(_ all: [XCTestExpectation], _ order: Bool, late: Bool) -> State? {
+        for e in all { e.look() }
+        if let e = all.first(where: { $0.isInverted && $0.met }) { return .inverted(e) }
+        let wanted = all.filter { !$0.isInverted }
+        if order {
+            for (i, e) in wanted.enumerated() where e.met { if let needed = wanted[..<i].first(where: { !$0.met || $0.turn > e.turn }) { return .order(e, needed: needed) } }
+        }
+        // One that isn't to come is waited for until the end.
+        if wanted.allSatisfy(\.met), late || wanted.count == all.count { return .met }
+        return late ? .missing(wanted.filter { !$0.met }) : nil
+    }
+    static func begin(_ all: [XCTestExpectation]) {
+        for e in all {
+            if e.isAwaited { Going.breaks("API violation - expectations can only be waited on once, `\(e.expectationDescription)` has already been waited on") }
+            e.isAwaited = true
+        }
+    }
+    static func end(_ timeout: TimeInterval) -> TimeInterval { timeout.isFinite ? ProcessInfo.processInfo.systemUptime + timeout : .infinity }
+    static func watch(_ all: [XCTestExpectation], _ timeout: TimeInterval, _ order: Bool) -> State {
+        begin(all)
+        defer { for e in all { e.end() } }
+        let end = end(timeout)
+        while true {
+            let left = end - ProcessInfo.processInfo.systemUptime
+            if let s = state(all, order, late: left <= 0) { return s }
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: min(left, 0.01)))
+        }
+    }
+    static func watch(_ all: [XCTestExpectation], _ timeout: TimeInterval, _ order: Bool) async -> State {
+        begin(all)
+        defer { for e in all { e.end() } }
+        let end = end(timeout)
+        while true {
+            if let s = state(all, order, late: end - ProcessInfo.processInfo.systemUptime <= 0) { return s }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+    }
+    private func over(_ all: [XCTestExpectation], _ s: State) -> Result {
+        fulfilledExpectations = all.filter(\.met).sorted { $0.turn < $1.turn }
+        switch s {
+        case .met: return .completed
+        case .inverted(let e): delegate?.waiter(self, didFulfillInvertedExpectation: e); return .invertedFulfillment
+        case .order(let e, let r): delegate?.waiter(self, fulfillmentDidViolateOrderingConstraintsFor: e, requiredExpectation: r); return .incorrectOrder
+        case .missing(let m): delegate?.waiter(self, didTimeoutWithUnfulfilledExpectations: m); return .timedOut
+        }
+    }
+    @discardableResult open func wait(for all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) -> Result { over(all, Self.watch(all, timeout, enforceOrder)) }
+    @discardableResult open func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) async -> Result { over(all, await Self.watch(all, timeout, enforceOrder)) }
+    @discardableResult open class func wait(for all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) -> Result { XCTWaiter().wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
+    @discardableResult open class func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) async -> Result { await XCTWaiter().fulfillment(of: all, timeout: timeout, enforceOrder: enforceOrder) }
+    /// What a test says of a wait that didn't go well
+    static func wrong(_ s: State, _ timeout: TimeInterval) -> String? {
+        switch s {
+        case .met: nil
+        case .inverted(let e): "Asynchronous wait failed: Fulfilled inverted expectation \"\(e.expectationDescription)\"."
+        case .order(let e, let r): "Asynchronous wait failed: Fulfilled expectations out of order: \"\(e.expectationDescription)\" before \"\(r.expectationDescription)\"."
+        case .missing(let m): "Asynchronous wait failed: Exceeded timeout of \(String(format: "%g", timeout)) seconds, with unfulfilled expectations: \(m.map { "\"\($0.expectationDescription)\"" }.joined(separator: ", "))."
+        }
+    }
+}

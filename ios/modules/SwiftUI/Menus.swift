@@ -7,7 +7,7 @@
 enum MenuPart {
     /// Leads to another menu, or is a part of this one.
     case menu, small
-    case toggle(Binding<Bool>), pick(now: AnyHashable, set: (AnyHashable) -> Void)
+    case toggle(Binding<Bool>), pick(now: AnyHashable, set: (AnyHashable) -> Void, rows: @MainActor (Node) -> [(tag: AnyHashable, nodes: [Node])])
 }
 extension Node {
     /// The button that a menu came out of isn't seen until the menu is gone.
@@ -51,13 +51,9 @@ extension Node {
             case .menu: all.append(.one(UIMenu(title: words.title, subtitle: words.under, image: words.image, children: under("menuInside").map(read) ?? [])))
             case .small: all.append(.one(UIMenu(options: .displayInline, preferredElementSize: .medium, children: under("menuInside").map(read) ?? [])))
             case .toggle(let on): all.append(.one(UIAction(title: words.title, subtitle: words.under, image: words.image, attributes: off, state: on.wrappedValue ? .on : .off) { _ in on.wrappedValue.toggle() }))
-            case .pick(let now, let set):
+            case .pick(let now, let set, let of):
                 var rows: [UIMenuElement] = []
-                func tags(_ n: Node) {
-                    if let t = n as? any Told, t.toldName == "tag", let v = t.toldValues.first as? AnyHashable ?? (t.toldValues.first as? any Hashable).map({ AnyHashable($0) }) { let w = says(n); rows.append(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: off, state: v == now ? .on : .off) { _ in set(v) }); return }
-                    n.kids.forEach(tags)
-                }
-                if let i = under("menuInside") { tags(i) }
+                for (v, nodes) in under("menuInside").map(of) ?? [] { let w = says(nodes); rows.append(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: off, state: v == now ? .on : .off) { _ in set(v) }) }
                 all.append(.one(UIMenu(options: [.displayInline, .singleSelection], children: rows)))
             }
             return
@@ -81,14 +77,15 @@ extension Node {
         n.kids.forEach { look($0, &all) }
     }
     /// The first words are the title, others the second line, and a picture stands before them.
-    static func says(_ n: Node) -> (title: String, under: String?, image: UIImage?) {
+    static func says(_ n: Node) -> (title: String, under: String?, image: UIImage?) { says([n]) }
+    static func says(_ all: [Node]) -> (title: String, under: String?, image: UIImage?) {
         var words: [String] = [], image: UIImage?
         func look(_ b: Box) {
             if let t = b as? TextBox { let s = t.string.string.replacingOccurrences(of: "\u{FFFC}", with: ""); if !s.isEmpty { words.append(s) } }
             if let p = b as? PictureBox, image == nil { image = p.image.uiKit }
             b.inside.forEach(look)
         }
-        n.boxes.forEach(look)
+        all.flatMap(\.boxes).forEach(look)
         return (words.first ?? "", words.count > 1 ? words.dropFirst().joined(separator: " ") : nil, image)
     }
 }
@@ -111,7 +108,7 @@ extension SectionNode: Parted { var head: Node? { kids.first }; var inner: Node?
 extension Menu: Made {
     func made(_ n: Node) -> some View {
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", MenuPart.menu) }
-        else { let c = content; Button(action: { [weak n] in if let primary { primary() } else { n?.open(c) } }) { label } }
+        else { let c = content; Button(action: { [weak n] in if let primary { primary() } else { n?.open(c) } }) { label }.kept("menu") }
     }
 }
 extension ControlGroup: Made {
