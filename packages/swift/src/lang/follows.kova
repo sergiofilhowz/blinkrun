@@ -1,0 +1,230 @@
+// What is wrong only because something else is. A name that isn't there leaves without a type what
+// is made with it, and then what is made with that: of all those only the name is worth telling, as
+// Apple's compiler does.
+
+// A name of which not all is known, and where: anywhere, if `to` is 0
+pub struct LostName {
+    pub name: String,
+    pub from: u32,
+    pub to: u32,
+}
+
+// Keeps what is wrong with an expression. `whole`: all of it, which was solved together
+fn (w: mut Program)->tell(node: u32, text: String, whole: u32) {
+    let before: usize = w.problems.len()
+    w->problem(node, text)
+    if w.problems.len() > before {
+        // That the types aren't known may come from anything in the same function.
+        let around: Decl = w.decl(w.s.ctx)
+        var all: u32 = whole
+        if around.node != 0 && !around.kind.is_type() && around.kind != Dk.Extension {
+            all = around.node
+        }
+        w.problems[before].whole = all
+        w.problems[before].follows = w.s.spoilt || w->has_lost()
+    }
+}
+
+// Forgets what was said to be wrong in an expression that is tried in another way.
+fn (w: mut Program)->forget(from: usize, node: u32) {
+    let first: usize = w->said_in(from, node)
+    w.problems->keep_first(first)
+}
+
+// Of what was found wrong from `from` on, the place of the first that is in this expression: what
+// was found on the way in declarations that it uses, which are looked at only once, goes before it.
+fn (w: mut Program)->said_in(from: usize, node: u32) usize {
+    let n: Node = w.node(node)
+    var first: usize = from
+    for i in from..<w.problems.len() {
+        let at: u32 = w.problems[i].at
+        if (at >= n.at && at <= n.end) || w.file_with(at) == NO_FILE {
+            continue
+        }
+        if i != first {
+            let one: Problem = w.problems[i].clone()
+            w.problems->remove_at(i)
+            w.problems->insert_at(first, own one)
+        }
+        first += 1
+    }
+    return first
+}
+
+// Whether something that is asked for in this expression has no type.
+fn (w: mut Program)->has_lost() bool {
+    for i in 0..<w.s.args.len() {
+        if w->is_lost(w.s.args[i].type) {
+            return true
+        }
+    }
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        match c.kind {
+            Ck.Convert, Ck.Argument, Ck.Equal, Ck.Conforms, Ck.Member, Ck.Unwrap => {
+                if w->is_lost(c.a) {
+                    return true
+                }
+            }
+            // One that is called by its name has none yet.
+            Ck.Apply => {
+                if c.a != 0 && w->is_lost(c.a) {
+                    return true
+                }
+            }
+            _ => {}
+        }
+    }
+    return false
+}
+
+fn (w: mut Program)->is_lost(type: u32) bool {
+    let now: u32 = w->clear(type)
+    return now == T_ERROR || w.types.has(now, HAS_ERROR)
+}
+
+// Whether a type isn't there, or one that a function takes or gives.
+fn (w: Program).has_lost_part(type: u32) bool {
+    if type == T_ERROR || w.types.has(type, HAS_ERROR) {
+        return true
+    }
+    if w.types.kind(type) != Kd.Function {
+        return false
+    }
+    for i in 0..<w.types.arity(type) {
+        if w.types.param(type, i) == T_ERROR {
+            return true
+        }
+    }
+    return w.types.result(type) == T_ERROR
+}
+
+// Whether a text says only that the types couldn't be found.
+fn (p: Problem).is_open() bool {
+    for some in ["not enough is said", "nothing says what", "cannot infer contextual base"] {
+        if p.text.contains(some) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a name isn't there: that follows from nothing.
+fn (p: Problem).is_lost_name() bool {
+    for begin in [
+        "cannot find",
+        "no macro named",
+        "unknown attribute",
+        "external macro",
+        NO_MODULE,
+    ] {
+        if p.text.starts_with(begin) {
+            return true
+        }
+    }
+    return false
+}
+
+// What may be said of a type because of what its head lacks
+const OF_A_HEAD: [_]String = [
+    "conform to",
+    "cannot convert",
+    "has no type `",
+    "has no `init`",
+    "has no initializers",
+    "has no member",
+    "has no subscripts",
+    "is not a member type of",
+    "cannot be used on instance",
+    "extra argument",
+    "cannot be applied to",
+    "'super' cannot",
+]
+
+// Leaves out what follows from something else, and what was said already.
+fn (w: mut Program)->drop_followers() {
+    if w.problems.len() == 0 {
+        return
+    }
+    w->find_lost()
+    for i in 0..<w.problems.len() {
+        let p: Problem = w.problems[i].clone()
+        // That there is nothing above is what leaves `super` without a type.
+        let spoilt: bool = p.follows && !p.text.contains("'super' cannot")
+        // What the compiler wrote itself is only wrong because of something else.
+        let written: bool = w.file_with(p.at) != NO_FILE
+        w.problems[i].follows = (
+            !written
+            || (!p.is_lost_name() && (spoilt || p.text.contains("<<error>>") || w.is_of_lost(p)))
+        )
+        w.rules.wrong = w.rules.wrong || (!w.problems[i].follows && !p.mild)
+    }
+    var kept = List<Problem>.new()
+    var said: Map<String, bool> = Map<String, bool>.new()
+    for p in w.problems {
+        var whole: u32 = p.whole
+        if whole == 0 {
+            whole = p.node
+        }
+        let follows: bool = p.follows || (p.is_open() && w.has_problem_in(whole))
+        let key: String = "${p.at} ${p.text}"
+        if (follows && w.rules.wrong) || said.contains(key) {
+            continue
+        }
+        said->put(own key, true)
+        kept->push(p.clone())
+    }
+    w.problems = own kept
+    w->check_imports()
+}
+
+// Whether it is about a type that lacks what its head says.
+fn (w: Program).is_of_lost(p: Problem) bool {
+    if (
+        p.text.contains("does not override any")
+        || p.text.contains("does not override a ")
+        || p.text.starts_with("expected '{' in body")
+    ) {
+        for x in w.rules.lost_at {
+            if p.at >= x[0] && p.at < x[1] {
+                return true
+            }
+        }
+        return false
+    }
+    var some = false
+    for x in OF_A_HEAD {
+        some = some || p.text.contains(x)
+    }
+    if w.rules.lost.len() == 0 {
+        return false
+    }
+    var from: usize = 0
+    for i in 0..<(p.text.len() + 1) {
+        if i < p.text.len() && is_of_name(p.text[i]) {
+            continue
+        }
+        for x in w.rules.lost {
+            let here: bool = (x.to == 0 && some) || (p.at >= x.from && p.at < x.to)
+            if here && p.text[from..<i] == x.name {
+                return true
+            }
+        }
+        from = i + 1
+    }
+    return false
+}
+
+// Whether something else is wrong in an expression.
+fn (w: Program).has_problem_in(whole: u32) bool {
+    if whole == 0 {
+        return false
+    }
+    let n: Node = w.node(whole)
+    for p in w.problems {
+        if p.at >= n.at && p.at < n.end && !p.mild && !p.is_open() {
+            return true
+        }
+    }
+    return false
+}

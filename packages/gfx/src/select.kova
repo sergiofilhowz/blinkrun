@@ -601,6 +601,43 @@ fn (f: mut FontSystem)->fallback_font(set: FontSet, c: u32) ?u32 {
         f.fallback->put(key, font)
         return font
     }
+    let any: ?u32 = f->any_font(c)
+    if any != null {
+        let font: u32 = f->fallback_face(any, weight, italic)
+        f.fallback->put(key, font)
+        return font
+    }
     f.fallback->put(key, u32.MAX)
     return null
+}
+
+// A face of the machine that has a character, of whatever family: one without serifs rather than
+// another, and the one for all of a script rather than those for a special use, whose names are
+// longer. Nothing for private characters, which each font has its own of.
+fn (f: mut FontSystem)->any_font(c: u32) ?u32 {
+    if (c >= 0xE000 && c < 0xF900) || c >= 0xF0000 {
+        return null
+    }
+    var best: ?u32 = null
+    var name: String = ""
+    var rank: usize = usize.MAX
+    for e in f.families.entries() {
+        var here: usize = e.key.len()
+        if !e.key.starts_with("noto sans") {
+            here += 1000
+            if !e.key.contains("sans") {
+                here += 1000
+            }
+        }
+        if here > rank || (here == rank && e.key > name) {
+            continue
+        }
+        let regular: u32 = f.closest(e.value, 400.0, false, 100.0)
+        if f.faces[usize(regular)].face->glyph(c) != 0 {
+            best = regular
+            name = e.key.clone()
+            rank = here
+        }
+    }
+    return best
 }

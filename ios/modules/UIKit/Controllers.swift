@@ -354,6 +354,14 @@ import CoreGraphics
         guard preferredContentSize != oldValue else { return }
         if from != nil { (ownHow ?? presentationController)?.preferredContentSizeDidChange(forChildContentContainer: self); stage?.setNeedsLayout() } else { parent?.preferredContentSizeDidChange(forChildContentContainer: self) }
     } }
+    /// Shown over whatever is seen in a window.
+    @_spi(Modules) public final func opens(in w: UIWindow?) {
+        var from = w?.rootViewController
+        while let next = from?.presentedViewController { from = next }
+        from?.present(self, animated: true)
+    }
+    /// A finger took its sheet away.
+    func leftByHand() {}
     open var modalPresentationStyle = UIModalPresentationStyle.automatic, modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
@@ -529,6 +537,7 @@ import CoreGraphics
     func presentationControllerShouldDismiss(_ c: UIPresentationController) -> Bool
     func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController)
     func adaptivePresentationStyle(for c: UIPresentationController) -> UIModalPresentationStyle
+    func adaptivePresentationStyle(for c: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle
 }
 extension UIAdaptivePresentationControllerDelegate {
     public func presentationControllerDidDismiss(_ c: UIPresentationController) {}
@@ -536,6 +545,7 @@ extension UIAdaptivePresentationControllerDelegate {
     public func presentationControllerShouldDismiss(_ c: UIPresentationController) -> Bool { true }
     public func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController) {}
     public func adaptivePresentationStyle(for c: UIPresentationController) -> UIModalPresentationStyle { .automatic }
+    public func adaptivePresentationStyle(for c: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle { adaptivePresentationStyle(for: c) }
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {}
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
@@ -597,21 +607,6 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
     /// A field that somebody else made.
     @_spi(Modules) public func add(_ f: UITextField) { textFields = (textFields ?? []) + [f] }
     open func addTextField(configurationHandler: ((UITextField) -> Void)? = nil) { let f = UITextField(); configurationHandler?(f); textFields = (textFields ?? []) + [f] }
-}
-@MainActor @preconcurrency open class UIActivityViewController: UIViewController {
-    public let activityItems: [Any]
-    open var excludedActivityTypes: [UIActivity.ActivityType]?, completionWithItemsHandler: ((UIActivity.ActivityType?, Bool, [Any]?, (any Error)?) -> Void)?
-    public init(activityItems: [Any], applicationActivities: [UIActivity]?) { self.activityItems = activityItems; super.init(nibName: nil, bundle: nil) }
-    public required init?(coder: NSCoder) { activityItems = []; super.init(coder: coder) }
-}
-@MainActor @preconcurrency open class UIActivity: NSObject {
-    @_foreign("UIActivityType") public nonisolated struct ActivityType: Hashable, Sendable {
-        public let rawValue: String
-        public init(rawValue: String) { self.rawValue = rawValue }
-        private init(own: String) { rawValue = "com.apple.UIKit.activity." + own }
-        public static let postToFacebook = Self(own: "PostToFacebook"), message = Self(own: "Message"), mail = Self(own: "Mail"), print = Self(own: "Print"), copyToPasteboard = Self(own: "CopyToPasteboard"), assignToContact = Self(own: "AssignToContact"), saveToCameraRoll = Self(own: "SaveToCameraRoll"), addToReadingList = Self(own: "AddToReadingList")
-        public static let airDrop = Self(own: "AirDrop"), openInIBooks = Self(own: "OpenInIBooks"), markupAsPDF = Self(own: "MarkupAsPDF"), sharePlay = Self(own: "SharePlay"), collaborationInviteWithLink = Self(own: "CollaborationInviteWithLink"), collaborationCopyLink = Self(own: "CollaborationCopyLink"), addToHomeScreen = Self(own: "AddToHomeScreen")
-    }
 }
 @MainActor @preconcurrency public protocol UIDocumentPickerDelegate: NSObjectProtocol { func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt: [URL]); func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) }
 extension UIDocumentPickerDelegate { public func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt: [URL]) {}; public func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) {} }

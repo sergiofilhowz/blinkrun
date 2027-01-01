@@ -634,12 +634,12 @@ pub fn (m: mut Maker)->type_of_node(node: u32) u32 {
     if usize(node) >= m.w.facts.len() {
         return lang::T_ERROR
     }
-    return m->here(m.w.facts[usize(node)].type)
+    return m->here(m.w.facts.at(node).type)
 }
 
 // Whether nothing was noted of a node: it names a type, inside of what names another.
 pub fn (m: Maker).is_bare(node: u32) bool {
-    return usize(node) >= m.w.facts.len() || m.w.facts[usize(node)].type == 0
+    return usize(node) >= m.w.facts.len() || m.w.facts.at(node).type == 0
 }
 
 pub fn (m: mut Maker)->pack_here(pack: u32) u32 {

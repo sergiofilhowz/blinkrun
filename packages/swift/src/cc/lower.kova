@@ -71,7 +71,11 @@ fn (w: mut World)->value_of(n: u32) Val {
         }
         Nk.Local, Nk.Global, Nk.Deref, Nk.Member, Nk.Compound, Nk.Text => {
             let s: Spot = w->place(n)
-            return w->read(s)
+            let whole: bool = w.is_shared(n) && w.t.size(one.type) > 8
+            w->begin_whole(whole)
+            let v: Val = w->read(s)
+            w->end_whole(whole)
+            return v
         }
         Nk.Function => return word_val(w.m.c->number(i64.wrap(w->door_of(one.a))))
         Nk.AddressOf, Nk.Step => return word_val(w->address_var(w->address(n)))
@@ -619,7 +623,10 @@ fn (w: mut World)->unsigned_of_real(x: u32, width: u8) u32 {
 fn (w: mut World)->assigned(one: Node) Val {
     let v: Val = w->value_of(one.b)
     let s: Spot = w->place(one.a)
+    let whole: bool = (w.is_shared(one.a) || w.is_shared(one.b)) && w.t.size(one.type) > 8
+    w->begin_whole(whole)
     w->write(s, v)
+    w->end_whole(whole)
     if s.field != 0 {
         // The value is what fits into the field.
         let f: Field = w.t.fields[usize(s.field) - 1]
@@ -628,12 +635,43 @@ fn (w: mut World)->assigned(one: Node) Val {
     return v
 }
 
+// Another thread's turn may come between any two instructions of the program's own C, as on a
+// machine with more than one. What C calls atomic is done without one in the middle.
+fn (w: mut World)->begin_whole(is: bool) {
+    if is {
+        var i: code::Ins = code::Op.Whole.blank()
+        i.cc = 1
+        w.m.c->push(i)
+    }
+}
+
+fn (w: mut World)->end_whole(is: bool) {
+    if is {
+        w.m.c->push(code::Op.Whole.blank())
+    }
+}
+
+// Whether it is a place that several threads may use at once
+fn (w: World).is_shared(n: u32) bool {
+    return (w.at(n).type & Q_ATOMIC) != 0
+}
+
 fn (w: mut World)->assigned_with(one: Node) Val {
     let op: Nk = WITH[usize(one.c)]
     let by: Val = w->value_of(one.b)
     let s: Spot = w->place(one.a)
+    let whole: bool = w.is_shared(one.a)
+    w->begin_whole(whole)
     var was: Val = w->read(s)
     let before: bool = one.op == Nk.WithBefore
+    if before && was.count == MANY {
+        // It is where it changes now.
+        let bytes: u64 = w.t.size(one.type)
+        let slot: u32 = w.m.c->slot(u32(bytes), 16)
+        w.m.c->copy_bytes(slot, w->start_of(Where{ base: was.base, at: was.at }), i64.wrap(bytes))
+        was.base = slot
+        was.at = 0
+    }
     if before && s.home != 0 {
         // It is read from the variable that changes now.
         for i in 0..<usize(math::min(was.count, 4)) {
@@ -663,6 +701,7 @@ fn (w: mut World)->assigned_with(one: Node) Val {
         new = w->converted(r, its, w.t.width(type), mine, w.t.width(one.type))
     }
     w->write(s, new)
+    w->end_whole(whole)
     if before {
         return was
     }
@@ -913,6 +952,7 @@ fn (w: mut World)->compared_swap(one: Node) u32 {
     let new: Val = w->value_of(one.c)
     let there = Spot{ home: 0, base: to.base, at: to.at, type: type, field: 0 }
     let held = Spot{ home: 0, base: expected.base, at: expected.at, type: type, field: 0 }
+    w->begin_whole(true)
     let was: Val = w->read(there)
     let want: Val = w->read(held)
     if was.count == MANY {
@@ -937,5 +977,6 @@ fn (w: mut World)->compared_swap(one: Node) u32 {
     w->write(held, was)
     w.m.c->copy_to(out, w.m.c->number(0))
     w.m.c->put(end)
+    w->end_whole(true)
     return out
 }

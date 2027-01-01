@@ -30,6 +30,22 @@ import XCTest
         XCTAssertEqual(try XCTUnwrap(p.value(atY: size.height / 4, as: Double.self)), 15, accuracy: 0.1)
         XCTAssertEqual(p.xDomain(dataType: String.self), ["Mon", "Tue", "Wed"])
     }
+    func testAnAxisTakesTheRoomThatIsAskedForIt() async throws {
+        func plot(_ c: some View) async throws -> CGRect {
+            let h = Held()
+            show(c.chartOverlay { p in GeometryReader { g in Color.clear.onAppear { h.plot = p.plotFrame.map { g[$0] } ?? .zero } } })
+            try await Task.sleep(for: .milliseconds(100))
+            return h.plot
+        }
+        let bars = Chart(sales) { BarMark(x: .value("Day", $0.day), y: .value("Count", $0.count)) }
+        let usual = try await plot(bars), high = try await plot(bars.chartXAxisStyle { $0.frame(height: 60) }), wide = try await plot(bars.chartYAxisStyle { $0.frame(width: 80) })
+        XCTAssertEqual(high.height, 140, accuracy: 0.5); XCTAssertEqual(wide.width, 220, accuracy: 0.5); XCTAssertEqual(high.width, usual.width, accuracy: 0.5)
+        // Words that stand upright need more height than those that lie.
+        let upright = try await plot(bars.chartXAxis { AxisMarks { AxisGridLine(); AxisValueLabel("September", orientation: .vertical) } })
+        XCTAssertLessThan(upright.height, usual.height - 20)
+        let none = try await plot(bars.chartXAxis(.hidden).chartYAxis(.hidden))
+        XCTAssertEqual(none.size, CGSize(width: 300, height: 200))
+    }
     func testBinsAreRoundNumbers() {
         let b = NumberBins(data: [1.0, 7, 12, 18, 23], desiredCount: 5)
         XCTAssertEqual(b.thresholds, [0, 5, 10, 15, 20, 25])

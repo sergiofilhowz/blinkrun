@@ -1,3 +1,4 @@
+@_spi(Modules) import CoreLocation
 import Foundation
 
 // What an app puts on a map: places, and shapes that lie on the ground.

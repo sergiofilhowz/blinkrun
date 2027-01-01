@@ -66,22 +66,26 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if here != there && !w.reach[usize(here) * w.modules.len() + usize(there)] {
         return false
     }
-    if here != there && w.only_for_ours(d, file, here, there) {
+    if here != there && w.only_for_ours(decl, file, here, there) {
         return false
     }
     return here == there || w.is_public(decl) || w.files[usize(file)].opened.contains(there)
 }
 
-// What our libraries have for each other (`@_spi`) isn't there for a program that doesn't ask for
-// it.
-fn (w: Program).only_for_ours(d: Decl, file: u32, here: u32, there: u32) bool {
-    return (
-        d.mods != 0
-        && w.modules[usize(there)].library
-        && !w.modules[usize(here)].library
-        && w.has_attribute(d.mods, W_X_SPI)
-        && !w.files[usize(file)].inner.contains(there)
-    )
+// What a module keeps for those that ask for it (`@_spi`), by itself or by what it is in, isn't
+// there for a program that doesn't.
+fn (w: Program).only_for_ours(decl: u32, file: u32, here: u32, there: u32) bool {
+    if w.modules[usize(here)].library || w.files[usize(file)].inner.contains(there) {
+        return false
+    }
+    var at: u32 = decl
+    for at != 0 {
+        if w.decl(at).mods != 0 && w.has_attribute(w.decl(at).mods, W_X_SPI) {
+            return true
+        }
+        at = w.decl(at).parent
+    }
+    return false
 }
 
 // Whether other modules see a declaration. All of the standard library says nothing of it.
@@ -154,23 +158,40 @@ fn (w: Program).nearest_local(head: u32, place: u32) u32 {
     return best
 }
 
-// The first of a chain of declarations that is a type and can be seen. One that holds only at times
-// comes after the others.
+// The first of a chain of declarations that is a type and can be seen. One of this module's own
+// comes before those of others, and one that holds only at times after all of them.
 fn (w: Program).visible_type(head: u32, file: u32) u32 {
     var at: u32 = head
+    var best: u32 = 0
     var other: u32 = 0
     for at != 0 {
         if w.decl(at).kind.names_type() && w.visible(at, file) {
-            if !w.is_conditional(w.decl(at).parent) {
+            if w.is_conditional(w.decl(at).parent) {
+                if other == 0 {
+                    other = at
+                }
+            } else if w.module_of(at) == w.files[usize(file)].module {
                 return at
-            }
-            if other == 0 {
-                other = at
+            } else if best == 0 {
+                best = at
             }
         }
         at = w.decl(at).next
     }
+    if best != 0 {
+        return best
+    }
     return other
+}
+
+// The type of this name in another: one that this file sees, if there is one.
+fn (w: Program).type_seen_in(outer: u32, name: u32, file: u32) u32 {
+    let head: u32 = w.nested.get(pair(outer, name)) ?? 0
+    let seen: u32 = w.visible_type(head, file)
+    if seen == 0 {
+        return head
+    }
+    return seen
 }
 
 // Whether a place is an extension that asks for something.
@@ -190,6 +211,11 @@ fn (w: Program).module_seen(name: u32, file: u32) u32 {
         if w.modules[usize(m)].name == name {
             return m
         }
+    }
+    let said: String = w.name_of(name)
+    if said == "_Concurrency" || said == "_StringProcessing" {
+        // Those are in `Swift` here.
+        return w.module_of(w.core_type(W_BIG_INT))
     }
     return 0xFFFFFFFF
 }
@@ -260,6 +286,13 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         place = w.place_around(at, place)
         at = d.parent
     }
+    let single: u32 = w.singled_out(name, file)
+    if single != NO_MODULE_THERE {
+        let found: u32 = w.type_in_module(single, name, file)
+        if found != 0 {
+            return found
+        }
+    }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
         if w.only_by_name(m, file) {
@@ -271,6 +304,19 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         }
     }
     return asked
+}
+
+pub const NO_MODULE_THERE: u32 = 0xFFFFFFFF
+
+// The module that a name is from as the file, or a module that it sees, imports just that:
+// `import struct Files.Path`. That comes after what the file's own module has, and before all that
+// whole modules have.
+fn (w: Program).singled_out(name: u32, file: u32) u32 {
+    let from: ?u32 = w.singled.get(pair(file, name))
+    if from == null || w.globals.get(pair(w.files[usize(file)].module, name)) != null {
+        return NO_MODULE_THERE
+    }
+    return from
 }
 
 // What an extension sees beside what its type has: what `Self: P` in its `where` brings, and the
@@ -866,7 +912,11 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
         _ => {}
     }
     if d.kind == Dk.Alias {
-        let whole: u32 = w->open_alias(decl)
+        var whole: u32 = w->open_alias(decl)
+        if whole == 0 && w.p.tree.count(args) > 0 && w.field(w.node(d.node).c, AL_GENERICS) == 0 {
+            // `typealias Parent = Timer` in a `Timer<S>`, where it may also be used as it is
+            whole = w->named_by_alias(decl)
+        }
         if whole != 0 {
             return w->apply_name(node, whole, 0, args, at)
         }
@@ -988,20 +1038,26 @@ fn (w: mut Program)->dictionary(node: u32, key: u32, value: u32, at: Where) u32 
 // they may rest on. What an expression leaves open is asked for where it is solved.
 fn (w: mut Program)->note_written(node: u32, g: u32, list: []u32, at: Where) {
     let count: usize = w.generics[usize(g)].requirements.len()
-    if count == 0 || w.modules[usize(w.files[usize(at.file)].module)].library {
+    if count == 0 {
         return
     }
+    var open = false
     for one in list {
         if w.types.has(one, HAS_VAR | HAS_ERROR) {
             return
         }
+        open = open || w.types.has(one, HAS_PARAM)
     }
-    if w.applied_at.contains(node) {
+    let library: bool = w.modules[usize(w.files[usize(at.file)].module)].library
+    if (library && !open) || w.applied_at.contains(node) {
         return
     }
     w.applied_at->add(node)
     let pack: u32 = w.types->make(Kd.Pack, 0, list)
     w->ask_by_signature(node, g, pack, at.ctx)
+    if library {
+        return
+    }
     w.applied->push(Written{ node: node, of: g, pack: pack, ctx: at.ctx })
 }
 
@@ -1047,17 +1103,13 @@ pub fn (w: mut Program)->ask_error(node: u32, type: u32, ctx: u32) {
     }
 }
 
-// Adds to what is asked of a function's own parameters.
+// Adds to what a function asks of its own parameters, and of those of what is around it.
 fn (w: mut Program)->ask_one(g: u32, type: u32, protocol: u32) {
     var root: u32 = type
     for w.types.kind(root) == Kd.Member {
         root = w.types.at(root).a
     }
-    let from: usize = usize(w.generics[usize(g)].count_around)
-    if (
-        w.types.kind(root) == Kd.Param
-        && w.generics[usize(g)].all[from..].contains(w.types.at(root).a)
-    ) {
+    if w.types.kind(root) == Kd.Param && w.generics[usize(g)].all.contains(w.types.at(root).a) {
         w.generics[usize(g)].requirements->push(
             Requirement{ kind: Rk.Conforms, a: type, b: protocol },
         )
@@ -1086,7 +1138,8 @@ fn (w: mut Program)->ask_all(g: u32, of: u32, pack: u32) {
         if r.kind == Rk.Same {
             // `func chain<A, B>(_: A, _: B) -> Chain<A, B>`, which wants the same elements of both
             let b: u32 = w->reduce(w->substitute(r.b, of, pack, g), g)
-            if a != b && a != T_ERROR && b != T_ERROR && w.types.has(a, HAS_PARAM) {
+            let asks: bool = w.types.has(a, HAS_PARAM) || w.types.has(b, HAS_PARAM)
+            if a != b && a != T_ERROR && b != T_ERROR && asks {
                 w->require_same(g, a, b)
                 w.reduced->clear()
                 w.bounds->clear()
@@ -1339,6 +1392,16 @@ fn (w: mut Program)->open_alias(decl: u32) u32 {
     if d.state == S_KNOWN && d.type != T_ERROR {
         return 0
     }
+    let found: u32 = w->named_by_alias(decl)
+    if found == 0 || w.is_inside(decl, found) {
+        return 0
+    }
+    return found
+}
+
+// The type with types of its own that a `typealias` names without them; or 0.
+fn (w: mut Program)->named_by_alias(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
     let n: Node = w.node(w.field(w.node(d.node).c, AL_TYPE))
     if n.kind != Nk.TypeName || n.b != 0 {
         return 0
@@ -1352,10 +1415,16 @@ fn (w: mut Program)->open_alias(decl: u32) u32 {
             return 0
         }
         let outer: u32 = w->type_named(base.a, decl, d.file)
-        if outer == 0 || !w.decl(outer).kind.is_type() {
-            return 0
+        if outer == 0 {
+            // `typealias Always = Parsing.Always`: one of a module
+            let module: u32 = w.module_seen(base.a, d.file)
+            if module == 0xFFFFFFFF {
+                return 0
+            }
+            found = w.type_in_module(module, n.a, d.file)
+        } else if w.decl(outer).kind.is_type() {
+            found = w.type_seen_in(outer, n.a, d.file)
         }
-        found = w.visible_type(w.nested.get(pair(outer, n.a)) ?? 0, d.file)
     }
     if found == 0 || found == decl || !w.decl(found).kind.is_type() {
         return 0
@@ -1479,6 +1548,14 @@ fn (w: mut Program)->read_any(node: u32, list: bool, at: Where) u32 {
         }
     } else {
         w->join_any(mut found, mut above, node, at)
+    }
+    return w->both_or_class(above, own found)
+}
+
+// `KeyPath<A, B> & Sendable` is that class, with all that it conforms to.
+fn (w: mut Program)->both_or_class(above: u32, found: own List<u32>) u32 {
+    if found.len() == 0 && w.types.kind(above) == Kd.Nominal {
+        return above
     }
     return w->make_any(above, own found)
 }

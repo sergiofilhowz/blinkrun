@@ -54,9 +54,10 @@
     public init(signOf s: Decimal, magnitudeOf m: Decimal) { self.init(m.mantissa, Int(m.power), s.minus) }
     public init?(string: String, locale: Locale? = nil) {
         let b = string.utf8
-        guard let (d, _) = Decimal.read(b, point: locale?.decimalSeparator.flatMap { $0.utf8.first } ?? 46) else {
+        let point: UInt8 = locale?.decimalSeparator.flatMap { $0.utf8.first } ?? 46
+        guard let (d, _) = Decimal.read(b, point: point) else {
             // What starts as a number would and isn't one is nothing, as Apple's has it.
-            guard let c = b.first, c == 32 || c >= 9 && c <= 13 || c == 45 || c == 43 || c | 32 == 101 || c == (locale?.decimalSeparator.flatMap { $0.utf8.first } ?? 46) else { return nil }
+            guard let c = b.first, [32, 45, 43, 69, 101, point].contains(c) || c >= 9 && c <= 13 else { return nil }
             self = 0
             return
         }

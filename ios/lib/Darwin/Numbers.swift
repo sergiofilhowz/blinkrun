@@ -59,21 +59,8 @@ public func cbrt(_ x: Double) -> Double { _math(21, x, 0) }
 public func pow(_ x: Double, _ y: Double) -> Double { _math(0, x, y) }
 public func atan2(_ y: Double, _ x: Double) -> Double { _math(5, y, x) }
 public func hypot(_ x: Double, _ y: Double) -> Double { _math(22, x, y) }
-/// A row of numbers near the middle, and far out a fraction of fractions.
-public func erf(_ x: Double) -> Double {
-    if x.isNaN { return x }
-    if abs(x) > 2.5 { return x < 0 ? erfc(-x) - 1 : 1 - erfc(x) }
-    var sum = x, term = x, n = 0.0
-    repeat { n += 1; term *= -x * x / n; sum += term / (2 * n + 1) } while abs(term) > 1e-17 * abs(sum)
-    return sum * 1.1283791670955126
-}
-public func erfc(_ x: Double) -> Double {
-    if x < 2.5 || x.isNaN { return 1 - erf(x) }
-    if x > 27 { return 0 }
-    var f = x
-    for k in stride(from: 60.0, to: 0, by: -1) { f = x + k / 2 / f }
-    return exp(-x * x) / f * 0.5641895835477563
-}
+public func erf(_ x: Double) -> Double { _math(26, x, 0) }
+public func erfc(_ x: Double) -> Double { _math(27, x, 0) }
 public func fma(_ x: Double, _ y: Double, _ z: Double) -> Double { z.addingProduct(x, y) }
 public var FLT_RADIX: Int { 2 }
 public var FLT_MANT_DIG: Int { 24 }

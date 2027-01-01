@@ -41,7 +41,7 @@ pub struct ListEnds {
 // Letters further apart begin a new word.
 const TYPING_PAUSE: f64 = 1000.0
 
-fn (p: Page).can_choose(option: u32) bool {
+pub fn (p: Page).can_choose(option: u32) bool {
     return option != 0 && !css::is_disabled(p.dom, option) && p.has_style(option)
 }
 
@@ -103,6 +103,9 @@ fn (p: mut Page)->open_select(select: u32) {
     p.input.selects.open = select
     p.input.selects.lit = 0
     p.node_states->set(select, css::STATE_OPEN, true)
+    if p.options.in_app {
+        p->let_choose(select)
+    }
 }
 
 fn (p: mut Page)->close_select(vm: mut jsvm::Vm, picks: bool, clicks: bool) {

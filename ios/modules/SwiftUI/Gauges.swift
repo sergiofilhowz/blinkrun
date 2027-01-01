@@ -5,7 +5,6 @@ import UIKit
 
 // MARK: A gauge
 
-/// Sizes, places and inks of the styles aren't measured yet.
 public struct Gauge<Label: View, CurrentValueLabel: View, BoundsLabel: View, MarkedValueLabels: View>: Basic {
     let value: Double, label: Label, now: CurrentValueLabel?, least: BoundsLabel?, most: BoundsLabel?, marked: MarkedValueLabels?
     private nonisolated static func part<V: BinaryFloatingPoint>(_ v: V, _ r: ClosedRange<V>) -> Double { r.upperBound > r.lowerBound ? max(0, min(1, Double((v - r.lowerBound) / (r.upperBound - r.lowerBound)))) : 0 }
@@ -21,7 +20,9 @@ extension Gauge: Made {
     func made(_ n: Node) -> some View {
         let s = n.env[told: "gaugeStyle"]?.first as? any GaugeStyle ?? DefaultGaugeStyle(), hidden = n.env[told: "labelsHidden"] != nil
         let c = GaugeStyleConfiguration(value: value, label: Given(hidden ? AnyView(EmptyView()) : AnyView(label)), currentValueLabel: now.map { Given($0) }, minimumValueLabel: least.map { Given($0) }, maximumValueLabel: most.map { Given($0) }, markedValueLabels: marked.map { Given($0) })
-        return AnyView(erased(s, c)).kept("gauge", label, now as Any, "\(Int((value * 100).rounded()))%")
+        // A full ring says what it shows, every other one both what it is called and how much it is.
+        let said: [any View] = s is AccessoryCircularCapacityGaugeStyle ? [now as (any View)? ?? label] : [label] + (now.map { [$0] } ?? [])
+        return AnyView(erased(s, c)).kept("gauge", "\(Int((value * 100).rounded()))%", said)
     }
     private func erased<S: GaugeStyle>(_ s: S, _ c: GaugeStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }
@@ -38,7 +39,7 @@ public struct LinearCapacityGaugeStyle: GaugeStyle {
     public func makeBody(configuration c: Configuration) -> some View {
         VStack {
             c.label
-            HStack { c.minimumValueLabel; GaugeBar(part: c.value, high: 4, track: EnvironmentValues.system(.systemFill)); c.maximumValueLabel }
+            HStack { c.minimumValueLabel; GaugeBar(part: c.value); c.maximumValueLabel }
             c.currentValueLabel
         }
     }
@@ -46,37 +47,36 @@ public struct LinearCapacityGaugeStyle: GaugeStyle {
 public struct AccessoryLinearCapacityGaugeStyle: GaugeStyle {
     public nonisolated init() {}
     public func makeBody(configuration c: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            c.label.font(.headline)
-            HStack(spacing: 4) { c.minimumValueLabel; GaugeBar(part: c.value, high: 6, track: nil); c.maximumValueLabel }
-            c.currentValueLabel.font(.caption)
-        }
+        HStack { c.minimumValueLabel; if let now = c.currentValueLabel { ProgressView(value: c.value) { c.label } currentValueLabel: { now } } else { ProgressView(value: c.value) { c.label } }; c.maximumValueLabel }
     }
 }
 public struct AccessoryLinearGaugeStyle: GaugeStyle {
     public nonisolated init() {}
-    public func makeBody(configuration c: Configuration) -> some View { HStack(spacing: 4) { c.minimumValueLabel; GaugeBar(part: c.value, high: 6, track: nil, marker: true); c.maximumValueLabel }.font(.system(.caption, design: .rounded, weight: .semibold)) }
+    public func makeBody(configuration c: Configuration) -> some View { HStack { c.minimumValueLabel; GaugeMark(part: c.value); c.maximumValueLabel }.font(.body.bold()).frame(height: 8) }
 }
 public struct AccessoryCircularGaugeStyle: GaugeStyle {
     public nonisolated init() {}
     public func makeBody(configuration c: Configuration) -> some View {
+        // What it is called is always below, and with an end at each side there is less of the ring.
+        let ends = c.minimumValueLabel != nil || c.maximumValueLabel != nil
         ZStack {
-            GaugeRing(part: c.value, open: true)
-            (c.currentValueLabel ?? c.label).font(.system(size: 22, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.5).padding(12)
-            VStack {
+            GaugeRing(part: c.value, from: ends ? 150 : 135, long: ends ? 240 : 270)
+            c.currentValueLabel.modifier(InRing()).offset(y: -1)
+            VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                if c.minimumValueLabel != nil || c.maximumValueLabel != nil { HStack(spacing: 6) { c.minimumValueLabel; c.maximumValueLabel }.font(.system(size: 10, weight: .semibold, design: .rounded)) }
-                else if c.currentValueLabel != nil { c.label.font(.system(size: 11, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: 24) }
-            }
+                if ends { HStack(spacing: 9.3) { c.minimumValueLabel; c.maximumValueLabel }.font(.system(size: 11, weight: .medium)).fixedSize() }
+                else { c.label.font(.system(size: 11.1, weight: .medium)).lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: 24) }
+            }.padding(.bottom, 3)
         }.frame(width: 58, height: 58)
     }
 }
+private struct InRing: ViewModifier { func body(content: Content) -> some View { content.font(.system(size: 24.4, weight: .medium)).imageScale(.large).lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 12) } }
 public struct AccessoryCircularCapacityGaugeStyle: GaugeStyle {
     public nonisolated init() {}
     public func makeBody(configuration c: Configuration) -> some View {
         ZStack {
-            GaugeRing(part: c.value, open: false)
-            (c.currentValueLabel ?? c.label).font(.system(size: 22, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.5).padding(12)
+            GaugeRing(part: c.value)
+            (c.currentValueLabel ?? c.label).modifier(InRing())
         }.frame(width: 58, height: 58)
     }
 }
@@ -87,49 +87,63 @@ extension GaugeStyle where Self == AccessoryLinearCapacityGaugeStyle { public no
 extension GaugeStyle where Self == AccessoryCircularGaugeStyle { public nonisolated static var accessoryCircular: Self { Self() } }
 extension GaugeStyle where Self == AccessoryCircularCapacityGaugeStyle { public nonisolated static var accessoryCircularCapacity: Self { Self() } }
 
-/// A bar that is full up to the value, or one that is full everywhere with a mark at it.
+private extension EnvironmentValues {
+    /// A gauge of a widget has the ink of what is around it unless somebody gave it a tint, which may be a gradient.
+    func gauged(_ along: (Gradient) -> AnyShapeStyle) -> AnyShapeStyle { told["tint"] == nil ? AnyShapeStyle(.primary) : (tint_ as? Gradient).map(along) ?? AnyShapeStyle(tint_) }
+    func snapped(_ x: CGFloat) -> CGFloat { (x * displayScale).rounded() / displayScale }
+}
+/// A bar that is full up to the value. Its end is round too, and where that is near the beginning both cut it.
 private struct GaugeBar: View {
-    let part: Double, high: CGFloat, track: AnyShapeStyle?
-    var marker = false
+    let part: Double
     @Environment(\.self) private var around
     var body: some View {
-        let ink = around.tint_, whole = (ink as? Gradient).map { AnyShapeStyle(LinearGradient(gradient: $0, startPoint: .leading, endPoint: .trailing)) } ?? AnyShapeStyle(ink)
+        let whole = (around.tint_ as? Gradient).map { AnyShapeStyle(LinearGradient(gradient: $0, startPoint: .leading, endPoint: .trailing)) } ?? AnyShapeStyle(around.tint_)
         GeometryReader { g in
-            let long = g.size.width, at = (long - high) * part
-            if marker {
-                ZStack(alignment: .leading) {
-                    Capsule().fill(whole)
-                    Circle().frame(width: high + 4, height: high + 4).blendMode(.destinationOut).offset(x: at - 2)
-                    Circle().fill(.primary).frame(width: high, height: high).offset(x: at)
-                }.compositingGroup()
-            } else {
-                ZStack(alignment: .leading) {
-                    Capsule().fill(track ?? AnyShapeStyle(whole.opacity(0.3)))
-                    if part > 0 { Capsule().fill(whole).frame(width: max(high, long * part)) }
-                }
+            ZStack(alignment: .leading) {
+                Capsule().fill(EnvironmentValues.system(.tertiarySystemFill))
+                if part > 0 { Rectangle().fill(whole).mask(alignment: .leading) { Capsule().offset(x: g.size.width * (part - 1)) }.clipShape(Capsule()) }
             }
-        }.frame(height: high)
+        }.frame(height: 16)
+    }
+}
+/// One that is full everywhere, with a mark in a hole at the value.
+private struct GaugeMark: View {
+    let part: Double
+    @Environment(\.self) private var around
+    var body: some View {
+        GeometryReader { g in
+            let at = around.snapped((g.size.width - 8) * part)
+            Rectangle().fill(around.gauged { AnyShapeStyle(LinearGradient(gradient: $0, startPoint: .leading, endPoint: .trailing)) }).mask {
+                ZStack(alignment: .leading) {
+                    Capsule()
+                    Circle().frame(width: 16, height: 16).blendMode(.destinationOut).offset(x: at - 4)
+                    Circle().frame(width: 8, height: 8).offset(x: at)
+                }.compositingGroup()
+            }
+        }.frame(height: 8)
     }
 }
 /// A ring that is full up to the value, or one that is open below with a mark at it.
 private struct GaugeRing: View {
-    let part: Double, open: Bool
+    let part: Double
+    var from = -90.0, long = 360.0
     @Environment(\.self) private var around
     var body: some View {
-        let ink = around.tint_, from = open ? 135.0 : -90.0, long = open ? 270.0 : 360.0, wide: CGFloat = 6, line = StrokeStyle(lineWidth: wide, lineCap: .round)
-        let whole = (ink as? Gradient).map { AnyShapeStyle(AngularGradient(gradient: $0, center: .center, startAngle: .degrees(from), endAngle: .degrees(from + long))) } ?? AnyShapeStyle(ink)
-        GeometryReader { g in
-            let d = min(g.size.width, g.size.height), r = (d - wide) / 2, a = (from + long * part) * .pi / 180
+        let wide: CGFloat = 5.5, line = StrokeStyle(lineWidth: wide, lineCap: .round), r = 29 - wide / 2, a = (from + long * part) * .pi / 180
+        let whole = around.gauged { AnyShapeStyle(AngularGradient(gradient: $0, center: .center, startAngle: .degrees(from), endAngle: .degrees(from + long))) }
+        if long < 360 {
+            Rectangle().fill(whole).mask {
+                ZStack {
+                    Arc(from: from, to: from + long, inset: wide / 2).stroke(style: line)
+                    Circle().frame(width: 10.2, height: 10.2).blendMode(.destinationOut).offset(x: r * cos(a), y: r * sin(a))
+                    Circle().frame(width: wide, height: wide).offset(x: r * cos(a), y: r * sin(a))
+                }.compositingGroup()
+            }
+        } else {
             ZStack {
-                if open {
-                    Arc(from: from, to: from + long, inset: wide / 2).stroke(whole, style: line)
-                    Circle().frame(width: wide + 4, height: wide + 4).blendMode(.destinationOut).offset(x: r * cos(a), y: r * sin(a))
-                    Circle().fill(.primary).frame(width: wide, height: wide).offset(x: r * cos(a), y: r * sin(a))
-                } else {
-                    Arc(from: from, to: from + 360, inset: wide / 2).stroke(whole.opacity(0.3), lineWidth: wide)
-                    if part > 0 { Arc(from: from, to: from + 360 * part, inset: wide / 2).stroke(whole, style: line) }
-                }
-            }.compositingGroup().frame(width: g.size.width, height: g.size.height)
+                Arc(from: from, to: from + 360, inset: wide / 2).stroke(whole.opacity(0.35), lineWidth: wide)
+                if part > 0 { Arc(from: from, to: from + 360 * part, inset: wide / 2).stroke(whole, style: line) }
+            }
         }
     }
 }

@@ -66,10 +66,8 @@ fn (m: mut Maker)->deeper(node: u32, pick: u32) u32 {
         return known
     }
     let made: u32 = m.w.p.tree->push(m.w.node(node))
-    for m.w.facts.len() <= usize(made) {
-        m.w.facts->push(lang::Fact{ type: 0, pick: 0, flags: 0 })
-    }
-    m.w.facts[usize(made)] = lang::Fact{ type: m.w.facts[usize(node)].type, pick: pick, flags: 0 }
+    let type: u32 = m.w.facts.at(node).type
+    m.w.facts->add(made, lang::Fact{ type: type, pick: pick, flags: 0 })
     m.deeper_to->put(node, made)
     return made
 }
@@ -92,7 +90,7 @@ fn (m: Maker).path_class(parts: []Part) u32 {
         }
         if p.found && p.pick.how != lang::HOW_ITEM && p.pick.how != lang::HOW_SELF {
             out = m.w.path_step(p.pick.decl, out)
-            if (m.w.facts[usize(p.node)].flags & lang::FACT_SEALED) != 0 {
+            if (m.w.facts.at(p.node).flags & lang::FACT_SEALED) != 0 {
                 out = lang::W_BIG_KEY_PATH
             }
         }
@@ -143,7 +141,7 @@ fn (m: mut Maker)->kept_index(part: u32, argument: u32) u32 {
                 kind: lang::Dk.Var,
                 state: lang::S_KNOWN,
                 flags: lang::D_LOCAL | lang::D_LET,
-                type: m.w.facts[usize(given.b)].type,
+                type: m.w.facts.at(given.b).type,
                 ..
             },
         )

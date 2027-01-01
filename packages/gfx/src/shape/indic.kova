@@ -1,0 +1,659 @@
+import gfx::ucd
+
+const REPH_BEFORE_POST: u8 = 0
+const REPH_AFTER_BELOW: u8 = 1
+const REPH_BEFORE_BELOW: u8 = 2
+const REPH_AFTER_MAIN: u8 = 3
+const REPH_AFTER_POST: u8 = 4
+
+// What the scripts of India don't have in common.
+struct Habits {
+    // The sign that a consonant loses its vowel by.
+    halant: u32,
+    // Where a ra at the start of a syllable goes that stands above it.
+    reph: u8,
+    // It is one only with a joiner behind it, or is a letter of its own.
+    asked: bool,
+    lettered: bool,
+    // What stands below goes to the consonants before the main one too.
+    below_before: bool,
+}
+
+const MALAYALAM: u32 = 0xD4D
+const KANNADA: u32 = 0xCCD
+const TAMIL: u32 = 0xBCD
+const DEVANAGARI: u32 = 0x94D
+
+fn habits(script: u32) Habits {
+    var h = Habits{
+        halant: DEVANAGARI,
+        reph: REPH_BEFORE_POST,
+        asked: false,
+        lettered: false,
+        below_before: true,
+    }
+    match ucd::script_tag(script) {
+        0x42656E67 => {
+            h.halant = 0x9CD
+            h.reph = REPH_AFTER_BELOW
+        }
+        0x47757275 => {
+            h.halant = 0xA4D
+            h.reph = REPH_BEFORE_BELOW
+        }
+        0x47756A72 => h.halant = 0xACD
+        0x4F727961 => {
+            h.halant = 0xB4D
+            h.reph = REPH_AFTER_MAIN
+        }
+        0x54616D6C => {
+            h.halant = TAMIL
+            h.reph = REPH_AFTER_POST
+        }
+        0x54656C75 => {
+            h.halant = 0xC4D
+            h.reph = REPH_AFTER_POST
+            h.asked = true
+            h.below_before = false
+        }
+        0x4B6E6461 => {
+            h.halant = KANNADA
+            h.reph = REPH_AFTER_POST
+            h.below_before = false
+        }
+        0x4D6C796D => {
+            h.halant = MALAYALAM
+            h.reph = REPH_AFTER_MAIN
+            h.lettered = true
+        }
+        _ => {}
+    }
+    return h
+}
+
+// Puts the letters of each syllable in the order that the font's rules expect, and says which of
+// them may become what.
+fn (l: mut FaceLayout)->order_indic(b: []u8, buf: mut Buffer, plan: usize, broken: bool) {
+    let h: Habits = habits(l.plans[plan].script)
+    let bare: bool = !l.plans[plan].old && h.halant != MALAYALAM
+    if buf.halant != 0 {
+        for i in mut buf.info {
+            if i.place() == AT_BASE {
+                let place: u32 = l->place_by_font(b, plan, i.glyph, buf.halant, bare)
+                i->put_at(place)
+            }
+        }
+    }
+    if broken {
+        buf->add_circles(AT_END)
+    }
+    var start: usize = 0
+    for start < buf.info.len() {
+        let end: usize = buf.syllable_end(start)
+        let kind: u32 = buf.info[start].syllable() & 15
+        if kind != IS_OTHER && kind != IS_SYMBOL {
+            l->order_indic_syllable(b, mut buf, plan, h, bare, start, end)
+        }
+        start = end
+    }
+}
+
+// Whether a consonant that follows another stands below it, after it or takes its place. Fonts have
+// the halant before it or behind it, by the age of their rules.
+fn (l: mut FaceLayout)->place_by_font(
+    b: []u8,
+    plan: usize,
+    glyph: u32,
+    halant: u32,
+    bare: bool,
+) u32 {
+    let before: [2]u32 = [halant, glyph]
+    let behind: [2]u32 = [glyph, halant]
+    for stage in [STAGE_BELOW, STAGE_VATU, STAGE_POST, STAGE_PREF] {
+        if (
+            l->would_change(b, plan, stage, before, bare)
+            || l->would_change(b, plan, stage, behind, bare)
+        ) {
+            if stage == STAGE_BELOW || stage == STAGE_VATU {
+                return AT_BELOW
+            }
+            return AT_AFTER
+        }
+    }
+    return AT_BASE
+}
+
+fn (l: mut FaceLayout)->order_indic_syllable(
+    b: []u8,
+    buf: mut Buffer,
+    plan: usize,
+    h: Habits,
+    bare: bool,
+    start: usize,
+    end: usize,
+) {
+    let has: u32 = l.plans[plan].has
+    let old: bool = l.plans[plan].old
+    let long: bool = start + 3 <= end
+    if (
+        h.halant == KANNADA
+        && long
+        && buf.info[start].is(IS_RA)
+        && buf.info[start + 1].is(IS_HALANT)
+        && buf.info[start + 2].is(IS_ZWJ)
+    ) {
+        buf->merge_clusters(start + 1, start + 3)
+        buf->turn(start + 1, start + 3)
+    }
+
+    // The main consonant: the last one that has no form below or after another. A ra that goes
+    // above is none.
+    var base: usize = end
+    var limit: usize = start
+    var reph: bool = false
+    if (
+        (has & MASK_REPH) != 0
+        && long
+        && !h.lettered
+        && (
+            (!h.asked && !buf.info[start + 2].is_joiner())
+            || (h.asked && buf.info[start + 2].class == IS_ZWJ)
+        )
+    ) {
+        let first: [3]u32 = [
+            buf.info[start].glyph,
+            buf.info[start + 1].glyph,
+            buf.info[start + 2].glyph,
+        ]
+        reph = (
+            l->would_change(b, plan, STAGE_REPH, first[0..<2], bare)
+            || (h.asked && l->would_change(b, plan, STAGE_REPH, first, bare))
+        )
+        if reph {
+            limit += 2
+        }
+    } else if h.lettered && buf.info[start].class == IS_REPHA {
+        reph = true
+        limit += 1
+    }
+    if reph {
+        for limit < end && buf.info[limit].is_joiner() {
+            limit += 1
+        }
+        base = start
+    }
+    var at: usize = end
+    var below: bool = false
+    for at > limit || at == end {
+        at -= 1
+        let info: Info = buf.info[at]
+        if info.is_consonant() {
+            base = at
+            if info.place() != AT_BELOW && (info.place() != AT_AFTER || below) {
+                break
+            }
+            below = below || info.place() == AT_BELOW
+        } else if start < at && info.class == IS_ZWJ && buf.info[at - 1].class == IS_HALANT {
+            // A half form is asked for here.
+            break
+        }
+    }
+    if reph && base == start && limit - base <= 2 {
+        reph = false
+    }
+
+    for i in mut buf.info[start..<base] {
+        if i.place() > AT_BEFORE {
+            i->put_at(AT_BEFORE)
+        }
+    }
+    if base < end {
+        buf.info[base]->put_at(AT_BASE)
+    }
+    if reph {
+        buf.info[start]->put_at(AT_REPH)
+    }
+
+    // Older rules have the first halant after the main consonant behind the last one.
+    if old {
+        for k in (base + 1)..<end {
+            if buf.info[k].class != IS_HALANT {
+                continue
+            }
+            var to: usize = end - 1
+            for (
+                to > k
+                && !buf.info[to].is_consonant()
+                && !(h.halant == KANNADA && buf.info[to].class == IS_HALANT)
+            ) {
+                to -= 1
+            }
+            if to > k && buf.info[to].class != IS_HALANT {
+                buf->carry(k, to)
+            }
+            break
+        }
+    }
+
+    // What belongs to a letter goes with it.
+    var last: u32 = 0
+    for k in start..<end {
+        let info: Info = buf.info[k]
+        match info.class {
+            IS_ZWJ, IS_ZWNJ, IS_NUKTA, IS_SHIFTER, IS_MEDIAL, IS_HALANT => {
+                var place: u32 = last
+                if info.class == IS_HALANT && last == AT_SIGN_BEFORE {
+                    // A halant doesn't go with a sign that stands before.
+                    var j: usize = k
+                    for j > start {
+                        if buf.info[j - 1].place() != AT_SIGN_BEFORE {
+                            place = buf.info[j - 1].place()
+                            break
+                        }
+                        j -= 1
+                    }
+                }
+                buf.info[k]->put_at(place)
+            }
+            _ => {
+                if info.place() != AT_MARKS {
+                    if info.class == IS_SIGN_AFTER && k > start {
+                        if buf.info[k - 1].class == IS_BINDU {
+                            buf.info[k - 1]->put_at(info.place())
+                        }
+                    }
+                    last = info.place()
+                }
+            }
+        }
+    }
+    // A consonant after the main one has all that is before it since the last one or the last
+    // vowel.
+    var since: usize = base
+    for k in (base + 1)..<end {
+        if buf.info[k].is_consonant() {
+            let place: u32 = buf.info[k].place()
+            for j in (since + 1)..<k {
+                if buf.info[j].place() < AT_MARKS {
+                    buf.info[j]->put_at(place)
+                }
+            }
+            since = k
+        } else if buf.info[k].is_any_sign() {
+            since = k
+        }
+    }
+
+    base = buf->sort_syllable(old, start, end)
+
+    for i in mut buf.info[start..<end] {
+        if i.place() != AT_REPH {
+            break
+        }
+        i.mask |= has & MASK_REPH
+    }
+    var before: u32 = has & MASK_HALF
+    if !old && h.below_before {
+        before |= has & MASK_BELOW
+    }
+    for i in mut buf.info[start..<base] {
+        i.mask |= before
+    }
+    if base < end {
+        for i in mut buf.info[(base + 1)..<end] {
+            i.mask |= has & (MASK_BELOW | MASK_ABOVE | MASK_POST)
+        }
+    }
+    if old && h.halant == DEVANAGARI && base > start {
+        for k in start..<(base - 1) {
+            if (
+                buf.info[k].class == IS_RA
+                && buf.info[k + 1].class == IS_HALANT
+                && (k + 2 == base || buf.info[k + 2].class != IS_ZWJ)
+            ) {
+                buf.info[k].mask |= has & MASK_BELOW
+                buf.info[k + 1].mask |= has & MASK_BELOW
+            }
+        }
+    }
+    // A ra that goes before its consonant.
+    if (has & MASK_PREF) != 0 && base + 2 < end {
+        for k in (base + 1)..<(end - 1) {
+            let two: [2]u32 = [buf.info[k].glyph, buf.info[k + 1].glyph]
+            if l->would_change(b, plan, STAGE_PREF, two, bare) {
+                buf.info[k].mask |= MASK_PREF
+                buf.info[k + 1].mask |= MASK_PREF
+                break
+            }
+        }
+    }
+    // A joiner that parts letters leaves them without half forms.
+    for k in (start + 1)..<end {
+        if !buf.info[k].is(IS_ZWNJ) {
+            continue
+        }
+        var j: usize = k
+        for {
+            j -= 1
+            buf.info[j].mask &= ~MASK_HALF
+            if j <= start || buf.info[j].is_consonant() {
+                break
+            }
+        }
+    }
+}
+
+// Sorts a syllable by where its letters belong, and gives the place of the main one.
+fn (buf: mut Buffer)->sort_syllable(old: bool, start: usize, end: usize) usize {
+    var was = List<usize>.new()
+    for k in start..<end {
+        let info: Info = buf.info[k]
+        var to: usize = k
+        for to > start && buf.info[to - 1].place() > info.place() {
+            to -= 1
+        }
+        buf->carry(k, to)
+        was->insert_at(to - start, k)
+    }
+    var base: usize = end
+    for i, info in buf.info[start..<end] {
+        if info.place() == AT_BASE {
+            base = start + i
+            break
+        }
+    }
+    let before: usize = base
+    buf->turn_signs_before(start, before, IS_SIGN)
+    if old {
+        buf->merge_clusters(base, end)
+        return base
+    }
+    // What changed places is one from the first of these to the last.
+    let none: usize = usize.MAX
+    for k in base..<end {
+        if was[k - start] == none {
+            continue
+        }
+        var least: usize = k
+        var most: usize = k
+        var j: usize = was[k - start]
+        for j != k {
+            if j < least {
+                least = j
+            }
+            if j > most {
+                most = j
+            }
+            let next: usize = was[j - start]
+            was[j - start] = none
+            j = next
+        }
+        if least < base {
+            least = base
+        }
+        buf->merge_clusters(least, most + 1)
+    }
+    return base
+}
+
+// Once the font made half, below and other forms: where the signs before, the ra above and the ra
+// before go now.
+fn (l: FaceLayout).settle_indic(buf: mut Buffer, plan: usize) {
+    let h: Habits = habits(l.plans[plan].script)
+    var start: usize = 0
+    for start < buf.info.len() {
+        let end: usize = buf.syllable_end(start)
+        buf->settle_indic_syllable(l.plans[plan].has, h, start, end)
+        start = end
+    }
+}
+
+fn (buf: mut Buffer)->settle_indic_syllable(has: u32, h: Habits, start: usize, end: usize) {
+    // A halant that was lost in a ligature and came out of it again is one.
+    if buf.halant != 0 {
+        let halant: u32 = buf.halant
+        for i in mut buf.info[start..<end] {
+            let both: u32 = PROP_LIGATED | PROP_MULTIPLIED
+            if i.glyph == halant && (i.props & both) == both {
+                i.class = IS_HALANT
+                i.props &= ~both
+            }
+        }
+    }
+    let half: bool = h.halant != MALAYALAM && h.halant != TAMIL
+    var pref: bool = (has & MASK_PREF) != 0
+    var base: usize = start
+    for base < end && buf.info[base].place() < AT_BASE {
+        base += 1
+    }
+    if base < end {
+        if pref {
+            for k in (base + 1)..<end {
+                if (buf.info[k].mask & MASK_PREF) == 0 {
+                    continue
+                }
+                if (buf.info[k].props & PROP_SUBSTITUTED) == 0 || !buf.info[k].did_ligate() {
+                    // It didn't become one: the main consonant is here.
+                    base = k
+                    for base < end && buf.info[base].is(IS_HALANT) {
+                        base += 1
+                    }
+                    if base < end {
+                        buf.info[base]->put_at(AT_BASE)
+                    }
+                    pref = false
+                }
+                break
+            }
+        }
+        if base < end {
+            if h.halant == MALAYALAM {
+                base = buf->skip_unformed(base, end)
+            }
+            if start < base && buf.info[base].place() > AT_BASE {
+                base -= 1
+            }
+        }
+    }
+    if base == end && start < base {
+        if buf.info[base - 1].is(IS_ZWJ) {
+            base -= 1
+        }
+    }
+    if base < end {
+        for start < base && (buf.info[base].is(IS_NUKTA) || buf.info[base].is(IS_HALANT)) {
+            base -= 1
+        }
+    }
+
+    // Signs that stand before: after the last halant that is still seen, and before the consonant.
+    if start + 1 < end && start < base {
+        var to: usize = base - 1
+        if base == end {
+            to = base - 2
+        }
+        if half {
+            for {
+                for to > start && !buf.info[to].is_sign_or_halant() {
+                    to -= 1
+                }
+                if !buf.info[to].is(IS_HALANT) || buf.info[to].place() == AT_SIGN_BEFORE {
+                    to = start
+                    break
+                }
+                if to + 1 < end && buf.info[to + 1].class == IS_ZWJ && to > start {
+                    to -= 1
+                    continue
+                }
+                break
+            }
+        }
+        if start < to && buf.info[to].place() != AT_SIGN_BEFORE {
+            var k: usize = to
+            for k > start {
+                if buf.info[k - 1].place() == AT_SIGN_BEFORE {
+                    let from: usize = k - 1
+                    if from < base && base <= to {
+                        base -= 1
+                    }
+                    buf->carry(from, to)
+                    var last: usize = base + 1
+                    if last > end {
+                        last = end
+                    }
+                    buf->merge_clusters(to, last)
+                    to -= 1
+                }
+                k -= 1
+            }
+        } else {
+            for k in start..<base {
+                if buf.info[k].place() == AT_SIGN_BEFORE {
+                    var last: usize = base + 1
+                    if last > end {
+                        last = end
+                    }
+                    buf->merge_clusters(k, last)
+                    break
+                }
+            }
+        }
+    }
+
+    // A ra above, if the font has one; one with a letter of its own only if the font left it alone.
+    if (
+        start + 1 < end
+        && buf.info[start].place() == AT_REPH
+        && (buf.info[start].class == IS_REPHA) != buf.info[start].did_ligate()
+    ) {
+        let to: usize = buf.reph_place(h.reph, base, start, end)
+        buf->merge_clusters(start, to + 1)
+        buf->carry(start, to)
+        if start < base && base <= to {
+            base -= 1
+        }
+    }
+
+    // A ra before.
+    if pref && base + 1 < end {
+        for k in (base + 1)..<end {
+            if (buf.info[k].mask & MASK_PREF) == 0 {
+                continue
+            }
+            if buf.info[k].did_ligate() {
+                var to: usize = base
+                if half {
+                    for to > start && !buf.info[to - 1].is_sign_or_halant() {
+                        to -= 1
+                    }
+                }
+                if to > start && buf.info[to - 1].is(IS_HALANT) && buf.info[to].is_joiner() {
+                    to += 1
+                }
+                buf->merge_clusters(to, k + 1)
+                buf->carry(k, to)
+            }
+            break
+        }
+    }
+
+    if buf.info[start].place() == AT_SIGN_BEFORE {
+        if start == 0 || !is_in_word(buf.info[start - 1].code) {
+            buf.info[start].mask |= has & MASK_INIT
+        } else {
+            buf->mark_unsafe(start - 1, start + 1)
+        }
+    }
+}
+
+fn (i: Info).is_sign_or_halant() bool {
+    return i.is(IS_SIGN) || i.is(IS_SIGN_AFTER) || i.is(IS_HALANT)
+}
+
+// In Malayalam a consonant that got no form below the main one is the main one.
+fn (buf: mut Buffer)->skip_unformed(from: usize, end: usize) usize {
+    var base: usize = from
+    var k: usize = from + 1
+    for k < end {
+        for k < end && buf.info[k].is_joiner() {
+            k += 1
+        }
+        if k == end || !buf.info[k].is(IS_HALANT) {
+            break
+        }
+        k += 1
+        for k < end && buf.info[k].is_joiner() {
+            k += 1
+        }
+        if k < end && buf.info[k].is_consonant() && buf.info[k].place() == AT_BELOW {
+            base = k
+            buf.info[base]->put_at(AT_BASE)
+        }
+        k += 1
+    }
+    return base
+}
+
+fn (buf: Buffer).reph_place(habit: u8, base: usize, start: usize, end: usize) usize {
+    // Behind the first halant that is seen before the main consonant, and its joiner.
+    var to: usize = start + 1
+    for to < base && !buf.info[to].is(IS_HALANT) {
+        to += 1
+    }
+    if to < base {
+        if to + 1 < base && buf.info[to + 1].is_joiner() {
+            to += 1
+        }
+        return to
+    }
+    if habit == REPH_AFTER_MAIN {
+        to = base
+        for to + 1 < end && buf.info[to + 1].place() <= AT_MAIN {
+            to += 1
+        }
+        if to < end {
+            return to
+        }
+    }
+    if habit == REPH_AFTER_BELOW {
+        to = base
+        for to + 1 < end {
+            let place: u32 = buf.info[to + 1].place()
+            if place == AT_AFTER || place == AT_AFTER_ALL || place == AT_MARKS {
+                break
+            }
+            to += 1
+        }
+        if to < end {
+            return to
+        }
+    }
+    to = end - 1
+    for to > start && buf.info[to].place() == AT_MARKS {
+        to -= 1
+    }
+    // Before a halant that follows a vowel.
+    if buf.info[to].is(IS_HALANT) {
+        let last: usize = to
+        for k in (base + 1)..<last {
+            if buf.info[k].is_any_sign() {
+                to -= 1
+            }
+        }
+    }
+    return to
+}
+
+// Whether a sign that follows this is inside of a word.
+fn is_in_word(c: u32) bool {
+    let properties: u32 = ucd::properties(c)
+    if ucd::is_mark(properties) || ucd::is_ignorable(properties) {
+        return true
+    }
+    // Zyyy, Zzzz
+    let script: u32 = ucd::script_tag(ucd::script(properties))
+    // Digits, and the other signs of Bengali, which is the script that minds.
+    let digit: bool = c >= 0x900 && c < 0xE00 && (c & 0x7F) >= 0x66 && (c & 0x7F) <= 0x6F
+    let sign: bool = (c >= 0x9F2 && c <= 0x9FB) || c == 0x9FD
+    return script != 0x5A797979 && script != 0x5A7A7A7A && !digit && !sign
+}

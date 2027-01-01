@@ -81,7 +81,12 @@ private func mixed(_ a: [UInt8], _ b: [UInt8]) -> [UInt8] { var out = a; for i i
 
 extension _RSANumbers {
     /// RFC 8017, 9.2
-    func padded(_ info: [UInt8]) -> [UInt8]? { info.count + 11 > size ? nil : [0, 1] + [UInt8](repeating: 255, count: size - info.count - 3) + [0] + info }
+    func padded(_ info: [UInt8]) -> [UInt8]? {
+        guard info.count + 11 <= size else { return nil }
+        var all = [UInt8](repeating: 255, count: size - info.count)
+        (all[0], all[1], all[all.count - 1]) = (0, 1, 0)
+        return all + info
+    }
     func isSigned(_ signature: [UInt8], _ info: [UInt8]) -> Bool { signature.count == size && open(signature).map { $0 == padded(info) } ?? false }
     /// PSS: 9.1, where the salt is as long as the hash
     func salted(_ digest: [UInt8], _ h: Hashed) -> [UInt8]? {
@@ -302,7 +307,13 @@ public func SecKeyVerifySignature(_ key: SecKey, _ algorithm: SecKeyAlgorithm, _
     if form.hasPrefix("message"), let h = w.hash { d = h.of(d) }
     switch key.own {
     case .rsa(let k):
-        let good = w.rest == ["raw"] ? s.count == k.size && d.count <= k.size && k.open(s) == [UInt8](repeating: 0, count: k.size - d.count) + d : form.hasSuffix("PSS") ? k.isSalted(s, d, w.hash!) : k.isSigned(s, w.hash.map { _DER.sequence($0.name, _DER.value(4, d)) } ?? d)
+        let good: Bool
+        if w.rest == ["raw"] {
+            let before = [UInt8](repeating: 0, count: max(0, k.size - d.count))
+            good = s.count == k.size && d.count <= k.size && k.open(s) == before + d
+        }
+        else if form.hasSuffix("PSS") { good = k.isSalted(s, d, w.hash!) }
+        else { good = k.isSigned(s, w.hash.map { _DER.sequence($0.name, _DER.value(4, d)) } ?? d) }
         if !good { wrong(error, errSecVerifyFailed, "RSA signature verification failed, no match") }
         return good
     case .curve(let c, let p, _):
@@ -324,7 +335,9 @@ extension _Curve {
     func pair(_ b: ArraySlice<UInt8>) -> [UInt8]? {
         var all = _DER(b)
         guard var two = try? all.sequence(), let r = try? two.number(), let s = try? two.number(), two.isEmpty, all.isEmpty, r.count <= size, s.count <= size else { return nil }
-        return [UInt8](repeating: 0, count: size - r.count) + r + [UInt8](repeating: 0, count: size - s.count) + s
+        var out = [UInt8](repeating: 0, count: size - r.count) + r
+        out += [UInt8](repeating: 0, count: size - s.count)
+        return out + s
     }
     /// X9.63's: what was agreed on, made as long as wanted
     func derived(_ z: [UInt8], _ h: Hashed, _ info: [UInt8], _ n: Int) -> [UInt8] {

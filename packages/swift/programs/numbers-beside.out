@@ -1,0 +1,35 @@
+Double 90.0
+Double 90.5
+Double 1.0
+Double 2.5
+Array<Double> [1.5, 2.0]
+Double 5.0
+Int 1
+Optional<Double> Optional(1.5)
+Double 1.5
+2.0 turned
+[1.5, 2]
+Double -90.0
+Double 3.0
+Double 2.0
+Double 6.0
+Array<Double> [1.5, 0.0]
+Double 0.5
+Int 4
+Optional<Double> Optional(4.0)
+Double 7.0
+1.5 turned
+[1.5, 0]
+Double 0.0
+Double 3.0
+Double 2.5
+Double 6.0
+Array<Double> [1.5, 0.0]
+Double 0.5
+Int 3
+Optional<Double> nil
+Double 7.0
+1.5 flat
+[1.5, 0]
+2.0 6.0 -1.0
+exit 0

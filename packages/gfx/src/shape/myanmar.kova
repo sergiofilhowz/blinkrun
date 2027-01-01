@@ -1,0 +1,78 @@
+// The letters of a syllable of Burmese in the order they stand in.
+fn (buf: mut Buffer)->order_myanmar(broken: bool) {
+    if broken {
+        buf->add_circles(AT_END)
+    }
+    var start: usize = 0
+    for start < buf.info.len() {
+        let end: usize = buf.syllable_end(start)
+        if (buf.info[start].syllable() & 15) != IS_OTHER {
+            buf->order_myanmar_syllable(start, end)
+        }
+        start = end
+    }
+}
+
+fn (buf: mut Buffer)->order_myanmar_syllable(start: usize, end: usize) {
+    // A kinzi, which stands above the letter that it is written before.
+    let kinzi: bool = (
+        start + 3 <= end
+        && buf.info[start].class == IS_RA
+        && buf.info[start + 1].class == IS_ASAT
+        && buf.info[start + 2].class == IS_HALANT
+    )
+    var i: usize = start
+    if kinzi {
+        for i < start + 3 {
+            buf.info[i]->put_at(AT_MAIN)
+            i += 1
+        }
+    }
+    var base: usize = start
+    for k in i..<end {
+        if buf.info[k].is_consonant() {
+            base = k
+            break
+        }
+    }
+    for i < base {
+        buf.info[i]->put_at(AT_BEFORE)
+        i += 1
+    }
+    if i < end {
+        buf.info[i]->put_at(AT_BASE)
+        i += 1
+    }
+    var place: u32 = AT_MAIN
+    for i < end {
+        let kind: u8 = buf.info[i].class
+        if kind == IS_MEDIAL_RA {
+            buf.info[i]->put_at(AT_BEFORE)
+        } else if kind == IS_SIGN_BEFORE {
+            buf.info[i]->put_at(AT_SIGN_BEFORE)
+        } else if kind == IS_SELECTOR {
+            buf.info[i]->put_at(buf.info[i - 1].place())
+        } else if place == AT_BELOW && kind == IS_TONE {
+            buf.info[i]->put_at(AT_BEFORE_BELOW)
+        } else {
+            if place == AT_MAIN && kind == IS_SIGN_BELOW {
+                place = AT_BELOW
+            } else if place == AT_BELOW && kind != IS_SIGN_BELOW {
+                place = AT_AFTER_BELOW
+            }
+            buf.info[i]->put_at(place)
+        }
+        i += 1
+    }
+    for k in (start + 1)..<end {
+        var to: usize = k
+        for to > start && buf.info[to - 1].place() > buf.info[k].place() {
+            to -= 1
+        }
+        if to != k {
+            buf->merge_clusters(to, k + 1)
+            buf->carry(k, to)
+        }
+    }
+    buf->turn_signs_before(start, end, IS_SIGN_BEFORE)
+}

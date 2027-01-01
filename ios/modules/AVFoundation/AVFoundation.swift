@@ -1,5 +1,5 @@
 @_exported import CoreMedia
-@_exported import AVFAudio
+@_spi(Modules) @_exported import AVFAudio
 @_exported import QuartzCore
 @_exported import UniformTypeIdentifiers
 @_exported import simd

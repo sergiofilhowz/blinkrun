@@ -206,7 +206,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
 
     /// What is before a number, a sign and digits: C's strtol, that stops where it stops.
     private var whole: Int64 {
-        var b = held.utf8.drop { $0 == 32 || $0 >= 9 && $0 <= 13 }, minus = false, v: Int64 = 0
+        var b = plainDigits(held).utf8.drop { $0 == 32 || $0 == 9 }, minus = false, v: Int64 = 0
         if b.first == 45 || b.first == 43 { minus = b.first == 45; b = b.dropFirst() }
         for c in b {
             guard c >= 48, c <= 57 else { break }
@@ -222,8 +222,9 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open var doubleValue: Double { Double(numberAtStart(held)) ?? 0 }
     open var floatValue: Float { Float(doubleValue) }
     open var boolValue: Bool {
-        for c in held.utf8 where !(c == 32 || c >= 9 && c <= 13 || c == 45 || c == 43 || c == 48) { return "123456789YyTt".utf8.contains(c) }
-        return false
+        var b = held.utf8.drop { $0 == 32 || $0 == 9 }
+        if b.first == 45 || b.first == 43 { b = b.dropFirst() }
+        return b.first { $0 != 48 }.map { "123456789YyTt".utf8.contains($0) } ?? false
     }
 
     // MARK: Bytes
@@ -315,11 +316,18 @@ open class NSMutableString: NSString, @unchecked Sendable {
     }
 }
 
+/// With the digits of every script as ours
+func plainDigits(_ s: String) -> String {
+    guard s.utf8.contains(where: { $0 > 127 }) else { return s }
+    var out = String.UnicodeScalarView()
+    for c in s.unicodeScalars { if c.value > 127, c.properties.numericType == .decimal { out.append(Unicode.Scalar(48 + UInt8(c.properties.numericValue!))) } else { out.append(c) } }
+    return String(out)
+}
 /// The part of a text that reads as a number, from its start.
 func numberAtStart(_ s: String) -> String {
-    let all = Array(s.utf8)
+    let all = Array(plainDigits(s).utf8)
     var i = 0
-    while i < all.count, all[i] == 32 || all[i] >= 9 && all[i] <= 13 { i += 1 }
+    while i < all.count, all[i] == 32 || all[i] == 9 { i += 1 }
     let from = i
     func digits() -> Int { let at = i; while i < all.count, all[i] >= 48, all[i] <= 57 { i += 1 }; return i - at }
     if i < all.count, all[i] == 45 || all[i] == 43 { i += 1 }

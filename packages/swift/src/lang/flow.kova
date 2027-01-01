@@ -821,7 +821,7 @@ fn (w: mut Program)->is_made_alone(class: u32) bool {
         for one in w->members_of(decl, W_INIT) {
             w->type_of(one)
             let d: Decl = w.decl(one)
-            if (d.flags & D_CONVENIENCE) != 0 {
+            if (d.flags & D_CONVENIENCE) != 0 || !w.visible(one, w.decl(w.s.ctx).file) {
                 continue
             }
             if w.module_of(one) != w.module_of(class) && w.has_attribute(d.mods, W_X_SPI) {
@@ -1013,7 +1013,7 @@ fn (w: mut Program)->may_throw(node: u32) bool {
         Nk.Tuple, Nk.ArrayLiteral, Nk.DictionaryLiteral => return w->any_may_throw(n.a)
         Nk.Assign => return w->may_throw(n.a) || w->may_throw(n.b)
         Nk.Call => {
-            let type: u32 = w.facts[usize(n.a)].type
+            let type: u32 = w.facts.at(n.a).type
             match w.types.kind(type) {
                 Kd.Function => {
                     if (w.types.at(type).a & FUN_THROWS) != 0 {
@@ -1070,7 +1070,7 @@ fn (w: Program).is_worked_out_later(node: u32, n: Node) bool {
 
 // What gives a `Never` is the last that runs.
 fn (w: mut Program)->stop_at(node: u32, f: mut Walk) {
-    if f.now.dead || !w->is_empty(w.facts[usize(node)].type) {
+    if f.now.dead || !w->is_empty(w.facts.at(node).type) {
         return
     }
     // `a?.stop()` may not be called.
@@ -1272,7 +1272,7 @@ fn (w: mut Program)->pass_closure(node: u32, n: Node, f: mut Walk) {
         }
     }
     let block: u32 = w.field(n.a, CL_BLOCK)
-    let fact: Fact = w.facts[usize(node)]
+    let fact: Fact = w.facts.at(node)
     var result: u32 = 0
     var dead = false
     if w.types.kind(fact.type) == Kd.Function {
@@ -1633,7 +1633,7 @@ fn (w: mut Program)->wait_for_names(pattern: u32, once: bool, f: mut Walk) {
 
 // The variable that a name of a pattern is
 fn (w: Program).bound_at(node: u32) u32 {
-    var at: u32 = w.facts[usize(node)].pick
+    var at: u32 = w.facts.at(node).pick
     for at != 0 {
         if w.picks[usize(at)].how == HOW_LOCAL {
             return w.picks[usize(at)].decl
@@ -1929,7 +1929,7 @@ fn (w: mut Program)->is_fixed(node: u32, depth: u32, f: Walk) bool {
             if n.c == W_OP_AND || n.c == W_OP_OR {
                 return false
             }
-            if !w.is_plain_number(w.facts[usize(n.a)].type) {
+            if !w.is_plain_number(w.facts.at(n.a).type) {
                 return false
             }
             return w->is_fixed(n.a, depth + 1, f) && w->is_fixed(n.b, depth + 1, f)
@@ -1945,8 +1945,8 @@ fn (w: mut Program)->is_fixed(node: u32, depth: u32, f: Walk) bool {
         }
         Nk.Cast => {
             // `x is Int` of an `Int`, and `x is View` of a `Label`
-            let from: u32 = w.facts[usize(n.a)].type
-            if from == w.facts[usize(n.b)].type {
+            let from: u32 = w.facts.at(n.a).type
+            if from == w.facts.at(n.b).type {
                 return true
             }
             match w.types.kind(from) {
@@ -1957,7 +1957,7 @@ fn (w: mut Program)->is_fixed(node: u32, depth: u32, f: Walk) bool {
                     }
                     var at: u32 = from
                     for at != 0 {
-                        if at == w.facts[usize(n.b)].type {
+                        if at == w.facts.at(n.b).type {
                             return true
                         }
                         at = w->superclass(at, w.env)
@@ -1981,7 +1981,7 @@ fn (w: mut Program)->is_fixed(node: u32, depth: u32, f: Walk) bool {
                 return true
             }
             // `Int.max`, but not `MemoryLayout<Int>.size`
-            let type: u32 = w.facts[usize(node)].type
+            let type: u32 = w.facts.at(node).type
             let holder: u32 = w.holder(main.decl)
             return (
                 main.how == HOW_STATIC
@@ -1995,8 +1995,8 @@ fn (w: mut Program)->is_fixed(node: u32, depth: u32, f: Walk) bool {
             if w.decl(w.picked_at(n.a).decl).kind == Dk.Case {
                 return true
             }
-            let type: u32 = w.facts[usize(node)].type
-            if w.facts[usize(n.a)].type != w.types->make(Kd.Meta, type, []) {
+            let type: u32 = w.facts.at(node).type
+            if w.facts.at(n.a).type != w.types->make(Kd.Meta, type, []) {
                 return false
             }
             if !w.is_plain_number(type) {
@@ -2023,7 +2023,7 @@ fn (w: mut Program)->is_picked_fixed(node: u32, depth: u32, f: Walk) bool {
     let to: u32 = w.decl(decl).type
     if w.unwrapped(to) != 0 && w.node(value).kind != Nk.NilLiteral {
         // `let x: Int? = f()`: there is one, if `f` gives an `Int`.
-        if w.facts[usize(value)].type != to {
+        if w.facts.at(value).type != to {
             return true
         }
     }
