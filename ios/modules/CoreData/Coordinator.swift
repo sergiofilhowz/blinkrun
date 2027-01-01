@@ -67,7 +67,11 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     open func perform(_ f: @escaping () -> Void) { queue.async(execute: f) }
     open func performAndWait(_ f: () -> Void) { queue.sync(execute: f) }
     public final func performAndWait<T>(_ f: () throws -> T) rethrows -> T { try queue.sync(execute: f) }
-    public final func perform<T>(_ f: @escaping () throws -> T) async throws -> T { try await withCheckedThrowingContinuation { c in queue.async { c.resume(with: Result { try f() }) } } }
+    public final func perform<T>(_ f: @escaping () throws -> T) async rethrows -> T { try await later(f) { throw $0 } }
+    private final func later<T>(_ f: @escaping () throws -> T, _ failed: (any Error) throws -> T) async rethrows -> T {
+        let r: Result<T, any Error> = await withCheckedContinuation { c in queue.async { c.resume(returning: Result { try f() }) } }
+        switch r { case .success(let v): return v; case .failure(let e): return try failed(e) }
+    }
 
     // MARK: Stores
 
@@ -214,6 +218,7 @@ extension NSManagedObjectModel {
         return found
     }
     final func _use() {
+        _isUsed = true
         NSPersistentStoreCoordinator._models.removeAll { $0() == nil || $0() === self }
         NSPersistentStoreCoordinator._models.append({ [weak self] in self })
     }
@@ -266,7 +271,7 @@ open class NSPersistentContainer: NSObject, @unchecked Sendable {
     func _ready(_ d: NSPersistentStoreDescription) {}
     open func newBackgroundContext() -> NSManagedObjectContext { let c = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType); c.persistentStoreCoordinator = persistentStoreCoordinator; return c }
     open func performBackgroundTask(_ f: @escaping (NSManagedObjectContext) -> Void) { let c = newBackgroundContext(); c.perform { f(c) } }
-    public final func performBackgroundTask<T>(_ f: @escaping (NSManagedObjectContext) throws -> T) async throws -> T { let c = newBackgroundContext(); return try await c.perform { try f(c) } }
+    public final func performBackgroundTask<T>(_ f: @escaping (NSManagedObjectContext) throws -> T) async rethrows -> T { let c = newBackgroundContext(); return try await c.perform { try f(c) } }
 }
 
 /// On a phone without an iCloud account it keeps everything here, and tells nobody. What needs the cloud says that it isn't there.

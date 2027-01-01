@@ -1,14 +1,45 @@
 // A store that was made for another model becomes one of this model. What became of each entity and property is told by their names,
 // and by what they were called before.
 
+public enum NSEntityMappingType: UInt, Sendable { case undefinedEntityMappingType = 0, customEntityMappingType, addEntityMappingType, removeEntityMappingType, copyEntityMappingType, transformEntityMappingType }
+open class NSPropertyMapping: NSObject, @unchecked Sendable { open var name: String?, valueExpression: NSExpression?, userInfo: [AnyHashable: Any]? }
+open class NSEntityMapping: NSObject, @unchecked Sendable {
+    open var name: String! = "", mappingType = NSEntityMappingType.undefinedEntityMappingType, sourceEntityName: String?, sourceEntityVersionHash: Data?, destinationEntityName: String?, destinationEntityVersionHash: Data?
+    open var attributeMappings: [NSPropertyMapping]?, relationshipMappings: [NSPropertyMapping]?, sourceExpression: NSExpression?, userInfo: [AnyHashable: Any]?, entityMigrationPolicyClassName: String?
+}
+open class NSEntityMigrationPolicy: NSObject, @unchecked Sendable {
+    public override init() { super.init() }
+    open func begin(_ m: NSEntityMapping, with manager: NSMigrationManager) throws {}
+    open func createDestinationInstances(forSource s: NSManagedObject, in m: NSEntityMapping, manager: NSMigrationManager) throws {}
+    open func endInstanceCreation(forMapping m: NSEntityMapping, manager: NSMigrationManager) throws {}
+    open func createRelationships(forDestination d: NSManagedObject, in m: NSEntityMapping, manager: NSMigrationManager) throws {}
+    open func endRelationshipCreation(forMapping m: NSEntityMapping, manager: NSMigrationManager) throws {}
+    open func performCustomValidation(forMapping m: NSEntityMapping, manager: NSMigrationManager) throws {}
+    open func end(_ m: NSEntityMapping, manager: NSMigrationManager) throws {}
+}
 open class NSMappingModel: NSObject, @unchecked Sendable {
+    open var entityMappings: [NSEntityMapping]! = []
     public final let _from: NSManagedObjectModel, _to: NSManagedObjectModel
-    init(_ a: NSManagedObjectModel, _ b: NSManagedObjectModel) { (_from, _to) = (a, b) }
+    init(_ a: NSManagedObjectModel, _ b: NSManagedObjectModel, _ plan: [_Migration.Was]) {
+        (_from, _to) = (a, b)
+        super.init()
+        entityMappings = plan.map { w in
+            let m = NSEntityMapping(), same = w.old?.versionHash == w.entity.versionHash
+            (m.sourceEntityName, m.sourceEntityVersionHash, m.destinationEntityName, m.destinationEntityVersionHash) = (w.old?.name, w.old?.versionHash, w.entity.name, w.entity.versionHash)
+            m.mappingType = w.old == nil ? .addEntityMappingType : same ? .copyEntityMappingType : .transformEntityMappingType
+            m.name = w.old.map { "IEM_\(same ? "Copy" : "Transform")_\($0.name ?? "")" } ?? "IEM_Add_\(w.entity.name ?? "")"
+            return m
+        } + a.entities.filter { e in !plan.contains { $0.old === e } }.map { e in
+            let m = NSEntityMapping()
+            (m.name, m.mappingType, m.sourceEntityName, m.sourceEntityVersionHash) = ("IEM_Remove_\(e.name ?? "")", .removeEntityMappingType, e.name, e.versionHash)
+            return m
+        }
+    }
     public convenience init?(from bundles: [Bundle]?, forSourceModel a: NSManagedObjectModel?, destinationModel b: NSManagedObjectModel?) {
         for bundle in bundles ?? [.main] where !(bundle.urls(forResourcesWithExtension: "xcmappingmodel", subdirectory: nil) ?? []).isEmpty || !(bundle.urls(forResourcesWithExtension: "cdm", subdirectory: nil) ?? []).isEmpty { unready("a mapping model made in Xcode") }
         return nil
     }
-    open class func inferredMappingModel(forSourceModel a: NSManagedObjectModel, destinationModel b: NSManagedObjectModel) throws -> NSMappingModel { _ = try _Migration.plan(a, b.entities); return NSMappingModel(a, b) }
+    open class func inferredMappingModel(forSourceModel a: NSManagedObjectModel, destinationModel b: NSManagedObjectModel) throws -> NSMappingModel { NSMappingModel(a, b, try _Migration.plan(a, b.entities)) }
 }
 open class NSMigrationManager: NSObject, @unchecked Sendable {
     public let sourceModel: NSManagedObjectModel, destinationModel: NSManagedObjectModel

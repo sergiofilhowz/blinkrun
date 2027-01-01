@@ -129,8 +129,9 @@ open class NSFetchIndexDescription: NSObject, NSCopying, @unchecked Sendable {
 
 open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
     static let nobody = NSEntityDescription()
-    open var name: String?
+    open var name: String? { didSet { managedObjectModel?._isRenamed() } }
     open var managedObjectClassName: String! = "NSManagedObject" { didSet { _class = nil } }
+    deinit { for e in subentities where e.superentity === self { e.superentity = nil } }
     open var isAbstract = false
     open internal(set) unowned(unsafe) var managedObjectModel: NSManagedObjectModel!
     open internal(set) unowned(unsafe) var superentity: NSEntityDescription?
@@ -243,6 +244,10 @@ open class NSManagedObjectModel: NSObject, NSCopying, @unchecked Sendable {
     final var _byClass: [ObjectIdentifier: NSEntityDescription] = [:]
     open var entities: [NSEntityDescription] = [] { didSet { (_byName, _byClass) = (nil, [:]); for e in entities { e.managedObjectModel = self } } }
     private var _byName: [String: NSEntityDescription]?
+    final func _isRenamed() { _byName = nil }
+    deinit { for e in entities where e.managedObjectModel === self { e.managedObjectModel = nil } }
+    /// One that a coordinator has isn't changed any more.
+    final var _isUsed = false
     open var entitiesByName: [String: NSEntityDescription] {
         if let _byName { return _byName }
         let all = Dictionary(entities.map { ($0.name ?? "", $0) }) { $1 }
@@ -313,7 +318,7 @@ open class NSManagedObjectModel: NSObject, NSCopying, @unchecked Sendable {
     }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSManagedObjectModel).map { $0 === self || $0.entityVersionHashesByName == entityVersionHashesByName } ?? false }
     open override var hash: Int { entities.count }
-    open override var description: String { "(\(super.description)) isEditable 1, entities {\n\(entities.map { "    \($0.name ?? "") = \"\($0)\";\n" }.sorted().joined())}, fetch request templates \(requests), versionIdentifiers \(versionIdentifiers.map { "\($0.base)" }.sorted())" }
+    open override var description: String { "(\(super.description)) isEditable \(_isUsed ? 0 : 1), entities {\n\(entities.map { "    \($0.name ?? "") = \"\($0)\";\n" }.sorted().joined())}, fetch request templates \(requests), versionIdentifiers \(versionIdentifiers.map { "\($0.base)" }.sorted())" }
 }
 public let NSStoreTypeKey = "NSStoreType", NSStoreUUIDKey = "NSStoreUUID", NSStoreModelVersionHashesKey = "NSStoreModelVersionHashes", NSStoreModelVersionIdentifiersKey = "NSStoreModelVersionIdentifiers"
 public let NSPersistentStoreOSCompatibility = "NSPersistentStoreOSCompatibility"

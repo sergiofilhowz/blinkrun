@@ -60,10 +60,11 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     open func perform(_ block: @escaping () -> Void) { queue.async { self.turn(block) } }
     open func performAndWait(_ block: () -> Void) { if isHere { turn(block) } else { queue.sync { turn(block) } } }
     public final func performAndWait<T>(_ block: () throws -> T) rethrows -> T { try isHere ? turn(block) : queue.sync { try turn(block) } }
-    public final func perform<T>(schedule: ScheduledTaskType = .immediate, _ block: @escaping () throws -> T) async throws -> T {
+    public final func perform<T>(schedule: ScheduledTaskType = .immediate, _ block: @escaping () throws -> T) async rethrows -> T { try await later(schedule, block) { throw $0 } }
+    private final func later<T>(_ schedule: ScheduledTaskType, _ block: @escaping () throws -> T, _ failed: (any Error) throws -> T) async rethrows -> T {
         if schedule == .immediate, isHere { return try turn(block) }
         let r: Result<T, any Error> = await withCheckedContinuation { c in queue.async { c.resume(returning: Result { try self.turn(block) }) } }
-        return try r.get()
+        switch r { case .success(let v): return v; case .failure(let e): return try failed(e) }
     }
     private final var depth = 0
     /// Whose turn it is, for requests that find their context by themselves

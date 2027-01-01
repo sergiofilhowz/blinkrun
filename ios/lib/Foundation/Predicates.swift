@@ -535,6 +535,8 @@ struct _Reader {
             case "NIL", "NULL": return NSExpression(.constant(nil))
             default: break
             }
+            // `sum:(x)` is the same as `sum(x)`.
+            if words[at] == .sign(":"), words[at + 1] == .sign("(") { at += 1 }
             if words[at] == .sign("(") {
                 at += 1
                 if n.uppercased() == "SUBQUERY" {
