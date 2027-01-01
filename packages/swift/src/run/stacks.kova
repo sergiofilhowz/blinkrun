@@ -27,6 +27,7 @@ struct Stack {
     serial: u64,
     uncut: u64,
     actor: u64,
+    errno: u64,
 }
 
 struct Alarm {
@@ -74,6 +75,7 @@ fn (r: mut Runner)->new_stack(bytes: u64, said: u64, at: u64, held: u64) u32 {
                 serial: 0,
                 uncut: 0,
                 actor: 0,
+                errno: 0,
             },
         )
         id = u32(r.stacks.len())
@@ -85,6 +87,7 @@ fn (r: mut Runner)->new_stack(bytes: u64, said: u64, at: u64, held: u64) u32 {
     r.stacks[i].job = 0
     r.stacks[i].uncut = 0
     r.stacks[i].actor = 0
+    r.stacks[i].errno = 0
     r.stacks[i].parked = false
     r.stacks[i].woken = false
     r.stacks[i].ended = false
@@ -100,6 +103,7 @@ fn (r: mut Runner)->go_to(id: u32) {
     set_kept(JOB, s.job)
     set_kept(UNCUT, s.uncut)
     set_kept(ACTOR, s.actor)
+    set_kept(ERRNO, s.errno)
     set_kept(CURRENT, u64(id))
     set_kept(SERIAL, s.serial)
     set_kept(WATCHED, s.at)
@@ -282,6 +286,7 @@ fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
     r.stacks[me].job = kept(JOB)
     r.stacks[me].uncut = kept(UNCUT)
     r.stacks[me].actor = kept(ACTOR)
+    r.stacks[me].errno = kept(ERRNO)
     for {
         r->ring()
         if r.first < r.ready.len() {

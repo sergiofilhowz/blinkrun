@@ -321,6 +321,10 @@ c fn co_which(which: u64) u64 {
     return kept(SERIAL)
 }
 
+c fn errno_at(_: u64) u64 {
+    return raw::here() + ERRNO
+}
+
 c fn monotonic(_: u64) u64 {
     return raw::clock(false)
 }
@@ -468,6 +472,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.reflect_kind", raw::at2(reflect_kind))
     r->name("rt.co_current", raw::at1(co_current))
     r->name("rt.co_serial", raw::at1(co_serial))
+    r->name("rt.errno_at", raw::at1(errno_at))
     r->name("rt.main_at", raw::at1(main_at))
     r->name("rt.set_main_at", raw::at1(set_main_at))
     r->name("rt.co_job", raw::at1(co_job))
@@ -499,6 +504,7 @@ fn (r: mut Runner)->name_c_functions(h: Heap) {
     }
     r.m.w.c->give_native("__native_current", raw::at1(co_which))
     r.m.w.c->give_native("__native_time", raw::at1(monotonic))
+    r.m.w.c->give_native("__native_errno", raw::at1(errno_at))
     r.m.w.c->give_native("__native_alloc", h.alloc)
     r.m.w.c->give_native("__native_free", h.free)
     r.m.w.c->give_native("__native_room", raw::at1(rt_room))

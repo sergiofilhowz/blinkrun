@@ -1,6 +1,6 @@
 #pragma once
-extern int errno;
-#define errno errno
+int *__error(void);
+#define errno (*__error())
 
 #define EPERM 1
 #define ENOENT 2

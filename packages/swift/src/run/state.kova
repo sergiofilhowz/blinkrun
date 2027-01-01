@@ -78,6 +78,9 @@ pub const UNCUT: u64 = 272
 // The actor that the stack is in, or 0
 pub const ACTOR: u64 = 280
 
+// What went wrong with the last call of the system, for C and for Swift
+pub const ERRNO: u64 = 288
+
 pub const NEWS: u64 = 196608
 
 pub const MOST_NEWS: u64 = 8000
