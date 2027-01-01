@@ -89,7 +89,7 @@ extension Box {
             let cover = Asked.isOn && env.isBlank ? t.blank(t.string).measured(width: t.frame.width, atMost: 0, font: env.words).wide : 0
             return words.isEmpty ? [] : [voice {
                 $0.accessibilityLabel = t.text.spoken ?? words
-                $0.accessibilityTraits = .staticText
+                $0.accessibilityTraits = Asked.isOn && !env.isEnabled ? [.staticText, .notEnabled] : .staticText
                 if Asked.isOn { let links = t.links; if !links.isEmpty { $0.more = AskedPart(nil, links.map { l in t.piece(.link, l.words, name: l.to.absoluteString, at: t.seen(l.rects.reduce(.null) { $0.union($1) })) }) } }
             }] + (cover > 0 ? [t.piece(.staticText, Self.blank(words), at: t.seen(t.frame.insetBy(dx: (t.frame.width - cover) / 2, dy: 0)))] : [])
         case let t as TitleBox: return [voice { $0.accessibilityLabel = t.words; $0.accessibilityTraits = .header }]

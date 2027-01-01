@@ -91,6 +91,8 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
             if all != chosen { chosen = all; paints(); split?.stepped() }
         }
         guard now != edits else { return }
+        // Of several, none is chosen once one begins or ends.
+        if scroll?.window != nil, let choice, choice.many, !chosen.isEmpty { choice.set([]) }
         edits = now
         signs.go(now ? 1 : 0)
         sides.close()
@@ -172,7 +174,9 @@ final class RowBox: Around {
     /// What is chosen with it, and whether a finger can do that now. While the list is edited a circle shows it.
     private(set) lazy var value: AnyHashable? = (list?.choice).flatMap { value($0) }
     private let asks: Bool
-    var isOpen: Bool { guard let list, let c = list.choice, !isFixed, !c.many || list.edits || list.split != nil else { return false }; return value != nil }
+    var isOpen: Bool { guard let list, list.choice != nil, !isFixed, buttons.isEmpty || leads || list.edits else { return false }; return value != nil }
+    /// A button in it is pressed and nothing is chosen, where a link chooses what it stands for.
+    private var leads: Bool { sequence(first: of, next: { ($0 as? Around)?.own }).contains { ($0 as? Marked)?.name == "leads" } }
     private lazy var isFixed = says("selectionDisabled", true)
     var isChosen: Bool { guard let list, !list.chosen.isEmpty, let value else { return false }; return list.chosen.contains(value) }
     init(_ b: Box, _ kind: ListKind, first: Bool, last: Bool, foot: Bool, said: [Box] = [], _ n: Node) {
@@ -237,7 +241,7 @@ final class RowBox: Around {
         return list?.down == key || look(own)
     }
     /// Where the circle is that says whether it is chosen.
-    private var circle: CGPoint? { asks ? CGPoint(x: turned ? frame.maxX - insets.leading - 12.167 : frame.minX + insets.leading + 12.167, y: frame.midY) : nil }
+    var circle: CGPoint? { asks ? CGPoint(x: turned ? frame.maxX - insets.leading - 12.167 : frame.minX + insets.leading + 12.167, y: frame.midY) : nil }
     /// Where the sign is that takes it away.
     var sign: CGRect? { deletes ? CGRect(x: turned ? frame.maxX - insets.leading - 23 : frame.minX + insets.leading + 1.333, y: frame.midY - 10.833, width: 21.667, height: 21.667) : nil }
     /// Where the handle is that it is carried by.
