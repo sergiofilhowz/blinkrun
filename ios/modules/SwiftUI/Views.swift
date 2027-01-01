@@ -11,8 +11,9 @@
     @ViewBuilder @MainActor @preconcurrency var body: Self.Body { get }
 }
 extension Never: View { public typealias Body = Never; public var body: Never { fatalError() } }
-/// A view that the module draws itself, so it has no body.
-public protocol Basic: View where Body == Never {}
+/// A view that the module draws itself, so it has no body. Apple's own views promise to be one in an extension, so most of them are
+/// not of the main actor; those that are say so here.
+nonisolated public protocol Basic: View where Body == Never {}
 extension Basic { public var body: Never { unready("the body of \(Self.self)") } }
 
 public struct EmptyView: Basic { public nonisolated init() {} }
@@ -39,7 +40,7 @@ public struct AnyView: Basic {
 public struct Group<Content> { let content: Content }
 extension Group: View where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a group") }; public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() } }
 
-@MainActor @preconcurrency public protocol DynamicViewContent: View { associatedtype Data: Collection; var data: Data { get } }
+nonisolated public protocol DynamicViewContent: View { associatedtype Data: Collection; var data: Data { get } }
 public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> { public var data: Data; let id: (Data.Element) -> ID, content: (Data.Element) -> Content; var unnamed = false }
 extension ForEach: View, DynamicViewContent where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a ForEach") } }
 extension ForEach where Content: View {
@@ -63,7 +64,7 @@ public struct ModifiedContent<Content, Modifier> { public var content: Content, 
 extension ModifiedContent: View where Content: View, Modifier: ViewModifier { public typealias Body = Never; public var body: Never { unready("the body of a modified view") } }
 extension ModifiedContent: ViewModifier where Content: ViewModifier, Modifier: ViewModifier { public func body(content: _ViewModifier_Content<Self>) -> Never { unready("the body of two modifiers") } }
 extension ViewModifier { public nonisolated func concat<T>(_ m: T) -> ModifiedContent<Self, T> { ModifiedContent(content: self, modifier: m) } }
-public struct EmptyModifier: ViewModifier { public typealias Body = Never; public nonisolated init() {}; public static let identity = EmptyModifier() }
+nonisolated public struct EmptyModifier: ViewModifier { public typealias Body = Never; public nonisolated init() {}; public static let identity = EmptyModifier() }
 
 /// A view with one more thing said of it: the modifier's name and what it was given.
 public struct Kept<Content: View>: Basic { let content: Content, name: String, values: [Any]; nonisolated init(_ c: Content, _ n: String, _ v: [Any]) { (content, name, values) = (c, n, v) } }
@@ -75,5 +76,5 @@ public struct EquatableView<Content: Equatable & View>: Basic { public var conte
 extension View where Self: Equatable { public nonisolated func equatable() -> EquatableView<Self> { EquatableView(content: self) } }
 
 /// For Xcode's canvas: here nothing asks for it.
-@MainActor @preconcurrency public protocol PreviewProvider { associatedtype Previews: View; @ViewBuilder static var previews: Previews { get } }
+public protocol PreviewProvider { associatedtype Previews: View; @ViewBuilder @MainActor @preconcurrency static var previews: Previews { get } }
 extension View { public nonisolated func previewDisplayName(_ s: String?) -> some View { kept("previewDisplayName", s as Any) } }

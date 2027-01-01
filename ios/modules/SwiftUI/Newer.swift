@@ -51,7 +51,7 @@ extension View {
 // MARK: Tabs of larger screens
 
 /// Tabs that belong together: a sidebar shows them under a header, a row of tabs one after the other.
-public struct TabSection<Header, Content, Footer>: TabContent, Basic { let content: Content }
+nonisolated public struct TabSection<Header, Content, Footer>: TabContent, Basic { let content: Content }
 extension TabSection: Made where Content: View { func made(_ n: Node) -> some View { content } }
 extension TabSection where Header: View, Content: View, Footer == EmptyView {
     public nonisolated init(@TabContentBuilder content: () -> Content, @ViewBuilder header: () -> Header) { self.content = content() }
@@ -61,8 +61,8 @@ extension TabSection where Header == Text, Content: View, Footer == EmptyView {
     public nonisolated init(_ k: LocalizedStringKey, @TabContentBuilder content: () -> Content) { self.content = content() }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @TabContentBuilder content: () -> Content) { self.content = content() }
 }
-public struct SidebarAdaptableTabViewStyle: TabViewStyle { public nonisolated init() {} }
-public struct TabBarOnlyTabViewStyle: TabViewStyle { public nonisolated init() {} }
+nonisolated public struct SidebarAdaptableTabViewStyle: TabViewStyle { public nonisolated init() {} }
+nonisolated public struct TabBarOnlyTabViewStyle: TabViewStyle { public nonisolated init() {} }
 extension TabViewStyle where Self == SidebarAdaptableTabViewStyle { public nonisolated static var sidebarAdaptable: Self { Self() } }
 extension TabViewStyle where Self == TabBarOnlyTabViewStyle { public nonisolated static var tabBarOnly: Self { Self() } }
 public struct TabCustomizationBehavior: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), reorderable = Self(own: 1), disabled = Self(own: 2) }

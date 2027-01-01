@@ -1354,7 +1354,7 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         }
     }
     if w.s.choices.len() == usize(first) {
-        w->fail(node, "there is no macro `#${w.name_of(n.a)}`")
+        w->fail(node, "no macro named '${w.name_of(n.a)}'")
         return T_ERROR
     }
     let f: u32 = w->new_var(node)
@@ -2297,7 +2297,8 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     let made: Checked = w.checked[usize(done)].clone()
     w->note(Nt.Body, c.node, done, 0, 0, 0)
     if made.wrong.len() > 0 {
-        return w->fail(made.wrong_node, made.wrong)
+        w.s.spoilt = w.s.spoilt || made.follows
+        return w->fail_inside(made.wrong_node, made.wrong)
     }
     if result == 0 {
         var ends: u32 = 0

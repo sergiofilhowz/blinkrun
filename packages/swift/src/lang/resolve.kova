@@ -66,7 +66,22 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if here != there && !w.reach[usize(here) * w.modules.len() + usize(there)] {
         return false
     }
-    return here == there || w.is_public(decl) || w.files[usize(file)].opened.contains(there)
+    if here == there || w.files[usize(file)].opened.contains(there) {
+        return true
+    }
+    return w.is_public(decl) && (w.modules[usize(here)].library || !w.is_kept_back(decl, file))
+}
+
+// Whether a declaration, or what it is in, is for those only that import it with `@_spi(…)`.
+fn (w: Program).is_kept_back(decl: u32, file: u32) bool {
+    var at: u32 = decl
+    for at != 0 {
+        if w.has_attribute(w.decl(at).mods, W_X_SPI) {
+            return !w.files[usize(file)].spied
+        }
+        at = w.decl(at).parent
+    }
+    return false
 }
 
 // Whether other modules see a declaration. All of the standard library says nothing of it.

@@ -1,0 +1,207 @@
+// Attributes: whether there is one of that name. It may be one of the language, a type (a wrapper,
+// a result builder, a global actor) or a macro.
+
+// Those of the language that the compiler does nothing with; what begins with `_` isn't looked at.
+const OTHER_ATTRIBUTES: String = " GKInspectable IBAction IBDesignable IBInspectable IBOutlet IBSegueAction LLDBDebuggerFunction NSApplicationMain NSCopying NSManaged UIApplicationMain abi attached autoclosure backDeployed c constInitialized convention derivative diagnose differentiable escaping exclusivity export extractConstantsFromMembers freestanding implementation inline isolated lifetime noDerivative nonexhaustive nonisolated nonobjc objcMembers reasync reparentable reparented retroactive safe section sensitive specialized storageRestrictions testable transpose usableFromInline used warn_unqualified_access "
+
+// Why there is no such attribute, or nothing.
+fn (w: mut Program)->said_attribute(attribute: u32, ctx: u32, file: u32) String {
+    let n: Node = w.node(attribute)
+    if usize(n.a) < WORD_COUNT || (n.c != 0 && w.node(n.c).c != 0) {
+        // The compiler knows it by number, or it is one of a module that is named.
+        if n.a == W_BIG_OBSERVABLE && w->type_named(n.a, 0, file) == 0 {
+            return "unknown attribute 'Observable'"
+        }
+        return ""
+    }
+    let name: String = w.name_of(n.a).clone()
+    if name.starts_with("_") || OTHER_ATTRIBUTES.contains(" ${name} ") {
+        return ""
+    }
+    if w->type_named(n.a, ctx, file) != 0 {
+        return ""
+    }
+    for m in w.files[usize(file)].sees {
+        var one: u32 = w.globals.get(pair(m, n.a)) ?? 0
+        for one != 0 {
+            if w.decl(one).kind == Dk.Macro {
+                return w.said_plugin(one)
+            }
+            one = w.decl(one).next
+        }
+    }
+    return "unknown attribute '${name}'"
+}
+
+// Whether a place is in the body of something: the names there depend on what comes before.
+fn (w: Program).is_in_body(place: u32) bool {
+    var at: u32 = place
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        if !d.kind.is_type() && d.kind != Dk.Extension && d.kind != Dk.Module {
+            return true
+        }
+        at = d.parent
+    }
+    return false
+}
+
+// What a macro is made by is a program of its package, and none of those is run here.
+fn (w: Program).said_plugin(macro: u32) String {
+    let d: Decl = w.decl(macro)
+    let name: String = w.name_of(d.name)
+    let said: String = w.p.src[usize(w.node(d.node).at)..<usize(w.node(d.node).end)]
+    var of: String = "'${name}'"
+    var parts = List<String>.new()
+    for x in said.split("\"") {
+        parts->push(x.clone())
+    }
+    if parts.len() > 4 && said.contains("#externalMacro") {
+        of = "'${parts[1]}.${parts[3]}'"
+    }
+    return "external macro implementation type ${of} could not be found for macro '${name}'; plugins aren't run here"
+}
+
+// Looks at those of all that these modules declare.
+fn (w: mut Program)->check_attributes(modules: []u32) {
+    var id: u32 = 1
+    for id < u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        id += 1
+        if (
+            d.mods == 0
+            || d.kind == Dk.Module
+            || (d.flags & D_SYNTHETIC) != 0
+            || w.is_in_body(d.parent)
+            || !modules.contains(w.files[usize(d.file)].module)
+        ) {
+            continue
+        }
+        let list: u32 = w.node(d.mods).b
+        for i in 0..<w.p.tree.count(list) {
+            let x: u32 = w.p.tree.item(list, i)
+            if w.node(x).kind != Nk.Attribute {
+                continue
+            }
+            let text: String = w->said_attribute(x, d.parent, d.file)
+            if text.len() > 0 {
+                w->problem(x, text)
+            }
+        }
+    }
+}
+
+// The names of the types that lack what stands at their head: an attribute, or something that they
+// are to inherit. What they don't have may come from that.
+fn (w: mut Program)->find_lost() {
+    for id in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        if (
+            d.node == 0
+            || d.kind == Dk.Module
+            || w.modules[usize(w.files[usize(d.file)].module)].library
+            || w.is_in_body(d.parent)
+        ) {
+            continue
+        }
+        if (d.kind == Dk.Function || d.kind == Dk.Init) && (d.flags & D_SYNTHETIC) == 0 {
+            w->find_lost_bounds(id, FN_GENERICS, FN_WHERE, d.node)
+        }
+        if !d.kind.is_type() && d.kind != Dk.Extension {
+            continue
+        }
+        var lost = false
+        if d.mods != 0 {
+            let list: u32 = w.node(d.mods).b
+            for i in 0..<w.p.tree.count(list) {
+                let x: u32 = w.p.tree.item(list, i)
+                lost = (
+                    lost
+                    || (
+                        w.node(x).kind == Nk.Attribute
+                        && w->said_attribute(x, d.parent, d.file).len() > 0
+                    )
+                )
+            }
+        }
+        let subject: u32 = w.subject(id)
+        if subject == 0 || !w.decl(subject).kind.is_type() {
+            continue
+        }
+        let list: u32 = w.field(w.node(d.node).c, TY_INHERITS)
+        for i in 0..<w.p.tree.count(list) {
+            let x: u32 = w.p.tree.item(list, i)
+            lost = lost || w->is_lost_type(x, d.parent, d.file)
+        }
+        if lost {
+            let of: String = w.name_of(w.decl(subject).name).clone()
+            w.rules.lost->push(LostName{ name: own of, from: 0, to: 0 })
+            w.rules.lost_at->push([w.node(d.node).at, w.node(d.node).end])
+        }
+        w->find_lost_bounds(id, TY_GENERICS, TY_WHERE, d.node)
+        if d.kind == Dk.Extension {
+            w->find_lost_bounds(subject, TY_GENERICS, TY_WHERE, d.node)
+        }
+    }
+}
+
+// Of which generic parameters it isn't known what they are, as what they are to be isn't there: `T`
+// of `<T: Lost>` and of `where T.Element == Lost`, in the whole of `place`.
+fn (w: mut Program)->find_lost_bounds(decl: u32, generics: usize, wheres: usize, place: u32) {
+    let d: Decl = w.decl(decl)
+    if d.node == 0 {
+        return
+    }
+    let record: u32 = w.node(d.node).c
+    let list: u32 = w.field(record, generics)
+    for i in 0..<w.p.tree.count(list) {
+        let x: Node = w.node(w.p.tree.item(list, i))
+        if x.b != 0 && w->is_lost_type(x.b, decl, d.file) {
+            w->lose_in(x.a, place)
+        }
+    }
+    let more: u32 = w.field(record, wheres)
+    for i in 0..<w.p.tree.count(more) {
+        let x: Node = w.node(w.p.tree.item(more, i))
+        if !w->is_lost_type(x.b, decl, d.file) {
+            continue
+        }
+        var left: Node = w.node(x.a)
+        for left.kind == Nk.TypeName && left.c != 0 {
+            left = w.node(left.c)
+        }
+        if left.kind == Nk.TypeName {
+            w->lose_in(left.a, place)
+        }
+    }
+}
+
+fn (w: mut Program)->lose_in(name: u32, place: u32) {
+    let n: Node = w.node(place)
+    w.rules.lost->push(LostName{ name: w.name_of(name).clone(), from: n.at, to: n.end })
+}
+
+// Whether a type that is written has a name that isn't there.
+fn (w: mut Program)->is_lost_type(node: u32, ctx: u32, file: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.TypeMarked, Nk.TypeAny, Nk.TypeSome => return w->is_lost_type(n.a, ctx, file)
+        Nk.TypeAll => {
+            let list: u32 = n.a
+            for i in 0..<w.p.tree.count(list) {
+                let x: u32 = w.p.tree.item(list, i)
+                if w->is_lost_type(x, ctx, file) {
+                    return true
+                }
+            }
+            return false
+        }
+        Nk.TypeName => {
+            if n.c != 0 {
+                return w->is_lost_type(n.c, ctx, file)
+            }
+            return w.module_seen(n.a, file) == NO_FILE && w->type_named(n.a, ctx, file) == 0
+        }
+        _ => return false
+    }
+}

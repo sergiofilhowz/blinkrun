@@ -110,6 +110,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     w.system = own system
     let read: std::Instant = time::monotonic(io)
     w->link()
+    w->check_imports()
     let linked: std::Instant = time::monotonic(io)
     var wanted = List<u32>.new()
     for i, m in w.modules {

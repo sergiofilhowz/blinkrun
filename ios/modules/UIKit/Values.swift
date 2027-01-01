@@ -477,7 +477,7 @@ public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @uncheck
     public override init() { super.init() }
     public convenience init(for traits: UITraitCollection) { self.init(); scale = traits.displayScale }
 }
-@MainActor @preconcurrency public final class UIGraphicsImageRendererContext: NSObject {
+public final class UIGraphicsImageRendererContext: NSObject {
     public let cgContext: CGContext, format: UIGraphicsImageRendererFormat
     init(_ c: CGContext, _ f: UIGraphicsImageRendererFormat) { (cgContext, format) = (c, f) }
     public func fill(_ r: CGRect) { cgContext.fill(r) }
@@ -485,7 +485,7 @@ public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @uncheck
     public func clip(to r: CGRect) { cgContext.clip(to: r) }
     public var currentImage: UIImage { cgContext.makeImage().map { UIImage(cgImage: $0, scale: format.scale, orientation: .up) } ?? UIImage() }
 }
-@MainActor @preconcurrency public final class UIGraphicsImageRenderer: NSObject {
+public final class UIGraphicsImageRenderer: NSObject {
     public let format: UIGraphicsImageRendererFormat
     private let bounds: CGRect
     public init(bounds: CGRect, format: UIGraphicsImageRendererFormat = .default()) { (self.bounds, self.format) = (bounds, format) }

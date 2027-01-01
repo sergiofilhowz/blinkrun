@@ -274,11 +274,14 @@ pub struct Solver {
     opened: u32,
     score: u64,
     best: ?Solution,
-    // The first thing that went wrong on the way that got furthest
+    // What went wrong
     wrong_node: u32,
     wrong: String,
     // Whether that is only one type that isn't another
     wrong_kind: bool,
+    // What is told is not what fails first but what fails after the most was known, `wrong_after`.
+    far: bool,
+    wrong_after: usize,
     // Something in it has no type, because something else is wrong: in any way that was tried, and
     // in this one
     spoilt: bool,
@@ -335,6 +338,8 @@ pub fn Solver.new(base: u32) Solver {
         wrong_node: 0,
         wrong: "",
         wrong_kind: false,
+        far: false,
+        wrong_after: 0,
         spoilt: false,
         lost: false,
         steps: 0,
@@ -707,13 +712,28 @@ fn (w: mut Program)->undo(to: Mark) {
 }
 
 fn (w: mut Program)->fail(node: u32, text: String) bool {
-    // The first thing that is wrong on the first way is most often what is wrong.
-    if w.s.wrong.len() == 0 {
+    return w->fail_after(w.s.notes.len(), node, text)
+}
+
+// In the body of a closure: what is around it went well.
+fn (w: mut Program)->fail_inside(node: u32, text: String) bool {
+    return w->fail_after(1000 + w.s.notes.len(), node, text)
+}
+
+fn (w: mut Program)->fail_after(known: usize, node: u32, text: String) bool {
+    if w.s.wrong.len() == 0 || (w.s.far && known > w.s.wrong_after) {
         w.s.wrong = text.clone()
         w.s.wrong_node = node
         w.s.wrong_kind = false
+        w.s.wrong_after = known
     }
     return false
+}
+
+// Whether what is wrong now is worth more than what was wrong before. The first thing that is wrong
+// on the first way is most often what is wrong.
+fn (w: Program).may_say() bool {
+    return w.s.wrong.len() == 0 || (w.s.far && w.s.notes.len() > w.s.wrong_after)
 }
 
 // Goes on with what is known until nothing more follows. False if it can't be.
@@ -989,7 +1009,7 @@ fn (w: Program).has_open_params(type: u32) bool {
 }
 
 fn (w: mut Program)->fail_between(node: u32, a: u32, b: u32) bool {
-    if w.s.wrong.len() > 0 {
+    if !w.may_say() {
         return false
     }
     let left: u32 = w->clear(a)

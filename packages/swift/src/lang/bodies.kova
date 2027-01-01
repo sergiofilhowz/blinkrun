@@ -554,6 +554,22 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
     }
     var best: ?Solution = mem::replace(mut w.s.best, null)
     if !found || best == null {
+        if ready && text.len() > 0 && text != TOO_MUCH {
+            // Of ways that all fail, the one that got on the furthest knows best what is wrong.
+            let first: u32 = w.s.wrong_node
+            w->undo(all)
+            w.s.wrong = ""
+            w.s.wrong_after = 0
+            w.s.far = true
+            w.s.steps = LOOSE_FROM
+            w->search()
+            w.s.best = null
+            if w.s.wrong.len() > 0 && w.s.wrong != TOO_MUCH {
+                text = w.s.wrong.clone()
+            } else {
+                w.s.wrong_node = first
+            }
+        }
         if text.len() == 0 {
             text = "this can't be made out"
         }
@@ -896,9 +912,15 @@ fn (w: mut Program)->check_inside(
     w->leave(own saved)
     var wrong = ""
     var wrong_node: u32 = 0
+    var follows = false
     if w.problems.len() > problems {
-        wrong = w.problems[problems].text.clone()
-        wrong_node = w.problems[problems].node
+        var told: usize = problems
+        for told + 1 < w.problems.len() && w.problems[told].follows {
+            told += 1
+        }
+        wrong = w.problems[told].text.clone()
+        wrong_node = w.problems[told].node
+        follows = w.problems[told].follows
         w.problems->keep_first(problems)
     }
     let notes: List<Note> = mem::replace(mut w.log, own log)
@@ -911,6 +933,7 @@ fn (w: mut Program)->check_inside(
             notes: own notes,
             wrong: own wrong,
             wrong_node: wrong_node,
+            follows: follows,
             next: w.checked_at.get(key) ?? 0,
         },
     )

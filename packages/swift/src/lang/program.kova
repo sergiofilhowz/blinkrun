@@ -225,6 +225,8 @@ pub struct SourceFile {
     pub sees: List<u32>,
     // Those of which it also sees what isn't public: its own, and what it imports with `@testable`
     pub opened: List<u32>,
+    // Whether something is imported with `@_spi(…)`.
+    pub spied: bool,
     // Those that it imports with `@preconcurrency`
     pub late: List<u32>,
     // Whether its statements are the program
@@ -322,6 +324,8 @@ pub struct Checked {
     pub notes: List<Note>,
     pub wrong: String,
     pub wrong_node: u32,
+    // It is only so because something else is.
+    pub follows: bool,
     pub next: u32,
 }
 
@@ -333,7 +337,8 @@ pub struct Problem {
     pub mild: bool = false,
     // Apple's finds it in what a body does, once the types of the whole module are right.
     pub late: bool = false,
-    // The expression that it was found in, and whether it only follows from something else
+    // The function or expression that it was found in, and whether it only follows from something
+    // else
     pub whole: u32 = 0,
     pub follows: bool = false,
 }
@@ -642,6 +647,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
             notes: List<Note>.new(),
             wrong: "",
             wrong_node: 0,
+            follows: false,
             next: 0,
         },
     )

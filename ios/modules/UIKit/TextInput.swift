@@ -184,7 +184,7 @@ extension UITextViewDelegate {
 }
 @MainActor @preconcurrency public final class UITextItem: NSObject {
     public enum Content { case link(URL), textAttachment(NSTextAttachment), tag(String) }
-    public final class MenuConfiguration: NSObject { public init(menu: UIMenu) { super.init() } }
+    @MainActor @preconcurrency public final class MenuConfiguration: NSObject { public init(menu: UIMenu) { super.init() } }
     public let content: Content, range: NSRange
     init(_ c: Content, _ r: NSRange) { (content, range) = (c, r) }
 }

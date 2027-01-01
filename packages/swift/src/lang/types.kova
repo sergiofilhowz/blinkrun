@@ -5,10 +5,7 @@ pub fn (p: mut Parser)->type_whole() u32 {
     let mods: u32 = p->type_mods()
     var inner: u32 = 0
     if p.word(W_SOME) || p.word(W_ANY) {
-        let kind: Nk = p.some_or_any()
-        p->next()
-        let of: u32 = p->type_all()
-        inner = p->node(kind, at, of, 0, 0)
+        inner = p->type_bounded()
     } else if p.word(W_REPEAT) {
         p->next()
         let of: u32 = p->type_whole()
@@ -27,6 +24,37 @@ pub fn (p: mut Parser)->type_whole() u32 {
         return p->node(Nk.TypeMarked, at, inner, mods, 0)
     }
     return inner
+}
+
+// `some P`, `any P & Q`; `any P?` is an `(any P)?`.
+fn (p: mut Parser)->type_bounded() u32 {
+    let at: u32 = p.tok.at
+    let kind: Nk = p.some_or_any()
+    p->next()
+    var of: u32 = p->type_all()
+    let before: Node = p.tree.nodes[usize(of)]
+    var inner: Node = before
+    if before.kind == Nk.TypeNot {
+        of = before.a
+        inner = p.tree.nodes[usize(of)]
+    }
+    var outer = List<Node>.new()
+    for inner.kind == Nk.TypeOptional || inner.kind == Nk.TypeForced {
+        outer->push(inner)
+        of = inner.a
+        inner = p.tree.nodes[usize(of)]
+    }
+    if before.kind == Nk.TypeNot {
+        of = p.tree->push(
+            Node{ kind: Nk.TypeNot, at: before.at, end: inner.end, a: of, b: 0, c: 0 },
+        )
+    }
+    var out: u32 = p.tree->push(Node{ kind: kind, at: at, end: inner.end, a: of, b: 0, c: 0 })
+    for i in 0..<outer.len() {
+        let one: Node = outer[outer.len() - 1 - i]
+        out = p.tree->push(Node{ kind: one.kind, at: at, end: one.end, a: out, b: 0, c: 0 })
+    }
+    return out
 }
 
 fn (p: Parser).some_or_any() Nk {
@@ -113,10 +141,7 @@ fn (p: mut Parser)->type_postfix() u32 {
         return p->node(Nk.TypeNot, at, of, 0, 0)
     }
     if p.word(W_SOME) || p.word(W_ANY) {
-        let kind: Nk = p.some_or_any()
-        p->next()
-        let of: u32 = p->type_all()
-        return p->node(kind, at, of, 0, 0)
+        return p->type_bounded()
     }
     var inner: u32 = p->type_simple()
     for !p.tok.fresh {

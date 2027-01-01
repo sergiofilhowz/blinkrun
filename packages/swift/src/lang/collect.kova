@@ -54,6 +54,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
             block: block,
             sees: List<u32>.new(),
             opened: List<u32>.from([module]),
+            spied: false,
             late: List<u32>.new(),
             main: path.ends_with("/main.swift") || path == "main.swift",
         },
@@ -116,6 +117,9 @@ fn (w: mut Program)->see_import(file: u32, n: Node) {
     }
     if w.has_attribute(n.b, W_TESTABLE) {
         w.files[usize(file)].opened->push(module)
+    }
+    if w.has_attribute(n.b, W_X_SPI) {
+        w.files[usize(file)].spied = true
     }
     if w.has_attribute(n.b, W_PRECONCURRENCY) {
         w.files[usize(file)].late->push(module)
@@ -202,7 +206,10 @@ fn (w: mut Program)->find_reach() {
 fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
     let d: Decl = w.decl(id)
     let record: u32 = w.node(d.node).c
-    let subject: u32 = w->extended(w.field(record, TY_SUBJECT), d.file)
+    var subject: u32 = w->extended(w.field(record, TY_SUBJECT), d.file)
+    if subject == 0 && last {
+        subject = w->extended_by_use(w.node(w.field(record, TY_SUBJECT)), d.file)
+    }
     if subject == 0 {
         if last {
             var named: u32 = w.field(record, TY_SUBJECT)
@@ -274,12 +281,41 @@ pub fn (w: mut Program)->extended(node: u32, file: u32) u32 {
     }
     let d: Decl = w.decl(found)
     if d.kind == Dk.Alias {
-        return w->extended(w.field(w.node(d.node).c, AL_TYPE), d.file)
+        let type: u32 = w.field(w.node(d.node).c, AL_TYPE)
+        let t: Node = w.node(type)
+        if t.kind == Nk.TypeName && t.c == 0 {
+            // `typealias Iterator = Steps`, with `Steps` in the same type or one around it
+            var around: u32 = d.parent
+            for around != 0 {
+                let beside: u32 = w.nested.get(pair(w.subject(around), t.a)) ?? 0
+                if beside != 0 && beside != found && w.decl(beside).kind.is_type() {
+                    return beside
+                }
+                around = w.decl(around).parent
+            }
+        }
+        return w->extended(type, d.file)
     }
     if d.kind.is_type() {
         return found
     }
     return 0
+}
+
+// `extension All.Iterator`, where only what `All` has to go through it says which type that is.
+fn (w: mut Program)->extended_by_use(n: Node, file: u32) u32 {
+    if n.kind != Nk.TypeName || n.c == 0 {
+        return 0
+    }
+    let outer: u32 = w->extended(n.c, file)
+    if outer == 0 || !w.decl(outer).kind.is_type() || w.decl(outer).kind == Dk.Protocol {
+        return 0
+    }
+    let type: u32 = w->member_type(w->self_type(outer), n.a, w->generics_of(outer))
+    if w.types.kind(type) != Kd.Nominal {
+        return 0
+    }
+    return w.types.at(type).a
 }
 
 // ---- declaring ----

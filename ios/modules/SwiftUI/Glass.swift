@@ -17,7 +17,7 @@ extension View {
     public nonisolated func glassEffectUnion<ID: Hashable & Sendable>(id: ID?, namespace: Namespace.ID) -> some View { self }
 }
 /// Glasses inside of it flow into each other where they are near; here each keeps its own shape.
-public struct GlassEffectContainer<Content: View>: View {
+@MainActor @preconcurrency public struct GlassEffectContainer<Content: View>: View {
     let content: Content
     public nonisolated init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { self.content = content() }
     public var body: some View { content }
@@ -31,8 +31,8 @@ struct GlassPlate: Leaf, Painted {
     }
 }
 
-public struct GlassButtonStyle: PrimitiveButtonStyle { let glass: Glass; public nonisolated init(_ g: Glass = .regular) { glass = g }; public func makeBody(configuration c: Configuration) -> some View { c.label } }
-public struct GlassProminentButtonStyle: PrimitiveButtonStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.label } }
+nonisolated public struct GlassButtonStyle: PrimitiveButtonStyle { let glass: Glass; public nonisolated init(_ g: Glass = .regular) { glass = g }; public func makeBody(configuration c: Configuration) -> some View { c.label } }
+nonisolated public struct GlassProminentButtonStyle: PrimitiveButtonStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.label } }
 extension PrimitiveButtonStyle where Self == GlassButtonStyle { public nonisolated static var glass: Self { Self() }; public nonisolated static func glass(_ g: Glass) -> Self { Self(g) } }
 extension PrimitiveButtonStyle where Self == GlassProminentButtonStyle { public nonisolated static var glassProminent: Self { Self() } }
 extension Plate {

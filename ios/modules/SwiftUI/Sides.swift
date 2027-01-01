@@ -178,7 +178,7 @@ final class SidePan: UIPanGestureRecognizer {
 // MARK: Edited lists
 
 /// Makes what is around it be edited, and ends that.
-public struct EditButton: View {
+nonisolated public struct EditButton: View {
     public nonisolated init() {}
     public var body: some View { EditSwitch() }
 }

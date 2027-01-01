@@ -197,6 +197,9 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
     }
     if (d.flags & D_WRAPPED) != 0 || (d.flags & D_SYNTHETIC) != 0 {
         let under: u32 = w->wrapped_by(main.decl)
+        if under == 0 && (d.flags & D_WRAPPED) != 0 {
+            return ""
+        }
         if under != 0 && first && w.decl(w.s.ctx).kind == Dk.Init && (d.flags & D_WRAPPED) != 0 {
             return ""
         }

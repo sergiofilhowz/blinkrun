@@ -6,7 +6,7 @@ public struct RedactionReasons: OptionSet, Sendable { public let rawValue: Int; 
 public struct TaskPriorityOrNone {}
 /// A turn in space, around an axis through a place of the frame.
 struct Turn3: Sendable { let angle: Angle, x: CGFloat, y: CGFloat, z: CGFloat, anchor: UnitPoint, deep: CGFloat, perspective: CGFloat }
-@MainActor @preconcurrency public protocol VisualEffect: Sendable, Animatable {}
+public protocol VisualEffect: Sendable, Animatable {}
 public struct EmptyVisualEffect: VisualEffect { public nonisolated init() {} }
 public struct ChangedEffect<E: VisualEffect>: VisualEffect { let own: E, name: String, values: [any Sendable] }
 extension VisualEffect {
@@ -239,7 +239,7 @@ extension View {
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollGeometryChange<T: Equatable>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onScrollGeometryChange", ScrollWatch(of, action)) }
     public nonisolated func onScrollVisibilityChange(threshold: Double = 0.5, _ f: @escaping (Bool) -> Void) -> some View { kept("onScrollVisibilityChange", threshold, f) }
-    public nonisolated func refreshable(action: @escaping @Sendable () async -> Void) -> some View { kept("refreshable", action) }
+    public nonisolated func refreshable(@_inheritActorContext action: @escaping @Sendable () async -> Void) -> some View { kept("refreshable", action) }
 
     // MARK: Life
     public nonisolated func id<ID: Hashable>(_ i: ID) -> some View { kept("id", i) }

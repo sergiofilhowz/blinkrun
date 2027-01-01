@@ -19,3 +19,10 @@ func told(_ f: Found) -> Int {
     if case .none(let n) = f { return n } // refused: pattern with associated values does not match enum case 'none'
     return 0
 }
+func each<N: Sequence>(_ n: N) where N.Element: Missing { for x in n { x.go() } } // refused: cannot find type 'Missing' in scope
+func any<N: Missing>(_ n: N) -> Int { n.count } // refused: cannot find type 'Missing' in scope
+enum Trouble: Missing { case a } // refused: cannot find type 'Missing' in scope
+func fails() throws { throw Trouble.a }
+struct Maker { init(from m: Missing = .usual) {} // refused: cannot find type 'Missing' in scope
+    func get() -> Missing { .usual } } // refused: cannot find type 'Missing' in scope
+func made(_ m: Missing) { _ = Maker(from: m); _ = Maker(from: .other); if let n = m.next { print(n) } } // refused: cannot find type 'Missing' in scope

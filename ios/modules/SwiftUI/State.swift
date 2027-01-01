@@ -136,7 +136,7 @@ public enum DynamicTypeSize: Int, CaseIterable, Comparable, Hashable, Sendable {
     public init?(_ c: UIContentSizeCategory) { guard let i = UIContentSizeCategory.all.firstIndex(of: c) else { return nil }; self.init(rawValue: i) }
 }
 extension UIContentSizeCategory { public init(_ s: DynamicTypeSize?) { self = s.map { Self.all[$0.rawValue] } ?? .unspecified } }
-public struct DismissAction {
+@MainActor @preconcurrency public struct DismissAction {
     final class Deed { let run: @MainActor () -> Void; init(_ f: @escaping @MainActor () -> Void) { run = f } }
     /// The one that was given on is the same as before, which two closures never are.
     private let deed: Deed?
@@ -152,8 +152,8 @@ public struct RefreshAction { let run: () async -> Void; public func callAsFunct
     public func callAsFunction(_ url: URL) { callAsFunction(url) { _ in } }
     public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion) } }
 }
-public struct OpenWindowAction { public func callAsFunction(id: String) { unready("a second window") as Void }; public func callAsFunction<D>(value: D) { unready("a second window") as Void }; public func callAsFunction<D>(id: String, value: D) { unready("a second window") as Void } }
-public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
+@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) { unready("a second window") as Void }; public func callAsFunction<D>(value: D) { unready("a second window") as Void }; public func callAsFunction<D>(id: String, value: D) { unready("a second window") as Void } }
+@MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
 public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
 public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
 public struct PresentationMode { public internal(set) var isPresented = false; var gone: DismissAction?; @MainActor public mutating func dismiss() { gone?() } }

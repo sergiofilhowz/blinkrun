@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 @_foreign public struct WKDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), address = Self(rawValue: 4), all = Self(rawValue: .max) }
 @MainActor @preconcurrency public final class WKPreferences: NSObject { public var minimumFontSize: CGFloat = 0, javaScriptCanOpenWindowsAutomatically = false, isFraudulentWebsiteWarningEnabled = true, isTextInteractionEnabled = true, isElementFullscreenEnabled = false, isSiteSpecificQuirksModeEnabled = true, shouldPrintBackgrounds = false, inactiveSchedulingPolicy = InactiveSchedulingPolicy.suspend; @_foreign("WKInactiveSchedulingPolicy") public enum InactiveSchedulingPolicy: Int, Sendable { case suspend, throttle, none } }
 @MainActor @preconcurrency public final class WKWebpagePreferences: NSObject { @_foreign("WKContentMode") public enum ContentMode: Int, Sendable { case recommended, mobile, desktop }; public var allowsContentJavaScript = true, preferredContentMode = ContentMode.recommended, isLockdownModeEnabled = false }
-@MainActor @preconcurrency public protocol WKURLSchemeTask: NSObjectProtocol { var request: URLRequest { get }; func didReceive(_ r: URLResponse); func didReceive(_ d: Data); func didFinish(); func didFailWithError(_ e: any Error) }
+public protocol WKURLSchemeTask: NSObjectProtocol { var request: URLRequest { get }; func didReceive(_ r: URLResponse); func didReceive(_ d: Data); func didFinish(); func didFailWithError(_ e: any Error) }
 @MainActor @preconcurrency public protocol WKURLSchemeHandler: NSObjectProtocol { func webView(_ w: WKWebView, start: any WKURLSchemeTask); func webView(_ w: WKWebView, stop: any WKURLSchemeTask) }
 
 @_foreign public enum WKUserScriptInjectionTime: Int, Sendable { case atDocumentStart, atDocumentEnd }
@@ -150,7 +150,7 @@ extension WKUIDelegate {
     open var hasOnlySecureContent: Bool { false }
     open var canGoBack: Bool { false }
     open var canGoForward: Bool { false }
-    open var themeColor: UIColor? { nil }
+    open nonisolated var themeColor: UIColor? { nil }
     @discardableResult open func load(_ r: URLRequest) -> WKNavigation? { unready("showing a web page") }
     @discardableResult open func load(_ d: Data, mimeType: String, characterEncodingName: String, baseURL: URL) -> WKNavigation? { unready("showing a web page") }
     @discardableResult open func loadHTMLString(_ s: String, baseURL: URL?) -> WKNavigation? { unready("showing a web page") }

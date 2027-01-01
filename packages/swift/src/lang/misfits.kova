@@ -280,7 +280,7 @@ fn (w: Program).is_in_closure(node: u32) bool {
 
 // A name that nobody has, or none that could be called so
 fn (w: mut Program)->said_unfound(n: Node, call: u32) String {
-    if w.s.wrong.len() > 0 {
+    if !w.may_say() {
         return ""
     }
     let first: usize = usize(w->begin_choices())
@@ -399,9 +399,17 @@ fn (w: mut Program)->said_lost_type(n: Node, file: u32) String {
     if outer == 0 {
         return "cannot find type '${name}' in scope"
     }
+    var path: String = w.name_of(w.decl(outer).name).clone()
+    var around: u32 = w.decl(outer).parent
+    for around != 0 {
+        let of: u32 = w.subject(around)
+        if w.decl(of).kind.is_type() {
+            path = "${w.name_of(w.decl(of).name)}.${path}"
+        }
+        around = w.decl(of).parent
+    }
     let module: String = w.name_of(w.modules[usize(w.module_of(outer))].name)
-    let of: String = "${w.told_kind(outer)} '${module}.${w.name_of(w.decl(outer).name)}'"
-    return "'${name}' is not a member type of ${of}"
+    return "'${name}' is not a member type of ${w.told_kind(outer)} '${module}.${path}'"
 }
 
 // ---- arguments ----

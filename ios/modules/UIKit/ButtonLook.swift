@@ -13,7 +13,7 @@ extension UIButton {
     @_foreign public nonisolated enum Role: Int, Sendable { case normal, primary, cancel, destructive }
     public typealias ConfigurationUpdateHandler = (UIButton) -> Void
 
-    @MainActor @preconcurrency public struct Configuration: @preconcurrency Hashable {
+    public struct Configuration: @preconcurrency Hashable {
         public nonisolated enum Size: Hashable, Sendable { case medium, small, mini, large }
         public nonisolated enum TitleAlignment: Hashable, Sendable { case automatic, leading, center, trailing }
         public nonisolated enum CornerStyle: Hashable, Sendable { case fixed, dynamic, small, medium, large, capsule }

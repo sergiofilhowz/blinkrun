@@ -493,7 +493,7 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
             // takes as well, says nothing.
             w.s.wrong = ""
         }
-        if w.s.wrong.len() > 0 {
+        if !w.may_say() {
             return false
         }
         return w->fail(c.node, w->said_missing(base, c.c, c.kind == Ck.Implicit))
@@ -550,7 +550,7 @@ fn (w: mut Program)->pick_from(var_type: u32, first: u32, call: u32, node: u32) 
             }
         }
         if kept == 0 {
-            if w.s.wrong.len() > 0 {
+            if !w.may_say() {
                 return false
             }
             let one: Choice = w.s.choices[i]
@@ -841,6 +841,9 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     if type == T_ERROR {
         w->note(Nt.Pick, node, c.decl, opened[1], c.base, c.how)
         return w->relate(T_ERROR, into, Ck.Equal, node)
+    }
+    if w.has_lost_part(type) {
+        w->lose()
     }
     // `f<Int>(…)`
     let given: u32 = w.type_args(node)
@@ -1837,7 +1840,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
         }
     }
     if !w->fit(c.c, decl, f) {
-        if w.s.wrong.len() > 0 {
+        if !w.may_say() {
             return false
         }
         var who: u32 = decl
@@ -1880,7 +1883,11 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
             if info.builder != 0 {
                 let g: u32 = w->generics_of(decl)
                 let builder: u32 = w->substitute(info.builder, g, pack, w.env)
-                w->note(Nt.Builder, arg.node, builder, 0, 0, 0)
+                var closure: u32 = arg.node
+                for w.node(closure).kind == Nk.Paren {
+                    closure = w.node(closure).a
+                }
+                w->note(Nt.Builder, closure, builder, 0, 0, 0)
             }
             let given: u32 = w->head(arg.type)
             // An `any P`, or an `any P.Type`
@@ -2373,7 +2380,7 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     if now && c.c == W_OP_MATCH {
         // `200..<300 ~= x`: what the range is of comes from `x`, so it isn't known yet.
         let type: u32 = w->head(w.s.args[usize(call.first)].type)
-        if w.types.kind(type) == Kd.Var && w.info(type).kind != V_LITERAL {
+        if w.types.kind(type) == Kd.Var && w.info(type).kind == V_PLAIN {
             w->look_in_protocol(w.core_type(W_BIG_RANGE_EXPRESSION), type, c.c, true, file)
         }
     }
@@ -3755,7 +3762,7 @@ fn (w: mut Program)->is_member_base(variable: usize) bool {
 }
 
 fn (w: mut Program)->say_no_fit(c: Con) {
-    if w.s.wrong.len() > 0 {
+    if !w.may_say() {
         return
     }
     let decl: u32 = w.s.choices[usize(c.c)].decl
@@ -3801,6 +3808,8 @@ fn (w: mut Program)->say_stuck() {
 
 const MOST_STEPS: usize = 400_000
 
+const TOO_MUCH: String = "too much to try"
+
 // Of more choices than these, how many they are says no more.
 const MANY: u32 = 45
 
@@ -3828,7 +3837,7 @@ fn (w: mut Program)->search() bool {
         return false
     }
     if w.s.steps > MOST_STEPS {
-        return w->fail(w.s.wrong_node, "too much to try")
+        return w->fail(w.s.wrong_node, TOO_MUCH)
     }
     let step: Step = w->next_step()
     match step.kind {

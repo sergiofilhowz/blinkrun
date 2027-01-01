@@ -1,0 +1,86 @@
+// Imports of modules that aren't there. Apple's compiler stops at the first of them. What a file
+// doesn't find then says nothing that the import doesn't: only that is told.
+
+const NO_MODULE: String = "no such module "
+
+// Every name that isn't there is told all the same.
+pub fn (w: mut Program)->keep_names() {
+    w.rules.keeps_names = true
+}
+
+// Puts the imports in the place of the names that weren't found in their files.
+pub fn (w: mut Program)->check_imports() {
+    if w.rules.keeps_names || w.problems.len() == 0 {
+        return
+    }
+    var kept = List<Problem>.new()
+    for i in 0..<w.problems.len() {
+        let p: Problem = w.problems[i].clone()
+        let file: u32 = w.file_with(p.at)
+        if !p.is_missing() || file == NO_FILE || !w->has_absent(file) {
+            kept->push(own p)
+            continue
+        }
+        if w.rules.without.contains(file) {
+            continue
+        }
+        w.rules.without->add(file)
+        w.rules.wrong = true
+        let list: u32 = w.node(w.files[usize(file)].block).a
+        for k in 0..<w.p.tree.count(list) {
+            let item: u32 = w.p.tree.item(list, k)
+            if w->is_absent(item) {
+                let text = "${NO_MODULE}'${w.name_of(w.p.tree.item(w.node(item).a, 0))}'"
+                kept->push(Problem{ node: item, at: w.node(item).at, text: own text, .. })
+            }
+        }
+    }
+    w.problems = own kept
+}
+
+// Whether a name isn't there, which a module may have had.
+fn (p: Problem).is_missing() bool {
+    for begin in ["cannot find", "no macro named", "unknown attribute"] {
+        if p.text.starts_with(begin) {
+            return true
+        }
+    }
+    return p.text.contains("has no member") || p.text.contains("is not a member type of")
+}
+
+fn (w: mut Program)->has_absent(file: u32) bool {
+    let list: u32 = w.node(w.files[usize(file)].block).a
+    for k in 0..<w.p.tree.count(list) {
+        if w->is_absent(w.p.tree.item(list, k)) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a statement imports a module that has nothing: no file, and no header.
+fn (w: mut Program)->is_absent(item: u32) bool {
+    let n: Node = w.node(item)
+    if n.kind != Nk.Import {
+        return false
+    }
+    let module: u32 = w->module(w.p.tree.item(n.a, 0))
+    if module == w.core || w.modules[usize(module)].c != 0 {
+        return false
+    }
+    for f in w.files {
+        if f.module == module {
+            return false
+        }
+    }
+    return true
+}
+
+fn (w: Program).file_with(at: u32) u32 {
+    for i, f in w.files {
+        if at >= f.from && at <= f.to {
+            return u32(i)
+        }
+    }
+    return NO_FILE
+}

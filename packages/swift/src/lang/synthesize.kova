@@ -405,8 +405,16 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     let pattern: Node = w.node(bind.a)
     var wanted: u32 = 0
     w.env = w->generics_of(d.parent)
+    let lost: String = w->said_attribute(w.wrapper_of(of.mods), d.parent, d.file)
+    if lost.len() > 0 {
+        w->problem(w.wrapper_of(of.mods), lost)
+        return T_ERROR
+    }
     if pattern.kind == Nk.PatternTyped {
         wanted = w->type_at(pattern.b, d.parent)
+        if wanted == T_ERROR {
+            return T_ERROR
+        }
     }
     var call: u32 = w.wrappers.get(decl) ?? 0
     if call == 0 {
@@ -659,7 +667,11 @@ fn (w: mut Program)->starts_alone(field: u32) bool {
     if (f.flags & D_LAZY) != 0 || w.has_value(field) || w->wraps_nothing(field) {
         return true
     }
-    return (f.flags & D_WRAPPED) != 0 && w.says_optional(w.node(f.node))
+    if (f.flags & D_WRAPPED) == 0 {
+        return false
+    }
+    // What a wrapper that isn't there asks for is nobody's guess.
+    return w.says_optional(w.node(f.node)) || (w.whole && w->type_of(f.info) == T_ERROR)
 }
 
 // `count` is 1 for the one that takes nothing, 2 for the one that leaves out what is private.
@@ -710,7 +722,7 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
             if made || !w->wraps_value(storage) {
                 type = storage
             }
-            if value == 0 && (w.wrappers.get(f.info) ?? 0) != 0 {
+            if value == 0 && ((w.wrappers.get(f.info) ?? 0) != 0 || storage == T_ERROR) {
                 value = VALUE_OWN
             }
         } else if bind.b != 0 {
@@ -766,7 +778,9 @@ fn (w: mut Program)->wraps_value(type: u32) bool {
                 more = true
             }
         }
-        if d.count > 0 && !more && w.params[usize(d.info)].label == W_WRAPPED_VALUE {
+        // What somebody else adds to a wrapper doesn't count.
+        let counts: bool = d.parent == decl || w.module_of(at) == w.module_of(decl)
+        if counts && d.count > 0 && !more && w.params[usize(d.info)].label == W_WRAPPED_VALUE {
             return true
         }
         at = d.next

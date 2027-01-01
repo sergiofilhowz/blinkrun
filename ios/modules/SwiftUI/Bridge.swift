@@ -58,7 +58,7 @@ extension UIHostingConfiguration where Background == EmptyView { public nonisola
 
 @MainActor @preconcurrency public protocol Scene { associatedtype Body: Scene; @SceneBuilder @MainActor @preconcurrency var body: Body { get } }
 extension Never: Scene {}
-public protocol BasicScene: Scene where Body == Never {}
+nonisolated public protocol BasicScene: Scene where Body == Never {}
 extension BasicScene { public var body: Never { unready("the body of \(Self.self)") } }
 @resultBuilder public struct SceneBuilder { public static func buildBlock<S: Scene>(_ s: S) -> S { s }; public static func buildExpression<S: Scene>(_ s: S) -> S { s }; public static func buildBlock<A: Scene, B: Scene>(_ a: A, _ b: B) -> KeptScene<A> { KeptScene(own: a) { $0 } } }
 /// A scene with something said about it, as what that does to its view. A phone has no menu to put commands in.
@@ -74,7 +74,7 @@ extension Scene {
 @MainActor @preconcurrency public protocol App { associatedtype Body: Scene; @SceneBuilder @MainActor @preconcurrency var body: Body { get }; init() }
 @MainActor @preconcurrency public protocol Commands { associatedtype Body: Commands; @CommandsBuilder @MainActor @preconcurrency var body: Body { get } }
 extension Never: Commands {}
-public protocol BasicCommands: Commands where Body == Never {}
+nonisolated public protocol BasicCommands: Commands where Body == Never {}
 extension BasicCommands { public var body: Never { unready("the body of \(Self.self)") } }
 @resultBuilder public struct CommandsBuilder { public static func buildExpression<C: Commands>(_ c: C) -> C { c }; public static func buildBlock() -> EmptyCommands { EmptyCommands() }; public static func buildBlock<C: Commands>(_ c: C) -> C { c }; public static func buildBlock<each C: Commands>(_ c: repeat each C) -> TupleCommands<(repeat each C)> { TupleCommands(value: (repeat each c)) }; public static func buildIf<C: Commands>(_ c: C?) -> MaybeCommands<C> { MaybeCommands(own: c) } }
 public struct EmptyCommands: BasicCommands { public nonisolated init() {} }

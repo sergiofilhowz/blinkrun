@@ -14,7 +14,8 @@ import CoreGraphics
     }
     @_foreign public nonisolated enum ReorderingCadence: Int, Sendable { case immediate, fast, slow }
     @_foreign public nonisolated enum SelfSizingInvalidation: Int, Sendable { case disabled, enabled, enabledIncludingConstraints }
-    public nonisolated static let elementKindSectionHeader = "UICollectionElementKindSectionHeader", elementKindSectionFooter = "UICollectionElementKindSectionFooter", automaticDimension: CGFloat = -1
+    public static let elementKindSectionHeader = "UICollectionElementKindSectionHeader"
+    public nonisolated static let elementKindSectionFooter = "UICollectionElementKindSectionFooter", automaticDimension: CGFloat = -1
 
     private var plan: UICollectionViewLayout
     public init(frame: CGRect, collectionViewLayout l: UICollectionViewLayout) {

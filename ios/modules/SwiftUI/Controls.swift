@@ -16,7 +16,7 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { SwiftUI.Label(s, image: image) } }
 }
 /// What the system itself writes on a button that has only a role: a word, and a sign in a bar.
-public struct DefaultButtonLabel: View {
+nonisolated public struct DefaultButtonLabel: View {
     let role: ButtonRole
     @Environment(\.self) private var around
     public var body: some View {
@@ -187,7 +187,7 @@ extension Menu {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == SwiftUI.Label<Text, Image> { self.init(content: content, label: { SwiftUI.Label(s, systemImage: systemImage) }, primaryAction: primaryAction) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == SwiftUI.Label<Text, Image> { self.init(content: content, label: { SwiftUI.Label(s, image: image) }, primaryAction: primaryAction) }
 }
-public struct Link<Label: View>: Basic { let url: URL, label: Label; public nonisolated init(destination: URL, @ViewBuilder label: () -> Label) { (url, self.label) = (destination, label()) } }
+@MainActor @preconcurrency public struct Link<Label: View>: Basic { let url: URL, label: Label; public nonisolated init(destination: URL, @ViewBuilder label: () -> Label) { (url, self.label) = (destination, label()) } }
 extension Link where Label == Text { public nonisolated init(_ k: LocalizedStringKey, destination: URL) { self.init(destination: destination) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, destination: URL) { self.init(destination: destination) { Text(s) } } }
 public struct ShareLink<Label: View>: Basic { let items: [Any], label: Label }
 extension ShareLink {
@@ -222,8 +222,8 @@ extension ProgressView where Now == EmptyView {
     public nonisolated init<V: BinaryFloatingPoint>(_ k: LocalizedStringKey, value: V?, total: V = 1) where Label == Text { (self.value, self.total, label, now) = (value.map { Double($0) }, Double(total), Text(k), nil) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol, V: BinaryFloatingPoint>(_ s: S, value: V?, total: V = 1) where Label == Text { (self.value, self.total, label, now) = (value.map { Double($0) }, Double(total), Text(s), nil) }
 }
-public protocol ProgressViewStyle {}
-public struct DefaultProgressViewStyle: ProgressViewStyle { public nonisolated init() {} }; public struct LinearProgressViewStyle: ProgressViewStyle { var tint: Color?; public nonisolated init() {}; public nonisolated init(tint: Color) { self.tint = tint } }; public struct CircularProgressViewStyle: ProgressViewStyle { var tint: Color?; public nonisolated init() {}; public nonisolated init(tint: Color) { self.tint = tint } }
+@MainActor @preconcurrency public protocol ProgressViewStyle {}
+nonisolated public struct DefaultProgressViewStyle: ProgressViewStyle { public nonisolated init() {} }; nonisolated public struct LinearProgressViewStyle: ProgressViewStyle { var tint: Color?; public nonisolated init() {}; public nonisolated init(tint: Color) { self.tint = tint } }; nonisolated public struct CircularProgressViewStyle: ProgressViewStyle { var tint: Color?; public nonisolated init() {}; public nonisolated init(tint: Color) { self.tint = tint } }
 extension ProgressViewStyle where Self == DefaultProgressViewStyle { public nonisolated static var automatic: Self { Self() } }
 extension ProgressViewStyle where Self == LinearProgressViewStyle { public nonisolated static var linear: Self { Self() } }
 extension ProgressViewStyle where Self == CircularProgressViewStyle { public nonisolated static var circular: Self { Self() } }
@@ -258,7 +258,7 @@ extension List where Selection == Never {
     public nonisolated init<D: MutableCollection & RandomAccessCollection, R: View>(_ d: Binding<D>, @ViewBuilder rowContent: @escaping (Binding<D.Element>) -> R) where D.Element: Identifiable, D.Index: Hashable, Content == ForEach<LazyMapSequence<D.Indices, (D.Index, D.Element.ID)>, D.Element.ID, R> { (choice, content) = (nil, ForEach(d, content: rowContent)) }
     public nonisolated init<D: MutableCollection & RandomAccessCollection, ID: Hashable, R: View>(_ d: Binding<D>, id: KeyPath<D.Element, ID>, @ViewBuilder rowContent: @escaping (Binding<D.Element>) -> R) where D.Index: Hashable, Content == ForEach<LazyMapSequence<D.Indices, (D.Index, ID)>, ID, R> { (choice, content) = (nil, ForEach(d, id: id, content: rowContent)) }
 }
-@MainActor @preconcurrency public protocol ListStyle {}
+public protocol ListStyle {}
 public struct PlainListStyle: ListStyle { public nonisolated init() {} }; public struct InsetGroupedListStyle: ListStyle { public nonisolated init() {} }; public struct GroupedListStyle: ListStyle { public nonisolated init() {} }; public struct SidebarListStyle: ListStyle { public nonisolated init() {} }; public struct InsetListStyle: ListStyle { public nonisolated init() {} }
 extension ListStyle where Self == PlainListStyle { public nonisolated static var plain: Self { Self() } }
 extension ListStyle where Self == InsetGroupedListStyle { public nonisolated static var insetGrouped: Self { Self() } }
@@ -313,9 +313,9 @@ extension ContentUnavailableView where L == SwiftUI.Label<Text, Image>, D == Tex
 }
 
 public enum SearchUnavailableContent {
-    public struct Label: View { let text: String?; public var body: some View { SwiftUI.Label(text.map { "No Results for \u{201C}\($0)\u{201D}" } ?? "No Results", systemImage: "magnifyingglass") } }
-    public struct Description: View { public var body: some View { Text("Check the spelling or try a new search.") } }
-    public struct Actions: View { public var body: some View { EmptyView() } }
+    nonisolated public struct Label: View { let text: String?; public var body: some View { SwiftUI.Label(text.map { "No Results for \u{201C}\($0)\u{201D}" } ?? "No Results", systemImage: "magnifyingglass") } }
+    nonisolated public struct Description: View { public var body: some View { Text("Check the spelling or try a new search.") } }
+    nonisolated public struct Actions: View { public var body: some View { EmptyView() } }
 }
 extension ContentUnavailableView where L == SearchUnavailableContent.Label, D == SearchUnavailableContent.Description, A == SearchUnavailableContent.Actions {
     /// Nothing was found. What was searched for, without what is empty around it, is said if there is any.
