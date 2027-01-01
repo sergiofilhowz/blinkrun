@@ -16,9 +16,6 @@ import CoreGraphics
     private var look: ButtonLook?, isStale = false, isUpdating = false
     public convenience init(configuration c: Configuration, primaryAction: UIAction? = nil) {
         self.init(type: .system, primaryAction: primaryAction)
-        // What the action is called goes before what the configuration says.
-        var c = c
-        if let a = primaryAction { if !a.title.isEmpty { c.title = a.title }; if let i = a.image { c.image = i } }
         configuration = c
     }
     open var configuration: Configuration? {
@@ -30,6 +27,13 @@ import CoreGraphics
             changed()
             setNeedsDisplay()
         }
+    }
+    /// What was last said of this state by itself goes into the configuration.
+    private var carried: (title: String?, image: UIImage?)
+    private func carry() {
+        guard let look else { return }
+        if let t = currentTitle, !t.isEmpty, t != carried.title { look.said.title = t; carried.title = t }
+        if let i = currentImage, i !== carried.image { look.said.image = i; carried.image = i }
     }
     open var automaticallyUpdatesConfiguration = true
     open var configurationUpdateHandler: ConfigurationUpdateHandler? { didSet { setNeedsUpdateConfiguration() } }
@@ -60,7 +64,7 @@ import CoreGraphics
         }
     }
     public convenience init(type: ButtonType = .system, primaryAction: UIAction?) { self.init(type: type); if let primaryAction { titles[.normal] = primaryAction.title; images[.normal] = primaryAction.image; addAction(primaryAction, for: .primaryActionTriggered) } }
-    private func changed() { if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
+    private func changed() { carry(); if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
     open func setTitle(_ t: String?, for s: State) { titles[s] = t; changed() }
     open func setAttributedTitle(_ t: NSAttributedString?, for s: State) { words[s] = t; changed() }
     open func setImage(_ i: UIImage?, for s: State) { images[s] = i; changed() }

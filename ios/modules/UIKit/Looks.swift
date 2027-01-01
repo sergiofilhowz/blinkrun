@@ -193,6 +193,10 @@ import CoreGraphics
         guard let on else { return }
         list.fill(capsule(on.insetBy(dx: 2, dy: 2)), .color(own ?? (t.userInterfaceStyle == .dark ? CGColor(red: 90 / 255, green: 90 / 255, blue: 95 / 255, alpha: 1) : CGColor(gray: 1, alpha: 1))))
     }
+    static func scopes(into list: DisplayList, in r: CGRect, on: CGRect?, dark: Bool) {
+        glass(into: list, capsule(r), dark: dark)
+        if let on { list.fill(capsule(on.insetBy(dx: 4, dy: 4)), .color(CGColor(gray: 0, alpha: dark ? 0.7 : 0.078))) }
+    }
     // The tabs at the bottom: each is as wide as the longest of their names asks, and they lie a little over each other.
     public static let tabPicture = Symbol.Look(size: 18, weight: UIFont.Weight.medium.rawValue), tabMiddle: CGFloat = 20
     public static func tabs(_ names: [String]) -> (one: CGFloat, step: CGFloat) {
@@ -216,14 +220,17 @@ import CoreGraphics
             line(badge, f, CGColor(gray: 1, alpha: 1), middle: CGPoint(x: b.midX, y: b.midY))
         }
     }
-    /// The dots of pages. `less`: how many at each end are smaller, for there are more of them than are seen.
-    public static let dotStep: CGFloat = 53 / 3.0, dotSize: CGFloat = 7.6
-    public static func dots(into list: DisplayList, middle c: CGPoint, _ n: Int, at: Int, on: CGColor, off: CGColor, scale: CGFloat, less: (Int, Int) = (0, 0)) {
-        func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        let x = px(c.x - CGFloat(n - 1) / 2 * dotStep)
-        for i in 0..<n { let s = dotSize * small(i, n, less); list.fill(.ellipse(CGRect(x: x + CGFloat(i) * dotStep - s / 2, y: c.y - s / 2, width: s, height: s)), .color(i == at ? on : off)) }
+    /// The dots of pages: how far from one another, how large, and the room of each. `less`: how many at each end are smaller, for there are more of them than are seen.
+    public static let dotStep: CGFloat = 53 / 3.0, dotSize: CGFloat = 7.6, dotRoom: CGFloat = 29 / 3.0
+    public static func dots(into list: DisplayList, middle c: CGPoint, _ n: Int, at: Int, on: CGColor, off: CGColor, scale: CGFloat) {
+        for (i, r) in dotPlaces(middle: c, n, scale: scale).enumerated() { dot(into: list, r, i == at ? on : off) }
     }
-    static func small(_ i: Int, _ n: Int, _ less: (Int, Int)) -> CGFloat { let d = min(less.0 > 0 ? i : 2, less.1 > 0 ? n - 1 - i : 2); return d == 0 ? 0.447 : d == 1 ? 0.76 : 1 }
+    static func dotPlaces(middle c: CGPoint, _ n: Int, scale: CGFloat) -> [CGRect] {
+        func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        let x = px(c.x - CGFloat(n - 1) / 2 * dotStep - dotRoom / 2), y = px(c.y - dotRoom / 2)
+        return (0..<max(0, n)).map { CGRect(x: x + CGFloat($0) * dotStep, y: y, width: dotRoom, height: dotRoom) }
+    }
+    static func dot(into list: DisplayList, _ r: CGRect, _ ink: CGColor, part: CGFloat = 1) { let s = dotSize * part; list.fill(.ellipse(CGRect(x: r.midX - s / 2, y: r.midY - s / 2, width: s, height: s)), .color(ink)) }
     public static func progress(into list: DisplayList, in r: CGRect, part: CGFloat, tint: CGColor, track: CGColor? = nil, round: Bool = true, _ t: UITraitCollection) {
         func bar(_ w: CGFloat) -> Outline { let r = CGRect(x: r.minX, y: r.minY, width: w, height: r.height); return round ? capsule(r) : .rect(r) }
         list.fill(bar(r.width), .color(track ?? ink(.systemFill, t)))

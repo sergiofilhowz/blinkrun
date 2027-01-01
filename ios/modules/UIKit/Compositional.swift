@@ -316,7 +316,10 @@ struct Cluster {
             if i.pinToVisibleBounds {
                 // It stays in sight for as long as anything of its section is, be it under a bar.
                 guard top < seen.upperBound, top + long > seen.lowerBound else { return made(n, x, y, w, h, z, l) }
-                let over = said.boundarySupplementaryItems.enumerated().reduce(top + long) { self.head($1.element) == false && $1.element.extendsBoundary ? min($0, end) : $0 }
+                // That of a list goes over its own footer, until the next one pushes it.
+                let next = said.list == nil ? nil : l.start(after: number)
+                if head, let next, next <= from { return made(n, x, y, w, h, z, l) }
+                let over = next ?? said.boundarySupplementaryItems.enumerated().reduce(top + long) { self.head($1.element) == false && $1.element.extendsBoundary ? min($0, end) : $0 }
                 let under = said.boundarySupplementaryItems.contains { self.head($0) == true && $0.extendsBoundary } ? t + before : t
                 y = head ? max(y, min(from, over - h)) : min(y, max(to - h, under))
                 // The last one of a collection that doesn't reach the end of what is seen is as much higher as it is high.
@@ -436,6 +439,7 @@ struct Cluster {
         for (n, s) in laid.enumerated() { if n > 0 { y += configuration.interSectionSpacing }; s.top = y; y += s.long }
         all = y + after
     }
+    fileprivate func start(after s: Int) -> CGFloat? { laid.indices.contains(s + 1) ? laid[s + 1].top + laid[s + 1].pad : nil }
     fileprivate func ends(before y: CGFloat, _ s: Int) -> Bool { all < y && s == laid.count - 1 }
     private func size(_ n: Int) -> CGSize {
         let i = configuration.boundarySupplementaryItems[n].layoutSize

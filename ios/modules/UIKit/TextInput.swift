@@ -458,7 +458,7 @@ extension UITextFieldDelegate {
     @_foreign public nonisolated enum ViewMode: Int, Sendable { case never, whileEditing, unlessEditing, always }
     open weak var delegate: (any UITextFieldDelegate)?
     private var words = "", marked: NSRange?, picked = NSRange(location: 0, length: 0)
-    open var text: String? { get { words } set { words = newValue ?? ""; marked = nil; move(to: NSRange(location: words.utf16.count, length: 0)) } }
+    open var text: String? { get { words } set { words = newValue ?? ""; marked = nil; setNeedsLayout(); move(to: NSRange(location: words.utf16.count, length: 0)) } }
     open var attributedText: NSAttributedString? { get { NSAttributedString(string: words, attributes: defaultTextAttributes) } set { text = newValue?.string } }
     open var placeholder: String?, attributedPlaceholder: NSAttributedString?, font: UIFont? = .systemFont(ofSize: 17), textColor: UIColor? = .label, textAlignment = NSTextAlignment.natural, borderStyle = BorderStyle.none, defaultTextAttributes: [NSAttributedString.Key: Any] = [:], typingAttributes: [NSAttributedString.Key: Any]?, clearsOnBeginEditing = false, adjustsFontSizeToFitWidth = false, minimumFontSize: CGFloat = 0, adjustsFontForContentSizeCategory = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (font ?? .systemFont(ofSize: 17)).middle(traitCollection.displayScale) }
@@ -477,6 +477,7 @@ extension UITextFieldDelegate {
         if isFirstResponder { return true }
         guard delegate?.textFieldShouldBeginEditing(self) != false, super.becomeFirstResponder() else { return false }
         choosing.comes()
+        setNeedsLayout()
         delegate?.textFieldDidBeginEditing(self)
         sendActions(for: .editingDidBegin)
         return true
@@ -485,18 +486,22 @@ extension UITextFieldDelegate {
         guard isFirstResponder else { return true }
         guard delegate?.textFieldShouldEndEditing(self) != false, super.resignFirstResponder() else { return false }
         choosing.goes()
+        setNeedsLayout()
         delegate?.textFieldDidEndEditing(self)
         sendActions(for: .editingDidEnd)
         return true
     }
+    func may(_ s: String, in r: NSRange) -> Bool { delegate?.textField(self, shouldChangeCharactersIn: r, replacementString: s) != false }
+    /// Other words are in it, and the app has to hear of them.
+    func changedByHand() { sendActions(for: .editingChanged); NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self) }
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
-        if asking, delegate?.textField(self, shouldChangeCharactersIn: r, replacementString: s) == false { return }
+        if asking, !may(s, in: r) { return }
         inputDelegate?.textWillChange(self)
         words = (words as NSString).replacingCharacters(in: r, with: s)
         move(to: NSRange(location: r.location + s.utf16.count, length: 0))
         inputDelegate?.textDidChange(self)
-        sendActions(for: .editingChanged)
-        NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self)
+        setNeedsLayout()
+        changedByHand()
     }
     open var hasText: Bool { !words.isEmpty }
     open func insertText(_ s: String) {
@@ -606,11 +611,11 @@ extension UITextFieldDelegate {
     open func clearButtonRect(forBounds r: CGRect) -> CGRect { CGRect(x: r.maxX - 25, y: r.midY - 10, width: 19.667, height: 19.667) }
     open func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero; return CGRect(x: r.minX, y: r.midY - s.height / 2, width: s.width, height: s.height) }
     open func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return CGRect(x: r.maxX - s.width, y: r.midY - s.height / 2, width: s.width, height: s.height) }
-    private func shows(_ m: ViewMode) -> Bool { m == .always || m == (isEditing ? .whileEditing : .unlessEditing) }
+    func shows(_ m: ViewMode) -> Bool { m == .always || m == (isEditing ? .whileEditing : .unlessEditing) }
     @_spi(Modules) public var vibrance: CGFloat?
-    private var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled }
+    var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled }
     /// The room of the words, between what stands beside them.
-    private func inner(_ r: CGRect) -> CGRect {
+    func inner(_ r: CGRect) -> CGRect {
         let side: CGFloat = switch borderStyle { case .none: 0; case .line: 2; case .bezel, .roundedRect: 7 }
         var (left, right) = (r.minX + side, r.maxX - side)
         if leftView != nil, shows(leftViewMode) { left = leftViewRect(forBounds: r).maxX + (borderStyle == .none ? 0 : 7) }
@@ -623,6 +628,19 @@ extension UITextFieldDelegate {
             guard let v else { continue }
             if shows(mode) { if v.superview !== self { addSubview(v) }; v.frame = r } else if v.superview === self { v.removeFromSuperview() }
         }
+        if clears {
+            let b = wipe ?? { let b = Wipe(wipeLook.0, wipeLook.1) { [weak self] in self?.wiped() }; addSubview(b); wipe = b; return b }()
+            b.frame = clearButtonRect(forBounds: bounds)
+        } else if let b = wipe { b.removeFromSuperview(); wipe = nil }
+    }
+    private(set) var wipe: Wipe?
+    var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 14), .tertiaryLabel) }
+    private func wiped() {
+        guard delegate?.textFieldShouldClear(self) != false else { return }
+        inputDelegate?.textWillChange(self)
+        text = ""
+        inputDelegate?.textDidChange(self)
+        changedByHand()
     }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let t = traitCollection, r = borderRect(forBounds: bounds)
@@ -638,7 +656,6 @@ extension UITextFieldDelegate {
             list.stroke(.path(p), .color(CGColor(gray: t.userInterfaceStyle == .dark ? 1 : 0, alpha: 1.0 / 3)), ListLine(1))
             list.stroke(.rect(r.insetBy(dx: 0.5, dy: 0.5)), .color(CGColor(gray: 0.5, alpha: 1)), ListLine(1))
         }
-        if clears { UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))?.write(into: list, in: { let c = clearButtonRect(forBounds: bounds); return c.insetBy(dx: (c.width - 17) / 2, dy: (c.height - 17) / 2) }(), tint: ink(.tertiaryLabel)) }
         let font = font ?? .systemFont(ofSize: 17), box = words.isEmpty ? placeholderRect(forBounds: bounds) : self.box, empty = words.isEmpty
         list.save()
         list.clip(.rect(box.insetBy(dx: -1, dy: -4)))
@@ -683,6 +700,20 @@ extension UITextView: Choosable {
         return CGRect(x: r.minX, y: top, width: r.width, height: ((r.maxY + more) * k).rounded() / k - top)
     }
     func menu(_ usual: [UIMenuElement]) -> UIMenu? { told?.textView(self, editMenuForTextIn: picked, suggestedActions: usual) ?? UIMenu(children: usual) }
+}
+/// Empties a field.
+final class Wipe: UIControl {
+    private let look: Symbol.Look, ink: UIColor
+    init(_ l: Symbol.Look, _ c: UIColor, _ tap: @escaping () -> Void) { (look, ink) = (l, c); super.init(frame: .zero); addAction(UIAction { _ in tap() }, for: .primaryActionTriggered) }
+    required init?(coder: NSCoder) { nil }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let m = Symbol("xmark.circle.fill"), s = m.size(look)
+        m.write(into: list, in: CGRect(x: ((bounds.width - s.width) / 2 * scale).rounded() / scale, y: ((bounds.height - s.height) / 2 * scale).rounded() / scale, width: s.width, height: s.height), look: look, .color(Looks.ink(ink, traitCollection)))
+    }
+    override var part: AskedPart? { AskedPart(.button, []) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Clear text", nil, .button) }
+    /// A finger doesn't have to hit it that well.
+    override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -8, dy: -12).contains(p) }
 }
 extension UITextField: Choosable {
     var whole: NSString { words as NSString }

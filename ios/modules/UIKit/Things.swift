@@ -83,6 +83,7 @@ final class AskedPiece: UIAccessibilityElement {
         switch o {
         case let s as UISwitch: t.frame.size.width = max(63, s.bounds.width)
         case let f as UITextField where f.isSecureTextEntry: (t.placeholder, t.hasFocus, t.label) = (f.placeholder ?? f.attributedPlaceholder?.string, f.isFirstResponder, ""); t.value = (f.text ?? "").isEmpty ? nil : String(repeating: "•", count: f.text!.count)
+        case is UISearchTextField: break
         case let f as UITextField: (t.placeholder, t.hasFocus) = (f.placeholder ?? f.attributedPlaceholder?.string, f.isFirstResponder); if (f.text ?? "").isEmpty { t.value = nil }; if t.label == t.placeholder || t.label == f.text { t.label = "" }
         case let i as UIImageView: if let n = i.image?.symbolName { if t.identifier.isEmpty { t.identifier = n }; if t.label.isEmpty { t.label = SymbolWords.low(n) } }
         case let a as UITextView: t.hasFocus = a.isFirstResponder; if a.isField { if a.text.isEmpty { t.placeholder = t.label }; t.label = "" } else if t.label == a.text { t.label = "" }; if t.value == nil, !a.text.isEmpty { t.value = a.text }

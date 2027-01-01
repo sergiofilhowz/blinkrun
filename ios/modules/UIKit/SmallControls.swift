@@ -109,7 +109,7 @@ import CoreGraphics
 
 /// The round well that shows a colour. Pressed, Apple's brings its colours, which ours has not.
 @MainActor @preconcurrency open class UIColorWell: UIControl {
-    public override init(frame: CGRect) { super.init(frame: frame == .zero ? CGRect(x: 0, y: 0, width: 28, height: 28) : frame) }
+    public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open var title: String?, supportsAlpha = true
     open var selectedColor: UIColor? { didSet { setNeedsDisplay() } }
@@ -127,47 +127,71 @@ import CoreGraphics
     @_foreign public nonisolated enum Direction: Int, Sendable { case natural, leftToRight, rightToLeft, topToBottom, bottomToTop }
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
-    private var many = 0, now = 0
-    open var numberOfPages: Int { get { many } set { many = max(0, newValue); now = max(0, min(many - 1, now)); invalidateIntrinsicContentSize(); setNeedsDisplay() } }
+    private var many = 0, now = 0, first = 0, own: [Int: UIImage] = [:], ownNow: [Int: UIImage] = [:]
+    open var numberOfPages: Int { get { many } set { many = max(0, newValue); now = max(0, min(many - 1, now)); hides(); invalidateIntrinsicContentSize(); setNeedsDisplay() } }
     open var currentPage: Int { get { now } set { now = max(0, min(many - 1, newValue)); setNeedsDisplay() } }
-    open var hidesForSinglePage = false { didSet { setNeedsDisplay() } }
+    open var hidesForSinglePage = false { didSet { hides() } }
+    private func hides() { let h = hidesForSinglePage && many < 2; if h || oldHides { isHidden = h }; oldHides = h; setNeedsDisplay() }
+    private var oldHides = false
     open var pageIndicatorTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var currentPageIndicatorTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var allowsContinuousInteraction = true, backgroundStyle = BackgroundStyle.automatic { didSet { setNeedsDisplay() } }
-    open private(set) var interactionState = InteractionState.none
-    open var direction = Direction.natural { didSet { if direction == .topToBottom || direction == .bottomToTop { unready("the dots of a UIPageControl that stand above each other") }; setNeedsDisplay() } }
-    open var preferredIndicatorImage: UIImage? { didSet { if preferredIndicatorImage != nil { unready("the pictures of a UIPageControl") } } }
-    open var preferredCurrentPageIndicatorImage: UIImage? { didSet { if preferredCurrentPageIndicatorImage != nil { unready("the pictures of a UIPageControl") } } }
-    open func setIndicatorImage(_ i: UIImage?, forPage p: Int) { if i != nil { unready("the pictures of a UIPageControl") } }
-    open func indicatorImage(forPage p: Int) -> UIImage? { nil }
+    open private(set) var interactionState = InteractionState.none { didSet { if oldValue != interactionState { setNeedsDisplay() } } }
+    open var direction = Direction.natural { didSet { invalidateIntrinsicContentSize(); setNeedsDisplay() } }
+    open var preferredIndicatorImage: UIImage? { didSet { setNeedsDisplay() } }
+    open var preferredCurrentPageIndicatorImage: UIImage? { didSet { setNeedsDisplay() } }
+    open func setIndicatorImage(_ i: UIImage?, forPage p: Int) { own[p] = i; setNeedsDisplay() }
+    open func indicatorImage(forPage p: Int) -> UIImage? { own[p] }
+    open func setCurrentPageIndicatorImage(_ i: UIImage?, forPage p: Int) { ownNow[p] = i; setNeedsDisplay() }
+    open func currentPageIndicatorImage(forPage p: Int) -> UIImage? { ownNow[p] }
     open var progress: UIPageControlProgress? { didSet { if progress != nil { unready("the progress of a UIPageControl") } } }
-    open func size(forNumberOfPages n: Int) -> CGSize { CGSize(width: Looks.dotStep * CGFloat(max(0, n)) + 22, height: 26) }
-    open override var intrinsicContentSize: CGSize { size(forNumberOfPages: many) }
+    open func size(forNumberOfPages n: Int) -> CGSize { guard n > 0 else { return .zero }; let long = Looks.dotStep * CGFloat(max(0, n)) + 20, thick: CGFloat = 77 / 3.0; return stands ? CGSize(width: thick, height: long) : CGSize(width: long, height: thick) }
+    /// With more than eight it isn't any longer.
+    open override var intrinsicContentSize: CGSize { size(forNumberOfPages: min(8, many)) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
-    private var turned: Bool { direction == .rightToLeft || direction == .natural && effectiveUserInterfaceLayoutDirection == .rightToLeft }
+    private var stands: Bool { direction == .topToBottom || direction == .bottomToTop }
+    private var turned: Bool { direction == .rightToLeft || direction == .bottomToTop || direction == .natural && effectiveUserInterfaceLayoutDirection == .rightToLeft }
+    private func along(_ p: CGPoint) -> CGFloat { stands ? p.y : p.x }
 
+    /// How many are seen, ten at most. The one that is on keeps two beside it on each side, as long as there are more.
+    private func window() -> Int {
+        let n = min(many, 10, max(1, Int(((stands ? bounds.height : bounds.width) - 20) / Looks.dotStep + 0.01)))
+        first = max(0, min(many - n, n > 4 ? min(max(first, now - (n - 3)), now - 2) : now - n / 2))
+        return n
+    }
+    private func part(_ i: Int, _ n: Int) -> CGFloat {
+        let d = min(first > 0 ? i : 2, first + n < many ? n - 1 - i : 2)
+        // Where only a few are seen the last is not that small, and between two there is no room for it.
+        return n < 3 ? 1 : n < 6 ? d == 0 ? 0.617 : 1 : d == 0 ? 0.446 : d == 1 ? 0.759 : 1
+    }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard many > (hidesForSinglePage ? 1 : 0) else { return }
-        let t = traitCollection
-        Looks.dots(into: list, middle: CGPoint(x: bounds.midX, y: bounds.midY), many, at: turned ? many - 1 - now : now, on: Looks.ink(currentPageIndicatorTintColor ?? .white, t), off: pageIndicatorTintColor.map { Looks.ink($0, t) } ?? CGColor(gray: 1, alpha: 0.45), scale: scale)
+        let t = traitCollection, n = window(), on = Looks.ink(currentPageIndicatorTintColor ?? .white, t), off = pageIndicatorTintColor.map { Looks.ink($0, t) } ?? CGColor(gray: 1, alpha: 0.45)
+        if backgroundStyle == .prominent || backgroundStyle == .automatic && interactionState == .continuous { list.fill(Looks.capsule(bounds), .color(Looks.ink(.tertiarySystemFill, t))) }
+        for (k, r) in Looks.dotPlaces(middle: stands ? CGPoint(x: bounds.midY, y: bounds.midX) : CGPoint(x: bounds.midX, y: bounds.midY), n, scale: scale).enumerated() {
+            let i = turned ? n - 1 - k : k, page = first + i, r = stands ? CGRect(x: r.minY, y: r.minX, width: r.width, height: r.height) : r, ink = page == now ? on : off, part = part(i, n)
+            guard let m = (page == now ? ownNow[page] ?? preferredCurrentPageIndicatorImage : nil) ?? own[page] ?? preferredIndicatorImage else { Looks.dot(into: list, r, ink, part: part); continue }
+            let s = m.size, w = s.width * part, h = s.height * part
+            m.write(into: list, in: CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h), tint: m.renderingMode == .alwaysOriginal ? nil : ink)
+        }
     }
     private func go(_ p: Int) { let p = max(0, min(many - 1, p)); if p != now { now = p; setNeedsDisplay(); tell(.valueChanged, nil) } }
     private var from: CGFloat = 0, began = 0
-    open override func beginTracking(_ t: UITouch, with event: UIEvent?) -> Bool { (from, began, interactionState) = (t.location(in: self).x, now, .discrete); return true }
+    open override func beginTracking(_ t: UITouch, with event: UIEvent?) -> Bool { (from, began, interactionState) = (along(t.location(in: self)), now, .discrete); return true }
     open override func continueTracking(_ t: UITouch, with event: UIEvent?) -> Bool {
         guard allowsContinuousInteraction else { return true }
-        let far = t.location(in: self).x - from
+        let far = along(t.location(in: self)) - from
         if interactionState != .continuous, abs(far) < 10 { return true }
         interactionState = .continuous
         go(began + Int((far / Looks.dotStep).rounded(.towardZero)) * (turned ? -1 : 1))
         return true
     }
     open override func endTracking(_ t: UITouch?, with event: UIEvent?) {
-        if interactionState == .discrete, isTouchInside, let x = t?.location(in: self).x { go(now + ((x > bounds.midX) != turned ? 1 : -1)) }
+        if interactionState == .discrete, isTouchInside, let p = t?.location(in: self) { go(now + ((along(p) > (stands ? bounds.midY : bounds.midX)) != turned ? 1 : -1)) }
         interactionState = .none
     }
     open override func cancelTracking(with event: UIEvent?) { interactionState = .none }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "page \(now + 1) of \(many)", .adjustable) }
-    open override var part: AskedPart? { AskedPart(.pageIndicator, []) }
+    open override var part: AskedPart? { AskedPart(.pageIndicator, [], frame: convert(bounds.insetBy(dx: 0, dy: -2.5), to: nil)) }
 }
 @MainActor @preconcurrency open class UIPageControlProgress: NSObject { open var currentProgress: Float = 0, isProgressVisible = true }

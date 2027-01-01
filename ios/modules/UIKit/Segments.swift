@@ -15,6 +15,8 @@ import CoreGraphics
         required init?(coder: NSCoder) { nil }
         override var part: AskedPart? { all.part(of: self) }
     }
+    /// The scopes of a search bar: on glass, with a darker plate under the one that is chosen.
+    var isScopes = false { didSet { changed() } }
     private var ones: [One] = [], chosen = UISegmentedControl.noSegment
     /// Where the plate is, in segments; it swells under a finger.
     private var plate = Chase(0, 16), lift = Looks.Lift()
@@ -105,7 +107,7 @@ import CoreGraphics
             var a = words[.normal] ?? [:]
             if on { a.merge(words[.selected] ?? [:]) { $1 } }
             if off { a.merge(words[.disabled] ?? [:]) { $1 } }
-            let font = a[.font] as? UIFont ?? .systemFont(ofSize: 13, weight: on ? .medium : .regular), ink = a[.foregroundColor] as? UIColor ?? (off ? .tertiaryLabel : .label), t = o.words.text
+            let font = a[.font] as? UIFont ?? .systemFont(ofSize: isScopes ? 15 : 13, weight: on && !isScopes ? .medium : .regular), ink = a[.foregroundColor] as? UIColor ?? (off ? .tertiaryLabel : .label), t = o.words.text
             o.words.font = font
             o.words.textColor = ink
             a[.font] = nil
@@ -167,7 +169,7 @@ import CoreGraphics
             let a = e[i] + (e[j] - e[i]) * k, b = e[i + 1] + (e[j + 1] - e[i + 1]) * k
             on = CGRect(x: flip ? bounds.width - b : a, y: 0, width: b - a, height: bounds.height)
         }
-        Looks.segments(into: list, in: bounds, on: on, ink: selectedSegmentTintColor.map { Looks.ink($0, t) }, t)
+        if isScopes { Looks.scopes(into: list, in: bounds, on: on, dark: t.userInterfaceStyle == .dark) } else { Looks.segments(into: list, in: bounds, on: on, ink: selectedSegmentTintColor.map { Looks.ink($0, t) }, t) }
         if !plate.rests { Frame.moves = true }
     }
 

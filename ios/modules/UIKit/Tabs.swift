@@ -109,7 +109,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
 
     // MARK: Where
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: 49 + (window == nil ? 0 : safeAreaInsets.bottom)) }
-    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 49) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 49 + (window?.safeAreaInsets.bottom ?? Phone.current.safeArea.bottom)) }
     /// The piece of glass
     private var plate = CGRect.zero
     open override func layoutSubviews() {

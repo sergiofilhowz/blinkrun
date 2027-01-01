@@ -52,7 +52,7 @@ extension UIPageViewControllerDelegate {
     private var now: UIViewController?, before: UIViewController?, after: UIViewController?, asked = (before: false, after: false)
     open var viewControllers: [UIViewController]? { now.map { [$0] } ?? [] }
     /// The one that a finger or the app brings, and what is to be said then.
-    private var coming: UIViewController?, done: ((Bool) -> Void)?
+    private var coming: UIViewController?, done: ((Bool) -> Void)?, byApp = false
 
     open override func loadView() {
         let v = UIView(frame: UIScreen.main.bounds)
@@ -79,6 +79,7 @@ extension UIPageViewControllerDelegate {
             forget()
             if was !== c { was.map(leaves) }
             if isViewLoaded { place(); if view.window != nil { c.appear() } }
+            if dots != nil { point() }
             if let completion { DispatchQueue.main.async { completion(true) } }
             return
         }
@@ -87,12 +88,22 @@ extension UIPageViewControllerDelegate {
         for one in [before, after] where one !== c { one.map(leaves) }
         place()
         begins(c)
-        done = completion
+        (done, byApp) = (completion, true)
         scroll.setContentOffset(offset(direction == .forward ? 1 : -1), animated: true)
     }
     /// Who was beside it is asked for again.
     private func forget() { for one in [before, after] where one !== now { one.map(leaves) }; (before, after, asked) = (nil, nil, (false, false)) }
-    private func leaves(_ c: UIViewController) { guard c.parent === self else { return }; c.willMove(toParent: nil); let gone = c.parts(false); c.viewIfLoaded?.removeFromSuperview(); c.removeFromParent(); gone(); c.didMove(toParent: nil) }
+    private func leaves(_ c: UIViewController) { guard c.parent === self else { return }; c.willMove(toParent: nil); let gone = c.parts(false); out(c); c.removeFromParent(); gone(); c.didMove(toParent: nil) }
+
+    /// Each page lies in a place of its own, and has to keep off the same edges of the screen as all of them.
+    private func seat(_ c: UIViewController) -> Panel {
+        if let p = c.view.superview as? Panel, p.superview === scroll { return p }
+        let p = Panel()
+        p.addSubview(c.view)
+        c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        return p
+    }
+    private func out(_ c: UIViewController) { guard let v = c.viewIfLoaded else { return }; if let p = v.superview as? Panel { p.removeFromSuperview() }; v.removeFromSuperview() }
 
     // MARK: Where
     private var step: CGFloat { (flat ? scroll.bounds.width : scroll.bounds.height) }
@@ -104,10 +115,10 @@ extension UIPageViewControllerDelegate {
         let n = count
         if n >= 0, dataSource?.presentationIndex(for: self) ?? -1 >= 0 {
             let d = dots ?? { let d = UIPageControl(); dots = d; d.addAction(UIAction { [weak self] _ in self?.turn() }, for: .valueChanged); view.addSubview(d); return d }()
-            d.numberOfPages = n
-            let high: CGFloat = 37 + view.safeAreaInsets.bottom
-            room.size.height -= high
-            d.frame = CGRect(x: 0, y: room.maxY, width: room.width, height: 37)
+            if d.numberOfPages != n { d.numberOfPages = n; point() }
+            let s = d.intrinsicContentSize
+            room.size.height -= s.height + view.safeAreaInsets.bottom
+            d.frame = CGRect(x: ((room.width - s.width) / 2 * 3).rounded() / 3, y: room.maxY, width: s.width, height: s.height)
         } else { dots?.removeFromSuperview(); dots = nil }
         let r = flat ? CGRect(x: -gap / 2, y: 0, width: room.width + gap, height: room.height) : CGRect(x: 0, y: -gap / 2, width: room.width, height: room.height + gap)
         guard scroll.frame != r || !scroll.isPlaced else { return }
@@ -115,10 +126,11 @@ extension UIPageViewControllerDelegate {
         scroll.isPlaced = true
         place()
     }
+    /// They are asked for once a finger wants to go there, and not before.
     private func ask() {
         guard let now, let source = dataSource else { return }
-        if !asked.before { asked.before = true; before = source.pageViewController(self, viewControllerBefore: now) }
         if !asked.after { asked.after = true; after = source.pageViewController(self, viewControllerAfter: now) }
+        if !asked.before { asked.before = true; before = source.pageViewController(self, viewControllerBefore: now) }
     }
     /// Lays the pages beside each other, the one that shows in the middle.
     private func place() {
@@ -128,9 +140,13 @@ extension UIPageViewControllerDelegate {
         for (k, c) in [(-1, before), (0, now), (1, after)] as [(CGFloat, UIViewController?)] {
             guard let c else { continue }
             if c.parent !== self { addChild(c); c.didMove(toParent: self) }
-            let o = offset(k)
-            c.view.frame = CGRect(origin: o, size: size).insetBy(dx: flat ? gap / 2 : 0, dy: flat ? 0 : gap / 2)
-            if c.view.superview !== scroll, k == 0 || c === coming { scroll.addSubview(c.view) }
+            let o = offset(k), there = c.viewIfLoaded?.superview?.superview === scroll
+            guard there || k == 0 || c === coming else { continue }
+            let p = seat(c)
+            p.frame = CGRect(origin: o, size: size).insetBy(dx: flat ? gap / 2 : 0, dy: flat ? 0 : gap / 2)
+            p.safe = view.safeAreaInsets
+            c.view.frame = p.bounds
+            if !there { scroll.addSubview(p) }
         }
         edges()
         if coming == nil { scroll.contentOffset = offset(0) }
@@ -144,7 +160,6 @@ extension UIPageViewControllerDelegate {
     // MARK: On its way
     private func begins(_ c: UIViewController) {
         coming = c
-        if c.view.superview !== scroll { scroll.addSubview(c.view) }
         place()
         c.appear(true, .infinity)
     }
@@ -162,7 +177,7 @@ extension UIPageViewControllerDelegate {
     private func ends() {
         guard let c = coming else { return }
         let far = ((flat ? scroll.contentOffset.x : scroll.contentOffset.y) - step) * (turned ? -1 : 1)
-        rest(at: abs(far) > step / 2 ? (far > 0 ? after : before) ?? c : now, told: done == nil)
+        rest(at: abs(far) > step / 2 ? (far > 0 ? after : before) ?? c : now, told: !byApp)
     }
     private func rest(at c: UIViewController?, told: Bool) {
         guard let was = now, let c, let came = coming else { return }
@@ -170,17 +185,22 @@ extension UIPageViewControllerDelegate {
         let turned = c !== was, left = turned ? was : came
         now = c
         let gone = left.parts(true)
-        left.viewIfLoaded?.removeFromSuperview()
+        out(left)
         gone()
+        var wants = false
         if turned {
             let forward = c === after
+            // Where it began there was nothing on the other side.
+            wants = (forward ? before : after) == nil
             leaves((forward ? before : after) ?? UIViewController())
             (before, after, asked) = forward ? (was, nil, (true, false)) : (nil, was, (false, true))
             c.came(true)
         }
-        ask()
+        if wants, told { ask() }
         place()
-        dots.map { $0.currentPage = dataSource?.presentationIndex(for: self) ?? 0 }
+        // It counts by itself, and only asks for a page that the app put there.
+        if turned { if byApp { point() } else { shownDot += before === was ? 1 : -1; dots?.currentPage = shownDot } }
+        byApp = false
         let then = done
         done = nil
         if told { delegate?.pageViewController(self, didFinishAnimating: true, previousViewControllers: [was], transitionCompleted: turned) }
@@ -188,14 +208,16 @@ extension UIPageViewControllerDelegate {
     }
     /// A dot is pressed.
     private func turn() {
-        guard let d = dots, coming == nil else { return }
-        ask()
+        guard let d = dots, coming == nil, let now else { return }
         let on = d.currentPage > shownDot
+        if on { (after, asked.after) = (dataSource?.pageViewController(self, viewControllerAfter: now), true) } else { (before, asked.before) = (dataSource?.pageViewController(self, viewControllerBefore: now), true) }
         guard let c = on ? after : before else { return }
+        delegate?.pageViewController(self, willTransitionTo: [c])
         setViewControllers([c], direction: on ? .forward : .reverse, animated: true)
+        byApp = false
     }
-    private var shownDot: Int { dataSource?.presentationIndex(for: self) ?? 0 }
-    open override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); ask(); viewIfLoaded.map { _ in place() } }
+    private var shownDot = 0
+    private func point() { shownDot = max(0, dataSource?.presentationIndex(for: self) ?? 0); dots?.currentPage = shownDot }
 }
 private final class Turner: UIScrollView {
     weak var pages: UIPageViewController?
