@@ -20,7 +20,11 @@ public struct Attachment<AttachableValue: Attachable>: CustomStringConvertible {
     public var description: String { "\"\(preferredName)\": \(String(describingForTest: value))" }
     public static func record(_ a: Self, sourceLocation l: SourceLocation = #_sourceLocation) {
         // What can't be sent is made into bytes where it is, which another place is told for if it goes wrong.
-        do { Running.attached(a.preferredName, try a.withUnsafeBytes { Data($0) }) } catch { Issue(kind: .valueAttachmentFailed(error), severity: .warning, comments: [], sourceLocation: AttachableValue.self is any Sendable.Type ? a.sourceLocation : l).record() }
+        do { Running.attached(a.preferredName, try a.withUnsafeBytes { Data($0) }) } catch {
+            var i = Issue(kind: .valueAttachmentFailed(error), severity: .warning, comments: [], sourceLocation: AttachableValue.self is any Sendable.Type ? a.sourceLocation : l)
+            i.attached = a.preferredName
+            i.record()
+        }
     }
     public static func record(_ v: AttachableValue, named n: String? = nil, sourceLocation l: SourceLocation = #_sourceLocation) { record(Self(v, named: n, sourceLocation: l), sourceLocation: l) }
 }
@@ -150,8 +154,8 @@ public final class _AttachableImageWrapper<Image: AttachableAsImage>: Attachable
     public func preferredName(for attachment: borrowing Attachment<_AttachableImageWrapper>, basedOn suggestedName: String) -> String { (suggestedName as NSString).appendingPathExtension(for: format(suggestedName).contentType) }
 }
 extension Attachment {
-    public init<T>(_ image: T, named n: String? = nil, as f: AttachableImageFormat? = nil, sourceLocation l: SourceLocation = #_sourceLocation) where AttachableValue == _AttachableImageWrapper<T> { self.init(_AttachableImageWrapper(image, f), named: n, sourceLocation: l) }
-    public static func record<T>(_ image: T, named n: String? = nil, as f: AttachableImageFormat? = nil, sourceLocation l: SourceLocation = #_sourceLocation) where AttachableValue == _AttachableImageWrapper<T> { record(Self(image, named: n, as: f, sourceLocation: l), sourceLocation: l) }
+    public init<T: AttachableAsImage>(_ image: T, named n: String? = nil, as f: AttachableImageFormat? = nil, sourceLocation l: SourceLocation = #_sourceLocation) where AttachableValue == _AttachableImageWrapper<T> { self.init(_AttachableImageWrapper(image, f), named: n, sourceLocation: l) }
+    public static func record<T: AttachableAsImage>(_ image: T, named n: String? = nil, as f: AttachableImageFormat? = nil, sourceLocation l: SourceLocation = #_sourceLocation) where AttachableValue == _AttachableImageWrapper<T> { record(Self(image, named: n, as: f, sourceLocation: l), sourceLocation: l) }
     public var imageFormat: AttachableImageFormat? { (value as? any HasFormat)?.imageFormat }
 }
 private protocol HasFormat { var imageFormat: AttachableImageFormat? { get } }

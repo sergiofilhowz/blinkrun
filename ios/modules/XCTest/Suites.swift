@@ -27,9 +27,10 @@ import Foundation
 }
 /// The classes with tests that there are.
 @MainActor enum Tests {
-    static var all: [XCTSuite] = [], byKind: [ObjectIdentifier: Int] = [:], module = ""
+    static var all: [XCTSuite] = [], byKind: [ObjectIdentifier: Int] = [:]
+    nonisolated(unsafe) static var module = ""
     /// There are other bundles, which may have classes that are called the same.
-    static var several = false
+    nonisolated(unsafe) static var several = false
     static func add(_ s: XCTSuite) { byKind[ObjectIdentifier(s.kind)] = all.count; all.append(s) }
     static func of(_ k: XCTestCase.Type) -> XCTSuite? { byKind[ObjectIdentifier(k)].map { all[$0] } }
     /// The name of a method without what Objective-C adds for one that throws or is waited for
@@ -127,6 +128,7 @@ final class Going: @unchecked Sendable {
     private var expected: [Expected] = [], skipped: XCTSkip?
     /// What it has put by: a file goes again with a test that was good, unless it is to stay
     var kept: [(file: URL, always: Bool)] = []
+    var warned: [String] = []
     nonisolated(unsafe) static var now: Going?, suites: [XCTestSuite] = []
     private static let lock = NSLock()
     @MainActor private init(_ c: XCTestCase) { (test, file) = (c, Tests.of(type(of: c))?.file ?? "<unknown>") }
@@ -148,7 +150,8 @@ final class Going: @unchecked Sendable {
         if me.skipped != nil { run.skip() }
         run.stop()
         center.tell { $0.testCaseDidFinish(c) }
-        if let it = me.skipped?.skippedTestContext { print("\(it.file):\(it.line): \(words) : Test skipped\(it.said)\(it.message.map { " - \($0)" } ?? "")") }
+        if let it = me.skipped?.skippedTestContext { print("\(it.file):\(it.line): \(words) : Test skipped\(it.said)\(it.message.map { it.said == ": \($0)" ? "" : " - \($0)" } ?? "")") }
+        if outer == nil { for one in me.warned { _TestReport.tell("wrong", one) } }
         let how = run.totalFailureCount > 0 ? "failed" : me.skipped != nil ? "skipped" : "passed"
         print("Test Case '\(words)' \(how) (\(String(format: "%.3f", run.totalDuration)) seconds).")
         for one in me.kept { if one.always || how == "failed" { _TestReport.tell("kept", one.file.path) } else { try? FileManager.default.removeItem(at: one.file) } }
@@ -158,7 +161,7 @@ final class Going: @unchecked Sendable {
         _TestReport.tell(how)
     }
     @MainActor private func attempt(_ f: () throws -> Void) -> Bool {
-        do { try f(); return true } catch let one as XCTSkip { skipped = skipped ?? one } catch is Unwrapped {} catch {
+        do { try f(); return true } catch let one as XCTSkip { skipped = skipped ?? one } catch is UnwrappingOptional {} catch where String(reflecting: type(of: error)) == "Testing.ExpectationFailedError" {} catch {
             test.place = { $0.0 == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: $0.0, lineNumber: Int($0.1)) }(Going.place(_thrownLine()))
             Going.fail("failed: caught error: \"\(error)\"", "<unknown>", 0, .thrownError, error: error)
             test.place = nil
@@ -236,7 +239,7 @@ final class Going: @unchecked Sendable {
         let told = issue
         XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: told) }
         let said = tell(issue, words)
-        if issue.isFailure, now === me { _TestReport.tell("wrong", said) }
+        if now === me { if issue.isFailure { _TestReport.tell("wrong", said) } else { me?.warned.append(said) } }
     }
 
     // MARK: What is to go wrong
@@ -283,7 +286,7 @@ extension _TestReport {
     /// Puts a file by for a test. Another one of that name gets a number.
     public static func keep(_ data: Data, _ name: String, of test: String) {
         guard let to = ProcessInfo.processInfo.environment["BLINKRUN_ATTACHMENTS"] else { return }
-        let folder = URL(fileURLWithPath: to).appendingPathComponent(MainActor.assumeIsolated { (Tests.several ? Tests.module + "." : "") + test }.replacingOccurrences(of: "/", with: "."))
+        let folder = URL(fileURLWithPath: to).appendingPathComponent(((Tests.several ? Tests.module + "." : "") + test).replacingOccurrences(of: "/", with: "."))
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = name.replacingOccurrences(of: "/", with: "-"), dot = name.firstIndex(of: ".") ?? name.endIndex
         var file = folder.appendingPathComponent(name), n = 1
@@ -304,6 +307,8 @@ public func _recordBeside(_ said: String, _ file: String?, _ line: Int, error: (
     if isFailure { return Going.fail(said, file ?? "<unknown>", UInt(line), error == nil ? .assertionFailure : .thrownError, error: error) }
     me.test.record(XCTIssue(type: .assertionFailure, compactDescription: said, sourceCodeContext: XCTSourceCodeContext(location: place), severity: .warning))
 }
+/// A test that Swift Testing's `Test.cancel` ends
+public func _skipBeside(_ why: String?, _ file: String, _ line: Int) -> any Error { XCTSkip(XCTSkippedTestContext(why, why.map { ": \($0)" } ?? "", file, UInt(line))) }
 /// What `#expect` and the others put by in one of these tests
 public func _keepBeside(_ data: Data, _ name: String) { let a = XCTAttachment(uniformTypeIdentifier: nil, name: name, payload: data); a.lifetime = .keepAlways; a.keep() }
 /// The bundle that the tests are in

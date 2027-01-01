@@ -35,7 +35,7 @@ public struct Test: Sendable, Identifiable, Hashable {
         let why = Skipped(why: comment, at: sourceLocation), on = Around.now
         withUnsafeCurrentTask { $0?.cancel() }
         if on.test == nil {
-            if _isBeside { throw XCTSkip(comment?.rawValue) }
+            if _isBeside { throw _skipBeside(comment?.rawValue, sourceLocation.filePath, sourceLocation.line) }
             Issue(kind: .apiMisused, comments: ["Attempted to cancel the current test or test case, but one is not associated with the current task.", comment].compactMap { $0 }, sourceLocation: sourceLocation).record()
         } else if on.test?.isParameterized == false { Running.on?.cancelled = why }
         throw why

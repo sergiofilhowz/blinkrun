@@ -9,7 +9,7 @@ final class Step: @unchecked Sendable {
     var test: Test?, written: _WrittenTest?, inside: [Step] = [], way = Way.run([])
     weak var outer: Step?
     /// What has happened in it, and in what is in it
-    var errors = 0, warnings = 0, knowns = 0, ran = 0, files = 0, cancelled: Skipped?, began = 0.0, told = false
+    var errors = 0, warnings = 0, knowns = 0, ran = 0, files = 0, cancelled: Skipped?, began = 0.0, told = false, warned: [String] = []
     init(_ i: String, _ t: Test?, _ o: Step?) { (id, test, outer) = (i, t, o) }
     var place: SourceLocation? { test.map(\.sourceLocation) ?? inside.compactMap(\.place).min() }
     var count: String {
@@ -33,7 +33,7 @@ private func now() -> Double { ProcessInfo.processInfo.systemUptime }
 enum Running {
     nonisolated(unsafe) static var wanted: [(id: String, suites: [_TestSuite], test: _WrittenTest)] = [], on: Step?
     /// Whether what is wrong with XCTest's functions in one of these tests is only told, as it is unless it is asked for
-    private static let mode = ProcessInfo.processInfo.environment["SWIFT_TESTING_XCTEST_INTEROP_MODE"] ?? "limited"
+    private static let mode = ProcessInfo.processInfo.environment["SWIFT_TESTING_XCTEST_INTEROP_MODE"] ?? "complete"
 
     @MainActor static func all() {
         guard !wanted.isEmpty else { return }
@@ -176,6 +176,7 @@ enum Running {
             } else {
                 say(s.knowns > 0 ? "━" : "✔", "\(what) \(t.shown)\(cases) passed \(took).")
             }
+            for one in s.warned { _TestReport.tell("wrong", one) }
             if !t.isSuite { end(s.errors > 0 ? "failed" : s.cancelled != nil ? "skipped" : "passed", s.cancelled?.why) }
         }
         try await f()
@@ -197,10 +198,14 @@ enum Running {
         }
         // A test of XCTest's hears of it as of one of its own.
         let why = issue.comments + [issue.known?.comment].compactMap { $0 }
-        var more = why.map { (0, $0.rawValue) }
+        var more = why.map { (0, $0.rawValue) }, whole = "\(issue.kind)"
         if case .expectationFailed(let e) = issue.kind { more += e.expression.lines() }
-        let place = issue.sourceLocation, whole = ([("\(issue.kind)")] + more.map { String(repeating: "  ", count: $0.0) + $0.1 }).joined(separator: "\n")
-        if around.test == nil, _isBeside { if issue.known == nil { _recordBeside(whole, place?.filePath, place?.line ?? 0, error: issue.error, isFailure: issue.isFailure) }; return }
+        let place = issue.sourceLocation
+        if around.test == nil, _isBeside {
+            if !more.isEmpty { whole += ": " + more.map(\.1).joined(separator: "\n") }
+            if issue.known == nil { _recordBeside(whole, place?.filePath, place?.line ?? 0, error: issue.error, isFailure: issue.isFailure) }
+            return
+        }
         let t = around.test, symbol = issue.known != nil ? "━" : issue.severity == .warning ? "⚠︎" : "✘"
         let with = t?.isParameterized == true ? " with \(counting(t!.names.count, "argument")) \(around.testCase?.words ?? "")" : ""
         say(symbol, "\(t?.isSuite == true ? "Suite" : "Test") \(t?.shown ?? "«unknown»") recorded \(issue.known != nil ? "a known issue" : issue.severity == .warning ? "a warning" : "an issue")\(with)\(place.map { " at \($0)" } ?? ""): \(issue.kind)")
@@ -210,19 +215,38 @@ enum Running {
             if issue.known != nil { s.knowns += 1 } else if issue.severity == .warning { s.warnings += 1 } else { s.errors += 1 }
             step = s.outer
         }
-        guard issue.isFailure else { return }
+        guard issue.known == nil else { return }
+        // In the report only the parts themselves are told, before the comments, and warnings after what failed.
+        let words = why.map(\.rawValue).joined(separator: "\n")
+        var between = ": "
+        switch issue.kind {
+        case .expectationFailed(let e):
+            if let why = e.mismatch { whole = "Expectation failed: \(why): \(e.expression.source)" }
+            whole = ([whole] + e.expression.parts.filter { $0.words != $0.source }.map(\.words)).joined(separator: "\n")
+        case .confirmationMiscounted: (whole, between) = ("Issue recorded: \(whole)", "\n")
+        case .valueAttachmentFailed(let e): whole = "An error occurred while encoding the attachment '\(issue.attached ?? "")': \(String(reflecting: e))"
+        default: break
+        }
+        if !words.isEmpty { whole += between + words }
         let said = "\(place.map { "\($0.filePath):\($0.line): " } ?? "")\(whole)"
-        if let on, on.test?.isSuite == false { _TestReport.tell("wrong", said) } else { _TestReport.tell("aside", "\(on?.id ?? "Testing") \(said)") }
+        if let on, on.test?.isSuite == false { if issue.isFailure { _TestReport.tell("wrong", said) } else { on.warned.append(said) } } else if issue.isFailure { _TestReport.tell("aside", "\(on?.id ?? "Testing") \(said)") }
     }
     /// What one of XCTest's functions finds wrong in one of these tests
     private static func heardBeside(_ said: String, _ file: String, _ line: Int) -> Bool {
         guard Around.now.test != nil || on != nil, mode != "none" else { return false }
         let at = file.hasPrefix("/") && line > 0 ? SourceLocation(fileID: "\(Around.now.test?.sourceLocation.moduleName ?? "Tests")/\(URL(fileURLWithPath: file).lastPathComponent)", filePath: file, line: line, column: 1) : nil
-        let hint = "Replace XCTest API such as 'XCTAssert' with a Swift Testing equivalent such as '#expect'."
+        let hint = instead(of: said)
         Issue(kind: .unconditional, severity: mode == "limited" ? .warning : .error, comments: [Comment(rawValue: said)], sourceLocation: at).record()
         if mode == "strict" { fatalError("\(hint) This is a fatal error because strict interop mode is active (SWIFT_TESTING_XCTEST_INTEROP_MODE=strict)") }
-        Issue(kind: .apiMisused, severity: .warning, comments: [Comment(rawValue: hint)], sourceLocation: at).record()
+        Issue(kind: .unconditional, severity: .warning, comments: [Comment(rawValue: hint)], sourceLocation: at).record()
         return true
+    }
+    /// What to write in place of one of XCTest's assertions, which is told by what it says
+    private static func instead(of said: String) -> String {
+        let ways = [("XCTAssertEqual", "(x, y)", "#expect(x == y)"), ("XCTAssertNotEqual", "(x, y)", "#expect(x != y)"), ("XCTAssertIdentical", "(x, y)", "#expect(x === y)"), ("XCTAssertNotIdentical", "(x, y)", "#expect(x !== y)"), ("XCTAssertLessThanOrEqual", "(x, y)", "#expect(x <= y)"), ("XCTAssertLessThan", "(x, y)", "#expect(x < y)"), ("XCTAssertGreaterThanOrEqual", "(x, y)", "#expect(x >= y)"), ("XCTAssertGreaterThan", "(x, y)", "#expect(x > y)"), ("XCTAssertTrue", "(x)", "#expect(x)"), ("XCTAssertFalse", "(x)", "#expect(!x)"), ("XCTAssertNil", "(x)", "#expect(x == nil)"), ("XCTAssertNotNil", "(x)", "#expect(x != nil)"), ("XCTAssertThrowsError", "(try f())", "#expect(throws: (any Error).self) { try f() }"), ("XCTAssertNoThrow", "(try f())", "#expect(throws: Never.self) { try f() }")]
+        if said.hasPrefix("XCTUnwrap ") { return "Replace 'try XCTUnwrap(x)' with 'try #require(x)'." }
+        for (name, given, other) in ways where said.hasPrefix(name + " ") { return "Replace '\(name)\(given)' with '\(other)'." }
+        return "Replace 'XCTFail(...)' with 'Issue.record(...)'."
     }
     /// A suite whose trait didn't let its tests run: nobody would hear of them otherwise.
     private static func left(_ s: Step) {

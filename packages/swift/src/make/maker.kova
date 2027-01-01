@@ -138,8 +138,12 @@ pub struct Maker {
     // In an `await`; the functions that go to the main thread and leave it, and where it is kept
     // which stack runs and which one has that thread
     awaiting: bool,
-    // The comparison of an expectation, which is to say what it compared; or 0
+    // The frame, + 1, in which an `await` stands around what is made, or 0
+    awaited: usize,
+    // The condition of an expectation, which is to say what came of its parts; or 0
     expecting: u32,
+    // Parts of such conditions, and where what came of them is kept
+    noting: List<Watch>,
     // What is wrong with a declaration's body, by the declaration
     wrong: Map<u32, String>,
     entering: u32,
@@ -301,7 +305,9 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         question_at: Map<Question, u32>.new(),
         frames: List<Frame>.new(),
         awaiting: false,
+        awaited: 0,
         expecting: 0,
+        noting: List<Watch>.new(),
         wrong: Map<u32, String>.new(),
         entering: 0,
         leaving: 0,

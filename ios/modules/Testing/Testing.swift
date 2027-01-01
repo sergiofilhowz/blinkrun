@@ -146,6 +146,8 @@ public struct Issue: Sendable, CustomStringConvertible, CustomDebugStringConvert
     public var kind: Kind, severity = Severity.error, comments: [Comment], sourceLocation: SourceLocation?
     /// Why it was known, where it was
     var known: Known.Why?
+    /// The attachment that it is about
+    var attached: String?
     public var isFailure: Bool { known == nil && severity >= .error }
     public var error: (any Error)? { if case .errorCaught(let e) = kind { e } else { nil } }
     private var said: String { comments.isEmpty ? "" : ": " + comments.map(\.rawValue).joined(separator: "\n") }
@@ -173,15 +175,22 @@ func seconds(_ d: Double) -> String { String(format: "%.3f seconds", d > 0 && d 
 
 // MARK: #expect and #require
 
-/// What the compiler tells of a condition that doesn't hold, before the expectation does: the values of its parts.
-nonisolated(unsafe) private var told: [Expression] = []
-public func _sides<A, B>(_ a: A, _ b: B, _ left: String, _ op: String, _ right: String) { told = [Expression(source: left, value: Shown(a)), Expression(source: right, value: Shown(b))] }
+/// What the compiler tells of a condition that doesn't hold, before the expectation does: how it is written, with what is negated around it first, and the values of its parts.
+nonisolated(unsafe) private var told: (sources: [String], parts: [Expression]) = ([], [])
+public func _expectedTold(_ sources: String) { told = (sources.components(separatedBy: "\u{1}"), []) }
+public func _expectedPart<T>(_ source: String, _ v: T) { told.parts.append(Expression(source: source, value: v is _OptionalNilComparisonType ? Shown(nil as Any? as Any) : Shown(v))) }
+public func _expectedType<T>(_ source: String, _ v: T) { told.parts.append(Expression(source: source, value: Shown(type(of: v as Any)))) }
+public func _expectedGap(_ source: String) { told.parts.append(Expression(source: source, value: nil)) }
 
 @discardableResult func failed(_ source: String, _ value: Any?, mismatch: String? = nil, _ notes: String, _ comment: Comment?, _ l: SourceLocation, required: Bool = false) -> ExpectationFailedError {
-    let e = Expectation(isPassing: false, isRequired: required, sourceLocation: l, expression: Expression(source: source, value: value.map { Shown($0) }, parts: told), mismatch: mismatch)
-    told = []
-    Issue(kind: .expectationFailed(e), comments: _notes(notes) + [comment].compactMap { $0 }, sourceLocation: l).record()
-    return ExpectationFailedError(expectation: e)
+    // What was told, or what is written, and then the parts that nobody looked at
+    let written = source.components(separatedBy: "\u{1}"), sources = told.sources.isEmpty ? [written[0]] : told.sources
+    var e = Expression(source: sources.last!, value: value.map { Shown(sources.count % 2 == 0 ? true : $0) }, parts: told.sources.isEmpty ? written.dropFirst().map { Expression(source: $0, value: nil) } : told.parts)
+    for (i, s) in sources.dropLast().enumerated().reversed() { e = Expression(source: s, value: Shown(i % 2 == 1), parts: [e]) }
+    told = ([], [])
+    let x = Expectation(isPassing: false, isRequired: required, sourceLocation: l, expression: e, mismatch: mismatch)
+    Issue(kind: .expectationFailed(x), comments: _notes(notes) + [comment].compactMap { $0 }, sourceLocation: l).record()
+    return ExpectationFailedError(expectation: x)
 }
 /// The comments that were written before something
 func _notes(_ s: String) -> [Comment] { s.isEmpty ? [] : s.components(separatedBy: "\u{1}").map { Comment(rawValue: $0) } }

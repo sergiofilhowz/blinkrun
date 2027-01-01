@@ -188,6 +188,10 @@ extension URL {
     public func appendingPathExtension(for type: UTType) -> URL { type.preferredFilenameExtension.map { appendingPathExtension($0) } ?? self }
     public func appendingPathComponent(_ name: String, conformingTo type: UTType) -> URL { appendingPathComponent(name).appendingPathExtension(for: type) }
 }
+extension NSString {
+    public func appendingPathExtension(for type: UTType) -> String { (type.preferredFilenameExtension.flatMap { appendingPathExtension($0) }) ?? self as String }
+    public func appendingPathComponent(_ name: String, conformingTo type: UTType) -> String { (appendingPathComponent(name) as NSString).appendingPathExtension(for: type) }
+}
 /// To be called once by whoever starts an app: the item providers learn the types.
 public func startTypes() { _ = UTType.hooked }
 

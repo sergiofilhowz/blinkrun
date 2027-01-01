@@ -494,11 +494,10 @@ fn (o: Order).hear(b: App, r: mut run::Runner, round: mut Round, at: usize, io: 
                 } else if parts.before == "skipped" {
                     verdict = Verdict.Skipped
                 }
+                // One that passed has its warnings there.
                 var said = ""
-                if verdict != Verdict.Passed {
-                    for one in round.running[at].wrong {
-                        said->append("${one}\n")
-                    }
+                for one in round.running[at].wrong {
+                    said->append("${one}\n")
                 }
                 let case: lang::TestCase = round.cases[on].clone()
                 let result = TestResult{
