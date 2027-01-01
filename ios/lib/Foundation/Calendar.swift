@@ -640,9 +640,18 @@ public struct DateComponents: Hashable, Codable, CustomStringConvertible, Custom
     /// The calendar is always in the time zone that is said.
     public var calendar: Calendar? { didSet { if let timeZone { calendar?.timeZone = timeZone } } }
     public var timeZone: TimeZone? { didSet { if let timeZone { calendar?.timeZone = timeZone } } }
-    public var era: Int?, year: Int?, month: Int?, day: Int?, hour: Int?, minute: Int?, second: Int?, nanosecond: Int?
-    public var weekday: Int?, weekdayOrdinal: Int?, quarter: Int?, weekOfMonth: Int?, weekOfYear: Int?, yearForWeekOfYear: Int?, dayOfYear: Int?
+    // `Int.max`, which is `NSDateComponentUndefined`, says nothing.
+    public var era: Int? { didSet { if era == .max { era = nil } } }; public var year: Int? { didSet { if year == .max { year = nil } } }; public var month: Int? { didSet { if month == .max { month = nil } } }; public var day: Int? { didSet { if day == .max { day = nil } } }
+    public var hour: Int? { didSet { if hour == .max { hour = nil } } }; public var minute: Int? { didSet { if minute == .max { minute = nil } } }; public var second: Int? { didSet { if second == .max { second = nil } } }; public var nanosecond: Int? { didSet { if nanosecond == .max { nanosecond = nil } } }
+    public var weekday: Int? { didSet { if weekday == .max { weekday = nil } } }; public var weekdayOrdinal: Int? { didSet { if weekdayOrdinal == .max { weekdayOrdinal = nil } } }; public var quarter: Int? { didSet { if quarter == .max { quarter = nil } } }; public var weekOfMonth: Int? { didSet { if weekOfMonth == .max { weekOfMonth = nil } } }
+    public var weekOfYear: Int? { didSet { if weekOfYear == .max { weekOfYear = nil } } }; public var yearForWeekOfYear: Int? { didSet { if yearForWeekOfYear == .max { yearForWeekOfYear = nil } } }; public var dayOfYear: Int? { didSet { if dayOfYear == .max { dayOfYear = nil } } }
     public var isLeapMonth: Bool?, isRepeatedDay: Bool?
+    private var numbers: [Int?] { [era, year, month, day, hour, minute, second, nanosecond, weekday, weekdayOrdinal, quarter, weekOfMonth, weekOfYear, yearForWeekOfYear, dayOfYear] }
+    /// No leap month is as nothing said of one, but for its hash, as with Apple.
+    public static func == (a: Self, b: Self) -> Bool {
+        a.numbers == b.numbers && (a.isLeapMonth ?? false) == (b.isLeapMonth ?? false) && (a.isRepeatedDay ?? false) == (b.isRepeatedDay ?? false) && a.calendar == b.calendar && a.timeZone == b.timeZone
+    }
+    public func hash(into h: inout Hasher) { h.combine(numbers); h.combine(isLeapMonth); h.combine(isRepeatedDay); h.combine(calendar); h.combine(timeZone) }
 
     public init(calendar: Calendar? = nil, timeZone: TimeZone? = nil, era: Int? = nil, year: Int? = nil, month: Int? = nil, day: Int? = nil, hour: Int? = nil, minute: Int? = nil, second: Int? = nil, nanosecond: Int? = nil,
                 weekday: Int? = nil, weekdayOrdinal: Int? = nil, quarter: Int? = nil, weekOfMonth: Int? = nil, weekOfYear: Int? = nil, yearForWeekOfYear: Int? = nil) {

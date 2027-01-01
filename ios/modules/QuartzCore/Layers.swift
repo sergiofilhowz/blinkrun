@@ -136,7 +136,7 @@ extension CALayerDelegate {
 @MainActor @preconcurrency open class CALayer: NSObject, @unchecked Sendable {
     /// Left out of the picture for a while, whatever the app says of it.
     @_spi(Modules) public var away = false { didSet { if away != oldValue { superlayer?.setNeedsDisplay() } } }
-    public required override init() { super.init() }
+    public override init() { super.init() }
     public init(layer: Any) {
         super.init()
         guard let from = layer as? CALayer else { return }
@@ -161,12 +161,17 @@ extension CALayerDelegate {
     open var sublayerTransform = CATransform3DIdentity { didSet { if sublayerTransform != oldValue { turned("sublayerTransform", oldValue) } } }
     open func affineTransform() -> CGAffineTransform { transform.flat }
     open func setAffineTransform(_ t: CGAffineTransform) { transform = CATransform3D(t) }
+    /// Whether an odd number of the layers from this one up have their y go up.
+    open func contentsAreFlipped() -> Bool { sequence(first: self) { $0.superlayer }.reduce(false) { $0 != $1.isGeometryFlipped } }
     /// From this layer's own space to its superlayer's.
     public var toSuper: CGAffineTransform {
         CGAffineTransform(translationX: -bounds.minX - anchorPoint.x * bounds.width, y: -bounds.minY - anchorPoint.y * bounds.height).concatenating(transform.flat).concatenating(CGAffineTransform(translationX: position.x, y: position.y))
     }
     open var frame: CGRect {
-        get { bounds.applying(toSuper) }
+        get {
+            guard transform.flat.isIdentity else { return bounds.applying(toSuper) }
+            return CGRect(x: position.x - anchorPoint.x * bounds.width, y: position.y - anchorPoint.y * bounds.height, width: bounds.width, height: bounds.height)
+        }
         set {
             let old = frame
             if transform.flat.isIdentity { bounds.size = newValue.size } else { bounds.size = CGRect(origin: .zero, size: newValue.size).applying(CGAffineTransform(a: transform.m11, b: transform.m12, c: transform.m21, d: transform.m22, tx: 0, ty: 0).inverted()).size }

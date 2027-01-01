@@ -162,6 +162,85 @@ fn (w: mut Program)->is_objc(decl: u32) bool {
     return w->is_asked_by_objc(decl)
 }
 
+// `x.count` where `x` is an `AnyObject`: what any class that a file sees has under that name, if
+// Objective-C sees it. Of several that are alike it is one.
+fn (w: mut Program)->look_in_classes(name: u32, by_type: bool, file: u32) {
+    let first: usize = w.s.choices.len()
+    for one in w->in_classes(name, by_type) {
+        if !w.visible(one, file) || !w.files[usize(file)].sees.contains(w.module_of(one)) {
+            continue
+        }
+        var there = false
+        for i in first..<w.s.choices.len() {
+            there = there || w->is_alike(w.s.choices[i].decl, one)
+        }
+        if !there {
+            var of: u32 = w->own_type(w.subject(w.holder(one)))
+            if by_type {
+                of = w.types->make(Kd.Meta, of, [])
+            }
+            w.s.choices->push(Choice{ decl: one, base: of, how: HOW_LOOKED })
+        }
+    }
+}
+
+fn (w: mut Program)->is_alike(a: u32, b: u32) bool {
+    let type: u32 = w->type_of(a)
+    return w.decl(a).kind == w.decl(b).kind && w->type_of(b) == type && w.same_labels(a, b)
+}
+
+// Members of any class for who only knows that it has an object
+fn (w: mut Program)->in_classes(name: u32, by_type: bool) List<u32> {
+    if w.object_classes.len() == 0 {
+        let root: u32 = w->type_by_name("NSObject", Dk.Class)
+        for i in 1..<w.decls.len() {
+            let d: Decl = w.decl(u32(i))
+            if d.kind != Dk.Class {
+                continue
+            }
+            let type: u32 = w->own_type(u32(i))
+            let library: bool = w.modules[usize(w.module_of(u32(i)))].library
+            if w.types.at(type).count != 0 {
+                continue
+            }
+            if !library || (root != 0 && w->as_type(type, root, NO_GENERICS) != 0) {
+                w.object_classes->push(u32(i))
+            }
+        }
+    }
+    var out = List<u32>.new()
+    for k in 0..<w.object_classes.len() {
+        for one in w->members_of(w.object_classes[k], name) {
+            let d: Decl = w.decl(one)
+            let value: bool = d.kind == Dk.Var || d.kind == Dk.Function
+            let fits: bool = value && (d.flags & D_OVERRIDE) == 0
+            if !fits || by_type != ((d.flags & D_STATIC) != 0) {
+                continue
+            }
+            if w.subject(w.holder(one)) == w.object_classes[k] && w->is_objc(one) {
+                out->push(one)
+            }
+        }
+    }
+    return out
+}
+
+// The members of other classes that `x.name` may come to as well as this one, which is the first:
+// those that are like it, or those of its name that aren't.
+pub fn (w: mut Program)->namesakes(decl: u32, alike: bool) List<u32> {
+    var out = List<u32>.new()
+    if alike {
+        out->push(decl)
+    }
+    let d: Decl = w.decl(decl)
+    for one in w->in_classes(d.name, (d.flags & D_STATIC) != 0) {
+        if one != decl && w->is_alike(decl, one) == alike && w.same_labels(decl, one) {
+            out->push(one)
+        }
+    }
+    return out
+}
+
 fn (w: Program).has_objc_mark(mods: u32) bool {
     for word in [
         W_OBJC,

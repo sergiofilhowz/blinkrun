@@ -407,7 +407,7 @@ void os_unfair_lock_lock(os_unfair_lock_t l) {
     while (!os_unfair_lock_trylock(l)) {
         struct at_lock me;
         me.lock = l;
-        wait_begin(&me.w, AT_LOCKS);
+        wait_shared(&me.w, AT_LOCKS);
         wait_end(&me.w, AT_LOCKS, 0);
     }
 }
@@ -448,7 +448,7 @@ static int wait_at(void *at, uint64_t value, size_t size, int how, unsigned long
     if ((size == 4 ? *(uint32_t *)at == (uint32_t)value : *(uint64_t *)at == value)) {
         struct at_address me;
         me.at = at;
-        wait_begin(&me.w, &at_addresses);
+        wait_shared(&me.w, &at_addresses);
         if (!wait_end(&me.w, &at_addresses, until)) {
             errno = ETIMEDOUT;
             return -1;

@@ -1,0 +1,7 @@
+1 true 1 1 1 true
+2 a! 7 b
+q
+1 [2] false Ch<String>
+nil Optional(3) Optional("a") nil
+nil Optional(3)
+exit 0

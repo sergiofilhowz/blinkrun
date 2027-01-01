@@ -30,7 +30,7 @@ open class CIFilter: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
     private(set) var built = ""
     private var held: [String: Any] = [:], line: [Substring] = []
     private lazy var takes: [Taken] = line.count > 2 ? line[2].split(separator: ";").map(Taken.init) : []
-    public required override init() { super.init(); name = String(describing: type(of: self)) }
+    public override init() { super.init(); name = String(describing: type(of: self)) }
     required convenience init(built n: String) {
         self.init()
         (built, name) = (n, "CI" + n)
