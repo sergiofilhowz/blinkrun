@@ -1,0 +1,35 @@
+import std::testing
+import text::utf16
+
+fn cut(word: String, language: String) String {
+    let units: List<u16> = utf16::from_text(word)
+    var out = ""
+    var from: usize = 0
+    for at in cuts(units, language) {
+        out->append(utf16::to_text(units[from..<at]))
+        out->append("-")
+        from = at
+    }
+    out->append(utf16::to_text(units[from..]))
+    return out
+}
+
+// Where iOS 27.2 cut these in lines of several widths.
+test "English words, as an iPhone cuts them" {
+    testing::expect(cut("Accessibility", "en") == "Ac-ces-si-bil-i-ty")
+    testing::expect(cut("sibility", "en_US") == "sibil-i-ty")
+    testing::expect(cut("Internationalization", "en") == "In-ter-na-tion-al-iza-tion")
+    testing::expect(cut("example.com", "en") == "ex-am-ple.-com")
+    testing::expect(cut("ABCDEFGHIJKLMNOP", "en") == "ABCDE-FGHIJKLMNOP")
+    testing::expect(cut("Überraschung", "en") == "Über-raschung")
+    testing::expect(cut("table", "en") == "ta-ble")
+    testing::expect(cut("https://", "en") == "https://")
+    testing::expect(cut("a", "en") == "a")
+    testing::expect(cut("1234", "en") == "1234")
+}
+
+test "other languages" {
+    testing::expect(cut("Geschwindigkeit", "de-DE") == "Ge-schwin-dig-keit")
+    testing::expect(cut("configuração", "pt_BR") == "con-fi-gu-ra-ção")
+    testing::expect(cut("configuration", "ja") == "configuration")
+}

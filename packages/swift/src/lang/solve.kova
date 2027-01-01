@@ -277,6 +277,9 @@ pub struct Solver {
     steps: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
+    // `.blue.opacity(0.5)` has been tried as a chain that stays in one type (1), and as one that
+    // ends in another (2).
+    chain: u8,
     // Whether it has a number written with digits
     numbers: bool,
     // Whether a closure after a call went to the last that takes one, not to the first
@@ -323,6 +326,7 @@ pub fn Solver.new(base: u32) Solver {
         wrong_kind: false,
         steps: 0,
         loose: false,
+        chain: 0,
         numbers: false,
         backward: false,
         goes: false,
@@ -341,6 +345,9 @@ pub fn Solver.new(base: u32) Solver {
 }
 
 // ---- how much a way asks for: the first of these counts most ----
+
+// One that is `unavailable`: only what it is there for when there is nothing else
+const SC_BARRED: u32 = 58
 
 // One that waits where nothing may, or one that doesn't where another of its name does
 const SC_WAITS: u32 = 54

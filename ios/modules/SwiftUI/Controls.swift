@@ -56,10 +56,10 @@ extension Label where Title == Text, Icon == Image {
 }
 public struct LabelStyleConfiguration { public typealias Title = Given; public typealias Icon = Given; public let title: Title, icon: Icon }
 @MainActor @preconcurrency public protocol LabelStyle { associatedtype Body: View; typealias Configuration = LabelStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
-public struct DefaultLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack { c.icon; c.title } } }
+public struct DefaultLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack(alignment: VerticalAlignment(FirstMiddle.self)) { c.icon; c.title } } }
 public struct IconOnlyLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.icon } }
 public struct TitleOnlyLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.title } }
-public struct TitleAndIconLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack { c.icon; c.title } } }
+public struct TitleAndIconLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack(alignment: VerticalAlignment(FirstMiddle.self)) { c.icon; c.title } } }
 extension LabelStyle where Self == DefaultLabelStyle { public nonisolated static var automatic: Self { Self() } }
 extension LabelStyle where Self == IconOnlyLabelStyle { public nonisolated static var iconOnly: Self { Self() } }
 extension LabelStyle where Self == TitleOnlyLabelStyle { public nonisolated static var titleOnly: Self { Self() } }
@@ -242,7 +242,7 @@ extension DisclosureGroup where Label == Text {
 }
 public struct ControlGroup<Content: View>: Basic { let content: Content; public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() } }
 
-public struct Section<Parent, Content, Footer> { let header: Parent, content: Content, footer: Footer }
+public struct Section<Parent, Content, Footer> { let header: Parent, content: Content, footer: Footer; var open: Binding<Bool>? = nil }
 extension Section: View where Parent: View, Content: View, Footer: View { public typealias Body = Never; public var body: Never { unready("the body of a section") }; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer) { self.init(header: header(), content: content(), footer: footer()) } }
 extension Section where Parent == EmptyView, Footer == EmptyView, Content: View { public nonisolated init(@ViewBuilder content: () -> Content) { self.init(header: EmptyView(), content: content(), footer: EmptyView()) } }
 extension Section where Footer == EmptyView, Parent: View, Content: View { public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) { self.init(header: header(), content: content(), footer: EmptyView()) } }

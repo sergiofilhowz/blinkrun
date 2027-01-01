@@ -55,7 +55,11 @@ final class Peer: @unchecked Sendable {
     }
     func send(_ text: String) { send(Array(text.utf8)) }
     func answer(_ status: String, _ headers: String = "", _ body: String = "") { send("HTTP/1.1 \(status)\r\n\(headers)Content-Length: \(body.utf8.count)\r\n\r\n\(body)") }
-    func end() { shutdown(file, SHUT_RDWR) }
+    /// Who ends it later than it was over doesn't end another one, which has its number by then.
+    private let lock = NSLock()
+    private var isOver = false
+    func end() { lock.withLock { if !isOver { shutdown(file, SHUT_RDWR) } } }
+    func over() { lock.withLock { isOver = true; close(file) } }
 }
 /// Listens on a port of its own; each connection has a thread.
 final class Server: @unchecked Sendable {
@@ -82,7 +86,7 @@ final class Server: @unchecked Sendable {
                 if one < 0 { return }
                 connections += 1
                 let k = connections
-                Thread.detachNewThread { let p = Peer(one); serve(p, k); close(one) }
+                Thread.detachNewThread { let p = Peer(one); serve(p, k); p.over() }
             }
         }
     }

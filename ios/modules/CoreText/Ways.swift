@@ -12,13 +12,14 @@ public struct Ways: Sendable {
     public private(set) var turned: [Int: UInt16] = [:]
 
     /// Nothing for a text that only goes to the right, as most do. `way` is 1 or 2 where the app says that it starts at the left or the right.
-    public init?(_ units: [UInt16], way: UInt32 = 0) {
-        guard way == 2 || units.contains(where: Self.turns) else { return nil }
+    /// `ways` says it for the paragraph that starts at a unit.
+    public init?(_ units: [UInt16], way: UInt32 = 0, ways: ((Int) -> UInt32)? = nil, turned some: Bool = false) {
+        guard way == 2 || some || units.contains(where: Self.turns) else { return nil }
         var from = 0
         while from < units.count {
             let end = units[from...].firstIndex { $0 == 10 || $0 == 13 || $0 == 0x2029 } ?? units.count
             // What ends a paragraph has the paragraph's own level.
-            let all = DisplayList.levels(Array(units[from..<end]) + [0x2029], way)
+            let all = DisplayList.levels(Array(units[from..<end]) + [0x2029], ways?(from) ?? way)
             for (i, one) in all.dropLast().enumerated() { levels.append(UInt8(one & 0xFF)); if one > 0xFF { turned[from + i] = UInt16(truncatingIfNeeded: one >> 8) } }
             let own = UInt8((all.last ?? 0) & 0xFF)
             if end < units.count { levels.append(own) }

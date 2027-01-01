@@ -70,7 +70,7 @@ extension UIWindow {
         let named: [UIKeyboardHIDUsage: String] = [.keyboardUpArrow: UIKeyCommand.inputUpArrow, .keyboardDownArrow: UIKeyCommand.inputDownArrow, .keyboardLeftArrow: UIKeyCommand.inputLeftArrow, .keyboardRightArrow: UIKeyCommand.inputRightArrow, .keyboardEscape: UIKeyCommand.inputEscape, .keyboardDeleteOrBackspace: "\u{8}", .keyboardReturnOrEnter: "\r", .keyboardTab: "\t"]
         let input = named[k.keyCode] ?? k.charactersIgnoringModifiers.lowercased(), held = k.modifierFlags.subtracting([.alphaShift, .numericPad])
         for one in sequence(first: to, next: \.next) {
-            for c in one.keyCommands ?? [] where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
+            for c in (one.keyCommands ?? []) + ((one as? UIViewController)?.ownCommands ?? []) where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
                 // A field keeps its arrows and letters, unless the command asks to come first.
                 if first is any UITextInput, held.subtracting(.shift).isEmpty, !c.wantsPriorityOverSystemBehavior, input != UIKeyCommand.inputEscape { continue }
                 guard let action = c.action, let on = one.target(forAction: action, withSender: c) else { continue }

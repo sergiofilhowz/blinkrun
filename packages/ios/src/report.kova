@@ -92,7 +92,7 @@ pub fn (t: TestResult).message() String {
 // Whether a line is what a program said last, or of something that it expected, whatever it wrote
 // before.
 fn ends_it(line: String) bool {
-    if line.starts_with("not ready: ") {
+    if line.starts_with("not ready: ") || line.starts_with("blinkrun: not ready yet: ") {
         return true
     }
     for word in [": not ready: ", "Fatal error", ": Assertion failed", ": Precondition failed"] {
