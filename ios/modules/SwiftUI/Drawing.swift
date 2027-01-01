@@ -858,7 +858,9 @@ extension ListFilter {
         guard size.width > 0, size.height > 0 else { return nil }
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.append(own)
-        return list.image(width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), opaque: isOpaque, wide: colorMode == .nonLinear ? CGColorSpace.extendedSRGB : colorMode == .linear ? CGColorSpace.linearSRGB : CGColorSpace.extendedLinearSRGB)
+        // Colours that a screen of sRGB has lie in bytes; there is room for others only where there are some.
+        let wide = list.isBeyond || colorMode == .extendedLinear
+        return list.image(width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), opaque: isOpaque, wide: wide, colorMode == .nonLinear ? wide ? CGColorSpace.extendedSRGB : CGColorSpace.sRGB : wide ? CGColorSpace.extendedLinearSRGB : CGColorSpace.linearSRGB)
     }
     public var uiImage: UIImage? { cgImage.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
     public func render(rasterizationScale: CGFloat = 1, renderer: (CGSize, (CGContext) -> Void) -> Void) {

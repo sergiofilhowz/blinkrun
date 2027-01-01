@@ -695,7 +695,12 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     private func file(_ kind: String, _ looks: [CFString: Any] = [:]) -> Data? {
         let d = NSMutableData()
         var (c, way): (CGImage?, Int) = (nil, 1)
-        if case .pixels(let i) = own, tint == nil, edges == nil { (c, way) = (i, exif) } else { c = anywhere { pixels() } }
+        if case .pixels(let i) = own, tint == nil, edges == nil { (c, way) = (i, exif) } else if case .marks(let m) = own, tint == nil, edges == nil, let i = m.makeImage(), i.bitsPerComponent == 16 { (c, way) = (i, exif) } else { c = anywhere { pixels() } }
+        // What has room for more colours than sRGB goes into a PNG in those of Display P3.
+        if kind == "public.png", let i = c, i.colorSpace?.name == CGColorSpace.extendedSRGB, let p3 = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 16, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: (i.alphaInfo == .noneSkipLast ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue) {
+            p3.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+            c = p3.makeImage()
+        }
         guard let c, let to = CGImageDestinationCreateWithData(d, kind as CFString, 1, nil) else { return nil }
         let inch: [CFString: Any] = [kCGImagePropertyTIFFXResolution: 72 * scale, kCGImagePropertyTIFFYResolution: 72 * scale, kCGImagePropertyTIFFResolutionUnit: 2, kCGImagePropertyTIFFOrientation: way]
         CGImageDestinationAddImage(to, c, looks.merging([kCGImagePropertyOrientation: way, kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale, kCGImagePropertyTIFFDictionary: inch]) { $1 } as CFDictionary)
