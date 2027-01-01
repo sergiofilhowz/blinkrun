@@ -246,6 +246,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     lazy var rest: [CTFont] = (descriptor.attributes[kCTFontCascadeListAttribute] as? [CTFontDescriptor] ?? []).map { CTFont($0, size: size) }
     /// How much farther than its width the pen goes after a letter, for the one that comes next.
     public func kern(_ a: UInt32, _ b: UInt32) -> CGFloat {
+        if a >= 0x530, b >= 0x20, !(0x590..<0x600).contains(a), let w = beside(a, b) { return w }
         if let face { return face.kern(a, b) * size }
         if file == nil {
             guard system != .mono, a < 0x1_0000, b < 0x1_0000 else { return 0 }
@@ -257,6 +258,29 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         }
         guard let file, let (g, h, cut) = lock.withLock({ () -> (UInt16, UInt16, FontCut)? in guard let g = glyph(a), let h = glyph(b), let cut else { return nil }; return (g, h, cut) }) else { return 0 }
         return CGFloat(cut.kern(g, h)) * size / CGFloat(file.unitsPerEm)
+    }
+    /// Letters that this font hasn't are the same in all that lack them.
+    private func beside(_ a: UInt32, _ b: UInt32, _ sign: UInt32 = 0) -> CGFloat? {
+        guard a < 0x1AB0, b < 0x1AB0, !isMono, file?.glyphs[a] == nil, face?.advance(a) == nil else { return nil }
+        return Beside.width(a, b, sign: sign, bold: bolder) * size / 2048
+    }
+    /// How much of the bold letters is in those that come from elsewhere.
+    var larger: CGFloat { place.large }
+    var bolder: CGFloat { (place.light == 1 ? place.between : 0) / 0.317 }
+    /// How much farther the pen goes after a consonant that a sign makes one of with the one before it; nothing if the two don't join. `joiner` is what stands after the
+    /// sign, if it says how it is to be written.
+    public func joint(_ a: UInt32, _ sign: UInt32, _ b: UInt32, joiner: UInt32 = 0) -> CGFloat {
+        guard sign >= 0x94D, Beside.signs.contains(sign) || sign == 0xDCA else { return 0 }
+        if joiner == 0x200C || isMono { return 0 }
+        // Sinhala joins only what a joiner tells it to. Burmese writes a final nga over what comes after it, and Malayalam a letter that has no vowel over its rra.
+        if sign == 0xDCA { return joiner != 0x200D ? 0 : b == 0xDBB ? -advance(b) : b == 0xDBA ? size * -173 / 2048 : a == 0xD9A && b == 0xDC2 ? size * -410 / 2048 : 0 }
+        if sign == 0x1039, a == 0x103A { return -advance(0x1004) }
+        if sign == 0xD4D, a == 0xD7B { return b == 0xD31 ? size * -1138 / 2048 : 0 }
+        if joiner == 0x200D { return Beside.half(a, sign, bold: bolder) * size / 2048 }
+        guard let w = beside(a, b, sign), w != 0 else { return 0 }
+        // One letter has one letter's space beside it.
+        guard let near = Scripts.width(b, large: 0, bold: 0), near.own, let far = Scripts.width(b, large: place.large, bold: 0) else { return w }
+        return w - (far.width - near.width + place.more) * size / 2048
     }
     private var known: [UInt32: CGFloat] = [:]
     private let lock = NSLock()
@@ -310,6 +334,8 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         // What joins the letter before it, or says how to show it, has no width of its own.
         if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x1F3FB...0x1F3FF).contains(c) || c < 0x20 || Self.isMark(c) { return 0 }
         if isPicture(c) { return picture.advance }
+        // Two that are whole names
+        if c == 0xFDF2 || c == 0xFDFA, !isMono { return (c == 0xFDF2 ? 2449 + 141 * bolder - 55 * place.large : 2163 + 21 * bolder - 27 * place.large) * size / 2048 }
         let sign = c >= Signs.first && c < 0x2C00 ? (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] : 0
         // Bold is here as the system calls it, a little lighter than a bold font; other fonts have nothing between it and the regular one.
         // Dashes, quotes and squares aren't among them, and most texts have no other letters than those.

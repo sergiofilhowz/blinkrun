@@ -215,6 +215,16 @@ private struct Listening: TextRenderer {
         // Two Hebrew letters stand nearer than they are wide.
         XCTAssertEqual(wide("דב") - wide("ד") - wide("ב"), -1.328, accuracy: 0.01)
     }
+    /// Consonants that a sign makes one, vowels that stand around their letter and words of Arabic are as wide as a simulator says, not as their letters are together.
+    func testLettersThatAreJoinedAreAsWideAsWhatTheyBecome() {
+        let large = UIFont.systemFont(ofSize: 34), bold = UIFont.boldSystemFont(ofSize: 17)
+        for (word, usual, heavy, two) in [("स्त्र", 16.048, 16.382, 31.076), ("र्क", 13.974, 14.345, 26.928), ("ક્", 10.574, 10.558, 20.128), ("ന്ന", 18.020, 17.977, 36.040), ("ൻ്റ", 14.977, 15.063, 29.954), ("ශ්\u{200D}රී", 11.704, 11.854, 23.408),
+                                          ("ស្ត្រ", 23.292, 23.292, 46.584), ("င်္ဂ", 11.356, 11.713, 22.712), ("ကျွန်", 33.167, 34.017, 66.334), ("لله", 16.353, 17.226, 31.887), ("في", 17.208, 18.403, 34.571), ("لا", 9.131, 9.598, 18.395)] {
+            XCTAssertEqual(wide(word), usual, accuracy: 0.1, word)
+            XCTAssertEqual(wide(word, bold), heavy, accuracy: 0.35, word)
+            XCTAssertEqual(wide(word, large), two, accuracy: 0.2, word)
+        }
+    }
     /// What a text is typeset in says how high its lines are, and where its letters stand in them.
     func testLinesMakeRoomForTheLettersOfALanguage() {
         func high(_ s: String, _ l: String) -> CGFloat { UIHostingController(rootView: Text(s).font(.body).typesettingLanguage(.init(identifier: l)).fixedSize()).sizeThatFits(in: CGSize(width: 1000, height: 1000)).height }

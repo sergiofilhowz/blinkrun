@@ -25,6 +25,13 @@ public func CTFontDescriptorCopyAttribute(_ d: CTFontDescriptor, _ key: CFString
 public func CTFontDescriptorCopyAttributes(_ d: CTFontDescriptor) -> CFDictionary { d.attributes as CFDictionary }
 
 public func CTFontCreateWithName(_ name: CFString, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?) -> CTFont { CTFont(CTFontDescriptor([kCTFontNameAttribute: name]), size: size, matrix: matrix?.pointee ?? .identity) }
+@_foreign public enum CTFontUIFontType: UInt32, Sendable {
+    case none = 0xFFFF_FFFF, user = 0, userFixedPitch, system, emphasizedSystem, smallSystem, smallEmphasizedSystem, miniSystem, miniEmphasizedSystem, views, application, label, menuTitle, menuItem, menuItemMark, menuItemCmdKey, windowTitle, pushButton, utilityWindowTitle, alertHeader, systemDetail, emphasizedSystemDetail, toolbar, smallToolbar, message, palette, toolTip, controlContent
+}
+public func CTFontCreateUIFontForLanguage(_ type: CTFontUIFontType, _ size: CGFloat, _ language: CFString?) -> CTFont? {
+    guard size > 0, type != .user, type != .userFixedPitch, type != .none else { unready("the font \(type) of \(size) points") }
+    return CTFontCreateWithName([.emphasizedSystem, .smallEmphasizedSystem, .miniEmphasizedSystem, .emphasizedSystemDetail].contains(type) ? ".SFUI-Semibold" as CFString : ".SFUI-Regular" as CFString, size, nil)
+}
 public func CTFontCreateWithFontDescriptor(_ d: CTFontDescriptor, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?) -> CTFont { CTFont(d, size: size, matrix: matrix?.pointee ?? .identity) }
 public func CTFontCreateCopyWithAttributes(_ f: CTFont, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?, _ d: CTFontDescriptor?) -> CTFont { CTFont(d.map { f.descriptor.adding($0.attributes) } ?? f.descriptor, size: size == 0 ? f.size : size, matrix: matrix?.pointee ?? f.matrix) }
 public func CTFontCopyFontDescriptor(_ f: CTFont) -> CTFontDescriptor { f.descriptor }
@@ -112,7 +119,10 @@ public final class CTLine: @unchecked Sendable {
         self.ways = ways
         var at = 0, last: (CTRun, UInt32)?
         func turns(_ i: Int) -> Bool { ways != nil && i > 0 && ways!.levels[i] != ways!.levels[i - 1] }
-        defer { if let ways { arrange(ways, units) } }
+        defer {
+            if units.contains(where: { $0 >= 0x900 && $0 < 0x1800 }) { joinSyllables(units) }
+            if let ways { arrange(ways, units) }
+        }
         while at < units.count {
             var r = NSRange()
             let a = text.attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
@@ -148,7 +158,15 @@ public final class CTLine: @unchecked Sendable {
                 let isPicture = has.file == nil && (has.isPicture(c) || at + n < end && units[at + n] == 0xFE0F)
                 if isPicture { n = String(decoding: units[at..<min(end, at + 40)], as: UTF16.self).first!.utf16.count }
                 let text = ways?.turned[at].map { String(decoding: [$0], as: UTF16.self) } ?? String(decoding: units[at..<at + n], as: UTF16.self)
-                if let (_, before) = last, arabic[at] == nil { let k = has.kern(before, c); run.advances[run.advances.count - 1] += k; width += k }
+                if let (_, before) = last, arabic[at] == nil {
+                    var k = has.kern(before, c)
+                    if before >= 0x94D, c < 0x1800, run.texts.count > 1 {
+                        let sign = run.texts.lastIndex { $0.utf16.first.map { UInt32($0) == before } ?? false } ?? 0
+                        if sign > 0 { k += has.joint(run.texts[sign - 1].unicodeScalars.first?.value ?? 0, before, c, joiner: sign + 1 < run.texts.count ? run.texts[sign + 1].unicodeScalars.first?.value ?? 0 : 0) }
+                    }
+                    run.advances[run.advances.count - 1] += k
+                    width += k
+                }
                 run.glyphs.append(has.file == nil ? n > 1 || isPicture ? Clusters.number(text) : units[at] : has.glyph(c) ?? 0)
                 run.texts.append(text)
                 run.indices.append(at)

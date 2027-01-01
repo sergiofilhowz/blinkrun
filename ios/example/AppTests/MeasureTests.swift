@@ -39,6 +39,8 @@ import XCTest
     func testASqueezedLineIsAsWideAsItsRoom() {
         let t = Text("A line that is squeezed a little").lineLimit(1).allowsTightening(true)
         for (room, wide) in [(222, 221.33), (220, 220), (218, 218), (216, 216), (214, 209), (206, 203.67), (202, 200), (198, 192.33)] as [(CGFloat, CGFloat)] { XCTAssertEqual(fitting(t, room).width, wide, accuracy: 0.01, "\(room)") }
+        let sign = Text("Sign in with your account").lineLimit(1).allowsTightening(true)
+        for (room, wide) in [(50, 46.33), (70, 63), (80, 79.67)] as [(CGFloat, CGFloat)] { XCTAssertEqual(fitting(sign, room).width, wide, accuracy: 0.01, "\(room)") }
         let b = UIButton(type: .system)
         b.setTitle("Accessibility", for: .normal)
         b.frame = CGRect(x: 0, y: 0, width: 200, height: 40)

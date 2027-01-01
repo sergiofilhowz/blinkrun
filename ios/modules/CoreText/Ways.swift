@@ -96,14 +96,23 @@ extension CTFont {
     /// How far the pen goes on after each Arabic letter in a stretch of a text, as part of its word.
     public func arabic(_ units: [UInt16], _ r: Range<Int>) -> [Int: CGFloat] {
         guard file == nil, !isMono, r.contains(where: { Arabic.isOne(units[$0]) }) else { return [:] }
-        var out: [Int: CGFloat] = [:], i = r.lowerBound
+        var out: [Int: CGFloat] = [:], i = r.lowerBound, last: UInt16 = 0
+        let bold = bolder
         while i < r.upperBound {
             let c = units[i]
             defer { i += 1 }
-            guard (0x60C..<0x6D6).contains(c), Arabic.join(c) != .through else { continue }
+            guard (0x60C..<0x6D6).contains(c), Arabic.join(c) != .through else { if !Arabic.isOne(c) { last = 0 }; continue }
+            defer { last = c }
             let form = Arabic.form(units, i), many = 0x6D6 - 0x60C
             if c == 0x644, i + 1 < r.upperBound, Arabic.isAlef(units[i + 1]) { out[i] = formed(4 * many + (form >= 2 ? 1 : 0)); out[i + 1] = 0; i += 1; continue }
-            out[i] = formed(form * many + Int(c - 0x60C))
+            var w = formed(form * many + Int(c - 0x60C))
+            // Most letters at the end of a word come nearer to some: في.
+            if form == 0 || form == 3, last != 0 { w += Beside.width(UInt32(last), UInt32(c), bold: bold) * size / 2048 }
+            // The yeh of Persian has more room inside a word than the one of Arabic.
+            if c == 0x6CC, form == 2 { w += (175 + 20 * bold) * size / 2048 }
+            // God's name is one letter.
+            if c == 0x647, form == 3, i >= r.lowerBound + 2, units[i - 1] == 0x644, units[i - 2] == 0x644, Arabic.form(units, i - 2) == 1 { w -= (305 + 48 * bold - 49 * larger) * size / 2048 }
+            out[i] = w
         }
         return out
     }

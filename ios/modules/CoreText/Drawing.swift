@@ -116,6 +116,10 @@ extension CTFont: SizedFont {
                 let all = Array(units[i..<end])
                 letters.append(ListLetter(String(decoding: all, as: UTF16.self), x: x + (i..<end).reduce(CGFloat.infinity) { min($0, pens($1)) }, y: y, advance: has.arabic(all, 0..<all.count).values.reduce(0, +)))
                 done = end
+            } else if has.file == nil, case let to = has.syllable(units, i), to > i + 1 {
+                let all = units[i..<to]
+                letters.append(ListLetter(String(decoding: all, as: UTF16.self), x: x + pens(i), y: y, advance: has.advance(ofSyllable: all)))
+                done = to
             } else if has.file != nil, line == nil {
                 var at = i
                 for c in text.unicodeScalars { if let g = has.glyph(c.value) { glyphs.append((g, CGPoint(x: x + pens(at), y: y))) }; at += c.utf16.count }

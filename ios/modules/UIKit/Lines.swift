@@ -500,6 +500,10 @@ import CoreGraphics
                 // What isn't seen doesn't keep two letters apart. Pictures are made one by what joins them.
                 if c >= 0xAD, CTFont.isUnseen(UInt32(c)) { after = c == 0x200D && picture; picture = picture || c == 0xFE0F; at += 1; continue }
                 // Of two letters that go to the left it is the second one that moves.
+                if kerned, c >= 0x900, c < 0x1800, let last, last > 0, units[last] >= 0x94D {
+                    let more = run.font.joint(UInt32(units[last - 1]), UInt32(units[last]), UInt32(c), joiner: last + 1 < at ? UInt32(units[last + 1]) : 0)
+                    if out[at] + more >= 0 { out[at] += more } else { out[last - 1] += out[at] + more; out[at] = 0 }
+                }
                 if kerned, let last { out[ways?.isLeftward(at) == true && ways!.isLeftward(last) ? at : last] += run.font.kern(UInt32(units[last]), UInt32(c)) }
                 last = at
                 picture = c >= 0x2000 && run.font.isPicture(UInt32(c)); after = false; flag = false; at += 1
@@ -554,11 +558,11 @@ extension NSAttributedString {
         let rest = NSRange(location: from, length: length - from), words = attributedSubstring(from: rest), one = words.lines(font: usual), letters = (0..<rest.length).filter { one.advances[$0] > 0 }
         guard one.lines.count == 1, let end = letters.last else { return nil }
         let units = Array(words.string.utf16), sizes = letters.map { ((attribute(.font, at: from + $0, effectiveRange: nil) as? CTFont) ?? usual).nearer }
-        // The last letter of a word gives nothing; the one before it and the blank behind it give half as much again.
+        // The last letter of a word gives nothing; the one before it and the blank behind it give half as much again, and a blank that is both gives twice as much.
         var gives = [CGFloat](repeating: 0, count: letters.count)
         for (n, i) in letters.enumerated() where i != end {
             let isBlank = units[i] == 0x20, isLast = !isBlank && units[letters[n + 1]] == 0x20
-            gives[n] = sizes[n] * (isLast ? 0 : isBlank || n + 2 < letters.count && units[letters[n + 2]] == 0x20 ? 1.5 : 1)
+            gives[n] = sizes[n] * (isLast ? 0 : 1 + (isBlank ? 0.5 : 0) + (n + 2 < letters.count && units[letters[n + 1]] != 0x20 && units[letters[n + 2]] == 0x20 ? 0.5 : 0))
         }
         let over = one.size.width - width + 0.002, can = gives.reduce(0, +), part = can > 0 ? min(1, over / can) : 0
         guard part > 0 else { return nil }
@@ -568,11 +572,6 @@ extension NSAttributedString {
             let own = number(a[.tracking]) ?? number(a[.kern]) ?? 0
             if i != end { m.addAttribute(a[.tracking] == nil ? .kern : .tracking, value: NSNumber(value: own - Double(gives[n] * part)), range: r) }
             m.addAttribute(.tightened, value: NSNumber(value: own), range: r)
-        }
-        // If some are left out all the same, the one before the dots gives half as much again, whatever it was in its word.
-        if part == 1, let gone = m.lines(width: width, atMost: all.lines.count, font: usual, { $0.cutting = .byTruncatingTail }).lines.last?.gone, gone.upperBound == length, let n = letters.lastIndex(where: { from + $0 < gone.lowerBound }), gives[n] < 1.5 * sizes[n] {
-            let r = NSRange(location: from + letters[n], length: 1), key = attribute(.tracking, at: r.location, effectiveRange: nil) == nil ? NSAttributedString.Key.kern : .tracking
-            m.addAttribute(key, value: NSNumber(value: (number(attribute(key, at: r.location, effectiveRange: nil)) ?? 0) - Double(1.5 * sizes[n])), range: r)
         }
         return m
     }
