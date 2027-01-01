@@ -1,1 +1,35 @@
-exit 1
+loop 0 0 false false true true Optional(127.0.0.1) nil
+1 1
+hello bye ["open", "bytes", "read 0", "end"] ["open", "space"] 5 2 false
+Optional(4)
+6 6 -1 -1
+big true 0
+waiting 3
+3 97 2 2
+3 3 0 5 0
+half 3 3
+false  2
+true 0
+2
+1 2 nil
+refused 2 ["error"] ["error"] 7 7 NSPOSIXErrorDomain 61 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] NSPOSIXErrorDomain 61 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+-1 -1
+7 NSPOSIXErrorDomain 61 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+unknown 2 ["error"] ["error"] 7 7 kCFErrorDomainCFNetwork 2 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey", "kCFGetAddrInfoFailureKey"] kCFErrorDomainCFNetwork 2 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey", "kCFGetAddrInfoFailureKey"]
+-1 -1
+7 kCFErrorDomainCFNetwork 2 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey", "kCFGetAddrInfoFailureKey"]
+reset 1 ["open", "bytes", "read 0", "end"] ["open", "space"] 5 2 nil nil
+0 -1
+7 NSPOSIXErrorDomain 32 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+waited -1 7 NSPOSIXErrorDomain 61 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] -1 7
+queue true true false
+true
+queued bye ["open", "bytes", "read 0", "end"] true true
+true
+trusted true true secret bye ["open", "bytes", "read 0", "end"] ["open", "space"] nil 5 2 Optional(kCFStreamSocketSecurityLevelNegotiatedSSL)
+1
+trusted 1.2 true true secret bye ["open", "bytes", "read 0", "end"] ["open", "space"] nil 5 2 Optional(kCFStreamSocketSecurityLevelNegotiatedSSL)
+1
+doubted true true  ["open", "error"] ["open", "error"] NSOSStatusErrorDomain -9813 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] 7 7 Optional(kCFStreamSocketSecurityLevelNegotiatedSSL)
+1
+exit 0
