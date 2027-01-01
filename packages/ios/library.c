@@ -174,6 +174,9 @@ IN_A_ROW modules_UIKit_TextScope_swift[] = {
 IN_A_ROW modules_UIKit_TextNames_swift[] = {
 #embed "../../ios/modules/UIKit/TextNames.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_TextItems_swift[] = {
+#embed "../../ios/modules/UIKit/TextItems.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_TextInput_swift[] = {
 #embed "../../ios/modules/UIKit/TextInput.swift" suffix(,)
 10};
@@ -3948,6 +3951,7 @@ static const struct {
     {"modules/UIKit/TextDrag.swift", modules_UIKit_TextDrag_swift, sizeof modules_UIKit_TextDrag_swift - 1},
     {"modules/UIKit/TextDrop.swift", modules_UIKit_TextDrop_swift, sizeof modules_UIKit_TextDrop_swift - 1},
     {"modules/UIKit/TextInput.swift", modules_UIKit_TextInput_swift, sizeof modules_UIKit_TextInput_swift - 1},
+    {"modules/UIKit/TextItems.swift", modules_UIKit_TextItems_swift, sizeof modules_UIKit_TextItems_swift - 1},
     {"modules/UIKit/TextNames.swift", modules_UIKit_TextNames_swift, sizeof modules_UIKit_TextNames_swift - 1},
     {"modules/UIKit/TextScope.swift", modules_UIKit_TextScope_swift, sizeof modules_UIKit_TextScope_swift - 1},
     {"modules/UIKit/Things.swift", modules_UIKit_Things_swift, sizeof modules_UIKit_Things_swift - 1},

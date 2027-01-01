@@ -295,6 +295,10 @@ private final class Picked: UITextSelectionRect {
     func textView(_ v: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
     func textView(_ v: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction?
     func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration?
+    func textView(_ v: UITextView, textItemMenuWillDisplayFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating)
+    func textView(_ v: UITextView, textItemMenuWillEndFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating)
+    func textView(_ v: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool
+    func textView(_ v: UITextView, shouldInteractWith textAttachment: NSTextAttachment, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool
 }
 extension UITextViewDelegate {
     public func textViewShouldBeginEditing(_ v: UITextView) -> Bool { true }
@@ -306,13 +310,11 @@ extension UITextViewDelegate {
     public func textViewDidChangeSelection(_ v: UITextView) {}
     public func textView(_ v: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
     public func textView(_ v: UITextView, primaryActionFor textItem: UITextItem, defaultAction a: UIAction) -> UIAction? { a }
-    public func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? { nil }
-}
-@MainActor @preconcurrency public final class UITextItem: NSObject {
-    public enum Content { case link(URL), textAttachment(NSTextAttachment), tag(String) }
-    @MainActor @preconcurrency public final class MenuConfiguration: NSObject { public init(menu: UIMenu) { super.init() } }
-    public let content: Content, range: NSRange
-    init(_ c: Content, _ r: NSRange) { (content, range) = (c, r) }
+    public func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu m: UIMenu) -> UITextItem.MenuConfiguration? { .init(menu: m) }
+    public func textView(_ v: UITextView, textItemMenuWillDisplayFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating) {}
+    public func textView(_ v: UITextView, textItemMenuWillEndFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating) {}
+    public func textView(_ v: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool { true }
+    public func textView(_ v: UITextView, shouldInteractWith textAttachment: NSTextAttachment, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool { true }
 }
 @_foreign public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), all = Self(rawValue: .max) }
 
@@ -332,7 +334,12 @@ extension UITextViewDelegate {
             var end = 0, last = 0
             all.getParagraphStart(nil, end: &end, contentsEnd: &last, for: NSRange(location: at, length: 0))
             let own = NSRange(location: at, length: last - at), inset = textContainerInset
-            if own.length > 0 { pieces.append(AskedPiece(self, .textView, all.substring(with: own), laying.words(of: own).offsetBy(dx: inset.left, dy: inset.top))) }
+            if own.length > 0 {
+                // A link over several lines is tapped on its first one.
+                var links: [NSObject] = []
+                if isSelectable { textStorage.enumerateAttribute(.link, in: own) { v, r, _ in if v != nil, let one = parts(r).first { links.append(AskedPiece(self, .link, all.substring(with: r), parts(r).reduce(.null) { $0.union($1) }, point: convert(CGPoint(x: one.midX, y: one.midY), to: nil))) } } }
+                pieces.append(AskedPiece(self, .textView, all.substring(with: own), laying.words(of: own).offsetBy(dx: inset.left, dy: inset.top), in: links))
+            }
             at = end
         }
         return AskedPart(nil, pieces)
@@ -446,7 +453,10 @@ extension UITextViewDelegate {
         (a[.attachment], a[.link]) = (nil, nil)
         typingAttributes = a
     }
-    open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
+    private var ownLinks: [NSAttributedString.Key: Any]?
+    /// How links look, whatever is said of them in the text: as what can be tapped, if the app doesn't say it.
+    open var linkTextAttributes: [NSAttributedString.Key: Any]! { get { ownLinks ?? [.foregroundColor: tintColor as Any] } set { ownLinks = newValue; setNeedsDisplay() } }
+    open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none, roundedRect }
     open var isFindInteractionEnabled = false { didSet {
         guard isFindInteractionEnabled != oldValue else { return }
@@ -510,6 +520,7 @@ extension UITextViewDelegate {
             for r in parts(picked) { p.addRect(r) }
             list.fill(.path(p), .color(Looks.choice(self)))
         }
+        laying.links = linkTextAttributes
         let all = laying.glyphRange(forBoundingRect: bounds.offsetBy(dx: -corner.x, dy: -corner.y), in: textContainer)
         if all.length > 0 {
             // By the layout manager, which may be an app's own.
