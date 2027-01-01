@@ -30,11 +30,11 @@ fn (w: mut Program)->check_override(one: u32) {
     let subject: u32 = w.subject(holder)
     if holder == 0 || !w.decl(subject).kind.is_class() {
         if says {
-            w->problem(d.node, "`override` is for what is in a class")
+            w->problem(d.node, "'override' can only be specified on class members")
         } else if (d.flags & D_REQUIRED) != 0 {
-            w->problem(d.node, "`required` is for the `init` of a class")
+            w->problem(d.node, "'required' may only be used on 'init' declarations of a class")
         } else if d.mods != 0 && (w.node(d.mods).a & (MOD_CLASS | MOD_FINAL)) != 0 {
-            w->problem(d.node, "`class` and `final` are for what is in a class")
+            w->problem(d.node, w.said_classless(one))
         }
         return
     }
@@ -85,14 +85,44 @@ fn (w: mut Program)->check_override(one: u32) {
     }
     let name: String = w.name_of(d.name).clone()
     if nearest == 0 {
-        w->problem(d.node, "there is no `${name}` above to override")
+        w->problem(d.node, d.kind.overrides_nothing())
         return
     }
-    let type: String = w->show_type(w->type_of(nearest))
+    let type: String = w->told_type(w->type_of(nearest))
+    let labels: String = w.labels_of(nearest)
     w->problem(
         d.node,
-        "this overrides nothing: the `${name}` of ${w.whose(nearest)} is `${w.labels_of(nearest)}${type}`",
+        "${d.kind.overrides_nothing()}: the '${name}' of ${w.whose(nearest)} is '${labels}${type}'",
     )
+}
+
+// What is `class` or `final` where no class is
+fn (w: Program).said_classless(one: u32) String {
+    let d: Decl = w.decl(one)
+    if (w.node(d.mods).a & MOD_FINAL) != 0 {
+        return "only classes and class members may be marked with 'final'"
+    }
+    var kind = "methods"
+    if d.kind == Dk.Var {
+        kind = "properties"
+    } else if d.kind == Dk.Subscript {
+        kind = "subscripts"
+    }
+    if w.holder(one) == 0 {
+        return "class ${kind} may only be declared on a type"
+    }
+    return "class ${kind} are only allowed within classes; use 'static' to declare a static ${w.told_kind(one)["class ".len()..]}"
+}
+
+fn (kind: Dk).overrides_nothing() String {
+    match kind {
+        Dk.Var => return "property does not override any property from its superclass"
+        Dk.Subscript => return "subscript does not override any subscript from its superclass"
+        Dk.Init => {
+            return "initializer does not override a designated initializer from its superclass"
+        }
+        _ => return "method does not override any method from its superclass"
+    }
 }
 
 fn (w: Program).whose(one: u32) String {
@@ -123,27 +153,38 @@ fn (w: mut Program)->check_over(one: u32, above: u32, at: u32, env: u32) {
     let d: Decl = w.decl(one)
     let a: Decl = w.decl(above)
     let whose: String = w.whose(above)
-    let name: String = w.name_of(d.name).clone()
     let library: bool = w.modules[usize(w.module_of(above))].library
     if (a.flags & D_FINAL) != 0 {
-        w->problem(d.node, "the `${name}` of ${whose} is `final` or `static`: none stands for it")
+        let kind: String = w.told_kind(above)
+        if (a.flags & D_STATIC) != 0 {
+            w->problem(d.node, "cannot override ${kind}")
+        } else {
+            w->problem(d.node, "${w.told_kind(one)} overrides a 'final' ${kind}")
+        }
         return
     }
     if (d.flags & D_OVERRIDE) == 0 {
-        w->problem(d.node, "${whose} has this `${name}` too: say `override`")
+        w->problem(d.node, "overriding declaration requires an 'override' keyword")
         return
     }
     if w.is_unavailable(above) && !w.is_unavailable(one) {
-        w->problem(d.node, "cannot override `${name}` which has been marked unavailable")
+        let name: String = w->told_name(above)
+        w->problem(d.node, "cannot override '${name}' which has been marked unavailable")
         return
     }
     if !library {
         if w.decl(a.parent).kind == Dk.Extension && !w->is_objc(above) {
-            w->problem(d.node, "the `${name}` of ${whose} is in an extension: none stands for it")
+            w->problem(
+                d.node,
+                "non-'@objc' ${w->words_for(above)} is declared in extension of ${whose} and cannot be overridden",
+            )
             return
         }
         if w.decl(d.parent).kind == Dk.Extension {
-            w->problem(d.node, "an extension can't override")
+            w->problem(
+                d.node,
+                "non-'@objc' ${w->words_for(one)} declared in ${whose} cannot be overridden from extension",
+            )
             return
         }
     }
@@ -151,11 +192,13 @@ fn (w: mut Program)->check_over(one: u32, above: u32, at: u32, env: u32) {
         return
     }
     if (d.flags & D_THROWS) != 0 && (a.flags & D_THROWS) == 0 {
-        w->problem(d.node, "the `${name}` of ${whose} doesn't throw")
+        let kind: String = w.told_kind(one)
+        w->problem(d.node, "cannot override non-throwing ${kind} with throwing ${kind}")
         return
     }
     if d.kind == Dk.Function && !w->throws_no_more(one, above, at, env) {
-        w->problem(d.node, "the `${name}` of ${whose} throws something else")
+        let kind: String = w.told_kind(one)
+        w->problem(d.node, "${kind} throws something that the one of ${whose} doesn't")
         return
     }
     w->check_reach(one, above)
@@ -165,7 +208,6 @@ fn (w: mut Program)->check_over(one: u32, above: u32, at: u32, env: u32) {
 fn (w: mut Program)->check_kept(one: u32, above: u32, at: u32, env: u32) bool {
     let d: Decl = w.decl(one)
     let a: Decl = w.decl(above)
-    let whose: String = w.whose(above)
     let name: String = w.name_of(d.name).clone()
     let watches: bool = (d.flags & D_OBSERVED) != 0
     let computed: bool = (d.flags & D_COMPUTED) != 0
@@ -173,14 +215,14 @@ fn (w: mut Program)->check_kept(one: u32, above: u32, at: u32, env: u32) bool {
     if d.kind == Dk.Var {
         let kept: bool = !computed && !watches
         if kept || value || (d.flags & (D_LAZY | D_WRAPPED | D_LET)) != 0 {
-            w->problem(
-                d.node,
-                "what stands for the `${name}` of ${whose} keeps no value of its own",
-            )
+            w->problem(d.node, "cannot override with a stored property '${name}'")
             return false
         }
         if (a.flags & D_LET) != 0 {
-            w->problem(d.node, "the `${name}` of ${whose} is a `let`: none stands for it")
+            w->problem(
+                d.node,
+                "cannot override immutable 'let' property '${name}' with the getter of a 'var'",
+            )
             return false
         }
         let given: u32 = w->type_of(one)
@@ -192,29 +234,38 @@ fn (w: mut Program)->check_kept(one: u32, above: u32, at: u32, env: u32) bool {
             same = w->may_go(given, asked, env)
         }
         if !same && (settable || !w->takes_place_of(given, asked, false)) {
-            let other: String = w->show_type(asked)
-            w->problem(d.node, "the `${name}` of ${whose} is `${other}`")
+            let mine: String = w->told_type(given)
+            let other: String = w->told_type(asked)
+            var text = "property '${name}' with type '${mine}' cannot override a property with type '${other}'"
+            if settable && w->takes_place_of(given, asked, false) {
+                text = "cannot override mutable property '${name}' of type '${other}' with covariant type '${mine}'"
+            }
+            w->problem(d.node, text)
             return false
         }
     }
     if !w.is_settable(above, one) {
         if watches {
-            w->problem(
-                d.node,
-                "the `${name}` of ${whose} can't be set: there is nothing to observe",
-            )
+            w->problem(d.node, "cannot observe read-only property '${name}'; it can't change")
             return false
         }
     } else if computed && (d.flags & D_SETTABLE) == 0 {
-        w->problem(d.node, "the `${name}` of ${whose} can be set, and this one can't")
+        w->problem(d.node, "cannot override mutable property with read-only property '${name}'")
         return false
     }
     return true
 }
 
 // Whether a member is seen in another class: what is private is so in its own, and in what is
-// inside of that.
+// inside of that, and what our libraries have for each other (`@_spi`) isn't seen in a program.
 fn (w: Program).is_seen_by(one: u32, other: u32) bool {
+    if (
+        w.modules[usize(w.module_of(one))].library
+        && !w.modules[usize(w.module_of(other))].library
+        && w.has_attribute(w.decl(one).mods, W_X_SPI)
+    ) {
+        return false
+    }
     if u32(w.decl(one).access) == ACCESS_PRIVATE {
         return w.is_inside(other, w.subject(w.holder(one)))
     }
@@ -250,8 +301,12 @@ fn (w: mut Program)->check_reach(one: u32, above: u32) {
     }
     let reach: u32 = w.said_reach(one)
     if reach < least {
-        let name: String = w.name_of(d.name).clone()
-        w->problem(d.node, "fewer see this `${name}` than that of ${w.whose(above)}")
+        var than = "the declaration it overrides"
+        if least == whole {
+            than = "its enclosing type"
+        }
+        let text = "overriding ${w.told_kind(one)} must be as accessible as ${than}"
+        w->problem(d.node, text)
     }
 }
 
@@ -302,33 +357,35 @@ fn (w: mut Program)->check_init(one: u32, subject: u32) {
         if !w.is_seen_by(above, one) || w->nearness(one, above, each[1], env) != STANDS {
             continue
         }
-        let whose: String = w.whose(above)
         if (a.flags & D_REQUIRED) != 0 {
             if (d.flags & D_REQUIRED) == 0 {
-                w->problem(d.node, "this `init` of ${whose} is `required`: say so here too")
+                w->problem(
+                    d.node,
+                    "'required' modifier must be present on all overrides of a required initializer",
+                )
                 return
             }
         } else if (a.flags & D_CONVENIENCE) != 0 {
             if says {
-                w->problem(d.node, "this `init` of ${whose} is a `convenience`: none overrides it")
+                w->problem(d.node, d.kind.overrides_nothing())
             }
             return
         } else if !says {
-            w->problem(d.node, "${whose} has this `init` too: say `override`")
+            w->problem(d.node, "overriding declaration requires an 'override' keyword")
             return
         }
         if (d.flags & (D_FAILABLE | D_FORCED)) == D_FAILABLE && (a.flags & D_FAILABLE) == 0 {
-            w->problem(d.node, "this `init` of ${whose} always makes something")
+            w->problem(d.node, "failable initializer cannot override a non-failable initializer")
             return
         }
         if (d.flags & D_THROWS) != 0 && (a.flags & D_THROWS) == 0 {
-            w->problem(d.node, "this `init` of ${whose} doesn't throw")
+            w->problem(d.node, "cannot override non-throwing initializer with throwing initializer")
             return
         }
         return
     }
     if says {
-        w->problem(d.node, "there is no such `init` above to override")
+        w->problem(d.node, d.kind.overrides_nothing())
     }
 }
 
@@ -363,7 +420,7 @@ fn (w: mut Program)->check_class(class: u32) {
     let env: u32 = w->generics_of(class)
     let above: u32 = w->superclass(type, env)
     if above != 0 && (w.decl(w.types.at(above).a).flags & D_FINAL) != 0 {
-        w->problem(d.node, "`${w->show_type(above)}` is `final`: no class is under it")
+        w->problem(d.node, "inheritance from a final class '${w->told_type(above)}'")
         return
     }
     let name: String = w.name_of(d.name).clone()
@@ -377,7 +434,10 @@ fn (w: mut Program)->check_class(class: u32) {
                 continue
             }
             let field: String = w.name_of(w.decl(f).name).clone()
-            w->problem(d.node, "`${name}` has no `init`, and nothing gives its `${field}` a value")
+            w->problem(
+                d.node,
+                "class '${name}' has no initializers: stored property '${field}' without initial value",
+            )
             owns = true
             break
         }
@@ -673,6 +733,9 @@ fn (w: mut Program)->throws_no_more(one: u32, above: u32, at: u32, env: u32) boo
 
 // Says so where something is named that is `unavailable`, which only another one that is may do.
 fn (w: mut Program)->check_available(decl: u32, node: u32, ctx: u32) {
+    if w.whole {
+        w->note_use(decl, node, ctx)
+    }
     if decl == 0 || (w.decl(decl).mods == 0 && w.holder(decl) == 0) {
         return
     }
@@ -685,7 +748,7 @@ fn (w: mut Program)->check_available(decl: u32, node: u32, ctx: u32) {
     }
     let d: Decl = w.decl(decl)
     let of: Node = w.node(w.attribute_of(w.decl(says).mods, W_UNAVAILABLE))
-    let said: String = w.p.src[usize(of.at)..<usize(of.end)]
+    let said: String = w.p.src[usize(of.at)..<usize(of.end)].clone()
     let whose: String = said[((said.index_of("(") ?? 0) + 1)..].trim_start()
     // What is there for nobody isn't for who is `unavailable` either, but for a type.
     if says != decl || !whose.starts_with("*") || d.kind.is_type() {
@@ -698,6 +761,9 @@ fn (w: mut Program)->check_available(decl: u32, node: u32, ctx: u32) {
         }
     }
     let whole: Node = w.node(node)
+    if w.is_in_unavailable(whole.at) {
+        return
+    }
     if (
         (d.name == W_WRAPPED_VALUE || d.name == W_PROJECTED_VALUE)
         && (!whole.kind.is_value() || (whole.a != d.name && whole.b != d.name))
@@ -706,24 +772,16 @@ fn (w: mut Program)->check_available(decl: u32, node: u32, ctx: u32) {
         // A wrapper in an object may go by its `static subscript` instead.
         return
     }
-    var name: String = w.name_of(d.name).clone()
-    if name.starts_with("_macro_") {
+    let macro: bool = w.name_of(d.name).starts_with("_macro_")
+    var name: String = w->told_name(decl)
+    if macro {
         name = name["_macro_".len()..].clone()
-    }
-    let calls: bool = d.kind == Dk.Function && !w.is_operator(d.name)
-    if calls || d.kind == Dk.Init || d.kind == Dk.Subscript {
-        let labels: String = w.labels_of(decl).trim_end().clone()
-        if labels.len() > 0 {
-            name->append(labels)
-        } else {
-            name->append("()")
-        }
     }
     let other: String = quoted_after(said, "renamed:")
     let why: String = quoted_after(said, "message:")
-    var text = "`${name}` is unavailable"
+    var text = "'${name}' is unavailable"
     if other.len() > 0 {
-        text = "`${name}` has been renamed to `${other}`"
+        text = "'${name}' has been renamed to '${other}'"
     } else if whose.starts_with("iOS") {
         text->append(" in iOS")
     }

@@ -488,13 +488,15 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
         }
     }
     if w.s.choices.len() == usize(first) {
-        let text: String = w->show_type(w->clear(base))
         if w.s.wrong_kind && w.node(c.node).kind == Nk.PathMember {
             // `@Environment(\.nobodyHasThis)`: that a key path isn't a type, which `Environment`
             // takes as well, says nothing.
             w.s.wrong = ""
         }
-        return w->fail(c.node, "`${text}` has no member `${w.name_of(c.c)}`")
+        if w.s.wrong.len() > 0 {
+            return false
+        }
+        return w->fail(c.node, w->said_missing(base, c.c, c.kind == Ck.Implicit))
     }
     return w->pick_from(c.b, first, c.d, c.node)
 }
@@ -548,8 +550,15 @@ fn (w: mut Program)->pick_from(var_type: u32, first: u32, call: u32, node: u32) 
             }
         }
         if kept == 0 {
-            let name: String = w.name_of(w.decl(w.s.choices[i].decl).name).clone()
-            return w->fail(node, "no `${name}` takes these arguments")
+            if w.s.wrong.len() > 0 {
+                return false
+            }
+            let one: Choice = w.s.choices[i]
+            let type: u32 = w->type_of(one.decl)
+            if w.s.choices.len() == i + 1 && w.types.kind(type) == Kd.Function {
+                return w->fail(node, w->said_unfit(one.decl, one.decl, type, call - 1))
+            }
+            return w->fail(node, "no exact matches in call to ${w.told_call(one.decl)}")
         }
         for i < w.s.choices.len() {
             let one: Choice = w.s.choices[i]
@@ -852,9 +861,11 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         if is_function {
             for i in 0..<w.types.arity(type) {
                 if w.types.has(w.types.param(type, i), HAS_OPENED) {
+                    let name: String = w.name_of(d.name).clone()
+                    let of: String = w->told_type(w->clear(c.base))
                     return w->fail(
                         node,
-                        "`${w.name_of(d.name)}` can't be used by an `any` type: it takes `Self`",
+                        "member '${name}' cannot be used on value of type '${of}'; consider using a generic constraint instead",
                     )
                 }
             }
@@ -1541,8 +1552,8 @@ fn (w: mut Program)->run_apply(con: u32, c: Con) bool {
     let first: u32 = w->begin_choices()
     w->look_up(f, W_CALL_AS_FUNCTION, HOW_PLAIN)
     if w.s.choices.len() == usize(first) {
-        let text: String = w->show_type(w->clear(f))
-        return w->fail(c.node, "`${text}` can't be called")
+        let text: String = w->told_type(w->clear(f))
+        return w->fail(c.node, "cannot call value of non-function type '${text}'")
     }
     let made: u32 = w->new_var(c.node)
     if !w->pick_from(made, first, c.c + 1, c.node) {
@@ -1830,7 +1841,14 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
         }
     }
     if !w->fit(c.c, decl, f) {
-        return w->fail(c.node, "the arguments don't fit")
+        if w.s.wrong.len() > 0 {
+            return false
+        }
+        var who: u32 = decl
+        if who == 0 && picked != 0 {
+            who = w.s.notes[usize(picked - 1)].a
+        }
+        return w->fail(c.node, w->said_unfit(who, decl, f, c.c))
     }
     let fits: List<u32> = w.s.fits.clone()
     var opened_any = false
@@ -1958,6 +1976,8 @@ fn (w: mut Program)->fill_defaults(decl: u32, pack: u32, f: u32, fits: []u32, no
             info.value == 0
             || info.value >= VALUE_OWN
             || fits.contains(u32(i))
+            // `make: ((Int) -> C)? = nil` says nothing of `C`.
+            || w.node(info.value).kind == Nk.NilLiteral
             || !w.default_says(decl, info.type)
         ) {
             continue
@@ -2414,7 +2434,8 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         w->keep_operators(usize(first), wanted)
     }
     if w.s.choices.len() == usize(first) {
-        return w->no_operator(c.c, c.node)
+        let otherwise: String = w->said_operator(c.c, call)
+        return w->no_operator(c.c, c.node, otherwise)
     }
     return w->pick_from(c.a, first, c.d + 1, c.node)
 }
@@ -2584,23 +2605,24 @@ fn (w: mut Program)->run_named(c: Con) bool {
     }
     w->keep_operators(usize(first), wanted)
     if w.s.choices.len() == usize(first) {
-        return w->no_operator(c.c, c.node)
+        return w->no_operator(c.c, c.node, "cannot find operator '${w.name_of(c.c)}' in scope")
     }
     return w->pick_from(c.b, first, 0, c.node)
 }
 
-// `a<-b` has an operator `<-`, which is two that nothing stands between.
-fn (w: mut Program)->no_operator(name: u32, node: u32) bool {
+// `a<-b` has an operator `<-`, which is two that nothing stands between. `otherwise` says what is
+// wrong with any other.
+fn (w: mut Program)->no_operator(name: u32, node: u32, otherwise: String) bool {
     let text: String = w.name_of(name).clone()
     if w.operators.get(name) == null && text.len() > 1 {
         let last: String = text[(text.len() - 1)..]
         let before: String = text[..<(text.len() - 1)]
         let known: bool = w.operators.get(w.p.atoms->intern(before)) != null
         if known && (last == "-" || last == "+" || last == "!" || last == "~") {
-            return w->fail(node, "missing whitespace between `${before}` and `${last}` operators")
+            return w->fail(node, "missing whitespace between '${before}' and '${last}' operators")
         }
     }
-    return w->fail(node, "no `${text}` for these types")
+    return w->fail(node, otherwise)
 }
 
 fn (w: mut Program)->look_globals(name: u32, file: u32) {
@@ -2782,6 +2804,7 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
     }
     var at: u32 = info.wait
     var said: u32 = 0xFFFFFFFF
+    var wished: u32 = 0
     var guard: usize = 0
     for at != 0 && guard < 5000 {
         guard += 1
@@ -2870,10 +2893,19 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                 }
             }
             Ck.Conforms => out.conforms = true
+            Ck.Bridge => {
+                if w->head(c.a) == v {
+                    wished = w->head(c.b)
+                }
+            }
             Ck.Literal, Ck.Equal => {}
             Ck.Assoc => {}
             _ => {}
         }
+    }
+    if wished != 0 && out.upper != 0 {
+        // `make() as Label` of a `<T: View>`
+        out.upper = w->nearer(out.upper, wished)
     }
     return out
 }
@@ -2896,6 +2928,32 @@ fn (w: mut Program)->meet(a: u32, b: u32) u32 {
         return b
     }
     return a
+}
+
+// Of a class that something has to go to and one that it is made by `as`, the one that comes from
+// the other, or the first.
+fn (w: mut Program)->nearer(a: u32, b: u32) u32 {
+    for one in [b, w.unwrapped(b)] {
+        if one != 0 && w->is_below(one, a) {
+            return one
+        }
+    }
+    let inner: u32 = w.unwrapped(a)
+    if inner != 0 && w->is_below(inner, b) {
+        return inner
+    }
+    return a
+}
+
+// Whether this class is the other one, or comes from it.
+fn (w: mut Program)->is_below(class: u32, other: u32) bool {
+    return (
+        w.types.kind(class) == Kd.Nominal
+        && w.decl(w.types.at(class).a).kind == Dk.Class
+        && w.types.kind(other) == Kd.Nominal
+        && w.decl(w.types.at(other).a).kind == Dk.Class
+        && w->may_go(class, other, NO_GENERICS)
+    )
 }
 
 // The type that values of both types can go to.
@@ -3733,25 +3791,39 @@ fn (w: mut Program)->say_no_fit(c: Con) {
     if w.s.wrong.len() > 0 {
         return
     }
-    let name: String = w.name_of(w.decl(w.s.choices[usize(c.c)].decl).name).clone()
-    var text = "no `${name}` takes"
+    let decl: u32 = w.s.choices[usize(c.c)].decl
     let call: CallInfo = w.s.calls[usize(c.b - 1)]
+    if w.is_operator(w.decl(decl).name) {
+        w->fail(c.node, w->said_operator(w.decl(decl).name, call))
+        return
+    }
+    var text = ""
     for i in 0..<usize(call.count) {
         let given: u32 = w->clear(w.s.args[usize(call.first) + i].type)
-        let shown: String = w->show_type(given)
         if i > 0 {
-            text->append(",")
+            text->append(", ")
         }
-        text->append(" `${shown}`")
+        text->append(w->told_type(given))
     }
-    w->fail(c.node, text)
+    w->fail(c.node, "no exact matches in call to ${w.told_call(decl)}: it is given '(${text})'")
+}
+
+// What is asked for of something that nothing says the type of
+fn (c: Con).said_open() String {
+    if c.kind == Ck.Literal && c.b == LIT_NIL {
+        return "'nil' requires a contextual type"
+    }
+    if c.kind == Ck.Literal && (c.b == LIT_ARRAY || c.b == LIT_DICTIONARY) {
+        return "empty collection literal requires an explicit type"
+    }
+    return "not enough is said to know the type"
 }
 
 fn (w: mut Program)->say_stuck() {
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
         if !c.done && c.node != 0 {
-            w->fail(c.node, "not enough is said to know the type")
+            w->fail(c.node, c.said_open())
             return
         }
     }

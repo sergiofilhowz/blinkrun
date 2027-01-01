@@ -271,12 +271,25 @@ fn (w: mut Program)->end_reached(block: u32, result: u32) {
     if result == 0 || result == T_VOID || result == T_ERROR {
         return
     }
-    let type: String = w->show_type(result)
-    var text = "a way through this ends here, and gives no `${type}`"
+    let type: String = w->told_type(result)
+    let who: String = w.told_body(block)
+    var text = "missing return in ${who} expected to return '${type}'"
     if w->is_empty(result) {
-        text = "this gives `${type}`, so it never comes back; but a way through it ends here"
+        text = "${who} with uninhabited return type '${type}' is missing call to another never-returning function on all paths"
     }
     w->problem_at_end(block, text)
+}
+
+// Whose body this is: `instance method`, `getter`, `closure`
+fn (w: Program).told_body(block: u32) String {
+    if w.is_in_closure(block) {
+        return "closure"
+    }
+    let kind: Dk = w.decl(w.s.ctx).kind
+    if kind == Dk.Var || kind == Dk.Subscript {
+        return "getter"
+    }
+    return w.told_kind(w.s.ctx)
 }
 
 fn (w: mut Program)->problem_at_end(block: u32, text: String) {
@@ -534,7 +547,8 @@ fn (w: mut Program)->use_run(run: Run, node: u32, f: mut Walk) {
             }
         } else if has_bit(f.now.missing, i) && !f.is_quiet() {
             let decl: u32 = f.leaves[i].decl
-            w->late_problem(node, "`${w.name_of(w.decl(decl).name)}` may have no value yet here")
+            let who: String = w.told_kept(decl)
+            w->late_problem(node, "${who} used before being initialized")
             return
         }
     }
@@ -555,8 +569,7 @@ fn (w: mut Program)->use_self(node: u32, f: mut Walk) {
     if f.how != LEAVES {
         let first: u32 = f.first_missing()
         if first != 0 {
-            let name: String = w.name_of(w.decl(first).name).clone()
-            w->late_problem(node, "`self` is used here, and its `${name}` may have no value yet")
+            w->late_problem(node, "'self' used before all stored properties are initialized")
             return
         }
         if f.how == MAKES {
@@ -564,12 +577,24 @@ fn (w: mut Program)->use_self(node: u32, f: mut Walk) {
         }
     }
     if has_bit(f.now.missing, f.made) {
-        var text = "`self` is used here, before `super.init`"
+        var text = "'self' used before 'super.init' call"
         if f.how == LEAVES {
-            text = "`self` is used here, before `self.init` or `self = …`"
+            text = "'self' used before 'self.init' call"
+            if !w.decl(w.type_around(w.s.ctx)).kind.is_class() {
+                text->append(" or assignment to 'self'")
+            }
         }
         w->late_problem(node, text)
     }
+}
+
+// `variable 'x'`, `constant 'x'`
+fn (w: Program).told_kept(decl: u32) String {
+    let d: Decl = w.decl(decl)
+    if (d.flags & D_LET) != 0 {
+        return "constant '${w.name_of(d.name)}'"
+    }
+    return "variable '${w.name_of(d.name)}'"
 }
 
 // The first field that may have no value, or 0
@@ -599,7 +624,7 @@ fn (w: mut Program)->give_run(run: Run, node: u32, f: mut Walk) {
         }
         if f.leaves[i].once && has_bit(f.now.given, i) && !said && !f.is_quiet() {
             let name: String = w.name_of(w.decl(f.leaves[i].decl).name).clone()
-            w->late_problem(node, "`${name}` is a `let`, and may have its value already")
+            w->late_problem(node, "immutable value '${name}' may only be initialized once")
             said = true
         }
         put_bit(mut f.now.missing, i, false)
@@ -653,7 +678,7 @@ fn (w: mut Program)->give_self(node: u32, f: mut Walk) {
             let d: Decl = w.decl(f.leaves[i].decl)
             if f.leaves[i].once && has_bit(f.now.given, i) && !f.is_quiet() {
                 let name: String = w.name_of(d.name).clone()
-                w->late_problem(node, "`${name}` is a `let`, and may have its value already")
+                w->late_problem(node, "immutable value '${name}' may only be initialized once")
                 break
             }
         }
@@ -819,20 +844,20 @@ fn (w: mut Program)->leave_init(node: u32, at: u32, f: mut Walk) {
     var where: u32 = at
     if f.how == LEAVES {
         if has_bit(f.now.missing, f.made) {
-            text = "a way through this `init` ends here without `self.init` or `self = …`"
+            text = "'self.init' isn't called on all paths before returning from initializer"
         }
     } else if f.how == ADDS && !f.silent {
         if has_bit(f.now.missing, f.made) {
-            text = "a way through this `init` ends here without `super.init`"
+            text = "'super.init' isn't called on all paths before returning from initializer"
         }
     } else {
         let first: u32 = f.first_missing()
         if first != 0 {
             let name: String = w.name_of(w.decl(first).name).clone()
-            text = "a way through this `init` ends here, and its `${name}` may have no value"
+            text = "return from initializer without initializing all stored properties: 'self.${name}' not initialized"
             if f.how == ADDS {
                 where = w.node(w.decl(w.s.ctx).node).at
-                text = "`${name}` may have no value at the end, where `super.init()` is called"
+                text = "property 'self.${name}' not initialized at implicitly generated super.init call"
             }
         }
     }
@@ -853,10 +878,7 @@ fn (w: mut Program)->other_init(node: u32, above: bool, f: mut Walk) {
             w->late_problem(node, "`super.init` may have been called already")
         } else if first != 0 {
             let name: String = w.name_of(w.decl(first).name).clone()
-            w->late_problem(
-                node,
-                "`super.init` is called here, and `${name}` may have no value yet",
-            )
+            w->late_problem(node, "property 'self.${name}' not initialized at super.init call")
         }
     }
     f->made_whole()
@@ -1523,7 +1545,10 @@ fn (w: mut Program)->walk(node: u32, f: mut Walk) {
             let after: Flow = mem::replace(mut f.now, mem::replace(mut other, nowhere()))
             w->walk_block(n.b, mut f)
             if !f.is_quiet() && !f.now.doubt {
-                w->problem_at_end(n.b, "a `guard` has to leave, and a way through this ends here")
+                w->problem_at_end(
+                    n.b,
+                    "'guard' body must not fall through, consider using a 'return' or 'throw' to exit the scope",
+                )
             }
             f.now = own after
         }

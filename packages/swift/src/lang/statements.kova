@@ -286,14 +286,22 @@ fn (p: mut Parser)->available(at: u32, not: u32) u32 {
     return p->node(Nk.Available, at, list, not, u32(later == (not != 0)))
 }
 
-// `27.2.1`: a byte for each, the first above them
+// `27.2.1`: major * 65536 + minor * 256 + patch
 fn (p: Parser).version(i: usize) u32 {
     var out: u32 = 0
     var at: usize = i
     for k in 0..<3 {
+        var most: u32 = 255
+        if k == 0 {
+            // `iOS 9999`: never
+            most = 65535
+        }
         var part: u32 = 0
         for p.byte(at) >= '0' && p.byte(at) <= '9' {
-            part = (part * 10 + u32(p.byte(at) - '0')) & 255
+            part = part * 10 + u32(p.byte(at) - '0')
+            if part > most {
+                part = most
+            }
             at += 1
         }
         out = out * 256 + part

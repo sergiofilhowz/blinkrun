@@ -378,8 +378,8 @@ fn (w: mut Program)->run_literal(con: u32, c: Con) bool {
         return w->later(con)
     }
     if !w->takes_literal(type, c.b, c.node) {
-        let text: String = w->show_type(w->clear(type))
-        return w->fail(c.node, "`${text}` can't be written like this")
+        let text: String = w->told_type(w->clear(type))
+        return w->fail(c.node, said_of_literal(c.b, text))
     }
     match c.b {
         LIT_INT => {
@@ -511,7 +511,7 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
             let self: u32 = w->self_type(w.s.ctx)
             let above: u32 = w->superclass(self, w.env)
             if above == 0 {
-                w->fail(node, "there is no class above this one")
+                w->fail(node, w.said_rootless())
                 return T_ERROR
             }
             let from: u32 = w.find_local(W_SELF, w.s.scope)
@@ -538,7 +538,7 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
         w->note(Nt.Pick, node, self, 0, 0, HOW_OF_SELF)
     }
     if w.s.choices.len() == usize(first) {
-        w->fail(node, "there is no `${w.name_of(n.a)}` here")
+        w->fail(node, w->said_unfound(n, call))
         return T_ERROR
     }
     if (
