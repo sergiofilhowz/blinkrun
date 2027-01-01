@@ -730,7 +730,7 @@ class Errands:
                         self.all = [e for e in self.all if not e[3]]
                         continue
                     fits = quiet
-                if not fits or phone.resting or phone.falls > 2:
+                if not fits or phone.resting or phone.falls > 2 or passed() > HARD - 60:
                     return None
                 free = [e for e in fits if self.at.get(e[0].name, phone) is phone]
                 if not free:
