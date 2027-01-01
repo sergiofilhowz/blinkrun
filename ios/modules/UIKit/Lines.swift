@@ -651,7 +651,10 @@ extension NSAttributedString {
         way.pitch = units.isEmpty ? nil : (attribute(.pitch, at: 0, effectiveRange: nil) as? HeldPitch)?.pitch
         more(&way)
         if way.isLabel || way.usualHyphens > 0 { way = way.of(styles.first?.style) } else { way.indent(styles.first?.style) }
-        if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) { return tabled(width, atMost, usual, hidden, way, Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft }), more) }
+        if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) {
+            let ways = Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft })
+            return withoutActuallyEscaping(more) { tabled(width, atMost, usual, hidden, way, ways, $0) }
+        }
         var all = TextLines(units, runs, way, hidden: hidden, styles: styles.count < 2 ? [] : styles.map { ($0.end, way.of($0.style)) })
         if !way.isOlder, !way.isLabel, styles.contains(where: { $0.style?.textLists.isEmpty == false }) { all.marks = Self.marks(units, styles) }
         return all

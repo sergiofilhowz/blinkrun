@@ -629,7 +629,7 @@ import CoreGraphics
         (down, downAt) = (i, contentOffset)
         waits?.invalidate()
         // A finger that scrolls doesn't light the row that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = down else { return }; if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { menus.touched(i, at: p) }; light() } }
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) }; self.light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }

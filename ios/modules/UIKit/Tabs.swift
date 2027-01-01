@@ -384,7 +384,7 @@ extension UITabBarControllerDelegate {
                 guard let self, let own, own.shift === p else { return }
                 var left: (() -> Void)?, there: (() -> Void)?
                 p.views = (was.view, c.view)
-                p.stands = { [unowned self] who, first in who === c ? first ? .zero : place(c) : first ? place(was) : .zero }
+                p.stands = { [unowned self] who, first in who === c ? first ? .zero : self.place(c) : first ? self.place(was) : .zero }
                 p.over = { [weak self, weak own] ok in
                     guard let self, let own else { return }
                     let stays = ok ? c : was

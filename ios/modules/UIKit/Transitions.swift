@@ -253,7 +253,7 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
         let t = Timer(timeInterval: 1 / 120, repeats: true) { [weak self, weak passing] t in MainActor.assumeIsolated {
             guard let self, let passing, self.timer === t, let l = passing.leaves else { return t.invalidate() }
             guard Frame.time - l.since < l.lasts else { t.invalidate(); return ends() }
-            layer.timeOffset = Double(passing.part * duration)
+            layer.timeOffset = Double(passing.part * self.duration)
         } }
         timer = t
         RunLoop.main.add(t, forMode: .common)
