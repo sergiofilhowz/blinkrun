@@ -772,8 +772,9 @@ fn (w: mut Program)->run(con: u32) bool {
             if w->check_conforms(a, c.b, c.node) {
                 return true
             }
-            let text: String = w->show_type(w->clear(a))
-            return w->fail(c.node, "`${text}` doesn't conform to `${w.name_of(w.decl(c.b).name)}`")
+            let text: String = w->told_type(w->clear(a))
+            let name: String = w.name_of(w.decl(c.b).name)
+            return w->fail(c.node, "type '${text}' does not conform to protocol '${name}'")
         }
         Ck.Literal => return w->run_literal(con, c)
         Ck.Member, Ck.Implicit => return w->run_member(con, c)
@@ -790,8 +791,8 @@ fn (w: mut Program)->run(con: u32) bool {
                 if a == T_ERROR {
                     return w->relate(T_ERROR, w->head(c.b), Ck.Equal, c.node)
                 }
-                let text: String = w->show_type(w->clear(a))
-                return w->fail(c.node, "`${text}` isn't optional")
+                let text: String = w->told_type(w->clear(a))
+                return w->fail(c.node, w.said_bare(c.node, text))
             }
             w->keep_picked(c.a, c.b)
             return w->relate(w->head(inner), w->head(c.b), Ck.Equal, c.node)
@@ -953,9 +954,17 @@ fn (w: mut Program)->fail_between(node: u32, a: u32, b: u32) bool {
     if w.s.wrong.len() > 0 {
         return false
     }
-    let from: String = w->show_type(w->clear(a))
-    let to: String = w->show_type(w->clear(b))
-    w->fail(node, "`${from}` isn't `${to}`")
+    let left: u32 = w->clear(a)
+    let right: u32 = w->clear(b)
+    var kind = "types"
+    if w.types.kind(right) == Kd.Inout && w.types.kind(left) != Kd.Inout {
+        kind = "place"
+    } else if w.types.kind(left) == Kd.Inout && w.types.kind(right) != Kd.Inout {
+        kind = "value"
+    } else if w.unwrapped(left) != 0 && w.unwrapped(left) == right {
+        kind = "optional"
+    }
+    w->fail(node, misfit(w->told_type(left), w->told_type(right), kind))
     w.s.wrong_kind = true
     return false
 }

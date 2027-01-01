@@ -525,7 +525,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         if at == 0 {
             at = node
         }
-        let text: String = w.s.wrong.clone()
+        let text: String = w.in_words(at, w.s.wrong.clone())
         w->problem(at, text)
         return T_ERROR
     }
@@ -562,7 +562,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             at = node
         }
         w->undo(all)
-        w->problem(at, text)
+        w->problem(at, w.in_words(at, text))
         return T_ERROR
     }
     for i, to in best.binds {
@@ -1376,7 +1376,7 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                 if inner == 0 {
                     if type != T_ERROR {
                         let text: String = w->show_type(type)
-                        w->problem(node, "`${text}` isn't optional")
+                        w->problem(node, w.said_bare(node, text))
                     }
                     inner = type
                 }
