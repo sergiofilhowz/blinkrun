@@ -327,6 +327,10 @@ import CoreGraphics
     open var additionalSafeAreaInsets = UIEdgeInsets.zero { didSet { if additionalSafeAreaInsets != oldValue { Self.someWantMore = true; viewIfLoaded?.clearChanged(); viewSafeAreaInsetsDidChange() } } }
 
     open var activePresentationController: UIPresentationController? { presentingViewController == nil ? nil : presentationController }
+    open var restorationIdentifier: String?, restorationClass: (any UIViewControllerRestoration.Type)?
+    open func encodeRestorableState(with c: NSCoder) {}
+    open func decodeRestorableState(with c: NSCoder) {}
+    open func applicationFinishedRestoringState() {}
     open var restoresFocusAfterTransition = true, providesPresentationContextTransitionStyle = false, focusGroupIdentifier: String?, interactionActivityTrackingBaseName: String?
     /// The nearest one around it that does this, or itself
     open func targetViewController(forAction a: Selector, sender: Any?) -> UIViewController? { sequence(first: self as UIViewController) { $0.parent }.first { $0.canPerformAction(a, withSender: sender) } }
