@@ -1,8 +1,8 @@
 // A regular expression made into steps, and what walks over a text by them, going back to the last choice when a way ends.
 
 struct RegexStep {
-    enum Kind: UInt8 { case char, folded, set, any, anyLine, text, jump, split, splitLazy, save, at, same, sameFolded, line, cluster, run, runLazy, runAll, zero, loop, loopLazy, enter, look, lookNot, behind, behindNot, atomic, end, never }
-    var kind: Kind, a = 0, b = 0, c = 0
+    enum Kind: UInt8 { case char, folded, set, any, anyLine, text, jump, split, splitLazy, save, at, same, sameFolded, line, cluster, run, runLazy, runAll, zero, loop, loopLazy, enter, look, lookNot, behind, behindNot, atomic, end, never, own, made }
+    var kind: Kind, a = 0, b = 0, c = 0, d = 0
 }
 
 public final class RegexProgram: @unchecked Sendable {
@@ -11,11 +11,32 @@ public final class RegexProgram: @unchecked Sendable {
     /// Which bytes a match may begin with, when it can't be empty; the last bit is for all above 127.
     private(set) var firstLow: UInt64 = .max, firstHigh: UInt64 = .max, firstWide = true, fromStart = false
 
-    public init(_ pattern: String, _ o: RegexOptions = []) throws {
-        var p = RegexParser(pattern, o)
-        let n = try p.parse()
-        (groups, names, options) = (p.groups, p.names, o)
+    /// Components of somebody's own, what is made of captures, and who is asked for a capture by a `Reference`.
+    private(set) var owns: [RegexOwn] = [], makes: [(Any) throws -> Any?] = [], known: [ObjectIdentifier: Int] = [:]
+    /// Which slot says what a group has, for those that have something else than their text; the whole is group 0.
+    private(set) var held: [Int] = []
+    fileprivate private(set) var ownSlots = 0
+    private var references: [Int] = []
+
+    public convenience init(_ pattern: String, _ o: RegexOptions = []) throws { try self.init(.pattern(pattern), o) }
+    public init(_ tree: RegexTree, _ o: RegexOptions) throws {
+        var p = RegexLayer()
+        let (n, whole) = try p.node(tree, o)
+        // What is said of the whole of it holds for how it is gone through too.
+        var top = tree, now = o
+        while case let .with(inner, on, off) = top { now = now.union(on).subtracting(off); top = inner }
+        (groups, names, options) = (p.groups, p.names, now)
         slots = 2 * (groups + 1)
+        maybe = [Bool](repeating: false, count: groups)
+        RegexProgram.mark(n, false, &maybe)
+        (owns, makes, known) = (p.owns, p.makes, p.known)
+        references = p.references.map { [known] in known[$0] ?? 0 }
+        ownSlots = slots
+        if !owns.isEmpty || !makes.isEmpty {
+            // Each component keeps what it gave, and each capture what was made of it.
+            held = [whole.map { ownSlots + $0 } ?? -1] + p.held.enumerated().map { k, from in from >= 0 ? ownSlots + from : from == -2 ? ownSlots + owns.count + k : -1 }
+            slots += owns.count + groups
+        }
         emit(n)
         steps.append(RegexStep(kind: .end))
         var first = First()
@@ -26,6 +47,18 @@ public final class RegexProgram: @unchecked Sendable {
         if case let .sequence(all) = n, case .at(.start)? = all.first { fromStart = true } else if case .at(.start) = n { fromStart = true }
     }
 
+    /// For each group, whether it may take no part where the whole matches
+    private(set) var maybe: [Bool] = []
+    private static func mark(_ n: RegexNode, _ maybe: Bool, _ all: inout [Bool]) {
+        switch n {
+        case let .sequence(inner): for n in inner { mark(n, maybe, &all) }
+        case let .choice(inner): for n in inner { mark(n, maybe || inner.count > 1, &all) }
+        case let .group(n, k): all[k - 1] = maybe; mark(n, maybe, &all)
+        case let .atomic(n), let .look(n, _, _): mark(n, maybe, &all)
+        case let .times(n, low, _, _): mark(n, maybe || low == 0, &all)
+        default: break
+        }
+    }
     private func add(_ k: RegexStep.Kind, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0) -> Int { steps.append(RegexStep(kind: k, a: a, b: b, c: c)); return steps.count - 1 }
     private func emit(_ n: RegexNode) {
         switch n {
@@ -60,11 +93,13 @@ public final class RegexProgram: @unchecked Sendable {
         case let .look(n, ahead, not):
             let (low, high) = RegexProgram.width(n), s = add(ahead ? not ? .lookNot : .look : not ? .behindNot : .behind, 0, low, high)
             emit(n); _ = add(.end); steps[s].a = steps.count
-        case let .same(k, folded): _ = add(folded ? .sameFolded : .same, k)
+        case let .same(k, folded): _ = add(folded ? .sameFolded : .same, k < 0 ? references[-1 - k] : k)
         case let .at(p): _ = add(.at, p.rawValue)
         case .line: _ = add(.line)
         case .cluster: _ = add(.cluster)
         case let .times(n, low, high, greed): times(n, low, high, greed)
+        case let .own(k): _ = add(.own, k, ownSlots + k)
+        case let .made(t, k, from): _ = add(.made, t, k, from); steps[steps.count - 1].d = ownSlots + owns.count + k - 1
         }
     }
     private func times(_ n: RegexNode, _ low: Int, _ high: Int, _ greed: RegexNode.Greed) {
@@ -101,13 +136,13 @@ public final class RegexProgram: @unchecked Sendable {
     /// The fewest and the most characters that it can take; the most is -1 when there is no end.
     static func width(_ n: RegexNode) -> (Int, Int) {
         switch n {
-        case .empty, .at, .look, .never: return (0, 0)
+        case .empty, .at, .look, .never, .made: return (0, 0)
         case .char, .set, .any: return (1, 1)
         case let .sequence(all): var r = (0, 0); for n in all { let w = width(n); r.0 += w.0; r.1 = r.1 < 0 || w.1 < 0 ? -1 : r.1 + w.1 }; return r
         case let .choice(all): var r = (Int.max, 0); for n in all { let w = width(n); r.0 = min(r.0, w.0); r.1 = r.1 < 0 || w.1 < 0 ? -1 : max(r.1, w.1) }; return r
         case let .group(n, _), let .atomic(n): return width(n)
         case let .times(n, low, high, _): let w = width(n); return (w.0 * low, w.1 == 0 ? 0 : high < 0 || w.1 < 0 ? -1 : w.1 * high)
-        case .same: return (0, -1)
+        case .same, .own: return (0, -1)
         case .line: return (1, 2)
         case .cluster: return (1, -1)
         }
@@ -126,8 +161,8 @@ public final class RegexProgram: @unchecked Sendable {
             case let .group(n, _), let .atomic(n): return add(n, p)
             case let .times(n, least, _, _): return add(n, p) && least > 0
             case .never: return true
-            case .empty, .at, .look: return false
-            case .same: low = .max; high = .max; wide = true; return false
+            case .empty, .at, .look, .made: return false
+            case .same, .own: low = .max; high = .max; wide = true; return false
             }
         }
     }
@@ -143,9 +178,14 @@ public struct RegexMatcher {
     private(set) var slots: [Int]
     private var frames: [Frame] = []
     private var searchedFrom = 0
+    /// The text itself, for the components of somebody's own; what those gave and what was made of captures; and what one of them threw.
+    private let whole: String?
+    private(set) var given: [Any] = []
+    public private(set) var failure: (any Error)?
     static let most = 2_000_000
 
-    public init(_ p: RegexProgram, _ b: UnsafeBufferPointer<UInt8>, _ from: Int, _ to: Int, edges: Bool = true, seen: Bool = false) {
+    public init(_ p: RegexProgram, _ b: UnsafeBufferPointer<UInt8>, _ from: Int, _ to: Int, edges: Bool = true, seen: Bool = false, whole: String? = nil) {
+        self.whole = whole
         (self.p, self.b, self.from, self.to, self.edges, self.seen) = (p, b, from, to, edges, seen)
         characters = p.options.contains(.characters)
         unix = p.options.contains(.unixLines)
@@ -153,6 +193,8 @@ public struct RegexMatcher {
     }
     /// Where group `i` is, or nil when it took no part.
     public func group(_ i: Int) -> Range<Int>? { let a = slots[2 * i], z = slots[2 * i + 1]; return a < 0 || z < a ? nil : a..<z }
+    /// What group `i` has where that isn't its text
+    func value(_ i: Int) -> Any? { p.held.isEmpty || p.held[i] < 0 || slots[p.held[i]] < 0 ? nil : given[slots[p.held[i]]] }
 
     /// The first match from a place on.
     public mutating func find(_ start: Int, anchored: Bool = false, whole: Bool = false) -> Bool {
@@ -168,6 +210,7 @@ public struct RegexMatcher {
                 if at == to, !(p.firstLow == .max && p.firstHigh == .max && p.firstWide) { return false }
             }
             if attempt(at, whole) { return true }
+            if failure != nil { return false }
             if anchored || p.fromStart && at >= from { return false }
             if at >= to { return false }
             at = characters ? nextCharacter(at) : next(at)
@@ -177,6 +220,7 @@ public struct RegexMatcher {
     private mutating func attempt(_ at: Int, _ whole: Bool) -> Bool {
         for i in 0..<slots.count { slots[i] = -1 }
         frames.removeAll(keepingCapacity: true)
+        if !given.isEmpty { given.removeAll(keepingCapacity: true) }
         var end = at, start = 0
         while true {
             guard let e = run(start, &end, 0) else { return false }
@@ -426,7 +470,22 @@ public struct RegexMatcher {
                 if s.kind == .behind, found { keep(mark); i = s.a } else { undo(mark); if s.kind == .behindNot, !found { i = s.a } else { ok = false } }
             case .end: place = at; return at
             case .never: ok = false
+            case .own:
+                do {
+                    let t = self.whole!, u = t.utf8, place = u.index(u.startIndex, offsetBy: at), bounds = u.index(place, offsetBy: from - at)..<u.index(place, offsetBy: to - at)
+                    guard let (end, one) = try p.owns[s.a](t, place, bounds) else { ok = false; break }
+                    given.append(one); set(s.b, given.count - 1)
+                    at += u.distance(from: place, to: end); i += 1
+                } catch { failure = error }
+            case .made:
+                do {
+                    let g = group(s.b)!
+                    let one: Any = s.c >= 0 ? given[slots[p.ownSlots + s.c]] : { let u = self.whole!.utf8; let a = u.index(u.startIndex, offsetBy: g.lowerBound); return self.whole![a..<u.index(a, offsetBy: g.count)] }()
+                    guard let made = try p.makes[s.a](one) else { ok = false; break }
+                    given.append(made); set(s.d, given.count - 1); i += 1
+                } catch { failure = error }
             }
+            if failure != nil { undo(base); return nil }
             if ok { if frames.count < RegexMatcher.most { continue }; undo(base); return nil }
             guard back(&at, base) else { return nil }
             i = resume

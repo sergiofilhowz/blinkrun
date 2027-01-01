@@ -31,6 +31,12 @@ public func _languageBytes(_ name: String, _ part: Int) -> [UInt8] {
     let count = _language(name, part, 0, 0)
     return count == 0 ? [] : [UInt8](unsafeUninitializedCapacity: count) { b, n in n = _language(name, part, Int(bitPattern: b.baseAddress!), count) }
 }
+/// The words of English, a line each and sorted by their bytes; `!` ends one that isn't to be offered.
+@_native("rt.words") func _words(_ to: Int, _ room: Int) -> Int
+public func _wordsBytes() -> [UInt8] {
+    let count = _words(0, 0)
+    return count == 0 ? [] : [UInt8](unsafeUninitializedCapacity: count) { b, n in n = _words(Int(bitPattern: b.baseAddress!), count) }
+}
 @_native("rt.host") func _host(_ kind: Int, _ at: Int, _ count: Int) -> Int
 @_native("rt.host_take") func _hostTake(_ to: Int)
 @_native("rt.script") func _script(_ kind: Int, _ at: Int, _ count: Int) -> Int
@@ -38,6 +44,8 @@ public func _languageBytes(_ name: String, _ part: Int) -> [UInt8] {
 @_native("rt.size") func _size(_ at: Int) -> Int
 @_native("rt.resize") func _resize(_ at: Int, _ bytes: Int)
 @_native("rt.tell") func _tell(_ place: Int)
+@_native("rt.word_change") func _wordChange(_ at: Int, _ was: Int, _ now: Int) -> Int
+@_native("rt.at_ends") func _atEnds(_ who: Int)
 @_native("rt.is_offline") func _flies(_ x: Int) -> Int
 
 func system(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int {
@@ -75,6 +83,8 @@ public func _native_block_room(_ at: Int) -> Int { return at == 0 ? 0 : _room(at
 public func _native_block_resize(_ at: Int, _ bytes: Int) { _resize(at, bytes) }
 /// The function whose address will be at `place` is told of each block that is given out or back, as `malloc_logger` is.
 public func _native_tell_blocks(_ place: Int) { _tell(place) }
+/// Who is told the address of each object that ends with something tied to it, when nothing of its own is left.
+public func _native_at_ends(_ who: @convention(c) (Int) -> Void) { _atEnds(unsafeBitCast(who, to: Int.self)) }
 /// Bytes of address space, of memory, and of what of it is shared with files
 public func _native_memory() -> [Int] {
     let all = (_native_text("/proc/self/statm") ?? "").split(separator: " ").compactMap { Int($0) }
@@ -85,7 +95,19 @@ private func with(_ a: String, _ b: String, _ call: (Int, Int) -> Int) -> Int { 
 /// -100: a path that isn't whole is from where the process is.
 private let here = -100
 
-public func _native_open(_ path: String, _ flags: Int32, _ mode: Int32) -> Int32 { Int32(with(path) { system(257, here, $0, Int(flags), Int(mode)) }) }
+/// The flags that `chflags` gave a file, which C's `system.c` writes beside it: the kernel has no such thing for a program to say.
+private func flags(_ call: Int, _ at: Int) -> Int {
+    var all: UInt32 = 0
+    let n = with("user.\u{1}flags") { name in withUnsafeMutablePointer(to: &all) { system(call, at, name, Int(bitPattern: $0), 4) } }
+    return n == 4 ? Int(all) : 0
+}
+/// Whether a file is to stay as it is, as `UF_IMMUTABLE` and, unless it only grows, `UF_APPEND` say
+private func stays(_ path: String, _ grows: Bool = false) -> Bool { return with(path) { flags(192, $0) } & (grows ? 2 : 6) != 0 }
+
+public func _native_open(_ path: String, _ flags: Int32, _ mode: Int32) -> Int32 {
+    if flags & 0o1003 != 0, stays(path, flags & 0o2000 != 0) { return -1 }
+    return Int32(with(path) { system(257, here, $0, Int(flags), Int(mode)) })
+}
 public func _native_close(_ file: Int32) -> Int32 { Int32(system(3, Int(file))) }
 public func _native_read(_ file: Int32, _ into: UnsafeMutableRawPointer, _ count: Int) -> Int { system(0, Int(file), Int(bitPattern: into), count) }
 public func _native_write(_ file: Int32, _ from: UnsafeRawPointer, _ count: Int) -> Int {
@@ -102,7 +124,8 @@ public func _native_waiting(_ file: Int32) -> Int {
 }
 public func _native_sync(_ file: Int32) -> Int32 { Int32(system(74, Int(file))) }
 
-/// Words of `struct statx`.
+private extension [Int] { func and(_ more: () -> Int) -> [Int] { return isEmpty ? self : self + [more()] } }
+/// Words of `struct statx`, and the flags of the file
 private func told(_ call: (Int) -> Int) -> [Int] {
     var s = [UInt64](repeating: 0, count: 32)
     let r = s.withUnsafeMutableBytes { call(Int(bitPattern: $0.baseAddress!)) }
@@ -117,8 +140,8 @@ private func told(_ call: (Int) -> Int) -> [Int] {
     if low(0) & 0x800 == 0 { all[14] = all[12]; all[15] = all[13] }
     return all
 }
-public func _native_stat(_ path: String, _ follow: Bool) -> [Int] { told { at in with(path) { system(332, here, $0, follow ? 0 : 0x100, 0xFFF, at) } } }
-public func _native_stat(_ file: Int32) -> [Int] { told { at in with("") { system(332, Int(file), $0, 0x1000, 0xFFF, at) } } }
+public func _native_stat(_ path: String, _ follow: Bool) -> [Int] { told { at in with(path) { system(332, here, $0, follow ? 0 : 0x100, 0xFFF, at) } }.and { with(path) { flags(follow ? 191 : 192, $0) } } }
+public func _native_stat(_ file: Int32) -> [Int] { told { at in with("") { system(332, Int(file), $0, 0x1000, 0xFFF, at) } }.and { flags(193, Int(file)) } }
 public func _native_access(_ path: String, _ what: Int32) -> Int32 { Int32(with(path) { system(21, $0, Int(what)) }) }
 public func _native_list(_ path: String) -> [String] {
     let folder = _native_open(path, 0o2200000, 0)
@@ -141,9 +164,9 @@ public func _native_list(_ path: String) -> [String] {
     }
 }
 public func _native_mkdir(_ path: String, _ mode: Int32) -> Int32 { Int32(with(path) { system(83, $0, Int(mode)) }) }
-public func _native_rmdir(_ path: String) -> Int32 { Int32(with(path) { system(84, $0) }) }
-public func _native_unlink(_ path: String) -> Int32 { Int32(with(path) { system(87, $0) }) }
-public func _native_rename(_ from: String, _ to: String) -> Int32 { Int32(with(from, to) { system(82, $0, $1) }) }
+public func _native_rmdir(_ path: String) -> Int32 { stays(path) ? -1 : Int32(with(path) { system(84, $0) }) }
+public func _native_unlink(_ path: String) -> Int32 { stays(path) ? -1 : Int32(with(path) { system(87, $0) }) }
+public func _native_rename(_ from: String, _ to: String) -> Int32 { stays(from) || stays(to) ? -1 : Int32(with(from, to) { system(82, $0, $1) }) }
 public func _native_link(_ from: String, _ to: String) -> Int32 { Int32(with(from, to) { system(86, $0, $1) }) }
 public func _native_symlink(_ says: String, _ at: String) -> Int32 { Int32(with(says, at) { system(88, $0, $1) }) }
 /// What a call writes as text, in as much room as it may take
@@ -232,6 +255,10 @@ public func _native_superclass(_ type: AnyClass) -> AnyClass? { _classAbove(type
 public func _native_normalize(_ text: String, _ form: Int32) -> String { _strNormal(text, 0, text.utf8.count, [1, 0, 3, 2][Int(form)]) }
 /// Where `m` bytes are among `n`, or -1. `how` is 1 for the last place, and 2 for letters in either case, those that are looked for being small.
 public func _native_find(_ at: UnsafeRawPointer, _ n: Int, _ what: UnsafeRawPointer, _ m: Int, _ how: Int = 0) -> Int { _memFind(Int(bitPattern: at), n, Int(bitPattern: what), m, how) }
+/// Below 0, 0 or above it, as the bytes of one are less than the other's, the same or more
+public func _native_compare(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int { _memCompare(Int(bitPattern: a), Int(bitPattern: b), n) }
+/// Puts a word in the place of another, if that one is still there, in memory that other processes have too. Whether it did.
+public func _native_change(_ at: Int, _ was: UInt32, _ now: UInt32) -> Bool { _wordChange(at, Int(was), Int(now)) != 0 }
 public func _native_fold(_ text: String, _ what: Int32) -> String { _fold(text, Int(what)) }
 /// `order` is what `_nativeOrder` gives for a place, `sv` or `de+phonebook`: 0 when it has none of its own.
 public func _native_collate(_ a: String, _ b: String, _ order: Int, _ ignore: Int32) -> Int32 { Int32(_collate(a, b, order, Int(ignore))) }

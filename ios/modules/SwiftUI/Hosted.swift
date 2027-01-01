@@ -126,12 +126,21 @@ extension TextSelection {
 /// A field of one line. SwiftUI makes it of a `UITextField` too.
 final class FieldNode: Node, UITextFieldDelegate_ {
     struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, label: any View, secret: Bool, told: FieldTold? }
-    let field = UITextField(frame: .zero)
+    let field: UITextField
+    /// Something stands before its first letter, and goes when that is where letters are taken away.
+    private final class Wiped: UITextField {
+        var wipes: (() -> Bool)?
+        override func deleteBackward() {
+            if let r = selectedTextRange, r.isEmpty, offset(from: beginningOfDocument, to: r.start) == 0, wipes?() == true { return }
+            super.deleteBackward()
+        }
+    }
     private let of: (Any) -> Given
     private lazy var ear = FieldEar(self)
     private var given: Given!
     init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> Given) {
         self.of = of
+        field = env[told: "wipes"] != nil ? Wiped(frame: .zero) : UITextField(frame: .zero)
         super.init(kind, up, host, env)
         field.delegate = ear
         field.addAction(UIAction { [weak self] _ in self?.typed() }, for: .editingChanged)
@@ -141,6 +150,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         var text = "", picked: TextSelection?
         Reading.by(self) { withObservationTracking { text = words; picked = given.selection?.wrappedValue } onChange: { [weak self] in self?.changedFromAnywhere() } }
         dress(field, env)
+        (field as? Wiped)?.wipes = env.told("wipes")
         field.isSecureTextEntry = given.secret
         field.isEnabled = env.isEnabled
         field.borderStyle = (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil ? .roundedRect : .none
@@ -174,7 +184,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             guard let self else { return .zero }
             let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.001).rounded(.up) / px, border = field.borderStyle == .roundedRect
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
-            return CGSize(width: p.width.map { $0.isFinite ? $0 : max(words, 10) } ?? max(words, 10), height: border ? max(34, h + 12) : h)
+            return CGSize(width: p.width ?? max(words, 10), height: border ? max(34, h + 12) : h)
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
@@ -254,7 +264,7 @@ final class AreaNode: Node {
             guard let self else { return .zero }
             if !given.grows { return p.replacingUnspecifiedDimensions() }
             let s = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)
-            return CGSize(width: p.width.map { $0.isFinite ? $0 : s.width + 2 * by.width } ?? s.width + 2 * by.width, height: min(s.height, max(p.height ?? .infinity, 0)) + 2 * by.height)
+            return CGSize(width: p.width ?? s.width + 2 * by.width, height: min(s.height, max(p.height ?? .infinity, 0)) + 2 * by.height)
         }
         box.edge = around.map { ($0, by) }
         // What has more lines than there is room for scrolls.
@@ -333,7 +343,7 @@ final class Focuses<V: Hashable>: Doing {
         guard let node, h.view.window != nil else { return }
         let now = node.focus(h).has
         defer { had = now }
-        if now { if !had { (to.owner, to.now.value) = (node, name) } } else if to.now.quiet == name, to.asked.quiet != name, let none = FocusCell<V>.none { to.now.value = none }
+        if now { if !had { (to.owner, to.now.value) = (node, name) } } else if to.now.quiet == name, to.owner == nil || to.owner === node, to.asked.quiet != name, let none = FocusCell<V>.none { to.now.value = none }
     }
     override func leaves() { if had, to.now.quiet == name, let none = FocusCell<V>.none { to.now.value = none } }
 }

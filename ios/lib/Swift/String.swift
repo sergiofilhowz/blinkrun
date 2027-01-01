@@ -22,6 +22,7 @@
 @_native("rt.str_place") func _strPlace(_ s: String) -> Int
 @_native("rt.str_scalar_count") func _strScalarCount(_ s: String, _ low: Int, _ high: Int) -> Int
 @_native("rt.mem_find") func _memFind(_ at: Int, _ count: Int, _ what: Int, _ n: Int, _ how: Int) -> Int
+@_native("rt.mem_compare") func _memCompare(_ a: Int, _ b: Int, _ count: Int) -> Int
 @_native("str_of_byte") func _strOfByte(_ byte: UInt8) -> String
 @_native("str_same") func _strSame(_ a: String, _ b: String) -> Int
 @_native("rt.str_count") func _strCount(_ s: String, _ low: Int, _ high: Int) -> Int
@@ -146,6 +147,19 @@ protocol StringProtocol: BidirectionalCollection, Comparable, ExpressibleByStrin
     init(_ part: Substring)
 }
 extension StringProtocol {
+    init<C: Collection, E: _UnicodeEncoding>(decoding units: C, as encoding: E.Type) where C.Element == E.CodeUnit { self.init(String(decoding: units, as: encoding)[...]) }
+    init(cString: UnsafePointer<CChar>) { self.init(String(cString: cString)[...]) }
+    init<E: _UnicodeEncoding>(decodingCString units: UnsafePointer<E.CodeUnit>, as encoding: E.Type) {
+        var count = 0
+        while units[count] != 0 { count += 1 }
+        self.init(String(decoding: UnsafeBufferPointer(start: units, count: count), as: encoding)[...])
+    }
+    func withCString<R, E: _UnicodeEncoding>(encodedAs encoding: E.Type, _ body: (UnsafePointer<E.CodeUnit>) throws -> R) rethrows -> R {
+        var units: [E.CodeUnit] = []
+        for scalar in unicodeScalars { units.append(contentsOf: E.encode(scalar) ?? E.encodedReplacementCharacter) }
+        units.append(0)
+        return try units.withUnsafeBufferPointer { try body($0.baseAddress!) }
+    }
     func _step(_ at: inout String.Index) -> Character? {
         if at._at >= _to { return nil }
         let from = _begin(_base, at, _from, _to)
@@ -368,6 +382,7 @@ extension String: StringProtocol, RangeReplaceableCollection {
     }
     init?(validatingCString cString: UnsafePointer<CChar>) { self.init(validatingUTF8: cString) }
     init<C: Collection, E: _UnicodeEncoding>(decoding units: C, as encoding: E.Type) where C.Element == E.CodeUnit { self = E._decode(units) }
+    init?<S: Sequence, E: _UnicodeEncoding>(validating units: S, as encoding: E.Type) where S.Element == E.CodeUnit { self.init(validating: Array(units), as: encoding) }
     init?<C: Collection, E: _UnicodeEncoding>(validating units: C, as encoding: E.Type) where C.Element == E.CodeUnit {
         guard let made = E._validate(units) else { return nil }
         self = made
@@ -604,6 +619,10 @@ func _scalarAt(_ s: String, _ at: Int) -> UInt32 {
 
 protocol _UnicodeEncoding {
     associatedtype CodeUnit: UnsignedInteger & FixedWidthInteger
+    associatedtype EncodedScalar: BidirectionalCollection where EncodedScalar.Element == CodeUnit
+    static var encodedReplacementCharacter: EncodedScalar { get }
+    static func encode(_ content: Unicode.Scalar) -> EncodedScalar?
+    static func decode(_ content: EncodedScalar) -> Unicode.Scalar
     static func _decode<C: Collection>(_ units: C) -> String where C.Element == CodeUnit
     static func _validate<C: Collection>(_ units: C) -> String? where C.Element == CodeUnit
 }
@@ -666,7 +685,6 @@ protocol UnicodeCodec: _UnicodeEncoding {
         static func width(_ x: Unicode.Scalar) -> Int { return _bytesOf(x.value) }
         static func isASCII(_ x: UInt8) -> Bool { return x < 0x80 }
         static func isContinuation(_ x: UInt8) -> Bool { return x & 0xC0 == 0x80 }
-        static func encode(_ x: Unicode.Scalar) -> [UInt8]? { return Array(String(x).utf8) }
     }
     struct UTF16: UnicodeCodec, Sendable {
         typealias CodeUnit = UInt16
@@ -947,6 +965,7 @@ struct DefaultStringInterpolation: StringInterpolationProtocol, Sendable {
     var debugDescription: String { return _quoted(_text) }
     var utf8CodeUnitCount: Int { return _text._count }
     var hasPointerRepresentation: Bool { return true }
+    var unicodeScalar: Unicode.Scalar { fatalError("StaticString should have Unicode scalar representation") }
     var isASCII: Bool { return _text._isASCII }
     var utf8Start: UnsafePointer<UInt8> { return UnsafePointer(_address: _staticBytes(_text)) }
     func withUTF8Buffer<R>(_ body: (UnsafeBufferPointer<UInt8>) -> R) -> R { return body(UnsafeBufferPointer(start: utf8Start, count: utf8CodeUnitCount)) }

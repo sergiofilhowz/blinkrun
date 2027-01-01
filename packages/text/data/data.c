@@ -15,6 +15,10 @@ static const uint8_t trees[] = {
 #embed "trees.bin"
 };
 
+static const uint8_t words[] = {
+#embed "words.bin"
+};
+
 static const uint8_t names[] = {
 #embed "names.bin"
 };
@@ -24,7 +28,7 @@ static const uint8_t orders[] = {
 };
 
 const uint8_t *text_table(uint32_t which, size_t *length) {
-  static const struct { const uint8_t *at; size_t length; } all[] = {{zones, sizeof zones}, {locales, sizeof locales}, {trees, sizeof trees}, {names, sizeof names}, {orders, sizeof orders}};
+  static const struct { const uint8_t *at; size_t length; } all[] = {{zones, sizeof zones}, {locales, sizeof locales}, {trees, sizeof trees}, {words, sizeof words}, {names, sizeof names}, {orders, sizeof orders}};
   if (which >= sizeof all / sizeof *all) return 0;
   *length = all[which].length;
   return all[which].at;

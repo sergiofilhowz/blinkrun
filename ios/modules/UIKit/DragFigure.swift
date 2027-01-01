@@ -55,6 +55,9 @@ import CoreGraphics
     func sinks() { lets(.taken) }
     /// Words come to rest where they are in a text: the caret first, and then those that have come there.
     func sinks(at caret: CGRect) { spot = caret }
+    /// It comes to rest on a cell of a list, which is seen in its place from then on.
+    func rests(on r: CGRect) { seat = r }
+    private var seat: CGRect?
     func rests(in words: CGRect) { rest = words.insetBy(dx: -15, dy: -9.7) }
     /// Where words would go, if they were let go now.
     func marks(_ caret: CGRect?, _ ink: CGColor) { if caret != self.caret?.at { self.caret = caret.map { ($0, ink) }; Frame.ask() } }
@@ -100,7 +103,12 @@ import CoreGraphics
         var r = between(large, small, p), a = around(first.size, one * (1 + (small.width / max(1, large.width) - 1) * p)), b = second.map { around($0.size, two * (1 + 0.21 * (1 - p))) } ?? a
         if way == .taken || way == .lost {
             var to: CGRect
-            if let spot {
+            if let seat {
+                let p = sprung(t, 0.4, 1)
+                to = between(r, seat, p)
+                up *= 1 - p
+                opacity = t < 0.4 ? 1 : max(0, 1 - (t - 0.4) / 0.08)
+            } else if let spot {
                 // It goes to the caret until the words are there, and fades over them.
                 let at = CGRect(x: spot.midX - 15, y: spot.midY - 16.5, width: 30, height: 33), late = t - 0.24
                 to = between(r, at, sprung(min(t, 0.24), 0.45, 1))

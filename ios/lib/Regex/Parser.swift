@@ -10,6 +10,8 @@ public struct RegexOptions: OptionSet, Hashable, Sendable {
     public static let characters = Self(rawValue: 128), swift = Self(rawValue: 256)
     /// `(?n)`, `(?U)`, `(?W)`, `(?D)` and `(?S)`, which only Swift has.
     static let named = Self(rawValue: 512), lazy = Self(rawValue: 1024), asciiWord = Self(rawValue: 2048), asciiDigit = Self(rawValue: 4096), asciiSpace = Self(rawValue: 8192)
+    /// What a count is that doesn't say: as few as will do, or all without giving back.
+    static let reluctant = Self(rawValue: 16384), possessive = Self(rawValue: 32768)
 }
 
 /// Which characters go: the first 128 by a map, the others by how the set was written.
@@ -211,6 +213,8 @@ indirect enum RegexNode {
     case times(RegexNode, Int, Int, Greed)
     case group(RegexNode, Int), atomic(RegexNode), look(RegexNode, ahead: Bool, not: Bool)
     case same(Int, folded: Bool), at(Place), line, cluster
+    /// What a component of somebody's own takes; and what is made of what group `k` has, or of what component `from` gave.
+    case own(Int), made(Int, k: Int, from: Int)
     enum Greed { case greedy, lazy, possessive }
     enum Place: Int { case start, end, last, lineStart, lineEnd, word, notWord, from, wideWord, notWideWord, last10, edge, notEdge }
 }
@@ -222,7 +226,10 @@ struct RegexParser {
     /// `\k<name>` may come before its group.
     private var later: [(String, Int)] = []
 
-    init(_ s: String, _ o: RegexOptions) { (b, self.o) = (s.unicodeScalars.map { $0.value }, o) }
+    /// How many groups there are before its own, where it is a part of more.
+    private let before: Int
+
+    init(_ s: String, _ o: RegexOptions, before: Int = 0) { (b, self.o, self.before, groups) = (s.unicodeScalars.map { $0.value }, o, before, before) }
 
     mutating func parse() throws -> RegexNode {
         if o.contains(.literal) { return .sequence(b.map { .char(o.contains(.ignoreCase) ? RegexSet.fold($0) : $0, folded: o.contains(.ignoreCase)) }) }
@@ -298,6 +305,7 @@ struct RegexParser {
             }
             var greed = RegexNode.Greed.greedy
             if peek() == 63, i < b.count { greed = .lazy; i += 1 } else if peek() == 43 { greed = .possessive; i += 1 }
+            else if o.contains(.reluctant) { greed = .lazy } else if o.contains(.possessive) { greed = .possessive }
             if o.contains(.lazy), greed != .possessive { greed = greed == .lazy ? .greedy : .lazy }
             switch n {
             case .at(.word), .at(.notWord), .look: throw fault("a count of a place")
@@ -523,7 +531,7 @@ struct RegexParser {
             if closed { i += 1 }
             guard let k = try number(), k <= total, !closed || peek() == 125 else { throw fault("a group that there is not") }
             if closed { i += 1 }
-            return .same(k, folded: o.contains(.ignoreCase))
+            return .same(before + k, folded: o.contains(.ignoreCase))
         case 107:
             guard peek() == 60 else { throw fault("a name") }
             i += 1
@@ -534,7 +542,7 @@ struct RegexParser {
             let all = total
             guard k <= all else { throw fault("a group that there is not") }
             while peek() >= 48, peek() <= 57, k * 10 + Int(peek() - 48) <= all { k = k * 10 + Int(peek() - 48); i += 1 }
-            return .same(k, folded: o.contains(.ignoreCase))
+            return .same(before + k, folded: o.contains(.ignoreCase))
         default:
             guard let v = try letter(c) else { throw fault("a letter that means nothing after a backslash") }
             return char(v)

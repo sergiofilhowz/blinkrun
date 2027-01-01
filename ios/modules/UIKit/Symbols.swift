@@ -20,6 +20,8 @@ public nonisolated struct Symbol: Sendable {
     public static func isKnown(_ name: String) -> Bool { SymbolFacts.of(name) != nil }
     /// What it is called: an app's own by its name in the catalogue.
     public var title: String { own?.title ?? name }
+    /// How an app's own one is coloured where nobody says it
+    @_spi(Modules) public var wish: SymbolWish? { own.flatMap { $0.wish.flatMap(SymbolWish.init) } }
     /// Whether it is another picture where words go from right to left. Apple's are the same seen in a mirror, but for a digit, a tick
     /// or a stroke in a few of them; here all of it is turned over.
     public var turns: Bool { name.hasPrefix("/") ? false : facts.turn > 0 }
@@ -27,13 +29,17 @@ public nonisolated struct Symbol: Sendable {
     func room(_ look: Look) -> SymbolRoom {
         if let own { return own.room(look) }
         let m = SymbolMix(look), f = facts
-        return SymbolRoom(.mixed(m, f.thin, f.usual, f.bold), margin: SymbolExtent.margin * m.scale, size: look.size)
+        var x = SymbolExtent.mixed(m, f.thin, f.usual, f.bold)
+        if let k = f.apart { let w = SymbolMix(Look(weight: look.weight)), i = look.scale == .small ? 0 : 3; if look.scale != .medium { x.left += w(k[i], k[i + 1], k[i + 2]); x.right += w(k[i + 6], k[i + 7], k[i + 8]) } }
+        return SymbolRoom(x, margin: SymbolExtent.margin * m.scale, size: look.size, out: f.out.map { (m($0[1], $0[0], $0[2]), m($0[4], $0[3], $0[5])) } ?? (0, 0))
     }
     public func size(_ look: Look) -> CGSize { room(look).size }
     /// How far the line that letters stand on is from the bottom.
     public func baseline(_ look: Look) -> CGFloat { room(look).baseline }
-    /// What it is lined up by is as high as a line of the letters it goes with: so much of the picture is left out at the top and at the bottom.
-    public func insets(_ look: Look) -> (top: CGFloat, bottom: CGFloat) { let r = room(look); return (r.top, r.bottom) }
+    /// What it is lined up by is as high as a line of the letters it goes with, and without a badge at its side: so much of the picture is left out.
+    public func insets(_ look: Look) -> UIEdgeInsets { let r = room(look); return UIEdgeInsets(top: r.top, left: r.out.left, bottom: r.bottom, right: r.out.right) }
+    /// What is free around what it is painted of, in whole pixels: a test is told where it is without that.
+    public func free(_ look: Look) -> (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) { let r = room(look); return (r.margin, r.left, r.margin, r.right) }
     /// What its lines fill of a room that has its size, or is stretched.
     public func drawn(in r: CGRect, look: Look = Look(size: 100)) -> CGRect {
         let m = room(look), x = r.width / max(0.01, m.size.width), y = r.height / max(0.01, m.size.height)
@@ -59,6 +65,24 @@ public nonisolated struct Symbol: Sendable {
     /// Whether there is more to see than a frame.
     @_spi(Modules) public var isDrawn: Bool { SymbolMaker(line: 8, per: 1, weight: 0).pieces(plain, in: drawn(in: CGRect(origin: .zero, size: size(Look(size: 100))))) != nil }
 
+    /// The layers of its drawing, for who compares them: the rank, the colour and from which value on it is lit.
+    @_spi(Modules) public var layers: [(rank: Int, colour: UInt8, from: CGFloat?)] { let l = Look(size: 100); return pieces(size: size(l), look: l).filter { $0.cut != .always }.map { ($0.rank, $0.colour, $0.from) } }
+
+    nonisolated(unsafe) private static var pictures: [String: UIImage] = [:]
+    /// The one picture of a name, for all who ask for it without saying more.
+    static func picture(_ n: String) -> UIImage? { lock.withLock { pictures[n] ?? UIImage(systemName: n, withConfiguration: nil).map { pictures[n] = $0; return $0 } } }
+
+    /// A picture of it as it looks there, in a colour that is given to it or in those that were asked for.
+    @_spi(Modules) public func image(_ look: Look, _ how: UIImage.SymbolConfiguration? = nil) -> UIImage { let i = UIImage(.symbol(name), points: nil, scale: 3); if let how { i.take(how) }; return i.with(look: look) }
+
+    nonisolated(unsafe) private static var told: Set<String> = []
+    /// What stands for one that we have no drawing of; the console is told once. tools/symbol_sheet.py has them all.
+    private func undrawn(_ box: CGRect, _ line: CGFloat, _ per: CGFloat, _ look: Look) -> [SymbolPiece] {
+        let near = SymbolMaker(line: line, per: per, weight: look.weight).near(plain, in: box)
+        if Self.lock.withLock({ Self.told.insert(name).inserted }) { FileHandle.standardError.write(Data("blinkrun: there is no drawing of the symbol \(name) yet, \(near?.0 ?? "a plain frame") stands for it\n".utf8)) }
+        return near?.1 ?? SymbolMaker.neutral(box, line)
+    }
+
     // What was put together stays, for the next time that it is drawn.
     private struct Made: Hashable { var name: String, size: CGSize, look: Look }
     private static let lock = NSLock()
@@ -68,11 +92,14 @@ public nonisolated struct Symbol: Sendable {
         let key = Made(name: name, size: size, look: look)
         if let p = Self.lock.withLock({ Self.made[key] }) { return p }
         let box = drawn(in: CGRect(origin: .zero, size: size), look: look), k = look.size / 100 * size.width / max(0.01, room(look).size.width), line = thick(look) * k
-        let all = SymbolMaker(line: line, per: k * SymbolMix(look).scale, weight: look.weight).pieces(plain, in: box) ?? SymbolMaker.neutral(box, line)
-        Self.lock.withLock { if Self.made.count > 300 { Self.made = [:] }; Self.made[key] = all }
-        return all
+        let all = SymbolMaker(line: line, per: k * SymbolMix(look).scale, weight: look.weight).pieces(plain, in: box) ?? undrawn(box, line, k * SymbolMix(look).scale, look)
+        let suited = SymbolMaker.suited(all, line, facts.colours)
+        Self.lock.withLock { if Self.made.count > 300 { Self.made = [:] }; Self.made[key] = suited }
+        return suited
     }
 }
+
+@_spi(Modules) public enum SymbolWish: String, Sendable { case template, hierarchical, multicolor, automatic }
 
 /// What is known of one of the system's symbols. It comes out of a table in the program, name by name.
 nonisolated struct SymbolFacts: Sendable {
@@ -80,7 +107,14 @@ nonisolated struct SymbolFacts: Sendable {
     var name: String
     /// How it is where words go from right to left: 0 the same, 1 as in a mirror, 2 another picture in some part.
     var turn = 0
+    /// Its ranks: a letter for the colour that each has by itself, and for the sign in a badge (sizes.txt)
+    var colours: [UInt8] = []
     var thin: SymbolExtent, usual: SymbolExtent, bold: SymbolExtent
+    /// How much more is free at the sides than the law says, for the few whose small and large scale have margins of their own: in the thinnest, the
+    /// usual and the boldest weight, first of the small scale and then of the large one, at the left and then at the right
+    var apart: [CGFloat]?
+    /// What sticks out at the left and at the right of what it is lined up by, in the usual, the thinnest and the boldest weight
+    var out: [CGFloat]?
     /// About as large as most are, for what isn't known
     static let usual: SymbolFacts = {
         func e(_ w: CGFloat) -> SymbolExtent { SymbolExtent(left: 0.0873, width: w, right: 0.0873, up: w / 2, down: w / 2) }
@@ -100,10 +134,13 @@ nonisolated struct SymbolFacts: Sendable {
         let b = Painter.symbol(0, name)
         // An old name has the one of now after a 2.
         if b.first == 2 { return of(String(decoding: b[1...], as: UTF8.self)) }
-        guard b.count == 63 else { return nil }
-        func n(_ i: Int) -> CGFloat { let at = 3 + 4 * i; return CGFloat(Int32(bitPattern: UInt32(b[at]) | UInt32(b[at + 1]) << 8 | UInt32(b[at + 2]) << 16 | UInt32(b[at + 3]) << 24)) / 16384 }
-        func extent(_ i: Int) -> SymbolExtent { let down = n(i + 2) + SymbolMix.middle; return SymbolExtent(left: n(i + 3), width: n(i), right: n(i + 4), up: n(i + 1) - down, down: down) }
-        return SymbolFacts(name: name, turn: Int(b[2]), thin: extent(0), usual: extent(5), bold: extent(10))
+        guard b.count >= 67 else { return nil }
+        func n(_ i: Int) -> CGFloat { let at = 7 + 4 * i; return CGFloat(Int32(bitPattern: UInt32(b[at]) | UInt32(b[at + 1]) << 8 | UInt32(b[at + 2]) << 16 | UInt32(b[at + 3]) << 24)) / 30000 }
+        // Widths and heights were rounded up.
+        let half: CGFloat = 0.5 / 30000
+        func extent(_ i: Int) -> SymbolExtent { let down = n(i + 2) + SymbolMix.middle; return SymbolExtent(left: n(i + 3), width: n(i) - half, right: n(i + 4), up: n(i + 1) - half - down, down: down) }
+        let more = b.count > 67 ? (15..<33).map(n) : nil
+        return SymbolFacts(name: name, turn: Int(b[2]), colours: b[3] == UInt8(ascii: ".") ? [] : Array(b[3..<7]), thin: extent(0), usual: extent(5), bold: extent(10), apart: more.flatMap { $0[..<12].contains { $0 != 0 } ? Array($0[..<12]) : nil }, out: more.flatMap { $0[12...].contains { $0 != 0 } ? Array($0[12...]) : nil })
     }
     /// How we draw it, in the language of SymbolParts.swift, if it has a drawing of its own.
     static func drawing(_ name: String) -> [UInt8]? {

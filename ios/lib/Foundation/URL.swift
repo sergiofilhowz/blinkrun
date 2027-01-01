@@ -432,3 +432,17 @@ open class NSURLComponents: NSObject, NSCopying, @unchecked Sendable {
     open var fragment: String? { get { held.fragment } set { held.fragment = newValue } }
     open var queryItems: [URLQueryItem]? { get { held.queryItems } set { held.queryItems = newValue } }
 }
+extension URLComponents: ObjectBridged { public func _bridgeToObjectiveC() -> NSURLComponents { NSURLComponents(self) }; public static func from(_ o: NSURLComponents) -> URLComponents? { o.held } }
+
+open class NSURLQueryItem: NSObject, NSCopying, @unchecked Sendable {
+    let held: URLQueryItem
+    init(_ i: URLQueryItem) { held = i }
+    public convenience init(name: String, value: String?) { self.init(URLQueryItem(name: name, value: value)) }
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+    open var name: String { held.name }
+    open var value: String? { held.value }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSURLQueryItem)?.held == held }
+    open override var hash: Int { held.hashValue }
+    open override var description: String { "<\(type(of: self)) \(ObjectBox.at(self))> {name = \(name), value = \(value ?? "(null)")}" }
+}
+extension URLQueryItem: ObjectBridged { public func _bridgeToObjectiveC() -> NSURLQueryItem { NSURLQueryItem(self) }; public static func from(_ o: NSURLQueryItem) -> URLQueryItem? { o.held } }

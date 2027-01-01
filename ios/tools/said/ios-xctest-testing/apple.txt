@@ -1,0 +1,323 @@
+Failed   Q_ios_xctest_testing_Tests/a name with spaces 0.000 s
+         Expectation failed: 1 == Int("2")
+         Int("2") → 2
+Failed   Q_ios_xctest_testing_Tests/Shown so 0.000 s
+         Expectation failed: 1 == Int("2")
+         Int("2") → 2
+Skipped  Q_ios_xctest_testing_Tests/MMixed/testCancel() 0.013 s
+Passed   Q_ios_xctest_testing_Tests/MMixed/testCurrent() 0.001 s
+Failed   Q_ios_xctest_testing_Tests/MMixed/testExpect() 0.008 s
+         Expectation failed: a == 2: mixed
+         a == 2 → false
+         a → 1
+Expected Failure Q_ios_xctest_testing_Tests/MMixed/testKnown() 0.001 s
+Failed   Q_ios_xctest_testing_Tests/MMixed/testRecord() 0.001 s
+         Issue recorded: mixed
+Failed   Q_ios_xctest_testing_Tests/MMixed/testRequire() 0.002 s
+         Expectation failed: a == 2: a == 2 → false
+         a → 1
+Passed   Q_ios_xctest_testing_Tests/MMixed/testWarning() 0.001 s
+         Issue recorded: mixed
+Failed   Q_ios_xctest_testing_Tests/AExpect/equal() 0.001 s
+         Expectation failed: a == 2
+         a → 1
+Failed   Q_ios_xctest_testing_Tests/AExpect/equalWords() 0.000 s
+         Expectation failed: a == "two"
+         a → "one": they differ
+Failed   Q_ios_xctest_testing_Tests/AExpect/equalLists() 0.000 s
+         Expectation failed: a == [1, 3, 4]
+         a → [1, 2, 3]
+Failed   Q_ios_xctest_testing_Tests/AExpect/equalStructs() 0.000 s
+         Expectation failed: a == Point(x: 1, y: 3)
+         a → Point(x: 1, y: 2)
+Failed   Q_ios_xctest_testing_Tests/AExpect/less() 0.000 s
+         Expectation failed: a < b
+         a → 3.5
+         b → 2.0
+Failed   Q_ios_xctest_testing_Tests/AExpect/contains() 0.001 s
+         Expectation failed: all.contains("c")
+         all → ["a", "b"]
+Failed   Q_ios_xctest_testing_Tests/AExpect/empty() 0.000 s
+         Expectation failed: all.isEmpty
+         all → [1, 2]
+         isEmpty → false
+Failed   Q_ios_xctest_testing_Tests/AExpect/not() 0.000 s
+         Expectation failed: !yes
+         yes → true
+Failed   Q_ios_xctest_testing_Tests/AExpect/notCall() 0.000 s
+         Expectation failed: !all.contains(1)
+         all.contains(1) → true
+Failed   Q_ios_xctest_testing_Tests/AExpect/notParens() 0.000 s
+         Expectation failed: !(a == b)
+         a == b → true
+Failed   Q_ios_xctest_testing_Tests/AExpect/both() 0.000 s
+         Expectation failed: a == 1 && b == 3
+         a == 1 → true
+         b == 3 → false
+Failed   Q_ios_xctest_testing_Tests/AExpect/either() 0.000 s
+         Expectation failed: a == 2 || b == 3
+         a == 2 → false
+         b == 3 → false
+Failed   Q_ios_xctest_testing_Tests/AExpect/value() 0.000 s
+         Expectation failed: yes
+Failed   Q_ios_xctest_testing_Tests/AExpect/literal() 0.003 s
+         Expectation failed: Bool(false)
+         false → ()
+Failed   Q_ios_xctest_testing_Tests/AExpect/kinds() 0.008 s
+         Expectation failed: v is String
+         v → 1
+         String → Int
+Failed   Q_ios_xctest_testing_Tests/AExpect/optional() 0.003 s
+         Expectation failed: a == 1
+         a → nil
+Failed   Q_ios_xctest_testing_Tests/AExpect/optionalThere() 0.002 s
+         Expectation failed: a == nil
+         a → 4
+Failed   Q_ios_xctest_testing_Tests/AExpect/optionalNotNil() 0.000 s
+         Expectation failed: a != nil
+         a → nil
+Failed   Q_ios_xctest_testing_Tests/AExpect/enums() 0.003 s
+         Expectation failed: a == .green
+         a → .red
+Failed   Q_ios_xctest_testing_Tests/AExpect/classes() 0.004 s
+         Expectation failed: a === b
+         a → Q_ios_xctest_testing_Tests.Thing
+         b → Q_ios_xctest_testing_Tests.Thing
+Failed   Q_ios_xctest_testing_Tests/AExpect/property() 0.000 s
+         Expectation failed: t.x == 5
+         t.x → 1
+Failed   Q_ios_xctest_testing_Tests/AExpect/function() 0.000 s
+         Expectation failed: two() == 3
+         two() → 2
+Failed   Q_ios_xctest_testing_Tests/AExpect/functionOfTwo() 0.002 s
+         Expectation failed: same(1, as: 2)
+         1 → ()
+         2 → 1
+Failed   Q_ios_xctest_testing_Tests/AExpect/awaited() 0.000 s
+         Expectation failed: await two() == 3
+Failed   Q_ios_xctest_testing_Tests/AExpect/tried() 0.000 s
+         Expectation failed: try two() == 3
+Failed   Q_ios_xctest_testing_Tests/AExpect/manyLines() 0.000 s
+         Expectation failed: a == 2
+         a → 1
+Failed   Q_ios_xctest_testing_Tests/AExpect/twice() 0.000 s
+         Expectation failed: a == 2
+         a → 1
+         Expectation failed: a == 3
+         a → 1: second 1
+Failed   Q_ios_xctest_testing_Tests/AExpect/aComment() 0.000 s
+         Expectation failed: 1 == Int("2")
+         Int("2") → 2: // why this is so
+Failed   Q_ios_xctest_testing_Tests/AExpect/require() 0.000 s
+         Expectation failed: a == 2
+         a → 1
+Failed   Q_ios_xctest_testing_Tests/AExpect/unwrap() 0.000 s
+         Expectation failed: a
+Failed   Q_ios_xctest_testing_Tests/AExpect/unwrapCall() 0.001 s
+         Expectation failed: all.first
+         all → []
+         first → nil: there is one
+Failed   Q_ios_xctest_testing_Tests/AExpect/unwrapCast() 0.001 s
+         Expectation failed: v as? String
+         v → 1
+         String → Int
+Failed   Q_ios_xctest_testing_Tests/AExpect/requireCaught() 0.007 s
+         Expectation failed: 1 == Int("2")
+         Int("2") → 2
+Failed   Q_ios_xctest_testing_Tests/AExpect/text() 0.000 s
+         Expectation failed: s == "line one\nline 2"
+         s → "line one
+         line two"
+         "line one\nline 2" → "line one
+         line 2"
+Failed   Q_ios_xctest_testing_Tests/AExpect/sets() 0.001 s
+         Expectation failed: s == [2]
+         s → [1]
+Failed   Q_ios_xctest_testing_Tests/AExpect/maps() 0.003 s
+         Expectation failed: s == ["a": 2]
+         s → ["a": 1]
+Failed   Q_ios_xctest_testing_Tests/AExpect/ranges() 0.002 s
+         Expectation failed: r == 1..<4
+         r → 1 ..< 3
+         1..<4 → 1 ..< 4
+         Expectation failed: (1...3) == (1...4)
+         (1...3) → 1 ... 3
+         (1...4) → 1 ... 4
+Failed   Q_ios_xctest_testing_Tests/AExpect/data() 0.006 s
+         Expectation failed: d == Data([3])
+         d → 2 bytes
+         Data([3]) → 1 bytes
+Failed   Q_ios_xctest_testing_Tests/AExpect/dates() 0.002 s
+         Expectation failed: d == Date(timeIntervalSince1970: 1)
+         d → 1970-01-01 00:00:00 +0000
+         Date(timeIntervalSince1970: 1) → 1970-01-01 00:00:01 +0000
+Failed   Q_ios_xctest_testing_Tests/BThrows/none() 0.001 s
+         Expectation failed: an error was expected but none was thrown and "1" was returned: Wrong.self
+         Wrong → <not evaluated>
+         self → <not evaluated>
+Failed   Q_ios_xctest_testing_Tests/BThrows/another() 0.004 s
+         Expectation failed: expected error of type DecodingError, but ".bad" of type Wrong was thrown instead: DecodingError.self
+         DecodingError → <not evaluated>
+         self → <not evaluated>
+Failed   Q_ios_xctest_testing_Tests/BThrows/never() 0.000 s
+         Expectation failed: an error was thrown when none was expected: ".bad" of type Wrong: Never.self
+         Never → <not evaluated>
+         self → <not evaluated>
+Failed   Q_ios_xctest_testing_Tests/BThrows/instance() 0.000 s
+         Expectation failed: expected error ".bad" of type Wrong, but ".worse(1)" of type Wrong was thrown instead: Wrong.bad
+         Wrong → <not evaluated>
+         bad → <not evaluated>
+Failed   Q_ios_xctest_testing_Tests/BThrows/instanceNone() 0.000 s
+         Expectation failed: an error was expected but none was thrown and "1" was returned: Wrong.bad
+         Wrong → <not evaluated>
+         bad → <not evaluated>: why
+Passed   Q_ios_xctest_testing_Tests/BThrows/returned() 0.000 s
+Failed   Q_ios_xctest_testing_Tests/BThrows/required() 0.000 s
+         Expectation failed: an error was expected but none was thrown and "1" was returned: Wrong.self
+         Wrong → <not evaluated>
+         self → <not evaluated>
+Failed   Q_ios_xctest_testing_Tests/BThrows/thrown() 0.001 s
+         Caught error: .worse(3)
+Failed   Q_ios_xctest_testing_Tests/BThrows/thrownNS() 0.003 s
+         Caught error: Error Domain=dom Code=3 "said" UserInfo={NSLocalizedDescription=said}
+Failed   Q_ios_xctest_testing_Tests/BThrows/thrownTold() 0.002 s
+         Caught error: Told()
+Failed   Q_ios_xctest_testing_Tests/BThrows/thrownMissing() 0.003 s
+         Caught error: Error Domain=NSCocoaErrorDomain Code=260 "The file “x” couldn’t be opened because there is no such file." UserInfo={NSFilePath=/nowhere/x, NSURL=file:///nowhere/x, NSUnderlyingError=0x105c164f0 {Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory"}}
+Failed   Q_ios_xctest_testing_Tests/BThrows/thrownDecoding() 0.002 s
+         Caught error: DecodingError.typeMismatch: Expected value of type Array<Any>. Debug description: Expected to decode Array<Any> but found a dictionary instead.
+Failed   Q_ios_xctest_testing_Tests/CIssues/record() 0.000 s
+         Issue recorded: recorded
+Failed   Q_ios_xctest_testing_Tests/CIssues/recordNothing() 0.000 s
+         Issue recorded
+Failed   Q_ios_xctest_testing_Tests/CIssues/recordError() 0.000 s
+         Caught error: .worse(4): with words
+Passed   Q_ios_xctest_testing_Tests/CIssues/warning() 0.000 s
+         Issue recorded: only a warning
+Failed   Q_ios_xctest_testing_Tests/CIssues/warningAndError() 0.000 s
+         Issue recorded: an error
+         Issue recorded: a warning
+Expected Failure Q_ios_xctest_testing_Tests/CIssues/known() 0.000 s
+Expected Failure Q_ios_xctest_testing_Tests/CIssues/knownWhy() 0.000 s
+Expected Failure Q_ios_xctest_testing_Tests/CIssues/knownThrown() 0.000 s
+Failed   Q_ios_xctest_testing_Tests/CIssues/knownNot() 0.000 s
+         Known issue was not recorded: none came
+Passed   Q_ios_xctest_testing_Tests/CIssues/knownIntermittent() 0.000 s
+Failed   Q_ios_xctest_testing_Tests/CIssues/knownWhen() 0.000 s
+         Issue recorded: not known
+Failed   Q_ios_xctest_testing_Tests/CIssues/knownMatching() 0.000 s
+         Issue recorded: one
+Failed   Q_ios_xctest_testing_Tests/CIssues/knownOther() 0.000 s
+         Known issue was not recorded
+         Caught error: .bad
+Expected Failure Q_ios_xctest_testing_Tests/CIssues/knownLater() 0.000 s
+Failed   Q_ios_xctest_testing_Tests/CIssues/knownAndNot() 0.000 s
+         Issue recorded: unknown
+Failed   Q_ios_xctest_testing_Tests/CIssues/confirmed() 0.001 s
+         Issue recorded: Confirmation was confirmed 2 times, but expected to be confirmed 1 time
+         heard
+Failed   Q_ios_xctest_testing_Tests/CIssues/confirmedNever() 0.000 s
+         Issue recorded: Confirmation was confirmed 0 times, but expected to be confirmed 1 time
+Failed   Q_ios_xctest_testing_Tests/CIssues/confirmedNone() 0.000 s
+         Issue recorded: Confirmation was confirmed 1 time, but expected to be confirmed 0 times
+Failed   Q_ios_xctest_testing_Tests/CIssues/confirmedRange() 0.000 s
+         Issue recorded: Confirmation was confirmed 1 time, but expected to be confirmed 2 ... 3 time(s)
+Failed   Q_ios_xctest_testing_Tests/CIssues/confirmedFrom() 0.001 s
+         Issue recorded: Confirmation was confirmed 1 time, but expected to be confirmed 2... time(s)
+         from
+Passed   Q_ios_xctest_testing_Tests/CIssues/confirmedRight() 0.000 s
+Failed   Q_ios_xctest_testing_Tests/CIssues/detached() 0.000 s
+         Issue recorded: detached
+         Issue recorded: detached
+Failed   Q_ios_xctest_testing_Tests/CIssues/description() 0.001 s
+         Issue recorded: described
+Failed   Q_ios_xctest_testing_Tests/Arguments, by name/label(n:) 0.000 s
+         Expectation failed: n == 1
+         n → 2
+Failed   Q_ios_xctest_testing_Tests/Arguments, by name/noLabel(_:) 0.000 s
+         Expectation failed: s == "a"
+         s → "b"
+Failed   Q_ios_xctest_testing_Tests/Arguments, by name/two(of:) 0.000 s
+         Issue recorded: of
+Failed   Q_ios_xctest_testing_Tests/Arguments, by name/table(n:s:) 0.000 s
+         Issue recorded: two
+         Issue recorded: two
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/zipped(n:s:) 0.000 s
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/pairs(n:s:) 0.000 s
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/map(k:v:) 0.000 s
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/colors(_:) 0.000 s
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/plain(_:) 0.000 s
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/points(_:) 0.000 s
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/named(_:) 0.000 s
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/optionals(_:) 0.000 s
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/range(_:) 0.000 s
+Skipped  Q_ios_xctest_testing_Tests/Arguments, by name/nothing(_:) 0.000 s
+Failed   Q_ios_xctest_testing_Tests/Arguments, by name/With a name 0.000 s
+         Issue recorded: named
+         Caught error: .bad
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/lists(_:) 0.000 s
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/numbers(_:) 0.000 s
+Passed   Q_ios_xctest_testing_Tests/Arguments, by name/current() 0.003 s
+Passed   Q_ios_xctest_testing_Tests/EScopes/Inner/More/more() 0.000 s
+Passed   Q_ios_xctest_testing_Tests/EScopes/Inner/inside() 0.000 s
+Passed   Q_ios_xctest_testing_Tests/EScopes/one() 0.000 s
+Passed   Q_ios_xctest_testing_Tests/EScopes/cases(_:) 0.000 s
+Failed   Q_ios_xctest_testing_Tests/EScopes/broken() 0.000 s
+         Caught error: .bad
+Passed   Q_ios_xctest_testing_Tests/EScopes/skipped() 0.000 s
+Skipped  Q_ios_xctest_testing_Tests/EScopes/disabled() 0.000 s
+Skipped  Q_ios_xctest_testing_Tests/EScopes/disabledQuietly() 0.000 s
+Skipped  Q_ios_xctest_testing_Tests/EScopes/notEnabled() 0.000 s
+Passed   Q_ios_xctest_testing_Tests/EScopes/enabled() 0.000 s
+Skipped  Q_ios_xctest_testing_Tests/EScopes/disabledTwice() 0.000 s
+Failed   Q_ios_xctest_testing_Tests/EScopes/bug() 0.002 s
+         Issue recorded: with a bug
+Passed   Q_ios_xctest_testing_Tests/EScopes/limit() 0.001 s
+Failed   Q_ios_xctest_testing_Tests/EScopes/mapped() 0.000 s
+         Issue recorded: was
+         mapped
+Passed   Q_ios_xctest_testing_Tests/EScopes/filtered() 0.001 s
+Skipped  Q_ios_xctest_testing_Tests/FOff/a() 0.000 s
+Skipped  Q_ios_xctest_testing_Tests/FOff/b() 0.000 s
+Passed   Q_ios_xctest_testing_Tests/GPlain/a() 0.000 s
+Passed   Q_ios_xctest_testing_Tests/HLife/one() 0.000 s
+Passed   Q_ios_xctest_testing_Tests/HLife/two() 0.000 s
+Passed   Q_ios_xctest_testing_Tests/HLife/still() 0.001 s
+Skipped  Q_ios_xctest_testing_Tests/HLife/cancelled() 0.000 s
+Skipped  Q_ios_xctest_testing_Tests/HLife/cancelledQuietly() 0.001 s
+Passed   Q_ios_xctest_testing_Tests/HLife/cancelledCase(_:) 0.000 s
+Failed   Q_ios_xctest_testing_Tests/HLife/cancelledAfter() 0.000 s
+         Issue recorded: first
+Failed   Q_ios_xctest_testing_Tests/IBroken/a() 0.000 s
+         Caught error: .bad
+Passed   Q_ios_xctest_testing_Tests/JAttach/words() 0.000 s
+Passed   Q_ios_xctest_testing_Tests/JAttach/bytes() 0.000 s
+Passed   Q_ios_xctest_testing_Tests/JAttach/coded() 0.000 s
+         An error occurred while encoding the attachment 'letter.png': Error Domain=NSCocoaErrorDomain Code=3852 "The path extension '.png' cannot be used to attach an instance of EncodingFormat to a test." UserInfo={NSLocalizedDescription=The path extension '.png' cannot be used to attach an instance of EncodingFormat to a test.}
+Passed   Q_ios_xctest_testing_Tests/JAttach/own() 0.003 s
+Passed   Q_ios_xctest_testing_Tests/JAttach/bad() 0.000 s
+         An error occurred while encoding the attachment 'bad': Q_ios_xctest_testing_Tests.Wrong.bad
+Passed   Q_ios_xctest_testing_Tests/JAttach/file() 0.008 s
+Passed   Q_ios_xctest_testing_Tests/JAttach/picture() 0.006 s
+Failed   Q_ios_xctest_testing_Tests/A suite, by name/a() 0.000 s
+         Issue recorded: in a named one
+Passed   Q_ios_xctest_testing_Tests/A suite, by name/b, by name 0.000 s
+Passed   Q_ios_xctest_testing_Tests/LDescribed/words() 0.010 s
+Failed   Q_ios_xctest_testing_Tests/NMixed/fail() 0.005 s
+         Issue recorded: failed - from XCTest
+         Issue recorded: Replace 'XCTFail(...)' with 'Issue.record(...)'.
+Failed   Q_ios_xctest_testing_Tests/NMixed/equal() 0.001 s
+         Issue recorded: XCTAssertEqual failed: ("1") is not equal to ("2") - words
+         Issue recorded: Replace 'XCTAssertEqual(x, y)' with '#expect(x == y)'.
+Failed   Q_ios_xctest_testing_Tests/NMixed/unwrap() 0.012 s
+         Issue recorded: XCTUnwrap failed: expected non-nil value of type "Int"
+         Caught error: UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])
+         Issue recorded: Replace 'try XCTUnwrap(x)' with 'try #require(x)'.
+Failed   Q_ios_xctest_testing_Tests/NMixed/skip() 0.003 s
+         Caught error: XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x102ad3f00>, errorCode: 106)
+Expected Failure Q_ios_xctest_testing_Tests/NMixed/known() 0.001 s
+Failed   Q_ios_xctest_testing_Tests/OMapped/once() 0.000 s
+         Issue recorded: how often
+         +
+         +
+Passed   Asks/Q_ios_xctest_testing/test_answer() 4.199 s

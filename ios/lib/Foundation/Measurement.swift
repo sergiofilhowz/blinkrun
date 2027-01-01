@@ -85,7 +85,8 @@ open class NSMeasurement: NSObject, NSCopying, NSSecureCoding, @unchecked Sendab
     open func encode(with c: NSCoder) { c.encode(doubleValue, forKey: "NS.value"); c.encode(unit, forKey: "NS.unit") }
     open class var supportsSecureCoding: Bool { true }
     open func copy(with zone: NSZone? = nil) -> Any { self }
-    open func canBeConverted(to u: Unit) -> Bool { u.isEqual(unit) || unit is Dimension && u is Dimension && type(of: u) == type(of: unit) }
+    /// Grams are those of kilograms, and nothing of metres.
+    open func canBeConverted(to u: Unit) -> Bool { if u.isEqual(unit) { return true }; guard let a = unit as? Dimension, let b = u as? Dimension else { return false }; return type(of: a).baseUnit().isEqual(type(of: b).baseUnit()) }
     open func converting(to u: Unit) -> Measurement<Unit> {
         if u.isEqual(unit) { return Measurement(value: doubleValue, unit: unit) }
         guard canBeConverted(to: u), let from = unit as? Dimension, let to = u as? Dimension else { fatalError("Cannot convert measurements of differing unit types! self: \(type(of: unit)) unit: \(type(of: u))") }
@@ -98,8 +99,8 @@ open class NSMeasurement: NSObject, NSCopying, NSSecureCoding, @unchecked Sendab
     }
     open func adding(_ m: Measurement<Unit>) -> Measurement<Unit> { with(m, 1) }
     open func subtracting(_ m: Measurement<Unit>) -> Measurement<Unit> { with(m, -1) }
-    open override func isEqual(_ o: Any?) -> Bool { (o as? NSMeasurement).map { Measurement(value: doubleValue, unit: unit) == Measurement(value: $0.doubleValue, unit: $0.unit) } ?? false }
-    open override var hash: Int { Measurement(value: doubleValue, unit: unit).hashValue }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSMeasurement).map { $0.doubleValue == doubleValue && $0.unit.isEqual(unit) } ?? false }
+    open override var hash: Int { doubleValue.hashValue }
 }
 extension Measurement: ObjectBridged {
     public func _bridgeToObjectiveC() -> NSMeasurement { NSMeasurement(doubleValue: value, unit: unit) }

@@ -51,6 +51,7 @@ extension UISplitViewControllerDelegate {
     @_foreign public nonisolated enum PrimaryEdge: Int, Sendable { case leading, trailing }
     @_foreign public nonisolated enum BackgroundStyle: Int, Sendable { case none, sidebar }
     @_foreign public nonisolated enum DisplayModeButtonVisibility: Int, Sendable { case automatic, never, always }
+    @_foreign public nonisolated enum LayoutEnvironment: Int, Sendable { case none, expanded, collapsed }
     @_foreign public nonisolated enum DisplayMode: Int, Sendable {
         case automatic, secondaryOnly, oneBesideSecondary, oneOverSecondary, twoBesideSecondary, twoOverSecondary, twoDisplaceSecondary
         public static let primaryHidden = Self.secondaryOnly, allVisible = Self.oneBesideSecondary, primaryOverlay = Self.oneOverSecondary
@@ -124,7 +125,7 @@ extension UISplitViewControllerDelegate {
     private func takes(_ c: UIViewController) {
         for one in children where one !== c { one.leaves() }
         guard c.parent !== self else { return }
-        addChild(c)
+        takesIn(c)
         c.view.frame = view.bounds
         c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(c.view)

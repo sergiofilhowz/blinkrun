@@ -158,19 +158,27 @@ extension NSManagedObject {
         }
         return nil
     }
-    /// The classes' own `validateName(_:)` come first; what the model says is asked of each property.
+    /// What the model says is asked of each property, and then the class's own `validateName(_:)`.
     final func _validate() throws {
-        var bad: [NSError] = []
+        var bad: [NSError] = [], denied = Set<Int>()
         for i in entity._checked {
             if entity._all[i] is NSRelationshipDescription, isUpdated, !isInserted, !_marks[i] { continue }
             let v = _get(i), p = entity._all[i]
-            if let e = _wrong(i, v, p.validationPredicates.isEmpty ? nil : _plain(i)) { bad.append(e) }
+            if let e = _wrong(i, v, p.validationPredicates.isEmpty ? nil : _plain(i)) { bad.append(e); denied.insert(i) }
         }
-        for name in _validators { do { try _ask(name) } catch { bad.append(error as NSError) } }
+        for (i, ask) in entity._asked(of: self) where !denied.contains(i) {
+            let given = _plain(i)
+            do { if let other = try _ask(ask, given) { _set(i, _taken(other, entity._all[i])) } } catch { bad.append(error as NSError) }
+        }
         if !bad.isEmpty { throw _several(bad) }
     }
-    private var _validators: [String] { [] }
-    private func _ask(_ name: String) throws {}
+    /// What an own `validateName(_:)` puts in the place of a value: nothing where it leaves it, `NSNull` for none
+    final func _ask(_ ask: (AnyObject, Any?, Any?) throws -> Any?, _ given: Any?) throws -> Any? {
+        let was = given.map { $0 as AnyObject }
+        var place: AnyObject? = was
+        try withUnsafeMutablePointer(to: &place) { _ = try ask(self, $0, nil) }
+        return place === was ? nil : place ?? NSNull()
+    }
     /// What must be gone before this may be
     final func _denied() -> [NSError] {
         entity._all.compactMap { p in

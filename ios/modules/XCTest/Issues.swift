@@ -16,11 +16,12 @@ public final class XCTSourceCodeSymbolInfo: NSObject, @unchecked Sendable {
 }
 public final class XCTSourceCodeFrame: NSObject, @unchecked Sendable {
     public let address: UInt64
-    private let known: XCTSourceCodeSymbolInfo?
+    public let symbolInfo: XCTSourceCodeSymbolInfo?
     public var symbolicationError: (any Error)? { nil }
-    public init(address: UInt64, symbolInfo: XCTSourceCodeSymbolInfo?) { (self.address, known) = (address, symbolInfo) }
+    public init(address: UInt64, symbolInfo: XCTSourceCodeSymbolInfo?) { (self.address, self.symbolInfo) = (address, symbolInfo) }
     public convenience init(address: UInt64) { self.init(address: address, symbolInfo: nil) }
-    public func symbolInfo() throws -> XCTSourceCodeSymbolInfo { guard let known else { throw CocoaError(.featureUnsupported) }; return known }
+    /// Apple's has both names, which Swift allows only where they differ.
+    public func symbolInfo(_ none: Void = ()) throws -> XCTSourceCodeSymbolInfo { guard let known: XCTSourceCodeSymbolInfo = symbolInfo else { throw CocoaError(.featureUnsupported) }; return known }
 }
 public final class XCTSourceCodeContext: NSObject, @unchecked Sendable {
     public let callStack: [XCTSourceCodeFrame], location: XCTSourceCodeLocation?
@@ -32,7 +33,7 @@ public final class XCTSourceCodeContext: NSObject, @unchecked Sendable {
 
 open class XCTIssueReference: NSObject, NSCopying, @unchecked Sendable {
     /// `_automation` is what the tests of the interface say, which Apple's has no name for.
-    public enum IssueType: Int, Sendable {
+    @_foreign("XCTIssueType") public enum IssueType: Int, Sendable {
         case assertionFailure, thrownError, uncaughtException, performanceRegression, system, unmatchedExpectedFailure, _automation = 103
         var words: String {
             switch self {
@@ -49,10 +50,14 @@ open class XCTIssueReference: NSObject, NSCopying, @unchecked Sendable {
     public enum Severity: Int, Comparable, Sendable { case warning = 4, error = 8; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
     fileprivate var issue: XCTIssue
     fileprivate init(_ i: XCTIssue) { issue = i }
-    public init(type t: IssueType, compactDescription c: String, detailedDescription d: String?, sourceCodeContext s: XCTSourceCodeContext, associatedError e: (any Error)?, attachments a: [XCTAttachment], severity: Severity = .error) {
+    public init(type t: IssueType, compactDescription c: String, detailedDescription d: String?, sourceCodeContext s: XCTSourceCodeContext, associatedError e: (any Error)?, attachments a: [XCTAttachment], severity: Severity) {
         issue = XCTIssue(type: t, compactDescription: c, detailedDescription: d, sourceCodeContext: s, associatedError: e, attachments: a, severity: severity)
     }
-    public init(type t: IssueType, compactDescription c: String, severity: Severity = .error) { issue = XCTIssue(type: t, compactDescription: c, severity: severity) }
+    public convenience init(type t: IssueType, compactDescription c: String, detailedDescription d: String?, sourceCodeContext s: XCTSourceCodeContext, associatedError e: (any Error)?, attachments a: [XCTAttachment]) {
+        self.init(type: t, compactDescription: c, detailedDescription: d, sourceCodeContext: s, associatedError: e, attachments: a, severity: .error)
+    }
+    public convenience init(type t: IssueType, compactDescription c: String) { self.init(type: t, compactDescription: c, severity: .error) }
+    public convenience init(type t: IssueType, compactDescription c: String, severity: Severity) { self.init(type: t, compactDescription: c, detailedDescription: nil, sourceCodeContext: XCTSourceCodeContext(), associatedError: nil, attachments: [], severity: severity) }
     open var type: IssueType { issue.type }
     open var compactDescription: String { issue.compactDescription }
     open var detailedDescription: String? { issue.detailedDescription }
@@ -111,7 +116,11 @@ public final class XCTExpectedFailure: NSObject, @unchecked Sendable {
     open func stop() { stopDate = Date(); done = 1 }
     open func record(_ i: XCTIssue) { guard i.isFailure else { return }; if i.type == .assertionFailure || i.type == .performanceRegression { failed += 1 } else { odd += 1 } }
     func skip() { skipped = 1 }
-    open var testCaseCount: Int { MainActor.assumeIsolated { test.testCaseCount } }
+    /// Older than issues
+    open func recordFailure(withDescription d: String, inFile f: String?, atLine l: Int, expected: Bool) {
+        record(XCTIssue(type: expected ? .assertionFailure : .uncaughtException, compactDescription: d, sourceCodeContext: XCTSourceCodeContext(location: f.map { XCTSourceCodeLocation(filePath: $0, lineNumber: l) })))
+    }
+    open var testCaseCount: Int { here { test.testCaseCount } }
     open var executionCount: Int { done }
     open var skipCount: Int { skipped }
     open var failureCount: Int { failed }
@@ -122,7 +131,9 @@ public final class XCTExpectedFailure: NSObject, @unchecked Sendable {
     open var totalDuration: TimeInterval { startDate.map { (stopDate ?? Date()).timeIntervalSince($0) } ?? 0 }
     open var testDuration: TimeInterval { totalDuration }
 }
-open class XCTestCaseRun: XCTestRun, @unchecked Sendable {}
+open class XCTestCaseRun: XCTestRun, @unchecked Sendable {
+    open func recordFailure(inTest c: XCTestCase, withDescription d: String, inFile f: String, atLine l: Int, expected: Bool) { here { c.recordFailure(withDescription: d, inFile: f, atLine: l, expected: expected) } }
+}
 open class XCTestSuiteRun: XCTestRun, @unchecked Sendable {
     public private(set) var testRuns: [XCTestRun] = []
     open func addTestRun(_ r: XCTestRun) { testRuns.append(r) }
@@ -167,15 +178,25 @@ extension XCTestObservation {
     private var all: [any XCTestObservation] = []
     public func addTestObserver(_ o: any XCTestObservation) { if !all.contains(where: { $0 === o }) { all.append(o) } }
     public func removeTestObserver(_ o: any XCTestObservation) { all.removeAll { $0 === o } }
-    func tell(_ f: @MainActor (any XCTestObservation) -> Void) { for o in all { MainActor.assumeIsolated { f(o) } } }
+    func tell(_ f: @MainActor (any XCTestObservation) -> Void) { for o in all { here { f(o) } } }
 }
 public let XCTestErrorDomain = "com.apple.XCTestErrorDomain"
-public struct XCTestError: Error, CustomNSError, Hashable, Sendable {
-    public enum Code: Int, Sendable { case timeoutWhileWaiting, failureWhileWaiting }
-    public let code: Code
-    public init(_ c: Code) { code = c }
+public struct XCTestError: Error, CustomNSError, Hashable, @unchecked Sendable {
+    public enum Code: Int, Sendable {
+        case timeoutWhileWaiting, failureWhileWaiting
+        public static func ~= (c: Self, e: any Error) -> Bool { let e = e as NSError; return e.domain == XCTestErrorDomain && e.code == c.rawValue }
+    }
+    public let code: Code, userInfo: [String: Any]
+    public init(_ c: Code, userInfo: [String: Any] = [:]) { (code, self.userInfo) = (c, userInfo) }
+    public static func == (a: Self, b: Self) -> Bool { a as NSError == b as NSError }
+    public func hash(into h: inout Hasher) { h.combine(code) }
     public static var timeoutWhileWaiting: Code { .timeoutWhileWaiting }
     public static var failureWhileWaiting: Code { .failureWhileWaiting }
     public static var errorDomain: String { XCTestErrorDomain }
     public var errorCode: Int { code.rawValue }
+    public var errorUserInfo: [String: Any] { userInfo }
 }
+public typealias XCWaitCompletionHandler = ((any Error)?) -> Void
+/// Whether tests are run in this process
+open class XCTestProbe: NSObject { open class func isTesting() -> Bool { true } }
+public var XCT_UI_TESTING_AVAILABLE: Int32 { 1 }

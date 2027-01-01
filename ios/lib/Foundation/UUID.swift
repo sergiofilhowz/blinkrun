@@ -58,6 +58,8 @@ open class NSUUID: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     let held: UUID
     public override init() { held = UUID() }
     init(_ id: UUID) { held = id }
+    /// Sixteen bytes; of none, all are zero.
+    public init(uuidBytes bytes: UnsafePointer<UInt8>?) { held = bytes.map { UUID(uuid: UnsafeRawPointer($0).loadUnaligned(as: uuid_t.self)) } ?? UUID(high: 0, low: 0) }
     public init?(uuidString: String) { guard let id = UUID(uuidString: uuidString) else { return nil }; held = id }
     public required init?(coder: NSCoder) {
         guard let b = coder.decodeBytes("NS.uuidbytes"), b.count == 16 else { return nil }
@@ -68,6 +70,8 @@ open class NSUUID: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public static var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { self }
     open var uuidString: String { held.uuidString }
+    open func getBytes(_ to: UnsafeMutablePointer<UInt8>) { UnsafeMutableRawPointer(to).storeBytes(of: held.uuid, as: uuid_t.self) }
+    open func compare(_ other: UUID) -> ComparisonResult { held == other ? .orderedSame : held < other ? .orderedAscending : .orderedDescending }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSUUID)?.held == held || o as? UUID == held }
     open override var hash: Int { held.hashValue }
     open override var description: String { uuidString }

@@ -3,7 +3,7 @@ import Foundation
 // What a file of PDF says of colours: functions of numbers, the spaces that colours are counted in, and profiles of those.
 
 /// Numbers out of numbers, as the function in a file says.
-public final class PDFFunction {
+@_spi(Modules) public final class PDFFunction {
     private enum Word { case number(CGFloat), does(String), block([Word]) }
     private enum Kind { case same, sampled([Int], [CGFloat], [CGFloat], [CGFloat], Int), power([CGFloat], [CGFloat], CGFloat), stitched([PDFFunction], [CGFloat], [CGFloat]), code([Word]), many([PDFFunction]) }
     private let kind: Kind, domain: [CGFloat], range: [CGFloat]
@@ -185,7 +185,7 @@ struct PDFBits {
 }
 
 /// What the numbers of a colour mean.
-public indirect enum PDFSpace {
+@_spi(Modules) public indirect enum PDFSpace {
     case gray, rgb, cmyk, calGray([CGFloat], CGFloat), calRGB([CGFloat], [CGFloat], [CGFloat]), lab([CGFloat], [CGFloat]), icc(ICCProfile, PDFSpace), indexed(PDFSpace, Int, [UInt8]), tint(Int, PDFSpace, PDFFunction, [String]), pattern(PDFSpace?)
 
     public static func read(_ t: PDFThing?, _ has: PDFDict?, deep: Int = 0) -> PDFSpace? {
@@ -275,6 +275,7 @@ public indirect enum PDFSpace {
 }
 extension CGColor {
     /// What four inks look like together.
+    static func inks(_ c: [CGFloat]) -> [CGFloat] { let m = max(c[0], c[1], c[2]), k = 1 - m; return k >= 1 ? [0, 0, 0, 1] : c.map { (m - $0) / m } + [k] }
     static func ofInks(_ c: CGFloat, _ m: CGFloat, _ y: CGFloat, _ k: CGFloat) -> (CGFloat, CGFloat, CGFloat) { ((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)) }
 }
 
@@ -299,6 +300,31 @@ public final class ICCProfile: @unchecked Sendable {
             guard curves.count == 3, all.count == 3 else { return nil }
             matrix = (0..<3).flatMap { r in all.map { $0[r] } }
         }
+    }
+    /// A profile for a space that has a name: the places of its lights and the curve from a number to one.
+    static func bytes(of s: CGColorSpace) -> [UInt8]? {
+        func u32(_ v: Int) -> [UInt8] { [UInt8(v >> 24 & 255), UInt8(v >> 16 & 255), UInt8(v >> 8 & 255), UInt8(v & 255)] }
+        func fixed(_ x: CGFloat) -> [UInt8] { u32(Int((x * 65536).rounded()) & 0xFFFF_FFFF) }
+        func text(_ t: String) -> [UInt8] { let u = t.utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 255)] }; return Array("mluc".utf8) + u32(0) + u32(1) + u32(12) + Array("enUS".utf8) + u32(u.count) + u32(28) + u }
+        func light(_ v: [CGFloat]) -> [UInt8] { Array("XYZ ".utf8) + u32(0) + v.flatMap(fixed) }
+        func curve(_ c: Lights.Curve) -> [UInt8] {
+            let (kind, all): (UInt8, [CGFloat]) = switch c { case .straight: (0, [1]); case .power(let g): (0, [g]); case .screen: (3, [2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045]) }
+            return Array("para".utf8) + u32(0) + [0, kind, 0, 0] + all.flatMap(fixed)
+        }
+        var tags: [(String, [UInt8])] = [("desc", text(s.title)), ("cprt", text("No rights reserved")), ("wtpt", light([0.9642, 1, 0.8249]))]
+        if s.model == .monochrome { tags.append(("kTRC", curve((s.name as String? ?? "").contains("Linear") ? .straight : .screen))) }
+        else if s.model == .rgb, let l = s.lights {
+            let m = Lights.by(CGColor.eye, l.to)
+            for (i, n) in ["r", "g", "b"].enumerated() { tags.append((n + "XYZ", light([m[i], m[3 + i], m[6 + i]]))) }
+            for n in ["r", "g", "b"] { tags.append((n + "TRC", curve(l.curve))) }
+        } else { return nil }
+        var table = u32(tags.count), data: [UInt8] = []
+        for (n, d) in tags {
+            table += Array(n.utf8) + u32(132 + 12 * tags.count + data.count) + u32(d.count)
+            data += d + [UInt8](repeating: 0, count: (4 - d.count % 4) % 4)
+        }
+        let head = u32(128 + table.count + data.count) + u32(0) + [4, 0, 0, 0] + Array("mntr".utf8) + Array((s.model == .rgb ? "RGB XYZ " : "GRAYXYZ ").utf8) + [7, 0xEA, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0] + Array("acsp".utf8)
+        return head + [UInt8](repeating: 0, count: 68 - head.count) + [0.9642, 1, 0.8249].flatMap(fixed) + [UInt8](repeating: 0, count: 48) + table + data
     }
     private func u16(_ at: Int) -> Int { at >= 0 && at + 1 < bytes.count ? Int(bytes[at]) << 8 | Int(bytes[at + 1]) : 0 }
     private func u32(_ at: Int) -> Int { u16(at) << 16 | u16(at + 2) }

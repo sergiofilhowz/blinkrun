@@ -106,7 +106,6 @@ public func task_info(_ task: task_t, _ flavor: task_flavor_t, _ out: task_info_
     }
 }
 public func task_threads(_ task: task_t, _ list: UnsafeMutablePointer<thread_act_array_t?>!, _ count: UnsafeMutablePointer<mach_msg_type_number_t>!) -> kern_return_t { unready("task_threads") }
-@discardableResult public func mach_port_deallocate(_ task: mach_port_t, _ port: mach_port_t) -> kern_return_t { return KERN_SUCCESS }
 @discardableResult public func vm_deallocate(_ task: mach_port_t, _ at: vm_address_t, _ size: vm_size_t) -> kern_return_t { return KERN_SUCCESS }
 
 /// How much memory an app may still have, on a phone with room to spare.
@@ -125,8 +124,8 @@ public func dlopen(_ path: UnsafePointer<CChar>!, _ mode: Int32) -> UnsafeMutabl
     guard let path else { return wholeProgram }
     return String(cString: path).hasSuffix("/libAccessibility.dylib") ? accessibility : nil
 }
-// Who would have a say in where tasks run puts a function in one of these. All of them run here in one thread, in the order in
-// which they can go on, which is what such a function is for: it is kept, and never called.
+// Who would have a say in where tasks run puts a function in one of these. It is kept and never called: what such a function
+// is for is to have the pool's work done by the main thread, and that is done while there is one.
 private var hooks: [String: UnsafeMutableRawPointer] = [:]
 private func hook(_ name: String) -> UnsafeMutableRawPointer {
     if let it = hooks[name] { return it }
@@ -137,12 +136,30 @@ private func hook(_ name: String) -> UnsafeMutableRawPointer {
     if name == "malloc_logger" { _native_tell_blocks(Int(bitPattern: made)) }
     return made
 }
+/// Whether a test of Swift Testing runs now. In one of XCTest its functions have nothing to say, and aren't found.
+public var _isInTesting: () -> Bool = { false }
 public func dlsym(_ from: UnsafeMutableRawPointer!, _ symbol: UnsafePointer<CChar>!) -> UnsafeMutableRawPointer! {
     let name = String(cString: symbol)
     let whole = from == wholeProgram || from == UnsafeMutableRawPointer(bitPattern: -2)
     if whole, name == "malloc_logger" || name.hasPrefix("swift_task_enqueue") && name.hasSuffix("_hook") { return hook(name) }
+    if whole, name.hasPrefix("$s") {
+        let at = _symbol(name)
+        if at == 1, name.hasPrefix("$s7Testing"), !_isInTesting() { return nil }
+        if at == 1 { unready("dlsym of \(name)") }
+        return UnsafeMutableRawPointer(bitPattern: at)
+    }
     guard let from, from == accessibility else { return nil }
     let get: @convention(c) () -> Int32 = { drawnUp }, put: @convention(c) (Int32) -> Void = { drawnUp = $0 }
     return name == "_AXSAutomationEnabled" ? unsafeBitCast(get, to: UnsafeMutableRawPointer.self) : name == "_AXSSetAutomationEnabled" ? unsafeBitCast(put, to: UnsafeMutableRawPointer.self) : nil
+}
+/// The program is the only one that is loaded.
+public func _dyld_image_count() -> UInt32 { return 1 }
+public func _dyld_get_image_name(_ i: UInt32) -> UnsafePointer<CChar>! { return i == 0 ? UnsafePointer(CommandLine.unsafeArgv[0]) : nil }
+public func _dyld_get_image_header(_ i: UInt32) -> UnsafePointer<mach_header>! { return i == 0 ? unready("_dyld_get_image_header") : nil }
+public func _dyld_get_image_vmaddr_slide(_ i: UInt32) -> Int { return i == 0 ? unready("_dyld_get_image_vmaddr_slide") : 0 }
+public struct mach_header {
+    public var magic: UInt32, cputype: Int32, cpusubtype: Int32, filetype: UInt32, ncmds: UInt32, sizeofcmds: UInt32, flags: UInt32
+    public init() { (magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags) = (0, 0, 0, 0, 0, 0, 0) }
+    public init(magic: UInt32, cputype: Int32, cpusubtype: Int32, filetype: UInt32, ncmds: UInt32, sizeofcmds: UInt32, flags: UInt32) { (self.magic, self.cputype, self.cpusubtype, self.filetype, self.ncmds, self.sizeofcmds, self.flags) = (magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags) }
 }
 @discardableResult public func dlclose(_ library: UnsafeMutableRawPointer!) -> Int32 { return 0 }

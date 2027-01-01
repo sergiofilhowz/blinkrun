@@ -1,0 +1,5 @@
+Items<String>
+1 1
+Inner<String> Inner<Int>
+Array<Box<Int>> Box<Int>
+exit 0
