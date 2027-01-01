@@ -18,7 +18,7 @@
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
 @_native("rt.line_breaks") func _lineBreaks(_ at: Int, _ count: Int, _ into: Int) -> Int
 @_native("rt.hyphen_cuts") func _hyphenCuts(_ at: Int, _ count: Int, _ language: Int, _ size: Int, _ into: Int) -> Int
-/// Of the time zones that come with blinkrun: 0 one by its name, as a file of the tz database, 1 all names, a line each, 2 the version.
+/// Of the time zones that come with blinkrun: 0 one by its name, as a file of the tz database, 1 the names that an iPhone lists, a line each, 2 the version.
 /// How long it is, and it is written if there is room for it.
 @_native("rt.zone") func _zone(_ what: Int, _ name: String, _ to: Int, _ room: Int) -> Int
 public func _zoneBytes(_ what: Int, _ name: String = "") -> [UInt8] {
