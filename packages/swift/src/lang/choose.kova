@@ -3272,7 +3272,12 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
     let q: u32 = w->type_of(y.decl)
     let holder_x: u32 = w.holder(x.decl)
     let holder_y: u32 = w.holder(y.decl)
+    let given_x: bool = w.extends_protocol(holder_x)
+    let given_y: bool = w.extends_protocol(holder_y)
     if w.types.kind(p) != Kd.Function || w.types.kind(q) != Kd.Function || a.kind == Dk.Var {
+        if given_x != given_y && holder_x != 0 && holder_y != 0 {
+            return given_y
+        }
         if holder_x != 0 && holder_y != 0 && w.subject(holder_x) == w.subject(holder_y) {
             let asked: bool = (a.flags & D_REQUIREMENT) != 0
             if asked != ((b.flags & D_REQUIREMENT) != 0) && w.requirement_count(holder_y) == 0 {
@@ -3281,7 +3286,12 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
         }
         return w->is_nearer(holder_x, holder_y, x.decl, y.decl)
     }
-    if w.extends_protocol(holder_x) && w.extends_protocol(holder_y) {
+    if given_x != given_y && w->has_own_types(x.decl) == w->has_own_types(y.decl) {
+        // What an extension of a protocol has for everyone goes after what a type has, and after what
+        // a protocol asks for, be it one that this one refines.
+        return given_y
+    }
+    if given_x && given_y {
         let first: bool = w->self_goes(x.decl, y.decl)
         if first != w->self_goes(y.decl, x.decl) {
             return first

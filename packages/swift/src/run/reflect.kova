@@ -253,7 +253,7 @@ fn (r: mut Runner)->put_any(out: u64, type: u32, at: u64) {
         set_words(out, 0, r.m->info(lang::T_VOID))
         return
     }
-    if r.m.is_class(type) {
+    if r.m.is_class(type) || r.m.is_bare(type) {
         let object: u64 = raw::get64(at)
         raw::set32(object + COUNT, raw::get32(object + COUNT) + 1)
         set_words(out, object, raw::get64(object) | 1)

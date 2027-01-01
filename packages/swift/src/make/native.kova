@@ -776,10 +776,7 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
                 x[1].v[0],
                 0,
             )
-            // As an `any` has an object: with its class
-            let made: Val = m->call_runtime("object", [a, whole], 1)
-            let of: u32 = m.c->operate(code::Op.Or, code::AS_64, a, m.c->number(1), 0)
-            return Val.words(result, [made.v[0], of])
+            return m->call_runtime("object", [a, whole], 1).as_type(result)
         }
         "room_of" => {
             let all: Val = m->call_runtime("room", [a], 1)

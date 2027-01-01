@@ -162,6 +162,8 @@ pub struct Maker {
     serial: u32,
     pub problems: List<String>,
     chains: List<ChainEnd>,
+    // `self.init(…)!`: one that gives nothing ends the program.
+    forced: bool,
     writes: List<u32>,
     all_writes: List<Write>,
     // An operator's chain is there already.
@@ -300,6 +302,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         serial: 0,
         problems: List<String>.new(),
         chains: List<ChainEnd>.new(),
+        forced: false,
         writes: List<u32>.new(),
         all_writes: List<Write>.new(),
         chaining: false,
@@ -557,6 +560,11 @@ pub fn (m: Maker).decl_of(type: u32) u32 {
         return t.a
     }
     return 0
+}
+
+// `AnyObject`, which is the object and nothing else: its class is asked of it.
+pub fn (m: Maker).is_bare(type: u32) bool {
+    return m.kind_of(type) == lang::Kd.Any && m.w.is_object_type(type)
 }
 
 pub fn (m: Maker).is_class(type: u32) bool {

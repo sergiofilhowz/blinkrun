@@ -57,7 +57,7 @@ const FLAGS: [1]String = ["BLINKRUN_IOS"]
 
 const PLAIN: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
 
-const TARGET: [4]String = ["x86_64", "_Native", "little", "_64"]
+const TARGET: [5]String = ["x86_64", "_ObjC", "_multithreaded", "little", "_64"]
 
 // The feature by which `async` functions stay where they are called from
 const STAYS: String = "NonisolatedNonsendingByDefault"

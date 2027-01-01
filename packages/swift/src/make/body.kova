@@ -1139,6 +1139,8 @@ fn (m: mut Maker)->call_own_init(
         m->write_back(writes)
         return v
     }
+    let forced: bool = m.forced
+    m.forced = false
     let frame: Frame = m.frames[own_self]
     let self: Val = m->local_value(frame.self_decl)
     let writes: usize = m.writes.len()
@@ -1161,8 +1163,16 @@ fn (m: mut Maker)->call_own_init(
         let made: u32 = m->run_init(one, args, self, whole)
         m->write_back(writes)
         m->close(mark)
-        if made != 0 && frame.failable_from(m.w.decl(frame.decl)) {
+        if made != 0 && !forced && frame.failable_from(m.w.decl(frame.decl)) {
             m->fail_unless(made, frame)
+        } else if made != 0 {
+            let yes: u32 = m.c->label()
+            let no: u32 = m.c->label()
+            m.c->when(made, yes, no)
+            m.c->put(no)
+            m.c->place(node)
+            m.c->trap(code::TRAP_NIL)
+            m.c->put(yes)
         }
         return Val.nothing(lang::T_VOID)
     }
@@ -1176,7 +1186,7 @@ fn (m: mut Maker)->call_own_init(
     }
     if m.w.unwrapped(v.type) != 0 && m.w.unwrapped(self.type) == 0 {
         let some: Val = m->has_some(v)
-        if frame.failable_from(m.w.decl(frame.decl)) {
+        if !forced && frame.failable_from(m.w.decl(frame.decl)) {
             m->fail_unless(some.v[0], frame)
         }
         v = m->unwrap(v, code::TRAP_NIL)
