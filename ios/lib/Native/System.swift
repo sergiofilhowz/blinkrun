@@ -20,6 +20,7 @@
 @_native("rt.size") func _size(_ at: Int) -> Int
 @_native("rt.resize") func _resize(_ at: Int, _ bytes: Int)
 @_native("rt.tell") func _tell(_ place: Int)
+@_native("rt.is_offline") func _flies(_ x: Int) -> Int
 
 func system(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int {
     return apple(_ask(call, a, b, c, d, e, 0, 0))
@@ -32,6 +33,8 @@ private let _codes: [Int: Int] = [
 ]
 func apple(_ r: Int) -> Int { return r >= 0 || r < -4095 ? r : -(_codes[-r] ?? -r) }
 private var failed: Int32 = 0
+/// Whether the program was begun without a network (`BLINKRUN_NETWORK=off`): then the runtime lets no socket reach anybody but the program itself.
+public var _isOffline: Bool { return _flies(0) != 0 }
 /// Any call of the kernel's, by its number: what it gives, or -errno.
 public func _native_call(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int { return system(call, a, b, c, d, e) }
 /// Memory of a file's, or of nobody's: where it is, or -errno.

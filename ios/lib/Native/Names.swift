@@ -52,6 +52,8 @@ public func _addresses(of host: String, v4: Bool = true, v6: Bool = true, until:
     if name == "localhost" || name.hasSuffix(".localhost") {
         return .success((v6 ? [_Address(v6: [UInt8](repeating: 0, count: 15) + [1])] : []) + (v4 ? [_Address(v4: [127, 0, 0, 1])] : []))
     }
+    // Nobody is asked, and what this machine's own list says of its net isn't so for a phone without one.
+    if _isOffline { return .failure(.unknown) }
     let known = hosts().filter { $0.1.contains(name) }.map(\.0).filter { $0.isV6 ? v6 : v4 }
     if !known.isEmpty { return .success(inOrder(known)) }
     let asking = Asking.now, types: [Int] = v6 && v4 ? [28, 1] : v6 ? [28] : [1]
@@ -69,6 +71,7 @@ public func _addresses(of host: String, v4: Bool = true, v6: Bool = true, until:
 /// The name of an address, or nil if nobody gives it one
 public func _name(of a: _Address) -> String? {
     if let line = hosts().first(where: { $0.0.host == a.host }) { return line.1[0] }
+    if _isOffline { return nil }
     let name = a.isV6 ? a.host.reversed().map { String($0 & 15, radix: 16) + "." + String($0 >> 4, radix: 16) }.joined(separator: ".") + ".ip6.arpa" : a.host.reversed().map { "\($0)" }.joined(separator: ".") + ".in-addr.arpa"
     guard case .success(let all) = ask(name, [12], Asking.now, .max, { false }) else { return nil }
     return all.first?.1

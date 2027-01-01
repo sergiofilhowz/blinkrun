@@ -1,4 +1,5 @@
 @_exported import Foundation
+import Native
 
 // Endpoints, addresses, what a connection is to be like, and the state of the network. Connections and listeners are in Connection.swift.
 
@@ -102,8 +103,8 @@ public struct NWPath: Hashable, Sendable, CustomDebugStringConvertible {
     public func hash(into h: inout Hasher) { h.combine(status); h.combine(availableInterfaces); h.combine(remoteEndpoint) }
 }
 public final class NWPathMonitor: AsyncSequence, @unchecked Sendable {
-    /// The network of the simulated phone: on Wi-Fi, until a test says otherwise.
-    nonisolated(unsafe) private static var now = NWPath(status: .satisfied), all: [ObjectIdentifier: NWPathMonitor] = [:]
+    /// The network of the simulated phone: on Wi-Fi, until a test says otherwise; none where the program was begun without one.
+    nonisolated(unsafe) private static var now = NWPath(status: _isOffline ? .unsatisfied : .satisfied), all: [ObjectIdentifier: NWPathMonitor] = [:]
     public static var network: NWPath {
         get { now }
         set { now = newValue; for m in all.values { m.tell() }; if newValue.status == .satisfied { NWConnection.networkIsBack() } }

@@ -458,6 +458,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.str_normal", raw::at6(str_normal))
     r->name("rt.scalar_info", raw::at2(scalar_info))
     r->name("rt.system", raw::at8(system_call))
+    r->name("rt.is_offline", raw::at1(is_offline))
     r->name("rt.class_above", raw::at1(class_above))
     r->name("rt.math", raw::at3(math_of))
     r->name("rt.fold", raw::at4(fold_text))
@@ -662,6 +663,7 @@ pub fn (r: mut Runner)->run_in(host: mut Host, io: std::Io) u8!std::IoError {
 fn (r: mut Runner)->run(host: mut Host, io: std::Io) u8!std::IoError {
     // Here and not before: a program may be forked from one that has only read its text.
     set_kept(SEED, raw::chance())
+    raw::close_network(r.environment)
     let main: u32 = r.m.w->main_function()
     if main == 0 {
         panic("the program has no main file")

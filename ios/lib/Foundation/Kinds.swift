@@ -51,6 +51,7 @@ enum Kinds {
     }
     /// Whether this machine has a way to anywhere but itself
     static var isOffline: Bool {
+        if _isOffline { return true }
         guard let all = try? String(contentsOfFile: "/proc/net/route", encoding: .utf8) else { return false }
         return all.split(separator: "\n").count < 2 && ((try? String(contentsOfFile: "/proc/net/ipv6_route", encoding: .utf8)) ?? "").split(separator: "\n").allSatisfy { $0.hasSuffix(" lo") }
     }
