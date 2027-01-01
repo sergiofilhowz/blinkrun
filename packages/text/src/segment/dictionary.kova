@@ -3,10 +3,9 @@
 // and what no dictionary has goes to the word before it or up to where the next one is plausible.
 
 import std
+import text::trees
 import text::unicode
 import text::utf16
-
-const DIGIT: u32 = 57
 
 // So many words are looked at together, and so many that begin at one place.
 const AHEAD: usize = 3
@@ -39,21 +38,12 @@ fn tongue_of(c: u32) ?Tongue {
     }
 }
 
-fn (t: Tongue).first_letter() u16 {
+fn (t: Tongue).words() trees::Tree {
     match t {
-        Tongue.Thai => return 0xE00
-        Tongue.Lao => return 0xE80
-        Tongue.Khmer => return 0x1780
-        Tongue.Burmese => return 0x1000
-    }
-}
-
-fn (t: Tongue).all_words() String {
-    match t {
-        Tongue.Thai => return THAI_WORDS
-        Tongue.Lao => return LAO_WORDS
-        Tongue.Khmer => return KHMER_WORDS
-        Tongue.Burmese => return BURMESE_WORDS
+        Tongue.Thai => return trees::Tree.of(trees::THAI)
+        Tongue.Lao => return trees::Tree.of(trees::LAO)
+        Tongue.Khmer => return trees::Tree.of(trees::KHMER)
+        Tongue.Burmese => return trees::Tree.of(trees::BURMESE)
     }
 }
 
@@ -96,48 +86,28 @@ fn none_possible() Possible {
     return Possible{ lengths: [MOST]usize.filled(0), .. }
 }
 
-fn way_at(all: []u8, i: usize) u32 {
-    var n: u32 = 0
-    for k in (i * 5)..<(i * 5 + 5) {
-        n = n * DIGIT + u32(all[k] - '#')
-    }
-    return n
-}
-
-fn (w: mut Possible)->look(text: []u16, at: usize, all: []u8, first: u16) {
+fn (w: mut Possible)->look(signs: []u8, at: usize, all: trees::Tree) {
     w.count = 0
     w.prefix = 0
     var node: usize = 0
-    for i in at..<text.len() {
+    for i in at..<signs.len() {
         w.prefix += 1
-        if text[i] < first || text[i] >= first + 128 {
-            return
-        }
-        let letter: u32 = u32(text[i] - first)
-        var way: u32 = way_at(all, node)
-        for way % 128 != letter {
-            if (way / 128) % 2 == 1 {
-                return
-            }
-            node += 1
-            way = way_at(all, node)
-        }
-        if (way / 256) % 2 == 1 && w.count < MOST {
-            w.lengths[w.count] = i + 1 - at
-            w.count += 1
-        }
-        node = usize(way / 512)
+        node = all.next(node, signs[i])
         if node == 0 {
             return
+        }
+        if all.ends(node) && w.count < MOST {
+            w.lengths[w.count] = i + 1 - at
+            w.count += 1
         }
     }
 }
 
 // How many words begin at `at`, which goes to the end of the longest one.
-fn (w: mut Possible)->candidates(text: []u16, at: mut usize, all: []u8, first: u16) usize {
+fn (w: mut Possible)->candidates(signs: []u8, at: mut usize, all: trees::Tree) usize {
     if w.offset != at {
         w.offset = at
-        w->look(text, at, all, first)
+        w->look(signs, at, all)
     }
     if w.count > 0 {
         at.* += w.lengths[w.count - 1]
@@ -160,21 +130,21 @@ fn (w: mut Possible)->back(at: mut usize) bool {
 }
 
 // The word at `from` that lets the most words follow, of several.
-fn choose(ahead: mut [AHEAD]Possible, n: usize, text: []u16, start: usize, all: []u8, first: u16) {
+fn choose(ahead: mut [AHEAD]Possible, n: usize, signs: []u8, start: usize, all: trees::Tree) {
     var at: usize = start
     let second: usize = (n + 1) % AHEAD
     let third: usize = (n + 2) % AHEAD
-    if at >= text.len() {
+    if at >= signs.len() {
         return
     }
     for {
-        if ahead[second]->candidates(text, mut at, all, first) > 0 {
+        if ahead[second]->candidates(signs, mut at, all) > 0 {
             ahead[n].mark = ahead[n].current
-            if at >= text.len() {
+            if at >= signs.len() {
                 return
             }
             for {
-                if ahead[third]->candidates(text, mut at, all, first) > 0 {
+                if ahead[third]->candidates(signs, mut at, all) > 0 {
                     ahead[n].mark = ahead[n].current
                     return
                 }
@@ -195,23 +165,25 @@ fn is_mark(c: u16) bool {
 
 // Where words meet inside a stretch of one language, counted from its start.
 fn divide(text: []u16, t: Tongue) List<usize> {
-    let words_of_it: String = t.all_words()
-    let all: []u8 = words_of_it.bytes()
     var out = List<usize>.new()
     if text.len() < 4 || (t == Tongue.Thai && text.len() == 4) {
         return out
     }
-    let first: u16 = t.first_letter()
+    let all: trees::Tree = t.words()
+    var signs = List<u8>.new()
+    for c in text {
+        signs->push(all.sign(u32(c)))
+    }
     var ahead: [AHEAD]Possible = [none_possible(), none_possible(), none_possible()]
     var n: usize = 0
     var at: usize = 0
     for at < text.len() {
         let from: usize = at
         var length: usize = 0
-        let found: usize = ahead[n % AHEAD]->candidates(text, mut at, all, first)
+        let found: usize = ahead[n % AHEAD]->candidates(signs, mut at, all)
         if found > 0 {
             if found > 1 {
-                choose(mut ahead, n % AHEAD, text, at, all, first)
+                choose(mut ahead, n % AHEAD, signs, at, all)
             }
             length = ahead[n % AHEAD].lengths[ahead[n % AHEAD].mark]
             at = from + length
@@ -219,7 +191,7 @@ fn divide(text: []u16, t: Tongue) List<usize> {
         }
         if at < text.len() && length < SHORT {
             // What comes next and is no word goes to this one, if it has little in common with one.
-            let next: usize = ahead[n % AHEAD]->candidates(text, mut at, all, first)
+            let next: usize = ahead[n % AHEAD]->candidates(signs, mut at, all)
             if next == 0 && (length == 0 || ahead[n % AHEAD].prefix < SHORT) {
                 at = from + length
                 for {
@@ -230,7 +202,7 @@ fn divide(text: []u16, t: Tongue) List<usize> {
                     }
                     if ends_word(last, t) && begins_word(text[at], t) {
                         var later: usize = at
-                        if ahead[(n + 1) % AHEAD]->candidates(text, mut later, all, first) > 0 {
+                        if ahead[(n + 1) % AHEAD]->candidates(signs, mut later, all) > 0 {
                             break
                         }
                     }
@@ -248,7 +220,7 @@ fn divide(text: []u16, t: Tongue) List<usize> {
             length += 1
         }
         if t == Tongue.Thai && at < text.len() && length > 0 {
-            let next: usize = ahead[n % AHEAD]->candidates(text, mut at, all, first)
+            let next: usize = ahead[n % AHEAD]->candidates(signs, mut at, all)
             at = from + length
             if next == 0 {
                 // Signs that end a shortened or a repeated word.

@@ -24,6 +24,7 @@ test "English words, as an iPhone cuts them" {
     testing::expect(cut("Überraschung", "en") == "Über-raschung")
     testing::expect(cut("table", "en") == "ta-ble")
     testing::expect(cut("https://", "en") == "https://")
+    testing::expect(cut("don't-misunderstand", "en") == "don't-mis-un-der-stand")
     testing::expect(cut("a", "en") == "a")
     testing::expect(cut("1234", "en") == "1234")
 }
@@ -32,4 +33,18 @@ test "other languages" {
     testing::expect(cut("Geschwindigkeit", "de-DE") == "Ge-schwin-dig-keit")
     testing::expect(cut("configuração", "pt_BR") == "con-fi-gu-ra-ção")
     testing::expect(cut("configuration", "ja") == "configuration")
+    // As iOS 27.2 cut them, from ends of words to their beginnings.
+    testing::expect(cut("dell'informazione", "it") == "del-l'in-for-ma-zio-ne")
+    testing::expect(cut("o'clock", "en") == "o'clock")
+    testing::expect(
+        cut("ответственность", "ru") == "от-вет-ствен-ность",
+    )
+    testing::expect(
+        cut("προσβασιμότητα", "el") == "προ-σβα-σι-μό-τη-τα",
+    )
+    testing::expect(cut("tilgjengelighet", "no") == "til-gjen-ge-lig-het")
+    testing::expect(cut("epäjärjestelmällisyys", "fi") == "epä-jär-jes-tel-mäl-li-syys")
+    testing::expect(
+        cut("відповідальність", "uk_UA") == "від-по-від-аль-ність",
+    )
 }

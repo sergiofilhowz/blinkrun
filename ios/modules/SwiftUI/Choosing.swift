@@ -55,6 +55,6 @@ extension RowBox {
             // In a column a link chooses what it stands for. Elsewhere it leads there itself, as does one to a view of its own.
             if m.name == "leads" { return node?.split == nil ? nil : c.fits(m.values[0]) }
         }
-        return place.flatMap { ($0.of as? any Named)?.ids[$0.at] }.flatMap { c.fits($0) }
+        return place.flatMap { ($0.of as? any Named)?.id(at: $0.at) }.flatMap { c.fits($0) }
     }
 }

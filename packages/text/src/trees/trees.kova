@@ -1,0 +1,623 @@
+// The words of languages that are written without blanks, and the patterns by which words are cut
+// at the end of a line: each language's are a tree of letters. In the program a tree is packed, and
+// is unpacked when a text asks for it the first time, for all of the process; `cmd/trees` packs
+// them.
+//
+// A tree is packed from the top down, all that is one letter long first. So whatever a longer word
+// ends in is known when the word comes to it, and says what is likely there.
+
+import c
+import std::math
+import std::ptr
+
+pub const THAI: usize = 0
+pub const LAO: usize = 1
+pub const KHMER: usize = 2
+pub const BURMESE: usize = 3
+
+// Whose patterns there are, from 4 on.
+pub const CUT: [19]String = [
+    "ca",
+    "da",
+    "de",
+    "el",
+    "en",
+    "en_gb",
+    "es",
+    "fi",
+    "fr",
+    "hr",
+    "it",
+    "nb",
+    "nl",
+    "pl",
+    "pt",
+    "ru",
+    "sk",
+    "sv",
+    "uk",
+]
+
+// No letter of a language has this number.
+pub const NO_SIGN: u8 = 127
+
+// Of so many nodes one says where its first child is.
+const EVERY: usize = 64
+
+// A tree as it lies in memory: a node is a number, 0 the top one, and its children are beside each
+// other. `signs` has the letter that leads to each node, 128 more if something ends there, `many`
+// how many children it has, and `notes` where the digits of its pattern are, from 1 on.
+pub struct Tree {
+    letters: Ptr<u16>,
+    letter_count: usize,
+    starts: Ptr<u32>,
+    signs: Ptr<u8>,
+    many: Ptr<u8>,
+    notes: Ptr<u16>,
+    digits: Ptr<u8>,
+}
+
+#c(never_blocks)
+fn kept(which: usize) ?Ptr<u8> {
+    return c::text_kept(u32(which))
+}
+
+#c(never_blocks)
+fn keep(which: usize, tree: []u8) {
+    c::text_keep(u32(which), ptr::of(tree[0]), tree.len())
+}
+
+fn head(at: Ptr<u8>, i: usize) usize {
+    let words: Ptr<u32> = ptr::cast(at)
+    return usize(ptr::read(ptr::add(words, i)))
+}
+
+pub fn Tree.of(which: usize) Tree {
+    var at: ?Ptr<u8> = kept(which)
+    if at == null {
+        var g: Guess = Guess.new(usize(stored(4 * which, 4)), null)
+        keep(which, g->unpack())
+        at = kept(which)
+    }
+    if at == null {
+        panic("no room for a tree of letters")
+    }
+    let letters: Ptr<u16> = ptr::cast(ptr::add(at, head(at, 1)))
+    let starts: Ptr<u32> = ptr::cast(ptr::add(at, head(at, 2)))
+    let notes: Ptr<u16> = ptr::cast(ptr::add(at, head(at, 5)))
+    return Tree{
+        letters: letters,
+        letter_count: head(at, 0),
+        starts: starts,
+        signs: ptr::add(at, head(at, 3)),
+        many: ptr::add(at, head(at, 4)),
+        notes: notes,
+        digits: ptr::add(at, head(at, 6)),
+    }
+}
+
+// The number of a letter in this language.
+pub fn (t: Tree).sign(letter: u32) u8 {
+    var low: usize = 0
+    var high: usize = t.letter_count
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let one: u32 = u32(ptr::read(ptr::add(t.letters, middle)))
+        if one == letter {
+            return u8(middle)
+        }
+        if one < letter {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return NO_SIGN
+}
+
+// Where a letter leads to from a node: 0 if nowhere.
+pub fn (t: Tree).next(node: usize, sign: u8) usize {
+    var child: usize = usize(ptr::read(ptr::add(t.starts, node / EVERY)))
+    for i in (node / EVERY * EVERY)..<node {
+        child += usize(ptr::read(ptr::add(t.many, i)))
+    }
+    for i in child..<(child + usize(ptr::read(ptr::add(t.many, node)))) {
+        if (ptr::read(ptr::add(t.signs, i)) & 127) == sign {
+            return i
+        }
+    }
+    return 0
+}
+
+pub fn (t: Tree).ends(node: usize) bool {
+    return ptr::read(ptr::add(t.signs, node)) >= 128
+}
+
+// What a pattern that ends at a node, so many letters long, says of the place before its letter
+// `i`.
+pub fn (t: Tree).digit(node: usize, i: usize) u8 {
+    return ptr::read(ptr::add(t.digits, usize(ptr::read(ptr::add(t.notes, node))) + i))
+}
+
+// The letters of a language and how each is told: the more often it comes, the fewer answers.
+struct Letters {
+    codes: List<u16>,
+    lengths: List<u8>,
+    answers: List<u16>,
+    // Of each length, the letters in the order of their codes, the first code and where that is.
+    order: List<u8>,
+    first: [17]u32,
+    from: [17]usize,
+}
+
+// What each letter is called, by how many answers it takes.
+pub fn answers_of(lengths: []u8) List<u16> {
+    var out = List<u16>.filled(lengths.len(), 0)
+    var next: u16 = 0
+    for length in 1..<17 {
+        for i in 0..<lengths.len() {
+            if usize(lengths[i]) == length {
+                out[i] = next
+                next += 1
+            }
+        }
+        next = next << 1
+    }
+    return out
+}
+
+fn (g: mut Guess)->letters() Letters {
+    let count: usize = usize(g->byte())
+    var l = Letters{
+        codes: List<u16>.new(),
+        lengths: List<u8>.new(),
+        answers: List<u16>.new(),
+        order: List<u8>.new(),
+        first: [17]u32.filled(0),
+        from: [17]usize.filled(0),
+    }
+    var letter: u32 = 0
+    for _ in 0..<count {
+        let one: u32 = g->byte()
+        var on: u32 = one >> 4
+        if on == 0 {
+            on = g->byte()
+            on |= g->byte() << 8
+        }
+        letter += on
+        l.codes->push(u16(letter))
+        l.lengths->push(u8(one & 15))
+    }
+    l.answers = answers_of(l.lengths)
+    for length in 1..<17 {
+        l.from[length] = l.order.len()
+        for i in 0..<l.lengths.len() {
+            if usize(l.lengths[i]) == length {
+                if l.order.len() == l.from[length] {
+                    l.first[length] = u32(l.answers[i])
+                }
+                l.order->push(u8(i))
+            }
+        }
+    }
+    return l
+}
+
+// A tree that is being unpacked.
+struct Growing {
+    signs: List<u8>,
+    ends: List<bool>,
+    many: List<u8>,
+    depths: List<u8>,
+    parents: List<u32>,
+    children: List<u32>,
+    // The node of the longest end of each node's letters that is in the tree by itself.
+    tails: List<u32>,
+    // What patterns say of the places between the letters up to each node, all that are in them.
+    values: List<u8>,
+    room: usize,
+    notes: List<u16>,
+    digits: List<u8>,
+    known: Map<String, u16>,
+}
+
+fn (t: mut Growing)->add(sign: u8, depth: u8, parent: usize, tail: usize) {
+    t.signs->push(sign)
+    t.ends->push(false)
+    t.many->push(0)
+    t.depths->push(depth)
+    t.parents->push(u32(parent))
+    t.children->push(0)
+    t.tails->push(u32(tail))
+    if t.room > 0 {
+        t.notes->push(0)
+        for _ in 0..<t.room {
+            t.values->push(0)
+        }
+    }
+}
+
+fn (t: Growing).child(node: usize, sign: u8) usize {
+    let from: usize = usize(t.children[node])
+    for i in from..<(from + usize(t.many[node])) {
+        if t.signs[i] == sign {
+            return i
+        }
+    }
+    return 0
+}
+
+fn (t: Growing).class_of(node: usize) u32 {
+    if node == 0 {
+        return 9
+    }
+    return few(usize(t.many[node]))
+}
+
+// A count, roughly.
+fn few(n: usize) u32 {
+    match n {
+        0, 1 => return u32(n)
+        2, 3 => return 2
+        4..=6 => return 3
+        _ => return 4
+    }
+}
+
+// The patterns that what is before a node ends in, and that of its parent, say this of its places.
+fn (t: mut Growing)->gather(node: usize, depth: usize) {
+    let room: usize = t.room
+    let parent: usize = usize(t.parents[node])
+    for i in 0..<depth {
+        t.values[node * room + i] = t.values[parent * room + i]
+    }
+    var tail: usize = usize(t.tails[node])
+    for tail > 0 {
+        if t.ends[tail] {
+            let long: usize = usize(t.depths[tail])
+            for i in 0..=long {
+                let one: u8 = t.digits[usize(t.notes[tail]) + i]
+                let at: usize = node * room + depth - long + i
+                t.values[at] = math::max(t.values[at], one)
+            }
+        }
+        tail = usize(t.tails[tail])
+    }
+}
+
+// The digits of the pattern that ends at a node.
+fn (t: mut Growing)->pattern(g: mut Guess, node: usize, depth: usize) {
+    let room: usize = t.room
+    var highest: u32 = 0
+    for i in 0..=depth {
+        highest = math::max(highest, u32(t.values[node * room + i]))
+    }
+    var letters = List<u32>.filled(depth + 2, 0)
+    var at: usize = node
+    for i in 0..<depth {
+        letters[depth - i] = u32(t.signs[at]) + 1
+        at = usize(t.parents[at])
+    }
+    var said = List<u8>.new()
+    var some: u32 = 0
+    for i in 0..=depth {
+        let now: u32 = u32(t.values[node * room + i])
+        var before: u32 = 0
+        var after: u32 = 0
+        if i > 0 {
+            before = u32(t.values[node * room + i - 1])
+        }
+        if i < depth {
+            after = u32(t.values[node * room + i + 1])
+        }
+        var later: u32 = 0
+        for k in (i + 1)..=depth {
+            later = math::max(later, u32(t.values[node * room + k]))
+        }
+        let left: u32 = u32(depth - i)
+        let like: [HEARD]u32 = [
+            mix(now * 16 + u32(i), u32(math::min(depth, 7)) * 4 + some),
+            mix(letters[i] * 128 + letters[i + 1], some * 16 + now),
+            mix(left * 4 + some, now * 16 + highest),
+            mix(letters[i + 1], now * 4 + some + 2000),
+            mix(before * 16 + after, now * 4 + some),
+            mix(u32(depth) * 4 + some, now * 16 + later),
+        ]
+        var digit: u32 = 0
+        if g->answer(64 + usize((now * 3 + some) * 8 + math::min(left, 7)), like, 2) {
+            digit = 1
+            for digit < 16 {
+                let asker: usize = 400 + usize(math::min(now, 7) * 16 + digit)
+                digit = digit * 2 + u32(g->answer(asker, like, 3 + digit))
+            }
+            digit -= 16
+            some = math::min(some + 1, 2)
+        }
+        said->push(u8(digit))
+    }
+    for i in 0..=depth {
+        t.values[node * room + i] = math::max(t.values[node * room + i], said[i])
+    }
+    let digits = String.from(own said)
+    let old: ?u16 = t.known.get(digits)
+    if old != null {
+        t.notes[node] = old
+        return
+    }
+    t.notes[node] = u16(t.digits.len())
+    t.digits->append(digits.bytes())
+    t.known->put(own digits, t.notes[node])
+}
+
+// Whether something ends at a node.
+fn (t: mut Growing)->end(g: mut Guess, node: usize, depth: usize, like: []u32) {
+    let tail: usize = usize(t.tails[node])
+    let short: u32 = u32(math::min(depth, 7))
+    var highest: u32 = 0
+    var place: u32 = 0
+    if t.room > 0 {
+        t->gather(node, depth)
+        for i in 0..=depth {
+            let one: u32 = u32(t.values[node * t.room + i])
+            if one > highest {
+                highest = one
+                place = u32(i)
+            }
+        }
+    }
+    let long: u32 = u32(t.depths[tail])
+    var tail_ends: u32 = 2
+    if tail > 0 {
+        tail_ends = u32(t.ends[tail])
+    }
+    let all: [HEARD]u32 = [
+        like[1],
+        like[2],
+        mix(highest * 64 + (u32(depth) - place) * 8 + short, 1),
+        mix(u32(tail), 1),
+        mix(tail_ends * 8 + t.class_of(tail), math::min(long, 7)),
+        mix(like[0], tail_ends * 8 + long),
+    ]
+    if g->answer(usize(short + 8 * math::min(highest, 7)), all, 1) {
+        t.ends[node] = true
+        if t.room > 0 {
+            t->pattern(mut g, node, depth)
+        }
+    }
+}
+
+// The letters after a node and after its tail that come after the last one that was told.
+struct Near {
+    signs: [128]u8,
+    count: usize,
+}
+
+fn (n: mut Near)->fill(t: Growing, node: usize, last: i32) {
+    n.count = 0
+    if node == 0 {
+        return
+    }
+    let from: usize = usize(t.children[node])
+    for i in from..<(from + usize(t.many[node])) {
+        if i32(t.signs[i]) > last {
+            n.signs[n.count] = t.signs[i]
+            n.count += 1
+        }
+    }
+}
+
+// How many of them go on with a no and a yes, where the answers up to now are `code`; only those
+// stay.
+fn (n: mut Near)->split(l: Letters, code: u32, length: u32) [2]usize {
+    var ways: [2]usize = [0, 0]
+    var stay: usize = 0
+    for i in 0..<n.count {
+        let sign: u8 = n.signs[i]
+        let long: u32 = u32(l.lengths[usize(sign)])
+        let answers: u32 = u32(l.answers[usize(sign)]) | (1 << long)
+        if long > length && (answers >> (long - length)) == code {
+            n.signs[stay] = sign
+            stay += 1
+            ways[usize((answers >> (long - length - 1)) & 1)] += 1
+        }
+    }
+    n.count = stay
+    return ways
+}
+
+fn hint(ways: [2]usize, is_there: bool) u32 {
+    if !is_there {
+        return 4
+    }
+    if ways[0] > 0 {
+        return 2 * u32(ways[1] > 0)
+    }
+    return 3 - 2 * u32(ways[1] > 0)
+}
+
+// The letter that is next among the children of a node.
+fn (g: mut Guess)->letter(
+    l: Letters,
+    near: mut [2]Near,
+    like: []u32,
+    last: u32,
+    tail: usize,
+    far: usize,
+    deep: u32,
+) u8 {
+    let pair: u32 = mix(like[0], last)
+    let three: u32 = mix(like[1], last)
+    let after: u32 = mix(u32(tail), last)
+    var code: u32 = 1
+    for length in 0..<16 {
+        if length > 0 && l.order.len() > l.from[usize(length)] {
+            let i: u32 = code - (1 << u32(length))
+            let first: u32 = l.first[usize(length)]
+            var end: usize = l.order.len()
+            if length < 16 {
+                end = l.from[usize(length) + 1]
+            }
+            if i >= first && l.from[usize(length)] + usize(i - first) < end {
+                return l.order[l.from[usize(length)] + usize(i - first)]
+            }
+        }
+        let one: u32 = hint(near[0]->split(l, code, u32(length)), tail > 0)
+        let two: u32 = hint(near[1]->split(l, code, u32(length)), far > 0)
+        let all: [HEARD]u32 = [
+            mix(like[0], one),
+            pair,
+            three,
+            like[1],
+            mix(one * 8 + two, deep),
+            after,
+        ]
+        code = (
+            code * 2
+            + u32(g->answer(1000 + usize(one * 5 + two + math::min(deep, 7) * 25), all, code + 40))
+        )
+    }
+    panic("a letter of a tree that isn't one")
+}
+
+pub fn (g: mut Guess)->unpack() List<u8> {
+    let longest: usize = usize(g->byte())
+    let bits: u32 = g->byte()
+    let l: Letters = g->letters()
+    g->begin(bits)
+    var t = Growing{
+        signs: List<u8>.new(),
+        ends: List<bool>.new(),
+        many: List<u8>.new(),
+        depths: List<u8>.new(),
+        parents: List<u32>.new(),
+        children: List<u32>.new(),
+        tails: List<u32>.new(),
+        values: List<u8>.new(),
+        room: 0,
+        notes: List<u16>.new(),
+        digits: List<u8>.new(),
+        known: Map<String, u16>.new(),
+    }
+    if longest > 0 {
+        t.room = longest + 1
+    }
+    t->add(NO_SIGN, 0, 0, 0)
+    var near: [2]Near = [
+        Near{ signs: [128]u8.filled(0), count: 0 },
+        Near{ signs: [128]u8.filled(0), count: 0 },
+    ]
+    var node: usize = 0
+    for node < t.signs.len() {
+        let depth: usize = usize(t.depths[node])
+        // What comes before, one letter of it, two and three.
+        var like: [3]u32 = [0, 0, 0]
+        var at: usize = node
+        var all: u32 = 0
+        for i in 0..<3 {
+            var sign: u32 = 0
+            if at > 0 {
+                sign = u32(t.signs[at]) + 1
+                at = usize(t.parents[at])
+            }
+            all = mix(all +% u32(i) + 1, sign)
+            like[i] = all
+        }
+        if node > 0 {
+            t->end(mut g, node, depth, like)
+        }
+        let tail: usize = usize(t.tails[node])
+        let far: usize = usize(t.tails[tail])
+        let deep: u32 = u32(t.depths[tail])
+        t.children[node] = u32(t.signs.len())
+        var last: i32 = -1
+        var count: usize = 0
+        for {
+            near[0]->fill(t, tail, last)
+            near[1]->fill(t, far, last)
+            var left: u32 = 5
+            var further: u32 = 5
+            if tail > 0 {
+                left = few(near[0].count)
+            }
+            if far > 0 {
+                further = few(near[1].count)
+            }
+            let so_far: u32 = u32(math::min(count, 6))
+            let ends: u32 = u32(t.ends[node])
+            var before: u32 = 427
+            if last >= 0 {
+                before = u32(last) + 300
+            }
+            let all_of_it: [HEARD]u32 = [
+                mix(like[0], before),
+                mix(like[1], before),
+                mix(left * 8 + so_far, ends),
+                mix(left * 8 + further, so_far * 32 + deep),
+                mix(u32(far), before),
+                mix(u32(math::min(depth, 7)), so_far * 2 + ends),
+            ]
+            if g->answer(600 + usize(so_far + 8 * ends + 16 * left), all_of_it, 20) {
+                break
+            }
+            let sign: u8 = g->letter(l, mut near, like, before, tail, far, deep)
+            var same: usize = 0
+            if node > 0 {
+                var end: usize = tail
+                for {
+                    same = t.child(end, sign)
+                    if same > 0 || end == 0 {
+                        break
+                    }
+                    end = usize(t.tails[end])
+                }
+            }
+            t->add(sign, u8(depth + 1), node, same)
+            t.many[node] += 1
+            last = i32(sign)
+            count += 1
+        }
+        node += 1
+    }
+    return t.laid_out(l)
+}
+
+fn put(out: mut List<u8>, x: usize, bytes: usize) {
+    for i in 0..<bytes {
+        out->push(u8((x >> (8 * i)) & 255))
+    }
+}
+
+fn (t: Growing).laid_out(l: Letters) List<u8> {
+    let count: usize = t.signs.len()
+    let starts: usize = (28 + 2 * l.codes.len() + 3) / 4 * 4
+    let signs: usize = starts + (count + EVERY - 1) / EVERY * 4
+    let many: usize = signs + count
+    let notes: usize = (many + count + 1) / 2 * 2
+    var out = List<u8>.new()
+    for at in [l.codes.len(), 28, starts, signs, many, notes, notes + 2 * t.notes.len()] {
+        put(mut out, at, 4)
+    }
+    for letter in l.codes {
+        put(mut out, usize(letter), 2)
+    }
+    put(mut out, 0, starts - out.len())
+    for i in 0..<count {
+        if i % EVERY == 0 {
+            put(mut out, usize(t.children[i]), 4)
+        }
+    }
+    for i in 0..<count {
+        out->push(t.signs[i] | (u8(t.ends[i]) << 7))
+    }
+    for n in t.many {
+        out->push(n)
+    }
+    put(mut out, 0, notes - out.len())
+    for n in t.notes {
+        put(mut out, usize(n), 2)
+    }
+    for d in t.digits {
+        out->push(d)
+    }
+    return out
+}

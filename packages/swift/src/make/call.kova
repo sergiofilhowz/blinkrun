@@ -559,7 +559,7 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
         m.caller = whose
         return v
     }
-    m->check(r.decl)
+    m->prepare(r.decl)
     let at: usize = m.at
     let node: u32 = m.node
     let lent: u32 = m.caller
@@ -1011,7 +1011,7 @@ pub fn (m: mut Maker)->block_of(body: u32) u32 {
 
 // The body of the function as if it were written here.
 fn (m: mut Maker)->expand(r: Request, args: []Val, self: Val, result: u32, kind: Ik) Val {
-    m->check(r.decl)
+    m->prepare(r.decl)
     let at: usize = m.at
     let node: u32 = m.node
     if !m.w.modules[usize(m.w.module_of(m.frames[at].decl))].library {

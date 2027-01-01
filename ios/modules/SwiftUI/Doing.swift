@@ -59,7 +59,9 @@ final class KeptNode<Content: View>: Node {
         if !same || self.env.stamp != env.stamp, !first, name == v.name, isStirred, onTheWay.contains(name) { for (i, new) in v.values.enumerated() where i < values.count { set(i, from: values[i], self.env, to: new, env) } }
         if name == "animation", !first, let a = v.values[0] as? Animation?, v.values.count == 1 || !equals(values[1], v.values[1]) { host?.moves(under: self, a) }
         if name == "transaction", !first, let f = v.values.last as? (inout Transaction) -> Void, v.values.count == 1 || !equals(values[0], v.values[0]) { host?.change(under: self, f) }
+        let other = !first && name != v.name
         (name, values, self.env) = (v.name, v.values, env)
+        if other { kid?.each { if $0 is any Sleeper { $0.reshaped() } } }
         if let doing { doing.node = self; doing.began(after: old); host?.watch(self) }
         var inner = env
         (doing.map { $0.environment(&inner) }) ?? tell(name, values, &inner, content: v.content)
@@ -79,7 +81,9 @@ final class KeptNode<Content: View>: Node {
     }
     private static var sided: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "listRowBackground": 0, "safeAreaInset": 3, "toolbar": 0, "searchable": 0, "tabItem": 0, "accessibilityRepresentation": 0, "accessibilityChildren": 0, "accessibilityActions": 0] }
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
-    override func passes(_ from: Node) -> Bool { from === kid }
+    /// It has none yet while that is being made, which asks for it already.
+    override func passes(_ from: Node) -> Bool { kid == nil || from === kid }
+    override func joins(_ kid: Node) -> Bool { kid === self.kid && doing == nil && (ofRows.contains(name) || quiet.contains(name) || inherited.contains(name) || forNext.contains(name)) }
     override func makeBoxes() -> [Box] {
         guard let kid else { return [] }
         if name == "background" || name == "overlay" || name == "mask", values.count > 1, let a = values[1] as? Alignment {
@@ -217,6 +221,8 @@ private let marks: Set<String> = [
     "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
     "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
+/// Those that only say something of each row they are around.
+private let ofRows: Set<String> = ["id", "tag", "selectionDisabled", "listRowInsets", "listRowSeparator", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
 private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "presentationSizing", "inspectorColumnWidth"]
 
@@ -397,6 +403,7 @@ final class ModifierNode<Content: View, M: ViewModifier>: Node {
         view = v; self.env = env; waiting_ = false
         again()
     }
+    override func joins(_ kid: Node) -> Bool { !(M.self is any GeometryEffect.Type) }
     override func makeBoxes() -> [Box] { let all = super.makeBoxes(); return (view?.modifier as? any GeometryEffect).map { e in all.map { Effected(e, $0, self) } } ?? all }
     private var waiting_ = false
     override func again() {

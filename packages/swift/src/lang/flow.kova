@@ -201,6 +201,9 @@ fn (w: mut Program)->keep_way(how: u8, node: u32, result: u32) {
             kind: does[1],
         },
     )
+    if w.whole {
+        w->keep_body(how, node, does[0])
+    }
 }
 
 // Goes through what was checked of a declaration.

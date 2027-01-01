@@ -1,0 +1,2044 @@
+import std
+import std::mem
+
+// Who may use what, where actors are concerned: going through each body, it is known which actor
+// every place of it belongs to, and of whatever is used there, whose it is. This comes after all
+// the bodies of a program are checked, and only where a whole program is: `check_crossings` is
+// called by `check_modules`.
+
+// What a place is in
+pub enum Rm implements std::Equality {
+    // No function
+    Outside,
+    Function,
+    Closure,
+    // `@autoclosure`
+    Auto,
+    // What an `async let` is made with
+    Later,
+    Defer,
+    // What a variable or a parameter has if nobody gives it something
+    Value,
+}
+
+pub struct Room {
+    up: u32,
+    kind: Rm,
+    decl: u32,
+    domain: Domain,
+    // The `self` or the parameter that is the actor here
+    actor: u32,
+    self: u32,
+    // Something may wait in it.
+    waits: bool,
+    // `@Sendable`, or given to a `sending` parameter: it may run beside what is around it.
+    apart: bool,
+    sent: bool,
+    // It is given to something that knows nothing of actors yet.
+    soft: bool,
+    // `{ @MainActor in … }`
+    said: bool,
+    // Where it is in the text
+    from: u32,
+    to: u32,
+}
+
+// Something that was checked, to be gone through
+pub struct Body {
+    node: u32,
+    how: u8,
+    ctx: u32,
+    env: u32,
+    self: u32,
+    accessor: u32,
+    waits: bool,
+}
+
+// What is done to what is named: it is read, it gets a value or changes, or it is given with `&`.
+const READ: u8 = 0
+
+const CHANGED: u8 = 1
+
+const LENT: u8 = 2
+
+// The default value of a parameter, beside `ENDS`, `FALLS` and `VALUE`
+const DEFAULT: u8 = 10
+
+struct Crosser {
+    room: u32,
+    awaited: bool,
+    // Something was found that has to be waited for.
+    waits: bool,
+    // The whole expression that is gone through
+    anchor: u32,
+    // Of a default value it is asked which actor it takes, rather than whether it may.
+    asks: bool,
+    takes: Domain,
+    // What takes it
+    whose: u32,
+    // A function that is given to who doesn't keep it
+    lent: u32,
+    // The default value
+    value: u32,
+}
+
+// Whose the value is that a member is taken of
+struct Who {
+    isolated: bool,
+    // As `actor_isolated_non_self_reference` counts them, one less
+    from: u8,
+    actor: u32,
+    // It is `self`.
+    self: bool,
+}
+
+const FROM_OTHER: u8 = 0
+
+const FROM_FREE_ACTOR: u8 = 1
+
+const FROM_FUNCTION: u8 = 2
+
+const FROM_CLOSURE: u8 = 3
+
+const FROM_LET: u8 = 4
+
+const FROM_ACTOR: u8 = 5
+
+const FROM_MAIN: u8 = 6
+
+const FROM_FREE: u8 = 7
+
+const FROM_AUTO: u8 = 8
+
+// What using something from somewhere takes
+struct Cross {
+    // The use enters an actor that the place isn't in; or it leaves the one that it is in.
+    enters: bool,
+    leaves: bool,
+    to: Domain,
+    // It has to wait, though what is used isn't `async`.
+    promote: bool,
+    soft: bool,
+    // Swift 5 let it pass.
+    down: bool,
+    // An `init` of an actor: what is given to it crosses, the call doesn't.
+    only_given: bool,
+}
+
+// ---- bodies ----
+
+fn (w: mut Program)->keep_body(way: u8, node: u32, effects: u32) {
+    var how: u8 = way
+    if how == VALUE && w.decl(w.s.ctx).kind != Dk.Var {
+        how = DEFAULT
+    }
+    w.rules.bodies->push(
+        Body{
+            node: node,
+            how: how,
+            ctx: w.s.ctx,
+            env: w.env,
+            self: w.entry_self,
+            accessor: w.entry_accessor,
+            waits: (effects & EFFECT_ASYNC) != 0,
+        },
+    )
+}
+
+pub fn (w: mut Program)->check_crossings() {
+    for i in 0..<w.rules.bodies.len() {
+        if w.rules.bodies[i].how == VALUE {
+            w.rules.values->put(w.rules.bodies[i].ctx, u32(i))
+        }
+    }
+    for i in 0..<w.rules.bodies.len() {
+        let b: Body = w.rules.bodies[i]
+        let d: Decl = w.decl(b.ctx)
+        var up: u32 = 0
+        if (d.flags & D_LOCAL) != 0 && w.holder(b.ctx) == 0 {
+            up = w.rules.room_of.get(b.ctx) ?? 0
+            if up == 0 {
+                // What it is in has mistakes.
+                continue
+            }
+        }
+        w->cross_from(b, d, up)
+    }
+    w.entry_accessor = 0
+    w.entry_self = 0
+}
+
+fn (w: mut Program)->cross_from(b: Body, d: Decl, up: u32) Domain {
+    w.env = b.env
+    w.s.ctx = b.ctx
+    w.entry_accessor = b.accessor
+    w.rules.instead = 0
+    if w.module_at(w.node(b.node).at) == 0 {
+        // `==` that nobody wrote: where the type is
+        let module: u32 = w.module_of(b.ctx)
+        let holder: u32 = w.holder(b.ctx)
+        if (
+            holder == 0
+            || w.modules[usize(module)].main
+            || w.has_feature(module, W_BIG_INFER_ISOLATED_CONFORMANCES)
+            || w.conforms_loosely(w.subject(holder))
+        ) {
+            return NO_DOMAIN
+        }
+        w.rules.instead = w.place_of_decl(w.subject(holder))
+    }
+    let out: Domain = w->cross_body(b, d, up)
+    w.rules.instead = 0
+    return out
+}
+
+// Whether a type says of something that it conforms to that it does so on an actor, or in the old
+// way: `@preconcurrency Codable`.
+fn (w: Program).conforms_loosely(type: u32) bool {
+    if w.conforms_loosely_at(type) {
+        return true
+    }
+    for one in w.nominal(type).extensions {
+        if w.conforms_loosely_at(one) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).conforms_loosely_at(place: u32) bool {
+    let list: u32 = w.field(w.node(w.decl(place).node).c, TY_INHERITS)
+    for one in w.p.tree.items(list) {
+        if w.node(one).kind == Nk.TypeMarked && w.p.tree.count(w.node(w.node(one).b).b) > 0 {
+            return true
+        }
+    }
+    return false
+}
+
+// The actor that the initial value of a variable takes.
+fn (w: mut Program)->taken_by(decl: u32) Domain {
+    let known: ?Domain = w.rules.takes.get(decl)
+    if known != null {
+        return known
+    }
+    w.rules.takes->put(decl, NO_DOMAIN)
+    let at: ?u32 = w.rules.values.get(decl)
+    if at == null {
+        return NO_DOMAIN
+    }
+    let env: u32 = w.env
+    let ctx: u32 = w.s.ctx
+    let accessor: u32 = w.entry_accessor
+    let instead: u32 = w.rules.instead
+    let quiet: bool = w.rules.quiet
+    let sites: List<Site> = mem::replace(mut w.rules.sites, List<Site>.new())
+    w.rules.quiet = true
+    let b: Body = w.rules.bodies[usize(at)]
+    let out: Domain = w->cross_from(b, w.decl(decl), 0)
+    w.rules.quiet = quiet
+    w.rules.sites = own sites
+    w.rules.instead = instead
+    w.entry_accessor = accessor
+    w.s.ctx = ctx
+    w.env = env
+    w.rules.takes->put(decl, out)
+    return out
+}
+
+// Goes through one body. For a default value, the actor that it takes.
+fn (w: mut Program)->cross_body(b: Body, d: Decl, up: u32) Domain {
+    var domain: Domain = w->domain_of(b.ctx)
+    let module: u32 = w.module_of(b.ctx)
+    let six: bool = w.modules[usize(module)].six
+    let n: Node = w.node(b.node)
+    let whole: Node = w.node(d.node)
+    var kind: Rm = Rm.Function
+    var actor: u32 = 0
+    var waits: bool = b.waits
+    if d.name == W_MAIN && (d.flags & D_SYNTHETIC) != 0 {
+        waits = waits && w.main_waits(d.file)
+        if six || w.modules[usize(module)].strict == COMPLETE || w.main_waits(d.file) {
+            domain = on_actor(w.main_actor(), !six, false)
+        } else {
+            domain = NO_DOMAIN
+        }
+    }
+    if domain.kind == Dm.Own {
+        actor = b.self
+        if actor == 0 {
+            actor = w.rules.rooms[usize(up)].actor
+        }
+    } else if domain.kind == Dm.Given {
+        let from: u32 = w.params[usize(domain.at)].node
+        actor = w.bound_at(from)
+        if actor == 0 {
+            actor = w.rules.rooms[usize(up)].actor
+        }
+    }
+    var self: u32 = b.self
+    if self == 0 {
+        self = w.rules.rooms[usize(up)].self
+    }
+    var c = Crosser{
+        room: 0,
+        awaited: false,
+        waits: false,
+        anchor: 0,
+        asks: false,
+        takes: NO_DOMAIN,
+        whose: 0,
+        lent: 0,
+        value: b.node,
+    }
+    if b.how == VALUE || b.how == DEFAULT {
+        kind = Rm.Value
+        let kept: bool = w.holder(b.ctx) != 0 && (d.flags & D_STATIC) == 0
+        let asks: bool = w.has_feature(module, W_BIG_ISOLATED_DEFAULT_VALUES)
+        if (d.flags & D_LAZY) != 0 && !domain.is_isolated() && !asks {
+            return NO_DOMAIN
+        }
+        c.asks = asks && (b.how == DEFAULT || kept)
+        if domain.kind == Dm.Own && (d.flags & D_LAZY) == 0 {
+            domain = FREE
+        }
+        if w.holder(b.ctx) == 0 && w.files[usize(d.file)].main {
+            domain.soft = domain.soft || (domain.is_isolated() && !six)
+            waits = waits && w.main_waits(d.file)
+            if d.mods != 0 && (w.node(d.mods).a & MOD_ASYNC) != 0 {
+                // `async let` among the statements of a program's first file
+                kind = Rm.Later
+                domain = Domain{ kind: Dm.Away, at: 0, soft: false, said: false }
+                c.awaited = true
+            }
+        }
+    }
+    c.room = w->enter_room(
+        Room{
+            up: up,
+            kind: kind,
+            decl: b.ctx,
+            domain: domain,
+            actor: actor,
+            self: self,
+            waits: waits,
+            apart: w.has_attribute(d.mods, W_BIG_SENDABLE),
+            sent: false,
+            soft: false,
+            said: false,
+            from: min_of(whole.at, n.at),
+            to: max_of(whole.end, n.end),
+        },
+    )
+    if n.kind == Nk.Block && d.name == W_MAIN && (d.flags & D_SYNTHETIC) != 0 {
+        // The variables of a program's first file are everyone's, and gone through by themselves.
+        w->settle_block(n.a, c.room)
+        for one in w.p.tree.items(n.a).clone() {
+            if w.node(one).kind != Nk.Var {
+                w->cross(one, READ, mut c)
+            }
+        }
+        return NO_DOMAIN
+    }
+    w->cross(b.node, READ, mut c)
+    if c.asks && c.takes.is_isolated() {
+        w->check_taken(b, domain, c)
+    }
+    return c.takes
+}
+
+// A value that something has if nobody gives it one is made by who is in the actor that the thing
+// belongs to.
+fn (w: mut Program)->check_taken(b: Body, domain: Domain, c: Crosser) {
+    let type: u32 = w.subject(w.holder(c.whose))
+    var how: How = How.Six
+    if b.how == DEFAULT && !c.takes.soft {
+        how = How.Hard
+    }
+    var at: u32 = w.place_of_decl(b.ctx)
+    if b.how == DEFAULT {
+        at = w.node(b.node).at
+    }
+    if c.takes.kind == Dm.Own {
+        let there: Domain = w->domain_of(b.ctx)
+        var mine: u32 = 0
+        if there.kind == Dm.Own {
+            mine = w.subject(w.holder(b.ctx))
+        } else if there.kind == Dm.Given {
+            let given: u32 = w.params[usize(there.at)].type
+            if w.types.kind(given) == Kd.Nominal {
+                mine = w.types.at(given).a
+            }
+        }
+        if mine == 0 {
+            let text = "actor-isolated default value in a ${w.told_domain(there)} context"
+            w->refuse_at(b.node, at, text, how)
+            return
+        }
+        let name: String = w.name_of(w.decl(mine).name).clone()
+        if mine == type {
+            w->refuse_at(
+                b.node,
+                at,
+                "cannot use default value from different instance of '${name}'",
+                how,
+            )
+            return
+        }
+        var what = "parameter"
+        if b.how == VALUE {
+            what = w->words_for(b.ctx)
+        }
+        w->refuse_at(b.node, at, "default value for ${what} must be '${name}'-isolated", how)
+        return
+    }
+    if c.takes.is_same(domain) {
+        return
+    }
+    let text = "${w.told_domain(c.takes)} default value in a ${w.told_domain(domain)} context"
+    w->refuse_at(b.node, at, text, how)
+}
+
+fn min_of(a: u32, b: u32) u32 {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn max_of(a: u32, b: u32) u32 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn (w: mut Program)->enter_room(room: Room) u32 {
+    let id: u32 = u32(w.rules.rooms.len())
+    w.rules.rooms->push(room)
+    return id
+}
+
+// Says of the functions and types that are declared among statements where they are.
+fn (w: mut Program)->settle_block(list: u32, room: u32) {
+    for one in w.p.tree.items(list).clone() {
+        match w.node(one).kind {
+            Nk.Function, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor => {
+                let decl: u32 = w.declared.get(one) ?? 0
+                if decl != 0 {
+                    w.rules.room_of->put(decl, room)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---- going through a body ----
+
+// Something that has to be waited for, and says no `await`
+struct Site {
+    node: u32,
+    decl: u32,
+    called: bool,
+    // It belongs to an actor that the place isn't in.
+    crosses: bool,
+    how: How,
+}
+
+fn (w: mut Program)->cross(node: u32, use: u8, c: mut Crosser) {
+    if node == 0 {
+        return
+    }
+    if c.anchor != 0 || !w.node(node).kind.is_value() {
+        w->cross_node(node, use, mut c)
+        return
+    }
+    let sites: List<Site> = mem::replace(mut w.rules.sites, List<Site>.new())
+    c.anchor = node
+    w->cross_node(node, use, mut c)
+    c.anchor = 0
+    let found: List<Site> = mem::replace(mut w.rules.sites, own sites)
+    if found.len() == 0 {
+        return
+    }
+    if found.len() == 1 && found[0].crosses {
+        let one: Site = found[0]
+        let to: Domain = w->domain_of(one.decl)
+        if to.is_isolated() || to.kind == Dm.Stays {
+            var done = "accessed"
+            if one.called {
+                done = "called"
+            }
+            let what: String = w->words_for(one.decl)
+            let text = "${w.told_domain(to)} ${what} cannot be ${done} from outside of the actor"
+            w->refuse(one.node, text, one.how)
+            return
+        }
+    }
+    var how: How = How.Six
+    for one in found {
+        if one.how == How.Hard {
+            how = How.Hard
+        }
+    }
+    let text = "expression is 'async' but is not marked with 'await'"
+    w->refuse_at(node, w.node(node).at, text, how)
+}
+
+fn (w: mut Program)->want_await(site: Site, c: mut Crosser) {
+    c.waits = true
+    if !c.awaited {
+        w.rules.sites->push(site)
+    }
+}
+
+fn (w: mut Program)->cross_node(node: u32, use: u8, c: mut Crosser) {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Name, Nk.Dollar => w->cross_name(node, use, mut c)
+        Nk.Member => w->cross_member(node, n, use, false, mut c)
+        Nk.Index => {
+            w->cross_member(node, n, use, false, mut c)
+            w->cross_given(n.b, 0, mut c)
+        }
+        Nk.Call => w->cross_call(node, n, mut c)
+        Nk.Specialized, Nk.Labelled, Nk.Force, Nk.Chain, Nk.Paren => w->cross(n.a, use, mut c)
+        Nk.Try, Nk.Marked => w->cross(n.b, use, mut c)
+        Nk.AddressOf => w->cross(n.a, LENT, mut c)
+        Nk.Await => {
+            let before: bool = c.awaited
+            let waits: bool = c.waits
+            c.awaited = true
+            c.waits = false
+            w->cross(n.a, use, mut c)
+            c.awaited = before
+            if !c.waits && w.rules.rooms[usize(c.room)].waits {
+                let text = "no 'async' operations occur within 'await' expression"
+                w->refuse_at(node, n.at, text, How.Mild)
+            }
+            c.waits = c.waits || waits
+        }
+        Nk.Assign => {
+            w->cross(n.a, CHANGED, mut c)
+            w->cross(n.b, READ, mut c)
+        }
+        Nk.Tuple => {
+            for one in w.p.tree.items(n.a).clone() {
+                w->cross(w.node(one).b, use, mut c)
+            }
+        }
+        Nk.Infix => w->cross_operator(node, [n.a, n.b], mut c)
+        Nk.Prefix, Nk.Postfix => w->cross_operator(node, [n.b, 0], mut c)
+        Nk.Closure => w->cross_closure(node, n, 0, mut c)
+        Nk.Block => {
+            w->settle_block(n.a, c.room)
+            w->cross_all(n.a, mut c)
+        }
+        Nk.Defer => {
+            var room: Room = w.rules.rooms[usize(c.room)]
+            room.up = c.room
+            room.kind = Rm.Defer
+            room.from = n.at
+            room.to = n.end
+            room.waits = room.waits && w.node(n.a).kind == Nk.Block && w.waits(w.node(n.a).a)
+            if !room.waits && (room.domain.kind == Dm.Away || room.domain.kind == Dm.Stays) {
+                room.domain.kind = Dm.Free
+            }
+            w->cross_in(room, n.a, mut c)
+        }
+        Nk.Var => w->cross_var(n, mut c)
+        Nk.Function,
+        Nk.Struct,
+        Nk.Class,
+        Nk.Enum,
+        Nk.Actor,
+        Nk.Protocol,
+        Nk.Extension,
+        Nk.TypeAlias => {}
+        Nk.KeyPath => w->cross_path(n, mut c)
+        Nk.For => {
+            w->cross(w.field(n.a, FOR_PATTERN), READ, mut c)
+            w->cross(w.field(n.a, FOR_OVER), READ, mut c)
+            w->cross(w.field(n.a, FOR_WHERE), READ, mut c)
+            w->cross(w.field(n.a, FOR_BLOCK), READ, mut c)
+        }
+        _ => {
+            let parts: String = n.kind.parts_of()
+            w->cross_part(parts[0], n.a, mut c)
+            w->cross_part(parts[1], n.b, mut c)
+            w->cross_part(parts[2], n.c, mut c)
+        }
+    }
+}
+
+fn (w: mut Program)->cross_part(what: u8, value: u32, c: mut Crosser) {
+    if what == 'n' {
+        w->cross(value, READ, mut c)
+    } else if what == 'l' {
+        w->cross_all(value, mut c)
+    }
+}
+
+fn (w: mut Program)->cross_all(list: u32, c: mut Crosser) {
+    for i in 0..<w.p.tree.count(list) {
+        w->cross(w.p.tree.item(list, i), READ, mut c)
+    }
+}
+
+// Goes through something in a room of its own.
+fn (w: mut Program)->cross_in(room: Room, node: u32, c: mut Crosser) {
+    let before: Crosser = c
+    c.room = w->enter_room(room)
+    c.awaited = room.kind == Rm.Later
+    c.waits = false
+    c.anchor = 0
+    w->cross(node, READ, mut c)
+    c.room = before.room
+    c.awaited = before.awaited
+    c.waits = before.waits
+    c.anchor = before.anchor
+}
+
+// What a call is given. `called`: what it calls, or 0
+fn (w: mut Program)->cross_given(list: u32, called: u32, c: mut Crosser) {
+    for i, one in w.p.tree.items(list).clone() {
+        let value: u32 = w.node(one).b
+        if value == 0 {
+            continue
+        }
+        var actor: u32 = 0
+        let to: u32 = w.param_of(called, list, i)
+        if to != 0 {
+            let type: u32 = w.params[usize(to)].type
+            if (w.facts[usize(value)].flags & FACT_LATER) != 0 {
+                actor = w.actor_in(type)
+            } else if (
+                w.types.kind(type) == Kd.Function && (w.types.at(type).a & FUN_ESCAPING) == 0
+            ) {
+                c.lent = value
+            }
+        }
+        w->cross_value(value, called, actor, mut c)
+    }
+}
+
+// The parameter that the argument number `i` of a list is given for, a place in `params`; or 0
+fn (w: Program).param_of(called: u32, list: u32, i: usize) u32 {
+    let d: Decl = w.decl(called)
+    if called == 0 || (d.kind != Dk.Function && d.kind != Dk.Init && d.kind != Dk.Subscript) {
+        return 0
+    }
+    var at: u32 = 0
+    for k in 0..=i {
+        let label: u32 = w.node(w.p.tree.item(list, k)).a
+        if k > 0 && label == 0 && at > 0 {
+            if (w.params[usize(d.info + at - 1)].flags & ARG_VARIADIC) != 0 {
+                continue
+            }
+        }
+        for at < d.count && w.params[usize(d.info + at)].label != label {
+            at += 1
+        }
+        if at >= d.count {
+            return 0
+        }
+        at += 1
+    }
+    return d.info + at - 1
+}
+
+// `of`: the global actor of the parameter that it is for, where that makes a closure of it; or 0
+fn (w: mut Program)->cross_value(value: u32, called: u32, of: u32, c: mut Crosser) {
+    let flags: u32 = w.facts[usize(value)].flags
+    let n: Node = w.node(value)
+    if (flags & FACT_LATER) != 0 {
+        let here: Room = w.rules.rooms[usize(c.room)]
+        let waits: bool = (flags & FACT_LATER_WAITS) != 0
+        var domain: Domain = here.domain
+        var actor: u32 = here.actor
+        if (domain.kind == Dm.Own || domain.kind == Dm.Given) && !w.names(value, actor) {
+            domain = FREE
+            actor = 0
+        }
+        if of != 0 {
+            domain = on_actor(of, false, false)
+            actor = 0
+        }
+        w->cross_in(
+            Room{
+                up: c.room,
+                kind: Rm.Auto,
+                decl: here.decl,
+                domain: domain.free_for(waits),
+                actor: actor,
+                self: here.self,
+                waits: waits,
+                apart: false,
+                sent: false,
+                soft: false,
+                said: false,
+                from: n.at,
+                to: n.end,
+            },
+            value,
+            mut c,
+        )
+        return
+    }
+    if n.kind == Nk.Closure {
+        w->cross_closure(value, n, called, mut c)
+        return
+    }
+    w->cross(value, READ, mut c)
+}
+
+fn (domain: Domain).free_for(waits: bool) Domain {
+    if domain.is_isolated() {
+        return domain
+    }
+    if waits {
+        return Domain{ kind: Dm.Away, at: 0, soft: domain.soft, said: false }
+    }
+    return Domain{ kind: Dm.Free, at: 0, soft: domain.soft, said: false }
+}
+
+// Whether something that is written at a node names a local variable, in closures too.
+fn (w: Program).names(node: u32, decl: u32) bool {
+    if node == 0 || decl == 0 {
+        return false
+    }
+    let n: Node = w.node(node)
+    if (
+        n.kind == Nk.Name
+        || n.kind == Nk.Dollar
+        || n.kind == Nk.Member
+        || n.kind == Nk.Index
+        || n.kind == Nk.Call
+    ) {
+        if w.self_at(node) == decl || w.picked_at(node).decl == decl {
+            return true
+        }
+        if n.kind == Nk.Name && w.bound_at(node) == decl {
+            return true
+        }
+    }
+    if n.kind == Nk.Function {
+        return w.names(w.field(n.c, FN_BODY), decl)
+    }
+    if n.kind == Nk.Body {
+        return w.names(n.c, decl)
+    }
+    let parts: String = n.kind.parts_of()
+    let values: [3]u32 = [n.a, n.b, n.c]
+    for i in 0..<3 {
+        match parts[i] {
+            'n' => {
+                if w.names(values[i], decl) {
+                    return true
+                }
+            }
+            'l' => {
+                if w.names_among(values[i], decl) {
+                    return true
+                }
+            }
+            'r' => {
+                let fields: String = n.kind.record_of()
+                for k in 0..<w.p.tree.count(values[i]) {
+                    let value: u32 = w.p.tree.item(values[i], k)
+                    if (
+                        (fields[k] == 'n' && w.names(value, decl))
+                        || (fields[k] == 'l' && w.names_among(value, decl))
+                    ) {
+                        return true
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    return false
+}
+
+fn (w: Program).names_among(list: u32, decl: u32) bool {
+    for one in w.p.tree.items(list) {
+        if w.names(one, decl) {
+            return true
+        }
+    }
+    return false
+}
+
+// ---- closures ----
+
+fn (w: mut Program)->cross_closure(node: u32, n: Node, called: u32, c: mut Crosser) {
+    w->cross_all(w.field(n.a, CL_CAPTURES), mut c)
+    let type: u32 = w.facts[usize(node)].type
+    var flags: u32 = 0
+    if w.types.kind(type) == Kd.Function {
+        flags = w.types.at(type).a
+    }
+    let here: Room = w.rules.rooms[usize(c.room)]
+    let mods: u32 = w.field(n.a, CL_MODS)
+    let waits: bool = (flags & FUN_ASYNC) != 0
+    let soft: bool = called != 0 && w.is_soft_call(called)
+    let sent: bool = (flags & FUN_SENDING) != 0
+    let inherits: bool = (flags & FUN_INHERITS) != 0
+    let apart: bool = (flags & FUN_SENDABLE) != 0 || w.has_attribute(mods, W_BIG_SENDABLE)
+    var domain: Domain = here.domain
+    var actor: u32 = 0
+    var named: u32 = w->actor_of_closure(mods, type)
+    let given: u32 = w.given_to_closure(n, type)
+    if named == 0 && w.on_main.contains(node) {
+        named = w.main_actor()
+    }
+    if named != 0 {
+        domain = on_actor(named, soft, false)
+    } else if w.has_attribute(mods, W_CONCURRENT) {
+        domain = Domain{ kind: Dm.Away, at: 0, soft: soft, said: true }
+    } else if given != 0 {
+        domain = Domain{ kind: Dm.Given, at: 0, soft: soft, said: true }
+        actor = given
+    } else if (flags & FUN_STAYS) != 0 && !here.domain.is_isolated() {
+        domain = Domain{ kind: Dm.Stays, at: 0, soft: soft, said: false }
+    } else if (apart || sent) && !inherits {
+        let freed = Domain{ kind: Dm.Free, at: 0, soft: soft || here.domain.soft, said: false }
+        domain = freed.free_for(waits)
+    } else if domain.kind == Dm.Own || domain.kind == Dm.Given {
+        actor = here.actor
+        let captured: u32 = w.captured_actor(n, actor)
+        if captured != 0 {
+            actor = captured
+        } else if (flags & FUN_ALWAYS) == 0 && !w.names(w.field(n.a, CL_BLOCK), actor) {
+            domain = FREE.free_for(waits)
+            actor = 0
+        }
+    } else {
+        let inherited = Domain{
+            kind: domain.kind,
+            at: domain.at,
+            soft: domain.soft || soft,
+            said: false,
+        }
+        domain = inherited.free_for(waits)
+    }
+    w->cross_in(
+        Room{
+            up: c.room,
+            kind: Rm.Closure,
+            decl: here.decl,
+            domain: domain,
+            actor: actor,
+            self: here.self,
+            waits: waits,
+            apart: apart,
+            sent: sent,
+            soft: soft,
+            said: named != 0 && w->actor_among_closure(mods) != 0,
+            from: n.at,
+            to: n.end,
+        },
+        w.field(n.a, CL_BLOCK),
+        mut c,
+    )
+}
+
+fn (w: mut Program)->actor_among_closure(mods: u32) u32 {
+    if mods == 0 {
+        return 0
+    }
+    if w.has_attribute(mods, W_BIG_MAIN_ACTOR) {
+        return w.main_actor()
+    }
+    return w->actor_among(mods, w.s.ctx, w.decl(w.s.ctx).file)
+}
+
+fn (w: mut Program)->actor_of_closure(mods: u32, type: u32) u32 {
+    let said: u32 = w->actor_among_closure(mods)
+    if said != 0 {
+        return said
+    }
+    return w.actor_in(type)
+}
+
+// `{ (a: isolated A) in … }`: the local `a`, or 0
+fn (w: Program).given_to_closure(n: Node, type: u32) u32 {
+    if w.types.kind(type) != Kd.Function {
+        return 0
+    }
+    let list: u32 = w.field(n.a, CL_PARAMETERS)
+    for i in 0..<w.types.arity(type) {
+        var marks: u32 = w.types.param_flags(type, i)
+        if i < w.p.tree.count(list) {
+            let one: Node = w.node(w.p.tree.item(list, i))
+            if one.kind == Nk.Parameter && w.field(one.c, PA_TYPE) != 0 {
+                marks |= w.marks_of(w.field(one.c, PA_TYPE))
+            }
+        }
+        if (marks & ARG_ISOLATED) == 0 {
+            continue
+        }
+        if i < w.p.tree.count(list) && w.bound_at(w.p.tree.item(list, i)) != 0 {
+            return w.bound_at(w.p.tree.item(list, i))
+        }
+        // `$0`, or `_`
+        return 1
+    }
+    return 0
+}
+
+// `[self]` of a closure keeps the actor that it is, or 0.
+fn (w: Program).captured_actor(n: Node, actor: u32) u32 {
+    for one in w.p.tree.items(w.field(n.a, CL_CAPTURES)) {
+        let x: Node = w.node(one)
+        if (
+            x.kind == Nk.Capture
+            && x.c % 65536 != W_WEAK
+            && (x.b == 0 || w.names(x.b, actor))
+            && x.a == w.decl(actor).name
+        ) {
+            return w.bound_at(one)
+        }
+    }
+    return 0
+}
+
+// Who knows nothing of actors yet, and asks for `@Sendable` functions all the same
+fn (w: Program).is_soft_call(called: u32) bool {
+    return w.is_old(called) || w.has_attribute(w.decl(called).mods, W_PRECONCURRENCY)
+}
+
+// ---- statements ----
+
+fn (w: mut Program)->cross_var(n: Node, c: mut Crosser) {
+    var mods: u32 = 0
+    if n.b != 0 {
+        mods = w.node(n.b).a
+    }
+    for bind in w.p.tree.items(n.a).clone() {
+        let b: Node = w.node(bind)
+        if b.c != 0 {
+            var name: u32 = b.a
+            if w.node(name).kind == Nk.PatternTyped {
+                name = w.node(name).a
+            }
+            let decl: u32 = w.bound_at(name)
+            if decl != 0 {
+                w.rules.room_of->put(decl, c.room)
+            }
+        }
+        if (mods & MOD_NONISOLATED) != 0 {
+            var name: u32 = b.a
+            if w.node(name).kind == Nk.PatternTyped {
+                name = w.node(name).a
+            }
+            w.rules.loose->add(w.bound_at(name))
+        }
+        if b.b != 0 && (w.decl(w.bound_at(b.a)).flags & D_LET) != 0 {
+            w.rules.given->put(w.bound_at(b.a), b.b)
+        }
+        if (mods & MOD_ASYNC) != 0 && b.b != 0 {
+            let here: Room = w.rules.rooms[usize(c.room)]
+            let v: Node = w.node(b.b)
+            w->cross_in(
+                Room{
+                    up: c.room,
+                    kind: Rm.Later,
+                    decl: here.decl,
+                    domain: Domain{ kind: Dm.Away, at: 0, soft: false, said: false },
+                    actor: 0,
+                    self: here.self,
+                    waits: true,
+                    apart: true,
+                    sent: false,
+                    soft: false,
+                    said: false,
+                    from: v.at,
+                    to: v.end,
+                },
+                b.b,
+                mut c,
+            )
+            continue
+        }
+        w->cross(b.b, READ, mut c)
+    }
+}
+
+// ---- names ----
+
+fn (w: mut Program)->cross_name(node: u32, use: u8, c: mut Crosser) {
+    let p: Pick = w.picked_at(node)
+    let decl: u32 = p.decl
+    if decl == 0 {
+        return
+    }
+    let d: Decl = w.decl(decl)
+    if (d.flags & D_LOCAL) != 0 && w.holder(decl) == 0 {
+        w->cross_local(node, decl, d, use, mut c)
+        return
+    }
+    let self: u32 = w.self_at(node)
+    var who: ?Who = null
+    if self != 0 && p.how != HOW_STATIC {
+        who = w.who_is(self, c.room)
+        w->keep_captured(node, self, w.decl(self), w.room_with(self, c.room), c)
+    }
+    w->cross_reference(node, decl, who, use, mut c)
+}
+
+fn (w: mut Program)->cross_member(node: u32, n: Node, use: u8, called: bool, c: mut Crosser) {
+    let p: Pick = w.picked_at(node)
+    let d: Decl = w.decl(p.decl)
+    var base: u8 = READ
+    if p.decl == 0 || p.how == HOW_ITEM {
+        // Apple's doesn't look through those: `a.pair.0 = 1` reads `pair`, if it isn't here.
+        if use == READ || w.local_in(n.a) != 0 {
+            base = use
+        }
+    } else if d.kind == Dk.Var || d.kind == Dk.Subscript {
+        if (use != READ || (d.flags & D_MUTATING) != 0) && w->lies_in_base(p.decl) {
+            base = CHANGED
+            if use == LENT {
+                base = LENT
+            }
+        }
+    } else if (d.flags & D_MUTATING) != 0 {
+        base = CHANGED
+    }
+    w->cross(n.a, base, mut c)
+    if p.decl == 0 || called || d.kind.is_type() {
+        return
+    }
+    w->cross_reference(node, p.decl, w.who_has(node, n.a, c.room), use, mut c)
+}
+
+// Whose the base of a member is: null where it has none, as of a static one.
+fn (w: Program).who_has(node: u32, base: u32, room: u32) ?Who {
+    if base == 0 || w.picked_at(node).how == HOW_STATIC {
+        return null
+    }
+    let d: Decl = w.decl(w.picked_at(node).decl)
+    if (d.flags & D_STATIC) != 0 || w.holder(w.picked_at(node).decl) == 0 {
+        return null
+    }
+    return w.who_is(w.local_in(base), room)
+}
+
+// The local variable that an expression is, or 0
+fn (w: Program).local_in(node: u32) u32 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Paren, Nk.Chain, Nk.Force, Nk.Await => return w.local_in(n.a)
+        Nk.Try, Nk.Marked => return w.local_in(n.b)
+        Nk.Name, Nk.Dollar => {
+            let decl: u32 = w.picked_at(node).decl
+            if decl != 0 && w.holder(decl) == 0 && w.decl(decl).kind == Dk.Var {
+                return decl
+            }
+            if n.a == W_SUPER && n.kind == Nk.Name {
+                return w.rules.rooms[w.rules.rooms.len() - 1].self
+            }
+            return w.bound_at(node)
+        }
+        _ => return 0
+    }
+}
+
+// Whether an actor that a variable is may be the one that a place is in: a `self`, or an `isolated`
+// parameter.
+fn (w: Program).may_be_here(decl: u32, room: u32) bool {
+    var at: u32 = room
+    for at != 0 {
+        if w.rules.rooms[usize(at)].actor == decl {
+            return true
+        }
+        at = w.rules.rooms[usize(at)].up
+    }
+    return false
+}
+
+fn (w: Program).is_in(decl: u32, room: Room) bool {
+    let at: u32 = w.node(w.decl(decl).node).at
+    return at >= room.from && at < room.to
+}
+
+fn (w: Program).who_is(decl: u32, room: u32) Who {
+    let maybe: bool = decl != 0 && w.may_be_here(decl, room)
+    let self: bool = decl != 0 && w.decl(decl).name == W_SELF
+    var at: u32 = room
+    for at != 0 {
+        let x: Room = w.rules.rooms[usize(at)]
+        if maybe && x.actor == decl && (x.domain.kind == Dm.Own || x.domain.kind == Dm.Given) {
+            return Who{ isolated: true, from: FROM_OTHER, actor: 0, self: self }
+        }
+        match x.kind {
+            Rm.Closure, Rm.Auto => {
+                if x.domain.kind == Dm.Shared {
+                    return w.who_on_actor(x.domain.at, self)
+                }
+                if x.apart && !x.domain.is_isolated() {
+                    return Who{ isolated: false, from: FROM_CLOSURE, actor: 0, self: self }
+                }
+                if x.kind == Rm.Auto {
+                    return Who{ isolated: false, from: FROM_AUTO, actor: 0, self: self }
+                }
+                return Who{ isolated: false, from: FROM_FREE, actor: 0, self: self }
+            }
+            Rm.Later => return Who{ isolated: false, from: FROM_LET, actor: 0, self: self }
+            Rm.Defer => {}
+            Rm.Outside => {}
+            Rm.Function, Rm.Value => {
+                if x.apart {
+                    return Who{ isolated: false, from: FROM_FUNCTION, actor: 0, self: self }
+                }
+                if x.domain.kind == Dm.Shared {
+                    return w.who_on_actor(x.domain.at, self)
+                }
+                if !x.domain.is_isolated() && !(x.up != 0 && maybe && self) {
+                    return Who{ isolated: false, from: FROM_FREE, actor: 0, self: self }
+                }
+            }
+        }
+        at = x.up
+    }
+    if maybe {
+        return Who{ isolated: false, from: FROM_FREE, actor: 0, self: self }
+    }
+    return Who{ isolated: false, from: FROM_FREE_ACTOR, actor: 0, self: self }
+}
+
+fn (w: Program).who_on_actor(actor: u32, self: bool) Who {
+    if actor == w.main_actor() {
+        return Who{ isolated: false, from: FROM_MAIN, actor: actor, self: self }
+    }
+    return Who{ isolated: false, from: FROM_ACTOR, actor: actor, self: self }
+}
+
+// ---- what a use takes ----
+
+// Whether a place has to do with concurrency, so that what is told of it is told here in Swift 5 as
+// well.
+fn (w: mut Program)->is_strict(room: u32) bool {
+    var at: u32 = room
+    var decl: u32 = w.s.ctx
+    let strict: u8 = w.modules[usize(w.module_of(decl))].strict
+    if strict == COMPLETE {
+        return true
+    }
+    for at != 0 {
+        let x: Room = w.rules.rooms[usize(at)]
+        at = x.up
+        match x.kind {
+            Rm.Closure => {
+                if x.said {
+                    return true
+                }
+                if x.soft {
+                    if strict == MINIMAL {
+                        return false
+                    }
+                    continue
+                }
+                if x.waits || x.apart {
+                    return true
+                }
+            }
+            Rm.Auto, Rm.Later => {
+                if x.waits || x.apart {
+                    return true
+                }
+            }
+            _ => {
+                let d: Decl = w.decl(x.decl)
+                if (
+                    w->says_actor(x.decl, d)
+                    || (d.flags & D_ASYNC) != 0
+                    || w.has_attribute(d.mods, W_BIG_SENDABLE)
+                ) {
+                    return true
+                }
+                decl = x.decl
+            }
+        }
+    }
+    // What is around the function
+    for decl != 0 {
+        decl = w.decl(decl).parent
+        let d: Decl = w.decl(decl)
+        if d.kind == Dk.Module {
+            break
+        }
+        if w->says_actor(decl, d) || d.kind == Dk.Actor {
+            return true
+        }
+        if d.kind == Dk.Extension && d.info != 0 {
+            let type: Decl = w.decl(d.info)
+            if (
+                type.kind == Dk.Actor || (w->says_actor(d.info, type) && !w->domain_of(d.info).soft)
+            ) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether a declaration itself says which actor it belongs to, or none.
+fn (w: mut Program)->says_actor(decl: u32, d: Decl) bool {
+    if d.mods == 0 || d.kind == Dk.Module {
+        return false
+    }
+    let said: ?Domain = w->said_domain(decl, d)
+    return said != null && d.kind != Dk.Deinit
+}
+
+// A variable that is kept, rather than worked out
+fn (d: Decl).is_stored() bool {
+    return d.kind == Dk.Var && (d.flags & (D_COMPUTED | D_WRAPPED | D_REQUIREMENT)) == 0
+}
+
+// What can be read from wherever: a `let`, and what a struct has that is copied
+fn (w: mut Program)->is_safe_var(decl: u32, d: Decl, to: Domain, module: u32, down: mut bool) bool {
+    if to.kind == Dm.Unsafe {
+        return true
+    }
+    let near: bool = w.module_of(decl) == module
+    let holder: u32 = w.holder(decl)
+    if (d.flags & D_LET) == 0 {
+        return (
+            holder != 0
+            && w.decl(w.subject(holder)).kind == Dk.Struct
+            && (d.flags & D_STATIC) == 0
+            && d.is_stored()
+            && (near || to.is_free())
+            && w->sendable_of(w->type_of(decl), w->generics_of(decl)) != NOT_SENDABLE
+        )
+    }
+    if !to.is_isolated() {
+        return to.kind != Dm.Stays
+    }
+    if (holder == 0 && !w.files[usize(d.file)].main) || (d.flags & D_STATIC) != 0 {
+        // It is made when it is first read.
+        down.* = true
+        return false
+    }
+    if w->sendable_of(w->type_of(decl), w->generics_of(decl)) == NOT_SENDABLE {
+        down.* = near
+        return false
+    }
+    return near || w.is_plain_struct(holder)
+}
+
+fn (w: Program).is_plain_struct(holder: u32) bool {
+    return holder != 0 && w.decl(w.subject(holder)).kind == Dk.Struct
+}
+
+// Whose something is for who uses it from a room.
+fn (w: mut Program)->domain_from(decl: u32, room: u32) Domain {
+    var to: Domain = w->domain_of(decl)
+    let d: Decl = w.decl(decl)
+    if to.kind == Dm.Shared && to.soft && !w->is_strict(room) {
+        to = NO_DOMAIN
+    }
+    let holder: u32 = w.holder(decl)
+    if d.kind == Dk.Init && holder != 0 && w->is_actor(w.subject(holder)) {
+        return Domain{ kind: Dm.Own, at: 0, soft: false, said: false }
+    }
+    if d.kind != Dk.Var || to.kind == Dm.Unsafe {
+        return to
+    }
+    var down = false
+    if w->is_safe_var(decl, d, to, w.module_of(w.s.ctx), mut down) {
+        if w->sendable_of(w->type_of(decl), w->generics_of(decl)) != NOT_SENDABLE {
+            return FREE.free_for((d.flags & D_ASYNC) != 0)
+        }
+    }
+    if (d.flags & D_LET) != 0 && d.is_stored() && to.is_free() && holder != 0 {
+        let type: u32 = w.subject(holder)
+        if w->is_actor(type) {
+            return Domain{ kind: Dm.Own, at: 0, soft: false, said: false }
+        }
+        let around: Domain = w->domain_of(type)
+        if around.kind == Dm.Shared && (!around.soft || w->is_strict(room)) {
+            return around
+        }
+    }
+    return to
+}
+
+const SAME: Cross = Cross{
+    enters: false,
+    leaves: false,
+    to: NO_DOMAIN,
+    promote: false,
+    soft: false,
+    down: false,
+    only_given: false,
+}
+
+fn (w: mut Program)->cross_to(decl: u32, who: ?Who, room: u32, use: u8, node: u32) Cross {
+    let d: Decl = w.decl(decl)
+    let to: Domain = w->domain_from(decl, room)
+    let here: Domain = w.rules.rooms[usize(room)].domain
+    var out: Cross = SAME
+    out.to = to
+    out.only_given = d.kind == Dk.Init && to.kind == Dm.Own
+    if d.kind.is_type() || to.kind == Dm.Stays {
+        return out
+    }
+    let waits: bool = (d.flags & D_ASYNC) != 0
+    if !to.is_isolated() {
+        out.leaves = waits && (here.is_isolated() || here.kind == Dm.Stays)
+        return out
+    }
+    if who != null && to.kind == Dm.Own {
+        if who.isolated {
+            return out
+        }
+    } else if (
+        to.is_same(here) || (to.kind != Dm.Shared && here.is_isolated() && here.kind != Dm.Shared)
+    ) {
+        return out
+    }
+    let ctx: Decl = w.decl(w.rules.rooms[usize(room)].decl)
+    let direct: bool = w.rules.rooms[usize(room)].kind == Rm.Function
+    let mine: bool = who == null || who.self
+    if direct && ctx.kind == Dk.Init && (ctx.flags & D_CONVENIENCE) == 0 && d.is_stored() && mine {
+        if here.kind == Dm.Shared || to.kind == Dm.Shared {
+            if w->sendable_of(w->type_of(decl), w->generics_of(decl)) == NOT_SENDABLE {
+                out.enters = true
+                out.down = true
+                out.promote = false
+                return out
+            }
+        }
+    }
+    if who != null && who.self {
+        if w->is_let_by_flow(decl, d, room, use, node, who) {
+            return out
+        }
+        if d.kind == Dk.Init && ctx.kind == Dk.Init {
+            return out
+        }
+    }
+    var down = false
+    if d.kind == Dk.Var && w->is_safe_var(decl, d, to, w.module_of(w.s.ctx), mut down) {
+        return out
+    }
+    if (d.kind == Dk.Init || d.kind == Dk.Case) && to.kind != Dm.Shared {
+        out.enters = true
+        return out
+    }
+    out.enters = true
+    out.soft = here.soft || to.soft
+    out.down = down || out.soft
+    out.promote = !waits
+    return out
+}
+
+// An `init` or a `deinit` that no actor runs still gets at what the object keeps, while nobody else
+// has it: where that ends is found by going through its statements.
+fn (w: mut Program)->is_let_by_flow(
+    decl: u32,
+    d: Decl,
+    room: u32,
+    use: u8,
+    node: u32,
+    who: Who,
+) bool {
+    var at: u32 = room
+    for w.rules.rooms[usize(at)].kind == Rm.Defer {
+        at = w.rules.rooms[usize(at)].up
+    }
+    let x: Room = w.rules.rooms[usize(at)]
+    let ctx: Decl = w.decl(x.decl)
+    let member: bool = (d.flags & D_STATIC) == 0 && w.holder(decl) != 0
+    if !w.modules[usize(w.module_of(w.s.ctx))].six && member {
+        // Before Swift 6 that was no error in any way.
+        let old: u32 = w.old_init(at)
+        if old != 0 && (w.decl(old).flags & D_ASYNC) == 0 {
+            let whose: Domain = w->domain_of(old)
+            let convenient: bool = (w.decl(old).flags & D_CONVENIENCE) != 0
+            if whose.kind != Dm.Own && !(convenient && whose.kind != Dm.Open) {
+                if (
+                    x.kind != Rm.Function
+                    || x.decl != old
+                    || !(d.is_stored() || w.has_init_accessor(d))
+                ) {
+                    w->refuse(node, w->cant_be_used(decl, use, who, w->domain_of(decl)), How.Six)
+                }
+                return true
+            }
+        }
+    }
+    if (
+        x.kind != Rm.Function
+        || (ctx.kind != Dk.Init && ctx.kind != Dk.Deinit)
+        || (ctx.flags & D_CONVENIENCE) != 0
+    ) {
+        return false
+    }
+    let kept: bool = d.is_stored() || w.has_init_accessor(d)
+    return kept && w.subject(w.holder(decl)) == w.subject(w.holder(x.decl))
+}
+
+// The `init` or `deinit` of an actor that a room belongs to, if what is in it runs with it; or 0
+fn (w: Program).old_init(room: u32) u32 {
+    var at: u32 = room
+    for at != 0 {
+        let x: Room = w.rules.rooms[usize(at)]
+        if x.apart || x.sent {
+            return 0
+        }
+        if x.kind == Rm.Function {
+            let d: Decl = w.decl(x.decl)
+            if d.kind == Dk.Init || d.kind == Dk.Deinit {
+                if w.decl(w.subject(w.holder(x.decl))).kind == Dk.Actor {
+                    return x.decl
+                }
+            }
+            if x.up == 0 {
+                return 0
+            }
+        }
+        at = x.up
+    }
+    return 0
+}
+
+// ---- using what isn't called ----
+
+fn (w: mut Program)->cross_reference(node: u32, decl: u32, who: ?Who, use: u8, c: mut Crosser) {
+    let d: Decl = w.decl(decl)
+    match d.kind {
+        Dk.Var, Dk.Subscript, Dk.Function, Dk.Init => {}
+        _ => return
+    }
+    let x: Cross = w->cross_to(decl, who, c.room, use, node)
+    let later: bool = (d.flags & D_ASYNC) != 0
+    if later && (d.kind == Dk.Var || d.kind == Dk.Subscript) && w.rules.rooms[usize(c.room)].waits {
+        let crosses: bool = x.enters || x.leaves
+        w->want_await(
+            Site{ node: node, decl: decl, called: false, crosses: crosses, how: How.Hard },
+            mut c,
+        )
+        return
+    }
+    if !x.enters {
+        return
+    }
+    if d.kind == Dk.Function || d.kind == Dk.Init {
+        if x.to.kind != Dm.Own || !x.promote || w.picked_at(node).how == HOW_CURRIED {
+            return
+        }
+        if c.lent == node && who != null {
+            w->refuse(node, w->cant_be_used(decl, use, who, x.to), x.how_sure())
+        } else {
+            w->refuse(
+                node,
+                "actor-isolated ${w->words_for(decl)} can not be partially applied",
+                How.Hard,
+            )
+        }
+        return
+    }
+    if !x.promote {
+        return
+    }
+    let here: Room = w.rules.rooms[usize(c.room)]
+    if use == READ && here.waits {
+        w->want_await(
+            Site{ node: node, decl: decl, called: false, crosses: true, how: x.how_late() },
+            mut c,
+        )
+        return
+    }
+    if w->asks_this(x.to, decl, mut c) {
+        return
+    }
+    var from: Who = Who{ isolated: false, from: FROM_FREE, actor: 0, self: false }
+    if who != null {
+        from = who
+    } else if here.domain.kind == Dm.Shared {
+        from = w.who_on_actor(here.domain.at, false)
+    } else if here.domain.is_isolated() {
+        from.from = FROM_OTHER
+    }
+    w->refuse(node, w->cant_be_used(decl, use, from, x.to), x.how_sure())
+}
+
+// The same where it can wait: then Swift 6 refuses it, whatever it is.
+fn (x: Cross).how_late() How {
+    if x.soft || x.down {
+        return How.Six
+    }
+    return How.Hard
+}
+
+fn (x: Cross).how_sure() How {
+    if x.soft {
+        return How.Mild
+    }
+    if x.down {
+        return How.Six
+    }
+    return How.Hard
+}
+
+fn (w: mut Program)->cant_be_used(decl: u32, use: u8, who: Who, to: Domain) String {
+    var done = "referenced"
+    if use == CHANGED {
+        done = "mutated"
+    } else if use == LENT {
+        done = "used 'inout'"
+    }
+    var from = ""
+    match who.from {
+        FROM_OTHER => from = "on a different actor instance"
+        FROM_FREE_ACTOR => from = "on a nonisolated actor instance"
+        FROM_FUNCTION => from = "from a Sendable function"
+        FROM_CLOSURE => from = "from a Sendable closure"
+        FROM_LET => from = "from an 'async let' initializer"
+        FROM_ACTOR => from = "from global actor '${w.name_of(w.decl(who.actor).name)}'"
+        FROM_MAIN => from = "from the main actor"
+        FROM_AUTO => from = "from a nonisolated autoclosure"
+        _ => from = "from a nonisolated context"
+    }
+    return "${w.told_domain(to)} ${w->words_for(decl)} can not be ${done} ${from}"
+}
+
+// Where it is asked which actor something takes: keeps that it is this one.
+fn (w: mut Program)->asks_this(to: Domain, whose: u32, c: mut Crosser) bool {
+    if !c.asks || (to.kind != Dm.Shared && to.kind != Dm.Own) {
+        return false
+    }
+    var at: u32 = c.room
+    for w.rules.rooms[usize(at)].kind != Rm.Value {
+        let x: Room = w.rules.rooms[usize(at)]
+        if x.kind == Rm.Function || x.apart || x.sent || x.domain.is_isolated() {
+            return false
+        }
+        at = x.up
+    }
+    if c.takes.kind == Dm.Open {
+        c.takes = to
+        c.whose = whose
+    } else if c.takes.is_isolated() && !c.takes.is_same(to) {
+        let text = "default argument cannot be both ${w.told_domain(c.takes)} and ${w.told_domain(to)}"
+        w->refuse_at(c.value, w.node(c.value).at, text, How.Hard)
+        c.takes = FREE
+    }
+    return true
+}
+
+// ---- calls ----
+
+fn (w: mut Program)->cross_call(node: u32, n: Node, c: mut Crosser) {
+    var at: u32 = n.a
+    for (
+        w.node(at).kind == Nk.Specialized
+        || w.node(at).kind == Nk.Labelled
+        || w.node(at).kind == Nk.Paren
+    ) {
+        at = w.node(at).a
+    }
+    let to: Node = w.node(at)
+    var decl: u32 = w.picked_at(node).decl
+    if w.decl(decl).kind != Dk.Init {
+        decl = w.called_by(n.a)
+    } else if (w.decl(decl).flags & D_SYNTHETIC) != 0 && w.p.tree.count(n.b) == 0 {
+        decl = w->plain_init(decl)
+    }
+    let d: Decl = w.decl(decl)
+    let direct: bool = d.kind == Dk.Function || d.kind == Dk.Init || d.kind == Dk.Case
+    var who: ?Who = null
+    if to.kind == Nk.Member && w.name_of(to.b) == "sync" {
+        // `DispatchQueue.main.sync { … }`, like `async`, which was noted before
+        var as_async: Node = to
+        as_async.b = W_ASYNC
+        if w.is_main_queue(as_async) {
+            w->give_to_main(n.b)
+        }
+    }
+    if direct && to.kind == Nk.Member && w.picked_at(at).decl == decl {
+        w->cross_member(at, to, READ, true, mut c)
+        if d.kind != Dk.Init || w.is_self_or_super(to.a) {
+            who = w.who_has(at, to.a, c.room)
+        }
+    } else if (
+        direct && to.kind == Nk.Name && (w.picked_at(at).decl == decl || w.node(at).kind == Nk.Name)
+    ) {
+        let self: u32 = w.self_at(at)
+        if (
+            self != 0
+            && w.picked_at(at).how != HOW_STATIC
+            && w.holder(decl) != 0
+            && (d.flags & D_STATIC) == 0
+        ) {
+            who = w.who_is(self, c.room)
+            w->keep_captured(at, self, w.decl(self), w.room_with(self, c.room), c)
+        }
+        if w.picked_at(at).decl != decl {
+            w->cross(at, READ, mut c)
+        } else if (d.flags & D_LOCAL) != 0 && w.holder(decl) == 0 {
+            w->cross_local(at, decl, d, READ, mut c)
+        }
+    } else {
+        w->cross(n.a, READ, mut c)
+    }
+    w->cross_given(n.b, decl, mut c)
+    if direct {
+        if w.picked_at(at).how != HOW_CURRIED {
+            w->cross_apply(node, decl, who, n, mut c)
+        }
+    } else {
+        w->cross_value_call(node, n, decl, mut c)
+    }
+}
+
+// Of a struct that has all it needs, `S()` is the `init` that takes nothing, not the one that could
+// be given more.
+fn (w: mut Program)->plain_init(decl: u32) u32 {
+    var at: u32 = w.members.get(pair(w.holder(decl), W_INIT)) ?? 0
+    for at != 0 {
+        w->type_of(at)
+        let d: Decl = w.decl(at)
+        if d.kind == Dk.Init && (d.flags & D_SYNTHETIC) != 0 && d.count == 0 {
+            return at
+        }
+        at = d.next
+    }
+    return decl
+}
+
+fn (w: Program).is_self_or_super(node: u32) bool {
+    let n: Node = w.node(node)
+    return n.kind == Nk.Name && (n.a == W_SELF || n.a == W_SUPER)
+}
+
+// A call of a function that is declared somewhere
+fn (w: mut Program)->cross_apply(node: u32, decl: u32, who: ?Who, n: Node, c: mut Crosser) {
+    var x: Cross = w->cross_to(decl, who, c.room, READ, node)
+    if x.to.kind == Dm.Given {
+        x = w->cross_to_given(decl, n, c.room)
+    }
+    if (w.facts[usize(node)].flags & FACT_WAITS) != 0 && w.rules.rooms[usize(c.room)].waits {
+        if w.is_reasync(decl) {
+            c.waits = true
+            return
+        }
+        let crosses: bool = (x.enters && !x.only_given) || x.leaves
+        w->want_await(
+            Site{ node: node, decl: decl, called: true, crosses: crosses, how: How.Hard },
+            mut c,
+        )
+        return
+    }
+    if !x.enters || x.only_given {
+        return
+    }
+    let d: Decl = w.decl(decl)
+    if (d.flags & D_ASYNC) != 0 {
+        return
+    }
+    let here: Room = w.rules.rooms[usize(c.room)]
+    if here.waits {
+        w->want_await(
+            Site{ node: node, decl: decl, called: true, crosses: true, how: x.how_late() },
+            mut c,
+        )
+        return
+    }
+    if w->asks_this(x.to, decl, mut c) {
+        return
+    }
+    var how: How = How.Hard
+    if here.domain.soft || x.soft || w->domain_of(decl).soft {
+        how = How.Mild
+    }
+    let text = "call to ${w.told_domain(x.to)} ${w->words_for(decl)} in a synchronous ${w.told_domain(here.domain)} context"
+    w->refuse(node, text, how)
+}
+
+// `reasync`: whether a call waits depends on what it is given, which nobody looks at yet.
+fn (w: Program).is_reasync(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    let n: Node = w.node(d.node)
+    if d.kind == Dk.Function || d.kind == Dk.Init {
+        if n.kind == Nk.Function || n.kind == Nk.Init {
+            return (w.field(n.c, FN_EFFECTS) & EFFECT_REASYNC) != 0
+        }
+    }
+    return false
+}
+
+// A function with an `isolated` parameter: what is given for that has to be the actor that the call
+// is in.
+fn (w: mut Program)->cross_to_given(decl: u32, n: Node, room: u32) Cross {
+    var out: Cross = SAME
+    let d: Decl = w.decl(decl)
+    let to: Domain = w->domain_of(decl)
+    out.to = to
+    if to.kind != Dm.Given || w.decl(decl).count == 0 {
+        return out
+    }
+    let p: ParamInfo = w.params[usize(to.at)]
+    var value: u32 = 0
+    for i in 0..<w.p.tree.count(n.b) {
+        let a: Node = w.node(w.p.tree.item(n.b, i))
+        if a.a == p.label && (p.label != 0 || u32(i) == to.at - d.info) {
+            value = a.b
+        }
+    }
+    if value == 0 || w.node(value).kind == Nk.MacroUse {
+        // `#isolation`, or what the parameter has by itself
+        return out
+    }
+    let one: u32 = w.local_in(value)
+    if one == 0 {
+        // `MainActor.shared` is that one; what another expression gives isn't known.
+        return out
+    }
+    if w.who_is(one, room).isolated || !w->is_actor_type(w->type_of(one), w.env) {
+        return out
+    }
+    out.enters = true
+    out.promote = (d.flags & D_ASYNC) == 0
+    return out
+}
+
+// The global actor that a function belongs to which an expression gives, or 0. The type of a
+// reference to a function of an actor doesn't say it, nor what such a variable has.
+fn (w: mut Program)->actor_of_value(node: u32, room: u32, depth: u32) u32 {
+    let n: Node = w.node(node)
+    let said: u32 = w.actor_in(w.facts[usize(node)].type)
+    if said != 0 || depth > 10 {
+        return said
+    }
+    match n.kind {
+        Nk.Paren, Nk.Force, Nk.Chain, Nk.Await => return w->actor_of_value(n.a, room, depth + 1)
+        Nk.Try => return w->actor_of_value(n.b, room, depth + 1)
+        Nk.Closure => return w->actor_of_closure(w.field(n.a, CL_MODS), w.facts[usize(node)].type)
+        Nk.Name, Nk.Member => {}
+        _ => return 0
+    }
+    let decl: u32 = w.picked_at(node).decl
+    let d: Decl = w.decl(decl)
+    if d.kind == Dk.Function {
+        let to: Domain = w->domain_from(decl, room)
+        if to.kind == Dm.Shared {
+            return to.at
+        }
+        return 0
+    }
+    let bind: Node = w.node(d.node)
+    let value: u32 = w.rules.given.get(decl) ?? 0
+    if value != 0 {
+        return w->actor_of_value(value, room, depth + 1)
+    }
+    if d.kind == Dk.Var && bind.kind == Nk.Bind && (d.flags & D_LET) != 0 {
+        if w.node(bind.a).kind != Nk.PatternTyped && bind.b != 0 {
+            return w->actor_of_value(bind.b, room, depth + 1)
+        }
+    }
+    return 0
+}
+
+// A call of a function that a variable has, or an expression gives
+fn (w: mut Program)->cross_value_call(node: u32, n: Node, decl: u32, c: mut Crosser) {
+    let type: u32 = w.facts[usize(n.a)].type
+    let actor: u32 = w->actor_of_value(n.a, c.room, 0)
+    let here: Room = w.rules.rooms[usize(c.room)]
+    var kind: u32 = 0
+    if w.types.kind(type) == Kd.Function {
+        kind = w.types.at(type).a
+    }
+    if (
+        (w.facts[usize(node)].flags & FACT_WAITS) != 0
+        || (kind & FUN_ASYNC) != 0
+        || ((kind & FUN_ERASED) != 0 && here.waits)
+    ) {
+        if here.waits {
+            w->want_await(
+                Site{ node: node, decl: decl, called: true, crosses: false, how: How.Hard },
+                mut c,
+            )
+        }
+        return
+    }
+    let whose: u32 = w.given_to_value(type, n.b)
+    if whose != 0 && !w.who_is(w.local_in(whose), c.room).isolated {
+        // Whether another expression is the actor of the place isn't known.
+        c.waits = true
+        if w.local_in(whose) == 0 || decl == 0 {
+            return
+        }
+        if here.waits {
+            w->want_await(
+                Site{ node: node, decl: decl, called: true, crosses: false, how: How.Hard },
+                mut c,
+            )
+            return
+        }
+        let text = "call to actor-isolated ${w->words_for(decl)} in a synchronous ${w.told_domain(here.domain)} context"
+        w->refuse(node, text, How.Hard)
+        return
+    }
+    if actor == 0 {
+        return
+    }
+    if here.domain.kind == Dm.Shared && here.domain.at == actor {
+        return
+    }
+    var x: Cross = SAME
+    x.enters = true
+    x.promote = true
+    x.to = on_actor(actor, false, false)
+    x.soft = (
+        here.domain.soft
+        || (decl != 0 && (w.decl(decl).flags & D_LOCAL) == 0 && w.is_soft_call(decl))
+    )
+    if here.waits {
+        w->want_await(
+            Site{ node: node, decl: decl, called: true, crosses: false, how: x.how_late() },
+            mut c,
+        )
+        return
+    }
+    if w->asks_this(x.to, decl, mut c) {
+        return
+    }
+    var what = "function"
+    if decl != 0 && w.holder(decl) == 0 {
+        what = w->words_for(decl)
+    }
+    let text = "call to ${w.told_domain(x.to)} ${what} in a synchronous ${w.told_domain(here.domain)} context"
+    w->refuse(node, text, x.how_sure())
+}
+
+// What is given to a function of this type for its `isolated` parameter, or 0
+fn (w: Program).given_to_value(type: u32, list: u32) u32 {
+    if w.types.kind(type) != Kd.Function {
+        return 0
+    }
+    for i in 0..<w.types.arity(type) {
+        if (w.types.param_flags(type, i) & ARG_ISOLATED) != 0 && i < w.p.tree.count(list) {
+            return w.node(w.p.tree.item(list, i)).b
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->cross_operator(node: u32, sides: [2]u32, c: mut Crosser) {
+    let decl: u32 = w.picked_at(node).decl
+    let d: Decl = w.decl(decl)
+    for i in 0..<2 {
+        if sides[i] == 0 {
+            continue
+        }
+        if (
+            d.kind == Dk.Function
+            && i < usize(d.count)
+            && (w.params[usize(d.info) + i].flags & ARG_INOUT) != 0
+        ) {
+            w->cross(sides[i], CHANGED, mut c)
+        } else {
+            w->cross_value(sides[i], decl, 0, mut c)
+        }
+    }
+    if d.kind == Dk.Function {
+        w->cross_apply(node, decl, null, w.node(node), mut c)
+    }
+}
+
+// ---- local variables ----
+
+// The room that a local variable or function is declared in
+fn (w: Program).room_with(decl: u32, room: u32) u32 {
+    var at: u32 = room
+    for at != 0 && !w.is_in(decl, w.rules.rooms[usize(at)]) {
+        at = w.rules.rooms[usize(at)].up
+    }
+    return at
+}
+
+// Whether what is in a room may run at the same time as what is in one around it.
+fn (w: Program).runs_beside(room: u32, around: u32) bool {
+    if room == around {
+        return false
+    }
+    let here: Domain = w.rules.rooms[usize(room)].domain
+    if here.is_isolated() {
+        if here.is_same(w.rules.rooms[usize(around)].domain) {
+            return false
+        }
+        let module: u32 = w.module_of(w.s.ctx)
+        if (
+            here.kind == Dm.Shared
+            && w.has_feature(module, W_BIG_GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY)
+            && w.has_feature(module, W_BIG_REGION_BASED_ISOLATION)
+        ) {
+            return false
+        }
+    }
+    var at: u32 = room
+    for at != 0 && at != around {
+        let x: Room = w.rules.rooms[usize(at)]
+        if x.apart && x.kind != Rm.Later {
+            return true
+        }
+        at = x.up
+    }
+    return false
+}
+
+fn (w: mut Program)->cross_local(node: u32, decl: u32, d: Decl, use: u8, c: mut Crosser) {
+    if d.kind == Dk.Var && (d.flags & D_ASYNC) != 0 && w.rules.rooms[usize(c.room)].waits {
+        w->want_await(
+            Site{ node: node, decl: decl, called: false, crosses: false, how: How.Hard },
+            mut c,
+        )
+    }
+    let around: u32 = w.room_with(decl, c.room)
+    if around == c.room || around == 0 {
+        return
+    }
+    w->keep_captured(node, decl, d, around, c)
+    if !w.runs_beside(c.room, around) || !w->is_strict(c.room) {
+        return
+    }
+    var how: How = How.Six
+    if w.rules.rooms[usize(c.room)].soft {
+        how = How.Mild
+    }
+    if d.kind == Dk.Function {
+        if !w.has_attribute(d.mods, W_BIG_SENDABLE) {
+            let text = "concurrently-executed ${w->words_for(decl)} must be marked as '@Sendable'"
+            w->refuse_at(d.node, w.place_of_decl(decl), text, how)
+        }
+        return
+    }
+    if (
+        d.kind != Dk.Var
+        || (d.flags & D_SETTABLE) == 0
+        || w.node(d.node).kind == Nk.Capture
+        || w.is_unsafe_local(decl)
+    ) {
+        return
+    }
+    if (d.flags & D_ARGUMENT) != 0 {
+        if d.name == W_SELF && w->is_object(w->type_of(decl), w.env) {
+            return
+        }
+        let name: String = w.name_of(d.name).clone()
+        let text = "mutable capture of 'inout' parameter '${name}' is not allowed in concurrently-executing code"
+        w->refuse(node, text, how)
+        return
+    }
+    var what = "mutation of"
+    if use == READ {
+        what = "reference to"
+    }
+    w->refuse(node, "${what} captured ${w->words_for(decl)} in concurrently-executing code", how)
+}
+
+// `let f = { @Sendable in … }`: the type of what it is given says less than that does.
+fn (w: Program).says_sendable(decl: u32) bool {
+    let value: u32 = w.rules.given.get(decl) ?? 0
+    if value == 0 || w.types.kind(w.decl(decl).type) != Kd.Function {
+        return false
+    }
+    let n: Node = w.node(value)
+    return n.kind != Nk.Closure || w.node(w.field(n.a, CL_MODS)).b != 0
+}
+
+fn (w: Program).is_unsafe_local(decl: u32) bool {
+    return w.rules.loose.contains(decl)
+}
+
+// What closures keep of what is around them: each asks that it may be used there.
+fn (w: mut Program)->keep_captured(node: u32, decl: u32, d: Decl, around: u32, c: Crosser) {
+    if d.kind != Dk.Var || w.is_unsafe_local(decl) {
+        return
+    }
+    var at: u32 = c.room
+    for at != around {
+        let room: u32 = at
+        let x: Room = w.rules.rooms[usize(at)]
+        at = x.up
+        if x.kind == Rm.Later {
+            return
+        }
+        if (x.kind != Rm.Closure && x.kind != Rm.Function) || !w.runs_beside(room, around) {
+            continue
+        }
+        let key: u64 = pair(room, decl)
+        let strict: u8 = w.modules[usize(w.module_of(w.s.ctx))].strict
+        if w.rules.captured.contains(key) || strict == MINIMAL || !w->is_strict(x.up) {
+            continue
+        }
+        w.rules.captured->add(key)
+        let type: u32 = w->type_of(decl)
+        if w->field_sendable(decl, type, w.env) != NOT_SENDABLE || w.says_sendable(decl) {
+            continue
+        }
+        var how: How = How.Six
+        if x.domain.soft {
+            how = How.Mild
+        }
+        var what = "an isolated"
+        if x.apart {
+            what = "a '@Sendable'"
+        }
+        var which = "closure"
+        if x.kind == Rm.Function {
+            which = "local function"
+        }
+        let name: String = w.name_of(d.name).clone()
+        let text = "capture of '${name}' with non-Sendable type '${w->told_type(type)}' in ${what} ${which}"
+        w->refuse(node, text, how)
+    }
+}
+
+// ---- key paths ----
+
+fn (w: mut Program)->cross_path(n: Node, c: mut Crosser) {
+    for one in w.p.tree.items(n.b).clone() {
+        let part: Node = w.node(one)
+        if part.kind == Nk.PathIndex {
+            w->cross_given(part.a, 0, mut c)
+        }
+        let decl: u32 = w.picked_at(one).decl
+        let d: Decl = w.decl(decl)
+        if decl == 0 || (d.kind != Dk.Var && d.kind != Dk.Subscript) {
+            continue
+        }
+        let to: Domain = w->domain_from(decl, c.room)
+        if !to.is_isolated() {
+            continue
+        }
+        let here: Room = w.rules.rooms[usize(c.room)]
+        var down = false
+        if to.kind == Dm.Shared && here.domain.kind == Dm.Shared && here.domain.at == to.at {
+            continue
+        }
+        if d.kind == Dk.Var && w->is_safe_var(decl, d, to, w.module_of(w.s.ctx), mut down) {
+            continue
+        }
+        if w->asks_this(to, decl, mut c) {
+            continue
+        }
+        var how: How = How.Hard
+        if to.kind == Dm.Shared {
+            how = How.Six
+        }
+        w->refuse_at(
+            one,
+            part.at,
+            "cannot form key path to ${w.told_domain(to)} ${w->words_for(decl)}",
+            how,
+        )
+    }
+}
