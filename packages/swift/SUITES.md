@@ -6,5 +6,9 @@ at these versions, runs their tests and compares how many pass with what is writ
 | Package | Version | Tests | Pass | Fail | Why |
 |---|---|---:|---:|---:|---|
 | [swift-algorithms](https://github.com/apple/swift-algorithms) | 1.2.1 | 212 | 212 | 0 | |
+| [swift-argument-parser](https://github.com/apple/swift-argument-parser) | 1.8.2 | 558 | 513 | 45 | They run the examples as processes of a Mac: for iOS the helper that does it isn't whole, with Apple's compiler either |
+| [swift-atomics](https://github.com/apple/swift-atomics) | 1.3.1 | 1972 | 1972 | 0 | |
 | [swift-collections](https://github.com/apple/swift-collections) | 1.7.8 | 949 | 949 | 0 | |
+| [swift-http-types](https://github.com/apple/swift-http-types) | 1.9.0 | 51 | 51 | 0 | |
+| [swift-identified-collections](https://github.com/pointfreeco/swift-identified-collections) | 1.1.1 | 40 | 40 | 0 | |
 | [swift-numerics](https://github.com/apple/swift-numerics) | 1.1.1 | 19 | 19 | 0 | |
