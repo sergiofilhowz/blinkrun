@@ -19,7 +19,11 @@ fn (w: mut Program)->builder_has(builder: u32, name: u32) bool {
     }
     let decl: u32 = w.types.at(builder).a
     w->open(decl)
-    return (w.members.get(pair(decl, name)) ?? 0) != 0
+    // Its own, or one that a protocol gives it
+    if (w.members.get(pair(decl, name)) ?? 0) != 0 {
+        return true
+    }
+    return w->has_named(w.types->make(Kd.Meta, builder, []), name)
 }
 
 fn (w: mut Program)->build(

@@ -2304,9 +2304,24 @@ fn (w: mut Program)->all_matchers() List<u32> {
     var out = List<u32>.new()
     for i in 1..<w.decls.len() {
         let d: Decl = w.decls[i]
-        if d.name == W_OP_MATCH && d.kind == Dk.Function && w.holder(u32(i)) != 0 {
-            if !w.modules[usize(w.module_of(u32(i)))].library {
-                out->push(u32(i))
+        if d.node == 0 || (d.kind != Dk.Extension && !d.kind.is_type()) || d.info == 0 {
+            continue
+        }
+        if w.modules[usize(w.module_of(u32(i)))].library {
+            continue
+        }
+        let list: u32 = w.field(w.node(d.node).c, TY_MEMBERS)
+        var some = false
+        for k in 0..<w.p.tree.count(list) {
+            let n: Node = w.node(w.p.tree.item(list, k))
+            some = some || (n.kind == Nk.Function && n.a == W_OP_MATCH)
+        }
+        if !some {
+            continue
+        }
+        for one in w->members_of(w.subject(u32(i)), W_OP_MATCH) {
+            if w.decl(one).kind == Dk.Function && !out.contains(one) {
+                out->push(one)
             }
         }
     }

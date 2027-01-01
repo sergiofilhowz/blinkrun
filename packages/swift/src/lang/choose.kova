@@ -399,6 +399,13 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
     }
 }
 
+fn (w: mut Program)->is_generic_itself(decl: u32) bool {
+    let g: usize = usize(w->generics_of(decl))
+    return (
+        w.generics[g].owner == decl && w.generics[g].all.len() > usize(w.generics[g].count_around)
+    )
+}
+
 // Whether they take the same, by what is written: `init(array: [Any])` isn't
 // `init(array: NSArray)`.
 fn (w: mut Program)->same_params(a: u32, b: u32) bool {
@@ -410,6 +417,10 @@ fn (w: mut Program)->same_params(a: u32, b: u32) bool {
     let x: Decl = w.decl(a)
     let y: Decl = w.decl(b)
     if x.count != y.count {
+        return false
+    }
+    // One of any `T` is another than the one of a type that it also takes.
+    if w->is_generic_itself(a) != w->is_generic_itself(b) {
         return false
     }
     for i in 0..<x.count {
@@ -559,6 +570,23 @@ fn (w: mut Program)->keep_labelled(first: usize, node: u32) {
     }
 }
 
+// `all[i] = x`, where what the protocol asks for is only read, but its extension also writes
+fn (w: mut Program)->keep_settable(first: usize) {
+    var some = false
+    for one in w.s.choices[first..] {
+        some = some || (one.how != HOW_ITEM && (w.decl(one.decl).flags & D_SETTABLE) != 0)
+    }
+    var i: usize = first
+    for some && i < w.s.choices.len() {
+        let d: Decl = w.decl(w.s.choices[i].decl)
+        if d.kind == Dk.Subscript && (d.flags & D_SETTABLE) == 0 {
+            w.s.choices->remove_at(i)
+        } else {
+            i += 1
+        }
+    }
+}
+
 // The reference `var_type` is one of the choices from `first` on; `call` is the call it is in + 1.
 // `watcher.didEnd = { … }`, where a function is called `didEnd` too: only a variable is written to.
 fn (w: mut Program)->keep_variables(first: usize) {
@@ -581,6 +609,9 @@ fn (w: mut Program)->pick_from(var_type: u32, first: u32, call: u32, node: u32) 
     w->keep_labelled(usize(first), node)
     if call == 0 && w.s.places.contains(node) {
         w->keep_variables(usize(first))
+    }
+    if call != 0 && w.s.places.contains(node) {
+        w->keep_settable(usize(first))
     }
     if call != 0 {
         // What can't take these arguments isn't meant.

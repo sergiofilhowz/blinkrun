@@ -1,0 +1,5 @@
+["self", "self", "init", "name", "rest"]
+["star", "slash", "end", "line", "other"] ["star", "bell", "other"]
+self Optional(main.Keyword.Self) self Keyword
+a name
+exit 0

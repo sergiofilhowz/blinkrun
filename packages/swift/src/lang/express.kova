@@ -2357,6 +2357,7 @@ pub fn (w: mut Program)->local(node: u32, name: u32, type: u32, flags: u32, plac
             && known.name == name
             && known.type == type
             && known.parent == w.s.ctx
+            && ((known.flags ^ flags) & (D_LET | D_SETTABLE)) == 0
         ) {
             return id
         }

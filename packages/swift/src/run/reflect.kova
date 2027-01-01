@@ -541,8 +541,16 @@ fn (r: mut Runner)->message_holder(info: u64, name: String) u64 {
 }
 
 // The class that is called so, as `Module.Outer.Inner` or by what its `@objc(…)` says: 0 for none.
+// `V:Module.Name` is a struct, and `O:` an enum.
 fn (r: mut Runner)->class_named(name: String) u64 {
-    let decl: u32 = r.m.w->class_by_name(name)
+    var decl: u32 = 0
+    if name.starts_with("V:") {
+        decl = r.m.w->type_by_name(name[2..], lang::Dk.Struct)
+    } else if name.starts_with("O:") {
+        decl = r.m.w->type_by_name(name[2..], lang::Dk.Enum)
+    } else {
+        decl = r.m.w->class_by_name(name)
+    }
     let g: u32 = r.m.w->generics_of(decl)
     if decl == 0 || r.m.w.generics[usize(g)].all.len() > 0 {
         return 0

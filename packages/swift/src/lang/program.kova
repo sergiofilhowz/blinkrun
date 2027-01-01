@@ -797,6 +797,14 @@ pub fn (k: Dk).is_class() bool {
     return k == Dk.Class || k == Dk.Actor
 }
 
+// An actor is a class to whoever asks for one by its name.
+pub fn (k: Dk).as_type() Dk {
+    if k == Dk.Actor {
+        return Dk.Class
+    }
+    return k
+}
+
 // Field `i` of the record of a node.
 pub fn (w: Program).field(record: u32, i: usize) u32 {
     return w.p.tree.item(record, i)
