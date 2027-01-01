@@ -22,6 +22,13 @@ fn (w: mut Program)->synthesize(decl: u32) {
     if w.is_observable(decl) {
         w->add_text(decl, decl, w.observable_text(decl))
     }
+    for i in 0..<w.entries.len() {
+        let one: u32 = w.entries[i]
+        if one != 0 && w.subject(w.decl(one).parent) == decl {
+            w.entries[i] = 0
+            w->declare_entry(one, decl)
+        }
+    }
     for i in 0..<w.nominals[info].conforms.len() {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
         var text = ""
@@ -92,6 +99,42 @@ fn (w: mut Program)->add_text(place: u32, decl: u32, text: String) {
         if w.decls[i].access == 0 {
             w.decls[i].access = u8(ACCESS_PUBLIC)
         }
+    }
+}
+
+// What `@Entry var x = value` is: a key for `x` alone, whose `defaultValue` is the value, worked
+// out each time that it is asked for, and the reading and writing of what is kept under it.
+fn (w: mut Program)->declare_entry(decl: u32, holder: u32) {
+    let d: Decl = w.decl(decl)
+    let name: String = w.name_of(d.name).clone()
+    var protocol = "EnvironmentKey"
+    match w.decl(holder).name {
+        W_BIG_TRANSACTION => protocol = "TransactionKey"
+        W_BIG_CONTAINER_VALUES => protocol = "ContainerValueKey"
+        W_BIG_FOCUSED_VALUES => protocol = "FocusedEntryKey__"
+        _ => {}
+    }
+    let key = "__Key_${name}"
+    let has = "static var defaultValue: Any { nil }"
+    w->add_text(d.parent, holder, "enum ${key}: SwiftUI.${protocol} { ${has} }")
+    let asks = "self[${key}.self]"
+    let range: [2]u32 = w.p->add("var x: Any { get { ${asks} } set { ${asks} = newValue } }")
+    let read: u32 = w.p->members_at(range[0], range[1])
+    if w.p.failure != null {
+        w->say_failure()
+        return
+    }
+    let made: u32 = w.p.tree.item(w.node(w.p.tree.item(read, 0)).a, 0)
+    w.p.tree.nodes[usize(d.node)].c = w.node(made).c
+
+    let kept: u32 = w.nested.get(pair(holder, w.p.atoms->intern(key.bytes()))) ?? 0
+    let first: u32 = w->member_named(kept, W_DEFAULT_VALUE)
+    w.through_of->put(first, decl)
+    let value: u32 = w.node(d.node).b
+    if value != 0 {
+        let getter: Node = w.node(w.p.tree.item(w.node(w.decl(first).node).c, 0))
+        let block: u32 = w.p->body(w.field(getter.c, AC_BODY))
+        w.p.tree.nodes[usize(block)].a = w.p.tree->list([value])
     }
 }
 
@@ -962,6 +1005,10 @@ fn (w: Program).cases_text(decl: u32) String {
     }
     var out = "static var allCases: [Self] { return ["
     for i, one in w.nominal(decl).cases {
+        if w.is_unavailable(one) {
+            // Apple's leaves it to whoever wrote the enum.
+            return ""
+        }
         if i > 0 {
             out->append(", ")
         }

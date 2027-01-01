@@ -659,7 +659,12 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
     }
     let found: u32 = w->type_named(n.a, at.ctx, at.file)
     if found == 0 {
-        w->problem(node, "there is no type `${w.name_of(n.a)}` here")
+        var more = ""
+        if n.a == W_BIG_ENTRY {
+            more = ": `@Entry` is for extensions of `EnvironmentValues`, `ContainerValues`, "
+            more->append("`Transaction` and `FocusedValues`")
+        }
+        w->problem(node, "there is no type `${w.name_of(n.a)}` here${more}")
         return T_ERROR
     }
     return w->apply_name(node, found, 0, n.b, at)

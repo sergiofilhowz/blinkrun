@@ -140,7 +140,11 @@ extension Notes {
     func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?)
 }
 /// Parts of a tree that aren't the one that shows.
-@MainActor protocol Covers: Node { func covers(_ n: Node) -> Bool }
+@MainActor protocol Covers: Node {
+    func covers(_ n: Node) -> Bool
+    /// The screen of its own that a view is in.
+    func screen(of n: Node) -> Node?
+}
 
 public struct NavigationPath: Equatable {
     var all: [AnyHashable] = []
@@ -199,19 +203,22 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
     private var heads: [Head] = []
     private lazy var goesBack = DismissAction { [weak self] in self?.back() }
     private var top: Node? { over.last?.node ?? root }
+    private struct WeakField { weak var field: UIResponder? }
+    private var focus: [(screen: WeakNode, field: WeakField)] = []
     override var kids: [Node] { [root].compactMap { $0 } + over.map(\.node) + [back_].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { false }
     func covers(_ n: Node) -> Bool {
         guard let at = n.ups().first(where: { $0.up === self }) else { return false }
         return at !== top && at !== back_
     }
+    func screen(of n: Node) -> Node? { n.ups().first { $0.up === self } }
 
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? NavigationStack<C>, env, false); again() }
     override func again() {
         guard let view else { return }
         let was = top
         var path = own
-        if let way = view.way { Reading.by(self) { path = way.get() } }
+        if let way = view.way { reading { path = way.get() } }
         turns(to: path.enumerated().map { [AnyHashable($0.offset), $0.element] as AnyHashable } + links.map(\.id))
         var inner = env
         inner[told: "inStack"] = [true]
@@ -235,14 +242,14 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
         var i = 0
         func put(_ id: AnyHashable, _ v: any View) {
             let old = i < over.count && over[i].id == id ? over[i].node : nil
-            if old == nil { while over.count > i { over.removeLast().node.end() }; heads.removeLast(max(0, heads.count - i - 1)) }
+            if old == nil { drop(to: i); heads.removeLast(max(0, heads.count - i - 1)) }
             let n = grown(old, i + 1, v)
             if i < over.count { over[i].node = n } else { over.append((id, n)) }
             i += 1
         }
         for v in path { if let to = destination(v) { put([AnyHashable(i), v], to) } else { put([AnyHashable(i), v], Text("")) } }
         for one in links { put(one.id, one.to()) }
-        while over.count > i { over.removeLast().node.end() }
+        drop(to: i)
         heads.removeLast(max(0, heads.count - i - 1))
         if over.isEmpty { back_?.end(); back_ = nil } else {
             var e = env
@@ -252,7 +259,15 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
             let to = Notes(under: over.count > 1 ? over[over.count - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? "Back"
             back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.left") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
         }
-        if was !== top { reshaped() }
+        if was !== top {
+            // Who has the focus in a screen that another one covers gets it back.
+            if let was, !was.gone, let host, let from = host.hearer, from.ups().contains(where: { $0 === was }) { focus.append((WeakNode(node: was), WeakField(field: host.view.window?.holder))) }
+            if let i = focus.lastIndex(where: { $0.screen.node === top }) { let to = focus[i].field; focus.removeSubrange(i...); host?.settled { _ = to.field?.becomeFirstResponder() } }
+            reshaped()
+        }
+    }
+    private func drop(to count: Int) {
+        while over.count > count { let n = over.removeLast().node; n.each { (($0 as? any Told)?.toldValues.first as? Doing)?.leaves() }; n.end() }
     }
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
@@ -449,7 +464,8 @@ final class ScreenBox: Box, Drawn {
     /// The phone lies on its side: the bars go from edge to edge, and what is in the lower one is as high as in the upper.
     private var lies: Bool { env.verticalSizeClass == .compact && !isKeys }
     /// From where to where the bars go, and how far from there their buttons are.
-    private var span = CGRect.zero, side: CGFloat { lies ? 38 : 16 }
+    private var span = CGRect.zero
+    private var side: CGFloat { lies ? 38 : 16 }
     static let tall: CGFloat = 52
     static let high: CGFloat = 54
 

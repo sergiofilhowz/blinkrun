@@ -452,7 +452,7 @@ extension UINavigationControllerDelegate {
             // A bar of tabs may make room, or come back.
             own.tabBarController?.viewIfLoaded?.setNeedsLayout()
             let was = shown, left = was?.parts(moves)
-            was?.viewIfLoaded?.removeFromSuperview()
+            was?.leavesItsPlace()
             was?.navigationItem.searchController?.viewIfLoaded?.removeFromSuperview()
             was?.navigationItem.places(false)
             shown = c
@@ -461,7 +461,7 @@ extension UINavigationControllerDelegate {
             if let c {
                 c.view.frame = room.bounds
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
+                if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; c.givesFocusBack(); own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
                 c.navigationItem.searchController?.shows()
             }
             let told = own.seen

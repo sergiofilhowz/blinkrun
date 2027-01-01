@@ -88,13 +88,13 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }
         if pages != nil {
             open(GeometryReader { g in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { view.content.kept("page").frame(width: g.size.width, height: g.size.height) } }.scrollTargetBehavior(.paging) })
-            Reading.by(self) { _ = view.selection?.wrappedValue }
+            reading { _ = view.selection?.wrappedValue }
             return
         }
         open(view.content)
         faces = tabs.map(Self.face)
         let was = at
-        Reading.by(self) { if let s = view.selection?.wrappedValue { at = tabs.indices.first { tag($0) == s } ?? 0 } }
+        reading { if let s = view.selection?.wrappedValue { at = tabs.indices.first { tag($0) == s } ?? 0 } }
         at = max(0, min(at, tabs.count - 1))
         if faces.count > 5 { unready("more tabs than five") as Void }
         var e = env
@@ -110,6 +110,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
         let ups = Array(n.ups())
         return tabs.enumerated().contains { i, b in i != at && ups.contains { $0 === b.node } }
     }
+    func screen(of n: Node) -> Node? { pages == nil ? n.ups().prefix { $0 !== self }.last { $0.boxes.count == 1 } : nil }
     /// Pages go with the finger, and with what the app says.
     private var last: (page: Int, asked: S?)?
     private var page: Int { guard let v = kid?.firstScroll?.scroll, v.bounds.width > 0 else { return 0 }; return Int((v.contentOffset.x / v.bounds.width).rounded()) }

@@ -391,7 +391,8 @@ extension UISearchControllerDelegate {
     open weak var searchResultsUpdater: (any UISearchResultsUpdating)?
     open weak var delegate: (any UISearchControllerDelegate)?
     open var obscuresBackgroundDuringPresentation = true, hidesNavigationBarDuringPresentation = true, automaticallyShowsCancelButton = true
-    open var automaticallyShowsSearchResultsController = true, automaticallyShowsScopeBar = true { didSet { scopeBarActivation = automaticallyShowsScopeBar ? .automatic : .manual } }
+    open var automaticallyShowsSearchResultsController = true
+    open var automaticallyShowsScopeBar = true { didSet { scopeBarActivation = automaticallyShowsScopeBar ? .automatic : .manual } }
     open var showsSearchResultsController = false { didSet { automaticallyShowsSearchResultsController = false; shows() } }
     open var scopeBarActivation = ScopeBarActivation.automatic
     open var ignoresSearchSuggestionsForSearchBarPlacementStacked = false

@@ -188,7 +188,8 @@ extension UITabBarControllerDelegate {
     public init(title: String, image: UIImage?, identifier: String, viewControllerProvider: ((UITab) -> UIViewController)? = nil) { (self.identifier, make, self.title, self.image) = (identifier, viewControllerProvider, title, image); super.init() }
     open var title: String { didSet { dress() } }
     open var image: UIImage? { didSet { dress() } }
-    open var subtitle: String?, userInfo: Any?, isHidden = false { didSet { tabBarController?.again() } }
+    open var subtitle: String?, userInfo: Any?
+    open var isHidden = false { didSet { tabBarController?.again() } }
     open var badgeValue: String? { didSet { dress() } }
     open var isEnabled = true { didSet { dress() } }
     public internal(set) weak var tabBarController: UITabBarController?

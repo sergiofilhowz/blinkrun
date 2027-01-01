@@ -92,13 +92,15 @@ import CoreGraphics
     }
     /// Pictures of an app's own are views, which go with it.
     private func changes() { setNeedsDisplay(); if !thumbs.isEmpty || !lows.isEmpty || !highs.isEmpty { setNeedsLayout() } }
-    private var now: Float = 0, long: Float { maximumValue - minimumValue }
+    private var now: Float = 0
+    private var long: Float { maximumValue - minimumValue }
     private var share: CGFloat { long > 0 ? CGFloat((now - minimumValue) / long) : 0 }
     open var value: Float { get { now } set { setValue(newValue, animated: false) } }
     open var minimumValue: Float = 0 { didSet { if maximumValue < minimumValue { maximumValue = minimumValue }; held() } }
     open var maximumValue: Float = 1 { didSet { if minimumValue > maximumValue { minimumValue = maximumValue }; held() } }
     private func held() { now = max(minimumValue, min(maximumValue, now)); changes() }
-    open var isContinuous = true, sliderStyle = Style.default { didSet { changes() } }
+    open var isContinuous = true
+    open var sliderStyle = Style.default { didSet { changes() } }
     open var minimumTrackTintColor: UIColor? { didSet { changes() } }
     open var maximumTrackTintColor: UIColor? { didSet { changes() } }
     open var thumbTintColor: UIColor? { didSet { changes() } }

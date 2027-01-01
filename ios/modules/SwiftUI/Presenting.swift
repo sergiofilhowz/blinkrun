@@ -72,7 +72,9 @@ final class Presents: Doing {
         let c = Over(shown.id, AnyView(shown.view))
         c.off = off
         c.tells = tells(c.goes)
-        c.modalPresentationStyle = way == .full ? .fullScreen : way == .popover ? .popover : .pageSheet
+        // The views under a cover are still there, and keep the focus.
+        c.modalPresentationCapturesStatusBarAppearance = true
+        c.modalPresentationStyle = way == .full ? .overFullScreen : way == .popover ? .popover : .pageSheet
         c.left = { [weak self] in guard let self else { return }; self.over = nil; off(); self.gone?() }
         over = c
         if way == .popover {
@@ -80,7 +82,7 @@ final class Presents: Doing {
             c.loadViewIfNeeded()
             c.view.layoutIfNeeded()
             let how = (c.view as? HostView)?.host.said(["presentationCompactAdaptation"])["presentationCompactAdaptation"]?[0] as? PresentationAdaptation
-            c.modalPresentationStyle = how?.own == 2 || how?.own == 1 ? .popover : how?.own == 4 ? .fullScreen : .pageSheet
+            c.modalPresentationStyle = how?.own == 2 || how?.own == 1 ? .popover : how?.own == 4 ? .overFullScreen : .pageSheet
             if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
         }
         from.present(c, animated: true)

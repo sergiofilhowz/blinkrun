@@ -1410,79 +1410,97 @@ pub const W_ASSERTION_FAILURE: u32 = 469
 // `precondition`
 pub const W_PRECONDITION: u32 = 470
 
+// `SwiftUI`
+pub const W_BIG_SWIFT_UI: u32 = 471
+
+// `EnvironmentValues`
+pub const W_BIG_ENVIRONMENT_VALUES: u32 = 472
+
+// `ContainerValues`
+pub const W_BIG_CONTAINER_VALUES: u32 = 473
+
+// `Transaction`
+pub const W_BIG_TRANSACTION: u32 = 474
+
+// `FocusedValues`
+pub const W_BIG_FOCUSED_VALUES: u32 = 475
+
+// `defaultValue`
+pub const W_DEFAULT_VALUE: u32 = 476
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 471
+pub const W_OP_ASSIGN: u32 = 477
 
 // `->`
-pub const W_OP_ARROW: u32 = 472
+pub const W_OP_ARROW: u32 = 478
 
 // `<`
-pub const W_OP_LESS: u32 = 473
+pub const W_OP_LESS: u32 = 479
 
 // `>`
-pub const W_OP_GREATER: u32 = 474
+pub const W_OP_GREATER: u32 = 480
 
 // `&`
-pub const W_OP_AMP: u32 = 475
+pub const W_OP_AMP: u32 = 481
 
 // `?`
-pub const W_OP_QUESTION: u32 = 476
+pub const W_OP_QUESTION: u32 = 482
 
 // `!`
-pub const W_OP_BANG: u32 = 477
+pub const W_OP_BANG: u32 = 483
 
 // `.`
-pub const W_OP_DOT: u32 = 478
+pub const W_OP_DOT: u32 = 484
 
 // `*`
-pub const W_OP_STAR: u32 = 479
+pub const W_OP_STAR: u32 = 485
 
 // `-`
-pub const W_OP_MINUS: u32 = 480
+pub const W_OP_MINUS: u32 = 486
 
 // `+`
-pub const W_OP_PLUS: u32 = 481
+pub const W_OP_PLUS: u32 = 487
 
 // `~`
-pub const W_OP_TILDE: u32 = 482
+pub const W_OP_TILDE: u32 = 488
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 483
+pub const W_OP_ELLIPSIS: u32 = 489
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 484
+pub const W_OP_HALF_OPEN: u32 = 490
 
 // `&&`
-pub const W_OP_AND: u32 = 485
+pub const W_OP_AND: u32 = 491
 
 // `||`
-pub const W_OP_OR: u32 = 486
+pub const W_OP_OR: u32 = 492
 
 // `??`
-pub const W_OP_COALESCE: u32 = 487
+pub const W_OP_COALESCE: u32 = 493
 
 // `==`
-pub const W_OP_EQUAL: u32 = 488
+pub const W_OP_EQUAL: u32 = 494
 
 // `~=`
-pub const W_OP_MATCH: u32 = 489
+pub const W_OP_MATCH: u32 = 495
 
 // `/`
-pub const W_OP_SLASH: u32 = 490
+pub const W_OP_SLASH: u32 = 496
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 491
+pub const W_OP_SHIFT_LEFT: u32 = 497
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 492
+pub const W_OP_SHIFT_RIGHT: u32 = 498
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 493
+pub const W_OP_MASK_LEFT: u32 = 499
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 494
+pub const W_OP_MASK_RIGHT: u32 = 500
 
-pub const WORD_COUNT: usize = 494
+pub const WORD_COUNT: usize = 500
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1958,6 +1976,12 @@ const WORDS: [WORD_COUNT]String = [
     "assert",
     "assertionFailure",
     "precondition",
+    "SwiftUI",
+    "EnvironmentValues",
+    "ContainerValues",
+    "Transaction",
+    "FocusedValues",
+    "defaultValue",
     "=",
     "->",
     "<",

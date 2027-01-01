@@ -111,6 +111,8 @@ enum Reading {
         host?.wait(self)
     }
     final func renew() { guard waiting else { return }; waiting = false; if !gone { again() } }
+    /// Reads something that it is asked again for when that changes: what a view keeps, and what an `@Observable` has.
+    final func reading(_ f: () -> Void) { Reading.by(self) { withObservationTracking(f) { [weak self] in self?.changedFromAnywhere() } } }
     nonisolated final func changedFromAnywhere() {
         if Thread.isMainThread { MainActor.assumeIsolated { changed() } } else { DispatchQueue.main.async { self.changed() } }
     }
