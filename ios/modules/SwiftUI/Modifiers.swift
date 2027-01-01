@@ -1,8 +1,11 @@
 // What can be said of any view. Each one is kept by its name with what it was given, for the tree to read.
 
+public enum Prominence: Hashable, Sendable { case standard, increased }
 public enum Visibility: Hashable, CaseIterable, Sendable { case automatic, visible, hidden }
 public struct RedactionReasons: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let placeholder = Self(rawValue: 1), privacy = Self(rawValue: 2), invalidated = Self(rawValue: 4) }
 public struct TaskPriorityOrNone {}
+/// A turn in space, around an axis through a place of the frame.
+struct Turn3: Sendable { let angle: Angle, x: CGFloat, y: CGFloat, z: CGFloat, anchor: UnitPoint, deep: CGFloat, perspective: CGFloat }
 @MainActor @preconcurrency public protocol VisualEffect: Sendable, Animatable {}
 public struct EmptyVisualEffect: VisualEffect { public nonisolated init() {} }
 public struct ChangedEffect<E: VisualEffect>: VisualEffect { let own: E, name: String, values: [any Sendable] }
@@ -16,6 +19,11 @@ extension VisualEffect {
     public nonisolated func blur(radius: CGFloat, opaque: Bool = false) -> some VisualEffect { with("blur", radius) }
     public nonisolated func rotationEffect(_ a: Angle, anchor: UnitPoint = .center) -> some VisualEffect { with("rotationEffect", a, anchor) }
     public nonisolated func brightness(_ v: Double) -> some VisualEffect { with("brightness", v) }
+    public nonisolated func contrast(_ v: Double) -> some VisualEffect { with("contrast", v) }
+    public nonisolated func saturation(_ v: Double) -> some VisualEffect { with("saturation", v) }
+    public nonisolated func grayscale(_ v: Double) -> some VisualEffect { with("saturation", 1 - max(0, min(1, v))) }
+    public nonisolated func hueRotation(_ a: Angle) -> some VisualEffect { with("hueRotation", a) }
+    public nonisolated func rotation3DEffect(_ a: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some VisualEffect { with("rotation3DEffect", Turn3(angle: a, x: axis.x, y: axis.y, z: axis.z, anchor: anchor, deep: anchorZ, perspective: perspective)) }
 }
 
 extension View {
@@ -174,6 +182,18 @@ extension View {
     public nonisolated func listRowInsets(_ i: EdgeInsets?) -> some View { kept("listRowInsets", i as Any) }
     public nonisolated func listRowBackground<V: View>(_ v: V?) -> some View { kept("listRowBackground", v as Any) }
     public nonisolated func listRowSeparator(_ v: Visibility, edges: VerticalEdge.Set = .all) -> some View { kept("listRowSeparator", v, edges) }
+    public nonisolated func gridCellColumns(_ n: Int) -> some View { kept("gridCellColumns", n) }
+    public nonisolated func gridCellAnchor(_ a: UnitPoint) -> some View { kept("gridCellAnchor", a) }
+    public nonisolated func gridCellUnsizedAxes(_ a: Axis.Set) -> some View { kept("gridCellUnsizedAxes", a) }
+    public nonisolated func gridColumnAlignment(_ a: HorizontalAlignment) -> some View { kept("gridColumnAlignment", a) }
+    public nonisolated func listRowSeparatorTint(_ c: Color?, edges: VerticalEdge.Set = .all) -> some View { kept("listRowSeparatorTint", c as Any, edges) }
+    public nonisolated func listSectionSeparator(_ v: Visibility, edges: VerticalEdge.Set = .all) -> some View { kept("listSectionSeparator", v, edges) }
+    public nonisolated func listSectionSeparatorTint(_ c: Color?, edges: VerticalEdge.Set = .all) -> some View { kept("listSectionSeparatorTint", c as Any, edges) }
+    public nonisolated func listSectionSpacing(_ s: ListSectionSpacing) -> some View { kept("listSectionSpacing", s) }
+    public nonisolated func listSectionSpacing(_ s: CGFloat) -> some View { kept("listSectionSpacing", ListSectionSpacing.custom(s)) }
+    public nonisolated func listSectionMargins(_ e: Edge.Set = .all, _ n: CGFloat?) -> some View { kept("listSectionMargins", e, n as Any) }
+    public nonisolated func listRowInsets(_ e: Edge.Set = .all, _ n: CGFloat?) -> some View { kept("listRowInsets", e, n as Any) }
+    public nonisolated func headerProminence(_ p: Prominence) -> some View { environment(\.headerProminence, p) }
     public nonisolated func listRowSpacing(_ n: CGFloat?) -> some View { kept("listRowSpacing", n as Any) }
     public nonisolated func swipeActions<V: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> V) -> some View { kept("swipeActions", edge, allowsFullSwipe, content()) }
     public nonisolated func badge(_ n: Int) -> some View { Badged(own: kept("badge", n), badge: n == 0 ? nil : Text(verbatim: "\(n)")) }
@@ -272,6 +292,7 @@ extension View {
     public nonisolated func navigationTitle(_ k: LocalizedStringKey) -> some View { kept("navigationTitle", Text(k)) }
     public nonisolated func navigationTitle(_ t: Text) -> some View { kept("navigationTitle", t) }
     @_disfavoredOverload public nonisolated func navigationTitle<S: StringProtocol>(_ s: S) -> some View { kept("navigationTitle", Text(verbatim: String(s))) }
+    public nonisolated func navigationTitle(_ t: Binding<String>) -> some View { kept("navigationTitle", Text(verbatim: t.wrappedValue)) }
     public nonisolated func navigationBarTitleDisplayMode(_ m: NavigationBarItem.TitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m) }
     public nonisolated func navigationBarHidden(_ h: Bool) -> some View { kept("navigationBarHidden", h) }
     public nonisolated func navigationBarBackButtonHidden(_ h: Bool = true) -> some View { kept("navigationBarBackButtonHidden", h) }

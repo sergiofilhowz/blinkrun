@@ -423,7 +423,7 @@ extension UINavigationControllerDelegate {
     private var all: [UIViewController] = [] {
         didSet {
             let v = viewIfLoaded as? Screens
-            for c in oldValue where !all.contains(c) { c.willMove(toParent: nil); c.moving = false; if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } }
+            for c in oldValue where !all.contains(c) { if let s = c.seeks { UIView.performWithoutAnimation { s.ends() } }; c.willMove(toParent: nil); c.moving = false; if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } }
             for c in all where c.parent !== self { addChild(c); c.moving = true; if c !== all.last { c.moved() } }
             // The next layout shows who is the last then.
             if let v { v.isDue = true; v.setNeedsLayout() }

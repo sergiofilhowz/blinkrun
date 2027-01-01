@@ -184,6 +184,9 @@ pub struct Maker {
     writes: List<u32>,
     all_writes: List<Write>,
     forks: List<Fork>,
+    openings: List<Opening>,
+    // The blocks around the statement that is being made
+    levels: List<Level>,
     // An operator's chain is there already.
     chaining: bool,
     // Functions that are being put in place of their calls
@@ -339,6 +342,8 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         writes: List<u32>.new(),
         all_writes: List<Write>.new(),
         forks: List<Fork>.new(),
+        openings: List<Opening>.new(),
+        levels: List<Level>.new(),
         chaining: false,
         active: List<u32>.new(),
         inlined: Map<u32, bool>.new(),

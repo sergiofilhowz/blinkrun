@@ -151,6 +151,8 @@ struct NumberPattern {
 
 struct NumberLayout {
     var least = 1, mostWhole: Int?, fraction = 0, first = 0, second = 0, leastGrouped = 1, group = "", point = ".", always = false
+    /// How the language writes 0 to 9, when it has digits of its own.
+    var digits: [[UInt8]]?
 
     func put(_ n: NumberDigits, _ out: inout [UInt8]) {
         var from = 0, whole = max(n.point, 0)
@@ -162,24 +164,43 @@ struct NumberLayout {
         for i in 0..<width {
             let left = width - i, at = from + i - (width - whole)
             if grouped, i > 0, left >= first, left == first || (left - first) % max(second, 1) == 0 { out += group.utf8 }
-            out.append(48 + (at >= from && at < n.digits.count && n.point > 0 ? n.digits[at] : 0))
+            digit(at >= from && at < n.digits.count && n.point > 0 ? n.digits[at] : 0, &out)
         }
         let after = max(n.digits.isEmpty ? 0 : n.digits.count - n.point, fraction)
         guard after > 0 else { if always { out += point.utf8 }; return }
         out += point.utf8
-        for i in 0..<after { let at = n.point + i; out.append(48 + (at >= 0 && at < n.digits.count ? n.digits[at] : 0)) }
+        for i in 0..<after { let at = n.point + i; digit(at >= 0 && at < n.digits.count ? n.digits[at] : 0, &out) }
+    }
+    private func digit(_ d: UInt8, _ out: inout [UInt8]) { if let digits { out += digits[Int(d)] } else { out.append(48 + d) } }
+}
+
+/// What a whole number needs to be written as a language does, at hand: texts are full of them.
+final class WholeNumbers {
+    let first: Int, second: Int, leastGrouped: Int, group: [UInt8], minus: [UInt8], plus: [UInt8], digits: [[UInt8]]?
+    init(_ l: LocaleData) {
+        let s = l.symbols, p = NumberPattern(s[9])
+        (first, second, leastGrouped, digits) = (p.first, max(p.second, 1), Int(s[8]) ?? 1, l.digits)
+        (group, minus, plus) = (Array(s[1].utf8), Array(s[4].utf8), Array(s[3].utf8))
+    }
+    func put(_ v: UInt64, least: Int = 1, _ out: inout [UInt8]) {
+        // Sixteen digits lie in a word, the last one lowest.
+        var low: UInt64 = 0, high: UInt64 = 0, n = 0, left = v
+        while left > 0 { let d = left % 10; if n < 16 { low |= d << UInt64(4 * n) } else { high |= d << UInt64(4 * (n - 16)) }; left /= 10; n += 1 }
+        n = max(n, least)
+        let grouped = first > 0 && n >= first + leastGrouped
+        var i = n
+        while i > 0 {
+            if grouped, i < n, i >= first, i == first || (i - first) % second == 0 { out += group }
+            i -= 1
+            let d = i < 16 ? low >> UInt64(4 * i) & 15 : i < 32 ? high >> UInt64(4 * (i - 16)) & 15 : 0
+            if let digits { out += digits[Int(d)] } else { out.append(48 + UInt8(truncatingIfNeeded: d)) }
+        }
     }
 }
 
 extension LocaleData {
-    var fractions: (String) -> Int { { code in
-        switch code {
-        case "JPY", "KRW", "VND", "CLP", "ISK", "PYG", "UGX", "XAF", "XOF", "XPF", "KMF", "GNF", "RWF", "DJF", "BIF", "VUV", "UYI", "IQD", "IRR", "LBP", "MMK", "SOS", "SYP", "YER", "ALL", "AFN", "LAK", "MGA", "KPW", "SLL": return 0
-        case "BHD", "JOD", "KWD", "OMR", "TND", "LYD": return 3
-        case "CLF", "UYW": return 4
-        default: return 2
-        }
-    } }
+    /// How many digits an amount of a currency has after the point.
+    func fractions(_ code: String) -> Int { LocaleText.world("places", code).flatMap { Int($0.prefix { $0 != "," }) } ?? 2 }
     /// Puts what a pattern says around a number, with a space where letters would touch it.
     func around(_ prefix: String, _ suffix: String, _ number: [UInt8], money: String = "", percent: String? = nil, minus: String? = nil, plus: String? = nil, touching: Bool = true) -> String {
         guard !prefix.isEmpty || !suffix.isEmpty else { return String(decoding: number, as: UTF8.self) }

@@ -210,6 +210,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     private var focus: [(screen: WeakNode, field: WeakField)] = []
     override var kids: [Node] { [root].compactMap { $0 } + over.map(\.node) + [back_].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { false }
+    override var opens: Bool { true }
     func covers(_ n: Node) -> Bool {
         guard let at = n.ups().first(where: { $0.up === self }) else { return false }
         return at !== top && at !== back_
@@ -282,7 +283,9 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             }
             return had!
         }
+        let begins = root == nil
         root = grown(root, 0, view.content, inner)
+        if begins, let root { host?.begins(root) }
         var i = 0
         func put(_ id: AnyHashable, _ v: any View, _ env: EnvironmentValues, _ by: Node? = nil) {
             let old = i < over.count && over[i].id == id ? over[i].node : nil
@@ -615,8 +618,10 @@ final class ScreenBox: Box, Drawn {
         let w = b.size(.unspecified).width, deep = high == 44
         guard b.isButton else { return max(deep ? 36 : 38, w) }
         if alone { return Self.says(b) ? w + (deep ? 24 : 22) : max(deep ? 36 : 38, w) }
-        return w + (deep ? 14.33 : 16.33)
+        // The third of a point is of symbols.
+        return w + (deep ? 14 : 16) + (Self.hasOwn(b) ? 0 : 0.33)
     }
+    private static func hasOwn(_ b: Box) -> Bool { (b as? PictureBox).map { $0.image.symbolName == nil } ?? b.inside.contains(where: hasOwn) }
     private func width(_ p: Piece, _ high: CGFloat) -> CGFloat {
         let deep = high == 44
         return p.cells.reduce(p.glass ? deep ? 8 : 10 : 0) { $0 + wide($1, alone: p.cells.count == 1, high) } + CGFloat(p.cells.count - 1) * (deep ? 16 : 14)

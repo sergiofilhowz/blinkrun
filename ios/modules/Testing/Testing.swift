@@ -165,7 +165,6 @@ public struct Issue: Sendable, CustomStringConvertible, CustomDebugStringConvert
         }
         let on = Around.now
         if me.known == nil { me.known = on.known?.takes(me) }
-        if ExitTest.tells != nil { ExitTest.tell(me); return me }
         Running.hear(me, on)
         return me
     }

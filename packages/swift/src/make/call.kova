@@ -983,6 +983,10 @@ fn (m: mut Maker)->wants_inline(decl: u32) bool {
         return false
     }
     m->check(decl)
+    if m.wrong.contains(decl) {
+        // It ends there, and says why.
+        return false
+    }
     let block: u32 = m->block_of(body)
     let list: u32 = m.w.node(block).a
     if m.w.p.tree.count(list) != 1 {

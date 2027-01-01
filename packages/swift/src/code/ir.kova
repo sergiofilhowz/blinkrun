@@ -49,6 +49,8 @@ pub enum Op implements std::Equality {
     FloatMul,
     FloatDiv,
     FloatSqrt,
+    // a * b + c, rounded once
+    FloatFma,
     FloatNeg,
     FloatAbs,
     // `cc`: 0 to the nearest, 1 down, 2 up, 3 to zero
@@ -648,6 +650,18 @@ pub fn (c: mut Code)->reals(op: Op, w: u8, a: u32, b: u32) u32 {
     i.dst = v
     i.a = a
     i.b = b
+    c->push(i)
+    return v
+}
+
+pub fn (c: mut Code)->fused(w: u8, a: u32, b: u32, more: u32) u32 {
+    let v: u32 = c->variable(w)
+    var i: Ins = Op.FloatFma.blank()
+    i.w = w
+    i.dst = v
+    i.a = a
+    i.b = b
+    i.c = more
     c->push(i)
     return v
 }

@@ -90,6 +90,7 @@ extension UITableView {
         }
     }
     private func change(_ c: Changes, _ done: ((Bool) -> Void)?) {
+        far = Far()
         // A table that nobody has looked at yet has nothing to change.
         guard var was = parts, source != nil else { setNeedsLayout(); if let done { DispatchQueue.main.async { done(true) } }; return }
         let way = Passage(c), freshParts = Dictionary(c.freshParts.map { ($0.at, $0.how) }, uniquingKeysWith: { a, _ in a })
