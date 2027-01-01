@@ -36,7 +36,14 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         inner[told: "buttonStyle"] = nil
         let label = Given(view.label)
         byStyle = false
+        // Its lines are centred, whatever was said outside; not where a row of a list is the button.
+        func centred() { inner.multilineTextAlignment = .center }
         func plate(_ p: Plate) { kid = growAny(kid, p.around(Inked(label: label, plate: p)), inner) }
+        switch env[told: "buttonStyle"]?.first {
+        case is HeldButtonStyle, is BorderlessButtonStyle, is BorderedButtonStyle, is BorderedProminentButtonStyle, is GlassButtonStyle, is GlassProminentButtonStyle: centred()
+        case nil, is DefaultButtonStyle: if env.told["inList"] == nil || view.isApart { centred() }
+        default: break
+        }
         switch env[told: "buttonStyle"]?.first {
         case let s as any ButtonStyle: kid = growAny(kid, styled(s, ButtonStyleConfiguration(role: view.role, label: label, isPressed: down)), inner)
         case is BorderedButtonStyle: plate(.bordered(env, view.role, prominent: false, down: down))

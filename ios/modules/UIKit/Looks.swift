@@ -6,6 +6,14 @@ import CoreGraphics
 
 @_spi(Modules) @MainActor public enum Looks {
     public static func ink(_ c: UIColor, _ t: UITraitCollection, _ share: CGFloat = 1) -> CGColor { let c = c.resolvedColor(with: t).cgColor; return share == 1 ? c : c.copy(alpha: c.alpha * share)! }
+    /// What is made of the glass below it: that much darker, or lighter in the dark, by the same for every colour. In something that
+    /// is still fading it is laid over it instead, which comes near.
+    @_spi(Modules) public static func lit(_ by: CGFloat, dark: Bool, into list: DisplayList, _ draw: (CGColor) -> Void) {
+        if list.isApart { return draw(CGColor(gray: dark ? 1 : 0, alpha: by)) }
+        list.layer(blend: dark ? .plusLighter : .difference)
+        draw(CGColor(gray: by, alpha: 1))
+        list.restore()
+    }
     /// Ends as round as they can be, with the system's softer curve.
     public static func capsule(_ r: CGRect) -> Outline { let n = min(r.width, r.height) / 2; return .rounded(r, [n, n, n, n], smooth: true) }
     /// Half of it is left where a control is off.

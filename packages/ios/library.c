@@ -1704,72 +1704,75 @@ static const uint8_t f566[] = {
 #embed "../../ios/modules/UIKit/Text.swift"
 };
 static const uint8_t f567[] = {
-#embed "../../ios/modules/UIKit/TextDrop.swift"
+#embed "../../ios/modules/UIKit/TextDrag.swift"
 };
 static const uint8_t f568[] = {
-#embed "../../ios/modules/UIKit/TextInput.swift"
+#embed "../../ios/modules/UIKit/TextDrop.swift"
 };
 static const uint8_t f569[] = {
-#embed "../../ios/modules/UIKit/TextScope.swift"
+#embed "../../ios/modules/UIKit/TextInput.swift"
 };
 static const uint8_t f570[] = {
-#embed "../../ios/modules/UIKit/Things.swift"
+#embed "../../ios/modules/UIKit/TextScope.swift"
 };
 static const uint8_t f571[] = {
-#embed "../../ios/modules/UIKit/Ties.swift"
+#embed "../../ios/modules/UIKit/Things.swift"
 };
 static const uint8_t f572[] = {
-#embed "../../ios/modules/UIKit/Turning.swift"
+#embed "../../ios/modules/UIKit/Ties.swift"
 };
 static const uint8_t f573[] = {
-#embed "../../ios/modules/UIKit/Values.swift"
+#embed "../../ios/modules/UIKit/Turning.swift"
 };
 static const uint8_t f574[] = {
-#embed "../../ios/modules/UIKit/Vectors.swift"
+#embed "../../ios/modules/UIKit/Values.swift"
 };
 static const uint8_t f575[] = {
-#embed "../../ios/modules/UIKit/View.swift"
+#embed "../../ios/modules/UIKit/Vectors.swift"
 };
 static const uint8_t f576[] = {
-#embed "../../ios/modules/UIKit/Wheels.swift"
+#embed "../../ios/modules/UIKit/View.swift"
 };
 static const uint8_t f577[] = {
-#embed "../../ios/modules/UIKit/Zooming.swift"
+#embed "../../ios/modules/UIKit/Wheels.swift"
 };
 static const uint8_t f578[] = {
-#embed "../../ios/modules/UniformTypeIdentifiers/UTType.swift"
+#embed "../../ios/modules/UIKit/Zooming.swift"
 };
 static const uint8_t f579[] = {
-#embed "../../ios/modules/UserNotifications/UserNotifications.swift"
+#embed "../../ios/modules/UniformTypeIdentifiers/UTType.swift"
 };
 static const uint8_t f580[] = {
-#embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
+#embed "../../ios/modules/UserNotifications/UserNotifications.swift"
 };
 static const uint8_t f581[] = {
-#embed "../../ios/modules/WebKit/WebKit.swift"
+#embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
 };
 static const uint8_t f582[] = {
-#embed "../../ios/modules/WebRTC/WebRTC.swift"
+#embed "../../ios/modules/WebKit/WebKit.swift"
 };
 static const uint8_t f583[] = {
-#embed "../../ios/modules/XCTest/Assertions.swift"
+#embed "../../ios/modules/WebRTC/WebRTC.swift"
 };
 static const uint8_t f584[] = {
-#embed "../../ios/modules/XCTest/Issues.swift"
+#embed "../../ios/modules/XCTest/Assertions.swift"
 };
 static const uint8_t f585[] = {
-#embed "../../ios/modules/XCTest/Measuring.swift"
+#embed "../../ios/modules/XCTest/Issues.swift"
 };
 static const uint8_t f586[] = {
-#embed "../../ios/modules/XCTest/Waiting.swift"
+#embed "../../ios/modules/XCTest/Measuring.swift"
 };
 static const uint8_t f587[] = {
-#embed "../../ios/modules/XCTest/XCTest.swift"
+#embed "../../ios/modules/XCTest/Waiting.swift"
 };
 static const uint8_t f588[] = {
-#embed "../../ios/modules/XCUIAutomation/Application.swift"
+#embed "../../ios/modules/XCTest/XCTest.swift"
 };
 static const uint8_t f589[] = {
+#embed "../../ios/modules/XCUIAutomation/Application.swift"
+};
+static const uint8_t f590[] = {
 #embed "../../ios/modules/XCUIAutomation/Elements.swift"
 };
 
@@ -2345,29 +2348,30 @@ static const struct {
     {"modules/UIKit/TableTold.swift", f564, sizeof f564},
     {"modules/UIKit/Tabs.swift", f565, sizeof f565},
     {"modules/UIKit/Text.swift", f566, sizeof f566},
-    {"modules/UIKit/TextDrop.swift", f567, sizeof f567},
-    {"modules/UIKit/TextInput.swift", f568, sizeof f568},
-    {"modules/UIKit/TextScope.swift", f569, sizeof f569},
-    {"modules/UIKit/Things.swift", f570, sizeof f570},
-    {"modules/UIKit/Ties.swift", f571, sizeof f571},
-    {"modules/UIKit/Turning.swift", f572, sizeof f572},
-    {"modules/UIKit/Values.swift", f573, sizeof f573},
-    {"modules/UIKit/Vectors.swift", f574, sizeof f574},
-    {"modules/UIKit/View.swift", f575, sizeof f575},
-    {"modules/UIKit/Wheels.swift", f576, sizeof f576},
-    {"modules/UIKit/Zooming.swift", f577, sizeof f577},
-    {"modules/UniformTypeIdentifiers/UTType.swift", f578, sizeof f578},
-    {"modules/UserNotifications/UserNotifications.swift", f579, sizeof f579},
-    {"modules/VideoToolbox/VideoToolbox.swift", f580, sizeof f580},
-    {"modules/WebKit/WebKit.swift", f581, sizeof f581},
-    {"modules/WebRTC/WebRTC.swift", f582, sizeof f582},
-    {"modules/XCTest/Assertions.swift", f583, sizeof f583},
-    {"modules/XCTest/Issues.swift", f584, sizeof f584},
-    {"modules/XCTest/Measuring.swift", f585, sizeof f585},
-    {"modules/XCTest/Waiting.swift", f586, sizeof f586},
-    {"modules/XCTest/XCTest.swift", f587, sizeof f587},
-    {"modules/XCUIAutomation/Application.swift", f588, sizeof f588},
-    {"modules/XCUIAutomation/Elements.swift", f589, sizeof f589},
+    {"modules/UIKit/TextDrag.swift", f567, sizeof f567},
+    {"modules/UIKit/TextDrop.swift", f568, sizeof f568},
+    {"modules/UIKit/TextInput.swift", f569, sizeof f569},
+    {"modules/UIKit/TextScope.swift", f570, sizeof f570},
+    {"modules/UIKit/Things.swift", f571, sizeof f571},
+    {"modules/UIKit/Ties.swift", f572, sizeof f572},
+    {"modules/UIKit/Turning.swift", f573, sizeof f573},
+    {"modules/UIKit/Values.swift", f574, sizeof f574},
+    {"modules/UIKit/Vectors.swift", f575, sizeof f575},
+    {"modules/UIKit/View.swift", f576, sizeof f576},
+    {"modules/UIKit/Wheels.swift", f577, sizeof f577},
+    {"modules/UIKit/Zooming.swift", f578, sizeof f578},
+    {"modules/UniformTypeIdentifiers/UTType.swift", f579, sizeof f579},
+    {"modules/UserNotifications/UserNotifications.swift", f580, sizeof f580},
+    {"modules/VideoToolbox/VideoToolbox.swift", f581, sizeof f581},
+    {"modules/WebKit/WebKit.swift", f582, sizeof f582},
+    {"modules/WebRTC/WebRTC.swift", f583, sizeof f583},
+    {"modules/XCTest/Assertions.swift", f584, sizeof f584},
+    {"modules/XCTest/Issues.swift", f585, sizeof f585},
+    {"modules/XCTest/Measuring.swift", f586, sizeof f586},
+    {"modules/XCTest/Waiting.swift", f587, sizeof f587},
+    {"modules/XCTest/XCTest.swift", f588, sizeof f588},
+    {"modules/XCUIAutomation/Application.swift", f589, sizeof f589},
+    {"modules/XCUIAutomation/Elements.swift", f590, sizeof f590},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }

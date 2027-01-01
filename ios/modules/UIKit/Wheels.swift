@@ -155,7 +155,6 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         seen {
             list.save()
             list.clip(.rect(bounds))
-            list.fill(Looks.capsule(CGRect(x: 9, y: mid - half, width: bounds.width - 18, height: band)), .color(CGColor(red: 0.455, green: 0.455, blue: 0.5, alpha: traitCollection.userInterfaceStyle == .dark ? 0.18 : 0.08)))
             for part in [CGRect(x: 0, y: wide.minY, width: wide.width, height: 108 - half), CGRect(x: 0, y: mid + half, width: wide.width, height: 108 - half)] {
                 list.save()
                 list.clip(.rect(part))
@@ -186,6 +185,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
                 for r in max(0, Int(at) - 1)..<max(0, min(count, Int(at) + 3)) where abs(CGFloat(r) - at) < 1.05 { row(list, r, c, CGRect(x: room.minX, y: mid - 16 + (CGFloat(r) - at) * high, width: room.width, height: 32), true, scale) }
             }
             list.restore()
+            // The band lies over them.
+            list.fill(Looks.capsule(CGRect(x: 9, y: mid - half, width: bounds.width - 18, height: band)), .color(CGColor(red: 0.455, green: 0.455, blue: 0.5, alpha: traitCollection.userInterfaceStyle == .dark ? 0.18 : 0.08)))
             list.restore()
         }
     }
