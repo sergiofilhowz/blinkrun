@@ -595,6 +595,9 @@ protocol _ObjectiveCBridgeable {
     static func _unconditionallyBridgeFromObjectiveC(_ source: _ObjectiveCType?) -> Self
 }
 
+// `_ place: @autoclosure () -> String = #function`, where nothing is said
+func _always<T>(_ x: T) -> () -> T { return { x } }
+
 // A value that nothing else stands for, as an object
 final class __SwiftValue: CustomStringConvertible {
     let _held: Any
