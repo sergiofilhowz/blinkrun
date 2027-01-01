@@ -75,6 +75,8 @@ import CoreGraphics
     open func endAppearanceTransition() { let end = byHand; byHand = nil; end?() }
     /// Its parent is taking it in, or letting it go, and says so once it is there, or away.
     var moving: Bool?
+    /// It comes back to where it was before it was away, and its parent has nothing to say to that.
+    var stays = false
     /// `lasts`: how long it takes to get there.
     func appear(_ moves: Bool = false, _ lasts: Double = 0) { let there = coming(moves); if lasts > 0 { Frame.after(lasts, there) } else { Frame.over(later: true, there) } }
     /// Its view is where it is to be seen, and hasn't been laid out there: it is told so in the view's turn.
@@ -114,7 +116,7 @@ import CoreGraphics
     func leaves() { willMove(toParent: nil); moving = false; let gone = parts(false); viewIfLoaded?.removeFromSuperview(); gone(); moved() }
     /// It is where its parent wanted it, or away from it.
     func moved() {
-        guard let way = moving else { return }
+        guard let way = moving, !stays else { return }
         moving = nil
         if !way { quits() }
         didMove(toParent: parent)
@@ -149,7 +151,7 @@ import CoreGraphics
     open func addChild(_ c: UIViewController) { takesIn(c); if seen { c.moving = true } }
     final func takesIn(_ c: UIViewController) { if c.parent != nil { c.removeFromParent() }; c.willMove(toParent: self); children.append(c); c.parent = self }
     open func removeFromParent() { guard parent != nil else { return }; quits(); didMove(toParent: nil) }
-    private func quits() { parent?.children.removeAll { $0 === self }; parent = nil }
+    final func quits() { parent?.children.removeAll { $0 === self }; parent = nil }
     open func willMove(toParent p: UIViewController?) { if p == nil, seen { moving = false } }
     open func didMove(toParent: UIViewController?) {}
 
@@ -272,6 +274,8 @@ import CoreGraphics
         if v.superview !== g.view { g.view.insertSubview(v, at: 0) }
         isCarried = false
     }
+    /// It stands over a whole screen that is still there below: a snapshot has nothing of that one.
+    var hidesAll: Bool { from != nil && stageWay == nil && passage != .goes }
     var fills: Bool { modalPresentationStyle == .fullScreen || modalPresentationStyle == .currentContext }
     private func passed() { let all = then; then = []; all.forEach { $0() } }
 
@@ -389,7 +393,9 @@ import CoreGraphics
     open func setToolbarItems(_ all: [UIBarButtonItem]?, animated: Bool) { toolbarItems = all }
     open internal(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
-    open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
+    /// The stack of SwiftUI's that it is in
+    @_spi(Modules) public final weak var stack: UINavigationController?
+    open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController ?? $0.stack }.first(where: { _ in true }) }
     static var someWantMore = false
     /// How far its view goes where bars are, and whether that goes for bars that nobody sees through too
     open var edgesForExtendedLayout = UIRectEdge.all { didSet { if edgesForExtendedLayout != oldValue { edgesChanged() } } }
@@ -577,7 +583,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
         public class func large() -> Detent { Detent(.large) { $0.maximumDetentValue } }
         public class func custom(identifier: Identifier? = nil, resolver: @escaping (any DetentResolutionContext) -> CGFloat?) -> Detent { Detent(identifier ?? Identifier(UUID().uuidString), resolver) }
         public func resolvedValue(in c: any DetentResolutionContext) -> CGFloat? { own(c) }
-        func height(_ most: CGFloat) -> CGFloat { own(Most(maximumDetentValue: most)) ?? 0 }
+        @_spi(Modules) public func height(_ most: CGFloat) -> CGFloat { own(Most(maximumDetentValue: most)) ?? 0 }
     }
     open var detents: [Detent] = [.large()], selectedDetentIdentifier: Detent.Identifier?, prefersGrabberVisible = false, preferredCornerRadius: CGFloat?, prefersScrollingExpandsWhenScrolledToEdge = true, largestUndimmedDetentIdentifier: Detent.Identifier?, prefersEdgeAttachedInCompactHeight = false, widthFollowsPreferredContentSizeWhenEdgeAttached = false
     open func animateChanges(_ f: () -> Void) { f(); invalidateDetents() }
@@ -607,14 +613,4 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
     /// A field that somebody else made.
     @_spi(Modules) public func add(_ f: UITextField) { textFields = (textFields ?? []) + [f] }
     open func addTextField(configurationHandler: ((UITextField) -> Void)? = nil) { let f = UITextField(); configurationHandler?(f); textFields = (textFields ?? []) + [f] }
-}
-@MainActor @preconcurrency public protocol UIDocumentPickerDelegate: NSObjectProtocol { func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt: [URL]); func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) }
-extension UIDocumentPickerDelegate { public func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt: [URL]) {}; public func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) {} }
-@MainActor @preconcurrency open class UIDocumentPickerViewController: UIViewController {
-    open weak var delegate: (any UIDocumentPickerDelegate)?
-    open var allowsMultipleSelection = false, shouldShowFileExtensions = false, directoryURL: URL?
-    public let types: [UTType], exported: [URL]
-    public init(forOpeningContentTypes: [UTType], asCopy: Bool = false) { (types, exported) = (forOpeningContentTypes, []); super.init(nibName: nil, bundle: nil) }
-    public init(forExporting: [URL], asCopy: Bool = false) { (types, exported) = ([], forExporting); super.init(nibName: nil, bundle: nil) }
-    public required init?(coder: NSCoder) { (types, exported) = ([], []); super.init(coder: coder) }
 }

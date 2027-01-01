@@ -1,0 +1,13 @@
+["3 1 f basic F", "none"] ["made of 2 G basic", "member 2 G"]
+Parsed 44 48 8
+Made 52 56 8
+Layout 41 48 8
+Whole 64 64 8
+parsed 255 3..<9 z nil 65535
+layout 3 -1 5 255
+layout 3 -1 5 255
+layout 3 -1 5 255
+made 2 7 8 y Optional(main.Side.z) 9
+parsed 255 3..<9 z nil 65535
+["parsed 255 3..<9 z nil 65535", "nil", "made 2 7 8 y Optional(main.Side.z) 9"]
+exit 0

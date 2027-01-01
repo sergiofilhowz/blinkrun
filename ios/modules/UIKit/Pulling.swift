@@ -23,8 +23,9 @@ import CoreGraphics
     private var swing: Swing?
     private let over: (Bool) -> Void, moves: () -> Void
     public private(set) var isOver = false
-    /// Hears that the finger has let go, and how fast.
-    var hears: ((CGFloat) -> Void)?
+    /// Hears that the finger has let go, and how fast; at once if it has already.
+    var hears: ((CGFloat) -> Void)? { didSet { if let speed { hears?(speed) } } }
+    private var speed: CGFloat? { didSet { if let speed { hears?(speed) } } }
     /// `moves`: it is somewhere else, and has to be drawn again. `over`: it is away, or back.
     public init(width: CGFloat, moves: @escaping () -> Void, over: @escaping (_ away: Bool) -> Void) { (self.width, self.moves, self.over) = (max(1, width), moves, over) }
     public var part: CGFloat { guard let swing, let goes else { return shown }; return shown + ((goes ? 1 : 0) - share) * swing.part }
@@ -47,14 +48,14 @@ import CoreGraphics
         let way = (away ? 1 : 0) - share, t = Frame.time, quick: CGFloat = (steps.last { $0.time < t - 0.017 }?.share ?? 0) < 0.05 ? 4.25 : 1
         (goes, swing) = (away, abs(way) < 0.001 ? nil : .page(way: Double(way * width), push: away && quick > 1 ? Double(quick * speed / way) : 0))
         moves()
-        hears?((away ? 1 : -1) * max(abs(way), quick * speed * 0.35))
+        self.speed = (away ? 1 : -1) * max(abs(way), quick * speed * 0.35)
         if let swing { swing.after { [weak self] in self?.ends() } } else { ends() }
     }
     /// The phone is turned with the finger on it: the screen is where it was at once.
     func comesBack() {
         guard goes == nil, !isOver else { return }
         goes = false
-        hears?(0)
+        speed = 0
         ends()
     }
     /// The app goes somewhere else, and nobody has to hear of this one any more.
@@ -102,7 +103,7 @@ import CoreGraphics
 }
 /// One from the very edge of the screen.
 @_spi(Modules) public final class PageEdge: UIScreenEdgePanGestureRecognizer {
-    override var near: CGFloat { 6 }
+    override var near: CGFloat { 5 }
     override var least: CGFloat { 15 }
     override var countsFromStep: Bool { true }
 }
@@ -111,7 +112,8 @@ import CoreGraphics
     override public var holdsBack: Bool { false }
     override var least: CGFloat { 30 }
     override var countsFromStep: Bool { true }
-    override func fits(_ d: CGPoint) -> Bool { d.x * (view?.toPagesBefore ?? 1) > abs(d.y) }
+    /// What scrolls to the side under the finger has it, though it says so a picture later.
+    override func fits(_ d: CGPoint) -> Bool { d.x * (view?.toPagesBefore ?? 1) > abs(d.y) && fingers.first?.hears.prefix { $0 !== self }.contains { ($0 as? UIPanGestureRecognizer)?.isHeld == true } != true }
 }
 extension UIView {
     /// The side that the screens before lie on

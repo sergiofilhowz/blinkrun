@@ -10,6 +10,8 @@ import Foundation
     @objc optional func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion)
     @objc optional func locationManager(_ manager: CLLocationManager, didRange beacons: [CLBeacon], satisfying beaconConstraint: CLBeaconIdentityConstraint)
     @objc optional func locationManager(_ manager: CLLocationManager, didFailRangingFor beaconConstraint: CLBeaconIdentityConstraint, error: any Error)
+    @objc optional func locationManager(_ manager: CLLocationManager, didRangeBeacons beacons: [CLBeacon], in region: CLBeaconRegion)
+    @objc optional func locationManager(_ manager: CLLocationManager, rangingBeaconsDidFailFor region: CLBeaconRegion, withError error: any Error)
     @objc optional func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion)
     @objc optional func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion)
     @objc optional func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error)
@@ -159,6 +161,9 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     open func requestState(for r: CLRegion) {}
     open func startRangingBeacons(satisfying c: CLBeaconIdentityConstraint) { later { $0.locationManager?($1, didFailRangingFor: c, error: CLError(.rangingUnavailable)) } }
     open func stopRangingBeacons(satisfying c: CLBeaconIdentityConstraint) {}
+    open var rangedRegions: Set<CLRegion> { [] }
+    open func startRangingBeacons(in r: CLBeaconRegion) { later { $0.locationManager?($1, rangingBeaconsDidFailFor: r, withError: CLError(.rangingUnavailable)) } }
+    open func stopRangingBeacons(in r: CLBeaconRegion) {}
 
     // MARK: What a simulator never tells
 

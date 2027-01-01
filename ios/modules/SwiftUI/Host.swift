@@ -263,8 +263,10 @@
             for n in all { let w = Int(n.tells ? n.turns : n.wave); while waves.count <= w { waves.append([]) }; waves[w].append(n) }
             for wave in waves { for n in wave.reversed() where !n.gone { n.settle(self) } }
         }
+        // The first screen of a stack was there before what lies over it from the beginning.
+        func inOrder(_ all: [any Settling]) { if fresh.count > 1 { each(all.filter { isFresh($0) }); each(all.filter { !isFresh($0) }) } else { each(all) } }
         if view.window != nil {
-            guard rouses else { return each(all) }
+            guard rouses else { return inOrder(all) }
             // Rows that go out of sight hear it before new ones that come. Rows of a stack that come back hear it before those that go.
             func lazy(_ n: Node) -> Node? { n.ups().dropFirst().first { $0 is any Lazy } }
             var new: Set<ObjectIdentifier> = [], back: [any Settling] = [], gone: [any Settling] = [], others: [any Settling] = []
@@ -275,7 +277,7 @@
                 else if l is ListNode || new.contains(ObjectIdentifier(l)) || !appears(n) { others.append(n) }
                 else { back.append(n) }
             }
-            each(back); each(gone); each(others)
+            each(back); each(gone); inOrder(others)
             return
         }
         // All goes: screens of their own before what is around them, and the rows of a list from the first on.

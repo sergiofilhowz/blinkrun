@@ -15,6 +15,8 @@ func captures(_ call: @escaping () -> Void, _ safe: @escaping @Sendable () -> Vo
     away { _ = holds } // refused: capture of 'holds' with non-Sendable type 'Holds' in a '@Sendable' closure
     away { call() } // refused: capture of 'call' with non-Sendable type '() -> ()' in a '@Sendable' closure
     away { n += 1 } // refused: mutation of captured var 'n' in concurrently-executing code
+    away { var m = 0; defer { let last = m; away { print(last) } }; m += 1 }
+    away { var m = 0; defer { away { print(m) } }; m += 1 } // refused: reference to captured var 'm' in concurrently-executing code
     here { n += 1; _ = loose; call() }
     away { [n] in _ = n }
     let marked = { @Sendable in _ = tight }

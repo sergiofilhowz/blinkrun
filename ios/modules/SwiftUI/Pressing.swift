@@ -80,8 +80,9 @@ extension Label: Made {
         let c = LabelStyleConfiguration(title: Given(title), icon: Given(icon))
         let s: any LabelStyle = n.env[told: "labelStyle"]?.first as? any LabelStyle ?? DefaultLabelStyle()
         if n.env[told: "inSegment"] != nil { return s is IconOnlyLabelStyle ? AnyView(AnyView(icon).kept("labelled", title)) : AnyView(title.accessibilityIdentifier((icon as? Image)?.symbolName ?? "")) }
-        // In a list the pictures stand in a column of their own, in the tint.
-        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: n.env.labelIconToTitleSpacing ?? 16) { Tinted(own: icon, list: true).imageScale(.large).frame(width: n.env.labelReservedIconWidth ?? 24, height: 20); Wording(own: title) } : erased(s, c)
+        // In a list the pictures stand in a column of their own, in the tint; where a search suggests something they are smaller.
+        let small = n.env.completes != nil
+        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: n.env.labelIconToTitleSpacing ?? 16) { Tinted(own: icon, list: true).imageScale(small ? .medium : .large).frame(width: n.env.labelReservedIconWidth ?? (small ? 22 : 24), height: small ? 20.667 : 20).alignmentGuide(VerticalAlignment.center) { $0.height / 2 + (small ? 0.833 : 0) }; Wording(own: title) } : erased(s, c)
         return AnyView(AnyView(own).kept("labelled", title))
     }
     private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { Styled(kind: "labelStyle", style: s) { $0.makeBody(configuration: c) } }
@@ -271,13 +272,18 @@ private struct Sliding: BasicGesture, Felt {
     typealias Value = Void
     let thumb: Thumb, part: CGFloat, turned: Bool
     func feel() -> Feel<Void> {
-        var long = false
-        // Who scrolls has the finger only as long as nobody rests on the thumb.
-        return Following(drags: { _ in thumb.goes || long }) { p in
+        var long = false, beside = false, along = false
+        // Who scrolls has the finger only as long as nobody rests on the thumb; and one that goes along the line beside it is nobody's.
+        return Following(drags: { _ in thumb.goes || long || along }) { p in
             let w = p.box.frame.width, at = p.place(p.at, .local), x = turned ? w - at.x : at.x, t = p.time.timeIntervalSinceReferenceDate
+            if beside {
+                along = along || abs(p.at.x - p.start.x) > abs(p.at.y - p.start.y)
+                return p.phase == .up || p.phase == .cancelled ? .failed : .waiting
+            }
             switch p.phase {
             case .down:
-                guard Thumb.isOn(CGPoint(x: x, y: at.y), part, CGRect(origin: .zero, size: p.box.frame.size)) else { return .failed }
+                beside = !Thumb.isOn(CGPoint(x: x, y: at.y), part, CGRect(origin: .zero, size: p.box.frame.size))
+                if beside { return .waiting }
                 thumb.down(x, t, part: part, width: w)
                 return .waiting
             case .moved:

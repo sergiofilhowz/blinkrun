@@ -64,7 +64,7 @@ final class BarButton: UIControl {
     required init?(coder: NSCoder) { unready() }
     /// The system's own are called by what they do.
     private var name: String? {
-        if let own = item.accessibilityLabel ?? words ?? item.image?.accessibilityLabel { return own }
+        if let own = item.accessibilityLabel ?? words ?? item.title.flatMap({ $0.isEmpty ? nil : $0 }) ?? item.image?.accessibilityLabel { return own }
         switch item.kind {
         case nil: return symbol.map(SymbolWords.low)
         case .trash?: return "Delete"
@@ -84,7 +84,8 @@ final class BarButton: UIControl {
         return all.reduce([:]) { $0.merging($1) { a, _ in a } }
     }
     private var state_: UIControl.State { !isEnabled ? .disabled : isHighlighted ? .highlighted : .normal }
-    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: min(0, (bounds.width - bounds.height) / 2), dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : item.accessibilityIdentifier) : nil }
+    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: min(0, (bounds.width - bounds.height) / 2), dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : nil) : nil }
+    override var standsFor: NSObject? { item.customView == nil ? item : nil }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (name, item.badge?.stringValue, isEnabled ? .button : [.button, .notEnabled]) : nil }
     override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay(); superview?.setNeedsDisplay() } } }
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { lift.at = one.location(in: superview) }; super.touchesBegan(t, with: event) }
@@ -214,20 +215,18 @@ final class BarButton: UIControl {
         return old.isEmpty && barTintColor == nil && isTranslucent ? standardAppearance : old.dress(standardAppearance, tint: barTintColor, solid: !isTranslucent, compact: low)
     }
     open weak var delegate: (any UINavigationBarDelegate)? { willSet { if newValue != nil, stack != nil { fatalError("*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Cannot manually set the delegate on a UINavigationBar managed by a controller.'") } } }
-    open private(set) var items: [UINavigationItem]? = []
+    open var items: [UINavigationItem]? = [] { didSet { changed() } }
     open var topItem: UINavigationItem? { items?.last }
     open var backItem: UINavigationItem? { items.flatMap { $0.count > 1 ? $0[$0.count - 2] : nil } }
-    open func setItems(_ all: [UINavigationItem]?, animated: Bool) { items = all; changed() }
+    open func setItems(_ all: [UINavigationItem]?, animated: Bool) { items = all }
     open func pushItem(_ i: UINavigationItem, animated: Bool) {
         guard delegate?.navigationBar(self, shouldPush: i) != false else { return }
         items = (items ?? []) + [i]
-        changed()
         delegate?.navigationBar(self, didPush: i)
     }
     @discardableResult open func popItem(animated: Bool) -> UINavigationItem? {
         guard let i = topItem, delegate?.navigationBar(self, shouldPop: i) != false else { return nil }
         items?.removeLast()
-        changed()
         delegate?.navigationBar(self, didPop: i)
         return i
     }
@@ -572,6 +571,8 @@ final class BarButton: UIControl {
 @MainActor @preconcurrency public protocol UINavigationControllerDelegate: NSObjectProtocol {
     func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool)
     func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool)
+    func navigationControllerSupportedInterfaceOrientations(_ n: UINavigationController) -> UIInterfaceOrientationMask
+    func navigationControllerPreferredInterfaceOrientationForPresentation(_ n: UINavigationController) -> UIInterfaceOrientation
     func navigationController(_ n: UINavigationController, animationControllerFor o: UINavigationController.Operation, from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)?
     func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)?
 }
@@ -580,13 +581,22 @@ extension UINavigationControllerDelegate {
     public func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)? { nil }
     public func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool) {}
     public func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) {}
+    public func navigationControllerSupportedInterfaceOrientations(_ n: UINavigationController) -> UIInterfaceOrientationMask { .allButUpsideDown }
+    public func navigationControllerPreferredInterfaceOrientationForPresentation(_ n: UINavigationController) -> UIInterfaceOrientation { .portrait }
 }
 @MainActor @preconcurrency open class UINavigationController: UIViewController {
     @_foreign public nonisolated enum Operation: Int, Sendable { case none, push, pop }
+    open override var preferredStatusBarStyle: UIStatusBarStyle { navigationBar.barStyle == .black ? .lightContent : super.preferredStatusBarStyle }
     private var all: [UIViewController] = [] {
         didSet {
             let v = viewIfLoaded as? Screens
-            for c in oldValue where !all.contains(c) { if let s = c.seeks { UIView.performWithoutAnimation { s.ends() } }; c.willMove(toParent: nil); c.moving = false; if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } }
+            for c in oldValue where !all.contains(c) {
+                if let s = c.seeks { UIView.performWithoutAnimation { s.ends() } }
+                c.willMove(toParent: nil)
+                c.moving = false
+                // One that goes at once has no stack any more when it hears that; one that moves away has it until it is away.
+                if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } else if v?.host.kept == nil { v?.last = c; c.quits() }
+            }
             for c in all where c.parent !== self { takesIn(c); c.moving = true; if c !== all.last { c.moved() } }
             // The next layout shows who is the last then.
             if let v { v.isDue = true; v.setNeedsLayout() }
@@ -610,6 +620,7 @@ extension UINavigationControllerDelegate {
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
     open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
+    open override var supportedInterfaceOrientations: UIInterfaceOrientationMask { delegate?.navigationControllerSupportedInterfaceOrientations(self) ?? super.supportedInterfaceOrientations }
     open var topViewController: UIViewController? { all.last }
     open var visibleViewController: UIViewController? { presentedViewController ?? (topViewController as? UINavigationController)?.visibleViewController ?? topViewController }
     public internal(set) var navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()
@@ -672,6 +683,8 @@ extension UINavigationControllerDelegate {
         private unowned let own: UINavigationController
         private let room = Panel()
         private(set) weak var shown: UIViewController?
+        /// It has no stack any more, and hears with the next layout that it goes.
+        fileprivate var last: UIViewController?
         /// Another one is to be shown with the next layout.
         var isDue = false
         init(_ c: UINavigationController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.navigationBar); addSubview(c.toolbar); _ = finger }
@@ -709,11 +722,16 @@ extension UINavigationControllerDelegate {
             keep(back: true, p)
             guard host.kept != nil else { return nil }
             pull = (p, { _ in })
+            // The next layout shows who is there then, and that is when they hear of it.
             own.draws()
-            own.show()
             return p
         }
-        private func ends(_ away: Bool) { guard let p = pull else { return }; pull = nil; p.over(away) }
+        private func ends(_ away: Bool) {
+            if pull != nil, isDue { own.show() }
+            guard let p = pull else { return }
+            pull = nil
+            p.over(away)
+        }
         /// The app goes somewhere else while a finger has one of its screens: that screen is where the finger leads to.
         func stops() { guard let p = pull else { return }; p.by.stops(); ends(p.by.goes ?? true) }
         override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { stops() } }
@@ -738,6 +756,7 @@ extension UINavigationControllerDelegate {
             ownPass = nil
             let host = host, turn = host.kept, moves = turn != nil
             host.kept = nil
+            defer { last = nil }
             guard shown !== c else { return }
             // A bar of tabs may make room, or come back.
             own.tabBarController?.viewIfLoaded?.setNeedsLayout()
@@ -759,6 +778,8 @@ extension UINavigationControllerDelegate {
             }
             if was?.viewIfLoaded?.superview === room { was?.leavesItsPlace() }
             func done() {
+                // Who is away has no stack any more, and hears of that last.
+                if was?.moving == false { was?.quits() }
                 left?()
                 if was?.moving == false { was?.moved() }
                 // The first one is there when the stack itself is.
@@ -776,12 +797,16 @@ extension UINavigationControllerDelegate {
                 isDue = false
                 lay()
                 left()
+                was.stays = true
                 was.coming(true) { room.addSubview(was.view) }()
-                was.moving = nil
+                (was.moving, was.stays) = (nil, false)
                 own.delegate?.navigationController(own, willShow: was, animated: true)
                 own.delegate?.navigationController(own, didShow: was, animated: true)
             }
+            if turn != nil { c?.appears() }
             let ends = host.run(turn, pass) { away in
+                // Who is there now, or gone, can still ask what it was.
+                pass?.arrives()
                 if away { done() } else { comesBack() }
                 if let pass, own.going === pass { own.going = nil }
                 pass?.ends()
@@ -845,7 +870,7 @@ extension UINavigationControllerDelegate {
             turn?.marks()
             (room.layer.away, own.navigationBar.layer.away) = (turn != nil, turn != nil)
             setNeedsDisplay()
-            if let pass { UIView.animate(withDuration: PageTurn.lasts, delay: 0, options: .curveEaseInOut, animations: pass.goesAlong) }
+            if let pass { Swing.page.motion.run(pass.goesAlong, nil) }
             turn?.pull?.hears = { [weak pass] in pass?.letsGo($0) }
             let mine = turns
             return { [weak self] away in

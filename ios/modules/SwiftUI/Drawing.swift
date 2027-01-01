@@ -61,7 +61,18 @@ struct Dye {
     var color: CGColor? { if case .color(let c) = own { c.copy(alpha: c.alpha * opacity) } else { nil } }
 }
 /// A style some levels below another one: secondary, tertiary.
-struct Deeper: ShapeStyle { let level: Int, of: [any ShapeStyle] }
+struct Deeper: ShapeStyle {
+    let level: Int, of: [any ShapeStyle]
+    /// `.red.secondary`. A level is said once: `.red.secondary.tertiary` is `.red.tertiary`.
+    static func said(_ level: Int, of one: any ShapeStyle) -> Self {
+        switch one {
+        case let a as AnyShapeStyle: said(level, of: a.own)
+        case let d as Deeper: Self(level: level, of: d.of)
+        case is HierarchicalShapeStyle: Self(level: level, of: [HierarchicalShapeStyle.primary])
+        default: Self(level: level, of: [one])
+        }
+    }
+}
 protocol Changed { var base: any ShapeStyle { get }; var change: (name: String, values: [any Sendable]) { get } }
 extension ChangedStyle: Changed { var base: any ShapeStyle { own }; var change: (name: String, values: [any Sendable]) { (name, values) } }
 
@@ -72,20 +83,22 @@ extension EnvironmentValues {
     /// How things are where this holds, for what UIKit is asked.
     var traits: UITraitCollection { UITraitCollection.current.modifyingTraits { $0.userInterfaceStyle = colorScheme == .dark ? .dark : .light; $0.displayScale = displayScale; $0[UITraitAccessibilityContrast.self] = colorSchemeContrast == .increased ? .high : .normal } }
 
+    private func changed(_ c: any Changed, _ base: Dye) -> Dye {
+        var d = base
+        switch c.change.name {
+        case "opacity": d.opacity *= CGFloat(c.change.values[0] as! Double)
+        case "blendMode": d.blend = c.change.values[0] as! BlendMode
+        default: d.shadows.append(c.change.values[0] as! ShadowStyle)
+        }
+        return d
+    }
     func dye(_ s: any ShapeStyle) -> Dye {
         func plain(_ c: UIColor) -> Dye { Dye(own: .color(c.resolvedColor(with: traits).cgColor)) }
         switch s {
         case let c as Color: return Dye(own: .color(c.resolve(in: self).cgColor))
         case let c as Color.Resolved: return Dye(own: .color(c.cgColor))
         case let a as AnyShapeStyle: return dye(a.own)
-        case let c as any Changed:
-            var d = dye(c.base)
-            switch c.change.name {
-            case "opacity": d.opacity *= CGFloat(c.change.values[0] as! Double)
-            case "blendMode": d.blend = c.change.values[0] as! BlendMode
-            default: d.shadows.append(c.change.values[0] as! ShadowStyle)
-            }
-            return d
+        case let c as any Changed: return changed(c, dye(c.base))
         // Of several that were said it is the second, and the last one for all levels below.
         case is ForegroundStyle: return dye(HierarchicalShapeStyle.primary)
         case let h as HierarchicalShapeStyle: return foregrounds.count > 1 ? dye(foregrounds[min(h.level, foregrounds.count - 1)]) : dye(Deeper(level: h.level, of: foregrounds))
@@ -95,14 +108,15 @@ extension EnvironmentValues {
             if d.level < d.of.count { return dye(d.of[d.level]) }
             switch first {
             case is ForegroundStyle: return dye(HierarchicalShapeStyle(level: d.level))
-            // These say which level they are, and no second time: `.secondary.secondary` is the second.
-            case let h as HierarchicalShapeStyle: return dye(HierarchicalShapeStyle(level: max(d.level, h.level)))
+            // A level is said once: `.secondary.tertiary` is the third.
+            case is HierarchicalShapeStyle: return dye(HierarchicalShapeStyle(level: d.level))
             case is PlaceholderTextShapeStyle: return dye(HierarchicalShapeStyle(level: max(d.level, 1)))
             case let c as Color where c.own == .primary || c.own == .secondary: return plain(Self.words[min(4, max(d.level, c.own == .primary ? 0 : 1))])
             case let b as Deeper: return dye(Deeper(level: d.level + b.level, of: b.of))
             case let a as AnyShapeStyle: return dye(Deeper(level: d.level, of: [a.own]))
+            case let c as any Changed: return changed(c, dye(Deeper.said(d.level, of: c.base)))
             // The system's own, each with its name
-            case is BackgroundStyle where told["backgroundStyle"] == nil, is WindowBackgroundShapeStyle: return plain(first is WindowBackgroundShapeStyle ? .systemBackground : Self.grounds[min(4, d.level)])
+            case is BackgroundStyle where told["backgroundStyle"] == nil: return plain(Self.grounds[min(4, d.level)])
             case is FillShapeStyle: return plain([UIColor.systemFill, .secondarySystemFill, .tertiarySystemFill, .quaternarySystemFill][min(3, d.level)])
             default: break
             }
@@ -139,9 +153,9 @@ extension EnvironmentValues {
     private static func own(_ light: (CGFloat, CGFloat, CGFloat, CGFloat), _ dark: (CGFloat, CGFloat, CGFloat, CGFloat)) -> UIColor {
         UIColor { let c = $0.userInterfaceStyle == .dark ? dark : light; return UIColor(red: c.0 / 255, green: c.1 / 255, blue: c.2 / 255, alpha: c.3) }
     }
-    /// The colours of words and of grounds by their levels: two and three of them UIKit has no name for.
+    /// The colours of words and of grounds by their levels: the last ones UIKit has no name for.
     private static let words: [UIColor] = [.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, own((60, 60, 67, 0.086), (235, 235, 245, 0.077))]
-    private static let grounds: [UIColor] = [.systemBackground, .secondarySystemBackground, .tertiarySystemBackground, own((242, 242, 247, 1), (58, 58, 60, 1)), own((255, 255, 255, 1), (58, 58, 60, 1))]
+    private static let grounds: [UIColor] = [.systemBackground, .secondarySystemBackground, .tertiarySystemBackground, UIColor { $0.userInterfaceStyle == .dark ? .systemGray4 : .systemGray6 }, UIColor { $0.userInterfaceStyle == .dark ? .systemGray4 : .white }]
     private static let line = own((60, 60, 67, 0.29), (84, 84, 88, 0.6))
     /// What is drawn into a square that is then stretched to the room.
     private func stretched(_ r: CGRect, _ f: (CGRect, CGAffineTransform) -> Ink) -> Ink {

@@ -1,0 +1,267 @@
+import std
+import std::json
+import std::serde
+
+// What a scheme gives an app that it runs, or the tests in it.
+pub struct Given {
+    // NAME=value
+    pub variables: List<String>,
+    pub arguments: List<String>,
+}
+
+fn Given.new() Given {
+    return Given{ variables: List<String>.new(), arguments: List<String>.new() }
+}
+
+struct Scheme {
+    name: String,
+    text: String,
+}
+
+// The scheme that runs a target: the one with its name, or else the first. Only those that are
+// shared are there for others, in the project or in the workspace around it.
+fn scheme_of(folders: []String, id: String, name: String, io: std::Io) ?Scheme {
+    var best: ?Scheme = null
+    for folder in folders {
+        for one in entries(folder, io) {
+            if !one.name.ends_with(".xcscheme") {
+                continue
+            }
+            let text: String!ProjectError = read_text("${folder}/${one.name}", io)
+            if text.error != null || !runs(text, id) {
+                continue
+            }
+            let called: String = one.name.trim_suffix(".xcscheme").clone()
+            let is_better: bool = (
+                best == null || (best.name != name && (called == name || called < best.name))
+            )
+            if is_better {
+                best = Scheme{ name: own called, text: text.clone() }
+            }
+        }
+    }
+    return best
+}
+
+fn runs(text: String, id: String) bool {
+    for one in elements_of(part_of(text, "LaunchAction"), "BuildableReference") {
+        if one.says("BlueprintIdentifier") == id {
+            return true
+        }
+    }
+    return false
+}
+
+// What the app gets when it is run.
+fn (s: Scheme).launch(settings: Settings) Given {
+    return given_in(part_of(s.text, "LaunchAction"), settings)
+}
+
+// What the process with the tests gets: what its plan says, if it has one.
+fn (s: Scheme).testing(settings: Settings, folder: String, io: std::Io) Given {
+    let part: String = part_of(s.text, "TestAction")
+    var first = ""
+    for one in elements_of(part, "TestPlanReference") {
+        if first == "" || one.says("default") == "YES" {
+            first = one.says("reference")
+        }
+    }
+    if first != "" {
+        let text: String!ProjectError = read_text(located(first, folder, folder), io)
+        if text.error != null {
+            return Given.new()
+        }
+        return given_by_plan(text, settings)
+    }
+    let own_ones: List<Tag> = elements_of(part, "TestAction")
+    if own_ones.len() > 0 && own_ones[0].says("shouldUseLaunchSchemeArgsEnv") == "YES" {
+        return s.launch(settings)
+    }
+    return given_in(part, settings)
+}
+
+fn given_in(part: String, settings: Settings) Given {
+    var out: Given = Given.new()
+    for one in elements_of(part, "EnvironmentVariable") {
+        if one.says("isEnabled") == "YES" {
+            out->add_variable(one.says("key"), one.says("value"), settings)
+        }
+    }
+    for one in elements_of(part, "CommandLineArgument") {
+        if one.says("isEnabled") == "YES" {
+            out->add_arguments(one.says("argument"), settings)
+        }
+    }
+    var heads: List<Tag> = elements_of(part, "LaunchAction")
+    heads->append(elements_of(part, "TestAction"))
+    if heads.len() > 0 {
+        out->add_place(heads[0].says("language"), heads[0].says("region"))
+    }
+    return out
+}
+
+// A test plan: what it says for all of its configurations, and then the first of them.
+fn given_by_plan(text: String, settings: Settings) Given {
+    var out: Given = Given.new()
+    let all: json::Value!serde::DocumentError = json::deserialize<json::Value>(text.clone())
+    if all.error != null {
+        return out
+    }
+    var options = List<json::Value>.new()
+    let usual: ?json::Value = all.get("defaultOptions")
+    if usual != null {
+        options->push(usual.clone())
+    }
+    let several: ?json::Value = all.get("configurations")
+    if several != null {
+        for one in items_of(several) {
+            let more: ?json::Value = one.get("options")
+            if more != null {
+                options->push(more.clone())
+            }
+            break
+        }
+    }
+    for one in options {
+        let variables: ?json::Value = one.get("environmentVariableEntries")
+        if variables != null {
+            for v in items_of(variables) {
+                if is_enabled(v) {
+                    out->add_variable(text_at(v, "key"), text_at(v, "value"), settings)
+                }
+            }
+        }
+        let arguments: ?json::Value = one.get("commandLineArgumentEntries")
+        if arguments != null {
+            for v in items_of(arguments) {
+                if is_enabled(v) {
+                    out->add_arguments(text_at(v, "argument"), settings)
+                }
+            }
+        }
+        out->add_place(text_at(one, "language"), text_at(one, "region"))
+    }
+    return out
+}
+
+fn items_of(v: json::Value) List<json::Value> {
+    match v {
+        json::Value.List => return v.items.clone()
+        _ => return List<json::Value>.new()
+    }
+}
+
+// It is unless it says that it isn't.
+fn is_enabled(v: json::Value) bool {
+    let said: ?json::Value = v.get("enabled")
+    if said == null {
+        return true
+    }
+    match said {
+        json::Value.Bool => return said.value
+        _ => return true
+    }
+}
+
+fn (g: mut Given)->add_variable(name: String, value: String, settings: Settings) {
+    if name != "" {
+        put_variable(mut g.variables, "${name}=${settings.filled(value, "", 0, 0)}")
+    }
+}
+
+// One entry may have several arguments in it, as a line of a shell has.
+fn (g: mut Given)->add_arguments(line: String, settings: Settings) {
+    g.arguments->append(split_line(settings.filled(line, "", 0, 0)))
+}
+
+fn (g: mut Given)->add_place(language: String, region: String) {
+    if language != "" {
+        g.arguments->push("-AppleLanguages")
+        g.arguments->push("(${language})")
+    }
+    if region != "" {
+        var spoken: String = language.clone()
+        if spoken == "" {
+            spoken = "en"
+        }
+        g.arguments->push("-AppleLocale")
+        g.arguments->push("${spoken}_${region}")
+    }
+}
+
+// Puts `NAME=value` in the place of what was said of that name before, or at the end.
+pub fn put_variable(all: mut List<String>, one: String) {
+    let end: usize = one.index_of("=") ?? one.len()
+    for i in 0..<all.len() {
+        if all[i].starts_with("${one[..<end]}=") {
+            all[i] = one.clone()
+            return
+        }
+    }
+    all->push(one.clone())
+}
+
+fn split_line(line: String) List<String> {
+    var out = List<String>.new()
+    var word = ""
+    var is_word = false
+    var quote: u8 = 0
+    var i: usize = 0
+    for i < line.len() {
+        let b: u8 = line.bytes()[i]
+        i += 1
+        if b == '\\' && quote != '\'' && i < line.len() {
+            word->push(line.bytes()[i])
+            is_word = true
+            i += 1
+        } else if quote != 0 {
+            if b == quote {
+                quote = 0
+            } else {
+                word->push(b)
+            }
+        } else if b == '"' || b == '\'' {
+            quote = b
+            is_word = true
+        } else if b == ' ' || b == '\t' || b == '\n' {
+            if is_word {
+                out->push(word.clone())
+                word = ""
+                is_word = false
+            }
+        } else {
+            word->push(b)
+            is_word = true
+        }
+    }
+    if is_word {
+        out->push(own word)
+    }
+    return out
+}
+
+// ---- What is read of a scheme's XML ----
+
+// An element with all that is in it, or ""
+fn part_of(text: String, tag: String) String {
+    let from: ?usize = text.index_of("<${tag}")
+    if from == null {
+        return ""
+    }
+    let size: ?usize = text[from..].index_of("</${tag}>")
+    if size == null {
+        return ""
+    }
+    return text[from..<(from + size)].clone()
+}
+
+// The elements with a name
+fn elements_of(text: String, name: String) List<Tag> {
+    var out = List<Tag>.new()
+    for one in tags_of(text) {
+        if one.name == name {
+            out->push(one.clone())
+        }
+    }
+    return out
+}

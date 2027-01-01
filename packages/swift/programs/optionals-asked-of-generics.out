@@ -2,12 +2,12 @@
 1
 Named One
 Named One
-T Optional<One>
-T Optional<Optional<One>>
-Equatable Optional<Two>
-Equatable Optional<Optional<Two>>
-Hashable Optional<Three>
-Codable Optional<Optional<Three>>
+T One
+T One
+Equatable Two
+Equatable Two
+Hashable Three
+Codable Three
 both Three
 Base Base
 Base Sub
@@ -31,12 +31,12 @@ Base Sub
 5
 Hashable Optional<Three>
 Named One
-Equatable Optional<Optional<Two>>
+Equatable Two
 one 2 5 3 one 2
 T Sub
 T One
 Base Sub
-T Optional<Named>
+T One
 T Optional<Optional<Named>>
 T Base
 Base Base

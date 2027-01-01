@@ -324,20 +324,24 @@ extension Publishers {
         public typealias Failure = Upstream.Failure
         public let upstream: Upstream
         public var receiveSubscription: ((any Subscription) -> Void)?, receiveOutput: ((Output) -> Void)?, receiveCompletion: ((Subscribers.Completion<Failure>) -> Void)?, receiveCancel: (() -> Void)?, receiveRequest: ((Subscribers.Demand) -> Void)?
-        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.subscribe(Told(s, "HandleEvents", self)) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.subscribe(Told(s, "HandleEvents", .init(receiveSubscription: receiveSubscription, receiveOutput: receiveOutput, receiveCompletion: receiveCompletion, receiveCancel: receiveCancel, receiveRequest: receiveRequest))) }
     }
-    final class Told<U: Publisher, Down: Subscriber>: Between<U.Output, U.Failure, Down> where Down.Input == U.Output, Down.Failure == U.Failure {
-        private var on: HandleEvents<U>?
-        init(_ down: Down, _ name: String, _ on: HandleEvents<U>) { self.on = on; super.init(down, name) }
+    /// What `handleEvents` tells, without the publisher above it: nobody below keeps that.
+    struct Events<Output, Failure: Error> {
+        let receiveSubscription: ((any Subscription) -> Void)?, receiveOutput: ((Output) -> Void)?, receiveCompletion: ((Subscribers.Completion<Failure>) -> Void)?, receiveCancel: (() -> Void)?, receiveRequest: ((Subscribers.Demand) -> Void)?
+    }
+    final class Told<Down: Subscriber>: Between<Down.Input, Down.Failure, Down> {
+        private var on: Events<Down.Input, Down.Failure>?
+        init(_ down: Down, _ name: String, _ on: Events<Down.Input, Down.Failure>) { self.on = on; super.init(down, name) }
         override func receive(subscription s: any Subscription) { on?.receiveSubscription?(s); super.receive(subscription: s) }
-        override func receive(_ v: U.Output) -> Subscribers.Demand {
+        override func receive(_ v: Down.Input) -> Subscribers.Demand {
             guard !ended else { return .none }
             on?.receiveOutput?(v)
             let more = down.receive(v)
             if more > 0 { on?.receiveRequest?(more) }
             return more
         }
-        override func receive(completion c: Subscribers.Completion<U.Failure>) { guard !ended else { return }; on?.receiveCompletion?(c); on = nil; over(); down.receive(completion: c) }
+        override func receive(completion c: Subscribers.Completion<Down.Failure>) { guard !ended else { return }; on?.receiveCompletion?(c); on = nil; over(); down.receive(completion: c) }
         override func request(_ d: Subscribers.Demand) { on?.receiveRequest?(d); super.request(d) }
         override func cancel() { let on = on; self.on = nil; on?.receiveCancel?(); super.cancel() }
     }

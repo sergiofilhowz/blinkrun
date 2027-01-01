@@ -103,7 +103,13 @@ public struct URLResourceValues: @unchecked Sendable {
     public var volumeIsInternal: Bool? { held(.volumeIsInternalKey) }
     public var volumeIsRemovable: Bool? { held(.volumeIsRemovableKey) }
     public var volumeIsEjectable: Bool? { held(.volumeIsEjectableKey) }
+    public var volumeIsBrowsable: Bool? { held(.volumeIsBrowsableKey) }
+    public var volumeIsRootFileSystem: Bool? { held(.volumeIsRootFileSystemKey) }
     public var volumeSupportsFileCloning: Bool? { held(.volumeSupportsFileCloningKey) }
+    public var volumeSupportsCaseSensitiveNames: Bool? { held(.volumeSupportsCaseSensitiveNamesKey) }
+    public var volumeSupportsCasePreservedNames: Bool? { held(.volumeSupportsCasePreservedNamesKey) }
+    public var volumeSupportsSymbolicLinks: Bool? { held(.volumeSupportsSymbolicLinksKey) }
+    public var volumeSupportsHardLinks: Bool? { held(.volumeSupportsHardLinksKey) }
     public var ubiquitousItemDownloadingStatus: URLUbiquitousItemDownloadingStatus? { held(.ubiquitousItemDownloadingStatusKey) }
 }
 
@@ -113,6 +119,9 @@ extension URL {
         guard isFileURL, Files.stat(path) != nil else { throw missing() }
         return true
     }
+    /// Nothing is promised here: what isn't there yet, iCloud's, is none of ours.
+    public func checkPromisedItemIsReachable() throws -> Bool { try checkResourceIsReachable() }
+    public func promisedItemResourceValues(forKeys keys: Set<URLResourceKey>) throws -> URLResourceValues { try resourceValues(forKeys: keys) }
     private func missing() -> CocoaError { var info = CocoaError.file(_native_error(), path, reading: true).userInfo; info[NSURLErrorKey] = self; return CocoaError(.fileReadNoSuchFile, userInfo: info) }
 
     public func resourceValues(forKeys keys: Set<URLResourceKey>) throws -> URLResourceValues {

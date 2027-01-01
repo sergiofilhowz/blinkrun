@@ -86,8 +86,10 @@ pub struct DataState {
     // The address that says which service workers may claim a worker from a `blob:`: that of who
     // made it. "" for its own.
     pub place: String = "",
-    // Its scripts are off for that reason.
+    // Its scripts are off for that reason, or as the app said of this document.
     pub is_silenced: bool = false,
+    // `<meta name=theme-color>`, in the order in which they came
+    pub themes: List<u32> = List<u32>.new(),
 }
 
 pub fn DataState.new() DataState {

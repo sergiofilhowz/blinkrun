@@ -21,8 +21,6 @@ extension CodingKey where Self: RawRepresentable, RawValue == String {
     init?(intValue: Int) { return nil }
 }
 extension CodingKey where Self: RawRepresentable, RawValue == Int {
-    var stringValue: String { return "\(rawValue)" }
-    init?(stringValue: String) { return nil }
     var intValue: Int? { return rawValue }
     init?(intValue: Int) { self.init(rawValue: intValue) }
 }
@@ -830,7 +828,7 @@ extension DecodingError: CustomDebugStringConvertible {
         case let .valueNotFound(type, c):
             return _codingProblem("DecodingError.valueNotFound: Expected value of type \(type)", c.codingPath, c.debugDescription, c.underlyingError)
         case let .keyNotFound(key, c):
-            return _codingProblem("DecodingError.keyNotFound: Key '\(key.stringValue)' not found in keyed decoding container", c.codingPath, c.debugDescription, c.underlyingError)
+            return _codingProblem("DecodingError.keyNotFound: Key '\(key.intValue.map { "[\($0)]" } ?? key.stringValue)' not found in keyed decoding container", c.codingPath, c.debugDescription, c.underlyingError)
         case let .dataCorrupted(c):
             return _codingProblem("DecodingError.dataCorrupted: Data was corrupted", c.codingPath, c.debugDescription, c.underlyingError)
         }

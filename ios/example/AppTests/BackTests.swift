@@ -6,14 +6,14 @@ import XCTest
 @MainActor final class BackTests: XCTestCase {
     private var window: UIWindow!
     private func show(_ c: UIViewController) { window = .ofThePhone(); window.rootViewController = c; window.makeKeyAndVisible(); window.layoutIfNeeded() }
-    private func pull(from a: CGPoint, by d: CGPoint, slow: Bool = true, then: () -> Void = {}) async throws {
+    private func pull(from a: CGPoint, by d: CGPoint, slow: Bool = true, wait: Int = 700, then: () -> Void = {}) async throws {
         let f = Finger(a, in: window)
         f.down()
         for i in 1...15 { f.move(to: CGPoint(x: a.x + d.x * CGFloat(i) / 15, y: a.y + d.y * CGFloat(i) / 15)); try await Task.sleep(for: .milliseconds(5)) }
         if slow { for _ in 1...5 { try await Task.sleep(for: .milliseconds(20)); f.move(to: CGPoint(x: a.x + d.x, y: a.y + d.y)) } }
         then()
         f.up()
-        try await Task.sleep(for: .milliseconds(700))
+        try await Task.sleep(for: .milliseconds(wait))
     }
 
     private final class Log { var all: [String] = [] }
@@ -105,15 +105,93 @@ import XCTest
         XCTAssertNil(two.view.window)
     }
 
-    private final class Told { var path: [Int] = [], seen: [String] = [], set: (([Int]) -> Void)?, kept = "" }
+    private final class Decides: NSObject, UIGestureRecognizerDelegate {
+        weak var stack: UINavigationController?
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { (stack?.viewControllers.count ?? 0) > 1 }
+    }
+    private struct Reaches: UIViewControllerRepresentable {
+        let found: (UINavigationController?) -> Void
+        final class Inner: UIViewController {
+            var found: ((UINavigationController?) -> Void)?
+            override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); found?(navigationController) }
+        }
+        func makeUIViewController(context: Context) -> Inner { let c = Inner(); c.found = found; return c }
+        func updateUIViewController(_ c: Inner, context: Context) {}
+    }
+    /// Who hides the button that leads back gives the finger leave by UIKit's controller, as many apps do.
+    func testAnAppDecidesThroughTheControllerOfAStack() async throws {
+        let told = Told(), says = Decides()
+        struct Pages: View {
+            let told: Told, says: Decides
+            @State private var path = [1, 2, 3]
+            var body: some View {
+                NavigationStack(path: $path) { Text("First").navigationDestination(for: Int.self) { Text("Page \($0)").navigationBarBackButtonHidden().background { Reaches { says.stack = $0 } } } }.onChange(of: path, initial: true) { told.path = path }
+            }
+        }
+        let c = UIHostingController(rootView: Pages(told: told, says: says))
+        show(c)
+        try await Task.sleep(for: .milliseconds(50))
+        let n = try XCTUnwrap(says.stack)
+        XCTAssertTrue(c.children.contains(n))
+        XCTAssertEqual(n.viewControllers.count, 4)
+        try await pull(from: CGPoint(x: 3, y: 400), by: CGPoint(x: 250, y: 0))
+        XCTAssertEqual(told.path, [1, 2, 3])
+        n.interactivePopGestureRecognizer?.delegate = says
+        try await pull(from: CGPoint(x: 3, y: 400), by: CGPoint(x: 250, y: 0))
+        XCTAssertEqual(told.path, [1, 2])
+        XCTAssertNotNil(n.popViewController(animated: false))
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(told.path, [1])
+        XCTAssertEqual(n.popToRootViewController(animated: false)?.count, 1)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(told.path, [])
+        try await pull(from: CGPoint(x: 3, y: 400), by: CGPoint(x: 250, y: 0))
+        XCTAssertEqual(n.viewControllers.count, 1)
+    }
+
+    /// What goes along a slider is the slider's, also beside its thumb; from the edge the screen goes all the same.
+    func testASliderKeepsTheFinger() async throws {
+        let one = UIViewController(), two = UIViewController(), n = UINavigationController(rootViewController: one), s = UISlider(frame: CGRect(x: 20, y: 400, width: 360, height: 40))
+        n.pushViewController(two, animated: false)
+        two.view.addSubview(s)
+        show(n)
+        await arrives()
+        try await pull(from: CGPoint(x: 200, y: 420), by: CGPoint(x: 150, y: 0)) { XCTAssertEqual(n.viewControllers, [one, two]) }
+        try await pull(from: CGPoint(x: 200, y: 500), by: CGPoint(x: 100, y: 0)) { XCTAssertEqual(n.viewControllers, [one]) }
+        try await pull(from: CGPoint(x: 3, y: 420), by: CGPoint(x: 250, y: 0))
+        XCTAssertEqual(n.viewControllers, [one])
+        let told = Told()
+        show(UIHostingController(rootView: Sliding(told: told)))
+        try await Task.sleep(for: .milliseconds(50))
+        try await pull(from: CGPoint(x: 200, y: 136), by: CGPoint(x: 180, y: 0))
+        XCTAssertEqual(told.path, [1])
+        XCTAssertEqual(told.top, 0)
+        try await pull(from: CGPoint(x: 200, y: 136), by: CGPoint(x: 0, y: -60))
+        XCTAssertEqual(told.top, 60, accuracy: 12)
+        try await pull(from: CGPoint(x: 3, y: 136), by: CGPoint(x: 250, y: 0))
+        XCTAssertEqual(told.path, [])
+    }
+    private struct Sliding: View {
+        let told: Told
+        @State private var path = [1]
+        var body: some View {
+            NavigationStack(path: $path) {
+                Text("First").navigationDestination(for: Int.self) { _ in
+                    ScrollView { VStack { Slider(value: .constant(0.1)).frame(width: 360, height: 40); Color.red.frame(height: 2000) } }
+                        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in told.top = y }
+                }
+            }.onChange(of: path, initial: true) { told.path = path }
+        }
+    }
+
+    private final class Told { var top: CGFloat = 0, path: [Int] = [], seen: [String] = [], set: (([Int]) -> Void)? }
     private struct Pages: View {
         let told: Told
         @State private var path = [1, 2]
         struct Page: View {
             let n: Int, told: Told
-            @State private var words = ""
             var body: some View {
-                Text("Page \(n)").navigationTitle("\(n)").onAppear { told.seen.append("+\(n)"); if words.isEmpty { words = "kept \(n)" } else { told.kept = words } }.onDisappear { told.seen.append("-\(n)") }
+                Text("Page \(n)").navigationTitle("\(n)").onAppear { told.seen.append("+\(n)") }.onDisappear { told.seen.append("-\(n)") }
             }
         }
         var body: some View {
@@ -127,13 +205,18 @@ import XCTest
         show(UIHostingController(rootView: Pages(told: told)))
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(told.path, [1, 2])
+        XCTAssertEqual(told.seen, ["+0", "+2", "-0"], "the first was there for a moment")
         told.seen = []
         try await pull(from: CGPoint(x: 3, y: 400), by: CGPoint(x: 90, y: 0)) { XCTAssertEqual(told.path, [1, 2]) }
         XCTAssertEqual(told.path, [1, 2])
-        // It is the same view as before, with its state.
-        XCTAssertEqual(told.kept, "kept 2")
-        try await pull(from: CGPoint(x: 100, y: 400), by: CGPoint(x: 280, y: 0)) { XCTAssertEqual(told.path, [1, 2]) }
+        XCTAssertEqual(told.seen, ["+1", "-1"])
+        told.seen = []
+        try await pull(from: CGPoint(x: 100, y: 400), by: CGPoint(x: 280, y: 0), wait: 100) { XCTAssertEqual(told.path, [1, 2]) }
+        // The path is shorter as the finger lets go, and the screen gone once it is away.
         XCTAssertEqual(told.path, [1])
+        XCTAssertEqual(told.seen, ["+1"])
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(told.seen, ["+1", "-2"])
         try await pull(from: CGPoint(x: 100, y: 400), by: CGPoint(x: 100, y: 0)) { told.set?([1, 7, 8]) }
         XCTAssertEqual(told.path, [1, 7, 8])
         try await pull(from: CGPoint(x: 100, y: 400), by: CGPoint(x: 150, y: 0), slow: false)

@@ -299,9 +299,15 @@ fn (w: mut Program)->bind_subject(g: u32, subject: u32, at: Where) {
             if n.c != 0 {
                 w->bind_subject(g, n.c, at)
             }
-            let alias: u32 = w->alias_extended(subject, at.file)
-            if alias != 0 {
-                let type: u32 = w->alias_type(alias)
+            let alias: u32 = w->alias_named(subject, at.file)
+            if alias != 0 && (n.b != 0 || w->alias_extended(subject, at.file) != 0) {
+                var type: u32 = 0
+                if n.b == 0 {
+                    type = w->alias_type(alias)
+                } else {
+                    // `extension PairOf<Int>`, where that is a `Pair<T, T>`
+                    type = w->read_type(subject, at)
+                }
                 if w.types.kind(type) == Kd.Nominal {
                     for i in 0..<usize(w.types.at(type).count) {
                         w->bind_param(g, i, w.types.part(type, i))
@@ -367,6 +373,19 @@ fn (w: mut Program)->bind_param(g: u32, i: usize, type: u32) {
 // The `typealias` that an extension names, if it says which ones of a type are meant: one with
 // types of its own in `<…>` doesn't.
 fn (w: mut Program)->alias_extended(node: u32, file: u32) u32 {
+    let found: u32 = w->alias_named(node, file)
+    if found == 0 {
+        return 0
+    }
+    let g: u32 = w->generics_of(found)
+    if g > NO_GENERICS && w.generics[usize(g)].owner == found {
+        return 0
+    }
+    return found
+}
+
+// The same, also one with types of its own, but not one that is only another name.
+fn (w: mut Program)->alias_named(node: u32, file: u32) u32 {
     let n: Node = w.node(node)
     var found: u32 = 0
     if n.c == 0 {
@@ -379,10 +398,6 @@ fn (w: mut Program)->alias_extended(node: u32, file: u32) u32 {
         found = w.type_seen_in(outer, n.a, file)
     }
     if found == 0 || w.decl(found).kind != Dk.Alias || w->open_alias(found) != 0 {
-        return 0
-    }
-    let g: u32 = w->generics_of(found)
-    if g > NO_GENERICS && w.generics[usize(g)].owner == found {
         return 0
     }
     return found

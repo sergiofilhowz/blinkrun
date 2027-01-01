@@ -59,6 +59,8 @@ final class ViewNode<V: UIViewRepresentable>: Node {
     private var view: V?, coordinator: V.Coordinator?, own: V.UIViewType?, slots: [AnyObject?] = []
     private var context: V.Context { var c = V.Context(coordinator: coordinator!); c.environment = env; return c }
     override func take(_ v: Any, _ env: EnvironmentValues) {
+        // One that is as it was, with the same around it, isn't told again.
+        if let view, !waiting, env.stamp == self.env.stamp, alike(view, v as! V) { return }
         self.env = env
         view = (v as! V)
         waiting = false
@@ -83,11 +85,11 @@ extension UIViewControllerRepresentable { static func controllerNode(_ up: Node?
 final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     private var view: V?, coordinator: V.Coordinator?, own: V.UIViewControllerType?, slots: [AnyObject?] = []
     private var context: V.Context { var c = V.Context(coordinator: coordinator!); c.environment = env; return c }
-    override func take(_ v: Any, _ env: EnvironmentValues) { self.env = env; view = (v as! V); waiting = false; again() }
+    override func take(_ v: Any, _ env: EnvironmentValues) { if let view, !waiting, env.stamp == self.env.stamp, alike(view, v as! V) { return }; self.env = env; view = (v as! V); waiting = false; again() }
     override func again() {
         guard var v = view else { return }
         ask(&v, &slots) { v in
-            if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIViewController(context: context); if let c = host?.controller { c.addChild(own!); own!.didMove(toParent: c) } }
+            if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIViewController(context: context); own!.stack = ups().lazy.compactMap { ($0 as? any Stacked)?.controller }.first { _ in true }; if let c = host?.controller { c.addChild(own!); own!.didMove(toParent: c) } }
             v.updateUIViewController(own!, context: context)
         }
         view = v
@@ -119,8 +121,8 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     }
 }
 /// A search field tells those that asked for searches, and all others those that asked for text.
-@MainActor private func submit(_ e: EnvironmentValues) {
-    let all = e[told: "onSubmit"] ?? [], kind: SubmitTriggers = e[told: "searchField"] != nil ? .search : .text
+@MainActor func submit(_ e: EnvironmentValues, _ kind: SubmitTriggers? = nil) {
+    let all = e[told: "onSubmit"] ?? [], kind = kind ?? (e[told: "searchField"] != nil ? .search : .text)
     for i in stride(from: 1, to: all.count, by: 2) where (all[i - 1] as? SubmitTriggers)?.contains(kind) != false { (all[i] as? () -> Void)?() }
 }
 extension TextSelection {

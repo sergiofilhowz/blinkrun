@@ -27,8 +27,10 @@ final class Ear<Down: Subscriber>: Conduit<Down.Input, Down.Failure> {
     private var down: Down?, wanted = Subscribers.Demand.none, missed = false
     private var from: Conduits<Down.Input, Down.Failure>?, keeps: AnyObject?
     private let latest: (() -> Down.Input)?
+    /// What the subject does once one below wants something
+    private var asked: (() -> Void)?
     private let lock = NSRecursiveLock()
-    init(_ down: Down, _ from: Conduits<Down.Input, Down.Failure>, of subject: AnyObject?, _ name: String, latest: (() -> Down.Input)? = nil) { (self.down, self.from, keeps, self.latest, missed) = (down, from, subject, latest, latest != nil); super.init(name) }
+    init(_ down: Down, _ from: Conduits<Down.Input, Down.Failure>, of subject: AnyObject?, _ name: String, asked: (() -> Void)? = nil, latest: (() -> Down.Input)? = nil) { self.asked = asked; (self.down, self.from, keeps, self.latest, missed) = (down, from, subject, latest, latest != nil); super.init(name) }
     override func offer(_ v: Down.Input) {
         lock.lock()
         defer { lock.unlock() }
@@ -44,9 +46,10 @@ final class Ear<Down: Subscriber>: Conduit<Down.Input, Down.Failure> {
         guard down != nil else { return }
         wanted += d
         if missed, let latest { offer(latest()) }
+        if let asked { self.asked = nil; asked() }
     }
     override func cancel() { from?.remove(self); over() }
-    private func over() { (down, from, keeps, missed) = (nil, nil, nil, false) }
+    private func over() { (down, from, keeps, asked, missed) = (nil, nil, nil, nil, false) }
 }
 
 public final class PassthroughSubject<Output, Failure: Error>: Subject, @unchecked Sendable {
@@ -55,9 +58,11 @@ public final class PassthroughSubject<Output, Failure: Error>: Subject, @uncheck
     public init() {}
     deinit { for s in above { s.cancel() } }
     public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure {
-        let ear = Ear(s, hearers, of: self, "PassthroughSubject")
-        if hearers.add(ear) { wanted = true; for a in above { a.request(.unlimited) }; s.receive(subscription: ear) } else { s.receive(subscription: Subscriptions.empty); s.receive(completion: hearers.end!) }
+        // What is above is asked only when one below wants something: until then it would be lost.
+        let ear = Ear(s, hearers, of: self, "PassthroughSubject", asked: { self.ask() })
+        if hearers.add(ear) { s.receive(subscription: ear) } else { s.receive(subscription: Subscriptions.empty); s.receive(completion: hearers.end!) }
     }
+    private func ask() { if !wanted { wanted = true; for a in above { a.request(.unlimited) } } }
     public func send(_ v: Output) { hearers.offer(v) }
     public func send(completion c: Subscribers.Completion<Failure>) { above = []; hearers.finish(c) }
     public func send(subscription s: any Subscription) { above.append(s); if wanted { s.request(.unlimited) } }

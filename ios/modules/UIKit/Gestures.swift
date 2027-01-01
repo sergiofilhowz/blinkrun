@@ -231,15 +231,17 @@ extension UIGestureRecognizerDelegate {
     open func velocity(in view: UIView?) -> CGPoint { speed }
     private var before = CGPoint.zero, step = CGPoint.zero, seen = CGPoint.zero, time: TimeInterval = 0
     /// When the finger had gone ten points. In a sheet it takes two pictures more until somebody has it, and it goes on from
-    /// where the finger was in the one before: a sheet and what scrolls in it find out between them whose it is.
-    private var far: TimeInterval?
+    /// where the finger was in the one before: a sheet and what scrolls in it find out between them whose it is. A tenth of a
+    /// second after the finger landed they know.
+    private var far: TimeInterval?, landed: TimeInterval = 0
     func isLate(_ away: CGFloat, _ t: TimeInterval) -> Bool {
-        if far == nil, away >= 10 { far = t }
-        return far.map { t - $0 < 0.03 } ?? true
+        if far == nil, away >= 9.6 { far = t }
+        return far.map { t - $0 < 0.03 && t - landed < 0.105 } ?? true
     }
     /// One in what SwiftUI shows, with one finger that goes soon after it lands, is it a picture later and counts from there.
-    @_spi(Modules) open var holdsBack: Bool { scroll == nil && type(of: self) != UIScreenEdgePanGestureRecognizer.self }
-    private var isHeld = false
+    /// What scrolls counts from where the finger was when it had gone far enough.
+    @_spi(Modules) open var holdsBack: Bool { scroll.map { !$0.isInSheet } ?? (type(of: self) != UIScreenEdgePanGestureRecognizer.self) }
+    private(set) var isHeld = false
     private func holds() {
         isHeld = true
         later = Timer.inAnyMode(withTimeInterval: 0.02, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.isHeld, self.state == .possible, !self.fingers.isEmpty { self.starts(); if self.state == .began { self.took() } } } }
@@ -248,6 +250,7 @@ extension UIGestureRecognizerDelegate {
         later?.invalidate()
         (isHeld, moved) = (false, .zero)
         goes(.began)
+        if state == .began { beginsLate() }
     }
     override func beginsLate() { if let scroll { scroll.taken() } }
     /// How far a finger goes before it is one, and whether only what it goes on from there counts.
@@ -281,7 +284,15 @@ extension UIGestureRecognizerDelegate {
         /// Whether it has gone far enough to be one: ten points to a side, or up or down.
         func tries(_ p: CGPoint, _ was: CGPoint) {
             if waits { last = p; return }
-            if isHeld { last = p; return starts() }
+            if isHeld {
+                // What lies in it has been held as long, and has it now.
+                if scroll != nil, isBeaten { later?.invalidate(); isHeld = false; state = .failed; return }
+                let d = CGPoint(x: p.x - last.x, y: p.y - last.y)
+                last = p
+                starts()
+                if let scroll, state == .began { moved = d; scroll.dragged(by: scroll.own(d)) }
+                return
+            }
             let far = max(abs(gone.x), abs(gone.y))
             if scroll?.isInSheet == true, isLate(far, t) { last = p; return }
             guard far >= least, fingers.count >= minimumNumberOfTouches else { return }
@@ -326,7 +337,7 @@ extension UIGestureRecognizerDelegate {
             scroll?.released(t - began > 0.03 ? scroll!.own(left()) : .zero)
         }
     }
-    func starts(_ p: CGPoint, _ t: TimeInterval) { (speed, before, step, seen, time, far) = (.zero, .zero, .zero, p, t, nil) }
+    func starts(_ p: CGPoint, _ t: TimeInterval) { (speed, before, step, seen, time, far, landed) = (.zero, .zero, .zero, p, t, nil, t) }
     /// As fast as its last step, by a fifth, and for the rest as the one before.
     func sees(_ p: CGPoint, _ t: TimeInterval) {
         // What comes at the same moment is the same step; what comes with the landing is where it landed.
