@@ -2075,6 +2075,9 @@ static const uint8_t modules_UIKit_AskedApp_swift[] = {
 static const uint8_t modules_UIKit_BarItems_swift[] = {
 #embed "../../ios/modules/UIKit/BarItems.swift"
 };
+static const uint8_t modules_UIKit_BarLooks_swift[] = {
+#embed "../../ios/modules/UIKit/BarLooks.swift"
+};
 static const uint8_t modules_UIKit_Bars_swift[] = {
 #embed "../../ios/modules/UIKit/Bars.swift"
 };
@@ -3162,6 +3165,7 @@ static const struct {
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift},
     {"modules/UIKit/BarItems.swift", modules_UIKit_BarItems_swift, sizeof modules_UIKit_BarItems_swift},
+    {"modules/UIKit/BarLooks.swift", modules_UIKit_BarLooks_swift, sizeof modules_UIKit_BarLooks_swift},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift},
     {"modules/UIKit/BarsHiding.swift", modules_UIKit_BarsHiding_swift, sizeof modules_UIKit_BarsHiding_swift},
     {"modules/UIKit/BoardCells.swift", modules_UIKit_BoardCells_swift, sizeof modules_UIKit_BoardCells_swift},
