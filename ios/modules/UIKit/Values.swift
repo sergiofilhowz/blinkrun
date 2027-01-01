@@ -285,8 +285,10 @@ extension CTFont {
         public static let largeTitle = Self(rawValue: "UICTFontTextStyleTitle0"), title1 = Self(rawValue: "UICTFontTextStyleTitle1"), title2 = Self(rawValue: "UICTFontTextStyleTitle2"), title3 = Self(rawValue: "UICTFontTextStyleTitle3"), headline = Self(rawValue: "UICTFontTextStyleHeadline"), subheadline = Self(rawValue: "UICTFontTextStyleSubhead")
         public static let body = Self(rawValue: "UICTFontTextStyleBody"), callout = Self(rawValue: "UICTFontTextStyleCallout"), footnote = Self(rawValue: "UICTFontTextStyleFootnote"), caption1 = Self(rawValue: "UICTFontTextStyleCaption1"), caption2 = Self(rawValue: "UICTFontTextStyleCaption2")
         /// What a line of it has between it and the next, besides its letters.
-        nonisolated var leading: CGFloat { [Self.largeTitle: 0.4258, .title1: 0.5859, .title2: 1.7461, .title3: 1.1328, .headline: 1.7129, .body: 1.7129, .callout: 1.90625, .subheadline: 2.0996, .footnote: 2.4863, .caption1: 1.6797, .caption2: -0.127][self] ?? 0 }
-        nonisolated var points: CGFloat { [Self.largeTitle: 34, .title1: 28, .title2: 22, .title3: 20, .headline: 17, .subheadline: 15, .callout: 16, .footnote: 13, .caption1: 12, .caption2: 11][self] ?? 17 }
+        nonisolated var leading: CGFloat { Self.leadings[self] ?? 0 }
+        nonisolated var points: CGFloat { Self.sizes[self] ?? 17 }
+        private static let leadings: [Self: CGFloat] = [largeTitle: 0.4258, title1: 0.5859, title2: 1.7461, title3: 1.1328, headline: 1.7129, body: 1.7129, callout: 1.90625, subheadline: 2.0996, footnote: 2.4863, caption1: 1.6797, caption2: -0.127]
+        private static let sizes: [Self: CGFloat] = [largeTitle: 34, title1: 28, title2: 22, title3: 20, headline: 17, subheadline: 15, callout: 16, footnote: 13, caption1: 12, caption2: 11]
     }
     private nonisolated static func system(_ size: CGFloat, _ weight: Weight, _ name: String = ".SFUI-Regular") -> CTFont { CTFont(CTFontDescriptor([kCTFontNameAttribute: name, kCTFontTraitsAttribute: [kCTFontWeightTrait: weight.rawValue]]), size: size) }
     public nonisolated class func systemFont(ofSize size: CGFloat, weight: Weight = .regular) -> CTFont { system(size, weight) }
@@ -308,7 +310,15 @@ extension CTFont {
         v[AnyHashable(Int(wght))] = css
         return CTFont(descriptor.adding([kCTFontVariationAttribute: v]), size: size, matrix: matrix)
     }
-    public nonisolated class func preferredFont(forTextStyle style: TextStyle, compatibleWith traits: UITraitCollection? = nil) -> CTFont { system(UIFontMetrics(forTextStyle: style).scaledValue(for: style.points, compatibleWith: traits), style == .headline ? .semibold : .regular).leaded(style).grown(style.rawValue, style.points) }
+    public nonisolated class func preferredFont(forTextStyle style: TextStyle, compatibleWith traits: UITraitCollection? = nil) -> CTFont {
+        let size = UIFontMetrics(forTextStyle: style).scaledValue(for: style.points, compatibleWith: traits)
+        // Each text asks for its own again and again.
+        if let f = preferred[style], f.size == size { return f }
+        let f = system(size, style == .headline ? .semibold : .regular).leaded(style).grown(style.rawValue, style.points)
+        preferred[style] = f
+        return f
+    }
+    private nonisolated(unsafe) static var preferred: [TextStyle: CTFont] = [:]
     private nonisolated func grown(_ style: String, _ from: CGFloat, _ most: CGFloat = .infinity) -> CTFont { grows = (style, from, most); return self }
     /// As it is for other traits: a font of a text style, or one that the style's metrics made
     nonisolated func again(_ t: UITraitCollection) -> CTFont? {
