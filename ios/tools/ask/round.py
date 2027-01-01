@@ -277,15 +277,35 @@ def whole(q):
     if not q.project:
         finish(q, to)
     shutil.rmtree(os.path.join(WORK, q.name), ignore_errors=True)
+    q.over = True
     write(os.path.join(OUT, q.name + ".whole"), "")
 
 
 def units(q):
     """What is still to be run of a question, each by xcodebuild's name for it, with the seconds that it takes."""
+    if getattr(q, "over", False):
+        return []
     at = os.path.join(q.folder, ".answered")
     had = json.loads(read(at)) if os.path.exists(at) else []
     all = [("Asks/%s/%s" % (q.module, t), sec) for t, _, sec in q.launches()] + [(q.module + "_" + k, sec) for k, sec in (("Tests", 15), ("UITests", 40)) if q.has[k]]
     return [(u, DURATIONS.get(u, sec)) for u, sec in all if u not in had]
+
+
+def nights(q):
+    """Those of its units for which the phone is dark."""
+    return {"Asks/%s/%s" % (q.module, t) for t, cs, _ in q.launches() if "dark" in cs[0][1]}
+
+
+def phone(dark):
+    """XCUIDevice can't make the simulator dark, whatever it says, so that is done from outside, for all that want it in one go."""
+    global DARK
+    if dark != DARK:
+        code, said = simctl("ui", UDID, "appearance", "dark" if dark else "light")
+        DARK = dark
+        say("the phone is %s%s" % ("dark" if dark else "light", ", they say: " + said.strip() if code else ""))
+
+
+DARK = False
 
 
 def watch(log, questions, over):
@@ -310,7 +330,7 @@ def watch(log, questions, over):
 
 
 def chunk(part):
-    """Runs some launches of some questions in one go: a list of a question and the names of its units. Gives the questions that have more to come."""
+    """Runs some launches of some questions in one go: a list of a question and the names of its units. Gives whether anything ran."""
     began, questions = time.time(), [q for q, _ in part]
     bundle, log = os.path.join(BUILD, "test.xcresult"), os.path.join(BUILD, "test.log")
     shutil.rmtree(bundle, ignore_errors=True)
@@ -326,8 +346,7 @@ def chunk(part):
     all, _ = results(bundle)
     if not re.search(r"(?m)^Test (Case|Suite) |^. Test ", said):
         say("TROUBLE, no test ran: " + " | ".join(said.strip().splitlines()[-8:])[-900:])
-        return questions
-    more = []
+        return False
     for q, us in part:
         to = os.path.join(OUT, q.name)
         os.makedirs(to, exist_ok=True)
@@ -355,14 +374,13 @@ def chunk(part):
         write(at, json.dumps((json.loads(read(at)) if os.path.exists(at) else []) + list(us)))
         nothing = finish(q, to, more=bool(units(q)))
         if units(q):
-            more.append(q)
             write(os.path.join(OUT, q.name + ".part"), "")
         else:
             if nothing:
                 write(os.path.join(to, "failed.txt"), "no answer, or not all of it, came of: %s\ncases.txt, tests.txt, log.txt and crash.txt may say why\n" % ", ".join(nothing))
             whole(q)
     say("%d launches of %d questions in %d s, exit code %d: %s" % (sum(len(us) for _, us in part), len(part), time.time() - began, code, ", ".join(q.name for q in questions)))
-    return more
+    return True
 
 
 def project(q):
@@ -429,7 +447,7 @@ def take():
         for old in (os.path.join(OUT, name), os.path.join(OUT, name + ".whole")) if not os.path.exists(os.path.join(to, ".answered")) else ():
             shutil.rmtree(old, ignore_errors=True) if os.path.isdir(old) else os.path.exists(old) and os.unlink(old)
         try:
-            got.append(Question(to))
+            got.append(Question(to, asked=True))
         except (Wrong, ValueError) as e:
             os.makedirs(os.path.join(OUT, name), exist_ok=True)
             write(os.path.join(OUT, name, "failed.txt"), "not a question yet: %s\n" % e)
@@ -496,7 +514,7 @@ def choose(questions, seconds, first):
 
 def work(questions):
     """Answers what there's time for, and gives the rest."""
-    rest, first = [], True
+    rest, first, falls = [], True, 0
     urgent = sorted([q for q in questions if q.project and late(q) > 1], key=turn)[:1]
     for q in urgent:
         project(q)
@@ -512,7 +530,7 @@ def work(questions):
             if q not in good:
                 whole(q)
         opening.join()
-        while good and (first or passed() + 30 + min(sec for q in good for _, sec in units(q)) < SOFT + 60):
+        while good and falls < 3 and (first or passed() + 30 + min(sec for q in good for _, sec in units(q)) < SOFT + 60):
             plan = choose(sorted(good, key=turn), SOFT + 30 - passed(), first)
             if not plan:
                 break
@@ -522,20 +540,26 @@ def work(questions):
                     whole(q)
                     plan = [x for x in plan if x[0] is not q]
             good = [q for q in good if q not in [x for x, _ in plan]]
+            if not plan:
+                continue
             say("installed %d, %d have to wait" % (len(plan), len(good)))
             installed = [q for q, _ in plan]
-            while plan:
-                part, sum_ = [], 0
-                while plan and (not part or sum_ + sum(sec for _, sec in plan[0][1]) < 300):
-                    part.append((plan[0][0], [u for u, _ in plan[0][1]]))
-                    sum_ += sum(sec for _, sec in plan.pop(0)[1])
-                if not first and passed() + sum_ > SOFT + 120:
-                    good += [q for q, _ in part + plan]
-                    break
-                good += chunk(part)
-                first = False
+            for dark in False, True:
+                left = [(q, mine) for q, us in plan for mine in [[u for u in us if (u[0] in nights(q)) == dark]] if mine]
+                while left:
+                    part, sum_ = [], 0
+                    while left and (not part or sum_ + sum(sec for _, sec in left[0][1]) < 300):
+                        part.append((left[0][0], [u for u, _ in left[0][1]]))
+                        sum_ += sum(sec for _, sec in left.pop(0)[1])
+                    if not first and passed() + sum_ > SOFT + 180 or falls > 2:
+                        break
+                    phone(dark)
+                    falls += not chunk(part)
+                    first = False
+            good += [q for q in installed if units(q)]
             together(*[("uninstall", UDID, q.bundle) for q in installed])
         rest += good
+    phone(False)
     for q in [q for q in questions if q.project and q not in urgent]:
         if not first and passed() + expected(q) > SOFT + 60:
             rest.append(q)
