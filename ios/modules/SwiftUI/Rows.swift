@@ -21,6 +21,8 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     var given: ObjectIdentifier?
     private(set) var rows: [RowBox] = [] { didSet { (byNode, byBox) = (nil, nil) } }
     private(set) var edits = false
+    override var opens: Bool { true }
+    override var holds: Bool { true }
     private var byNode: [ObjectIdentifier: RowBox]?, byBox: [ObjectIdentifier: RowBox]?
     /// The row of a view that isn't made yet
     func row(late b: LateBox) -> RowBox? {
