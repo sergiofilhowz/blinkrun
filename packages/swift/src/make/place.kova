@@ -633,7 +633,10 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
         (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) == 0 && m->overridden(r.decl) == 0
     )
     if plain && own_self != null {
-        var at: Aim = Aim.at(m->field_of(self, r.decl, r.self_type))
+        let before: usize = m.at
+        m.at = own_self
+        var at: Aim = Aim.at(m->made_field(self, r.decl, r.self_type))
+        m.at = before
         m->mind_fresh(mut at, r.decl, name)
         return at
     }
@@ -797,8 +800,9 @@ fn (m: mut Maker)->fire(a: Aim, v: Val) {
         }
         if a.fresh {
             m->put(one, a.place.base, a.place.at)
+            m->fill_spot(a.place.whose)
         } else {
-            m->replace(one, a.place.base, a.place.at, a.safe)
+            m->replace_in(one, a.place, a.safe)
         }
         return
     }
@@ -887,7 +891,11 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
     for a in args {
         m->pass(mut list, a)
     }
-    m->pass(mut list, value)
+    if m->layout(value.type).sole {
+        m->pass(mut list, m->move_out(value))
+    } else {
+        m->pass(mut list, value)
+    }
     if (d.flags & lang::D_LOCAL) != 0 && r.self_type == 0 {
         list->push(m->local_context(r.decl))
     } else {

@@ -1,0 +1,160 @@
+- scope
+made 1
+made 2
+3
+borrowed 1
+end
+gone 2
+gone 1
+- given away
+made 3
+took 3
+taken
+gone 103
+after
+- moved
+made 4
+inner 4
+gone 4
+outer
+- replaced
+made 5
+made 6
+gone 5
+now 6
+100
+gone 10
+- inout
+made 7
+made 1008
+gone 8
+changed 1008
+back 1008
+gone 1008
+- consuming
+made 8
+gone 8
+8
+after
+- discarded
+made 9
+9
+after
+- returned
+made 10
+making
+have 10
+gone 10
+- nobody
+made 11
+gone 11
+after
+made 12
+making
+gone 12
+after
+- maybe
+made 13
+took 13
+taken
+gone 113
+turn 0
+made 14
+kept 14
+gone 14
+turn 1
+- inside
+made 20
+made 21
+made 22
+gone 20
+p 22 21
+gone 22
+gone 21
+- nested
+made 30
+30
+outer gone 30
+gone 30
+- optional
+made 40
+false Optional(40)
+gone 40
+empty
+made 41
+got 41
+gone 41
+after
+made 42
+true
+took out 42
+gone 42
+- in a class
+made 50
+51
+made 52
+given 52
+gone 52
+made 53
+gone 51
+done
+gone 53
+- thrown
+made 60
+60
+gone 60
+threw Failed()
+- generic
+made 70
+70
+5
+box gone
+box gone
+gone 70
+- enum
+made 80
+one 80
+gone 80
+opened
+number 5
+opened
+made 81
+look 81
+still
+gone 81
+- places
+made 90
+made 91
+moved 95
+gone 91
+end
+gone 95
+- swapped
+made 100
+made 101
+101 100
+gone 100
+gone 101
+- closures
+made 110
+111 111
+gone 110
+- early
+made 120
+gone 120
+120
+made 121
+made 125
+deferred
+gone 125
+gone 121
+246
+- loop
+made 130
+made 131
+gone 130
+made 132
+gone 131
+last 132
+gone 132
+exit 0

@@ -1,0 +1,51 @@
+a
+a 1
+gone 2
+gone 1
+after
+t 3 4
+gone 5
+gone 4
+gone 3
+after
+one
+gone 6
+after
+b
+b 2
+after
+gone 1
+gone 2
+t 4
+after
+gone 3
+gone 4
+gone 5
+one 6
+after
+gone 6
+c
+a 1 2
+gone 2
+gone 1
+after
+t 3 4 5
+x
+gone 5
+gone 4
+gone 3
+after
+one
+gone 6
+after
+d
+1 2
+in
+gone 2
+gone 1
+after
+gone 3
+gone 4
+gone 5
+after
+exit 0

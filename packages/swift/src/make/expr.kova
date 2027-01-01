@@ -361,7 +361,14 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             if n.a == lang::W_EACH && m.each.whole != 0 {
                 return m->one_of_each(n.b)
             }
-            return m->expr(n.b)
+            if n.a == lang::W_DISCARD {
+                return m->discard(n.b)
+            }
+            let v: Val = m->expr(n.b)
+            if n.a == lang::W_CONSUME && m->layout(v.type).sole {
+                return m->owed(m->take(v))
+            }
+            return v
         }
         lang::Nk.KeyPath => return m->key_path(node, n, x, type)
         lang::Nk.TypeValue => return m->meta(m.w.types.at(type).a)
@@ -1084,7 +1091,8 @@ fn (m: mut Maker)->getter_how(decl: u32) u32 {
 fn (m: mut Maker)->run_getter(r: Request, self: Val) Val {
     let d: lang::Decl = m.w.decl(r.decl)
     let type: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
-    if m.accessor(r.decl, lang::W_GET) == 0 && (d.flags & lang::D_LAZY) == 0 {
+    let own_get: bool = m.accessor(r.decl, lang::W_GET) != 0 && !m->layout(type).sole
+    if !own_get && (d.flags & lang::D_LAZY) == 0 {
         let at: u32 = m.accessor(r.decl, lang::W_UNSAFE_ADDRESS)
         let to: u32 = m.accessor(r.decl, lang::W_UNSAFE_MUTABLE_ADDRESS)
         if at != 0 || to != 0 {
@@ -1108,6 +1116,9 @@ fn (m: mut Maker)->read_at(r: Request, args: []Val, self: Val, type: u32) Val {
     let at: Val = m->run_address(r, args, self, lang::W_UNSAFE_ADDRESS)
     var out: Val = Val.memory(type, at.v[0], 0)
     out.shaky = true
+    if m->layout(type).sole {
+        return out
+    }
     return m->owed(m->take(out))
 }
 

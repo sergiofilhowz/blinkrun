@@ -336,7 +336,7 @@ fn (m: mut Maker)->let_stay(node: u32) {
     for i in 0..<usize(m.lists[usize(list)]) {
         let one: u32 = m.lists[usize(list) + 1 + i]
         let d: lang::Decl = m.w.decl(one)
-        if (d.flags & (lang::D_LET | lang::D_ARGUMENT)) == 0 {
+        if (d.flags & (lang::D_LET | lang::D_ARGUMENT)) == 0 || m->is_sole_name(one) {
             m.boxed->put(one, true)
         }
     }
@@ -436,11 +436,11 @@ fn (m: mut Maker)->look_at_argument(node: u32, type: u32, p: usize) {
 
 fn (m: Maker).capture_kind(decl: u32) Cap {
     let d: lang::Decl = m.w.decl(decl)
-    if (d.flags & lang::D_LET) != 0 {
-        return Cap.Value
-    }
     if m.boxed.get(decl) ?? false {
         return Cap.Box
+    }
+    if (d.flags & lang::D_LET) != 0 {
+        return Cap.Value
     }
     return Cap.Address
 }
@@ -750,12 +750,13 @@ fn (m: mut Maker)->call_value(f: Val, args: List<Val>, mark: u32) Val {
         m->come_home()
         return v
     }
+    let given: List<Val> = m->give_to(type, args)
     if f.form == Vf.Closure && m->opens(f) {
-        return m->finish_call(m->expand_closure(f, args, result), mark)
+        return m->finish_call(m->expand_closure(f, given, result), mark)
     }
     let one: Val = m->loaded(m->solid(f))
     var list = List<u32>.new()
-    for a in args {
+    for a in given {
         m->pass(mut list, a)
     }
     if (flags & lang::FUN_C) == 0 {
@@ -815,6 +816,10 @@ fn (m: mut Maker)->expand_closure(f: Val, args: []Val, result: u32) Val {
     return v.as_type(result)
 }
 
+fn (v: Val).is_fixed() bool {
+    return v.form != Vf.Memory || !v.shaky
+}
+
 // The names of a closure's parameters.
 fn (m: mut Maker)->bind_closure_params(node: u32, args: []Val) {
     var given = List<Val>.new()
@@ -832,15 +837,21 @@ fn (m: mut Maker)->bind_closure_params(node: u32, args: []Val) {
         given[i].end = 0
         if given.len() == m.w.types.arity(type) {
             let of: u32 = m.w.types.param(type, i)
-            if (m.w.types.param_flags(type, i) & lang::ARG_VARIADIC) == 0 {
+            let flags: u32 = m.w.types.param_flags(type, i)
+            if (flags & lang::ARG_VARIADIC) == 0 {
                 given[i].type = of
+            }
+            if (flags & lang::ARG_CONSUMED) != 0 {
+                given[i] = m->kept_here(given[i]).shaken()
+            } else if (flags & lang::ARG_INOUT) != 0 {
+                given[i] = m->watched_place(given[i])
             }
         }
     }
     for i in 0..<m.w.p.tree.count(params) {
         let decl: u32 = m.local_at(m.w.p.tree.item(params, i))
         if decl != 0 && i < given.len() {
-            m->bind(decl, given[i], given[i].form != Vf.Memory || !given[i].shaky)
+            m->bind(decl, given[i], given[i].is_fixed())
         }
     }
     var at: u32 = m.w.facts[usize(node)].pick

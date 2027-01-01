@@ -1,0 +1,140 @@
+- empty
+0 8
+empty gone
+end
+empty gone
+- big
+gone 200
+11 201
+eat big!
+big gone 25 big!
+gone 201
+end
+- a part of it
+took 210
+gone 210
+rest
+gone 211
+- both parts
+took 213
+gone 213
+took 212
+gone 212
+rest
+- opened
+gone 215
+has 214
+gone 214
+- ways
+took 220
+gone 220
+gone 230
+met
+took 231
+gone 231
+gone 221
+met
+neither
+gone 232
+gone 222
+met
+- leaves
+took 240
+gone 240
+still 241
+took 241
+gone 241
+after
+still 242
+two
+gone 242
+after
+still 243
+gone 243
+- stops
+turn 0 251
+took 251
+gone 251
+out
+- refills
+took 260
+gone 260
+took 261
+gone 261
+last 262
+gone 262
+- later
+271
+gone 272
+273
+gone 273
+gone 271
+- made
+280 281
+gone 280
+gone 281
+- not made
+gone 290
+threw Failed()
+- maybe
+there 300
+gone 300
+nil
+- class
+311
+true
+took out 310
+gone 310
+holder gone 311
+gone 311
+gone 312
+- class that fails
+gone 320
+gone 310
+threw Failed()
+- protocol
+660
+id 331
+ending
+gone 331
+331
+end
+- box
+340
+old 340
+open 341
+gone 341
+gone 340
+- states
+was 350
+gone 350
+two
+first 351
+gone 352
+gone 351
+idle
+- guard
+none
+some 360
+gone 360
+is there
+gone 361
+- defer
+body
+deferred 370
+gone 370
+- address
+380
+gone 382
+383
+gone 383
+gone 380
+gone 390
+took 391
+gone 391
+top 392
+awaited 400
+async took 400
+gone 400
+async end
+exit 0

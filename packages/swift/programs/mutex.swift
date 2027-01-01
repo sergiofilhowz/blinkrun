@@ -60,8 +60,10 @@ do {
 }
 print("end of the scope")
 struct Ticket: ~Copyable { let n: Int; deinit { print("ticket", n) } }
-do {
+// In a function: on Apple's nothing ends in a `do` of a main file that waits somewhere.
+func tickets() {
     let ticket = Mutex<Int?>(4)
     let taken = ticket.withLock { value -> Ticket? in defer { value = nil }; return value.map { Ticket(n: $0) } }
     if let one = taken { print(one.n, ticket.withLock { $0 } as Any) }
 }
+tickets()

@@ -153,6 +153,10 @@ pub struct Maker {
     // Fields that the `init` of a frame has set
     set: Set<u64>,
     ends: List<End>,
+    // Values that aren't copied: where they are, which were taken, and with a `break`
+    spots: List<Spot>,
+    gone: List<u32>,
+    left: List<Left>,
     top: u32,
     pads: List<u32>,
     placed: List<u32>,
@@ -298,6 +302,9 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         binds: Map<u64, Bind>.new(),
         set: Set<u64>.new(),
         ends: List<End>.new(),
+        spots: List<Spot>.new(),
+        gone: List<u32>.new(),
+        left: List<Left>.new(),
         top: 0,
         pads: List<u32>.new(),
         placed: List<u32>.new(),

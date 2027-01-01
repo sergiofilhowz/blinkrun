@@ -274,6 +274,18 @@ pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
     if native.len() > 0 {
         return m->finish_call(m->native(native, r, args, self, result), r.mark)
     }
+    let given: List<Val> = m->give_up(r.decl, own args)
+    return m->call_body(r, own given, m->give_self_up(r.decl, self), result, how)
+}
+
+fn (m: mut Maker)->call_body(
+    r: Request,
+    args: own List<Val>,
+    self: Val,
+    result: u32,
+    how: u32,
+) Val {
+    let d: lang::Decl = m.w.decl(r.decl)
     if d.kind != lang::Dk.Subscript && (d.flags & lang::D_LOCAL) != 0 && d.parent != 0 {
         if m.w.holder(r.decl) == 0 {
             var list = List<u32>.new()
@@ -392,10 +404,11 @@ fn (m: mut Maker)->call_init(r: Request, args: own List<Val>, self: Val, type: u
         let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: self.v[0] }
         return m->finish_call(m->emit_call(t, own list, result, how), r.mark)
     }
+    let given: List<Val> = m->give_up(r.decl, own args)
     if m->is_inlined(r.decl) {
-        return m->expand(r, args, Val.nothing(lang::T_VOID), result, Ik.Body)
+        return m->expand(r, given, Val.nothing(lang::T_VOID), result, Ik.Body)
     }
-    for a in args {
+    for a in given {
         m->pass(mut list, a)
     }
     var key: Key = Key.of(Ik.Body, r.decl, r.pack)
@@ -910,6 +923,17 @@ fn (m: mut Maker)->bind_params(decl: u32, args: []Val) {
         }
         var v: Val = args[i]
         v.end = 0
+        if (p.flags & lang::ARG_CONSUMED) != 0 {
+            // It may be changed here; the library's own never do that to what can be copied.
+            let sole: bool = m->layout(v.type).sole
+            if sole || !m.w.modules[usize(m.w.module_of(decl))].library {
+                m->bind(local, m->kept_here(v), false)
+                continue
+            }
+        }
+        if (p.flags & lang::ARG_INOUT) != 0 {
+            v = m->watched_place(v)
+        }
         m->bind(local, v, (p.flags & lang::ARG_INOUT) == 0)
     }
 }
@@ -938,6 +962,13 @@ fn (m: mut Maker)->bind_self(decl: u32, self: Val) {
     let d: lang::Decl = m.w.decl(decl)
     var v: Val = self
     v.end = 0
+    if m.keeps_self(decl) && v.form != Vf.Nothing && !m.is_class(v.type) {
+        m->bind(local, m->kept_here(v), false)
+        return
+    }
+    if (d.flags & lang::D_MUTATING) != 0 {
+        v = m->watched_place(v)
+    }
     let changes: bool = (
         (d.flags & lang::D_MUTATING) != 0 || d.kind == lang::Dk.Init || v.form == Vf.Memory
     )

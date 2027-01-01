@@ -1,0 +1,52 @@
+- kept in a name
+2
+took 2
+gone 2
+after
+- closures
+in
+gone 10
+10
+in
+gone 11
+11
+after
+has 12
+24
+end
+gone 12
+- given
+gone 20
+20
+kept
+kept 21
+took 22
+gone 22
+gone 23
+23
+now 124
+gone 124
+gone 25
+now 50
+gone 50
+gone 21
+- slot
+was empty
+had 30
+gone 30
+end
+slot gone false
+gone 31
+- lent
+2 1 0
+back 1
+back 2
+[1, 2]
+- file
+close 3
+4
+closed by itself 4
+true
+- once
+ran
+exit 0

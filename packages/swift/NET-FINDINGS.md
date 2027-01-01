@@ -126,13 +126,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    print(find { name, _ in name == "b" } as Any)   // Optional(2)
    ```
 
-30. The `deinit` of a structure that isn't `Copyable` is never called. What is counted in it is let go as it should be, so that `Atomic` and `Mutex` (`ios/lib/Synchronization`) hold an object each; on Apple's they are the value itself (`MemoryLayout<Atomic<UInt8>>.size` is 1 there and 8 here), which would ask for `@_rawLayout`, that is for a structure whose place doesn't move.
-
-   ```swift
-   struct One: ~Copyable { let n: Int; deinit { print("gone", n) } }
-   func go() { let a = One(n: 1); print(a.n) }
-   go()   // 1, then gone 1
-   ```
+30. ~~The `deinit` of a structure that isn't `Copyable` is never called.~~ Done on ios-net (`programs/noncopyable`, `noncopyable-more`, `noncopyable-parts`, `noncopyable-calls`): such a value is moved, never copied, and ends where the Mac ends it. What would have to copy one ends the run with `unready`. `Atomic` and `Mutex` (`ios/lib/Synchronization`) still hold an object each; on Apple's they are the value itself (`MemoryLayout<Atomic<UInt8>>.size` is 1 there and 8 here), which would ask for `@_rawLayout`.
 
 31. An associated type that is only known from what a function gives isn't a member of the type in an expression: "`S.Type` has no member `A`". With a `typealias` it is right.
 

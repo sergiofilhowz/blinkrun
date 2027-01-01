@@ -1,0 +1,634 @@
+import swiftc::code
+import swiftc::lang
+
+// Values of which there is only one: of a struct or an enum with a `deinit`, and of what holds one.
+// They are never copied. Who takes one from a variable leaves nothing there, and a flag of the
+// variable says so while the program runs: when the name ends, what is still there ends with it.
+
+// Where such a value is: a variable, or a part of one
+pub struct Spot {
+    // The variable, and what this is a part of; 0 for the variable itself
+    root: u32,
+    up: u32,
+    // How far the part is in it, or which case holds it
+    part: u32,
+    type: u32,
+    // The bit of the flag that says that it is there
+    bit: i64,
+    // Something takes it, or a part of it.
+    taken: bool,
+    touched: bool,
+    // It began without a value; what an `init` makes gets its fields one by one.
+    late: bool,
+    made: bool,
+    // What a `switch` consumes: each of its names is a variable of its own, and the last ends
+    // first.
+    apart: bool,
+    // Of a variable: its flag, how many bits of that are in use, in how many loops it is, and its
+    // end, or 0
+    flag: u32,
+    count: u32,
+    depth: u32,
+    end: u32,
+}
+
+const ALL_THERE: i64 = -1
+
+pub const NO_SPOT: Spot = Spot{
+    root: 0,
+    up: 0,
+    part: 0,
+    type: 0,
+    bit: 0,
+    taken: false,
+    touched: false,
+    late: false,
+    made: false,
+    apart: false,
+    flag: 0,
+    count: 0,
+    depth: 0,
+    end: 0,
+}
+
+// What a `break` took with it, for where it goes
+pub struct Left {
+    node: u32,
+    spot: u32,
+}
+
+// A variable that has such a value, or none yet.
+fn (m: mut Maker)->new_spot(type: u32, there: bool) u32 {
+    let at: u32 = u32(m.spots.len())
+    let flag: u32 = m.c->variable(code::AS_64)
+    var now: i64 = ALL_THERE
+    if !there {
+        now = 0
+    }
+    m.c->copy_to(flag, m.c->number(now))
+    m.spots->push(
+        Spot{
+            root: at,
+            up: 0,
+            part: 0,
+            type: type,
+            bit: 1,
+            taken: !there,
+            touched: !there,
+            late: !there,
+            made: false,
+            apart: false,
+            flag: flag,
+            count: 1,
+            depth: m.c.depth,
+            end: 0,
+        },
+    )
+    return at
+}
+
+// The part of a value that is of such a type itself, or 0.
+fn (m: mut Maker)->spot_in(whole: u32, part: u32, type: u32) u32 {
+    if whole == 0 || !m->layout(type).sole {
+        return 0
+    }
+    for i in 1..<m.spots.len() {
+        if m.spots[i].up == whole && m.spots[i].part == part {
+            return u32(i)
+        }
+    }
+    let root: u32 = m.spots[usize(whole)].root
+    let count: u32 = m.spots[usize(root)].count
+    let late: bool = m.spots[usize(root)].late
+    if count > 62 {
+        m->say("too many parts of a value that isn't copied")
+        return 0
+    }
+    m.spots[usize(root)].count += 1
+    let at: u32 = u32(m.spots.len())
+    m.spots->push(
+        Spot{
+            root: root,
+            up: whole,
+            part: part,
+            type: type,
+            bit: i64(1) << i64(count),
+            taken: late,
+            touched: late,
+            late: late,
+            made: false,
+            apart: false,
+            flag: 0,
+            count: 0,
+            depth: 0,
+            end: 0,
+        },
+    )
+    return at
+}
+
+fn (m: Maker).flag_of(spot: u32) u32 {
+    return m.spots[usize(m.spots[usize(spot)].root)].flag
+}
+
+// Whether `one` is `spot` or a part of it
+fn (m: Maker).is_within(one: u32, spot: u32) bool {
+    var at: u32 = one
+    for at != 0 {
+        if at == spot {
+            return true
+        }
+        at = m.spots[usize(at)].up
+    }
+    return false
+}
+
+// Nothing is there from now on.
+fn (m: mut Maker)->leave_spot(spot: u32) {
+    let one: Spot = m.spots[usize(spot)]
+    let flag: u32 = m.flag_of(spot)
+    if one.up == 0 {
+        m.c->copy_to(flag, m.c->number(0))
+    } else {
+        let others: u32 = m.c->number(ALL_THERE - one.bit)
+        m.c->copy_to(flag, m.c->operate(code::Op.And, code::AS_64, flag, others, 0))
+    }
+    m.spots[usize(spot)].taken = true
+    var at: u32 = spot
+    for at != 0 {
+        m.spots[usize(at)].touched = true
+        at = m.spots[usize(at)].up
+    }
+    m.gone->push(spot)
+}
+
+// There is a value again.
+fn (m: mut Maker)->fill_spot(spot: u32) {
+    if spot == 0 {
+        return
+    }
+    let one: Spot = m.spots[usize(spot)]
+    let flag: u32 = m.flag_of(spot)
+    if one.up == 0 {
+        m.c->copy_to(flag, m.c->number(ALL_THERE))
+    } else if one.touched {
+        var bits: i64 = 0
+        for i in 1..<m.spots.len() {
+            if m.is_within(u32(i), spot) {
+                bits |= m.spots[i].bit
+            }
+        }
+        m.c->copy_to(flag, m.c->operate(code::Op.Or, code::AS_64, flag, m.c->number(bits), 0))
+    }
+    for i in 0..<m.gone.len() {
+        if m.is_within(m.gone[i], spot) {
+            m.gone[i] = 0
+        }
+    }
+}
+
+// Goes to `yes` if all of these bits are there.
+fn (m: mut Maker)->if_there(flag: u32, bits: i64, yes: u32, no: u32) {
+    m->nest()
+    let has: u32 = m.c->operate(code::Op.And, code::AS_64, flag, m.c->number(bits), 0)
+    if (bits & (bits - 1)) == 0 {
+        m.c->branch_number(code::NOT_EQUAL, has, 0, yes, no)
+    } else {
+        m.c->branch_number(code::EQUAL, has, bits, yes, no)
+    }
+}
+
+// Ends what is still there of a value.
+fn (m: mut Maker)->end_spot(v: Val, safe: bool) {
+    let one: Spot = m.spots[usize(v.whose)]
+    var bits: i64 = one.bit
+    // In a loop, what comes later in it may have taken the value before.
+    var ask: bool = one.taken || m.c.depth > m.spots[usize(one.root)].depth
+    var at: u32 = one.up
+    for at != 0 {
+        bits |= m.spots[usize(at)].bit
+        ask = ask || m.spots[usize(at)].taken
+        at = m.spots[usize(at)].up
+    }
+    m->end_if(v, bits, ask, safe)
+}
+
+fn (m: mut Maker)->end_if(v: Val, bits: i64, ask: bool, safe: bool) {
+    if !ask {
+        m->end_parts(v, safe)
+        return
+    }
+    let yes: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m->if_there(m.flag_of(v.whose), bits, yes, done)
+    m.c->put(yes)
+    m->end_parts(v, safe)
+    m.c->jump(done)
+    m.c->put(done)
+}
+
+// Ends a value of which parts may have been taken.
+fn (m: mut Maker)->end_parts(v: Val, safe: bool) {
+    let spot: u32 = v.whose
+    let l: Layout = m->layout(v.type)
+    let apart: bool = m.spots[usize(spot)].apart && m.kind_of(v.type) == lang::Kd.Tuple
+    var parts = List<u32>.new()
+    for i in 1..<m.spots.len() {
+        if m.spots[i].up == spot && m.spots[i].touched {
+            parts->push(u32(i))
+        }
+    }
+    var whole: Val = v
+    whole.whose = 0
+    if parts.len() == 0 && !apart {
+        m->let_go(whole, safe)
+        return
+    }
+    if l.kind == Lk.Enum {
+        let done: u32 = m.c->label()
+        for one in parts {
+            let yes: u32 = m.c->label()
+            let no: u32 = m.c->label()
+            let i: usize = usize(m.spots[usize(one)].part)
+            m->when_case(whole, i, yes, no)
+            m.c->put(yes)
+            var held: Val = m->held(whole, l, i)
+            held.whose = one
+            m->end_if(held, m.spots[usize(one)].bit, m.spots[usize(one)].taken, false)
+            m.c->jump(done)
+            m.c->put(no)
+        }
+        m->let_go(whole, safe)
+        m.c->jump(done)
+        m.c->put(done)
+        return
+    }
+    for k in 0..<usize(l.fields) {
+        var i: usize = k
+        if apart {
+            i = usize(l.fields) - 1 - k
+        }
+        let f: FieldAt = m.field_at(l, i)
+        var field: Val = m->part(whole, f)
+        for one in parts {
+            if m.spots[usize(one)].part == f.at && m.spots[usize(one)].type == f.type {
+                field.whose = one
+            }
+        }
+        if field.whose == 0 {
+            m->let_go(field, safe)
+        } else {
+            let one: Spot = m.spots[usize(field.whose)]
+            m->end_if(field, one.bit, one.taken, safe)
+        }
+    }
+}
+
+// Ends what a value has, once its own `deinit` has run.
+fn (m: mut Maker)->end_fields(v: Val) {
+    if m.c.ended() {
+        return
+    }
+    let l: Layout = m->layout(v.type)
+    if l.kind == Lk.Enum {
+        var whole: Val = v
+        whole.whose = 0
+        m->walk_enum(whole, l, Walk.Drop, false)
+        return
+    }
+    for i in 0..<usize(l.fields) {
+        let field: Val = m->part_number(v, i)
+        if field.whose != 0 {
+            m->end_spot(field, false)
+        } else {
+            m->let_go(field, false)
+        }
+    }
+}
+
+// Takes such a value from where it is: it is ours then, and nothing is there.
+fn (m: mut Maker)->move_out(v: Val) Val {
+    let l: Layout = m->layout(v.type)
+    var one: Val = v
+    one.end = 0
+    one.whose = 0
+    one.shaky = false
+    if v.end != 0 {
+        m->cancel(v.end)
+        return one
+    }
+    if v.whose == 0 {
+        m->unready("a copy of a value that isn't `Copyable`")
+        return one
+    }
+    if l.words {
+        one = m->loaded(one)
+    } else {
+        one = m->room(v.type)
+        m->store_bits(v, one.base, 0)
+    }
+    m->leave_spot(v.whose)
+    return one
+}
+
+// Puts a value in a place that may have one.
+pub fn (m: mut Maker)->replace_in(v: Val, place: Val, safe: bool) {
+    if !m->layout(place.type).sole {
+        m->replace(v, place.base, place.at, safe)
+        return
+    }
+    let new: Val = m->move_out(v)
+    if place.whose != 0 && m.spots[usize(place.whose)].made {
+        m->end_made(place)
+    } else if place.whose != 0 {
+        m->end_spot(place, safe)
+    } else {
+        m->let_go(Val.memory(place.type, place.base, place.at), safe)
+    }
+    m->store_bits(new, place.base, place.at)
+    m->fill_spot(place.whose)
+}
+
+// ---- what is being made ----
+
+// The `deinit` of a struct or an enum, or 0
+fn (m: mut Maker)->own_end(type: u32) u32 {
+    if m.kind_of(type) != lang::Kd.Nominal || m.is_class(type) {
+        return 0
+    }
+    return m.w->member_named(m.decl_of(type), lang::W_DEINIT)
+}
+
+// For the `self` of an `init`: none of its fields is there yet. 0 if all of them can be copied.
+fn (m: mut Maker)->to_be_made(type: u32) u32 {
+    var l: Layout = m->layout(type)
+    if m.is_class(type) {
+        l = m->class_fields(type)
+    }
+    if !l.sole {
+        return 0
+    }
+    let at: u32 = m->new_spot(type, false)
+    if l.kind == Lk.Struct {
+        m.c->copy_to(m.spots[usize(at)].flag, m.c->number(1))
+        m.spots[usize(at)].taken = false
+        m.spots[usize(at)].made = true
+    }
+    return at
+}
+
+// A field of what the `init` that is now makes
+fn (m: mut Maker)->made_field(self: Val, decl: u32, type: u32) Val {
+    var out: Val = m->field_of(self, decl, type)
+    if m.is_class(type) && out.form == Vf.Memory {
+        out.whose = m->spot_in(m.frames[m.at].spot, u32(out.at), out.type)
+    }
+    return out
+}
+
+// An `init` ends before all is made: the fields that are there end, and no `deinit` of the whole
+// runs. Of an object only those that can't be copied, as it sees to the others.
+fn (m: mut Maker)->end_made(v: Val) {
+    let object: bool = m.is_class(v.type)
+    var l: Layout = m->layout(v.type)
+    if object {
+        l = m->class_fields(v.type)
+    } else if l.kind != Lk.Struct {
+        m->end_spot(v, true)
+        return
+    }
+    for i in 0..<usize(l.fields) {
+        let f: FieldAt = m.field_at(l, i)
+        let sole: bool = m->layout(f.type).sole
+        if object && !sole {
+            continue
+        }
+        var field: Val = Val.nothing(f.type)
+        if object {
+            field = Val.memory(f.type, v.v[0], i64(f.at))
+            field.whose = m->spot_in(v.whose, f.at, f.type)
+        } else {
+            field = m->part(v, f)
+        }
+        if sole {
+            m->end_if(field, m.spots[usize(field.whose)].bit, true, false)
+        } else {
+            m->let_go(field, true)
+        }
+    }
+}
+
+// Whether a `let` of a body is of such a type: a closure that stays shares it then.
+fn (m: mut Maker)->is_sole_name(decl: u32) bool {
+    let flags: u32 = m.w.decl(decl).flags & (lang::D_LET | lang::D_ARGUMENT)
+    if flags != lang::D_LET {
+        return false
+    }
+    // Looked at once for all that a generic function is made for
+    let type: u32 = m.w->type_of(decl)
+    if m.kind_of(type) != lang::Kd.Nominal || m.w.types.at(type).has != 0 {
+        return false
+    }
+    return m->layout(type).sole
+}
+
+// The place of a value that whoever called has: all of it is there, and will be at the end.
+fn (m: mut Maker)->watched_place(v: Val) Val {
+    if v.form != Vf.Memory || v.whose != 0 || !m->layout(v.type).sole {
+        return v
+    }
+    var out: Val = v
+    out.whose = m->new_spot(v.type, true)
+    return out
+}
+
+// ---- who gives a value up ----
+
+// Whether a function keeps what it is given for its `self`
+fn (m: Maker).keeps_self(decl: u32) bool {
+    let d: lang::Decl = m.w.decl(decl)
+    return (
+        d.kind == lang::Dk.Function
+        && d.mods != 0
+        && (m.w.node(d.mods).a & lang::MOD_CONSUMING) != 0
+        && !is_static(d)
+    )
+}
+
+// What is given to a function that keeps it is its own then.
+fn (m: mut Maker)->give_up(decl: u32, args: own List<Val>) List<Val> {
+    let d: lang::Decl = m.w.decl(decl)
+    var out: List<Val> = own args
+    for i in 0..<out.len() {
+        if i >= usize(d.count) {
+            break
+        }
+        let flags: u32 = m.w.params[usize(d.info) + i].flags
+        if (flags & lang::ARG_CONSUMED) != 0 && m->layout(out[i].type).sole {
+            out[i] = m->move_out(out[i])
+        }
+    }
+    return out
+}
+
+// The same for a function that is a value
+fn (m: mut Maker)->give_to(type: u32, args: List<Val>) List<Val> {
+    var out: List<Val> = args.clone()
+    for i in 0..<m.w.types.arity(type) {
+        let flags: u32 = m.w.types.param_flags(type, i)
+        if i < out.len() && (flags & lang::ARG_CONSUMED) != 0 && m->layout(out[i].type).sole {
+            out[i] = m->move_out(out[i])
+        }
+    }
+    return out
+}
+
+fn (m: mut Maker)->give_self_up(decl: u32, self: Val) Val {
+    if m.keeps_self(decl) && m->layout(self.type).sole {
+        return m->move_out(self)
+    }
+    return self
+}
+
+// A variable with what a function was given to keep.
+fn (m: mut Maker)->kept_here(v: Val) Val {
+    let l: Layout = m->layout(v.type)
+    if l.size == 0 {
+        return v
+    }
+    let place: Val = m->room(v.type)
+    if l.sole {
+        m->store_bits(v, place.base, 0)
+    } else {
+        m->put(v, place.base, 0)
+    }
+    var out: Val = m->owed(place)
+    out.end = 0
+    return out
+}
+
+// `discard self`: what it has ends, without its `deinit`.
+fn (m: mut Maker)->discard(node: u32) Val {
+    let none: Val = Val.nothing(lang::T_VOID)
+    let v: Val = m->expr(node)
+    if v.whose == 0 {
+        return none
+    }
+    let l: Layout = m->layout(v.type)
+    m->leave_spot(v.whose)
+    for i in 0..<usize(l.fields) {
+        if l.kind == Lk.Struct && l.size > 0 {
+            var field: Val = m->part_number(v, i)
+            field.whose = 0
+            m->let_go(field, false)
+        }
+    }
+    return none
+}
+
+// ---- where ways meet ----
+
+// What one of several ways took that come together again: from where it began, `gone` has it. Who
+// doesn't get there says nothing.
+fn (m: mut Maker)->took(all: mut List<u32>, before: usize) {
+    if !m.c.ended() {
+        for i in before..<m.gone.len() {
+            if m.gone[i] != 0 && !all.contains(m.gone[i]) {
+                all->push(m.gone[i])
+            }
+        }
+    }
+    m.gone->keep_first(before)
+}
+
+// The end of the text of a loop: what was taken in it is there again in the next turn, or was taken
+// by who leaves.
+fn (m: mut Maker)->loop_ends() {
+    let last: ?Loop = m.loops->pop()
+    if last != null {
+        m.gone->keep_first(last.gone)
+    }
+}
+
+// What one way took is gone for all of them: the others end it here.
+fn (m: mut Maker)->meet(all: []u32, node: u32) {
+    var list = List<u32>.new()
+    list->append(all)
+    if m.left.len() > 0 {
+        var others = List<Left>.new()
+        for one in m.left {
+            if one.node != node {
+                others->push(one)
+            } else if !list.contains(one.spot) {
+                list->push(one.spot)
+            }
+        }
+        m.left = own others
+    }
+    if m.c.ended() {
+        return
+    }
+    // What came last ends first.
+    list->sort()
+    list->reverse()
+    for spot in list {
+        let root: u32 = m.spots[usize(spot)].root
+        let end: u32 = m.spots[usize(root)].end
+        if end == 0 || !m.has_tag(end) {
+            continue
+        }
+        let whole: Val = m.ends[usize(end)].val
+        let v: Val = m->seen_from(whole, spot)
+        if v.form == Vf.Nothing {
+            continue
+        }
+        m->end_spot(v, false)
+        m->leave_spot(spot)
+    }
+}
+
+// A part of a variable, by its spot; nothing where it is in a case, which may not be the one.
+fn (m: mut Maker)->seen_from(whole: Val, spot: u32) Val {
+    let one: Spot = m.spots[usize(spot)]
+    if one.up == 0 {
+        return whole
+    }
+    let of: Val = m->seen_from(whole, one.up)
+    if of.form == Vf.Nothing {
+        return of
+    }
+    let l: Layout = m->layout(of.type)
+    for i in 0..<usize(l.fields) {
+        if l.kind == Lk.Struct {
+            let f: FieldAt = m.field_at(l, i)
+            if f.at == one.part && f.type == one.type {
+                return m->part(of, f)
+            }
+        }
+    }
+    return Val.nothing(one.type)
+}
+
+// What was taken since a loop or a `switch` began goes where `break` goes.
+fn (m: mut Maker)->break_with(node: u32, before: usize) {
+    for i in before..<m.gone.len() {
+        if m.gone[i] != 0 {
+            m.left->push(Left{ node: node, spot: m.gone[i] })
+        }
+    }
+}
+
+// Tells what is asked by a `switch` or an `if case` that it is theirs, if it is.
+fn (m: mut Maker)->set_apart(v: Val) {
+    if v.end != 0 && v.whose != 0 {
+        m.spots[usize(v.whose)].apart = true
+    }
+}
+
+// A pattern names what a case of it holds.
+fn (m: mut Maker)->name_parts(of: Val, held: Val) {
+    if held.whose != 0 && m.spots[usize(of.whose)].apart {
+        m.spots[usize(held.whose)].apart = true
+        m.spots[usize(held.whose)].touched = true
+    }
+}
