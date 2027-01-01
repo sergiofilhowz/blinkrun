@@ -116,3 +116,18 @@ pub fn stopped() bool {
 pub fn own_id() i32 {
     return c::ios_own_id()
 }
+
+// Holds a file until this program ends, so that two of them don't write the same folder. False when
+// another one has it; with `waits`, not before that one is done.
+#c(never_blocks)
+pub fn keep_file(path: String, waits: bool) bool {
+    let text: ?ptr::CString = ptr::CString.from(path.clone())
+    if text == null {
+        return true
+    }
+    var how: i32 = 0
+    if waits {
+        how = 1
+    }
+    return c::ios_hold(text, how) != 0
+}

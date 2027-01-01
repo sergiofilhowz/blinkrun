@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <sys/file.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -110,6 +111,20 @@ static inline int32_t ios_ended(int32_t pid, int64_t *ms, int64_t *memory) {
 }
 
 static inline void ios_exit(int32_t code) { _exit(code); }
+
+// Holds a file for as long as this program runs: 1, or 0 when another program has it. With `wait`,
+// once that one lets it go. -1 where files can't be held.
+static inline int32_t ios_hold(const char *path, int32_t wait) {
+  int file = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+  if (file < 0) return -1;
+  int out;
+  do out = flock(file, LOCK_EX | (wait ? 0 : LOCK_NB));
+  while (out < 0 && errno == EINTR);
+  if (out == 0) return 1;
+  int busy = errno == EWOULDBLOCK;
+  close(file);
+  return busy ? 0 : -1;
+}
 
 static inline int32_t ios_own_id(void) { return getpid(); }
 
