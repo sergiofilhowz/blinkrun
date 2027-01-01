@@ -93,6 +93,22 @@ func _giveMain() {
     _setMainAt(to)
     _wake(to)
 }
+/// Runs something of the main thread's that may be left half way, by `_leaveBody`: what was being done then never goes on, nor
+/// does it let anything go.
+public func _runBody(_ body: @escaping () -> Void) {
+    let was = (_Bodies.now, _Main.serving)
+    _Bodies.now = _spawn({ body(); _giveMain() }, room: 8 << 20)
+    _Main.lend(_Bodies.now, parked: false)
+    (_Bodies.now, _Main.serving) = was
+}
+/// Leaves the body that this is called in, whatever calls it; comes back when it is called from anywhere else.
+public func _leaveBody() {
+    if _Bodies.now != _currentStack() { return }
+    _giveMain()
+    while true { _park() }
+}
+enum _Bodies { static var now = 0 }
+
 // ---- the other actors ----
 
 // The address of the actor that this stack is in, or 0. It is kept for as long.

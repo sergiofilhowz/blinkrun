@@ -51,7 +51,7 @@ import XCTest
         return [window, Keyboard.window].lazy.compactMap { $0.flatMap(look) }.first { _ in true }
     }
     private func tap(_ label: String) throws {
-        let r = try XCTUnwrap(room(label), label), f = Finger(CGPoint(x: r.midX, y: r.midY), in: ["Close", "Clear text", "Find a row"].contains(label) ? window : Keyboard.window!)
+        let r = try XCTUnwrap(room(label), label), f = Finger(CGPoint(x: r.midX, y: r.midY), in: ["close", "Clear text", "Find a row"].contains(label) ? window : Keyboard.window!)
         f.down(); f.up()
         window.layoutIfNeeded()
     }
@@ -68,13 +68,13 @@ import XCTest
         let said = show(), low = try XCTUnwrap(room("Find a row")), first = try XCTUnwrap(room("Row 0"))
         XCTAssertEqual(low.midY, 822, accuracy: 1)
         XCTAssertNotNil(room("Rows"))
-        XCTAssertNil(room("Close"))
+        XCTAssertNil(room("close"))
         try tap("Find a row")
         XCTAssertTrue(said.isOn)
         XCTAssertEqual(try XCTUnwrap(room("Find a row")).midY, 514, accuracy: 1)
         XCTAssertNil(room("Rows"), "nothing but the field and the list")
         XCTAssertLessThan(try XCTUnwrap(room("Row 0")).midY, first.midY)
-        try tap("Close")
+        try tap("close")
         XCTAssertFalse(said.isOn)
         XCTAssertEqual(room("Find a row"), low)
         XCTAssertEqual(room("Row 0"), first)
@@ -89,7 +89,7 @@ import XCTest
         try tap("Search")
         XCTAssertEqual(said.log, ["search Row 2"], "not as a field of the screen's")
         XCTAssertTrue(said.isOn, "one still searches, without keys")
-        XCTAssertNotNil(room("Close"))
+        XCTAssertNotNil(room("close"))
         try tap("Clear text")
         XCTAssertEqual(said.words, "")
         XCTAssertTrue(said.isOn)
@@ -117,7 +117,7 @@ import XCTest
         try tap("Find a row")
         XCTAssertTrue(said.isOn)
         XCTAssertEqual(try XCTUnwrap(room("Find a row")).midY, 84, accuracy: 1)
-        try tap("Close")
+        try tap("close")
         try await pull(500, -40)
         XCTAssertNil(room("Find a row"), "and goes in again")
     }

@@ -613,7 +613,7 @@ fn (m: mut Maker)->call_c(name: String, r: Request, args: []Val, result: u32) Va
     return m->emit_call(t, own list, result, 0)
 }
 
-fn (m: mut Maker)->ask_runtime(name: String, x: []Val, result: u32) Val {
+pub fn (m: mut Maker)->ask_runtime(name: String, x: []Val, result: u32) Val {
     let l: Layout = m->layout(result)
     var list = List<u32>.new()
     var out: Val = Val.nothing(result)

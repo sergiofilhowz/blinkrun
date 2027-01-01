@@ -79,6 +79,27 @@ import XCTest
         XCTAssertFalse(front(0) { LinearGradient(colors: [.clear, .clear], startPoint: .top, endPoint: .bottom) })
         XCTAssertTrue(front(0) { Rectangle().fill(.blue.opacity(0.01)) })
     }
+    func testColoursAndLinesLaidOnAViewTakeAFinger() {
+        let small = Text("o").frame(width: 80, height: 60)
+        XCTAssertFalse(front(30) { small }, "nothing is there")
+        XCTAssertTrue(front(30) { small.background(.blue) })
+        XCTAssertTrue(front(30) { small.background(.regularMaterial) })
+        XCTAssertFalse(front(30) { small.background(.clear) })
+        XCTAssertTrue(front(30) { small.overlay(.blue.opacity(0.1)) })
+        XCTAssertFalse(front(38, 28) { small.background(.blue, in: .capsule) }, "outside of the shape")
+        XCTAssertTrue(front(38) { small.border(.blue, width: 6) })
+        XCTAssertFalse(front(30) { small.border(.blue, width: 6) }, "inside of the line")
+        XCTAssertTrue(front(30) { Canvas { _, _ in }.frame(width: 80, height: 60) }, "a canvas is there wherever it has drawn or not")
+    }
+    func testAFingerGoesThroughATurnInSpaceAndThroughAVisualEffect() {
+        let wide = Rectangle().fill(.blue).frame(width: 80, height: 40)
+        XCTAssertFalse(front(17) { wide.rotation3DEffect(.degrees(60), axis: (x: 0, y: 1, z: 0)) }, "the far half is seen smaller")
+        XCTAssertTrue(front(-30) { wide.rotation3DEffect(.degrees(60), axis: (x: 0, y: 1, z: 0)) }, "the near one larger")
+        XCTAssertTrue(front(12) { wide.rotation3DEffect(.degrees(60), axis: (x: 0, y: 1, z: 0)) })
+        XCTAssertTrue(front(60) { wide.visualEffect { v, _ in v.scaleEffect(2) } })
+        XCTAssertTrue(front(60) { wide.visualEffect { v, _ in v.offset(x: 30) } })
+        XCTAssertFalse(front(-30) { wide.visualEffect { v, _ in v.offset(x: 30) } })
+    }
     func testAGestureInSomethingLargerCountsInItsOwnPoints() {
         var at = CGPoint.zero
         show(Color.blue.frame(width: 100, height: 100).onTapGesture(coordinateSpace: .local) { at = $0 }.scaleEffect(2).frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea())

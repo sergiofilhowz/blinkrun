@@ -29,3 +29,39 @@ struct SearchesScreen: View {
         }
     }
 }
+
+/// A box at the top with a field and what it finds, over the app, with the keyboard up.
+struct FinderScreen: View {
+    /// How many rows are found.
+    let count: Int
+    @State private var words = ""
+    @FocusState private var on: Bool
+    var body: some View {
+        ZStack {
+            Color.gray.ignoresSafeArea()
+            VStack(spacing: 0) {
+                TextField("Find", text: $words).focused($on).padding(.horizontal, 14).frame(height: 52)
+                Rectangle().fill(.red).frame(height: 1)
+                ScrollViewReader { _ in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array((0..<count).enumerated()), id: \.element) { i, n in
+                                if i == 0 { Text("FIRST").font(.caption).padding(.horizontal, 12).padding(.vertical, 6) }
+                                Text("Row \(n)").padding(.horizontal, 12).frame(height: 40).id(n)
+                            }
+                        }
+                        .padding(6)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: 420)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .background(.white, in: .rect(cornerRadius: 14))
+            .padding(.horizontal, 16)
+            .padding(.top, 36)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .onAppear { on = true }
+        }
+    }
+}

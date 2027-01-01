@@ -898,6 +898,9 @@ fn (m: mut Maker)->expand(r: Request, args: []Val, self: Val, result: u32, kind:
     m->check(r.decl)
     let at: usize = m.at
     let node: u32 = m.node
+    if !m.w.modules[usize(m.w.module_of(m.frames[at].decl))].library {
+        m.c->place_of_call(node)
+    }
     m.active->push(r.decl)
     let frame: usize = m->push_frame(r.decl, m.w->generics_of(r.decl), r.pack, r.self_type)
     m.frames[frame].inst = m.frames[at].inst

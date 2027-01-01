@@ -133,6 +133,8 @@ struct Ground {
 
 /// A box around one other.
 class Around: Box {
+    /// A finger's point as what is inside has it: where it would be if nothing were made larger, turned or moved here. Nothing: none is.
+    func inner(_ p: CGPoint) -> CGPoint? { p }
     let own: Box
     init(_ own: Box, _ node: Node) { self.own = own; super.init(node) }
     override var inside: [Box] { [own] }
@@ -366,7 +368,7 @@ final class Cells: Arranged {
             i += lanes.count
         }
         var size = CGSize.zero
-        size[axis] = max(0, pen - gap); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
+        size[axis] = max(0, pen - gap).rounded(.up); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
         // It is as wide as it may be, and its columns are in there as it says.
         if let whole = p[across], whole.isFinite, whole > size[across] {
             var all = size
@@ -459,9 +461,14 @@ final class Flexible: Around {
     }
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: offer(p.width, x), height: offer(p.height, y)) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(inner(p)); return CGSize(width: result(s.width, p.width, x), height: result(s.height, p.height, y)) }
-    /// What is inside is offered the room there turned out to be.
-    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { let q = inner(p), d = aligned(own.dimensions(q), size(p), alignment); return own.line(id, q).map { $0 + (isAcross(id) ? d.x : d.y) } }
-    override func place(_ g: Ground) { let q = inner(proposal), d = aligned(own.dimensions(q), frame.size, alignment); own.put(CGPoint(x: frame.minX + d.x, y: frame.minY + d.y), q, g, by: self) }
+    /// What is inside is offered the room there turned out to be. Where nobody offered any, and no limit is met, that stays so.
+    private func settled(_ p: ProposedViewSize) -> ProposedViewSize {
+        let s = own.size(inner(p))
+        func last(_ child: CGFloat, _ p: CGFloat?, _ w: Way) -> CGFloat? { let r = result(child, p, w); return p == nil && w.ideal == nil && r == child ? nil : r }
+        return ProposedViewSize(width: last(s.width, p.width, x), height: last(s.height, p.height, y))
+    }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { let q = settled(p), d = aligned(own.dimensions(q), size(p), alignment); return own.line(id, q).map { $0 + (isAcross(id) ? d.x : d.y) } }
+    override func place(_ g: Ground) { let q = settled(proposal), d = aligned(own.dimensions(q), frame.size, alignment); own.put(CGPoint(x: frame.minX + d.x, y: frame.minY + d.y), q, g, by: self) }
 }
 final class Padded: Around {
     let by: EdgeInsets
@@ -480,6 +487,8 @@ final class Layered: Around {
     let other: [Box], front: Bool, alignment: Alignment, wide: Edge.Set
     init(_ other: [Box], front: Bool, _ a: Alignment, wide: Edge.Set = [], _ own: Box, _ n: Node) { (self.other, self.front, alignment, self.wide) = (other, front, a, wide); super.init(own, n) }
     override var inside: [Box] { front ? [own] + other : other + [own] }
+    /// What lies over or under something in a stack is in that stack, too: a line in it stands or lies like the stack's own.
+    override var along: Axis? { get { super.along } set { super.along = newValue; for one in other { one.along = newValue } } }
     override func place(_ g: Ground) {
         if front { super.place(g) }
         let room = wide.isEmpty ? frame : bled(frame, g, wide)

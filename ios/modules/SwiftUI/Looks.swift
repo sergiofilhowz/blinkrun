@@ -131,10 +131,11 @@ struct Chevron: View {
             else { m.move(to: CGPoint(x: at.x + 1, y: at.y + 1)); m.addLine(to: CGPoint(x: at.x + 6, y: at.y + 6)); m.addLine(to: CGPoint(x: at.x + 1, y: at.y + 11)) }
             pen.list.stroke(.path(m), .color(Looks.ink(black ? .label : .tertiaryLabel, e.traits)), ListLine(2, cap: .round, join: .round))
         }
+        .kept("sign", black ? open ? "expanded" : "collapsed" : "chevron.forward")
     }
 }
 /// The two arrows beside what a menu has chosen.
-struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .medium)).frame(width: 12.333, height: 14.667) } }
+struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .medium)).frame(width: 12.333, height: 14.667).accessibilityHidden(true) } }
 
 // MARK: Pickers
 
@@ -228,4 +229,4 @@ extension LabeledContent where Label == Text, Content == Text {
     public nonisolated init<S: StringProtocol>(_ k: LocalizedStringKey, value: S) { self.init(content: { Text(value) }) { Text(k) } }
     @_disfavoredOverload public nonisolated init<A: StringProtocol, B: StringProtocol>(_ s: A, value: B) { self.init(content: { Text(value) }) { Text(s) } }
 }
-extension LabeledContent: Made { func made(_ n: Node) -> some View { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) } } }
+extension LabeledContent: Made { func made(_ n: Node) -> some View { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") } }

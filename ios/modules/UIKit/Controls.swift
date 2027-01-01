@@ -36,7 +36,7 @@ import CoreGraphics
     open func titleColor(for s: State) -> UIColor? { colors[s] ?? colors[.normal] }
     open var currentTitle: String? { title(for: state) }
     open var currentImage: UIImage? { image(for: state) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (currentTitle ?? attributedTitle(for: state)?.string, nil, isEnabled ? .button : [.button, .notEnabled]) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (currentTitle ?? attributedTitle(for: state)?.string ?? currentImage.flatMap { $0.accessibilityLabel ?? $0.symbolName.map(SymbolWords.low) }, nil, isEnabled ? .button : [.button, .notEnabled]) }
 
     open override var isEnabled: Bool { didSet { changed() } }
     open override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { changed() } } }
@@ -148,6 +148,7 @@ import CoreGraphics
     open var style = Style.medium { didSet { invalidateIntrinsicContentSize() } }
     open var hidesWhenStopped = true, color: UIColor! = .secondaryLabel
     public private(set) var isAnimating = false
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? "In progress" : "Progress halted", isAnimating ? "1" : "0", []) }
     public init(style: Style) { self.style = style; super.init(frame: .zero) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open override var intrinsicContentSize: CGSize { style == .large ? CGSize(width: 37, height: 37) : CGSize(width: 20, height: 20) }

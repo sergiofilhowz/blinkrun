@@ -2513,8 +2513,13 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.Element => {
-                if best.rank > 6 {
-                    best = Step{ kind: Sk.Element, at: u32(i), rank: 6 }
+                // Once it is known not to be the same, all that may say what it is comes first.
+                var rank: u32 = 6
+                if c.d != 0 {
+                    rank = 465
+                }
+                if best.rank > rank {
+                    best = Step{ kind: Sk.Element, at: u32(i), rank: rank }
                 }
             }
             Ck.Bridge => {
@@ -3076,6 +3081,13 @@ fn (w: mut Program)->search() bool {
         Sk.Element => {
             // The same, or else something that goes there
             let c: Con = w.s.cons[usize(step.at)]
+            var again: Con = c
+            if c.d != 0 {
+                w->close(step.at)
+                again.now = true
+                w->add(again)
+                return w->search()
+            }
             let m: Mark = w.mark()
             w->close(step.at)
             if w->relate(w->clear(c.a), c.b, Ck.Equal, c.node) && w->search() {
@@ -3084,8 +3096,7 @@ fn (w: mut Program)->search() bool {
             }
             w->undo(m)
             w->close(step.at)
-            var again: Con = c
-            again.now = true
+            again.d = 1
             w->add(again)
             return w->search()
         }

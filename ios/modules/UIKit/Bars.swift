@@ -44,7 +44,21 @@ final class BarButton: UIControl {
         }, for: .primaryActionTriggered)
     }
     required init?(coder: NSCoder) { unready() }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (words ?? item.image?.accessibilityLabel ?? symbol, nil, isEnabled ? .button : [.button, .notEnabled]) : nil }
+    /// The system's own are called by what they do.
+    private var name: String? {
+        if let own = item.accessibilityLabel ?? words ?? item.image?.accessibilityLabel { return own }
+        switch item.kind {
+        case nil: return symbol.map(SymbolWords.low)
+        case .trash?: return "Delete"
+        case .done?: return "Done"
+        case .cancel?: return "Cancel"
+        case .stop?: return "Stop"
+        default: return symbol.map(SymbolWords.of)
+        }
+    }
+    var isBack = false
+    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : item.accessibilityIdentifier) : nil }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (name, nil, isEnabled ? .button : [.button, .notEnabled]) : nil }
     override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay(); superview?.setNeedsDisplay() } } }
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { lift.at = one.location(in: superview) }; super.touchesBegan(t, with: event) }
     /// What the system shows for its own.
@@ -86,7 +100,7 @@ final class BarButton: UIControl {
     override func layoutSubviews() { super.layoutSubviews(); if let v = item.customView { let s = own; v.frame = CGRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2, width: s.width, height: s.height) } }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard item.customView == nil else { return }
-        let ink = !isEnabled ? Looks.ink(.tertiaryLabel, traitCollection) : isLoud ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection), s = self.own, faint: CGFloat = !isHighlighted || isLoud ? 1 : traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2
+        let ink = !isEnabled ? Looks.offItemInk(loud: isLoud, dark: traitCollection.userInterfaceStyle == .dark) : isLoud ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection), s = self.own, faint: CGFloat = !isHighlighted || isLoud ? 1 : traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2
         let r = CGRect(x: ((bounds.width - s.width) / 2 * scale).rounded() / scale, y: ((bounds.height - s.height) / 2 * scale).rounded() / scale, width: s.width, height: s.height)
         list.save()
         list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
@@ -129,7 +143,7 @@ final class BarButton: UIControl {
     }
     func paint(_ v: UIView, into list: DisplayList) {
         let dark = v.traitCollection.userInterfaceStyle == .dark
-        lift.paint(frame, dark: dark, tinted: isLoud, bar: true, held: false, into: list) { Looks.glass(into: list, Looks.capsule(frame), tint: isLoud && cells[0].isEnabled ? Looks.ink(cells[0].item.tintColor ?? v.tintColor, v.traitCollection) : nil, dark: dark) }
+        lift.paint(frame, dark: dark, tinted: isLoud, bar: true, held: false, into: list) { Looks.glass(into: list, Looks.capsule(frame), tint: isLoud && cells[0].isEnabled ? Looks.ink(cells[0].item.tintColor ?? v.tintColor, v.traitCollection) : nil, off: isLoud && !cells[0].isEnabled, dark: dark) }
     }
 }
 
@@ -161,13 +175,22 @@ final class BarButton: UIControl {
         lead = BarPiece.of(i.leftBarButtonItems ?? [], deep: true)
         if (items?.count ?? 0) > 1, !i.hidesBackButton, lead.isEmpty || i.leftItemsSupplementBackButton {
             let own = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: nil, action: nil), b = BarButton(own, deep: true) { [weak self] in self?.goBack() }
-            b.accessibilityLabel = backItem?.backBarButtonItem?.title ?? "Back"
+            b.accessibilityLabel = backItem?.backBarButtonItem?.title ?? backItem?.backButtonTitle ?? backItem?.title ?? stack.flatMap { s in s.viewControllers.count > 1 ? s.viewControllers[s.viewControllers.count - 2].title : nil } ?? "Back"
+            b.isBack = true
             lead.insert(BarPiece(cells: [b]), at: 0)
         }
         // The first is the one nearest to the edge.
         trail = BarPiece.of((i.rightBarButtonItems ?? []).reversed(), deep: true)
         for p in lead + trail { p.cells.forEach(addSubview) }
         if let v = i.titleView { addSubview(v) }
+    }
+    override open var part: AskedPart? {
+        var all: [NSObject] = (lead + trail).flatMap(\.cells)
+        if let v = topItem?.titleView { all.append(v) } else if let title, !title.isEmpty {
+            let big = isLarge && gone < Self.tall - 10, s = big ? NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: 34, weight: .bold)]).size() : words()?.1.size ?? .zero
+            all.append(AskedPiece(self, .staticText, title, big ? CGRect(x: 16, y: Self.high + 3.67 - gone, width: s.width, height: s.height) : CGRect(origin: at ?? .zero, size: s)))
+        }
+        return AskedPart(.navigationBar, all, byPlace: true, frame: convert(CGRect(x: 0, y: 0, width: bounds.width, height: full - min(max(0, gone), isLarge ? Self.tall : 0)), to: nil), symbol: title ?? "")
     }
     private func goBack() { if let stack { stack.popViewController(animated: true) } else { popItem(animated: true) } }
     open override func layoutSubviews() {
@@ -250,6 +273,8 @@ final class BarButton: UIControl {
         var x = gaps > 0 ? side : bounds.midX - (taken + 12 * CGFloat(max(0, pieces.count - 1))) / 2
         for i in pieces.indices { if let w = pieces[i]?.width(false) { pieces[i]!.lay(x, 0, deep: false); x += w + (gaps > 0 ? 0 : 12) } else { x += one } }
     }
+    override open var part: AskedPart? { AskedPart(.toolbar, subviews, frame: window?.bounds, symbol: "Toolbar") }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? ("Toolbar", nil, []) : nil }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { for case let p? in pieces where p.cells.first?.item.customView == nil { p.paint(self, into: list) } }
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
@@ -302,6 +327,8 @@ extension UINavigationControllerDelegate {
         private weak var shown: UIViewController?
         init(_ c: UINavigationController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.navigationBar); addSubview(c.toolbar) }
         required init?(coder: NSCoder) { unready() }
+        /// The bar at the bottom is there even if nobody sees it.
+        override var part: AskedPart? { AskedPart(.other, (own.isNavigationBarHidden ? [] : [own.navigationBar]) + [room, own.isToolbarHidden ? AskedPiece(self, .toolbar, "Toolbar", name: "Toolbar") : own.toolbar]) }
         /// How it looked until now; and while one screen makes room for the other.
         var kept: PageTurn?
         private var turn: PageTurn?
@@ -361,7 +388,7 @@ extension UINavigationControllerDelegate {
             bar.isHidden = own.isNavigationBarHidden
             low.isHidden = own.isToolbarHidden
             low.items = own.isToolbarHidden ? nil : own.topViewController?.toolbarItems
-            bar.frame = CGRect(x: 0, y: safe.top, width: bounds.width, height: bar.full)
+            bar.frame = CGRect(x: 0, y: safe.top + roomOverBar, width: bounds.width, height: bar.full)
             low.frame = CGRect(x: 0, y: bounds.height - 76, width: bounds.width, height: 48)
             room.frame = bounds
             room.safe = UIEdgeInsets(top: bar.isHidden ? safe.top : bar.frame.maxY, left: safe.left, bottom: low.isHidden ? safe.bottom : 86, right: safe.right)

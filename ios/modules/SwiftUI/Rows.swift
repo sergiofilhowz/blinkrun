@@ -61,7 +61,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         var out: [Box] = [], before: RowBox?
         rows = []
         for (n, part) in parts.enumerated() {
-            for h in part.header { out.append(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self)) }
+            for h in part.header { out.append(HeadBox(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, self)) }
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, self)
                 rows.append(row)
@@ -71,7 +71,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? 17.5 : 0
                 out.append(over + under + kind.side > 0 ? Padded(EdgeInsets(top: over, leading: kind.side, bottom: under, trailing: kind.side), row, self) : row)
             }
-            for f in part.footer { out.append(Padded(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self)) }
+            for f in part.footer { out.append(HeadBox(Padded(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: kind.side, self)) }
         }
         lay(out.isEmpty)
         return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, self)
@@ -128,9 +128,14 @@ final class RowBox: Around {
         func look(_ b: Box) -> CGFloat? { if b is TextBox || b is HostedBox { return b.frame.minX }; for one in b.inside { if let x = look(one) { return x } }; return nil }
         return look(own) ?? frame.minX + insets.leading
     }
+    /// The buttons that it is: those with no style of their own, also where they can't be seen. They all hear a finger on any part of it.
+    var buttons: [PressBox] {
+        func look(_ b: Box) -> [PressBox] { if let p = b as? PressBox { return p.isRow && p.env.isEnabled && p.pressed?.isOff == false ? [p] : [] }; return b.inside.flatMap(look) }
+        return look(own)
+    }
     /// The finger is on it.
     private var isDown: Bool {
-        func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.isRow && p.pressed?.isDown == true }; return b.inside.contains(where: look) }
+        func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.showsRow && p.pressed?.isDown == true }; return b.inside.contains(where: look) }
         return look(own)
     }
     /// Where the sign is that takes it away.
@@ -177,7 +182,8 @@ final class RowBox: Around {
         let ink = Ink.color(Looks.ink(.separator, e.traits))
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), ink) } }
         if lined, kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
-        let open = next.map { n in self.list?.sides.side(of: n) != nil } ?? false
+        // The line goes with what is next to it too.
+        let open = next.map { n in n.isDown || self.list?.sides.side(of: n) != nil } ?? false
         if lined, !isDown, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
             if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16), r.maxY - 1) }
             else if kind == .whole { line(foot ? text : r.minX, r.maxX, r.maxY - 1) }

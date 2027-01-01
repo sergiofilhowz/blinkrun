@@ -247,7 +247,9 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
             var e = env
             e[told: "barScheme"] = heads[over.count].scheme.map { [$0] }
             e.dress(forBar: .leading)
-            back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.left") }.accessibilityLabel("Back"), e, self)
+            // It is called by the screen that it leads to.
+            let to = Notes(under: over.count > 1 ? over[over.count - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? "Back"
+            back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.left") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
         }
         if was !== top { reshaped() }
     }
@@ -315,8 +317,8 @@ extension EnvironmentValues {
 extension Plate {
     /// Black on the bar's glass, and white on the tint of the one that confirms.
     static func inBar(_ e: EnvironmentValues, _ role: ButtonRole?, words: Bool, down: Bool) -> Plate {
-        let loud = e.told("inBar") == ToolbarItemPlacement.Own.confirm || role == .confirm
-        return Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : !words && loud ? AnyShapeStyle(Color.white) : EnvironmentValues.system(.label)), dim: down && !loud ? e.colorScheme == .dark ? 0.4 : 0.2 : 1)
+        let loud = role == .confirm || !words && e.told("inBar") == ToolbarItemPlacement.Own.confirm
+        return Plate(ink: !e.isEnabled ? AnyShapeStyle(Color(cgColor: Looks.offInk(loud: loud, dark: e.colorScheme == .dark))) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : loud ? AnyShapeStyle(Color.white) : EnvironmentValues.system(.label)), dim: down && !loud ? e.colorScheme == .dark ? 0.4 : 0.2 : 1)
     }
 }
 
@@ -372,8 +374,7 @@ final class ScreenBox: Box, Drawn {
                 if one.parts { open = false; continue }
                 for b in one.boxes {
                     if b.isSpacer { open = false; continue }
-                    // The one that confirms, when it is a picture, has the tint for its ground.
-                    let loud = (one.at == .confirm || (Self.button(b) as? PressBox)?.pressed?.role == .confirm) && !Self.says(b)
+                    let loud = Self.isLoud(b, one.at)
                     if open, !loud, let last = out.last { last.cells.append(b) } else { let p = Piece([b]); p.prominent = loud; out.append(p) }
                     open = !loud
                 }
@@ -391,12 +392,18 @@ final class ScreenBox: Box, Drawn {
             for (k, one) in notes.items.enumerated().filter({ $0.element.at == .bottom }).map({ ($0.offset, items[$0.offset]) }) {
                 if notes.items[k].isSeek { if let seek { low.append(seek.field) }; continue }
                 if one.parts { low.append(nil); continue }
-                for b in one.boxes { if b.isSpacer { low.append(nil) } else if case let last?? = low.last { last.cells.append(b) } else { low.append(Piece([b])) } }
+                for b in one.boxes {
+                    let loud = Self.isLoud(b, one.at)
+                    if b.isSpacer { low.append(nil) } else if !loud, case let last?? = low.last, !last.prominent { last.cells.append(b) } else { let p = Piece([b]); p.prominent = loud; low.append(p) }
+                }
             }
             let all = at(.status).flatMap(\.boxes)
             if !all.isEmpty { low.append(nil); let p = Piece(all); p.glass = false; low.append(p); low.append(nil) }
         }
     }
+    /// The one that confirms has the tint for its ground: by its role, or by its place if it is a picture.
+    private static func isLoud(_ b: Box, _ at: ToolbarItemPlacement.Own) -> Bool { (button(b) as? PressBox)?.pressed?.role == .confirm || at == .confirm && !says(b) }
+    private static func isOn(_ b: Box) -> Bool { button(b)?.env.isEnabled != false }
     private static func button(_ b: Box) -> Box? { b is PressBox ? b : b.inside.lazy.compactMap(button).first }
     /// Whether there are words in it.
     private static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
@@ -404,6 +411,20 @@ final class ScreenBox: Box, Drawn {
     private var lone: [Piece] = []
     private var pieces: [Piece] { lead + trail + low.compactMap { $0 } + lone }
     override var inside: [Box] { own + [big, title].compactMap { $0 } + middle + pieces.flatMap(\.cells) }
+    /// For a test: what is on the screen, the bar at the top with what it has, and what is in the one at the bottom.
+    var asked: (content: [NSObject], bar: (name: String, frame: CGRect, inside: [NSObject])?, low: [NSObject]) {
+        // A button is as large as its room on the glass.
+        func said(_ p: [Piece]) -> [NSObject] {
+            p.flatMap { p in zip(p.cells, p.rooms.count == p.cells.count ? p.rooms.map { $0 } : p.cells.map { _ in .null }).flatMap { c, r in
+                let all = c.spoken()
+                if all.count == 1, !r.isNull, let v = all[0] as? Voiced, v.more?.kind == .button { v.more!.frame = canvas.flatMap { b in b.view.window.map { b.view.convert(r.insetBy(dx: 0, dy: (r.height - 36) / 2), to: $0) } } }
+                return all
+            } }
+        }
+        let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { ($0.rooms.first?.minY ?? 0) > frame.midY }, over = extra.filter { ($0.rooms.first?.minY ?? 0) <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty, isBig = big != nil && gone < Self.tall - 10
+        let r = CGRect(x: frame.minX, y: frame.minY + over_, width: frame.width, height: Self.high + (isBig ? Self.tall : 0))
+        return (own.flatMap { $0.spoken() }, has ? (big?.words ?? title?.words ?? "", r, said(lead) + ((isBig ? big : title)?.spoken() ?? []) + middle.flatMap { $0.spoken() } + said(trail + over)) : nil, said(low + under))
+    }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
     private var over_: CGFloat { env.told("barTop") ?? canvas?.view.roomOverBar ?? 0 }
@@ -507,7 +528,7 @@ final class ScreenBox: Box, Drawn {
         (drawn(scale) { page($0) }, pieces.map { p in (p.frame, drawn(scale) { buttons([p], $0) }) })
     }
     func look(_ pen: Pen) {
-        guard let t = (node as? any Turns)?.turn, t.swing.isMoving, let whole = canvas?.view.bounds else { page(pen); return buttons(pieces, pen) }
+        guard let t = (node as? any Turns)?.turn, t.swing.isMoving, let whole = canvas?.view.bounds else { page(pen); return pen.live { [weak self] in if let self { buttons(pieces, $0) } } }
         let now = pieces.map { p in (at: p.frame, list: drawn(pen.scale) { buttons([p], $0) }) }
         t.look(into: pen.list, CGRect(x: frame.minX, y: whole.minY, width: frame.width, height: whole.height), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, buttons: now) { page(pen) }
     }
@@ -523,6 +544,10 @@ final class ScreenBox: Box, Drawn {
     private func drawn(_ scale: CGFloat, _ f: (Pen) -> Void) -> DisplayList { let l = DisplayList(); f(Pen(list: l, scale: scale)); return l }
     private func page(_ pen: Pen) {
         for one in own { one.write(pen) }
+        pen.live { [weak self] in self?.head($0) }
+    }
+    /// What lies over the page, and depends on how far that is scrolled.
+    private func head(_ pen: Pen) {
         (node as? any Turns)?.rest?.look(into: pen.list)
         let e = env, dark = e.colorScheme == .dark, gone = pen.snap(gone), list = pen.list, bar = frame.minY + over_ + Self.high, edge = bar + (seek?.at == .under ? Self.high : 0)
         if shows {
@@ -575,7 +600,7 @@ final class ScreenBox: Box, Drawn {
             let first = p.cells[0], at = first.frame, to = first.spot
             let r = pen.snap(p.isField ? at : p.frame.offsetBy(dx: at.midX - to.midX, dy: at.midY - to.midY)), all = p.isField ? [] : p.cells.compactMap { (Self.button($0) as? PressBox)?.pressed }
             func own() {
-                if !(p.cells.count == 1 && all.first?.isAway == true) { Looks.glass(into: list, Looks.capsule(r), tint: p.prominent ? e.tintInk : nil, dark: dark) }
+                if !(p.cells.count == 1 && all.first?.isAway == true) { Looks.glass(into: list, Looks.capsule(r), tint: p.prominent ? e.tintInk : nil, off: p.prominent && !Self.isOn(p.cells[0]), dark: dark) }
                 for c in p.cells { c.write(pen) }
             }
             // The one that the finger is on, or was until now.

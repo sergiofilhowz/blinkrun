@@ -23,6 +23,11 @@ public func _opener(_ type: Any.Type, _ module: String, _ name: String) -> ((Any
     return _open(&found, type, module, name) ? found : nil
 }
 
+/// The line that called, of the program's own files: `App/Tests.swift:12:9`, or "".
+@_native("rt.where") public func _callerLine() -> String
+/// The line of the last `throw`, by the nearest function there that is the program's own. Only a program with tests in it keeps it, until it is asked for.
+@_native("rt.thrown_at") public func _thrownLine() -> String
+
 @_native("rt.export_name") func _exportName(_ type: Any.Type, _ i: Int) -> String
 @_native("rt.exported") func _exported(_ type: Any.Type, _ i: Int) -> Any
 /// What a class has of its own of what its protocols under `JSExport` ask for: what it is with its name in Objective-C, and what calls it

@@ -40,7 +40,8 @@ open class NotificationCenter: NSObject, @unchecked Sendable {
         fileprivate let any: Bool, owned: Bool
         fileprivate var gone = false
         fileprivate init(_ name: NSNotification.Name?, _ object: Any?, _ owner: AnyObject?, _ order: Int, _ told: @escaping (Notification) -> Void) {
-            let real = object.map { Swift.type(of: $0) is AnyClass } ?? false
+            // Numbers are the same object there where they are as much.
+            let real = object.map { Swift.type(of: $0) is AnyClass && !($0 is NSNumber) } ?? false
             (self.name, self.object, value, self.owner, self.order, self.told, any, owned) = (name, real ? object.map { $0 as AnyObject } : nil, real ? nil : object, owner, order, told, object == nil, owner != nil)
         }
     }

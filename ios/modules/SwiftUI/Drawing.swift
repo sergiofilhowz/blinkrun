@@ -4,7 +4,8 @@
 
 /// What is written to, and what of it can be seen.
 @MainActor struct Pen {
-    let list: DisplayList, scale: CGFloat
+    var list: DisplayList
+    let scale: CGFloat
     /// The part of the view that isn't cut off: rows outside of it aren't written.
     var seen: CGRect?
     /// What the view that is being written says and hasn't come to yet.
@@ -228,12 +229,15 @@ extension Box {
             for one in b.own.left { one.write(pen) }
             for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; one.write(pen) }
         case let b as Filling_: b.all.first?.write(pen)
-        case let b as HostedBox: b.lent(pen) { b.view.layer.write(into: $0.list, scale: $0.scale) }
+        case let b as HostedBox: b.lent(pen) { $0.live { [weak b] in b?.view.layer.write(into: $0.list, scale: $0.scale) } }
         case let b as ScrollNode.ScrollBox:
             // Its ground goes on under the edges of the screen, on its way too.
-            if b.going != nil, !b.spot.contains(b.view.frame), let c = b.view.backgroundColor { pen.one { $0.list.fill(.rect(b.view.frame), .color(c.resolvedColor(with: env.traits).cgColor)) } }
-            b.lent(pen) { b.view.layer.write(into: $0.list, scale: $0.scale) }
-            b.fades(pen)
+            pen.one { $0.live { [weak b] in
+                guard let b, b.going?.flow.isMoving == true, !b.spot.contains(b.view.frame), let c = b.view.backgroundColor else { return }
+                $0.list.fill(.rect(b.view.frame), .color(c.resolvedColor(with: b.env.traits).cgColor))
+            } }
+            b.lent(pen) { $0.live { [weak b] in b?.view.layer.write(into: $0.list, scale: $0.scale) } }
+            pen.live { [weak b] in b?.fades($0) }
         case let b as TextBox: pen.one { b.paint($0) }
         case let b as PictureBox: pen.one { b.paint($0) }
         case let b as InkBox: pen.one { b.paint($0) }
@@ -271,20 +275,30 @@ extension Box {
 extension Around {
     /// What is inside, seen through a turn in space.
     final func turn3(_ own3: CATransform3D, _ pen: Pen) {
-        var t = own3
-        if turned {
-            var mirror = CATransform3DMakeScale(-1, 1, 1)
-            mirror.m41 = frame.minX + frame.maxX
-            t = mirror.then(own3).then(mirror)
-        }
+        let t = mirrored(own3)
         if t.isFlat { pen.list.save(); pen.list.transform(t.flat) } else { pen.list.turned(own.reach, t.onPlane) }
         own.write(pen)
         pen.list.restore()
     }
+    /// Where the leading end is the right one all of a turn is seen in a mirror.
+    final func mirrored(_ t: CATransform3D) -> CATransform3D {
+        guard turned else { return t }
+        var mirror = CATransform3DMakeScale(-1, 1, 1)
+        mirror.m41 = frame.minX + frame.maxX
+        return mirror.then(t).then(mirror)
+    }
+}
+extension CGPoint {
+    /// Where it was before it was turned. Nothing: the plane is seen from its edge, or nothing is left of it.
+    func before(_ t: CATransform3D) -> CGPoint? {
+        // x and y of the plane, out of the two lines that say where they are seen.
+        let (a, b, c, d) = (t.m11 - x * t.m14, t.m21 - x * t.m24, t.m12 - y * t.m14, t.m22 - y * t.m24), (e, f) = (x * t.m44 - t.m41, y * t.m44 - t.m42), k = a * d - b * c
+        return abs(k) < 1e-9 ? nil : CGPoint(x: (e * d - b * f) / k, y: (a * f - e * c) / k)
+    }
 }
 extension Marked {
     /// All that a background covers that goes on under the edges, as far as it is on its way.
-    private var reachWide: CGRect {
+    var reachWide: CGRect {
         guard let wide else { return frame }
         let (now, end) = (frame, spot)
         return CGRect(x: now.minX + wide.minX - end.minX, y: now.minY + wide.minY - end.minY, width: now.width + wide.width - end.width, height: now.height + wide.height - end.height)
@@ -330,17 +344,42 @@ extension Marked {
         case "hueRotation": change(.hue((v[0] as! Angle).radians))
         case "blendMode": pen.layer(blend: (v[0] as! BlendMode).core) { own.write($0) }
         case "compositingGroup", "drawingGroup": pen.layer { own.write($0) }
-        case "projectionEffect":
-            let m = v[0] as! ProjectionTransform, own = CATransform3DMakeTranslation(-frame.minX, -frame.minY, 0).then(m.solid).then(CATransform3DMakeTranslation(frame.minX, frame.minY, 0))
-            turn3(own, pen)
-        case "rotation3DEffect":
-            let axis = v[1] as! (x: CGFloat, y: CGFloat, z: CGFloat), at = frame.at(v[2] as! UnitPoint), z = number(3)
-            guard axis.x != 0 || axis.y != 0 || axis.z != 0 else { return own.write(pen) }
-            var far = CATransform3DIdentity
-            far.m34 = -number(4) / max(1, max(frame.width, frame.height))
-            turn3(CATransform3DMakeTranslation(-at.x, -at.y, -z).then(CATransform3DMakeRotation((v[0] as! Angle).radians, axis.x, axis.y, axis.z)).then(far).then(CATransform3DMakeTranslation(at.x, at.y, z)), pen)
+        case "projectionEffect", "rotation3DEffect":
+            if let t = solid { turn3(t, pen) } else { own.write(pen) }
         default: if let effect { seen(effect, pen) } else { own.write(pen) }
         }
+    }
+    func beforeTurning(_ p: CGPoint) -> CGPoint? {
+        guard let t = turning.map(CATransform3DMakeAffineTransform) ?? solid.map(mirrored) ?? effect.flatMap(seenTurning).map(CATransform3DMakeAffineTransform) else { return p }
+        return p.before(t)
+    }
+    private func seenTurning(_ e: any VisualEffect) -> CGAffineTransform? {
+        guard let c = e as? any Affecting else { return nil }
+        let v = c.affects.values, own = seenTurning(c.inner)
+        func number(_ i: Int) -> CGFloat { v[i] as? CGFloat ?? CGFloat(v[i] as! Double) }
+        let t: CGAffineTransform
+        switch c.affects.name {
+        case "offset": let s = v[0] as! CGSize; t = around(CGAffineTransform(translationX: s.width, y: s.height), .zero)
+        case "scaleEffect": let two = v.count == 3, x = number(0); t = around(CGAffineTransform(scaleX: x, y: two ? number(1) : x), frame.at(v[two ? 2 : 1] as! UnitPoint))
+        case "rotationEffect": t = around(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
+        default: return own
+        }
+        return own.map { $0.concatenating(t) } ?? t
+    }
+    /// How it is turned in space, if it says so.
+    private var solid: CATransform3D? {
+        guard name == "projectionEffect" || name == "rotation3DEffect" else { return nil }
+        let v = node?.ways == nil ? values : node!.now(values), t: CATransform3D
+        if name == "projectionEffect" { t = CATransform3DMakeTranslation(-frame.minX, -frame.minY, 0).then((v[0] as! ProjectionTransform).solid).then(CATransform3DMakeTranslation(frame.minX, frame.minY, 0)) }
+        else {
+            func number(_ i: Int) -> CGFloat { v[i] as? CGFloat ?? CGFloat(v[i] as! Double) }
+            let axis = v[1] as! (x: CGFloat, y: CGFloat, z: CGFloat), at = frame.at(v[2] as! UnitPoint), z = number(3)
+            guard axis.x != 0 || axis.y != 0 || axis.z != 0 else { return nil }
+            var far = CATransform3DIdentity
+            far.m34 = -number(4) / max(1, max(frame.width, frame.height))
+            t = CATransform3DMakeTranslation(-at.x, -at.y, -z).then(CATransform3DMakeRotation((v[0] as! Angle).radians, axis.x, axis.y, axis.z)).then(far).then(CATransform3DMakeTranslation(at.x, at.y, z))
+        }
+        return t
     }
     /// How it is made larger, turned or moved on the plane, if it says so: for what is drawn, and for a finger on it.
     var turning: CGAffineTransform? {

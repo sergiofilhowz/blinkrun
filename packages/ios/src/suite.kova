@@ -18,6 +18,9 @@ pub struct Order {
     // "BasketTests", "BasketTests/testOne"; none is all.
     pub wanted: List<String>,
     pub pattern: String,
+    // Which kind: those that run in the app, those that open it and drive it from outside
+    pub inner: bool,
+    pub outer: bool,
     pub output: String,
     pub workers: usize,
     // Of a test
@@ -62,6 +65,8 @@ struct Running {
     wrong: List<String>,
     opened: bool,
     late: bool,
+    // That it has open
+    apps: List<Driven>,
 }
 
 struct Round {
@@ -82,13 +87,16 @@ struct Round {
 }
 
 // The tests that were asked for, by their place among all.
-fn (o: Order).chosen(cases: []lang::TestCase) List<usize>!Failure {
+fn (o: Order).chosen(cases: []lang::TestCase, inside: usize) List<usize>!Failure {
     let pattern: regex::Regex!regex::SyntaxError = regex::Regex.compile(o.pattern)
     if pattern.error != null {
         return Failure{ message: "--grep ${o.pattern}: ${pattern.error}" }
     }
     var out = List<usize>.new()
     for i, one in cases {
+        if o.inner != o.outer && o.outer != (i >= inside) {
+            continue
+        }
         if o.pattern != "" && !pattern.found_in(one.name) && !pattern.found_in(one.group) {
             continue
         }
@@ -109,12 +117,24 @@ fn (o: Order).chosen(cases: []lang::TestCase) List<usize>!Failure {
 }
 
 // Which tests go together: those of a class as long as they are few and short, the longest first.
-fn jobs_of(cases: []lang::TestCase, chosen: []usize, past: Map<String, f64>) List<Job> {
+// Those that open the app themselves, from `inside` on, stay with their class: one may go on with
+// what the one before it left in the app's home.
+fn jobs_of(
+    cases: []lang::TestCase,
+    inside: usize,
+    chosen: []usize,
+    past: Map<String, f64>,
+) List<Job> {
     var out = List<Job>.new()
     var job = Job{ tests: List<usize>.new(), seconds: 0 }
     for i in chosen {
-        let long: f64 = past.get(cases[i].name) ?? 0.01
-        if job.tests.len() > 0 && (job.tests.len() == EACH || job.seconds + long > LONG) {
+        var long: f64 = past.get(cases[i].name) ?? 0.01
+        var ends: bool = job.tests.len() == EACH || job.seconds + long > LONG
+        if i >= inside {
+            long = past.get(cases[i].name) ?? 5
+            ends = job.tests.len() > 0 && cases[job.tests[0]].group != cases[i].group
+        }
+        if job.tests.len() > 0 && ends {
             out->push(own job)
             job = Job{ tests: List<usize>.new(), seconds: 0 }
         }
@@ -149,7 +169,8 @@ const SIMULATOR: [13]String = [
     "XPC_FLAGS=0x0",
 ]
 
-// What an app finds around it: a home of its own, and what whoever runs it says.
+// What a test finds around it, and the app that it is in: a home of its own, and what whoever runs
+// it says.
 fn (o: Order).surroundings(
     b: App,
     home: String,
@@ -157,14 +178,26 @@ fn (o: Order).surroundings(
     tell: i32,
     io: std::Io,
 ) List<String> {
+    var out: List<String> = o.app_surroundings(b, home, round, io)
+    out->push("BLINKRUN_TELL=${tell}")
+    // There, and empty
+    out->push("XCTestConfigurationFilePath=")
+    for e in env::all(io).entries() {
+        // As xcodebuild does it
+        if e.key.starts_with("TEST_RUNNER_") {
+            out->push("${e.key.trim_prefix("TEST_RUNNER_")}=${e.value}")
+        }
+    }
+    return out
+}
+
+// What any app finds around it
+fn (o: Order).app_surroundings(b: App, home: String, round: Round, io: std::Io) List<String> {
     var out = List<String>.from([
         "HOME=${home}",
         "CFFIXED_USER_HOME=${home}",
         "TMPDIR=${home}/tmp",
         "BLINKRUN_BUNDLE=${b.folder}",
-        "BLINKRUN_TELL=${tell}",
-        // There, and empty
-        "XCTestConfigurationFilePath=",
         "SIMULATOR_BOOT_TIME=${round.booted}",
         "SIMULATOR_HOST_HOME=${env::get("HOME", io) ?? "/"}",
         "SIMULATOR_SHARED_RESOURCES_DIRECTORY=${round.homes}",
@@ -175,10 +208,7 @@ fn (o: Order).surroundings(
         out->push(one.clone())
     }
     for e in env::all(io).entries() {
-        // As xcodebuild does it
-        if e.key.starts_with("TEST_RUNNER_") {
-            out->push("${e.key.trim_prefix("TEST_RUNNER_")}=${e.value}")
-        } else if e.key.starts_with("BLINKRUN_IOS_") || e.key == "BLINKRUN_NETWORK" {
+        if e.key.starts_with("BLINKRUN_IOS_") || e.key == "BLINKRUN_NETWORK" {
             out->push("${e.key}=${e.value}")
         }
     }
@@ -198,8 +228,10 @@ fn (o: Order).start(
 ) !Failure {
     round.homes_made += 1
     let home: String = "${round.homes}/${round.homes_made}"
-    for folder in ["Documents", "Library/Caches", "Library/Preferences", "tmp"] {
-        try make_folder("${home}/${folder}", io)
+    try make_home(home, io)
+    let drives: bool = tests[0] >= b.inside
+    if drives {
+        try make_home("${home}/app", io)
     }
     var profile = ""
     if o.profiles {
@@ -224,6 +256,7 @@ fn (o: Order).start(
                     wrong: List<String>.new(),
                     opened: false,
                     late: false,
+                    apps: List<Driven>.new(),
                 },
             )
         }
@@ -235,6 +268,9 @@ fn (o: Order).start(
                 r.arguments->push(b.cases[i].name.clone())
             }
             r.environment = o.surroundings(b, home, round, begun.tell, io)
+            if drives {
+                r.environment->push("BLINKRUN_STAGE=asks")
+            }
             r.profile = own profile
             var screen = Screen.new()
             let code: u8!std::IoError = r->run_in(mut screen, io)
@@ -338,8 +374,9 @@ fn (round: Round).line_of(group: String) String {
     return "  ${mark}  ${round.groups} ${group} (${text}, ${duration_text(took)})\n"
 }
 
-// What a worker tells.
-fn (round: mut Round)->hear(at: usize, cases: []lang::TestCase, io: std::Io) !Failure {
+// What a worker tells, and what it asks for.
+fn (o: Order).hear(b: App, r: mut run::Runner, round: mut Round, at: usize, io: std::Io) !Failure {
+    let cases: []lang::TestCase = b.cases
     for line in lines_of(mut round.running[at].told) {
         let parts: ?std::Cut = line.cut(" ")
         if parts == null {
@@ -348,6 +385,7 @@ fn (round: mut Round)->hear(at: usize, cases: []lang::TestCase, io: std::Io) !Fa
         let words: String = unescaped(parts.after)
         match parts.before {
             "open" => round.running[at].opened = true
+            "launch" => try o.launch(words, b, mut r, mut round, at, io)
             "began" => {
                 for k in 0..<round.running[at].left.len() {
                     if cases[round.running[at].left[k]].name == words {
@@ -406,12 +444,10 @@ fn end_text(code: i32) String {
 // What a worker that has ended leaves: an answer for the test that was on, and the rest for
 // another.
 fn (round: mut Round)->bury(at: usize, cases: []lang::TestCase, io: std::Io) !Failure {
+    round->close_apps(at)
     var gone: Running = round.running->remove_at(at)
     let end: workers::End = gone.worker.end()
-    round.cpu += end.cpu
-    if end.memory > round.memory {
-        round.memory = end.memory
-    }
+    round->count(end)
     try remove_folder(gone.home, io)
     var said: String = tail_of(gone.printed)
     if !gone.opened && !gone.late {
@@ -467,8 +503,8 @@ fn (o: Order).read_plan(io: std::Io) project::Plan!Failure {
 pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     let from: std::Instant = time::monotonic(io)
     let plan: project::Plan = try o.read_plan(io)
-    if plan.tests.len() == 0 {
-        return Failure{ message: "${o.project} has no unit tests for an iPhone" }
+    if plan.tests.len() + plan.driving.len() == 0 {
+        return Failure{ message: "${o.project} has no tests for an iPhone" }
     }
     for one in plan.left {
         try say("  ${one}\n", io)
@@ -480,7 +516,7 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     }
     let built: Built = try build_tests(plan, o.output, io)
     let b: App = built.app.clone()
-    let chosen: List<usize> = try o.chosen(b.cases)
+    let chosen: List<usize> = try o.chosen(b.cases, b.inside)
     if chosen.len() == 0 {
         return Failure{ message: "No tests found" }
     }
@@ -499,7 +535,7 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         open->put(b.cases[i].group.clone(), (open.get(b.cases[i].group) ?? 0) + 1)
     }
     var round = Round{
-        jobs: jobs_of(b.cases, chosen, past),
+        jobs: jobs_of(b.cases, b.inside, chosen, past),
         running: List<Running>.new(),
         results: List<TestResult>.new(),
         open: own open,
@@ -523,9 +559,10 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     workers::listen()
     let began: std::Instant = time::monotonic(io)
     let done: !Failure = o.go(b, mut r, mut round, most, io)
-    for one in round.running {
-        one.worker.kill()
-        one.worker.end()
+    for i in 0..<round.running.len() {
+        round->close_apps(i)
+        round.running[i].worker.kill()
+        round.running[i].worker.end()
     }
     try remove_folder(round.homes, io)
     if done.error != null {
@@ -560,6 +597,9 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     return 0
 }
 
+// By how much more time a test has that drives an app
+const FROM_OUTSIDE: i64 = 10
+
 fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: std::Io) !Failure {
     for round.jobs.len() > 0 || round.running.len() > 0 {
         for round.jobs.len() > 0 && round.running.len() < most && round.shut == "" {
@@ -572,6 +612,9 @@ fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: 
         var all = List<workers::Worker>.new()
         for one in round.running {
             all->push(one.worker)
+            for app in one.apps {
+                all->push(app.worker)
+            }
         }
         workers::wait(all, 200)
         let now: std::Instant = time::monotonic(io)
@@ -580,13 +623,19 @@ fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: 
             let w: workers::Worker = round.running[i].worker
             // What it printed belongs to the test that was on when it told of it: told first.
             let over: bool = w.read_events(mut round.running[i].told)
-            try round->hear(i, b.cases, io)
+            try o.hear(b, mut r, mut round, i, io)
+            try round->tend(i, io)
             w.read_output(mut round.running[i].printed)
             if over {
                 try round->bury(i, b.cases, io)
                 continue
             }
-            if now - round.running[i].since > o.limit {
+            var limit: std::Duration = o.limit
+            let on: usize = round.running[i].on ?? 0
+            if on >= b.inside {
+                limit = limit * FROM_OUTSIDE
+            }
+            if now - round.running[i].since > limit {
                 round.running[i].late = true
                 w.kill()
             }

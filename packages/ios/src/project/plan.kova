@@ -11,6 +11,8 @@ pub struct Plan {
     // What the app is called, which `TEST_HOST` and a bundle's folder go by
     pub product: String,
     pub tests: List<String>,
+    // Modules with tests that open the app and drive it from outside
+    pub driving: List<String>,
     pub modules: List<Module>,
     // What the app's Info.plist says
     pub info: Map<String, plist::Value>,
@@ -26,6 +28,7 @@ fn Plan.new() Plan {
         app: "",
         product: "",
         tests: List<String>.new(),
+        driving: List<String>.new(),
         modules: List<Module>.new(),
         info: Map<String, plist::Value>.new(),
         left: List<String>.new(),

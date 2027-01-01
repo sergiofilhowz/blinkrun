@@ -1,0 +1,52 @@
+label == "New chat" → [0]
+label == "New chat" → [0]
+label ==[c] "new chat" → [0]
+label BEGINSWITH "New" → [0]
+label BEGINSWITH[c] "new" → [0, 1]
+label ENDSWITH[cd] "CAFE" → [1]
+label CONTAINS "chat" OR label CONTAINS[c] "chat" → [0, 1]
+label CONTAINS "" → []
+label IN {"New chat", "x"} → [0]
+label IN {"New chat", ""} → [0, 2]
+"New" IN label → [0]
+label LIKE "New*" → [0]
+label LIKE[c] "new ?hat" → [0]
+label MATCHES "New.*" → [0]
+label MATCHES "New" → []
+label MATCHES[c] ".*chat(: .*)?" → [0, 1]
+width > 2 AND on == 1 → [0]
+width >= 3 AND width < 12.5 → [0]
+width BETWEEN {1, 12.5} → [0, 1]
+(NOT width == 0) AND (on == 0 OR label != "") → [0, 1]
+NOT on == 1 → [1, 2]
+on == 0 → [1, 2]
+width == 3 → [0]
+at.x == 2 → [1]
+at.name == "one" OR at == nil → [0, 2]
+at.missing == nil → [0, 1, 2]
+tags.@count > 1 → [0]
+ANY tags == "c" → [2]
+NOT ANY tags == "c" → [0, 1]
+ALL tags BEGINSWITH "a" → [1]
+tags CONTAINS "b" → [0]
+tags.@count > 0 AND tags[0] == "c" → [2]
+width + 1 == 4 → [0]
+(width + 1) * 2 > 9 → [1]
+width == -1 OR width == 3 → [0]
+a == 1 OR (width == 3 AND on == 1) → [0]
+a == 1 AND (width == 3 OR on == 1) → []
+TRUEPREDICATE → [0, 1, 2]
+FALSEPREDICATE → []
+width > 1 AND label != "" → [0, 1]
+(NOT width > 1) OR (width > 1 AND label != "") → [0, 1, 2]
+TRUEPREDICATE → [0, 1, 2]
+width != 3 → [1, 2]
+1
+2 2
+label == "a\"b" true
+true 7
+(
+    3,
+    4
+)
+exit 0

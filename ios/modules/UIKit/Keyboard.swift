@@ -393,6 +393,35 @@ final class KeysView: UIView {
         }
         look()
     }
+    /// The keys are a keyboard for a test, and what is beside them is not.
+    override var part: AskedPart? {
+        guard Asked.isOn else { return nil }
+        layoutIfNeeded()
+        func piece(_ k: Key, _ kind: Kind, _ label: String, _ name: String? = nil, selected: Bool = false) -> AskedPiece { AskedPiece(self, kind, label, name: name, k.r, selected: selected) }
+        var keys: [NSObject] = [], beside: [NSObject] = [], whole = CGRect.null
+        for k in all {
+            let one: AskedPiece
+            switch k.does {
+            case .write("&"): one = piece(k, .key, "ampersand")
+            case .write(let s): one = piece(k, .key, s)
+            case .shift: one = piece(k, .button, "shift", "shift", selected: shift != .off)
+            case .delete: one = piece(k, .key, isPad ? "Delete" : "delete", isPad ? nil : "delete")
+            case .plane(let p): one = p == .letters || plane == .letters ? piece(k, .key, p == .letters ? "letters" : "numbers", "more") : piece(k, .button, p == .more ? "symbols" : "numbers", "shift")
+            case .enter:
+                let name = Self.names[input?.returnKeyType ?? .default] ?? "Return"
+                one = piece(k, .button, name.lowercased(), name == "Next" ? "Next:" : name)
+            case .space: one = piece(k, .key, "space", "space")
+            case .emoji: one = piece(k, .button, "Emoji", "emoji")
+            case .talk: beside.append(piece(k, .button, "Dictate", "dictation")); continue
+            case .word: beside.append(piece(k, .other, k.label)); continue
+            }
+            whole = whole.union(k.r)
+            keys.append(one)
+        }
+        guard !whole.isNull else { return nil }
+        let r = CGRect(x: 0, y: whole.minY - 7, width: bounds.width, height: whole.height + 14)
+        return AskedPart(.other, [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys, byPlace: true)])] + beside)
+    }
     /// Each key is heard and found by its name.
     override var accessibilityElements: [Any]? {
         get {

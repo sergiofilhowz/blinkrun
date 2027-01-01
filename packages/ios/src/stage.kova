@@ -21,12 +21,13 @@ fn without_tests(plan: own project::Plan) project::Plan {
     var p: project::Plan = own plan
     var left = List<project::Module>.new()
     for m in p.modules {
-        if !p.tests.contains(m.name) {
+        if !p.tests.contains(m.name) && !p.driving.contains(m.name) {
             left->push(m.clone())
         }
     }
     p.modules = own left
     p.tests->clear()
+    p.driving->clear()
     return p
 }
 
@@ -56,6 +57,7 @@ fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     let folder: String = try lay_app(plan, output, io)
     let app = App{
         cases: List<lang::TestCase>.new(),
+        inside: 0,
         folder: folder.clone(),
         executable: "${folder}/${plan.product}",
     }

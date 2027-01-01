@@ -15,7 +15,7 @@ const HELP: String = """
 
     Commands:
       run [project]                    open the app and show its screen on a page, with fingers and keys
-      test [project] [Class[/test]…]   run the unit tests, some at a time in processes of their own
+      test [project] [Class[/test]…]   run the tests, some at a time in processes of their own
       shot [project] [step…]           open the app, do the steps and take a picture of its screen
       check [project] [Module…]        check the types of every line, without running any
 
@@ -51,6 +51,8 @@ const HELP: String = """
     Options of test:
       -j, --workers <n>                processes at once (default: as many as processors)
       -g, --grep <pattern>             only tests whose class or name has this
+      --unit                           only those that run in the app
+      --ui                             only those that open the app and drive it from outside
       --list                           only say which tests there are
       --timeout <seconds>              limit of a test (default: 60)
       --output <folder>                results.json and junit.xml go there too
@@ -93,6 +95,8 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
             configuration: "Debug",
             wanted: List<String>.new(),
             pattern: "",
+            inner: false,
+            outer: false,
             output: "test-results/ios",
             workers: cpu.parallelism(),
             limit: 60s,
@@ -128,6 +132,8 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     }
                     "-g", "--grep" => w.order.pattern = try value_of(mut parser)
                     "--list" => w.order.lists = true
+                    "--unit" => w.order.inner = true
+                    "--ui" => w.order.outer = true
                     "--all" => w.order.all = true
                     "--profile" => w.order.profiles = true
                     "--timeout" => {

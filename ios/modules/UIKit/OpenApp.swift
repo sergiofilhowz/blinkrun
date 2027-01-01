@@ -11,6 +11,7 @@ import CoreGraphics
         switch around["BLINKRUN_STAGE"] {
         case "shot": shoot()
         case "live": live()
+        case "asked": AskedApp.go(around["BLINKRUN_ASKS"] ?? "")
         default: break
         }
         while true { RunLoop.main.run(until: .distantFuture) }
@@ -36,21 +37,33 @@ import CoreGraphics
         let copies = NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: nil) { _ in
             MainActor.assumeIsolated { if let s = UIPasteboard.general.string, s != pasted { tell("copied", s) } }
         }
-        defer { _ = copies }
-        var due = 0.0, pending = true
-        while true {
-            let now = CACurrentMediaTime()
-            _ = RunLoop.main.run(mode: .default, before: pending && free ? Date(timeIntervalSinceNow: max(0, due - now)) : .distantFuture)
-            guard free, CACurrentMediaTime() >= due else { pending = true; continue }
-            Frame.moves = false
-            let list = UIScreen.main.list(scale: scale), size = UIScreen.main.bounds.size
-            pending = Frame.moves
-            due = CACurrentMediaTime() + 1 / 60
-            if let shown, list.isSame(as: shown) { continue }
-            (shown, free) = (list, false)
-            list.show(width: Int((size.width * scale).rounded()), height: Int((size.height * scale).rounded()))
-        }
+        // As on Apple's, the screen is looked at each time that the loop has done all there was to do, whoever gave it that: a finger,
+        // the main queue or a timer. An app may turn the loop itself meanwhile.
+        let eye = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_000) { _, _ in MainActor.assumeIsolated { look() } }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), eye, .commonModes)
+        Blink.isOn = true
+        nextMinute()
+        defer { _ = (copies, eye) }
+        while true { RunLoop.main.run(until: .distantFuture) }
     }
+    private static var due = 0.0, isWoken = false, looks = false
+    private static func look() {
+        guard free, !looks else { return }
+        let now = CACurrentMediaTime()
+        guard now >= due else { return wake(due - now) }
+        looks = true
+        defer { looks = false }
+        Frame.moves = false
+        let list = UIScreen.main.list(scale: scale), size = UIScreen.main.bounds.size
+        due = CACurrentMediaTime() + 1 / 60
+        if Frame.moves { wake(1 / 60) }
+        if let shown, list.isSame(as: shown) { return }
+        (shown, free) = (list, false)
+        list.show(width: Int((size.width * scale).rounded()), height: Int((size.height * scale).rounded()))
+    }
+    private static func wake(_ seconds: Double) { if !isWoken { isWoken = true; Frame.after(seconds) { isWoken = false } } }
+    /// The hour at the top is another then.
+    private static func nextMinute() { Frame.after(60 - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60) + 0.01) { MainActor.assumeIsolated { nextMinute() } } }
     /// Says something to whoever looks at the screen.
     static func tell(_ what: String, _ value: String) {
         guard isLive, let said = try? JSONSerialization.data(withJSONObject: [what: value]) else { return }

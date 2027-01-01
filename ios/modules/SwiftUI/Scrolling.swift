@@ -25,12 +25,18 @@ final class HostingScrollView: UIScrollView {
     var drawer: CGFloat = 0
     /// Its insets, without what of that room is closed.
     var shown: UIEdgeInsets { var i = contentInset; if drawer > 0 { i.top -= max(0, min(drawer, drawer - (-contentOffset.y - (i.top - drawer)))) }; return i }
-    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { seen { top?.write(Pen(list: list, scale: scale, seen: clipsToBounds ? bounds : nil)) } }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        guard let host = node?.host else { return }
+        kept.write(into: list, scale, seen: clipsToBounds ? bounds : nil, host, self) { top?.write($0) }
+    }
+    private let kept = Written()
+    override func setNeedsDisplay() { super.setNeedsDisplay(); kept.drop() }
     override func went(from: Going, to: Going) { (node as? ScrollNode)?.went(from, to) }
     override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { (node as? ScrollNode)?.lands(to, from, speed) ?? to }
     private func isSide(_ f: UITouch) -> Bool { (node as? ListNode)?.sides.takes(f, self) == true }
     private var top: Box? { last ?? (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
     override var accessibilityElements: [Any]? { get { top?.spoken() } set {} }
+    override var part: AskedPart? { AskedPart(node is ListNode ? .collectionView : .scrollView, byPlace: !(node is ListNode)) }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
         return top?.under(p, self, event) ?? self

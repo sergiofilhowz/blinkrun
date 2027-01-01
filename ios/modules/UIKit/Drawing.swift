@@ -223,7 +223,7 @@ extension UIScreen {
         UIImage(cgImage: list(scale: scale).image(width: Int(nativeBounds.width), height: Int(nativeBounds.height), scale: 1, opaque: true), scale: scale, orientation: .up)
     }
     /// The same as a list, with so many px to a point.
-    func list(scale: CGFloat) -> DisplayList {
+    @_spi(Modules) public func list(scale: CGFloat) -> DisplayList {
         let list = DisplayList(), all = UIWindow.seen
         for w in all { w.layoutIfNeeded() }
         list.transform(CGAffineTransform(scaleX: scale, y: scale))

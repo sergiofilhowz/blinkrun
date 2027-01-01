@@ -86,3 +86,60 @@ struct HitsScreen: View {
             }
     }
 }
+
+private struct OwnStyle: ButtonStyle { func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.5 : 1) } }
+
+/// Where a row of a list hears a finger: what was touched stands over the list, in turn.
+struct RowHitsScreen: View {
+    /// 0: one button in a row, by style. 1: a button and something else. 2: what opens something.
+    let kind: Int
+    @State private var heard: [String] = []
+    @State private var on = false
+    @State private var pick = 0
+    private func hear(_ s: String) { heard.append(s) }
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(heard.joined(separator: " ")).font(.system(size: 13)).frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
+            List {
+                switch kind {
+                case 0: styles
+                case 1: mixed
+                default: openers
+                }
+            }
+        }
+    }
+    @ViewBuilder private var styles: some View {
+        Button("none") { hear("none") }
+        Button("auto") { hear("auto") }.buttonStyle(.automatic)
+        Button("plain") { hear("plain") }.buttonStyle(.plain)
+        Button("less") { hear("less") }.buttonStyle(.borderless)
+        Button("bord") { hear("bord") }.buttonStyle(.bordered)
+        Button("own") { hear("own") }.buttonStyle(OwnStyle())
+        Button("off") { hear("off") }.disabled(true)
+        Button("red", role: .destructive) { hear("red") }
+        Button("framed") { hear("framed") }.frame(width: 200, height: 20)
+        Button("glass") { hear("glass") }.buttonStyle(.glass)
+    }
+    @ViewBuilder private var mixed: some View {
+        HStack { Button("A") { hear("A") }; Spacer(); Button("B") { hear("B") } }
+        HStack { Text("words"); Spacer(); Button("C") { hear("C") } }
+        HStack { Button("D") { hear("D") }; Spacer(); Button("E") { hear("E") }.buttonStyle(.borderless) }
+        HStack { Button("F") { hear("F") }; Spacer(); Text("G").onTapGesture { hear("G") } }
+        HStack { Button("H") { hear("H") }; Spacer(); Button("I") { hear("I") }.disabled(true) }
+        HStack { Button("J") { hear("J") }; Spacer(); Toggle("", isOn: $on).labelsHidden() }
+        Text("K").onTapGesture { hear("K") }
+        HStack { Button("L") { hear("L") }.allowsHitTesting(false); Spacer(); Text("l") }
+        Button("M") { hear("M") }.contentShape(.rect)
+        Button("N") { hear("N") }.onTapGesture { hear("n") }
+    }
+    @ViewBuilder private var openers: some View {
+        Toggle("switch", isOn: $on).onChange(of: on) { hear(on ? "on" : "off") }
+        Link("link", destination: URL(string: "https://example.com")!).environment(\.openURL, OpenURLAction { _ in hear("link"); return .handled })
+        Picker("pick", selection: $pick) { Text("one").tag(0); Text("two").tag(1) }.onChange(of: pick) { hear("pick") }
+        Menu("menu") { Button("inside") { hear("inside") } }
+        Menu("press") { Button("inside") {} } primaryAction: { hear("press") }
+        Stepper("step", onIncrement: { hear("more") }, onDecrement: { hear("less") })
+        Button("swiped") { hear("swiped") }.swipeActions { Button("Go") { hear("go") } }
+    }
+}

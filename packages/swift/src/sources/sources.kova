@@ -305,9 +305,15 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
     order->push(i)
 }
 
-// The statements that run the tests of some modules, inside of an app when there is one.
-pub fn program_of_tests(app: String, of: []String) String {
+// The statements that run the tests of some modules, inside of an app when there is one. Those of
+// `driving` open it themselves, as another process with the same program.
+pub fn program_of_tests(app: String, inside: []String, driving: []String) String {
     var out = "import XCTest\nimport Testing\n"
+    if driving.len() > 0 {
+        out->append("import XCUIAutomation\n")
+    }
+    var of: List<String> = inside.clone()
+    of->append(driving.clone())
     var all = ""
     for one in of {
         out->append("@testable import ${one}\n")
@@ -386,6 +392,9 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
             w.modules[usize(module)].c = c + 1
         }
         w.modules[usize(module)].library = s.modules[i].ways.library
+        if s.modules[i].name == "XCTest" {
+            w.notes_throws = true
+        }
         w.modules[usize(module)].six = s.modules[i].ways.language[0] >= 6
         w.modules[usize(module)].stays = s.modules[i].ways.words.contains(STAYS)
         for one in s.modules[i].files {

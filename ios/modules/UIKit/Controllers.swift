@@ -163,6 +163,8 @@ import CoreGraphics
     private func changed() { owner?.navigationController?.navigationBar.changed() }
     open var title: String? { didSet { changed() } }
     open var titleView: UIView? { didSet { changed() } }
+    /// What the button says that leads back to it
+    open var backButtonTitle: String?
     open var leftBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var rightBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var hidesBackButton = false { didSet { changed() } }

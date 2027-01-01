@@ -162,6 +162,8 @@ import CoreGraphics
 
     // MARK: What VoiceOver hears of it
     open var accessibilityTextualContext: UIAccessibilityTextualContext?
+    /// What a test of the interface is told besides.
+    @_spi(Modules) open var part: AskedPart? { nil }
     open var accessibilityHint: String?, accessibilityIdentifier: String?
     /// A label, a field and a button are read without being asked to: what they say, until somebody says something else for them.
     var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { nil }

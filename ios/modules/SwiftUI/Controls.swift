@@ -1,6 +1,8 @@
 public struct ButtonRole: Equatable, Sendable { let own: Int; public static let destructive = Self(own: 0), cancel = Self(own: 1), confirm = Self(own: 2), close = Self(own: 3) }
 public struct Button<Label: View>: Basic {
     let role: ButtonRole?, action: @MainActor () -> Void, label: Label
+    /// In a row of a list only its label hears a finger, whatever its style.
+    var isApart = false
     public nonisolated init(role: ButtonRole? = nil, action: @escaping @MainActor () -> Void, @ViewBuilder label: () -> Label) { (self.role, self.action, self.label) = (role, action, label()) }
 }
 extension Button where Label == Text {
@@ -11,6 +13,16 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { SwiftUI.Label(k, systemImage: systemImage) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { SwiftUI.Label(s, systemImage: systemImage) } }
 }
+/// What the system itself writes on a button that has only a role: a word, and a sign in a bar.
+public struct DefaultButtonLabel: View {
+    let role: ButtonRole
+    @Environment(\.self) private var around
+    public var body: some View {
+        let (word, sign) = switch role { case .cancel: ("Cancel", "xmark"); case .close: ("Close", "xmark"); case .confirm: ("Done", "checkmark"); default: ("Delete", "trash") }
+        if around.told("inBar") as ToolbarItemPlacement.Own? != nil { Label(word, systemImage: sign) } else { Text(word) }
+    }
+}
+extension Button where Label == DefaultButtonLabel { public nonisolated init(role: ButtonRole, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { DefaultButtonLabel(role: role) } } }
 extension Button where Label == PrimitiveButtonStyleConfiguration.Label { public nonisolated init(_ c: PrimitiveButtonStyleConfiguration) { self.init(role: c.role, action: c.run) { c.label } } }
 /// What a style is given to draw a control with. The view itself is wrapped away from its kind.
 public struct Given: Basic { let own: AnyView; nonisolated init(_ v: some View) { own = AnyView(v) } }
@@ -105,13 +117,14 @@ extension Slider where Marks == EmptyView, Label == EmptyView {
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V> = 0...1, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, nil, onEditingChanged, EmptyView(), nil, nil) }
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, Double(step), onEditingChanged, EmptyView(), nil, nil) }
 }
-public struct Stepper<Label: View>: Basic { let up: (() -> Void)?, down: (() -> Void)?, label: Label; public nonisolated init(@ViewBuilder label: () -> Label, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?) { (up, down, self.label) = (onIncrement, onDecrement, label()) } }
+public struct Stepper<Label: View>: Basic { let up: (() -> Void)?, down: (() -> Void)?, label: Label; var now: String?; public nonisolated init(@ViewBuilder label: () -> Label, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?) { (up, down, self.label) = (onIncrement, onDecrement, label()) } }
 extension Stepper {
-    public nonisolated init<V: Strideable>(value: Binding<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label) { self.init(label: label, onIncrement: { value.wrappedValue = value.wrappedValue.advanced(by: step) }, onDecrement: { value.wrappedValue = value.wrappedValue.advanced(by: -step) }) }
+    public nonisolated init<V: Strideable>(value: Binding<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label) { self.init(label: label, onIncrement: { value.wrappedValue = value.wrappedValue.advanced(by: step) }, onDecrement: { value.wrappedValue = value.wrappedValue.advanced(by: -step) }); self.now = "\(value.wrappedValue)" }
     /// At an end of the range there is no further.
     public nonisolated init<V: Strideable>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label) {
         let now = value.wrappedValue
         self.init(label: label, onIncrement: now < r.upperBound ? { value.wrappedValue = min(r.upperBound, value.wrappedValue.advanced(by: step)) } : nil, onDecrement: now > r.lowerBound ? { value.wrappedValue = max(r.lowerBound, value.wrappedValue.advanced(by: -step)) } : nil)
+        self.now = "\(now)"
     }
 }
 extension Stepper where Label == Text {
@@ -150,6 +163,12 @@ public struct WritingToolsBehavior: Equatable, Sendable { let own: Int; public s
 public struct Menu<Label: View, Content: View>: Basic { let content: Content, label: Label, primary: (() -> Void)?; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.content, self.label, primary) = (content(), label(), nil) }; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label, primaryAction: @escaping () -> Void) { (self.content, self.label, primary) = (content(), label(), primaryAction) } }
 extension Menu where Label == SwiftUI.Label<Text, Image> { public nonisolated init(_ k: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(k, systemImage: systemImage) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(s, systemImage: systemImage) } } }
 extension Menu where Label == Text { public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(s) } } }
+extension Menu {
+    public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == Text { self.init(content: content, label: { Text(k) }, primaryAction: primaryAction) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == Text { self.init(content: content, label: { Text(s) }, primaryAction: primaryAction) }
+    public nonisolated init(_ k: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == SwiftUI.Label<Text, Image> { self.init(content: content, label: { SwiftUI.Label(k, systemImage: systemImage) }, primaryAction: primaryAction) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == SwiftUI.Label<Text, Image> { self.init(content: content, label: { SwiftUI.Label(s, systemImage: systemImage) }, primaryAction: primaryAction) }
+}
 public struct Link<Label: View>: Basic { let url: URL, label: Label; public nonisolated init(destination: URL, @ViewBuilder label: () -> Label) { (url, self.label) = (destination, label()) } }
 extension Link where Label == Text { public nonisolated init(_ k: LocalizedStringKey, destination: URL) { self.init(destination: destination) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, destination: URL) { self.init(destination: destination) { Text(s) } } }
 public struct ShareLink<Label: View>: Basic { let items: [Any], label: Label; public nonisolated init(item: URL, @ViewBuilder label: () -> Label) { (items, self.label) = ([item], label()) }; public nonisolated init(item: String, @ViewBuilder label: () -> Label) { (items, self.label) = ([item], label()) } }

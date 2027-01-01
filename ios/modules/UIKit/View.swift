@@ -315,6 +315,10 @@ nonisolated struct Given<T>: @unchecked Sendable { let value: T; init(_ v: T) { 
 @MainActor @preconcurrency public protocol UIFocusEnvironment: NSObjectProtocol { var parentFocusEnvironment: (any UIFocusEnvironment)? { get }; var focusItemContainer: (any UIFocusItemContainer)? { get } }
 @MainActor @preconcurrency public protocol UIFocusItemContainer: AnyObject { var coordinateSpace: any UICoordinateSpace { get } }
 @MainActor @preconcurrency public protocol UIFocusItem: UIFocusEnvironment { var canBecomeFocused: Bool { get }; var frame: CGRect { get } }
+extension UIView {
+    /// Whether something in it waited for a link.
+    @objc @_spi(Modules) open func takes(_ url: URL) -> Bool { false }
+}
 extension UIFocusEnvironment {
     /// Whether one is this one, or within it.
     public func contains(_ one: any UIFocusEnvironment) -> Bool { var at: (any UIFocusEnvironment)? = one; while let now = at { if now === self { return true }; at = now.parentFocusEnvironment }; return false }
