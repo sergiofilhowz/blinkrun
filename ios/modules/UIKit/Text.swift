@@ -17,6 +17,7 @@ extension NSAttributedString.Key {
 public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
     fileprivate struct Own: Hashable { var alignment = NSTextAlignment.natural, wrap = NSLineBreakMode.byWordWrapping, direction = NSWritingDirection.natural, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, multiple: CGFloat = 0, hyphens: Float = 0, usual = false, tabs: [NSTextTab]?, tab: CGFloat = 0, strategy = LineBreakStrategy.none, lists: [NSTextList] = [], tightens = false }
     fileprivate var own = Own()
+    /// Where a line may end besides the usual places, and where it had better not
     @_foreign("NSLineBreakStrategy") public struct LineBreakStrategy: OptionSet, Hashable, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; static let none = Self([]); public static let pushOut = Self(rawValue: 1), hangulWordPriority = Self(rawValue: 2), standard = Self(rawValue: 0xFFFF) }
     public override init() { super.init() }
     /// Which way a language is read, in the script that it is usually written in.

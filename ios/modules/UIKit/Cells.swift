@@ -123,8 +123,7 @@ final class Hairline: UIView {
         guard isStale else { return }
         isStale = false
         let s = configurationState
-        updateConfiguration(using: s)
-        configurationUpdateHandler?(self, s)
+        hears(.configuration, { ($0 as! UITableViewCell).setNeedsUpdateConfiguration() }) { updateConfiguration(using: s); configurationUpdateHandler?(self, s) }
     }
     open override func traitCollectionDidChange(_ was: UITraitCollection?) { super.traitCollectionDidChange(was); setNeedsUpdateConfiguration() }
 
@@ -541,7 +540,7 @@ extension Looks {
     private var side: CGFloat { table?.style == .insetGrouped ? 20 : 16 }
     open override func layoutSubviews() {
         super.layoutSubviews()
-        if isStale { isStale = false; let s = configurationState; updateConfiguration(using: s); configurationUpdateHandler?(self, s) }
+        if isStale { isStale = false; let s = configurationState; hears(.configuration, { ($0 as! UITableViewHeaderFooterView).setNeedsUpdateConfiguration() }) { updateConfiguration(using: s); configurationUpdateHandler?(self, s) } }
         backgroundView?.frame = bounds
         arrange()
     }

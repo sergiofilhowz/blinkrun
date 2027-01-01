@@ -342,6 +342,7 @@ extension EnvironmentValues {
 // MARK: In UIKit
 
 final class HostView: UIView {
+    override var looksAtModels: Bool { false }
     private(set) lazy var host = Host(self)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
     override func setNeedsDisplay() { super.setNeedsDisplay(); host.kept.drop() }

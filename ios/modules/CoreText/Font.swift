@@ -106,6 +106,8 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public static let leadingKey: NSString = "NSCTFontLeadingAttribute"
     /// Whether it is that of a text style, as `.body` is.
     public var isOfStyle: Bool { descriptor.attributes[Self.leadingKey] != nil }
+    /// The style of text whose sizes it follows, how large it is in the usual one, and how large it gets at most
+    @_spi(Modules) public var grows: (style: String, from: CGFloat, most: CGFloat)?
     public var xHeightOfFile: CGFloat {
         if let file { return CGFloat(file.xHeight) * size / CGFloat(file.unitsPerEm) }
         let w = place.light == 1 ? place.between : 0

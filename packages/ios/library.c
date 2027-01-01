@@ -1649,6 +1649,9 @@ static const uint8_t modules_UIKit_Gestures_swift[] = {
 static const uint8_t modules_UIKit_Heights_swift[] = {
 #embed "../../ios/modules/UIKit/Heights.swift"
 };
+static const uint8_t modules_UIKit_Ink_swift[] = {
+#embed "../../ios/modules/UIKit/Ink.swift"
+};
 static const uint8_t modules_UIKit_Interactions_swift[] = {
 #embed "../../ios/modules/UIKit/Interactions.swift"
 };
@@ -1672,6 +1675,9 @@ static const uint8_t modules_UIKit_OpenApp_swift[] = {
 };
 static const uint8_t modules_UIKit_Pages_swift[] = {
 #embed "../../ios/modules/UIKit/Pages.swift"
+};
+static const uint8_t modules_UIKit_Pictures_swift[] = {
+#embed "../../ios/modules/UIKit/Pictures.swift"
 };
 static const uint8_t modules_UIKit_Pinching_swift[] = {
 #embed "../../ios/modules/UIKit/Pinching.swift"
@@ -1778,8 +1784,14 @@ static const uint8_t modules_UIKit_Things_swift[] = {
 static const uint8_t modules_UIKit_Ties_swift[] = {
 #embed "../../ios/modules/UIKit/Ties.swift"
 };
+static const uint8_t modules_UIKit_Traits_swift[] = {
+#embed "../../ios/modules/UIKit/Traits.swift"
+};
 static const uint8_t modules_UIKit_Turning_swift[] = {
 #embed "../../ios/modules/UIKit/Turning.swift"
+};
+static const uint8_t modules_UIKit_Updates_swift[] = {
+#embed "../../ios/modules/UIKit/Updates.swift"
 };
 static const uint8_t modules_UIKit_Values_swift[] = {
 #embed "../../ios/modules/UIKit/Values.swift"
@@ -1789,6 +1801,9 @@ static const uint8_t modules_UIKit_Vectors_swift[] = {
 };
 static const uint8_t modules_UIKit_View_swift[] = {
 #embed "../../ios/modules/UIKit/View.swift"
+};
+static const uint8_t modules_UIKit_ViewMore_swift[] = {
+#embed "../../ios/modules/UIKit/ViewMore.swift"
 };
 static const uint8_t modules_UIKit_Wheels_swift[] = {
 #embed "../../ios/modules/UIKit/Wheels.swift"
@@ -2396,6 +2411,7 @@ static const struct {
     {"modules/UIKit/FlowLayout.swift", modules_UIKit_FlowLayout_swift, sizeof modules_UIKit_FlowLayout_swift},
     {"modules/UIKit/Gestures.swift", modules_UIKit_Gestures_swift, sizeof modules_UIKit_Gestures_swift},
     {"modules/UIKit/Heights.swift", modules_UIKit_Heights_swift, sizeof modules_UIKit_Heights_swift},
+    {"modules/UIKit/Ink.swift", modules_UIKit_Ink_swift, sizeof modules_UIKit_Ink_swift},
     {"modules/UIKit/Interactions.swift", modules_UIKit_Interactions_swift, sizeof modules_UIKit_Interactions_swift},
     {"modules/UIKit/Keyboard.swift", modules_UIKit_Keyboard_swift, sizeof modules_UIKit_Keyboard_swift},
     {"modules/UIKit/LayoutSpecs.swift", modules_UIKit_LayoutSpecs_swift, sizeof modules_UIKit_LayoutSpecs_swift},
@@ -2404,6 +2420,7 @@ static const struct {
     {"modules/UIKit/Menus.swift", modules_UIKit_Menus_swift, sizeof modules_UIKit_Menus_swift},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift},
     {"modules/UIKit/Pages.swift", modules_UIKit_Pages_swift, sizeof modules_UIKit_Pages_swift},
+    {"modules/UIKit/Pictures.swift", modules_UIKit_Pictures_swift, sizeof modules_UIKit_Pictures_swift},
     {"modules/UIKit/Pinching.swift", modules_UIKit_Pinching_swift, sizeof modules_UIKit_Pinching_swift},
     {"modules/UIKit/RowFingers.swift", modules_UIKit_RowFingers_swift, sizeof modules_UIKit_RowFingers_swift},
     {"modules/UIKit/RowMenus.swift", modules_UIKit_RowMenus_swift, sizeof modules_UIKit_RowMenus_swift},
@@ -2439,10 +2456,13 @@ static const struct {
     {"modules/UIKit/TextScope.swift", modules_UIKit_TextScope_swift, sizeof modules_UIKit_TextScope_swift},
     {"modules/UIKit/Things.swift", modules_UIKit_Things_swift, sizeof modules_UIKit_Things_swift},
     {"modules/UIKit/Ties.swift", modules_UIKit_Ties_swift, sizeof modules_UIKit_Ties_swift},
+    {"modules/UIKit/Traits.swift", modules_UIKit_Traits_swift, sizeof modules_UIKit_Traits_swift},
     {"modules/UIKit/Turning.swift", modules_UIKit_Turning_swift, sizeof modules_UIKit_Turning_swift},
+    {"modules/UIKit/Updates.swift", modules_UIKit_Updates_swift, sizeof modules_UIKit_Updates_swift},
     {"modules/UIKit/Values.swift", modules_UIKit_Values_swift, sizeof modules_UIKit_Values_swift},
     {"modules/UIKit/Vectors.swift", modules_UIKit_Vectors_swift, sizeof modules_UIKit_Vectors_swift},
     {"modules/UIKit/View.swift", modules_UIKit_View_swift, sizeof modules_UIKit_View_swift},
+    {"modules/UIKit/ViewMore.swift", modules_UIKit_ViewMore_swift, sizeof modules_UIKit_ViewMore_swift},
     {"modules/UIKit/Wheels.swift", modules_UIKit_Wheels_swift, sizeof modules_UIKit_Wheels_swift},
     {"modules/UIKit/Zooming.swift", modules_UIKit_Zooming_swift, sizeof modules_UIKit_Zooming_swift},
     {"modules/UniformTypeIdentifiers/UTType.swift", modules_UniformTypeIdentifiers_UTType_swift, sizeof modules_UniformTypeIdentifiers_UTType_swift},
