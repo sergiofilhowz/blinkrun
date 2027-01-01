@@ -1063,6 +1063,15 @@ fn (w: mut Program)->plausible(c: Choice, call: u32) bool {
             if (flags & ARG_INOUT) != 0 {
                 return false
             }
+            // `&x` is itself of no type: it goes to a pointer, and not to any `T`.
+            var into: u32 = wanted
+            for w.unwrapped(into) != 0 {
+                into = w->head(w.unwrapped(into))
+            }
+            match w.types.kind(into) {
+                Kd.Param, Kd.Any, Kd.Function, Kd.Tuple, Kd.Meta => return false
+                _ => {}
+            }
         }
         // `Self` is known where the member was found.
         if (
