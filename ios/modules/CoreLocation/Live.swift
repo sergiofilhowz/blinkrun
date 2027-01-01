@@ -14,10 +14,13 @@ public struct CLLocationUpdate: Sendable {
             private var own: AsyncStream<CLLocationUpdate>.Iterator
             init() {
                 own = AsyncStream<CLLocationUpdate> { c in
-                    let tell = { _ = c.yield(CLLocationUpdate.now) }
+                    // Nothing is said when the place is lost.
+                    let tell = { if !Satellites.mayKnow || Satellites.location != nil { _ = c.yield(CLLocationUpdate.now) } }
                     let id = Satellites.hear(tell)
                     c.onTermination = { _ in DispatchQueue.main.async { Satellites.ears[id] = nil } }
                     if Satellites.status == .notDetermined { Satellites.ask(always: false) }
+                    // It begins with one that says nothing and one without a place, even if the place is known.
+                    if Satellites.mayKnow { for lost in [false, true] { _ = c.yield(CLLocationUpdate(location: nil, stationary: false, authorizationDenied: false, authorizationRequestInProgress: false, insufficientlyInUse: false, locationUnavailable: lost)) } }
                     tell()
                 }.makeAsyncIterator()
             }

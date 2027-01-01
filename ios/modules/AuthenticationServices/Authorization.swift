@@ -6,21 +6,20 @@ import SwiftUI
 
 public typealias ASPresentationAnchor = UIWindow
 public let ASAuthorizationErrorDomain = "com.apple.AuthenticationServices.AuthorizationError", ASWebAuthenticationSessionErrorDomain = "com.apple.AuthenticationServices.WebAuthenticationSession"
-public struct ASAuthorizationError: Error, CustomNSError, Hashable, Sendable {
-    @_foreign("ASAuthorizationError") public enum Code: Int, Sendable { case unknown = 1000, canceled, invalidResponse, notHandled, failed, notInteractive, matchedExcludedCredential, credentialImport, credentialExport }
-    public let code: Code
-    public init(_ c: Code) { code = c }
+public struct ASAuthorizationError: _BridgedStoredNSError, @unchecked Sendable {
+    public let _nsError: NSError
+    public init(_nsError e: NSError) { _nsError = e }
+    @_foreign("ASAuthorizationError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = ASAuthorizationError; case unknown = 1000, canceled, invalidResponse, notHandled, failed, notInteractive, matchedExcludedCredential, credentialImport, credentialExport }
+    public init(_ c: Code, userInfo: [String: Any] = [:]) { self.init(_nsError: NSError(domain: Self.errorDomain, code: Int(c.rawValue), userInfo: Self.info(c).merging(userInfo) { $1 })) }
     public static var errorDomain: String { ASAuthorizationErrorDomain }
-    public var errorCode: Int { code.rawValue }
-    public var errorUserInfo: [String: Any] { [NSLocalizedDescriptionKey: "The operation couldn’t be completed. (\(ASAuthorizationErrorDomain) error \(code.rawValue).)"] }
+    private static func info(_ code: Code) -> [String: Any] { [NSLocalizedDescriptionKey: "The operation couldn’t be completed. (\(ASAuthorizationErrorDomain) error \(code.rawValue).)"] }
     public static let unknown = Code.unknown, canceled = Code.canceled, invalidResponse = Code.invalidResponse, notHandled = Code.notHandled, failed = Code.failed, notInteractive = Code.notInteractive, matchedExcludedCredential = Code.matchedExcludedCredential
 }
-public struct ASWebAuthenticationSessionError: Error, CustomNSError, Hashable, Sendable {
-    @_foreign("ASWebAuthenticationSessionError") public enum Code: Int, Sendable { case canceledLogin = 1, presentationContextNotProvided, presentationContextInvalid }
-    public let code: Code
-    public init(_ c: Code) { code = c }
+public struct ASWebAuthenticationSessionError: _BridgedStoredNSError, @unchecked Sendable {
+    public let _nsError: NSError
+    public init(_nsError e: NSError) { _nsError = e }
+    @_foreign("ASWebAuthenticationSessionError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = ASWebAuthenticationSessionError; case canceledLogin = 1, presentationContextNotProvided, presentationContextInvalid }
     public static var errorDomain: String { ASWebAuthenticationSessionErrorDomain }
-    public var errorCode: Int { code.rawValue }
     public static let canceledLogin = Code.canceledLogin, presentationContextNotProvided = Code.presentationContextNotProvided, presentationContextInvalid = Code.presentationContextInvalid
 }
 @objc public protocol ASAuthorizationProvider: NSObjectProtocol {}

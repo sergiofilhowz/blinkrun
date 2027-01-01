@@ -22,7 +22,7 @@ extension UIView {
 
     // MARK: Corners
     /// How round its corners are, which may go by what it lies in
-    public var cornerConfiguration: UICornerConfiguration? { get { rare?.corners } set { rarely(\.corners, newValue); layer.cornerCurve = .continuous; rounds() } }
+    public var cornerConfiguration: UICornerConfiguration? { get { rare?.corners } set { rarely(\.corners, newValue); layer.cornerCurve = .continuous; if newValue == nil { layer.corners = nil }; rounds() } }
     public func effectiveRadius(corner: UIRectCorner) -> CGFloat {
         let all = layer.corners ?? [CACornerMask.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner, .layerMinXMaxYCorner].map { layer.maskedCorners.contains($0) ? layer.cornerRadius : 0 }
         return all[corner.contains(.topLeft) ? 0 : corner.contains(.topRight) ? 1 : corner.contains(.bottomRight) ? 2 : 3]
@@ -31,15 +31,14 @@ extension UIView {
     func rounds() {
         guard let c = rare?.corners else { return }
         let most = min(bounds.width, bounds.height) / 2
-        if let n = c.capsule { layer.corners = nil; layer.cornerRadius = min(most, n); return }
+        if let n = c.capsule { layer.corners = [CGFloat](repeating: min(most, n), count: 4); return }
         let each = zip(c.each, [UIRectCorner.topLeft, .topRight, .bottomRight, .bottomLeft]).map { r, at in min(most, r.least.map { max($0, around(at)) } ?? r.fixed) }
-        let same = c.isUniform ? each.max()! : nil
-        if let n = same ?? (each.allSatisfy { $0 == each[0] } ? each[0] : nil) { layer.corners = nil; layer.cornerRadius = n } else { layer.corners = each; layer.cornerRadius = each.max()! }
+        layer.corners = c.isUniform ? each.map { _ in each.max()! } : each
     }
     /// What the corner of what it lies in leaves for one of its own, as far as it is from there
     private func around(_ at: UIRectCorner) -> CGFloat {
         guard let up = sequence(first: self as UIView, next: \.superview).dropFirst().first(where: { $0.rare?.corners != nil || $0.layer.cornerRadius > 0 || $0 is UIWindow }) else { return 0 }
-        let r = convert(bounds, to: up), b = up.bounds, outer = up is UIWindow && up.layer.cornerRadius == 0 ? 55 : up.effectiveRadius(corner: at)
+        let r = convert(bounds, to: up), b = up.bounds, outer = up is UIWindow && up.layer.cornerRadius == 0 && up.layer.corners == nil ? Phone.corner : up.effectiveRadius(corner: at)
         let left = at == .topLeft || at == .bottomLeft, top = at == .topLeft || at == .topRight
         return max(0, outer - max(left ? r.minX - b.minX : b.maxX - r.maxX, top ? r.minY - b.minY : b.maxY - r.maxY))
     }

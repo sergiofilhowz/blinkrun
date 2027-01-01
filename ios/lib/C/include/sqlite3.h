@@ -1,4 +1,4 @@
-/* SQLite 3.54.1, https://sqlite.org. The author disclaims copyright to this source code. In place of a legal notice, here is a
+/* SQLite 3.54.0, https://sqlite.org. The author disclaims copyright to this source code. In place of a legal notice, here is a
    blessing: May you do good and not evil. May you find forgiveness for yourself and forgive others. May you share freely, never
    taking more than you give. Made by ios/tools/sqlite.py, which took the comments out: don't change it here. */
 #ifndef SQLITE3_H
@@ -36,12 +36,12 @@ extern "C" {
 #ifdef SQLITE_VERSION_NUMBER
 # undef SQLITE_VERSION_NUMBER
 #endif
-#define SQLITE_VERSION "3.54.1"
-#define SQLITE_VERSION_NUMBER 3054001
-#define SQLITE_SOURCE_ID "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
-#define SQLITE_SCM_BRANCH "branch-3.54"
-#define SQLITE_SCM_TAGS "release version-3.54.1"
-#define SQLITE_SCM_DATETIME "2026-10-16T14:45:20.546Z"
+#define SQLITE_VERSION "3.54.0"
+#define SQLITE_VERSION_NUMBER 3054000
+#define SQLITE_SOURCE_ID "2026-10-09 15:46:58 be8d059e9a49089ab2dce5ed26dd87aaf598fdc5fbe0b107c0dd758464bcd5e3"
+#define SQLITE_SCM_BRANCH "trunk"
+#define SQLITE_SCM_TAGS "release major-release version-3.54.0"
+#define SQLITE_SCM_DATETIME "2026-10-09T15:46:58.543Z"
 SQLITE_API SQLITE_EXTERN const char sqlite3_version[];
 SQLITE_API const char *sqlite3_libversion(void);
 SQLITE_API const char *sqlite3_sourceid(void);

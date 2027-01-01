@@ -4,12 +4,11 @@ import Foundation
 // StoreKit as it was before Swift had its own: requests and a queue that tell a delegate and observers.
 
 public let SKErrorDomain = "SKErrorDomain"
-public struct SKError: Error, CustomNSError, Hashable, Sendable {
-    @_foreign("SKError") public enum Code: Int, Sendable { case unknown, clientInvalid, paymentCancelled, paymentInvalid, paymentNotAllowed, storeProductNotAvailable, cloudServicePermissionDenied, cloudServiceNetworkConnectionFailed, cloudServiceRevoked, privacyAcknowledgementRequired, unauthorizedRequestData, invalidOfferIdentifier, invalidSignature, missingOfferParams, invalidOfferPrice, overlayCancelled, overlayInvalidConfiguration, overlayTimeout, ineligibleForOffer, unsupportedPlatform, overlayPresentedInBackgroundScene }
-    public let code: Code
-    public init(_ c: Code, userInfo: [String: Any] = [:]) { code = c }
+public struct SKError: _BridgedStoredNSError, @unchecked Sendable {
+    public let _nsError: NSError
+    public init(_nsError e: NSError) { _nsError = e }
+    @_foreign("SKError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = SKError; case unknown, clientInvalid, paymentCancelled, paymentInvalid, paymentNotAllowed, storeProductNotAvailable, cloudServicePermissionDenied, cloudServiceNetworkConnectionFailed, cloudServiceRevoked, privacyAcknowledgementRequired, unauthorizedRequestData, invalidOfferIdentifier, invalidSignature, missingOfferParams, invalidOfferPrice, overlayCancelled, overlayInvalidConfiguration, overlayTimeout, ineligibleForOffer, unsupportedPlatform, overlayPresentedInBackgroundScene }
     public static var errorDomain: String { SKErrorDomain }
-    public var errorCode: Int { code.rawValue }
     public static let unknown = Code.unknown, clientInvalid = Code.clientInvalid, paymentCancelled = Code.paymentCancelled, paymentInvalid = Code.paymentInvalid, paymentNotAllowed = Code.paymentNotAllowed, storeProductNotAvailable = Code.storeProductNotAvailable, cloudServicePermissionDenied = Code.cloudServicePermissionDenied, cloudServiceNetworkConnectionFailed = Code.cloudServiceNetworkConnectionFailed, cloudServiceRevoked = Code.cloudServiceRevoked
 }
 open class SKProductSubscriptionPeriod: NSObject, @unchecked Sendable { public let numberOfUnits: Int, unit: SKProduct.PeriodUnit; init(_ p: Product.SubscriptionPeriod) { (numberOfUnits, unit) = (p.value, p.unit == .day ? .day : p.unit == .week ? .week : p.unit == .month ? .month : .year) } }

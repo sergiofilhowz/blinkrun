@@ -186,7 +186,7 @@ extension UIButton.Configuration {
         put(mark, pops)
     }
     /// What the picture is lined up by: a symbol stands over and under the line of the words that it goes with.
-    private var around: UIEdgeInsets { guard let n = picture.image?.symbolName else { return .zero }; let i = Symbol(n).insets(picture.image!.symbolLook); return UIEdgeInsets(top: i.top, left: 0, bottom: i.bottom, right: 0) }
+    private var around: UIEdgeInsets { picture.image.flatMap { i in i.symbolName.map { Symbol($0).insets(i.symbolLook) } } ?? .zero }
 
     struct Places { var size = CGSize.zero, picture = CGRect.zero, words = CGRect.zero, more = CGRect.zero, mark = CGRect.zero }
     /// Where each part is in a room, or in as much as it needs.

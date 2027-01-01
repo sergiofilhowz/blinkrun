@@ -186,8 +186,11 @@ struct Segments<S: Hashable, C: View>: View {
     let selection: Binding<S>, tags: [S], content: C
     @Environment(\.isEnabled) private var enabled
     @Environment(\.controlSize) private var size
+    @Environment(\.self) private var env
+    /// They are what is searched in: on glass, and with larger words.
+    private var scopes: [Any]? { env[told: "scopes"] }
     var body: some View {
-        let now = tags.firstIndex(of: selection.wrappedValue), high: CGFloat = size == .large || size == .extraLarge ? 48 : 31
+        let now = tags.firstIndex(of: selection.wrappedValue), onGlass = scopes != nil, high: CGFloat = onGlass ? 35 : size == .large || size == .extraLarge ? 48 : 31
         EvenRow(high: high).callAsFunction {
             ForEach(tags.indices, id: \.self) { i in
                 Button { selection.wrappedValue = tags[i] } label: { Only(tag: tags[i], content: content).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
@@ -200,6 +203,7 @@ struct Segments<S: Hashable, C: View>: View {
         .background {
             Sketch(mirrors: true) { r, e, pen in
                 let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: high + 1))
+                if onGlass { return Looks.scopes(into: pen.list, in: r, on: now.map { CGRect(x: r.minX + r.width / CGFloat(tags.count) * CGFloat($0), y: r.minY, width: r.width / CGFloat(tags.count), height: r.height) }, dark: e.colorScheme == .dark) }
                 Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, e.traits)
             }
         }
@@ -235,7 +239,7 @@ extension LabeledContent where Label == Text, Content == Text {
 }
 extension EnvironmentValues {
     /// A segment has words or a picture, which look as the system has them whatever they say of themselves.
-    var segmentFont: UIFont? { let on: Bool? = told("inSegment"); return on.map { .systemFont(ofSize: 13, weight: $0 ? .medium : .regular) } }
+    var segmentFont: UIFont? { let on: Bool? = told("inSegment"); return on.map { self[told: "scopes"] != nil ? .systemFont(ofSize: 15) : .systemFont(ofSize: 13, weight: $0 ? .medium : .regular) } }
 }
 extension LabeledContent: Made {
     func made(_ n: Node) -> some View {

@@ -1,0 +1,29 @@
+["public.json", "public.plain-text"] ["public.json", "public.plain-text", "public.utf8-plain-text"] ["public.json", "com.adobe.pdf"] ["public.json", "public.plain-text"] ["public.json", "com.adobe.pdf"]
+n.txt nil
+public.json <new>.json true {"text":"a"}
+12
+<new>.json
+public.plain-text n.txt true a
+1
+n.txt
+public.utf8-plain-text <new>.txt true a
+1
+<new>.txt
+public.text <new>.json true {"text":"a"}
+12
+<new>.json
+public.image error [CoreTransferable] Exporting the item failed for an unknown reason.
+error [CoreTransferable] No content types conforming to public.image found. The operation couldn’t be completed. (CoreTransferable.TransferableError error 0.)
+error [CoreTransferable] Exporting the item failed for an unknown reason.
+nil <new>.json true {"text":"a"}
+12
+<new>.json
+again <new>.json
+public.json a note.json a note.json
+com.adobe.pdf made.x made.x
+plain <new>.png
+b
+error [CoreTransferable] Importing the item failed for an unknown reason.
+b
+error [CoreTransferable] Importing the item failed for an unknown reason.
+exit 0

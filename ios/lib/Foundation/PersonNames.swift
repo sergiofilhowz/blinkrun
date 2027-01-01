@@ -36,7 +36,7 @@ open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {
         case .abbreviated:
             if eastern { return c.familyName ?? c.givenName ?? "" }
             return [c.givenName, c.familyName].compactMap { $0?.first.map { String($0).uppercased() } }.joined()
-        case .short: return c.nickname ?? (eastern ? c.familyName ?? c.givenName ?? "" : c.givenName ?? c.familyName ?? "")
+        case .short: return c.nickname ?? (eastern ? line([c.familyName, c.givenName]) : c.givenName ?? c.familyName ?? "")
         case .long: return eastern ? line([c.familyName, c.givenName]) : line([c.namePrefix, c.givenName, c.middleName, c.familyName, c.nameSuffix])
         default: return eastern ? line([c.familyName, c.givenName]) : line([c.givenName, c.familyName])
         }
@@ -53,6 +53,8 @@ open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {
         }
         if words.count > 1, ["dr", "dr.", "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "miss", "prof", "prof.", "sir", "rev", "rev."].contains(words[0].lowercased()) { c.namePrefix = words.removeFirst() }
         if words.count > 1, ["jr", "jr.", "sr", "sr.", "ii", "iii", "iv", "phd", "ph.d.", "md", "m.d.", "esq", "esq."].contains(words.last!.lowercased()) { c.nameSuffix = words.removeLast(); if words.last!.hasSuffix(",") { words[words.count - 1].removeLast() } }
+        // Of four, two are of each: Juan Carlos García López. Apple guesses more of them by the language that they seem to be of.
+        if words.count == 4 { (c.givenName, c.familyName) = (words[..<2].joined(separator: " "), words[2...].joined(separator: " ")); return c }
         c.givenName = words.removeFirst()
         if !words.isEmpty { c.familyName = words.removeLast() }
         if !words.isEmpty { c.middleName = words.joined(separator: " ") }

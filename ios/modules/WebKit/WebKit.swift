@@ -42,7 +42,7 @@ import UniformTypeIdentifiers
     public func removeAllContentRuleLists() { rules = [] }
 }
 @MainActor @preconcurrency public final class WKContentRuleList: NSObject { public let identifier: String; let rules: [Any]; init(_ i: String, _ r: [Any]) { (identifier, rules) = (i, r) } }
-public struct WKError: Error, CustomNSError { @_foreign public enum Code: Int, Sendable { case unknown = 1, webContentProcessTerminated, webViewInvalidated, javaScriptExceptionOccurred, javaScriptResultTypeIsUnsupported, contentRuleListStoreCompileFailed, contentRuleListStoreLookUpFailed }; public let code: Code; public static var errorDomain: String { "WKErrorDomain" }; public var errorCode: Int { code.rawValue } }
+public struct WKError: _BridgedStoredNSError, @unchecked Sendable { public let _nsError: NSError; public init(_nsError e: NSError) { _nsError = e }; @_foreign("WKErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = WKError; case unknown = 1, webContentProcessTerminated, webViewInvalidated, javaScriptExceptionOccurred, javaScriptResultTypeIsUnsupported, contentRuleListStoreCompileFailed, contentRuleListStoreLookUpFailed }; public static var errorDomain: String { "WKErrorDomain" } }
 public let WKErrorDomain = "WKErrorDomain"
 @MainActor @preconcurrency public final class WKContentRuleListStore: NSObject {
     private static let one = WKContentRuleListStore()
@@ -50,10 +50,10 @@ public let WKErrorDomain = "WKErrorDomain"
     private var lists: [String: WKContentRuleList] = [:]
     /// The rules are read and kept; there is no page yet for them to act on.
     public func compileContentRuleList(forIdentifier i: String!, encodedContentRuleList s: String!) async throws -> WKContentRuleList? {
-        guard let r = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [Any], !r.isEmpty else { throw WKError(code: .contentRuleListStoreCompileFailed) }
+        guard let r = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [Any], !r.isEmpty else { throw WKError(.contentRuleListStoreCompileFailed) }
         let made = WKContentRuleList(i, r); lists[i] = made; return made
     }
-    public func contentRuleList(forIdentifier i: String!) async throws -> WKContentRuleList? { guard let l = lists[i] else { throw WKError(code: .contentRuleListStoreLookUpFailed) }; return l }
+    public func contentRuleList(forIdentifier i: String!) async throws -> WKContentRuleList? { guard let l = lists[i] else { throw WKError(.contentRuleListStoreLookUpFailed) }; return l }
     public func removeContentRuleList(forIdentifier i: String!) async throws { lists[i] = nil }
 }
 @MainActor @preconcurrency public final class WKWebsiteDataStore: NSObject {

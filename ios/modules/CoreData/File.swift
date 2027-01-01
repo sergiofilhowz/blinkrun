@@ -59,6 +59,8 @@ public final class _File {
     /// Adds a piece. What was given of large bytes is in the file after it: `far` says where each of them begins.
     func add(_ kind: UInt8, _ w: _Writing) throws {
         let body = w.count, far = w.far.reduce(0) { $0 + $1.count }
+        // What a piece that was cut short left goes first: a shorter one over it would have the rest of it behind itself.
+        if size > end { _ = ftruncate(number, off_t(end)) }
         var head = _Writing()
         if end == 0 { head.bytes(Array(_File.mark.utf8)); end = 16 }
         let start = head.count == 0 ? end : 0
@@ -76,7 +78,6 @@ public final class _File {
             try put(tail, &at)
         }
         end = at
-        if size > end { _ = ftruncate(number, off_t(end)) }
     }
     /// Where the large bytes of the next piece will be, if its body has this length
     func farPlace(_ body: Int) -> Int { max(end, 16) + 13 + body }

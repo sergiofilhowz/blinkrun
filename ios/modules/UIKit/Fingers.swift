@@ -237,8 +237,11 @@ extension UIWindow {
 
 extension UIGestureRecognizer {
     enum Step { case began, moved, ended, cancelled }
-    /// Whether it may be this, by its delegate.
-    func may() -> Bool { view?.gestureRecognizerShouldBegin(self) != false && delegate?.gestureRecognizerShouldBegin(self) != false }
+    /// Whether it may be this, by its view, by the one under the finger and by its delegate.
+    func may() -> Bool {
+        if let under = fingers.first?.view, under !== view, !under.gestureRecognizerShouldBegin(self) { return false }
+        return view?.gestureRecognizerShouldBegin(self) != false && delegate?.gestureRecognizerShouldBegin(self) != false
+    }
     func begin() { if state != .possible { state = .possible } }
     func over() { guard !isPending else { return }; reset(); if state != .possible { state = .possible } }
     func middle(_ all: [UITouch]) -> CGPoint { let n = CGFloat(max(1, all.count)); return CGPoint(x: all.reduce(0) { $0 + $1.location(in: nil).x } / n, y: all.reduce(0) { $0 + $1.location(in: nil).y } / n) }

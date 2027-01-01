@@ -1,5 +1,5 @@
 import Foundation
-@_exported import CoreSpotlight
+import CoreSpotlight
 
 // The things of an app that an intent is about, and how somebody finds them.
 
