@@ -18,3 +18,11 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    func g(_ s: String?, _ t: String?) { f(s, t) }
    g("a", "b")                                // prints `b b`
    ```
+
+3. A member taken into a closure by its name alone, `[file]` for `[file = self.file]`, isn't found; the program goes on without it:
+
+   ```swift
+   class A { var file = 3; func f() -> () -> Int { return { [weak self, file] in file + (self == nil ? 0 : 1) } } }
+   let a = A()
+   print(a.f()())                             // `nothing is known of file`, and 1 instead of 4
+   ```
