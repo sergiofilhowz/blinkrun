@@ -31,8 +31,9 @@ public struct DragGesture: BasicGesture {
     @_disfavoredOverload public nonisolated init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace) { (self.minimumDistance, space) = (minimumDistance, NamedCoordinateSpace(own: coordinateSpace)) }
 }
 public struct MagnifyGesture: BasicGesture { public struct Value: Equatable, Sendable { public var time: Date, magnification: CGFloat, velocity: CGFloat, startAnchor: UnitPoint, startLocation: CGPoint }; public var minimumScaleDelta: CGFloat; public nonisolated init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta } }
-public struct MagnificationGesture: BasicGesture { public typealias Value = CGFloat; public nonisolated init(minimumScaleDelta: CGFloat = 0.01) {} }
-public struct RotateGesture: BasicGesture { public struct Value: Equatable, Sendable { public var time: Date, rotation: Angle, velocity: Angle, startAnchor: UnitPoint, startLocation: CGPoint }; public nonisolated init(minimumAngleDelta: Angle = .degrees(1)) {} }
+public struct MagnificationGesture: BasicGesture { public typealias Value = CGFloat; public var minimumScaleDelta: CGFloat; public nonisolated init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta } }
+public struct RotateGesture: BasicGesture { public struct Value: Equatable, Sendable { public var time: Date, rotation: Angle, velocity: Angle, startAnchor: UnitPoint, startLocation: CGPoint }; public var minimumAngleDelta: Angle; public nonisolated init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta } }
+public struct RotationGesture: BasicGesture { public typealias Value = Angle; public var minimumAngleDelta: Angle; public nonisolated init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta } }
 
 /// A gesture with what it calls.
 public struct Heard<G: Gesture>: BasicGesture { public typealias Value = G.Value; let own: G, name: String, call: Any }

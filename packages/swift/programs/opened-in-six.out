@@ -1,0 +1,24 @@
+Int Int true Any Int Int Int Int Int Int Any Int Any Int Any
+Int Int Int Array<Any> Int Int.Type
+String String false Any String String String String String String Any String Any String Any
+String String String Array<Any> String String.Type
+Double Double false Any Double Double Double Double Double Double Any Double Any Double Any
+Double Double Double Array<Any> Double Double.Type
+Array<Int> Array<Int> false Any Array<Int> Array<Int> Array<Int> Array<Int> Array<Int> Array<Int> Any Array<Int> Any Array<Int> Any
+Array<Int> Array<Int> Array<Int> Array<Any> Array<Int> Array<Int>.Type
+C C false Any C C C C C C Any C Any C Any
+C C C Array<Any> C C.Type
+Optional<Int> Optional<Int> true Any Optional<Int> Optional<Int> Optional<Int> Optional<Int> Optional<Int> Optional<Int> Any Optional<Int> Any Optional<Int> Any
+Optional<Int> Optional<Int> Optional<Int> Array<Any> Optional<Int> Optional<Int>.Type
+(Int, Int) (Int, Int) false Any (Int, Int) (Int, Int) (Int, Int) (Int, Int) (Int, Int) (Int, Int) Any (Int, Int) Any (Int, Int) Any
+(Int, Int) (Int, Int) (Int, Int) Array<Any> (Int, Int) (Int, Int).Type
+(Int) -> Int (Int) -> Int false Any (Int) -> Int (Int) -> Int (Int) -> Int (Int) -> Int (Int) -> Int (Int) -> Int Any (Int) -> Int Any (Int) -> Int Any
+(Int) -> Int (Int) -> Int (Int) -> Int Array<Any> (Int) -> Int ((Int) -> Int).Type
+Int.Type Int.Type false Any Int.Type Int.Type Int.Type Int.Type Int.Type Int.Type Any Int.Type Any Int.Type Any
+Int.Type Int.Type Int.Type Array<Any> Int.Type Int.Type.Type
+Int Int String Int P P P Int Int
+C C CancellationError CancellationError Int Hashable
+Optional<Any> Any Int Int Any
+Any ["Any", "Any", "Any", "Any", "Any", "Any", "Any", "Any", "Any"] ["Int", "String", "Double", "Array<Int>", "C", "Optional<Int>", "(Int, Int)", "(Int) -> Int", "Int.Type"] ["Int", "Int"]
+Int 1 Any Any
+exit 0

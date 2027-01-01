@@ -60,6 +60,108 @@ static inline int32_t sw_compare(uint64_t a, uint64_t b, uint64_t bytes) {
     return memcmp((const void *)a, (const void *)b, bytes);
 }
 
+// Where the `n` bytes at `what` are among `bytes` at `at`, or all ones. Sixteen places at a time are asked whether the
+// first and the last byte fit, and what is between only where they do. `how` is 1 for the last such place and 2 for
+// letters of ASCII in either case, those at `what` being small.
+static inline bool sw_fits(const uint8_t *t, const uint8_t *w, uint64_t n, uint64_t how) {
+    if (!(how & 2)) return !memcmp(t, w, n);
+    for (uint64_t k = 0; k < n; k++)
+        if ((uint8_t)(t[k] - 'A' < 26u ? t[k] | 32 : t[k]) != w[k]) return false;
+    return true;
+}
+
+static inline uint64_t sw_find(uint64_t at, uint64_t bytes, uint64_t what, uint64_t n, uint64_t how) {
+    const uint8_t *t = (const uint8_t *)at, *w = (const uint8_t *)what;
+    if (!n || n > bytes) return ~(uint64_t)0;
+    uint64_t places = bytes - n + 1;
+    uint8_t first = (how & 2) && w[0] - 'a' < 26u ? 32 : 0, last = (how & 2) && w[n - 1] - 'a' < 26u ? 32 : 0;
+    __m128i a = _mm_set1_epi8((char)w[0]), z = _mm_set1_epi8((char)w[n - 1]);
+    __m128i small_a = _mm_set1_epi8((char)first), small_z = _mm_set1_epi8((char)last);
+#define SW_FITTING(i) (uint32_t)_mm_movemask_epi8(_mm_and_si128( \
+        _mm_cmpeq_epi8(_mm_or_si128(_mm_loadu_si128((const __m128i *)(t + (i))), small_a), a), \
+        _mm_cmpeq_epi8(_mm_or_si128(_mm_loadu_si128((const __m128i *)(t + (i) + n - 1)), small_z), z)))
+    if (how & 1) {
+        uint64_t left = places;
+        for (; left >= 16; left -= 16)
+            for (uint32_t m = SW_FITTING(left - 16); m;) {
+                uint32_t k = 31 - (uint32_t)__builtin_clz(m);
+                if (sw_fits(t + left - 16 + k, w, n, how)) return left - 16 + k;
+                m &= ~(1u << k);
+            }
+        while (left--)
+            if ((t[left] | first) == w[0] && sw_fits(t + left, w, n, how)) return left;
+        return ~(uint64_t)0;
+    }
+    uint64_t i = 0;
+    for (; i + 16 <= places; i += 16)
+        for (uint32_t m = SW_FITTING(i); m; m &= m - 1) {
+            uint32_t k = (uint32_t)__builtin_ctz(m);
+            if (sw_fits(t + i + k, w, n, how)) return i + k;
+        }
+    for (; i < places; i++)
+        if ((t[i] | first) == w[0] && sw_fits(t + i, w, n, how)) return i;
+    return ~(uint64_t)0;
+#undef SW_FITTING
+}
+
+// How many of the bytes are ASCII up to the first one that isn't
+static inline uint64_t sw_ascii(uint64_t at, uint64_t bytes) {
+    const uint8_t *t = (const uint8_t *)at;
+    uint64_t i = 0;
+    for (; i + 16 <= bytes; i += 16) {
+        uint32_t m = (uint32_t)_mm_movemask_epi8(_mm_loadu_si128((const __m128i *)(t + i)));
+        if (m) return i + (uint32_t)__builtin_ctz(m);
+    }
+    while (i < bytes && t[i] < 0x80) i++;
+    return i;
+}
+
+static inline void sw_change_case(uint64_t at, uint64_t bytes, bool small) {
+    uint8_t *t = (uint8_t *)at, first = small ? 'A' : 'a';
+    uint64_t i = 0;
+    // Signed bytes: what isn't ASCII is less than any letter.
+    __m128i below = _mm_set1_epi8((char)(first - 1)), above = _mm_set1_epi8((char)(first + 26)), by = _mm_set1_epi8(32);
+    for (; i + 16 <= bytes; i += 16) {
+        __m128i x = _mm_loadu_si128((const __m128i *)(t + i));
+        __m128i letter = _mm_and_si128(_mm_cmpgt_epi8(x, below), _mm_cmplt_epi8(x, above));
+        _mm_storeu_si128((__m128i *)(t + i), _mm_xor_si128(x, _mm_and_si128(letter, by)));
+    }
+    for (; i < bytes; i++)
+        if ((uint8_t)(t[i] - first) < 26) t[i] ^= 32;
+}
+
+// How many times `\r\n` is there
+static inline uint64_t sw_line_ends(uint64_t at, uint64_t bytes) {
+    const uint8_t *t = (const uint8_t *)at;
+    uint64_t i = 0, n = 0;
+    __m128i r = _mm_set1_epi8('\r'), l = _mm_set1_epi8('\n');
+    for (; i + 17 <= bytes; i += 16) {
+        uint32_t m = (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *)(t + i)), r));
+        if (m) n += (uint64_t)__builtin_popcount(m & (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *)(t + i + 1)), l)));
+    }
+    for (; i + 1 < bytes; i++) n += t[i] == '\r' && t[i + 1] == '\n';
+    return n;
+}
+
+// How many scalars begin in UTF-8, and with `pairs` what UTF-16 takes for them
+static inline uint64_t sw_scalars(uint64_t at, uint64_t bytes, bool pairs) {
+    const uint8_t *t = (const uint8_t *)at;
+    uint64_t i = 0, n = 0;
+    while (bytes - i >= 16) {
+        // In each byte of a sum there is room for 127 rounds of up to 2.
+        __m128i sum = _mm_setzero_si128();
+        for (int k = 0; k < 127 && bytes - i >= 16; k++, i += 16) {
+            __m128i x = _mm_loadu_si128((const __m128i *)(t + i));
+            sum = _mm_sub_epi8(sum, _mm_cmpgt_epi8(x, _mm_set1_epi8((char)0xBF)));
+            if (pairs) sum = _mm_sub_epi8(sum, _mm_cmpeq_epi8(_mm_max_epu8(x, _mm_set1_epi8((char)0xF0)), x));
+        }
+        sum = _mm_sad_epu8(sum, _mm_setzero_si128());
+        n += (uint64_t)_mm_cvtsi128_si64(sum) + (uint64_t)_mm_cvtsi128_si64(_mm_unpackhi_epi64(sum, sum));
+    }
+    for (; i < bytes; i++) n += ((t[i] & 0xC0) != 0x80) + (pairs && t[i] >= 0xF0);
+    return n;
+}
+
 // From Kova's memory to an address, and back
 static inline void sw_put(uint64_t to, const uint8_t *from, uint64_t bytes) {
     memcpy((void *)to, from, bytes);

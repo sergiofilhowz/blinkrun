@@ -10,7 +10,7 @@
     weak var controller: UIViewController?
     private(set) var root: RootNode!
     /// The fingers that are down, and those that lifted and may tap again.
-    var fingers: [ObjectIdentifier: Touching] = [:], held: [Touching] = []
+    var fingers: [ObjectIdentifier: Touching] = [:], seconds: [ObjectIdentifier: Touching] = [:], held: [Touching] = []
     /// The view with the focus, when it isn't a field's.
     weak var focused: Node?
     /// For one picture, in no window: its canvases are drawn all the same.
@@ -213,7 +213,13 @@
     func draws(_ b: InkBox) { changes += 1; blank.append(b); if !busy { view.setNeedsLayout() } }
     private func draw() { let all = blank; blank = []; blank += all.filter { !$0.draw(self) } }
     var regions = SafeAreaRegions.all
-    var safeInsets: UIEdgeInsets { regions.contains(.container) ? view.safeAreaInsets : .zero }
+    /// Without a window there are no edges to keep clear of: who has left one stays as it was there, and nothing is told to the app.
+    private var lastSafe: UIEdgeInsets?
+    var safeInsets: UIEdgeInsets {
+        guard regions.contains(.container) else { return .zero }
+        if view.window != nil { lastSafe = view.safeAreaInsets }
+        return lastSafe ?? view.safeAreaInsets
+    }
     /// Where the keyboard begins, in this view.
     private var keysTop: CGFloat? {
         guard regions.contains(.keyboard), let w = view.window, w !== Keyboard.window, Keyboard.isThere else { return nil }
@@ -320,10 +326,11 @@ final class HostView: UIView {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
         return host.shown.under(p, self, event)
     }
-    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
-    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
-    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
-    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
+    override var isMultipleTouchEnabled: Bool { get { true } set {} }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override var accessibilityElements: [Any]? { get { host.read() } set {} }
     override var part: AskedPart? { AskedPart(byPlace: true) }
     override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
@@ -395,10 +402,11 @@ final class HostContent: UIView, UIContentView {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
         return host.shown.under(p, self, event)
     }
-    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
-    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
-    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
-    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
+    override var isMultipleTouchEnabled: Bool { get { true } set {} }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override var accessibilityElements: [Any]? { get { host.read() } set {} }
     override var part: AskedPart? { AskedPart(byPlace: true) }
     private func show() { host.show((configuration as! any Showing).shown) }

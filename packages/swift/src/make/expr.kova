@@ -751,7 +751,9 @@ fn (m: mut Maker)->self_meta(type: u32) Val {
     for ctx != 0 && m.w.holder(ctx) == 0 {
         ctx = m.w.decl(ctx).parent
     }
-    if ctx != 0 {
+    // In a protocol's extension it is what the caller knows the value as, not what it turns out to
+    // be.
+    if ctx != 0 && m.w.decl(m.w.subject(m.w.holder(ctx))).kind != lang::Dk.Protocol {
         let name: u32 = m.w->self_decl(ctx)
         let found: ?Bind = m.find(name)
         if found != null {
@@ -1204,6 +1206,7 @@ fn (m: mut Maker)->index(node: u32, n: lang::Node, x: Names, type: u32) Val {
     let base: u32 = m->owner_type(p, pack)
     var r: Request = Request.of(p.decl, pack, base, mark)
     r.above = m.is_super(n.a)
+    r.open = m->marked_pack(p.decl, p.pack, pack)
     var self: Val = m->base_value(n.a, p)
     if !m.are_quiet(n.b) {
         self = m->steady(self)
@@ -1214,6 +1217,9 @@ fn (m: mut Maker)->index(node: u32, n: lang::Node, x: Names, type: u32) Val {
 
 // Calls the getter of a subscript.
 pub fn (m: mut Maker)->read_index(r: Request, args: List<Val>, self: Val) Val {
+    if r.open != 0 {
+        return m->call_open(r, args.clone(), self)
+    }
     let d: lang::Decl = m.w.decl(r.decl)
     if (d.flags & lang::D_REQUIREMENT) == 0 && m.accessor(r.decl, lang::W_GET) == 0 {
         if m.native_of(d.mods).len() == 0 {
@@ -1494,7 +1500,20 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
     if m.w.is_type_of(n) {
         let of: u32 = m.w.node(m.w.p.tree.item(n.b, 0)).b
         let v: Val = m->expr(of)
-        if m.w.types.kind(m.w.facts[usize(of)].type) == lang::Kd.Param && m.holds_class(v.type) {
+        let known: lang::Kd = m.w.types.kind(m.w.facts[usize(of)].type)
+        if (
+            m.kind_of(v.type) == lang::Kd.Any
+            && (known == lang::Kd.Param || known == lang::Kd.Member)
+        ) {
+            // A `T` that is an `any`: nobody looks what is in it, unless it is sure to be an
+            // object.
+            let said: u32 = m.w.facts[usize(of)].type
+            let g: u32 = m.frames[m.at].g
+            if !m.w->is_object(said, g) {
+                return m->meta(v.type)
+            }
+        }
+        if known == lang::Kd.Param && m.holds_class(v.type) {
             // A `T` that is an `A.Type`: what it is, and not only that it is one of those
             let type: u32 = m.w.types->make(lang::Kd.Meta, v.type, [])
             return m->call_runtime("meta_of", [m->loaded(v).v[0]], 1).as_type(type)
@@ -1513,7 +1532,8 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
         let p: lang::Pick = x.main
         let pack: u32 = m->pack_here(p.pack)
         let base: u32 = m->owner_type(p, pack)
-        let r: Request = Request.of(p.decl, pack, base, mark)
+        var r: Request = Request.of(p.decl, pack, base, mark)
+        r.open = m->marked_pack(p.decl, p.pack, pack)
         if m.w.decl(p.decl).kind == lang::Dk.Init {
             return m->construct(r, n, node)
         }
@@ -1589,6 +1609,7 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
     let d: lang::Decl = m.w.decl(p.decl)
     let pack: u32 = m->pack_here(p.pack)
     var r: Request = Request.of(p.decl, pack, m->owner_type(p, pack), mark)
+    r.open = m->marked_pack(p.decl, p.pack, pack)
     var self: Val = Val.nothing(lang::T_VOID)
     let writes: usize = m.writes.len()
     let changes: bool = (d.flags & lang::D_MUTATING) != 0
@@ -1679,7 +1700,8 @@ fn (m: mut Maker)->operator(node: u32, x: Names, nodes: []u32, type: u32) Val {
     let p: lang::Pick = x.main
     let pack: u32 = m->pack_here(p.pack)
     let base: u32 = m->owner_type(p, pack)
-    let r: Request = Request.of(p.decl, pack, base, m.mark())
+    var r: Request = Request.of(p.decl, pack, base, m.mark())
+    r.open = m->marked_pack(p.decl, p.pack, pack)
     let of: u32 = m->type_of_decl(p.decl, pack, base)
     let native: bool = m.native_of(m.w.decl(p.decl).mods).len() > 0
     let writes: usize = m.writes.len()

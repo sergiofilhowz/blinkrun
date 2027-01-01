@@ -58,6 +58,7 @@ extension CALayerDelegate {
     nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
     nonisolated(unsafe) private static var asked = false, last = 0.0
     nonisolated(unsafe) static var isPassing = false
+    nonisolated(unsafe) static var fresh: [(CALayer, CAAnimation)] = []
     public static func ask() {
         guard pass != nil, Thread.isMainThread, !asked else { return }
         asked = true
@@ -67,6 +68,10 @@ extension CALayerDelegate {
         guard let pass, Thread.isMainThread else { return }
         (asked, last, isPassing) = (false, CACurrentMediaTime(), true)
         MainActor.assumeIsolated { pass() }
+        // What was set going since the last picture goes from this one on, all at once.
+        let t = Frame.time
+        for (layer, a) in fresh { a.beginTime = layer.clock(t) }
+        fresh = []
         isPassing = false
     }
     /// Once some time is over. The run loop says so, and not the main queue: who turns the loop from within that queue, as a test does
@@ -255,7 +260,7 @@ extension CALayerDelegate {
         let own = animation.copied()
         if own.duration == 0 { own.duration = CATransaction.animationDuration() }
         if own.timingFunction == nil, !(own is CASpringAnimation), let f = CATransaction.animationTimingFunction() { own.timingFunction = f }
-        if own.beginTime == 0 { own.beginTime = clock(Frame.time) }
+        if own.beginTime == 0 { own.beginTime = clock(Frame.time); Frame.fresh.append((self, own)) }
         var key = key
         if let t = own as? CATransition {
             if t.type != .fade { unready("a CATransition of the type \(t.type.rawValue)") as Void }

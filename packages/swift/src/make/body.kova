@@ -1725,10 +1725,14 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
 // A generic function for what turned out to be in an `any`: it is called as if made for the `any`.
 fn (m: mut Maker)->make_open(id: u32, key: Key) {
     let d: lang::Decl = m.w.decl(key.decl)
-    let which: u32 = m->to_be_opened(key.decl, key.pack)
+    var which: u32 = m.first_marked(key.pack)
+    if which == 0 {
+        which = m->to_be_opened(key.decl, key.pack)
+    }
     var parts: List<u32> = m.w.types.list_of(key.pack).clone()
     parts[usize(which - 1)] = key.type
-    let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, parts)
+    let marked: u32 = m.w.types->make(lang::Kd.Pack, 0, parts)
+    let pack: u32 = m->plain_type(marked)
     m->push_frame(key.decl, m.w->generics_of(key.decl), pack, key.b)
     m.frames[0].inst = id
     m.node = d.node
@@ -1770,11 +1774,15 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
             m->put(args[i], temp.base, 0)
             args[i] = m->owed(temp)
             args[i].shaky = true
+            args[i].place = true
             changed->push(i)
         }
     }
     let kept: List<Val> = args.clone()
-    let r: Request = Request.of(key.decl, pack, key.b, m.mark())
+    var r: Request = Request.of(key.decl, pack, key.b, m.mark())
+    if m.first_marked(marked) != 0 {
+        r.open = marked
+    }
     let v: Val = m->call(r, own args, self)
     if m.c.ended() {
         return
@@ -1795,6 +1803,9 @@ fn (m: mut Maker)->back_to(v: Val, type: u32) Val {
         return v
     }
     if m.kind_of(v.type) == lang::Kd.Any && m.kind_of(type) != lang::Kd.Any {
+        return m->unwrap(m->cast(v, type), code::TRAP_CAST)
+    }
+    if m.kind_of(m.w.unwrapped(v.type)) == lang::Kd.Any && m.w.unwrapped(type) != 0 {
         return m->unwrap(m->cast(v, type), code::TRAP_CAST)
     }
     return m->convert(v, type)

@@ -34,7 +34,11 @@ public struct PhotosPickerItem: Hashable, @unchecked Sendable {
         try await withCheckedThrowingContinuation { c in loadTransferable(type: type) { c.resume(with: $0) } }
     }
     @discardableResult public func loadTransferable<T: Transferable>(type: T.Type, completionHandler done: @escaping @Sendable (Result<T?, any Error>) -> Void) -> Progress {
-        guard T.self == Data.self || T.self == Image.self else { unready("a picked picture as \(T.self)") }
+        guard T.self == Data.self || T.self == Image.self else {
+            // One of the app's own, made of what there is.
+            guard given.carries(type) else { unready("a picked picture as \(T.self)") }
+            return given.loadTransferable(type: type) { done($0.map { $0 }) }
+        }
         let kind = supportedContentTypes.first { $0.conforms(to: .image) || $0.conforms(to: .movie) } ?? .image
         return given.loadDataRepresentation(for: kind) { d, e in
             if let e { return done(.failure(e)) }

@@ -1,0 +1,87 @@
+# Pixels
+
+How a screen of an app becomes a picture, what is drawn as on Apple's simulator and what isn't yet, and how the two are compared. The bytes between Swift and Kova are in [packages/ios/LIST.md](../packages/ios/LIST.md).
+
+## How a picture is made
+
+1. The modules write what is to be seen into a `DisplayList` (`modules/CoreGraphics/DisplayList.swift`): layers of QuartzCore, a `CGContext`, and the boxes of SwiftUI all write the same operations. Nothing in Swift touches a pixel.
+2. `DisplayList.image` hands the list to the painter, in one place. Under `blinkrun ios` that is a call in the same process. Where the modules run without it, as in a small program of the `swift` command, a painter is started beside it (`BLINKRUN_IOS_PAINT`).
+3. `packages/ios/src/paint` reads the list and paints it with `packages/gfx`. A picture stays with the painter under a number, and its px come to the app only when it asks for them.
+
+What a view of SwiftUI wrote is kept until its tree changes (`modules/SwiftUI/Keeping.swift`), so a picture costs what has changed. A view that is given the same again is neither asked for its body nor measured.
+
+## Letters and symbols
+
+San Francisco can't be shipped. **Inter** stands for it, with Apple's widths, line heights and weights as the simulator gives them; letters that Inter lacks come from this machine's fonts. Words of the same length break in the same places, and the forms of the letters differ.
+
+The room that each system symbol takes is Apple's (`SymbolSizes.swift`, some 550 names). 66 have a drawing of our own (`SymbolDrawings.swift`): those that the gallery and `example` use and the most common ones. The others show an empty frame with round corners, of the right size. A drawing is a line in that file, in hundredths of the letter's size.
+
+## What draws
+
+- **SwiftUI**: text, images, shapes, gradients, materials, glass, masks, blends, 3D turns, `Canvas`, text renderers; stacks, grids, lists, forms, scroll views; buttons, toggles, sliders, steppers, pickers, date pickers, menus, fields, search; navigation and tab bars, toolbars, sheets, alerts, popovers; transitions, animations, keyframes, matched geometry; drag and drop.
+- **UIKit**: views, labels, text views with selection, loupe and handles, controls, bars, sheets, alerts, menus, scroll views, date pickers, drag and drop.
+- **Around it**: status bar, home indicator, keyboard, light and dark, right to left.
+- **Pictures**: `ImageRenderer`, `UIGraphicsImageRenderer`, `render(in:)`, `drawHierarchy`, `pngData`, `jpegData`; PNG, JPEG, WebP, GIF and BMP are read by Kova; HEIC and AVIF aren't.
+
+## What doesn't, and says so
+
+The program ends with code 86 and the name of what it was asked for. It never shows something else in silence.
+
+- Layers: `CATextLayer`, a layer whose y goes up, filters and compositing filters, a clip by a layer, transitions other than a fade, flips and curls, an animation of a key it doesn't know.
+- Text: letters of a material, `Font.width`, a path out of a string, `dynamicTypeSize`, more than 2048 different emoji in lines of CoreText.
+- SwiftUI: a view in a `Canvas`, the preview of an app's own menu, more than five tabs, a picture that is no symbol in a tab, the wheels of a timer, keyframes of a type of the app's, default toolbar items other than the search field.
+- Drag and drop works, but a picture of the screen can't be had while something is dragged: what goes with the finger isn't drawn.
+- The keyboard of emoji, writing by voice, some return keys, and in the menu over a selection what belongs to other apps: Look Up, Translate, Share….
+- Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
+- PDF and web pages, a second scene, a phone on its side, a `CGImage` with 16 bits a part.
+
+Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; the loupe has no coloured rim; the forms of emoji are the machine's.
+
+## The gallery
+
+`gallery/` is an app with a screen for each of these things (`App/GalleryApp.swift` has their names). `SCREEN` says which one is shown:
+
+```bash
+SCREEN=colours blinkrun ios shot ios/gallery -o colours.png [--dark]
+```
+
+`Shots/main.swift` takes them all, and has steps of its own for what needs a finger. It is run by the compiler of `packages/swift`:
+
+```bash
+cd packages/swift && kova build --release cmd/swift && (cd ../ios && kova build --release cmd/paint)
+BLINKRUN_IOS_PAINT=../ios/kova-out/release/paint kova-out/release/swift --lib=../../ios/lib --lib=../../ios/modules --lib=<folder with Gallery/, a copy of App/> ../../ios/gallery/Shots/main.swift -- <out> [dark] [name[~more][:step,…]]…
+```
+
+A step is a name or a place to tap (`120x300`), or one of these:
+
+| Step | |
+| --- | --- |
+| `hold=` `press=` `twice=` `left=` `right=` | a long press, a finger that stays down, two taps, a swipe; of a name or a place |
+| `flick=AxBxCxDxSPEED` | from A, B to C, D, so many points a second, and it lets go on the way |
+| `pull=` `carry=` | the same, and it stays there; `carry` after a long press |
+| `drop` | every finger lets go |
+| `type=words` | on the keys; `RETURN` ends a line |
+| `wait` | a third of a second |
+| `film=SECONDS` | as the last step: pictures as fast as they come, each with its moment |
+
+`LINE=1` shows the line at the bottom of the screen, `PART=1` keeps what moves where it is at that moment, and `MEASURE=<folder>` has the screens that measure something write it there.
+
+## Comparing
+
+A picture of Apple's simulator is taken on a Mac with the same gallery (`xcrun simctl io <id> screenshot`, status bar at 9:41) and stays out of the repository. Then:
+
+```bash
+cd packages/ios && kova build --release cmd/compare
+kova-out/release/compare ours.png theirs.png out.png
+```
+
+It says how many px in a hundred are wrong and where the worst places are, in points; `out.png` has ours, theirs and what is wrong side by side. A px counts when nothing like it is within 4 px: letters of another form pass, a box that is a point off doesn't.
+
+## Variables
+
+| | |
+| --- | --- |
+| `BLINKRUN_IOS_LIBRARY=<folder>` | `lib` and `modules` are read from there (`<repo>/ios`), and not those that the program has in it: to change them without building it |
+| `BLINKRUN_IOS_PAINT=<file>` | the painter, where it isn't in the same process |
+| `BLINKRUN_LOOK=dark` | the look that an app begins with |
+| `BLINKRUN_CHECK_KEPT=1` | every picture is written twice, and an old part that was kept is told; with `stop` the app ends there |

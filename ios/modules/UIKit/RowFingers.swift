@@ -71,6 +71,7 @@ final class Aside: UIView {
 }
 final class RowPan: UIPanGestureRecognizer {
     var told: ((RowPan) -> Void)?
+    override var holdsBack: Bool { false }
     override var state: State { didSet { if state != .possible, state != .failed { told?(self) } } }
 }
 /// The rows that are moved aside: one at a time is open.
@@ -139,7 +140,7 @@ final class RowPan: UIPanGestureRecognizer {
     func press(_ one: Aside, _ i: Int) { one.side.buttons[i].press(); one.setNeedsDisplay() }
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        let d = pan.translation(in: table), at = pan.location(in: table), p = CGPoint(x: at.x - d.x, y: at.y - d.y)
+        let d = pan.whole, at = pan.location(in: table), p = CGPoint(x: at.x - d.x, y: at.y - d.y)
         guard abs(d.x) > abs(d.y), let i = table.rowPath(at: p), let cell = table.rowFace(i) else { return false }
         for one in all { _ = one.side.aside.now() }
         settle()
@@ -152,7 +153,7 @@ final class RowPan: UIPanGestureRecognizer {
     private func follow(_ g: RowPan) {
         guard let one = all.first(where: { $0.side.held }) else { return }
         // A closed row leaves out the first points of the finger's way.
-        let s = one.side, r = one.bounds, way: CGFloat = s.right ? -1 : 1, d = max(0, s.from + g.translation(in: table).x * way - (s.from > 0 ? 0 : 25))
+        let s = one.side, r = one.bounds, way: CGFloat = s.right ? -1 : 1, d = max(0, s.from + g.whole.x * way - (s.from > 0 ? 0 : 25))
         switch g.state {
         case .began, .changed:
             s.attached = false

@@ -1966,7 +1966,12 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
             if (a.flags & D_REQUIREMENT) != 0 && a.kind == d.kind {
                 let found: u32 = w->builder_in(a.mods, at)
                 if found != 0 {
-                    return found
+                    // `@Build<Self>`: as this type answers it
+                    let own_id: u32 = w->own_type(subject)
+                    let self: u32 = w.types->make(Kd.Pack, 0, [own_id])
+                    let env: u32 = w->generics_of(decl)
+                    let seen: u32 = w->substitute(found, w->generics_of(protocol), self, env)
+                    return w->reduce(seen, env)
                 }
             }
             at = a.next

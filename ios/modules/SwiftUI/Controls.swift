@@ -267,7 +267,7 @@ extension ContentUnavailableView where L == SearchUnavailableContent.Label, D ==
 /// The system's button that reads the clipboard without asking.
 public struct PasteButton: Basic { let types: [UTType], given: ([NSItemProvider]) -> Void
     public nonisolated init(supportedContentTypes: [UTType], payloadAction: @escaping ([NSItemProvider]) -> Void) { (types, given) = (supportedContentTypes, payloadAction) }
-    public nonisolated init<T: Transferable>(payloadType: T.Type, onPaste: @escaping ([T]) -> Void) { types = []; given = { _ in guard T.self == String.self else { unready("pasting \(T.self)") }; onPaste((UIPasteboard.general.strings ?? []) as! [T]) } }
+    public nonisolated init<T: Transferable>(payloadType: T.Type, onPaste: @escaping ([T]) -> Void) { types = T.importedTypes; given = { Loading($0.filter { $0.carries(T.self) }, onPaste).start() } }
 }
 public struct ColorPicker<Label: View>: Basic { let selection: Binding<Color>, supportsOpacity: Bool, label: Label; public nonisolated init(selection: Binding<Color>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) { (self.selection, self.supportsOpacity, self.label) = (selection, supportsOpacity, label()) } }
 extension ColorPicker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Color>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Color>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(s) } } }

@@ -672,6 +672,16 @@ fn (m: mut Maker)->as_bits(v: Val) Val {
 
 fn (m: mut Maker)->text_part(name: String, x: []Val, type: u32) Val {
     let low: u32 = x[0].v[0]
+    if name == "str_of_byte" {
+        // One that is in its words, where all else is 0
+        return Val.words(
+            type,
+            [m.c->extend(low, code::AS_U8), m.c->number(i64.wrap(0x8100000000000000))],
+        )
+    }
+    if name == "str_same" {
+        return m->same_text(x[0], x[1], type)
+    }
     let high: u32 = x[0].v[1]
     let out: u32 = m.c->variable(code::AS_64)
     let small: u32 = m.c->label()
@@ -727,6 +737,54 @@ fn (m: mut Maker)->text_part(name: String, x: []Val, type: u32) Val {
         }
         _ => m->say("`${name}` isn't known")
     }
+    m.c->jump(done)
+    m.c->put(done)
+    return Val.words(type, [out])
+}
+
+// Whether two texts are the same, as far as their words say it: 1 and 0, or 2 where their bytes
+// have to be looked at. The same words are the same text; short ones of ASCII alone are written in
+// only one way.
+fn (m: mut Maker)->same_text(a: Val, b: Val, type: u32) Val {
+    let out: u32 = m.c->variable(code::AS_64)
+    let other: u32 = m.c->label()
+    let same: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    let lows: u32 = m.c->operate(code::Op.Xor, code::AS_64, a.v[0], b.v[0], 0)
+    let highs: u32 = m.c->operate(code::Op.Xor, code::AS_64, a.v[1], b.v[1], 0)
+    let differ: u32 = m.c->operate(code::Op.Or, code::AS_64, lows, highs, 0)
+    m.c->branch_number(code::EQUAL, differ, 0, same, other)
+    m.c->put(same)
+    m.c->copy_to(out, m.c->number(1))
+    m.c->jump(done)
+    m.c->put(other)
+    // The highest bit of a second word is 1 for a short one; its count, below it, isn't text.
+    let top: i64 = i64.wrap(0x8000000000000000)
+    let high: i64 = i64.wrap(0x8080808080808080)
+    let both: u32 = m.c->operate(code::Op.And, code::AS_64, a.v[1], b.v[1], 0)
+    let first: u32 = m.c->operate(code::Op.Or, code::AS_64, a.v[0], b.v[0], 0)
+    let second: u32 = m.c->operate(code::Op.Or, code::AS_64, a.v[1], b.v[1], 0)
+    let text: u32 = m.c->operate(
+        code::Op.Or,
+        code::AS_64,
+        first,
+        m.c->operate(code::Op.Shl, code::AS_64, second, m.c->number(8), 0),
+        0,
+    )
+    let bits: u32 = m.c->operate(code::Op.And, code::AS_64, text, m.c->number(high), 0)
+    let long: u32 = m.c->operate(
+        code::Op.Xor,
+        code::AS_64,
+        m.c->operate(code::Op.And, code::AS_64, both, m.c->number(top), 0),
+        m.c->number(top),
+        0,
+    )
+    let ask: u32 = m.c->compare_number(
+        code::NOT_EQUAL,
+        m.c->operate(code::Op.Or, code::AS_64, bits, long, 0),
+        0,
+    )
+    m.c->copy_to(out, m.c->operate(code::Op.Shl, code::AS_64, ask, m.c->number(1), 0))
     m.c->jump(done)
     m.c->put(done)
     return Val.words(type, [out])

@@ -110,6 +110,10 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     if (x.flags & apart) != (y.flags & apart) || (x.flags & D_SYNTHETIC) != 0 {
         return false
     }
+    // Nor is what another module has: this one's own goes before it.
+    if w.module_of(a) != w.module_of(b) {
+        return false
+    }
     // What only a file sees is none of another's business.
     if x.file != y.file {
         for one in [x, y] {
@@ -153,6 +157,14 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     }
     for part in [FN_GENERICS, FN_WHERE] {
         if w.part_of(x.node, part) != w.part_of(y.node, part) {
+            return false
+        }
+    }
+    // What tells two functions apart and isn't kept in their types
+    let here: String = w.part_of(x.node, FN_PARAMETERS)
+    let there: String = w.part_of(y.node, FN_PARAMETERS)
+    for word in ["Sendable", "MainActor", "sending ", "consuming ", "borrowing "] {
+        if here.contains(word) != there.contains(word) {
             return false
         }
     }

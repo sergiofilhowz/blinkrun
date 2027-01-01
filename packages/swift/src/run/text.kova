@@ -53,20 +53,7 @@ fn kova_text(at: u64, count: u64) String {
 }
 
 fn is_ascii(at: u64, count: u64) bool {
-    var i: u64 = 0
-    for i + 8 <= count {
-        if (raw::get64(at + i) & HIGH_BITS) != 0 {
-            return false
-        }
-        i += 8
-    }
-    for i < count {
-        if raw::get8(at + i) >= 0x80 {
-            return false
-        }
-        i += 1
-    }
-    return true
+    return raw::ascii(at, count) == count
 }
 
 // The object of a text of more than 15 bytes, with nothing in it yet
@@ -472,33 +459,84 @@ c fn str_find(low: u64, high: u64, from: u64, end: u64, what: u64, what_high: u6
     if w.count == 0 {
         return from
     }
-    var i: u64 = from
-    let first: u8 = raw::get8(w.at)
-    for i + w.count <= end {
-        if raw::get8(b.at + i) == first && raw::compare(b.at + i, w.at, w.count) == 0 {
-            return i
-        }
-        i += 1
+    let at: u64 = raw::find(b.at + from, end - from, w.at, w.count, 0)
+    if at == ~u64(0) {
+        return at
     }
-    return ~u64(0)
+    return from + at
+}
+
+c fn mem_find(at: u64, count: u64, what: u64, n: u64, how: u64) u64 {
+    return raw::find(at, count, what, n, how)
+}
+
+// Where the bytes of a text of more than 15 are, which stay there as long as somebody has it, with
+// a 0 after the last one; 0 for a shorter one, whose bytes are in its words.
+c fn str_place(_: u64, high: u64) u64 {
+    if (high & ASCII) == 0 {
+        return high + BYTES
+    }
+    return 0
 }
 
 // ---- characters ----
 
 const WINDOW: u64 = 96
 
+// How many bytes a scalar takes that is a character by itself where its neighbours are such ones
+// too, but for a line feed after a carriage return; 0 if it may be something else. They are what
+// most texts of Europe and East Asia are written in.
+fn by_itself(at: u64) u64 {
+    let a: u8 = raw::get8(at)
+    if a < 0x80 {
+        return 1
+    }
+    if a < 0xC0 {
+        return 0
+    }
+    let b: u8 = raw::get8(at + 1)
+    // Up to U+02FF, and Greek and Cyrillic without the marks that are written over it
+    if a < 0xCC || (a >= 0xCE && a <= 0xD3 && !(a == 0xD2 && b >= 0x83 && b <= 0x89)) {
+        return 2
+    }
+    if a < 0xE2 || a > 0xED {
+        return 0
+    }
+    let c: u8 = raw::get8(at + 2)
+    let known: bool = (
+        // Dashes, quotes and signs of money
+        (a == 0xE2 && ((b == 0x80 && c >= 0x8E) || b == 0x82))
+        // Kana, without the marks that go over it
+        || (
+            a == 0xE3
+            && !(b == 0x80 && c >= 0xAA && c <= 0xAF)
+            && !(b == 0x82 && (c == 0x99 || c == 0x9A))
+        )
+        // Ideographs
+        || (a >= 0xE4 && a <= 0xE9)
+        // Syllables of Hangul, which only go on with parts of one
+        || (a == 0xEA && b >= 0xB0)
+        || a == 0xEB
+        || a == 0xEC
+        || (a == 0xED && b < 0x9E)
+    )
+    if known {
+        return 3
+    }
+    return 0
+}
+
 // Where the character that begins at `at` ends
 fn next_character(from: u64, at: u64, end: u64) u64 {
-    let a: u8 = raw::get8(from + at)
-    if at + 1 >= end {
+    let n: u64 = by_itself(from + at)
+    if at + 1 >= end || at + n >= end {
         return end
     }
-    let b: u8 = raw::get8(from + at + 1)
-    if a < 0x80 && b < 0x80 {
-        if a == '\r' && b == '\n' {
+    if n > 0 && by_itself(from + at + n) > 0 {
+        if raw::get8(from + at) == '\r' && raw::get8(from + at + 1) == '\n' {
             return at + 2
         }
-        return at + 1
+        return at + n
     }
     var size: u64 = WINDOW
     for {
@@ -508,25 +546,37 @@ fn next_character(from: u64, at: u64, end: u64) u64 {
             to += 1
         }
         let part: String = kova_text(from + at, to - at)
-        let n: u64 = u64(segment::grapheme_end_text(part, 0))
-        if at + n < to || to == end {
-            return at + n
+        let whole: u64 = u64(segment::grapheme_end_text(part, 0))
+        if at + whole < to || to == end {
+            return at + whole
         }
         size *= 4
     }
+}
+
+// Where the scalar begins that ends at `at`
+fn scalar_before(from: u64, at: u64, low: u64) u64 {
+    var i: u64 = at - 1
+    for i > low && (raw::get8(from + i) & 0xC0) == 0x80 {
+        i -= 1
+    }
+    return i
 }
 
 fn previous_character(from: u64, at: u64, low: u64) u64 {
     if at <= low + 1 {
         return low
     }
-    let a: u8 = raw::get8(from + at - 1)
-    let b: u8 = raw::get8(from + at - 2)
-    if a < 0x80 && b < 0x80 {
-        if b == '\r' && a == '\n' {
-            return at - 2
+    let last: u64 = scalar_before(from, at, low)
+    if last == low {
+        return low
+    }
+    let other: u64 = scalar_before(from, last, low)
+    if by_itself(from + last) > 0 && by_itself(from + other) > 0 {
+        if raw::get8(from + last) == '\n' && raw::get8(from + other) == '\r' {
+            return other
         }
-        return at - 1
+        return last
     }
     var size: u64 = WINDOW
     for {
@@ -558,20 +608,67 @@ c fn str_count(low: u64, high: u64, from: u64, end: u64) u64 {
     let b: Bytes = bytes_of(low, high, 0)
     var n: u64 = 0
     if b.ascii {
-        n = end - from
-        for i in from..<end {
-            if raw::get8(b.at + i) == '\r' && i + 1 < end && raw::get8(b.at + i + 1) == '\n' {
-                n -= 1
-            }
-        }
-        return n
+        return end - from - raw::line_ends(b.at + from, end - from)
     }
     var at: u64 = from
     for at < end {
-        at = next_character(b.at, at, end)
-        n += 1
+        let last: u64 = end_of_run(b.at, at, end, end - at)
+        n += last - at - raw::line_ends(b.at + at, last - at)
+        if last < end {
+            at = next_character(b.at, last, end)
+            n += 1
+        } else {
+            at = end
+        }
     }
     return n
+}
+
+// Up to where there is only ASCII in the next `most` bytes, all of whose characters end there
+fn end_of_run(from: u64, at: u64, end: u64, most: u64) u64 {
+    let to: u64 = at + raw::ascii(from + at, math::min(end - at, most))
+    // What comes after the last one may go on with it, and may be the other half of a line's end.
+    if to == end || to == at {
+        return to
+    }
+    if to - at > 1 && raw::get8(from + to - 1) == '\n' && raw::get8(from + to - 2) == '\r' {
+        return to - 2
+    }
+    return to - 1
+}
+
+// Where the character is that comes `n` after the one at `at`; -1 if there aren't so many.
+c fn str_forward(low: u64, high: u64, at: u64, end: u64, n: u64) u64 {
+    let b: Bytes = bytes_of(low, high, 0)
+    var i: u64 = at
+    var left: u64 = n
+    for left > 0 {
+        if i >= end {
+            return ~u64(0)
+        }
+        if !b.ascii {
+            let last: u64 = end_of_run(b.at, i, end, left)
+            if last > i {
+                left -= last - i - raw::line_ends(b.at + i, last - i)
+                i = last
+                continue
+            }
+            i = next_character(b.at, i, end)
+            left -= 1
+            continue
+        }
+        // As many bytes as there are characters to go, but for each end of a line, which has two
+        if left > end - i {
+            return ~u64(0)
+        }
+        let to: u64 = i + left
+        left = raw::line_ends(b.at + i, to - i)
+        i = to
+        if i < end && raw::get8(b.at + i) == '\n' && raw::get8(b.at + i - 1) == '\r' {
+            i += 1
+        }
+    }
+    return i
 }
 
 c fn str_utf16_count(low: u64, high: u64, from: u64, end: u64) u64 {
@@ -579,17 +676,15 @@ c fn str_utf16_count(low: u64, high: u64, from: u64, end: u64) u64 {
     if b.ascii {
         return end - from
     }
-    var n: u64 = 0
-    for i in from..<end {
-        let x: u8 = raw::get8(b.at + i)
-        if (x & 0xC0) != 0x80 {
-            n += 1
-            if x >= 0xF0 {
-                n += 1
-            }
-        }
+    return raw::scalars(b.at + from, end - from, true)
+}
+
+c fn str_scalar_count(low: u64, high: u64, from: u64, end: u64) u64 {
+    let b: Bytes = bytes_of(low, high, 0)
+    if b.ascii {
+        return end - from
     }
-    return n
+    return raw::scalars(b.at + from, end - from, false)
 }
 
 c fn str_utf16_at(low: u64, high: u64, at: u64, by: u64) u64 {
@@ -637,14 +732,7 @@ c fn str_case(out: u64, low: u64, high: u64, from: u64, end: u64, how: u64) u64 
         if count > 15 {
             to = raw::get64(out + 8) + BYTES
         }
-        for i in 0..<count {
-            let x: u8 = raw::get8(to + i)
-            if how == 0 && x >= 'A' && x <= 'Z' {
-                raw::set8(to + i, x + 32)
-            } else if how != 0 && x >= 'a' && x <= 'z' {
-                raw::set8(to + i, x - 32)
-            }
-        }
+        raw::change_case(to, count, how == 0)
         return 0
     }
     let whole: String = kova_text(b.at + from, count)

@@ -1,0 +1,4 @@
+xT xUyU ["a", "b"] gG<Int> [nil, nil] eEmaybe fE eEmaybe fE pPlainqPlain 4PlainzPlain
+xT [] xT xUyU ["a", "b"] xUyU gG<String> [nil, nil] gG<String> eEmaybe fE [] eEmaybe fE pPlainqPlain [] 3PlainzPlain
+eEnone
+exit 0

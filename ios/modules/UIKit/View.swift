@@ -315,7 +315,9 @@ import CoreGraphics
             let all = panel.bounds.inset(by: panel.safe), own = convert(bounds, to: panel)
             return UIEdgeInsets(top: max(0, min(own.height, all.minY - own.minY)), left: 0, bottom: max(0, min(own.height, own.maxY - all.maxY)), right: 0)
         }
-        let all = window.bounds.inset(by: window.safeAreaInsets), own = convert(bounds, to: window)
+        var top: UIView = self
+        while let one = top.superview, one !== window { top = one }
+        let all = window.bounds.inset(by: top.controller == nil ? window.safeAreaInsets : window.rootInsets), own = convert(bounds, to: window)
         return UIEdgeInsets(top: max(0, min(own.height, all.minY - own.minY)), left: max(0, min(own.width, all.minX - own.minX)), bottom: max(0, min(own.height, own.maxY - all.maxY)), right: max(0, min(own.width, own.maxX - all.maxX)))
     }
     open func safeAreaInsetsDidChange() {}
@@ -333,6 +335,8 @@ import CoreGraphics
     open private(set) var gestureRecognizers: [UIGestureRecognizer]?
     /// The finger that moved so far is for something that lies in it, and nothing around that goes with it.
     @_spi(Modules) open func isOthers(_ d: CGPoint) -> Bool { false }
+    /// Before the others, which it is told of a finger before.
+    func insertGestureRecognizer(_ g: UIGestureRecognizer) { gestureRecognizers = [g] + (gestureRecognizers ?? []); g.on = self }
     open func addGestureRecognizer(_ g: UIGestureRecognizer) { g.view?.removeGestureRecognizer(g); gestureRecognizers = (gestureRecognizers ?? []) + [g]; g.on = self }
     open func removeGestureRecognizer(_ g: UIGestureRecognizer) { gestureRecognizers?.removeAll { $0 === g }; if g.on === self { g.on = nil } }
     open func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { true }
