@@ -88,7 +88,7 @@ struct Ground {
         let s = size(p)
         var at = at
         // Everything is laid out from the leading edge: where that is the right one, it is turned over here.
-        if let over, over.turned { let r = over.canvas === g.canvas ? over.frame : g.whole; at.x = r.minX + r.maxX - at.x - s.width }
+        if let over, over.turned { at.x = over.mirrored(CGRect(origin: at, size: s), g).minX }
         if let host = node?.host {
             host.count()
             if turn != host.turn {
@@ -99,6 +99,12 @@ struct Ground {
         }
         (spot, proposal, self.over, canvas) = (CGRect(origin: at, size: s), p, over, g.canvas)
         place(g)
+    }
+    /// Where a room in this box is, that was counted from the leading edge
+    final func mirrored(_ r: CGRect, _ g: Ground) -> CGRect {
+        guard turned else { return r }
+        let all = canvas === g.canvas ? frame : g.whole
+        return CGRect(x: all.minX + all.maxX - r.maxX, y: r.minY, width: r.width, height: r.height)
     }
     /// Puts those inside it, by its `frame`.
     func place(_ g: Ground) {}

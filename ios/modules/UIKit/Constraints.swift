@@ -4,6 +4,8 @@ import CoreGraphics
 
 @_foreign public nonisolated enum NSLayoutAttribute: Int, Sendable {
     case notAnAttribute, left, right, top, bottom, leading, trailing, width, height, centerX, centerY, lastBaseline, firstBaseline, leftMargin, rightMargin, topMargin, bottomMargin, leadingMargin, trailingMargin, centerXWithinMargins, centerYWithinMargins
+    /// Where it is on the screen depends on the way one reads.
+    var readsAlong: Bool { switch self { case .leading, .trailing, .leadingMargin, .trailingMargin: true; default: false } }
 }
 @MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject {
     let what: NSLayoutAttribute

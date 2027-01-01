@@ -179,7 +179,7 @@ class MovesPicture: MovesPart {
 /// A symbol that goes as another one comes.
 final class SwapsSymbol: MovesPicture {
     let swap: SymbolSwap
-    @MainActor init(_ b: PictureBox, _ e: EnvironmentValues, _ c: SymbolCall) { swap = SymbolSwap(c.effect, c.options); super.init(b, e, .default) }
+    @MainActor init(_ b: PictureBox, _ e: EnvironmentValues, _ c: SymbolCall, to new: String?) { swap = SymbolSwap(c.effect, c.options, from: b.image.symbolName, to: new); super.init(b, e, .default) }
     override var isMoving: Bool { MainActor.assumeIsolated { !swap.isOver } }
 }
 extension Color.Resolved {
@@ -289,6 +289,15 @@ extension AnyTransition {
         default: false
         }
     }
+    /// Whether it needs no animation to be seen, as those of symbols.
+    var goesAlone: Bool {
+        switch own {
+        case .custom(let t): t is SymbolEffectTransition
+        case .both(let x, let y), .sides(let x, let y): x.goesAlone || y.goesAlone
+        case .timed(let t, _): t.goesAlone
+        default: false
+        }
+    }
     /// The view with those modifiers, as they are while it comes, is there or goes.
     @MainActor func around(_ v: any View, _ phase: TransitionPhase) -> any View {
         switch own {
@@ -381,10 +390,11 @@ extension Box {
 }
 extension Node {
     /// Whether it, or what it is all that is seen of, is new to a tree that something moves.
-    final var isComing: Bool {
+    final var isComing: Bool { comes(alone: false) }
+    final func comes(alone: Bool) -> Bool {
         guard let host, host.isBusy else { return false }
         var at = self
-        while let up = at.up { if up.born != host.turn { return !host.isWaking && host.motion(for: up) != nil }; if !up.passes(at) { return false }; at = up }
+        while let up = at.up { if up.born != host.turn { return !host.isWaking && (host.motion(for: up) != nil || alone && !host.isStill(for: up)) }; if !up.passes(at) { return false }; at = up }
         return false
     }
     /// One under it is no longer among its views: out of the tree at once, or along its transition.
@@ -394,10 +404,11 @@ extension Node {
         var wait = 0.0, some = false
         for b in boxes {
             let t = b.transition, parts = t.parts(goes: true, a)
-            guard parts.contains(where: { $0.by != nil }) || t.isMade && a != nil else { continue }
+            let alone = t.goesAlone && !host.isStill(for: self)
+            guard parts.contains(where: { $0.by != nil }) || t.isMade && (a != nil || alone) else { continue }
             some = true
             b.coming = b.coming.map { Coming(back: $0, a) } ?? Coming(parts, goes: true)
-            wait = max(wait, parts.map { $0.by?.rests ?? 0 }.max() ?? 0, a?.rests ?? 0)
+            wait = max(wait, parts.map { $0.by?.rests ?? 0 }.max() ?? 0, a?.rests ?? 0, alone ? 0.2 : 0)
         }
         guard some else { return kid.end() }
         for b in boxes { b.phase(.didDisappear) }

@@ -190,12 +190,18 @@ import CoreGraphics
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
     open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0
-    open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { tiesChanged(); setNeedsDisplay() } } }
+    open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { goesTheOtherWay() } } }
+    /// What lies in it, and what it draws, is turned over.
+    private func goesTheOtherWay() { tiesChanged(); setNeedsLayout(); setNeedsDisplay() }
     open var mask: UIView? { didSet { layer.mask = mask?.layer; oldValue?.masks = nil; mask?.masks = self } }
     /// Who it is the mask of: in no window itself, it moves where that one is in one.
     private weak var masks: UIView?
     private var showsSomewhere: Bool { window != nil || sequence(first: self, next: \.superview).contains { $0.masks?.showsSomewhere == true } }
     open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.userInterfaceLayoutDirection(for: semanticContentAttribute, relativeTo: traitCollection.layoutDirection) }
+    /// Where a room in it is, that was counted from where words begin: what has to do with the way one reads is laid out from the left, and turned over here.
+    final func mirrored(_ r: CGRect, in all: CGRect? = nil) -> CGRect { effectiveUserInterfaceLayoutDirection == .rightToLeft ? { CGRect(x: $0.minX + $0.maxX - r.maxX, y: r.minY, width: r.width, height: r.height) }(all ?? bounds) : r }
+    /// A picture looks the other way where one reads from the other side, if it means to.
+    final func turns(_ i: UIImage?) -> Bool { i.map { ($0.flipsForRightToLeftLayoutDirection || $0.symbolName.map { Symbol($0).turns } == true) && effectiveUserInterfaceLayoutDirection == .rightToLeft } ?? false }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIScreen.main.traitCollection.layoutDirection) }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute, relativeTo d: UIUserInterfaceLayoutDirection) -> UIUserInterfaceLayoutDirection { switch a { case .unspecified: d; case .forceRightToLeft: .rightToLeft; default: .leftToRight } }
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
@@ -519,7 +525,7 @@ import CoreGraphics
     func traitsMayHaveChanged() {
         let was = lastTraits, now = traitCollection, first = was == nil
         lastTraits = now
-        if !first, was !== now { Stamps.turned(self) }
+        if let was, was !== now { Stamps.turned(self); if was.layoutDirection != now.layoutDirection { goesTheOtherWay() } }
         // One that was made before it was anywhere has the colours of nowhere.
         if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
         // Measured: one that comes to where it is seen for the first time hears of it too, as if it had been like the screen.
@@ -666,7 +672,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let r = place(i.size)
         if swap?.way.isOver == true { swap = nil }
         if let (old, way) = swap { old.write(into: list, in: place(old.size), tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: way.goes, smooth: layer.isSmooth) }
-        let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft && (i.flipsForRightToLeftLayoutDirection || i.symbolName.map { Symbol($0).turns } == true)
+        let turned = turns(i)
         if turned { list.save(); list.mirror(in: r) }
         if let shade { list.layer(filters: [.colors(Looks.darker(shade))]) }
         seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: swap?.way.comes ?? moving, smooth: layer.isSmooth) }

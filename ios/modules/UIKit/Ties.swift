@@ -189,12 +189,12 @@ struct Side {
         let turned = (root === c.firstItem ? root : NSLayoutConstraint.view(c.firstItem)?.superview ?? root).effectiveUserInterfaceLayoutDirection == .rightToLeft
         let s = Side(c.firstAttribute, turned: turned), t = Side(c.secondAttribute, turned: turned)
         guard s.axis == axis, let (i, gi) = item(c.firstItem, other: c.secondItem, s) else { return }
-        if c.secondAttribute == .notAnAttribute { return tie(i, s, c.relation, nil, t, 0, c.constant, c.priority.rawValue, gi, from: c) }
-        // From right to left, 10 after where something begins is to the left of it.
-        let flips = turned && [c.firstAttribute, c.secondAttribute].contains { [.leading, .trailing, .leadingMargin, .trailingMargin].contains($0) }
+        // Where it reads from the right, farther on is farther to the left.
+        let flips = turned && (c.firstAttribute.readsAlong || c.secondAttribute.readsAlong), r = !flips || c.relation == .equal ? c.relation : c.relation == .lessThanOrEqual ? .greaterThanOrEqual : .lessThanOrEqual, far = flips ? -c.constant : c.constant
+        if c.secondAttribute == .notAnAttribute { return tie(i, s, r, nil, t, 0, far, c.priority.rawValue, gi, from: c) }
         // One that is gone says nothing any more.
         guard let (j, gj) = item(c.secondItem, other: c.firstItem, t) else { return }
-        tie(i, s, flips ? NSLayoutConstraint.Relation(rawValue: -c.relation.rawValue)! : c.relation, j, t, c.multiplier, flips ? -c.constant : c.constant, c.priority.rawValue, gi, gj, from: c)
+        tie(i, s, r, j, t, c.multiplier, far, c.priority.rawValue, gi, gj, from: c)
     }
     private func wide(_ i: Int) -> Double { wides?[i] ?? 0 }
     /// What a view says of its own size
