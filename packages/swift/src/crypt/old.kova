@@ -1,0 +1,185 @@
+// MD2 and MD4 (RFC 1319, RFC 1320), which prove nothing any more, for who still asks. What one that
+// goes on has is in the numbers that CommonCrypto keeps for it.
+
+// 32 of them in each text, two digits for one
+const PI: [8]String = [
+    "292e43c9a2d87c013d3654a1ecf0061362a705f3c0c7738c98932bd9bc4c82ca",
+    "1e9b573cfdd4e01667426f188a17e512be4ec4d6da9ede49a0fbf58ebb2fee7a",
+    "a968799115b2073f94c210890b225f21807f5d9a5a903227353ecce7bff79703",
+    "ff1930b348a5b5d1d75e922aac56aac64fb838d296a47db676fc6be29c7404f1",
+    "459d705964718720865bcf65e62da8021b6025adaeb0b9f61c46616934407e0f",
+    "5547a323dd51af3ac35cf9cebac5ea262c530d6e85288409d3dfcdf441814d52",
+    "6adc37c86cc1abfa24e17b080cbdb14a7888958be363e86de9cbd5fe3b001d39",
+    "f2efb70e6658d0e4a67772f8eb754b0a314450b48fed1f1adb998d339f118314",
+]
+
+fn of_pi(x: u8) u8 {
+    return u8(pair(PI[usize(x / 32)], usize(x % 32)))
+}
+
+pub struct Md2 {
+    held: List<u8>,
+    sum: [16]u8,
+    state: [16]u8,
+}
+
+pub fn Md2.new() Md2 {
+    return Md2{ held: List<u8>.new(), sum: [16]u8.filled(0), state: [16]u8.filled(0) }
+}
+
+fn (h: mut Md2)->block(x: []u8) {
+    var all = [48]u8.filled(0)
+    for i in 0..<16 {
+        all[i] = h.state[i]
+        all[16 + i] = x[i]
+        all[32 + i] = h.state[i] ^ x[i]
+    }
+    var t: u8 = 0
+    for round in 0..<18 {
+        for k in 0..<48 {
+            all[k] ^= of_pi(t)
+            t = all[k]
+        }
+        t = t +% u8(round)
+    }
+    for i in 0..<16 {
+        h.state[i] = all[i]
+    }
+}
+
+pub fn (h: mut Md2)->update(bytes: []u8) {
+    for one in bytes {
+        h.held->push(one)
+        if h.held.len() == 16 {
+            let x: List<u8> = h.held.clone()
+            h.held->clear()
+            var last: u8 = h.sum[15]
+            for i, b in x {
+                h.sum[i] ^= of_pi(b ^ last)
+                last = h.sum[i]
+            }
+            h->block(x)
+        }
+    }
+}
+
+pub fn (h: mut Md2)->end() [16]u8 {
+    let left: usize = 16 - h.held.len()
+    h->update(List<u8>.filled(left, u8(left)))
+    let sum: [16]u8 = h.sum
+    h->block(sum)
+    return h.state
+}
+
+// As CommonCrypto lays it out: how many bytes are held, those, the sum and the state
+pub fn (h: Md2).words() List<u8> {
+    var out = List<u8>.new()
+    out->append(u32.to_little_endian(u32(h.held.len())))
+    out->append(h.held)
+    out->append(List<u8>.filled(20 - out.len(), 0))
+    out->append(h.sum)
+    out->append(h.state)
+    return out
+}
+
+pub fn Md2.of(words: []u8) Md2 {
+    var out = Md2.new()
+    out.held->append(words[4..<(4 + usize(words[0] & 15))])
+    for i in 0..<16 {
+        out.sum[i] = words[20 + i]
+        out.state[i] = words[36 + i]
+    }
+    return out
+}
+
+pub struct Md4 {
+    state: [4]u32,
+    count: u64,
+    held: List<u8>,
+}
+
+pub fn Md4.new() Md4 {
+    return Md4{
+        state: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476],
+        count: 0,
+        held: List<u8>.new(),
+    }
+}
+
+// Which word of the block each step takes, and how far it turns
+const ORDER: String = "0123456789abcdef048c159d26ae37bf084c2a6e195d3b7f"
+
+const SHIFTS: [12]u32 = [3, 7, 11, 19, 3, 5, 9, 13, 3, 9, 11, 15]
+
+fn (h: mut Md4)->block(x: []u8) {
+    var a: u32 = h.state[0]
+    var b: u32 = h.state[1]
+    var c: u32 = h.state[2]
+    var d: u32 = h.state[3]
+    for i in 0..<48 {
+        let word: usize = 4 * usize(nibble(ORDER, i))
+        var sum: u32 = a +% u32.from_little_endian(x[word..<(word + 4)])
+        if i < 16 {
+            sum = sum +% ((b & c) | (~b & d))
+        } else if i < 32 {
+            sum = sum +% ((b & c) | (b & d) | (c & d)) +% 0x5a827999
+        } else {
+            sum = sum +% (b ^ c ^ d) +% 0x6ed9eba1
+        }
+        let by: u32 = SHIFTS[4 * (i / 16) + i % 4]
+        a = d
+        d = c
+        c = b
+        b = (sum << by) | (sum >> (32 - by))
+    }
+    h.state[0] = h.state[0] +% a
+    h.state[1] = h.state[1] +% b
+    h.state[2] = h.state[2] +% c
+    h.state[3] = h.state[3] +% d
+}
+
+pub fn (h: mut Md4)->update(bytes: []u8) {
+    h.count += u64(bytes.len())
+    for one in bytes {
+        h.held->push(one)
+        if h.held.len() == 64 {
+            let x: List<u8> = h.held.clone()
+            h.held->clear()
+            h->block(x)
+        }
+    }
+}
+
+pub fn (h: mut Md4)->end() List<u8> {
+    let bits: u64 = 8 * h.count
+    h->update([u8(0x80)])
+    h->update(List<u8>.filled((120 - h.held.len()) % 64, 0))
+    h->update(u64.to_little_endian(bits))
+    var out = List<u8>.new()
+    for one in h.state {
+        out->append(u32.to_little_endian(one))
+    }
+    return out
+}
+
+// The state, how many bytes there were, and those that are held
+pub fn (h: Md4).words() List<u8> {
+    var out = List<u8>.new()
+    for one in h.state {
+        out->append(u32.to_little_endian(one))
+    }
+    out->append(u64.to_little_endian(h.count))
+    out->append(h.held)
+    out->append(List<u8>.filled(88 - out.len(), 0))
+    return out
+}
+
+pub fn Md4.of(words: []u8) Md4 {
+    var out = Md4.new()
+    for i in 0..<4 {
+        out.state[i] = u32.from_little_endian(words[(4 * i)..<(4 * i + 4)])
+    }
+    out.count = u64.from_little_endian(words[16..<24])
+    out.held->append(words[24..<(24 + usize(out.count % 64))])
+    return out
+}

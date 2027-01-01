@@ -167,6 +167,9 @@ pub const HOW_SELF: u8 = 6
 // `T!`, taken as what is in it
 pub const HOW_FORCED: u8 = 7
 
+// What a `Give` says of a closure whose end isn't reached
+pub const NEVER_ENDS: u32 = 1
+
 // A chain with a `?` in it ends here; `base` is what it gives before it is made optional
 pub const HOW_CHAIN: u8 = 8
 
@@ -263,6 +266,8 @@ pub struct Solver {
     numbers: bool,
     // Whether a closure after a call went to the last that takes one, not to the first
     backward: bool,
+    // What is solved goes to a type that is said
+    goes: bool,
     pub scope: u32,
     pub ctx: u32,
     // While a chain of members and calls is read: what its `.x` is a member of, and whether it has
@@ -298,6 +303,7 @@ pub fn Solver.new(base: u32) Solver {
         loose: false,
         numbers: false,
         backward: false,
+        goes: false,
         scope: 0,
         ctx: 0,
         implicit: 0,
@@ -788,6 +794,14 @@ fn (w: mut Program)->run(con: u32) bool {
                 b = T_VOID
             }
             if w.is_core(a, W_BIG_NEVER) || (b == T_VOID && a == T_VOID) {
+                return true
+            }
+            if c.d == NEVER_ENDS {
+                // `{ …; throw Bad() }`: whatever is asked for, and nothing if nobody asks.
+                if w.types.kind(b) == Kd.Var {
+                    w.s.cons[usize(con)].done = false
+                    w->wait_on(con, b)
+                }
                 return true
             }
             if b == T_VOID {
@@ -1431,14 +1445,8 @@ fn (w: Program).is_wide(type: u32) bool {
             }
             return false
         }
-        Kd.Tuple => {
-            for i in 0..<(usize(t.count) / 2) {
-                if w.is_wide(w.types.part(type, 2 * i + 1)) {
-                    return true
-                }
-            }
-            return false
-        }
+        // One with names goes to one without.
+        Kd.Tuple => return true
         _ => return false
     }
 }

@@ -286,6 +286,10 @@ pub fn (w: mut World)->make(number: u32, at: u64) ?String {
         id = w.meant(id)
     }
     if (w.decls[usize(id)].flags & D_DEFINED) == 0 {
+        w->open_more()
+        id = w.meant(id)
+    }
+    if (w.decls[usize(id)].flags & D_DEFINED) == 0 {
         return "not ready: the function `${name}`"
     }
     w.m.told = w.decls.len()

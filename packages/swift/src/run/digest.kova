@@ -1,90 +1,470 @@
 import c
+import std
 import std::crypto
+import std::math
 import std::ptr
+import swiftc::crypt
 import swiftc::raw
 
-// What CryptoKit and a login ask of hashes. The state of one that goes on lies in the program's own
-// memory: so a copy of it is one of its own, as with any Swift value. It is numbers and no more.
+// What CryptoKit, CommonCrypto and a login ask of hashes. The state of one that goes on lies in the
+// program's own memory: so a copy of it is one of its own, as with any Swift value. It is numbers
+// and no more.
 
-// `what`: 0 begins, 1 takes `count` bytes, 2 puts the hash at `out`. `kind`: 0 MD5, 1 SHA-1, 3
-// SHA-256, 4 SHA-384, 5 SHA-512.
+interface Sum {
+    fn Self.begun() Self
+    // One whose state is at an address, and to put it there
+    fn Self.kept(state: u64) Self
+    fn (h: Self).keep(state: u64)
+    // How many bytes a block of it has, and what it ends in
+    fn Self.sizes() [2]u64
+    fn (h: mut Self)->take(bytes: []u8)
+    fn (h: Self).sum(out: mut [64]u8)
+}
+
+struct Md5 implements Sum {
+    h: crypto::Md5,
+}
+
+fn Md5.begun() Md5 {
+    return Md5{ h: crypto::Md5.new() }
+}
+
+#c(never_blocks)
+fn Md5.kept(state: u64) Md5 {
+    var h = crypto::Md5.new()
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_take(words, state, 88)
+    return Md5{ h: h }
+}
+
+#c(never_blocks)
+fn (s: Md5).keep(state: u64) {
+    var h: crypto::Md5 = s.h
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_put(state, words, 88)
+}
+
+fn Md5.sizes() [2]u64 {
+    return [64, 16]
+}
+
+fn (s: mut Md5)->take(bytes: []u8) {
+    s.h->update(bytes)
+}
+
+fn (s: Md5).sum(out: mut [64]u8) {
+    out[..<16] = s.h.digest()
+}
+
+struct Sha1 implements Sum {
+    h: crypto::Sha1,
+}
+
+fn Sha1.begun() Sha1 {
+    return Sha1{ h: crypto::Sha1.new() }
+}
+
+#c(never_blocks)
+fn Sha1.kept(state: u64) Sha1 {
+    var h = crypto::Sha1.new()
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_take(words, state, 96)
+    return Sha1{ h: h }
+}
+
+#c(never_blocks)
+fn (s: Sha1).keep(state: u64) {
+    var h: crypto::Sha1 = s.h
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_put(state, words, 96)
+}
+
+fn Sha1.sizes() [2]u64 {
+    return [64, 20]
+}
+
+fn (s: mut Sha1)->take(bytes: []u8) {
+    s.h->update(bytes)
+}
+
+fn (s: Sha1).sum(out: mut [64]u8) {
+    out[..<20] = s.h.digest()
+}
+
+struct Sha256 implements Sum {
+    h: crypto::Sha256,
+}
+
+fn Sha256.begun() Sha256 {
+    return Sha256{ h: crypto::Sha256.new() }
+}
+
+#c(never_blocks)
+fn Sha256.kept(state: u64) Sha256 {
+    var h = crypto::Sha256.new()
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_take(words, state, 104)
+    return Sha256{ h: h }
+}
+
+#c(never_blocks)
+fn (s: Sha256).keep(state: u64) {
+    var h: crypto::Sha256 = s.h
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_put(state, words, 104)
+}
+
+fn Sha256.sizes() [2]u64 {
+    return [64, 32]
+}
+
+fn (s: mut Sha256)->take(bytes: []u8) {
+    s.h->update(bytes)
+}
+
+fn (s: Sha256).sum(out: mut [64]u8) {
+    out[..<32] = s.h.digest()
+}
+
+struct Sha384 implements Sum {
+    h: crypto::Sha384,
+}
+
+fn Sha384.begun() Sha384 {
+    return Sha384{ h: crypto::Sha384.new() }
+}
+
+#c(never_blocks)
+fn Sha384.kept(state: u64) Sha384 {
+    var h = crypto::Sha384.new()
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_take(words, state, 200)
+    return Sha384{ h: h }
+}
+
+#c(never_blocks)
+fn (s: Sha384).keep(state: u64) {
+    var h: crypto::Sha384 = s.h
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_put(state, words, 200)
+}
+
+fn Sha384.sizes() [2]u64 {
+    return [128, 48]
+}
+
+fn (s: mut Sha384)->take(bytes: []u8) {
+    s.h->update(bytes)
+}
+
+fn (s: Sha384).sum(out: mut [64]u8) {
+    out[..<48] = s.h.digest()
+}
+
+struct Sha512 implements Sum {
+    h: crypto::Sha512,
+}
+
+fn Sha512.begun() Sha512 {
+    return Sha512{ h: crypto::Sha512.new() }
+}
+
+#c(never_blocks)
+fn Sha512.kept(state: u64) Sha512 {
+    var h = crypto::Sha512.new()
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_take(words, state, 200)
+    return Sha512{ h: h }
+}
+
+#c(never_blocks)
+fn (s: Sha512).keep(state: u64) {
+    var h: crypto::Sha512 = s.h
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_put(state, words, 200)
+}
+
+fn Sha512.sizes() [2]u64 {
+    return [128, 64]
+}
+
+fn (s: mut Sha512)->take(bytes: []u8) {
+    s.h->update(bytes)
+}
+
+fn (s: Sha512).sum(out: mut [64]u8) {
+    out[..<64] = s.h.digest()
+}
+
+// That of 256 from another start, and less of it at the end
+struct Sha224 implements Sum {
+    h: crypto::Sha256,
+}
+
+const START_224: [8]u32 = [
+    0xc1059ed8,
+    0x367cd507,
+    0x3070dd17,
+    0xf70e5939,
+    0xffc00b31,
+    0x68581511,
+    0x64f98fa7,
+    0xbefa4fa4,
+]
+
+fn Sha224.begun() Sha224 {
+    var h = crypto::Sha256.new()
+    let words: Ptr<u32> = ptr::cast(ptr::of(mut h))
+    ptr::copy(words, START_224)
+    return Sha224{ h: h }
+}
+
+#c(never_blocks)
+fn Sha224.kept(state: u64) Sha224 {
+    var h = crypto::Sha256.new()
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_take(words, state, 104)
+    return Sha224{ h: h }
+}
+
+#c(never_blocks)
+fn (s: Sha224).keep(state: u64) {
+    var h: crypto::Sha256 = s.h
+    let words: Ptr<u8> = ptr::cast(ptr::of(mut h))
+    c::sw_put(state, words, 104)
+}
+
+fn Sha224.sizes() [2]u64 {
+    return [64, 28]
+}
+
+fn (s: mut Sha224)->take(bytes: []u8) {
+    s.h->update(bytes)
+}
+
+fn (s: Sha224).sum(out: mut [64]u8) {
+    out[..<32] = s.h.digest()
+}
+
+// `what`: 0 begins, 1 takes `count` bytes, 2 puts the hash at `out`. `kind`: 0 MD5, 1 SHA-1, 2
+// SHA-224, 3 SHA-256, 4 SHA-384, 5 SHA-512, 6 MD4, 7 MD2. What it gives is how long the hash is.
 #c(never_blocks)
 c fn digest_step(kind: u64, what: u64, state: u64, from: u64, count: u64, out: u64) u64 {
-    var bytes = List<u8>.new()
-    if what == 1 {
-        raw::take(from, count, mut bytes)
-    }
     match kind {
-        0 => {
-            var h = crypto::Md5.new()
-            if what != 0 {
-                let p: Ptr<u8> = ptr::cast(ptr::of(mut h))
-                c::sw_take(p, state, 88)
-                h->update(bytes)
-            }
-            if what == 2 {
-                raw::put(out, h.digest())
-            } else {
-                let q: Ptr<u8> = ptr::cast(ptr::of(mut h))
-                c::sw_put(state, q, 88)
-            }
+        0 => return step<Md5>(what, state, from, count, out)
+        1 => return step<Sha1>(what, state, from, count, out)
+        2 => return step<Sha224>(what, state, from, count, out)
+        3 => return step<Sha256>(what, state, from, count, out)
+        4 => return step<Sha384>(what, state, from, count, out)
+        5 => return step<Sha512>(what, state, from, count, out)
+        6 => return old_step(what, state, from, count, out)
+        _ => return older_step(what, state, from, count, out)
+    }
+}
+
+// Some at a time, so that not all of them are there twice
+const AT_ONCE: u64 = 64 << 10
+
+fn take_from<H: Sum>(h: mut H, from: u64, count: u64) {
+    var i: u64 = 0
+    for i < count {
+        var bytes = List<u8>.new()
+        raw::take(from + i, math::min(count - i, AT_ONCE), mut bytes)
+        h->take(bytes)
+        i += AT_ONCE
+    }
+}
+
+fn step<H: Sum>(what: u64, state: u64, from: u64, count: u64, out: u64) u64 {
+    let long: u64 = H.sizes()[1]
+    if what == 0 {
+        let h: H = H.begun()
+        h.keep(state)
+        return long
+    }
+    var h: H = H.kept(state)
+    if what == 1 {
+        take_from(mut h, from, count)
+        h.keep(state)
+    } else {
+        var sum = [64]u8.filled(0)
+        h.sum(mut sum)
+        raw::put(out, sum[..<usize(long)])
+    }
+    return long
+}
+
+fn old_step(what: u64, state: u64, from: u64, count: u64, out: u64) u64 {
+    var h = crypt::Md4.new()
+    if what != 0 {
+        var words = List<u8>.new()
+        raw::take(state, 88, mut words)
+        h = crypt::Md4.of(words)
+        var bytes = List<u8>.new()
+        raw::take(from, count, mut bytes)
+        h->update(bytes)
+    }
+    if what == 2 {
+        raw::put(out, h->end())
+    } else {
+        raw::put(state, h.words())
+    }
+    return 16
+}
+
+fn older_step(what: u64, state: u64, from: u64, count: u64, out: u64) u64 {
+    var h = crypt::Md2.new()
+    if what != 0 {
+        var words = List<u8>.new()
+        raw::take(state, 52, mut words)
+        h = crypt::Md2.of(words)
+        var bytes = List<u8>.new()
+        raw::take(from, count, mut bytes)
+        h->update(bytes)
+    }
+    if what == 2 {
+        raw::put(out, h->end())
+    } else {
+        raw::put(state, h.words())
+    }
+    return 16
+}
+
+// ---- codes that prove a message (RFC 2104), and keys made of passwords (RFC 8018) ----
+
+fn keyed<H: Sum>(key: []u8, mask: u8) H {
+    let block: usize = usize(H.sizes()[0])
+    var first = [128]u8.filled(mask)
+    if key.len() > block {
+        var h: H = H.begun()
+        h->take(key)
+        var sum = [64]u8.filled(0)
+        h.sum(mut sum)
+        for i in 0..<usize(H.sizes()[1]) {
+            first[i] = mask ^ sum[i]
         }
-        1 => {
-            var h = crypto::Sha1.new()
-            if what != 0 {
-                let p: Ptr<u8> = ptr::cast(ptr::of(mut h))
-                c::sw_take(p, state, 96)
-                h->update(bytes)
-            }
-            if what == 2 {
-                raw::put(out, h.digest())
-            } else {
-                let q: Ptr<u8> = ptr::cast(ptr::of(mut h))
-                c::sw_put(state, q, 96)
-            }
-        }
-        3 => {
-            var h = crypto::Sha256.new()
-            if what != 0 {
-                let p: Ptr<u8> = ptr::cast(ptr::of(mut h))
-                c::sw_take(p, state, 104)
-                h->update(bytes)
-            }
-            if what == 2 {
-                raw::put(out, h.digest())
-            } else {
-                let q: Ptr<u8> = ptr::cast(ptr::of(mut h))
-                c::sw_put(state, q, 104)
-            }
-        }
-        4 => {
-            var h = crypto::Sha384.new()
-            if what != 0 {
-                let p: Ptr<u8> = ptr::cast(ptr::of(mut h))
-                c::sw_take(p, state, 200)
-                h->update(bytes)
-            }
-            if what == 2 {
-                raw::put(out, h.digest())
-            } else {
-                let q: Ptr<u8> = ptr::cast(ptr::of(mut h))
-                c::sw_put(state, q, 200)
-            }
-        }
-        _ => {
-            var h = crypto::Sha512.new()
-            if what != 0 {
-                let p: Ptr<u8> = ptr::cast(ptr::of(mut h))
-                c::sw_take(p, state, 200)
-                h->update(bytes)
-            }
-            if what == 2 {
-                raw::put(out, h.digest())
-            } else {
-                let q: Ptr<u8> = ptr::cast(ptr::of(mut h))
-                c::sw_put(state, q, 200)
-            }
+    } else {
+        for i, b in key {
+            first[i] = mask ^ b
         }
     }
+    var h: H = H.begun()
+    h->take(first[..<block])
+    return h
+}
+
+// Where the key of a code that goes on is kept, for its end: after the state of a hash. Both fit
+// where CommonCrypto has room for them.
+const OUTER: u64 = 200
+
+// `what`: 0 begins with a key, 1 takes bytes, 2 puts the code at `out`.
+#c(never_blocks)
+c fn mac_step(kind: u64, what: u64, state: u64, from: u64, count: u64, out: u64) u64 {
+    match kind {
+        0 => return mac<Md5>(what, state, from, count, out)
+        1 => return mac<Sha1>(what, state, from, count, out)
+        2 => return mac<Sha224>(what, state, from, count, out)
+        3 => return mac<Sha256>(what, state, from, count, out)
+        4 => return mac<Sha384>(what, state, from, count, out)
+        _ => return mac<Sha512>(what, state, from, count, out)
+    }
+}
+
+fn mac<H: Sum>(what: u64, state: u64, from: u64, count: u64, out: u64) u64 {
+    if what == 0 {
+        var bytes = List<u8>.new()
+        raw::take(from, count, mut bytes)
+        let inner: H = keyed<H>(bytes, 0x36)
+        inner.keep(state)
+        // The key itself, or what it comes to
+        let block: usize = usize(H.sizes()[0])
+        var key = List<u8>.filled(block, 0)
+        if bytes.len() > block {
+            var h: H = H.begun()
+            h->take(bytes)
+            var sum = [64]u8.filled(0)
+            h.sum(mut sum)
+            key[..<usize(H.sizes()[1])] = sum[..<usize(H.sizes()[1])]
+        } else {
+            key[..<bytes.len()] = bytes
+        }
+        raw::put(state + OUTER, key)
+        return 0
+    }
+    var inner: H = H.kept(state)
+    if what == 1 {
+        take_from(mut inner, from, count)
+        inner.keep(state)
+        return 0
+    }
+    var sum = [64]u8.filled(0)
+    inner.sum(mut sum)
+    var key = List<u8>.new()
+    raw::take(state + OUTER, H.sizes()[0], mut key)
+    var outer: H = keyed<H>(key, 0x5c)
+    outer->take(sum[..<usize(H.sizes()[1])])
+    outer.sum(mut sum)
+    raw::put(out, sum[..<usize(H.sizes()[1])])
     return 0
+}
+
+// PBKDF2
+#c(never_blocks)
+c fn derive_key(
+    kind: u64,
+    password: u64,
+    count: u64,
+    salt: u64,
+    salt_count: u64,
+    rounds: u64,
+    out: u64,
+    out_count: u64,
+) u64 {
+    var key = List<u8>.new()
+    raw::take(password, count, mut key)
+    var more = List<u8>.new()
+    raw::take(salt, salt_count, mut more)
+    let made: List<u8>
+    match kind {
+        0 => made = derived<Md5>(key, more, rounds, out_count)
+        1 => made = derived<Sha1>(key, more, rounds, out_count)
+        2 => made = derived<Sha224>(key, more, rounds, out_count)
+        3 => made = derived<Sha256>(key, more, rounds, out_count)
+        4 => made = derived<Sha384>(key, more, rounds, out_count)
+        _ => made = derived<Sha512>(key, more, rounds, out_count)
+    }
+    raw::put(out, made)
+    return 0
+}
+
+fn derived<H: Sum & std::Clone>(key: []u8, salt: []u8, rounds: u64, count: u64) List<u8> {
+    let inner: H = keyed<H>(key, 0x36)
+    let outer: H = keyed<H>(key, 0x5c)
+    let long: usize = usize(H.sizes()[1])
+    var out = List<u8>.new()
+    var number: u32 = 0
+    for u64(out.len()) < count {
+        number += 1
+        var all = [64]u8.filled(0)
+        var last = [64]u8.filled(0)
+        for round in 0..<rounds {
+            var h: H = inner.clone()
+            if round == 0 {
+                h->take(salt)
+                h->take(u32.to_big_endian(number))
+            } else {
+                h->take(last[..<long])
+            }
+            h.sum(mut last)
+            var k: H = outer.clone()
+            k->take(last[..<long])
+            k.sum(mut last)
+            for i in 0..<long {
+                all[i] ^= last[i]
+            }
+        }
+        out->append(all[..<long])
+    }
+    out->keep_first(usize(count))
+    return out
 }

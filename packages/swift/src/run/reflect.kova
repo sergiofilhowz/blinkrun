@@ -335,6 +335,12 @@ fn (r: mut Runner)->meta_cast(info: u64, to: u64) u64 {
     return 0
 }
 
+// What is known of the type of a type: of `Int.Type`, asked with `Int`
+fn (r: mut Runner)->meta_of(info: u64) u64 {
+    let type: u32 = r.m.info_types.get(info) ?? 0
+    return r.m->info(r.m.w.types->make(lang::Kd.Meta, type, []))
+}
+
 // ---- found by name ----
 
 // Puts the method of an object that has this name at `out`, as a function

@@ -403,11 +403,14 @@ fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                     W_BIG_SENDABLE => flags |= FUN_SENDABLE
                     W_BIG_MAIN_ACTOR => flags |= FUN_MAIN
                     W_CONVENTION => {
-                        // `block` and `thin` are closures like any other.
+                        // `thin` is a closure like any other.
                         if one.b != 0 {
                             let which: u32 = w.node(w.node(w.p.tree.item(one.b, 0)).b).a
                             if w.p.atoms.name(which) == "c" {
                                 flags |= FUN_C
+                            }
+                            if w.p.atoms.name(which) == "block" {
+                                flags |= FUN_BLOCK
                             }
                         }
                     }
@@ -571,7 +574,18 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
 fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: Where) u32 {
     let d: Decl = w.decl(decl)
     match d.kind {
-        Dk.Generic => return w.types->make(Kd.Param, decl, [])
+        Dk.Generic => {
+            if base != 0 && w.types.kind(base) == Kd.Nominal {
+                // `[Int].Element`
+                let g: u32 = w->generics_of(w.types.at(base).a)
+                for i, one in w.generics[usize(g)].all {
+                    if one == decl && i < usize(w.types.at(base).count) {
+                        return w.types.part(base, i)
+                    }
+                }
+            }
+            return w.types->make(Kd.Param, decl, [])
+        }
         Dk.Associated => {
             if base != 0 {
                 return w->member_type(base, d.name, w->generics_of(at.ctx))

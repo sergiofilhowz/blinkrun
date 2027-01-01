@@ -16,6 +16,9 @@
 #include <errno.h>
 #include <time.h>
 #include <ucontext.h>
+#if defined(__x86_64__)
+#include <wmmintrin.h>
+#endif
 
 static inline uint64_t sw_get64(uint64_t at) {
     uint64_t x;
@@ -359,3 +362,90 @@ static inline void sw_watch(uint64_t words) {
     act.sa_flags = SA_SIGINFO | SA_ONSTACK;
     for (int i = 0; i < 5; i++) sigaction(all[i], &act, NULL);
 }
+
+static inline uint64_t sw_place(uint8_t *at) { return (uint64_t)at; }
+
+// AES by the processor's own instructions, for whole blocks: 0 each by itself, 1 that back, 2 CBC,
+// 3 that back, 4 the blocks that a counter of 64 bits gives. `keys` has the 16 bytes of each round. False if
+// the processor has none of them. `to` may be where `from` is.
+#if defined(__x86_64__)
+__attribute__((target("aes,sse2"))) static inline bool sw_aes_blocks(
+    const uint8_t *keys, uint64_t rounds, uint64_t what, uint64_t chain, uint64_t from, uint64_t to, uint64_t count) {
+    __m128i k[15];
+    const __m128i *in = (const __m128i *)from, *given = (const __m128i *)keys;
+    __m128i *out = (__m128i *)to, last = _mm_setzero_si128();
+    uint64_t n = rounds - 1, i = 0;
+    bool back = what == 1 || what == 3;
+    for (uint64_t r = 0; r <= n; r++) k[r] = _mm_loadu_si128(given + (back ? n - r : r));
+    if (back) for (uint64_t r = 1; r < n; r++) k[r] = _mm_aesimc_si128(k[r]);
+    if (what > 1) last = _mm_loadu_si128((const __m128i *)chain);
+    if (what == 2) {
+        for (; i < count; i++) {
+            last = _mm_xor_si128(_mm_xor_si128(last, _mm_loadu_si128(in + i)), k[0]);
+            for (uint64_t r = 1; r < n; r++) last = _mm_aesenc_si128(last, k[r]);
+            last = _mm_aesenclast_si128(last, k[n]);
+            _mm_storeu_si128(out + i, last);
+        }
+        _mm_storeu_si128((__m128i *)chain, last);
+        return true;
+    }
+    uint64_t high = 0, low = 0;
+    if (what == 4) {
+        high = __builtin_bswap64(sw_get64(chain));
+        low = __builtin_bswap64(sw_get64(chain + 8));
+    }
+    while (i < count) {
+        uint64_t some = count - i < 8 ? count - i : 8;
+        __m128i was[8], x[8];
+        for (uint64_t j = 0; j < some; j++) {
+            if (what == 4) {
+                was[j] = _mm_set_epi64x((int64_t)__builtin_bswap64(low), (int64_t)__builtin_bswap64(high));
+                low++;
+            } else {
+                was[j] = _mm_loadu_si128(in + i + j);
+            }
+            x[j] = _mm_xor_si128(was[j], k[0]);
+        }
+        for (uint64_t r = 1; r < n; r++)
+            for (uint64_t j = 0; j < some; j++) x[j] = back ? _mm_aesdec_si128(x[j], k[r]) : _mm_aesenc_si128(x[j], k[r]);
+        for (uint64_t j = 0; j < some; j++) {
+            x[j] = back ? _mm_aesdeclast_si128(x[j], k[n]) : _mm_aesenclast_si128(x[j], k[n]);
+            if (what == 3) {
+                x[j] = _mm_xor_si128(x[j], last);
+                last = was[j];
+            }
+            if (what == 4) x[j] = _mm_xor_si128(x[j], _mm_loadu_si128(in + i + j));
+            _mm_storeu_si128(out + i + j, x[j]);
+        }
+        i += some;
+    }
+    if (what == 3) _mm_storeu_si128((__m128i *)chain, last);
+    if (what == 4) sw_set64(chain + 8, __builtin_bswap64(low));
+    return true;
+}
+// The keys of all rounds, out of one of `n` words
+__attribute__((target("aes,sse2"))) static inline void sw_aes_keys(const uint8_t *key, uint64_t n, uint8_t *out) {
+    uint32_t w[60], constant = 1;
+    memcpy(w, key, 4 * n);
+    for (uint64_t i = n; i < 4 * (n + 7); i++) {
+        uint32_t x = w[i - 1];
+        if (i % n == 0 || (n > 6 && i % n == 4)) {
+            // It gives a word with each byte put for another, among others.
+            x = (uint32_t)_mm_cvtsi128_si32(_mm_aeskeygenassist_si128(_mm_set1_epi32((int32_t)x), 0));
+            if (i % n == 0) {
+                x = ((x >> 8) | (x << 24)) ^ constant;
+                constant = (constant << 1) ^ ((constant >> 7) * 0x11b);
+            }
+        }
+        w[i] = w[i - n] ^ x;
+    }
+    memcpy(out, w, 16 * (n + 7));
+}
+static inline bool sw_has_aes(void) { return __builtin_cpu_supports("aes"); }
+#else
+static inline void sw_aes_keys(const uint8_t *key, uint64_t n, uint8_t *out) {}
+static inline bool sw_aes_blocks(const uint8_t *keys, uint64_t rounds, uint64_t what, uint64_t chain, uint64_t from, uint64_t to, uint64_t count) {
+    return false;
+}
+static inline bool sw_has_aes(void) { return false; }
+#endif

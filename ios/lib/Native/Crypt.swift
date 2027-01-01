@@ -2,16 +2,25 @@
 
 @_native("rt.digest") func _digestStep(_ kind: Int, _ what: Int, _ state: Int, _ from: Int, _ count: Int, _ out: Int) -> Int
 
+@_native("rt.mac") func _macStep(_ kind: Int, _ what: Int, _ state: Int, _ from: Int, _ count: Int, _ out: Int) -> Int
+@_native("rt.derive") func _derive(_ kind: Int, _ password: Int, _ count: Int, _ salt: Int, _ saltCount: Int, _ rounds: Int, _ out: Int, _ outCount: Int) -> Int
+@_native("rt.cryptor") func _cryptorStep(_ what: Int, _ at: Int, _ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ none: Int) -> Int
+
+/// The same over the program's own memory, as CommonCrypto has it: see `digest.kova` and `cryptor.kova`, which say what is asked.
+@discardableResult public func _digestAt(_ kind: Int, _ what: Int, _ state: UnsafeMutableRawPointer, from: UnsafeRawPointer? = nil, _ count: Int = 0, to: UnsafeMutableRawPointer? = nil) -> Int { return _digestStep(kind, what, Int(bitPattern: state), Int(bitPattern: from), count, Int(bitPattern: to)) }
+public func _macAt(_ kind: Int, _ what: Int, _ state: UnsafeMutableRawPointer, from: UnsafeRawPointer? = nil, _ count: Int = 0, to: UnsafeMutableRawPointer? = nil) { _ = _macStep(kind, what, Int(bitPattern: state), Int(bitPattern: from), count, Int(bitPattern: to)) }
+public func _deriveAt(_ kind: Int, _ password: UnsafeRawPointer?, _ count: Int, _ salt: UnsafeRawPointer?, _ saltCount: Int, rounds: Int, _ out: UnsafeMutableRawPointer, _ outCount: Int) { _ = _derive(kind, Int(bitPattern: password), count, Int(bitPattern: salt), saltCount, rounds, Int(bitPattern: out), outCount) }
+public let _cryptorBytes = 400
+public func _cryptorAt(_ what: Int, _ at: UnsafeMutableRawPointer, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int { return _cryptorStep(what, Int(bitPattern: at), a, b, c, d, e, 0) }
+
 /// A hash that goes on: 0 MD5, 1 SHA-1, 2 SHA-224, 3 SHA-256, 4 SHA-384, 5 SHA-512. Its state is in itself, so a copy goes its own way.
 public struct _Digest: Sendable {
     private typealias Five = (UInt64, UInt64, UInt64, UInt64, UInt64)
     private var state: (Five, Five, Five, Five, Five) = ((0, 0, 0, 0, 0), (0, 0, 0, 0, 0), (0, 0, 0, 0, 0), (0, 0, 0, 0, 0), (0, 0, 0, 0, 0))
     private let kind: Int, size: Int
     public init(_ kind: Int) {
-        (self.kind, size) = (kind == 2 ? 3 : kind, [16, 20, 28, 32, 48, 64][kind])
-        _ = withUnsafeMutableBytes(of: &state) { _digestStep(self.kind, 0, Int(bitPattern: $0.baseAddress!), 0, 0, 0) }
-        // SHA-224 is the one of 256 from another start, and less of it at the end.
-        if kind == 2 { state.0 = (0x367c_d507_c105_9ed8, 0xf70e_5939_3070_dd17, 0x6858_1511_ffc0_0b31, 0xbefa_4fa4_64f9_8fa7, state.0.4) }
+        self.kind = kind
+        size = withUnsafeMutableBytes(of: &state) { _digestStep(kind, 0, Int(bitPattern: $0.baseAddress!), 0, 0, 0) }
     }
     public mutating func update(_ bytes: UnsafeRawBufferPointer) {
         if bytes.count == 0 { return }

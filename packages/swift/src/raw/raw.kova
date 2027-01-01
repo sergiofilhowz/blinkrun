@@ -66,6 +66,41 @@ pub fn put(to: u64, bytes: []u8) {
     }
 }
 
+// The keys of all rounds of AES, or none if the processor doesn't do it
+#c(never_blocks)
+pub fn aes_keys(key: []u8) List<u8> {
+    if !c::sw_has_aes() {
+        return List<u8>.new()
+    }
+    let n: usize = key.len() / 4
+    var out = List<u8>.filled(16 * (n + 7), 0)
+    c::sw_aes_keys(ptr::of(key[0]), u64(n), ptr::of(mut out[0]))
+    return out
+}
+
+// AES on whole blocks by the processor's own instructions: see `c.h`. False if it has none.
+#c(never_blocks)
+pub fn aes_blocks(keys: []u8, what: u64, chain: u64, from: u64, to: u64, count: u64) bool {
+    let rounds: u64 = u64(keys.len()) / 16
+    if !c::sw_has_aes() {
+        return false
+    }
+    return c::sw_aes_blocks(ptr::of(keys[0]), rounds, what, chain, from, to, count)
+}
+
+// Blocks each by itself, where the processor does it
+#c(never_blocks)
+pub fn aes_apart(keys: []u8, back: bool, bytes: []u8) List<u8> {
+    var out: List<u8> = bytes.clone()
+    if out.len() > 0 {
+        let at: u64 = c::sw_place(ptr::of(mut out[0]))
+        if !aes_blocks(keys, u64(back), 0, at, at, u64(out.len()) / 16) {
+            out->clear()
+        }
+    }
+    return out
+}
+
 // The bytes at an address, after those of `out`
 #c(never_blocks)
 pub fn take(from: u64, count: u64, out: mut List<u8>) {

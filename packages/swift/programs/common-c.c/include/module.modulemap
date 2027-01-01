@@ -1,0 +1,4 @@
+module Program {
+    header "program.h"
+    export *
+}

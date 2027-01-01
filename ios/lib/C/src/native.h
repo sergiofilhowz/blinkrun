@@ -34,6 +34,12 @@ long __native_current(long which);
 // comes back.
 enum { NATIVE_PARK, NATIVE_WAKE, NATIVE_WAKE_AT, NATIVE_NEW, NATIVE_END };
 long __native_stack(long what, long stack, unsigned long value);
+// Hashes, codes that prove a message, keys made of passwords and ciphers: see `digest.kova` and `cryptor.kova`.
+long __native_digest(long kind, long what, void *state, const void *from, unsigned long count, void *out);
+long __native_mac(long kind, long what, void *state, const void *from, unsigned long count, void *out);
+long __native_derive(long kind, const void *password, unsigned long count, const void *salt, unsigned long salt_count, unsigned long rounds, void *out,
+    unsigned long out_count);
+long __native_cryptor(long what, void *at, unsigned long a, unsigned long b, unsigned long c, unsigned long d, unsigned long e, long unused);
 // Where `errno` is, for C and for Swift
 int *__native_errno(void);
 // `CLOCK_MONOTONIC`, in nanoseconds

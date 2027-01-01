@@ -200,7 +200,7 @@ fn (m: mut Maker)->lay(type: u32) Layout {
             return l
         }
         lang::Kd.Meta => {
-            if m.kind_of(t.a) != lang::Kd.Any && !m.is_class(t.a) {
+            if !m.is_class(t.a) && !m.is_open(t.a) && !m.holds_class(t.a) {
                 return Layout.empty(type)
             }
             var l: Layout = Layout.number(type, code::AS_64)

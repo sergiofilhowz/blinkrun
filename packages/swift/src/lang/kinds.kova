@@ -99,6 +99,9 @@ pub const FUN_SENDING: u32 = 128
 // … or belongs where it is written all the same, `@_inheritActorContext`.
 pub const FUN_INHERITS: u32 = 256
 
+// `@convention(block)`: a closure like any other, but for its name
+pub const FUN_BLOCK: u32 = 512
+
 // A parameter
 pub const ARG_INOUT: u32 = 1
 

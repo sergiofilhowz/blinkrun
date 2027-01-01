@@ -310,12 +310,27 @@ const LIBRARY: [17]String = [
     "wchar",
 ]
 
+// What few programs ask for: read when somebody calls what no other file has
+const MORE: [1]String = ["crypto"]
+
 // Reads what the library declares, once somebody may call it.
 fn (w: mut World)->open_library() {
     if !w.unopened {
         return
     }
     w.unopened = false
+    w.more = true
+    w->open_files(LIBRARY)
+}
+
+fn (w: mut World)->open_more() {
+    if w.more {
+        w.more = false
+        w->open_files(MORE)
+    }
+}
+
+fn (w: mut World)->open_files(names: []String) {
     w.opening = true
     let folder: String = w.r.library.clone()
     var defines = List<String>.from(["_GNU_SOURCE"])
@@ -323,7 +338,7 @@ fn (w: mut World)->open_library() {
         defines->push("__IN_SWIFT")
     }
     let config: u32 = w->add_config(["${folder}/src"], defines)
-    for name in LIBRARY {
+    for name in names {
         if !w->read_unit("${folder}/src/${name}.c", config) {
             panic("the C library isn't at ${folder}")
         }

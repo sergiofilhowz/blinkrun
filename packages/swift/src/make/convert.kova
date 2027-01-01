@@ -228,6 +228,15 @@ pub fn (m: mut Maker)->code_value(id: u32, type: u32) Val {
 }
 
 fn (m: mut Maker)->map_optional(v: Val, to: u32, inner: u32) Val {
+    if (
+        m.w.is_core(m.w.unwrapped(v.type), lang::W_BIG_STRING)
+        && !m.w.is_core(inner, lang::W_BIG_STRING)
+    ) {
+        if m.is_pointer(inner) {
+            // Its bytes are there for as long as the call lasts, not only until this is known.
+            return m->map_optional(m->optional_bytes(v), to, inner)
+        }
+    }
     let kept: Val = m->steady(v)
     let yes: u32 = m.c->label()
     let no: u32 = m.c->label()
@@ -245,6 +254,46 @@ fn (m: mut Maker)->map_optional(v: Val, to: u32, inner: u32) Val {
     m.c->jump(done)
     m.c->put(done)
     return m->owed(home)
+}
+
+fn (m: Maker).is_pointer(type: u32) bool {
+    return (
+        m.w.is_core(type, lang::W_BIG_UNSAFE_POINTER)
+        || m.w.is_core(type, lang::W_BIG_UNSAFE_RAW_POINTER)
+    )
+}
+
+// The bytes of a text that may not be there, as C wants them.
+fn (m: mut Maker)->optional_bytes(v: Val) Val {
+    let kept: Val = m->steady(v)
+    let yes: u32 = m.c->label()
+    let no: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    let type: u32 = m.w->optional(m->bytes_type())
+    let home: Val = m->home(type)
+    m->nest()
+    m->when_case(kept, CASE_SOME, yes, no)
+    m.c->put(yes)
+    let mark: u32 = m.mark()
+    m->settle(m->some(m->bytes_of(m->inside(kept))), home)
+    m->close(mark)
+    m.c->jump(done)
+    m.c->put(no)
+    m->settle(m->nil(type), home)
+    m.c->jump(done)
+    m.c->put(done)
+    return m->owed(home)
+}
+
+// `[Int8]`
+fn (m: mut Maker)->bytes_type() u32 {
+    let bytes: u32 = m.w->core_of(lang::W_BIG_INT8, [])
+    return m.w->core_of(lang::W_BIG_ARRAY, [bytes])
+}
+
+fn (m: mut Maker)->bytes_of(text: Val) Val {
+    let list: u32 = m->bytes_type()
+    return m->by_function(lang::W_X_C_TEXT, [], text, Val.nothing(lang::T_VOID), list)
 }
 
 fn (m: mut Maker)->convert_tuple(v: Val, to: u32) Val {
@@ -289,9 +338,7 @@ fn (m: mut Maker)->to_nominal(v: Val, to: u32) Val {
         // Seen by its address for as long as the call lasts
         var all: Val = v
         if m.w.is_core(v.type, lang::W_BIG_STRING) {
-            let bytes: u32 = m.w->core_of(lang::W_BIG_INT8, [])
-            let list: u32 = m.w->core_of(lang::W_BIG_ARRAY, [bytes])
-            all = m->by_function(lang::W_X_C_TEXT, [], v, Val.nothing(lang::T_VOID), list)
+            all = m->bytes_of(v)
         }
         return m->property(all, lang::W_X_BASE).as_type(to)
     }
@@ -389,6 +436,10 @@ pub fn (m: mut Maker)->to_any(v: Val, to: u32) Val {
         )
         return m->owed(Val.words(to, [of.v[0], word]))
     }
+    if m.may_be_another(v.type) || m.holds_class(v.type) {
+        let of: Val = m->loaded(one)
+        return Val.words(to, [of.v[0], m->call_runtime("meta_of", [of.v[0]], 1).v[0]])
+    }
     if m->is_small(v.type) {
         let of: Val = m->loaded(one)
         var word: u32 = 0
@@ -445,7 +496,25 @@ fn (m: mut Maker)->dynamic_type(v: Val) Val {
     if m.is_class(v.type) {
         return Val.words(of, [m->class_word(one.v[0])])
     }
+    if m.may_be_another(v.type) {
+        return m->call_runtime("meta_of", [one.v[0]], 1).as_type(of)
+    }
     return m->meta(v.type)
+}
+
+// Whether a type is that of types which aren't known here: `any P.Type`
+fn (m: Maker).may_be_another(type: u32) bool {
+    return m.kind_of(type) == lang::Kd.Meta && m.is_open(m.w.types.at(type).a)
+}
+
+// Whether a type is an `A.Type` of a class.
+pub fn (m: Maker).holds_class(type: u32) bool {
+    return m.kind_of(type) == lang::Kd.Meta && m.is_class(m.w.types.at(type).a)
+}
+
+// Whether what is a `type` may be of one that isn't known here.
+pub fn (m: Maker).is_open(type: u32) bool {
+    return m.kind_of(type) == lang::Kd.Any || m.may_be_another(type)
 }
 
 // ---- `as?` ----
@@ -485,6 +554,9 @@ fn (m: mut Maker)->ask_cast(any: Val, to: u32) Val {
 fn (m: mut Maker)->cast_meta(v: Val, to: u32) Val {
     let out: u32 = m.w->optional(to)
     if m.kind_of(to) != lang::Kd.Meta {
+        if m.is_any_object(to) {
+            return m->object_of_value(v, to, out)
+        }
         if m.kind_of(to) == lang::Kd.Any && m.w.types.at(to).count == 0 {
             return m->some(m->convert(v, to))
         }
