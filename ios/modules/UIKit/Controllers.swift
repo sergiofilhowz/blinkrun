@@ -526,6 +526,7 @@ import CoreGraphics
     func presentationControllerShouldDismiss(_ c: UIPresentationController) -> Bool
     func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController)
     func adaptivePresentationStyle(for c: UIPresentationController) -> UIModalPresentationStyle
+    func adaptivePresentationStyle(for c: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle
 }
 extension UIAdaptivePresentationControllerDelegate {
     public func presentationControllerDidDismiss(_ c: UIPresentationController) {}
@@ -533,6 +534,7 @@ extension UIAdaptivePresentationControllerDelegate {
     public func presentationControllerShouldDismiss(_ c: UIPresentationController) -> Bool { true }
     public func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController) {}
     public func adaptivePresentationStyle(for c: UIPresentationController) -> UIModalPresentationStyle { .automatic }
+    public func adaptivePresentationStyle(for c: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle { adaptivePresentationStyle(for: c) }
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {}
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }

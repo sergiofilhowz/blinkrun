@@ -47,6 +47,7 @@ fn (e: mut Engine)->open_socket(
     if home == null {
         return
     }
+    home.session.who.user_agent = it.tab.page.user_agent().clone()
     var request: net::Request = home.session->socket_request(
         target,
         origin,

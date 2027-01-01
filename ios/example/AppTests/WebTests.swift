@@ -291,6 +291,21 @@ import WebKit
         #expect(await store.availableIdentifiers() == [])
     }
 
+    @Test func whoThePagesSayTheyAre() async throws {
+        let e = Ears { c, _ in c.applicationNameForUserAgent = "Mine/1"; c.preferences.minimumFontSize = 20 }
+        func asks(_ s: String) async throws -> String { try await e.web.evaluateJavaScript(s) as? String ?? "nothing" }
+        await e.show("<p id=p style='font-size: 9px'>small<b id=b style='font-size: 30px'>large", base: "https://example.com/")
+        #expect(try await asks("navigator.userAgent").hasSuffix("Gecko) Mine/1"))
+        #expect(try await asks("getComputedStyle(p).fontSize + ' ' + getComputedStyle(b).fontSize") == "20px 30px")
+        e.web.customUserAgent = "Nobody"
+        #expect(try await asks("navigator.userAgent") == "Nobody")
+        e.web.customUserAgent = nil
+        #expect(try await asks("navigator.userAgent").hasPrefix("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)"))
+        #expect(try await asks("document.cookie = 'a=1'; document.cookie") == "a=1")
+        await e.web.configuration.websiteDataStore.httpCookieStore.setCookiePolicy(.disallow)
+        #expect(try await asks("document.cookie = 'b=2'; document.cookie") == "a=1")
+    }
+
     @Test func windowsOfPages() async throws {
         let e = Ears()
         e.pages = ["/one": "<title>One</title><a id=a target=_blank rel=opener href='app://x/two'>a</a>", "/two": "<title>Two</title><script>opener.said = 'from two'</script>"]

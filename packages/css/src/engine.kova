@@ -849,6 +849,7 @@ pub fn (e: mut StyleEngine)->set_environment(environment: Environment) {
     if environment != e.environment {
         e.environment = environment
         e.tables->set_scale(environment.scale)
+        e.tables.least_font = f64(environment.least_font)
         e.styles[0] = e.tables.initial_style()
         e.stale = true
     }

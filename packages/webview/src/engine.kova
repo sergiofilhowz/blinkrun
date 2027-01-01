@@ -371,7 +371,12 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
         APP_STORES => e->open_store(mut r)
         APP_LETTERS => e->take_letters(mut r)
         APP_RULES => e->take_rules(mut r)
-        APP_COOKIES, APP_SETS_COOKIE, APP_DROPS_COOKIE, APP_RECORDS, APP_CLEARS => {
+        APP_COOKIES,
+        APP_SETS_COOKIE,
+        APP_DROPS_COOKIE,
+        APP_RECORDS,
+        APP_CLEARS,
+        APP_SHUTS_COOKIES => {
             var at: Reader = Reader.new(word.clone())
             at.at = 5
             let store: u32 = at->word()
@@ -407,6 +412,7 @@ fn (r: mut Reader)->tab_options() web::TabOptions {
         scripts: r->flag(),
         in_app: true,
         blocks_popups: r->flag(),
+        least_font: r->real(),
         ..
     }
 }
@@ -461,7 +467,7 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
             at_stop: 0,
             titles: Map<u32, String>.new(),
             at: web::Point{ x: 0, y: 0 },
-            focus: 0,
+            focus: [0, 0],
             is_by_finger: false,
             is_closed: false,
             parts: List<Part>.new(),

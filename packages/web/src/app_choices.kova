@@ -1,0 +1,84 @@
+import jsvm
+
+// What somebody chose in something of the app's own that a page asked it to show:
+// `PageEvent.Choosing`. The page hears of it as of anything that its user does.
+
+enum Choice {
+    // The option at this place of a select.
+    Option {
+        at: u32,
+    },
+    Value {
+        text: String,
+    },
+    // Nothing more comes.
+    Done,
+}
+
+pub fn (t: mut Tab)->choose(frame: u32, node: u32, at: u32) {
+    t->take_choice(frame, node, Choice.Option{ at: at })
+}
+
+pub fn (t: mut Tab)->fill(frame: u32, node: u32, text: String) {
+    t->take_choice(frame, node, Choice.Value{ text: text.clone() })
+}
+
+// The app has closed it. What it was for has the focus no more, as on a phone.
+pub fn (t: mut Tab)->close_choice(frame: u32, node: u32) {
+    t->take_choice(frame, node, Choice.Done)
+}
+
+fn (t: mut Tab)->take_choice(frame: u32, node: u32, it: Choice) {
+    if !t->enter(frame) {
+        return
+    }
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        if tab.page.is_in_page(node) {
+            tab.page->take_choice(mut tab.vm, node, it)
+        }
+        tab.page->after_task(mut tab.vm)
+    }
+    t->leave(frame)
+    t.page->hear_from_all(mut t.vm)
+}
+
+fn (p: mut Page)->take_choice(vm: mut jsvm::Vm, node: u32, it: Choice) {
+    match it {
+        Choice.Option => {
+            let option: u32 = p.options_of(node).get(usize(it.at)) ?? 0
+            if p.is_off(node) || !p.can_choose(option) {
+                return
+            }
+            if !p.is_multiple(node) {
+                p->pick_option(mut vm, node, option)
+                return
+            }
+            // One of several goes on and off.
+            p->mark_option(option, !p.selected(option))
+            p->touch(option).dirty_checked = true
+            p->tell_select(mut vm, node)
+        }
+        Choice.Value => {
+            if p.is_fixed_input(node) || p.field_value(node) == it.text {
+                return
+            }
+            let done: !jsvm::Thrown = p->set_html_input_element_value(mut vm, node, it.text, 0)
+            if done.error != null {
+                return
+            }
+            p->touch(node).touched = true
+            p->fire_input_event(mut vm, node)
+            p->fire_change(mut vm, node)
+        }
+        Choice.Done => {
+            p->close_select(mut vm, false, false)
+            p->html_or_svg_element_blur(mut vm, node)
+        }
+    }
+}
+
+// A page in a web view can't show it itself.
+fn (p: mut Page)->let_choose(node: u32) {
+    p.events->push(PageEvent.Choosing{ frame: p.frame, node: node })
+}

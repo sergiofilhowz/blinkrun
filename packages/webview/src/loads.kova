@@ -518,6 +518,7 @@ fn (e: mut Engine)->go(store: u32, id: u32) {
     )
     made.is_foreign = flight.request.foreign
     made.is_bare = flight.drops_cookies
+    home.session.who.user_agent = view.tab.page.user_agent().clone()
     let step: fetch::Step = home.session->begin(mut made, e.now / 1000)
     flight.fetch = own made
     e->follow(store, id, own step)
@@ -707,6 +708,10 @@ fn (e: mut Engine)->hear_head(
     let flight: ?mut Flight = mut e.flights->get(flight_key(store, id))
     if flight == null || flight.fetch == null {
         return
+    }
+    let asks: ?View = e.views.get(flight.view)
+    if asks != null {
+        home.session.who.user_agent = asks.tab.page.user_agent().clone()
     }
     let hops: usize = flight.fetch.addresses.len()
     flight.fetch->took(response.timing)

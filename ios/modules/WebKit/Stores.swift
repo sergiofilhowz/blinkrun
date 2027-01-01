@@ -86,7 +86,11 @@ public let WKWebsiteDataTypeFetchCache = "WKWebsiteDataTypeFetchCache", WKWebsit
         left = nil
         Pages.stores[id] = self
         Pages.tell(n)
+        if isShut { shuts(true) }
     }
+    private var isShut = false
+    /// Whether pages and servers may still leave cookies
+    fileprivate func shuts(_ on: Bool) { isShut = on; if isOpen { does(.shutsCookies, { $0.flag(on) }, here: { _ in }) } }
     func keeps(_ r: inout Reader) { writes(Left(&r)) }
     /// Changes what is here, or has the pages' thread do it.
     fileprivate func does(_ k: Asks, _ more: (inout Note) -> Void, here: (inout Left) -> Void, then: @escaping (inout Reader) -> Void = { _ in }, done: @escaping () -> Void = {}) {
@@ -172,7 +176,7 @@ extension WKHTTPCookieStoreObserver { public func cookiesDidChange(in s: WKHTTPC
         store.does(.dropsCookie, { n in n.text(c.name); n.text(c.domain); n.text(c.path) }, here: { l in l.cookies.removeAll { WKHTTPCookieStore.same($0, c) } }) { [weak self] in if !wasOpen { self?.moved() }; done?() }
     }
     public func deleteCookie(_ c: HTTPCookie) async { await withCheckedContinuation { k in delete(c) { k.resume() } } }
-    public func setCookiePolicy(_ p: CookiePolicy, completionHandler done: (@MainActor () -> Void)? = nil) { policy = p; if p == .disallow { unready("pages without cookies") as Void }; DispatchQueue.main.async { MainActor.assumeIsolated { done?() } } }
+    public func setCookiePolicy(_ p: CookiePolicy, completionHandler done: (@MainActor () -> Void)? = nil) { policy = p; store?.shuts(p == .disallow); DispatchQueue.main.async { MainActor.assumeIsolated { done?() } } }
     public func getCookiePolicy(_ done: @escaping @MainActor (CookiePolicy) -> Void) { let p = policy; DispatchQueue.main.async { MainActor.assumeIsolated { done(p) } } }
     public func add(_ o: any WKHTTPCookieStoreObserver) { watchers.append(Watcher(who: o)) }
     public func remove(_ o: any WKHTTPCookieStoreObserver) { watchers.removeAll { $0.who == nil || $0.who === o } }

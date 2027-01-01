@@ -25,3 +25,19 @@ fn (p: mut Page)->hide_all(selector: String) {
     p.sheets.version += 1
     p->styles_changed()
 }
+
+// Another name for the browser, from now on, and how small letters may be.
+pub fn (t: mut Tab)->behave(agent: String, least_font: f64) {
+    t.page->behave(agent, least_font)
+}
+
+fn (p: mut Page)->behave(agent: String, least_font: f64) {
+    p.options.user_agent = agent.clone()
+    if p.options.least_font != least_font {
+        p.options.least_font = least_font
+        p->styles_changed()
+    }
+    for child in mut p.children {
+        child.tab.page->behave(agent, least_font)
+    }
+}

@@ -20,7 +20,7 @@ struct Stand {
     open weak var navigationDelegate: (any WKNavigationDelegate)?
     open weak var uiDelegate: (any WKUIDelegate)?
     open var allowsBackForwardNavigationGestures = false, allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false, obscuredContentInsets = UIEdgeInsets.zero
-    open var customUserAgent: String? { didSet { if customUserAgent != oldValue, isOpen { unready("another `customUserAgent` for a page that is there") as Void } } }
+    open var customUserAgent: String? { didSet { if customUserAgent != oldValue { behaves() } } }
     open var pageZoom: CGFloat = 1 { didSet { if pageZoom != 1 { unready("`pageZoom`") as Void } } }
     /// For a delegate that is no delegate: a page of SwiftUI's
     var keyboardComesByItself = false
@@ -49,6 +49,7 @@ struct Stand {
         scroll.addSubview(content)
         addSubview(scroll)
         configuration.userContentController.told.append(Pages.Held(view: self))
+        configuration.preferences.told.append(Pages.Held(view: self))
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self, UITraitAccessibilityContrast.self]) { (v: WKWebView, _) in v.dresses(); v.measures() }
     }
     deinit {
@@ -91,8 +92,10 @@ struct Stand {
         n.text(TimeZone.current.identifier)
         n.flag(configuration.defaultWebpagePreferences.allowsContentJavaScript)
         n.flag(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+        n.real(configuration.preferences.minimumFontSize)
         return n
     }
+    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize) } } }
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
         var n = Note(kind, id)
@@ -278,6 +281,7 @@ struct Stand {
         case .focus: content.focuses(&r)
         case .history: backForwardList.takes(&r)
         case .closed: uiDelegate?.webViewDidClose(self)
+        case .chooses: Choice.begins(&r, in: self)
         case .missing: unready("a page's \(r.text())") as Void
         case .answer, .task, .taskEnds, .cookiesMoved, .kept: break
         }

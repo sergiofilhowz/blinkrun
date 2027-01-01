@@ -356,7 +356,7 @@ pub struct FieldAsks {
     pub capitals: String,
     pub corrects: bool,
     pub has_text: bool,
-    // In the page.
+    // In the window of its frame.
     pub box: Rect,
 }
 
@@ -370,10 +370,6 @@ pub fn (p: Page).field_asks(node: u32) FieldAsks {
         kind = p.input_kind(node).type_name()
         has_text = p.field_value(node).len() > 0
     }
-    let at: Point = p.scroll_offset(p.document)
-    var box: Rect = p.rect(node)
-    box.x += at.x
-    box.y += at.y
     return FieldAsks{
         kind: own kind,
         mode: lower_ascii(p.dom.attribute(node, names::INPUTMODE) ?? ""),
@@ -381,7 +377,7 @@ pub fn (p: Page).field_asks(node: u32) FieldAsks {
         capitals: lower_ascii(p.dom.attribute(node, names::AUTOCAPITALIZE) ?? ""),
         corrects: lower_ascii(p.dom.attribute(node, names::AUTOCORRECT) ?? "") != "off",
         has_text: has_text,
-        box: box,
+        box: p.rect(node),
     }
 }
 

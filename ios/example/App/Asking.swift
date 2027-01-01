@@ -52,7 +52,7 @@ struct PageView: UIViewRepresentable {
         let c = WKWebViewConfiguration()
         c.setURLSchemeHandler(context.coordinator, forURLScheme: "pages")
         let web = WKWebView(frame: .zero, configuration: c)
-        web.loadHTMLString(UserDefaults.standard.string(forKey: "page") == "parts" ? Self.parts : Self.form, baseURL: nil)
+        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: nil)
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {}
@@ -69,6 +69,18 @@ struct PageView: UIViewRepresentable {
         for (let i = 0; i < 40; i++) box.insertAdjacentHTML('beforeend', `<p onclick="this.textContent = 'Chosen'">Row ${i}</p>`)
         kept.addEventListener('touchmove', e => e.preventDefault(), { passive: false })
         onscroll = () => page.textContent = 'page ' + (scrollY > 0)
+        </script>
+        """
+    /// What the phone shows for a page
+    private static let choices = """
+        <title>Choices</title><meta name=viewport content="width=device-width">
+        <p>Choices</p><p id=said>nothing</p>
+        <select aria-label=Fruit id=fruit><option>Apple<option disabled>Pear<optgroup label=Small><option>Cherry<option>Plum</optgroup></select>
+        <select aria-label=Many id=many multiple size=1><option>One<option>Two<option>Three</select>
+        <p><input type=date aria-label=Day id=day value=2027-03-05></p><p><input type=file aria-label=File id=file accept="text/plain"></p>
+        <script>
+        for (const e of [fruit, many, day, file]) for (const k of ['input', 'change', 'blur'])
+          e.addEventListener(k, () => said.textContent = (said.textContent == 'nothing' ? '' : said.textContent + ' ') + e.id + ' ' + k + (k == 'change' ? ' ' + [...(e.selectedOptions ?? [e])].map(o => o.value) : ''))
         </script>
         """
     private static let form = """

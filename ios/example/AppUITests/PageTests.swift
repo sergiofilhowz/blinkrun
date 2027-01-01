@@ -76,4 +76,21 @@ final class PageTests: XCTestCase {
         drag("Plain", 0, -60)
         XCTAssertTrue(page.staticTexts["page true"].waitForExistence(timeout: 2))
     }
+
+    func testThePhoneShowsWhatThereIsToChoose() {
+        open("choices", "Choices")
+        page.buttons["Fruit"].tap()
+        XCTAssertTrue(app.buttons["Cherry"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["Pear"].isEnabled)
+        app.buttons["Cherry"].tap()
+        XCTAssertTrue(page.staticTexts["fruit input fruit change Cherry fruit blur"].waitForExistence(timeout: 2))
+    }
+    func testADayIsChosenInAPicker() {
+        open("choices", "Choices")
+        page.descendants(matching: .any)["Day"].firstMatch.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 2))
+        app.datePickers.buttons["Friday, March 12"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(page.staticTexts["day input day change 2027-03-12 day blur"].waitForExistence(timeout: 2))
+    }
 }

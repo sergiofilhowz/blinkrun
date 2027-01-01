@@ -311,7 +311,7 @@ fn (s: mut Style)->set_special_field(t: mut StyleTables, property: u16, v: Value
         P_FONT_SYNTHESIS_WEIGHT => s->set_synthesis(2, v)
         P_FONT_SYNTHESIS_STYLE => s->set_synthesis(4, v)
         P_FONT_SYNTHESIS_SMALL_CAPS => s->set_synthesis(8, v)
-        P_FONT_SIZE => s.font_size = narrow(font_shown(v.amount(), !s.font_absolute)) * t.zoom
+        P_FONT_SIZE => s.font_size = narrow(t.font_shown(v.amount(), !s.font_absolute)) * t.zoom
         P_FONT_STRETCH => s.font_stretch = narrow(v.amount())
         P_FONT_WEIGHT => s.font_weight = narrow(v.amount())
         P_FONT_STYLE => {
