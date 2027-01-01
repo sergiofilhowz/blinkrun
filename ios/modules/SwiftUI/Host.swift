@@ -230,8 +230,10 @@
         defer { busy = false; (motion, overrides, calm, isStill) = (nil, [:], [], false) }
         turn += 1
         sway()
+        // A menu that is open says what has changed too.
+        var changed = false
         for round in 0..<60 {
-            renew()
+            if renew() { changed = true }
             let whole = view.bounds, all = whole.inset(by: safeInsets), keys = keysTop
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
@@ -254,6 +256,7 @@
             for f in left { f() }
             focusing?.settle(self)
             if once { once = false; continue }
+            if late.isEmpty, !unplaced_, changed, let menu = MenuReader.shown, menu.isIn(self) { changed = false; after.append { [weak menu] in menu?.again() } }
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
         }
     }
