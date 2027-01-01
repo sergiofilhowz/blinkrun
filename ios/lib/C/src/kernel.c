@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <string.h>
 
+// The room of what Swift keeps of them
+#define MOST_FILES (1 << 20)
+
 // The numbers up to 34 are the same but for one.
 static const unsigned char errors[] = {
     [11] = EAGAIN,           [35] = EDEADLK,         [36] = ENAMETOOLONG,  [37] = ENOLCK,
@@ -61,6 +64,63 @@ int __flags_of(int kernel) {
         if ((kernel & ways[i].own) == ways[i].own) ours |= ways[i].ours;
     }
     return ours;
+}
+
+// ---- files that others wait for ----
+
+static unsigned char *way_of(int file) {
+#ifdef __IN_SWIFT
+    unsigned char *all = *(unsigned char **)(__native_errno() + 4);
+    if (all && file >= 0 && file < MOST_FILES) return all + file;
+#endif
+    return 0;
+}
+int __file_way(int file) {
+    unsigned char *way = way_of(file);
+    return way ? *way : 0;
+}
+void __file_way_is(int file, int way) {
+    unsigned char *at = way_of(file);
+    if (at) *at = (unsigned char)way;
+}
+int __file_blocks(int file) {
+    int way = __file_way(file);
+    if (way) return way == 1;
+    return !(__native_system(SYS_fcntl, file, 3, 0, 0, 0, 0, 0) & OWN_NONBLOCK);
+}
+
+int __wait_file(int file, int events, unsigned long until) {
+    long me = __native_current(0);
+    for (;;) {
+        __native_stack(NATIVE_WATCH, file, (unsigned long)events);
+        if (until) __native_stack(NATIVE_WAKE_AT, me, until);
+        __native_stack(NATIVE_PARK, 0, 0);
+        if (until) __native_stack(NATIVE_WAKE_AT, me, 0);
+        int came = (int)__native_stack(NATIVE_WATCHED, 0, 0);
+        if (came || (until && __native_time() >= until)) return came;
+    }
+}
+
+int __wait_again(int file, int events) { return __file_blocks(file) ? __wait_most(file, events) : 0; }
+int __wait_most(int file, int events) {
+    struct { long seconds, micros; } most = {0, 0};
+    int size = sizeof most;
+    unsigned long until = 0;
+    if (!__native_system(SYS_getsockopt, file, 1, events & 4 ? 21 : 20, (long)&most, (long)&size, 0, 0) && (most.seconds || most.micros)) {
+        until = __native_time() + most.seconds * 1000000000UL + most.micros * 1000UL;
+    }
+    return __wait_file(file, events, until);
+}
+
+int __wait_turn(int file, int events) {
+#ifdef __IN_SWIFT
+    struct { int file; short events, came; } one = {file, (short)events, 0};
+    if (!__native_system(SYS_poll, (long)&one, 1, 0, 0, 0, 0, 0) && __file_blocks(file) && !__wait_again(file, events)) {
+        errno = EAGAIN;
+        return 0;
+    }
+#endif
+    return 1;
 }
 
 // ---- signals ----

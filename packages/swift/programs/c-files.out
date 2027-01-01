@@ -1,0 +1,39 @@
+made 0
+write 1
+read 1 97
+wrote 300000
+300000 2100000 1 1
+poll 0 0 1004 0 0
+poll 1001
+select 11 1
+select 11
+1 0 0 -35 true -1 35
+0 -35 0 0 0 1017 0 -9 -1
+made 0
+write 1
+read 1 97
+wrote 300000
+300000 2100000 1 1
+poll 0 0 1004 0 0
+poll 1001
+select 11 1
+select 11
+1 0 0 -35 true -1 35
+0 -35 0 0 0 1017 0 -9 -1
+made 0
+sent 900000
+got 900000 2700000
+0 -35 -35 0 0 0
+made 0
+sent 900000
+got 900000 2700000
+0 -35 -35 0 0 0
+called true 1 2
+heard 2 5
+0
+5 0 0 0
+nobody there -61
+lock true -35
+unlock 0
+lock true
+exit 0

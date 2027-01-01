@@ -11,7 +11,8 @@ import CoreGraphics
 
 /// The iPhone of the test. One is made by the runner before the app starts.
 public nonisolated struct Phone: Sendable {
-    public var name = "iPhone", model = "iPhone", machine = "iPhone18,3", idiom = UIUserInterfaceIdiom.phone, system = "27.2", size = CGSize(width: 402, height: 874), scale: CGFloat = 3, frames = 120
+    /// Apple's simulator gives the name it has itself.
+    public var name = getenv("SIMULATOR_DEVICE_NAME").map { String(cString: $0) } ?? "iPhone", model = "iPhone", machine = "iPhone18,3", idiom = UIUserInterfaceIdiom.phone, system = "27.2", size = CGSize(width: 402, height: 874), scale: CGFloat = 3, frames = 120
     /// What the island and the home bar take.
     public var safeArea = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
     public init() {}

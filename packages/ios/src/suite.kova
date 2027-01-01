@@ -73,6 +73,8 @@ struct Round {
     groups: usize,
     homes: String,
     homes_made: usize,
+    // When it began, in seconds since 1970
+    booted: i64,
     // Why the app itself doesn't open
     shut: String,
     cpu: std::Duration,
@@ -128,18 +130,50 @@ fn jobs_of(cases: []lang::TestCase, chosen: []usize, past: Map<String, f64>) Lis
     return out
 }
 
+// The simulator as an app finds it in its environment, by the names of Apple's. The phone is the
+// one that `Phone` in UIKit describes, and the system that of `ProcessInfo`. What names a file of
+// Apple's runtime, or a program beside it, isn't there, because nothing here is such a file.
+const SIMULATOR: [13]String = [
+    "SIMULATOR_ARCHS=x86_64",
+    "SIMULATOR_DEVICE_NAME=iPhone 17",
+    "SIMULATOR_LEGACY_ASSET_SUFFIX=iphone",
+    "SIMULATOR_MAINSCREEN_HEIGHT=2622",
+    "SIMULATOR_MAINSCREEN_PITCH=460.000000",
+    "SIMULATOR_MAINSCREEN_SCALE=3.000000",
+    "SIMULATOR_MAINSCREEN_WIDTH=1206",
+    "SIMULATOR_MODEL_IDENTIFIER=iPhone18,3",
+    "SIMULATOR_RUNTIME_BUILD_VERSION=24C52",
+    "SIMULATOR_RUNTIME_VERSION=27.2",
+    "SIMULATOR_UDID=B1132C0E-0000-4000-8000-000000000002",
+    "SIMULATOR_VERSION_INFO=Blinkrun - Device: iPhone 17 (B1132C0E-0000-4000-8000-000000000002) - Runtime: iOS 27.2 (24C52) - DeviceType: iPhone 17",
+    "XPC_FLAGS=0x0",
+]
+
 // What an app finds around it: a home of its own, and what whoever runs it says.
-fn (o: Order).surroundings(b: App, home: String, tell: i32, io: std::Io) List<String> {
+fn (o: Order).surroundings(
+    b: App,
+    home: String,
+    round: Round,
+    tell: i32,
+    io: std::Io,
+) List<String> {
     var out = List<String>.from([
         "HOME=${home}",
         "CFFIXED_USER_HOME=${home}",
-        "TMPDIR=${home}/tmp/",
+        "TMPDIR=${home}/tmp",
         "BLINKRUN_BUNDLE=${b.folder}",
         "BLINKRUN_TELL=${tell}",
-        "XCTestConfigurationFilePath=blinkrun",
-        "SIMULATOR_DEVICE_NAME=iPhone 17",
+        // There, and empty
+        "XCTestConfigurationFilePath=",
+        "SIMULATOR_BOOT_TIME=${round.booted}",
+        "SIMULATOR_HOST_HOME=${env::get("HOME", io) ?? "/"}",
+        "SIMULATOR_SHARED_RESOURCES_DIRECTORY=${round.homes}",
+        "IPHONE_SHARED_RESOURCES_DIRECTORY=${round.homes}",
         "TZ=${env::get("TZ", io) ?? "UTC"}",
     ])
+    for one in SIMULATOR {
+        out->push(one.clone())
+    }
     for e in env::all(io).entries() {
         // As xcodebuild does it
         if e.key.starts_with("TEST_RUNNER_") {
@@ -174,7 +208,8 @@ fn (o: Order).start(
         try make_folder(folder, io)
         profile = "${folder}/${round.homes_made}-${b.cases[tests[0]].group}.txt"
     }
-    let begun: workers::Begun = workers::begin(home)
+    // An app begins at the root, where it may write nothing.
+    let begun: workers::Begun = workers::begin("/")
     match begun {
         workers::Begun.Here => {
             round.running->push(
@@ -199,7 +234,7 @@ fn (o: Order).start(
             for i in tests {
                 r.arguments->push(b.cases[i].name.clone())
             }
-            r.environment = o.surroundings(b, home, begun.tell, io)
+            r.environment = o.surroundings(b, home, round, begun.tell, io)
             r.profile = own profile
             var screen = Screen.new()
             let code: u8!std::IoError = r->run_in(mut screen, io)
@@ -471,6 +506,7 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         groups: 0,
         homes: "${env::get("TMPDIR", io) ?? "/tmp"}/blinkrun-ios-${workers::own_id()}",
         homes_made: 0,
+        booted: time::now(io).unix_seconds(),
         shut: "",
         cpu: 0s,
         memory: 0,

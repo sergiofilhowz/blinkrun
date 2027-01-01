@@ -928,6 +928,8 @@ fn (r: mut Runner)->ask_stack(what: u64, stack: u64, value: u64, io: std::Io) u6
         }
         5 => return r.give_to_c(stack, value)
         6 => r->set_variable(text_to_zero(stack))
+        7 => r->watch_file(i32.wrap(i64.wrap(stack)), u16.wrap(value))
+        8 => return r->watched()
         _ => try r->stack_ended(io)
     }
     return 0

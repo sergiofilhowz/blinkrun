@@ -12,11 +12,11 @@ size_t wcslen(const wchar_t *s) {
 }
 int wcscmp(const wchar_t *a, const wchar_t *b) {
     while (*a == *b && *a) a++, b++;
-    return *a < *b ? -1 : *a > *b;
+    return *a - *b;
 }
 int wcsncmp(const wchar_t *a, const wchar_t *b, size_t n) {
     for (; n && *a == *b && *a; n--) a++, b++;
-    return !n ? 0 : *a < *b ? -1 : *a > *b;
+    return n ? *a - *b : 0;
 }
 wchar_t *wcscpy(wchar_t *to, const wchar_t *from) {
     return memcpy(to, from, (wcslen(from) + 1) * sizeof *to);

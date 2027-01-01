@@ -134,7 +134,7 @@ public enum _TestReport {
 }
 /// Runs the tests that the arguments name, in the order of the groups, inside of the app that `app` opens.
 @MainActor public func _runTests(_ groups: [_TestGroup], app: () -> Void) -> Never {
-    setenv("XCTestConfigurationFilePath", "blinkrun", 0)
+    setenv("XCTestConfigurationFilePath", "", 0)
     setvbuf(stdout, nil, _IOLBF, 0)
     signal(SIGPIPE, SIG_IGN)
     app()

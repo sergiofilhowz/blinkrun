@@ -5,6 +5,7 @@
 #include <net/if.h>
 #include <netdb.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +29,25 @@ int bind(int s, const struct sockaddr *at, socklen_t n) {
 int connect(int s, const struct sockaddr *to, socklen_t n) {
     struct own_address a;
     n = __own_address(&a, to, n);
+#ifdef __IN_SWIFT
+    // Who waits for it waits as for a file: for the kernel it is a socket that doesn't block, as long as this takes.
+    int own = (int)CALL3(fcntl, s, 3, 0);
+    if (own < 0) return -1;
+    if (!__file_blocks(s)) return (int)CALL3(connect, s, &a, n);
+    if (!(own & OWN_NONBLOCK)) CALL3(fcntl, s, 4, own | OWN_NONBLOCK);
+    int out = (int)CALL3(connect, s, &a, n);
+    if (out < 0 && (errno == EINPROGRESS || errno == EALREADY)) {
+        int why = EINPROGRESS;
+        socklen_t size = sizeof why;
+        if (__wait_most(s, POLLOUT)) getsockopt(s, SOL_SOCKET, SO_ERROR, &why, &size);
+        out = why ? -1 : 0;
+        if (why) errno = why;
+    }
+    if (!(own & OWN_NONBLOCK)) __native_system(SYS_fcntl, s, 4, own, 0, 0, 0, 0);
+    return out;
+#else
     return (int)CALL3(connect, s, &a, n);
+#endif
 }
 int listen(int s, int most) { return (int)CALL2(listen, s, most); }
 
@@ -39,7 +58,10 @@ static int with_address(long call, int s, struct sockaddr *to, socklen_t *room) 
     if (out >= 0 && to) __give_address(&a, n, to, room);
     return out;
 }
-int accept(int s, struct sockaddr *who, socklen_t *n) { return with_address(SYS_accept, s, who, n); }
+int accept(int s, struct sockaddr *who, socklen_t *n) {
+    if (!__wait_turn(s, POLLIN)) return -1;
+    return with_address(SYS_accept, s, who, n);
+}
 int getsockname(int s, struct sockaddr *to, socklen_t *n) { return with_address(SYS_getsockname, s, to, n); }
 int getpeername(int s, struct sockaddr *to, socklen_t *n) { return with_address(SYS_getpeername, s, to, n); }
 int shutdown(int s, int how) { return (int)CALL2(shutdown, s, how); }
@@ -184,12 +206,39 @@ ssize_t sendto(int s, const void *from, size_t n, int flags, const struct sockad
                socklen_t to_size) {
     struct own_address a;
     if (to) to_size = __own_address(&a, to, to_size);
-    return CALL6(sendto, s, from, n, __own_flags(flags), to ? &a : 0, to ? to_size : 0);
+    int own = __own_flags(flags);
+#ifdef __IN_SWIFT
+    // A stream that blocks takes all of it.
+    size_t gone = 0;
+    for (;;) {
+        long got = CALL6(sendto, s, (const char *)from + gone, n - gone, own | OWN_DONTWAIT, to ? &a : 0, to ? to_size : 0);
+        if (got >= 0) gone += got;
+        if (got >= 0 ? gone >= n || !got : errno != EAGAIN) return gone ? (ssize_t)gone : got;
+        if (flags & MSG_DONTWAIT || (got >= 0 ? !__file_blocks(s) : !__wait_again(s, POLLOUT))) return gone ? (ssize_t)gone : got;
+    }
+#else
+    return CALL6(sendto, s, from, n, own, to ? &a : 0, to ? to_size : 0);
+#endif
 }
 ssize_t recvfrom(int s, void *to, size_t n, int flags, struct sockaddr *who, socklen_t *who_size) {
     struct own_address a;
     socklen_t size = sizeof a;
-    ssize_t out = CALL6(recvfrom, s, to, n, __own_flags(flags), who ? &a : 0, who ? &size : 0);
+    int own = __own_flags(flags);
+#ifdef __IN_SWIFT
+    ssize_t out, got = 0;
+    for (;;) {
+        out = CALL6(recvfrom, s, (char *)to + got, n - got, own | OWN_DONTWAIT, who ? &a : 0, who ? &size : 0);
+        // All of it, for who asks for that
+        if (out > 0 && flags & MSG_WAITALL && !(flags & (MSG_PEEK | MSG_DONTWAIT)) && (size_t)(got + out) < n && __file_blocks(s)) {
+            got += out;
+            continue;
+        }
+        if (out >= 0 || errno != EAGAIN || flags & MSG_DONTWAIT || !__wait_again(s, POLLIN)) break;
+    }
+    if (got) out = out > 0 ? out + got : got;
+#else
+    ssize_t out = CALL6(recvfrom, s, to, n, own, who ? &a : 0, who ? &size : 0);
+#endif
     // Nobody, of a stream
     if (out >= 0 && who) __give_address(&a, size == sizeof a ? 0 : size, who, who_size);
     return out;
@@ -284,14 +333,45 @@ ssize_t sendmsg(int s, const struct msghdr *m, int flags) {
         }
         if (n) own.beside = beside, own.beside_size = (size_t)n;
     }
+#ifdef __IN_SWIFT
+    size_t all = 0, gone = 0;
+    for (int i = 0; i < m->msg_iovlen; i++) all += m->msg_iov[i].iov_len;
+    long got;
+    do got = CALL3(sendmsg, s, &own, __own_flags(flags) | OWN_DONTWAIT);
+    while (got < 0 && errno == EAGAIN && !(flags & MSG_DONTWAIT) && __wait_again(s, POLLOUT));
+    if (got <= 0 || (size_t)got >= all || flags & MSG_DONTWAIT || !__file_blocks(s)) return got;
+    // The rest of a stream's, piece by piece
+    gone = got;
+    size_t skip = gone;
+    for (int i = 0; i < m->msg_iovlen; i++) {
+        size_t size = m->msg_iov[i].iov_len;
+        if (skip >= size) {
+            skip -= size;
+            continue;
+        }
+        got = send(s, (const char *)m->msg_iov[i].iov_base + skip, size - skip, flags);
+        if (got < 0) break;
+        gone += got;
+        if ((size_t)got < size - skip) break;
+        skip = 0;
+    }
+    return (ssize_t)gone;
+#else
     return CALL3(sendmsg, s, &own, __own_flags(flags));
+#endif
 }
 
 ssize_t recvmsg(int s, struct msghdr *m, int flags) {
     struct own_address a;
     long beside[MOST_BESIDE / 8];
     struct own_message own = {m->msg_name ? &a : 0, sizeof a, m->msg_iov, (size_t)m->msg_iovlen, beside, sizeof beside, 0};
+#ifdef __IN_SWIFT
+    ssize_t out;
+    do out = CALL3(recvmsg, s, &own, __own_flags(flags) | 0x40000000 | OWN_DONTWAIT);
+    while (out < 0 && errno == EAGAIN && !(flags & MSG_DONTWAIT) && __wait_again(s, POLLIN));
+#else
     ssize_t out = CALL3(recvmsg, s, &own, __own_flags(flags) | 0x40000000);
+#endif
     if (out < 0) return out;
     if (m->msg_name) __give_address(&a, (socklen_t)own.name_size, m->msg_name, &m->msg_namelen);
     m->msg_flags = (own.flags & 1 ? MSG_OOB : 0) | (own.flags & 0x80 ? MSG_EOR : 0) |
