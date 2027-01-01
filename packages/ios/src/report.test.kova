@@ -2,6 +2,7 @@ import std::testing
 
 fn (verdict: Verdict).one_of(said: String) TestResult {
     return TestResult{
+        module: "AppTests",
         group: "ATests",
         name: "ATests/testOne",
         verdict: verdict,
@@ -21,6 +22,15 @@ test "what is wrong, in a line" {
     testing::expect(wrong.message() == "1234 isn't 5678")
     testing::expect(wrong.reason() == "# isn't #")
     testing::expect(Verdict.Crashed.one_of("").message() == "no reason given")
+}
+
+test "tests of two bundles that are called the same" {
+    var one: TestResult = Verdict.Failed.one_of("a < b")
+    one.module = "OtherTests"
+    let all = List<TestResult>.from([Verdict.Passed.one_of(""), own one])
+    let said: String = results_json(all)
+    testing::expect(said.contains("\"ATests/testOne\""))
+    testing::expect(said.contains("\"OtherTests.ATests/testOne\""))
 }
 
 test "for the next round and for CI" {

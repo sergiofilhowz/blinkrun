@@ -56,8 +56,15 @@ struct Job {
     again: bool,
 }
 
+// Which bundle a test is of, and whether it drives an app from outside
+struct Whose {
+    module: String,
+    drives: bool,
+}
+
 struct Running {
     worker: workers::Worker,
+    whose: Whose,
     home: String,
     // Those without a turn yet
     left: List<usize>,
@@ -79,6 +86,8 @@ struct Running {
 struct Round {
     // Those of the app, and what its classes say while they run that they have besides
     cases: List<lang::TestCase>,
+    // For each of them
+    whose: List<Whose>,
     jobs: List<Job>,
     running: List<Running>,
     results: List<TestResult>,
@@ -247,8 +256,8 @@ fn (o: Order).start(
     round.homes_made += 1
     let home: String = "${round.homes}/${round.homes_made}"
     try make_home(home, io)
-    let drives: bool = tests[0] >= b.inside
-    if drives {
+    let whose: Whose = round.whose[tests[0]].clone()
+    if whose.drives {
         try make_home("${home}/app", io)
     }
     var profile = ""
@@ -265,6 +274,7 @@ fn (o: Order).start(
             round.running->push(
                 Running{
                     worker: begun.worker,
+                    whose: whose.clone(),
                     home: own home,
                     left: tests.clone(),
                     on: null,
@@ -288,10 +298,10 @@ fn (o: Order).start(
                 r.arguments->push(round.cases[i].name.clone())
             }
             r.environment = o.surroundings(b, home, round, begun.tell, io)
-            if drives {
+            if whose.drives {
                 r.environment->push("BLINKRUN_STAGE=asks")
             }
-            r.environment->push("BLINKRUN_TESTS=${b.module_of(tests[0])}")
+            r.environment->push("BLINKRUN_TESTS=${whose.module}")
             if job.again {
                 r.environment->push("BLINKRUN_AGAIN=1")
             }
@@ -346,7 +356,7 @@ fn unescaped(text: String) String {
 fn (round: mut Round)->note(case: lang::TestCase, result: TestResult, io: std::Io) !Failure {
     var known = false
     for one in mut round.results {
-        if one.group == result.group && one.name == result.name {
+        if one.module == result.module && one.group == result.group && one.name == result.name {
             // A class may have a test several times.
             one->add(result)
             known = true
@@ -431,7 +441,7 @@ fn (o: Order).hear(b: App, r: mut run::Runner, round: mut Round, at: usize, io: 
                 }
             }
             "more" => {
-                let i: usize = round->case_named(words)
+                let i: usize = round->case_named(at, words)
                 round.running[at].left->push(i)
                 let group: String = round.cases[i].group.clone()
                 round.open->put(group.clone(), (round.open.get(group) ?? 0) + 1)
@@ -462,6 +472,7 @@ fn (o: Order).hear(b: App, r: mut run::Runner, round: mut Round, at: usize, io: 
                 }
                 round.asides->push(
                     TestResult{
+                        module: round.running[at].whose.module.clone(),
                         group: whose.before.clone(),
                         name: whose.before.clone(),
                         verdict: Verdict.Failed,
@@ -491,6 +502,7 @@ fn (o: Order).hear(b: App, r: mut run::Runner, round: mut Round, at: usize, io: 
                 }
                 let case: lang::TestCase = round.cases[on].clone()
                 let result = TestResult{
+                    module: round.running[at].whose.module.clone(),
                     group: case.group.clone(),
                     name: case.name.clone(),
                     verdict: verdict,
@@ -517,14 +529,16 @@ fn (round: Round).place_of(at: usize, name: String) ?usize {
     return null
 }
 
-// The place of a test that is known, or one for a test that isn't yet, in the class of its name
-fn (round: mut Round)->case_named(name: String) usize {
+// The place of a test that is known, or one for a test that isn't yet, in the class of its name.
+// Another bundle may have one that is called the same.
+fn (round: mut Round)->case_named(at: usize, name: String) usize {
     for i, one in round.cases {
-        if one.name == name {
+        if one.name == name && round.whose[i].module == round.running[at].whose.module {
             return i
         }
     }
     let end: usize = name.index_of("/") ?? name.len()
+    round.whose->push(round.running[at].whose.clone())
     round.cases->push(
         lang::TestCase{
             name: name.clone(),
@@ -611,6 +625,7 @@ fn (round: mut Round)->bury(at: usize, io: std::Io) !Failure {
         }
         let case: lang::TestCase = round.cases[on].clone()
         let result = TestResult{
+            module: gone.whose.module.clone(),
             group: case.group.clone(),
             name: case.name.clone(),
             verdict: verdict,
@@ -678,8 +693,13 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     if is_there(attachments, io) {
         try remove_folder(attachments, io)
     }
+    var whose = List<Whose>.new()
+    for i in 0..<b.cases.len() {
+        whose->push(Whose{ module: b.module_of(i), drives: i >= b.inside })
+    }
     var round = Round{
         cases: b.cases.clone(),
+        whose: own whose,
         jobs: b.jobs_of(chosen, past),
         running: List<Running>.new(),
         results: List<TestResult>.new(),

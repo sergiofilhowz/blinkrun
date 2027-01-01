@@ -35,6 +35,8 @@ pub fn (v: Verdict).is_bad() bool {
 }
 
 pub struct TestResult {
+    // The bundle that it is of
+    pub module: String,
     pub group: String,
     pub name: String,
     pub verdict: Verdict,
@@ -166,7 +168,12 @@ pub fn results_json(all: []TestResult) String {
             }
             row->put("attachments", json::Value.List{ items: own files })
         }
-        out->put(one.name.clone(), json::Value.Object{ members: own row })
+        // Two bundles may have classes, and these tests, that are called the same.
+        var name: String = one.name.clone()
+        if out.get(name) != null {
+            name = "${one.module}.${name}"
+        }
+        out->put(own name, json::Value.Object{ members: own row })
     }
     let text: String!serde::SerializeError = json::serialize_indented(
         json::Value.Object{ members: own out },
