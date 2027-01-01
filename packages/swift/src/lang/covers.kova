@@ -106,9 +106,9 @@ fn (w: mut Program)->check_cover(node: u32) {
     }
     let left: String = c.left[0].clone()
     if left == "_" {
-        w->problem(node, "this `switch` needs a `default`: it doesn't take all that there is")
+        w->problem(node, "switch must be exhaustive: add a default case")
     } else {
-        w->problem(node, "this `switch` leaves something out: `${left}`")
+        w->problem(node, "switch must be exhaustive: add missing case '${left}'")
     }
 }
 
