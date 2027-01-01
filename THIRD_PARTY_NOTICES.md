@@ -12,7 +12,7 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 
 | From | What, and where | Licence |
 | --- | --- | --- |
-| [Playwright](https://github.com/microsoft/playwright) 1.58.2, © Microsoft Corporation, with parts from [Puppeteer](https://github.com/puppeteer/puppeteer), © Google Inc. | The library follows it file by file: [packages/play/lib/NOTICE](packages/play/lib/NOTICE) lists them. So do, in Kova, selectors, roles, names and ARIA snapshots, the actions and their log, the clock of a page, the keyboard's table and the snapshots of traces: `packages/play/src`, `packages/web/src/snapshot_writer.kova` | [Apache 2.0](#apache-license-20) |
+| [Playwright](https://github.com/microsoft/playwright) 1.58.2, © Microsoft Corporation, with parts from [Puppeteer](https://github.com/puppeteer/puppeteer), © Google Inc. | The library follows it file by file: [packages/play/lib/NOTICE](packages/play/lib/NOTICE) lists them. So do, in Kova, selectors, roles, names and ARIA snapshots, the actions and their log, the clock of a page, the keyboard's table and the snapshots of traces: `packages/play/src`, `packages/aria/src`, `packages/text/src/plain`, `packages/web/src/snapshot_writer.kova` | [Apache 2.0](#apache-license-20) |
 | [Jest](https://github.com/jestjs/jest) 30, and Jasmine through it | Matchers, their messages, differences and `pretty-format`: `packages/play/lib/expect` | [MIT](#jest-and-jasmine) |
 | [diff-match-patch](https://github.com/google/diff-match-patch), © 2018 The diff-match-patch Authors | `tidy()` in `packages/play/lib/expect/diff.ts` | [Apache 2.0](#apache-license-20) |
 | [pixelmatch](https://github.com/mapbox/pixelmatch) | How pictures are compared: `packages/play/src/pictures/pictures.kova` | [ISC](#pixelmatch) |

@@ -1,6 +1,8 @@
+import aria
 import dom
 import play::pattern
 import play::syntax
+import text::plain
 import web
 
 // `internal:role=button[name="Save"i][checked=true]` and `role=…`: Playwright's
@@ -8,10 +10,10 @@ import web
 
 pub struct RoleQuery {
     // A role nobody knows matches nothing.
-    role: ?Role,
+    role: ?aria::Role,
     selected: ?bool,
-    checked: ?Tri,
-    pressed: ?Tri,
+    checked: ?aria::Tri,
+    pressed: ?aria::Tri,
     expanded: ?bool,
     level: ?f64,
     disabled: ?bool,
@@ -29,16 +31,16 @@ fn role_refusal(attribute: String, roles: String) syntax::SelectorError {
     }
 }
 
-fn read_state(it: syntax::AttributeTest, with_mixed: bool) Tri!syntax::SelectorError {
-    var state: ?Tri = null
+fn read_state(it: syntax::AttributeTest, with_mixed: bool) aria::Tri!syntax::SelectorError {
+    var state: ?aria::Tri = null
     match it.value {
         syntax::AttributeValue.Boolean => {
-            state = tri(it.value == syntax::AttributeValue.Boolean{ on: true })
+            state = aria::tri(it.value == syntax::AttributeValue.Boolean{ on: true })
         }
-        syntax::AttributeValue.None => state = Tri.On
+        syntax::AttributeValue.None => state = aria::Tri.On
         syntax::AttributeValue.Text => {
             if with_mixed && it.value.shown() == "mixed" {
-                state = Tri.Mixed
+                state = aria::Tri.Mixed
             }
         }
         _ => {}
@@ -63,18 +65,18 @@ fn read_state(it: syntax::AttributeTest, with_mixed: bool) Tri!syntax::SelectorE
 }
 
 fn read_flag(it: syntax::AttributeTest) bool!syntax::SelectorError {
-    let state: Tri = try read_state(it, false)
-    return state == Tri.On
+    let state: aria::Tri = try read_state(it, false)
+    return state == aria::Tri.On
 }
 
 // `internal`: names match in part unless told otherwise.
 pub fn RoleQuery.parse(selector: String, internal: bool) RoleQuery!syntax::SelectorError {
     let parsed: syntax::AttributeSelector = try syntax::parse_attributes(selector)
-    let written: String = syntax::lower_case(parsed.name)
+    let written: String = plain::lower_case(parsed.name)
     if written == "" {
-        return refusal("Role must not be empty")
+        return refusal("aria::Role must not be empty")
     }
-    let role: ?Role = Role.parse(written)
+    let role: ?aria::Role = aria::Role.parse(written)
     var out = RoleQuery{
         role: role,
         selected: null,
@@ -98,7 +100,7 @@ pub fn RoleQuery.parse(selector: String, internal: bool) RoleQuery!syntax::Selec
                 out.checked = try read_state(it, true)
             }
             "pressed" => {
-                if role == null || role != Role.Button {
+                if role == null || role != aria::Role.Button {
                     return role_refusal("pressed", "\"button\"")
                 }
                 out.pressed = try read_state(it, true)
@@ -128,7 +130,7 @@ pub fn RoleQuery.parse(selector: String, internal: bool) RoleQuery!syntax::Selec
                 }
                 var level: ?f64 = null
                 match it.value {
-                    syntax::AttributeValue.Text => level = js_number(it.value.shown())
+                    syntax::AttributeValue.Text => level = aria::js_number(it.value.shown())
                     _ => {}
                 }
                 if level == null || it.operator != syntax::AttributeOperator.Equals {
@@ -146,7 +148,7 @@ pub fn RoleQuery.parse(selector: String, internal: bool) RoleQuery!syntax::Selec
                 match it.value {
                     syntax::AttributeValue.Text => {
                         value = syntax::AttributeValue.Text{
-                            text: syntax::fold_spaces(it.value.shown()),
+                            text: plain::fold_spaces(it.value.shown()),
                         }
                     }
                     syntax::AttributeValue.Regex => {}
@@ -182,38 +184,39 @@ pub fn RoleQuery.parse(selector: String, internal: bool) RoleQuery!syntax::Selec
     return out
 }
 
-pub fn (a: mut Aria)->fits(look: web::Look, node: dom::NodeId, q: RoleQuery) bool {
+// Whether an element is what the query asks for.
+pub fn (q: RoleQuery).fits(a: mut aria::Aria, look: web::Look, node: dom::NodeId) bool {
     let d: dom::Dom = look.tree()
-    let role: ?Role = role_of(d, node)
-    let wanted: ?Role = q.role
+    let role: ?aria::Role = aria::role_of(d, node)
+    let wanted: ?aria::Role = q.role
     if role == null || wanted == null || role != wanted {
         return false
     }
     let selected: ?bool = q.selected
-    if selected != null && is_selected(look, node) != selected {
+    if selected != null && aria::is_selected(look, node) != selected {
         return false
     }
-    let checked: ?Tri = q.checked
-    if checked != null && (checked_state(look, node, true) ?? Tri.Off) != checked {
+    let checked: ?aria::Tri = q.checked
+    if checked != null && (aria::checked_state(look, node, true) ?? aria::Tri.Off) != checked {
         return false
     }
-    let pressed: ?Tri = q.pressed
-    if pressed != null && pressed_state(d, node) != pressed {
+    let pressed: ?aria::Tri = q.pressed
+    if pressed != null && aria::pressed_state(d, node) != pressed {
         return false
     }
     let expanded: ?bool = q.expanded
     if expanded != null {
-        let state: ?bool = is_expanded(d, node)
+        let state: ?bool = aria::is_expanded(d, node)
         if state == null || state != expanded {
             return false
         }
     }
     let level: ?f64 = q.level
-    if level != null && level_of(d, node) != level {
+    if level != null && aria::level_of(d, node) != level {
         return false
     }
     let disabled: ?bool = q.disabled
-    if disabled != null && is_disabled(d, node) != disabled {
+    if disabled != null && aria::is_disabled(d, node) != disabled {
         return false
     }
     if !q.include_hidden && a->is_hidden(look, node) {
@@ -223,5 +226,5 @@ pub fn (a: mut Aria)->fits(look: web::Look, node: dom::NodeId, q: RoleQuery) boo
     if name == null {
         return true
     }
-    return name.holds_for(syntax::fold_spaces(a->name_of(look, node, q.include_hidden)))
+    return name.holds_for(plain::fold_spaces(a->name_of(look, node, q.include_hidden)))
 }

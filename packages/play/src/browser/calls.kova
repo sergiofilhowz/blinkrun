@@ -2,10 +2,10 @@ import net
 import net::cookies
 import net::headers
 import net::url
-import play::syntax
 import std
 import std::base64
 import std::math
+import text::plain
 
 // `N.request`: requests of the test itself, as Playwright's APIRequestContext sends them, and
 // Node's `fetch`. No page, no CORS and no cache; cookies are the context's.
@@ -260,7 +260,7 @@ fn (b: mut Browser)->hear_call_head(op: u32, response: net::Response) bool {
     call.log->push("\u{2190} ${response.status} ${response.reason}")
     for i in 0..<response.headers.len() {
         call.log->push(
-            "  ${syntax::lower_case(response.headers.name(i))}: ${response.headers.value(i)}",
+            "  ${plain::lower_case(response.headers.name(i))}: ${response.headers.value(i)}",
         )
     }
     if call.has_cookies {

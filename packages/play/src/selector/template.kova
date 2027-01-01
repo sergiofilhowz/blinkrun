@@ -1,7 +1,8 @@
-import play::aria
+import aria
 import play::pattern
 import play::syntax
 import std
+import text::plain
 
 // The template of `toMatchAriaSnapshot`: read from YAML, and held against a tree.
 // `ariaSnapshot.ts`, isomorphic part.
@@ -61,7 +62,7 @@ fn wanted_text(raw: String) WantedText {
     }
     return WantedText{
         raw: raw.clone(),
-        normalized: syntax::fold_spaces(raw),
+        normalized: plain::fold_spaces(raw),
         pattern: own compiled,
     }
 }
@@ -105,12 +106,12 @@ fn (r: KeyReader).peek() u8 {
 }
 
 fn (r: KeyReader).at_space() bool {
-    return r.at < r.text.len() && syntax::space_length(r.text.bytes(), r.at) > 0
+    return r.at < r.text.len() && plain::space_length(r.text.bytes(), r.at) > 0
 }
 
 fn (r: mut KeyReader)->skip_spaces() {
     for r.at_space() {
-        r.at += syntax::space_length(r.text.bytes(), r.at)
+        r.at += plain::space_length(r.text.bytes(), r.at)
     }
 }
 
@@ -150,7 +151,7 @@ fn (r: mut KeyReader)->name() WantedName!syntax::SelectorError {
             in_class = false
         } else if b == quote && !in_class {
             if quote == 34 {
-                return WantedName{ text: syntax::fold_spaces(out), pattern: null }
+                return WantedName{ text: plain::fold_spaces(out), pattern: null }
             }
             let compiled: pattern::Pattern!pattern::PatternError = pattern::compile(out, "")
             if compiled.error != null {

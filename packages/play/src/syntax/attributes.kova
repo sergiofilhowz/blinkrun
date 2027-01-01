@@ -2,6 +2,7 @@
 // Playwright's `parseAttributeSelector`, with its messages.
 
 import std
+import text::plain
 import text::utf16
 
 // A selector that can't be parsed; the text is Playwright's.
@@ -106,7 +107,7 @@ fn (r: AttributeReader).unexpected(stage: String) SelectorError {
 
 fn (r: mut AttributeReader)->skip_spaces() {
     for r.at < r.text.len() {
-        let n: usize = space_length(r.text.bytes(), r.at)
+        let n: usize = plain::space_length(r.text.bytes(), r.at)
         if n == 0 {
             return
         }

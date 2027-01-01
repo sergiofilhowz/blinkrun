@@ -1,4 +1,5 @@
 import play::syntax
+import text::plain
 
 // `[name="…"i]` against one text: Playwright's `matchesAttributePart`.
 pub struct TextTest {
@@ -31,7 +32,7 @@ pub fn TextTest.of(
     }
     return TextTest{
         operator: operator,
-        expected: syntax::upper_case(shown),
+        expected: plain::upper_case(shown),
         pattern: null,
         folds: true,
     }
@@ -67,7 +68,7 @@ pub fn (t: TextTest).holds_for(text: String) bool {
         return pattern.found_in(text)
     }
     if t.folds {
-        return holds(t.operator, syntax::upper_case(text), t.expected)
+        return holds(t.operator, plain::upper_case(text), t.expected)
     }
     return holds(t.operator, text, t.expected)
 }

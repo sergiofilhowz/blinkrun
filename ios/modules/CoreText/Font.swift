@@ -92,6 +92,14 @@ public enum FontShelf {
     public static func members(of family: String) -> [String] { lock.withLock { Set(files.values.filter { $0.family == family }.map(\.postScript)).sorted() } }
 }
 
+/// How wide the letters of the system's font are, for the pages of WebKit
+@_spi(Modules) public enum SystemLetters {
+    public static var ranges: [UInt32] { Letters.ranges }
+    public static var widths: [UInt16] { Letters.system }
+    public static var sizes: [(size: CGFloat, large: CGFloat, more: CGFloat)] { Letters.systemSizes }
+    public static var pairs: [UInt32: [Int16]] { Letters.pairs }
+}
+
 /// A font at a size. UIKit's `UIFont` is this same class: on an iPhone each is taken for the other.
 public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public private(set) var descriptor: CTFontDescriptor

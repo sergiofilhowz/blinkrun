@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
     public var userContentController = WKUserContentController(), websiteDataStore = WKWebsiteDataStore.default(), preferences = WKPreferences(), defaultWebpagePreferences: WKWebpagePreferences! = WKWebpagePreferences(), processPool = WKProcessPool()
     public var allowsInlineMediaPlayback = false, allowsPictureInPictureMediaPlayback = true, allowsAirPlayForMediaPlayback = true, suppressesIncrementalRendering = false, applicationNameForUserAgent: String?, mediaTypesRequiringUserActionForPlayback: WKAudiovisualMediaTypes = [], dataDetectorTypes: WKDataDetectorTypes = [], ignoresViewportScaleLimits = false, limitsNavigationsToAppBoundDomains = false, upgradeKnownHostsToHTTPS = true, supportsAdaptiveImageGlyph = false, writingToolsBehavior = UIWritingToolsBehavior.default, showsSystemScreenTimeBlockingView = true
     private(set) var schemes: [String: any WKURLSchemeHandler] = [:]
+    /// The window of a page that the view is to be, 0 for none
+    var window: UInt32 = 0
     public override init() { super.init() }
     public static var supportsSecureCoding: Bool { true }
     public required init?(coder c: NSCoder) { super.init(); if c.containsValue(forKey: "allowsInlineMediaPlayback") { allowsInlineMediaPlayback = c.decodeBool(forKey: "allowsInlineMediaPlayback") }; if c.containsValue(forKey: "suppressesIncrementalRendering") { suppressesIncrementalRendering = c.decodeBool(forKey: "suppressesIncrementalRendering") } }
@@ -15,6 +17,7 @@ import UniformTypeIdentifiers
     /// A view has one of its own, with the same scripts, handlers and data.
     public func copy(with zone: NSZone? = nil) -> Any {
         let c = WKWebViewConfiguration()
+        c.window = window
         (c.userContentController, c.websiteDataStore, c.preferences, c.defaultWebpagePreferences, c.processPool, c.schemes) = (userContentController, websiteDataStore, preferences, defaultWebpagePreferences, processPool, schemes)
         (c.allowsInlineMediaPlayback, c.allowsPictureInPictureMediaPlayback, c.allowsAirPlayForMediaPlayback, c.suppressesIncrementalRendering, c.applicationNameForUserAgent) = (allowsInlineMediaPlayback, allowsPictureInPictureMediaPlayback, allowsAirPlayForMediaPlayback, suppressesIncrementalRendering, applicationNameForUserAgent)
         (c.mediaTypesRequiringUserActionForPlayback, c.dataDetectorTypes, c.ignoresViewportScaleLimits, c.limitsNavigationsToAppBoundDomains) = (mediaTypesRequiringUserActionForPlayback, dataDetectorTypes, ignoresViewportScaleLimits, limitsNavigationsToAppBoundDomains)
