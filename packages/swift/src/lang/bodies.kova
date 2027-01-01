@@ -429,6 +429,21 @@ fn (w: mut Program)->solve_over(node: u32, wanted: u32, scope: u32) u32 {
     return out
 }
 
+// Solves what a loop goes through where it is an optional that unwraps itself: `for name in names`
+// of `var names: [String]!`.
+fn (w: mut Program)->solve_forced(node: u32, all: u32, scope: u32) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    w.s.place = saved.place
+    let type: u32 = w->visit(node)
+    w->add(Program.plain(Ck.Conforms, type, w.core_type(all), 0, 0, node))
+    let out: u32 = w->finish(node, type)
+    w->leave(own saved)
+    return out
+}
+
 // Whether a type is written without the arguments that it needs, or with a `_` among them.
 pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
     if node == 0 {
@@ -1439,7 +1454,22 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         let wanted: u32 = w->type_at(w.node(pattern).b, w.s.ctx)
         type = w->solve_over(over, wanted, scope)
     } else {
+        let logged: usize = w.log.len()
+        let told: usize = w.problems.len()
         type = w->solve(over, goal, scope)
+        if w.unwrapped(type) != 0 {
+            let optional: u32 = type
+            w.log->keep_first(logged)
+            var all: u32 = W_BIG_SEQUENCE
+            if (flags & 2) != 0 {
+                all = W_BIG_ASYNC_SEQUENCE
+            }
+            type = w->solve_forced(over, all, scope)
+            if type == T_ERROR {
+                w.problems->keep_first(told)
+                type = optional
+            }
+        }
     }
     var element: u32 = T_ERROR
     if w.types.kind(type) == Kd.Each {

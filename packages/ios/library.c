@@ -959,6 +959,12 @@ static const uint8_t lib_Foundation_JSONCoders_swift[] = {
 static const uint8_t lib_Foundation_JSONText_swift[] = {
 #embed "../../ios/lib/Foundation/JSONText.swift"
 };
+static const uint8_t lib_Foundation_Keychain_swift[] = {
+#embed "../../ios/lib/Foundation/Keychain.swift"
+};
+static const uint8_t lib_Foundation_KeychainNames_swift[] = {
+#embed "../../ios/lib/Foundation/KeychainNames.swift"
+};
 static const uint8_t lib_Foundation_Kinds_swift[] = {
 #embed "../../ios/lib/Foundation/Kinds.swift"
 };
@@ -1786,12 +1792,6 @@ static const uint8_t modules_QuickLook_QuickLook_swift[] = {
 };
 static const uint8_t modules_SafariServices_SafariServices_swift[] = {
 #embed "../../ios/modules/SafariServices/SafariServices.swift"
-};
-static const uint8_t modules_Security_Keychain_swift[] = {
-#embed "../../ios/modules/Security/Keychain.swift"
-};
-static const uint8_t modules_Security_Names_swift[] = {
-#embed "../../ios/modules/Security/Names.swift"
 };
 static const uint8_t modules_Security_Security_swift[] = {
 #embed "../../ios/modules/Security/Security.swift"
@@ -2772,6 +2772,8 @@ static const struct {
     {"lib/Foundation/JSON5.swift", lib_Foundation_JSON5_swift, sizeof lib_Foundation_JSON5_swift},
     {"lib/Foundation/JSONCoders.swift", lib_Foundation_JSONCoders_swift, sizeof lib_Foundation_JSONCoders_swift},
     {"lib/Foundation/JSONText.swift", lib_Foundation_JSONText_swift, sizeof lib_Foundation_JSONText_swift},
+    {"lib/Foundation/Keychain.swift", lib_Foundation_Keychain_swift, sizeof lib_Foundation_Keychain_swift},
+    {"lib/Foundation/KeychainNames.swift", lib_Foundation_KeychainNames_swift, sizeof lib_Foundation_KeychainNames_swift},
     {"lib/Foundation/Kinds.swift", lib_Foundation_Kinds_swift, sizeof lib_Foundation_Kinds_swift},
     {"lib/Foundation/Loading.swift", lib_Foundation_Loading_swift, sizeof lib_Foundation_Loading_swift},
     {"lib/Foundation/Locale.swift", lib_Foundation_Locale_swift, sizeof lib_Foundation_Locale_swift},
@@ -3048,8 +3050,6 @@ static const struct {
     {"modules/QuartzCore/Movement.swift", modules_QuartzCore_Movement_swift, sizeof modules_QuartzCore_Movement_swift},
     {"modules/QuickLook/QuickLook.swift", modules_QuickLook_QuickLook_swift, sizeof modules_QuickLook_QuickLook_swift},
     {"modules/SafariServices/SafariServices.swift", modules_SafariServices_SafariServices_swift, sizeof modules_SafariServices_SafariServices_swift},
-    {"modules/Security/Keychain.swift", modules_Security_Keychain_swift, sizeof modules_Security_Keychain_swift},
-    {"modules/Security/Names.swift", modules_Security_Names_swift, sizeof modules_Security_Names_swift},
     {"modules/Security/Security.swift", modules_Security_Security_swift, sizeof modules_Security_Security_swift},
     {"modules/Speech/Speech.swift", modules_Speech_Speech_swift, sizeof modules_Speech_Speech_swift},
     {"modules/StoreKit/Older.swift", modules_StoreKit_Older_swift, sizeof modules_StoreKit_Older_swift},
