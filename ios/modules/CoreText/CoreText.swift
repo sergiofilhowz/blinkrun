@@ -54,7 +54,7 @@ public func CTFontCreateForString(_ f: CTFont, _ s: CFString, _ r: CFRange) -> C
     while i < count {
         let two = letters[i] & 0xFC00 == 0xD800 && i + 1 < count && letters[i + 1] & 0xFC00 == 0xDC00
         let c = two ? 0x10000 + (UInt32(letters[i] & 0x3FF) << 10 | UInt32(letters[i + 1] & 0x3FF)) : UInt32(letters[i])
-        out[i] = f.file == nil ? two ? 0 : letters[i] : f.glyph(c) ?? 0
+        out[i] = f.file == nil ? two ? Clusters.number(String(Character(Unicode.Scalar(c)!))) : letters[i] : f.glyph(c) ?? 0
         if out[i] == 0 { all = false }
         i += 1
         if two { out[i] = 0; i += 1 }
@@ -64,7 +64,7 @@ public func CTFontCreateForString(_ f: CTFont, _ s: CFString, _ r: CFRange) -> C
 @discardableResult public func CTFontGetBoundingRectsForGlyphs(_ f: CTFont, _ way: CTFontOrientation, _ glyphs: UnsafePointer<CGGlyph>, _ out: UnsafeMutablePointer<CGRect>?, _ count: Int) -> CGRect {
     let paths = f.outlines(Array(UnsafeBufferPointer(start: glyphs, count: count)))
     var whole = CGRect.null
-    for (i, p) in paths.enumerated() { let r = p.isEmpty ? .zero : p.boundingBoxOfPath; out?[i] = r; if !p.isEmpty { whole = whole.union(r) } }
+    for (i, p) in paths.enumerated() { let r = f.isPicture(ofGlyph: glyphs[i]) ? f.pictureBox : p.isEmpty ? .zero : p.boundingBoxOfPath; out?[i] = r; if r != .zero { whole = whole.union(r) } }
     return whole.isNull ? .zero : whole
 }
 @discardableResult public func CTFontGetAdvancesForGlyphs(_ f: CTFont, _ way: CTFontOrientation, _ glyphs: UnsafePointer<CGGlyph>, _ out: UnsafeMutablePointer<CGSize>?, _ count: Int) -> Double {
@@ -109,17 +109,22 @@ public final class CTLine: @unchecked Sendable {
                     continue
                 }
                 if font.file == nil, units[at] == CTFont.taken { at += 1; continue }
-                let two = units[at] & 0xFC00 == 0xD800 && at + 1 < units.count && units[at + 1] & 0xFC00 == 0xDC00, n = two ? 2 : 1
+                let two = units[at] & 0xFC00 == 0xD800 && at + 1 < units.count && units[at + 1] & 0xFC00 == 0xDC00
+                var n = two ? 2 : 1
                 let c = two ? 0x10000 + (UInt32(units[at] & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)) : UInt32(units[at]), has = font.having(c)
                 if runs.last?.font !== has || runs.last?.source !== font || runs.last!.start < r.location { var b = a; b[.init(kCTFontAttributeName as String)] = has; runs.append(CTRun(has, font, b, at)); last = nil }
                 let run = runs[runs.count - 1]
+                // An emoji is one glyph with all that belongs to it.
+                let isPicture = has.file == nil && (has.isPicture(c) || at + n < end && units[at + n] == 0xFE0F)
+                if isPicture { n = String(decoding: units[at..<min(end, at + 40)], as: UTF16.self).first!.utf16.count }
+                let text = String(decoding: units[at..<at + n], as: UTF16.self)
                 if let (_, before) = last { let k = has.kern(before, c); run.advances[run.advances.count - 1] += k; width += k }
-                run.glyphs.append(has.file == nil ? two ? 0 : units[at] : has.glyph(c) ?? 0)
-                run.texts.append(String(decoding: units[at..<at + n], as: UTF16.self))
+                run.glyphs.append(has.file == nil ? n > 1 || isPicture ? Clusters.number(text) : units[at] : has.glyph(c) ?? 0)
+                run.texts.append(text)
                 run.indices.append(at)
                 run.places.append(width)
                 run.ups.append(0)
-                let w = has.advance(c)
+                let w = isPicture ? has.picture.advance : has.advance(c)
                 run.advances.append(w == 0 ? 0 : w + kern)
                 width += run.advances.last!
                 last = (run, c)
@@ -138,7 +143,7 @@ public final class CTRun: @unchecked Sendable {
         if let c = looks[.init(kCTForegroundColorAttributeName as String)] { ctx.setFillColor(c as! CGColor) }
         let at = ctx.textPosition
         if font.file != nil { ctx.add(.glyphs(r.map { glyphs[$0] }, r.map { CGPoint(x: places[$0], y: ups[$0]) }, font: font)) }
-        else { ctx.concatenate(ctx.textMatrix); ctx.add(.letters(font, font.size, r.map { ListLetter(texts[$0], x: places[$0], y: 0, advance: font.advance(texts[$0].unicodeScalars.first!.value)) }, line: nil, up: true)) }
+        else { ctx.concatenate(ctx.textMatrix); ctx.add(.letters(font, font.size, r.map { ListLetter(texts[$0], x: places[$0], y: 0, advance: font.advance(ofLetter: texts[$0])) }, line: nil, up: true)) }
         ctx.restoreGState()
         ctx.textPosition = at
     }

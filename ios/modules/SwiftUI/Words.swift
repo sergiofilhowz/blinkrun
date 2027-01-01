@@ -111,6 +111,7 @@ extension Text {
             case "foregroundColor", "foregroundStyle": if let s = v as? any ShapeStyle { Self.ink(s, e, &a) }
             case "underline": Self.rule(v as! [AnyHashable], .underlineStyle, e, &a)
             case "strikethrough": Self.rule(v as! [AnyHashable], .strikethroughStyle, e, &a)
+            case "customAttribute": a[.heldNotes] = HeldNotes(((a[.heldNotes] as? HeldNotes)?.all ?? [:]).merging([ObjectIdentifier(type(of: v)): v]) { $1 })
             default: break
             }
         }
@@ -227,7 +228,9 @@ final class TextBox: Box {
     func laid(_ p: ProposedViewSize) -> TextLines { let f = fit(p); return lines(f.width, f.lines, f.k) }
     /// The words and where each letter of them goes.
     func drawn(_ p: ProposedViewSize) -> (NSAttributedString, TextLines) { let f = fit(p), t = string(f.k); return (t, t.lines(width: f.width, atMost: f.lines, font: env.words)) }
-    override func measure(_ p: ProposedViewSize) -> CGSize {
+    override func measure(_ p: ProposedViewSize) -> CGSize { env.renderer.map { $0.sizeThatFits(proposal: p, text: TextProxy(box: self)) } ?? plain(p) }
+    /// How large the words are, whoever draws them.
+    func plain(_ p: ProposedViewSize) -> CGSize {
         let l = laid(p), scale = env.displayScale
         var s = CGSize(width: l.wide, height: l.size.height)
         if l.truncated, env.truncationMode != .tail, let w = p.width, case let (t, l) = drawn(p), let last = l.lines.last { s.width = max(l.lines.dropLast().map(\.width).max() ?? 0, t.ending(l, last, env.truncationMode == .head ? .byTruncatingHead : .byTruncatingMiddle, w, env.words).1.size.width) }

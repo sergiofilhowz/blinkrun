@@ -1,0 +1,167 @@
+import CoreGraphics
+import Foundation
+
+// A player goes along what it plays by the clock, as far as its item says that it is long. Nothing is heard of it.
+
+public final class AVPlayerItemErrorLogEvent: NSObject { public let errorStatusCode = 0, errorDomain = "", errorComment: String? = nil }
+public final class AVPlayerItemErrorLog: NSObject { public let events: [AVPlayerItemErrorLogEvent] = [] }
+public let AVPlayerItemFailedToPlayToEndTimeErrorKey = "AVPlayerItemFailedToPlayToEndTimeErrorKey"
+public struct AVAudioTimePitchAlgorithm: Hashable, Sendable { public let rawValue: String; public static let timeDomain = Self(rawValue: "TimeDomain"), spectral = Self(rawValue: "Spectral"), varispeed = Self(rawValue: "Varispeed") }
+
+open class AVPlayerItem: NSObject, @unchecked Sendable {
+    public enum Status: Int, Sendable { case unknown, readyToPlay, failed }
+    public let asset: AVAsset
+    public init(asset: AVAsset) { self.asset = asset }
+    public convenience init(url: URL) { self.init(asset: AVURLAsset(url: url)) }
+    /// The player it is in.
+    @MainActor weak var player: AVPlayer?
+    private var film: Film?, asked = false
+    open private(set) var status = Status.unknown
+    open private(set) var error: (any Error)?
+    open var duration: CMTime { film?.duration ?? .indefinite }
+    open var presentationSize: CGSize { film?.size ?? .zero }
+    open var loadedTimeRanges: [NSValue] { film.map { [NSValue.timeRange(CMTimeRange(start: .zero, duration: $0.duration))] } ?? [] }
+    open var isPlaybackLikelyToKeepUp: Bool { film != nil }
+    open var isPlaybackBufferEmpty: Bool { film == nil }
+    open var preferredForwardBufferDuration: TimeInterval = 0
+    open var audioTimePitchAlgorithm = AVAudioTimePitchAlgorithm.timeDomain
+    var hasPicture: Bool { film?.tracks.contains { $0.type == .video } ?? false }
+    open func currentTime() -> CMTime { MainActor.assumeIsolated { player?.currentItem === self ? player!.currentTime() : .zero } }
+    open func errorLog() -> AVPlayerItemErrorLog? { nil }
+    /// Reads what it is made of, once a player has it.
+    @MainActor func start() {
+        guard !asked else { return }
+        asked = true
+        Task { @MainActor [self] in
+            var found: Film?, wrong: (any Error)?
+            do { let f = try await asset.film(); if f.isPlayable { found = f } else { wrong = AVError(.decoderNotFound) } } catch { wrong = error }
+            let was = (status, duration, presentationSize, loadedTimeRanges, isPlaybackLikelyToKeepUp, isPlaybackBufferEmpty)
+            (film, error, status) = (found, wrong, found == nil ? .failed : .readyToPlay)
+            if found != nil {
+                changed(\AVPlayerItem.duration, from: was.1, to: duration)
+                changed(\AVPlayerItem.presentationSize, from: was.2, to: presentationSize)
+                changed(\AVPlayerItem.loadedTimeRanges, from: was.3, to: loadedTimeRanges)
+                changed(\AVPlayerItem.isPlaybackLikelyToKeepUp, from: was.4, to: isPlaybackLikelyToKeepUp)
+                changed(\AVPlayerItem.isPlaybackBufferEmpty, from: was.5, to: isPlaybackBufferEmpty)
+            }
+            changed(\AVPlayerItem.status, from: was.0, to: status)
+            if let player, player.currentItem === self { player.follow() }
+        }
+    }
+    public static let didPlayToEndTimeNotification = Notification.Name("AVPlayerItemDidPlayToEndTimeNotification"), failedToPlayToEndTimeNotification = Notification.Name("AVPlayerItemFailedToPlayToEndTimeNotification"), playbackStalledNotification = Notification.Name("AVPlayerItemPlaybackStalledNotification"), newErrorLogEntryNotification = Notification.Name("AVPlayerItemNewErrorLogEntryNotification")
+}
+
+@MainActor open class AVPlayer: NSObject {
+    public enum TimeControlStatus: Int, Sendable { case paused, waitingToPlayAtSpecifiedRate, playing }
+    public enum Status: Int, Sendable { case unknown, readyToPlay, failed }
+    public enum ActionAtItemEnd: Int, Sendable { case advance, pause, none }
+    public struct WaitingReason: Hashable, Sendable { public let rawValue: String; public static let toMinimizeStalls = Self(rawValue: "AVPlayerWaitingToMinimizeStallsReason"), noItemToPlay = Self(rawValue: "AVPlayerWaitingWithNoItemToPlayReason"), evaluatingBufferingRate = Self(rawValue: "AVPlayerWaitingWhileEvaluatingBufferingRateReason") }
+    private final class Watch: NSObject { let every: Double, queue: DispatchQueue, tell: @Sendable (CMTime) -> Void; var timer: Timer?; init(_ e: Double, _ q: DispatchQueue, _ t: @escaping @Sendable (CMTime) -> Void) { (every, queue, tell) = (e, q, t) } }
+    /// Where it was the last time that it began, stopped or went elsewhere, and when that was.
+    private var place = 0.0, since = 0.0, speed: Float = 0, ending: Timer?, watches: [Watch] = []
+
+    @MainActor public override init() { super.init() }
+    public init(playerItem: AVPlayerItem?) { currentItem = playerItem; super.init(); playerItem?.player = self; playerItem?.start() }
+    public convenience init(url: URL) { self.init(playerItem: AVPlayerItem(url: url)) }
+    open private(set) var currentItem: AVPlayerItem? { didSet { changed(\AVPlayer.currentItem, from: oldValue, to: currentItem) } }
+    open func replaceCurrentItem(with i: AVPlayerItem?) {
+        guard i !== currentItem else { return }
+        currentItem?.player = nil
+        (place, since) = (0, 0)
+        currentItem = i
+        i?.player = self
+        i?.start()
+        follow()
+    }
+    open private(set) var timeControlStatus = TimeControlStatus.paused { didSet { if oldValue != timeControlStatus { changed(\AVPlayer.timeControlStatus, from: oldValue, to: timeControlStatus) } } }
+    open private(set) var reasonForWaitingToPlay: WaitingReason?
+    open var rate: Float {
+        get { speed }
+        set {
+            guard newValue != speed else { return }
+            stay()
+            let was = speed
+            speed = newValue
+            changed(\AVPlayer.rate, from: was, to: newValue)
+            follow()
+        }
+    }
+    open var defaultRate: Float = 1, volume: Float = 1, isMuted = false, actionAtItemEnd = ActionAtItemEnd.pause, automaticallyWaitsToMinimizeStalling = true, allowsExternalPlayback = true, preventsDisplaySleepDuringVideoPlayback = true
+    open var status: Status { .readyToPlay }
+    open var error: (any Error)? { nil }
+    open func play() { rate = defaultRate }
+    open func pause() { rate = 0 }
+    open func playImmediately(atRate r: Float) { rate = r }
+
+    private static func now() -> Double { ProcessInfo.processInfo.systemUptime }
+    private var length: Double { let d = currentItem?.duration ?? .zero; return d.isNumeric ? d.seconds : .infinity }
+    private var seconds: Double { timeControlStatus == .playing ? max(0, min(length, place + (Self.now() - since) * Double(speed))) : place }
+    /// Keeps the place it is at, from which it goes on.
+    private func stay() { (place, since) = (seconds, Self.now()) }
+    open func currentTime() -> CMTime { let t = seconds; return t == 0 ? .zero : CMTime(seconds: t, preferredTimescale: 1_000_000_000) }
+    /// Goes along as it was asked to and as its item lets it.
+    func follow() {
+        stay()
+        ending?.invalidate()
+        ending = nil
+        for w in watches { w.timer?.invalidate(); w.timer = nil }
+        switch (speed != 0, currentItem?.status) {
+        case (false, _): (reasonForWaitingToPlay, timeControlStatus) = (nil, .paused)
+        case (true, nil): (reasonForWaitingToPlay, timeControlStatus) = (.noItemToPlay, .waitingToPlayAtSpecifiedRate)
+        case (true, .readyToPlay):
+            (reasonForWaitingToPlay, timeControlStatus) = (nil, .playing)
+            let left = (speed > 0 ? length - place : place) / Double(abs(speed))
+            if left.isFinite { ending = after(left, false) { $0.end() } }
+            for w in watches { watch(w) }
+        case (true, _): (reasonForWaitingToPlay, timeControlStatus) = (.evaluatingBufferingRate, .waitingToPlayAtSpecifiedRate)
+        }
+        tell()
+    }
+    private func after(_ s: Double, _ again: Bool, _ f: @escaping @MainActor (AVPlayer) -> Void) -> Timer {
+        let t = Timer(timeInterval: max(0.001, s), repeats: again) { [weak self] t in MainActor.assumeIsolated { if let self { f(self) } else { t.invalidate() } } }
+        RunLoop.main.add(t, forMode: .common)
+        return t
+    }
+    private func end() {
+        guard let item = currentItem else { return }
+        (place, since) = (speed > 0 ? length : 0, Self.now())
+        if actionAtItemEnd != .none { rate = 0 }
+        if place > 0 { NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: item) }
+    }
+    open func seek(to t: CMTime) { seek(to: t, completionHandler: { _ in }) }
+    open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime) { seek(to: t) }
+    open func seek(to t: CMTime, completionHandler: @escaping (Bool) -> Void) {
+        (place, since) = (max(0, min(length, t.flags.contains(.positiveInfinity) ? length : t.isNumeric ? t.seconds : 0)), Self.now())
+        follow()
+        RunLoop.main.perform(inModes: [.common]) { completionHandler(true) }
+    }
+    open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime, completionHandler: @escaping (Bool) -> Void) { seek(to: t, completionHandler: completionHandler) }
+    @discardableResult open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime) async -> Bool { await withCheckedContinuation { c in seek(to: t) { c.resume(returning: $0) } } }
+
+    /// Told as often as is asked while it plays, and when it begins, stops or goes elsewhere.
+    open func addPeriodicTimeObserver(forInterval i: CMTime, queue: DispatchQueue?, using f: @escaping @Sendable (CMTime) -> Void) -> Any {
+        let w = Watch(i.seconds, queue ?? .main, f)
+        watches.append(w)
+        if timeControlStatus == .playing { watch(w) }
+        return w
+    }
+    open func removeTimeObserver(_ o: Any) { if let w = o as? Watch { w.timer?.invalidate(); watches.removeAll { $0 === w } } }
+    private func watch(_ w: Watch) { w.timer = after(w.every / Double(abs(speed)), true) { $0.tell(w) } }
+    private func tell(_ only: Watch? = nil) {
+        let t = currentTime()
+        for w in watches where only == nil || w === only { let f = w.tell; w.queue.async { f(t) } }
+    }
+}
+
+@MainActor @preconcurrency open class AVPlayerLayer: CALayer, @unchecked Sendable {
+    open var player: AVPlayer?, videoGravity = AVLayerVideoGravity.resizeAspect
+    private var hasPicture: Bool { player?.currentItem?.hasPicture ?? false }
+    open override func paint(into list: DisplayList, scale: CGFloat) { if hasPicture { unready("the picture of an AVPlayer") } }
+    open var isReadyForDisplay: Bool { hasPicture }
+    open var videoRect: CGRect {
+        guard hasPicture, let s = player?.currentItem?.presentationSize, s.width > 0, s.height > 0 else { return .zero }
+        if videoGravity == .resize { return bounds }
+        let (x, y) = (bounds.width / s.width, bounds.height / s.height), k = videoGravity == .resizeAspect ? min(x, y) : max(x, y)
+        return CGRect(x: bounds.midX - s.width * k / 2, y: bounds.midY - s.height * k / 2, width: s.width * k, height: s.height * k)
+    }
+}

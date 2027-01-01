@@ -60,6 +60,24 @@ public protocol ListFont: AnyObject {
 /// What stands for one place of the caret or more: a letter with its accents, an emoji.
 public struct ListLetter { public var text: String, x: CGFloat, y: CGFloat, advance: CGFloat; public init(_ text: String, x: CGFloat, y: CGFloat, advance: CGFloat) { (self.text, self.x, self.y, self.advance) = (text, x, y, advance) } }
 
+/// The numbers of what the system's fonts have as one glyph though it is more than one unit of a text: an emoji with all that belongs
+/// to it. A letter of the system's has its own code for a number, and these lie where there are no letters.
+public enum Clusters {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var texts: [String] = [], numbers: [String: CGGlyph] = [:]
+    public static func number(_ s: String) -> CGGlyph {
+        lock.withLock {
+            if let n = numbers[s] { return n }
+            guard texts.count < 0x800 else { unready("more than 2048 emoji of a line of CoreText") }
+            let n = CGGlyph(0xD800 + texts.count)
+            texts.append(s)
+            numbers[s] = n
+            return n
+        }
+    }
+    public static func text(_ g: CGGlyph) -> String? { g & 0xF800 == 0xD800 ? lock.withLock { let i = Int(g) - 0xD800; return i < texts.count ? texts[i] : nil } : nil }
+}
+
 public final class DisplayList: @unchecked Sendable {
     fileprivate(set) var words: [UInt32] = []
     /// The fonts and pictures it names, for whoever paints it to bring along.
@@ -236,11 +254,11 @@ public final class DisplayList: @unchecked Sendable {
         if !Painter.knows(id) { _ = list.image(width: 1, height: 1, scale: 1) }
         return id
     }
-    /// The shapes of glyphs of a font that has a file, y up.
-    public static func outlines(_ font: any ListFont, size: CGFloat, _ glyphs: [CGGlyph]) -> [CGPath] {
+    /// The shapes of glyphs of a font, y up. In a font of the system a glyph is a letter, and `wide` says how wide each is.
+    public static func outlines(_ font: any ListFont, size: CGFloat, _ glyphs: [CGGlyph], wide: [CGFloat]? = nil) -> [CGPath] {
         let id = introduced(font)
         var problem = ""
-        let ask = Painter.four(id) + Painter.four(Float(size).bitPattern) + glyphs.flatMap { Painter.four(UInt32($0)) }
+        let ask = Painter.four(id) + Painter.four(Float(size).bitPattern) + glyphs.enumerated().flatMap { i, g in Painter.four(UInt32(g)) + (wide.map { Painter.four(Float($0[i]).bitPattern) } ?? []) }
         guard let a = Painter.ask(.outlines, ask, problem: &problem) else { unready("the shapes of glyphs: \(problem)") }
         var at = 0
         func word() -> UInt32 { at += 4; return Painter.number(a, at - 4) }

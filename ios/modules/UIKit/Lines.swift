@@ -139,7 +139,7 @@ import CoreGraphics
                     flag = pair && !flag; after = false; at += 2; last = nil
                     continue
                 }
-                let w = run.font.advance(UInt32(c))
+                let w = run.font.advance(UInt32(c), then: at + 1 < units.count ? UInt32(units[at + 1]) : 0)
                 out[at] = after ? 0 : w == 0 ? 0 : w + run.kern
                 if kerned, let last { out[last] += run.font.kern(UInt32(units[last]), UInt32(c)) }
                 last = at
