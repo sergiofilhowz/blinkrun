@@ -8,6 +8,7 @@
 #   example    the types of ios/example, and its tests, each that is announced being in what is reported
 #   said       what tests that fail are told with, beside Apple's words (ios/tools/said)
 #   programs, c, refused, offline     the scripts of these names in packages/swift/tools, and deep.py with the third
+#   macros     what macros of a package write, and what they may not do (ios/tools/macros)
 #   cases      what Foundation and Regex answer beside Apple's: the test.sh of both in ios/lib
 #   tests      `kova check --release` and `kova test` of ios, swift and what else changed since COMMIT
 #              (default: origin/ios-stage-1)
@@ -37,7 +38,7 @@ while [ $# -gt 0 ]; do case $1 in
     -h|--help) sed -n '2,/^set /s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) parts+=("$1"); shift ;;
 esac; done
-if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example said programs c refused offline cases tests ${suites:+suites nio}); fi
+if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example said macros programs c refused offline cases tests ${suites:+suites nio}); fi
 [ -n "$there" ] || rm -rf "$out"
 mkdir -p "$out"
 
@@ -108,6 +109,7 @@ part() {
         local code=$?
         counted "$out/example.log" "$out/example" && return $code ;;
     said) python3 ios/tools/said/said.py --ios "$ios" ;;
+    macros) IOS=$ios ios/tools/macros/test.sh ;;
     programs)
         SWIFT=$swift/swift JOBS=${JOBS:-4} packages/swift/tools/programs.sh && return 0
         # Some measure time, which a busy machine has less of: what differs is run again by itself, and it is told.
@@ -184,7 +186,7 @@ words() {
     types) grep -oE '^[0-9]+ files, .* problems|^[0-9]+ modules, .* lacking' "$log" | paste -sd ';' | sed 's/;/; /g' ;;
     example) grep -E '^  [0-9]+ (passed|failed|skipped|not ready)|of processor' "$log" | sed 's/^ *//' | paste -sd ';' | sed 's/;/; /g' ;;
     tests) awk '/^== /{name=$2} /^[0-9]+ tests: /{printf "%s%s %d of %d", comma, name, $3, $1; comma=", "}' "$log" ;;
-    offline) tail -1 "$log" ;;
+    offline|macros) tail -1 "$log" ;;
     cases) awk '/^== /{name=$2} / that shouldn/{printf "%s%s %d lines, %d differ", comma, name, $1, $3; comma="; "}' "$log" ;;
     suites) grep 'packages, .* differ$' "$log" ;;
     # The first count is of all of them, those after it of what was run again.
@@ -209,6 +211,7 @@ wrong() {
     case $1 in
     types) grep -m8 -E '^[^ ]*:[0-9]*:[0-9]*: | lacks: ' "$out/$1.log" ;;
     example) sed -n '/ failed, by reason:/,$p; / not ready/p; /LOST/p' "$out/$1.log" ;;
+    macros) grep '^BAD' "$out/$1.log" ;;
     said|programs|c|refused|nio) grep '^===' "$out/$1.log" ;;
     suites) grep -E 'is written down|LOST' "$out/$1.log" ;;
     cases) grep -E -A1 '[1-9][0-9]* of them not|ended with' "$out/$1.log" | grep -v '^--' ;;
@@ -220,7 +223,7 @@ wrong() {
 local_parts() {
     local one bad=0 pids=()
     if wants 'types|programs|c|refused|offline|cases|nio'; then build swift swift cc check & pids+=($!); fi
-    if wants 'example|said|suites|speed'; then build ios ios & pids+=($!); fi
+    if wants 'example|said|macros|suites|speed'; then build ios ios & pids+=($!); fi
     for one in "${pids[@]+"${pids[@]}"}"; do wait "$one" || { echo "BAD build     see kova-out/whole/build-*.log"; grep -h -m5 'error' "$out"/build-*.log; return 1; }; done
     pids=()
     for one in "${parts[@]}"; do run "$one" & pids+=($!); done
@@ -260,7 +263,7 @@ else
     pids=()
     # Tests of the packages read fonts/ (docs/SUITES.md), which git doesn't know and so isn't there: many pass without having looked.
     # shellcheck disable=SC2046
-    { away vps $(of 'example said suites nio') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
+    { away vps $(of 'example said macros suites nio') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
     # shellcheck disable=SC2207
     parts=($(of 'embedded programs offline tests'))
     # The tests want some of this machine, too.

@@ -52,6 +52,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32, held:
     }
     let block: u32 = w.p->file_at(range[0], range[1])
     w->say_failure()
+    w->note_plugins(w.node(block).a)
     w.files->push(
         SourceFile{
             path: path.clone(),
@@ -67,6 +68,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32, held:
         },
     )
     let file: u32 = u32(w.files.len()) - 1
+    w->expand_file(block, module, path, range[0], range[1])
     w->collect(file)
 }
 

@@ -428,6 +428,13 @@ pub struct Program {
     pub p: Parser,
     // What its modules in C have
     pub c: cc::World,
+    // The macros that packages bring, by their names; what those wrote that were asked, by
+    // `Wish.key`; and what is still to be asked before the program is whole
+    plugins: Map<u32, Plugin>,
+    pub expansions: Map<String, Expansion>,
+    pub unasked: List<Wish>,
+    // The attributes of macros that were looked at, and whether all was answered
+    answered: Map<u32, bool>,
     pub types: Types,
     pub decls: List<Decl>,
     pub params: List<ParamInfo>,
@@ -658,6 +665,10 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
     var w = Program{
         p: Parser.new("", own atoms, own config),
         c: cc::World.new(),
+        plugins: Map<u32, Plugin>.new(),
+        expansions: Map<String, Expansion>.new(),
+        unasked: List<Wish>.new(),
+        answered: Map<u32, bool>.new(),
         types: Types.new(),
         decls: List<Decl>.new(),
         params: List<ParamInfo>.new(),

@@ -292,12 +292,33 @@ class ScrollNode: OneNode, Scrolls {
 extension Scrolls {
     /// The name of the element at a place of what shows, if it has one: of the layout that says its elements are targets.
     func target(_ a: UnitPoint) -> (Any?)? {
-        guard let v = scroll else { return nil }
-        let i = (v as? HostingScrollView)?.shown ?? v.contentInset, seen = v.bounds.inset(by: i), p = CGPoint(x: seen.minX + seen.width * a.x, y: seen.minY + seen.height * a.y)
+        var best: (id: Any?, far: CGFloat)?
+        let some = eachTarget { r, seen, id in
+            let p = CGPoint(x: seen.minX + seen.width * a.x, y: seen.minY + seen.height * a.y)
+            // The one that is there; between two, the one whose own place is nearest.
+            let q = CGPoint(x: r.minX + r.width * a.x, y: r.minY + r.height * a.y)
+            func has(_ i: Axis, _ from: CGFloat, _ to: CGFloat) -> Bool { !axes_.contains(i == .vertical ? .vertical : .horizontal) || p[i] >= from - 0.5 && p[i] < to - 0.5 }
+            let far = has(.vertical, r.minY, r.maxY) && has(.horizontal, r.minX, r.maxX) ? 0 : hypot(axes_.contains(.horizontal) ? q.x - p.x : 0, axes_.contains(.vertical) ? q.y - p.y : 0)
+            if best == nil || far < best!.far { best = (id(), far) }
+        }
+        return some ? best?.id : nil
+    }
+    /// The names of those of which at least such a part shows, in their order.
+    func targets(_ least: Double) -> [Any] {
+        var out: [Any] = []
+        eachTarget { r, seen, id in
+            let part = r.intersection(seen), all = r.width * r.height
+            if !part.isNull, all > 0, part.width * part.height / all >= least, let id = id() { out.append(id) }
+        }
+        return out
+    }
+    /// The elements that show something: where each is, what of the scroll view shows, and the name. False when no layout says that it has targets.
+    @discardableResult private func eachTarget(_ f: (CGRect, CGRect, () -> Any?) -> Void) -> Bool {
+        guard let v = scroll else { return false }
+        let i = (v as? HostingScrollView)?.shown ?? v.contentInset, seen = v.bounds.inset(by: i)
         var from: Node?
         for k in kids { k.each { if from == nil, let t = $0 as? any Told, t.toldName == "scrollTargetLayout" { from = $0 } } }
-        guard let from else { return nil }
-        var best: (id: Any?, far: CGFloat)?
+        guard let from else { return false }
         func look(_ n: Node) {
             if n !== from, n is any Scrolls { return }
             if let e = n as? any Named {
@@ -305,15 +326,11 @@ extension Scrolls {
                     var r = CGRect.null
                     for b in own.boxes where b.canvas?.view === v { r = r.union(b.frame) }
                     guard !r.isNull, r.intersects(seen) else { continue }
-                    // The one that is there; between two, the one whose own place is nearest.
-                    let q = CGPoint(x: r.minX + r.width * a.x, y: r.minY + r.height * a.y)
-                    func has(_ i: Axis, _ from: CGFloat, _ to: CGFloat) -> Bool { !axes_.contains(i == .vertical ? .vertical : .horizontal) || p[i] >= from - 0.5 && p[i] < to - 0.5 }
-                    let far = has(.vertical, r.minY, r.maxY) && has(.horizontal, r.minX, r.maxX) ? 0 : hypot(axes_.contains(.horizontal) ? q.x - p.x : 0, axes_.contains(.vertical) ? q.y - p.y : 0)
-                    if best == nil || far < best!.far {
-                        let node = own
-                        var own: Any? = e.isNamed ? e.id(at: k).base : nil
-                        if !e.isNamed { node.each { if own == nil, let t = $0 as? any Told, t.toldName == "id" { own = (t.toldValues.first as? AnyHashable)?.base } } }
-                        best = (own, far)
+                    f(r, seen) {
+                        if e.isNamed { return e.id(at: k).base }
+                        var name: Any?
+                        own.each { if name == nil, let t = $0 as? any Told, t.toldName == "id" { name = (t.toldValues.first as? AnyHashable)?.base } }
+                        return name
                     }
                 }
                 return
@@ -321,7 +338,7 @@ extension Scrolls {
             n.kids.forEach(look)
         }
         look(from)
-        return best?.id
+        return true
     }
 }
 extension Node {
@@ -499,6 +516,21 @@ final class InSight: Doing {
         // What is under a bar isn't in sight.
         let seen = r.intersection(v.bounds.inset(by: (v as? HostingScrollView)?.shown ?? v.adjustedContentInset))
         return seen.isNull ? 0 : seen.width * seen.height / (r.width * r.height)
+    }
+}
+/// Which elements of a scroll view are in sight, by their names: it hears when they are others, and not what they are at first.
+final class TargetsInSight<ID: Hashable>: Doing {
+    let least: Double, tell_: ([ID]) -> Void
+    private var was: [ID]?
+    override var measures: Bool { true }
+    override var isTold: Bool { true }
+    nonisolated init(_ least: Double, _ f: @escaping ([ID]) -> Void) { (self.least, tell_) = (least, f) }
+    override func began(after old: Doing?) { if let old = old as? TargetsInSight<ID> { was = old.was } }
+    override func settle(_ h: Host) {
+        guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
+        let now = s.targets(least).compactMap { $0 as? ID }
+        defer { was = now }
+        if let was, was != now { tell_(now) }
     }
 }
 /// Holds a scroll view where a binding says, by name, and the other way round.
