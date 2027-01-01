@@ -31,6 +31,13 @@ pub fn (w: mut Program)->trace(decl: u32) {
     if d.kind == Dk.Actor {
         w->conform(decl, w.core_type(W_BIG_ACTOR), decl)
     }
+    if (
+        d.mods != 0
+        && w.has_attribute(d.mods, W_GLOBAL_ACTOR)
+        && w.core_type(W_BIG_GLOBAL_ACTOR) != 0
+    ) {
+        w->conform(decl, w.core_type(W_BIG_GLOBAL_ACTOR), decl)
+    }
     if w.is_observable(decl) {
         let protocol: u32 = w->type_named(W_BIG_OBSERVABLE, 0, d.file)
         if w.decl(protocol).kind == Dk.Protocol {
@@ -88,7 +95,16 @@ fn (w: mut Program)->trace_part(decl: u32, place: u32) {
             if w.decl(decl).kind == Dk.Enum {
                 w.nominals[info].raw = above
             } else if w.goes_up_to(above, decl) {
-                w->problem(d.node, "`${w.name_of(w.decl(decl).name)}` inherits from itself")
+                // The one that is written first is meant.
+                var first: u32 = decl
+                var next: u32 = w.types.at(above).a
+                for next != decl {
+                    if next < first {
+                        first = next
+                    }
+                    next = w.types.at(w.nominal(next).superclass).a
+                }
+                w->problem_at_name(first, "'${w.name_of(w.decl(first).name)}' inherits from itself")
             } else {
                 w.nominals[info].superclass = above
             }

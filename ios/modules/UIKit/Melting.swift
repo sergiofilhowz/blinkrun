@@ -180,16 +180,6 @@ struct Melt {
 }
 
 extension Outline {
-    @_spi(Modules) public var path: CGPath {
-        let p = CGMutablePath()
-        switch self {
-        case .path(let own): return own
-        case .rect(let r): p.addRect(r)
-        case .ellipse(let r): p.addEllipse(in: r)
-        case .rounded(let r, let radii, let smooth): if smooth { p.addSmoothRect(r, radii: radii) } else { p.addRoundedRect(in: r, cornerWidth: radii[0], cornerHeight: radii[0]) }
-        }
-        return p
-    }
     /// Moved and made larger or smaller; what is turned or slanted becomes a path.
     func applying(_ t: CGAffineTransform) -> Outline {
         if t.isIdentity { return self }

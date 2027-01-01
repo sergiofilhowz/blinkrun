@@ -208,7 +208,8 @@ fn (w: Program).role_of(node: u32) Rl {
 // The node that has this one as a part of it, or 0
 fn (w: Program).holding(node: u32) u32 {
     let of: Node = w.node(node)
-    for i, n in w.p.tree.nodes {
+    for i in 0..<w.p.tree.len() {
+        let n: Node = w.node(u32(i))
         if n.at > of.at || n.end < of.end || u32(i) == node {
             continue
         }
@@ -251,7 +252,8 @@ fn (w: Program).is_in_closure(node: u32) bool {
     let of: Node = w.node(node)
     var closure = false
     var from: u32 = 0
-    for n in w.p.tree.nodes {
+    for i in 0..<w.p.tree.len() {
+        let n: Node = w.node(u32(i))
         if n.at > of.at || n.end < of.end || n.at < from {
             continue
         }

@@ -57,6 +57,16 @@ extension UISearchBarDelegate {
         returnKeyType = .search
         enablesReturnKeyAutomatically = true
     }
+    private var size = UIContentSizeCategory.large
+    /// As large as the text around the bar
+    func fit(_ t: UITraitCollection) {
+        let now = t.preferredContentSizeCategory
+        guard now != size else { return }
+        size = now
+        adjustsFontForContentSizeCategory = true
+        font = .preferredFont(forTextStyle: .body, compatibleWith: t)
+        if let v = leftView as? UIImageView, v.image?.symbolName == "magnifyingglass" { v.image = v.image!.with(look: RowSizes(t).glass); v.frame.size = v.image!.size; setNeedsLayout() }
+    }
     open var tokens: [UISearchToken] { get { [] } set { if !newValue.isEmpty { unready("the tokens of a search field") } } }
     open var allowsDeletingTokens = true, allowsCopyingTokens = true, tokenBackgroundColor: UIColor!
     open func insertToken(_ t: UISearchToken, at i: Int) { unready("the tokens of a search field") }
@@ -277,19 +287,22 @@ final class EndButton: UIControl {
     var barHigh: CGFloat { BarSize.field + (hasScopes ? BarSize.scopes : 0) }
     /// What it leaves free at its sides where it stands for a title, for the buttons beside it
     var beside: (left: CGFloat, right: CGFloat)? { didSet { setNeedsLayout(); setNeedsDisplay() } }
-    private var high: CGFloat { place == .bar ? barHigh : 64 + (prompt == nil ? 0 : 34) + (hasScopes ? 47 : 0) }
+    /// How high the field is by itself: with the size of the text
+    private var tall: CGFloat { RowSizes(traitCollection).field }
+    private var high: CGFloat { place == .bar ? barHigh : 20 + tall + (prompt == nil ? 0 : 34) + (hasScopes ? 47 : 0) }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: high) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: high) }
     open override func layoutSubviews() {
         super.layoutSubviews()
         guard place != .low else { return }
-        let bar = place == .bar, side: CGFloat = bar ? 16 : 8, (left, right) = beside ?? (side, side), top: CGFloat = bar ? 0 : seeker?.isSoughtInPlace == true ? 4 : 10 + (prompt == nil ? 0 : 34), w = bounds.width, tall = bar ? max(0, min(44, open_ - 10)) : 44, m = searchFieldBackgroundPositionAdjustment
+        if place == .own { searchTextField.fit(traitCollection) }
+        let bar = place == .bar, side: CGFloat = bar ? 16 : 8, (left, right) = beside ?? (side, side), own = self.tall, top: CGFloat = bar ? 0 : seeker?.isSoughtInPlace == true ? 4 : prompt != nil ? 44 : hasScopes ? 10 : (bounds.height - own) / 2, w = bounds.width, tall = bar ? max(0, min(44, open_ - 10)) : own, m = searchFieldBackgroundPositionAdjustment
         if ends { if end.superview !== self { addSubview(end) }; end.alpha = 1; end.frame = mirrored(CGRect(x: w - right - 44, y: top, width: 44, height: 44)); end.isEnabled = bar || searchTextField.isEditing } else { end.removeFromSuperview(); end.frame = .zero }
         searchTextField.frame = mirrored(CGRect(x: left + m.horizontal, y: top + m.vertical, width: max(0, w - left - right - (ends ? 55 : 0)), height: tall))
         searchTextField.clear = max(0, min(1, (tall - 34) / 10))
         if hasScopes {
             if scopes.superview !== self { addSubview(scopes) }
-            scopes.frame = CGRect(x: side, y: bar ? BarSize.field : top + 61, width: w - 2 * side, height: bar ? BarSize.scopes : 32)
+            scopes.frame = CGRect(x: side, y: bar ? BarSize.field : top + own + 17, width: w - 2 * side, height: bar ? BarSize.scopes : 32)
         } else { scopes.removeFromSuperview() }
         if prompt != nil, !bar {
             if asks.superview !== self { addSubview(asks) }

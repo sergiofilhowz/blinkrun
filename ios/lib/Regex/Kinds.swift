@@ -46,16 +46,16 @@ public final class UnicodeKinds: @unchecked Sendable {
     public func find(_ name: String) -> [UInt32]? { part(count + 1)[name] }
 
     /// The number of each script, by where its stretches start: all characters have one. 0 is what is common to all and 1 what goes with the letter before.
-    private lazy var scripts: (starts: [UInt32], which: [UInt16], names: [String], numbers: [String: UInt16]) = {
-        var all: [(UInt32, UInt16)] = [], names = ["Common", "Inherited"], numbers: [String: UInt16] = ["common": 0, "zyyy": 0, "inherited": 1, "zinh": 1, "qaai": 1]
+    private lazy var scripts: (starts: [UInt32], which: [UInt16], names: [String], codes: [String], numbers: [String: UInt16]) = {
+        var all: [(UInt32, UInt16)] = [], names = ["Common", "Inherited"], codes = ["zyyy", "zinh"], numbers: [String: UInt16] = ["common": 0, "zyyy": 0, "inherited": 1, "zinh": 1, "qaai": 1]
         for (k, l) in _nativePart(0, number(of: "sc")).split(separator: "\n").enumerated() {
             let w = l.prefix { $0 != "\t" }.split(separator: " ").map(String.init)
-            if numbers[w[0]] == nil { for x in w { numbers[x] = UInt16(names.count) }; names.append(w.count > 1 ? w[1] : w[0]) }
+            if numbers[w[0]] == nil { for x in w { numbers[x] = UInt16(names.count) }; names.append(w.count > 1 ? w[1] : w[0]); codes.append(w[0]) }
             let r = part(number(of: "sc"))[w[0]]!
             for i in stride(from: 0, to: r.count, by: 2) { all.append((r[i], numbers[w[0]]!)) }
         }
         all.sort { $0.0 < $1.0 }
-        return (all.map { $0.0 }, all.map { $0.1 }, names, numbers)
+        return (all.map { $0.0 }, all.map { $0.1 }, names, codes, numbers)
     }()
     private func number(of n: String) -> Int { names[n]! }
     public func script(of c: UInt32) -> Int {
@@ -66,4 +66,6 @@ public final class UnicodeKinds: @unchecked Sendable {
     }
     public func script(named n: String) -> Int? { scripts.numbers[String(n.lowercased().filter { $0 != "_" && $0 != " " && $0 != "-" })].map(Int.init) }
     public func name(ofScript k: Int) -> String { scripts.names[k] }
+    /// Its four letters, small
+    public func code(ofScript k: Int) -> String { scripts.codes[k] }
 }

@@ -2,12 +2,12 @@
 
 // What the system's own controls look like: the plates of buttons, and drawings that UIKit's views and these share.
 
-/// Room for a drawing.
+/// Room for a drawing. By itself it has no width, as a slider has none.
 struct Sketch: Leaf, Painted {
     let width: CGFloat?, height: CGFloat?, mirrors: Bool, draw: @MainActor (CGRect, EnvironmentValues, Pen) -> Void
     /// One that mirrors has its first end where words begin.
     init(width: CGFloat? = nil, height: CGFloat? = nil, mirrors: Bool = false, _ draw: @escaping @MainActor (CGRect, EnvironmentValues, Pen) -> Void) { (self.width, self.height, self.mirrors, self.draw) = (width, height, mirrors, draw) }
-    func box(_ n: Node) -> Box { let (w, h) = (width, height); return Filling(n) { CGSize(width: w ?? $0.width ?? 10, height: h ?? $0.height ?? 10) } }
+    func box(_ n: Node) -> Box { let (w, h) = (width, height); return Filling(n) { CGSize(width: w ?? $0.width ?? 0, height: h ?? $0.height ?? 10) } }
     func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
         guard mirrors, e.isTurned else { return draw(r, e, pen) }
         pen.list.save()
@@ -20,6 +20,8 @@ struct Sketch: Leaf, Painted {
 extension Node {
     /// In a list or a form, where controls are set another way.
     var inList: Bool { env.told["inList"] != nil }
+    /// Whether a section of the list is around it
+    var isInSection: Bool { for n in ups() { if n is any Sectioned { return true }; if n is any Listing { return false } }; return false }
     var hidesLabels: Bool { env.told["labelsHidden"] != nil }
 }
 extension EnvironmentValues {
@@ -185,8 +187,8 @@ final class OnlyNode<S: Hashable, C: View>: OneNode {
 }
 /// Parts as wide as each other, from whole points to whole points.
 struct EvenRow: Layout {
-    var high: CGFloat = 31
-    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * ((subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0).rounded(.up) + 11), height: high) }
+    var high: CGFloat = 31, least: CGFloat = 0
+    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * max(least, (subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0).rounded(.up) + 11), height: high) }
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count, high: high + 1); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
     }
@@ -201,7 +203,7 @@ struct Segments<S: Hashable, C: View>: View {
     private var scopes: [Any]? { env[told: "scopes"] }
     var body: some View {
         let now = tags.firstIndex(of: selection.wrappedValue), onGlass = scopes != nil, high: CGFloat = onGlass ? 35 : size == .large || size == .extraLarge ? 48 : 31
-        EvenRow(high: high).callAsFunction {
+        EvenRow(high: high, least: 32).callAsFunction {
             ForEach(tags.indices, id: \.self) { i in
                 Button { selection.wrappedValue = tags[i] } label: { Only(tag: tags[i], content: content).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
                     .buttonStyle(QuietButtonStyle())

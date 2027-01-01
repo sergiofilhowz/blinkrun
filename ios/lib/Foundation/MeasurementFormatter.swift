@@ -8,9 +8,18 @@ open class MeasurementFormatter: Formatter, NSSecureCoding, @unchecked Sendable 
     }
     open var unitOptions: UnitOptions = []
     open var unitStyle = Formatter.UnitStyle.medium
-    open var locale: Locale! = .autoupdatingCurrent { didSet { if locale == nil { locale = .autoupdatingCurrent }; if !own { numberFormatter.locale = locale } } }
-    private var own = false
-    open var numberFormatter: NumberFormatter! = { let n = NumberFormatter(); n.numberStyle = .decimal; return n }() { didSet { own = true } }
+    /// Another language comes with another `numberFormatter`, whatever was said of the one before.
+    open var locale: Locale! = .autoupdatingCurrent { didSet { if locale == nil { locale = .autoupdatingCurrent }; given = plain(); given.locale = locale; used = nil } }
+    private var given = plain(), used: NumberFormatter?
+    /// A copy of what is set, and what is changed in it after the first text was made is for nothing.
+    open var numberFormatter: NumberFormatter! { get { given } set { given = newValue?.copy() as? NumberFormatter ?? plain(); used = nil } }
+    private var writer: NumberFormatter {
+        if let used { return used }
+        let n = given.copy() as! NumberFormatter
+        if n.numberStyle == .spellOut { n.numberStyle = .decimal; n.maximumFractionDigits = 3 }
+        n.exact = true; used = n
+        return n
+    }
     public override init() { super.init() }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open class var supportsSecureCoding: Bool { true }
@@ -27,9 +36,12 @@ open class MeasurementFormatter: Formatter, NSSecureCoding, @unchecked Sendable 
             return write(to.converter.value(fromBaseUnitValue: u.converter.baseUnitValue(fromValue: m.value)), to.name, to.symbol)
         }
         // Of a unit of an app's own it isn't known what a place has for it.
-        if u.name == nil { return "" }
-        let (v, to) = natural(m.value, u)
-        return write(v, to.name, to.symbol)
+        if !u.known { return "" }
+        guard let to = natural(u) else { return "" }
+        let v = u.isEqual(to) ? m.value : to.converter.value(fromBaseUnitValue: u.converter.baseUnitValue(fromValue: m.value))
+        // British masses go by the sign of their unit, not by what English calls it: `ton` where elsewhere it says `tn`.
+        if u is UnitMass, width == 1, u.isEqual(to), locale.held.measuredIn == "GB" { return write(v, nil, to.symbol) }
+        return to is UnitEnergy && eaten == "foodcalorie" ? write(v, eaten, "Cal") : write(v, to.name, to.symbol)
     }
     /// Apple's writes these as another: so many ounces of the United States where British ones were given.
     private static let others: [String: Dimension] = [
@@ -41,22 +53,36 @@ open class MeasurementFormatter: Formatter, NSSecureCoding, @unchecked Sendable 
         guard let m = v as? NSMeasurement else { return nil }
         return string(from: Measurement(value: m.doubleValue, unit: m.unit))
     }
-    /// What the place measures it in.
-    private func natural(_ v: Double, _ u: Dimension) -> (Double, Dimension) {
+    /// What the place measures it in, whatever it amounts to. Some kinds keep the unit they have when it is one of the usual ones; of charge and a few others Apple's writes nothing.
+    private func natural(_ u: Dimension) -> Dimension? {
         let place = locale.held.measuredIn, us = place == "US", miles = us || place == "GB"
-        var to = u
+        func kept(_ usual: String, _ other: Dimension) -> Dimension { u.name.map(usual.components(separatedBy: " ").contains) == true ? u : other }
         switch u {
-        case is UnitLength: to = miles ? UnitLength.miles : place == "SE" ? UnitLength.scandinavianMiles : UnitLength.kilometers
-        case is UnitMass: to = us ? UnitMass.pounds : place == "GB" ? u : UnitMass.kilograms
-        case is UnitTemperature: to = hot ? UnitTemperature.fahrenheit : UnitTemperature.celsius
-        case is UnitVolume: to = us ? UnitVolume.gallons : UnitVolume.liters
-        case is UnitSpeed: to = miles ? UnitSpeed.milesPerHour : UnitSpeed.kilometersPerHour
-        default: break
+        case is UnitLength: return miles ? UnitLength.miles : place == "SE" ? UnitLength.scandinavianMiles : UnitLength.kilometers
+        case is UnitMass: return us ? UnitMass.pounds : place != "GB" ? UnitMass.kilograms : kept("gram milligram microgram ounce pound stone tonne ton carat ounce-troy", UnitMass.kilograms)
+        case is UnitTemperature: return hot ? UnitTemperature.fahrenheit : UnitTemperature.celsius
+        case is UnitVolume: return us ? UnitVolume.gallons : UnitVolume.liters
+        case is UnitSpeed: return miles ? UnitSpeed.milesPerHour : UnitSpeed.kilometersPerHour
+        case is UnitArea: return kept("square-kilometer square-centimeter square-inch square-foot square-yard square-mile acre hectare", UnitArea.squareMeters)
+        case is UnitDuration: return UnitDuration.seconds
+        case is UnitEnergy: return eaten == "kilojoule" ? UnitEnergy.kilojoules : UnitEnergy.kilocalories
+        case is UnitPower: return kept("gigawatt megawatt kilowatt milliwatt horsepower", UnitPower.watts)
+        case is UnitPressure: return u.isEqual(UnitPressure.newtonsPerMetersSquared) || u.isEqual(UnitPressure.gigapascals) ? nil : us ? UnitPressure.inchesOfMercury : UnitPressure.millibars
+        case is UnitElectricCurrent: return kept("milliampere", UnitElectricCurrent.amperes)
+        case is UnitElectricCharge: return nil
+        case is UnitElectricPotentialDifference: return UnitElectricPotentialDifference.volts
+        case is UnitElectricResistance: return UnitElectricResistance.ohms
+        case is UnitFrequency: return kept("gigahertz megahertz kilohertz", UnitFrequency.hertz)
+        case is UnitInformationStorage: return kept("bit kilobyte megabyte gigabyte terabyte petabyte kilobit megabit gigabit terabit", UnitInformationStorage.bytes)
+        case is UnitAngle: return u.isEqual(UnitAngle.gradians) ? UnitAngle.degrees : u
+        case is UnitConcentrationMass: return u.isEqual(UnitConcentrationMass.gramsPerLiter) ? nil : UnitConcentrationMass.gramsPerLiter
+        case is UnitFuelEfficiency: return us ? UnitFuelEfficiency.milesPerGallon : ["GB", "CA"].contains(locale.held.place) ? UnitFuelEfficiency.milesPerImperialGallon : UnitFuelEfficiency.litersPer100Kilometers
+        default: return u
         }
-        return u.isEqual(to) ? (v, u) : (to.converter.value(fromBaseUnitValue: u.converter.baseUnitValue(fromValue: v)), to)
     }
+    private var eaten: String? { UnitChoice.all("energy", "food", locale.held.place).first?.units[0] }
     private var hot: Bool { locale.held.hotInFahrenheit }
-    private func write(_ v: Double, _ name: String?, _ symbol: String) -> String { numberFormatter.measure(v, name, symbol, width, locale.held) }
+    private func write(_ v: Double, _ name: String?, _ symbol: String) -> String { writer.measure(v, name, symbol, width, locale.held) }
 }
 extension NumberFormatter {
     /// So many of a unit, in the words of a language: `nil` for the one that the numbers are in.
@@ -206,7 +232,7 @@ extension NumberFormatter {
     /// Two measures that are one: feet and inches, stones and pounds.
     fileprivate func both(_ a: Double, _ one: String, _ symbol: String, _ b: Double, _ other: String, _ symbol2: String, _ width: Int) -> String {
         let plain = plain(); plain.locale = locale
-        return (locale ?? .current).held.joined([plain.measure(a, one, symbol, width), plain.measure(b, other, symbol2, width)], ["luw", "lus", "lun"][width])
+        return (locale ?? .current).held.joined([plain.measure(a, one, symbol, width), measure(b, other, symbol2, width)], ["luw", "lus", "lun"][width])
     }
 }
 private func plain() -> NumberFormatter { let n = NumberFormatter(); n.numberStyle = .decimal; return n }

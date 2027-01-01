@@ -34,6 +34,14 @@ enum Notes {
     // MARK: Reading
 
     /// The fields of a TIFF file, or of a block that is one, whose first list is at `first` or where its head says.
+    /// The file of the small picture that is in the list after the first, if all of it is there.
+    static func small(_ d: Data) -> Data? {
+        func n(_ i: Int, _ count: Int) -> Int { (0..<count).reduce(0) { let k = d.startIndex + i + (d.first == 0x49 ? count - 1 - $1 : $1); return $0 << 8 | (k < d.endIndex ? Int(d[k]) : 0) } }
+        guard d.count > 8, case let first = n(4, 4), first > 0, case let next = n(first + 2 + 12 * n(first, 2), 4), next > 0, next < d.count else { return nil }
+        var from = 0, size = 0
+        for k in 0..<min(100, n(next, 2)) { let e = next + 2 + 12 * k; if n(e, 2) == 0x201 { from = n(e + 8, 4) } else if n(e, 2) == 0x202 { size = n(e + 8, 4) } }
+        return from > 0 && size > 0 && from + size <= d.count ? Data(d[(d.startIndex + from)..<(d.startIndex + from + size)]) : nil
+    }
     static func read(_ d: Data, first: Int? = nil) -> [String: [String: Any]] {
         guard d.count > 8 else { return [:] }
         func byte(_ i: Int) -> Int { i >= 0 && i < d.count ? Int(d[d.startIndex + i]) : 0 }
@@ -165,16 +173,27 @@ enum Notes {
         return head + four(0) + rest
     }
     typealias Field = (tag: Int, kind: Int, count: Int, value: [UInt8])
-    /// The block: the fields of the picture itself, then those of the camera and of the place. `more` are fields that are known as they are.
-    static func block(_ tiff: [String: Any], _ exif: [String: Any], _ gps: [String: Any], more: [Field] = [], after px: [UInt8]? = nil) -> [UInt8] {
-        var own = fields(tiff.filter { !["Compression", "PhotometricInterpretation", "TileWidth", "TileLength", "BitsPerSample"].contains($0.key) }, Self.tiff, "{TIFF}") + more
-        let parts = [(0x8769, fields(exif, Self.exif, "{Exif}")), (0x8825, fields(gps, Self.gps, "{GPS}"))].filter { !$0.1.isEmpty }
-        for (tag, _) in parts { own.append((tag, 4, 1, four(0))) }
-        let start = 8 + (px?.count ?? 0)
-        // Where the lists lie is known once the first has been measured.
-        var at = start + list(own, at: start).count, rest: [UInt8] = []
-        for (tag, f) in parts { own[own.firstIndex { $0.tag == tag }!].value = four(at); let l = list(f, at: at); rest += l; at += l.count }
-        return [0x4D, 0x4D, 0, 0x2A] + four(start) + (px ?? []) + list(own, at: start) + rest
+    struct Page { var tiff: [String: Any] = [:], exif: [String: Any] = [:], gps: [String: Any] = [:], more: [Field] = [], px: [UInt8] = [] }
+    /// The block: of each picture its px, the fields of the picture itself, then those of the camera and of the place. `more` are fields that are
+    /// known as they are, but for where the px begin.
+    static func block(_ pages: [Page]) -> [UInt8] {
+        var out: [UInt8] = [0x4D, 0x4D, 0, 0x2A, 0, 0, 0, 0], link = 4
+        for p in pages {
+            var own = fields(p.tiff.filter { !["Compression", "PhotometricInterpretation", "TileWidth", "TileLength", "BitsPerSample"].contains($0.key) }, Self.tiff, "{TIFF}") + p.more
+            let parts = [(0x8769, fields(p.exif, Self.exif, "{Exif}")), (0x8825, fields(p.gps, Self.gps, "{GPS}"))].filter { !$0.1.isEmpty }
+            for (tag, _) in parts { own.append((tag, 4, 1, four(0))) }
+            if let i = own.firstIndex(where: { $0.tag == 273 }) { own[i].value = four(out.count) }
+            out += p.px
+            let start = out.count
+            out.replaceSubrange(link..<link + 4, with: four(start))
+            // Where the lists lie is known once the first has been measured.
+            var at = start + list(own, at: start).count, rest: [UInt8] = []
+            for (tag, f) in parts { own[own.firstIndex { $0.tag == tag }!].value = four(at); let l = list(f, at: at); rest += l; at += l.count }
+            out += list(own, at: start) + rest
+            link = start + 2 + 12 * own.count
+            if out.count % 2 == 1 { out.append(0) }
+        }
+        return out
     }
     static func agency(_ d: [String: Any]) -> [UInt8] {
         var out: [UInt8] = []

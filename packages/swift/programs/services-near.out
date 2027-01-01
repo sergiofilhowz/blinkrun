@@ -1,0 +1,49 @@
+--
+browser ready
+--
+1 results
+added Table._game._tcp.local. ["level": "3"]
+listener ready
+registered add(Table._game._tcp.local.)
+--
+back hello
+connection preparing
+connection ready
+got who
+--
+connection cancelled
+--
+1 results
+changed ["level": "4"] true
+--
+2 results
+added Table (2)._game._tcp.local. [:]
+twin add(Table (2)._game._tcp.local.)
+--
+1 results
+removed Table (2)._game._tcp.local.
+--
+browser cancelled
+--
+found Table _game._tcp. local. -1 false
+resolved true iPhone.local. 1 ["level": "4"]
+will resolve
+will search
+--
+found Chair _game._tcp. local. -1 false
+published Chair
+will publish
+--
+no [-72001, 10]
+will publish
+--
+no [-72007, 10]
+will resolve
+--
+lost Chair true
+service stopped
+--
+stopped
+--
+listener cancelled
+exit 0

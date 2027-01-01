@@ -35,6 +35,8 @@ struct Ground {
     var canvas: Board, whole: CGRect, safe: CGRect, own: CGFloat? = nil, alpha: CGFloat = 1, hidden = false
     /// What was clear of bars before somebody said that he goes on under them
     var bare: CGRect?
+    /// How high the buttons at the bottom are that what scrolls goes on under.
+    var tools: CGFloat = 0
 }
 
 @MainActor class Box {
@@ -222,7 +224,11 @@ final class Stack: Arranged {
         super.init(all, node)
         for one in all { one.along = axis }
     }
-    override var rims: ViewSpacing { .row(axis, all.map(\.rims)) }
+    override var rims: ViewSpacing {
+        // One of spacers alone has nothing only at the ends, where they are.
+        if !all.isEmpty, all.allSatisfy(\.isSpacer) { var s = ViewSpacing(); if axis == .vertical { (s.top, s.bottom) = ([], []) } else { (s.leading, s.trailing) = ([], []) }; return s }
+        return .row(axis, all.map(\.rims))
+    }
     override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
         guard !all.isEmpty else { return (.zero, []) }
         let across = p[axis.other], gaps = zip(all, all.dropFirst()).map { gap ?? $0.rims.distance(to: $1.rims, along: axis) }

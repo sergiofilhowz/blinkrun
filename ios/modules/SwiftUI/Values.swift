@@ -123,6 +123,11 @@ public nonisolated struct Color: Hashable, Basic, ShapeStyle, CustomStringConver
         private static func down(_ v: Float) -> Float { abs(v) <= 0.04045 ? v / 12.92 : (v < 0 ? -1 : 1) * pow((abs(v) + 0.055) / 1.055, 2.4) }
         public init(colorSpace: RGBColorSpace = .sRGB, red: Float, green: Float, blue: Float, opacity: Float = 1) {
             if colorSpace == .sRGBLinear { (linearRed, linearGreen, linearBlue) = (red, green, blue) } else { (linearRed, linearGreen, linearBlue) = (Self.down(red), Self.down(green), Self.down(blue)) }
+            if colorSpace == .displayP3 {
+                // From one triangle of colours to the other: what sRGB doesn't have lies under 0 or over 1.
+                let (r, g, b) = (linearRed, linearGreen, linearBlue)
+                (linearRed, linearGreen, linearBlue) = (1.2249401 * r - 0.2249404 * g, 1.0420571 * g - 0.0420569 * r, 1.0982735 * b - 0.0196376 * r - 0.0786361 * g)
+            }
             self.opacity = opacity
         }
         public var red: Float { get { Self.up(linearRed) } set { linearRed = Self.down(newValue) } }
@@ -154,14 +159,25 @@ public nonisolated struct Color: Hashable, Basic, ShapeStyle, CustomStringConver
         static func between(_ a: Self, _ b: Self, _ t: Float) -> Self {
             mixed(a, b, t, 3)
         }
-        /// On the way between two stops of a gradient: half of it is where the eye has it, and the way there and on goes by roots of 2.2. So say Apple's pictures, to half a level.
+        /// On the way between two stops of a gradient: half of it is where the eye has it, and the way there and on goes by roots of 2.2 of three
+        /// cells that are a little other ones, measured on Apple's pictures: to half a level between the pure colours.
         static func shaded(_ a: Self, _ b: Self, _ t: Float) -> Self {
             let c = between(a, b, 0.5)
-            return t < 0.5 ? mixed(a, c, 2 * t, 2.2) : mixed(c, b, 2 * t - 1, 2.2)
+            return t < 0.5 ? straight(a, c, 2 * t) : straight(c, b, 2 * t - 1)
         }
+        static func straight(_ from: Self, _ to: Self, _ t: Float) -> Self {
+            func cells(_ c: Self) -> (Float, Float, Float) {
+                func root(_ x: Float) -> Float { power(x, 1 / 2.2) }
+                return (root(0.42312 * c.linearRed + 0.55902 * c.linearGreen + 0.01786 * c.linearBlue), root(0.21856 * c.linearRed + 0.71937 * c.linearGreen + 0.06207 * c.linearBlue), root(0.09103 * c.linearRed + 0.29335 * c.linearGreen + 0.61562 * c.linearBlue))
+            }
+            let x = cells(from), y = cells(to), (o, k) = part(from, to, t)
+            let l = power(x.0 + (y.0 - x.0) * k, 2.2), m = power(x.1 + (y.1 - x.1) * k, 2.2), s = power(x.2 + (y.2 - x.2) * k, 2.2)
+            return Self(colorSpace: .sRGBLinear, red: 3.94662 * l - 3.14979 * m + 0.20316 * s, green: -1.19795 * l + 2.40581 * m - 0.20786 * s, blue: -0.01276 * l - 0.68065 * m + 1.69341 * s, opacity: o)
+        }
+        /// How opaque it is between two, and how much the second one has to say in the colour: one that can't be seen has none.
+        private static func part(_ a: Self, _ b: Self, _ t: Float) -> (Float, Float) { let o = a.opacity + (b.opacity - a.opacity) * t; return (o, o > 0 ? b.opacity * t / o : t) }
         private static func mixed(_ a: Self, _ b: Self, _ t: Float, _ n: Float) -> Self {
-            // One that can't be seen has no say in the colour.
-            let x = a.cells(n), y = b.cells(n), o = a.opacity + (b.opacity - a.opacity) * t, k = o > 0 ? b.opacity * t / o : t
+            let x = a.cells(n), y = b.cells(n), (o, k) = part(a, b, t)
             return Self(cells: (x.0 + (y.0 - x.0) * k, x.1 + (y.1 - x.1) * k, x.2 + (y.2 - x.2) * k), n, o)
         }
     }
@@ -226,9 +242,10 @@ public struct AnyGradient: Hashable, ShapeStyle, Sendable {
     public init(_ g: Gradient) { self.init(own: g, soft: false) }
     public func colorSpace(_ s: Gradient.ColorSpace) -> AnyGradient { AnyGradient(own: own, soft: soft, space: s) }
     /// A colour's own gradient begins lighter and has come to the colour at 0.7 of the way. How much lighter was read off Apple's pictures of four colours, and holds for each of them within 2 of 255.
+    /// What is full already goes beyond sRGB there, which shows in what kind of picture an ImageRenderer makes of it.
     func shown(_ e: EnvironmentValues) -> Gradient {
         guard soft, let c = own.stops.first?.color.resolve(in: e) else { return own }
-        func up(_ v: Float) -> Double { Double(1 - 0.82 * pow(max(0, 1 - v), 1.19)) }
+        func up(_ v: Float) -> Double { v > 0.995 ? 1.01 : Double(1 - 0.82 * pow(max(0, 1 - v), 1.19)) }
         return Gradient(stops: [Gradient.Stop(color: Color(red: up(c.red), green: up(c.green), blue: up(c.blue), opacity: Double(c.opacity)), location: 0), Gradient.Stop(color: Color(c), location: 0.7), Gradient.Stop(color: Color(c), location: 1)])
     }
 }
@@ -277,10 +294,12 @@ extension ShapeStyle where Self == EllipticalGradient {
 public nonisolated struct AngularGradient: Basic, ShapeStyle, Sendable {
     let gradient: AnyGradient, center: UnitPoint, from: Angle, to: Angle
     init(any: AnyGradient, center: UnitPoint, startAngle: Angle, endAngle: Angle) { (gradient, self.center, from, to) = (any, center, startAngle, endAngle) }
-    public init(gradient: Gradient, center: UnitPoint, startAngle: Angle = .zero, endAngle: Angle = .zero) { self.init(any: AnyGradient(gradient), center: center, startAngle: startAngle, endAngle: endAngle) }
+    public init(gradient: Gradient, center: UnitPoint, startAngle: Angle, endAngle: Angle = .zero) { self.init(any: AnyGradient(gradient), center: center, startAngle: startAngle, endAngle: endAngle) }
+    public init(gradient: Gradient, center: UnitPoint, endAngle: Angle) { self.init(gradient: gradient, center: center, startAngle: .zero, endAngle: endAngle) }
     public init(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) { self.init(gradient: Gradient(colors: colors), center: center, startAngle: startAngle, endAngle: endAngle) }
     public init(stops: [Gradient.Stop], center: UnitPoint, startAngle: Angle, endAngle: Angle) { self.init(gradient: Gradient(stops: stops), center: center, startAngle: startAngle, endAngle: endAngle) }
-    public init(gradient: Gradient, center: UnitPoint, angle: Angle) { self.init(gradient: gradient, center: center, startAngle: angle, endAngle: angle + .degrees(360)) }
+    /// The one that is meant where no angle is said.
+    public init(gradient: Gradient, center: UnitPoint, angle: Angle = .zero) { self.init(gradient: gradient, center: center, startAngle: angle, endAngle: angle + .degrees(360)) }
     public init(colors: [Color], center: UnitPoint, angle: Angle = .zero) { self.init(gradient: Gradient(colors: colors), center: center, angle: angle) }
     public init(stops: [Gradient.Stop], center: UnitPoint, angle: Angle = .zero) { self.init(gradient: Gradient(stops: stops), center: center, angle: angle) }
 }

@@ -2,10 +2,14 @@
 # Runs other people's apps, each at the commit below, and prints the rows of the table in ios/APPS.md: what `check` finds, whether the
 # first screen comes, and how many tests pass. Nothing of an app is run but by blinkrun, which keeps it without a network.
 #
+# The macros of an app's packages are programs that run while it is only being checked. So this works only where all that it starts is
+# shut in, which it takes to be so where there is no network at all: `LONGE=… ios/tools/whole.sh apps`.
+#
 #   ios/tools/apps.sh [name...]      IOS=<binary>, by default the one that packages/ios builds for release;
 #                                    APPS=<folder>, where the apps are fetched to; OUT=<folder>, for the pictures and what was said;
 #                                    JOBS=<how many processes at once>, by default 4; LIMIT=<seconds for a step>, by default 300;
-#                                    DO="check shot test", or some of them
+#                                    DO="check shot test", or some of them;
+#                                    FETCH=1 only fetches them and their packages, and prints where each is
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 ios=${IOS:-$PWD/packages/ios/kova-out/release/ios}
@@ -13,6 +17,10 @@ from=${APPS:-$HOME/.cache/blinkrun/ios/apps}
 out=${OUT:-$HOME/.cache/blinkrun/apps}
 steps=${DO:-check shot test}
 limit=${LIMIT:-300}
+if [ -z "${FETCH:-}" ] && grep -v '|' /proc/net/dev | grep -qv '^ *lo:'; then
+    echo "apps.sh: there is a network here, and other people's macros would run with it in reach. FETCH=1 only fetches; the rest is for LONGE=… ios/tools/whole.sh apps" >&2
+    exit 2
+fi
 mkdir -p "$from" "$out"
 
 # name | repository | commit | project | target, where there are several
@@ -51,6 +59,44 @@ hws-17 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 |
 hws-18 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project18/LayoutAndGeometry.xcodeproj |
 hws-19 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project19/SnowSeeker.xcodeproj |
 hws-20 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project20/Drawing.xcodeproj |
+classic-01 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project1/Project1.xcodeproj |
+classic-02 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project2/Project2.xcodeproj |
+classic-03 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project3/Project1.xcodeproj |
+classic-04 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project4/Project4.xcodeproj |
+classic-05 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project5/Project5.xcodeproj |
+classic-06a | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project6a/Project2.xcodeproj |
+classic-06b | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project6b/Project6b.xcodeproj |
+classic-07 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project7/Project7.xcodeproj |
+classic-08 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project8/Project8.xcodeproj |
+classic-09 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project9/Project7.xcodeproj |
+classic-10 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project10/Project10.xcodeproj |
+classic-11 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project11/Project11.xcodeproj |
+classic-12a | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project12a/Project10.xcodeproj |
+classic-12b | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project12b/Project10.xcodeproj |
+classic-13 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project13/Project13.xcodeproj |
+classic-14 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project14/Project14.xcodeproj |
+classic-15 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project15/Project15.xcodeproj |
+classic-16 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project16/Project16.xcodeproj |
+classic-17 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project17/Project17.xcodeproj |
+classic-18 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project18/Project18.xcodeproj |
+classic-19 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project19/Project16.xcodeproj |
+classic-20 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project20/Project20.xcodeproj |
+classic-21 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project21/Project21.xcodeproj |
+classic-22 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project22/Project22.xcodeproj |
+classic-23 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project23/Project17.xcodeproj |
+classic-25 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project25/Project25.xcodeproj |
+classic-26 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project26/Project26.xcodeproj |
+classic-27 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project27/Project27.xcodeproj |
+classic-28 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project28/Project28.xcodeproj |
+classic-29 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project29/Project29.xcodeproj |
+classic-30 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project30-files/Project30.xcodeproj |
+classic-31 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project31/Project31.xcodeproj |
+classic-32 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project32/Project32.xcodeproj |
+classic-33 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project33/Project33.xcodeproj |
+classic-34 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project34/Project34.xcodeproj |
+classic-36 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project36/Project36.xcodeproj |
+classic-37 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/Project37/Project37.xcodeproj |
+classic-38 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/Project38/Project38.xcodeproj |
 simple-news | twostraws/simple-swiftui | e24d0442acf4a1ad7d624e4653bca75485296a10 | SimpleNews/SimpleNews.xcodeproj |
 simple-scores | twostraws/simple-swiftui | e24d0442acf4a1ad7d624e4653bca75485296a10 | SimpleScores/SimpleScores.xcodeproj |
 simple-todo | twostraws/simple-swiftui | e24d0442acf4a1ad7d624e4653bca75485296a10 | SimpleToDo/SimpleToDo.xcodeproj |
@@ -121,6 +167,13 @@ one() {
     }
     local at="$folder/$project" which=() check=- shot=- tests=-
     [ -n "$target" ] && which=(--target "$target")
+    if [ -n "${FETCH:-}" ]; then
+        # It reads the project, for which it fetches the packages, and ends before anything is compiled: its folder can't be made.
+        timeout -k 5 "$limit" "$ios" test "$at" "${which[@]}" --output /proc/nowhere >"$log.fetch" 2>&1 </dev/null
+        grep -qE '/proc/nowhere|has no tests for an iPhone' "$log.fetch" || tail -2 "$log.fetch" >&2
+        echo "$folder"
+        return
+    fi
     if [[ " $steps " == *" check "* ]]; then
         timeout -k 5 "$limit" "$ios" check "$at" "${which[@]}" --output "$log.out" >"$log.check" 2>&1 </dev/null
         check=$(sed -n 's/.* bod[a-z]*, \([0-9]*\) problems\{0,1\} (.*/\1/p' "$log.check" | tail -1)
@@ -151,4 +204,4 @@ while IFS='|' read -r name repository commit project target; do
     if [ $# -gt 0 ] && [[ " $* " != *" $name "* ]]; then continue; fi
     one "$name" "$(trim "$repository")" "$(trim "$commit")" "$(trim "$project")" "$(trim "$target")"
 done <<<"$apps"
-echo "$out"
+[ -n "${FETCH:-}" ] || echo "$out"

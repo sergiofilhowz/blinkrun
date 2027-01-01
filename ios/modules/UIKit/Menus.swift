@@ -9,16 +9,31 @@ import CoreGraphics
     static weak var now: MenuStage?
     /// Whether a menu is open.
     public static var isOpen: Bool { now != nil }
+    /// Makes another of the menu that is open.
+    public static func change(_ f: (UIMenu) -> UIMenu) { now?.changes(f) }
     /// The menu of a selection is a list of all its words: the keys have no row over them as long as it is.
     fileprivate(set) static weak var list: MenuStage? { didSet { if oldValue !== list { Keyboard.update(again: true) } } }
+    /// What was held gets a ground, and the corners of all of them unless it has a shape of its own, in the places of its view.
+    public struct Lifted {
+        let path: CGPath?, ground: UIColor, hides: (Bool) -> Void
+        public init(path: CGPath? = nil, ground: UIColor = .systemBackground, hides: @escaping (Bool) -> Void) { (self.path, self.ground, self.hides) = (path, ground, hides) }
+    }
+    /// What an app shows over a menu in place of what was held. Without a size it is as large as there is room for.
+    public struct Shown {
+        let controller: UIViewController, size: CGSize?
+        /// A tap on it
+        var tapped: (() -> Void)?
+        public init(_ c: UIViewController, _ s: CGSize?) { (controller, size) = (c, s) }
+    }
     /// Opens a menu at a part of a view. What was held stays in the light, drawn by `lift` in the view's own places, and the rest of the
     /// screen gets darker. The rows of a menu that opens upwards begin at the bottom, unless their order is `fixed`.
-    public static func open(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject? = nil, fixed: Bool = false, margin: CGFloat = 8, lift: ((DisplayList, CGFloat) -> Void)? = nil, lifted: (() -> [NSObject])? = nil, gone: (() -> Void)? = nil) {
+    public static func open(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject? = nil, fixed: Bool = false, margin: CGFloat = 8, lift: ((DisplayList, CGFloat) -> Void)? = nil, looks: Lifted? = nil, lifted: (() -> [NSObject])? = nil, shown: Shown? = nil, gone: (() -> Void)? = nil) {
         guard let w = v.window else { gone?(); return }
         close()
         let s = MenuStage(m, v.convert(r, to: w), in: w)
         s.lifted = lifted
-        if let lift { let zero = v.convert(CGPoint.zero, to: w); s.lift = { list, scale in list.save(); list.transform(CGAffineTransform(translationX: zero.x, y: zero.y)); lift(list, scale); list.restore() } }
+        s.shown = shown
+        if let lift { let zero = v.convert(CGPoint.zero, to: w); s.looks = looks.map { ($0, zero) }; looks?.hides(true); s.lift = { list, scale in list.save(); list.transform(CGAffineTransform(translationX: zero.x, y: zero.y)); lift(list, scale); list.restore() } }
         // What it came out of isn't seen until it is gone.
         let away = lift == nil && who === v ? v.layer : nil
         away?.away = true
@@ -27,6 +42,12 @@ import CoreGraphics
         w.addSubview(s)
         s.layoutIfNeeded()
         s.comes(out: away)
+    }
+    /// The menu of a view that is held, which is lifted as the app says and isn't where it was as long as it is there.
+    static func open(_ m: UIMenu, of p: UITargetedPreview, by who: AnyObject?, shown: Shown?, gone: @escaping () -> Void) {
+        let v = p.view, path = p.parameters.visiblePath?.cgPath
+        open(m, at: path?.boundingBoxOfPath ?? v.bounds, of: v, by: who, lift: { [weak v] list, scale in v?.layer.writeOwn(into: list, scale: scale) }, looks: Lifted(path: path, ground: p.parameters.backgroundColor ?? .systemBackground) { [weak v] in v?.layer.away = $0 },
+             lifted: { [weak v] in shown.map { [$0.controller.view] } ?? v.map { [$0] } ?? [] }, shown: shown, gone: gone)
     }
     /// The menu of a selection: a row over the point, or under it where there is no room.
     static func words(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject?, gone: (() -> Void)? = nil) {
@@ -49,6 +70,19 @@ final class MenuStage: UIView {
     private var corner: CGPoint?
     private var panels: [MenuPanel] = [], cells: MenuCells?
     var lift: ((DisplayList, CGFloat) -> Void)? { didSet { setNeedsDisplay(); setNeedsLayout() } }
+    var looks: (own: Menus.Lifted, zero: CGPoint)?
+    /// What the app shows instead, on a plate that has the lifted thing's corners
+    var shown: Menus.Shown? { didSet { if let shown { shows(shown) } } }
+    private var plate: UIView?
+    private func shows(_ s: Menus.Shown) {
+        let p = UIView(), c = s.controller, v = c.view!
+        (p.clipsToBounds, p.layer.cornerRadius, p.layer.cornerCurve, p.isUserInteractionEnabled) = (true, 14, .continuous, false)
+        insertSubview(p, at: 0)
+        plate = p
+        c.beginAppearanceTransition(true, animated: true)
+        p.addSubview(v)
+        c.endAppearanceTransition()
+    }
     /// What was held, for a test: it is there twice then.
     var lifted: (() -> [NSObject])?
     var gone: (() -> Void)?
@@ -83,7 +117,7 @@ final class MenuStage: UIView {
         let r = CGRect(x: r.minX, y: r.minY, width: r.width, height: panels[0].over.height), clear = min(30, ((r.height - 4) / 2).rounded()), x = r.minX.rounded(.down)
         let full = panels.last.map { Int((($0.high - 0.5) / max(1, $0.over.height)).rounded(.up)) } ?? 1, pages = full > 1 ? "\(full) pages" : "1 page"
         func bar(_ n: String, _ at: CGRect, _ thumb: CGRect) -> NSObject { AskedPiece(self, .other, "\(n) scroll bar, \(n == "Vertical" ? pages : "1 page")", value: "0%", at, in: [AskedPiece(self, .other, nil, thumb)]) }
-        let up = CGRect(x: x + r.width - 33, y: r.minY + clear, width: 30, height: r.height - 2 * clear), long = max(36, up.height - 6), along = CGRect(x: x, y: r.maxY - clear - 33, width: min(r.width, bounds.width - 62 - x), height: 30)
+        let up = CGRect(x: x + r.width - 33, y: r.minY + clear, width: 30, height: r.height - 2 * clear), long = max(36, up.height - 6), side = max(x, 62), along = CGRect(x: side, y: r.maxY - clear - 33, width: min(x + r.width, bounds.width - 62) - side, height: 30)
         let both = { [bar("Vertical", up, CGRect(x: up.maxX - 3, y: up.maxY - 3 - long, width: 3, height: long)), bar("Horizontal", along, CGRect(x: along.minX + 3, y: along.maxY - 3, width: along.width - (full > 1 ? 9 : 6), height: 3))] }
         return both() + both()
     }
@@ -95,6 +129,8 @@ final class MenuStage: UIView {
     }
     func leaves() {
         isUserInteractionEnabled = false
+        looks?.own.hides(false)
+        if let c = shown?.controller { c.beginAppearanceTransition(false, animated: true); DispatchQueue.main.async { MainActor.assumeIsolated { c.endAppearanceTransition() } } }
         guard window != nil, UIView.areAnimationsEnabled, lift == nil, cells == nil, let first = panels.first else { source?.away = false; return removeFromSuperview() }
         for p in panels.dropFirst() { p.removeFromSuperview() }
         first.put(first.over, under: false)
@@ -156,6 +192,11 @@ final class MenuStage: UIView {
 
     /// What was held is a little larger than it was: its longer side by 26 points, or by a part of itself if that is less.
     private var raised: CGRect {
+        if let shown {
+            // In the middle of what was held, as far as the screen and the menu let it.
+            let a = room, most = CGSize(width: bounds.width - 32, height: max(44, a.height - 48 - min(panels.first?.high ?? 0, MenuPanel.most))), s = shown.size ?? most, w = min(s.width, most.width), h = min(s.height, most.height)
+            return CGRect(x: max(16, min(bounds.width - 16 - w, ((from.midX - w / 2) * 3).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((from.midY - h / 2) * 3).rounded() / 3)), width: w, height: h)
+        }
         // It stays off the edges of the screen, which a row as wide as that is made smaller for.
         let k = min(1 + min(0.15, 26 / max(1, from.width, from.height)), max(0.1, (bounds.width - 32) / max(1, from.width))), w = (from.width * k * 3).rounded(.up) / 3, h = (from.height * k * 3).rounded(.up) / 3, a = room
         return CGRect(x: max(16, min(bounds.width - 16 - w, ((from.midX - w / 2) * 3).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((from.midY - h / 2) * 3).rounded() / 3)), width: w, height: h)
@@ -177,10 +218,11 @@ final class MenuStage: UIView {
             // On the side with more room; what reaches the edge of the screen has it at its own edge.
             // It is in the middle of what is in the middle of the screen, and else along the edge that leaves it room.
             let r = raised
-            if from.minX < 16 { x = 16 } else if abs(r.midX - bounds.midX) > 10 { x = r.minX + MenuPanel.wide <= bounds.width - 16 ? r.minX : max(16, r.maxX - MenuPanel.wide) }
+            if from.minX < 16, shown == nil { x = 16 } else if abs(r.midX - bounds.midX) > 10 { x = r.minX + MenuPanel.wide <= bounds.width - 16 ? r.minX : max(16, r.maxX - MenuPanel.wide) }
             y = raised.maxY + 16
             if raised.minY - all.minY > all.maxY - raised.maxY, raised.minY - 16 - high >= all.minY { y = raised.minY - 16 - high; up = true }
             else if y + high > all.maxY { moved = all.maxY - high - y; y += moved }
+            if let plate, let v = plate.subviews.first { plate.frame = r.offsetBy(dx: 0, dy: moved); v.frame = plate.bounds }
         } else if let corner {
             (x, y) = (corner.x, max(all.minY, min(corner.y, all.maxY - high)))
         } else {
@@ -227,17 +269,21 @@ final class MenuStage: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let lift else { return }
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2)))
-        let r = raised.offsetBy(dx: 0, dy: moved), shape = Outline.rounded(r, 14, smooth: true), k = r.width / max(1, from.width)
+        let r = raised.offsetBy(dx: 0, dy: moved), k = r.width / max(1, from.width), there = CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX - from.midX * k, ty: r.midY - from.midY * k)
+        let shape = shown == nil ? looks.flatMap { l in l.own.path?.copy(using: [CGAffineTransform(translationX: l.zero.x, y: l.zero.y).concatenating(there)]) }.map { Outline.path($0) } ?? .rounded(r, 14, smooth: true) : .rounded(r, 14, smooth: true)
         list.shadow(shape, .zero, sigma: 20, CGColor(gray: 0, alpha: 0.3), hollow: true)
+        if shown != nil { return }
         list.save()
         list.clip(shape)
-        list.transform(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX - from.midX * k, ty: r.midY - from.midY * k))
+        if let looks { list.fill(.rect(r), .color(Looks.ink(looks.own.ground, traitCollection))) }
+        list.transform(there)
         lift(list, scale)
         list.restore()
     }
     /// A tap next to all of them sends them away; one on a menu that another covers leads back to it.
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
         guard let p = t.first?.location(in: self) else { return }
+        if let f = shown?.tapped, let plate, plate.frame.contains(p) { return f() }
         if panels.count > 1, panels.dropLast().contains(where: { $0.frame.contains(p) }) { back() } else if panels.last?.frame.contains(p) != true, cells?.frame.contains(p) != true { Menus.close() }
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
@@ -700,7 +746,7 @@ final class MenuCells: UIView {
         let n = (1...max(1, all.count)).last { $0 <= all.count && wide($0) <= most } ?? min(1, all.count), w = wide(n)
         shown = Array(all[0..<n])
         // Under what is in the upper half of the screen, and over the rest.
-        let over = from.minY - 16 - high, under = from.maxY + 15, up = under + high > room.maxY || from.midY > (superview?.bounds.midY ?? 0) && over >= room.minY
+        let over = min(from.minY - 16, room.maxY) - high, under = from.maxY + 15, up = under + high > room.maxY || from.midY > (superview?.bounds.midY ?? 0) && over >= room.minY
         let x = max(room.minX + 47 / 3, min(room.maxX - 16 - w, from.midX - w / 2 + 4))
         frame = CGRect(x: (x * 3).rounded() / 3, y: ((up ? over : under) * 3).rounded() / 3, width: w, height: high)
         var at: CGFloat = 4

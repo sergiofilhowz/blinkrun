@@ -13,7 +13,7 @@ let maybe: (low: Int, high: Int)? = (high: 1, low: 2)
 print(maybe!.low, maybe!.high)
 let several: [(a: Int, b: Int)] = [(b: 1, a: 2), (a: 3, b: 4), (5, 6)]
 print(several)
-func way(_ on: Bool) -> (a: Int, b: Int) { on ? (b: 7, a: 8) : (a: 9, b: 10) }
+func way(_ on: Bool) -> (a: Int, b: Int) { on ? (a: 8, b: 7) : (a: 9, b: 10) }
 print(way(true), way(false))
 let mixed: (Int, last: String, Int) = (last: "z", 1, 2)
 print(mixed.0, mixed.last, mixed.2)

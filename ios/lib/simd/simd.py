@@ -60,11 +60,11 @@ for n in 2, 3, 4, 8, 16:
         put(f'simd_{p}length', f'_ x: {v}', 'T', root)
         put(f'simd_{p}distance', two, 'T', f'simd_{p}length(x - y)')
         put(f'simd_{p}normalize', f'_ x: {v}', v, f'x * simd_{p or "precise_"}rsqrt(simd_length_squared(x))')
-        put(f'simd_{p}project', two, v, f'simd_dot(x, y) * simd_{p or "precise_"}recip(simd_length_squared(y)) * y')
+        put(f'simd_{p}project', two, v, 'simd_dot(x, y) * y * simd_fast_recip(simd_length_squared(y))' if p == 'fast_' else 'simd_dot(x, y) / simd_length_squared(y) * y')
     put('simd_distance_squared', two, 'T', 'simd_length_squared(x - y)')
     if n <= 4:
         put('simd_reflect', f'_ x: {v}, _ n: {v}', v, 'let d = -2 * simd_dot(x, n); return x.addingProduct(d, n)')
-        put('simd_refract', f'_ x: {v}, _ n: {v}, _ eta: T', v, f'let d = simd_dot(x, n), k = T(1).addingProduct(-(eta * eta), T(1).addingProduct(-d, d)); return k >= 0 ? (eta * x).addingProduct(-(k.squareRoot().addingProduct(eta, d)), n) : {v}()')
+        put('simd_refract', f'_ x: {v}, _ n: {v}, _ eta: T', v, f'let d = simd_dot(x, n), k = T(1).addingProduct(-(eta * eta), T(1).addingProduct(-d, d)); return k >= 0 ? (-(k.squareRoot().addingProduct(eta, d) * n)).addingProduct(eta, x) : {v}()')
     if n <= 4:
         for name, args, gives, call in [
             ('dot', two, 'T', 'simd_dot(x, y)'), ('length', f'_ x: {v}', 'T', 'simd_length(x)'), ('length_squared', f'_ x: {v}', 'T', 'simd_length_squared(x)'), ('norm_one', f'_ x: {v}', 'T', 'simd_norm_one(x)'),
@@ -156,9 +156,8 @@ public func simd_determinant(_ m: simd_{c}2x2) -> {t} {{ less(m.columns.0.x, m.c
 public func simd_determinant(_ m: simd_{c}3x3) -> {t} {{ simd_dot(m.columns.0, simd_cross(m.columns.1, m.columns.2)) }}
 public func simd_determinant(_ m: simd_{c}4x4) -> {t} {{
     let (a, b, c, d) = m.columns
-    let s0 = less(a.x, b.y, b.x, a.y), s1 = less(a.x, b.z, b.x, a.z), s2 = less(a.x, b.w, b.x, a.w), s3 = less(a.y, b.z, b.y, a.z), s4 = less(a.y, b.w, b.y, a.w), s5 = less(a.z, b.w, b.z, a.w)
-    let c5 = less(c.z, d.w, d.z, c.w), c4 = less(c.y, d.w, d.y, c.w), c3 = less(c.y, d.z, d.y, c.z), c2 = less(c.x, d.w, d.x, c.w), c1 = less(c.x, d.z, d.x, c.z), c0 = less(c.x, d.y, d.x, c.y)
-    return s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
+    func part(_ o: Int, _ i: Int, _ j: Int, _ k: Int) -> {t} {{ a[o] * (b[j] * less(c[k], d[i], c[i], d[k])).addingProduct(b[i], less(c[j], d[k], c[k], d[j])).addingProduct(b[k], less(c[i], d[j], c[j], d[i])) }}
+    return (part(0, 1, 2, 3) - part(1, 2, 3, 0)) + (part(2, 3, 0, 1) - part(3, 0, 1, 2))
 }}
 // One that has no inverse gives what dividing by nothing does.
 public func simd_inverse(_ m: simd_{c}2x2) -> simd_{c}2x2 {{
@@ -166,7 +165,7 @@ public func simd_inverse(_ m: simd_{c}2x2) -> simd_{c}2x2 {{
     return simd_{c}2x2(SIMD2(b.y * r, -a.y * r), SIMD2(-b.x * r, a.x * r))
 }}
 public func simd_inverse(_ m: simd_{c}3x3) -> simd_{c}3x3 {{
-    let (a, b, c) = m.columns, x = simd_cross(b, c), y = simd_cross(c, a), z = simd_cross(a, b), r = 1 / simd_dot(a, x)
+    let (a, b, c) = m.columns, x = simd_cross(b, c), y = simd_cross(c, a), z = simd_cross(a, b), r = 1 / (b.x * y.x).addingProduct(a.x, x.x).addingProduct(c.x, z.x)
     return simd_transpose(simd_{c}3x3(x * r, y * r, z * r))
 }}
 public func simd_inverse(_ m: simd_{c}4x4) -> simd_{c}4x4 {{
@@ -281,16 +280,16 @@ public func simd_act(_ q: {q}, _ v: {v3}) -> {v3} {{
 public func dot(_ p: {q}, _ q: {q}) -> {t} {{ simd_dot(p, q) }}
 public func length(_ q: {q}) -> {t} {{ simd_length(q) }}
 public func normalize(_ q: {q}) -> {q} {{ simd_normalize(q) }}
-public func simd_log(_ q: {q}) -> {q} {{
+func _log(_ q: {q}) -> {q} {{
     let n = simd_length(q), a = simd_angle(q) / 2
     return {q}(real: log(n), imag: a == 0 ? {v3}() : a * simd_axis(q))
 }}
-public func simd_exp(_ q: {q}) -> {q} {{
+func _exp(_ q: {q}) -> {q} {{
     let i = simd_imag(q), a = simd_length(i), (s, c) = {t}._sincos(a)
     return exp(q.vector.w) * {q}(real: c, imag: a == 0 ? {v3}() : s * simd_normalize(i))
 }}
-public func log(_ q: {q}) -> {q} {{ simd_log(q) }}
-public func exp(_ q: {q}) -> {q} {{ simd_exp(q) }}
+public func log(_ q: {q}) -> {q} {{ _log(q) }}
+public func exp(_ q: {q}) -> {q} {{ _exp(q) }}
 private func apart(_ p: {q}, _ q: {q}) -> {t} {{ 2 * {t}._atan2(simd_length(p - q), simd_length(p + q)) }}
 private func sinc(_ x: {t}) -> {t} {{ x == 0 ? 1 : sin(x) / x }}
 private func between(_ p: {q}, _ q: {q}, _ t: {t}) -> {q} {{
@@ -304,8 +303,8 @@ public func simd_bezier(_ a: {q}, _ b: {q}, _ c: {q}, _ d: {q}, _ t: {t}) -> {q}
     return between(between(p, q, t), between(q, r, t), t)
 }}
 private func bent(_ a: {q}, _ b: {q}, _ c: {q}) -> {q} {{
-    let l = simd_log(simd_mul(simd_conjugate(b), c)), r = simd_log(simd_mul(simd_conjugate(b), a))
-    return simd_mul(b, simd_exp((l + r) * -0.25))
+    let l = _log(simd_mul(simd_conjugate(b), c)), r = _log(simd_mul(simd_conjugate(b), a))
+    return simd_mul(b, _exp((l + r) * -0.25))
 }}
 public func simd_spline(_ a: {q}, _ b: {q}, _ c: {q}, _ d: {q}, _ t: {t}) -> {q} {{
     between(between(b, c, t), between(bent(a, b, c), bent(b, c, d), t), 2 * t * (1 - t))

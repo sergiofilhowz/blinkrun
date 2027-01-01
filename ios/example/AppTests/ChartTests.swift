@@ -30,26 +30,46 @@ import XCTest
         XCTAssertEqual(try XCTUnwrap(p.value(atY: size.height / 4, as: Double.self)), 15, accuracy: 0.1)
         XCTAssertEqual(p.xDomain(dataType: String.self), ["Mon", "Tue", "Wed"])
     }
-    func testAnAxisTakesTheRoomThatIsAskedForIt() async throws {
+    func testWhatRoomAnAxisTakes() async throws {
         func plot(_ c: some View) async throws -> CGRect {
             let h = Held()
             show(c.chartOverlay { p in GeometryReader { g in Color.clear.onAppear { h.plot = p.plotFrame.map { g[$0] } ?? .zero } } })
             try await Task.sleep(for: .milliseconds(100))
             return h.plot
         }
+        func same(_ a: CGRect, _ w: CGFloat, _ h: CGFloat, _ line: UInt = #line) { XCTAssertEqual(a.width, w, accuracy: 0.5, line: line); XCTAssertEqual(a.height, h, accuracy: 0.5, line: line) }
         let bars = Chart(sales) { BarMark(x: .value("Day", $0.day), y: .value("Count", $0.count)) }
-        let usual = try await plot(bars), high = try await plot(bars.chartXAxisStyle { $0.frame(height: 60) }), wide = try await plot(bars.chartYAxisStyle { $0.frame(width: 80) })
-        XCTAssertEqual(high.height, 140, accuracy: 0.5); XCTAssertEqual(wide.width, 220, accuracy: 0.5); XCTAssertEqual(high.width, usual.width, accuracy: 0.5)
-        // Words that stand upright need more height than those that lie.
+        // Its words, in whole points, and four of them in between: "20" beside the plot, and a line of words under it.
+        let usual = try await plot(bars)
+        same(usual, usual.width, 182); XCTAssertEqual(usual.width, 282, accuracy: 1)
+        // What the app does with the axis is done to what is drawn, and the plot stays as large as it was.
+        same(try await plot(bars.chartXAxisStyle { $0.frame(height: 60) }), usual.width, usual.height)
+        same(try await plot(bars.chartYAxisStyle { $0.frame(width: 80) }), usual.width, usual.height)
+        // Words that stand upright need as much height as they are long. A tick counts if it has a length of its own.
         let upright = try await plot(bars.chartXAxis { AxisMarks { AxisGridLine(); AxisValueLabel("September", orientation: .vertical) } })
         XCTAssertLessThan(upright.height, usual.height - 20)
-        let none = try await plot(bars.chartXAxis(.hidden).chartYAxis(.hidden))
-        XCTAssertEqual(none.size, CGSize(width: 300, height: 200))
+        same(try await plot(bars.chartXAxis { AxisMarks { AxisGridLine(); AxisTick(); AxisValueLabel() } }), usual.width, usual.height)
+        same(try await plot(bars.chartXAxis { AxisMarks { AxisGridLine(); AxisTick(length: 10); AxisValueLabel() } }), usual.width, usual.height - 10)
+        same(try await plot(bars.chartXAxis(.hidden).chartYAxis(.hidden)), 300, 200)
+        // Whether it shows is said apart from what is in it.
+        same(try await plot(bars.chartXAxis { AxisMarks() }.chartXAxis(.hidden).chartYAxis(.hidden)), 300, 200)
+    }
+    func testWhatIsHeardOfIt() throws {
+        // Names are as wide as their step, and a number is in one of some ten round steps.
+        show(Chart(sales) { BarMark(x: .value("Day", $0.day), y: .value("Count", $0.count)) })
+        func all(_ o: NSObject) -> [NSObject] { [o] + ((o.accessibilityElements as? [NSObject]) ?? (o as? UIView)?.subviews ?? []).flatMap(all) }
+        let bars = all(window).filter { $0.accessibilityLabel == "Tue" }
+        XCTAssertEqual(bars.first?.accessibilityValue, "20")
+        show(Chart { PointMark(x: .value("x", 0), y: .value("y", 1)); PointMark(x: .value("x", 7), y: .value("y", 2)); PointMark(x: .value("x", 10), y: .value("y", 3)) })
+        XCTAssertEqual(all(window).filter { $0.accessibilityValue == "2" }.first?.accessibilityLabel, "7 to 8")
     }
     func testBinsAreRoundNumbers() {
         let b = NumberBins(data: [1.0, 7, 12, 18, 23], desiredCount: 5)
         XCTAssertEqual(b.thresholds, [0, 5, 10, 15, 20, 25])
         XCTAssertEqual(b.index(for: 12), 2)
+    }
+    func testASignTooSmallForItsRimIsNowhere() {
+        XCTAssertTrue(Circle().strokeBorder(lineWidth: 2).path(in: CGRect(x: 5, y: 5, width: 0, height: 0)).cgPath.boundingBox.width <= 2)
     }
     func testItsSignsAreItsOwn() {
         let r = Circle().strokeBorder(lineWidth: 2).path(in: CGRect(x: 0, y: 0, width: 10, height: 10)).boundingRect

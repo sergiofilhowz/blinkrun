@@ -43,6 +43,9 @@ private func hosts() -> [(_Address, [String])] {
     }
 }
 
+/// Names of the local net (`iPhone.local`) that programs of this machine go by, this one's too
+nonisolated(unsafe) public var _localNames: Set<String> = []
+
 public func _addresses(of host: String, v4: Bool = true, v6: Bool = true, until: UInt64 = .max, stopped: () -> Bool = { false }) -> Result<[_Address], _NameError> {
     if let a = _Address(host) { return .success([a]) }
     var name = host.lowercased()
@@ -52,6 +55,7 @@ public func _addresses(of host: String, v4: Bool = true, v6: Bool = true, until:
     if name == "localhost" || name.hasSuffix(".localhost") {
         return .success((v6 ? [_Address(v6: [UInt8](repeating: 0, count: 15) + [1])] : []) + (v4 ? [_Address(v4: [127, 0, 0, 1])] : []))
     }
+    if _localNames.contains(name) { return v4 ? .success([_Address(v4: [127, 0, 0, 1])]) : .failure(.unknown) }
     // Nobody is asked, and what this machine's own list says of its net isn't so for a phone without one.
     if _isOffline { return .failure(.unknown) }
     let known = hosts().filter { $0.1.contains(name) }.map(\.0).filter { $0.isV6 ? v6 : v4 }
@@ -208,8 +212,8 @@ private func byStream(_ server: _Address, _ q: [UInt8], _ until: UInt64, _ stopp
 public enum _DialError: Error { case name(_NameError), system(Int32), late, stopped }
 
 /// A connection to the first of these that answers: a next one is tried when the last has failed, or hasn't answered for a quarter of
-/// a second, IPv6 and IPv4 by turns. Who stops it wakes the stack.
-public func _dial(_ all: [_Address], until: UInt64 = .max, stopped: () -> Bool = { false }) -> Result<Int32, _DialError> {
+/// a second, IPv6 and IPv4 by turns. Who stops it wakes the stack. `from` says where a socket begins, and what is against that.
+public func _dial(_ all: [_Address], from: (Int32, _Address) -> Int32 = { _, _ in 0 }, until: UInt64 = .max, stopped: () -> Bool = { false }) -> Result<Int32, _DialError> {
     let firsts = all.filter { $0.isV6 == all.first?.isV6 }, others = all.filter { $0.isV6 != all.first?.isV6 }
     var order: [_Address] = [], going: [Int32] = [], next = 0, at: UInt64 = 0, last: Int32 = 65
     for i in 0..<max(firsts.count, others.count) { if i < firsts.count { order.append(firsts[i]) }; if i < others.count { order.append(others[i]) } }
@@ -226,7 +230,7 @@ public func _dial(_ all: [_Address], until: UInt64 = .max, stopped: () -> Bool =
             let a = order[next], s = _socket(a.family, 1)
             next += 1
             if s < 0 { last = -s; continue }
-            let r = _beginConnect(s, a)
+            let own = from(s, a), r = own < 0 ? own : _beginConnect(s, a)
             if r < 0, r != -36 { last = -r; _ = _native_close(s); continue }
             going.append(s)
             if r == 0 { return end(.success(s)) }

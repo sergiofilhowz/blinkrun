@@ -263,4 +263,24 @@ import XCTest
         XCTAssertEqual(wrong(from: 0), "recieve")
         XCTAssertTrue(UITextChecker.availableLanguages.contains("en_US"))
     }
+    /// A field that grows takes what it is offered between the lines that it has to have and those that it may have; the last of counted lines has no room under it.
+    func testHowHighAFieldGrows() {
+        struct Offers: Layout {
+            let heights: [CGFloat?], tell: ([CGFloat]) -> Void
+            func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { tell(heights.map { subviews[0].sizeThatFits(ProposedViewSize(width: 200, height: $0)).height }); return CGSize(width: 200, height: 20) }
+            func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews[0].place(at: b.origin, proposal: ProposedViewSize(width: 200, height: 20)) }
+        }
+        func heights(_ text: String, _ change: (TextField<Text>) -> some View) -> [CGFloat] {
+            var out: [CGFloat] = []
+            let field = change(TextField("Grows", text: .constant(text), axis: .vertical))
+            _ = UIHostingController(rootView: Offers(heights: [nil, 0, 42.5, 200]) { out = $0 }.callAsFunction { field }).sizeThatFits(in: CGSize(width: 200, height: 200))
+            return out.map { ($0 * 100).rounded() / 100 }
+        }
+        XCTAssertEqual(heights("One\nTwo\nThree") { $0 }, [66, 0, 42.5, 66])
+        XCTAssertEqual(heights("One\nTwo\nThree") { $0.lineLimit(2...3) }, [64.29, 42.29, 42.5, 64.29])
+        XCTAssertEqual(heights("1\n2\n3\n4\n5") { $0.lineLimit(2).font(.system(size: 20)) }, [47.73, 0, 42.5, 47.73])
+        XCTAssertEqual(heights("1\n2\n3\n4\n5") { $0.lineLimit(3...) }, [110, 64.29, 64.29, 110])
+        XCTAssertEqual(heights("") { $0.lineLimit(3, reservesSpace: true) }, [64.29, 64.29, 64.29, 64.29])
+        XCTAssertEqual(heights("One\nTwo") { $0.textFieldStyle(.roundedBorder) }, [52, 8, 42.5, 52])
+    }
 }

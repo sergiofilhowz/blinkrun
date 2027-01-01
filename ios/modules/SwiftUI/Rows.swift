@@ -276,12 +276,6 @@ final class RowBox: Around {
     var sign: CGRect? { deletes ? CGRect(x: turned ? frame.maxX - insets.leading - 23 : frame.minX + insets.leading + 1.333, y: frame.midY - 10.833, width: 21.667, height: 21.667) : nil }
     /// Where the handle is that it is carried by.
     var handle: CGRect? { moves ? CGRect(x: turned ? frame.minX + insets.trailing + 0.667 : frame.maxX - insets.trailing - 22, y: frame.midY - 5.333, width: 21.333, height: 10.667) : nil }
-    /// Its `ForEach`, and which of that it is.
-    var place: (of: Node, at: Int)? {
-        var from = sequence(first: of, next: { ($0 as? Around)?.own }).reversed().first?.node
-        while let n = from, let up = n.up { if let e = up as? any Named { return e.all.firstIndex { $0 === n }.map { (up, e.awake[$0]) } }; from = up }
-        return nil
-    }
     func says(_ name: String, _ v: Bool? = nil) -> Bool {
         func look(_ b: Box) -> Bool { if let m = b as? Marked, m.name == name { return v == nil || m.values[0] as? Bool == v }; return b.inside.contains(where: look) }
         return look(own)
