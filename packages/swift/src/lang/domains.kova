@@ -66,6 +66,12 @@ pub struct Rules {
     quiet: bool,
     // Where to tell what is wrong with something that isn't written anywhere, or 0
     instead: u32,
+    // What is used and may not be there, or is deprecated; since when things are, and since when
+    // Apple's are
+    uses: List<Use>,
+    old: List<Use>,
+    since: Map<u32, Since>,
+    table: Map<String, Since>,
 }
 
 fn Rules.new() Rules {
@@ -86,6 +92,10 @@ fn Rules.new() Rules {
         given: Map<u32, u32>.new(),
         quiet: false,
         instead: 0,
+        uses: List<Use>.new(),
+        old: List<Use>.new(),
+        since: Map<u32, Since>.new(),
+        table: Map<String, Since>.new(),
     }
     // What is around everything
     out.rooms->push(
@@ -358,10 +368,12 @@ fn (w: mut Program)->find_domain(decl: u32) Domain {
         Dk.Struct, Dk.Class, Dk.Enum, Dk.Actor, Dk.Protocol => {}
         _ => return NO_DOMAIN
     }
-    if d.kind == Dk.Class && w.name_of(w.modules[usize(w.module_of(decl))].name) == "XCTest" {
+    if w.name_of(w.modules[usize(w.module_of(decl))].name) == "XCTest" {
         // Our tests and what is above them run on the main thread, whatever they say. Apple's
-        // classes don't promise it.
-        return NO_DOMAIN
+        // classes don't promise it. Functions with a `_` are ours alone, and what they say counts.
+        if w.holder(decl) != 0 || d.kind != Dk.Function || !w.name_of(d.name).starts_with("_") {
+            return NO_DOMAIN
+        }
     }
     let holder: u32 = w.holder(decl)
     let said: ?Domain = w->said_domain(decl, d)

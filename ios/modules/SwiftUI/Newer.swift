@@ -59,7 +59,6 @@ extension TabSection where Header: View, Content: View, Footer == EmptyView {
 extension TabSection where Header == EmptyView, Content: View, Footer == EmptyView { public nonisolated init(@TabContentBuilder content: () -> Content) { self.content = content() } }
 extension TabSection where Header == Text, Content: View, Footer == EmptyView {
     public nonisolated init(_ k: LocalizedStringKey, @TabContentBuilder content: () -> Content) { self.content = content() }
-    public nonisolated init(_ r: LocalizedStringResource, @TabContentBuilder content: () -> Content) { self.content = content() }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @TabContentBuilder content: () -> Content) { self.content = content() }
 }
 public struct SidebarAdaptableTabViewStyle: TabViewStyle { public nonisolated init() {} }

@@ -291,9 +291,10 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
             }
             if n.a == W_EACH {
                 let head: u32 = w->head(of)
-                if w.types.kind(head) == Kd.Each {
-                    return w.types.at(head).a
+                if w.types.kind(head) == Kd.Var {
+                    return w->result_of(Ck.OneOf, of, 0, 0, node)
                 }
+                return w.one_of(head)
             }
             return of
         }
@@ -351,8 +352,8 @@ fn (w: mut Program)->run_literal(con: u32, c: Con) bool {
         return w->later(con)
     }
     if !w->takes_literal(type, c.b, c.node) {
-        let text: String = w->show_type(w->clear(type))
-        return w->fail(c.node, "`${text}` can't be written like this")
+        let text: String = w->told_type(w->clear(type))
+        return w->fail(c.node, said_of_literal(c.b, text))
     }
     match c.b {
         LIT_INT => {
@@ -380,7 +381,10 @@ fn (w: mut Program)->run_literal(con: u32, c: Con) bool {
                 let wanted: u32 = w->head(w.types.part(type, 0))
                 if w.types.kind(wanted) == Kd.Count && wanted != count {
                     let text: String = w->show_type(wanted)
-                    return w->fail(c.node, "${text} elements are wanted here, not ${given}")
+                    return w->fail(
+                        c.node,
+                        "expected `${text}` elements in inline array literal, but got `${given}`",
+                    )
                 }
                 return (
                     w->relate_heads(wanted, count, Ck.Equal, c.node)
@@ -481,7 +485,7 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
             let self: u32 = w->self_type(w.s.ctx)
             let above: u32 = w->superclass(self, w.env)
             if above == 0 {
-                w->fail(node, "there is no class above this one")
+                w->fail(node, w.said_rootless())
                 return T_ERROR
             }
             let from: u32 = w.find_local(W_SELF, w.s.scope)
@@ -508,7 +512,7 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
         w->note(Nt.Pick, node, self, 0, 0, HOW_OF_SELF)
     }
     if w.s.choices.len() == usize(first) {
-        w->fail_surely(node, "there is no `${w.name_of(n.a)}` here")
+        w->fail_surely(node, w->said_unfound(n, call))
         return T_ERROR
     }
     if (
@@ -1891,6 +1895,15 @@ fn (w: mut Program)->shape_closure(v: u32, b: u32) bool {
         return false
     }
     let at: u32 = info.node
+    let open: u32 = w.open_repeat(into)
+    if open != 0 {
+        // `memo { (a: Int, b: String) in … }`: its own names say how many a pack has.
+        let named: usize = usize(w->shape_of(at).count)
+        let sure: usize = w.types.arity(into) - 1
+        if named >= sure && w->fill_packs(open, named - sure) {
+            into = w->head(w->clear(into))
+        }
+    }
     if !w->closure_fits_type(at, into) {
         let text: String = w->show_type(w->clear(into))
         return w->fail(at, "this closure isn't a `${text}`")

@@ -95,11 +95,11 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     func settle(_ h: Host) { rouse(h); sides.settle() }
     /// Rows that aren't in a section are one by themselves.
     override func content(_ all: [Box]) -> Box {
-        var parts: [(header: [Box], rows: [Box], footer: [Box], env: EnvironmentValues?, said: [Marked])] = []
+        var parts: [(header: [Box], rows: [Box], footer: [Box], env: EnvironmentValues?, said: [Box])] = []
         for b in all {
             // What is said of a section is said of each of its rows.
-            if let s = b.section { parts.append((s.header, s.rows, s.footer, s.env, sequence(first: b, next: { ($0 as? Around)?.own }).compactMap { $0 as? Marked })) }
-            else if !parts.isEmpty, parts[parts.count - 1].env == nil { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], nil, [])) }
+            if let s = b.section { parts.append((s.header, s.rows, s.footer, s.env, sequence(first: b, next: { ($0 as? Around)?.own }).map { $0 })) }
+            else if let last = parts.last, last.env == nil { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], nil, [])) }
         }
         let rooms = parts.map { SectionRoom($0.env ?? env, look) }
         /// Two sections that want different room between them get the smaller.
@@ -174,12 +174,14 @@ final class RowBox: Around {
     var isOpen: Bool { guard let list, let c = list.choice, !isFixed, !c.many || list.edits || list.split != nil else { return false }; return value != nil }
     private lazy var isFixed = says("selectionDisabled", true)
     var isChosen: Bool { guard let list, !list.chosen.isEmpty, let value else { return false }; return list.chosen.contains(value) }
-    init(_ b: Box, _ kind: ListKind, first: Bool, last: Bool, foot: Bool, said: [Marked] = [], _ n: Node) {
+    init(_ b: Box, _ kind: ListKind, first: Bool, last: Bool, foot: Bool, said: [Box] = [], _ n: Node) {
         (self.kind, self.first, self.last, self.foot) = (kind, first, last, foot)
         var own = EdgeInsets(top: 15, leading: kind.inset, bottom: 15, trailing: kind.inset)
         let inner = Array(sequence(first: b, next: { ($0 as? Around)?.own }))
         // Who is nearer to the row has the last word.
-        for m in said + inner.compactMap({ $0 as? Marked }) {
+        for one in said + inner {
+            if let l = one as? Layered, (l.node as? any Told)?.toldName == "listRowBackground" { under = l.ofRows[ObjectIdentifier(b)] ?? l.other }
+            guard let m = one as? Marked else { continue }
             switch m.name {
             case "listRowInsets": if let i = m.values[0] as? EdgeInsets { own = i } else if m.values.count == 2, let e = m.values[0] as? Edge.Set, let by = m.values[1] as? CGFloat { own.set(e, by) }
             case "listRowSeparator": if let v = m.values[0] as? Visibility, let e = m.values[1] as? VerticalEdge.Set { if v == .hidden { bare.formUnion(e) } else { bare.subtract(e) } }
@@ -189,10 +191,7 @@ final class RowBox: Around {
             default: break
             }
         }
-        for one in inner {
-            if let m = one as? Marked { deeds.read(m) }
-            if under == nil, let l = one as? Layered, (l.node as? any Told)?.toldName == "listRowBackground" { under = l.other }
-        }
+        for one in inner { if let m = one as? Marked { deeds.read(m) } }
         own_ = own
         of = b
         // What a `ForEach` made for it, or the view itself: as far up as there is nothing but this row.

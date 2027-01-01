@@ -1623,7 +1623,7 @@ fn (m: mut Maker)->make_convert(id: u32, key: Key) {
     m->give(v, out)
 }
 
-// `(object, first, second)`, each an `Any?`, for a method that was asked for by its name.
+// `(object, first, second…)`, each an `Any?`, for a method that was asked for by its name.
 fn (m: mut Maker)->make_message(id: u32, key: Key) {
     let d: lang::Decl = m.w.decl(key.decl)
     m->push_frame(key.decl, m.w->generics_of(key.decl), key.pack, key.type)
@@ -1667,7 +1667,40 @@ fn (m: mut Maker)->make_message(id: u32, key: Key) {
 
 // What is in an `Any?` as a value of this type: who calls says that it is one.
 fn (m: mut Maker)->given_as(v: Val, to: u32) Val {
-    return m->unwrap(m->cast(v, to), code::TRAP_CAST)
+    if to == lang::T_ANY {
+        // What is there, and not that there may be something
+        let yes: u32 = m.c->label()
+        let no: u32 = m.c->label()
+        let done: u32 = m.c->label()
+        let home: Val = m->home(to)
+        m->when_case(v, CASE_SOME, yes, no)
+        m.c->put(yes)
+        m->settle(m->inside(v), home)
+        m.c->jump(done)
+        m.c->put(no)
+        m->settle(m->convert(v, to), home)
+        m.c->jump(done)
+        m.c->put(done)
+        return m->owed(home)
+    }
+    let got: Val = m->cast(v, to)
+    if !m.is_class(to) {
+        return m->unwrap(got, code::TRAP_CAST)
+    }
+    // Objective-C hands over nil where Swift says that there is something, as the event of a button
+    // that nobody touched: that is only wrong for who uses it.
+    let word: Val = m->loaded(got)
+    let some: u32 = m.c->label()
+    let wrong: u32 = m.c->label()
+    let fine: u32 = m.c->label()
+    m->when_case(v, CASE_SOME, some, fine)
+    m.c->put(some)
+    m.c->when(word.v[0], fine, wrong)
+    m.c->put(wrong)
+    m.c->place(m.node)
+    m.c->trap(code::TRAP_CAST)
+    m.c->put(fine)
+    return Val.words(to, [word.v[0]])
 }
 
 fn (m: mut Maker)->make_convert_value(id: u32, key: Key) {
@@ -2015,7 +2048,7 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
         }
         let node: u32 = m.w.p.tree.item(list, i)
         let n: lang::Node = m.w.node(node)
-        if n.kind != lang::Nk.Var {
+        if n.kind != lang::Nk.Var || m.w.names_nothing(node) {
             m->statement(node)
             continue
         }
@@ -2023,6 +2056,9 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
             let bind: u32 = m.w.p.tree.item(n.a, k)
             let before: u32 = m.mark()
             m.whole_of = 0
+            if m.w.declared_by(bind).len() == 0 {
+                m->say("a `_` beside other names in the program's first file")
+            }
             for decl in m.w.declared_by(bind) {
                 let d: lang::Decl = m.w.decl(decl)
                 if (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) != 0 || !m.has_first(decl) {

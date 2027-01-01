@@ -26,6 +26,8 @@ pub struct Ways {
     pub language: [2]u32 = [5, 10],
     // `SWIFT_STRICT_CONCURRENCY`
     pub strict: u8 = lang::MINIMAL,
+    // The oldest system that it is made for, as in `IPHONEOS_DEPLOYMENT_TARGET`
+    pub oldest: String = "",
     // One of those that come with blinkrun
     pub library: bool = false,
 }
@@ -437,6 +439,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
             s.modules[i].ways.strict,
             s.modules[i].ways.words,
         )
+        w.modules[usize(module)].oldest = lang::read_version(s.modules[i].ways.oldest).version
         w.modules[usize(module)].stays = s.modules[i].ways.words.contains(STAYS)
         let two: ?std::Cut = s.modules[i].of_two()
         if two != null {

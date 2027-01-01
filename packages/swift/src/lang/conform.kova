@@ -303,16 +303,51 @@ pub fn (w: mut Program)->requirements_hold(of: u32, pack: u32, g: u32) bool {
     return w->unmet(of, pack, g) == 0
 }
 
+// Whether the `k`-th type of a pack is what is asked of them all: `b` of the requirement as it is
+// there, and as it is here.
+fn (w: mut Program)->part_holds(kind: Rk, type: u32, said: u32, other: u32, k: usize, g: u32) bool {
+    if w.types.has(type, HAS_VAR) {
+        return true
+    }
+    match kind {
+        Rk.Conforms => {
+            if w.types.kind(type) == Kd.Each {
+                return w->satisfies(w.types.at(type).a, said, g)
+            }
+            return w->satisfies(type, said, g)
+        }
+        Rk.Same => {
+            if w.types.kind(other) == Kd.Pack {
+                return k < usize(w.types.at(other).count) && w.types.part(other, k) == type
+            }
+            return w.types.has(other, HAS_VAR) || other == type
+        }
+        Rk.Inherits => return w->as_type(type, w.types.at(other).a, g) != 0
+    }
+}
+
 // The first thing asked for that doesn't hold, counted from 1, or 0
 fn (w: mut Program)->unmet(of: u32, pack: u32, g: u32) usize {
     for i in 0..<w.generics[usize(of)].requirements.len() {
         let r: Requirement = w.generics[usize(of)].requirements[i]
-        let seen: u32 = w->substitute(r.a, of, pack, g)
-        let a: u32 = w->reduce(seen, g)
+        let a: u32 = w->demanded(r.a, of, pack, g)
         if a == T_ERROR {
             return i + 1
         }
         let open: bool = w.types.has(a, HAS_VAR)
+        if w.types.kind(a) == Kd.Pack {
+            // Asked of each in it
+            var other: u32 = 0
+            if r.kind != Rk.Conforms {
+                other = w->demanded(r.b, of, pack, g)
+            }
+            for k in 0..<usize(w.types.at(a).count) {
+                if !w->part_holds(r.kind, w.types.part(a, k), r.b, other, k, g) {
+                    return i + 1
+                }
+            }
+            continue
+        }
         match r.kind {
             Rk.Conforms => {
                 if open && w.types.kind(a) != Kd.Nominal {

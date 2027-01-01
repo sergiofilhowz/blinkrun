@@ -462,6 +462,10 @@ fn (g: mut Graph)->add_target(
         m.words->push(one.clone())
     }
     m.language = g.all[at].language()
+    if kind != "test" {
+        // Tests are made for what Xcode's XCTest needs, if that is later.
+        m.oldest = text_at(g.all[at].says, "oldest")
+    }
     m.outside = g.root != at
     for one in items_at(target, "swift") {
         if !is_for_us(one, traits) {
