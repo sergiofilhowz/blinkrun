@@ -142,7 +142,7 @@ extension XCTWaiterDelegate {
 }
 /// Waits, and tells its delegate what went wrong.
 open class XCTWaiter: NSObject, @unchecked Sendable {
-    public enum Result: Int, Sendable { case completed = 1, timedOut, incorrectOrder, invertedFulfillment, interrupted }
+    @_foreign("XCTWaiterResult") public enum Result: Int, Sendable { case completed = 1, timedOut, incorrectOrder, invertedFulfillment, interrupted }
     open private(set) var fulfilledExpectations: [XCTestExpectation] = []
     open weak var delegate: (any XCTWaiterDelegate)?
     /// Where a test waits, when it says so, and for how long

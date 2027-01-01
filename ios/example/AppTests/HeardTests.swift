@@ -23,4 +23,11 @@ final class HeardTests: XCTestCase {
         XCTAssertEqual((e as NSError).userInfo["a"] as? Int, 1)
         XCTAssertEqual((e as NSError).domain, XCTestErrorDomain)
     }
+    /// As Apple's print them (measured)
+    func testHowItIsPrinted() {
+        XCTAssertEqual("\(XCTIssue(type: .system, compactDescription: "x"))", "System Error: x")
+        XCTAssertEqual("\(XCTSourceCodeLocation(filePath: "/a b.swift", lineNumber: 2))", "XCTSourceCodeLocation file:///a%20b.swift:2")
+        XCTAssertEqual("\(XCTWaiter.Result.timedOut) \(XCUIElement.ElementType.button)", "XCTWaiterResult XCUIElementType")
+        XCTAssertEqual(String(reflecting: XCTIssue.IssueType.system), "__C.XCTIssueType(rawValue: 4)")
+    }
 }

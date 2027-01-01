@@ -222,7 +222,7 @@ enum Running {
         switch issue.kind {
         case .expectationFailed(let e):
             if let why = e.mismatch { whole = "Expectation failed: \(why): \(e.expression.source)" }
-            whole = ([whole] + e.expression.parts.filter { $0.words != $0.source }.map(\.words)).joined(separator: "\n")
+            whole = ([whole] + e.expression.parts.filter { $0.words != $0.source || $0.value?.text == "(Function)" }.map(\.words)).joined(separator: "\n")
         case .confirmationMiscounted: (whole, between) = ("Issue recorded: \(whole)", "\n")
         case .valueAttachmentFailed(let e): whole = "An error occurred while encoding the attachment '\(issue.attached ?? "")': \(String(reflecting: e))"
         default: break
@@ -243,10 +243,10 @@ enum Running {
     }
     /// What to write in place of one of XCTest's assertions, which is told by what it says
     private static func instead(of said: String) -> String {
-        let ways = [("XCTAssertEqual", "(x, y)", "#expect(x == y)"), ("XCTAssertNotEqual", "(x, y)", "#expect(x != y)"), ("XCTAssertIdentical", "(x, y)", "#expect(x === y)"), ("XCTAssertNotIdentical", "(x, y)", "#expect(x !== y)"), ("XCTAssertLessThanOrEqual", "(x, y)", "#expect(x <= y)"), ("XCTAssertLessThan", "(x, y)", "#expect(x < y)"), ("XCTAssertGreaterThanOrEqual", "(x, y)", "#expect(x >= y)"), ("XCTAssertGreaterThan", "(x, y)", "#expect(x > y)"), ("XCTAssertTrue", "(x)", "#expect(x)"), ("XCTAssertFalse", "(x)", "#expect(!x)"), ("XCTAssertNil", "(x)", "#expect(x == nil)"), ("XCTAssertNotNil", "(x)", "#expect(x != nil)"), ("XCTAssertThrowsError", "(try f())", "#expect(throws: (any Error).self) { try f() }"), ("XCTAssertNoThrow", "(try f())", "#expect(throws: Never.self) { try f() }")]
+        let ways = [("XCTAssertEqual", "(x, y)", "#expect(x == y)"), ("XCTAssertNotEqual", "(x, y)", "#expect(x != y)"), ("XCTAssertIdentical", "(x, y)", "#expect(x === y)"), ("XCTAssertNotIdentical", "(x, y)", "#expect(x !== y)"), ("XCTAssertLessThanOrEqual", "(x, y)", "#expect(x <= y)"), ("XCTAssertLessThan", "(x, y)", "#expect(x < y)"), ("XCTAssertGreaterThanOrEqual", "(x, y)", "#expect(x >= y)"), ("XCTAssertGreaterThan", "(x, y)", "#expect(x > y)"), ("XCTAssertTrue", "(x)", "#expect(x)"), ("XCTAssertFalse", "(x)", "#expect(!x)"), ("XCTAssertNil", "(x)", "#expect(x == nil)"), ("XCTAssertNotNil", "(x)", "#expect(x != nil)"), ("XCTAssertThrowsError", "(...)", "#expect(throws: (any Error).self) { ... }"), ("XCTAssertNoThrow", "(...)", "#expect(throws: Never.self) { ... }")]
         if said.hasPrefix("XCTUnwrap ") { return "Replace 'try XCTUnwrap(x)' with 'try #require(x)'." }
         for (name, given, other) in ways where said.hasPrefix(name + " ") { return "Replace '\(name)\(given)' with '\(other)'." }
-        return "Replace 'XCTFail(...)' with 'Issue.record(...)'."
+        return said.hasPrefix("XCTAssert") ? "Replace XCTest API such as 'XCTAssert' with a Swift Testing equivalent such as '#expect'." : "Replace 'XCTFail(...)' with 'Issue.record(...)'."
     }
     /// A suite whose trait didn't let its tests run: nobody would hear of them otherwise.
     private static func left(_ s: Step) {

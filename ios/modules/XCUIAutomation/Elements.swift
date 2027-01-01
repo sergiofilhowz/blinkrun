@@ -579,7 +579,7 @@ public struct XCUIGestureVelocity: RawRepresentable, Hashable, Sendable, Express
     var drags: CGFloat { points(250, 500, 750) }
     var swipes: CGFloat { points(750, 1000, 1200) }
 }
-public struct XCUIKeyboardKey: RawRepresentable, Hashable, Sendable {
+@_foreign public struct XCUIKeyboardKey: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let delete = Self(rawValue: "\u{8}"), `return` = Self(rawValue: "\r"), enter = Self(rawValue: "\u{3}"), tab = Self(rawValue: "\t"), space = Self(rawValue: " "), escape = Self(rawValue: "\u{1B}"), upArrow = Self(rawValue: "\u{F700}"), downArrow = Self(rawValue: "\u{F701}"), leftArrow = Self(rawValue: "\u{F702}"), rightArrow = Self(rawValue: "\u{F703}"), forwardDelete = Self(rawValue: "\u{F728}"), home = Self(rawValue: "\u{F729}"), end = Self(rawValue: "\u{F72B}"), pageUp = Self(rawValue: "\u{F72C}"), pageDown = Self(rawValue: "\u{F72D}"), clear = Self(rawValue: "\u{F739}"), help = Self(rawValue: "\u{F746}"), capsLock = Self(rawValue: "\u{F800}"), shift = Self(rawValue: "\u{F801}"), control = Self(rawValue: "\u{F802}"), option = Self(rawValue: "\u{F803}"), command = Self(rawValue: "\u{F804}"), rightShift = Self(rawValue: "\u{F805}"), rightControl = Self(rawValue: "\u{F806}"), rightOption = Self(rawValue: "\u{F807}"), rightCommand = Self(rawValue: "\u{F808}"), secondaryFn = Self(rawValue: "\u{F809}")

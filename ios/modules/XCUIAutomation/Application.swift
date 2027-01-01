@@ -10,7 +10,7 @@ import XCTest
 @MainActor func rest(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
 
 @MainActor @preconcurrency public final class XCUIApplication: XCUIElement {
-    public enum State: UInt, Sendable { case unknown, notRunning, runningBackgroundSuspended, runningBackground, runningForeground }
+    @_foreign("XCUIApplicationState") public enum State: UInt, Sendable { case unknown, notRunning, runningBackgroundSuspended, runningBackground, runningForeground }
     public var launchArguments: [String] = [], launchEnvironment: [String: String] = [:]
     let bundle: String
     let isOwn: Bool
@@ -375,8 +375,8 @@ import XCTest
 // MARK: The phone
 
 @MainActor @preconcurrency public final class XCUIDevice: NSObject {
-    public enum Button: Int, Sendable { case home = 1, volumeUp, volumeDown, action, camera }
-    public enum Appearance: Int, Sendable { case unspecified, light, dark }
+    @_foreign("XCUIDeviceButton") public enum Button: Int, Sendable { case home = 1, volumeUp, volumeDown, action, camera }
+    @_foreign("XCUIDeviceAppearance") public enum Appearance: Int, Sendable { case unspecified, light, dark }
     public static let shared = XCUIDevice()
     private var held = UIDeviceOrientation.portrait, look = Appearance.light
     /// A test that is run once for each way that its app can be shown finds the phone so; the next one finds it as it was.
@@ -415,7 +415,7 @@ import XCTest
 public let XCUIIdentifierCloseWindow = "_XCUI:CloseWindow", XCUIIdentifierMinimizeWindow = "_XCUI:MinimizeWindow", XCUIIdentifierZoomWindow = "_XCUI:ZoomWindow", XCUIIdentifierFullScreenWindow = "_XCUI:FullScreenWindow"
 public var XCUI_UI_TESTING_AVAILABLE: Int32 { 1 }
 /// Of the remote of a television: nothing on a phone takes them.
-public enum XCUIRemoteButton: UInt, Sendable { case up, down, left, right, select, menu, playPause, home, pageUp = 9, pageDown, guide, fourColors, oneTwoThree, tvProvider }
+@_foreign public enum XCUIRemoteButton: UInt, Sendable { case up, down, left, right, select, menu, playPause, home, pageUp = 9, pageDown, guide, fourColors, oneTwoThree, tvProvider }
 /// What is done by the phone and not by an app
 @MainActor @preconcurrency public final class XCUISystem: NSObject {
     /// The app under test gets the links that are its own. There is no other app here to open one.
@@ -431,7 +431,7 @@ public let XCUIVoiceOverServiceErrorDomain = "com.apple.xctest.voiceoverservice"
 @MainActor @preconcurrency public final class XCUIVoiceOverService: NSObject {
     @MainActor @preconcurrency public final class Output: NSObject { public let utterance: String; init(_ u: String) { utterance = u } }
     public struct Error: Swift.Error, CustomNSError, Hashable, @unchecked Sendable {
-        public enum Code: Int, Sendable {
+        @_foreign("XCUIVoiceOverServiceError") public enum Code: Int, Sendable {
             case failedToStart = 1, notRunning, noSpeech, failedToStop
             public static func ~= (c: Self, e: any Swift.Error) -> Bool { let e = e as NSError; return e.domain == XCUIVoiceOverServiceErrorDomain && e.code == c.rawValue }
         }

@@ -10,7 +10,7 @@ public final class XCTPerformanceMeasurementTimestamp: NSObject, @unchecked Send
     public convenience override init() { self.init(absoluteTime: DispatchTime.now().uptimeNanoseconds, date: Date()) }
 }
 public final class XCTPerformanceMeasurement: NSObject, @unchecked Sendable {
-    public enum Polarity: Int, Sendable { case prefersSmaller = -1, unspecified, prefersLarger }
+    @_foreign("XCTPerformanceMeasurementPolarity") public enum Polarity: Int, Sendable { case prefersSmaller = -1, unspecified, prefersLarger }
     public let identifier: String, displayName: String, doubleValue: Double, unitSymbol: String, polarity: Polarity
     public init(identifier: String, displayName: String, doubleValue: Double, unitSymbol: String, polarity: Polarity) {
         (self.identifier, self.displayName, self.doubleValue, self.unitSymbol, self.polarity) = (identifier, displayName, doubleValue, unitSymbol, polarity)
@@ -155,12 +155,12 @@ public final class XCTApplicationLaunchMetric: NSObject, XCTMetric {
     }
 }
 public final class XCTMeasureOptions: NSObject, NSCopying, @unchecked Sendable {
-    public struct InvocationOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let manuallyStart = Self(rawValue: 1), manuallyStop = Self(rawValue: 2) }
+    @_foreign("XCTMeasurementInvocationOptions") public struct InvocationOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let manuallyStart = Self(rawValue: 1), manuallyStop = Self(rawValue: 2) }
     public var iterationCount = 5, invocationOptions: InvocationOptions = []
     public class var `default`: XCTMeasureOptions { XCTMeasureOptions() }
     public func copy(with zone: NSZone? = nil) -> Any { let o = XCTMeasureOptions(); (o.iterationCount, o.invocationOptions) = (iterationCount, invocationOptions); return o }
 }
-public struct XCTPerformanceMetric: RawRepresentable, Hashable, Sendable {
+@_foreign public struct XCTPerformanceMetric: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ s: String) { rawValue = s }

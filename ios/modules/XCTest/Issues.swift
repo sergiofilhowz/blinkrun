@@ -9,6 +9,7 @@ public final class XCTSourceCodeLocation: NSObject, @unchecked Sendable {
     public convenience init(filePath: String, lineNumber: Int) { self.init(fileURL: URL(fileURLWithPath: filePath), lineNumber: lineNumber) }
     public convenience init(filePath: StaticString = #filePath, lineNumber: UInt = #line) { self.init(filePath: "\(filePath)", lineNumber: Int(lineNumber)) }
     var words: String { "\(fileURL.path):\(lineNumber)" }
+    public override var description: String { "XCTSourceCodeLocation \(fileURL):\(lineNumber)" }
 }
 public final class XCTSourceCodeSymbolInfo: NSObject, @unchecked Sendable {
     public let imageName: String, symbolName: String, location: XCTSourceCodeLocation?
@@ -33,7 +34,7 @@ public final class XCTSourceCodeContext: NSObject, @unchecked Sendable {
 
 open class XCTIssueReference: NSObject, NSCopying, @unchecked Sendable {
     /// `_automation` is what the tests of the interface say, which Apple's has no name for.
-    public enum IssueType: Int, Sendable {
+    @_foreign("XCTIssueType") public enum IssueType: Int, Sendable {
         case assertionFailure, thrownError, uncaughtException, performanceRegression, system, unmatchedExpectedFailure, _automation = 103
         var words: String {
             switch self {
@@ -41,13 +42,13 @@ open class XCTIssueReference: NSObject, NSCopying, @unchecked Sendable {
             case .thrownError: "Thrown Error"
             case .uncaughtException: "Uncaught Exception"
             case .performanceRegression: "Performance Regression"
-            case .system: "System"
+            case .system: "System Error"
             case .unmatchedExpectedFailure: "Unmatched Expected Failure"
             case ._automation: "UI Automation Failure"
             }
         }
     }
-    public enum Severity: Int, Comparable, Sendable { case warning = 4, error = 8; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
+    @_foreign("XCTIssueSeverity") public enum Severity: Int, Comparable, Sendable { case warning = 4, error = 8; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
     fileprivate var issue: XCTIssue
     fileprivate init(_ i: XCTIssue) { issue = i }
     public init(type t: IssueType, compactDescription c: String, detailedDescription d: String?, sourceCodeContext s: XCTSourceCodeContext, associatedError e: (any Error)?, attachments a: [XCTAttachment], severity: Severity) {
@@ -182,7 +183,7 @@ extension XCTestObservation {
 }
 public let XCTestErrorDomain = "com.apple.XCTestErrorDomain"
 public struct XCTestError: Error, CustomNSError, Hashable, @unchecked Sendable {
-    public enum Code: Int, Sendable {
+    @_foreign("XCTestErrorCode") public enum Code: Int, Sendable {
         case timeoutWhileWaiting, failureWhileWaiting
         public static func ~= (c: Self, e: any Error) -> Bool { let e = e as NSError; return e.domain == XCTestErrorDomain && e.code == c.rawValue }
     }
