@@ -84,9 +84,11 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     public var secondaryTextProperties: TextProperties
     public var axesPreservingSuperviewLayoutMargins = UIAxis.horizontal, directionalLayoutMargins = NSDirectionalEdgeInsets(top: 15, leading: 16, bottom: 15, trailing: 8), prefersSideBySideTextAndSecondaryText = false
     public var imageToTextPadding: CGFloat = 16, textToSecondaryTextHorizontalPadding: CGFloat = 8, textToSecondaryTextVerticalPadding: CGFloat = 4, alpha: CGFloat = 1
-    /// Which of the system's it is: what it becomes in a state.
-    private enum Role { case cell, side, head }
+    /// Which of the system's it is: what it becomes in a state, and in which kind of list.
+    private enum Role { case cell, value, side, head, sideHead, foot }
     private var role = Role.cell
+    /// How high a row is at least that shows it
+    var least: CGFloat { switch role { case .cell, .value: 52; case .side, .sideHead: 44; case .head, .foot: 0 } }
     /// Pictures have a column of their own, so that the words of all rows begin at the same place.
     fileprivate var hasColumn: Bool { imageToTextPadding != 10 }
     private init(_ r: Role, _ text: TextProperties, _ more: TextProperties) { (role, textProperties, secondaryTextProperties) = (r, text, more) }
@@ -95,10 +97,10 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     private static func edges(_ top: CGFloat, _ lead: CGFloat, _ bottom: CGFloat) -> NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: top, leading: lead, bottom: bottom, trailing: 8) }
     public static func cell() -> Self { Self(.cell, usual(.body, .label), usual(.subheadline, .secondaryLabel)) }
     public static func subtitleCell() -> Self { var c = cell(); c.textToSecondaryTextVerticalPadding = 0; return c }
-    public static func valueCell() -> Self { var c = Self(.cell, usual(.body, .label), usual(.body, .secondaryLabel)); c.prefersSideBySideTextAndSecondaryText = true; return c }
-    private static func head(_ a: TextProperties, _ b: TextProperties, _ e: NSDirectionalEdgeInsets) -> Self { var c = Self(.head, a, b); c.directionalLayoutMargins = e; return c }
+    public static func valueCell() -> Self { var c = Self(.value, usual(.body, .label), usual(.body, .secondaryLabel)); c.prefersSideBySideTextAndSecondaryText = true; return c }
+    private static func head(_ a: TextProperties, _ b: TextProperties, _ e: NSDirectionalEdgeInsets, _ r: Role = .head) -> Self { var c = Self(r, a, b); c.directionalLayoutMargins = e; return c }
     public static func header() -> Self { let t = usual(.body, .secondaryLabel, .semibold); return head(t, t, edges(10, 8, 10)) }
-    public static func footer() -> Self { let t = usual(.footnote, .secondaryLabel); return head(t, t, edges(8, 8, 6)) }
+    public static func footer() -> Self { let t = usual(.footnote, .secondaryLabel); return head(t, t, edges(8, 8, 6), .foot) }
     public static func plainHeader() -> Self { header() }
     public static func plainFooter() -> Self { footer() }
     public static func groupedHeader() -> Self { header() }
@@ -116,14 +118,33 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     public static func sidebarSubtitleCell() -> Self { var c = side(.side, usual(.body, .label), 4); c.textToSecondaryTextVerticalPadding = 0; return c }
     public static func accompaniedSidebarCell() -> Self { sidebarCell() }
     public static func accompaniedSidebarSubtitleCell() -> Self { sidebarSubtitleCell() }
-    public static func sidebarHeader() -> Self { side(.head, usual(.body, .secondaryLabel, .medium), 11) }
+    public static func sidebarHeader() -> Self { side(.sideHead, usual(.body, .secondaryLabel, .medium), 11) }
+    /// What of it is still as the system gave it in `a` becomes that of `b`.
+    private func turned(from a: Self, to b: Self) -> Self {
+        func words(_ p: TextProperties, _ a: TextProperties, _ b: TextProperties) -> TextProperties { if p == a { return b }; var p = p; if p.font == a.font { p.font = b.font }; return p }
+        var c = self
+        c.role = b.role
+        (c.textProperties, c.secondaryTextProperties) = (words(c.textProperties, a.textProperties, b.textProperties), words(c.secondaryTextProperties, a.secondaryTextProperties, b.secondaryTextProperties))
+        if c.directionalLayoutMargins == a.directionalLayoutMargins { c.directionalLayoutMargins = b.directionalLayoutMargins }
+        if c.imageToTextPadding == a.imageToTextPadding { c.imageToTextPadding = b.imageToTextPadding }
+        if c.textToSecondaryTextVerticalPadding == a.textToSecondaryTextVerticalPadding { c.textToSecondaryTextVerticalPadding = b.textToSecondaryTextVerticalPadding }
+        return c
+    }
 
     public func makeContentView() -> UIView & UIContentView { UIListContentView(configuration: self) }
     public func updated(for state: any UIConfigurationState) -> Self {
-        let s = Being(state)
+        let s = Being(state), side = state.traitCollection.listEnvironment == .sidebar, asSide = side || state.traitCollection.listEnvironment == .sidebarPlain
         var c = self
+        switch role {
+        // In a list the margins are those of the row.
+        case .cell, .value:
+            if asSide, role == .cell { c = textToSecondaryTextVerticalPadding == 0 ? turned(from: .subtitleCell(), to: .sidebarSubtitleCell()) : turned(from: .cell(), to: .sidebarCell()) }
+            else if c.directionalLayoutMargins == Self.edges(15, 16, 15) { c.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 15, leading: 0, bottom: 15, trailing: 0) }
+        case .head where side: c = turned(from: .header(), to: .sidebarHeader())
+        default: break
+        }
         if s.off { c.textProperties.color = .tertiaryLabel; c.secondaryTextProperties.color = .quaternaryLabel; c.imageProperties.tintColor = .tertiaryLabel }
-        else if s.on, role == .side, c.textProperties.font == UIFont.preferredFont(forTextStyle: .body) { c.textProperties.font = .systemFont(ofSize: c.textProperties.font.pointSize, weight: .medium) }
+        else if s.on, c.role == .side, c.textProperties.font == UIFont.preferredFont(forTextStyle: .body) { c.textProperties.font = .systemFont(ofSize: c.textProperties.font.pointSize, weight: .medium) }
         return c
     }
     public static func == (a: Self, b: Self) -> Bool {
@@ -169,6 +190,8 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         setNeedsLayout()
         invalidateIntrinsicContentSize()
     }
+    /// The room over its words and under them
+    var high: (CGFloat, CGFloat) { (own.directionalLayoutMargins.top, own.directionalLayoutMargins.bottom) }
     private func margins() -> UIEdgeInsets {
         let m = own.directionalLayoutMargins, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         var e = UIEdgeInsets(top: m.top, left: flip ? m.trailing : m.leading, bottom: m.bottom, right: flip ? m.leading : m.trailing)
@@ -258,14 +281,25 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     public static func listSidebarCell() -> Self { Self(.side, .clear, corner: 26) }
     public static func listSidebarHeader() -> Self { Self(.head, .clear, corner: 26) }
     public static func listAccompaniedSidebarCell() -> Self { Self(.side, .clear, corner: 26) }
-    func inList(grouped: Bool) -> Self { var c = self; if role == .cell, c.backgroundColor == .systemBackground { c.backgroundColor = grouped ? .secondarySystemGroupedBackground : .systemBackground; c.usual = c.backgroundColor }; return c }
+    /// What one that any list may have is in this one
+    func inList(_ k: UIListEnvironment) -> Self {
+        guard role == .cell, backgroundColor == usual else { return self }
+        var c = self
+        switch k {
+        case .grouped, .insetGrouped: c.backgroundColor = .secondarySystemGroupedBackground
+        case .sidebar, .sidebarPlain: c.backgroundColor = .clear; c.role = .side; if cornerRadius == 0 { c.cornerRadius = 26 }
+        default: c.backgroundColor = .systemBackground
+        }
+        c.usual = c.backgroundColor
+        return c
+    }
     public func resolvedBackgroundColor(for tint: UIColor) -> UIColor { let c = backgroundColor ?? tint; return backgroundColorTransformer?(c) ?? c }
     public func resolvedStrokeColor(for tint: UIColor) -> UIColor { let c = strokeColor ?? tint; return strokeColorTransformer?(c) ?? c }
     public func updated(for state: any UIConfigurationState) -> Self {
         let s = Being(state)
-        var c = self
-        let side = role == .side
-        guard [.cell, .plain, .grouped, .side].contains(role), c.backgroundColor == usual else { return c }
+        var c = inList(s.traits.listEnvironment)
+        let side = c.role == .side, usual = c.usual
+        guard [.cell, .plain, .grouped, .side].contains(c.role), c.backgroundColor == usual else { return c }
         if s.moves { c.backgroundColor = side ? .secondarySystemBackground.withAlphaComponent(0.8) : usual?.withAlphaComponent(0.8) }
         else if s.swiped { (c.backgroundColor, c.cornerRadius) = (.systemGray5, 26) }
         else if s.on || s.down && !side { c.backgroundColor = side ? .tertiarySystemFill : .systemGray4 }

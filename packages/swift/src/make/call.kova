@@ -440,7 +440,9 @@ fn (m: mut Maker)->call_init(r: Request, args: own List<Val>, self: Val, type: u
         }
         let known: bool = self.form != Vf.Words
         if known {
-            var key: Key = Key.of(Ik.New, r.decl, r.pack)
+            // `V.init()` was said of a class above this one, which may have its own.
+            let own_one: Found = m->nearest(r.decl, r.pack, r.self_type)
+            var key: Key = Key.of(Ik.New, own_one.decl, own_one.pack)
             key.type = r.self_type
             let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
             return m->finish_call(m->emit_call(t, own list, result, how), r.mark)

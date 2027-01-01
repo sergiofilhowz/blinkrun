@@ -1581,7 +1581,8 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
     return 0
 }
 
-// `Range<Index>` isn't what takes an `Int`, and a `RangeSet<Index>` isn't a `Range<Index>`.
+// `Range<Index>` isn't what takes an `Int` or a `Base.Index`, and a `RangeSet<Index>` isn't a
+// `Range<Index>`.
 fn (w: Program).takes_alike(pattern: u32, type: u32, decl: u32) bool {
     if w.types.kind(pattern) != Kd.Function {
         return true
@@ -1592,7 +1593,6 @@ fn (w: Program).takes_alike(pattern: u32, type: u32, decl: u32) bool {
         if asked.kind == Kd.Nominal && given.kind == Kd.Nominal && given.a != asked.a {
             return false
         }
-        // Nor is the `Base.Index` of what it is made of, whatever that may be.
         if (
             asked.kind == Kd.Nominal
             && (given.kind == Kd.Param || given.kind == Kd.Member)

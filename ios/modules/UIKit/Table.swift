@@ -41,6 +41,7 @@ import CoreGraphics
         super.init(frame: frame)
         alwaysBounceVertical = true
         backgroundColor = style == .plain ? .systemBackground : .systemGroupedBackground
+        traitOverrides.listEnvironment = style == .plain ? .plain : style == .grouped ? .grouped : .insetGrouped
         _ = (sides, carrier)
     }
     public override convenience init(frame: CGRect) { self.init(frame: frame, style: .plain) }
