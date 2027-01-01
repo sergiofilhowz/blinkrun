@@ -192,9 +192,8 @@ import XCTest
         window.rootViewController!.view.addSubview(f)
         func tree() -> [(depth: Int, kind: Kind, label: String, frame: CGRect)] { f.resignFirstResponder(); f.becomeFirstResponder(); window.layoutIfNeeded(); return Asked.tree() }
         defer { f.resignFirstResponder() }
-        let before = Asked.tree().filter { $0.kind == .window }.count
         var all = tree()
-        XCTAssertEqual(all.filter { $0.kind == .window }.count, before + 2)
+        XCTAssertEqual(all.filter { $0.kind == .window || $0.kind == .keyboard }.map(\.kind).suffix(3), [.window, .window, .keyboard])
         XCTAssertEqual(all.filter { $0.kind == .key && $0.label == "Padding-Left" }.count, 3)
         XCTAssertEqual(all.filter { $0.label == "Dictate" }.count, 2)
         XCTAssertTrue(all.contains { $0.kind == .other && $0.label == "Typing Predictions" })
@@ -205,5 +204,9 @@ import XCTest
         XCTAssertFalse(all.contains { $0.label == "Typing Predictions" || $0.label == "Padding-Left" })
         XCTAssertEqual(all.filter { $0.label == "Dictate" }.count, 1)
         XCTAssertEqual(all.filter { $0.kind == .key }.count, 12)
+        // A window that is hidden isn't found, and neither is the one before it.
+        Keyboard.window?.isHidden = true
+        defer { Keyboard.window?.isHidden = false }
+        XCTAssertEqual(Asked.tree().filter { $0.kind == .window }.count, all.filter { $0.kind == .window }.count - 2)
     }
 }
