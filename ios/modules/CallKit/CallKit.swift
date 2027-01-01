@@ -1,5 +1,5 @@
 @_exported import Foundation
-@_exported import AVFAudio
+import AVFAudio
 import UIKit
 
 // Calls that an app makes and takes, in the phone's own way. A simulator takes the app's word for its own calls; the screen of a call that
