@@ -1,4 +1,4 @@
-import CoreGraphics
+@_spi(Modules) import CoreGraphics
 @_spi(Modules) import QuartzCore
 
 // What `blinkrun ios` does with an app that is open. `shot` has fingers and keys do some steps and takes a picture; `run` shows the
@@ -68,6 +68,16 @@ import CoreGraphics
         if let shown, list.isSame(as: shown) { return }
         (shown, free) = (list, false)
         list.show(width: Int((size.width * scale).rounded()), height: Int((size.height * scale).rounded()))
+        shownAt = due
+        if !rests { rests = true; rest(1) }
+    }
+    private static var shownAt = 0.0, rests = false
+    /// Once the screen has been the same for a second the painter needs nothing for the next picture.
+    private static func rest(_ seconds: Double) {
+        Frame.after(seconds) {
+            let more = shownAt + 1 - CACurrentMediaTime()
+            if more > 0.05 { rest(more) } else { rests = false; Painter.rest() }
+        }
     }
     private static func wake(_ seconds: Double) { if !isWoken { isWoken = true; Frame.after(seconds) { isWoken = false } } }
     /// The hour at the top is another then.

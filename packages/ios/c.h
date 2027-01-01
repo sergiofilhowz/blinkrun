@@ -213,7 +213,7 @@ static inline int32_t ios_wait_for(int32_t pid) {
 
 // Whether two rows of px are the same.
 static inline bool ios_alike(const uint32_t *a, const uint32_t *b, size_t count) {
-  return __builtin_memcmp(a, b, count * sizeof *a) == 0;
+  return a == b || __builtin_memcmp(a, b, count * sizeof *a) == 0;
 }
 
 // How many px are the same from the start of both on.

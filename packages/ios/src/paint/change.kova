@@ -800,6 +800,11 @@ fn (op: Op).is_in(here: raster::Rect) bool {
     return !op.box.is_empty() && op.box.top < here.bottom && op.box.bottom > here.top
 }
 
+// Whether it is a screen as high as this, and nothing else
+pub fn (p: Part).is_whole(height: u32) bool {
+    return p.height == height && p.picture.height == height
+}
+
 // The rows that count
 pub fn (p: Part).pixels() []u32 in p {
     let width: usize = usize(p.picture.width)
