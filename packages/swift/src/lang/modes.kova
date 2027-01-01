@@ -59,6 +59,13 @@ pub fn (w: Program).has_feature(module: u32, feature: u32) bool {
             }
         }
     }
-    // Regions come with the rest in Swift 5.
-    return feature == W_BIG_REGION_BASED_ISOLATION && w.modules[m].strict == COMPLETE
+    // All that finds races comes with that in Swift 5.
+    return (
+        w.modules[m].strict == COMPLETE
+        && (
+            feature == W_BIG_REGION_BASED_ISOLATION
+            || feature == W_BIG_ISOLATED_DEFAULT_VALUES
+            || feature == W_BIG_GLOBAL_CONCURRENCY
+        )
+    )
 }

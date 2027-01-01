@@ -1,0 +1,501 @@
+import std
+
+// Whether what a type is can be used from several places at once: `Sendable`. Our compiler doesn't
+// need it to run a program, and keeps nothing of it in types: it is read only here, from the
+// program's text. What isn't known for sure is said to be so, and nobody is refused for it.
+
+pub const MAYBE_SENDABLE: u8 = 0
+
+pub const IS_SENDABLE: u8 = 1
+
+pub const NOT_SENDABLE: u8 = 2
+
+// How a type says it
+enum Said implements std::Equality {
+    No,
+    Plain,
+    // `@unchecked`
+    Trusted,
+    // `~Sendable`, or an extension that nobody can use
+    Never,
+    // An extension that holds for some of its arguments
+    Some,
+}
+
+struct Claim {
+    said: Said,
+    // The type or the extension that says it, and the node where it does
+    place: u32,
+    node: u32,
+}
+
+// Whether a list of what something conforms to has `Sendable` in it: the node that says it, or 0.
+fn (w: Program).sendable_in(list: u32) u32 {
+    for one in w.p.tree.items(list) {
+        if w.is_named_sendable(one) {
+            return one
+        }
+    }
+    return 0
+}
+
+fn (w: Program).is_named_sendable(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.TypeName => return n.a == W_BIG_SENDABLE
+        Nk.TypeMarked, Nk.TypeAny, Nk.TypeSome, Nk.TypeOptional => return w.is_named_sendable(n.a)
+        Nk.TypeAll => return w.sendable_in(n.a) != 0
+        _ => return false
+    }
+}
+
+// The same of the protocols among them, which may ask for it
+fn (w: mut Program)->is_asked_sendable(node: u32, decl: u32, metatype: bool) bool {
+    if w.is_named_sendable(node) {
+        return true
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.TypeName => {
+            if metatype && n.a == W_BIG_SENDABLE_METATYPE {
+                return true
+            }
+            if n.c != 0 {
+                return false
+            }
+            let one: u32 = w->type_named(n.a, decl, w.decl(decl).file)
+            return w.decl(one).kind == Dk.Protocol && w->promises_sendable(one, metatype)
+        }
+        Nk.TypeMarked, Nk.TypeAny, Nk.TypeSome => return w->is_asked_sendable(n.a, decl, metatype)
+        Nk.TypeAll => {
+            for one in w.p.tree.items(n.a).clone() {
+                if w->is_asked_sendable(one, decl, metatype) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return false
+    }
+}
+
+// Whether a protocol asks for `Sendable`; `metatype`: or for that the type itself can go
+// everywhere.
+fn (w: mut Program)->promises_sendable(protocol: u32, metatype: bool) bool {
+    let name: u32 = w.decl(protocol).name
+    if name == W_BIG_SENDABLE || (metatype && name == W_BIG_SENDABLE_METATYPE) {
+        return w.is_marker(protocol)
+    }
+    let key: u32 = protocol * 2 + u32(metatype)
+    let known: ?bool = w.rules.promises.get(key)
+    if known != null {
+        return known
+    }
+    w.rules.promises->put(key, false)
+    let d: Decl = w.decl(protocol)
+    let record: u32 = w.node(d.node).c
+    var out = false
+    for one in w.p.tree.items(w.field(record, TY_INHERITS)).clone() {
+        out = out || w->is_asked_sendable(one, protocol, metatype)
+    }
+    for one in w.p.tree.items(w.field(record, TY_WHERE)).clone() {
+        // `where Self: Sendable`
+        let r: Node = w.node(one)
+        if r.c == 0 && w.node(r.a).kind == Nk.TypeName && w.node(r.a).a == W_BIG_SELF {
+            out = out || w->is_asked_sendable(r.b, protocol, metatype)
+        }
+    }
+    w.rules.promises->put(key, out)
+    return out
+}
+
+// ---- types that are declared ----
+
+// What a type says of itself, and its extensions of it.
+fn (w: mut Program)->claim_of(decl: u32) Claim {
+    let d: Decl = w.decl(decl)
+    var out = Claim{ said: Said.No, place: 0, node: 0 }
+    if d.node == 0 || (d.flags & D_SYNTHETIC) != 0 {
+        return out
+    }
+    w->claim_at(decl, mut out)
+    for i in 0..<w.nominal(decl).extensions.len() {
+        w->claim_at(w.nominal(decl).extensions[i], mut out)
+    }
+    return out
+}
+
+fn (w: mut Program)->claim_at(place: u32, out: mut Claim) {
+    let d: Decl = w.decl(place)
+    let record: u32 = w.node(d.node).c
+    for one in w.p.tree.items(w.field(record, TY_INHERITS)).clone() {
+        let n: Node = w.node(one)
+        if n.kind == Nk.TypeNot {
+            if w.is_named_sendable(n.a) {
+                out.* = Claim{ said: Said.Never, place: place, node: one }
+            }
+            continue
+        }
+        var said: Said = Said.No
+        if w.is_named_sendable(one) {
+            said = Said.Plain
+            if n.kind == Nk.TypeMarked && w.has_attribute(n.b, W_UNCHECKED) {
+                said = Said.Trusted
+            }
+        } else if w->is_asked_sendable(one, place, false) {
+            said = Said.Plain
+        }
+        if said == Said.No {
+            continue
+        }
+        if d.kind == Dk.Extension {
+            if w.has_attribute(d.mods, W_UNAVAILABLE) {
+                said = Said.Never
+            } else if w.p.tree.count(w.field(record, TY_WHERE)) > 0 {
+                said = Said.Some
+            }
+        }
+        if (
+            out.said == Said.No
+            || said == Said.Trusted
+            || (out.said == Said.Some && said == Said.Plain)
+        ) {
+            out.* = Claim{ said: said, place: place, node: one }
+        }
+    }
+}
+
+// Whether everybody sees a type, so that what it is made of is no promise
+fn (w: Program).is_seen_by_all(decl: u32) bool {
+    var at: u32 = decl
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        if d.kind == Dk.Module {
+            return true
+        }
+        if d.kind == Dk.Extension {
+            if d.access != 0 && u32(d.access) < ACCESS_PUBLIC {
+                return false
+            }
+            at = d.info
+            continue
+        }
+        var access: u32 = u32(d.access)
+        if access == 0 && w.decl(d.parent).kind == Dk.Extension {
+            access = u32(w.decl(d.parent).access)
+        }
+        if access < ACCESS_PUBLIC {
+            return false
+        }
+        at = d.parent
+    }
+    return true
+}
+
+// Whether values of a type can go from one actor to another. `g`: the generic parameters in force
+fn (w: mut Program)->sendable_of(type: u32, g: u32) u8 {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Nominal => return w->nominal_sendable(type, t, g)
+        Kd.Tuple => {
+            var out: u8 = IS_SENDABLE
+            for i in 0..<(usize(t.count) / 2) {
+                out = least_sendable(out, w->sendable_of(w.types.part(type, 2 * i + 1), g))
+            }
+            return out
+        }
+        Kd.Function => {
+            if (t.a & FUN_SENDABLE) != 0 {
+                return IS_SENDABLE
+            }
+            if w.actor_in(type) != 0 {
+                return MAYBE_SENDABLE
+            }
+            return NOT_SENDABLE
+        }
+        Kd.Meta => {
+            if w.types.kind(t.a) == Kd.Nominal {
+                return IS_SENDABLE
+            }
+            return MAYBE_SENDABLE
+        }
+        Kd.Inout, Kd.Stored, Kd.Dynamic, Kd.Opened => return w->sendable_of(t.a, g)
+        Kd.Any => {
+            for i in 0..<(usize(t.count) / 2) {
+                if w->promises_sendable(w.types.part(type, 2 * i), false) {
+                    return IS_SENDABLE
+                }
+            }
+            if t.a != 0 && w->sendable_of(t.a, g) == IS_SENDABLE {
+                return IS_SENDABLE
+            }
+            // `any P & Sendable` is kept as `any P`.
+            return MAYBE_SENDABLE
+        }
+        Kd.Param => return w->param_sendable(type, t, g)
+        Kd.Member, Kd.Opaque => {
+            let all: u32 = w->bound(type, g)
+            for i in 0..<(usize(w.types.at(all).count) / 2) {
+                if w->promises_sendable(w.types.part(all, 2 * i), false) {
+                    return IS_SENDABLE
+                }
+            }
+            return MAYBE_SENDABLE
+        }
+        Kd.Count => return IS_SENDABLE
+        _ => return MAYBE_SENDABLE
+    }
+}
+
+// The worse of two, where both are needed
+fn least_sendable(a: u8, b: u8) u8 {
+    if a == NOT_SENDABLE || b == NOT_SENDABLE {
+        return NOT_SENDABLE
+    }
+    if a == MAYBE_SENDABLE || b == MAYBE_SENDABLE {
+        return MAYBE_SENDABLE
+    }
+    return IS_SENDABLE
+}
+
+fn (w: mut Program)->nominal_sendable(type: u32, t: Ty, g: u32) u8 {
+    let known: ?u8 = w.rules.sendable.get(type)
+    if known != null {
+        return known
+    }
+    // A type may have itself in it.
+    w.rules.sendable->put(type, IS_SENDABLE)
+    let out: u8 = w->find_sendable(type, t, g)
+    if w.types.has(type, HAS_PARAM) {
+        // That hangs on what is known of the parameters.
+        w.rules.sendable->remove(type)
+    } else {
+        w.rules.sendable->put(type, out)
+    }
+    return out
+}
+
+fn (w: mut Program)->find_sendable(type: u32, t: Ty, g: u32) u8 {
+    let d: Decl = w.decl(t.a)
+    if d.kind == Dk.Actor {
+        return IS_SENDABLE
+    }
+    let claim: Claim = w->claim_of(t.a)
+    match claim.said {
+        Said.Plain, Said.Trusted => return IS_SENDABLE
+        Said.Never => return NOT_SENDABLE
+        Said.Some => return w->holds_sendable(type, claim.place, g)
+        Said.No => {}
+    }
+    if w->domain_of(t.a).kind == Dm.Shared {
+        return IS_SENDABLE
+    }
+    if d.kind == Dk.Class {
+        w->trace(t.a)
+        let above: u32 = w.nominal(t.a).superclass
+        if above != 0 {
+            let inherited: u8 = w->sendable_of(above, g)
+            if inherited != NOT_SENDABLE {
+                return inherited
+            }
+        }
+    }
+    if w.modules[usize(w.module_of(t.a))].library {
+        // It isn't said everywhere yet.
+        return MAYBE_SENDABLE
+    }
+    if d.kind == Dk.Class || (w.is_seen_by_all(t.a) && !w.has_attribute(d.mods, W_FROZEN)) {
+        return NOT_SENDABLE
+    }
+    return w->parts_sendable(type, t, g)
+}
+
+// Of a struct or an enum that says nothing: what it keeps
+fn (w: mut Program)->parts_sendable(type: u32, t: Ty, g: u32) u8 {
+    w->open(t.a)
+    let inside: u32 = w->generics_of(t.a)
+    var out: u8 = IS_SENDABLE
+    for i in 0..<w.nominal(t.a).fields.len() {
+        let one: u32 = w.nominal(t.a).fields[i]
+        let f: Decl = w.decl(one)
+        if w->domain_of(one).kind == Dm.Unsafe {
+            continue
+        }
+        var kept: u32 = one
+        if (f.flags & D_WRAPPED) != 0 && f.info != 0 {
+            kept = f.info
+        }
+        let has: u32 = w->substitute(w->type_of(kept), inside, type, g)
+        out = least_sendable(out, w->field_sendable(kept, has, g))
+    }
+    for i in 0..<w.nominal(t.a).cases.len() {
+        let one: u32 = w.nominal(t.a).cases[i]
+        w->type_of(one)
+        let c: Decl = w.decl(one)
+        for k in 0..<c.count {
+            let has: u32 = w->substitute(w.params[usize(c.info + k)].type, inside, type, g)
+            out = least_sendable(out, w->sendable_of(has, g))
+        }
+    }
+    return out
+}
+
+// Of a variable. What is written beside it may say more than its type does: `any P` there is that
+// and no more.
+fn (w: mut Program)->field_sendable(decl: u32, type: u32, g: u32) u8 {
+    let out: u8 = w->sendable_of(type, g)
+    if out != MAYBE_SENDABLE {
+        return out
+    }
+    let d: Decl = w.decl(decl)
+    let n: Node = w.node(d.node)
+    if n.kind != Nk.Bind || w.node(n.a).kind != Nk.PatternTyped {
+        return out
+    }
+    let written: u32 = w.node(n.a).b
+    let w1: Node = w.node(written)
+    if w1.kind == Nk.TypeName && w1.a == W_BIG_ANY && w1.b == 0 {
+        return NOT_SENDABLE
+    }
+    if (
+        w1.kind == Nk.TypeAny
+        && w.node(w1.a).kind == Nk.TypeName
+        && w.types.kind(type) == Kd.Any
+        && w.types.at(type).count == 2
+    ) {
+        if w.types.at(type).a == 0 && !w.is_named_sendable(w1.a) {
+            let protocol: u32 = w.types.part(type, 0)
+            if (
+                w.decl(protocol).name == w.node(w1.a).a
+                && !w.modules[usize(w.module_of(protocol))].library
+            ) {
+                return NOT_SENDABLE
+            }
+        }
+    }
+    return out
+}
+
+// What an extension asks for that says it: `extension Box: Sendable where T: Sendable`
+fn (w: mut Program)->holds_sendable(type: u32, place: u32, g: u32) u8 {
+    let d: Decl = w.decl(place)
+    let all: u32 = w->generics_of(w.types.at(type).a)
+    var out: u8 = IS_SENDABLE
+    for one in w.p.tree.items(w.field(w.node(d.node).c, TY_WHERE)).clone() {
+        let r: Node = w.node(one)
+        if r.c != 0 || !w->is_asked_sendable(r.b, place, false) {
+            continue
+        }
+        let n: Node = w.node(r.a)
+        if n.kind != Nk.TypeName || n.c != 0 {
+            out = least_sendable(out, MAYBE_SENDABLE)
+            continue
+        }
+        var found = false
+        for i in 0..<w.generics[usize(all)].all.len() {
+            if (
+                w.decl(w.generics[usize(all)].all[i]).name == n.a
+                && i < usize(w.types.at(type).count)
+            ) {
+                let given: u32 = w.types.part(type, i)
+                out = least_sendable(out, w->sendable_of(given, g))
+                found = true
+            }
+        }
+        if !found {
+            out = least_sendable(out, MAYBE_SENDABLE)
+        }
+    }
+    return out
+}
+
+// ---- generic parameters ----
+
+fn (w: mut Program)->param_sendable(type: u32, t: Ty, g: u32) u8 {
+    let d: Decl = w.decl(t.a)
+    if d.kind == Dk.Protocol {
+        // `Self`
+        if w->promises_sendable(t.a, false) {
+            return IS_SENDABLE
+        }
+        return MAYBE_SENDABLE
+    }
+    let all: u32 = w->bound(type, g)
+    for i in 0..<(usize(w.types.at(all).count) / 2) {
+        if w->promises_sendable(w.types.part(all, 2 * i), false) {
+            return IS_SENDABLE
+        }
+    }
+    if w.types.at(all).a != 0 && w->sendable_of(w.types.at(all).a, g) == IS_SENDABLE {
+        return IS_SENDABLE
+    }
+    let n: Node = w.node(d.node)
+    if n.kind != Nk.GenericParameter {
+        return MAYBE_SENDABLE
+    }
+    if n.b != 0 && w->is_asked_sendable(n.b, d.parent, false) {
+        return IS_SENDABLE
+    }
+    // What is around the place where it is used may say more of it.
+    var at: u32 = w.s.ctx
+    for at != 0 && w.decl(at).kind != Dk.Module {
+        let r: Node = w.node(w.decl(at).node)
+        var list: u32 = 0
+        match r.kind {
+            Nk.Function, Nk.Init, Nk.Subscript => list = w.field(r.c, FN_WHERE)
+            Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Extension => list = w.field(r.c, TY_WHERE)
+            _ => {}
+        }
+        for one in w.p.tree.items(list).clone() {
+            let asked: Node = w.node(one)
+            if asked.c != 0 {
+                // `T == U`
+                return MAYBE_SENDABLE
+            }
+            if w.node(asked.a).a == d.name && w->is_asked_sendable(asked.b, at, false) {
+                return IS_SENDABLE
+            }
+        }
+        at = w.decl(at).parent
+    }
+    if w->is_used_sendable(t.a, d.parent) {
+        return MAYBE_SENDABLE
+    }
+    return NOT_SENDABLE
+}
+
+// Whether a parameter of a function is an argument of a type there that asks for more of it:
+// `func f<T>(box: Box<T>)`
+fn (w: mut Program)->is_used_sendable(param: u32, owner: u32) bool {
+    let d: Decl = w.decl(owner)
+    if d.kind != Dk.Function && d.kind != Dk.Init && d.kind != Dk.Subscript {
+        return false
+    }
+    for i in 0..<d.count {
+        if w.has_as_argument(w.params[usize(d.info + i)].type, param) {
+            return true
+        }
+    }
+    let type: u32 = w->type_of(owner)
+    return w.types.kind(type) == Kd.Function && w.has_as_argument(w.types.result(type), param)
+}
+
+fn (w: Program).has_as_argument(type: u32, param: u32) bool {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Nominal => {
+            if w.modules[usize(w.module_of(t.a))].library {
+                return false
+            }
+            for i in 0..<usize(t.count) {
+                let one: u32 = w.types.part(type, i)
+                if w.types.kind(one) == Kd.Param && w.types.at(one).a == param {
+                    return true
+                }
+            }
+            return false
+        }
+        Kd.Inout, Kd.Meta => return w.has_as_argument(t.a, param)
+        _ => return false
+    }
+}

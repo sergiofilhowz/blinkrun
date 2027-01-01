@@ -277,6 +277,9 @@ fn (p: mut Parser)->effects() Effects {
     var e = Effects{ bits: 0, throws: 0 }
     for {
         if p.word(W_ASYNC) || p.word(W_REASYNC) {
+            if p.word(W_REASYNC) {
+                e.bits |= EFFECT_REASYNC
+            }
             e.bits |= EFFECT_ASYNC
             p->next()
         } else if p.word(W_THROWS) {

@@ -1875,7 +1875,7 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
                 shape.throws = true
             }
         }
-        Nk.Function, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Extension => return
+        Nk.Function, Nk.Accessor, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Extension => return
         _ => {}
     }
     let parts: String = n.kind.parts_of()

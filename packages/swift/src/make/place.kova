@@ -507,6 +507,7 @@ fn (m: mut Maker)->modifies(r: Request) bool {
 
 // Begins to do what an accessor says in the function that uses it: the frame of that.
 fn (m: mut Maker)->open_accessor(r: Request, args: []Val, self: Val) usize {
+    m->prepare(r.decl)
     let at: usize = m.at
     var kept = List<Val>.new()
     for one in args {
@@ -1385,7 +1386,7 @@ fn (m: mut Maker)->global_place(decl: u32) Val {
         return m->c_place(decl, c_name)
     }
     let at: u64 = m->global_at(decl)
-    if raw::get64(at) != 1 && !m.w.is_main(decl) {
+    if (m.tells || raw::get64(at) != 1) && !m.w.is_main(decl) {
         let ready: u32 = m.c->label()
         let first: u32 = m.c->label()
         let state: u32 = m.c->load(code::AS_64, m.c->number(i64(at)), 0)

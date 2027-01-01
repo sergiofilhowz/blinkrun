@@ -677,7 +677,10 @@ struct UnownedTaskExecutor: Sendable {
 protocol Actor: AnyObject, Sendable { nonisolated var unownedExecutor: UnownedSerialExecutor { get } }
 extension Actor {
     nonisolated var unownedExecutor: UnownedSerialExecutor { return UnownedSerialExecutor() }
-    nonisolated func assumeIsolated<T>(_ operation: (isolated Self) throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T { return try operation(self) }
+    nonisolated func assumeIsolated<T>(_ operation: (isolated Self) throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T {
+        // Who asks knows that it is there; the type of what it gives doesn't.
+        return try withoutActuallyEscaping(operation) { try unsafeBitCast($0, to: ((Self) throws -> T).self)(self) }
+    }
     nonisolated func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {}
     nonisolated func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {}
 }
@@ -693,7 +696,7 @@ protocol GlobalActor {
     nonisolated static func run<T: Sendable>(resultType: T.Type = T.self, body: @MainActor @Sendable () throws -> T) async rethrows -> T { _giveMain(); return try await body() }
     nonisolated static func assumeIsolated<T: Sendable>(_ operation: @MainActor () throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T {
         if !_onMain() { fatalError("Incorrect actor executor assumption; expected 'MainActor' executor.", file: file, line: line) }
-        return try operation()
+        return try withoutActuallyEscaping(operation) { try unsafeBitCast($0, to: (() throws -> T).self)() }
     }
     nonisolated static func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { preconditionIsolated(message(), file: file, line: line) }
     nonisolated static func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {

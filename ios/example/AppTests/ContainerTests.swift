@@ -141,4 +141,56 @@ import XCTest
         show(Own())
         XCTAssertEqual(words(), ["header 0 rows 1 footer 0", "Loose", "header 1 rows 2 footer 0", "A", "seven", "header 0 rows 1 footer 1", "C"])
     }
+
+    // MARK: Who hears first that it came
+
+    @MainActor private final class Heard { var all: [String] = []; func take() -> String { defer { all = [] }; return all.joined(separator: " ") } }
+    private struct Says: ViewModifier {
+        let s: String, heard: Heard
+        func body(content: Content) -> some View { content.onAppear { heard.all.append("a" + s) }.onDisappear { heard.all.append("d" + s) } }
+    }
+    func testWhatIsAroundAChangingTreeHearsFirst() {
+        let heard = Heard()
+        func says(_ s: String) -> Says { Says(s: s, heard: heard) }
+        func text(_ s: String) -> some View { Text(s).modifier(says(s)) }
+        // Of what was made together the last is first, and what is around it is the last.
+        show(VStack { text("A"); text("B") }.modifier(says("P")))
+        XCTAssertEqual(heard.take(), "aB aA aP")
+        // One of them may come and go: all in it are made after what is around it.
+        let some = true, none = false
+        show(VStack { text("A"); if some { text("B") }; if none { text("C") } }.modifier(says("P")))
+        XCTAssertEqual(heard.take().replacing(/d. ?/, with: ""), "aP aB aA")
+        show(NavigationStack { text("R") }.modifier(says("P")))
+        XCTAssertEqual(heard.take().replacing(/d. ?/, with: ""), "aP aR")
+    }
+    private struct Sheeted: View {
+        @Bindable var folds: Folds
+        let heard: Heard
+        var body: some View { Text("Under").sheet(isPresented: $folds.second, onDismiss: { heard.all.append("gone") }) { Text("Sheet").modifier(Says(s: "S", heard: heard)) } }
+    }
+    func testWhoShowedASheetHearsFirstThatItWent() async throws {
+        let folds = Folds(), heard = Heard()
+        show(Sheeted(folds: folds, heard: heard))
+        folds.second = true
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(heard.take(), "aS")
+        folds.second = false
+        try await Task.sleep(for: .milliseconds(1200))
+        XCTAssertEqual(heard.take(), "gone dS")
+    }
+    /// What a lazy stack has isn't known yet as the first screen of a stack comes; a list and a stack that has all of it are.
+    func testAScrollToAsTheFirstScreenComes() async throws {
+        func rows() -> some View { ForEach(0..<40) { Text("Row \($0)").frame(height: 52).id($0) } }
+        func first(_ v: some View) async throws -> Bool {
+            show(NavigationStack { ScrollViewReader { p in v.onAppear { p.scrollTo(12, anchor: .top) }.navigationTitle("T") } })
+            try await Task.sleep(for: .milliseconds(200))
+            return (read()["Row 0"]?.minY ?? -1) >= 0
+        }
+        let lazy = try await first(ScrollView { LazyVStack(spacing: 0) { rows() } })
+        XCTAssertTrue(lazy)
+        let all = try await first(ScrollView { VStack(spacing: 0) { rows() } })
+        XCTAssertFalse(all)
+        let list = try await first(List { rows() })
+        XCTAssertFalse(list)
+    }
 }

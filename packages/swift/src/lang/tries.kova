@@ -182,7 +182,8 @@ fn (w: mut Program)->waits_at(node: u32, called: u32, f: Tries) {
     let who: String = w.called_so(called)
     if !f.fate.waits {
         w->problem(node, "${who} waits, where nothing may wait: that takes something `async`")
-    } else if !f.fate.awaited {
+    } else if !f.fate.awaited && !w.whole {
+        // Where all is checked, that is told with what an actor makes wait: `cross`.
         w->problem(node, "${who} waits, and has no `await`")
     }
 }

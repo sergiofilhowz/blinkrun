@@ -2176,6 +2176,7 @@ fn (w: mut Program)->begin_body(decl: u32) {
     w.entry_self = 0
     w.entry_accessor = 0
     w.told = w.problems.len()
+    w.rules.begun = w.rules.bodies.len()
 }
 
 // Writes what was found where the nodes are.
@@ -2193,6 +2194,9 @@ fn (w: mut Program)->end_body() {
     w->check_places()
     w->check_covers()
     w->check_ways()
+    if w.whole && !clean {
+        w.rules.bodies->keep_first(w.rules.begun)
+    }
 }
 
 fn (w: mut Program)->write(notes: []Note) {
@@ -2483,7 +2487,9 @@ fn (w: mut Program)->check_accessors(decl: u32) {
             w->keep_way(VALUE, n.b, 0)
         }
         if (d.flags & D_SYNTHETIC) != 0 {
-            if w.name_of(d.name)[0] == '_' {
+            // `_x` of what `@Observable` watches has no wrapper: `x` says what it begins with.
+            let watched: bool = (w.decl(d.info).flags & D_TRACKED) != 0
+            if w.name_of(d.name)[0] == '_' && !watched {
                 w->solve_wrapper(decl)
             }
             w->end_body()

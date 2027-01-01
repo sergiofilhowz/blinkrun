@@ -117,7 +117,12 @@ fn (w: mut Program)->read_params(decl: u32, list: u32, at: Where) u32 {
                 flags |= ARG_AUTOCLOSURE
             }
             if w.has_attribute(mods, W_X_INHERIT_ACTOR_CONTEXT) {
-                type = w->with_flags(type, FUN_INHERITS)
+                var more: u32 = FUN_INHERITS
+                let said: Node = w.node(w.attribute_of(mods, W_X_INHERIT_ACTOR_CONTEXT))
+                if w.whole && w.p.src[usize(said.end) - 1] == ')' {
+                    more |= FUN_ALWAYS
+                }
+                type = w->with_flags(type, more)
             }
         }
         if (
