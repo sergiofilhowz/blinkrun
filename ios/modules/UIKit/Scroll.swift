@@ -34,8 +34,8 @@ extension UIScrollViewDelegate {
 }
 
 @MainActor @preconcurrency open class UIScrollView: UIView, UIGestureRecognizerDelegate {
-    public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    public override init(frame: CGRect) { super.init(frame: frame); clipsToBounds = true }
+    public required init?(coder: NSCoder) { super.init(coder: coder); clipsToBounds = true; coder.nib?.read(self) }
     @_foreign public nonisolated enum KeyboardDismissMode: Int, Sendable { case none, onDrag, interactive, onDragWithAccessory, interactiveWithAccessory }
     @_foreign public nonisolated enum ContentInsetAdjustmentBehavior: Int, Sendable { case automatic, scrollableAxes, never, always }
     @_foreign public nonisolated enum IndicatorStyle: Int, Sendable { case `default`, black, white }

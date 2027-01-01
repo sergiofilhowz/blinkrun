@@ -2357,6 +2357,9 @@ static const uint8_t modules_UIKit_Transitions_swift[] = {
 static const uint8_t modules_UIKit_Turning_swift[] = {
 #embed "../../ios/modules/UIKit/Turning.swift"
 };
+static const uint8_t modules_UIKit_Unavailable_swift[] = {
+#embed "../../ios/modules/UIKit/Unavailable.swift"
+};
 static const uint8_t modules_UIKit_Updates_swift[] = {
 #embed "../../ios/modules/UIKit/Updates.swift"
 };
@@ -3238,6 +3241,7 @@ static const struct {
     {"modules/UIKit/Traits.swift", modules_UIKit_Traits_swift, sizeof modules_UIKit_Traits_swift},
     {"modules/UIKit/Transitions.swift", modules_UIKit_Transitions_swift, sizeof modules_UIKit_Transitions_swift},
     {"modules/UIKit/Turning.swift", modules_UIKit_Turning_swift, sizeof modules_UIKit_Turning_swift},
+    {"modules/UIKit/Unavailable.swift", modules_UIKit_Unavailable_swift, sizeof modules_UIKit_Unavailable_swift},
     {"modules/UIKit/Updates.swift", modules_UIKit_Updates_swift, sizeof modules_UIKit_Updates_swift},
     {"modules/UIKit/Values.swift", modules_UIKit_Values_swift, sizeof modules_UIKit_Values_swift},
     {"modules/UIKit/Vectors.swift", modules_UIKit_Vectors_swift, sizeof modules_UIKit_Vectors_swift},

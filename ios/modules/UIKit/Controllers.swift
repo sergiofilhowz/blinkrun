@@ -13,6 +13,7 @@ import CoreGraphics
     public override convenience init() { self.init(nibName: nil, bundle: nil) }
     public required init?(coder: NSCoder) { super.init(); coder.nib?.read(self) }
     private var made: UIView?
+    var blank: Blank?
     open var view: UIView! {
         get {
             if made == nil { loadView(); made!.controller = self; viewDidLoad() }
@@ -43,6 +44,8 @@ import CoreGraphics
     open func viewWillDisappear(_ animated: Bool) {}
     open func viewDidDisappear(_ animated: Bool) {}
     open func viewWillLayoutSubviews() {}
+    /// What it shows where there is nothing to show is for the app to say here.
+    open func updateContentUnavailableConfiguration(using state: UIContentUnavailableConfigurationState) {}
     /// What it shows is brought up to what there is, before anything is laid out.
     open func updateProperties() {}
     open func setNeedsUpdateProperties() { viewIfLoaded?.setNeedsUpdateProperties() }

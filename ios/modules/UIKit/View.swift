@@ -252,6 +252,7 @@ import CoreGraphics
     private func lays() {
         isLaying = true
         defer { isLaying = false }
+        if controller?.blank != nil { controller?.blanks() }
         (controller?.viewWillLayoutSubviews)?()
         if wantsRules || asksRules { bringRules() }
         if rare?.corners != nil { rounds() }
