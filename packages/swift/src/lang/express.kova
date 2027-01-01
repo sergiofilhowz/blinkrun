@@ -67,6 +67,15 @@ fn (w: mut Program)->visit_place(node: u32) u32 {
     let chained: bool = w.s.chained
     w.s.implicit = 0
     w.s.chained = false
+    var named: u32 = node
+    for {
+        let kind: Nk = w.node(named).kind
+        if kind != Nk.Paren && kind != Nk.Force && kind != Nk.Chain {
+            break
+        }
+        named = w.node(named).a
+    }
+    w.s.places->push(named)
     let type: u32 = w->step(node, 0)
     if w.s.chained {
         w->note(Nt.Pick, node, 0, 0, type, HOW_CHAIN)
@@ -150,7 +159,8 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         Nk.Call => return w->call_of(node, n)
         Nk.Index => return w->index_of(node, n)
         Nk.Chain => {
-            let of: u32 = w->link_of(n.a, 0)
+            // `x.f?(a: 1)`: which `f` it is the arguments say.
+            let of: u32 = w->link_of(n.a, call)
             w.s.chained = true
             return w->result_of(Ck.Unwrap, of, 0, 0, node)
         }
@@ -231,11 +241,11 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 let type: u32 = w->visit(n.b)
                 return type
             }
-            let of_type: u32 = w->visit(n.b)
+            let of_type: u32 = w->operand(n.b, n.a, 1, 0)
             return w->operate(node, n.a, [of_type], [n.b])
         }
         Nk.Postfix => {
-            let of_type: u32 = w->visit(n.b)
+            let of_type: u32 = w->operand(n.b, n.a, 1, 0)
             return w->operate(node, n.a, [of_type], [n.b])
         }
         Nk.Sequence => {
@@ -1131,9 +1141,19 @@ fn (w: mut Program)->infix(node: u32, n: Node) u32 {
         let value: u32 = w->visit(n.b)
         return w->operate(node, n.c, [place, value], [n.a, n.b])
     }
-    let left: u32 = w->visit(n.a)
-    let right: u32 = w->visit(n.b)
+    let left: u32 = w->operand(n.a, n.c, 2, 0)
+    let right: u32 = w->operand(n.b, n.c, 2, 1)
     return w->operate(node, n.c, [left, right], [n.a, n.b])
+}
+
+// One of the operands of an operator: a place where all functions of that name change it, `++n`.
+fn (w: mut Program)->operand(node: u32, op: u32, count: u32, at: u32) u32 {
+    let bits: u32 = (w.changers.get(pair(op, count)) ?? 0) >> at
+    if (bits & 5) != 1 {
+        return w->visit(node)
+    }
+    let to: u32 = w->visit_place(node)
+    return w.types->make(Kd.Inout, to, [])
 }
 
 fn (w: mut Program)->cast(n: Node) u32 {
@@ -1734,6 +1754,9 @@ fn (w: Program).path_kind(node: u32) u32 {
         for n in w.s.notes {
             if n.node == part && n.what == Nt.Pick && n.a != 0 && n.how != HOW_ITEM {
                 out = w.path_step(n.a, out)
+                if !w.can_set(n.a) {
+                    out = W_BIG_KEY_PATH
+                }
             }
         }
         if w.node(part).kind == Nk.PathChain {

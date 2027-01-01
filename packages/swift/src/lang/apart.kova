@@ -247,7 +247,7 @@ const MANY_OPEN: usize = 60
 // the others. To break a small piece off a large one brings nothing: what that costs isn't known
 // then while the large one is looked at. What is of one piece is asked again after one variable
 // more, then after two, four…
-fn (w: mut Program)->search_parts() ?bool {
+fn (w: mut Program)->search_parts(step: Step) ?bool {
     if w.s.rest > 0 {
         w.s.rest -= 1
         return null
@@ -261,7 +261,7 @@ fn (w: mut Program)->search_parts() ?bool {
     }
     let g: Groups = w.apart_groups()
     if g.count >= 2 && g.largest() * 2 <= open {
-        let each: ?bool = w->search_groups(g)
+        let each: ?bool = w->search_groups(g, step)
         if each != null {
             return each
         }
@@ -272,7 +272,7 @@ fn (w: mut Program)->search_parts() ?bool {
 }
 
 // Each group by itself. Null if there is only one, or if one leaves something open.
-fn (w: mut Program)->search_apart() ?bool {
+fn (w: mut Program)->search_apart(step: Step) ?bool {
     var open: usize = 0
     for n in 0..<w.s.cons_in.count(w.s.cons.len()) {
         let c: Con = w.s.cons[w.s.cons_in.at(n)]
@@ -287,24 +287,48 @@ fn (w: mut Program)->search_apart() ?bool {
     if g.count < 2 {
         return null
     }
-    return w->search_groups(g)
+    return w->search_groups(g, step)
 }
 
-fn (w: mut Program)->search_groups(g: Groups) ?bool {
+// `step` is what would be done next if there were no groups.
+fn (w: mut Program)->search_groups(g: Groups, step: Step) ?bool {
     let cons: Reach = w.s.cons_in
     let vars: Reach = w.s.vars_in
-    let found: ?bool = w->search_each(g, cons, vars)
+    // Its group is the first: where that step can't be right, that is known before all the others
+    // are solved for nothing.
+    var first: usize = 1
+    if step.kind == Sk.Bind {
+        let sought: usize = usize(w.types.at(step.at).a - w.s.base)
+        for n, of in g.vars {
+            if of != 0 && vars.at(n) == sought {
+                first = usize(of)
+            }
+        }
+    } else {
+        for n, of in g.cons {
+            if of != 0 && cons.at(n) == usize(step.at) {
+                first = usize(of)
+            }
+        }
+    }
+    let found: ?bool = w->search_each(g, first, cons, vars)
     w.s.cons_in = cons
     w.s.vars_in = vars
     return found
 }
 
-fn (w: mut Program)->search_each(g: Groups, cons: Reach, vars: Reach) ?bool {
+fn (w: mut Program)->search_each(g: Groups, first: usize, cons: Reach, vars: Reach) ?bool {
     let kept: ?Solution = mem::replace(mut w.s.best, null)
     var score: u64 = w.s.score
     var binds = List<[2]u32>.new()
     var notes = List<Note>.new()
-    for k in 1..=g.count {
+    for turn in 1..=g.count {
+        var k: usize = turn
+        if turn == 1 {
+            k = first
+        } else if turn <= first {
+            k = turn - 1
+        }
         let m: Mark = w.mark()
         for n, of in g.cons {
             if of != 0 && usize(of) != k {

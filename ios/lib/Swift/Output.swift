@@ -286,17 +286,27 @@ struct Mirror: CustomStringConvertible, CustomReflectable {
         self.displayStyle = displayStyle
         _above = []
     }
-    func descendant(_ first: String, _ rest: String...) -> Any? {
-        guard var found = children.first(where: { $0.label == first })?.value else { return nil }
-        for one in rest {
-            guard let next = Mirror(reflecting: found).children.first(where: { $0.label == one })?.value else { return nil }
-            found = next
+    func descendant(_ first: MirrorPath, _ rest: MirrorPath...) -> Any? {
+        var found: Any? = nil, children = children
+        for one in [first] + rest {
+            if let f = found { children = Mirror(reflecting: f).children }
+            if let label = one as? String {
+                found = children.first { $0.label == label }?.value
+            } else {
+                let at = children.index(children.startIndex, offsetBy: one as! Int, limitedBy: children.endIndex)
+                found = at.flatMap { $0 == children.endIndex ? nil : children[$0].value }
+            }
+            if found == nil { return nil }
         }
         return found
     }
     var customMirror: Mirror { return Mirror(self, children: [:]) }
     var description: String { return "Mirror for " + _typeName(subjectType, false) }
 }
+/// A label or a place, for `descendant`
+protocol MirrorPath {}
+extension Int: MirrorPath {}
+extension String: MirrorPath {}
 extension Array: CustomReflectable {
     var customMirror: Mirror { return Mirror(self, unlabeledChildren: self, displayStyle: .collection) }
 }

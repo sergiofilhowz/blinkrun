@@ -2164,7 +2164,8 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
                     let self: u32 = w.types->make(Kd.Pack, 0, [own_id])
                     found = w->substitute(found, w->generics_of(holder), self, w->generics_of(decl))
                 }
-                if found != T_ERROR && !w.has_params_of(found, at) {
+                let may: bool = found != T_ERROR && !w.has_params_of(found, at)
+                if may && w->may_be(found, wanted, a.parent) {
                     return found
                 }
             }
@@ -2172,6 +2173,23 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
         at = d.next
     }
     return 0
+}
+
+// Whether a type conforms to what `place` asks of `wanted`: a `SubSequence` is no `String?`, though
+// there is a `subscript(x: some Equatable) -> String?`.
+fn (w: mut Program)->may_be(type: u32, wanted: u32, place: u32) bool {
+    let kind: Kd = w.types.kind(type)
+    if kind != Kd.Nominal && kind != Kd.Any && kind != Kd.Tuple && kind != Kd.Function {
+        return true
+    }
+    let g: u32 = w->generics_of(place)
+    for i in 0..<w.generics[usize(g)].requirements.len() {
+        let r: Requirement = w.generics[usize(g)].requirements[i]
+        if r.kind == Rk.Conforms && r.a == wanted && w->conformance(type, r.b, g) == 0 {
+            return false
+        }
+    }
+    return true
 }
 
 // `Range<Index>` isn't what takes an `Int` or a `Base.Index`, and a `RangeSet<Index>` isn't a

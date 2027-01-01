@@ -89,10 +89,25 @@ public struct ForegroundStyle: ShapeStyle { public init() {} }
 public struct BackgroundStyle: ShapeStyle { public init() {} }
 public struct TintShapeStyle: ShapeStyle { public init() {} }
 public struct SeparatorShapeStyle: ShapeStyle { public init() {} }
+public struct FillShapeStyle: ShapeStyle { public init() {} }
+public struct LinkShapeStyle: ShapeStyle { public init() {} }
+public struct PlaceholderTextShapeStyle: ShapeStyle { public init() {} }
+public struct WindowBackgroundShapeStyle: ShapeStyle { public init() {} }
+extension ShapeStyle {
+    /// Some levels below this one: `.background.secondary`, `.tint.tertiary`. What lies on a background, a fill that shows less, a colour that is weaker.
+    public var secondary: some ShapeStyle { Deeper(level: 1, of: [self]) }
+    public var tertiary: some ShapeStyle { Deeper(level: 2, of: [self]) }
+    public var quaternary: some ShapeStyle { Deeper(level: 3, of: [self]) }
+    public var quinary: some ShapeStyle { Deeper(level: 4, of: [self]) }
+}
 extension ShapeStyle where Self == ForegroundStyle { public static var foreground: Self { Self() } }
 extension ShapeStyle where Self == BackgroundStyle { public static var background: Self { Self() } }
 extension ShapeStyle where Self == TintShapeStyle { public static var tint: Self { Self() } }
 extension ShapeStyle where Self == SeparatorShapeStyle { public static var separator: Self { Self() } }
+extension ShapeStyle where Self == FillShapeStyle { public static var fill: Self { Self() } }
+extension ShapeStyle where Self == WindowBackgroundShapeStyle { public static var windowBackground: Self { Self() } }
+extension ShapeStyle where Self == PlaceholderTextShapeStyle { public static var placeholder: Self { Self() } }
+extension ShapeStyle where Self == LinkShapeStyle { public static var link: Self { Self() } }
 public struct Material: ShapeStyle { let level: Int; public static let ultraThin = Self(level: 0), thin = Self(level: 1), regular = Self(level: 2), thick = Self(level: 3), ultraThick = Self(level: 4), bar = Self(level: 5) }
 extension ShapeStyle where Self == Material { public static var ultraThinMaterial: Self { .ultraThin }; public static var thinMaterial: Self { .thin }; public static var regularMaterial: Self { .regular }; public static var thickMaterial: Self { .thick }; public static var ultraThickMaterial: Self { .ultraThick }; public static var bar: Self { .bar } }
 

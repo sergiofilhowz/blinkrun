@@ -160,10 +160,14 @@ fn (w: Program).visible_type(head: u32, file: u32) u32 {
 
 // Whether a place is an extension that asks for something.
 fn (w: Program).is_conditional(place: u32) bool {
-    return (
-        w.decl(place).kind == Dk.Extension
-        && w.p.tree.count(w.field(w.node(w.decl(place).node).c, TY_WHERE)) > 0
-    )
+    if w.decl(place).kind != Dk.Extension {
+        return false
+    }
+    let record: u32 = w.node(w.decl(place).node).c
+    let of: Node = w.node(w.field(record, TY_SUBJECT))
+    // `extension Query<Row>` is for a `Query` of these only.
+    let some: bool = of.kind == Nk.TypeName && of.b != 0
+    return some || w.p.tree.count(w.field(record, TY_WHERE)) > 0
 }
 
 fn (w: Program).module_seen(name: u32, file: u32) u32 {

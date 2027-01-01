@@ -1575,79 +1575,82 @@ pub const W_SHARED_UNOWNED_EXECUTOR: u32 = 524
 // `unownedExecutor`
 pub const W_UNOWNED_EXECUTOR: u32 = 525
 
+// `_always`
+pub const W_X_ALWAYS: u32 = 526
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 526
+pub const W_OP_ASSIGN: u32 = 527
 
 // `->`
-pub const W_OP_ARROW: u32 = 527
+pub const W_OP_ARROW: u32 = 528
 
 // `<`
-pub const W_OP_LESS: u32 = 528
+pub const W_OP_LESS: u32 = 529
 
 // `>`
-pub const W_OP_GREATER: u32 = 529
+pub const W_OP_GREATER: u32 = 530
 
 // `&`
-pub const W_OP_AMP: u32 = 530
+pub const W_OP_AMP: u32 = 531
 
 // `?`
-pub const W_OP_QUESTION: u32 = 531
+pub const W_OP_QUESTION: u32 = 532
 
 // `!`
-pub const W_OP_BANG: u32 = 532
+pub const W_OP_BANG: u32 = 533
 
 // `.`
-pub const W_OP_DOT: u32 = 533
+pub const W_OP_DOT: u32 = 534
 
 // `*`
-pub const W_OP_STAR: u32 = 534
+pub const W_OP_STAR: u32 = 535
 
 // `-`
-pub const W_OP_MINUS: u32 = 535
+pub const W_OP_MINUS: u32 = 536
 
 // `+`
-pub const W_OP_PLUS: u32 = 536
+pub const W_OP_PLUS: u32 = 537
 
 // `~`
-pub const W_OP_TILDE: u32 = 537
+pub const W_OP_TILDE: u32 = 538
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 538
+pub const W_OP_ELLIPSIS: u32 = 539
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 539
+pub const W_OP_HALF_OPEN: u32 = 540
 
 // `&&`
-pub const W_OP_AND: u32 = 540
+pub const W_OP_AND: u32 = 541
 
 // `||`
-pub const W_OP_OR: u32 = 541
+pub const W_OP_OR: u32 = 542
 
 // `??`
-pub const W_OP_COALESCE: u32 = 542
+pub const W_OP_COALESCE: u32 = 543
 
 // `==`
-pub const W_OP_EQUAL: u32 = 543
+pub const W_OP_EQUAL: u32 = 544
 
 // `~=`
-pub const W_OP_MATCH: u32 = 544
+pub const W_OP_MATCH: u32 = 545
 
 // `/`
-pub const W_OP_SLASH: u32 = 545
+pub const W_OP_SLASH: u32 = 546
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 546
+pub const W_OP_SHIFT_LEFT: u32 = 547
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 547
+pub const W_OP_SHIFT_RIGHT: u32 = 548
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 548
+pub const W_OP_MASK_LEFT: u32 = 549
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 549
+pub const W_OP_MASK_RIGHT: u32 = 550
 
-pub const WORD_COUNT: usize = 549
+pub const WORD_COUNT: usize = 550
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -2178,6 +2181,7 @@ const WORDS: [WORD_COUNT]String = [
     "_allowFeatureSuppression",
     "sharedUnownedExecutor",
     "unownedExecutor",
+    "_always",
     "=",
     "->",
     "<",

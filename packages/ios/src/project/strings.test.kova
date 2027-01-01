@@ -50,6 +50,23 @@ test "a catalogue is a table for each language" {
     testing::expect(!fr.contains("Open"))
 }
 
+test "the language that the keys are in is there without a word said twice" {
+    let all: Catalogue!ProjectError = Catalogue.of("Words.xcstrings", r"""
+        { "sourceLanguage" : "en", "strings" : { "Plain" : { "localizations" : {
+          "ar" : { "stringUnit" : { "state" : "translated", "value" : "x" } } } } } }
+        """)
+    if all.error != null {
+        testing::expect(false)
+        return
+    }
+    var paths = List<String>.new()
+    for one in all.tables_of() {
+        paths->push(one.path.clone())
+    }
+    testing::expect(paths.contains("en.lproj/Words.strings"))
+    testing::expect(paths.contains("ar.lproj/Words.strings"))
+}
+
 test "what a number changes is in a table of rules" {
     let en: String = table_at("en.lproj/Words.stringsdict")
     testing::expect(en.contains("<string>%2$#@value@</string>"))

@@ -7,7 +7,7 @@ import CoreGraphics
     var corners: UICornerConfiguration?, motion: [UIMotionEffect] = [], hover: UIHoverStyle?
     var largeTitle: String?, largeImage: UIImage?, showsLarge = false, scalesLarge = false, largeInsets = UIEdgeInsets.zero
     /// What it took over from what is said of all of its kind
-    var stamped: [Int: Any] = [:]
+    var stamped: [Int: Any] = [:], named: [String: Any?] = [:]
     var restores: String?, group: String?, groupPriority = UIFocusGroupPriority.ignored
 }
 @_foreign public nonisolated struct UIFocusGroupPriority: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let ignored = Self(rawValue: 0), previouslyFocused = Self(rawValue: 1000), prioritized = Self(rawValue: 2000), currentlyFocused = Self(rawValue: Int.max) }

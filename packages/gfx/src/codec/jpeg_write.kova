@@ -560,17 +560,36 @@ fn (p: Plane).blocks(scales: [64]u32, columns: usize, rows: usize, step: usize) 
 
 // Px must be premultiplied: what is transparent becomes black.
 pub fn encode_jpeg(width: u32, height: u32, pixels: []u32, quality: u32) List<u8> {
+    return write_jpeg(
+        width,
+        height,
+        pixels,
+        scales_at(quality, LIGHT_SCALES),
+        scales_at(quality, COLOR_SCALES),
+        quality < 100,
+        from_hex(PROFILE),
+    )
+}
+
+// The same with scales of one's own, each from 1 to 255, row by row: how coarse light and colour
+// are. `extra` is what goes after the head.
+pub fn write_jpeg(
+    width: u32,
+    height: u32,
+    pixels: []u32,
+    light: [64]u32,
+    color: [64]u32,
+    halved: bool,
+    extra: []u8,
+) List<u8> {
     let w: usize = usize(width)
     let h: usize = usize(height)
     var writer = JpegWriter{ out: List<u8>.new(), held: 0, count: 0 }
     if w == 0 || h == 0 || w > 65500 || h > 65500 {
         return writer.out
     }
-    let halved: bool = quality < 100
     let planes: [3]Plane = planes_of(w, h, pixels, halved)
     let step: usize = planes[0].columns / planes[1].columns
-    let light: [64]u32 = scales_at(quality, LIGHT_SCALES)
-    let color: [64]u32 = scales_at(quality, COLOR_SCALES)
     let small_w: usize = (w + step - 1) / step
     let small_h: usize = (h + step - 1) / step
     let blocks: [3]List<[64]i16> = [
@@ -618,7 +637,7 @@ pub fn encode_jpeg(width: u32, height: u32, pixels: []u32, quality: u32) List<u8
         0,
         0,
     ])
-    writer.out->append(from_hex(PROFILE))
+    writer.out->append(extra)
     for i in 0..<2 {
         writer.out->append([0xFF, 0xDB, 0, 67, u8(i)])
         for k in ZIGZAG {
